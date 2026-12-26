@@ -1,5 +1,5 @@
-Use.go -CALLS-> outside -1  :1
-Use.go -CALLS-> outside -2  :1
+Use.go -CALLS-> outside ext:?.Model.save  :1
+Use.go -CALLS-> outside ext:java.lang.Class.getName  :1
 file Model.java  -:0
 file Model.java  -:0
 file Use.java  -:0

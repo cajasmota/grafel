@@ -7,54 +7,54 @@ Flow -PASSES_NAME-> TsSend  :27
 GoA -RUNS-> main  :25
 GoB -RUNS-> main  :26
 JavaFn -RUNS-> OrderHandler.java  :29
-Listener.java -IMPORTS-> outside -1  :1
-Listener.java -IMPORTS-> outside -2  :1
-Listener.java -IMPORTS-> outside -3  :1
-Listener.on -CALLS-> outside -4  :19
+Listener.java -IMPORTS-> outside ext:io.awspring.cloud.sns.core.SnsTemplate  :1
+Listener.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
+Listener.java -IMPORTS-> outside ext:org.springframework.stereotype.Component  :1
+Listener.on -CALLS-> outside ext:io.awspring.cloud.sns.core.SnsTemplate.sendNotification  :19
 Listener.on -RECEIVES_FROM-> legacy-queue  :16
 Listener.on -SENDS_TO-> alerts  :19
 New -CREATES-> Publisher  :16
 NewOrders -CREATES-> Orders  :17
-Notifier.notify -CALLS-> outside -36  :9
+Notifier.notify -CALLS-> outside ext:@aws-sdk/client-sns.SNSClient.send  :9
 Notifier.notify -SENDS_TO-> Events  :9
-OrderHandler -CALLS-> outside -10  :10
-OrderHandler -CALLS-> outside -11  :11
-OrderHandler -CALLS-> outside -12  :12
-OrderHandler.OrderHandler -CALLS-> outside -13  :17
-OrderHandler.handleRequest -CALLS-> outside -13  :22
-OrderHandler.handleRequest -CALLS-> outside -14  :22
-OrderHandler.handleRequest -CALLS-> outside -15  :22
-OrderHandler.handleRequest -CALLS-> outside -16  :22
-OrderHandler.handleRequest -CALLS-> outside -17  :22
-OrderHandler.handleRequest -CALLS-> outside -18  :22
-OrderHandler.handleRequest -CALLS-> outside -19  :26
-OrderHandler.handleRequest -CALLS-> outside -20  :27
-OrderHandler.handleRequest -CALLS-> outside -21  :29
-OrderHandler.handleRequest -CALLS-> outside -22  :31
-OrderHandler.handleRequest -CALLS-> outside -23  :31
-OrderHandler.handleRequest -CALLS-> outside -24  :31
+OrderHandler -CALLS-> outside ext:software.amazon.awssdk.enhanced.dynamodb.DynamoDbEnhancedClient.create  :12
+OrderHandler -CALLS-> outside ext:software.amazon.awssdk.services.s3.S3Client.create  :11
+OrderHandler -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.create  :10
+OrderHandler.OrderHandler -CALLS-> outside ext:java.lang.System.getenv  :17
+OrderHandler.handleRequest -CALLS-> outside ?bucket  :31
+OrderHandler.handleRequest -CALLS-> outside ?build  :22
+OrderHandler.handleRequest -CALLS-> outside ?key  :31
+OrderHandler.handleRequest -CALLS-> outside ?messageBody  :22
+OrderHandler.handleRequest -CALLS-> outside ?queueUrl  :22
+OrderHandler.handleRequest -CALLS-> outside ext:?.Settings.find  :29
+OrderHandler.handleRequest -CALLS-> outside ext:java.lang.System.getenv  :22
+OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.enhanced.dynamodb.DynamoDbEnhancedClient.table  :26
+OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.enhanced.dynamodb.DynamoDbTable.putItem  :27
+OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.s3.S3Client.getObject  :31
+OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :22
+OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest.builder  :22
 OrderHandler.handleRequest -SENDS_TO-> Orders  :22
 OrderHandler.handleRequest -WRITES-> orders-archive  :27
-OrderHandler.java -IMPORTS-> outside -5  :1
-OrderHandler.java -IMPORTS-> outside -6  :1
-OrderHandler.java -IMPORTS-> outside -7  :1
-OrderHandler.java -IMPORTS-> outside -8  :1
-OrderHandler.java -IMPORTS-> outside -9  :1
-OrderRepo.__init__ -CALLS-> outside -59  :9
-OrderRepo.save -CALLS-> outside -60  :13
+OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.enhanced.dynamodb.DynamoDbEnhancedClient  :1
+OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.enhanced.dynamodb.DynamoDbTable  :1
+OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.s3.S3Client  :1
+OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
+OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest  :1
+OrderRepo.__init__ -CALLS-> outside ?Table  :9
+OrderRepo.save -CALLS-> outside ?put_item  :13
 OrderRepo.save -WRITES-> Table  :13
 Orders -PASSES_NAME-> GoA  :25
 Orders -PASSES_NAME-> JavaFn  :29
-Orders.Partner -CALLS-> outside -69  :32
-Orders.Partner -CALLS-> outside -75  :32
+Orders.Partner -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :32
+Orders.Partner -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :32
 Orders.Partner -READS-> partners  :32
-Orders.Put -CALLS-> outside -69  :22
-Orders.Put -CALLS-> outside -73  :22
+Orders.Put -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :22
+Orders.Put -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.PutItem  :22
 Orders.Put -WRITES-> Table  :22
-Orders.PutAll -CALLS-> outside -74  :27
+Orders.PutAll -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchWriteItem  :27
 Orders.PutAll -WRITES-> Table  :27
-Publisher.Send -CALLS-> outside -68  :21
-Publisher.Send -CALLS-> outside -69  :21
+Publisher.Send -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :21
+Publisher.Send -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.Client.SendMessage  :21
 Publisher.Send -SENDS_TO-> Audit  :21
 Publisher.Send -SENDS_TO-> Orders  :21
 PyWrite -RUNS-> main  :28
@@ -62,16 +62,16 @@ Table -PASSES_NAME-> GoA  :25
 Table -PASSES_NAME-> PyWrite  :28
 Table -PASSES_NAME-> TsSend  :27
 TsSend -RUNS-> handler  :27
-app.ts -IMPORTS-> outside -25  :1
-app.ts -IMPORTS-> outside -26  :1
-app.ts -IMPORTS-> outside -27  :1
-app.ts -IMPORTS-> outside -28  :1
-app.ts -IMPORTS-> outside -29  :1
-app.ts -IMPORTS-> outside -30  :1
-app.ts -IMPORTS-> outside -31  :1
-app.ts -IMPORTS-> outside -32  :1
-app.ts -IMPORTS-> outside -33  :1
-app.ts -IMPORTS-> outside -34  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-kinesis  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-stepfunctions  :1
 fact Audit app = infra/app.ts
 fact Audit app_stages = -
 fact Audit env = QUEUE_URL
@@ -403,26 +403,26 @@ handle -CALLS-> Orders.Put  :30
 handle -CALLS-> Orders.PutAll  :31
 handle -CALLS-> Publisher.Send  :13
 handle -CALLS-> Publisher.Send  :28
-handle -CALLS-> outside -66  :26
-handle -CALLS-> outside -67  :13
-handle -CALLS-> outside -67  :27
-handle -CALLS-> outside -68  :34
-handle -CALLS-> outside -69  :34
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :34
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.Client.SendMessage  :34
+handle -CALLS-> outside ext:github.com/caarlos0/env/v11.Parse  :26
+handle -CALLS-> outside ext:os.Getenv  :13
+handle -CALLS-> outside ext:os.Getenv  :27
 handle -CREATES-> Bus  :41
 handle -SENDS_TO-> legacy-queue  :34
 handler -CALLS-> Notifier.notify  :20
 handler -CALLS-> lookup  :26
-handler -CALLS-> outside -38  :26
-handler -CALLS-> outside -44  :22
-handler -CALLS-> outside -45  :24
-handler -CALLS-> outside -46  :24
-handler -CALLS-> outside -47  :30
+handler -CALLS-> outside ?promise  :24
+handler -CALLS-> outside ext:@aws-sdk/client-eventbridge.EventBridgeClient.send  :22
+handler -CALLS-> outside ext:@aws-sdk/client-sfn.SFNClient.send  :30
+handler -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :26
+handler -CALLS-> outside ext:aws-sdk.DynamoDB.DocumentClient.get  :24
 handler -CREATES-> Notifier  :19
 handler -READS-> Table  :24
 handler -SENDS_TO-> Bus  :22
 handler -SENDS_TO-> Flow  :30
-handler.py -IMPORTS-> outside -48  :1
-handler.py -IMPORTS-> outside -49  :1
+handler.py -IMPORTS-> outside ext:boto3  :1
+handler.py -IMPORTS-> outside ext:os  :1
 handler.py -IMPORTS-> repo.py  :1
 handler.py -IMPORTS-> settings.py  :1
 job GoA  infra/app.ts:25
@@ -431,54 +431,54 @@ job JavaFn  infra/app.ts:29
 job PyWrite  infra/app.ts:28
 job TsSend  infra/app.ts:27
 job report-fn  -:0
-lookup -CALLS-> outside -42  :15
-lookup -CALLS-> outside -43  :15
+lookup -CALLS-> outside ?fetch  :15
+lookup -CALLS-> outside ?text  :15
 machine Flow  infra/app.ts:22
 main -CALLS-> OrderRepo.save  :14
-main -CALLS-> outside -50  :14
-main -CALLS-> outside -51  :16
-main -CALLS-> outside -52  :16
-main -CALLS-> outside -53  :18
-main -CALLS-> outside -54  :18
-main -CALLS-> outside -55  :20
-main -CALLS-> outside -56  :22
-main -CALLS-> outside -57  :24
-main -CALLS-> outside -58  :25
-main -CALLS-> outside -70  :18
-main -CALLS-> outside -70  :46
+main -CALLS-> outside ?OrderRepo  :14
+main -CALLS-> outside ?get_item  :25
+main -CALLS-> outside ?invoke  :22
+main -CALLS-> outside ?put_object  :16
+main -CALLS-> outside ?put_record  :18
+main -CALLS-> outside ?send_message  :20
+main -CALLS-> outside ext:boto3.client  :24
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :18
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :46
+main -CALLS-> outside ext:os.environ.get  :16
+main -CALLS-> outside ext:os.getenv  :18
 main -SENDS_TO-> Clicks  :18
 main -SENDS_TO-> report-fn  :22
 main -WRITES-> Files  :16
-main.go -IMPORTS-> outside -48  :1
-main.go -IMPORTS-> outside -48  :1
-main.go -IMPORTS-> outside -61  :1
-main.go -IMPORTS-> outside -61  :1
-main.go -IMPORTS-> outside -62  :1
-main.go -IMPORTS-> outside -62  :1
-main.go -IMPORTS-> outside -63  :1
-main.go -IMPORTS-> outside -64  :1
-main.go -IMPORTS-> outside -65  :1
-notifier.ts -IMPORTS-> outside -35  :1
-orphan -CALLS-> outside -38  :5
-orphan.ts -IMPORTS-> outside -37  :1
-publisher.go -IMPORTS-> outside -61  :1
-publisher.go -IMPORTS-> outside -63  :1
-publisher.go -IMPORTS-> outside -64  :1
-repo.go -IMPORTS-> outside -61  :1
-repo.go -IMPORTS-> outside -63  :1
-repo.go -IMPORTS-> outside -71  :1
-repo.go -IMPORTS-> outside -72  :1
-repo.py -IMPORTS-> outside -48  :1
-repo.py -IMPORTS-> outside -49  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
+main.go -IMPORTS-> outside ext:github.com/caarlos0/env/v11  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+notifier.ts -IMPORTS-> outside ext:@aws-sdk/client-sns  :1
+orphan -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :5
+orphan.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
+publisher.go -IMPORTS-> outside ext:context  :1
+publisher.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+publisher.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
+repo.go -IMPORTS-> outside ext:context  :1
+repo.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+repo.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+repo.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb/types  :1
+repo.py -IMPORTS-> outside ext:boto3  :1
+repo.py -IMPORTS-> outside ext:os  :1
 schedule Placed  infra/app.ts:23
 send.ts -IMPORTS-> config.ts  :1
 send.ts -IMPORTS-> names.ts  :1
 send.ts -IMPORTS-> notifier.ts  :1
-send.ts -IMPORTS-> outside -37  :1
-send.ts -IMPORTS-> outside -39  :1
-send.ts -IMPORTS-> outside -40  :1
-send.ts -IMPORTS-> outside -41  :1
-settings.py -IMPORTS-> outside -48  :1
+send.ts -IMPORTS-> outside ext:@aws-sdk/client-eventbridge  :1
+send.ts -IMPORTS-> outside ext:@aws-sdk/client-sfn  :1
+send.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
+send.ts -IMPORTS-> outside ext:aws-sdk  :1
+settings.py -IMPORTS-> outside ext:os  :1
 table Files  infra/app.ts:20
 table Table  infra/app.ts:18
 table orders-archive  -:0

@@ -1,5 +1,5 @@
-a.py -IMPORTS-> outside -1  :1
-a.py -IMPORTS-> outside -2  :1
-f -CALLS-> outside -3  :5
+a.py -IMPORTS-> outside ext:falcon  :1
+a.py -IMPORTS-> outside ext:requests  :1
+f -CALLS-> outside ext:requests.get  :5
 file a.py  -:0
 function f  a.py:4

@@ -3,6 +3,7 @@
 
   tools/examples.py [NAME...]          all, or those whose name contains one of the words
   tools/examples.py --write NAME...    writes what comes out as the expected result; read the change before you keep it
+  tools/examples.py --edit [NAME...]   edits each project three times and checks that the edited index is the index of the edited files
 
 examples/<name>/expected/graph.txt     nodes and links of the graph, sorted
 examples/<name>/expected/answers.txt   questions, each line `$ callers Orders.place` followed by the exact answer; optional
@@ -16,12 +17,13 @@ OUTSIDE = 2147483648
 
 
 def dump(db):
-    """The graph as sorted lines that a person can read."""
+    """The graph as sorted lines that a person can read. Outside names are written, not their numbers, which depend on the order of first use."""
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True); q = lambda s: c.execute(s).fetchall()
     files = dict(q("select node,path from file")); N = {r[0]: r[1:] for r in q("select id,name,owner,kind,file,line,extra from node")}
     out = {i: n for i, n in q("select id,name from outside")}
     def name(i):
-        if i not in N: return "outside " + str(out.get(i - OUTSIDE, out.get(i, i)))
+        if i < 0: return "outside " + out[-i]
+        if i not in N: return "outside " + str(out.get(i - OUTSIDE, i))
         n, o, k, *_ = N[i]; up = N.get(o); return f"{up[0]}.{n}" if up and up[2] in (3, 4) and not n.startswith(up[0] + ".") else n
     L = []
     for i, (n, o, k, f, line, extra) in N.items():
@@ -30,6 +32,70 @@ def dump(db):
     for a, k, b, line in q("select src,kind,dst,line from link"): L.append(f"{name(a)} -{LINK.get(k, k)}-> {name(b)}  :{line}")
     for s, k, v in q("select subject,key,value from fact"): L.append(f"fact {name(s)} {k} = {v}")
     c.close(); return "".join(x + "\n" for x in sorted(L))
+
+
+EDIT_EXT = (".java", ".ts", ".tsx", ".js", ".py", ".go")
+
+
+def sources(root):
+    """The source files of a project, sorted by path, so that every run takes the same first and last one."""
+    out = []
+    for d, ds, fs in os.walk(root):
+        ds[:] = [x for x in ds if x != ".git"]
+        out += [os.path.relpath(os.path.join(d, f), root) for f in fs if f.endswith(EDIT_EXT)]
+    return sorted(out)
+
+
+def add_comment(text, rel):
+    return text + "\n" + ("# grafel edit" if rel.endswith(".py") else "// grafel edit") + "\n"
+
+
+def add_function(text, rel):
+    if rel.endswith(".java"):
+        fn, i = "    public static int grafelEdit() { return 1; }\n", text.rfind("}")  # the last brace closes the class
+        return text + fn if i < 0 else text[:i] + fn + text[i:]
+    if rel.endswith(".py"): return text + "\n\ndef grafel_edit():\n    return 1\n"
+    if rel.endswith(".go"): return text + "\nfunc grafelEdit() int {\n\treturn 1\n}\n"
+    return text + "\nexport function grafelEdit() {\n  return 1;\n}\n"
+
+
+def differ_text(change, want, got):
+    """The first 20 lines of the difference; `want` is the index made fresh, `got` the index that was edited."""
+    return change + "\n" + "".join(list(difflib.unified_diff(want.splitlines(True), got.splitlines(True), "fresh", "edited", n=0))[:20])
+
+
+def edit_one(name):
+    """Edits a copy of the project three times. After each edit the index that was edited must equal an index made fresh."""
+    src = f"{ROOT}/examples/{name}"; tmp = tempfile.mkdtemp(prefix="grafel-edit-")
+    env = {**os.environ, "GRAFEL_GRAMMARS": f"{ROOT}/grammars/built", "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
+    run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True)
+    p = f"{tmp}/p"
+    def index(folder):
+        r = run("./grafel", "index", p, folder)
+        if r.returncode: return False, "index failed: " + (r.stderr or r.stdout)[-600:]
+        return True, dump(f"{folder}/graph.db")
+    try:
+        shutil.copytree(src, p, ignore=lambda d, fs: ["expected"] if d == src else []); git = ("git", "-c", "user.name=t", "-c", "user.email=t")
+        run("git", "init", "-q", cwd=p); run("git", "add", "-Af", cwd=p); run(*git, "commit", "-qm", "x", cwd=p)
+        srcs = sources(p)
+        if not srcs: return name, "failed", "no source file to edit\n"
+        first, last = srcs[0], srcs[-1]; orig = open(f"{p}/{first}", "rb").read()
+        ok, got = index(f"{tmp}/i")
+        if not ok: return name, "failed", got + "\n"
+        def comment(): open(f"{p}/{first}", "w", encoding="utf-8", newline="").write(add_comment(open(f"{p}/{first}", encoding="utf-8", newline="").read(), first))
+        def delete(): os.remove(f"{p}/{first}")
+        def back_and_function():
+            open(f"{p}/{first}", "wb").write(orig)
+            open(f"{p}/{last}", "w", encoding="utf-8", newline="").write(add_function(open(f"{p}/{last}", encoding="utf-8", newline="").read(), last))
+        steps = [(f"comment added to {first}", comment), (f"{first} deleted", delete), (f"{first} back as it was, {last} got a function", back_and_function)]
+        for k, (label, step) in enumerate(steps, 1):
+            step(); run("git", "add", "-A", cwd=p)
+            ok_fresh, want = index(f"{tmp}/j{k}")
+            ok, got = index(f"{tmp}/i")
+            if not ok_fresh and not ok: continue  # both fail, e.g. no source left: the same
+            if want != got: return name, "differs", differ_text(f"change {k}: {label}", want, got)
+        return name, "same", ""
+    finally: shutil.rmtree(tmp, ignore_errors=True)
 
 
 def one(name, write):
@@ -58,10 +124,18 @@ def one(name, write):
 
 
 def main(a):
-    write = "--write" in a; words = [x for x in a if x != "--write"]; t0 = time.time()
+    write, edit = "--write" in a, "--edit" in a; words = [x for x in a if x not in ("--write", "--edit")]; t0 = time.time()
     if write and not words: print("--write needs a name"); return 2
+    if write and edit: print("--write and --edit do not go together"); return 2
     names = sorted(os.path.relpath(d, f"{ROOT}/examples") for d, ds, _ in os.walk(f"{ROOT}/examples") if "expected" in ds); names = [n for n in names if not words or any(w in n for w in words)]
     if not names: print("no such example"); return 1
+    if edit:
+        with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("EXAMPLES_JOBS", "6"))) as e: R = list(e.map(edit_one, names))
+        for n, r, d in R:
+            if r != "same": print(f"{r}: {n}\n{d}")
+        count = lambda r: sum(x[1] == r for x in R); failed = count("failed")
+        print(f"{len(R)} examples edited: {count('same')} the same, {count('differs')} differ" + (f", {failed} failed" if failed else "") + f"; {time.time() - t0:.1f} s")
+        return bool(count("differs") + failed)
     with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("EXAMPLES_JOBS", "6"))) as e: R = list(e.map(lambda n: one(n, write), names))
     for n, r, d in R:
         if r in ("failed", "differs", "written"): print(f"{r}: {n}\n{d}")

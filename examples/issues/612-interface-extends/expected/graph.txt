@@ -1,6 +1,6 @@
 Sub -EXTENDS-> Base  :1
-UserRepository -EXTENDS-> outside -1  :2
-UserRepository.java -IMPORTS-> outside -1  :1
+UserRepository -EXTENDS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :2
+UserRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :1
 file Base.java  -:0
 file Sub.java  -:0
 file UserRepository.java  -:0

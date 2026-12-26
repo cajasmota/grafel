@@ -1,4 +1,4 @@
-NotFound -EXTENDS-> outside -1  :1
+NotFound -EXTENDS-> outside ext:Exception  :1
 file errs.py  -:0
 file handler.py  -:0
 function handle  handler.py:3

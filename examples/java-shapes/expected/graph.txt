@@ -12,25 +12,25 @@ Holder.run -CALLS-> Pair.first  :22
 Holder.run -CALLS-> Shape.area  :24
 Holder.run -CALLS-> Shape.label  :17
 Holder.run -CALLS-> Shape.name  :25
-Holder.run -CALLS-> outside -10  :19
-Holder.run -CALLS-> outside -11  :20
-Holder.run -CALLS-> outside -12  :20
-Holder.run -CALLS-> outside -13  :21
-Holder.run -CALLS-> outside -14  :26
-Holder.run -CALLS-> outside -15  :26
-Holder.run -CALLS-> outside -3  :17
-Holder.run -CALLS-> outside -4  :17
-Holder.run -CALLS-> outside -5  :17
-Holder.run -CALLS-> outside -6  :18
-Holder.run -CALLS-> outside -7  :18
-Holder.run -CALLS-> outside -8  :18
-Holder.run -CALLS-> outside -9  :18
+Holder.run -CALLS-> outside ?area  :26
+Holder.run -CALLS-> outside ?unknown  :26
+Holder.run -CALLS-> outside ?valueOf  :21
+Holder.run -CALLS-> outside ext:java.util.List.get  :17
+Holder.run -CALLS-> outside ext:java.util.List.stream  :18
+Holder.run -CALLS-> outside ext:java.util.Map.Entry.getValue  :17
+Holder.run -CALLS-> outside ext:java.util.Map.entrySet  :17
+Holder.run -CALLS-> outside ext:java.util.Optional.ifPresent  :20
+Holder.run -CALLS-> outside ext:java.util.Optional.map  :20
+Holder.run -CALLS-> outside ext:java.util.stream.Stream.filter  :18
+Holder.run -CALLS-> outside ext:java.util.stream.Stream.findFirst  :19
+Holder.run -CALLS-> outside ext:java.util.stream.Stream.forEach  :18
+Holder.run -CALLS-> outside ext:java.util.stream.Stream.map  :18
 Holder.run -CREATES-> Holder.Pair  :22
 Holder.run -CREATES-> Shape  :23
-Pair.first -CALLS-> outside -2  :13
+Pair.first -CALLS-> outside ?left  :13
 Shape.label -CALLS-> Shape.area  :7
 Shape.label -CALLS-> Shape.name  :7
-Shapes.java -IMPORTS-> outside -1  :1
+Shapes.java -IMPORTS-> outside ext:java.util.function.Function  :1
 Util.builder -CREATES-> Util.Builder  :3
 Util.go -CALLS-> Builder.build  :3
 Util.go -CALLS-> Builder.with  :3

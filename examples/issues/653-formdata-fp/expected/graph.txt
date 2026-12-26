@@ -1,6 +1,6 @@
-a.js -IMPORTS-> outside -1  :1
-f -CALLS-> outside -2  :4
-f -CALLS-> outside -3  :6
+a.js -IMPORTS-> outside ext:express  :1
+f -CALLS-> outside ext:FormData.delete  :4
+f -CALLS-> outside ext:URLSearchParams.get  :6
 field a.js.express: -  :0
 file a.js  -:0
 function f  a.js:2

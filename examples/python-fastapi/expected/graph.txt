@@ -7,9 +7,9 @@ file main.py  -:0
 file things.py  -:0
 function get_db  app/deps.py:4
 function list_things  app/routers/things.py:9
-list_things -CALLS-> outside -2  :8
-list_things -CALLS-> outside -3  :9
-main.py -IMPORTS-> outside -1  :1
+list_things -CALLS-> outside ?get  :8
+list_things -CALLS-> outside ext:fastapi.Depends.Depends  :9
+main.py -IMPORTS-> outside ext:fastapi  :1
 main.py -IMPORTS-> things.py  :1
 things.py -IMPORTS-> deps.py  :1
-things.py -IMPORTS-> outside -1  :1
+things.py -IMPORTS-> outside ext:fastapi  :1

@@ -1,16 +1,16 @@
 Alerts -PASSES_NAME-> Mailer  :43
-ApiStack -EXTENDS-> outside -3  :19
-ApiStack.constructor -CALLS-> outside -12  :26
-ApiStack.constructor -CALLS-> outside -13  :27
-ApiStack.constructor -CALLS-> outside -14  :37
-ApiStack.constructor -CALLS-> outside -15  :46
-ApiStack.constructor -CALLS-> outside -16  :50
+ApiStack -EXTENDS-> outside ext:Stack  :19
+ApiStack.constructor -CALLS-> outside ?addMethod  :27
+ApiStack.constructor -CALLS-> outside ?addResource  :26
+ApiStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-apigatewayv2.HttpApi.addRoutes  :50
+ApiStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sqs.IQueue.grantSendMessages  :46
+ApiStack.constructor -CALLS-> outside ext:node:path.join  :37
 ApiStack.constructor -CALLS-> queueEnv  :41
-ApiStackProps -EXTENDS-> outside -2  :12
+ApiStackProps -EXTENDS-> outside ext:StackProps  :12
 AuditTable -PASSES_NAME-> Mailer  :42
 AuditTable -PASSES_NAME-> Pipeline/Handler/Fn  :19
-AuditedWorker -EXTENDS-> outside -17  :10
-AuditedWorker.constructor -CALLS-> outside -19  :21
+AuditedWorker -EXTENDS-> outside ext:Construct  :10
+AuditedWorker.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantWriteData  :21
 AuditedWorker.constructor -CREATES-> QueuedFunction  :16
 AuditedWorkerProps -EXTENDS-> QueuedFunctionProps  :5
 Checkout/Fn -MAY_READ-> OrdersTable  :63
@@ -20,8 +20,8 @@ Checkout/Fn -RUNS-> main  :23
 Checkout/Fn -SENDS_TO-> OrdersStack/AuditQueue  :70
 Checkout/Fn -SENDS_TO-> kettle-bus-dev  :68
 Checkout/Fn -SENDS_TO-> kettle-order-events-dev  :67
-DataStack -EXTENDS-> outside -3  :9
-DataStack.constructor -CALLS-> outside -25  :26
+DataStack -EXTENDS-> outside ext:Stack  :9
+DataStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.addGlobalSecondaryIndex  :26
 Fulfilment/DeadLetters -TRIGGERS-> Replay/Fn  :117
 Fulfilment/Handler/Fn -MAY_READ-> OrdersTable  :89
 Fulfilment/Handler/Fn -MAY_WRITE-> OrdersTable  :91
@@ -33,81 +33,81 @@ Fulfilment/Queue -TRIGGERS-> Fulfilment/Handler/Fn  :30
 GET -TRIGGERS-> GetOrder  :29
 GetOrder -MAY_READ-> OrdersTable  :83
 GetOrder -RUNS-> main  :79
-GoService -EXTENDS-> outside -17  :11
+GoService -EXTENDS-> outside ext:Construct  :11
 GoService.constructor -CALLS-> baseEnv  :24
-GoService.constructor -CALLS-> outside -14  :23
+GoService.constructor -CALLS-> outside ext:node:path.join  :23
 Invoicing/Handler/Fn -MAY_READ-> OrdersTable  :89
 Invoicing/Handler/Fn -MAY_WRITE-> Reports  :106
 Invoicing/Handler/Fn -RUNS-> main  :23
 Invoicing/Queue -SENDS_TO-> Invoicing/DeadLetters  :25
 Invoicing/Queue -TRIGGERS-> Invoicing/Handler/Fn  :30
-LoyaltyStack -EXTENDS-> outside -3  :8
-LoyaltyStack.constructor -CALLS-> outside -30  :19
-LoyaltyStack.constructor -CALLS-> outside -31  :20
+LoyaltyStack -EXTENDS-> outside ext:Stack  :8
+LoyaltyStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadWriteData  :19
+LoyaltyStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sqs.Queue.grantSendMessages  :20
 MailQueue -PASSES_NAME-> PaymentHook  :28
 MailQueue -PASSES_NAME-> Settlement/Fn  :28
 MailQueue -TRIGGERS-> Mailer  :47
 Mailer -MAY_WRITE-> AuditTable  :48
 Mailer -RUNS-> handler  :40
 Mailer -SENDS_TO-> Alerts  :49
-New -CALLS-> outside -95  :19
-New -CALLS-> outside -98  :19
+New -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.NewFromConfig  :19
+New -CALLS-> outside ext:os.Getenv  :19
 New -CREATES-> Store  :19
-NotificationsStack -EXTENDS-> outside -3  :20
+NotificationsStack -EXTENDS-> outside ext:Stack  :20
 NotificationsStack.constructor -CALLS-> allowOrderWork  :63
-NotificationsStack.constructor -CALLS-> outside -14  :40
-NotificationsStack.constructor -CALLS-> outside -19  :48
-NotificationsStack.constructor -CALLS-> outside -22  :61
-NotificationsStack.constructor -CALLS-> outside -35  :29
-NotificationsStack.constructor -CALLS-> outside -36  :32
-NotificationsStack.constructor -CALLS-> outside -37  :32
-NotificationsStack.constructor -CALLS-> outside -38  :40
-NotificationsStack.constructor -CALLS-> outside -39  :47
-NotificationsStack.constructor -CALLS-> outside -40  :49
-NotificationsStack.constructor -CALLS-> outside -41  :52
-NotificationsStack.constructor -CALLS-> outside -42  :54
+NotificationsStack.constructor -CALLS-> outside ?grantPublish  :49
+NotificationsStack.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addEventSource  :61
+NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib.Fn.importValue  :32
+NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantWriteData  :48
+NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda.Code.fromAsset  :40
+NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda.Function.addEventSource  :47
+NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sns.ITopic.addSubscription  :29
+NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sns.Topic.fromTopicArn  :32
+NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sqs.Queue.fromQueueArn  :54
+NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-ssm.StringParameter.valueForStringParameter  :52
+NotificationsStack.constructor -CALLS-> outside ext:node:path.join  :40
 NotificationsStack.constructor -CALLS-> queueEnv  :58
 NotificationsStack.constructor -CALLS-> tableEnv  :58
 NotificationsStack.constructor -CREATES-> GoService  :56
-NotificationsStackProps -EXTENDS-> outside -2  :15
+NotificationsStackProps -EXTENDS-> outside ext:StackProps  :15
 OrderPlacedRule -SENDS_TO-> Pipeline/Queue  :84
 OrderPlacedRule -TRIGGERS-> Projector/Fn  :84
 OrdersStack -EXTENDS-> ServiceStack  :26
-OrdersStack.addRestock -CALLS-> outside -50  :146
+OrdersStack.addRestock -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantReadData  :146
 OrdersStack.addRestock -CALLS-> tableEnv  :144
 OrdersStack.addRestock -CREATES-> GoService  :144
-OrdersStack.addStockSync -CALLS-> outside -28  :129
-OrdersStack.addStockSync -CALLS-> outside -46  :131
-OrdersStack.addStockSync -CALLS-> outside -56  :137
-OrdersStack.addStockSync -CALLS-> outside -57  :137
+OrdersStack.addStockSync -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addToRolePolicy  :131
+OrdersStack.addStockSync -CALLS-> outside ext:aws-cdk-lib.Duration.minutes  :137
+OrdersStack.addStockSync -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantReadWriteData  :129
+OrdersStack.addStockSync -CALLS-> outside ext:aws-cdk-lib/aws-events.Schedule.rate  :137
 OrdersStack.addStockSync -CALLS-> tableEnv  :126
 OrdersStack.addStockSync -CREATES-> GoService  :124
 OrdersStack.constructor -CALLS-> OrdersStack.addRestock  :109
 OrdersStack.constructor -CALLS-> OrdersStack.addStockSync  :108
 OrdersStack.constructor -CALLS-> Queue.grantSendMessages  :74
-OrdersStack.constructor -CALLS-> outside -15  :101
-OrdersStack.constructor -CALLS-> outside -19  :59
-OrdersStack.constructor -CALLS-> outside -22  :117
-OrdersStack.constructor -CALLS-> outside -31  :70
-OrdersStack.constructor -CALLS-> outside -42  :44
-OrdersStack.constructor -CALLS-> outside -45  :42
-OrdersStack.constructor -CALLS-> outside -46  :61
-OrdersStack.constructor -CALLS-> outside -47  :66
-OrdersStack.constructor -CALLS-> outside -48  :67
-OrdersStack.constructor -CALLS-> outside -49  :68
-OrdersStack.constructor -CALLS-> outside -50  :83
-OrdersStack.constructor -CALLS-> outside -51  :94
-OrdersStack.constructor -CALLS-> outside -52  :95
-OrdersStack.constructor -CALLS-> outside -53  :98
-OrdersStack.constructor -CALLS-> outside -54  :99
-OrdersStack.constructor -CALLS-> outside -55  :106
+OrdersStack.constructor -CALLS-> outside ?grantReadData  :66
+OrdersStack.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addEnvironment  :99
+OrdersStack.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addEventSource  :117
+OrdersStack.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addToRolePolicy  :61
+OrdersStack.constructor -CALLS-> outside ext:Map.get  :98
+OrdersStack.constructor -CALLS-> outside ext:Map.set  :95
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantReadData  :83
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantWriteData  :59
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.fromTableName  :42
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-events.EventBus.grantPutEventsTo  :68
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-s3.IBucket.grantPut  :106
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sns.Topic.addSubscription  :94
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sns.Topic.grantPublish  :67
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sqs.IQueue.grantSendMessages  :101
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sqs.Queue.fromQueueArn  :44
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sqs.Queue.grantSendMessages  :70
 OrdersStack.constructor -CALLS-> queueEnv  :50
 OrdersStack.constructor -CALLS-> tableEnv  :49
 OrdersStack.constructor -CREATES-> GoService  :46
 OrdersStack.constructor -CREATES-> Queue  :73
 OrdersStack.constructor -CREATES-> QueuedFunction  :88
 OrdersStack/AuditQueue -PASSES_NAME-> Checkout/Fn  :28
-OrdersStackProps -EXTENDS-> outside -2  :20
+OrdersStackProps -EXTENDS-> outside ext:StackProps  :20
 OrdersTable -PASSES_NAME-> Checkout/Fn  :21
 OrdersTable -PASSES_NAME-> Fulfilment/Handler/Fn  :21
 OrdersTable -PASSES_NAME-> GetOrder  :21
@@ -131,9 +131,9 @@ Pipeline/Queue -TRIGGERS-> Pipeline/Handler/Fn  :30
 Projector/Fn -MAY_READ-> StockTable  :76
 Projector/Fn -MAY_WRITE-> StockTable  :76
 Projector/Fn -RUNS-> main  :23
-Queue.grantSendMessages -CALLS-> outside -29  :8
-QueuedFunction -EXTENDS-> outside -17  :14
-QueuedFunction.constructor -CALLS-> outside -22  :30
+Queue.grantSendMessages -CALLS-> outside ext:Array.push  :8
+QueuedFunction -EXTENDS-> outside ext:Construct  :14
+QueuedFunction.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addEventSource  :30
 QueuedFunction.constructor -CREATES-> GoService  :28
 Replay/Fn -RUNS-> main  :23
 Replay/Fn -SENDS_TO-> Fulfilment/Queue  :118
@@ -143,26 +143,26 @@ Reports -PASSES_NAME-> dailyReport/Fn  :53
 Reports -PASSES_NAME-> exporter  :91
 Reports -PASSES_NAME-> weeklyReport/Fn  :53
 ReportsStack -EXTENDS-> ServiceStack  :25
-ReportsStack.addPreviewBus -CALLS-> outside -50  :112
+ReportsStack.addPreviewBus -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantReadData  :112
 ReportsStack.addPreviewBus -CREATES-> GoService  :111
-ReportsStack.constructor -CALLS-> outside -14  :37
-ReportsStack.constructor -CALLS-> outside -22  :74
-ReportsStack.constructor -CALLS-> outside -28  :76
-ReportsStack.constructor -CALLS-> outside -38  :37
-ReportsStack.constructor -CALLS-> outside -50  :57
-ReportsStack.constructor -CALLS-> outside -55  :58
-ReportsStack.constructor -CALLS-> outside -63  :40
-ReportsStack.constructor -CALLS-> outside -64  :42
-ReportsStack.constructor -CALLS-> outside -65  :47
-ReportsStack.constructor -CALLS-> outside -66  :62
-ReportsStack.constructor -CALLS-> outside -67  :96
-ReportsStack.constructor -CALLS-> outside -68  :98
+ReportsStack.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addEventSource  :74
+ReportsStack.constructor -CALLS-> outside ext:Array.map  :47
+ReportsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantReadData  :57
+ReportsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantReadWriteData  :76
+ReportsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-events.Schedule.cron  :62
+ReportsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda-nodejs.NodejsFunction.addToRolePolicy  :98
+ReportsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda.Code.fromAsset  :37
+ReportsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-s3.Bucket.addEventNotification  :42
+ReportsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-s3.Bucket.grantReadWrite  :40
+ReportsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-s3.IBucket.grantPut  :58
+ReportsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-s3.IBucket.grantRead  :96
+ReportsStack.constructor -CALLS-> outside ext:node:path.join  :37
 ReportsStack.constructor -CREATES-> AuditedWorker  :78
 ReportsStack.constructor -CREATES-> GoService  :48
-ReportsStackProps -EXTENDS-> outside -2  :18
+ReportsStackProps -EXTENDS-> outside ext:StackProps  :18
 Restock/Fn -MAY_READ-> StockTable  :146
 Restock/Fn -RUNS-> main  :23
-ServiceStack -EXTENDS-> outside -3  :6
+ServiceStack -EXTENDS-> outside ext:Stack  :6
 Settlement/Fn -MAY_READ-> OrdersTable  :9
 Settlement/Fn -MAY_WRITE-> OrdersTable  :9
 Settlement/Fn -RUNS-> main  :23
@@ -180,20 +180,20 @@ StockTable -PASSES_NAME-> Projector/Fn  :71
 StockTable -PASSES_NAME-> Restock/Fn  :22
 StockTable -PASSES_NAME-> Settlement/Fn  :22
 StockTable -PASSES_NAME-> StockSync/Fn  :22
-Store.Count -CALLS-> outside -127  :70
+Store.Count -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.Scan  :70
 Store.Count -READS-> OrdersTable  :70
-Store.CountByCustomer -CALLS-> outside -125  :42
-Store.CountByCustomer -CALLS-> outside -97  :45
+Store.CountByCustomer -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :45
+Store.CountByCustomer -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.Query  :42
 Store.CountByCustomer -READS-> OrdersTable  :42
 Store.Get -CALLS-> key  :34
-Store.Get -CALLS-> outside -124  :34
+Store.Get -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :34
 Store.Get -READS-> OrdersTable  :34
 Store.Put -CALLS-> key  :27
-Store.Put -CALLS-> outside -123  :29
+Store.Put -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.PutItem  :29
 Store.Put -WRITES-> OrdersTable  :29
 Store.SetStatus -CALLS-> key  :59
-Store.SetStatus -CALLS-> outside -126  :57
-Store.SetStatus -CALLS-> outside -97  :60
+Store.SetStatus -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :60
+Store.SetStatus -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.UpdateItem  :57
 Store.SetStatus -WRITES-> OrdersTable  :57
 Thumbnails -MAY_READ-> Uploads  :40
 Thumbnails -MAY_WRITE-> Uploads  :40
@@ -201,47 +201,47 @@ Thumbnails -RUNS-> main  :37
 Uploads -PASSES_NAME-> Thumbnails  :38
 Uploads -SENDS_TO-> ReportsStack/AuditQueue  :44
 Uploads -TRIGGERS-> Thumbnails  :42
-allowOrderWork -CALLS-> outside -15  :11
-allowOrderWork -CALLS-> outside -28  :9
+allowOrderWork -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantReadWriteData  :9
+allowOrderWork -CALLS-> outside ext:aws-cdk-lib/aws-sqs.IQueue.grantSendMessages  :11
 api-stack.ts -IMPORTS-> env.ts  :1
-api-stack.ts -IMPORTS-> outside -1  :1
-api-stack.ts -IMPORTS-> outside -10  :1
-api-stack.ts -IMPORTS-> outside -11  :1
-api-stack.ts -IMPORTS-> outside -4  :1
-api-stack.ts -IMPORTS-> outside -5  :1
-api-stack.ts -IMPORTS-> outside -6  :1
-api-stack.ts -IMPORTS-> outside -7  :1
-api-stack.ts -IMPORTS-> outside -8  :1
-api-stack.ts -IMPORTS-> outside -9  :1
-app.py -IMPORTS-> outside -73  :1
-app.py -IMPORTS-> outside -74  :1
-app.py -IMPORTS-> outside -75  :1
-audited-worker.ts -IMPORTS-> outside -11  :1
-audited-worker.ts -IMPORTS-> outside -18  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-apigateway  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-apigatewayv2  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-apigatewayv2-integrations  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+api-stack.ts -IMPORTS-> outside ext:constructs  :1
+api-stack.ts -IMPORTS-> outside ext:node:path  :1
+app.py -IMPORTS-> outside ext:boto3  :1
+app.py -IMPORTS-> outside ext:json  :1
+app.py -IMPORTS-> outside ext:os  :1
+audited-worker.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+audited-worker.ts -IMPORTS-> outside ext:constructs  :1
 audited-worker.ts -IMPORTS-> queued-function.ts  :1
-baseEnv -CALLS-> outside -26  :13
-config.ts -IMPORTS-> outside -1  :1
-config.ts -IMPORTS-> outside -4  :1
-config.ts -IMPORTS-> outside -8  :1
+baseEnv -CALLS-> outside ?tryGetContext  :13
+config.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+config.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+config.ts -IMPORTS-> outside ext:node:path  :1
 dailyReport/Fn -MAY_READ-> OrdersTable  :57
 dailyReport/Fn -MAY_WRITE-> Reports  :58
 dailyReport/Fn -RUNS-> main  :23
 dailyReportSchedule -TRIGGERS-> dailyReport/Fn  :64
 data-stack.ts -IMPORTS-> config.ts  :1
 data-stack.ts -IMPORTS-> env.ts  :1
-data-stack.ts -IMPORTS-> outside -1  :1
-data-stack.ts -IMPORTS-> outside -11  :1
-data-stack.ts -IMPORTS-> outside -18  :1
-data-stack.ts -IMPORTS-> outside -23  :1
-data-stack.ts -IMPORTS-> outside -24  :1
+data-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+data-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+data-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-kms  :1
+data-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+data-stack.ts -IMPORTS-> outside ext:constructs  :1
 endpoint GET  infra/lib/api-stack.ts:29
 endpoint POST  infra/lib/api-stack.ts:27
 endpoint POST--hooks--payment  infra/lib/api-stack.ts:50
 endpoint POST--stock--restock  infra/lib/api-stack.ts:55
 env.ts -IMPORTS-> config.ts  :1
-env.ts -IMPORTS-> outside -10  :1
-env.ts -IMPORTS-> outside -11  :1
-env.ts -IMPORTS-> outside -18  :1
+env.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+env.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+env.ts -IMPORTS-> outside ext:constructs  :1
 exporter -MAY_READ-> AuditTable  :105
 exporter -MAY_READ-> Reports  :96
 exporter -RUNS-> handler  :88
@@ -1236,12 +1236,12 @@ gateway HooksApi  infra/lib/api-stack.ts:49
 gateway PublicApi  infra/lib/api-stack.ts:25
 go-service.ts -IMPORTS-> config.ts  :1
 go-service.ts -IMPORTS-> env.ts  :1
-go-service.ts -IMPORTS-> outside -11  :1
-go-service.ts -IMPORTS-> outside -20  :1
-go-service.ts -IMPORTS-> outside -4  :1
-grants.ts -IMPORTS-> outside -10  :1
-grants.ts -IMPORTS-> outside -18  :1
-grants.ts -IMPORTS-> outside -27  :1
+go-service.ts -IMPORTS-> outside ext:@aws-cdk/aws-lambda-go-alpha  :1
+go-service.ts -IMPORTS-> outside ext:constructs  :1
+go-service.ts -IMPORTS-> outside ext:node:path  :1
+grants.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+grants.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-iam  :1
+grants.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
 handle -CALLS-> New  :17
 handle -CALLS-> New  :20
 handle -CALLS-> New  :20
@@ -1256,72 +1256,72 @@ handle -CALLS-> Store.Get  :23
 handle -CALLS-> Store.Put  :46
 handle -CALLS-> Store.SetStatus  :22
 handle -CALLS-> Store.SetStatus  :31
-handle -CALLS-> outside -105  :20
-handle -CALLS-> outside -105  :25
-handle -CALLS-> outside -105  :30
-handle -CALLS-> outside -106  :50
-handle -CALLS-> outside -107  :50
-handle -CALLS-> outside -108  :54
-handle -CALLS-> outside -109  :54
-handle -CALLS-> outside -110  :19
-handle -CALLS-> outside -110  :20
-handle -CALLS-> outside -110  :20
-handle -CALLS-> outside -110  :62
-handle -CALLS-> outside -111  :21
-handle -CALLS-> outside -111  :25
-handle -CALLS-> outside -111  :25
-handle -CALLS-> outside -111  :62
-handle -CALLS-> outside -112  :66
-handle -CALLS-> outside -115  :21
-handle -CALLS-> outside -115  :25
-handle -CALLS-> outside -116  :25
-handle -CALLS-> outside -116  :26
-handle -CALLS-> outside -117  :28
-handle -CALLS-> outside -117  :29
-handle -CALLS-> outside -119  :21
-handle -CALLS-> outside -121  :28
-handle -CALLS-> outside -122  :20
-handle -CALLS-> outside -70  :6
-handle -CALLS-> outside -71  :10
-handle -CALLS-> outside -72  :12
-handle -CALLS-> outside -94  :13
-handle -CALLS-> outside -94  :14
-handle -CALLS-> outside -94  :15
-handle -CALLS-> outside -94  :16
-handle -CALLS-> outside -94  :16
-handle -CALLS-> outside -94  :16
-handle -CALLS-> outside -94  :16
-handle -CALLS-> outside -94  :17
-handle -CALLS-> outside -94  :17
-handle -CALLS-> outside -94  :17
-handle -CALLS-> outside -94  :23
-handle -CALLS-> outside -95  :18
-handle -CALLS-> outside -95  :20
-handle -CALLS-> outside -95  :20
-handle -CALLS-> outside -95  :21
-handle -CALLS-> outside -95  :29
-handle -CALLS-> outside -96  :22
-handle -CALLS-> outside -96  :35
-handle -CALLS-> outside -97  :19
-handle -CALLS-> outside -97  :21
-handle -CALLS-> outside -97  :22
-handle -CALLS-> outside -97  :22
-handle -CALLS-> outside -97  :23
-handle -CALLS-> outside -97  :26
-handle -CALLS-> outside -97  :26
-handle -CALLS-> outside -97  :26
-handle -CALLS-> outside -97  :27
-handle -CALLS-> outside -97  :31
-handle -CALLS-> outside -98  :19
-handle -CALLS-> outside -98  :21
-handle -CALLS-> outside -98  :22
-handle -CALLS-> outside -98  :22
-handle -CALLS-> outside -98  :23
-handle -CALLS-> outside -98  :26
-handle -CALLS-> outside -98  :26
-handle -CALLS-> outside -98  :26
-handle -CALLS-> outside -98  :27
-handle -CALLS-> outside -98  :31
+handle -CALLS-> outside ?parse  :6
+handle -CALLS-> outside ?stringify  :12
+handle -CALLS-> outside ext:?.GetItem  :20
+handle -CALLS-> outside ext:?.GetItem  :25
+handle -CALLS-> outside ext:?.GetItem  :30
+handle -CALLS-> outside ext:?.Publish  :50
+handle -CALLS-> outside ext:?.PutEvents  :54
+handle -CALLS-> outside ext:?.PutItem  :22
+handle -CALLS-> outside ext:?.PutItem  :35
+handle -CALLS-> outside ext:?.PutObject  :25
+handle -CALLS-> outside ext:?.PutObject  :26
+handle -CALLS-> outside ext:?.Scan  :20
+handle -CALLS-> outside ext:?.SendMessage  :21
+handle -CALLS-> outside ext:?.SendMessage  :25
+handle -CALLS-> outside ext:?.SendMessage  :25
+handle -CALLS-> outside ext:?.SendMessage  :62
+handle -CALLS-> outside ext:?.UpdateItem  :21
+handle -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :10
+handle -CALLS-> outside ext:errors.Join  :66
+handle -CALLS-> outside ext:fmt.Sprintf  :28
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :19
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :21
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :22
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :22
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :23
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :26
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :26
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :26
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :27
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :31
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :13
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :14
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :15
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :16
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :16
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :16
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :16
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :17
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :17
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :17
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/config.LoadDefaultConfig  :23
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.NewFromConfig  :18
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.NewFromConfig  :20
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.NewFromConfig  :20
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.NewFromConfig  :21
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.NewFromConfig  :29
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/eventbridge.NewFromConfig  :54
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3.NewFromConfig  :21
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3.NewFromConfig  :25
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns.NewFromConfig  :50
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.NewFromConfig  :19
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.NewFromConfig  :20
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.NewFromConfig  :20
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.NewFromConfig  :62
+handle -CALLS-> outside ext:os.Getenv  :19
+handle -CALLS-> outside ext:os.Getenv  :21
+handle -CALLS-> outside ext:os.Getenv  :22
+handle -CALLS-> outside ext:os.Getenv  :22
+handle -CALLS-> outside ext:os.Getenv  :23
+handle -CALLS-> outside ext:os.Getenv  :26
+handle -CALLS-> outside ext:os.Getenv  :26
+handle -CALLS-> outside ext:os.Getenv  :26
+handle -CALLS-> outside ext:os.Getenv  :27
+handle -CALLS-> outside ext:os.Getenv  :31
+handle -CALLS-> outside ext:strings.NewReader  :28
+handle -CALLS-> outside ext:strings.NewReader  :29
 handle -READS-> StockTable  :20
 handle -READS-> StockTable  :20
 handle -READS-> legacy-catalog  :25
@@ -1338,17 +1338,17 @@ handle -WRITES-> Reports  :25
 handle -WRITES-> Reports  :26
 handle -WRITES-> StockTable  :21
 handle -WRITES-> StockTable  :35
-handler -CALLS-> outside -60  :9
-handler -CALLS-> outside -61  :11
-handler -CALLS-> outside -76  :11
-handler -CALLS-> outside -77  :13
-handler -CALLS-> outside -78  :15
-handler -CALLS-> outside -79  :16
-handler -CALLS-> outside -80  :16
-handler -CALLS-> outside -81  :17
-handler -CALLS-> outside -82  :18
-handler -CALLS-> outside -83  :20
-handler -CALLS-> outside -84  :20
+handler -CALLS-> outside ?Table  :11
+handler -CALLS-> outside ?get  :17
+handler -CALLS-> outside ?publish  :18
+handler -CALLS-> outside ?put_item  :16
+handler -CALLS-> outside ?put_object  :20
+handler -CALLS-> outside ext:@aws-sdk/client-dynamodb.DynamoDBClient.send  :11
+handler -CALLS-> outside ext:@aws-sdk/client-s3.S3Client.send  :9
+handler -CALLS-> outside ext:boto3.client  :20
+handler -CALLS-> outside ext:json.dumps  :16
+handler -CALLS-> outside ext:json.loads  :15
+handler -CALLS-> outside ext:os.environ.get  :13
 handler -READS-> Reports  :9
 handler -SENDS_TO-> Alerts  :18
 handler -WRITES-> AuditTable  :16
@@ -1375,186 +1375,186 @@ kettle-order-events-dev -SENDS_TO-> Invoicing/Queue  :94
 kettle-order-events-dev -SENDS_TO-> MailQueue  :29
 legacy-catalog -PASSES_NAME-> Checkout/Fn  :51
 legacy-catalog -PASSES_NAME-> StockSync/Fn  :126
-loyalty-stack.ts -IMPORTS-> outside -1  :1
-loyalty-stack.ts -IMPORTS-> outside -10  :1
-loyalty-stack.ts -IMPORTS-> outside -11  :1
-loyalty-stack.ts -IMPORTS-> outside -18  :1
-loyalty-stack.ts -IMPORTS-> outside -20  :1
-main -CALLS-> outside -84  :13
-main -CALLS-> outside -85  :12
-main -CALLS-> outside -86  :12
-main -CALLS-> outside -99  :24
-main -CALLS-> outside -99  :30
-main -CALLS-> outside -99  :31
-main -CALLS-> outside -99  :32
-main -CALLS-> outside -99  :33
-main -CALLS-> outside -99  :35
-main -CALLS-> outside -99  :35
-main -CALLS-> outside -99  :37
-main -CALLS-> outside -99  :38
-main -CALLS-> outside -99  :42
-main -CALLS-> outside -99  :72
+loyalty-stack.ts -IMPORTS-> outside ext:@aws-cdk/aws-lambda-go-alpha  :1
+loyalty-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+loyalty-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+loyalty-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+loyalty-stack.ts -IMPORTS-> outside ext:constructs  :1
+main -CALLS-> outside ?get_object  :12
+main -CALLS-> outside ?put_object  :13
+main -CALLS-> outside ?read  :12
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :24
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :30
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :31
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :32
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :33
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :35
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :35
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :37
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :38
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :42
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :72
 main -WRITES-> Uploads  :13
-main.go -IMPORTS-> outside -100  :1
-main.go -IMPORTS-> outside -101  :1
-main.go -IMPORTS-> outside -102  :1
-main.go -IMPORTS-> outside -103  :1
-main.go -IMPORTS-> outside -104  :1
-main.go -IMPORTS-> outside -104  :1
-main.go -IMPORTS-> outside -104  :1
-main.go -IMPORTS-> outside -104  :1
-main.go -IMPORTS-> outside -113  :1
-main.go -IMPORTS-> outside -113  :1
-main.go -IMPORTS-> outside -114  :1
-main.go -IMPORTS-> outside -114  :1
-main.go -IMPORTS-> outside -118  :1
-main.go -IMPORTS-> outside -120  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -74  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -87  :1
-main.go -IMPORTS-> outside -88  :1
-main.go -IMPORTS-> outside -88  :1
-main.go -IMPORTS-> outside -88  :1
-main.go -IMPORTS-> outside -88  :1
-main.go -IMPORTS-> outside -88  :1
-main.go -IMPORTS-> outside -88  :1
-main.go -IMPORTS-> outside -88  :1
-main.go -IMPORTS-> outside -88  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -89  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -90  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -91  :1
-main.go -IMPORTS-> outside -92  :1
-main.go -IMPORTS-> outside -92  :1
-main.go -IMPORTS-> outside -92  :1
-main.go -IMPORTS-> outside -92  :1
-main.go -IMPORTS-> outside -92  :1
-main.go -IMPORTS-> outside -93  :1
-main.go -IMPORTS-> outside -93  :1
-main.go -IMPORTS-> outside -93  :1
-main.go -IMPORTS-> outside -93  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:encoding/json  :1
+main.go -IMPORTS-> outside ext:errors  :1
+main.go -IMPORTS-> outside ext:fmt  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/events  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/config  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb/types  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb/types  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb/types  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb/types  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/eventbridge  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/eventbridge/types  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sns  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:strings  :1
+main.go -IMPORTS-> outside ext:strings  :1
 notifications-stack.ts -IMPORTS-> config.ts  :1
 notifications-stack.ts -IMPORTS-> env.ts  :1
 notifications-stack.ts -IMPORTS-> go-service.ts  :1
 notifications-stack.ts -IMPORTS-> grants.ts  :1
-notifications-stack.ts -IMPORTS-> outside -1  :1
-notifications-stack.ts -IMPORTS-> outside -10  :1
-notifications-stack.ts -IMPORTS-> outside -11  :1
-notifications-stack.ts -IMPORTS-> outside -21  :1
-notifications-stack.ts -IMPORTS-> outside -32  :1
-notifications-stack.ts -IMPORTS-> outside -33  :1
-notifications-stack.ts -IMPORTS-> outside -34  :1
-notifications-stack.ts -IMPORTS-> outside -4  :1
-notifications-stack.ts -IMPORTS-> outside -8  :1
+notifications-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+notifications-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+notifications-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-event-sources  :1
+notifications-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
+notifications-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns-subscriptions  :1
+notifications-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+notifications-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-ssm  :1
+notifications-stack.ts -IMPORTS-> outside ext:constructs  :1
+notifications-stack.ts -IMPORTS-> outside ext:node:path  :1
 orders-stack.ts -IMPORTS-> config.ts  :1
 orders-stack.ts -IMPORTS-> env.ts  :1
 orders-stack.ts -IMPORTS-> go-service.ts  :1
-orders-stack.ts -IMPORTS-> outside -1  :1
-orders-stack.ts -IMPORTS-> outside -10  :1
-orders-stack.ts -IMPORTS-> outside -11  :1
-orders-stack.ts -IMPORTS-> outside -18  :1
-orders-stack.ts -IMPORTS-> outside -20  :1
-orders-stack.ts -IMPORTS-> outside -21  :1
-orders-stack.ts -IMPORTS-> outside -24  :1
-orders-stack.ts -IMPORTS-> outside -27  :1
-orders-stack.ts -IMPORTS-> outside -32  :1
-orders-stack.ts -IMPORTS-> outside -33  :1
-orders-stack.ts -IMPORTS-> outside -43  :1
-orders-stack.ts -IMPORTS-> outside -44  :1
+orders-stack.ts -IMPORTS-> outside ext:@aws-cdk/aws-lambda-go-alpha  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events-targets  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-iam  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-event-sources  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns-subscriptions  :1
+orders-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+orders-stack.ts -IMPORTS-> outside ext:constructs  :1
 orders-stack.ts -IMPORTS-> queue.ts  :1
 orders-stack.ts -IMPORTS-> queued-function.ts  :1
 orders-stack.ts -IMPORTS-> service-stack.ts  :1
 partner-feed -PASSES_NAME-> Fulfilment/Handler/Fn  :99
-payment.ts -IMPORTS-> outside -69  :1
+payment.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
 queued-function.ts -IMPORTS-> go-service.ts  :1
-queued-function.ts -IMPORTS-> outside -10  :1
-queued-function.ts -IMPORTS-> outside -11  :1
-queued-function.ts -IMPORTS-> outside -20  :1
-queued-function.ts -IMPORTS-> outside -21  :1
-reports-stack.exporter.ts -IMPORTS-> outside -58  :1
-reports-stack.exporter.ts -IMPORTS-> outside -59  :1
+queued-function.ts -IMPORTS-> outside ext:@aws-cdk/aws-lambda-go-alpha  :1
+queued-function.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-event-sources  :1
+queued-function.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+queued-function.ts -IMPORTS-> outside ext:constructs  :1
+reports-stack.exporter.ts -IMPORTS-> outside ext:@aws-sdk/client-dynamodb  :1
+reports-stack.exporter.ts -IMPORTS-> outside ext:@aws-sdk/client-s3  :1
 reports-stack.ts -IMPORTS-> audited-worker.ts  :1
 reports-stack.ts -IMPORTS-> config.ts  :1
 reports-stack.ts -IMPORTS-> env.ts  :1
 reports-stack.ts -IMPORTS-> go-service.ts  :1
-reports-stack.ts -IMPORTS-> outside -1  :1
-reports-stack.ts -IMPORTS-> outside -11  :1
-reports-stack.ts -IMPORTS-> outside -21  :1
-reports-stack.ts -IMPORTS-> outside -24  :1
-reports-stack.ts -IMPORTS-> outside -27  :1
-reports-stack.ts -IMPORTS-> outside -4  :1
-reports-stack.ts -IMPORTS-> outside -43  :1
-reports-stack.ts -IMPORTS-> outside -44  :1
-reports-stack.ts -IMPORTS-> outside -62  :1
-reports-stack.ts -IMPORTS-> outside -8  :1
-reports-stack.ts -IMPORTS-> outside -9  :1
+reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events  :1
+reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events-targets  :1
+reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-iam  :1
+reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-event-sources  :1
+reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3-notifications  :1
+reports-stack.ts -IMPORTS-> outside ext:constructs  :1
+reports-stack.ts -IMPORTS-> outside ext:node:path  :1
 reports-stack.ts -IMPORTS-> service-stack.ts  :1
-resize.py -IMPORTS-> outside -74  :1
-resize.py -IMPORTS-> outside -75  :1
+resize.py -IMPORTS-> outside ext:boto3  :1
+resize.py -IMPORTS-> outside ext:os  :1
 schedule OrderPlacedRule  infra/lib/reports-stack.ts:81
 schedule StockSyncSchedule  infra/lib/orders-stack.ts:136
 schedule dailyReportSchedule  infra/lib/reports-stack.ts:60
 schedule weeklyReportSchedule  infra/lib/reports-stack.ts:60
-service-stack.ts -IMPORTS-> outside -1  :1
-service-stack.ts -IMPORTS-> outside -10  :1
-service-stack.ts -IMPORTS-> outside -11  :1
+service-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+service-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+service-stack.ts -IMPORTS-> outside ext:constructs  :1
 shop.ts -IMPORTS-> api-stack.ts  :1
 shop.ts -IMPORTS-> data-stack.ts  :1
 shop.ts -IMPORTS-> notifications-stack.ts  :1
 shop.ts -IMPORTS-> orders-stack.ts  :1
-shop.ts -IMPORTS-> outside -1  :1
+shop.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 shop.ts -IMPORTS-> reports-stack.ts  :1
-store.go -IMPORTS-> outside -74  :1
-store.go -IMPORTS-> outside -87  :1
-store.go -IMPORTS-> outside -90  :1
-store.go -IMPORTS-> outside -92  :1
-store.go -IMPORTS-> outside -93  :1
+store.go -IMPORTS-> outside ext:context  :1
+store.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+store.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+store.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb/types  :1
+store.go -IMPORTS-> outside ext:os  :1
 table AuditTable  infra/lib/data-stack.ts:33
 table OrdersTable  infra/lib/data-stack.ts:19
 table Reports  infra/lib/data-stack.ts:37

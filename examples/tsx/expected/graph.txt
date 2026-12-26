@@ -1,16 +1,16 @@
 App -CALLS-> OrderList  :4
-Cart -EXTENDS-> outside -1  :4
+Cart -EXTENDS-> outside ext:Component<{ limit: number }>  :4
 Cart.render -CALLS-> OrderList  :6
 Cart.tsx -IMPORTS-> OrderList.tsx  :1
-Cart.tsx -IMPORTS-> outside -2  :1
+Cart.tsx -IMPORTS-> outside ext:react  :1
 OrderList -CALLS-> Empty  :14
 OrderList -CALLS-> OrderRow  :17
-OrderList -CALLS-> outside -3  :16
-OrderList -CALLS-> outside -4  :17
+OrderList -CALLS-> outside ?String  :16
+OrderList -CALLS-> outside ext:Array.map  :17
 OrderList -CALLS-> useCount  :13
 OrderList -CALLS-> useOrders  :12
 OrderList.tsx -IMPORTS-> OrderRow.tsx  :1
-OrderList.tsx -IMPORTS-> outside -2  :1
+OrderList.tsx -IMPORTS-> outside ext:react  :1
 OrderList.tsx -IMPORTS-> types.ts  :1
 OrderList.tsx -IMPORTS-> useOrders.ts  :1
 OrderRow -CALLS-> formatTotal  :3

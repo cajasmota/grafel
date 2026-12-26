@@ -1,5 +1,5 @@
 /real -ROUTES_TO-> A.m  :8
-A.java -IMPORTS-> outside -1  :1
+A.java -IMPORTS-> outside ext:org.springframework.kafka.annotation.KafkaListener  :1
 A.m -IMPLEMENTS-> http:GET:/real  :8
 A.on -SUBSCRIBES_TO-> real-topic  :10
 endpoint http:GET:/real  6664b-comment-control/A.java:8  [spring-mvc-endpoint]

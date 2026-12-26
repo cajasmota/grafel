@@ -1,8 +1,8 @@
-A.constructor -CALLS-> outside -2  :6
+A.constructor -CALLS-> outside ext:@nestjs/common.Inject.Inject  :6
 A.run -CALLS-> Repo.save  :7
 A.run -CALLS-> UserService.findOne  :7
 SqlRepo -IMPLEMENTS-> Repo  :2
-a.ts -IMPORTS-> outside -1  :1
+a.ts -IMPORTS-> outside ext:@nestjs/common  :1
 a.ts -IMPORTS-> repo.ts  :1
 a.ts -IMPORTS-> u.service.ts  :1
 field A.repo: -  :4

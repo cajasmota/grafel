@@ -1,52 +1,52 @@
 Api -RUNS-> main  :13
-Audit -CALLS-> outside -41  :47
-Audit -CALLS-> outside -50  :47
-BillingProperties.java -IMPORTS-> outside -1  :1
-Both -CALLS-> outside -41  :28
-Both -CALLS-> outside -48  :29
+Audit -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :47
+Audit -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.Scan  :47
+BillingProperties.java -IMPORTS-> outside ext:org.springframework.boot.context.properties.ConfigurationProperties  :1
+Both -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :28
+Both -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.TransactWriteItems  :29
 Both -WRITES-> Companies  :27
 Companies -PASSES_NAME-> Company  :14
 Company -RUNS-> main  :13
-CompanyRepository.Save -CALLS-> outside -54  :20
+CompanyRepository.Save -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/dynamodb.DynamoDB.PutItemWithContext  :20
 CompanyRepository.Save -WRITES-> Companies  :20
 CompanyRepository.Save -WRITES-> Invoices  :20
-Drop -CALLS-> outside -41  :43
-Drop -CALLS-> outside -42  :43
-Export -CALLS-> outside -41  :38
-Export -CALLS-> outside -43  :38
-Exporter -CALLS-> outside -3  :6
+Drop -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :43
+Drop -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.DeleteItem  :43
+Export -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :38
+Export -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3.Client.PutObject  :38
+Exporter -CALLS-> outside ext:software.amazon.awssdk.services.s3.S3Client.create  :6
 Exporter.export -CALLS-> ExportRequest.getBucketName  :10
-Exporter.export -CALLS-> outside -4  :10
-Exporter.export -CALLS-> outside -5  :10
-Exporter.export -CALLS-> outside -6  :10
-Exporter.java -IMPORTS-> outside -2  :1
+Exporter.export -CALLS-> outside ?bucket  :10
+Exporter.export -CALLS-> outside ?key  :10
+Exporter.export -CALLS-> outside ext:software.amazon.awssdk.services.s3.S3Client.putObject  :10
+Exporter.java -IMPORTS-> outside ext:software.amazon.awssdk.services.s3.S3Client  :1
 ExporterTest.fill -CALLS-> ExportRequest.setBucketName  :5
 ExporterTest.fill -CREATES-> ExportRequest  :5
-Get -CALLS-> outside -41  :22
-Get -CALLS-> outside -47  :22
+Get -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :22
+Get -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :22
 Get -READS-> Companies  :22
-Handler -CALLS-> outside -8  :6
+Handler -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.create  :6
 Handler.Handle -CALLS-> Sender.Enqueue  :14
 Handler.Handle -MAY_CALL-> sqsSender.Enqueue  :14
-Handler.deliver -CALLS-> outside -10  :16
-Handler.deliver -CALLS-> outside -11  :16
-Handler.deliver -CALLS-> outside -12  :16
-Handler.deliver -CALLS-> outside -13  :16
+Handler.deliver -CALLS-> outside ?body  :16
+Handler.deliver -CALLS-> outside ?messageBody  :16
+Handler.deliver -CALLS-> outside ?queueUrl  :16
+Handler.deliver -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :16
 Handler.deliver -SENDS_TO-> Jobs  :16
-Handler.forward -CALLS-> outside -10  :21
-Handler.forward -CALLS-> outside -11  :21
-Handler.forward -CALLS-> outside -12  :21
-Handler.forward -CALLS-> outside -13  :21
+Handler.forward -CALLS-> outside ?body  :21
+Handler.forward -CALLS-> outside ?messageBody  :21
+Handler.forward -CALLS-> outside ?queueUrl  :21
+Handler.forward -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :21
 Handler.handleRequest -CALLS-> Handler.deliver  :9
 Handler.handleRequest -CALLS-> Handler.forward  :10
-Handler.handleRequest -CALLS-> outside -9  :9
+Handler.handleRequest -CALLS-> outside ext:java.lang.System.getenv  :9
 Handler.handleRequest -CREATES-> Send  :9
-Handler.java -IMPORTS-> outside -7  :1
+Handler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
 HandlerTest.java -IMPORTS-> Names  :1
-HandlerTest.java -IMPORTS-> outside -7  :1
-HandlerTest.seeds -CALLS-> outside -10  :10
-HandlerTest.seeds -CALLS-> outside -11  :10
-HandlerTest.seeds -CALLS-> outside -12  :10
+HandlerTest.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
+HandlerTest.seeds -CALLS-> outside ?messageBody  :10
+HandlerTest.seeds -CALLS-> outside ?queueUrl  :10
+HandlerTest.seeds -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :10
 HandlerTest.seeds -SENDS_TO-> audit-queue  :12
 HandlerTest.seeds -SENDS_TO-> test-queue  :10
 Invoice -RUNS-> main  :13
@@ -57,55 +57,55 @@ Jobs -PASSES_NAME-> Api  :16
 Jobs -PASSES_NAME-> JavaFn  :18
 Jobs -PASSES_NAME-> PyJob  :17
 Listeners.bill -CALLS-> BillingProperties.getQueueUrl  :34
-Listeners.bill -CALLS-> outside -10  :34
-Listeners.bill -CALLS-> outside -11  :34
-Listeners.bill -CALLS-> outside -12  :34
+Listeners.bill -CALLS-> outside ?messageBody  :34
+Listeners.bill -CALLS-> outside ?queueUrl  :34
+Listeners.bill -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :34
 Listeners.bill -SENDS_TO-> billing-queue  :34
-Listeners.java -IMPORTS-> outside -14  :1
-Listeners.java -IMPORTS-> outside -7  :1
+Listeners.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
+Listeners.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
 Listeners.orders -RECEIVES_FROM-> orders-inbox  :18
-Listeners.report -CALLS-> outside -10  :39
-Listeners.report -CALLS-> outside -11  :39
-Listeners.report -CALLS-> outside -12  :39
-Listeners.report -CALLS-> outside -15  :39
+Listeners.report -CALLS-> outside ?getReport  :39
+Listeners.report -CALLS-> outside ?messageBody  :39
+Listeners.report -CALLS-> outside ?queueUrl  :39
+Listeners.report -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :39
 Listeners.report -SENDS_TO-> report-queue  :39
 Listeners.report -SENDS_TO-> report-queue-dev  :39
-Lookup -CALLS-> outside -40  :24
-Lookup -CALLS-> outside -41  :24
-Many -CALLS-> outside -49  :36
+Lookup -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :24
+Lookup -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.Query  :24
+Many -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchWriteItem  :36
 Many -WRITES-> Companies  :36
 NewCompanyRepository -CREATES-> CompanyRepository  :15
 NewSender -CREATES-> sqsSender  :17
-Purge -CALLS-> outside -41  :29
-Purge -CALLS-> outside -42  :29
+Purge -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :29
+Purge -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.DeleteItem  :29
 PyJob -RUNS-> handle  :17
-Query -CALLS-> outside -40  :19
-Query -CALLS-> outside -41  :19
+Query -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :19
+Query -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.Query  :19
 Query -READS-> Companies  :19
-QueueConfiguration.java -IMPORTS-> outside -16  :1
-QueueConfiguration.java -IMPORTS-> outside -17  :1
-QueueConfiguration.java -IMPORTS-> outside -18  :1
+QueueConfiguration.java -IMPORTS-> outside ext:lombok.Data  :1
+QueueConfiguration.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Value  :1
+QueueConfiguration.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
 Seed -CALLS-> Drop  :16
-Seed -CALLS-> outside -41  :14
-Seed -CALLS-> outside -45  :14
+Seed -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :14
+Seed -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.PutItem  :14
 Seed -WRITES-> companies-it  :14
 TestExport -CREATES-> OutputModel  :16
 TestPurge -CALLS-> Purge  :12
 TestSeed -CALLS-> Seed  :9
-app.ts -IMPORTS-> outside -19  :1
-app.ts -IMPORTS-> outside -20  :1
-app.ts -IMPORTS-> outside -21  :1
-app.ts -IMPORTS-> outside -22  :1
-backfill.py -IMPORTS-> outside -25  :1
-client.go -IMPORTS-> outside -24  :1
-client.go -IMPORTS-> outside -32  :1
-client.go -IMPORTS-> outside -37  :1
-client.go -IMPORTS-> outside -51  :1
-data.go -IMPORTS-> outside -32  :1
-data.go -IMPORTS-> outside -37  :1
-data.go -IMPORTS-> outside -38  :1
-data.go -IMPORTS-> outside -39  :1
-data_test.go -IMPORTS-> outside -44  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+backfill.py -IMPORTS-> outside ext:boto3  :1
+client.go -IMPORTS-> outside ext:context  :1
+client.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+client.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs  :1
+client.go -IMPORTS-> outside ext:os  :1
+data.go -IMPORTS-> outside ext:context  :1
+data.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+data.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+data.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3  :1
+data_test.go -IMPORTS-> outside ext:testing  :1
 fact Api app = infra/app.ts
 fact Api app_stages = -
 fact Api file = infra/app.ts
@@ -332,7 +332,7 @@ file repo.go  -:0  [example.com/lib/repo]
 file settings.py  -:0
 file store.go  -:0  [example.com/app/internal/store]
 file test_job.py  -:0
-find -CALLS-> outside -36  :30
+find -CALLS-> outside ext:context.Context.Value  :30
 function Audit  go/app/internal/store/store.go:40
 function BillingProperties.getQueueUrl  java/src/main/java/com/acme/BillingProperties.java:9
 function BillingProperties.setQueueUrl  java/src/main/java/com/acme/BillingProperties.java:13  [String]
@@ -381,7 +381,7 @@ function run  tools/backfill.py:6
 function send  py/job.py:12
 function sqsSender.Enqueue  go/lib/client/client.go:20
 function test_output  test/test_job.py:4
-go -CALLS-> outside -23  :13
+go -CALLS-> outside ?fromAsset  :13
 handle -CALLS-> Audit  :20
 handle -CALLS-> Both  :18
 handle -CALLS-> CompanyRepository.Save  :13
@@ -396,60 +396,60 @@ handle -CALLS-> Purge  :25
 handle -CALLS-> Query  :23
 handle -CALLS-> find  :22
 handle -CALLS-> load  :17
-handle -CALLS-> outside -26  :22
-handle -CALLS-> outside -27  :19
-handle -CALLS-> outside -28  :22
-handle -CALLS-> outside -29  :24
-handle -CALLS-> outside -30  :24
-handle -CALLS-> outside -35  :13
-handle -CALLS-> outside -35  :15
+handle -CALLS-> outside ?put_item  :19
+handle -CALLS-> outside ?put_object  :24
+handle -CALLS-> outside ?send_message  :22
+handle -CALLS-> outside ext:boto3.client  :24
+handle -CALLS-> outside ext:os.Getenv  :13
+handle -CALLS-> outside ext:os.Getenv  :15
+handle -CALLS-> outside ext:os.path.expandvars  :22
 handle -CALLS-> send  :20
 handle -WRITES-> Invoices  :19
-init -CALLS-> outside -35  :17
+init -CALLS-> outside ext:os.Getenv  :17
 job Api  infra/app.ts:13
 job Company  infra/app.ts:13
 job Invoice  infra/app.ts:13
 job JavaFn  infra/app.ts:18
 job PyJob  infra/app.ts:17
-job.py -IMPORTS-> outside -24  :1
-job.py -IMPORTS-> outside -25  :1
+job.py -IMPORTS-> outside ext:boto3  :1
+job.py -IMPORTS-> outside ext:os  :1
 job.py -IMPORTS-> settings.py  :1
-kit.go -IMPORTS-> outside -32  :1
-kit.go -IMPORTS-> outside -37  :1
-kit.go -IMPORTS-> outside -38  :1
+kit.go -IMPORTS-> outside ext:context  :1
+kit.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+kit.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
 main -CALLS-> NewSender  :18
-main -CALLS-> outside -34  :16
-main -CALLS-> outside -34  :19
-main -CALLS-> outside -34  :32
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :19
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :32
 main -CREATES-> Handler  :18
-main.go -IMPORTS-> outside -24  :1
-main.go -IMPORTS-> outside -24  :1
-main.go -IMPORTS-> outside -32  :1
-main.go -IMPORTS-> outside -32  :1
-main.go -IMPORTS-> outside -32  :1
-main.go -IMPORTS-> outside -33  :1
-main.go -IMPORTS-> outside -33  :1
-main.go -IMPORTS-> outside -33  :1
-repo.go -IMPORTS-> outside -32  :1
-repo.go -IMPORTS-> outside -53  :1
-run -CALLS-> outside -26  :7
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+repo.go -IMPORTS-> outside ext:context  :1
+repo.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/dynamodb  :1
+run -CALLS-> outside ?send_message  :7
 run -SENDS_TO-> backfill-queue  :7
-send -CALLS-> outside -26  :13
+send -CALLS-> outside ?send_message  :13
 send -SENDS_TO-> Jobs  :13
-settings.py -IMPORTS-> outside -24  :1
-sqsSender.Enqueue -CALLS-> outside -35  :21
-sqsSender.Enqueue -CALLS-> outside -41  :21
-sqsSender.Enqueue -CALLS-> outside -52  :21
+settings.py -IMPORTS-> outside ext:os  :1
+sqsSender.Enqueue -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :21
+sqsSender.Enqueue -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.Client.SendMessage  :21
+sqsSender.Enqueue -CALLS-> outside ext:os.Getenv  :21
 sqsSender.Enqueue -SENDS_TO-> Jobs  :21
-store.go -IMPORTS-> outside -24  :1
-store.go -IMPORTS-> outside -32  :1
-store.go -IMPORTS-> outside -37  :1
-store.go -IMPORTS-> outside -38  :1
-store.go -IMPORTS-> outside -46  :1
+store.go -IMPORTS-> outside ext:context  :1
+store.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+store.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+store.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb/types  :1
+store.go -IMPORTS-> outside ext:os  :1
 table Companies  infra/app.ts:9
 table Invoices  infra/app.ts:10
 table companies-it  -:0
-test_job.py -IMPORTS-> outside -31  :1
+test_job.py -IMPORTS-> outside ext:settings  :1
 topic Jobs  infra/app.ts:11
 topic audit-queue  -:0
 topic backfill-queue  -:0

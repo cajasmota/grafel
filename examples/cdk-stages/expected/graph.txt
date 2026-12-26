@@ -1,45 +1,45 @@
 Api -MAY_READ-> DevOrders  :13
 Api -MAY_READ-> Orders  :13
-Api -RUNS-> outside -13  :12
-Audit -RUNS-> outside -13  :19
-Deploy -EXTENDS-> outside -10  :5
+Api -RUNS-> outside ?inline code  :12
+Audit -RUNS-> outside ?inline code  :19
+Deploy -EXTENDS-> outside ext:Stage  :5
 DevOrders -PASSES_NAME-> Api  :12
-Edge -EXTENDS-> outside -3  :5
-Env -EXTENDS-> outside -10  :11
+Edge -EXTENDS-> outside ext:Stack  :5
+Env -EXTENDS-> outside ext:Stage  :11
 Env.constructor -CREATES-> Work  :14
-Flag -RUNS-> outside -13  :23
+Flag -RUNS-> outside ?inline code  :23
 Orders -PASSES_NAME-> Api  :12
-Seeder -RUNS-> outside -13  :15
-Service -EXTENDS-> outside -3  :6
-Service.constructor -CALLS-> outside -7  :9
-Shop -EXTENDS-> outside -3  :6
-Shop.constructor -CALLS-> outside -7  :12
-Shop.constructor -CALLS-> outside -8  :13
-Shop.constructor -CALLS-> outside -9  :22
-Site -EXTENDS-> outside -3  :5
-Work -EXTENDS-> outside -3  :5
-app.ts -IMPORTS-> outside -1  :1
-app.ts -IMPORTS-> outside -1  :1
-app.ts -IMPORTS-> outside -1  :1
-app.ts -IMPORTS-> outside -1  :1
-app.ts -IMPORTS-> outside -1  :1
-app.ts -IMPORTS-> outside -1  :1
-app.ts -IMPORTS-> outside -1  :1
-app.ts -IMPORTS-> outside -1  :1
-app.ts -IMPORTS-> outside -11  :1
-app.ts -IMPORTS-> outside -2  :1
-app.ts -IMPORTS-> outside -2  :1
-app.ts -IMPORTS-> outside -2  :1
-app.ts -IMPORTS-> outside -2  :1
-app.ts -IMPORTS-> outside -4  :1
-app.ts -IMPORTS-> outside -6  :1
-app.ts -IMPORTS-> outside -6  :1
-app.ts -IMPORTS-> outside -6  :1
-app.ts -IMPORTS-> outside -6  :1
+Seeder -RUNS-> outside ?inline code  :15
+Service -EXTENDS-> outside ext:Stack  :6
+Service.constructor -CALLS-> outside ?fromInline  :9
+Shop -EXTENDS-> outside ext:Stack  :6
+Shop.constructor -CALLS-> outside ?fromInline  :12
+Shop.constructor -CALLS-> outside ?tryGetContext  :22
+Shop.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadData  :13
+Site -EXTENDS-> outside ext:Stack  :5
+Work -EXTENDS-> outside ext:Stack  :5
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+app.ts -IMPORTS-> outside ext:constructs  :1
+app.ts -IMPORTS-> outside ext:constructs  :1
+app.ts -IMPORTS-> outside ext:constructs  :1
+app.ts -IMPORTS-> outside ext:constructs  :1
 app.ts -IMPORTS-> shop.ts  :1
 app.ts -IMPORTS-> site.ts  :1
 app.ts -IMPORTS-> site.ts  :1
-billing/Fn -RUNS-> outside -13  :9
+billing/Fn -RUNS-> outside ?inline code  :9
 fact ??-Q app = tools/app.ts
 fact ??-Q app_stages = -
 fact ??-Q name_unknown = yes
@@ -243,14 +243,14 @@ job Flag  fleet/shop.ts:23
 job Seeder  fleet/shop.ts:15
 job billing/Fn  tools/app.ts:9
 job shipping/Fn  tools/app.ts:9
-shipping/Fn -RUNS-> outside -13  :9
-shop.ts -IMPORTS-> outside -1  :1
-shop.ts -IMPORTS-> outside -4  :1
-shop.ts -IMPORTS-> outside -5  :1
-shop.ts -IMPORTS-> outside -6  :1
-site.ts -IMPORTS-> outside -1  :1
-site.ts -IMPORTS-> outside -12  :1
-site.ts -IMPORTS-> outside -6  :1
+shipping/Fn -RUNS-> outside ?inline code  :9
+shop.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+shop.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+shop.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+shop.ts -IMPORTS-> outside ext:constructs  :1
+site.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+site.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+site.ts -IMPORTS-> outside ext:constructs  :1
 table DevOrders  fleet/shop.ts:10
 table Orders  fleet/shop.ts:11
 table Pages  shared/site.ts:8

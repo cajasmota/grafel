@@ -336,8 +336,14 @@ def finish(key):
     if i["state"] != "review": raise Refused(f"{key} is {i['state']}")
     if git(T, "status", "--porcelain"): raise Refused("the branch folder has changes that belong to no task")
     before = git(T, "rev-parse", "HEAD")
-    if subprocess.run(["git", "-C", T, *[x for k, v in cf["author"].items() for x in ("-c", f"user.{k}={v}")], "cherry-pick", f"refs/task/{key}"], capture_output=True).returncode:
-        git(T, "cherry-pick", "--abort", ok=False); return back(key, "does not fit the branch any more")
+    author = [x for k, v in cf["author"].items() for x in ("-c", f"user.{k}={v}")]
+    if subprocess.run(["git", "-C", T, *author, "cherry-pick", f"refs/task/{key}"], capture_output=True).returncode:
+        # Two tasks changed the result of the same example: the results are written again by the merged program, and shown.
+        clash = git(T, "diff", "--name-only", "--diff-filter=U").splitlines(); names = sorted({m[1] for f in clash if (m := re.match(r"examples/(.+)/expected/", f))})
+        if not names or any("/expected/" not in f for f in clash) or not cf.get("rewrite"): git(T, "cherry-pick", "--abort", ok=False); return back(key, "does not fit the branch any more: " + ", ".join(clash[:4]))
+        git(T, "checkout", "--ours", "--", *clash); p = sh(None, cf["rewrite"] + " " + " ".join(names), T, 5)
+        if p.returncode: git(T, "cherry-pick", "--abort", ok=False); return back(key, f"the results cannot be written again: {(p.stdout + p.stderr)[-300:]}")
+        git(T, "add", "-A"); git(T, *author, "-c", "core.editor=true", "cherry-pick", "--continue"); print("written again:", ", ".join(names))
     for name, cmd in (("proof", i["data"]["proof"]), ("check", cf["check"]), ("private data", cf.get("private_check", "true"))):
         p = sh(None, cmd, T, 10)
         if p.returncode: git(T, "reset", "-q", "--hard", before); git(T, "clean", "-fdq"); return back(key, f"{name} fails after the merge: {(p.stdout + p.stderr).strip()[-300:]}")

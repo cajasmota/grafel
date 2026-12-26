@@ -5,5 +5,6 @@ tools/build.sh
 $BLOOD check 2>&1 | tail -1
 $BLOOD test 2>&1 | tail -1
 python3 tools/examples.py | tail -30
+python3 tools/examples.py --edit java calls cdk multi ts python js go | tail -12   # all of them: 25 s, before a milestone ends
 python3 tools/work/test_work.py | tail -1
 echo "check: $((SECONDS - t)) s"

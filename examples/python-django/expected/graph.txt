@@ -1,22 +1,22 @@
-ActiveUserManager -EXTENDS-> outside -11  :5
+ActiveUserManager -EXTENDS-> outside ext:models.Manager  :5
 ActiveUserManager.by_email -CALLS-> ActiveUserManager.get_queryset  :12
-ActiveUserManager.by_email -CALLS-> outside -15  :12
-ActiveUserManager.get_queryset -CALLS-> outside -14  :9
-ActiveUserManager.get_queryset -CALLS-> outside -15  :9
-User -EXTENDS-> outside -12  :15
-UserAdmin -EXTENDS-> outside -8  :8
-UserDetailView -EXTENDS-> outside -20  :17
-UserDetailView.get -CALLS-> outside -19  :22
-UserDetailView.get -CALLS-> outside -24  :22
-UserDetailView.get -CALLS-> outside -25  :21
-UserListView -EXTENDS-> outside -20  :8
-UserListView.get -CALLS-> outside -23  :12
-UserListView.get -CALLS-> outside -24  :14
-UsersConfig -EXTENDS-> outside -9  :5
+ActiveUserManager.by_email -CALLS-> outside ?filter  :12
+ActiveUserManager.get_queryset -CALLS-> outside ?filter  :9
+ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.Manager.get_queryset  :9
+User -EXTENDS-> outside ext:models.Model  :15
+UserAdmin -EXTENDS-> outside ext:admin.ModelAdmin  :8
+UserDetailView -EXTENDS-> outside ext:View  :17
+UserDetailView.get -CALLS-> outside ?full_label  :22
+UserDetailView.get -CALLS-> outside ?get  :21
+UserDetailView.get -CALLS-> outside ext:django.http.JsonResponse.JsonResponse  :22
+UserListView -EXTENDS-> outside ext:View  :8
+UserListView.get -CALLS-> outside ext:django.db.models.Manager.all  :12
+UserListView.get -CALLS-> outside ext:django.http.JsonResponse.JsonResponse  :14
+UsersConfig -EXTENDS-> outside ext:AppConfig  :5
 admin.py -IMPORTS-> models.py  :1
-admin.py -IMPORTS-> outside -6  :1
+admin.py -IMPORTS-> outside ext:django.contrib  :1
 apps.py -IMPORTS-> __init__.py  :1
-apps.py -IMPORTS-> outside -10  :1
+apps.py -IMPORTS-> outside ext:django.apps  :1
 field User.Meta.ordering: -  :23
 field User.active: -  :15
 field User.email: -  :15
@@ -53,16 +53,16 @@ function UsersConfig.ready  users/apps.py:9
 function health_check  users/views.py:25
 function main  manage.py:8
 function user_post_save  users/signals.py:9
-health_check -CALLS-> outside -24  :27
-main -CALLS-> outside -4  :9
-main -CALLS-> outside -5  :10
-manage.py -IMPORTS-> outside -1  :1
-manage.py -IMPORTS-> outside -2  :1
-manage.py -IMPORTS-> outside -3  :1
-models.py -IMPORTS-> outside -13  :1
+health_check -CALLS-> outside ext:django.http.JsonResponse.JsonResponse  :27
+main -CALLS-> outside ext:django.core.management.execute_from_command_line.execute_from_command_line  :10
+main -CALLS-> outside ext:os.environ.setdefault  :9
+manage.py -IMPORTS-> outside ext:django.core.management  :1
+manage.py -IMPORTS-> outside ext:os  :1
+manage.py -IMPORTS-> outside ext:sys  :1
+models.py -IMPORTS-> outside ext:django.db  :1
 signals.py -IMPORTS-> models.py  :1
-signals.py -IMPORTS-> outside -16  :1
-signals.py -IMPORTS-> outside -17  :1
+signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
+signals.py -IMPORTS-> outside ext:django.dispatch  :1
 type ActiveUserManager  users/models.py:5
 type User  users/models.py:15
 type User.Meta  users/models.py:23
@@ -71,11 +71,11 @@ type UserDetailView  users/views.py:17
 type UserListView  users/views.py:8
 type UsersConfig  users/apps.py:5
 urls.py -IMPORTS-> __init__.py  :1
-urls.py -IMPORTS-> outside -6  :1
-urls.py -IMPORTS-> outside -7  :1
-urls.py -IMPORTS-> outside -7  :1
-user_post_save -CALLS-> outside -18  :8
-user_post_save -CALLS-> outside -19  :12
+urls.py -IMPORTS-> outside ext:django.contrib  :1
+urls.py -IMPORTS-> outside ext:django.urls  :1
+urls.py -IMPORTS-> outside ext:django.urls  :1
+user_post_save -CALLS-> outside ?full_label  :12
+user_post_save -CALLS-> outside ext:django.dispatch.receiver.receiver  :8
 views.py -IMPORTS-> models.py  :1
-views.py -IMPORTS-> outside -21  :1
-views.py -IMPORTS-> outside -22  :1
+views.py -IMPORTS-> outside ext:django.http  :1
+views.py -IMPORTS-> outside ext:django.views  :1

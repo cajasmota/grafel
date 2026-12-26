@@ -1,9 +1,9 @@
 /x/things/:code -ROUTES_TO-> X.one  :5
 Svc.byCode -CALLS-> base  :7
-Svc.byCode -CALLS-> outside -2  :7
-X.one -CALLS-> outside -4  :4
+Svc.byCode -CALLS-> outside ext:axios.default.get  :7
+X.one -CALLS-> outside ext:@nestjs/common.Get.Get  :4
 X.one -IMPLEMENTS-> http:GET:/x/things/:code  :5
-d.ts -IMPORTS-> outside -1  :1
+d.ts -IMPORTS-> outside ext:axios  :1
 endpoint http:GET:/x/things/:code  srv.controller.ts:5  [nest-endpoint]
 field d.ts.BASE: -  :0
 file d.ts  -:0
@@ -13,6 +13,6 @@ function X.one  srv.controller.ts:5
 function base  d.ts:3
 function legacyBase  d.ts:4
 route /x/things/:code  srv.controller.ts:5  [nest-endpoint]
-srv.controller.ts -IMPORTS-> outside -3  :1
+srv.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
 type Svc  d.ts:6
 type X  srv.controller.ts:3

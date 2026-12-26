@@ -3,8 +3,8 @@ Transfers.go -CALLS-> Roles.check  :14
 Transfers.go -CALLS-> Tokens.issue  :14
 Transfers.go -CALLS-> Users.find  :14
 Transfers.go -IMPLEMENTS-> http:POST:/transfers  :13
-Transfers.java -IMPORTS-> outside -1  :1
-Transfers.java -IMPORTS-> outside -2  :1
+Transfers.java -IMPORTS-> outside ext:jakarta.enterprise.context.RequestScoped  :1
+Transfers.java -IMPORTS-> outside ext:jakarta.inject.Inject  :1
 endpoint http:POST:/transfers  Transfers.java:13  [jaxrs-endpoint]
 field Transfers.roles: Roles  :5
 field Transfers.tokens: Tokens  :5

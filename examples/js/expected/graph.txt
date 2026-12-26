@@ -1,10 +1,10 @@
 Store.show -CALLS-> Store.total  :13
 Store.show -CALLS-> money  :13
-Store.total -CALLS-> outside -7  :9
+Store.total -CALLS-> outside ?reduce  :9
 app.js -IMPORTS-> store.js  :1
 app.js -IMPORTS-> util.js  :1
-enqueue -CALLS-> outside -4  :5
-enqueue.js -IMPORTS-> outside -3  :1
+enqueue -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :5
+enqueue.js -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
 field app.js.util: -  :0
 file app.js  -:0
 file enqueue.js  -:0
@@ -22,12 +22,12 @@ function money  src/lib/other.js:2
 function run  src/app.js:4
 function tax  src/lib/format.js:5
 label -CALLS-> money  :4
-money -CALLS-> outside -5  :2
-money -CALLS-> outside -6  :3
+money -CALLS-> outside ?String  :3
+money -CALLS-> outside ?toFixed  :2
 run -CALLS-> Store.show  :6
 run -CALLS-> label  :7
-run -CALLS-> outside -1  :8
-run -CALLS-> outside -2  :9
+run -CALLS-> outside ?handlers[key]  :8
+run -CALLS-> outside ?money  :9
 run -CREATES-> Store  :5
 store.js -IMPORTS-> format.js  :1
 type Store  src/lib/store.js:3

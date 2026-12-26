@@ -6,19 +6,19 @@ User -EXTENDS-> Named  :4
 User -MAPS_TO-> table:users  :4
 UsersController.create -CALLS-> Public  :11
 UsersController.create -CALLS-> UsersService.names  :13
-UsersController.create -CALLS-> outside -5  :12
+UsersController.create -CALLS-> outside ext:@nestjs/common.Post.Post  :12
 UsersController.create -IMPLEMENTS-> http:POST:/users  :11
 UsersController.list -CALLS-> UsersService.names  :14
-UsersController.list -CALLS-> outside -3  :14
+UsersController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :14
 UsersController.list -IMPLEMENTS-> http:GET:/users  :14
 UsersController.one -CALLS-> Named.fullName  :10
 UsersController.one -CALLS-> RequirePage  :9
 UsersController.one -CALLS-> UsersService.find  :10
-UsersController.one -CALLS-> outside -3  :8
-UsersController.one -CALLS-> outside -4  :10
+UsersController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :8
+UsersController.one -CALLS-> outside ext:@nestjs/common.Param.Param  :10
 UsersController.one -IMPLEMENTS-> http:GET:/users/:id  :10
-UsersService.constructor -CALLS-> outside -7  :12
-UsersService.find -CALLS-> outside -8  :13
+UsersService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepository.InjectRepository  :12
+UsersService.find -CALLS-> outside ext:typeorm.Repository.findOne  :13
 UsersService.names -CALLS-> Builder.facet  :22
 UsersService.names -CALLS-> Builder.facets  :22
 UsersService.names -CALLS-> Builder.limit  :22
@@ -31,12 +31,12 @@ UsersService.names -CALLS-> UsersService.find  :18
 UsersService.names -CALLS-> UsersService.price  :20
 UsersService.names -CALLS-> Wallet.show  :21
 UsersService.names -CALLS-> Where.eq  :22
-UsersService.names -CALLS-> outside -10  :16
-UsersService.names -CALLS-> outside -11  :16
-UsersService.names -CALLS-> outside -12  :18
-UsersService.names -CALLS-> outside -13  :24
-UsersService.names -CALLS-> outside -14  :25
-UsersService.names -CALLS-> outside -9  :15
+UsersService.names -CALLS-> outside ?all  :18
+UsersService.names -CALLS-> outside ?format  :25
+UsersService.names -CALLS-> outside ?local  :24
+UsersService.names -CALLS-> outside ext:Array.filter  :16
+UsersService.names -CALLS-> outside ext:Array.map  :16
+UsersService.names -CALLS-> outside ext:typeorm.Repository.find  :15
 UsersService.names -CALLS-> query  :22
 UsersService.names -CALLS-> rates.eur  :21
 UsersService.names -CALLS-> rates.usd  :21
@@ -108,14 +108,14 @@ type UsersService  src/users/users.service.ts:10
 type Wallet  src/common/money.ts:3
 type Where  src/query/builder.ts:1
 type rates  src/common/money.ts:2
-user.entity.ts -IMPORTS-> outside -1  :1
+user.entity.ts -IMPORTS-> outside ext:typeorm  :1
 users.controller.ts -IMPORTS-> index.ts  :1
-users.controller.ts -IMPORTS-> outside -2  :1
+users.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
 users.controller.ts -IMPORTS-> users.service.ts  :1
 users.service.ts -IMPORTS-> builder.ts  :1
 users.service.ts -IMPORTS-> index.ts  :1
 users.service.ts -IMPORTS-> money.ts  :1
-users.service.ts -IMPORTS-> outside -1  :1
-users.service.ts -IMPORTS-> outside -2  :1
-users.service.ts -IMPORTS-> outside -6  :1
+users.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
+users.service.ts -IMPORTS-> outside ext:@nestjs/typeorm  :1
+users.service.ts -IMPORTS-> outside ext:typeorm  :1
 users.service.ts -IMPORTS-> user.entity.ts  :1

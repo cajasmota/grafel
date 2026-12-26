@@ -6,7 +6,7 @@ function ListMixin.list  mixins.py:2
 function UserViewSet.extra  views.py:4
 function go  views.py:7
 go -CALLS-> ListMixin.list  :9
-go -CALLS-> outside -1  :8
+go -CALLS-> outside ?UserViewSet  :8
 type ListMixin  mixins.py:1
 type UserViewSet  views.py:3
 views.py -IMPORTS-> mixins.py  :1

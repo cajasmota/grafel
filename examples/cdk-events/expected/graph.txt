@@ -1,53 +1,53 @@
 Archive -TRIGGERS-> DropFn  :52
 AuditFn -RUNS-> audit  :7
 AuditQueue -TRIGGERS-> AuditFn  :32
-ChannelsStack -EXTENDS-> outside -2  :9
+ChannelsStack -EXTENDS-> outside ext:Stack  :9
 ChargeFn -RUNS-> charge  :7
-ConsumersStack -EXTENDS-> outside -2  :16
+ConsumersStack -EXTENDS-> outside ext:Stack  :16
 ConsumersStack.constructor -CALLS-> handlerFn  :27
-ConsumersStack.constructor -CALLS-> outside -15  :21
-ConsumersStack.constructor -CALLS-> outside -16  :21
-ConsumersStack.constructor -CALLS-> outside -17  :22
-ConsumersStack.constructor -CALLS-> outside -18  :29
-ConsumersStack.constructor -CALLS-> outside -19  :29
-ConsumersStack.constructor -CALLS-> outside -20  :34
-ConsumersStack.constructor -CALLS-> outside -21  :39
-ConsumersStack.constructor -CALLS-> outside -22  :39
-ConsumersStack.constructor -CALLS-> outside -23  :46
-ConsumersStack.constructor -CALLS-> outside -24  :47
-ConsumersStack.constructor -CALLS-> outside -25  :50
-ConsumersStack.constructor -CALLS-> outside -26  :58
-ConsumersStack.constructor -CALLS-> outside -27  :67
-ConsumersStack.constructor -CALLS-> outside -28  :80
+ConsumersStack.constructor -CALLS-> outside ?addSubscription  :39
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib.Fn.importValue  :21
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.fromTableAttributes  :46
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-events.EventBus.fromEventBusName  :58
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda-nodejs.NodejsFunction.addEnvironment  :80
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda-nodejs.NodejsFunction.addEventSource  :47
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda-nodejs.NodejsFunction.addEventSourceMapping  :34
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda-nodejs.NodejsFunction.addToRolePolicy  :67
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda.FilterCriteria.filter  :29
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda.FilterRule.isEqual  :29
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-s3.Bucket.addEventNotification  :50
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sns.SubscriptionFilter.numericFilter  :39
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sns.Topic.fromTopicArn  :22
+ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sqs.Queue.fromQueueArn  :21
 Delivered -TRIGGERS-> NotifyFn  :63
 DropFn -RUNS-> fileDrop  :7
 Dumps -SENDS_TO-> Extra  :54
 EnrichFn -RUNS-> enrich  :7
 Extra -TRIGGERS-> AuditFn  :34
-FlowsStack -EXTENDS-> outside -2  :14
+FlowsStack -EXTENDS-> outside ext:Stack  :14
 FlowsStack.constructor -CALLS-> handlerFn  :18
-FlowsStack.constructor -CALLS-> outside -28  :67
-FlowsStack.constructor -CALLS-> outside -34  :30
-FlowsStack.constructor -CALLS-> outside -35  :30
-FlowsStack.constructor -CALLS-> outside -36  :30
-FlowsStack.constructor -CALLS-> outside -37  :33
-FlowsStack.constructor -CALLS-> outside -38  :33
-FlowsStack.constructor -CALLS-> outside -39  :40
-FlowsStack.constructor -CALLS-> outside -40  :45
-FlowsStack.constructor -CALLS-> outside -41  :47
-FlowsStack.constructor -CALLS-> outside -42  :53
-FlowsStack.constructor -CALLS-> outside -43  :54
-FlowsStack.constructor -CALLS-> outside -44  :54
-FlowsStack.constructor -CALLS-> outside -45  :54
-FlowsStack.constructor -CALLS-> outside -46  :54
-FlowsStack.constructor -CALLS-> outside -47  :55
-FlowsStack.constructor -CALLS-> outside -48  :57
-FlowsStack.constructor -CALLS-> outside -49  :61
-FlowsStack.constructor -CALLS-> outside -50  :65
-FlowsStack.constructor -CALLS-> outside -51  :66
-FlowsStack.constructor -CALLS-> outside -52  :82
-FlowsStack.constructor -CALLS-> outside -53  :82
-FlowsStack.constructor -CALLS-> outside -54  :83
+FlowsStack.constructor -CALLS-> outside ?next  :54
+FlowsStack.constructor -CALLS-> outside ?otherwise  :55
+FlowsStack.constructor -CALLS-> outside ?readFileSync  :30
+FlowsStack.constructor -CALLS-> outside ?require  :30
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib.Fn.sub  :30
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadData  :83
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-ecs.ContainerImage.fromRegistry  :82
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-ecs.FargateTaskDefinition.addContainer  :82
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-events.Schedule.expression  :65
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda-nodejs.NodejsFunction.addEnvironment  :67
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions-tasks.LambdaInvoke.addCatch  :40
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions-tasks.LambdaInvoke.next  :54
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Chain.start  :61
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Choice.when  :54
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Condition.booleanEquals  :54
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.DefinitionBody.fromChainable  :57
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.DefinitionBody.fromFile  :33
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Map.itemProcessor  :45
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Parallel.branch  :47
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.StateMachine.grantStartExecution  :66
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.WaitTime.duration  :53
+FlowsStack.constructor -CALLS-> outside ext:node:path.join  :33
 Inbox -TRIGGERS-> DropFn  :50
 IntakeFn -RUNS-> intake  :7
 Ledger -PASSES_NAME-> Sweeper  :82
@@ -81,28 +81,28 @@ app.ts -IMPORTS-> channels-stack.ts  :1
 app.ts -IMPORTS-> consumers-stack.ts  :1
 app.ts -IMPORTS-> flows-stack.ts  :1
 app.ts -IMPORTS-> names.ts  :1
-app.ts -IMPORTS-> outside -1  :1
-channels-stack.ts -IMPORTS-> outside -1  :1
-channels-stack.ts -IMPORTS-> outside -3  :1
-channels-stack.ts -IMPORTS-> outside -4  :1
-channels-stack.ts -IMPORTS-> outside -5  :1
-channels-stack.ts -IMPORTS-> outside -6  :1
-channels-stack.ts -IMPORTS-> outside -7  :1
-channels-stack.ts -IMPORTS-> outside -8  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+channels-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+channels-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+channels-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events  :1
+channels-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+channels-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
+channels-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+channels-stack.ts -IMPORTS-> outside ext:constructs  :1
 consumers-stack.ts -IMPORTS-> fn.ts  :1
-consumers-stack.ts -IMPORTS-> outside -1  :1
-consumers-stack.ts -IMPORTS-> outside -10  :1
-consumers-stack.ts -IMPORTS-> outside -11  :1
-consumers-stack.ts -IMPORTS-> outside -12  :1
-consumers-stack.ts -IMPORTS-> outside -13  :1
-consumers-stack.ts -IMPORTS-> outside -14  :1
-consumers-stack.ts -IMPORTS-> outside -3  :1
-consumers-stack.ts -IMPORTS-> outside -4  :1
-consumers-stack.ts -IMPORTS-> outside -5  :1
-consumers-stack.ts -IMPORTS-> outside -6  :1
-consumers-stack.ts -IMPORTS-> outside -7  :1
-consumers-stack.ts -IMPORTS-> outside -8  :1
-consumers-stack.ts -IMPORTS-> outside -9  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events-targets  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-iam  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-event-sources  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3-notifications  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns-subscriptions  :1
+consumers-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+consumers-stack.ts -IMPORTS-> outside ext:constructs  :1
 fact Archive app = bin/app.ts
 fact Archive app_stages = -
 fact Archive file = lib/consumers-stack.ts
@@ -557,20 +557,20 @@ file fn.ts  -:0
 file handlers.ts  -:0
 file names.ts  -:0
 flows-stack.ts -IMPORTS-> fn.ts  :1
-flows-stack.ts -IMPORTS-> outside -1  :1
-flows-stack.ts -IMPORTS-> outside -29  :1
-flows-stack.ts -IMPORTS-> outside -3  :1
-flows-stack.ts -IMPORTS-> outside -30  :1
-flows-stack.ts -IMPORTS-> outside -31  :1
-flows-stack.ts -IMPORTS-> outside -32  :1
-flows-stack.ts -IMPORTS-> outside -33  :1
-flows-stack.ts -IMPORTS-> outside -4  :1
-flows-stack.ts -IMPORTS-> outside -7  :1
-flows-stack.ts -IMPORTS-> outside -8  :1
-flows-stack.ts -IMPORTS-> outside -9  :1
-fn.ts -IMPORTS-> outside -29  :1
-fn.ts -IMPORTS-> outside -55  :1
-fn.ts -IMPORTS-> outside -8  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-ecs  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events-targets  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-pipes  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-stepfunctions  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-stepfunctions-tasks  :1
+flows-stack.ts -IMPORTS-> outside ext:constructs  :1
+flows-stack.ts -IMPORTS-> outside ext:node:path  :1
+fn.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+fn.ts -IMPORTS-> outside ext:constructs  :1
+fn.ts -IMPORTS-> outside ext:node:path  :1
 function ChannelsStack.constructor  lib/channels-stack.ts:10
 function ConsumersStack.constructor  lib/consumers-stack.ts:17
 function FlowsStack.constructor  lib/flows-stack.ts:15
@@ -587,7 +587,7 @@ function rowChange  lambdas/handlers.ts:3
 function ship  lambdas/handlers.ts:7
 function traced  lambdas/handlers.ts:12
 function unused  lambdas/handlers.ts:11
-handlerFn -CALLS-> outside -38  :7
+handlerFn -CALLS-> outside ext:node:path.join  :7
 job AuditFn  lib/fn.ts:6
 job ChargeFn  lib/fn.ts:6
 job DropFn  lib/fn.ts:6

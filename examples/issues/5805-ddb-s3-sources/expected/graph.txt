@@ -1,10 +1,10 @@
 OnChange -RUNS-> handler  :15
 OnObject -RUNS-> handler  :16
-S -EXTENDS-> outside -2  :9
-S.constructor -CALLS-> outside -10  :15
-S.constructor -CALLS-> outside -11  :17
-S.constructor -CALLS-> outside -12  :18
-app.ts -IMPORTS-> outside -1  :1
+S -EXTENDS-> outside ext:Stack  :9
+S.constructor -CALLS-> outside ?fromAsset  :15
+S.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda.Function.addEventSource  :17
+S.constructor -CALLS-> outside ext:aws-cdk-lib/aws-s3.Bucket.addEventNotification  :18
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> stack.ts  :1
 fact OnChange app = cdk/app.ts
 fact OnChange app_stages = -
@@ -60,14 +60,14 @@ function handler  fn/object.ts:1
 job OnChange  cdk/stack.ts:15
 job OnObject  cdk/stack.ts:16
 orders -TRIGGERS-> OnChange  :17
-stack.ts -IMPORTS-> outside -1  :1
-stack.ts -IMPORTS-> outside -3  :1
-stack.ts -IMPORTS-> outside -4  :1
-stack.ts -IMPORTS-> outside -5  :1
-stack.ts -IMPORTS-> outside -6  :1
-stack.ts -IMPORTS-> outside -7  :1
-stack.ts -IMPORTS-> outside -8  :1
-stack.ts -IMPORTS-> outside -9  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-event-sources  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3-notifications  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
 table orders  cdk/stack.ts:13
 table uploads  cdk/stack.ts:14
 type S  cdk/stack.ts:9
