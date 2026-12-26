@@ -47,6 +47,33 @@ OrderRepo.save  function  py/repo.py:12
   writes table Table  infra/app.ts:18
   called by main  py/handler.py:13
 more: grafel flow OrderHandler.OrderHandler, grafel impact OrderRepo.save
+code:
+OrderHandler.OrderHandler  java/src/main/java/com/acme/OrderHandler.java:16
+16      public OrderHandler() {
+17          this.queueUrl = System.getenv("APP_QUEUE");
+18      }
+next: none
+OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
+20      public String handleRequest(String input) {
+21          // case 22: a builder.
+22          sqs.sendMessage(SendMessageRequest.builder().queueUrl(System.getenv("APP_QUEUE")).messageBody(input).build());
+23          // case 23: a builder in a lambda, the name in a field.
+24          sqs.sendMessage(r -> r.queueUrl(this.queueUrl).messageBody(input));
+25          // case 24: the enhanced client.
+26          DynamoDbTable<Order> archive = enhanced.table("orders-archive", null);
+27          archive.putItem(new Order());
+28          // case 26: no link, the value is not followed.
+29          sqs.sendMessage(r -> r.queueUrl(settings.find(input)).messageBody(input));
+30          // case 27: no link, this function has no BUCKET.
+31          s3.getObject(r -> r.bucket(System.getenv("BUCKET")).key(input));
+32          return input;
+33      }
+next: none
+NewOrders  go/repo/repo.go:16
+16  func NewOrders(db *dynamodb.Client, table string) *Orders {
+17  	return &Orders{db: db, table: table}
+18  }
+next: none
 $ cycles
 no circles
 $ modules --depth 1
@@ -123,6 +150,26 @@ OrderRepo.save  function  py/repo.py:12
   writes table Table  infra/app.ts:18
   called by main  py/handler.py:13
 more: grafel flow Listener.Listener, grafel impact OrderRepo.save
+code:
+Listener.Listener  java/src/main/java/com/acme/Listener.java:11
+11      public Listener(SnsTemplate sns) {
+12          this.sns = sns;
+13      }
+next: none
+Listener.on  java/src/main/java/com/acme/Listener.java:16
+16      @SqsListener("${app.queue}")
+17      void on(String message) {
+18          // case 25: a topic by its ARN.
+19          sns.sendNotification("arn:aws:sns:eu-west-1:111111111111:alerts", message, "s");
+20      }
+next: none
+handle  go/cmd/b/main.go:12
+also: handle  go/cmd/a/main.go:24
+12  func handle(ctx context.Context) error {
+13  	publisher.New(nil, os.Getenv("QUEUE_URL")).Send(ctx, "b")
+14  	return nil
+15  }
+next: New  go/publisher/publisher.go:15, Publisher.Send  go/publisher/publisher.go:20
 $ search who writes to the table and what starts it
 PyWrite  function in AWS  infra/app.ts:28
   runs main  py/handler.py:13
@@ -138,6 +185,84 @@ NewOrders  function  go/repo/repo.go:16
 OrderRepo.__init__  function  py/repo.py:8
   called by main  py/handler.py:13
 more: grafel flow PyWrite, grafel impact OrderRepo.__init__
+code:
+main  py/handler.py:13
+13  def main(event, context):
+14      OrderRepo(TABLE).save({})
+15      # case 16: an object written to the bucket.
+16      s3.put_object(Bucket=os.environ.get("BUCKET"), Key="k", Body=b"x")
+17      # case 17: a stream.
+18      kinesis.put_record(StreamName=os.getenv("STREAM"), Data=b"x", PartitionKey="1")
+19      # case 18: no link, a name built from a part that is not known.
+20      sqs.send_message(QueueUrl=f"{event['prefix']}-queue", MessageBody="x")
+21      # case 19: a function by its fixed name.
+22      fn.invoke(FunctionName="report-fn", Payload=b"{}")
+23      # case 20: no link, the table comes with the event.
+24      ddb = boto3.client("dynamodb")
+25      ddb.get_item(TableName=event["table"], Key={})
+next: OrderRepo.__init__  py/repo.py:8, OrderRepo.save  py/repo.py:12
+Orders.Put  go/repo/repo.go:21
+21  func (o *Orders) Put(ctx context.Context) {
+22  	o.db.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(o.table)})
+23  }
+next: none
+Orders.PutAll  go/repo/repo.go:26
+26  func (o *Orders) PutAll(ctx context.Context, items []types.WriteRequest) {
+27  	o.db.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{RequestItems: map[string][]types.WriteRequest{o.table: items}})
+28  }
+next: none
+$ search send order to the queue
+Orders  queue  infra/app.ts:14
+  sent by Publisher.Send  go/publisher/publisher.go:20, and 1 more
+java/src/main/java/com/acme/
+OrderHandler.OrderHandler  function  OrderHandler.java:16
+OrderHandler.handleRequest  function  OrderHandler.java:20
+  sends to queue Orders  infra/app.ts:14
+  writes table orders-archive
+lookup  function  ts/send.ts:14
+  called by handler  ts/send.ts:18
+handler  function  ts/send.ts:18
+  reads table Table  infra/app.ts:18
+  run by TsSend  infra/app.ts:27
+  and 7 more
+Publisher.Send  function  go/publisher/publisher.go:20
+  sends to queue Orders  infra/app.ts:14, and 1 more
+  called by handle  go/cmd/a/main.go:24, and 1 more
+TsSend  function in AWS  infra/app.ts:27
+  runs handler  ts/send.ts:18
+NewOrders  function  go/repo/repo.go:16
+  called by handle  go/cmd/a/main.go:24
+  creates Orders  go/repo/repo.go:11
+Orders.Partner  function  go/repo/repo.go:31
+OrderRepo.__init__  function  py/repo.py:8
+more: grafel flow Orders, grafel impact OrderRepo.__init__
+code:
+Publisher.Send  go/publisher/publisher.go:20
+20  func (p *Publisher) Send(ctx context.Context, body string) {
+21  	p.client.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: aws.String(p.url), MessageBody: aws.String(body)})
+22  }
+next: none
+OrderHandler.OrderHandler  java/src/main/java/com/acme/OrderHandler.java:16
+16      public OrderHandler() {
+17          this.queueUrl = System.getenv("APP_QUEUE");
+18      }
+next: none
+OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
+20      public String handleRequest(String input) {
+21          // case 22: a builder.
+22          sqs.sendMessage(SendMessageRequest.builder().queueUrl(System.getenv("APP_QUEUE")).messageBody(input).build());
+23          // case 23: a builder in a lambda, the name in a field.
+24          sqs.sendMessage(r -> r.queueUrl(this.queueUrl).messageBody(input));
+25          // case 24: the enhanced client.
+26          DynamoDbTable<Order> archive = enhanced.table("orders-archive", null);
+27          archive.putItem(new Order());
+28          // case 26: no link, the value is not followed.
+29          sqs.sendMessage(r -> r.queueUrl(settings.find(input)).messageBody(input));
+30          // case 27: no link, this function has no BUCKET.
+31          s3.getObject(r -> r.bucket(System.getenv("BUCKET")).key(input));
+32          return input;
+33      }
+next: none
 $ callers Table
 0 callers of Table
 cross-system links:

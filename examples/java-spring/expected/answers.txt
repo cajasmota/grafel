@@ -57,3 +57,24 @@ User.getEmail  function  model/User.java:16
 UserRepository.findByEmail  function  repository/UserRepository.java:11
   called by UserService.findByEmail  service/UserService.java:22
 more: grafel flow table:user, grafel impact UserRepository.findByEmail
+code:
+UserService.create  com/example/demo/service/UserService.java:26
+26      public User create(String email, String name) {
+27          User u = new User();
+28          u.setEmail(email);
+29          u.setName(name);
+30          return repo.save(u);
+31      }
+next: User.setEmail  com/example/demo/model/User.java:18, User.setName  com/example/demo/model/User.java:19
+UserController.createUser  com/example/demo/controller/UserController.java:33
+33      @PostMapping
+34      public User createUser(@RequestBody User payload) {
+35          return service.create(payload.getEmail(), payload.getName());
+36      }
+next: User.getEmail  com/example/demo/model/User.java:16, User.getName  com/example/demo/model/User.java:17
+UserController.listUsers  com/example/demo/controller/UserController.java:23
+23      @GetMapping
+24      public List<User> listUsers() {
+25          return service.listAll();
+26      }
+next: UserService.listAll  com/example/demo/service/UserService.java:18

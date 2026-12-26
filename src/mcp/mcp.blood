@@ -45,7 +45,12 @@ priv fn server() -> bloody.mcp.Server {
     let tools: Vec<bloody.mcp.Tool> = []
     for q in grafel.questions.all() {
         if q.name == "search" || q.name == "show" {
-            tools.push(bloody.mcp.Tool { name: q.name.clone(), description: q.about.clone(), schema: schema(q) })
+            let about = if q.name == "search" {
+                "Start here. The best places for a question in plain words, how they hang together, and the source of the best three, with line numbers.".clone()
+            } else {
+                q.about.clone()
+            }
+            tools.push(bloody.mcp.Tool { name: q.name.clone(), description: about, schema: schema(q) })
         }
     }
     for q in grafel.questions.all() {

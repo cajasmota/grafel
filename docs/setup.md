@@ -68,7 +68,9 @@ Ask grafel instead of grep when the question is about relationships between code
 function, what it calls, what it reaches or depends on, which files import a module, what a request
 or queue sets in motion, or where a named entity is defined. Use `grafel find NAME`,
 `grafel callers NAME`, `grafel callees NAME`, `grafel flow NAME`, `grafel impact NAME`,
-`grafel search WORDS`, `grafel show NAME` or the MCP tools. Use `grafel show NAME` instead of
+`grafel search WORDS`, `grafel show NAME` or the MCP tools. `search` answers with the best
+places, how they connect, and the source of the best three functions with line numbers; `--code N`
+sets the lines of source (default 120, 0 for the list alone). Use `grafel show NAME` instead of
 opening files before you say what a function does or under which condition. Use grep for exact
 text, literals, comments and configuration that the graph does not hold. `search` takes `--limit`
 (default 10, highest 50). An unknown name answers with its nearest matches and an unknown argument
