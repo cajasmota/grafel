@@ -174,7 +174,9 @@ priv fn emit_links(r: R, plan: Plan, mut f: grafel.lean.Facts) -> u64 {
         let file = r.tys[i].file
         let owner = r.tys[i].node
         let seen_class = false
-        for b in r.tys[i].bases.clone() {
+        let nb = r.tys[i].bases.len()
+        for bi in 0..nb {
+            let b = r.tys[i].bases[bi]
             let name = base_name(b.text.clone())
             let target = find_type(r, name.clone(), ns.clone(), file, i.to_u32())
             let iface = if target != NONE { r.tys[target.to_u64()].kind == "interface" } else { is_iface_name(name.clone()) }
@@ -598,7 +600,9 @@ priv fn write_applied(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, pl
 
 priv fn class_super_names(r: R, t: u32) -> Vec<str> {
     let out: Vec<str> = []
-    for b in r.tys[t.to_u64()].bases.clone() {
+    let nb = r.tys[t.to_u64()].bases.len()
+    for bi in 0..nb {
+        let b = r.tys[t.to_u64()].bases[bi]
         let raw = b.text.trim().clone()
         if raw != "" { out.push(raw.clone()) }
         let short = base_name(raw.clone())

@@ -240,7 +240,9 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         r.files.push(FRow { path, off, ns: fns, imports, locals, notes })
     }
     for fi in 0..r.files.len() {
-        for imp in r.files[fi].imports.clone() {
+        let n = r.files[fi].imports.len()
+        for i in 0..n {
+            let imp = r.files[fi].imports[i]
             if imp.flags.contains("global") {
                 if imp.flags.contains("static") {
                     if !r.global_statics.contains(imp.target) { r.global_statics.push(imp.target.clone()) }

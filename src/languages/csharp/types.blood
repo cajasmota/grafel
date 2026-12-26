@@ -135,41 +135,52 @@ fn nested_id(r: R, t: u32, name: str) -> u32 {
 
 fn self_typ(r: R, t: u32) -> grafel.types.Typ {
     let a: Vec<grafel.types.Typ> = []
-    for n in r.tys[t.to_u64()].tparams.clone() { a.push(grafel.types.Typ { v: n.clone() }) }
+    let n = r.tys[t.to_u64()].tparams.len()
+    for i in 0..n { a.push(grafel.types.Typ { v: r.tys[t.to_u64()].tparams[i].clone() }) }
     grafel.types.project(t, a)
 }
 
 fn type_has_tparam(r: R, t: u32, name: str) -> bool {
     let cur = t
     while cur != 4294967295 {
-        for n in r.tys[cur.to_u64()].tparams.clone() { if n == name { return true } }
+        let n = r.tys[cur.to_u64()].tparams.len()
+        for i in 0..n { if r.tys[cur.to_u64()].tparams[i] == name { return true } }
         cur = r.tys[cur.to_u64()].parent
     }
     false
 }
 
 fn alias_target(r: R, fi: u32, first: str) -> Option<str> {
-    for imp in r.files[fi.to_u64()].imports.clone() {
-        if imp.alias == first && imp.alias != "" { return .Some(imp.target.clone()) }
+    let n = r.files[fi.to_u64()].imports.len()
+    for i in 0..n {
+        if r.files[fi.to_u64()].imports[i].alias == first && r.files[fi.to_u64()].imports[i].alias != "" {
+            return .Some(r.files[fi.to_u64()].imports[i].target.clone())
+        }
     }
     .None
 }
 
 fn static_imports(r: R, fi: u32) -> Vec<str> {
     let out: Vec<str> = []
-    for imp in r.files[fi.to_u64()].imports.clone() {
+    let n = r.files[fi.to_u64()].imports.len()
+    for i in 0..n {
+        let imp = r.files[fi.to_u64()].imports[i]
         if imp.flags.contains("static") && imp.target != "" { out.push(imp.target.clone()) }
     }
-    for g in r.global_statics.clone() { out.push(g.clone()) }
+    let ng = r.global_statics.len()
+    for i in 0..ng { out.push(r.global_statics[i].clone()) }
     out
 }
 
 fn ns_imports(r: R, fi: u32) -> Vec<str> {
     let out: Vec<str> = []
-    for imp in r.files[fi.to_u64()].imports.clone() {
+    let n = r.files[fi.to_u64()].imports.len()
+    for i in 0..n {
+        let imp = r.files[fi.to_u64()].imports[i]
         if imp.alias == "" && !imp.flags.contains("static") && imp.target != "" { out.push(imp.target.clone()) }
     }
-    for g in r.global_usings.clone() { out.push(g.clone()) }
+    let ng = r.global_usings.len()
+    for i in 0..ng { out.push(r.global_usings[i].clone()) }
     out
 }
 
@@ -353,7 +364,9 @@ fn parse_type_impl(r: R, raw: str, fi: u32, at: u32, written: bool) -> grafel.ty
 fn fill_supers(mut r: R) {
     for t in 0..r.tys.len() {
         let supers: Vec<grafel.types.Typ> = []
-        for b in r.tys[t].bases.clone() {
+        let n = r.tys[t].bases.len()
+        for i in 0..n {
+            let b = r.tys[t].bases[i]
             supers.push(parse_type(r, b.text.clone(), b.file, t.to_u32()))
         }
         r.tys[t].supers = supers
@@ -378,8 +391,10 @@ fn chain(r: R, t: grafel.types.Typ) -> grafel.types.Chain {
             continue
         }
         seen.push(p)
-        let b = grafel.resolve.java.bind(r.tys[p.to_u64()].tparams.clone(), q[at].a.clone())
-        for up in r.tys[p.to_u64()].supers.clone() {
+        let b = grafel.resolve.java.bind(r.tys[p.to_u64()].tparams, q[at].a)
+        let ns = r.tys[p.to_u64()].supers.len()
+        for i in 0..ns {
+            let up = r.tys[p.to_u64()].supers[i]
             q.push(grafel.types.subst(up, b.clone()))
         }
         levels.push(grafel.types.Level { t: p, bind: b })
@@ -412,7 +427,9 @@ fn type_at(r: R, fi: u32, p: u32) -> u32 {
     let best_s: u32 = 0
     let best_e: u32 = 4294967295
     let ty = 4294967295
-    for l in r.files[fi.to_u64()].locals.clone() {
+    let n = r.files[fi.to_u64()].locals.len()
+    for i in 0..n {
+        let l = r.files[fi.to_u64()].locals[i]
         if l.s <= p && p < l.e {
             if !found || l.s > best_s || (l.s == best_s && l.e < best_e) {
                 found = true
@@ -432,12 +449,13 @@ fn method_in(r: R, t: u32, fi: u32, p: u32) -> u32 {
     let m1: u32 = 4294967295
     let ms = r.tys[t.to_u64()].members.len()
     for m in 0..ms {
-        let x = r.tys[t.to_u64()].members[m]
-        if x.file == fi && x.s <= p && p < x.e {
-            if !found || x.s > best_s || (x.s == best_s && x.e < best_e) {
+        if r.tys[t.to_u64()].members[m].file == fi && r.tys[t.to_u64()].members[m].s <= p && p < r.tys[t.to_u64()].members[m].e {
+            let xs = r.tys[t.to_u64()].members[m].s
+            let xe = r.tys[t.to_u64()].members[m].e
+            if !found || xs > best_s || (xs == best_s && xe < best_e) {
                 found = true
-                best_s = x.s
-                best_e = x.e
+                best_s = xs
+                best_e = xe
                 m1 = m.to_u32()
             }
         }
@@ -462,19 +480,25 @@ fn field_typ(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<grafel.ty
     for i in 0..c.levels.len() {
         let owner = c.levels[i].t
         let oi = owner.to_u64()
-        for f in r.tys[oi].fields.clone() {
-            if f.name == name {
-                if f.typ == "" {
+        let nf = r.tys[oi].fields.len()
+        for f in 0..nf {
+            if r.tys[oi].fields[f].name == name {
+                let typ = r.tys[oi].fields[f].typ.clone()
+                let file = r.tys[oi].fields[f].file
+                if typ == "" {
                     if r.tys[oi].kind == "enum" { return .Some(grafel.types.project(owner, [])) }
                     return .Some(grafel.types.unknown())
                 }
-                let found = parse_type(r, f.typ.clone(), f.file, owner)
+                let found = parse_type(r, typ, file, owner)
                 return .Some(grafel.types.subst(found, c.levels[i].bind.clone()))
             }
         }
-        for m in r.tys[oi].members.clone() {
-            if m.form == "property" && m.name == name {
-                let found = parse_type(r, m.ret.clone(), m.file, owner)
+        let nm = r.tys[oi].members.len()
+        for m in 0..nm {
+            if r.tys[oi].members[m].form == "property" && r.tys[oi].members[m].name == name {
+                let ret = r.tys[oi].members[m].ret.clone()
+                let file = r.tys[oi].members[m].file
+                let found = parse_type(r, ret, file, owner)
                 return .Some(grafel.types.subst(found, c.levels[i].bind.clone()))
             }
         }
@@ -581,14 +605,20 @@ fn parse_targs(r: R, s: str, fi: u32, at: u32) -> Vec<grafel.types.Typ> {
 fn unknown_call() -> Called { Called { hit: .None, libs: [], deleg: 4294967295 } }
 
 fn param_type(r: R, t: u32, m: u32, j: u64) -> grafel.types.Typ {
-    let x = r.tys[t.to_u64()].members[m.to_u64()]
-    if j >= x.params.len() { return grafel.types.unknown() }
-    parse_type(r, x.params[j].clone(), x.file, t)
+    let ti = t.to_u64()
+    let mi = m.to_u64()
+    if j >= r.tys[ti].members[mi].params.len() { return grafel.types.unknown() }
+    let p = r.tys[ti].members[mi].params[j].clone()
+    let file = r.tys[ti].members[mi].file
+    parse_type(r, p, file, t)
 }
 
 fn returned_type(r: R, t: u32, m: u32) -> grafel.types.Typ {
-    let x = r.tys[t.to_u64()].members[m.to_u64()]
-    parse_type(r, x.ret.clone(), x.file, t)
+    let ti = t.to_u64()
+    let mi = m.to_u64()
+    let ret = r.tys[ti].members[mi].ret.clone()
+    let file = r.tys[ti].members[mi].file
+    parse_type(r, ret, file, t)
 }
 
 fn returned(r: R, h: Found) -> grafel.types.Typ {
@@ -829,7 +859,9 @@ fn infer1(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.
         if at != 4294967295 { return self_typ(r, at) }
     } else if tag == 's' {
         if at != 4294967295 {
-            for up in r.tys[at.to_u64()].supers.clone() {
+            let ns = r.tys[at.to_u64()].supers.len()
+            for i in 0..ns {
+                let up = r.tys[at.to_u64()].supers[i]
                 if up.p == 4294967295 || r.tys[up.p.to_u64()].kind != "interface" { return up.clone() }
             }
             if r.tys[at.to_u64()].supers.len() > 0 { return r.tys[at.to_u64()].supers[0].clone() }
@@ -897,10 +929,13 @@ struct Shape { idx: Vec<u64>, omitted: u32 }
 
 fn seen_params(r: R, c: [Cand], x: MemberRow) -> bool {
     for i in 0..c.len() {
-        let y = r.tys[c[i].t.to_u64()].members[c[i].m.to_u64()]
-        if y.params.len() == x.params.len() {
+        let yt = c[i].t.to_u64()
+        let ym = c[i].m.to_u64()
+        if r.tys[yt].members[ym].params.len() == x.params.len() {
             let ok = true
-            for j in 0..x.params.len() { if y.params[j] != x.params[j] { ok = false; break } }
+            for j in 0..x.params.len() {
+                if r.tys[yt].members[ym].params[j] != x.params[j] { ok = false; break }
+            }
             if ok { return true }
         }
     }
@@ -956,12 +991,11 @@ fn candidates(r: R, ls: [grafel.types.Level], name: str, e: [u8], p: grafel.wire
         let t = ls[l].t.to_u64()
         let ms = r.tys[t].members.len()
         for i in 0..ms {
-            let x = r.tys[t].members[i]
-            if x.name != name || x.ret == "" || x.form == "property" || x.form == "constructor" { continue }
-            if seen_params(r, c, x) { continue }
+            if r.tys[t].members[i].name != name || r.tys[t].members[i].ret == "" || r.tys[t].members[i].form == "property" || r.tys[t].members[i].form == "constructor" { continue }
+            if seen_params(r, c, r.tys[t].members[i]) { continue }
             let omitted: u32 = 0
             if argc is .Some(_) {
-                let osh = shape_of(x.clone(), e, p)?
+                let osh = shape_of(r.tys[t].members[i], e, p)?
                 let sh = match osh {
                     .Some(s) => s,
                     .None => continue,
@@ -991,9 +1025,10 @@ fn fit(r: R, a: grafel.types.Typ, want: grafel.types.Typ) -> i64 {
 }
 
 fn param_want(r: R, h: Cand, j: u64) -> grafel.types.Typ {
-    let x = r.tys[h.t.to_u64()].members[h.m.to_u64()]
     let t = param_type(r, h.t, h.m, j)
-    if j < x.variadic.len() && x.variadic[j] && t.dim > 0 {
+    let ti = h.t.to_u64()
+    let mi = h.m.to_u64()
+    if j < r.tys[ti].members[mi].variadic.len() && r.tys[ti].members[mi].variadic[j] && t.dim > 0 {
         let y = t.clone()
         y.dim -= 1
         return y
@@ -1004,8 +1039,7 @@ fn param_want(r: R, h: Cand, j: u64) -> grafel.types.Typ {
 fn score(r: R, mut w: W, h: Cand, b: [(str, grafel.types.Typ)], e: [u8], p: grafel.wire.Parts, pos: u32) -> i64
     fails { grafel.wire.Corrupt }
 {
-    let x = r.tys[h.t.to_u64()].members[h.m.to_u64()]
-    let osh = shape_of(x.clone(), e, p)?
+    let osh = shape_of(r.tys[h.t.to_u64()].members[h.m.to_u64()], e, p)?
     let sh = match osh {
         .Some(s) => s,
         .None => return 0 - 1073741824,
@@ -1071,17 +1105,17 @@ fn find_extension(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, recv: grafel.ty
         if !extension_allowed(r, w.fi, t.to_u32()) { continue }
         let ms = r.tys[t].members.len()
         for m in 0..ms {
-            let x = r.tys[t].members[m]
-            if x.form != "extension" || x.name != name { continue }
-            if x.params.len() != argc + 1 { continue }
-            let first = parse_type(r, x.params[0].clone(), x.file, t.to_u32())
+            if r.tys[t].members[m].form != "extension" || r.tys[t].members[m].name != name { continue }
+            if r.tys[t].members[m].params.len() != argc + 1 { continue }
+            let xf = r.tys[t].members[m].file
+            let first = parse_type(r, r.tys[t].members[m].params[0].clone(), xf, t.to_u32())
             let s0 = score_ext_first(r, recv.clone(), first)
             if s0 < 0 { continue }
             let s = s0
             for j in 0..argc {
                 let a = p.at(j + 2)
                 let at = infer_expr(r, mut w, e[a.from..a.to], pos)?
-                let want = parse_type(r, x.params[j + 1], x.file, t.to_u32())
+                let want = parse_type(r, r.tys[t].members[m].params[j + 1].clone(), xf, t.to_u32())
                 s += fit(r, at, want)
             }
             if !found || s > bs {
@@ -1112,7 +1146,9 @@ fn call_ctor(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32, base: bool
     if at == 4294967295 { return unknown_call() }
     let target = if base {
         let found: u32 = 4294967295
-        for up in r.tys[at.to_u64()].supers.clone() {
+        let ns = r.tys[at.to_u64()].supers.len()
+        for i in 0..ns {
+            let up = r.tys[at.to_u64()].supers[i]
             if up.p != 4294967295 && r.tys[up.p.to_u64()].kind != "interface" { found = up.p; break }
             if up.l != "" { return Called { hit: .None, libs: [up.clone()], deleg: 4294967295 } }
         }
@@ -1126,14 +1162,14 @@ fn call_ctor(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32, base: bool
     let found = false
     let ms = r.tys[target.to_u64()].members.len()
     for m in 0..ms {
-        let x = r.tys[target.to_u64()].members[m]
-        if x.form != "constructor" || x.ret != "" { continue }
-        if x.params.len() != argc { continue }
+        if r.tys[target.to_u64()].members[m].form != "constructor" || r.tys[target.to_u64()].members[m].ret != "" { continue }
+        if r.tys[target.to_u64()].members[m].params.len() != argc { continue }
+        let xf = r.tys[target.to_u64()].members[m].file
         let s: i64 = 0
         for j in 0..argc {
             let a = p.at(j + 2)
             let atp = infer_expr(r, mut w, e[a.from..a.to], pos)?
-            let want = parse_type(r, x.params[j].clone(), x.file, target)
+            let want = parse_type(r, r.tys[target.to_u64()].members[m].params[j].clone(), xf, target)
             s += fit(r, atp, want)
         }
         if !found || s > ts {

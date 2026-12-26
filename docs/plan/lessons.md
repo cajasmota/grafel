@@ -16,6 +16,8 @@ Read this first; every line comes from a mistake below or in the work before.
 ## Entries
 | Date | Seen | Why | What follows |
 |---|---|---|---|
+| 2026-12-26 | T151: linking C# about 4 times as fast (400 copies of the examples: 3.96 to 1.07 s) | whole lists of fields, types and imports were copied for every look into them | in Blood look first for `.clone()` of a list inside of a loop |
+| 2026-12-26 | A script merged nothing and said that all was well (T144) | `git apply` drops the whole change when one file is missing | a script checks that something arrived |
 | 2026-12-26 | T133 would have deleted everything in the index folder when the program changed | "remove all except five names" | code that removes names what is OURS, never what is to be spared |
 | 2026-12-26 | T209: following values 2 to 90 s on the big repository, all examples quick | for each value all files of the repository were walked | no loop over all files inside of a question for one value; a proof on examples does not see it, the big repository does |
 | 2026-12-26 | T145, T331, T151 failed because of their tickets | a file that was needed was not in the list | before a ticket goes out: which files does the goal touch, also outside of src |
