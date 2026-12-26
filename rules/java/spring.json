@@ -12,5 +12,8 @@
  {"id": "spring-preauthorize", "on": "class", "annotations": {"PreAuthorize": {}}, "vars": {"expr": {"args": ["value"]}}, "emit": [{"fact": "guard", "value": "{expr}"}]},
  {"id": "spring-secured", "on": "method", "annotations": {"Secured": {}, "RolesAllowed": {}}, "vars": {"role": {"args": ["value"]}}, "emit": [{"fact": "guard", "value": "{role}"}]},
  {"id": "spring-transactional", "on": "method", "annotations": {"Transactional": {}}, "vars": {"propagation": {"args": ["propagation"], "enum": true, "default": "REQUIRED"}}, "emit": [{"fact": "transaction", "value": "{propagation}"}]},
- {"id": "spring-async", "on": "method", "annotations": {"Async": {}}, "emit": [{"fact": "runs", "value": "beside"}]}
+ {"id": "spring-async", "on": "method", "annotations": {"Async": {}}, "emit": [{"fact": "runs", "value": "beside"}]},
+ {"id": "spring-exception-handler", "on": "method", "annotations": {"ExceptionHandler": {}}, "vars": {"error": {"args": ["value"]}}, "emit": [{"fact": "called by", "value": "Spring, for errors of type {error}"}]},
+ {"id": "spring-start-bean", "on": "method", "annotations": {"Bean": {}, "PostConstruct": {}}, "emit": [{"fact": "called by", "value": "Spring, at the start"}]},
+ {"id": "spring-end-predestroy", "on": "method", "annotations": {"PreDestroy": {}}, "emit": [{"fact": "called by", "value": "Spring, at the end"}]}
 ]

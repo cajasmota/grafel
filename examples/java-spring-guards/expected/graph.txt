@@ -1,5 +1,13 @@
 /orders -ROUTES_TO-> OrderController.all  :21
 /orders/{id} -ROUTES_TO-> OrderController.one  :15
+GlobalErrors.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.ExceptionHandler  :1
+GlobalErrors.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestControllerAdvice  :1
+Lifecycle.java -IMPORTS-> outside ext:javax.annotation.PostConstruct  :1
+Lifecycle.java -IMPORTS-> outside ext:javax.annotation.PreDestroy  :1
+Lifecycle.java -IMPORTS-> outside ext:org.springframework.context.annotation.Bean  :1
+Lifecycle.java -IMPORTS-> outside ext:org.springframework.context.annotation.Configuration  :1
+Lifecycle.namedOrderService -CREATES-> OrderService  :17
+Lifecycle.orderService -CREATES-> OrderService  :12
 OrderController.all -CALLS-> OrderService.all  :23
 OrderController.all -IMPLEMENTS-> http:GET:/orders  :21
 OrderController.java -IMPORTS-> outside ext:org.springframework.security.access.prepost.PreAuthorize  :1
@@ -7,6 +15,7 @@ OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotat
 OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
 OrderController.one -CALLS-> OrderService.find  :18
 OrderController.one -IMPLEMENTS-> http:GET:/orders/{id}  :15
+OrderMissing -EXTENDS-> outside ext:java.lang.RuntimeException  :14
 OrderService.java -IMPORTS-> outside ext:org.springframework.scheduling.annotation.Async  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.security.access.annotation.Secured  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.security.access.prepost.PreAuthorize  :1
@@ -15,6 +24,11 @@ OrderService.java -IMPORTS-> outside ext:org.springframework.transaction.annotat
 OrderService.java -IMPORTS-> outside ext:org.springframework.transaction.annotation.Transactional  :1
 endpoint http:GET:/orders  com/example/guards/OrderController.java:21  [spring-mvc-endpoint]
 endpoint http:GET:/orders/{id}  com/example/guards/OrderController.java:15  [spring-mvc-endpoint]
+fact GlobalErrors.missing called by = Spring, for errors of type OrderMissing
+fact Lifecycle.close called by = Spring, at the end
+fact Lifecycle.namedOrderService called by = Spring, at the start
+fact Lifecycle.open called by = Spring, at the start
+fact Lifecycle.orderService called by = Spring, at the start
 fact OrderController.one guard = hasRole('ADMIN')
 fact OrderService guard = isAuthenticated()
 fact OrderService.all transaction = REQUIRED
@@ -23,8 +37,15 @@ fact OrderService.notify runs = beside
 fact OrderService.save guard = hasRole('CLERK')
 fact OrderService.save transaction = REQUIRES_NEW
 field OrderController.orders: OrderService  :7
+file GlobalErrors.java  -:0  [com.example.guards]
+file Lifecycle.java  -:0  [com.example.guards]
 file OrderController.java  -:0  [com.example.guards]
 file OrderService.java  -:0  [com.example.guards]
+function GlobalErrors.missing  com/example/guards/GlobalErrors.java:8  [OrderMissing]
+function Lifecycle.close  com/example/guards/Lifecycle.java:24
+function Lifecycle.namedOrderService  com/example/guards/Lifecycle.java:15
+function Lifecycle.open  com/example/guards/Lifecycle.java:20
+function Lifecycle.orderService  com/example/guards/Lifecycle.java:10
 function OrderController.OrderController  com/example/guards/OrderController.java:11  [OrderService]
 function OrderController.all  com/example/guards/OrderController.java:21
 function OrderController.one  com/example/guards/OrderController.java:15  [String]
@@ -35,5 +56,8 @@ function OrderService.notify  com/example/guards/OrderService.java:27  [String]
 function OrderService.save  com/example/guards/OrderService.java:22  [String]
 route /orders  com/example/guards/OrderController.java:21  [spring-mvc-endpoint]
 route /orders/{id}  com/example/guards/OrderController.java:15  [spring-mvc-endpoint]
+type GlobalErrors  com/example/guards/GlobalErrors.java:6
+type Lifecycle  com/example/guards/Lifecycle.java:8
 type OrderController  com/example/guards/OrderController.java:7
+type OrderMissing  com/example/guards/GlobalErrors.java:14
 type OrderService  com/example/guards/OrderService.java:10
