@@ -58,7 +58,7 @@ const SQL_IDENT_FILES: str = "select f.node, f.path from file f where f.lang = ?
 /// The identities of the functions of the language, one row each: the node, its form, name and extra, the path and the
 /// form and extra of its file, and its owner's kind, name and owner's kind (for a type inside a type, see `by_identity`).
 const SQL_IDENT_CODE: str = "select n.id, n.form, n.name, n.extra, f.path, fn.form, fn.extra, n.owner, o.kind, o.name, o2.kind from file f join node fn on fn.id = f.node join node n on n.file = f.node left join node o on o.id = n.owner left join node o2 on o2.id = o.owner where f.lang = ?1 and n.kind = 4 order by f.path, n.ord"
-const SQL_FACT_QNAME: str = "select value from fact where subject = ?1 and seq = -1 and key = 'qname'"
+const SQL_FACT_QNAME: str = "select key, value from fact where subject = ?1 and seq = -1 and key in ('qname', 'app', 'path')"
 
 /// One prepared statement for each kind of question, and the few more the answers need. Each is reset after its use;
 /// `close` finalizes them all.
@@ -633,7 +633,7 @@ priv fn identity_in(mut g: Graph, v: u32, mut w: Work) -> [u8; 16] needs { grafe
         } else {
             w.name.push_bytes(n.name.view_of())
             if n.kind >= 6 && !(n.kind <= 9 && n.extra is .Some(_)) {
-                if fact_qname(g, v)? is .Some(q) { w.qname.push_bytes(q.view_of()) }
+                if fact_qname(mut g, v, n.name.view_of())? is .Some(q) { w.qname.push_bytes(q.view_of()) }
             }
         }
     }
@@ -645,13 +645,29 @@ priv fn identity_in(mut g: Graph, v: u32, mut w: Work) -> [u8; 16] needs { grafe
     grafel.key.h128_of(w.hb.view_of())
 }
 
-/// The `qname` fact of a node, if it has one.
-priv fn fact_qname(g: Graph, v: u32) -> Option<Vec<u8>> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+/// The `qname` fact of a node, or `cdk:<app>:<path>` from its own facts when it is missing.
+priv fn fact_qname(mut g: Graph, v: u32, name: [u8]) -> Option<Vec<u8>> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     g.q.fact_qname.bind_i64(1, v.to_u64().to_i64())?
-    let out: Option<Vec<u8>> = .None
-    if g.q.fact_qname.step()? { out = .Some(g.q.fact_qname.column_bytes(0)) }
+    let q: Option<Vec<u8>> = .None
+    let app: Vec<u8> = []
+    let path: Vec<u8> = []
+    while g.q.fact_qname.step()? {
+        let k = g.q.fact_qname.column_text(0)?.clone()
+        let val = g.q.fact_qname.column_bytes(1)
+        if k == "qname" { if q is .None { q = .Some(val) } }
+        else if k == "app" { app = val }
+        else if k == "path" { path = val }
+    }
     g.q.fact_qname.reset()?
-    out
+    if q is .Some(_) { return q }
+    if app.len() == 0 { return .None }
+    let p = if path.len() > 0 { path } else { name.to_vec() }
+    let out = std.bytes.Bytes.new()
+    out.push_str("cdk:")
+    out.push_bytes(app.view_of())
+    out.push_byte(':')
+    out.push_bytes(p.view_of())
+    .Some(out.into_vec())
 }
 
 /// The 16-byte identity the old form gave a file or function (`grafel.key`).

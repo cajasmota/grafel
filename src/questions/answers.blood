@@ -70,7 +70,12 @@ priv fn staged(g: grafel.graph.Graph) -> Vec<Staged> fails { grafel.wire.Corrupt
             if p.0 == "differs" { differs = p.1.clone() }
             if p.0 == "when" { when = p.1.clone() }
         }
-        if all == "" { continue }
+        if app == "" { continue }
+        if all == "" { all = "?".clone() }
+        if stages == "" {
+            if all != "-" && all != "?" { stages = all.clone() } else { stages = "-".clone() }
+        }
+        if when == "" { when = "always".clone() }
         let e = grafel.graph.Graph.entity(g, id)?
         out.push(Staged { kind: e.sub.clone(), name: e.name.clone(), file: e.file.clone(), line: e.line, app, stages, maybe, all, differs, when, labels })
     }

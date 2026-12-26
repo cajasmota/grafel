@@ -159,12 +159,23 @@ priv fn impact_answer_text(name: str) -> str {
 priv fn impact_qname(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
     needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     if st.qnames.get_cloned(id) is .Some(q) { return q }
-    let q = std.bytes.Bytes.new()
-    let s = db.prepare("select value from fact where subject = ?1 and key = 'qname' order by seq limit 1")?
+    let q = ""
+    let app = ""
+    let path = ""
+    let s = db.prepare("select key, value from fact where subject = ?1 and key in ('qname', 'app', 'path') order by seq")?
     defer s.finalize()?
     s.bind_i64(1, id)?
-    if s.step()? { q.push_bytes(s.column_bytes(0)) }
-    let out = q.into_str_lossy()
+    while s.step()? {
+        let k = s.column_text(0)?.clone()
+        let v = s.column_text(1)?.clone()
+        if k == "qname" && q == "" { q = v }
+        else if k == "app" { app = v }
+        else if k == "path" { path = v }
+    }
+    let out = if q != "" { q } else if app != "" {
+        let p = if path != "" { path } else { impact_row(db, mut st, id)?.name }
+        "cdk:$app:$p"
+    } else { "".clone() }
     st.qnames.insert(id, out.clone())
     out
 }

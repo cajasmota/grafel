@@ -9,48 +9,18 @@ app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> stack.ts  :1
 fact OnChange app = cdk/app.ts
 fact OnChange app_stages = -
-fact OnChange file = cdk/stack.ts
 fact OnChange note = handler=cdk/stack.ts:15
-fact OnChange origin = created
 fact OnChange path = s/OnChange
-fact OnChange qname = cdk:cdk/app.ts:s/OnChange
-fact OnChange stages = -
-fact OnChange stages = -
-fact OnChange when = always
-fact OnChange when = always
 fact OnObject app = cdk/app.ts
 fact OnObject app_stages = -
-fact OnObject file = cdk/stack.ts
 fact OnObject note = handler=cdk/stack.ts:16
-fact OnObject origin = created
 fact OnObject path = s/OnObject
-fact OnObject qname = cdk:cdk/app.ts:s/OnObject
-fact OnObject stages = -
-fact OnObject stages = -
-fact OnObject when = always
-fact OnObject when = always
 fact orders app = cdk/app.ts
 fact orders app_stages = -
-fact orders file = cdk/stack.ts
-fact orders origin = created
 fact orders path = s/T
-fact orders physical = orders
-fact orders qname = cdk:cdk/app.ts:s/T
-fact orders stages = -
-fact orders stages = -
-fact orders when = always
-fact orders when = always
 fact uploads app = cdk/app.ts
 fact uploads app_stages = -
-fact uploads file = cdk/stack.ts
-fact uploads origin = created
 fact uploads path = s/B
-fact uploads physical = uploads
-fact uploads qname = cdk:cdk/app.ts:s/B
-fact uploads stages = -
-fact uploads stages = -
-fact uploads when = always
-fact uploads when = always
 file app.ts  -:0
 file change.ts  -:0
 file object.ts  -:0

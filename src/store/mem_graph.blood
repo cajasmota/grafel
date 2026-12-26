@@ -171,6 +171,10 @@ fn Mem.qname(m: Mem, v: u64) -> str {
     }
     if k >= 6 && !Mem.is_rule(m, v) {
         if Mem.fact(m, v, "qname") is .Some(q) { return q.clone() }
+        if Mem.fact(m, v, "app") is .Some(app) {
+            let path = Mem.fact(m, v, "path") ?? m.name[v].clone()
+            return "cdk:$app:$path"
+        }
     }
     ""
 }

@@ -2,7 +2,6 @@ OrderHandler.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsLis
 OrderHandler.on -CALLS-> Service.handle  :7
 OrderHandler.on -RECEIVES_FROM-> orders  :6
 fact OrderHandler.on file = OrderHandler.java
-fact OrderHandler.on stages = -
 fact orders origin = named
 fact orders qname = cdk:name:queue:orders
 field OrderHandler.s: Service  :3

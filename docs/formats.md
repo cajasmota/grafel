@@ -447,7 +447,7 @@ Reads AWS CDK apps (v1 `@aws-cdk/*` and v2 `aws-cdk-lib`) written in TypeScript.
 
 **The rule table** `rules/cdk/aws.json`: `classes` (by `module.Class`: what it makes, where code and environment are, links written as paths of the props), `methods` (by resource kind: a list of link kinds is a grant, a word names what the call does), `values` (event sources, targets, subscriptions, integrations), `names` (attributes that pass a name), `ignore`.
 
-**Entities.** Name is the construct path, file and line are where the CDK class is created, qualified name `cdk:<app entry>:<path>` (with the line added when an id is not wholly known, written `${why}`). Properties: `app`, `origin` (`created`, `imported`), `when` (`always` or a condition), `physical` (the name the code gives, if any).
+**Entities.** Name is the construct path, file and line are where the CDK class is created, qualified name `cdk:<app entry>:<path>` (with the line added when an id is not wholly known, written `${why}`). Properties: `app`, `origin` (`created`, `imported`), `when` (`always` or a condition), `physical` (the name the code gives, if any). A property equal to the usual assumption is left out; the table under "Facts left out" in "Graph facts of several languages" says what a missing property means.
 
 | Resource | Kind | sub |
 |---|---|---|
@@ -457,7 +457,7 @@ Reads AWS CDK apps (v1 `@aws-cdk/*` and v2 `aws-cdk-lib`) written in TypeScript.
 | function, API, schedule, rule, state machine, pipe, ECS task definition, Cognito user pool | `SCOPE.Component` | `function`, `api`, `schedule`, `rule`, `state-machine`, `pipe`, `task`, `user-pool` |
 | API route | `http_endpoint_definition` | `route` |
 
-**Links** are written by `grafel.cdk` itself (`grafel.emit` has no extra properties). Properties: `bound` = `cdk`, `file`, `line` (the statement that makes the link), `when`, `note` (`redrive`, `dead-letter`, `index=x`, `via=file:line`, `handler=file:line`, `default-entry`), and `env` for the variable a name travels in (several joined by `,`). One link for each pair and kind: the first one's line stays, other places are listed in `also` (`file:line,...`). `filter` is the filter of an event source or subscription as JSON.
+**Links** are written by `grafel.cdk` itself (`grafel.emit` has no extra properties). Properties: `bound` = `cdk`, `file`, `line` (the statement that makes the link), `when`, `note` (`redrive`, `dead-letter`, `index=x`, `via=file:line`, `handler=file:line`, `default-entry`), and `env` for the variable a name travels in (several joined by `,`). One link for each pair and kind: the first one's line stays, other places are listed in `also` (`file:line,...`). `filter` is the filter of an event source or subscription as JSON. `when = always`, `stages = -` and `file` equal to the file of the source node are left out.
 
 **Workflows.** A state machine written as constructs (`next`, `when`, `otherwise`, `afterwards`, `addCatch`, `itemProcessor`, `branch`) or in the Amazon States Language (object, JSON text, `Fn.sub`, `JSON.stringify`, a JSON file; `${X}` from the substitutions) links to what its states run, from its own definition only. A link has `state` (the states that run it) and `position` (their places in reading order). The machine has the property `states`: states separated by `;`, each followed by where it leads (`>` next, `~` choice, `:` default, `!` catch, `*` each item, `&` branch).
 
@@ -478,7 +478,7 @@ Reads AWS CDK apps (v1 `@aws-cdk/*` and v2 `aws-cdk-lib`) written in TypeScript.
 **Not read:** apps written in JavaScript or in other languages, CDK code that is only in compiled packages under `node_modules`, AppSync, Lambda@Edge of CloudFront, CodeDeploy, workflow definitions in YAML, and values that exist only when deploying. A `cdk.json` added without any change to a source is seen at the next run that does anything.
 
 
-**Stages (in `grafel.cdk`).** A stage is a `Stage` object (the outermost one), or a stack whose configuration names it: stacks of one class are copies when they all carry a different value of a property listed in `stage_props`, or, without one, a different account or region. Copies become one entity (name and qualified name `cdk:<app>:~<class>:<path inside the stage>`); stacks of one class that differ otherwise stay apart. Properties of every CDK entity: `stages` (all it is in; `-` when not part of a stage), `app_stages` (all of its app; `?` for one that is not known), `maybe` (stages where a condition leaves it open), `differs` (`key:stage=value,...;` for memory, timeout, schedule, enabled, physical name, environment, and links that are not in all its stages), `vars` (environment as written), `physicals`. Every CDK link has `stages`, and `maybe` when conditional. `grafel stages <dir> [--in s [--not-in t] [--differ] [--kind k]]` asks it; what cannot be decided is listed apart with the reason. Separate apps for the same code are not merged. `labels` (`id=label;...`) is the part in which the ids of one app's stages differ; `grafel stages` compares it without regard to case. An entity's name is its physical name (the end of an ARN), else the shortest end of its construct path that is unique in its app; `path` keeps the whole path. A name with an unknown part never becomes a physical name; in the shown name it is `?` and `name_unknown` is set.
+**Stages (in `grafel.cdk`).** A stage is a `Stage` object (the outermost one), or a stack whose configuration names it: stacks of one class are copies when they all carry a different value of a property listed in `stage_props`, or, without one, a different account or region. Copies become one entity (name and qualified name `cdk:<app>:~<class>:<path inside the stage>`); stacks of one class that differ otherwise stay apart. Properties of every CDK entity: `stages` (all it is in; `-` when not part of a stage), `app_stages` (all of its app; `?` for one that is not known), `maybe` (stages where a condition leaves it open), `differs` (`key:stage=value,...;` for memory, timeout, schedule, enabled, physical name, environment, and links that are not in all its stages), `vars` (environment as written), `physicals`. `stages = -`, `app_stages = ?`, and `stages` equal to `app_stages` are left out. Every CDK link has `stages` (left out when `-` or equal to the stages of its app), and `maybe` when conditional. `grafel stages <dir> [--in s [--not-in t] [--differ] [--kind k]]` asks it; what cannot be decided is listed apart with the reason. Separate apps for the same code are not merged. `labels` (`id=label;...`) is the part in which the ids of one app's stages differ; `grafel stages` compares it without regard to case. An entity's name is its physical name (the end of an ARN), else the shortest end of its construct path that is unique in its app; `path` keeps the whole path (left out when equal to the name). A name with an unknown part never becomes a physical name; in the shown name it is `?` and `name_unknown` is set.
 
 ## SDK calls (`grafel.calls`, run by `cross` after CDK)
 Calls of the AWS libraries in Go, Java, TypeScript and Python. Which calls exist is `rules/calls/aws.json`; following the address is code, once for all four.
@@ -493,7 +493,7 @@ Calls of the AWS libraries in Go, Java, TypeScript and Python. Which calls exist
 
 **Per function.** A call is resolved once for each CDK function whose code reaches it, with only the callers that function reaches and with its environment. Without such a function only a written or default name counts. A name joins the one CDK resource with that physical name, else an entity `cdk:name:<kind>:<name>`.
 
-**Links** (`bound` = `sdk`), from the function that calls to the resource: `SENDS_TO`, `RECEIVES_FROM`, `READS`, `WRITES`. Properties: `file`, `line`, `also`, `for` (the CDK functions it holds for), `stages`, `code`, `profile`, `event` (`source=..;detail-type=..` or message attributes), `selected` (rules or subscriptions whose pattern lets it through; `?name` when the pattern cannot be judged; rules are not yet restricted to their bus).
+**Links** (`bound` = `sdk`), from the function that calls to the resource: `SENDS_TO`, `RECEIVES_FROM`, `READS`, `WRITES`. Properties: `file`, `line`, `also`, `for` (the CDK functions it holds for), `stages`, `code`, `profile`, `event` (`source=..;detail-type=..` or message attributes), `selected` (rules or subscriptions whose pattern lets it through; `?name` when the pattern cannot be judged; rules are not yet restricted to their bus). A property equal to the assumption is left out (see "Facts left out" above).
 
 **Open calls** are in `<dir>/cross/open.txt` (`file:line`, operation, reason) and counted by reason on stderr.
 
@@ -561,7 +561,43 @@ Extends "Graph facts" above; what is not said here is as there. `<dir>/<lang>/le
 
 **Nodes** as in Java, 26 bytes. `extra`: a function's parameters joined by `;` (Java only), a file's package (Java) or import path (Go), a rule node's rule id, else NONE. A Go method's owner is its type, and its file can be another one than its owner's. Own names have no owner in them: `Type.method` of Go, TypeScript and Python is the owner's name, `.`, the own name; when no such type is a node, the whole name is the own name and the owner is the file.
 
-**Facts beside** (instead of a wide node or link): a section after the links of 12 bytes for each fact: subject u32 (a node, or with the top bit a link by its place), key u32 (string), value u32 (string). Sorted by subject, then key text. Subjects are only nodes of kinds 8 to 13, endpoints and routes of CDK, links with bound cdk or sdk, and Blood functions that have `needs` (that is the one key they have). Keys and values are those of the old properties, without `rule`, `bound`, `line` and a field's `type`, which have a place of their own.
+**Facts beside** (instead of a wide node or link): a section after the links of 12 bytes for each fact: subject u32 (a node, or with the top bit a link by its place), key u32 (string), value u32 (string). Sorted by subject, then key text. Subjects are only nodes of kinds 8 to 13, endpoints and routes of CDK, links with bound cdk or sdk, and Blood functions that have `needs` (that is the one key they have). Keys and values are those of the old properties, without `rule`, `bound`, `line` and a field's `type`, which have a place of their own. A fact equal to the assumption is left out, and the same fact twice at one node is written once.
+
+**Facts left out.** Readers take a missing fact as the assumption below. For questions that read graph.db, `grafel.answers.stages`, `grafel.flow_from_db` and `grafel.impact` use these defaults too.
+
+| key | what it says | when missing |
+|---|---|---|
+| `app` | the app a resource belongs to (its entry file) | not a resource of an infrastructure app |
+| `origin` | `created`, `imported` or `named` | `created` |
+| `when` | the condition under which the resource or link exists | `always` |
+| `stages` | the stages the resource or link is in; `-` for none | `app_stages` when that is a list of stages, else `-` |
+| `app_stages` | all the stages of the app; `?` when not known | `?` (not known) |
+| `maybe` | stages where a condition leaves it open | none |
+| `path` | the whole construct path | the name |
+| `physical` | the physical name | the name |
+| `physicals` | the physical names across stages | `physical`, else the name |
+| `qname` | the qualified name; kept when it is not `cdk:<app>:<path>` (a merged stage group or an unknown path) | `cdk:<app>:<path>` |
+| `file` | the file of a link's statement | the file of the link's source node |
+| `labels` | the stage ids shortened to the words that differ | the ids as written |
+| `differs` | what differs between stages | nothing differs |
+| `vars` | the environment as written | none |
+| `start` | why a start file was not found | the app started normally |
+| `name_unknown` | the name has an unknown part | no |
+| `pattern` | the event pattern of a rule | none |
+| `filter` | the filter of a pipe, source or subscription | none |
+| `states` | the states of a workflow | none |
+| `also` | other places that make the same link | none |
+| `env` | the variable a name travels in | none |
+| `note` | why the link exists (`handler=`, `redrive`, ...) | none |
+| `position` | the places of the states that run a link | none |
+| `state` | the states that run a link | none |
+| `for` | the CDK functions a call link holds for | none |
+| `code` | the side folder kind (`test`, `script`, `tool`) | not side code |
+| `profile` | the Spring profile of a value | no profile |
+| `event` | the event fields a call sends | none |
+| `selected` | rules or subscriptions whose pattern lets it through | none |
+
+Other keys (`columns`, `created`, `changed`, `schema`, `operation`, `runs`, `guard`, `by`, `transaction` and the like) belong to one unit and say nothing when absent.
 
 **Links.** 12 bytes as in Java. One link for each source, kind, target **and equal facts beside**; where these differ, links stay apart, sorted by their facts as text. `count` as in Java.
 

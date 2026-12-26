@@ -15,9 +15,26 @@ priv struct Cross {
     lang: Map<(u64, u64), Ref>
     /// The paths of the parts in a run, to count what is left out.
     missing: Map<str, u64>
+    /// The file of each node of cross, and the stages of its app.
+    files: Map<(u64, u64), str>
+    app_stages: Map<(u64, u64), str>
+    /// The facts already written at each node, key to values.
+    seen: Map<str, Map<str, Vec<str>>>
 }
 
 priv fn key_of(id: [u8]) -> (u64, u64) { (id_key(id[0..8]), id_key(id[8..16])) }
+
+/// Whether `key = val` is a new fact at node `r`; keeps it when it is.
+priv fn fact_once(mut c: Cross, r: Ref, key: str, val: str) -> bool {
+    let nk = "${r.part}:${r.local}"
+    let m: Map<str, Vec<str>> = c.seen.get_cloned(nk.clone()) ?? []
+    let list: Vec<str> = m.get_cloned(key.clone()) ?? []
+    for x in list { if x == val { return false } }
+    list.push(val.clone())
+    m.insert(key.clone(), list)
+    c.seen.insert(nk, m)
+    true
+}
 
 priv fn put_ref(mut c: Cross, r: Ref) {
     if r.local == NONE_NODE {
@@ -114,18 +131,64 @@ priv fn resource(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
     if c.at.contains(key) { return }
     let (kind, form) = sort_of(span_text(b, f[4]))?
     let props = grafel.wire.get_uvarint(b, mut k)?
+    let raw: Vec<(grafel.wire.Span, grafel.wire.Span)> = []
+    for _ in 0..props {
+        let pk = grafel.wire.get_str(b, mut k)?
+        let pv = grafel.wire.get_str(b, mut k)?
+        raw.push((pk, pv))
+    }
+    let name_s = span_text(b, f[1])
+    let file_s = span_text(b, f[2])
+    let qname_s = span_text(b, f[3])
+    let app_s = ""
+    let path_s = ""
+    let app_stages_s = ""
+    for i in 0..raw.len() {
+        let key = span_text(b, raw[i].0)
+        let val = span_text(b, raw[i].1)
+        if key == "app" { app_s = val.clone() }
+        else if key == "path" { path_s = val.clone() }
+        else if key == "app_stages" { app_stages_s = val.clone() }
+    }
+    let full_path = if path_s != "" { path_s.clone() } else { name_s.clone() }
+    let kept: Vec<(grafel.wire.Span, grafel.wire.Span)> = []
+    let seen: Map<str, str> = []
+    for i in 0..raw.len() {
+        let key = span_text(b, raw[i].0)
+        let val = span_text(b, raw[i].1)
+        if placed(b[raw[i].0.from..raw[i].0.to]) { continue }
+        let keep = true
+        if key == "origin" && val == "created" { keep = false }
+        else if key == "when" && val == "always" { keep = false }
+        else if key == "app_stages" && val == "?" { keep = false }
+        else if key == "stages" && val == "-" { keep = false }
+        else if key == "stages" && app_stages_s != "" && app_stages_s != "?" && val == app_stages_s { keep = false }
+        else if key == "path" && val == name_s { keep = false }
+        else if key == "physical" && val == name_s { keep = false }
+        else if key == "file" && file_s != "" && val == file_s { keep = false }
+        if !keep { continue }
+        if seen.get_cloned(key.clone()) is .Some(old) { if old == val { continue } }
+        seen.insert(key, val)
+        kept.push(raw[i])
+    }
+    let has_qname = f[3].to > f[3].from
+    let derived_qname = qname_s != "" && app_s != "" && qname_s == "cdk:${app_s}:${full_path}"
     let target = c.lang.get_cloned(key)
     if target is .Some(lref) {
         c.at.insert(key, lref)
-        for _ in 0..props {
-            let pk = grafel.wire.get_str(b, mut k)?
-            let pv = grafel.wire.get_str(b, mut k)?
-            if !placed(b[pk.from..pk.to]) { Facts.fact_ref(mut c.f, lref.part, lref.local, b[pk.from..pk.to], b[pv.from..pv.to]) }
+        for i in 0..kept.len() {
+            let pk = kept[i].0
+            let pv = kept[i].1
+            let ks = span_text(b, pk)
+            let vs = span_text(b, pv)
+            if fact_once(mut c, lref, ks, vs) { Facts.fact_ref(mut c.f, lref.part, lref.local, b[pk.from..pk.to], b[pv.from..pv.to]) }
         }
-        if f[3].to > f[3].from { Facts.fact_ref(mut c.f, lref.part, lref.local, b"qname", b[f[3].from..f[3].to]) }
+        if has_qname && !derived_qname && fact_once(mut c, lref, "qname".clone(), qname_s.clone()) {
+            Facts.fact_ref(mut c.f, lref.part, lref.local, b"qname", b[f[3].from..f[3].to])
+        }
         return
     }
-    let file = span_text(b, f[2])
+    let file = file_s.clone()
     let fnode: u32 = NONE_NODE
     if file != "" {
         let language = span_text(b, f[6])
@@ -137,12 +200,20 @@ priv fn resource(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
     let length = if end == 0 { 0 } else { end - line + 1 }
     let n = cross_node(mut c, kind, form, fnode, fnode, name, NONE_NODE, line, length)
     c.at.insert(key, Ref { part: 0, local: n })
-    for _ in 0..props {
-        let pk = grafel.wire.get_str(b, mut k)?
-        let pv = grafel.wire.get_str(b, mut k)?
-        if !placed(b[pk.from..pk.to]) { Facts.fact(mut c.f, 0, b[pk.from..pk.to], b[pv.from..pv.to]) }
+    if file_s != "" { c.files.insert((0, n.to_u64()), file_s.clone()) }
+    let all_s = if app_stages_s != "" { app_stages_s.clone() } else if app_s != "" { "?".clone() } else { "" }
+    if all_s != "" { c.app_stages.insert((0, n.to_u64()), all_s) }
+    let self_ref = Ref { part: 0, local: n }
+    for i in 0..kept.len() {
+        let pk = kept[i].0
+        let pv = kept[i].1
+        let ks = span_text(b, pk)
+        let vs = span_text(b, pv)
+        if fact_once(mut c, self_ref, ks, vs) { Facts.fact(mut c.f, 0, b[pk.from..pk.to], b[pv.from..pv.to]) }
     }
-    if f[3].to > f[3].from { Facts.fact(mut c.f, 0, b"qname", b[f[3].from..f[3].to]) }
+    if has_qname && !derived_qname && fact_once(mut c, self_ref, "qname".clone(), qname_s.clone()) {
+        Facts.fact(mut c.f, 0, b"qname", b[f[3].from..f[3].to])
+    }
 }
 
 /// Writes one link of CDK's file or of the calls, when both ends are known.
@@ -165,13 +236,17 @@ priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
     let line: u32 = 0
     let bound: u8 = 0
     let props = grafel.wire.get_uvarint(b, mut k)?
-    let start = k
+    let raw: Vec<(grafel.wire.Span, grafel.wire.Span)> = []
     for _ in 0..props {
         let pk = grafel.wire.get_str(b, mut k)?
         let pv = grafel.wire.get_str(b, mut k)?
-        let key = span_text(b, pk)
+        raw.push((pk, pv))
+    }
+    for i in 0..raw.len() {
+        let key = span_text(b, raw[i].0)
+        let pv = raw[i].1
         if key == "line" {
-            for i in pv.from..pv.to { line = line * 10 + (b[i] - '0').to_u32() }
+            for j in pv.from..pv.to { line = line * 10 + (b[j] - '0').to_u32() }
         } else if key == "bound" {
             let v = span_text(b, pv)
             bound = if v == "cdk" { 14 } else if v == "sdk" { 15 } else { fail grafel.emit.BadEmit { why: "a link of CDK's file bound $v" } }
@@ -193,11 +268,24 @@ priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
     c.f.buf.push_byte(tpart)
     grafel.wire.put_uvarint(mut c.f.buf, target)
     grafel.wire.put_uvarint(mut c.f.buf, line.to_u64())
-    k = start
-    for _ in 0..props {
-        let pk = grafel.wire.get_str(b, mut k)?
-        let pv = grafel.wire.get_str(b, mut k)?
-        if !placed(b[pk.from..pk.to]) { Facts.fact(mut c.f, 1, b[pk.from..pk.to], b[pv.from..pv.to]) }
+    let src_file = if a.local == NONE_NODE { "".clone() } else { c.files.get_cloned((a.part.to_u64(), a.local.to_u64())) ?? "" }
+    let src_all = if a.local == NONE_NODE { "".clone() } else { c.app_stages.get_cloned((a.part.to_u64(), a.local.to_u64())) ?? "" }
+    let seen: Map<str, str> = []
+    for i in 0..raw.len() {
+        let pk = raw[i].0
+        let pv = raw[i].1
+        let key = span_text(b, pk)
+        let val = span_text(b, pv)
+        if placed(b[pk.from..pk.to]) { continue }
+        let keep = true
+        if key == "when" && val == "always" { keep = false }
+        else if key == "stages" && val == "-" { keep = false }
+        else if key == "stages" && src_all != "" && src_all != "?" && val == src_all { keep = false }
+        else if key == "file" && src_file != "" && val == src_file { keep = false }
+        if !keep { continue }
+        if seen.get_cloned(key.clone()) is .Some(old) { if old == val { continue } }
+        seen.insert(key.clone(), val.clone())
+        if fact_once(mut c, a, key, val) { Facts.fact(mut c.f, 1, b[pk.from..pk.to], b[pv.from..pv.to]) }
     }
 }
 
@@ -207,7 +295,7 @@ pub fn write_cross(dir: str, langs: [str], ents: [u8], links: [u8]) -> Vec<str>
     needs { std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
-    let c = Cross { f: facts_new(), folders: [], at: [], lang: [], missing: [] }
+    let c = Cross { f: facts_new(), folders: [], at: [], lang: [], missing: [], files: [], app_stages: [], seen: [] }
     let empty = Facts.str(mut c.f, "")
     let _ = cross_node(mut c, 0, 0, NONE_NODE, NONE_NODE, empty, NONE_NODE, 0, 0)
     if ents.len() > 0 || links.len() > 0 {
