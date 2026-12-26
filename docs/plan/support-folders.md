@@ -11,15 +11,34 @@ Not built yet. Decided with the owner; it replaces rules/ and the flat examples/
 ## Form
 ```
 support/
-  java/language/                    endings, names, imports, library calls
-  java/web/spring-mvc/              rules.yaml, example/ (a small project, expected/)
-  java/data/jpa/  java/messaging/spring-kafka/  java/build/gradle/
-  python/web/flask/  python/data/sqlalchemy/
-  shared/cloud/aws/sqs/             cdk.yaml, sdk.yaml, cloudformation.yaml, example/
-  shared/cloud/aws/lambda/  .../dynamodb/  .../common/
-  shared/messaging/kafka/
+  jvm/                        for Java, Kotlin, Scala
+    spring/                   framework.yaml, then what works only with Spring:
+      mvc/  data/  security/  kafka/  events/
+    quarkus/
+      panache/  scheduler/
+    jakarta/                  specifications: persistence/  rest/  cdi/  validation/  servlet/  messaging/
+    microprofile/             rest-client/  reactive-messaging/  config/
+    data/hibernate/  data/jooq/
+    build/gradle/  build/maven/
+  java/language/  kotlin/language/  kotlin/web/ktor/
+  go/language/  go/std/        http/  sql/
+  python/language/
+    django/                   orm/  rest-framework/
+    web/flask/  data/sqlalchemy/
+  shared/cloud/aws/           common/  sqs/  lambda/  dynamodb/
+  shared/messaging/kafka/     topics; each client library is with its language
 ```
-Language first, then the type (web, data, messaging, build, test, cloud), then the technology. What several languages use stands in shared/.
+A folder of a technology: about.yaml (type, packages it is recognized by, uses), rules.yaml, example/, and code if it needs its own.
+
+## Where does it go? Follow the import
+The folder of a technology is the owner of the names that the code writes: `jakarta.persistence.Entity` is jvm/jakarta/persistence, `io.quarkus.*.panache` is jvm/quarkus/panache, `org.springframework.data` is jvm/spring/data, `net/http` is go/std/http.
+1. The owner is a family (framework, platform, specification, standard library): inside of the family's folder. Otherwise: under its type (web, data, messaging, build, test, infra).
+2. In its language; in jvm/ if the languages of a family share it; in shared/ if unrelated languages do (AWS, OpenAPI, SQL).
+3. A specification has the rules, once. Who implements it says `implements: jakarta/persistence` and holds only its own additions and other defaults (`table_name: snake`). Who builds on it says `uses:`. Rules are never copied.
+4. Two names of the same thing (javax and jakarta) are one folder with both names. A name claimed by two folders stops the build.
+5. One library is one folder, by its main purpose; its rules may give any kind of link. Settings files belong to the one that reads them.
+6. Code that one technology needs stays in its folder. When a second one needs it, it moves to src/, named by what it does.
+The type stands in about.yaml in every case, so "all that grafel supports for data access" is still one question.
 
 ## Rules
 1. A folder is found by reading the folders; there is no list to edit. Two of the same name stop the build, with both places.
