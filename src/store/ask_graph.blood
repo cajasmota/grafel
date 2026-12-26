@@ -63,36 +63,36 @@ const SQL_FACT_QNAME: str = "select key, value from fact where subject = ?1 and 
 /// One prepared statement for each kind of question, and the few more the answers need. Each is reset after its use;
 /// `close` finalizes them all.
 linear struct Queries {
-    lang_count: grafel.db.Stmt
-    max_file: grafel.db.Stmt
-    file_row: grafel.db.Stmt
-    file_at: grafel.db.Stmt
-    imports: grafel.db.Stmt
-    folder_files: grafel.db.Stmt
-    under: grafel.db.Stmt
-    stem_files: grafel.db.Stmt
-    importing: grafel.db.Stmt
-    module_names: grafel.db.Stmt
-    module_files: grafel.db.Stmt
-    folders_of: grafel.db.Stmt
-    folder_count: grafel.db.Stmt
-    members: grafel.db.Stmt
-    node_row: grafel.db.Stmt
-    file_of_node: grafel.db.Stmt
-    callees: grafel.db.Stmt
-    callers: grafel.db.Stmt
-    named: grafel.db.Stmt
-    outside_users: grafel.db.Stmt
-    outside_count: grafel.db.Stmt
-    ident_files: grafel.db.Stmt
-    ident_code: grafel.db.Stmt
-    fact_qname: grafel.db.Stmt
+    lang_count: bloody.sqlite.Stmt
+    max_file: bloody.sqlite.Stmt
+    file_row: bloody.sqlite.Stmt
+    file_at: bloody.sqlite.Stmt
+    imports: bloody.sqlite.Stmt
+    folder_files: bloody.sqlite.Stmt
+    under: bloody.sqlite.Stmt
+    stem_files: bloody.sqlite.Stmt
+    importing: bloody.sqlite.Stmt
+    module_names: bloody.sqlite.Stmt
+    module_files: bloody.sqlite.Stmt
+    folders_of: bloody.sqlite.Stmt
+    folder_count: bloody.sqlite.Stmt
+    members: bloody.sqlite.Stmt
+    node_row: bloody.sqlite.Stmt
+    file_of_node: bloody.sqlite.Stmt
+    callees: bloody.sqlite.Stmt
+    callers: bloody.sqlite.Stmt
+    named: bloody.sqlite.Stmt
+    outside_users: bloody.sqlite.Stmt
+    outside_count: bloody.sqlite.Stmt
+    ident_files: bloody.sqlite.Stmt
+    ident_code: bloody.sqlite.Stmt
+    fact_qname: bloody.sqlite.Stmt
 }
 
 /// The database of one language's graph, its statements, the last node and the last file row that were read (the next
 /// question about the same one needs no read), and what has been asked. Ends with `close`.
 pub linear struct Graph {
-    db: grafel.db.Db
+    db: bloody.sqlite.Db
     q: Queries
     lang: str
     asked: Vec<u64>
@@ -118,21 +118,21 @@ struct NodeRow { found: bool, owner: u32, file: u32, kind: u8, form: u8, line: u
 struct NodeFile { found: bool, id: u32, lang: str, path: str }
 
 /// Finalizes one statement. The first failure is kept and returned; a statement is released whatever happens.
-priv fn fin(move s: grafel.db.Stmt, move first: Option<grafel.db.DbError>) -> Option<grafel.db.DbError> needs { grafel.db.DbFlat } {
-    let r: Option<grafel.db.DbError> = try { s.finalize()?; Option.None } catch {
-        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+priv fn fin(move s: bloody.sqlite.Stmt, move first: Option<bloody.sqlite.DbError>) -> Option<bloody.sqlite.DbError> needs { bloody.sqlite.DbFlat } {
+    let r: Option<bloody.sqlite.DbError> = try { s.finalize()?; Option.None } catch {
+        bloody.sqlite.DbError { code, text } => .Some(bloody.sqlite.DbError { code, text }),
     }
     if first is .Some(_) { first } else { r }
 }
 
 /// Releases a statement or a connection whose opening failed: the failure is not reported, the open already is.
-priv fn release_stmt(move s: grafel.db.Stmt) needs { grafel.db.DbFlat } {
+priv fn release_stmt(move s: bloody.sqlite.Stmt) needs { bloody.sqlite.DbFlat } {
     let _ = fin(move s, .None)
 }
 
-priv fn release_db(move db: grafel.db.Db) needs { grafel.db.DbFlat } {
-    let _: Option<grafel.db.DbError> = try { db.close_keep()?; Option.None } catch {
-        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+priv fn release_db(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } {
+    let _: Option<bloody.sqlite.DbError> = try { db.close_keep()?; Option.None } catch {
+        bloody.sqlite.DbError { code, text } => .Some(bloody.sqlite.DbError { code, text }),
     }
 }
 
@@ -145,8 +145,8 @@ priv fn no_file() -> FileRow { FileRow { found: false, path: "", lang: "", node:
 
 /// The graph of `lang` in the database at `path`: read only, a cache of 4 MB, and one statement for each kind of
 /// question, prepared here and kept until `close`. The files of a language are found by `lang`, not by their ids.
-pub fn open(path: str, lang: str) -> Graph needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
-    let db = grafel.db.Db.open_read(path)?
+pub fn open(path: str, lang: str) -> Graph needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let db = bloody.sqlite.Db.open_read(path)?
     errdefer release_db(move db)
     db.exec("PRAGMA cache_size = -4096")?
     // One read transaction for all questions. Without it each question locks and unlocks the file and looks for a journal,
@@ -218,7 +218,7 @@ pub fn open(path: str, lang: str) -> Graph needs { grafel.db.DbFlat } fails { gr
 }
 
 /// Finalizes every statement and closes the database. The first failure is reported after all of them are released.
-pub fn close(move g: Graph) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn close(move g: Graph) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let Graph { db, q, .. } = move g
     let Queries { lang_count, max_file, file_row, file_at, imports, folder_files, under, stem_files, importing, module_names,
         module_files, folders_of, folder_count, members, node_row, file_of_node, callees, callers, named, outside_users, outside_count,
@@ -247,20 +247,20 @@ pub fn close(move g: Graph) needs { grafel.db.DbFlat } fails { grafel.db.DbError
     let e = fin(move ident_files, e)
     let e = fin(move ident_code, e)
     let e = fin(move fact_qname, e)
-    let closed: Option<grafel.db.DbError> = try { db.close_keep()?; Option.None } catch {
-        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+    let closed: Option<bloody.sqlite.DbError> = try { db.close_keep()?; Option.None } catch {
+        bloody.sqlite.DbError { code, text } => .Some(bloody.sqlite.DbError { code, text }),
     }
     let first = match e {
         .Some(x) => Option.Some(x),
         .None => closed,
     }
-    if first is .Some(x) { fail grafel.db.DbError { code: x.code, text: x.text } }
+    if first is .Some(x) { fail bloody.sqlite.DbError { code: x.code, text: x.text } }
 }
 
 fn count(mut g: Graph, kind: u64) { g.asked[kind] += 1 }
 
 /// The key of node `v` (`node.key`, which an edit keeps; the node number is not kept by a fresh index). 0 when none.
-pub fn node_key(mut g: Graph, v: u32) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } { node_of(mut g, v)?.key }
+pub fn node_key(mut g: Graph, v: u32) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } { node_of(mut g, v)?.key }
 
 /// The one way to read more than a question gives: a pass over a bounded part. `why` is printed with the counts,
 /// `read` is how much it looked at.
@@ -286,12 +286,12 @@ pub fn counts(g: Graph) -> Vec<str> {
 }
 
 /// A column as a number; NULL reads as 0, which is none.
-priv fn num32(s: grafel.db.Stmt, c: u32) -> u32 needs { grafel.db.DbFlat } { s.column_i64(c).to_u32() }
-priv fn num64(s: grafel.db.Stmt, c: u32) -> u64 needs { grafel.db.DbFlat } { s.column_i64(c).to_u64() }
-priv fn num8(s: grafel.db.Stmt, c: u32) -> u8 needs { grafel.db.DbFlat } { s.column_i64(c).to_u8() }
+priv fn num32(s: bloody.sqlite.Stmt, c: u32) -> u32 needs { bloody.sqlite.DbFlat } { s.column_i64(c).to_u32() }
+priv fn num64(s: bloody.sqlite.Stmt, c: u32) -> u64 needs { bloody.sqlite.DbFlat } { s.column_i64(c).to_u64() }
+priv fn num8(s: bloody.sqlite.Stmt, c: u32) -> u8 needs { bloody.sqlite.DbFlat } { s.column_i64(c).to_u8() }
 
 /// The number of file ids, plus one: the ids run from 1, so the tables of the calls are indexed by id.
-pub fn file_count(g: Graph) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn file_count(g: Graph) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     g.q.max_file.step()?
     let n = num64(g.q.max_file, 0)
     g.q.max_file.reset()?
@@ -299,7 +299,7 @@ pub fn file_count(g: Graph) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.
 }
 
 /// The row of a file. The last one read is kept: the questions about one file ask its path, language and tree in turn.
-priv fn file_row(mut g: Graph, f: u32) -> FileRow needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn file_row(mut g: Graph, f: u32) -> FileRow needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if g.file_id == f && f != 0 { return g.file_last.clone() }
     g.q.file_row.bind_i64(1, f.to_u64().to_i64())?
     let out = no_file()
@@ -315,18 +315,18 @@ priv fn file_row(mut g: Graph, f: u32) -> FileRow needs { grafel.db.DbFlat } fai
 }
 
 /// The path of a file.
-pub fn file_path(mut g: Graph, f: u32) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn file_path(mut g: Graph, f: u32) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_FILE)
     file_row(mut g, f)?.path
 }
 
 /// The node of a file in the graph; 0 when it has none.
-pub fn file_node(mut g: Graph, f: u32) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } { file_row(mut g, f)?.node }
+pub fn file_node(mut g: Graph, f: u32) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } { file_row(mut g, f)?.node }
 
-pub fn file_lang(mut g: Graph, f: u32) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } { file_row(mut g, f)?.lang }
+pub fn file_lang(mut g: Graph, f: u32) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } { file_row(mut g, f)?.lang }
 
 /// The file with this path in the language, or none.
-pub fn file_at(mut g: Graph, path: str) -> Option<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn file_at(mut g: Graph, path: str) -> Option<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_PATH)
     g.q.file_at.bind_text(1, path)?
     g.q.file_at.bind_text(2, g.lang)?
@@ -337,7 +337,7 @@ pub fn file_at(mut g: Graph, path: str) -> Option<u32> needs { grafel.db.DbFlat 
 }
 
 /// The modules a file imports, in the order written.
-pub fn file_imports(mut g: Graph, f: u32) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn file_imports(mut g: Graph, f: u32) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_IMPORTS)
     let out: Vec<str> = []
     g.q.imports.bind_i64(1, f.to_u64().to_i64())?
@@ -347,14 +347,14 @@ pub fn file_imports(mut g: Graph, f: u32) -> Vec<str> needs { grafel.db.DbFlat }
 }
 
 /// The saved tree of a file, where it is in the syntax.facts of its language.
-pub fn file_tree(mut g: Graph, f: u32) -> Tree needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn file_tree(mut g: Graph, f: u32) -> Tree needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_TREE)
     let r = file_row(mut g, f)?
     Tree { names: r.names, names_len: r.names_len, at: r.tree, len: r.tree_len, nodes: r.nodes, source: r.source }
 }
 
 /// The numbers of a list of ids, in order.
-fn ids_of(s: grafel.db.Stmt) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn ids_of(s: bloody.sqlite.Stmt) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<u32> = []
     while s.step()? { out.push(num32(s, 0)) }
     s.reset()?
@@ -362,7 +362,7 @@ fn ids_of(s: grafel.db.Stmt) -> Vec<u32> needs { grafel.db.DbFlat } fails { graf
 }
 
 /// The files directly in a folder ("" is the top), in the order of the file table.
-pub fn folder_files(mut g: Graph, folder: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn folder_files(mut g: Graph, folder: str) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_FOLDER)
     g.q.folder_files.bind_text(1, folder)?
     g.q.folder_files.bind_text(2, g.lang)?
@@ -370,7 +370,7 @@ pub fn folder_files(mut g: Graph, folder: str) -> Vec<u32> needs { grafel.db.DbF
 }
 
 /// The files anywhere under a folder, in the order of the file table.
-pub fn files_under(mut g: Graph, folder: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn files_under(mut g: Graph, folder: str) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_FOLDER)
     // Every path that starts with "folder/" lies from "folder/" up to "folder0": '/' and '0' are next to each other.
     let under = "$folder/"
@@ -381,7 +381,7 @@ pub fn files_under(mut g: Graph, folder: str) -> Vec<u32> needs { grafel.db.DbFl
 }
 
 /// Files by their name without the ending.
-pub fn stem_files(mut g: Graph, stem: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn stem_files(mut g: Graph, stem: str) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_STEM)
     g.q.stem_files.bind_text(1, stem)?
     g.q.stem_files.bind_text(2, g.lang)?
@@ -390,7 +390,7 @@ pub fn stem_files(mut g: Graph, stem: str) -> Vec<u32> needs { grafel.db.DbFlat 
 
 /// The files that import a module whose name holds one of `parts`, in the order of their paths. It looks at every
 /// distinct module name once.
-pub fn importing(mut g: Graph, parts: [str]) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn importing(mut g: Graph, parts: [str]) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_MODULE)
     g.q.importing.bind_text(1, g.lang)?
     let found: Vec<(str, u32)> = []
@@ -416,7 +416,7 @@ pub fn importing(mut g: Graph, parts: [str]) -> Vec<u32> needs { grafel.db.DbFla
 }
 
 /// The distinct names of the modules of the language, sorted: one question for all of them.
-pub fn module_names(g: Graph) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn module_names(g: Graph) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     g.q.module_names.bind_text(1, g.lang)?
     let out: Vec<str> = []
     while g.q.module_names.step()? { out.push(g.q.module_names.column_text(0)?) }
@@ -425,7 +425,7 @@ pub fn module_names(g: Graph) -> Vec<str> needs { grafel.db.DbFlat } fails { gra
 }
 
 /// The files of the language that import the module `name`, in the order of their paths.
-pub fn module_files(mut g: Graph, name: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn module_files(mut g: Graph, name: str) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_MODULE)
     g.q.module_files.bind_text(1, name)?
     g.q.module_files.bind_text(2, g.lang)?
@@ -433,7 +433,7 @@ pub fn module_files(mut g: Graph, name: str) -> Vec<u32> needs { grafel.db.DbFla
 }
 
 /// The distinct folders that have a file of the language, in the order of their first file.
-pub fn folders_of(mut g: Graph, lang: str) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn folders_of(mut g: Graph, lang: str) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_FOLDER)
     // The pass counts the folders of this graph's language, whatever `lang` is: the graph holds no other.
     g.q.folder_count.bind_text(1, g.lang)?
@@ -452,7 +452,7 @@ pub fn folders_of(mut g: Graph, lang: str) -> Vec<str> needs { grafel.db.DbFlat 
 
 /// The node of a row: what the questions read of it. `found` is false for a node the database does not have. The last
 /// one read is kept, so that the kind, line and end of one node cost one read.
-priv fn node_of(mut g: Graph, v: u32) -> NodeRow needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn node_of(mut g: Graph, v: u32) -> NodeRow needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if g.node_id == v && v != 0 { return g.node_last.clone() }
     g.q.node_row.bind_i64(1, v.to_u64().to_i64())?
     let out = no_node()
@@ -470,7 +470,7 @@ priv fn node_of(mut g: Graph, v: u32) -> NodeRow needs { grafel.db.DbFlat } fail
 }
 
 /// The file that is the node `node`, when it is a file of this language.
-priv fn file_of(g: Graph, node: u32) -> NodeFile needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn file_of(g: Graph, node: u32) -> NodeFile needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     g.q.file_of_node.bind_i64(1, node.to_u64().to_i64())?
     let out = NodeFile { found: false, id: 0, lang: "", path: "" }
     if g.q.file_of_node.step()? {
@@ -481,18 +481,18 @@ priv fn file_of(g: Graph, node: u32) -> NodeFile needs { grafel.db.DbFlat } fail
 }
 
 /// The kind of a node; 0 for one the database does not have.
-pub fn node_kind(mut g: Graph, v: u32) -> u8 needs { grafel.db.DbFlat } fails { grafel.db.DbError } { node_of(mut g, v)?.kind }
+pub fn node_kind(mut g: Graph, v: u32) -> u8 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } { node_of(mut g, v)?.kind }
 
-pub fn node_line(mut g: Graph, v: u32) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } { node_of(mut g, v)?.line }
+pub fn node_line(mut g: Graph, v: u32) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } { node_of(mut g, v)?.line }
 
-pub fn node_end(mut g: Graph, v: u32) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn node_end(mut g: Graph, v: u32) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let n = node_of(mut g, v)?
     if n.len == 0 { 0 } else { n.line + n.len - 1 }
 }
 
 /// The file the node is in: the file itself for a file node, else the file of a type or function. None when it is
 /// not a file of this language.
-pub fn node_file(mut g: Graph, v: u32) -> Option<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn node_file(mut g: Graph, v: u32) -> Option<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let n = node_of(mut g, v)?
     let want = if n.kind == 2 { v } else { n.file }
     if want == 0 { return .None }
@@ -501,7 +501,7 @@ pub fn node_file(mut g: Graph, v: u32) -> Option<u32> needs { grafel.db.DbFlat }
 }
 
 /// The code of a file: its own node, then its functions by node number. Empty for a file the graph does not have.
-pub fn file_code(mut g: Graph, f: u32) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn file_code(mut g: Graph, f: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_CODE)
     let out: Vec<u32> = []
     let own = file_row(mut g, f)?.node
@@ -512,14 +512,14 @@ pub fn file_code(mut g: Graph, f: u32) -> Vec<u32> needs { grafel.db.DbFlat } fa
 }
 
 /// The nodes of kind `kind` whose file is the file node `own`, by node number.
-fn members(g: Graph, own: u32, kind: u8) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn members(g: Graph, own: u32, kind: u8) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     g.q.members.bind_i64(1, own.to_u64().to_i64())?
     g.q.members.bind_i64(2, kind.to_i64())?
     ids_of(g.q.members)?
 }
 
 /// What `v` calls, in the order the links were written.
-pub fn callees(mut g: Graph, v: u32) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn callees(mut g: Graph, v: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_CALLEES)
     g.q.callees.bind_i64(1, v.to_u64().to_i64())?
     g.q.callees.bind_text(2, g.lang)?
@@ -527,7 +527,7 @@ pub fn callees(mut g: Graph, v: u32) -> Vec<u32> needs { grafel.db.DbFlat } fail
 }
 
 /// Who calls `v`, by node number, each once.
-pub fn callers(mut g: Graph, v: u32) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn callers(mut g: Graph, v: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_CALLERS)
     g.q.callers.bind_i64(1, v.to_u64().to_i64())?
     g.q.callers.bind_text(2, g.lang)?
@@ -539,7 +539,7 @@ pub enum Within { File(u32), Folder(str), Package(str), Everywhere }
 
 /// The nodes (types, functions and the others) whose own name is `name`, within `scope`. A package is the text a
 /// file node carries: the package of Java, the import path of Go.
-pub fn named(mut g: Graph, name: str, scope: Within) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn named(mut g: Graph, name: str, scope: Within) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_NAMED)
     let mode: i64 = 0
     let file_node: i64 = 0
@@ -568,7 +568,7 @@ pub fn named(mut g: Graph, name: str, scope: Within) -> Vec<u32> needs { grafel.
 }
 
 /// The nodes whose links go outside the repository to a name that holds `part`: the calls that go to a library.
-pub fn outside_users(mut g: Graph, part: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn outside_users(mut g: Graph, part: str) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_OUTSIDE)
     g.q.outside_count.bind_text(1, g.lang)?
     g.q.outside_count.step()?
@@ -587,7 +587,7 @@ struct Work { hb: std.bytes.Bytes, name: std.bytes.Bytes, path: std.bytes.Bytes,
 fn work() -> Work { Work { hb: std.bytes.Bytes.new(), name: std.bytes.Bytes.new(), path: std.bytes.Bytes.new(), qname: std.bytes.Bytes.new() } }
 
 /// The name of a type or function as the old form had it: its owner's names joined by dots, when the owner is a type.
-priv fn shown_into(mut g: Graph, v: u32, mut to: std.bytes.Bytes) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn shown_into(mut g: Graph, v: u32, mut to: std.bytes.Bytes) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let n = node_of(mut g, v)?
     if (n.kind == 3 || n.kind == 4) && n.owner != 0 {
         if node_of(mut g, n.owner)?.kind == 3 {
@@ -601,7 +601,7 @@ priv fn shown_into(mut g: Graph, v: u32, mut to: std.bytes.Bytes) needs { grafel
 /// The identity the old form gave the file or function at node `v` (`grafel.graph.lean_code_identity`), put together from the
 /// owners and the file in the database: its kind word, its name, its path and its qualified name, as the old form
 /// had them. `w` holds the buffers, so that a pass over many nodes allocates nothing.
-priv fn identity_in(mut g: Graph, v: u32, mut w: Work) -> [u8; 16] needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn identity_in(mut g: Graph, v: u32, mut w: Work) -> [u8; 16] needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     w.name.clear()
     w.path.clear()
     w.qname.clear()
@@ -646,7 +646,7 @@ priv fn identity_in(mut g: Graph, v: u32, mut w: Work) -> [u8; 16] needs { grafe
 }
 
 /// The `qname` fact of a node, or `cdk:<app>:<path>` from its own facts when it is missing.
-priv fn fact_qname(mut g: Graph, v: u32, name: [u8]) -> Option<Vec<u8>> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn fact_qname(mut g: Graph, v: u32, name: [u8]) -> Option<Vec<u8>> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     g.q.fact_qname.bind_i64(1, v.to_u64().to_i64())?
     let q: Option<Vec<u8>> = .None
     let app: Vec<u8> = []
@@ -671,7 +671,7 @@ priv fn fact_qname(mut g: Graph, v: u32, name: [u8]) -> Option<Vec<u8>> needs { 
 }
 
 /// The 16-byte identity the old form gave a file or function (`grafel.key`).
-pub fn identity(mut g: Graph, v: u32) -> [u8; 16] needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn identity(mut g: Graph, v: u32) -> [u8; 16] needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_IDENTITY)
     let w = work()
     identity_in(mut g, v, mut w)?
@@ -691,7 +691,7 @@ priv fn keep(mut out: Map<u64, u32>, want: Map<u64, bool>, key: u64, node: u32) 
 /// row (the first of two nodes with one key, in the order of their paths and `ord`, is the answer). A file's
 /// identity is its path; a function's is its owner's names, its file and its qualified name. The files and the
 /// functions never share a key (their kind words differ), so the two passes need no order between them.
-pub fn by_identity(mut g: Graph, want: Map<u64, bool>) -> Map<u64, u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn by_identity(mut g: Graph, want: Map<u64, bool>) -> Map<u64, u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<u64, u32> = []
     if want.len() == 0 { return out }
     let read: u64 = 0

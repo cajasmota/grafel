@@ -21,7 +21,6 @@ Darwin)
   out=grammars/built
   ;;
 esac
-if [ -n "$arch" ]; then tools/build-libs.sh "$arch"; else tools/build-libs.sh; fi
 case $(uname -s) in Darwin) so=dylib;; *) so=so;; esac
 script=tools/build-grammars.sh
 worked=0

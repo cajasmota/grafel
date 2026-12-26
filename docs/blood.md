@@ -130,15 +130,15 @@ test "loops over a slice, and options" {
 
 ## Found while writing graph.db
 What the compiler refused, and what fixed it. Each line is a message that was seen.
-- `unbound_name: Db is not bound; did you mean grafel.db.Db?` → names from another namespace are written in full, in the types and in `needs { }` and `fails { }` too: `grafel.db.Db`, `grafel.db.Stmt`, `grafel.db.DbFlat`, `grafel.db.DbError`.
+- `unbound_name: Db is not bound; did you mean bloody.sqlite.Db?` → names from another namespace are written in full, in the types and in `needs { }` and `fails { }` too: `bloody.sqlite.Db`, `bloody.sqlite.Stmt`, `bloody.sqlite.DbFlat`, `bloody.sqlite.DbError`.
 - `type_mismatch: expected std.Vec<u8>, found [u8]` (`std.text.from_utf8`) → `std.text.from_utf8_slice` takes a slice; it fails with `std.Malformed`, so it is in a `try` with `std.Malformed { .. } => ...` and `_ => ?`.
-- `unhandled_failure: facts_match raises grafel.db.DbError` → a call that returns `bool` and fails still needs `?`.
+- `unhandled_failure: facts_match raises bloody.sqlite.DbError` → a call that returns `bool` and fails still needs `?`.
 - `non_exhaustive_match: this catch does not cover every case` → `_ => ?` passes on the rest.
 - `convention_mismatch: takes argument by mut, but this argument is view` → `put_link(..., mut facts)` at the call site.
 - `service_wiring: this call needs std.sys.Env` → `needs { std.sys.Env }` on the function, and on each function above it.
-- `duplicate entry grafel.db.DbError in effect row` → after a script added an effect to many `fails` lists, a second pass added it twice; check the lists after a bulk edit.
+- `duplicate entry bloody.sqlite.DbError in effect row` → after a script added an effect to many `fails` lists, a second pass added it twice; check the lists after a bulk edit.
 - `unreachable_catch_arm: std.sys.IoError is not known to reach this catch` → name only the failures the `try` body can raise.
 - `linear_not_consumed: db must be consumed before scope exit` (in a test) → an early `?` between `open_new` and `close` leaks the file. Compute the asserts in a helper that returns `"ok"` or the first difference, then close.
-- Not a compiler message, but a trap: `Db.close` removes the unfinished `.part` file, so a process that must leave the file for the next one calls `Db.close_keep` (added to `src/store/db.blood`), not `close`.
+- Not a compiler message, but a trap: `Db.close` removes the unfinished `.part` file, so a process that must leave the file for the next one calls `Db.close_keep` (added to `libs/bloody-sqlite/db.blood`), not `close`.
 - Worked as written: a multi-line string literal in `db.exec` for the schema; `defer s.finalize()?`; `if x is .Some(v)`; `m.get_cloned(k)` with a key that is built inside the function.
 - **A small function that returns `view` of a large struct can cost a lot.** Measured with 0.0.23: `fn held(ld: Loaded, f: u64) -> view FileModel` with two returns, called 34 million times, took 15 of 17 seconds, with memory copies at the top of the profile. Written out where it is used, `ld.ms[ld.slot[f].to_u64()]`, the same run takes 2.7 seconds.

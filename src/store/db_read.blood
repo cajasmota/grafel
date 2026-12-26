@@ -18,7 +18,7 @@ pub struct Memo { rows: Map<i64, Row>, paths: Map<i64, str> }
 pub fn memo_new() -> Memo { Memo { rows: Map.new(), paths: Map.new() } }
 
 /// The row of node `id`, from the question's memo when it was read before.
-priv fn row_of(db: grafel.db.Db, mut m: Memo, id: i64) -> Row needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn row_of(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> Row needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if m.rows.get_cloned(id) is .Some(r) { return r }
     let r = node_row(db, id)?
     m.rows.insert(id, r.clone())
@@ -70,7 +70,7 @@ priv fn near_queries(name: str) -> Vec<str> {
 
 /// The one answer for a name no entity has: its nearest search results, from the search tables of graph.db.
 pub fn missing(dir: str, name: str) -> grafel.answers.Text
-    needs { std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+    needs { std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     let lines: Vec<str> = []
     let searched = try {
         let s = grafel.search.DbSearcher.open(dir, .None)?
@@ -89,7 +89,7 @@ pub fn missing(dir: str, name: str) -> grafel.answers.Text
         true
     } catch {
         grafel.search.Bad { .. } => false,
-        grafel.db.DbError { .. } => false,
+        bloody.sqlite.DbError { .. } => false,
         std.sys.IoError { .. } => false,
     }
     let head = "no entity named $name".clone()
@@ -103,9 +103,9 @@ pub fn missing(dir: str, name: str) -> grafel.answers.Text
 }
 
 /// Opens graph.db read only, after the damage check, in one read transaction.
-pub fn open(dir: str) -> grafel.db.Db needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn open(dir: str) -> bloody.sqlite.Db needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     grafel.dbgraph.question_check(dir)?
-    let db = grafel.db.Db.open_read("$dir/graph.db")?
+    let db = bloody.sqlite.Db.open_read("$dir/graph.db")?
     errdefer release(move db)
     db.exec("PRAGMA cache_size = -4096")?
     db.exec("BEGIN")?
@@ -113,22 +113,22 @@ pub fn open(dir: str) -> grafel.db.Db needs { grafel.db.DbFlat, std.sys.Fs } fai
 }
 
 /// Ends the transaction and closes the file.
-pub fn close(move db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn close(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     db.close_keep()?
 }
 
-priv fn release(move db: grafel.db.Db) needs { grafel.db.DbFlat } {
-    let _: Option<grafel.db.DbError> = try { db.close_keep()?; Option.None } catch {
-        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+priv fn release(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } {
+    let _: Option<bloody.sqlite.DbError> = try { db.close_keep()?; Option.None } catch {
+        bloody.sqlite.DbError { code, text } => .Some(bloody.sqlite.DbError { code, text }),
     }
 }
 
 /// A column that is NULL is 0.
-priv fn nz(s: grafel.db.Stmt, c: u32) -> i64 needs { grafel.db.DbFlat } {
+priv fn nz(s: bloody.sqlite.Stmt, c: u32) -> i64 needs { bloody.sqlite.DbFlat } {
     if s.column_is_null(c) { 0 } else { s.column_i64(c) }
 }
 
-priv fn node_row(db: grafel.db.Db, id: i64) -> Row needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn node_row(db: bloody.sqlite.Db, id: i64) -> Row needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select kind, owner, file, line, ord, name from node where id = ?1")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -142,7 +142,7 @@ priv fn node_row(db: grafel.db.Db, id: i64) -> Row needs { grafel.db.DbFlat } fa
 
 /// The path of a folder or a file: the names from the repository down, joined by "/" (lean's path_into). The owner
 /// chain is walked, and `memo` keeps each node's path, so a question that asks for many paths walks each node once.
-pub fn path_into(db: grafel.db.Db, mut m: Memo, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn path_into(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if m.paths.get_cloned(id) is .Some(p) { return p }
     let r = row_of(db, mut m, id)?
     let owner_kind: u8 = if r.owner > 0 { row_of(db, mut m, r.owner)?.kind } else { 0 }
@@ -153,7 +153,7 @@ pub fn path_into(db: grafel.db.Db, mut m: Memo, id: i64) -> str needs { grafel.d
 
 /// The path of the file a node is in (of a file node, its own path), or "" for a node with no file; a folder or the
 /// repository has no path at all, and is told by its kind (below 2).
-priv fn node_path(db: grafel.db.Db, mut m: Memo, id: i64, r: Row) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn node_path(db: bloody.sqlite.Db, mut m: Memo, id: i64, r: Row) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if r.kind == 2 { return path_into(db, mut m, id)? }
     if r.file > 0 { return path_into(db, mut m, r.file)? }
     ""
@@ -161,7 +161,7 @@ priv fn node_path(db: grafel.db.Db, mut m: Memo, id: i64, r: Row) -> str needs {
 
 /// The shown name of a node: a type's or function's own name, with its owner's shown name and a dot in front of it
 /// while the owner is a type; the owner chain goes up as far as it has types.
-priv fn shown(db: grafel.db.Db, mut m: Memo, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn shown(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = row_of(db, mut m, id)?
     if (r.kind == 3 || r.kind == 4) && r.owner > 0 {
         let o = row_of(db, mut m, r.owner)?
@@ -171,7 +171,7 @@ priv fn shown(db: grafel.db.Db, mut m: Memo, id: i64) -> str needs { grafel.db.D
 }
 
 /// The entity of a node, as the answers show it: a file by its path, a type or function by its shown name.
-priv fn node_ent(db: grafel.db.Db, mut m: Memo, id: i64) -> Ent needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn node_ent(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> Ent needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = row_of(db, mut m, id)?
     let name = if r.kind == 2 { node_path(db, mut m, id, r.clone())? } else if r.kind == 3 || r.kind == 4 { shown(db, mut m, id)? } else { r.name.clone() }
     let file = node_path(db, mut m, id, r.clone())?
@@ -179,7 +179,7 @@ priv fn node_ent(db: grafel.db.Db, mut m: Memo, id: i64) -> Ent needs { grafel.d
 }
 
 /// The entity of a field: its shown name is its owner's, a dot, and its own name (the owner is a type).
-priv fn field_ent(db: grafel.db.Db, mut m: Memo, fid: i64) -> Ent needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn field_ent(db: bloody.sqlite.Db, mut m: Memo, fid: i64) -> Ent needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select owner, name, line from field where id = ?1")?
     defer s.finalize()?
     s.bind_i64(1, fid)?
@@ -198,7 +198,7 @@ priv fn field_ent(db: grafel.db.Db, mut m: Memo, fid: i64) -> Ent needs { grafel
 }
 
 /// The entity of node `id` as the answers show it, or None when there is no such node.
-pub fn ent_of(db: grafel.db.Db, id: i64) -> Option<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn ent_of(db: bloody.sqlite.Db, id: i64) -> Option<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if id <= 0 { return .None }
     let s = db.prepare("select 1 from node where id = ?1")?
     defer s.finalize()?
@@ -209,7 +209,7 @@ pub fn ent_of(db: grafel.db.Db, id: i64) -> Option<Ent> needs { grafel.db.DbFlat
 }
 
 /// The nodes with this own name (kinds from 2 up: files, types, functions, the others).
-priv fn nodes_named(db: grafel.db.Db, own: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn nodes_named(db: bloody.sqlite.Db, own: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select id from node where name = ?1 and kind >= 2")?
     defer s.finalize()?
     s.bind_text(1, own)?
@@ -217,14 +217,14 @@ priv fn nodes_named(db: grafel.db.Db, own: str) -> Vec<i64> needs { grafel.db.Db
 }
 
 /// The fields with this own name.
-priv fn fields_named(db: grafel.db.Db, own: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn fields_named(db: bloody.sqlite.Db, own: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select id from field where name = ?1")?
     defer s.finalize()?
     s.bind_text(1, own)?
     ids_of(s)?
 }
 
-priv fn ids_of(s: grafel.db.Stmt) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn ids_of(s: bloody.sqlite.Stmt) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<i64> = []
     while s.step()? { out.push(s.column_i64(0)) }
     out
@@ -247,7 +247,7 @@ priv fn after_slash(want: str) -> str {
 /// `find`: the entities named `want`. Exact first: a node or field whose shown name is `want`, found by the index on its
 /// own name, which is one of the dot suffixes of `want` (or the last path segment). With none, those whose shown name
 /// ends with ".want", found through the dot suffixes. Ordered as the module says.
-pub fn find(db: grafel.db.Db, want: str) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn find(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let m = memo_new()
     find_m(db, mut m, want)?
 }
@@ -261,7 +261,7 @@ pub fn endpoint_path(name: str) -> str {
     name[i + 1..name.len()].clone()
 }
 
-priv fn find_m(db: grafel.db.Db, mut m: Memo, want: str) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn find_m(db: bloody.sqlite.Db, mut m: Memo, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<Ent> = []
     if want.is_empty() { return out }
     if want.starts_with("/") {
@@ -306,7 +306,7 @@ priv fn find_m(db: grafel.db.Db, mut m: Memo, want: str) -> Vec<Ent> needs { gra
 }
 
 /// The sources of the links one SQL statement selects for node `id`, once.
-priv fn ids_linking(db: grafel.db.Db, id: i64, sql: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn ids_linking(db: bloody.sqlite.Db, id: i64, sql: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare(sql)?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -314,7 +314,7 @@ priv fn ids_linking(db: grafel.db.Db, id: i64, sql: str) -> Vec<i64> needs { gra
 }
 
 /// The entities of the nodes `ids`, in the order of the answers.
-priv fn ents_of(db: grafel.db.Db, ids: Vec<i64>) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn ents_of(db: bloody.sqlite.Db, ids: Vec<i64>) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<Ent> = []
     let m = memo_new()
     for i in ids { out.push(node_ent(db, mut m, i)?) }
@@ -322,14 +322,14 @@ priv fn ents_of(db: grafel.db.Db, ids: Vec<i64>) -> Vec<Ent> needs { grafel.db.D
 }
 
 /// The senders of a queue or topic: each node with a PUBLISHES_TO or SENDS_TO link to it, once.
-priv fn senders(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn senders(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let ids = ids_linking(db, id, "select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind in (8, 12)")?
     ents_of(db, ids)?
 }
 
 /// The queues or topics a node receives from, subscribes to or is triggered by:
 /// F -> Q with kind 7 or 13, or Q -> F with kind 18, with Q of kind 8.
-priv fn queues_for(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn queues_for(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select distinct l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind in (7, 13) and n.kind = 8 union select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind = 18 and n.kind = 8")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -339,7 +339,7 @@ priv fn queues_for(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFl
 
 /// The callers of a node: each node with a CALLS link to it, once. For a queue or topic (kind 8), also its senders.
 /// For an endpoint (kind 7), also the functions that ask for it.
-pub fn callers(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn callers(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = node_row(db, id)?
     if r.kind == 8 {
         let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and (kind = 1 or kind in (8, 12))")?
@@ -354,7 +354,7 @@ pub fn callers(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat }
 }
 
 /// The endpoints a handler implements: its IMPLEMENTS links to kind 7.
-priv fn endpoints_for(db: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn endpoints_for(db: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select distinct l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind = 4 and n.kind = 7 order by n.id")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -362,7 +362,7 @@ priv fn endpoints_for(db: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.D
 }
 
 /// The functions that ask for endpoint `id`: the sources of its REQUESTS links.
-pub fn askers_of(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn askers_of(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and kind = 22")?
     ents_of(db, ids)?
 }
@@ -390,7 +390,7 @@ pub fn kind_name(kind: u8) -> str {
 }
 
 /// A node that uses a library, with the line of its first link to the library.
-priv fn user_ent(db: grafel.db.Db, mut m: Memo, id: i64, line: u32) -> Ent needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn user_ent(db: bloody.sqlite.Db, mut m: Memo, id: i64, line: u32) -> Ent needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = row_of(db, mut m, id)?
     let name = if r.kind == 2 { node_path(db, mut m, id, r.clone())? } else if r.kind == 3 || r.kind == 4 { shown(db, mut m, id)? } else { r.name.clone() }
     let file = node_path(db, mut m, id, r.clone())?
@@ -398,7 +398,7 @@ priv fn user_ent(db: grafel.db.Db, mut m: Memo, id: i64, line: u32) -> Ent needs
 }
 
 /// Whether an outside name is a library called `want`: `ext:want`, or `ext:want.` or `ext:want/` followed by anything.
-priv fn library_present(db: grafel.db.Db, want: str) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn library_present(db: bloody.sqlite.Db, want: str) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let root = "ext:$want"
     let dot = "ext:$want."
     let slash = "ext:$want/"
@@ -411,7 +411,7 @@ priv fn library_present(db: grafel.db.Db, want: str) -> bool needs { grafel.db.D
 }
 
 /// The places that link to a library called `want`. Each source node once, in the order of the answers.
-priv fn library_users(db: grafel.db.Db, want: str) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn library_users(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let root = "ext:$want"
     let dot = "ext:$want."
     let slash = "ext:$want/"
@@ -433,7 +433,7 @@ priv fn library_users(db: grafel.db.Db, want: str) -> Vec<Ent> needs { grafel.db
 }
 
 /// The callees of a node: each node it has a CALLS link to, once.
-pub fn callees(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn callees(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select distinct dst from link where src = ?1 and kind = 1 and dst > 0")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -470,7 +470,7 @@ pub fn sorted(ents: Vec<Ent>) -> Vec<Ent> {
 }
 
 /// The answer to `question` for `name`, as grafel.answers writes it. The limit is checked as grafel.answers checks it.
-pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.answers.Text needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.answers.Text needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let n: u64 = match limit {
         .None => 20,
         .Some(v) => v,
@@ -485,7 +485,7 @@ pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.
 }
 
 /// The source files that have syntax errors, by path: a file node with the fact `syntax = errors`.
-priv fn error_files(db: grafel.db.Db) -> Map<str, bool> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn error_files(db: bloody.sqlite.Db) -> Map<str, bool> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<str, bool> = []
     let s = db.prepare("select distinct fi.path from fact f join file fi on fi.node = f.subject where f.key = 'syntax' and f.value = 'errors'")?
     defer s.finalize()?
@@ -494,7 +494,7 @@ priv fn error_files(db: grafel.db.Db) -> Map<str, bool> needs { grafel.db.DbFlat
 }
 
 /// Adds the syntax-error notes for the files of the shown lines, after them: at most three, then the rest.
-priv fn add_notes(mut lines: Vec<str>, db: grafel.db.Db, files: Vec<str>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn add_notes(mut lines: Vec<str>, db: bloody.sqlite.Db, files: Vec<str>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if files.len() == 0 { return }
     let bad = error_files(db)?
     if bad.len() == 0 { return }
@@ -513,7 +513,7 @@ priv fn add_notes(mut lines: Vec<str>, db: grafel.db.Db, files: Vec<str>) needs 
     if shown.len() > 3 { lines.push("note: ${shown.len() - 3} more files with syntax errors") }
 }
 
-priv fn answer_in(dir: str, db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.answers.Text needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u64) -> grafel.answers.Text needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let found = find(db, name)?
     if found.len() == 0 && question != "callees" && library_present(db, name)? {
         let users = library_users(db, name)?
@@ -649,7 +649,7 @@ priv fn at_id(lang_at: [u32], cross_at: [u32], id: i64) -> u32 {
     }
 }
 
-pub fn load(db: grafel.db.Db) -> Whole needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn load(db: bloody.sqlite.Db) -> Whole needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let lang_at: Vec<u32> = []
     let cross_at: Vec<u32> = []
     let ids: Vec<i64> = []
@@ -777,7 +777,7 @@ pub fn load(db: grafel.db.Db) -> Whole needs { grafel.db.DbFlat } fails { grafel
 
 /// Everything the walks (flows, flow-from, communities of a folder, stages) read, in place order: the arrays of `load`,
 /// then one question for the rest of each node, one for the fields' names and one for the facts beside nodes.
-pub fn snapshot(db: grafel.db.Db) -> grafel.graph.Mem needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn snapshot(db: bloody.sqlite.Db) -> grafel.graph.Mem needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let w = load(db)?
     let n = w.n
     let form: Vec<u8> = std.Vec.filled<u8>(n, 0)
@@ -827,14 +827,14 @@ pub fn snapshot(db: grafel.db.Db) -> grafel.graph.Mem needs { grafel.db.DbFlat }
 }
 
 /// `snapshot` of the graph.db in `dir`, opened and closed for it.
-pub fn snapshot_of(dir: str) -> grafel.graph.Mem needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn snapshot_of(dir: str) -> grafel.graph.Mem needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = open(dir)?
     defer close(move db)?
     snapshot(db)?
 }
 
 /// The line a run of `grafel index --lean` says about its graph, from one count each.
-pub fn counts(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn counts(dir: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = open(dir)?
     defer close(move db)?
     let nodes = one(db, "select count(*) from node")?
@@ -845,7 +845,7 @@ pub fn counts(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { gr
     "graph: $nodes nodes, $fields fields, $links links, $inner between nodes, $facts facts beside"
 }
 
-priv fn one(db: grafel.db.Db, sql: str) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn one(db: bloody.sqlite.Db, sql: str) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare(sql)?
     defer s.finalize()?
     if s.step()? { s.column_i64(0) } else { 0 }

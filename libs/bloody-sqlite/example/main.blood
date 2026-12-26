@@ -1,0 +1,45 @@
+namespace bloody.sqlite.example
+
+priv fn fill(db: bloody.sqlite.Db) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    db.exec("CREATE TABLE item(name TEXT, n INTEGER)")?
+    db.begin()?
+    let ins = db.prepare("INSERT INTO item VALUES (?1, ?2)")?
+    defer ins.finalize()?
+    let rows: Vec<(str, i64)> = [("a", 1), ("b", 2), ("c", 3)]
+    for (name, n) in rows {
+        ins.bind_text(1, name)?
+        ins.bind_i64(2, n)?
+        let _ = ins.step()?
+        ins.reset()?
+    }
+    db.commit()?
+    let q = db.prepare("SELECT count(*) FROM item")?
+    defer q.finalize()?
+    let _ = q.step()?
+    "count=${q.column_i64(0)}\n"
+}
+
+/// Opens a new database, writes rows, reads them back and prints their count.
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    provide { bloody.sqlite.DbFlat } {
+        let out = try {
+            let t = std.r#test.TempDir.with_prefix("bsq")?
+            defer std.r#test.TempDir.close(move t)?
+            let path = std.r#test.TempDir.join(t, "example.db")?
+            let db = bloody.sqlite.Db.open_new(path)?
+            let result = try { fill(db)? } catch {
+                bloody.sqlite.DbError { code, text } => "sqlite $code: $text\n",
+            }
+            let done = try { db.finish()?; true } catch {
+                bloody.sqlite.DbError { .. } => false,
+                std.sys.IoError { .. } => false,
+            }
+            if done { result } else { "finish failed\n" }
+        } catch {
+            std.sys.IoError { .. } => "io error\n",
+            bloody.sqlite.DbError { code, text } => "sqlite $code: $text\n",
+        }
+        let ok = try { std.sys.Stdio.write_out(std.bytes.of_str(out))?; true } catch { std.sys.IoError { .. } => false }
+        if ok { 0 } else { 1 }
+    }
+}

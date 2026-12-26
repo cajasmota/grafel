@@ -296,7 +296,7 @@ priv fn take_id(mut c: Ctx, cross: bool) -> u64 {
 }
 
 /// A text as text when it is UTF-8, else as bytes, so that the bytes are kept whole.
-priv fn put_text(s: grafel.db.Stmt, i: u32, b: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn put_text(s: bloody.sqlite.Stmt, i: u32, b: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if std.bytes.is_valid_utf8(b) {
         s.bind_text_bytes(i, b)?
     } else {
@@ -305,14 +305,14 @@ priv fn put_text(s: grafel.db.Stmt, i: u32, b: [u8]) needs { grafel.db.DbFlat } 
 }
 
 /// An id, or NULL for 0 (none).
-priv fn put_id(s: grafel.db.Stmt, i: u32, v: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn put_id(s: bloody.sqlite.Stmt, i: u32, v: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if v == 0 { s.bind_null(i)? } else { s.bind_i64(i, v.to_i64())? }
 }
 
 /// Binds the columns of one row of `node`.
 @inline
-priv fn bind_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
-    line: u32, length: u32, ord: u64, key: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn bind_node(n: bloody.sqlite.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     n.bind_i64(1, id.to_i64())?
     put_id(n, 2, owner)?
     put_id(n, 3, file)?
@@ -328,24 +328,24 @@ priv fn bind_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, f
 
 /// Inserts one node with the key `key`. False when a node with that key is there already (SQLite's code 19, which the
 /// unique index of `key` gives); the statement is reset in either case.
-priv fn try_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
-    line: u32, length: u32, ord: u64, key: u64) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn try_node(n: bloody.sqlite.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     bind_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)?
     let rc: u32 = 0
     try { let _ = n.step()? } catch {
-        grafel.db.DbError { code, .. } => { rc = code }
+        bloody.sqlite.DbError { code, .. } => { rc = code }
     }
     try { n.reset()? } catch {
-        grafel.db.DbError { .. } => {}
+        bloody.sqlite.DbError { .. } => {}
     }
     if rc == 0 { return true }
     if rc == 19 { return false }
-    fail grafel.db.DbError { code: rc, text: "graph.db: a node could not be written" }
+    fail bloody.sqlite.DbError { code: rc, text: "graph.db: a node could not be written" }
 }
 
 /// Inserts one node into a new file, whose keys are free (the set said so) and whose unique index is not made yet.
-priv fn write_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
-    line: u32, length: u32, ord: u64, key: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn write_node(n: bloody.sqlite.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     bind_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)?
     let _ = n.step()?
     n.reset()?
@@ -353,8 +353,8 @@ priv fn write_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, 
 
 /// Writes a node with the first key of its base that is free: the place among the nodes with that base. Returns the key.
 /// In a new file the keys are kept here and the unique index is made at the end; `cross` adds to a file whose index is there.
-priv fn put_node(n: grafel.db.Stmt, mut c: Ctx, cross: bool, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
-    line: u32, length: u32, ord: u64, base: u64) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError, grafel.emit.BadEmit } {
+priv fn put_node(n: bloody.sqlite.Stmt, mut c: Ctx, cross: bool, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, base: u64) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, grafel.emit.BadEmit } {
     let place: u64 = 0
     while place < 1024 {
         let key = key_at(base, place)
@@ -369,7 +369,7 @@ priv fn put_node(n: grafel.db.Stmt, mut c: Ctx, cross: bool, id: u64, owner: u64
     fail grafel.emit.BadEmit { why: "more than 1024 nodes with one key" }
 }
 
-priv fn put_field(f: grafel.db.Stmt, owner: u64, line: u32, name: [u8], typ: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn put_field(f: bloody.sqlite.Stmt, owner: u64, line: u32, name: [u8], typ: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     f.bind_i64(1, owner.to_i64())?
     f.bind_i64(2, line.to_i64())?
     put_text(f, 3, name)?
@@ -378,7 +378,7 @@ priv fn put_field(f: grafel.db.Stmt, owner: u64, line: u32, name: [u8], typ: [u8
     f.reset()?
 }
 
-priv fn put_fact(f: grafel.db.Stmt, subject: i64, seq: i64, key: [u8], value: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn put_fact(f: bloody.sqlite.Stmt, subject: i64, seq: i64, key: [u8], value: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     f.bind_i64(1, subject)?
     f.bind_i64(2, seq)?
     put_text(f, 3, key)?
@@ -394,7 +394,7 @@ priv fn cmp_fact(x: (Vec<u8>, Vec<u8>), y: (Vec<u8>, Vec<u8>)) -> std.Ordering {
 }
 
 /// Whether the facts beside link `src`, `seq` are exactly `want` (sorted the same way).
-priv fn facts_match(q: grafel.db.Stmt, src: u64, seq: i64, want: [(Vec<u8>, Vec<u8>)]) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn facts_match(q: bloody.sqlite.Stmt, src: u64, seq: i64, want: [(Vec<u8>, Vec<u8>)]) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     q.bind_i64(1, src.to_i64())?
     q.bind_i64(2, seq)?
     let got: Vec<(Vec<u8>, Vec<u8>)> = []
@@ -418,7 +418,7 @@ priv fn same_facts(a: [(Vec<u8>, Vec<u8>)], b: [(Vec<u8>, Vec<u8>)]) -> bool {
 
 /// Writes the rows of the source in memory into the file, with their facts beside. Then the source is none and the rows
 /// are empty. (Their digest was added when each row entered, see `put_link`.)
-priv fn flush(ins: grafel.db.Stmt, ins_fact: grafel.db.Stmt, mut c: Ctx, mut p: Pend) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flush(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, mut c: Ctx, mut p: Pend) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if p.src == 0 { return }
     for i in 0..p.rows.len() {
         ins.bind_i64(1, p.src.to_i64())?
@@ -445,9 +445,9 @@ priv fn flush(ins: grafel.db.Stmt, ins_fact: grafel.db.Stmt, mut c: Ctx, mut p: 
 /// A source with no rows in the file keeps its links in `p` (in memory) until the source changes or the part ends, so
 /// no question is asked. A source that has rows already, because it came back after another one, is asked of SQLite
 /// (`put_link_db`), as before part 3.
-priv fn put_link(ins: grafel.db.Stmt, ins_fact: grafel.db.Stmt, seqs: grafel.db.Stmt, facts_of: grafel.db.Stmt, next: grafel.db.Stmt, bump: grafel.db.Stmt,
+priv fn put_link(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs: bloody.sqlite.Stmt, facts_of: bloody.sqlite.Stmt, next: bloody.sqlite.Stmt, bump: bloody.sqlite.Stmt,
     mut c: Ctx, mut p: Pend, mut dg: Dig, cross: bool, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, dk: u64, ext: bool, st: u32,
-    mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     facts.sort_by { x, y => cmp_fact(x, y) }
     if src != p.src { flush(ins, ins_fact, mut c, mut p)? }
     p.src = src
@@ -481,9 +481,9 @@ priv fn put_link(ins: grafel.db.Stmt, ins_fact: grafel.db.Stmt, seqs: grafel.db.
 /// `put_link` for a source that has rows in the file: the questions to SQLite. The place is the next one in the range of
 /// the link's part: below CROSS_SEQ for a language, from it for `cross`. An occurrence that raises a count is added to
 /// the digest only when the count rose (`SQL_BUMP` says so).
-priv fn put_link_db(ins: grafel.db.Stmt, ins_fact: grafel.db.Stmt, seqs: grafel.db.Stmt, facts_of: grafel.db.Stmt, next: grafel.db.Stmt, bump: grafel.db.Stmt,
+priv fn put_link_db(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs: bloody.sqlite.Stmt, facts_of: bloody.sqlite.Stmt, next: bloody.sqlite.Stmt, bump: bloody.sqlite.Stmt,
     c: Ctx, mut dg: Dig, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, dk: u64, ext: bool, st: u32, lo: i64, hi: i64,
-    mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     seqs.bind_i64(1, src.to_i64())?
     seqs.bind_i64(2, kind.to_i64())?
     seqs.bind_i64(3, dst)?
@@ -633,7 +633,7 @@ priv fn stem_of(p: str) -> str {
 }
 
 /// One `module` row: a non-empty UTF-8 name of a file (the same names as ask_index.blood's module index).
-priv fn put_module(s: grafel.db.Stmt, name: [u8], file: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn put_module(s: bloody.sqlite.Stmt, name: [u8], file: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if name.len() == 0 { return }
     s.bind_text_bytes(1, name)?
     s.bind_i64(2, file.to_i64())?
@@ -642,7 +642,7 @@ priv fn put_module(s: grafel.db.Stmt, name: [u8], file: u64) needs { grafel.db.D
 }
 
 /// One `import` row: the module of a file, as written, at its place among the file's imports.
-priv fn put_import(s: grafel.db.Stmt, file: u64, seq: u64, name: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn put_import(s: bloody.sqlite.Stmt, file: u64, seq: u64, name: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     s.bind_i64(1, file.to_i64())?
     s.bind_i64(2, seq.to_i64())?
     s.bind_text_bytes(3, name)?
@@ -654,8 +654,8 @@ priv fn put_import(s: grafel.db.Stmt, file: u64, seq: u64, name: [u8]) needs { g
 /// (the file is mapped). The files, their order, their imports and modules and their saved trees are as ask_index.blood
 /// reads them. `files` gives the node id of each file by its path, and `digs` its digest (both from `write_part`). The
 /// ids of the files count from `first`, in the order of the records; the next free id is returned.
-priv fn write_files(db: grafel.db.Db, dir: str, lang: str, move files: Map<str, u64>, move digs: Map<u64, u64>, first: u64) -> u64
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt }
+priv fn write_files(db: bloody.sqlite.Db, dir: str, lang: str, move files: Map<str, u64>, move digs: Map<u64, u64>, first: u64) -> u64
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt }
 {
     let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/syntax.facts"))?
     defer { let _ = try std.ReadMap.close(move m) }
@@ -768,7 +768,7 @@ priv fn pkey_of(c: Ctx, part: u8, v: u32) -> u64 fails { grafel.wire.Corrupt } {
 
 /// The node id of a local node `v` of a part: `part` 0 is the part being read (`own`); another part's node is found by its
 /// key in graph.db (`q` looks up `node.key`), once: the id is kept for the next reference.
-priv fn node_of(mut c: Ctx, own: [u64], part: u8, v: u32, q: grafel.db.Stmt) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError, grafel.wire.Corrupt } {
+priv fn node_of(mut c: Ctx, own: [u64], part: u8, v: u32, q: bloody.sqlite.Stmt) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
     if v == grafel.lean.NONE_NODE { return 0 }
     if part == 0 {
         if v.to_u64() >= own.len() { fail grafel.wire.Corrupt { at: v.to_u64() } }
@@ -796,7 +796,7 @@ priv fn key_ref(c: Ctx, own: [u64], okey: [u64], part: u8, v: u32) -> u64 fails 
 }
 
 /// The `ord` of the next node of a file's group (the file's node id), and counts it.
-priv fn ord_next(mut c: Ctx, group: u64, q: grafel.db.Stmt) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn ord_next(mut c: Ctx, group: u64, q: bloody.sqlite.Stmt) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if c.ords.contains(group) {
         let v = c.ords.get_cloned(group) ?? 1
         c.ords.insert(group, v + 1)
@@ -830,7 +830,7 @@ priv fn rule_code(mut c: Ctx, text: [u8]) -> u8 fails { grafel.emit.BadEmit } {
 }
 
 /// The id of an outside name, numbered from 1 in order of first use; a new one is written to `outside`.
-priv fn outside_id(mut c: Ctx, ins: grafel.db.Stmt, sel: grafel.db.Stmt, name: [u8]) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn outside_id(mut c: Ctx, ins: bloody.sqlite.Stmt, sel: bloody.sqlite.Stmt, name: [u8]) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let key = name.to_vec()
     if c.outside.lookup(key) is .Some(v) { return v }
     // An edit does not load the outside names: the name is looked up, and kept when it is there.
@@ -858,8 +858,8 @@ priv fn outside_id(mut c: Ctx, ins: grafel.db.Stmt, sel: grafel.db.Stmt, name: [
 /// Writes one lean.facts file (`<dir>/<name>/lean.facts`) into the open file as one transaction. `cross` reads the
 /// names of the other parts by place (docs/formats.md, "Lean graph of several languages"). The digests of its files
 /// go to `digs` (not for `cross`, which has no file of its own).
-priv fn write_part(db: grafel.db.Db, move c: Ctx, path: str, name: str, cross: bool, mut files: Map<str, u64>, mut digs: Map<u64, u64>) -> Ctx
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+priv fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bool, mut files: Map<str, u64>, mut digs: Map<u64, u64>) -> Ctx
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     // Mapped, not read: the records are taken one at a time from the file's pages.
     let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
@@ -1051,7 +1051,7 @@ priv fn write_part(db: grafel.db.Db, move c: Ctx, path: str, name: str, cross: b
 /// The schema of graph.db, as docs/formats.md gives it. The unique index of `key` is made at the end (`make_indexes`):
 /// a new file keeps the keys it used in `Ctx.nkeys` and `put_node` takes the next free place; `cross` finds clashes
 /// in the index.
-priv fn make_schema(db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn make_schema(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     db.exec("create table node(id integer primary key, owner int, file int, kind int, form int, line int, len int, name text, extra text, key int, ord int);
 create table field(id integer primary key, owner int, line int, name text, type text);
 create table outside(id integer primary key, name text unique);
@@ -1064,7 +1064,7 @@ create table module(name text, file int, primary key(name, file)) without rowid;
 }
 
 /// The indexes, made at the end of the run by SQLite.
-priv fn make_indexes(db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn make_indexes(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     db.exec("create unique index node_key on node(key); create index node_name on node(name); create index node_owner on node(owner); create index node_file on node(file, ord);
 create index field_owner on field(owner); create index link_back on link(dst, kind, src); create index link_cross on link(src) where seq >= 1000000;
 create unique index file_path on file(path); create index file_folder on file(folder); create index file_stem on file(stem);
@@ -1072,7 +1072,7 @@ create index file_lang on file(lang); create index file_of_node on file(node);")
 }
 
 /// Reads one meta value (empty when it is not there).
-priv fn meta_get(db: grafel.db.Db, key: str) -> Vec<u8> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn meta_get(db: bloody.sqlite.Db, key: str) -> Vec<u8> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare(SQL_META_GET)?
     defer q.finalize()?
     q.bind_text(1, key)?
@@ -1082,7 +1082,7 @@ priv fn meta_get(db: grafel.db.Db, key: str) -> Vec<u8> needs { grafel.db.DbFlat
     out
 }
 
-priv fn meta_put(db: grafel.db.Db, key: str, value: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn meta_put(db: bloody.sqlite.Db, key: str, value: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare(SQL_META_PUT)?
     defer q.finalize()?
     q.bind_text(1, key)?
@@ -1093,14 +1093,14 @@ priv fn meta_put(db: grafel.db.Db, key: str, value: [u8]) needs { grafel.db.DbFl
 /// The state of the parts, saved in the meta table: the rules (joined by newlines), and for each part its place and
 /// its node ids (u32 each, little-endian), so that a later process has what it needs.
 /// The languages graph.db holds, in their order (the meta row `langs`, written by `write_base`).
-priv fn langs_of(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn langs_of(db: bloody.sqlite.Db) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let text = std.text.from_utf8(meta_get(db, "langs")?) ?? ""
     let out: Vec<str> = []
     if text != "" { for l in text.split(" ") { out.push(l.clone()) } }
     out
 }
 
-priv fn save_meta(db: grafel.db.Db, c: Ctx) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn save_meta(db: bloody.sqlite.Db, c: Ctx) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let rules = std.bytes.Bytes.new()
     for i in 0..c.rules.len() {
         if i > 0 { rules.push_byte(10) }
@@ -1111,7 +1111,7 @@ priv fn save_meta(db: grafel.db.Db, c: Ctx) needs { grafel.db.DbFlat } fails { g
 }
 
 /// The state that save_meta wrote, and the ids and names that the file holds already.
-priv fn load_ctx(db: grafel.db.Db) -> Ctx needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn load_ctx(db: bloody.sqlite.Db) -> Ctx needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let c = ctx_new()
     let rules = meta_get(db, "rules")?
     if rules.len() > 0 {
@@ -1165,12 +1165,12 @@ priv fn env_number(name: str) -> u64 needs { std.sys.Env } {
     try { std.text.parse_u64(s)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
 }
 
-priv fn tune_cache(db: grafel.db.Db) needs { grafel.db.DbFlat, std.sys.Env } fails { grafel.db.DbError } {
+priv fn tune_cache(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat, std.sys.Env } fails { bloody.sqlite.DbError } {
     let mb = env_number("GRAFEL_DB_CACHE_MB")
     if mb > 0 { db.exec("PRAGMA cache_size=-${mb * 1024}")? }
 }
 
-priv fn tune_new(db: grafel.db.Db) needs { grafel.db.DbFlat, std.sys.Env } fails { grafel.db.DbError } {
+priv fn tune_new(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat, std.sys.Env } fails { bloody.sqlite.DbError } {
     let kb = env_number("GRAFEL_DB_PAGE_KB")
     if kb > 0 { db.exec("PRAGMA page_size=${kb * 1024}")? }
     tune_cache(db)?
@@ -1185,9 +1185,9 @@ priv fn say(text: str) needs { std.sys.Stdio } {
 /// lean.facts of `langs` in their order, the state and all indexes, and keeps the part open for `write_cross`. The old
 /// `graph.db` is not touched: it stays readable until `write_cross` renames the part over it, and its record is removed
 /// now, so that no record says it is current. A failure removes the part, and the error says why.
-pub fn write_base(dir: str, langs: [str]) needs { grafel.db.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn write_base(dir: str, langs: [str]) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
     grafel.facts.db_forget(dir)?
-    let db = grafel.db.Db.open_new("$dir/graph.db")?
+    let db = bloody.sqlite.Db.open_new("$dir/graph.db")?
     let ok = try {
         tune_new(db)?
         make_schema(db)?
@@ -1215,21 +1215,21 @@ pub fn write_base(dir: str, langs: [str]) needs { grafel.db.DbFlat, std.sys.Env,
         make_indexes(db)?
         true
     } catch {
-        grafel.db.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
+        bloody.sqlite.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
         std.sys.IoError { .. } => { say("grafel: graph.db: a file could not be read or written"); false }
         grafel.emit.BadEmit { why } => { say("grafel: graph.db: $why"); false }
     }
     if !ok {
         db.close()?
-        fail grafel.db.DbError { code: 1006, text: "graph.db is not written" }
+        fail bloody.sqlite.DbError { code: 1006, text: "graph.db is not written" }
     }
     db.close_keep()?
 }
 
 /// The last step of `grafel index --lean --db`: `cross` added to the part that `write_base` left, then the state, then the
 /// finish (a check, then the rename over `graph.db`). The indexes were made by `write_base` and are not made again.
-pub fn write_cross(dir: str) needs { grafel.db.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError } {
-    let db = grafel.db.Db.reopen_new("$dir/graph.db")?
+pub fn write_cross(dir: str) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
     let ok = try {
         tune_cache(db)?
         let c = load_ctx(db)?
@@ -1245,14 +1245,14 @@ pub fn write_cross(dir: str) needs { grafel.db.DbFlat, std.sys.Env, std.sys.Fs, 
         save_meta(db, c2)?
         true
     } catch {
-        grafel.db.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
+        bloody.sqlite.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
         std.sys.IoError { .. } => { say("grafel: graph.db: a file could not be read or written"); false }
         grafel.wire.Corrupt { at } => { say("grafel: graph.db: cross/lean.facts is damaged at $at"); false }
         grafel.emit.BadEmit { why } => { say("grafel: graph.db: $why"); false }
     }
     if !ok {
         db.close()?
-        fail grafel.db.DbError { code: 1006, text: "graph.db is not written" }
+        fail bloody.sqlite.DbError { code: 1006, text: "graph.db is not written" }
     }
     // The part stays open: stage-db-search adds the search tables, then stage-db-finish checks and renames it.
     db.close_keep()?
@@ -1563,23 +1563,23 @@ pub fn plan_lang(dir: str, lang: str) -> Plan needs { std.sys.Fs } fails { std.s
 
 /// `stage-db-edit --plan`: the first pass of each language against `graph.db`, without writing. Prints
 /// how many keys are the keys of graph.db (by the node ids that graph.db's parts hold) and which files differ.
-pub fn edit_check(dir: str, langs: [str]) needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    let db = grafel.db.Db.open_read("$dir/graph.db")?
+pub fn edit_check(dir: str, langs: [str]) needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let db = bloody.sqlite.Db.open_read("$dir/graph.db")?
     let ok = try {
         edit_report(db, dir, langs)?
         true
     } catch {
-        grafel.db.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
+        bloody.sqlite.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
         std.sys.IoError { .. } => { say("grafel: graph.db: a file could not be read"); false }
         grafel.wire.Corrupt { at } => { say("grafel: graph.db: a lean.facts file is damaged at $at"); false }
         grafel.emit.BadEmit { why } => { say("grafel: graph.db: $why"); false }
     }
     db.close()?
-    if !ok { fail grafel.db.DbError { code: 1006, text: "the edit check failed" } }
+    if !ok { fail bloody.sqlite.DbError { code: 1006, text: "the edit check failed" } }
 }
 
 /// The report of `edit_check`, for one open database.
-priv fn edit_report(db: grafel.db.Db, dir: str, langs: [str]) needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn edit_report(db: bloody.sqlite.Db, dir: str, langs: [str]) needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
     for l in langs {
         let p = plan_lang(dir, l)?
         // A node is in graph.db when its key is there: the keys are the only thing that names a node now.
@@ -1617,7 +1617,7 @@ pub struct EditRefused { why: str }
 
 /// The rows of the file table of one language, by path: id, node, names, names_len, tree, tree_len, tree_nodes, source,
 /// digest and frame (ten values, as i64 as SQLite gives them; a NULL node is 0).
-priv fn file_rows(db: grafel.db.Db, lang: str) -> Map<str, Vec<i64>> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn file_rows(db: bloody.sqlite.Db, lang: str) -> Map<str, Vec<i64>> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<str, Vec<i64>> = []
     let q = db.prepare("select id, path, node, names, names_len, tree, tree_len, tree_nodes, source, digest, frame from file where lang = ?1")?
     defer q.finalize()?
@@ -1632,7 +1632,7 @@ priv fn file_rows(db: grafel.db.Db, lang: str) -> Map<str, Vec<i64>> needs { gra
 }
 
 /// Runs a statement with one integer parameter.
-priv fn run1(s: grafel.db.Stmt, v: i64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn run1(s: bloody.sqlite.Stmt, v: i64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     s.bind_i64(1, v)?
     let _ = s.step()?
     s.reset()?
@@ -1640,7 +1640,7 @@ priv fn run1(s: grafel.db.Stmt, v: i64) needs { grafel.db.DbFlat } fails { grafe
 
 /// The id of local node `li` of the plan: kept in `own` once it is known; else looked up by its key in graph.db (0 when
 /// graph.db does not hold the key), and kept. An edit reads no id of a language whole.
-priv fn own_at(q: grafel.db.Stmt, key: u64, li: u64, mut own: Vec<u64>, mut looked: Vec<u64>) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn own_at(q: bloody.sqlite.Stmt, key: u64, li: u64, mut own: Vec<u64>, mut looked: Vec<u64>) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if bit_get(looked, li) { return own[li] }
     q.bind_i64(1, key.to_i64())?
     let id: u64 = 0
@@ -1659,7 +1659,7 @@ priv fn own_set(mut own: Vec<u64>, mut looked: Vec<u64>, li: u64, id: u64) {
 
 /// The context of an edit: the rule texts and the next ids only. Folders, outside names and link sources
 /// are looked up when they are needed, not loaded (`all_rows`: every source may have rows).
-priv fn edit_ctx(db: grafel.db.Db) -> Ctx needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn edit_ctx(db: bloody.sqlite.Db) -> Ctx needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let c = ctx_new()
     let rules = meta_get(db, "rules")?
     if rules.len() > 0 {
@@ -1689,7 +1689,7 @@ priv fn edit_ctx(db: grafel.db.Db) -> Ctx needs { grafel.db.DbFlat } fails { gra
 
 /// Removes the cross rows: their nodes from CROSS_BASE, their fields, their links from CROSS_SEQ and the facts
 /// of both, and the cross facts beside language nodes (seq -2). `write_cross` writes them again.
-priv fn delete_cross(db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn delete_cross(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     db.exec("delete from fact where seq = -2 or seq >= 1000000 or subject >= 1000000000;
 delete from link where seq >= 1000000;
 delete from field where owner >= 1000000000;
@@ -1697,7 +1697,7 @@ delete from node where id >= 1000000000;")?
 }
 
 /// Removes the folders on the way up from `owners` that have nothing in them (the folders a file left).
-priv fn gc_folders(db: grafel.db.Db, owners: [u64]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn gc_folders(db: bloody.sqlite.Db, owners: [u64]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select kind, owner from node where id = ?1")?
     defer q.finalize()?
     let kids = db.prepare("select count(*) from node where owner = ?1")?
@@ -1729,7 +1729,7 @@ priv fn gc_folders(db: grafel.db.Db, owners: [u64]) needs { grafel.db.DbFlat } f
 }
 
 /// Whether node `id` has an incoming link (an error of the edit when it no longer exists).
-priv fn links_into(db: grafel.db.Db, id: u64) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn links_into(db: bloody.sqlite.Db, id: u64) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select count(*) from link where dst = ?1")?
     defer q.finalize()?
     q.bind_i64(1, id.to_i64())?
@@ -1742,7 +1742,7 @@ priv fn links_into(db: grafel.db.Db, id: u64) -> i64 needs { grafel.db.DbFlat } 
 /// the file rows and the folders of the language are brought up to date.
 /// `old` is this language's file rows as `edit_refusal` read them. Nothing changes them in between: an edit writes the file
 /// rows of its own language only (T50: they were read twice before).
-priv fn edit_lang(db: grafel.db.Db, dir: str, lang: str, p: Plan, mut c: Ctx, old: Map<str, Vec<i64>>) needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
+priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx, old: Map<str, Vec<i64>>) needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
     let place = grafel.lean.place_of(lang)
     let pidx: Map<str, u64> = []
     for i in 0..p.paths.len() { pidx.insert(p.paths[i].clone(), i) }
@@ -2010,7 +2010,7 @@ const SQL_FILE_UPD: str = "update file set node = ?2, names = ?3, names_len = ?4
 /// The file table of one language, after the nodes: a row for each file of syntax.facts, as `write_files` writes it, but
 /// only the rows that differ are written. A file's imports and modules are written again when its frame changed (or it is
 /// new); its node is the node the plan gives it. The files that are gone lose their rows, imports and modules.
-priv fn edit_files(db: grafel.db.Db, dir: str, lang: str, p: Plan, mut own: Vec<u64>, mut looked: Vec<u64>, chg: [u64], old: Map<str, Vec<i64>>, gone: [str]) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, EditRefused } {
+priv fn edit_files(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut own: Vec<u64>, mut looked: Vec<u64>, chg: [u64], old: Map<str, Vec<i64>>, gone: [str]) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, EditRefused } {
     let q_key = db.prepare("select id from node where key = ?1")?
     defer q_key.finalize()?
     let pidx: Map<str, u64> = []
@@ -2167,7 +2167,7 @@ priv fn edit_files(db: grafel.db.Db, dir: str, lang: str, p: Plan, mut own: Vec<
 }
 
 /// The import and module rows of one file (the file's id `fid`): its imports in order, and its module names.
-priv fn write_imports(ins_import: grafel.db.Stmt, ins_module: grafel.db.Stmt, fid: u64, imps: [str], mods: [str]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn write_imports(ins_import: bloody.sqlite.Stmt, ins_module: bloody.sqlite.Stmt, fid: u64, imps: [str], mods: [str]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     for i in 0..imps.len() {
         ins_import.bind_i64(1, fid.to_i64())?
         ins_import.bind_i64(2, i.to_i64())?
@@ -2180,7 +2180,7 @@ priv fn write_imports(ins_import: grafel.db.Stmt, ins_module: grafel.db.Stmt, fi
 
 /// The shared rule nodes that no plan of this run gives any more: removed with their links and facts (none may be the target
 /// of a link that is left).
-priv fn gc_shared(db: grafel.db.Db, keep: Set<i64>, has_unchanged: bool) needs { grafel.db.DbFlat } fails { grafel.db.DbError, EditRefused } {
+priv fn gc_shared(db: bloody.sqlite.Db, keep: Set<i64>, has_unchanged: bool) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, EditRefused } {
     let gone: Vec<u64> = []
     let q = db.prepare("select id, key from node where owner is null and +file is null and kind between 6 and 9 and extra is not null")?
     defer q.finalize()?
@@ -2208,7 +2208,7 @@ priv fn gc_shared(db: grafel.db.Db, keep: Set<i64>, has_unchanged: bool) needs {
 }
 
 /// The reasons the edit cannot be trusted with this graph.db, from its shape and its counts (empty when it can be used).
-priv fn edit_refusal(db: grafel.db.Db, langs: [str], is_changed: [bool], plans: [Plan], c: Ctx, mut olds: Vec<Map<str, Vec<i64>>>) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn edit_refusal(db: bloody.sqlite.Db, langs: [str], is_changed: [bool], plans: [Plan], c: Ctx, mut olds: Vec<Map<str, Vec<i64>>>) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select count(*) from pragma_table_info('file') where name = 'frame'")?
     defer q.finalize()?
     let _ = q.step()?
@@ -2259,7 +2259,7 @@ priv fn edit_refusal(db: grafel.db.Db, langs: [str], is_changed: [bool], plans: 
 /// nodes no plan gives any more, and the state. Returns "" when done. Else it cannot know, from graph.db and these plans,
 /// which values a shared node has, and says why: the edit is then started again with every language planned (this cannot
 /// happen when every language is).
-priv fn edit_all(db: grafel.db.Db, dir: str, langs: [str], changed: [bool], plans: [Plan]) -> str needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
+priv fn edit_all(db: bloody.sqlite.Db, dir: str, langs: [str], changed: [bool], plans: [Plan]) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
     let c = edit_ctx(db)?
     let olds: Vec<Map<str, Vec<i64>>> = []
     let why = edit_refusal(db, langs, changed, plans, c, mut olds)?
@@ -2334,7 +2334,7 @@ priv fn plan_all(dir: str, langs: [str], changed: [bool], mut plans: Vec<Plan>) 
 /// Before an edit: of each shared node that a skipped language links to, the place of the first such language (by key, in
 /// `first_skipped`); in `had`, the keys of those that a changed language before it links to as well. Shared nodes are few:
 /// the links into each are read by the index on their target.
-priv fn shared_held(db: grafel.db.Db, langs: [str], changed: [bool], mut first_skipped: Map<i64, u64>, mut had: Vec<i64>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn shared_held(db: bloody.sqlite.Db, langs: [str], changed: [bool], mut first_skipped: Map<i64, u64>, mut had: Vec<i64>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select id, key from node where owner is null and +file is null and kind between 6 and 9 and extra is not null")?
     defer q.finalize()?
     let users = db.prepare("select distinct file.lang from link join node on node.id = link.src join file on file.node = coalesce(node.file, node.id) where link.dst = ?1")?
@@ -2367,8 +2367,8 @@ priv fn shared_held(db: grafel.db.Db, langs: [str], changed: [bool], mut first_s
 /// One try of the edit, on a copy of graph.db: ("", "") when the part holds the edited database (it is left open for
 /// `write_cross`); else the part is removed, and the first says why graph.db cannot be edited, the second why the try
 /// must be made again with every language planned.
-priv fn edit_part(dir: str, langs: [str], changed: [bool], plans: [Plan]) -> (str, str) needs { grafel.db.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError } {
-    let db = grafel.db.Db.open_part_copy("$dir/graph.db", false)?
+priv fn edit_part(dir: str, langs: [str], changed: [bool], plans: [Plan]) -> (str, str) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = bloody.sqlite.Db.open_part_copy("$dir/graph.db", false)?
     let again = ""
     // The node ids of the part are those of graph.db, kept by the edit: the search step may keep its rows.
     let res = try {
@@ -2377,7 +2377,7 @@ priv fn edit_part(dir: str, langs: [str], changed: [bool], plans: [Plan]) -> (st
         ""
     } catch {
         EditRefused { why: w } => w
-        grafel.db.DbError { text, .. } => "graph.db: $text"
+        bloody.sqlite.DbError { text, .. } => "graph.db: $text"
         std.sys.IoError { .. } => "a file could not be read or written"
         grafel.wire.Corrupt { at } => "a file is damaged at $at"
         grafel.emit.BadEmit { why: w } => w
@@ -2387,11 +2387,11 @@ priv fn edit_part(dir: str, langs: [str], changed: [bool], plans: [Plan]) -> (st
 }
 
 /// The reason graph.db cannot be edited by `write_edit`, from its shape alone (empty when it can be tried).
-pub fn edit_possible(dir: str, langs: [str]) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn edit_possible(dir: str, langs: [str]) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     if !std.sys.Fs.exists("$dir/graph.db")? { return "there is no graph.db" }
     // The open is inside the try too: db_open reads the schema, so a damaged file fails there.
     try {
-        let db = grafel.db.Db.open_read("$dir/graph.db")?
+        let db = bloody.sqlite.Db.open_read("$dir/graph.db")?
         let res = try {
             let q = db.prepare("select count(*) from pragma_table_info('file') where name = 'frame'")?
             defer release(move q)
@@ -2400,36 +2400,36 @@ pub fn edit_possible(dir: str, langs: [str]) -> str needs { grafel.db.DbFlat, st
             else if langs_of(db)?.len() != langs.len() { "graph.db holds other languages than these" }
             else { "" }
         } catch {
-            grafel.db.DbError { text, .. } => "graph.db cannot be read: $text",
+            bloody.sqlite.DbError { text, .. } => "graph.db cannot be read: $text",
         }
         db.close()?
         res
     } catch {
-        grafel.db.DbError { text, .. } => "graph.db cannot be read: $text",
+        bloody.sqlite.DbError { text, .. } => "graph.db cannot be read: $text",
         _ => ?,
     }
 }
 
 /// The whole check of graph.db, for a question that reads it: nothing is answered from a file that
 /// does not pass `PRAGMA quick_check`. A file that is missing is not checked here (the caller says so, as before).
-pub fn question_check(dir: str) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn question_check(dir: str) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     if !std.sys.Fs.exists("$dir/graph.db")? { return }
     // The stamp the record gives graph.db is the proof that it is the file gp wrote: no check then.
     if grafel.facts.db_stamp_recorded(dir, "$dir/graph.db") { return }
     let bad = damage_of("$dir/graph.db")?
-    if bad != "" { fail grafel.db.DbError { code: 1009, text: "graph.db is damaged ($bad), so it gives no answer; run gp index --lean on this folder" } }
+    if bad != "" { fail bloody.sqlite.DbError { code: 1009, text: "graph.db is damaged ($bad), so it gives no answer; run gp index --lean on this folder" } }
 }
 
 /// What is wrong with the file at `path` as SQLite reads it, whole: "" when it passes, else the reason. A file that
 /// cannot be opened or read is a reason too (`SQLite error <code>: <text>`).
-priv fn damage_of(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { std.sys.IoError } {
+priv fn damage_of(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.sys.IoError } {
     try {
-        let db = grafel.db.Db.open_read(path)?
+        let db = bloody.sqlite.Db.open_read(path)?
         let text = db.check_text()
         db.close()?
         text
     } catch {
-        grafel.db.DbError { code, text } => "SQLite error $code: $text",
+        bloody.sqlite.DbError { code, text } => "SQLite error $code: $text",
         _ => ?,
     }
 }
@@ -2437,13 +2437,13 @@ priv fn damage_of(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails
 /// Finalizes a statement at the end of its scope on any path. A failure here is not reported: sqlite3_finalize repeats the
 /// error of the statement that failed, which that statement already reported, and a `defer` that fails escapes the `try`
 /// around it (T40c part 6: a damaged graph.db ended the index here instead of being written whole).
-priv fn release(move s: grafel.db.Stmt) needs { grafel.db.DbFlat } {
-    let _ = try { s.finalize()?; true } catch { grafel.db.DbError { .. } => false }
+priv fn release(move s: bloody.sqlite.Stmt) needs { bloody.sqlite.DbFlat } {
+    let _ = try { s.finalize()?; true } catch { bloody.sqlite.DbError { .. } => false }
 }
 
 /// What is wrong with the old graph.db before an edit, as one line; "" when it may be edited. When its stamp is the record's
 /// it is the file gp wrote and nothing is read; otherwise it is checked whole, and a damaged one is written whole.
-priv fn old_damage(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { std.sys.IoError } {
+priv fn old_damage(dir: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.sys.IoError } {
     let path = "$dir/graph.db"
     if !std.sys.Fs.exists(path)? { return "" }
     if grafel.facts.db_stamp_recorded(dir, path) { return "" }
@@ -2454,7 +2454,7 @@ priv fn old_damage(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails
 /// `stage-db-edit <dir> <langs>`: graph.db is edited where it was made, from the rows that differ. When that
 /// cannot be trusted, the whole graph.db is written by `write_base`, and the reason is printed on one line. The part is
 /// left open for `write_cross`, as `write_base` leaves it.
-pub fn write_edit(dir: str, langs: [str]) needs { grafel.db.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn write_edit(dir: str, langs: [str]) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
     // The old graph.db is edited only when it passes the whole check. A damaged one is written whole: an
     // edit copies its pages, so it would keep the damage and fail later.
     let why = old_damage(dir)?

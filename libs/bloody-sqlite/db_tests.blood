@@ -1,4 +1,4 @@
-namespace grafel.db
+namespace bloody.sqlite
 
 // Each test works in its own temporary folder. A connection that is only closed is closed by `defer`, so any `?`
 // after it is safe. A new file is finished or closed explicitly, after every fallible step has run inside `try`.

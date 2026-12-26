@@ -395,7 +395,7 @@ priv fn file_line(name: [str], g: Groups, i: u64, chosen: [u32]) -> str {
 /// `grafel cycles <dir>` when the folder has graph.db: the names of the circles, from the snapshot of db_read. The
 /// groups are the largest first; at most 20 of each kind are listed, then how many more there are. Files are the paths
 /// of the entities (a folder or the repository has none).
-pub fn text_db(dir: str) -> std.bytes.Bytes needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
+pub fn text_db(dir: str) -> std.bytes.Bytes needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let m = grafel.db_read.snapshot(db)?

@@ -202,7 +202,7 @@ priv fn show_sort_acts(acts: Vec<ShowAct>) -> Vec<ShowAct> {
     out
 }
 
-priv fn show_len(db: grafel.db.Db, id: i64) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_len(db: bloody.sqlite.Db, id: i64) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select len from node where id = ?1")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -229,7 +229,7 @@ priv fn show_looks_address(s: str) -> bool {
     true
 }
 
-priv fn show_endpoint_ids(db: grafel.db.Db, want: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_endpoint_ids(db: bloody.sqlite.Db, want: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let w = std.text.trim(want)
     let wl = grafel.syntax.ascii_lower(w.clone())
     let s = db.prepare("select id, name from node where kind = 7 order by id")?
@@ -249,8 +249,8 @@ priv fn show_endpoint_ids(db: grafel.db.Db, want: str) -> Vec<i64> needs { grafe
     out
 }
 
-priv fn show_handlers(db: grafel.db.Db, ep_ids: Vec<i64>) -> Vec<grafel.db_read.Ent>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_handlers(db: bloody.sqlite.Db, ep_ids: Vec<i64>) -> Vec<grafel.db_read.Ent>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if ep_ids.len() == 0 { return [] }
     let ids: Map<i64, bool> = []
     let s = db.prepare("select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind = 4 and n.kind = 4")?
@@ -321,7 +321,7 @@ priv fn show_head_end(lines: [str], start: u32, end: u32) -> u32 {
     end
 }
 
-priv fn show_call_lines(db: grafel.db.Db, id: i64) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_call_lines(db: bloody.sqlite.Db, id: i64) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select line from link where src = ?1 and kind = 1 order by line, seq")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -390,8 +390,8 @@ priv fn show_callers_line(cs: Vec<grafel.db_read.Ent>) -> str {
     "called by ${parts[0]}, ${parts[1]}, and ${parts.len() - 2} more"
 }
 
-priv fn show_callees(db: grafel.db.Db, id: i64) -> Vec<ShowCal>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_callees(db: bloody.sqlite.Db, id: i64) -> Vec<ShowCal>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind = 1 and l.dst > 0 and n.kind = 4 order by l.line, l.seq, l.dst")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -412,8 +412,8 @@ priv fn show_callees(db: grafel.db.Db, id: i64) -> Vec<ShowCal>
     out
 }
 
-priv fn show_function(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn show_function(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
     let cs = grafel.db_read.callers(db, e.id)?
     let _ = show_put(mut c, show_callers_line(cs))
@@ -484,8 +484,8 @@ priv fn show_function(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
 }
 
 /// Links in either direction: `kin` kinds into `id`, `kout` kinds out of it, one act per other node with its first line.
-priv fn show_acts(db: grafel.db.Db, id: i64, kin: str, kout: str) -> Vec<ShowAct>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_acts(db: bloody.sqlite.Db, id: i64, kin: str, kout: str) -> Vec<ShowAct>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let sql = "select other, min(line) from (select l.src as other, l.line as line from link l where l.dst = ?1 and l.src > 0 and l.kind in ($kin) union all select l.dst as other, l.line as line from link l where l.src = ?1 and l.dst > 0 and l.kind in ($kout)) group by other"
     let s = db.prepare(sql)?
     defer s.finalize()?
@@ -573,8 +573,8 @@ priv fn show_group(mut c: ShowCtx, title: str, acts: Vec<ShowAct>) needs { std.s
     }
 }
 
-priv fn show_queue(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn show_queue(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
     let senders = show_acts(db, e.id, "8,12", "0")?
     let receivers = show_acts(db, e.id, "7,13", "18")?
@@ -582,8 +582,8 @@ priv fn show_queue(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
     show_group(mut c, "receivers", receivers)
 }
 
-priv fn show_table(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn show_table(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
     let writers = show_acts(db, e.id, "15", "0")?
     let readers = show_acts(db, e.id, "14", "0")?
@@ -591,8 +591,8 @@ priv fn show_table(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
     show_group(mut c, "readers", readers)
 }
 
-priv fn show_fields(db: grafel.db.Db, owner: i64) -> Vec<(str, str, u32)>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_fields(db: bloody.sqlite.Db, owner: i64) -> Vec<(str, str, u32)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select name, coalesce(type, ''), line from field where owner = ?1 order by line, id")?
     defer s.finalize()?
     s.bind_i64(1, owner)?
@@ -604,7 +604,7 @@ priv fn show_fields(db: grafel.db.Db, owner: i64) -> Vec<(str, str, u32)>
 }
 
 /// The language of a file in graph.db.
-priv fn show_file_lang(db: grafel.db.Db, path: str) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_file_lang(db: bloody.sqlite.Db, path: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select lang from file where path = ?1 limit 1")?
     defer s.finalize()?
     s.bind_text(1, path)?
@@ -667,8 +667,8 @@ priv fn show_owner_field_line(frows: Vec<(str, u32)>, owner_line: u32, owner_len
     0
 }
 
-priv fn show_child_types(db: grafel.db.Db, owner: i64) -> Vec<(u32, u32)>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_child_types(db: bloody.sqlite.Db, owner: i64) -> Vec<(u32, u32)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select line, len from node where kind = 3 and owner = ?1")?
     defer s.finalize()?
     s.bind_i64(1, owner)?
@@ -683,8 +683,8 @@ priv fn show_child_types(db: grafel.db.Db, owner: i64) -> Vec<(u32, u32)>
     out
 }
 
-priv fn show_functions(db: grafel.db.Db, sql: str, id: i64) -> Vec<ShowCal>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_functions(db: bloody.sqlite.Db, sql: str, id: i64) -> Vec<ShowCal>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare(sql)?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -699,18 +699,18 @@ priv fn show_functions(db: grafel.db.Db, sql: str, id: i64) -> Vec<ShowCal>
     out
 }
 
-priv fn show_owned_functions(db: grafel.db.Db, owner: i64) -> Vec<ShowCal>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_owned_functions(db: bloody.sqlite.Db, owner: i64) -> Vec<ShowCal>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     show_functions(db, "select id from node where kind = 4 and owner = ?1 order by line, ord, id", owner)?
 }
 
-priv fn show_file_functions(db: grafel.db.Db, file: i64) -> Vec<ShowCal>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_file_functions(db: bloody.sqlite.Db, file: i64) -> Vec<ShowCal>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     show_functions(db, "select id from node where kind = 4 and file = ?1 order by line, ord, id", file)?
 }
 
-priv fn show_type(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
     let fields = show_fields(db, e.id)?
     if c.left > 0 { let _ = show_put(mut c, "fields:".clone()) }
@@ -806,8 +806,8 @@ priv fn show_type(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
     }
 }
 
-priv fn show_other(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn show_other(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = show_put(mut c, show_place(e.clone()))
     if e.field { return }
     if e.file == "" || e.line == 0 { return }
@@ -825,8 +825,8 @@ priv fn show_other(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
     show_put_lines(mut c, sn.lines, c.left)
 }
 
-priv fn show_one(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn show_one(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     if e.field {
         show_other(mut c, db, e)?
     } else if e.kind == "function" {
@@ -842,8 +842,8 @@ priv fn show_one(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
     }
 }
 
-priv fn show_unanswered(mut c: ShowCtx, db: grafel.db.Db, eps: Vec<i64>, _want: str)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_unanswered(mut c: ShowCtx, db: bloody.sqlite.Db, eps: Vec<i64>, _want: str)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let epname = match grafel.db_read.ent_of(db, eps[0])? {
         .Some(e) => e.name,
         .None => "endpoint".clone(),
@@ -884,7 +884,7 @@ priv fn show_unanswered(mut c: ShowCtx, db: grafel.db.Db, eps: Vec<i64>, _want: 
 }
 
 /// The content hashes of the files from the search tables of graph.db.
-priv fn show_hashes(db: grafel.db.Db) -> Map<str, Vec<u8>> needs { grafel.db.DbFlat } {
+priv fn show_hashes(db: bloody.sqlite.Db) -> Map<str, Vec<u8>> needs { bloody.sqlite.DbFlat } {
     let out: Map<str, Vec<u8>> = []
     try {
         let s = db.prepare("select path, content from searched where file <> 0")?
@@ -895,13 +895,13 @@ priv fn show_hashes(db: grafel.db.Db) -> Map<str, Vec<u8>> needs { grafel.db.DbF
             if p != "" && h.len() == 32 { out.insert(p, h) }
         }
     } catch {
-        grafel.db.DbError { .. } => {},
+        bloody.sqlite.DbError { .. } => {},
     }
     out
 }
 
 pub fn show_answer(dir: str, raw: str, budget: u64) -> grafel.answers.Text
-    needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let root = show_root(dir)

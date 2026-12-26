@@ -20,7 +20,7 @@ add the command, exit code, end of `index.log` and the first 20 differing lines.
 a Windows build for checking its layout on a Mac or Linux host.
 
 On Windows the C helpers and Blood's standard library add the `\\?\` prefix to long paths. SQLite keeps its own
-path limit, so `src/c/db_flat.c` gives it the prefixed path too. Renaming a finished file over an old one is tried
+path limit, so `libs/bloody-sqlite/src/c/db_flat.c` gives it the prefixed path too. Renaming a finished file over an old one is tried
 again for up to two seconds, because a virus scanner or another program can hold the old file for a moment.
 
 At the end, `grafel check` prints `next: nothing to do` and exits 0. For that to be true:

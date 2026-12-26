@@ -19,8 +19,10 @@ if [ "${1:-}" = "--universal" ]; then
   rm -f "$work/grammars-arm.log" "$work/grammars-x86.log"
 
   # One SQLite library with both halves, for the two programs that package.blood links.
-  lib_arm=vendor/built/libgrafelsqlite.a
-  lib_x86=vendor/built-x86_64/libgrafelsqlite.a
+  libs/bloody-sqlite/tools/build-libs.sh arm64
+  libs/bloody-sqlite/tools/build-libs.sh x86_64
+  lib_arm=libs/bloody-sqlite/vendor/built/libbloodysqlite.a
+  lib_x86=libs/bloody-sqlite/vendor/built-x86_64/libbloodysqlite.a
   [ -e "$lib_arm" ] && [ -e "$lib_x86" ] || { echo "tools/build.sh: the SQLite libraries are missing" >&2; exit 1; }
   rm -f "$work/sqlite-arm.a" "$work/sqlite-x86.a" "$work/sqlite.a"
   if [ "$(lipo -archs "$lib_arm")" = arm64 ]; then cp "$lib_arm" "$work/sqlite-arm.a"; else lipo -thin arm64 "$lib_arm" -output "$work/sqlite-arm.a"; fi
@@ -31,7 +33,7 @@ if [ "${1:-}" = "--universal" ]; then
 
   # stale <target> <input>...: true if the target is missing or an input is newer.
   stale() { local t=$1; shift; [ ! -e "$t" ] || [ -n "$(find "$@" -type f -newer "$t" | head -1)" ]; }
-  inputs=(src package.blood libs/bloody-mcp vendor/core tools/build.sh "$lib_arm")
+  inputs=(src package.blood libs/bloody-mcp libs/bloody-sqlite vendor/core tools/build.sh "$lib_arm")
 
   if stale "$work/grafel-arm64" "${inputs[@]}"; then
     rm -f "$work/grafel-arm64.new"
@@ -91,6 +93,7 @@ if [ "${1:-}" = "--universal" ]; then
   exit 0
 fi
 
+libs/bloody-sqlite/tools/build-libs.sh > /dev/null
 tools/build-grammars.sh > /dev/null
 rm -f ./grafel.new
 if ! $BLOOD build grafel.main -o ./grafel.new > /tmp/build.$$ 2>&1; then grep -v '^warning: ignoring "' /tmp/build.$$; rm -f /tmp/build.$$ ./grafel; echo "the build failed: there is no ./grafel now"; exit 1; fi

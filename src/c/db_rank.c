@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../vendor/sqlite/sqlite3.h"
+#include "../../libs/bloody-sqlite/vendor/sqlite/sqlite3.h"
 
 // The FTS5 extension API (Fts5ExtensionApi, fts5_api) is declared in sqlite3.h.
 
@@ -130,7 +130,7 @@ static void grafel_counts_fn(const Fts5ExtensionApi *pApi, Fts5Context *pFts, sq
   sqlite3_result_blob(pCtx, b, 2 * nPhrase + 4, SQLITE_TRANSIENT);
 }
 
-// Registers grafel_rank and grafel_counts on the connection `h` (an sqlite3 pointer, as db_open returns it). Returns the SQLite code.
+// Registers grafel_rank and grafel_counts on the connection `h` (an sqlite3 pointer, as bsq_open returns it). Returns the SQLite code.
 uint32_t grafel_rank_register(uint64_t h) {
   sqlite3 *db = (sqlite3 *)(uintptr_t)h;
   if (!db) return SQLITE_MISUSE;

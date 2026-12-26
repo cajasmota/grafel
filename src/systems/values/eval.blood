@@ -12,11 +12,11 @@ pub struct Eval {
     pub pkg_busy: Map<(u32, str), bool>,
     pub java_cls: Map<(u32, str), (u32, u32)>,
 }
-pub fn new_eval() -> Eval needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     Eval { vs: new(), busy: [], busy_ret: [], gofields: [], go_importers: [], go_importers_done: false,
         assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [] }
 }
-fn folder_of(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn folder_of(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let i = path.len()
     while i > 0 {
         i -= 1
@@ -24,7 +24,7 @@ fn folder_of(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     "".clone()
 }
-fn upper_ascii(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn upper_ascii(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let b = std.bytes.Bytes.new()
     for i in 0..s.len() {
         let c = s.byte(i)
@@ -32,7 +32,7 @@ fn upper_ascii(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     b.into_str_lossy()
 }
-fn node_kind_name(k: u8) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn node_kind_name(k: u8) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     match k {
         KIND_FILE => "file", KIND_IMPORT => "import", KIND_CLASS => "class", KIND_FIELD => "field",
         KIND_FUNCTION => "function", KIND_PARAM => "param", KIND_VAR => "var", KIND_ASSIGN => "assign",
@@ -43,13 +43,13 @@ fn node_kind_name(k: u8) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
         _ => "?",
     }
 }
-pub fn class_at_name(mut ld: Loaded, ix: Index, fsi: u32, name: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn class_at_name(mut ld: Loaded, ix: Index, fsi: u32, name: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     match at(mut ld, ix, fsi).class_at.get_view(name) {
         .Some(ci) => .Some(ci + 0),
         .None => .None,
     }
 }
-pub fn dotted(t: Tree, n: u32) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn dotted(t: Tree, n: u32) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if n == NO_KID { return .None }
     let k = tree_kind(t, n)
     if k == KIND_NAME { return .Some(tree_name(t, n)) }
@@ -66,7 +66,7 @@ pub fn dotted(t: Tree, n: u32) -> Option<str> needs { grafel.db.DbFlat, std.sys.
         if kids.len() == 1 { dotted(t, kids[0]) } else { .None }
     } else { .None }
 }
-fn uses_node(t: Tree, n: u32, name: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn uses_node(t: Tree, n: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if n == NO_KID { return false }
     if tree_kind(t, n) == KIND_NAME { return tree_name(t, n) == name }
     for c in tree_kids(t, n) {
@@ -74,7 +74,7 @@ fn uses_node(t: Tree, n: u32, name: str) -> bool needs { grafel.db.DbFlat, std.s
     }
     false
 }
-fn env_member(txt: str) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn env_member(txt: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let rest = ""
     let ok = false
     if txt.starts_with("process.env.") { rest = txt[12..txt.len()].clone(); ok = true }
@@ -88,7 +88,7 @@ fn env_member(txt: str) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     .Some(rest)
 }
-fn upper_const(name: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn upper_const(name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if name.len() < 2 { return false }
     let b0 = name.byte(0)
     if !(b0 >= 'A' && b0 <= 'Z') { return false }
@@ -98,14 +98,14 @@ fn upper_const(name: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     true
 }
-pub fn imports_match(m: FileModel, text: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn imports_match(m: FileModel, text: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for k in m.imports.keys_view() {
         let (modn, imp) = m.imports.get_cloned(k) ?? ("", "")
         if modn.contains(text) || imp.contains(text) { return true }
     }
     false
 }
-fn http_module(mod: str) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn http_module(mod: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if mod == "axios" { return .Some("axios") }
     if mod == "requests" { return .Some("requests") }
     if mod == "httpx" { return .Some("requests") }
@@ -115,7 +115,7 @@ fn http_module(mod: str) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     if mod == "cross-fetch" { return .Some("fetch") }
     .None
 }
-fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let kind = ""
     let need = ""
     if t == "HttpClient" { kind = "angular"; need = "@angular/common/http" }
@@ -131,7 +131,7 @@ fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> needs { grafel.d
     }
     .None
 }
-pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if n == NO_KID { return undef(mut st.vs) }
     if d > 30 { return u(mut st.vs, "deep") }
     let k = tree_kind(at(mut ld, ix, fsi).tree, n)
@@ -263,7 +263,7 @@ pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Ta
     u(mut st.vs, node_kind_name(k))
 }
 pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, d: u32, recv: u32, name: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, fi: u32, d: u32, recv: u32, name: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { return u(mut st.vs, "deep") }
     let tdot: Option<str> = if recv == NO_KID { .None } else { dotted(at(mut ld, ix, fsi).tree, recv) }
     let txt = match tdot {
@@ -357,7 +357,7 @@ pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
     member(mut st.vs, v, name)
 }
 pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    name: str, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    name: str, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let fcls = enclosing_cls(ix, mut ld, fsi, fi)
     if (name == "this" || name == "self") && fcls != NONE {
         let cname = at(mut ld, ix, fsi).classes[fcls.to_u64()].name.clone()
@@ -389,7 +389,7 @@ pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     r
 }
 fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    name: str, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    name: str, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let ai = fi
     loop {
         need(mut ld, ix, fsi)
@@ -571,7 +571,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     }
     u(mut st.vs, "global")
 }
-fn graph_node_named(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn graph_node_named(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     match ix.node_map.get_cloned(fid.to_i64()) {
         .Some(si) => {
             let nf = at(mut ld, ix, si).fns.len()
@@ -588,7 +588,7 @@ fn graph_node_named(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool need
     }
 }
 fn gopkg(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, name: str, d: u32) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, name: str, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
     let folder = folder_of(ld.ms[ld.slot[fsi.to_u64()].to_u64()].path.clone())
     let self_fid = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fid
@@ -612,7 +612,7 @@ fn gopkg(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
     .None
 }
 pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, mod: str, imp: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, mod: str, imp: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if http_module(mod) is .Some(v) {
         let path: Vec<str> = if imp == "*" || imp == "default" { [] } else { [imp.clone()] }
         return lib(mut st.vs, v, path.view_of())
@@ -670,7 +670,7 @@ pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     }
 }
 pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fid: u32, name: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    fid: u32, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { return u(mut st.vs, "deep") }
     let local = name.clone()
     need(mut ld, ix, fid)
@@ -719,7 +719,7 @@ pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
     }
     u(mut st.vs, "export not found")
 }
-fn java_tail(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn java_tail(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let at: u64 = 0
     let i = path.len()
     while i > 0 {
@@ -728,7 +728,7 @@ fn java_tail(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     path[at..path.len()].clone()
 }
-fn java_stem(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn java_stem(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let slash: u64 = 0
     let i = path.len()
     while i > 0 {
@@ -743,7 +743,7 @@ fn java_stem(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     path[0..dot].clone()
 }
-fn go_folder_of(ix: Index, spec: str) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn go_folder_of(ix: Index, spec: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for mod in ix.go_mods.keys_view() {
         let folder = ix.go_mods.get_cloned(mod.clone()) ?? ""
         if spec == mod { return .Some(folder) }
@@ -754,14 +754,14 @@ fn go_folder_of(ix: Index, spec: str) -> Option<str> needs { grafel.db.DbFlat, s
     }
     .None
 }
-fn find_class_in(ix: Index, mut ld: Loaded, fsi: u32, name: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn find_class_in(ix: Index, mut ld: Loaded, fsi: u32, name: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
     match class_at_name(mut ld, ix, fsi, name.clone()) {
         .Some(ci) => .Some(ci),
         .None => .None,
     }
 }
-fn find_java_named(ix: Index, mut ld: Loaded, pkg_id: u32, name: str) -> Option<(u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn find_java_named(ix: Index, mut ld: Loaded, pkg_id: u32, name: str) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let id = match ix.name_at.get_view(name.clone()) { .Some(v) => v + 0, .None => return .None };
     match ix.java_types.get_view((pkg_id, id)) {
         .Some(list) => for i in 0..list.len() {
@@ -772,7 +772,7 @@ fn find_java_named(ix: Index, mut ld: Loaded, pkg_id: u32, name: str) -> Option<
     }
     .None
 }
-fn find_java_full(ix: Index, mut ld: Loaded, full: str) -> Option<(u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn find_java_full(ix: Index, mut ld: Loaded, full: str) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let dot: u64 = 0
     let i = full.len()
     while i > 0 { i -= 1; if full.byte(i) == '.' { dot = i; break } }
@@ -781,7 +781,7 @@ fn find_java_full(ix: Index, mut ld: Loaded, full: str) -> Option<(u32, u32)> ne
     let pid = match ix.name_at.get_view(pkg) { .Some(v) => v + 0, .None => return .None };
     find_java_named(ix, mut ld, pid, full[dot + 1..full.len()].clone())
 }
-fn find_java_class(ix: Index, mut ld: Loaded, from: u32, name: str) -> Option<(u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn find_java_class(ix: Index, mut ld: Loaded, from: u32, name: str) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if find_class_in(ix, mut ld, from, name.clone()) is .Some(ci) { return .Some((from, ci)) }
     if name.contains(".") && find_java_full(ix, mut ld, name.clone()) is .Some(x) { return .Some(x) }
     for i in 0..ix.imports[from.to_u64()].len() {
@@ -794,7 +794,7 @@ fn find_java_class(ix: Index, mut ld: Loaded, from: u32, name: str) -> Option<(u
     }
     find_java_named(ix, mut ld, ix.file_pkgs[from.to_u64()], name)
 }
-fn find_class_any(mut st: Eval, ix: Index, mut ld: Loaded, from: u32, name: str) -> Option<(u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn find_class_any(mut st: Eval, ix: Index, mut ld: Loaded, from: u32, name: str) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let key = (from, name.clone())
     if st.java_cls.contains(key.clone()) {
         let x = st.java_cls.get_cloned(key) ?? (NONE, NONE)
@@ -805,7 +805,7 @@ fn find_class_any(mut st: Eval, ix: Index, mut ld: Loaded, from: u32, name: str)
         .None => { st.java_cls.insert(key, (NONE, NONE)); .None },
     }
 }
-fn enclosing_cls(ix: Index, mut ld: Loaded, fsi: u32, fi: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+fn enclosing_cls(ix: Index, mut ld: Loaded, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let a = fi
     loop {
         need(mut ld, ix, fsi)
@@ -816,7 +816,7 @@ fn enclosing_cls(ix: Index, mut ld: Loaded, fsi: u32, fi: u32) -> u32 needs { gr
         a = par
     }
 }
-fn go_struct_folder(ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<(str, str)> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn go_struct_folder(ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<(str, str)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if typ == "" { return .None }
     let dot: u64 = 0
     for i in 0..typ.len() {
@@ -836,13 +836,13 @@ fn go_struct_folder(ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<(st
     let folder = folder_of(ld.ms[ld.slot[fsi.to_u64()].to_u64()].path.clone())
     .Some((folder, typ.clone()))
 }
-fn go_typed_value(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn go_typed_value(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     match go_struct_folder(ix, mut ld, fsi, typ) {
         .Some(x) => .Some(gorecv(mut st.vs, x.0, x.1)),
         .None => .None,
     }
 }
-fn tag_env(tags: str) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn tag_env(tags: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for part in tags.split(" ") {
         let colon = part.len()
         for i in 0..part.len() { if part.byte(i) == ':' { colon = i; break } }
@@ -858,7 +858,7 @@ fn tag_env(tags: str) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     .None
 }
-fn ensure_importers(mut st: Eval, ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } {
+fn ensure_importers(mut st: Eval, ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if st.go_importers_done { return }
     st.go_importers_done = true
     let fid: u64 = 0
@@ -887,7 +887,7 @@ fn ensure_importers(mut st: Eval, ix: Index) needs { grafel.db.DbFlat, std.sys.F
         fid += 1
     }
 }
-fn ensure_assigns(mut st: Eval, ix: Index, mut ld: Loaded, fid: u32) needs { grafel.db.DbFlat, std.sys.Fs } {
+fn ensure_assigns(mut st: Eval, ix: Index, mut ld: Loaded, fid: u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if st.assign_seen.contains(fid) { return }
     st.assign_seen.insert(fid, true)
     need(mut ld, ix, fid)
@@ -904,7 +904,7 @@ fn ensure_assigns(mut st: Eval, ix: Index, mut ld: Loaded, fid: u32) needs { gra
     }
 }
 fn assign_nodes(mut st: Eval, ix: Index, mut ld: Loaded, fid: u32, name: str, prefix: str) -> Vec<(u32, u32)>
-    needs { grafel.db.DbFlat, std.sys.Fs } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     ensure_assigns(mut st, ix, mut ld, fid)
     let out: Vec<(u32, u32)> = []
     match st.assigns_at.get_view((fid, name.clone())) {
@@ -920,7 +920,7 @@ fn assign_nodes(mut st: Eval, ix: Index, mut ld: Loaded, fid: u32, name: str, pr
     out
 }
 fn package_assigns(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, name: str, d: u32) -> Vec<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, name: str, d: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let ckey = (fsi, name.clone())
     if st.pkgcache.contains(ckey.clone()) { return st.pkgcache.get_cloned(ckey) ?? [] }
     if st.pkg_busy.contains(ckey.clone()) { return [] }
@@ -976,7 +976,7 @@ fn package_assigns(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str
     out
 }
 
-fn spring_has(text: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn spring_has(text: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if text.starts_with("$${") { return true }
     let n = text.len()
     if n < 2 { return false }
@@ -988,7 +988,7 @@ fn spring_has(text: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     false
 }
 fn spring_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    text: str, at: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    text: str, at: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { return u(mut st.vs, "deep") }
     if text.starts_with("#{") && text.ends_with("}") {
         return spel(mut st, ix, mut ld, tails, text[2..text.len() - 1].trim(), at, fsi, fi, d + 1)
@@ -1021,7 +1021,7 @@ fn spring_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     cat(mut st.vs, [s(mut st.vs, head), inner, rv])
 }
 fn placeholder(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    inner: str, at: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    inner: str, at: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let key = inner.clone()
     for i in 0..inner.len() {
         if inner.byte(i) == ':' { key = inner[0..i].clone(); break }
@@ -1043,7 +1043,7 @@ fn placeholder(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     let rel = relaxed_key(key.clone())
     if key == rel { set(mut st.vs, key) } else { set(mut st.vs, rel) }
 }
-fn relaxed_key(key: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn relaxed_key(key: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let o = std.bytes.Bytes.new()
     for i in 0..key.len() {
         let c = key.byte(i)
@@ -1053,14 +1053,14 @@ fn relaxed_key(key: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     o.into_str_lossy()
 }
-fn upper_first(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn upper_first(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if s == "" || s.byte(0) < 'a' || s.byte(0) > 'z' { return s.clone() }
     let o = std.bytes.Bytes.new()
     o.push_byte((s.byte(0).to_u32() - 32).to_u8())
     o.push_str(s[1..s.len()])
     o.into_str_lossy()
 }
-fn dashed_name(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn dashed_name(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let o = std.bytes.Bytes.new()
     for i in 0..s.len() {
         let c = s.byte(i)
@@ -1071,7 +1071,7 @@ fn dashed_name(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     o.into_str_lossy()
 }
-fn lower_first(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lower_first(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if s == "" || s.byte(0) < 'A' || s.byte(0) > 'Z' { return s.clone() }
     let o = std.bytes.Bytes.new()
     o.push_byte((s.byte(0).to_u32() + 32).to_u8())
@@ -1079,7 +1079,7 @@ fn lower_first(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     o.into_str_lossy()
 }
 fn spel(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    expr: str, at: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    expr: str, at: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let e = if expr.starts_with("'") && expr.ends_with("'") && expr.len() >= 2 { expr[1..expr.len() - 1].clone() } else { expr.clone() }
     if e.starts_with("#{") || spring_has(e.clone()) { return spring_value(mut st, ix, mut ld, tails, e, at, fsi, fi, d + 1) }
     let parts = e.split(".")
@@ -1098,7 +1098,7 @@ fn spel(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail
         .None => u(mut st.vs, "an expression whose bean is not found: #{$expr}"),
     }
 }
-fn annot_value(t: Tree, a: u32, key: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn annot_value(t: Tree, a: u32, key: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let want = key
     for c in tree_kids(t, a) {
         if c == NO_KID || tree_kind(t, c) != KIND_PAIR { continue }
@@ -1110,13 +1110,13 @@ fn annot_value(t: Tree, a: u32, key: str) -> Option<u32> needs { grafel.db.DbFla
     }
     .None
 }
-fn class_annot_node(t: Tree, ci_annot: Map<str, Vec<u32>>, key: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn class_annot_node(t: Tree, ci_annot: Map<str, Vec<u32>>, key: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     match ci_annot.get_view(key) {
         .Some(list) => { if list.len() > 0 { .Some(list[0]) } else { .None } },
         .None => .None,
     }
 }
-fn expr_type_name(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn expr_type_name(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return .None }
     need(mut ld, ix, fsi)
     let t = at(mut ld, ix, fsi).tree
@@ -1150,7 +1150,7 @@ fn expr_type_name(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -> Op
     }
     .None
 }
-fn expr_class(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -> Option<(u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn expr_class(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let ty = match expr_type_name(ix, mut ld, fsi, fi, node) {
         .Some(x) => x,
         .None => return .None,
@@ -1159,7 +1159,7 @@ fn expr_class(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: 
     find_class_any(mut st, ix, mut ld, fsi, nm)
 }
 fn record_field_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, name: str, cls_fid: u32, ci: u32, d: u32) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, fi: u32, name: str, cls_fid: u32, ci: u32, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, cls_fid)
     let mut_fi: u64 = 0
     let clsnode = ld.ms[ld.slot[cls_fid.to_u64()].to_u64()].classes[ci.to_u64()].node
@@ -1177,12 +1177,12 @@ fn record_field_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, 
         .None => return .None,
     }
     let gtest = is_side_path(ix, at(mut ld, ix, fsi).path.clone())
-    let cs: Vec<(i64, i64, i64)> = try { graph_callers(ix, gid)? } catch { grafel.db.DbError { .. } => return .None }
+    let cs: Vec<(i64, i64, i64)> = try { graph_callers(ix, gid)? } catch { bloody.sqlite.DbError { .. } => return .None }
     let vals: Vec<u32> = []
     for row in cs {
         let src = row.0
         let line = row.1.to_u32()
-        let nf_opt: Option<u32> = try { node_file_si(ix, ix.node_map, src)? } catch { grafel.db.DbError { .. } => Option.None }
+        let nf_opt: Option<u32> = try { node_file_si(ix, ix.node_map, src)? } catch { bloody.sqlite.DbError { .. } => Option.None }
         let sfsi = match nf_opt {
             .Some(x) => x,
             .None => continue,
@@ -1218,7 +1218,7 @@ fn record_field_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, 
     .Some(alt(mut st.vs, vals.view_of()))
 }
 pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
     let ty_all = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].types.get_cloned(name.clone()) ?? ""
     if ty_all != "" {
@@ -1350,13 +1350,13 @@ pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
     }
     u(mut st.vs, "field")
 }
-pub fn has_param(t: Tree, e: u32, params: [Param]) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn has_param(t: Tree, e: u32, params: [Param]) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for p in params {
         if uses_node(t, e, p.name.clone()) { return true }
     }
     false
 }
-pub fn inst_args(vs: Values, instv: u32) -> Map<str, u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn inst_args(vs: Values, instv: u32) -> Map<str, u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let args: Map<str, u32> = []
     if val_kind(vs, instv) != K_INST { return args }
     let body = val_child(vs, instv, 1)
@@ -1372,7 +1372,7 @@ pub fn inst_args(vs: Values, instv: u32) -> Map<str, u32> needs { grafel.db.DbFl
     args
 }
 pub fn default_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, i: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, fi: u32, i: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
     let plen = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].params.len()
     if i < plen {
@@ -1386,7 +1386,7 @@ pub fn default_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str
     undef(mut st.vs)
 }
 pub fn instfield(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, ci: u32, instv: u32, name: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, ci: u32, instv: u32, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 8 { return u(mut st.vs, "deep") }
     need(mut ld, ix, fsi)
     let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
@@ -1460,11 +1460,11 @@ pub fn instfield(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
     }
     alt(mut st.vs, vals.view_of())
 }
-fn is_side_path(ix: Index, p: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn is_side_path(ix: Index, p: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if is_test_path(p.clone()) { return true }
     ix.test_dirs.contains(folder_of(p))
 }
-fn is_test_path(p: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn is_test_path(p: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if p.ends_with("_test.go") { return true }
     if p.contains(".test.") || p.contains(".spec.") { return true }
     if p.contains("/test/") || p.contains("/tests/") || p.contains("/__tests__/") { return true }
@@ -1472,7 +1472,7 @@ fn is_test_path(p: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     if p.contains("/e2e/") || p.contains("/src/test/") { return true }
     false
 }
-fn go_type_tail(name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn go_type_tail(name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let at: u64 = 0
     let i = name.len()
     while i > 0 {
@@ -1482,7 +1482,7 @@ fn go_type_tail(name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     name[at..name.len()].clone()
 }
 fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    folder: str, typ: str, name: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    folder: str, typ: str, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let key = (folder.clone(), typ.clone(), name.clone())
     if st.gofields.contains(key.clone()) { return st.gofields.get_cloned(key) ?? 0 }
     st.gofields.insert(key.clone(), u(mut st.vs, "field, in a circle"))
@@ -1530,7 +1530,7 @@ fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     r
 }
 fn go_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi2: u32, n: u32, fn_i: u32, folder: str, typ: str, name: str, d: u32, mut vals: Vec<u32>) needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi2: u32, n: u32, fn_i: u32, folder: str, typ: str, name: str, d: u32, mut vals: Vec<u32>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if n == NO_KID { return }
     let k = tree_kind(at(mut ld, ix, fsi2).tree, n)
     let fn_here: u32 = if k == KIND_FUNCTION && at(mut ld, ix, fsi2).tree.nodes[n.to_u64()].x < 0 {
@@ -1558,7 +1558,7 @@ fn go_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<T
     for c in tree_kids(at(mut ld, ix, fsi2).tree, n) { if c != NO_KID { go_walk(mut st, ix, mut ld, tails, fsi2, c, fn_here, folder.clone(), typ.clone(), name.clone(), d, mut vals) } }
 }
 fn refs_v(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return (false, NO_KID) }
     let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, 0)
     if val_kind(st.vs, cv) == K_ALT {
@@ -1590,7 +1590,7 @@ fn db_err_in(mut ld: Loaded, code: u32, text: str) {
     }
 }
 fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+    gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<(u32, u32, u32, u32)> = []
     let seen: Map<(u32, u32, u32), bool> = []
     let gtest = is_side_path(ix, at(mut ld, ix, gsi).path.clone())
@@ -1605,7 +1605,7 @@ fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
                 let cs: Vec<(i64, i64, i64)> = try {
                     graph_callers(ix, gid)?
                 } catch {
-                    grafel.db.DbError { code, text } => {
+                    bloody.sqlite.DbError { code, text } => {
                         db_err_in(mut ld, code, text.clone())
                         let empty: Vec<(i64, i64, i64)> = []
                         empty
@@ -1619,7 +1619,7 @@ fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
                     let nf_opt: Option<u32> = try {
                         node_file_si(ix, ix.node_map, src)?
                     } catch {
-                        grafel.db.DbError { code, text } => {
+                        bloody.sqlite.DbError { code, text } => {
                             db_err_in(mut ld, code, text.clone())
                             Option.None
                         },
@@ -1723,7 +1723,7 @@ fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     out
 }
 fn open_up(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    v: u32, fnsi: u32, fnfi: u32, d: u32, depth: u32) -> Vec<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+    v: u32, fnsi: u32, fnfi: u32, d: u32, depth: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let ps = places(mut st.vs, v)
     if ps.len() == 0 || depth >= 3 {
         let one: Vec<u32> = [v]
@@ -1751,7 +1751,7 @@ fn open_up(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<T
     }
     out
 }
-fn quote_text(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn quote_text(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let b = std.bytes.Bytes.new()
     b.push_byte(34)
     for i in 0..s.len() {
@@ -1766,13 +1766,13 @@ fn quote_text(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     b.push_byte(34)
     b.into_str_lossy()
 }
-fn fn_key_text(ix: Index, fsi: u32, idx: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn fn_key_text(ix: Index, fsi: u32, idx: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     "${ix.files[fsi.to_u64()].path}#$idx"
 }
-fn class_key_text(ix: Index, fsi: u32, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn class_key_text(ix: Index, fsi: u32, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     "${ix.files[fsi.to_u64()].path}#$name"
 }
-pub fn show_value(st: Eval, ix: Index, v: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn show_value(st: Eval, ix: Index, v: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let k = val_kind(st.vs, v)
     if k == K_S { return quote_text(text_at(st.vs, val_a(st.vs, v))) }
     if k == K_U { return "?${text_at(st.vs, val_a(st.vs, v))}" }
@@ -1895,15 +1895,15 @@ pub fn show_value(st: Eval, ix: Index, v: u32) -> str needs { grafel.db.DbFlat, 
     }
     "?${kind_name(k)}"
 }
-fn lang_wanted(lang: str, langs: [str]) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lang_wanted(lang: str, langs: [str]) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if langs.len() == 0 { return lang == "typescript" || lang == "javascript" }
     for i in 0..langs.len() {
         if langs[i] == lang { return true }
     }
     false
 }
-pub fn print_eval(dir: str, langs: [str]) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+pub fn print_eval(dir: str, langs: [str]) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let ix = open_index(dir)?
     defer close_index(move ix)?
     let ld = new_loaded(ix)
@@ -1979,7 +1979,7 @@ pub fn print_eval(dir: str, langs: [str]) needs { std.sys.Fs, std.sys.Stdio, gra
         }
     }
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
-    if ld.err_kind == 2 { fail grafel.db.DbError { code: ld.err_code, text: ld.err_text.clone() } }
+    if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
     if ld.err_kind == 3 {
         match ld.err_io {
             .Some(kind) => fail std.sys.IoError { kind: kind, path: ld.err_text.clone() },

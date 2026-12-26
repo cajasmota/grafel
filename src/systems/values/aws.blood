@@ -244,13 +244,13 @@ fn aws_op(r: AwsRules, verb: str) -> Option<AwsOp> {
     for o in r.ops { if o.op == verb { return .Some(o.clone()) } }
     .None
 }
-fn aws_node_path(db: grafel.db.Db, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn aws_node_path(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select f.path from node n join file f on f.node = n.file where n.id = ?1")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     if s.step()? { s.column_text(0)?.clone() } else { "".clone() }
 }
-fn aws_adj(db: grafel.db.Db) -> Map<i64, Vec<i64>> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn aws_adj(db: bloody.sqlite.Db) -> Map<i64, Vec<i64>> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let adj: Map<i64, Vec<i64>> = []
     let s = db.prepare("select src, dst from link where kind in (1, 10) and src > 0 and dst > 0")?
     defer s.finalize()?
@@ -260,7 +260,7 @@ fn aws_adj(db: grafel.db.Db) -> Map<i64, Vec<i64>> needs { grafel.db.DbFlat } fa
     adj
 }
 struct Reach { units: Vec<Map<i64, bool>> }
-fn aws_unit_nodes(db: grafel.db.Db, c: Cloud) -> Map<str, i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn aws_unit_nodes(db: bloody.sqlite.Db, c: Cloud) -> Map<str, i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<str, i64> = []
     let want: Map<str, bool> = []
     for ui in 0..c.units.len() { if c.units[ui].code != "" { want.insert(c.units[ui].code.clone(), true) } }
@@ -318,7 +318,7 @@ fn aws_unit_nodes(db: grafel.db.Db, c: Cloud) -> Map<str, i64> needs { grafel.db
     out
 }
 
-fn aws_reach(db: grafel.db.Db, c: Cloud) -> Reach needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn aws_reach(db: bloody.sqlite.Db, c: Cloud) -> Reach needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<Map<i64, bool>> = []
     let starts = aws_unit_nodes(db, c)?
     let adj = aws_adj(db)?
@@ -444,8 +444,8 @@ fn selected_by(c: Cloud, event: str, to: Res, service: str, access: str) -> str 
     }
     out
 }
-pub fn aws_values(db: grafel.db.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError, grafel.wire.Corrupt } {
+pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let out = AwsOut { ents: [], links: [], open: [] }
     if facts.len() == 0 { return out }
     let c = read_cloud(cdk_e, cdk_l)?

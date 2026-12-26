@@ -40,12 +40,12 @@ priv fn impact_state(root: i64) -> ImpactState {
         tests: Map.new(), root }
 }
 
-priv fn impact_nz(s: grafel.db.Stmt, c: u32) -> i64 needs { grafel.db.DbFlat } {
+priv fn impact_nz(s: bloody.sqlite.Stmt, c: u32) -> i64 needs { bloody.sqlite.DbFlat } {
     if s.column_is_null(c) { 0 } else { s.column_i64(c) }
 }
 
-priv fn impact_row(db: grafel.db.Db, mut st: ImpactState, id: i64) -> ImpactRow
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_row(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> ImpactRow
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.rows.get_cloned(id) is .Some(r) { return r }
     let s = db.prepare("select kind, form, owner, file, line, ord, name, extra from node where id = ?1")?
     defer s.finalize()?
@@ -62,8 +62,8 @@ priv fn impact_row(db: grafel.db.Db, mut st: ImpactState, id: i64) -> ImpactRow
     kept
 }
 
-priv fn impact_path(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_path(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.paths.get_cloned(id) is .Some(p) { return p }
     let r = impact_row(db, mut st, id)?
     let p = if r.owner > 0 {
@@ -77,8 +77,8 @@ priv fn impact_path(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
     p
 }
 
-priv fn impact_shown(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_shown(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.shown.get_cloned(id) is .Some(p) { return p }
     let r = impact_row(db, mut st, id)?
     let nm = if (r.kind == 3 || r.kind == 4) && r.owner > 0 {
@@ -89,24 +89,24 @@ priv fn impact_shown(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
     nm
 }
 
-priv fn impact_node_path(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_node_path(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = impact_row(db, mut st, id)?
     if r.kind == 2 { return impact_path(db, mut st, id)? }
     if r.file > 0 { return impact_path(db, mut st, r.file)? }
     ""
 }
 
-priv fn impact_base(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_base(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = impact_row(db, mut st, id)?
     let name = if r.kind == 2 { impact_path(db, mut st, id)? } else { impact_shown(db, mut st, id)? }
     let path = impact_node_path(db, mut st, id)?
     if path == "" { name } else { "$name  $path:${r.line}" }
 }
 
-priv fn impact_place_key(db: grafel.db.Db, mut st: ImpactState, id: i64) -> Vec<u8>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_place_key(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> Vec<u8>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = impact_row(db, mut st, id)?
     let p = impact_node_path(db, mut st, id)?
     let b = std.bytes.Bytes.new()
@@ -121,8 +121,8 @@ priv fn impact_place_key(db: grafel.db.Db, mut st: ImpactState, id: i64) -> Vec<
     b.into_vec()
 }
 
-priv fn impact_out(db: grafel.db.Db, src: i64, kinds: str) -> Vec<ImpactEdge>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_out(db: bloody.sqlite.Db, src: i64, kinds: str) -> Vec<ImpactEdge>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select kind, dst from link where src = ?1 and kind in ($kinds) order by line, seq, kind, dst")?
     defer s.finalize()?
     s.bind_i64(1, src)?
@@ -133,8 +133,8 @@ priv fn impact_out(db: grafel.db.Db, src: i64, kinds: str) -> Vec<ImpactEdge>
     out
 }
 
-priv fn impact_in(db: grafel.db.Db, dst: i64, kinds: str) -> Vec<ImpactEdge>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_in(db: bloody.sqlite.Db, dst: i64, kinds: str) -> Vec<ImpactEdge>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select kind, src from link where dst = ?1 and kind in ($kinds) order by line, seq, kind, src")?
     defer s.finalize()?
     s.bind_i64(1, dst)?
@@ -156,8 +156,8 @@ priv fn impact_answer_text(name: str) -> str {
     }
 }
 
-priv fn impact_qname(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_qname(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.qnames.get_cloned(id) is .Some(q) { return q }
     let q = ""
     let app = ""
@@ -189,8 +189,8 @@ priv fn impact_sort_word(sort: str, kind: u8) -> str {
     ""
 }
 
-priv fn impact_sort(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_sort(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.sorts.get_cloned(id) is .Some(s) { return s }
     let r = impact_row(db, mut st, id)?
     let q = impact_qname(db, mut st, id)?
@@ -212,8 +212,8 @@ priv fn impact_sort(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
 }
 
 /// True when `id` is a function in test code: it is counted and named, not printed nor walked on.
-priv fn impact_hidden_test(db: grafel.db.Db, mut st: ImpactState, id: i64) -> bool
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_hidden_test(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> bool
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if id == st.root { return false }
     let r = impact_row(db, mut st, id)?
     if r.kind != 4 { return false }
@@ -224,8 +224,8 @@ priv fn impact_hidden_test(db: grafel.db.Db, mut st: ImpactState, id: i64) -> bo
     true
 }
 
-priv fn impact_methods_named(db: grafel.db.Db, owner: i64, name: str, extra: str) -> Vec<i64>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_methods_named(db: bloody.sqlite.Db, owner: i64, name: str, extra: str) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select id, coalesce(extra, '') from node where owner = ?1 and kind = 4 and name = ?2 order by ord, id")?
     defer s.finalize()?
     s.bind_i64(1, owner)?
@@ -247,8 +247,8 @@ priv fn impact_has_id(v: [i64], id: i64) -> bool {
 
 /// The interface methods a function may implement: the same-named methods of the interfaces its type extends or
 /// implements, and the MAY_CALL sources of the function that are interface methods.
-priv fn impact_ifaces_of(db: grafel.db.Db, mut st: ImpactState, id: i64) -> Vec<i64>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_ifaces_of(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.ifaces.get_cloned(id) is .Some(v) { return v }
     let out: Vec<i64> = []
     let r = impact_row(db, mut st, id)?
@@ -317,8 +317,8 @@ priv fn impact_note_dep(mut deps: Map<i64, u8>, id: i64, kind: u8) {
 }
 
 /// Adds the normal dependency lines of `deps` to `kids`, skipping test functions (which are counted instead).
-priv fn impact_kid_deps(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, deps: Map<i64, u8>)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_kid_deps(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, deps: Map<i64, u8>)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let items: Vec<(Vec<u8>, i64, u8)> = []
     for id in deps.keys_view() {
         let cid = id.clone()
@@ -333,8 +333,8 @@ priv fn impact_kid_deps(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<Imp
     }
 }
 
-priv fn impact_queue_kid(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, qid: i64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_queue_kid(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, qid: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     st.queues.insert(qid, true)
     let q = impact_shown(db, mut st, qid)?
     let sort = impact_sort(db, mut st, qid)?
@@ -343,16 +343,16 @@ priv fn impact_queue_kid(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<Im
     kids.push(ImpactKid { key, id: qid, prefix: "", custom: "receives from $word $q", expand: qid, seen_id: qid })
 }
 
-priv fn impact_schedule_kid(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, sid: i64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_schedule_kid(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, sid: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     st.schedules.insert(sid, true)
     let base = impact_base(db, mut st, sid)?
     let key = impact_place_key(db, mut st, sid)?
     kids.push(ImpactKid { key, id: sid, prefix: "", custom: "triggered by schedule $base", expand: 0, seen_id: sid })
 }
 
-priv fn impact_endpoint_kid(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, eid: i64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_endpoint_kid(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, eid: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = impact_row(db, mut st, eid)?
     if r.kind != 7 { return }
     st.endpoints.insert(eid, true)
@@ -361,8 +361,8 @@ priv fn impact_endpoint_kid(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec
     kids.push(ImpactKid { key, id: 0, prefix: "", custom: text, expand: 0, seen_id: 0 })
 }
 
-priv fn impact_kids_function(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_kids_function(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let caller_map: Map<i64, u8> = []
     let targets: Vec<i64> = [id]
     for x in impact_ifaces_of(db, mut st, id)? { targets.push(x) }
@@ -434,8 +434,8 @@ priv fn impact_kids_function(db: grafel.db.Db, mut st: ImpactState, mut kids: Ve
     impact_kid_deps(db, mut st, mut kids, asked)?
 }
 
-priv fn impact_kids_type(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_kids_type(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let deps: Map<i64, u8> = []
     for e in impact_in(db, id, "5")? {
         if e.dst > 0 { impact_note_dep(mut deps, e.dst, 5) }
@@ -455,8 +455,8 @@ priv fn impact_kids_type(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<Im
     impact_kid_deps(db, mut st, mut kids, deps)?
 }
 
-priv fn impact_kids_table(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_kids_table(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let deps: Map<i64, u8> = []
     for e in impact_in(db, id, "14,15")? {
         if e.dst > 0 { impact_note_dep(mut deps, e.dst, e.kind) }
@@ -464,8 +464,8 @@ priv fn impact_kids_table(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<I
     impact_kid_deps(db, mut st, mut kids, deps)?
 }
 
-priv fn impact_kids_queue(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_kids_queue(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let deps: Map<i64, u8> = []
     for e in impact_in(db, id, "8,12")? {
         if e.dst > 0 { impact_note_dep(mut deps, e.dst, e.kind) }
@@ -479,8 +479,8 @@ priv fn impact_kids_queue(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<I
     }
 }
 
-priv fn impact_add_kid(db: grafel.db.Db, mut st: ImpactState, mut t: FlowTree, parent: i64, depth: u32,
-    k: ImpactKid) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_add_kid(db: bloody.sqlite.Db, mut st: ImpactState, mut t: FlowTree, parent: i64, depth: u32,
+    k: ImpactKid) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let repeated = k.seen_id > 0 && t.seen.contains(k.seen_id)
     if k.custom != "" {
         let line = if repeated { "${k.custom} (above)" } else { k.custom.clone() }
@@ -498,8 +498,8 @@ priv fn impact_add_kid(db: grafel.db.Db, mut st: ImpactState, mut t: FlowTree, p
     }
 }
 
-priv fn impact_expand_node(db: grafel.db.Db, mut st: ImpactState, mut t: FlowTree, at: u64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_expand_node(db: bloody.sqlite.Db, mut st: ImpactState, mut t: FlowTree, at: u64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let id = t.lines[at].id
     if id <= 0 { return }
     let parent = at.to_i64()
@@ -545,8 +545,8 @@ priv fn impact_summary(st: ImpactState) -> str {
     "reached from: ${impact_count(ep)} ${impact_plural(ep, "endpoint", "endpoints")}, ${impact_count(q)} ${impact_plural(q, "queue", "queues")}, ${impact_count(s)} ${impact_plural(s, "schedule", "schedules")}; ${impact_count(f)} ${impact_plural(f, "file", "files")}; ${impact_count(te)} ${impact_plural(te, "test", "tests")}"
 }
 
-priv fn impact_tests_line(db: grafel.db.Db, mut st: ImpactState) -> str
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn impact_tests_line(db: bloody.sqlite.Db, mut st: ImpactState) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let items: Vec<(Vec<u8>, str)> = []
     for id in st.tests.keys_view() {
         let tid = id.clone()
@@ -562,7 +562,7 @@ priv fn impact_tests_line(db: grafel.db.Db, mut st: ImpactState) -> str
 
 /// `grafel impact NAME` from graph.db in `dir`: the backwards tree of what reaches each entity named `name`.
 pub fn impact_db(dir: str, name: str) -> grafel.answers.Text
-    needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = find_name(db, name)?

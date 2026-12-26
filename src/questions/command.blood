@@ -12,7 +12,7 @@ priv fn q_has(q: grafel.questions.Question, name: str) -> bool {
 /// `grafel QUESTION [ARGS] [--in FOLDER] [--as-is]`: a question from grafel.questions on the index of this folder, of
 /// another folder, or of an index folder named first (a folder that has graph.db). An index found by places is looked
 /// at first, and refreshed when files changed, unless --as-is is given.
-pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin }
+pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin }
     fails { grafel.Usage, grafel.Unanswered, grafel.NotIndexed, grafel.FirstIndex, std.sys.IoError } {
     if a.len() < 2 { fail grafel.Usage { why: grafel.usage() } }
     let given: Map<str, str> = []

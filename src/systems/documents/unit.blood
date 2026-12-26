@@ -689,8 +689,8 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
 
 /// The file table of graph.db knows the files of the languages. Cross nodes name a document file; this keeps its path
 /// so that a question and the dump can name the document an endpoint stands in.
-pub fn docs_fix_files(dir: str) needs { std.sys.Fs, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt }
+pub fn docs_fix_files(dir: str) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt }
 {
     let ep = std.path.join(dir, "cross/docs/entities.facts")
     if !std.sys.Fs.exists(ep.clone())? { return }
@@ -708,7 +708,7 @@ pub fn docs_fix_files(dir: str) needs { std.sys.Fs, grafel.db.DbFlat }
         at = end
     }
     if wanted.len() == 0 { return }
-    let db = grafel.db.Db.reopen_new("$dir/graph.db")?
+    let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
     defer db.close_keep()?
     let q = db.prepare("with recursive up(root, id, parent, path) as (select id, id, owner, name from node where id >= 1000000000 and kind = 2 union all select p.root, n.id, n.owner, case when n.kind = 0 or n.name = '' then p.path when n.kind = 2 then p.path else n.name || '/' || p.path end from up p join node n on n.id = p.parent where n.kind in (0, 1, 2)) select root, path from up where parent is null")?
     defer q.finalize()?

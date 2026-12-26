@@ -51,17 +51,23 @@ cp -R "$winsdk/sdk/include/shared" "$work/winsdk/sdk/include/shared"
 cp -R "$winsdk/sdk/include/um" "$work/winsdk/sdk/include/um"
 export PATH="$lldbin:$PATH"
 export BLOOD_LLVM_BIN="$lldbin"
+# Blood compiles each package with its own include folders; give every C file the Windows SDK headers.
+clang_abs=$(command -v "$clang")
+printf '#!/bin/sh\nexec "%s" -I"%s" -I"%s" -I"%s" -I"%s" "$@"\n' \
+  "$clang_abs" "$winsdk/crt/include" "$winsdk/sdk/include/ucrt" "$winsdk/sdk/include/shared" "$winsdk/sdk/include/um" > "$work/cc"
+chmod +x "$work/cc"
+export BLOOD_CC="$work/cc"
 export LIB="$winsdk/crt/lib/x86_64;$winsdk/sdk/lib/um/x86_64;$winsdk/sdk/lib/ucrt/x86_64;$work/lib"
 
 wininc=(-I"$winsdk/crt/include" -I"$winsdk/sdk/include/ucrt" -I"$winsdk/sdk/include/shared" -I"$winsdk/sdk/include/um")
 
-"$clang" --target=x86_64-pc-windows-msvc -O3 -w "${wininc[@]}" -c src/c/db_sqlite.c -o "$work/db_sqlite.obj"
+"$clang" --target=x86_64-pc-windows-msvc -O3 -w "${wininc[@]}" -c libs/bloody-sqlite/src/c/db_sqlite.c -o "$work/db_sqlite.obj"
 if [ -x "$lldbin/llvm-lib" ]; then
-  "$lldbin/llvm-lib" /machine:x64 "/out:$work/lib/grafelsqlite.lib" "$work/db_sqlite.obj"
+  "$lldbin/llvm-lib" /machine:x64 "/out:$work/lib/bloodysqlite.lib" "$work/db_sqlite.obj"
 else
-  "$lldbin/llvm-ar" rcs "$work/lib/grafelsqlite.lib" "$work/db_sqlite.obj"
+  "$lldbin/llvm-ar" rcs "$work/lib/bloodysqlite.lib" "$work/db_sqlite.obj"
 fi
-cp "$work/lib/grafelsqlite.lib" "$work/lib/libgrafelsqlite.lib"
+cp "$work/lib/bloodysqlite.lib" "$work/lib/libbloodysqlite.lib"
 
 for dir in grammars/*/; do
   dir=${dir%/}; lang=${dir##*/}

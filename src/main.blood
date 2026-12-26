@@ -26,7 +26,7 @@ struct Missing { text: str }
 struct NoMeasures { text: str }
 
 /// The groups of repositories: the answers of grafel.group, written as they are.
-priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, grafel.db.DbFlat } fails { Usage, Unanswered, std.sys.IoError, grafel.db.DbError } {
+priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, bloody.sqlite.DbFlat } fails { Usage, Unanswered, std.sys.IoError, bloody.sqlite.DbError } {
     let what = a[0].clone()
     let out = ""
     if what == "group-add" {
@@ -56,8 +56,8 @@ priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, g
 }
 
 /// `grafel check [--json]`: what is installed, whether this folder has an index, what is not read, and what comes next.
-priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.syntax.TsFlat, grafel.db.DbFlat }
-    fails { Usage, NotReady, std.sys.IoError, grafel.db.DbError, grafel.files.BadEndings } {
+priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.syntax.TsFlat, bloody.sqlite.DbFlat }
+    fails { Usage, NotReady, std.sys.IoError, bloody.sqlite.DbError, grafel.files.BadEndings } {
     if a.len() > 2 { fail Usage { why: usage_groups() } }
     let json = false
     if a.len() == 2 {
@@ -75,7 +75,7 @@ priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 
 /// `grafel serve [<dir>] [--as-is]`: answers the MCP protocol on stdin and stdout until stdin closes. Without a folder it
 /// serves the index of the folder it was started in. `--as-is` answers without looking for changed files.
-priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { Usage, NotIndexed, std.sys.IoError } {
+priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { Usage, NotIndexed, std.sys.IoError } {
     if a.len() > 3 { fail Usage { why: usage_groups() } }
     let as_is = false
     let folder = ""
@@ -103,7 +103,7 @@ priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
     grafel.mcp.serve_at(root, dir, live, as_is)?
 }
 
-priv fn grammars(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, grafel.syntax.TsFlat, grafel.db.DbFlat }
+priv fn grammars(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, grafel.syntax.TsFlat, bloody.sqlite.DbFlat }
     fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.CannotLoad, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.Unfit } {
     if a[1] == "list" && a.len() == 2 { list_grammars()? }
     else if a[1] == "update" && a.len() <= 3 {
@@ -126,7 +126,7 @@ priv fn list_grammars() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.
 }
 
 /// Without a language, every installed one; with one, that one, installed or not.
-priv fn update_grammars(only: Option<grafel.syntax.Lang>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, grafel.syntax.TsFlat, grafel.db.DbFlat }
+priv fn update_grammars(only: Option<grafel.syntax.Lang>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, grafel.syntax.TsFlat, bloody.sqlite.DbFlat }
     fails { Unanswered, std.sys.IoError, grafel.syntax.CannotLoad, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.Unfit } {
     let root = grammar_root()?
     let wanted: Vec<grafel.syntax.Lang> = []
@@ -188,10 +188,10 @@ priv fn usage_groups() -> str {
     std.text.join(lines, "\n")
 }
 
-priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin }
+priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin }
     fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, NoMeasures, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
-        grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
+        grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
         grafel.files.BadEndings, NotReady } {
     if a.len() == 0 {
@@ -287,13 +287,13 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         // grafel values-eval <dir> [lang...]   the value of every argument of every call (not in the usage)
         "values-eval" => values_eval_cmd(a)?,
         // grafel bench <dir> <count> <seed>     timings and memory on stdout
-        // grafel db-probe <what> ...             grafel.db run by hand, for bench/db-check.py (not in the usage)
+        // grafel db-probe <what> ...             bloody.sqlite run by hand, for bench/db-check.py (not in the usage)
         _ => fail Usage { why: "unknown command ${a[0]}\n${usage_groups()}" },
     }
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
-    provide { grafel.syntax.TsFlat, std.tasks.PoolTasks, grafel.db.DbFlat, grafel.search.DbRank, std.sys.Clock.Live, grafel.places.PlacesWin } {
+    provide { grafel.syntax.TsFlat, std.tasks.PoolTasks, bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Clock.Live, grafel.places.PlacesWin } {
         let argv = std.os.args()
         let code: u8 = try {
             run(argv.clone())?
@@ -342,7 +342,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             }
             grafel.packs.Unfit { lang, why } => { std.sys.Stdio.eprintln("grafel: no $lang grammar pack to fetch: $why"); 1 }
             grafel.facts.Busy { dir } => { std.sys.Stdio.eprintln("grafel: another run is writing $dir; wait for it to finish"); 1 }
-            grafel.db.DbError { code, text } => { std.sys.Stdio.eprintln("grafel: graph.db: SQLite error $code: $text"); 1 }
+            bloody.sqlite.DbError { code, text } => { std.sys.Stdio.eprintln("grafel: graph.db: SQLite error $code: $text"); 1 }
         }
         grafel.places.finish_refresh(argv.clone(), code)
         code

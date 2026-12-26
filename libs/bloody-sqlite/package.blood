@@ -1,0 +1,15 @@
+Package {
+    name: "bloody_sqlite"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["bsq_*"]
+        common: Link {
+            c_sources: ["src/c/db_flat.c"]
+            include_dirs: ["vendor/sqlite"]
+            c_flags: ["-O3", "-w"]
+            // Made once by tools/build-libs.sh: SQLite takes 11 s to compile.
+            libs: ["bloodysqlite"]
+            lib_dirs: ["vendor/built"]
+        }
+    }
+}

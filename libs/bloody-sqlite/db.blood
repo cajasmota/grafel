@@ -1,36 +1,37 @@
-/// SQLite as gp's store. A connection (`Db`) and a statement (`Stmt`) are linear: each must be closed on every path.
-/// The C side is src/db_flat.c; this file says what the calls mean. Texts and bytes read from the database are copied.
-namespace grafel.db
+/// SQLite without garbage for the memory manager: a connection (`Db`) and a statement (`Stmt`) are linear, and each
+/// must be closed on every path. The C side is src/c/db_flat.c; this file says what the calls mean. Texts and bytes
+/// read from the database are copied.
+namespace bloody.sqlite
 
 /// SQLite refused, or a value did not fit. `code` is SQLite's code (100 and 101 are not failures); the codes from
-/// 1001 up are ours, see src/db_flat.c. `text` is SQLite's own text for the failure.
+/// 1001 up are ours, see src/c/db_flat.c. `text` is SQLite's own text for the failure.
 pub struct DbError { code: u32, text: str }
 
-/// The C functions of src/db_flat.c. Handles are numbers (0 is none); texts and bytes are (pointer, length) pairs.
+/// The C functions of src/c/db_flat.c. Handles are numbers (0 is none); texts and bytes are (pointer, length) pairs.
 /// Not `shareable`: one connection is used by one thread (SQLITE_THREADSAFE=0).
 extern service DbFlat {
-    fn version(mut out: [u8]) -> u32 = "db_version"
-    fn last_code() -> u32 = "db_last_code"
-    fn last_text(mut out: [u8]) -> u32 = "db_last_text"
-    fn open(path: [u8], mode: u32) -> u64 = "db_open"
-    fn close(h: u64) -> u32 = "db_close"
-    fn exec(h: u64, sql: [u8]) -> u32 = "db_exec"
-    fn prepare(h: u64, sql: [u8]) -> u64 = "db_prepare"
-    fn finalize(s: u64) -> u32 = "db_finalize"
-    fn reset(s: u64) -> u32 = "db_reset"
-    fn step(s: u64) -> u32 = "db_step"
-    fn bind_null(s: u64, i: u32) -> u32 = "db_bind_null"
-    fn bind_i64(s: u64, i: u32, v: i64) -> u32 = "db_bind_i64"
-    fn bind_text(s: u64, i: u32, v: [u8]) -> u32 = "db_bind_text"
-    fn bind_bytes(s: u64, i: u32, v: [u8]) -> u32 = "db_bind_bytes"
-    fn column_count(s: u64) -> u32 = "db_column_count"
-    fn column_type(s: u64, c: u32) -> u32 = "db_column_type"
-    fn column_i64(s: u64, c: u32) -> i64 = "db_column_i64"
-    fn column_bytes(s: u64, c: u32, mut out: [u8]) -> u32 = "db_column_bytes"
-    fn insert_u32(h: u64, sql: [u8], ncols: u32, v: [u32]) -> u32 = "db_insert_u32"
-    fn insert_i64(h: u64, sql: [u8], ncols: u32, v: [i64]) -> u32 = "db_insert_i64"
-    fn insert_text(h: u64, sql: [u8], bytes: [u8], offs: [u32]) -> u32 = "db_insert_text"
-    fn clone(src: [u8], dst: [u8], force_copy: u32) -> u32 = "db_clone"
+    fn version(mut out: [u8]) -> u32 = "bsq_version"
+    fn last_code() -> u32 = "bsq_last_code"
+    fn last_text(mut out: [u8]) -> u32 = "bsq_last_text"
+    fn open(path: [u8], mode: u32) -> u64 = "bsq_open"
+    fn close(h: u64) -> u32 = "bsq_close"
+    fn exec(h: u64, sql: [u8]) -> u32 = "bsq_exec"
+    fn prepare(h: u64, sql: [u8]) -> u64 = "bsq_prepare"
+    fn finalize(s: u64) -> u32 = "bsq_finalize"
+    fn reset(s: u64) -> u32 = "bsq_reset"
+    fn step(s: u64) -> u32 = "bsq_step"
+    fn bind_null(s: u64, i: u32) -> u32 = "bsq_bind_null"
+    fn bind_i64(s: u64, i: u32, v: i64) -> u32 = "bsq_bind_i64"
+    fn bind_text(s: u64, i: u32, v: [u8]) -> u32 = "bsq_bind_text"
+    fn bind_bytes(s: u64, i: u32, v: [u8]) -> u32 = "bsq_bind_bytes"
+    fn column_count(s: u64) -> u32 = "bsq_column_count"
+    fn column_type(s: u64, c: u32) -> u32 = "bsq_column_type"
+    fn column_i64(s: u64, c: u32) -> i64 = "bsq_column_i64"
+    fn column_bytes(s: u64, c: u32, mut out: [u8]) -> u32 = "bsq_column_bytes"
+    fn insert_u32(h: u64, sql: [u8], ncols: u32, v: [u32]) -> u32 = "bsq_insert_u32"
+    fn insert_i64(h: u64, sql: [u8], ncols: u32, v: [i64]) -> u32 = "bsq_insert_i64"
+    fn insert_text(h: u64, sql: [u8], bytes: [u8], offs: [u32]) -> u32 = "bsq_insert_text"
+    fn clone(src: [u8], dst: [u8], force_copy: u32) -> u32 = "bsq_clone"
 }
 
 /// An open database. Ends with `Db.close` or, for a file made with `open_new`, `Db.finish`.
@@ -262,7 +263,7 @@ pub fn Db.finish(move db: Db) needs { DbFlat, std.sys.Clock, std.sys.Fs } fails 
             fail DbError { code, text }
         }
     }
-    grafel.places.replace(part, path)?
+    replace(part, path)?
 }
 
 /// Whether the `meta` of this connection says the node ids were kept by an edit (`ids` = "kept"). False when it cannot
@@ -307,4 +308,21 @@ priv fn verdict(h: u64) -> (u32, str) needs { DbFlat } {
     let _ = DbFlat.finalize(s)
     if rows == 1 && first == "ok" { return (0, "") }
     (11, "quick_check found $rows rows; first: $first")
+}
+
+/// Renames `from` over `to`. A file that another program holds for a moment (a virus scanner, an open reader)
+/// is tried again for up to two seconds before the failure is passed on.
+priv fn replace(from: str, to: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let start = std.perf.now_ns()
+    loop {
+        try {
+            std.sys.Fs.rename(from.clone(), to.clone())?
+            return
+        } catch {
+            std.sys.IoError { path, kind } => {
+                if std.perf.now_ns() - start >= 2000000000 { fail std.sys.IoError { path, kind } }
+                std.time.sleep(std.time.Duration { ns: 20000000 })
+            }
+        }
+    }
 }

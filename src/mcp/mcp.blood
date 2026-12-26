@@ -74,12 +74,12 @@ priv fn index_of(dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
 }
 
 /// Answers one JSON-RPC line, or .None for a notification. Every tool reads only graph.db.
-pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     answer_with(dir, line, "", false)
 }
 
 /// Answers one line, with a note after the tool's text, or with the note alone as an error when the index is not ready.
-priv fn answer_with(dir: str, line: [u8], note: str, blocked: bool) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+priv fn answer_with(dir: str, line: [u8], note: str, blocked: bool) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     let at = index_of(dir)
     bloody.mcp.answer(server(), line, { name, args => {
         if blocked {
@@ -108,13 +108,13 @@ priv fn look(root: str, dir: str) -> grafel.places.Fresh needs { std.sys.Clock, 
 }
 
 /// Reads lines from stdin until it closes, and answers on stdout.
-pub fn serve(dir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { std.sys.IoError } {
+pub fn serve(dir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { std.sys.IoError } {
     serve_at("", dir, false, false)?
 }
 
 /// The MCP session. At its start, and before a question when the last look was over 5 seconds ago, an index found by
 /// places is looked at and refreshed in another process.
-pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { std.sys.IoError } {
+pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { std.sys.IoError } {
     let note = ""
     let blocked = false
     let last_look = std.perf.now_ns()
@@ -173,7 +173,7 @@ pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Cl
 
 /// Answers one line and writes the answer with its line break at once. The bool is false when stdout is closed,
 /// or when writing failed for another reason: either way the server stops.
-priv fn send_at(dir: str, line: [u8], note: str, blocked: bool) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } {
+priv fn send_at(dir: str, line: [u8], note: str, blocked: bool) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     match answer_with(dir, line, note, blocked) {
         .None => true,
         .Some(s) => {
@@ -192,7 +192,7 @@ priv fn has_argument(tool: str, key: str) -> bool {
 }
 
 /// A question on a folder of graph.db. Its arguments come as a JSON object, and are handed to grafel.questions.ask.
-priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     let given: Map<str, str> = []
     try {
         let c = std.json.Cursor.new(args)

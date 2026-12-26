@@ -195,7 +195,7 @@ priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
 
 /// `find` for a path: the endpoints whose path it is.
 priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
-    needs { std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let n: u64 = match lim {
         .None => 20,
         .Some(v) => v,
@@ -218,7 +218,7 @@ priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
 }
 
 /// The graph a walk reads: from graph.db when the folder has one (the lean form), else the graph files.
-priv fn open_graph(dir: str) -> grafel.graph.Graph needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
+priv fn open_graph(dir: str) -> grafel.graph.Graph needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let m = grafel.db_read.snapshot_of(dir)?
     grafel.graph.Graph.from_mem(dir, move m)?
 }
@@ -262,8 +262,8 @@ priv fn parse_file_line(s: str) -> Option<(str, u32)> {
 }
 
 /// The node at `line` of `file`: an exact line wins, else the innermost entity whose span holds the line.
-priv fn node_at_line(db: grafel.db.Db, file: str, line: u32) -> Option<i64>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn node_at_line(db: bloody.sqlite.Db, file: str, line: u32) -> Option<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select n.id from node n join file f on f.node = coalesce(n.file, n.id) where (f.path = ?1 or f.path like '%/' || ?1) and n.kind >= 3 and (n.line = ?2 or (n.len > 0 and n.line <= ?2 and ?2 < n.line + n.len)) order by case when n.line = ?2 then 0 else 1 end, n.len, n.kind desc, n.id limit 1")?
     defer s.finalize()?
     s.bind_text(1, file)?
@@ -273,8 +273,8 @@ priv fn node_at_line(db: grafel.db.Db, file: str, line: u32) -> Option<i64>
 }
 
 /// The name `find` uses for node `id`: its shown name, with owner types in front.
-priv fn node_find_name(db: grafel.db.Db, id: i64) -> Option<str>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn node_find_name(db: bloody.sqlite.Db, id: i64) -> Option<str>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select n.kind, n.name, coalesce(o.kind, 0), coalesce(o.name, ''), coalesce(o2.kind, 0), coalesce(o2.name, '') from node n left join node o on o.id = n.owner left join node o2 on o2.id = o.owner where n.id = ?1")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -294,7 +294,7 @@ priv fn node_find_name(db: grafel.db.Db, id: i64) -> Option<str>
 
 /// The entity `raw` names: a plain name, a path, or a file:line place.
 priv fn resolved_name(dir: str, raw: str) -> str
-    needs { std.sys.Fs, grafel.db.DbFlat } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let s = clean_name(raw)
     if s == "" || s.starts_with("/") { return s }
     match parse_file_line(s.clone()) {
@@ -326,8 +326,8 @@ priv fn xlink_label(kind: u8, name: str, path: str, okind: u8, oname: str, o2kin
 }
 
 /// The cross-system links into (`callers`) or out of (`callees`) one node.
-priv fn cross_one_side(db: grafel.db.Db, id: i64, e_kind: u8, move question: str) -> Vec<XLink>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn cross_one_side(db: bloody.sqlite.Db, id: i64, e_kind: u8, move question: str) -> Vec<XLink>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<XLink> = []
     let sql = if question == "callers" {
         "select l.kind, n.kind, n.form, n.name, coalesce(f.path, ''), n.line, coalesce(o.kind, 0), coalesce(o.name, ''), coalesce(o2.kind, 0), coalesce(o2.name, '') from link l join node n on n.id = l.src left join node o on o.id = n.owner left join node o2 on o2.id = o.owner left join file f on f.node = coalesce(n.file, n.id) where l.dst = ?1 and l.src > 0 and l.kind in (7,8,11,12,13,14,15,16,17,18)"
@@ -361,7 +361,7 @@ priv fn cross_one_side(db: grafel.db.Db, id: i64, e_kind: u8, move question: str
 
 /// Extra lines for `callers` and `callees`: the links that cross systems, in the same words as search and impact.
 priv fn cross_link_lines(dir: str, question: str, name: str, lim: Option<u64>) -> Vec<str>
-    needs { std.sys.Fs, grafel.db.DbFlat } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let n: u64 = match lim {
         .None => 20,
         .Some(v) => v,
@@ -400,7 +400,7 @@ priv fn cross_link_lines(dir: str, question: str, name: str, lim: Option<u64>) -
     out
 }
 
-priv fn node_lang(db: grafel.db.Db, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn node_lang(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select f.lang from node n join file f on f.node = n.file or f.node = n.id where n.id = ?1 limit 1")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -408,7 +408,7 @@ priv fn node_lang(db: grafel.db.Db, id: i64) -> str needs { grafel.db.DbFlat } f
     ""
 }
 
-priv fn function_count(db: grafel.db.Db, lang: str, name: str) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn function_count(db: bloody.sqlite.Db, lang: str, name: str) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select count(*) from node n join file f on f.node = n.file where n.kind = 4 and n.name = ?1 and f.lang = ?2")?
     defer s.finalize()?
     s.bind_text(1, name)?
@@ -416,7 +416,7 @@ priv fn function_count(db: grafel.db.Db, lang: str, name: str) -> u64 needs { gr
     if s.step()? { s.column_i64(0).to_u64() } else { 0 }
 }
 
-priv fn unknown_callees(db: grafel.db.Db, id: i64) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn unknown_callees(db: bloody.sqlite.Db, id: i64) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select distinct o.name from link l join outside o on o.id = -l.dst where l.src = ?1 and l.kind = 1 and l.dst < 0 and substr(o.name, 1, 1) = '?' order by o.name")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -425,7 +425,7 @@ priv fn unknown_callees(db: grafel.db.Db, id: i64) -> Vec<str> needs { grafel.db
     out
 }
 
-priv fn fact_u64(db: grafel.db.Db, id: i64, key: str) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn fact_u64(db: bloody.sqlite.Db, id: i64, key: str) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select value from fact where subject = ?1 and key = ?2 order by seq limit 1")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -438,7 +438,7 @@ priv fn fact_u64(db: grafel.db.Db, id: i64, key: str) -> u64 needs { grafel.db.D
     }
 }
 
-priv fn callee_notes(mut lines: Vec<str>, db: grafel.db.Db, files: Vec<str>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn callee_notes(mut lines: Vec<str>, db: bloody.sqlite.Db, files: Vec<str>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if files.len() == 0 { return }
     let bad: Map<str, bool> = []
     let s = db.prepare("select distinct fi.path from fact f join file fi on fi.node = f.subject where f.key = 'syntax' and f.value = 'errors'")?
@@ -458,7 +458,7 @@ priv fn callee_notes(mut lines: Vec<str>, db: grafel.db.Db, files: Vec<str>) nee
 }
 
 priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
-    needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = grafel.db_read.find(db, name)?
@@ -517,8 +517,8 @@ priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
 
 /// The questions one by one. A failure of SQLite or a file is caught by `ask` and made into a bad Text.
 priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answers.Text
-    needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank }
-    fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank }
+    fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     if q.name == "find" || q.name == "callers" || q.name == "callees" {
         let raw = args.get_cloned("name") ?? ""
         let lim: Option<u64> = try { number_arg(q.clone(), args.clone(), "limit")? } catch {
@@ -641,8 +641,8 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
 
 /// Answers a question, with a note on the last line for each argument the question does not have.
 priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
-    needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank }
-    fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank }
+    fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let q = match question_of(question) {
         .Some(x) => x,
         .None => return grafel.answers.Text { text: "unknown question $question", bad: true },
@@ -672,7 +672,7 @@ priv fn index_for(dir: str) -> (str, bool) needs { std.sys.Env, std.sys.Fs } fai
 /// Answers `question` for `dir` with the arguments `given`. `dir` is an index folder or a folder in a repository. A
 /// failure of SQLite or a file is a bad Text whose message is the one the command line gave for it.
 pub fn ask(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     let t0 = std.perf.now_ns()
     let r = ask_quiet(dir.clone(), question.clone(), given)
     let ms = grafel.metrics.millis(std.perf.now_ns() - t0)
@@ -689,13 +689,13 @@ pub fn ask(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
 
 /// `ask` without the metrics line: the command line writes it with its refresh time.
 pub fn ask_quiet(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
-    needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+    needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     try {
         let (at, ok) = index_for(dir)?
         if !ok { return grafel.answers.Text { text: "no index for $at yet: run grafel index", bad: true } }
         ask_in(at, question, given)?
     } catch {
-        grafel.db.DbError { code, text } => grafel.answers.Text { text: "grafel: graph.db: SQLite error $code: $text", bad: true },
+        bloody.sqlite.DbError { code, text } => grafel.answers.Text { text: "grafel: graph.db: SQLite error $code: $text", bad: true },
         std.sys.IoError { path, kind } => {
             let where_ = if path == "" { question.clone() } else { path }
             grafel.answers.Text { text: "grafel: $where_: $kind", bad: true }

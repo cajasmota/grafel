@@ -9,7 +9,7 @@ pub struct Source {
 }
 pub struct Index {
     pub dir: str,
-    pub db: grafel.db.Db,
+    pub db: bloody.sqlite.Db,
     pub langs: Vec<str>,
     pub facts: Vec<str>,
     pub files: Vec<Source>,
@@ -140,7 +140,7 @@ fn model_bytes(m: FileModel) -> u64 {
     for i in 0..n { b += names[i].len() * 2 + 24 }
     b * 3
 }
-pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let f = fid.to_u64()
     ld.clock += 1
     if ld.slot[f] != 0 { ld.last[f] = ld.clock; return }
@@ -154,7 +154,7 @@ pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { grafel.db.DbFlat, std.s
             ld.err_at = at
             empty_model(fid)
         },
-        grafel.db.DbError { code, text } => {
+        bloody.sqlite.DbError { code, text } => {
             ld.err_kind = 2
             ld.err_code = code
             ld.err_text = text.clone()
@@ -207,18 +207,18 @@ pub fn trim(mut ld: Loaded) {
         }
     }
 }
-pub fn at(mut ld: Loaded, ix: Index, fid: u32) -> view FileModel needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn at(mut ld: Loaded, ix: Index, fid: u32) -> view FileModel needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fid)
     ld.ms[ld.slot[fid.to_u64()].to_u64()]
 }
-fn release_index(move ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } {
+fn release_index(move ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let Index { db, .. } = move ix
     let _ = try db.close_keep()
 }
-fn release_db(move db: grafel.db.Db) needs { grafel.db.DbFlat, std.sys.Fs } {
+fn release_db(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let _ = try db.close_keep()
 }
-fn read_langs(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+fn read_langs(db: bloody.sqlite.Db) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
     let s = db.prepare("select value from meta where key = 'langs'")?
     defer s.finalize()?
@@ -230,7 +230,7 @@ fn read_langs(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs
     }
     out
 }
-fn read_files(mut ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, grafel.wire.Corrupt } {
+fn read_files(mut ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let s = ix.db.prepare("select id, path, lang, node from file order by id")?
     defer s.finalize()?
     while s.step()? {
@@ -365,7 +365,7 @@ fn scan_langs(mut ix: Index) needs { std.sys.Fs } fails { std.sys.IoError, grafe
         scan_one_lang(mut ix, lang.clone(), path, map_id)?
     }
 }
-fn build_file_maps(mut ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } {
+fn build_file_maps(mut ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for si in 0..ix.files.len() {
         let s = si.to_u32()
         let path = ix.files[si].path.clone()
@@ -416,25 +416,25 @@ fn build_file_maps(mut ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } {
         }
     }
 }
-pub fn open_index(dir: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+pub fn open_index(dir: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     open_index_at(dir, "$dir/graph.db")?
 }
-pub fn open_index_part(dir: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+pub fn open_index_part(dir: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     open_index_at(dir, "$dir/graph.db.part")?
 }
-pub fn open_index_part_root(dir: str, root: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+pub fn open_index_part_root(dir: str, root: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     open_index_at_root(dir, "$dir/graph.db.part", root)?
 }
-fn open_index_at(dir: str, path: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+fn open_index_at(dir: str, path: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     open_index_at_root(dir, path, "")?
 }
-fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
-    let db = grafel.db.Db.open_read(path)?
+fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    let db = bloody.sqlite.Db.open_read(path)?
     let ix = Index {
         dir: dir.clone(), db: db, langs: [], facts: [], files: [], bypath: [],
         names: [], name_at: [], imports: [], exports: [], callnames: [],
@@ -502,7 +502,7 @@ fn conf_lines(text: str, flat_file: bool, profile: str, mut profiles: Map<str, V
         }
     }
 }
-fn load_conf(mut ix: Index, root: str) needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
+fn load_conf(mut ix: Index, root: str) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let seen: Map<str, bool> = []
     for si in 0..ix.files.len() {
         if ix.files[si].lang != "java" { continue }
@@ -534,7 +534,7 @@ fn load_conf(mut ix: Index, root: str) needs { std.sys.Fs, grafel.db.DbFlat } fa
         }
     }
 }
-fn load_go_mods(mut ix: Index, root: str) needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
+fn load_go_mods(mut ix: Index, root: str) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let seen: Map<str, bool> = []
     let found: Vec<(str, str)> = []
     for si in 0..ix.files.len() {
@@ -563,7 +563,7 @@ fn load_go_mods(mut ix: Index, root: str) needs { std.sys.Fs, grafel.db.DbFlat }
         if !ix.go_mods.contains(m.0.clone()) { ix.go_mods.insert(m.0.clone(), m.1.clone()) }
     }
 }
-fn path_side(side: Map<str, str>, path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn path_side(side: Map<str, str>, path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let parts = path.split("/")
     let base = parts[parts.len() - 1].clone()
     if path.ends_with("_test.go") || base.contains(".test.") || base.contains(".spec.") || base.starts_with("test_") { return "test".clone() }
@@ -572,7 +572,7 @@ fn path_side(side: Map<str, str>, path: str) -> str needs { grafel.db.DbFlat, st
     }
     "".clone()
 }
-fn load_test_dirs(mut ix: Index) needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
+fn load_test_dirs(mut ix: Index) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let aws = load_aws("rules/calls/aws.json")?
     let side = aws.side
     let users: Map<str, Vec<u32>> = []
@@ -611,11 +611,11 @@ fn load_test_dirs(mut ix: Index) needs { std.sys.Fs, grafel.db.DbFlat } fails { 
         for d in more { ix.test_dirs.insert(d.clone(), true) }
     }
 }
-pub fn close_index(move ix: Index) needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError } {
+pub fn close_index(move ix: Index) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError } {
     let Index { db, .. } = move ix
     db.close()?
 }
-fn graph_funcs(db: grafel.db.Db, node: Option<i64>) -> Vec<(i64, str, u32)> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+fn graph_funcs(db: bloody.sqlite.Db, node: Option<i64>) -> Vec<(i64, str, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<(i64, str, u32)> = []
     let s = db.prepare("with recursive u(id) as (select ?1 union all select n.id from node n join u on n.owner = u.id) select n.id, n.name, n.line, n.len from u join node n on n.id = u.id where n.kind = 4 order by n.ord")?
     defer s.finalize()?
@@ -1184,8 +1184,8 @@ fn read_tree(ix: Index, p: RowPlace) -> Tree needs { std.sys.Fs } fails { std.sy
     decode_tree(a.view_of(), b.view_of())?
 }
 pub fn build_model(ix: Index, si: u32) -> FileModel
-    needs { std.sys.Fs, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
+    needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let src = ix.files[si.to_u64()]
     let tree = match src.place {
         .Some(p) => read_tree(ix, p)?,
@@ -1297,8 +1297,8 @@ pub fn dump_model(m: FileModel, mut out: std.bytes.Bytes) {
         out.push_str("  ctor $ctor\n")
     }
 }
-pub fn print_models(dir: str) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+pub fn print_models(dir: str) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let ix = open_index(dir)?
     defer close_index(move ix)?
     let ids: Vec<u32> = []

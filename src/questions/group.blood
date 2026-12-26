@@ -159,23 +159,23 @@ priv fn lock_group(group: str) -> std.os.Fd needs { std.sys.Fs } fails { grafel.
 }
 
 /// Ends a connection on a path that fails: its error is not reported (the failure already is).
-priv fn release_db(move db: grafel.db.Db) needs { grafel.db.DbFlat } {
-    let _: Option<grafel.db.DbError> = try { db.close_keep()?; Option.None } catch {
-        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+priv fn release_db(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } {
+    let _: Option<bloody.sqlite.DbError> = try { db.close_keep()?; Option.None } catch {
+        bloody.sqlite.DbError { code, text } => .Some(bloody.sqlite.DbError { code, text }),
     }
 }
 
 /// group.db for reading. It must exist.
-priv fn open_read_group(group: str) -> grafel.db.Db needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+priv fn open_read_group(group: str) -> bloody.sqlite.Db needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     if !std.sys.Fs.exists("$group/group.db")? { fail grafel.Unanswered { text: "grafel: there is no group in $group" } }
-    grafel.db.Db.open_read("$group/group.db")?
+    bloody.sqlite.Db.open_read("$group/group.db")?
 }
 
 /// group.db for writing, with its tables. A rollback journal (not WAL), so that a run killed in the middle of a write
 /// leaves the last state whole. The caller holds `lock_group`.
-priv fn open_write_group(group: str) -> grafel.db.Db needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+priv fn open_write_group(group: str) -> bloody.sqlite.Db needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     std.sys.Fs.make_dir_all(group)?
-    let db = grafel.db.Db.open_edit("$group/group.db")?
+    let db = bloody.sqlite.Db.open_edit("$group/group.db")?
     errdefer release_db(move db)
     db.exec("PRAGMA journal_mode=DELETE")?
     db.exec("create table if not exists member(id integer primary key, name text not null unique, dir text not null, ports blob not null) strict;
@@ -190,7 +190,7 @@ create index if not exists link_offer on link(offer);")?
 
 /// The offers of other members that a need fits by `rev` (an exact rev when it is not a tail, else the rev's start),
 /// inserted as links. Returns how many.
-priv fn link_by(ex: grafel.db.Stmt, rg: grafel.db.Stmt, ins: grafel.db.Stmt, nid: i64, mid: i64, verb: str, rev: str, tail: bool) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn link_by(ex: bloody.sqlite.Stmt, rg: bloody.sqlite.Stmt, ins: bloody.sqlite.Stmt, nid: i64, mid: i64, verb: str, rev: str, tail: bool) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let ids: Vec<i64> = []
     if tail {
         ids = offers_in(rg, mid, verb, rev)?
@@ -207,7 +207,7 @@ priv fn link_by(ex: grafel.db.Stmt, rg: grafel.db.Stmt, ins: grafel.db.Stmt, nid
 }
 
 /// The offers that fit: a verb the same or `ANY` on either side, and the rev as given.
-priv fn offers_in(st: grafel.db.Stmt, mid: i64, verb: str, rev: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn offers_in(st: bloody.sqlite.Stmt, mid: i64, verb: str, rev: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     st.reset()?
     st.bind_i64(1, mid)?
     st.bind_text(2, rev)?
@@ -219,7 +219,7 @@ priv fn offers_in(st: grafel.db.Stmt, mid: i64, verb: str, rev: str) -> Vec<i64>
 
 /// Makes the links of each need in `ids` new from nothing: its links go, then rules 1 to 4 join it with the
 /// offers of the other members: by its rev, and when that finds none, by its `again` (rule 3).
-priv fn relink(db: grafel.db.Db, ids: Vec<i64>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn relink(db: bloody.sqlite.Db, ids: Vec<i64>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let row = db.prepare("select member, verb, rev, again, tail from port where id = ?1")?
     defer row.finalize()?
     let del = db.prepare("delete from link where need = ?1")?
@@ -251,7 +251,7 @@ priv fn relink(db: grafel.db.Db, ids: Vec<i64>) needs { grafel.db.DbFlat } fails
 
 /// The needs of other members that an offer with one of these revs can touch: those whose rev or
 /// `again` is one of the starts of the rev. Each need once.
-priv fn touched_needs(db: grafel.db.Db, mid: i64, revs: Vec<str>) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn touched_needs(db: bloody.sqlite.Db, mid: i64, revs: Vec<str>) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let by_rev = db.prepare("select id from port where side = 0 and member <> ?1 and rev = ?2 order by id")?
     defer by_rev.finalize()?
     let by_again = db.prepare("select id from port where side = 0 and member <> ?1 and again = ?2 order by id")?
@@ -280,7 +280,7 @@ priv fn touched_needs(db: grafel.db.Db, mid: i64, revs: Vec<str>) -> Vec<i64> ne
 }
 
 /// The ids a statement finds with member and one text (?1 the member, ?2 the text), in its order.
-priv fn ids_text(st: grafel.db.Stmt, mid: i64, text: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn ids_text(st: bloody.sqlite.Stmt, mid: i64, text: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     st.reset()?
     st.bind_i64(1, mid)?
     st.bind_text(2, text)?
@@ -290,7 +290,7 @@ priv fn ids_text(st: grafel.db.Stmt, mid: i64, text: str) -> Vec<i64> needs { gr
 }
 
 /// The id of member `name`, 0 when there is none.
-priv fn member_id(db: grafel.db.Db, name: str) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn member_id(db: bloody.sqlite.Db, name: str) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select id from member where name = ?1")?
     defer s.finalize()?
     s.bind_text(1, name)?
@@ -298,7 +298,7 @@ priv fn member_id(db: grafel.db.Db, name: str) -> i64 needs { grafel.db.DbFlat }
 }
 
 /// One count of a question about one member (?1 the member).
-priv fn count_of(db: grafel.db.Db, sql: str, mid: i64) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn count_of(db: bloody.sqlite.Db, sql: str, mid: i64) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare(sql)?
     defer s.finalize()?
     s.bind_i64(1, mid)?
@@ -307,7 +307,7 @@ priv fn count_of(db: grafel.db.Db, sql: str, mid: i64) -> i64 needs { grafel.db.
 }
 
 /// The needs, offers and links a member has (its links: those touching it on either side).
-priv fn counts(db: grafel.db.Db, mid: i64) -> (i64, i64, i64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn counts(db: bloody.sqlite.Db, mid: i64) -> (i64, i64, i64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let n = count_of(db, "select count(*) from port where member = ?1 and side = 0", mid)?
     let o = count_of(db, "select count(*) from port where member = ?1 and side = 1", mid)?
     let l = count_of(db, "select count(*) from link where need in (select id from port where member = ?1) or offer in (select id from port where member = ?1)", mid)?
@@ -315,7 +315,7 @@ priv fn counts(db: grafel.db.Db, mid: i64) -> (i64, i64, i64) needs { grafel.db.
 }
 
 /// The revs of a member's offers, as they are stored.
-priv fn offer_revs(db: grafel.db.Db, mid: i64) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn offer_revs(db: bloody.sqlite.Db, mid: i64) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select rev from port where member = ?1 and side = 1")?
     defer s.finalize()?
     s.bind_i64(1, mid)?
@@ -325,7 +325,7 @@ priv fn offer_revs(db: grafel.db.Db, mid: i64) -> Vec<str> needs { grafel.db.DbF
 }
 
 /// Takes a member's links and ports out (its row stays).
-priv fn drop_ports(db: grafel.db.Db, mid: i64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn drop_ports(db: bloody.sqlite.Db, mid: i64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let d = db.prepare("delete from link where need in (select id from port where member = ?1) or offer in (select id from port where member = ?1)")?
     defer d.finalize()?
     d.bind_i64(1, mid)?
@@ -337,7 +337,7 @@ priv fn drop_ports(db: grafel.db.Db, mid: i64) needs { grafel.db.DbFlat } fails 
 }
 
 /// Writes a member's ports, with their rev and `again`.
-priv fn insert_ports(db: grafel.db.Db, mid: i64, ports: Vec<PortIn>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn insert_ports(db: bloody.sqlite.Db, mid: i64, ports: Vec<PortIn>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let ins = db.prepare("insert into port(member, side, verb, path, rev, tail, file, line, name, again) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?
     defer ins.finalize()?
     for p in ports {
@@ -359,7 +359,7 @@ priv fn insert_ports(db: grafel.db.Db, mid: i64, ports: Vec<PortIn>) needs { gra
 /// One member's change inside the caller's transaction. Its links and ports go, its row is kept or
 /// made, its ports come; then the needs of the member and the needs of others that its old or new offers can touch
 /// get their links made new. The fault switch `GRAFEL_GROUP_FAULT=needs` leaves the others' needs out, as a test.
-priv fn apply_member(db: grafel.db.Db, name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn>, skip_others: bool) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn apply_member(db: bloody.sqlite.Db, name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn>, skip_others: bool) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let old = member_id(db, name)?
     let revs = offer_revs(db, old)?
     for p in ports {
@@ -382,7 +382,7 @@ priv fn apply_member(db: grafel.db.Db, name: str, dir: str, sha: Vec<u8>, ports:
 }
 
 /// The needs of a member.
-priv fn own_needs(db: grafel.db.Db, mid: i64) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn own_needs(db: bloody.sqlite.Db, mid: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select id from port where member = ?1 and side = 0 order by id")?
     defer s.finalize()?
     s.bind_i64(1, mid)?
@@ -397,7 +397,7 @@ priv fn fault_skips() -> bool needs { std.sys.Env } {
 }
 
 /// The stored sha256 of member `name` and whether it equals `sha`: (is a member, same).
-priv fn stored(group: str, name: str, sha: Vec<u8>) -> (bool, bool) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+priv fn stored(group: str, name: str, sha: Vec<u8>) -> (bool, bool) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     if !std.sys.Fs.exists("$group/group.db")? { return (false, false) }
     let g = open_read_group(group)?
     let res = try stored_in(g, name, sha)
@@ -405,7 +405,7 @@ priv fn stored(group: str, name: str, sha: Vec<u8>) -> (bool, bool) needs { graf
     res?
 }
 
-priv fn stored_in(g: grafel.db.Db, name: str, sha: Vec<u8>) -> (bool, bool) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn stored_in(g: bloody.sqlite.Db, name: str, sha: Vec<u8>) -> (bool, bool) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select ports from member where name = ?1")?
     defer s.finalize()?
     s.bind_text(1, name)?
@@ -413,7 +413,7 @@ priv fn stored_in(g: grafel.db.Db, name: str, sha: Vec<u8>) -> (bool, bool) need
 }
 
 /// The members of the group, by name, with their folders and stored sha256.
-priv fn members_of(g: grafel.db.Db) -> Vec<MemRow> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn members_of(g: bloody.sqlite.Db) -> Vec<MemRow> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select name, dir, ports from member order by name")?
     defer s.finalize()?
     let out: Vec<MemRow> = []
@@ -422,7 +422,7 @@ priv fn members_of(g: grafel.db.Db) -> Vec<MemRow> needs { grafel.db.DbFlat } fa
 }
 
 /// `group-add`: adds a member, or refreshes it when its ports.tsv changed; makes the group when there is none.
-pub fn add(group: str, name: str, dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Env } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+pub fn add(group: str, name: str, dir: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Env } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     let rd = match read_member(dir)? { .Some(r) => r, .None => fail grafel.Unanswered { text: "grafel: $dir cannot be read" } }
     let Read { ports, sha } = rd
     let (was, same) = stored(group, name, sha.clone())?
@@ -436,7 +436,7 @@ pub fn add(group: str, name: str, dir: str) -> str needs { grafel.db.DbFlat, std
 }
 
 /// One transaction: the member's change, then its line of the answer.
-priv fn write_one(db: grafel.db.Db, name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn>, was: bool) -> str needs { grafel.db.DbFlat, std.sys.Env } fails { grafel.db.DbError } {
+priv fn write_one(db: bloody.sqlite.Db, name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn>, was: bool) -> str needs { bloody.sqlite.DbFlat, std.sys.Env } fails { bloody.sqlite.DbError } {
     db.begin()?
     let mid = apply_member(db, name, dir, sha, ports, fault_skips())?
     let (n, o, l) = counts(db, mid)?
@@ -447,7 +447,7 @@ priv fn write_one(db: grafel.db.Db, name: str, dir: str, sha: Vec<u8>, ports: Ve
 
 /// `group-refresh`: looks at every member; the changed ones are written in one transaction, a member that cannot be
 /// read is named and does not stop the others.
-pub fn refresh(group: str) -> str needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Env } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+pub fn refresh(group: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Env } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     let g = open_read_group(group)?
     let res = try members_of(g)
     g.close_keep()?
@@ -492,7 +492,7 @@ pub fn refresh(group: str) -> str needs { grafel.db.DbFlat, std.sys.Fs, std.sys.
 }
 
 /// The changed members, then the lines of the answer, in one transaction.
-priv fn write_refresh(db: grafel.db.Db, move plans: Vec<Plan>, names: [str], status: [i64]) -> str needs { grafel.db.DbFlat, std.sys.Env } fails { grafel.db.DbError } {
+priv fn write_refresh(db: bloody.sqlite.Db, move plans: Vec<Plan>, names: [str], status: [i64]) -> str needs { bloody.sqlite.DbFlat, std.sys.Env } fails { bloody.sqlite.DbError } {
     db.begin()?
     let fault = fault_skips()
     for p in plans {
@@ -514,7 +514,7 @@ priv fn write_refresh(db: grafel.db.Db, move plans: Vec<Plan>, names: [str], sta
 }
 
 /// `group-remove`: takes a member out; the needs that its offers had get their links made new.
-pub fn remove(group: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+pub fn remove(group: str, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     if !std.sys.Fs.exists("$group/group.db")? { return "$name is not in the group: nothing to do\n" }
     let g = open_read_group(group)?
     let res = try member_id(g, name)
@@ -530,7 +530,7 @@ pub fn remove(group: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs
     line
 }
 
-priv fn remove_one(db: grafel.db.Db, name: str, mid: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn remove_one(db: bloody.sqlite.Db, name: str, mid: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     db.begin()?
     let revs = offer_revs(db, mid)?
     let touched = touched_needs(db, mid, revs)?
@@ -545,13 +545,13 @@ priv fn remove_one(db: grafel.db.Db, name: str, mid: i64) -> str needs { grafel.
 }
 
 /// `group-show`: each member by name, then the links.
-pub fn show(group: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+pub fn show(group: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     let g = open_read_group(group)?
     defer grafel.db_read.close(move g)?
     show_in(g)?
 }
 
-priv fn show_in(g: grafel.db.Db) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn show_in(g: bloody.sqlite.Db) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select m.name, (select count(*) from port p where p.member = m.id and p.side = 1), (select count(*) from port p where p.member = m.id and p.side = 0), (select count(*) from port p where p.member = m.id and p.side = 0 and exists (select 1 from link l where l.need = p.id)) from member m order by m.name")?
     defer s.finalize()?
     let out = ""
@@ -571,13 +571,13 @@ priv fn show_in(g: grafel.db.Db) -> str needs { grafel.db.DbFlat } fails { grafe
 }
 
 /// `group-missing`: the needs that nobody offers, by their bytes; at most 200 shown.
-pub fn missing(group: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+pub fn missing(group: str, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     let g = open_read_group(group)?
     defer grafel.db_read.close(move g)?
     missing_in(g, name)?
 }
 
-priv fn missing_in(g: grafel.db.Db, name: str) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn missing_in(g: bloody.sqlite.Db, name: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select m.name, p.verb, p.path, p.file, p.line, p.name from port p join member m on m.id = p.member where p.side = 0 and not exists (select 1 from link l where l.need = p.id) and (?1 = '' or m.name = ?1) order by m.name, p.id")?
     defer s.finalize()?
     s.bind_text(1, name)?
@@ -620,7 +620,7 @@ priv fn sorted_others(move items: Vec<Other>) -> Vec<Other> {
 }
 
 /// The folder of a member, "" when there is none.
-priv fn member_dir(g: grafel.db.Db, name: str) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn member_dir(g: bloody.sqlite.Db, name: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select dir from member where name = ?1")?
     defer s.finalize()?
     s.bind_text(1, name)?
@@ -628,7 +628,7 @@ priv fn member_dir(g: grafel.db.Db, name: str) -> str needs { grafel.db.DbFlat }
 }
 
 /// The ports of a member that have this function name and are offers, in the order of the ports.
-priv fn offers_named(g: grafel.db.Db, mid: i64, name: str) -> Vec<PortAt> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn offers_named(g: bloody.sqlite.Db, mid: i64, name: str) -> Vec<PortAt> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select id, verb, path, file, line, name from port where member = ?1 and side = 1 and name = ?2 order by id")?
     defer s.finalize()?
     s.bind_i64(1, mid)?
@@ -641,7 +641,7 @@ priv fn offers_named(g: grafel.db.Db, mid: i64, name: str) -> Vec<PortAt> needs 
 }
 
 /// The needs of a member at this file and line (a function has one line in its file).
-priv fn needs_at(g: grafel.db.Db, mid: i64, file: str, line: i64) -> Vec<PortAt> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn needs_at(g: bloody.sqlite.Db, mid: i64, file: str, line: i64) -> Vec<PortAt> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select id, verb, path, file, line, name from port where member = ?1 and side = 0 and file = ?2 and line = ?3 order by id")?
     defer s.finalize()?
     s.bind_i64(1, mid)?
@@ -655,7 +655,7 @@ priv fn needs_at(g: grafel.db.Db, mid: i64, file: str, line: i64) -> Vec<PortAt>
 }
 
 /// The members' ports that are linked to a port: the needs of an offer (`need_side` false) or the offers of a need.
-priv fn linked(g: grafel.db.Db, id: i64, need_side: bool) -> Vec<Other> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn linked(g: bloody.sqlite.Db, id: i64, need_side: bool) -> Vec<Other> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = if need_side {
         g.prepare("select m.name, m.dir, p.name, p.file, p.line from link l join port p on p.id = l.need join member m on m.id = p.member where l.offer = ?1")?
     } else {
@@ -676,7 +676,7 @@ priv fn linked(g: grafel.db.Db, id: i64, need_side: bool) -> Vec<Other> needs { 
 }
 
 /// The ids of the functions named `name` in a graph, as find shows them.
-priv fn graph_starts(dir: str, name: str) -> Vec<i64> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+priv fn graph_starts(dir: str, name: str) -> Vec<i64> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let d = grafel.db_read.open(dir)?
     let res = try grafel.db_read.find(d, name)
     grafel.db_read.close(move d)?
@@ -689,7 +689,7 @@ priv fn graph_starts(dir: str, name: str) -> Vec<i64> needs { grafel.db.DbFlat, 
 }
 
 /// A function of a graph: its shown name, its file, its line.
-priv fn node_at(d: grafel.db.Db, id: i64) -> NodeAt needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn node_at(d: bloody.sqlite.Db, id: i64) -> NodeAt needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = d.prepare("select n.name, f.path, n.line, o.name, o.kind from node n left join file f on f.node = n.file left join node o on o.id = n.owner where n.id = ?1")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -707,7 +707,7 @@ priv fn node_at(d: grafel.db.Db, id: i64) -> NodeAt needs { grafel.db.DbFlat } f
 }
 
 /// The functions one step away over CALLS and MAY_CALL, each once, in the order of `seq`.
-priv fn callees_ids(d: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn callees_ids(d: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = d.prepare("select dst from link where src = ?1 and kind in (1, 10) and dst > 0 order by seq")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -724,7 +724,7 @@ priv fn callees_ids(d: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.DbFl
 }
 
 /// The functions one step back over CALLS and MAY_CALL, each once.
-priv fn callers_ids(d: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn callers_ids(d: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = d.prepare("select distinct src from link where dst = ?1 and kind in (1, 10) and src > 0")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -734,7 +734,7 @@ priv fn callers_ids(d: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.DbFl
 }
 
 /// The node of the function `name` at `file` and `line` (0 when there is none).
-priv fn find_at(d: grafel.db.Db, name: str, file: str, line: i64) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn find_at(d: bloody.sqlite.Db, name: str, file: str, line: i64) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let res = try grafel.db_read.find(d, name)
     let ents = res?
     for e in ents {
@@ -744,7 +744,7 @@ priv fn find_at(d: grafel.db.Db, name: str, file: str, line: i64) -> i64 needs {
 }
 
 /// The lines of some functions of a graph, sorted by file, line and name, each with `indent`.
-priv fn lines_of(d: grafel.db.Db, ids: Vec<i64>, indent: str) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn lines_of(d: bloody.sqlite.Db, ids: Vec<i64>, indent: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let items: Vec<Item> = []
     for id in ids {
         let nd = node_at(d, id)?
@@ -759,7 +759,7 @@ priv fn lines_of(d: grafel.db.Db, ids: Vec<i64>, indent: str) -> str needs { gra
 }
 
 /// The lines of the callers (`callers`) or the callees of one function, read from its member's graph.
-priv fn graph_block(dir: str, name: str, file: str, line: i64, callers: bool, indent: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+priv fn graph_block(dir: str, name: str, file: str, line: i64, callers: bool, indent: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let d = grafel.db_read.open(dir)?
     let res = try block_in(d, name, file, line, callers, indent)
     grafel.db_read.close(move d)?
@@ -767,7 +767,7 @@ priv fn graph_block(dir: str, name: str, file: str, line: i64, callers: bool, in
     out
 }
 
-priv fn block_in(d: grafel.db.Db, name: str, file: str, line: i64, callers: bool, indent: str) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn block_in(d: bloody.sqlite.Db, name: str, file: str, line: i64, callers: bool, indent: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let id = find_at(d, name, file, line)?
     if id == 0 { return "" }
     let ids = if callers { callers_ids(d, id)? } else { callees_ids(d, id)? }
@@ -776,7 +776,7 @@ priv fn block_in(d: grafel.db.Db, name: str, file: str, line: i64, callers: bool
 
 /// The functions reached from the starts over CALLS and MAY_CALL, the starts included, in the order of the walk, at
 /// most WALK_LIMIT.
-priv fn reach(dir: str, starts: Vec<i64>) -> Vec<NodeAt> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+priv fn reach(dir: str, starts: Vec<i64>) -> Vec<NodeAt> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let d = grafel.db_read.open(dir)?
     let res = try walk(d, starts)
     grafel.db_read.close(move d)?
@@ -784,7 +784,7 @@ priv fn reach(dir: str, starts: Vec<i64>) -> Vec<NodeAt> needs { grafel.db.DbFla
     out
 }
 
-priv fn walk(d: grafel.db.Db, starts: Vec<i64>) -> Vec<NodeAt> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn walk(d: bloody.sqlite.Db, starts: Vec<i64>) -> Vec<NodeAt> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let seen: Set<i64> = Set.new()
     let q: Vec<i64> = []
     for s0 in starts {
@@ -811,13 +811,13 @@ priv fn walk(d: grafel.db.Db, starts: Vec<i64>) -> Vec<NodeAt> needs { grafel.db
 
 /// `group-callers`: for each offer of the function, the needs that use its address, and the callers of each need in
 /// its own repository. A function without an offer has no address.
-pub fn callers(group: str, member: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+pub fn callers(group: str, member: str, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     let g = open_read_group(group)?
     defer grafel.db_read.close(move g)?
     callers_in_group(g, member, name)?
 }
 
-priv fn callers_in_group(g: grafel.db.Db, member: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+priv fn callers_in_group(g: bloody.sqlite.Db, member: str, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     let mdir = member_dir(g, member)?
     if mdir == "" { fail grafel.Unanswered { text: "no member named $member in the group" } }
     let mid = member_id(g, member)?
@@ -842,13 +842,13 @@ priv fn callers_in_group(g: grafel.db.Db, member: str, name: str) -> str needs {
 
 /// `group-from`: what a function reaches over the border: the needs it reaches (itself included), and for each the
 /// offers of the needs, with the functions those call.
-pub fn from(group: str, member: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+pub fn from(group: str, member: str, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     let g = open_read_group(group)?
     defer grafel.db_read.close(move g)?
     from_in(g, member, name)?
 }
 
-priv fn from_in(g: grafel.db.Db, member: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+priv fn from_in(g: bloody.sqlite.Db, member: str, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     let mdir = member_dir(g, member)?
     if mdir == "" { fail grafel.Unanswered { text: "no member named $member in the group" } }
     let starts = graph_starts(mdir, name)?

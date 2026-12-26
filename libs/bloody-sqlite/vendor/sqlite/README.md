@@ -8,7 +8,7 @@
   - `sqlite3.h` `9c211d8da9974c184a57ac310e8c512a78645bf4257f404eda2fb2824113a960`
 
 ## How it is compiled
-Not compiled on its own. `src/db_sqlite.c` sets these options and then includes `sqlite3.c`, so they reach no other C file:
+Not compiled on its own. `src/c/db_sqlite.c` sets these options and then includes `sqlite3.c`, so they reach no other C file:
 
 | Option | Why |
 |---|---|
@@ -20,4 +20,6 @@ Not compiled on its own. `src/db_sqlite.c` sets these options and then includes 
 | `SQLITE_TEMP_STORE=1` | temporary tables and sort files on disk unless a pragma says otherwise |
 | `SQLITE_OMIT_SHARED_CACHE` | not used |
 
-`package.blood` lists `src/db_sqlite.c` in `c_sources`. The other C files are `src/ts_flat.c` and `vendor/core/src/lib.c`.
+`tools/build-libs.sh` compiles `src/c/db_sqlite.c` once into `vendor/built/libbloodysqlite.a` (or
+`vendor/built-x86_64/` on Intel macOS). `package.blood` lists `src/c/db_flat.c` in `c_sources` and links that
+library.

@@ -124,7 +124,7 @@ pub fn text(dir: str, r: Rule) -> std.bytes.Bytes needs { std.sys.Fs } fails { s
 /// `grafel modules <dir>` when the folder has graph.db: the same text, from the arrays of db_read.load. A folder or the
 /// repository (below kind 2) is module 0; any other node is in the module of its path (the root when it has none).
 /// Each link counts once: equal links are added up by the question (one row for each).
-pub fn text_db(dir: str, r: Rule) -> std.bytes.Bytes needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
+pub fn text_db(dir: str, r: Rule) -> std.bytes.Bytes needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let w = grafel.db_read.load(db)?

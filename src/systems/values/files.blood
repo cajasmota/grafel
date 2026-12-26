@@ -180,7 +180,7 @@ pub fn fv_resolve(ix: Index, fid: u32, mod: str, tails: Map<(str, str), Vec<Tail
     }
     .Some(best)
 }
-fn fv_funcs(db: grafel.db.Db, node: i64) -> Vec<FnRow> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+fn fv_funcs(db: bloody.sqlite.Db, node: i64) -> Vec<FnRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<FnRow> = []
     let s = db.prepare("with recursive u(id) as (select ?1 union all select n.id from node n join u on n.owner=u.id) select n.id,n.name,n.line,n.len from u join node n on n.id=u.id where n.kind=4 order by n.ord")?
     defer s.finalize()?
@@ -190,7 +190,7 @@ fn fv_funcs(db: grafel.db.Db, node: i64) -> Vec<FnRow> needs { grafel.db.DbFlat,
     }
     out
 }
-fn fv_callers(db: grafel.db.Db, id: i64) -> u64 needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+fn fv_callers(db: bloody.sqlite.Db, id: i64) -> u64 needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select count(*) from link where dst=?1 and kind in (1,10)")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -202,7 +202,7 @@ fn fv_add_rev(mut rev: Map<u32, Vec<u32>>, target: u32, from: u32) {
         rev.insert(target, move one)
     }
 }
-pub fn files_dump(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+pub fn files_dump(dir: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let ix = open_index(dir)?
     defer close_index(move ix)?
     let tails = fv_tails(ix)

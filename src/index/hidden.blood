@@ -21,9 +21,9 @@ priv fn stage_dir(what: str, v: [str]) -> str {
 
 /// One stage, `a[0]` = `stage-...`: what `grafel index` runs as a process of its own, or in its own with --one-process.
 /// With --times it ends with one line: seconds and CPU of the stage, and the peak resident size of its process.
-priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat , grafel.places.PlacesWin }
+priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
     fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
-        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError,
+        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError,
         grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy } {
     let (o, v) = options(a)?
     let t0 = std.perf.now_ns()
@@ -169,26 +169,26 @@ priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
 }
 
 /// `grafel values-files <dir>`: files, imports, importers, functions and callers, for the values port.
-priv fn values_files_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+priv fn values_files_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { Usage, std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     if a.len() != 2 { fail Usage { why: usage() } }
     std.sys.Stdio.write_out(grafel.values.files_dump(a[1])?)?
 }
 
 /// `grafel values <dir> [--lost]`: what each function sends or asks for, through any wrapper.
-priv fn values_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+priv fn values_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { Usage, std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     if a.len() < 2 || a.len() > 3 { fail Usage { why: usage() } }
     if a.len() == 3 && a[2] != "--lost" { fail Usage { why: usage() } }
     std.sys.Stdio.write_out(grafel.values.values_run(a[1], a.len() == 3)?)?
 }
 
 /// `grafel values-model <dir>`: a file's tree as functions, classes and names.
-priv fn values_model_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+priv fn values_model_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { Usage, std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     if a.len() != 2 { fail Usage { why: usage() } }
     grafel.values.print_models(a[1])?
 }
 
 /// `grafel values-eval <dir> [lang...]`: the value of every argument of every call.
-priv fn values_eval_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+priv fn values_eval_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { Usage, std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     if a.len() < 2 { fail Usage { why: usage() } }
     let langs: Vec<str> = []
     for i in 2..a.len() { langs.push(a[i].clone()) }

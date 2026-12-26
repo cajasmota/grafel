@@ -10,3 +10,4 @@ vendor/built-x86_64/
 /grafel.prof*
 /*.prof.dSYM/
 /dist/
+libs/*/vendor/built*/

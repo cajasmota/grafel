@@ -227,7 +227,7 @@ priv fn host_hw() -> (u64, u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process
 }
 
 /// The number of calls the resolution left out, from the fact table.
-priv fn unknown_calls(dir: str) -> u64 needs { std.sys.Fs, grafel.db.DbFlat } {
+priv fn unknown_calls(dir: str) -> u64 needs { std.sys.Fs, bloody.sqlite.DbFlat } {
     try {
         let db = grafel.db_read.open(dir)?
         defer grafel.db_read.close(move db)?
@@ -235,7 +235,7 @@ priv fn unknown_calls(dir: str) -> u64 needs { std.sys.Fs, grafel.db.DbFlat } {
         defer s.finalize()?
         if s.step()? { s.column_i64(0).to_u64() } else { 0 }
     } catch {
-        grafel.db.DbError { .. } => 0,
+        bloody.sqlite.DbError { .. } => 0,
         std.sys.IoError { .. } => 0,
     }
 }
@@ -304,7 +304,7 @@ priv fn trim(path: str) needs { std.sys.Fs } {
 }
 
 /// Writes the one index line. A failure to write is quiet and never fails the run.
-pub fn write_index(m: IndexLine) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.db.DbFlat } {
+pub fn write_index(m: IndexLine) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, bloody.sqlite.DbFlat } {
     if !enabled() { return }
     let whole = if std.perf.now_ns() > m.started_ns { std.perf.now_ns() - m.started_ns } else { 0 }
     if m.refresh { refresh_write(m.dir.clone(), millis(whole)) }
@@ -312,7 +312,7 @@ pub fn write_index(m: IndexLine) needs { std.sys.Clock, std.sys.Env, std.sys.Fs,
     append(m.dir, line)
 }
 
-priv fn build_index(m: IndexLine) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.db.DbFlat } fails { std.sys.IoError } {
+priv fn build_index(m: IndexLine) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let (cores, memory_mb) = host_hw()
     let whole = if std.perf.now_ns() > m.started_ns { std.perf.now_ns() - m.started_ns } else { 0 }
     let cores_used = if whole == 0 || m.cpu_ns == 0 { 0 } else { (m.cpu_ns + whole / 2) / whole }

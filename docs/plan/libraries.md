@@ -8,7 +8,7 @@ A part qualifies when it knows nothing about grafel, solves a whole task that so
 | Name | What | Now | Lines | Checked against |
 |---|---|---|---|---|
 | bloody-mcp | the MCP protocol for servers | libs/bloody-mcp/protocol.blood | 383 | the MCP specification and its conformance tests |
-| bloody-sqlite | SQLite without garbage for the memory manager | src/store/db.blood, src/c/db_flat.c | 306 + C | SQLite's documentation of its C interface |
+| bloody-sqlite | SQLite without garbage for the memory manager | libs/bloody-sqlite/db.blood, libs/bloody-sqlite/src/c/db_flat.c | 306 + C | SQLite's documentation of its C interface |
 | bloody-treesitter | tree-sitter grammars loaded at run time | src/core/syntax.blood, src/c/ts_flat.c | 337 + C | tree-sitter's own corpus tests |
 | bloody-sorter | sorting more than fits in memory | src/core (grafel.sorter) | 249 | order and equality with a sort in memory |
 

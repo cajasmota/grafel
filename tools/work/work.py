@@ -431,8 +431,14 @@ def export():
                     f.write(f"| {r['key']} | {r['level']} | {'open' if r['state'] == 'taken' else r['state']} | {r['title']} | {goal} |\n")
 
 
-def save(message):
-    cf = config(); T = cf["tree"]; p = sh(None, cf["check"], T, 10)
+def save(message, allowed=("docs/", "tools/")):
+    """Refuses files that nobody named: a commit once took another task's files with it. A merge names "."."""
+    cf = config(); T = cf["tree"]; names = [n for n in (git(T, "diff", "--name-only", "HEAD") + "\n" + git(T, "ls-files", "-o", "--exclude-standard")).split("\n") if n]
+    odd = [n for n in names if "." not in allowed and not any(n == a or a.endswith("/") and n.startswith(a) for a in allowed)]
+    if odd: raise Refused(f"files that were not named: {', '.join(odd[:8])}{' ..' if len(odd) > 8 else ''}")
+    big = [n for n in names if os.path.isfile(os.path.join(T, n)) and os.path.getsize(os.path.join(T, n)) > 500000 and git(T, "ls-files", n) == "" and "/sqlite3." not in n]
+    if big: raise Refused(f"large new files: {', '.join(big[:5])}")
+    p = sh(None, cf["check"], T, 10)
     if p.returncode: raise Refused(f"the check fails: {(p.stdout + p.stderr).strip()[-300:]}")
     git(T, "add", "-A"); git(T, *[x for k, v in cf["author"].items() for x in ("-c", f"user.{k}={v}")], "commit", "-q", "-m", message); return git(T, "log", "-1", "--format=%h %s")
 
@@ -529,7 +535,7 @@ def main(a):
         case ["back", k, why]: print(back(k, why))
         case ["measure", p]: measure(load(p))
         case ["export"]: export()
-        case ["save", m]: print(save(m))
+        case ["save", m, *files]: print(save(m, files or ("docs/", "tools/")))
         case ["push"]: print(push())
         case ["mcp"]: mcp()
         case _: print(__doc__); return 2

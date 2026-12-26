@@ -1,7 +1,7 @@
 /// `grafel flow NAME`: what a function, endpoint or queue sets in motion, as an indented tree.
 namespace grafel.flows
 
-priv fn flow_entity_base(db: grafel.db.Db, mut st: FlowState, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_entity_base(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = flow_row(db, mut st, id)?
     let name = if r.kind == 2 { flow_path(db, mut st, id)? } else { flow_shown(db, mut st, id)? }
     let path = flow_node_path(db, mut st, id)?
@@ -39,13 +39,13 @@ priv fn flow_getter_name(name: str) -> bool {
     c >= 65 && c <= 90
 }
 
-priv fn flow_is_getter(db: grafel.db.Db, mut st: FlowState, id: i64) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_is_getter(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = flow_row(db, mut st, id)?
     if r.kind != 4 || !flow_getter_name(r.name.clone()) { return false }
     !flow_has_links(db, id)?
 }
 
-priv fn flow_getter_count(db: grafel.db.Db, mut st: FlowState, id: i64) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_getter_count(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let edges = flow_out(db, id, "1,10")?
     let n: u32 = 0
     for e in edges {
@@ -54,8 +54,8 @@ priv fn flow_getter_count(db: grafel.db.Db, mut st: FlowState, id: i64) -> u32 n
     n
 }
 
-priv fn flow_constructor_called(db: grafel.db.Db, mut st: FlowState, caller: i64, type_id: i64) -> bool
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_constructor_called(db: bloody.sqlite.Db, mut st: FlowState, caller: i64, type_id: i64) -> bool
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     for e in flow_out(db, caller, "1,10")? {
         if e.dst > 0 {
             let t = flow_row(db, mut st, e.dst)?
@@ -74,8 +74,8 @@ priv fn flow_library(s: str) -> str {
     else { "${parts[0]}.${parts[1]}" }
 }
 
-priv fn flow_add_external(db: grafel.db.Db, mut st: FlowState, dst: i64, n: u32)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_add_external(db: bloody.sqlite.Db, mut st: FlowState, dst: i64, n: u32)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if dst >= 0 { return }
     let name = flow_outside(db, -dst)?
     let count: u64 = if n == 0 { 1 } else { n.to_u64() }
@@ -88,8 +88,8 @@ priv fn flow_add_external(db: grafel.db.Db, mut st: FlowState, dst: i64, n: u32)
     st.ext.insert(lib, prev + count)
 }
 
-priv fn flow_is_interface_method(db: grafel.db.Db, mut st: FlowState, id: i64) -> bool
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_is_interface_method(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> bool
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = flow_row(db, mut st, id)?
     if r.kind != 4 || r.owner <= 0 { return false }
     let o = flow_row(db, mut st, r.owner)?
@@ -97,8 +97,8 @@ priv fn flow_is_interface_method(db: grafel.db.Db, mut st: FlowState, id: i64) -
 }
 
 /// Adds the line of an entity; a repeat is a leaf that says where the first place was.
-priv fn flow_add_entity(db: grafel.db.Db, mut st: FlowState, mut t: FlowTree, parent: i64, depth: u32,
-    id: i64, prefix: str, suffix: str) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_add_entity(db: bloody.sqlite.Db, mut st: FlowState, mut t: FlowTree, parent: i64, depth: u32,
+    id: i64, prefix: str, suffix: str) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let base = flow_entity_base(db, mut st, id)?
     let r = flow_row(db, mut st, id)?
     let getters = if r.kind == 4 { flow_getter_count(db, mut st, id)? } else { 0 }
@@ -119,8 +119,8 @@ priv fn flow_add_custom(mut t: FlowTree, parent: i64, depth: u32, id: i64, text:
     true
 }
 
-priv fn flow_expand_function(db: grafel.db.Db, mut st: FlowState, mut t: FlowTree, parent: i64, depth: u32, id: i64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_expand_function(db: bloody.sqlite.Db, mut st: FlowState, mut t: FlowTree, parent: i64, depth: u32, id: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let before = t.lines.len()
     if flow_is_interface_method(db, mut st, id)? {
         let impls = flow_impls(db, mut st, id)?
@@ -231,8 +231,8 @@ priv fn flow_expand_function(db: grafel.db.Db, mut st: FlowState, mut t: FlowTre
     flow_tree_done(mut t, parent, depth)
 }
 
-priv fn flow_expand_node(db: grafel.db.Db, mut st: FlowState, mut t: FlowTree, at: u64)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_expand_node(db: bloody.sqlite.Db, mut st: FlowState, mut t: FlowTree, at: u64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let id = t.lines[at].id
     if id <= 0 { return }
     let parent = at.to_i64()
@@ -286,7 +286,7 @@ priv fn flow_external_line(st: FlowState) -> str {
 
 /// `grafel flow NAME` from graph.db in `dir`: the first three trees named `name`, their external calls in one last line.
 pub fn flow_db(dir: str, name: str) -> grafel.answers.Text
-    needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = find_name(db, name)?

@@ -22,7 +22,7 @@ struct NeedMatch {
     offers: Vec<Offer>,
     prefix: str,
 }
-fn needs_nz(s: grafel.db.Stmt, c: u32) -> i64 needs { grafel.db.DbFlat } {
+fn needs_nz(s: bloody.sqlite.Stmt, c: u32) -> i64 needs { bloody.sqlite.DbFlat } {
     if s.column_is_null(c) { 0 } else { s.column_i64(c) }
 }
 struct NRow {
@@ -34,7 +34,7 @@ struct NRow {
     name: str,
     extra: Option<str>,
 }
-fn needs_row(db: grafel.db.Db, id: i64) -> Option<NRow> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn needs_row(db: bloody.sqlite.Db, id: i64) -> Option<NRow> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select kind, form, owner, file, line, name, extra from node where id = ?1")?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -43,7 +43,7 @@ fn needs_row(db: grafel.db.Db, id: i64) -> Option<NRow> needs { grafel.db.DbFlat
     .Some(NRow { kind: s.column_i64(0).to_u8(), form: s.column_i64(1).to_u8(), owner: needs_nz(s, 2),
         file: needs_nz(s, 3), line: s.column_i64(4).to_u32(), name: s.column_text(5)?.clone(), extra })
 }
-fn needs_file_path(db: grafel.db.Db, file_id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn needs_file_path(db: bloody.sqlite.Db, file_id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if file_id <= 0 { return "" }
     let s = db.prepare("select path from file where node = ?1 limit 1")?
     defer s.finalize()?
@@ -63,7 +63,7 @@ fn needs_form_word(kind: u8, form: u8) -> str {
         _ => if kind == 7 { "route" } else { "" },
     }
 }
-fn needs_shown(db: grafel.db.Db, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn needs_shown(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let parts: Vec<str> = []
     let cur = id
     let steps: u64 = 0
@@ -91,7 +91,7 @@ fn needs_entity_id(kind: str, name: str, file: str, qname: str) -> [u8; 16] {
     for part in [kind.clone(), name.clone(), file.clone(), qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
     grafel.key.h128_of(hb.view_of())
 }
-fn needs_identity(db: grafel.db.Db, id: i64) -> Option<[u8; 16]> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn needs_identity(db: bloody.sqlite.Db, id: i64) -> Option<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if id <= 0 { return .None }
     let r = match needs_row(db, id)? {
         .Some(x) => x,
@@ -283,7 +283,7 @@ fn needs_match_offers(verb: str, need_path: str, offers: [Offer]) -> NeedMatch {
     let none: Vec<Offer> = []
     NeedMatch { offers: none, prefix: "" }
 }
-fn needs_offers(db: grafel.db.Db) -> Vec<Offer> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn needs_offers(db: bloody.sqlite.Db) -> Vec<Offer> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<Offer> = []
     let s = db.prepare("select id, name from node where kind = 7 order by id")?
     defer s.finalize()?
@@ -361,8 +361,8 @@ fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
-fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>) needs { std.sys.Fs, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let ix = open_index_part_root(dir, root)?
     defer close_index(move ix)?
     let tails = fv_tails(ix)
@@ -373,7 +373,7 @@ fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<Aws
     let seed = seed_files(ix, aws, hr)
     run_engine(mut e, ix, mut ld, tails, aws, hr, ix.rev, seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
-    if ld.err_kind == 2 { fail grafel.db.DbError { code: ld.err_code, text: ld.err_text.clone() } }
+    if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
     let needs: Vec<Need> = []
     let aws_facts: Vec<AwsFact> = []
     for k in e.facts.keys_view() {
@@ -405,7 +405,7 @@ fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<Aws
     (needs, lost, aws_facts)
 }
 /// A client interface's method asks for the address its annotations name: a fact the Java rules leave on it.
-fn needs_client_needs(db: grafel.db.Db) -> Vec<Need> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn needs_client_needs(db: bloody.sqlite.Db) -> Vec<Need> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<Need> = []
     let s = db.prepare("select n.id, n.name, n.line, f.path, fk.value from fact fk join node n on n.id = fk.subject join file f on f.node = n.file where fk.key = 'http' and n.kind = 4 and f.lang = 'java' order by n.id")?
     defer s.finalize()?
@@ -436,13 +436,13 @@ fn needs_lines(b: [u8]) -> Vec<str> {
     for l in text.split("\n") { if l != "" { out.push(l.clone()) } }
     out
 }
-fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
+fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let got = needs_http_facts(root, dir)?
     let needs = got.0
     let lost = got.1
     let aws_facts = got.2
-    let db = grafel.db.Db.open_read("$dir/graph.db.part")?
+    let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
     defer db.close_keep()?
     let offers = needs_offers(db)?
     let cn = needs_client_needs(db)?
@@ -557,8 +557,8 @@ fn needs_said_lines(path: str) -> Vec<str> needs { std.sys.Fs } {
 }
 /// The `needs` unit: its links in `cross/needs/`, with what it read and what it said. True when it ran.
 pub fn needs_unit(root: str, dir: str, files: str = "", no_calls: bool = false) -> bool
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
-    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let out = std.path.join(dir, "cross/needs")
     std.sys.Fs.make_dir_all(out)?
     let names = needs_inputs(dir)?

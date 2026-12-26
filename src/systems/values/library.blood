@@ -43,7 +43,7 @@ pub struct AwsRules {
     pub side: Map<str, str>,
 }
 struct Flat { texts: Map<str, str>, lists: Map<str, Vec<str>> }
-fn lib_flat(c: std.json.Cursor) -> Flat needs { grafel.db.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+fn lib_flat(c: std.json.Cursor) -> Flat needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let out = Flat { texts: [], lists: [] }
     if c.kind()? != std.json.Kind.Object { return out }
     let at = c
@@ -74,8 +74,8 @@ fn lib_flat(c: std.json.Cursor) -> Flat needs { grafel.db.DbFlat, std.sys.Fs } f
     }
     out
 }
-fn lib_text(f: Flat, k: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } { f.texts.get_cloned(k) ?? "" }
-fn lib_rows(c: std.json.Cursor) -> Vec<Flat> needs { grafel.db.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+fn lib_text(f: Flat, k: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } { f.texts.get_cloned(k) ?? "" }
+fn lib_rows(c: std.json.Cursor) -> Vec<Flat> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let out: Vec<Flat> = []
     if c.kind()? != std.json.Kind.Array { return out }
     let at = c
@@ -87,7 +87,7 @@ fn lib_rows(c: std.json.Cursor) -> Vec<Flat> needs { grafel.db.DbFlat, std.sys.F
     }
     out
 }
-fn lib_lower(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_lower(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out = std.bytes.Bytes.new()
     for i in 0..s.len() {
         let c = s.byte(i)
@@ -95,7 +95,7 @@ fn lib_lower(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     out.into_str_lossy()
 }
-fn lib_load_http(text: [u8]) -> HttpRules needs { grafel.db.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+fn lib_load_http(text: [u8]) -> HttpRules needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let r = HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] }
     let top = std.json.Cursor.new(text)
     let .Some(doc) = top.next_doc()? else { return r }
@@ -131,7 +131,7 @@ fn lib_load_http(text: [u8]) -> HttpRules needs { grafel.db.DbFlat, std.sys.Fs }
     }
     r
 }
-fn lib_load_aws(text: [u8]) -> AwsRules needs { grafel.db.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+fn lib_load_aws(text: [u8]) -> AwsRules needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let r = AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] }
     let top = std.json.Cursor.new(text)
     let .Some(doc) = top.next_doc()? else { return r }
@@ -187,14 +187,14 @@ fn lib_load_aws(text: [u8]) -> AwsRules needs { grafel.db.DbFlat, std.sys.Fs } f
     }
     r
 }
-pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
+pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     try { lib_load_http(bytes.view_of())? } catch {
         std.json.Bad { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] },
         std.Malformed { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] },
     }
 }
-pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
+pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     try { lib_load_aws(bytes.view_of())? } catch {
         std.json.Bad { .. } => AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] },
@@ -204,14 +204,14 @@ pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, grafel.db.DbFlat } fa
 pub fn no_aws() -> AwsRules {
     AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] }
 }
-fn lib_kind(r: HttpRules, i: u64) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_kind(r: HttpRules, i: u64) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if i < r.kinds.len() { r.kinds[i].clone() } else { "" }
 }
-fn lib_is_verb(r: HttpRules, s: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } { r.verbs.contains(s.clone()) }
-fn lib_is_form_verb(r: HttpRules, s: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_is_verb(r: HttpRules, s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } { r.verbs.contains(s.clone()) }
+fn lib_is_form_verb(r: HttpRules, s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     lib_is_verb(r, s.clone()) || s == "postForm" || s == "putForm" || s == "patchForm"
 }
-fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for k in m.imports.keys_view() {
         let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
         for g in aws.gates {
@@ -220,42 +220,42 @@ fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool needs { grafel.db.DbFlat
     }
     false
 }
-fn lib_is_imported_module(m: FileModel, mod: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_is_imported_module(m: FileModel, mod: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for k in m.imports.keys_view() {
         let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
         if modn == mod { return true }
     }
     false
 }
-fn lib_kids_path(vs: Values, v: u32) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_kids_path(vs: Values, v: u32) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<str> = []
     for j in 0..val_len(vs, v) {
         out.push(text_at(vs, val_child(vs, v, j)))
     }
     out
 }
-fn lib_path_eq(p: [str], a: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_path_eq(p: [str], a: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     p.len() == 1 && p[0] == a
 }
-fn lib_tag_kind(vs: Values, v: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_tag_kind(vs: Values, v: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if val_kind(vs, v) != K_INST { return "" }
     let tag = val_child(vs, v, 0)
     if val_kind(vs, tag) == K_EXT { return text_at(vs, val_a(vs, tag)) }
     ""
 }
 fn lib_ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    n: u32, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     ev(mut st, ix, mut ld, tails, n, fsi, fi, 0)
 }
 fn lib_args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { grafel.db.DbFlat, std.sys.Fs } {
+    n: u32, fsi: u32, fi: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     args(mut st, ix, mut ld, tails, n, fsi, fi, 0)
 }
 fn aws_in_gate(s: str, aws: AwsRules) -> bool {
     for g in aws.gates { if s.contains(g.clone()) { return true } }
     false
 }
-fn aws_import_client(ix: Index, mut ld: Loaded, fsi: u32, name: str, aws: AwsRules) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn aws_import_client(ix: Index, mut ld: Loaded, fsi: u32, name: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if aws_in_gate(name.clone(), aws.clone()) { return true }
     need(mut ld, ix, fsi)
     let keys: Vec<str> = [name.clone()]
@@ -270,7 +270,7 @@ fn aws_import_client(ix: Index, mut ld: Loaded, fsi: u32, name: str, aws: AwsRul
     }
     false
 }
-fn aws_mentions(ix: Index, mut ld: Loaded, fsi: u32, node: u32, aws: AwsRules) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn aws_mentions(ix: Index, mut ld: Loaded, fsi: u32, node: u32, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return false }
     need(mut ld, ix, fsi)
     let t = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
@@ -285,7 +285,7 @@ fn aws_mentions(ix: Index, mut ld: Loaded, fsi: u32, node: u32, aws: AwsRules) -
     for c in ks { if c != NO_KID && aws_mentions(ix, mut ld, fsi, c, aws) { return true } }
     false
 }
-fn aws_local_or_field(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, aws: AwsRules) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn aws_local_or_field(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let cls = enclosing_cls(ix, mut ld, fsi, fi)
     if cls != NONE {
         need(mut ld, ix, fsi)
@@ -310,7 +310,7 @@ fn aws_local_or_field(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, a
     }
     false
 }
-fn aws_receiver_is_client(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn aws_receiver_is_client(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return false }
     need(mut ld, ix, fsi)
     let t = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
@@ -341,7 +341,7 @@ fn aws_receiver_is_client(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, f
     if ks.len() == 1 && ks[0] != NO_KID { return aws_receiver_is_client(ix, mut ld, aws, ks[0], fsi, fi) }
     false
 }
-fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32, mut seen: Map<(u32, str), bool>) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32, mut seen: Map<(u32, str), bool>) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return false }
     need(mut ld, ix, fsi)
     let t = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
@@ -372,20 +372,20 @@ fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32,
     for c in ks { if c != NO_KID && aws_input_node(ix, mut ld, aws, c, fsi, fi, mut seen) { return true } }
     false
 }
-fn aws_go_call_input(ix: Index, mut ld: Loaded, aws: AwsRules, n: u32, fsi: u32, fi: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn aws_go_call_input(ix: Index, mut ld: Loaded, aws: AwsRules, n: u32, fsi: u32, fi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let ks = tree_kids(at(mut ld, ix, fsi).tree, n)
     let seen: Map<(u32, str), bool> = []
     for i in 1..ks.len() { if ks[i] != NO_KID && aws_input_node(ix, mut ld, aws, ks[i], fsi, fi, mut seen) { return true } }
     false
 }
-fn lib_member(mut st: Eval, v: u32, name: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { member(mut st.vs, v, name) }
-fn lib_co(mut st: Eval, a: u32, b: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { co(mut st.vs, a, b) }
-fn lib_undef(mut st: Eval) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { undef(mut st.vs) }
-fn lib_s(mut st: Eval, t: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { s(mut st.vs, t.clone()) }
-fn lib_u(mut st: Eval, t: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { u(mut st.vs, t.clone()) }
-fn lib_obj_empty(mut st: Eval) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { obj(mut st.vs, []) }
+fn lib_member(mut st: Eval, v: u32, name: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } { member(mut st.vs, v, name) }
+fn lib_co(mut st: Eval, a: u32, b: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } { co(mut st.vs, a, b) }
+fn lib_undef(mut st: Eval) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } { undef(mut st.vs) }
+fn lib_s(mut st: Eval, t: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } { s(mut st.vs, t.clone()) }
+fn lib_u(mut st: Eval, t: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } { u(mut st.vs, t.clone()) }
+fn lib_obj_empty(mut st: Eval) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } { obj(mut st.vs, []) }
 fn lib_verbval(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    node: u32, fsi: u32, fi: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    node: u32, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return lib_u(mut st, "verb") }
     match dotted(at(mut ld, ix, fsi).tree, node) {
         .Some(d) => {
@@ -400,7 +400,7 @@ fn lib_verbval(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     }
     lib_ev(mut st, ix, mut ld, tails, node, fsi, fi)
 }
-fn lib_join(mut st: Eval, base: u32, url: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_join(mut st: Eval, base: u32, url: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if base == lib_undef(mut st) { return url }
     if val_kind(st.vs, url) == K_S {
         let u = text_at(st.vs, val_a(st.vs, url))
@@ -408,7 +408,7 @@ fn lib_join(mut st: Eval, base: u32, url: u32) -> u32 needs { grafel.db.DbFlat, 
     }
     cat(mut st.vs, [pre(mut st.vs, base), url])
 }
-fn lib_axios(mut st: Eval, cfg: u32, url: Option<u32>, verb: Option<u32>, inst_body: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_axios(mut st: Eval, cfg: u32, url: Option<u32>, verb: Option<u32>, inst_body: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<LRow> = []
     for c in splits(mut st.vs, cfg) {
         let u = match url {
@@ -430,7 +430,7 @@ fn lib_axios(mut st: Eval, cfg: u32, url: Option<u32>, verb: Option<u32>, inst_b
     out
 }
 fn lib_axiosm(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, meth: str, inst_body: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+    n: u32, fsi: u32, fi: u32, meth: str, inst_body: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
     if pos.len() == 0 { return [] }
     let verb_s = upper_ascii(meth.replace("Form", ""))
@@ -439,7 +439,7 @@ fn lib_axiosm(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     let cfg = if ci < pos.len() { pos[ci] } else { lib_obj_empty(mut st) }
     lib_axios(mut st, cfg, .Some(pos[0]), .Some(verb), inst_body)
 }
-fn lib_kw_get(kw: [(str, u32)], name: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_kw_get(kw: [(str, u32)], name: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let found: Option<u32> = .None
     for e in kw {
         if e.0 == name { found = .Some(e.1) }
@@ -447,7 +447,7 @@ fn lib_kw_get(kw: [(str, u32)], name: str) -> Option<u32> needs { grafel.db.DbFl
     found
 }
 fn lib_requests(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    hr: HttpRules, n: u32, fsi: u32, fi: u32, meth: str, base: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+    hr: HttpRules, n: u32, fsi: u32, fi: u32, meth: str, base: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let (pos, kw) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
     if lib_is_verb(hr, meth.clone()) {
         let u: Option<u32> = match lib_kw_get(kw, "url") {
@@ -476,7 +476,7 @@ fn lib_requests(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     []
 }
 fn lib_gohttp(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, meth: str) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+    n: u32, fsi: u32, fi: u32, meth: str) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
     if (meth == "Get" || meth == "Head" || meth == "Post" || meth == "PostForm") && pos.len() > 0 {
         let v = if meth == "PostForm" { "POST" } else { upper_ascii(meth.clone()) }
@@ -490,7 +490,7 @@ fn lib_gohttp(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     }
     []
 }
-fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let t = val_kind(st.vs, v)
     let lk = lib_lower(key.clone())
     let wk = "with$lk"
@@ -522,7 +522,7 @@ fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 needs { grafel.db.DbFlat, 
     }
     undef(mut st.vs)
 }
-fn lib_deep(mut st: Eval, o: u32, key: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_deep(mut st: Eval, o: u32, key: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 3 || val_kind(st.vs, o) != K_O { return undef(mut st.vs) }
     let lk = lib_lower(key.clone())
     let nent = val_len(st.vs, o) / 2
@@ -535,13 +535,13 @@ fn lib_deep(mut st: Eval, o: u32, key: str, d: u32) -> u32 needs { grafel.db.DbF
     }
     undef(mut st.vs)
 }
-fn lib_find_op(aws: AwsRules, key: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_find_op(aws: AwsRules, key: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     match aws.op_at.get_cloned(lib_lower(key.clone())) {
         .Some(i) => .Some(i),
         .None => .None,
     }
 }
-fn lib_ast_pairs(ix: Index, mut ld: Loaded, fsi: u32, root: u32, key: str) -> Vec<(u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_ast_pairs(ix: Index, mut ld: Loaded, fsi: u32, root: u32, key: str) -> Vec<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<(u32, u32)> = []
     if root == NO_KID { return out }
     let want = lib_lower(key)
@@ -562,12 +562,12 @@ fn lib_ast_pairs(ix: Index, mut ld: Loaded, fsi: u32, root: u32, key: str) -> Ve
     }
     out
 }
-fn lib_fn_root(ix: Index, mut ld: Loaded, fsi: u32, fi: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_fn_root(ix: Index, mut ld: Loaded, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
     let n = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].node
     if n == NO_KID { 0 } else { n }
 }
-fn lib_ast_deep_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: str) -> Vec<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_ast_deep_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: str) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let ps = lib_ast_pairs(ix, mut ld, fsi, n, key.clone())
     if ps.len() > 0 {
         let out: Vec<u32> = []
@@ -580,7 +580,7 @@ fn lib_ast_deep_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key:
     for p in ps2 { out.push(p.0) }
     out
 }
-fn lib_ast_key_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: str) -> Vec<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_ast_key_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: str) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<u32> = []
     let ps = lib_ast_pairs(ix, mut ld, fsi, n, key)
     for p in ps {
@@ -623,7 +623,7 @@ fn lib_ast_key_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: 
     }
     out
 }
-fn lib_go_input_line(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, kids: [u32], opname: str, fallback: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_go_input_line(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, kids: [u32], opname: str, fallback: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
     let t = at(mut ld, ix, fsi).tree
     for i in 0..kids.len() {
@@ -648,11 +648,11 @@ fn lib_go_input_line(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, kids: [u32], 
     }
     fallback
 }
-fn lib_all_pairs(ix: Index, mut ld: Loaded, fsi: u32, root: u32, key: str) -> Vec<(u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lib_all_pairs(ix: Index, mut ld: Loaded, fsi: u32, root: u32, key: str) -> Vec<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     return lib_ast_pairs(ix, mut ld, fsi, root, key)
 }
 fn lib_text_of_node(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    node: u32, fsi: u32, fi: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+    node: u32, fsi: u32, fi: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return "".clone() }
     let v = lib_ev(mut st, ix, mut ld, tails, node, fsi, fi)
     if val_kind(st.vs, v) == K_S { return text_at(st.vs, val_a(st.vs, v)) }
@@ -666,7 +666,7 @@ fn lib_text_of_node(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, st
     "".clone()
 }
 pub fn lib_aws_event(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, service: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+    n: u32, fsi: u32, fi: u32, service: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let parts: Vec<str> = []
     if service == "events" {
         let srcs = lib_all_pairs(ix, mut ld, fsi, n, "Source".clone())
@@ -704,7 +704,7 @@ pub fn lib_aws_event(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, s
     "".clone()
 }
 pub fn lib_aws_annot(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, a: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+    aws: AwsRules, a: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<LRow> = []
     let aname = tree_name(at(mut ld, ix, fsi).tree, a)
     let service = ""
@@ -738,7 +738,7 @@ pub fn lib_aws_annot(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, s
     out
 }
 fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
@@ -796,7 +796,7 @@ fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
     []
 }
 fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let norm0 = lib_lower(name.replace("_", ""))
     let lang = at(mut ld, ix, fsi).lang.clone()
@@ -1038,7 +1038,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     out
 }
 fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+    hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let c: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let verb: Option<u32> = .None
@@ -1082,7 +1082,7 @@ fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     empty
 }
 pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+    aws: AwsRules, hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }

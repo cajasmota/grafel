@@ -3,16 +3,16 @@ Package {
     name: "grafel"
     src: "src"
     entry: "grafel.main"
-    deps: [Dep { name: "bloody_mcp", source: .Path { path: "libs/bloody-mcp" } }]
+    deps: [
+        Dep { name: "bloody_mcp", source: .Path { path: "libs/bloody-mcp" } },
+        Dep { name: "bloody_sqlite", source: .Path { path: "libs/bloody-sqlite" }, allow_ffi: true },
+    ]
     ffi: Ffi {
-        symbols: ["tsf_*", "db_*", "grafel_*"]
+        symbols: ["tsf_*", "grafel_*"]
         common: Link {
-            c_sources: ["src/c/ts_flat.c", "src/c/db_flat.c", "src/c/db_rank.c", "vendor/core/src/lib.c"]
+            c_sources: ["src/c/ts_flat.c", "src/c/db_rank.c", "vendor/core/src/lib.c"]
             include_dirs: ["vendor/core/include", "vendor/core/src"]
             c_flags: ["-O3", "-w"]
-            // Made once by tools/build-libs.sh: SQLite takes 11 s to compile.
-            libs: ["grafelsqlite"]
-            lib_dirs: ["vendor/built"]
         }
         windows: Link {
             include_dirs: ["vendor/core/include", "vendor/core/src",
@@ -20,7 +20,7 @@ Package {
                 "dist/.windows/winsdk/sdk/include/ucrt",
                 "dist/.windows/winsdk/sdk/include/shared",
                 "dist/.windows/winsdk/sdk/include/um"]
-            libs: ["grafelsqlite"]
+            libs: ["bloodysqlite"]
             lib_dirs: ["dist/.windows/lib"]
         }
     }

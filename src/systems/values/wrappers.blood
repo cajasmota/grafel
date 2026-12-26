@@ -42,32 +42,32 @@ fn intern(mut e: Engine, s: str) -> u32 {
     e.str_at.insert(s.clone(), id)
     id
 }
-pub fn new_engine() -> Engine needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn new_engine() -> Engine needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     Engine {
         st: new_eval(), summary: [], queue: [], qhead: 0, queued: [], facts: [], lost: [], lost_order: [],
         lostseen: [], applied: [], sitecache: [], strs: [], str_at: [], side: [], test_dirs: [],
     }
 }
-fn gid_of(mut ld: Loaded, ix: Index, si: u32, fi: u32) -> i64 needs { grafel.db.DbFlat, std.sys.Fs } {
+fn gid_of(mut ld: Loaded, ix: Index, si: u32, fi: u32) -> i64 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     match at(mut ld, ix, si).fns[fi.to_u64()].gid {
         .Some(g) => g,
         .None => -1,
     }
 }
-fn lost_inc(mut e: Engine, reason: str) needs { grafel.db.DbFlat, std.sys.Fs } {
+fn lost_inc(mut e: Engine, reason: str) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if !e.lost.modify(reason.clone(), { v => v += 1 }) {
         e.lost.insert(reason.clone(), 1)
         e.lost_order.push(reason.clone())
     }
 }
-fn note_lost(mut e: Engine, reason: str, si: u32, fi: u32, origin: i64) needs { grafel.db.DbFlat, std.sys.Fs } {
+fn note_lost(mut e: Engine, reason: str, si: u32, fi: u32, origin: i64) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let k = (si, fi, reason.clone(), origin)
     if !e.lostseen.contains(k.clone()) {
         e.lostseen.insert(k, true)
         lost_inc(mut e, reason)
     }
 }
-fn node_info(ix: Index, gid: i64) -> Option<(str, u32)> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+fn node_info(ix: Index, gid: i64) -> Option<(str, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let s = ix.db.prepare("select name,line from node where id=?1")?
     defer s.finalize()?
     s.bind_i64(1, gid)?
@@ -78,7 +78,7 @@ fn node_info(ix: Index, gid: i64) -> Option<(str, u32)> needs { grafel.db.DbFlat
     }
     .None
 }
-fn where_of(ix: Index, mut ld: Loaded, si: u32, fi: u32) -> (str, str, u32) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+fn where_of(ix: Index, mut ld: Loaded, si: u32, fi: u32) -> (str, str, u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let a = fi
     loop {
         let par = at(mut ld, ix, si).fns[a.to_u64()].parent
@@ -112,7 +112,7 @@ fn where_of(ix: Index, mut ld: Loaded, si: u32, fi: u32) -> (str, str, u32) need
     }
     (path, fname, out_line)
 }
-fn close_val(mut e: Engine, v: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+fn close_val(mut e: Engine, v: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let t = val_kind(e.st.vs, v)
     if t == K_CO {
         let a = close_val(mut e, val_child(e.st.vs, v, 0))
@@ -138,7 +138,7 @@ fn close_val(mut e: Engine, v: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs 
     }
     v
 }
-fn why_vs(vs: Values, v: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn why_vs(vs: Values, v: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let rs: Vec<str> = []
     let stack: Vec<u32> = [v]
     while stack.len() > 0 {
@@ -162,7 +162,7 @@ fn why_vs(vs: Values, v: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     rs.sort_by { a, b => a.clone().cmp(b) }
     "address unknown: ${std.text.join(rs, ", ")}"
 }
-fn side_code(e: Engine, path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+fn side_code(e: Engine, path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let parts = path.split("/")
     let base = parts[parts.len() - 1].clone()
     if path.ends_with("_test.go") || base.contains(".test.") || base.contains(".spec.") || base.starts_with("test_") { return "test".clone() }
@@ -188,7 +188,7 @@ fn base_of(toks: [Tok]) -> str {
     std.text.join(out, "")
 }
 fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32)
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let verb = close_val(mut e, row.verb)
     let addr = close_val(mut e, row.addr)
     let verbs: Vec<(str, Map<u64, u8>)> = []
@@ -307,15 +307,15 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
         }
     }
 }
-fn value_has_letter(vs: Values, v: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } { false }
-fn has_letter_text(s: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn value_has_letter(vs: Values, v: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } { false }
+fn has_letter_text(s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for i in 0..s.len() {
         let b = s.byte(i)
         if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') { return true }
     }
     false
 }
-fn expand_has_letter(mut e: Engine, v: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn expand_has_letter(mut e: Engine, v: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let exps = expand(mut e.st.vs, v)
     for toks in exps {
         for t in toks {
@@ -324,7 +324,7 @@ fn expand_has_letter(mut e: Engine, v: u32) -> bool needs { grafel.db.DbFlat, st
     }
     false
 }
-fn verb_open(vs: Values, v: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn verb_open(vs: Values, v: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let k = val_kind(vs, v)
     if k == K_P || k == K_THIS { return true }
     if k == K_ALT {
@@ -334,7 +334,7 @@ fn verb_open(vs: Values, v: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } 
     }
     false
 }
-fn known_parts(mut e: Engine, v: u32) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } {
+fn known_parts(mut e: Engine, v: u32) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<str> = []
     let exps = expand(mut e.st.vs, v)
     for toks in exps {
@@ -344,7 +344,7 @@ fn known_parts(mut e: Engine, v: u32) -> Vec<str> needs { grafel.db.DbFlat, std.
     out
 }
 fn refs(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) needs { grafel.db.DbFlat, std.sys.Fs } {
+    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return (false, NO_KID) }
     let cv = callee(mut e.st, ix, mut ld, tails, n, fsi, fi, 0)
     let ck = val_kind(e.st.vs, cv)
@@ -369,7 +369,7 @@ fn refs(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
     }
     (false, NO_KID)
 }
-fn graph_callers(ix: Index, gid: i64) -> Vec<(i64, i64, i64)> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+fn graph_callers(ix: Index, gid: i64) -> Vec<(i64, i64, i64)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<(i64, i64, i64)> = []
     let s = ix.db.prepare("select src,line,kind from link where dst=?1 and kind in (1,10)")?
     defer s.finalize()?
@@ -379,7 +379,7 @@ fn graph_callers(ix: Index, gid: i64) -> Vec<(i64, i64, i64)> needs { grafel.db.
     }
     out
 }
-fn node_row(ix: Index, g: i64) -> Option<(Option<i64>, Option<i64>)> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+fn node_row(ix: Index, g: i64) -> Option<(Option<i64>, Option<i64>)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let s = ix.db.prepare("select file,owner from node where id=?1")?
     defer s.finalize()?
     s.bind_i64(1, g)?
@@ -388,7 +388,7 @@ fn node_row(ix: Index, g: i64) -> Option<(Option<i64>, Option<i64>)> needs { gra
     let owner: Option<i64> = if s.column_is_null(1) { .None } else { .Some(s.column_i64(1)) }
     .Some((file, owner))
 }
-fn node_file_si(ix: Index, node_map: Map<i64, u32>, gid: i64) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+fn node_file_si(ix: Index, node_map: Map<i64, u32>, gid: i64) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let g = gid
     for _ in 0..12 {
         if node_map.contains(g) { return .Some(node_map.get_cloned(g) ?? 0) }
@@ -410,7 +410,7 @@ fn node_file_si(ix: Index, node_map: Map<i64, u32>, gid: i64) -> Option<u32> nee
 }
 fn sites_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32)
-    -> Vec<Site> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    -> Vec<Site> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let gk = (gsi, gfi)
     if e.sitecache.contains(gk.clone()) { return e.sitecache.get_cloned(gk) ?? [] }
     e.sitecache.insert(gk.clone(), [])
@@ -420,7 +420,7 @@ fn sites_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
 }
 fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32)
-    -> Vec<Site> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    -> Vec<Site> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<Site> = []
     let seen: Map<(u32, u32, u32), bool> = []
     let gpath = at(mut ld, ix, gsi).path.clone()
@@ -531,7 +531,7 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     out
 }
 fn passed_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+    rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<(u32, u32, u32, u32)> = []
     let name = at(mut ld, ix, gsi).fns[gfi.to_u64()].name.clone()
     if name == "" { return out }
@@ -574,12 +574,12 @@ fn passed_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     out
 }
 fn bind_at(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    p: u32, gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, inst: u32) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+    p: u32, gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, inst: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     bind_one(mut e.st, ix, mut ld, tails, p, gsi, gfi, pos, kw, fsi, ffi, inst)
 }
 fn all_text(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32, ps: Vec<u32>, sites: Vec<Site>,
-    mut seen: Map<(u32, u32), bool>, d: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    mut seen: Map<(u32, u32), bool>, d: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     if sites.len() == 0 { return false }
     let lim: u64 = if sites.len() < 40 { sites.len() } else { 40 }
     for si_i in 0..lim {
@@ -614,7 +614,7 @@ fn all_text(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
 }
 fn is_wrapper_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, row: Row, si: u32, fi: u32, sites: Vec<Site>)
-    -> bool needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let ap = places(mut e.st.vs, row.addr)
     let vp = places(mut e.st.vs, row.verb)
     if ap.len() == 0 && vp.len() == 0 { return false }
@@ -637,7 +637,7 @@ fn is_wrapper_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
 }
 fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, row: Row, si: u32, fi: u32)
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let rw = row.clone()
     let wsi = si
     let wfi = fi
@@ -698,7 +698,7 @@ fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     }
 }
 fn scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, hr: HttpRules, si: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    aws: AwsRules, hr: HttpRules, si: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let nf = at(mut ld, ix, si).fns.len()
     for fi in 0..nf {
         let calls = at(mut ld, ix, si).fns[fi].calls.clone()
@@ -725,7 +725,7 @@ fn scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
     }
     true
 }
-fn carriers(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, si: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn carriers(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, si: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, si)
     let keys: Vec<str> = []
     for k in ld.ms[ld.slot[si.to_u64()].to_u64()].fns[0].locals.keys_view() { keys.push(k.clone()) }
@@ -769,7 +769,7 @@ fn carriers(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
 }
 fn apply_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     gsi: u32, gfi: u32, row: Row, Fsi: u32, Ffi: u32, pos: Vec<u32>, kw: Vec<(str, u32)>,
-    inst: u32, depth: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    inst: u32, depth: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let verb = binder_apply(mut e.st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.verb)
     let addr = binder_apply(mut e.st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.addr)
     let nr = Row { gives: row.gives.clone(), verb: verb, addr: addr, depth: depth, origin: row.origin, lib: row.lib.clone(),
@@ -777,7 +777,7 @@ fn apply_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     add_row(mut e, ix, mut ld, tails, [], nr, Fsi, Ffi)?
     true
 }
-fn ancestors_has(mut ld: Loaded, ix: Index, si: u32, hfi: u32, start: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+fn ancestors_has(mut ld: Loaded, ix: Index, si: u32, hfi: u32, start: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let a = start
     loop {
         if a == hfi { return true }
@@ -788,7 +788,7 @@ fn ancestors_has(mut ld: Loaded, ix: Index, si: u32, hfi: u32, start: u32) -> bo
 }
 pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, hr: HttpRules, rev: Map<u32, Vec<u32>>, seed: Vec<u32>)
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     e.side = aws.side.clone()
     e.test_dirs = ix.test_dirs.clone()
     let todo: Vec<u32> = []
@@ -899,7 +899,7 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
     }
 }
 /// The facts after a run, sorted as run.py sorts them.
-pub fn print_engine(e: Engine) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn print_engine(e: Engine) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let keys: Vec<FactKey> = []
     for k in e.facts.keys_view() { keys.push(k.clone()) }
     keys.sort_by { a, b =>
@@ -931,7 +931,7 @@ pub fn print_engine(e: Engine) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let body = std.text.join(lines, "\n")
     "$body\n"
 }
-pub fn lost_lines(e: Engine) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+pub fn lost_lines(e: Engine) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let items: Vec<(str, u32, u32)> = []
     let i: u32 = 0
     for k in e.lost_order {

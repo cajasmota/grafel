@@ -811,7 +811,7 @@ them (the edit sets them again for each shared node of the plans).
 **Shared nodes and languages that are not planned**. A language whose lean.facts and syntax.facts the record holds is not planned. When a planned language gives a shared node that a skipped one uses too, the one that comes first in the order of the languages gives the values. Only when a planned language that came first does not give it any more is the edit started again, once, with every language planned (`grafel: graph.db: every language planned: ...`). It is no reason for a whole write.
 
 **Damage and the stamp.** A damaged graph.db must never answer, and the next index must write it
-whole. Three rules, all in `src/store/db_graph.blood` (`question_check`, `old_damage`, `release`) and `src/store/db.blood` (`Db.finish`):
+whole. Three rules, all in `src/store/db_graph.blood` (`question_check`, `old_damage`, `release`) and `libs/bloody-sqlite/db.blood` (`Db.finish`):
 - **Is this file the one we wrote?** `graph.db.record` holds the stamp of graph.db, written right after the rename. A question
   (`grafel search`, `grafel search-batch`) and an edit compare that stamp with the file's now (`grafel.facts.db_stamp_recorded`, one `stat`, no
   racy window: a change after the record shows in the stamp). The same stamp: no check at all. Another stamp, or no record: then

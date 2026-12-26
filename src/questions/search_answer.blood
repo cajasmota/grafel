@@ -39,11 +39,11 @@ struct RelGroup {
     entries: Vec<RelEntry>,
 }
 
-priv fn sa_nz(s: grafel.db.Stmt, c: u32) -> i64 needs { grafel.db.DbFlat } {
+priv fn sa_nz(s: bloody.sqlite.Stmt, c: u32) -> i64 needs { bloody.sqlite.DbFlat } {
     if s.column_is_null(c) { 0 } else { s.column_i64(c) }
 }
 
-priv fn sa_node(db: grafel.db.Db, mut st: SAState, id: i64) -> SNode needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_node(db: bloody.sqlite.Db, mut st: SAState, id: i64) -> SNode needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.nodes.get_cloned(id) is .Some(n) { return n }
     let q = db.prepare("select n.kind, n.form, n.owner, n.file, n.line, n.ord, n.name, coalesce(f.path, '') from node n left join file f on f.node = coalesce(n.file, n.id) where n.id = ?1")?
     defer q.finalize()?
@@ -146,8 +146,8 @@ priv fn sa_wants_test(tokens: [str]) -> bool {
 }
 
 /// The candidates: exact names of question words written as names first (at most three), then nodes of the best files.
-priv fn sa_candidates(db: grafel.db.Db, mut st: SAState, s: grafel.search.DbSearcher, query: str, tokens: [str]) -> Vec<i64>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_candidates(db: bloody.sqlite.Db, mut st: SAState, s: grafel.search.DbSearcher, query: str, tokens: [str]) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let wants = sa_wants_test(tokens)
     let all: Vec<i64> = []
     let seen: Set<i64> = Set.new()
@@ -215,8 +215,8 @@ priv fn sa_rel_add(mut groups: Map<str, Vec<RelEntry>>, mut seen: Set<str>, e: R
 }
 
 /// The relations of one node: links across systems first, then callers and callees in project code, in flow/impact words.
-priv fn sa_relations(db: grafel.db.Db, mut st: SAState, id: i64, wants_test: bool) -> Vec<RelGroup>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_relations(db: bloody.sqlite.Db, mut st: SAState, id: i64, wants_test: bool) -> Vec<RelGroup>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let me = sa_node(db, mut st, id)?
     let groups: Map<str, Vec<RelEntry>> = []
     let seen: Set<str> = Set.new()
@@ -304,8 +304,8 @@ priv fn sa_relations(db: grafel.db.Db, mut st: SAState, id: i64, wants_test: boo
     out
 }
 
-priv fn sa_relation_lines(db: grafel.db.Db, mut st: SAState, id: i64, limit: u64, wants_test: bool) -> Vec<str>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_relation_lines(db: bloody.sqlite.Db, mut st: SAState, id: i64, limit: u64, wants_test: bool) -> Vec<str>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let groups = sa_relations(db, mut st, id, wants_test)?
     let out: Vec<str> = []
     if groups.len() <= limit {
@@ -333,8 +333,8 @@ priv fn sa_group_line(g: RelGroup) -> str {
     }
 }
 
-priv fn sa_entity_lines(db: grafel.db.Db, mut st: SAState, id: i64, limit: u64, wants_test: bool, single: bool) -> (Vec<str>, str, u8)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_entity_lines(db: bloody.sqlite.Db, mut st: SAState, id: i64, limit: u64, wants_test: bool, single: bool) -> (Vec<str>, str, u8)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let n = sa_node(db, mut st, id)?
     let lines: Vec<str> = ["${n.shown}  ${kind_word(n.kind, n.form)}${sa_place(n.clone())}"]
     let rels = sa_relation_lines(db, mut st, id, limit, wants_test)?
@@ -444,8 +444,8 @@ priv fn sa_sort_cands(cands: Vec<SACand>) -> Vec<SACand> {
     out
 }
 
-priv fn sa_query_ids(db: grafel.db.Db, sql: str, id: i64) -> Vec<i64>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_query_ids(db: bloody.sqlite.Db, sql: str, id: i64) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare(sql)?
     defer s.finalize()?
     s.bind_i64(1, id)?
@@ -460,20 +460,20 @@ priv fn sa_func_ids(fs: Vec<ShowCal>) -> Vec<i64> {
     out
 }
 
-priv fn sa_src_funcs(db: grafel.db.Db, id: i64, kinds: str) -> Vec<i64>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_src_funcs(db: bloody.sqlite.Db, id: i64, kinds: str) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let sql = "select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind in ($kinds) and n.kind = 4 order by n.line, n.ord, n.id"
     sa_query_ids(db, sql, id)?
 }
 
-priv fn sa_dst_funcs(db: grafel.db.Db, id: i64, kinds: str) -> Vec<i64>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_dst_funcs(db: bloody.sqlite.Db, id: i64, kinds: str) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let sql = "select distinct l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind in ($kinds) and n.kind = 4 order by n.line, n.ord, n.id"
     sa_query_ids(db, sql, id)?
 }
 
-priv fn sa_pick_best(db: grafel.db.Db, mut st: SAState, ids: Vec<i64>, terms: [str]) -> i64
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_pick_best(db: bloody.sqlite.Db, mut st: SAState, ids: Vec<i64>, terms: [str]) -> i64
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let best: i64 = 0
     let best_sc: u64 = 0
     let best_path = ""
@@ -502,8 +502,8 @@ priv fn sa_pick_best(db: grafel.db.Db, mut st: SAState, ids: Vec<i64>, terms: [s
     best
 }
 
-priv fn sa_code_candidates(db: grafel.db.Db, mut st: SAState, selected: [i64], terms: [str]) -> Vec<SACand>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_code_candidates(db: bloody.sqlite.Db, mut st: SAState, selected: [i64], terms: [str]) -> Vec<SACand>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<SACand> = []
     let r = 0
     for id in selected {
@@ -543,8 +543,8 @@ priv fn sa_copy_key(e: grafel.db_read.Ent) -> str {
     "${e.name}|${sa_base(e.file.clone())}"
 }
 
-priv fn sa_ensure_hash(db: grafel.db.Db, mut c: ShowCtx, path: str)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_ensure_hash(db: bloody.sqlite.Db, mut c: ShowCtx, path: str)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if path == "" || c.hashes.contains(path.clone()) { return }
     let q = db.prepare("select s.content from searched s join file f on f.id = s.file where f.path = ?1 limit 1")?
     defer q.finalize()?
@@ -573,8 +573,8 @@ priv fn sa_entry_add(mut entries: Vec<SACodeEnt>, mut pos: Map<str, u64>, func: 
     }
 }
 
-priv fn sa_choose_code(db: grafel.db.Db, mut c: ShowCtx, mut st: SAState, cands: Vec<SACand>, terms: [str]) -> Vec<SACodeEnt>
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn sa_choose_code(db: bloody.sqlite.Db, mut c: ShowCtx, mut st: SAState, cands: Vec<SACand>, terms: [str]) -> Vec<SACodeEnt>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let sorted = sa_sort_cands(cands)
     let clean: Vec<SACodeEnt> = []
     let fallback: Vec<SACodeEnt> = []
@@ -643,8 +643,8 @@ priv fn sa_copies_line(copies: Vec<grafel.db_read.Ent>, first: grafel.db_read.En
     "also: ${std.text.join(parts, ", ")}"
 }
 
-priv fn sa_next_line(db: grafel.db.Db, e: grafel.db_read.Ent, shown: Map<i64, bool>) -> str
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_next_line(db: bloody.sqlite.Db, e: grafel.db_read.Ent, shown: Map<i64, bool>) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let cals = show_callees(db, e.id)?
     let parts: Vec<str> = []
     let total: u64 = 0
@@ -658,8 +658,8 @@ priv fn sa_next_line(db: grafel.db.Db, e: grafel.db_read.Ent, shown: Map<i64, bo
     "next: ${std.text.join(parts, ", ")}$tail"
 }
 
-priv fn sa_code_content(db: grafel.db.Db, mut c: ShowCtx, ent: grafel.db_read.Ent, half: u64) -> Vec<str>
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn sa_code_content(db: bloody.sqlite.Db, mut c: ShowCtx, ent: grafel.db_read.Ent, half: u64) -> Vec<str>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let content: Vec<str> = []
     sa_ensure_hash(db, mut c, ent.file.clone())?
     let src = show_get_source(mut c, ent.file.clone())
@@ -682,8 +682,8 @@ priv fn sa_code_content(db: grafel.db.Db, mut c: ShowCtx, ent: grafel.db_read.En
     content
 }
 
-priv fn sa_code_order(db: grafel.db.Db, chosen: [SACodeEnt]) -> Vec<u64>
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn sa_code_order(db: bloody.sqlite.Db, chosen: [SACodeEnt]) -> Vec<u64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let ids: Map<i64, bool> = []
     for ch in chosen { ids.insert(ch.func, true) }
     let callers: Vec<u64> = []
@@ -708,8 +708,8 @@ priv fn sa_code_order(db: grafel.db.Db, chosen: [SACodeEnt]) -> Vec<u64>
     order
 }
 
-priv fn sa_plan_code(db: grafel.db.Db, mut c: ShowCtx, chosen: [SACodeEnt], order: [u64], pool: u64) -> SACodePlan
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn sa_plan_code(db: bloody.sqlite.Db, mut c: ShowCtx, chosen: [SACodeEnt], order: [u64], pool: u64) -> SACodePlan
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let rooms: Vec<u64> = []
     let parts: Vec<SACodePart> = []
     for _ in 0..chosen.len() {
@@ -736,8 +736,8 @@ priv fn sa_plan_code(db: grafel.db.Db, mut c: ShowCtx, chosen: [SACodeEnt], orde
     SACodePlan { rooms, parts }
 }
 
-priv fn sa_code_lines(db: grafel.db.Db, mut c: ShowCtx, chosen: Vec<SACodeEnt>, budget: u64) -> Vec<str>
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+priv fn sa_code_lines(db: bloody.sqlite.Db, mut c: ShowCtx, chosen: Vec<SACodeEnt>, budget: u64) -> Vec<str>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = ["code:".clone()]
     let cap = if budget > 120 { 120 } else { budget }
     let left_lines: u64 = if cap > 1 { cap - 1 } else { 0 }
@@ -777,8 +777,8 @@ priv fn sa_code_lines(db: grafel.db.Db, mut c: ShowCtx, chosen: Vec<SACodeEnt>, 
 
 /// `grafel search WORDS`: a few entities, what connects them, and one or two next questions.
 pub fn search_answer(dir: str, s: grafel.search.DbSearcher, query: str, max: u64, code_budget: u64) -> grafel.answers.Text
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
-    let db = grafel.db.Db.open_read("$dir/graph.db")?
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = bloody.sqlite.Db.open_read("$dir/graph.db")?
     defer db.close()?
     let st = sa_state()
     let tokens = sa_tokens(query)
