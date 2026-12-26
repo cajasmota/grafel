@@ -30,14 +30,16 @@ struct Cur { id: i64, path: str, src: Source, hash: Vec<u8>, sig: i64, nodes: st
     /// The root, the GRAFEL_OPENS file (opens.blood), and the file whose source the nodes' lines are read from (`src_path`:
     /// "" for none). `lines` holds the signature and comment of each line of that file from syntax.text (`has_text` says
     /// whether the file has a text at all); `have_src` says whether `src` is read yet.
-    root: str, opens: str, src_path: str, lines: Map<u64, (Vec<u8>, Vec<u8>)>, has_text: bool, have_src: bool }
+    root: str, opens: str, src_path: str, lines: Map<u64, (Vec<u8>, Vec<u8>)>, has_text: bool, have_src: bool,
+    sig_buf: std.bytes.Bytes, com_buf: std.bytes.Bytes }
 
 fn Cur.empty() -> Cur {
     let none: Vec<u8> = []
     let nohash: Vec<u8> = []
     let no_lines: Map<u64, (Vec<u8>, Vec<u8>)> = []
     Cur { id: 0, path: "", src: source_of(none), hash: nohash, sig: 0, nodes: std.bytes.Bytes.new(), norms: std.bytes.Bytes.new(), values: std.bytes.Bytes.new(),
-        rows: 0, tokens: 0, root: "", opens: "", src_path: "", lines: no_lines, has_text: false, have_src: true }
+        rows: 0, tokens: 0, root: "", opens: "", src_path: "", lines: no_lines, has_text: false, have_src: true,
+        sig_buf: std.bytes.Bytes.new(), com_buf: std.bytes.Bytes.new() }
 }
 
 /// Every file, in the order of its path, with each of its nodes that is searched (line above 0, and not `cross`'s: those are
@@ -68,8 +70,12 @@ fn shown_name(types: Map<u64, (u64, str)>, kind: i64, owner: u64, name: str) -> 
 
 /// A type's shown name: its owner's, when that is a type too, then its own.
 fn type_shown(types: Map<u64, (u64, str)>, id: u64) -> str {
-    match types.get_cloned(id) {
-        .Some((owner, name)) => if owner != 0 && types.contains(owner) { "${type_shown(types, owner)}.$name" } else { name },
+    match types.get_view(id) {
+        .Some(t) => {
+            let owner = t.0
+            let name = t.1
+            if owner != 0 && types.contains(owner) { "${type_shown(types, owner)}.$name" } else { name.clone() }
+        }
         .None => "",
     }
 }
@@ -322,31 +328,34 @@ priv fn write_rows(db: grafel.db.Db, root: str, dir: str, pk: Option<Pack>, blin
     let blobs = text_blobs(db, dir)?
     let keep: Set<i64> = Set.new()
     let decs: Vec<Dec> = []
-    // Pass one.
     let files = db.prepare(sql_files())?
     defer files.finalize()?
-    let cur_id: i64 = -1
-    let cur_path = ""
-    let cur_node: i64 = 0
-    let sig = SIG_BASIS
-    let cur_ids = std.bytes.Bytes.new()
-    while files.step()? {
-        let fid = files.column_i64(0)
-        if fid != cur_id {
-            if cur_id >= 0 { decide(mut decs, mut keep, stored, hashes, cur_id, cur_path.clone(), cur_node, sig_out(sig), cur_ids.view_of()) }
-            cur_id = fid
-            cur_path = files.column_text(1)?
-            cur_node = files.column_i64(2)
-            sig = SIG_BASIS
-            cur_ids.clear()
+    // Pass one: only when the last run's rows can be kept. A whole write writes every file anyway, and takes its
+    // digest while it writes.
+    if usable {
+        let cur_id: i64 = -1
+        let cur_path = ""
+        let cur_node: i64 = 0
+        let sig = SIG_BASIS
+        let cur_ids = std.bytes.Bytes.new()
+        while files.step()? {
+            let fid = files.column_i64(0)
+            if fid != cur_id {
+                if cur_id >= 0 { decide(mut decs, mut keep, stored, hashes, cur_id, cur_path.clone(), cur_node, sig_out(sig), cur_ids.view_of()) }
+                cur_id = fid
+                cur_path = files.column_text(1)?
+                cur_node = files.column_i64(2)
+                sig = SIG_BASIS
+                cur_ids.clear()
+            }
+            if !files.column_is_null(3) {
+                let shown = shown_name(types, files.column_i64(6), files.column_i64(7).to_u64(), files.column_text(4)?)
+                sig = node_sig(sig, shown, files.column_i64(5))
+                cur_ids.push_u32_le(files.column_i64(3).to_u32())
+            }
         }
-        if !files.column_is_null(3) {
-            let shown = shown_name(types, files.column_i64(6), files.column_i64(7).to_u64(), files.column_text(4)?)
-            sig = node_sig(sig, shown, files.column_i64(5))
-            cur_ids.push_u32_le(files.column_i64(3).to_u32())
-        }
+        if cur_id >= 0 { decide(mut decs, mut keep, stored, hashes, cur_id, cur_path.clone(), cur_node, sig_out(sig), cur_ids.view_of()) }
     }
-    if cur_id >= 0 { decide(mut decs, mut keep, stored, hashes, cur_id, cur_path.clone(), cur_node, sig_out(sig), cur_ids.view_of()) }
     // Pass two: the rows of every group that is written again.
     let dw = db.prepare("delete from word where rowid = ?1")?
     defer dw.finalize()?
@@ -376,20 +385,60 @@ priv fn write_rows(db: grafel.db.Db, root: str, dir: str, pk: Option<Pack>, blin
     let cur = Cur.empty()
     cur.root = root.clone()
     cur.opens = opens.clone()
-    let nq = db.prepare(sql_nodes_of())?
-    defer nq.finalize()?
-    for d in decs {
-        start_group(mut cur, texts, blobs, hashes,d.path.clone(), if d.node == 0 { "" } else { d.path.clone() })
-        cur.id = d.id
-        cur.hash = d.content.clone()
-        cur.sig = d.sig
-        nq.bind_i64(1, d.node)?
-        while nq.step()? {
-            let name = shown_name(types, nq.column_i64(3), nq.column_i64(4).to_u64(), nq.column_text(1)?)
-            node_row(mut ix, mut words, mut emb, pk, mut cur, ins_word, nq.column_i64(0), name, nq.column_i64(2), blind.contains((nq.column_i64(0) - 1).to_u32()))?
+    let written: u64 = 0
+    if usable {
+        let nq = db.prepare(sql_nodes_of())?
+        defer nq.finalize()?
+        for d in decs {
+            start_group(mut cur, texts, blobs, hashes,d.path.clone(), if d.node == 0 { "" } else { d.path.clone() })
+            cur.id = d.id
+            cur.hash = d.content.clone()
+            cur.sig = d.sig
+            nq.bind_i64(1, d.node)?
+            while nq.step()? {
+                let name = shown_name(types, nq.column_i64(3), nq.column_i64(4).to_u64(), nq.column_text(1)?)
+                node_row(mut ix, mut words, mut emb, pk, mut cur, ins_word, nq.column_i64(0), name, nq.column_i64(2), blind.contains((nq.column_i64(0) - 1).to_u32()))?
+            }
+            nq.reset()?
+            end_file(mut cur, ins_searched, ins_vec, dim)?
         }
-        nq.reset()?
-        end_file(mut cur, ins_searched, ins_vec, dim)?
+        written = decs.len()
+    } else {
+        // Whole write: every file, in the order of its path, with its digest taken as its nodes go in.
+        let cur_id: i64 = -1
+        let cur_path = ""
+        let cur_node: i64 = 0
+        let sig = SIG_BASIS
+        while files.step()? {
+            let fid = files.column_i64(0)
+            if fid != cur_id {
+                if cur_id >= 0 {
+                    cur.sig = sig_out(sig)
+                    end_file(mut cur, ins_searched, ins_vec, dim)?
+                }
+                cur_id = fid
+                cur_path = files.column_text(1)?
+                cur_node = files.column_i64(2)
+                sig = SIG_BASIS
+                start_group(mut cur, texts, blobs, hashes, cur_path.clone(), if cur_node == 0 { "" } else { cur_path.clone() })
+                cur.id = cur_id
+                cur.hash = match hashes.get_cloned(cur_path.clone()) {
+                    .Some(h) => h,
+                    .None => [],
+                }
+                cur.sig = 0
+                written += 1
+            }
+            if !files.column_is_null(3) {
+                let name = shown_name(types, files.column_i64(6), files.column_i64(7).to_u64(), files.column_text(4)?)
+                sig = node_sig(sig, name, files.column_i64(5))
+                node_row(mut ix, mut words, mut emb, pk, mut cur, ins_word, files.column_i64(3), name, files.column_i64(5), blind.contains((files.column_i64(3) - 1).to_u32()))?
+            }
+        }
+        if cur_id >= 0 {
+            cur.sig = sig_out(sig)
+            end_file(mut cur, ins_searched, ins_vec, dim)?
+        }
     }
     let rq = db.prepare(sql_rest())?
     defer rq.finalize()?
@@ -408,7 +457,7 @@ priv fn write_rows(db: grafel.db.Db, root: str, dir: str, pk: Option<Pack>, blin
     }
     cur.path = ""
     end_file(mut cur, ins_searched, ins_vec, dim)?
-    (decs.len(), keep.len())
+    (written, keep.len())
 }
 
 /// The places of every file in syntax.text, by path, with the syntax.text it is in (one per language folder of graph.db).
@@ -443,14 +492,6 @@ priv fn text_blobs(db: grafel.db.Db, dir: str) -> Map<str, Vec<u8>> needs { graf
     out
 }
 
-/// The frame at `t` in the file's bytes, when it is as written (its hash), else None.
-priv fn frame_in(blob: [u8], t: grafel.facts.TextAt) -> Option<Vec<u8>> {
-    let end = t.at + t.len
-    if end > blob.len() { return .None }
-    let part = blob[t.at..end]
-    if std.crypto.sha256(part) == t.frame { .Some(part.to_vec()) } else { .None }
-}
-
 priv fn same_hash(h: [u8], want: [u8; 32]) -> bool {
     if h.len() != 32 { return false }
     for i in 0..32 { if h[i] != want[i] { return false } }
@@ -461,11 +502,13 @@ priv fn same_hash(h: [u8], want: [u8; 32]) -> bool {
 /// hash in syntax.index) and its frame is as written. None otherwise: the source is then read.
 priv fn text_lines_of(texts: Map<str, (str, grafel.facts.TextAt)>, blobs: Map<str, Vec<u8>>, hashes: Map<str, Vec<u8>>, path: str) -> Option<Map<u64, (Vec<u8>, Vec<u8>)>> needs { std.sys.Fs } {
     if path == "" { return .None }
-    let (file, t) = match texts.get_cloned(path.clone()) {
+    let e = match texts.get_view(path) {
         .Some(e) => e,
         .None => return .None,
     }
-    let h = match hashes.get_cloned(path.clone()) {
+    let file = e.0.clone()
+    let t = e.1
+    let h = match hashes.get_view(path) {
         .Some(h) => h,
         .None => return .None,
     }
@@ -474,11 +517,11 @@ priv fn text_lines_of(texts: Map<str, (str, grafel.facts.TextAt)>, blobs: Map<st
         .Some(b) => b,
         .None => return .None,
     }
-    let frame = match frame_in(blob.view_of(), t) {
-        .Some(f) => f,
-        .None => return .None,
-    }
-    try { .Some(grafel.facts.text_lines(frame.view_of())?) } catch { grafel.wire.Corrupt { .. } => .None }
+    let end = t.at + t.len
+    if end > blob.len() { return .None }
+    let part = blob.view_of()[t.at..end]
+    if std.crypto.sha256(part) != t.frame { return .None }
+    try { .Some(grafel.facts.text_lines(part)?) } catch { grafel.wire.Corrupt { .. } => .None }
 }
 
 /// Starts a group: `path` is the file its words name, and `src_path` the file its nodes' lines are read from ("" for
@@ -502,10 +545,16 @@ priv fn start_group(mut cur: Cur, texts: Map<str, (str, grafel.facts.TextAt)>, b
 
 /// The signature and the comment of the declaration at `line` of the group's source: from its syntax.text line when there
 /// is one, else from the source, which is then read and the read is counted (opens.blood, step db-search-fallback).
-priv fn node_text(mut cur: Cur, line: i64) -> (Vec<u8>, Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn node_text(mut cur: Cur, line: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let want = line.to_u64()
-    match cur.lines.get_cloned(want) {
-        .Some(p) => return p,
+    cur.sig_buf.clear()
+    cur.com_buf.clear()
+    match cur.lines.get_view(want) {
+        .Some(p) => {
+            cur.sig_buf.push_bytes(p.0.view_of())
+            cur.com_buf.push_bytes(p.1.view_of())
+            return
+        }
         .None => {},
     }
     if !cur.have_src {
@@ -518,19 +567,16 @@ priv fn node_text(mut cur: Cur, line: i64) -> (Vec<u8>, Vec<u8>) needs { std.sys
         cur.have_src = true
     }
     let py = cur.path.ends_with(".py")
-    let sig = std.bytes.Bytes.new()
-    signature(cur.src, want, py, mut sig)
-    let com = std.bytes.Bytes.new()
-    comment(cur.src, want, py, mut com)
-    (sig.into_vec(), com.into_vec())
+    signature(cur.src, want, py, mut cur.sig_buf)
+    comment(cur.src, want, py, mut cur.com_buf)
 }
 
 /// One node: its words into the word table, its id into the group's list, and its vector into the group's entry.
 priv fn node_row(mut ix: Index, mut words: std.bytes.Bytes, mut emb: Embedder, pk: Option<Pack>, mut cur: Cur,
     ins_word: grafel.db.Stmt, id: i64, name: str, line: i64, blind: bool) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
-    let (sig, com) = node_text(mut cur, line)?
-    entity_text_of(mut ix, name, cur.path, sig.view_of(), com.view_of(), blind, mut emb, pk)
-    Index.drain_text(mut ix, mut words)
+    node_text(mut cur, line)?
+    entity_text_of(mut ix, name, cur.path, cur.sig_buf.view_of(), cur.com_buf.view_of(), blind, mut emb, pk)
+    let tokens = Index.drain_text(mut ix, mut words)
     ins_word.bind_i64(1, id)?
     ins_word.bind_text(2, std.text.from_utf8_slice(words.view_of()) ?? "")?
     let _ = ins_word.step()?
@@ -538,7 +584,7 @@ priv fn node_row(mut ix: Index, mut words: std.bytes.Bytes, mut emb: Embedder, p
     cur.nodes.push_u32_le(id.to_u32())
     // The words of a node are written with a space after each: one token each (their ASCII letters and digits).
     cur.rows += 1
-    for b in words.view_of() { if b == ' ' { cur.tokens += 1 } }
+    cur.tokens += tokens.to_i64()
     if pk is .Some(_) {
         let norm = Embedder.quantize(mut emb, mut cur.values)
         cur.norms.push_u64_le(norm)

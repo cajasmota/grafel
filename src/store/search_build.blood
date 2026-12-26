@@ -53,9 +53,10 @@ fn take(mut ix: Index, text: [u8], weight: u32, mut emb: Embedder, pk: Option<Pa
 }
 
 /// The words counted for the entity just taken, each as many times as it counts, in `out`; the counts are then cleared.
-/// The word table of graph.db holds this text (src/db_search.blood).
-fn Index.drain_text(mut ix: Index, mut out: std.bytes.Bytes) {
+/// The word table of graph.db holds this text (src/db_search.blood). Returns how many words were written.
+fn Index.drain_text(mut ix: Index, mut out: std.bytes.Bytes) -> u64 {
     out.clear()
+    let n: u64 = 0
     for id in ix.used {
         let i = id.to_u64()
         let c = ix.tf[i].to_u64()
@@ -64,11 +65,13 @@ fn Index.drain_text(mut ix: Index, mut out: std.bytes.Bytes) {
             out.push_bytes(w)
             out.push_byte(' ')
         }
+        n += c
         ix.tf[i] = 0
     }
     ix.used.clear()
     ix.dl = 0
     ix.pieces = 0
+    n
 }
 
 /// Moves the counts of the entity `doc` into the postings, and returns its length.
