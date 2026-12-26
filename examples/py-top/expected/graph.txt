@@ -1,0 +1,10 @@
+app.py -CALLS-> Box.fill  :5
+app.py -CALLS-> boot  :3
+app.py -CALLS-> outside ?Box  :4
+app.py -IMPORTS-> tools.py  :1
+field app.py.box: -  :0
+file app.py  -:0
+file tools.py  -:0
+function Box.fill  tools.py:5
+function boot  tools.py:1
+type Box  tools.py:4

@@ -13,6 +13,7 @@ UserListView -EXTENDS-> outside ext:View  :8
 UserListView.get -CALLS-> outside ext:django.db.models.Manager.all  :12
 UserListView.get -CALLS-> outside ext:django.http.JsonResponse.JsonResponse  :14
 UsersConfig -EXTENDS-> outside ext:AppConfig  :5
+admin.py -CALLS-> outside ext:django.contrib.admin.register  :7
 admin.py -IMPORTS-> models.py  :1
 admin.py -IMPORTS-> outside ext:django.contrib  :1
 apps.py -IMPORTS-> __init__.py  :1
@@ -56,9 +57,15 @@ function user_post_save  users/signals.py:9
 health_check -CALLS-> outside ext:django.http.JsonResponse.JsonResponse  :27
 main -CALLS-> outside ext:django.core.management.execute_from_command_line.execute_from_command_line  :10
 main -CALLS-> outside ext:os.environ.setdefault  :9
+manage.py -CALLS-> main  :14
 manage.py -IMPORTS-> outside ext:django.core.management  :1
 manage.py -IMPORTS-> outside ext:os  :1
 manage.py -IMPORTS-> outside ext:sys  :1
+models.py -CALLS-> outside ?ActiveUserManager  :21
+models.py -CALLS-> outside ext:django.db.models.BooleanField  :18
+models.py -CALLS-> outside ext:django.db.models.CharField  :17
+models.py -CALLS-> outside ext:django.db.models.EmailField  :16
+models.py -CALLS-> outside ext:django.db.models.Manager  :20
 models.py -IMPORTS-> outside ext:django.db  :1
 signals.py -IMPORTS-> models.py  :1
 signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
@@ -70,6 +77,10 @@ type UserAdmin  users/admin.py:8
 type UserDetailView  users/views.py:17
 type UserListView  users/views.py:8
 type UsersConfig  users/apps.py:5
+urls.py -CALLS-> outside ext:django.urls.include.include  :8
+urls.py -CALLS-> outside ext:django.urls.path.path  :7
+urls.py -CALLS-> outside ext:django.urls.path.path  :8
+urls.py -CALLS-> outside ext:django.views.View.as_view  :8
 urls.py -IMPORTS-> __init__.py  :1
 urls.py -IMPORTS-> outside ext:django.contrib  :1
 urls.py -IMPORTS-> outside ext:django.urls  :1

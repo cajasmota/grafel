@@ -421,6 +421,7 @@ handler -CREATES-> Notifier  :19
 handler -READS-> Table  :24
 handler -SENDS_TO-> Bus  :22
 handler -SENDS_TO-> Flow  :30
+handler.py -CALLS-> outside ext:boto3.client  :7
 handler.py -IMPORTS-> outside ext:boto3  :1
 handler.py -IMPORTS-> outside ext:os  :1
 handler.py -IMPORTS-> repo.py  :1
@@ -468,6 +469,7 @@ repo.go -IMPORTS-> outside ext:context  :1
 repo.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
 repo.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
 repo.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb/types  :1
+repo.py -CALLS-> outside ext:boto3.resource  :4
 repo.py -IMPORTS-> outside ext:boto3  :1
 repo.py -IMPORTS-> outside ext:os  :1
 schedule Placed  infra/app.ts:23

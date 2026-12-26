@@ -96,6 +96,7 @@ app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+backfill.py -CALLS-> outside ext:boto3.client  :3
 backfill.py -IMPORTS-> outside ext:boto3  :1
 client.go -IMPORTS-> outside ext:context  :1
 client.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
@@ -411,6 +412,7 @@ job Company  infra/app.ts:13
 job Invoice  infra/app.ts:13
 job JavaFn  infra/app.ts:18
 job PyJob  infra/app.ts:17
+job.py -CALLS-> outside ext:boto3.client  :7
 job.py -IMPORTS-> outside ext:boto3  :1
 job.py -IMPORTS-> outside ext:os  :1
 job.py -IMPORTS-> settings.py  :1

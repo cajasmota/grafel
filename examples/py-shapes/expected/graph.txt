@@ -70,6 +70,7 @@ type User  app/models/user.py:8
 type User.Meta  app/models/user.py:11
 type UserQuerySet  app/models/user.py:4
 type View  app/views/user_view.py:15
+user.py -CALLS-> outside ext:django.db.models.ForeignKey  :9
 user.py -IMPORTS-> outside ext:django.db  :1
 user_view.py -IMPORTS-> __init__.py  :1
 user_view.py -IMPORTS-> __init__.py  :1

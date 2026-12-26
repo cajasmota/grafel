@@ -157,8 +157,11 @@ fn imports(r: R, fid: grafel.emit.Id, mut s: grafel.emit.Sink) fails { grafel.em
 
 fn call_link(mut r: R, x: grafel.wire.Row, mut s: grafel.emit.Sink, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let (t, m) = method_at(r, x.s)
-    if m == grafel.types.NONE { return }
-    let from = op_id(mut r, t, m)
+    let from = if m == grafel.types.NONE {
+        type_entity(r, module_of(r, r.fi)).id()
+    } else {
+        op_id(mut r, t, m)
+    }
     if x.b.len() == 0 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
     // An awaited call is wrapped once: `w` around it.
     let from_byte: u64 = 0

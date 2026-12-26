@@ -213,6 +213,8 @@ api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
 api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
 api-stack.ts -IMPORTS-> outside ext:constructs  :1
 api-stack.ts -IMPORTS-> outside ext:node:path  :1
+app.py -CALLS-> outside ext:boto3.client  :7
+app.py -CALLS-> outside ext:boto3.resource  :6
 app.py -IMPORTS-> outside ext:boto3  :1
 app.py -IMPORTS-> outside ext:json  :1
 app.py -IMPORTS-> outside ext:os  :1
@@ -1535,6 +1537,7 @@ reports-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3-notifications  :1
 reports-stack.ts -IMPORTS-> outside ext:constructs  :1
 reports-stack.ts -IMPORTS-> outside ext:node:path  :1
 reports-stack.ts -IMPORTS-> service-stack.ts  :1
+resize.py -CALLS-> outside ext:boto3.client  :5
 resize.py -IMPORTS-> outside ext:boto3  :1
 resize.py -IMPORTS-> outside ext:os  :1
 schedule OrderPlacedRule  infra/lib/reports-stack.ts:81

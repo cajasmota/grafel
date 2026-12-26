@@ -1,5 +1,6 @@
 __init__.py -IMPORTS-> celery.py  :1
 boot -CALLS-> make_app  :4
+celery.py -CALLS-> make_app  :4
 field celery.py.app: -  :0
 file __init__.py  -:0
 file celery.py  -:0

@@ -9,7 +9,10 @@ function get_db  app/deps.py:4
 function list_things  app/routers/things.py:9
 list_things -CALLS-> outside ?get  :8
 list_things -CALLS-> outside ext:fastapi.Depends.Depends  :9
+main.py -CALLS-> outside ?include_router  :7
+main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :5
 main.py -IMPORTS-> outside ext:fastapi  :1
 main.py -IMPORTS-> things.py  :1
+things.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
 things.py -IMPORTS-> deps.py  :1
 things.py -IMPORTS-> outside ext:fastapi  :1
