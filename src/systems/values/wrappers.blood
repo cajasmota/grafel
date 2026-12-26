@@ -1,6 +1,5 @@
 /// Made rows, callers, and the work list, as Engine.emit to the end.
 namespace grafel.values
-
 pub struct Row {
     pub gives: str,
     pub verb: u32,
@@ -8,19 +7,17 @@ pub struct Row {
     pub depth: u32,
     pub origin: i64,
     pub lib: str,
+    pub call_line: u32,
+    pub event: str,
 }
-
 @derive(Copy, std.Eq, std.Hash)
 pub struct FactKey { pub file: u32, pub fname: u32, pub line: u32, pub gives: u32, pub verb: u32, pub path: u32 }
-
-pub struct Fact { pub depth: u32, pub how: str, pub gid: i64, pub base: str }
-
+pub struct Fact { pub depth: u32, pub how: str, pub origin: i64, pub gid: i64, pub moved: bool, pub base: str,
+    pub call_line: u32, pub profile: str, pub event: str, pub code: str, pub also: str }
 @derive(Copy)
 struct Site { si: u32, fi: u32, n: u32, inst: u32 }
-
 @derive(std.Eq, std.Hash)
 struct ApplyKey { gsi: u32, gfi: u32, gives: str, verb: u32, addr: u32, fsi: u32, ffi: u32, n: u32 }
-
 pub struct Engine {
     pub st: Eval,
     pub summary: Map<(u32, u32), Vec<Row>>,
@@ -35,8 +32,9 @@ pub struct Engine {
     pub sitecache: Map<(u32, u32), Vec<Site>>,
     pub strs: Vec<str>,
     pub str_at: Map<str, u32>,
+    pub side: Map<str, str>,
+    pub test_dirs: Map<str, bool>,
 }
-
 fn intern(mut e: Engine, s: str) -> u32 {
     if e.str_at.contains(s) { return e.str_at.get_cloned(s) ?? 0 }
     let id = e.strs.len().to_u32()
@@ -44,28 +42,24 @@ fn intern(mut e: Engine, s: str) -> u32 {
     e.str_at.insert(s.clone(), id)
     id
 }
-
 pub fn new_engine() -> Engine needs { grafel.db.DbFlat, std.sys.Fs } {
     Engine {
         st: new_eval(), summary: [], queue: [], qhead: 0, queued: [], facts: [], lost: [], lost_order: [],
-        lostseen: [], applied: [], sitecache: [], strs: [], str_at: [],
+        lostseen: [], applied: [], sitecache: [], strs: [], str_at: [], side: [], test_dirs: [],
     }
 }
-
 fn gid_of(mut ld: Loaded, ix: Index, si: u32, fi: u32) -> i64 needs { grafel.db.DbFlat, std.sys.Fs } {
     match at(mut ld, ix, si).fns[fi.to_u64()].gid {
         .Some(g) => g,
         .None => -1,
     }
 }
-
 fn lost_inc(mut e: Engine, reason: str) needs { grafel.db.DbFlat, std.sys.Fs } {
     if !e.lost.modify(reason.clone(), { v => v += 1 }) {
         e.lost.insert(reason.clone(), 1)
         e.lost_order.push(reason.clone())
     }
 }
-
 fn note_lost(mut e: Engine, reason: str, si: u32, fi: u32, origin: i64) needs { grafel.db.DbFlat, std.sys.Fs } {
     let k = (si, fi, reason.clone(), origin)
     if !e.lostseen.contains(k.clone()) {
@@ -73,7 +67,6 @@ fn note_lost(mut e: Engine, reason: str, si: u32, fi: u32, origin: i64) needs { 
         lost_inc(mut e, reason)
     }
 }
-
 fn node_info(ix: Index, gid: i64) -> Option<(str, u32)> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let s = ix.db.prepare("select name,line from node where id=?1")?
     defer s.finalize()?
@@ -85,7 +78,6 @@ fn node_info(ix: Index, gid: i64) -> Option<(str, u32)> needs { grafel.db.DbFlat
     }
     .None
 }
-
 fn where_of(ix: Index, mut ld: Loaded, si: u32, fi: u32) -> (str, str, u32) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let a = fi
     loop {
@@ -120,7 +112,6 @@ fn where_of(ix: Index, mut ld: Loaded, si: u32, fi: u32) -> (str, str, u32) need
     }
     (path, fname, out_line)
 }
-
 fn close_val(mut e: Engine, v: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let t = val_kind(e.st.vs, v)
     if t == K_CO {
@@ -147,7 +138,6 @@ fn close_val(mut e: Engine, v: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs 
     }
     v
 }
-
 fn why_vs(vs: Values, v: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let rs: Vec<str> = []
     let stack: Vec<u32> = [v]
@@ -172,7 +162,18 @@ fn why_vs(vs: Values, v: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     rs.sort_by { a, b => a.clone().cmp(b) }
     "address unknown: ${std.text.join(rs, ", ")}"
 }
-
+fn side_code(e: Engine, path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+    let parts = path.split("/")
+    let base = parts[parts.len() - 1].clone()
+    if path.ends_with("_test.go") || base.contains(".test.") || base.contains(".spec.") || base.starts_with("test_") { return "test".clone() }
+    let dir = folder_of(path.clone())
+    for part in dir.split("/") {
+        if e.side.get_cloned(part.clone()) is .Some(kind) { return kind }
+    }
+    if e.test_dirs.contains(folder_of(path.clone())) { return "test".clone() }
+    if is_test_path(path.clone()) { return "test".clone() }
+    "".clone()
+}
 /// The leading setting pieces of an address before its first fixed text, shown as `${NAME}`.
 fn base_of(toks: [Tok]) -> str {
     let out: Vec<str> = []
@@ -186,7 +187,6 @@ fn base_of(toks: [Tok]) -> str {
     }
     std.text.join(out, "")
 }
-
 fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32)
     needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let verb = close_val(mut e, row.verb)
@@ -221,8 +221,21 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
         verbs.push((vstr, cond))
     }
     let exps = expandc(mut e.st.vs, addr)
-    for item in exps {
+    let multi = exps.len() > 1 && row.gives == "aws"
+    let any_prof = false
+    if multi {
+        for i in 0..exps.len() {
+            if tok_profile(exps[i].0.view_of()) != "" { any_prof = true }
+        }
+    }
+    for i in 0..exps.len() {
+        if multi {
+            let p0 = tok_profile(exps[i].0.view_of()) != ""
+            if any_prof && !p0 { continue }
+        }
+        let item = exps[i].clone()
         let (toks, c) = item
+        let prof = tok_profile(toks.view_of())
         for vi in 0..verbs.len() {
             let (v, cv) = verbs[vi].clone()
             let compat = true
@@ -265,24 +278,36 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
             let path = pair.0
             let tail = pair.1
             let w = where_of(ix, mut ld, si, fi)?
-            let fk = FactKey { file: intern(mut e, w.0), fname: intern(mut e, w.1), line: w.2,
+            let fk = FactKey { file: intern(mut e, w.0.clone()), fname: intern(mut e, w.1.clone()), line: w.2,
                 gives: intern(mut e, row.gives.clone()), verb: intern(mut e, v.clone()), path: intern(mut e, path.clone()) }
             let set = true
             if e.facts.contains(fk.clone()) {
-                let old = e.facts.get_cloned(fk.clone()) ?? Fact { depth: 0, how: "", gid: 0, base: "" }
-                if row.depth >= old.depth { set = false }
+                let old = e.facts.get_cloned(fk.clone()) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "" }
+                if row.depth >= old.depth {
+                    set = false
+                    if row.gives != "http" && row.call_line > 0 {
+                        let line_txt = "${w.0}:${row.call_line}"
+                        let already = old.call_line == row.call_line || old.also.contains(line_txt.clone())
+                        if !already {
+                            let na = if old.also == "" { line_txt.clone() } else { "${old.also},$line_txt" }
+                            let nf = Fact { depth: old.depth, how: old.how.clone(), origin: old.origin, gid: old.gid, moved: old.moved, base: old.base.clone(),
+                                call_line: old.call_line, profile: old.profile.clone(), event: old.event.clone(), code: old.code.clone(), also: na }
+                            e.facts.insert(fk, nf)
+                        }
+                    }
+                }
             }
             if set {
                 let how = if tail { "tail" } else { "seen" }
                 let fg = gid_of(mut ld, ix, si, fi)
-                e.facts.insert(fk, Fact { depth: row.depth, how: how.clone(), gid: fg, base: base.clone() })
+                let cd = side_code(e, w.0.clone())
+                e.facts.insert(fk, Fact { depth: row.depth, how: how.clone(), origin: row.origin, gid: fg, moved: fg != row.origin,
+                    base: base.clone(), call_line: row.call_line, profile: prof.clone(), event: row.event.clone(), code: cd, also: "" })
             }
         }
     }
 }
-
 fn value_has_letter(vs: Values, v: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } { false }
-
 fn has_letter_text(s: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     for i in 0..s.len() {
         let b = s.byte(i)
@@ -290,7 +315,6 @@ fn has_letter_text(s: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     false
 }
-
 fn expand_has_letter(mut e: Engine, v: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     let exps = expand(mut e.st.vs, v)
     for toks in exps {
@@ -300,7 +324,6 @@ fn expand_has_letter(mut e: Engine, v: u32) -> bool needs { grafel.db.DbFlat, st
     }
     false
 }
-
 fn verb_open(vs: Values, v: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     let k = val_kind(vs, v)
     if k == K_P || k == K_THIS { return true }
@@ -311,7 +334,6 @@ fn verb_open(vs: Values, v: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } 
     }
     false
 }
-
 fn known_parts(mut e: Engine, v: u32) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     let out: Vec<str> = []
     let exps = expand(mut e.st.vs, v)
@@ -321,7 +343,6 @@ fn known_parts(mut e: Engine, v: u32) -> Vec<str> needs { grafel.db.DbFlat, std.
     }
     out
 }
-
 fn refs(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) needs { grafel.db.DbFlat, std.sys.Fs } {
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return (false, NO_KID) }
@@ -348,7 +369,6 @@ fn refs(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
     }
     (false, NO_KID)
 }
-
 fn graph_callers(ix: Index, gid: i64) -> Vec<(i64, i64, i64)> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let out: Vec<(i64, i64, i64)> = []
     let s = ix.db.prepare("select src,line,kind from link where dst=?1 and kind in (1,10)")?
@@ -359,7 +379,6 @@ fn graph_callers(ix: Index, gid: i64) -> Vec<(i64, i64, i64)> needs { grafel.db.
     }
     out
 }
-
 fn node_row(ix: Index, g: i64) -> Option<(Option<i64>, Option<i64>)> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let s = ix.db.prepare("select file,owner from node where id=?1")?
     defer s.finalize()?
@@ -369,7 +388,6 @@ fn node_row(ix: Index, g: i64) -> Option<(Option<i64>, Option<i64>)> needs { gra
     let owner: Option<i64> = if s.column_is_null(1) { .None } else { .Some(s.column_i64(1)) }
     .Some((file, owner))
 }
-
 fn node_file_si(ix: Index, node_map: Map<i64, u32>, gid: i64) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let g = gid
     for _ in 0..12 {
@@ -390,7 +408,6 @@ fn node_file_si(ix: Index, node_map: Map<i64, u32>, gid: i64) -> Option<u32> nee
     }
     .None
 }
-
 fn sites_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32)
     -> Vec<Site> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
@@ -401,14 +418,13 @@ fn sites_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
     let _ = e.sitecache.modify(gk, { v => v = out.clone() })
     out
 }
-
 fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32)
     -> Vec<Site> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let out: Vec<Site> = []
     let seen: Map<(u32, u32, u32), bool> = []
     let gpath = at(mut ld, ix, gsi).path.clone()
-    let gtest = is_test_path(gpath.clone())
+    let gtest = is_side_path(ix, gpath.clone())
     let name = at(mut ld, ix, gsi).fns[gfi.to_u64()].name.clone()
     let gcls = at(mut ld, ix, gsi).fns[gfi.to_u64()].cls
     let ggid = at(mut ld, ix, gsi).fns[gfi.to_u64()].gid
@@ -425,7 +441,7 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                     match node_file_si(ix, ix.node_map, src)? {
                         .None => {}
                         .Some(fsi2) => {
-                            if is_test_path(ix.files[fsi2.to_u64()].path.clone()) && !gtest { continue }
+                            if is_side_path(ix, ix.files[fsi2.to_u64()].path.clone()) && !gtest { continue }
                             let fs = at(mut ld, ix, fsi2).bygid.get_cloned(src) ?? []
                             let cands: Vec<(u32, u32)> = []
                             for F in fs {
@@ -490,7 +506,7 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
         }
     }
     for fid in files {
-        if is_test_path(ix.files[fid.to_u64()].path.clone()) && !gtest { continue }
+        if is_side_path(ix, ix.files[fid.to_u64()].path.clone()) && !gtest { continue }
         if name != "" && gcls == NONE && fid != gsi && !ix_has_callname(ix, fid, name.clone()) && ix.imports[fid.to_u64()].len() == 0 {
             continue
         }
@@ -514,7 +530,6 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     }
     out
 }
-
 fn passed_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
     let out: Vec<(u32, u32, u32, u32)> = []
@@ -558,12 +573,10 @@ fn passed_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     }
     out
 }
-
 fn bind_at(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     p: u32, gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, inst: u32) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     bind_one(mut e.st, ix, mut ld, tails, p, gsi, gfi, pos, kw, fsi, ffi, inst)
 }
-
 fn all_text(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32, ps: Vec<u32>, sites: Vec<Site>,
     mut seen: Map<(u32, u32), bool>, d: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
@@ -599,7 +612,6 @@ fn all_text(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
     }
     true
 }
-
 fn is_wrapper_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, row: Row, si: u32, fi: u32, sites: Vec<Site>)
     -> bool needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
@@ -623,7 +635,6 @@ fn is_wrapper_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
     seen.insert((si, fi), true)
     all_text(mut e, ix, mut ld, tails, rev, si, fi, ps, sites, mut seen, 0)?
 }
-
 fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, row: Row, si: u32, fi: u32)
     needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
@@ -652,7 +663,7 @@ fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
             let nv = subst(mut e.st.vs, rw.verb, fm.clone())
             let na = subst(mut e.st.vs, rw.addr, fm)
             wfi = par
-            rw = Row { gives: rw.gives, verb: nv, addr: na, depth: rw.depth, origin: rw.origin, lib: rw.lib }
+            rw = Row { gives: rw.gives, verb: nv, addr: na, depth: rw.depth, origin: rw.origin, lib: rw.lib, call_line: rw.call_line, event: rw.event }
         } else {
             break
         }
@@ -686,7 +697,6 @@ fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
         e.queue.push(key)
     }
 }
-
 fn scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, hr: HttpRules, si: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let nf = at(mut ld, ix, si).fns.len()
@@ -695,15 +705,26 @@ fn scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
         for n in calls {
             let rows = library(mut e.st, ix, mut ld, tails, aws, hr, n, si, fi.to_u32())
             for r in rows {
+                let cl = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
+                if r.line > 0 { cl = r.line }
                 let nr = Row { gives: r.gives.clone(), verb: r.verb, addr: r.addr, depth: 0,
-                    origin: gid_of(mut ld, ix, si, fi.to_u32()), lib: r.lib.clone() }
+                    origin: gid_of(mut ld, ix, si, fi.to_u32()), lib: r.lib.clone(), call_line: cl, event: r.event.clone() }
+                add_row(mut e, ix, mut ld, tails, [], nr, si, fi.to_u32())?
+            }
+        }
+        need(mut ld, ix, si)
+        let annots = at(mut ld, ix, si).fns[fi].annots.clone()
+        for a in annots {
+            let rows = lib_aws_annot(mut e.st, ix, mut ld, tails, aws.clone(), a, si, fi.to_u32())
+            for r in rows {
+                let nr = Row { gives: r.gives.clone(), verb: r.verb, addr: r.addr, depth: 0,
+                    origin: gid_of(mut ld, ix, si, fi.to_u32()), lib: r.lib.clone(), call_line: r.line, event: r.event.clone() }
                 add_row(mut e, ix, mut ld, tails, [], nr, si, fi.to_u32())?
             }
         }
     }
     true
 }
-
 fn carriers(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, si: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, si)
     let keys: Vec<str> = []
@@ -746,17 +767,16 @@ fn carriers(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
     }
     false
 }
-
 fn apply_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     gsi: u32, gfi: u32, row: Row, Fsi: u32, Ffi: u32, pos: Vec<u32>, kw: Vec<(str, u32)>,
     inst: u32, depth: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let verb = binder_apply(mut e.st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.verb)
     let addr = binder_apply(mut e.st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.addr)
-    let nr = Row { gives: row.gives.clone(), verb: verb, addr: addr, depth: depth, origin: row.origin, lib: row.lib.clone() }
+    let nr = Row { gives: row.gives.clone(), verb: verb, addr: addr, depth: depth, origin: row.origin, lib: row.lib.clone(),
+        call_line: row.call_line, event: row.event.clone() }
     add_row(mut e, ix, mut ld, tails, [], nr, Fsi, Ffi)?
     true
 }
-
 fn ancestors_has(mut ld: Loaded, ix: Index, si: u32, hfi: u32, start: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     let a = start
     loop {
@@ -766,10 +786,11 @@ fn ancestors_has(mut ld: Loaded, ix: Index, si: u32, hfi: u32, start: u32) -> bo
         a = par
     }
 }
-
 pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, hr: HttpRules, rev: Map<u32, Vec<u32>>, seed: Vec<u32>)
     needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
+    e.side = aws.side.clone()
+    e.test_dirs = ix.test_dirs.clone()
     let todo: Vec<u32> = []
     let seen: Map<u32, bool> = []
     for fid in seed {
@@ -877,7 +898,6 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
         }
     }
 }
-
 /// The facts after a run, sorted as run.py sorts them.
 pub fn print_engine(e: Engine) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let keys: Vec<FactKey> = []
@@ -900,7 +920,7 @@ pub fn print_engine(e: Engine) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     let lines: Vec<str> = []
     for k in keys {
-        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", gid: 0, base: "" }
+        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "" }
         let v0 = e.strs[k.verb.to_u64()].clone()
         let v = if v0 == "" { "-".clone() } else { v0 }
         let f0 = e.strs[k.fname.to_u64()].clone()
@@ -911,7 +931,6 @@ pub fn print_engine(e: Engine) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let body = std.text.join(lines, "\n")
     "$body\n"
 }
-
 pub fn lost_lines(e: Engine) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let items: Vec<(str, u32, u32)> = []
     let i: u32 = 0

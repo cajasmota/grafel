@@ -64,7 +64,7 @@
   {"type": "QueueMessagingTemplate", "methods": ["send", "convertAndSend"], "service": "sqs", "access": "send"},
   {"type": "NotificationMessagingTemplate", "methods": ["send", "convertAndSend", "sendNotification"], "service": "sns", "access": "send"}
  ],
- "listeners": [{"annotation": "SqsListener", "service": "sqs", "access": "receive"}],
+ "listeners": [{"annotation": "SqsListener", "service": "sqs", "access": "receive", "args": ["value", "queueNames"]}],
  "side_folders": {"test": "test", "tests": "test", "__tests__": "test", "__mocks__": "test", "testdata": "test", "testing": "test", "e2e": "test", "it": "test", "scripts": "script", "script": "script", "tools": "tool", "tool": "tool", "hack": "tool"},
  "wrappers": ["String", "ToString", "StringValue", "valueOf", "requireNonNull", "toString", "trim", "strip", "str", "Must", "URI", "create"]
 }

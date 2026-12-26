@@ -497,8 +497,28 @@ priv fn lower(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [
         "short_var_declaration" | "assignment_statement" | "assignment_expression" | "assignment" => {
             let l = by_field(g, t, n, ["left"])
             let r = by_field(g, t, n, ["right"])
-            let first = if kind_of(g, t, l) == "expression_list" || kind_of(g, t, l) == "pattern_list" { named_of(g, t, l)[0] } else { l }
+            let names = if kind_of(g, t, l) == "expression_list" || kind_of(g, t, l) == "pattern_list" { named_of(g, t, l) } else { let one: Vec<u32> = [l]
+ one }
+            let first = if names.len() > 0 { names[0] } else { l }
             let v = lower(mut ir, g, t, src, r)
+            // Go: `a, b := f()` takes result a from the call and b from its second result.
+            if names.len() > 1 && (kd == "short_var_declaration" || kd == "assignment_statement") {
+                let ks: Vec<u32> = []
+                let ty = bare_type(text_of(t, src, by_field(g, t, n, ["type"])))
+                for i in 0..names.len() {
+                    let nm = text_of(t, src, names[i])
+                    if nm == "_" { continue }
+                    let m = mk(mut ir, g, MEMBER, "${i}", "", line, [v])
+                    if kd == "short_var_declaration" {
+                        ks.push(mk(mut ir, g, VAR, nm, ty.clone(), line, [m]))
+                    } else {
+                        let lf = lower(mut ir, g, t, src, names[i])
+                        ks.push(mk(mut ir, g, ASSIGN, "", "", line, [lf, m]))
+                    }
+                }
+                if ks.len() == 1 { return ks[0] }
+                return mk(mut ir, g, OTHER, "", "", line, ks)
+            }
             let fk = kind_of(g, t, first)
             if fk == "identifier" && (kd == "short_var_declaration" || kd == "assignment") {
                 let name = text_of(t, src, first)
@@ -509,7 +529,14 @@ priv fn lower(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [
             mk(mut ir, g, ASSIGN, "", "", line, [a, v])
         }
         "return_statement" => {
-            let ks = each(mut ir, g, t, src, named_of(g, t, n))
+            let raw = named_of(g, t, n)
+            let items: Vec<u32> = []
+            if raw.len() == 1 && kind_of(g, t, raw[0]) == "expression_list" {
+                items = named_of(g, t, raw[0])
+            } else {
+                for x in raw { items.push(x) }
+            }
+            let ks = each(mut ir, g, t, src, items)
             mk(mut ir, g, RET, "", "", line, ks)
         }
         "keyword_argument" => {

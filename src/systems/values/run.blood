@@ -1,13 +1,11 @@
 /// The stage: which files start it and what it prints, as run.py.
 namespace grafel.values
-
 fn rev_add(mut rev: Map<u32, Vec<u32>>, target: u32, from: u32) {
     if !rev.modify(target, { list => if !list.contains(from) { list.push(from) } }) {
         let one: Vec<u32> = [from]
         rev.insert(target, one)
     }
 }
-
 fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>> {
     let rev: Map<u32, Vec<u32>> = []
     for f in 0..ix.files.len() {
@@ -45,14 +43,12 @@ fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>>
     }
     rev
 }
-
 fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules) -> Vec<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     let out: Vec<u32> = []
     let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
     for si in 0..ix.files.len() {
         let path = ix.files[si].path.clone()
         let lang = ix.files[si].lang.clone()
-        if is_test_path(path) { continue }
         let mods: Vec<str> = []
         for j in 0..ix.imports[si].len() {
             let item = ix_import_at(ix, si.to_u32(), j)
@@ -73,7 +69,6 @@ fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules) -> Vec<u32> needs { grafe
     }
     out
 }
-
 /// The facts of an index, sorted, plus the lost counts when asked, as run.py prints them.
 pub fn values_run(dir: str, lost_flag: bool) -> str
     needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {

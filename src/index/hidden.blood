@@ -61,12 +61,6 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Env, std.sys.Fs, std
         label = "cdk"
         let cdk = if v[3] == "-" { "" } else { v[3].clone() }
         ran = cdk_unit(v[1], v[2], cdk, v[4..], o.files)?
-    } else if what == "stage-lean-calls" {
-        if v.len() != 4 { fail Usage { why: usage() } }
-        let held = stage_lock(v[2])?
-        defer std.sys.Fs.close_quiet(move held)
-        label = "calls ${v[3]}"
-        ran = calls_unit(v[1], v[2], v[3])?
     } else if what == "stage-lean-docs" {
         if v.len() != 3 { fail Usage { why: usage() } }
         let held = stage_lock(v[2])?
@@ -78,7 +72,7 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Env, std.sys.Fs, std
         let held = stage_lock(v[2])?
         defer std.sys.Fs.close_quiet(move held)
         label = "needs"
-        ran = grafel.values.needs_unit(v[1], v[2], o.files)?
+        ran = grafel.values.needs_unit(v[1], v[2], o.files, o.no_calls)?
     } else if what == "stage-lean-join" {
         if v.len() < 2 { fail Usage { why: usage() } }
         let held = stage_lock(v[1])?

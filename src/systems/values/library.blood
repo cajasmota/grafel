@@ -1,14 +1,12 @@
-/// Library calls, from rules/needs/http.json and rules/calls/aws.json, as Engine.library and what it calls.
 namespace grafel.values
-
-/// One row before it is put on a function by the work list.
 pub struct LRow {
     pub gives: str,
     pub verb: u32,
     pub addr: u32,
     pub lib: str,
+    pub line: u32,
+    pub event: str,
 }
-
 pub struct HttpRules {
     pub gates: Vec<str>,
     pub kinds: Vec<str>,
@@ -22,7 +20,6 @@ pub struct HttpRules {
     pub env_calls: Vec<str>,
     pub encode: Vec<str>,
 }
-
 pub struct AwsOp {
     pub op: str,
     pub service: str,
@@ -32,7 +29,6 @@ pub struct AwsOp {
     pub form: str,
     pub dflt: str,
 }
-
 pub struct AwsRules {
     pub gates: Vec<str>,
     pub ops: Vec<AwsOp>,
@@ -41,10 +37,12 @@ pub struct AwsRules {
     pub document: Map<str, str>,
     pub handles: Map<str, str>,
     pub handle_ops: Vec<(str, str, str)>,
+    pub files: Vec<(str, u64, str, str)>,
+    pub templates: Vec<(str, Vec<str>, str, str, str)>,
+    pub listeners: Vec<(str, str, str, Vec<str>)>,
+    pub side: Map<str, str>,
 }
-
 struct Flat { texts: Map<str, str>, lists: Map<str, Vec<str>> }
-
 fn lib_flat(c: std.json.Cursor) -> Flat needs { grafel.db.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let out = Flat { texts: [], lists: [] }
     if c.kind()? != std.json.Kind.Object { return out }
@@ -57,6 +55,9 @@ fn lib_flat(c: std.json.Cursor) -> Flat needs { grafel.db.DbFlat, std.sys.Fs } f
                 let k = f.value.kind()?
                 if k == std.json.Kind.Str {
                     out.texts.insert("$key", f.value.as_str()?)
+                } else if k == std.json.Kind.Number {
+                    let n = f.value.as_u64()?
+                    out.texts.insert("$key", "$n")
                 } else if k == std.json.Kind.Array {
                     let items: Vec<str> = []
                     let e = f.value
@@ -73,9 +74,7 @@ fn lib_flat(c: std.json.Cursor) -> Flat needs { grafel.db.DbFlat, std.sys.Fs } f
     }
     out
 }
-
 fn lib_text(f: Flat, k: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } { f.texts.get_cloned(k) ?? "" }
-
 fn lib_rows(c: std.json.Cursor) -> Vec<Flat> needs { grafel.db.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let out: Vec<Flat> = []
     if c.kind()? != std.json.Kind.Array { return out }
@@ -88,7 +87,6 @@ fn lib_rows(c: std.json.Cursor) -> Vec<Flat> needs { grafel.db.DbFlat, std.sys.F
     }
     out
 }
-
 fn lib_lower(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let out = std.bytes.Bytes.new()
     for i in 0..s.len() {
@@ -97,7 +95,6 @@ fn lib_lower(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     }
     out.into_str_lossy()
 }
-
 fn lib_load_http(text: [u8]) -> HttpRules needs { grafel.db.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let r = HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] }
     let top = std.json.Cursor.new(text)
@@ -134,9 +131,8 @@ fn lib_load_http(text: [u8]) -> HttpRules needs { grafel.db.DbFlat, std.sys.Fs }
     }
     r
 }
-
 fn lib_load_aws(text: [u8]) -> AwsRules needs { grafel.db.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    let r = AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [] }
+    let r = AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] }
     let top = std.json.Cursor.new(text)
     let .Some(doc) = top.next_doc()? else { return r }
     let all = lib_flat(doc)?
@@ -166,13 +162,31 @@ fn lib_load_aws(text: [u8]) -> AwsRules needs { grafel.db.DbFlat, std.sys.Fs } f
                     for x in lib_rows(f.value)? {
                         r.handle_ops.push((lib_text(x, "handle"), lib_text(x, "method"), lib_text(x, "access")))
                     }
+                } else if key == "client_files" {
+                    for x in lib_rows(f.value)? {
+                        let pos: u64 = if lib_text(x, "position") == "1" { 1 } else { 0 }
+                        r.files.push((lib_text(x, "method"), pos, lib_text(x, "service"), lib_text(x, "access")))
+                    }
+                } else if key == "templates" {
+                    for x in lib_rows(f.value)? {
+                        r.templates.push((lib_text(x, "type"), x.lists.get_cloned("methods") ?? [], lib_text(x, "service"), lib_text(x, "access"), lib_text(x, "builder")))
+                    }
+                } else if key == "listeners" {
+                    for x in lib_rows(f.value)? {
+                        r.listeners.push((lib_text(x, "annotation"), lib_text(x, "service"), lib_text(x, "access"), x.lists.get_cloned("args") ?? []))
+                    }
+                } else if key == "side_folders" {
+                    let m = lib_flat(f.value)?
+                    for k in m.texts.keys_view() {
+                        let v = lib_text(m, k)
+                        r.side.insert("$k", v)
+                    }
                 }
             }
         }
     }
     r
 }
-
 pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     try { lib_load_http(bytes.view_of())? } catch {
@@ -180,29 +194,23 @@ pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs, grafel.db.DbFlat } 
         std.Malformed { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] },
     }
 }
-
 pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     try { lib_load_aws(bytes.view_of())? } catch {
-        std.json.Bad { .. } => AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [] },
-        std.Malformed { .. } => AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [] },
+        std.json.Bad { .. } => AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] },
+        std.Malformed { .. } => AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] },
     }
 }
-
 pub fn no_aws() -> AwsRules {
-    AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [] }
+    AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] }
 }
-
 fn lib_kind(r: HttpRules, i: u64) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     if i < r.kinds.len() { r.kinds[i].clone() } else { "" }
 }
-
 fn lib_is_verb(r: HttpRules, s: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } { r.verbs.contains(s.clone()) }
-
 fn lib_is_form_verb(r: HttpRules, s: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     lib_is_verb(r, s.clone()) || s == "postForm" || s == "putForm" || s == "patchForm"
 }
-
 fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     for k in m.imports.keys_view() {
         let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
@@ -212,7 +220,6 @@ fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool needs { grafel.db.DbFlat
     }
     false
 }
-
 fn lib_is_imported_module(m: FileModel, mod: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     for k in m.imports.keys_view() {
         let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
@@ -220,7 +227,6 @@ fn lib_is_imported_module(m: FileModel, mod: str) -> bool needs { grafel.db.DbFl
     }
     false
 }
-
 fn lib_kids_path(vs: Values, v: u32) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     let out: Vec<str> = []
     for j in 0..val_len(vs, v) {
@@ -228,41 +234,156 @@ fn lib_kids_path(vs: Values, v: u32) -> Vec<str> needs { grafel.db.DbFlat, std.s
     }
     out
 }
-
 fn lib_path_eq(p: [str], a: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     p.len() == 1 && p[0] == a
 }
-
-/// The kind name of a method value or a library instance.
 fn lib_tag_kind(vs: Values, v: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     if val_kind(vs, v) != K_INST { return "" }
     let tag = val_child(vs, v, 0)
     if val_kind(vs, tag) == K_EXT { return text_at(vs, val_a(vs, tag)) }
     ""
 }
-
 fn lib_ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     ev(mut st, ix, mut ld, tails, n, fsi, fi, 0)
 }
-
 fn lib_args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { grafel.db.DbFlat, std.sys.Fs } {
     args(mut st, ix, mut ld, tails, n, fsi, fi, 0)
 }
-
+fn aws_in_gate(s: str, aws: AwsRules) -> bool {
+    for g in aws.gates { if s.contains(g.clone()) { return true } }
+    false
+}
+fn aws_import_client(ix: Index, mut ld: Loaded, fsi: u32, name: str, aws: AwsRules) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+    if aws_in_gate(name.clone(), aws.clone()) { return true }
+    need(mut ld, ix, fsi)
+    let keys: Vec<str> = [name.clone()]
+    for i in 0..name.len() {
+        if name.byte(i) == '.' { keys.push(name[0..i].clone()); break }
+    }
+    for k in keys {
+        match ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_view(k) {
+            .Some(x) => if aws_in_gate(x.0.clone(), aws.clone()) { return true },
+            .None => {}
+        }
+    }
+    false
+}
+fn aws_mentions(ix: Index, mut ld: Loaded, fsi: u32, node: u32, aws: AwsRules) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return false }
+    need(mut ld, ix, fsi)
+    let t = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+    let k = tree_kind(t, node)
+    let nm = tree_name(t, node)
+    if k == KIND_NEW || k == KIND_OBJECT || k == KIND_NAME { return aws_import_client(ix, mut ld, fsi, nm, aws) }
+    let ks = tree_kids(t, node)
+    if k == KIND_CALL {
+        if nm != "" && aws_import_client(ix, mut ld, fsi, nm, aws) { return true }
+        return ks.len() > 0 && ks[0] != NO_KID && aws_mentions(ix, mut ld, fsi, ks[0], aws)
+    }
+    for c in ks { if c != NO_KID && aws_mentions(ix, mut ld, fsi, c, aws) { return true } }
+    false
+}
+fn aws_local_or_field(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, aws: AwsRules) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+    let cls = enclosing_cls(ix, mut ld, fsi, fi)
+    if cls != NONE {
+        need(mut ld, ix, fsi)
+        let cy = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].types.get_cloned(name.clone()) ?? ""
+        if cy != "" && aws_import_client(ix, mut ld, fsi, cy, aws) { return true }
+        need(mut ld, ix, fsi)
+        if ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].fields.contains(name.clone()) {
+            let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].fields.get_cloned(name.clone()) ?? []
+            for def in defs { if def.node != NO_KID && aws_mentions(ix, mut ld, fsi, def.node, aws) { return true } }
+        }
+    }
+    let a = fi
+    loop {
+        need(mut ld, ix, fsi)
+        if ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.contains(name.clone()) {
+            let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.get_cloned(name.clone()) ?? []
+            for def in defs { if def.node != NO_KID && aws_mentions(ix, mut ld, fsi, def.node, aws) { return true } }
+        }
+        let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].parent
+        if par == NONE { break }
+        a = par
+    }
+    false
+}
+fn aws_receiver_is_client(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return false }
+    need(mut ld, ix, fsi)
+    let t = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+    let k = tree_kind(t, node)
+    let nm = tree_name(t, node)
+    if k == KIND_NEW { return aws_import_client(ix, mut ld, fsi, nm, aws) }
+    if k == KIND_NAME {
+        if expr_type_name(ix, mut ld, fsi, fi, node) is .Some(ty) {
+            if aws_import_client(ix, mut ld, fsi, ty, aws) { return true }
+        }
+        if aws_import_client(ix, mut ld, fsi, nm.clone(), aws) { return true }
+        return aws_local_or_field(ix, mut ld, fsi, fi, nm, aws)
+    }
+    if k == KIND_MEMBER {
+        let dpath = match dotted(at(mut ld, ix, fsi).tree, node) { .Some(x) => x, .None => nm.clone() }
+        if dpath.starts_with("this.") || dpath.starts_with("self.") { return aws_local_or_field(ix, mut ld, fsi, fi, nm, aws) }
+        let root = dpath.clone()
+        for i in 0..dpath.len() { if dpath.byte(i) == '.' { root = dpath[0..i].clone(); break } }
+        if root != dpath { return aws_local_or_field(ix, mut ld, fsi, fi, root, aws) }
+        return false
+    }
+    let ks = tree_kids(t, node)
+    if k == KIND_CALL {
+        if nm != "" && aws_import_client(ix, mut ld, fsi, nm, aws) { return true }
+        if ks.len() > 0 && ks[0] != NO_KID { return aws_receiver_is_client(ix, mut ld, aws, ks[0], fsi, fi) }
+        return false
+    }
+    if ks.len() == 1 && ks[0] != NO_KID { return aws_receiver_is_client(ix, mut ld, aws, ks[0], fsi, fi) }
+    false
+}
+fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32, mut seen: Map<(u32, str), bool>) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return false }
+    need(mut ld, ix, fsi)
+    let t = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+    let k = tree_kind(t, node)
+    let nm = tree_name(t, node)
+    if k == KIND_OBJECT || k == KIND_NEW {
+        return (nm.ends_with("Input") || nm.ends_with("RequestEntry") || nm.contains("PutEventsRequestEntry"))
+            && aws_import_client(ix, mut ld, fsi, nm, aws)
+    }
+    if k == KIND_NAME {
+        let a = fi
+        loop {
+            need(mut ld, ix, fsi)
+            if ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.contains(nm.clone()) {
+                // Each name once: `list = append(list, x)` holds the name itself.
+                if seen.contains((a, nm.clone())) { return false }
+                seen.insert((a, nm.clone()), true)
+                let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.get_cloned(nm.clone()) ?? []
+                for def in defs { if def.node != NO_KID && aws_input_node(ix, mut ld, aws, def.node, fsi, def.scope, mut seen) { return true } }
+            }
+            let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].parent
+            if par == NONE { break }
+            a = par
+        }
+        return false
+    }
+    let ks = tree_kids(t, node)
+    for c in ks { if c != NO_KID && aws_input_node(ix, mut ld, aws, c, fsi, fi, mut seen) { return true } }
+    false
+}
+fn aws_go_call_input(ix: Index, mut ld: Loaded, aws: AwsRules, n: u32, fsi: u32, fi: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
+    let ks = tree_kids(at(mut ld, ix, fsi).tree, n)
+    let seen: Map<(u32, str), bool> = []
+    for i in 1..ks.len() { if ks[i] != NO_KID && aws_input_node(ix, mut ld, aws, ks[i], fsi, fi, mut seen) { return true } }
+    false
+}
 fn lib_member(mut st: Eval, v: u32, name: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { member(mut st.vs, v, name) }
-
 fn lib_co(mut st: Eval, a: u32, b: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { co(mut st.vs, a, b) }
-
 fn lib_undef(mut st: Eval) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { undef(mut st.vs) }
-
 fn lib_s(mut st: Eval, t: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { s(mut st.vs, t.clone()) }
-
 fn lib_u(mut st: Eval, t: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { u(mut st.vs, t.clone()) }
-
 fn lib_obj_empty(mut st: Eval) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } { obj(mut st.vs, []) }
-
 fn lib_verbval(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     node: u32, fsi: u32, fi: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if node == NO_KID { return lib_u(mut st, "verb") }
@@ -279,7 +400,6 @@ fn lib_verbval(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     }
     lib_ev(mut st, ix, mut ld, tails, node, fsi, fi)
 }
-
 fn lib_join(mut st: Eval, base: u32, url: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if base == lib_undef(mut st) { return url }
     if val_kind(st.vs, url) == K_S {
@@ -288,7 +408,6 @@ fn lib_join(mut st: Eval, base: u32, url: u32) -> u32 needs { grafel.db.DbFlat, 
     }
     cat(mut st.vs, [pre(mut st.vs, base), url])
 }
-
 fn lib_axios(mut st: Eval, cfg: u32, url: Option<u32>, verb: Option<u32>, inst_body: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
     let out: Vec<LRow> = []
     for c in splits(mut st.vs, cfg) {
@@ -306,11 +425,10 @@ fn lib_axios(mut st: Eval, cfg: u32, url: Option<u32>, verb: Option<u32>, inst_b
         }
         let base = lib_co(mut st, lib_member(mut st, c, "baseURL"), lib_member(mut st, inst_body, "baseURL"))
         if c == lib_undef(mut st) && match url { .None => true, .Some(_) => false } { continue }
-        out.push(LRow { gives: "http", verb: v, addr: lib_join(mut st, base, u), lib: "axios" })
+        out.push(LRow { gives: "http", verb: v, addr: lib_join(mut st, base, u), lib: "axios" , line: 0, event: "" })
     }
     out
 }
-
 fn lib_axiosm(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, meth: str, inst_body: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
     let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
@@ -321,7 +439,6 @@ fn lib_axiosm(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     let cfg = if ci < pos.len() { pos[ci] } else { lib_obj_empty(mut st) }
     lib_axios(mut st, cfg, .Some(pos[0]), .Some(verb), inst_body)
 }
-
 fn lib_kw_get(kw: [(str, u32)], name: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     let found: Option<u32> = .None
     for e in kw {
@@ -329,7 +446,6 @@ fn lib_kw_get(kw: [(str, u32)], name: str) -> Option<u32> needs { grafel.db.DbFl
     }
     found
 }
-
 fn lib_requests(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     hr: HttpRules, n: u32, fsi: u32, fi: u32, meth: str, base: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
     let (pos, kw) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
@@ -339,7 +455,7 @@ fn lib_requests(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
             .None => if pos.len() > 0 { .Some(pos[0]) } else { .None },
         }
         match u {
-            .Some(x) => return [LRow { gives: "http", verb: lib_s(mut st, upper_ascii(meth.clone())), addr: lib_join(mut st, base, x), lib: "requests" }],
+            .Some(x) => return [LRow { gives: "http", verb: lib_s(mut st, upper_ascii(meth.clone())), addr: lib_join(mut st, base, x), lib: "requests" , line: 0, event: "" }],
             .None => return [],
         }
     }
@@ -353,29 +469,27 @@ fn lib_requests(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
             .None => if pos.len() > 1 { .Some(pos[1]) } else { .None },
         }
         match u {
-            .Some(x) => return [LRow { gives: "http", verb: v, addr: lib_join(mut st, base, x), lib: "requests" }],
+            .Some(x) => return [LRow { gives: "http", verb: v, addr: lib_join(mut st, base, x), lib: "requests" , line: 0, event: "" }],
             .None => return [],
         }
     }
     []
 }
-
 fn lib_gohttp(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, meth: str) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
     let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
     if (meth == "Get" || meth == "Head" || meth == "Post" || meth == "PostForm") && pos.len() > 0 {
         let v = if meth == "PostForm" { "POST" } else { upper_ascii(meth.clone()) }
-        return [LRow { gives: "http", verb: lib_s(mut st, v.clone()), addr: pos[0], lib: "net/http" }]
+        return [LRow { gives: "http", verb: lib_s(mut st, v.clone()), addr: pos[0], lib: "net/http" , line: 0, event: "" }]
     }
     if meth == "NewRequest" && pos.len() > 1 {
-        return [LRow { gives: "http", verb: pos[0], addr: pos[1], lib: "net/http" }]
+        return [LRow { gives: "http", verb: pos[0], addr: pos[1], lib: "net/http" , line: 0, event: "" }]
     }
     if meth == "NewRequestWithContext" && pos.len() > 2 {
-        return [LRow { gives: "http", verb: pos[1], addr: pos[2], lib: "net/http" }]
+        return [LRow { gives: "http", verb: pos[1], addr: pos[2], lib: "net/http" , line: 0, event: "" }]
     }
     []
 }
-
 fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let t = val_kind(st.vs, v)
     let lk = lib_lower(key.clone())
@@ -408,7 +522,6 @@ fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 needs { grafel.db.DbFlat, 
     }
     undef(mut st.vs)
 }
-
 fn lib_deep(mut st: Eval, o: u32, key: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if d > 3 || val_kind(st.vs, o) != K_O { return undef(mut st.vs) }
     let lk = lib_lower(key.clone())
@@ -422,14 +535,208 @@ fn lib_deep(mut st: Eval, o: u32, key: str, d: u32) -> u32 needs { grafel.db.DbF
     }
     undef(mut st.vs)
 }
-
 fn lib_find_op(aws: AwsRules, key: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     match aws.op_at.get_cloned(lib_lower(key.clone())) {
         .Some(i) => .Some(i),
         .None => .None,
     }
 }
-
+fn lib_ast_pairs(ix: Index, mut ld: Loaded, fsi: u32, root: u32, key: str) -> Vec<(u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+    let out: Vec<(u32, u32)> = []
+    if root == NO_KID { return out }
+    let want = lib_lower(key)
+    let stack: Vec<u32> = [root]
+    while stack.len() > 0 {
+        let n = stack[stack.len() - 1]
+        let _ = stack.truncate(stack.len() - 1)
+        need(mut ld, ix, fsi)
+        let t = at(mut ld, ix, fsi).tree
+        if tree_kind(t, n) == KIND_PAIR && lib_lower(tree_name(t, n)) == want {
+            let ck = tree_kids(t, n)
+            if ck.len() > 0 {
+                out.push((ck[0], if ck.len() > 1 { ck[1] } else { NO_KID }))
+            }
+        }
+        let kids = tree_kids(t, n)
+        for c in kids { if c != NO_KID { stack.push(c) } }
+    }
+    out
+}
+fn lib_fn_root(ix: Index, mut ld: Loaded, fsi: u32, fi: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let n = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].node
+    if n == NO_KID { 0 } else { n }
+}
+fn lib_ast_deep_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: str) -> Vec<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+    let ps = lib_ast_pairs(ix, mut ld, fsi, n, key.clone())
+    if ps.len() > 0 {
+        let out: Vec<u32> = []
+        for p in ps { out.push(p.0) }
+        return out
+    }
+    let root = lib_fn_root(ix, mut ld, fsi, fi)
+    let ps2 = lib_ast_pairs(ix, mut ld, fsi, root, key)
+    let out: Vec<u32> = []
+    for p in ps2 { out.push(p.0) }
+    out
+}
+fn lib_ast_key_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: str) -> Vec<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
+    let out: Vec<u32> = []
+    let ps = lib_ast_pairs(ix, mut ld, fsi, n, key)
+    for p in ps {
+        let val = p.0
+        need(mut ld, ix, fsi)
+        let vk = tree_kind(at(mut ld, ix, fsi).tree, val)
+        if vk == KIND_OBJECT {
+            let t = at(mut ld, ix, fsi).tree
+            for c in tree_kids(t, val) {
+                need(mut ld, ix, fsi)
+                let t2 = at(mut ld, ix, fsi).tree
+                if tree_kind(t2, c) == KIND_PAIR {
+                    let ck = tree_kids(t2, c)
+                    if ck.len() > 1 && ck[1] != NO_KID { out.push(ck[1]) }
+                }
+            }
+        } else if vk == KIND_NAME {
+            let vname = tree_name(at(mut ld, ix, fsi).tree, val)
+            let root = lib_fn_root(ix, mut ld, fsi, fi)
+            // assignments items[key] = ... in this function
+            let stack: Vec<u32> = [root]
+            while stack.len() > 0 {
+                let x = stack[stack.len() - 1]
+                let _ = stack.truncate(stack.len() - 1)
+                need(mut ld, ix, fsi)
+                let t = at(mut ld, ix, fsi).tree
+                if tree_kind(t, x) == KIND_ASSIGN {
+                    let ak = tree_kids(t, x)
+                    if ak.len() == 2 && ak[0] != NO_KID && tree_kind(t, ak[0]) == KIND_INDEX {
+                        let ik = tree_kids(t, ak[0])
+                        if ik.len() == 2 && ik[0] != NO_KID && tree_name(t, ik[0]) == vname && ik[1] != NO_KID {
+                            out.push(ik[1])
+                        }
+                    }
+                }
+                let kids = tree_kids(t, x)
+                for c in kids { if c != NO_KID { stack.push(c) } }
+            }
+        }
+    }
+    out
+}
+fn lib_go_input_line(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, kids: [u32], opname: str, fallback: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let t = at(mut ld, ix, fsi).tree
+    for i in 0..kids.len() {
+        let j = kids.len() - 1 - i
+        let c = kids[j]
+        if c != NO_KID && tree_kind(t, c) == KIND_OBJECT { return t.nodes[c.to_u64()].line }
+    }
+    let root = lib_fn_root(ix, mut ld, fsi, fi)
+    let want = "${opname}Input"
+    let stack: Vec<u32> = [root]
+    while stack.len() > 0 {
+        let x = stack[stack.len() - 1]
+        let _ = stack.truncate(stack.len() - 1)
+        need(mut ld, ix, fsi)
+        let t = at(mut ld, ix, fsi).tree
+        if tree_kind(t, x) == KIND_OBJECT {
+            let nm = tree_name(t, x)
+            if nm.ends_with(want.clone()) { return t.nodes[x.to_u64()].line }
+        }
+        let ks = tree_kids(t, x)
+        for c in ks { if c != NO_KID { stack.push(c) } }
+    }
+    fallback
+}
+fn lib_all_pairs(ix: Index, mut ld: Loaded, fsi: u32, root: u32, key: str) -> Vec<(u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
+    return lib_ast_pairs(ix, mut ld, fsi, root, key)
+}
+fn lib_text_of_node(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    node: u32, fsi: u32, fi: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return "".clone() }
+    let v = lib_ev(mut st, ix, mut ld, tails, node, fsi, fi)
+    if val_kind(st.vs, v) == K_S { return text_at(st.vs, val_a(st.vs, v)) }
+    if val_kind(st.vs, v) == K_PROF { return lib_text_of_node(mut st, ix, mut ld, tails, val_child(st.vs, v, 0), fsi, fi) }
+    if val_kind(st.vs, v) == K_ALT {
+        for j in 0..val_len(st.vs, v) {
+            let x = val_child(st.vs, v, j)
+            if val_kind(st.vs, x) == K_S { return text_at(st.vs, val_a(st.vs, x)) }
+        }
+    }
+    "".clone()
+}
+pub fn lib_aws_event(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, service: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+    let parts: Vec<str> = []
+    if service == "events" {
+        let srcs = lib_all_pairs(ix, mut ld, fsi, n, "Source".clone())
+        let types = lib_all_pairs(ix, mut ld, fsi, n, "DetailType".clone())
+        let sv = if srcs.len() > 0 { lib_text_of_node(mut st, ix, mut ld, tails, srcs[0].0, fsi, fi) } else { "".clone() }
+        let tv = if types.len() > 0 { lib_text_of_node(mut st, ix, mut ld, tails, types[0].0, fsi, fi) } else { "".clone() }
+        if sv != "" { parts.push("source=$sv") }
+        if tv != "" { parts.push("detail-type=$tv") }
+        return std.text.join(parts, ";")
+    }
+    if service == "sns" || service == "sqs" {
+        let attrs = lib_all_pairs(ix, mut ld, fsi, n, "MessageAttributes".clone())
+        for ap in attrs {
+            let obj = ap.0
+            if obj == NO_KID { continue }
+            need(mut ld, ix, fsi)
+            if tree_kind(at(mut ld, ix, fsi).tree, obj) != KIND_OBJECT { continue }
+            let kids = tree_kids(at(mut ld, ix, fsi).tree, obj)
+            for c in kids {
+                need(mut ld, ix, fsi)
+                let t = at(mut ld, ix, fsi).tree
+                if c == NO_KID || tree_kind(t, c) != KIND_PAIR { continue }
+                let an = tree_name(t, c)
+                let ck = tree_kids(t, c)
+                if ck.len() == 0 || ck[0] == NO_KID { continue }
+                let svs = lib_all_pairs(ix, mut ld, fsi, ck[0], "StringValue".clone())
+                if svs.len() > 0 {
+                    let v = lib_text_of_node(mut st, ix, mut ld, tails, svs[0].0, fsi, fi)
+                    if v != "" { parts.push("$an=$v") }
+                }
+            }
+        }
+        return std.text.join(parts, ";")
+    }
+    "".clone()
+}
+pub fn lib_aws_annot(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, a: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
+    let out: Vec<LRow> = []
+    let aname = tree_name(at(mut ld, ix, fsi).tree, a)
+    let service = ""
+    let access = ""
+    let arg_names: Vec<str> = []
+    let hit = false
+    for l in aws.listeners {
+        if l.0 == aname { service = l.1.clone(); access = l.2.clone(); arg_names = l.3.clone(); hit = true }
+    }
+    if !hit { return out }
+    let line = at(mut ld, ix, fsi).tree.nodes[a.to_u64()].line
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, a)
+    let vals: Vec<u32> = []
+    for c in kids {
+        if c == NO_KID { continue }
+        let t = at(mut ld, ix, fsi).tree
+        if tree_kind(t, c) == KIND_PAIR {
+            let ck = tree_kids(t, c)
+            if ck.len() > 0 && ck[0] != NO_KID && arg_names.contains(tree_name(t, c)) {
+                vals.push(lib_ev(mut st, ix, mut ld, tails, ck[0], fsi, fi))
+            }
+        }
+    }
+    let opname = if service == "sqs" { if access == "receive" { "ReceiveMessage".clone() } else { "SendMessage".clone() } }
+        else if service == "sns" { "Publish".clone() } else { "Publish".clone() }
+    if vals.len() == 0 { return out }
+    let all: Vec<u32> = []
+    for v in vals { for one in splits(mut st.vs, v) { all.push(one) } }
+    let addr = alt(mut st.vs, all.view_of())
+    out.push(LRow { gives: "aws", verb: lib_s(mut st, opname), addr: addr, lib: "aws $service", line, event: "" })
+    out
+}
 fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
@@ -441,6 +748,7 @@ fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
     }
     if !found_hop || recv == NO_KID { return [] }
     let e = recv
+    let efi = fi
     let d = dotted(at(mut ld, ix, fsi).tree, recv)
     match d {
         .Some(ds) => {
@@ -451,7 +759,7 @@ fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
                     let has_loc = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.contains(ds.clone())
                     if has_loc {
                         let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(ds.clone()) ?? []
-                        if defs.len() > 0 { e = defs[0].node }
+                        if defs.len() > 0 { e = defs[0].node; efi = defs[0].scope }
                         break
                     }
                     let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].parent
@@ -464,7 +772,7 @@ fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
                 if fcls != NONE {
                     let fld = ds[5..ds.len()].clone()
                     let list = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[fcls.to_u64()].fields.get_cloned(fld) ?? []
-                    if list.len() > 0 { e = list[0].node }
+                    if list.len() > 0 { e = list[0].node; efi = list[0].scope }
                 }
             }
         },
@@ -475,28 +783,46 @@ fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
     let kind = aws.handles.get_cloned(tree_name(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, e)) ?? ""
     for h in aws.handle_ops {
         if h.1 == name && h.0 == kind {
-            let (pos, _) = lib_args(mut st, ix, mut ld, tails, e, fsi, fi)
+            let (pos, _) = lib_args(mut st, ix, mut ld, tails, e, fsi, efi)
             let access = h.2.clone()
             let op = if access == "write" { "PutItem" }
                 else if access == "read" { "Query" }
                 else if access == "send" { if kind == "queue" { "SendMessage" } else { "Publish" } }
                 else { "ReceiveMessage" }
             let addr = if pos.len() > 0 { pos[0] } else { lib_u(mut st, "handle") }
-            return [LRow { gives: "aws", verb: lib_s(mut st, op), addr: addr, lib: "aws handle" }]
+            return [LRow { gives: "aws", verb: lib_s(mut st, op), addr: addr, lib: "aws handle" , line: 0, event: "" }]
         }
     }
     []
 }
-
 fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
-    let norm = lib_lower(name.replace("_", ""))
+    let norm0 = lib_lower(name.replace("_", ""))
+    let lang = at(mut ld, ix, fsi).lang.clone()
+    let norm = if lang == "go" && norm0.ends_with("withcontext") { norm0[0..norm0.len() - 11].clone() } else { norm0 }
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
+    let client_ok = if recv != NO_KID { aws_receiver_is_client(ix, mut ld, aws, recv, fsi, fi) } else { false }
     let inputs: Option<u32> = .None
     let op_i: Option<u32> = .None
-    if (norm == "send" || norm == "sendasync") && kids.len() > 1 && kids[1] != NO_KID {
+    let cmd_node: u32 = NO_KID
+    // Spring framework templates, by the declared type of the receiver.
+    if lang == "java" && recv != NO_KID {
+        if expr_type_name(ix, mut ld, fsi, fi, recv) is .Some(ty) {
+            for tpl in aws.templates {
+                if tpl.0 == ty && tpl.1.contains(name.clone()) {
+                    let pos = lib_args(mut st, ix, mut ld, tails, n, fsi, fi).0
+                    if pos.len() > 0 {
+                        let opname = if tpl.2 == "sqs" { "SendMessage".clone() } else { "Publish".clone() }
+                        return [LRow { gives: "aws", verb: lib_s(mut st, opname), addr: pos[0], lib: "aws ${tpl.2}", line: at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line, event: "" }]
+                    }
+                    return []
+                }
+            }
+        }
+    }
+    if client_ok && (norm == "send" || norm == "sendasync") && kids.len() > 1 && kids[1] != NO_KID {
         let a = kids[1]
         if tree_kind(at(mut ld, ix, fsi).tree, a) == KIND_NAME {
             let aname = tree_name(at(mut ld, ix, fsi).tree, a)
@@ -517,6 +843,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         if tree_kind(at(mut ld, ix, fsi).tree, a) == KIND_NEW {
             let aname = tree_name(at(mut ld, ix, fsi).tree, a)
             if aname.ends_with("Command") {
+                cmd_node = a
                 let low = lib_lower(aname.clone())
                 let short = aname[0..aname.len() - 7].clone()
                 let o = match aws.aliases.get_cloned(low) {
@@ -535,11 +862,16 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         }
     }
     if op_i is .None {
-        op_i = lib_find_op(aws, norm.clone())
+        if recv != NO_KID && lang != "go" {
+            let hrows = lib_aws_handle(mut st, ix, mut ld, tails, aws.clone(), n, fsi, fi)
+            if hrows.len() > 0 { return hrows }
+        }
+        let go_input = if lang == "go" && !client_ok { aws_go_call_input(ix, mut ld, aws, n, fsi, fi) } else { false }
+        if client_ok || go_input { op_i = lib_find_op(aws, norm.clone()) }
         let pos: Vec<u32> = []
         let kw: Vec<(str, u32)> = []
         let have_args = false
-        if op_i is .None && recv != NO_KID && aws.document.contains(name.clone()) {
+        if op_i is .None && recv != NO_KID && client_ok && aws.document.contains(name.clone()) {
             let a = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
             pos = a.0
             kw = a.1
@@ -575,13 +907,21 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
                             j += 1
                         }
                         let last = if ks.len() > 0 { ks[ks.len() - 1] } else { NO_KID }
-                        if last != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, last) == KIND_FUNCTION {
+                        if ks.len() == 1 && last != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, last) == KIND_FUNCTION {
                             let xv = at(mut ld, ix, fsi).tree.nodes[last.to_u64()].x
                             if xv < 0 {
                                 let gi = (0 - xv.to_i64() - 1).to_u32()
                                 let calls = at(mut ld, ix, fsi).fns[gi.to_u64()].calls.clone()
+                                let lp = at(mut ld, ix, fsi).fns[gi.to_u64()].params.clone()
+                                let lparam = if lp.len() > 0 { lp[0].name.clone() } else { "".clone() }
                                 let fields: Vec<Field> = []
                                 for c in calls {
+                                    let tk = at(mut ld, ix, fsi).tree
+                                    let ck = tree_kids(tk, c)
+                                    let rn = if ck.len() > 0 && ck[0] != NO_KID {
+                                        match dotted(tk, ck[0]) { .Some(x) => x, .None => "".clone() }
+                                    } else { "".clone() }
+                                    if lparam != "" && rn != lparam { continue }
                                     let (cp, _) = lib_args(mut st, ix, mut ld, tails, c, fsi, gi)
                                     let val = if cp.len() > 0 { cp[0] } else { lib_undef(mut st) }
                                     fields.push(key(tree_name(at(mut ld, ix, fsi).tree, c), val))
@@ -619,23 +959,84 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         }
     }
     let op = aws.ops[match op_i { .Some(i) => i.to_u64(), .None => return [] }].clone()
+    let ev = lib_aws_event(mut st, ix, mut ld, tails, n, fsi, fi, op.service.clone())
     let out: Vec<LRow> = []
+    let mut_line: u32 = 0
+    if lang == "go" {
+        mut_line = lib_go_input_line(ix, mut ld, fsi, fi, kids.view_of(), op.op.clone(), 0)
+    } else if cmd_node != NO_KID {
+        mut_line = at(mut ld, ix, fsi).tree.nodes[cmd_node.to_u64()].line
+    } else {
+        mut_line = at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line
+    }
+    // Batch forms with a map (RequestItems): the keys are the addresses.
+    if op.form == "keys" {
+        let knodes = lib_ast_key_nodes(ix, mut ld, fsi, fi, n, op.key.clone())
+        let kvals: Vec<u32> = []
+        for kn in knodes {
+            let kv = lib_ev(mut st, ix, mut ld, tails, kn, fsi, fi)
+            if kv != undef(mut st.vs) { kvals.push(kv) }
+        }
+        if kvals.len() > 0 {
+            let all = alt(mut st.vs, kvals.view_of())
+            for one in splits(mut st.vs, all) {
+                out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: one, lib: "aws ${op.service}", line: mut_line, event: ev.clone() })
+            }
+            return out
+        }
+    }
     let inp = match inputs { .Some(x) => x, .None => return [] }
     for one in splits(mut st.vs, inp) {
         let v = lib_anycase(mut st, one, op.key.clone())
         if v == undef(mut st.vs) && op.other != "" { v = lib_anycase(mut st, one, op.other.clone()) }
         if v == undef(mut st.vs) && op.form == "deep" { v = lib_deep(mut st, one, op.key.clone(), 0) }
+        if v == undef(mut st.vs) && op.form == "deep" {
+            let dnodes = lib_ast_deep_nodes(ix, mut ld, fsi, fi, n, op.key.clone())
+            let dvals: Vec<u32> = []
+            for dn in dnodes {
+                let dv = lib_ev(mut st, ix, mut ld, tails, dn, fsi, fi)
+                if dv != undef(mut st.vs) { dvals.push(dv) }
+            }
+            if dvals.len() > 0 { v = alt(mut st.vs, dvals.view_of()) }
+        }
         if v == undef(mut st.vs) && op.dflt != "" { v = lib_s(mut st, op.dflt.clone()) }
         if v == undef(mut st.vs) {
-            let lang = at(mut ld, ix, fsi).lang.clone()
             let ok = val_kind(st.vs, one)
             if lang == "java" && (ok == K_S || ok == K_SET) { v = one } else { continue }
         }
-        out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: v, lib: "aws ${op.service}" })
+        out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: v, lib: "aws ${op.service}", line: mut_line, event: ev.clone() })
+    }
+    if lang == "go" && op.service == "events" && op.op == "PutEvents" && out.len() > 0 {
+        let root = lib_fn_root(ix, mut ld, fsi, fi)
+        let entry_line: u32 = 0
+        let stack: Vec<u32> = [root]
+        while stack.len() > 0 && entry_line == 0 {
+            let x = stack[stack.len() - 1]
+            let _ = stack.truncate(stack.len() - 1)
+            need(mut ld, ix, fsi)
+            let t = at(mut ld, ix, fsi).tree
+            if tree_kind(t, x) == KIND_OBJECT && tree_name(t, x).ends_with("PutEventsRequestEntry") {
+                entry_line = t.nodes[x.to_u64()].line
+            }
+            for c in tree_kids(t, x) { if c != NO_KID { stack.push(c) } }
+        }
+        if entry_line == 0 {
+            let eps = lib_ast_pairs(ix, mut ld, fsi, n, "Entries".clone())
+            for p in eps {
+                need(mut ld, ix, fsi)
+                entry_line = at(mut ld, ix, fsi).tree.nodes[p.0.to_u64()].line
+            }
+        }
+        if entry_line > 0 {
+            let base: Vec<LRow> = []
+            for r in out { base.push(r.clone()) }
+            for r in base {
+                out.push(LRow { gives: r.gives.clone(), verb: r.verb, addr: r.addr, lib: r.lib.clone(), line: entry_line, event: r.event.clone() })
+            }
+        }
     }
     out
 }
-
 fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
@@ -672,7 +1073,7 @@ fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
                 let base = if val_kind(st.vs, v) == K_INST {
                     member(mut st.vs, val_child(st.vs, v, 1), "baseURL")
                 } else { undef(mut st.vs) }
-                let res: Vec<LRow> = [LRow { gives: "http", verb: verb ?? lib_undef(mut st), addr: lib_join(mut st, base, pos[0]), lib: "WebClient" }]
+                let res: Vec<LRow> = [LRow { gives: "http", verb: verb ?? lib_undef(mut st), addr: lib_join(mut st, base, pos[0]), lib: "WebClient" , line: 0, event: "" }]
                 return res
             }
         }
@@ -680,8 +1081,6 @@ fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     let empty: Vec<LRow> = []
     empty
 }
-
-/// The library calls of one call node, as Engine.library.
 pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
@@ -730,7 +1129,7 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 let opt = if pos.len() > 1 { pos[1] } else { undef(mut st.vs) }
                 for o in splits(mut st.vs, opt) {
                     let verb = lib_co(mut st, lib_member(mut st, o, "method"), lib_s(mut st, "GET"))
-                    out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "fetch" })
+                    out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "fetch" , line: 0, event: "" })
                 }
             }
         } else if root == k_requests && p.len() == 1 {
@@ -763,12 +1162,12 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             if lib_is_verb(hr, meth.clone()) {
                 let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                 if pos.len() > 0 {
-                    out.push(LRow { gives: "http", verb: lib_s(mut st, upper_ascii(meth.clone())), addr: pos[0], lib: "HttpClient" })
+                    out.push(LRow { gives: "http", verb: lib_s(mut st, upper_ascii(meth.clone())), addr: pos[0], lib: "HttpClient" , line: 0, event: "" })
                 }
             } else if meth == "request" {
                 let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                 if pos.len() > 1 {
-                    out.push(LRow { gives: "http", verb: pos[0], addr: pos[1], lib: "HttpClient" })
+                    out.push(LRow { gives: "http", verb: pos[0], addr: pos[1], lib: "HttpClient" , line: 0, event: "" })
                 }
             }
         } else if kind == k_rest && hr.rest.contains(meth.clone()) {
@@ -779,7 +1178,7 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                     let mnode = if kids.len() > 2 { kids[2] } else { NO_KID }
                     lib_verbval(mut st, ix, mut ld, tails, mnode, fsi, fi)
                 }
-                out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "RestTemplate" })
+                out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "RestTemplate" , line: 0, event: "" })
             }
         }
     } else if ck == K_INST && lib_tag_kind(st.vs, cv) == k_axios {

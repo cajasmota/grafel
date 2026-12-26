@@ -36,7 +36,7 @@ func Many(ctx context.Context, w []types.WriteRequest) {
 	db.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{RequestItems: items})
 }
 
-// s6: no link, one of two known values.
+// s6: one of two known values gives a link to each.
 func Audit(ctx context.Context, stage string) {
 	var table string
 	if stage == "x" {

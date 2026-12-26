@@ -14,6 +14,8 @@ and 1 call of unknown things
 cross-system links:
 reads table Table  infra/app.ts:18
 sends to bus Bus  infra/app.ts:19
+sends to queue fast-queue
+sends to queue slow-queue
 starts machine Flow  infra/app.ts:22
 $ flow OrderHandler.handleRequest
 OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
@@ -48,13 +50,14 @@ more: grafel flow OrderHandler.OrderHandler, grafel impact OrderRepo.save
 $ cycles
 no circles
 $ modules --depth 1
-modules	6	11
+modules	6	12
 module	go	infra	5	SENDS_TO=3	WRITES=2
 module	ts	infra	4	READS=1	SENDS_TO=3
 module	py	infra	3	SENDS_TO=1	WRITES=2
 module	infra	go	2	RUNS=2
 module	java	.	2	SENDS_TO=1	WRITES=1
 module	java	infra	2	RECEIVES_FROM=1	SENDS_TO=1
+module	ts	.	2	SENDS_TO=2
 module	go	.	1	READS=1
 module	infra	java	1	RUNS=1
 module	infra	py	1	RUNS=1
@@ -70,6 +73,8 @@ handler  ts/send.ts:18
   sends to bus Bus
   reads table Table
   lookup  ts/send.ts:14
+  sends to queue slow-queue
+  sends to queue fast-queue
   starts machine Flow
 not in this repository: @aws-sdk/client-sqs.SQSClient (2 calls), @aws-sdk/client-eventbridge.EventBridgeClient (1), @aws-sdk/client-sfn.SFNClient (1), @aws-sdk/client-sns.SNSClient (1), aws-sdk.DynamoDB (1)
 $ flow PyWrite
@@ -165,7 +170,7 @@ called by none
 24    await docs.get({ TableName: config.table, Key: { id: '1' } }).promise();
 25    // case 12: no link, the address comes from a service.
 26    await sqs.send(new SendMessageCommand({ QueueUrl: await lookup(), MessageBody: 'x' }));
-27    // case 13: no link, one of two, picked while running.
+27    // case 13: both possible values give a link.
 28    await sqs.send(new SendMessageCommand({ QueueUrl: event.fast ? 'fast-queue' : 'slow-queue', MessageBody: 'x' }));
 29    // case 28: a state machine.
 30    await sfn.send(new StartExecutionCommand({ stateMachineArn: process.env.MACHINE }));

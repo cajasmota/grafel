@@ -1,6 +1,5 @@
 /// Values as numbers in one arena, and what is done with them.
 namespace grafel.values
-
 pub const K_S: u8 = 0
 pub const K_U: u8 = 1
 pub const K_UNDEF: u8 = 2
@@ -24,23 +23,18 @@ pub const K_SELF: u8 = 19
 pub const K_PRE: u8 = 20
 pub const K_GORECV: u8 = 21
 pub const K_OBJ_OF: u8 = 22
-
+pub const K_PROF: u8 = 23
 pub const MAX_ALT: u64 = 8
 pub const MAX_DEPTH: u32 = 6
-
 /// The text pieces of an expansion: literal text, a setting, or what is not known.
 pub const TOK_TEXT: u8 = 0
 pub const TOK_SET: u8 = 1
 pub const TOK_ANY: u8 = 2
-
-pub struct Tok { pub kind: u8, pub text: str }
-
+pub struct Tok { pub kind: u8, pub text: str, pub prof: str }
 /// One entry of an object: a key and its value, or a spread value.
 pub struct Field { pub name: str, pub value: u32, pub spread: bool }
-
 @derive(Copy)
 struct Val { kind: u8, a: u32, b: u32, start: u64, len: u64 }
-
 /// The arena of all values of a run. A value is its number here.
 pub struct Values {
     vals: Vec<Val> = [],
@@ -51,9 +45,7 @@ pub struct Values {
     funcs: Vec<(u32, u32)> = [],
     func_at: Map<(u32, u32), u32> = [],
 }
-
 pub fn new() -> Values { Values {} }
-
 fn text_id(mut vs: Values, s: str) -> u32 {
     if vs.text_at.contains(s) { return vs.text_at.get_cloned(s) ?? 0 }
     let id = vs.texts.len().to_u32()
@@ -61,10 +53,8 @@ fn text_id(mut vs: Values, s: str) -> u32 {
     vs.text_at.insert(s.clone(), id)
     id
 }
-
 @overflow(wrap)
 fn mix(h: u64, x: u64) -> u64 { (h ^ x) * 1099511628211 }
-
 @overflow(wrap)
 fn key_hash(kind: u8, a: u32, b: u32, kids: [u32]) -> u64 {
     let h = mix(1469598103934665603, kind.to_u64())
@@ -76,7 +66,6 @@ fn key_hash(kind: u8, a: u32, b: u32, kids: [u32]) -> u64 {
     h = (h ^ (h >> 32)) * 11400714819323198485
     h ^ (h >> 29)
 }
-
 fn same_val(vs: Values, id: u32, kind: u8, a: u32, b: u32, kids: [u32]) -> bool {
     let v = vs.vals[id.to_u64()]
     if v.kind != kind || v.a != a || v.b != b || v.len != kids.len() { return false }
@@ -86,7 +75,6 @@ fn same_val(vs: Values, id: u32, kind: u8, a: u32, b: u32, kids: [u32]) -> bool 
     }
     true
 }
-
 fn intern_grow(mut vs: Values) {
     let cap = if vs.table.len() == 0 { 16 } else { vs.table.len() * 2 }
     let t: Vec<u32> = []
@@ -103,7 +91,6 @@ fn intern_grow(mut vs: Values) {
         vs.table[at] = id.to_u32() + 1
     }
 }
-
 fn make(mut vs: Values, kind: u8, a: u32, b: u32, kids: [u32]) -> u32 {
     if (vs.vals.len() + 1) * 10 > vs.table.len() * 7 { intern_grow(mut vs) }
     let mask = vs.table.len() - 1
@@ -121,12 +108,10 @@ fn make(mut vs: Values, kind: u8, a: u32, b: u32, kids: [u32]) -> u32 {
     vs.table[at] = id + 1
     id
 }
-
 fn text_of(vs: Values, v: u32) -> str {
     let id = vs.vals[v.to_u64()].a
     vs.texts[id.to_u64()].clone()
 }
-
 pub fn kind_name(k: u8) -> str {
     match k {
         K_S => "s", K_U => "u", K_UNDEF => "undef", K_P => "p", K_THIS => "this",
@@ -134,10 +119,9 @@ pub fn kind_name(k: u8) -> str {
         K_INST => "inst", K_FN => "fn", K_BOUND => "bound", K_METH => "meth",
         K_CLS => "cls", K_MOD => "mod", K_EXT => "ext", K_LIB => "lib",
         K_SET => "set", K_SELF => "self", K_PRE => "pre", K_GORECV => "gorecv",
-        K_OBJ_OF => "obj_of", _ => "?",
+        K_OBJ_OF => "obj_of", K_PROF => "prof", _ => "?",
     }
 }
-
 fn fn_id(mut vs: Values, fid: u32, idx: u32) -> u32 {
     let key = (fid, idx)
     if vs.func_at.contains(key) { return vs.func_at.get_cloned(key) ?? 0 }
@@ -146,71 +130,57 @@ fn fn_id(mut vs: Values, fid: u32, idx: u32) -> u32 {
     vs.func_at.insert(key, id)
     id
 }
-
 pub fn s(mut vs: Values, text: str) -> u32 {
     let id = text_id(mut vs, text)
     make(mut vs, K_S, id, 0, [])
 }
-
 pub fn u(mut vs: Values, why: str) -> u32 {
     let id = text_id(mut vs, why)
     make(mut vs, K_U, id, 0, [])
 }
-
 pub fn undef(mut vs: Values) -> u32 { make(mut vs, K_UNDEF, 0, 0, []) }
-
 pub fn fnv(mut vs: Values, fid: u32, idx: u32) -> u32 {
     let id = fn_id(mut vs, fid, idx)
     make(mut vs, K_FN, id, 0, [])
 }
-
 pub fn cls(mut vs: Values, fid: u32, name: str) -> u32 {
     let n = text_id(mut vs, name)
     make(mut vs, K_CLS, fid, n, [])
 }
-
 pub fn selfv(mut vs: Values, fid: u32, name: str) -> u32 {
     let n = text_id(mut vs, name)
     make(mut vs, K_SELF, fid, n, [])
 }
-
 pub fn obj_of(mut vs: Values, fid: u32, name: str) -> u32 {
     let n = text_id(mut vs, name)
     make(mut vs, K_OBJ_OF, fid, n, [])
 }
-
 fn path_ids(mut vs: Values, path: [str]) -> Vec<u32> {
     let ks: Vec<u32> = []
     for x in path { ks.push(text_id(mut vs, x)) }
     ks
 }
-
 pub fn p(mut vs: Values, fid: u32, idx: u32, pos: u32, path: [str]) -> u32 {
     let f = fn_id(mut vs, fid, idx)
     let ks = path_ids(mut vs, path)
     make(mut vs, K_P, f, pos, ks.view_of())
 }
-
 pub fn this(mut vs: Values, fid: u32, name: str, path: [str]) -> u32 {
     let n = text_id(mut vs, name)
     let ks = path_ids(mut vs, path)
     make(mut vs, K_THIS, fid, n, ks.view_of())
 }
-
 pub fn ch(mut vs: Values, fid: u32, cond: str, then_v: u32, else_v: u32) -> u32 {
     let n = text_id(mut vs, cond)
     let ks: [u32; 2] = [then_v, else_v]
     make(mut vs, K_CH, fid, n, ks)
 }
-
 pub fn key(name: str, value: u32) -> Field {
     Field { name: name.clone(), value: value, spread: false }
 }
-
 pub fn spread(value: u32) -> Field {
     Field { name: "", value: value, spread: true }
 }
-
 pub fn obj(mut vs: Values, entries: [Field]) -> u32 {
     let ks: Vec<u32> = []
     for e in entries {
@@ -223,47 +193,43 @@ pub fn obj(mut vs: Values, entries: [Field]) -> u32 {
     }
     make(mut vs, K_O, 0, 0, ks.view_of())
 }
-
 pub fn inst(mut vs: Values, tag: u32, body: u32) -> u32 {
     let ks: [u32; 2] = [tag, body]
     make(mut vs, K_INST, 0, 0, ks)
 }
-
 pub fn bound(mut vs: Values, fid: u32, idx: u32, recv: u32) -> u32 {
     let f = fn_id(mut vs, fid, idx)
     let ks: [u32; 1] = [recv]
     make(mut vs, K_BOUND, f, 0, ks)
 }
-
 pub fn meth(mut vs: Values, recv: u32, name: str) -> u32 {
     let n = text_id(mut vs, name)
     make(mut vs, K_METH, recv, n, [])
 }
-
 pub fn module(mut vs: Values, fid: u32) -> u32 { make(mut vs, K_MOD, fid, 0, []) }
-
 pub fn ext(mut vs: Values, name: str) -> u32 {
     let n = text_id(mut vs, name)
     make(mut vs, K_EXT, n, 0, [])
 }
-
 pub fn lib(mut vs: Values, mod_name: str, path: [str]) -> u32 {
     let n = text_id(mut vs, mod_name)
     let ks = path_ids(mut vs, path)
     make(mut vs, K_LIB, n, 0, ks.view_of())
 }
-
 pub fn set(mut vs: Values, name: str) -> u32 {
     let n = text_id(mut vs, name)
     make(mut vs, K_SET, n, 0, [])
 }
-
+pub fn prof(mut vs: Values, name: str, inner: u32) -> u32 {
+    let id = text_id(mut vs, name)
+    let ks: [u32; 1] = [inner]
+    make(mut vs, K_PROF, id, 0, ks)
+}
 pub fn gorecv(mut vs: Values, folder: str, typ: str) -> u32 {
     let a = text_id(mut vs, folder)
     let b = text_id(mut vs, typ)
     make(mut vs, K_GORECV, a, b, [])
 }
-
 pub fn cat(mut vs: Values, parts: [u32]) -> u32 {
     let out: Vec<u32> = []
     for p in parts {
@@ -284,7 +250,6 @@ pub fn cat(mut vs: Values, parts: [u32]) -> u32 {
     if out.len() > 40 { return u(mut vs, "too long") }
     make(mut vs, K_CAT, 0, 0, out.view_of())
 }
-
 fn cat_add(mut vs: Values, mut out: Vec<u32>, w: u32) {
     if vs.vals[w.to_u64()].kind == K_S && out.len() > 0 {
         let last = out[out.len() - 1]
@@ -302,7 +267,6 @@ fn cat_add(mut vs: Values, mut out: Vec<u32>, w: u32) {
     }
     out.push(w)
 }
-
 pub fn alt(mut vs: Values, parts: [u32]) -> u32 {
     let out: Vec<u32> = []
     for p in parts {
@@ -322,7 +286,6 @@ pub fn alt(mut vs: Values, parts: [u32]) -> u32 {
     if out.len() > MAX_ALT { return u(mut vs, "too many") }
     make(mut vs, K_ALT, 0, 0, out.view_of())
 }
-
 pub fn co(mut vs: Values, a: u32, b: u32) -> u32 {
     if a == undef(mut vs) { return b }
     let ka = vs.vals[a.to_u64()].kind
@@ -367,9 +330,7 @@ pub fn co(mut vs: Values, a: u32, b: u32) -> u32 {
     let ks: [u32; 2] = [a, b]
     alt(mut vs, ks)
 }
-
 pub fn member(mut vs: Values, v: u32, name: str) -> u32 { member_at(mut vs, v, name, 0) }
-
 pub fn member_at(mut vs: Values, v: u32, name: str, d: u32) -> u32 {
     let t = vs.vals[v.to_u64()].kind
     if d > MAX_DEPTH { return u(mut vs, "deep") }
@@ -463,6 +424,10 @@ pub fn member_at(mut vs: Values, v: u32, name: str, d: u32) -> u32 {
         ks.push(text_id(mut vs, name))
         return make(mut vs, K_LIB, modn, 0, ks.view_of())
     }
+    if t == K_PROF {
+        let inner = vs.kids[vs.vals[v.to_u64()].start]
+        return member_at(mut vs, inner, name, d + 1)
+    }
     if t == K_SET {
         let name0 = text_of(vs, v)
         let joined = name0
@@ -474,26 +439,22 @@ pub fn member_at(mut vs: Values, v: u32, name: str, d: u32) -> u32 {
     if t == K_U { return v }
     u(mut vs, "member of ${kind_name(t)}")
 }
-
 fn obj_before(mut vs: Values, v: u32, entry: u64) -> u32 {
     let at = vs.vals[v.to_u64()].start
     let ks: Vec<u32> = []
     for i in 0..entry * 2 { ks.push(vs.kids[(at + i)]) }
     make(mut vs, K_O, 0, 0, ks.view_of())
 }
-
 pub fn pre(mut vs: Values, base: u32) -> u32 {
     if base == undef(mut vs) { return s(mut vs, "") }
     let ks: [u32; 1] = [base]
     make(mut vs, K_PRE, 0, 0, ks)
 }
-
 pub fn places(mut vs: Values, v: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     places_into(mut vs, v, mut out)
     out
 }
-
 fn places_into(mut vs: Values, v: u32, mut out: Vec<u32>) {
     let t = vs.vals[v.to_u64()].kind
     let at = vs.vals[v.to_u64()].start
@@ -521,9 +482,10 @@ fn places_into(mut vs: Values, v: u32, mut out: Vec<u32>) {
         }
     } else if t == K_INST {
         places_into(mut vs, vs.kids[(at + 1)], mut out)
+    } else if t == K_PROF {
+        places_into(mut vs, vs.kids[at], mut out)
     }
 }
-
 pub fn subst(mut vs: Values, v: u32, fm: Map<u32, u32>) -> u32 {
     let t = vs.vals[v.to_u64()].kind
     if t == K_P || t == K_THIS {
@@ -585,9 +547,14 @@ pub fn subst(mut vs: Values, v: u32, fm: Map<u32, u32>) -> u32 {
         let ks: [u32; 2] = [tag, nb]
         return make(mut vs, K_INST, 0, 0, ks)
     }
+    if t == K_PROF {
+        let inner = vs.kids[at]
+        let ni = subst(mut vs, inner, fm)
+        let ks: [u32; 1] = [ni]
+        return make(mut vs, K_PROF, vs.vals[v.to_u64()].a, 0, ks)
+    }
     v
 }
-
 pub fn splits(mut vs: Values, v: u32) -> Vec<u32> {
     let t = vs.vals[v.to_u64()].kind
     let at = vs.vals[v.to_u64()].start
@@ -622,7 +589,6 @@ pub fn splits(mut vs: Values, v: u32) -> Vec<u32> {
     let one: Vec<u32> = [v]
     one
 }
-
 fn join(left: Vec<(Vec<Tok>, Map<u64, u8>)>, right: Vec<(Vec<Tok>, Map<u64, u8>)>) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
     let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
     for x in left {
@@ -640,7 +606,6 @@ fn join(left: Vec<(Vec<Tok>, Map<u64, u8>)>, right: Vec<(Vec<Tok>, Map<u64, u8>)
     if out.len() > MAX_ALT * 2 { out.truncate(MAX_ALT * 2) }
     out
 }
-
 fn compatible(c: Map<u64, u8>, d: Map<u64, u8>) -> bool {
     for k in d.keys_view() {
         let dv = d.get_cloned(k) ?? 0
@@ -649,25 +614,38 @@ fn compatible(c: Map<u64, u8>, d: Map<u64, u8>) -> bool {
     }
     true
 }
-
 fn cond_key(fid: u32, cond: u32) -> u64 {
     fid.to_u64() * 4294967296 + cond.to_u64()
 }
-
 pub fn expandc(mut vs: Values, v: u32) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
     let t = vs.vals[v.to_u64()].kind
     if t == K_S {
-        let toks: Vec<Tok> = [Tok { kind: TOK_TEXT, text: text_of(vs, v) }]
+        let toks: Vec<Tok> = [Tok { kind: TOK_TEXT, text: text_of(vs, v), prof: "" }]
         let cond: Map<u64, u8> = []
         let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
         out.push((toks, cond))
         return out
     }
     if t == K_SET {
-        let toks: Vec<Tok> = [Tok { kind: TOK_SET, text: text_of(vs, v) }]
+        let toks: Vec<Tok> = [Tok { kind: TOK_SET, text: text_of(vs, v), prof: "" }]
         let cond: Map<u64, u8> = []
         let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
         out.push((toks, cond))
+        return out
+    }
+    if t == K_PROF {
+        let inner = vs.kids[vs.vals[v.to_u64()].start]
+        let p = vs.texts[vs.vals[v.to_u64()].a.to_u64()].clone()
+        let sub = expandc(mut vs, inner)
+        let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
+        for item in move sub {
+            let (toks, cond) = item
+            let ntoks: Vec<Tok> = []
+            for tk in toks {
+                ntoks.push(Tok { kind: tk.kind, text: tk.text.clone(), prof: p.clone() })
+            }
+            out.push((ntoks, cond))
+        }
         return out
     }
     if t == K_CAT {
@@ -723,7 +701,7 @@ pub fn expandc(mut vs: Values, v: u32) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
         let at = vs.vals[v.to_u64()].start
         let base = vs.kids[at]
         let left = expandc(mut vs, base)
-        let slash: Vec<Tok> = [Tok { kind: TOK_TEXT, text: "/" }]
+        let slash: Vec<Tok> = [Tok { kind: TOK_TEXT, text: "/", prof: "" }]
         let cond: Map<u64, u8> = []
         let right: Vec<(Vec<Tok>, Map<u64, u8>)> = [(slash, cond)]
         return join(left, right)
@@ -733,19 +711,22 @@ pub fn expandc(mut vs: Values, v: u32) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
         let b = vs.kids[(at + 1)]
         let r = expandc(mut vs, b)
         if r.len() == 1 && r[0].0.len() == 1 && r[0].0[0].kind == TOK_ANY {
-            let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "" }]
+            let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "", prof: "" }]
             let cond: Map<u64, u8> = []
             let out: Vec<(Vec<Tok>, Map<u64, u8>)> = [(toks, cond)]
             return out
         }
         return r
     }
-    let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "" }]
+    let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "", prof: "" }]
     let cond: Map<u64, u8> = []
     let out: Vec<(Vec<Tok>, Map<u64, u8>)> = [(toks, cond)]
     out
 }
-
+pub fn tok_profile(toks: [Tok]) -> str {
+    for t in toks { if t.prof != "" { return t.prof.clone() } }
+    "".clone()
+}
 pub fn expand(mut vs: Values, v: u32) -> Vec<Vec<Tok>> {
     let es = expandc(mut vs, v)
     let out: Vec<Vec<Tok>> = []
@@ -755,13 +736,11 @@ pub fn expand(mut vs: Values, v: u32) -> Vec<Vec<Tok>> {
     }
     out
 }
-
 fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
 fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
 fn is_word(b: u8) -> bool { is_letter(b) || is_digit(b) || b == '_' || b >= 128 }
 fn is_scheme(b: u8) -> bool { is_word(b) || b == '+' || b == '.' || b == '-' }
 fn is_before_glue(b: u8) -> bool { is_word(b) || b == '.' || b == '=' || b == '-' }
-
 pub fn path_of(toks: [Tok]) -> (str, bool) {
     let i: u64 = 0
     let tail = false
@@ -850,7 +829,6 @@ pub fn path_of(toks: [Tok]) -> (str, bool) {
     let text = std.text.from_utf8(out) ?? ""
     if text.len() == 0 { ("/", tail) } else { (text, tail) }
 }
-
 pub fn has_literal(mut vs: Values, v: u32) -> bool {
     let es = expand(mut vs, v)
     for toks in move es {
@@ -860,8 +838,6 @@ pub fn has_literal(mut vs: Values, v: u32) -> bool {
     }
     true
 }
-
-
 /// Views of a value for the evaluator and its dump.
 pub fn val_kind(vs: Values, v: u32) -> u8 { vs.vals[v.to_u64()].kind }
 pub fn val_a(vs: Values, v: u32) -> u32 { vs.vals[v.to_u64()].a }
@@ -871,7 +847,6 @@ pub fn val_child(vs: Values, v: u32, i: u32) -> u32 { vs.kids[vs.vals[v.to_u64()
 pub fn fn_at(vs: Values, id: u32) -> (u32, u32) { vs.funcs[id.to_u64()] }
 pub fn text_at(vs: Values, id: u32) -> str { vs.texts[id.to_u64()].clone() }
 pub fn text_val(vs: Values, v: u32) -> str { text_of(vs, v) }
-
 /// Joins a key and its value to an object value.
 pub fn obj_append(mut vs: Values, v: u32, name: str, val: u32) -> u32 {
     let at = vs.vals[v.to_u64()].start
@@ -882,9 +857,7 @@ pub fn obj_append(mut vs: Values, v: u32, name: str, val: u32) -> u32 {
     ks.push(val)
     make(mut vs, K_O, 0, 0, ks.view_of())
 }
-
 pub fn value_kind(v: u8) -> str { kind_name(v) }
-
 fn has_alnum(s: str) -> bool {
     for i in 0..s.len() {
         let b = s.byte(i)

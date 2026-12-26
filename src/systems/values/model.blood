@@ -1,10 +1,5 @@
-/// A file's tree as scopes: functions, classes, names and writes. Flat tables with numbers, made when asked for
-/// from graph.db and the file's `Z` row, as tools/reference/values/model.py does.
 namespace grafel.values
-
-/// No such function, class, node or tree place.
 pub const NONE: u32 = 4294967295
-
 pub struct Source {
     pub fid: u32,
     pub path: str,
@@ -12,7 +7,6 @@ pub struct Source {
     pub node: Option<i64>,
     pub place: Option<RowPlace>,
 }
-
 pub struct Index {
     pub dir: str,
     pub db: grafel.db.Db,
@@ -20,46 +14,49 @@ pub struct Index {
     pub facts: Vec<str>,
     pub files: Vec<Source>,
     pub bypath: Map<str, u32>,
-    /// Names of imports, exports and call names, kept once as numbers.
     pub names: Vec<str>,
     pub name_at: Map<str, u32>,
     pub imports: Vec<Vec<(u32, u32, u32)>>,
     pub exports: Vec<Vec<(u32, u32, u32)>>,
     pub callnames: Vec<Vec<u32>>,
-    /// Go files by folder, Java files by the last part of their path, and files by node id.
+    pub file_types: Vec<Vec<u32>>,
+    pub file_pkgs: Vec<u32>,
+    pub file_lits: Vec<Vec<(str, u32)>>,
+    pub java_types: Map<(u32, u32), Vec<u32>>,
+    pub go_types: Map<(str, u32), Vec<u32>>,
+    pub go_lits: Map<(str, u32), Vec<u32>>,
     pub go_dirs: Map<str, Vec<u32>>,
     pub java_files: Map<str, Vec<u32>>,
     pub node_map: Map<i64, u32>,
-    /// Files that import a file, made once from its imports and exports.
     pub rev: Map<u32, Vec<u32>>,
+    pub go_mods: Map<str, str>,
+    pub dir_lang: Map<(str, str), Vec<u32>>,
+    pub profiles: Map<str, Vec<(str, str)>>,
+    pub conf: Map<str, str>,
+    pub test_dirs: Map<str, bool>,
 }
-
 pub struct Param {
     pub name: str,
     pub dflt: u32,
     pub ty: str,
     pub annots: Vec<u32>,
 }
-
 pub struct LocalDef {
     pub node: u32,
     pub path: Vec<str>,
     pub scope: u32,
 }
-
 pub struct WSet {
     pub field: str,
     pub value: u32,
     pub scope: u32,
 }
-
 pub struct FieldDef {
     pub is_param: bool,
     pub param: u32,
     pub node: u32,
     pub scope: u32,
 }
-
 pub struct Fn {
     pub node: u32,
     pub parent: u32,
@@ -69,14 +66,15 @@ pub struct Fn {
     pub locals: Map<str, Vec<LocalDef>>,
     pub calls: Vec<u32>,
     pub returns: Vec<u32>,
+    pub returns_multi: Vec<Vec<u32>>,
     pub gid: Option<i64>,
     pub writes_type: Map<str, str>,
     pub writes_set: Map<str, Vec<WSet>>,
     pub line: u32,
     pub borrowed: bool,
     pub recv: str,
+    pub annots: Vec<u32>,
 }
-
 pub struct Cls {
     pub name: str,
     pub node: u32,
@@ -85,8 +83,8 @@ pub struct Cls {
     pub methods: Map<str, u32>,
     pub ctor: u32,
     pub annot: Map<str, Vec<u32>>,
+    pub record: bool,
 }
-
 pub struct FileModel {
     pub fid: u32,
     pub path: str,
@@ -98,13 +96,9 @@ pub struct FileModel {
     pub imports: Map<str, (str, str)>,
     pub exports: Map<str, (str, str)>,
     pub bygid: Map<i64, Vec<u32>>,
+    pub assigns: Vec<(str, str, u32, u32)>,
 }
-
-/// Model bytes kept at once. A model dropped is built again with the same numbers when it is next asked for.
 pub const MODEL_BYTES: u64 = 24000000;
-
-/// The files whose models are loaded: `ms[slot[f]]` is the model of file `f`, loaded when first asked for. Slot 0 is the empty
-/// model of a file that is not held. It is written out where it is used: a function that returns a view copies the model.
 pub struct Loaded {
     pub ms: Vec<FileModel>,
     pub msfid: Vec<u32>,
@@ -119,14 +113,12 @@ pub struct Loaded {
     pub err_at: u64,
     pub err_io: Option<std.sys.IoKind>,
 }
-
 fn empty_model(fid: u32) -> FileModel {
     FileModel {
         fid: fid, path: "", lang: "", tree: Tree { nodes: [], kids: [], names: [] },
-        fns: [], classes: [], class_at: [], imports: [], exports: [], bygid: [],
+        fns: [], classes: [], class_at: [], imports: [], exports: [], bygid: [], assigns: [],
     }
 }
-
 pub fn new_loaded(ix: Index) -> Loaded {
     let ld = Loaded {
         ms: [empty_model(0)], msfid: [0], slot: Vec.with_capacity(ix.files.len()),
@@ -140,7 +132,6 @@ pub fn new_loaded(ix: Index) -> Loaded {
     }
     ld
 }
-
 fn model_bytes(m: FileModel) -> u64 {
     let b = 256 + m.tree.nodes.len() * 40 + m.tree.kids.len() * 4 + m.fns.len() * 320 + m.classes.len() * 160
         + m.imports.len() * 80 + m.exports.len() * 80
@@ -149,8 +140,6 @@ fn model_bytes(m: FileModel) -> u64 {
     for i in 0..n { b += names[i].len() * 2 + 24 }
     b * 3
 }
-
-/// Loads the model of `fid` if it is not held. Never drops a model; `trim` does that between two questions.
 pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { grafel.db.DbFlat, std.sys.Fs } {
     let f = fid.to_u64()
     ld.clock += 1
@@ -187,8 +176,6 @@ pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { grafel.db.DbFlat, std.s
     ld.sizes[f] = sz
     ld.bytes += sz
 }
-
-/// Drops the oldest loaded models until the models kept are under the limit. Only between two questions.
 pub fn trim(mut ld: Loaded) {
     while ld.bytes > MODEL_BYTES && ld.ms.len() > 1 {
         let best_i: u64 = 0
@@ -220,22 +207,17 @@ pub fn trim(mut ld: Loaded) {
         }
     }
 }
-
-/// The model of `fid`, loaded first if it was dropped. No other model view may be held while this is called.
 pub fn at(mut ld: Loaded, ix: Index, fid: u32) -> view FileModel needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fid)
     ld.ms[ld.slot[fid.to_u64()].to_u64()]
 }
-
 fn release_index(move ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } {
     let Index { db, .. } = move ix
     let _ = try db.close_keep()
 }
-
 fn release_db(move db: grafel.db.Db) needs { grafel.db.DbFlat, std.sys.Fs } {
     let _ = try db.close_keep()
 }
-
 fn read_langs(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let out: Vec<str> = []
     let s = db.prepare("select value from meta where key = 'langs'")?
@@ -248,7 +230,6 @@ fn read_langs(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs
     }
     out
 }
-
 fn read_files(mut ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, grafel.wire.Corrupt } {
     let s = ix.db.prepare("select id, path, lang, node from file order by id")?
     defer s.finalize()?
@@ -263,11 +244,9 @@ fn read_files(mut ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } fails { graf
         ix.bypath.insert(key, si)
     }
 }
-
 fn frame_len(b: [u8], at: u64) -> u64 {
     b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
 }
-
 fn intern_name(mut names: Vec<str>, mut name_at: Map<str, u32>, s: str) -> u32 {
     if name_at.contains(s.clone()) { return name_at.get_cloned(s) ?? 0 }
     let id = names.len().to_u32()
@@ -275,20 +254,15 @@ fn intern_name(mut names: Vec<str>, mut name_at: Map<str, u32>, s: str) -> u32 {
     name_at.insert(s.clone(), id)
     id
 }
-
-/// A name kept as a number.
 pub fn ix_name(ix: Index, id: u32) -> str { ix.names[id.to_u64()].clone() }
-
 pub fn ix_import_at(ix: Index, fid: u32, i: u64) -> (str, str, str) {
     let e = ix.imports[fid.to_u64()][i]
     (ix_name(ix, e.0), ix_name(ix, e.1), ix_name(ix, e.2))
 }
-
 pub fn ix_export_at(ix: Index, fid: u32, i: u64) -> (str, str, str) {
     let e = ix.exports[fid.to_u64()][i]
     (ix_name(ix, e.0), ix_name(ix, e.1), ix_name(ix, e.2))
 }
-
 pub fn ix_has_callname(ix: Index, fid: u32, name: str) -> bool {
     let list = ix.callnames[fid.to_u64()]
     for i in 0..list.len() {
@@ -296,9 +270,9 @@ pub fn ix_has_callname(ix: Index, fid: u32, name: str) -> bool {
     }
     false
 }
-
 fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mut exports: Vec<Vec<(u32, u32, u32)>>,
-    mut callnames: Vec<Vec<u32>>, bypath: Map<str, u32>, mut names: Vec<str>, mut name_at: Map<str, u32>,
+    mut callnames: Vec<Vec<u32>>, mut file_types: Vec<Vec<u32>>, mut file_pkgs: Vec<u32>,
+    mut file_lits: Vec<Vec<(str, u32)>>, bypath: Map<str, u32>, mut names: Vec<str>, mut name_at: Map<str, u32>,
     lang: str, d: [u8], base: u64, map_id: u32)
     fails { grafel.wire.Corrupt } {
     let k: u64 = 0
@@ -331,6 +305,19 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
             let sa = std.text.from_utf8_lossy(d[a.from..a.to])
             let id = intern_name(mut names, mut name_at, sa)
             if !callnames[idx].contains(id) { callnames[idx].push(id) }
+            if kind == 'N' && lang == "go" {
+                let tid = intern_name(mut names, mut name_at, last_part(sa.clone(), "."))
+                let dot: u64 = sa.len()
+                for i in 0..sa.len() { if sa.byte(i) == '.' { dot = i; break } }
+                let prefix = if dot < sa.len() { sa[0..dot].clone() } else { "".clone() }
+                let item = (prefix, tid)
+                if !file_lits[idx].contains(item.clone()) { file_lits[idx].push(item) }
+            }
+        } else if kind == 'T' {
+            let id = intern_name(mut names, mut name_at, std.text.from_utf8_lossy(d[a.from..a.to]))
+            if !file_types[idx].contains(id) { file_types[idx].push(id) }
+        } else if kind == 'P' {
+            file_pkgs[idx] = intern_name(mut names, mut name_at, std.text.from_utf8_lossy(d[a.from..a.to]))
         } else if kind == 'Z' {
             files[idx].place = .Some(RowPlace {
                 map: map_id,
@@ -342,7 +329,6 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
         }
     }
 }
-
 fn scan_one_lang(mut ix: Index, lang: str, path: str, map_id: u32)
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let fd = std.sys.Fs.open(path, .Read)?
@@ -362,12 +348,12 @@ fn scan_one_lang(mut ix: Index, lang: str, path: str, map_id: u32)
         rec.clear()
         let rn = std.sys.Fs.read_at(fd, base, n, mut rec)?
         if rn != n { fail grafel.wire.Corrupt { at: base } }
-        scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, ix.bypath,
+        scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, mut ix.file_types,
+            mut ix.file_pkgs, mut ix.file_lits, ix.bypath,
             mut ix.names, mut ix.name_at, lang.clone(), rec.view_of(), base, map_id)?
         at = end
     }
 }
-
 fn scan_langs(mut ix: Index) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let langs = ix.langs.clone()
     let dir = ix.dir.clone()
@@ -379,20 +365,50 @@ fn scan_langs(mut ix: Index) needs { std.sys.Fs } fails { std.sys.IoError, grafe
         scan_one_lang(mut ix, lang.clone(), path, map_id)?
     }
 }
-
 fn build_file_maps(mut ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } {
     for si in 0..ix.files.len() {
         let s = si.to_u32()
         let path = ix.files[si].path.clone()
         let lang = ix.files[si].lang.clone()
+        ix.dir_lang.push_entry((lang.clone(), folder_of(path.clone())), s)
         if lang == "go" {
             let d = folder_of(path.clone())
-            ix.go_dirs.push_entry(d, s)
+            ix.go_dirs.push_entry(d.clone(), s)
+            for id in ix.file_types[si].clone() {
+                let key = (d.clone(), id)
+                if !ix.go_types.modify(key.clone(), { l => l.push(s) }) { let one: Vec<u32> = [s]; ix.go_types.insert(key, one) }
+            }
+            for it in ix.file_lits[si].clone() {
+                let prefix = it.0.clone()
+                let id = it.1
+                let tf = d.clone()
+                if prefix != "" {
+                    tf = ""
+                    for im in 0..ix.imports[si].len() {
+                        let (a, b, _) = ix_import_at(ix, s, im)
+                        let local = if a != "" { a.clone() } else { last_part(without_vn(b.clone()), "/") }
+                        if local != prefix { continue }
+                        match go_folder_of(ix, b.clone()) {
+                            .Some(f) => tf = f,
+                            .None => {}
+                        }
+                        break
+                    }
+                }
+                if tf == "" { continue }
+                let lk = (tf, id)
+                if !ix.go_lits.modify(lk.clone(), { l => l.push(s) }) { let one: Vec<u32> = [s]; ix.go_lits.insert(lk, one) }
+            }
         } else if lang == "java" {
             let stem = fv_stem(path.clone())
             let parts = stem.split("/")
             let last = parts[parts.len() - 1].clone()
             ix.java_files.push_entry(last, s)
+            let pkg = ix.file_pkgs[si]
+            for id in ix.file_types[si].clone() {
+                let key = (pkg, id)
+                if !ix.java_types.modify(key.clone(), { l => l.push(s) }) { let one: Vec<u32> = [s]; ix.java_types.insert(key, one) }
+            }
         }
         match ix.files[si].node {
             .Some(nd) => ix.node_map.insert(nd, s),
@@ -400,25 +416,32 @@ fn build_file_maps(mut ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } {
         }
     }
 }
-
 pub fn open_index(dir: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
     open_index_at(dir, "$dir/graph.db")?
 }
-
-/// Opens the unfinished graph.db.part that the cross units read.
 pub fn open_index_part(dir: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
     open_index_at(dir, "$dir/graph.db.part")?
 }
-
+pub fn open_index_part_root(dir: str, root: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    open_index_at_root(dir, "$dir/graph.db.part", root)?
+}
 fn open_index_at(dir: str, path: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    open_index_at_root(dir, path, "")?
+}
+fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
     let db = grafel.db.Db.open_read(path)?
     let ix = Index {
         dir: dir.clone(), db: db, langs: [], facts: [], files: [], bypath: [],
         names: [], name_at: [], imports: [], exports: [], callnames: [],
+        file_types: [], file_pkgs: [], file_lits: [],
+        java_types: [], go_types: [], go_lits: [],
         go_dirs: [], java_files: [], node_map: [], rev: [],
+        go_mods: [], dir_lang: [], profiles: [], conf: [], test_dirs: [],
     }
     errdefer release_index(move ix)
     ix.db.exec("PRAGMA cache_size = -8000")?
@@ -428,20 +451,170 @@ fn open_index_at(dir: str, path: str) -> Index needs { std.sys.Fs, grafel.db.DbF
         ix.imports.push([])
         ix.exports.push([])
         ix.callnames.push([])
+        ix.file_types.push([])
+        ix.file_pkgs.push(NONE)
+        ix.file_lits.push([])
     }
     scan_langs(mut ix)?
+    if root != "" { load_go_mods(mut ix, root.clone())? }
     build_file_maps(mut ix)
     let tails = fv_tails(ix)
     let rev = value_rev(ix, tails)
     ix.rev = rev
+    if root != "" {
+        load_conf(mut ix, root.clone())?
+        load_test_dirs(mut ix)?
+    }
     ix
 }
-
+fn conf_unquote(s: str) -> str {
+    if s.len() >= 2 && (s.byte(0) == '"' || s.byte(0) == '\'') && s.byte(s.len() - 1) == s.byte(0) {
+        return s[1..s.len() - 1].clone()
+    }
+    s.clone()
+}
+fn conf_lines(text: str, flat_file: bool, profile: str, mut profiles: Map<str, Vec<(str, str)>>, mut conf: Map<str, str>) {
+    let path: Vec<(u64, str)> = []
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t == "" || t.starts_with("#") || t.starts_with("- ") || t.starts_with("---") { continue }
+        let cut = t.len()
+        let sep = if flat_file { '=' } else { ':' }
+        for i in 0..t.len() {
+            if t.byte(i) == sep { cut = i; break }
+        }
+        if cut == t.len() { continue }
+        let key = t[0..cut].trim()
+        let value = conf_unquote(t[cut + 1..t.len()].trim())
+        let full = key.clone()
+        if !flat_file {
+            let indent: u64 = 0
+            while indent < line.len() && line.byte(indent) == ' ' { indent += 1 }
+            while path.len() > 0 && path[path.len() - 1].0 >= indent { path.truncate(path.len() - 1) }
+            if path.len() > 0 { full = "${path[path.len() - 1].1}.$key" }
+            path.push((indent, full.clone()))
+        }
+        if value == "" { continue }
+        if profile == "" {
+            if !conf.contains(full) { conf.insert(full, value) }
+        } else if (conf.get_cloned(full.clone()) ?? "") != value {
+            profiles.push_entry(full, (profile.clone(), value))
+        }
+    }
+}
+fn load_conf(mut ix: Index, root: str) needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
+    let seen: Map<str, bool> = []
+    for si in 0..ix.files.len() {
+        if ix.files[si].lang != "java" { continue }
+        let file = ix.files[si].path.clone()
+        let parts = file.split("src/main/")
+        if parts.len() < 2 { continue }
+        let base = "${parts[0]}src/main/resources/"
+        for name in ["application.yml", "application.yaml", "application.properties"] {
+            let rel = "${base}$name"
+            if seen.contains(rel.clone()) { continue }
+            seen.insert(rel.clone(), true)
+            let fullp = "$root/$rel"
+            if !std.sys.Fs.exists(fullp)? { continue }
+            let b = std.sys.Fs.read(fullp)?
+            let text = std.text.from_utf8(b) ?? ""
+            conf_lines(text, name.ends_with(".properties"), "", mut ix.profiles, mut ix.conf)
+        }
+        for profile in ["dev", "development", "test", "qa", "stage", "staging", "uat", "prod", "production", "local"] {
+            for ext in ["yml", "yaml", "properties"] {
+                let rel = "${base}application-$profile.$ext"
+                if seen.contains(rel.clone()) { continue }
+                seen.insert(rel.clone(), true)
+                let fullp = "$root/$rel"
+                if !std.sys.Fs.exists(fullp)? { continue }
+                let b = std.sys.Fs.read(fullp)?
+                let text = std.text.from_utf8(b) ?? ""
+                conf_lines(text, ext == "properties", profile, mut ix.profiles, mut ix.conf)
+            }
+        }
+    }
+}
+fn load_go_mods(mut ix: Index, root: str) needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
+    let seen: Map<str, bool> = []
+    let found: Vec<(str, str)> = []
+    for si in 0..ix.files.len() {
+        if ix.files[si].lang != "go" { continue }
+        let d = folder_of(ix.files[si].path.clone())
+        let cur = d.clone()
+        let done = false
+        while !done {
+            let rel = if cur == "" { "go.mod" } else { "$cur/go.mod" }
+            if !seen.contains(rel.clone()) {
+                seen.insert(rel.clone(), true)
+                let fullp = "$root/$rel"
+                if std.sys.Fs.exists(fullp)? {
+                    let b = std.sys.Fs.read(fullp)?
+                    for line in (std.text.from_utf8(b) ?? "").split("\n") {
+                        if line.starts_with("module ") { found.push((line[7..line.len()].trim(), cur.clone())) }
+                    }
+                }
+            }
+            if cur == "" { break }
+            cur = folder_of(cur)
+        }
+    }
+    found.sort_by { a, b => b.0.len().cmp(a.0.len()) }
+    for m in found {
+        if !ix.go_mods.contains(m.0.clone()) { ix.go_mods.insert(m.0.clone(), m.1.clone()) }
+    }
+}
+fn path_side(side: Map<str, str>, path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
+    let parts = path.split("/")
+    let base = parts[parts.len() - 1].clone()
+    if path.ends_with("_test.go") || base.contains(".test.") || base.contains(".spec.") || base.starts_with("test_") { return "test".clone() }
+    for part in folder_of(path).split("/") {
+        if side.get_cloned(part.clone()) is .Some(kind) { return kind }
+    }
+    "".clone()
+}
+fn load_test_dirs(mut ix: Index) needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
+    let aws = load_aws("rules/calls/aws.json")?
+    let side = aws.side
+    let users: Map<str, Vec<u32>> = []
+    for fid in 0..ix.files.len() {
+        if ix.files[fid].lang != "go" { continue }
+        let own = folder_of(ix.files[fid].path.clone())
+        let f = fid.to_u32()
+        for im in 0..ix.imports[fid].len() {
+            let item = ix_import_at(ix, f, im)
+            let spec = item.1
+            if spec == "" { continue }
+            match go_folder_of(ix, spec) {
+                .Some(d) => {
+                    if d != own {
+                        if users.contains(d) { let _ = users.modify(d.clone(), { l => l.push(f) }) }
+                        else { let one: Vec<u32> = [f]; users.insert(d, one) }
+                    }
+                },
+                .None => {}
+            }
+        }
+    }
+    loop {
+        let more: Vec<str> = []
+        for d in users.keys_view() {
+            if ix.test_dirs.contains(d.clone()) || path_side(side.clone(), "$d/x.go") != "" { continue }
+            let list = users.get_cloned(d.clone()) ?? []
+            let all_test = list.len() > 0
+            for i in 0..list.len() {
+                let p = ix.files[list[i].to_u64()].path.clone()
+                if path_side(side.clone(), p) != "test" { all_test = false; break }
+            }
+            if all_test { more.push(d.clone()) }
+        }
+        if more.len() == 0 { break }
+        for d in more { ix.test_dirs.insert(d.clone(), true) }
+    }
+}
 pub fn close_index(move ix: Index) needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError } {
     let Index { db, .. } = move ix
     db.close()?
 }
-
 fn graph_funcs(db: grafel.db.Db, node: Option<i64>) -> Vec<(i64, str, u32)> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let out: Vec<(i64, str, u32)> = []
     let s = db.prepare("with recursive u(id) as (select ?1 union all select n.id from node n join u on n.owner = u.id) select n.id, n.name, n.line, n.len from u join node n on n.id = u.id where n.kind = 4 order by n.ord")?
@@ -458,12 +631,10 @@ fn graph_funcs(db: grafel.db.Db, node: Option<i64>) -> Vec<(i64, str, u32)> need
     }
     out
 }
-
 fn last_part(s: str, sep: str) -> str {
     let parts = s.split(sep)
     parts[parts.len() - 1].clone()
 }
-
 fn without_vn(s: str) -> str {
     let n = s.len()
     if n < 3 { return s.clone() }
@@ -480,7 +651,6 @@ fn without_vn(s: str) -> str {
     }
     s[0..slash].clone()
 }
-
 fn split_default(q: str) -> Option<(str, str)> {
     let n = q.len()
     let e: u64 = n
@@ -497,13 +667,11 @@ fn split_default(q: str) -> Option<(str, str)> {
     let right = q[e + 1..n].trim().clone()
     .Some((left, right))
 }
-
 fn lstrip_dots(s: str) -> str {
     let i: u64 = 0
     while i < s.len() && s.byte(i) == '.' { i += 1 }
     s[i..s.len()].clone()
 }
-
 fn strip_quotes(s: str) -> str {
     let a: u64 = 0
     let b: u64 = s.len()
@@ -511,8 +679,6 @@ fn strip_quotes(s: str) -> str {
     while b > a && (s.byte(b - 1) == '\'' || s.byte(b - 1) == '"') { b -= 1 }
     s[a..b].clone()
 }
-
-/// Names bound by a destructuring pattern text -> (name, path, default text), as model.py's pattern_names.
 pub fn pattern_names(p: str) -> Vec<(str, Vec<str>, Option<str>)> {
     let out: Vec<(str, Vec<str>, Option<str>)> = []
     let t = p.trim()
@@ -587,7 +753,6 @@ pub fn pattern_names(p: str) -> Vec<(str, Vec<str>, Option<str>)> {
     }
     out
 }
-
 fn new_fn(mut m: FileModel, node: u32, parent: u32, name: str, cls: u32) -> u32 {
     let idx = m.fns.len().to_u32()
     let line: u32 = if node == NO_KID { 0 } else { m.tree.nodes[node.to_u64()].line }
@@ -600,16 +765,20 @@ fn new_fn(mut m: FileModel, node: u32, parent: u32, name: str, cls: u32) -> u32 
         locals: [],
         calls: [],
         returns: [],
+        returns_multi: [],
         gid: .None,
         writes_type: [],
         writes_set: [],
         line: line,
         borrowed: false,
         recv: "",
+        annots: [],
     })
     idx
 }
-
+fn put_assign(mut m: FileModel, prefix: str, name: str, node: u32, scope: u32) {
+    m.assigns.push((prefix.clone(), name.clone(), node, scope))
+}
 fn put_local(mut m: FileModel, fi: u32, name: str, def: LocalDef) {
     if m.fns[fi.to_u64()].locals.contains(name) {
         let _ = m.fns[fi.to_u64()].locals.modify(name.clone(), { v => v.push(def.clone()) })
@@ -618,7 +787,6 @@ fn put_local(mut m: FileModel, fi: u32, name: str, def: LocalDef) {
         m.fns[fi.to_u64()].locals.insert(name.clone(), one)
     }
 }
-
 fn put_wset(mut m: FileModel, fi: u32, name: str, def: WSet) {
     if m.fns[fi.to_u64()].writes_set.contains(name) {
         let _ = m.fns[fi.to_u64()].writes_set.modify(name.clone(), { v => v.push(def.clone()) })
@@ -627,7 +795,6 @@ fn put_wset(mut m: FileModel, fi: u32, name: str, def: WSet) {
         m.fns[fi.to_u64()].writes_set.insert(name.clone(), one)
     }
 }
-
 fn put_class_field(mut m: FileModel, ci: u32, name: str, def: FieldDef) {
     if m.classes[ci.to_u64()].fields.contains(name) {
         let _ = m.classes[ci.to_u64()].fields.modify(name.clone(), { v => v.push(def.clone()) })
@@ -636,24 +803,20 @@ fn put_class_field(mut m: FileModel, ci: u32, name: str, def: FieldDef) {
         m.classes[ci.to_u64()].fields.insert(name.clone(), one)
     }
 }
-
 fn put_class_type(mut m: FileModel, ci: u32, name: str, ty: str) {
     m.classes[ci.to_u64()].types.insert(name.clone(), ty.clone())
 }
-
 fn put_method(mut m: FileModel, ci: u32, name: str, fi: u32, force: bool) {
     if force || !m.classes[ci.to_u64()].methods.contains(name) {
         m.classes[ci.to_u64()].methods.insert(name.clone(), fi)
     }
 }
-
 fn fn_has_param(f: Fn, name: str) -> bool {
     for p in f.params {
         if p.name == name { return true }
     }
     false
 }
-
 fn func(mut m: FileModel, node: u32, parent: u32, name: str, cls: u32) -> u32 {
     let nname = tree_name(m.tree, node)
     let fname = if name != "" { name } else { nname }
@@ -695,18 +858,18 @@ fn func(mut m: FileModel, node: u32, parent: u32, name: str, cls: u32) -> u32 {
             }
             i += 1
         } else if ck == KIND_ANNOT {
+            m.fns[fi.to_u64()].annots.push(c)
         } else {
             walk(mut m, c, fi, "", NONE)
         }
     }
     fi
 }
-
 fn klass(mut m: FileModel, node: u32, scope: u32, name: str) -> u32 {
     let nname = tree_name(m.tree, node)
     let cname = if name != "" { name } else { nname }
     let ci = m.classes.len().to_u32()
-    m.classes.push(Cls { name: cname.clone(), node: node, fields: [], types: [], methods: [], ctor: NONE, annot: [] })
+    m.classes.push(Cls { name: cname.clone(), node: node, fields: [], types: [], methods: [], ctor: NONE, annot: [], record: tree_aux(m.tree, node) == "record" })
     m.class_at.insert(cname.clone(), ci)
     let kids = tree_kids(m.tree, node)
     for c in kids {
@@ -722,7 +885,8 @@ fn klass(mut m: FileModel, node: u32, scope: u32, name: str) -> u32 {
             let an: Vec<u32> = []
             for q in ckids {
                 if q == NO_KID { continue }
-                if tree_kind(m.tree, q) == KIND_ANNOT { an.push(q) } else { v.push(q) }
+                let qk = tree_kind(m.tree, q)
+                if qk == KIND_ANNOT || (qk == KIND_TEXT && tree_aux(m.tree, q) == "tag") { an.push(q) } else { v.push(q) }
             }
             let fname = tree_name(m.tree, c)
             let faux = tree_aux(m.tree, c)
@@ -737,6 +901,8 @@ fn klass(mut m: FileModel, node: u32, scope: u32, name: str) -> u32 {
                     put_class_field(mut m, ci, fname, FieldDef { is_param: false, param: 0, node: first, scope: scope })
                     walk(mut m, first, scope, "", ci)
                 }
+            } else if m.lang != "python" {
+                put_class_field(mut m, ci, fname, FieldDef { is_param: false, param: 0, node: NO_KID, scope: scope })
             } else if m.lang == "python" {
             }
         } else if ck == KIND_FUNCTION {
@@ -752,7 +918,6 @@ fn klass(mut m: FileModel, node: u32, scope: u32, name: str) -> u32 {
     }
     ci
 }
-
 fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
     if n == NO_KID { return }
     let k = tree_kind(m.tree, n)
@@ -795,6 +960,9 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
             put_local(mut m, f, nname.clone(), LocalDef { node: v, path: [], scope: f })
         } else {
             put_local(mut m, f, nname.clone(), LocalDef { node: v, path: [], scope: f })
+        }
+        if m.fns[f.to_u64()].parent == NONE && v != NO_KID && !nname.starts_with("{") && !nname.starts_with("[") {
+            put_assign(mut m, "", nname.clone(), v, f)
         }
         let naux = tree_aux(m.tree, n)
         if naux != "" && !m.fns[f.to_u64()].writes_type.contains(nname) {
@@ -859,9 +1027,12 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
                     a = m.fns[a.to_u64()].parent
                 }
                 if target != NONE {
-                    put_local(mut m, target, lname, LocalDef { node: r, path: [], scope: f })
+                    put_local(mut m, target, lname.clone(), LocalDef { node: r, path: [], scope: f })
                 } else {
-                    put_local(mut m, f, lname, LocalDef { node: r, path: [], scope: f })
+                    put_local(mut m, f, lname.clone(), LocalDef { node: r, path: [], scope: f })
+                }
+                if target == 0 || (target == NONE && f == 0) {
+                    put_assign(mut m, "", lname, r, f)
                 }
             } else if l != NO_KID && tree_kind(m.tree, l) == KIND_MEMBER {
                 let lkids = tree_kids(m.tree, l)
@@ -873,6 +1044,7 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
                         put_class_field(mut m, fcls, lname, FieldDef { is_param: false, param: 0, node: r, scope: f })
                     } else if obj == "module" || obj == "exports" {
                     } else {
+                        put_assign(mut m, obj.clone(), lname.clone(), r, f)
                         let a = f
                         loop {
                             if m.fns[a.to_u64()].locals.contains(obj) {
@@ -897,7 +1069,15 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
     }
     if k == KIND_RETURN {
         let kids = tree_kids(m.tree, n)
-        if kids.len() > 0 { m.fns[f.to_u64()].returns.push(kids[0]) }
+        if kids.len() == 1 {
+            m.fns[f.to_u64()].returns.push(kids[0])
+        } else if kids.len() > 1 {
+            let one: Vec<u32> = []
+            for c in kids {
+                if c != NO_KID { one.push(c) }
+            }
+            m.fns[f.to_u64()].returns_multi.push(one)
+        }
     }
     if k == KIND_CALL || k == KIND_NEW {
         m.fns[f.to_u64()].calls.push(n)
@@ -907,7 +1087,6 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
         if c != NO_KID { walk(mut m, c, f, child_holder.clone(), cls) }
     }
 }
-
 fn build_tree_model(mut m: FileModel) {
     let top = new_fn(mut m, NO_KID, NONE, "", NONE)
     let kids = tree_kids(m.tree, 0)
@@ -915,7 +1094,6 @@ fn build_tree_model(mut m: FileModel) {
         if c != NO_KID { walk(mut m, c, top, "", NONE) }
     }
 }
-
 fn associate(mut m: FileModel, graph: Vec<(i64, str, u32)>) {
     let byname: Map<str, Vec<(u32, i64)>> = []
     for g in graph {
@@ -994,7 +1172,6 @@ fn associate(mut m: FileModel, graph: Vec<(i64, str, u32)>) {
         idx += 1
     }
 }
-
 fn read_tree(ix: Index, p: RowPlace) -> Tree needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let fd = std.sys.Fs.open(ix.facts[p.map.to_u64()].clone(), .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -1006,7 +1183,6 @@ fn read_tree(ix: Index, p: RowPlace) -> Tree needs { std.sys.Fs } fails { std.sy
     if bn != p.len { fail grafel.wire.Corrupt { at: p.at } }
     decode_tree(a.view_of(), b.view_of())?
 }
-
 pub fn build_model(ix: Index, si: u32) -> FileModel
     needs { std.sys.Fs, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
@@ -1026,6 +1202,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
         imports: [],
         exports: [],
         bygid: [],
+        assigns: [],
     }
     for im in 0..ix.imports[si.to_u64()].len() {
         let (a, b, c) = ix_import_at(ix, si, im)
@@ -1049,14 +1226,12 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
     associate(mut m, graph)
     m
 }
-
 fn opt_num(o: Option<i64>) -> str {
     match o {
         .Some(g) => "$g",
         .None => "-",
     }
 }
-
 pub fn dump_model(m: FileModel, mut out: std.bytes.Bytes) {
     out.push_str("file ${m.path}\n")
     let i: u64 = 0
@@ -1122,7 +1297,6 @@ pub fn dump_model(m: FileModel, mut out: std.bytes.Bytes) {
         out.push_str("  ctor $ctor\n")
     }
 }
-
 pub fn print_models(dir: str) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
     let ix = open_index(dir)?

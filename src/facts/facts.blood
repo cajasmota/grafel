@@ -75,11 +75,50 @@ priv fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<s
     out
 }
 
+const CALL_TABLE: str = "rules/calls/aws.json"
+const NEEDS_TABLE: str = "rules/needs/http.json"
+
+fn json_gates(raw: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let n = text.len()
+    let needle = "\"gates\""
+    let at = n
+    let i: u64 = 0
+    while i + needle.len() <= n {
+        if text[i..i + needle.len()] == needle { at = i; break }
+        i += 1
+    }
+    if at == n { return out }
+    let mut_i = at + needle.len()
+    while mut_i < n && text.byte(mut_i) != '[' { mut_i += 1 }
+    if mut_i >= n { return out }
+    let j = mut_i + 1
+    while j < n {
+        let c = text.byte(j)
+        if c == ']' { break }
+        if c == '"' {
+            let k = j + 1
+            while k < n && text.byte(k) != '"' { k += 1 }
+            out.push(text[j + 1..k].clone())
+            j = k + 1
+            continue
+        }
+        j += 1
+    }
+    out
+}
+
 /// Whether some file of this language names one of the libraries the SDK calls look for. A repository that names
 /// none pays nothing for the calls trees. When that cannot be asked, the answer is yes. The files that did not name one
 /// are kept in `<dir>/gates.calls.record` (`names_one`), so that only new and changed files are read again.
 priv fn call_gates() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    grafel.calls.gates(std.sys.Fs.read(grafel.calls.TABLE)?.view_of(), std.sys.Fs.read(grafel.calls.NEEDS)?.view_of())
+    let out: Vec<str> = []
+    let a = json_gates(std.sys.Fs.read(CALL_TABLE)?.view_of())
+    let b = json_gates(std.sys.Fs.read(NEEDS_TABLE)?.view_of())
+    for g in a { if !out.contains(g.clone()) { out.push(g.clone()) } }
+    for g in b { if !out.contains(g.clone()) { out.push(g.clone()) } }
+    out
 }
 
 priv fn wants_calls(root: str, dir: str, l: grafel.syntax.Lang, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {

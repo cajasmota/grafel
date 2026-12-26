@@ -1,0 +1,593 @@
+namespace grafel.values
+pub struct AwsFact {
+    pub file: str,
+    pub fname: str,
+    pub line: u32,
+    pub verb: str,
+    pub path: str,
+    pub base: str,
+    pub origin: i64,
+    pub gid: i64,
+    pub call_line: u32,
+    pub moved: bool,
+    pub profile: str,
+    pub event: str,
+    pub code: str,
+    pub also: str,
+}
+pub struct AwsOut {
+    pub ents: Vec<u8>,
+    pub links: Vec<u8>,
+    pub open: Vec<u8>,
+}
+struct Res { id: [u8; 16], sub: str, name: str }
+struct Bound { res: str, stages: str }
+struct Unit { id: str, name: str, task: bool, folder: str, code: str, stages: str, vars: Map<str, Vec<Bound>>, texts: Map<str, Vec<str>> }
+struct Cloud {
+    units: Vec<Unit>
+    res: Map<str, Res>
+    physical: Map<str, Vec<str>>
+    patterns: Vec<(str, str)>
+    subs: Vec<(str, str, str)>
+}
+fn aws_hex(x: [u8]) -> str {
+    let b = std.bytes.Bytes.new()
+    for v in x { b.push_hex(v.to_u64(), 2, .Lower) }
+    b.into_str_lossy()
+}
+fn aws_frame_len(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+}
+fn aws_text_at(rec: [u8], mut k: u64) -> str fails { grafel.wire.Corrupt } {
+    let s = grafel.wire.get_str(rec, mut k)?
+    std.text.from_utf8_slice(rec[s.from..s.to]) ?? ""
+}
+struct Lk { from: str, to: str, kind: str, text: str, props: Map<str, str> }
+fn aws_read_link(rec: [u8]) -> Lk fails { grafel.wire.Corrupt } {
+    let k: u64 = 32
+    if rec.len() < 32 { fail grafel.wire.Corrupt { at: 0 } }
+    let ks = grafel.wire.get_str(rec, mut k)?
+    let ts = grafel.wire.get_str(rec, mut k)?
+    let n = grafel.wire.get_uvarint(rec, mut k)?
+    let props: Map<str, str> = []
+    for _ in 0..n {
+        let a = grafel.wire.get_str(rec, mut k)?
+        let b = grafel.wire.get_str(rec, mut k)?
+        let key = std.text.from_utf8_slice(rec[a.from..a.to]) ?? ""
+        let value = std.text.from_utf8_slice(rec[b.from..b.to]) ?? ""
+        props.insert(key, value)
+    }
+    let kind = std.text.from_utf8_slice(rec[ks.from..ks.to]) ?? ""
+    let text = std.text.from_utf8_slice(rec[ts.from..ts.to]) ?? ""
+    Lk { from: aws_hex(rec[0..16]), to: aws_hex(rec[16..32]), kind, text, props }
+}
+fn aws_id(kind: str, name: str, file: str, qname: str) -> [u8; 16] {
+    let hb = std.bytes.Bytes.new()
+    for part in [kind.clone(), name.clone(), file.clone(), qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
+    grafel.key.h128_of(hb.view_of())
+}
+fn read_cloud(ents: [u8], links: [u8]) -> Cloud fails { grafel.wire.Corrupt } {
+    let c = Cloud { units: [], res: [], physical: [], patterns: [], subs: [] }
+    let unit_at: Map<str, u64> = []
+    let at: u64 = 0
+    while at + 4 <= ents.len() {
+        let end = at + 4 + aws_frame_len(ents, at)
+        if end > ents.len() { fail grafel.wire.Corrupt { at } }
+        let rec = ents[at + 4..end]
+        at = end
+        let k: u64 = 0
+        let kind = aws_text_at(rec, mut k)?
+        let name = aws_text_at(rec, mut k)?
+        let file = aws_text_at(rec, mut k)?
+        let qname = aws_text_at(rec, mut k)?
+        let sub = aws_text_at(rec, mut k)?
+        for _ in 0..3 { let _ = grafel.wire.get_str(rec, mut k)? }
+        let _ = grafel.wire.get_uvarint(rec, mut k)?
+        let _ = grafel.wire.get_uvarint(rec, mut k)?
+        let n = grafel.wire.get_uvarint(rec, mut k)?
+        let props: Map<str, str> = []
+        for _ in 0..n {
+            let a = aws_text_at(rec, mut k)?
+            let b = aws_text_at(rec, mut k)?
+            props.insert(a, b)
+        }
+        let id = aws_id(kind.clone(), name.clone(), file.clone(), qname.clone())
+        let h = aws_hex(id)
+        c.res.insert(h.clone(), Res { id, sub: sub.clone(), name: name.clone() })
+        let names = props.get_cloned("physicals") ?? props.get_cloned("physical") ?? ""
+        if names != "" { for p in names.split(",") { c.physical.push_entry("$sub:$p", h.clone()) } }
+        if props.get_cloned("pattern") is .Some(p) { c.patterns.push((name.clone(), p)) }
+        if sub == "function" || sub == "task" {
+            let texts: Map<str, Vec<str>> = []
+            for line in (props.get_cloned("vars") ?? "").split("\n") {
+                let eq = line.len()
+                for i in 0..line.len() { if line.byte(i) == '=' { eq = i; break } }
+                if eq < line.len() { texts.push_entry(line[0..eq].clone(), line[eq + 1..line.len()].clone()) }
+            }
+            unit_at.insert(h.clone(), c.units.len())
+            c.units.push(Unit { id: h.clone(), name: name.clone(), task: sub == "task", folder: "", code: "", stages: props.get_cloned("stages") ?? "-", vars: [], texts })
+        }
+    }
+    at = 0
+    while at + 4 <= links.len() {
+        let end = at + 4 + aws_frame_len(links, at)
+        if end > links.len() { fail grafel.wire.Corrupt { at } }
+        let l = aws_read_link(links[at + 4..end])?
+        at = end
+        if l.kind == "RUNS" {
+            if unit_at.get_cloned(l.from) is .Some(u0) {
+                let u = u0.to_u32()
+                c.units[u.to_u64()].code = l.to.clone()
+                if l.text.starts_with("?") { c.units[u.to_u64()].folder = l.text[1..l.text.len()].clone() }
+            }
+        }
+        if l.kind == "PASSES_NAME" {
+            if unit_at.get_cloned(l.to) is .Some(u0) {
+                let u = u0.to_u32()
+                let stages = l.props.get_cloned("stages") ?? "-"
+                for v in (l.props.get_cloned("env") ?? "").split(",") {
+                    c.units[u.to_u64()].vars.push_entry(v.clone(), Bound { res: l.from.clone(), stages: stages.clone() })
+                }
+            }
+        }
+        if l.kind == "TRIGGERS" || l.kind == "SENDS_TO" {
+            let to = match c.res.get_view(l.to) { .Some(r) => r.name.clone(), .None => "".clone() }
+            c.subs.push((l.from.clone(), to, l.props.get_cloned("filter") ?? ""))
+        }
+    }
+    c
+}
+fn kind_of_service(s: str) -> str {
+    match s { "sqs" => "queue", "sns" => "topic", "dynamodb" => "table", "kinesis" => "stream", "events" => "event-bus", "s3" => "bucket", "states" => "state-machine", _ => "function" }
+}
+fn bare_name(service: str, v: str) -> str {
+    if v.starts_with("http") {
+        let p = v.split("/")
+        return p[p.len() - 1].clone()
+    }
+    if !v.starts_with("arn:") { return v.clone() }
+    let p = v.split(":")
+    if service == "dynamodb" || service == "kinesis" {
+        let q = v.split("/")
+        return if q.len() > 1 { q[1].clone() } else { "" }
+    }
+    p[p.len() - 1].clone()
+}
+struct Made { from: [u8; 16], to: [u8; 16], kind: str, file: str, line: u32, holders: str, stages: str, event: str, selected: str, also: str, code: str, profile: str }
+fn list_add(mut list: str, x: str) {
+    if x == "" || x == "-" { return }
+    if list == "" { list = x.clone(); return }
+    for v in list.split(",") { if v == x { return } }
+    list.push(",")
+    list.push(x)
+}
+fn link_kind(access: str) -> str {
+    match access { "send" => "SENDS_TO", "receive" => "RECEIVES_FROM", "read" => "READS", _ => "WRITES" }
+}
+fn put_made(mut out: std.bytes.Bytes, m: Made) {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(m.from)
+    body.push_bytes(m.to)
+    grafel.wire.put_str(mut body, std.bytes.of_str(m.kind))
+    grafel.wire.put_str(mut body, std.bytes.of_str(""))
+    let props: Vec<(str, str)> = []
+    if m.also != "" { props.push(("also", m.also.clone())) }
+    props.push(("bound", "sdk".clone()))
+    if m.code != "" { props.push(("code", m.code.clone())) }
+    if m.event != "" { props.push(("event", m.event.clone())) }
+    props.push(("file", m.file.clone()))
+    if m.holders != "" {
+        let who = m.holders.split(",")
+        who.sort_by { a, b => a.cmp(b) }
+        props.push(("for", std.text.join(who, ",")))
+    }
+    props.push(("line", "${m.line}"))
+    if m.profile != "" { props.push(("profile", m.profile.clone())) }
+    if m.selected != "" { props.push(("selected", m.selected.clone())) }
+    props.push(("stages", if m.stages == "" { "-".clone() } else { m.stages.clone() }))
+    grafel.wire.put_uvarint(mut body, props.len())
+    for i in 0..props.len() {
+        grafel.wire.put_str(mut body, std.bytes.of_str(props[i].0))
+        grafel.wire.put_str(mut body, std.bytes.of_str(props[i].1))
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+fn aws_pure_env(path: str) -> Option<str> {
+    if path.len() < 4 || path.byte(0) != '$' || path.byte(1) != '{' || path.byte(path.len() - 1) != '}' { return .None }
+    let name = path[2..path.len() - 1].clone()
+    if name == "" { return .None }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128
+        if !ok { return .None }
+    }
+    .Some(name)
+}
+fn aws_kind(sub: str) -> str {
+    match sub { "table" | "bucket" => "SCOPE.Datastore", "queue" | "topic" | "event-bus" | "stream" => "SCOPE.MessageTopic", _ => "SCOPE.Component" }
+}
+struct ANamed { id: [u8; 16], name: str, sub: str, key: str }
+fn by_name(c: Cloud, service: str, v: str, mut named: Map<str, ANamed>) -> Option<ANamed> {
+    let sub = kind_of_service(service)
+    let name = bare_name(service, v)
+    if name == "" || name.contains("$") || name.contains("#{") || name.contains("{}") || name.contains("%s") || name.contains("*") || name.contains(" ") { return .None }
+    let key = "$sub:$name"
+    let list = c.physical.get_cloned(key.clone()) ?? []
+    if list.len() > 0 && list.all({ x => x == list[0] }) {
+        if c.res.get_view(list[0]) is .Some(r) { return .Some(ANamed { id: r.id, name: r.name.clone(), sub: r.sub.clone(), key: "".clone() }) }
+    }
+    if !named.contains(key.clone()) {
+        let kind = aws_kind(sub.clone())
+        let qname = "cdk:name:$key"
+        named.insert(key.clone(), ANamed { id: aws_id(kind, name.clone(), "".clone(), qname), name: name.clone(), sub: sub.clone(), key: key.clone() })
+    }
+    let .Some(r) = named.get_view(key) else { return .None }
+    .Some(ANamed { id: r.id, name: r.name.clone(), sub: r.sub.clone(), key: r.key.clone() })
+}
+fn put_entity(mut out: std.bytes.Bytes, r: ANamed) {
+    let body = std.bytes.Bytes.new()
+    let kind = aws_kind(r.sub.clone())
+    let qname = "cdk:name:${r.key}"
+    for s in [kind, r.name.clone(), "".clone(), qname, r.sub.clone(), "".clone(), "".clone(), "".clone()] {
+        grafel.wire.put_str(mut body, std.bytes.of_str(s))
+    }
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 1)
+    grafel.wire.put_str(mut body, b"origin")
+    grafel.wire.put_str(mut body, b"named")
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+fn aws_op(r: AwsRules, verb: str) -> Option<AwsOp> {
+    for o in r.ops { if o.op == verb { return .Some(o.clone()) } }
+    .None
+}
+fn aws_node_path(db: grafel.db.Db, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select f.path from node n join file f on f.node = n.file where n.id = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if s.step()? { s.column_text(0)?.clone() } else { "".clone() }
+}
+fn aws_adj(db: grafel.db.Db) -> Map<i64, Vec<i64>> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let adj: Map<i64, Vec<i64>> = []
+    let s = db.prepare("select src, dst from link where kind in (1, 10) and src > 0 and dst > 0")?
+    defer s.finalize()?
+    while s.step()? {
+        adj.push_entry(s.column_i64(0), s.column_i64(1))
+    }
+    adj
+}
+struct Reach { units: Vec<Map<i64, bool>> }
+fn aws_unit_nodes(db: grafel.db.Db, c: Cloud) -> Map<str, i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Map<str, i64> = []
+    let want: Map<str, bool> = []
+    for ui in 0..c.units.len() { if c.units[ui].code != "" { want.insert(c.units[ui].code.clone(), true) } }
+    if want.len() == 0 { return out }
+    // Files by their identity (name and qualified name are the path).
+    let sf = db.prepare("select fn.id, f.path from file f join node fn on fn.id = f.node")?
+    defer sf.finalize()?
+    while sf.step()? {
+        let id = sf.column_i64(0)
+        let path = sf.column_text(1)?.clone()
+        let h = aws_hex(aws_id("SCOPE.Component", path.clone(), path, ""))
+        if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
+    }
+    // Classes by id, for the shown name of their methods.
+    let cls: Map<i64, (str, i64)> = []
+    let sc = db.prepare("select id, name, owner from node where kind = 3")?
+    defer sc.finalize()?
+    while sc.step()? {
+        cls.insert(sc.column_i64(0), (sc.column_text(1)?.clone(), sc.column_i64(2)))
+    }
+    // Functions, with the same identity needs_identity gives them.
+    let sq = db.prepare("select n.id, n.name, n.extra, n.owner, f.path, ff.form, ff.extra from node n join file f on f.node = n.file join node ff on ff.id = f.node where n.kind = 4 order by n.id")?
+    defer sq.finalize()?
+    while sq.step()? {
+        let id = sq.column_i64(0)
+        let name = sq.column_text(1)?.clone()
+        let extra = if sq.column_is_null(2) { "".clone() } else { sq.column_text(2)?.clone() }
+        let owner = sq.column_i64(3)
+        let path = sq.column_text(4)?.clone()
+        let lang = sq.column_i64(5)
+        let file_extra = if sq.column_is_null(6) { "".clone() } else { sq.column_text(6)?.clone() }
+        let shown = name.clone()
+        let o = owner
+        let steps: u64 = 0
+        while o > 0 && steps < 20 && cls.contains(o) {
+            let pair = cls.get_cloned(o) ?? ("".clone(), 0)
+            shown = "${pair.0}.$shown"
+            o = pair.1
+            steps += 1
+        }
+        let q = ""
+        if lang == 1 || lang == 4 {
+            q = if lang == 1 || file_extra.len() > 0 { "${file_extra}.$shown" } else { shown.clone() }
+            if lang == 1 { q = "$q($extra)" }
+        } else if extra != "" {
+            q = extra.clone()
+        } else if lang == 5 {
+            q = "${file_extra}.$shown"
+        } else {
+            q = "${path}#$shown"
+        }
+        let h = aws_hex(aws_id("SCOPE.Operation", shown, path, q))
+        if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
+    }
+    out
+}
+
+fn aws_reach(db: grafel.db.Db, c: Cloud) -> Reach needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<Map<i64, bool>> = []
+    let starts = aws_unit_nodes(db, c)?
+    let adj = aws_adj(db)?
+    let by_file = db.prepare("select id from node where file = ?1 and kind = 4")?
+    defer by_file.finalize()?
+    let by_folder = db.prepare("select n.id from node n join file f on f.node = n.file where f.path like ?1")?
+    defer by_folder.finalize()?
+    let same_file_go = db.prepare("select id from node where kind = 4 and file = (select file from node where id = ?1) and (select lang from file where node = (select file from node where id = ?1)) = 'go'")?
+    defer same_file_go.finalize()?
+    let node_name = db.prepare("select name from node where id = ?1")?
+    defer node_name.finalize()?
+    for ui in 0..c.units.len() {
+        let seen: Map<i64, bool> = []
+        let q: Vec<i64> = []
+        let u = c.units[ui]
+        if u.code != "" {
+            if starts.get_cloned(u.code.clone()) is .Some(id) {
+                by_file.bind_i64(1, id)?
+                let nf: u64 = 0
+                while by_file.step()? {
+                    let x = by_file.column_i64(0)
+                    if !seen.contains(x) { seen.insert(x, true); q.push(x) }
+                    nf += 1
+                }
+                by_file.reset()?
+                if nf == 0 && !seen.contains(id) { seen.insert(id, true); q.push(id) }
+            }
+        } else if u.task && u.folder != "" {
+            by_folder.bind_text(1, "${u.folder}/%")?
+            while by_folder.step()? {
+                let x = by_folder.column_i64(0)
+                if !seen.contains(x) { seen.insert(x, true); q.push(x) }
+            }
+            by_folder.reset()?
+        }
+        let at: u64 = 0
+        while at < q.len() && q.len() < 20000 {
+            let x = q[at]
+            at += 1
+            for y in adj.get_cloned(x) ?? [] {
+                if !seen.contains(y) { seen.insert(y, true); q.push(y) }
+            }
+            // A Go main hands its handler on as a value: a function in the same file runs too.
+            node_name.bind_i64(1, x)?
+            let xname = if node_name.step()? { node_name.column_text(0)?.clone() } else { "".clone() }
+            node_name.reset()?
+            if xname == "main" {
+                same_file_go.bind_i64(1, x)?
+                while same_file_go.step()? {
+                    let y = same_file_go.column_i64(0)
+                    if !seen.contains(y) { seen.insert(y, true); q.push(y) }
+                }
+                same_file_go.reset()?
+            }
+        }
+        out.push(seen)
+    }
+    Reach { units: out }
+}
+fn event_value(event: str, key: str) -> str {
+    for part in event.split(";") {
+        if part.starts_with("$key=") { return part[key.len() + 1..part.len()].clone() }
+    }
+    "".clone()
+}
+fn json_strings(json: str, key: str) -> Option<Vec<str>> {
+    let needle = "\"$key\""
+    let n = json.len()
+    let at = n
+    let q: u64 = 0
+    while q + needle.len() <= n {
+        if json[q..q + needle.len()] == needle { at = q; break }
+        q += 1
+    }
+    if at == n { return .None }
+    let i = at + needle.len()
+    let mut_i = i
+    while mut_i < n && json.byte(mut_i) != '[' && json.byte(mut_i) != '}' { mut_i += 1 }
+    if mut_i >= n || json.byte(mut_i) != '[' { return .None }
+    let out: Vec<str> = []
+    let j = mut_i + 1
+    while j < n {
+        let c = json.byte(j)
+        if c == ']' { break }
+        if c == '"' {
+            let k = j + 1
+            while k < n && json.byte(k) != '"' { k += 1 }
+            out.push(json[j + 1..k].clone())
+            j = k + 1
+            continue
+        }
+        j += 1
+    }
+    .Some(out)
+}
+fn selected_by(c: Cloud, event: str, to: Res, service: str, access: str) -> str {
+    let out = ""
+    if event == "" || access != "send" { return out }
+    if service == "events" {
+        let source = event_value(event.clone(), "source".clone())
+        let detail = event_value(event, "detail-type".clone())
+        for pt in c.patterns {
+            let sources = json_strings(pt.1.clone(), "source".clone())
+            let types = json_strings(pt.1.clone(), "detailType".clone())
+            let types2 = json_strings(pt.1.clone(), "detail-type".clone())
+            if sources is .None && types is .None && types2 is .None { list_add(mut out, "?${pt.0}"); continue }
+            let ok = true
+            if sources is .Some(l) { if !l.any({ x => x == source }) { ok = false } }
+            if types is .Some(l) { if !l.any({ x => x == detail }) { ok = false } }
+            if types2 is .Some(l) { if !l.any({ x => x == detail }) { ok = false } }
+            if ok { list_add(mut out, pt.0) }
+        }
+    }
+    if service == "sns" {
+        let topic = aws_hex(to.id)
+        for sub in c.subs {
+            if sub.0 != topic || sub.2 == "" { continue }
+            for part in event.split(";") {
+                let kv = part.split("=")
+                if kv.len() == 2 && sub.2.contains("\"${kv[0]}\"") && sub.2.contains("\"${kv[1]}\"") { list_add(mut out, sub.1) }
+            }
+        }
+    }
+    out
+}
+pub fn aws_values(db: grafel.db.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError, grafel.wire.Corrupt } {
+    let out = AwsOut { ents: [], links: [], open: [] }
+    if facts.len() == 0 { return out }
+    let c = read_cloud(cdk_e, cdk_l)?
+    let reach = aws_reach(db, c)?
+    let named: Map<str, ANamed> = []
+    let links: Vec<Made> = []
+    let at: Map<str, u64> = []
+    let name_at: Map<str, bool> = []
+    let ident: Map<i64, [u8; 16]> = []
+    let opaths: Map<i64, str> = []
+    // A setting that the reachable functions do set wins over its written fallback text.
+    let env_known: Map<(i64, str, u32), bool> = []
+    for fi in 0..facts.len() {
+        let f = facts[fi]
+        if aws_pure_env(f.path.clone()) is .Some(var) {
+            for ui in 0..c.units.len() {
+                if !reach.units[ui].contains(f.origin) { continue }
+                let u = c.units[ui]
+                if u.vars.get_cloned(var.clone()) is .Some(_) || u.texts.get_cloned(var.clone()) is .Some(_) {
+                    env_known.insert((f.origin, f.verb.clone(), f.call_line), true)
+                }
+            }
+        }
+    }
+    for f in facts {
+        let .Some(op) = aws_op(r.clone(), f.verb.clone()) else { continue }
+        let kind = link_kind(op.access.clone())
+        let service = op.service.clone()
+        let sub = kind_of_service(service.clone())
+        if service == "events" && f.path == "default" { continue }
+        if aws_pure_env(f.path.clone()) is .None {
+            if env_known.contains((f.origin, f.verb.clone(), f.call_line)) { continue }
+        }
+        let from_id = if ident.contains(f.origin) {
+            let h = ident.get_cloned(f.origin) ?? [0u8; 16]
+            h
+        } else {
+            match needs_identity(db, f.origin)? {
+                .Some(h) => { ident.insert(f.origin, h); h },
+                .None => continue,
+            }
+        }
+        let origin_path = match opaths.get_cloned(f.origin) {
+            .Some(p) => p,
+            .None => {
+                let p = aws_node_path(db, f.origin)?
+                opaths.insert(f.origin, p.clone())
+                p
+            },
+        }
+        let line = if f.call_line > 0 { f.call_line } else { f.line }
+        let targets: Vec<(Res, str, str)> = []
+        if aws_pure_env(f.path.clone()) is .Some(var) {
+            for ui in 0..c.units.len() {
+                if !reach.units[ui].contains(f.origin) { continue }
+                let u = c.units[ui]
+                if u.vars.get_cloned(var.clone()) is .Some(list) {
+                    for b in list {
+                        let .Some(res) = c.res.get_view(b.res) else { continue }
+                        if res.sub != sub { continue }
+                        targets.push((Res { id: res.id, sub: res.sub.clone(), name: res.name.clone() }, b.stages.clone(), u.name.clone()))
+                    }
+                } else if u.texts.get_cloned(var.clone()) is .Some(list) {
+                    for v in list {
+                        if by_name(c, service.clone(), v, mut named) is .Some(t) {
+                            targets.push((Res { id: t.id, sub: t.sub.clone(), name: t.name.clone() }, u.stages.clone(), u.name.clone()))
+                        }
+                    }
+                }
+            }
+        } else {
+            if f.path.contains("$") || f.path.contains("{") { continue }
+            if by_name(c, service.clone(), f.path.clone(), mut named) is .Some(t) {
+                let holders: Vec<(str, str)> = []
+                for ui in 0..c.units.len() {
+                    if reach.units[ui].contains(f.origin) { holders.push((c.units[ui].name.clone(), c.units[ui].stages.clone())) }
+                }
+                if holders.len() == 0 { holders.push(("".clone(), "-".clone())) }
+                for h in holders { targets.push((Res { id: t.id, sub: t.sub.clone(), name: t.name.clone() }, h.1.clone(), h.0.clone())) }
+            } else { continue }
+        }
+        for t in targets {
+            let tid = t.0.id
+            let key = "${aws_hex(from_id)}|${aws_hex(tid)}|$kind"
+            let selected = selected_by(c, f.event.clone(), Res { id: tid, sub: t.0.sub.clone(), name: t.0.name.clone() }, service.clone(), op.access.clone())
+            let also = f.also.clone()
+            match at.get_cloned(key.clone()) {
+                .Some(i0) => {
+                    let i = i0
+                    let hs = links[i].holders.clone()
+                    list_add(mut hs, t.2.clone())
+                    links[i].holders = hs
+                    let st = links[i].stages.clone()
+                    for x in t.1.split(",") { list_add(mut st, x.clone()) }
+                    links[i].stages = st
+                    let pr = links[i].profile.clone()
+                    list_add(mut pr, f.profile.clone())
+                    links[i].profile = pr
+                    let ev = links[i].event.clone()
+                    if f.event != "" && !ev.contains(f.event.clone()) {
+                        if ev != "" { ev.push("|") }
+                        ev.push(f.event.clone())
+                    }
+                    links[i].event = ev
+                    let sel = links[i].selected.clone()
+                    if selected != "" { for x in selected.split(",") { list_add(mut sel, x.clone()) } }
+                    links[i].selected = sel
+                    if links[i].file != origin_path || links[i].line != line {
+                        let al = links[i].also.clone()
+                        list_add(mut al, "${origin_path}:$line")
+                        links[i].also = al
+                    }
+                },
+                .None => {
+                    at.insert(key, links.len())
+                    let stages = ""
+                    for x in t.1.split(",") { list_add(mut stages, x.clone()) }
+                    links.push(Made { from: from_id, to: tid, kind: kind.clone(), file: origin_path.clone(), line, holders: t.2.clone(),
+                        stages, event: f.event.clone(), selected, also, code: f.code.clone(), profile: f.profile.clone() })
+                }
+            }
+        }
+    }
+    let used: Map<str, bool> = []
+    for m in links { used.insert(aws_hex(m.to), true) }
+    let keys: Vec<str> = []
+    for k in named.keys_view() { keys.push(k.clone()) }
+    keys.sort_by { a, b => a.cmp(b) }
+    let eb = std.bytes.Bytes.new()
+    for k in keys {
+        if named.get_cloned(k) is .Some(r) {
+            if used.contains(aws_hex(r.id)) { put_entity(mut eb, r) }
+        }
+    }
+    let lb = std.bytes.Bytes.new()
+    links.sort_by { a, b =>
+        let c1 = aws_hex(a.from).cmp(aws_hex(b.from))
+        if c1 is .Equal {
+            let c2 = aws_hex(a.to).cmp(aws_hex(b.to))
+            if c2 is .Equal { a.kind.cmp(b.kind.clone()) } else { c2 }
+        } else { c1 }
+    }
+    for m in links { put_made(mut lb, m) }
+    AwsOut { ents: eb.into_vec(), links: lb.into_vec(), open: [] }
+}

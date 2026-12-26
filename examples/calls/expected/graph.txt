@@ -157,6 +157,8 @@ MACHINE=Shop/Flow.stateMachineArn
 fact alerts origin = named
 fact alerts qname = cdk:name:topic:alerts
 fact app.ts calls left out = 4
+fact fast-queue origin = named
+fact fast-queue qname = cdk:name:queue:fast-queue
 fact handle file = go/cmd/a/main.go
 fact handle for = GoA
 fact handler calls left out = 1
@@ -177,6 +179,8 @@ fact partners origin = named
 fact partners qname = cdk:name:table:partners
 fact report-fn origin = named
 fact report-fn qname = cdk:name:function:report-fn
+fact slow-queue origin = named
+fact slow-queue qname = cdk:name:queue:slow-queue
 field Config.Table: string  :4
 field Listener.sns: SnsTemplate  :7
 field Notifier.client: -  :3
@@ -286,6 +290,8 @@ handler -CREATES-> Notifier  :19
 handler -READS-> Table  :24
 handler -SENDS_TO-> Bus  :22
 handler -SENDS_TO-> Flow  :30
+handler -SENDS_TO-> fast-queue  :28
+handler -SENDS_TO-> slow-queue  :28
 handler.py -CALLS-> outside ext:boto3.client  :7
 handler.py -IMPORTS-> outside ext:boto3  :1
 handler.py -IMPORTS-> outside ext:os  :1
@@ -350,7 +356,9 @@ topic Clicks  infra/app.ts:21
 topic Events  infra/app.ts:17
 topic Orders  infra/app.ts:14
 topic alerts  -:0
+topic fast-queue  -:0
 topic legacy-queue  infra/app.ts:16
+topic slow-queue  -:0
 type Bus  go/cmd/a/main.go:20
 type Config  go/config/config.go:3
 type Listener  java/src/main/java/com/acme/Listener.java:7

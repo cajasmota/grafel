@@ -24,7 +24,7 @@ export const handler = async (event: any) => {
   await docs.get({ TableName: config.table, Key: { id: '1' } }).promise();
   // case 12: no link, the address comes from a service.
   await sqs.send(new SendMessageCommand({ QueueUrl: await lookup(), MessageBody: 'x' }));
-  // case 13: no link, one of two, picked while running.
+  // case 13: both possible values give a link.
   await sqs.send(new SendMessageCommand({ QueueUrl: event.fast ? 'fast-queue' : 'slow-queue', MessageBody: 'x' }));
   // case 28: a state machine.
   await sfn.send(new StartExecutionCommand({ stateMachineArn: process.env.MACHINE }));

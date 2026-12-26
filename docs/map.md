@@ -13,7 +13,7 @@ files ─► facts ─► link ─► systems ─► store ─► questions ─�
 3. `src/languages/<name>/`: `extract` turns one file into rows of facts; `link*` finds what names and calls mean in this language. Java and Go write numbers directly (`link_nodes`).
 4. `src/facts/`: runs the extraction over all files, keeps what did not change, saves the syntax trees that later steps need.
 5. `src/link/`: the form that links are written in (`lean.facts`) and its reader.
-6. `src/systems/`: `cdk/` runs AWS CDK code on values that may be unknown; `calls/` follows the addresses of AWS calls to queues, topics and tables. They read saved trees and never open source files again.
+6. `src/systems/`: `cdk/` runs AWS CDK code on values that may be unknown; `values/` is the value follower for HTTP needs and AWS calls to queues, topics, tables, buckets and functions. They read saved trees and never open source files again.
 7. `src/store/`: `db` (SQLite), `db_graph` (writes and edits graph.db), `db_read`, `ask_graph` and `mem_graph` (read it), `db_search` and `search*` (search by words and meaning).
 8. `src/questions/`: find, callers, callees, flow-from, cycles, modules, stages, groups of repositories.
 9. `src/index/`: the order of the steps and what makes a step unnecessary. `src/mcp/`: the MCP server. `src/c/`: small C parts for tree-sitter and SQLite.

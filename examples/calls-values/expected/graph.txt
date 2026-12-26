@@ -1,0 +1,468 @@
+AuditHandler.java -IMPORTS-> Names  :1
+AuditHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
+AuditHandler.send -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :15
+AuditHandler.send -SENDS_TO-> audit-queue  :15
+AuditHandler.sendQualified -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :19
+AuditHandler.sendQualified -SENDS_TO-> audit-queue  :19
+ClaimsHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
+ClaimsHandler.sendClaims -CALLS-> ClaimsProperties.getLockTableName  :17
+ClaimsHandler.sendClaims -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :17
+ClaimsHandler.sendClaims -SENDS_TO-> Claim-Locks  :17
+ClaimsHandler.sendDefaults -CALLS-> DefaultProperties.getLockTableName  :21
+ClaimsHandler.sendDefaults -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :21
+ClaimsHandler.sendDefaults -SENDS_TO-> Default-Locks  :21
+ClaimsProperties.java -IMPORTS-> outside ext:org.springframework.boot.context.properties.ConfigurationProperties  :1
+ClosedFn -RUNS-> main  :19
+DeleteFn -RUNS-> main  :20
+Fax -PASSES_NAME-> FaxFn  :15
+FaxFn -RUNS-> main  :15
+FaxRepository.Find -CALLS-> Client.GetItem  :23
+FaxRepository.Find -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :22
+FaxRepository.Find -READS-> Fax  :22
+JsFn -RUNS-> handler  :22
+Listener.fromLiteral -RECEIVES_FROM-> second-queue  :14
+Listener.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
+Listener.receiveMessage -RECEIVES_FROM-> listener-queue  :6
+ListenerTest.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
+ListenerTest.test -CALLS-> Listener.receiveMessage  :7
+NestedRepo.FindNested -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :45
+NestedRepo.FindNested -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :46
+NestedRepo.FindNested -READS-> QAQueue  :45
+NewFaxRepository -CREATES-> FaxRepository  :18
+Qa2Fn -RUNS-> main  :17
+Qa3Fn -RUNS-> main  :18
+QaFn -RUNS-> main  :16
+Read -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :16
+Read -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :17
+Read -READS-> ClosedMonths  :16
+Read -READS-> QAQueue  :16
+Repo.__init__ -CALLS-> outside ext:boto3.resource  :14
+Repo.put -WRITES-> KwTable  :17
+Repo.put -WRITES-> RepoTable  :17
+StreamFn -RUNS-> main  :21
+UsersDao.FindUser -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :25
+UsersDao.FindUser -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :26
+UsersDao.FindUser -READS-> ClosedMonths  :25
+UsersDao.FindUser -READS-> QAQueue  :25
+UsersDao.UpdateUser -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.UpdateItemWithContext  :31
+UsersDao.UpdateUser -WRITES-> ClosedMonths  :30
+UsersDao.UpdateUser -WRITES-> QAQueue  :30
+Write -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.PutItem  :21
+Write -WRITES-> QAQueue  :21
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-kinesis  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+batchGetInline -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchGetItem  :13
+batchGetInline -READS-> Corrections  :13
+batchGetParam -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchGetItem  :17
+batchGetParam -READS-> ParamTable  :17
+batchWriteConst -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchWriteItem  :21
+batchWriteConst -WRITES-> MapConstTable  :21
+batchWriteParam -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchWriteItem  :25
+batchWriteParam -WRITES-> WriteParamTable  :25
+call_kw_repo -CALLS-> Repo.__init__  :25
+call_kw_repo -CALLS-> Repo.put  :25
+call_kw_repo -CREATES-> Repo  :25
+call_repo -CALLS-> Repo.__init__  :21
+call_repo -CALLS-> Repo.put  :21
+call_repo -CREATES-> Repo  :21
+check -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :9
+check -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :9
+check -READS-> ClosedMonths  :9
+check.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+check.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+ddb.go -IMPORTS-> outside ext:context  :1
+ddb.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+ddb.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+ddb.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+deleteAll -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchWriteItem  :15
+deleteAll -WRITES-> Fax  :15
+events -PASSES_NAME-> StreamFn  :21
+fact AuditHandler.send calls left out = 2
+fact AuditHandler.send file = java/src/main/java/com/acme/web/AuditHandler.java
+fact AuditHandler.sendQualified calls left out = 2
+fact AuditHandler.sendQualified file = java/src/main/java/com/acme/web/AuditHandler.java
+fact Claim-Locks origin = named
+fact Claim-Locks qname = cdk:name:queue:Claim-Locks
+fact ClaimsHandler.sendClaims calls left out = 2
+fact ClaimsHandler.sendClaims file = java/src/main/java/com/acme/ClaimsHandler.java
+fact ClaimsHandler.sendDefaults calls left out = 2
+fact ClaimsHandler.sendDefaults file = java/src/main/java/com/acme/ClaimsHandler.java
+fact ClosedFn app = infra/app.ts
+fact ClosedFn app_stages = -
+fact ClosedFn path = Values/ClosedFn
+fact ClosedMonths app = infra/app.ts
+fact ClosedMonths app_stages = -
+fact ClosedMonths origin = named
+fact ClosedMonths path = Values/ClosedMonths
+fact ClosedMonths qname = cdk:name:table:ClosedMonths
+fact Corrections origin = named
+fact Corrections qname = cdk:name:table:Corrections
+fact Default-Locks origin = named
+fact Default-Locks qname = cdk:name:queue:Default-Locks
+fact DeleteFn app = infra/app.ts
+fact DeleteFn app_stages = -
+fact DeleteFn path = Values/DeleteFn
+fact Fax app = infra/app.ts
+fact Fax app_stages = -
+fact Fax env = TABLE_NAME
+fact Fax origin = named
+fact Fax path = Values/Fax
+fact Fax qname = cdk:name:table:Fax
+fact FaxFn app = infra/app.ts
+fact FaxFn app_stages = -
+fact FaxFn path = Values/FaxFn
+fact FaxFn vars = TABLE_NAME=Values/Fax.tableName
+fact FaxRepository.Find file = go/repository/fax.go
+fact FaxRepository.Find for = FaxFn
+fact FilledTable origin = named
+fact FilledTable qname = cdk:name:table:FilledTable
+fact JsFn app = infra/app.ts
+fact JsFn app_stages = -
+fact JsFn note = handler=infra/app.ts:22
+fact JsFn path = Values/JsFn
+fact KwTable origin = named
+fact KwTable qname = cdk:name:table:KwTable
+fact Listener.fromLiteral file = java/src/main/java/com/acme/web/Listener.java
+fact Listener.receiveMessage file = java/src/main/java/com/acme/web/Listener.java
+fact MapConstTable origin = named
+fact MapConstTable qname = cdk:name:table:MapConstTable
+fact NestedRepo.FindNested file = go/data/users.go
+fact ParamTable origin = named
+fact ParamTable qname = cdk:name:table:ParamTable
+fact QAQueue app = infra/app.ts
+fact QAQueue app_stages = -
+fact QAQueue origin = named
+fact QAQueue path = Values/QAQueue
+fact QAQueue qname = cdk:name:table:QAQueue
+fact Qa2Fn app = infra/app.ts
+fact Qa2Fn app_stages = -
+fact Qa2Fn path = Values/Qa2Fn
+fact Qa3Fn app = infra/app.ts
+fact Qa3Fn app_stages = -
+fact Qa3Fn path = Values/Qa3Fn
+fact QaFn app = infra/app.ts
+fact QaFn app_stages = -
+fact QaFn path = Values/QaFn
+fact Read file = go/data/users.go
+fact Read for = Qa2Fn,Qa3Fn,QaFn
+fact Repo.__init__ calls left out = 1
+fact Repo.put calls left out = 1
+fact Repo.put file = py/handler.py
+fact RepoTable origin = named
+fact RepoTable qname = cdk:name:table:RepoTable
+fact StreamFn app = infra/app.ts
+fact StreamFn app_stages = -
+fact StreamFn path = Values/StreamFn
+fact StreamFn vars = STREAM=Values/events.streamName
+fact Toggles origin = named
+fact Toggles qname = cdk:name:table:Toggles
+fact UsersDao.FindUser file = go/data/users.go
+fact UsersDao.UpdateUser file = go/data/users.go
+fact Write file = go/data/users.go
+fact Write for = Qa2Fn,QaFn
+fact WriteParamTable origin = named
+fact WriteParamTable qname = cdk:name:table:WriteParamTable
+fact app.ts calls left out = 7
+fact audit-queue origin = named
+fact audit-queue qname = cdk:name:queue:audit-queue
+fact batchGetInline file = go/cmd/maps/main.go
+fact batchGetParam file = go/cmd/maps/main.go
+fact batchWriteConst file = go/cmd/maps/main.go
+fact batchWriteParam file = go/cmd/maps/main.go
+fact check code = test
+fact check file = go/test/check.go
+fact deleteAll file = go/cmd/delete/main.go
+fact deleteAll for = DeleteFn
+fact event-stream origin = named
+fact event-stream qname = cdk:name:stream:event-stream
+fact events app = infra/app.ts
+fact events app_stages = -
+fact events env = STREAM
+fact events path = Values/events
+fact handle calls left out = 1
+fact handle file = go/cmd/branch/main.go
+fact handle file = go/cmd/closed/main.go
+fact handle file = go/cmd/same/ddb.go
+fact handle file = go/cmd/stream/main.go
+fact handle file = py/handler.py
+fact handle for = ClosedFn
+fact handle for = StreamFn
+fact handler file = js/handler.mjs
+fact handler for = JsFn
+fact listener-queue origin = named
+fact listener-queue qname = cdk:name:queue:listener-queue
+fact local-events origin = named
+fact local-events qname = cdk:name:stream:local-events
+fact metrics-cache origin = named
+fact metrics-cache qname = cdk:name:table:metrics-cache
+fact reports origin = named
+fact reports qname = cdk:name:bucket:reports
+fact second-queue origin = named
+fact second-queue qname = cdk:name:queue:second-queue
+fax.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+fax.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+field AuditHandler.sqs: SqsClient  :7
+field ClaimsHandler.claims: ClaimsProperties  :5
+field ClaimsHandler.defaults: DefaultProperties  :5
+field ClaimsHandler.sqs: SqsClient  :5
+field ClaimsProperties.lockTableName: String  :5
+field DefaultProperties.lockTableName: String  :3
+field FaxRepository.client: Client  :13
+field FaxRepository.tableName: string  :14
+field Names.AUDIT: String  :3
+field Names.AUDIT: String  :3
+field NestedRepo.cfg: UsersDao  :35
+field QueueConfiguration.queue: String  :3
+field Repo.table: -  :12
+field UsersDao.Client: *dynamodb.Client  :11
+field UsersDao.TableName: string  :12
+field app.ts.app: -  :0
+field app.ts.closed: -  :0
+field app.ts.events: -  :0
+field app.ts.fax: -  :0
+field app.ts.key: -  :0
+field app.ts.qa: -  :0
+field app.ts.stack: -  :0
+field handler.mjs.FILLED: -  :0
+field handler.mjs.TABLE: -  :0
+field handler.mjs.ddb: -  :0
+field handler.mjs.docClient: -  :0
+field handler.py.s3: -  :0
+field key.name: -  :9
+field key.type: -  :9
+file AuditHandler.java  -:0  [com.acme.web]
+file ClaimsHandler.java  -:0  [com.acme]
+file ClaimsProperties.java  -:0  [com.acme]
+file DefaultProperties.java  -:0  [com.acme]
+file Listener.java  -:0  [com.acme.web]
+file ListenerTest.java  -:0  [com.acme.web]
+file Names.java  -:0  [aaa]
+file Names.java  -:0  [com.acme]
+file QueueConfiguration.java  -:0  [com.acme.web]
+file app.ts  -:0
+file calendar.go  -:0  [example.com/values/cmd/same]
+file check.go  -:0  [example.com/values/test]
+file constants.go  -:0  [example.com/values/mecshared]
+file ddb.go  -:0  [example.com/values/cmd/same]
+file fax.go  -:0  [example.com/values/repository]
+file handler.mjs  -:0
+file handler.py  -:0
+file main.go  -:0  [example.com/values/cmd/branch]
+file main.go  -:0  [example.com/values/cmd/closed]
+file main.go  -:0  [example.com/values/cmd/delete]
+file main.go  -:0  [example.com/values/cmd/fax]
+file main.go  -:0  [example.com/values/cmd/maps]
+file main.go  -:0  [example.com/values/cmd/qa2]
+file main.go  -:0  [example.com/values/cmd/qa3]
+file main.go  -:0  [example.com/values/cmd/qa]
+file main.go  -:0  [example.com/values/cmd/stream]
+file main.go  -:0  [example.com/values/cmd/userinit]
+file main.go  -:0  [example.com/values/cmd/usermain]
+file users.go  -:0  [example.com/values/data]
+function AuditHandler.AuditHandler  java/src/main/java/com/acme/web/AuditHandler.java:10  [SqsClient]
+function AuditHandler.send  java/src/main/java/com/acme/web/AuditHandler.java:14
+function AuditHandler.sendQualified  java/src/main/java/com/acme/web/AuditHandler.java:18
+function ClaimsHandler.ClaimsHandler  java/src/main/java/com/acme/ClaimsHandler.java:10  [SqsClient;ClaimsProperties;DefaultProperties]
+function ClaimsHandler.sendClaims  java/src/main/java/com/acme/ClaimsHandler.java:16
+function ClaimsHandler.sendDefaults  java/src/main/java/com/acme/ClaimsHandler.java:20
+function ClaimsProperties.getLockTableName  java/src/main/java/com/acme/ClaimsProperties.java:9
+function Client.GetItem  go/repository/fax.go:9
+function DefaultProperties.getLockTableName  java/src/main/java/com/acme/DefaultProperties.java:6
+function FaxRepository.Find  go/repository/fax.go:21
+function Listener.fromLiteral  java/src/main/java/com/acme/web/Listener.java:14  [String]
+function Listener.fromUnset  java/src/main/java/com/acme/web/Listener.java:10  [String]
+function Listener.receiveMessage  java/src/main/java/com/acme/web/Listener.java:6  [String;String;String]
+function ListenerTest.test  java/src/test/java/com/acme/web/ListenerTest.java:6  [Listener;SqsClient;String]
+function NestedRepo.FindNested  go/data/users.go:44
+function NewFaxRepository  go/repository/fax.go:17
+function QueueConfiguration.getQueue  java/src/main/java/com/acme/web/QueueConfiguration.java:6
+function Read  go/data/users.go:15
+function Repo.__init__  py/handler.py:13
+function Repo.put  py/handler.py:16
+function UsersDao.FindUser  go/data/users.go:24
+function UsersDao.UpdateUser  go/data/users.go:29
+function Write  go/data/users.go:20
+function batchGetInline  go/cmd/maps/main.go:12
+function batchGetParam  go/cmd/maps/main.go:16
+function batchWriteConst  go/cmd/maps/main.go:20
+function batchWriteParam  go/cmd/maps/main.go:24
+function call_kw_repo  py/handler.py:24
+function call_repo  py/handler.py:20
+function check  go/test/check.go:8
+function deleteAll  go/cmd/delete/main.go:12
+function handle  go/cmd/branch/main.go:22
+function handle  go/cmd/closed/main.go:12
+function handle  go/cmd/delete/main.go:18
+function handle  go/cmd/fax/main.go:11
+function handle  go/cmd/maps/main.go:28
+function handle  go/cmd/qa/main.go:10
+function handle  go/cmd/qa2/main.go:10
+function handle  go/cmd/qa3/main.go:10
+function handle  go/cmd/same/ddb.go:11
+function handle  go/cmd/stream/main.go:17
+function handle  go/cmd/userinit/main.go:16
+function handle  go/cmd/usermain/main.go:12
+function handle  py/handler.py:7
+function handler  js/handler.mjs:9
+function init  go/cmd/userinit/main.go:12
+function init  go/data/users.go:40
+function main  go/cmd/branch/main.go:27
+function main  go/cmd/closed/main.go:17
+function main  go/cmd/delete/main.go:23
+function main  go/cmd/fax/main.go:17
+function main  go/cmd/maps/main.go:37
+function main  go/cmd/qa/main.go:16
+function main  go/cmd/qa2/main.go:16
+function main  go/cmd/qa3/main.go:15
+function main  go/cmd/same/ddb.go:15
+function main  go/cmd/stream/main.go:22
+function main  go/cmd/userinit/main.go:21
+function main  go/cmd/usermain/main.go:16
+function newClient  go/cmd/branch/main.go:10
+function newClient  go/cmd/stream/main.go:11
+handle -CALLS-> FaxRepository.Find  :14
+handle -CALLS-> NewFaxRepository  :13
+handle -CALLS-> Read  :12
+handle -CALLS-> Read  :12
+handle -CALLS-> Read  :12
+handle -CALLS-> UsersDao.FindUser  :13
+handle -CALLS-> UsersDao.FindUser  :17
+handle -CALLS-> UsersDao.UpdateUser  :18
+handle -CALLS-> Write  :13
+handle -CALLS-> Write  :13
+handle -CALLS-> batchGetInline  :31
+handle -CALLS-> batchGetParam  :32
+handle -CALLS-> batchWriteConst  :33
+handle -CALLS-> batchWriteParam  :34
+handle -CALLS-> deleteAll  :20
+handle -CALLS-> newClient  :18
+handle -CALLS-> newClient  :23
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :12
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :14
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :12
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :14
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/kinesis.Kinesis.PutRecordsWithContext  :19
+handle -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/kinesis.Kinesis.PutRecordsWithContext  :24
+handle -CALLS-> outside ext:os.Getenv  :12
+handle -CALLS-> outside ext:os.environ.get  :8
+handle -CREATES-> UsersDao  :11
+handle -CREATES-> UsersDao  :11
+handle -CREATES-> UsersDao  :11
+handle -READS-> ClosedMonths  :12
+handle -READS-> ClosedMonths  :14
+handle -READS-> reports  :9
+handle -SENDS_TO-> event-stream  :24
+handle -SENDS_TO-> events  :19
+handle -SENDS_TO-> local-events  :24
+handler -CALLS-> outside ext:@aws-sdk/client-dynamodb.DynamoDBClient.send  :10
+handler -CALLS-> outside ext:aws-sdk.default.DynamoDB.DocumentClient.query  :12
+handler -READS-> Toggles  :12
+handler -READS-> metrics-cache  :10
+handler -WRITES-> FilledTable  :16
+handler -WRITES-> metrics-cache  :13
+handler.mjs -IMPORTS-> outside ext:@aws-sdk/client-dynamodb  :1
+handler.mjs -IMPORTS-> outside ext:aws-sdk  :1
+handler.py -CALLS-> outside ext:boto3.client  :4
+handler.py -IMPORTS-> outside ext:boto3  :1
+handler.py -IMPORTS-> outside ext:os  :1
+init -CREATES-> NestedRepo  :41
+init -CREATES-> UsersDao  :13
+init -CREATES-> UsersDao  :41
+job ClosedFn  infra/app.ts:19
+job DeleteFn  infra/app.ts:20
+job FaxFn  infra/app.ts:15
+job JsFn  infra/app.ts:22
+job Qa2Fn  infra/app.ts:17
+job Qa3Fn  infra/app.ts:18
+job QaFn  infra/app.ts:16
+job StreamFn  infra/app.ts:21
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :17
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :17
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :18
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :18
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :18
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :22
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :23
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :24
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :28
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :38
+main -CREATES-> UsersDao  :17
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/kinesis  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/kinesis  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
+newClient -CALLS-> outside ext:os.Getenv  :13
+table ClosedMonths  -:0
+table ClosedMonths  infra/app.ts:12
+table Corrections  -:0
+table Fax  -:0
+table Fax  infra/app.ts:10
+table FilledTable  -:0
+table KwTable  -:0
+table MapConstTable  -:0
+table ParamTable  -:0
+table QAQueue  -:0
+table QAQueue  infra/app.ts:11
+table RepoTable  -:0
+table Toggles  -:0
+table WriteParamTable  -:0
+table metrics-cache  -:0
+table reports  -:0
+topic Claim-Locks  -:0
+topic Default-Locks  -:0
+topic audit-queue  -:0
+topic event-stream  -:0
+topic events  infra/app.ts:13
+topic listener-queue  -:0
+topic local-events  -:0
+topic second-queue  -:0
+type AuditHandler  java/src/main/java/com/acme/web/AuditHandler.java:7
+type ClaimsHandler  java/src/main/java/com/acme/ClaimsHandler.java:5
+type ClaimsProperties  java/src/main/java/com/acme/ClaimsProperties.java:5
+type Client  go/repository/fax.go:8
+type DefaultProperties  java/src/main/java/com/acme/DefaultProperties.java:3
+type FaxRepository  go/repository/fax.go:12
+type Item  go/cmd/delete/main.go:10
+type Listener  java/src/main/java/com/acme/web/Listener.java:5
+type ListenerTest  java/src/test/java/com/acme/web/ListenerTest.java:5
+type Names  java/src/main/java/aaa/Names.java:3
+type Names  java/src/main/java/com/acme/Names.java:3
+type NestedRepo  go/data/users.go:34
+type QueueConfiguration  java/src/main/java/com/acme/web/QueueConfiguration.java:3
+type Repo  py/handler.py:12
+type UsersDao  go/data/users.go:10
+type key  infra/app.ts:9
+users.go -IMPORTS-> outside ext:context  :1
+users.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+users.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1

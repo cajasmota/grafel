@@ -1,19 +1,14 @@
-/// The value of a call: arguments, the callee, the result and parameters bound to arguments.
 namespace grafel.values
-
 fn is_env_call(n: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     n == "getenv" || n == "Getenv" || n == "getProperty" || n == "getRequiredProperty" || n == "GetString" || n == "LookupEnv"
 }
-
 fn is_encode_call(n: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     n == "encodeURIComponent" || n == "encodeURI" || n == "quote" || n == "quote_plus" || n == "PathEscape"
         || n == "QueryEscape" || n == "encode" || n == "urlencode" || n == "format_url_param"
 }
-
 fn is_string_arg(n: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     n == "String" || n == "valueOf" || n == "str" || n == "requireNonNull" || n == "StringValue" || n == "Must"
 }
-
 fn is_string_keep(n: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     n == "replace" || n == "replaceAll" || n == "replaceFirst" || n == "trim" || n == "strip" || n == "rstrip"
         || n == "lstrip" || n == "toString" || n == "toLowerCase" || n == "lower" || n == "toLocaleLowerCase"
@@ -21,7 +16,6 @@ fn is_string_keep(n: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
         || n == "requireNonNull" || n == "Must" || n == "str" || n == "URI" || n == "create_uri" || n == "toURL"
         || n == "toUri" || n == "build_url_never" || n == "normalize" || n == "href" || n == "Sprint" || n == "toUriString"
 }
-
 fn format_parts(fmt: str) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     let out: Vec<str> = []
     let n = fmt.len()
@@ -68,11 +62,9 @@ fn format_parts(fmt: str) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     out.push(fmt[start..n].clone())
     out
 }
-
 fn name_ends_arg(name: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     name.ends_with("Request") || name.ends_with("Command") || name.ends_with("Input") || name.ends_with("Entry")
 }
-
 fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let fields: Vec<Field> = []
     for i in 0..pos.len() {
@@ -84,8 +76,6 @@ fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 needs { graf
     }
     obj(mut vs, fields.view_of())
 }
-
-/// The positional and keyword arguments of a call, each evaluated.
 pub fn args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { grafel.db.DbFlat, std.sys.Fs } {
     let pos: Vec<u32> = []
@@ -111,8 +101,6 @@ pub fn args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     }
     (pos, kw)
 }
-
-/// The value that a call's callee means, as Engine.callee.
 pub fn callee(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
@@ -136,8 +124,6 @@ pub fn callee(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     if name == "" { return ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1) }
     ev_member(mut st, ix, mut ld, tails, fsi, fi, d + 1, recv, name)
 }
-
-/// The value of a call or new expression.
 pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if d > 26 { return u(mut st.vs, "deep") }
@@ -244,7 +230,9 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         if dotted(at(mut ld, ix, fsi).tree, recv) is .Some(ds) && ds == "os.environ" {
             let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
             if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_S {
-                return set(mut st.vs, text_at(st.vs, val_a(st.vs, pos[0])))
+                let sv = set(mut st.vs, text_at(st.vs, val_a(st.vs, pos[0])))
+                if pos.len() > 1 { return co(mut st.vs, sv, pos[1]) }
+                return sv
             }
         }
     }
@@ -302,8 +290,43 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     if recv != NO_KID && is_string_keep(name) {
         return ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1)
     }
+    // `record.component()`: what the callers that build the record pass for this component.
+    if lang == "java" && recv != NO_KID {
+        if expr_class(mut st, ix, mut ld, fsi, fi, recv) is .Some(x) {
+            let cfsi = x.0
+            let ci = x.1
+            need(mut ld, ix, cfsi)
+            let is_rec = ld.ms[ld.slot[cfsi.to_u64()].to_u64()].classes[ci.to_u64()].record
+            let has_f = ld.ms[ld.slot[cfsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.contains(name.clone())
+            if is_rec && has_f {
+                match record_field_value(mut st, ix, mut ld, tails, fsi, fi, name.clone(), cfsi, ci, d) {
+                    .Some(v) => return v,
+                    .None => {}
+                }
+            }
+            // A getter of a configuration class, also one Lombok makes.
+            if name.len() > 3 && name.starts_with("get") {
+                let c3 = name.byte(3)
+                if c3 >= 'A' && c3 <= 'Z' {
+                    let fld = lower_first(name[3..name.len()].clone())
+                    if has_f || ld.ms[ld.slot[cfsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.contains(fld.clone()) {
+                        return field(mut st, ix, mut ld, tails, cfsi, ci, fld, fi, d + 1)
+                    }
+                }
+            }
+        }
+    }
     let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, d)
     let ck = val_kind(st.vs, cv)
+    if ck == K_CLS {
+        let cfid = val_a(st.vs, cv)
+        let cname = text_at(st.vs, val_b(st.vs, cv))
+        if class_at_name(mut ld, ix, cfid, cname) is .Some(_ci) {
+            let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+            let body = obj_of_args(mut st.vs, pos.view_of(), kw.view_of())
+            return inst(mut st.vs, cv, body)
+        }
+    }
     if ck == K_LIB {
         let root = text_at(st.vs, val_a(st.vs, cv))
         let np = val_len(st.vs, cv)
@@ -366,42 +389,57 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         let ret_key = (gsi, gfi)
         need(mut ld, ix, gsi)
         let rl = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns.len()
-        if st.busy_ret.contains(ret_key) || d > 20 || rl == 0 {
+        let rml = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns_multi.len()
+        if st.busy_ret.contains(ret_key) || d > 20 || (rl == 0 && rml == 0) {
             return u(mut st.vs, "result of a call")
         }
         st.busy_ret.insert(ret_key.clone(), true)
-        let rs: Vec<u32> = []
-        let rc: u64 = if rl < 6 { rl } else { 6 }
-        for j in 0..rc {
-            need(mut ld, ix, gsi)
-            let rn = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns[j]
-            rs.push(ev(mut st, ix, mut ld, tails, rn, gsi, gfi, d + 2))
+        let v = 0
+        if rml > 0 {
+            let cols = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns_multi[0].len()
+            let rc: u64 = if rml < 6 { rml } else { 6 }
+            let fields: Vec<Field> = []
+            for col in 0..cols {
+                let vals: Vec<u32> = []
+                for gi in 0..rc {
+                    need(mut ld, ix, gsi)
+                    let grp = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns_multi[gi].clone()
+                    if col < grp.len() {
+                        vals.push(ev(mut st, ix, mut ld, tails, grp[col], gsi, gfi, d + 2))
+                    }
+                }
+                fields.push(key("${col}", alt(mut st.vs, vals.view_of())))
+            }
+            v = obj(mut st.vs, fields.view_of())
+        } else {
+            let rs: Vec<u32> = []
+            let rc: u64 = if rl < 6 { rl } else { 6 }
+            for j in 0..rc {
+                need(mut ld, ix, gsi)
+                let rn = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns[j]
+                rs.push(ev(mut st, ix, mut ld, tails, rn, gsi, gfi, d + 2))
+            }
+            v = alt(mut st.vs, rs.view_of())
         }
         let _ = st.busy_ret.remove(ret_key)
-        let v = alt(mut st.vs, rs.view_of())
         let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
         let instv: u32 = if ck == K_BOUND { val_child(st.vs, cv, 0) } else { NO_KID }
         return binder_apply(mut st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), fsi, fi, instv, v)
     }
     u(mut st.vs, "result of a call")
 }
-
 fn param_count(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32) -> u64 needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, gsi)
     ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].params.len()
 }
-
 fn param_name(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32, pi: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, gsi)
     ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].name.clone()
 }
-
 fn param_has_dflt(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32, pi: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, gsi)
     ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].dflt != NO_KID
 }
-
-/// Binds the parameters in `target` to the arguments of a call of function `(gsi, gfi)`.
 pub fn binder_apply(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32, target: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let ps = places(mut st.vs, target)
@@ -414,7 +452,6 @@ pub fn binder_apply(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, st
     }
     subst(mut st.vs, target, fm)
 }
-
 fn bind_one(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     pv: u32, gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     let pk = val_kind(st.vs, pv)
@@ -462,8 +499,11 @@ fn bind_one(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
                     if fsi == gsi && fcls == gcls { return .None }
                 }
                 let key = "${pi}"
+                let pname = param_name(mut ld, ix, gsi, ctor, pi)
                 let val = if args_map.contains(key.clone()) {
                     args_map.get_cloned(key) ?? 0
+                } else if args_map.contains(pname.clone()) {
+                    args_map.get_cloned(pname) ?? 0
                 } else {
                     default_val(mut st, ix, mut ld, tails, gsi, ctor, pi)
                 }

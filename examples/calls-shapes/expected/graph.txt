@@ -1,6 +1,8 @@
 Api -RUNS-> main  :13
 Audit -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :47
 Audit -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.Scan  :47
+Audit -READS-> audit-a  :47
+Audit -READS-> audit-b  :47
 BillingProperties.java -IMPORTS-> outside ext:org.springframework.boot.context.properties.ConfigurationProperties  :1
 Both -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :28
 Both -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.TransactWriteItems  :29
@@ -97,6 +99,8 @@ fact Api app = infra/app.ts
 fact Api app_stages = -
 fact Api path = Shapes/Api
 fact Api vars = JOBS_URL=Shapes/Jobs.queueUrl
+fact Audit file = go/app/internal/store/store.go
+fact Audit for = Company
 fact Both file = go/app/internal/store/store.go
 fact Both for = Company
 fact Companies app = infra/app.ts
@@ -158,6 +162,10 @@ fact Query for = Company
 fact Seed code = test
 fact Seed file = go/app/internal/itkit/kit.go
 fact app.ts calls left out = 2
+fact audit-a origin = named
+fact audit-a qname = cdk:name:table:audit-a
+fact audit-b origin = named
+fact audit-b qname = cdk:name:table:audit-b
 fact audit-queue origin = named
 fact audit-queue qname = cdk:name:queue:audit-queue
 fact backfill-queue origin = named
@@ -353,6 +361,8 @@ store.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb/ty
 store.go -IMPORTS-> outside ext:os  :1
 table Companies  infra/app.ts:9
 table Invoices  infra/app.ts:10
+table audit-a  -:0
+table audit-b  -:0
 table companies-it  -:0
 test_job.py -IMPORTS-> outside ext:settings  :1
 topic Jobs  infra/app.ts:11

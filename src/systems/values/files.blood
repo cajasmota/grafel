@@ -1,10 +1,5 @@
-/// Which file an import means and who imports a file, over the one Index that reads graph.db and syntax.facts.
 namespace grafel.values
-
-/// One function of a file: its node id and line.
 pub struct FnRow { pub id: i64, pub name: str, pub line: u32 }
-
-/// The last '.' of the name part of a path, or its length when there is no extension.
 fn fv_ext_at(path: str) -> u64 {
     let sep: u64 = 0
     for i in 0..path.len() {
@@ -25,11 +20,7 @@ fn fv_ext_at(path: str) -> u64 {
     }
     path.len()
 }
-
-/// The path without its extension (os.path.splitext).
 fn fv_stem(path: str) -> str { path[0..fv_ext_at(path)].clone() }
-
-/// The folder of a path (os.path.dirname), "" when it has none.
 fn fv_dir_name(path: str) -> str {
     let at: u64 = path.len() + 1
     let i = path.len()
@@ -44,8 +35,6 @@ fn fv_dir_name(path: str) -> str {
     if end == 0 { return "/" }
     path[0..end].clone()
 }
-
-/// Python's os.path.normpath for a relative path.
 fn fv_norm(path: str) -> str {
     let abs = path.len() > 0 && path.byte(0) == '/'
     let out: Vec<str> = []
@@ -70,8 +59,6 @@ fn fv_norm(path: str) -> str {
         joined
     }
 }
-
-/// TypeScript's re.sub(r'\.(js|jsx|ts|tsx|mjs|cjs)$', '', mod).
 fn fv_strip_ts(mod: str) -> str {
     let n = mod.len()
     if n >= 3 && mod.ends_with(".js") { return mod[0..n - 3].clone() }
@@ -82,19 +69,12 @@ fn fv_strip_ts(mod: str) -> str {
     if n >= 4 && mod.ends_with(".cjs") { return mod[0..n - 4].clone() }
     mod.clone()
 }
-
-/// The number of leading dots of a Python import.
 fn fv_dots(mod: str) -> u64 {
     let i: u64 = 0
     while i < mod.len() && mod.byte(i) == '.' { i += 1 }
     i
 }
-
-/// One candidate of the suffix table: the file number and the parts of one of its stems (a stem without
-/// `index` or `__init__` when it has one, and the stem itself).
 pub struct Tail { pub fid: u32, pub name: Vec<str> }
-
-/// The suffixes of all files, by language and last part of the stem, so only matching files are viewed.
 pub fn fv_tails(ix: Index) -> Map<(str, str), Vec<Tail>> {
     let out: Map<(str, str), Vec<Tail>> = []
     for fid in 0..ix.files.len() {
@@ -120,8 +100,6 @@ pub fn fv_tails(ix: Index) -> Map<(str, str), Vec<Tail>> {
     }
     out
 }
-
-/// The files matching a language's suffix `m`: a stem ending in the parts of `m`.
 fn fv_lookup(lang: str, m: str, tails: Map<(str, str), Vec<Tail>>) -> Vec<u32> {
     let out: Vec<u32> = []
     let q = m.split("/")
@@ -141,8 +119,6 @@ fn fv_lookup(lang: str, m: str, tails: Map<(str, str), Vec<Tail>>) -> Vec<u32> {
     }
     out
 }
-
-/// The number of leading path parts two paths share.
 fn fv_common(a: str, b: str) -> u64 {
     let x = a.split("/")
     let y = b.split("/")
@@ -150,8 +126,6 @@ fn fv_common(a: str, b: str) -> u64 {
     while n < x.len() && n < y.len() && x[n] == y[n] { n += 1 }
     n
 }
-
-/// Which file a module name means in file `fid` (a position in ix.files), or none. Port of Index.resolve.
 pub fn fv_resolve(ix: Index, fid: u32, mod: str, tails: Map<(str, str), Vec<Tail>>) -> Option<u32> {
     let path = ix.files[fid].path.clone()
     let lang = ix.files[fid].lang.clone()
@@ -206,8 +180,6 @@ pub fn fv_resolve(ix: Index, fid: u32, mod: str, tails: Map<(str, str), Vec<Tail
     }
     .Some(best)
 }
-
-/// The functions below a file node, in node order. Same question as Index.funcs.
 fn fv_funcs(db: grafel.db.Db, node: i64) -> Vec<FnRow> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let out: Vec<FnRow> = []
     let s = db.prepare("with recursive u(id) as (select ?1 union all select n.id from node n join u on n.owner=u.id) select n.id,n.name,n.line,n.len from u join node n on n.id=u.id where n.kind=4 order by n.ord")?
@@ -218,23 +190,18 @@ fn fv_funcs(db: grafel.db.Db, node: i64) -> Vec<FnRow> needs { grafel.db.DbFlat,
     }
     out
 }
-
-/// The links to a function that call it (kinds CALLS and MAY_CALL), as rows. Same question as Index.callers.
 fn fv_callers(db: grafel.db.Db, id: i64) -> u64 needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let s = db.prepare("select count(*) from link where dst=?1 and kind in (1,10)")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     if s.step()? { s.column_i64(0).to_u64() } else { 0 }
 }
-
 fn fv_add_rev(mut rev: Map<u32, Vec<u32>>, target: u32, from: u32) {
     if !rev.modify(target, { list => if !list.contains(from) { list.push(from) } }) {
         let one: Vec<u32> = [from]
         rev.insert(target, move one)
     }
 }
-
-/// Files, imports, imports answered, importers, functions and their callers, as text.
 pub fn files_dump(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let ix = open_index(dir)?
     defer close_index(move ix)?
