@@ -77,12 +77,12 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
         grafel.dbgraph.write_cross(v[1])?
         grafel.documents.docs_fix_files(v[1])?
     } else if what == "stage-db-edit" {
-        if v.len() < 3 { fail Usage { why: usage() } }
+        if v.len() < 2 { fail Usage { why: usage() } }
+        if v[1] == "--plan" && v.len() < 3 { fail Usage { why: usage() } }
         let held = stage_lock(if v[1] == "--plan" { v[2] } else { v[1] })?
         defer std.sys.Fs.close_quiet(move held)
         label = "graph.db edit"
         if v[1] == "--plan" {
-            if v.len() < 3 { fail Usage { why: usage() } }
             grafel.dbgraph.edit_check(v[2], v[3..])?
         } else {
             grafel.dbgraph.write_edit(v[1], v[2..])?
