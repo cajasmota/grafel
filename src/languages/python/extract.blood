@@ -448,17 +448,22 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: 
     let nm = txt(t, src, nd(slot, caps.c_fn_name))
     let at = t.start(n)
     let h = home(ids, t, n)
-    if h == HOME_LOCAL {
-        let e = up(ids, t, par(t, n), ids.fn_scope)
+    let p = par(t, n)
+    let decorated = p != grafel.syntax.NONE && t.kind(p) == ids.decorated_def
+    if h == HOME_LOCAL && !decorated {
+        let e = up(ids, t, p, ids.fn_scope)
         out.push(row_local(t.start(e), t.end(e), at, nm, b"", b"?"))
         return
+    }
+    if h == HOME_LOCAL {
+        let e = up(ids, t, p, ids.fn_scope)
+        out.push(row_local(t.start(e), t.end(e), at, nm.clone(), b"", b"?"))
     }
     let own = kids(t, n)
     let is_async = own.len() > 0 && t.kind(own[0]) == ids.async_kw
     let flag = std.bytes.Bytes.new()
     if is_async { flag.push_bytes(b"async") }
     let is_static = false
-    let p = par(t, n)
     if p != grafel.syntax.NONE && t.kind(p) == ids.decorated_def {
         for d in named_of(t, p) {
             if t.kind(d) == ids.decorator {
@@ -585,7 +590,13 @@ priv fn emit_annotation(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mu
     let name = txt(t, src, d)
     let args = std.bytes.Bytes.new()
     if t.kind(d) == ids.call {
-        name = txt(t, src, fld(t, d, ids.f_function))
+        let fnode = fld(t, d, ids.f_function)
+        name = txt(t, src, fnode)
+        if t.kind(fnode) == ids.attribute {
+            let obj = fld(t, fnode, ids.f_object)
+            grafel.wire.put_str(mut args, b"$receiver")
+            grafel.wire.put_str(mut args, expr(ids, t, src, obj, 0))
+        }
         let ar = named_of(t, fld(t, d, ids.f_arguments))
         for i in 0..ar.len() {
             let a = ar[i]

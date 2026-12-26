@@ -1,0 +1,85 @@
+ItemAPI -EXTENDS-> outside ext:MethodView  :21
+ItemAPI.get -IMPLEMENTS-> http:GET:/items/{id}  :14
+ItemAPI.post -IMPLEMENTS-> http:POST:/items/{id}  :14
+__init__.py -IMPORTS-> __init__.py  :1
+__init__.py -IMPORTS-> outside ext:app  :1
+__init__.py -IMPORTS-> outside ext:flask  :1
+__init__.py -IMPORTS-> outside ext:flask.views  :1
+__init__.py -IMPORTS-> views.py  :1
+also_nope -CALLS-> Other.route  :47
+both -CALLS-> outside ?get  :22
+both -CALLS-> outside ?post  :23
+both -IMPLEMENTS-> http:GET:/first  :24
+both -IMPLEMENTS-> http:POST:/second  :24
+create_app -CALLS-> outside ?register_blueprint  :31
+create_app -CALLS-> outside ?route  :36
+create_app -CALLS-> outside ext:flask.Flask.Flask  :30
+create_app -CALLS-> register_extra  :33
+create_app -CALLS-> wire  :34
+endpoint http:GET:/api/feed  app/views.py:13  [flask-route]
+endpoint http:GET:/extra/things  app/extra.py:7  [flask-route]
+endpoint http:GET:/first  app/views.py:24  [flask-route]
+endpoint http:GET:/inner  app/__init__.py:37  [flask-route]
+endpoint http:GET:/items/{id}  app/__init__.py:14  [flask-add-url-rule]
+endpoint http:GET:/x/{id}  app/views.py:18  [flask-route]
+endpoint http:GET:/y  app/__init__.py:13  [flask-add-url-rule]
+endpoint http:POST:/items/{id}  app/__init__.py:14  [flask-add-url-rule]
+endpoint http:POST:/second  app/views.py:24  [flask-route]
+endpoint http:POST:/v1/users  app/user/views.py:7  [flask-route]
+endpoint http:PUT:/api/articles/{slug}  app/views.py:8  [flask-route]
+extra.py -CALLS-> outside ext:flask.Blueprint.Blueprint  :3
+extra.py -IMPORTS-> outside ext:flask  :1
+f -IMPLEMENTS-> http:GET:/y  :13
+feed -CALLS-> outside ?route  :12
+feed -IMPLEMENTS-> http:GET:/api/feed  :13
+field extra.py.blueprint: -  :0
+field views.py.app: -  :0
+field views.py.blueprint: -  :0
+field views.py.blueprint: -  :0
+field views.py.other: -  :0
+file __init__.py  -:0
+file __init__.py  -:0
+file extra.py  -:0
+file views.py  -:0
+file views.py  -:0
+function ItemAPI.get  app/__init__.py:22
+function ItemAPI.post  app/__init__.py:25
+function Other.add_url_rule  app/views.py:32
+function Other.register_blueprint  app/views.py:35
+function Other.route  app/views.py:29
+function also_nope  app/views.py:48
+function both  app/views.py:24
+function create_app  app/__init__.py:29
+function f  app/__init__.py:17
+function feed  app/views.py:13
+function get_x  app/views.py:18
+function inner  app/__init__.py:37
+function nope  app/views.py:43
+function register  app/user/views.py:7
+function register_extra  app/__init__.py:8
+function things  app/extra.py:7
+function update_article  app/views.py:8
+function wire  app/__init__.py:12
+get_x -CALLS-> outside ?get  :17
+get_x -IMPLEMENTS-> http:GET:/x/{id}  :18
+inner -IMPLEMENTS-> http:GET:/inner  :37
+nope -CALLS-> Other.route  :42
+register -CALLS-> outside ?route  :6
+register -IMPLEMENTS-> http:POST:/v1/users  :7
+register_extra -CALLS-> outside ?register_blueprint  :9
+things -CALLS-> outside ?route  :6
+things -IMPLEMENTS-> http:GET:/extra/things  :7
+type ItemAPI  app/__init__.py:21
+type Other  app/views.py:28
+update_article -CALLS-> outside ?route  :7
+update_article -IMPLEMENTS-> http:PUT:/api/articles/{slug}  :8
+views.py -CALLS-> Other.add_url_rule  :52
+views.py -CALLS-> Other.register_blueprint  :53
+views.py -CALLS-> outside ext:flask.Blueprint.Blueprint  :3
+views.py -CALLS-> outside ext:flask.Blueprint.Blueprint  :3
+views.py -CALLS-> outside ext:flask.Flask.Flask  :4
+views.py -CREATES-> Other  :39
+views.py -IMPORTS-> outside ext:flask  :1
+views.py -IMPORTS-> outside ext:flask  :1
+wire -CALLS-> outside ?add_url_rule  :13
+wire -CALLS-> outside ext:flask.views.MethodView.as_view  :14
