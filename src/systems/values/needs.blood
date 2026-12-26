@@ -404,6 +404,32 @@ fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<Aws
     lost.sort_by { a, b => a.0.cmp(b.0) }
     (needs, lost, aws_facts)
 }
+/// A client interface's method asks for the address its annotations name: a fact the Java rules leave on it.
+fn needs_client_needs(db: grafel.db.Db) -> Vec<Need> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<Need> = []
+    let s = db.prepare("select n.id, n.name, n.line, f.path, fk.value from fact fk join node n on n.id = fk.subject join file f on f.node = n.file where fk.key = 'http' and n.kind = 4 and f.lang = 'java' order by n.id")?
+    defer s.finalize()?
+    while s.step()? {
+        let nid = s.column_i64(0)
+        let name = s.column_text(1)?.clone()
+        let line = s.column_i64(2).to_u32()
+        let file = s.column_text(3)?.clone()
+        let val = s.column_text(4)?.clone()
+        for one in val.split(", ") {
+            let at: u64 = 0
+            let found = false
+            while at < one.len() {
+                if one.byte(at) == ' ' { found = true; break }
+                at += 1
+            }
+            if !found || at == 0 || at + 1 >= one.len() { continue }
+            let verb = needs_upper(one[0..at].clone())
+            let p0 = one[at + 1..one.len()].clone()
+            out.push(Need { file: file.clone(), fname: name.clone(), line, verb, path: needs_norm_path(p0), base: "", gid: nid })
+        }
+    }
+    out
+}
 fn needs_lines(b: [u8]) -> Vec<str> {
     let out: Vec<str> = []
     let text = std.text.from_utf8_slice(b) ?? ""
@@ -419,6 +445,11 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Fs
     let db = grafel.db.Db.open_read("$dir/graph.db.part")?
     defer db.close_keep()?
     let offers = needs_offers(db)?
+    let cn = needs_client_needs(db)?
+    for c in cn { needs.push(c.clone()) }
+    needs.sort_by { a, b =>
+        a.file.cmp(b.file).then(a.fname.cmp(b.fname)).then(a.line.cmp(b.line)).then(a.verb.cmp(b.verb)).then(a.path.cmp(b.path)).then(a.gid.cmp(b.gid))
+    }
     let ents = std.bytes.Bytes.new()
     let links = std.bytes.Bytes.new()
     let open_seen: Map<str, bool> = []
