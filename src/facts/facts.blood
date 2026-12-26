@@ -13,7 +13,7 @@ pub struct Stats { files: u64, with_errors: u64, reused: u64, problems: Vec<Prob
 /// The source files of one language among `names` (the list of the run, files.blood), in its order. TypeScript reads
 /// every ending of its grammars, and no `.d.ts`.
 pub fn of_lang(names: [str], l: grafel.syntax.Lang) -> Vec<str> {
-    let ends = endings(l)
+    let ends = grafel.syntax.endings(l)
     let out: Vec<str> = []
     for f in names {
         let low = grafel.syntax.ascii_lower(f)
@@ -26,18 +26,6 @@ pub fn of_lang(names: [str], l: grafel.syntax.Lang) -> Vec<str> {
         }
     }
     out
-}
-
-/// The endings of a language's files.
-priv fn endings(l: grafel.syntax.Lang) -> Vec<str> {
-    match l {
-        .Java => [".java"],
-        .TypeScript => [".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"],
-        .Python => [".py"],
-        .Blood => [".blood"],
-        .Go => [".go"],
-        .CSharp => [".cs"],
-    }
 }
 
 /// Writes `dir/syntax.facts` (one frame per file, in list order) and `dir/syntax.index` from `files`, the language's
@@ -1614,7 +1602,7 @@ pub fn git_view_for(root: str, langs: Vec<grafel.syntax.Lang>, at: u64) -> GitVi
 priv fn git_view_of(root: str, langs: Vec<grafel.syntax.Lang>, at: u64) -> GitView needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
     let pats: Vec<str> = []
     for l in langs {
-        let ends = endings(l)
+        let ends = grafel.syntax.endings(l)
         for e in ends { pats.push("*$e") }
     }
     // Before git 2.38 `--format` has no `%(objectsize)`: the call fails, and nothing is vouched for.

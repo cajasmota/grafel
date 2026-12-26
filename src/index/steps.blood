@@ -324,14 +324,11 @@ pub fn usage() -> str {
 
 /// The language with this name, or a usage error.
 priv fn lang_of(s: str) -> grafel.syntax.Lang fails { Usage } {
-    match s {
-        "java" => .Java,
-        "typescript" => .TypeScript,
-        "python" => .Python,
-        "go" => .Go,
-        "csharp" => .CSharp,
-        _ => fail Usage { why: "unknown language: $s" },
+    match grafel.syntax.by_name(s) {
+        .Some(l) => { if l.user { return l.lang } }
+        .None => {}
     }
+    fail Usage { why: "unknown language: $s" }
 }
 
 /// Where packs are installed. Unset and empty mean the program's own grammars/built.
@@ -348,8 +345,8 @@ priv fn pack_source() -> Option<str> needs { std.sys.Env } {
     if s.is_empty() { .None } else { .Some(s.clone()) }
 }
 
-/// Every language grafel reads, in the order of the rules.
-priv fn languages() -> Vec<grafel.syntax.Lang> { [.Java, .TypeScript, .Python, .Go, .CSharp] }
+/// Every language a user indexes, in the order of the rules.
+priv fn languages() -> Vec<grafel.syntax.Lang> { grafel.syntax.users() }
 
 /// The folder of the pack of a language.
 priv fn pack_of(l: grafel.syntax.Lang) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat }
@@ -425,7 +422,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
         grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource,
         grafel.packs.Unfit, grafel.facts.Busy, StageFailed, grafel.files.BadEndings } {
     // `grafel index java <root>` with the folder forgotten must not be read as a repository named "java".
-    if root == "java" || root == "typescript" || root == "python" || root == "csharp" {
+    if grafel.syntax.is_user(root) {
         fail Usage { why: "grafel index $root needs <root> and <dir>; for a folder named $root, write ./$root\n${usage()}" }
     }
     let t_all = std.perf.now_ns()

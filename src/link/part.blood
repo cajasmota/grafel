@@ -9,13 +9,11 @@ pub struct PNode { name: u32, owner: u32, file: u32, extra: u32, line: u32, leng
 /// `strs` are places in `bytes`; `calls` the CALLS and MAY_CALL links between nodes, in the order written.
 struct Part { place: u8, bytes: std.bytes.Bytes, strs: Vec<grafel.wire.Span>, nodes: Vec<PNode>, calls: Vec<(u32, u32)> }
 
-/// The place of a language's part (docs/formats.md, "Parts").
-/// The languages whose code is linked, in the order of their places. A new language is added here and in the two tables below.
-pub fn langs() -> Vec<str> { ["java", "typescript", "python", "blood", "go", "csharp"] }
+/// The languages whose code is linked, in the order of their places (src/core/languages.blood).
+pub fn langs() -> Vec<str> { grafel.syntax.linked_names() }
 
-pub fn place_of(lang: str) -> u8 {
-    match lang { "java" => 1, "typescript" => 2, "python" => 3, "blood" => 4, "go" => 5, "csharp" => 6, _ => 0 }
-}
+/// The place of a language's part (docs/formats.md, "Parts").
+pub fn place_of(lang: str) -> u8 { grafel.syntax.place_of(lang) }
 
 priv fn number(b: [u8], mut at: u64) -> u32 fails { grafel.wire.Corrupt } { grafel.wire.get_uvarint(b, mut at)?.to_u32() }
 priv fn minus_one(v: u32) -> u32 { if v == 0 { NONE_NODE } else { v - 1 } }
@@ -243,6 +241,4 @@ pub fn frame_end(b: [u8], at: u64) -> u64 fails { grafel.wire.Corrupt } {
 }
 
 /// The number of a language's file form.
-pub fn lang_form(lang: str) -> u8 {
-    match lang { "java" => 1, "typescript" => 2, "python" => 3, "go" => 4, "blood" => 5, "csharp" => 6, _ => 0 }
-}
+pub fn lang_form(lang: str) -> u8 { grafel.syntax.form_of(lang) }

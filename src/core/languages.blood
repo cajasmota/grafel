@@ -4,10 +4,133 @@ namespace grafel.syntax
 @derive(Copy, Eq)
 pub enum Lang { Java, TypeScript, Python, Blood, Go, CSharp }
 
+/// Every language, in the order of their places. Shared code takes its lists of languages from here.
+pub const ALL: [Lang; 6] = [.Java, .TypeScript, .Python, .Blood, .Go, .CSharp]
+
+/// What is true of a language. `place` numbers its part and `form` its lean form: the files keep both numbers.
+/// `user` is false for blood, which is not indexed as a language of a user's repository; `linked` is true for all.
+pub struct Language { lang: Lang, name: str, place: u8, form: u8, endings: Vec<str>, linked: bool, user: bool }
+
+/// The facts of a language as values, without allocation. Lookups that run per row or per node use these.
+priv fn info(l: Lang) -> (str, u8, u8, bool, bool) {
+    match l {
+        .Java => ("java", 1, 1, true, true),
+        .TypeScript => ("typescript", 2, 2, true, true),
+        .Python => ("python", 3, 3, true, true),
+        .Blood => ("blood", 4, 5, false, true),
+        .Go => ("go", 5, 4, true, true),
+        .CSharp => ("csharp", 6, 6, true, true),
+    }
+}
+
+/// The endings of a language's files.
+pub fn endings(l: Lang) -> Vec<str> {
+    match l {
+        .Java => [".java"],
+        .TypeScript => [".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"],
+        .Python => [".py"],
+        .Blood => [".blood"],
+        .Go => [".go"],
+        .CSharp => [".cs"],
+    }
+}
+
 /// The names our extractors need. A pack with another number is for another program.
 pub const EXTRACTOR: u32 = 1
 
-pub fn lang_name(l: Lang) -> str { match l { .Java => "java", .TypeScript => "typescript", .Python => "python", .Blood => "blood", .Go => "go", .CSharp => "csharp" } }
+pub fn lang_name(l: Lang) -> str {
+    let (name, _, _, _, _) = info(l)
+    name
+}
+
+pub fn place(l: Lang) -> u8 {
+    let (_, p, _, _, _) = info(l)
+    p
+}
+
+pub fn form(l: Lang) -> u8 {
+    let (_, _, f, _, _) = info(l)
+    f
+}
+
+pub fn user(l: Lang) -> bool {
+    let (_, _, _, u, _) = info(l)
+    u
+}
+
+/// The language with this name, or None for a name that is no language.
+priv fn find(s: str) -> Option<Lang> {
+    for l in ALL {
+        if lang_name(l) == s { return .Some(l) }
+    }
+    .None
+}
+
+/// The language with this name, with all of its facts; None for a name that is no language.
+pub fn by_name(s: str) -> Option<Language> {
+    match find(s) {
+        .Some(l) => .Some(Language { lang: l, name: lang_name(l), place: place(l), form: form(l), endings: endings(l), linked: true, user: user(l) }),
+        .None => .None,
+    }
+}
+
+/// Whether a user can index a repository with this name as the language.
+pub fn is_user(s: str) -> bool {
+    match find(s) {
+        .Some(l) => user(l),
+        .None => false,
+    }
+}
+
+/// The languages a user can index, in the order of their places.
+pub fn users() -> Vec<Lang> {
+    let out: Vec<Lang> = []
+    for l in ALL {
+        if user(l) { out.push(l) }
+    }
+    out
+}
+
+/// The names of all languages, in the order of their places.
+pub fn names() -> Vec<str> {
+    let out: Vec<str> = []
+    for l in ALL { out.push(lang_name(l)) }
+    out
+}
+
+/// The names of the languages whose code is linked, in the order of their places.
+pub fn linked_names() -> Vec<str> {
+    let out: Vec<str> = []
+    for l in ALL {
+        let (name, _, _, _, linked) = info(l)
+        if linked { out.push(name) }
+    }
+    out
+}
+
+/// The place of the language with this name, or 0 for a name that is no language.
+pub fn place_of(s: str) -> u8 {
+    match find(s) {
+        .Some(l) => place(l),
+        .None => 0,
+    }
+}
+
+/// The lean form of the language with this name, or 0 for a name that is no language.
+pub fn form_of(s: str) -> u8 {
+    match find(s) {
+        .Some(l) => form(l),
+        .None => 0,
+    }
+}
+
+/// The name of the language with this lean form, or "" for a form that is no language.
+pub fn name_of_form(f: u8) -> str {
+    for l in ALL {
+        if form(l) == f { return lang_name(l) }
+    }
+    ""
+}
 
 /// The grammar of a file of the TypeScript language, by its ending: `typescript` for .ts, `tsx` for .tsx and
 /// `javascript` for .js, .mjs, .cjs and .jsx. Its folder under the packs' root is that name. "" for any other file.

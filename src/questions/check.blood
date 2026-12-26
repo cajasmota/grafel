@@ -36,7 +36,7 @@ priv fn age_old(dir: str) -> str needs { std.sys.Clock, std.sys.Fs } {
 priv fn grammar_state(grammars: str) -> (Vec<str>, Vec<str>) needs { std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError } {
     let have: Vec<str> = []
     let missing: Vec<str> = []
-    for l in [grafel.syntax.Lang.Java, grafel.syntax.Lang.TypeScript, grafel.syntax.Lang.Python, grafel.syntax.Lang.Go, grafel.syntax.Lang.CSharp] {
+    for l in grafel.syntax.users() {
         let name = grafel.syntax.lang_name(l)
         let there = try { grafel.syntax.find_pack(grammars, l)?; true } catch {
             bloody.treesitter.NotInstalled { .. } => false,
