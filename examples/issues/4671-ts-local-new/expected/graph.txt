@@ -1,4 +1,5 @@
 UserController.create -CALLS-> UserService.save  :4
+fact user.spec.ts calls left out = 2
 field UserController.users: -  :2
 file user.controller.ts  -:0
 file user.service.ts  -:0
@@ -14,8 +15,6 @@ type UserController  src/user.controller.ts:2
 type UserService  src/user.service.ts:1
 user.controller.ts -IMPORTS-> user.service.ts  :1
 user.spec.ts -CALLS-> UserController.create  :6
-user.spec.ts -CALLS-> outside ?describe  :3
-user.spec.ts -CALLS-> outside ?it  :4
 user.spec.ts -CREATES-> UserController  :5
 user.spec.ts -CREATES-> UserService  :5
 user.spec.ts -IMPORTS-> user.controller.ts  :1

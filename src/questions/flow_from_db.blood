@@ -170,6 +170,15 @@ priv fn flow_outside(db: grafel.db.Db, id: i64) -> str needs { grafel.db.DbFlat 
     ""
 }
 
+/// How many functions of the same language as node `id` have own name `name`.
+priv fn flow_name_count(db: grafel.db.Db, id: i64, name: str) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select count(*) from node n join file f on f.node = n.file where n.kind = 4 and n.name = ?1 and f.lang = (select f2.lang from node s join file f2 on f2.node = s.file or f2.node = s.id where s.id = ?2 limit 1)")?
+    defer s.finalize()?
+    s.bind_text(1, name)?
+    s.bind_i64(2, id)?
+    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
+}
+
 priv fn flow_place_key(db: grafel.db.Db, mut st: FlowState, id: i64) -> Vec<u8> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let r = flow_row(db, mut st, id)?
     let p = flow_node_path(db, mut st, id)?

@@ -1,0 +1,7 @@
+$ callees run
+1 callees of run
+?Reject  not resolved, 2 functions have this name
+and 3 calls of unknown things
+$ flow run
+run  a.ts:1
+  ?Reject  not resolved, 2 functions have this name

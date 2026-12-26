@@ -11,16 +11,10 @@ Flag -RUNS-> outside ?inline code  :23
 Orders -PASSES_NAME-> Api  :12
 Seeder -RUNS-> outside ?inline code  :15
 Service -EXTENDS-> outside ext:Stack  :6
-Service.constructor -CALLS-> outside ?fromInline  :9
 Shop -EXTENDS-> outside ext:Stack  :6
-Shop.constructor -CALLS-> outside ?fromInline  :12
-Shop.constructor -CALLS-> outside ?tryGetContext  :22
 Shop.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadData  :13
 Site -EXTENDS-> outside ext:Stack  :5
 Work -EXTENDS-> outside ext:Stack  :5
-app.ts -CALLS-> outside ?toUpperCase  :18
-app.ts -CALLS-> outside ?tryGetContext  :19
-app.ts -CALLS-> outside ?tryGetContext  :5
 app.ts -CALLS-> outside ext:string.charAt  :18
 app.ts -CALLS-> outside ext:string.substring  :18
 app.ts -CREATES-> Deploy  :12
@@ -120,6 +114,10 @@ fact Seeder app_stages = dev,prod,staging
 fact Seeder note = handler=fleet/shop.ts:15
 fact Seeder qname = cdk:fleet/app.ts:~fleet/shop.ts#Shop:Seeder
 fact Seeder stages = dev
+fact Service.constructor calls left out = 1
+fact Shop.constructor calls left out = 5
+fact app.ts calls left out = 1
+fact app.ts calls left out = 3
 fact billing/Fn app = tools/app.ts
 fact billing/Fn app_stages = -
 fact billing/Fn note = handler=tools/app.ts:9

@@ -1,7 +1,7 @@
 /// Java facts to entities and links. Ported from reference/go-java/emit.go 119-270.
 namespace grafel.resolve.java
 
-pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64 }
+pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, left_out: u64 }
 
 fn type_entity(r: R, t: u32) -> grafel.emit.Entity {
     let i = t.to_u64()

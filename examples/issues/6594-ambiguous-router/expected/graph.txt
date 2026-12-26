@@ -2,8 +2,9 @@ a.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :2
 a.py -IMPORTS-> outside ext:fastapi  :1
 b.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :2
 b.py -IMPORTS-> outside ext:fastapi  :1
-fa -CALLS-> outside ?get  :4
-fb -CALLS-> outside ?get  :4
+fact fa calls left out = 1
+fact fb calls left out = 1
+fact main.py calls left out = 1
 field a.py.router: -  :0
 field b.py.router: -  :0
 field main.py.app: -  :0
@@ -12,7 +13,6 @@ file b.py  -:0
 file main.py  -:0
 function fa  a.py:5
 function fb  b.py:5
-main.py -CALLS-> outside ?include_router  :4
 main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :3
 main.py -IMPORTS-> a.py  :1
 main.py -IMPORTS-> outside ext:fastapi  :1

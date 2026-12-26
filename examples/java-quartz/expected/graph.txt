@@ -1,7 +1,4 @@
 AppScheduler.java -IMPORTS-> outside ext:org.quartz.impl.StdSchedulerFactory  :1
-AppScheduler.start -CALLS-> outside ?build  :16
-AppScheduler.start -CALLS-> outside ?startNow  :21
-AppScheduler.start -CALLS-> outside ?withIdentity  :15
 AppScheduler.start -CALLS-> outside ext:?.JobBuilder.newJob  :14
 AppScheduler.start -CALLS-> outside ext:?.Scheduler.scheduleJob  :30
 AppScheduler.start -CALLS-> outside ext:?.Scheduler.start  :32
@@ -14,6 +11,7 @@ SendEmailJob.java -IMPORTS-> outside ext:org.quartz.DisallowConcurrentExecution 
 SendEmailJob.java -IMPORTS-> outside ext:org.quartz.Job  :1
 SendEmailJob.java -IMPORTS-> outside ext:org.quartz.JobExecutionContext  :1
 SendEmailJob.java -IMPORTS-> outside ext:org.quartz.JobExecutionException  :1
+fact AppScheduler.start calls left out = 7
 file AppScheduler.java  -:0
 file SendEmailJob.java  -:0
 function AppScheduler.start  AppScheduler.java:10

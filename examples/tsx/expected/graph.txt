@@ -5,7 +5,6 @@ Cart.tsx -IMPORTS-> OrderList.tsx  :1
 Cart.tsx -IMPORTS-> outside ext:react  :1
 OrderList -CALLS-> Empty  :14
 OrderList -CALLS-> OrderRow  :17
-OrderList -CALLS-> outside ?String  :16
 OrderList -CALLS-> outside ext:Array.map  :17
 OrderList -CALLS-> useCount  :13
 OrderList -CALLS-> useOrders  :12
@@ -16,6 +15,7 @@ OrderList.tsx -IMPORTS-> useOrders.ts  :1
 OrderRow -CALLS-> formatTotal  :3
 OrderRow.tsx -IMPORTS-> types.ts  :1
 app.tsx -IMPORTS-> OrderList.tsx  :1
+fact OrderList calls left out = 1
 field Order.id: -  :1
 field Order.total: -  :1
 field OrderListProps.limit: -  :6

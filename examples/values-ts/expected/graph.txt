@@ -1,12 +1,20 @@
-Client.fetch -CALLS-> outside ?request  :48
-choices -CALLS-> outside ?send  :26
-circle -CALLS-> outside ?send  :78
-deepValue -CALLS-> outside ?send  :82
-destructured -CALLS-> outside ?request  :15
-envValue -CALLS-> outside ?send  :61
 exportsUsed -CALLS-> buildDefault  :70
 exportsUsed -CALLS-> getItems  :72
-exportsUsed -CALLS-> outside ?send  :70
+fact Client.fetch calls left out = 1
+fact choices calls left out = 1
+fact circle calls left out = 1
+fact deepValue calls left out = 1
+fact destructured calls left out = 1
+fact envValue calls left out = 1
+fact exportsUsed calls left out = 3
+fact nullish calls left out = 1
+fact orValue calls left out = 1
+fact spreads calls left out = 2
+fact template calls left out = 1
+fact tooMany calls left out = 1
+fact urlBuild calls left out = 1
+fact useClient calls left out = 1
+fact verbs calls left out = 2
 fetchItems -CALLS-> outside ext:axios.default.get  :99
 fetchPath -CALLS-> outside ext:axios.default.get  :103
 field Client.base: -  :42
@@ -44,21 +52,13 @@ function urlBuild  src/service.ts:64
 function useClient  src/service.ts:52
 function useFetchPath  src/service.ts:106
 function verbs  src/service.ts:37
-nullish -CALLS-> outside ?send  :30
-orValue -CALLS-> outside ?send  :34
 service.ts -IMPORTS-> defaults.ts  :1
 service.ts -IMPORTS-> index.ts  :1
 service.ts -IMPORTS-> items.ts  :1
 service.ts -IMPORTS-> outside ext:axios  :1
 service.ts -IMPORTS-> paths.ts  :1
-spreads -CALLS-> outside ?send  :20
-template -CALLS-> outside ?send  :11
-tooMany -CALLS-> outside ?send  :95
 type Client  src/service.ts:42
 type VERBS  src/items.ts:1
-urlBuild -CALLS-> outside ?send  :66
 useClient -CALLS-> Client.fetch  :55
-useClient -CALLS-> outside ?send  :54
 useClient -CREATES-> Client  :53
 useFetchPath -CALLS-> fetchPath  :107
-verbs -CALLS-> outside ?send  :38

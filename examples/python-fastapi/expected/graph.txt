@@ -1,3 +1,5 @@
+fact list_things calls left out = 1
+fact main.py calls left out = 1
 field main.py.app: -  :0
 field things.py.router: -  :0
 file __init__.py  -:0
@@ -7,9 +9,7 @@ file main.py  -:0
 file things.py  -:0
 function get_db  app/deps.py:4
 function list_things  app/routers/things.py:9
-list_things -CALLS-> outside ?get  :8
 list_things -CALLS-> outside ext:fastapi.Depends.Depends  :9
-main.py -CALLS-> outside ?include_router  :7
 main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :5
 main.py -IMPORTS-> outside ext:fastapi  :1
 main.py -IMPORTS-> things.py  :1

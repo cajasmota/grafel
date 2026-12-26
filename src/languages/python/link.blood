@@ -1,7 +1,7 @@
 /// Python facts to the lean form: pieces shared by the lean linker.
 namespace grafel.resolve.python
 
-pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64 }
+pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, left_out: u64 }
 
 fn note_of(x: grafel.wire.Row) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
     let args: Vec<(str, Vec<u8>)> = []

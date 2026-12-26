@@ -1,7 +1,5 @@
 ActiveUserManager -EXTENDS-> outside ext:models.Manager  :5
 ActiveUserManager.by_email -CALLS-> ActiveUserManager.get_queryset  :12
-ActiveUserManager.by_email -CALLS-> outside ?filter  :12
-ActiveUserManager.get_queryset -CALLS-> outside ?filter  :9
 ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.Manager.get_queryset  :9
 User -EXTENDS-> outside ext:models.Model  :15
 UserAdmin -EXTENDS-> outside ext:admin.ModelAdmin  :8
@@ -18,6 +16,8 @@ admin.py -IMPORTS-> models.py  :1
 admin.py -IMPORTS-> outside ext:django.contrib  :1
 apps.py -IMPORTS-> __init__.py  :1
 apps.py -IMPORTS-> outside ext:django.apps  :1
+fact ActiveUserManager.by_email calls left out = 1
+fact ActiveUserManager.get_queryset calls left out = 1
 field User.Meta.ordering: -  :23
 field User.active: -  :15
 field User.email: -  :15

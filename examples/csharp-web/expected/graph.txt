@@ -29,10 +29,6 @@ OrdersController.List -IMPLEMENTS-> http:GET:/api/orders  :8
 OrdersController.Ping -IMPLEMENTS-> http:GET:/api/orders/Ping  :17
 OrdersController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
 Program.cs -CALLS-> Handlers.Ping  :7
-Program.cs -CALLS-> outside ?Build  :5
-Program.cs -CALLS-> outside ?MapGet  :7
-Program.cs -CALLS-> outside ?MapGroup  :9
-Program.cs -CALLS-> outside ?MapPost  :8
 Program.cs -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder  :4
 Program.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
 ShipOrderSender.Send -CALLS-> outside ext:Wolverine.IMessageBus.SendAsync  :5
@@ -50,6 +46,7 @@ endpoint http:POST:/api/orders  Controllers/OrdersController.cs:14  [aspnet-endp
 endpoint http:POST:/orders  Endpoints/OrderEndpoints.cs:9  [wolverine-endpoint]
 endpoint http:POST:/ping  Program.cs:8  [aspnet-minimal-api]
 endpoint http:PUT:/orders/{id}  Endpoints/OrderEndpoints.cs:15  [wolverine-endpoint]
+fact Program.cs calls left out = 5
 field CancelOrder.Id: string  :4
 field CreateOrder.Name: string  :3
 field OrderPlaced.Id: string  :5

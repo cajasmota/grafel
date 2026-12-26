@@ -18,11 +18,6 @@ View.get -CALLS-> User.make  :22
 View.get -CALLS-> helper  :27
 View.get -CALLS-> outside ?display  :20
 View.get -CALLS-> outside ?get  :18
-View.get -CALLS-> outside ?inner  :29
-View.get -CALLS-> outside ?open  :30
-View.get -CALLS-> outside ?read  :30
-View.get -CALLS-> outside ?sorted  :31
-View.get -CALLS-> outside ?unknown  :29
 View.get -CALLS-> outside ext:Manager.filter  :19
 View.get -CALLS-> outside ext:Manager.get_or_create  :24
 View.get -CALLS-> outside ext:QuerySet.order_by  :19
@@ -32,6 +27,7 @@ View.get -CREATES-> User  :28
 View.outer -CALLS-> Group.title  :34
 View.outer -CALLS-> View.slow  :34
 __init__.py -IMPORTS-> user.py  :1
+fact View.get calls left out = 5
 field Base.group: -  :8
 field Base.users: -  :8
 field User.Meta.ordering: -  :11

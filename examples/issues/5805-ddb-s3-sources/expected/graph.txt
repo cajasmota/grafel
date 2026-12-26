@@ -1,7 +1,6 @@
 OnChange -RUNS-> handler  :15
 OnObject -RUNS-> handler  :16
 S -EXTENDS-> outside ext:Stack  :9
-S.constructor -CALLS-> outside ?fromAsset  :15
 S.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda.Function.addEventSource  :17
 S.constructor -CALLS-> outside ext:aws-cdk-lib/aws-s3.Bucket.addEventNotification  :18
 app.ts -CREATES-> S  :3
@@ -15,6 +14,7 @@ fact OnObject app = cdk/app.ts
 fact OnObject app_stages = -
 fact OnObject note = handler=cdk/stack.ts:16
 fact OnObject path = s/OnObject
+fact S.constructor calls left out = 2
 fact orders app = cdk/app.ts
 fact orders app_stages = -
 fact orders path = s/T

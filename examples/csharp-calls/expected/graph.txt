@@ -43,8 +43,6 @@ Handler.StaticCall -CALLS-> Util.Twice  :38
 Handler.TargetCall -CALLS-> Repo.Get  :44
 Handler.TargetCall -CREATES-> Repo  :43
 Handler.ThisCall -CALLS-> Handler.Handle  :35
-Handler.UnknownCall -CALLS-> outside ?Do  :66
-Handler.UnknownCall -CALLS-> outside ?Unclear  :65
 Handler.UsingStaticCall -CALLS-> Util.Twice  :39
 Handler.Value -CALLS-> BaseHandler.BaseValue  :19
 Handler.VarCall -CALLS-> Order.Check  :24
@@ -90,12 +88,13 @@ Repo.Get -CREATES-> Order  :28
 Repo.GetAsync -CALLS-> outside ext:System.Threading.Tasks.Task.FromResult  :29
 Repo.GetAsync -CREATES-> Order  :29
 Retry.All -CALLS-> Retry.Run  :61
-Retry.All -CALLS-> outside ?Go  :61
 Retry.All -CALLS-> outside ext:System.Threading.Tasks.Task.Delay  :61
-Retry.Run -CALLS-> outside ?work  :60
 Service.Load -CALLS-> Repo.Get  :6
 Service.Who -CALLS-> Customer.Greet  :7
 SmsNotifier -IMPLEMENTS-> INotifier  :9
+fact Handler.UnknownCall calls left out = 2
+fact Retry.All calls left out = 1
+fact Retry.Run calls left out = 1
 field BaseHandler.count: int  :22
 field Customer.name: string  :11
 field Handler.orders: List<Order>  :12

@@ -3,7 +3,7 @@ namespace grafel.resolve.go
 
 /// `may`: MAY_CALL links written; `may_sites`: interface calls that have one; `may_most`: the most of one call.
 @derive(Copy)
-pub struct Stats { calls: u64 = 0, project: u64 = 0, library: u64 = 0, unresolved: u64 = 0, may: u64 = 0, may_sites: u64 = 0, may_most: u64 = 0 }
+pub struct Stats { calls: u64 = 0, project: u64 = 0, library: u64 = 0, unresolved: u64 = 0, left_out: u64 = 0, may: u64 = 0, may_sites: u64 = 0, may_most: u64 = 0 }
 
 /// What the current file's links are written to.
 struct Out { s: grafel.emit.Sink, st: Stats }

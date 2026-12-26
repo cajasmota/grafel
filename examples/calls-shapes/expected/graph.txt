@@ -16,8 +16,6 @@ Export -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :38
 Export -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3.Client.PutObject  :38
 Exporter -CALLS-> outside ext:software.amazon.awssdk.services.s3.S3Client.create  :6
 Exporter.export -CALLS-> ExportRequest.getBucketName  :10
-Exporter.export -CALLS-> outside ?bucket  :10
-Exporter.export -CALLS-> outside ?key  :10
 Exporter.export -CALLS-> outside ext:software.amazon.awssdk.services.s3.S3Client.putObject  :10
 Exporter.java -IMPORTS-> outside ext:software.amazon.awssdk.services.s3.S3Client  :1
 ExporterTest.fill -CALLS-> ExportRequest.setBucketName  :5
@@ -28,14 +26,8 @@ Get -READS-> Companies  :22
 Handler -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.create  :6
 Handler.Handle -CALLS-> Sender.Enqueue  :14
 Handler.Handle -MAY_CALL-> sqsSender.Enqueue  :14
-Handler.deliver -CALLS-> outside ?body  :16
-Handler.deliver -CALLS-> outside ?messageBody  :16
-Handler.deliver -CALLS-> outside ?queueUrl  :16
 Handler.deliver -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :16
 Handler.deliver -SENDS_TO-> Jobs  :16
-Handler.forward -CALLS-> outside ?body  :21
-Handler.forward -CALLS-> outside ?messageBody  :21
-Handler.forward -CALLS-> outside ?queueUrl  :21
 Handler.forward -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :21
 Handler.handleRequest -CALLS-> Handler.deliver  :9
 Handler.handleRequest -CALLS-> Handler.forward  :10
@@ -44,8 +36,6 @@ Handler.handleRequest -CREATES-> Send  :9
 Handler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
 HandlerTest.java -IMPORTS-> Names  :1
 HandlerTest.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
-HandlerTest.seeds -CALLS-> outside ?messageBody  :10
-HandlerTest.seeds -CALLS-> outside ?queueUrl  :10
 HandlerTest.seeds -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :10
 HandlerTest.seeds -SENDS_TO-> audit-queue  :12
 HandlerTest.seeds -SENDS_TO-> test-queue  :10
@@ -57,16 +47,11 @@ Jobs -PASSES_NAME-> Api  :16
 Jobs -PASSES_NAME-> JavaFn  :18
 Jobs -PASSES_NAME-> PyJob  :17
 Listeners.bill -CALLS-> BillingProperties.getQueueUrl  :34
-Listeners.bill -CALLS-> outside ?messageBody  :34
-Listeners.bill -CALLS-> outside ?queueUrl  :34
 Listeners.bill -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :34
 Listeners.bill -SENDS_TO-> billing-queue  :34
 Listeners.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
 Listeners.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
 Listeners.orders -RECEIVES_FROM-> orders-inbox  :18
-Listeners.report -CALLS-> outside ?getReport  :39
-Listeners.report -CALLS-> outside ?messageBody  :39
-Listeners.report -CALLS-> outside ?queueUrl  :39
 Listeners.report -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :39
 Listeners.report -SENDS_TO-> report-queue  :39
 Listeners.report -SENDS_TO-> report-queue-dev  :39
@@ -93,7 +78,6 @@ TestExport -CREATES-> OutputModel  :16
 TestPurge -CALLS-> Purge  :12
 TestSeed -CALLS-> Seed  :9
 app.ts -CALLS-> go  :14
-app.ts -CALLS-> outside ?fromAsset  :17
 app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
@@ -126,10 +110,14 @@ fact Company vars = TABLE_NAME=Shapes/Companies.tableName
 fact CompanyRepository.Save file = go/lib/repo/repo.go
 fact CompanyRepository.Save for = Company
 fact CompanyRepository.Save for = Invoice
+fact Exporter.export calls left out = 2
 fact Get file = go/app/internal/store/store.go
 fact Get for = Company
+fact Handler.deliver calls left out = 4
 fact Handler.deliver file = java/src/main/java/com/acme/Handler.java
 fact Handler.deliver for = JavaFn
+fact Handler.forward calls left out = 3
+fact HandlerTest.seeds calls left out = 4
 fact HandlerTest.seeds code = test
 fact HandlerTest.seeds file = java/src/test/java/com/acme/HandlerTest.java
 fact Invoice app = infra/app.ts
@@ -150,8 +138,10 @@ fact Jobs app_stages = -
 fact Jobs env = JOBS_QUEUE
 fact Jobs env = JOBS_URL
 fact Jobs path = Shapes/Jobs
+fact Listeners.bill calls left out = 2
 fact Listeners.bill file = java/src/main/java/com/acme/Listeners.java
 fact Listeners.orders file = java/src/main/java/com/acme/Listeners.java
+fact Listeners.report calls left out = 3
 fact Listeners.report file = java/src/main/java/com/acme/Listeners.java
 fact Listeners.report profile = default
 fact Listeners.report profile = dev
@@ -167,6 +157,7 @@ fact Query file = go/app/internal/data/data.go
 fact Query for = Company
 fact Seed code = test
 fact Seed file = go/app/internal/itkit/kit.go
+fact app.ts calls left out = 2
 fact audit-queue origin = named
 fact audit-queue qname = cdk:name:queue:audit-queue
 fact backfill-queue origin = named
@@ -175,6 +166,8 @@ fact billing-queue origin = named
 fact billing-queue qname = cdk:name:queue:billing-queue
 fact companies-it origin = named
 fact companies-it qname = cdk:name:table:companies-it
+fact go calls left out = 1
+fact handle calls left out = 3
 fact handle file = py/job.py
 fact handle for = PyJob
 fact orders-inbox origin = named
@@ -183,8 +176,10 @@ fact report-queue origin = named
 fact report-queue qname = cdk:name:queue:report-queue
 fact report-queue-dev origin = named
 fact report-queue-dev qname = cdk:name:queue:report-queue-dev
+fact run calls left out = 1
 fact run code = tool
 fact run file = tools/backfill.py
+fact send calls left out = 1
 fact send file = py/job.py
 fact send for = PyJob
 fact sqsSender.Enqueue file = go/lib/client/client.go
@@ -295,7 +290,6 @@ function run  tools/backfill.py:6
 function send  py/job.py:12
 function sqsSender.Enqueue  go/lib/client/client.go:20
 function test_output  test/test_job.py:4
-go -CALLS-> outside ?fromAsset  :13
 handle -CALLS-> Audit  :20
 handle -CALLS-> Both  :18
 handle -CALLS-> CompanyRepository.Save  :13
@@ -310,9 +304,6 @@ handle -CALLS-> Purge  :25
 handle -CALLS-> Query  :23
 handle -CALLS-> find  :22
 handle -CALLS-> load  :17
-handle -CALLS-> outside ?put_item  :19
-handle -CALLS-> outside ?put_object  :24
-handle -CALLS-> outside ?send_message  :22
 handle -CALLS-> outside ext:boto3.client  :24
 handle -CALLS-> outside ext:os.Getenv  :13
 handle -CALLS-> outside ext:os.Getenv  :15
@@ -347,9 +338,7 @@ main.go -IMPORTS-> outside ext:os  :1
 main.go -IMPORTS-> outside ext:os  :1
 repo.go -IMPORTS-> outside ext:context  :1
 repo.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/dynamodb  :1
-run -CALLS-> outside ?send_message  :7
 run -SENDS_TO-> backfill-queue  :7
-send -CALLS-> outside ?send_message  :13
 send -SENDS_TO-> Jobs  :13
 settings.py -IMPORTS-> outside ext:os  :1
 sqsSender -IMPLEMENTS-> Sender  :15

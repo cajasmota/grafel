@@ -26,7 +26,7 @@ priv fn add_node(mut f: grafel.lean.Facts, mut seen: Map<(u64, u64), u32>, kind:
 
 /// The repository, folders and files; then the types of all files with their interface methods and fields; then
 /// their functions, whose owners may be types of later files.
-priv fn lean_declare(r: R, mut f: grafel.lean.Facts) -> LeanPlan fails { grafel.emit.BadEmit } {
+priv fn lean_declare(r: R, mut f: grafel.lean.Facts, mut unk: grafel.lean.Unknowns) -> LeanPlan fails { grafel.emit.BadEmit } {
     let p = LeanPlan { file: [], typ: std.Vec.filled<u32>(r.types.len(), grafel.types.NONE), fun: std.Vec.filled<u32>(r.fns.len(), grafel.types.NONE) }
     let empty = grafel.lean.Facts.str(mut f, "")
     let repo = grafel.lean.Facts.node(mut f, 0, 0, grafel.types.NONE, grafel.types.NONE, empty, grafel.types.NONE, 0, 0)
@@ -97,6 +97,14 @@ priv fn lean_declare(r: R, mut f: grafel.lean.Facts) -> LeanPlan fails { grafel.
             }
             p.fun[i] = add_node(mut f, mut seen, 4, form, owner, file, name, r.fns[i].l, r.fns[i].el)
         }
+    }
+    let named: Map<u32, bool> = []
+    for i in 0..r.fns.len() {
+        let node = p.fun[i]
+        if node == grafel.types.NONE || named.contains(node) { continue }
+        named.insert(node, true)
+        let own = if r.fns[i].recv != grafel.types.NONE { r.fns[i].name.clone() } else { fn_name(r, i.to_u32()) }
+        grafel.lean.Unknowns.add(mut unk, own)
     }
     p
 }
@@ -170,7 +178,7 @@ priv fn lean_creation(r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean
     if t.p != grafel.types.NONE { link_node(mut f, p.fun[from.to_u64()], p.typ[t.p.to_u64()], 5, 2, x.l) }
 }
 
-priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let owner = fn_at(r, x.s)
     // A call in the initialiser of a package variable belongs to no function.
     if owner == grafel.types.NONE || x.b.to == x.b.from { return }
@@ -208,10 +216,14 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], x: grafel.w
         }
     } else if tg.kind == 4 || tg.kind == 6 {
         st.calls += 1
-        st.unresolved += 1
         let why = reason(tg.text)?
         let name = text_of(r, x.a)
-        link_outside(mut f, from, 1, why, x.l, "?$name")
+        if grafel.lean.Unknowns.take(mut unk, from, name.clone()) {
+            st.unresolved += 1
+            link_outside(mut f, from, 1, why, x.l, "?$name")
+        } else {
+            st.left_out += 1
+        }
     } else if tg.kind == 5 {
         st.calls += 1
         st.library += 1
@@ -244,7 +256,7 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], x: grafel.w
 }
 
 /// The links of one file, whose frame is in `r.frame`: what types embed, the outside imports, then what the rows say.
-priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let _ = frame_rows(r.frame.view_of(), b"VWDLNC", mut r.rows)?
     open_file(mut r)
     let fi = r.fi.to_u64()
@@ -275,7 +287,7 @@ priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], mut f: gra
     for i in 0..r.rows.len() {
         let x = r.rows[i]
         if x.k == 'N' { lean_creation(r, p, x, mut f) }
-        else if x.k == 'C' { lean_call(mut r, p, rules, x, mut f, mut st)? }
+        else if x.k == 'C' { lean_call(mut r, p, rules, x, mut f, mut st, mut unk)? }
     }
 }
 
@@ -311,7 +323,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule]) -> Stats
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
-    let p = lean_declare(r, mut f)?
+    let unk = grafel.lean.unknowns_new()
+    let p = lean_declare(r, mut f, mut unk)?
     lean_implements(mut r, p, mut f)
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -321,10 +334,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule]) -> Stats
     loop {
         if !read_frame(fd, mut at, mut r.frame)? { break }
         r.fi = fi
-        lean_frame(mut r, p, rules, mut f, mut st)?
-        grafel.lean.Facts.flush(mut f, out, 262144)?
+        lean_frame(mut r, p, rules, mut f, mut st, mut unk)?
         fi += 1
     }
+    grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
     st
 }

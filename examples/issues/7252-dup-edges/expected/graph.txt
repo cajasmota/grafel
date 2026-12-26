@@ -1,5 +1,7 @@
 A.run -CALLS-> x  :3
 B.run -CALLS-> y  :4
+fact outer_a calls left out = 1
+fact outer_b calls left out = 1
 file m.py  -:0
 file m.ts  -:0
 function A.run  m.ts:3
@@ -10,9 +12,7 @@ function p  m.py:1
 function q  m.py:4
 function x  m.ts:1
 function y  m.ts:2
-outer_a -CALLS-> outside ?run  :10
 outer_a -CALLS-> p  :9
-outer_b -CALLS-> outside ?run  :15
 outer_b -CALLS-> q  :14
 type A  m.ts:3
 type B  m.ts:4

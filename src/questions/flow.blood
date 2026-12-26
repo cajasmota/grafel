@@ -145,7 +145,15 @@ priv fn flow_expand_function(db: grafel.db.Db, mut st: FlowState, mut t: FlowTre
     for e in edges {
         if e.kind == 1 || e.kind == 10 {
             if e.dst < 0 {
-                flow_add_external(db, mut st, e.dst, e.n)?
+                let raw = flow_outside(db, -e.dst)?
+                if raw.starts_with("?") {
+                    let nm = raw[1..raw.len()].clone()
+                    let c = flow_name_count(db, id, nm)?
+                    let tail = if c == 1 { "1 function has this name" } else { "$c functions have this name" }
+                    let _ = flow_tree_add(mut t, "$raw  not resolved, $tail", parent, depth, 0)
+                } else {
+                    flow_add_external(db, mut st, e.dst, e.n)?
+                }
             } else if e.dst > 0 {
                 if e.kind == 10 && via.contains(e.dst) { continue }
                 if flow_is_getter(db, mut st, e.dst)? { continue }

@@ -36,7 +36,7 @@ priv const WORKERS: u64 = 3
 /// Bytes of facts one worker takes in a round.
 priv const CHUNK: u64 = 65536
 
-priv fn no_stats() -> grafel.resolve.java.Stats { grafel.resolve.java.Stats { calls: 0, project: 0, library: 0, unresolved: 0 } }
+priv fn no_stats() -> grafel.resolve.java.Stats { grafel.resolve.java.Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0 } }
 
 fn parse_note_args(b: [u8]) -> Vec<(str, Vec<u8>)> fails { grafel.wire.Corrupt } {
     let out: Vec<(str, Vec<u8>)> = []
@@ -345,7 +345,7 @@ priv fn lean_repo_link(r: R, mut w: W, x: grafel.wire.Row, from: u32, hit: Optio
 }
 
 /// Writes the nodes of the repository, folders, files, types and functions, and the fields.
-priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Rule], mut sw: W) -> LPlan fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns) -> LPlan fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let p = LPlan { file: [], typ: [], method: [] }
     for _ in 0..r.types.len() {
         p.typ.push(NONE)
@@ -386,14 +386,14 @@ priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Ru
         let first = r.files[fi].ty.to_u64()
         for t in first..first + r.files[fi].nty.to_u64() {
             if r.types[t].simple == 0 { continue }
-            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, rules, mut sw)?
+            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, rules, mut sw, mut unk)?
         }
     }
     p
 }
 
 priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mut seen: Map<(u64, u64), u32>, mut fields: Map<u64, bool>,
-    rules: [grafel.rules.Rule], mut sw: W)
+    rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     sw.fi = fi.to_u32()
@@ -464,6 +464,7 @@ priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mu
             made_method = true
         }
         if made_method {
+            grafel.lean.Unknowns.add(mut unk, get(r.texts, x.name))
             let fs = facts_of(r, mut sw, rules, fi.to_u32(), "method", t.to_u32(), m.to_u32(), get(r.texts, x.name))?
             for f in fs {
                 let k = lw_str(mut r.texts, mut w, f.0)
@@ -600,7 +601,6 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafe
         let name = text(x.a)
         out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
     } else {
-        st.unresolved += 1
         let name = text(x.a)
         out_text(mut o, from, 1, 5, x.l, "?$name")
     }
@@ -634,7 +634,6 @@ priv fn lean_ref(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, from: u32, mut
         let l = c.libs[0].l.clone()
         out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
     } else {
-        st.unresolved += 1
         out_text(mut o, from, 1, 5, x.l, "?$name")
     }
 }
@@ -797,12 +796,24 @@ priv fn lean_entity(mut t: Texts, mut w: LW, e: LEnt, file: u32, mut seen: Map<(
 }
 
 /// Gives the texts and rule nodes of one file their numbers and writes its links, in file order.
-priv fn lean_merge(mut t: Texts, mut w: LW, o: LOut, file: u32, mut seen: Map<(u64, u64), u32>) fails { grafel.emit.BadEmit } {
+priv fn lean_merge(mut t: Texts, mut w: LW, o: LOut, file: u32, mut seen: Map<(u64, u64), u32>, mut unk: grafel.lean.Unknowns, mut st: grafel.resolve.java.Stats) fails { grafel.emit.BadEmit } {
     for i in 0..o.links.len() {
         let l = o.links[i]
         let from = l.from
         let to = l.to.to_u64() * 2
         let bound = l.bound
+        if l.text != NONE {
+            let text_s = o.texts[l.text.to_u64()].clone()
+            if l.kind == 1 && text_s.starts_with("?") {
+                let name = text_s[1..text_s.len()].clone()
+                if grafel.lean.Unknowns.take(mut unk, from, name) {
+                    st.unresolved += 1
+                } else {
+                    st.left_out += 1
+                    continue
+                }
+            }
+        }
         if bound >= 16 {
             let e: u64 = 0
             if from >= PENDING {
@@ -823,6 +834,98 @@ priv fn lean_merge(mut t: Texts, mut w: LW, o: LOut, file: u32, mut seen: Map<(u
         grafel.wire.put_uvarint(mut w.buf, to)
         grafel.wire.put_uvarint(mut w.buf, l.line.to_u64())
     }
+}
+
+priv fn lw_str_in(mut t: Texts, mut w: LW, s: str, mut out: std.bytes.Bytes) -> u32 {
+    let id = put_str(mut t, s)
+    while w.num.len() <= id.to_u64() { w.num.push(0) }
+    if w.num[id.to_u64()] != 0 { return w.num[id.to_u64()] - 1 }
+    let n = w.strings
+    w.strings += 1
+    w.num[id.to_u64()] = n + 1
+    let from = t.from[id.to_u64()].to_u64()
+    let to = t.from[id.to_u64() + 1].to_u64()
+    out.push_byte('S')
+    grafel.wire.put_uvarint(mut out, to - from)
+    out.push_bytes(t.bytes.view_of()[from..to])
+    n
+}
+
+priv fn lw_read_var(b: [u8], mut at: u64) -> (u64, u64) {
+    let v: u64 = 0
+    let shift: u64 = 0
+    loop {
+        let c = b[at].to_u64()
+        at += 1
+        v = v | ((c & 127) << shift)
+        if c < 128 { break }
+        shift += 7
+    }
+    (v, at)
+}
+
+priv fn lw_skip_var(b: [u8], at: u64) -> u64 { let p = at
+    lw_read_var(b, mut p).1 }
+
+priv fn lw_record_end(b: [u8], at: u64) -> u64 {
+    let tag = b[at]
+    let p = at + 1
+    if tag == 'S' {
+        let (n, q) = lw_read_var(b, mut p)
+        return q + n
+    }
+    if tag == 'R' { return lw_skip_var(b, p) }
+    if tag == 'F' { return lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, p)))) }
+    if tag == 'N' { return lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, p + 2)))))) }
+    if tag == 'L' { return lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, p) + 1))) }
+    if tag == 'P' { return lw_skip_var(b, lw_skip_var(b, p + 1)) }
+    if tag == 'X' { return lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, p)))) }
+    b.len()
+}
+
+/// Puts the facts of the calls left out after their function nodes.
+priv fn lw_insert_facts(mut t: Texts, mut w: LW, u: grafel.lean.Unknowns) {
+    let items = grafel.lean.Unknowns.left_items(u)
+    if items.len() == 0 { return }
+    let new_strs = std.bytes.Bytes.new()
+    let blocks: Map<u32, std.bytes.Bytes> = []
+    for it in items {
+        let block = std.bytes.Bytes.new()
+        let k = lw_str_in(mut t, mut w, "calls left out", mut new_strs)
+        let v = lw_str_in(mut t, mut w, "${it.1}", mut new_strs)
+        block.push_byte('P')
+        block.push_byte(0)
+        grafel.wire.put_uvarint(mut block, k.to_u64())
+        grafel.wire.put_uvarint(mut block, v.to_u64())
+        blocks.insert(it.0, block)
+    }
+    let old = w.buf.view_of().to_vec()
+    let old_strs = std.bytes.Bytes.new()
+    let at: u64 = 8
+    while at < old.len() {
+        let end = lw_record_end(old, at)
+        if old[at] == 'S' { old_strs.push_bytes(old[at..end]) }
+        at = end
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(old[0..8])
+    out.push_bytes(old_strs.view_of())
+    out.push_bytes(new_strs.view_of())
+    at = 8
+    let node: u32 = 0
+    while at < old.len() {
+        let end = lw_record_end(old, at)
+        let tag = old[at]
+        if tag != 'S' {
+            out.push_bytes(old[at..end])
+            if tag == 'N' {
+                if blocks.get_cloned(node) is .Some(block) { out.push_bytes(block.view_of()) }
+                node += 1
+            }
+        }
+        at = end
+    }
+    w.buf = out
 }
 
 /// The files of one worker's round, one output each.
@@ -878,7 +981,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     w.buf.push_str("GPLF")
     w.buf.push_u32_le(1)
     let sw = empty_w()
-    let plan = lean_declare(mut r, mut w, file_form, rules, mut sw)?
+    let unk = grafel.lean.unknowns_new()
+    let plan = lean_declare(mut r, mut w, file_form, rules, mut sw, mut unk)?
     let meta = build_meta(r, rules)?
     let facts = "$dir/syntax.facts"
     let st = no_stats()
@@ -900,20 +1004,16 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             check_fault(slots[i].fault)?
             for k in 0..slots[i].out.len() {
                 let fi = slots[i].from + k
-                lean_merge(mut r.texts, mut w, slots[i].out[k], plan.file[fi], mut seen)?
-                if w.buf.len() >= 262144 {
-                    std.sys.Fs.write_all(out, w.buf.view_of())?
-                    w.buf.clear()
-                }
+                lean_merge(mut r.texts, mut w, slots[i].out[k], plan.file[fi], mut seen, mut unk, mut st)?
             }
         }
     }
+    lw_insert_facts(mut r.texts, mut w, unk)
     std.sys.Fs.write_all(out, w.buf.view_of())?
     for i in 0..slots.len() {
         st.calls += slots[i].st.calls
         st.project += slots[i].st.project
         st.library += slots[i].st.library
-        st.unresolved += slots[i].st.unresolved
     }
     st
 }

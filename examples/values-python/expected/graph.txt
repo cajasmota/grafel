@@ -1,6 +1,6 @@
-Service.show -CALLS-> outside ?send  :13
 Service.show -CALLS-> outside ext:os.environ.get  :16
 Service.show -CALLS-> outside ext:str.format  :15
+fact Service.show calls left out = 7
 fetch_items -CALLS-> outside ext:requests.get  :23
 fetch_path -CALLS-> outside ext:requests.get  :27
 field Service.base: -  :7

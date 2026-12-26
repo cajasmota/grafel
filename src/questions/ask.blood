@@ -400,6 +400,121 @@ priv fn cross_link_lines(dir: str, question: str, name: str, lim: Option<u64>) -
     out
 }
 
+priv fn node_lang(db: grafel.db.Db, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select f.lang from node n join file f on f.node = n.file or f.node = n.id where n.id = ?1 limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if s.step()? { return s.column_text(0)?.clone() }
+    ""
+}
+
+priv fn function_count(db: grafel.db.Db, lang: str, name: str) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select count(*) from node n join file f on f.node = n.file where n.kind = 4 and n.name = ?1 and f.lang = ?2")?
+    defer s.finalize()?
+    s.bind_text(1, name)?
+    s.bind_text(2, lang)?
+    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
+}
+
+priv fn unknown_callees(db: grafel.db.Db, id: i64) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select distinct o.name from link l join outside o on o.id = -l.dst where l.src = ?1 and l.kind = 1 and l.dst < 0 and substr(o.name, 1, 1) = '?' order by o.name")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out: Vec<str> = []
+    while s.step()? { out.push(s.column_text(0)?.clone()) }
+    out
+}
+
+priv fn fact_u64(db: grafel.db.Db, id: i64, key: str) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select value from fact where subject = ?1 and key = ?2 order by seq limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    s.bind_text(2, key)?
+    if !s.step()? { return 0 }
+    let v = s.column_text(0)?.clone()
+    try { std.text.parse_u64(v)? } catch {
+        std.Malformed { .. } => 0,
+        std.Overflow { .. } => 0,
+    }
+}
+
+priv fn callee_notes(mut lines: Vec<str>, db: grafel.db.Db, files: Vec<str>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if files.len() == 0 { return }
+    let bad: Map<str, bool> = []
+    let s = db.prepare("select distinct fi.path from fact f join file fi on fi.node = f.subject where f.key = 'syntax' and f.value = 'errors'")?
+    defer s.finalize()?
+    while s.step()? { bad.insert(s.column_text(0)?.clone(), true) }
+    let seen: Map<str, bool> = []
+    let shown: Vec<str> = []
+    for f in files {
+        if bad.contains(f.clone()) && !seen.contains(f.clone()) {
+            seen.insert(f.clone(), true)
+            shown.push(f.clone())
+        }
+    }
+    let limit = if shown.len() < 3 { shown.len() } else { 3 }
+    for i in 0..limit { lines.push("note: ${shown[i]} has syntax errors, something may be missing") }
+    if shown.len() > 3 { lines.push("note: ${shown.len() - 3} more files with syntax errors") }
+}
+
+priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
+    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let found = grafel.db_read.find(db, name)?
+    if found.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
+    let total = found.len()
+    let many = total > 1
+    let fanned = if total < 5 { total } else { 5 }
+    let lines: Vec<str> = []
+    let files: Vec<str> = []
+    if many {
+        let head = if total > fanned { "$total entities named $name, showing $fanned" } else { "$total entities named $name" }
+        lines.push(head)
+    }
+    let left = n
+    for i in 0..fanned {
+        let e = found[i].clone()
+        if many { lines.push("== ${e.name}  ${e.file}") }
+        let all = if e.field { [] } else { grafel.db_read.callees(db, e.id)? }
+        let unknown = if e.field { [] } else { unknown_callees(db, e.id)? }
+        let lang = if e.field { "" } else { node_lang(db, e.id)? }
+        let unknown_lines: Vec<str> = []
+        for raw in unknown {
+            let nm = raw[1..raw.len()].clone()
+            let c = function_count(db, lang.clone(), nm)?
+            let tail = if c == 1 { "1 function has this name" } else { "$c functions have this name" }
+            unknown_lines.push("$raw  not resolved, $tail")
+        }
+        let total_c = all.len() + unknown_lines.len()
+        let shown_res = if all.len() < left { all.len() } else { left }
+        let rem = left - shown_res
+        let shown_unk = if unknown_lines.len() < rem { unknown_lines.len() } else { rem }
+        let shown_here = shown_res + shown_unk
+        left -= shown_here
+        if total_c > shown_here {
+            lines.push("$total_c callees of ${e.name}, showing $shown_here")
+        } else {
+            lines.push("$total_c callees of ${e.name}")
+        }
+        for j in 0..shown_res {
+            lines.push("${all[j].name}  ${all[j].kind}  ${all[j].file}:${all[j].line}")
+            files.push(all[j].file.clone())
+        }
+        for j in 0..shown_unk {
+            lines.push(unknown_lines[j].clone())
+        }
+        let lo = if e.field { 0 } else { fact_u64(db, e.id, "calls left out")? }
+        if lo == 1 {
+            lines.push("and 1 call of unknown things")
+        } else if lo > 1 {
+            lines.push("and $lo calls of unknown things")
+        }
+    }
+    callee_notes(mut lines, db, files)?
+    grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
+}
+
 /// The questions one by one. A failure of SQLite or a file is caught by `ask` and made into a bad Text.
 priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
     needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank }
@@ -425,7 +540,13 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
         if q.name == "find" {
             return grafel.db_read.answer(dir, q.name.clone(), name, lim)?
         }
-        let base = grafel.db_read.answer(dir, q.name.clone(), name.clone(), lim)?
+        let count: u64 = match lim { .None => 20, .Some(v) => v }
+        if count < 1 || count > 200 { return grafel.answers.Text { text: "limit must be an integer from 1 to 200", bad: true } }
+        let base = if q.name == "callees" && grafel.db_read.present(dir.clone())? {
+            callees_answer(dir, name.clone(), count)?
+        } else {
+            grafel.db_read.answer(dir, q.name.clone(), name.clone(), lim)?
+        }
         if base.bad { return base }
         let extra = cross_link_lines(dir, q.name.clone(), name, lim)?
         if extra.len() == 0 { return base }

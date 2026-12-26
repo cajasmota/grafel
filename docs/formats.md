@@ -629,6 +629,8 @@ What the text above left open, or what would have lost something.
 
 **Bounds.** Unresolved Go calls have eight reasons, not four: 10 `a function value`, 11 `the type of the receiver is unknown`, 12 `the name is not declared in the package`, 13 `the type of the receiver has no such method`, 251 `not described`, 252 `an embedded library type may have it`, 253 `ambiguous between two embedded types`, 254 `the type has no such method`, 255 `the package declares no such name`. So, with the Blood reasons above, rules are 16 to 239. (254 occurs in Go's own standard library.)
 
+**Unknown calls.** An unresolved `CALLS` link is kept as `?name` only when the language has a function node (kind 4) with that own name in the project; the others are left out. A function with `n` left-out calls has the fact `calls left out = n` (`seq` -1, beside the node). `callees` and `flow` show a kept `?name` as `?name  not resolved, N functions have this name`, where `N` is the number of functions of that own name in the language, and `callees` ends with `and n calls of unknown things` for the left-out fact.
+
 **Qualified names** (for identities and checks): Java `package.shown(params)`, with the dot also for an empty package; Go `importpath.shown`, or `shown` alone when the path is empty.
 
 **TypeScript, Python and Blood** (written straight to `lean.facts`):

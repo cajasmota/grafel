@@ -1,16 +1,16 @@
-Client.SendBase -CALLS-> outside ?send  :18
-Empty.Read -CALLS-> outside ?send  :26
 FetchItems -CALLS-> outside ext:net/http.Get  :52
 FetchPath -CALLS-> outside ext:net/http.Get  :56
-Loop.Cycle -CALLS-> outside ?send  :36
 Loop.Cycle -CREATES-> Loop  :35
 NewClient -CREATES-> Client  :14
 Use -CALLS-> Client.SendBase  :48
 Use -CALLS-> NewClient  :41
-Use -CALLS-> outside ?send  :42
 Use -CALLS-> outside ext:fmt.Sprintf  :42
 Use -CALLS-> outside ext:os.Getenv  :43
 UseFetch -CALLS-> FetchPath  :60
+fact Client.SendBase calls left out = 1
+fact Empty.Read calls left out = 1
+fact Loop.Cycle calls left out = 1
+fact Use calls left out = 6
 field Client.Base: string  :10
 field Empty.Missing: string  :22
 field Loop.A: string  :30

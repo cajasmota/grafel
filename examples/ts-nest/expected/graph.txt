@@ -29,9 +29,7 @@ UsersService.names -CALLS-> UsersService.find  :18
 UsersService.names -CALLS-> UsersService.price  :20
 UsersService.names -CALLS-> Wallet.show  :21
 UsersService.names -CALLS-> Where.eq  :22
-UsersService.names -CALLS-> outside ?all  :18
 UsersService.names -CALLS-> outside ?format  :25
-UsersService.names -CALLS-> outside ?local  :24
 UsersService.names -CALLS-> outside ext:Array.filter  :16
 UsersService.names -CALLS-> outside ext:Array.map  :16
 UsersService.names -CALLS-> outside ext:typeorm.Repository.find  :15
@@ -48,6 +46,7 @@ Wallet.show -CREATES-> Money  :3
 endpoint http:GET:/users  src/users/users.controller.ts:14  [nest-endpoint]
 endpoint http:GET:/users/:id  src/users/users.controller.ts:10  [nest-endpoint]
 endpoint http:POST:/users  src/users/users.controller.ts:11  [nest-endpoint]
+fact UsersService.names calls left out = 2
 field FacetSpec.pipeline: -  :2
 field Money.cents: -  :1
 field Named.first: -  :2

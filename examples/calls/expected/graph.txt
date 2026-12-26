@@ -21,11 +21,6 @@ OrderHandler -CALLS-> outside ext:software.amazon.awssdk.enhanced.dynamodb.Dynam
 OrderHandler -CALLS-> outside ext:software.amazon.awssdk.services.s3.S3Client.create  :11
 OrderHandler -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.create  :10
 OrderHandler.OrderHandler -CALLS-> outside ext:java.lang.System.getenv  :17
-OrderHandler.handleRequest -CALLS-> outside ?bucket  :31
-OrderHandler.handleRequest -CALLS-> outside ?build  :22
-OrderHandler.handleRequest -CALLS-> outside ?key  :31
-OrderHandler.handleRequest -CALLS-> outside ?messageBody  :22
-OrderHandler.handleRequest -CALLS-> outside ?queueUrl  :22
 OrderHandler.handleRequest -CALLS-> outside ext:?.Settings.find  :29
 OrderHandler.handleRequest -CALLS-> outside ext:java.lang.System.getenv  :22
 OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.enhanced.dynamodb.DynamoDbEnhancedClient.table  :26
@@ -40,8 +35,6 @@ OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.enhanced.dynamod
 OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.s3.S3Client  :1
 OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
 OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest  :1
-OrderRepo.__init__ -CALLS-> outside ?Table  :9
-OrderRepo.save -CALLS-> outside ?put_item  :13
 OrderRepo.save -WRITES-> Table  :13
 Orders -PASSES_NAME-> GoA  :25
 Orders -PASSES_NAME-> JavaFn  :29
@@ -62,7 +55,6 @@ Table -PASSES_NAME-> GoA  :25
 Table -PASSES_NAME-> PyWrite  :28
 Table -PASSES_NAME-> TsSend  :27
 TsSend -RUNS-> handler  :27
-app.ts -CALLS-> outside ?fromAsset  :25
 app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events  :1
@@ -117,8 +109,11 @@ fact Notifier.notify event = kind=order
 fact Notifier.notify file = ts/notifier.ts
 fact Notifier.notify for = TsSend
 fact OrderHandler.handleRequest also = java/src/main/java/com/acme/OrderHandler.java:24
+fact OrderHandler.handleRequest calls left out = 9
 fact OrderHandler.handleRequest file = java/src/main/java/com/acme/OrderHandler.java
 fact OrderHandler.handleRequest for = JavaFn
+fact OrderRepo.__init__ calls left out = 1
+fact OrderRepo.save calls left out = 1
 fact OrderRepo.save file = py/repo.py
 fact OrderRepo.save for = PyWrite
 fact Orders app = infra/app.ts
@@ -160,8 +155,10 @@ TABLE=Shop/Table.tableName
 MACHINE=Shop/Flow.stateMachineArn
 fact alerts origin = named
 fact alerts qname = cdk:name:topic:alerts
+fact app.ts calls left out = 4
 fact handle file = go/cmd/a/main.go
 fact handle for = GoA
+fact handler calls left out = 1
 fact handler event = source=shop.orders;detail-type=OrderPlaced
 fact handler file = ts/send.ts
 fact handler for = TsSend
@@ -169,6 +166,8 @@ fact handler selected = Placed
 fact legacy-queue app = infra/app.ts
 fact legacy-queue app_stages = -
 fact legacy-queue path = Shop/Legacy
+fact lookup calls left out = 2
+fact main calls left out = 5
 fact main file = py/handler.py
 fact main for = PyWrite
 fact orders-archive origin = named
@@ -272,7 +271,6 @@ handle -CREATES-> Bus  :41
 handle -SENDS_TO-> legacy-queue  :34
 handler -CALLS-> Notifier.notify  :20
 handler -CALLS-> lookup  :26
-handler -CALLS-> outside ?promise  :24
 handler -CALLS-> outside ext:@aws-sdk/client-eventbridge.EventBridgeClient.send  :22
 handler -CALLS-> outside ext:@aws-sdk/client-sfn.SFNClient.send  :30
 handler -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :26
@@ -292,16 +290,9 @@ job JavaFn  infra/app.ts:29
 job PyWrite  infra/app.ts:28
 job TsSend  infra/app.ts:27
 job report-fn  -:0
-lookup -CALLS-> outside ?fetch  :15
-lookup -CALLS-> outside ?text  :15
 machine Flow  infra/app.ts:22
 main -CALLS-> OrderRepo.__init__  :14
 main -CALLS-> OrderRepo.save  :14
-main -CALLS-> outside ?get_item  :25
-main -CALLS-> outside ?invoke  :22
-main -CALLS-> outside ?put_object  :16
-main -CALLS-> outside ?put_record  :18
-main -CALLS-> outside ?send_message  :20
 main -CALLS-> outside ext:boto3.client  :24
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :18
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :46

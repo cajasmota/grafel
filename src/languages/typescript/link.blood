@@ -2,7 +2,7 @@
 namespace grafel.resolve.typescript
 
 @derive(Copy)
-pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64 }
+pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, left_out: u64 }
 
 /// Which rows are calls inside a decorator: the call of each annotation, or a call inside its arguments.
 fn decorator_calls(rows: [grafel.wire.Row], annotations: [u64]) -> Vec<bool> {

@@ -10,6 +10,7 @@ $ callees handler --limit 5
 2 callees of handler
 Notifier.notify  function  ts/notifier.ts:8
 lookup  function  ts/send.ts:14
+and 1 call of unknown things
 cross-system links:
 reads table Table  infra/app.ts:18
 sends to bus Bus  infra/app.ts:19
@@ -18,7 +19,7 @@ $ flow OrderHandler.handleRequest
 OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
   sends to queue Orders
   writes table orders-archive
-not in this repository: software.amazon (7 calls), java.lang (2 calls), unknown: 10 calls
+not in this repository: software.amazon (7 calls), java.lang (2 calls), unknown: 1 call
 $ flow legacy-queue
 legacy-queue  infra/app.ts:16
   Listener.on  java/src/main/java/com/acme/Listener.java:16
@@ -70,7 +71,7 @@ handler  ts/send.ts:18
   reads table Table
   lookup  ts/send.ts:14
   starts machine Flow
-not in this repository: @aws-sdk/client-sqs.SQSClient (2 calls), @aws-sdk/client-eventbridge.EventBridgeClient (1), @aws-sdk/client-sfn.SFNClient (1), @aws-sdk/client-sns.SNSClient (1), aws-sdk.DynamoDB (1), unknown: 3 calls
+not in this repository: @aws-sdk/client-sqs.SQSClient (2 calls), @aws-sdk/client-eventbridge.EventBridgeClient (1), @aws-sdk/client-sfn.SFNClient (1), @aws-sdk/client-sns.SNSClient (1), aws-sdk.DynamoDB (1)
 $ flow PyWrite
 PyWrite  infra/app.ts:28
   main  py/handler.py:13
@@ -80,7 +81,7 @@ PyWrite  infra/app.ts:28
     writes bucket Files
     sends to stream Clicks
     sends to function report-fn
-not in this repository: boto3.client (1), os.environ (1), os.getenv (1), unknown: 7 calls
+not in this repository: boto3.client (1), os.environ (1), os.getenv (1)
 $ impact Table
 Table  infra/app.ts:18
   written by Orders.Put  go/repo/repo.go:21

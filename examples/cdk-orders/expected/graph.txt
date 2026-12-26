@@ -1,7 +1,5 @@
 Alerts -PASSES_NAME-> Mailer  :43
 ApiStack -EXTENDS-> outside ext:Stack  :19
-ApiStack.constructor -CALLS-> outside ?addMethod  :27
-ApiStack.constructor -CALLS-> outside ?addResource  :26
 ApiStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-apigatewayv2.HttpApi.addRoutes  :50
 ApiStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sqs.IQueue.grantSendMessages  :46
 ApiStack.constructor -CALLS-> outside ext:node:path.join  :37
@@ -55,7 +53,6 @@ New -CALLS-> outside ext:os.Getenv  :19
 New -CREATES-> Store  :19
 NotificationsStack -EXTENDS-> outside ext:Stack  :20
 NotificationsStack.constructor -CALLS-> allowOrderWork  :63
-NotificationsStack.constructor -CALLS-> outside ?grantPublish  :49
 NotificationsStack.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addEventSource  :61
 NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib.Fn.importValue  :32
 NotificationsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.ITable.grantWriteData  :48
@@ -85,7 +82,6 @@ OrdersStack.addStockSync -CREATES-> GoService  :124
 OrdersStack.constructor -CALLS-> OrdersStack.addRestock  :109
 OrdersStack.constructor -CALLS-> OrdersStack.addStockSync  :108
 OrdersStack.constructor -CALLS-> Queue.grantSendMessages  :74
-OrdersStack.constructor -CALLS-> outside ?grantReadData  :66
 OrdersStack.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addEnvironment  :99
 OrdersStack.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addEventSource  :117
 OrdersStack.constructor -CALLS-> outside ext:@aws-cdk/aws-lambda-go-alpha.GoFunction.addToRolePolicy  :61
@@ -221,7 +217,6 @@ app.py -IMPORTS-> outside ext:os  :1
 audited-worker.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 audited-worker.ts -IMPORTS-> outside ext:constructs  :1
 audited-worker.ts -IMPORTS-> queued-function.ts  :1
-baseEnv -CALLS-> outside ?tryGetContext  :13
 config.ts -CALLS-> outside ext:aws-cdk-lib.Duration.seconds  :24
 config.ts -CALLS-> outside ext:node:path.join  :18
 config.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
@@ -253,6 +248,7 @@ fact Alerts app = infra/bin/shop.ts
 fact Alerts env = ALERTS_TOPIC_ARN
 fact Alerts origin = imported
 fact Alerts path = NotificationsStack/Alerts
+fact ApiStack.constructor calls left out = 4
 fact AuditTable app = infra/bin/shop.ts
 fact AuditTable env = AUDIT_TABLE
 fact AuditTable env = MAIL_LOG_TABLE
@@ -330,10 +326,12 @@ fact Mailer note = handler=infra/lib/notifications-stack.ts:38
 fact Mailer path = NotificationsStack/Mailer
 fact Mailer vars = MAIL_LOG_TABLE=DataStack/AuditTable.tableName
 ALERTS_TOPIC_ARN=NotificationsStack/Alerts.topicArn
+fact NotificationsStack.constructor calls left out = 1
 fact OrderPlacedRule app = infra/bin/shop.ts
 fact OrderPlacedRule path = ReportsStack/OrderPlacedRule
 fact OrderPlacedRule pattern = {"source":["kettle.orders"],"detailType":["OrderPlaced"]}
 fact OrderPlacedRule stages = ?
+fact OrdersStack.constructor calls left out = 1
 fact OrdersStack/AuditQueue app = infra/bin/shop.ts
 fact OrdersStack/AuditQueue env = AUDIT_QUEUE_URL
 fact OrdersStack/AuditQueue file = infra/lib/env.ts
@@ -455,6 +453,7 @@ fact Uploads app = infra/bin/shop.ts
 fact Uploads env = THUMB_BUCKET
 fact Uploads path = ReportsStack/Uploads
 fact Uploads stages = ?
+fact baseEnv calls left out = 1
 fact dailyReport/Fn app = infra/bin/shop.ts
 fact dailyReport/Fn file = infra/lib/reports-stack.ts
 fact dailyReport/Fn path = ReportsStack/dailyReport/Fn
@@ -475,6 +474,7 @@ fact exporter vars = REPORTS_BUCKET=DataStack/Reports.bucketName
 ARCHIVE_TABLE=kettle-archive-${?}
 fact exporter when = stage=prod
 fact handle also = services/cmd/checkout/main.go:55
+fact handle calls left out = 2
 fact handle event = source=kettle.orders;detail-type=OrderPlaced
 fact handle file = lambdas/hooks/payment.ts
 fact handle file = services/cmd/auditor/main.go
@@ -508,6 +508,7 @@ fact handle stages = ?
 fact handle stages = ?
 fact handle stages = ?
 fact handle stages = ?
+fact handler calls left out = 5
 fact handler file = infra/lib/reports-stack.exporter.ts
 fact handler file = py/mailer/app.py
 fact handler for = Mailer
@@ -527,6 +528,7 @@ fact legacy-catalog env = CATALOG_TABLE
 fact legacy-catalog origin = imported
 fact legacy-catalog path = OrdersStack/LegacyCatalog
 fact legacy-catalog stages = ?
+fact main calls left out = 3
 fact main file = py/thumbs/handlers/resize.py
 fact main for = Thumbnails
 fact main stages = ?
@@ -536,6 +538,7 @@ fact partner-feed origin = imported
 fact partner-feed path = OrdersStack/PartnerFeed
 fact partner-feed physical = arn:aws:sqs:eu-west-1:111111111111:partner-feed
 fact partner-feed stages = ?
+fact shop.ts calls left out = 1
 fact weeklyReport/Fn app = infra/bin/shop.ts
 fact weeklyReport/Fn file = infra/lib/reports-stack.ts
 fact weeklyReport/Fn path = ReportsStack/weeklyReport/Fn
@@ -723,8 +726,6 @@ handle -CALLS-> Store.Get  :23
 handle -CALLS-> Store.Put  :46
 handle -CALLS-> Store.SetStatus  :22
 handle -CALLS-> Store.SetStatus  :31
-handle -CALLS-> outside ?parse  :6
-handle -CALLS-> outside ?stringify  :12
 handle -CALLS-> outside ext:?.GetItem  :20
 handle -CALLS-> outside ext:?.GetItem  :25
 handle -CALLS-> outside ext:?.GetItem  :30
@@ -805,11 +806,6 @@ handle -WRITES-> Reports  :25
 handle -WRITES-> Reports  :26
 handle -WRITES-> StockTable  :21
 handle -WRITES-> StockTable  :35
-handler -CALLS-> outside ?Table  :11
-handler -CALLS-> outside ?get  :17
-handler -CALLS-> outside ?publish  :18
-handler -CALLS-> outside ?put_item  :16
-handler -CALLS-> outside ?put_object  :20
 handler -CALLS-> outside ext:@aws-sdk/client-dynamodb.DynamoDBClient.send  :11
 handler -CALLS-> outside ext:@aws-sdk/client-s3.S3Client.send  :9
 handler -CALLS-> outside ext:boto3.client  :20
@@ -847,9 +843,6 @@ loyalty-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 loyalty-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 loyalty-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
 loyalty-stack.ts -IMPORTS-> outside ext:constructs  :1
-main -CALLS-> outside ?get_object  :12
-main -CALLS-> outside ?put_object  :13
-main -CALLS-> outside ?read  :12
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :24
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :30
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :31
@@ -1012,7 +1005,6 @@ schedule weeklyReportSchedule  infra/lib/reports-stack.ts:60
 service-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 service-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
 service-stack.ts -IMPORTS-> outside ext:constructs  :1
-shop.ts -CALLS-> outside ?tryGetContext  :10
 shop.ts -CREATES-> ApiStack  :29
 shop.ts -CREATES-> DataStack  :13
 shop.ts -CREATES-> NotificationsStack  :16

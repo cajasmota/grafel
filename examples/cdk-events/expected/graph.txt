@@ -5,7 +5,6 @@ ChannelsStack -EXTENDS-> outside ext:Stack  :9
 ChargeFn -RUNS-> charge  :7
 ConsumersStack -EXTENDS-> outside ext:Stack  :16
 ConsumersStack.constructor -CALLS-> handlerFn  :27
-ConsumersStack.constructor -CALLS-> outside ?addSubscription  :39
 ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib.Fn.importValue  :21
 ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.fromTableAttributes  :46
 ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-events.EventBus.fromEventBusName  :58
@@ -26,10 +25,6 @@ EnrichFn -RUNS-> enrich  :7
 Extra -TRIGGERS-> AuditFn  :34
 FlowsStack -EXTENDS-> outside ext:Stack  :14
 FlowsStack.constructor -CALLS-> handlerFn  :18
-FlowsStack.constructor -CALLS-> outside ?next  :54
-FlowsStack.constructor -CALLS-> outside ?otherwise  :55
-FlowsStack.constructor -CALLS-> outside ?readFileSync  :30
-FlowsStack.constructor -CALLS-> outside ?require  :30
 FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib.Fn.sub  :30
 FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadData  :83
 FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-ecs.ContainerImage.fromRegistry  :82
@@ -121,6 +116,7 @@ fact ChargeFn app = bin/app.ts
 fact ChargeFn app_stages = -
 fact ChargeFn note = handler=lib/fn.ts:8
 fact ChargeFn path = Flows/ChargeFn
+fact ConsumersStack.constructor calls left out = 1
 fact Delivered app = bin/app.ts
 fact Delivered app_stages = -
 fact Delivered path = Consumers/Delivered
@@ -142,6 +138,7 @@ fact Extra path = Consumers/Extra
 fact Failures app = bin/app.ts
 fact Failures app_stages = -
 fact Failures path = Flows/Failures
+fact FlowsStack.constructor calls left out = 8
 fact Inbox app = bin/app.ts
 fact Inbox app_stages = -
 fact Inbox path = Consumers/Inbox

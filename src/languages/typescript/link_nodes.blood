@@ -34,6 +34,21 @@ priv fn func_form_of(sub: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
+/// The names of the project's functions in this language.
+priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
+    let u = grafel.lean.unknowns_new()
+    let seen: Map<u32, bool> = []
+    for t in 0..r.p.types.len() {
+        for m in 0..r.p.types[t].methods.len() {
+            let node = p.fun[t][m]
+            if node == NODE_NONE || seen.contains(node) { continue }
+            seen.insert(node, true)
+            grafel.lean.Unknowns.add(mut u, r.p.types[t].methods[m].name.clone())
+        }
+    }
+    u
+}
+
 /// The repository, folders and files; then the types, with a node for each old identity; then the functions.
 priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel.emit.BadEmit } {
     let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), NODE_NONE), fun: [] }
@@ -221,7 +236,6 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], x: grafel.wire.
         let name = text(x.a)
         out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
     } else {
-        st.unresolved += 1
         let name = text(x.a)
         out_text(mut o, from, 1, 5, x.l, "?$name")
     }
@@ -416,7 +430,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
     let p = declare_nodes(mut r, mut f)?
-    let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0 }
+    let unk = function_names(r, p)
+    let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0 }
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     let outs: Vec<LOut> = []
@@ -485,6 +500,18 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             let from = l.from
             let to = l.to
             let bound = l.bound
+            if l.text != NODE_NONE {
+                let text_s = outs[fi].texts[l.text.to_u64()].clone()
+                if l.kind == 1 && text_s.starts_with("?") {
+                    let name = text_s[1..text_s.len()].clone()
+                    if grafel.lean.Unknowns.take(mut unk, from, name) {
+                        st.unresolved += 1
+                    } else {
+                        st.left_out += 1
+                        continue
+                    }
+                }
+            }
             if bound >= 16 {
                 let at: u64 = 0
                 if from >= PENDING {
@@ -506,6 +533,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             grafel.lean.Facts.link(mut f, from, l.kind, bound, target, l.line)
         }
     }
+    grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
     st
 }
