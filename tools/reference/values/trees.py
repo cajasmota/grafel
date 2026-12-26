@@ -44,7 +44,7 @@ def decode(a,b):
                 if zero: kids.append(None)
                 else: kids.extend(r)
         nd.kids=kids
-        if x==47: nd.k='spread'
+        if x==47 or (nd.k=='other' and nd.aux=='spread'): nd.k='spread'
         if mode==1 and not keep: return []
         if mode==2: return kids
         return [nd]

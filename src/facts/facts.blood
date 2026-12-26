@@ -77,9 +77,13 @@ priv fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<s
 /// Whether some file of this language names one of the libraries the SDK calls look for. A repository that names
 /// none pays nothing for the calls trees. When that cannot be asked, the answer is yes. The files that did not name one
 /// are kept in `<dir>/gates.calls.record` (`names_one`), so that only new and changed files are read again.
+priv fn call_gates() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    grafel.calls.gates(std.sys.Fs.read(grafel.calls.TABLE)?.view_of(), std.sys.Fs.read(grafel.calls.NEEDS)?.view_of())
+}
+
 priv fn wants_calls(root: str, dir: str, l: grafel.syntax.Lang, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
     if l == .Blood { return false }
-    let gates = grafel.calls.gates(std.sys.Fs.read(grafel.calls.TABLE)?.view_of())
+    let gates = call_gates()?
     if gates.len() == 0 { return true }
     names_one(root, dir, "$dir/gates.calls.record", files, o, gates, log, gv.clone())?
 }
@@ -962,7 +966,7 @@ priv fn wide_names(calls: bool, full: bool) -> (Vec<u8>, bool) needs { std.sys.F
     let names: Vec<str> = []
     let all = false
     if calls {
-        let g = grafel.calls.gates(std.sys.Fs.read(grafel.calls.TABLE)?.view_of())
+        let g = call_gates()?
         if g.len() == 0 { all = true }
         for x in g { names.push(x.clone()) }
     }
@@ -1867,8 +1871,11 @@ priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, grafel.syntax.TsFlat }
     grafel.wire.put_uvarint(mut b, grafel.build.BUILD_FORMAT)
     b.push_bytes(g)
     b.push_bytes(rules_digest(p.rules)?)
-    // The SDK calls' table decides whether the facts hold calls trees.
-    if p.lang != .Blood { b.push_bytes(rules_digest("rules/calls")?) }
+    // The SDK calls' and HTTP gates' tables decide whether the facts hold calls trees.
+    if p.lang != .Blood {
+        b.push_bytes(rules_digest("rules/calls")?)
+        b.push_bytes(rules_digest("rules/needs")?)
+    }
     // Facts written without calls trees are not those a run with the calls needs.
     if p.no_calls { grafel.wire.put_str(mut b, b"no calls") }
     if p.lean { grafel.wire.put_str(mut b, b"lean") }

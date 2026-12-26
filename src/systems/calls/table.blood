@@ -3,6 +3,8 @@
 namespace grafel.calls
 
 pub const TABLE: str = "rules/calls/aws.json"
+/// The gates of the HTTP libraries, beside the SDK calls' table.
+pub const NEEDS: str = "rules/needs/http.json"
 
 /// `camel` and `snake`: the operation as a method is written, made once.
 struct Op { op: str, service: str, access: str, key: str, other: str, form: str, dflt: str, camel: str, snake: str }
@@ -27,8 +29,17 @@ struct Rules {
     side: Map<str, str>
 }
 
-/// The library names that make a repository one of interest; empty when the table cannot be read.
-pub fn gates(text: [u8]) -> Vec<str> {
+/// The library names that make a repository one of interest: the SDK calls' gates and the HTTP gates; empty when a
+/// table cannot be read.
+pub fn gates(table: [u8], needs: [u8]) -> Vec<str> {
+    let out = gates_of(table)
+    for g in gates_of(needs) {
+        if !out.any({ x => x == g }) { out.push(g.clone()) }
+    }
+    out
+}
+
+priv fn gates_of(text: [u8]) -> Vec<str> {
     try { load_rules(text)?.gates.clone() } catch {
         std.json.Bad { .. } => [],
         std.Malformed { .. } => [],

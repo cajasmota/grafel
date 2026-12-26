@@ -291,6 +291,23 @@ priv fn tail(s: str) -> str {
     p[p.len() - 1].clone()
 }
 
+/// The text with each run of spaces, tabs and line breaks made one space, and none at the ends.
+priv fn fold_spaces(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let space = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            space = true
+        } else {
+            if space && out.len() > 0 { out.push_byte(' ') }
+            space = false
+            out.push_byte(c)
+        }
+    }
+    out.into_str_lossy()
+}
+
 priv fn each(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], ns: [u32]) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in ns { out.push(lower(mut ir, g, t, src, c)) }
@@ -406,7 +423,13 @@ priv fn lower(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [
             let (x, y) = if kd == "conditional_expression" { (c[0], c[2]) } else { (c[1], c[2]) }
             let a = lower(mut ir, g, t, src, x)
             let b = lower(mut ir, g, t, src, y)
-            mk(mut ir, g, ALT, "", "", line, [a, b])
+            let nm = if kd == "ternary_expression" { fold_spaces(text_of(t, src, by_field(g, t, n, ["condition"]))) } else { "" }
+            mk(mut ir, g, ALT, nm, "", line, [a, b])
+        }
+        "spread_element" => {
+            let c = named_of(g, t, n)
+            let v = if c.len() > 0 { lower(mut ir, g, t, src, c[0]) } else { NIL }
+            mk(mut ir, g, OTHER, "", "spread", line, [v])
         }
         "subscript_expression" | "index_expression" | "subscript" => {
             let o = lower(mut ir, g, t, src, by_field(g, t, n, ["object", "operand", "value"]))
@@ -673,6 +696,18 @@ priv fn lower_func(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, s
     for p in list {
         let pk = kind_of(g, t, p)
         if pk == "identifier" {
+            let s = text_of(t, src, p)
+            ks.push(mk(mut ir, g, PARAM, s, "", t.line(p), []))
+            continue
+        }
+        if pk == "assignment_pattern" {
+            let s = text_of(t, src, by_field(g, t, p, ["left"]))
+            let v = lower(mut ir, g, t, src, by_field(g, t, p, ["right"]))
+            let ty = bare_type(text_of(t, src, by_field(g, t, p, ["type"])))
+            ks.push(mk(mut ir, g, PARAM, s, ty, t.line(p), [v]))
+            continue
+        }
+        if pk == "object_pattern" || pk == "array_pattern" {
             let s = text_of(t, src, p)
             ks.push(mk(mut ir, g, PARAM, s, "", t.line(p), []))
             continue

@@ -1,0 +1,1 @@
+{"gates": ["axios", "@angular/common/http", "node-fetch", "isomorphic-fetch", "cross-fetch", "fetch(", "RestTemplate", "WebClient", "requests", "httpx", "net/http"]}

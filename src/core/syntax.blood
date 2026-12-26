@@ -43,7 +43,7 @@ pub const EXTRACTOR: u32 = 1
 
 /// Raise a language's number whenever its extractor writes other facts for the same source. It is part of the key
 /// for reusing facts, so only that language's files are read again. Grammar packs do not depend on it.
-pub fn facts_version(l: Lang) -> u32 { match l { .Java => 2, .TypeScript => 4, .Python => 2, .Blood => 2, .Go => 3 } }
+pub fn facts_version(l: Lang) -> u32 { match l { .Java => 2, .TypeScript => 5, .Python => 2, .Blood => 2, .Go => 3 } }
 
 /// The parse ran over its time limit. The parser stays usable.
 @derive(Copy)
