@@ -1,6 +1,33 @@
 # Formats
 
-Brought over from the experiment on 2026-12-26. Parts about files that the program no longer writes are removed when they are found.
+| Section | What it is for |
+|---|---|
+| syntax.facts | fact rows extracted from each source file |
+| Expressions | expression encoding inside facts |
+| Go | Go-specific fact details |
+| The calls tree (`Z` row) | statements and expressions saved for CDK and AWS calls |
+| syntax.index | reuse index over syntax.facts |
+| syntax.text | signatures and comments for search |
+| TypeScript grammars by ending | which grammar pack each ending uses |
+| Go resolver | Go names and interface calls |
+| entities.facts | entity rows for the old-form languages |
+| links.facts | link rows for the old-form languages |
+| Graph files (all little-endian unless noted) | the twelve built graph files |
+| Git, one module (`src/git.blood`) | how the indexer asks git |
+| The list of files (`src/files.blood`) | which files a run sees |
+| Run record (`run.record`, `index.lock`): when a folder's results still belong to their inputs | when a folder's results still hold |
+| Several languages (`grafel index <root> <dir>`) | steps and records of one multi-language index |
+| CDK (`grafel.cdk`, run by `cross`) | AWS CDK reading and its entities and links |
+| SDK calls (`grafel.calls`, run by `cross` after CDK) | following AWS call addresses |
+| Ask the graph (`grafel.ask`) | questions answered from graph.db |
+| Graph facts (Java only) | lean.facts records and numbering |
+| Graph facts of several languages | parts, cross facts, and CDK/calls conversion |
+| Units of `cross` | the separate CDK, calls and join processes |
+| Kept calls (`cross/<lang>/read.idx`) | what a calls unit read and asked |
+| graph.db (`grafel index <root> <dir>`) | the SQLite graph, its schema, edit and search tables |
+| Readers beside one writer, and runs killed | reading and writing one file safely |
+| Questions from graph.db | who answers each question and in what order |
+| Same bytes, and what an edit runs | publishing, records, search and algorithms |
 
 Numbers inside records are **uvarint**: 7 bits per byte, low bits first. A **string** is a uvarint length, then bytes. A **frame** is a 4-byte little-endian length, then a record. `grafel.wire` implements all of these.
 
@@ -26,7 +53,7 @@ One frame per source file, in `git ls-files` order: the path as a string, then r
 | `N` | object creation | type text | | |
 | `A` | annotation; `s`/`e` are those of the thing it is on | short name | pairs: argument name, expression | |
 
-The Go extractor of each language (`reference/go-*/extract.go`) decides every detail.
+The extractor of each language decides every detail.
 
 ## Expressions
 One tag byte, then strings. `grafel.wire.op` writes them, `grafel.wire.parts` reads them. `?` alone means "not worth describing".
@@ -87,7 +114,7 @@ The evaluator of the SDK calls needs statements, conditions, assignments, litera
 |---|---|
 | `k` | `Z` |
 | `s` | number of nodes written in `b` |
-| `e` | number of bytes of the source file. Read for the source budget of the calls (`MAX_SOURCE`) only; a kept run does not compare it, since a comment changes it and moves no answer (T48, `cross/<lang>/read.idx`) |
+| `e` | number of bytes of the source file. Read for the source budget of the calls (`MAX_SOURCE`) only; a kept run does not compare it, since a comment changes it and moves no answer |
 | `l`, `el` | 0 |
 | `a` | the names: uvarint count, then that many strings, each different, none empty, in the order first used by a node (for a node the name, then the aux) |
 | `b` | the nodes in preorder |
@@ -205,7 +232,7 @@ The statements of the file are the children of the file node; after them come it
 
 ## syntax.index
 Our own file, so the reference does not have it.
-- **Head (format 2, T47):** `GPIX`; uvarint format number; uvarint `EXTRACTOR`; 32-byte sha256 of the language name, its `facts_version` and, for Blood, the package name (not the pack: each file has its own); uvarint length of `syntax.facts`.
+- **Head (format 2):** `GPIX`; uvarint format number; uvarint `EXTRACTOR`; 32-byte sha256 of the language name, its `facts_version` and, for Blood, the package name (not the pack: each file has its own); uvarint length of `syntax.facts`.
 - **Per file:** path as a string; 32-byte sha256 of its content; uvarint offset and length of its frame (length includes the 4-byte prefix); one byte, 1 if the file has syntax errors; 32-byte sha256 of the frame; 32-byte key of the grammar pack the frame was read with (`grammar_key`: the pack's `grammar.json`, `query.scm` and library, the language and its facts version). A frame is reused only if its content and this key match.
 - **End:** 32-byte sha256 of everything before it.
 
@@ -215,7 +242,7 @@ Our own file, so the reference does not have it.
 Our own file, written by `stage-facts` beside `syntax.index`. It holds, for
 each file of `syntax.facts`, the signature and the comment that search takes for the declarations of the file, so that
 `stage-db-search` does not open the sources again. A folder that has none (an index from before) is parsed again in full.
-- **Head:** `GPTX`; uvarint `TEXT_FORMAT` (2, T40d part 3b).
+- **Head:** `GPTX`; uvarint `TEXT_FORMAT` (2).
 - **Frames:** for each file of `syntax.facts`, in its order, one frame with no prefix: uvarint count of distinct strings, the
   strings (each a string: uvarint length, bytes; string 0 is the empty one, so an empty comment costs one byte); then uvarint
   count of lines and, for each line in increasing order, uvarint line (from 1), uvarint index of its signature, uvarint index
@@ -253,7 +280,7 @@ One language, `typescript`, with several grammars. A file's ending picks its pac
 - **CommonJS (javascript only):** `const x = require("m")` gives an `I` row with the name `*` (a namespace), as `import * as x`; `const { a, b: c } = require("m")` gives one named `I` row each (only plain names: a nested pattern is not read). `module.exports = { a, b: c }` gives an `E` row for each shorthand name and for each pair whose value is an identifier; `exports.x = …` and `module.exports.x = …` give an `E` row for `x`. A `require(…)` call makes no `C` row. A declaration that destructures a `require` has no local `V` row (its names are imports); a declaration `const u = require("m")` is a value as any other.
 - **Calls through a computed callee (javascript only):** `handlers[key]()` gives a `C` row whose receiver is `?`, so the resolver leaves it as an unresolved link named by its text. Nothing is guessed by name.
 - **Imports across endings:** `module_file` tries `a.ts`, `a.tsx`, `a.js`, `a.jsx`, then `a/index` with those endings, then the path as it is. A specifier with a JavaScript ending (`./a.js`) is first stripped of it, so it finds `a.ts` as well as `a.js`.
-- **Not understood (measured in `bench/results/tsx-js.md`):** prototypes, `module.exports = <identifier or function>`, computed exports, `import()`, nested `require` patterns, `require(<non-literal>)`, and `require(…).prop`.
+- **Not understood:** prototypes, `module.exports = <identifier or function>`, computed exports, `import()`, nested `require` patterns, `require(<non-literal>)`, and `require(…).prop`.
 
 ## Go resolver
 - The name of a function is its package's import path (nearest `go.mod` above the file, plus the folder) `.` its name, `Type.method` for a method; an outside test package ends in `_test`. Without a `go.mod` the path is the folder.
@@ -287,7 +314,7 @@ Class in a link id: 0 project (`to` is the entity number), 1 library, 2 unknown 
 
 
 
-## Git, one module (`src/git.blood`, T40e part 2d)
+## Git, one module (`src/git.blood`)
 
 Every call to git of the indexer goes through `grafel.git.run`. A repository is not trusted: git's answers are read, no program a repository or the user names is run for us, and no setting or environment variable of the user changes what is read. The environment of a call is `PATH`, `HOME`, `LC_ALL=C` and `GIT_OPTIONAL_LOCKS=0`; the settings below come first on the command line, `-c` outranks every file.
 
@@ -330,7 +357,7 @@ So an unchanged run and an ordinary edit make one call, and a run in a new workt
 
 **Limits.** More than about 2000 filter files (the exclude pathspecs are on the command line) are not excluded: then git's view is not used and the files are opened; one line says so. This is a count of files, not a setting.
 
-## The list of files (`src/files.blood`, T40e part 2e)
+## The list of files (`src/files.blood`)
 
 **What is listed:** what `git ls-files -c -o --exclude-per-directory=.gitignore` would say: the tracked files (a removed one too, until git is told), and the files git does not track yet unless a `.gitignore` of the repository names them. The user's own ignore file and `.git/info/exclude` are not read. A repository inside (a folder with `.git`, or a submodule) is not looked into; a symbolic link to a folder is a file, not followed. A folder that cannot be read is named (`grafel: cannot read the folder X: ...`) at every run and the run goes on. The output folder, when it lies inside the root, is left out. From this one list come the languages (by their endings, TypeScript without `.d.ts`), the sources of each, `go.mod` and `cdk.json`, at every run; nothing else lists files.
 
@@ -349,7 +376,7 @@ So an unchanged run and an ordinary edit make one call, and a run in a new workt
 ## Run record (`run.record`, `index.lock`): when a folder's results still belong to their inputs
 Our own file, written by `grafel index` (both forms) in each output folder, last, after facts, resolve and build have finished. The next `grafel index` reads it first: when it holds, nothing runs and the answer is `up to date: nothing changed`. `grafel facts`, `grafel resolve` and `grafel build` do not write it; a stale record is harmless, since the outputs it names are checked too.
 
-**Contents:** `GPRUN`; uvarint `RUN_FORMAT` (6, T40e part 2d: no `cfg`, the trust is by size; 5, T40e part 2b: the identity no longer names the root; 4, T40e part 2: each source has git's fingerprint, and the record holds `cfg`; 3 was `syntax.text` as an output, T40d part 3); 32-byte identity (what made the outputs: the program, grammars, rules, options, not the root); 32-byte root hash (sha256 of the root as given) and 32-byte common hash (sha256 of git's common folder, zeros without git): together, where it was; uvarint T, the wall-clock time in ns at which the stamps of the inputs were taken (`before`; 0 with no input); uvarint count; one entry per input and output, in order: kind byte (1 source, 2 go.mod, 3 output), name, present byte, stamp (five uvarints: size, modification time in ns, status-change time in ns, inode, device), 32-byte digest (zeros when none), 32-byte git fingerprint (sha256 of the text "<mode> <blob id>" of a source that git vouches for when the stamps are taken and that is not listed as changed; zeros otherwise and for the other kinds); last, the sha256 of everything before it. (Format 1 had no T; its records are not trusted and the folder runs again once.)
+**Contents:** `GPRUN`; uvarint `RUN_FORMAT` (6); 32-byte identity (what made the outputs: the program, grammars, rules, options, not the root); 32-byte root hash (sha256 of the root as given) and 32-byte common hash (sha256 of git's common folder, zeros without git): together, where it was; uvarint T, the wall-clock time in ns at which the stamps of the inputs were taken (`before`; 0 with no input); uvarint count; one entry per input and output, in order: kind byte (1 source, 2 go.mod, 3 output), name, present byte, stamp (five uvarints: size, modification time in ns, status-change time in ns, inode, device), 32-byte digest (zeros when none), 32-byte git fingerprint (sha256 of the text "<mode> <blob id>" of a source that git vouches for when the stamps are taken and that is not listed as changed; zeros otherwise and for the other kinds); last, the sha256 of everything before it. (Format 1 had no T; its records are not trusted and the folder runs again once.)
 
 **Identity** (sha256): language name, root as given, `RUN_FORMAT`, `INDEX_FORMAT`, `EXTRACTOR`, `facts_version`, the resolver's version (`RESOLVE_FORMAT` in `src/main.blood`), the grammar key (for TypeScript, of every pack beside it, see the section above), `BUILD_FORMAT`, the grammar key (grammar.json, query.scm, the library's content, and for Blood the package name), and the content of the rule files of `rules/<lang>` (read from the working directory, as the resolver reads them). Any change of one of these means the stages run.
 
@@ -358,7 +385,7 @@ Our own file, written by `grafel index` (both forms) in each output folder, last
 **What is recorded:**
 - Sources: the files of the language in the list of the run, in order. Stamp: taken before the facts stage reads anything (at the time T above). Digest: the content sha256 the facts stage read, from `syntax.index`.
 - Go only: each `go.mod` in the folder of a source and in every folder above it, up to the root. Stamp and digest taken before the run (the resolver reads them after facts).
-- Outputs: `syntax.facts`, `syntax.index`, `syntax.text`, `entities.facts`, `links.facts`, the twelve graph files, `names.sfx`, `graph.stamp`, and `src.path` for Go. Stamp after the run; `syntax.facts` also has its digest. A folder of one language of several has no graph files, `names.sfx` or `graph.stamp`, and its record names none.
+- Outputs: `syntax.facts`, `syntax.index`, `syntax.text`, `entities.facts`, `links.facts`, the twelve graph files, and `src.path` for Go. Stamp after the run; `syntax.facts` also has its digest. A folder of one language of several has no graph files, and its record names none.
 
 **Stamps first, git only when asked.** `grafel index` takes the stamp of every source once, for all languages, before anything else. Git is asked for the ids (see "Git, one module") only when 50 or more of them have another stamp, when the record's place is another root, or when no language has a record; once for the run. A record's id is taken from the record for a file whose stamp holds, and is set only after a full pass. Git's id of a source is recorded only when the length on disk was the blob's size (`objectsize`), so git had changed nothing on checkout. The git view is not withheld for any setting or attribute name: a filter, ident or working-tree-encoding attribute on a file leaves that file out (it is opened), and a clean filter is never run by us (`diff-files` leaves those files out). The common folder of a record is read from the `.git` files (device and inode), not by asking git.
 
@@ -366,48 +393,34 @@ Our own file, written by `grafel index` (both forms) in each output folder, last
 
 **When it is compared:** identity equal; the same source list, go.mod list and output list. A source or go.mod whose stamp is the recorded one is taken as unchanged; otherwise git decides when it can: the file's fingerprint now is the recorded one, `git diff-files` does not list it, and its length on disk is the blob's size; otherwise its content digest decides, so a file changed and changed back is unchanged. What git does not vouch for, and is therefore read as before: a link (mode 120000), a submodule, a conflict, a file with a flag other than `H` in `git ls-files -v` (assume-unchanged, skip-worktree), any `.gitattributes` listed as changed, and every source when git fails. An output must have its recorded stamp; a `syntax.facts` with another stamp is accepted when its content digest is the recorded one. Anything else, a missing record included, is not up to date. Only the stages that are needed then run; `syntax.index` still reuses each unchanged file's facts.
 
-**Reuse by the record (`stage-facts`, T40c part 2; its `syntax.text` frames are copied with the facts, T40d part 3).** Before it lists or reads a source, `stage-facts` reads the record of its folder once, and trusts it only when all of these hold: it has the identity of this run's plan (the same `identity` as above, with the lean form when the run is lean); its hash and `RUN_FORMAT` are right; and its `syntax.facts` and `syntax.index` still have the stamps it recorded, so it belongs to them. A missing, damaged or foreign record, or one whose outputs moved, is as if there were none. With a trusted record, a source is not opened when all of these hold: it is in the record as present; its stamp now is the recorded one, or git vouches for it as above; neither its status-change time nor its modification time is at or after T minus 2 s (a file changed within the clock's granularity of T is read, as git does with its index); and the old `syntax.index` has the same content digest and grammar key for it. Its frame is then copied from the old `syntax.facts` and checked against the frame hash in `syntax.index`. Everything else is read as before. A source that a rule leaves out has no old frame, so it is never taken from the old facts; it goes through the same test as before. `stage-facts` does not write the record: the stage that finishes the run (`index`) does, after its outputs.
+**Reuse by the record (`stage-facts`).** Before it lists or reads a source, `stage-facts` reads the record of its folder once, and trusts it only when all of these hold: it has the identity of this run's plan (the same `identity` as above); its hash and `RUN_FORMAT` are right; and its `syntax.facts` and `syntax.index` still have the stamps it recorded, so it belongs to them. A missing, damaged or foreign record, or one whose outputs moved, is as if there were none. With a trusted record, a source is not opened when all of these hold: it is in the record as present; its stamp now is the recorded one, or git vouches for it as above; neither its status-change time nor its modification time is at or after T minus 2 s (a file changed within the clock's granularity of T is read, as git does with its index); and the old `syntax.index` has the same content digest and grammar key for it. Its frame is then copied from the old `syntax.facts` and checked against the frame hash in `syntax.index`. Everything else is read as before. A source that a rule leaves out has no old frame, so it is never taken from the old facts; it goes through the same test as before. `stage-facts` does not write the record: the stage that finishes the run (`index`) does, after its outputs.
 
 **The fingerprint is written only when it can be trusted:** `before` writes it for a source that git vouches for when the run begins, and `record` writes it only when that source's stamp is the one `before` took (a source that changed during the run gets zeros, so the next run reads it).
 
-**`grafel index <root> <dir> --lean --from <other>`.** When `<dir>` has no `run.record` and `<other>` has one, the files of `<other>` are copied into `<dir>` under the lock of `<other>` (`copy_file`: a clone where the file system has one). Not copied: locks, temporary files, `*.part`, `files.run`, the top-level `run.record` and the other records (`*.record` but `gates.*.record`: the list's, the graph's, the units', the resolvers'; those steps run), and the outputs that name paths: `inputs`, `extra.inputs`, `src.path`, `open.txt`, `said.txt`, `join.said`, `resolve.said`, `stage.said`, `*.said`. Each language folder's `run.record` is copied and taken over (`take_over`): its place stays the other root's (so the first run there trusts frames by git's id only); an output whose size and modification time are the copy's keeps the copy's stamp, any other output keeps its old stamp, which does not hold, so its step runs; the record gets a new hash. The facts stage then reads a file only when git does not vouch for it. Measured: bench/results/worktrees.md.
+**`grafel index <root> <dir> --from <other>`.** When `<dir>` has no `run.record` and `<other>` has one, the files of `<other>` are copied into `<dir>` under the lock of `<other>` (`copy_file`: a clone where the file system has one). Not copied: locks, temporary files, `*.part`, `files.run`, the top-level `run.record` and the other records (`*.record` but `gates.*.record`: the list's, the graph's, the units', the resolvers'; those steps run), and the outputs that name paths: `inputs`, `extra.inputs`, `src.path`, `open.txt`, `said.txt`, `join.said`, `resolve.said`, `stage.said`, `*.said`. Each language folder's `run.record` is copied and taken over (`take_over`): its place stays the other root's (so the first run there trusts frames by git's id only); an output whose size and modification time are the copy's keeps the copy's stamp, any other output keeps its old stamp, which does not hold, so its step runs; the record gets a new hash. The facts stage then reads a file only when git does not vouch for it.
 
-**When it is written:** only if every source, go.mod and output can be named. Before naming, the outputs that the facts stage and resolve wrote are synced (the graph files and `names.sfx` were synced by the build). The record goes out as `run.record.tmp`, synced, then the folder is synced, then the record is renamed. Otherwise no record is written, and the next run does everything.
+**When it is written:** only if every source, go.mod and output can be named. Before naming, the outputs that the facts stage and resolve wrote are synced (the graph files were synced by the build). The record goes out as `run.record.tmp`, synced, then the folder is synced, then the record is renamed. Otherwise no record is written, and the next run does everything.
 
 **Sync and power cuts:** every sync here is `SyncMode.Ordered` (macOS `F_BARRIERFSYNC`, Linux `fdatasync`): it keeps what was written before ahead of what is written after, and does not wait for the drive's cache. So a power cut can lose the newest results, which are made again, but cannot leave a graph name over unwritten bytes (data before rename) or a record over outputs that are not there (outputs and their renames before the record's rename). This rests on the file system and drive honouring the barrier; it has not been tested with a power cut.
 
-**What a reader does:** `grafel index` believes outputs only through the record. `grafel find`, `callers`, `callees` and `serve` do not read the record: they open the graph files, check them against `graph.stamp` (below) and check that their sizes agree.
+**What a reader does:** `grafel index` believes outputs only through the record. `grafel find`, `callers`, `callees` and `serve` do not read the record: they open the graph files and check that their sizes agree.
 
 **Left by a killed run:** `grafel index` removes, right after taking the lock, its own temporary files (`*.tmp` of the stages, `ent.run<n>`, `link.run<n>`, `ext.run<n>`, and the `.blood-tmp-` files of earlier versions). Other files stay.
 
 **Lock:** `index.lock` in the output folder holds an exclusive advisory lock (`flock`) for the whole `grafel index`. A second run on the folder waits for the release, for at most 60 s, and says `grafel: another run is writing <dir>; waiting for it to finish (at most 60 s)`; then it looks again at what changed, and usually finds nothing to do. `--no-wait` keeps the old answer: it fails at once with `another run is writing <dir>`. Blood 0.0.22 has a blocking lock but no time limit for it, so the wait asks again every 50 ms. The system drops the lock when the process ends, so a killed run never leaves one behind.
 
-**Killed or changed states, each a test (`src/facts_tests.blood`):** a run killed after facts renamed `syntax.facts` but before its index; a graph file deleted, cut short, or put back with its own bytes; a record cut short, or a leftover `run.record.tmp`; a source changed by a run that then stopped before its record; added, removed and renamed sources; a rule file changed and changed back; another resolver version; another root string; another language into the same folder; the same results in another folder; a `go.mod` that appears or goes; two runs on one folder.
-
 **Limits:** a stamp is trusted without reading the content, so a file that keeps its size, times, inode and device is taken as unchanged. The status-change time is set by the system, so a replacement with other content shows a new stamp unless the clock was set back. Outputs other than `syntax.facts` are compared by stamp only: a copied folder runs again. The resolver's logic is not hashed: a change that gives other links must raise `RESOLVE_FORMAT`, and a change to the build must raise `BUILD_FORMAT`.
-
-## Last-part index (`names.sfx`)
-Our own file, written by `grafel build` after the graph files are renamed; the twelve graph files and the reference comparison do not include it. `Graph.find` uses it for the last-part question (a name ending in `.text`, or equal to it), which otherwise reads every entity.
-- **Head:** `GPSF`; u64 format (1); u64 entity count; u64 size, modification time in ns, inode and device of `entities.dat` at the time of writing; u64 number of keys. All little-endian.
-- **Keys:** one per entity and per dot in its name: u64 `h64(["s", text])` where `text` is the whole name, or the text after one dot; u32 entity number. Sorted by the hash, then by the number.
-- **Use:** a graph opened with a valid index (the head matches the count and the `entities.dat` stamp, and the size is exactly the head plus the keys) asks for the keys with the hash of the question, then checks each entity's name as the scan does. The answer is the same as the scan's, in number order. Any other case (missing, cut short, another `entities.dat`, damaged head) is ignored, and the scan answers, slower.
-
-## Graph stamp (`graph.stamp`): that the twelve graph files are of one build
-Written by `grafel index` (both forms). `grafel build` alone writes none and removes one that is there; a folder without it (also one made by the reference) is read as before.
-- **Contents:** `GPGS`; u64 format (1); for each of the twelve graph files, in the order of `grafel.build.graph_files()`: u64 size, modification time in ns, inode, device, and the 32-byte sha256 of its content. Little-endian.
-- **Order:** made from the `.tmp` files (a rename keeps all five), renamed into place and the folder synced before the first graph file is renamed. So old stamp with old files, or new stamp with all new files; anything between does not fit.
-- **Reader:** stats the twelve files before and after mapping them. When all four numbers fit both times, the graph is accepted. Otherwise (a copied folder) the content of what was mapped is hashed and compared; another content, or a damaged stamp, is an error that says to run `grafel index` again.
 
 ## Several languages (`grafel index <root> <dir>`)
 The run ends when the graph can answer everything: facts and linking per language, `cross`, building, `grafel analyze`, `grafel search-index` (words always, meaning when `GRAFEL_VECTORS` names a pack).
 - **Options:** `--langs java,go` indexes only these. `--no-calls` leaves out the calls to AWS: no calls trees in the facts, no `grafel.calls` in `cross` (CDK stays); it is part of each language's and the graph's record. `--one-process` runs every step in one process. `--times` ends each step with `time <step>: S s, cpu S s, peak rss N MB` (with `--one-process` the peak is that of the process so far).
 - **Steps** are processes of their own: `grafel stage-facts <lang> <root> <dir>`, `stage-resolve <lang> <dir>`, `stage-cross`, `stage-build`, `stage-analyze <dir>`, `stage-search <root> <dir>`. Each holds the `stage.lock` of the folder it writes.
-- **Record of a complete index** (`<dir>/all.record`): `GPDONE`; sha256 of the text `<DONE_FORMAT> <analysis format> <pack path or empty>`; five-uvarint stamps of `run.record`, the three analysis files, `search.idx`, and with a pack `search.vec` and the pack; sha256 of all before it. It is written after the search tables. Without a match both steps run again. `search.idx` and `search.vec` hold entity numbers, so they and `all.record` are removed before a graph is rebuilt, and before the two steps run.
-- **Folders:** `<dir>/<lang>/` as above minus the graph; `<dir>/cross/` with the `entities.facts` and `links.facts` of the stage between resolving and building; `<dir>` with the graph, `names.sfx`, `graph.stamp`, `run.record`, `index.lock`.
+- **Record of a complete index** (`<dir>/all.record`): `GPDONE`; sha256 of the text `<DONE_FORMAT> <analysis format> <pack path or empty>`; five-uvarint stamps of `run.record`, the three analysis files, and with a pack `search.vec` and the pack; sha256 of all before it. It is written after the search tables. Without a match both steps run again. `search.vec` holds entity numbers, so it and `all.record` are removed before a graph is rebuilt, and before the two steps run.
+- **Folders:** `<dir>/<lang>/` as above minus the graph; `<dir>/cross/` with the `entities.facts` and `links.facts` of the stage between resolving and building; `<dir>` with the graph, `run.record`, `index.lock`.
 - **Build input:** `entities.facts` of each language in the order java, typescript, python, blood, go, then `cross`; then `links.facts` the same way. The first entity of an identity wins; kinds are numbered by first appearance.
 - **Processes:** `cross` and the building each run as a process of their own (`grafel stage-cross <root> <dir> <lang>...`, `grafel stage-build <dir> <lang>...`; for one language `grafel stage-graph <dir>`), with the output of `grafel index` as theirs. Their exit code is that of `grafel index`; one stopped by a signal gives 1 and says so. A stage holds `<dir>/stage.lock`, so that one that outlives a killed run keeps the next run out.
 - **`cross`** (`grafel.build.cross`): may read the three fact files of every language and `syntax.extra`; writes `entities.facts`, `links.facts` and `inputs` in `<dir>/cross`. It may add links between any entities of the build, and entities of its own (identity is kind, name, file and qualified name; one that a language already made is dropped, so its own qualified names start `cdk:`). It runs exactly when the graph is built. **A change to what it writes must raise `CROSS_FORMAT`; anything else it starts to read must be listed in `cross/inputs`.**
-- **Graph record** (`<dir>/run.record`): `GPALL`; 32-byte sha256 of `RUN_FORMAT`, `BUILD_FORMAT`, `CROSS_FORMAT` and the language names; five-uvarint stamps, in order, of: per language `syntax.facts`, `entities.facts`, `links.facts` (taken before `cross` reads them); the two `cross` files and `cross/inputs`; the twelve graph files, `names.sfx`, `graph.stamp`; then the sha256 of all before it. Stamps only, except the files listed in `cross/inputs` (what `cross` read besides the facts: a sha256, or `-` for a file that was not there, a tab, the path), whose content is hashed again (`+`: the file only has to be there). A language that ran again builds again. A language that is gone or new changes the list.
+- **Graph record** (`<dir>/run.record`): `GPALL`; 32-byte sha256 of `RUN_FORMAT`, `BUILD_FORMAT`, `CROSS_FORMAT` and the language names; five-uvarint stamps, in order, of: per language `syntax.facts`, `entities.facts`, `links.facts` (taken before `cross` reads them); the two `cross` files and `cross/inputs`; the twelve graph files; then the sha256 of all before it. Stamps only, except the files listed in `cross/inputs` (what `cross` read besides the facts: a sha256, or `-` for a file that was not there, a tab, the path), whose content is hashed again (`+`: the file only has to be there). A language that ran again builds again. A language that is gone or new changes the list.
 - **Locks:** `<dir>/index.lock` for the whole run, `<dir>/<lang>/index.lock` while that language runs.
 - A language that no longer has files keeps its folder, which nothing reads; if it comes back unchanged, it is reused.
 
@@ -420,7 +433,7 @@ Reads AWS CDK apps (v1 `@aws-cdk/*` and v2 `aws-cdk-lib`) written in TypeScript.
 
 **Values** are a known text, number or boolean, a resource, an object or list, a function, one of several (from a condition), or unknown with a name (`stage`, `env X`). A condition the code does not decide runs both sides under its name (`stage=prod`, `stage!=prod`), which becomes the `when` of what is made there. Unknown constructs and methods are reported on stderr, once each.
 
-**One app at a time.** An app's trees are decoded, it is run, its result is written to `cross/apps` and everything of it is dropped; a file several apps share is decoded again (keeping them decoded saved no instructions and cost 7 MB on 64 apps). What all apps made is joined at the end, as before.
+**One app at a time.** An app's trees are decoded, it is run, its result is written to `cross/apps` and everything of it is dropped; a file several apps share is decoded again . What all apps made is joined at the end, as before.
 
 **Kept results** (`cross/apps/<first 32 hex of sha256(entry, 0, app folder)>.app`, our own): `GPCA`; a 32-byte key; the result of the app (entities before merging, links, export and physical names, reports, resource count); what it was made from; the sha256 of all before it. The key is the sha256 of `CROSS_FORMAT`, the rule table, the tracked TypeScript paths and the paths of `syntax.extra`: a file added or removed runs every app again. Made from: the content id (sha256 of the saved tree) of each file the app loaded; each other file or place it asked about, as a line of `cross/inputs`; and each question about the functions of the other languages with its answer (the handler of a file, the `main` of a folder, the method of a Java class), so that a handler that moves in Java runs the apps that name it and no other. A result that holds is used; else the app runs and the file is replaced (written under another name, then renamed). Results of apps that are gone are removed.
 
@@ -481,10 +494,10 @@ Calls of the AWS libraries in Go, Java, TypeScript and Python. Which calls exist
 
 **Open calls** are in `<dir>/cross/open.txt` (`file:line`, operation, reason) and counted by reason on stderr.
 
-## Ask the graph (`--lean`; `grafel.ask`, T45c; the database since T40b part 3)
-A source (the calls; later CDK, CloudFormation, Spring settings) does not load the graph. It asks it. The order of `grafel index <root> <dir> --lean` is: `stage-db-base` (below, which makes `<dir>/graph.db.part`), facts, linking, then the units of `cross` (T45f: CDK, the calls of each language, the join), whose rows `stage-db-cross` adds to the part. `lean.graph` is not built.
+## Ask the graph (`grafel.ask`)
+A source (the calls; later CDK, CloudFormation, Spring settings) does not load the graph. It asks it. The order of `grafel index <root> <dir>` is: `stage-db-base` (below, which makes `<dir>/graph.db.part`), facts, linking, then the units of `cross` (CDK, the calls of each language, the join), whose rows `stage-db-cross` adds to the part.
 
-The calls of a language ask `<dir>/graph.db.part` (read only, a cache of 4 MB), one prepared statement for each kind of question, kept until the calls end. Until T40b part 3 they asked `<dir>/plain/<lang>/` (a mapped `lean.graph` and `ask.idx`); those files and the code that read them are gone. Every answer is limited to one language: a file by `file.lang`, a node by the file it is in, so that the answers are those of one graph for each language. Numbers are database ids: a file's `file.id`, a node's `node.id`; 0 is none. Answers come in the order of the paths and of `ord`: a file's by its `path`; a node's by the path of its file, then its `ord`; except `callees`, which comes in the order of `seq`. No question relies on ids: a file of a language is found by its `lang`, not by an id range.
+The calls of a language ask `<dir>/graph.db.part` (read only, a cache of 4 MB), one prepared statement for each kind of question, kept until the calls end. Every answer is limited to one language: a file by `file.lang`, a node by the file it is in, so that the answers are those of one graph for each language. Numbers are database ids: a file's `file.id`, a node's `node.id`; 0 is none. Answers come in the order of the paths and of `ord`: a file's by its `path`; a node's by the path of its file, then its `ord`; except `callees`, which comes in the order of `seq`. No question relies on ids: a file of a language is found by its `lang`, not by an id range.
 
 | Question (`grafel.ask`) | SQL (one statement each, `src/ask_graph.blood`) | Index |
 |---|---|---|
@@ -510,21 +523,8 @@ Every question is counted, and every bounded pass is printed with its reason (`a
 
 **Not in it:** which file declares a function, class or variable of a name. A saved tree lists every name it mentions, which is no index (in the made-up project every file mentions one that is asked for), and an exact one needs every tree decoded once.
 
-## Search files (`grafel search-index <root> <graph dir>`)
-Ours; written beside the graph, read mapped. All little-endian. `src/search*.blood` and `bench/go-tuned/search.go` write the same bytes.
-- **Which entities:** all with a line, except those with `sub` `file` or `field`. A **document number** is the place in this list, in entity order.
-- **Read from graph.db:** when `graph.db` has the search tables, `grafel search` and `grafel search-batch` answer from them
-  (see "The search tables", under graph.db); otherwise, or with `GRAFEL_SEARCH_FILES=1`, from these files.
-- **Text of an entity:** name (counted 3 times), file path, signature (at most 5 lines, up to `{`, `;` or a Python `:`), the comment above it and a Python docstring.
-- **Words:** runs of ASCII letters and digits, split at capitals, lower case, at most 40 bytes. For the word index: stop words and words of one byte are left out, and common endings are cut.
-- `search.idx`: `GPSW`, u32 format (1), u32 documents, u32 words; per document u32 entity number; per word u32 text start and u32 posting start, plus one pair for the ends; the word texts in byte order; postings of u32 document and u16 impact. Impact: BM25 (k1 1.2, b 0.75) times 1024, rounded; a question adds the impacts of its words.
-- `search.vec` (only with a pack): `GPSV`, u32 format (1), u32 documents, u32 dimensions, u32 bytes per value (1), u32 largest value (127); per document u32 entity number; per document u64 sum of squares; per document one vector of signed bytes. A question ranks by dot product over the square root of that sum.
-- **Word-vector pack** (made by `bench/search/make-pack.py` from a Model2Vec folder; path in `GRAFEL_VECTORS`): `GPVP`, u32 format (1), u32 tokens, u32 dimensions (a multiple of 16), u32 bits (8 or 16), u32 text bytes; (tokens + 1) u32 text starts; token texts in byte order; tokens x dimensions signed integers. Words are cut into pieces as WordPiece does; an entity's vector is the sum of its pieces (at most 512 words), scaled so that the largest value is 127.
-- **Joined:** the best 100 of each, scored `2^32 / (60 + rank)` and added. Ties go to the smaller document number everywhere.
-
-
-## Lean graph (`--lean`, Java only; T43)
-`grafel index java <root> <dir> --lean` and `go-tuned index <root> <dir> rules/java --lean` write `<dir>/syntax.facts` (as always), `<dir>/lean.facts` (what linking hands to building) and `<dir>/lean.graph`. Go and Blood write the same bytes. All fixed-width numbers are unsigned little-endian; `uvarint` is as above. `NONE` is `0xFFFFFFFF`. No section is padded.
+## Graph facts (Java only)
+`grafel index java <root> <dir>` writes `<dir>/syntax.facts` (as always) and `<dir>/lean.facts` (what linking hands to building). Go and Blood write the same bytes. All fixed-width numbers are unsigned little-endian; `uvarint` is as above. `NONE` is `0xFFFFFFFF`. No section is padded.
 
 **Node kinds** (u8): 0 repository, 1 folder, 2 file, 3 type, 4 function, 5 (reserved: field, never a node), 6 route, 7 endpoint, 8 topic, 9 datastore. **Forms** (u8): 0 none, 1 class, 2 interface, 3 enum, 4 record, 5 annotation, 6 method, 7 constructor. Old names: file = `SCOPE.Component`/`file`, type = `SCOPE.Component`/form word, function = `SCOPE.Operation`/`method` or `constructor`, field = `SCOPE.Schema`/`field`, route = `Route`, endpoint = `http_endpoint_definition`, topic = `SCOPE.MessageTopic`, datastore = `SCOPE.Datastore`; rule nodes have the sub `rule`.
 
@@ -533,23 +533,6 @@ Ours; written beside the graph, read mapped. All little-endian. `src/search*.blo
 **Numbering.** Node 0 is the repository (empty name). Then, for each file in `syntax.facts` order, the folders of its path that have no node yet (outermost first) and the file. Then, again per file in that order, its named types in the order of their start (`(start, -end)`), each followed by its methods; a type or method with the same owner, name and parameters as an earlier one is that one (the first wins). Then rule nodes as linking meets them; a rule node is the same as an earlier one with the same kind, file and name (no file when the rule is `shared`).
 
 **Names.** A node stores only its own name. The shown name of a type or function is the owner's shown name, `.`, and the own name, when the owner is a type; else the own name. (A type inside an anonymous class has an own name that starts with `.`.) The shown path of a file or folder is the names from the repository down, joined by `/`. A type's qualified name is the file's package, `.`, its shown name; a function's is the same followed by `(`, its parameters, `)`.
-
-**`lean.graph`.** Header of 36 bytes: `GPLG`, u32 1, u32 N (nodes), u32 F (fields), u32 L (links), u32 I (incoming entries), u32 S (strings), u32 B (string bytes), u32 R (rules). Then:
-
-| Section | Size | Content |
-|---|---|---|
-| strings offsets | 4(S+1) | start of each string in the bytes, then B |
-| string bytes | B | every string once, sorted by bytes; a string's number is its place |
-| rules | 4R | string number of each rule id, in order of first use |
-| nodes | 26N | per node: name u32 (string), owner u32 (node or NONE), file u32 (file node or NONE), extra u32 (string or NONE: a function's parameters joined by `;`, a file's package, a rule node's rule id), line u32, length u32 (`end - line + 1`; 0 when the node has no end), kind u8, form u8 |
-| fields | 16F | per field: owner u32 (type node), name u32, type text u32, line u32; sorted by owner, then as declared; one per owner and name (first wins) |
-| out offsets | 4(N+1) | first link of each node |
-| links | 12L | per link, sorted by source, kind, target: target u32, line u32, count u16, kind u8, bound u8. A target with the top bit set is something outside the project: the low 31 bits are the string (`ext:...` library, `?name` unknown). One link per source, kind and target; `line` and `bound` are those of the first occurrence; `count` is the number of occurrences, at most 65535 |
-| in offsets | 4(N+1) | first incoming entry of each node |
-| in from | 4I | source of each link to a node, in the order of the links |
-| name offsets | 4(S+1) | first entry of each string in the next section |
-| name nodes | 4N | node numbers sorted by name string, then number: the lookup by own name |
-| rank | 8N | f64: pagerank (the same code as the old path) over the stored links to nodes, plus, after them in each node's incoming list, its owner when the node is a type or function with a type or file as owner |
 
 Line numbers of a rule node are those of its annotation. A node's `file` for a rule node that is `shared` is NONE, and it has no owner.
 
@@ -563,10 +546,10 @@ Line numbers of a rule node are those of its annotation. A node's `file` for a r
 | `F` | owner node, name string, type string, line |
 | `L` | source node, kind, bound, target (`2*node`, or `2*string+1` for outside the project), line |
 
-Within a file, imports are written sorted by their full text (the old path writes them in another order in Go than in Blood).
+Within a file, imports are written sorted by their full text.
 
-## Lean graph of several languages
-Extends "Lean graph" above; what is not said here is as there. The old form is not written in this mode. `<dir>/<lang>/lean.facts` for each language, `<dir>/cross/lean.facts`, and one `<dir>/lean.graph`.
+## Graph facts of several languages
+Extends "Graph facts" above; what is not said here is as there. `<dir>/<lang>/lean.facts` for each language and `<dir>/cross/lean.facts`.
 
 **Node kinds** (u8): 0 repository, 1 folder, 2 file, 3 type, 4 function, 6 route, 7 endpoint, 8 message, 9 data, 10 cloud function, 11 workflow, 12 trigger, 13 other cloud resource.
 **Forms** (u8), after 0 to 7 of the Java list: 8 struct, 9 alias, 10 object, 11 type, 12 function (a function that is not a method; for kind 3 a TypeScript function component, sub `function`), 13 service (kind 3, Blood), 14 test (kind 4, Blood), 16 queue, 17 topic, 18 stream, 19 event-bus, 20 delivery-stream, 24 table, 25 bucket, 32 function, 33 task, 40 state-machine, 48 rule, 49 schedule, 50 pipe, 56 api, 57 user-pool. For kind 2 the form is the language: 1 java, 2 typescript, 3 python, 4 go, 5 blood. A sub that is not listed stops the run with its name.
@@ -579,22 +562,20 @@ Extends "Lean graph" above; what is not said here is as there. The old form is n
 
 **Links.** 12 bytes as in Java. One link for each source, kind, target **and equal facts beside**; where these differ, links stay apart, sorted by their facts as text. `count` as in Java.
 
-**`lean.graph`:** `GPLM`, u32 1, then u32 N, F, L, I, S, B, R, P (facts beside), then the sections of the Java form in the same order, with the facts beside between links and in offsets, and **without rank**.
-
 **Numbering.** Node 0 is the repository. Then the parts in the order java, typescript, python, blood, go, each with its nodes in its own order; a folder that an earlier part had is that one (same owner and name) and gets no new number. Then the nodes of `cross`, CDK's before those of the calls, each in the order written.
 
 **`cross/lean.facts`** has records as `lean.facts`, and names nodes of other parts by a reference: uvarint part (0 = its own, else 1 + place in the order above), uvarint local number in that part's `lean.facts` (counted there with its own folders and repository node 0). New record tag `P`: subject (0 node, 1 link: the last one written), key string, value string.
 - CDK's result is read from `entities.facts` and `links.facts` in the old form. Its links name others by the 16-byte id of the old form. The step finds them by working out that id for the nodes of the parts (kind, name, file, qualified name: `grafel.key`), and keeps only those it needs. **A link to a node of a language that is not in this run is left out and counted by kind on stderr.**
 - The calls stage reads who calls whom from the parts' `lean.facts`.
 
-**Languages without lean linking** (TypeScript, Python, Blood): their `entities.facts` and `links.facts` are turned into `lean.facts` by a step of its own, before `cross`.
+**Languages without native graph linking** (TypeScript, Python, Blood): their `entities.facts` and `links.facts` are turned into `lean.facts` by a step of its own, before `cross`.
 
-**Algorithms** read links between nodes, and owners where the old form had "contains" between type or file and function. They give other groups than on the old graph, because fields are no nodes. Since T49 `gp` reads them from `graph.db` (see "Questions from graph.db" below); the Go program reads `lean.graph`.
+**Algorithms** read links between nodes, and owners where a type or file contains a function; fields are no nodes. They read them from `graph.db` (see "Questions from graph.db" below).
 
-### Settled while writing the Go side
-What the text above left open, or what would have lost something. Both programs follow these.
+### Details of the parts
+What the text above left open, or what would have lost something.
 
-**Parts.** A part's place is fixed: java 1, typescript 2, python 3, blood 4, go 5; 0 is "my own". Every `lean.facts`, also the cross one, starts with its repository node (local 0), which is node 0 of the graph. Strings and rules are each part's own numbers; `lean.graph` holds every string of every part once, and the rules in the order the parts first use them.
+**Parts.** A part's place is fixed: java 1, typescript 2, python 3, blood 4, go 5; 0 is "my own". Every `lean.facts`, also the cross one, starts with its repository node (local 0), which is node 0 of the graph. Strings and rules are each part's own numbers.
 
 **Records.** `P` comes right after its node or link; its key and value are string numbers (`S` before first use), as all strings. In `cross/lean.facts`:
 - `N`: `owner?` and `file?` are two uvarints each, part and number plus one; none is `0 0`.
@@ -623,23 +604,17 @@ What the text above left open, or what would have lost something. Both programs 
 
 **The calls stage** takes as code the files and functions of the parts: parts in order; in a part, files in node order, the file first, then its functions by node number; one entry per old identity. `CALLS` and `MAY_CALL` in the order of the `L` records. This is the order the old form had.
 
-**Links in `lean.graph`** are sorted by source, kind, target (as u32, so outside targets after nodes), then the facts beside as `key\0value\0` texts sorted by key; links equal in all four are one, with the line and bound of the first in part order. A fact's subject is a node, or `0x80000000 + place of the link`; so node facts come before link facts.
+**Algorithms** work on: every stored link whose target is a node (its count is not used), plus one `CONTAINS` edge from the owner to each type or function whose owner is a type or a file. All nodes take part; `modules` counts no module for the repository and folders. **Flows** number the nodes that have links in the order of their identity (the first 8 bytes of SHA-256 of `kind\0name\0file\0qname\0`) before doing anything, so that every tie falls alike, and print the graph's node numbers.
 
-**Algorithms** work on: every stored link whose target is a node (its count is not used), plus one `CONTAINS` edge from the owner to each type or function whose owner is a type or a file. All nodes take part; `modules` counts no module for the repository and folders. **Flows** number the nodes that have links in the order of their old identity (the first 8 bytes of SHA-256 of `kind\0name\0file\0qname\0`) before doing anything, so that every tie falls as it did on the old graph, and print the graph's node numbers.
-
-**Answers** (`find`, `callers`, `callees`) have no rank to be ordered by: they come in the order of the old entity numbers (the identity order flows use). `find`, flows and stages say the same as on the old graph; `callers` and `callees` name the same entities, in this other order, and where the limit cuts a list, other ones of it.
-
-**Not written in this mode:** `entities.facts`, `links.facts`, the twelve graph files, `graph.stamp`, `names.sfx` (the name index is in `lean.graph`). `syntax.facts`, `cross/open.txt` and `cross/inputs` are.
-
-## Units of `cross` (`--lean`; T45f)
-`grafel index <root> <dir> --lean` runs the stage `cross` as units, each a process of its own, one after the other:
+## Units of `cross`
+`grafel index <root> <dir>` runs the stage `cross` as units, each a process of its own, one after the other:
 1. `stage-lean-cdk <root> <dir> <cdk|-> <langs>`: CDK (or the folder `--cdk` names) into `<dir>/cross/cdk/`: `entities.facts` and `links.facts` in the old form, `inputs` (what CDK read, as `cross/inputs`), `said.txt` (its lines on stderr), `unit.record`. It runs when its record does not hold; otherwise it is kept and says what it said. With `--cdk <folder>` it always runs, and CDK keeps its own results in `cross/apps` as before.
 2. `stage-lean-calls <root> <dir> <lang>`, for each language but Blood: asks `<dir>/graph.db.part` and writes the calls of that language into `<dir>/cross/<lang>/`: `entities.facts`, `links.facts`, `inputs`, `open.txt`, `said.txt`, and `unit.record`. Its inputs are `<lang>/syntax.facts`, `<lang>/lean.facts`, and `cross/cdk/entities.facts` and `links.facts`, and its identity names them; what it read besides (rule table, go.mod, settings) is listed in its `inputs` and checked as `cross/inputs` is.
-3. `stage-lean-join <dir> <langs>`: writes `cross/lean.facts`, `cross/open.txt` and `cross/inputs` from the units (and `cross/join.said`, the lines it says, which a kept join says again; its `join.record` names the units' files and the `lean.facts` of every language, since cross numbers the nodes of all of them), the same bytes as one process wrote them: CDK's entities and links first, then each language's in the order of `langs`; a resource named by two languages is one node, the first; the table line of `inputs` once, then the Go modules, then the rest; the Go modules and the table line only when some language has an AWS call (a unit with none still lists its Go modules, as one run did). Removes the folders of languages that the run does not have (`cross/<lang>`, `plain/<lang>`).
+3. `stage-lean-join <dir> <langs>`: writes `cross/lean.facts`, `cross/open.txt` and `cross/inputs` from the units (and `cross/join.said`, the lines it says, which a kept join says again; its `join.record` names the units' files and the `lean.facts` of every language, since cross numbers the nodes of all of them), the same bytes as one process wrote them: CDK's entities and links first, then each language's in the order of `langs`; a resource named by two languages is one node, the first; the table line of `inputs` once, then the Go modules, then the rest; the Go modules and the table line only when some language has an AWS call (a unit with none still lists its Go modules, as one run did). Removes the folders of languages that the run does not have (`cross/<lang>`).
 
-**Unit record** (`<dir>/cross/<lang>/unit.record`, written last, removed first): `GPUNIT`, sha256 of the formats of the run and the unit's name; for each input, a flag and when there is one its stamp (size, times, inode, device) and its sha256, taken before the unit read it; the same for each output, taken after it wrote it; then the sha256 of all before. A unit does not run when every input's stamp is the same or its content is the same, every output is still as it was left (same rule), and the files in its `inputs` hold. **CDK's result changing is an input**, so every calls unit runs again then, and no other. A changed file in one language therefore runs the calls of that language only. Since T48 a calls unit whose record does not hold may still be **kept**, when nothing it read has changed (next section); a kept unit writes its record anew and its outputs stay as they are.
+**Unit record** (`<dir>/cross/<lang>/unit.record`, written last, removed first): `GPUNIT`, sha256 of the formats of the run and the unit's name; for each input, a flag and when there is one its stamp (size, times, inode, device) and its sha256, taken before the unit read it; the same for each output, taken after it wrote it; then the sha256 of all before. A unit does not run when every input's stamp is the same or its content is the same, every output is still as it was left (same rule), and the files in its `inputs` hold. **CDK's result changing is an input**, so every calls unit runs again then, and no other. A changed file in one language therefore runs the calls of that language only. A calls unit whose record does not hold may still be **kept**, when nothing it read has changed (next section); a kept unit writes its record anew and its outputs stay as they are.
 
-## Kept calls (`cross/<lang>/read.idx`, T48)
+## Kept calls (`cross/<lang>/read.idx`)
 Written by `stage-lean-calls` with the outputs, and named in the unit record (`outs`). The calls of one language were answered from the rows of `graph.db` and the trees of `syntax.facts`; the record says what they read and asked, so that an edit can say whether any answer is the same.
 
 **Contents:** `GPREAD`; uvarint format (1); the sha256 of the unit's identity (`unit_head`) and of CDK's results (`cross/cdk/entities.facts` and `links.facts`, as read); the inode of `graph.db.part` when the run was made; a byte for "a limit was reached" (then the unit is never kept); uvarint count, then for each file whose tree was decoded its path and the sha256 of its saved tree's names and tree bytes (the `Z` row without its source length); uvarint count of keys, each 8 bytes (`node.key`, little-endian), of the nodes whose callers or callees were asked; the sha256 of all before.
@@ -649,7 +624,7 @@ Written by `stage-lean-calls` with the outputs, and named in the unit record (`o
 - **a**: the same identity, CDK results and inputs (above);
 - **b**: the same paths of the language, in the same order;
 - for each file whose `frame` or `digest` differs (a changed file):
-  - **c**: a file whose tree was read has the same lean `digest` and the same tree sum (names and tree bytes, not the source length); a file that was not read may change;
+  - **c**: a file whose tree was read has the same `digest` and the same tree sum (names and tree bytes, not the source length); a file that was not read may change;
   - **d**: the same `import` rows and `module` rows;
   - **h**: the same answer to "has a tree" (`tree_nodes` is 0 in both or in neither);
   - **e**: the same nodes by key, form, name, extra and qname, and for the nodes asked about also the same line and length (**g**, added: an asked node's line is part of what the calls return);
@@ -658,22 +633,16 @@ Written by `stage-lean-calls` with the outputs, and named in the unit record (`o
 
 Then the step is not run: the record is written anew (with the inode of the part, which the rename keeps), and `--times` says `kept, nothing it read has changed`. Any doubt, including a damaged `read.idx`, is "not kept".
 
-**Faults (acceptance, `tools/accept-edit.sh calls`):** `GRAFEL_CALLS_FAULT=c|d|f` leaves that check out. Each must then give a wrong answer on its case (`tools/edit-calls.py`), so each check is shown to matter.
 
 **The graph record** (`run.record`, see "Several languages") names the units' files too, after `cross/inputs`: `cross/open.txt`, `cross/cdk/{entities.facts,links.facts,inputs,said.txt}` and, per language but Blood, `cross/<lang>/{entities.facts,links.facts,inputs,open.txt,said.txt,read.idx,unit.record}` (none of the calls ones with `--no-calls`). A damaged file there makes the graph run again; the stages do not trust the folder on its own.
 
-**Counts on stderr.** The join adds up what the calls units said: the summary line, the open calls by reason, the questions asked (`ask:`), the passes, and the tree nodes (each run starts its count at 1; the join subtracts it per run). The summary, the open reasons and the tree nodes are the same numbers as one process said. The questions and passes are not: each language asks its own plain graph, so the numbers are those of the questions as asked then, and a pass that found names with no code node in another language's graph is counted (bench/results/units.md). The plain graph line on stdout is not printed (each unit makes its own).
-
-**Not changed:** the mode without `--lean`, `--one-process` (the same steps run in one process), `--no-calls` (no calls units, the join only), and `--cdk <folder>` (CDK's unit copies that folder's two files).
+**Not changed:** `--one-process` (the same steps run in one process), `--no-calls` (no calls units, the join only), and `--cdk <folder>` (CDK's unit copies that folder's two files).
 
 
-## graph.db (`grafel index <root> <dir> --lean`; T40a part 2, T40b parts 2 and 3, T40c part 3)
-A SQLite file, the graph of the lean form: every question reads it. It is written by every `grafel index --lean`. It holds
+## graph.db (`grafel index <root> <dir>`)
+A SQLite file, the graph: every question reads it. It is written by every `grafel index`. It holds
 the same nodes, fields, links and facts, as rows, and the tables of the files, their imports and their modules that the
-calls ask (see "Ask the graph"). `tools/db-check.py <dir>` compares the first four with `lean.graph` (which is built only
-for it, with the hidden option `grafel index ... --lean --lean-graph`) by identity (node ids
-differ, so each node is its whole path, owner chain, name, kind, form, line, length and extra); the last three are not
-checked by it since T40b part 3 (their index, `ask.idx`, is gone). Written by `src/db_graph.blood`; read with Python's
+calls ask (see "Ask the graph"). Written by `src/db_graph.blood`; read with Python's
 `sqlite3` or any SQLite reader.
 
 **Schema**:
@@ -693,12 +662,12 @@ create index field_owner on field(owner);  create index link_back on link(dst, k
 create unique index file_path on file(path);  create index file_folder on file(folder);  create index file_stem on file(stem);
 create index file_lang on file(lang);  create index file_of_node on file(node);  create index module_file on module(file);
 ```
-- **Node ids** are the `lean.graph` node numbers plus one: the repository is 1, and 0 is never a node. A NULL `owner`, `file`
-  or `extra` is NONE. `node.kind` and `form` are the numbers of `lean.graph`. **The nodes of `cross` have ids from 1,000,000,000**
+- **Node ids** are the node numbers of `lean.facts` plus one: the repository is 1, and 0 is never a node. A NULL `owner`, `file`
+  or `extra` is NONE. `node.kind` and `form` are the numbers of `lean.facts`. **The nodes of `cross` have ids from 1,000,000,000**
  , in the order they are written; a folder or file of `cross` that a language has is that node, as before.
   **Ids last across an edit**: a language node whose `key` is kept by an edit keeps its id; a new key gets the next
   free id below 1,000,000,000. `cross` is written whole after each edit and its ids are not kept. Nothing may depend on the order
-  of ids: the order of a file's nodes is `ord`, the order of the files is their path (see the questions, T40c part 3).
+  of ids: the order of a file's nodes is `ord`, the order of the files is their path (see the questions).
 - **`node.key`** (8 bytes, unique): FNV-1a of the owner's key (0 for none), the file's key (0 for none), the kind, the form and
   the name, and then the place: the number of nodes before it in the order of the facts that have the same of these (for a node
   with a file, the order of its `ord`; in a base run that is the order of `id`, and an edit gives the same keys). The key
@@ -718,7 +687,7 @@ create index file_lang on file(lang);  create index file_of_node on file(node); 
   of the source's key and the `seq`), and `n` is the count, at most 65535. A row adds its item when it enters with one
   occurrence, and each equal link that raises its count adds `h2` once more, so no old row has to be read again. The file
   node itself is in `nodes`. Nothing is taken from an id, and `cross` is in no digest (its nodes and links are not the
-  language's facts). **Facts beside a language's node** (`seq` -1, such as `needs` of a Blood function) add an FNV of the node's key, 7, the name and the value, started from `BASIS2`, to the state `links`; one beside a node without a file is in no digest, and then the whole graph.db is written (format 3, FX1; until then they were left out here and lost by an edit). **A link whose source has no file** (a
+  language's facts). **Facts beside a language's node** (`seq` -1, such as `needs` of a Blood function) add an FNV of the node's key, 7, the name and the value, started from `BASIS2`, to the state `links`; one beside a node without a file is in no digest, and then the whole graph.db is written (format 3). **A link whose source has no file** (a
   shared rule node, such as an endpoint) **is in the state of its target's file**: without that a link from such a
   node would be in no digest, and an edit could not see that it changed. A link with no file at either end is refused by an edit
   (the whole graph.db is written instead).
@@ -730,7 +699,7 @@ create index file_lang on file(lang);  create index file_of_node on file(node); 
   `ext:...` or `?name`). Outside ids start at 1, in order of first use.
 - **`seq` of a link** is its place among the links of its source, counted from 0 in the order they were written (a language's
   links are below 1,000,000; `cross`'s from 1,000,000). Two links with the same source, kind and target have different `seq`
-  when their facts beside differ; an equal one is the same row with `n` one higher (`n` is capped at 65535, as in `lean.graph`).
+  when their facts beside differ; an equal one is the same row with `n` one higher (`n` is capped at 65535).
   This is not "0 for the first of each target": the primary key then also tells apart the facts of links of one source,
   which the task's wording left open.
 - **`fact`**: a node's fact has `seq` -1 and `subject` the node id (-2 for a fact that `cross` puts on a node of a language).
@@ -749,7 +718,7 @@ create index file_lang on file(lang);  create index file_of_node on file(node); 
   the first for Java. An empty one is not kept.
 - **`module`**: each non-empty name or module column of an `I` or `E` row, once for each file that has it (so a local name is
   in it, too). The calls ask the names of a language's modules from this table.
-- **`meta`** (also `ids` and `search`, T40d part 2: `ids` is `new` after `stage-db-base` (every node numbered anew) and `kept` after
+- **`meta`** (also `ids` and `search`: `ids` is `new` after `stage-db-base` (every node numbered anew) and `kept` after
   `stage-db-edit`; `search` is the search format and the pack, which the search step reads): `format` (`graph.db 3`); `rules` (the rule texts joined by newlines: the rule of code 16 is the first, code 17
   the second, and so on); `langs` (the languages in their order, separated by a space: written by `stage-db-base`, read by
   `stage-db-cross` and by an edit's checks). No part keeps the node ids of its nodes any more: a
@@ -761,11 +730,7 @@ create index file_lang on file(lang);  create index file_of_node on file(node); 
   of one kind; `link_cross` the links of `cross`; `file_path` the file at a path; `file_folder` the files of a folder;
   `file_stem` the files of a name without its ending; `file_lang` the files of a language; `file_of_node` the file of a node.
 
-**The `ask.idx` tables, gone.** Until T40b part 3 the `file`, `import` and `module` rows were checked against each language's
-`plain/<lang>/ask.idx`. That file and its reader are removed; the rows were compared with the former `graph.db` table by table
-(bench/results/sqlite-graph.md, T40b part 3).
-
-**How it is written.** Two steps, each a process of its own, around the lean graph (`lean_index.blood`):
+**How it is written.** Two steps, each a process of its own, around the graph (`lean_index.blood`):
 1. `stage-db-base <dir> <langs>` runs before CDK and the calls. It makes `graph.db.part` beside `graph.db` (no journal, no
    syncing), with the schema, then the rows of each language's `lean.facts` in the order of `langs`, each language as one
    transaction, then its file, import and module rows from its `syntax.facts` (mapped, read record by record), the state,
@@ -780,24 +745,16 @@ create index file_lang on file(lang);  create index file_of_node on file(node); 
    `graph.db`. It refuses to run when there is no part, so an empty file is never renamed over the graph.
 
 A step that fails removes the part and says why; the old `graph.db` is left as it was. A run that stops after step 1 leaves
-the old `graph.db` readable and unchanged, and its record gone, so the next `grafel index --lean` writes it again.
+the old `graph.db` readable and unchanged, and its record gone, so the next `grafel index` writes it again.
 
 **What the writer relies on.** In each language's `lean.facts` every `N` and `F` record comes before the first `L` (no link is before a node or
-a field), and there is no `P` or `R` record: a `P` is only in `cross`. The links of one source are one run in most cases (java, typescript,
-go: 11,400 runs for 11,400 sources, and the sources are not in order), but not in all: a Java class with a supertype and a
-field whose initializer calls is written as its supertypes first (EXTENDS, IMPLEMENTS, in the types pass), then the calls
-of its methods, then the calls of its field initializers, so it comes back after the other sources (`tools/accept-repeat.sh`,
-where `lean_convert` reads `links.facts` in the order the resolver wrote it). A source that comes back is written through the
-database as before part 3 (its count is raised in the file, not written again), and the digest does not need its old rows,
-because the link digest is a sum over rows (above). No record of a language refers to another part or to `cross` (the non-cross
-form has no part field), and every source and target is a local node below the node count, or an outside name. The nodes
-and fields come first in every language, so a node's key is known when it is read, and the keys of the targets are known
-when a link is.
-
-**Memory of the writer.** Per node of the language it writes: the id (as before) and the key, 8 bytes each;
-per file: three digest states and a map from its node to its state; per folder and file: the dedupe key. The `lean.facts`
-file is mapped and read record by record. The writer still keeps the path texts of the files and folders it has written
-(`note_path`), which the file table needs for `file.node`; that is not changed here.
+a field), and there is no `P` or `R` record: a `P` is only in `cross`. The links of one source are one run in most cases, but not always:
+a Java class with a supertype and a field whose initializer calls is written as its supertypes first, then the calls of its methods,
+then the calls of its field initializers, so it comes back after the other sources. A source that comes back is written through the
+database as before (its count is raised in the file, not written again), and the digest does not need its old rows, because the link
+digest is a sum over rows (above). No record of a language refers to another part or to `cross` (the non-cross form has no part field),
+and every source and target is a local node below the node count, or an outside name. The nodes and fields come first in every language,
+so a node's key is known when it is read, and the keys of the targets are known when a link is.
 
 **How it is edited.** It takes the place of `stage-db-base` when a `graph.db` is there
 (`lean_index.blood` decides: when the file cannot be edited it says why on one line and runs `stage-db-base`). The part is a copy
@@ -812,8 +769,6 @@ runs, when a link has no file at either end, when more than a quarter of the fil
 column, when a removed node is still the target of a link, or when a node's key is already taken. A refusal names the reason.
 **Shared rule nodes** have the line, length and extra of their first record, in the order of the languages, as a base run gives
 them (the edit sets them again for each shared node of the plans).
-**Measurement switch** (docs/09): `GRAFEL_EDIT_STAGE=plan` stops after the first pass, `keys` after the key merge and `nodes` after the
-node and link rows; none is set in a normal run.
 
 **Shared nodes and languages that are not planned**. A language whose lean.facts and syntax.facts the record holds is not planned. When a planned language gives a shared node that a skipped one uses too, the one that comes first in the order of the languages gives the values. Only when a planned language that came first does not give it any more is the edit started again, once, with every language planned (`grafel: graph.db: every language planned: ...`). It is no reason for a whole write.
 
@@ -832,25 +787,18 @@ whole. Three rules, all in `src/db_graph.blood` (`question_check`, `old_damage`,
   in `finalize`; as a `defer ... .finalize()?` it escaped the `try` of the caller and ended the run with that error, with no word about
   the graph (found in part 6: a cut graph.db ended every index).
 
-What the checks find (`tools/damage-graph.py`, the `damage` mode of `tools/accept-edit.sh`; 29-page graph.db of multi-mini): a file cut to
-10 pages (`malformed`); a page of zeros over the link table's root (`malformed`); the file table's page over the link table's root
-(`malformed`); zeros over the node table's root (`malformed`); a header page count of 999 (`malformed`); the file table's page over the node
-table's root (`wrong # of entries in index node_file`); the node table's page over the file table's root (`NUMERIC value in file.folder`);
-100 bytes appended (`ok`: SQLite reads only its pages, the stamp differs, so it is checked and goes on). Not found by anything here: an
-old copy of the file with its old stamp, since no check reads history. The times: bench/results/sqlite-graph.md, T40c parts 6 and 6b.
-
 **The search tables.** Beside the
-search files, which only `grafel search-index` writes now (`search.idx`, `search.vec`: `grafel index --lean` does not, T40d part 2):
+search files, which only `grafel search-index` writes now (`search.vec`; `grafel index` does not write them):
 ```sql
 create virtual table word using fts5(t, content='', contentless_delete=1, columnsize=1, detail=full, tokenize='ascii');
 create table searched(file int primary key, path text, content blob, nodes blob, sig int, rows int, tokens int);
 create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- only with a word-vector pack
 ```
 - **`word`**: the rowid is the node id; the text is the words of the node after the same splitting, stop words and stemming
-  as `search.idx` (name counted 3 times), each written as many times as the search counts it, separated by spaces. The words
+  (name counted 3 times), each written as many times as the search counts it, separated by spaces. The words
   are ASCII letters and digits, so the tokenizer cuts nowhere else, and no `tokenchars` is needed. `detail=full` is needed:
-  with `column` or `none` the instances are not there, and `gp_rank` scores every row 0 (measured; the sizes are in
-  bench/results/search.md). Every searched node has a row, also one with no words. `optimize` runs once, after a whole write only.
+  with `column` or `none` the instances are not there, and `gp_rank` scores every row 0. Every searched node has a row,
+  also one with no words. `optimize` runs once, after a whole write only.
 - **Groups.** A row group is one file (its `searched` row has the file's id), or group 0: the nodes with no file of their own
   and all of `cross`'s nodes (`searched.file` 0, `path` ""). Each `searched` row has the file's path, the sha256 of its
   content as `syntax.index` has it (empty for a file with no index entry, such as a manifest), `nodes` (the node ids of the
@@ -883,25 +831,16 @@ create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- 
   `src/db_rank.c`: the `bm25()` of SQLite's FTS5 (the same term and length parts, k1 1.2, b 0.75), with the idf of
   `search_build.blood`, `ln(1 + (N - df + 0.5) / (df + 0.5))`, and no lower limit. **N and the average length are the totals
   of `searched` (the sums of `rows` and `tokens`), read when the connection registers the function**, not FTS5's own: FTS5
-  keeps the rows that `contentless_delete` removed in its averages (an edited file had 3,940 rows and 85,295 tokens against
-  2,782 and 66,799 of a fresh index; `optimize` does not change them), and its scores then differed from a fresh index's
-  (-7.10 against -6.56 for one term). The per-row length is FTS5's own (`xColumnSize`), which is right. Meaning: the same dot products as
-  `search.vec`, ties to the smaller id. The ranking against `search.idx` was measured in T40d part 1 (the list below the
-  search tables); part 2 changed N and the average length, and that comparison was not run again (see bench/results/search.md).
+  keeps the rows that `contentless_delete` removed in its averages, and its scores then differed from a fresh index's. The per-row
+  length is FTS5's own (`xColumnSize`), which is right. Meaning: the same dot products as `search.vec`, ties to the smaller id.
 - **Answers.** `grafel search` and `grafel search-batch` answer from these tables when they are there. `grafel search` prints each answer
-  from graph.db (its name as the search words have it, its kind as the lean graph has it, its file and line), not from
-  lean.graph: after an edit the ids of graph.db are kept and have gaps, so they are not the lean graph's numbers (before this
-  change, a removed file made `grafel search` print other entities). `grafel search-batch` prints numbers: a node's id less one (a `cross`
-  node: after the languages' count), as `search.idx` numbers them. Those are the lean graph's numbers for a graph made from
-  nothing, and not after an edit: read them with that in mind.
+  from graph.db (its name as the search words have it, its kind as the graph has it, its file and line). `grafel search-batch`
+  prints numbers: a node's id less one (a `cross` node: after the languages' count). Those are a fresh graph's numbers, and
+  not after an edit: read them with that in mind.
 - **The finish.** `stage-db-finish` checks the whole file (`PRAGMA quick_check`, on a new connection) before the
-  rename, as before. Measured on the 480-service graph (63 MB): the whole check 0.33 s of processor time (0.49 s in the sqlite3
-  command), the search tables' checks 0.01 s each (`word_data`, `word_idx`, `word_docsize`, `searched`), the FTS5 `integrity-check`
-  of `word` 0.27 s. The whole check is the only one that finds the page accounting of the file (a page that no table uses, one
-  that two use, a freelist that does not match: "Page 3: never used" was found this way in T40a), and the per-table checks do not
-  see it; the FTS5 check sees the index structure but not the rows. So it stays whole, and it is most of an edit's finish: a
-  per-table check after an edit would cut it to what the edit wrote, at the cost of that page accounting.
-- `GRAFEL_SEARCH_FILES=1` answers from `search.idx` and `search.vec` instead (for the comparison; they exist only after
+  rename. The whole check is the only one that finds the page accounting of the file; the per-table checks do not see it,
+  and the FTS5 check sees the index structure but not the rows. So it stays whole.
+- `GRAFEL_SEARCH_FILES=1` answers from `search.vec` instead (for the comparison; it exists only after
   `grafel search-index`). The blind file of the question sets is the hidden argument above, not an environment variable.
 - The `graph.db` record also names the search format and the word-vector pack (`GRAFEL_VECTORS`), so that another pack or
   another format makes another `graph.db`.
@@ -909,46 +848,37 @@ create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- 
 **The record of graph.db** (`graph.db.record`, written after the rename, removed when the base step starts): the format
 `graph.db 3`, the languages and the word-vector pack (`grafel.facts.db_made_from`), then the stamps (size, times, inode, device) of
 `graph.db`, of each language's `lean.facts` and `syntax.facts`, and of `cross/lean.facts`, and the hash of all that. `syntax.index` is not named: it holds each source's content
-digest, so it changes with any edit, a comment too; its frame hashes are a function of `syntax.facts`, which is named. A run whose lean graph is up to date and whose record is current does no
-database step and prints `graph: up to date`, unless a source changed that no lean fact shows (a comment): then the search
+digest, so it changes with any edit, a comment too; its frame hashes are a function of `syntax.facts`, which is named. A run whose graph is up to date and whose record is current does no
+database step and prints `graph: up to date`, unless a source changed that no fact shows (a comment): then the search
 tables alone are renewed, on a copy of graph.db, and it prints `graph: search tables renewed`. The test is the content hashes
 of each language's `syntax.index` against the `searched` rows (`grafel.search.search_stale`). Lean facts that are up to date with a missing or stale `graph.db` run the
 database steps only.
 
-**Numbering and dedupe, as `lean.graph`:** a folder or file with the same owner and name as an earlier one is that node
+**Numbering and dedupe:** a folder or file with the same owner and name as an earlier one is that node
 (its id is reused, and its later facts go to it); a shared rule node (no owner and no file) is one node for all parts;
 a link equal to an earlier one in source, kind, target and facts counts one more occurrence, and keeps the line and bound
-of the first. The rule codes are assigned in the order the parts first use them, as in `lean.graph`.
+of the first. The rule codes are assigned in the order the parts first use them.
 
 The environment variables `GRAFEL_DB_CACHE_MB` and `GRAFEL_DB_PAGE_KB` change the page cache and the page size, for the measurements
-only. The flags `--db-per-lang` and `--db` and the steps `stage-db-write`, `stage-db-open` and `stage-db-lang`, and the hidden
-command `grafel db-write`, are gone: the one process for all languages is `stage-db-base`, and the two steps
-above are the whole write. The part `graph.db.part` is also what the calls ask.
+only. The part `graph.db.part` is also what the calls ask.
 
 ## Readers beside one writer, and runs killed
 - **Readers.** A question opens `graph.db` read only (`Db.open_read`). The writer changes the name only at the end (the rename of
   `graph.db.part` over it, or the edit's part), so a question sees the last whole state or the new one, never a mixture. A file
   that a reader has open keeps its state until the reader closes it. The hidden question `grafel db-probe callers <dir> <name> [lang]`
-  (not in the usage) asks graph.db through `grafel.ask`: the `path:line` of each caller of the nodes named `<name>`, sorted; it
-  refuses a damaged file as `grafel search` does. Measured with `tools/accept-many.sh readers`: 5 readers and 20 edits in place, 2,036
-  reads of each of `grafel search` and `grafel db-probe callers`, none failed, every answer was the answer of a state in the window of its
-  read, and every state was seen. The same test before this part: the callers question did not exist, so every read failed.
-- **A run killed at any moment** (`tools/accept-many.sh kill 0 100`: 100 runs on 14 services, half edits and half full writes
-  into an emptied folder, each run started in a process group of its own and killed with that group at a random time over its
-  length of its kind). After each: a question answers the last whole state (none, after an emptied folder), or the new one; the next
-  `grafel index` ends well; `db-check --same` against a fresh index at every tenth run and at the end; no `graph.db.part` and no other
-  file is left behind; no process of the group is left. Measured: 77 runs killed in the middle (37 edits, 40 full writes), 23
-  finished before their kill, all checks passed. The same series on the program before this part passed too.
-- **Failures name where they happened** (point 4 of T40e). A write that fails names its file when the writer has the name (the
+  asks graph.db through `grafel.ask`: the `path:line` of each caller of the nodes named `<name>`, sorted; it refuses a damaged file
+  as `grafel search` does.
+- **A run killed at any moment:** after each, a question answers the last whole state (none, after an emptied folder), or the new
+  one; the next `grafel index` ends well; no `graph.db.part` and no other file is left behind; no process of the group is left.
+- **Failures name where they happened.** A write that fails names its file when the writer has the name (the
   `publish` of the stage files does). The writes of a whole file (`write_all`) keep no name, so the message names the command: the
-  folder of `grafel index` (`grafel: <folder>: No space left on device`), or the stage that failed (`grafel: java: File too large`). The old state
-  stays in each case (the byte-for-byte `graph.db` and the answer were checked for a file size limit, a read-only folder, and a full
-  disk image); the exit code is 1.
+  folder of `grafel index` (`grafel: <folder>: No space left on device`), or the stage that failed (`grafel: java: File too large`).
+  The old state stays; the exit code is 1.
 
 ## Questions from graph.db
-`grafel index --lean` does not build `lean.graph`; a folder that has one from before loses it at the next run. Every question of
-the lean form reads `graph.db`, read only, in one transaction per question (`grafel serve` opens it for each request, so a file
-that a later index replaced is read by the next one). `grafel index <lang>` (the old form) removes `graph.db` and its record.
+Every question of the graph reads `graph.db`, read only, in one transaction per question (`grafel serve` opens it for each
+request, so a file that a later index replaced is read by the next one). `grafel index <lang>` (the old form) removes `graph.db`
+and its record.
 
 | Question | Read by |
 |---|---|
@@ -960,26 +890,24 @@ that a later index replaced is read by the next one). `grafel index <lang>` (the
 
 **Order.** Entity numbers in memory are places: the path of the node's file, then `node.ord`; nodes with no file last, by
 kind, name and id. Answers are listed in that order, and every tie an algorithm broke by number or identity is broken by it.
-Numbers that are printed (cycles, flows, `communities-in --members`, `search-batch`) are those `lean.graph` gave: a language
+Numbers that are printed (cycles, flows, `communities-in --members`, `search-batch`) are those the graph gives: a language
 node's id less one, a `cross` node's after the largest language id. They are a fresh index's numbers, not stable after edits.
 **Main chain of a flow** (graph.db only): the longest path of its tree, as the tree is built with its limits and its rule
 for cycles; among equally long ones the first by path, then place. So whether a flow is listed does not depend on the order
-of the children. The old form keeps grafel's rule (the child that leads to an endpoint's handler, else the first child).
-The limits (200 entries, 300 flows, 4 branches, 50 nodes) still cut by order: entries of equal score are taken in place order.
+of the children. The limits (200 entries, 300 flows, 4 branches, 50 nodes) still cut by order: entries of equal score are taken in place order.
 
-**After a run** that wrote graph.db's graph, `grafel index --lean` prints `graph: N nodes, F fields, L links, I between nodes,
+**After a run** that wrote graph.db's graph, `grafel index` prints `graph: N nodes, F fields, L links, I between nodes,
 X facts beside`: the rows of `node`, `field`, `link`, the links with a node as target, and `fact`.
 
 ## Same bytes, and what an edit runs
-- **Publish.** A file of `grafel index --lean` that a record or a later step reads is written to `<name>.tmp` and put in place by
+- **Publish.** A file of `grafel index` that a record or a later step reads is written to `<name>.tmp` and put in place by
   `grafel.facts.publish` (`write_publish` writes and publishes): when the file already has the same bytes, the `.tmp` is removed and
   the file keeps its old stamp, so the records that name it still hold; otherwise the `.tmp` is renamed over it. The bytes are
   compared by size first and then in pieces of one megabyte, so neither file is held whole. The files that use it:
   `<lang>/syntax.facts`, `<lang>/syntax.index`, `<lang>/syntax.extra` and `<lang>/extra.inputs` (TypeScript with CDK),
   `<lang>/lean.facts` (Java, Go, and the others through `convert`), `<lang>/src.path` (Go), `cross/cdk/*`, `cross/<lang>/*` and
-  `cross/lean.facts`, `cross/open.txt`, `cross/inputs`. Not used for `lean.graph`, the twelve graph files, `graph.stamp` and
-  `names.sfx` (they are built again when the graph's inputs changed), `graph.db` (its own edit) and `search.idx`/`search.vec`
-  (their records follow).
+  `cross/lean.facts`, `cross/open.txt`, `cross/inputs`. Not used for the twelve graph files (they are built again when the
+  graph's inputs changed), `graph.db` (its own edit) and `search.vec` (their records follow).
 - **Units and their records.** A unit that runs when its inputs are the same wastes time, so each one has a record whose identity
   names its inputs (a list that changes gives another record, not a shifted one), and when the record holds the unit is kept and
   says again what it said (`said` file): `<lang>/resolve.record` (linking; inputs `syntax.facts`, `syntax.extra`, the rule
@@ -987,21 +915,19 @@ X facts beside`: the rows of `node`, `field`, `link`, the links with a node as t
   `links.facts`, `resolve.said`); `cross/cdk/unit.record` (inputs as above, plus the files of `cross/cdk/inputs`; output
   `entities.facts`, `links.facts`, `inputs`, `said.txt`); `cross/<lang>/unit.record` (calls: own `syntax.facts` and
   `lean.facts`, `cross/cdk/entities.facts` and `links.facts`); `cross/join.record` (the units' outputs, every `<lang>/lean.facts`).
-- **Search.** The search reads the sources (`search.idx` through `source_at`, and the words of graph.db's search tables), so both
-  depend on each language's `syntax.index`. `search.db.record` names graph.db and those files for the search tables of graph.db;
-  `all.record` names them for `search.idx`. When the graph is up to date and only these changed, `stage-db-part` makes
+- **Search.** The search reads the sources (the words of graph.db's search tables), so it depends on each language's `syntax.index`.
+  `search.db.record` names graph.db and those files for the search tables of graph.db; `all.record` names them for `search.vec`.
+  When the graph is up to date and only these changed, `stage-db-part` makes
   `graph.db.part` as a copy and `stage-db-search` and `stage-db-finish` run; then `graph.db.record` is written again.
 - **Edit planning.** The edit of graph.db plans only the languages whose `lean.facts` is unchanged according to the record
   of graph.db (the same stamp, and both times older than that record by 2 s); the others keep their rows and their part.
   A shared rule node that a changed language would give a new line, length or extra, and that an unchanged language also
   links to, makes the edit refuse (the whole graph.db is written). A shared node that no changed plan gives but an unchanged
   language links to is kept.
-- **Algorithms.** `grafel index --lean` no longer runs them and writes no `communities.txt`, `flows.txt`, `cycles.txt` or
+- **Algorithms.** `grafel index` no longer runs them and writes no `communities.txt`, `flows.txt`, `cycles.txt` or
   `modules.txt`. `grafel flows`, `grafel cycles` and `grafel modules` compute from `graph.db` when asked; `grafel algo` and `grafel partition` read
   only the old graph files. `grafel communities`, `community`, `important` and `flow` make the analysis when `analysis.*` is missing or does not match
-  the graph, and keep it. They need the old graph files (`entities.dat` and the rest), so on a lean folder they answer with a
+  the graph, and keep it. They need the old graph files (`entities.dat` and the rest), so on a folder with `graph.db` they answer with a
   message that says so.
-- **What is still not the same bytes.** A comment in a file that has a calls tree (a repository with AWS gates) changes the
-  `Z` row of that file, which holds the file's length in bytes. So `syntax.facts` changes, and linking, that language's calls, the
-  database edit and the build run. A repository without such trees: a comment runs the facts stage and the search steps only.
+
 
