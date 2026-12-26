@@ -14,7 +14,7 @@
   work export               writes docs/plan/backlog/<epic>.md
   work mcp                  the same over stdio, for the coordinator. Agents reach a smaller one while `run` and `go` work.
 """
-import contextlib, datetime, hashlib, http.server, json, os, re, shlex, sqlite3, subprocess, sys, threading, time
+import contextlib, datetime, hashlib, http.server, json, os, re, shlex, shutil, sqlite3, subprocess, sys, threading, time
 
 HOME = os.environ.get("GRAFEL_DEV", os.path.expanduser("~/.grafel-dev"))
 SCHEMA = """
@@ -310,6 +310,14 @@ def run(key, lane):
     return result, note
 
 
+def tight():
+    """True when this machine has no room for one more agent: under 30% of the memory free, or more work than processors."""
+    if os.getloadavg()[0] > (os.cpu_count() or 4): return True
+    p = subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True) if shutil.which("memory_pressure") else None
+    m = re.search(r"(\d+)%", p.stdout) if p else None
+    return bool(m) and int(m[1]) < 30
+
+
 def go(most=10**9):
     """Keeps every lane at its number of tasks side by side. A lane that gives no answer three times in a row rests."""
     cf = config(); started, busy, silent, lock = 0, {l: 0 for l in cf["lanes"]}, {l: 0 for l in cf["lanes"]}, threading.Lock(); threads = []
@@ -319,13 +327,16 @@ def go(most=10**9):
         with lock: busy[l] -= 1; silent[l] = silent[l] + 1 if r == "no answer" else 0
         print(f"{k} {l}: {r}. {note[:160]}".replace("\n", " "), flush=True)
     while True:
+        cf["lanes"].update(config()["lanes"])   # a limit that is changed counts at once, without a new start
         with db() as c: F = free(c)
         with lock:
-            room = [l for l, L in cf["lanes"].items() if busy[l] < L["side_by_side"] and silent[l] < 3]
+            room = [l for l, L in cf["lanes"].items() if busy.setdefault(l, 0) < L["side_by_side"] and silent.setdefault(l, 0) < 3]
             taken = {t.name for t in threads if t.is_alive()}
         F = [i for i in F if i["key"] not in taken]
         # The lane with the most room first; a task that names a lane waits for that one only.
         fit = next(((l, i["key"]) for l in sorted(room, key=lambda l: busy[l] - cf["lanes"][l]["side_by_side"]) for i in F if i["data"].get("lane") in (None, l)), None)
+        if started < most and fit and not cf["lanes"][fit[0]].get("host") and busy[fit[0]] and tight():
+            time.sleep(20); continue
         if started < most and fit:
             with lock: busy[fit[0]] += 1
             t = threading.Thread(target=one, args=(fit[1], fit[0]), name=fit[1]); threads.append(t); t.start(); started += 1; continue

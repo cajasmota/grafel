@@ -46,9 +46,25 @@ Not by asking agents to. They cannot go around it:
 | Edge cases | at most 5, each with its answer. An open question means: not ready |
 | Proof | one command, under a minute |
 | Test | the example it adds or extends; "none" with a reason |
-| Limits | builds, tool calls, minutes (10 as a rule) |
+| Limits | minutes: three times what such a task took so far (see Sizes) |
 | Depends on | other tasks |
 | Model | DeepSeek; other with a reason |
+
+### Sizes
+From the first 104 runs (2026-12-26). Looked at again at the end of each milestone, with `work status`.
+
+| | DeepSeek | Haiku |
+|---|---|---|
+| A run that passed | 9.6 minutes on average, 28 at most | 3.1 minutes on average, 5 at most |
+| Runs for a finished task | 1.5 | 1.0 |
+| Runs that failed, without wrong tickets | 27 of 89 | 5 of 11 |
+
+- **Aim at 10 minutes.** What looks like more than 20 is split before it goes out, along files, so that the parts can run at the same time.
+- **Haiku gets** what is one table, one example, one document or one small function, with the form settled in the ticket. Of the first 11 runs that worked in 6.
+- **A task owns its files.** Two tasks that change the same file wait for each other; a new framework gets its own table and its own example.
+- **The coordinator tries the proof before the ticket goes out:** it must fail now, for the right reason. Four runs were lost to wrong tickets.
+- **The proof says what must be gone,** not only what must be there: twice old code was moved and not removed, and the proof passed.
+- **At least as many tasks are ready as can run at the same time,** and that from different parts of the program.
 
 An epic holds what its tasks share: background, map of the files, words, rules, one finished task as a pattern. A bug has in addition: what came, what should come. A **measuring** task has: commit, machine, repositories, the table to fill.
 
@@ -67,7 +83,7 @@ The owner's port of Doom to Blood (December 2026, 172 commits in two days) worke
 
 The tool records model, minutes, tokens, tries and result of every task. After 30 tasks we look which model is worth it, by numbers.
 
-**Machines.** Tasks run on the second Mac (M5 Pro, 18 cores, 64 GB) over SSH, so the owner's Mac stays free. Code goes there and back by git. About 70% of the tasks go there, 30% to Haiku on the main Mac. It starts with 6 at a time there and 2 here; more when memory and limits allow. Blood is installed there (0.0.20 and 0.0.21; the POC uses 0.0.23, which can stand beside them); Go is not. Measurements always run on the main Mac, alone, to stay comparable; the private repositories stay there.
+**Machines.** Tasks run on the second Mac (M5 Pro, 18 cores, 64 GB) over SSH, so the owner's Mac stays free. Code goes there and back by git. About 70% of the tasks go there, 30% to Haiku on the main Mac. 12 at a time there since 2026-12-26 (6 used a tenth of its processors and memory), 2 here, where the owner works. Next limit: the price allowance, 20% of a month in 5 hours. Blood is installed there (0.0.20 and 0.0.21; the POC uses 0.0.23, which can stand beside them); Go is not. Measurements always run on the main Mac, alone, to stay comparable; the private repositories stay there.
 
 ## Branch
 `rewrite` on GitHub, from `main`, its first commit removes the old code; `main` keeps it and stays the released version. Private data is checked before each push. Tests on Linux, macOS and Windows run on pushes of the coordinator, not of every task.
@@ -98,9 +114,12 @@ Only the next one is split into tasks. The others are a list of epics.
 5 to 8 are rough on purpose. Each is planned when the one before it ends.
 
 ## The end of a milestone
+0. **Every milestone has optimization tasks,** made from what its measures show: the slowest and the largest steps first. The proof is `tools/measure/step.py STEP`: the same results, and less time or memory than before. No number is set as a target. When nothing better is found, that is the result, and it is written down.
+0. **Every epic, language and framework ends with a test task,** before the next one of its kind starts: which rules does no example reach, which examples say the same twice, what is slow; tests are merged or removed, forms from a real project are added, and docs/plan/lessons.md gets what the next one must do differently. The complete check may not get slower by it.
 1. **Its last story is always measuring;** without it a milestone cannot be closed. The measures of docs/27-baseline.md (first index, memory at its peak and over time, edits, questions, accuracy, the 20 questions), and of the work itself: size of the code, time of build and tests, number of tests, tokens for each task, share of failed tasks.
 2. They go into the backlog's table `measure` (commit, machine, repository, value), so growth can be seen over all milestones, next to today's grafel.
 3. What got worse gets a reason or a task.
 4. Old tests, dead code, branches and worktrees are removed.
 5. If the language is Blood: a new version is tried in a copy; it is taken when all examples and the big repositories give the same result.
-6. The next milestone is planned with what was learned. The owner says go.
+6. **Each optimization and each surprise gets an entry in docs/plan/lessons.md:** what was seen, why, what it brought, what follows from it.
+7. The next milestone is planned with what was learned. The owner says go.
