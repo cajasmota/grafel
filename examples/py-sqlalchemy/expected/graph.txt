@@ -24,11 +24,14 @@ function read_flask_query  app/service.py:10
 function read_get  app/service.py:32
 function read_query  app/service.py:6
 function read_scalars  app/service.py:27
+function read_select_ghost  app/service.py:84
 function read_session_query  app/service.py:14
 function read_two  app/service.py:36
 function write_add_all  app/service.py:45
 function write_created  app/service.py:40
+function write_delete_ghost  app/service.py:76
 function write_delete_statement  app/service.py:67
+function write_delete_unknown  app/service.py:80
 function write_from_get  app/service.py:50
 function write_insert  app/service.py:59
 function write_merge  app/service.py:55
@@ -57,6 +60,9 @@ read_query -READS-> article  :7
 read_scalars -CALLS-> outside ext:sqlalchemy.orm.Session.scalars  :29
 read_scalars -CALLS-> outside ext:sqlmodel.select.select  :28
 read_scalars -READS-> item  :28
+read_select_ghost -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :85
+read_select_ghost -CALLS-> outside ext:sqlmodel.Select.first  :85
+read_select_ghost -CALLS-> outside ext:sqlmodel.select.select  :85
 read_session_query -CALLS-> outside ext:sqlalchemy.orm.Query.all  :15
 read_session_query -CALLS-> outside ext:sqlalchemy.orm.Session.query  :15
 read_session_query -READS-> user  :15
@@ -83,9 +89,13 @@ write_add_all -WRITES-> item  :47
 write_created -CALLS-> outside ext:sqlalchemy.orm.Session.add  :42
 write_created -CREATES-> User  :41
 write_created -WRITES-> user  :42
+write_delete_ghost -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :77
+write_delete_ghost -CALLS-> outside ext:sqlmodel.delete.delete  :77
 write_delete_statement -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :69
 write_delete_statement -CALLS-> outside ext:sqlmodel.delete.delete  :68
 write_delete_statement -WRITES-> item  :68
+write_delete_unknown -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :81
+write_delete_unknown -CALLS-> outside ext:sqlmodel.delete.delete  :81
 write_from_get -CALLS-> outside ext:sqlalchemy.orm.Session.delete  :52
 write_from_get -CALLS-> outside ext:sqlalchemy.orm.Session.get  :51
 write_from_get -READS-> user  :51

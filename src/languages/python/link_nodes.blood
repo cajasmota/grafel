@@ -2455,7 +2455,7 @@ fn orm_models_of_type(orm: OrmData, t: grafel.types.Typ, mut out: Vec<u32>) {
         if !out.contains(t.p) { out.push(t.p) }
     }
     for i in 0..t.a.len() {
-        orm_models_of_type(orm.clone(), t.a[i].clone(), mut out)
+        orm_models_of_type(orm, t.a[i].clone(), mut out)
     }
 }
 
@@ -2489,7 +2489,7 @@ priv fn call_args(e: [u8], p: grafel.wire.Parts) -> Vec<Vec<u8>> fails { grafel.
 
 priv fn orm_link_typ(mut o: LOut, orm: OrmData, t: grafel.types.Typ, name: str, from: u32, line: u32) -> bool {
     let mods: Vec<u32> = []
-    orm_models_of_type(orm.clone(), t.clone(), mut mods)
+    orm_models_of_type(orm, t.clone(), mut mods)
     let any = mods.len() > 0
     for i in 0..mods.len() {
         let m = mods[i]
@@ -2539,33 +2539,33 @@ priv fn orm_call_links(mut r: R, orm: OrmData, x: grafel.wire.Row, e: [u8], from
             let cfg = orm.cfgs[ci].clone()
             if is_manager_type(mut r, rt.clone(), cfg.manager_base.clone())? || is_manager_type(mut r, rt.clone(), cfg.queryset_base.clone())? {
                 let recv_mods: Vec<u32> = []
-                orm_models_of_type(orm.clone(), rt.clone(), mut recv_mods)
+                orm_models_of_type(orm, rt.clone(), mut recv_mods)
                 if recv_mods.len() > 0 {
-                    let _ = orm_link_typ(mut o, orm.clone(), rt.clone(), name.clone(), from, x.l)
+                    let _ = orm_link_typ(mut o, orm, rt.clone(), name.clone(), from, x.l)
                     return
                 }
-                let name_write = orm_is_write(cfg.clone(), name.clone())
                 let args = call_args(e, p)?
                 let found = false
+                let write_arg = false
                 for ai in 0..args.len() {
                     let at = infer(mut r, args[ai].clone(), x.s)?
-                    if orm_link_typ(mut o, orm.clone(), at, name.clone(), from, x.l) { found = true }
+                    if orm_link_typ(mut o, orm, at.clone(), name.clone(), from, x.l) { found = true } else if orm_type_is_write(cfg.clone(), at) { write_arg = true }
                 }
-                if name_write && !found { st.unresolved += 1 }
+                if (orm_is_write(cfg.clone(), name.clone()) || write_arg) && !found { st.unresolved += 1 }
                 return
             }
         }
     }
     let res = infer(mut r, e, x.s)?
-    if orm_wrapper_known(orm.clone(), res.clone()) {
+    if orm_wrapper_known(orm, res.clone()) {
         let mods: Vec<u32> = []
-        orm_models_of_type(orm.clone(), res.clone(), mut mods)
+        orm_models_of_type(orm, res.clone(), mut mods)
         if mods.len() > 0 {
-            let _ = orm_link_typ(mut o, orm.clone(), res.clone(), name.clone(), from, x.l)
+            let _ = orm_link_typ(mut o, orm, res.clone(), name.clone(), from, x.l)
             let args = call_args(e, p)?
             for ai in 0..args.len() {
                 let at = infer(mut r, args[ai].clone(), x.s)?
-                let _ = orm_link_typ(mut o, orm.clone(), at, name.clone(), from, x.l)
+                let _ = orm_link_typ(mut o, orm, at, name.clone(), from, x.l)
             }
         }
     }
@@ -2632,7 +2632,7 @@ priv fn orm_view_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: LOut) fa
     for k in 0..r.p.files[fi.to_u64()].types.len() {
         let t = r.p.files[fi.to_u64()].types[k]
         if r.p.types[t.to_u64()].kind == "module" { continue }
-        if orm_class_model(mut r, t, orm.clone())? is .Some(x) {
+        if orm_class_model(mut r, t, orm)? is .Some(x) {
             let mt = x.0
             let cfg = orm.cfgs[x.1.to_u64()].clone()
             if orm.models.get_view(mt) is .Some(mi) {

@@ -71,3 +71,15 @@ def write_delete_statement(session: Session):
 
 def write_unknown(session: Session):
     session.add(Ghost())
+
+
+def write_delete_ghost(session: Session):
+    session.exec(delete(Ghost))
+
+
+def write_delete_unknown(session: Session):
+    session.exec(delete(Unknown))
+
+
+def read_select_ghost(session: Session):
+    return session.exec(select(Ghost)).first()
