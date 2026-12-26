@@ -2,7 +2,9 @@
 namespace grafel.documents
 
 struct CfnType { kind: str, name: str }
+
 struct CfnEvent { kind: str, prop: str }
+
 pub struct CfnRules { types: Map<str, CfnType>, events: Map<str, CfnEvent> }
 
 struct CfnFn { id: [u8; 16], file: str, name: str, line: u32 }
@@ -37,62 +39,6 @@ struct CfnCtx {
     param_def: Map<str, str>,
     conds: Map<str, u8>,
     exports: Map<str, CfnVal>,
-}
-
-fn cfn_children(t: Tree, n: u32) -> Vec<u32> {
-    let out: Vec<u32> = []
-    if n == NONE || n.to_u64() >= t.kind.len() { return out }
-    let c = t.first[n.to_u64()]
-    while c != NONE {
-        out.push(c)
-        c = t.next[c.to_u64()]
-    }
-    out
-}
-
-fn cfn_kind(t: Tree, n: u32) -> u8 {
-    if n == NONE || n.to_u64() >= t.kind.len() { 255 } else { t.kind[n.to_u64()] }
-}
-
-fn cfn_key_name(t: Tree, n: u32) -> str {
-    let ki = t.key[n.to_u64()]
-    if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
-}
-
-fn cfn_child_text(t: Tree, n: u32, key: str) -> str {
-    let v = get(t, n, key)
-    if v == NONE || cfn_kind(t, v) == MAP || cfn_kind(t, v) == LIST { "" } else { text(t, v) }
-}
-
-fn cfn_has_bytes(b: [u8], word: [u8]) -> bool {
-    if word.len() == 0 || word.len() > b.len() { return false }
-    let i: u64 = 0
-    while i + word.len() <= b.len() {
-        let same = true
-        for j in 0..word.len() {
-            if b[i + j] != word[j] { same = false; break }
-        }
-        if same { return true }
-        i += 1
-    }
-    false
-}
-
-fn cfn_has_key(b: [u8], word: str) -> bool {
-    let limit = if b.len() < 65536 { b.len() } else { 65536 }
-    let m = word.len()
-    let i: u64 = 0
-    while i + m <= limit {
-        let left = i == 0 || !docs_ident(b[i - 1])
-        if left && docs_word(b, i, word) {
-            let j = i + m
-            if j < limit && (b[j] == '"' || b[j] == '\'') { j += 1 }
-            while j < limit && (b[j] == ' ' || b[j] == '\t' || b[j] == '\r') { j += 1 }
-            if j < limit && b[j] == ':' { return true }
-        }
-        i += 1
-    }
-    false
 }
 
 pub fn cfn_head_key(b: [u8]) -> bool {
@@ -168,486 +114,6 @@ pub fn cfn_code_load(dir: str) -> CfnCode
         }
     }
     out
-}
-
-fn cfn_dir(path: str) -> str {
-    let i = path.len()
-    while i > 0 {
-        if path.byte(i - 1) == '/' { return path[0..i - 1].clone() }
-        i -= 1
-    }
-    ""
-}
-
-fn cfn_norm_path(p: str) -> str {
-    let out: Vec<str> = []
-    for part in p.split("/") {
-        if part == "" || part == "." { continue }
-        if part == ".." {
-            if out.len() > 0 { out.truncate(out.len() - 1) }
-            continue
-        }
-        out.push(part.clone())
-    }
-    std.text.join(out, "/")
-}
-
-fn cfn_join_rel(dir: str, rel: str) -> str {
-    let p = if rel == "" { dir.clone() } else if dir == "" { rel.clone() } else { "$dir/$rel" }
-    cfn_norm_path(p)
-}
-
-fn cfn_lower(s: str) -> str {
-    let o = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'A' && c <= 'Z' { o.push_byte(c + 32) } else { o.push_byte(c) }
-    }
-    o.into_str_lossy()
-}
-
-fn cfn_upper(s: str) -> str {
-    let o = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'a' && c <= 'z' { o.push_byte(c - 32) } else { o.push_byte(c) }
-    }
-    o.into_str_lossy()
-}
-
-fn cfn_tag(node_tag: str) -> str {
-    let tg = node_tag
-    if !tg.starts_with("!") { return "" }
-    tg[1..tg.len()].clone()
-}
-
-fn cfn_find_dot(s: str) -> Option<u64> {
-    for i in 0..s.len() {
-        if s.byte(i) == '.' { return .Some(i) }
-    }
-    .None
-}
-
-fn cfn_last_dot(s: str) -> Option<u64> {
-    let at: Option<u64> = .None
-    for i in 0..s.len() {
-        if s.byte(i) == '.' { at = .Some(i) }
-    }
-    at
-}
-
-fn cfn_canon(k: str) -> str {
-    if k.starts_with("Fn::") { return k[4..k.len()].clone() }
-    if k == "Condition" { return k.clone() }
-    k.clone()
-}
-
-fn cfn_text_val(s: str) -> CfnVal { CfnVal { text: s.clone(), res: "" } }
-fn cfn_open_val() -> CfnVal { CfnVal { text: "{}", res: "" } }
-
-fn cfn_list_parts(t: Tree, n: u32) -> Vec<u32> {
-    if n == NONE || cfn_kind(t, n) != LIST { return [] }
-    cfn_children(t, n)
-}
-
-fn cfn_eval_scalar_text(t: Tree, n: u32, ctx: CfnCtx, depth: u32) -> str {
-    if n == NONE || depth > 16 { return "{}" }
-    if cfn_kind(t, n) == MAP || cfn_kind(t, n) == LIST { return cfn_eval(t, n, ctx, depth + 1).text }
-    text(t, n)
-}
-
-fn cfn_ref(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    let name = cfn_eval_scalar_text(t, arg, ctx, depth + 1)
-    if ctx.res.contains(name.clone()) {
-        return CfnVal { text: name.clone(), res: name }
-    }
-    if ctx.param_names.contains(name.clone()) {
-        if ctx.param_def.get_cloned(name) is .Some(v) { return cfn_text_val(v) }
-        return cfn_open_val()
-    }
-    cfn_open_val()
-}
-
-fn cfn_getatt(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    let base = if cfn_kind(t, arg) == LIST {
-        let k = cfn_list_parts(t, arg)
-        if k.len() == 0 { "" } else { cfn_eval_scalar_text(t, k[0], ctx, depth + 1) }
-    } else if cfn_kind(t, arg) == 2 {
-        let s = text(t, arg)
-        if cfn_find_dot(s.clone()) is .Some(i) { s[0..i].clone() } else { s.clone() }
-    } else {
-        cfn_eval_scalar_text(t, arg, ctx, depth + 1)
-    }
-    if ctx.res.contains(base.clone()) { return CfnVal { text: base.clone(), res: base } }
-    cfn_open_val()
-}
-
-fn cfn_sub_var(t: Tree, token: str, vars: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    if vars != NONE && cfn_kind(t, vars) == MAP {
-        let exact = get(t, vars, token.clone())
-        if exact != NONE { return cfn_eval(t, exact, ctx, depth + 1) }
-        if cfn_find_dot(token.clone()) is .Some(i) {
-            let base = token[0..i].clone()
-            let v = get(t, vars, base.clone())
-            if v != NONE { return cfn_eval(t, v, ctx, depth + 1) }
-        }
-    }
-    let base = if cfn_find_dot(token.clone()) is .Some(i) { token[0..i].clone() } else { token.clone() }
-    if ctx.res.contains(base.clone()) { return CfnVal { text: base.clone(), res: base } }
-    if ctx.param_names.contains(base.clone()) {
-        if ctx.param_def.get_cloned(base) is .Some(v) { return cfn_text_val(v) }
-    }
-    cfn_open_val()
-}
-
-fn cfn_sub(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    let tmpl = ""
-    let vars: u32 = NONE
-    if cfn_kind(t, arg) == LIST {
-        let k = cfn_list_parts(t, arg)
-        if k.len() == 0 { return cfn_open_val() }
-        tmpl = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
-        if k.len() > 1 { vars = k[1] }
-    } else if cfn_kind(t, arg) == 2 || cfn_kind(t, arg) == 3 || cfn_kind(t, arg) == 4 {
-        tmpl = text(t, arg)
-    } else {
-        return cfn_open_val()
-    }
-    let out = std.bytes.Bytes.new()
-    let res = ""
-    let i: u64 = 0
-    while i < tmpl.len() {
-        if tmpl.byte(i) == '$' && i + 1 < tmpl.len() && tmpl.byte(i + 1) == '{' {
-            let j = i + 2
-            while j < tmpl.len() && tmpl.byte(j) != '}' { j += 1 }
-            if j < tmpl.len() {
-                let token = tmpl[i + 2..j].clone()
-                if token.starts_with("!") {
-                    out.push_byte('$')
-                    out.push_byte('{')
-                    out.push_str(token[1..token.len()].clone())
-                    out.push_byte('}')
-                } else {
-                    let v = cfn_sub_var(t, token.clone(), vars, ctx, depth + 1)
-                    out.push_str(v.text.clone())
-                    if res == "" && v.res != "" { res = v.res.clone() }
-                }
-                i = j + 1
-                continue
-            }
-        }
-        out.push_byte(tmpl.byte(i))
-        i += 1
-    }
-    CfnVal { text: out.into_str_lossy(), res }
-}
-
-fn cfn_split_items(t: Tree, n: u32, ctx: CfnCtx, depth: u32) -> Option<Vec<CfnVal>> {
-    if n == NONE { return .None }
-    let tg = cfn_canon(cfn_tag(tag_of(t, n)))
-    let arg = if tg == "Split" { n } else if cfn_kind(t, n) == MAP && get(t, n, "Fn::Split") != NONE { get(t, n, "Fn::Split") } else { NONE }
-    if arg == NONE { return .None }
-    let k = cfn_list_parts(t, arg)
-    if k.len() < 2 { return .None }
-    let delim = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
-    let s = cfn_eval_scalar_text(t, k[1], ctx, depth + 1)
-    let out: Vec<CfnVal> = []
-    for part in s.split(delim) { out.push(cfn_text_val(part.clone())) }
-    .Some(out)
-}
-
-fn cfn_select(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    let k = cfn_list_parts(t, arg)
-    if k.len() < 2 { return cfn_open_val() }
-    let idx_text = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
-    let mut_n: u64 = 0
-    if idx_text == "" { return cfn_open_val() }
-    for i in 0..idx_text.len() {
-        let c = idx_text.byte(i)
-        if c < '0' || c > '9' { return cfn_open_val() }
-        mut_n = mut_n * 10 + (c - '0').to_u64()
-    }
-    if cfn_split_items(t, k[1], ctx, depth + 1) is .Some(xs) {
-        if mut_n >= xs.len() { return cfn_open_val() }
-        return xs[mut_n].clone()
-    }
-    let items = cfn_list_parts(t, k[1])
-    if items.len() > 0 {
-        if mut_n >= items.len() { return cfn_open_val() }
-        return cfn_eval(t, items[mut_n], ctx, depth + 1)
-    }
-    cfn_open_val()
-}
-
-fn cfn_join(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    let k = cfn_list_parts(t, arg)
-    if k.len() < 2 { return cfn_open_val() }
-    let delim = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
-    let items = cfn_list_parts(t, k[1])
-    if items.len() == 0 { return cfn_open_val() }
-    let out = std.bytes.Bytes.new()
-    let res = ""
-    for i in 0..items.len() {
-        if i > 0 { out.push_str(delim.clone()) }
-        let v = cfn_eval(t, items[i], ctx, depth + 1)
-        out.push_str(v.text.clone())
-        if res == "" && v.res != "" { res = v.res.clone() }
-    }
-    CfnVal { text: out.into_str_lossy(), res }
-}
-
-fn cfn_import(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    let v = if cfn_kind(t, arg) != MAP && cfn_kind(t, arg) != LIST && cfn_tag(tag_of(t, arg)) == "ImportValue" {
-        cfn_text_val(text(t, arg))
-    } else {
-        cfn_eval(t, arg, ctx, depth + 1)
-    }
-    if ctx.exports.get_cloned(v.text.clone()) is .Some(x) { return x }
-    cfn_open_val()
-}
-
-fn cfn_if(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    let k = cfn_list_parts(t, arg)
-    if k.len() < 3 { return cfn_open_val() }
-    let cond = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
-    let state = ctx.conds.get_cloned(cond) ?? 0
-    if state == 1 { return cfn_eval(t, k[1], ctx, depth + 1) }
-    if state == 2 { return cfn_eval(t, k[2], ctx, depth + 1) }
-    cfn_open_val()
-}
-
-fn cfn_eval_intrinsic(t: Tree, name: str, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    if depth > 16 { return cfn_open_val() }
-    match name {
-        "Ref" => cfn_ref(t, arg, ctx, depth),
-        "GetAtt" => cfn_getatt(t, arg, ctx, depth),
-        "Sub" => cfn_sub(t, arg, ctx, depth),
-        "Join" => cfn_join(t, arg, ctx, depth),
-        "Select" => cfn_select(t, arg, ctx, depth),
-        "If" => cfn_if(t, arg, ctx, depth),
-        "ImportValue" => cfn_import(t, arg, ctx, depth),
-        "FindInMap" => cfn_open_val(),
-        "GetAZs" => cfn_open_val(),
-        "Split" => cfn_open_val(),
-        "Base64" => cfn_eval(t, arg, ctx, depth + 1),
-        "Transform" => cfn_open_val(),
-        _ => cfn_open_val(),
-    }
-}
-
-fn cfn_eval(t: Tree, node: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
-    if node == NONE || depth > 16 { return cfn_open_val() }
-    let tg = cfn_tag(tag_of(t, node))
-    if tg != "" {
-        return cfn_eval_intrinsic(t, cfn_canon(tg), node, ctx, depth + 1)
-    }
-    let k = cfn_kind(t, node)
-    if k == TEXT || k == NUMBER || k == BOOL || k == NULL {
-        return cfn_text_val(text(t, node))
-    }
-    if k == MAP {
-        for key in ["Ref", "Fn::GetAtt", "Fn::Sub", "Fn::Join", "Fn::Select", "Fn::If", "Fn::ImportValue", "Fn::FindInMap", "Fn::GetAZs", "Fn::Split"] {
-            let v = get(t, node, key)
-            if v != NONE { return cfn_eval_intrinsic(t, cfn_canon(key), v, ctx, depth + 1) }
-        }
-        return cfn_open_val()
-    }
-    cfn_open_val()
-}
-
-fn cfn_cond_eval(t: Tree, node: u32, ctx: CfnCtx, depth: u32) -> u8 {
-    if node == NONE || depth > 12 { return 0 }
-    let tg = cfn_canon(cfn_tag(tag_of(t, node)))
-    if tg == "Equals" || (cfn_kind(t, node) == MAP && get(t, node, "Fn::Equals") != NONE) {
-        let arg = if tg == "Equals" { node } else { get(t, node, "Fn::Equals") }
-        let k = cfn_list_parts(t, arg)
-        if k.len() < 2 { return 0 }
-        let a = cfn_eval(t, k[0], ctx, depth + 1)
-        let b = cfn_eval(t, k[1], ctx, depth + 1)
-        if a.text == "{}" || b.text == "{}" { return 0 }
-        if a.text == b.text { return 1 }
-        return 2
-    }
-    if tg == "And" || (cfn_kind(t, node) == MAP && get(t, node, "Fn::And") != NONE) {
-        let arg = if tg == "And" { node } else { get(t, node, "Fn::And") }
-        let k = cfn_list_parts(t, arg)
-        if k.len() == 0 { return 0 }
-        let unknown = false
-        for x in k {
-            let s = cfn_cond_eval(t, x, ctx, depth + 1)
-            if s == 2 { return 2 }
-            if s == 0 { unknown = true }
-        }
-        if unknown { return 0 }
-        return 1
-    }
-    if tg == "Or" || (cfn_kind(t, node) == MAP && get(t, node, "Fn::Or") != NONE) {
-        let arg = if tg == "Or" { node } else { get(t, node, "Fn::Or") }
-        let k = cfn_list_parts(t, arg)
-        if k.len() == 0 { return 0 }
-        let unknown = false
-        for x in k {
-            let s = cfn_cond_eval(t, x, ctx, depth + 1)
-            if s == 1 { return 1 }
-            if s == 0 { unknown = true }
-        }
-        if unknown { return 0 }
-        return 2
-    }
-    if tg == "Not" || (cfn_kind(t, node) == MAP && get(t, node, "Fn::Not") != NONE) {
-        let arg = if tg == "Not" { node } else { get(t, node, "Fn::Not") }
-        let k = cfn_list_parts(t, arg)
-        if k.len() == 0 { return 0 }
-        let s = cfn_cond_eval(t, k[0], ctx, depth + 1)
-        if s == 1 { return 2 }
-        if s == 2 { return 1 }
-        return 0
-    }
-    if tg == "Condition" || (cfn_kind(t, node) == MAP && get(t, node, "Condition") != NONE) {
-        let arg = if tg == "Condition" { node } else { get(t, node, "Condition") }
-        let name = cfn_eval_scalar_text(t, arg, ctx, depth + 1)
-        return ctx.conds.get_cloned(name) ?? 0
-    }
-    if cfn_kind(t, node) == BOOL {
-        if text(t, node) == "true" { return 1 }
-        return 2
-    }
-    0
-}
-
-fn cfn_parse_params(t: Tree, root: u32, mut ctx: CfnCtx) {
-    let p = get(t, root, "Parameters")
-    if p == NONE || cfn_kind(t, p) != MAP { return }
-    for c in cfn_children(t, p) {
-        let name = cfn_key_name(t, c)
-        if name == "" { continue }
-        ctx.param_names.insert(name.clone(), true)
-        let def = get(t, c, "Default")
-        if def != NONE && cfn_kind(t, def) != MAP && cfn_kind(t, def) != LIST {
-            ctx.param_def.insert(name, text(t, def))
-        }
-    }
-}
-
-fn cfn_graph_kind(kind: str) -> str {
-    match kind {
-        "table" | "bucket" => "SCOPE.Datastore",
-        "queue" | "topic" | "event-bus" | "stream" | "delivery-stream" => "SCOPE.MessageTopic",
-        "route" => "http_endpoint_definition",
-        _ => "SCOPE.Component",
-    }
-}
-
-fn cfn_parse_resources(t: Tree, rel: str, root: u32, rules: CfnRules, mut ctx: CfnCtx, mut unknown: Map<str, u64>) {
-    let rs = get(t, root, "Resources")
-    if rs == NONE || cfn_kind(t, rs) != MAP { return }
-    for c in cfn_children(t, rs) {
-        let logical = cfn_key_name(t, c)
-        if logical == "" || cfn_kind(t, c) != MAP { continue }
-        let typ = cfn_child_text(t, c, "Type")
-        if typ == "" { continue }
-        let .Some(spec) = rules.types.get_cloned(typ) else {
-            unknown.insert(typ.clone(), (unknown.get_cloned(typ) ?? 0) + 1)
-            continue
-        }
-        let kind = spec.kind.clone()
-        if kind == "" { continue }
-        let props = get(t, c, "Properties")
-        let pnode = if props != NONE && cfn_kind(t, props) == MAP { props } else { NONE }
-        let mut_kind = kind.clone()
-        if kind == "rule" && pnode != NONE && get(t, pnode, "ScheduleExpression") != NONE { mut_kind = "schedule" }
-        let qname = "cdk:${rel}:${logical}"
-        let gk = cfn_graph_kind(mut_kind.clone())
-        let entity = docs_entity_id(gk, logical.clone(), rel.clone(), qname.clone())
-        ctx.res.insert(logical.clone(), CfnRes {
-            logical: logical.clone(), file: rel.clone(), kind: mut_kind, name_prop: spec.name.clone(),
-            entity, qname, line: t.line[c.to_u64()], props: pnode, node: c,
-        })
-        ctx.order.push(logical)
-    }
-}
-
-fn cfn_parse_conditions(t: Tree, root: u32, mut ctx: CfnCtx) {
-    let cs = get(t, root, "Conditions")
-    if cs == NONE || cfn_kind(t, cs) != MAP { return }
-    let names: Vec<str> = []
-    for _ in 0..3 {
-        for c in cfn_children(t, cs) {
-            let name = cfn_key_name(t, c)
-            if name == "" { continue }
-            let have = ctx.conds.contains(name.clone())
-            if !have { names.push(name.clone()) }
-            let s = cfn_cond_eval(t, c, ctx, 0)
-            if s != 0 { ctx.conds.insert(name, s) }
-        }
-    }
-}
-
-fn cfn_parse_exports(t: Tree, root: u32, mut ctx: CfnCtx) {
-    let outs = get(t, root, "Outputs")
-    if outs == NONE || cfn_kind(t, outs) != MAP { return }
-    for c in cfn_children(t, outs) {
-        let exp = get(t, c, "Export")
-        if exp == NONE || cfn_kind(t, exp) != MAP { continue }
-        let nm = get(t, exp, "Name")
-        if nm == NONE { continue }
-        let name = cfn_eval(t, nm, ctx, 0).text
-        if name == "" || name == "{}" { continue }
-        let val = get(t, c, "Value")
-        if val == NONE { continue }
-        let v = cfn_eval(t, val, ctx, 0)
-        ctx.exports.insert(name, v)
-    }
-}
-
-fn cfn_prop(t: Tree, node: u32, key: str, ctx: CfnCtx) -> CfnVal {
-    if node == NONE { return cfn_open_val() }
-    let v = get(t, node, key)
-    if v == NONE { return cfn_open_val() }
-    cfn_eval(t, v, ctx, 0)
-}
-
-fn cfn_prop_node(t: Tree, node: u32, key: str) -> u32 {
-    if node == NONE { return NONE }
-    get(t, node, key)
-}
-
-fn cfn_link(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], text: str, kind: str, file: str, line: u32,
-    move extra: Vec<(str, str)>)
-{
-    let props: Vec<(str, str)> = [("bound", "cdk"), ("file", file.clone()), ("line", "${line}"), ("stages", "-"), ("when", "always")]
-    for x in extra {
-        if x.1 != "" { props.push(x.clone()) }
-    }
-    if props.len() > 1 { props.sort_by { a, b => a.0.cmp(b.0) } }
-    let body = std.bytes.Bytes.new()
-    body.push_bytes(from)
-    body.push_bytes(to)
-    docs_text(mut body, kind)
-    docs_text(mut body, text)
-    grafel.wire.put_uvarint(mut body, props.len())
-    for x in props {
-        docs_text(mut body, x.0)
-        docs_text(mut body, x.1)
-    }
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-
-fn cfn_note(handler_file: str, handler_line: u32) -> Vec<(str, str)> {
-    let v: Vec<(str, str)> = []
-    if handler_line > 0 {
-        v.push(("note", "handler=${handler_file}:${handler_line}"))
-    } else if handler_file != "" {
-        v.push(("note", "handler=${handler_file}"))
-    }
-    v
-}
-
-fn cfn_env_extra(key: str) -> Vec<(str, str)> {
-    let v: Vec<(str, str)> = []
-    if key != "" { v.push(("env", key.clone())) }
-    v
 }
 
 pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
@@ -862,6 +328,269 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
     (1, mut_ent, n_links)
 }
 
+fn cfn_children(t: Tree, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if n == NONE || n.to_u64() >= t.kind.len() { return out }
+    let c = t.first[n.to_u64()]
+    while c != NONE {
+        out.push(c)
+        c = t.next[c.to_u64()]
+    }
+    out
+}
+
+fn cfn_kind(t: Tree, n: u32) -> u8 {
+    if n == NONE || n.to_u64() >= t.kind.len() { 255 } else { t.kind[n.to_u64()] }
+}
+
+fn cfn_key_name(t: Tree, n: u32) -> str {
+    let ki = t.key[n.to_u64()]
+    if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
+}
+
+fn cfn_child_text(t: Tree, n: u32, key: str) -> str {
+    let v = get(t, n, key)
+    if v == NONE || cfn_kind(t, v) == MAP || cfn_kind(t, v) == LIST { "" } else { text(t, v) }
+}
+
+fn cfn_has_bytes(b: [u8], word: [u8]) -> bool {
+    if word.len() == 0 || word.len() > b.len() { return false }
+    let i: u64 = 0
+    while i + word.len() <= b.len() {
+        let same = true
+        for j in 0..word.len() {
+            if b[i + j] != word[j] { same = false; break }
+        }
+        if same { return true }
+        i += 1
+    }
+    false
+}
+
+fn cfn_has_key(b: [u8], word: str) -> bool {
+    let limit = if b.len() < 65536 { b.len() } else { 65536 }
+    let m = word.len()
+    let i: u64 = 0
+    while i + m <= limit {
+        let left = i == 0 || !docs_ident(b[i - 1])
+        if left && docs_word(b, i, word) {
+            let j = i + m
+            if j < limit && (b[j] == '"' || b[j] == '\'') { j += 1 }
+            while j < limit && (b[j] == ' ' || b[j] == '\t' || b[j] == '\r') { j += 1 }
+            if j < limit && b[j] == ':' { return true }
+        }
+        i += 1
+    }
+    false
+}
+
+fn cfn_dir(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        if path.byte(i - 1) == '/' { return path[0..i - 1].clone() }
+        i -= 1
+    }
+    ""
+}
+
+fn cfn_norm_path(p: str) -> str {
+    let out: Vec<str> = []
+    for part in p.split("/") {
+        if part == "" || part == "." { continue }
+        if part == ".." {
+            if out.len() > 0 { out.truncate(out.len() - 1) }
+            continue
+        }
+        out.push(part.clone())
+    }
+    std.text.join(out, "/")
+}
+
+fn cfn_join_rel(dir: str, rel: str) -> str {
+    let p = if rel == "" { dir.clone() } else if dir == "" { rel.clone() } else { "$dir/$rel" }
+    cfn_norm_path(p)
+}
+
+fn cfn_lower(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' { o.push_byte(c + 32) } else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+fn cfn_upper(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'a' && c <= 'z' { o.push_byte(c - 32) } else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+fn cfn_tag(node_tag: str) -> str {
+    let tg = node_tag
+    if !tg.starts_with("!") { return "" }
+    tg[1..tg.len()].clone()
+}
+
+fn cfn_find_dot(s: str) -> Option<u64> {
+    for i in 0..s.len() {
+        if s.byte(i) == '.' { return .Some(i) }
+    }
+    .None
+}
+
+fn cfn_last_dot(s: str) -> Option<u64> {
+    let at: Option<u64> = .None
+    for i in 0..s.len() {
+        if s.byte(i) == '.' { at = .Some(i) }
+    }
+    at
+}
+
+fn cfn_canon(k: str) -> str {
+    if k.starts_with("Fn::") { return k[4..k.len()].clone() }
+    if k == "Condition" { return k.clone() }
+    k.clone()
+}
+
+fn cfn_parse_params(t: Tree, root: u32, mut ctx: CfnCtx) {
+    let p = get(t, root, "Parameters")
+    if p == NONE || cfn_kind(t, p) != MAP { return }
+    for c in cfn_children(t, p) {
+        let name = cfn_key_name(t, c)
+        if name == "" { continue }
+        ctx.param_names.insert(name.clone(), true)
+        let def = get(t, c, "Default")
+        if def != NONE && cfn_kind(t, def) != MAP && cfn_kind(t, def) != LIST {
+            ctx.param_def.insert(name, text(t, def))
+        }
+    }
+}
+
+fn cfn_graph_kind(kind: str) -> str {
+    match kind {
+        "table" | "bucket" => "SCOPE.Datastore",
+        "queue" | "topic" | "event-bus" | "stream" | "delivery-stream" => "SCOPE.MessageTopic",
+        "route" => "http_endpoint_definition",
+        _ => "SCOPE.Component",
+    }
+}
+
+fn cfn_parse_resources(t: Tree, rel: str, root: u32, rules: CfnRules, mut ctx: CfnCtx, mut unknown: Map<str, u64>) {
+    let rs = get(t, root, "Resources")
+    if rs == NONE || cfn_kind(t, rs) != MAP { return }
+    for c in cfn_children(t, rs) {
+        let logical = cfn_key_name(t, c)
+        if logical == "" || cfn_kind(t, c) != MAP { continue }
+        let typ = cfn_child_text(t, c, "Type")
+        if typ == "" { continue }
+        let .Some(spec) = rules.types.get_cloned(typ) else {
+            unknown.insert(typ.clone(), (unknown.get_cloned(typ) ?? 0) + 1)
+            continue
+        }
+        let kind = spec.kind.clone()
+        if kind == "" { continue }
+        let props = get(t, c, "Properties")
+        let pnode = if props != NONE && cfn_kind(t, props) == MAP { props } else { NONE }
+        let mut_kind = kind.clone()
+        if kind == "rule" && pnode != NONE && get(t, pnode, "ScheduleExpression") != NONE { mut_kind = "schedule" }
+        let qname = "cdk:${rel}:${logical}"
+        let gk = cfn_graph_kind(mut_kind.clone())
+        let entity = docs_entity_id(gk, logical.clone(), rel.clone(), qname.clone())
+        ctx.res.insert(logical.clone(), CfnRes {
+            logical: logical.clone(), file: rel.clone(), kind: mut_kind, name_prop: spec.name.clone(),
+            entity, qname, line: t.line[c.to_u64()], props: pnode, node: c,
+        })
+        ctx.order.push(logical)
+    }
+}
+
+fn cfn_parse_conditions(t: Tree, root: u32, mut ctx: CfnCtx) {
+    let cs = get(t, root, "Conditions")
+    if cs == NONE || cfn_kind(t, cs) != MAP { return }
+    let names: Vec<str> = []
+    for _ in 0..3 {
+        for c in cfn_children(t, cs) {
+            let name = cfn_key_name(t, c)
+            if name == "" { continue }
+            let have = ctx.conds.contains(name.clone())
+            if !have { names.push(name.clone()) }
+            let s = cfn_cond_eval(t, c, ctx, 0)
+            if s != 0 { ctx.conds.insert(name, s) }
+        }
+    }
+}
+
+fn cfn_parse_exports(t: Tree, root: u32, mut ctx: CfnCtx) {
+    let outs = get(t, root, "Outputs")
+    if outs == NONE || cfn_kind(t, outs) != MAP { return }
+    for c in cfn_children(t, outs) {
+        let exp = get(t, c, "Export")
+        if exp == NONE || cfn_kind(t, exp) != MAP { continue }
+        let nm = get(t, exp, "Name")
+        if nm == NONE { continue }
+        let name = cfn_eval(t, nm, ctx, 0).text
+        if name == "" || name == "{}" { continue }
+        let val = get(t, c, "Value")
+        if val == NONE { continue }
+        let v = cfn_eval(t, val, ctx, 0)
+        ctx.exports.insert(name, v)
+    }
+}
+
+fn cfn_prop(t: Tree, node: u32, key: str, ctx: CfnCtx) -> CfnVal {
+    if node == NONE { return cfn_open_val() }
+    let v = get(t, node, key)
+    if v == NONE { return cfn_open_val() }
+    cfn_eval(t, v, ctx, 0)
+}
+
+fn cfn_prop_node(t: Tree, node: u32, key: str) -> u32 {
+    if node == NONE { return NONE }
+    get(t, node, key)
+}
+
+fn cfn_link(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], text: str, kind: str, file: str, line: u32,
+    move extra: Vec<(str, str)>)
+{
+    let props: Vec<(str, str)> = [("bound", "cdk"), ("file", file.clone()), ("line", "${line}"), ("stages", "-"), ("when", "always")]
+    for x in extra {
+        if x.1 != "" { props.push(x.clone()) }
+    }
+    if props.len() > 1 { props.sort_by { a, b => a.0.cmp(b.0) } }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(from)
+    body.push_bytes(to)
+    docs_text(mut body, kind)
+    docs_text(mut body, text)
+    grafel.wire.put_uvarint(mut body, props.len())
+    for x in props {
+        docs_text(mut body, x.0)
+        docs_text(mut body, x.1)
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+fn cfn_note(handler_file: str, handler_line: u32) -> Vec<(str, str)> {
+    let v: Vec<(str, str)> = []
+    if handler_line > 0 {
+        v.push(("note", "handler=${handler_file}:${handler_line}"))
+    } else if handler_file != "" {
+        v.push(("note", "handler=${handler_file}"))
+    }
+    v
+}
+
+fn cfn_env_extra(key: str) -> Vec<(str, str)> {
+    let v: Vec<(str, str)> = []
+    if key != "" { v.push(("env", key.clone())) }
+    v
+}
+
 fn cfn_at_bytes(b: [u8], at: u64, word: [u8]) -> bool {
     if at + word.len() > b.len() { return false }
     for i in 0..word.len() { if b[at + i] != word[i] { return false } }
@@ -920,146 +649,4 @@ fn cfn_bucket_notes(t: Tree, rel: str, bucket: [u8; 16], nc: u32, ctx: CfnCtx, m
         }
     }
     n
-}
-
-struct CfnTarget { id: [u8; 16], text: str, file: str, line: u32 }
-
-fn cfn_resolve_code(rel: str, handler: str, code_uri: str, runtime: str, code: CfnCode) -> CfnTarget {
-    let dir = cfn_join_rel(cfn_dir(rel.clone()), code_uri.clone())
-    let rt = cfn_lower(runtime.clone())
-    if rt.starts_with("python") {
-        return cfn_py_target(dir, handler, code)
-    }
-    if rt.starts_with("node") {
-        return cfn_ts_target(dir, handler, code)
-    }
-    if rt.starts_with("go") || rt.starts_with("provided") {
-        if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: dir.clone(), line: 0 } }
-        return CfnTarget { id: [0u8;16], text: "?${dir}", file: dir.clone(), line: 0 }
-    }
-    if rt.starts_with("java") {
-        return cfn_java_target(handler, code)
-    }
-    // Unknown runtime: try Python, then TypeScript/JS, then Go main.
-    let p = cfn_py_target(dir.clone(), handler.clone(), code)
-    if p.id != [0u8;16] { return p }
-    let ts = cfn_ts_target(dir.clone(), handler.clone(), code)
-    if ts.id != [0u8;16] { return ts }
-    if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: dir.clone(), line: 0 } }
-    CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 }
-}
-
-fn cfn_py_target(dir: str, handler: str, code: CfnCode) -> CfnTarget {
-    let cut = cfn_last_dot(handler.clone())
-    if cut is .None { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
-    let .Some(i) = cut else { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
-    let modname = handler[0..i].clone()
-    let name = handler[i+1..handler.len()].clone()
-    let base = if modname.contains("/") { "${dir}/${modname}" } else if modname.contains(".") { "${dir}/${modname.replace(".", "/")}" } else if dir == "" { modname.clone() } else { "${dir}/${modname}" }
-    let file = "${base}.py"
-    if code.ops.get_cloned("${file}#${name}") is .Some(id) {
-        let line = cfn_func_line(code, file.clone(), name)
-        return CfnTarget { id, text: "", file, line }
-    }
-    if code.files.get_cloned(file.clone()) is .Some(id) { return CfnTarget { id, text: "", file, line: 0 } }
-    CfnTarget { id: [0u8;16], text: "?${file}#${name}", file, line: 0 }
-}
-
-fn cfn_ts_target(dir: str, handler: str, code: CfnCode) -> CfnTarget {
-    let cut = cfn_last_dot(handler.clone())
-    if cut is .None { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
-    let .Some(i) = cut else { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
-    let modname = handler[0..i].clone()
-    let name = handler[i+1..handler.len()].clone()
-    let base = if dir == "" { modname.clone() } else { "${dir}/${modname}" }
-    for ext in ["ts", "tsx", "js", "mjs"] {
-        let file = "${base}.${ext}"
-        if code.ops.get_cloned("${file}#${name}") is .Some(id) {
-            let line = cfn_func_line(code, file.clone(), name)
-            return CfnTarget { id, text: "", file, line }
-        }
-    }
-    for ext in ["ts", "tsx", "js", "mjs"] {
-        let file = "${base}.${ext}"
-        if code.files.get_cloned(file.clone()) is .Some(id) { return CfnTarget { id, text: "", file, line: 0 } }
-    }
-    CfnTarget { id: [0u8;16], text: "?${base}#${name}", file: base, line: 0 }
-}
-
-fn cfn_java_target(handler: str, code: CfnCode) -> CfnTarget {
-    let parts: Vec<str> = []
-    for p in handler.split("::") { parts.push(p.clone()) }
-    let cls = if parts.len() > 0 { parts[0].clone() } else { "" }
-    let method = if parts.len() > 1 { parts[1].clone() } else { "handleRequest" }
-    let want = cls.replace(".", "/")
-    for f in code.funcs {
-        if f.name != method { continue }
-        if f.file == "${want}.java" || f.file.ends_with("/${want}.java") {
-            return CfnTarget { id: f.id, text: "", file: f.file.clone(), line: f.line }
-        }
-    }
-    CfnTarget { id: [0u8;16], text: "?${want}.java#${method}", file: "${want}.java", line: 0 }
-}
-
-fn cfn_func_line(code: CfnCode, file: str, name: str) -> u32 {
-    for f in code.funcs {
-        if f.file == file && f.name == name { return f.line }
-    }
-    0
-}
-
-fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, ep: u32, ec: u32,
-    ctx: CfnCtx, code_id: [u8; 16], mut ents: std.bytes.Bytes, mut links: std.bytes.Bytes, mut seen_ent: Map<str, bool>,
-    mut unknown: Map<str, u64>, mut n_links: u64)
-{
-    if espec.kind == "endpoint" {
-        let path = cfn_prop(t, ep, "Path", ctx).text
-        let method = cfn_prop(t, ep, "Method", ctx).text
-        let raw = if path == "" || path == "{}" { "/" } else if !path.starts_with("/") { "/${path}" } else { path.clone() }
-        let m = if method == "" || method == "{}" { "ANY" } else { cfn_upper(method.clone()) }
-        let path_norm = oa_norm_path(raw)
-        let en = "http:${m}:${path_norm}"
-        let eq = "cdk:${rel}:${en}"
-        let eid = docs_entity_id("http_endpoint_definition", en.clone(), rel.clone(), eq.clone())
-        let props: Vec<(str, str)> = [("app", rel.clone()), ("origin", "created"), ("when", "always"), ("stages", "-"), ("app_stages", "?"), ("path", en.clone())]
-        let key = docs_hex(eid)
-        if !seen_ent.contains(key.clone()) {
-            seen_ent.insert(key, true)
-            docs_put_entity(mut ents, "http_endpoint_definition", en.clone(), rel.clone(), eq, "route", t.line[ec.to_u64()], move props)
-        }
-        if code_id != [0u8;16] {
-            let ex: Vec<(str, str)> = []
-            cfn_link(mut links, code_id, eid, "", "IMPLEMENTS", rel.clone(), t.line[ec.to_u64()], move ex)
-            n_links += 1
-        }
-        return
-    }
-    if espec.kind == "trigger" {
-        let prop = espec.prop.clone()
-        let field = get(t, ep, prop.clone())
-        if field == NONE { return }
-        let v = cfn_eval(t, field, ctx, 0)
-        if v.res == "" || !ctx.res.contains(v.res.clone()) { return }
-        let src = ctx.res.get_cloned(v.res.clone()) ?? fnres.clone()
-        let ex: Vec<(str, str)> = []
-        cfn_link(mut links, src.entity, fnres.entity, "", "TRIGGERS", rel.clone(), t.line[field.to_u64()], move ex)
-        n_links += 1
-        return
-    }
-    if espec.kind == "schedule" || espec.kind == "rule" {
-        let kind = espec.kind.clone()
-        let path = "${fnres.logical}/${ename}"
-        let qname = "cdk:${rel}:${path}"
-        let gk = cfn_graph_kind(kind.clone())
-        let id = docs_entity_id(gk, ename.clone(), rel.clone(), qname.clone())
-        let props: Vec<(str, str)> = [("app", rel.clone()), ("origin", "created"), ("when", "always"), ("stages", "-"), ("app_stages", "?"), ("path", path.clone())]
-        let key = docs_hex(id)
-        if !seen_ent.contains(key.clone()) {
-            seen_ent.insert(key, true)
-            docs_put_entity(mut ents, gk, ename.clone(), rel.clone(), qname, kind.clone(), t.line[ec.to_u64()], move props)
-        }
-        let ex: Vec<(str, str)> = []
-        cfn_link(mut links, id, fnres.entity, "", "TRIGGERS", rel.clone(), t.line[ec.to_u64()], move ex)
-        n_links += 1
-    }
 }

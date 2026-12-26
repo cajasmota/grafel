@@ -1,0 +1,144 @@
+/// CloudFormation code targets and SAM event links.
+namespace grafel.documents
+
+struct CfnTarget { id: [u8; 16], text: str, file: str, line: u32 }
+
+fn cfn_resolve_code(rel: str, handler: str, code_uri: str, runtime: str, code: CfnCode) -> CfnTarget {
+    let dir = cfn_join_rel(cfn_dir(rel.clone()), code_uri.clone())
+    let rt = cfn_lower(runtime.clone())
+    if rt.starts_with("python") {
+        return cfn_py_target(dir, handler, code)
+    }
+    if rt.starts_with("node") {
+        return cfn_ts_target(dir, handler, code)
+    }
+    if rt.starts_with("go") || rt.starts_with("provided") {
+        if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: dir.clone(), line: 0 } }
+        return CfnTarget { id: [0u8;16], text: "?${dir}", file: dir.clone(), line: 0 }
+    }
+    if rt.starts_with("java") {
+        return cfn_java_target(handler, code)
+    }
+    // Unknown runtime: try Python, then TypeScript/JS, then Go main.
+    let p = cfn_py_target(dir.clone(), handler.clone(), code)
+    if p.id != [0u8;16] { return p }
+    let ts = cfn_ts_target(dir.clone(), handler.clone(), code)
+    if ts.id != [0u8;16] { return ts }
+    if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: dir.clone(), line: 0 } }
+    CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 }
+}
+
+fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, ep: u32, ec: u32,
+    ctx: CfnCtx, code_id: [u8; 16], mut ents: std.bytes.Bytes, mut links: std.bytes.Bytes, mut seen_ent: Map<str, bool>,
+    mut unknown: Map<str, u64>, mut n_links: u64)
+{
+    if espec.kind == "endpoint" {
+        let path = cfn_prop(t, ep, "Path", ctx).text
+        let method = cfn_prop(t, ep, "Method", ctx).text
+        let raw = if path == "" || path == "{}" { "/" } else if !path.starts_with("/") { "/${path}" } else { path.clone() }
+        let m = if method == "" || method == "{}" { "ANY" } else { cfn_upper(method.clone()) }
+        let path_norm = oa_norm_path(raw)
+        let en = "http:${m}:${path_norm}"
+        let eq = "cdk:${rel}:${en}"
+        let eid = docs_entity_id("http_endpoint_definition", en.clone(), rel.clone(), eq.clone())
+        let props: Vec<(str, str)> = [("app", rel.clone()), ("origin", "created"), ("when", "always"), ("stages", "-"), ("app_stages", "?"), ("path", en.clone())]
+        let key = docs_hex(eid)
+        if !seen_ent.contains(key.clone()) {
+            seen_ent.insert(key, true)
+            docs_put_entity(mut ents, "http_endpoint_definition", en.clone(), rel.clone(), eq, "route", t.line[ec.to_u64()], move props)
+        }
+        if code_id != [0u8;16] {
+            let ex: Vec<(str, str)> = []
+            cfn_link(mut links, code_id, eid, "", "IMPLEMENTS", rel.clone(), t.line[ec.to_u64()], move ex)
+            n_links += 1
+        }
+        return
+    }
+    if espec.kind == "trigger" {
+        let prop = espec.prop.clone()
+        let field = get(t, ep, prop.clone())
+        if field == NONE { return }
+        let v = cfn_eval(t, field, ctx, 0)
+        if v.res == "" || !ctx.res.contains(v.res.clone()) { return }
+        let src = ctx.res.get_cloned(v.res.clone()) ?? fnres.clone()
+        let ex: Vec<(str, str)> = []
+        cfn_link(mut links, src.entity, fnres.entity, "", "TRIGGERS", rel.clone(), t.line[field.to_u64()], move ex)
+        n_links += 1
+        return
+    }
+    if espec.kind == "schedule" || espec.kind == "rule" {
+        let kind = espec.kind.clone()
+        let path = "${fnres.logical}/${ename}"
+        let qname = "cdk:${rel}:${path}"
+        let gk = cfn_graph_kind(kind.clone())
+        let id = docs_entity_id(gk, ename.clone(), rel.clone(), qname.clone())
+        let props: Vec<(str, str)> = [("app", rel.clone()), ("origin", "created"), ("when", "always"), ("stages", "-"), ("app_stages", "?"), ("path", path.clone())]
+        let key = docs_hex(id)
+        if !seen_ent.contains(key.clone()) {
+            seen_ent.insert(key, true)
+            docs_put_entity(mut ents, gk, ename.clone(), rel.clone(), qname, kind.clone(), t.line[ec.to_u64()], move props)
+        }
+        let ex: Vec<(str, str)> = []
+        cfn_link(mut links, id, fnres.entity, "", "TRIGGERS", rel.clone(), t.line[ec.to_u64()], move ex)
+        n_links += 1
+    }
+}
+
+fn cfn_py_target(dir: str, handler: str, code: CfnCode) -> CfnTarget {
+    let cut = cfn_last_dot(handler.clone())
+    if cut is .None { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
+    let .Some(i) = cut else { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
+    let modname = handler[0..i].clone()
+    let name = handler[i+1..handler.len()].clone()
+    let base = if modname.contains("/") { "${dir}/${modname}" } else if modname.contains(".") { "${dir}/${modname.replace(".", "/")}" } else if dir == "" { modname.clone() } else { "${dir}/${modname}" }
+    let file = "${base}.py"
+    if code.ops.get_cloned("${file}#${name}") is .Some(id) {
+        let line = cfn_func_line(code, file.clone(), name)
+        return CfnTarget { id, text: "", file, line }
+    }
+    if code.files.get_cloned(file.clone()) is .Some(id) { return CfnTarget { id, text: "", file, line: 0 } }
+    CfnTarget { id: [0u8;16], text: "?${file}#${name}", file, line: 0 }
+}
+
+fn cfn_ts_target(dir: str, handler: str, code: CfnCode) -> CfnTarget {
+    let cut = cfn_last_dot(handler.clone())
+    if cut is .None { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
+    let .Some(i) = cut else { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
+    let modname = handler[0..i].clone()
+    let name = handler[i+1..handler.len()].clone()
+    let base = if dir == "" { modname.clone() } else { "${dir}/${modname}" }
+    for ext in ["ts", "tsx", "js", "mjs"] {
+        let file = "${base}.${ext}"
+        if code.ops.get_cloned("${file}#${name}") is .Some(id) {
+            let line = cfn_func_line(code, file.clone(), name)
+            return CfnTarget { id, text: "", file, line }
+        }
+    }
+    for ext in ["ts", "tsx", "js", "mjs"] {
+        let file = "${base}.${ext}"
+        if code.files.get_cloned(file.clone()) is .Some(id) { return CfnTarget { id, text: "", file, line: 0 } }
+    }
+    CfnTarget { id: [0u8;16], text: "?${base}#${name}", file: base, line: 0 }
+}
+
+fn cfn_java_target(handler: str, code: CfnCode) -> CfnTarget {
+    let parts: Vec<str> = []
+    for p in handler.split("::") { parts.push(p.clone()) }
+    let cls = if parts.len() > 0 { parts[0].clone() } else { "" }
+    let method = if parts.len() > 1 { parts[1].clone() } else { "handleRequest" }
+    let want = cls.replace(".", "/")
+    for f in code.funcs {
+        if f.name != method { continue }
+        if f.file == "${want}.java" || f.file.ends_with("/${want}.java") {
+            return CfnTarget { id: f.id, text: "", file: f.file.clone(), line: f.line }
+        }
+    }
+    CfnTarget { id: [0u8;16], text: "?${want}.java#${method}", file: "${want}.java", line: 0 }
+}
+
+fn cfn_func_line(code: CfnCode, file: str, name: str) -> u32 {
+    for f in code.funcs {
+        if f.file == file && f.name == name { return f.line }
+    }
+    0
+}

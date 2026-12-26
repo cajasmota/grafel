@@ -196,11 +196,12 @@
   "lines": 999
  },
  "src/systems/documents/cloudformation.blood": {
-  "languages named": 6,
-  "lines": 1066
+  "languages named": 1
+ },
+ "src/systems/documents/cloudformation_code.blood": {
+  "languages named": 5
  },
  "src/systems/documents/liquibase.blood": {
-  "lines": 1338,
   "repeated functions": 1
  },
  "src/systems/documents/openapi.blood": {

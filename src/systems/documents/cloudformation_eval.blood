@@ -1,0 +1,276 @@
+/// CloudFormation intrinsic functions and condition values.
+namespace grafel.documents
+
+fn cfn_eval(t: Tree, node: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    if node == NONE || depth > 16 { return cfn_open_val() }
+    let tg = cfn_tag(tag_of(t, node))
+    if tg != "" {
+        return cfn_eval_intrinsic(t, cfn_canon(tg), node, ctx, depth + 1)
+    }
+    let k = cfn_kind(t, node)
+    if k == TEXT || k == NUMBER || k == BOOL || k == NULL {
+        return cfn_text_val(text(t, node))
+    }
+    if k == MAP {
+        for key in ["Ref", "Fn::GetAtt", "Fn::Sub", "Fn::Join", "Fn::Select", "Fn::If", "Fn::ImportValue", "Fn::FindInMap", "Fn::GetAZs", "Fn::Split"] {
+            let v = get(t, node, key)
+            if v != NONE { return cfn_eval_intrinsic(t, cfn_canon(key), v, ctx, depth + 1) }
+        }
+        return cfn_open_val()
+    }
+    cfn_open_val()
+}
+
+fn cfn_cond_eval(t: Tree, node: u32, ctx: CfnCtx, depth: u32) -> u8 {
+    if node == NONE || depth > 12 { return 0 }
+    let tg = cfn_canon(cfn_tag(tag_of(t, node)))
+    if tg == "Equals" || (cfn_kind(t, node) == MAP && get(t, node, "Fn::Equals") != NONE) {
+        let arg = if tg == "Equals" { node } else { get(t, node, "Fn::Equals") }
+        let k = cfn_list_parts(t, arg)
+        if k.len() < 2 { return 0 }
+        let a = cfn_eval(t, k[0], ctx, depth + 1)
+        let b = cfn_eval(t, k[1], ctx, depth + 1)
+        if a.text == "{}" || b.text == "{}" { return 0 }
+        if a.text == b.text { return 1 }
+        return 2
+    }
+    if tg == "And" || (cfn_kind(t, node) == MAP && get(t, node, "Fn::And") != NONE) {
+        let arg = if tg == "And" { node } else { get(t, node, "Fn::And") }
+        let k = cfn_list_parts(t, arg)
+        if k.len() == 0 { return 0 }
+        let unknown = false
+        for x in k {
+            let s = cfn_cond_eval(t, x, ctx, depth + 1)
+            if s == 2 { return 2 }
+            if s == 0 { unknown = true }
+        }
+        if unknown { return 0 }
+        return 1
+    }
+    if tg == "Or" || (cfn_kind(t, node) == MAP && get(t, node, "Fn::Or") != NONE) {
+        let arg = if tg == "Or" { node } else { get(t, node, "Fn::Or") }
+        let k = cfn_list_parts(t, arg)
+        if k.len() == 0 { return 0 }
+        let unknown = false
+        for x in k {
+            let s = cfn_cond_eval(t, x, ctx, depth + 1)
+            if s == 1 { return 1 }
+            if s == 0 { unknown = true }
+        }
+        if unknown { return 0 }
+        return 2
+    }
+    if tg == "Not" || (cfn_kind(t, node) == MAP && get(t, node, "Fn::Not") != NONE) {
+        let arg = if tg == "Not" { node } else { get(t, node, "Fn::Not") }
+        let k = cfn_list_parts(t, arg)
+        if k.len() == 0 { return 0 }
+        let s = cfn_cond_eval(t, k[0], ctx, depth + 1)
+        if s == 1 { return 2 }
+        if s == 2 { return 1 }
+        return 0
+    }
+    if tg == "Condition" || (cfn_kind(t, node) == MAP && get(t, node, "Condition") != NONE) {
+        let arg = if tg == "Condition" { node } else { get(t, node, "Condition") }
+        let name = cfn_eval_scalar_text(t, arg, ctx, depth + 1)
+        return ctx.conds.get_cloned(name) ?? 0
+    }
+    if cfn_kind(t, node) == BOOL {
+        if text(t, node) == "true" { return 1 }
+        return 2
+    }
+    0
+}
+
+fn cfn_open_val() -> CfnVal { CfnVal { text: "{}", res: "" } }
+
+fn cfn_text_val(s: str) -> CfnVal { CfnVal { text: s.clone(), res: "" } }
+
+fn cfn_list_parts(t: Tree, n: u32) -> Vec<u32> {
+    if n == NONE || cfn_kind(t, n) != LIST { return [] }
+    cfn_children(t, n)
+}
+
+fn cfn_eval_scalar_text(t: Tree, n: u32, ctx: CfnCtx, depth: u32) -> str {
+    if n == NONE || depth > 16 { return "{}" }
+    if cfn_kind(t, n) == MAP || cfn_kind(t, n) == LIST { return cfn_eval(t, n, ctx, depth + 1).text }
+    text(t, n)
+}
+
+fn cfn_eval_intrinsic(t: Tree, name: str, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    if depth > 16 { return cfn_open_val() }
+    match name {
+        "Ref" => cfn_ref(t, arg, ctx, depth),
+        "GetAtt" => cfn_getatt(t, arg, ctx, depth),
+        "Sub" => cfn_sub(t, arg, ctx, depth),
+        "Join" => cfn_join(t, arg, ctx, depth),
+        "Select" => cfn_select(t, arg, ctx, depth),
+        "If" => cfn_if(t, arg, ctx, depth),
+        "ImportValue" => cfn_import(t, arg, ctx, depth),
+        "FindInMap" => cfn_open_val(),
+        "GetAZs" => cfn_open_val(),
+        "Split" => cfn_open_val(),
+        "Base64" => cfn_eval(t, arg, ctx, depth + 1),
+        "Transform" => cfn_open_val(),
+        _ => cfn_open_val(),
+    }
+}
+
+fn cfn_ref(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    let name = cfn_eval_scalar_text(t, arg, ctx, depth + 1)
+    if ctx.res.contains(name.clone()) {
+        return CfnVal { text: name.clone(), res: name }
+    }
+    if ctx.param_names.contains(name.clone()) {
+        if ctx.param_def.get_cloned(name) is .Some(v) { return cfn_text_val(v) }
+        return cfn_open_val()
+    }
+    cfn_open_val()
+}
+
+fn cfn_getatt(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    let base = if cfn_kind(t, arg) == LIST {
+        let k = cfn_list_parts(t, arg)
+        if k.len() == 0 { "" } else { cfn_eval_scalar_text(t, k[0], ctx, depth + 1) }
+    } else if cfn_kind(t, arg) == 2 {
+        let s = text(t, arg)
+        if cfn_find_dot(s.clone()) is .Some(i) { s[0..i].clone() } else { s.clone() }
+    } else {
+        cfn_eval_scalar_text(t, arg, ctx, depth + 1)
+    }
+    if ctx.res.contains(base.clone()) { return CfnVal { text: base.clone(), res: base } }
+    cfn_open_val()
+}
+
+fn cfn_sub(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    let tmpl = ""
+    let vars: u32 = NONE
+    if cfn_kind(t, arg) == LIST {
+        let k = cfn_list_parts(t, arg)
+        if k.len() == 0 { return cfn_open_val() }
+        tmpl = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
+        if k.len() > 1 { vars = k[1] }
+    } else if cfn_kind(t, arg) == 2 || cfn_kind(t, arg) == 3 || cfn_kind(t, arg) == 4 {
+        tmpl = text(t, arg)
+    } else {
+        return cfn_open_val()
+    }
+    let out = std.bytes.Bytes.new()
+    let res = ""
+    let i: u64 = 0
+    while i < tmpl.len() {
+        if tmpl.byte(i) == '$' && i + 1 < tmpl.len() && tmpl.byte(i + 1) == '{' {
+            let j = i + 2
+            while j < tmpl.len() && tmpl.byte(j) != '}' { j += 1 }
+            if j < tmpl.len() {
+                let token = tmpl[i + 2..j].clone()
+                if token.starts_with("!") {
+                    out.push_byte('$')
+                    out.push_byte('{')
+                    out.push_str(token[1..token.len()].clone())
+                    out.push_byte('}')
+                } else {
+                    let v = cfn_sub_var(t, token.clone(), vars, ctx, depth + 1)
+                    out.push_str(v.text.clone())
+                    if res == "" && v.res != "" { res = v.res.clone() }
+                }
+                i = j + 1
+                continue
+            }
+        }
+        out.push_byte(tmpl.byte(i))
+        i += 1
+    }
+    CfnVal { text: out.into_str_lossy(), res }
+}
+
+fn cfn_sub_var(t: Tree, token: str, vars: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    if vars != NONE && cfn_kind(t, vars) == MAP {
+        let exact = get(t, vars, token.clone())
+        if exact != NONE { return cfn_eval(t, exact, ctx, depth + 1) }
+        if cfn_find_dot(token.clone()) is .Some(i) {
+            let base = token[0..i].clone()
+            let v = get(t, vars, base.clone())
+            if v != NONE { return cfn_eval(t, v, ctx, depth + 1) }
+        }
+    }
+    let base = if cfn_find_dot(token.clone()) is .Some(i) { token[0..i].clone() } else { token.clone() }
+    if ctx.res.contains(base.clone()) { return CfnVal { text: base.clone(), res: base } }
+    if ctx.param_names.contains(base.clone()) {
+        if ctx.param_def.get_cloned(base) is .Some(v) { return cfn_text_val(v) }
+    }
+    cfn_open_val()
+}
+
+fn cfn_split_items(t: Tree, n: u32, ctx: CfnCtx, depth: u32) -> Option<Vec<CfnVal>> {
+    if n == NONE { return .None }
+    let tg = cfn_canon(cfn_tag(tag_of(t, n)))
+    let arg = if tg == "Split" { n } else if cfn_kind(t, n) == MAP && get(t, n, "Fn::Split") != NONE { get(t, n, "Fn::Split") } else { NONE }
+    if arg == NONE { return .None }
+    let k = cfn_list_parts(t, arg)
+    if k.len() < 2 { return .None }
+    let delim = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
+    let s = cfn_eval_scalar_text(t, k[1], ctx, depth + 1)
+    let out: Vec<CfnVal> = []
+    for part in s.split(delim) { out.push(cfn_text_val(part.clone())) }
+    .Some(out)
+}
+
+fn cfn_select(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    let k = cfn_list_parts(t, arg)
+    if k.len() < 2 { return cfn_open_val() }
+    let idx_text = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
+    let mut_n: u64 = 0
+    if idx_text == "" { return cfn_open_val() }
+    for i in 0..idx_text.len() {
+        let c = idx_text.byte(i)
+        if c < '0' || c > '9' { return cfn_open_val() }
+        mut_n = mut_n * 10 + (c - '0').to_u64()
+    }
+    if cfn_split_items(t, k[1], ctx, depth + 1) is .Some(xs) {
+        if mut_n >= xs.len() { return cfn_open_val() }
+        return xs[mut_n].clone()
+    }
+    let items = cfn_list_parts(t, k[1])
+    if items.len() > 0 {
+        if mut_n >= items.len() { return cfn_open_val() }
+        return cfn_eval(t, items[mut_n], ctx, depth + 1)
+    }
+    cfn_open_val()
+}
+
+fn cfn_join(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    let k = cfn_list_parts(t, arg)
+    if k.len() < 2 { return cfn_open_val() }
+    let delim = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
+    let items = cfn_list_parts(t, k[1])
+    if items.len() == 0 { return cfn_open_val() }
+    let out = std.bytes.Bytes.new()
+    let res = ""
+    for i in 0..items.len() {
+        if i > 0 { out.push_str(delim.clone()) }
+        let v = cfn_eval(t, items[i], ctx, depth + 1)
+        out.push_str(v.text.clone())
+        if res == "" && v.res != "" { res = v.res.clone() }
+    }
+    CfnVal { text: out.into_str_lossy(), res }
+}
+
+fn cfn_import(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    let v = if cfn_kind(t, arg) != MAP && cfn_kind(t, arg) != LIST && cfn_tag(tag_of(t, arg)) == "ImportValue" {
+        cfn_text_val(text(t, arg))
+    } else {
+        cfn_eval(t, arg, ctx, depth + 1)
+    }
+    if ctx.exports.get_cloned(v.text.clone()) is .Some(x) { return x }
+    cfn_open_val()
+}
+
+fn cfn_if(t: Tree, arg: u32, ctx: CfnCtx, depth: u32) -> CfnVal {
+    let k = cfn_list_parts(t, arg)
+    if k.len() < 3 { return cfn_open_val() }
+    let cond = cfn_eval_scalar_text(t, k[0], ctx, depth + 1)
+    let state = ctx.conds.get_cloned(cond) ?? 0
+    if state == 1 { return cfn_eval(t, k[1], ctx, depth + 1) }
+    if state == 2 { return cfn_eval(t, k[2], ctx, depth + 1) }
+    cfn_open_val()
+}
