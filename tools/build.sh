@@ -93,6 +93,8 @@ if [ "${1:-}" = "--universal" ]; then
   exit 0
 fi
 
+# The packages of package.lock: by network once for each cache; tools/prepare.sh hands them to new copies.
+for h in $(grep -o "blake3:[0-9a-f]*" package.lock | cut -d: -f2); do [ -d "$BLOOD_CACHE_DIR/v1/pkgs/$h" ] || { $BLOOD pkg fetch > /dev/null; break; }; done
 libs/bloody-sqlite/tools/build-libs.sh > /dev/null
 libs/bloody-treesitter/tools/build-fixtures.sh > /dev/null
 tools/build-grammars.sh > /dev/null
