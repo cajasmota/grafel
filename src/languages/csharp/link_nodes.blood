@@ -1,0 +1,233 @@
+/// C# linking straight to the lean form: nodes, fields, EXTENDS, IMPLEMENTS and IMPORTS.
+namespace grafel.resolve.csharp
+
+pub struct Stats { types: u64, links: u64 }
+
+priv struct Plan { file_node: Vec<u32> }
+
+priv fn run_type_form(kind: str) -> u8 fails { grafel.emit.BadEmit } {
+    match kind {
+        "class" => 1,
+        "interface" => 2,
+        "enum" => 3,
+        "record" => 4,
+        "struct" => 8,
+        "delegate" => 11,
+        _ => fail grafel.emit.BadEmit { why: "C# type of unknown form '$kind'" },
+    }
+}
+
+/// The type text without type arguments, nullable marks, spaces or a global:: prefix.
+priv fn base_name(s: str) -> str {
+    let t = s.trim().clone()
+    if t.starts_with("global::") { t = t[8..t.len()].clone() }
+    let out = std.bytes.Bytes.new()
+    let depth: i64 = 0
+    for c in std.bytes.of_str(t) {
+        if c == '<' {
+            depth += 1
+        } else if c == '>' {
+            if depth > 0 { depth -= 1 }
+        } else if depth == 0 && c != ' ' && c != '\t' && c != '?' && c != '*' {
+            out.push_byte(c)
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn last_segment(s: str) -> str {
+    let cut: u64 = 0
+    for i in 0..s.len() { if s.byte(i) == '.' { cut = i + 1 } }
+    s[cut..s.len()].clone()
+}
+
+priv fn is_iface_name(s: str) -> bool {
+    let seg = last_segment(s)
+    if seg.len() < 2 { return false }
+    if seg.byte(0) != 'I' { return false }
+    let c = seg.byte(1)
+    c >= 'A' && c <= 'Z'
+}
+
+priv fn lookup(r: R, full: str) -> u32 {
+    match r.by_full.get_view(full) {
+        .Some(ids) => if ids.len() > 0 { ids[0] } else { NONE },
+        .None => NONE,
+    }
+}
+
+priv fn find_type(r: R, raw: str, ns: str, file: u32, owner: u32) -> u32 {
+    let name = base_name(raw)
+    if name == "" { return NONE }
+    let exact = lookup(r, name.clone())
+    if exact != NONE { return exact }
+    if !name.contains(".") {
+        let o = owner
+        while o != NONE {
+            let full = "${r.tys[o.to_u64()].full}.$name"
+            let hit = lookup(r, full)
+            if hit != NONE { return hit }
+            o = r.tys[o.to_u64()].parent
+        }
+        if ns != "" {
+            let hit = lookup(r, "$ns.$name")
+            if hit != NONE { return hit }
+        }
+        for imp in r.files[file.to_u64()].imports {
+            if imp.alias == name {
+                let hit = lookup(r, imp.target.clone())
+                if hit != NONE { return hit }
+            }
+            if imp.target != "" {
+                let hit = lookup(r, "${imp.target}.$name")
+                if hit != NONE { return hit }
+            }
+        }
+        return lookup(r, name)
+    }
+    if ns != "" {
+        let hit = lookup(r, "$ns.$name")
+        if hit != NONE { return hit }
+    }
+    NONE
+}
+
+/// Writes the nodes of files, types, members and fields; returns the type nodes.
+priv fn declare(mut r: R, mut f: grafel.lean.Facts) -> (Plan, u64) fails { grafel.emit.BadEmit } {
+    let plan = Plan { file_node: [] }
+    let empty = grafel.lean.Facts.str(mut f, "")
+    let repo = grafel.lean.Facts.node(mut f, 0, 0, NONE, NONE, empty, NONE, 0, 0)
+    let folders: Map<str, u32> = []
+    for fi in 0..r.files.len() {
+        let path = r.files[fi].path.clone()
+        let owner = repo
+        let from: u64 = 0
+        for i in 0..path.len() {
+            if path.byte(i) != '/' { continue }
+            let dir = path[0..i].clone()
+            let n = match folders.get_cloned(dir) {
+                .Some(n) => n,
+                .None => {
+                    let own = grafel.lean.Facts.str(mut f, path[from..i])
+                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, NONE, own, NONE, 0, 0)
+                    folders.insert(dir, n)
+                    n
+                }
+            }
+            owner = n
+            from = i + 1
+        }
+        let name = grafel.lean.Facts.str(mut f, path[from..path.len()])
+        let extra = grafel.lean.Facts.str(mut f, r.files[fi].ns.clone())
+        let n = grafel.lean.Facts.node(mut f, 2, 6, owner, NONE, name, extra, 0, 0)
+        plan.file_node.push(n)
+    }
+    for i in 0..r.tys.len() {
+        let parent = r.tys[i].parent
+        let owner = if parent != NONE { r.tys[parent.to_u64()].node } else { plan.file_node[r.tys[i].file.to_u64()] }
+        let file = plan.file_node[r.tys[i].file.to_u64()]
+        let name = grafel.lean.Facts.str(mut f, r.tys[i].name.clone())
+        let form = run_type_form(r.tys[i].kind.clone())?
+        let l = r.tys[i].l
+        let el = r.tys[i].el
+        let length = if el >= l { el - l + 1 } else { 0 }
+        let n = grafel.lean.Facts.node(mut f, 3, form, owner, file, name, NONE, l, length)
+        r.tys[i].node = n
+    }
+    for i in 0..r.tys.len() {
+        let type_node = r.tys[i].node
+        for j in 0..r.tys[i].members.len() {
+            let m = r.tys[i].members[j]
+            let owner = type_node
+            let form: u8 = if m.form == "constructor" { 7 } else if m.form == "local" { 12 } else { 6 }
+            let name = grafel.lean.Facts.str(mut f, m.name.clone())
+            let params = std.text.join(m.params.clone(), ";")
+            let extra: u32 = if params == "" { NONE } else { grafel.lean.Facts.str(mut f, params) }
+            let file = plan.file_node[m.file.to_u64()]
+            let length = if m.el >= m.l { m.el - m.l + 1 } else { 0 }
+            let n = grafel.lean.Facts.node(mut f, 4, form, owner, file, name, extra, m.l, length)
+            r.tys[i].members[j].node = n
+        }
+    }
+    let seen: Map<u64, bool> = []
+    for i in 0..r.tys.len() {
+        let owner = r.tys[i].node
+        for k in 0..r.tys[i].fields.len() {
+            let nm = grafel.lean.Facts.str(mut f, r.tys[i].fields[k].name.clone())
+            let ty = grafel.lean.Facts.str(mut f, r.tys[i].fields[k].typ.clone())
+            let key = owner.to_u64() * 4294967296 + nm.to_u64()
+            if !seen.contains(key) {
+                seen.insert(key, true)
+                grafel.lean.Facts.field(mut f, owner, nm, ty, r.tys[i].fields[k].line)
+            }
+        }
+    }
+    (plan, r.tys.len())
+}
+
+priv fn emit_links(r: R, plan: Plan, mut f: grafel.lean.Facts) -> u64 {
+    let links: u64 = 0
+    for i in 0..r.tys.len() {
+        let ty_kind = r.tys[i].kind.clone()
+        let ns = r.tys[i].ns.clone()
+        let file = r.tys[i].file
+        let owner = r.tys[i].node
+        let seen_class = false
+        for b in r.tys[i].bases.clone() {
+            let name = base_name(b.text.clone())
+            let target = find_type(r, name.clone(), ns.clone(), file, i.to_u32())
+            let iface = if target != NONE { r.tys[target.to_u64()].kind == "interface" } else { is_iface_name(name.clone()) }
+            let kind: u8 = if ty_kind == "interface" {
+                3
+            } else if !iface && !seen_class {
+                seen_class = true
+                3
+            } else {
+                4
+            }
+            if target != NONE {
+                grafel.lean.Facts.link(mut f, owner, kind, 2, r.tys[target.to_u64()].node.to_u64() * 2, b.line)
+            } else {
+                let s = grafel.lean.Facts.str(mut f, "ext:$name")
+                grafel.lean.Facts.link(mut f, owner, kind, 4, s.to_u64() * 2 + 1, b.line)
+            }
+            links += 1
+        }
+    }
+    for fi in 0..r.files.len() {
+        let imps = r.files[fi].imports.clone()
+        imps.sort_by { a, b => a.target.cmp(b.target).then(a.flags.cmp(b.flags)).then(a.alias.cmp(b.alias)).then(a.line.cmp(b.line)) }
+        let from = plan.file_node[fi]
+        for imp in imps {
+            let target = imp.target.clone()
+            if target == "" { continue }
+            if r.namespaces.contains(target) { continue }
+            let t = lookup(r, target.clone())
+            if t != NONE {
+                grafel.lean.Facts.link(mut f, from, 2, 2, r.tys[t.to_u64()].node.to_u64() * 2, imp.line)
+            } else {
+                let s = grafel.lean.Facts.str(mut f, "ext:$target")
+                grafel.lean.Facts.link(mut f, from, 2, 4, s.to_u64() * 2 + 1, imp.line)
+            }
+        }
+    }
+    links
+}
+
+priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    grafel.wire.check_facts(dir)?
+    let r = load(dir)?
+    let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
+    defer std.sys.Fs.close_quiet(move out)
+    let f = grafel.lean.facts_new()
+    let (plan, types) = declare(mut r, mut f)?
+    let links = emit_links(r, plan, mut f)
+    grafel.lean.Facts.flush(mut f, out, 1)?
+    Stats { types, links }
+}
+
+pub fn run(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let s = write(dir)?
+    let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
+    s
+}

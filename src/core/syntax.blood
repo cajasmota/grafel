@@ -23,7 +23,7 @@ shareable extern service TsFlat {
 }
 
 @derive(Copy, Eq)
-pub enum Lang { Java, TypeScript, Python, Blood, Go }
+pub enum Lang { Java, TypeScript, Python, Blood, Go, CSharp }
 
 /// "No node".
 pub const NONE: u32 = 4294967295
@@ -43,7 +43,7 @@ pub const EXTRACTOR: u32 = 1
 
 /// Raise a language's number whenever its extractor writes other facts for the same source. It is part of the key
 /// for reusing facts, so only that language's files are read again. Grammar packs do not depend on it.
-pub fn facts_version(l: Lang) -> u32 { match l { .Java => 3, .TypeScript => 5, .Python => 2, .Blood => 2, .Go => 3 } }
+pub fn facts_version(l: Lang) -> u32 { match l { .Java => 3, .TypeScript => 5, .Python => 2, .Blood => 2, .Go => 3, .CSharp => 1 } }
 
 /// The parse ran over its time limit. The parser stays usable.
 @derive(Copy)
@@ -80,7 +80,7 @@ pub struct Tree {
 @derive(Copy)
 pub struct Capture { m: u32, name: u32, node: u32 }
 
-pub fn lang_name(l: Lang) -> str { match l { .Java => "java", .TypeScript => "typescript", .Python => "python", .Blood => "blood", .Go => "go" } }
+pub fn lang_name(l: Lang) -> str { match l { .Java => "java", .TypeScript => "typescript", .Python => "python", .Blood => "blood", .Go => "go", .CSharp => "csharp" } }
 
 /// The grammar of a file of the TypeScript language, by its ending: `typescript` for .ts, `tsx` for .tsx and
 /// `javascript` for .js, .mjs, .cjs and .jsx. Its folder under the packs' root is that name. "" for any other file.

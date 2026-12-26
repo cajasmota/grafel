@@ -651,7 +651,7 @@ pub fn get(path: str) -> (Vec<str>, grafel.facts.GitView, bool, u64) needs { std
 
 /// Endings known to be code that no language of ours takes.
 priv fn other_code() -> Vec<str> {
-    [".rs", ".kt", ".kts", ".scala", ".groovy", ".rb", ".php", ".cs", ".fs", ".vb", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp",
+    [".rs", ".kt", ".kts", ".scala", ".groovy", ".rb", ".php", ".fs", ".vb", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp",
         ".swift", ".m", ".mm", ".dart", ".ex", ".exs", ".erl", ".hs", ".ml", ".clj", ".lua", ".pl", ".r", ".jl", ".zig", ".nim",
         ".sol", ".vue", ".svelte"]
 }

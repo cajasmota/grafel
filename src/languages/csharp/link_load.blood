@@ -1,0 +1,203 @@
+/// C# resolver, pass 1: namespaces, using directives, types, bases, fields and members.
+namespace grafel.resolve.csharp
+
+priv const NONE: u32 = 4294967295
+
+struct ImportRow { target: str, flags: str, alias: str, line: u32 }
+struct BaseRow { text: str, line: u32 }
+struct FieldRow { name: str, typ: str, line: u32 }
+struct MemberRow { form: str, name: str, ret: str, params: Vec<str>, file: u32, s: u32, e: u32, l: u32, el: u32, node: u32 = 4294967295 }
+struct Ty {
+    name: str
+    ns: str
+    full: str
+    arity: u32
+    kind: str
+    file: u32
+    s: u32
+    e: u32
+    l: u32
+    el: u32
+    parent: u32
+    bases: Vec<BaseRow>
+    fields: Vec<FieldRow>
+    members: Vec<MemberRow>
+    node: u32 = 4294967295
+}
+struct LocalType { ty: u32, s: u32, e: u32 }
+struct FRow { path: str, off: u64, ns: str, imports: Vec<ImportRow>, locals: Vec<LocalType> }
+struct Pspan { s: u32, e: u32, name: str }
+
+struct R {
+    files: Vec<FRow>
+    tys: Vec<Ty>
+    namespaces: Map<str, bool>
+    by_key: Map<str, u32>
+    by_full: Map<str, Vec<u32>>
+}
+
+priv fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
+
+priv fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    buf.clear()
+    let got = std.sys.Fs.read_at(fd, at, 4, mut buf)?
+    if got == 0 { return false }
+    if got < 4 { fail grafel.wire.Corrupt { at } }
+    let h = buf.view_of()
+    let len = h[0].to_u64() + h[1].to_u64() * 256 + h[2].to_u64() * 65536 + h[3].to_u64() * 16777216
+    buf.clear()
+    let n = std.sys.Fs.read_at(fd, at + 4, len, mut buf)?
+    if n < len { fail grafel.wire.Corrupt { at } }
+    at += 4 + len
+    true
+}
+
+priv fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let ps = grafel.wire.get_str(b, mut at)?
+    let path = text(b[ps.from..ps.to])
+    grafel.wire.get_rows(b, mut at, mut rows, mut spare)?
+    path
+}
+
+priv fn namespace_at(spans: [Pspan], pos: u32) -> str {
+    let found = false
+    let best_s: u32 = 0
+    let best_e: u32 = 4294967295
+    let name = ""
+    for p in spans {
+        if p.s <= pos && pos < p.e {
+            if !found || p.s > best_s || (p.s == best_s && p.e < best_e) {
+                found = true
+                best_s = p.s
+                best_e = p.e
+                name = p.name.clone()
+            }
+        }
+    }
+    name
+}
+
+priv fn owner_local(locals: [LocalType], s: u32, e: u32) -> u32 {
+    let found = false
+    let best_s: u32 = 0
+    let best_e: u32 = 4294967295
+    let ty = NONE
+    for l in locals {
+        if l.s <= s && e <= l.e {
+            if !found || l.s > best_s || (l.s == best_s && l.e < best_e) {
+                found = true
+                best_s = l.s
+                best_e = l.e
+                ty = l.ty
+            }
+        }
+    }
+    ty
+}
+
+priv fn count_arity(rows: [grafel.wire.Row], s: u32, e: u32) -> u32 {
+    let n: u32 = 0
+    for x in rows {
+        if x.k == 'G' && x.s == s && x.e == e { n += 1 }
+    }
+    n
+}
+
+pub fn load(dir: str) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let r = R { files: [], tys: [], namespaces: [], by_key: [], by_full: [] }
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    loop {
+        let off = at
+        if !read_frame(fd, mut at, mut buf)? { break }
+        let path = frame_rows(buf.view_of(), mut rows, mut spare)?
+        rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+        let fi = r.files.len().to_u32()
+        let spans: Vec<Pspan> = []
+        let imports: Vec<ImportRow> = []
+        let locals: Vec<LocalType> = []
+        for x in rows {
+            if x.k == 'P' {
+                spans.push(Pspan { s: x.s, e: x.e, name: text(x.a) })
+            } else if x.k == 'I' {
+                imports.push(ImportRow { target: text(x.a).trim().clone(), flags: text(x.b).trim().clone(), alias: text(x.c).trim().clone(), line: x.l })
+            } else if x.k == 'T' {
+                let ns = namespace_at(spans, x.s)
+                let simple = text(x.a)
+                let parent = owner_local(locals, x.s, x.e)
+                let full = if parent != NONE {
+                    "${r.tys[parent.to_u64()].full}.$simple"
+                } else if ns != "" {
+                    "$ns.$simple"
+                } else {
+                    simple.clone()
+                }
+                let arity = count_arity(rows, x.s, x.e)
+                let key = "$full|$arity"
+                let ty = match r.by_key.get_cloned(key) {
+                    .Some(id) => id,
+                    .None => {
+                        let id = r.tys.len().to_u32()
+                        r.tys.push(Ty { name: simple.clone(), ns: ns.clone(), full: full.clone(), arity, kind: text(x.b), file: fi,
+                            s: x.s, e: x.e, l: x.l, el: x.el, parent, bases: [], fields: [], members: [] })
+                        r.by_key.insert(key, id)
+                        r.by_full.push_entry(full.clone(), id)
+                        if ns != "" { r.namespaces.insert(ns.clone(), true) }
+                        id
+                    }
+                }
+                locals.push(LocalType { ty, s: x.s, e: x.e })
+            }
+        }
+        // Bases, fields and members after every type of the file is known.
+        for x in rows {
+            if x.k == 'X' {
+                let ty = owner_local(locals, x.s, x.e)
+                if ty != NONE {
+                    let t = ty.to_u64()
+                    r.tys[t].bases.push(BaseRow { text: text(x.a), line: x.l })
+                }
+            } else if x.k == 'F' {
+                let ty = owner_local(locals, x.s, x.e)
+                if ty != NONE {
+                    let t = ty.to_u64()
+                    r.tys[t].fields.push(FieldRow { name: text(x.a), typ: text(x.b), line: x.l })
+                }
+            } else if x.k == 'M' {
+                let ty = owner_local(locals, x.s, x.e)
+                if ty != NONE {
+                    let (form_b, rest_b) = split_first(x.c, ';')
+                    let form = text(form_b)
+                    let params: Vec<str> = []
+                    let rest = text(rest_b)
+                    if rest != "" {
+                        for p in rest.split(";") { if p != "" { params.push(p.clone()) } }
+                    }
+                    let t = ty.to_u64()
+                    r.tys[t].members.push(MemberRow { form, name: text(x.a), ret: text(x.b), params, file: fi,
+                        s: x.s, e: x.e, l: x.l, el: x.el })
+                }
+            }
+        }
+        let fns = ""
+        if locals.len() > 0 {
+            fns = r.tys[locals[0].ty.to_u64()].ns.clone()
+        } else if spans.len() > 0 {
+            fns = spans[0].name.clone()
+        }
+        r.files.push(FRow { path, off, ns: fns, imports, locals })
+    }
+    r
+}
+
+priv fn split_first(s: [u8], sep: u8) -> (Vec<u8>, Vec<u8>) {
+    for i in 0..s.len() {
+        if s[i] == sep { return (s[0..i].to_vec(), s[i + 1..s.len()].to_vec()) }
+    }
+    (s.to_vec(), [])
+}

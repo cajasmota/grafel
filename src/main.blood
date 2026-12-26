@@ -152,7 +152,12 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
         let held = stage_lock(v[2])?
         defer std.sys.Fs.close_quiet(move held)
         label = "resolve ${v[1]}"
-        ran = lean_resolve_lang(v[1], v[2], o.files)?
+        if v[1] == "csharp" {
+            let _ = grafel.resolve.csharp.run(v[2])?
+            ran = true
+        } else {
+            ran = lean_resolve_lang(v[1], v[2], o.files)?
+        }
     } else if what == "stage-lean-cdk" {
         if v.len() < 4 { fail Usage { why: usage() } }
         let held = stage_lock(v[2])?
@@ -412,6 +417,7 @@ priv fn lang_of(s: str) -> grafel.syntax.Lang fails { Usage } {
         "typescript" => .TypeScript,
         "python" => .Python,
         "go" => .Go,
+        "csharp" => .CSharp,
         _ => fail Usage { why: "unknown language: $s" },
     }
 }
@@ -425,7 +431,7 @@ priv fn pack_source() -> Option<str> needs { std.sys.Env } {
     if s.is_empty() { .None } else { .Some(s.clone()) }
 }
 
-priv fn languages() -> Vec<grafel.syntax.Lang> { [.Java, .TypeScript, .Python, .Go] }
+priv fn languages() -> Vec<grafel.syntax.Lang> { [.Java, .TypeScript, .Python, .Go, .CSharp] }
 
 /// The folder of the pack of a language.
 priv fn pack_of(l: grafel.syntax.Lang) -> str needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat, grafel.db.DbFlat }
@@ -580,7 +586,7 @@ priv fn index_all(root: str, dir: str, o: Opts)
         grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource,
         grafel.packs.Unfit, grafel.facts.Busy, StageFailed } {
     // `grafel index java <root>` with the folder forgotten must not be read as a repository named "java".
-    if root == "java" || root == "typescript" || root == "python" {
+    if root == "java" || root == "typescript" || root == "python" || root == "csharp" {
         fail Usage { why: "grafel index $root needs <root> and <dir>; for a folder named $root, write ./$root\n${usage()}" }
     }
     let t_all = std.perf.now_ns()
@@ -606,7 +612,7 @@ priv fn index_all(root: str, dir: str, o: Opts)
     let not_read = grafel.files.unsupported(names.view_of())
     if found.len() == 0 {
         if not_read != "" { std.sys.Stdio.eprintln("not supported: $not_read") }
-        fail Unanswered { text: "grafel: no Java, TypeScript, Python or Go files in $root" }
+        fail Unanswered { text: "grafel: no Java, TypeScript, Python, Go or C# files in $root" }
     }
     // Every pack first, so a missing one stops the run before any indexing.
     let t_packs = std.perf.now_ns()

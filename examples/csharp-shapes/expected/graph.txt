@@ -1,0 +1,62 @@
+Circle -EXTENDS-> Base  :28
+Circle -IMPLEMENTS-> IShape  :28
+Circle -IMPLEMENTS-> ITask  :7
+Global.cs -IMPORTS-> outside ext:System.Linq  :1
+Holder -EXTENDS-> Base  :42
+Holder -IMPLEMENTS-> IShape  :42
+Shapes.cs -IMPORTS-> Util  :5
+Shapes.cs -IMPORTS-> outside ext:System  :2
+Shapes.cs -IMPORTS-> outside ext:System.Collections.Generic  :3
+Shapes.cs -IMPORTS-> outside ext:System.Collections.Generic.List<int>  :6
+Shapes.cs -IMPORTS-> outside ext:System.Text  :1
+Worker -IMPLEMENTS-> ITask  :13
+field Base.item: int  :24
+field Circle.r: double  :29
+field Holder.p: Pair  :43
+field Mode.Fast: -  :11
+field Mode.Slow: -  :11
+field Pair.Left: Circle  :18
+field Pair.Right: Circle  :18
+field Point.X: int  :14
+field Point.Y: int  :15
+field Repo.Value: T  :8
+file Circle.cs  -:0  [Shapes]
+file Global.cs  -:0  [Other]
+file Outer.cs  -:0  [Shapes]
+file Shapes.cs  -:0  [Shapes]
+function Base.Base  a/Shapes.cs:25  [int]
+function Base.Item  a/Shapes.cs:26
+function Circle.Area  a/Shapes.cs:31
+function Circle.Circle  a/Shapes.cs:30  [double]
+function Circle.Do  c/Global.cs:8
+function Circle.Grow  b/Circle.cs:4  [int]
+function Circle.Helper  a/Shapes.cs:38  [int]
+function Circle.Run  a/Shapes.cs:34
+function Circle.Size  a/Shapes.cs:33
+function Circle.operator+  a/Shapes.cs:32  [Circle;Circle]
+function Holder.Area  a/Shapes.cs:45
+function Holder.Holder  a/Shapes.cs:44
+function IShape.Area  a/Shapes.cs:10
+function ITask.Do  c/Global.cs:6
+function Inner.V  b/Outer.cs:4
+function Pair.Pair  a/Shapes.cs:18  [Circle;Circle]
+function Point.Len  a/Shapes.cs:16
+function Repo.Count  b/Outer.cs:11
+function Util.Twice  a/Shapes.cs:20  [double]
+function Worker.Do  c/Global.cs:14
+type Base  a/Shapes.cs:22
+type Circle  a/Shapes.cs:28
+type Circle  c/Global.cs:7
+type Holder  a/Shapes.cs:42
+type IShape  a/Shapes.cs:10
+type ITask  c/Global.cs:6
+type Mode  a/Shapes.cs:11
+type Notify  a/Shapes.cs:12
+type Outer  b/Outer.cs:2
+type Outer.Inner  b/Outer.cs:3
+type Pair  a/Shapes.cs:18
+type Point  a/Shapes.cs:13
+type Repo  b/Outer.cs:10
+type Repo  b/Outer.cs:7
+type Util  a/Shapes.cs:19
+type Worker  c/Global.cs:13

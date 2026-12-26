@@ -36,6 +36,7 @@ priv fn endings(l: grafel.syntax.Lang) -> Vec<str> {
         .Python => [".py"],
         .Blood => [".blood"],
         .Go => [".go"],
+        .CSharp => [".cs"],
     }
 }
 
@@ -1039,6 +1040,14 @@ priv fn hashed_name(path: str) -> bool {
     n >= 16 && i > 0 && b[i - 1] == '.'
 }
 
+/// Whether a path has a folder named bin or obj.
+priv fn in_build_folder(path: str) -> bool {
+    for part in path.split("/") {
+        if part == "bin" || part == "obj" { return true }
+    }
+    false
+}
+
 /// What makes a file left out, before it is parsed. JavaScript only: packed files and copies of libraries are checked in
 /// beside the code. A minified file by its name, one of more than 100,000 bytes (not a .jsx: a library is not published as
 /// one, and a large screen is code), one of over 200 bytes a line on average (a web bundle in pieces), or a line of more
@@ -1047,6 +1056,12 @@ priv fn hashed_name(path: str) -> bool {
 /// file is code. "" when the file is kept.
 priv fn left_out_why(path: str, src: [u8]) -> str {
     let low = grafel.syntax.ascii_lower(path)
+    if low.ends_with(".cs") {
+        if low.ends_with(".g.cs") { return "generated (*.g.cs)" }
+        if low.ends_with(".designer.cs") { return "generated (*.designer.cs)" }
+        if low.ends_with(".generated.cs") { return "generated (*.generated.cs)" }
+        if in_build_folder(path) { return "in bin/ or obj/" }
+    }
     if !(low.ends_with(".js") || low.ends_with(".mjs") || low.ends_with(".cjs") || low.ends_with(".jsx")) { return "" }
     if low.ends_with(".min.js") { return "minified (*.min.js)" }
     if hashed_name(path) { return "a piece of a web bundle (a hash in its name)" }
@@ -1266,6 +1281,7 @@ priv fn parsed(p: grafel.syntax.Parser, shared: Shared, path: str, src: [u8], co
             .Python => grafel.extract.python.rows(p, t, src)?,
             .Blood => grafel.extract.blood.rows(p, t, src, shared.pkg)?,
             .Go => grafel.extract.go.rows(p, t, src)?,
+            .CSharp => grafel.extract.csharp.rows(p, t, src)?,
         }
         let wide = shared.gate_all || (shared.gates.len() > 0 && grafel.syntax.TsFlat.names(src, shared.gates.view_of()) > 0)
         let text = text_frame(path, src, decl_lines(rows.view_of(), wide).view_of())
@@ -1958,7 +1974,7 @@ priv fn outputs(l: grafel.syntax.Lang, graph: bool = true, lean: bool = false) -
     let out: Vec<str> = ["syntax.facts", "syntax.index", "syntax.text", "entities.facts", "links.facts"]
     // In the lean form Java and Go are linked straight to lean.facts; the others keep their links, converted.
     if lean {
-        if l == .Java || l == .Go { out = ["syntax.facts", "syntax.index", "syntax.text"] }
+        if l == .Java || l == .Go || l == .CSharp { out = ["syntax.facts", "syntax.index", "syntax.text"] }
         out.push("lean.facts")
     }
     if graph { for f in graph_outputs() { out.push(f.clone()) } }

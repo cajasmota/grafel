@@ -1,2 +1,4 @@
 file A.java  -:0
+file d.cs  -:0
 type A  A.java:1
+type D  d.cs:1
