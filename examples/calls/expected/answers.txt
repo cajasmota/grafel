@@ -25,9 +25,7 @@ Orders.Put  function  go/repo/repo.go:21
 OrderRepo.__init__  function  py/repo.py:8
 Orders.PutAll  function  go/repo/repo.go:26
 $ cycles
-cycles	1	1
-cycle	12	26,29,35,37,70,71,72,73,74,75,79,80
-filecycle	10	go/cmd/a/main.go	go/cmd/b/main.go	go/publisher/publisher.go	go/repo/repo.go	infra/app.ts	java/src/main/java/com/acme/OrderHandler.java	py/handler.py	py/repo.py	ts/notifier.ts	ts/send.ts
+no circles
 $ modules --depth 1
 modules	6	11
 module	go	infra	5	SENDS_TO=3	WRITES=2
