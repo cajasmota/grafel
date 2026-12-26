@@ -344,12 +344,9 @@ priv fn ask_stages(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbF
 }
 
 /// `grafel serve <dir>`: answers the MCP protocol on stdin and stdout until stdin closes.
-priv fn serve_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.wire.Corrupt } {
+priv fn serve_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError } {
     if a.len() != 2 { fail Usage { why: usage() } }
-    // A folder of graph.db is read question by question (grafel.mcp): the graph held for the session is empty.
-    let g = grafel.graph.Graph.from_mem(a[1], grafel.graph.Mem.empty())?
-    defer grafel.graph.Graph.close(move g)
-    grafel.mcp.serve(g, a[1])?
+    grafel.mcp.serve(a[1])?
 }
 
 /// The word-vector pack, from GRAFEL_VECTORS. Unset and empty are the same: there is none.

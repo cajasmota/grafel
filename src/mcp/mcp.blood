@@ -23,54 +23,21 @@ priv fn server() -> grafel.mcp.protocol.Server {
         description: "What this entity calls: the CALLS links out of it, best rank first. Default limit 20, highest 200.",
         schema: "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}},\"required\":[\"name\"]}",
     })
-    tools.push(grafel.mcp.protocol.Tool {
-        name: "communities",
-        description: "Communities of the graph, largest first: number, size, modularity, name and top entities. Needs gp analyze. Default limit 20, highest 200.",
-        schema: "{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}}}",
-    })
-    tools.push(grafel.mcp.protocol.Tool {
-        name: "community",
-        description: "The community of an entity, with its most important members. Needs gp analyze.",
-        schema: "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}",
-    })
-    tools.push(grafel.mcp.protocol.Tool {
-        name: "important",
-        description: "Entities by centrality, then rank, with both numbers and why each is listed. Needs gp analyze. Default limit 20, highest 200.",
-        schema: "{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}}}",
-    })
-    tools.push(grafel.mcp.protocol.Tool {
-        name: "flow",
-        description: "The process flows that start at this entity, or without a name the longest ones. Needs gp analyze. Default limit 20, highest 200.",
-        schema: "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}}}",
-    })
     grafel.mcp.protocol.Server {
         name: "gp",
         version: "0",
-        instructions: "Read-only answers from a finished grafel graph: find entities by name, and their callers and callees. After `grafel analyze`: communities, the community of an entity, important entities and flows.",
+        instructions: "Read-only answers from graph.db: find entities by name, and their callers and callees.",
         tools,
     }
 }
 
-/// Answers one JSON-RPC line, or .None for a notification. The four analysis tools answer from the analysis of `dir`,
-/// which the hold `h` keeps open between requests; the hold comes back with the answer. Every other tool reads
-/// only the graph, and the hold is not touched.
-pub fn answer(g: grafel.graph.Graph, dir: str, move h: grafel.analysis.Held, line: [u8]) -> (grafel.analysis.Held, Option<str>) needs { std.sys.Fs } {
-    match analysis_tool(line) {
-        .None => (h, grafel.mcp.protocol.answer(server(), line, { name, args => run(g, name, args) })),
-        .Some(tool) => {
-            let (h2, t) = analysis_call(g, dir, move h, line, tool)
-            (h2, grafel.mcp.protocol.answer(server(), line, { _name, _args => t.clone() }))
-        }
-    }
+/// Answers one JSON-RPC line, or .None for a notification. Every tool reads only graph.db.
+pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Fs, grafel.db.DbFlat } {
+    grafel.mcp.protocol.answer(server(), line, { name, args => db_call(dir, name, args) })
 }
 
-/// Reads lines from stdin until it closes, and answers on stdout. The analysis is held from the first analysis
-/// question to the end, and checked again on each question.
-pub fn serve(g: grafel.graph.Graph, dir: str) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { std.sys.IoError } {
-    // A folder of graph.db stays one for the session: a file that goes away is then an error, not an empty graph.
-    let from_db = grafel.db_read.present(dir)?
-    let held = grafel.analysis.Held.new(dir)
-    defer grafel.analysis.Held.close(move held)
+/// Reads lines from stdin until it closes, and answers on stdout.
+pub fn serve(dir: str) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { std.sys.IoError } {
     let pending = std.bytes.Bytes.new()
     let skipping = false
     let more = true
@@ -85,9 +52,7 @@ pub fn serve(g: grafel.graph.Graph, dir: str) needs { std.sys.Fs, std.sys.Stdio,
                 if skipping {
                     skipping = false
                 } else if !blank(pending.view_of()) {
-                    let (h2, open) = send(g, dir, from_db, move held, pending.view_of())
-                    held = h2
-                    if !open { return }
+                    if !send(dir, pending.view_of()) { return }
                 }
                 pending = std.bytes.Bytes.new()
             } else if !skipping {
@@ -104,50 +69,36 @@ pub fn serve(g: grafel.graph.Graph, dir: str) needs { std.sys.Fs, std.sys.Stdio,
     }
     // A last line that has no newline before the input closes.
     if !skipping && !blank(pending.view_of()) {
-        let (h3, _) = send(g, dir, from_db, move held, pending.view_of())
-        held = h3
+        let _ = send(dir, pending.view_of())
     }
 }
 
 /// Answers one line and writes the answer with its line break at once. The bool is false when stdout is closed,
 /// or when writing failed for another reason: either way the server stops.
-priv fn send(g: grafel.graph.Graph, dir: str, from_db: bool, move h: grafel.analysis.Held, line: [u8]) -> (grafel.analysis.Held, bool) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } {
-    let db = from_db || (try { grafel.db_read.present(dir)? } catch { std.sys.IoError { .. } => false })
-    let (h2, out) = if db && graph_tool(line) is .Some(tool) {
-        let t = db_call(dir, line, tool)
-        (h, grafel.mcp.protocol.answer(server(), line, { _name, _args => t.clone() }))
-    } else {
-        answer(g, dir, move h, line)
-    }
-    match out {
-        .None => (h2, true),
+priv fn send(dir: str, line: [u8]) -> bool needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } {
+    match answer(dir, line) {
+        .None => true,
         .Some(s) => {
             let open = try { std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("${s}\n"))? } catch { std.sys.IoError { .. } => false }
-            (h2, open)
+            open
         }
-    }
-}
-
-/// The name of one of the three graph tools in a request, when it is a tools/call of one. Otherwise .None.
-priv fn graph_tool(line: [u8]) -> Option<str> {
-    let name: Option<str> = try { std.json.Cursor.new(line).field("params")?.opt_str("name")? } catch { std.json.Bad { .. } => .None }
-    match name {
-        .Some(t) => if t == "find" || t == "callers" || t == "callees" { .Some(t.clone()) } else { .None },
-        .None => .None,
     }
 }
 
 /// A graph tool on a folder of graph.db: the database is opened for this question and closed after it (grafel.db_read, as
 /// the commands), so a file that a later index replaced is the one the next question reads.
-priv fn db_call(dir: str, line: [u8], tool: str) -> grafel.mcp.protocol.ToolOut needs { std.sys.Fs, grafel.db.DbFlat } {
-    let args: std.json.Cursor = try { std.json.Cursor.new(line).field("params")?.field("arguments")? } catch { std.json.Bad { .. } => std.json.Cursor.new(b"{}") }
-    let name = try { args.opt_str("name")? } catch { std.json.Bad { .. } => .None }
+priv fn db_call(dir: str, tool: str, args: [u8]) -> grafel.mcp.protocol.ToolOut needs { std.sys.Fs, grafel.db.DbFlat } {
+    let c = std.json.Cursor.new(args)
+    let name = try { c.opt_str("name")? } catch { std.json.Bad { .. } => .None }
     let entity = match name {
         .Some(x) => x,
         .None => return grafel.mcp.protocol.ToolOut { text: "the argument name must be a string", bad: true },
     }
-    let lim = try { args.opt_u64("limit")? } catch { std.json.Bad { .. } => .Some(0) }
+    let lim = try { c.opt_u64("limit")? } catch { std.json.Bad { .. } => .Some(0) }
     try {
+        if !grafel.db_read.present(dir)? {
+            fail std.sys.IoError { path: "$dir/graph.db", kind: .NotFound }
+        }
         let t = grafel.db_read.answer(dir, tool, entity, lim)?
         grafel.mcp.protocol.ToolOut { text: t.text, bad: t.bad }
     } catch {
@@ -162,47 +113,4 @@ priv fn blank(b: [u8]) -> bool {
         if x != 32 && x != 9 && x != 13 { return false }
     }
     true
-}
-
-// ---- the tools ----
-
-/// Runs one graph tool with its arguments (a JSON object). Bad arguments and a damaged graph are error answers,
-/// not protocol errors. The texts come from grafel.answers; this only reads the JSON. The analysis tools are not here.
-priv fn run(g: grafel.graph.Graph, tool: str, args: [u8]) -> grafel.mcp.protocol.ToolOut {
-    let c = std.json.Cursor.new(args)
-    let name = try { c.opt_str("name")? } catch { std.json.Bad { .. } => .None }
-    let entity = match name {
-        .Some(x) => x,
-        .None => return grafel.mcp.protocol.ToolOut { text: "the argument name must be a string", bad: true },
-    }
-    // A limit that is absent or null is the default. A limit that is not an integer is read as 0, and the answer refuses it.
-    let lim = try { c.opt_u64("limit")? } catch { std.json.Bad { .. } => .Some(0) }
-    let t = grafel.answers.answer(g, tool, entity, lim)
-    grafel.mcp.protocol.ToolOut { text: t.text, bad: t.bad }
-}
-
-/// The name of an analysis tool in a request, when the request is a tools/call of one of the four. Otherwise .None.
-priv fn analysis_tool(line: [u8]) -> Option<str> {
-    let name: Option<str> = try { std.json.Cursor.new(line).field("params")?.opt_str("name")? } catch { std.json.Bad { .. } => .None }
-    match name {
-        .Some(t) => if is_analysis(t) { .Some(t.clone()) } else { .None },
-        .None => .None,
-    }
-}
-
-priv fn is_analysis(t: str) -> bool { t == "communities" || t == "community" || t == "important" || t == "flow" }
-
-/// One analysis tool, answered from the held analysis of `dir`. `flow` takes an optional name ("" means the longest
-/// flows); `community` needs one. The hold comes back with the answer.
-priv fn analysis_call(g: grafel.graph.Graph, dir: str, move h: grafel.analysis.Held, line: [u8], tool: str) -> (grafel.analysis.Held, grafel.mcp.protocol.ToolOut) needs { std.sys.Fs } {
-    // The arguments are the object under "arguments". Without them, the request itself is read: it has no "name" or "limit".
-    let args: std.json.Cursor = try { std.json.Cursor.new(line).field("params")?.field("arguments")? } catch { std.json.Bad { .. } => std.json.Cursor.new(line) }
-    let given: Option<str> = try { args.opt_str("name")? } catch { std.json.Bad { .. } => .None }
-    let entity = match given {
-        .Some(x) => x,
-        .None => "",
-    }
-    let lim = try { args.opt_u64("limit")? } catch { std.json.Bad { .. } => .Some(0) }
-    let (h2, t) = grafel.answers.held_question(g, dir, move h, tool, entity, lim)
-    (h2, grafel.mcp.protocol.ToolOut { text: t.text, bad: t.bad })
 }
