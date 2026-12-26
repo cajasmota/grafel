@@ -46,7 +46,7 @@ fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>>
     rev
 }
 
-fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules) -> Vec<u32> needs { grafel.db.DbFlat } {
+fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules) -> Vec<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     let out: Vec<u32> = []
     let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
     for si in 0..ix.files.len() {
@@ -88,6 +88,12 @@ pub fn values_run(dir: str, lost_flag: bool) -> str
     run_engine(mut e, ix, mut ld, tails, aws, hr, ix.rev, seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail grafel.db.DbError { code: ld.err_code, text: ld.err_text.clone() } }
+    if ld.err_kind == 3 {
+        match ld.err_io {
+            .Some(kind) => fail std.sys.IoError { kind: kind, path: ld.err_text.clone() },
+            .None => {}
+        }
+    }
     let body = print_engine(e)
     if !lost_flag { return body }
     let lost = lost_lines(e)

@@ -9,9 +9,9 @@ pub struct Eval {
     pub gofields: Map<(str, str, str), u32>,
 }
 
-pub fn new_eval() -> Eval needs { grafel.db.DbFlat } { Eval { vs: new(), busy: [], busy_ret: [], gofields: [] } }
+pub fn new_eval() -> Eval needs { grafel.db.DbFlat, std.sys.Fs } { Eval { vs: new(), busy: [], busy_ret: [], gofields: [] } }
 
-fn folder_of(path: str) -> str needs { grafel.db.DbFlat } {
+fn folder_of(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let i = path.len()
     while i > 0 {
         i -= 1
@@ -20,7 +20,7 @@ fn folder_of(path: str) -> str needs { grafel.db.DbFlat } {
     path.clone()
 }
 
-fn upper_ascii(s: str) -> str needs { grafel.db.DbFlat } {
+fn upper_ascii(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let b = std.bytes.Bytes.new()
     for i in 0..s.len() {
         let c = s.byte(i)
@@ -29,7 +29,7 @@ fn upper_ascii(s: str) -> str needs { grafel.db.DbFlat } {
     b.into_str_lossy()
 }
 
-fn node_kind_name(k: u8) -> str needs { grafel.db.DbFlat } {
+fn node_kind_name(k: u8) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     match k {
         KIND_FILE => "file", KIND_IMPORT => "import", KIND_CLASS => "class", KIND_FIELD => "field",
         KIND_FUNCTION => "function", KIND_PARAM => "param", KIND_VAR => "var", KIND_ASSIGN => "assign",
@@ -42,14 +42,14 @@ fn node_kind_name(k: u8) -> str needs { grafel.db.DbFlat } {
 }
 
 /// The class with this name in file `fsi`, as a position in its FileModel.classes.
-pub fn class_at_name(mut ld: Loaded, ix: Index, fsi: u32, name: str) -> Option<u32> needs { grafel.db.DbFlat } {
+pub fn class_at_name(mut ld: Loaded, ix: Index, fsi: u32, name: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     match at(mut ld, ix, fsi).class_at.get_view(name) {
         .Some(ci) => .Some(ci + 0),
         .None => .None,
     }
 }
 
-pub fn dotted(t: Tree, n: u32) -> Option<str> needs { grafel.db.DbFlat } {
+pub fn dotted(t: Tree, n: u32) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     if n == NO_KID { return .None }
     let k = tree_kind(t, n)
     if k == KIND_NAME { return .Some(tree_name(t, n)) }
@@ -67,7 +67,7 @@ pub fn dotted(t: Tree, n: u32) -> Option<str> needs { grafel.db.DbFlat } {
     } else { .None }
 }
 
-fn uses_node(t: Tree, n: u32, name: str) -> bool needs { grafel.db.DbFlat } {
+fn uses_node(t: Tree, n: u32, name: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     if n == NO_KID { return false }
     if tree_kind(t, n) == KIND_NAME { return tree_name(t, n) == name }
     for c in tree_kids(t, n) {
@@ -76,7 +76,7 @@ fn uses_node(t: Tree, n: u32, name: str) -> bool needs { grafel.db.DbFlat } {
     false
 }
 
-fn env_member(txt: str) -> Option<str> needs { grafel.db.DbFlat } {
+fn env_member(txt: str) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     let rest = ""
     let ok = false
     if txt.starts_with("process.env.") { rest = txt[12..txt.len()].clone(); ok = true }
@@ -91,7 +91,7 @@ fn env_member(txt: str) -> Option<str> needs { grafel.db.DbFlat } {
     .Some(rest)
 }
 
-fn upper_const(name: str) -> bool needs { grafel.db.DbFlat } {
+fn upper_const(name: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     if name.len() < 2 { return false }
     let b0 = name.byte(0)
     if !(b0 >= 'A' && b0 <= 'Z') { return false }
@@ -103,7 +103,7 @@ fn upper_const(name: str) -> bool needs { grafel.db.DbFlat } {
 }
 
 /// Does the file import something with this text in its module or imported name?
-pub fn imports_match(m: FileModel, text: str) -> bool needs { grafel.db.DbFlat } {
+pub fn imports_match(m: FileModel, text: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     for k in m.imports.keys_view() {
         let (modn, imp) = m.imports.get_cloned(k) ?? ("", "")
         if modn.contains(text) || imp.contains(text) { return true }
@@ -111,7 +111,7 @@ pub fn imports_match(m: FileModel, text: str) -> bool needs { grafel.db.DbFlat }
     false
 }
 
-fn http_module(mod: str) -> Option<str> needs { grafel.db.DbFlat } {
+fn http_module(mod: str) -> Option<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     if mod == "axios" { return .Some("axios") }
     if mod == "requests" { return .Some("requests") }
     if mod == "httpx" { return .Some("requests") }
@@ -122,7 +122,7 @@ fn http_module(mod: str) -> Option<str> needs { grafel.db.DbFlat } {
     .None
 }
 
-fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> needs { grafel.db.DbFlat } {
+fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     let kind = ""
     let need = ""
     if t == "HttpClient" { kind = "angular"; need = "@angular/common/http" }
@@ -140,7 +140,7 @@ fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> needs { grafel.d
 }
 
 /// The value of expression node `n` in function `fi` of file `fsi`.
-pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat } {
+pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if n == NO_KID { return undef(mut st.vs) }
     if d > 30 { return u(mut st.vs, "deep") }
     let k = tree_kind(at(mut ld, ix, fsi).tree, n)
@@ -267,7 +267,7 @@ pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Ta
 }
 
 pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, d: u32, recv: u32, name: str) -> u32 needs { grafel.db.DbFlat } {
+    fsi: u32, fi: u32, d: u32, recv: u32, name: str) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if d > 30 { return u(mut st.vs, "deep") }
     let tdot: Option<str> = if recv == NO_KID { .None } else { dotted(at(mut ld, ix, fsi).tree, recv) }
     let txt = match tdot {
@@ -297,9 +297,9 @@ pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
         let cname = text_at(st.vs, val_b(st.vs, v))
         if class_at_name(mut ld, ix, cfid, cname) is .Some(ci) {
             need(mut ld, ix, cfid)
-            let has_f = ld.ms[cfid.to_u64()].classes[ci.to_u64()].fields.contains(name)
+            let has_f = ld.ms[ld.slot[cfid.to_u64()].to_u64()].classes[ci.to_u64()].fields.contains(name)
             if has_f {
-                let defs = ld.ms[cfid.to_u64()].classes[ci.to_u64()].fields.get_cloned(name) ?? []
+                let defs = ld.ms[ld.slot[cfid.to_u64()].to_u64()].classes[ci.to_u64()].fields.get_cloned(name) ?? []
                 let vals: Vec<u32> = []
                 for j in 0..defs.len() {
                     let def = defs[j]
@@ -310,9 +310,9 @@ pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
                 return alt(mut st.vs, vals.view_of())
             }
             need(mut ld, ix, cfid)
-            let has_m = ld.ms[cfid.to_u64()].classes[ci.to_u64()].methods.contains(name)
+            let has_m = ld.ms[ld.slot[cfid.to_u64()].to_u64()].classes[ci.to_u64()].methods.contains(name)
             if has_m {
-                let mi = ld.ms[cfid.to_u64()].classes[ci.to_u64()].methods.get_cloned(name) ?? 0
+                let mi = ld.ms[ld.slot[cfid.to_u64()].to_u64()].classes[ci.to_u64()].methods.get_cloned(name) ?? 0
                 return fnv(mut st.vs, cfid, mi)
             }
         }
@@ -325,10 +325,10 @@ pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
             let cname = text_at(st.vs, val_b(st.vs, tag))
             if class_at_name(mut ld, ix, cfid, cname) is .Some(ci) {
                 need(mut ld, ix, cfid)
-                let has_m = ld.ms[cfid.to_u64()].classes[ci.to_u64()].methods.contains(name)
+                let has_m = ld.ms[ld.slot[cfid.to_u64()].to_u64()].classes[ci.to_u64()].methods.contains(name)
                 if has_m {
                     need(mut ld, ix, cfid)
-                    let mi = ld.ms[cfid.to_u64()].classes[ci.to_u64()].methods.get_cloned(name) ?? 0
+                    let mi = ld.ms[ld.slot[cfid.to_u64()].to_u64()].classes[ci.to_u64()].methods.get_cloned(name) ?? 0
                     return bound(mut st.vs, cfid, mi, v)
                 }
                 return instfield(mut st, ix, mut ld, tails, cfid, ci, v, name, d + 1)
@@ -358,7 +358,7 @@ pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
 
 /// The value of a name in function `fi` of file `fsi`.
 pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    name: str, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    name: str, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let fcls = at(mut ld, ix, fsi).fns[fi.to_u64()].cls
     if (name == "this" || name == "self") && fcls != NONE {
         let cname = at(mut ld, ix, fsi).classes[fcls.to_u64()].name.clone()
@@ -391,28 +391,28 @@ pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
 }
 
 fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    name: str, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    name: str, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let ai = fi
     loop {
         need(mut ld, ix, fsi)
-        let anode = ld.ms[fsi.to_u64()].fns[ai.to_u64()].node
+        let anode = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].node
         if anode != NO_KID {
-            let plen = ld.ms[fsi.to_u64()].fns[ai.to_u64()].params.len()
+            let plen = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].params.len()
             for i in 0..plen {
                 need(mut ld, ix, fsi)
-                let pn = ld.ms[fsi.to_u64()].fns[ai.to_u64()].params[i].name.clone()
+                let pn = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].params[i].name.clone()
                 if pn == name {
                     let v0 = p(mut st.vs, fsi, ai, i.to_u32(), [])
                     need(mut ld, ix, fsi)
-                    let has_loc = ld.ms[fsi.to_u64()].fns[ai.to_u64()].locals.contains(name)
+                    let has_loc = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.contains(name)
                     if has_loc {
-                        let defs = ld.ms[fsi.to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
+                        let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
                         let vals: Vec<u32> = [v0]
                         for j in 0..defs.len() {
                             let def = defs[j]
                             if def.node == NO_KID { continue }
                             need(mut ld, ix, fsi)
-                            if uses_node(ld.ms[fsi.to_u64()].tree, def.node, name) { continue }
+                            if uses_node(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, def.node, name) { continue }
                             vals.push(ev(mut st, ix, mut ld, tails, def.node, fsi, def.scope, d + 1))
                         }
                         return alt(mut st.vs, vals.view_of())
@@ -440,9 +440,9 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             }
         }
         need(mut ld, ix, fsi)
-        let has_loc = ld.ms[fsi.to_u64()].fns[ai.to_u64()].locals.contains(name)
+        let has_loc = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.contains(name)
         if has_loc {
-            let defs = ld.ms[fsi.to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
+            let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
             let vals: Vec<u32> = []
             for j in 0..defs.len() {
                 let def = defs[j]
@@ -452,9 +452,9 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 let path = def.path.clone()
                 let v = 0
                 need(mut ld, ix, fsi)
-                let ek = tree_kind(ld.ms[fsi.to_u64()].tree, e)
-                if ek == KIND_FUNCTION && ld.ms[fsi.to_u64()].tree.nodes[e.to_u64()].x < 0 {
-                    let xi = 0 - ld.ms[fsi.to_u64()].tree.nodes[e.to_u64()].x.to_i64() - 1
+                let ek = tree_kind(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, e)
+                if ek == KIND_FUNCTION && ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x < 0 {
+                    let xi = 0 - ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x.to_i64() - 1
                     v = fnv(mut st.vs, fsi, xi.to_u32())
                 } else if ek == KIND_CLASS {
                     v = cls(mut st.vs, fsi, name)
@@ -469,7 +469,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             }
             if vals.len() == 0 {
                 need(mut ld, ix, fsi)
-                let wt = ld.ms[fsi.to_u64()].fns[ai.to_u64()].writes_type.get_cloned(name)
+                let wt = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].writes_type.get_cloned(name)
                 if wt is .Some(t) {
                     if t != "" {
                         if typed_val(mut st, at(mut ld, ix, fsi), t) is .Some(tv) { return tv }
@@ -479,7 +479,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             }
             let v = alt(mut st.vs, vals.view_of())
             need(mut ld, ix, fsi)
-            let ws = ld.ms[fsi.to_u64()].fns[ai.to_u64()].writes_set.get_cloned(name) ?? []
+            let ws = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].writes_set.get_cloned(name) ?? []
             for j in 0..ws.len() {
                 if val_kind(st.vs, v) == K_O {
                     let fld = ws[j].field.clone()
@@ -488,7 +488,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 }
             }
             need(mut ld, ix, fsi)
-            let wt2 = ld.ms[fsi.to_u64()].fns[ai.to_u64()].writes_type.get_cloned(name)
+            let wt2 = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].writes_type.get_cloned(name)
             if wt2 is .Some(t) {
                 if t != "" && val_kind(st.vs, v) == K_U {
                     if typed_val(mut st, at(mut ld, ix, fsi), t) is .Some(tv) { return tv }
@@ -496,33 +496,33 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             }
             return v
         }
-        let par = ld.ms[fsi.to_u64()].fns[ai.to_u64()].parent
+        let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].parent
         if par == NONE { break }
         ai = par
     }
     need(mut ld, ix, fsi)
-    let has_class = ld.ms[fsi.to_u64()].class_at.contains(name)
+    let has_class = ld.ms[ld.slot[fsi.to_u64()].to_u64()].class_at.contains(name)
     if has_class {
         return cls(mut st.vs, fsi, name)
     }
     need(mut ld, ix, fsi)
-    let has_imp = ld.ms[fsi.to_u64()].imports.contains(name)
+    let has_imp = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.contains(name)
     if has_imp {
-        let (modn, imp) = ld.ms[fsi.to_u64()].imports.get_cloned(name) ?? ("", "")
+        let (modn, imp) = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_cloned(name) ?? ("", "")
         return imported(mut st, ix, mut ld, tails, fsi, modn, imp, d + 1)
     }
     need(mut ld, ix, fsi)
-    let fcls = ld.ms[fsi.to_u64()].fns[fi.to_u64()].cls
+    let fcls = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].cls
     if fcls != NONE {
         need(mut ld, ix, fsi)
-        let has_ft = ld.ms[fsi.to_u64()].classes[fcls.to_u64()].fields.contains(name)
-            || ld.ms[fsi.to_u64()].classes[fcls.to_u64()].types.contains(name)
+        let has_ft = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[fcls.to_u64()].fields.contains(name)
+            || ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[fcls.to_u64()].types.contains(name)
         if has_ft {
             return field(mut st, ix, mut ld, tails, fsi, fcls, name, fi, d + 1)
         }
     }
     need(mut ld, ix, fsi)
-    let slang = ld.ms[fsi.to_u64()].lang.clone()
+    let slang = ld.ms[ld.slot[fsi.to_u64()].to_u64()].lang.clone()
     if slang == "go" {
         match gopkg(mut st, ix, mut ld, tails, fsi, name.clone(), d) {
             .Some(v) => return v,
@@ -536,7 +536,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     u(mut st.vs, "global")
 }
 
-fn graph_node_named(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool needs { grafel.db.DbFlat } {
+fn graph_node_named(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     match ix.node_map.get_cloned(fid.to_i64()) {
         .Some(si) => {
             let nf = at(mut ld, ix, si).fns.len()
@@ -555,20 +555,20 @@ fn graph_node_named(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool need
 
 /// A name of another file of the same Go folder, as Engine.gopkg.
 fn gopkg(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, name: str, d: u32) -> Option<u32> needs { grafel.db.DbFlat } {
+    fsi: u32, name: str, d: u32) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
-    let folder = folder_of(ld.ms[fsi.to_u64()].path.clone())
-    let self_fid = ld.ms[fsi.to_u64()].fid
+    let folder = folder_of(ld.ms[ld.slot[fsi.to_u64()].to_u64()].path.clone())
+    let self_fid = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fid
     match ix.go_dirs.get_view(folder) {
         .Some(list) => {
             for i in 0..list.len() {
                 let s2 = list[i]
                 need(mut ld, ix, s2)
-                let sfid = ld.ms[s2.to_u64()].fid
+                let sfid = ld.ms[ld.slot[s2.to_u64()].to_u64()].fid
                 if sfid == self_fid { continue }
                 if !graph_node_named(ix, mut ld, sfid, name.clone()) { continue }
                 need(mut ld, ix, s2)
-                let has_loc = ld.ms[s2.to_u64()].fns[0].locals.contains(name.clone())
+                let has_loc = ld.ms[ld.slot[s2.to_u64()].to_u64()].fns[0].locals.contains(name.clone())
                 if !has_loc { continue }
                 let v = lookup(mut st, ix, mut ld, tails, name.clone(), s2, 0, d + 1)
                 return .Some(v)
@@ -581,7 +581,7 @@ fn gopkg(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
 
 /// What an imported name of a module means, as Engine.imported.
 pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, mod: str, imp: str, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    fsi: u32, mod: str, imp: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if http_module(mod) is .Some(v) {
         let path: Vec<str> = if imp == "*" || imp == "default" { [] } else { [imp.clone()] }
         return lib(mut st.vs, v, path.view_of())
@@ -624,12 +624,12 @@ pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
 
 /// A name exported from file `fid`, as Engine.export.
 pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fid: u32, name: str, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    fid: u32, name: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if d > 30 { return u(mut st.vs, "deep") }
     let local = name.clone()
     need(mut ld, ix, fid)
-    let has_exp = ld.ms[fid.to_u64()].exports.contains(name)
-    let exp = ld.ms[fid.to_u64()].exports.get_cloned(name) ?? ("", "")
+    let has_exp = ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.contains(name)
+    let exp = ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.get_cloned(name) ?? ("", "")
     if has_exp {
         let b = exp.0
         let c = exp.1
@@ -645,18 +645,18 @@ pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
         local = if c != "" { c } else { name.clone() }
     }
     need(mut ld, ix, fid)
-    let has_local = ld.ms[fid.to_u64()].fns[0].locals.contains(local.clone())
-        || ld.ms[fid.to_u64()].imports.contains(local.clone())
-        || ld.ms[fid.to_u64()].class_at.contains(local.clone())
+    let has_local = ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[0].locals.contains(local.clone())
+        || ld.ms[ld.slot[fid.to_u64()].to_u64()].imports.contains(local.clone())
+        || ld.ms[ld.slot[fid.to_u64()].to_u64()].class_at.contains(local.clone())
     if has_local {
         return lookup(mut st, ix, mut ld, tails, local, fid, 0, d + 1)
     }
     let keys: Vec<str> = []
-    for k in ld.ms[fid.to_u64()].exports.keys_view() { keys.push(k.clone()) }
+    for k in ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.keys_view() { keys.push(k.clone()) }
     for a in keys {
         if a == "*" {
             need(mut ld, ix, fid)
-            let (b, _) = ld.ms[fid.to_u64()].exports.get_cloned("*") ?? ("", "")
+            let (b, _) = ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.get_cloned("*") ?? ("", "")
             match fv_resolve(ix, fid, b, tails) {
                 .Some(t) => {
                     let r = export_val(mut st, ix, mut ld, tails, t, name.clone(), d + 1)
@@ -667,14 +667,14 @@ pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
         }
     }
     need(mut ld, ix, fid)
-    let flang = ld.ms[fid.to_u64()].lang.clone()
+    let flang = ld.ms[ld.slot[fid.to_u64()].to_u64()].lang.clone()
     if flang == "python" {
         if fv_resolve(ix, fid, ".$name", tails) is .Some(t) { return module(mut st.vs, t) }
     }
     u(mut st.vs, "export not found")
 }
 
-fn java_tail(path: str) -> str needs { grafel.db.DbFlat } {
+fn java_tail(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let at: u64 = 0
     let i = path.len()
     while i > 0 {
@@ -684,7 +684,7 @@ fn java_tail(path: str) -> str needs { grafel.db.DbFlat } {
     path[at..path.len()].clone()
 }
 
-fn java_stem(path: str) -> str needs { grafel.db.DbFlat } {
+fn java_stem(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let slash: u64 = 0
     let i = path.len()
     while i > 0 {
@@ -702,17 +702,17 @@ fn java_stem(path: str) -> str needs { grafel.db.DbFlat } {
 
 /// A field or method of a class, as Engine.field.
 pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
-    let ty_all = ld.ms[fsi.to_u64()].classes[ci.to_u64()].types.get_cloned(name.clone()) ?? ""
+    let ty_all = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].types.get_cloned(name.clone()) ?? ""
     if ty_all != "" {
         if typed_val(mut st, at(mut ld, ix, fsi), ty_all.clone()) is .Some(tv) { return tv }
     }
     let an = ".$name"
     need(mut ld, ix, fsi)
-    let has_annot = ld.ms[fsi.to_u64()].classes[ci.to_u64()].annot.contains(an.clone())
+    let has_annot = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].annot.contains(an.clone())
     if has_annot {
-        let anns = ld.ms[fsi.to_u64()].classes[ci.to_u64()].annot.get_cloned(an) ?? []
+        let anns = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].annot.get_cloned(an) ?? []
         for j in 0..anns.len() {
             let a = anns[j]
             if tree_name(at(mut ld, ix, fsi).tree, a) == "Value" {
@@ -736,11 +736,11 @@ pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
         }
     }
     need(mut ld, ix, fsi)
-    let has_fields = ld.ms[fsi.to_u64()].classes[ci.to_u64()].fields.contains(name)
+    let has_fields = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.contains(name)
     if has_fields {
-        let defs = ld.ms[fsi.to_u64()].classes[ci.to_u64()].fields.get_cloned(name) ?? []
-        let ctor = ld.ms[fsi.to_u64()].classes[ci.to_u64()].ctor
-        let cname = ld.ms[fsi.to_u64()].classes[ci.to_u64()].name.clone()
+        let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.get_cloned(name) ?? []
+        let ctor = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].ctor
+        let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
         let vals: Vec<u32> = []
         for j in 0..defs.len() {
             let def = defs[j]
@@ -750,9 +750,9 @@ pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
                 let sc = def.scope
                 let e = def.node
                 need(mut ld, ix, fsi)
-                let scnode = ld.ms[fsi.to_u64()].fns[sc.to_u64()].node
+                let scnode = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[sc.to_u64()].node
                 let hp = if scnode != NO_KID && sc == ctor {
-                    let params = ld.ms[fsi.to_u64()].fns[sc.to_u64()].params.clone()
+                    let params = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[sc.to_u64()].params.clone()
                     has_param(at(mut ld, ix, fsi).tree, e, params.view_of())
                 } else { false }
                 if hp {
@@ -775,32 +775,32 @@ pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
         return alt(mut st.vs, vals.view_of())
     }
     need(mut ld, ix, fsi)
-    let has_m = ld.ms[fsi.to_u64()].classes[ci.to_u64()].methods.contains(name)
+    let has_m = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].methods.contains(name)
     if has_m {
-        let mi = ld.ms[fsi.to_u64()].classes[ci.to_u64()].methods.get_cloned(name) ?? 0
-        let cname = ld.ms[fsi.to_u64()].classes[ci.to_u64()].name.clone()
+        let mi = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].methods.get_cloned(name) ?? 0
+        let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
         let recv = selfv(mut st.vs, fsi, cname)
         return bound(mut st.vs, fsi, mi, recv)
     }
     need(mut ld, ix, fsi)
-    let ctor = ld.ms[fsi.to_u64()].classes[ci.to_u64()].ctor
+    let ctor = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].ctor
     if ctor != NONE {
-        let plen = ld.ms[fsi.to_u64()].fns[ctor.to_u64()].params.len()
+        let plen = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ctor.to_u64()].params.len()
         for i in 0..plen {
             need(mut ld, ix, fsi)
-            if ld.ms[fsi.to_u64()].fns[ctor.to_u64()].params[i].name == name {
-                let cname = ld.ms[fsi.to_u64()].classes[ci.to_u64()].name.clone()
+            if ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ctor.to_u64()].params[i].name == name {
+                let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
                 return this(mut st.vs, fsi, cname, [name.clone()])
             }
         }
     }
     need(mut ld, ix, fsi)
-    let slang = ld.ms[fsi.to_u64()].lang.clone()
+    let slang = ld.ms[ld.slot[fsi.to_u64()].to_u64()].lang.clone()
     if slang == "java" && ty_all != "" {
         need(mut ld, ix, fsi)
-        let has_imp = ld.ms[fsi.to_u64()].imports.contains(ty_all.clone())
+        let has_imp = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.contains(ty_all.clone())
         if has_imp {
-            let (mn, im) = ld.ms[fsi.to_u64()].imports.get_cloned(ty_all.clone()) ?? ("", "")
+            let (mn, im) = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_cloned(ty_all.clone()) ?? ("", "")
             let v = imported(mut st, ix, mut ld, tails, fsi, mn, im, d + 1)
             if val_kind(st.vs, v) == K_CLS {
                 let f2 = val_a(st.vs, v)
@@ -813,7 +813,7 @@ pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
     u(mut st.vs, "field")
 }
 
-pub fn has_param(t: Tree, e: u32, params: [Param]) -> bool needs { grafel.db.DbFlat } {
+pub fn has_param(t: Tree, e: u32, params: [Param]) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     for p in params {
         if uses_node(t, e, p.name.clone()) { return true }
     }
@@ -821,7 +821,7 @@ pub fn has_param(t: Tree, e: u32, params: [Param]) -> bool needs { grafel.db.DbF
 }
 
 /// The keys and values of an instance body object.
-pub fn inst_args(vs: Values, instv: u32) -> Map<str, u32> needs { grafel.db.DbFlat } {
+pub fn inst_args(vs: Values, instv: u32) -> Map<str, u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     let args: Map<str, u32> = []
     if val_kind(vs, instv) != K_INST { return args }
     let body = val_child(vs, instv, 1)
@@ -838,12 +838,12 @@ pub fn inst_args(vs: Values, instv: u32) -> Map<str, u32> needs { grafel.db.DbFl
 }
 
 pub fn default_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, i: u32) -> u32 needs { grafel.db.DbFlat } {
+    fsi: u32, fi: u32, i: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
-    let plen = ld.ms[fsi.to_u64()].fns[fi.to_u64()].params.len()
+    let plen = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].params.len()
     if i < plen {
-        let dflt = ld.ms[fsi.to_u64()].fns[fi.to_u64()].params[i].dflt
-        let par = ld.ms[fsi.to_u64()].fns[fi.to_u64()].parent
+        let dflt = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].params[i].dflt
+        let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].parent
         if dflt != NO_KID {
             let scope = if par != NONE { par } else { fi }
             return ev(mut st, ix, mut ld, tails, dflt, fsi, scope, 0)
@@ -854,12 +854,12 @@ pub fn default_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str
 
 /// A field of one instance, as Engine.instfield.
 pub fn instfield(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, ci: u32, instv: u32, name: str, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    fsi: u32, ci: u32, instv: u32, name: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if d > 8 { return u(mut st.vs, "deep") }
     need(mut ld, ix, fsi)
-    let cname = ld.ms[fsi.to_u64()].classes[ci.to_u64()].name.clone()
-    let ctor = ld.ms[fsi.to_u64()].classes[ci.to_u64()].ctor
-    let has_fields = ld.ms[fsi.to_u64()].classes[ci.to_u64()].fields.contains(name)
+    let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
+    let ctor = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].ctor
+    let has_fields = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.contains(name)
     let args = inst_args(st.vs, instv)
     if !has_fields {
         if ctor == NONE { return u(mut st.vs, "field") }
@@ -868,7 +868,7 @@ pub fn instfield(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
     }
     let vals: Vec<u32> = []
     need(mut ld, ix, fsi)
-    let defs = ld.ms[fsi.to_u64()].classes[ci.to_u64()].fields.get_cloned(name) ?? []
+    let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.get_cloned(name) ?? []
     for j in 0..defs.len() {
             let def = defs[j]
             if def.is_param {
@@ -928,7 +928,7 @@ pub fn instfield(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
     alt(mut st.vs, vals.view_of())
 }
 
-fn is_test_path(p: str) -> bool needs { grafel.db.DbFlat } {
+fn is_test_path(p: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     if p.ends_with("_test.go") { return true }
     if p.contains(".test.") || p.contains(".spec.") { return true }
     if p.contains("/test/") || p.contains("/tests/") || p.contains("/__tests__/") { return true }
@@ -937,7 +937,7 @@ fn is_test_path(p: str) -> bool needs { grafel.db.DbFlat } {
     false
 }
 
-fn go_type_tail(name: str) -> str needs { grafel.db.DbFlat } {
+fn go_type_tail(name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let at: u64 = 0
     let i = name.len()
     while i > 0 {
@@ -949,7 +949,7 @@ fn go_type_tail(name: str) -> str needs { grafel.db.DbFlat } {
 
 /// A field of a Go struct: what the literals of the type give it, constructor parameters followed to the callers.
 fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    folder: str, typ: str, name: str, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    folder: str, typ: str, name: str, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let key = (folder.clone(), typ.clone(), name.clone())
     if st.gofields.contains(key.clone()) { return st.gofields.get_cloned(key) ?? 0 }
     st.gofields.insert(key.clone(), u(mut st.vs, "field, in a circle"))
@@ -971,7 +971,7 @@ fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
 }
 
 fn go_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi2: u32, n: u32, fn_i: u32, typ: str, name: str, d: u32, mut vals: Vec<u32>) needs { grafel.db.DbFlat } {
+    fsi2: u32, n: u32, fn_i: u32, typ: str, name: str, d: u32, mut vals: Vec<u32>) needs { grafel.db.DbFlat, std.sys.Fs } {
     if n == NO_KID { return }
     let k = tree_kind(at(mut ld, ix, fsi2).tree, n)
     let fn_here: u32 = if k == KIND_FUNCTION && at(mut ld, ix, fsi2).tree.nodes[n.to_u64()].x < 0 {
@@ -1002,7 +1002,7 @@ fn go_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<T
 
 /// Does call `n` in function `(fsi, fi)` mean function `(gsi, gfi)`? As Engine.refs.
 fn refs_v(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) needs { grafel.db.DbFlat } {
+    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) needs { grafel.db.DbFlat, std.sys.Fs } {
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return (false, NO_KID) }
     let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, 0)
     if val_kind(st.vs, cv) == K_ALT {
@@ -1037,7 +1037,7 @@ fn db_err_in(mut ld: Loaded, code: u32, text: str) {
 
 /// Calls that mean function `(gsi, gfi)`, as Engine.sites: the links of graph.db, then the importing files.
 fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> needs { grafel.db.DbFlat } {
+    gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> needs { grafel.db.DbFlat, std.sys.Fs } {
     let out: Vec<(u32, u32, u32, u32)> = []
     let seen: Map<(u32, u32, u32), bool> = []
     let gtest = is_test_path(at(mut ld, ix, gsi).path.clone())
@@ -1079,12 +1079,12 @@ fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
                             let cands: Vec<(u32, u32)> = []
                             for F in fs {
                                 need(mut ld, ix, fsi2)
-                                let nc = ld.ms[fsi2.to_u64()].fns[F.to_u64()].calls.len()
+                                let nc = ld.ms[ld.slot[fsi2.to_u64()].to_u64()].fns[F.to_u64()].calls.len()
                                 for ci in 0..nc {
-                                    let n = ld.ms[fsi2.to_u64()].fns[F.to_u64()].calls[ci]
+                                    let n = ld.ms[ld.slot[fsi2.to_u64()].to_u64()].fns[F.to_u64()].calls[ci]
                                     need(mut ld, ix, fsi2)
-                                    if tree_kind(ld.ms[fsi2.to_u64()].tree, n) == KIND_CALL
-                                        && ld.ms[fsi2.to_u64()].tree.nodes[n.to_u64()].line == line {
+                                    if tree_kind(ld.ms[ld.slot[fsi2.to_u64()].to_u64()].tree, n) == KIND_CALL
+                                        && ld.ms[ld.slot[fsi2.to_u64()].to_u64()].tree.nodes[n.to_u64()].line == line {
                                         cands.push((F, n))
                                     }
                                 }
@@ -1151,10 +1151,10 @@ fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         for F in 0..nf {
             let fu = F.to_u32()
             need(mut ld, ix, fid)
-            let calls = ld.ms[fid.to_u64()].fns[F].calls.clone()
+            let calls = ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[F].calls.clone()
             for n in calls {
                 need(mut ld, ix, fid)
-                if tree_kind(ld.ms[fid.to_u64()].tree, n) != KIND_CALL { continue }
+                if tree_kind(ld.ms[ld.slot[fid.to_u64()].to_u64()].tree, n) != KIND_CALL { continue }
                 let sk = (fid, fu, n)
                 if seen.contains(sk.clone()) { continue }
                 let nn = tree_name(at(mut ld, ix, fid).tree, n)
@@ -1172,7 +1172,7 @@ fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
 
 /// Replace the parameters of function `(fnsi, fnfi)` in `v` by what its callers pass, as Engine.open_up.
 fn open_up(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    v: u32, fnsi: u32, fnfi: u32, d: u32, depth: u32) -> Vec<u32> needs { grafel.db.DbFlat } {
+    v: u32, fnsi: u32, fnfi: u32, d: u32, depth: u32) -> Vec<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     let ps = places(mut st.vs, v)
     if ps.len() == 0 || depth >= 3 {
         let one: Vec<u32> = [v]
@@ -1201,7 +1201,7 @@ fn open_up(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<T
     out
 }
 
-fn quote_text(s: str) -> str needs { grafel.db.DbFlat } {
+fn quote_text(s: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let b = std.bytes.Bytes.new()
     b.push_byte(34)
     for i in 0..s.len() {
@@ -1217,16 +1217,16 @@ fn quote_text(s: str) -> str needs { grafel.db.DbFlat } {
     b.into_str_lossy()
 }
 
-fn fn_key_text(ix: Index, fsi: u32, idx: u32) -> str needs { grafel.db.DbFlat } {
+fn fn_key_text(ix: Index, fsi: u32, idx: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     "${ix.files[fsi.to_u64()].path}#$idx"
 }
 
-fn class_key_text(ix: Index, fsi: u32, name: str) -> str needs { grafel.db.DbFlat } {
+fn class_key_text(ix: Index, fsi: u32, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     "${ix.files[fsi.to_u64()].path}#$name"
 }
 
 /// A value written as text. A function is PATH#NUMBER.
-pub fn show_value(st: Eval, ix: Index, v: u32) -> str needs { grafel.db.DbFlat } {
+pub fn show_value(st: Eval, ix: Index, v: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     let k = val_kind(st.vs, v)
     if k == K_S { return quote_text(text_at(st.vs, val_a(st.vs, v))) }
     if k == K_U { return "?${text_at(st.vs, val_a(st.vs, v))}" }
@@ -1350,7 +1350,7 @@ pub fn show_value(st: Eval, ix: Index, v: u32) -> str needs { grafel.db.DbFlat }
     "?${kind_name(k)}"
 }
 
-fn lang_wanted(lang: str, langs: [str]) -> bool needs { grafel.db.DbFlat } {
+fn lang_wanted(lang: str, langs: [str]) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     if langs.len() == 0 { return lang == "typescript" || lang == "javascript" }
     for i in 0..langs.len() {
         if langs[i] == lang { return true }
@@ -1380,17 +1380,17 @@ pub fn print_eval(dir: str, langs: [str]) needs { std.sys.Fs, std.sys.Stdio, gra
     for oi in 0..order.len() {
         let si = order[oi]
         need(mut ld, ix, si)
-        let path = ld.ms[si.to_u64()].path.clone()
-        let nf = ld.ms[si.to_u64()].fns.len()
+        let path = ld.ms[ld.slot[si.to_u64()].to_u64()].path.clone()
+        let nf = ld.ms[ld.slot[si.to_u64()].to_u64()].fns.len()
         for fi in 0..nf {
             need(mut ld, ix, si)
-            let nc = ld.ms[si.to_u64()].fns[fi].calls.len()
+            let nc = ld.ms[ld.slot[si.to_u64()].to_u64()].fns[fi].calls.len()
             for ci in 0..nc {
                 need(mut ld, ix, si)
-                let n = ld.ms[si.to_u64()].fns[fi].calls[ci]
+                let n = ld.ms[ld.slot[si.to_u64()].to_u64()].fns[fi].calls[ci]
                 need(mut ld, ix, si)
-                let line = ld.ms[si.to_u64()].tree.nodes[n.to_u64()].line
-                let nm = tree_name(ld.ms[si.to_u64()].tree, n)
+                let line = ld.ms[ld.slot[si.to_u64()].to_u64()].tree.nodes[n.to_u64()].line
+                let nm = tree_name(ld.ms[ld.slot[si.to_u64()].to_u64()].tree, n)
                 if nm == "" { nm = "-" }
                 lines.push("$path:$line $nm")
                 let (pos, kw) = args(mut st, ix, mut ld, tails, n, si, fi.to_u32(), 0)
@@ -1435,6 +1435,12 @@ pub fn print_eval(dir: str, langs: [str]) needs { std.sys.Fs, std.sys.Stdio, gra
     }
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail grafel.db.DbError { code: ld.err_code, text: ld.err_text.clone() } }
+    if ld.err_kind == 3 {
+        match ld.err_io {
+            .Some(kind) => fail std.sys.IoError { kind: kind, path: ld.err_text.clone() },
+            .None => {}
+        }
+    }
     if lines.len() > 0 {
         let body = std.text.join(lines, "\n")
         std.sys.Stdio.write_out("$body\n")?

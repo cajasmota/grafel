@@ -1,20 +1,20 @@
 /// The value of a call: arguments, the callee, the result and parameters bound to arguments.
 namespace grafel.values
 
-fn is_env_call(n: str) -> bool needs { grafel.db.DbFlat } {
+fn is_env_call(n: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     n == "getenv" || n == "Getenv" || n == "getProperty" || n == "getRequiredProperty" || n == "GetString" || n == "LookupEnv"
 }
 
-fn is_encode_call(n: str) -> bool needs { grafel.db.DbFlat } {
+fn is_encode_call(n: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     n == "encodeURIComponent" || n == "encodeURI" || n == "quote" || n == "quote_plus" || n == "PathEscape"
         || n == "QueryEscape" || n == "encode" || n == "urlencode" || n == "format_url_param"
 }
 
-fn is_string_arg(n: str) -> bool needs { grafel.db.DbFlat } {
+fn is_string_arg(n: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     n == "String" || n == "valueOf" || n == "str" || n == "requireNonNull" || n == "StringValue" || n == "Must"
 }
 
-fn is_string_keep(n: str) -> bool needs { grafel.db.DbFlat } {
+fn is_string_keep(n: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     n == "replace" || n == "replaceAll" || n == "replaceFirst" || n == "trim" || n == "strip" || n == "rstrip"
         || n == "lstrip" || n == "toString" || n == "toLowerCase" || n == "lower" || n == "toLocaleLowerCase"
         || n == "valueOf" || n == "intern" || n == "stripTrailing" || n == "String" || n == "StringValue"
@@ -22,7 +22,7 @@ fn is_string_keep(n: str) -> bool needs { grafel.db.DbFlat } {
         || n == "toUri" || n == "build_url_never" || n == "normalize" || n == "href" || n == "Sprint" || n == "toUriString"
 }
 
-fn format_parts(fmt: str) -> Vec<str> needs { grafel.db.DbFlat } {
+fn format_parts(fmt: str) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } {
     let out: Vec<str> = []
     let n = fmt.len()
     let i: u64 = 0
@@ -69,11 +69,11 @@ fn format_parts(fmt: str) -> Vec<str> needs { grafel.db.DbFlat } {
     out
 }
 
-fn name_ends_arg(name: str) -> bool needs { grafel.db.DbFlat } {
+fn name_ends_arg(name: str) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     name.ends_with("Request") || name.ends_with("Command") || name.ends_with("Input") || name.ends_with("Entry")
 }
 
-fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 needs { grafel.db.DbFlat } {
+fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let fields: Vec<Field> = []
     for i in 0..pos.len() {
         fields.push(key("${i}", pos[i]))
@@ -87,7 +87,7 @@ fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 needs { graf
 
 /// The positional and keyword arguments of a call, each evaluated.
 pub fn args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, d: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { grafel.db.DbFlat } {
+    n: u32, fsi: u32, fi: u32, d: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { grafel.db.DbFlat, std.sys.Fs } {
     let pos: Vec<u32> = []
     let kw: Vec<(str, u32)> = []
     let k = tree_kind(at(mut ld, ix, fsi).tree, n)
@@ -114,20 +114,20 @@ pub fn args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
 
 /// The value that a call's callee means, as Engine.callee.
 pub fn callee(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     if recv == NO_KID {
         if name == "" { return u(mut st.vs, "computed") }
         need(mut ld, ix, fsi)
-        let fcls = ld.ms[fsi.to_u64()].fns[fi.to_u64()].cls
-        let slang = ld.ms[fsi.to_u64()].lang.clone()
+        let fcls = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].cls
+        let slang = ld.ms[ld.slot[fsi.to_u64()].to_u64()].lang.clone()
         if fcls != NONE && slang == "java" {
-            let has_m = ld.ms[fsi.to_u64()].classes[fcls.to_u64()].methods.contains(name)
+            let has_m = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[fcls.to_u64()].methods.contains(name)
             if has_m {
-                let mi = ld.ms[fsi.to_u64()].classes[fcls.to_u64()].methods.get_cloned(name) ?? 0
-                let cname = ld.ms[fsi.to_u64()].classes[fcls.to_u64()].name.clone()
+                let mi = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[fcls.to_u64()].methods.get_cloned(name) ?? 0
+                let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[fcls.to_u64()].name.clone()
                 return bound(mut st.vs, fsi, mi, selfv(mut st.vs, fsi, cname))
             }
         }
@@ -139,7 +139,7 @@ pub fn callee(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
 
 /// The value of a call or new expression.
 pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     if d > 26 { return u(mut st.vs, "deep") }
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let lang = at(mut ld, ix, fsi).lang.clone()
@@ -365,7 +365,7 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         let gfi = fp.1
         let ret_key = (gsi, gfi)
         need(mut ld, ix, gsi)
-        let rl = ld.ms[gsi.to_u64()].fns[gfi.to_u64()].returns.len()
+        let rl = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns.len()
         if st.busy_ret.contains(ret_key) || d > 20 || rl == 0 {
             return u(mut st.vs, "result of a call")
         }
@@ -374,7 +374,7 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         let rc: u64 = if rl < 6 { rl } else { 6 }
         for j in 0..rc {
             need(mut ld, ix, gsi)
-            let rn = ld.ms[gsi.to_u64()].fns[gfi.to_u64()].returns[j]
+            let rn = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns[j]
             rs.push(ev(mut st, ix, mut ld, tails, rn, gsi, gfi, d + 2))
         }
         let _ = st.busy_ret.remove(ret_key)
@@ -386,24 +386,24 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     u(mut st.vs, "result of a call")
 }
 
-fn param_count(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32) -> u64 needs { grafel.db.DbFlat } {
+fn param_count(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32) -> u64 needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, gsi)
-    ld.ms[gsi.to_u64()].fns[gfi.to_u64()].params.len()
+    ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].params.len()
 }
 
-fn param_name(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32, pi: u32) -> str needs { grafel.db.DbFlat } {
+fn param_name(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32, pi: u32) -> str needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, gsi)
-    ld.ms[gsi.to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].name.clone()
+    ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].name.clone()
 }
 
-fn param_has_dflt(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32, pi: u32) -> bool needs { grafel.db.DbFlat } {
+fn param_has_dflt(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32, pi: u32) -> bool needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, gsi)
-    ld.ms[gsi.to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].dflt != NO_KID
+    ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].dflt != NO_KID
 }
 
 /// Binds the parameters in `target` to the arguments of a call of function `(gsi, gfi)`.
 pub fn binder_apply(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32, target: u32) -> u32 needs { grafel.db.DbFlat } {
+    gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32, target: u32) -> u32 needs { grafel.db.DbFlat, std.sys.Fs } {
     let ps = places(mut st.vs, target)
     let fm: Map<u32, u32> = []
     for pv in ps {
@@ -416,7 +416,7 @@ pub fn binder_apply(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, st
 }
 
 fn bind_one(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    pv: u32, gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32) -> Option<u32> needs { grafel.db.DbFlat } {
+    pv: u32, gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32) -> Option<u32> needs { grafel.db.DbFlat, std.sys.Fs } {
     let pk = val_kind(st.vs, pv)
     if pk == K_P {
         let fpair = fn_at(st.vs, val_a(st.vs, pv))

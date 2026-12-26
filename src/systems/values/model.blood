@@ -17,7 +17,7 @@ pub struct Index {
     pub dir: str,
     pub db: grafel.db.Db,
     pub langs: Vec<str>,
-    pub maps: Vec<std.ReadMap>,
+    pub facts: Vec<str>,
     pub files: Vec<Source>,
     pub bypath: Map<str, u32>,
     /// Names of imports, exports and call names, kept once as numbers.
@@ -101,21 +101,23 @@ pub struct FileModel {
 }
 
 /// Model bytes kept at once. A model dropped is built again with the same numbers when it is next asked for.
-pub const MODEL_BYTES: u64 = 45000000;
+pub const MODEL_BYTES: u64 = 24000000;
 
-/// The files whose models are loaded: one slot per file, loaded when first asked for.
+/// The files whose models are loaded: `ms[slot[f]]` is the model of file `f`, loaded when first asked for. Slot 0 is the empty
+/// model of a file that is not held. It is written out where it is used: a function that returns a view copies the model.
 pub struct Loaded {
     pub ms: Vec<FileModel>,
-    pub have: Vec<bool>,
+    pub msfid: Vec<u32>,
+    pub slot: Vec<u32>,
     pub last: Vec<u64>,
     pub sizes: Vec<u64>,
-    pub active: Vec<u32>,
     pub clock: u64,
     pub bytes: u64,
     pub err_kind: u8,
     pub err_code: u32,
     pub err_text: str,
     pub err_at: u64,
+    pub err_io: Option<std.sys.IoKind>,
 }
 
 fn empty_model(fid: u32) -> FileModel {
@@ -127,14 +129,12 @@ fn empty_model(fid: u32) -> FileModel {
 
 pub fn new_loaded(ix: Index) -> Loaded {
     let ld = Loaded {
-        ms: Vec.with_capacity(ix.files.len()), have: Vec.with_capacity(ix.files.len()),
+        ms: [empty_model(0)], msfid: [0], slot: Vec.with_capacity(ix.files.len()),
         last: Vec.with_capacity(ix.files.len()), sizes: Vec.with_capacity(ix.files.len()),
-        active: [], clock: 0, bytes: 0, err_kind: 0, err_code: 0, err_text: "", err_at: 0,
+        clock: 0, bytes: 0, err_kind: 0, err_code: 0, err_text: "", err_at: 0, err_io: .None,
     }
-    for f in 0..ix.files.len() {
-        let fid = f.to_u32()
-        ld.ms.push(empty_model(fid))
-        ld.have.push(false)
+    for _ in 0..ix.files.len() {
+        ld.slot.push(0)
         ld.last.push(0)
         ld.sizes.push(0)
     }
@@ -151,10 +151,10 @@ fn model_bytes(m: FileModel) -> u64 {
 }
 
 /// Loads the model of `fid` if it is not held. Never drops a model; `trim` does that between two questions.
-pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { grafel.db.DbFlat } {
+pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { grafel.db.DbFlat, std.sys.Fs } {
     let f = fid.to_u64()
     ld.clock += 1
-    if ld.have[f] { ld.last[f] = ld.clock; return }
+    if ld.slot[f] != 0 { ld.last[f] = ld.clock; return }
     if ld.err_kind != 0 { return }
     if ld.bytes >= MODEL_BYTES { trim(mut ld) }
     let built = try {
@@ -171,62 +171,72 @@ pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { grafel.db.DbFlat } {
             ld.err_text = text.clone()
             empty_model(fid)
         },
+        std.sys.IoError { path, kind } => {
+            ld.err_kind = 3
+            ld.err_text = path.clone()
+            ld.err_io = .Some(kind)
+            empty_model(fid)
+        },
     }
     let sz = model_bytes(built)
-    ld.ms[f] = built
-    ld.have[f] = true
+    let si = ld.ms.len().to_u32()
+    ld.ms.push(built)
+    ld.msfid.push(fid)
+    ld.slot[f] = si
     ld.last[f] = ld.clock
     ld.sizes[f] = sz
     ld.bytes += sz
-    ld.active.push(fid)
 }
 
 /// Drops the oldest loaded models until the models kept are under the limit. Only between two questions.
 pub fn trim(mut ld: Loaded) {
-    while ld.bytes > MODEL_BYTES && ld.active.len() > 0 {
+    while ld.bytes > MODEL_BYTES && ld.ms.len() > 1 {
         let best_i: u64 = 0
         let best_t: u64 = u64.MAX
         let found = false
-        for i in 0..ld.active.len() {
-            let f = ld.active[i].to_u64()
-            if ld.have[f] && ld.last[f] < best_t {
+        for i in 1..ld.msfid.len() {
+            let f = ld.msfid[i].to_u64()
+            if ld.slot[f] != 0 && ld.last[f] < best_t {
                 best_t = ld.last[f]
                 best_i = i
                 found = true
             }
         }
         if !found { break }
-        let fid = ld.active[best_i]
-        let last_i = ld.active.len() - 1
-        ld.active[best_i] = ld.active[last_i]
-        ld.active.truncate(last_i)
+        let fid = ld.msfid[best_i]
         let f = fid.to_u64()
-        if !ld.have[f] { continue }
-        ld.have[f] = false
+        ld.slot[f] = 0
         let sz = ld.sizes[f]
         if ld.bytes >= sz { ld.bytes -= sz } else { ld.bytes = 0 }
         ld.sizes[f] = 0
-        ld.ms[f] = empty_model(fid)
+        let last_i = ld.ms.len() - 1
+        let last_fid = ld.msfid[last_i]
+        let last_model = ld.ms.pop() ?? empty_model(last_fid)
+        let _ = ld.msfid.pop() ?? 0
+        if best_i != last_i {
+            ld.ms[best_i] = last_model
+            ld.msfid[best_i] = last_fid
+            ld.slot[last_fid.to_u64()] = best_i.to_u32()
+        }
     }
 }
 
 /// The model of `fid`, loaded first if it was dropped. No other model view may be held while this is called.
-pub fn at(mut ld: Loaded, ix: Index, fid: u32) -> view FileModel needs { grafel.db.DbFlat } {
+pub fn at(mut ld: Loaded, ix: Index, fid: u32) -> view FileModel needs { grafel.db.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fid)
-    ld.ms[fid.to_u64()]
+    ld.ms[ld.slot[fid.to_u64()].to_u64()]
 }
 
-fn release_index(move ix: Index) needs { grafel.db.DbFlat } {
-    let Index { db, maps, .. } = move ix
-    for m in move maps { let _ = try std.ReadMap.close(move m) }
+fn release_index(move ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } {
+    let Index { db, .. } = move ix
     let _ = try db.close_keep()
 }
 
-fn release_db(move db: grafel.db.Db) needs { grafel.db.DbFlat } {
+fn release_db(move db: grafel.db.Db) needs { grafel.db.DbFlat, std.sys.Fs } {
     let _ = try db.close_keep()
 }
 
-fn read_langs(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn read_langs(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let out: Vec<str> = []
     let s = db.prepare("select value from meta where key = 'langs'")?
     defer s.finalize()?
@@ -239,7 +249,7 @@ fn read_langs(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat } fails { g
     out
 }
 
-fn read_files(mut ix: Index) needs { grafel.db.DbFlat } fails { grafel.db.DbError, grafel.wire.Corrupt } {
+fn read_files(mut ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, grafel.wire.Corrupt } {
     let s = ix.db.prepare("select id, path, lang, node from file order by id")?
     defer s.finalize()?
     while s.step()? {
@@ -333,31 +343,44 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
     }
 }
 
+fn scan_one_lang(mut ix: Index, lang: str, path: str, map_id: u32)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let len = std.sys.Fs.size(fd)?
+    let hdr = std.bytes.Bytes.with_capacity(4)
+    let rec = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at + 4 <= len {
+        hdr.clear()
+        let hn = std.sys.Fs.read_at(fd, at, 4, mut hdr)?
+        if hn != 4 { fail grafel.wire.Corrupt { at } }
+        let n = frame_len(hdr.view_of(), 0)
+        let base = at + 4
+        let end = base + n
+        if end > len { fail grafel.wire.Corrupt { at } }
+        rec.clear()
+        let rn = std.sys.Fs.read_at(fd, base, n, mut rec)?
+        if rn != n { fail grafel.wire.Corrupt { at: base } }
+        scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, ix.bypath,
+            mut ix.names, mut ix.name_at, lang.clone(), rec.view_of(), base, map_id)?
+        at = end
+    }
+}
+
 fn scan_langs(mut ix: Index) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let langs = ix.langs.clone()
     let dir = ix.dir.clone()
     for lang in langs {
         let path = "$dir/$lang/syntax.facts"
         if !std.sys.Fs.exists(path)? { continue }
-        let map_id = ix.maps.len().to_u32()
-        ix.maps.push(std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?)
-        let len = ix.maps[map_id.to_u64()].view_of().len()
-        let at: u64 = 0
-        while at + 4 <= len {
-            let view = ix.maps[map_id.to_u64()].view_of()
-            let n = frame_len(view, at)
-            let base = at + 4
-            let end = base + n
-            if end > len { fail grafel.wire.Corrupt { at } }
-            let rec = view[base..end]
-            scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, ix.bypath,
-                mut ix.names, mut ix.name_at, lang.clone(), rec, base, map_id)?
-            at = end
-        }
+        let map_id = ix.facts.len().to_u32()
+        ix.facts.push(path.clone())
+        scan_one_lang(mut ix, lang.clone(), path, map_id)?
     }
 }
 
-fn build_file_maps(mut ix: Index) needs { grafel.db.DbFlat } {
+fn build_file_maps(mut ix: Index) needs { grafel.db.DbFlat, std.sys.Fs } {
     for si in 0..ix.files.len() {
         let s = si.to_u32()
         let path = ix.files[si].path.clone()
@@ -393,11 +416,12 @@ fn open_index_at(dir: str, path: str) -> Index needs { std.sys.Fs, grafel.db.DbF
     fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
     let db = grafel.db.Db.open_read(path)?
     let ix = Index {
-        dir: dir.clone(), db: db, langs: [], maps: [], files: [], bypath: [],
+        dir: dir.clone(), db: db, langs: [], facts: [], files: [], bypath: [],
         names: [], name_at: [], imports: [], exports: [], callnames: [],
         go_dirs: [], java_files: [], node_map: [], rev: [],
     }
     errdefer release_index(move ix)
+    ix.db.exec("PRAGMA cache_size = -8000")?
     ix.langs = read_langs(ix.db)?
     read_files(mut ix)?
     for _ in 0..ix.files.len() {
@@ -414,12 +438,11 @@ fn open_index_at(dir: str, path: str) -> Index needs { std.sys.Fs, grafel.db.DbF
 }
 
 pub fn close_index(move ix: Index) needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError } {
-    let Index { db, maps, .. } = move ix
-    for m in move maps { let _ = try std.ReadMap.close(move m) }
+    let Index { db, .. } = move ix
     db.close()?
 }
 
-fn graph_funcs(db: grafel.db.Db, node: Option<i64>) -> Vec<(i64, str, u32)> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn graph_funcs(db: grafel.db.Db, node: Option<i64>) -> Vec<(i64, str, u32)> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let out: Vec<(i64, str, u32)> = []
     let s = db.prepare("with recursive u(id) as (select ?1 union all select n.id from node n join u on n.owner = u.id) select n.id, n.name, n.line, n.len from u join node n on n.id = u.id where n.kind = 4 order by n.ord")?
     defer s.finalize()?
@@ -972,15 +995,24 @@ fn associate(mut m: FileModel, graph: Vec<(i64, str, u32)>) {
     }
 }
 
+fn read_tree(ix: Index, p: RowPlace) -> Tree needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let fd = std.sys.Fs.open(ix.facts[p.map.to_u64()].clone(), .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let a = std.bytes.Bytes.with_capacity(p.names_len)
+    let an = std.sys.Fs.read_at(fd, p.names, p.names_len, mut a)?
+    if an != p.names_len { fail grafel.wire.Corrupt { at: p.names } }
+    let b = std.bytes.Bytes.with_capacity(p.len)
+    let bn = std.sys.Fs.read_at(fd, p.at, p.len, mut b)?
+    if bn != p.len { fail grafel.wire.Corrupt { at: p.at } }
+    decode_tree(a.view_of(), b.view_of())?
+}
+
 pub fn build_model(ix: Index, si: u32) -> FileModel
-    needs { grafel.db.DbFlat }
-    fails { grafel.wire.Corrupt, grafel.db.DbError } {
+    needs { std.sys.Fs, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
     let src = ix.files[si.to_u64()]
     let tree = match src.place {
-        .Some(p) => {
-            let view = ix.maps[p.map.to_u64()].view_of()
-            decode_tree(view[p.names..p.names + p.names_len], view[p.at..p.at + p.len])?
-        }
+        .Some(p) => read_tree(ix, p)?,
         .None => empty_tree(),
     }
     let m = FileModel {

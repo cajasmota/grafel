@@ -38,9 +38,6 @@ pub struct Tok { pub kind: u8, pub text: str }
 /// One entry of an object: a key and its value, or a spread value.
 pub struct Field { pub name: str, pub value: u32, pub spread: bool }
 
-@derive(std.Eq, std.Hash)
-struct Key { kind: u8, a: u32, b: u32, kids: Vec<u32> }
-
 @derive(Copy)
 struct Val { kind: u8, a: u32, b: u32, start: u64, len: u64 }
 
@@ -50,7 +47,7 @@ pub struct Values {
     kids: Vec<u32> = [],
     texts: Vec<str> = [],
     text_at: Map<str, u32> = [],
-    seen: Map<Key, u32> = [],
+    table: Vec<u32> = [],
     funcs: Vec<(u32, u32)> = [],
     func_at: Map<(u32, u32), u32> = [],
 }
@@ -65,14 +62,63 @@ fn text_id(mut vs: Values, s: str) -> u32 {
     id
 }
 
+@overflow(wrap)
+fn mix(h: u64, x: u64) -> u64 { (h ^ x) * 1099511628211 }
+
+@overflow(wrap)
+fn key_hash(kind: u8, a: u32, b: u32, kids: [u32]) -> u64 {
+    let h = mix(1469598103934665603, kind.to_u64())
+    h = mix(h, a.to_u64())
+    h = mix(h, b.to_u64())
+    h = mix(h, kids.len())
+    for x in kids { h = mix(h, x.to_u64()) }
+    // The table uses the low bits: bring the high ones down, or equal low bits of the numbers sit side by side.
+    h = (h ^ (h >> 32)) * 11400714819323198485
+    h ^ (h >> 29)
+}
+
+fn same_val(vs: Values, id: u32, kind: u8, a: u32, b: u32, kids: [u32]) -> bool {
+    let v = vs.vals[id.to_u64()]
+    if v.kind != kind || v.a != a || v.b != b || v.len != kids.len() { return false }
+    let base = v.start
+    for i in 0..kids.len() {
+        if vs.kids[(base + i)] != kids[i] { return false }
+    }
+    true
+}
+
+fn intern_grow(mut vs: Values) {
+    let cap = if vs.table.len() == 0 { 16 } else { vs.table.len() * 2 }
+    let t: Vec<u32> = []
+    for _ in 0..cap { t.push(0) }
+    vs.table = t
+    let mask = cap - 1
+    for id in 0..vs.vals.len() {
+        let v = vs.vals[id]
+        let base = v.start
+        let ks = vs.kids[base..base + v.len]
+        let h = key_hash(v.kind, v.a, v.b, ks)
+        let at = h & mask
+        while vs.table[at] != 0 { at = (at + 1) & mask }
+        vs.table[at] = id.to_u32() + 1
+    }
+}
+
 fn make(mut vs: Values, kind: u8, a: u32, b: u32, kids: [u32]) -> u32 {
-    let key = Key { kind: kind, a: a, b: b, kids: kids.to_vec() }
-    if vs.seen.contains(key) { return vs.seen.get_cloned(key) ?? 0 }
+    if (vs.vals.len() + 1) * 10 > vs.table.len() * 7 { intern_grow(mut vs) }
+    let mask = vs.table.len() - 1
+    let h = key_hash(kind, a, b, kids)
+    let at = h & mask
+    while vs.table[at] != 0 {
+        let id = vs.table[at] - 1
+        if same_val(vs, id, kind, a, b, kids) { return id }
+        at = (at + 1) & mask
+    }
     let id = vs.vals.len().to_u32()
-    let at = vs.kids.len()
+    let start = vs.kids.len()
     for k in kids { vs.kids.push(k) }
-    vs.vals.push(Val { kind: kind, a: a, b: b, start: at, len: kids.len() })
-    vs.seen.insert(move key, id)
+    vs.vals.push(Val { kind: kind, a: a, b: b, start: start, len: kids.len() })
+    vs.table[at] = id + 1
     id
 }
 
@@ -473,6 +519,8 @@ fn places_into(mut vs: Values, v: u32, mut out: Vec<u32>) {
             let val = vs.kids[(at + i * 2 + 1)]
             places_into(mut vs, val, mut out)
         }
+    } else if t == K_INST {
+        places_into(mut vs, vs.kids[(at + 1)], mut out)
     }
 }
 

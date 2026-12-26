@@ -106,3 +106,31 @@ export function fetchPath(path: string) {
 export function useFetchPath() {
   return fetchPath('/orders');
 }
+
+import { makeClient } from './client';
+
+const client = makeClient(`https://healthlake.example/datastore/${process.env.STORE_ID}/r4/`);
+export async function load(id: string) {
+  return client.get(`AllergyIntolerance/${id}`);
+}
+export async function people() {
+  return client.get('Practitioner', { params: { a: 1 } });
+}
+
+const other = makeClient('/other/');
+export async function otherLoad(id: string) {
+  return other.get(`Guest/${id}`);
+}
+
+class Api {
+  http: any;
+  constructor(url: string) {
+    this.http = makeClient(url);
+  }
+  load(id: string) {
+    return this.http.get(`Observation/${id}`);
+  }
+}
+export function useApi() {
+  return new Api('/api/').load('1');
+}

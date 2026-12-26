@@ -1,5 +1,12 @@
+Api.constructor -CALLS-> makeClient  :128
+Api.load -CALLS-> outside ext:any.get  :131
+client.ts -IMPORTS-> outside ext:axios  :1
+endpoint http:GET:/api/Observation/1  -:0
+endpoint http:GET:/datastore/{}/r4/AllergyIntolerance/{}  -:0
+endpoint http:GET:/datastore/{}/r4/Practitioner  -:0
 endpoint http:GET:/items  -:0
 endpoint http:GET:/orders  -:0
+endpoint http:GET:/other/Guest/{}  -:0
 exportsUsed -CALLS-> buildDefault  :70
 exportsUsed -CALLS-> getItems  :72
 fact Client.fetch calls left out = 1
@@ -9,8 +16,12 @@ fact deepValue calls left out = 1
 fact destructured calls left out = 1
 fact envValue calls left out = 1
 fact exportsUsed calls left out = 3
+fact load calls left out = 1
+fact makeClient calls left out = 1
 fact nullish calls left out = 1
 fact orValue calls left out = 1
+fact otherLoad calls left out = 1
+fact people calls left out = 1
 fact spreads calls left out = 2
 fact template calls left out = 1
 fact tooMany calls left out = 1
@@ -20,6 +31,7 @@ fact verbs calls left out = 2
 fetchItems -CALLS-> outside ext:axios.default.get  :99
 fetchItems -REQUESTS-> http:GET:/items  :98
 fetchPath -CALLS-> outside ext:axios.default.get  :103
+field Api.http: -  :125
 field Client.base: -  :42
 field VERBS.GET: -  :1
 field VERBS.POST: -  :1
@@ -28,11 +40,16 @@ field items.ts.VERBS: -  :0
 field paths.ts.BASE_PATH: -  :0
 field paths.ts.DEFAULT_URL: -  :0
 field service.ts.ENV_URL: -  :0
+field service.ts.client: -  :0
+field service.ts.other: -  :0
+file client.ts  -:0
 file defaults.ts  -:0
 file index.ts  -:0
 file items.ts  -:0
 file paths.ts  -:0
 file service.ts  -:0
+function Api.constructor  src/service.ts:127
+function Api.load  src/service.ts:130
 function Client.constructor  src/service.ts:44
 function Client.fetch  src/service.ts:47
 function buildDefault  src/defaults.ts:2
@@ -46,22 +63,38 @@ function fetchItems  src/service.ts:98
 function fetchPath  src/service.ts:102
 function getItems  src/items.ts:2
 function helper  src/paths.ts:3
+function load  src/service.ts:113
+function makeClient  src/client.ts:3
 function nullish  src/service.ts:29
 function orValue  src/service.ts:33
+function otherLoad  src/service.ts:121
+function people  src/service.ts:116
+function sign  src/client.ts:2
 function spreads  src/service.ts:18
 function template  src/service.ts:9
 function tooMany  src/service.ts:85
 function urlBuild  src/service.ts:64
+function useApi  src/service.ts:134
 function useClient  src/service.ts:52
 function useFetchPath  src/service.ts:106
 function verbs  src/service.ts:37
+load -REQUESTS-> http:GET:/datastore/{}/r4/AllergyIntolerance/{}  :113
+makeClient -CALLS-> outside ext:axios.default.create  :4
+otherLoad -REQUESTS-> http:GET:/other/Guest/{}  :121
+people -REQUESTS-> http:GET:/datastore/{}/r4/Practitioner  :116
+service.ts -CALLS-> makeClient  :112
+service.ts -IMPORTS-> client.ts  :1
 service.ts -IMPORTS-> defaults.ts  :1
 service.ts -IMPORTS-> index.ts  :1
 service.ts -IMPORTS-> items.ts  :1
 service.ts -IMPORTS-> outside ext:axios  :1
 service.ts -IMPORTS-> paths.ts  :1
+type Api  src/service.ts:125
 type Client  src/service.ts:42
 type VERBS  src/items.ts:1
+useApi -CALLS-> Api.load  :135
+useApi -CREATES-> Api  :135
+useApi -REQUESTS-> http:GET:/api/Observation/1  :134
 useClient -CALLS-> Client.fetch  :55
 useClient -CREATES-> Client  :53
 useFetchPath -CALLS-> fetchPath  :107

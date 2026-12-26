@@ -406,25 +406,14 @@ fn needs_http_facts(dir: str) -> (Vec<Need>, Vec<(str, u32)>) needs { std.sys.Fs
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail grafel.db.DbError { code: ld.err_code, text: ld.err_text.clone() } }
     let needs: Vec<Need> = []
-    let keys: Vec<FactKey> = []
-    for k in e.facts.keys_view() { if k.gives == "http" { keys.push(k.clone()) } }
-    keys.sort_by { a, b =>
-        let c = a.file.cmp(b.file.clone())
-        if c is .Equal {
-            let c2 = a.fname.cmp(b.fname.clone())
-            if c2 is .Equal {
-                let c3 = a.line.cmp(b.line)
-                if c3 is .Equal {
-                    let c4 = a.verb.cmp(b.verb.clone())
-                    if c4 is .Equal { a.path.cmp(b.path.clone()) } else { c4 }
-                } else { c3 }
-            } else { c2 }
-        } else { c }
+    for k in e.facts.keys_view() {
+        if e.strs[k.gives.to_u64()] != "http" { continue }
+        let info = e.facts.get_cloned(k) ?? Fact { depth: 0, how: "", gid: 0, base: "" }
+        needs.push(Need { file: e.strs[k.file.to_u64()].clone(), fname: e.strs[k.fname.to_u64()].clone(), line: k.line,
+            verb: e.strs[k.verb.to_u64()].clone(), path: needs_norm_path(e.strs[k.path.to_u64()].clone()), base: info.base, gid: info.gid })
     }
-    for k in keys {
-        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", lib: "", origin: 0, gid: 0, moved: false, base: "" }
-        needs.push(Need { file: k.file.clone(), fname: k.fname.clone(), line: k.line, verb: k.verb.clone(),
-            path: needs_norm_path(k.path.clone()), base: info.base.clone(), gid: info.gid })
+    needs.sort_by { a, b =>
+        a.file.cmp(b.file).then(a.fname.cmp(b.fname)).then(a.line.cmp(b.line)).then(a.verb.cmp(b.verb)).then(a.path.cmp(b.path))
     }
     let lost: Vec<(str, u32)> = []
     for reason in e.lost_order {

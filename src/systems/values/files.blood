@@ -208,7 +208,7 @@ pub fn fv_resolve(ix: Index, fid: u32, mod: str, tails: Map<(str, str), Vec<Tail
 }
 
 /// The functions below a file node, in node order. Same question as Index.funcs.
-fn fv_funcs(db: grafel.db.Db, node: i64) -> Vec<FnRow> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn fv_funcs(db: grafel.db.Db, node: i64) -> Vec<FnRow> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let out: Vec<FnRow> = []
     let s = db.prepare("with recursive u(id) as (select ?1 union all select n.id from node n join u on n.owner=u.id) select n.id,n.name,n.line,n.len from u join node n on n.id=u.id where n.kind=4 order by n.ord")?
     defer s.finalize()?
@@ -220,7 +220,7 @@ fn fv_funcs(db: grafel.db.Db, node: i64) -> Vec<FnRow> needs { grafel.db.DbFlat 
 }
 
 /// The links to a function that call it (kinds CALLS and MAY_CALL), as rows. Same question as Index.callers.
-fn fv_callers(db: grafel.db.Db, id: i64) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+fn fv_callers(db: grafel.db.Db, id: i64) -> u64 needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError } {
     let s = db.prepare("select count(*) from link where dst=?1 and kind in (1,10)")?
     defer s.finalize()?
     s.bind_i64(1, id)?
