@@ -711,22 +711,103 @@ pub fn DbSearcher.ask(s: DbSearcher, mode: Mode, query: str) -> Vec<u32> needs {
     out
 }
 
+/// One node named exactly by the question, with the keys of its place in the answer.
+struct Exact { id: i64, grp: i64, path: str, line: i64 }
+
+/// Adds the nodes with own name `own` to `out`: when `need_shown`, only those whose shown name ends with `suffix`.
+priv fn exact_add(db: grafel.db.Db, own: str, need_shown: bool, suffix: str, mut seen: Set<i64>, mut out: Vec<Exact>)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let q = db.prepare("select n.id, n.kind, n.owner, n.name, n.line, coalesce(f.path, '') from node n left join file f on f.node = coalesce(n.file, n.id) where n.name = ?1 and n.kind >= 2")?
+    defer q.finalize()?
+    q.bind_text(1, own)?
+    while q.step()? {
+        let id = q.column_i64(0)
+        if seen.contains(id) { continue }
+        let kind = q.column_i64(1)
+        let owner = q.column_i64(2)
+        let name = q.column_text(3)?
+        if need_shown {
+            let shown = shown_from(db, kind, owner, name)?
+            if !shown.ends_with(suffix) { continue }
+        }
+        let _ = seen.insert(id)
+        out.push(Exact { id, grp: if kind == 3 || kind == 4 { 0 } else { 1 }, path: q.column_text(5)?, line: q.column_i64(4) })
+    }
+}
+
+/// The node ids named exactly by `query`, in answer order: types and functions before the rest, then path and line.
+/// A query with a dot also finds nodes named by its last part whose shown name ends with the query.
+priv fn exact_ids(db: grafel.db.Db, query: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let q = std.text.trim(query)
+    let out: Vec<i64> = []
+    if q.is_empty() { return out }
+    let seen: Set<i64> = Set.new()
+    let all: Vec<Exact> = []
+    exact_add(db, q, false, "", mut seen, mut all)?
+    let parts = q.split(".")
+    if parts.len() > 1 {
+        let last = parts[parts.len() - 1]
+        if !last.is_empty() { exact_add(db, last, true, q, mut seen, mut all)? }
+    }
+    all.sort_by { a, b => a.grp.cmp(b.grp).then(a.path.cmp(b.path)).then(a.line.cmp(b.line)).then(a.id.cmp(b.id)) }
+    for e in all { out.push(e.id) }
+    out
+}
+
+/// The last part of a shown name, its ASCII capitals lowered.
+priv fn low_own(shown: str) -> str {
+    let parts = std.text.trim(shown).split(".")
+    grafel.syntax.ascii_lower(parts[parts.len() - 1])
+}
+
+/// One answer line for the node `doc`, or None when the node is not there.
+priv fn show_line(db: grafel.db.Db, doc: u32) -> Option<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let q = db.prepare("select n.name, n.kind, n.owner, n.line, f.path from node n left join file f on f.node = coalesce(n.file, n.id) where n.id = ?1")?
+    defer q.finalize()?
+    q.bind_i64(1, doc.to_i64())?
+    let out: Option<str> = .None
+    if q.step()? {
+        let name = shown_from(db, q.column_i64(1), q.column_i64(2), q.column_text(0)?)?
+        let path = if q.column_is_null(4) { "" } else { q.column_text(4)? }
+        out = .Some("$name  ${grafel.db_read.kind_name(q.column_i64(1).to_u8())}  $path:${q.column_i64(3)}")
+    }
+    out
+}
+
 /// The best ten answers as `grafel search` prints them: "name  kind  file:line", read from graph.db alone. The
-/// names are those the search words are made from (`shown_name`), the kinds in plain words (`kind_name`).
+/// names are those the search words are made from (`shown_name`), the kinds in plain words (`kind_name`). Nodes named
+/// exactly by the question come first, then the ranked ones not shown yet.
 pub fn DbSearcher.show(s: DbSearcher, mode: Mode, query: str) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let found = DbSearcher.ids(s, mode, query)?
     let out: Vec<str> = []
-    for f in found {
-        if out.len() >= 10 { break }
-        let q = s.db.prepare("select n.name, n.kind, n.owner, n.line, f.path from node n left join file f on f.node = n.file where n.id = ?1")?
-        defer q.finalize()?
-        q.bind_i64(1, f.doc.to_i64())?
-        if q.step()? {
-            let name = shown_from(s.db, q.column_i64(1), q.column_i64(2), q.column_text(0)?)?
-            let path = if q.column_is_null(4) { "" } else { q.column_text(4)? }
-            out.push("$name  ${grafel.db_read.kind_name(q.column_i64(1).to_u8())}  $path:${q.column_i64(3)}")
+    let seen: Set<u32> = Set.new()
+    if mode != .Meaning {
+        for id in exact_ids(s.db, query)? {
+            if out.len() >= 10 { break }
+            let doc = id.to_u32()
+            if seen.contains(doc) { continue }
+            let _ = seen.insert(doc)
+            match show_line(s.db, doc)? {
+                .Some(line) => out.push(line),
+                .None => {},
+            }
         }
-        q.reset()?
+    }
+    // The ranked ones, first those named like the question in other capitals.
+    let want = low_own(query)
+    for round in 0..2 {
+        for f in found {
+            if out.len() >= 10 { break }
+            if seen.contains(f.doc) { continue }
+            match show_line(s.db, f.doc)? {
+                .Some(line) => {
+                    if round == 0 && low_own(line.split("  ")[0]) != want { continue }
+                    let _ = seen.insert(f.doc)
+                    out.push(line)
+                }
+                .None => {},
+            }
+        }
     }
     out
 }

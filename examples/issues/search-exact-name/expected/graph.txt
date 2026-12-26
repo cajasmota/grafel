@@ -1,0 +1,11 @@
+file app.py  -:0
+function Owner.name  app.py:34
+function Total  app.py:29
+function all_total_total  app.py:25
+function compute_total_sum_total  app.py:17
+function order_total_of_total  app.py:9
+function sum_total_and_total  app.py:21
+function total  app.py:1
+function total_total  app.py:5
+function total_total_total  app.py:13
+type Owner  app.py:33
