@@ -200,13 +200,6 @@ priv fn impact_sort(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
     out
 }
 
-priv fn impact_is_test_path(p: str) -> bool {
-    if p.starts_with("test") { return true }
-    if p.contains("/test/") || p.contains("/tests/") { return true }
-    if p.contains("_test.") || p.contains(".test.") || p.contains(".spec.") { return true }
-    false
-}
-
 /// True when `id` is a function in test code: it is counted and named, not printed nor walked on.
 priv fn impact_hidden_test(db: grafel.db.Db, mut st: ImpactState, id: i64) -> bool
     needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
@@ -214,7 +207,7 @@ priv fn impact_hidden_test(db: grafel.db.Db, mut st: ImpactState, id: i64) -> bo
     let r = impact_row(db, mut st, id)?
     if r.kind != 4 { return false }
     let p = impact_node_path(db, mut st, id)?
-    if !impact_is_test_path(p) { return false }
+    if !grafel.files.is_test(p) { return false }
     let nm = impact_shown(db, mut st, id)?
     st.tests.insert(id, nm)
     true

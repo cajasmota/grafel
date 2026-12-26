@@ -40,7 +40,7 @@ pub fn all() -> Vec<Question> {
     })
     out.push(Question {
         name: "search",
-        about: "The ten best entities for a question by words, as find prints them.",
+        about: "A few entities for a question in words, what connects them, and what to ask next.",
         args: [Arg { name: "words", required: true, number: false, about: "the words to search for" }],
     })
     out.push(Question {
@@ -162,18 +162,6 @@ priv fn open_graph(dir: str) -> grafel.graph.Graph needs { std.sys.Fs, grafel.db
     grafel.graph.Graph.from_mem(dir, move m)?
 }
 
-/// A short name that is not in the word table (one-letter names are left out there) is still found by its exact name.
-priv fn name_lines(dir: str, words: str) -> Vec<str> needs { std.sys.Fs, grafel.db.DbFlat } fails { grafel.db.DbError, std.sys.IoError } {
-    let db = grafel.db_read.open(dir)?
-    defer grafel.db_read.close(move db)?
-    let out: Vec<str> = []
-    for e in grafel.db_read.find(db, words)? {
-        if out.len() >= 10 { break }
-        out.push("${e.name}  ${e.kind}  ${e.file}:${e.line}")
-    }
-    out
-}
-
 /// The questions one by one. A failure of SQLite or a file is caught by `ask` and made into a bad Text.
 priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
     needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank }
@@ -219,13 +207,7 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
                 _ => ?,
             }
             defer grafel.search.DbSearcher.close(move s)?
-            let lines = grafel.search.DbSearcher.show(s, .Words, words.clone())?
-            let shown = if lines.len() == 0 && !words.contains(" ") {
-                name_lines(dir, words)?
-            } else {
-                lines
-            }
-            return grafel.answers.Text { text: std.text.join(shown, "\n"), bad: false }
+            return grafel.questions.search_answer(dir, s, words)?
         }
         return grafel.answers.Text { text: "grafel: $dir has no search tables; run gp index again", bad: true }
     }

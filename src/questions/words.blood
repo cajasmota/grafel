@@ -1,0 +1,78 @@
+/// The words that search, flow and impact use for kinds and links, in one place.
+namespace grafel.questions
+
+/// The short word for a resource from its form, then its kind: queue, table, machine and so on.
+pub fn sort_word(kind: u8, form: u8) -> str {
+    let s = match form {
+        16 => "queue", 17 => "topic", 18 => "stream", 19 => "bus", 20 => "delivery-stream",
+        24 => "table", 25 => "bucket", 32 => "function", 33 => "task", 40 => "machine",
+        48 => "rule", 49 => "schedule", 50 => "pipe", 56 => "api", 57 => "user-pool",
+        _ => "",
+    }
+    if s != "" { return s.clone() }
+    match kind {
+        8 => "topic", 9 => "table", 10 => "job", 11 => "machine", 12 => "schedule", 13 => "gateway",
+        _ => "",
+    }
+}
+
+/// The kind of a node in plain words.
+pub fn kind_word(kind: u8, form: u8) -> str {
+    match kind {
+        0 => "repository", 1 => "folder", 2 => "file", 3 => "type", 4 => "function",
+        6 => "route", 7 => "endpoint",
+        8 => match form { 16 => "queue", 17 => "topic", 18 => "stream", 19 => "event bus", 20 => "delivery stream", _ => "topic" },
+        9 => if form == 25 { "bucket" } else { "table" },
+        10 => if form == 32 { "function in AWS" } else if form == 33 { "task" } else { "job" },
+        11 => if form == 40 { "state machine" } else { "machine" },
+        12 => if form == 48 { "rule" } else { "schedule" },
+        13 => if form == 56 { "api" } else if form == 57 { "user pool" } else { "gateway" },
+        _ => "",
+    }
+}
+
+/// The words for a link, seen from its source. `sort` is the target's word (`sort_word`).
+pub fn forward_word(kind: u8, target_kind: u8, sort: str) -> str {
+    match kind {
+        1 => "calls ",
+        3 => "extends ",
+        4 => if target_kind == 7 { "answers " } else { "implements " },
+        5 => "creates ",
+        7 | 13 => if sort == "" { "receives from queue " } else { "receives from $sort " },
+        8 | 12 => if target_kind == 11 || sort == "machine" {
+            "starts machine "
+        } else if sort == "" {
+            "sends to queue "
+        } else {
+            "sends to $sort "
+        },
+        10 => "may call ",
+        11 => "runs ",
+        14 => if sort == "" { "reads table " } else { "reads $sort " },
+        15 => if sort == "" { "writes table " } else { "writes $sort " },
+        16 => if sort == "" { "may read table " } else { "may read $sort " },
+        17 => if sort == "" { "may write table " } else { "may write $sort " },
+        18 => "triggers ",
+        _ => "",
+    }
+}
+
+/// The words for a link, seen from its target. `sort` is the source's word (`sort_word`).
+pub fn backward_word(kind: u8, source_kind: u8, sort: str) -> str {
+    match kind {
+        1 => "called by ",
+        3 => "extended by ",
+        4 => "implemented by ",
+        5 => "created by ",
+        7 | 13 => "received by ",
+        8 | 12 => "sent by ",
+        10 => "may be called by ",
+        11 => if source_kind == 12 { "triggered by schedule " } else { "run by " },
+        14 => "read by ",
+        15 => "written by ",
+        16 => "may be read by ",
+        17 => "may be written by ",
+        18 => if source_kind == 12 { "triggered by schedule " } else if sort == "" { "receives from queue " } else { "receives from $sort " },
+        _ => "",
+    }
+}

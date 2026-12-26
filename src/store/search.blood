@@ -158,6 +158,39 @@ fn index_word(w: [u8], stop: Terms, mut out: std.bytes.Bytes) -> bool {
     true
 }
 
+/// A common word left out of a question as well as the stop words the index already omits.
+priv fn extra_question_word(w: str) -> bool {
+    let list = "how does did are was were what which who when where why this that these its into can could must before after has have had get one there each used use call today normally still only same own between such"
+    for x in list.split(" ") { if x == w { return true } }
+    false
+}
+
+/// The stemmed words of a question, without stop words or the extra common words, each once in order.
+pub fn question_terms(query: str) -> Vec<str> {
+    let stop = stop_words()
+    let words = Words.new()
+    split_into(std.bytes.of_str(query), mut words)
+    let out: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let stemmed = std.bytes.Bytes.new()
+    let from: u64 = 0
+    for k in 0..words.ends.len() {
+        let to = words.ends[k].to_u64()
+        let w = words.b.view_of()[from..to]
+        from = to
+        let raw = std.text.from_utf8_slice(w) ?? ""
+        if extra_question_word(raw) { continue }
+        if !index_word(w, stop, mut stemmed) { continue }
+        let term = std.text.from_utf8_slice(stemmed.view_of()) ?? ""
+        if term == "" || extra_question_word(term.clone()) { continue }
+        if !seen.contains(term.clone()) {
+            let _ = seen.insert(term.clone())
+            out.push(term)
+        }
+    }
+    out
+}
+
 // ---- the text of an entity ----
 
 /// A source file and the start of each of its lines, plus the end + 1.

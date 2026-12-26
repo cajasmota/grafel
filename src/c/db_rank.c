@@ -87,7 +87,28 @@ static void grafel_rank_fn(const Fts5ExtensionApi *pApi, Fts5Context *pFts, sqli
   sqlite3_result_double(pCtx, score);
 }
 
-// Registers grafel_rank on the connection `h` (an sqlite3 pointer, as db_open returns it). Returns the SQLite code.
+// grafel_counts(word): how often each phrase of the query stands in the current row, two bytes each, and then the number of
+// words of the row in four bytes, the smallest byte first. What a file scores is worked out from it (db_search.blood).
+static void grafel_counts_fn(const Fts5ExtensionApi *pApi, Fts5Context *pFts, sqlite3_context *pCtx, int nVal, sqlite3_value **apVal) {
+  (void)nVal; (void)apVal;
+  int nPhrase = pApi->xPhraseCount(pFts), nInst = 0, nTok = 0;
+  if (nPhrase > 64) nPhrase = 64;
+  uint32_t n[64] = {0};
+  int rc = pApi->xInstCount(pFts, &nInst);
+  for (int i = 0; rc == SQLITE_OK && i < nInst; i++) {
+    int ip, ic, io;
+    rc = pApi->xInst(pFts, i, &ip, &ic, &io);
+    if (rc == SQLITE_OK && ip < nPhrase && n[ip] < 65535) n[ip]++;
+  }
+  if (rc == SQLITE_OK) rc = pApi->xColumnSize(pFts, -1, &nTok);
+  if (rc != SQLITE_OK) { sqlite3_result_error_code(pCtx, rc); return; }
+  unsigned char b[64 * 2 + 4];
+  for (int i = 0; i < nPhrase; i++) { b[2 * i] = (unsigned char)n[i]; b[2 * i + 1] = (unsigned char)(n[i] >> 8); }
+  for (int i = 0; i < 4; i++) b[2 * nPhrase + i] = (unsigned char)((uint32_t)nTok >> (8 * i));
+  sqlite3_result_blob(pCtx, b, 2 * nPhrase + 4, SQLITE_TRANSIENT);
+}
+
+// Registers grafel_rank and grafel_counts on the connection `h` (an sqlite3 pointer, as db_open returns it). Returns the SQLite code.
 uint32_t grafel_rank_register(uint64_t h) {
   sqlite3 *db = (sqlite3 *)(uintptr_t)h;
   if (!db) return SQLITE_MISUSE;
@@ -112,5 +133,6 @@ uint32_t grafel_rank_register(uint64_t h) {
   if (rc != SQLITE_OK || !api) { sqlite3_free(t); return (uint32_t)(rc != SQLITE_OK ? rc : SQLITE_ERROR); }
   // The totals are the user data of the function; xDestroy frees them with it.
   rc = api->xCreateFunction(api, "grafel_rank", t, grafel_rank_fn, sqlite3_free);
+  if (rc == SQLITE_OK) rc = api->xCreateFunction(api, "grafel_counts", NULL, grafel_counts_fn, NULL);
   return (uint32_t)rc;
 }

@@ -21,16 +21,25 @@ legacy-queue  infra/app.ts:16
     sends to topic alerts
 not in this repository: io.awspring (1)
 $ search order total
-Orders  topic  infra/app.ts:14
-OrderHandler.OrderHandler  function  java/src/main/java/com/acme/OrderHandler.java:16
-Orders  type  go/repo/repo.go:11
-OrderRepo  type  py/repo.py:7
+java/src/main/java/com/acme/
+OrderHandler.OrderHandler  function  OrderHandler.java:16
+OrderHandler.handleRequest  function  OrderHandler.java:20
+  sends to queue Orders  infra/app.ts:14
+  writes table orders-archive
+Orders  queue  infra/app.ts:14
+  sent by Publisher.Send  go/publisher/publisher.go:20, and 1 more
 NewOrders  function  go/repo/repo.go:16
-OrderHandler  type  java/src/main/java/com/acme/OrderHandler.java:9
+  called by handle  go/cmd/a/main.go:24
+  creates Orders  go/repo/repo.go:11
 Orders.Partner  function  go/repo/repo.go:31
-Orders.Put  function  go/repo/repo.go:21
+  reads table partners
+  called by handle  go/cmd/a/main.go:24
 OrderRepo.__init__  function  py/repo.py:8
-Orders.PutAll  function  go/repo/repo.go:26
+  called by main  py/handler.py:13
+OrderRepo.save  function  py/repo.py:12
+  writes table Table  infra/app.ts:18
+  called by main  py/handler.py:13
+more: grafel flow OrderHandler.OrderHandler, grafel impact OrderRepo.save
 $ cycles
 no circles
 $ modules --depth 1
@@ -85,3 +94,37 @@ Listener.on  java/src/main/java/com/acme/Listener.java:16
   receives from queue legacy-queue
     sent by handle  go/cmd/a/main.go:24
 reached from: 0 endpoints, 1 queue, 0 schedules; 1 file; 0 tests
+$ search handle listener
+java/src/main/java/com/acme/
+Listener.Listener  function  Listener.java:11
+Listener.on  function  Listener.java:16
+  receives from queue legacy-queue  infra/app.ts:16
+  sends to topic alerts
+handle  function  go/cmd/b/main.go:12
+  calls New  go/publisher/publisher.go:15, and 1 more
+handle  function  go/cmd/a/main.go:24
+  sends to queue legacy-queue  infra/app.ts:16
+  calls Bus.Publish  go/cmd/a/main.go:22, and 6 more
+  creates Bus  go/cmd/a/main.go:20
+OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.java:20
+  sends to queue Orders  infra/app.ts:14
+  writes table orders-archive
+OrderRepo.save  function  py/repo.py:12
+  writes table Table  infra/app.ts:18
+  called by main  py/handler.py:13
+more: grafel flow Listener.Listener, grafel impact OrderRepo.save
+$ search who writes to the table and what starts it
+PyWrite  function in AWS  infra/app.ts:28
+  runs main  py/handler.py:13
+Table  table  infra/app.ts:18
+  read by handler  ts/send.ts:18
+  written by Orders.Put  go/repo/repo.go:21, and 2 more
+Orders.PutAll  function  go/repo/repo.go:26
+  writes table Table  infra/app.ts:18
+  called by handle  go/cmd/a/main.go:24
+NewOrders  function  go/repo/repo.go:16
+  called by handle  go/cmd/a/main.go:24
+  creates Orders  go/repo/repo.go:11
+OrderRepo.__init__  function  py/repo.py:8
+  called by main  py/handler.py:13
+more: grafel flow PyWrite, grafel impact OrderRepo.__init__

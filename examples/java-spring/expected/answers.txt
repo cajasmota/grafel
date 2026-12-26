@@ -36,3 +36,24 @@ User  com/example/demo/model/User.java:7
     called by UserController.createUser  com/example/demo/controller/UserController.java:33
       answers POST /users
 reached from: 1 endpoint, 0 queues, 0 schedules; 2 files; 0 tests
+$ search what writes the user table
+table:user  table
+  read by UserService.listAll  com/example/demo/service/UserService.java:18, and 1 more
+  written by UserService.create  com/example/demo/service/UserService.java:26
+com/example/demo/
+UserController.createUser  function  controller/UserController.java:33
+  answers POST /users  controller/UserController.java:33
+  calls User.getEmail  model/User.java:16, and 2 more
+UserController.listUsers  function  controller/UserController.java:23
+  answers GET /users  controller/UserController.java:23
+  calls UserService.listAll  service/UserService.java:18
+UserService.UserService  function  service/UserService.java:14
+UserService.listAll  function  service/UserService.java:18
+  reads table table:user
+  called by UserController.listUsers  controller/UserController.java:23
+User.getId  function  model/User.java:15
+User.getEmail  function  model/User.java:16
+  called by UserController.createUser  controller/UserController.java:33
+UserRepository.findByEmail  function  repository/UserRepository.java:11
+  called by UserService.findByEmail  service/UserService.java:22
+more: grafel flow table:user, grafel impact UserRepository.findByEmail

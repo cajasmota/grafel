@@ -802,3 +802,12 @@ pub fn unsupported(path: str, names: [str]) -> str needs { std.sys.Fs } fails { 
     for f in found { parts.push("${f.files} ${f.ending}") }
     std.text.join(parts, ", ")
 }
+
+/// Whether a path is test code: by a folder or by the name of the file, in the manner of each language.
+pub fn is_test(p: str) -> bool {
+    for w in ["_test.", ".test.", ".spec.", "/test/", "/tests/", "/__tests__/", "/e2e/", "/testdata/", ".Tests/", "Test.java", "Tests.java", "IT.java", "Tests.cs", "Test.cs"] {
+        if p.contains(w) { return true }
+    }
+    for w in ["test/", "tests/", "e2e/", "test_"] { if p.starts_with(w) { return true } }
+    p.contains("/test_") && p.ends_with(".py")
+}
