@@ -1,0 +1,47 @@
+Bus.emit -CALLS-> outside ext:@aws-sdk/client-sns.SNSClient.send  :5
+Bus.emit -SENDS_TO-> orders  :5
+Pub -RUNS-> handler  :14
+S -EXTENDS-> outside ext:Stack  :9
+app.ts -CREATES-> S  :3
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> stack.ts  :1
+bus.ts -IMPORTS-> outside ext:@aws-sdk/client-sns  :1
+fact Bus.emit file = fn/bus.ts
+fact Bus.emit for = Pub
+fact Pub app = cdk/app.ts
+fact Pub app_stages = -
+fact Pub note = handler=cdk/stack.ts:14
+fact Pub path = s/Pub
+fact Pub vars = TOPIC_ARN=s/Orders.topicArn
+fact S.constructor calls left out = 1
+fact orders app = cdk/app.ts
+fact orders app_stages = -
+fact orders env = TOPIC_ARN
+fact orders path = s/Orders
+field Bus.arn: -  :2
+field Bus.client: -  :2
+field pub.ts.bus: -  :0
+file app.ts  -:0
+file bus.ts  -:0
+file pub.ts  -:0
+file stack.ts  -:0
+function Bus.constructor  fn/bus.ts:4
+function Bus.emit  fn/bus.ts:5
+function S.constructor  cdk/stack.ts:10
+function handler  fn/pub.ts:3
+handler -CALLS-> Bus.emit  :3
+job Pub  cdk/stack.ts:14
+orders -PASSES_NAME-> Pub  :15
+pub.ts -CREATES-> Bus  :2
+pub.ts -IMPORTS-> bus.ts  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-event-sources  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3-notifications  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+topic orders  cdk/stack.ts:13
+type Bus  fn/bus.ts:2
+type S  cdk/stack.ts:9

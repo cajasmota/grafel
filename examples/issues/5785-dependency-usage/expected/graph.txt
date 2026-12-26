@@ -1,6 +1,6 @@
-a.ts -IMPORTS-> outside -1  :1
+a.ts -IMPORTS-> outside ext:lodash  :1
 file a.ts  -:0
 file b.ts  -:0
 function other  b.ts:1
 function parse  a.ts:2
-parse -CALLS-> outside -2  :2
+parse -CALLS-> outside ext:lodash.get.get  :2
