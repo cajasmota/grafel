@@ -14,6 +14,7 @@ fn tg_builtin() -> Tg { Tg { kind: 2, t: grafel.types.unknown() } }
 fn tg_conv(move t: grafel.types.Typ) -> Tg { Tg { kind: 3, t } }
 fn tg_value(move t: grafel.types.Typ) -> Tg { Tg { kind: 4, t, text: "a function value" } }
 fn tg_lib(text: str) -> Tg { Tg { kind: 5, t: grafel.types.unknown(), text: text.clone() } }
+fn tg_lib_on(text: str, t: grafel.types.Typ) -> Tg { Tg { kind: 5, t: t.clone(), text: text.clone() } }
 fn tg_fail(why: str) -> Tg { Tg { kind: 6, t: grafel.types.unknown(), text: why.clone() } }
 
 /// The parts of an encoded expression.
@@ -27,6 +28,29 @@ fn number(b: [u8]) -> u32 {
 }
 
 fn is_unknown(t: grafel.types.Typ) -> bool { t.p == grafel.types.NONE && t.l == "" && t.v == "" && !t.shape }
+
+fn has_name(xs: [str], name: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == name { return true }
+    }
+    false
+}
+
+fn matches_db_type(r: R, l: str) -> bool {
+    for i in 0..r.db_types.len() {
+        if r.db_types[i] == l { return true }
+    }
+    false
+}
+
+/// The project type an expression carries, through a slice, map or channel.
+fn carried_model(t: grafel.types.Typ) -> grafel.types.Typ {
+    if t.p != grafel.types.NONE { return t.clone() }
+    if (t.l == "[]" || t.l == "map" || t.l == "chan") && t.a.len() > 0 {
+        return carried_model(t.a[t.a.len() - 1].clone())
+    }
+    grafel.types.unknown()
+}
 
 // ---- where we stand ----
 
@@ -636,7 +660,7 @@ fn target_member(mut r: R, recv: [u8], name: str, fi: u32, pos: u32) -> Tg fails
     if t.l == "type" && t.a.len() > 0 {
         let m = member(r, t.a[0], name)
         if m.found == 1 { return tg_fn(m.f, method_bind(r, m.f, m.bind)) }
-        if m.found == 3 { return tg_lib("ext:?.$name") }
+        if m.found == 3 { return tg_lib_on("ext:?.$name", t.clone()) }
         return tg_fail("the type has no such method")
     }
     if is_unknown(t) { return tg_fail("the type of the receiver is unknown") }
@@ -644,9 +668,9 @@ fn target_member(mut r: R, recv: [u8], name: str, fi: u32, pos: u32) -> Tg fails
     if m.found == 1 { return tg_fn(m.f, method_bind(r, m.f, m.bind)) }
     if m.found == 2 { return tg_value(underlying(r, m.t.clone())) }
     if m.found == 3 {
-        if t.l.starts_with("ext:") { return tg_lib("${t.l}.$name") }
-        if m.t.l == "ext:builtin.error" { return tg_lib("ext:builtin.error.$name") }
-        return tg_lib("ext:?.$name")
+        if t.l.starts_with("ext:") { return tg_lib_on("${t.l}.$name", t.clone()) }
+        if m.t.l == "ext:builtin.error" { return tg_lib_on("ext:builtin.error.$name", m.t.clone()) }
+        return tg_lib_on("ext:?.$name", t.clone())
     }
     if m.found == 4 { return tg_fail("ambiguous between two embedded types") }
     if m.found == 5 { return tg_fail("an embedded library type may have it") }
@@ -712,7 +736,24 @@ fn unify(param: grafel.types.Typ, arg: grafel.types.Typ, mut bind: Vec<(str, gra
 /// The type of the value a call gives. `targs` are explicit type arguments.
 fn result_of(mut r: R, tg: Tg, e: [u8], p: grafel.wire.Parts, targs: str, fi: u32, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if tg.kind == 3 { return tg.t.clone() }
-    if tg.kind == 5 { return opaque() }
+    if tg.kind == 5 {
+        let mname = text(e[p.at(1).from..p.at(1).to])
+        if tg.t.l != "" && matches_db_type(r, tg.t.l.clone()) && has_name(r.chain_methods.clone(), mname.clone()) {
+            let base = tg.t.clone()
+            if mname == r.model_method.clone() {
+                let next = base.clone()
+                next.a = []
+                if p.len() > 2 {
+                    let arg = infer(mut r, e[p.at(2).from..p.at(2).to], fi, pos)?
+                    let mt = carried_model(arg)
+                    if mt.p != grafel.types.NONE { next.a.push(mt) }
+                }
+                return next
+            }
+            return base
+        }
+        return opaque()
+    }
     if tg.kind == 4 {
         if tg.t.l == "func" { return one_or_tuple(tg.t.a.clone()) }
         if tg.t.l.starts_with("ext:") { return opaque() }

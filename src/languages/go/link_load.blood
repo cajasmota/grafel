@@ -26,9 +26,11 @@ struct Fn {
     e: u32
     l: u32
     el: u32
+    /// The expressions of its `return` statements, in order.
+    returns: Vec<Vec<u8>> = []
 }
 
-struct Fd { name: str, typ: str, embedded: bool, l: u32 }
+struct Fd { name: str, typ: str, embedded: bool, l: u32, tag: str = "" }
 
 struct Ty {
     name: str
@@ -112,10 +114,16 @@ struct R {
     /// Signatures and result types, worked out once.
     sigs: Map<u32, str>
     rets: Map<u32, Vec<grafel.types.Typ>>
+    /// The table rule's constants, set before linking the frames.
+    chain_methods: Vec<str> = []
+    db_types: Vec<str> = []
+    model_method: str = ""
+    /// Table links already written, by source and target node and kind.
+    table_links: Map<(u64, u64), bool> = []
 }
 
 fn empty_r() -> R {
-    R { files: [], pkgs: [], types: [], fns: [], by_path: [], by_method: [], embedders: [], fi: 0, locals: [], local_types: [], lits: [], memo: [], depth: 0, impls: [], frame: std.bytes.Bytes.new(), rows: [], next: [], ty_qname: [], ty_id: [], fn_full: [], fn_qname: [], fn_id: [], sigs: [], rets: [] }
+    R { files: [], pkgs: [], types: [], fns: [], by_path: [], by_method: [], embedders: [], fi: 0, locals: [], local_types: [], lits: [], memo: [], depth: 0, impls: [], frame: std.bytes.Bytes.new(), rows: [], next: [], ty_qname: [], ty_id: [], fn_full: [], fn_qname: [], fn_id: [], sigs: [], rets: [], chain_methods: [], db_types: [], model_method: "", table_links: [] }
 }
 
 /// Bytes as text. Names in Go source are UTF-8. A short text is held in the value, with no memory of its own.
@@ -131,6 +139,18 @@ fn text(b: [u8]) -> str {
 
 /// The text of a part of a row.
 fn span(b: [u8], s: grafel.wire.Span) -> str { text(b[s.from..s.to]) }
+
+/// A decimal number in a row, or NONE.
+fn decimal_u32(b: [u8]) -> Option<u32> {
+    if b.len() == 0 { return .None }
+    let n: u32 = 0
+    for i in 0..b.len() {
+        let c = b[i]
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u32()
+    }
+    .Some(n)
+}
 
 /// Reads the frame at `at` into `buf` and moves `at` past it. False at the end of the file.
 fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
@@ -250,7 +270,7 @@ fn load_for(dir: str, ids: bool) -> R needs { std.sys.Fs } fails { std.sys.IoErr
     let rows: Vec<grafel.wire.Lent> = []
     loop {
         if !read_frame(fd, mut at, mut buf)? { break }
-        let path = frame_rows(buf.view_of(), b"PITMFG", mut rows)?
+        let path = frame_rows(buf.view_of(), b"PITMFGR", mut rows)?
         let d = dir_of(path)
         let (module, import) = module_of(root, d, mut mods)?
         load_file(mut r, mut keys, path, buf.view_of(), rows, d, module, import)
@@ -292,6 +312,17 @@ fn load_file(mut r: R, mut keys: Map<str, u32>, path: str, b: [u8], rows: [grafe
     }
     for i in 0..rows.len() {
         if rows[i].k == 'G' { add_tparam(mut r, f, b, rows[i]) }
+    }
+    for i in 0..rows.len() {
+        if rows[i].k != 'R' { continue }
+        let at = decimal_u32(span(b, rows[i].a))
+        let .Some(start) = at else { continue }
+        for j in 0..f.fns.len() {
+            let id = f.fns[j].to_u64()
+            if r.fns[id].s == start {
+                r.fns[id].returns.push(b[rows[i].b.from..rows[i].b.to].to_vec())
+            }
+        }
     }
     r.files.push(move f)
 }
@@ -380,7 +411,8 @@ fn add_field(mut r: R, f: Fi, fi: u32, b: [u8], x: grafel.wire.Lent) {
     } else if mark == "@embedded" && interface {
         r.types[t].embeds.push(written)
     } else {
-        r.types[t].fields.push(Fd { name, typ: written, embedded: mark == "@embedded", l: x.l })
+        let tag = if mark == "@embedded" { "" } else { mark.clone() }
+        r.types[t].fields.push(Fd { name, typ: written, embedded: mark == "@embedded", l: x.l, tag })
     }
 }
 

@@ -1,0 +1,91 @@
+ArticleModel -EXTENDS-> outside ext:gorm.io/gorm.Model  :5
+ArticleModel -MAPS_TO-> article_models  :5
+CountFavorites -CALLS-> outside ext:gorm.io/gorm.DB.Count  :60
+CountFavorites -CALLS-> outside ext:gorm.io/gorm.DB.Model  :60
+CountFavorites -CALLS-> outside ext:gorm.io/gorm.DB.Where  :60
+CountFavorites -CREATES-> FavoriteModel  :60
+CountFavorites -READS-> favorite_models  :60
+CreateArticle -CALLS-> GetDB  :37
+CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Begin  :38
+CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Commit  :43
+CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Create  :39
+CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Rollback  :40
+CreateArticle -WRITES-> article_models  :39
+DeleteFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Delete  :55
+DeleteFavorite -CREATES-> FavoriteModel  :55
+DeleteFavorite -WRITES-> favorite_models  :55
+FavoriteModel -MAPS_TO-> favorite_models  :11
+LastFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Last  :75
+LastFavorite -READS-> favorite_models  :75
+ListFavorites -CALLS-> outside ext:gorm.io/gorm.DB.Find  :27
+ListFavorites -READS-> favorite_models  :27
+ListPosts -CALLS-> outside ext:gorm.io/gorm.DB.Joins  :66
+ListPosts -CALLS-> outside ext:gorm.io/gorm.DB.Model  :66
+ListPosts -CALLS-> outside ext:gorm.io/gorm.DB.Scan  :66
+ListPosts -CREATES-> Post  :66
+ListPosts -READS-> articles  :66
+LoadArticle -CALLS-> GetDB  :19
+LoadArticle -CALLS-> outside ext:gorm.io/gorm.DB.First  :21
+LoadArticle -CALLS-> outside ext:gorm.io/gorm.DB.Preload  :21
+LoadArticle -CALLS-> outside ext:gorm.io/gorm.DB.Where  :21
+LoadArticle -READS-> article_models  :21
+New -CREATES-> Store  :16
+Post -EXTENDS-> outside ext:gorm.io/gorm.Model  :16
+Post -MAPS_TO-> articles  :16
+RenameFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Model  :51
+RenameFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Update  :51
+RenameFavorite -CREATES-> FavoriteModel  :51
+RenameFavorite -WRITES-> favorite_models  :51
+SaveAny -CALLS-> GetDB  :79
+SaveAny -CALLS-> outside ext:gorm.io/gorm.DB.Save  :80
+SaveFavorite -CALLS-> GetDB  :32
+SaveFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Save  :33
+SaveFavorite -WRITES-> favorite_models  :33
+SaveNote -CALLS-> outside ext:gorm.io/gorm.DB.Save  :84
+TakeCurrent -CALLS-> outside ext:gorm.io/gorm.DB.Take  :71
+TakeCurrent -READS-> favorite_models  :71
+UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Model  :47
+UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Updates  :47
+UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Where  :47
+UpdateFavorite -CREATES-> FavoriteModel  :47
+UpdateFavorite -WRITES-> favorite_models  :47
+db.go -IMPORTS-> outside ext:gorm.io/gorm  :1
+field ArticleModel.Model: gorm.Model  :6
+field ArticleModel.Slug: string  :7
+field ArticleModel.Title: string  :8
+field FavoriteModel.ArticleID: uint  :13
+field FavoriteModel.ID: uint  :12
+field Note.Text: string  :9
+field Post.Model: gorm.Model  :17
+field Post.Title: string  :18
+field Store.current: models.FavoriteModel  :13
+field Store.db: *gorm.DB  :12
+file db.go  -:0  [example.com/go-gorm/common]
+file models.go  -:0  [example.com/go-gorm/models]
+file store.go  -:0  [example.com/go-gorm/store]
+function CountFavorites  store/store.go:58
+function CreateArticle  store/store.go:36
+function DeleteFavorite  store/store.go:54
+function GetDB  common/db.go:7
+function LastFavorite  store/store.go:74
+function ListFavorites  store/store.go:25
+function ListPosts  store/store.go:64
+function LoadArticle  store/store.go:18
+function New  store/store.go:16
+function Post.TableName  models/models.go:21
+function RenameFavorite  store/store.go:50
+function SaveAny  store/store.go:78
+function SaveFavorite  store/store.go:31
+function SaveNote  store/store.go:83
+function TakeCurrent  store/store.go:70
+function UpdateFavorite  store/store.go:46
+models.go -IMPORTS-> outside ext:gorm.io/gorm  :1
+store.go -IMPORTS-> outside ext:gorm.io/gorm  :1
+table article_models  -:5  [gorm-model]
+table articles  -:16  [gorm-model]
+table favorite_models  -:11  [gorm-model]
+type ArticleModel  models/models.go:5
+type FavoriteModel  models/models.go:11
+type Note  store/store.go:9
+type Post  models/models.go:16
+type Store  store/store.go:11

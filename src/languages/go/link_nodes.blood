@@ -172,7 +172,7 @@ priv fn lean_creation(r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean
     if t.p != grafel.types.NONE { link_node(mut f, p.fun[from.to_u64()], p.typ[t.p.to_u64()], 5, 2, x.l) }
 }
 
-priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: TableData, x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let owner = fn_at(r, x.s)
     // A call in the initialiser of a package variable belongs to no function.
     if owner == grafel.types.NONE || x.b.to == x.b.from { return }
@@ -247,13 +247,24 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], x: grafel.w
             grafel.linkrules.write_applied(mut f, applied, p.file[r.fi.to_u64()])?
         }
     }
+    table_call(mut r, tables, x, e, parts, from, mut f, mut st)?
 }
 
 /// The links of one file, whose frame is in `r.frame`: what types embed, the outside imports, then what the rows say.
-priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: TableData, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let _ = frame_rows(r.frame.view_of(), b"VWDLNC", mut r.rows)?
     open_file(mut r)
     let fi = r.fi.to_u64()
+    if tables.cfg.rule != "" {
+        for k in 0..r.files[fi].types.len() {
+            let t = r.files[fi].types[k]
+            if tables.models.get_cloned(t) is .Some(info) {
+                if tables.nodes.get_cloned(info.table.clone()) is .Some(tn) {
+                    grafel.lean.Facts.link(mut f, p.typ[t.to_u64()], 9, tables.rule_bound, tn.to_u64() * 2, info.line)
+                }
+            }
+        }
+    }
     for k in 0..r.files[fi].types.len() {
         let t = r.files[fi].types[k].to_u64()
         let texts: Vec<str> = r.types[t].embeds.clone()
@@ -281,7 +292,7 @@ priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], mut f: gra
     for i in 0..r.rows.len() {
         let x = r.rows[i]
         if x.k == 'N' { lean_creation(r, p, x, mut f) }
-        else if x.k == 'C' { lean_call(mut r, p, rules, x, mut f, mut st, mut unk)? }
+        else if x.k == 'C' { lean_call(mut r, p, rules, tables, x, mut f, mut st, mut unk)? }
     }
 }
 
@@ -314,21 +325,30 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule]) -> Stats
 {
     grafel.wire.check_facts(dir)?
     let r = load_for(dir, false)?
+    let cfg = table_cfg(rules)
+    r.chain_methods = cfg.chains.clone()
+    r.db_types = cfg.db_types.clone()
+    r.model_method = cfg.model_method.clone()
+    let counts: Map<str, u64> = []
+    let tables0 = build_tables(r, cfg, mut counts)?
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
     let unk = grafel.lean.unknowns_new()
     let p = lean_declare(r, mut f, mut unk)?
     lean_implements(mut r, p, mut f)
+    let tables = tables0
+    add_table_nodes(mut f, r, mut tables)?
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let st = Stats {}
+    grafel.linkrules.merge_rules(mut st.rules, counts)
     let at: u64 = 0
     let fi: u32 = 0
     loop {
         if !read_frame(fd, mut at, mut r.frame)? { break }
         r.fi = fi
-        lean_frame(mut r, p, rules, mut f, mut st, mut unk)?
+        lean_frame(mut r, p, rules, tables, mut f, mut st, mut unk)?
         fi += 1
     }
     grafel.lean.Facts.left_out(mut f, unk)

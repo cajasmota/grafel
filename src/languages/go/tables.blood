@@ -1,0 +1,337 @@
+/// Table models and their links, read from the Go rule table.
+namespace grafel.resolve.go
+
+/// The table rule's settings.
+struct TableCfg {
+    rule: str = "", model_base: str = "", tag: str = "", table_format: str = "",
+    table_method: str = "", model_method: str = "",
+    writes: Vec<str> = [], reads: Vec<str> = [], chains: Vec<str> = [], db_types: Vec<str> = [],
+}
+
+/// A model type's table.
+struct TableInfo { table: str, rule: str, line: u32 }
+
+/// Model types, their tables, the table nodes, and the rule bound for links.
+struct TableData {
+    cfg: TableCfg, models: Map<u32, TableInfo> = [], nodes: Map<str, u32> = [], rule_bound: u8 = 0,
+}
+
+fn rule_var_default(rule: grafel.rules.Rule, name: str) -> str {
+    for i in 0..rule.vars.len() {
+        if rule.vars[i].name == name { return rule.vars[i].fallback.clone() }
+    }
+    ""
+}
+
+fn split_list(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in s.split(",") {
+        let p: str = part.trim().clone()
+        if p != "" { out.push(p) }
+    }
+    out
+}
+
+fn table_cfg(rules: [grafel.rules.Rule]) -> TableCfg {
+    let c = TableCfg {}
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if ru.on != "class" || ru.model_base == "" || c.rule != "" { continue }
+        c.rule = ru.id.clone()
+        c.model_base = ru.model_base.clone()
+        c.tag = rule_var_default(ru.clone(), "tag")
+        c.table_format = ru.table_format.clone()
+        c.table_method = rule_var_default(ru.clone(), "table_method")
+        c.model_method = rule_var_default(ru.clone(), "model_method")
+        c.reads = split_list(rule_var_default(ru.clone(), "reads"))
+        c.chains = split_list(rule_var_default(ru.clone(), "chains"))
+        c.db_types = split_list(rule_var_default(ru.clone(), "db_types"))
+        for j in 0..ru.writes.len() { c.writes.push(ru.writes[j].clone()) }
+    }
+    c
+}
+
+fn name_in(xs: [str], name: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == name { return true }
+    }
+    false
+}
+
+fn snake_name(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            if i > 0 {
+                let p = s.byte(i - 1)
+                let n = if i + 1 < s.len() { s.byte(i + 1) } else { 0 }
+                let lower = p >= 'a' && p <= 'z'
+                let digit = p >= '0' && p <= '9'
+                let rest = p >= 'A' && p <= 'Z' && n >= 'a' && n <= 'z'
+                if lower || digit || rest { o.push_byte('_') }
+            }
+            o.push_byte((c.to_u32() + 32).to_u8())
+        } else {
+            o.push_byte(c)
+        }
+    }
+    o.into_str_lossy()
+}
+
+fn ends_with(s: str, tail: str) -> bool {
+    if tail.len() > s.len() { return false }
+    let off = s.len() - tail.len()
+    for i in 0..tail.len() {
+        if s.byte(off + i) != tail.byte(i) { return false }
+    }
+    true
+}
+
+fn is_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' }
+
+fn irregular_plural(w: str) -> str {
+    match w {
+        "person" => "people", "man" => "men", "woman" => "women", "child" => "children",
+        "sex" => "sexes", "move" => "moves", "zombie" => "zombies", "mouse" => "mice",
+        "goose" => "geese", "tooth" => "teeth", "foot" => "feet", "ox" => "oxen",
+        "die" => "dice", "criterion" => "criteria", "phenomenon" => "phenomena",
+        "analysis" => "analyses", "basis" => "bases", "diagnosis" => "diagnoses",
+        "thesis" => "theses", "crisis" => "crises", "datum" => "data", "medium" => "media",
+        "index" => "indices", "matrix" => "matrices", "vertex" => "vertices",
+        "quiz" => "quizzes",
+        other => other.clone(),
+    }
+}
+
+fn irregular_known(w: str) -> bool {
+    match w {
+        "person" | "man" | "woman" | "child" | "sex" | "move" | "zombie" | "mouse" | "goose"
+        | "tooth" | "foot" | "ox" | "die" | "criterion" | "phenomenon" | "analysis" | "basis"
+        | "diagnosis" | "thesis" | "crisis" | "datum" | "medium" | "index" | "matrix"
+        | "vertex" | "quiz" => true,
+        _ => false,
+    }
+}
+
+fn uncountable(w: str) -> bool {
+    match w {
+        "equipment" | "information" | "rice" | "money" | "species" | "series" | "fish"
+        | "sheep" | "jeans" | "police" | "news" => true,
+        _ => false,
+    }
+}
+
+fn plural_word(w: str) -> str {
+    if w == "" { return w.clone() }
+    if irregular_known(w.clone()) { return irregular_plural(w.clone()) }
+    if uncountable(w.clone()) { return w.clone() }
+    if ends_with(w.clone(), "ch") || ends_with(w.clone(), "sh") || ends_with(w.clone(), "ss")
+        || ends_with(w.clone(), "s") || ends_with(w.clone(), "x") || ends_with(w.clone(), "z") {
+        return "${w}es"
+    }
+    if ends_with(w.clone(), "y") && w.len() > 1 && !is_vowel(w.byte(w.len() - 2)) {
+        return "${w[0..w.len() - 1]}ies"
+    }
+    if ends_with(w.clone(), "fe") && w.len() > 2 {
+        return "${w[0..w.len() - 2]}ves"
+    }
+    if ends_with(w.clone(), "lf") || ends_with(w.clone(), "rf") {
+        return "${w[0..w.len() - 1]}ves"
+    }
+    "${w}s"
+}
+
+fn plural_name(s: str) -> str {
+    let cut: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) == '_' { cut = i + 1 }
+    }
+    let head: str = s[0..cut].clone()
+    let tail: str = s[cut..s.len()].clone()
+    "${head}${plural_word(tail)}"
+}
+
+fn table_of_name(simple: str, fmt: str) -> str {
+    let snake = snake_name(simple.clone())
+    fmt.replace("{model}", grafel.syntax.ascii_lower(simple.clone())).replace("{snake}", snake.clone()).replace("{plural}", plural_name(snake))
+}
+
+fn tag_has_key(tag: str, key: str) -> bool {
+    if key.len() == 0 || tag.len() <= key.len() + 1 { return false }
+    let i: u64 = 0
+    while i + key.len() + 1 < tag.len() {
+        if tag.byte(i + key.len()) == ':' {
+            let same = true
+            for j in 0..key.len() {
+                if tag.byte(i + j) != key.byte(j) { same = false; break }
+            }
+            if same {
+                let before = i == 0 || tag.byte(i - 1) == '`' || tag.byte(i - 1) == ' ' || tag.byte(i - 1) == '\t'
+                let q = tag.byte(i + key.len() + 1)
+                if before && (q == '"' || q == '\'') { return true }
+            }
+        }
+        i += 1
+    }
+    false
+}
+
+fn has_model_tag(r: R, t: u32, key: str) -> bool {
+    if key == "" { return false }
+    let i = t.to_u64()
+    for f in 0..r.types[i].fields.len() {
+        if tag_has_key(r.types[i].fields[f].tag.clone(), key.clone()) { return true }
+    }
+    false
+}
+
+fn embeds_base(r: R, t: u32, base: str) -> bool {
+    if base == "" { return false }
+    let i = t.to_u64()
+    for f in 0..r.types[i].fields.len() {
+        if !r.types[i].fields[f].embedded { continue }
+        let x = r.types[i].fields[f].typ.trim().clone()
+        let y = if x.starts_with("*") { x[1..x.len()].clone() } else { x }
+        if y == base { return true }
+    }
+    false
+}
+
+fn literal_string(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'S' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return .None }
+    let s = p.at(0)
+    .Some(text(e[s.from..s.to]))
+}
+
+fn table_override(r: R, t: u32, method: str) -> Option<str> fails { grafel.wire.Corrupt } {
+    if method == "" { return .None }
+    let i = t.to_u64()
+    for k in 0..r.types[i].methods.len() {
+        let m = r.types[i].methods[k].to_u64()
+        if r.fns[m].name != method || r.fns[m].params.len() != 0 { continue }
+        for j in 0..r.fns[m].returns.len() {
+            let got = literal_string(r.fns[m].returns[j].clone())?
+            if got is .Some(s) {
+                if s != "" { return .Some(s) }
+            }
+        }
+    }
+    .None
+}
+
+fn build_tables(r: R, cfg: TableCfg, mut counts: Map<str, u64>) -> TableData fails { grafel.wire.Corrupt } {
+    let data = TableData { cfg: cfg.clone() }
+    if cfg.rule == "" { return data }
+    for ti in 0..r.types.len() {
+        let t = ti.to_u32()
+        if r.types[ti].kind != "struct" { continue }
+        if !embeds_base(r, t, cfg.model_base.clone()) && !has_model_tag(r, t, cfg.tag.clone()) { continue }
+        let table = match table_override(r, t, cfg.table_method.clone())? {
+            .Some(s) => s,
+            .None => table_of_name(r.types[ti].name.clone(), cfg.table_format.clone()),
+        }
+        if table == "" { continue }
+        let info = TableInfo { table: table.clone(), rule: cfg.rule.clone(), line: r.types[ti].l }
+        data.models.insert(t, info)
+        grafel.linkrules.hit_rule(mut counts, cfg.rule.clone())
+    }
+    data
+}
+
+fn add_table_nodes(mut f: grafel.lean.Facts, r: R, mut tables: TableData) fails { grafel.emit.BadEmit } {
+    if tables.cfg.rule == "" || tables.models.len() == 0 { return }
+    let rb = grafel.lean.Facts.rule(mut f, tables.cfg.rule.clone())?
+    tables.rule_bound = rb
+    let seen: Map<str, bool> = []
+    for ti in 0..r.types.len() {
+        let t = ti.to_u32()
+        let found = tables.models.get_cloned(t)
+        if found is .None { continue }
+        let .Some(info) = found else { continue }
+        if seen.contains(info.table.clone()) { continue }
+        seen.insert(info.table.clone(), true)
+        let name = grafel.lean.Facts.str(mut f, info.table.clone())
+        let rule = grafel.lean.Facts.str(mut f, info.rule.clone())
+        let n = grafel.lean.Facts.node(mut f, 9, 0, grafel.types.NONE, grafel.types.NONE, name, rule, info.line, 0)
+        tables.nodes.insert(info.table.clone(), n)
+    }
+}
+
+fn model_kind(t: grafel.types.Typ) -> u8 {
+    if t.p != grafel.types.NONE { return 1 }
+    if t.l == "iface" || t.l == "any" || t.l == "?" || t.v != "" || is_unknown(t) { return 0 }
+    if t.l.starts_with("ext:?") { return 0 }
+    if (t.l == "[]" || t.l == "map" || t.l == "chan") && t.a.len() > 0 {
+        return model_kind(t.a[t.a.len() - 1].clone())
+    }
+    2
+}
+
+fn link_table(mut r: R, tables: TableData, target: u32, from: u32, kind: u8, line: u32, mut f: grafel.lean.Facts) -> bool {
+    let found = tables.models.get_cloned(target)
+    if found is .None { return false }
+    let .Some(info) = found else { return false }
+    let node = tables.nodes.get_cloned(info.table.clone())
+    if node is .None { return false }
+    let .Some(to) = node else { return false }
+    let key = (from.to_u64() * 2 + (if kind == 15 { 1 } else { 0 }), to.to_u64())
+    if r.table_links.contains(key.clone()) { return false }
+    r.table_links.insert(key, true)
+    grafel.lean.Facts.link(mut f, from, kind, tables.rule_bound, to.to_u64() * 2, line)
+    true
+}
+
+fn table_call(mut r: R, tables: TableData, x: grafel.wire.Lent, e: [u8], p: grafel.wire.Parts, from: u32, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt } {
+    if tables.cfg.rule == "" || p.len() < 2 { return }
+    let recv = e[p.at(0).from..p.at(0).to]
+    if recv.len() == 0 { return }
+    let rt = infer(mut r, recv, r.fi, x.s)?
+    if !matches_db_type(r, rt.l.clone()) { return }
+    let name = text(e[p.at(1).from..p.at(1).to])
+    if name == tables.cfg.model_method { return }
+    let write = name_in(tables.cfg.writes.clone(), name.clone())
+    let read = name_in(tables.cfg.reads.clone(), name.clone())
+    if !write && !read { return }
+    let kind_no: u8 = 0
+    if p.len() > 2 {
+        let at = infer(mut r, e[p.at(2).from..p.at(2).to], r.fi, x.s)?
+        kind_no = model_kind(at)
+        if kind_no == 1 && at.p != grafel.types.NONE {
+            if tables.models.contains(at.p) {
+                if link_table(mut r, tables, at.p, from, if write { 15 } else { 14 }, x.l, mut f) {
+                    grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
+                }
+                return
+            }
+        }
+    }
+    // Slice or map arguments keep their model in the last type argument.
+    let picked = if p.len() > 2 {
+        let at2 = infer(mut r, e[p.at(2).from..p.at(2).to], r.fi, x.s)?
+        carried_model(at2)
+    } else { grafel.types.unknown() }
+    if picked.p != grafel.types.NONE && tables.models.contains(picked.p) {
+        if link_table(mut r, tables, picked.p, from, if write { 15 } else { 14 }, x.l, mut f) {
+            grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
+        }
+        return
+    }
+    // A concrete non-model type is not this model; an unknown type falls back to Model, else stays open.
+    let concrete_other = p.len() > 2 && kind_no != 0
+    let target: u32 = grafel.types.NONE
+    if rt.a.len() > 0 && rt.a[0].p != grafel.types.NONE && tables.models.contains(rt.a[0].p) {
+        target = rt.a[0].p
+    }
+    if target != grafel.types.NONE {
+        if link_table(mut r, tables, target, from, if write { 15 } else { 14 }, x.l, mut f) {
+            grafel.linkrules.hit_rule(mut st.rules, tables.cfg.rule.clone())
+        }
+        return
+    }
+    if !concrete_other && p.len() > 2 {
+        st.unresolved += 1
+    }
+}
