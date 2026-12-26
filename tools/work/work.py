@@ -276,7 +276,8 @@ def run(key, lane):
         if p.returncode == 142 and session: raise Refused(f"time is up after {minutes} minutes and {len(steps)} steps")
         if not steps: result = "no answer"; raise Refused(f"the agent gave nothing (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-300:]}")
         changed = [l[3:].strip('"') for l in sh(host, "git status --porcelain -uall", wt, ok=True).stdout.splitlines()]
-        outside = [f for f in changed if not allowed(f, d["change"])]
+        # What an example has to give may always change: the coordinator reads each difference.
+        outside = [f for f in changed if not allowed(f, d["change"]) and not re.match(r"examples/.+/expected/", f)]
         if outside: raise Refused("changed outside of the ticket: " + ", ".join(outside[:5]))
         if s and sh(host, "git status --porcelain", os.path.dirname(os.path.dirname(wt)) + "/warm").stdout.strip():
             sh(host, "git clean -fdq", os.path.dirname(os.path.dirname(wt)) + "/warm"); raise Refused("worked in the folder of the shared session")
