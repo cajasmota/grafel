@@ -287,7 +287,10 @@ def run(key, lane):
         sh(host, f"git add -A && git {who} commit -q -m {shlex.quote(key + ': ' + item['title'])}", wt, ok=True)
         if host: git(cf["tree"], "fetch", "-q", f"ssh://{host}{os.path.dirname(os.path.dirname(wt))}/repo.git", f"+task/{key}:refs/task/{key}")
         else: git(cf["tree"], "update-ref", f"refs/task/{key}", f"task/{key}")
-        result, note = "review", say[-600:]; settle(key, "review")
+        result, note = "review", say[-600:]
+        # The coordinator may have taken the work from its patch in the meantime.
+        with db() as c: over = get(c, key)["state"] == "done"
+        if not over: settle(key, "review")
     except Exception as e:
         note = str(e) if isinstance(e, Refused) else f"{type(e).__name__}: {e}"
         with db() as c:
