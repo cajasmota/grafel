@@ -1,0 +1,35 @@
+Invoice.java -IMPORTS-> outside ext:java.math.BigDecimal  :1
+InvoiceController.invoices -CALLS-> InvoiceService.list  :19
+InvoiceController.invoices -IMPLEMENTS-> http:GET:/reports/invoices  :17
+InvoiceController.java -IMPORTS-> outside ext:java.util.List  :1
+InvoiceController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+InvoiceController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
+InvoiceController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+InvoicePage.ts -IMPORTS-> outside ext:axios  :1
+InvoiceScreen.ts -IMPORTS-> outside ext:axios  :1
+InvoiceService.java -IMPORTS-> outside ext:java.util.List  :1
+InvoiceService.java -IMPORTS-> outside ext:org.springframework.stereotype.Service  :1
+InvoiceService.list -CALLS-> outside ext:java.util.List.of  :9
+InvoiceService.list -CREATES-> Invoice  :9
+endpoint http:GET:/reports/invoices  server/src/main/java/com/example/reports/InvoiceController.java:17  [spring-mvc-endpoint]
+field Invoice.amountDue: BigDecimal  :5
+field Invoice.id: Long  :5
+field InvoiceController.service: InvoiceService  :8
+file Invoice.java  -:0  [com.example.reports]
+file InvoiceController.java  -:0  [com.example.reports]
+file InvoicePage.ts  -:0
+file InvoiceScreen.ts  -:0
+file InvoiceService.java  -:0  [com.example.reports]
+function Invoice.getAmountDue  server/src/main/java/com/example/reports/Invoice.java:9
+function InvoiceController.InvoiceController  server/src/main/java/com/example/reports/InvoiceController.java:13  [InvoiceService]
+function InvoiceController.invoices  server/src/main/java/com/example/reports/InvoiceController.java:17
+function InvoiceService.list  server/src/main/java/com/example/reports/InvoiceService.java:8
+function loadInvoice  web/src/reports/InvoicePage.ts:3
+function showInvoice  mobile/src/reports/InvoiceScreen.ts:3
+loadInvoice -CALLS-> outside ext:axios.default.get  :4
+loadInvoice -REQUESTS-> http:GET:/reports/invoices  :3
+showInvoice -CALLS-> outside ext:axios.default.get  :4
+showInvoice -REQUESTS-> http:GET:/reports/invoices  :3
+type Invoice  server/src/main/java/com/example/reports/Invoice.java:5
+type InvoiceController  server/src/main/java/com/example/reports/InvoiceController.java:8
+type InvoiceService  server/src/main/java/com/example/reports/InvoiceService.java:6

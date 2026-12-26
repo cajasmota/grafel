@@ -1,0 +1,45 @@
+Invoice -MAPS_TO-> table:invoices  :8
+Invoice.java -IMPORTS-> outside ext:java.math.BigDecimal  :1
+Invoice.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
+Invoice.java -IMPORTS-> outside ext:javax.persistence.Id  :1
+Invoice.java -IMPORTS-> outside ext:javax.persistence.Table  :1
+InvoiceController.invoices -CALLS-> InvoiceService.list  :19
+InvoiceController.invoices -IMPLEMENTS-> http:GET:/reports/invoices  :17
+InvoiceController.java -IMPORTS-> outside ext:java.util.List  :1
+InvoiceController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+InvoiceController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
+InvoiceController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+InvoicePage.ts -IMPORTS-> outside ext:axios  :1
+InvoiceRepository -EXTENDS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :6
+InvoiceRepository.java -IMPORTS-> outside ext:java.util.List  :1
+InvoiceRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :1
+InvoiceService.java -IMPORTS-> outside ext:java.util.List  :1
+InvoiceService.java -IMPORTS-> outside ext:org.springframework.stereotype.Service  :1
+InvoiceService.list -CALLS-> InvoiceRepository.findByAmountDueIsNotNull  :15
+InvoiceService.list -READS-> table:invoices  :15
+endpoint http:GET:/reports/invoices  server/src/main/java/com/example/reports/InvoiceController.java:17  [spring-mvc-endpoint]
+fact loadInvoices calls left out = 1
+field Invoice.amountDue: BigDecimal  :8
+field Invoice.id: Long  :8
+field InvoiceController.service: InvoiceService  :8
+field InvoiceService.invoices: InvoiceRepository  :6
+file Invoice.java  -:0  [com.example.reports]
+file InvoiceController.java  -:0  [com.example.reports]
+file InvoicePage.ts  -:0
+file InvoiceRepository.java  -:0  [com.example.reports]
+file InvoiceService.java  -:0  [com.example.reports]
+function Invoice.getAmountDue  server/src/main/java/com/example/reports/Invoice.java:16
+function Invoice.getId  server/src/main/java/com/example/reports/Invoice.java:15
+function InvoiceController.InvoiceController  server/src/main/java/com/example/reports/InvoiceController.java:13  [InvoiceService]
+function InvoiceController.invoices  server/src/main/java/com/example/reports/InvoiceController.java:17
+function InvoiceRepository.findByAmountDueIsNotNull  server/src/main/java/com/example/reports/InvoiceRepository.java:7
+function InvoiceService.InvoiceService  server/src/main/java/com/example/reports/InvoiceService.java:10  [InvoiceRepository]
+function InvoiceService.list  server/src/main/java/com/example/reports/InvoiceService.java:14
+function loadInvoices  web/src/reports/InvoicePage.ts:3
+loadInvoices -CALLS-> outside ext:axios.default.get  :4
+loadInvoices -REQUESTS-> http:GET:/reports/invoices  :3
+table table:invoices  -:8  [jpa-table]
+type Invoice  server/src/main/java/com/example/reports/Invoice.java:8
+type InvoiceController  server/src/main/java/com/example/reports/InvoiceController.java:8
+type InvoiceRepository  server/src/main/java/com/example/reports/InvoiceRepository.java:6
+type InvoiceService  server/src/main/java/com/example/reports/InvoiceService.java:6

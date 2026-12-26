@@ -13,7 +13,7 @@ pub fn all() -> Vec<Question> {
     let out: Vec<Question> = []
     out.push(Question {
         name: "find",
-        about: "Where is this thing? Entities with this name: name, kind and file:line. Use it when you know the name and need the place.",
+        about: "Where is this thing? Entities with this name: name, kind and file:line. Use it when you know the exact name and need a node_key for callers, flow or impact; for a literal string, use your own text search.",
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
@@ -38,7 +38,7 @@ pub fn all() -> Vec<Question> {
     })
     out.push(Question {
         name: "search",
-        about: "Which code or resources match this question in words? A few entities, what connects them, and what to ask next. Use it first when you do not know a name.",
+        about: "Which code or resources match this question in words? A few entities, what connects them, and what to ask next. Use it when no name is known; for an exact name or string, use your own text search.",
         args: [
             Arg { name: "query", required: false, number: false, about: "the question or words to search for" },
             Arg { name: "limit", required: false, number: true, about: "how many entities to show: default 20, highest 50" },

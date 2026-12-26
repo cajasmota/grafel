@@ -1,0 +1,1 @@
+Grafel cannot link the `amountDue` field read by both frontends over HTTP from GET /reports/invoices to `Invoice.amountDue` in the Java service.

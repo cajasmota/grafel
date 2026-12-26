@@ -2,6 +2,10 @@
 
 This branch is a new start: a smaller, faster grafel. The released version is on `main`.
 
+## With grep
+
+A companion to grep, not a replacement: grep finds text, grafel maps structure. Use grafel when the answer requires graph traversal: relationships, call chains, flows, impact. Reach for grep or Read when you need text search: a literal string, one known file, a config value. Pair them: grafel narrows the search space; grep verifies.
+
 ## Everyday use
 
 - `grafel index [FOLDER]` indexes a repository (default: here) into `~/.grafel/repos/<name>-<hash>/`, or `GRAFEL_HOME` when set.

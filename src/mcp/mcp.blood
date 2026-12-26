@@ -43,12 +43,7 @@ priv fn tools() -> Vec<mcp.Tool> fails { mcp.Error } {
     let list: Vec<mcp.Tool> = []
     for q in grafel.questions.all() {
         if q.name == "search" || q.name == "show" {
-            let about = if q.name == "search" {
-                "Start here. The best places for a question in plain words, how they hang together, and the source of the best three, with line numbers.".clone()
-            } else {
-                q.about.clone()
-            }
-            list.push(mcp.Tool.new(q.name.clone(), about, mcp.Schema.parse(schema(q))?))
+            list.push(mcp.Tool.new(q.name.clone(), q.about.clone(), mcp.Schema.parse(schema(q))?))
         }
     }
     for q in grafel.questions.all() {
@@ -62,7 +57,7 @@ priv fn tools() -> Vec<mcp.Tool> fails { mcp.Error } {
 priv fn new_session() -> mcp.Session fails { mcp.Error } {
     let config = mcp.Session.Config.new("grafel", grafel.check.VERSION.clone())
     config.max_message_bytes = max_line()
-    config.instructions = .Some("Grafel knows this repository's code, endpoints, queues, tables and infrastructure, and what connects them; the index is always up to date, so no setup is needed. Work in this order: 1. A question in words -> `search` with `query`, for example {\"query\":\"where orders are written\"}. 2. What happens after X, end to end -> `flow` with `name`, for example {\"name\":\"OrderHandler.handleRequest\"}. 3. Who uses X, what breaks -> `impact` with `name`, for example {\"name\":\"Table\"}. 4. Read the few files it names, at the lines given; do not guess names or connections. Use callers, callees, find, modules, cycles and stages for narrower questions.")
+    config.instructions = .Some("Grafel maps this repository's code, queues, tables and infrastructure and what connects them; always current. A companion to grep, not a replacement: grep finds text, grafel maps structure. Use grafel for graph traversal: relationships, call chains, flows, impact. Reach for grep or Read for text search: a literal string, one known file, a config value. Pair them: grafel narrows the search space; grep verifies. `search` is for questions where no name is known; start graph questions from an exact name with `find`, `flow` or `impact`, then read the lines given. Use callers, callees, modules, cycles and stages for narrower questions.")
     let catalog = mcp.Catalog.new(mcp.Catalog.Spec { tools: tools()? })?
     mcp.Session.new(config, catalog)?
 }

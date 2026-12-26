@@ -1,0 +1,22 @@
+InvoiceListener.java -IMPORTS-> outside ext:org.springframework.kafka.annotation.KafkaListener  :1
+InvoiceListener.on -SUBSCRIBES_TO-> invoices.created  :4
+fact invoices.created qname = cdk:name:queue:invoices.created
+fact receive_invoices calls left out = 4
+file InvoiceListener.java  -:0
+file invoices.py  -:0
+file main.go  -:0  [example.com/producer]
+function InvoiceListener.on  billing/InvoiceListener.java:4  [String]
+function publishInvoice  producer/main.go:9
+function receive_invoices  notifier/invoices.py:4
+invoices.py -IMPORTS-> outside ext:confluent_kafka  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:github.com/segmentio/kafka-go  :1
+publishInvoice -CALLS-> outside ext:?.WriteMessages  :14
+publishInvoice -CALLS-> outside ext:context.Background  :14
+publishInvoice -CALLS-> outside ext:kafka.NewWriter  :10
+publishInvoice -SENDS_TO-> invoices.created  :9
+receive_invoices -CALLS-> outside ext:confluent_kafka.Consumer.Consumer  :5
+receive_invoices -RECEIVES_FROM-> invoices.created  :4
+topic invoices.created  -:0
+topic invoices.created  -:4  [spring-kafka-listener]
+type InvoiceListener  billing/InvoiceListener.java:3
