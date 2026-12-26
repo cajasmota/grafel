@@ -1,0 +1,522 @@
+namespace grafel.values
+
+fn package_assigns(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, name: str, d: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let ckey = (fsi, name.clone())
+    if st.pkgcache.contains(ckey.clone()) { return st.pkgcache.get_cloned(ckey) ?? [] }
+    if st.pkg_busy.contains(ckey.clone()) { return [] }
+    st.pkg_busy.insert(ckey.clone(), true)
+    let out: Vec<u32> = []
+    need(mut ld, ix, fsi)
+    let path = ld.ms[ld.slot[fsi.to_u64()].to_u64()].path.clone()
+    let lang = ld.ms[ld.slot[fsi.to_u64()].to_u64()].lang.clone()
+    let folder = folder_of(path.clone())
+    if ix.dir_lang.get_view((lang.clone(), folder.clone())) is .Some(list) {
+        for i in 0..list.len() {
+            let fid = list[i]
+            if is_side_path(ix, ix.files[fid.to_u64()].path.clone()) { continue }
+            let nodes = assign_nodes(mut st, ix, mut ld, fid, name.clone(), "")
+            for a in nodes {
+                out.push(ev(mut st, ix, mut ld, tails, a.0, fid, a.1, d + 1))
+            }
+            if lang == "python" {
+                need(mut ld, ix, fid)
+                let nf = ld.ms[ld.slot[fid.to_u64()].to_u64()].fns.len()
+                for fi2 in 1..nf {
+                    need(mut ld, ix, fid)
+                    if ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[fi2].locals.contains(name.clone()) {
+                        let defs = ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[fi2].locals.get_cloned(name.clone()) ?? []
+                        for df in defs {
+                            if df.node != NO_KID {
+                                out.push(ev(mut st, ix, mut ld, tails, df.node, fid, df.scope, d + 1))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if lang == "go" {
+        ensure_importers(mut st, ix)
+        let users = st.go_importers.get_cloned(folder.clone()) ?? []
+        for item in users {
+            let fid = item.0
+            let alias = item.1.clone()
+            if fid == fsi { continue }
+            if is_side_path(ix, ix.files[fid.to_u64()].path.clone()) { continue }
+            let nodes = assign_nodes(mut st, ix, mut ld, fid, name.clone(), alias)
+            for a in nodes {
+                out.push(ev(mut st, ix, mut ld, tails, a.0, fid, a.1, d + 1))
+            }
+        }
+    }
+    let _ = st.pkg_busy.remove(ckey.clone())
+    st.pkgcache.insert(ckey, out.clone())
+    out
+}
+
+/// A field whose value asks for the field again (`this.a = this.a.next()`) is a circle: cut at once, not at the depth.
+pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let key = (fsi, ci, name.clone())
+    if st.field_busy.contains(key) { st.unsafe_n += 1; return u(mut st.vs, "circle") }
+    st.field_busy.insert(key.clone(), true)
+    let r = field_walk(mut st, ix, mut ld, tails, fsi, ci, name, ffi, d)
+    let _ = st.field_busy.remove(key)
+    r
+}
+
+pub fn instfield(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, ci: u32, instv: u32, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 8 { return u(mut st.vs, "deep") }
+    need(mut ld, ix, fsi)
+    let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
+    let ctor = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].ctor
+    let has_fields = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.contains(name)
+    let args = inst_args(st.vs, instv)
+    if !has_fields {
+        if ctor == NONE { return u(mut st.vs, "field") }
+        if args.contains(name) { return args.get_cloned(name) ?? 0 }
+        return u(mut st.vs, "field")
+    }
+    let vals: Vec<u32> = []
+    need(mut ld, ix, fsi)
+    let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.get_cloned(name) ?? []
+    for j in 0..defs.len() {
+            let def = defs[j]
+            if def.is_param {
+                let key = "${def.param}"
+                if args.contains(key) {
+                    vals.push(args.get_cloned(key) ?? 0)
+                } else {
+                    vals.push(default_val(mut st, ix, mut ld, tails, fsi, def.scope, def.param))
+                }
+            } else {
+                let e = def.node
+                let sc = def.scope
+                if e == NO_KID { continue }
+                let v = ev(mut st, ix, mut ld, tails, e, fsi, sc, d + 1)
+                let ps = places(mut st.vs, v)
+                let fm: Map<u32, u32> = []
+                for pv in ps {
+                    let pk = val_kind(st.vs, pv)
+                    if pk == K_P {
+                        let fpair = fn_at(st.vs, val_a(st.vs, pv))
+                        let pfid = fpair.0
+                        let pfi = fpair.1
+                        let pos = val_b(st.vs, pv)
+                        if pfid == fsi && pfi == sc {
+                            let key = "${pos}"
+                            let x = if args.contains(key) {
+                                args.get_cloned(key) ?? 0
+                            } else {
+                                default_val(mut st, ix, mut ld, tails, fsi, sc, pos)
+                            }
+                            let np = val_len(st.vs, pv)
+                            for qi in 0..np {
+                                let q = text_at(st.vs, val_child(st.vs, pv, qi))
+                                x = member(mut st.vs, x, q)
+                            }
+                            fm.insert(pv, x)
+                        }
+                    } else if pk == K_THIS {
+                        let cfid = val_a(st.vs, pv)
+                        let cnm = text_at(st.vs, val_b(st.vs, pv))
+                        let np = val_len(st.vs, pv)
+                        if cfid == fsi && cnm == cname && np > 0 {
+                            let first = text_at(st.vs, val_child(st.vs, pv, 0))
+                            if first != name {
+                                let x = instfield(mut st, ix, mut ld, tails, fsi, ci, instv, first, d + 1)
+                                for qi in 1..np {
+                                    let q = text_at(st.vs, val_child(st.vs, pv, qi))
+                                    x = member(mut st.vs, x, q)
+                                }
+                                fm.insert(pv, x)
+                            }
+                        }
+                    }
+                }
+                vals.push(subst(mut st.vs, v, fm))
+            }
+    }
+    alt(mut st.vs, vals.view_of())
+}
+
+fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    folder: str, typ: str, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let key = (folder.clone(), typ.clone(), name.clone())
+    if st.gofields.contains(key.clone()) { return st.gofields.get_cloned(key) ?? 0 }
+    st.gofields.insert(key.clone(), u(mut st.vs, "field, in a circle"))
+    let tname = go_type_tail(typ.clone())
+    let tid = match ix.name_at.get_view(tname.clone()) { .Some(v) => v + 0, .None => NONE };
+    let vals: Vec<u32> = []
+    if tid != NONE {
+        for s2 in ix.go_lits.get_cloned((folder.clone(), tid)) ?? [] {
+            if is_side_path(ix, ix.files[s2.to_u64()].path.clone()) { continue }
+            go_walk(mut st, ix, mut ld, tails, s2, 0, 0, folder.clone(), tname.clone(), name.clone(), d, mut vals)
+        }
+    }
+    if vals.len() == 0 && tid != NONE {
+        for s2 in ix.go_types.get_cloned((folder.clone(), tid)) ?? [] {
+            if is_side_path(ix, ix.files[s2.to_u64()].path.clone()) { continue }
+            need(mut ld, ix, s2); let ncls = ld.ms[ld.slot[s2.to_u64()].to_u64()].classes.len()
+            for ci in 0..ncls {
+                need(mut ld, ix, s2); let cname = ld.ms[ld.slot[s2.to_u64()].to_u64()].classes[ci].name.clone()
+                if cname != tname { continue }
+                need(mut ld, ix, s2); let akey = ".$name"
+                let has_an = ld.ms[ld.slot[s2.to_u64()].to_u64()].classes[ci].annot.contains(akey.clone())
+                if has_an {
+                    let anns = ld.ms[ld.slot[s2.to_u64()].to_u64()].classes[ci].annot.get_cloned(akey) ?? []
+                    for a in anns {
+                        need(mut ld, ix, s2); let tn = at(mut ld, ix, s2).tree
+                        if tree_kind(tn, a) == KIND_TEXT && tree_aux(tn, a) == "tag" {
+                            match tag_env(tree_name(tn, a)) {
+                                .Some(evn) => vals.push(set(mut st.vs, evn)),
+                                .None => {}
+                            }
+                        }
+                    }
+                }
+                need(mut ld, ix, s2)
+                if ld.ms[ld.slot[s2.to_u64()].to_u64()].classes[ci].fields.contains(name.clone()) {
+                    let defs = ld.ms[ld.slot[s2.to_u64()].to_u64()].classes[ci].fields.get_cloned(name) ?? []
+                    for d0 in defs { if d0.node != NO_KID { vals.push(ev(mut st, ix, mut ld, tails, d0.node, s2, d0.scope, d + 1)) } }
+                }
+            }
+        }
+    }
+    let r = if vals.len() > 0 { alt(mut st.vs, vals.view_of()) } else { u(mut st.vs, "a field nobody sets") }
+    st.gofields.insert(key, r)
+    r
+}
+
+fn refs_v(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return (false, NO_KID) }
+    let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, 0)
+    if val_kind(st.vs, cv) == K_ALT {
+        for j in 0..val_len(st.vs, cv) {
+            let x = val_child(st.vs, cv, j)
+            let xk = val_kind(st.vs, x)
+            if xk == K_FN || xk == K_BOUND {
+                let fp = fn_at(st.vs, val_a(st.vs, x))
+                if fp.0 == gsi && fp.1 == gfi {
+                    if xk == K_FN { return (true, NO_KID) }
+                    return (true, val_child(st.vs, x, 0))
+                }
+            }
+        }
+    } else if val_kind(st.vs, cv) == K_FN || val_kind(st.vs, cv) == K_BOUND {
+        let fp = fn_at(st.vs, val_a(st.vs, cv))
+        if fp.0 == gsi && fp.1 == gfi {
+            if val_kind(st.vs, cv) == K_FN { return (true, NO_KID) }
+            return (true, val_child(st.vs, cv, 0))
+        }
+    }
+    (false, NO_KID)
+}
+
+fn ensure_assigns(mut st: Eval, ix: Index, mut ld: Loaded, fid: u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if st.assign_seen.contains(fid) { return }
+    st.assign_seen.insert(fid, true)
+    need(mut ld, ix, fid)
+    let n = ld.ms[ld.slot[fid.to_u64()].to_u64()].assigns.len()
+    for i in 0..n {
+        let a = ld.ms[ld.slot[fid.to_u64()].to_u64()].assigns[i].clone()
+        let k = (fid, a.1.clone())
+        if st.assigns_at.contains(k.clone()) {
+            let _ = st.assigns_at.modify(k, { l => l.push((a.0.clone(), a.2, a.3)) })
+        } else {
+            let one: Vec<(str, u32, u32)> = [(a.0.clone(), a.2, a.3)]
+            st.assigns_at.insert(k, one)
+        }
+    }
+}
+
+fn assign_nodes(mut st: Eval, ix: Index, mut ld: Loaded, fid: u32, name: str, prefix: str) -> Vec<(u32, u32)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    ensure_assigns(mut st, ix, mut ld, fid)
+    let out: Vec<(u32, u32)> = []
+    match st.assigns_at.get_view((fid, name.clone())) {
+        .Some(list) => {
+            let n = list.len()
+            for i in 0..n {
+                let a = list[i]
+                if a.0 == prefix { out.push((a.1, a.2)) }
+            }
+        },
+        .None => {}
+    }
+    out
+}
+
+fn record_field_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, name: str, cls_fid: u32, ci: u32, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, cls_fid)
+    let mut_fi: u64 = 0
+    let clsnode = ld.ms[ld.slot[cls_fid.to_u64()].to_u64()].classes[ci.to_u64()].node
+    let cname = ld.ms[ld.slot[cls_fid.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
+    let t0 = at(mut ld, ix, cls_fid).tree
+    let idx: u64 = 0
+    for c in tree_kids(t0, clsnode) {
+        if c == NO_KID || tree_kind(t0, c) != KIND_FIELD { continue }
+        if tree_name(t0, c) == name { mut_fi = idx }
+        idx += 1
+    }
+    let ggid = at(mut ld, ix, fsi).fns[fi.to_u64()].gid
+    let gid = match ggid {
+        .Some(g) => g,
+        .None => return .None,
+    }
+    let gtest = is_side_path(ix, at(mut ld, ix, fsi).path.clone())
+    let cs: Vec<(i64, i64, i64)> = try { graph_callers(ix, gid)? } catch { bloody.sqlite.DbError { .. } => return .None }
+    let vals: Vec<u32> = []
+    for row in cs {
+        let src = row.0
+        let line = row.1.to_u32()
+        let nf_opt: Option<u32> = try { node_file_si(ix, mut ld, src)? } catch { bloody.sqlite.DbError { .. } => Option.None }
+        let sfsi = match nf_opt {
+            .Some(x) => x,
+            .None => continue,
+        }
+        if is_side_path(ix, ix.files[sfsi.to_u64()].path.clone()) && !gtest { continue }
+        need(mut ld, ix, sfsi)
+        let fs = at(mut ld, ix, sfsi).bygid.get_cloned(src) ?? []
+        for F in fs {
+            need(mut ld, ix, sfsi)
+            let calls = ld.ms[ld.slot[sfsi.to_u64()].to_u64()].fns[F.to_u64()].calls.clone()
+            for calln in calls {
+                need(mut ld, ix, sfsi)
+                let t = at(mut ld, ix, sfsi).tree
+                if tree_kind(t, calln) != KIND_CALL || t.nodes[calln.to_u64()].line != line { continue }
+                let kids = tree_kids(t, calln)
+                let argn = NO_KID
+                let t2 = at(mut ld, ix, sfsi).tree
+                for i in 1..kids.len() {
+                    let a = kids[i]
+                    if a == NO_KID || tree_kind(t2, a) != KIND_NEW || tree_name(t2, a) != cname { continue }
+                    let nk_ = tree_kids(t2, a)
+                    if mut_fi < nk_.len() && nk_[mut_fi] != NO_KID {
+                        argn = nk_[mut_fi]
+                    }
+                }
+                if argn != NO_KID {
+                    vals.push(ev(mut st, ix, mut ld, tails, argn, sfsi, F, d + 1))
+                }
+            }
+        }
+    }
+    if vals.len() == 0 { return .None }
+    .Some(alt(mut st.vs, vals.view_of()))
+}
+
+fn field_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let ty_all = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].types.get_cloned(name.clone()) ?? ""
+    if ty_all != "" {
+        if typed_val(mut st, at(mut ld, ix, fsi), ty_all.clone()) is .Some(tv) { return tv }
+    }
+    let an = ".$name"
+    need(mut ld, ix, fsi)
+    let has_annot = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].annot.contains(an.clone())
+    if has_annot {
+        let anns = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].annot.get_cloned(an) ?? []
+        for j in 0..anns.len() {
+            let a = anns[j]
+            need(mut ld, ix, fsi)
+            let tn = at(mut ld, ix, fsi).tree
+            if tree_kind(tn, a) == KIND_TEXT && tree_aux(tn, a) == "tag" {
+                match tag_env(tree_name(tn, a)) {
+                    .Some(x) => return set(mut st.vs, x),
+                    .None => {}
+                }
+            }
+            if tree_name(tn, a) == "Value" {
+                match annot_value(tn, a, "value") {
+                    .Some(vn) => {
+                        let tt = tree_name(tn, vn)
+                        return spring_value(mut st, ix, mut ld, tails, tt, vn, fsi, ffi, d + 1)
+                    },
+                    .None => {}
+                }
+            }
+        }
+    }
+    // @ConfigurationProperties(prefix = "x"): the field is key x.name or x.dashed-name in the settings.
+    need(mut ld, ix, fsi)
+    let cls_annot = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].annot.clone()
+    match class_annot_node(at(mut ld, ix, fsi).tree, cls_annot.clone(), "ConfigurationProperties".clone()) {
+        .Some(a) => {
+            need(mut ld, ix, fsi)
+            let tn = at(mut ld, ix, fsi).tree
+            match annot_value(tn, a, "prefix") {
+                .Some(vn) => {
+                    let prefix = tree_name(tn, vn)
+                    let k1 = "${prefix}.${dashed_name(name.clone())}"
+                    let k2 = "${prefix}.$name"
+                    let key = if ix.conf.contains(k1.clone()) || ix.profiles.contains(k1.clone()) { k1 } else if ix.conf.contains(k2.clone()) || ix.profiles.contains(k2.clone()) { k2 } else { "".clone() }
+                    if key != "" {
+                        return placeholder(mut st, ix, mut ld, tails, key, ffi, fsi, ffi, d + 1)
+                    }
+                },
+                .None => {}
+            }
+        },
+        .None => {}
+    }
+    need(mut ld, ix, fsi)
+    let has_fields = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.contains(name)
+    if has_fields {
+        let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].fields.get_cloned(name) ?? []
+        let ctor = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].ctor
+        let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
+        let vals: Vec<u32> = []
+        for j in 0..defs.len() {
+            let def = defs[j]
+            if def.is_param {
+                vals.push(this(mut st.vs, fsi, cname.clone(), [name.clone()]))
+            } else {
+                let sc = def.scope
+                let e = def.node
+                if e == NO_KID { continue }
+                need(mut ld, ix, fsi)
+                let scnode = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[sc.to_u64()].node
+                let hp = if scnode != NO_KID && sc == ctor {
+                    let params = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[sc.to_u64()].params.clone()
+                    has_param(at(mut ld, ix, fsi).tree, e, params.view_of())
+                } else { false }
+                if hp {
+                    let v = ev(mut st, ix, mut ld, tails, e, fsi, sc, d + 1)
+                    if val_kind(st.vs, v) == K_INST {
+                        vals.push(v)
+                    } else {
+                        vals.push(this(mut st.vs, fsi, cname.clone(), [name.clone()]))
+                    }
+                } else {
+                    let v = ev(mut st, ix, mut ld, tails, e, fsi, sc, d + 1)
+                    if places(mut st.vs, v).len() > 0 && val_kind(st.vs, v) != K_INST {
+                        vals.push(this(mut st.vs, fsi, cname.clone(), [name.clone()]))
+                    } else {
+                        vals.push(v)
+                    }
+                }
+            }
+        }
+        return alt(mut st.vs, vals.view_of())
+    }
+    need(mut ld, ix, fsi)
+    let has_m = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].methods.contains(name)
+    if has_m {
+        let mi = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].methods.get_cloned(name) ?? 0
+        let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
+        let recv = selfv(mut st.vs, fsi, cname)
+        return bound(mut st.vs, fsi, mi, recv)
+    }
+    need(mut ld, ix, fsi)
+    let ctor = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].ctor
+    if ctor != NONE {
+        let plen = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ctor.to_u64()].params.len()
+        for i in 0..plen {
+            need(mut ld, ix, fsi)
+            if ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ctor.to_u64()].params[i].name == name {
+                let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
+                return this(mut st.vs, fsi, cname, [name.clone()])
+            }
+        }
+    }
+    need(mut ld, ix, fsi)
+    let slang = ld.ms[ld.slot[fsi.to_u64()].to_u64()].lang.clone()
+    if slang == "java" && ty_all != "" {
+        need(mut ld, ix, fsi)
+        let has_imp = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.contains(ty_all.clone())
+        if has_imp {
+            let (mn, im) = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_cloned(ty_all.clone()) ?? ("", "")
+            let v = imported(mut st, ix, mut ld, tails, fsi, mn, im, d + 1)
+            if val_kind(st.vs, v) == K_CLS {
+                let f2 = val_a(st.vs, v)
+                let cn = text_at(st.vs, val_b(st.vs, v))
+                return obj_of(mut st.vs, f2, cn)
+            }
+            return v
+        }
+    }
+    u(mut st.vs, "field")
+}
+
+pub fn has_param(t: Tree, e: u32, params: [Param]) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for p in params {
+        if uses_node(t, e, p.name.clone()) { return true }
+    }
+    false
+}
+
+pub fn inst_args(vs: Values, instv: u32) -> Map<str, u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let args: Map<str, u32> = []
+    if val_kind(vs, instv) != K_INST { return args }
+    let body = val_child(vs, instv, 1)
+    if val_kind(vs, body) != K_O { return args }
+    let nent = val_len(vs, body) / 2
+    for j in 0..nent {
+        let kv = val_child(vs, body, j * 2)
+        let vv = val_child(vs, body, j * 2 + 1)
+        if val_kind(vs, kv) == K_S {
+            args.insert(text_at(vs, val_a(vs, kv)), vv)
+        }
+    }
+    args
+}
+
+pub fn default_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, i: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let plen = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].params.len()
+    if i < plen {
+        let dflt = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].params[i].dflt
+        let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].parent
+        if dflt != NO_KID {
+            let scope = if par != NONE { par } else { fi }
+            return ev(mut st, ix, mut ld, tails, dflt, fsi, scope, 0)
+        }
+    }
+    undef(mut st.vs)
+}
+
+fn go_type_tail(name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let at: u64 = 0
+    let i = name.len()
+    while i > 0 {
+        i -= 1
+        if name.byte(i) == '.' { at = i + 1; break }
+    }
+    name[at..name.len()].clone()
+}
+
+fn go_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi2: u32, n: u32, fn_i: u32, folder: str, typ: str, name: str, d: u32, mut vals: Vec<u32>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if n == NO_KID { return }
+    let k = tree_kind(at(mut ld, ix, fsi2).tree, n)
+    let fn_here: u32 = if k == KIND_FUNCTION && at(mut ld, ix, fsi2).tree.nodes[n.to_u64()].x < 0 {
+        (0 - at(mut ld, ix, fsi2).tree.nodes[n.to_u64()].x.to_i64() - 1).to_u32()
+    } else { fn_i }
+    if k == KIND_OBJECT {
+        let oname = tree_name(at(mut ld, ix, fsi2).tree, n)
+        let hit = match go_struct_folder(ix, mut ld, fsi2, oname) { .Some(x) => x.0 == folder && go_type_tail(x.1) == typ, .None => false };
+        if hit {
+            let kids_o = tree_kids(at(mut ld, ix, fsi2).tree, n)
+            for c in kids_o {
+                if c == NO_KID { continue }
+                if tree_kind(at(mut ld, ix, fsi2).tree, c) == KIND_PAIR && tree_name(at(mut ld, ix, fsi2).tree, c) == name {
+                    let ck = tree_kids(at(mut ld, ix, fsi2).tree, c)
+                    if ck.len() > 0 && ck[0] != NO_KID {
+                        let child = ck[0]
+                        let v = ev(mut st, ix, mut ld, tails, child, fsi2, fn_here, d + 1)
+                        let ups = open_up(mut st, ix, mut ld, tails, v, fsi2, fn_here, d, 0)
+                        for x in ups { vals.push(x) }
+                    }
+                }
+            }
+        }
+    }
+    for c in tree_kids(at(mut ld, ix, fsi2).tree, n) { if c != NO_KID { go_walk(mut st, ix, mut ld, tails, fsi2, c, fn_here, folder.clone(), typ.clone(), name.clone(), d, mut vals) } }
+}

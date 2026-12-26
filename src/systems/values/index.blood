@@ -1,0 +1,332 @@
+namespace grafel.values
+
+pub fn ix_import_at(ix: Index, fid: u32, i: u64) -> (str, str, str) {
+    let e = ix.imports[fid.to_u64()][i]
+    (ix_name(ix, e.0), ix_name(ix, e.1), ix_name(ix, e.2))
+}
+
+pub fn ix_export_at(ix: Index, fid: u32, i: u64) -> (str, str, str) {
+    let e = ix.exports[fid.to_u64()][i]
+    (ix_name(ix, e.0), ix_name(ix, e.1), ix_name(ix, e.2))
+}
+
+pub fn open_index(dir: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    open_index_at(dir, "$dir/graph.db")?
+}
+
+pub fn close_index(move ix: Index) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError } {
+    let Index { db, .. } = move ix
+    db.close()?
+}
+
+fn read_langs(db: bloody.sqlite.Db) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = []
+    let s = db.prepare("select value from meta where key = 'langs'")?
+    defer s.finalize()?
+    if s.step()? {
+        let text = s.column_text(0)?.clone()
+        for part in text.split(" ") {
+            if part != "" { out.push(part.clone()) }
+        }
+    }
+    out
+}
+
+fn read_files(mut ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    let s = ix.db.prepare("select id, path, lang, node from file order by id")?
+    defer s.finalize()?
+    while s.step()? {
+        let fid = s.column_i64(0).to_u32()
+        let path = s.column_text(1)?.clone()
+        let lang = s.column_text(2)?.clone()
+        let node: Option<i64> = if s.column_is_null(3) { .None } else { .Some(s.column_i64(3)) }
+        let si = ix.files.len().to_u32()
+        let key = "$lang\0$path"
+        ix.files.push(Source { fid: fid, path: path, lang: lang, node: node, place: .None })
+        ix.bypath.insert(key, si)
+    }
+}
+
+fn frame_len(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+}
+
+fn intern_name(mut names: Vec<str>, mut name_at: Map<str, u32>, s: str) -> u32 {
+    if name_at.contains(s.clone()) { return name_at.get_cloned(s) ?? 0 }
+    let id = names.len().to_u32()
+    names.push(s.clone())
+    name_at.insert(s.clone(), id)
+    id
+}
+
+pub fn ix_name(ix: Index, id: u32) -> str { ix.names[id.to_u64()].clone() }
+
+pub fn ix_has_callname(ix: Index, fid: u32, name: str) -> bool {
+    let list = ix.callnames[fid.to_u64()]
+    for i in 0..list.len() {
+        if ix.names[list[i].to_u64()] == name { return true }
+    }
+    false
+}
+
+fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mut exports: Vec<Vec<(u32, u32, u32)>>,
+    mut callnames: Vec<Vec<u32>>, mut file_types: Vec<Vec<u32>>, mut file_pkgs: Vec<u32>,
+    mut file_lits: Vec<Vec<(str, u32)>>, mut file_loops: Vec<Vec<(u32, u32)>>, mut scoped_fields: Vec<Vec<FieldFact>>,
+    mut scoped_vars: Vec<Vec<FnFact>>, mut scoped_loops: Vec<Vec<LoopFact>>, bypath: Map<str, u32>,
+    mut names: Vec<str>, mut name_at: Map<str, u32>,
+    lang: str, d: [u8], base: u64, map_id: u32)
+    fails { grafel.wire.Corrupt } {
+    let k: u64 = 0
+    let ps = grafel.wire.get_str(d, mut k)?
+    let path = std.text.from_utf8_lossy(d[ps.from..ps.to])
+    let key = "$lang\0$path"
+    if !bypath.contains(key) { return }
+    let si = match bypath.get_view(key) {
+        .Some(v) => v + 0,
+        .None => return,
+    }
+    let idx = si.to_u64()
+    let len = d.len()
+    // The facts of scopes are asked for TypeScript only: the other trees have their types.
+    let scoped = lang == "typescript"
+    let t_rows: Vec<FactSpan> = []
+    let m_rows: Vec<FactSpan> = []
+    let f_rows: Vec<(u64, str, str)> = []
+    let v_rows: Vec<(u64, u64, str, str)> = []
+    let loop_at: Map<u64, u32> = []
+    let each_rows: Vec<(u64, str)> = []
+    while k < len {
+        let kind = d[k]
+        k += 1
+        let s0 = grafel.wire.get_uvarint(d, mut k)?
+        let e0 = grafel.wire.get_uvarint(d, mut k)?
+        let l0 = grafel.wire.get_uvarint(d, mut k)?
+        let el0 = grafel.wire.get_uvarint(d, mut k)?
+        let a = grafel.wire.get_str(d, mut k)?
+        let b = grafel.wire.get_str(d, mut k)?
+        let c = grafel.wire.get_str(d, mut k)?
+        if kind == 'I' || kind == 'E' {
+            let sa = std.text.from_utf8_lossy(d[a.from..a.to])
+            let sb = std.text.from_utf8_lossy(d[b.from..b.to])
+            let sc = std.text.from_utf8_lossy(d[c.from..c.to])
+            let ia = intern_name(mut names, mut name_at, sa)
+            let ib = intern_name(mut names, mut name_at, sb)
+            let ic = intern_name(mut names, mut name_at, sc)
+            if kind == 'I' { imports[idx].push((ia, ib, ic)) } else { exports[idx].push((ia, ib, ic)) }
+        } else if kind == 'C' || kind == 'N' {
+            let sa = std.text.from_utf8_lossy(d[a.from..a.to])
+            let id = intern_name(mut names, mut name_at, sa)
+            if !callnames[idx].contains(id) { callnames[idx].push(id) }
+            if kind == 'N' && lang == "go" {
+                let tid = intern_name(mut names, mut name_at, last_part(sa.clone(), "."))
+                let dot: u64 = sa.len()
+                for i in 0..sa.len() { if sa.byte(i) == '.' { dot = i; break } }
+                let prefix = if dot < sa.len() { sa[0..dot].clone() } else { "".clone() }
+                let item = (prefix, tid)
+                if !file_lits[idx].contains(item.clone()) { file_lits[idx].push(item) }
+            }
+        } else if kind == 'T' {
+            let tn = std.text.from_utf8_lossy(d[a.from..a.to])
+            let id = intern_name(mut names, mut name_at, tn.clone())
+            if !file_types[idx].contains(id) { file_types[idx].push(id) }
+            if scoped { t_rows.push(FactSpan { s: s0, e: e0, line: l0.to_u32(), name: tn }) }
+        } else if kind == 'M' && scoped {
+            let tn = std.text.from_utf8_lossy(d[a.from..a.to])
+            m_rows.push(FactSpan { s: s0, e: e0, line: l0.to_u32(), name: tn })
+        } else if kind == 'F' && scoped {
+            let nm = std.text.from_utf8_lossy(d[a.from..a.to])
+            let ty = std.text.from_utf8_lossy(d[b.from..b.to])
+            if ty != "" { f_rows.push((s0, nm, ty)) }
+        } else if kind == 'V' {
+            let nm = std.text.from_utf8_lossy(d[a.from..a.to])
+            let ty = std.text.from_utf8_lossy(d[b.from..b.to])
+            // Python writes where the loop starts into the line's place; TypeScript's row begins there.
+            if c.from < c.to && d[c.from] == 'a' { each_rows.push((if l0 != 0 { l0 } else { s0 }, nm.clone())) }
+            if scoped && ty != "" && ty != "?" { v_rows.push((s0, e0, nm, ty)) }
+        } else if kind == 'P' {
+            file_pkgs[idx] = intern_name(mut names, mut name_at, std.text.from_utf8_lossy(d[a.from..a.to]))
+        } else if kind == 'B' {
+            file_loops[idx].push((l0.to_u32(), el0.to_u32()))
+            loop_at.insert(s0, l0.to_u32())
+        } else if kind == 'Z' {
+            files[idx].place = .Some(RowPlace {
+                map: map_id,
+                names: base + a.from,
+                names_len: a.to - a.from,
+                at: base + b.from,
+                len: b.to - b.from,
+            })
+        }
+    }
+    for v in each_rows {
+        if loop_at.contains(v.0) { scoped_loops[idx].push(LoopFact { name: v.1.clone(), line: loop_at.get_cloned(v.0) ?? 0 }) }
+    }
+    for fr in f_rows {
+        let owner = ""
+        let oline: u32 = 0
+        let best_len: u64 = u64.MAX
+        for tr in t_rows {
+            if tr.s <= fr.0 && fr.0 < tr.e {
+                let ln = tr.e - tr.s
+                if ln < best_len { best_len = ln; owner = tr.name.clone(); oline = tr.line }
+            }
+        }
+        scoped_fields[idx].push(FieldFact { owner: owner, line: oline, name: fr.1, ty: fr.2 })
+    }
+    for vr in v_rows {
+        let fline: u32 = 0
+        let fname = ""
+        let best_len: u64 = u64.MAX
+        for mr in m_rows {
+            if mr.s <= vr.0 && vr.0 < mr.e {
+                let ln = mr.e - mr.s
+                if ln < best_len { best_len = ln; fline = mr.line; fname = mr.name.clone() }
+            }
+        }
+        scoped_vars[idx].push(FnFact { line: fline, fname: fname, name: vr.2, ty: vr.3 })
+    }
+}
+
+fn scan_one_lang(mut ix: Index, lang: str, path: str, map_id: u32)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let len = std.sys.Fs.size(fd)?
+    let hdr = std.bytes.Bytes.with_capacity(4)
+    let rec = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at + 4 <= len {
+        hdr.clear()
+        let hn = std.sys.Fs.read_at(fd, at, 4, mut hdr)?
+        if hn != 4 { fail grafel.wire.Corrupt { at } }
+        let n = frame_len(hdr.view_of(), 0)
+        let base = at + 4
+        let end = base + n
+        if end > len { fail grafel.wire.Corrupt { at } }
+        rec.clear()
+        let rn = std.sys.Fs.read_at(fd, base, n, mut rec)?
+        if rn != n { fail grafel.wire.Corrupt { at: base } }
+        scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, mut ix.file_types,
+            mut ix.file_pkgs, mut ix.file_lits, mut ix.file_loops, mut ix.scoped_fields,
+            mut ix.scoped_vars, mut ix.scoped_loops, ix.bypath,
+            mut ix.names, mut ix.name_at, lang.clone(), rec.view_of(), base, map_id)?
+        at = end
+    }
+}
+
+fn scan_langs(mut ix: Index) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let langs = ix.langs.clone()
+    let dir = ix.dir.clone()
+    for lang in langs {
+        let path = "$dir/$lang/syntax.facts"
+        if !std.sys.Fs.exists(path)? { continue }
+        let map_id = ix.facts.len().to_u32()
+        ix.facts.push(path.clone())
+        scan_one_lang(mut ix, lang.clone(), path, map_id)?
+    }
+}
+
+fn build_file_maps(mut ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for si in 0..ix.files.len() {
+        let s = si.to_u32()
+        let path = ix.files[si].path.clone()
+        let lang = ix.files[si].lang.clone()
+        ix.dir_lang.push_entry((lang.clone(), folder_of(path.clone())), s)
+        if lang == "go" {
+            let d = folder_of(path.clone())
+            ix.go_dirs.push_entry(d.clone(), s)
+            for id in ix.file_types[si].clone() {
+                let key = (d.clone(), id)
+                if !ix.go_types.modify(key.clone(), { l => l.push(s) }) { let one: Vec<u32> = [s]; ix.go_types.insert(key, one) }
+            }
+            for it in ix.file_lits[si].clone() {
+                let prefix = it.0.clone()
+                let id = it.1
+                let tf = d.clone()
+                if prefix != "" {
+                    tf = ""
+                    for im in 0..ix.imports[si].len() {
+                        let (a, b, _) = ix_import_at(ix, s, im)
+                        let local = if a != "" { a.clone() } else { last_part(without_vn(b.clone()), "/") }
+                        if local != prefix { continue }
+                        match go_folder_of(ix, b.clone()) {
+                            .Some(f) => tf = f,
+                            .None => {}
+                        }
+                        break
+                    }
+                }
+                if tf == "" { continue }
+                let lk = (tf, id)
+                if !ix.go_lits.modify(lk.clone(), { l => l.push(s) }) { let one: Vec<u32> = [s]; ix.go_lits.insert(lk, one) }
+            }
+        } else if lang == "java" {
+            let stem = fv_stem(path.clone())
+            let parts = stem.split("/")
+            let last = parts[parts.len() - 1].clone()
+            ix.java_files.push_entry(last, s)
+            let pkg = ix.file_pkgs[si]
+            for id in ix.file_types[si].clone() {
+                let key = (pkg, id)
+                if !ix.java_types.modify(key.clone(), { l => l.push(s) }) { let one: Vec<u32> = [s]; ix.java_types.insert(key, one) }
+            }
+        }
+        match ix.files[si].node {
+            .Some(nd) => ix.node_map.insert(nd, s),
+            .None => {}
+        }
+    }
+}
+
+pub fn open_index_part_root(dir: str, root: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    open_index_at_root(dir, "$dir/graph.db.part", root)?
+}
+
+fn open_index_at(dir: str, path: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    open_index_at_root(dir, path, "")?
+}
+
+fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    let db = bloody.sqlite.Db.open_read(path)?
+    let ix = Index {
+        dir: dir.clone(), db: db, langs: [], facts: [], files: [], bypath: [],
+        names: [], name_at: [], imports: [], exports: [], callnames: [],
+        file_types: [], file_pkgs: [], file_lits: [], file_loops: [],
+        java_types: [], go_types: [], go_lits: [],
+        go_dirs: [], java_files: [], node_map: [], rev: [],
+        go_mods: [], dir_lang: [], profiles: [], conf: [], test_dirs: [],
+        scoped_fields: [], scoped_vars: [], scoped_loops: [],
+        offers: if root != "" { try { load_offers("rules/needs/offers.json")? } catch { std.sys.IoError { .. } => no_offers() } } else { no_offers() },
+    }
+    errdefer release_index(move ix)
+    ix.db.exec("PRAGMA cache_size = -8000")?
+    ix.langs = read_langs(ix.db)?
+    read_files(mut ix)?
+    for _ in 0..ix.files.len() {
+        ix.imports.push([])
+        ix.exports.push([])
+        ix.callnames.push([])
+        ix.file_types.push([])
+        ix.file_pkgs.push(NONE)
+        ix.file_lits.push([])
+        ix.scoped_fields.push([])
+        ix.scoped_vars.push([])
+        ix.scoped_loops.push([])
+        ix.file_loops.push([])
+    }
+    scan_langs(mut ix)?
+    if root != "" { load_go_mods(mut ix, root.clone())? }
+    build_file_maps(mut ix)
+    let tails = fv_tails(ix)
+    let rev = value_rev(ix, tails)
+    ix.rev = rev
+    if root != "" {
+        load_conf(mut ix, root.clone())?
+        load_test_dirs(mut ix)?
+    }
+    ix
+}

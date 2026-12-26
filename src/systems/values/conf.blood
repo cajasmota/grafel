@@ -1,0 +1,151 @@
+namespace grafel.values
+
+fn load_conf(mut ix: Index, root: str) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
+    let seen: Map<str, bool> = []
+    for si in 0..ix.files.len() {
+        if ix.files[si].lang != "java" { continue }
+        let file = ix.files[si].path.clone()
+        let parts = file.split("src/main/")
+        if parts.len() < 2 { continue }
+        let base = "${parts[0]}src/main/resources/"
+        for name in ["application.yml", "application.yaml", "application.properties"] {
+            let rel = "${base}$name"
+            if seen.contains(rel.clone()) { continue }
+            seen.insert(rel.clone(), true)
+            let fullp = "$root/$rel"
+            if !std.sys.Fs.exists(fullp)? { continue }
+            let b = std.sys.Fs.read(fullp)?
+            let text = std.text.from_utf8(b) ?? ""
+            conf_lines(text, name.ends_with(".properties"), "", mut ix.profiles, mut ix.conf)
+        }
+        for profile in ["dev", "development", "test", "qa", "stage", "staging", "uat", "prod", "production", "local"] {
+            for ext in ["yml", "yaml", "properties"] {
+                let rel = "${base}application-$profile.$ext"
+                if seen.contains(rel.clone()) { continue }
+                seen.insert(rel.clone(), true)
+                let fullp = "$root/$rel"
+                if !std.sys.Fs.exists(fullp)? { continue }
+                let b = std.sys.Fs.read(fullp)?
+                let text = std.text.from_utf8(b) ?? ""
+                conf_lines(text, ext == "properties", profile, mut ix.profiles, mut ix.conf)
+            }
+        }
+    }
+}
+
+fn load_go_mods(mut ix: Index, root: str) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
+    let seen: Map<str, bool> = []
+    let found: Vec<(str, str)> = []
+    for si in 0..ix.files.len() {
+        if ix.files[si].lang != "go" { continue }
+        let d = folder_of(ix.files[si].path.clone())
+        let cur = d.clone()
+        let done = false
+        while !done {
+            let rel = if cur == "" { "go.mod" } else { "$cur/go.mod" }
+            if !seen.contains(rel.clone()) {
+                seen.insert(rel.clone(), true)
+                let fullp = "$root/$rel"
+                if std.sys.Fs.exists(fullp)? {
+                    let b = std.sys.Fs.read(fullp)?
+                    for line in (std.text.from_utf8(b) ?? "").split("\n") {
+                        if line.starts_with("module ") { found.push((line[7..line.len()].trim(), cur.clone())) }
+                    }
+                }
+            }
+            if cur == "" { break }
+            cur = folder_of(cur)
+        }
+    }
+    found.sort_by { a, b => b.0.len().cmp(a.0.len()) }
+    for m in found {
+        if !ix.go_mods.contains(m.0.clone()) { ix.go_mods.insert(m.0.clone(), m.1.clone()) }
+    }
+}
+
+fn load_test_dirs(mut ix: Index) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
+    let aws = load_aws("rules/calls/aws.json")?
+    let side = aws.side
+    let users: Map<str, Vec<u32>> = []
+    for fid in 0..ix.files.len() {
+        if ix.files[fid].lang != "go" { continue }
+        let own = folder_of(ix.files[fid].path.clone())
+        let f = fid.to_u32()
+        for im in 0..ix.imports[fid].len() {
+            let item = ix_import_at(ix, f, im)
+            let spec = item.1
+            if spec == "" { continue }
+            match go_folder_of(ix, spec) {
+                .Some(d) => {
+                    if d != own {
+                        if users.contains(d) { let _ = users.modify(d.clone(), { l => l.push(f) }) }
+                        else { let one: Vec<u32> = [f]; users.insert(d, one) }
+                    }
+                },
+                .None => {}
+            }
+        }
+    }
+    loop {
+        let more: Vec<str> = []
+        for d in users.keys_view() {
+            if ix.test_dirs.contains(d.clone()) || path_side(side.clone(), "$d/x.go") != "" { continue }
+            let list = users.get_cloned(d.clone()) ?? []
+            let all_test = list.len() > 0
+            for i in 0..list.len() {
+                let p = ix.files[list[i].to_u64()].path.clone()
+                if path_side(side.clone(), p) != "test" { all_test = false; break }
+            }
+            if all_test { more.push(d.clone()) }
+        }
+        if more.len() == 0 { break }
+        for d in more { ix.test_dirs.insert(d.clone(), true) }
+    }
+}
+
+fn conf_unquote(s: str) -> str {
+    if s.len() >= 2 && (s.byte(0) == '"' || s.byte(0) == '\'') && s.byte(s.len() - 1) == s.byte(0) {
+        return s[1..s.len() - 1].clone()
+    }
+    s.clone()
+}
+
+fn conf_lines(text: str, flat_file: bool, profile: str, mut profiles: Map<str, Vec<(str, str)>>, mut conf: Map<str, str>) {
+    let path: Vec<(u64, str)> = []
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t == "" || t.starts_with("#") || t.starts_with("- ") || t.starts_with("---") { continue }
+        let cut = t.len()
+        let sep = if flat_file { '=' } else { ':' }
+        for i in 0..t.len() {
+            if t.byte(i) == sep { cut = i; break }
+        }
+        if cut == t.len() { continue }
+        let key = t[0..cut].trim()
+        let value = conf_unquote(t[cut + 1..t.len()].trim())
+        let full = key.clone()
+        if !flat_file {
+            let indent: u64 = 0
+            while indent < line.len() && line.byte(indent) == ' ' { indent += 1 }
+            while path.len() > 0 && path[path.len() - 1].0 >= indent { path.truncate(path.len() - 1) }
+            if path.len() > 0 { full = "${path[path.len() - 1].1}.$key" }
+            path.push((indent, full.clone()))
+        }
+        if value == "" { continue }
+        if profile == "" {
+            if !conf.contains(full) { conf.insert(full, value) }
+        } else if (conf.get_cloned(full.clone()) ?? "") != value {
+            profiles.push_entry(full, (profile.clone(), value))
+        }
+    }
+}
+
+fn path_side(side: Map<str, str>, path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let parts = path.split("/")
+    let base = parts[parts.len() - 1].clone()
+    if path.ends_with("_test.go") || base.contains(".test.") || base.contains(".spec.") || base.starts_with("test_") { return "test".clone() }
+    for part in folder_of(path).split("/") {
+        if side.get_cloned(part.clone()) is .Some(kind) { return kind }
+    }
+    "".clone()
+}

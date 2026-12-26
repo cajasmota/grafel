@@ -1,0 +1,129 @@
+namespace grafel.values
+
+fn last_part(s: str, sep: str) -> str {
+    let parts = s.split(sep)
+    parts[parts.len() - 1].clone()
+}
+
+fn without_vn(s: str) -> str {
+    let n = s.len()
+    if n < 3 { return s.clone() }
+    let slash: u64 = n
+    let i: u64 = 0
+    while i < n {
+        if s.byte(i) == '/' { slash = i }
+        i += 1
+    }
+    if slash == n || slash + 2 >= n { return s.clone() }
+    if s.byte(slash + 1) != 'v' { return s.clone() }
+    for i in slash + 2..n {
+        if s.byte(i) < '0' || s.byte(i) > '9' { return s.clone() }
+    }
+    s[0..slash].clone()
+}
+
+pub fn pattern_names(p: str) -> Vec<(str, Vec<str>, Option<str>)> {
+    let out: Vec<(str, Vec<str>, Option<str>)> = []
+    let t = p.trim()
+    if t.len() == 0 { return out }
+    let b0 = t.byte(0)
+    if b0 != '{' && b0 != '[' { return out }
+    let inner = if t.len() >= 2 { t[1..t.len() - 1].clone() } else { "" }
+    let parts: Vec<str> = []
+    let cur = std.bytes.Bytes.new()
+    let depth: i64 = 0
+    for i in 0..inner.len() {
+        let ch = inner.byte(i)
+        if ch == '{' || ch == '[' || ch == '(' { depth += 1 }
+        if ch == '}' || ch == ']' || ch == ')' { depth -= 1 }
+        if ch == ',' && depth == 0 {
+            parts.push(cur.into_str_lossy())
+            cur = std.bytes.Bytes.new()
+        } else {
+            cur.push_byte(ch)
+        }
+    }
+    parts.push(cur.into_str_lossy())
+    let idx: u64 = 0
+    while idx < parts.len() {
+        let q0 = parts[idx].trim()
+        idx += 1
+        if q0.len() == 0 { continue }
+        let q = q0.clone()
+        let dflt: Option<str> = .None
+        match split_default(q) {
+            .Some((nq, nd)) => { q = nq; dflt = .Some(nd) }
+            .None => {}
+        }
+        if b0 == '[' {
+            let pieces = q.split(":")
+            let name = lstrip_dots(pieces[0].trim().clone())
+            let path: Vec<str> = ["${idx - 1}"]
+            out.push((name, path, dflt))
+            continue
+        }
+        if q.starts_with("...") {
+            let name = q[3..q.len()].trim().clone()
+            let path: Vec<str> = []
+            out.push((name, path, dflt))
+            continue
+        }
+        if q.contains(":") {
+            let colon: u64 = 0
+            for i in 0..q.len() {
+                if q.byte(i) == ':' { colon = i; break }
+            }
+            let k0 = strip_quotes(q[0..colon].trim().clone())
+            let v = q[colon + 1..q.len()].trim().clone()
+            if v.starts_with("{") || v.starts_with("[") {
+                let subs = pattern_names(v)
+                for sub in move subs {
+                    let (n, pa, d) = sub
+                    let path: Vec<str> = [k0.clone()]
+                    for x in move pa { path.push(x) }
+                    out.push((n, path, d))
+                }
+            } else {
+                let pieces = v.split("=")
+                let name = pieces[0].trim().clone()
+                let path: Vec<str> = [k0]
+                out.push((name, path, dflt))
+            }
+        } else {
+            let path: Vec<str> = [q.clone()]
+            out.push((q, path, dflt))
+        }
+    }
+    out
+}
+
+fn split_default(q: str) -> Option<(str, str)> {
+    let n = q.len()
+    let e: u64 = n
+    for i in 0..n {
+        if q.byte(i) == '=' { e = i; break }
+    }
+    if e == 0 || e >= n { return .None }
+    if e + 1 >= n { return .None }
+    for i in 0..e {
+        let c = q.byte(i)
+        if c == '{' || c == '[' { return .None }
+    }
+    let left = q[0..e].trim().clone()
+    let right = q[e + 1..n].trim().clone()
+    .Some((left, right))
+}
+
+fn lstrip_dots(s: str) -> str {
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) == '.' { i += 1 }
+    s[i..s.len()].clone()
+}
+
+fn strip_quotes(s: str) -> str {
+    let a: u64 = 0
+    let b: u64 = s.len()
+    while a < b && (s.byte(a) == '\'' || s.byte(a) == '"') { a += 1 }
+    while b > a && (s.byte(b - 1) == '\'' || s.byte(b - 1) == '"') { b -= 1 }
+    s[a..b].clone()
+}

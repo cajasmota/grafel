@@ -1,0 +1,254 @@
+namespace grafel.values
+
+fn folder_of(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return path[0..i].clone() }
+    }
+    "".clone()
+}
+
+fn upper_ascii(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'a' && c <= 'z' { b.push_byte((c.to_u32() - 32).to_u8()) } else { b.push_byte(c) }
+    }
+    b.into_str_lossy()
+}
+
+fn node_kind_name(k: u8) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    match k {
+        KIND_FILE => "file", KIND_IMPORT => "import", KIND_CLASS => "class", KIND_FIELD => "field",
+        KIND_FUNCTION => "function", KIND_PARAM => "param", KIND_VAR => "var", KIND_ASSIGN => "assign",
+        KIND_CALL => "call", KIND_KW => "kw", KIND_NEW => "new", KIND_OBJECT => "object",
+        KIND_PAIR => "pair", KIND_TEXT => "text", KIND_NAME => "name", KIND_MEMBER => "member",
+        KIND_INDEX => "index", KIND_CONCAT => "concat", KIND_EITHER => "either", KIND_LIST => "list",
+        KIND_RETURN => "return", KIND_ANNOT => "annot", KIND_OTHER => "other", KIND_SPREAD => "spread",
+        _ => "?",
+    }
+}
+
+pub fn dotted(t: Tree, n: u32) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if n == NO_KID { return .None }
+    let k = tree_kind(t, n)
+    if k == KIND_NAME { return .Some(tree_name(t, n)) }
+    if k == KIND_MEMBER {
+        let kids = tree_kids(t, n)
+        if kids.len() > 0 {
+            match dotted(t, kids[0]) {
+                .Some(a) => if a == "" { .None } else { .Some("$a.${tree_name(t, n)}") },
+                .None => .None,
+            }
+        } else { .None }
+    } else if k == KIND_OTHER && tree_name(t, n) == "" {
+        let kids = tree_kids(t, n)
+        if kids.len() == 1 { dotted(t, kids[0]) } else { .None }
+    } else { .None }
+}
+
+fn tree_has_node(t: Tree, n: u32, want: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if n == NO_KID { return false }
+    if n == want { return true }
+    for c in tree_kids(t, n) {
+        if tree_has_node(t, c, want) { return true }
+    }
+    false
+}
+
+fn uses_node(t: Tree, n: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if n == NO_KID { return false }
+    if tree_kind(t, n) == KIND_NAME { return tree_name(t, n) == name }
+    for c in tree_kids(t, n) {
+        if c != NO_KID && uses_node(t, c, name) { return true }
+    }
+    false
+}
+
+fn env_member(txt: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let rest = ""
+    let ok = false
+    if txt.starts_with("process.env.") { rest = txt[12..txt.len()].clone(); ok = true }
+    else if txt.starts_with("import.meta.env.") { rest = txt[16..txt.len()].clone(); ok = true }
+    else if txt.starts_with("os.environ.") { rest = txt[11..txt.len()].clone(); ok = true }
+    if !ok || rest.len() == 0 { return .None }
+    for i in 0..rest.len() {
+        let b = rest.byte(i)
+        let w = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128
+        if !w { return .None }
+    }
+    .Some(rest)
+}
+
+fn upper_const(name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if name.len() < 2 { return false }
+    let b0 = name.byte(0)
+    if !(b0 >= 'A' && b0 <= 'Z') { return false }
+    for i in 1..name.len() {
+        let b = name.byte(i)
+        if !((b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_') { return false }
+    }
+    true
+}
+
+fn tag_env(tags: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for part in tags.split(" ") {
+        let colon = part.len()
+        for i in 0..part.len() { if part.byte(i) == ':' { colon = i; break } }
+        if colon == part.len() { continue }
+        let key = part[0..colon].clone()
+        if key != "env" && key != "envconfig" { continue }
+        let raw = part[colon + 1..part.len()].clone()
+        let v = if raw.len() >= 2 && (raw.byte(0) == '"' || raw.byte(0) == '\'' || raw.byte(0) == '`') && raw.byte(raw.len() - 1) == raw.byte(0) {
+            raw[1..raw.len() - 1].clone()
+        } else { raw }
+        let name = v.split(",")[0].clone()
+        if name != "" && name != "-" { return .Some(name) }
+    }
+    .None
+}
+
+fn spring_has(text: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if text.starts_with("$${") { return true }
+    let n = text.len()
+    if n < 2 { return false }
+    let i: u64 = 0
+    while i + 1 < n {
+        if text.byte(i) == '$' && text.byte(i + 1) == '{' { return true }
+        i += 1
+    }
+    false
+}
+
+fn spring_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    text: str, at: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
+    if text.starts_with("#{") && text.ends_with("}") {
+        return spel(mut st, ix, mut ld, tails, text[2..text.len() - 1].trim(), at, fsi, fi, d + 1)
+    }
+    let open: u64 = text.len()
+    let i: u64 = 0
+    let n = text.len()
+    while i + 1 < n {
+        if text.byte(i) == '$' && text.byte(i + 1) == '{' { open = i; break }
+        i += 1
+    }
+    if open == n { return s(mut st.vs, text) }
+    let close = open + 2
+    let deep: u32 = 0
+    let found = false
+    while close < n {
+        if text.byte(close) == '{' { deep += 1 }
+        if text.byte(close) == '}' {
+            if deep == 0 { found = true; break }
+            deep -= 1
+        }
+        close += 1
+    }
+    if !found { return u(mut st.vs, "a placeholder that is not closed") }
+    let head = text[0..open].clone()
+    let rest = text[close + 1..n].clone()
+    let inner = placeholder(mut st, ix, mut ld, tails, text[open + 2..close].clone(), at, fsi, fi, d + 1)
+    if head == "" && rest == "" { return inner }
+    let rv = if rest == "" { s(mut st.vs, "") } else { spring_value(mut st, ix, mut ld, tails, rest, at, fsi, fi, d + 1) }
+    cat(mut st.vs, [s(mut st.vs, head), inner, rv])
+}
+
+fn placeholder(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    inner: str, at: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let key = inner.clone()
+    for i in 0..inner.len() {
+        if inner.byte(i) == ':' { key = inner[0..i].clone(); break }
+    }
+    if ix.profiles.contains(key.clone()) {
+        let vals: Vec<u32> = []
+        if ix.conf.get_cloned(key.clone()) is .Some(v) {
+            vals.push(prof(mut st.vs, "default", spring_value(mut st, ix, mut ld, tails, v, at, fsi, fi, d + 1)))
+        }
+        let list = ix.profiles.get_cloned(key) ?? []
+        for x in list {
+            vals.push(prof(mut st.vs, x.0.clone(), spring_value(mut st, ix, mut ld, tails, x.1.clone(), at, fsi, fi, d + 1)))
+        }
+        return alt(mut st.vs, vals.view_of())
+    }
+    if ix.conf.get_cloned(key.clone()) is .Some(v) {
+        return spring_value(mut st, ix, mut ld, tails, v, at, fsi, fi, d + 1)
+    }
+    let rel = relaxed_key(key.clone())
+    if key == rel { set(mut st.vs, key) } else { set(mut st.vs, rel) }
+}
+
+fn dashed_name(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            o.push_byte('-')
+            o.push_byte((c.to_u32() + 32).to_u8())
+        } else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+fn is_side_path(ix: Index, p: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if is_test_path(p.clone()) { return true }
+    ix.test_dirs.contains(folder_of(p))
+}
+
+fn relaxed_key(key: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let o = std.bytes.Bytes.new()
+    for i in 0..key.len() {
+        let c = key.byte(i)
+        if c == '.' || c == '-' { o.push_byte('_') }
+        else if c >= 'a' && c <= 'z' { o.push_byte((c.to_u32() - 32).to_u8()) }
+        else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+fn upper_first(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if s == "" || s.byte(0) < 'a' || s.byte(0) > 'z' { return s.clone() }
+    let o = std.bytes.Bytes.new()
+    o.push_byte((s.byte(0).to_u32() - 32).to_u8())
+    o.push_str(s[1..s.len()])
+    o.into_str_lossy()
+}
+
+fn lower_first(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if s == "" || s.byte(0) < 'A' || s.byte(0) > 'Z' { return s.clone() }
+    let o = std.bytes.Bytes.new()
+    o.push_byte((s.byte(0).to_u32() + 32).to_u8())
+    o.push_str(s[1..s.len()])
+    o.into_str_lossy()
+}
+
+fn spel(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    expr: str, at: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let e = if expr.starts_with("'") && expr.ends_with("'") && expr.len() >= 2 { expr[1..expr.len() - 1].clone() } else { expr.clone() }
+    if e.starts_with("#{") || spring_has(e.clone()) { return spring_value(mut st, ix, mut ld, tails, e, at, fsi, fi, d + 1) }
+    let parts = e.split(".")
+    if parts.len() != 2 { return u(mut st.vs, "an expression that is not resolved: #{$expr}") }
+    let bean = if parts[0].starts_with("@") { parts[0][1..parts[0].len()].clone() } else { parts[0].clone() }
+    let cname = upper_first(bean)
+    match find_class_any(mut st, ix, mut ld, fsi, cname) {
+        .Some(x) => {
+            let cfsi = x.0
+            let ci = x.1
+            let mut_m = parts[1].clone()
+            if mut_m.ends_with("()") { mut_m = mut_m[0..mut_m.len() - 2].clone() }
+            if mut_m.len() > 3 && mut_m.starts_with("get") { mut_m = lower_first(mut_m[3..mut_m.len()].clone()) }
+            field(mut st, ix, mut ld, tails, cfsi, ci, mut_m, fi, d + 1)
+        },
+        .None => u(mut st.vs, "an expression whose bean is not found: #{$expr}"),
+    }
+}
+
+fn is_test_path(p: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if p.ends_with("_test.go") { return true }
+    if p.contains(".test.") || p.contains(".spec.") { return true }
+    if p.contains("/test/") || p.contains("/tests/") || p.contains("/__tests__/") { return true }
+    if p.starts_with("test/") || p.starts_with("tests/") || p.starts_with("e2e/") { return true }
+    if p.contains("/e2e/") || p.contains("/src/test/") { return true }
+    false
+}

@@ -1,0 +1,185 @@
+namespace grafel.values
+
+pub fn class_at_name(mut ld: Loaded, ix: Index, fsi: u32, name: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    match at(mut ld, ix, fsi).class_at.get_view(name) {
+        .Some(ci) => .Some(ci + 0),
+        .None => .None,
+    }
+}
+
+fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let kind = ""
+    let need = ""
+    if t == "HttpClient" { kind = "angular"; need = "@angular/common/http" }
+    else if t == "RestTemplate" { kind = "resttemplate"; need = "RestTemplate" }
+    else if t == "WebClient" { kind = "webclient"; need = "WebClient" }
+    else if t == "http.Client" || t == "Client:http" { kind = "gohttpclient"; need = "net/http" }
+    else if t == "Client" && m.lang == "go" { kind = "gohttpclient"; need = "net/http" }
+    if need == "" { return .None }
+    if imports_match(m, need) {
+        let tag = ext(mut st.vs, kind)
+        let body = obj(mut st.vs, [])
+        return .Some(inst(mut st.vs, tag, body))
+    }
+    .None
+}
+
+fn find_java_full(ix: Index, mut ld: Loaded, full: str) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let dot: u64 = 0
+    let i = full.len()
+    while i > 0 { i -= 1; if full.byte(i) == '.' { dot = i; break } }
+    if dot == 0 || dot + 1 >= full.len() { return .None }
+    let pkg = full[0..dot].clone()
+    let pid = match ix.name_at.get_view(pkg) { .Some(v) => v + 0, .None => return .None };
+    find_java_named(ix, mut ld, pid, full[dot + 1..full.len()].clone())
+}
+
+fn find_class_any(mut st: Eval, ix: Index, mut ld: Loaded, from: u32, name: str) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let key = (from, name.clone())
+    if st.java_cls.contains(key.clone()) {
+        let x = st.java_cls.get_cloned(key) ?? (NONE, NONE)
+        if x.0 == NONE { return .None } else { return .Some(x) }
+    }
+    match find_java_class(ix, mut ld, from, name) {
+        .Some(x) => { st.java_cls.insert(key, x); .Some(x) },
+        .None => { st.java_cls.insert(key, (NONE, NONE)); .None },
+    }
+}
+
+fn enclosing_cls(ix: Index, mut ld: Loaded, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let a = fi
+    loop {
+        need(mut ld, ix, fsi)
+        let c = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].cls
+        if c != NONE { return c }
+        let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].parent
+        if par == NONE { return NONE }
+        a = par
+    }
+}
+
+fn go_struct_folder(ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<(str, str)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if typ == "" { return .None }
+    let dot: u64 = 0
+    for i in 0..typ.len() {
+        if typ.byte(i) == '.' { dot = i; break }
+    }
+    if dot > 0 {
+        let alias = typ[0..dot].clone()
+        let simple = typ[dot + 1..typ.len()].clone()
+        need(mut ld, ix, fsi)
+        if ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.contains(alias.clone()) {
+            let (modn, _) = ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_cloned(alias) ?? ("", "")
+            if go_folder_of(ix, modn) is .Some(f) { return .Some((f, simple)) }
+        }
+        return .None
+    }
+    need(mut ld, ix, fsi)
+    let folder = folder_of(ld.ms[ld.slot[fsi.to_u64()].to_u64()].path.clone())
+    .Some((folder, typ.clone()))
+}
+
+fn go_typed_value(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, typ: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    match go_struct_folder(ix, mut ld, fsi, typ) {
+        .Some(x) => .Some(gorecv(mut st.vs, x.0, x.1)),
+        .None => .None,
+    }
+}
+
+fn annot_value(t: Tree, a: u32, key: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let want = key
+    for c in tree_kids(t, a) {
+        if c == NO_KID || tree_kind(t, c) != KIND_PAIR { continue }
+        let nm = tree_name(t, c)
+        if nm == want || want == "" || nm == "value" {
+            let ck = tree_kids(t, c)
+            if ck.len() > 0 && ck[0] != NO_KID { return .Some(ck[0]) }
+        }
+    }
+    .None
+}
+
+fn class_annot_node(t: Tree, ci_annot: Map<str, Vec<u32>>, key: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    match ci_annot.get_view(key) {
+        .Some(list) => { if list.len() > 0 { .Some(list[0]) } else { .None } },
+        .None => .None,
+    }
+}
+
+fn find_class_in(ix: Index, mut ld: Loaded, fsi: u32, name: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    match class_at_name(mut ld, ix, fsi, name.clone()) {
+        .Some(ci) => .Some(ci),
+        .None => .None,
+    }
+}
+
+fn find_java_named(ix: Index, mut ld: Loaded, pkg_id: u32, name: str) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let id = match ix.name_at.get_view(name.clone()) { .Some(v) => v + 0, .None => return .None };
+    match ix.java_types.get_view((pkg_id, id)) {
+        .Some(list) => for i in 0..list.len() {
+            let si = list[i];
+            if find_class_in(ix, mut ld, si, name.clone()) is .Some(ci) { return .Some((si, ci)) }
+        },
+        .None => {}
+    }
+    .None
+}
+
+fn find_java_class(ix: Index, mut ld: Loaded, from: u32, name: str) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if find_class_in(ix, mut ld, from, name.clone()) is .Some(ci) { return .Some((from, ci)) }
+    if name.contains(".") && find_java_full(ix, mut ld, name.clone()) is .Some(x) { return .Some(x) }
+    for i in 0..ix.imports[from.to_u64()].len() {
+        let (a, _, _) = ix_import_at(ix, from, i);
+        if a.ends_with(".*") {
+            if ix.name_at.get_view(a[0..a.len() - 2].clone()) is .Some(pid) {
+                if find_java_named(ix, mut ld, pid + 0, name.clone()) is .Some(x) { return .Some(x) }
+            }
+        } else if last_part(a.clone(), ".") == name && find_java_full(ix, mut ld, a) is .Some(x) { return .Some(x) }
+    }
+    find_java_named(ix, mut ld, ix.file_pkgs[from.to_u64()], name)
+}
+
+pub fn expr_type_name(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return .None }
+    need(mut ld, ix, fsi)
+    let t = at(mut ld, ix, fsi).tree
+    let k = tree_kind(t, node)
+    if k != KIND_NAME { return .None }
+    let name = tree_name(t, node)
+    let a = fi
+    loop {
+        need(mut ld, ix, fsi)
+        let params = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].params.clone()
+        for p in params {
+            if p.name == name {
+                if p.ty != "" { return .Some(p.ty.clone()) }
+            }
+        }
+        need(mut ld, ix, fsi)
+        let wt = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].writes_type.get_cloned(name.clone())
+        if wt is .Some(ty) {
+            if ty != "" { return .Some(ty.clone()) }
+        }
+        let cls = enclosing_cls(ix, mut ld, fsi, fi)
+        if cls != NONE {
+            need(mut ld, ix, fsi)
+            let ty = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].types.get_cloned(name.clone()) ?? ""
+            if ty != "" { return .Some(ty) }
+        }
+        need(mut ld, ix, fsi)
+        let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].parent
+        if par == NONE { break }
+        a = par
+    }
+    .None
+}
+
+fn expr_class(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let ty = match expr_type_name(ix, mut ld, fsi, fi, node) {
+        .Some(x) => x,
+        .None => return .None,
+    }
+    let nm = fv_strip_ts(ty)
+    find_class_any(mut st, ix, mut ld, fsi, nm)
+}

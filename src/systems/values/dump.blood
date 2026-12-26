@@ -1,0 +1,93 @@
+namespace grafel.values
+
+fn opt_num(o: Option<i64>) -> str {
+    match o {
+        .Some(g) => "$g",
+        .None => "-",
+    }
+}
+
+pub fn dump_model(m: FileModel, mut out: std.bytes.Bytes) {
+    out.push_str("file ${m.path}\n")
+    let i: u64 = 0
+    while i < m.fns.len() {
+        let cls = if m.fns[i].cls == NONE { "-" } else { m.classes[m.fns[i].cls.to_u64()].name.clone() }
+        let parent = if m.fns[i].parent == NONE { "-" } else { "${m.fns[i].parent}" }
+        let node = opt_num(m.fns[i].gid)
+        out.push_str("fn $i ${m.fns[i].name} line ${m.fns[i].line} class $cls parent $parent node $node\n")
+        let j: u64 = 0
+        while j < m.fns[i].params.len() {
+            let ty = if m.fns[i].params[j].ty == "" { "-" } else { m.fns[i].params[j].ty.clone() }
+            let dflt = if m.fns[i].params[j].dflt == NO_KID { "no" } else { "yes" }
+            out.push_str("  param $j ${m.fns[i].params[j].name} type $ty default $dflt\n")
+            j += 1
+        }
+        let lks: Vec<str> = []
+        for k in m.fns[i].locals.keys_view() { lks.push(k.clone()) }
+        lks.sort()
+        for k in lks {
+            let cnt = match m.fns[i].locals.get_view(k) {
+                .Some(v) => v.len(),
+                .None => 0,
+            }
+            out.push_str("  local $k count $cnt\n")
+        }
+        out.push_str("  calls ${m.fns[i].calls.len()} returns ${m.fns[i].returns.len()}\n")
+        i += 1
+    }
+    let cks: Vec<str> = []
+    for k in m.class_at.keys_view() { cks.push(k.clone()) }
+    cks.sort()
+    for ck in cks {
+        let ci = match m.class_at.get_view(ck) {
+            .Some(v) => v + 0,
+            .None => continue,
+        }
+        out.push_str("class $ck\n")
+        let fks: Vec<str> = []
+        for k in m.classes[ci.to_u64()].fields.keys_view() { fks.push(k.clone()) }
+        fks.sort()
+        for fk in fks {
+            let cnt = match m.classes[ci.to_u64()].fields.get_view(fk) {
+                .Some(v) => v.len(),
+                .None => 0,
+            }
+            let ty = match m.classes[ci.to_u64()].types.get_cloned(fk) {
+                .Some(t) => if t == "" { "-".clone() } else { t },
+                .None => "-",
+            }
+            out.push_str("  field $fk count $cnt type $ty\n")
+        }
+        let mks: Vec<str> = []
+        for k in m.classes[ci.to_u64()].methods.keys_view() { mks.push(k.clone()) }
+        mks.sort()
+        for mk in mks {
+            let fi = match m.classes[ci.to_u64()].methods.get_view(mk) {
+                .Some(v) => v + 0,
+                .None => 0,
+            }
+            out.push_str("  method $mk fn $fi\n")
+        }
+        let ctor = if m.classes[ci.to_u64()].ctor == NONE { "-" } else { "${m.classes[ci.to_u64()].ctor}" }
+        out.push_str("  ctor $ctor\n")
+    }
+}
+
+pub fn print_models(dir: str) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    let ix = open_index(dir)?
+    defer close_index(move ix)?
+    let ids: Vec<u32> = []
+    for i in 0..ix.files.len() { ids.push(i.to_u32()) }
+    ids.sort_by { a, b =>
+        let pa = ix.files[a.to_u64()].path.clone()
+        let pb = ix.files[b.to_u64()].path.clone()
+        if pa == pb { ix.files[a.to_u64()].fid.cmp(ix.files[b.to_u64()].fid) } else { pa.cmp(pb) }
+    }
+    let out = std.bytes.Bytes.new()
+    for si in ids {
+        let m = build_model(ix, si)?
+        dump_model(m, mut out)
+    }
+    std.sys.Stdio.write_out(out.into_vec())?
+}

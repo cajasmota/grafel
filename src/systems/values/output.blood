@@ -1,0 +1,247 @@
+namespace grafel.values
+
+fn quote_text(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(34)
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == 34 { b.push_byte(92); b.push_byte(34) }
+        else if c == 92 { b.push_byte(92); b.push_byte(92) }
+        else if c == 10 { b.push_byte(92); b.push_byte(110) }
+        else if c == 13 { b.push_byte(92); b.push_byte(114) }
+        else if c == 9 { b.push_byte(92); b.push_byte(116) }
+        else { b.push_byte(c) }
+    }
+    b.push_byte(34)
+    b.into_str_lossy()
+}
+
+fn fn_key_text(ix: Index, fsi: u32, idx: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    "${ix.files[fsi.to_u64()].path}#$idx"
+}
+
+fn class_key_text(ix: Index, fsi: u32, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    "${ix.files[fsi.to_u64()].path}#$name"
+}
+
+pub fn show_value(st: Eval, ix: Index, v: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let k = val_kind(st.vs, v)
+    if k == K_S { return quote_text(text_at(st.vs, val_a(st.vs, v))) }
+    if k == K_U { return "?${text_at(st.vs, val_a(st.vs, v))}" }
+    if k == K_UNDEF { return "undef" }
+    if k == K_FN {
+        let fp = fn_at(st.vs, val_a(st.vs, v))
+        return fn_key_text(ix, fp.0, fp.1)
+    }
+    if k == K_P {
+        let fp = fn_at(st.vs, val_a(st.vs, v))
+        let pos = val_b(st.vs, v)
+        let s = "param(${fn_key_text(ix, fp.0, fp.1)}@$pos"
+        for j in 0..val_len(st.vs, v) {
+            let q = text_at(st.vs, val_child(st.vs, v, j))
+            s = "$s.$q"
+        }
+        return "$s)"
+    }
+    if k == K_THIS {
+        let cfid = val_a(st.vs, v)
+        let cname = text_at(st.vs, val_b(st.vs, v))
+        let s = "this(${class_key_text(ix, cfid, cname)}"
+        for j in 0..val_len(st.vs, v) {
+            let q = text_at(st.vs, val_child(st.vs, v, j))
+            s = "$s.$q"
+        }
+        return "$s)"
+    }
+    if k == K_BOUND {
+        let fp = fn_at(st.vs, val_a(st.vs, v))
+        let recv = val_child(st.vs, v, 0)
+        return "bound(${fn_key_text(ix, fp.0, fp.1)},${show_value(st, ix, recv)})"
+    }
+    if k == K_METH {
+        let recv = val_a(st.vs, v)
+        let name = text_at(st.vs, val_b(st.vs, v))
+        return "meth(${show_value(st, ix, recv)},$name)"
+    }
+    if k == K_CLS {
+        let cfid = val_a(st.vs, v)
+        let cname = text_at(st.vs, val_b(st.vs, v))
+        return "cls(${class_key_text(ix, cfid, cname)})"
+    }
+    if k == K_MOD {
+        let fid = val_a(st.vs, v)
+        return "mod(${ix.files[fid.to_u64()].path.clone()})"
+    }
+    if k == K_EXT { return "ext(${text_at(st.vs, val_a(st.vs, v))})" }
+    if k == K_LIB {
+        let root = text_at(st.vs, val_a(st.vs, v))
+        let s = "lib($root"
+        for j in 0..val_len(st.vs, v) {
+            let q = text_at(st.vs, val_child(st.vs, v, j))
+            s = "$s/$q"
+        }
+        return "$s)"
+    }
+    if k == K_SET { return "set(${text_at(st.vs, val_a(st.vs, v))})" }
+    if k == K_SELF {
+        let cfid = val_a(st.vs, v)
+        let cname = text_at(st.vs, val_b(st.vs, v))
+        return "self(${class_key_text(ix, cfid, cname)})"
+    }
+    if k == K_O {
+        let parts: Vec<str> = []
+        let nent = val_len(st.vs, v) / 2
+        for j in 0..nent {
+            let kv = val_child(st.vs, v, j * 2)
+            let vv = val_child(st.vs, v, j * 2 + 1)
+            if val_kind(st.vs, kv) == K_UNDEF {
+                parts.push("...${show_value(st, ix, vv)}")
+            } else {
+                let kn = if val_kind(st.vs, kv) == K_S { text_at(st.vs, val_a(st.vs, kv)) } else { "?" }
+                parts.push("${quote_text(kn)}:${show_value(st, ix, vv)}")
+            }
+        }
+        return "{${std.text.join(parts, ",")}}"
+    }
+    if k == K_INST {
+        let tag = val_child(st.vs, v, 0)
+        let body = val_child(st.vs, v, 1)
+        return "inst(${show_value(st, ix, tag)},${show_value(st, ix, body)})"
+    }
+    if k == K_ALT {
+        let parts: Vec<str> = []
+        for j in 0..val_len(st.vs, v) {
+            parts.push(show_value(st, ix, val_child(st.vs, v, j)))
+        }
+        return "alt(${std.text.join(parts, " | ")})"
+    }
+    if k == K_CAT {
+        let parts: Vec<str> = []
+        for j in 0..val_len(st.vs, v) {
+            parts.push(show_value(st, ix, val_child(st.vs, v, j)))
+        }
+        return "cat(${std.text.join(parts, " + ")})"
+    }
+    if k == K_CO {
+        let a = val_child(st.vs, v, 0)
+        let b = val_child(st.vs, v, 1)
+        return "co(${show_value(st, ix, a)},${show_value(st, ix, b)})"
+    }
+    if k == K_CH {
+        let fid = val_a(st.vs, v)
+        let cond = text_at(st.vs, val_b(st.vs, v))
+        let a = val_child(st.vs, v, 0)
+        let b = val_child(st.vs, v, 1)
+        return "ch(${ix.files[fid.to_u64()].path.clone()}:$cond,${show_value(st, ix, a)},${show_value(st, ix, b)})"
+    }
+    if k == K_PRE {
+        return "pre(${show_value(st, ix, val_child(st.vs, v, 0))})"
+    }
+    if k == K_GORECV {
+        return "gorecv(${text_at(st.vs, val_a(st.vs, v))},${text_at(st.vs, val_b(st.vs, v))})"
+    }
+    if k == K_OBJ_OF {
+        let fid = val_a(st.vs, v)
+        let name = text_at(st.vs, val_b(st.vs, v))
+        return "obj_of(${ix.files[fid.to_u64()].path.clone()}#$name)"
+    }
+    "?${kind_name(k)}"
+}
+
+fn lang_wanted(lang: str, langs: [str]) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if langs.len() == 0 { return lang == "typescript" || lang == "javascript" }
+    for i in 0..langs.len() {
+        if langs[i] == lang { return true }
+    }
+    false
+}
+
+pub fn print_eval(dir: str, langs: [str]) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    let ix = open_index(dir)?
+    defer close_index(move ix)?
+    let ld = new_loaded(ix)
+    let tails = fv_tails(ix)
+    let order: Vec<u32> = []
+    let si0: u64 = 0
+    while si0 < ix.files.len() {
+        if lang_wanted(ix.files[si0].lang.clone(), langs) { order.push(si0.to_u32()) }
+        si0 += 1
+    }
+    order.sort_by { a, b =>
+        let pa = ix.files[a.to_u64()].path.clone()
+        let pb = ix.files[b.to_u64()].path.clone()
+        let c = pa.cmp(pb)
+        if c is .Equal { ix.files[a.to_u64()].fid.cmp(ix.files[b.to_u64()].fid) } else { c }
+    }
+    let st = new_eval()
+    let lines: Vec<str> = []
+    for oi in 0..order.len() {
+        let si = order[oi]
+        need(mut ld, ix, si)
+        let path = ld.ms[ld.slot[si.to_u64()].to_u64()].path.clone()
+        let nf = ld.ms[ld.slot[si.to_u64()].to_u64()].fns.len()
+        for fi in 0..nf {
+            need(mut ld, ix, si)
+            let nc = ld.ms[ld.slot[si.to_u64()].to_u64()].fns[fi].calls.len()
+            for ci in 0..nc {
+                need(mut ld, ix, si)
+                let n = ld.ms[ld.slot[si.to_u64()].to_u64()].fns[fi].calls[ci]
+                need(mut ld, ix, si)
+                let line = ld.ms[ld.slot[si.to_u64()].to_u64()].tree.nodes[n.to_u64()].line
+                let nm = tree_name(ld.ms[ld.slot[si.to_u64()].to_u64()].tree, n)
+                if nm == "" { nm = "-" }
+                lines.push("$path:$line $nm")
+                let (pos, kw) = args(mut st, ix, mut ld, tails, n, si, fi.to_u32(), 0)
+                for ai in 0..pos.len() {
+                    let val = pos[ai]
+                    let ln = "  $ai ${show_value(st, ix, val)}"
+                    let exps = expand(mut st.vs, val)
+                    let has = false
+                    let addrs: Vec<str> = []
+                    for toks in exps {
+                        let has_tok = false
+                        for t in toks { if t.kind == TOK_TEXT && t.text.len() > 0 { has_tok = true } }
+                        if has_tok { has = true }
+                        let (p, tail) = path_of(toks.view_of())
+                        if tail { addrs.push("$p...") } else { addrs.push(p) }
+                    }
+                    if has && addrs.len() > 0 {
+                        ln = "$ln  addresses: ${std.text.join(addrs, " ")}"
+                    }
+                    lines.push(ln)
+                }
+                for ki in 0..kw.len() {
+                    let (nmk, val) = kw[ki].clone()
+                    let ln = "  $nmk ${show_value(st, ix, val)}"
+                    let exps = expand(mut st.vs, val)
+                    let has = false
+                    let addrs: Vec<str> = []
+                    for toks in exps {
+                        let has_tok = false
+                        for t in toks { if t.kind == TOK_TEXT && t.text.len() > 0 { has_tok = true } }
+                        if has_tok { has = true }
+                        let (p, tail) = path_of(toks.view_of())
+                        if tail { addrs.push("$p...") } else { addrs.push(p) }
+                    }
+                    if has && addrs.len() > 0 {
+                        ln = "$ln  addresses: ${std.text.join(addrs, " ")}"
+                    }
+                    lines.push(ln)
+                }
+            }
+        }
+    }
+    if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
+    if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
+    if ld.err_kind == 3 {
+        match ld.err_io {
+            .Some(kind) => fail std.sys.IoError { kind: kind, path: ld.err_text.clone() },
+            .None => {}
+        }
+    }
+    if lines.len() > 0 {
+        let body = std.text.join(lines, "\n")
+        std.sys.Stdio.write_out("$body\n")?
+    }
+}

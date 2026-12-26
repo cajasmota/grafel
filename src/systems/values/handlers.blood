@@ -1,0 +1,168 @@
+namespace grafel.values
+
+fn graph_funcs(db: bloody.sqlite.Db, node: Option<i64>) -> Vec<(i64, str, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Vec<(i64, str, u32)> = []
+    let s = db.prepare("select id, name, line, len from node where kind = 4 and file = ?1 order by ord")?
+    defer s.finalize()?
+    match node {
+        .Some(nd) => s.bind_i64(1, nd)?,
+        .None => s.bind_null(1)?,
+    }
+    while s.step()? {
+        let gid = s.column_i64(0)
+        let name = s.column_text(1)?.clone()
+        let line = s.column_i64(2).to_u32()
+        out.push((gid, name, line))
+    }
+    out
+}
+
+pub fn model_has_offer(m: FileModel, of: OfferRule) -> bool {
+    for k in m.imports.keys_view() {
+        let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
+        for om in of.modules {
+            if modn == om || modn.starts_with("$om/") { return true }
+        }
+    }
+    false
+}
+
+fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferRule) {
+    let byname: Map<str, Vec<(u32, i64)>> = []
+    let byline: Map<u32, Vec<(i64, str)>> = []
+    for g in graph {
+        let gid = g.0
+        let gn = g.1.clone()
+        let gl = g.2
+        let entry: Vec<(u32, i64)> = [(gl, gid)]
+        if byname.contains(gn.clone()) {
+            let _ = byname.modify(gn, { v => v.push((gl, gid)) })
+        } else {
+            byname.insert(gn, entry)
+        }
+        if g.2 > 0 {
+            if byline.contains(g.2) {
+                let _ = byline.modify(g.2, { v => v.push((g.0, g.1.clone())) })
+            } else {
+                let one: Vec<(i64, str)> = [(g.0, g.1.clone())]
+                byline.insert(g.2, one)
+            }
+        }
+    }
+    let labels = handler_labels(m, of)
+    let used: Map<i64, bool> = []
+    let idx: u64 = 1
+    while idx < m.fns.len() {
+        let fline = m.fns[idx].line
+        let fname = m.fns[idx].name.clone()
+        let fcls = m.fns[idx].cls
+        let fnode = m.fns[idx].node
+        let names: Vec<str> = [fname.clone()]
+        if fcls != NONE { names.push("${m.classes[fcls.to_u64()].name}.$fname") }
+        if m.lang == "go" && fnode != NO_KID {
+            let aux = tree_aux(m.tree, fnode)
+            if aux != "" { names.push("$aux.$fname") }
+        }
+        let best_d: u32 = 0
+        let best_g: Option<i64> = .None
+        for nm in names {
+            let list = match byname.get_cloned(nm) {
+                .Some(v) => v,
+                .None => continue,
+            }
+            for row in list {
+                let line = row.0
+                let gid = row.1
+                if used.contains(gid) { continue }
+                let d = if line >= fline { line - fline } else { fline - line }
+                if d <= 4 && (best_g is .None || d < best_d) {
+                    best_d = d
+                    best_g = .Some(gid)
+                }
+            }
+        }
+        if best_g is .None && fname == "" && fline > 0 {
+            match labels.get_view(idx.to_u32()) {
+                .Some(label) => {
+                    let lab = "${label}".clone()
+                    match byline.get_cloned(fline) {
+                        .Some(list) => {
+                            for j in 0..list.len() {
+                                let gid = list[j].0
+                                if used.contains(gid) { continue }
+                                if list[j].1 == lab { best_g = .Some(gid); break }
+                                // A graph.db that was edited still has the name with the mount's prefix.
+                                if best_g is .None && offer_same_handler(list[j].1.clone(), lab.clone()) { best_g = .Some(gid) }
+                            }
+                        },
+                        .None => {}
+                    }
+                },
+                .None => {}
+            }
+        }
+        match best_g {
+            .Some(g) => {
+                m.fns[idx].gid = .Some(g)
+                used.insert(g, true)
+            }
+            .None => {}
+        }
+        idx += 1
+    }
+    idx = 1
+    while idx < m.fns.len() {
+        if m.fns[idx].gid is .None {
+            let p = m.fns[idx].parent
+            while p != NONE && m.fns[p.to_u64()].gid is .None {
+                p = m.fns[p.to_u64()].parent
+            }
+            if p != NONE { m.fns[idx].gid = m.fns[p.to_u64()].gid }
+            m.fns[idx].borrowed = true
+        }
+        idx += 1
+    }
+    idx = 0
+    while idx < m.fns.len() {
+        match m.fns[idx].gid {
+            .Some(g) => {
+                if m.bygid.contains(g) {
+                    let _ = m.bygid.modify(g, { v => v.push(idx.to_u32()) })
+                } else {
+                    let one: Vec<u32> = [idx.to_u32()]
+                    m.bygid.insert(g, one)
+                }
+            },
+            .None => {}
+        }
+        idx += 1
+    }
+}
+
+/// The name the linker gave each unnamed handler; which calls register a route is in the offers table.
+fn handler_labels(m: FileModel, of: OfferRule) -> Map<u32, str> {
+    let out: Map<u32, str> = []
+    if !m.has_offer { return out }
+    for j in 0..m.tree.nodes.len() {
+        let n = j.to_u32()
+        if tree_kind(m.tree, n) != KIND_CALL { continue }
+        let method = tree_name(m.tree, n)
+        if method == "" || offer_verb(of, method) is .None { continue }
+        let kids = tree_kids(m.tree, n)
+        if kids.len() < 3 { continue }
+        let a1 = kids[1]
+        if tree_kind(m.tree, a1) != KIND_TEXT { continue }
+        let last = kids[kids.len() - 1]
+        if tree_kind(m.tree, last) == KIND_LIST {
+            let items = tree_kids(m.tree, last)
+            if items.len() == 0 { continue }
+            last = items[items.len() - 1]
+        }
+        if tree_kind(m.tree, last) != KIND_FUNCTION { continue }
+        if m.tree.nodes[last.to_u64()].x >= 0 { continue }
+        let fi = (0 - m.tree.nodes[last.to_u64()].x.to_i64() - 1).to_u32()
+        if fi.to_u64() >= m.fns.len() || m.fns[fi.to_u64()].name != "" { continue }
+        if offer_handler_name(of, method, tree_name(m.tree, a1)) is .Some(label) { out.insert(fi, label) }
+    }
+    out
+}

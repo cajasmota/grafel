@@ -1,0 +1,173 @@
+namespace grafel.values
+
+fn open_up(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    v: u32, fnsi: u32, fnfi: u32, d: u32, depth: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let ps = places(mut st.vs, v)
+    if ps.len() == 0 || depth >= 3 {
+        let one: Vec<u32> = [v]
+        return one
+    }
+    let sites = call_sites(mut st, ix, mut ld, tails, fnsi, fnfi)
+    let out: Vec<u32> = []
+    let lim: u64 = if sites.len() < 8 { sites.len() } else { 8 }
+    for i in 0..lim {
+        let (fsi2, ffi2, n, inst) = sites[i]
+        if is_side_path(ix, at(mut ld, ix, fsi2).path.clone()) { continue }
+        let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi2, ffi2, d)
+        let bound = binder_apply(mut st, ix, mut ld, tails, fnsi, fnfi, pos.view_of(), kw.view_of(), fsi2, ffi2, inst, v)
+        let sub = open_up(mut st, ix, mut ld, tails, bound, fsi2, ffi2, d, depth + 1)
+        for x in sub { out.push(x) }
+    }
+    if out.len() > 8 {
+        let cut: Vec<u32> = []
+        for i in 0..8 { cut.push(out[i]) }
+        return cut
+    }
+    if out.len() == 0 {
+        let one: Vec<u32> = [v]
+        return one
+    }
+    out
+}
+
+fn db_err_in(mut ld: Loaded, code: u32, text: str) {
+    if ld.err_kind == 0 {
+        ld.err_kind = 2
+        ld.err_code = code
+        ld.err_text = text.clone()
+    }
+}
+
+fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<(u32, u32, u32, u32)> = []
+    let seen: Map<(u32, u32, u32), bool> = []
+    let gtest = is_side_path(ix, at(mut ld, ix, gsi).path.clone())
+    let name = at(mut ld, ix, gsi).fns[gfi.to_u64()].name.clone()
+    let gcls = at(mut ld, ix, gsi).fns[gfi.to_u64()].cls
+    let ggid = at(mut ld, ix, gsi).fns[gfi.to_u64()].gid
+    let gborrowed = at(mut ld, ix, gsi).fns[gfi.to_u64()].borrowed
+    let gparent = at(mut ld, ix, gsi).fns[gfi.to_u64()].parent
+    match ggid {
+        .Some(gid) => {
+            if !gborrowed && gparent != NONE && gid != 0 {
+                let cs: Vec<(i64, i64, i64)> = try {
+                    graph_callers(ix, gid)?
+                } catch {
+                    bloody.sqlite.DbError { code, text } => {
+                        db_err_in(mut ld, code, text.clone())
+                        let empty: Vec<(i64, i64, i64)> = []
+                        empty
+                    },
+                }
+                let lim: u64 = if cs.len() > 3000 { 100 } else { cs.len() }
+                for ci_row in 0..lim {
+                    let row = cs[ci_row]
+                    let src = row.0
+                    let line = row.1.to_u32()
+                    let nf_opt: Option<u32> = try {
+                        node_file_si(ix, mut ld, src)?
+                    } catch {
+                        bloody.sqlite.DbError { code, text } => {
+                            db_err_in(mut ld, code, text.clone())
+                            Option.None
+                        },
+                    }
+                    match nf_opt {
+                        .None => {}
+                        .Some(fsi2) => {
+                            if is_side_path(ix, ix.files[fsi2.to_u64()].path.clone()) && !gtest { continue }
+                            let fs = at(mut ld, ix, fsi2).bygid.get_cloned(src) ?? []
+                            let cands: Vec<(u32, u32)> = []
+                            for F in fs {
+                                need(mut ld, ix, fsi2)
+                                let nc = ld.ms[ld.slot[fsi2.to_u64()].to_u64()].fns[F.to_u64()].calls.len()
+                                for ci in 0..nc {
+                                    let n = ld.ms[ld.slot[fsi2.to_u64()].to_u64()].fns[F.to_u64()].calls[ci]
+                                    need(mut ld, ix, fsi2)
+                                    if tree_kind(ld.ms[ld.slot[fsi2.to_u64()].to_u64()].tree, n) == KIND_CALL
+                                        && ld.ms[ld.slot[fsi2.to_u64()].to_u64()].tree.nodes[n.to_u64()].line == line {
+                                        cands.push((F, n))
+                                    }
+                                }
+                            }
+                            let named: Vec<(u32, u32)> = []
+                            for c in cands {
+                                if tree_name(at(mut ld, ix, fsi2).tree, c.1) == name { named.push(c) }
+                            }
+                            let usev: Vec<(u32, u32)> = []
+                            if named.len() > 0 {
+                                for c in named { usev.push(c) }
+                            } else if cands.len() > 1 {
+                                for c in cands {
+                                    let (found, _) = refs_v(mut st, ix, mut ld, tails, fsi2, c.0, c.1, gsi, gfi)
+                                    if found { usev.push(c) }
+                                }
+                            } else if cands.len() == 1 {
+                                usev.push(cands[0])
+                            }
+                            for (F, n) in usev {
+                                let sk = (fsi2, F, n)
+                                if seen.contains(sk.clone()) { continue }
+                                let (found, inst) = refs_v(mut st, ix, mut ld, tails, fsi2, F, n, gsi, gfi)
+                                if !found {
+                                    let kids = tree_kids(at(mut ld, ix, fsi2).tree, n)
+                                    if kids.len() > 0 && kids[0] != NO_KID {
+                                        let cv = callee(mut st, ix, mut ld, tails, n, fsi2, F, 0)
+                                        let ck = val_kind(st.vs, cv)
+                                        if ck == K_LIB || ck == K_METH { continue }
+                                    }
+                                }
+                                seen.insert(sk, true)
+                                out.push((fsi2, F, n, if found { inst } else { NO_KID }))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        .None => {}
+    }
+    let files: Vec<u32> = [gsi]
+    let glang = at(mut ld, ix, gsi).lang.clone()
+    if glang == "typescript" || glang == "python" {
+        for f2 in ix.rev.get_cloned(gsi) ?? [] {
+            if !files.contains(f2) { files.push(f2) }
+        }
+        let snap = files.clone()
+        for f2 in snap {
+            if f2 != gsi && at(mut ld, ix, f2).exports.len() > 0 {
+                for f3 in ix.rev.get_cloned(f2) ?? [] {
+                    if !files.contains(f3) { files.push(f3) }
+                }
+            }
+        }
+    }
+    for fid in files {
+        if is_side_path(ix, ix.files[fid.to_u64()].path.clone()) && !gtest { continue }
+        if name != "" && gcls == NONE && fid != gsi && !ix_has_callname(ix, fid, name.clone())
+            && ix.imports[fid.to_u64()].len() == 0 {
+            continue
+        }
+        let nf = at(mut ld, ix, fid).fns.len()
+        for F in 0..nf {
+            let fu = F.to_u32()
+            need(mut ld, ix, fid)
+            let calls = ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[F].calls.clone()
+            for n in calls {
+                need(mut ld, ix, fid)
+                if tree_kind(ld.ms[ld.slot[fid.to_u64()].to_u64()].tree, n) != KIND_CALL { continue }
+                let sk = (fid, fu, n)
+                if seen.contains(sk.clone()) { continue }
+                let nn = tree_name(at(mut ld, ix, fid).tree, n)
+                if name != "" && nn != name && !at(mut ld, ix, fid).imports.contains(nn) { continue }
+                let (found, inst) = refs_v(mut st, ix, mut ld, tails, fid, fu, n, gsi, gfi)
+                if found {
+                    seen.insert(sk, true)
+                    out.push((fid, fu, n, inst))
+                }
+            }
+        }
+    }
+    out
+}

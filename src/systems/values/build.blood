@@ -1,0 +1,517 @@
+namespace grafel.values
+
+pub fn build_model(ix: Index, si: u32) -> FileModel
+    needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
+    let src = ix.files[si.to_u64()]
+    let tree = match src.place {
+        .Some(p) => read_tree(ix, p)?,
+        .None => empty_tree(),
+    }
+    let m = FileModel {
+        fid: src.fid,
+        path: src.path.clone(),
+        lang: src.lang.clone(),
+        tree: tree,
+        loops: ix.file_loops[si.to_u64()].clone(),
+        fns: [],
+        classes: [],
+        class_at: [],
+        imports: [],
+        exports: [],
+        bygid: [],
+        assigns: [],
+        loop_facts: ix.scoped_loops[si.to_u64()].clone(),
+        has_offer: false,
+    }
+    for im in 0..ix.imports[si.to_u64()].len() {
+        let (a, b, c) = ix_import_at(ix, si, im)
+        if m.lang == "java" {
+            m.imports.insert(last_part(a.clone(), "."), (a, "*".clone()))
+        } else if m.lang == "go" {
+            let key = if a != "" { a.clone() } else { last_part(without_vn(b.clone()), "/") }
+            m.imports.insert(key, (b, "*".clone()))
+        } else {
+            let value = if c != "" { c } else { "*".clone() }
+            m.imports.insert(a, (b, value))
+        }
+    }
+    for e in 0..ix.exports[si.to_u64()].len() {
+        let (a, b, c) = ix_export_at(ix, si, e)
+        m.exports.insert(a, (b, c))
+    }
+    m.has_offer = model_has_offer(m, ix.offers)
+    build_tree_model(mut m)
+    // Only the saved TypeScript trees lack the types; the others have them already.
+    if m.lang == "typescript" {
+        apply_fact_types(mut m, ix.scoped_fields[si.to_u64()], ix.scoped_vars[si.to_u64()])
+    }
+    m.fns[0].gid = src.node
+    let graph = graph_funcs(ix.db, src.node)?
+    associate(mut m, graph, ix.offers)
+    m
+}
+
+fn new_fn(mut m: FileModel, node: u32, parent: u32, name: str, cls: u32) -> u32 {
+    let idx = m.fns.len().to_u32()
+    let line: u32 = if node == NO_KID { 0 } else { m.tree.nodes[node.to_u64()].line }
+    m.fns.push(Fn {
+        node: node,
+        parent: parent,
+        name: name.clone(),
+        cls: cls,
+        params: [],
+        locals: [],
+        calls: [],
+        returns: [],
+        returns_multi: [],
+        gid: .None,
+        writes_type: [],
+        writes_set: [],
+        line: line,
+        borrowed: false,
+        recv: "",
+        annots: [],
+    })
+    idx
+}
+
+fn put_assign(mut m: FileModel, prefix: str, name: str, node: u32, scope: u32) {
+    m.assigns.push((prefix.clone(), name.clone(), node, scope))
+}
+
+fn put_local(mut m: FileModel, fi: u32, name: str, def: LocalDef) {
+    if m.fns[fi.to_u64()].locals.contains(name) {
+        let _ = m.fns[fi.to_u64()].locals.modify(name.clone(), { v => v.push(def.clone()) })
+    } else {
+        let one: Vec<LocalDef> = [def.clone()]
+        m.fns[fi.to_u64()].locals.insert(name.clone(), one)
+    }
+}
+
+fn put_wset(mut m: FileModel, fi: u32, name: str, def: WSet) {
+    if m.fns[fi.to_u64()].writes_set.contains(name) {
+        let _ = m.fns[fi.to_u64()].writes_set.modify(name.clone(), { v => v.push(def.clone()) })
+    } else {
+        let one: Vec<WSet> = [def.clone()]
+        m.fns[fi.to_u64()].writes_set.insert(name.clone(), one)
+    }
+}
+
+fn put_class_field(mut m: FileModel, ci: u32, name: str, def: FieldDef) {
+    if m.classes[ci.to_u64()].fields.contains(name) {
+        let _ = m.classes[ci.to_u64()].fields.modify(name.clone(), { v => v.push(def.clone()) })
+    } else {
+        let one: Vec<FieldDef> = [def.clone()]
+        m.classes[ci.to_u64()].fields.insert(name.clone(), one)
+    }
+}
+
+fn put_class_type(mut m: FileModel, ci: u32, name: str, ty: str) {
+    m.classes[ci.to_u64()].types.insert(name.clone(), ty.clone())
+}
+
+fn put_method(mut m: FileModel, ci: u32, name: str, fi: u32, force: bool) {
+    if force || !m.classes[ci.to_u64()].methods.contains(name) {
+        m.classes[ci.to_u64()].methods.insert(name.clone(), fi)
+    }
+}
+
+fn fn_has_param(f: Fn, name: str) -> bool {
+    for p in f.params {
+        if p.name == name { return true }
+    }
+    false
+}
+
+fn func(mut m: FileModel, node: u32, parent: u32, name: str, cls: u32) -> u32 {
+    let nname = tree_name(m.tree, node)
+    let fname = if name != "" { name } else { nname }
+    let fi = new_fn(mut m, node, parent, fname, cls)
+    let xv: i64 = 0 - m.fns.len().to_i64()
+    m.tree.nodes[node.to_u64()].x = xv.to_i32()
+    let i: u32 = 0
+    let kids = tree_kids(m.tree, node)
+    for c in kids {
+        if c == NO_KID { continue }
+        let ck = tree_kind(m.tree, c)
+        if ck == KIND_PARAM {
+            let cname = tree_name(m.tree, c)
+            let caux = tree_aux(m.tree, c)
+            let naux = tree_aux(m.tree, node)
+            if m.lang == "python" && i == 0 && (cname == "self" || cname == "cls") && cls != NONE { continue }
+            if m.lang == "go" && naux != "" && i == 0 && m.fns[fi.to_u64()].params.len() == 0 && caux == naux {
+                m.fns[fi.to_u64()].recv = cname
+                continue
+            }
+            let dflt: u32 = NO_KID
+            let stored = false
+            let annots: Vec<u32> = []
+            let ckids = tree_kids(m.tree, c)
+            for q in ckids {
+                if q == NO_KID { continue }
+                let qk = tree_kind(m.tree, q)
+                if qk == KIND_OTHER && tree_aux(m.tree, q) == "stored" {
+                    stored = true
+                } else if qk != KIND_ANNOT {
+                    dflt = q
+                }
+                if qk == KIND_ANNOT { annots.push(q) }
+            }
+            m.fns[fi.to_u64()].params.push(Param { name: cname.clone(), dflt: dflt, ty: caux.clone(), annots: annots })
+            if cls != NONE && stored {
+                put_class_field(mut m, cls, cname.clone(), FieldDef { is_param: true, param: i, node: NO_KID, scope: fi })
+                put_class_type(mut m, cls, cname, caux)
+            }
+            i += 1
+        } else if ck == KIND_ANNOT {
+            m.fns[fi.to_u64()].annots.push(c)
+        } else {
+            walk(mut m, c, fi, "", NONE)
+        }
+    }
+    fi
+}
+
+fn klass(mut m: FileModel, node: u32, scope: u32, name: str) -> u32 {
+    let nname = tree_name(m.tree, node)
+    let cname = if name != "" { name } else { nname }
+    let ci = m.classes.len().to_u32()
+    m.classes.push(Cls { name: cname.clone(), node: node, fields: [], types: [], methods: [], ctor: NONE, annot: [], record: tree_aux(m.tree, node) == "record" })
+    m.class_at.insert(cname.clone(), ci)
+    let kids = tree_kids(m.tree, node)
+    for c in kids {
+        if c == NO_KID { continue }
+        let ck = tree_kind(m.tree, c)
+        if ck == KIND_ANNOT {
+            let an = tree_name(m.tree, c)
+            let one: Vec<u32> = [c]
+            m.classes[ci.to_u64()].annot.insert(an, one)
+        } else if ck == KIND_FIELD {
+            let ckids = tree_kids(m.tree, c)
+            let v: Vec<u32> = []
+            let an: Vec<u32> = []
+            for q in ckids {
+                if q == NO_KID { continue }
+                let qk = tree_kind(m.tree, q)
+                if qk == KIND_ANNOT || (qk == KIND_TEXT && tree_aux(m.tree, q) == "tag") { an.push(q) } else { v.push(q) }
+            }
+            let fname = tree_name(m.tree, c)
+            let faux = tree_aux(m.tree, c)
+            put_class_type(mut m, ci, fname.clone(), faux)
+            if an.len() > 0 { m.classes[ci.to_u64()].annot.insert(".$fname", an) }
+            if v.len() > 0 {
+                let first = v[0]
+                if tree_kind(m.tree, first) == KIND_FUNCTION {
+                    let mi = func(mut m, first, scope, fname.clone(), ci)
+                    put_method(mut m, ci, fname, mi, true)
+                } else {
+                    put_class_field(mut m, ci, fname, FieldDef { is_param: false, param: 0, node: first, scope: scope })
+                    walk(mut m, first, scope, "", ci)
+                }
+            } else if m.lang != "python" {
+                put_class_field(mut m, ci, fname, FieldDef { is_param: false, param: 0, node: NO_KID, scope: scope })
+            } else if m.lang == "python" {
+            }
+        } else if ck == KIND_FUNCTION {
+            let fname = tree_name(m.tree, c)
+            let mi = func(mut m, c, scope, fname.clone(), ci)
+            put_method(mut m, ci, fname.clone(), mi, false)
+            if fname == "constructor" || fname == "__init__" || fname == m.classes[ci.to_u64()].name {
+                m.classes[ci.to_u64()].ctor = mi
+            }
+        } else {
+            walk(mut m, c, scope, "", ci)
+        }
+    }
+    ci
+}
+
+/// The variable of the loop that starts on this line, for a tree that has none. Two names on one line, as a pair
+/// taken apart, give none.
+fn loop_var(m: FileModel, line: u32) -> str {
+    let found = ""
+    for l in m.loop_facts {
+        if l.line != line || l.name == found { continue }
+        if found != "" { return "" }
+        found = l.name.clone()
+    }
+    found
+}
+
+fn loop_node_parts(m: FileModel, n: u32) -> Option<(u32, u32, str)> {
+    if tree_aux(m.tree, n) != "" { return .None }
+    let kids = tree_kids(m.tree, n)
+    if kids.len() == 3 && kids[0] != NO_KID && kids[1] != NO_KID && kids[2] != NO_KID {
+        let vk = tree_kind(m.tree, kids[0])
+        let lk = tree_kind(m.tree, kids[1])
+        let iterable = lk == KIND_LIST || lk == KIND_NAME || lk == KIND_CALL || lk == KIND_INDEX || lk == KIND_MEMBER
+        if (vk == KIND_VAR || vk == KIND_NAME) && iterable {
+            return .Some((kids[1], kids[2], tree_name(m.tree, kids[0])))
+        }
+    }
+    if kids.len() == 2 && kids[0] != NO_KID && kids[1] != NO_KID {
+        let fk = tree_kind(m.tree, kids[0])
+        let bk = tree_kind(m.tree, kids[1])
+        let iterable = fk == KIND_LIST || fk == KIND_NAME || fk == KIND_INDEX || fk == KIND_MEMBER
+        let bad = bk == KIND_NAME || bk == KIND_TEXT || bk == KIND_MEMBER || bk == KIND_PAIR
+            || bk == KIND_KW || bk == KIND_OBJECT || bk == KIND_NEW || bk == KIND_INDEX || bk == KIND_SPREAD
+        if iterable && !bad { return .Some((kids[0], kids[1], "")) }
+    }
+    .None
+}
+
+fn starts_loop(m: FileModel, n: u32) -> bool {
+    let line = m.tree.nodes[n.to_u64()].line
+    for span in m.loops { if span.0 == line { return true } }
+    false
+}
+
+fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
+    if n == NO_KID { return }
+    let k = tree_kind(m.tree, n)
+    // What is a loop, the grammar says (B rows); the tree only shows which of its parts is the list and the body.
+    if k == KIND_OTHER && starts_loop(m, n) {
+        match loop_node_parts(m, n) {
+            .Some(parts) => {
+                let mut_nm = parts.2.clone()
+                if mut_nm == "" { mut_nm = loop_var(m, m.tree.nodes[n.to_u64()].line) }
+                if mut_nm != "" {
+                    put_local(mut m, f, mut_nm, LocalDef { node: parts.0, path: [], scope: f, body: parts.1 })
+                }
+            },
+            .None => {}
+        }
+    }
+    if k == KIND_FUNCTION {
+        let nname = tree_name(m.tree, n)
+        let name = if holder != "" { holder.clone() } else { nname.clone() }
+        let _ = func(mut m, n, f, name.clone(), cls)
+        if nname != "" || holder != "" {
+            put_local(mut m, f, name, LocalDef { node: n, path: [], scope: f, body: NO_KID })
+        }
+        return
+    }
+    if k == KIND_CLASS {
+        let _ = klass(mut m, n, f, holder)
+        return
+    }
+    if k == KIND_OBJECT {
+        for c in tree_kids(m.tree, n) {
+            if c == NO_KID { continue }
+            if tree_kind(m.tree, c) == KIND_FUNCTION {
+                let cname = tree_name(m.tree, c)
+                let _ = func(mut m, c, f, cname, cls)
+            } else {
+                walk(mut m, c, f, "", cls)
+            }
+        }
+        return
+    }
+    if k == KIND_VAR {
+        let vkids = tree_kids(m.tree, n)
+        let v: u32 = if vkids.len() > 0 { vkids[0] } else { NO_KID }
+        let nname = tree_name(m.tree, n)
+        if nname.starts_with("{") || nname.starts_with("[") {
+            let pats = pattern_names(nname.clone())
+            for pat in move pats {
+                let (nm, path, pat_dflt) = pat
+                put_local(mut m, f, nm, LocalDef { node: v, path: path, scope: f, body: NO_KID })
+            }
+        } else if m.lang == "go" && m.fns[f.to_u64()].parent == NONE && v == NO_KID {
+            put_local(mut m, f, nname.clone(), LocalDef { node: v, path: [], scope: f, body: NO_KID })
+        } else {
+            put_local(mut m, f, nname.clone(), LocalDef { node: v, path: [], scope: f, body: NO_KID })
+        }
+        if m.fns[f.to_u64()].parent == NONE && v != NO_KID && !nname.starts_with("{") && !nname.starts_with("[") {
+            put_assign(mut m, "", nname.clone(), v, f)
+        }
+        let naux = tree_aux(m.tree, n)
+        if naux != "" && !m.fns[f.to_u64()].writes_type.contains(nname) {
+            m.fns[f.to_u64()].writes_type.insert(nname.clone(), naux.clone())
+        }
+        if v != NO_KID {
+            let vk = tree_kind(m.tree, v)
+            if vk == KIND_FUNCTION {
+                let _ = func(mut m, v, f, nname, cls)
+                return
+            }
+            if vk == KIND_CLASS {
+                let _ = klass(mut m, v, f, nname)
+                return
+            }
+            if vk == KIND_CALL && m.fns[f.to_u64()].parent == NONE {
+                let vkids2 = tree_kids(m.tree, v)
+                let first_fn: u32 = NO_KID
+                let i: u64 = 1
+                while i < vkids2.len() {
+                    let c = vkids2[i]
+                    if c != NO_KID && tree_kind(m.tree, c) == KIND_FUNCTION {
+                        first_fn = c
+                        break
+                    }
+                    i += 1
+                }
+                if first_fn != NO_KID && tree_name(m.tree, first_fn) == "" {
+                    tree_set_name(mut m.tree, first_fn, nname.clone())
+                }
+            }
+            walk(mut m, v, f, nname, cls)
+        }
+        return
+    }
+    if k == KIND_PAIR {
+        let kids = tree_kids(m.tree, n)
+        if kids.len() > 0 {
+            let v = kids[0]
+            if v != NO_KID && tree_kind(m.tree, v) == KIND_FUNCTION {
+                let pname = tree_name(m.tree, n)
+                let _ = func(mut m, v, f, pname, cls)
+                return
+            }
+        }
+    }
+    if k == KIND_ASSIGN {
+        let kids = tree_kids(m.tree, n)
+        if kids.len() == 2 {
+            let l = kids[0]
+            let r = kids[1]
+            if l != NO_KID && tree_kind(m.tree, l) == KIND_NAME {
+                let lname = tree_name(m.tree, l)
+                let a = f
+                let target: u32 = NONE
+                loop {
+                    if m.fns[a.to_u64()].locals.contains(lname) || fn_has_param(m.fns[a.to_u64()], lname) {
+                        target = a
+                        break
+                    }
+                    if m.fns[a.to_u64()].parent == NONE { break }
+                    a = m.fns[a.to_u64()].parent
+                }
+                if target != NONE {
+                    put_local(mut m, target, lname.clone(), LocalDef { node: r, path: [], scope: f, body: NO_KID })
+                } else {
+                    put_local(mut m, f, lname.clone(), LocalDef { node: r, path: [], scope: f, body: NO_KID })
+                }
+                if target == 0 || (target == NONE && f == 0) {
+                    put_assign(mut m, "", lname, r, f)
+                }
+            } else if l != NO_KID && tree_kind(m.tree, l) == KIND_MEMBER {
+                let lkids = tree_kids(m.tree, l)
+                if lkids.len() > 0 && lkids[0] != NO_KID && tree_kind(m.tree, lkids[0]) == KIND_NAME {
+                    let obj = tree_name(m.tree, lkids[0])
+                    let lname = tree_name(m.tree, l)
+                    let fcls = m.fns[f.to_u64()].cls
+                    if (obj == "this" || obj == "self") && fcls != NONE {
+                        put_class_field(mut m, fcls, lname, FieldDef { is_param: false, param: 0, node: r, scope: f })
+                    } else if obj == "module" && lname == "exports" {
+                        put_assign(mut m, "module".clone(), "exports".clone(), r, f)
+                    } else if obj == "module" || obj == "exports" {
+                    } else {
+                        put_assign(mut m, obj.clone(), lname.clone(), r, f)
+                        let a = f
+                        loop {
+                            if m.fns[a.to_u64()].locals.contains(obj) {
+                                put_wset(mut m, a, obj.clone(), WSet { field: lname, value: r, scope: f })
+                                break
+                            }
+                            if m.fns[a.to_u64()].parent == NONE { break }
+                            a = m.fns[a.to_u64()].parent
+                        }
+                    }
+                }
+            }
+            if r != NO_KID && tree_kind(m.tree, r) == KIND_FUNCTION {
+                let nm = if l != NO_KID { tree_name(m.tree, l) } else { "" }
+                let _ = func(mut m, r, f, nm, cls)
+                return
+            }
+            walk(mut m, l, f, "", cls)
+            walk(mut m, r, f, "", cls)
+            return
+        }
+    }
+    if k == KIND_RETURN {
+        let kids = tree_kids(m.tree, n)
+        if kids.len() == 1 {
+            m.fns[f.to_u64()].returns.push(kids[0])
+        } else if kids.len() > 1 {
+            let one: Vec<u32> = []
+            for c in kids {
+                if c != NO_KID { one.push(c) }
+            }
+            m.fns[f.to_u64()].returns_multi.push(one)
+        }
+    }
+    if k == KIND_CALL || k == KIND_NEW {
+        m.fns[f.to_u64()].calls.push(n)
+    }
+    let child_holder = if k == KIND_EITHER || k == KIND_OTHER || k == KIND_OBJECT { holder.clone() } else { "" }
+    for c in tree_kids(m.tree, n) {
+        if c != NO_KID { walk(mut m, c, f, child_holder.clone(), cls) }
+    }
+}
+
+fn build_tree_model(mut m: FileModel) {
+    let top = new_fn(mut m, NO_KID, NONE, "", NONE)
+    let kids = tree_kids(m.tree, 0)
+    for c in kids {
+        if c != NO_KID { walk(mut m, c, top, "", NONE) }
+    }
+}
+
+fn read_tree(ix: Index, p: RowPlace) -> Tree needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let fd = std.sys.Fs.open(ix.facts[p.map.to_u64()].clone(), .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let a = std.bytes.Bytes.with_capacity(p.names_len)
+    let an = std.sys.Fs.read_at(fd, p.names, p.names_len, mut a)?
+    if an != p.names_len { fail grafel.wire.Corrupt { at: p.names } }
+    let b = std.bytes.Bytes.with_capacity(p.len)
+    let bn = std.sys.Fs.read_at(fd, p.at, p.len, mut b)?
+    if bn != p.len { fail grafel.wire.Corrupt { at: p.at } }
+    decode_tree(a.view_of(), b.view_of())?
+}
+
+fn fact_fn_index(fns: Vec<Fn>, at: Map<u32, Vec<u32>>, line: u32, fname: str) -> u32 {
+    if at.contains(line) {
+        let here = at.get_cloned(line) ?? []
+        for i in here {
+            let nm = fns[i.to_u64()].name.clone()
+            if nm == fname || fname.ends_with(".${nm}") || nm.ends_with(".${fname}") { return i }
+        }
+        return here[0]
+    }
+    if fname == "" { return NONE }
+    for i in 1..fns.len() {
+        let nm = fns[i].name.clone()
+        if nm == fname || fname.ends_with(".${nm}") { return i.to_u32() }
+    }
+    NONE
+}
+
+fn apply_fact_types(mut m: FileModel, fields: Vec<FieldFact>, vars: Vec<FnFact>) {
+    for e in fields {
+        if e.owner == "" {
+            if m.fns.len() > 0 { m.fns[0].writes_type.insert(e.name.clone(), e.ty.clone()) }
+        } else {
+            let ci = m.class_at.get_cloned(e.owner.clone()) ?? NONE
+            if ci != NONE {
+                m.classes[ci.to_u64()].types.insert(e.name.clone(), e.ty.clone())
+            }
+        }
+    }
+    if vars.len() == 0 { return }
+    let at: Map<u32, Vec<u32>> = []
+    for i in 0..m.fns.len() { at.push_entry(m.fns[i].line, i.to_u32()) }
+    for e in vars {
+        let fi = fact_fn_index(m.fns, at, e.line, e.fname.clone())
+        if fi == NONE { continue }
+        let plen = m.fns[fi.to_u64()].params.len()
+        for i in 0..plen {
+            if m.fns[fi.to_u64()].params[i].name == e.name {
+                m.fns[fi.to_u64()].params[i].ty = e.ty.clone()
+            }
+        }
+        m.fns[fi.to_u64()].writes_type.insert(e.name.clone(), e.ty.clone())
+    }
+}

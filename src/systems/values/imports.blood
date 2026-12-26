@@ -1,0 +1,241 @@
+namespace grafel.values
+
+pub fn imports_match(m: FileModel, text: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for k in m.imports.keys_view() {
+        let (modn, imp) = m.imports.get_cloned(k) ?? ("", "")
+        if modn.contains(text) || imp.contains(text) { return true }
+    }
+    false
+}
+
+fn gopkg(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, name: str, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let folder = folder_of(ld.ms[ld.slot[fsi.to_u64()].to_u64()].path.clone())
+    let self_fid = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fid
+    match ix.go_dirs.get_view(folder) {
+        .Some(list) => {
+            for i in 0..list.len() {
+                let s2 = list[i]
+                need(mut ld, ix, s2)
+                let sfid = ld.ms[ld.slot[s2.to_u64()].to_u64()].fid
+                if sfid == self_fid { continue }
+                if !graph_node_named(ix, mut ld, sfid, name.clone()) { continue }
+                need(mut ld, ix, s2)
+                let has_loc = ld.ms[ld.slot[s2.to_u64()].to_u64()].fns[0].locals.contains(name.clone())
+                if !has_loc { continue }
+                let v = lookup(mut st, ix, mut ld, tails, name.clone(), s2, 0, d + 1, NO_KID)
+                return .Some(v)
+            }
+        },
+        .None => {}
+    }
+    .None
+}
+
+pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, mod: str, imp: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
+    if http_module(mod) is .Some(v) {
+        let path: Vec<str> = if imp == "*" || imp == "default" { [] } else { [imp.clone()] }
+        return lib(mut st.vs, v, path.view_of())
+    }
+    let lang = at(mut ld, ix, fsi).lang.clone()
+    if lang == "go" {
+        if go_folder_of(ix, mod.clone()) is .Some(folder) {
+            if ix.go_dirs.get_view(folder) is .Some(list) {
+                if imp != "*" && imp != "" {
+                }
+                if list.len() == 1 { return module(mut st.vs, list[0]) }
+                for i in 0..list.len() {
+                    let fid = list[i]
+                    need(mut ld, ix, fid)
+                    if ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[0].locals.contains(imp.clone()) { return module(mut st.vs, fid) }
+                }
+                if list.len() > 0 { return module(mut st.vs, list[0]) }
+            }
+        }
+        return ext(mut st.vs, mod)
+    }
+    if lang == "java" {
+        let cname = java_tail(mod.clone())
+        let target = mod.replace(".", "/")
+        let last = last_part(target.clone(), "/")
+        match ix.java_files.get_view(last) {
+            .Some(list) => {
+                for i in 0..list.len() {
+                    let si = list[i]
+                    let stem = java_stem(ix.files[si.to_u64()].path.clone())
+                    if stem == target || stem.ends_with("/$target") {
+                        return cls(mut st.vs, si, cname)
+                    }
+                }
+            },
+            .None => {}
+        }
+        return ext(mut st.vs, mod)
+    }
+    let fid: Option<u32> = fv_resolve(ix, fsi, mod.clone(), tails)
+    if fid is .None && lang == "python" && imp != "*" {
+        fid = fv_resolve(ix, fsi, "$mod.$imp", tails)
+        if fid is .Some(f) { return module(mut st.vs, f) }
+    }
+    match fid {
+        .None => {
+            if imp == "*" || imp == "default" { ext(mut st.vs, mod) }
+            else { ext(mut st.vs, "$mod.$imp") }
+        }
+        .Some(f) => {
+            if imp == "*" || (lang == "python" && imp == mod) { return module(mut st.vs, f) }
+            export_val(mut st, ix, mut ld, tails, f, imp, d + 1)
+        }
+    }
+}
+
+pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fid: u32, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
+    let local = name.clone()
+    need(mut ld, ix, fid)
+    let has_exp = ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.contains(name)
+    let exp = ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.get_cloned(name) ?? ("", "")
+    if has_exp {
+        let b = exp.0
+        let c = exp.1
+        if b != "" {
+            match fv_resolve(ix, fid, b.clone(), tails) {
+                .Some(t) => {
+                    let cname = if c != "" { c } else { name.clone() }
+                    return export_val(mut st, ix, mut ld, tails, t, cname, d + 1)
+                }
+                .None => return ext(mut st.vs, b),
+            }
+        }
+        local = if c != "" { c } else { name.clone() }
+    }
+    need(mut ld, ix, fid)
+    let has_local = ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[0].locals.contains(local.clone())
+        || ld.ms[ld.slot[fid.to_u64()].to_u64()].imports.contains(local.clone())
+        || ld.ms[ld.slot[fid.to_u64()].to_u64()].class_at.contains(local.clone())
+    if has_local {
+        return lookup(mut st, ix, mut ld, tails, local, fid, 0, d + 1, NO_KID)
+    }
+    need(mut ld, ix, fid)
+    let nf = ld.ms[ld.slot[fid.to_u64()].to_u64()].fns.len()
+    for fi in 1..nf {
+        if ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[fi].name == local
+            && ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[fi].parent == 0 {
+            return fnv(mut st.vs, fid, fi.to_u32())
+        }
+    }
+    let keys: Vec<str> = []
+    for k in ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.keys_view() { keys.push(k.clone()) }
+    for a in keys {
+        if a == "*" {
+            need(mut ld, ix, fid)
+            let (b, _) = ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.get_cloned("*") ?? ("", "")
+            match fv_resolve(ix, fid, b, tails) {
+                .Some(t) => {
+                    let r = export_val(mut st, ix, mut ld, tails, t, name.clone(), d + 1)
+                    if val_kind(st.vs, r) != K_U { return r }
+                }
+                .None => {}
+            }
+        }
+    }
+    need(mut ld, ix, fid)
+    let flang = ld.ms[ld.slot[fid.to_u64()].to_u64()].lang.clone()
+    if flang == "python" {
+        if fv_resolve(ix, fid, ".$name", tails) is .Some(t) { return module(mut st.vs, t) }
+    }
+    if name == "default" || name == "*" {
+        need(mut ld, ix, fid)
+        let na = ld.ms[ld.slot[fid.to_u64()].to_u64()].assigns.len()
+        for j in 0..na {
+            let a = ld.ms[ld.slot[fid.to_u64()].to_u64()].assigns[j].clone()
+            if a.0 == "module" && a.1 == "exports" {
+                return ev(mut st, ix, mut ld, tails, a.2, fid, a.3, d + 1)
+            }
+        }
+    }
+    u(mut st.vs, "export not found")
+}
+
+fn go_folder_of(ix: Index, spec: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    for mod in ix.go_mods.keys_view() {
+        let folder = ix.go_mods.get_cloned(mod.clone()) ?? ""
+        if spec == mod { return .Some(folder) }
+        if spec.starts_with("${mod}/") {
+            let rest = spec[mod.len() + 1..spec.len()].clone()
+            return .Some(if folder == "" { rest } else { "$folder/$rest" })
+        }
+    }
+    .None
+}
+
+fn ensure_importers(mut st: Eval, ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if st.go_importers_done { return }
+    st.go_importers_done = true
+    let fid: u64 = 0
+    while fid < ix.files.len() {
+        if ix.files[fid].lang != "go" { fid += 1; continue }
+        let f = fid.to_u32()
+        for im in 0..ix.imports[fid].len() {
+            let item = ix_import_at(ix, f, im)
+            if item.1 == "" { continue }
+            match go_folder_of(ix, item.1.clone()) {
+                .Some(folder) => {
+                    let alias = if item.0 != "" { item.0.clone() } else {
+                        let parts = item.1.split("/")
+                        parts[parts.len() - 1].clone()
+                    }
+                    if st.go_importers.contains(folder.clone()) {
+                        let _ = st.go_importers.modify(folder, { l => l.push((f, alias.clone())) })
+                    } else {
+                        let one: Vec<(u32, str)> = [(f, alias)]
+                        st.go_importers.insert(folder, one)
+                    }
+                },
+                .None => {}
+            }
+        }
+        fid += 1
+    }
+}
+
+fn http_module(mod: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if mod == "axios" { return .Some("axios") }
+    if mod == "requests" { return .Some("requests") }
+    if mod == "httpx" { return .Some("requests") }
+    if mod == "net/http" { return .Some("gohttp") }
+    if mod == "node-fetch" { return .Some("fetch") }
+    if mod == "isomorphic-fetch" { return .Some("fetch") }
+    if mod == "cross-fetch" { return .Some("fetch") }
+    .None
+}
+
+fn java_tail(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let at: u64 = 0
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '.' { at = i + 1; break }
+    }
+    path[at..path.len()].clone()
+}
+
+fn java_stem(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let slash: u64 = 0
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { slash = i + 1; break }
+    }
+    let dot: u64 = path.len()
+    let j = path.len()
+    while j > slash {
+        j -= 1
+        if path.byte(j) == '.' { dot = j; break }
+    }
+    path[0..dot].clone()
+}
