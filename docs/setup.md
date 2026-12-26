@@ -63,5 +63,7 @@ or queue sets in motion, or where a named entity is defined. Use `grafel find NA
 `grafel callers NAME`, `grafel callees NAME`, `grafel flow NAME`, `grafel impact NAME`,
 `grafel search WORDS`, `grafel show NAME` or the MCP tools. Use `grafel show NAME` instead of
 opening files before you say what a function does or under which condition. Use grep for exact
-text, literals, comments and configuration that the graph does not hold. If grafel says the index is not ready, run
+text, literals, comments and configuration that the graph does not hold. `search` takes `--limit`
+(default 10, highest 50). An unknown name answers with its nearest matches and an unknown argument
+is ignored with a note on the last line, so a script continues. If grafel says the index is not ready, run
 `grafel check` and follow its `next:` line.

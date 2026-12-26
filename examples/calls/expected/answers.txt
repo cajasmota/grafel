@@ -235,3 +235,11 @@ called by none
 3    return 1;
 4  }
 uses: none
+$ find no-such-main --kind x
+no entity named no-such-main; nearest:
+main  function  go/cmd/a/main.go:45
+main  function  go/cmd/b/main.go:17
+main  function  py/handler.py:13
+Bus  type  go/cmd/a/main.go:20
+handle  function  go/cmd/b/main.go:12
+(find has no argument "kind"; it takes name, limit)

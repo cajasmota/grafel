@@ -410,7 +410,7 @@ priv fn sa_more_line(first_name: str, first_kind: u8, last_name: str, many: bool
 }
 
 /// `grafel search WORDS`: a few entities, what connects them, and one or two next questions.
-pub fn search_answer(dir: str, s: grafel.search.DbSearcher, query: str) -> grafel.answers.Text
+pub fn search_answer(dir: str, s: grafel.search.DbSearcher, query: str, max: u64) -> grafel.answers.Text
     needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
     let db = grafel.db.Db.open_read("$dir/graph.db")?
     defer db.close()?
@@ -424,7 +424,7 @@ pub fn search_answer(dir: str, s: grafel.search.DbSearcher, query: str) -> grafe
     let single = cand.len() == 1
     let selected: Vec<i64> = []
     for i in 0..cand.len() {
-        if selected.len() >= 30 { break }
+        if selected.len() >= max { break }
         selected.push(cand[i])
     }
     let limit: u64 = if single { 10 } else { 3 }

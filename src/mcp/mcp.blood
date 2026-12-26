@@ -19,7 +19,9 @@ priv fn schema(q: grafel.questions.Question) -> str {
         if a.number { out.push_str("integer") } else { out.push_str("string") }
         out.push_str("\",\"description\":")
         std.json.push_str_with(mut out, a.about, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
-        if a.name == "limit" { out.push_str(",\"minimum\":1,\"maximum\":200") }
+        if a.name == "limit" {
+            if q.name == "search" { out.push_str(",\"minimum\":1,\"maximum\":50") } else { out.push_str(",\"minimum\":1,\"maximum\":200") }
+        }
         if a.name == "lines" { out.push_str(",\"minimum\":1,\"maximum\":600") }
         out.push_str("}")
     }
@@ -176,6 +178,14 @@ priv fn send_at(dir: str, line: [u8], note: str, blocked: bool) -> bool needs { 
     }
 }
 
+/// Whether the question of `tool` has an argument called `key`.
+priv fn has_argument(tool: str, key: str) -> bool {
+    for q in grafel.questions.all() {
+        if q.name == tool { for a in q.args { if a.name == key { return true } } }
+    }
+    false
+}
+
 /// A question on a folder of graph.db. Its arguments come as a JSON object, and are handed to grafel.questions.ask.
 priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     let given: Map<str, str> = []
@@ -196,8 +206,10 @@ priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { s
                     } else if k == std.json.Kind.Bool {
                         let b = f.value.as_bool()?
                         given.insert(key, if b { "true" } else { "false" })
-                    } else {
+                    } else if has_argument(tool.clone(), key.clone()) {
                         return bloody.mcp.ToolOut { text: "the argument $key must be a string, a number or a boolean", bad: true }
+                    } else {
+                        given.insert(key, "".clone())
                     }
                 }
             }
@@ -207,7 +219,7 @@ priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { s
         std.Malformed { .. } => return bloody.mcp.ToolOut { text: "the arguments are not valid UTF-8", bad: true },
     }
     let t = grafel.questions.ask(dir, tool, given)
-    bloody.mcp.ToolOut { text: t.text, bad: t.bad }
+    bloody.mcp.ToolOut { text: t.text, bad: t.bad && !t.soft }
 }
 
 /// Whether a line holds nothing but spaces, tabs and carriage returns. Such a line is skipped.

@@ -286,7 +286,7 @@ priv fn flow_external_line(st: FlowState) -> str {
 
 /// `grafel flow NAME` from graph.db in `dir`: the first three trees named `name`, their external calls in one last line.
 pub fn flow_db(dir: str, name: str) -> grafel.answers.Text
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = find_name(db, name)?
@@ -294,7 +294,7 @@ pub fn flow_db(dir: str, name: str) -> grafel.answers.Text
     for e in found {
         if !e.field { ids.push(e.id) }
     }
-    if ids.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
+    if ids.len() == 0 { return grafel.db_read.missing(dir, name) }
     let st = flow_state()
     let out: Vec<str> = []
     let shown_n = if ids.len() < 3 { ids.len() } else { 3 }

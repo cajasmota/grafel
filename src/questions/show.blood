@@ -865,13 +865,13 @@ priv fn show_hashes(db: grafel.db.Db) -> Map<str, Vec<u8>> needs { grafel.db.DbF
 }
 
 pub fn show_answer(dir: str, raw: str, budget: u64) -> grafel.answers.Text
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let root = show_root(dir)
     let text = clean_name(raw.clone())
     let c = ShowCtx { dir: dir.clone(), root, budget, left: budget, lines: [], sources: Map.new(), hashes: show_hashes(db) }
-    if text == "" { return grafel.answers.Text { text: "no entity named $raw", bad: true } }
+    if text == "" { return grafel.db_read.missing(dir, raw) }
     let placed: Option<i64> = match parse_file_line(text.clone()) {
         .Some(p) => node_at_line(db, p.0, p.1)?,
         .None => .None,
@@ -896,7 +896,7 @@ pub fn show_answer(dir: str, raw: str, budget: u64) -> grafel.answers.Text
     if found.len() == 0 {
         for e in grafel.db_read.find(db, text.clone())? { found.push(e.clone()) }
     }
-    if found.len() == 0 { return grafel.answers.Text { text: "no entity named $text", bad: true } }
+    if found.len() == 0 { return grafel.db_read.missing(dir, text) }
     if found.len() > 1 {
         let _ = show_put(mut c, "${found.len()} entities named $text".clone())
         let i: u64 = 0

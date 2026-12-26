@@ -30,6 +30,78 @@ pub fn present(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } 
     std.sys.Fs.exists("$dir/graph.db")?
 }
 
+/// The last path part of a name, without a common source ending.
+priv fn near_stem(name: str) -> str {
+    let parts = name.split("/")
+    let base = parts[parts.len() - 1].clone()
+    for ext in [".java", ".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".cs", ".md", ".json", ".txt"] {
+        if base.ends_with(ext) && base.len() > ext.len() {
+            return base[0..base.len() - ext.len()].clone()
+        }
+    }
+    base
+}
+
+/// The things searched for an unknown name: its last part with and without a folder or ending, a dot suffix, then
+/// the whole name.
+priv fn near_queries(name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts = name.split("/")
+    let base = parts[parts.len() - 1].clone()
+    let stem = near_stem(name.clone())
+    if stem != name { out.push(stem.clone()) }
+    if base != name && base != stem { out.push(base.clone()) }
+    if stem == base && stem.contains(".") {
+        let dots = stem.split(".")
+        let last = dots[dots.len() - 1].clone()
+        if last != stem && last != "" { out.push(last) }
+    }
+    out.push(name.clone())
+    let seen: Map<str, bool> = []
+    let uniq: Vec<str> = []
+    for q in out {
+        if q != "" && !seen.contains(q.clone()) {
+            seen.insert(q.clone(), true)
+            uniq.push(q.clone())
+        }
+    }
+    uniq
+}
+
+/// The one answer for a name no entity has: its nearest search results, from the search tables of graph.db.
+pub fn missing(dir: str, name: str) -> grafel.answers.Text
+    needs { std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+    let lines: Vec<str> = []
+    let searched = try {
+        let s = grafel.search.DbSearcher.open(dir, .None)?
+        defer grafel.search.DbSearcher.close(move s)?
+        let seen: Map<str, bool> = []
+        for q in near_queries(name.clone()) {
+            if lines.len() >= 5 { break }
+            for l in grafel.search.DbSearcher.show(s, grafel.search.Mode.Words, q)? {
+                if lines.len() >= 5 { break }
+                if !seen.contains(l.clone()) {
+                    seen.insert(l.clone(), true)
+                    lines.push(l.clone())
+                }
+            }
+        }
+        true
+    } catch {
+        grafel.search.Bad { .. } => false,
+        grafel.db.DbError { .. } => false,
+        std.sys.IoError { .. } => false,
+    }
+    let head = "no entity named $name".clone()
+    if lines.len() == 0 {
+        let text = if searched { "$head, and nothing like it" } else { head.clone() }
+        return grafel.answers.Text { text, bad: true, soft: true }
+    }
+    let out: Vec<str> = ["$head; nearest:"]
+    for l in lines { out.push(l.clone()) }
+    grafel.answers.Text { text: std.text.join(out, "\n"), bad: true, soft: true }
+}
+
 /// Opens graph.db read only, after the damage check, in one read transaction.
 pub fn open(dir: str) -> grafel.db.Db needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
     grafel.dbgraph.question_check(dir)?
@@ -398,7 +470,7 @@ pub fn sorted(ents: Vec<Ent>) -> Vec<Ent> {
 }
 
 /// The answer to `question` for `name`, as grafel.answers writes it. The limit is checked as grafel.answers checks it.
-pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.answers.Text needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.answers.Text needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
     let n: u64 = match limit {
         .None => 20,
         .Some(v) => v,
@@ -409,7 +481,7 @@ pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.
     }
     let db = open(dir)?
     defer close(move db)?
-    answer_in(db, question, name, n)?
+    answer_in(dir, db, question, name, n)?
 }
 
 /// The source files that have syntax errors, by path: a file node with the fact `syntax = errors`.
@@ -441,7 +513,7 @@ priv fn add_notes(mut lines: Vec<str>, db: grafel.db.Db, files: Vec<str>) needs 
     if shown.len() > 3 { lines.push("note: ${shown.len() - 3} more files with syntax errors") }
 }
 
-priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.answers.Text needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn answer_in(dir: str, db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.answers.Text needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError } {
     let found = find(db, name)?
     if found.len() == 0 && question != "callees" && library_present(db, name)? {
         let users = library_users(db, name)?
@@ -462,7 +534,7 @@ priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.
         add_notes(mut lines, db, files)?
         return grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
     }
-    if found.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
+    if found.len() == 0 { return missing(dir, name) }
     if question == "find" {
         let total = found.len()
         let shown_n = if total < n { total } else { n }

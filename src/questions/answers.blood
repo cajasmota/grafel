@@ -3,7 +3,9 @@
 namespace grafel.answers
 
 /// An answer: its text, and whether it is an error (no such name, a bad limit, a damaged graph).
-pub struct Text { text: str, bad: bool }
+/// `soft` is a useful answer that the command line still counts as an error, so its exit code stays; MCP returns it
+/// as an answer, not an error.
+pub struct Text { text: str, bad: bool, soft: bool = false }
 
 // ---- the analysis questions: communities, community, important, flows. ----
 

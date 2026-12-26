@@ -41,7 +41,10 @@ pub fn all() -> Vec<Question> {
     out.push(Question {
         name: "search",
         about: "Which code or resources match this question in words? A few entities, what connects them, and what to ask next. Use it first when you do not know a name.",
-        args: [Arg { name: "query", required: false, number: false, about: "the question or words to search for" }],
+        args: [
+            Arg { name: "query", required: false, number: false, about: "the question or words to search for" },
+            Arg { name: "limit", required: false, number: true, about: "how many entities to show: default 10, highest 50" },
+        ],
     })
     out.push(Question {
         name: "show",
@@ -129,36 +132,18 @@ priv fn arg_names(q: Question) -> str {
     std.text.join(names, ", ")
 }
 
-/// A minimal valid JSON call of `q`, for an error about an unknown argument.
-priv fn example_call(q: Question) -> str {
-    if q.args.len() == 0 { return "{\"name\":\"${q.name}\",\"arguments\":{}}" }
-    let a = q.args[0].clone()
-    for x in q.args {
-        if !x.number && (a.number || x.name == "query" || x.name == "name") { a = x.clone() }
+/// The last-line note for arguments the question does not have, or "" when all are known.
+priv fn extra_note(q: Question, args: Map<str, str>) -> str {
+    let names: Vec<str> = []
+    for k in args.keys_view() {
+        if !has_arg(q.clone(), k.clone()) { names.push("\"$k\"".clone()) }
     }
-    let val = if a.name == "query" { "order total" }
-        else if a.name == "name" { "OrderHandler.handleRequest" }
-        else if a.name == "in" || a.name == "not-in" { "prod" }
-        else if a.name == "list" { "folders.txt" }
-        else if a.number { "2" }
-        else { "..." }
-    if a.number {
-        "{\"name\":\"${q.name}\",\"arguments\":{\"${a.name}\":$val}}"
-    } else {
-        "{\"name\":\"${q.name}\",\"arguments\":{\"${a.name}\":\"$val\"}}"
-    }
+    if names.len() == 0 { return "" }
+    "(${q.name} has no argument ${std.text.join(names, ", ")}; it takes ${arg_names(q)})"
 }
 
-/// Checks the given arguments against the question: every required one is there, and no other one is.
+/// Checks the given arguments against the question: every required one is there. Unknown ones are ignored and noted.
 priv fn checked(q: Question, given: Map<str, str>) -> Option<grafel.answers.Text> {
-    for k in given.keys_view() {
-        if !has_arg(q, k.clone()) {
-            return .Some(grafel.answers.Text {
-                text: "${q.name} has no argument $k; ${q.name} takes ${arg_names(q)}, example: ${example_call(q)}",
-                bad: true,
-            })
-        }
-    }
     for a in q.args {
         if arg_required(q, a.clone()) && !given.contains(a.name) {
             return .Some(grafel.answers.Text { text: "${q.name} needs ${a.name}: ${a.about}", bad: true })
@@ -179,6 +164,9 @@ priv fn number_arg(q: Question, given: Map<str, str>, name: str) -> Option<u64> 
             .Some(n) => Option.Some(n),
             .None => {
                 if name == "limit" {
+                    if q.name == "search" {
+                        fail BadNumber { text: "limit must be an integer from 1 to 50" }
+                    }
                     fail BadNumber { text: "limit must be an integer from 1 to 200" }
                 }
                 if name == "lines" {
@@ -206,7 +194,7 @@ priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
 
 /// `find` for a path: the endpoints whose path it is.
 priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
-    needs { std.sys.Fs, grafel.db.DbFlat } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } fails { grafel.db.DbError, std.sys.IoError } {
     let n: u64 = match lim {
         .None => 20,
         .Some(v) => v,
@@ -215,7 +203,7 @@ priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = grafel.flows.find_name(db, want.clone())?
-    if found.len() == 0 { return grafel.answers.Text { text: "no entity named $want", bad: true } }
+    if found.len() == 0 { return grafel.db_read.missing(dir, want) }
     let total = found.len()
     let shown_n = if total < n { total } else { n }
     let word = if total == 1 { "entity" } else { "entities" }
@@ -469,11 +457,11 @@ priv fn callee_notes(mut lines: Vec<str>, db: grafel.db.Db, files: Vec<str>) nee
 }
 
 priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = grafel.db_read.find(db, name)?
-    if found.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
+    if found.len() == 0 { return grafel.db_read.missing(dir, name) }
     let total = found.len()
     let many = total > 1
     let fanned = if total < 5 { total } else { 5 }
@@ -527,18 +515,9 @@ priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
 }
 
 /// The questions one by one. A failure of SQLite or a file is caught by `ask` and made into a bad Text.
-priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
+priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answers.Text
     needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank }
     fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt } {
-    let q = match question_of(question) {
-        .Some(x) => x,
-        .None => return grafel.answers.Text { text: "unknown question $question", bad: true },
-    }
-    let args = canonical_args(q.clone(), given)
-    match checked(q.clone(), args.clone()) {
-        .Some(t) => return t,
-        .None => {},
-    }
     if q.name == "find" || q.name == "callers" || q.name == "callees" {
         let raw = args.get_cloned("name") ?? ""
         let lim: Option<u64> = try { number_arg(q.clone(), args.clone(), "limit")? } catch {
@@ -581,16 +560,24 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
         if grafel.db_read.present(dir)? {
             return grafel.flows.flow_db(dir, name)?
         }
-        return grafel.answers.Text { text: "no entity named $name", bad: true }
+        return grafel.db_read.missing(dir, name)
     }
     if q.name == "impact" {
         let name = resolved_name(dir, args.get_cloned("name") ?? "")?
         if grafel.db_read.present(dir)? {
             return grafel.flows.impact_db(dir, name)?
         }
-        return grafel.answers.Text { text: "no entity named $name", bad: true }
+        return grafel.db_read.missing(dir, name)
     }
     if q.name == "search" {
+        let lim: Option<u64> = try { number_arg(q.clone(), args.clone(), "limit")? } catch {
+            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+        }
+        let count: u64 = match lim {
+            .None => 10,
+            .Some(v) => v,
+        }
+        if count < 1 || count > 50 { return grafel.answers.Text { text: "limit must be an integer from 1 to 50", bad: true } }
         let words = args.get_cloned("query") ?? ""
         grafel.dbgraph.question_check(dir)?
         if grafel.search.has_tables(dir)? {
@@ -599,7 +586,7 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
                 _ => ?,
             }
             defer grafel.search.DbSearcher.close(move s)?
-            return grafel.questions.search_answer(dir, s, words)?
+            return grafel.questions.search_answer(dir, s, words, count)?
         }
         return grafel.answers.Text { text: "grafel: $dir has no search tables; run gp index again", bad: true }
     }
@@ -642,6 +629,27 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
     let g = open_graph(dir)?
     defer grafel.graph.Graph.close(move g)
     grafel.answers.stages(g, into, not_in, kind, differ)
+}
+
+/// Answers a question, with a note on the last line for each argument the question does not have.
+priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
+    needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank }
+    fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    let q = match question_of(question) {
+        .Some(x) => x,
+        .None => return grafel.answers.Text { text: "unknown question $question", bad: true },
+    }
+    let args = canonical_args(q.clone(), given)
+    match checked(q.clone(), args.clone()) {
+        .Some(t) => return t,
+        .None => {},
+    }
+    let note = extra_note(q.clone(), args.clone())
+    let t = ask_question(dir, q, args)?
+    if note != "" {
+        if t.text == "" { t.text = note.clone() } else { t.text = "${t.text}\n$note" }
+    }
+    t
 }
 
 /// The index folder for `dir`: itself when it has graph.db, else the index of its repository root. The bool is false

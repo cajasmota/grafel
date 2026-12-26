@@ -41,7 +41,17 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
             i += 1
         } else if w.starts_with("--") {
             let opt = w[2..w.len()].clone()
-            if !q_has(q, opt) { fail grafel.Usage { why: "${q.name} has no argument $opt" } }
+            if !q_has(q, opt.clone()) {
+                // Ignored, and noted on the last line of the answer by grafel.questions.ask.
+                if i + 1 < a.len() && !a[i + 1].starts_with("--") {
+                    given.insert(opt, a[i + 1].clone())
+                    i += 2
+                } else {
+                    given.insert(opt, "true".clone())
+                    i += 1
+                }
+                continue
+            }
             if opt == "differ" || (q.name == "flow-from" && opt == "all") {
                 if i + 1 < a.len() && !a[i + 1].starts_with("--") {
                     given.insert(opt, a[i + 1].clone())
@@ -94,7 +104,13 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
             }
         }
         if pi < positional.len() {
-            fail grafel.Usage { why: "${q.name} has no argument ${positional[pi]}" }
+            while pi < positional.len() {
+                let key = positional[pi].clone()
+                if key == "" { key = "extra".clone() }
+                while given.contains(key.clone()) || q_has(q, key.clone()) { key = "$key extra" }
+                given.insert(key, "".clone())
+                pi += 1
+            }
         }
     }
     for arg in q.args {

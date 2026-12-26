@@ -562,13 +562,13 @@ priv fn impact_tests_line(db: grafel.db.Db, mut st: ImpactState) -> str
 
 /// `grafel impact NAME` from graph.db in `dir`: the backwards tree of what reaches each entity named `name`.
 pub fn impact_db(dir: str, name: str) -> grafel.answers.Text
-    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    needs { grafel.db.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = find_name(db, name)?
     let ids: Vec<i64> = []
     for e in found { if !e.field { ids.push(e.id) } }
-    if ids.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
+    if ids.len() == 0 { return grafel.db_read.missing(dir, name) }
     let out: Vec<str> = []
     let shown_n = if ids.len() < 3 { ids.len() } else { 3 }
     for i in 0..shown_n {
