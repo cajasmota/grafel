@@ -1,0 +1,5 @@
+Package {
+    name: "bloody-mcp-example"
+    entry: "bloody.mcp.example.main"
+    deps: [Dep { name: "bloody_mcp", source: .Path { path: ".." } }]
+}

@@ -1,7 +1,7 @@
 /// The MCP protocol: JSON-RPC 2.0 over one line, the "modern" era (2026-07-28, per-request `_meta`)
-/// and the "legacy" era (initialize, ping). It knows nothing about grafel: tools come in as data
+/// and the "legacy" era (initialize, ping). It knows no application code: tools come in as data
 /// and run through a callback.
-namespace grafel.mcp.protocol
+namespace bloody.mcp
 
 /// One tool: its name, what it does, and its input schema as JSON text.
 pub struct Tool { name: str, description: str, schema: str }

@@ -1,4 +1,4 @@
-namespace grafel.mcp.protocol
+namespace bloody.mcp
 
 /// A server with one tool, for tests that do not need a graph.
 priv fn fake_server() -> Server {

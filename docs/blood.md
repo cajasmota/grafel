@@ -40,6 +40,13 @@ Version 0.0.23. Every snippet in the last section is a real test that passes; co
 - **`if let`** is `if x is .Some(v) { ... }`. **Returning an element of a borrowed list** needs `.clone()`.
 - **Do not flush a sink per file.** Opening files thousands of times cost 40 seconds; flush every 20,000 records.
 
+## Packages under libs/
+- A library lives in `libs/bloody-NAME/` with its own `workspace.blood`, `package.blood`, `LICENSE`, `.gitignore`, `tools/check.sh`, `README.md`, tests and `example/`; `blood new --lib libs/bloody-NAME` starts it.
+- The root `workspace.blood` lists `"."`, `libs/bloody-NAME` and `libs/bloody-NAME/example`; put `toolchain` only in `workspace.blood`, never in a member package.
+- The library namespace has no `grafel` (for example `bloody.mcp`); the root package names it by folder with `Dep { name: "bloody_mcp", source: .Path { path: "libs/bloody-NAME" } }`.
+- The example is its own workspace member depending on the library by `..`, and the library's `tools/check.sh` builds and runs it under a second; the root `tools/check.sh` calls it.
+- `README.md` says what it is, what it can and cannot do, one complete example, the Blood version, and the C files it needs (none if it has no `ffi`).
+
 ## Verified snippets
 ```blood
 namespace snip

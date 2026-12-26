@@ -3,7 +3,7 @@ Package {
     name: "grafel"
     src: "src"
     entry: "grafel.main"
-    toolchain: "0.0.23"
+    deps: [Dep { name: "bloody_mcp", source: .Path { path: "libs/bloody-mcp" } }]
     ffi: Ffi {
         symbols: ["tsf_*", "db_*", "grafel_*"]
         common: Link {

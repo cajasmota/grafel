@@ -1,5 +1,5 @@
 /// The MCP server: one process per session, started and ended by the client.
-/// The protocol is in grafel.mcp.protocol; this file defines the three tools and what they answer.
+/// The protocol is in bloody.mcp; this file defines the three tools and what they answer.
 namespace grafel.mcp
 
 /// Lines longer than this many bytes are refused with an error, not read.
@@ -38,12 +38,12 @@ priv fn schema(q: grafel.questions.Question) -> str {
 }
 
 /// The server's identity and its tools: one for each question in grafel.questions.
-priv fn server() -> grafel.mcp.protocol.Server {
-    let tools: Vec<grafel.mcp.protocol.Tool> = []
+priv fn server() -> bloody.mcp.Server {
+    let tools: Vec<bloody.mcp.Tool> = []
     for q in grafel.questions.all() {
-        tools.push(grafel.mcp.protocol.Tool { name: q.name.clone(), description: q.about.clone(), schema: schema(q) })
+        tools.push(bloody.mcp.Tool { name: q.name.clone(), description: q.about.clone(), schema: schema(q) })
     }
-    grafel.mcp.protocol.Server {
+    bloody.mcp.Server {
         name: "gp",
         version: "0",
         instructions: "Grafel knows this repository's code, endpoints, queues, tables and infrastructure, and what connects them; the index is always up to date, so no setup is needed. Work in this order: 1. A question in words -> `search` with `query`, for example {\"query\":\"where orders are written\"}. 2. What happens after X, end to end -> `flow` with `name`, for example {\"name\":\"OrderHandler.handleRequest\"}. 3. Who uses X, what breaks -> `impact` with `name`, for example {\"name\":\"Table\"}. 4. Read the few files it names, at the lines given; do not guess names or connections. Use callers, callees, find, modules, cycles and stages for narrower questions.",
@@ -66,14 +66,14 @@ pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Env, std.sys.
 /// Answers one line, with a note after the tool's text, or with the note alone as an error when the index is not ready.
 priv fn answer_with(dir: str, line: [u8], note: str, blocked: bool) -> Option<str> needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     let at = index_of(dir)
-    grafel.mcp.protocol.answer(server(), line, { name, args => {
+    bloody.mcp.answer(server(), line, { name, args => {
         if blocked {
-            grafel.mcp.protocol.ToolOut { text: note.clone(), bad: true }
+            bloody.mcp.ToolOut { text: note.clone(), bad: true }
         } else {
             let o = db_call(at.clone(), name, args)
             if note == "" { o } else {
                 let text = if o.text == "" { note.clone() } else { "${o.text}\n$note" }
-                grafel.mcp.protocol.ToolOut { text, bad: o.bad }
+                bloody.mcp.ToolOut { text, bad: o.bad }
             }
         }
     }})
@@ -169,7 +169,7 @@ priv fn send_at(dir: str, line: [u8], note: str, blocked: bool) -> bool needs { 
 }
 
 /// A question on a folder of graph.db. Its arguments come as a JSON object, and are handed to grafel.questions.ask.
-priv fn db_call(dir: str, tool: str, args: [u8]) -> grafel.mcp.protocol.ToolOut needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     let given: Map<str, str> = []
     try {
         let c = std.json.Cursor.new(args)
@@ -189,17 +189,17 @@ priv fn db_call(dir: str, tool: str, args: [u8]) -> grafel.mcp.protocol.ToolOut 
                         let b = f.value.as_bool()?
                         given.insert(key, if b { "true" } else { "false" })
                     } else {
-                        return grafel.mcp.protocol.ToolOut { text: "the argument $key must be a string, a number or a boolean", bad: true }
+                        return bloody.mcp.ToolOut { text: "the argument $key must be a string, a number or a boolean", bad: true }
                     }
                 }
             }
         }
     } catch {
-        std.json.Bad { .. } => return grafel.mcp.protocol.ToolOut { text: "the arguments must be a JSON object of values", bad: true },
-        std.Malformed { .. } => return grafel.mcp.protocol.ToolOut { text: "the arguments are not valid UTF-8", bad: true },
+        std.json.Bad { .. } => return bloody.mcp.ToolOut { text: "the arguments must be a JSON object of values", bad: true },
+        std.Malformed { .. } => return bloody.mcp.ToolOut { text: "the arguments are not valid UTF-8", bad: true },
     }
     let t = grafel.questions.ask(dir, tool, given)
-    grafel.mcp.protocol.ToolOut { text: t.text, bad: t.bad }
+    bloody.mcp.ToolOut { text: t.text, bad: t.bad }
 }
 
 /// Whether a line holds nothing but spaces, tabs and carriage returns. Such a line is skipped.
