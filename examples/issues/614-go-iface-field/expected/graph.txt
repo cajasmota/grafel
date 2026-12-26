@@ -1,0 +1,12 @@
+MemoryStore -IMPLEMENTS-> Store  :5
+UsersHandler.List -CALLS-> Store.List  :7
+UsersHandler.List -MAY_CALL-> MemoryStore.List  :7
+field UsersHandler.Store: store.Store  :5
+file store.go  -:0  [example.com/app/store]
+file users.go  -:0  [example.com/app/api]
+function MemoryStore.List  store/store.go:7
+function Store.List  store/store.go:3
+function UsersHandler.List  api/users.go:7
+type MemoryStore  store/store.go:5
+type Store  store/store.go:3
+type UsersHandler  api/users.go:5

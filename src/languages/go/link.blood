@@ -185,21 +185,45 @@ fn implements(mut r: R, t: u32, iface: u32, set: [(str, str)]) -> bool {
     true
 }
 
-/// The module's types whose method set holds all of interface `iface`, whose set is `set`.
-fn implementers(mut r: R, iface: u32, set: [(str, str)]) -> Vec<u32> {
-    if r.impls.get_cloned(iface) is .Some(x) { return x }
-    let out: Vec<u32> = []
+/// The method of `set` that the fewest types declare.
+fn rarest(r: R, set: [(str, str)]) -> str {
+    let best = set[0].0.clone()
+    let least = match r.by_method.get_view(best) { .Some(v) => v.len(), .None => 0 }
+    for k in 1..set.len() {
+        let count = match r.by_method.get_view(set[k].0) { .Some(v) => v.len(), .None => 0 }
+        if count < least {
+            best = set[k].0.clone()
+            least = count
+        }
+    }
+    best
+}
+
+/// The types that declare the rarest method of `set`, or embed another type: the possible implementers.
+fn candidates(r: R, iface: u32, set: [(str, str)]) -> Vec<u32> {
     let module = r.pkgs[r.types[iface.to_u64()].pkg.to_u64()].module.clone()
-    // Only a type that declares the first method, or one with embedded fields, can have them all.
-    let types: Vec<u32> = r.by_method.get_cloned(set[0].0) ?? []
+    let types: Vec<u32> = r.by_method.get_cloned(rarest(r, set)) ?? []
     for k in 0..r.embedders.len() { types.push(r.embedders[k]) }
     std.slice.sort_u32(mut types)
+    let out: Vec<u32> = []
     let last = grafel.types.NONE
     for k in 0..types.len() {
         let t = types[k]
         if t == last { continue }
         last = t
         if r.types[t.to_u64()].kind == "interface" || r.pkgs[r.types[t.to_u64()].pkg.to_u64()].module != module { continue }
+        out.push(t)
+    }
+    out
+}
+
+/// The module's types whose method set holds all of interface `iface`, whose set is `set`.
+fn implementers(mut r: R, iface: u32, set: [(str, str)]) -> Vec<u32> {
+    if r.impls.get_cloned(iface) is .Some(x) { return x }
+    let out: Vec<u32> = []
+    let types = candidates(r, iface, set)
+    for k in 0..types.len() {
+        let t = types[k]
         if implements(mut r, t, iface, set) { out.push(t) }
     }
     r.impls.insert(iface, out.clone())

@@ -441,6 +441,7 @@ run -SENDS_TO-> backfill-queue  :7
 send -CALLS-> outside ?send_message  :13
 send -SENDS_TO-> Jobs  :13
 settings.py -IMPORTS-> outside ext:os  :1
+sqsSender -IMPLEMENTS-> Sender  :15
 sqsSender.Enqueue -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :21
 sqsSender.Enqueue -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/sqs.Client.SendMessage  :21
 sqsSender.Enqueue -CALLS-> outside ext:os.Getenv  :21
