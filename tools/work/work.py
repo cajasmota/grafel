@@ -55,6 +55,7 @@ def db():
 
 def config():
     """~/.grafel-dev/config.json: {"tree": folder of the branch, "branch": name, "check": complete check, "private_check": script,
+    "prepare", "drop": run in a new working copy, and before it goes; both may be missing,
     "author": {"name", "email"}, "account": the only GitHub account to push with, "port": for the backlog of the agents,
     "lanes": {name: {"kind": "opencode"|"claude", "model", "host": ssh name or null, "base": folder there, "side_by_side", "minutes", "env"}}}"""
     with open(HOME + "/config.json", encoding="utf-8") as f: return json.load(f)
@@ -95,7 +96,7 @@ def gaps(c, item):
     if item["level"] != "task": return ["only tasks are handed out"]
     for f in ("goal", "why", "change", "leave", "example", "proof", "test"):
         if not d.get(f): g.append(f"{f} is empty")
-    if len(d.get("change", [])) > 4: g.append("more than 4 files: split it")
+    if len(d.get("change", [])) > 6: g.append("more than 6 files: split it")
     if len(d.get("edges", [])) > 5: g.append("more than 5 edge cases: split it")
     for f in ("goal", "leave", "test"):
         if "?" in str(d.get(f, "")): g.append(f"an open question in {f}")
@@ -173,6 +174,7 @@ def worktree(cf, L, key):
 def drop(cf, L, key):
     """Removes worktree and branch of a task, on both sides."""
     host, b = L.get("host"), f"task/{key}"; home = sh(host, "echo $HOME").stdout.strip(); base = L["base"].replace("~", home); wt = f"{base}/wt/{key}"
+    if cf.get("drop"): sh(host, f"test ! -d {wt} || {cf['drop']}", wt if sh(host, f"test -d {wt}").returncode == 0 else None)
     if host: sh(host, f"git --git-dir={base}/repo.git worktree remove --force {wt}; git --git-dir={base}/repo.git branch -D {b}; git --git-dir={base}/repo.git worktree prune")
     else: git(cf["tree"], "worktree", "remove", "--force", wt, ok=False)
     git(cf["tree"], "worktree", "prune"); git(cf["tree"], "branch", "-D", b, ok=False)
@@ -265,7 +267,9 @@ def run(key, lane):
     threading.Thread(target=beat, daemon=True).start()
     t0, result, note, steps, session = time.time(), "failed", "", [], None
     try:
-        wt = worktree(cf, L, key); proof = lambda: sh(host, d["proof"], wt, 3)
+        wt = worktree(cf, L, key)
+        if cf.get("prepare"): sh(host, cf["prepare"], wt, 5, ok=True)
+        proof = lambda: sh(host, d["proof"], wt, 3)
         if not d.get("starts_green") and proof().returncode == 0: result = "bad ticket"; raise Refused("the proof passes before the change")
         text = prefix(cf, epic); s = warm(L, lane, epic, text); body = ticket(item, wt, minutes)
         p, session, steps, say = ask(L, wt, body if s else text + "\n\n" + body, minutes, s)
