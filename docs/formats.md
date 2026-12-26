@@ -71,6 +71,7 @@ One tag byte, then strings. `grafel.wire.op` writes them, `grafel.wire.parts` re
 | `&` | value | address of it (Go) | Go |
 | `*` | value | the value it points to (Go) | Go |
 | `S` | text | a string | all |
+| `T` | | a text, its value unknown | Python |
 | `+` | left, right | addition | all |
 | `[` | items... | list | all |
 | `a` | value | an element of it | all |

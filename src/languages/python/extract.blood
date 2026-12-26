@@ -513,13 +513,12 @@ priv fn emit_assign(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], sl
     let init: Vec<u8> = if v != grafel.syntax.NONE { expr(ids, t, src, v, 0) } else { b"?".to_vec() }
     let at = t.start(n)
     if t.kind(l) == ids.attribute {
+        let h = home(ids, t, n)
         let o = txt(t, src, fld(t, l, ids.f_object))
-        if (bytes_eq(o, b"self") || bytes_eq(o, b"cls")) && !bytes_eq(init, b"?") {
+        if h == HOME_LOCAL && (bytes_eq(o, b"self") || bytes_eq(o, b"cls")) {
             out.push(add(ids, t, n, 'F', txt(t, src, fld(t, l, ids.f_attribute)), ty, init))
-        } else if home(ids, t, n) != HOME_LOCAL {
-            let nm = txt(t, src, l)
-            out.push(add(ids, t, n, 'F', nm, ty, init))
-            out.push(raw_row(t, src, n, v, nm))
+        } else if h != HOME_LOCAL {
+            out.push(raw_row(t, src, n, v, txt(t, src, l)))
         }
         return
     }
@@ -628,11 +627,16 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
     }
     if k == ids.string_lit {
         for c in named_of(t, n) {
-            if t.kind(c) == ids.interpolation { return b"?".to_vec() }
+            if t.kind(c) == ids.interpolation { return grafel.wire.op('T', []) }
         }
         return grafel.wire.op('S', [str_of(ids, t, src, n)])
     }
     if k == ids.concat_string {
+        for c in named_of(t, n) {
+            for g in named_of(t, c) {
+                if t.kind(g) == ids.interpolation { return grafel.wire.op('T', []) }
+            }
+        }
         let o = std.bytes.Bytes.new()
         for c in named_of(t, n) { o.push_bytes(str_of(ids, t, src, c)) }
         return grafel.wire.op('S', [o.into_vec()])

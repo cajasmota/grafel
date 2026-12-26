@@ -330,7 +330,7 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
         if r.p.types[inn.to_u64()].supers.len() > 0 { return r.p.types[inn.to_u64()].supers[0].clone() }
         return grafel.types.unknown()
     }
-    if tag == 'S' { return grafel.types.library("str", []) }
+    if tag == 'S' || tag == 'T' { return grafel.types.library("str", []) }
     if tag == '+' || tag == '|' {
         need(p, 2)?
         let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?

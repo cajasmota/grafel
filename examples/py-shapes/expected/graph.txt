@@ -57,16 +57,21 @@ function UserQuerySet.active  app/models/user.py:5
 function View.get  app/views/user_view.py:17
 function View.outer  app/views/user_view.py:34
 function View.slow  app/views/user_view.py:33
-function helper  app/util.py:4
+function header  app/util.py:13
+function helper  app/util.py:9
 function main  app/views/user_view.py:37
-function wrap  app/util.py:5
+function on_bucket  app/util.py:15
+function wrap  app/util.py:10
 group.py -IMPORTS-> outside ext:django.db  :1
 group.py -IMPORTS-> user.py  :1
-helper -CREATES-> Group  :4
+header -CALLS-> outside ext:base64.b64encode  :14
+header -CALLS-> outside ext:str.encode  :14
+helper -CREATES-> Group  :9
 main -CALLS-> Base.__init__  :37
 main -CALLS-> View.outer  :37
 main -CALLS-> outside ext:asyncio.run  :37
 main -CREATES-> View  :37
+on_bucket -CALLS-> outside ext:str.startswith  :16
 table table:app_group  -:4  [django-model]
 table table:app_user  -:8  [django-model]
 type Base  app/views/user_view.py:8
@@ -83,3 +88,4 @@ user_view.py -IMPORTS-> outside ext:asyncio  :1
 user_view.py -IMPORTS-> outside ext:typing  :1
 user_view.py -IMPORTS-> util.py  :1
 util.py -IMPORTS-> __init__.py  :1
+util.py -IMPORTS-> outside ext:base64  :1

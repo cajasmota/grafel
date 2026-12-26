@@ -17,7 +17,6 @@ fact notify calls left out = 1
 fact place_order calls left out = 7
 fact run_checks calls left out = 1
 fact unknown_name calls left out = 1
-field celery.py.app.conf.beat_schedule: -  :0
 field celery.py.app: -  :0
 field extra.py.router: -  :0
 field settings.py.CELERY_BEAT_SCHEDULE: -  :0
