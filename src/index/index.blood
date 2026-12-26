@@ -40,8 +40,8 @@ priv fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.
     out
 }
 
-/// What linking one language says, one line each: "o" for stdout, "e" for stderr. Links it into the lean form (Java and
-/// Go) or as before, then into the lean form (the rest).
+/// What linking one language says, one line each: "o" for stdout, "e" for stderr. Links it into the lean form (Java,
+/// Go and Python) or as before, then into the lean form (the rest).
 priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let out: Vec<str> = []
@@ -59,6 +59,19 @@ priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.tas
         let s = grafel.resolve.go.lean_run(dir)?
         out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
         out.push("omay_call ${s.may}: from ${s.may_sites} interface calls, most from one ${s.may_most}")
+    } else if lang == "python" {
+        let rules: Vec<grafel.rules.Rule> = []
+        for e in std.sys.Fs.list("rules/python")? {
+            if e.name != "library.json" && e.name.ends_with(".json") {
+                for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/python/${e.name}")?)? { rules.push(move r) }
+            }
+        }
+        let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/python/library.json")?)?
+        let s = grafel.resolve.python.lean_run(dir, rules, move lib)?
+        // The run record of grafel.facts still names the old files for Python, so they stay, empty.
+        grafel.facts.write_new(std.path.join(dir, "entities.facts"), b"")?
+        grafel.facts.write_new(std.path.join(dir, "links.facts"), b"")?
+        out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
     } else {
         for x in resolve_lines(lang, dir)? { out.push("o$x") }
         let other = grafel.lean.convert(dir, lang)?

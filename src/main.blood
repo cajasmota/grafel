@@ -829,8 +829,7 @@ priv fn resolve_lines(l: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.task
     let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/$l/library.json")?)?
     let (calls, project, library, unresolved) = match lang_of(l)? {
         .TypeScript => { let s = grafel.resolve.typescript.run(dir, rules, move lib)?; (s.calls, s.project, s.library, s.unresolved) }
-        .Python => { let s = grafel.resolve.python.run(dir, rules, move lib)?; (s.calls, s.project, s.library, s.unresolved) }
-        _ => fail Usage { why: "$l is linked by grafel.resolve.jlean or grafel.resolve.go" },
+        _ => fail Usage { why: "$l is linked by grafel.resolve.jlean, grafel.resolve.python or grafel.resolve.go" },
     }
     out.push("calls $calls: project $project, library $library, unresolved $unresolved")
     out
