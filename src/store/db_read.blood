@@ -204,16 +204,47 @@ priv fn find_m(db: grafel.db.Db, mut m: Memo, want: str) -> Vec<Ent> needs { gra
     sorted(out)
 }
 
-/// The callers of a node: each node with a CALLS link to it, once.
-pub fn callers(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
-    let s = db.prepare("select distinct src from link where dst = ?1 and kind = 1")?
+/// The sources of the links one SQL statement selects for node `id`, once.
+priv fn ids_linking(db: grafel.db.Db, id: i64, sql: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare(sql)?
     defer s.finalize()?
     s.bind_i64(1, id)?
-    let ids = ids_of(s)?
+    ids_of(s)?
+}
+
+/// The entities of the nodes `ids`, in the order of the answers.
+priv fn ents_of(db: grafel.db.Db, ids: Vec<i64>) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let out: Vec<Ent> = []
     let m = memo_new()
     for i in ids { out.push(node_ent(db, mut m, i)?) }
     sorted(out)
+}
+
+/// The senders of a queue or topic: each node with a PUBLISHES_TO or SENDS_TO link to it, once.
+priv fn senders(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let ids = ids_linking(db, id, "select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind in (8, 12)")?
+    ents_of(db, ids)?
+}
+
+/// The queues or topics a node receives from, subscribes to or is triggered by:
+/// F -> Q with kind 7 or 13, or Q -> F with kind 18, with Q of kind 8.
+priv fn queues_for(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select distinct l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind in (7, 13) and n.kind = 8 union select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind = 18 and n.kind = 8")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let ids = ids_of(s)?
+    ents_of(db, ids)?
+}
+
+/// The callers of a node: each node with a CALLS link to it, once. For a queue or topic (kind 8), also its senders.
+pub fn callers(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = node_row(db, id)?
+    if r.kind == 8 {
+        let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and (kind = 1 or kind in (8, 12))")?
+        return ents_of(db, ids)?
+    }
+    let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and kind = 1")?
+    ents_of(db, ids)?
 }
 
 /// The word a node's kind is shown by, in plain words; "" for an unknown kind.
@@ -374,6 +405,24 @@ priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.
             lines.push("${all.len()} $what of ${e.name}")
         }
         for j in 0..shown_here { lines.push("${all[j].name}  ${all[j].kind}  ${all[j].file}:${all[j].line}") }
+        if question == "callers" && !e.field {
+            for q in queues_for(db, e.id)? {
+                let ss = senders(db, q.id)?
+                if ss.len() == 0 {
+                    lines.push("via queue ${q.name}: no sender in this repository")
+                } else {
+                    lines.push("via queue ${q.name}:")
+                    let total_s = ss.len()
+                    let shown_s: u64 = if total_s < n { total_s } else { n }
+                    if total_s > shown_s {
+                        lines.push("${total_s} senders of ${q.name}, showing ${shown_s} of ${total_s}")
+                    } else {
+                        lines.push("${total_s} senders of ${q.name}")
+                    }
+                    for k in 0..shown_s { lines.push("${ss[k].name}  ${ss[k].kind}  ${ss[k].file}:${ss[k].line}") }
+                }
+            }
+        }
     }
     grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
 }

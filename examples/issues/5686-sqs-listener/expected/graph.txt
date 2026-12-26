@@ -1,0 +1,16 @@
+OrderHandler.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
+OrderHandler.on -CALLS-> Service.handle  :7
+OrderHandler.on -RECEIVES_FROM-> orders  :6
+fact OrderHandler.on file = OrderHandler.java
+fact OrderHandler.on stages = -
+fact orders origin = named
+fact orders qname = cdk:name:queue:orders
+field OrderHandler.s: Service  :3
+file OrderHandler.java  -:0
+file Service.java  -:0
+function OrderHandler.OrderHandler  OrderHandler.java:5  [Service]
+function OrderHandler.on  OrderHandler.java:6  [String]
+function Service.handle  Service.java:1
+topic orders  -:0
+type OrderHandler  OrderHandler.java:3
+type Service  Service.java:1

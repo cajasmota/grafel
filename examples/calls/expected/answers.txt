@@ -1,0 +1,5 @@
+$ callers Listener.on
+0 callers of Listener.on
+via queue legacy-queue:
+1 senders of legacy-queue
+handle  function  go/cmd/a/main.go:24
