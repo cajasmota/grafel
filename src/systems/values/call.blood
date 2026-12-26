@@ -181,6 +181,30 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
                 return pos[0]
             }
         }
+        match queue_new_kind(st.qr, ix, fsi, name.clone()) {
+            .Some(pair) => {
+                let kind = pair.0
+                let ni = pair.1
+                let act = queue_new_action(st.qr, ni)
+                if act == "instance" || act == "receive" || act == "send" {
+                    let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+                    let fields: Vec<Field> = []
+                    for i in 0..pos.len() { fields.push(key("${i}", pos[i])) }
+                    for e in kw { fields.push(key(e.0.clone(), e.1)) }
+                    let place = queue_new_name_place(st.qr, ni)
+                    if place != "" {
+                        match queue_row_name(mut st, ix, mut ld, tails, place, pos.view_of(), kw.view_of(), NO_KID, fsi, fi) {
+                            .Some(nv) => fields.push(key("__queue", nv)),
+                            .None => {}
+                        }
+                    }
+                    let body = obj(mut st.vs, fields.view_of())
+                    let tag = ext(mut st.vs, kind)
+                    return inst(mut st.vs, tag, body)
+                }
+            },
+            .None => {}
+        }
         if name_ends_arg(name) {
             let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
             if pos.len() > 0 && (val_kind(st.vs, pos[0]) == K_O || val_kind(st.vs, pos[0]) == K_P) {
@@ -190,8 +214,40 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         }
         return u(mut st.vs, "new")
     }
+    match queue_new_kind(st.qr, ix, fsi, name.clone()) {
+        .Some(pair) => {
+            let kind = pair.0
+            let ni = pair.1
+            let act = queue_new_action(st.qr, ni)
+            let place = queue_new_name_place(st.qr, ni)
+            if act == "instance" && place != "" {
+                let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+                let fields: Vec<Field> = []
+                for i in 0..pos.len() { fields.push(key("${i}", pos[i])) }
+                for e in kw { fields.push(key(e.0.clone(), e.1)) }
+                match queue_row_name(mut st, ix, mut ld, tails, place, pos.view_of(), kw.view_of(), NO_KID, fsi, fi) {
+                    .Some(nv) => fields.push(key("__queue", nv)),
+                    .None => {}
+                }
+                let body = obj(mut st.vs, fields.view_of())
+                let tag = ext(mut st.vs, kind)
+                return inst(mut st.vs, tag, body)
+            }
+        },
+        .None => {}
+    }
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
+    if name == "values" && recv != NO_KID && dotted(at(mut ld, ix, fsi).tree, recv) is .Some(ds) && ds == "Object" {
+        let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+        if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_O {
+            let o = pos[0]
+            let nent = val_len(st.vs, o) / 2
+            let vals: Vec<u32> = []
+            for j in 0..nent { vals.push(val_child(st.vs, o, j * 2 + 1)) }
+            return alt(mut st.vs, vals.view_of())
+        }
+    }
     if recv != NO_KID && (name == "build" || name == "Build") {
         let keys: Vec<(str, u32)> = []
         let c = n
@@ -390,6 +446,12 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
                 return inst(mut st.vs, btag, body)
             }
         }
+        if val_kind(st.vs, recvval) == K_INST {
+            let tag = val_child(st.vs, recvval, 0)
+            if val_kind(st.vs, tag) == K_EXT && queue_kind_of_ext(st.qr, text_at(st.vs, val_a(st.vs, tag))) != "" {
+                return inst(mut st.vs, tag, val_child(st.vs, recvval, 1))
+            }
+        }
     }
     if ck == K_EXT {
         let extname = text_at(st.vs, val_a(st.vs, cv))
@@ -399,6 +461,11 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
             let body = obj(mut st.vs, [key("baseURL", val)])
             let tag = ext(mut st.vs, "webclient")
             return inst(mut st.vs, tag, body)
+        }
+        let qk = queue_kind_of_ext(st.qr, extname.clone())
+        if qk != "" {
+            let tag = ext(mut st.vs, qk)
+            return inst(mut st.vs, tag, obj(mut st.vs, []))
         }
     }
     if name == "create" && recv != NO_KID && dotted(at(mut ld, ix, fsi).tree, recv) is .Some(ds) && ds == "WebClient"

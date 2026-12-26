@@ -269,22 +269,48 @@ fn cat_add(mut vs: Values, mut out: Vec<u32>, w: u32) {
 }
 pub fn alt(mut vs: Values, parts: [u32]) -> u32 {
     let out: Vec<u32> = []
+    let tag: u32 = 0
+    let same = true
     for p in parts {
         if vs.vals[p.to_u64()].kind == K_ALT {
+            let pa = vs.vals[p.to_u64()].a
+            if pa == 0 || (tag != 0 && tag != pa) { same = false }
+            if tag == 0 && pa != 0 { tag = pa }
             let at = vs.vals[p.to_u64()].start
             let n = vs.vals[p.to_u64()].len
             for i in 0..n {
                 let w = vs.kids[(at + i)]
                 if !out.contains(w) { out.push(w) }
             }
-        } else if !out.contains(p) {
-            out.push(p)
+        } else {
+            same = false
+            if !out.contains(p) { out.push(p) }
         }
     }
     if out.len() == 0 { return undef(mut vs) }
     if out.len() == 1 { return out[0] }
     if out.len() > MAX_ALT { return u(mut vs, "too many") }
+    if same && tag != 0 { return make(mut vs, K_ALT, tag, 0, out.view_of()) }
     make(mut vs, K_ALT, 0, 0, out.view_of())
+}
+pub fn alt_tag(vs: Values, v: u32) -> u32 {
+    if vs.vals[v.to_u64()].kind == K_ALT { vs.vals[v.to_u64()].a } else { 0 }
+}
+pub fn alt_keep(mut vs: Values, tag: u32, parts: [u32]) -> u32 {
+    if parts.len() == 0 { return undef(mut vs) }
+    if parts.len() == 1 { return parts[0] }
+    if parts.len() > MAX_ALT { return u(mut vs, "too many") }
+    make(mut vs, K_ALT, tag, 0, parts)
+}
+pub fn list_alt(mut vs: Values, parts: [u32]) -> u32 {
+    let base = alt(mut vs, parts)
+    if vs.vals[base.to_u64()].kind != K_ALT { return base }
+    let tag = base + 1
+    let at = vs.vals[base.to_u64()].start
+    let n = vs.vals[base.to_u64()].len
+    let ks: Vec<u32> = []
+    for i in 0..n { ks.push(vs.kids[(at + i)]) }
+    make(mut vs, K_ALT, tag, 0, ks.view_of())
 }
 pub fn co(mut vs: Values, a: u32, b: u32) -> u32 {
     if a == undef(mut vs) { return b }
@@ -390,11 +416,13 @@ pub fn member_at(mut vs: Values, v: u32, name: str, d: u32) -> u32 {
     if t == K_ALT {
         let at = vs.vals[v.to_u64()].start
         let n = vs.vals[v.to_u64()].len
+        let tag = vs.vals[v.to_u64()].a
         let parts: Vec<u32> = []
         for i in 0..n {
             let x = vs.kids[(at + i)]
             parts.push(member_at(mut vs, x, name, d + 1))
         }
+        if tag != 0 { return alt_keep(mut vs, tag, parts.view_of()) }
         return alt(mut vs, parts.view_of())
     }
     if t == K_CO {
@@ -503,11 +531,13 @@ pub fn subst(mut vs: Values, v: u32, fm: Map<u32, u32>) -> u32 {
         return cat(mut vs, parts.view_of())
     }
     if t == K_ALT {
+        let tag = vs.vals[v.to_u64()].a
         let parts: Vec<u32> = []
         for i in 0..n {
             let x = vs.kids[(at + i)]
             parts.push(subst(mut vs, x, fm))
         }
+        if tag != 0 { return alt_keep(mut vs, tag, parts.view_of()) }
         return alt(mut vs, parts.view_of())
     }
     if t == K_CO {

@@ -1,0 +1,540 @@
+/// Queue libraries and the methods that send to or receive from a queue, from rules/needs/queues.json.
+namespace grafel.values
+
+pub struct QueueMethod {
+    pub kind: str,
+    pub method: str,
+    pub action: str,
+    pub name: str,
+    pub handler: str,
+    pub when: str,
+}
+pub struct QueueNew {
+    pub kind: str,
+    pub class: str,
+    pub action: str,
+    pub name: str,
+    pub handler: str,
+}
+pub struct QueueRules {
+    pub gates: Vec<str>,
+    pub modules: Map<str, str>,
+    pub methods: Vec<QueueMethod>,
+    pub news: Vec<QueueNew>,
+}
+fn q_empty() -> QueueRules {
+    QueueRules { gates: [], modules: [], methods: [], news: [] }
+}
+fn q_load(text: [u8]) -> QueueRules needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let r = q_empty()
+    let top = std.json.Cursor.new(text)
+    let .Some(doc) = top.next_doc()? else { return r }
+    let all = lib_flat(doc)?
+    r.gates = all.lists.get_cloned("gates") ?? []
+    let at = doc
+    loop {
+        match at.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let key = std.text.from_utf8_slice(f.key_raw)?
+                if key == "modules" {
+                    let m = lib_flat(f.value)?
+                    for k in m.texts.keys_view() {
+                        let v = lib_text(m, k)
+                        r.modules.insert("$k", v)
+                    }
+                } else if key == "methods" {
+                    for x in lib_rows(f.value)? {
+                        r.methods.push(QueueMethod { kind: lib_text(x, "kind"), method: lib_text(x, "method"),
+                            action: lib_text(x, "action"), name: lib_text(x, "name"),
+                            handler: lib_text(x, "handler"), when: lib_text(x, "when") })
+                    }
+                } else if key == "new" {
+                    for x in lib_rows(f.value)? {
+                        r.news.push(QueueNew { kind: lib_text(x, "kind"), class: lib_text(x, "class"),
+                            action: lib_text(x, "action"), name: lib_text(x, "name"), handler: lib_text(x, "handler") })
+                    }
+                }
+            }
+        }
+    }
+    r
+}
+pub fn load_queues(path: str) -> QueueRules needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    try { q_load(bytes.view_of())? } catch {
+        std.json.Bad { .. } => q_empty(),
+        std.Malformed { .. } => q_empty(),
+    }
+}
+pub fn load_queues_quiet(path: str) -> QueueRules needs { std.sys.Fs, bloody.sqlite.DbFlat } {
+    try { load_queues(path)? } catch { std.sys.IoError { .. } => q_empty() }
+}
+pub fn queue_kind_of_ext(qr: QueueRules, name: str) -> str {
+    for m in qr.modules.keys_view() {
+        if q_mod_match(name, m) { return qr.modules.get_cloned(m.clone()) ?? "" }
+    }
+    ""
+}
+pub fn queue_kind_is(qr: QueueRules, kind: str) -> bool {
+    for k in qr.modules.keys_view() {
+        if (qr.modules.get_cloned(k) ?? "") == kind { return true }
+    }
+    false
+}
+pub fn queue_kind_of_value(qr: QueueRules, vs: Values, v: u32, d: u32) -> str {
+    if d > 8 { return "" }
+    let k = val_kind(vs, v)
+    if k == K_INST {
+        let tag = val_child(vs, v, 0)
+        if val_kind(vs, tag) == K_EXT { return queue_kind_of_ext(qr, text_at(vs, val_a(vs, tag))) }
+        return ""
+    }
+    if k == K_EXT { return queue_kind_of_ext(qr, text_at(vs, val_a(vs, v))) }
+    if k == K_LIB {
+        let root = text_at(vs, val_a(vs, v))
+        if queue_kind_is(qr, root.clone()) { return root.clone() }
+        return queue_kind_of_ext(qr, root)
+    }
+    if k == K_METH { return queue_kind_of_value(qr, vs, val_a(vs, v), d + 1) }
+    if k == K_PROF { return queue_kind_of_value(qr, vs, val_child(vs, v, 0), d + 1) }
+    if k == K_ALT {
+        let found = ""
+        for j in 0..val_len(vs, v) {
+            let x = queue_kind_of_value(qr, vs, val_child(vs, v, j), d + 1)
+            if x == "" { continue }
+            if found == "" { found = x.clone() }
+            else if found != x { return "" }
+        }
+        return found
+    }
+    ""
+}
+/// The module itself or a part of it. Runs for every import of every file: builds no text.
+fn q_mod_match(modn: str, want: str) -> bool {
+    if !modn.starts_with(want) { return false }
+    if modn.len() == want.len() { return true }
+    let c = modn.byte(want.len())
+    c == '.' || c == '/'
+}
+pub fn queue_file_kinds(qr: QueueRules, ix: Index, fsi: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    let fid = fsi.to_u64()
+    if fid >= ix.imports.len() { return out }
+    for i in 0..ix.imports[fid].len() {
+        let item = ix_import_at(ix, fsi, i)
+        let modn = item.1
+        for m in qr.modules.keys_view() {
+            if q_mod_match(modn, m) {
+                let kind = qr.modules.get_cloned(m.clone()) ?? ""
+                if kind != "" && !out.contains(kind.clone()) { out.push(kind) }
+            }
+        }
+    }
+    out
+}
+pub fn queue_method_index(qr: QueueRules, kind: str, name: str) -> Option<u32> {
+    for i in 0..qr.methods.len() {
+        if qr.methods[i].kind == kind && qr.methods[i].method == name { return .Some(i.to_u32()) }
+    }
+    .None
+}
+pub fn queue_new_index(qr: QueueRules, kind: str, class: str) -> Option<u32> {
+    for i in 0..qr.news.len() {
+        if qr.news[i].kind == kind && qr.news[i].class == class { return .Some(i.to_u32()) }
+    }
+    .None
+}
+fn q_pos_idx(part: str) -> Option<u64> {
+    if !part.starts_with("arg") { return .None }
+    let digits = part[3..part.len()].clone()
+    if digits == "" { return .None }
+    let n: u64 = 0
+    for i in 0..digits.len() {
+        let c = digits.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    .Some(n)
+}
+fn q_recv_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    recv: u32, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if recv == NO_KID { return undef(mut st.vs) }
+    lib_ev(mut st, ix, mut ld, tails, recv, fsi, fi)
+}
+fn q_place_part(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    part: str, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let segs = part.split(".")
+    if segs.len() == 0 { return .None }
+    let head = segs[0].clone()
+    let base: Option<u32> = if head == "instance" {
+        let rv = q_recv_val(mut st, ix, mut ld, tails, recv, fsi, fi)
+        if segs.len() == 1 && val_kind(st.vs, rv) == K_INST {
+            let body = val_child(st.vs, rv, 1)
+            if val_kind(st.vs, body) == K_O {
+                let qn = member(mut st.vs, body, "__queue")
+                if val_kind(st.vs, qn) == K_UNDEF { .None } else { .Some(qn) }
+            } else { .None }
+        } else if val_kind(st.vs, rv) == K_INST { .Some(val_child(st.vs, rv, 1)) }
+        else if val_kind(st.vs, rv) == K_UNDEF { .None } else { .Some(rv) }
+    } else if head == "last" {
+        if pos.len() > 0 { .Some(pos[pos.len() - 1]) } else { .None }
+    } else if head.starts_with("kw:") {
+        let key = head[3..head.len()].clone()
+        let found: Option<u32> = .None
+        for e in kw { if e.0 == key { found = .Some(e.1) } }
+        found
+    } else {
+        match q_pos_idx(head) {
+            .Some(i) => if i < pos.len() { .Some(pos[i]) } else { .None },
+            .None => .None,
+        }
+    }
+    let .Some(v0) = base else { return .None }
+    let v = v0
+    for pi in 1..segs.len() {
+        let prop = segs[pi].clone()
+        let k = val_kind(st.vs, v)
+        if k == K_O || k == K_ALT || k == K_CO || k == K_CH || k == K_PROF || k == K_P || k == K_THIS {
+            v = member(mut st.vs, v, prop)
+        } else if k == K_INST {
+            let body = val_child(st.vs, v, 1)
+            if val_kind(st.vs, body) == K_O { v = member(mut st.vs, body, prop) } else { return .None }
+        } else {
+            return .None
+        }
+    }
+    if segs.len() == 1 {
+        let k = val_kind(st.vs, v)
+        if k == K_O || k == K_INST || k == K_CLS || k == K_LIB || k == K_UNDEF { return .None }
+    } else {
+        if val_kind(st.vs, v) == K_UNDEF { return .None }
+    }
+    .Some(v)
+}
+fn q_place_any(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    place: str, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if place == "" { return .None }
+    for part in place.split("|") {
+        match q_place_part(mut st, ix, mut ld, tails, part.clone(), pos, kw, recv, fsi, fi) {
+            .Some(v) => if v != undef(mut st.vs) { return .Some(v) },
+            .None => {}
+        }
+    }
+    .None
+}
+fn q_unwrap_cb(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, hv: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if val_kind(st.vs, hv) != K_FN { return hv }
+    let fp = fn_at(st.vs, val_a(st.vs, hv))
+    need(mut ld, ix, fp.0)
+    let calls = ld.ms[ld.slot[fp.0.to_u64()].to_u64()].fns[fp.1.to_u64()].calls.clone()
+    if calls.len() != 1 { return hv }
+    let c = calls[0]
+    let cv = callee(mut st, ix, mut ld, tails, c, fp.0, fp.1, 0)
+    let ck = val_kind(st.vs, cv)
+    if ck == K_P || ck == K_BOUND || ck == K_METH { return cv }
+    if ck == K_FN {
+        let f2 = fn_at(st.vs, val_a(st.vs, cv))
+        if f2.0 != fp.0 || f2.1 != fp.1 { return cv }
+    }
+    hv
+}
+fn q_handler_any(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    place: str, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    match q_place_any(mut st, ix, mut ld, tails, place, pos, kw, recv, fsi, fi) {
+        .Some(v) => q_unwrap_cb(mut st, ix, mut ld, tails, fsi, fi, v),
+        .None => NONE,
+    }
+}
+fn q_type_clean(ty: str) -> str {
+    let s = ty.trim()
+    let start: u64 = 0
+    while start < s.len() {
+        let c = s.byte(start)
+        if c == '*' || c == '&' || c == ' ' || c == ':' { start += 1 } else { break }
+    }
+    let end = start
+    while end < s.len() {
+        let c = s.byte(end)
+        if c == '<' || c == '[' || c == ' ' || c == '{' || c == '|' || c == ',' || c == '?' { break }
+        end += 1
+    }
+    s[start..end].clone()
+}
+fn q_type_root(ty: str) -> str {
+    for i in 0..ty.len() {
+        if ty.byte(i) == '.' { return ty[0..i].clone() }
+    }
+    ty.clone()
+}
+fn q_type_tail(ty: str) -> str {
+    let tail = ty.clone()
+    let i = ty.len()
+    while i > 0 {
+        i -= 1
+        if ty.byte(i) == '.' { return ty[i + 1..ty.len()].clone() }
+    }
+    tail
+}
+fn q_mod_tail(modn: str) -> str {
+    last_part(modn.clone(), "/")
+}
+fn q_type_kind_from_imports(qr: QueueRules, imports: Map<str, (str, str)>, ty: str) -> str {
+    let root = q_type_root(ty.clone())
+    let found = ""
+    for k in imports.keys_view() {
+        let key = k.clone()
+        if key != ty && key != root { continue }
+        let (modn, _) = imports.get_cloned(key) ?? ("".clone(), "".clone())
+        let mut_k = queue_kind_of_ext(qr, modn.clone())
+        if mut_k == "" {
+            let last = q_mod_tail(modn.clone())
+            if last == root || last.starts_with("$root-") {
+                for mk in qr.modules.keys_view() {
+                    let mm = mk.clone()
+                    if q_mod_match(modn.clone(), mm.clone()) || last == q_mod_tail(mm.clone()) {
+                        mut_k = qr.modules.get_cloned(mm) ?? ""
+                        if mut_k != "" { break }
+                    }
+                }
+            }
+        }
+        if mut_k != "" {
+            if found == "" { found = mut_k.clone() }
+            else if found != mut_k { return "" }
+        }
+    }
+    found
+}
+fn q_class_kind(qr: QueueRules, tail: str) -> str {
+    let found = ""
+    for n in qr.news {
+        if n.class != tail { continue }
+        if found == "" { found = n.kind.clone() }
+        else if found != n.kind { return "" }
+    }
+    found
+}
+fn q_type_kind(qr: QueueRules, imports: Map<str, (str, str)>, ty0: str) -> str {
+    let ty = q_type_clean(ty0)
+    if ty == "" { return "" }
+    let from_imp = q_type_kind_from_imports(qr, imports, ty.clone())
+    if from_imp != "" { return from_imp }
+    q_class_kind(qr, q_type_tail(ty))
+}
+fn q_type_present(ty0: str) -> bool {
+    let t = ty0.trim()
+    t != "" && t != ":"
+}
+fn q_types_kind(qr: QueueRules, imports: Map<str, (str, str)>, tys: Vec<str>) -> str {
+    let found = ""
+    let any = false
+    for t in tys {
+        if !q_type_present(t.clone()) { continue }
+        let k = q_type_kind(qr, imports, t.clone())
+        if k == "" { return "" }
+        if !any { found = k.clone(); any = true }
+        else if found != k { return "" }
+    }
+    if any { found } else { "" }
+}
+fn queue_recv_type_kind(qr: QueueRules, ix: Index, mut ld: Loaded, recv: u32, fsi: u32, fi: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if recv == NO_KID { return "" }
+    let k = tree_kind(at(mut ld, ix, fsi).tree, recv)
+    let nm = tree_name(at(mut ld, ix, fsi).tree, recv)
+    let tys: Vec<str> = []
+    if k == KIND_NAME {
+        let found_ty = expr_type_name(ix, mut ld, fsi, fi, recv)
+        if found_ty is .Some(x) { tys.push(x.clone()) }
+    }
+    let dot_s = dotted(at(mut ld, ix, fsi).tree, recv)
+    if k == KIND_MEMBER {
+        if dot_s is .Some(ds) {
+            if ds.starts_with("this.") || ds.starts_with("self.") {
+                let cls = enclosing_cls(ix, mut ld, fsi, fi)
+                if cls != NONE {
+                    need(mut ld, ix, fsi)
+                    let x = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].types.get_cloned(nm.clone()) ?? ""
+                    if x != "" { tys.push(x) }
+                }
+            }
+        }
+    }
+    if tys.len() == 0 { return "" }
+    need(mut ld, ix, fsi)
+    q_types_kind(qr, ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports, tys)
+}
+pub fn queue_call_kind(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    name: str, recv: u32, fsi: u32, fi: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if recv == NO_KID { return "" }
+    let rv = q_recv_val(mut st, ix, mut ld, tails, recv, fsi, fi)
+    let from_val = queue_kind_of_value(st.qr, st.vs, rv, 0)
+    if from_val != "" && queue_method_index(st.qr, from_val.clone(), name.clone()) is .Some(_) {
+        return from_val
+    }
+    let from_type = queue_recv_type_kind(st.qr, ix, mut ld, recv, fsi, fi)
+    if from_type != "" && queue_method_index(st.qr, from_type.clone(), name.clone()) is .Some(_) {
+        return from_type
+    }
+    "".clone()
+}
+pub fn queue_method_named(qr: QueueRules, name: str) -> bool {
+    for m in qr.methods {
+        if m.method == name && m.action != "none" && m.action != "" { return true }
+    }
+    false
+}
+pub fn queue_new_kind(qr: QueueRules, ix: Index, fsi: u32, class: str) -> Option<(str, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    // Asked at every call: only a class of the table is worth a look at the imports.
+    if !qr.news.any({ x => x.class == class }) { return .None }
+    let kinds = queue_file_kinds(qr, ix, fsi)
+    let out: Option<(str, u32)> = .None
+    for kind in kinds {
+        match queue_new_index(qr, kind.clone(), class.clone()) {
+            .Some(i) => if out is .None { out = .Some((kind.clone(), i)) },
+            .None => {}
+        }
+    }
+    out
+}
+pub fn queue_new_action(qr: QueueRules, i: u32) -> str {
+    if i.to_u64() < qr.news.len() { qr.news[i.to_u64()].action.clone() } else { "" }
+}
+pub fn queue_new_name_place(qr: QueueRules, i: u32) -> str {
+    if i.to_u64() < qr.news.len() { qr.news[i.to_u64()].name.clone() } else { "" }
+}
+pub fn queue_new_handler_place(qr: QueueRules, i: u32) -> str {
+    if i.to_u64() < qr.news.len() { qr.news[i.to_u64()].handler.clone() } else { "" }
+}
+pub fn queue_method_get(qr: QueueRules, i: u32) -> QueueMethod {
+    if i.to_u64() < qr.methods.len() {
+        qr.methods[i.to_u64()].clone()
+    } else {
+        QueueMethod { kind: "", method: "", action: "", name: "", handler: "", when: "" }
+    }
+}
+pub fn queue_row_name(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    place: str, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    q_place_any(mut st, ix, mut ld, tails, place, pos, kw, recv, fsi, fi)
+}
+pub fn queue_row_handler(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    place: str, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if place == "" { return NONE }
+    q_handler_any(mut st, ix, mut ld, tails, place, pos, kw, recv, fsi, fi)
+}
+pub fn queue_row_when(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    place: str, pos: [u32], kw: [(str, u32)], recv: u32, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if place == "" { return NONE }
+    match q_place_any(mut st, ix, mut ld, tails, place, pos, kw, recv, fsi, fi) {
+        .Some(v) => v,
+        .None => NONE,
+    }
+}
+
+pub fn queue_library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let tk = at(mut ld, ix, fsi).tree
+    let kind_node = tree_kind(tk, n)
+    let name = tree_name(tk, n)
+    let out: Vec<LRow> = []
+    if kind_node == KIND_NEW {
+        match queue_new_kind(st.qr, ix, fsi, name.clone()) {
+            .Some(pair) => {
+                let kind = pair.0
+                let ni = pair.1
+                let action = queue_new_action(st.qr, ni)
+                if action != "receive" && action != "send" { return out }
+                let (pos, kw) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
+                let name_place = queue_new_name_place(st.qr, ni)
+                let .Some(namev) = queue_row_name(mut st, ix, mut ld, tails, name_place, pos.view_of(), kw.view_of(), NO_KID, fsi, fi) else { return out }
+                let handler = queue_row_handler(mut st, ix, mut ld, tails, queue_new_handler_place(st.qr, ni), pos.view_of(), kw.view_of(), NO_KID, fsi, fi)
+                let line = at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line
+                out.push(LRow { gives: "queue", verb: lib_s(mut st, action), addr: namev, lib: "queue $kind",
+                    line, event: "", handler, when: NONE })
+            },
+            .None => {}
+        }
+        return out
+    }
+    if kind_node != KIND_CALL || !st.qnear.contains(fsi) { return out }
+    let kids = tree_kids(tk, n)
+    let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
+    let call_name = if name == "" && recv != NO_KID && tree_kind(tk, recv) == KIND_MEMBER {
+        tree_name(tk, recv)
+    } else { name.clone() }
+    if !queue_method_named(st.qr, call_name.clone()) { return out }
+    let kind = queue_call_kind(mut st, ix, mut ld, tails, call_name.clone(), recv, fsi, fi)
+    if kind == "" { return out }
+    let .Some(mi) = queue_method_index(st.qr, kind.clone(), call_name) else { return out }
+    let m = queue_method_get(st.qr, mi)
+    if m.action == "none" || m.action == "" { return out }
+    let (pos, kw) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
+    let .Some(namev) = queue_row_name(mut st, ix, mut ld, tails, m.name.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi) else { return out }
+    let handler = if m.action == "receive" {
+        queue_row_handler(mut st, ix, mut ld, tails, m.handler.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi)
+    } else { NONE }
+    let whenv = if m.when != "" {
+        queue_row_when(mut st, ix, mut ld, tails, m.when.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi)
+    } else { NONE }
+    let line = at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line
+    out.push(LRow { gives: "queue", verb: lib_s(mut st, m.action.clone()), addr: namev, lib: "queue $kind",
+        line, event: "", handler, when: whenv })
+    out
+}
+pub fn queue_handler_fn(vs: Values, v: u32, d: u32) -> Option<(u32, u32)> {
+    if v == NONE || d > 4 { return .None }
+    let k = val_kind(vs, v)
+    if k == K_FN || k == K_BOUND { return .Some(fn_at(vs, val_a(vs, v))) }
+    if k == K_ALT {
+        for j in 0..val_len(vs, v) {
+            match queue_handler_fn(vs, val_child(vs, v, j), d + 1) {
+                .Some(x) => return .Some(x),
+                .None => {}
+            }
+        }
+    }
+    .None
+}
+
+/// The files that can hold a queue client: they import a queue library, or import such a file, at most three steps.
+pub fn queue_near(qr: QueueRules, ix: Index, rev: Map<u32, Vec<u32>>) -> Map<u32, bool> {
+    let out: Map<u32, bool> = []
+    let todo: Vec<u32> = []
+    for si in 0..ix.files.len() {
+        if queue_file_kinds(qr, ix, si.to_u32()).len() > 0 {
+            out.insert(si.to_u32(), true)
+            todo.push(si.to_u32())
+        }
+    }
+    // Files of one Go package see each other without an import.
+    let dirs: Map<str, bool> = []
+    for f in todo {
+        let path = ix.files[f.to_u64()].path.clone()
+        if path.ends_with(".go") { dirs.insert(path[0..path.len() - last_part(path.clone(), "/").len()].clone(), true) }
+    }
+    if dirs.len() > 0 {
+        for si in 0..ix.files.len() {
+            let path = ix.files[si].path.clone()
+            if !path.ends_with(".go") || out.contains(si.to_u32()) { continue }
+            if dirs.contains(path[0..path.len() - last_part(path.clone(), "/").len()].clone()) {
+                out.insert(si.to_u32(), true)
+                todo.push(si.to_u32())
+            }
+        }
+    }
+    let from: u64 = 0
+    for _ in 0..3 {
+        let end = todo.len()
+        for i in from..end {
+            for f in rev.get_cloned(todo[i]) ?? [] {
+                if !out.contains(f) {
+                    out.insert(f, true)
+                    todo.push(f)
+                }
+            }
+        }
+        from = end
+    }
+    out
+}

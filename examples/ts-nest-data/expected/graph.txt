@@ -30,8 +30,13 @@ InvoiceRepository.open -CALLS-> outside ext:typeorm.Repository.find  :47
 InvoiceRepository.open -READS-> table:invoice  :47
 Order -MAPS_TO-> table:orders  :4
 OrderJobs.configure -CALLS-> outside ext:pg-boss.default.schedule  :20
+OrderJobs.configure -SENDS_TO-> orders-queue  :19
 OrderJobs.enqueue -CALLS-> outside ext:pg-boss.default.publish  :11
 OrderJobs.enqueue -CALLS-> outside ext:pg-boss.default.send  :10
+OrderJobs.enqueue -SENDS_TO-> audit-queue  :9
+OrderJobs.enqueue -SENDS_TO-> orders-queue  :9
+OrderJobs.handle -RECEIVES_FROM-> audit-queue  :23
+OrderJobs.handle -RECEIVES_FROM-> orders-queue  :23
 OrderJobs.start -CALLS-> OrderJobs.handle  :15
 OrderJobs.start -CALLS-> outside ext:pg-boss.default.work  :15
 OrdersService.all -CALLS-> outside ext:typeorm.Repository.find  :14
@@ -90,6 +95,9 @@ customers.service.ts -IMPORTS-> customer.schema.ts  :1
 customers.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
 customers.service.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 customers.service.ts -IMPORTS-> outside ext:mongoose  :1
+fact OrderJobs.configure when = */5 * * * *
+fact audit-queue qname = cdk:name:queue:audit-queue
+fact orders-queue qname = cdk:name:queue:orders-queue
 field Customer.name: -  :5
 field CustomersService.model: -  :7
 field Invoice.id: -  :10
@@ -162,6 +170,8 @@ orders.service.ts -IMPORTS-> outside ext:typeorm  :1
 table collection:customers  -:5  [mongoose-collection]
 table table:invoice  -:10  [typeorm-table]
 table table:orders  -:4  [typeorm-table]
+topic audit-queue  -:0
+topic orders-queue  -:0
 type Customer  src/customers/customer.schema.ts:5
 type CustomerDocument  src/customers/customer.schema.ts:9
 type CustomersService  src/customers/customers.service.ts:7

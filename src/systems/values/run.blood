@@ -43,7 +43,7 @@ fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>>
     }
     rev
 }
-fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>) -> Vec<u32>
+fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>, qr: QueueRules) -> Vec<u32>
     needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<u32> = []
     let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
@@ -59,6 +59,9 @@ fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Ve
             for g in aws.gates {
                 if m.contains(g.clone()) { hit = true }
             }
+            for qm in qr.modules.keys_view() {
+                if q_mod_match(m.clone(), qm.clone()) { hit = true }
+            }
         }
         if lang == "typescript" && fetch_name != "" && ix_has_callname(ix, si.to_u32(), fetch_name.clone()) { hit = true }
         if hit { out.push(si.to_u32()) }
@@ -73,10 +76,11 @@ pub fn values_run(dir: str, lost_flag: bool) -> str
     let tails = fv_tails(ix)
     let aws = load_aws("rules/calls/aws.json")?
     let hr = load_http("rules/needs/http.json")?
+    let qr = load_queues("rules/needs/queues.json")?
     let ld = new_loaded(ix)
     let e = new_engine()
-    let seed = seed_files(ix, aws, hr, tails)
-    run_engine(mut e, ix, mut ld, tails, aws, hr, ix.rev, seed)?
+    let seed = seed_files(ix, aws, hr, tails, qr.clone())
+    run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
     if ld.err_kind == 3 {

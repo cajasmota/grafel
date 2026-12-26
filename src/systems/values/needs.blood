@@ -10,6 +10,15 @@ struct Need {
     base: str,
     gid: i64,
 }
+struct QueueFact {
+    file: str,
+    fname: str,
+    line: u32,
+    action: str,
+    name: str,
+    when: str,
+    gid: i64,
+}
 struct Offer {
     id: [u8; 16],
     verb: str,
@@ -340,6 +349,35 @@ fn needs_entity_frame(mut out: std.bytes.Bytes, name: str, line: u32) {
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
+fn needs_queue_entity_frame(mut out: std.bytes.Bytes, name: str, qname: str) {
+    let body = std.bytes.Bytes.new()
+    for s in ["SCOPE.MessageTopic".clone(), name.clone(), "".clone(), qname.clone(),
+        "queue".clone(), "".clone(), "".clone(), "".clone()] { needs_text(mut body, s) }
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+fn needs_queue_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, kind: str, when: str) {
+    let props: Vec<(str, str)> = []
+    props.push(("bound".clone(), "needs".clone()))
+    props.push(("line".clone(), "$line"))
+    if when != "" { props.push(("when".clone(), when.clone())) }
+    props.sort_by { a, b => a.0.cmp(b.0) }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(from)
+    body.push_bytes(to)
+    needs_text(mut body, kind)
+    needs_text(mut body, "")
+    grafel.wire.put_uvarint(mut body, props.len())
+    for p in props {
+        needs_text(mut body, p.0)
+        needs_text(mut body, p.1)
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
 fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, base: str, matched: str, one_of: u32) {
     let props: Vec<(str, str)> = []
     props.push(("bound".clone(), "needs".clone()))
@@ -361,24 +399,26 @@ fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
-fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>, Vec<QueueFact>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let ix = open_index_part_root(dir, root)?
     defer close_index(move ix)?
     let tails = fv_tails(ix)
     let aws = load_aws("rules/calls/aws.json")?
     let hr = load_http("rules/needs/http.json")?
+    let qr = load_queues("rules/needs/queues.json")?
     let ld = new_loaded(ix)
     let e = new_engine()
-    let seed = seed_files(ix, aws, hr, tails)
-    run_engine(mut e, ix, mut ld, tails, aws, hr, ix.rev, seed)?
+    let seed = seed_files(ix, aws, hr, tails, qr.clone())
+    run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
     let needs: Vec<Need> = []
     let aws_facts: Vec<AwsFact> = []
+    let queue_facts: Vec<QueueFact> = []
     for k in e.facts.keys_view() {
         let gives = e.strs[k.gives.to_u64()].clone()
-        let info = e.facts.get_cloned(k) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "" }
+        let info = e.facts.get_cloned(k) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "", when: "" }
         let file = e.strs[k.file.to_u64()].clone()
         let fname = e.strs[k.fname.to_u64()].clone()
         let verb = e.strs[k.verb.to_u64()].clone()
@@ -388,6 +428,8 @@ fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<Aws
         } else if gives == "aws" {
             aws_facts.push(AwsFact { file, fname, line: k.line, verb, path, base: info.base, origin: info.origin, gid: info.gid,
                 call_line: info.call_line, moved: info.moved, profile: info.profile, event: info.event, code: info.code, also: info.also })
+        } else if gives == "queue" {
+            queue_facts.push(QueueFact { file, fname, line: k.line, action: verb, name: path, when: info.when, gid: info.gid })
         }
     }
     needs.sort_by { a, b =>
@@ -397,12 +439,16 @@ fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<Aws
         a.file.cmp(b.file).then(a.fname.cmp(b.fname)).then(a.call_line.cmp(b.call_line)).then(a.line.cmp(b.line))
             .then(a.verb.cmp(b.verb)).then(a.path.cmp(b.path))
     }
+    queue_facts.sort_by { a, b =>
+        a.file.cmp(b.file).then(a.fname.cmp(b.fname)).then(a.line.cmp(b.line)).then(a.action.cmp(b.action))
+            .then(a.name.cmp(b.name)).then(a.when.cmp(b.when))
+    }
     let lost: Vec<(str, u32)> = []
     for reason in e.lost_order {
         lost.push((reason.clone(), e.lost.get_cloned(reason.clone()) ?? 0))
     }
     lost.sort_by { a, b => a.0.cmp(b.0) }
-    (needs, lost, aws_facts)
+    (needs, lost, aws_facts, queue_facts)
 }
 /// A client interface's method asks for the address its annotations name: a fact the Java rules leave on it.
 fn needs_client_needs(db: bloody.sqlite.Db) -> Vec<Need> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
@@ -442,6 +488,7 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Cl
     let needs = got.0
     let lost = got.1
     let aws_facts = got.2
+    let queue_facts = got.3
     let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
     defer db.close_keep()?
     let offers = needs_offers(db)?
@@ -480,6 +527,25 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Cl
             needs_link_frame(mut links, uid, oid, nd.line, nd.base.clone(), "", one)
         }
     }
+    let qseen: Map<str, bool> = []
+    for nd in queue_facts {
+        if needs_is_test(nd.file.clone()) { continue }
+        if nd.name == "" { continue }
+        let uid = match needs_identity(db, nd.gid)? {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let kind = if nd.action == "send" { "SENDS_TO".clone() }
+            else if nd.action == "receive" { "RECEIVES_FROM".clone() }
+            else { continue }
+        let qname = "cdk:name:queue:${nd.name}"
+        let oid = needs_entity_id("SCOPE.MessageTopic", nd.name.clone(), "", qname.clone())
+        if !qseen.contains(nd.name.clone()) {
+            qseen.insert(nd.name.clone(), true)
+            needs_queue_entity_frame(mut ents, nd.name.clone(), qname)
+        }
+        needs_queue_link_frame(mut links, uid, oid, nd.line, kind, nd.when.clone())
+    }
     let open_extra = std.bytes.Bytes.new()
     if !no_calls {
         let cdk_e = std.sys.Fs.read("$dir/cross/cdk/entities.facts")?
@@ -497,6 +563,10 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Cl
     let rb = std.sys.Fs.read(rule_path)?
     for b in std.crypto.sha256(rb.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
     inputs.push_str("\t$rule_path\n")
+    let qrule_path = "rules/needs/queues.json"
+    let qrb = std.sys.Fs.read(qrule_path)?
+    for b in std.crypto.sha256(qrb.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
+    inputs.push_str("\t$qrule_path\n")
     let aws_path = "rules/calls/aws.json"
     let ab = std.sys.Fs.read(aws_path)?
     for b in std.crypto.sha256(ab.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
@@ -523,7 +593,7 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Cl
     grafel.facts.write_publish("$out/said.txt", sb.view_of())?
 }
 fn needs_inputs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let out: Vec<str> = ["rules/needs/http.json", "rules/calls/aws.json"]
+    let out: Vec<str> = ["rules/needs/http.json", "rules/needs/queues.json", "rules/calls/aws.json"]
     for f in ["cross/cdk/entities.facts", "cross/cdk/links.facts"] { out.push(std.path.join(dir, f)) }
     for l in grafel.lean.langs() {
         for f in ["syntax.facts", "lean.facts"] {

@@ -9,17 +9,20 @@ pub struct Row {
     pub lib: str,
     pub call_line: u32,
     pub event: str,
+    pub handler: u32,
+    pub when: u32,
 }
 @derive(Copy, std.Eq, std.Hash)
-pub struct FactKey { pub file: u32, pub fname: u32, pub line: u32, pub gives: u32, pub verb: u32, pub path: u32 }
+pub struct FactKey { pub file: u32, pub fname: u32, pub line: u32, pub gives: u32, pub verb: u32, pub path: u32, pub when: u32 }
 pub struct Fact { pub depth: u32, pub how: str, pub origin: i64, pub gid: i64, pub moved: bool, pub base: str,
-    pub call_line: u32, pub profile: str, pub event: str, pub code: str, pub also: str }
+    pub call_line: u32, pub profile: str, pub event: str, pub code: str, pub also: str, pub when: str }
 @derive(Copy)
-struct Site { si: u32, fi: u32, n: u32, inst: u32 }
+struct Site { si: u32, fi: u32, n: u32, inst: u32, sure: bool }
 @derive(std.Eq, std.Hash)
 struct ApplyKey { gsi: u32, gfi: u32, gives: str, verb: u32, addr: u32, fsi: u32, ffi: u32, n: u32 }
 pub struct Engine {
     pub st: Eval,
+    pub argnames: Map<u32, Map<str, bool>>,
     pub summary: Map<(u32, u32), Vec<Row>>,
     pub queue: Vec<(u32, u32)>,
     pub qhead: u64,
@@ -44,7 +47,7 @@ fn intern(mut e: Engine, s: str) -> u32 {
 }
 pub fn new_engine() -> Engine needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     Engine {
-        st: new_eval(), summary: [], queue: [], qhead: 0, queued: [], facts: [], lost: [], lost_order: [],
+        argnames: [], st: new_eval(), summary: [], queue: [], qhead: 0, queued: [], facts: [], lost: [], lost_order: [],
         lostseen: [], applied: [], sitecache: [], strs: [], str_at: [], side: [], test_dirs: [],
     }
 }
@@ -141,10 +144,12 @@ fn close_val(mut e: Engine, v: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys
         return cat(mut e.st.vs, parts.view_of())
     }
     if t == K_ALT {
+        let tag = alt_tag(e.st.vs, v)
         let parts: Vec<u32> = []
         for j in 0..val_len(e.st.vs, v) {
             parts.push(close_val(mut e, val_child(e.st.vs, v, j)))
         }
+        if tag != 0 { return alt_keep(mut e.st.vs, tag, parts.view_of()) }
         return alt(mut e.st.vs, parts.view_of())
     }
     v
@@ -198,6 +203,23 @@ fn base_of(toks: [Tok]) -> str {
     }
     std.text.join(out, "")
 }
+fn queue_when_text(mut e: Engine, v: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let exps = expand(mut e.st.vs, v)
+    if exps.len() == 0 { return "".clone() }
+    let out = std.bytes.Bytes.new()
+    for tok in exps[0] {
+        if tok.kind == TOK_TEXT {
+            out.push_str(tok.text.clone())
+        } else if tok.kind == TOK_SET {
+            out.push_str("${")
+            out.push_str(tok.text.clone())
+            out.push_str("}")
+        } else {
+            out.push_str("{}")
+        }
+    }
+    out.into_str_lossy()
+}
 fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let verb = close_val(mut e, row.verb)
@@ -231,6 +253,18 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
         let cond: Map<u64, u8> = []
         verbs.push((vstr, cond))
     }
+    let hsi: u32 = si
+    let hfi: u32 = fi
+    if row.gives == "queue" && val_kind(e.st.vs, verb) == K_S && text_at(e.st.vs, val_a(e.st.vs, verb)) == "receive" && row.handler != NONE {
+        match queue_handler_fn(e.st.vs, row.handler, 0) {
+            .Some(pair) => { hsi = pair.0; hfi = pair.1 },
+            .None => {
+                note_lost(mut e, "queue: handler unknown", si, fi, row.origin)
+                return
+            },
+        }
+    }
+    let when_txt = if row.gives == "queue" && row.when != NONE { queue_when_text(mut e, row.when) } else { "".clone() }
     let exps = expandc(mut e.st.vs, addr)
     let multi = exps.len() > 1 && row.gives == "aws"
     let any_prof = false
@@ -267,6 +301,29 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
                 }
                 pair = (p0, t0)
                 base = base_of(toks)
+            } else if row.gives == "queue" {
+                let all_any = toks.len() > 0 && toks.all({ t => t.kind == TOK_ANY })
+                if all_any {
+                    let why = "queue: ${why_vs(e.st.vs, addr)}"
+                    note_lost(mut e, why, si, fi, row.origin)
+                    continue
+                }
+                let bytes: Vec<u8> = []
+                for tok in toks {
+                    if tok.kind == TOK_TEXT {
+                        for j in 0..tok.text.len() { bytes.push(tok.text.byte(j)) }
+                    } else {
+                        let already = bytes.len() >= 2 && bytes[bytes.len() - 2] == '{' && bytes[bytes.len() - 1] == '}'
+                        if !already { bytes.push('{'); bytes.push('}') }
+                    }
+                }
+                let qp = std.text.from_utf8(bytes) ?? ""
+                if !has_alnum(qp.replace("{}", "")) {
+                    let why = "queue: ${why_vs(e.st.vs, addr)}"
+                    note_lost(mut e, why, si, fi, row.origin)
+                    continue
+                }
+                pair = (qp, false)
             } else {
                 let all_any = toks.len() > 0 && toks.all({ t => t.kind == TOK_ANY })
                 if all_any {
@@ -288,12 +345,13 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
             }
             let path = pair.0
             let tail = pair.1
-            let w = where_of(ix, mut ld, si, fi)?
+            let w = where_of(ix, mut ld, hsi, hfi)?
             let fk = FactKey { file: intern(mut e, w.0.clone()), fname: intern(mut e, w.1.clone()), line: w.2,
-                gives: intern(mut e, row.gives.clone()), verb: intern(mut e, v.clone()), path: intern(mut e, path.clone()) }
+                gives: intern(mut e, row.gives.clone()), verb: intern(mut e, v.clone()), path: intern(mut e, path.clone()),
+                when: intern(mut e, when_txt.clone()) }
             let set = true
             if e.facts.contains(fk.clone()) {
-                let old = e.facts.get_cloned(fk.clone()) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "" }
+                let old = e.facts.get_cloned(fk.clone()) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "", when: "" }
                 if row.depth >= old.depth {
                     set = false
                     if row.gives != "http" && row.call_line > 0 {
@@ -302,7 +360,7 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
                         if !already {
                             let na = if old.also == "" { line_txt.clone() } else { "${old.also},$line_txt" }
                             let nf = Fact { depth: old.depth, how: old.how.clone(), origin: old.origin, gid: old.gid, moved: old.moved, base: old.base.clone(),
-                                call_line: old.call_line, profile: old.profile.clone(), event: old.event.clone(), code: old.code.clone(), also: na }
+                                call_line: old.call_line, profile: old.profile.clone(), event: old.event.clone(), code: old.code.clone(), also: na, when: old.when.clone() }
                             e.facts.insert(fk, nf)
                         }
                     }
@@ -310,10 +368,10 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
             }
             if set {
                 let how = if tail { "tail" } else { "seen" }
-                let fg = gid_of(mut ld, ix, si, fi)
+                let fg = gid_of(mut ld, ix, hsi, hfi)
                 let cd = side_code(e, w.0.clone())
                 e.facts.insert(fk, Fact { depth: row.depth, how: how.clone(), origin: row.origin, gid: fg, moved: fg != row.origin,
-                    base: base.clone(), call_line: row.call_line, profile: prof.clone(), event: row.event.clone(), code: cd, also: "" })
+                    base: base.clone(), call_line: row.call_line, profile: prof.clone(), event: row.event.clone(), code: cd, also: "", when: when_txt.clone() })
             }
         }
     }
@@ -354,8 +412,188 @@ fn known_parts(mut e: Engine, v: u32) -> Vec<str> needs { bloody.sqlite.DbFlat, 
     }
     out
 }
+fn type_head(ty: str) -> str {
+    let t = ty.trim()
+    let a: u64 = 0
+    while a < t.len() {
+        let b = t.byte(a)
+        if b == ' ' || b == '*' || b == '&' || b == '?' { a += 1 } else { break }
+    }
+    let b = a
+    while b < t.len() {
+        let c = t.byte(b)
+        if c == '<' || c == '[' || c == ' ' || c == '{' || c == '|' || c == ',' || c == '?' || c == ':' { break }
+        b += 1
+    }
+    last_part(t[a..b].clone(), ".")
+}
+fn type_class(mut ld: Loaded, ix: Index, fsi: u32, ty0: str, tails: Map<(str, str), Vec<Tail>>) -> Option<(u32, u32)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let ty = type_head(ty0)
+    if ty == "" { return .None }
+    need(mut ld, ix, fsi)
+    if at(mut ld, ix, fsi).class_at.contains(ty.clone()) {
+        return .Some((fsi, at(mut ld, ix, fsi).class_at.get_cloned(ty) ?? 0))
+    }
+    if !at(mut ld, ix, fsi).imports.contains(ty.clone()) { return .None }
+    let pair = at(mut ld, ix, fsi).imports.get_cloned(ty.clone()) ?? ("".clone(), "".clone())
+    if pair.0 == "" { return .None }
+    match fv_resolve(ix, fsi, pair.0, tails) {
+        .Some(tf) => {
+            let cname = if pair.1 == "" || pair.1 == "*" || pair.1 == "default" { ty.clone() } else { pair.1.clone() }
+            need(mut ld, ix, tf)
+            if at(mut ld, ix, tf).class_at.contains(cname.clone()) {
+                return .Some((tf, at(mut ld, ix, tf).class_at.get_cloned(cname) ?? 0))
+            }
+            .None
+        },
+        .None => .None,
+    }
+}
+fn class_gid(ix: Index, fsi: u32, cname: str) -> Option<i64> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let fnode = match ix.files[fsi.to_u64()].node {
+        .Some(n) => n,
+        .None => return .None,
+    }
+    let s = ix.db.prepare("select id from node where kind=3 and file=?1 and name=?2 limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, fnode)?
+    s.bind_text(2, cname.clone())?
+    if s.step()? { return .Some(s.column_i64(0)) }
+    .None
+}
+fn class_impls(ix: Index, gid: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Vec<i64> = []
+    let s = ix.db.prepare("select src from link where dst=?1 and kind in (3,4)")?
+    defer s.finalize()?
+    s.bind_i64(1, gid)?
+    while s.step()? { out.push(s.column_i64(0)) }
+    out
+}
+fn node_class(ix: Index, gid: i64) -> Option<(i64, str)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let s = ix.db.prepare("select file,name from node where id=?1 and kind=3")?
+    defer s.finalize()?
+    s.bind_i64(1, gid)?
+    if s.step()? { return .Some((s.column_i64(0), s.column_text(1)?.clone())) }
+    .None
+}
+fn class_has_method(mut ld: Loaded, ix: Index, fsi: u32, ci: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let m = at(mut ld, ix, fsi)
+    m.classes[ci.to_u64()].methods.contains(name)
+}
+fn class_method_index(mut ld: Loaded, ix: Index, fsi: u32, ci: u32, name: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let m = at(mut ld, ix, fsi)
+    m.classes[ci.to_u64()].methods.get_cloned(name) ?? 0
+}
+fn class_name_of(mut ld: Loaded, ix: Index, fsi: u32, ci: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let m = at(mut ld, ix, fsi)
+    m.classes[ci.to_u64()].name.clone()
+}
+fn class_type_field(mut ld: Loaded, ix: Index, fsi: u32, cls: u32, name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if cls == NONE { return "" }
+    need(mut ld, ix, fsi)
+    let m = at(mut ld, ix, fsi)
+    m.classes[cls.to_u64()].types.get_cloned(name) ?? ""
+}
+fn enclosing_class_of(mut ld: Loaded, ix: Index, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let m = at(mut ld, ix, fsi)
+    m.fns[fi.to_u64()].cls
+}
+fn resolve_class_method(mut ld: Loaded, ix: Index, fsi: u32, ci: u32, name: str,
+    tails: Map<(str, str), Vec<Tail>>, d: u32) -> Vec<(u32, u32)>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Vec<(u32, u32)> = []
+    if d > 4 { return out }
+    let has = class_has_method(mut ld, ix, fsi, ci, name.clone())
+    if has {
+        let mi = class_method_index(mut ld, ix, fsi, ci, name.clone())
+        out.push((fsi, mi))
+    }
+    let cname = class_name_of(mut ld, ix, fsi, ci)
+    match class_gid(ix, fsi, cname)? {
+        .Some(g) => {
+            for sg in class_impls(ix, g)? {
+                if sg <= 0 { continue }
+                match node_class(ix, sg)? {
+                    .Some((fnode, iname)) => {
+                        match ix.node_map.get_cloned(fnode) {
+                            .Some(cf) => {
+                                need(mut ld, ix, cf)
+                                match at(mut ld, ix, cf).class_at.get_cloned(iname) {
+                                    .Some(ci2) => {
+                                        let sub = resolve_class_method(mut ld, ix, cf, ci2, name.clone(), tails, d + 1)?
+                                        for p in sub {
+                                            let have = false
+                                            for x in out { if x.0 == p.0 && x.1 == p.1 { have = true; break } }
+                                            if !have { out.push(p) }
+                                        }
+                                    },
+                                    .None => {}
+                                }
+                            },
+                            .None => {}
+                        }
+                    },
+                    .None => {}
+                }
+            }
+        },
+        .None => {}
+    }
+    out
+}
+fn call_static_type(mut ld: Loaded, ix: Index, fsi: u32, fi: u32, n: u32) -> Vec<str>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<str> = []
+    need(mut ld, ix, fsi)
+    let kids = tree_kids(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, n)
+    if kids.len() == 0 { return out }
+    let recv = kids[0]
+    if recv == NO_KID { return out }
+    let dot = match dotted(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, recv) {
+        .Some(s) => s,
+        .None => return out,
+    }
+    if dot == "" { return out }
+    let fcls = enclosing_class_of(mut ld, ix, fsi, fi)
+    if dot.starts_with("this.") || dot.starts_with("self.") {
+        let field = last_part(dot.clone(), ".")
+        let ty = class_type_field(mut ld, ix, fsi, fcls, field)
+        if ty != "" { out.push(ty) }
+        return out
+    }
+    if dot.contains(".") { return out }
+    match expr_type_name(ix, mut ld, fsi, fi, recv) {
+        .Some(ty) => if ty != "" { out.push(ty) },
+        .None => {}
+    }
+    out
+}
+/// The declared type of the receiver has this method, and it is another function: the call need not be worked out.
+fn goes_elsewhere(mut ld: Loaded, ix: Index, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    need(mut ld, ix, fsi)
+    let slot = ld.slot[fsi.to_u64()].to_u64()
+    if ld.ms[slot].lang != "typescript" { return false }
+    let name = tree_name(ld.ms[slot].tree, n)
+    if name == "" { return false }
+    let any = false
+    for ty in call_static_type(mut ld, ix, fsi, fi, n) {
+        let .Some(cls) = type_class(mut ld, ix, fsi, ty, tails) else { return false }
+        for p in resolve_class_method(mut ld, ix, cls.0, cls.1, name.clone(), tails, 0)? {
+            if p.0 == gsi && p.1 == gfi { return false }
+            any = true
+        }
+    }
+    any
+}
 fn refs(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return (false, NO_KID) }
     let cv = callee(mut e.st, ix, mut ld, tails, n, fsi, fi, 0)
     let ck = val_kind(e.st.vs, cv)
@@ -376,6 +614,25 @@ fn refs(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
         if fp.0 == gsi && fp.1 == gfi {
             if ck == K_FN { return (true, NO_KID) }
             return (true, val_child(e.st.vs, cv, 0))
+        }
+    }
+    let cname = tree_name(at(mut ld, ix, fsi).tree, n)
+    if cname != "" {
+        let tys = call_static_type(mut ld, ix, fsi, fi, n)
+        let seen: Map<(u32, u32), bool> = []
+        for ty in tys {
+            match type_class(mut ld, ix, fsi, ty, tails) {
+                .Some(pair) => {
+                    if !seen.contains(pair.clone()) {
+                        seen.insert(pair.clone(), true)
+                        let ms = resolve_class_method(mut ld, ix, pair.0, pair.1, cname.clone(), tails, 0)?
+                        for p in ms {
+                            if p.0 == gsi && p.1 == gfi { return (true, NO_KID) }
+                        }
+                    }
+                },
+                .None => {}
+            }
         }
     }
     (false, NO_KID)
@@ -438,6 +695,16 @@ fn node_file_si(ix: Index, mut ld: Loaded, gid: i64) -> Option<u32> needs { bloo
         .None => { ld.node_files.insert(gid, NONE); .None },
     }
 }
+/// Whether the file has a call of this name, or, for a function outside of classes, of an import of it under another name.
+fn may_call(ix: Index, fid: u32, name: str, plain: bool) -> bool {
+    if ix_has_callname(ix, fid, name) { return true }
+    if !plain { return false }
+    for i in 0..ix.imports[fid.to_u64()].len() {
+        let (local, _, from) = ix_import_at(ix, fid, i)
+        if (from == name || from == "" || from == "default" || from == "*") && ix_has_callname(ix, fid, local) { return true }
+    }
+    false
+}
 fn sites_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32)
     -> Vec<Site> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
@@ -492,7 +759,7 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                                 for c in named { usev.push(c) }
                             } else if cands.len() > 1 {
                                 for c in cands {
-                                    let (found, _) = refs(mut e, ix, mut ld, tails, fsi2, c.0, c.1, gsi, gfi)
+                                    let (found, _) = refs(mut e, ix, mut ld, tails, fsi2, c.0, c.1, gsi, gfi)?
                                     if found { usev.push(c) }
                                 }
                             } else if cands.len() == 1 {
@@ -501,7 +768,7 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                             for (F, n) in usev {
                                 let sk = (fsi2, F, n)
                                 if seen.contains(sk.clone()) { continue }
-                                let (found, inst) = refs(mut e, ix, mut ld, tails, fsi2, F, n, gsi, gfi)
+                                let (found, inst) = refs(mut e, ix, mut ld, tails, fsi2, F, n, gsi, gfi)?
                                 if !found {
                                     let kids = tree_kids(at(mut ld, ix, fsi2).tree, n)
                                     if kids.len() > 0 && kids[0] != NO_KID {
@@ -511,7 +778,7 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                                     }
                                 }
                                 seen.insert(sk, true)
-                                out.push(Site { si: fsi2, fi: F, n: n, inst: if found { inst } else { NO_KID } })
+                                out.push(Site { si: fsi2, fi: F, n: n, inst: if found { inst } else { NO_KID }, sure: found })
                             }
                         }
                     }
@@ -528,7 +795,7 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
         }
         let snap = files.clone()
         for f2 in snap {
-            if f2 != gsi && at(mut ld, ix, f2).exports.len() > 0 {
+            if f2 != gsi && ix.exports[f2.to_u64()].len() > 0 {
                 for f3 in rev.get_cloned(f2) ?? [] {
                     if !files.contains(f3) { files.push(f3) }
                 }
@@ -540,6 +807,8 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
         if name != "" && gcls == NONE && fid != gsi && !ix_has_callname(ix, fid, name.clone()) && ix.imports[fid.to_u64()].len() == 0 {
             continue
         }
+        // A model is not built to look for a call that the facts of the file do not have.
+        if name != "" && fid != gsi && !may_call(ix, fid, name.clone(), gcls == NONE) { continue }
         let nf = at(mut ld, ix, fid).fns.len()
         for F in 0..nf {
             let fu = F.to_u32()
@@ -550,11 +819,25 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 if seen.contains(sk.clone()) { continue }
                 let nn = tree_name(at(mut ld, ix, fid).tree, n)
                 if name != "" && nn != name && !at(mut ld, ix, fid).imports.contains(nn) { continue }
-                let (found, inst) = refs(mut e, ix, mut ld, tails, fid, fu, n, gsi, gfi)
-                if found {
-                    seen.insert(sk, true)
-                    out.push(Site { si: fid, fi: fu, n: n, inst: inst })
-                }
+                if goes_elsewhere(mut ld, ix, tails, fid, fu, n, gsi, gfi)? { continue }
+                let (found, inst) = refs(mut e, ix, mut ld, tails, fid, fu, n, gsi, gfi)?
+                if !found { continue }
+                seen.insert(sk, true)
+                out.push(Site { si: fid, fi: fu, n: n, inst: inst, sure: true })
+            }
+        }
+    }
+    out
+}
+/// The last part of every name that some call of the file gets as an argument.
+fn arg_names(m: FileModel) -> Map<str, bool> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Map<str, bool> = []
+    for F in 0..m.fns.len() {
+        for n in m.fns[F].calls {
+            if tree_kind(m.tree, n) != KIND_CALL { continue }
+            let kids = tree_kids(m.tree, n)
+            for i in 1..kids.len() {
+                if dotted(m.tree, kids[i]) is .Some(d) { out.insert(last_part(d, "."), true) }
             }
         }
     }
@@ -570,6 +853,13 @@ fn passed_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         if !files.contains(f2) { files.push(f2) }
     }
     for fid in files {
+        if !e.argnames.contains(fid) {
+            need(mut ld, ix, fid)
+            let held = arg_names(ld.ms[ld.slot[fid.to_u64()].to_u64()])
+            e.argnames.insert(fid, held)
+        }
+        let passes = match e.argnames.get_view(fid) { .Some(names) => names.contains(name), .None => false }
+        if !passes { continue }
         let nf = at(mut ld, ix, fid).fns.len()
         for F in 0..nf {
             let calls = at(mut ld, ix, fid).fns[F].calls.clone()
@@ -647,7 +937,10 @@ fn is_wrapper_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
     -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let ap = places(mut e.st.vs, row.addr)
     let vp = places(mut e.st.vs, row.verb)
-    if ap.len() == 0 && vp.len() == 0 { return false }
+    let hp: Vec<u32> = if row.handler != NONE { places(mut e.st.vs, row.handler) } else { [] }
+    let wp: Vec<u32> = if row.when != NONE { places(mut e.st.vs, row.when) } else { [] }
+    if ap.len() == 0 && vp.len() == 0 && hp.len() == 0 && wp.len() == 0 { return false }
+    if row.gives == "queue" { return true }
     if vp.len() > 0 && verb_open(e.st.vs, row.verb) { return true }
     if ap.len() > 0 {
         if row.gives != "http" { return true }
@@ -691,14 +984,20 @@ fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
                 }
             }
             let nv = subst(mut e.st.vs, rw.verb, fm.clone())
-            let na = subst(mut e.st.vs, rw.addr, fm)
+            let na = subst(mut e.st.vs, rw.addr, fm.clone())
+            let nh = if rw.handler == NONE { NONE } else { subst(mut e.st.vs, rw.handler, fm.clone()) }
+            let nw = if rw.when == NONE { NONE } else { subst(mut e.st.vs, rw.when, fm) }
             wfi = par
-            rw = Row { gives: rw.gives, verb: nv, addr: na, depth: rw.depth, origin: rw.origin, lib: rw.lib, call_line: rw.call_line, event: rw.event }
+            rw = Row { gives: rw.gives, verb: nv, addr: na, depth: rw.depth, origin: rw.origin, lib: rw.lib,
+                call_line: rw.call_line, event: rw.event, handler: nh, when: nw }
         } else {
             break
         }
     }
-    if places(mut e.st.vs, rw.verb).len() == 0 && places(mut e.st.vs, rw.addr).len() == 0 {
+    let ap = places(mut e.st.vs, rw.verb).len() + places(mut e.st.vs, rw.addr).len()
+        + (if rw.handler != NONE { places(mut e.st.vs, rw.handler).len() } else { 0 })
+        + (if rw.when != NONE { places(mut e.st.vs, rw.when).len() } else { 0 })
+    if ap == 0 {
         emit_row(mut e, ix, mut ld, rw, wsi, wfi)?
         return
     }
@@ -711,7 +1010,7 @@ fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     if e.summary.contains(key.clone()) {
         let d = e.summary.get_cloned(key.clone()) ?? []
         for x in d {
-            if x.gives == rw.gives && x.verb == rw.verb && x.addr == rw.addr { return }
+            if x.gives == rw.gives && x.verb == rw.verb && x.addr == rw.addr && x.handler == rw.handler && x.when == rw.when { return }
         }
         if d.len() >= 32 {
             lost_inc(mut e, "more than 32 rows of one function")
@@ -734,16 +1033,36 @@ fn scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
     let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
     let http_file = lib_is_http_file(ix, si, hr, tails)
         || (at(mut ld, ix, si).lang == "typescript" && fetch_name != "" && ix_has_callname(ix, si, fetch_name))
+    let queues = e.st.qnear.contains(si) && queue_file_kinds(e.st.qr, ix, si).len() > 0
     for fi in 0..nf {
         let calls = at(mut ld, ix, si).fns[fi].calls.clone()
         for n in calls {
             let rows = library(mut e.st, ix, mut ld, tails, aws, hr, aws_file, http_file, n, si, fi.to_u32())
+            let has_q = false
             for r in rows {
+                if r.gives == "queue" { has_q = true }
                 let cl = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
                 if r.line > 0 { cl = r.line }
                 let nr = Row { gives: r.gives.clone(), verb: r.verb, addr: r.addr, depth: 0,
-                    origin: gid_of(mut ld, ix, si, fi.to_u32()), lib: r.lib.clone(), call_line: cl, event: r.event.clone() }
+                    origin: gid_of(mut ld, ix, si, fi.to_u32()), lib: r.lib.clone(), call_line: cl, event: r.event.clone(),
+                    handler: r.handler, when: r.when }
                 add_row(mut e, ix, mut ld, tails, [], nr, si, fi.to_u32())?
+            }
+            let k = tree_kind(at(mut ld, ix, si).tree, n)
+            if k == KIND_CALL && !has_q && queues {
+                let nm = tree_name(at(mut ld, ix, si).tree, n)
+                let kids = tree_kids(at(mut ld, ix, si).tree, n)
+                let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
+                let call_name = if nm == "" && recv != NO_KID && tree_kind(at(mut ld, ix, si).tree, recv) == KIND_MEMBER {
+                    tree_name(at(mut ld, ix, si).tree, recv)
+                } else { nm }
+                if call_name != "" && queue_method_named(e.st.qr, call_name.clone()) {
+                    let kind = queue_call_kind(mut e.st, ix, mut ld, tails, call_name, recv, si, fi.to_u32())
+                    if kind == "" {
+                        note_lost(mut e, "queue: receiver is not a client", si, fi.to_u32(),
+                            gid_of(mut ld, ix, si, fi.to_u32()))
+                    }
+                }
             }
         }
         need(mut ld, ix, si)
@@ -752,7 +1071,8 @@ fn scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
             let rows = lib_aws_annot(mut e.st, ix, mut ld, tails, aws, a, si, fi.to_u32())
             for r in rows {
                 let nr = Row { gives: r.gives.clone(), verb: r.verb, addr: r.addr, depth: 0,
-                    origin: gid_of(mut ld, ix, si, fi.to_u32()), lib: r.lib.clone(), call_line: r.line, event: r.event.clone() }
+                    origin: gid_of(mut ld, ix, si, fi.to_u32()), lib: r.lib.clone(), call_line: r.line, event: r.event.clone(),
+                    handler: r.handler, when: r.when }
                 add_row(mut e, ix, mut ld, tails, [], nr, si, fi.to_u32())?
             }
         }
@@ -806,8 +1126,10 @@ fn apply_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     inst: u32, depth: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let verb = binder_apply(mut e.st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.verb)
     let addr = binder_apply(mut e.st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.addr)
+    let hand = if row.handler == NONE { NONE } else { binder_apply(mut e.st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.handler) }
+    let whenv = if row.when == NONE { NONE } else { binder_apply(mut e.st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.when) }
     let nr = Row { gives: row.gives.clone(), verb: verb, addr: addr, depth: depth, origin: row.origin, lib: row.lib.clone(),
-        call_line: row.call_line, event: row.event.clone() }
+        call_line: row.call_line, event: row.event.clone(), handler: hand, when: whenv }
     add_row(mut e, ix, mut ld, tails, [], nr, Fsi, Ffi)?
     true
 }
@@ -821,8 +1143,10 @@ fn ancestors_has(mut ld: Loaded, ix: Index, si: u32, hfi: u32, start: u32) -> bo
     }
 }
 pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, hr: HttpRules, rev: Map<u32, Vec<u32>>, seed: Vec<u32>)
+    aws: AwsRules, hr: HttpRules, qr: QueueRules, rev: Map<u32, Vec<u32>>, seed: Vec<u32>)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    e.st.qnear = queue_near(qr, ix, rev)
+    e.st.qr = qr.clone()
     e.side = aws.side.clone()
     e.test_dirs = ix.test_dirs.clone()
     let todo: Vec<u32> = []
@@ -851,9 +1175,10 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
             .Some(v) => v,
             .None => [],
         }
-        let sites = sites_of(mut e, ix, mut ld, tails, rev, key.0, key.1)?
         let passed = passed_of(mut e, ix, mut ld, tails, rev, key.0, key.1)
         for row in rows {
+            let sites = sites_of(mut e, ix, mut ld, tails, rev, key.0, key.1)?
+            if row.gives == "queue" { sites.retain({ x => x.sure }) }
             let wrap = is_wrapper_row(mut e, ix, mut ld, tails, rev, row.clone(), key.0, key.1, sites.clone())?
             if !wrap && passed.len() == 0 {
                 emit_row(mut e, ix, mut ld, row, key.0, key.1)?
@@ -874,17 +1199,40 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
                 e.applied.insert(ak, true)
                 let (pos, kw) = args(mut e.st, ix, mut ld, tails, F.n, F.si, F.fi, 0)
                 let combos: Vec<Vec<u32>> = [[]]
+                let picks: Vec<Vec<u64>> = [[]]
+                let tags: Vec<u32> = []
+                for v in pos.clone() {
+                    tags.push(if val_kind(e.st.vs, v) == K_ALT { alt_tag(e.st.vs, v) } else { 0 })
+                }
+                let i: u64 = 0
                 for v in pos {
                     let sp = splits(mut e.st.vs, v)
+                    let tag = tags[i]
+                    let prev: u64 = i + 1
+                    if tag != 0 {
+                        let j: u64 = 0
+                        while j < i {
+                            if tags[j] == tag { prev = j; break }
+                            j += 1
+                        }
+                    }
                     let next: Vec<Vec<u32>> = []
-                    for c in combos {
-                        for x in sp.clone() {
+                    let nextp: Vec<Vec<u64>> = []
+                    for r in 0..combos.len() {
+                        let c = combos[r].clone()
+                        let pk = picks[r].clone()
+                        for k in 0..sp.len() {
+                            if prev <= i && pk[prev] != k { continue }
                             let cc = c.clone()
-                            cc.push(x)
-                            if next.len() < MAX_ALT { next.push(cc) }
+                            cc.push(sp[k])
+                            let pp = pk.clone()
+                            pp.push(k)
+                            if next.len() < MAX_ALT { next.push(cc); nextp.push(pp) }
                         }
                     }
                     combos = next
+                    picks = nextp
+                    i += 1
                 }
                 for c in combos {
                     let _ = apply_row(mut e, ix, mut ld, tails, key.0, key.1, row.clone(), F.si, F.fi, c, kw.clone(), F.inst, row.depth + 1)?
@@ -946,7 +1294,10 @@ pub fn print_engine(e: Engine) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs }
                     let c4 = e.strs[a.gives.to_u64()].cmp(e.strs[b.gives.to_u64()])
                     if c4 is .Equal {
                         let c5 = e.strs[a.verb.to_u64()].cmp(e.strs[b.verb.to_u64()])
-                        if c5 is .Equal { e.strs[a.path.to_u64()].cmp(e.strs[b.path.to_u64()]) } else { c5 }
+                        if c5 is .Equal {
+                            let c6 = e.strs[a.path.to_u64()].cmp(e.strs[b.path.to_u64()])
+                            if c6 is .Equal { e.strs[a.when.to_u64()].cmp(e.strs[b.when.to_u64()]) } else { c6 }
+                        } else { c5 }
                     } else { c4 }
                 } else { c3 }
             } else { c2 }
@@ -954,7 +1305,7 @@ pub fn print_engine(e: Engine) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs }
     }
     let lines: Vec<str> = []
     for k in keys {
-        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "" }
+        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "", when: "" }
         let v0 = e.strs[k.verb.to_u64()].clone()
         let v = if v0 == "" { "-".clone() } else { v0 }
         let f0 = e.strs[k.fname.to_u64()].clone()

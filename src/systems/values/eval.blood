@@ -16,10 +16,14 @@ pub struct Eval {
     pub lookup_cache: Map<(u32, u32, str, u32), u32>,
     pub argcache: Map<(u32, u32, u32), (Vec<u32>, Vec<(str, u32)>)>,
     pub unsafe_n: u64,
+    pub field_busy: Map<(u32, u32, str), bool>,
+    pub qr: QueueRules,
+    pub qnear: Map<u32, bool>,
 }
 pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     Eval { vs: new(), busy: [], busy_ret: [], gofields: [], go_importers: [], go_importers_done: false,
-        assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0 }
+        assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0,
+        qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [] }
 }
 fn folder_of(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let i = path.len()
@@ -70,6 +74,14 @@ pub fn dotted(t: Tree, n: u32) -> Option<str> needs { bloody.sqlite.DbFlat, std.
         let kids = tree_kids(t, n)
         if kids.len() == 1 { dotted(t, kids[0]) } else { .None }
     } else { .None }
+}
+fn tree_has_node(t: Tree, n: u32, want: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if n == NO_KID { return false }
+    if n == want { return true }
+    for c in tree_kids(t, n) {
+        if tree_has_node(t, c, want) { return true }
+    }
+    false
 }
 fn uses_node(t: Tree, n: u32, name: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if n == NO_KID { return false }
@@ -210,6 +222,13 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
         }
         return obj(mut st.vs, fields.view_of())
     }
+    if k == KIND_LIST {
+        let vals: Vec<u32> = []
+        for c in tree_kids(at(mut ld, ix, fsi).tree, n) {
+            if c != NO_KID { vals.push(ev(mut st, ix, mut ld, tails, c, fsi, fi, d + 1)) }
+        }
+        return list_alt(mut st.vs, vals.view_of())
+    }
     if k == KIND_EITHER {
         let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
         if kids.len() < 2 {
@@ -252,6 +271,7 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
                 }
                 return member(mut st.vs, o, tree_name(at(mut ld, ix, fsi).tree, i))
             }
+            if val_kind(st.vs, o) == K_ALT { return o }
             // R1: a key nobody knows into a constant object is one of its values.
             if val_kind(st.vs, o) == K_O {
                 let nent = val_len(st.vs, o) / 2
@@ -446,17 +466,19 @@ pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     if name == "undefined" || name == "null" || name == "nil" || name == "None" {
         return undef(mut st.vs)
     }
-    if at(mut ld, ix, fsi).lang == "go" {
+    // Written out where it is used: a view of the model from a function is a copy, and this runs for every name.
+    need(mut ld, ix, fsi)
+    let slot = ld.slot[fsi.to_u64()].to_u64()
+    if ld.ms[slot].lang == "go" {
         let ai = fi
         loop {
-            let recv = at(mut ld, ix, fsi).fns[ai.to_u64()].recv.clone()
-            if recv == name {
-                let node = at(mut ld, ix, fsi).fns[ai.to_u64()].node
-                let typ = tree_aux(at(mut ld, ix, fsi).tree, node)
-                let folder = folder_of(at(mut ld, ix, fsi).path.clone())
+            if ld.ms[slot].fns[ai.to_u64()].recv == name {
+                let node = ld.ms[slot].fns[ai.to_u64()].node
+                let typ = tree_aux(ld.ms[slot].tree, node)
+                let folder = folder_of(ld.ms[slot].path.clone())
                 return gorecv(mut st.vs, folder, typ)
             }
-            let par = at(mut ld, ix, fsi).fns[ai.to_u64()].parent
+            let par = ld.ms[slot].fns[ai.to_u64()].parent
             if par == NONE { break }
             ai = par
         }
@@ -530,10 +552,35 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
         need(mut ld, ix, fsi)
         let has_loc = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.contains(name)
         if has_loc {
-            let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
+            let all = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(name) ?? []
+            // Which block of a loop the name stands in, looked for only when a loop binds it.
+            let use_node = if all.any({ x => x.body != NO_KID }) { anchor } else { NO_KID }
+            let cand: Vec<LocalDef> = []
+            for j in 0..all.len() {
+                let def = all[j].clone()
+                if def.body != NO_KID && use_node != NO_KID
+                    && !tree_has_node(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, def.body, use_node) { continue }
+                cand.push(def)
+            }
+            let defs: Vec<LocalDef> = []
+            for j in 0..cand.len() {
+                let def = cand[j].clone()
+                let outer = false
+                if def.body != NO_KID {
+                    for k in 0..cand.len() {
+                        let o = cand[k].clone()
+                        if k.to_u32() != j.to_u32() && o.body != NO_KID && o.body != def.body
+                            && tree_has_node(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, def.body, o.body) {
+                            outer = true
+                            break
+                        }
+                    }
+                }
+                if !outer { defs.push(def) }
+            }
             let vals: Vec<u32> = []
             for j in 0..defs.len() {
-                let def = defs[j]
+                let def = defs[j].clone()
                 if def.node == NO_KID { continue }
                 let e = def.node
                 let sc = def.scope
@@ -1212,7 +1259,7 @@ fn class_annot_node(t: Tree, ci_annot: Map<str, Vec<u32>>, key: str) -> Option<u
         .None => .None,
     }
 }
-fn expr_type_name(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+pub fn expr_type_name(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return .None }
     need(mut ld, ix, fsi)
     let t = at(mut ld, ix, fsi).tree
@@ -1313,7 +1360,17 @@ fn record_field_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, 
     if vals.len() == 0 { return .None }
     .Some(alt(mut st.vs, vals.view_of()))
 }
+/// A field whose value asks for the field again (`this.a = this.a.next()`) is a circle: cut at once, not at the depth.
 pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let key = (fsi, ci, name.clone())
+    if st.field_busy.contains(key) { st.unsafe_n += 1; return u(mut st.vs, "circle") }
+    st.field_busy.insert(key.clone(), true)
+    let r = field_walk(mut st, ix, mut ld, tails, fsi, ci, name, ffi, d)
+    let _ = st.field_busy.remove(key)
+    r
+}
+fn field_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     need(mut ld, ix, fsi)
     let ty_all = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].types.get_cloned(name.clone()) ?? ""

@@ -6,6 +6,8 @@ pub struct LRow {
     pub lib: str,
     pub line: u32,
     pub event: str,
+    pub handler: u32,
+    pub when: u32,
 }
 pub struct HttpRules {
     pub gates: Vec<str>,
@@ -42,8 +44,8 @@ pub struct AwsRules {
     pub listeners: Vec<(str, str, str, Vec<str>)>,
     pub side: Map<str, str>,
 }
-struct Flat { texts: Map<str, str>, lists: Map<str, Vec<str>> }
-fn lib_flat(c: std.json.Cursor) -> Flat needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+pub struct Flat { texts: Map<str, str>, lists: Map<str, Vec<str>> }
+pub fn lib_flat(c: std.json.Cursor) -> Flat needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let out = Flat { texts: [], lists: [] }
     if c.kind()? != std.json.Kind.Object { return out }
     let at = c
@@ -74,8 +76,8 @@ fn lib_flat(c: std.json.Cursor) -> Flat needs { bloody.sqlite.DbFlat, std.sys.Fs
     }
     out
 }
-fn lib_text(f: Flat, k: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } { f.texts.get_cloned(k) ?? "" }
-fn lib_rows(c: std.json.Cursor) -> Vec<Flat> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+pub fn lib_text(f: Flat, k: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } { f.texts.get_cloned(k) ?? "" }
+pub fn lib_rows(c: std.json.Cursor) -> Vec<Flat> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
     let out: Vec<Flat> = []
     if c.kind()? != std.json.Kind.Array { return out }
     let at = c
@@ -450,7 +452,7 @@ fn lib_axios(mut st: Eval, cfg: u32, url: Option<u32>, verb: Option<u32>, inst_b
         }
         let base = lib_co(mut st, lib_member(mut st, c, "baseURL"), lib_member(mut st, inst_body, "baseURL"))
         if c == lib_undef(mut st) && match url { .None => true, .Some(_) => false } { continue }
-        out.push(LRow { gives: "http", verb: v, addr: lib_join(mut st, base, u), lib: "axios" , line: 0, event: "" })
+        out.push(LRow { gives: "http", verb: v, addr: lib_join(mut st, base, u), lib: "axios" , line: 0, event: "", handler: NONE, when: NONE })
     }
     out
 }
@@ -480,7 +482,7 @@ fn lib_requests(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
             .None => if pos.len() > 0 { .Some(pos[0]) } else { .None },
         }
         match u {
-            .Some(x) => return [LRow { gives: "http", verb: lib_s(mut st, upper_ascii(meth.clone())), addr: lib_join(mut st, base, x), lib: "requests" , line: 0, event: "" }],
+            .Some(x) => return [LRow { gives: "http", verb: lib_s(mut st, upper_ascii(meth.clone())), addr: lib_join(mut st, base, x), lib: "requests" , line: 0, event: "", handler: NONE, when: NONE }],
             .None => return [],
         }
     }
@@ -494,7 +496,7 @@ fn lib_requests(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
             .None => if pos.len() > 1 { .Some(pos[1]) } else { .None },
         }
         match u {
-            .Some(x) => return [LRow { gives: "http", verb: v, addr: lib_join(mut st, base, x), lib: "requests" , line: 0, event: "" }],
+            .Some(x) => return [LRow { gives: "http", verb: v, addr: lib_join(mut st, base, x), lib: "requests" , line: 0, event: "", handler: NONE, when: NONE }],
             .None => return [],
         }
     }
@@ -505,13 +507,13 @@ fn lib_gohttp(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
     if (meth == "Get" || meth == "Head" || meth == "Post" || meth == "PostForm") && pos.len() > 0 {
         let v = if meth == "PostForm" { "POST" } else { upper_ascii(meth.clone()) }
-        return [LRow { gives: "http", verb: lib_s(mut st, v.clone()), addr: pos[0], lib: "net/http" , line: 0, event: "" }]
+        return [LRow { gives: "http", verb: lib_s(mut st, v.clone()), addr: pos[0], lib: "net/http" , line: 0, event: "", handler: NONE, when: NONE }]
     }
     if meth == "NewRequest" && pos.len() > 1 {
-        return [LRow { gives: "http", verb: pos[0], addr: pos[1], lib: "net/http" , line: 0, event: "" }]
+        return [LRow { gives: "http", verb: pos[0], addr: pos[1], lib: "net/http" , line: 0, event: "", handler: NONE, when: NONE }]
     }
     if meth == "NewRequestWithContext" && pos.len() > 2 {
-        return [LRow { gives: "http", verb: pos[1], addr: pos[2], lib: "net/http" , line: 0, event: "" }]
+        return [LRow { gives: "http", verb: pos[1], addr: pos[2], lib: "net/http" , line: 0, event: "", handler: NONE, when: NONE }]
     }
     []
 }
@@ -760,7 +762,7 @@ pub fn lib_aws_annot(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, s
     let all: Vec<u32> = []
     for v in vals { for one in splits(mut st.vs, v) { all.push(one) } }
     let addr = alt(mut st.vs, all.view_of())
-    out.push(LRow { gives: "aws", verb: lib_s(mut st, opname), addr: addr, lib: "aws $service", line, event: "" })
+    out.push(LRow { gives: "aws", verb: lib_s(mut st, opname), addr: addr, lib: "aws $service", line, event: "", handler: NONE, when: NONE })
     out
 }
 fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
@@ -816,7 +818,7 @@ fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
                 else if access == "send" { if kind == "queue" { "SendMessage" } else { "Publish" } }
                 else { "ReceiveMessage" }
             let addr = if pos.len() > 0 { pos[0] } else { lib_u(mut st, "handle") }
-            return [LRow { gives: "aws", verb: lib_s(mut st, op), addr: addr, lib: "aws handle" , line: 0, event: "" }]
+            return [LRow { gives: "aws", verb: lib_s(mut st, op), addr: addr, lib: "aws handle" , line: 0, event: "", handler: NONE, when: NONE }]
         }
     }
     []
@@ -861,7 +863,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
                     let pos = lib_args(mut st, ix, mut ld, tails, n, fsi, fi).0
                     if pos.len() > 0 {
                         let opname = if tpl.2 == "sqs" { "SendMessage".clone() } else { "Publish".clone() }
-                        return [LRow { gives: "aws", verb: lib_s(mut st, opname), addr: pos[0], lib: "aws ${tpl.2}", line: at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line, event: "" }]
+                        return [LRow { gives: "aws", verb: lib_s(mut st, opname), addr: pos[0], lib: "aws ${tpl.2}", line: at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line, event: "", handler: NONE, when: NONE }]
                     }
                     return []
                 }
@@ -1026,7 +1028,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         if kvals.len() > 0 {
             let all = alt(mut st.vs, kvals.view_of())
             for one in splits(mut st.vs, all) {
-                out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: one, lib: "aws ${op.service}", line: mut_line, event: ev.clone() })
+                out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: one, lib: "aws ${op.service}", line: mut_line, event: ev.clone(), handler: NONE, when: NONE })
             }
             return out
         }
@@ -1050,7 +1052,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
             let ok = val_kind(st.vs, one)
             if lang == "java" && (ok == K_S || ok == K_SET) { v = one } else { continue }
         }
-        out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: v, lib: "aws ${op.service}", line: mut_line, event: ev.clone() })
+        out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: v, lib: "aws ${op.service}", line: mut_line, event: ev.clone(), handler: NONE, when: NONE })
     }
     if lang == "go" && op.service == "events" && op.op == "PutEvents" && out.len() > 0 {
         let root = lib_fn_root(ix, mut ld, fsi, fi)
@@ -1077,7 +1079,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
             let base: Vec<LRow> = []
             for r in out { base.push(r.clone()) }
             for r in base {
-                out.push(LRow { gives: r.gives.clone(), verb: r.verb, addr: r.addr, lib: r.lib.clone(), line: entry_line, event: r.event.clone() })
+                out.push(LRow { gives: r.gives.clone(), verb: r.verb, addr: r.addr, lib: r.lib.clone(), line: entry_line, event: r.event.clone(), handler: r.handler, when: r.when })
             }
         }
     }
@@ -1119,7 +1121,7 @@ fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
                 let base = if val_kind(st.vs, v) == K_INST {
                     member(mut st.vs, val_child(st.vs, v, 1), "baseURL")
                 } else { undef(mut st.vs) }
-                let res: Vec<LRow> = [LRow { gives: "http", verb: verb ?? lib_undef(mut st), addr: lib_join(mut st, base, pos[0]), lib: "WebClient" , line: 0, event: "" }]
+                let res: Vec<LRow> = [LRow { gives: "http", verb: verb ?? lib_undef(mut st), addr: lib_join(mut st, base, pos[0]), lib: "WebClient" , line: 0, event: "", handler: NONE, when: NONE }]
                 return res
             }
         }
@@ -1133,10 +1135,14 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let out: Vec<LRow> = []
+    if tree_kind(at(mut ld, ix, fsi).tree, n) == KIND_NEW {
+        return queue_library(mut st, ix, mut ld, tails, n, fsi, fi)
+    }
     if tree_kind(at(mut ld, ix, fsi).tree, n) == KIND_CALL && aws_file {
         out = lib_aws_call(mut st, ix, mut ld, tails, aws, n, fsi, fi)
     }
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return out }
+    for qr in queue_library(mut st, ix, mut ld, tails, n, fsi, fi) { out.push(qr.clone()) }
     if name == "uri" && recv != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, recv) == KIND_CALL {
         for r in lib_uri_call(mut st, ix, mut ld, tails, hr, n, fsi, fi) { out.push(r.clone()) }
         return out
@@ -1176,7 +1182,7 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 let opt = if pos.len() > 1 { pos[1] } else { undef(mut st.vs) }
                 for o in splits(mut st.vs, opt) {
                     let verb = lib_co(mut st, lib_member(mut st, o, "method"), lib_s(mut st, "GET"))
-                    out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "fetch" , line: 0, event: "" })
+                    out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "fetch" , line: 0, event: "", handler: NONE, when: NONE })
                 }
             }
         } else if root == k_requests && p.len() == 1 {
@@ -1209,12 +1215,12 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             if lib_is_verb(hr, meth.clone()) {
                 let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                 if pos.len() > 0 {
-                    out.push(LRow { gives: "http", verb: lib_s(mut st, upper_ascii(meth.clone())), addr: pos[0], lib: "HttpClient" , line: 0, event: "" })
+                    out.push(LRow { gives: "http", verb: lib_s(mut st, upper_ascii(meth.clone())), addr: pos[0], lib: "HttpClient" , line: 0, event: "", handler: NONE, when: NONE })
                 }
             } else if meth == "request" {
                 let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                 if pos.len() > 1 {
-                    out.push(LRow { gives: "http", verb: pos[0], addr: pos[1], lib: "HttpClient" , line: 0, event: "" })
+                    out.push(LRow { gives: "http", verb: pos[0], addr: pos[1], lib: "HttpClient" , line: 0, event: "", handler: NONE, when: NONE })
                 }
             }
         } else if kind == k_rest && hr.rest.contains(meth.clone()) {
@@ -1225,7 +1231,7 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                     let mnode = if kids.len() > 2 { kids[2] } else { NO_KID }
                     lib_verbval(mut st, ix, mut ld, tails, mnode, fsi, fi)
                 }
-                out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "RestTemplate" , line: 0, event: "" })
+                out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "RestTemplate" , line: 0, event: "", handler: NONE, when: NONE })
             }
         }
     } else if ck == K_INST && lib_tag_kind(st.vs, cv) == k_axios {
