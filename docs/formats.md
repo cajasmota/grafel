@@ -259,7 +259,7 @@ again in full.
   of its comment, uvarint index of its body words. Two lines with the same text share the string.
   The lines are those of the file's rows of kinds `T`, `M`, `O` (types, methods, functions), always; and `C`, `N` (calls and
   `new` expressions) and `F` (fields and variables) only in a file that names a calls gate or `aws-cdk` (`wide_names`,
-  `Shared.gates`): only such a file has a calls or CDK node (`decl_lines`, `src/facts/facts.blood`). The signature and the comment
+  `Shared.gates`): only such a file has a calls or CDK node (`decl_lines`, `src/facts/text.blood`). The signature and the comment
   are `signature` and `comment` of `src/store/search.blood` on the file's bytes, with the Python rules for a `.py` file.
   The body words are for a function with a body (`M` row, not in test code): the words of its lines 2 to 120, as `split_into`
   writes them, each stemmed word once and kept as written for `take` to stem; one-letter words, numbers, the key words of the

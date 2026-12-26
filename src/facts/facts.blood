@@ -1,2 +1,0 @@
-/// Turning files into facts on disk, a few files at a time.
-namespace grafel.facts
