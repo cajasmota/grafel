@@ -3,8 +3,9 @@
 /// and run through a callback.
 namespace bloody.mcp
 
-/// One tool: its name, what it does, and its input schema as JSON text.
-pub struct Tool { name: str, description: str, schema: str }
+/// One tool: its name, what it does, its input schema as JSON text, and the client
+/// capability it needs, if any (for example "sampling").
+pub struct Tool { name: str, description: str, schema: str, needs_capability: Option<str> = .None }
 /// What a tool run answers: plain text (escaped here, never by the caller), and whether it is an error.
 pub struct ToolOut { text: str, bad: bool }
 /// The server's identity, its instructions, and its tools.
@@ -193,7 +194,7 @@ priv fn legacy(s: Server, id: [u8], m: str, params: Option<std.json.Cursor>, run
     if m == "tools/call" {
         return match params {
             .None => reply_err(id, -32602, "tools/call needs params as an object"),
-            .Some(p) => call_tool(s, id, p, run, false)?,
+            .Some(p) => call_tool(s, id, p, run, false, std.Option.None)?,
         }
     }
     reply_err(id, -32601, "method not found: $m")
@@ -218,11 +219,12 @@ priv fn modern(s: Server, id: [u8], m: str, params: Option<std.json.Cursor>, met
         .Some(x) => x,
         .None => return reply_err(id, -32602, "_meta must be an object"),
     }
-    match member(mt, caps_key()) {
+    let caps = match member(mt, caps_key()) {
         .None => return reply_err(id, -32602, "_meta is missing io.modelcontextprotocol/clientCapabilities"),
-        .Some(c) => if !is_object(c) {
-            return reply_err(id, -32602, "_meta io.modelcontextprotocol/clientCapabilities must be an object")
-        },
+        .Some(c) => c,
+    }
+    if !is_object(caps) {
+        return reply_err(id, -32602, "_meta io.modelcontextprotocol/clientCapabilities must be an object")
     }
     if m == "server/discover" {
         let body = std.bytes.Bytes.new()
@@ -241,14 +243,14 @@ priv fn modern(s: Server, id: [u8], m: str, params: Option<std.json.Cursor>, met
     if m == "tools/call" {
         return match params {
             .None => reply_err(id, -32602, "tools/call needs params as an object"),
-            .Some(p) => call_tool(s, id, p, run, true)?,
+            .Some(p) => call_tool(s, id, p, run, true, .Some(caps))?,
         }
     }
     reply_err(id, -32601, "method not found: $m")
 }
 
 /// tools/call in either era: the tool named in params, run with its arguments. Bad params are -32602.
-priv fn call_tool(s: Server, id: [u8], p: std.json.Cursor, run: (str, [u8]) -> ToolOut, modern_era: bool) -> std.bytes.Bytes fails { std.json.Bad } {
+priv fn call_tool(s: Server, id: [u8], p: std.json.Cursor, run: (str, [u8]) -> ToolOut, modern_era: bool, caps: Option<std.json.Cursor>) -> std.bytes.Bytes fails { std.json.Bad } {
     let name = match str_of(p, "name") {
         .None => return reply_err(id, -32602, "the tool name must be a string"),
         .Some(x) => x,
@@ -261,8 +263,25 @@ priv fn call_tool(s: Server, id: [u8], p: std.json.Cursor, run: (str, [u8]) -> T
             args.push_bytes(raw_copy(a)?.view_of())
         }
     }
-    let known = s.tools.any({ t => t.name == name })
+    let known = false
+    let needed: Option<str> = .None
+    for t in s.tools {
+        if t.name == name {
+            known = true
+            needed = match t.needs_capability {
+                .Some(cap) => .Some(cap.clone()),
+                .None => .None,
+            }
+        }
+    }
     if !known { return reply_err(id, -32602, "unknown tool: $name") }
+    match needed {
+        .Some(cap) => match caps {
+            .Some(c) => if !has_key(c, cap) { return missing_capability_error(id, cap) },
+            .None => return reply_err(id, -32602, "a tool that needs a client capability needs _meta with io.modelcontextprotocol/clientCapabilities"),
+        },
+        .None => {},
+    }
     let out = run(name, args.view_of())
     let body = std.bytes.Bytes.new()
     put(mut body, "\"content\":[{\"type\":\"text\",\"text\":")
@@ -400,6 +419,15 @@ priv fn reply_err_data(id: [u8], code: i64, msg: str, data: [u8]) -> std.bytes.B
     out.push_bytes(data)
     put(mut out, "}}")
     out
+}
+
+/// -32021 with data.requiredCapabilities naming the missing client capability.
+priv fn missing_capability_error(id: [u8], capability: str) -> std.bytes.Bytes {
+    let data = std.bytes.Bytes.new()
+    put(mut data, "{\"requiredCapabilities\":{")
+    quoted(mut data, capability)
+    put(mut data, ":{}}}")
+    reply_err_data(id, -32021, "Missing required client capability", data.view_of())
 }
 
 /// The bytes as the answer's text. They are built from valid UTF-8 pieces, so this only fails on a bug.

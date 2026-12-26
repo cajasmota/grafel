@@ -1,0 +1,68 @@
+namespace bloody.mcp.conformance
+
+/// The stdio server the official conformance suite tests, one JSON-RPC line at a time.
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        serve()?
+    } catch { std.sys.IoError { .. } => 1 }
+}
+
+priv fn serve() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let tools: Vec<bloody.mcp.Tool> = [
+        bloody.mcp.Tool { name: "test_simple_text", description: "Returns a simple text response.", schema: "{\"type\":\"object\"}", needs_capability: .None },
+        bloody.mcp.Tool { name: "test_error_handling", description: "Returns a tool error.", schema: "{\"type\":\"object\"}", needs_capability: .None },
+        bloody.mcp.Tool { name: "test_streaming_elicitation", description: "Test hook for streamed elicitation.", schema: "{\"type\":\"object\"}", needs_capability: .None },
+        bloody.mcp.Tool { name: "test_logging_tool", description: "Test hook for logging.", schema: "{\"type\":\"object\"}", needs_capability: .None },
+        bloody.mcp.Tool { name: "test_missing_capability", description: "Requires the sampling client capability.", schema: "{\"type\":\"object\"}", needs_capability: .Some("sampling") },
+    ]
+    let server = bloody.mcp.Server { name: "conformance", version: "1", instructions: "Conformance test server.", tools }
+    match bloody.mcp.check_server(server) {
+        .Some(why) => {
+            std.sys.Stdio.eprintln("server: $why")
+            return 1
+        },
+        .None => {},
+    }
+    let pending = std.bytes.Bytes.new()
+    let more = true
+    while more {
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Stdio.read_in(mut chunk)?
+        if n == 0 { more = false }
+        let v = chunk.view_of()
+        for i in 0..v.len() {
+            let b = v[i]
+            if b == 10 {
+                if pending.len() > 0 {
+                    if !handle(server, pending.view_of()) { return 1 }
+                }
+                pending = std.bytes.Bytes.new()
+            } else {
+                pending.push_byte(b)
+            }
+        }
+    }
+    if pending.len() > 0 {
+        if !handle(server, pending.view_of()) { return 1 }
+    }
+    0
+}
+
+priv fn handle(server: bloody.mcp.Server, line: [u8]) -> bool needs { std.sys.Stdio } {
+    match bloody.mcp.answer(server, line, { name, _args =>
+        match name {
+            "test_simple_text" => bloody.mcp.ToolOut { text: "This is a simple text response for testing.", bad: false },
+            "test_error_handling" => bloody.mcp.ToolOut { text: "This tool intentionally returns an error for testing", bad: true },
+            _ => bloody.mcp.ToolOut { text: "${name}: ok", bad: false },
+        }
+    }) {
+        .Some(s) => write_line(s),
+        .None => true,
+    }
+}
+
+priv fn write_line(s: str) -> bool needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("${s}\n"))?
+    } catch { std.sys.IoError { .. } => false }
+}

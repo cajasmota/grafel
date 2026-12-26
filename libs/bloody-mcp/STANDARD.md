@@ -67,7 +67,7 @@ Features a server may leave out (only these may be `not offered`):
 | 2026-07-28 | Implementations SHOULD bound schema validation work (Base protocol) | by the program | README.md "Schemas" |
 | 2026-07-28 | Required _meta fields MUST be on every request (Base protocol, Server/Tools) | yes | respond, modern; tests "a modern request with capabilities..." and "a modern request protocol version..." |
 | 2026-07-28 | A request missing a required field MUST be rejected with -32602 (Base protocol) | yes | modern; test "a modern request with capabilities but no protocol version is -32602" |
-| 2026-07-28 | A server MUST NOT rely on a client capability the client did not declare; a missing required capability MUST return -32021 with requiredCapabilities (Base protocol) | yes | modern requires no client capability |
+| 2026-07-28 | A server MUST NOT rely on a client capability the client did not declare; a missing required capability MUST return -32021 with requiredCapabilities (Base protocol) | yes | call_tool checks Tool.needs_capability against _meta clientCapabilities and answers -32021; test "a tool that needs a client capability answers -32021 with what is missing" |
 | 2026-07-28 | Servers SHOULD include io.modelcontextprotocol/serverInfo in every result _meta (Base protocol) | yes | modern_result |
 | 2026-07-28 | Implementations SHOULD NOT use clientInfo or serverInfo to change behavior or for security decisions (Base protocol) | yes | answer ignores both |
 | 2026-07-28 | On subscriptions/listen notifications the server MUST include subscriptionId in _meta (Base protocol) | not offered | subscriptions are not offered |

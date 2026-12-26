@@ -1,9 +1,8 @@
 namespace bloody.mcp.example
 
-/// A server with one tool, answering one tools/call request without a graph or network.
 pub fn main() -> u8 needs { std.sys.Stdio } {
     let tools: Vec<bloody.mcp.Tool> = [
-        bloody.mcp.Tool { name: "echo", description: "Echoes its arguments.", schema: "{\"type\":\"object\"}" },
+        bloody.mcp.Tool { name: "echo", description: "Echoes its arguments.", schema: "{\"type\":\"object\"}", needs_capability: .None },
     ]
     let server = bloody.mcp.Server { name: "example", version: "1", instructions: "Try the echo tool.", tools }
     match bloody.mcp.check_server(server) {

@@ -3,7 +3,7 @@ namespace bloody.mcp
 /// A server with one tool, for tests that do not need a graph.
 priv fn fake_server() -> Server {
     let tools: Vec<Tool> = []
-    tools.push(Tool { name: "echo", description: "Echoes the size of its arguments.", schema: "{\"type\":\"object\"}" })
+    tools.push(Tool { name: "echo", description: "Echoes the size of its arguments.", schema: "{\"type\":\"object\"}", needs_capability: .None })
     Server { name: "fake", version: "9", instructions: "for tests", tools }
 }
 
@@ -78,14 +78,14 @@ test "a modern request for a legacy version lists only versions that work in _me
 
 test "a tool schema that is not a JSON object is refused with a clear message" {
     let tools: Vec<Tool> = [
-        Tool { name: "bad", description: "bad schema", schema: "{\"type\":\"object\"" },
+        Tool { name: "bad", description: "bad schema", schema: "{\"type\":\"object\"", needs_capability: .None },
     ]
     let s = Server { name: "fake", version: "9", instructions: "for tests", tools }
     match check_server(s) {
         .Some(why) => assert why.contains("bad") && why.contains("inputSchema"),
         .None => assert false,
     }
-    let null_tools: Vec<Tool> = [Tool { name: "nil", description: "null schema", schema: "null" }]
+    let null_tools: Vec<Tool> = [Tool { name: "nil", description: "null schema", schema: "null", needs_capability: .None }]
     let ns = Server { name: "fake", version: "9", instructions: "for tests", tools: null_tools }
     match check_server(ns) {
         .Some(why) => assert why.contains("JSON object") && why.contains("nil"),
@@ -95,7 +95,7 @@ test "a tool schema that is not a JSON object is refused with a clear message" {
 
 test "a tool schema with line breaks is answered on one line" {
     let tools: Vec<Tool> = [
-        Tool { name: "multi", description: "multi-line schema", schema: "{\n  \"type\": \"object\",\n  \"properties\": {\"text\": {\"type\": \"string\"}}\n}" },
+        Tool { name: "multi", description: "multi-line schema", schema: "{\n  \"type\": \"object\",\n  \"properties\": {\"text\": {\"type\": \"string\"}}\n}", needs_capability: .None },
     ]
     let s = Server { name: "fake", version: "9", instructions: "for tests", tools }
     match check_server(s) {
@@ -105,6 +105,45 @@ test "a tool schema with line breaks is answered on one line" {
     let out = answer(s, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"tools/list\"}"), { _n, _a => ToolOut { text: "", bad: false } })
     match out {
         .Some(text) => assert !text.contains("\n") && text.contains("\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}"),
+        .None => assert false,
+    }
+}
+
+test "a tool that needs a client capability answers -32021 with what is missing" {
+    let tools: Vec<Tool> = [
+        Tool { name: "sample", description: "needs sampling", schema: "{\"type\":\"object\"}", needs_capability: .Some("sampling") },
+    ]
+    let s = Server { name: "fake", version: "9", instructions: "for tests", tools }
+    let without = "{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"tools/call\",\"params\":{\"name\":\"sample\",\"arguments\":{},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
+    match answer(s, std.bytes.of_str(without), { _n, _a => ToolOut { text: "ran", bad: false } }) {
+        .Some(x) => assert x.contains("\"id\":20") && x.contains("\"code\":-32021") && x.contains("\"requiredCapabilities\":{\"sampling\":{}}"),
+        .None => assert false,
+    }
+    let with = "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\",\"params\":{\"name\":\"sample\",\"arguments\":{},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{\"sampling\":{}}}}}"
+    match answer(s, std.bytes.of_str(with), { _n, _a => ToolOut { text: "ran", bad: false } }) {
+        .Some(x) => assert x.contains("\"id\":21") && x.contains("\"text\":\"ran\""),
+        .None => assert false,
+    }
+}
+
+test "protocol checks come before a tool's needed capability" {
+    let tools: Vec<Tool> = [
+        Tool { name: "sample", description: "needs sampling", schema: "{\"type\":\"object\"}", needs_capability: .Some("sampling") },
+    ]
+    let s = Server { name: "fake", version: "9", instructions: "for tests", tools }
+    let old = "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"tools/call\",\"params\":{\"name\":\"sample\",\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2025-11-25\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
+    match answer(s, std.bytes.of_str(old), { _n, _a => ToolOut { text: "ran", bad: false } }) {
+        .Some(x) => assert x.contains("\"code\":-32022"),
+        .None => assert false,
+    }
+    let no_meta = "{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"tools/call\",\"params\":{\"name\":\"sample\"}}"
+    match answer(s, std.bytes.of_str(no_meta), { _n, _a => ToolOut { text: "ran", bad: false } }) {
+        .Some(x) => assert x.contains("\"code\":-32602"),
+        .None => assert false,
+    }
+    let batch = "[{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"tools/call\",\"params\":{\"name\":\"sample\",\"arguments\":{},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}]"
+    match answer(s, std.bytes.of_str(batch), { _n, _a => ToolOut { text: "ran", bad: false } }) {
+        .Some(x) => assert x.starts_with("[") && x.contains("\"id\":24") && x.contains("\"code\":-32021"),
         .None => assert false,
     }
 }

@@ -12,7 +12,9 @@ It can do:
 - escape text, check the request shape and return standard JSON-RPC errors, including unknown tools
   and unsupported protocol versions;
 - check a server once with `check_server`; it returns a clear message when a tool's input schema is
-  not a JSON object.
+  not a JSON object;
+- answer -32021 with the missing capability in `data.requiredCapabilities` when a tool's
+  `needs_capability` is not declared in the request's `_meta` client capabilities.
 
 It cannot do:
 
@@ -89,7 +91,7 @@ namespace bloody.mcp.example
 
 pub fn main() -> u8 needs { std.sys.Stdio } {
     let tools: Vec<bloody.mcp.Tool> = [
-        bloody.mcp.Tool { name: "echo", description: "Echoes its arguments.", schema: "{\"type\":\"object\"}" },
+        bloody.mcp.Tool { name: "echo", description: "Echoes its arguments.", schema: "{\"type\":\"object\"}", needs_capability: .None },
     ]
     let server = bloody.mcp.Server { name: "example", version: "1", instructions: "Try the echo tool.", tools }
     match bloody.mcp.check_server(server) {
@@ -126,3 +128,33 @@ It prints:
 ```
 
 The same program is in `example/` and is built and run by `tools/check.sh`.
+
+## Conformance
+
+`conformance/run.sh` builds the test server in `conformance/server/`, runs the official MCP server
+conformance suite (`@modelcontextprotocol/conformance@0.2.0`) against it, and prints passed, failed
+and not offered. It runs the latest active suite (2026-07-28) and the 2025-11-25 legacy suite. The
+package is installed once into `$XDG_CACHE_HOME/bloody-mcp-conformance/0.2.0` (or `~/.cache`), so it
+needs network the first time; node and npm are required, and a missing node exits 3. It uses `$BLOOD`
+when set, otherwise `blood` from PATH. It is not part of `tools/check.sh`.
+
+The conformance program speaks Streamable HTTP only, so `conformance/bridge.mjs` is a test-only
+bridge in front of the stdio server. It matches each answer by its JSON-RPC id and decides only the
+HTTP shape: JSON responses with status 200, 202 for notifications, 405 for GET and DELETE, 404 for
+JSON-RPC -32601, 400 for -32600, -32602, -32020, -32021 and -32022, and it rejects a modern request
+whose `MCP-Protocol-Version` header differs from its `_meta` protocolVersion with -32020. It adds no
+session id, no SSE streaming, no authentication and no Host/Origin (DNS rebinding) checks, and it
+does not change the JSON-RPC body. What the bridge itself decides (the header mismatch -32020 and
+the 404 and 400 statuses) is printed at the end as `decided by the bridge: N checks` and those
+checks do not count as passed.
+
+The conformance server lists the diagnostic tools (`test_simple_text`, `test_error_handling`,
+`test_streaming_elicitation`, `test_logging_tool`, `test_missing_capability`). The last one has
+`needs_capability: .Some("sampling")`, so the library answers -32021 when the client capabilities do
+not declare sampling.
+
+`conformance/not-offered.txt` has one line with a reason for each scenario that tests a feature the
+library does not offer (resources, prompts, logging, sampling, elicitation, progress, structured
+content, subscriptions, multi-round-trip requests, sessions, streaming and HTTP security). The
+script exits 1 when a scenario fails that is not in that file, or when a scenario in that file
+passes completely.
