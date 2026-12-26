@@ -98,7 +98,7 @@ pub struct FileModel {
     pub bygid: Map<i64, Vec<u32>>,
     pub assigns: Vec<(str, str, u32, u32)>,
 }
-pub const MODEL_BYTES: u64 = 24000000;
+pub const MODEL_BYTES: u64 = 22000000;
 pub struct Loaded {
     pub ms: Vec<FileModel>,
     pub msfid: Vec<u32>,
@@ -112,6 +112,8 @@ pub struct Loaded {
     pub err_text: str,
     pub err_at: u64,
     pub err_io: Option<std.sys.IoKind>,
+    pub node_files: Map<i64, u32>,
+    pub where_cache: Map<(u32, u32), (str, str, u32)>,
 }
 fn empty_model(fid: u32) -> FileModel {
     FileModel {
@@ -123,7 +125,7 @@ pub fn new_loaded(ix: Index) -> Loaded {
     let ld = Loaded {
         ms: [empty_model(0)], msfid: [0], slot: Vec.with_capacity(ix.files.len()),
         last: Vec.with_capacity(ix.files.len()), sizes: Vec.with_capacity(ix.files.len()),
-        clock: 0, bytes: 0, err_kind: 0, err_code: 0, err_text: "", err_at: 0, err_io: .None,
+        clock: 0, bytes: 0, err_kind: 0, err_code: 0, err_text: "", err_at: 0, err_io: .None, node_files: [], where_cache: [],
     }
     for _ in 0..ix.files.len() {
         ld.slot.push(0)
@@ -617,7 +619,7 @@ pub fn close_index(move ix: Index) needs { std.sys.Fs, bloody.sqlite.DbFlat } fa
 }
 fn graph_funcs(db: bloody.sqlite.Db, node: Option<i64>) -> Vec<(i64, str, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<(i64, str, u32)> = []
-    let s = db.prepare("with recursive u(id) as (select ?1 union all select n.id from node n join u on n.owner = u.id) select n.id, n.name, n.line, n.len from u join node n on n.id = u.id where n.kind = 4 order by n.ord")?
+    let s = db.prepare("select id, name, line, len from node where kind = 4 and file = ?1 order by ord")?
     defer s.finalize()?
     match node {
         .Some(nd) => s.bind_i64(1, nd)?,
@@ -1094,14 +1096,17 @@ fn build_tree_model(mut m: FileModel) {
         if c != NO_KID { walk(mut m, c, top, "", NONE) }
     }
 }
-fn associate(mut m: FileModel, graph: Vec<(i64, str, u32)>) {
+fn associate(mut m: FileModel, graph: [(i64, str, u32)]) {
     let byname: Map<str, Vec<(u32, i64)>> = []
     for g in graph {
-        let entry: Vec<(u32, i64)> = [(g.2, g.0)]
-        if byname.contains(g.1) {
-            let _ = byname.modify(g.1, { v => v.push((g.2, g.0)) })
+        let gid = g.0
+        let gn = g.1.clone()
+        let gl = g.2
+        let entry: Vec<(u32, i64)> = [(gl, gid)]
+        if byname.contains(gn.clone()) {
+            let _ = byname.modify(gn, { v => v.push((gl, gid)) })
         } else {
-            byname.insert(g.1.clone(), entry)
+            byname.insert(gn, entry)
         }
     }
     let used: Map<i64, bool> = []

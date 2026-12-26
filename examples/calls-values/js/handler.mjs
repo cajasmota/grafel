@@ -15,3 +15,23 @@ export const handler = async () => {
   requestItems[FILLED] = [];
   await ddb.send(new BatchWriteCommand({ RequestItems: requestItems }));
 };
+const BATCH_FILLED = 'BatchFilled';
+export const extraItems = async () => {
+  const items = {};
+  items[BATCH_FILLED] = [];
+  await ddb.send(new BatchWriteCommand({ RequestItems: items }));
+};
+const LATE = 'LateJs';
+export const lateItems = async () => {
+  const items = {};
+  await ddb.send(new BatchWriteCommand({ RequestItems: items }));
+  items[LATE] = [];
+};
+const LOOP_FILLED = 'LoopJs';
+export const loopItems = async (rows) => {
+  const items = {};
+  for (const row of rows) {
+    await ddb.send(new BatchWriteCommand({ RequestItems: items }));
+    items[LOOP_FILLED] = [];
+  }
+};

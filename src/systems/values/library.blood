@@ -220,6 +220,34 @@ fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool needs { bloody.sqlite.Db
     }
     false
 }
+fn lib_import_has_http(ix: Index, fid: u32, hr: HttpRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let lang = ix.files[fid.to_u64()].lang.clone()
+    for i in 0..ix.imports[fid.to_u64()].len() {
+        let (a, b, c) = ix_import_at(ix, fid, i)
+        let modn = if lang == "java" { a } else { b }
+        let imp = if lang == "java" || lang == "go" { "*".clone() } else if c != "" { c } else { "*".clone() }
+        if hr.modules.contains(modn.clone()) || hr.modules.contains(imp.clone()) { return true }
+        for t in hr.types {
+            if modn.contains(t.2.clone()) || imp.contains(t.2.clone()) { return true }
+        }
+    }
+    false
+}
+pub fn lib_is_http_file(ix: Index, fid: u32, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>) -> bool
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if lib_import_has_http(ix, fid, hr) { return true }
+    let lang = ix.files[fid.to_u64()].lang.clone()
+    if lang != "typescript" && lang != "python" { return false }
+    for i in 0..ix.imports[fid.to_u64()].len() {
+        let (a, b, c) = ix_import_at(ix, fid, i)
+        if lang != "python" && !b.starts_with(".") { continue }
+        match fv_resolve(ix, fid, b, tails) {
+            .Some(t) => if t != fid && lib_import_has_http(ix, t, hr) { return true },
+            .None => {}
+        }
+    }
+    false
+}
 fn lib_is_imported_module(m: FileModel, mod: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for k in m.imports.keys_view() {
         let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
@@ -256,7 +284,7 @@ fn aws_in_gate(s: str, aws: AwsRules) -> bool {
     false
 }
 fn aws_import_client(ix: Index, mut ld: Loaded, fsi: u32, name: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    if aws_in_gate(name.clone(), aws.clone()) { return true }
+    if aws_in_gate(name.clone(), aws) { return true }
     need(mut ld, ix, fsi)
     let keys: Vec<str> = [name.clone()]
     for i in 0..name.len() {
@@ -264,7 +292,7 @@ fn aws_import_client(ix: Index, mut ld: Loaded, fsi: u32, name: str, aws: AwsRul
     }
     for k in keys {
         match ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_view(k) {
-            .Some(x) => if aws_in_gate(x.0.clone(), aws.clone()) { return true },
+            .Some(x) => if aws_in_gate(x.0.clone(), aws) { return true },
             .None => {}
         }
     }
@@ -272,8 +300,7 @@ fn aws_import_client(ix: Index, mut ld: Loaded, fsi: u32, name: str, aws: AwsRul
 }
 fn aws_mentions(ix: Index, mut ld: Loaded, fsi: u32, node: u32, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return false }
-    need(mut ld, ix, fsi)
-    let t = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+    let t = at(mut ld, ix, fsi).tree
     let k = tree_kind(t, node)
     let nm = tree_name(t, node)
     if k == KIND_NEW || k == KIND_OBJECT || k == KIND_NAME { return aws_import_client(ix, mut ld, fsi, nm, aws) }
@@ -312,8 +339,7 @@ fn aws_local_or_field(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, a
 }
 fn aws_receiver_is_client(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return false }
-    need(mut ld, ix, fsi)
-    let t = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+    let t = at(mut ld, ix, fsi).tree
     let k = tree_kind(t, node)
     let nm = tree_name(t, node)
     if k == KIND_NEW { return aws_import_client(ix, mut ld, fsi, nm, aws) }
@@ -343,8 +369,7 @@ fn aws_receiver_is_client(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, f
 }
 fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32, mut seen: Map<(u32, str), bool>) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return false }
-    need(mut ld, ix, fsi)
-    let t = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+    let t = at(mut ld, ix, fsi).tree
     let k = tree_kind(t, node)
     let nm = tree_name(t, node)
     if k == KIND_OBJECT || k == KIND_NEW {
@@ -611,7 +636,8 @@ fn lib_ast_key_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: 
                     let ak = tree_kids(t, x)
                     if ak.len() == 2 && ak[0] != NO_KID && tree_kind(t, ak[0]) == KIND_INDEX {
                         let ik = tree_kids(t, ak[0])
-                        if ik.len() == 2 && ik[0] != NO_KID && tree_name(t, ik[0]) == vname && ik[1] != NO_KID {
+                        if ik.len() == 2 && ik[0] != NO_KID && tree_name(t, ik[0]) == vname && ik[1] != NO_KID
+                            && before_or_loop(t, x, n) {
                             out.push(ik[1])
                         }
                     }
@@ -795,9 +821,29 @@ fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
     }
     []
 }
+fn aws_may_call(name: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if name == "send" || name == "sendAsync" { return true }
+    if name.ends_with("Command") { return true }
+    let norm = lib_lower(name.replace("_", ""))
+    if norm == "sendasync" { return true }
+    if aws.op_at.contains(norm.clone()) { return true }
+    if norm.ends_with("withcontext") {
+        let short = norm[0..norm.len() - 11].clone()
+        if aws.op_at.contains(short) { return true }
+    }
+    if aws.document.contains(name.clone()) { return true }
+    if aws.aliases.contains(norm.clone()) { return true }
+    for h in aws.handle_ops { if h.1 == name { return true } }
+    for t in aws.templates {
+        for m in t.1 { if m == name { return true } }
+    }
+    for f in aws.files { if f.0 == name { return true } }
+    false
+}
 fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
+    if !aws_may_call(name.clone(), aws) { return [] }
     let norm0 = lib_lower(name.replace("_", ""))
     let lang = at(mut ld, ix, fsi).lang.clone()
     let norm = if lang == "go" && norm0.ends_with("withcontext") { norm0[0..norm0.len() - 11].clone() } else { norm0 }
@@ -863,7 +909,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     }
     if op_i is .None {
         if recv != NO_KID && lang != "go" {
-            let hrows = lib_aws_handle(mut st, ix, mut ld, tails, aws.clone(), n, fsi, fi)
+            let hrows = lib_aws_handle(mut st, ix, mut ld, tails, aws, n, fsi, fi)
             if hrows.len() > 0 { return hrows }
         }
         let go_input = if lang == "go" && !client_ok { aws_go_call_input(ix, mut ld, aws, n, fsi, fi) } else { false }
@@ -1082,12 +1128,12 @@ fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     empty
 }
 pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    aws: AwsRules, hr: HttpRules, aws_file: bool, http_file: bool, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let out: Vec<LRow> = []
-    if tree_kind(at(mut ld, ix, fsi).tree, n) == KIND_CALL && lib_is_aws_file(at(mut ld, ix, fsi), aws) {
+    if tree_kind(at(mut ld, ix, fsi).tree, n) == KIND_CALL && aws_file {
         out = lib_aws_call(mut st, ix, mut ld, tails, aws, n, fsi, fi)
     }
     if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return out }
@@ -1095,6 +1141,7 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
         for r in lib_uri_call(mut st, ix, mut ld, tails, hr, n, fsi, fi) { out.push(r.clone()) }
         return out
     }
+    if !http_file { return out }
     let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, 0)
     let ck = val_kind(st.vs, cv)
     let k_axios = lib_kind(hr, 0)

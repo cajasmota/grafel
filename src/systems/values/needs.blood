@@ -370,7 +370,7 @@ fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<Aws
     let hr = load_http("rules/needs/http.json")?
     let ld = new_loaded(ix)
     let e = new_engine()
-    let seed = seed_files(ix, aws, hr)
+    let seed = seed_files(ix, aws, hr, tails)
     run_engine(mut e, ix, mut ld, tails, aws, hr, ix.rev, seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }

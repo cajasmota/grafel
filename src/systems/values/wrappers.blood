@@ -79,6 +79,17 @@ fn node_info(ix: Index, gid: i64) -> Option<(str, u32)> needs { bloody.sqlite.Db
     .None
 }
 fn where_of(ix: Index, mut ld: Loaded, si: u32, fi: u32) -> (str, str, u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let key = (si, fi)
+    if ld.where_cache.contains(key.clone()) {
+        let empty: (str, str, u32) = ("", "", 0)
+        return ld.where_cache.get_cloned(key) ?? empty
+    }
+    let r = where_of_inner(ix, mut ld, si, fi)?
+    if ld.where_cache.len() >= 4096 { ld.where_cache.clear() }
+    ld.where_cache.insert(key, r.clone())
+    r
+}
+fn where_of_inner(ix: Index, mut ld: Loaded, si: u32, fi: u32) -> (str, str, u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let a = fi
     loop {
         let par = at(mut ld, ix, si).fns[a.to_u64()].parent
@@ -103,7 +114,7 @@ fn where_of(ix: Index, mut ld: Loaded, si: u32, fi: u32) -> (str, str, u32) need
         .Some(g) => {
             if !fborrowed && g != 0 {
                 match node_info(ix, g)? {
-                    .Some((_, ln)) => out_line = ln,
+                    .Some((_, ln)) => { out_line = ln },
                     .None => {}
                 }
             }
@@ -388,25 +399,44 @@ fn node_row(ix: Index, g: i64) -> Option<(Option<i64>, Option<i64>)> needs { blo
     let owner: Option<i64> = if s.column_is_null(1) { .None } else { .Some(s.column_i64(1)) }
     .Some((file, owner))
 }
-fn node_file_si(ix: Index, node_map: Map<i64, u32>, gid: i64) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+fn node_file_si(ix: Index, mut ld: Loaded, gid: i64) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    if ld.node_files.contains(gid) {
+        let v = ld.node_files.get_cloned(gid) ?? NONE
+        return if v == NONE { .None } else { .Some(v) }
+    }
     let g = gid
+    let out: Option<u32> = .None
+    let done = false
     for _ in 0..12 {
-        if node_map.contains(g) { return .Some(node_map.get_cloned(g) ?? 0) }
+        if ix.node_map.contains(g) {
+            out = .Some(ix.node_map.get_cloned(g) ?? 0)
+            done = true
+            break
+        }
         match node_row(ix, g)? {
-            .None => return .None,
+            .None => { done = true; break },
             .Some(pair) => {
                 match pair.0 {
-                    .Some(file) => if node_map.contains(file) { return .Some(node_map.get_cloned(file) ?? 0) },
+                    .Some(file) => if ix.node_map.contains(file) {
+                        out = .Some(ix.node_map.get_cloned(file) ?? 0)
+                        done = true
+                        break
+                    },
                     .None => {}
                 }
                 match pair.1 {
                     .Some(owner) => g = owner,
-                    .None => return .None,
+                    .None => { done = true; break },
                 }
             }
         }
     }
-    .None
+    let _ = done
+    if ld.node_files.len() >= 2048 { ld.node_files.clear() }
+    match out {
+        .Some(v) => { ld.node_files.insert(gid, v); .Some(v) },
+        .None => { ld.node_files.insert(gid, NONE); .None },
+    }
 }
 fn sites_of(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32)
@@ -438,7 +468,7 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 for row in cs {
                     let src = row.0
                     let line = row.1.to_u32()
-                    match node_file_si(ix, ix.node_map, src)? {
+                    match node_file_si(ix, mut ld, src)? {
                         .None => {}
                         .Some(fsi2) => {
                             if is_side_path(ix, ix.files[fsi2.to_u64()].path.clone()) && !gtest { continue }
@@ -700,10 +730,14 @@ fn add_row(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
 fn scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, hr: HttpRules, si: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let nf = at(mut ld, ix, si).fns.len()
+    let aws_file = lib_is_aws_file(at(mut ld, ix, si), aws)
+    let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
+    let http_file = lib_is_http_file(ix, si, hr, tails)
+        || (at(mut ld, ix, si).lang == "typescript" && fetch_name != "" && ix_has_callname(ix, si, fetch_name))
     for fi in 0..nf {
         let calls = at(mut ld, ix, si).fns[fi].calls.clone()
         for n in calls {
-            let rows = library(mut e.st, ix, mut ld, tails, aws, hr, n, si, fi.to_u32())
+            let rows = library(mut e.st, ix, mut ld, tails, aws, hr, aws_file, http_file, n, si, fi.to_u32())
             for r in rows {
                 let cl = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
                 if r.line > 0 { cl = r.line }
@@ -715,7 +749,7 @@ fn scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
         need(mut ld, ix, si)
         let annots = at(mut ld, ix, si).fns[fi].annots.clone()
         for a in annots {
-            let rows = lib_aws_annot(mut e.st, ix, mut ld, tails, aws.clone(), a, si, fi.to_u32())
+            let rows = lib_aws_annot(mut e.st, ix, mut ld, tails, aws, a, si, fi.to_u32())
             for r in rows {
                 let nr = Row { gives: r.gives.clone(), verb: r.verb, addr: r.addr, depth: 0,
                     origin: gid_of(mut ld, ix, si, fi.to_u32()), lib: r.lib.clone(), call_line: r.line, event: r.event.clone() }
@@ -738,7 +772,7 @@ fn carriers(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
             need(mut ld, ix, si)
             let kk = tree_kind(ld.ms[ld.slot[si.to_u64()].to_u64()].tree, en)
             if kk == KIND_CALL || kk == KIND_NEW || kk == KIND_NAME {
-                let v = lookup(mut e.st, ix, mut ld, tails, k.clone(), si, 0, 0)
+                let v = lookup(mut e.st, ix, mut ld, tails, k.clone(), si, 0, 0, NO_KID)
                 if val_kind(e.st.vs, v) == K_INST { return true }
             }
         }

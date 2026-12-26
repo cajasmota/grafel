@@ -78,6 +78,21 @@ fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 needs { bloo
 }
 pub fn args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let key = (fsi, fi, n)
+    if st.argcache.contains(key.clone()) {
+        let empty: (Vec<u32>, Vec<(str, u32)>) = ([], [])
+        return st.argcache.get_cloned(key) ?? empty
+    }
+    let before = st.unsafe_n
+    let r = args_inner(mut st, ix, mut ld, tails, n, fsi, fi, d)
+    if st.unsafe_n == before {
+        if st.argcache.len() >= 2048 { st.argcache.clear() }
+        st.argcache.insert(key, r.clone())
+    }
+    r
+}
+fn args_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, d: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let pos: Vec<u32> = []
     let kw: Vec<(str, u32)> = []
     let k = tree_kind(at(mut ld, ix, fsi).tree, n)
@@ -103,6 +118,18 @@ pub fn args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
 }
 pub fn callee(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let key = (fsi, fi, n)
+    if st.callee_cache.contains(key.clone()) { return st.callee_cache.get_cloned(key) ?? 0 }
+    let before = st.unsafe_n
+    let r = callee_inner(mut st, ix, mut ld, tails, n, fsi, fi, d)
+    if st.unsafe_n == before {
+        if st.callee_cache.len() >= 4096 { st.callee_cache.clear() }
+        st.callee_cache.insert(key, r)
+    }
+    r
+}
+fn callee_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
@@ -119,14 +146,14 @@ pub fn callee(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
                 return bound(mut st.vs, fsi, mi, selfv(mut st.vs, fsi, cname))
             }
         }
-        return lookup(mut st, ix, mut ld, tails, name, fsi, fi, d + 1)
+        return lookup(mut st, ix, mut ld, tails, name, fsi, fi, d + 1, n)
     }
     if name == "" { return ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1) }
     ev_member(mut st, ix, mut ld, tails, fsi, fi, d + 1, recv, name)
 }
 pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    if d > 26 { return u(mut st.vs, "deep") }
+    if d > 26 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let lang = at(mut ld, ix, fsi).lang.clone()
     let k = tree_kind(at(mut ld, ix, fsi).tree, n)
@@ -135,7 +162,7 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
             let tag = ext(mut st.vs, "resttemplate")
             return inst(mut st.vs, tag, obj(mut st.vs, []))
         }
-        let v = lookup(mut st, ix, mut ld, tails, name.clone(), fsi, fi, d + 1)
+        let v = lookup(mut st, ix, mut ld, tails, name.clone(), fsi, fi, d + 1, n)
         if val_kind(st.vs, v) == K_CLS {
             let cfid = val_a(st.vs, v)
             let cname = text_at(st.vs, val_b(st.vs, v))
@@ -391,6 +418,7 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         let rl = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns.len()
         let rml = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns_multi.len()
         if st.busy_ret.contains(ret_key) || d > 20 || (rl == 0 && rml == 0) {
+            if st.busy_ret.contains(ret_key) || d > 20 { st.unsafe_n += 1 }
             return u(mut st.vs, "result of a call")
         }
         st.busy_ret.insert(ret_key.clone(), true)

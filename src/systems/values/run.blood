@@ -43,23 +43,19 @@ fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>>
     }
     rev
 }
-fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>) -> Vec<u32>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<u32> = []
     let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
     for si in 0..ix.files.len() {
-        let path = ix.files[si].path.clone()
         let lang = ix.files[si].lang.clone()
         let mods: Vec<str> = []
         for j in 0..ix.imports[si].len() {
             let item = ix_import_at(ix, si.to_u32(), j)
             if lang == "java" { mods.push(item.0) } else { mods.push(item.1) }
         }
-        let hit = false
+        let hit = lib_is_http_file(ix, si.to_u32(), hr, tails)
         for m in mods {
-            if hr.modules.contains(m.clone()) { hit = true }
-            for t in hr.types {
-                if m.contains(t.2.clone()) { hit = true }
-            }
             for g in aws.gates {
                 if m.contains(g.clone()) { hit = true }
             }
@@ -79,7 +75,7 @@ pub fn values_run(dir: str, lost_flag: bool) -> str
     let hr = load_http("rules/needs/http.json")?
     let ld = new_loaded(ix)
     let e = new_engine()
-    let seed = seed_files(ix, aws, hr)
+    let seed = seed_files(ix, aws, hr, tails)
     run_engine(mut e, ix, mut ld, tails, aws, hr, ix.rev, seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
