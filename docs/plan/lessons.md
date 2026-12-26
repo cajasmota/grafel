@@ -16,6 +16,9 @@ Read this first; every line comes from a mistake below or in the work before.
 ## Entries
 | Date | Seen | Why | What follows |
 |---|---|---|---|
+| 2026-12-26 | four comparisons with agents said "no better than plain search", an hour each | `search` named 17% of the files that hold the answer; nobody had measured it | measure what is found first (seconds), then what agents make of it; try an order in a model before the ticket |
+| 2026-12-26 | T146 found 24 addresses and made 313 nodes without a name | a new kind of node for all, needed by a few | a new node only where a link needs it; count the nodes by kind before the merge |
+| 2026-12-26 | T506 came back three times | six forms and four libraries in one ticket | wrong links first, further forms in a task of their own |
 | 2026-12-26 | T209 ended in endless recursion on the big repository, with 104 examples as expected | `items = append(items, x)`: the value of a name holds the name | whoever follows a name to its value keeps what was visited; a mere limit of the depth makes it explode instead |
 | 2026-12-26 | T342: an agent cut words into pieces so that a search for "windows" found nothing | the proof counted words that had been there before | a proof compares with the branch; the ticket says: a wrong proof is reported, not pleased |
 | 2026-12-26 | T503 with the reviewer's correction lost 12 known calls | the type went away with the value | read what is GONE on the big repository before the merge, for every change of a language |
