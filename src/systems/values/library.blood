@@ -45,7 +45,7 @@ pub struct AwsRules {
 
 struct Flat { texts: Map<str, str>, lists: Map<str, Vec<str>> }
 
-fn lib_flat(c: std.json.Cursor) -> Flat fails { std.json.Bad, std.Malformed } {
+fn lib_flat(c: std.json.Cursor) -> Flat needs { grafel.db.DbFlat } fails { std.json.Bad, std.Malformed } {
     let out = Flat { texts: [], lists: [] }
     if c.kind()? != std.json.Kind.Object { return out }
     let at = c
@@ -74,9 +74,9 @@ fn lib_flat(c: std.json.Cursor) -> Flat fails { std.json.Bad, std.Malformed } {
     out
 }
 
-fn lib_text(f: Flat, k: str) -> str { f.texts.get_cloned(k) ?? "" }
+fn lib_text(f: Flat, k: str) -> str needs { grafel.db.DbFlat } { f.texts.get_cloned(k) ?? "" }
 
-fn lib_rows(c: std.json.Cursor) -> Vec<Flat> fails { std.json.Bad, std.Malformed } {
+fn lib_rows(c: std.json.Cursor) -> Vec<Flat> needs { grafel.db.DbFlat } fails { std.json.Bad, std.Malformed } {
     let out: Vec<Flat> = []
     if c.kind()? != std.json.Kind.Array { return out }
     let at = c
@@ -89,7 +89,7 @@ fn lib_rows(c: std.json.Cursor) -> Vec<Flat> fails { std.json.Bad, std.Malformed
     out
 }
 
-fn lib_lower(s: str) -> str {
+fn lib_lower(s: str) -> str needs { grafel.db.DbFlat } {
     let out = std.bytes.Bytes.new()
     for i in 0..s.len() {
         let c = s.byte(i)
@@ -98,7 +98,7 @@ fn lib_lower(s: str) -> str {
     out.into_str_lossy()
 }
 
-fn lib_load_http(text: [u8]) -> HttpRules fails { std.json.Bad, std.Malformed } {
+fn lib_load_http(text: [u8]) -> HttpRules needs { grafel.db.DbFlat } fails { std.json.Bad, std.Malformed } {
     let r = HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] }
     let top = std.json.Cursor.new(text)
     let .Some(doc) = top.next_doc()? else { return r }
@@ -135,7 +135,7 @@ fn lib_load_http(text: [u8]) -> HttpRules fails { std.json.Bad, std.Malformed } 
     r
 }
 
-fn lib_load_aws(text: [u8]) -> AwsRules fails { std.json.Bad, std.Malformed } {
+fn lib_load_aws(text: [u8]) -> AwsRules needs { grafel.db.DbFlat } fails { std.json.Bad, std.Malformed } {
     let r = AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [] }
     let top = std.json.Cursor.new(text)
     let .Some(doc) = top.next_doc()? else { return r }
@@ -173,7 +173,7 @@ fn lib_load_aws(text: [u8]) -> AwsRules fails { std.json.Bad, std.Malformed } {
     r
 }
 
-pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     try { lib_load_http(bytes.view_of())? } catch {
         std.json.Bad { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] },
@@ -181,7 +181,7 @@ pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs } fails { std.sys.Io
     }
 }
 
-pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     try { lib_load_aws(bytes.view_of())? } catch {
         std.json.Bad { .. } => AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [] },
@@ -189,17 +189,17 @@ pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs } fails { std.sys.IoEr
     }
 }
 
-fn lib_kind(r: HttpRules, i: u64) -> str {
+fn lib_kind(r: HttpRules, i: u64) -> str needs { grafel.db.DbFlat } {
     if i < r.kinds.len() { r.kinds[i].clone() } else { "" }
 }
 
-fn lib_is_verb(r: HttpRules, s: str) -> bool { r.verbs.contains(s.clone()) }
+fn lib_is_verb(r: HttpRules, s: str) -> bool needs { grafel.db.DbFlat } { r.verbs.contains(s.clone()) }
 
-fn lib_is_form_verb(r: HttpRules, s: str) -> bool {
+fn lib_is_form_verb(r: HttpRules, s: str) -> bool needs { grafel.db.DbFlat } {
     lib_is_verb(r, s.clone()) || s == "postForm" || s == "putForm" || s == "patchForm"
 }
 
-fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool {
+fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool needs { grafel.db.DbFlat } {
     for k in m.imports.keys_view() {
         let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
         for g in aws.gates {
@@ -209,7 +209,7 @@ fn lib_is_aws_file(m: FileModel, aws: AwsRules) -> bool {
     false
 }
 
-fn lib_is_imported_module(m: FileModel, mod: str) -> bool {
+fn lib_is_imported_module(m: FileModel, mod: str) -> bool needs { grafel.db.DbFlat } {
     for k in m.imports.keys_view() {
         let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
         if modn == mod { return true }
@@ -217,7 +217,7 @@ fn lib_is_imported_module(m: FileModel, mod: str) -> bool {
     false
 }
 
-fn lib_kids_path(vs: Values, v: u32) -> Vec<str> {
+fn lib_kids_path(vs: Values, v: u32) -> Vec<str> needs { grafel.db.DbFlat } {
     let out: Vec<str> = []
     for j in 0..val_len(vs, v) {
         out.push(text_at(vs, val_child(vs, v, j)))
@@ -225,45 +225,44 @@ fn lib_kids_path(vs: Values, v: u32) -> Vec<str> {
     out
 }
 
-fn lib_path_eq(p: [str], a: str) -> bool {
+fn lib_path_eq(p: [str], a: str) -> bool needs { grafel.db.DbFlat } {
     p.len() == 1 && p[0] == a
 }
 
 /// The kind name of a method value or a library instance.
-fn lib_tag_kind(vs: Values, v: u32) -> str {
+fn lib_tag_kind(vs: Values, v: u32) -> str needs { grafel.db.DbFlat } {
     if val_kind(vs, v) != K_INST { return "" }
     let tag = val_child(vs, v, 0)
     if val_kind(vs, tag) == K_EXT { return text_at(vs, val_a(vs, tag)) }
     ""
 }
 
-fn lib_ev(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32) -> u32 {
-    ev(mut st, ix, models, tails, n, fsi, fi, 0)
+fn lib_ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32) -> u32 needs { grafel.db.DbFlat } {
+    ev(mut st, ix, mut ld, tails, n, fsi, fi, 0)
 }
 
-fn lib_args(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32) -> (Vec<u32>, Vec<(str, u32)>) {
-    args(mut st, ix, models, tails, n, fsi, fi, 0)
+fn lib_args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { grafel.db.DbFlat } {
+    args(mut st, ix, mut ld, tails, n, fsi, fi, 0)
 }
 
-fn lib_member(mut st: Eval, v: u32, name: str) -> u32 { member(mut st.vs, v, name) }
+fn lib_member(mut st: Eval, v: u32, name: str) -> u32 needs { grafel.db.DbFlat } { member(mut st.vs, v, name) }
 
-fn lib_co(mut st: Eval, a: u32, b: u32) -> u32 { co(mut st.vs, a, b) }
+fn lib_co(mut st: Eval, a: u32, b: u32) -> u32 needs { grafel.db.DbFlat } { co(mut st.vs, a, b) }
 
-fn lib_undef(mut st: Eval) -> u32 { undef(mut st.vs) }
+fn lib_undef(mut st: Eval) -> u32 needs { grafel.db.DbFlat } { undef(mut st.vs) }
 
-fn lib_s(mut st: Eval, t: str) -> u32 { s(mut st.vs, t.clone()) }
+fn lib_s(mut st: Eval, t: str) -> u32 needs { grafel.db.DbFlat } { s(mut st.vs, t.clone()) }
 
-fn lib_u(mut st: Eval, t: str) -> u32 { u(mut st.vs, t.clone()) }
+fn lib_u(mut st: Eval, t: str) -> u32 needs { grafel.db.DbFlat } { u(mut st.vs, t.clone()) }
 
-fn lib_obj_empty(mut st: Eval) -> u32 { obj(mut st.vs, []) }
+fn lib_obj_empty(mut st: Eval) -> u32 needs { grafel.db.DbFlat } { obj(mut st.vs, []) }
 
-fn lib_verbval(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    node: u32, fsi: u32, fi: u32) -> u32 {
+fn lib_verbval(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    node: u32, fsi: u32, fi: u32) -> u32 needs { grafel.db.DbFlat } {
     if node == NO_KID { return lib_u(mut st, "verb") }
-    let tree = models[fsi.to_u64()].tree
-    match dotted(tree, node) {
+    match dotted(at(mut ld, ix, fsi).tree, node) {
         .Some(d) => {
             let parts = d.split(".")
             let last = parts[parts.len() - 1].clone()
@@ -274,10 +273,10 @@ fn lib_verbval(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, st
         },
         .None => {}
     }
-    lib_ev(mut st, ix, models, tails, node, fsi, fi)
+    lib_ev(mut st, ix, mut ld, tails, node, fsi, fi)
 }
 
-fn lib_join(mut st: Eval, base: u32, url: u32) -> u32 {
+fn lib_join(mut st: Eval, base: u32, url: u32) -> u32 needs { grafel.db.DbFlat } {
     if base == lib_undef(mut st) { return url }
     if val_kind(st.vs, url) == K_S {
         let u = text_at(st.vs, val_a(st.vs, url))
@@ -286,7 +285,7 @@ fn lib_join(mut st: Eval, base: u32, url: u32) -> u32 {
     cat(mut st.vs, [pre(mut st.vs, base), url])
 }
 
-fn lib_axios(mut st: Eval, cfg: u32, url: Option<u32>, verb: Option<u32>, inst_body: u32) -> Vec<LRow> {
+fn lib_axios(mut st: Eval, cfg: u32, url: Option<u32>, verb: Option<u32>, inst_body: u32) -> Vec<LRow> needs { grafel.db.DbFlat } {
     let out: Vec<LRow> = []
     for c in splits(mut st.vs, cfg) {
         let u = match url {
@@ -308,9 +307,9 @@ fn lib_axios(mut st: Eval, cfg: u32, url: Option<u32>, verb: Option<u32>, inst_b
     out
 }
 
-fn lib_axiosm(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, meth: str, inst_body: u32) -> Vec<LRow> {
-    let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+fn lib_axiosm(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, meth: str, inst_body: u32) -> Vec<LRow> needs { grafel.db.DbFlat } {
+    let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
     if pos.len() == 0 { return [] }
     let verb_s = upper_ascii(meth.replace("Form", ""))
     let verb = lib_s(mut st, verb_s)
@@ -319,7 +318,7 @@ fn lib_axiosm(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
     lib_axios(mut st, cfg, .Some(pos[0]), .Some(verb), inst_body)
 }
 
-fn lib_kw_get(kw: [(str, u32)], name: str) -> Option<u32> {
+fn lib_kw_get(kw: [(str, u32)], name: str) -> Option<u32> needs { grafel.db.DbFlat } {
     let found: Option<u32> = .None
     for e in kw {
         if e.0 == name { found = .Some(e.1) }
@@ -327,9 +326,9 @@ fn lib_kw_get(kw: [(str, u32)], name: str) -> Option<u32> {
     found
 }
 
-fn lib_requests(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    hr: HttpRules, n: u32, fsi: u32, fi: u32, meth: str, base: u32) -> Vec<LRow> {
-    let (pos, kw) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+fn lib_requests(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    hr: HttpRules, n: u32, fsi: u32, fi: u32, meth: str, base: u32) -> Vec<LRow> needs { grafel.db.DbFlat } {
+    let (pos, kw) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
     if lib_is_verb(hr, meth.clone()) {
         let u: Option<u32> = match lib_kw_get(kw, "url") {
             .Some(x) => .Some(x),
@@ -357,9 +356,9 @@ fn lib_requests(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, s
     []
 }
 
-fn lib_gohttp(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, meth: str) -> Vec<LRow> {
-    let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+fn lib_gohttp(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, meth: str) -> Vec<LRow> needs { grafel.db.DbFlat } {
+    let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
     if (meth == "Get" || meth == "Head" || meth == "Post" || meth == "PostForm") && pos.len() > 0 {
         let v = if meth == "PostForm" { "POST" } else { upper_ascii(meth.clone()) }
         return [LRow { gives: "http", verb: lib_s(mut st, v.clone()), addr: pos[0], lib: "net/http" }]
@@ -373,7 +372,7 @@ fn lib_gohttp(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
     []
 }
 
-fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 {
+fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 needs { grafel.db.DbFlat } {
     let t = val_kind(st.vs, v)
     let lk = lib_lower(key.clone())
     let wk = "with$lk"
@@ -406,7 +405,7 @@ fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 {
     undef(mut st.vs)
 }
 
-fn lib_deep(mut st: Eval, o: u32, key: str, d: u32) -> u32 {
+fn lib_deep(mut st: Eval, o: u32, key: str, d: u32) -> u32 needs { grafel.db.DbFlat } {
     if d > 3 || val_kind(st.vs, o) != K_O { return undef(mut st.vs) }
     let lk = lib_lower(key.clone())
     let nent = val_len(st.vs, o) / 2
@@ -420,18 +419,17 @@ fn lib_deep(mut st: Eval, o: u32, key: str, d: u32) -> u32 {
     undef(mut st.vs)
 }
 
-fn lib_find_op(aws: AwsRules, key: str) -> Option<u32> {
+fn lib_find_op(aws: AwsRules, key: str) -> Option<u32> needs { grafel.db.DbFlat } {
     match aws.op_at.get_cloned(lib_lower(key.clone())) {
         .Some(i) => .Some(i),
         .None => .None,
     }
 }
 
-fn lib_aws_handle(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> {
-    let tree = models[fsi.to_u64()].tree
-    let name = tree_name(tree, n)
-    let kids = tree_kids(tree, n)
+fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat } {
+    let name = tree_name(at(mut ld, ix, fsi).tree, n)
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let found_hop = false
     for h in aws.handle_ops {
@@ -439,39 +437,41 @@ fn lib_aws_handle(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str,
     }
     if !found_hop || recv == NO_KID { return [] }
     let e = recv
-    let d = dotted(tree, recv)
+    let d = dotted(at(mut ld, ix, fsi).tree, recv)
     match d {
         .Some(ds) => {
             if !ds.contains(".") {
                 let ai = fi
                 loop {
-                    if models[fsi.to_u64()].fns[ai.to_u64()].locals.contains(ds.clone()) {
-                        let defs = models[fsi.to_u64()].fns[ai.to_u64()].locals.get_cloned(ds.clone()) ?? []
+                    need(mut ld, ix, fsi)
+                    let has_loc = ld.ms[fsi.to_u64()].fns[ai.to_u64()].locals.contains(ds.clone())
+                    if has_loc {
+                        let defs = ld.ms[fsi.to_u64()].fns[ai.to_u64()].locals.get_cloned(ds.clone()) ?? []
                         if defs.len() > 0 { e = defs[0].node }
                         break
                     }
-                    let par = models[fsi.to_u64()].fns[ai.to_u64()].parent
+                    let par = ld.ms[fsi.to_u64()].fns[ai.to_u64()].parent
                     if par == NONE { break }
                     ai = par
                 }
             } else if ds.starts_with("self.") {
-                let fcls = models[fsi.to_u64()].fns[fi.to_u64()].cls
+                need(mut ld, ix, fsi)
+                let fcls = ld.ms[fsi.to_u64()].fns[fi.to_u64()].cls
                 if fcls != NONE {
                     let fld = ds[5..ds.len()].clone()
-                    match models[fsi.to_u64()].classes[fcls.to_u64()].fields.get_view(fld) {
-                        .Some(list) => if list.len() > 0 { e = list[0].node },
-                        .None => {}
-                    }
+                    let list = ld.ms[fsi.to_u64()].classes[fcls.to_u64()].fields.get_cloned(fld) ?? []
+                    if list.len() > 0 { e = list[0].node }
                 }
             }
         },
         .None => {}
     }
-    if e == NO_KID || tree_kind(tree, e) != KIND_CALL { return [] }
-    let kind = aws.handles.get_cloned(tree_name(tree, e)) ?? ""
+    need(mut ld, ix, fsi)
+    if e == NO_KID || tree_kind(ld.ms[fsi.to_u64()].tree, e) != KIND_CALL { return [] }
+    let kind = aws.handles.get_cloned(tree_name(ld.ms[fsi.to_u64()].tree, e)) ?? ""
     for h in aws.handle_ops {
         if h.1 == name && h.0 == kind {
-            let (pos, _) = lib_args(mut st, ix, models, tails, e, fsi, fi)
+            let (pos, _) = lib_args(mut st, ix, mut ld, tails, e, fsi, fi)
             let access = h.2.clone()
             let op = if access == "write" { "PutItem" }
                 else if access == "read" { "Query" }
@@ -484,33 +484,34 @@ fn lib_aws_handle(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str,
     []
 }
 
-fn lib_aws_call(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> {
-    let tree = models[fsi.to_u64()].tree
-    let name = tree_name(tree, n)
+fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat } {
+    let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let norm = lib_lower(name.replace("_", ""))
-    let kids = tree_kids(tree, n)
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let inputs: Option<u32> = .None
     let op_i: Option<u32> = .None
     if (norm == "send" || norm == "sendasync") && kids.len() > 1 && kids[1] != NO_KID {
         let a = kids[1]
-        if tree_kind(tree, a) == KIND_NAME {
-            let aname = tree_name(tree, a)
+        if tree_kind(at(mut ld, ix, fsi).tree, a) == KIND_NAME {
+            let aname = tree_name(at(mut ld, ix, fsi).tree, a)
             let ai = fi
             loop {
-                if models[fsi.to_u64()].fns[ai.to_u64()].locals.contains(aname.clone()) {
-                    let defs = models[fsi.to_u64()].fns[ai.to_u64()].locals.get_cloned(aname.clone()) ?? []
+                need(mut ld, ix, fsi)
+                let has_loc = ld.ms[fsi.to_u64()].fns[ai.to_u64()].locals.contains(aname.clone())
+                if has_loc {
+                    let defs = ld.ms[fsi.to_u64()].fns[ai.to_u64()].locals.get_cloned(aname.clone()) ?? []
                     if defs.len() > 0 && defs[0].node != NO_KID { a = defs[0].node }
                     break
                 }
-                let par = models[fsi.to_u64()].fns[ai.to_u64()].parent
+                let par = ld.ms[fsi.to_u64()].fns[ai.to_u64()].parent
                 if par == NONE { break }
                 ai = par
             }
         }
-        if tree_kind(tree, a) == KIND_NEW {
-            let aname = tree_name(tree, a)
+        if tree_kind(at(mut ld, ix, fsi).tree, a) == KIND_NEW {
+            let aname = tree_name(at(mut ld, ix, fsi).tree, a)
             if aname.ends_with("Command") {
                 let low = lib_lower(aname.clone())
                 let short = aname[0..aname.len() - 7].clone()
@@ -521,7 +522,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, s
                 op_i = lib_find_op(aws, o)
                 match op_i {
                     .Some(_) => {
-                        let (pos, _) = lib_args(mut st, ix, models, tails, a, fsi, fi)
+                        let (pos, _) = lib_args(mut st, ix, mut ld, tails, a, fsi, fi)
                         inputs = .Some(if pos.len() > 0 { pos[0] } else { lib_undef(mut st) })
                     },
                     .None => {}
@@ -535,7 +536,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, s
         let kw: Vec<(str, u32)> = []
         let have_args = false
         if op_i is .None && recv != NO_KID && aws.document.contains(name.clone()) {
-            let a = lib_args(mut st, ix, models, tails, n, fsi, fi)
+            let a = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
             pos = a.0
             kw = a.1
             have_args = true
@@ -549,12 +550,12 @@ fn lib_aws_call(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, s
             }
         }
         match op_i {
-            .None => return lib_aws_handle(mut st, ix, models, tails, aws, n, fsi, fi),
+            .None => return lib_aws_handle(mut st, ix, mut ld, tails, aws, n, fsi, fi),
             .Some(_) => {
                 if recv == NO_KID { return [] }
                 if inputs is .None {
                     if !have_args {
-                        let a = lib_args(mut st, ix, models, tails, n, fsi, fi)
+                        let a = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                         pos = a.0
                         kw = a.1
                     }
@@ -570,22 +571,22 @@ fn lib_aws_call(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, s
                             j += 1
                         }
                         let last = if ks.len() > 0 { ks[ks.len() - 1] } else { NO_KID }
-                        if last != NO_KID && tree_kind(tree, last) == KIND_FUNCTION {
-                            let xv = tree.nodes[last.to_u64()].x
+                        if last != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, last) == KIND_FUNCTION {
+                            let xv = at(mut ld, ix, fsi).tree.nodes[last.to_u64()].x
                             if xv < 0 {
                                 let gi = (0 - xv.to_i64() - 1).to_u32()
-                                let calls = models[fsi.to_u64()].fns[gi.to_u64()].calls.clone()
+                                let calls = at(mut ld, ix, fsi).fns[gi.to_u64()].calls.clone()
                                 let fields: Vec<Field> = []
                                 for c in calls {
-                                    let (cp, _) = lib_args(mut st, ix, models, tails, c, fsi, gi)
+                                    let (cp, _) = lib_args(mut st, ix, mut ld, tails, c, fsi, gi)
                                     let val = if cp.len() > 0 { cp[0] } else { lib_undef(mut st) }
-                                    fields.push(key(tree_name(tree, c), val))
+                                    fields.push(key(tree_name(at(mut ld, ix, fsi).tree, c), val))
                                 }
                                 inputs = .Some(obj(mut st.vs, fields.view_of()))
                             }
                         }
                         if inputs is .None {
-                            let lang = models[fsi.to_u64()].lang.clone()
+                            let lang = at(mut ld, ix, fsi).lang.clone()
                             if lang == "go" && pos.len() > 2 && val_kind(st.vs, pos[pos.len() - 1]) != K_O { return [] }
                             let os_: Vec<u32> = []
                             for p in pos {
@@ -622,7 +623,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, s
         if v == undef(mut st.vs) && op.form == "deep" { v = lib_deep(mut st, one, op.key.clone(), 0) }
         if v == undef(mut st.vs) && op.dflt != "" { v = lib_s(mut st, op.dflt.clone()) }
         if v == undef(mut st.vs) {
-            let lang = models[fsi.to_u64()].lang.clone()
+            let lang = at(mut ld, ix, fsi).lang.clone()
             let ok = val_kind(st.vs, one)
             if lang == "java" && (ok == K_S || ok == K_SET) { v = one } else { continue }
         }
@@ -631,39 +632,38 @@ fn lib_aws_call(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, s
     out
 }
 
-fn lib_uri_call(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> {
-    let tree = models[fsi.to_u64()].tree
-    let kids = tree_kids(tree, n)
+fn lib_uri_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat } {
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let c: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let verb: Option<u32> = .None
     let root: u32 = NO_KID
     loop {
-        if c == NO_KID || tree_kind(tree, c) != KIND_CALL { break }
-        let cname = tree_name(tree, c)
+        if c == NO_KID || tree_kind(at(mut ld, ix, fsi).tree, c) != KIND_CALL { break }
+        let cname = tree_name(at(mut ld, ix, fsi).tree, c)
         if lib_is_verb(hr, cname.clone()) {
             verb = .Some(lib_s(mut st, upper_ascii(cname.clone())))
-            let ck = tree_kids(tree, c)
+            let ck = tree_kids(at(mut ld, ix, fsi).tree, c)
             root = if ck.len() > 0 { ck[0] } else { NO_KID }
             break
         }
         if cname == "method" {
-            let (_, _) = lib_args(mut st, ix, models, tails, c, fsi, fi)
-            let ck = tree_kids(tree, c)
+            let (_, _) = lib_args(mut st, ix, mut ld, tails, c, fsi, fi)
+            let ck = tree_kids(at(mut ld, ix, fsi).tree, c)
             let mnode = if ck.len() > 1 { ck[1] } else { NO_KID }
-            verb = .Some(lib_verbval(mut st, ix, models, tails, mnode, fsi, fi))
+            verb = .Some(lib_verbval(mut st, ix, mut ld, tails, mnode, fsi, fi))
             root = if ck.len() > 0 { ck[0] } else { NO_KID }
             break
         }
-        let ck = tree_kids(tree, c)
+        let ck = tree_kids(at(mut ld, ix, fsi).tree, c)
         c = if ck.len() > 0 { ck[0] } else { NO_KID }
     }
     if root != NO_KID {
-        let v = lib_ev(mut st, ix, models, tails, root, fsi, fi)
-        let is_web = lib_tag_kind(st.vs, v) == lib_kind(hr.clone(), 6)
-            || (val_kind(st.vs, v) == K_U && imports_match(models[fsi.to_u64()], lib_kind(hr.clone(), 6)))
+        let v = lib_ev(mut st, ix, mut ld, tails, root, fsi, fi)
+        let is_web = lib_tag_kind(st.vs, v) == lib_kind(hr, 6)
+            || (val_kind(st.vs, v) == K_U && imports_match(at(mut ld, ix, fsi), lib_kind(hr, 6)))
         if is_web {
-            let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+            let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
             if pos.len() > 0 {
                 let base = if val_kind(st.vs, v) == K_INST {
                     member(mut st.vs, val_child(st.vs, v, 1), "baseURL")
@@ -678,37 +678,35 @@ fn lib_uri_call(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, s
 }
 
 /// The library calls of one call node, as Engine.library.
-pub fn library(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    aws: AwsRules, hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> {
-    let tree = models[fsi.to_u64()].tree
-    let m = models[fsi.to_u64()]
-    let name = tree_name(tree, n)
-    let kids = tree_kids(tree, n)
+pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, hr: HttpRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { grafel.db.DbFlat } {
+    let name = tree_name(at(mut ld, ix, fsi).tree, n)
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let out: Vec<LRow> = []
-    if tree_kind(tree, n) == KIND_CALL && lib_is_aws_file(m, aws) {
-        out = lib_aws_call(mut st, ix, models, tails, aws.clone(), n, fsi, fi)
+    if tree_kind(at(mut ld, ix, fsi).tree, n) == KIND_CALL && lib_is_aws_file(at(mut ld, ix, fsi), aws) {
+        out = lib_aws_call(mut st, ix, mut ld, tails, aws, n, fsi, fi)
     }
-    if tree_kind(tree, n) != KIND_CALL { return out }
-    if name == "uri" && recv != NO_KID && tree_kind(tree, recv) == KIND_CALL {
-        for r in lib_uri_call(mut st, ix, models, tails, hr.clone(), n, fsi, fi) { out.push(r.clone()) }
+    if tree_kind(at(mut ld, ix, fsi).tree, n) != KIND_CALL { return out }
+    if name == "uri" && recv != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, recv) == KIND_CALL {
+        for r in lib_uri_call(mut st, ix, mut ld, tails, hr, n, fsi, fi) { out.push(r.clone()) }
         return out
     }
-    let cv = callee(mut st, ix, models, tails, n, fsi, fi, 0)
+    let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, 0)
     let ck = val_kind(st.vs, cv)
-    let k_axios = lib_kind(hr.clone(), 0)
-    let k_requests = lib_kind(hr.clone(), 1)
-    let k_fetch = lib_kind(hr.clone(), 2)
-    let k_gohttp = lib_kind(hr.clone(), 3)
-    let k_angular = lib_kind(hr.clone(), 4)
-    let k_rest = lib_kind(hr.clone(), 5)
-    let k_gohttpclient = lib_kind(hr.clone(), 7)
+    let k_axios = lib_kind(hr, 0)
+    let k_requests = lib_kind(hr, 1)
+    let k_fetch = lib_kind(hr, 2)
+    let k_gohttp = lib_kind(hr, 3)
+    let k_angular = lib_kind(hr, 4)
+    let k_rest = lib_kind(hr, 5)
+    let k_gohttpclient = lib_kind(hr, 7)
     if ck == K_LIB {
         let root = text_at(st.vs, val_a(st.vs, cv))
         let p = lib_kids_path(st.vs, cv)
         if root == k_axios {
             if p.len() == 0 || lib_path_eq(p.view_of(), "request") {
-                let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+                let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                 let a0 = if pos.len() > 0 { pos[0] } else { undef(mut st.vs) }
                 let k0 = val_kind(st.vs, a0)
                 let empty = lib_obj_empty(mut st)
@@ -718,12 +716,12 @@ pub fn library(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, st
                 } else {
                     for r in lib_axios(mut st, a0, .None, .None, empty) { out.push(r.clone()) }
                 }
-            } else if p.len() == 1 && lib_is_form_verb(hr.clone(), p[0].clone()) {
+            } else if p.len() == 1 && lib_is_form_verb(hr, p[0].clone()) {
                 let empty = lib_obj_empty(mut st)
-                for r in lib_axiosm(mut st, ix, models, tails, n, fsi, fi, p[0].clone(), empty) { out.push(r.clone()) }
+                for r in lib_axiosm(mut st, ix, mut ld, tails, n, fsi, fi, p[0].clone(), empty) { out.push(r.clone()) }
             }
         } else if root == k_fetch && p.len() == 0 {
-            let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+            let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
             if pos.len() > 0 {
                 let opt = if pos.len() > 1 { pos[1] } else { undef(mut st.vs) }
                 for o in splits(mut st.vs, opt) {
@@ -732,12 +730,12 @@ pub fn library(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, st
                 }
             }
         } else if root == k_requests && p.len() == 1 {
-            for r in lib_requests(mut st, ix, models, tails, hr.clone(), n, fsi, fi, p[0].clone(), undef(mut st.vs)) { out.push(r.clone()) }
+            for r in lib_requests(mut st, ix, mut ld, tails, hr, n, fsi, fi, p[0].clone(), undef(mut st.vs)) { out.push(r.clone()) }
         } else if root == k_gohttp {
             if p.len() == 1 {
-                for r in lib_gohttp(mut st, ix, models, tails, n, fsi, fi, p[0].clone()) { out.push(r.clone()) }
+                for r in lib_gohttp(mut st, ix, mut ld, tails, n, fsi, fi, p[0].clone()) { out.push(r.clone()) }
             } else if p.len() == 2 && p[0] == "DefaultClient" {
-                for r in lib_gohttp(mut st, ix, models, tails, n, fsi, fi, p[1].clone()) { out.push(r.clone()) }
+                for r in lib_gohttp(mut st, ix, mut ld, tails, n, fsi, fi, p[1].clone()) { out.push(r.clone()) }
             }
         }
     } else if ck == K_METH {
@@ -747,41 +745,41 @@ pub fn library(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, st
         let base = if val_kind(st.vs, inst) == K_INST { val_child(st.vs, inst, 1) } else { let e = lib_obj_empty(mut st); e }
         if kind == k_axios {
             if meth == "request" {
-                let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+                let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                 let cfg = if pos.len() > 0 { pos[0] } else { undef(mut st.vs) }
                 for r in lib_axios(mut st, cfg, .None, .None, base) { out.push(r.clone()) }
-            } else if lib_is_form_verb(hr.clone(), meth.clone()) {
-                for r in lib_axiosm(mut st, ix, models, tails, n, fsi, fi, meth.clone(), base) { out.push(r.clone()) }
+            } else if lib_is_form_verb(hr, meth.clone()) {
+                for r in lib_axiosm(mut st, ix, mut ld, tails, n, fsi, fi, meth.clone(), base) { out.push(r.clone()) }
             }
         } else if kind == k_requests {
-            for r in lib_requests(mut st, ix, models, tails, hr.clone(), n, fsi, fi, meth.clone(), lib_member(mut st, base, "base_url")) { out.push(r.clone()) }
+            for r in lib_requests(mut st, ix, mut ld, tails, hr, n, fsi, fi, meth.clone(), lib_member(mut st, base, "base_url")) { out.push(r.clone()) }
         } else if kind == k_gohttpclient {
-            for r in lib_gohttp(mut st, ix, models, tails, n, fsi, fi, meth.clone()) { out.push(r.clone()) }
+            for r in lib_gohttp(mut st, ix, mut ld, tails, n, fsi, fi, meth.clone()) { out.push(r.clone()) }
         } else if kind == k_angular {
-            if lib_is_verb(hr.clone(), meth.clone()) {
-                let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+            if lib_is_verb(hr, meth.clone()) {
+                let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                 if pos.len() > 0 {
                     out.push(LRow { gives: "http", verb: lib_s(mut st, upper_ascii(meth.clone())), addr: pos[0], lib: "HttpClient" })
                 }
             } else if meth == "request" {
-                let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+                let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                 if pos.len() > 1 {
                     out.push(LRow { gives: "http", verb: pos[0], addr: pos[1], lib: "HttpClient" })
                 }
             }
         } else if kind == k_rest && hr.rest.contains(meth.clone()) {
-            let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+            let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
             if pos.len() > 0 {
                 let v = hr.rest.get_cloned(meth.clone()) ?? ""
                 let verb = if v != "" { lib_s(mut st, v) } else {
                     let mnode = if kids.len() > 2 { kids[2] } else { NO_KID }
-                    lib_verbval(mut st, ix, models, tails, mnode, fsi, fi)
+                    lib_verbval(mut st, ix, mut ld, tails, mnode, fsi, fi)
                 }
                 out.push(LRow { gives: "http", verb: verb, addr: pos[0], lib: "RestTemplate" })
             }
         }
     } else if ck == K_INST && lib_tag_kind(st.vs, cv) == k_axios {
-        let (pos, _) = lib_args(mut st, ix, models, tails, n, fsi, fi)
+        let (pos, _) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
         let a0 = if pos.len() > 0 { pos[0] } else { undef(mut st.vs) }
         let k0 = val_kind(st.vs, a0)
         let body = val_child(st.vs, cv, 1)

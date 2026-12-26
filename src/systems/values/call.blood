@@ -1,20 +1,20 @@
 /// The value of a call: arguments, the callee, the result and parameters bound to arguments.
 namespace grafel.values
 
-fn is_env_call(n: str) -> bool {
+fn is_env_call(n: str) -> bool needs { grafel.db.DbFlat } {
     n == "getenv" || n == "Getenv" || n == "getProperty" || n == "getRequiredProperty" || n == "GetString" || n == "LookupEnv"
 }
 
-fn is_encode_call(n: str) -> bool {
+fn is_encode_call(n: str) -> bool needs { grafel.db.DbFlat } {
     n == "encodeURIComponent" || n == "encodeURI" || n == "quote" || n == "quote_plus" || n == "PathEscape"
         || n == "QueryEscape" || n == "encode" || n == "urlencode" || n == "format_url_param"
 }
 
-fn is_string_arg(n: str) -> bool {
+fn is_string_arg(n: str) -> bool needs { grafel.db.DbFlat } {
     n == "String" || n == "valueOf" || n == "str" || n == "requireNonNull" || n == "StringValue" || n == "Must"
 }
 
-fn is_string_keep(n: str) -> bool {
+fn is_string_keep(n: str) -> bool needs { grafel.db.DbFlat } {
     n == "replace" || n == "replaceAll" || n == "replaceFirst" || n == "trim" || n == "strip" || n == "rstrip"
         || n == "lstrip" || n == "toString" || n == "toLowerCase" || n == "lower" || n == "toLocaleLowerCase"
         || n == "valueOf" || n == "intern" || n == "stripTrailing" || n == "String" || n == "StringValue"
@@ -22,7 +22,7 @@ fn is_string_keep(n: str) -> bool {
         || n == "toUri" || n == "build_url_never" || n == "normalize" || n == "href" || n == "Sprint" || n == "toUriString"
 }
 
-fn format_parts(fmt: str) -> Vec<str> {
+fn format_parts(fmt: str) -> Vec<str> needs { grafel.db.DbFlat } {
     let out: Vec<str> = []
     let n = fmt.len()
     let i: u64 = 0
@@ -69,11 +69,11 @@ fn format_parts(fmt: str) -> Vec<str> {
     out
 }
 
-fn name_ends_arg(name: str) -> bool {
+fn name_ends_arg(name: str) -> bool needs { grafel.db.DbFlat } {
     name.ends_with("Request") || name.ends_with("Command") || name.ends_with("Input") || name.ends_with("Entry")
 }
 
-fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 {
+fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 needs { grafel.db.DbFlat } {
     let fields: Vec<Field> = []
     for i in 0..pos.len() {
         fields.push(key("${i}", pos[i]))
@@ -86,27 +86,26 @@ fn obj_of_args(mut vs: Values, pos: [u32], kw: [(str, u32)]) -> u32 {
 }
 
 /// The positional and keyword arguments of a call, each evaluated.
-pub fn args(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, d: u32) -> (Vec<u32>, Vec<(str, u32)>) {
+pub fn args(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, d: u32) -> (Vec<u32>, Vec<(str, u32)>) needs { grafel.db.DbFlat } {
     let pos: Vec<u32> = []
     let kw: Vec<(str, u32)> = []
-    let tree = models[fsi.to_u64()].tree
-    let k = tree_kind(tree, n)
-    let kids = tree_kids(tree, n)
+    let k = tree_kind(at(mut ld, ix, fsi).tree, n)
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let start: u64 = if k == KIND_NEW { 0 } else { 1 }
     let idx = start
     while idx < kids.len() {
         let c = kids[idx]
-        if c != NO_KID && tree_kind(tree, c) == KIND_KW {
-            let ckids = tree_kids(tree, c)
+        if c != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, c) == KIND_KW {
+            let ckids = tree_kids(at(mut ld, ix, fsi).tree, c)
             let val = if ckids.len() > 0 {
-                ev(mut st, ix, models, tails, ckids[0], fsi, fi, d + 1)
+                ev(mut st, ix, mut ld, tails, ckids[0], fsi, fi, d + 1)
             } else { undef(mut st.vs) }
-            kw.push((tree_name(tree, c), val))
-        } else if c != NO_KID && tree_kind(tree, c) == KIND_SPREAD {
+            kw.push((tree_name(at(mut ld, ix, fsi).tree, c), val))
+        } else if c != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, c) == KIND_SPREAD {
             pos.push(u(mut st.vs, "spread argument"))
         } else {
-            pos.push(ev(mut st, ix, models, tails, c, fsi, fi, d + 1))
+            pos.push(ev(mut st, ix, mut ld, tails, c, fsi, fi, d + 1))
         }
         idx += 1
     }
@@ -114,54 +113,54 @@ pub fn args(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str),
 }
 
 /// The value that a call's callee means, as Engine.callee.
-pub fn callee(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, d: u32) -> u32 {
-    let tree = models[fsi.to_u64()].tree
-    let name = tree_name(tree, n)
-    let kids = tree_kids(tree, n)
+pub fn callee(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat } {
+    let name = tree_name(at(mut ld, ix, fsi).tree, n)
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     if recv == NO_KID {
         if name == "" { return u(mut st.vs, "computed") }
-        let fcls = models[fsi.to_u64()].fns[fi.to_u64()].cls
-        if fcls != NONE && models[fsi.to_u64()].lang == "java" {
-            let cl = models[fsi.to_u64()].classes[fcls.to_u64()]
-            if cl.methods.contains(name) {
-                let mi = cl.methods.get_cloned(name) ?? 0
-                let cname = cl.name.clone()
+        need(mut ld, ix, fsi)
+        let fcls = ld.ms[fsi.to_u64()].fns[fi.to_u64()].cls
+        let slang = ld.ms[fsi.to_u64()].lang.clone()
+        if fcls != NONE && slang == "java" {
+            let has_m = ld.ms[fsi.to_u64()].classes[fcls.to_u64()].methods.contains(name)
+            if has_m {
+                let mi = ld.ms[fsi.to_u64()].classes[fcls.to_u64()].methods.get_cloned(name) ?? 0
+                let cname = ld.ms[fsi.to_u64()].classes[fcls.to_u64()].name.clone()
                 return bound(mut st.vs, fsi, mi, selfv(mut st.vs, fsi, cname))
             }
         }
-        return lookup(mut st, ix, models, tails, name, fsi, fi, d + 1)
+        return lookup(mut st, ix, mut ld, tails, name, fsi, fi, d + 1)
     }
-    if name == "" { return ev(mut st, ix, models, tails, recv, fsi, fi, d + 1) }
-    ev_member(mut st, ix, models, tails, fsi, fi, d + 1, recv, name)
+    if name == "" { return ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1) }
+    ev_member(mut st, ix, mut ld, tails, fsi, fi, d + 1, recv, name)
 }
 
 /// The value of a call or new expression.
-pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    n: u32, fsi: u32, fi: u32, d: u32) -> u32 {
+pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, d: u32) -> u32 needs { grafel.db.DbFlat } {
     if d > 26 { return u(mut st.vs, "deep") }
-    let tree = models[fsi.to_u64()].tree
-    let name = tree_name(tree, n)
-    let lang = models[fsi.to_u64()].lang.clone()
-    let k = tree_kind(tree, n)
+    let name = tree_name(at(mut ld, ix, fsi).tree, n)
+    let lang = at(mut ld, ix, fsi).lang.clone()
+    let k = tree_kind(at(mut ld, ix, fsi).tree, n)
     if k == KIND_NEW {
-        if (name == "RestTemplate" || name == "TestRestTemplate") && imports_match(models[fsi.to_u64()], name) {
+        if (name == "RestTemplate" || name == "TestRestTemplate") && imports_match(at(mut ld, ix, fsi), name) {
             let tag = ext(mut st.vs, "resttemplate")
             return inst(mut st.vs, tag, obj(mut st.vs, []))
         }
-        let v = lookup(mut st, ix, models, tails, name.clone(), fsi, fi, d + 1)
+        let v = lookup(mut st, ix, mut ld, tails, name.clone(), fsi, fi, d + 1)
         if val_kind(st.vs, v) == K_CLS {
             let cfid = val_a(st.vs, v)
             let cname = text_at(st.vs, val_b(st.vs, v))
-            if class_at_name(models, cfid, cname) is .Some(ci) {
-                let (pos, kw) = args(mut st, ix, models, tails, n, fsi, fi, d)
+            if class_at_name(mut ld, ix, cfid, cname) is .Some(ci) {
+                let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
                 let body = obj_of_args(mut st.vs, pos.view_of(), kw.view_of())
                 return inst(mut st.vs, v, body)
             }
         }
         if name == "URL" {
-            let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
+            let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
             if pos.len() > 0 {
                 if pos.len() > 1 {
                     return cat(mut st.vs, [pos[1], s(mut st.vs, "/"), pos[0]])
@@ -170,7 +169,7 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
             }
         }
         if name_ends_arg(name) {
-            let (pos, kw) = args(mut st, ix, models, tails, n, fsi, fi, d)
+            let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
             if pos.len() > 0 && (val_kind(st.vs, pos[0]) == K_O || val_kind(st.vs, pos[0]) == K_P) {
                 return pos[0]
             }
@@ -178,19 +177,19 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
         }
         return u(mut st.vs, "new")
     }
-    let kids = tree_kids(tree, n)
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     if recv != NO_KID && (name == "build" || name == "Build") {
         let keys: Vec<(str, u32)> = []
         let c = n
         let go = true
         while go {
-            if c == NO_KID || tree_kind(tree, c) != KIND_CALL { go = false; break }
-            let ck = tree_kids(tree, c)
+            if c == NO_KID || tree_kind(at(mut ld, ix, fsi).tree, c) != KIND_CALL { go = false; break }
+            let ck = tree_kids(at(mut ld, ix, fsi).tree, c)
             if ck.len() == 0 || ck[0] == NO_KID { go = false; break }
             c = ck[0]
-            if tree_kind(tree, c) == KIND_CALL {
-                let cn = tree_name(tree, c)
+            if tree_kind(at(mut ld, ix, fsi).tree, c) == KIND_CALL {
+                let cn = tree_name(at(mut ld, ix, fsi).tree, c)
                 if cn != "builder" && cn != "toBuilder" && cn != "newBuilder" {
                     keys.push((cn, c))
                 } else {
@@ -199,12 +198,12 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
                 }
             }
         }
-        if c != NO_KID && tree_kind(tree, c) == KIND_CALL {
-            let cn = tree_name(tree, c)
+        if c != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, c) == KIND_CALL {
+            let cn = tree_name(at(mut ld, ix, fsi).tree, c)
             if cn == "builder" || cn == "newBuilder" || cn == "toBuilder" {
-                let ckid = tree_kids(tree, c)
+                let ckid = tree_kids(at(mut ld, ix, fsi).tree, c)
                 let root = if ckid.len() > 0 && ckid[0] != NO_KID {
-                    match dotted(tree, ckid[0]) {
+                    match dotted(at(mut ld, ix, fsi).tree, ckid[0]) {
                         .Some(s) => s,
                         .None => "",
                     }
@@ -213,7 +212,7 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
                 for idx in 0..keys.len() {
                     let j = keys.len() - 1 - idx
                     let (kname, cnnode) = keys[j].clone()
-                    let (pos, _) = args(mut st, ix, models, tails, cnnode, fsi, fi, d)
+                    let (pos, _) = args(mut st, ix, mut ld, tails, cnnode, fsi, fi, d)
                     let val = if pos.len() > 0 { pos[0] } else { undef(mut st.vs) }
                     fields.push(key(kname, val))
                 }
@@ -235,22 +234,22 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
         }
     }
     if is_env_call(name) {
-        let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
+        let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
         if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_S {
             return set(mut st.vs, text_at(st.vs, val_a(st.vs, pos[0])))
         }
     }
     if is_encode_call(name) { return u(mut st.vs, "encoded") }
     if lang == "python" && name == "get" && recv != NO_KID {
-        if dotted(tree, recv) is .Some(ds) && ds == "os.environ" {
-            let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
+        if dotted(at(mut ld, ix, fsi).tree, recv) is .Some(ds) && ds == "os.environ" {
+            let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
             if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_S {
                 return set(mut st.vs, text_at(st.vs, val_a(st.vs, pos[0])))
             }
         }
     }
     if name == "Sprintf" || name == "format" || name == "formatted" || name == "Format" {
-        let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
+        let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
         let fmt = ""
         let has_fmt = false
         let rest: Vec<u32> = []
@@ -260,7 +259,7 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
             has_fmt = true
             for i in 1..pos.len() { rest.push(pos[i]) }
         } else if recv != NO_KID {
-            let v = ev(mut st, ix, models, tails, recv, fsi, fi, d + 1)
+            let v = ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1)
             if val_kind(st.vs, v) == K_S {
                 fmt = text_at(st.vs, val_a(st.vs, v))
                 has_fmt = true
@@ -287,23 +286,23 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
         }
     }
     if recv != NO_KID && (name == "concat" || name == "JoinPath") {
-        let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
-        let parts: Vec<u32> = [ev(mut st, ix, models, tails, recv, fsi, fi, d + 1)]
+        let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+        let parts: Vec<u32> = [ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1)]
         for p in pos { parts.push(p) }
         return cat(mut st.vs, parts.view_of())
     }
     if is_string_arg(name) {
-        let ok = recv == NO_KID || (dotted(tree, recv) is .Some(ds)
+        let ok = recv == NO_KID || (dotted(at(mut ld, ix, fsi).tree, recv) is .Some(ds)
             && (ds == "String" || ds == "aws" || ds == "Objects" || ds == "Path" || ds == "Paths"))
         if ok {
-            let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
+            let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
             if pos.len() > 0 { return pos[0] }
         }
     }
     if recv != NO_KID && is_string_keep(name) {
-        return ev(mut st, ix, models, tails, recv, fsi, fi, d + 1)
+        return ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1)
     }
-    let cv = callee(mut st, ix, models, tails, n, fsi, fi, d)
+    let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, d)
     let ck = val_kind(st.vs, cv)
     if ck == K_LIB {
         let root = text_at(st.vs, val_a(st.vs, cv))
@@ -311,14 +310,14 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
         let path: Vec<str> = []
         for j in 0..np { path.push(text_at(st.vs, val_child(st.vs, cv, j))) }
         if root == "axios" && path.len() == 1 && path[0] == "create" {
-            let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
+            let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
             let body = if pos.len() > 0 { pos[0] } else { obj(mut st.vs, []) }
             let tag = ext(mut st.vs, "axios")
             return inst(mut st.vs, tag, body)
         }
         if root == "requests" && path.len() == 1
             && (path[0] == "Session" || path[0] == "Client" || path[0] == "AsyncClient") {
-            let (_, kw) = args(mut st, ix, models, tails, n, fsi, fi, d)
+            let (_, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
             let fields: Vec<Field> = []
             for e in kw { fields.push(key(e.0.clone(), e.1)) }
             let tag = ext(mut st.vs, "requests")
@@ -333,7 +332,7 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
             let tag = val_child(st.vs, recvval, 0)
             if val_kind(st.vs, tag) == K_EXT && text_at(st.vs, val_a(st.vs, tag)) == "axios" {
                 let body_inst = val_child(st.vs, recvval, 1)
-                let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
+                let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
                 let w1 = if pos.len() > 0 { pos[0] } else { undef(mut st.vs) }
                 let fields: [Field; 2] = [spread(body_inst), spread(w1)]
                 let body = obj(mut st.vs, fields)
@@ -345,16 +344,16 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
     if ck == K_EXT {
         let extname = text_at(st.vs, val_a(st.vs, cv))
         if extname.ends_with("WebClient.create") {
-            let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
+            let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
             let val = if pos.len() > 0 { pos[0] } else { undef(mut st.vs) }
             let body = obj(mut st.vs, [key("baseURL", val)])
             let tag = ext(mut st.vs, "webclient")
             return inst(mut st.vs, tag, body)
         }
     }
-    if name == "create" && recv != NO_KID && dotted(tree, recv) is .Some(ds) && ds == "WebClient"
-        && imports_match(models[fsi.to_u64()], "WebClient") {
-        let (pos, _) = args(mut st, ix, models, tails, n, fsi, fi, d)
+    if name == "create" && recv != NO_KID && dotted(at(mut ld, ix, fsi).tree, recv) is .Some(ds) && ds == "WebClient"
+        && imports_match(at(mut ld, ix, fsi), "WebClient") {
+        let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
         let val = if pos.len() > 0 { pos[0] } else { undef(mut st.vs) }
         let body = obj(mut st.vs, [key("baseURL", val)])
         let tag = ext(mut st.vs, "webclient")
@@ -365,33 +364,50 @@ pub fn evcall(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
         let gsi = fp.0
         let gfi = fp.1
         let ret_key = (gsi, gfi)
-        if st.busy_ret.contains(ret_key) || d > 20 || models[gsi.to_u64()].fns[gfi.to_u64()].returns.len() == 0 {
+        need(mut ld, ix, gsi)
+        let rl = ld.ms[gsi.to_u64()].fns[gfi.to_u64()].returns.len()
+        if st.busy_ret.contains(ret_key) || d > 20 || rl == 0 {
             return u(mut st.vs, "result of a call")
         }
         st.busy_ret.insert(ret_key.clone(), true)
         let rs: Vec<u32> = []
-        let rl = models[gsi.to_u64()].fns[gfi.to_u64()].returns.len()
         let rc: u64 = if rl < 6 { rl } else { 6 }
         for j in 0..rc {
-            let rn = models[gsi.to_u64()].fns[gfi.to_u64()].returns[j]
-            rs.push(ev(mut st, ix, models, tails, rn, gsi, gfi, d + 2))
+            need(mut ld, ix, gsi)
+            let rn = ld.ms[gsi.to_u64()].fns[gfi.to_u64()].returns[j]
+            rs.push(ev(mut st, ix, mut ld, tails, rn, gsi, gfi, d + 2))
         }
         let _ = st.busy_ret.remove(ret_key)
         let v = alt(mut st.vs, rs.view_of())
-        let (pos, kw) = args(mut st, ix, models, tails, n, fsi, fi, d)
+        let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
         let instv: u32 = if ck == K_BOUND { val_child(st.vs, cv, 0) } else { NO_KID }
-        return binder_apply(mut st, ix, models, tails, gsi, gfi, pos.view_of(), kw.view_of(), fsi, fi, instv, v)
+        return binder_apply(mut st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), fsi, fi, instv, v)
     }
     u(mut st.vs, "result of a call")
 }
 
+fn param_count(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32) -> u64 needs { grafel.db.DbFlat } {
+    need(mut ld, ix, gsi)
+    ld.ms[gsi.to_u64()].fns[gfi.to_u64()].params.len()
+}
+
+fn param_name(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32, pi: u32) -> str needs { grafel.db.DbFlat } {
+    need(mut ld, ix, gsi)
+    ld.ms[gsi.to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].name.clone()
+}
+
+fn param_has_dflt(mut ld: Loaded, ix: Index, gsi: u32, gfi: u32, pi: u32) -> bool needs { grafel.db.DbFlat } {
+    need(mut ld, ix, gsi)
+    ld.ms[gsi.to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].dflt != NO_KID
+}
+
 /// Binds the parameters in `target` to the arguments of a call of function `(gsi, gfi)`.
-pub fn binder_apply(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32, target: u32) -> u32 {
+pub fn binder_apply(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32, target: u32) -> u32 needs { grafel.db.DbFlat } {
     let ps = places(mut st.vs, target)
     let fm: Map<u32, u32> = []
     for pv in ps {
-        match bind_one(mut st, ix, models, tails, pv, gsi, gfi, pos, kw, fsi, ffi, instv) {
+        match bind_one(mut st, ix, mut ld, tails, pv, gsi, gfi, pos, kw, fsi, ffi, instv) {
             .Some(x) => fm.insert(pv, x),
             .None => {}
         }
@@ -399,8 +415,8 @@ pub fn binder_apply(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(st
     subst(mut st.vs, target, fm)
 }
 
-fn bind_one(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
-    pv: u32, gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32) -> Option<u32> {
+fn bind_one(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    pv: u32, gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, instv: u32) -> Option<u32> needs { grafel.db.DbFlat } {
     let pk = val_kind(st.vs, pv)
     if pk == K_P {
         let fpair = fn_at(st.vs, val_a(st.vs, pv))
@@ -409,23 +425,24 @@ fn bind_one(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str),
         let pi = val_b(st.vs, pv)
         let np = val_len(st.vs, pv)
         if pfid == gsi && pfi == gfi {
-            let plen = models[gsi.to_u64()].fns[gfi.to_u64()].params.len()
+            let plen: u64 = param_count(mut ld, ix, gsi, gfi)
             let have: Option<u32> = .None
             if pi < plen {
-                let pn = models[gsi.to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].name.clone()
+                let pn: str = param_name(mut ld, ix, gsi, gfi, pi)
                 for e in kw {
                     if e.0 == pn { have = .Some(e.1) }
                 }
             }
-            let val = match have {
+            let val: u32 = match have {
                 .Some(x) => x,
                 .None => if pi < pos.len() { pos[pi.to_u64()] } else { undef(mut st.vs) },
             }
+            let has_dflt: bool = pi < plen && param_has_dflt(mut ld, ix, gsi, gfi, pi)
             if val_kind(st.vs, val) == K_UNDEF {
-                val = default_val(mut st, ix, models, tails, gsi, gfi, pi)
-            } else if val_kind(st.vs, val) == K_P && pi < plen
-                && models[gsi.to_u64()].fns[gfi.to_u64()].params[pi.to_u64()].dflt != NO_KID {
-                val = co(mut st.vs, val, default_val(mut st, ix, models, tails, gsi, gfi, pi))
+                val = default_val(mut st, ix, mut ld, tails, gsi, gfi, pi)
+            } else if val_kind(st.vs, val) == K_P && has_dflt {
+                let dv = default_val(mut st, ix, mut ld, tails, gsi, gfi, pi)
+                val = co(mut st.vs, val, dv)
             }
             for qi in 0..np {
                 let q = text_at(st.vs, val_child(st.vs, pv, qi))
@@ -433,22 +450,22 @@ fn bind_one(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str),
             }
             return .Some(val)
         }
-        let gcls = models[gsi.to_u64()].fns[gfi.to_u64()].cls
+        let gcls = at(mut ld, ix, gsi).fns[gfi.to_u64()].cls
         if gcls != NONE {
-            let ctor = models[gsi.to_u64()].classes[gcls.to_u64()].ctor
+            let ctor = at(mut ld, ix, gsi).classes[gcls.to_u64()].ctor
             if ctor != NONE && pfid == gsi && pfi == ctor && gfi != ctor {
                 let args_map = if instv != NO_KID && val_kind(st.vs, instv) == K_INST {
                     inst_args(st.vs, instv)
                 } else { [] }
                 if args_map.len() == 0 {
-                    let fcls = models[fsi.to_u64()].fns[ffi.to_u64()].cls
+                    let fcls = at(mut ld, ix, fsi).fns[ffi.to_u64()].cls
                     if fsi == gsi && fcls == gcls { return .None }
                 }
                 let key = "${pi}"
                 let val = if args_map.contains(key.clone()) {
                     args_map.get_cloned(key) ?? 0
                 } else {
-                    default_val(mut st, ix, models, tails, gsi, ctor, pi)
+                    default_val(mut st, ix, mut ld, tails, gsi, ctor, pi)
                 }
                 for qi in 0..np {
                     let q = text_at(st.vs, val_child(st.vs, pv, qi))
@@ -460,7 +477,7 @@ fn bind_one(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str),
         let ai = ffi
         loop {
             if fsi == pfid && ai == pfi { return .None }
-            let par = models[fsi.to_u64()].fns[ai.to_u64()].parent
+            let par = at(mut ld, ix, fsi).fns[ai.to_u64()].parent
             if par == NONE { break }
             ai = par
         }
@@ -469,7 +486,7 @@ fn bind_one(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str),
             if gsi == pfid && bi == pfi {
                 return .Some(u(mut st.vs, "variable of the maker function"))
             }
-            let par = models[gsi.to_u64()].fns[bi.to_u64()].parent
+            let par = at(mut ld, ix, gsi).fns[bi.to_u64()].parent
             if par == NONE { break }
             bi = par
         }
@@ -480,25 +497,25 @@ fn bind_one(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str),
         let cname = text_at(st.vs, val_b(st.vs, pv))
         let np = val_len(st.vs, pv)
         if np == 0 { return .None }
-        let gcls = models[gsi.to_u64()].fns[gfi.to_u64()].cls
+        let gcls = at(mut ld, ix, gsi).fns[gfi.to_u64()].cls
         if gcls == NONE { return .None }
-        let ci = match class_at_name(models, cfid, cname.clone()) {
+        let ci = match class_at_name(mut ld, ix, cfid, cname.clone()) {
             .Some(ci) => ci,
             .None => return .None,
         }
         let first = text_at(st.vs, val_child(st.vs, pv, 0))
         let val = 0
         if instv != NO_KID && val_kind(st.vs, instv) == K_INST {
-            val = instfield(mut st, ix, models, tails, cfid, ci, instv, first, 0)
+            val = instfield(mut st, ix, mut ld, tails, cfid, ci, instv, first, 0)
         } else {
-            let fcls = models[fsi.to_u64()].fns[ffi.to_u64()].cls
-            if fcls != NONE && fsi == cfid && models[fsi.to_u64()].classes[fcls.to_u64()].name == cname {
+            let fcls = at(mut ld, ix, fsi).fns[ffi.to_u64()].cls
+            if fcls != NONE && fsi == cfid && at(mut ld, ix, fsi).classes[fcls.to_u64()].name == cname {
                 return .None
             }
             let empty = obj(mut st.vs, [])
             let tag = cls(mut st.vs, cfid, cname.clone())
             let fake = inst(mut st.vs, tag, empty)
-            val = instfield(mut st, ix, models, tails, cfid, ci, fake, first, 0)
+            val = instfield(mut st, ix, mut ld, tails, cfid, ci, fake, first, 0)
         }
         for qi in 1..np {
             let q = text_at(st.vs, val_child(st.vs, pv, qi))

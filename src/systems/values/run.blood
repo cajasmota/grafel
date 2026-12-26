@@ -15,7 +15,7 @@ fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>>
         if lang != "typescript" && lang != "python" { continue }
         let fid = f.to_u32()
         for imp in 0..ix.imports[f].len() {
-            let item = ix.imports[f][imp].clone()
+            let item = ix_import_at(ix, fid, imp)
             let b = item.1
             let c = item.2
             let added = false
@@ -33,7 +33,8 @@ fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>>
             }
         }
         for e in 0..ix.exports[f].len() {
-            let b = ix.exports[f][e].1.clone()
+            let item = ix_export_at(ix, fid, e)
+            let b = item.1.clone()
             if b != "" {
                 match fv_resolve(ix, fid, b, tails) {
                     .Some(y) => rev_add(mut rev, y, fid),
@@ -45,7 +46,7 @@ fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>>
     rev
 }
 
-fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules) -> Vec<u32> {
+fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules) -> Vec<u32> needs { grafel.db.DbFlat } {
     let out: Vec<u32> = []
     let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
     for si in 0..ix.files.len() {
@@ -54,20 +55,20 @@ fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules) -> Vec<u32> {
         if is_test_path(path) { continue }
         let mods: Vec<str> = []
         for j in 0..ix.imports[si].len() {
-            let item = ix.imports[si][j].clone()
+            let item = ix_import_at(ix, si.to_u32(), j)
             if lang == "java" { mods.push(item.0) } else { mods.push(item.1) }
         }
         let hit = false
-        for m in mods.clone() {
+        for m in mods {
             if hr.modules.contains(m.clone()) { hit = true }
-            for t in hr.types.clone() {
+            for t in hr.types {
                 if m.contains(t.2.clone()) { hit = true }
             }
-            for g in aws.gates.clone() {
-                if m.contains(g) { hit = true }
+            for g in aws.gates {
+                if m.contains(g.clone()) { hit = true }
             }
         }
-        if lang == "typescript" && fetch_name != "" && ix.callnames[si].contains(fetch_name.clone()) { hit = true }
+        if lang == "typescript" && fetch_name != "" && ix_has_callname(ix, si.to_u32(), fetch_name.clone()) { hit = true }
         if hit { out.push(si.to_u32()) }
     }
     out
@@ -79,25 +80,15 @@ pub fn values_run(dir: str, lost_flag: bool) -> str
     let ix = open_index(dir)?
     defer close_index(move ix)?
     let tails = fv_tails(ix)
-    let models: Vec<FileModel> = []
-    for si in 0..ix.files.len() {
-        models.push(build_model(ix, si.to_u32())?)
-    }
     let aws = load_aws("rules/calls/aws.json")?
     let hr = load_http("rules/needs/http.json")?
-    let rev = value_rev(ix, tails.clone())
-    let node_map: Map<i64, u32> = []
-    for si in 0..ix.files.len() {
-        match ix.files[si].node {
-            .Some(nd) => node_map.insert(nd, si.to_u32()),
-            .None => {}
-        }
-    }
-    let e = new_engine(node_map)
-    prefill_gofields(mut e, ix, models.view_of(), tails.clone(), aws.clone(), hr.clone(), rev.clone())?
-    let seed = seed_files(ix, aws.clone(), hr.clone())
-    run_engine(mut e, ix, models.view_of(), tails, aws, hr, rev, seed)?
-    let body = print_engine(e, models.view_of())
+    let ld = new_loaded(ix)
+    let e = new_engine()
+    let seed = seed_files(ix, aws, hr)
+    run_engine(mut e, ix, mut ld, tails, aws, hr, ix.rev, seed)?
+    if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
+    if ld.err_kind == 2 { fail grafel.db.DbError { code: ld.err_code, text: ld.err_text.clone() } }
+    let body = print_engine(e)
     if !lost_flag { return body }
     let lost = lost_lines(e)
     if body == "" { return lost }

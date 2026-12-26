@@ -239,37 +239,6 @@ pub fn files_dump(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails 
     let ix = open_index(dir)?
     defer close_index(move ix)?
     let tails = fv_tails(ix)
-    let rev: Map<u32, Vec<u32>> = []
-    for f in 0..ix.files.len() {
-        let lang = ix.files[f].lang.clone()
-        if lang != "typescript" && lang != "python" { continue }
-        let fid = f.to_u32()
-        for imp in 0..ix.imports[f].len() {
-            let b = ix.imports[f][imp].1.clone()
-            let c = ix.imports[f][imp].2.clone()
-            let t = fv_resolve(ix, fid, b.clone(), tails)
-            let added = false
-            if t is .Some(x) {
-                if x != fid {
-                    fv_add_rev(mut rev, x, fid)
-                    added = true
-                }
-            }
-            if !added && lang == "python" && c != "" && c != "*" {
-                if fv_resolve(ix, fid, "$b.$c", tails) is .Some(y) {
-                    fv_add_rev(mut rev, y, fid)
-                }
-            }
-        }
-        for e in 0..ix.exports[f].len() {
-            let b = ix.exports[f][e].1.clone()
-            if b != "" {
-                if fv_resolve(ix, fid, b, tails) is .Some(y) {
-                    fv_add_rev(mut rev, y, fid)
-                }
-            }
-        }
-    }
     let order: Vec<u32> = []
     for i in 0..ix.files.len() { order.push(i.to_u32()) }
     order.sort_by { a, b =>
@@ -282,14 +251,14 @@ pub fn files_dump(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails 
         let f = fid.to_u64()
         lines.push("file ${ix.files[f].lang} ${ix.files[f].path}")
         for imp in 0..ix.imports[f].len() {
-            let (a, b, c) = ix.imports[f][imp].clone()
+            let (a, b, c) = ix_import_at(ix, fid, imp)
             let dest = match fv_resolve(ix, fid, b.clone(), tails) {
                 .Some(t) => ix.files[t.to_u64()].path.clone(),
                 .None => "-",
             }
             lines.push("  import $a $b $c -> $dest")
         }
-        let importers = match rev.get_view(fid) {
+        let importers = match ix.rev.get_view(fid) {
             .Some(list) => list.len(),
             .None => 0,
         }

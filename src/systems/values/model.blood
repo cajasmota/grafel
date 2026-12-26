@@ -20,9 +20,18 @@ pub struct Index {
     pub maps: Vec<std.ReadMap>,
     pub files: Vec<Source>,
     pub bypath: Map<str, u32>,
-    pub imports: Vec<Vec<(str, str, str)>>,
-    pub exports: Vec<Vec<(str, str, str)>>,
-    pub callnames: Vec<Vec<str>>,
+    /// Names of imports, exports and call names, kept once as numbers.
+    pub names: Vec<str>,
+    pub name_at: Map<str, u32>,
+    pub imports: Vec<Vec<(u32, u32, u32)>>,
+    pub exports: Vec<Vec<(u32, u32, u32)>>,
+    pub callnames: Vec<Vec<u32>>,
+    /// Go files by folder, Java files by the last part of their path, and files by node id.
+    pub go_dirs: Map<str, Vec<u32>>,
+    pub java_files: Map<str, Vec<u32>>,
+    pub node_map: Map<i64, u32>,
+    /// Files that import a file, made once from its imports and exports.
+    pub rev: Map<u32, Vec<u32>>,
 }
 
 pub struct Param {
@@ -91,6 +100,122 @@ pub struct FileModel {
     pub bygid: Map<i64, Vec<u32>>,
 }
 
+/// Model bytes kept at once. A model dropped is built again with the same numbers when it is next asked for.
+pub const MODEL_BYTES: u64 = 45000000;
+
+/// The files whose models are loaded: one slot per file, loaded when first asked for.
+pub struct Loaded {
+    pub ms: Vec<FileModel>,
+    pub have: Vec<bool>,
+    pub last: Vec<u64>,
+    pub sizes: Vec<u64>,
+    pub active: Vec<u32>,
+    pub clock: u64,
+    pub bytes: u64,
+    pub err_kind: u8,
+    pub err_code: u32,
+    pub err_text: str,
+    pub err_at: u64,
+}
+
+fn empty_model(fid: u32) -> FileModel {
+    FileModel {
+        fid: fid, path: "", lang: "", tree: Tree { nodes: [], kids: [], names: [] },
+        fns: [], classes: [], class_at: [], imports: [], exports: [], bygid: [],
+    }
+}
+
+pub fn new_loaded(ix: Index) -> Loaded {
+    let ld = Loaded {
+        ms: Vec.with_capacity(ix.files.len()), have: Vec.with_capacity(ix.files.len()),
+        last: Vec.with_capacity(ix.files.len()), sizes: Vec.with_capacity(ix.files.len()),
+        active: [], clock: 0, bytes: 0, err_kind: 0, err_code: 0, err_text: "", err_at: 0,
+    }
+    for f in 0..ix.files.len() {
+        let fid = f.to_u32()
+        ld.ms.push(empty_model(fid))
+        ld.have.push(false)
+        ld.last.push(0)
+        ld.sizes.push(0)
+    }
+    ld
+}
+
+fn model_bytes(m: FileModel) -> u64 {
+    let b = 256 + m.tree.nodes.len() * 40 + m.tree.kids.len() * 4 + m.fns.len() * 320 + m.classes.len() * 160
+        + m.imports.len() * 80 + m.exports.len() * 80
+    let n = m.tree.names.len()
+    let names = m.tree.names.view_of()
+    for i in 0..n { b += names[i].len() * 2 + 24 }
+    b * 3
+}
+
+/// Loads the model of `fid` if it is not held. Never drops a model; `trim` does that between two questions.
+pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { grafel.db.DbFlat } {
+    let f = fid.to_u64()
+    ld.clock += 1
+    if ld.have[f] { ld.last[f] = ld.clock; return }
+    if ld.err_kind != 0 { return }
+    if ld.bytes >= MODEL_BYTES { trim(mut ld) }
+    let built = try {
+        build_model(ix, fid)?
+    } catch {
+        grafel.wire.Corrupt { at } => {
+            ld.err_kind = 1
+            ld.err_at = at
+            empty_model(fid)
+        },
+        grafel.db.DbError { code, text } => {
+            ld.err_kind = 2
+            ld.err_code = code
+            ld.err_text = text.clone()
+            empty_model(fid)
+        },
+    }
+    let sz = model_bytes(built)
+    ld.ms[f] = built
+    ld.have[f] = true
+    ld.last[f] = ld.clock
+    ld.sizes[f] = sz
+    ld.bytes += sz
+    ld.active.push(fid)
+}
+
+/// Drops the oldest loaded models until the models kept are under the limit. Only between two questions.
+pub fn trim(mut ld: Loaded) {
+    while ld.bytes > MODEL_BYTES && ld.active.len() > 0 {
+        let best_i: u64 = 0
+        let best_t: u64 = u64.MAX
+        let found = false
+        for i in 0..ld.active.len() {
+            let f = ld.active[i].to_u64()
+            if ld.have[f] && ld.last[f] < best_t {
+                best_t = ld.last[f]
+                best_i = i
+                found = true
+            }
+        }
+        if !found { break }
+        let fid = ld.active[best_i]
+        let last_i = ld.active.len() - 1
+        ld.active[best_i] = ld.active[last_i]
+        ld.active.truncate(last_i)
+        let f = fid.to_u64()
+        if !ld.have[f] { continue }
+        ld.have[f] = false
+        let sz = ld.sizes[f]
+        if ld.bytes >= sz { ld.bytes -= sz } else { ld.bytes = 0 }
+        ld.sizes[f] = 0
+        ld.ms[f] = empty_model(fid)
+    }
+}
+
+/// The model of `fid`, loaded first if it was dropped. No other model view may be held while this is called.
+pub fn at(mut ld: Loaded, ix: Index, fid: u32) -> view FileModel needs { grafel.db.DbFlat } {
+    need(mut ld, ix, fid)
+    ld.ms[fid.to_u64()]
+}
+
 fn release_index(move ix: Index) needs { grafel.db.DbFlat } {
     let Index { db, maps, .. } = move ix
     for m in move maps { let _ = try std.ReadMap.close(move m) }
@@ -133,8 +258,38 @@ fn frame_len(b: [u8], at: u64) -> u64 {
     b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
 }
 
-fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(str, str, str)>>, mut exports: Vec<Vec<(str, str, str)>>,
-    mut callnames: Vec<Vec<str>>, bypath: Map<str, u32>, lang: str, d: [u8], base: u64, map_id: u32)
+fn intern_name(mut names: Vec<str>, mut name_at: Map<str, u32>, s: str) -> u32 {
+    if name_at.contains(s.clone()) { return name_at.get_cloned(s) ?? 0 }
+    let id = names.len().to_u32()
+    names.push(s.clone())
+    name_at.insert(s.clone(), id)
+    id
+}
+
+/// A name kept as a number.
+pub fn ix_name(ix: Index, id: u32) -> str { ix.names[id.to_u64()].clone() }
+
+pub fn ix_import_at(ix: Index, fid: u32, i: u64) -> (str, str, str) {
+    let e = ix.imports[fid.to_u64()][i]
+    (ix_name(ix, e.0), ix_name(ix, e.1), ix_name(ix, e.2))
+}
+
+pub fn ix_export_at(ix: Index, fid: u32, i: u64) -> (str, str, str) {
+    let e = ix.exports[fid.to_u64()][i]
+    (ix_name(ix, e.0), ix_name(ix, e.1), ix_name(ix, e.2))
+}
+
+pub fn ix_has_callname(ix: Index, fid: u32, name: str) -> bool {
+    let list = ix.callnames[fid.to_u64()]
+    for i in 0..list.len() {
+        if ix.names[list[i].to_u64()] == name { return true }
+    }
+    false
+}
+
+fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mut exports: Vec<Vec<(u32, u32, u32)>>,
+    mut callnames: Vec<Vec<u32>>, bypath: Map<str, u32>, mut names: Vec<str>, mut name_at: Map<str, u32>,
+    lang: str, d: [u8], base: u64, map_id: u32)
     fails { grafel.wire.Corrupt } {
     let k: u64 = 0
     let ps = grafel.wire.get_str(d, mut k)?
@@ -158,9 +313,14 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(str, str, str)>>, mu
             let sa = std.text.from_utf8_lossy(d[a.from..a.to])
             let sb = std.text.from_utf8_lossy(d[b.from..b.to])
             let sc = std.text.from_utf8_lossy(d[c.from..c.to])
-            if kind == 'I' { imports[idx].push((sa, sb, sc)) } else { exports[idx].push((sa, sb, sc)) }
+            let ia = intern_name(mut names, mut name_at, sa)
+            let ib = intern_name(mut names, mut name_at, sb)
+            let ic = intern_name(mut names, mut name_at, sc)
+            if kind == 'I' { imports[idx].push((ia, ib, ic)) } else { exports[idx].push((ia, ib, ic)) }
         } else if kind == 'C' || kind == 'N' {
-            callnames[idx].push(std.text.from_utf8_lossy(d[a.from..a.to]))
+            let sa = std.text.from_utf8_lossy(d[a.from..a.to])
+            let id = intern_name(mut names, mut name_at, sa)
+            if !callnames[idx].contains(id) { callnames[idx].push(id) }
         } else if kind == 'Z' {
             files[idx].place = .Some(RowPlace {
                 map: map_id,
@@ -190,8 +350,30 @@ fn scan_langs(mut ix: Index) needs { std.sys.Fs } fails { std.sys.IoError, grafe
             let end = base + n
             if end > len { fail grafel.wire.Corrupt { at } }
             let rec = view[base..end]
-            scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, ix.bypath, lang.clone(), rec, base, map_id)?
+            scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, ix.bypath,
+                mut ix.names, mut ix.name_at, lang.clone(), rec, base, map_id)?
             at = end
+        }
+    }
+}
+
+fn build_file_maps(mut ix: Index) needs { grafel.db.DbFlat } {
+    for si in 0..ix.files.len() {
+        let s = si.to_u32()
+        let path = ix.files[si].path.clone()
+        let lang = ix.files[si].lang.clone()
+        if lang == "go" {
+            let d = folder_of(path.clone())
+            ix.go_dirs.push_entry(d, s)
+        } else if lang == "java" {
+            let stem = fv_stem(path.clone())
+            let parts = stem.split("/")
+            let last = parts[parts.len() - 1].clone()
+            ix.java_files.push_entry(last, s)
+        }
+        match ix.files[si].node {
+            .Some(nd) => ix.node_map.insert(nd, s),
+            .None => {}
         }
     }
 }
@@ -199,7 +381,11 @@ fn scan_langs(mut ix: Index) needs { std.sys.Fs } fails { std.sys.IoError, grafe
 pub fn open_index(dir: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
     let db = grafel.db.Db.open_read("$dir/graph.db")?
-    let ix = Index { dir: dir.clone(), db: db, langs: [], maps: [], files: [], bypath: [], imports: [], exports: [], callnames: [] }
+    let ix = Index {
+        dir: dir.clone(), db: db, langs: [], maps: [], files: [], bypath: [],
+        names: [], name_at: [], imports: [], exports: [], callnames: [],
+        go_dirs: [], java_files: [], node_map: [], rev: [],
+    }
     errdefer release_index(move ix)
     ix.langs = read_langs(ix.db)?
     read_files(mut ix)?
@@ -209,6 +395,10 @@ pub fn open_index(dir: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
         ix.callnames.push([])
     }
     scan_langs(mut ix)?
+    build_file_maps(mut ix)
+    let tails = fv_tails(ix)
+    let rev = value_rev(ix, tails)
+    ix.rev = rev
     ix
 }
 
@@ -794,10 +984,8 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
         exports: [],
         bygid: [],
     }
-    for im in ix.imports[si.to_u64()] {
-        let a = im.0.clone()
-        let b = im.1.clone()
-        let c = im.2.clone()
+    for im in 0..ix.imports[si.to_u64()].len() {
+        let (a, b, c) = ix_import_at(ix, si, im)
         if m.lang == "java" {
             m.imports.insert(last_part(a.clone(), "."), (a, "*".clone()))
         } else if m.lang == "go" {
@@ -808,8 +996,9 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
             m.imports.insert(a, (b, value))
         }
     }
-    for ex in ix.exports[si.to_u64()] {
-        m.exports.insert(ex.0.clone(), (ex.1.clone(), ex.2.clone()))
+    for e in 0..ix.exports[si.to_u64()].len() {
+        let (a, b, c) = ix_export_at(ix, si, e)
+        m.exports.insert(a, (b, c))
     }
     build_tree_model(mut m)
     m.fns[0].gid = src.node
