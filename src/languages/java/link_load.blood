@@ -166,24 +166,6 @@ fn split_args(s: str) -> Vec<str> {
     out
 }
 
-fn byte_at(s: str, c: u8) -> Option<u64> {
-    let i: u64 = 0
-    while i < s.len() {
-        if s.byte(i) == c { return .Some(i) }
-        i += 1
-    }
-    .None
-}
-
-fn last_byte_at(s: str, c: u8) -> Option<u64> {
-    let i = s.len()
-    while i > 0 {
-        i -= 1
-        if s.byte(i) == c { return .Some(i) }
-    }
-    .None
-}
-
 fn is_primitive(s: str) -> bool {
     match s {
         "int" | "long" | "boolean" | "double" | "float" | "short" | "byte" | "char" | "void" => true,

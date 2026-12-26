@@ -112,7 +112,7 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
     let scopes: Vec<u32> = [p.kind_or_none("statement_block")?, p.kind_or_none("for_statement")?, p.kind_or_none("for_in_statement")?, p.kind_or_none("catch_clause")?, p.kind_or_none("switch_body")?, p.kind_or_none("program")?]
     let param_like: Vec<u32> = []
     for i in 0..p.kinds.len() {
-        if ends_with(std.bytes.of_str(p.kinds[i]), b"_parameter") { param_like.push(i.to_u32()) }
+        if grafel.extract.common.ends_with(std.bytes.of_str(p.kinds[i]), b"_parameter") { param_like.push(i.to_u32()) }
     }
     Kinds {
         identifier: p.kind_or_none("identifier")?,
@@ -271,81 +271,7 @@ priv fn is_key_char(c: u8) -> bool { c == 39 || c == 34 || c == 96 || c == 35 }
 /// Go's `typeText` of a node. NONE gives empty text.
 pub fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == bloody.treesitter.NONE { return [] }
-    type_text(t.text(n, src))
-}
-
-/// Go's `typeText` of a text: the words joined by one space, one leading ':' dropped, then trimmed.
-pub fn type_text(s: [u8]) -> Vec<u8> {
-    let joined = std.bytes.Bytes.new()
-    let words = fields(s)
-    for i in 0..words.len() {
-        if i > 0 { joined.push_byte(32) }
-        joined.push_bytes(words[i])
-    }
-    let v = joined.into_vec()
-    let body: Vec<u8> = if v.len() > 0 && v[0] == 58 { v[1..].to_vec() } else { v }
-    trim_ws(body)
-}
-
-/// Go's `strings.Fields`: the words of a text, split at any Unicode white space.
-priv fn fields(s: [u8]) -> Vec<Vec<u8>> {
-    let out: Vec<Vec<u8>> = []
-    let i: u64 = 0
-    while i < s.len() {
-        let w = space_at(s, i)
-        if w > 0 {
-            i += w
-            continue
-        }
-        let start = i
-        while i < s.len() && space_at(s, i) == 0 { i += 1 }
-        out.push(s[start..i].to_vec())
-    }
-    out
-}
-
-/// Go's `strings.TrimSpace`.
-priv fn trim_ws(s: [u8]) -> Vec<u8> {
-    let start: u64 = 0
-    while start < s.len() {
-        let w = space_at(s, start)
-        if w == 0 { break }
-        start += w
-    }
-    let end = s.len()
-    while end > start {
-        let w = space_before(s, start, end)
-        if w == 0 { break }
-        end -= w
-    }
-    s[start..end].to_vec()
-}
-
-/// The byte length of a Unicode white space character starting at `i`, or 0. Same set as Go's unicode.IsSpace.
-priv fn space_at(s: [u8], i: u64) -> u64 {
-    let c = s[i]
-    if c == 32 || (c >= 9 && c <= 13) { return 1 }
-    if c == 194 && i + 1 < s.len() && (s[i + 1] == 133 || s[i + 1] == 160) { return 2 }
-    if i + 2 < s.len() && ws3(c, s[i + 1], s[i + 2]) { return 3 }
-    0
-}
-
-/// The byte length of the white space character that ends at `hi` (inside `lo..hi`), or 0.
-priv fn space_before(s: [u8], lo: u64, hi: u64) -> u64 {
-    let last = s[hi - 1]
-    if last == 32 || (last >= 9 && last <= 13) { return 1 }
-    if hi - lo >= 2 && s[hi - 2] == 194 && (last == 133 || last == 160) { return 2 }
-    if hi - lo >= 3 && ws3(s[hi - 3], s[hi - 2], last) { return 3 }
-    0
-}
-
-/// Three-byte white space: U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000.
-priv fn ws3(c: u8, d: u8, e: u8) -> bool {
-    if c == 225 && d == 154 && e == 128 { return true }
-    if c == 226 && d == 128 && e >= 128 && e <= 138 { return true }
-    if c == 226 && d == 128 && (e == 168 || e == 169 || e == 175) { return true }
-    if c == 226 && d == 129 && e == 159 { return true }
-    c == 227 && d == 128 && e == 128
+    grafel.extract.common.type_text(t.text(n, src))
 }
 
 /// Go's isFn: an arrow function or a function expression.
@@ -479,9 +405,9 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
         let tn = txt(t, src, fld(t, n, ids.f_constructor))
         let a = fld(t, n, ids.f_type_arguments)
         if a != bloody.treesitter.NONE {
-            tn = concat(tn, type_of(t, src, a))
-        } else if bytes_eq(tn, b"Map") || bytes_eq(tn, b"Set") {
-            tn = concat(tn, b"<?>")
+            tn = grafel.extract.common.concat(tn, type_of(t, src, a))
+        } else if grafel.extract.common.bytes_eq(tn, b"Map") || grafel.extract.common.bytes_eq(tn, b"Set") {
+            tn = grafel.extract.common.concat(tn, b"<?>")
         }
         return grafel.wire.op('k', [tn])
     }
@@ -491,11 +417,11 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
     }
     if k == ids.binary {
         let o = txt(t, src, fld(t, n, ids.f_operator))
-        if bytes_eq(o, b"||") || bytes_eq(o, b"??") {
+        if grafel.extract.common.bytes_eq(o, b"||") || grafel.extract.common.bytes_eq(o, b"??") {
             return grafel.wire.op('|', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
         }
-        if bytes_eq(o, b"&&") { return sub(ids, t, src, n, ids.f_right, d) }
-        if bytes_eq(o, b"+") {
+        if grafel.extract.common.bytes_eq(o, b"&&") { return sub(ids, t, src, n, ids.f_right, d) }
+        if grafel.extract.common.bytes_eq(o, b"+") {
             return grafel.wire.op('+', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
         }
         // Any other operator falls out of Go's switch and gives "?" below.
@@ -599,27 +525,6 @@ pub fn dec(x: u64) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     out.push_u64(x)
     out.into_vec()
-}
-
-/// Two byte strings joined.
-pub fn concat(x: [u8], y: [u8]) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    out.push_bytes(x)
-    out.push_bytes(y)
-    out.into_vec()
-}
-
-pub fn bytes_eq(x: [u8], y: [u8]) -> bool {
-    if x.len() != y.len() { return false }
-    for i in 0..x.len() {
-        if x[i] != y[i] { return false }
-    }
-    true
-}
-
-pub fn ends_with(s: [u8], suffix: [u8]) -> bool {
-    if suffix.len() > s.len() { return false }
-    bytes_eq(s[s.len() - suffix.len()..], suffix)
 }
 
 /// An empty byte string, typed.

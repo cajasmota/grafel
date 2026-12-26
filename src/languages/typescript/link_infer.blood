@@ -232,13 +232,6 @@ fn field_of(mut r: R, t: grafel.types.Typ, name: str) -> FieldAt fails { grafel.
     no_field(grafel.types.unknown())
 }
 
-fn memo_key(e: [u8], pos: u32) -> Vec<u8> {
-    let k = std.bytes.Bytes.with_capacity(e.len() + 4)
-    k.push_u32_le(pos)
-    k.push_bytes(e)
-    k.into_vec()
-}
-
 fn remember(mut r: R, key: Vec<u8>, t: grafel.types.Typ) {
     let c = r.cur.to_u64()
     if !r.arena[c].memo.modify(key, { v => v = t.clone() }) { r.arena[c].memo.insert(key.clone(), t.clone()) }
@@ -247,7 +240,7 @@ fn remember(mut r: R, key: Vec<u8>, t: grafel.types.Typ) {
 /// The type of an expression written at byte `pos` of the current file. A cycle sees "unknown".
 fn infer(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || r.depth > 60 { return grafel.types.unknown() }
-    let key = memo_key(e, pos)
+    let key = grafel.extract.common.memo_key(e, pos)
     if r.arena[r.cur.to_u64()].memo.get_cloned(key) is .Some(t) { return t }
     remember(mut r, key, grafel.types.unknown())
     r.depth += 1

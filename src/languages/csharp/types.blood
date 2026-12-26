@@ -18,15 +18,6 @@ pub fn add_local(mut w: W, x: grafel.wire.Row) {
     w.locals.push_entry(text(x.a), x.clone())
 }
 
-fn last_byte(s: str, c: u8) -> Option<u64> {
-    let i = s.len()
-    while i > 0 {
-        i -= 1
-        if s.byte(i) == c { return .Some(i) }
-    }
-    .None
-}
-
 fn has_byte(s: str, c: u8) -> bool {
     let i: u64 = 0
     while i < s.len() {
@@ -91,7 +82,7 @@ fn spec_typ(s: str) -> grafel.types.Typ {
     }
     let head = cur.clone()
     let args: Vec<grafel.types.Typ> = []
-    if last_byte(cur, '>') is .Some(j) {
+    if grafel.extract.common.last_byte(cur, '>') is .Some(j) {
         if has_byte(cur, '<') {
             let i = index_of(cur, '<')
             let inner = cur[i + 1..j].clone()
@@ -352,7 +343,7 @@ fn parse_type_impl(r: R, raw: str, fi: u32, at: u32, written: bool) -> grafel.ty
     }
     let head = cur.clone()
     let args: Vec<grafel.types.Typ> = []
-    if last_byte(cur, '>') is .Some(j) {
+    if grafel.extract.common.last_byte(cur, '>') is .Some(j) {
         if has_byte(cur, '<') {
             let i = index_of(cur, '<')
             let inner = cur[i + 1..j].clone()
@@ -528,22 +519,6 @@ fn visible(r: R, w: W, name: str, pos: u32) -> Option<grafel.wire.Row> {
     }
 }
 
-fn memo_key(e: [u8], pos: u32) -> Vec<u8> {
-    let k = std.bytes.Bytes.with_capacity(e.len() + 4)
-    k.push_u32_le(pos)
-    k.push_bytes(e)
-    k.into_vec()
-}
-
-fn number_bytes(b: [u8]) -> u32 {
-    let n: u32 = 0
-    for i in 0..b.len() {
-        if b[i] < '0' || b[i] > '9' { return 0 }
-        n = n * 10 + (b[i] - '0').to_u32()
-    }
-    n
-}
-
 fn dotted(e: [u8]) -> str fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return "" }
     if e[0] == 'v' {
@@ -639,7 +614,7 @@ fn result_expr(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { gr
         let p = grafel.wire.split(e)?
         let a = p.at(0)
         let b = p.at(1)
-        return infer_expr(r, mut w, e[b.from..b.to], number_bytes(e[a.from..a.to]))?
+        return infer_expr(r, mut w, e[b.from..b.to], grafel.extract.common.number(e[a.from..a.to]))?
     }
     if e[0] == 'v' || e[0] == 'f' {
         let mg = method_group(r, mut w, e, pos)?
@@ -676,7 +651,7 @@ fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { 
     }
     let p = grafel.wire.split(x.b)?
     if p.len() < 2 || p.at(0).from == p.at(0).to { return grafel.types.unknown() }
-    let n = number_bytes(x.c).to_u64()
+    let n = grafel.extract.common.number(x.c).to_u64()
     let v = p.at(0)
     let recv = infer_expr(r, mut w, x.b[v.from..v.to], x.s)?
     let c = chain(r, recv)
@@ -686,7 +661,7 @@ fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { 
         if lib_method(r, c.libs[i].clone(), name, 0) is .Some(h) {
             let halves = h.spec.split("|")
             if halves.len() > 1 {
-                let bar = match last_byte(h.spec, '|') { .Some(b) => b, .None => 0 }
+                let bar = match grafel.extract.common.last_byte(h.spec, '|') { .Some(b) => b, .None => 0 }
                 let tail = h.spec[bar + 1..h.spec.len()].clone()
                 let q = tail.split(",")
                 if n < q.len() {
@@ -760,13 +735,13 @@ fn infer_member(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> graf
 
 fn infer_expr(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || w.depth > 60 { return grafel.types.unknown() }
-    let key = memo_key(e, pos)
+    let key = grafel.extract.common.memo_key(e, pos)
     if w.memo.get_cloned(key) is .Some(t) { return t }
-    remember(mut w, memo_key(e, pos), grafel.types.unknown())
+    remember(mut w, grafel.extract.common.memo_key(e, pos), grafel.types.unknown())
     w.depth += 1
     let t = infer1(r, mut w, e, pos)?
     w.depth -= 1
-    remember(mut w, memo_key(e, pos), t.clone())
+    remember(mut w, grafel.extract.common.memo_key(e, pos), t.clone())
     t
 }
 
@@ -788,14 +763,14 @@ fn method_group(r: R, mut w: W, arg: [u8], pos: u32) -> Option<Found> fails { gr
         let t = at
         while t != 4294967295 {
             let c = chain(r, self_typ(r, t))
-            if find(r, mut w, c.levels, name, arg, no_parts(), .None, pos, false)? is .Some(h) { return .Some(h) }
+            if find(r, mut w, c.levels, name, arg, grafel.extract.common.no_parts(), .None, pos, false)? is .Some(h) { return .Some(h) }
             t = r.tys[t.to_u64()].parent
         }
         for target in static_imports(r, w.fi) {
             let x2 = parse_type(r, target.clone(), w.fi, at)
             if x2.p != 4294967295 {
                 let c = chain(r, x2)
-                if find(r, mut w, c.levels, name, arg, no_parts(), .None, pos, false)? is .Some(h) { return .Some(h) }
+                if find(r, mut w, c.levels, name, arg, grafel.extract.common.no_parts(), .None, pos, false)? is .Some(h) { return .Some(h) }
             }
         }
         return .None
@@ -807,12 +782,7 @@ fn method_group(r: R, mut w: W, arg: [u8], pos: u32) -> Option<Found> fails { gr
     let t = infer_expr(r, mut w, arg[recv.from..recv.to], pos)?
     if !t.known() || t.dim > 0 { return .None }
     let c = chain(r, t)
-    find(r, mut w, c.levels, name, arg, no_parts(), .None, pos, false)?
-}
-
-fn no_parts() -> grafel.wire.Parts {
-    let none = grafel.wire.Span { from: 0, to: 0 }
-    grafel.wire.Parts { n: 0, p0: none, p1: none, p2: none, p3: none, rest: [] }
+    find(r, mut w, c.levels, name, arg, grafel.extract.common.no_parts(), .None, pos, false)?
 }
 
 fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32, targs: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {

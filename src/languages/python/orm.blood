@@ -231,7 +231,7 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
             } else if cfg.table_format.contains("{table}") {
                 ""
             } else {
-                let model_l = if cfg.table_format.contains("{snake}") { snake_name(simple.clone()) } else { grafel.syntax.ascii_lower(simple.clone()) }
+                let model_l = if cfg.table_format.contains("{snake}") { grafel.extract.common.snake_name(simple.clone()) } else { grafel.syntax.ascii_lower(simple.clone()) }
                 let app = app_of(r.p.files[fi].path.clone())
                 cfg.table_format.clone().replace("{app}", app).replace("{snake}", model_l.clone()).replace("{model}", model_l)
             }

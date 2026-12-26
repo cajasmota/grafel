@@ -210,7 +210,7 @@ fn remember(r: R, mut w: W, key: Vec<u8>, t: grafel.types.Typ) {
 /// The type of an expression written at byte `pos`. A cycle sees "unknown".
 fn infer(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || w.depth > 60 { return grafel.types.unknown() }
-    let key = grafel.resolve.java.memo_key(e, pos)
+    let key = grafel.extract.common.memo_key(e, pos)
     if w.memo.get_cloned(key) is .Some(t) { return t }
     remember(r, mut w, key, grafel.types.unknown())
     w.depth += 1
@@ -385,7 +385,7 @@ fn result(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.
         let p = grafel.wire.split(e)?
         let a = p.at(0)
         let b = p.at(1)
-        return infer(r, mut w, e[b.from..b.to], grafel.resolve.java.number(e[a.from..a.to]))?
+        return infer(r, mut w, e[b.from..b.to], grafel.extract.common.number(e[a.from..a.to]))?
     }
     if e[0] == 'r' {
         let p = grafel.wire.split(e)?
@@ -395,7 +395,7 @@ fn result(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.
             let c = chain(r, mut w, t)
             let n = p.at(2)
             let name = text(e[n.from..n.to])
-            if find(r, mut w, c.levels, name, e, grafel.resolve.java.no_parts(), .None, pos)? is .Some(h) { return returned(r, mut w, h) }
+            if find(r, mut w, c.levels, name, e, grafel.extract.common.no_parts(), .None, pos)? is .Some(h) { return returned(r, mut w, h) }
             if name == "new" { return t }
         }
     }
@@ -443,7 +443,7 @@ fn local(r: R, mut w: W, name: str, pos: u32) -> Option<grafel.types.Typ> fails 
 fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(x.b)?
     if p.len() < 2 || p.at(0).from == p.at(0).to { return grafel.types.unknown() }
-    let n = grafel.resolve.java.number(x.c).to_u64()
+    let n = grafel.extract.common.number(x.c).to_u64()
     let v = p.at(0)
     let recv = infer(r, mut w, x.b[v.from..v.to], x.s)?
     let c = chain(r, mut w, recv)
@@ -454,7 +454,7 @@ fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { 
             let halves = h.spec.split("|")
             if halves.len() > 1 {
                 // Everything after the first bar, split at every comma.
-                let bar = grafel.resolve.java.byte_at(h.spec, '|') ?? 0
+                let bar = grafel.extract.common.byte_at(h.spec, '|') ?? 0
                 let tail = h.spec[bar + 1..h.spec.len()].clone()
                 let q = tail.split(",")
                 if n < q.len() { return grafel.types.subst(grafel.resolve.java.lib_typ(q[n]), h.bind) }
@@ -557,7 +557,7 @@ fn ref_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called f
     let t = infer(r, mut w, recv, pos)?
     if !t.known() || t.dim > 0 { return Called { hit: .None, libs } }
     let c = chain(r, mut w, t)
-    let hit = find(r, mut w, c.levels, name, e, grafel.resolve.java.no_parts(), .None, pos)?
+    let hit = find(r, mut w, c.levels, name, e, grafel.extract.common.no_parts(), .None, pos)?
     Called { hit, libs: c.libs.clone() }
 }
 
@@ -745,8 +745,8 @@ fn typ(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types
         if s0.ends_with("[]") { s0 = s0[0..s0.len() - 2].clone() }
     }
     let args: Vec<grafel.types.Typ> = []
-    if grafel.resolve.java.byte_at(s0, '<') is .Some(i) {
-        if grafel.resolve.java.last_byte_at(s0, '>') is .Some(j) {
+    if grafel.extract.common.byte_at(s0, '<') is .Some(i) {
+        if grafel.extract.common.last_byte(s0, '>') is .Some(j) {
             if j > i {
                 for a in grafel.resolve.java.split_args(s0[i + 1..j].clone()) {
                     if a != "" { args.push(typ(r, mut w, a, fi, at, tparams)) }

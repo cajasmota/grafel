@@ -242,32 +242,25 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
 
 priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.NoSuchName } {
     Caps {
-        c_namespace: cap_id(p, "namespace")?,
-        c_fn: cap_id(p, "fn")?,
-        c_struct: cap_id(p, "struct")?,
-        c_enum: cap_id(p, "enum")?,
-        c_alias: cap_id(p, "alias")?,
-        c_trait: cap_id(p, "trait")?,
-        c_service: cap_id(p, "service")?,
-        c_impl: cap_id(p, "impl")?,
-        c_test: cap_id(p, "test")?,
-        c_field: cap_id(p, "field")?,
-        c_variant: cap_id(p, "variant")?,
-        c_param: cap_id(p, "param")?,
-        c_let: cap_id(p, "let")?,
-        c_for: cap_id(p, "for")?,
-        c_return: cap_id(p, "return")?,
-        c_call: cap_id(p, "call")?,
-        c_construct: cap_id(p, "construct")?,
-        c_attr: cap_id(p, "attr")?,
+        c_namespace: grafel.extract.common.cap_id(p, "namespace")?,
+        c_fn: grafel.extract.common.cap_id(p, "fn")?,
+        c_struct: grafel.extract.common.cap_id(p, "struct")?,
+        c_enum: grafel.extract.common.cap_id(p, "enum")?,
+        c_alias: grafel.extract.common.cap_id(p, "alias")?,
+        c_trait: grafel.extract.common.cap_id(p, "trait")?,
+        c_service: grafel.extract.common.cap_id(p, "service")?,
+        c_impl: grafel.extract.common.cap_id(p, "impl")?,
+        c_test: grafel.extract.common.cap_id(p, "test")?,
+        c_field: grafel.extract.common.cap_id(p, "field")?,
+        c_variant: grafel.extract.common.cap_id(p, "variant")?,
+        c_param: grafel.extract.common.cap_id(p, "param")?,
+        c_let: grafel.extract.common.cap_id(p, "let")?,
+        c_for: grafel.extract.common.cap_id(p, "for")?,
+        c_return: grafel.extract.common.cap_id(p, "return")?,
+        c_call: grafel.extract.common.cap_id(p, "call")?,
+        c_construct: grafel.extract.common.cap_id(p, "construct")?,
+        c_attr: grafel.extract.common.cap_id(p, "attr")?,
     }
-}
-
-priv fn cap_id(p: bloody.treesitter.Parser, name: str) -> u32 fails { bloody.treesitter.NoSuchName } {
-    for i in 0..p.captures.len() {
-        if p.captures[i] == name { return i.to_u32() }
-    }
-    fail bloody.treesitter.NoSuchName { name: name.clone() }
 }
 
 /// Dispatches one capture to the function that writes its rows.
@@ -337,7 +330,7 @@ priv fn emit_fn(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out:
     } else {
         owner = container_name(k, t, src, n)
     }
-    let full: Vec<u8> = if owner.len() > 0 { concat(concat(owner, b"."), name) } else { name }
+    let full: Vec<u8> = if owner.len() > 0 { grafel.extract.common.concat(grafel.extract.common.concat(owner, b"."), name) } else { name }
     let ret = t.child(n, k.f_return)
     let typ: Vec<u8> = if ret == bloody.treesitter.NONE { nothing() } else { norm(txt(t, src, ret)) }
     let words = flags_of(k, t, src, n)
@@ -351,8 +344,8 @@ priv fn flags_of(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<
     for c in t.named(n) {
         let kd = t.kind(c)
         if kd == k.k_visibility && starts_with(txt(t, src, c), b"priv") { vis = b"priv".to_vec() }
-        if kd == k.k_needs { rest.push(concat(b"needs:", clause_list(txt(t, src, c)))) }
-        if kd == k.k_fails { rest.push(concat(b"fails:", clause_list(txt(t, src, c)))) }
+        if kd == k.k_needs { rest.push(grafel.extract.common.concat(b"needs:", clause_list(txt(t, src, c)))) }
+        if kd == k.k_fails { rest.push(grafel.extract.common.concat(b"fails:", clause_list(txt(t, src, c)))) }
     }
     let words: Vec<Vec<u8>> = [vis]
     for w in move rest { words.push(move w) }
@@ -435,7 +428,7 @@ priv fn emit_field(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut o
         out.push(mk(t, n, 'F', nm, typ, init))
     } else if t.kind(par) == k.k_variant {
         let vname = txt(t, src, t.child(par, k.f_name))
-        out.push(mk(t, n, 'F', concat(concat(vname, b"."), nm), typ, b"?".to_vec()))
+        out.push(mk(t, n, 'F', grafel.extract.common.concat(grafel.extract.common.concat(vname, b"."), nm), typ, b"?".to_vec()))
     }
 }
 
@@ -1032,7 +1025,7 @@ priv fn walk_const(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut o
         else if t.kind(n) == k.k_const { container_name(k, t, src, n) }
         else { nothing() }
     let name = names[names.len() - 1].clone()
-    let full: Vec<u8> = if owner.len() > 0 { concat(concat(owner, b"."), name) } else { name }
+    let full: Vec<u8> = if owner.len() > 0 { grafel.extract.common.concat(grafel.extract.common.concat(owner, b"."), name) } else { name }
     let typ = norm(txt(t, src, t.child(n, k.f_type)))
     let written: Vec<u8> = if typ == b"Self" && owner.len() > 0 { owner.clone() } else { typ }
     let v = t.child(n, k.f_value)
@@ -1069,7 +1062,7 @@ priv fn walk_bodiless(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
     if names.len() == 0 || owner.len() == 0 { return }
     let ret = t.child(n, k.f_return)
     let typ: Vec<u8> = if ret == bloody.treesitter.NONE { nothing() } else { norm(txt(t, src, ret)) }
-    let full = concat(concat(owner, b"."), names[names.len() - 1])
+    let full = grafel.extract.common.concat(grafel.extract.common.concat(owner, b"."), names[names.len() - 1])
     out.push(mk(t, n, 'O', full, typ, cell(flags_of(k, t, src, n), t.start(n))))
     for c in t.named(n) {
         for p in t.named(c) {
@@ -1239,13 +1232,6 @@ priv fn starts_with(s: [u8], prefix: [u8]) -> bool {
         if s[i] != prefix[i] { return false }
     }
     true
-}
-
-priv fn concat(x: [u8], y: [u8]) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    out.push_bytes(x)
-    out.push_bytes(y)
-    out.into_vec()
 }
 
 /// Decimal text of a number.

@@ -234,17 +234,8 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     }
     let loops: Vec<u32> = [p.kind_id("for_statement")?, p.kind_id("foreach_statement")?,
         p.kind_id("while_statement")?, p.kind_id("do_statement")?]
-    add_loops(loops, t, mut out)
+    grafel.extract.common.add_loops(loops, t, mut out)
     out
-}
-
-/// The spans of the language's loop syntax, so the follower tells a loop from a block by its grammar.
-priv fn add_loops(loops: Vec<u32>, t: bloody.treesitter.Tree, mut out: Vec<grafel.wire.Row>) {
-    for n in 0..t.count() {
-        if loops.contains(t.kind(n)) {
-            out.push(grafel.wire.Row { k: 'B', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: [], b: [], c: [] })
-        }
-    }
 }
 
 priv fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
@@ -620,7 +611,7 @@ priv fn is_extension_method(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl
         if !first { return false }
         first = false
         for d in t.named(c) {
-            if t.kind(d) == ids.modifier && bytes_eq(t.text(d, src), b"this") { return true }
+            if t.kind(d) == ids.modifier && grafel.extract.common.bytes_eq(t.text(d, src), b"this") { return true }
         }
         let txt = t.text(c, src)
         if bytes_eq_prefix(txt, b"this ") { return true }
@@ -691,7 +682,7 @@ priv fn read_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, b
             for ch in t.named(c) {
                 if ch == nnode || ch == tnode || t.kind(ch) == ids.attribute_list { continue }
                 if t.kind(ch) == ids.modifier {
-                    if bytes_eq(t.text(ch, src), b"params") { variadic = true }
+                    if grafel.extract.common.bytes_eq(t.text(ch, src), b"params") { variadic = true }
                 } else {
                     defaulted = true
                 }
@@ -927,7 +918,7 @@ priv fn emit_call(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut 
     let fn_node = t.child(n, ids.f_function)
     let (name, at) = call_target(t, src, ids, fn_node)
     if at == NONE { return }
-    if bytes_eq(name, b"nameof") { return }
+    if grafel.extract.common.bytes_eq(name, b"nameof") { return }
     out.push(row_at('C', t.start(at), t.end(n), t.line(at), t.end_line(n), name, expr(t, src, ids, n, 0), []))
 }
 
@@ -1080,7 +1071,7 @@ priv fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -
     }
     if k == ids.binary_expression {
         let opn = t.child(n, ids.f_operator)
-        if opn != NONE && bytes_eq(t.text(opn, src), b"+") {
+        if opn != NONE && grafel.extract.common.bytes_eq(t.text(opn, src), b"+") {
             return grafel.wire.op(43, [expr(t, src, ids, t.child(n, ids.f_left), d + 1), expr(t, src, ids, t.child(n, ids.f_right), d + 1)])
         }
         return b"?"
@@ -1112,8 +1103,3 @@ priv fn trim_quotes(s: [u8]) -> Vec<u8> {
     s.to_vec()
 }
 
-priv fn bytes_eq(x: [u8], y: [u8]) -> bool {
-    if x.len() != y.len() { return false }
-    for i in 0..x.len() { if x[i] != y[i] { return false } }
-    true
-}

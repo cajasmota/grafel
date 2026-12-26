@@ -110,7 +110,7 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
 fn load_tsconfigs(mut r: R) needs { std.sys.Fs } {
     let seen: Map<str, bool> = []
     for i in 0..r.p.files.len() {
-        let d = folder_of(r.p.files[i].path.clone())
+        let d = grafel.extract.common.dir_of(r.p.files[i].path.clone())
         loop {
             if seen.contains(d) { break }
             seen.insert(d.clone(), true)
@@ -120,7 +120,7 @@ fn load_tsconfigs(mut r: R) needs { std.sys.Fs } {
                 .None => {}
             }
             if d == "" { break }
-            d = folder_of(d)
+            d = grafel.extract.common.dir_of(d)
         }
     }
 }
@@ -365,18 +365,9 @@ fn number(b: [u8]) -> u64 {
     n
 }
 
-fn byte_at(s: str, c: u8) -> Option<u64> {
-    let i: u64 = 0
-    while i < s.len() {
-        if s.byte(i) == c { return .Some(i) }
-        i += 1
-    }
-    .None
-}
-
 /// Go's strings.Cut at one ASCII byte.
 fn cut(s: str, c: u8) -> (str, str, bool) {
-    match byte_at(s, c) {
+    match grafel.extract.common.byte_at(s, c) {
         .Some(i) => (s[0..i].clone(), s[i + 1..s.len()].clone(), true),
         .None => (s.clone(), "", false),
     }
@@ -427,7 +418,7 @@ fn file_at(r: R, p: str) -> u32 {
 
 /// The part of `spec` that a `*` in `pat` stands for, or .None when the pattern does not match.
 fn pattern_rest(pat: str, spec: str) -> Option<str> {
-    match byte_at(pat, '*') {
+    match grafel.extract.common.byte_at(pat, '*') {
         .None => if pat == spec { .Some("") } else { .None },
         .Some(i) => {
             let pre = pat[0..i].clone()
@@ -464,7 +455,7 @@ fn module_file(r: R, from: u32, spec: str) -> u32 {
     if spec.starts_with(".") {
         return file_at(r, join_path(dir_of(path), spec))
     }
-    let d = folder_of(path)
+    let d = grafel.extract.common.dir_of(path)
     loop {
         let key = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
         if r.tsconfigs.get_cloned(key) is .Some(cfg) {
@@ -480,7 +471,7 @@ fn module_file(r: R, from: u32, spec: str) -> u32 {
             break
         }
         if d == "" { break }
-        d = folder_of(d)
+        d = grafel.extract.common.dir_of(d)
     }
     file_at(r, spec)
 }
@@ -687,7 +678,7 @@ fn typ_text(mut r: R, s: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fai
 fn typ_named(mut r: R, written: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let s = written.clone()
     let args: Vec<grafel.types.Typ> = []
-    if byte_at(s, '<') is .Some(i) {
+    if grafel.extract.common.byte_at(s, '<') is .Some(i) {
         if i > 0 && s.ends_with(">") {
             let a = grafel.types.split_top(s[i + 1..s.len() - 1], ',')
             s = s[0..i].trim().clone()

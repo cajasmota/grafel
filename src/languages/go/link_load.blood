@@ -152,21 +152,6 @@ fn decimal_u32(b: [u8]) -> Option<u32> {
     .Some(n)
 }
 
-/// Reads the frame at `at` into `buf` and moves `at` past it. False at the end of the file.
-fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    buf.clear()
-    let got = std.sys.Fs.read_at(fd, at, 4, mut buf)?
-    if got == 0 { return false }
-    if got < 4 { fail grafel.wire.Corrupt { at } }
-    let h = buf.view_of()
-    let len = h[0].to_u64() + h[1].to_u64() * 256 + h[2].to_u64() * 65536 + h[3].to_u64() * 16777216
-    buf.clear()
-    let n = std.sys.Fs.read_at(fd, at + 4, len, mut buf)?
-    if n < len { fail grafel.wire.Corrupt { at } }
-    at += 4 + len
-    true
-}
-
 fn holds(kinds: [u8], k: u8) -> bool {
     for i in 0..kinds.len() {
         if kinds[i] == k { return true }
@@ -204,16 +189,6 @@ fn module_line(mod_file: str) -> str {
     ""
 }
 
-/// The folder of a path: "" at the root.
-fn dir_of(path: str) -> str {
-    let i = path.len()
-    while i > 0 {
-        i -= 1
-        if path.byte(i) == '/' { return path[0..i].clone() }
-    }
-    ""
-}
-
 fn read_mod(path: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     try { .Some(text(std.sys.Fs.read(path)?)) } catch {
         std.sys.IoError { path: p, kind } => {
@@ -237,7 +212,7 @@ fn module_of(root: str, dir: str, mut cache: Map<str, (str, str)>) -> (str, str)
             if dir == "" {
                 ("", "")
             } else {
-                let up = dir_of(dir)
+                let up = grafel.extract.common.dir_of(dir)
                 let (module, path) = module_of(root, up, mut cache)?
                 let last: str = dir[(if up == "" { 0 } else { up.len() + 1 })..dir.len()].clone()
                 (module, join_path(path, last))
@@ -269,9 +244,9 @@ fn load_for(dir: str, ids: bool) -> R needs { std.sys.Fs } fails { std.sys.IoErr
     let at: u64 = 0
     let rows: Vec<grafel.wire.Lent> = []
     loop {
-        if !read_frame(fd, mut at, mut buf)? { break }
+        if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
         let path = frame_rows(buf.view_of(), b"PITMFGR", mut rows)?
-        let d = dir_of(path)
+        let d = grafel.extract.common.dir_of(path)
         let (module, import) = module_of(root, d, mut mods)?
         load_file(mut r, mut keys, path, buf.view_of(), rows, d, module, import)
     }
@@ -365,7 +340,7 @@ fn type_around(r: R, f: Fi, p: u32) -> u32 {
 
 fn add_fn(mut r: R, mut f: Fi, fi: u32, b: [u8], x: grafel.wire.Lent) {
     let full = span(b, x.a)
-    let (recv_name, name) = match first_byte(full, '.') {
+    let (recv_name, name) = match grafel.extract.common.byte_at(full, '.') {
         .Some(i) => (full[0..i].clone(), full[i + 1..full.len()].clone()),
         .None => ("", full.clone()),
     }
@@ -628,15 +603,6 @@ fn pick_func(r: R, pkg: u32, name: str, from: u32) -> u32 {
 
 // ---- type texts ----
 
-fn first_byte(s: str, c: u8) -> Option<u64> {
-    let i: u64 = 0
-    while i < s.len() {
-        if s.byte(i) == c { return .Some(i) }
-        i += 1
-    }
-    .None
-}
-
 /// Where the bracket opened at `open` closes; the end of the text when it does not.
 fn closing(s: str, open: u64) -> u64 {
     let d: u64 = 0
@@ -798,7 +764,7 @@ fn typ(r: R, s: str, fi: u32, sc: Scope, d: u32) -> grafel.types.Typ {
 
 /// A struct written in place. An embedded field's name starts with `^`.
 fn struct_typ(r: R, t: str, fi: u32, sc: Scope, d: u32) -> grafel.types.Typ {
-    let open = first_byte(t, '{') ?? 0
+    let open = grafel.extract.common.byte_at(t, '{') ?? 0
     let close = closing(t, open)
     let o: Vec<(str, grafel.types.Typ)> = []
     for field in split_go(t[open + 1..close].clone(), ';') {
@@ -828,7 +794,7 @@ fn struct_typ(r: R, t: str, fi: u32, sc: Scope, d: u32) -> grafel.types.Typ {
 fn named_typ(r: R, t: str, fi: u32, sc: Scope, d: u32) -> grafel.types.Typ {
     let head = t.clone()
     let args: Vec<grafel.types.Typ> = []
-    if first_byte(t, '[') is .Some(i) {
+    if grafel.extract.common.byte_at(t, '[') is .Some(i) {
         let close = closing(t, i)
         for x in split_go(t[i + 1..close].clone(), ',') { args.push(typ(r, x, fi, sc, d + 1)) }
         head = t[0..i].clone()
@@ -840,7 +806,7 @@ fn named_typ(r: R, t: str, fi: u32, sc: Scope, d: u32) -> grafel.types.Typ {
             return typ(r, sc.locals[i].1, fi, Scope { names: sc.names.clone() }, d + 1)
         }
     }
-    if first_byte(head, '.') is .Some(i) {
+    if grafel.extract.common.byte_at(head, '.') is .Some(i) {
         let qualifier: str = head[0..i].clone()
         let name: str = head[i + 1..head.len()].clone()
         let path = r.files[f].imports.get_cloned(qualifier) ?? ""

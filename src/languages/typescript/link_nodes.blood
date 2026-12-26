@@ -89,7 +89,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
                             if em.fact != "" || em.kind != "SCOPE.Datastore" { continue }
                             let sets: Vec<(str, str)> = []
                             for vi in 0..ru.vars.len() {
-                                sets.push((ru.vars[vi].name.clone(), snake_name(tname.clone())))
+                                sets.push((ru.vars[vi].name.clone(), grafel.extract.common.snake_name(tname.clone())))
                             }
                             let name = grafel.linkrules.template(em.name.clone(), sets)
                             if name != "" {
@@ -382,10 +382,6 @@ fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: 
     }
 }
 
-priv fn ent_key(kind: str, name: str, file: str, qname: str) -> u64 {
-    grafel.key.h64([std.bytes.of_str(kind), std.bytes.of_str(name), std.bytes.of_str(file), std.bytes.of_str(qname)])
-}
-
 priv fn type_form_of(sub: str) -> u8 fails { grafel.emit.BadEmit } {
     match sub {
         "class" => 1, "interface" => 2, "enum" => 3, "record" => 4, "annotation" => 5, "struct" => 8, "alias" => 9,
@@ -462,7 +458,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
             let name = r.p.types[t].name.clone()
             let sub = if kind == "namespace" { "type" } else { kind.clone() }
             let oldq = "${r.p.types[t].fq.clone()}:$sub"
-            let key = ent_key("SCOPE.Component", name.clone(), path.clone(), oldq.clone())
+            let key = grafel.extract.common.ent_key("SCOPE.Component", name.clone(), path.clone(), oldq.clone())
             let n = match types_seen.get_cloned(key) {
                 .Some(n) => n,
                 .None => {
@@ -497,7 +493,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
                 let mn = r.p.types[t].methods[m].name.clone()
                 let full = if is_mod { mn.clone() } else { "$tn.$mn" }
                 let qname = "$path#$full"
-                let key = ent_key("SCOPE.Operation", full.clone(), path.clone(), qname.clone())
+                let key = grafel.extract.common.ent_key("SCOPE.Operation", full.clone(), path.clone(), qname.clone())
                 let n = match ops_seen.get_cloned(key) {
                     .Some(n) => n,
                     .None => {
@@ -630,26 +626,6 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
 
 // ---- framework rules ----
 
-/// The supertypes written on a type, for `implements` rules.
-fn snake_name(s: str) -> str {
-    let o = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'A' && c <= 'Z' {
-            if i > 0 {
-                let p = s.byte(i - 1)
-                let n = if i + 1 < s.len() { s.byte(i + 1) } else { 0 }
-                let lower = p >= 'a' && p <= 'z'
-                let digit = p >= '0' && p <= '9'
-                let rest = p >= 'A' && p <= 'Z' && n >= 'a' && n <= 'z'
-                if lower || digit || rest { o.push_byte('_') }
-            }
-            o.push_byte((c.to_u32() + 32).to_u8())
-        } else { o.push_byte(c) }
-    }
-    o.into_str_lossy()
-}
-
 priv fn class_names(r: R, t: u32) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..r.p.types[t.to_u64()].ext.len() { out.push(r.p.types[t.to_u64()].ext[i].clone()) }
@@ -719,7 +695,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     else if kind == "method" && mi != grafel.types.NONE { self_name = r.p.types[i].methods[mi.to_u64()].name.clone() }
     if self_name != "" {
         ready.args.push(("$$self", grafel.wire.op(83, [std.bytes.of_str(self_name.clone())])))
-        ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(snake_name(self_name.clone()))])))
+        ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(self_name.clone()))])))
     }
     let bad: Option<u64> = .None
     let names = class_names(r, t)
@@ -902,7 +878,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             for j in 0..r.p.types[t].fields.len() {
                 let fname = r.p.types[t].fields[j].name.clone()
                 let full = if is_mod { fname.clone() } else { "$tn.$fname" }
-                let oldkey = ent_key("SCOPE.Schema", full.clone(), path.clone(), "")
+                let oldkey = grafel.extract.common.ent_key("SCOPE.Schema", full.clone(), path.clone(), "")
                 if fields_seen.contains(oldkey) { continue }
                 fields_seen.insert(oldkey, true)
                 let owner = if is_mod { file } else { p.typ[t] }

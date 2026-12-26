@@ -84,17 +84,8 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     extra_rows(ids, t, src, mut out)
     let loops: Vec<u32> = [p.kind_or_none("for_statement")?, p.kind_or_none("for_in_statement")?,
         p.kind_or_none("while_statement")?, p.kind_or_none("do_statement")?]
-    add_loops(loops, t, mut out)
+    grafel.extract.common.add_loops(loops, t, mut out)
     out
-}
-
-/// The spans of the language's loop syntax, so the follower tells a loop from a block by its grammar.
-priv fn add_loops(loops: Vec<u32>, t: bloody.treesitter.Tree, mut out: Vec<grafel.wire.Row>) {
-    for n in 0..t.count() {
-        if loops.contains(t.kind(n)) {
-            out.push(grafel.wire.Row { k: 'B', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: [], b: [], c: [] })
-        }
-    }
 }
 
 priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.NoSuchName } {
@@ -240,7 +231,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
     } else if kk == caps.c_param_bare {
         out.push(grafel.wire.Row { k: 'V', s: byte_start(t, n).to_u32(), e: byte_end(t, n).to_u32(), l: 0, el: 0, a: txt(t, src, nd(slot, caps.c_var_name)), b: nothing(), c: callback(ids, t, src, n, 0) })
     } else if kk == caps.c_loop {
-        let init = if bytes_eq(txt(t, src, fld(t, n, ids.f_operator)), b"of") {
+        let init = if grafel.extract.common.bytes_eq(txt(t, src, fld(t, n, ids.f_operator)), b"of") {
             grafel.wire.op('a', [expr(ids, t, src, nd(slot, caps.c_each), 0)])
         } else {
             grafel.wire.op('k', [b"string"])
@@ -416,7 +407,7 @@ priv fn emit_extends(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, m
     let tt = type_of(t, src, n)
     let a = next_named(t, n)
     if a != bloody.treesitter.NONE && t.kind(a) == ids.type_args {
-        tt = concat(tt, type_of(t, src, a))
+        tt = grafel.extract.common.concat(tt, type_of(t, src, a))
     }
     out.push(add(ids, t, n, 'X', tt, nothing(), nothing()))
 }
@@ -501,7 +492,7 @@ priv fn emit_param(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
     let inp: Vec<u8> = b"?".to_vec()
     let v = fld(t, n, ids.f_value)
     if v != bloody.treesitter.NONE && ty.len() == 0 { inp = expr(ids, t, src, v, 0) }
-    if ty.len() == 0 && bytes_eq(inp, b"?") && is_fn(ids, t, fnode) {
+    if ty.len() == 0 && grafel.extract.common.bytes_eq(inp, b"?") && is_fn(ids, t, fnode) {
         inp = callback(ids, t, src, fnode, named_before(t, n))
     }
     bind_names(ids, t, src, vn, byte_start(t, fnode).to_u32(), byte_end(t, fnode).to_u32(), ty, inp, mut out)
@@ -537,7 +528,7 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
             }
         }
     }
-    out.push(add(ids, t, tn, 'A', after_last_dot(name), args.into_vec(), nothing()))
+    out.push(add(ids, t, tn, 'A', grafel.extract.common.short_name(name), args.into_vec(), nothing()))
 }
 
 /// bindNames: turns a name or a destructuring pattern into locals. `init` is the expression of the value;
@@ -633,15 +624,6 @@ priv fn pieces(e: [u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Go's `name[strings.LastIndex(name, ".")+1:]`.
-priv fn after_last_dot(nm: [u8]) -> Vec<u8> {
-    let cut: u64 = 0
-    for j in 0..nm.len() {
-        if nm[j] == 46 { cut = j + 1 }
-    }
-    nm[cut..].to_vec()
-}
-
 /// Go's `strings.TrimPrefix`.
 priv fn trim_prefix(s: [u8], prefix: [u8]) -> Vec<u8> {
     if starts_with(s, prefix) { return s[prefix.len()..].to_vec() }
@@ -650,7 +632,7 @@ priv fn trim_prefix(s: [u8], prefix: [u8]) -> Vec<u8> {
 
 priv fn starts_with(s: [u8], prefix: [u8]) -> bool {
     if prefix.len() > s.len() { return false }
-    bytes_eq(s[0..prefix.len()], prefix)
+    grafel.extract.common.bytes_eq(s[0..prefix.len()], prefix)
 }
 
 // ---- wrappers, aliases, static members and object functions ----
@@ -1015,10 +997,10 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let drop = false
         if r.k == 'F' {
             for w in wraps {
-                if r.s == t.start(w.decl) && r.e == t.end(w.decl) && bytes_eq(r.a, w.name) { drop = true }
+                if r.s == t.start(w.decl) && r.e == t.end(w.decl) && grafel.extract.common.bytes_eq(r.a, w.name) { drop = true }
             }
             for a in aliases {
-                if r.s == t.start(a.decl) && r.e == t.end(a.decl) && bytes_eq(r.a, a.name) { drop = true }
+                if r.s == t.start(a.decl) && r.e == t.end(a.decl) && grafel.extract.common.bytes_eq(r.a, a.name) { drop = true }
             }
         } else if r.k == 'C' {
             for w in wraps {
@@ -1070,7 +1052,7 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let prop = fld(t, left, ids.f_property)
         if owner == bloody.treesitter.NONE || prop == bloody.treesitter.NONE { continue }
         let ot = txt(t, src, owner)
-        if bytes_eq(ot, b"exports") || bytes_eq(ot, b"module.exports") {
+        if grafel.extract.common.bytes_eq(ot, b"exports") || grafel.extract.common.bytes_eq(ot, b"module.exports") {
             let name = key_text(t, src, prop)
             if name.len() > 0 { out.push(fn_row(ids, t, src, n, lv, name)) }
         }

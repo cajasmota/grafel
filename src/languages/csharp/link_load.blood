@@ -45,20 +45,6 @@ struct R {
 
 fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
 
-fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    buf.clear()
-    let got = std.sys.Fs.read_at(fd, at, 4, mut buf)?
-    if got == 0 { return false }
-    if got < 4 { fail grafel.wire.Corrupt { at } }
-    let h = buf.view_of()
-    let len = h[0].to_u64() + h[1].to_u64() * 256 + h[2].to_u64() * 65536 + h[3].to_u64() * 16777216
-    buf.clear()
-    let n = std.sys.Fs.read_at(fd, at + 4, len, mut buf)?
-    if n < len { fail grafel.wire.Corrupt { at } }
-    at += 4 + len
-    true
-}
-
 fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
     let at: u64 = 0
     let ps = grafel.wire.get_str(b, mut at)?
@@ -132,7 +118,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
     let spare: Vec<grafel.wire.Row> = []
     loop {
         let off = at
-        if !read_frame(fd, mut at, mut buf)? { break }
+        if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
         let path = frame_rows(buf.view_of(), mut rows, mut spare)?
         rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
         let fi = r.files.len().to_u32()

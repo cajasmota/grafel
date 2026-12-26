@@ -21,16 +21,6 @@ struct Own {
 
 fn empty_config() -> TsConfig { TsConfig { base: .None, paths: [] } }
 
-/// The folder of a path: "" at the root.
-fn folder_of(path: str) -> str {
-    let i = path.len()
-    while i > 0 {
-        i -= 1
-        if path.byte(i) == '/' { return path[0..i].clone() }
-    }
-    ""
-}
-
 /// A path from the repository root: "." is the root.
 fn norm(p: str) -> str {
     if p == "." { "" } else { p.clone() }
@@ -164,7 +154,7 @@ fn read_config(root: str, rel: str, depth: u32) -> Option<TsConfig> needs { std.
         std.Malformed { .. } => .None,
     }
     let .Some(own) = parsed else { return .Some(empty_config()) }
-    let dir = folder_of(rel)
+    let dir = grafel.extract.common.dir_of(rel)
     let base: Option<str> = match own.base.clone() {
         .Some(b) => Option.Some(join_from(dir.clone(), b)),
         .None => Option.None,

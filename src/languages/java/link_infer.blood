@@ -23,7 +23,7 @@ fn put_bind(mut out: Vec<(str, grafel.types.Typ)>, name: str, val: grafel.types.
 fn lib_typ(s: str) -> grafel.types.Typ {
     let head = s.clone()
     let args: Vec<grafel.types.Typ> = []
-    if byte_at(s, '<') is .Some(i) {
+    if grafel.extract.common.byte_at(s, '<') is .Some(i) {
         let inner = ""
         if i + 1 < s.len() { inner = s[i + 1..s.len() - 1].clone() }
         for x in split_args(inner) { args.push(lib_typ(x)) }
@@ -61,22 +61,6 @@ fn method_at(r: R, w: W, p: u32, named_only: bool) -> (u32, u32) {
     (grafel.types.NONE, grafel.types.NONE)
 }
 
-fn memo_key(e: [u8], pos: u32) -> Vec<u8> {
-    let k = std.bytes.Bytes.with_capacity(e.len() + 4)
-    k.push_u32_le(pos)
-    k.push_bytes(e)
-    k.into_vec()
-}
-
-fn number(b: [u8]) -> u32 {
-    let n: u32 = 0
-    for i in 0..b.len() {
-        if b[i] < '0' || b[i] > '9' { return 0 }
-        n = n * 10 + (b[i] - '0').to_u32()
-    }
-    n
-}
-
 /// The dotted name an expression spells, or "".
 fn dotted(e: [u8]) -> str fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return "" }
@@ -110,10 +94,5 @@ fn box(s: str) -> str {
 
 /// The number of arguments of a call: what follows the receiver and the name.
 fn args_of(p: grafel.wire.Parts) -> u64 { if p.len() > 2 { p.len() - 2 } else { 0 } }
-
-fn no_parts() -> grafel.wire.Parts {
-    let none = grafel.wire.Span { from: 0, to: 0 }
-    grafel.wire.Parts { n: 0, p0: none, p1: none, p2: none, p3: none, rest: [] }
-}
 
 // ---- constants ----

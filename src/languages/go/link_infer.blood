@@ -17,16 +17,6 @@ fn tg_lib(text: str) -> Tg { Tg { kind: 5, t: grafel.types.unknown(), text: text
 fn tg_lib_on(text: str, t: grafel.types.Typ) -> Tg { Tg { kind: 5, t: t.clone(), text: text.clone() } }
 fn tg_fail(why: str) -> Tg { Tg { kind: 6, t: grafel.types.unknown(), text: why.clone() } }
 
-/// The parts of an encoded expression.
-fn number(b: [u8]) -> u32 {
-    let n: u32 = 0
-    for i in 0..b.len() {
-        if b[i] < '0' || b[i] > '9' { return 0 }
-        n = n * 10 + (b[i] - '0').to_u32()
-    }
-    n
-}
-
 fn is_unknown(t: grafel.types.Typ) -> bool { t.p == grafel.types.NONE && t.l == "" && t.v == "" && !t.shape }
 
 fn has_name(xs: [str], name: str) -> bool {
@@ -538,7 +528,7 @@ fn infer1(mut r: R, e: [u8], fi: u32, pos: u32) -> grafel.types.Typ fails { graf
         return elem_of(r, t)
     }
     if tag == 'i' {
-        let n = number(e[p.at(1).from..p.at(1).to])
+        let n = grafel.extract.common.number(e[p.at(1).from..p.at(1).to])
         let two = e[p.at(0).from..p.at(0).to].len() > 0 && (e[p.at(0).from..p.at(0).to][0] == 'a' || e[p.at(0).from..p.at(0).to][0] == 'k')
         let t = infer(mut r, e[p.at(0).from..p.at(0).to], fi, pos)?
         if !two {
@@ -550,7 +540,7 @@ fn infer1(mut r: R, e: [u8], fi: u32, pos: u32) -> grafel.types.Typ fails { graf
         return if n == 0 { t } else { lib("bool") }
     }
     if tag == 'L' {
-        let at = number(e[p.at(0).from..p.at(0).to])
+        let at = grafel.extract.common.number(e[p.at(0).from..p.at(0).to])
         let out: Vec<grafel.types.Typ> = []
         // Only the current file's literals are kept.
         if fi == r.fi {

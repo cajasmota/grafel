@@ -1,0 +1,225 @@
+/// Helpers that two or more language extractors and linkers need word for word.
+/// Each one lives here once; a language calls it by its full name.
+namespace grafel.extract.common
+
+/// The spans of the language's loop syntax, so the follower tells a loop from a block by its grammar.
+pub fn add_loops(loops: Vec<u32>, t: bloody.treesitter.Tree, mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        if loops.contains(t.kind(n)) {
+            out.push(grafel.wire.Row { k: 'B', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: [], b: [], c: [] })
+        }
+    }
+}
+
+pub fn byte_at(s: str, c: u8) -> Option<u64> {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == c { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+pub fn bytes_eq(x: [u8], y: [u8]) -> bool {
+    if x.len() != y.len() { return false }
+    for i in 0..x.len() { if x[i] != y[i] { return false } }
+    true
+}
+
+pub fn cap_id(p: bloody.treesitter.Parser, name: str) -> u32 fails { bloody.treesitter.NoSuchName } {
+    for i in 0..p.captures.len() {
+        if p.captures[i] == name { return i.to_u32() }
+    }
+    fail bloody.treesitter.NoSuchName { name: name.clone() }
+}
+
+pub fn concat(x: [u8], y: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(x)
+    out.push_bytes(y)
+    out.into_vec()
+}
+
+/// The folder of a path: "" at the root.
+pub fn dir_of(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return path[0..i].clone() }
+    }
+    ""
+}
+
+pub fn ends_with(s: [u8], suffix: [u8]) -> bool {
+    if suffix.len() > s.len() { return false }
+    bytes_eq(s[s.len() - suffix.len()..], suffix)
+}
+
+/// The identity of an old entity, as `grafel.lean.convert` reads it: the first eight bytes of its hash.
+pub fn ent_key(kind: str, name: str, file: str, qname: str) -> u64 {
+    grafel.key.h64([std.bytes.of_str(kind), std.bytes.of_str(name), std.bytes.of_str(file), std.bytes.of_str(qname)])
+}
+
+/// Go's `strings.Fields`: the words of a text, split at any Unicode white space.
+pub fn fields(s: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let w = space_at(s, i)
+        if w > 0 {
+            i += w
+            continue
+        }
+        let start = i
+        while i < s.len() && space_at(s, i) == 0 { i += 1 }
+        out.push(s[start..i].to_vec())
+    }
+    out
+}
+
+/// Go's `strings.Join(xs, ";")`.
+pub fn join_semi(xs: [Vec<u8>]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for i in 0..xs.len() {
+        if i > 0 { out.push_byte(59) }
+        out.push_bytes(xs[i])
+    }
+    out.into_vec()
+}
+
+pub fn last_byte(s: str, c: u8) -> Option<u64> {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == c { return .Some(i) }
+    }
+    .None
+}
+
+pub fn link_outside(mut f: grafel.lean.Facts, from: u32, kind: u8, bound: u8, line: u32, text: str) {
+    let s = grafel.lean.Facts.str(mut f, text)
+    grafel.lean.Facts.link(mut f, from, kind, bound, s.to_u64() * 2 + 1, line)
+}
+
+pub fn memo_key(e: [u8], pos: u32) -> Vec<u8> {
+    let k = std.bytes.Bytes.with_capacity(e.len() + 4)
+    k.push_u32_le(pos)
+    k.push_bytes(e)
+    k.into_vec()
+}
+
+pub fn no_parts() -> grafel.wire.Parts {
+    let none = grafel.wire.Span { from: 0, to: 0 }
+    grafel.wire.Parts { n: 0, p0: none, p1: none, p2: none, p3: none, rest: [] }
+}
+
+/// The parts of an encoded expression.
+pub fn number(b: [u8]) -> u32 {
+    let n: u32 = 0
+    for i in 0..b.len() {
+        if b[i] < '0' || b[i] > '9' { return 0 }
+        n = n * 10 + (b[i] - '0').to_u32()
+    }
+    n
+}
+
+pub fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    buf.clear()
+    let got = std.sys.Fs.read_at(fd, at, 4, mut buf)?
+    if got == 0 { return false }
+    if got < 4 { fail grafel.wire.Corrupt { at } }
+    let h = buf.view_of()
+    let len = h[0].to_u64() + h[1].to_u64() * 256 + h[2].to_u64() * 65536 + h[3].to_u64() * 16777216
+    buf.clear()
+    let n = std.sys.Fs.read_at(fd, at + 4, len, mut buf)?
+    if n < len { fail grafel.wire.Corrupt { at } }
+    at += 4 + len
+    true
+}
+
+/// Go's `name[strings.LastIndex(name, ".")+1:]`.
+pub fn short_name(nm: [u8]) -> Vec<u8> {
+    let cut: u64 = 0
+    for j in 0..nm.len() {
+        if nm[j] == 46 { cut = j + 1 }
+    }
+    nm[cut..].to_vec()
+}
+
+pub fn snake_name(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            if i > 0 {
+                let p = s.byte(i - 1)
+                let n = if i + 1 < s.len() { s.byte(i + 1) } else { 0 }
+                let lower = p >= 'a' && p <= 'z'
+                let digit = p >= '0' && p <= '9'
+                let rest = p >= 'A' && p <= 'Z' && n >= 'a' && n <= 'z'
+                if lower || digit || rest { o.push_byte('_') }
+            }
+            o.push_byte((c.to_u32() + 32).to_u8())
+        } else {
+            o.push_byte(c)
+        }
+    }
+    o.into_str_lossy()
+}
+
+/// The byte length of a Unicode white space character starting at `i`, or 0. Same set as Go's unicode.IsSpace.
+pub fn space_at(s: [u8], i: u64) -> u64 {
+    let c = s[i]
+    if c == 32 || (c >= 9 && c <= 13) { return 1 }
+    if c == 194 && i + 1 < s.len() && (s[i + 1] == 133 || s[i + 1] == 160) { return 2 }
+    if i + 2 < s.len() && ws3(c, s[i + 1], s[i + 2]) { return 3 }
+    0
+}
+
+/// The byte length of the white space character that ends at `hi` (inside `lo..hi`), or 0.
+pub fn space_before(s: [u8], lo: u64, hi: u64) -> u64 {
+    let last = s[hi - 1]
+    if last == 32 || (last >= 9 && last <= 13) { return 1 }
+    if hi - lo >= 2 && s[hi - 2] == 194 && (last == 133 || last == 160) { return 2 }
+    if hi - lo >= 3 && ws3(s[hi - 3], s[hi - 2], last) { return 3 }
+    0
+}
+
+/// Go's `strings.TrimSpace`.
+pub fn trim_ws(s: [u8]) -> Vec<u8> {
+    let start: u64 = 0
+    while start < s.len() {
+        let w = space_at(s, start)
+        if w == 0 { break }
+        start += w
+    }
+    let end = s.len()
+    while end > start {
+        let w = space_before(s, start, end)
+        if w == 0 { break }
+        end -= w
+    }
+    s[start..end].to_vec()
+}
+
+/// Go's `typeText` of a text: the words joined by one space, one leading ':' dropped, then trimmed.
+pub fn type_text(s: [u8]) -> Vec<u8> {
+    let joined = std.bytes.Bytes.new()
+    let words = fields(s)
+    for i in 0..words.len() {
+        if i > 0 { joined.push_byte(32) }
+        joined.push_bytes(words[i])
+    }
+    let v = joined.into_vec()
+    let body: Vec<u8> = if v.len() > 0 && v[0] == 58 { v[1..].to_vec() } else { v }
+    trim_ws(body)
+}
+
+/// Three-byte white space: U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000.
+pub fn ws3(c: u8, d: u8, e: u8) -> bool {
+    if c == 225 && d == 154 && e == 128 { return true }
+    if c == 226 && d == 128 && e >= 128 && e <= 138 { return true }
+    if c == 226 && d == 128 && (e == 168 || e == 169 || e == 175) { return true }
+    if c == 226 && d == 129 && e == 159 { return true }
+    c == 227 && d == 128 && e == 128
+}

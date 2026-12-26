@@ -22,11 +22,6 @@ priv fn form_of(kind: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
-/// The identity of an old entity, as `grafel.lean.convert` reads it: the first eight bytes of its hash.
-priv fn ent_key(kind: str, name: str, file: str, qname: str) -> u64 {
-    grafel.key.h64([std.bytes.of_str(kind), std.bytes.of_str(name), std.bytes.of_str(file), std.bytes.of_str(qname)])
-}
-
 /// The names of the project's functions in this language.
 priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
     let u = grafel.lean.unknowns_new()
@@ -87,7 +82,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
             let name = r.p.types[t].name.clone()
             let kind = r.p.types[t].kind.clone()
             let fq = r.p.types[t].fq.clone()
-            let key = ent_key("SCOPE.Component", name.clone(), path.clone(), "$fq:$kind")
+            let key = grafel.extract.common.ent_key("SCOPE.Component", name.clone(), path.clone(), "$fq:$kind")
             let n = match seen.get_cloned(key) {
                 .Some(n) => n,
                 .None => {
@@ -114,7 +109,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
             for m in 0..r.p.types[t].methods.len() {
                 let mn = r.p.types[t].methods[m].name.clone()
                 let full = if is_mod { mn.clone() } else { "$tn.$mn" }
-                let key = ent_key("SCOPE.Operation", full.clone(), path.clone(), "$path#$full")
+                let key = grafel.extract.common.ent_key("SCOPE.Operation", full.clone(), path.clone(), "$path#$full")
                 let n = match ops.get_cloned(key) {
                     .Some(n) => n,
                     .None => {
@@ -816,25 +811,6 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
 
 // ---- framework rules ----
 
-fn snake_name(s: str) -> str {
-    let o = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'A' && c <= 'Z' {
-            if i > 0 {
-                let p = s.byte(i - 1)
-                let n = if i + 1 < s.len() { s.byte(i + 1) } else { 0 }
-                let lower = p >= 'a' && p <= 'z'
-                let digit = p >= '0' && p <= '9'
-                let rest = p >= 'A' && p <= 'Z' && n >= 'a' && n <= 'z'
-                if lower || digit || rest { o.push_byte('_') }
-            }
-            o.push_byte((c.to_u32() + 32).to_u8())
-        } else { o.push_byte(c) }
-    }
-    o.into_str_lossy()
-}
-
 priv fn class_names(r: R, t: u32) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..r.p.types[t.to_u64()].ext.len() { out.push(r.p.types[t.to_u64()].ext[i].clone()) }
@@ -905,7 +881,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     else if kind == "method" && mi != grafel.types.NONE { self_name = r.p.types[i].methods[mi.to_u64()].name.clone() }
     if self_name != "" {
         ready.args.push(("$$self", grafel.wire.op(83, [std.bytes.of_str(self_name.clone())])))
-        ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(snake_name(self_name.clone()))])))
+        ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(self_name.clone()))])))
     }
     let mp = module_path(r, path, roots)
     let qual = ""
@@ -939,14 +915,6 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
 // ---- URL routes ----
 
 priv struct RouteEnt { fi: u32, shared: bool, name: str, rule: str, line: u32, handler: u32, link_line: u32 }
-
-priv fn rt_bytes_eq(x: [u8], y: [u8]) -> bool {
-    if x.len() != y.len() { return false }
-    for i in 0..x.len() {
-        if x[i] != y[i] { return false }
-    }
-    true
-}
 
 priv fn rt_trim(s: str) -> str {
     let from: u64 = 0
@@ -1141,7 +1109,7 @@ priv fn rt_imported_name(r: R, fi: u32, written: str) -> str {
 
 priv fn rt_row_for_call(rows: [grafel.wire.Row], e: [u8]) -> (u32, u32) {
     for i in 0..rows.len() {
-        if rows[i].k == 'C' && rt_bytes_eq(rows[i].b, e) { return (rows[i].s, rows[i].l) }
+        if rows[i].k == 'C' && grafel.extract.common.bytes_eq(rows[i].b, e) { return (rows[i].s, rows[i].l) }
     }
     (0, 0)
 }
@@ -2845,7 +2813,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             for j in 0..r.p.types[t].fields.len() {
                 let fname = r.p.types[t].fields[j].name.clone()
                 let full = if is_mod { fname.clone() } else { "$tn.$fname" }
-                let key = ent_key("SCOPE.Schema", full, path.clone(), "")
+                let key = grafel.extract.common.ent_key("SCOPE.Schema", full, path.clone(), "")
                 if fields.contains(key) { continue }
                 fields.insert(key, true)
                 let owner = if is_mod { file } else { p.typ[t] }

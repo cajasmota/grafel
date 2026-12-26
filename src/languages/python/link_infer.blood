@@ -207,13 +207,6 @@ fn declared(mut r: R, t: u32, f: u64) -> grafel.types.Typ fails { grafel.wire.Co
 
 // ---- expressions ----
 
-fn memo_key(e: [u8], pos: u32) -> Vec<u8> {
-    let k = std.bytes.Bytes.with_capacity(e.len() + 4)
-    k.push_u32_le(pos)
-    k.push_bytes(e)
-    k.into_vec()
-}
-
 fn remember(mut r: R, slot: u64, key: Vec<u8>, t: grafel.types.Typ) {
     if !r.slots[slot].memo.modify(key, { v => v = t.clone() }) { r.slots[slot].memo.insert(key.clone(), t.clone()) }
 }
@@ -221,7 +214,7 @@ fn remember(mut r: R, slot: u64, key: Vec<u8>, t: grafel.types.Typ) {
 /// The type of an expression written at byte `pos` of the current file. A cycle sees "unknown".
 fn infer(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || r.depth > 60 { return grafel.types.unknown() }
-    let key = memo_key(e, pos)
+    let key = grafel.extract.common.memo_key(e, pos)
     // The body stays pinned while it is the current one, so the slot is the same afterwards.
     let slot = r.cur.to_u64()
     if r.slots[slot].memo.get_cloned(key) is .Some(t) { return t }

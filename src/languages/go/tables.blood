@@ -58,27 +58,6 @@ fn name_in(xs: [str], name: str) -> bool {
     false
 }
 
-fn snake_name(s: str) -> str {
-    let o = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'A' && c <= 'Z' {
-            if i > 0 {
-                let p = s.byte(i - 1)
-                let n = if i + 1 < s.len() { s.byte(i + 1) } else { 0 }
-                let lower = p >= 'a' && p <= 'z'
-                let digit = p >= '0' && p <= '9'
-                let rest = p >= 'A' && p <= 'Z' && n >= 'a' && n <= 'z'
-                if lower || digit || rest { o.push_byte('_') }
-            }
-            o.push_byte((c.to_u32() + 32).to_u8())
-        } else {
-            o.push_byte(c)
-        }
-    }
-    o.into_str_lossy()
-}
-
 fn ends_with(s: str, tail: str) -> bool {
     if tail.len() > s.len() { return false }
     let off = s.len() - tail.len()
@@ -155,7 +134,7 @@ fn plural_name(s: str) -> str {
 }
 
 fn table_of_name(simple: str, fmt: str) -> str {
-    let snake = snake_name(simple.clone())
+    let snake = grafel.extract.common.snake_name(simple.clone())
     fmt.replace("{model}", grafel.syntax.ascii_lower(simple.clone())).replace("{snake}", snake.clone()).replace("{plural}", plural_name(snake))
 }
 

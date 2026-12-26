@@ -246,34 +246,12 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule]) -> Meta fails { grafel.wire
                 }
             } else if meta.fallback_rule != "" {
                 let simple = get(r.texts, r.types[t.to_u64()].simple)
-                let name = if meta.fallback_mode == "snake" { snake_name(simple) } else { simple }
+                let name = if meta.fallback_mode == "snake" { grafel.extract.common.snake_name(simple) } else { simple }
                 meta.tables.insert(t, TableRef { name: "table:$name", rule: meta.fallback_rule.clone(), line })
             }
         }
     }
     meta
-}
-
-/// Spring's camel-case to table-name rule.
-fn snake_name(s: str) -> str {
-    let o = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'A' && c <= 'Z' {
-            if i > 0 {
-                let p = s.byte(i - 1)
-                let n = if i + 1 < s.len() { s.byte(i + 1) } else { 0 }
-                let lower = p >= 'a' && p <= 'z'
-                let digit = p >= '0' && p <= '9'
-                let rest = p >= 'A' && p <= 'Z' && n >= 'a' && n <= 'z'
-                if lower || digit || rest { o.push_byte('_') }
-            }
-            o.push_byte((c.to_u32() + 32).to_u8())
-        } else {
-            o.push_byte(c)
-        }
-    }
-    o.into_str_lossy()
 }
 
 priv fn repo_is_write(name: str, hit: Option<Found>, meta: Meta) -> bool {
@@ -776,7 +754,7 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     let ready = grafel.emit.Note { name: note.name.clone(), args: note.args.clone(), s: note.s, e: note.e, line: note.line }
     if self_name != "" {
         ready.args.push(("$$self", grafel.wire.op(83, [std.bytes.of_str(self_name.clone())])))
-        ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(snake_name(self_name.clone()))])))
+        ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(self_name.clone()))])))
     }
     let class_names = super_names(r, t)
     let class_name = get(r.texts, r.types[i].simple)

@@ -114,17 +114,8 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     }
     let loops: Vec<u32> = [p.kind_id("for_statement")?, p.kind_id("enhanced_for_statement")?,
         p.kind_id("while_statement")?, p.kind_id("do_statement")?]
-    add_loops(loops, t, mut out)
+    grafel.extract.common.add_loops(loops, t, mut out)
     out
-}
-
-/// The spans of the language's loop syntax, so the follower tells a loop from a block by its grammar.
-priv fn add_loops(loops: Vec<u32>, t: bloody.treesitter.Tree, mut out: Vec<grafel.wire.Row>) {
-    for n in 0..t.count() {
-        if loops.contains(t.kind(n)) {
-            out.push(grafel.wire.Row { k: 'B', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: [], b: [], c: [] })
-        }
-    }
 }
 
 priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoSuchName } {
@@ -184,48 +175,41 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
 
 priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.NoSuchName } {
     Caps {
-        c_package: cap_id(p, "package")?,
-        c_import: cap_id(p, "import")?,
-        c_type_name: cap_id(p, "type.name")?,
-        c_type_class: cap_id(p, "type.class")?,
-        c_type_interface: cap_id(p, "type.interface")?,
-        c_type_enum: cap_id(p, "type.enum")?,
-        c_type_record: cap_id(p, "type.record")?,
-        c_type_annotation: cap_id(p, "type.annotation")?,
-        c_type_anonymous: cap_id(p, "type.anonymous")?,
-        c_extends: cap_id(p, "extends")?,
-        c_implements: cap_id(p, "implements")?,
-        c_typaram: cap_id(p, "typaram")?,
-        c_method: cap_id(p, "method")?,
-        c_constructor: cap_id(p, "constructor")?,
-        c_params: cap_id(p, "params")?,
-        c_returns: cap_id(p, "returns")?,
-        c_method_name: cap_id(p, "method.name")?,
-        c_field: cap_id(p, "field")?,
-        c_field_enum: cap_id(p, "field.enum")?,
-        c_var_type: cap_id(p, "var.type")?,
-        c_var_name: cap_id(p, "var.name")?,
-        c_var_init: cap_id(p, "var.init")?,
-        c_var_each: cap_id(p, "var.each")?,
-        c_local: cap_id(p, "local")?,
-        c_local_array: cap_id(p, "local.array")?,
-        c_lambda: cap_id(p, "lambda")?,
-        c_lambda_param: cap_id(p, "lambda.param")?,
-        c_call: cap_id(p, "call")?,
-        c_call_name: cap_id(p, "call.name")?,
-        c_ref: cap_id(p, "ref")?,
-        c_new: cap_id(p, "new")?,
-        c_new_type: cap_id(p, "new.type")?,
-        c_annotation: cap_id(p, "annotation")?,
-        c_annotation_name: cap_id(p, "annotation.name")?,
+        c_package: grafel.extract.common.cap_id(p, "package")?,
+        c_import: grafel.extract.common.cap_id(p, "import")?,
+        c_type_name: grafel.extract.common.cap_id(p, "type.name")?,
+        c_type_class: grafel.extract.common.cap_id(p, "type.class")?,
+        c_type_interface: grafel.extract.common.cap_id(p, "type.interface")?,
+        c_type_enum: grafel.extract.common.cap_id(p, "type.enum")?,
+        c_type_record: grafel.extract.common.cap_id(p, "type.record")?,
+        c_type_annotation: grafel.extract.common.cap_id(p, "type.annotation")?,
+        c_type_anonymous: grafel.extract.common.cap_id(p, "type.anonymous")?,
+        c_extends: grafel.extract.common.cap_id(p, "extends")?,
+        c_implements: grafel.extract.common.cap_id(p, "implements")?,
+        c_typaram: grafel.extract.common.cap_id(p, "typaram")?,
+        c_method: grafel.extract.common.cap_id(p, "method")?,
+        c_constructor: grafel.extract.common.cap_id(p, "constructor")?,
+        c_params: grafel.extract.common.cap_id(p, "params")?,
+        c_returns: grafel.extract.common.cap_id(p, "returns")?,
+        c_method_name: grafel.extract.common.cap_id(p, "method.name")?,
+        c_field: grafel.extract.common.cap_id(p, "field")?,
+        c_field_enum: grafel.extract.common.cap_id(p, "field.enum")?,
+        c_var_type: grafel.extract.common.cap_id(p, "var.type")?,
+        c_var_name: grafel.extract.common.cap_id(p, "var.name")?,
+        c_var_init: grafel.extract.common.cap_id(p, "var.init")?,
+        c_var_each: grafel.extract.common.cap_id(p, "var.each")?,
+        c_local: grafel.extract.common.cap_id(p, "local")?,
+        c_local_array: grafel.extract.common.cap_id(p, "local.array")?,
+        c_lambda: grafel.extract.common.cap_id(p, "lambda")?,
+        c_lambda_param: grafel.extract.common.cap_id(p, "lambda.param")?,
+        c_call: grafel.extract.common.cap_id(p, "call")?,
+        c_call_name: grafel.extract.common.cap_id(p, "call.name")?,
+        c_ref: grafel.extract.common.cap_id(p, "ref")?,
+        c_new: grafel.extract.common.cap_id(p, "new")?,
+        c_new_type: grafel.extract.common.cap_id(p, "new.type")?,
+        c_annotation: grafel.extract.common.cap_id(p, "annotation")?,
+        c_annotation_name: grafel.extract.common.cap_id(p, "annotation.name")?,
     }
-}
-
-priv fn cap_id(p: bloody.treesitter.Parser, name: str) -> u32 fails { bloody.treesitter.NoSuchName } {
-    for i in 0..p.captures.len() {
-        if p.captures[i] == name { return i.to_u32() }
-    }
-    fail bloody.treesitter.NoSuchName { name: name.clone() }
 }
 
 /// Emits the rows of one capture `kk` of one match. `n` is its node. Mirrors the Go switch on k.
@@ -234,7 +218,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         out.push(mk('P', t, n, t.text(n, src), b"", b""))
     } else if kk == caps.c_import {
         let f = fields(drop_semi(trim_ws(t.text(n, src))))
-        let is_static = f.len() > 2 && bytes_eq(f[1], b"static")
+        let is_static = f.len() > 2 && grafel.extract.common.bytes_eq(f[1], b"static")
         let from: u64 = if is_static { 2 } else { 1 }
         let joined = std.bytes.Bytes.new()
         for j in from..f.len() { joined.push_bytes(f[j]) }
@@ -275,15 +259,15 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
                 for j in named_all(t, q) {
                     let y = t.kind(j)
                     if y != ids.modifiers && y != ids.variable_declarator {
-                        types.push(concat(type_of(t, src, j), b"..."))
+                        types.push(grafel.extract.common.concat(type_of(t, src, j), b"..."))
                     }
                 }
             }
         }
-        out.push(mk('M', t, n, tx(t, src, slot, caps.c_method_name), type_of(t, src, nd(slot, caps.c_returns)), join_semi(types)))
+        out.push(mk('M', t, n, tx(t, src, slot, caps.c_method_name), type_of(t, src, nd(slot, caps.c_returns)), grafel.extract.common.join_semi(types)))
     } else if kk == caps.c_field {
         let vi = nd(slot, caps.c_var_init)
-        let init: Vec<u8> = if vi != bloody.treesitter.NONE && ends_with(tx(t, src, slot, caps.c_var_type), b"String") {
+        let init: Vec<u8> = if vi != bloody.treesitter.NONE && grafel.extract.common.ends_with(tx(t, src, slot, caps.c_var_type), b"String") {
             expr(ids, t, src, vi, 0)
         } else {
             []
@@ -295,7 +279,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         let each = nd(slot, caps.c_var_each)
         let k: u8 = if each != bloody.treesitter.NONE { 'W' } else { 'V' }
         let ty = type_of(t, src, nd(slot, caps.c_var_type))
-        let init: Vec<u8> = if bytes_eq(ty, b"var") {
+        let init: Vec<u8> = if grafel.extract.common.bytes_eq(ty, b"var") {
             if each != bloody.treesitter.NONE {
                 expr(ids, t, src, each, 0)
             } else if nd(slot, caps.c_var_init) != bloody.treesitter.NONE {
@@ -306,7 +290,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         } else {
             []
         }
-        let full: Vec<u8> = if nd(slot, caps.c_local_array) != bloody.treesitter.NONE { concat(ty, b"[]") } else { ty }
+        let full: Vec<u8> = if nd(slot, caps.c_local_array) != bloody.treesitter.NONE { grafel.extract.common.concat(ty, b"[]") } else { ty }
         let vn = nd(slot, caps.c_var_name)
         out.push(grafel.wire.Row {
             k,
@@ -375,7 +359,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
                     }
                 }
             }
-            out.push(mk('A', t, t.parent(md), short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
+            out.push(mk('A', t, t.parent(md), grafel.extract.common.short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
         }
     }
 }
@@ -418,7 +402,7 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     if k == ids.array_access {
         return grafel.wire.op(97, [expr(ids, t, src, t.child(n, ids.f_array), d + 1)])
     }
-    if k == ids.binary && bytes_eq(t.text(t.child(n, ids.f_operator), src), b"+") {
+    if k == ids.binary && grafel.extract.common.bytes_eq(t.text(t.child(n, ids.f_operator), src), b"+") {
         let left = expr(ids, t, src, t.child(n, ids.f_left), d + 1)
         let right = expr(ids, t, src, t.child(n, ids.f_right), d + 1)
         return grafel.wire.op(43, [left, right])
@@ -445,7 +429,7 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     if k == ids.decimal_int || k == ids.hex_int {
         let txt = t.text(n, src)
         // Go upper-cases the text first, so a lower-case l counts too.
-        let is_long = ends_with(txt, b"L") || ends_with(txt, b"l")
+        let is_long = grafel.extract.common.ends_with(txt, b"L") || grafel.extract.common.ends_with(txt, b"l")
         let ty: Vec<u8> = if is_long { b"long".to_vec() } else { b"int".to_vec() }
         let raw: Vec<u8> = if is_long { txt.view_of()[0..txt.len() - 1].to_vec() } else { txt.clone() }
         return grafel.wire.op(107, [ty, raw])
@@ -456,8 +440,8 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     }
     if k == ids.class_literal {
         let txt = trim_ws(t.text(n, src))
-        let core: Vec<u8> = if txt.len() > 6 && bytes_eq(txt[txt.len() - 6..txt.len()], b".class") { txt.view_of()[0..txt.len() - 6].to_vec() } else { txt.clone() }
-        return grafel.wire.op(107, [b"Class".to_vec(), short_name(core)])
+        let core: Vec<u8> = if txt.len() > 6 && grafel.extract.common.bytes_eq(txt[txt.len() - 6..txt.len()], b".class") { txt.view_of()[0..txt.len() - 6].to_vec() } else { txt.clone() }
+        return grafel.wire.op(107, [b"Class".to_vec(), grafel.extract.common.short_name(core)])
     }
     b"?"
 }
@@ -492,7 +476,7 @@ priv fn type_text(s: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     for f in fields(s) {
         if f[0] != 64 {
-            if bytes_eq(f, b"extends") || bytes_eq(f, b"super") {
+            if grafel.extract.common.bytes_eq(f, b"extends") || grafel.extract.common.bytes_eq(f, b"super") {
                 out.push_byte(32)
                 out.push_bytes(f)
                 out.push_byte(32)
@@ -516,7 +500,7 @@ priv fn cut_extends(s: [u8]) -> (Vec<u8>, Vec<u8>) {
     let needle = b" extends "
     let i: u64 = 0
     while i + 9 <= s.len() {
-        if bytes_eq(s[i..i + 9], needle) {
+        if grafel.extract.common.bytes_eq(s[i..i + 9], needle) {
             return (trim_ws(s[0..i]), trim_ws(s[i + 9..]))
         }
         i += 1
@@ -563,45 +547,6 @@ priv fn trim_quotes(s: [u8]) -> Vec<u8> {
     while start < end && s[start] == 34 { start += 1 }
     while end > start && s[end - 1] == 34 { end -= 1 }
     s[start..end].to_vec()
-}
-
-/// Go's `name[strings.LastIndex(name, ".")+1:]`.
-priv fn short_name(nm: [u8]) -> Vec<u8> {
-    let cut: u64 = 0
-    for j in 0..nm.len() {
-        if nm[j] == 46 { cut = j + 1 }
-    }
-    nm[cut..].to_vec()
-}
-
-priv fn bytes_eq(x: [u8], y: [u8]) -> bool {
-    if x.len() != y.len() { return false }
-    for i in 0..x.len() {
-        if x[i] != y[i] { return false }
-    }
-    true
-}
-
-priv fn ends_with(s: [u8], suffix: [u8]) -> bool {
-    if suffix.len() > s.len() { return false }
-    bytes_eq(s[s.len() - suffix.len()..], suffix)
-}
-
-priv fn concat(x: [u8], y: [u8]) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    out.push_bytes(x)
-    out.push_bytes(y)
-    out.into_vec()
-}
-
-/// Go's strings.Join(xs, ";").
-priv fn join_semi(xs: [Vec<u8>]) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    for i in 0..xs.len() {
-        if i > 0 { out.push_byte(59) }
-        out.push_bytes(xs[i])
-    }
-    out.into_vec()
 }
 
 /// Decimal text of a number, as fmt.Sprint writes it.

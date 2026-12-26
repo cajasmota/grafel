@@ -202,7 +202,7 @@ fn scan_ef_overrides(r: R, cfg: grafel.linkrules.ModelTable, dir: str) -> Map<u3
     let at: u64 = 0
     let fi: u32 = 0
     loop {
-        if !read_frame(fd, mut at, mut buf)? { break }
+        if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
         let _path = frame_rows(buf.view_of(), mut rows, mut spare)?
         rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
         let w = empty_w()

@@ -280,11 +280,6 @@ priv fn link_node(mut f: grafel.lean.Facts, from: u32, to: u32, kind: u8, bound:
     grafel.lean.Facts.link(mut f, from, kind, bound, to.to_u64() * 2, line)
 }
 
-priv fn link_outside(mut f: grafel.lean.Facts, from: u32, kind: u8, bound: u8, line: u32, text: str) {
-    let s = grafel.lean.Facts.str(mut f, text)
-    grafel.lean.Facts.link(mut f, from, kind, bound, s.to_u64() * 2 + 1, line)
-}
-
 priv fn owner_node(r: R, plan: Plan, fi: u32, pos: u32) -> u32 {
     let (t, m) = method_at(r, fi, pos)
     if t == NONE { return plan.file_node[fi.to_u64()] }
@@ -358,16 +353,16 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
     } else if c.libs.len() > 0 {
         let l = c.libs[0].l.clone()
         if l != "" {
-            link_outside(mut f, from, 1, 4, x.l, "ext:$l.$name")
+            grafel.extract.common.link_outside(mut f, from, 1, 4, x.l, "ext:$l.$name")
         } else if c.libs[0].v != "" {
             let b = c.libs[0].v.clone()
-            link_outside(mut f, from, 1, 4, x.l, "ext:$b.$name")
+            grafel.extract.common.link_outside(mut f, from, 1, 4, x.l, "ext:$b.$name")
         } else {
-            link_outside(mut f, from, 1, 4, x.l, "ext:$name")
+            grafel.extract.common.link_outside(mut f, from, 1, 4, x.l, "ext:$name")
         }
     } else {
         if grafel.lean.Unknowns.take(mut unk, from, name.clone()) {
-            link_outside(mut f, from, 1, 5, x.l, "?$name")
+            grafel.extract.common.link_outside(mut f, from, 1, 5, x.l, "?$name")
         }
     }
     emit_method_groups(r, mut w, plan, fi, x, ce, p, from, mut f)?
@@ -426,7 +421,7 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule],
     let fi: u32 = 0
     let w = empty_w()
     loop {
-        if !read_frame(fd, mut at, mut buf)? { break }
+        if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
         let path = frame_rows(buf.view_of(), mut rows, mut spare)?
         let _ = path
         rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
