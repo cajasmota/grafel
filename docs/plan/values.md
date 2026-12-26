@@ -1,0 +1,41 @@
+# Values and wrappers: who needs what, who offers it (milestone 2)
+
+One mechanism for all technologies. It answers "which function asks for `GET /buildings`", "who sends to this queue", "who offers this address", also when the library is called through functions of the project, whatever they are called.
+
+## The idea
+A table names the library calls (`axios(x)`, `sqs.send(...)`, `app.get(path, handler)`) and where the address stands in their arguments. The address is an expression. It is followed to a value; what stays open is a **parameter of the function around the call**. Then this function is a call of the same kind itself (a **made row**), and the same step is done with its callers. When nothing is open any more, the fact belongs to that function.
+
+The complete behaviour is in `tools/reference/values/` (Python, tested on real frontends: 599 of 602 known calls found, 4 too many, no wrapper named). **The port has to print what `run.py` prints.** Why it is built this way: the notes at the end.
+
+## Modules: `src/systems/values/`, namespace `grafel.values`
+| File | Holds | Reference |
+|---|---|---|
+| `value.blood` | values as numbers in one arena, and what is done with them | `engine.py` up to `is_test` |
+| `tree.blood` | a file's tree from its `Z` row | `trees.py` |
+| `model.blood` | functions, classes, names of one file | `model.py` |
+| `files.blood` | files, imports, exports, which file an import means, callers from graph.db | `index.py` |
+| `eval.blood` | the value of an expression | `Engine.ev` to `Engine.default` |
+| `call.blood` | the value of a call, arguments, parameters bound to them | `Engine.args`, `evcall`, `callee`, `binder` |
+| `library.blood` | library calls, from `rules/needs/*.json` | `tables.py`, `Engine.library` and what it calls |
+| `wrappers.blood` | made rows, callers, the work list | `Engine.emit` to the end |
+| `run.blood` | the stage: which files start it, what it writes | `run.py` |
+
+`src/systems/calls` (the same for AWS alone, without wrappers) is replaced by it at the end of the milestone and removed.
+
+## Values
+A value is a number. Equal values have the same number, so comparing is comparing two numbers, and nothing is copied. Kinds: text; joined parts; one of several; a parameter's place (function, position, path of fields); a field of the object; a default (`a ?? b`); a choice with its condition (`c ? a : b`); an object with its keys and spreads; an instance of a class or a library object; a function; a module; a setting (its key); unknown, with the reason. Limits: 8 alternatives, 40 parts, 30 steps deep.
+
+## In the graph
+- An **offer** is what exists today: an endpoint node (kind 7, `http:GET:/users/{id}`) with IMPLEMENTS from its handler.
+- A **need** is a link REQUESTS from the function to the endpoint. Addresses are compared in one form: each variable part is `{}`, no query, no slash at the end, verb equal or ANY. A fixed route wins over one with a variable at that place.
+- Several offers of one address (two services): a link to each, marked `one of N`. No offer: an endpoint node without a handler, so that the question "what does this need that nobody offers" has an answer.
+- An address that is only a variable gives nothing in the graph. It is counted, with the reason.
+
+## Learned with the prototype
+1. A function is a wrapper only when its own text says nothing about the address, or every caller gives text. `getOrder(id)` with `/orders/${id}` is the user of the address.
+2. A choice stays together: `isNew ? post("/a") : put("/a/1")` is two facts, not four.
+3. An unknown key into a known object (`VERBS[x]`) is one of its values.
+4. Callers come from the graph and from the imports.
+5. A method with the name of a library's operation needs the type of its receiver.
+6. Test code is no caller.
+7. A start of the address from the environment is a setting, kept beside the address and not part of it.
