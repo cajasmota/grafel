@@ -7,6 +7,7 @@ You build one task. The task text is complete: do what it says and nothing else.
 - Run the proof command before you finish. Report its real output, also when it fails. Never make it pass by weakening it.
 - If the task is unclear or its example contradicts itself, stop and say so. Do not guess.
 - Do not commit, push, install anything or start anything in the background. No network.
+- Something else should be done, or a mistake outside of your task? Note it with the tool `propose` of `backlog`, with your task's key, and go on with your own task.
 - Stop at the time limit and say what is missing.
 
 ## Code

@@ -8,6 +8,7 @@ import json, os, re, sys, time
 a = sys.argv; open(os.environ["HOME"] + "/calls", "a").write(" ".join(a[1:11]) + "\n")
 if a[1] == "session": sys.exit()
 t = a[-1]; new = "fork-%d" % time.time_ns() if "--fork" in a else "shared-1"
+print(json.dumps({"type": "step_start", "sessionID": new}), flush=True)
 if "Tasks follow" not in t:
     wt = re.search(r"Work only in the folder (\S+)", t)[1]
     if "sleeps" in t: time.sleep(60)
@@ -20,7 +21,8 @@ print(json.dumps({"type": "text", "sessionID": new, "part": {"text": "done"}}))
 os.makedirs(T + "/.opencode/bin"); p = T + "/.opencode/bin/opencode"; open(p, "w").write(AGENT); os.chmod(p, 0o755)
 tree = T + "/tree"; os.makedirs(tree); g = lambda *a: subprocess.run(["git", "-C", tree, "-c", "user.name=t", "-c", "user.email=t", *a], check=True, capture_output=True, text=True).stdout
 g("init", "-q", "-b", "rewrite"); open(tree + "/a.txt", "w").write("one\n"); g("add", "-A"); g("commit", "-qm", "start")
-os.makedirs(T + "/dev"); json.dump({"tree": tree, "branch": "rewrite", "author": {"name": "t", "email": "t"}, "check": "test -f a.txt", "lanes": {"x": {"kind": "opencode", "model": "m", "host": None, "base": T + "/base", "side_by_side": 2, "minutes": 5}}}, open(T + "/dev/config.json", "w"))
+os.makedirs(T + "/dev"); lane = lambda n: {"kind": "opencode", "model": "m", "host": None, "base": T + "/base", "side_by_side": n, "minutes": 5}
+json.dump({"tree": tree, "branch": "rewrite", "author": {"name": "t", "email": "t"}, "check": "test -f a.txt", "lanes": {"x": lane(3), "y": lane(1)}}, open(T + "/dev/config.json", "w"))
 task = lambda key, title, **m: {"key": key, "parent": "E1", "title": title, "goal": "a.txt has a second line", "why": "test", "change": ["a.txt"], "leave": "the rest", "example": "one -> one, two", "edges": ["empty file -> stays"], "proof": "grep -q two a.txt", "test": "none, it is a test"} | m
 
 
@@ -45,13 +47,20 @@ g("reset", "-q", "--hard", "HEAD~1")
 for k, w in (("T2", "outside"), ("T3", "proof fails")):
     r = work.run(k, "x"); assert r[0] == "failed" and w in r[1], r; assert state(k)["state"] == "ready"; work.run(k, "x"); assert state(k)["state"] == "blocked"
 # the end of the time ends the agent and all it started
-work.add(task("T5", "sleeps", minutes=0.05)); work.ready(["T5"]); t = time.time(); r = work.run("T5", "x"); assert r[0] == "no answer" and time.time() - t < 20, r
+work.add(task("T5", "sleeps", minutes=0.05)); work.ready(["T5"]); t = time.time(); r = work.run("T5", "x"); assert r[0] == "failed" and "time is up" in r[1] and time.time() - t < 20, r
 assert subprocess.run(["pgrep", "-f", T + "/.opencode/bin/opencode"], capture_output=True).returncode, "the agent still runs"
-# two merged side by side by `go`, and what is left behind
-work.add([task("T6", "solves", proof="grep -q two a.txt"), task("T7", "solves", change=["a.txt"])]); work.ready(["T6", "T7"]); work.back("T5", "test"); work.go()
+# `go` gives work to two lanes, also when the other one has more room; and what is left behind
+work.add([task("T6", "solves", proof="grep -q two a.txt"), task("T7", "solves", lane="y")]); work.ready(["T6", "T7"]); work.back("T5", "test"); work.go()
 assert state("T6")["state"] == state("T7")["state"] == "review"; assert work.finish("T6") == "done"; assert "given back" in work.finish("T7"), "a second change of the same line does not fit"
 assert g("worktree", "list").count("\n") == 1 and "task/" not in g("branch", "-a") and g("status", "--porcelain") == ""
-calls = open(T + "/calls").read(); assert calls.count("--fork") == calls.count("session delete fork"), calls; assert sum(l.startswith("run") and "--fork" not in l for l in calls.splitlines()) == 1, "one shared session"
+calls = open(T + "/calls").read(); assert calls.count("--fork") == calls.count("session delete fork"), calls; assert sum(l.startswith("run") and "--fork" not in l for l in calls.splitlines()) == 2, "one shared session for each lane"
 o = subprocess.run([sys.executable, work.__file__, "mcp"], input="\n".join(json.dumps(x) for x in ({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "status"}})), capture_output=True, text=True).stdout.splitlines()
 assert len(json.loads(o[1])["result"]["tools"]) == 6 and "first: 2 idea" in o[2], o
+# what agents reach over HTTP: they may propose, and nothing that moves a task
+import urllib.request
+cf = work.config(); s = __import__("socket").socket(); s.bind(("127.0.0.1", 0)); cf["port"] = s.getsockname()[1]; s.close(); json.dump(cf, open(T + "/dev/config.json", "w"))
+post = lambda **q: json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{cf['port']}/", json.dumps({"jsonrpc": "2.0", "id": 1} | q).encode())))["result"]
+with work.reach([]):
+    assert {t["name"] for t in post(method="tools/list")["tools"]} == {"status", "list", "show", "propose"}
+    assert "P001" in str(post(method="tools/call", params={"name": "propose", "arguments": {"key": "T7", "title": "found", "why": "seen"}})) and state("P001")["state"] == "idea" and state("P001")["data"]["found_by"] == "T7"
 subprocess.run(["rm", "-rf", T]); print("all right")

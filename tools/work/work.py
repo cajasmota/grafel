@@ -11,9 +11,9 @@
   work measure FILE.json    [{"milestone","machine","repo","name","value","unit"}]
   work push                 export, look for private data, push the branch as the account in the settings
   work export               writes docs/plan/backlog/<epic>.md
-  work mcp                  the same for agents, over stdio
+  work mcp                  the same over stdio, for the coordinator. Agents reach a smaller one while `run` and `go` work.
 """
-import contextlib, datetime, hashlib, json, os, re, shlex, sqlite3, subprocess, sys, threading, time
+import contextlib, datetime, hashlib, http.server, json, os, re, shlex, sqlite3, subprocess, sys, threading, time
 
 HOME = os.environ.get("GRAFEL_DEV", os.path.expanduser("~/.grafel-dev"))
 SCHEMA = """
@@ -54,7 +54,7 @@ def db():
 
 def config():
     """~/.grafel-dev/config.json: {"tree": folder of the branch, "branch": name, "check": complete check, "private_check": script,
-    "author": {"name", "email"}, "account": the only GitHub account to push with,
+    "author": {"name", "email"}, "account": the only GitHub account to push with, "port": for the backlog of the agents,
     "lanes": {name: {"kind": "opencode"|"claude", "model", "host": ssh name or null, "base": folder there, "side_by_side", "minutes", "env"}}}"""
     with open(HOME + "/config.json", encoding="utf-8") as f: return json.load(f)
 
@@ -216,6 +216,7 @@ def ask(L, folder, text, minutes, session=None):
         cmd = f"opencode run --standalone --auto --format json -m {L['model']}" + (f" --session {session} --fork" if session else "") + ' "$(cat)" < /dev/stdin'
     else:
         cmd = f"claude -p --model {L['model']} --output-format stream-json --verbose --dangerously-skip-permissions --no-session-persistence --strict-mcp-config --setting-sources ''"
+        if config().get("port"): cmd += " --mcp-config " + shlex.quote(json.dumps({"mcpServers": {"backlog": {"type": "http", "url": f"http://127.0.0.1:{config()['port']}/"}}}))
     env = " ".join(f"{k}={shlex.quote(v)}" for k, v in L.get("env", {}).items())
     # The prompt goes through a file: opencode reads its standard input as well.
     name = "/tmp/work-prompt-" + hashlib.sha256((text + str(time.time())).encode()).hexdigest()[:12]
@@ -266,6 +267,7 @@ def run(key, lane):
         if not d.get("starts_green") and proof().returncode == 0: result = "bad ticket"; raise Refused("the proof passes before the change")
         text = prefix(cf, epic); s = warm(L, lane, epic, text); body = ticket(item, wt, minutes)
         p, session, steps, say = ask(L, wt, body if s else text + "\n\n" + body, minutes, s)
+        if p.returncode == 142 and session: raise Refused(f"time is up after {minutes} minutes and {len(steps)} steps")
         if not steps: result = "no answer"; raise Refused(f"the agent gave nothing (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-300:]}")
         changed = [l[3:].strip('"') for l in sh(host, "git status --porcelain -uall", wt, ok=True).stdout.splitlines()]
         outside = [f for f in changed if not allowed(f, d["change"])]
@@ -312,12 +314,12 @@ def go(most=10**9):
             room = [l for l, L in cf["lanes"].items() if busy[l] < L["side_by_side"] and silent[l] < 3]
             taken = {t.name for t in threads if t.is_alive()}
         F = [i for i in F if i["key"] not in taken]
-        if started < most and F and room:
-            l = max(room, key=lambda l: cf["lanes"][l]["side_by_side"] - busy[l]); own = [i for i in F if i["data"].get("lane") in (None, l)]
-            if own:
-                with lock: busy[l] += 1
-                t = threading.Thread(target=one, args=(own[0]["key"], l), name=own[0]["key"]); threads.append(t); t.start(); started += 1; continue
-        if not any(t.is_alive() for t in threads) and (started >= most or not F or not room or not [i for i in F if i["data"].get("lane") in (None, *room)]): return
+        # The lane with the most room first; a task that names a lane waits for that one only.
+        fit = next(((l, i["key"]) for l in sorted(room, key=lambda l: busy[l] - cf["lanes"][l]["side_by_side"]) for i in F if i["data"].get("lane") in (None, l)), None)
+        if started < most and fit:
+            with lock: busy[fit[0]] += 1
+            t = threading.Thread(target=one, args=(fit[1], fit[0]), name=fit[1]); threads.append(t); t.start(); started += 1; continue
+        if not any(t.is_alive() for t in threads) and (started >= most or not fit): return
         time.sleep(1)
 
 
@@ -411,18 +413,58 @@ TOOLS = {"status": ("State of all milestones, tasks in work, tokens for each lan
          "finish": ("Merges a task in review after proof and complete check.", {"key": "string"}, lambda a: finish(a["key"]))}
 
 
+def propose(key, title, why):
+    """What an agent found beside its task. It becomes an idea under the same story; only the coordinator makes a task of it."""
+    with db() as c:
+        story = get(c, key)["parent"]; n = c.execute("select count(*) from item where key like 'P%'").fetchone()[0] + 1
+    add({"key": f"P{n:03}", "parent": story, "title": title[:120], "why": why[:2000], "found_by": key}); return f"noted as P{n:03}; go on with your own task"
+
+
+# Agents see the backlog and may add to it. Taking, proving and merging stay with the runner.
+WORKER = {n: TOOLS[n] for n in ("status", "list", "show")} | {
+    "propose": ("Notes something that should be done and is not part of your task. Do not do it yourself. key: your own task.", {"key": "string", "title": "string", "why": "string"}, lambda a: propose(a["key"], a["title"], a["why"]))}
+
+
+def answer(q, tools):
+    """The reply to one MCP message, or None when none is due."""
+    m, i = q.get("method"), q.get("id")
+    if i is None: return None
+    if m == "initialize": r = {"protocolVersion": q["params"].get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "backlog", "version": "1"}}
+    elif m == "tools/list": r = {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": {k: {"type": t} | ({"items": {}} if t == "array" else {}) for k, t in p.items()}, "required": [k for k in p if k != "state"]}} for n, (d, p, _) in tools.items()]}
+    elif m == "tools/call":
+        try: r = {"content": [{"type": "text", "text": str(tools[q["params"]["name"]][2](q["params"].get("arguments", {})))}]}
+        except Exception as e: r = {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}], "isError": True}
+    elif m == "ping": r = {}
+    else: return {"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": f"no {m}"}}
+    return {"jsonrpc": "2.0", "id": i, "result": r}
+
+
 def mcp():
     for l in sys.stdin:
-        q = json.loads(l); m, i = q.get("method"), q.get("id")
-        if i is None: continue
-        if m == "initialize": r = {"protocolVersion": q["params"].get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "work", "version": "1"}}
-        elif m == "tools/list": r = {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": {k: {"type": t} | ({"items": {}} if t == "array" else {}) for k, t in p.items()}, "required": [k for k in p if k != "state"]}} for n, (d, p, _) in TOOLS.items()]}
-        elif m == "tools/call":
-            try: r = {"content": [{"type": "text", "text": str(TOOLS[q["params"]["name"]][2](q["params"].get("arguments", {})))}]}
-            except Exception as e: r = {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}], "isError": True}
-        elif m == "ping": r = {}
-        else: print(json.dumps({"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": f"no {m}"}}), flush=True); continue
-        print(json.dumps({"jsonrpc": "2.0", "id": i, "result": r}, ensure_ascii=False), flush=True)
+        if (a := answer(json.loads(l), TOOLS)): print(json.dumps(a, ensure_ascii=False), flush=True)
+
+
+class Http(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        a = answer(json.loads(self.rfile.read(int(self.headers["Content-Length"]))), WORKER); b = json.dumps(a).encode() if a else b""
+        self.send_response(200 if a else 202); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self): self.send_error(405)
+    def log_message(self, *a): pass
+
+
+@contextlib.contextmanager
+def reach(lanes):
+    """The backlog for agents, here and through SSH on the other machines, as long as the runner lives. No port is open to the network."""
+    port = config().get("port")
+    if not port: yield; return
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Http); threading.Thread(target=server.serve_forever, daemon=True).start()
+    tunnels = [subprocess.Popen(["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-R", f"127.0.0.1:{port}:127.0.0.1:{port}", h]) for h in {L["host"] for L in lanes if L.get("host")}]
+    try:
+        for h in {L["host"] for L in lanes if L.get("host")}: sh(h, f"for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:{port}/ && exit 0; sleep 1; done; exit 1", ok=True)
+        yield
+    finally:
+        for t in tunnels: t.terminate(); t.wait()
+        server.shutdown(); server.server_close()
 
 
 def main(a):
@@ -433,8 +475,12 @@ def main(a):
         case ["list", *s]: print(listing(*s[:1]))
         case ["show", k]: print(show(k))
         case ["status"]: print(status())
-        case ["run", k, *l]: r = run(k, l[0] if l else next(iter(config()["lanes"]))); print(*r, sep="\n"); return r[0] != "review"
-        case ["go", *n]: go(*map(int, n[:1]))
+        case ["run", k, *l]: 
+            l = l[0] if l else next(iter(config()["lanes"]))
+            with reach([config()["lanes"][l]]): r = run(k, l)
+            print(*r, sep="\n"); return r[0] != "review"
+        case ["go", *n]:
+            with reach(config()["lanes"].values()): go(*map(int, n[:1]))
         case ["finish", k]: r = finish(k); print(r); return r != "done"
         case ["back", k, why]: print(back(k, why))
         case ["measure", p]: measure(load(p))
