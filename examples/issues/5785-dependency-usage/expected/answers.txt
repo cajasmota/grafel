@@ -1,0 +1,7 @@
+$ find lodash
+1 library named lodash
+lodash  used by 2 places
+$ callers lodash
+2 users of lodash
+a.ts  file  a.ts:1
+parse  function  a.ts:2

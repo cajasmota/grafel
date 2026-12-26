@@ -216,6 +216,59 @@ pub fn callers(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat }
     sorted(out)
 }
 
+/// The word a library's users show for their kind, as the graph dump names a node's kind.
+priv fn user_kind(kind: u8) -> str {
+    match kind {
+        0 => "", 1 => "folder", 2 => "file", 3 => "type", 4 => "function",
+        6 => "route", 7 => "endpoint", 8 => "topic", 9 => "table",
+        10 => "job", 11 => "machine", 12 => "schedule", 13 => "gateway",
+        _ => grafel.lean.kind_word(kind),
+    }
+}
+
+/// A node that uses a library, with the line of its first link to the library.
+priv fn user_ent(db: grafel.db.Db, mut m: Memo, id: i64, line: u32) -> Ent needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = row_of(db, mut m, id)?
+    let name = if r.kind == 2 { node_path(db, mut m, id, r.clone())? } else if r.kind == 3 || r.kind == 4 { shown(db, mut m, id)? } else { r.name.clone() }
+    let file = node_path(db, mut m, id, r.clone())?
+    Ent { field: false, id, kind: user_kind(r.kind), name, file, line, ord: r.ord }
+}
+
+/// Whether an outside name is a library called `want`: `ext:want`, or `ext:want.` or `ext:want/` followed by anything.
+priv fn library_present(db: grafel.db.Db, want: str) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let root = "ext:$want"
+    let dot = "ext:$want."
+    let slash = "ext:$want/"
+    let s = db.prepare("select 1 from outside where name = ?1 or substr(name, 1, length(?2)) = ?2 or substr(name, 1, length(?3)) = ?3 limit 1")?
+    defer s.finalize()?
+    s.bind_text(1, root)?
+    s.bind_text(2, dot)?
+    s.bind_text(3, slash)?
+    s.step()?
+}
+
+/// The places that link to a library called `want`. Each source node once, in the order of the answers.
+priv fn library_users(db: grafel.db.Db, want: str) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let root = "ext:$want"
+    let dot = "ext:$want."
+    let slash = "ext:$want/"
+    let s = db.prepare("select l.src, min(l.line) from link l join outside o on o.id = -l.dst where o.name = ?1 or substr(o.name, 1, length(?2)) = ?2 or substr(o.name, 1, length(?3)) = ?3 group by l.src")?
+    defer s.finalize()?
+    s.bind_text(1, root)?
+    s.bind_text(2, dot)?
+    s.bind_text(3, slash)?
+    let ids: Vec<i64> = []
+    let lines: Vec<u32> = []
+    while s.step()? {
+        ids.push(s.column_i64(0))
+        lines.push(s.column_i64(1).to_u32())
+    }
+    let out: Vec<Ent> = []
+    let m = memo_new()
+    for i in 0..ids.len() { out.push(user_ent(db, mut m, ids[i], lines[i])?) }
+    sorted(out)
+}
+
 /// The callees of a node: each node it has a CALLS link to, once.
 pub fn callees(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let s = db.prepare("select distinct dst from link where src = ?1 and kind = 1 and dst > 0")?
@@ -270,6 +323,22 @@ pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.
 
 priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.answers.Text needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let found = find(db, name)?
+    if found.len() == 0 && question != "callees" && library_present(db, name)? {
+        let users = library_users(db, name)?
+        if question == "find" {
+            let lines: Vec<str> = ["1 library named $name", "$name  used by ${users.len()} places"]
+            return grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
+        }
+        let total = users.len()
+        let shown_n = if total < n { total } else { n }
+        let head = if total > shown_n { "$total users of $name, showing $shown_n" } else { "$total users of $name" }
+        let lines: Vec<str> = [head]
+        for i in 0..shown_n {
+            let e = users[i].clone()
+            lines.push("${e.name}  ${e.kind}  ${e.file}:${e.line}")
+        }
+        return grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
+    }
     if found.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
     if question == "find" {
         let total = found.len()
