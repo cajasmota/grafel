@@ -228,6 +228,7 @@ fn needs_segs(p: str) -> Vec<str> {
 }
 /// The fixed parts they have in common, or None. A varying part of the need fits only a varying part of the offer,
 /// else /{}/{} would be every address of two parts. A fixed part of the need may match a varying one.
+/// A part that varies fits only a part that varies: `/{}/{}` would fit every address of two parts otherwise.
 fn needs_fit(need: [str], offer: [str]) -> Option<u32> {
     if need.len() != offer.len() { return .None }
     let same: u32 = 0
