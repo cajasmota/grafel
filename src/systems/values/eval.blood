@@ -6,9 +6,28 @@ pub struct Eval {
     pub vs: Values,
     pub busy: Map<(u32, u32, str), bool>,
     pub busy_ret: Map<(u32, u32), bool>,
+    pub gofields: Map<(str, str, str), u32>,
 }
 
-pub fn new_eval() -> Eval { Eval { vs: new(), busy: [], busy_ret: [] } }
+pub fn new_eval() -> Eval { Eval { vs: new(), busy: [], busy_ret: [], gofields: [] } }
+
+fn folder_of(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return path[0..i].clone() }
+    }
+    path.clone()
+}
+
+fn upper_ascii(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'a' && c <= 'z' { b.push_byte((c.to_u32() - 32).to_u8()) } else { b.push_byte(c) }
+    }
+    b.into_str_lossy()
+}
 
 fn node_kind_name(k: u8) -> str {
     match k {
@@ -110,6 +129,7 @@ fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> {
     else if t == "RestTemplate" { kind = "resttemplate"; need = "RestTemplate" }
     else if t == "WebClient" { kind = "webclient"; need = "WebClient" }
     else if t == "http.Client" || t == "Client:http" { kind = "gohttpclient"; need = "net/http" }
+    else if t == "Client" && m.lang == "go" { kind = "gohttpclient"; need = "net/http" }
     if need == "" { return .None }
     if imports_match(m, need) {
         let tag = ext(mut st.vs, kind)
@@ -261,7 +281,11 @@ pub fn ev_member(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, 
     }
     let v = ev(mut st, ix, models, tails, recv, fsi, fi, d + 1)
     let kv = val_kind(st.vs, v)
-    if kv == K_GORECV { return u(mut st.vs, "not yet") }
+    if kv == K_GORECV {
+        let folder = text_at(st.vs, val_a(st.vs, v))
+        let typ = text_at(st.vs, val_b(st.vs, v))
+        return go_field(mut st, ix, models, tails, folder, typ, name, d + 1)
+    }
     if kv == K_MOD {
         let target = val_a(st.vs, v)
         return export_val(mut st, ix, models, tails, target, name, d + 1)
@@ -309,6 +333,9 @@ pub fn ev_member(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, 
     }
     if kv == K_EXT {
         let extname = text_at(st.vs, val_a(st.vs, v))
+        if extname == "net/http" && name.starts_with("Method") {
+            return s(mut st.vs, upper_ascii(name[6..name.len()].clone()))
+        }
         if name == "GET" || name == "POST" || name == "PUT" || name == "PATCH" || name == "DELETE" || name == "HEAD" || name == "OPTIONS" {
             return s(mut st.vs, name)
         }
@@ -318,7 +345,7 @@ pub fn ev_member(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, 
     if kv == K_LIB {
         let root = text_at(st.vs, val_a(st.vs, v))
         if root == "gohttp" && name.starts_with("Method") {
-            return s(mut st.vs, name[6..name.len()].clone())
+            return s(mut st.vs, upper_ascii(name[6..name.len()].clone()))
         }
     }
     member(mut st.vs, v, name)
@@ -335,7 +362,21 @@ pub fn lookup(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str
     if name == "undefined" || name == "null" || name == "nil" || name == "None" {
         return undef(mut st.vs)
     }
-    if models[fsi.to_u64()].lang == "go" { return u(mut st.vs, "not yet") }
+    if models[fsi.to_u64()].lang == "go" {
+        let ai = fi
+        loop {
+            let recv = models[fsi.to_u64()].fns[ai.to_u64()].recv.clone()
+            if recv == name {
+                let node = models[fsi.to_u64()].fns[ai.to_u64()].node
+                let typ = tree_aux(models[fsi.to_u64()].tree, node)
+                let folder = folder_of(models[fsi.to_u64()].path.clone())
+                return gorecv(mut st.vs, folder, typ)
+            }
+            let par = models[fsi.to_u64()].fns[ai.to_u64()].parent
+            if par == NONE { break }
+            ai = par
+        }
+    }
     let key = (fsi, fi, name.clone())
     if st.busy.contains(key) || d > 30 { return u(mut st.vs, "circle") }
     st.busy.insert(key.clone(), true)
@@ -460,12 +501,53 @@ fn lookup_walk(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, st
             return field(mut st, ix, models, tails, fsi, fcls, name, fi, d + 1)
         }
     }
-    if models[fsi.to_u64()].lang == "go" { return u(mut st.vs, "not yet") }
+    if models[fsi.to_u64()].lang == "go" {
+        match gopkg(mut st, ix, models, tails, fsi, name.clone(), d) {
+            .Some(v) => return v,
+            .None => {}
+        }
+    }
     if models[fsi.to_u64()].lang == "typescript" && (name == "fetch" || name == "window" || name == "globalThis") {
         if name == "fetch" { return lib(mut st.vs, "fetch", []) }
         return ext(mut st.vs, "window")
     }
     u(mut st.vs, "global")
+}
+
+fn graph_node_named(ix: Index, models: [FileModel], fid: u32, name: str) -> bool {
+    let want = fid.to_i64()
+    for si in 0..ix.files.len() {
+        match ix.files[si].node {
+            .Some(nd) => if nd == want {
+                let m = models[si]
+                for fi in 0..m.fns.len() {
+                    if m.fns[fi].name == name { return true }
+                }
+                for ci in 0..m.classes.len() {
+                    if m.classes[ci].name == name { return true }
+                }
+            },
+            .None => {}
+        }
+    }
+    false
+}
+
+/// A name of another file of the same Go folder, as Engine.gopkg.
+fn gopkg(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, name: str, d: u32) -> Option<u32> {
+    let folder = folder_of(models[fsi.to_u64()].path.clone())
+    let self_fid = models[fsi.to_u64()].fid
+    for si in 0..models.len() {
+        let s2 = si.to_u32()
+        if models[s2.to_u64()].lang != "go" || models[s2.to_u64()].fid == self_fid { continue }
+        if folder_of(models[s2.to_u64()].path.clone()) != folder { continue }
+        if !graph_node_named(ix, models, models[s2.to_u64()].fid, name.clone()) { continue }
+        if !models[s2.to_u64()].fns[0].locals.contains(name.clone()) { continue }
+        let v = lookup(mut st, ix, models, tails, name.clone(), s2, 0, d + 1)
+        return .Some(v)
+    }
+    .None
 }
 
 /// What an imported name of a module means, as Engine.imported.
@@ -476,7 +558,18 @@ pub fn imported(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, s
         return lib(mut st.vs, v, path.view_of())
     }
     let lang = models[fsi.to_u64()].lang.clone()
-    if lang == "java" { return u(mut st.vs, "not yet") }
+    if lang == "java" {
+        let cname = java_tail(mod.clone())
+        let target = mod.replace(".", "/")
+        for si in 0..ix.files.len() {
+            if ix.files[si].lang != "java" { continue }
+            let stem = java_stem(ix.files[si].path.clone())
+            if stem == target || stem.ends_with("/$target") {
+                return cls(mut st.vs, si.to_u32(), cname)
+            }
+        }
+        return ext(mut st.vs, mod)
+    }
     let fid: Option<u32> = fv_resolve(ix, fsi, mod.clone(), tails)
     if fid is .None && lang == "python" && imp != "*" {
         fid = fv_resolve(ix, fsi, "$mod.$imp", tails)
@@ -536,15 +629,42 @@ pub fn export_val(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str,
     u(mut st.vs, "export not found")
 }
 
+fn java_tail(path: str) -> str {
+    let at: u64 = 0
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '.' { at = i + 1; break }
+    }
+    path[at..path.len()].clone()
+}
+
+fn java_stem(path: str) -> str {
+    let slash: u64 = 0
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { slash = i + 1; break }
+    }
+    let dot: u64 = path.len()
+    let j = path.len()
+    while j > slash {
+        j -= 1
+        if path.byte(j) == '.' { dot = j; break }
+    }
+    path[0..dot].clone()
+}
+
 /// A field or method of a class, as Engine.field.
 pub fn field(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 {
     let cl = models[fsi.to_u64()].classes[ci.to_u64()]
-    if cl.types.contains(name) {
-        let ty = cl.types.get_cloned(name) ?? ""
-        if ty != "" {
-            if typed_val(mut st, models[fsi.to_u64()], ty) is .Some(tv) { return tv }
-        }
+    let ty_all = match cl.types.get_cloned(name.clone()) {
+        .Some(t) => t,
+        .None => "",
+    }
+    if ty_all != "" {
+        if typed_val(mut st, models[fsi.to_u64()], ty_all.clone()) is .Some(tv) { return tv }
     }
     let an = ".$name"
     if cl.annot.contains(an) {
@@ -619,6 +739,18 @@ pub fn field(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str)
                 let cname = cl.name.clone()
                 return this(mut st.vs, fsi, cname, [name.clone()])
             }
+        }
+    }
+    if models[fsi.to_u64()].lang == "java" && ty_all != "" {
+        if models[fsi.to_u64()].imports.contains(ty_all.clone()) {
+            let (mn, im) = models[fsi.to_u64()].imports.get_cloned(ty_all.clone()) ?? ("", "")
+            let v = imported(mut st, ix, models, tails, fsi, mn, im, d + 1)
+            if val_kind(st.vs, v) == K_CLS {
+                let f2 = val_a(st.vs, v)
+                let cn = text_at(st.vs, val_b(st.vs, v))
+                return obj_of(mut st.vs, f2, cn)
+            }
+            return v
         }
     }
     u(mut st.vs, "field")
@@ -736,6 +868,137 @@ pub fn instfield(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, 
         .None => {}
     }
     alt(mut st.vs, vals.view_of())
+}
+
+fn is_test_path(p: str) -> bool {
+    if p.ends_with("_test.go") { return true }
+    if p.contains(".test.") || p.contains(".spec.") { return true }
+    if p.contains("/test/") || p.contains("/tests/") || p.contains("/__tests__/") { return true }
+    if p.starts_with("test/") || p.starts_with("tests/") || p.starts_with("e2e/") { return true }
+    if p.contains("/e2e/") || p.contains("/src/test/") { return true }
+    false
+}
+
+fn go_type_tail(name: str) -> str {
+    let at: u64 = 0
+    let i = name.len()
+    while i > 0 {
+        i -= 1
+        if name.byte(i) == '.' { at = i + 1; break }
+    }
+    name[at..name.len()].clone()
+}
+
+/// A field of a Go struct: what the literals of the type give it, constructor parameters followed to the callers.
+fn go_field(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    folder: str, typ: str, name: str, d: u32) -> u32 {
+    let key = (folder.clone(), typ.clone(), name.clone())
+    if st.gofields.contains(key.clone()) { return st.gofields.get_cloned(key) ?? 0 }
+    st.gofields.insert(key.clone(), u(mut st.vs, "field, in a circle"))
+    let vals: Vec<u32> = []
+    for si in 0..models.len() {
+        let s2 = si.to_u32()
+        let m2 = models[s2.to_u64()]
+        if m2.lang != "go" || folder_of(m2.path.clone()) != folder { continue }
+        if is_test_path(m2.path.clone()) { continue }
+        if !ix.callnames[si].contains(typ.clone()) { continue }
+        go_walk(mut st, ix, models, tails, s2, 0, 0, typ.clone(), name.clone(), d, mut vals)
+    }
+    let r = if vals.len() > 0 { alt(mut st.vs, vals.view_of()) } else { u(mut st.vs, "a field nobody sets") }
+    st.gofields.insert(key, r)
+    r
+}
+
+fn go_walk(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    fsi2: u32, n: u32, fn_i: u32, typ: str, name: str, d: u32, mut vals: Vec<u32>) {
+    if n == NO_KID { return }
+    let tree = models[fsi2.to_u64()].tree
+    let k = tree_kind(tree, n)
+    let fn_here: u32 = if k == KIND_FUNCTION && tree.nodes[n.to_u64()].x < 0 {
+        (0 - tree.nodes[n.to_u64()].x.to_i64() - 1).to_u32()
+    } else { fn_i }
+    if k == KIND_OBJECT && go_type_tail(tree_name(tree, n)) == typ {
+        for c in tree_kids(tree, n) {
+            if c == NO_KID { continue }
+            if tree_kind(tree, c) == KIND_PAIR && tree_name(tree, c) == name {
+                let ck = tree_kids(tree, c)
+                if ck.len() > 0 && ck[0] != NO_KID {
+                    let v = ev(mut st, ix, models, tails, ck[0], fsi2, fn_here, d + 1)
+                    let ups = open_up(mut st, ix, models, tails, v, fsi2, fn_here, d, 0)
+                    for x in ups { vals.push(x) }
+                }
+            }
+        }
+    }
+    for c in tree_kids(tree, n) {
+        if c != NO_KID {
+            go_walk(mut st, ix, models, tails, fsi2, c, fn_here, typ.clone(), name.clone(), d, mut vals)
+        }
+    }
+}
+
+/// Calls that mean function `(gsi, gfi)`, as Engine.sites.
+fn call_sites(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> {
+    let out: Vec<(u32, u32, u32, u32)> = []
+    let gtest = is_test_path(models[gsi.to_u64()].path.clone())
+    for si in 0..models.len() {
+        let s2 = si.to_u32()
+        if !gtest && is_test_path(models[s2.to_u64()].path.clone()) { continue }
+        let nf = models[s2.to_u64()].fns.len()
+        for fi in 0..nf {
+            let nc = models[s2.to_u64()].fns[fi].calls.len()
+            for ci in 0..nc {
+                let n = models[s2.to_u64()].fns[fi].calls[ci]
+                if tree_kind(models[s2.to_u64()].tree, n) != KIND_CALL { continue }
+                let cv = callee(mut st, ix, models, tails, n, s2, fi.to_u32(), 0)
+                let ck = val_kind(st.vs, cv)
+                if ck == K_FN {
+                    let fp = fn_at(st.vs, val_a(st.vs, cv))
+                    if fp.0 == gsi && fp.1 == gfi {
+                        out.push((s2, fi.to_u32(), n, NO_KID))
+                    }
+                } else if ck == K_BOUND {
+                    let fp = fn_at(st.vs, val_a(st.vs, cv))
+                    if fp.0 == gsi && fp.1 == gfi {
+                        out.push((s2, fi.to_u32(), n, val_child(st.vs, cv, 0)))
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Replace the parameters of function `(fnsi, fnfi)` in `v` by what its callers pass, as Engine.open_up.
+fn open_up(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    v: u32, fnsi: u32, fnfi: u32, d: u32, depth: u32) -> Vec<u32> {
+    let ps = places(mut st.vs, v)
+    if ps.len() == 0 || depth >= 3 {
+        let one: Vec<u32> = [v]
+        return one
+    }
+    let sites = call_sites(mut st, ix, models, tails, fnsi, fnfi)
+    let out: Vec<u32> = []
+    let lim: u64 = if sites.len() < 8 { sites.len() } else { 8 }
+    for i in 0..lim {
+        let (fsi2, ffi2, n, inst) = sites[i]
+        if is_test_path(models[fsi2.to_u64()].path.clone()) { continue }
+        let (pos, kw) = args(mut st, ix, models, tails, n, fsi2, ffi2, d)
+        let bound = binder_apply(mut st, ix, models, tails, fnsi, fnfi, pos.view_of(), kw.view_of(), fsi2, ffi2, inst, v)
+        let sub = open_up(mut st, ix, models, tails, bound, fsi2, ffi2, d, depth + 1)
+        for x in sub { out.push(x) }
+    }
+    if out.len() > 8 {
+        let cut: Vec<u32> = []
+        for i in 0..8 { cut.push(out[i]) }
+        return cut
+    }
+    if out.len() == 0 {
+        let one: Vec<u32> = [v]
+        return one
+    }
+    out
 }
 
 fn quote_text(s: str) -> str {

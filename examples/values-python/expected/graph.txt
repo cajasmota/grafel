@@ -1,0 +1,14 @@
+Service.show -CALLS-> outside ?send  :13
+Service.show -CALLS-> outside ext:os.environ.get  :16
+Service.show -CALLS-> outside ext:str.format  :15
+field Service.base: -  :7
+field Service.root: -  :7
+field consts.py.BASE: -  :0
+file consts.py  -:0
+file service.py  -:0
+function Service.__init__  src/service.py:8
+function Service.show  src/service.py:12
+service.py -IMPORTS-> consts.py  :1
+service.py -IMPORTS-> outside ext:os  :1
+service.py -IMPORTS-> outside ext:requests  :1
+type Service  src/service.py:7

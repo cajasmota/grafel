@@ -1,0 +1,27 @@
+Client.SendBase -CALLS-> outside ?send  :18
+Empty.Read -CALLS-> outside ?send  :26
+Loop.Cycle -CALLS-> outside ?send  :36
+Loop.Cycle -CREATES-> Loop  :35
+NewClient -CREATES-> Client  :14
+Use -CALLS-> Client.SendBase  :48
+Use -CALLS-> NewClient  :41
+Use -CALLS-> outside ?send  :42
+Use -CALLS-> outside ext:fmt.Sprintf  :42
+Use -CALLS-> outside ext:os.Getenv  :43
+field Client.Base: string  :10
+field Empty.Missing: string  :22
+field Loop.A: string  :30
+field Loop.B: string  :31
+file constants.go  -:0  [example.com/values/src]
+file service.go  -:0  [example.com/values/src]
+function Client.SendBase  src/service.go:17
+function Empty.Read  src/service.go:25
+function Loop.Cycle  src/service.go:34
+function NewClient  src/service.go:13
+function Use  src/service.go:40
+service.go -IMPORTS-> outside ext:fmt  :1
+service.go -IMPORTS-> outside ext:net/http  :1
+service.go -IMPORTS-> outside ext:os  :1
+type Client  src/service.go:9
+type Empty  src/service.go:21
+type Loop  src/service.go:29

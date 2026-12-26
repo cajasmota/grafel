@@ -1,0 +1,34 @@
+OrderBuilder.builder -CREATES-> OrderBuilder  :8
+OrderBuilder.use -CALLS-> OrderBuilder.build  :26
+OrderBuilder.use -CALLS-> OrderBuilder.builder  :26
+OrderBuilder.use -CALLS-> OrderBuilder.name  :26
+OrderBuilder.use -CALLS-> OrderBuilder.path  :26
+OrderBuilder.use -CALLS-> OrderBuilder.send  :26
+Service.java -IMPORTS-> Constants  :1
+Service.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Value  :1
+Service.java -IMPORTS-> outside ext:org.springframework.web.client.RestTemplate  :1
+Service.load -CALLS-> Service.send  :19
+Service.load -CALLS-> outside ext:java.lang.String.format  :24
+Service.load -CREATES-> Service  :25
+field Constants.ROOT: String  :3
+field OrderBuilder.name: String  :3
+field OrderBuilder.path: String  :3
+field Service.base: String  :7
+field Service.constants: Constants  :7
+field Service.rest: RestTemplate  :7
+field Service.url: String  :7
+file Constants.java  -:0  [app]
+file OrderBuilder.java  -:0  [app]
+file Service.java  -:0  [app]
+function OrderBuilder.build  src/app/OrderBuilder.java:21
+function OrderBuilder.builder  src/app/OrderBuilder.java:7
+function OrderBuilder.name  src/app/OrderBuilder.java:11  [String]
+function OrderBuilder.path  src/app/OrderBuilder.java:16  [String]
+function OrderBuilder.send  src/app/OrderBuilder.java:29  [Object]
+function OrderBuilder.use  src/app/OrderBuilder.java:25
+function Service.Service  src/app/Service.java:14  [String]
+function Service.load  src/app/Service.java:18
+function Service.send  src/app/Service.java:29  [Object]
+type Constants  src/app/Constants.java:3
+type OrderBuilder  src/app/OrderBuilder.java:3
+type Service  src/app/Service.java:7
