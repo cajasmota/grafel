@@ -79,7 +79,9 @@ fn type_entity(r: R, t: u32) -> grafel.emit.Entity {
     }
     let fq = r.p.types[i].fq.clone()
     let kind = r.p.types[i].kind.clone()
-    grafel.emit.Entity { kind: "SCOPE.Component", name: r.p.types[i].name.clone(), file: path, qname: "$fq:$kind", sub: kind.clone(), line: r.p.types[i].l, end: r.p.types[i].el }
+    // The lean form has no namespace form; a namespace is a plain type.
+    let sub = if kind == "namespace" { "type" } else { kind }
+    grafel.emit.Entity { kind: "SCOPE.Component", name: r.p.types[i].name.clone(), file: path, qname: "$fq:$sub", sub: sub.clone(), line: r.p.types[i].l, end: r.p.types[i].el }
 }
 
 fn op_entity(r: R, t: u32, m: u32) -> grafel.emit.Entity {
