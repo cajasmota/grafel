@@ -647,19 +647,18 @@ priv fn library_digest(pack: str) -> [u8; 32] needs { std.sys.Fs } fails { std.s
     digest
 }
 
-/// The part of a file's key that the language decides: its name, the version of its facts and, for Blood, the name in
-/// package.blood. The index is for one such key; `grammar_key` adds the pack of each file.
+/// The part of a file's key that the language decides: its name and, for Blood, the name in package.blood.
+/// The index is for one such key; `grammar_key` adds the pack of each file.
 priv fn lang_key(l: grafel.syntax.Lang, pkg: [u8]) -> [u8; 32] {
     let all = std.bytes.Bytes.new()
     grafel.wire.put_str(mut all, std.bytes.of_str(grafel.syntax.lang_name(l)))
-    grafel.wire.put_uvarint(mut all, grafel.syntax.facts_version(l).to_u64())
     grafel.wire.put_uvarint(mut all, TEXT_FORMAT)
     if pkg.len() > 0 { grafel.wire.put_str(mut all, pkg) }
     std.crypto.sha256(all.view_of())
 }
 
 /// Identifies what a file's facts depend on besides its content: the grammar pack (manifest, query, hash of
-/// its library), the version of the extractor's facts and, for Blood, the name in package.blood.
+/// its library) and, for Blood, the name in package.blood.
 priv fn grammar_key(pack: str, l: grafel.syntax.Lang, pkg: [u8]) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = std.bytes.Bytes.new()
     grafel.wire.put_str(mut all, std.bytes.of_str(grafel.syntax.lang_name(l)))
@@ -667,7 +666,6 @@ priv fn grammar_key(pack: str, l: grafel.syntax.Lang, pkg: [u8]) -> [u8; 32] nee
         let part = std.sys.Fs.read("$pack/$name")?
         grafel.wire.put_str(mut all, part)
     }
-    grafel.wire.put_uvarint(mut all, grafel.syntax.facts_version(l).to_u64())
     let code = library_digest(pack)?
     grafel.wire.put_str(mut all, code)
     if pkg.len() > 0 { grafel.wire.put_str(mut all, pkg) }
@@ -1116,7 +1114,6 @@ priv fn kept_check(dir: str, who: [u8; 32]) -> Kept needs { std.sys.Fs } fails {
     let body = b[0..end]
     if std.crypto.sha256(body) != get_hash_of(b, end)? { return none_kept() }
     let at: u64 = 5
-    if grafel.wire.get_uvarint(body, mut at)? != RUN_FORMAT { return none_kept() }
     if get_hash_of(body, at)? != who { return none_kept() }
     at += 32
     let rec_root = get_hash_of(body, at)?
@@ -1318,22 +1315,14 @@ priv fn check(f: Fatal) fails { std.sys.IoError, grafel.syntax.NotInstalled, gra
 
 // ---- the run record: whether a folder's results still belong to these inputs (docs/formats.md) ----
 
-/// Layout of run.record. Raise it when the layout changes. 2: the time the stamps were taken, after the identity.
-/// 3: syntax.text is an output, so a folder made before it has no record that holds.
-/// 4: git's fingerprint of each source and the settings that decide checkout (`cfg`); a folder made before
-/// it has no record that holds.
-/// 5: the identity no longer names the root; the record names the place it was made in as two hashes, the root by its path
-/// and git's common folder. The run record of a folder made before it does not hold.
-priv const RUN_FORMAT: u64 = 6
 /// The record's file name in the output folder. It is written last, after every output it names.
 priv fn record_name() -> str { "run.record" }
 
 /// The grafel.index lock is held by another run of the same folder.
 pub struct Busy { dir: str }
 
-/// The inputs of one run: the root (as given), the output folder, the grammar pack, the folder of rule files (read
-/// from the working directory, as the resolver reads them), and the version of the resolver.
-pub struct Plan { root: str, dir: str, pack: str, lang: grafel.syntax.Lang, rules: str, resolve: u64, no_calls: bool = false, lean: bool = false }
+/// The inputs of one run: the root (as given), the output folder, the grammar pack, the language and the options.
+pub struct Plan { root: str, dir: str, pack: str, lang: grafel.syntax.Lang, no_calls: bool = false, lean: bool = false }
 
 // ---- the record of a complete index (docs/formats.md): the analysis and the search files of a graph ----
 
@@ -1858,42 +1847,16 @@ priv fn index_key(p: Plan) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoEr
     lang_key(p.lang, package_of(p)?)
 }
 
-/// Every rule file of a folder (`.json`, by name) and its content, or a marker when the folder is not there.
-priv fn rules_digest(folder: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
-    let all = std.bytes.Bytes.new()
-    let present = try { let _ = std.sys.Fs.list(folder)?; true } catch { std.sys.IoError { .. } => false }
-    if !present {
-        all.push_str("absent")
-        return std.crypto.sha256(all.view_of())
-    }
-    for e in std.sys.Fs.list(folder)? {
-        if e.name.ends_with(".json") {
-            grafel.wire.put_str(mut all, std.bytes.of_str(e.name))
-            all.push_bytes(digest_of("$folder/${e.name}")?)
-        }
-    }
-    std.crypto.sha256(all.view_of())
-}
-
 /// The identity of a run: everything the outputs depend on besides the sources and go.mod files. A change of any part
-/// (the root, the language, the grammar, the rules, a version of the program's stages) gives another identity.
+/// (the language, the grammar, the options) gives another identity. A change of the program or the rules clears the
+/// index folder by its `program` mark.
 priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
     let g = grammar_of(p)?
     let b = std.bytes.Bytes.new()
     grafel.wire.put_str(mut b, std.bytes.of_str(grafel.syntax.lang_name(p.lang)))
-    grafel.wire.put_uvarint(mut b, RUN_FORMAT)
     grafel.wire.put_uvarint(mut b, INDEX_FORMAT)
     grafel.wire.put_uvarint(mut b, grafel.syntax.EXTRACTOR.to_u64())
-    grafel.wire.put_uvarint(mut b, grafel.syntax.facts_version(p.lang).to_u64())
-    grafel.wire.put_uvarint(mut b, p.resolve)
-    grafel.wire.put_uvarint(mut b, grafel.build.BUILD_FORMAT)
     b.push_bytes(g)
-    b.push_bytes(rules_digest(p.rules)?)
-    // The SDK calls' and HTTP gates' tables decide whether the facts hold calls trees.
-    if p.lang != .Blood {
-        b.push_bytes(rules_digest("rules/calls")?)
-        b.push_bytes(rules_digest("rules/needs")?)
-    }
     // Facts written without calls trees are not those a run with the calls needs.
     if p.no_calls { grafel.wire.put_str(mut b, b"no calls") }
     if p.lean { grafel.wire.put_str(mut b, b"lean") }
@@ -2022,7 +1985,6 @@ priv fn read_record(p: Plan, mut seen: Seen) needs { std.sys.Fs, grafel.syntax.T
     if std.crypto.sha256(body) != get_hash_of(b, end)? { return }
     let key = identity(p)?
     let at: u64 = 5
-    if grafel.wire.get_uvarint(body, mut at)? != RUN_FORMAT { return }
     if get_hash_of(body, at)? != key { return }
     at += 32
     let rec_root = get_hash_of(body, at)?
@@ -2191,7 +2153,6 @@ priv fn take_over_of(from: str, to: str) -> bool needs { std.sys.Fs } fails { st
     let body = b[0..end]
     if std.crypto.sha256(body) != get_hash_of(b, end)? { return false }
     let at: u64 = 5
-    if grafel.wire.get_uvarint(body, mut at)? != RUN_FORMAT { return false }
     let out = std.bytes.Bytes.new()
     out.push_bytes(body[0..at])
     // identity, the two places, then the time: copied as they are.
@@ -2288,7 +2249,6 @@ priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool 
     let old = previous_any(std.path.join(p.dir, "syntax.index"), std.path.join(p.dir, "syntax.facts"), std.path.join(p.dir, "syntax.text"), g)
     let b = std.bytes.Bytes.new()
     b.push_str("GPRUN")
-    grafel.wire.put_uvarint(mut b, RUN_FORMAT)
     b.push_bytes(identity(p)?)
     b.push_bytes(root_hash(p.root.clone()))
     b.push_bytes(common_hash(p.root.clone()))
@@ -2393,9 +2353,6 @@ priv fn graph_names(langs: [str], lean: str = "", no_calls: bool = false) -> Vec
 /// `lean` is empty for the old form; else it says the lean form and what else went into its build.
 priv fn graph_head(langs: [str], no_calls: bool, lean: str = "") -> std.bytes.Bytes {
     let id = std.bytes.Bytes.new()
-    grafel.wire.put_uvarint(mut id, RUN_FORMAT)
-    grafel.wire.put_uvarint(mut id, grafel.build.BUILD_FORMAT)
-    grafel.wire.put_uvarint(mut id, grafel.build.CROSS_FORMAT)
     for l in langs { grafel.wire.put_str(mut id, std.bytes.of_str(l)) }
     if no_calls { grafel.wire.put_str(mut id, b"no calls") }
     if lean != "" { grafel.wire.put_str(mut id, std.bytes.of_str(lean)) }
@@ -2494,12 +2451,9 @@ pub fn graph_record(dir: str, langs: [str], before: [Snap], no_calls: bool = fal
 
 // ---- a unit of `cross`: what it read, and whether that still holds ----
 
-/// The record of one unit: which unit it is, under the formats of the run. Its inputs follow it in the record.
+/// The record of one unit: which unit it is. Its inputs follow it in the record.
 pub fn unit_head(unit: str) -> std.bytes.Bytes {
     let id = std.bytes.Bytes.new()
-    grafel.wire.put_uvarint(mut id, RUN_FORMAT)
-    grafel.wire.put_uvarint(mut id, grafel.build.BUILD_FORMAT)
-    grafel.wire.put_uvarint(mut id, grafel.build.CROSS_FORMAT)
     grafel.wire.put_str(mut id, std.bytes.of_str(unit))
     let b = std.bytes.Bytes.new()
     b.push_str("GPUNIT")

@@ -36,17 +36,13 @@ priv struct LinkState { ld: Out, inner: Out, out_deg: Vec<u32>, in_off: Vec<u32>
 /// What the link phase hands on to the numbers-only phase.
 priv struct LinkOut { out_deg: Vec<u32>, in_off: Vec<u32>, m: u64, total: u64, dups: u64, kinds: Vec<Vec<u8>> }
 
-/// Layout and meaning of the graph files and names.sfx. Raise it when either changes for the same links: a run record
-/// made before then is not trusted (docs/formats.md).
-pub const BUILD_FORMAT: u64 = 1
-
 /// Reads `dir/entities.facts` and `dir/links.facts`; writes the graph files of docs/formats.md.
 pub fn graph(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, Dangling } {
     let (s, _) = built(dir, [dir.clone()], false)?
     s
 }
 
-/// The version of the stage that links the languages (`cross`). Raise it when its output changes for the same input.
+/// The key of the kept result of a CDK app (src/systems/cdk/cache.blood), which `program` clears when it changes.
 pub const CROSS_FORMAT: u64 = 4
 
 /// The stamp beside a finished graph: what each of its twelve files was when `grafel index` built it.

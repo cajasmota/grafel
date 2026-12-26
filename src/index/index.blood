@@ -6,21 +6,6 @@ namespace grafel
 /// The names of the algorithm results, each in `<name>.txt`.
 priv fn lean_results() -> Vec<str> { ["communities", "flows", "cycles", "modules"] }
 
-/// The rule files a language's linking reads (the JSON rules and library.json of `rules/<lang>`), as a digest of each
-/// file's name and content. Languages that read none give "-".
-priv fn rules_digest(lang: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    if lang != "java" && lang != "typescript" && lang != "python" { return "-" }
-    let folder = "rules/$lang"
-    if !std.sys.Fs.exists(folder)? { return "none" }
-    let out = std.bytes.Bytes.new()
-    for e in std.sys.Fs.list(folder)? {
-        let d = grafel.facts.digest_of(std.path.join(folder, e.name))?
-        out.push_str("${e.name} ")
-        for b in d { out.push_hex(b.to_u64(), 2, .Lower) }
-        out.push_byte('\n')
-    }
-    out.into_str_lossy()
-}
 
 /// What the linking of one language reads besides its own run: syntax.facts and syntax.extra, and for Go the go.mod
 /// files of the repository (the same list the run record names) and src.path, which gives the repository.
@@ -103,7 +88,7 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
     let said = std.path.join(dir, "resolve.said")
     let outs: Vec<str> = [std.path.join(dir, "lean.facts"), said.clone()]
     // The names are part of the identity, so a go.mod that comes or goes gives another record, not a shifted one.
-    let unit = "resolve $lang $RESOLVE_FORMAT ${rules_digest(lang)?}"
+    let unit = "resolve $lang"
     for n in names.clone() { unit = "$unit\n$n" }
     let head = grafel.facts.unit_head(unit)
     let record = std.path.join(dir, "resolve.record")
@@ -205,8 +190,8 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
                 if l != "blood" { step(o, ["stage-lean-calls", root.clone(), dir.clone(), l.clone()].to_vec(), mut t)? }
             }
         }
-        step(o, ["stage-lean-docs", root.clone(), dir.clone()].to_vec(), mut t)?
         step(o, ["stage-lean-needs", root.clone(), dir.clone()].to_vec(), mut t)?
+        step(o, ["stage-lean-docs", root.clone(), dir.clone()].to_vec(), mut t)?
         let join: Vec<str> = ["stage-lean-join", dir.clone()]
         for l in langs { join.push(l.clone()) }
         step(o, move join, mut t)?
