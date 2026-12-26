@@ -1,0 +1,6 @@
+file App.TS  -:0
+file use.ts  -:0
+function app  App.TS:1
+function use  use.ts:2
+use -CALLS-> app  :2
+use.ts -IMPORTS-> App.TS  :1

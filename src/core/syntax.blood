@@ -84,13 +84,24 @@ pub fn lang_name(l: Lang) -> str { match l { .Java => "java", .TypeScript => "ty
 
 /// The grammar of a file of the TypeScript language, by its ending: `typescript` for .ts, `tsx` for .tsx and
 /// `javascript` for .js, .mjs, .cjs and .jsx. Its folder under the packs' root is that name. "" for any other file.
+/// ASCII capitals in the ending count as lower case.
 pub fn grammar_of(path: str) -> str {
-    if path.ends_with(".tsx") { return "tsx" }
-    if path.ends_with(".ts") { return "typescript" }
+    let p = ascii_lower(path)
+    if p.ends_with(".tsx") { return "tsx" }
+    if p.ends_with(".ts") { return "typescript" }
     for ending in [".js", ".mjs", ".cjs", ".jsx"] {
-        if path.ends_with(ending) { return "javascript" }
+        if p.ends_with(ending) { return "javascript" }
     }
     ""
+}
+
+/// `s` with its ASCII capitals in lower case. Every other byte stays as it is.
+pub fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for c in std.bytes.of_str(s) {
+        if c >= 'A' && c <= 'Z' { out.push_byte(c + 32) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
 }
 
 /// The number of a grammar in `GRAMMARS`, or NONE for a file that has none.

@@ -106,6 +106,12 @@ fn load_frame(mut r: R, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: 
         if rows[i].k == 'G' { add_tparam(mut r, file.types, rows[i]) }
     }
     r.p.by_path.insert(path.clone(), fi)
+    // A file App.TS is also found as App.ts, unless there is one.
+    let bytes = std.bytes.of_str(path)
+    let dot = bytes.len()
+    while dot > 0 && bytes[dot - 1] != '.' { dot -= 1 }
+    let usual = "${path[0..dot]}${grafel.syntax.ascii_lower(path[dot..path.len()])}"
+    if usual != path && r.p.by_path.get_cloned(usual) is .None { r.p.by_path.insert(usual, fi) }
     r.p.files.push(move file)
 }
 

@@ -16,9 +16,10 @@ pub fn of_lang(names: [str], l: grafel.syntax.Lang) -> Vec<str> {
     let ends = endings(l)
     let out: Vec<str> = []
     for f in names {
-        if l == .TypeScript && f.ends_with(".d.ts") { continue }
+        let low = grafel.syntax.ascii_lower(f)
+        if l == .TypeScript && low.ends_with(".d.ts") { continue }
         for i in 0..ends.len() {
-            if f.ends_with(ends[i]) {
+            if low.ends_with(ends[i]) {
                 out.push(f.clone())
                 break
             }
@@ -886,7 +887,7 @@ priv fn text_frame(path: str, src: [u8], lines: [u64]) -> Vec<u8> {
     let ids: Vec<(u64, u64, u64)> = []
     if lines.len() > 0 {
         let f = grafel.search.source_of(src.to_vec())
-        let py = path.ends_with(".py")
+        let py = grafel.syntax.ascii_lower(path).ends_with(".py")
         for l in lines {
             let sig = std.bytes.Bytes.new()
             grafel.search.signature(f, l, py, mut sig)
@@ -1041,8 +1042,9 @@ priv fn hashed_name(path: str) -> bool {
 /// letters, digits, `+`, `/` and `=` (a picture as text) says nothing about who wrote the file. In other languages such a
 /// file is code. "" when the file is kept.
 priv fn left_out_why(path: str, src: [u8]) -> str {
-    if !(path.ends_with(".js") || path.ends_with(".mjs") || path.ends_with(".cjs") || path.ends_with(".jsx")) { return "" }
-    if path.ends_with(".min.js") { return "minified (*.min.js)" }
+    let low = grafel.syntax.ascii_lower(path)
+    if !(low.ends_with(".js") || low.ends_with(".mjs") || low.ends_with(".cjs") || low.ends_with(".jsx")) { return "" }
+    if low.ends_with(".min.js") { return "minified (*.min.js)" }
     if hashed_name(path) { return "a piece of a web bundle (a hash in its name)" }
     let lines: u64 = 1
     let size: u64 = 0
@@ -1067,7 +1069,7 @@ priv fn left_out_why(path: str, src: [u8]) -> str {
         }
     }
     if data > 200 { size -= data }
-    if size > 100000 && !path.ends_with(".jsx") { return "JavaScript of more than 100000 bytes, taken for a library" }
+    if size > 100000 && !low.ends_with(".jsx") { return "JavaScript of more than 100000 bytes, taken for a library" }
     if size > 2000 && size / lines > 200 { return "JavaScript with more than 200 bytes a line, taken for packed" }
     if long { return "a line of more than 5000 characters" }
     ""
