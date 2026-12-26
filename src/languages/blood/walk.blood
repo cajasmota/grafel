@@ -1,0 +1,338 @@
+namespace grafel.extract.blood
+
+fn walk(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let kd = t.kind(n)
+    if kd == k.k_let { walk_let(k, t, src, n, mut out) }
+    else if kd == k.k_for { walk_for(k, t, src, n, mut out) }
+    else if kd == k.k_match_arm { walk_arm(k, t, src, n, mut out) }
+    else if kd == k.k_catch_arm { walk_catch(k, t, src, n, mut out) }
+    else if kd == k.k_binary { walk_is(k, t, src, n, mut out) }
+    else if kd == k.k_loop_state { walk_loop(k, t, src, n, mut out) }
+    else if kd == k.k_block { walk_block(k, t, src, n, mut out) }
+    else if kd == k.k_closure { walk_closure(k, t, src, n, mut out) }
+    else if kd == k.k_layer { walk_layer(k, t, src, n, mut out) }
+    else if kd == k.k_const || kd == k.k_let_member { walk_const(k, t, src, n, mut out) }
+    else if kd == k.k_type_param { walk_type_param(k, t, src, n, mut out) }
+    else if kd == k.k_fn { walk_bodiless(k, t, src, n, mut out) }
+    else if kd == k.k_manifest { walk_manifest(k, t, src, n, mut out) }
+}
+
+priv fn bound(name: [u8], typ: [u8], value: [u8], from: u32, to: u32, mut out: Vec<grafel.wire.Row>) {
+    out.push(grafel.wire.Row { k: 'V', s: from, e: to, l: from, el: 1, a: name.to_vec(), b: typ.to_vec(), c: value.to_vec() })
+}
+
+priv fn bind(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n0: u32, value: Vec<u8>, from: u32, to: u32, d: u64, mut out: Vec<grafel.wire.Row>) {
+    let n = unwrap(k, t, n0)
+    if n == bloody.treesitter.NONE || d > 6 { return }
+    let kd = t.kind(n)
+    if kd == k.k_identifier || kd == k.k_raw_identifier || kd == k.k_path {
+        let name = squeeze(txt(t, src, n))
+        if name != b"_" && !name.contains(46) { bound(name, nothing(), value.clone(), from, to, mut out) }
+        return
+    }
+    if kd == k.k_tuple {
+        let i: u64 = 0
+        for c in t.named(n) {
+            if t.is_extra(c) { continue }
+            bind(k, t, src, c, grafel.wire.op('i', [value.clone(), dec(i)]), from, to, d + 1, mut out)
+            i += 1
+        }
+        return
+    }
+    if kd == k.k_unary || kd == k.k_binary {
+        bind(k, t, src, first_named(t, n), value, from, to, d + 1, mut out)
+        return
+    }
+    if kd == k.k_call {
+        let head = squeeze(txt(t, src, unwrap(k, t, t.child(n, k.f_function))))
+        let i: u64 = 0
+        for c in t.named(n) {
+            if t.kind(c) != k.k_argument { continue }
+            bind(k, t, src, argument_value(k, t, c), grafel.wire.op('p', [value.clone(), head.clone(), dec(i)]), from, to, d + 1, mut out)
+            i += 1
+        }
+        return
+    }
+    if kd == k.k_construct {
+        let head = squeeze(txt(t, src, first_named(t, n)))
+        for c in t.named(n) {
+            if t.kind(c) != k.k_field_init { continue }
+            let name = t.child(c, k.f_name)
+            if name == bloody.treesitter.NONE { continue }
+            let part = grafel.wire.op('p', [value.clone(), head.clone(), txt(t, src, name)])
+            let v = t.child(c, k.f_value)
+            if v == bloody.treesitter.NONE { bound(txt(t, src, name), nothing(), part, from, to, mut out) }
+            else { bind(k, t, src, v, part, from, to, d + 1, mut out) }
+        }
+    }
+}
+
+priv fn walk_let(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let pat = unwrap(k, t, t.child(n, k.f_pattern))
+    if pat == bloody.treesitter.NONE { return }
+    let kd = t.kind(pat)
+    if kd == k.k_identifier || kd == k.k_raw_identifier || kd == k.k_path { return }
+    let blk = up(k, t, n, k.k_block)
+    let v = t.child(n, k.f_value)
+    if blk == bloody.treesitter.NONE || v == bloody.treesitter.NONE { return }
+    bind(k, t, src, pat, expr(k, t, src, v, 0), t.end(n), t.end(blk), 0, mut out)
+}
+
+priv fn walk_for(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let pat = unwrap(k, t, t.child(n, k.f_pattern))
+    let body = t.child(n, k.f_body)
+    if pat == bloody.treesitter.NONE || body == bloody.treesitter.NONE || t.kind(pat) != k.k_tuple { return }
+    let value = grafel.wire.op('a', [expr(k, t, src, t.child(n, k.f_iterable), 0)])
+    bind(k, t, src, pat, value, t.start(body), t.end(body), 0, mut out)
+}
+
+priv fn walk_arm(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let m = t.parent(n)
+    let pat = t.child(n, k.f_pattern)
+    if pat == bloody.treesitter.NONE || m == bloody.treesitter.NONE { return }
+    bind(k, t, src, pat, expr(k, t, src, t.child(m, k.f_value), 0), t.end(pat), t.end(n), 0, mut out)
+}
+
+priv fn walk_catch(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let pat = unwrap(k, t, t.child(n, k.f_pattern))
+    let around = t.parent(n)
+    if pat == bloody.treesitter.NONE || around == bloody.treesitter.NONE { return }
+    if t.kind(pat) == k.k_construct {
+        let head = squeeze(txt(t, src, first_named(t, pat)))
+        bind(k, t, src, pat, grafel.wire.op('k', [head]), t.end(pat), t.end(n), 0, mut out)
+        return
+    }
+    let caught = if t.kind(around) == k.k_try { tail(k, t, src, t.child(around, k.f_body), 1) }
+        else { expr(k, t, src, t.child(around, k.f_value), 1) }
+    bind(k, t, src, pat, grafel.wire.op('x', [caught]), t.end(pat), t.end(n), 0, mut out)
+}
+
+priv fn walk_is(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    if !(operator(t, src, n) == b"is") { return }
+    let named = t.named(n)
+    if named.len() < 2 { return }
+    let top = t.parent(n)
+    while top != bloody.treesitter.NONE {
+        let kd = t.kind(top)
+        if kd == k.k_if || kd == k.k_while || kd == k.k_match_arm || kd == k.k_fn || kd == k.k_statement { break }
+        top = t.parent(top)
+    }
+    if top == bloody.treesitter.NONE { return }
+    bind(k, t, src, named[named.len() - 1], expr(k, t, src, named[0], 0), t.end(n), t.end(top), 0, mut out)
+}
+
+priv fn walk_loop(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let body = t.child(t.parent(n), k.f_body)
+    let name = t.child(n, k.f_name)
+    if body == bloody.treesitter.NONE || name == bloody.treesitter.NONE { return }
+    bound(txt(t, src, name), norm(txt(t, src, t.child(n, k.f_type))), expr(k, t, src, t.child(n, k.f_value), 0), t.start(body), t.end(body), mut out)
+}
+
+/// The grammar reads `xs.filter { x => ... }` as two statements: a block with parameters after a member is its argument.
+struct Owner { parts: Vec<Vec<u8>>, at: u64, call: u32 }
+
+priv fn owner_of(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Option<Owner> {
+    let p = t.parent(n)
+    if p == bloody.treesitter.NONE { return .None }
+    if t.kind(p) == k.k_argument {
+        let call = t.parent(p)
+        if call == bloody.treesitter.NONE || (t.kind(call) != k.k_call && t.kind(call) != k.k_generic_call) { return .None }
+        let at: u64 = 0
+        for c in t.named(call) {
+            if c == p { break }
+            if t.kind(c) == k.k_argument { at += 1 }
+        }
+        return .Some(Owner { parts: call_parts(k, t, src, call, 0, true), at, call: bloody.treesitter.NONE })
+    }
+    if t.kind(p) == k.k_call_block {
+        let f = t.child(p, k.f_function)
+        if f == bloody.treesitter.NONE { return .None }
+        let parts = call_parts(k, t, src, f, 0, true)
+        let at = parts.len() - 2
+        return .Some(Owner { parts, at, call: bloody.treesitter.NONE })
+    }
+    let head = trailing_head(k, t, src, n)
+    if head == bloody.treesitter.NONE { return .None }
+    if t.kind(head) == k.k_call || t.kind(head) == k.k_generic_call {
+        let parts = call_parts(k, t, src, head, 0, true)
+        let at = parts.len() - 2
+        return .Some(Owner { parts, at, call: head })
+    }
+    let parts: Vec<Vec<u8>> = []
+    if t.kind(head) == k.k_member {
+        parts.push(expr(k, t, src, t.child(head, k.f_object), 0))
+        parts.push(txt(t, src, t.child(head, k.f_property)))
+    } else {
+        let full = squeeze(txt(t, src, head))
+        let dot = full.len()
+        for i in 0..full.len() {
+            if full[i] == 46 { dot = i }
+        }
+        if dot == full.len() {
+            parts.push(nothing())
+            parts.push(full.clone())
+        } else {
+            parts.push(grafel.wire.op('v', [full[0..dot].to_vec()]))
+            parts.push(full[dot + 1..full.len()].to_vec())
+        }
+    }
+    .Some(Owner { parts, at: 0, call: head })
+}
+
+priv fn trailing_head(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
+    let st = t.parent(n)
+    if st == bloody.treesitter.NONE || t.kind(st) != k.k_statement { return bloody.treesitter.NONE }
+    let prev = bloody.treesitter.NONE
+    for c in t.named(t.parent(st)) {
+        if c == st { break }
+        if !t.is_extra(c) { prev = c }
+    }
+    if prev == bloody.treesitter.NONE || t.end(prev) > t.start(st) { return bloody.treesitter.NONE }
+    for b in src[t.end(prev).to_u64()..t.start(st).to_u64()] {
+        if b == 10 { return bloody.treesitter.NONE }
+    }
+    let x = prev
+    if t.kind(x) == k.k_statement { x = first_named(t, x) }
+    if x != bloody.treesitter.NONE && t.kind(x) == k.k_let { x = t.child(x, k.f_value) }
+    x = unwrap(k, t, x)
+    if x == bloody.treesitter.NONE { return bloody.treesitter.NONE }
+    let kd = t.kind(x)
+    if kd == k.k_member || kd == k.k_path || kd == k.k_call || kd == k.k_generic_call { x } else { bloody.treesitter.NONE }
+}
+
+priv fn closure_params(k: Kinds, t: bloody.treesitter.Tree, src: [u8], closure: u32, params: Vec<u32>, mut out: Vec<grafel.wire.Row>) {
+    let owner = owner_of(k, t, src, closure)
+    let i: u64 = 0
+    for name in params {
+        let after = t.after(name)
+        let typ: Vec<u8> = nothing()
+        if after != bloody.treesitter.NONE && t.field(after) == k.f_type { typ = norm(txt(t, src, after)) }
+        else {
+            let next = if after == bloody.treesitter.NONE { bloody.treesitter.NONE } else { t.after(after) }
+            if next != bloody.treesitter.NONE && t.field(next) == k.f_type { typ = norm(txt(t, src, next)) }
+        }
+        let value: Vec<u8> = b"?".to_vec()
+        if owner is .Some(o) {
+            value = grafel.wire.op('h', [grafel.wire.op('c', o.parts.clone()), dec(o.at), dec(i)])
+        }
+        bound(txt(t, src, name), typ, value, t.start(closure), t.end(closure), mut out)
+        i += 1
+    }
+}
+
+priv fn walk_block(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let params: Vec<u32> = []
+    for c in t.named(n) {
+        if t.kind(c) != k.k_block_params { continue }
+        for x in t.named(c) {
+            if t.field(x) == k.f_name { params.push(x) }
+        }
+    }
+    if params.len() == 0 { return }
+    // A trailing block makes a member a call: query.scm saw no `call_expr`, so the call is written here.
+    if owner_of(k, t, src, n) is .Some(o) {
+        if o.call != bloody.treesitter.NONE && t.kind(o.call) != k.k_call && t.kind(o.call) != k.k_generic_call {
+            let parts = o.parts.clone()
+            let name = parts[1].clone()
+            parts.push(lambda(k, t, src, n, n, 0))
+            out.push(grafel.wire.Row { k: 'C', s: t.start(o.call), e: t.end(n), l: t.line(o.call), el: 0, a: name, b: grafel.wire.op('c', parts), c: nothing() })
+        }
+    }
+    closure_params(k, t, src, n, params, mut out)
+}
+
+priv fn walk_closure(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let params: Vec<u32> = []
+    for c in t.named(n) {
+        if t.kind(c) != k.k_closure_param { continue }
+        let name = t.child(c, k.f_name)
+        if name != bloody.treesitter.NONE { params.push(name) }
+    }
+    closure_params(k, t, src, n, params, mut out)
+}
+
+priv fn walk_layer(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let name = t.child(n, k.f_name)
+    if name == bloody.treesitter.NONE { return }
+    emit_type(k, t, src, n, b"layer", mut out)
+    let sv = t.child(n, k.f_service)
+    if sv != bloody.treesitter.NONE { out.push(mk(t, n, 'Y', norm(txt(t, src, sv)), nothing(), txt(t, src, name))) }
+    for c in t.named(n) {
+        for p in t.named(c) {
+            let pn = t.child(p, k.f_name)
+            let ty = t.child(p, k.f_type)
+            if pn == bloody.treesitter.NONE || ty == bloody.treesitter.NONE || t.kind(c) == k.k_fn || t.kind(c) == k.k_let_member { continue }
+            bound(txt(t, src, pn), norm(txt(t, src, ty)), b"?".to_vec(), t.start(n), t.end(n), mut out)
+        }
+    }
+}
+
+priv fn walk_const(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let names = name_parts(k, t, src, n)
+    if names.len() == 0 { return }
+    let owner: Vec<u8> = if names.len() > 1 { names[0].clone() }
+        else if t.kind(n) == k.k_const { container_name(k, t, src, n) }
+        else { nothing() }
+    let name = names[names.len() - 1].clone()
+    let full: Vec<u8> = if owner.len() > 0 { grafel.extract.common.concat(grafel.extract.common.concat(owner, b"."), name) } else { name }
+    let typ = norm(txt(t, src, t.child(n, k.f_type)))
+    let written: Vec<u8> = if typ == b"Self" && owner.len() > 0 { owner.clone() } else { typ }
+    let v = t.child(n, k.f_value)
+    let init: Vec<u8> = if v == bloody.treesitter.NONE { b"?".to_vec() } else { expr(k, t, src, v, 0) }
+    out.push(mk(t, n, 'F', full, written, init))
+}
+
+priv fn walk_type_param(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let list = t.parent(n)
+    if list == bloody.treesitter.NONE || t.kind(list) != k.k_type_params { return }
+    let owner = t.parent(list)
+    let name = t.child(n, k.f_name)
+    if owner == bloody.treesitter.NONE || name == bloody.treesitter.NONE { return }
+    let bnd: Vec<u8> = nothing()
+    for c in t.named(n) {
+        if c != name { bnd = norm(txt(t, src, c)) }
+    }
+    out.push(grafel.wire.Row { k: 'G', s: t.start(owner), e: t.end(owner), l: t.line(n), el: 0, a: txt(t, src, name), b: bnd, c: nothing() })
+}
+
+/// Those of an `extern service` are bound to C: a call of one stays a library call, so they are not written.
+priv fn walk_bodiless(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    if t.child(n, k.f_body) != bloody.treesitter.NONE { return }
+    let holder = t.parent(n)
+    if holder == bloody.treesitter.NONE || t.kind(holder) != k.k_service { return }
+    for c in t.named(n) {
+        if t.kind(c) == k.k_string { return }
+    }
+    let names = name_parts(k, t, src, n)
+    let owner = container_name(k, t, src, n)
+    if names.len() == 0 || owner.len() == 0 { return }
+    let ret = t.child(n, k.f_return)
+    let typ: Vec<u8> = if ret == bloody.treesitter.NONE { nothing() } else { norm(txt(t, src, ret)) }
+    let full = grafel.extract.common.concat(grafel.extract.common.concat(owner, b"."), names[names.len() - 1])
+    out.push(mk(t, n, 'O', full, typ, cell(flags_of(k, t, src, n), t.start(n))))
+    for c in t.named(n) {
+        for p in t.named(c) {
+            let pn = t.child(p, k.f_name)
+            let ty = t.child(p, k.f_type)
+            if pn == bloody.treesitter.NONE || ty == bloody.treesitter.NONE { continue }
+            out.push(grafel.wire.Row { k: 'V', s: t.start(n), e: t.end(n), l: t.start(n), el: 0, a: txt(t, src, pn), b: norm(txt(t, src, ty)), c: b"?".to_vec() })
+        }
+    }
+}
+
+priv fn walk_manifest(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    for m in n..t.count() {
+        if t.kind(m) != k.k_field_init || t.start(m) >= t.end(n) { continue }
+        let name = t.child(m, k.f_name)
+        let v = unwrap(k, t, t.child(m, k.f_value))
+        if name == bloody.treesitter.NONE || v == bloody.treesitter.NONE || t.kind(v) != k.k_string { continue }
+        let key = txt(t, src, name)
+        let value = unquote(txt(t, src, v))
+        if key == b"name" {
+            let top = t.parent(m) == n
+            out.push(mk(t, m, 'N', if top { b"Package".to_vec() } else { b"Dep".to_vec() }, value, nothing()))
+        } else if key == b"path" {
+            out.push(mk(t, m, 'N', b"Path".to_vec(), value, nothing()))
+        }
+    }
+}

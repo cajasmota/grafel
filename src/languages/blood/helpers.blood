@@ -1,0 +1,162 @@
+namespace grafel.extract.blood
+
+fn unwrap(k: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let x = n
+    while x != bloody.treesitter.NONE && t.kind(x) == k.k_primary {
+        let c = first_named(t, x)
+        if c == bloody.treesitter.NONE { break }
+        x = c
+    }
+    x
+}
+
+fn first_named(t: bloody.treesitter.Tree, n: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
+    let cs = t.named(n)
+    if cs.len() == 0 { return bloody.treesitter.NONE }
+    cs[0]
+}
+
+fn up(k: Kinds, t: bloody.treesitter.Tree, n: u32, want: u32) -> u32 {
+    let p = t.parent(n)
+    while p != bloody.treesitter.NONE {
+        if t.kind(p) == want { return p }
+        p = t.parent(p)
+    }
+    bloody.treesitter.NONE
+}
+
+fn clause_list(s: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let past_keyword = false
+    for c in s {
+        if !past_keyword {
+            if ws(c) { past_keyword = true }
+            continue
+        }
+        if ws(c) || c == 123 || c == 125 { continue }
+        out.push_byte(c)
+    }
+    out.into_vec()
+}
+
+fn nothing() -> Vec<u8> {
+    let e: Vec<u8> = []
+    e
+}
+
+fn mk(t: bloody.treesitter.Tree, n: u32, k: u8, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+    grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
+}
+
+/// Flags, a space, then the start of the function, as in the Python and TypeScript rows.
+fn cell(words: Vec<Vec<u8>>, at: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for w in words {
+        out.push_bytes(w)
+        out.push_byte(32)
+    }
+    out.push_bytes(dec(at.to_u64()))
+    out.into_vec()
+}
+
+fn txt(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == bloody.treesitter.NONE { return nothing() }
+    t.text(n, src)
+}
+
+fn squeeze(s: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for c in s {
+        if !ws(c) { out.push_byte(c) }
+    }
+    out.into_vec()
+}
+
+fn norm(s: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let pending = false
+    for c in s {
+        if ws(c) {
+            pending = out.len() > 0
+        } else {
+            if pending { out.push_byte(32) }
+            pending = false
+            out.push_byte(c)
+        }
+    }
+    out.into_vec()
+}
+
+priv fn ws(c: u8) -> bool { c == 32 || c == 9 || c == 10 || c == 13 }
+
+fn dotted(names: Vec<Vec<u8>>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for n in names {
+        if out.len() > 0 { out.push_byte(46) }
+        out.push_bytes(n)
+    }
+    out.into_vec()
+}
+
+fn unquote(s: [u8]) -> Vec<u8> {
+    if s.len() < 2 { return s.to_vec() }
+    let inner = s[1..s.len() - 1]
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < inner.len() {
+        let c = inner[i]
+        if c == 92 && i + 1 < inner.len() {
+            let d = inner[i + 1]
+            i += 2
+            if d == 110 { out.push_byte(10) } else if d == 116 { out.push_byte(9) } else if d == 114 { out.push_byte(13) } else { out.push_byte(d) }
+            continue
+        }
+        if c == 36 && i + 1 < inner.len() && inner[i + 1] == 36 {
+            out.push_byte(36)
+            i += 2
+            continue
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_vec()
+}
+
+fn starts_with(s: [u8], prefix: [u8]) -> bool {
+    if prefix.len() > s.len() { return false }
+    for i in 0..prefix.len() {
+        if s[i] != prefix[i] { return false }
+    }
+    true
+}
+
+fn dec(x: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u64(x)
+    out.into_vec()
+}
+
+/// Empty if there is no package.blood at the root: a repository may keep its packages in folders.
+pub fn package_name(root: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text: Vec<u8> = try { std.sys.Fs.read("$root/package.blood")? } catch {
+        std.sys.IoError { path, kind } => {
+            if !(kind is .NotFound) { fail std.sys.IoError { path: path.clone(), kind } }
+            nothing()
+        }
+    }
+    let i: u64 = 0
+    while i + 5 <= text.len() {
+        if starts_with(text[i..], b"name:") {
+            let j = i + 5
+            while j < text.len() && ws(text[j]) { j += 1 }
+            if j < text.len() && text[j] == 34 {
+                let end = j + 1
+                while end < text.len() && text[end] != 34 { end += 1 }
+                if end < text.len() { return text[j + 1..end].to_vec() }
+            }
+        }
+        i += 1
+    }
+    nothing()
+}

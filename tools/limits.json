@@ -68,9 +68,6 @@
   "languages named": 1,
   "lines": 852
  },
- "src/languages/blood/extract.blood": {
-  "lines": 1197
- },
  "src/languages/csharp/extract.blood": {
   "repeated functions": 1
  },

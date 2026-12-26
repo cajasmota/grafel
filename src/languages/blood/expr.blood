@@ -1,0 +1,169 @@
+namespace grafel.extract.blood
+
+fn expr(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n0: u32, d: u64) -> Vec<u8> {
+    let n = unwrap(k, t, n0)
+    if n == bloody.treesitter.NONE || d > 24 { return b"?".to_vec() }
+    let kd = t.kind(n)
+    if kd == k.k_identifier || kd == k.k_raw_identifier || kd == k.k_path || kd == k.k_implicit { return grafel.wire.op('v', [squeeze(txt(t, src, n))]) }
+    if kd == k.k_self { return b"t".to_vec() }
+    if kd == k.k_string { return grafel.wire.op('S', [unquote(txt(t, src, n))]) }
+    if kd == k.k_member || kd == k.k_applied_member {
+        return grafel.wire.op('f', [expr(k, t, src, t.child(n, k.f_object), d + 1), txt(t, src, t.child(n, k.f_property))])
+    }
+    if kd == k.k_call || kd == k.k_generic_call {
+        let call = grafel.wire.op('c', call_parts(k, t, src, n, d, false))
+        for c in t.named(n) {
+            if t.kind(c) == k.k_type_args {
+                let written = norm(txt(t, src, c))
+                if written.len() > 2 { return grafel.wire.op('g', [written[1..written.len() - 1].to_vec(), call]) }
+            }
+        }
+        return call
+    }
+    if kd == k.k_call_block {
+        let f = t.child(n, k.f_function)
+        if f == bloody.treesitter.NONE { return b"?".to_vec() }
+        let parts = call_parts(k, t, src, f, d, false)
+        parts.push(lambda(k, t, src, t.child(n, k.f_body), t.child(n, k.f_body), d))
+        return grafel.wire.op('c', parts)
+    }
+    if kd == k.k_question { return grafel.wire.op('q', [expr(k, t, src, first_named(t, n), d + 1)]) }
+    if kd == k.k_construct {
+        let ty = first_named(t, n)
+        if ty == bloody.treesitter.NONE { return b"?".to_vec() }
+        let head = squeeze(txt(t, src, ty))
+        if t.kind(ty) == k.k_implicit { return grafel.wire.op('v', [head]) }
+        let parts: Vec<Vec<u8>> = [head]
+        for c in t.named(n) {
+            if t.kind(c) != k.k_field_init || parts.len() > 6 { continue }
+            let name = t.child(c, k.f_name)
+            if name == bloody.treesitter.NONE { continue }
+            let v = t.child(c, k.f_value)
+            parts.push(txt(t, src, name))
+            parts.push(if v == bloody.treesitter.NONE { grafel.wire.op('v', [txt(t, src, name)]) } else { expr(k, t, src, v, d + 1) })
+        }
+        return grafel.wire.op('k', parts)
+    }
+    if kd == k.k_number { return grafel.wire.op('k', [b"u64"]) }
+    if kd == k.k_boolean { return grafel.wire.op('k', [b"bool"]) }
+    if kd == k.k_char { return grafel.wire.op('k', [b"char"]) }
+    if kd == k.k_bytes { return grafel.wire.op('k', [b"Vec<u8>"]) }
+    if kd == k.k_block {
+        if is_closure(k, t, n) { return lambda(k, t, src, n, n, d) }
+        return tail(k, t, src, n, d + 1)
+    }
+    if kd == k.k_closure { return lambda(k, t, src, n, t.child(n, k.f_body), d) }
+    if kd == k.k_list || kd == k.k_tuple || kd == k.k_repeat {
+        let items: Vec<Vec<u8>> = []
+        for c in t.named(n) {
+            if t.is_extra(c) { continue }
+            items.push(expr(k, t, src, c, d + 1))
+            if items.len() >= 6 || kd == k.k_repeat { break }
+        }
+        if kd == k.k_tuple {
+            if items.len() == 1 { return items[0].clone() }
+            return grafel.wire.op('u', items)
+        }
+        return grafel.wire.op('[', items)
+    }
+    if kd == k.k_index {
+        let ix = unwrap(k, t, t.child(n, k.f_index))
+        let range = ix != bloody.treesitter.NONE && t.kind(ix) == k.k_binary && starts_with(operator(t, src, ix), b"..")
+        let how: Vec<u8> = if range { b"..".to_vec() } else { nothing() }
+        return grafel.wire.op('b', [expr(k, t, src, t.child(n, k.f_object), d + 1), how])
+    }
+    if kd == k.k_unary {
+        if starts_with(operator(t, src, n), b"!") { return grafel.wire.op('k', [b"bool"]) }
+        return expr(k, t, src, first_named(t, n), d + 1)
+    }
+    if kd == k.k_binary {
+        let op = operator(t, src, n)
+        let named = t.named(n)
+        if named.len() < 2 { return b"?".to_vec() }
+        if op == b"??" { return grafel.wire.op('z', [expr(k, t, src, named[0], d + 1), expr(k, t, src, named[named.len() - 1], d + 1)]) }
+        if op == b"==" || op == b"!=" || op == b"<" || op == b">" || op == b"<=" || op == b">=" || op == b"&&" || op == b"||" || op == b"is" {
+            return grafel.wire.op('k', [b"bool"])
+        }
+        if starts_with(op, b"..") { return b"?".to_vec() }
+        return grafel.wire.op('|', [expr(k, t, src, named[0], d + 1), expr(k, t, src, named[named.len() - 1], d + 1)])
+    }
+    if kd == k.k_if {
+        let a = tail(k, t, src, t.child(n, k.f_then), d + 1)
+        let other = t.child(n, k.f_else)
+        for c in t.named(n) {
+            if t.kind(c) == k.k_if { other = c }
+        }
+        return grafel.wire.op('|', [a, tail(k, t, src, other, d + 1)])
+    }
+    if kd == k.k_match {
+        let arms: Vec<Vec<u8>> = []
+        for c in t.named(n) {
+            if t.kind(c) != k.k_match_arm { continue }
+            let value = t.child(c, k.f_value)
+            if value == bloody.treesitter.NONE { continue }
+            let v = read_at(t, value, expr(k, t, src, value, d + 1))
+            if v != b"?" { arms.push(v) }
+            if arms.len() >= 3 { break }
+        }
+        if arms.len() == 0 { return b"?".to_vec() }
+        if arms.len() == 1 { return arms[0].clone() }
+        return grafel.wire.op('|', arms)
+    }
+    if kd == k.k_loop || kd == k.k_for || kd == k.k_while {
+        let v = broken(k, t, src, n, d + 1)
+        if v != b"?" { return v }
+        if kd != k.k_for { return b"?".to_vec() }
+        return tail(k, t, src, t.child(n, k.f_else), d + 1)
+    }
+    if kd == k.k_try { return tail(k, t, src, t.child(n, k.f_body), d + 1) }
+    if kd == k.k_catch { return expr(k, t, src, t.child(n, k.f_value), d + 1) }
+    if kd == k.k_try_result { return grafel.wire.op('y', [expr(k, t, src, first_named(t, n), d + 1)]) }
+    b"?".to_vec()
+}
+
+fn lambda(k: Kinds, t: bloody.treesitter.Tree, src: [u8], closure: u32, body: u32, d: u64) -> Vec<u8> {
+    let at: u64 = if closure == bloody.treesitter.NONE || t.end(closure) == 0 { 0 } else { (t.end(closure) - 1).to_u64() }
+    grafel.wire.op('L', [dec(at), tail(k, t, src, body, d + 1)])
+}
+
+fn tail(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if n == bloody.treesitter.NONE || t.kind(n) != k.k_block { return expr(k, t, src, n, d) }
+    let last = bloody.treesitter.NONE
+    for c in t.named(n) {
+        if !t.is_extra(c) { last = c }
+    }
+    if last == bloody.treesitter.NONE || t.kind(last) != k.k_statement { return b"?".to_vec() }
+    let x = first_named(t, last)
+    if x == bloody.treesitter.NONE || t.kind(x) == k.k_let { return b"?".to_vec() }
+    read_at(t, x, expr(k, t, src, x, d))
+}
+
+fn operator(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    for c in t.children(n) {
+        if !t.is_named(c) && !t.is_extra(c) { return txt(t, src, c) }
+    }
+    nothing()
+}
+
+priv fn broken(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if d > 24 { return b"?".to_vec() }
+    for c in t.named(n) {
+        let kd = t.kind(c)
+        if kd == k.k_loop || kd == k.k_for || kd == k.k_while || kd == k.k_closure { continue }
+        if kd == k.k_break {
+            let v = first_named(t, c)
+            if v != bloody.treesitter.NONE { return read_at(t, v, expr(k, t, src, v, d + 1)) }
+            continue
+        }
+        let got = broken(k, t, src, c, d + 1)
+        if got != b"?" { return got }
+    }
+    b"?".to_vec()
+}
+
+/// An expression to be read where node `n` starts: it may name what is bound only there, by a pattern or a
+/// `let` of its block, while the whole is written further out.
+priv fn read_at(t: bloody.treesitter.Tree, n: u32, e: Vec<u8>) -> Vec<u8> {
+    if e == b"?" { return e.clone() }
+    grafel.wire.op('n', [dec(t.start(n).to_u64()), e.clone()])
+}
