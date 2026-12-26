@@ -5,3 +5,5 @@ __pycache__/
 grammars/built/
 vendor/built/
 /vendor/csharp/src/parser.c
+/grafel.prof*
+/*.prof.dSYM/

@@ -16,6 +16,10 @@ Read this first; every line comes from a mistake below or in the work before.
 ## Entries
 | Date | Seen | Why | What follows |
 |---|---|---|---|
+| 2026-12-26 | T133 would have deleted everything in the index folder when the program changed | "remove all except five names" | code that removes names what is OURS, never what is to be spared |
+| 2026-12-26 | T209: following values 2 to 90 s on the big repository, all examples quick | for each value all files of the repository were walked | no loop over all files inside of a question for one value; a proof on examples does not see it, the big repository does |
+| 2026-12-26 | T145, T331, T151 failed because of their tickets | a file that was needed was not in the list | before a ticket goes out: which files does the goal touch, also outside of src |
+| 2026-12-26 | Round 3 of the 20 questions: 70% of the main facts, plain search 68%; no difference in accuracy, 13% less time | agents get places from grafel and then read files as before; what they miss are conditions inside of functions | a question that gives the code itself (T323), and answers that never end a script (T324) |
 | 2026-12-26 | An answer round with 20 questions showed nothing about the new search | the old program was still in the folder; only index and rules were renewed | a measurement first proves which program it runs |
 | 2026-12-26 | T211: following addresses 17.5 to 2.7 s | a small function gave a `view` of a large struct and was called 34 million times | written out where it is used; look at the number of calls before the algorithm |
 | 2026-12-26 | T211: following addresses 269 to 96 MB | file models were all kept | keep a limited number, drop the one not used for longest |

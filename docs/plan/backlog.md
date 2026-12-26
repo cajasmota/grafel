@@ -116,6 +116,7 @@ Only the next one is split into tasks. The others are a list of epics.
 ## The end of a milestone
 0. **Every milestone has optimization tasks,** made from what its measures show: the slowest and the largest steps first. The proof is `tools/measure/step.py STEP`: the same results, and less time or memory than before. No number is set as a target. When nothing better is found, that is the result, and it is written down.
 0. **Every epic, language and framework ends with a test task,** before the next one of its kind starts: which rules does no example reach, which examples say the same twice, what is slow; tests are merged or removed, forms from a real project are added, and docs/plan/lessons.md gets what the next one must do differently. The complete check may not get slower by it.
+0. **After every epic and milestone docs/plan/libraries.md is looked at again:** which part has become free of grafel, which one no longer is, what is new.
 1. **Its last story is always measuring;** without it a milestone cannot be closed. The measures of docs/27-baseline.md (first index, memory at its peak and over time, edits, questions, accuracy, the 20 questions), and of the work itself: size of the code, time of build and tests, number of tests, tokens for each task, share of failed tasks.
 2. They go into the backlog's table `measure` (commit, machine, repository, value), so growth can be seen over all milestones, next to today's grafel.
 3. What got worse gets a reason or a task.
