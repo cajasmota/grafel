@@ -21,14 +21,13 @@
   "lines": 314
  },
  "src/core/files.blood": {
-  "lines": 816,
+  "lines": 808,
   "long comments": 4
  },
  "src/core/git.blood": {
   "long comments": 6
  },
  "src/core/languages.blood": {
-  "languages named": 8,
   "long comments": 1
  },
  "src/core/packs.blood": {
@@ -36,9 +35,6 @@
  },
  "src/core/places.blood": {
   "long comments": 2
- },
- "src/core/sorter.blood": {
-  "long comments": 1
  },
  "src/core/types.blood": {
   "long comments": 1
@@ -50,7 +46,7 @@
   "repeated functions": 1
  },
  "src/documents/yaml.blood": {
-  "lines": 992
+  "lines": 984
  },
  "src/facts/extract_calls.blood": {
   "long comments": 1
@@ -61,14 +57,10 @@
  },
  "src/facts/facts.blood": {
   "languages named": 19,
-  "lines": 2601,
+  "lines": 2598,
   "long comments": 53,
   "repeated functions": 2,
   "tasks named": 2
- },
- "src/index/build.blood": {
-  "long comments": 1,
-  "repeated functions": 1
  },
  "src/index/hidden.blood": {
   "languages named": 1
@@ -83,7 +75,7 @@
  },
  "src/index/steps.blood": {
   "languages named": 8,
-  "lines": 869,
+  "lines": 862,
   "long comments": 7
  },
  "src/index/units.blood": {
@@ -94,10 +86,7 @@
   "long comments": 2
  },
  "src/languages/csharp/extract.blood": {
-  "lines": 1128,
-  "repeated functions": 1
- },
- "src/languages/csharp/link_load.blood": {
+  "lines": 1120,
   "repeated functions": 1
  },
  "src/languages/csharp/link_nodes.blood": {
@@ -105,7 +94,7 @@
   "repeated functions": 1
  },
  "src/languages/csharp/types.blood": {
-  "lines": 1340
+  "lines": 1333
  },
  "src/languages/go/extract.blood": {
   "lines": 987,
@@ -175,7 +164,7 @@
   "repeated functions": 5
  },
  "src/languages/typescript/link_load.blood": {
-  "lines": 863,
+  "lines": 854,
   "repeated functions": 2
  },
  "src/languages/typescript/link_nodes.blood": {
@@ -219,15 +208,7 @@
   "long comments": 3
  },
  "src/questions/flow_from.blood": {
-  "long comments": 2
- },
- "src/questions/flows.blood": {
   "long comments": 1
- },
- "src/questions/graph.blood": {
-  "languages named": 1,
-  "long comments": 1,
-  "repeated functions": 1
  },
  "src/questions/group.blood": {
   "lines": 874,
@@ -300,10 +281,10 @@
  },
  "src/systems/documents/cloudformation.blood": {
   "languages named": 6,
-  "lines": 1096
+  "lines": 1083
  },
  "src/systems/documents/liquibase.blood": {
-  "lines": 1347,
+  "lines": 1345,
   "repeated functions": 1
  },
  "src/systems/documents/openapi.blood": {
@@ -328,16 +309,16 @@
  },
  "src/systems/values/library.blood": {
   "languages named": 12,
-  "lines": 1252
+  "lines": 1242
  },
  "src/systems/values/model.blood": {
   "languages named": 16,
-  "lines": 1575,
+  "lines": 1568,
   "repeated functions": 1
  },
  "src/systems/values/needs.blood": {
   "long comments": 1,
-  "repeated functions": 5
+  "repeated functions": 2
  },
  "src/systems/values/offers.blood": {
   "long comments": 1
@@ -349,10 +330,10 @@
   "repeated functions": 1
  },
  "src/systems/values/value.blood": {
-  "lines": 898
+  "lines": 887
  },
  "src/systems/values/wrappers.blood": {
   "languages named": 4,
-  "lines": 1339
+  "lines": 1338
  }
 }

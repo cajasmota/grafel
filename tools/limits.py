@@ -21,7 +21,7 @@ def measure():
                 else:
                     run = 0
                     if s: top = False
-                    if not f.startswith(("src/languages/", "libs/")) and "_tests" not in f and LANG.search(l.split("//")[0]): names += 1
+                    if not f.startswith(("src/languages/", "libs/", "src/core/languages.blood")) and "_tests" not in f and LANG.search(l.split("//")[0]): names += 1
             for k, v in (("long comments", most), ("tasks named", tasks), ("languages named", names)):
                 if v: found[k] = v
         if found: out[f] = found
