@@ -1,13 +1,15 @@
-Client.fetch -CALLS-> outside ?request  :47
-choices -CALLS-> outside ?send  :25
-circle -CALLS-> outside ?send  :77
-deepValue -CALLS-> outside ?send  :81
-destructured -CALLS-> outside ?request  :14
-envValue -CALLS-> outside ?send  :60
-exportsUsed -CALLS-> buildDefault  :69
-exportsUsed -CALLS-> getItems  :71
-exportsUsed -CALLS-> outside ?send  :69
-field Client.base: -  :41
+Client.fetch -CALLS-> outside ?request  :48
+choices -CALLS-> outside ?send  :26
+circle -CALLS-> outside ?send  :78
+deepValue -CALLS-> outside ?send  :82
+destructured -CALLS-> outside ?request  :15
+envValue -CALLS-> outside ?send  :61
+exportsUsed -CALLS-> buildDefault  :70
+exportsUsed -CALLS-> getItems  :72
+exportsUsed -CALLS-> outside ?send  :70
+fetchItems -CALLS-> outside ext:axios.default.get  :99
+fetchPath -CALLS-> outside ext:axios.default.get  :103
+field Client.base: -  :42
 field VERBS.GET: -  :1
 field VERBS.POST: -  :1
 field defaults.ts.PREFIX: -  :0
@@ -20,38 +22,43 @@ file index.ts  -:0
 file items.ts  -:0
 file paths.ts  -:0
 file service.ts  -:0
-function Client.constructor  src/service.ts:43
-function Client.fetch  src/service.ts:46
+function Client.constructor  src/service.ts:44
+function Client.fetch  src/service.ts:47
 function buildDefault  src/defaults.ts:2
-function choices  src/service.ts:24
-function circle  src/service.ts:74
-function deepValue  src/service.ts:80
-function destructured  src/service.ts:13
-function envValue  src/service.ts:57
-function exportsUsed  src/service.ts:68
+function choices  src/service.ts:25
+function circle  src/service.ts:75
+function deepValue  src/service.ts:81
+function destructured  src/service.ts:14
+function envValue  src/service.ts:58
+function exportsUsed  src/service.ts:69
+function fetchItems  src/service.ts:98
+function fetchPath  src/service.ts:102
 function getItems  src/items.ts:2
 function helper  src/paths.ts:3
-function nullish  src/service.ts:28
-function orValue  src/service.ts:32
-function spreads  src/service.ts:17
-function template  src/service.ts:8
-function tooMany  src/service.ts:84
-function urlBuild  src/service.ts:63
-function useClient  src/service.ts:51
-function verbs  src/service.ts:36
-nullish -CALLS-> outside ?send  :29
-orValue -CALLS-> outside ?send  :33
+function nullish  src/service.ts:29
+function orValue  src/service.ts:33
+function spreads  src/service.ts:18
+function template  src/service.ts:9
+function tooMany  src/service.ts:85
+function urlBuild  src/service.ts:64
+function useClient  src/service.ts:52
+function useFetchPath  src/service.ts:106
+function verbs  src/service.ts:37
+nullish -CALLS-> outside ?send  :30
+orValue -CALLS-> outside ?send  :34
 service.ts -IMPORTS-> defaults.ts  :1
 service.ts -IMPORTS-> index.ts  :1
 service.ts -IMPORTS-> items.ts  :1
+service.ts -IMPORTS-> outside ext:axios  :1
 service.ts -IMPORTS-> paths.ts  :1
-spreads -CALLS-> outside ?send  :19
-template -CALLS-> outside ?send  :10
-tooMany -CALLS-> outside ?send  :94
-type Client  src/service.ts:41
+spreads -CALLS-> outside ?send  :20
+template -CALLS-> outside ?send  :11
+tooMany -CALLS-> outside ?send  :95
+type Client  src/service.ts:42
 type VERBS  src/items.ts:1
-urlBuild -CALLS-> outside ?send  :65
-useClient -CALLS-> Client.fetch  :54
-useClient -CALLS-> outside ?send  :53
-useClient -CREATES-> Client  :52
-verbs -CALLS-> outside ?send  :37
+urlBuild -CALLS-> outside ?send  :66
+useClient -CALLS-> Client.fetch  :55
+useClient -CALLS-> outside ?send  :54
+useClient -CREATES-> Client  :53
+useFetchPath -CALLS-> fetchPath  :107
+verbs -CALLS-> outside ?send  :38

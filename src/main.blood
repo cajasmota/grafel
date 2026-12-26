@@ -983,6 +983,12 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "check" => check_cmd(a)?,
         // grafel serve <dir>                    the MCP server on stdin and stdout
         "serve" => serve_cmd(a)?,
+        // grafel values <dir> [--lost]   what each function sends or asks for, found through any wrapper (not in the usage)
+        "values" => {
+            if a.len() < 2 || a.len() > 3 { fail Usage { why: usage() } }
+            if a.len() == 3 && a[2] != "--lost" { fail Usage { why: usage() } }
+            std.sys.Stdio.write_out(grafel.values.values_run(a[1], a.len() == 3)?)?
+        }
         // grafel values-model <dir>   a file's tree as functions, classes and names (not in the usage)
         "values-model" => {
             if a.len() != 2 { fail Usage { why: usage() } }

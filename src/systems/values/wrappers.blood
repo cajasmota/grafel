@@ -1,0 +1,1004 @@
+/// Made rows, callers, and the work list, as Engine.emit to the end.
+namespace grafel.values
+
+pub struct Row {
+    pub gives: str,
+    pub verb: u32,
+    pub addr: u32,
+    pub depth: u32,
+    pub origin: i64,
+    pub lib: str,
+}
+
+@derive(std.Eq, std.Hash)
+struct FactKey { file: str, fname: str, line: u32, gives: str, verb: str, path: str }
+
+struct Fact { depth: u32, how: str, lib: str, origin: i64, gid: i64, moved: bool }
+
+@derive(Copy)
+struct Site { si: u32, fi: u32, n: u32, inst: u32 }
+
+@derive(std.Eq, std.Hash)
+struct ApplyKey { gsi: u32, gfi: u32, gives: str, verb: u32, addr: u32, fsi: u32, ffi: u32, n: u32 }
+
+pub struct Engine {
+    pub st: Eval,
+    pub summary: Map<(u32, u32), Map<(str, u32, u32), Row>>,
+    pub queue: Vec<(u32, u32)>,
+    pub qhead: u64,
+    pub queued: Map<(u32, u32), bool>,
+    pub facts: Map<FactKey, Fact>,
+    pub lost: Map<str, u32>,
+    pub lost_order: Vec<str>,
+    pub lostseen: Map<(u32, u32, str, i64), bool>,
+    pub applied: Map<ApplyKey, bool>,
+    pub sitecache: Map<(u32, u32), Vec<Site>>,
+    pub node_map: Map<i64, u32>,
+}
+
+pub fn new_engine(node_map: Map<i64, u32>) -> Engine {
+    Engine {
+        st: new_eval(), summary: [], queue: [], qhead: 0, queued: [], facts: [], lost: [], lost_order: [],
+        lostseen: [], applied: [], sitecache: [], node_map: node_map.clone(),
+    }
+}
+
+fn gid_of(models: [FileModel], si: u32, fi: u32) -> i64 {
+    match models[si.to_u64()].fns[fi.to_u64()].gid {
+        .Some(g) => g,
+        .None => -1,
+    }
+}
+
+fn lost_inc(mut e: Engine, reason: str) {
+    if !e.lost.modify(reason.clone(), { v => v += 1 }) {
+        e.lost.insert(reason.clone(), 1)
+        e.lost_order.push(reason.clone())
+    }
+}
+
+fn note_lost(mut e: Engine, reason: str, si: u32, fi: u32, origin: i64) {
+    let k = (si, fi, reason.clone(), origin)
+    if !e.lostseen.contains(k.clone()) {
+        e.lostseen.insert(k, true)
+        lost_inc(mut e, reason)
+    }
+}
+
+fn node_info(ix: Index, gid: i64) -> Option<(str, u32)> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = ix.db.prepare("select name,line from node where id=?1")?
+    defer s.finalize()?
+    s.bind_i64(1, gid)?
+    if s.step()? {
+        let name = s.column_text(0)?.clone()
+        let line = s.column_i64(1).to_u32()
+        return .Some((name, line))
+    }
+    .None
+}
+
+fn where_of(ix: Index, models: [FileModel], si: u32, fi: u32) -> (str, str, u32) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let a = fi
+    loop {
+        let f = models[si.to_u64()].fns[a.to_u64()]
+        let par = f.parent
+        if par != NONE && (f.name == "" || (f.borrowed && models[si.to_u64()].fns[par.to_u64()].parent != NONE)) {
+            a = par
+        } else {
+            break
+        }
+    }
+    let f = models[si.to_u64()].fns[a.to_u64()]
+    let path = models[si.to_u64()].path.clone()
+    if f.parent == NONE { return (path, "".clone(), 0) }
+    let line = f.line
+    let out_line = line
+    match f.gid {
+        .Some(g) => {
+            if !f.borrowed && g != 0 {
+                match node_info(ix, g)? {
+                    .Some((_, ln)) => out_line = ln,
+                    .None => {}
+                }
+            }
+        },
+        .None => {}
+    }
+    (path, f.name.clone(), out_line)
+}
+
+fn close_val(mut e: Engine, v: u32) -> u32 {
+    let t = val_kind(e.st.vs, v)
+    if t == K_CO {
+        let a = close_val(mut e, val_child(e.st.vs, v, 0))
+        let b = close_val(mut e, val_child(e.st.vs, v, 1))
+        if val_kind(e.st.vs, a) == K_U { return b }
+        return a
+    }
+    if t == K_P { return u(mut e.st.vs, "a parameter") }
+    if t == K_THIS { return u(mut e.st.vs, "a field nobody sets") }
+    if t == K_CAT {
+        let parts: Vec<u32> = []
+        for j in 0..val_len(e.st.vs, v) {
+            parts.push(close_val(mut e, val_child(e.st.vs, v, j)))
+        }
+        return cat(mut e.st.vs, parts.view_of())
+    }
+    if t == K_ALT {
+        let parts: Vec<u32> = []
+        for j in 0..val_len(e.st.vs, v) {
+            parts.push(close_val(mut e, val_child(e.st.vs, v, j)))
+        }
+        return alt(mut e.st.vs, parts.view_of())
+    }
+    v
+}
+
+fn why_vs(vs: Values, v: u32) -> str {
+    let rs: Vec<str> = []
+    let stack: Vec<u32> = [v]
+    while stack.len() > 0 {
+        let x = stack[stack.len() - 1]
+        let _ = stack.truncate(stack.len() - 1)
+        let k = val_kind(vs, x)
+        if k == K_U {
+            let r = text_at(vs, val_a(vs, x))
+            if !rs.contains(r.clone()) { rs.push(r) }
+        } else if k == K_CAT || k == K_ALT {
+            for j in 0..val_len(vs, x) { stack.push(val_child(vs, x, j)) }
+        } else if k == K_SET {
+            let r = "a setting only"
+            if !rs.contains(r.clone()) { rs.push(r.clone()) }
+        } else if k != K_S {
+            let r = kind_name(k)
+            if !rs.contains(r.clone()) { rs.push(r) }
+        }
+    }
+    if rs.len() == 0 { return "address unknown: no literal text" }
+    rs.sort_by { a, b => a.clone().cmp(b) }
+    "address unknown: ${std.text.join(rs, ", ")}"
+}
+
+fn emit_row(mut e: Engine, ix: Index, models: [FileModel], row: Row, si: u32, fi: u32)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let verb = close_val(mut e, row.verb)
+    let addr = close_val(mut e, row.addr)
+    let verbs: Vec<(str, Map<u64, u8>)> = []
+    if row.gives == "http" {
+        let exps = expandc(mut e.st.vs, verb)
+        for item in exps {
+            let (toks, cond) = item
+            let x = "ANY"
+            if toks.len() == 1 {
+                let t = toks[0]
+                if t.kind == TOK_SET {
+                    let parts = t.text.clone().split(".")
+                    let last = parts[parts.len() - 1].clone()
+                    if last == "GET" || last == "POST" || last == "PUT" || last == "PATCH" || last == "DELETE" {
+                        x = last
+                    }
+                } else if t.kind == TOK_TEXT {
+                    let up = upper_ascii(t.text.clone())
+                    if up == "GET" || up == "POST" || up == "PUT" || up == "PATCH" || up == "DELETE"
+                        || up == "HEAD" || up == "OPTIONS" {
+                        x = up
+                    }
+                }
+            }
+            verbs.push((x.clone(), cond.clone()))
+        }
+    } else {
+        let vstr = if val_kind(e.st.vs, verb) == K_S { text_at(e.st.vs, val_a(e.st.vs, verb)) } else { "" }
+        let cond: Map<u64, u8> = []
+        verbs.push((vstr, cond))
+    }
+    let exps = expandc(mut e.st.vs, addr)
+    for item in exps {
+        let (toks, c) = item
+        for vi in 0..verbs.len() {
+            let (v, cv) = verbs[vi].clone()
+            let compat = true
+            for k in c.keys_view() {
+                let ck = c.get_cloned(k) ?? 0
+                let vv = cv.get_cloned(k) ?? ck
+                if vv != ck { compat = false; break }
+            }
+            if !compat { continue }
+            let pair = ("", false)
+            if row.gives == "http" {
+                let (p0, t0) = path_of(toks.view_of())
+                let bare = p0.replace("{}", "")
+                if !has_alnum(bare) {
+                    note_lost(mut e, why_vs(e.st.vs, addr), si, fi, row.origin)
+                    continue
+                }
+                pair = (p0, t0)
+            } else {
+                let all_any = toks.len() > 0 && toks.all({ t => t.kind == TOK_ANY })
+                if all_any {
+                    let why = "aws: ${why_vs(e.st.vs, addr)}"
+                    note_lost(mut e, why, si, fi, row.origin)
+                    continue
+                }
+                let bytes: Vec<u8> = []
+                for tok in toks {
+                    if tok.kind == TOK_TEXT || tok.kind == TOK_SET {
+                        if tok.kind == TOK_SET { bytes.push('$'); bytes.push('{') }
+                        for j in 0..tok.text.len() { bytes.push(tok.text.byte(j)) }
+                        if tok.kind == TOK_SET { bytes.push('}') }
+                    } else {
+                        bytes.push('{'); bytes.push('}')
+                    }
+                }
+                pair = (std.text.from_utf8(bytes) ?? "", false)
+            }
+            let path = pair.0
+            let tail = pair.1
+            let w = where_of(ix, models, si, fi)?
+            let fk = FactKey { file: w.0, fname: w.1, line: w.2, gives: row.gives.clone(), verb: v.clone(), path: path.clone() }
+            let set = true
+            if e.facts.contains(fk.clone()) {
+                let old = e.facts.get_cloned(fk.clone()) ?? Fact { depth: 0, how: "", lib: "", origin: 0, gid: 0, moved: false }
+                if row.depth >= old.depth { set = false }
+            }
+            if set {
+                let how = if tail { "tail" } else { "seen" }
+                let fg = gid_of(models, si, fi)
+                e.facts.insert(fk, Fact { depth: row.depth, how: how.clone(), lib: row.lib.clone(),
+                    origin: row.origin, gid: fg, moved: fg != row.origin })
+            }
+        }
+    }
+}
+
+fn value_has_letter(vs: Values, v: u32) -> bool { false }
+
+fn has_letter_text(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') { return true }
+    }
+    false
+}
+
+fn expand_has_letter(mut e: Engine, v: u32) -> bool {
+    let exps = expand(mut e.st.vs, v)
+    for toks in exps {
+        for t in toks {
+            if t.kind == TOK_TEXT && has_letter_text(t.text.clone()) { return true }
+        }
+    }
+    false
+}
+
+fn verb_open(vs: Values, v: u32) -> bool {
+    let k = val_kind(vs, v)
+    if k == K_P || k == K_THIS { return true }
+    if k == K_ALT {
+        for j in 0..val_len(vs, v) {
+            if verb_open(vs, val_child(vs, v, j)) { return true }
+        }
+    }
+    false
+}
+
+fn known_parts(mut e: Engine, v: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    let exps = expand(mut e.st.vs, v)
+    for toks in exps {
+        let (p, _) = path_of(toks.view_of())
+        out.push(p.replace("{}", ""))
+    }
+    out
+}
+
+fn refs(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, n: u32, gsi: u32, gfi: u32) -> (bool, u32) {
+    if tree_kind(models[fsi.to_u64()].tree, n) != KIND_CALL { return (false, NO_KID) }
+    let cv = callee(mut e.st, ix, models, tails, n, fsi, fi, 0)
+    let ck = val_kind(e.st.vs, cv)
+    if ck == K_ALT {
+        for j in 0..val_len(e.st.vs, cv) {
+            let x = val_child(e.st.vs, cv, j)
+            let xk = val_kind(e.st.vs, x)
+            if xk == K_FN || xk == K_BOUND {
+                let fp = fn_at(e.st.vs, val_a(e.st.vs, x))
+                if fp.0 == gsi && fp.1 == gfi {
+                    if xk == K_FN { return (true, NO_KID) }
+                    return (true, val_child(e.st.vs, x, 0))
+                }
+            }
+        }
+    } else if ck == K_FN || ck == K_BOUND {
+        let fp = fn_at(e.st.vs, val_a(e.st.vs, cv))
+        if fp.0 == gsi && fp.1 == gfi {
+            if ck == K_FN { return (true, NO_KID) }
+            return (true, val_child(e.st.vs, cv, 0))
+        }
+    }
+    (false, NO_KID)
+}
+
+fn graph_callers(ix: Index, gid: i64) -> Vec<(i64, i64, i64)> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<(i64, i64, i64)> = []
+    let s = ix.db.prepare("select src,line,kind from link where dst=?1 and kind in (1,10)")?
+    defer s.finalize()?
+    s.bind_i64(1, gid)?
+    while s.step()? {
+        out.push((s.column_i64(0), s.column_i64(1), s.column_i64(2)))
+    }
+    out
+}
+
+fn node_row(ix: Index, g: i64) -> Option<(Option<i64>, Option<i64>)> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = ix.db.prepare("select file,owner from node where id=?1")?
+    defer s.finalize()?
+    s.bind_i64(1, g)?
+    if !s.step()? { return .None }
+    let file: Option<i64> = if s.column_is_null(0) { .None } else { .Some(s.column_i64(0)) }
+    let owner: Option<i64> = if s.column_is_null(1) { .None } else { .Some(s.column_i64(1)) }
+    .Some((file, owner))
+}
+
+fn node_file_si(ix: Index, node_map: Map<i64, u32>, gid: i64) -> Option<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let g = gid
+    for _ in 0..12 {
+        if node_map.contains(g) { return .Some(node_map.get_cloned(g) ?? 0) }
+        match node_row(ix, g)? {
+            .None => return .None,
+            .Some(pair) => {
+                match pair.0 {
+                    .Some(file) => if node_map.contains(file) { return .Some(node_map.get_cloned(file) ?? 0) },
+                    .None => {}
+                }
+                match pair.1 {
+                    .Some(owner) => g = owner,
+                    .None => return .None,
+                }
+            }
+        }
+    }
+    .None
+}
+
+fn sites_of(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32)
+    -> Vec<Site> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let gk = (gsi, gfi)
+    if e.sitecache.contains(gk.clone()) { return e.sitecache.get_cloned(gk) ?? [] }
+    e.sitecache.insert(gk.clone(), [])
+    let out = sites_calc(mut e, ix, models, tails, rev, gsi, gfi)?
+    let _ = e.sitecache.modify(gk, { v => v = out.clone() })
+    out
+}
+
+fn sites_calc(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32)
+    -> Vec<Site> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<Site> = []
+    let seen: Map<(u32, u32, u32), bool> = []
+    let gpath = models[gsi.to_u64()].path.clone()
+    let gtest = is_test_path(gpath.clone())
+    let name = models[gsi.to_u64()].fns[gfi.to_u64()].name.clone()
+    let gcls = models[gsi.to_u64()].fns[gfi.to_u64()].cls
+    let ggid = models[gsi.to_u64()].fns[gfi.to_u64()].gid
+    let gborrowed = models[gsi.to_u64()].fns[gfi.to_u64()].borrowed
+    let gparent = models[gsi.to_u64()].fns[gfi.to_u64()].parent
+    match ggid {
+        .Some(gid) => {
+            if !gborrowed && gparent != NONE && gid != 0 {
+                let cs = graph_callers(ix, gid)?
+                if cs.len() > 3000 { cs.truncate(100) }
+                for row in cs {
+                    let src = row.0
+                    let line = row.1.to_u32()
+                    match node_file_si(ix, e.node_map, src)? {
+                        .None => {}
+                        .Some(fsi2) => {
+                            if is_test_path(ix.files[fsi2.to_u64()].path.clone()) && !gtest { continue }
+                            let fs = models[fsi2.to_u64()].bygid.get_cloned(src) ?? []
+                            let cands: Vec<(u32, u32)> = []
+                            for F in fs {
+                                let calls = models[fsi2.to_u64()].fns[F.to_u64()].calls.clone()
+                                for n in calls {
+                                    if tree_kind(models[fsi2.to_u64()].tree, n) == KIND_CALL
+                                        && models[fsi2.to_u64()].tree.nodes[n.to_u64()].line == line {
+                                        cands.push((F, n))
+                                    }
+                                }
+                            }
+                            let named: Vec<(u32, u32)> = []
+                            for c in cands {
+                                if tree_name(models[fsi2.to_u64()].tree, c.1) == name { named.push(c) }
+                            }
+                            let usev: Vec<(u32, u32)> = []
+                            if named.len() > 0 {
+                                for c in named { usev.push(c) }
+                            } else if cands.len() > 1 {
+                                for c in cands {
+                                    let (found, _) = refs(mut e, ix, models, tails, fsi2, c.0, c.1, gsi, gfi)
+                                    if found { usev.push(c) }
+                                }
+                            } else if cands.len() == 1 {
+                                usev.push(cands[0])
+                            }
+                            for (F, n) in usev {
+                                let sk = (fsi2, F, n)
+                                if seen.contains(sk.clone()) { continue }
+                                let (found, inst) = refs(mut e, ix, models, tails, fsi2, F, n, gsi, gfi)
+                                if !found {
+                                    let kids = tree_kids(models[fsi2.to_u64()].tree, n)
+                                    if kids.len() > 0 && kids[0] != NO_KID {
+                                        let cv = callee(mut e.st, ix, models, tails, n, fsi2, F, 0)
+                                        let ck = val_kind(e.st.vs, cv)
+                                        if ck == K_LIB || ck == K_METH { continue }
+                                    }
+                                }
+                                seen.insert(sk, true)
+                                out.push(Site { si: fsi2, fi: F, n: n, inst: if found { inst } else { NO_KID } })
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        .None => {}
+    }
+    let files: Vec<u32> = [gsi]
+    let glang = models[gsi.to_u64()].lang.clone()
+    if glang == "typescript" || glang == "python" {
+        for f2 in rev.get_cloned(gsi) ?? [] {
+            if !files.contains(f2) { files.push(f2) }
+        }
+        let snap = files.clone()
+        for f2 in snap {
+            if f2 != gsi && models[f2.to_u64()].exports.len() > 0 {
+                for f3 in rev.get_cloned(f2) ?? [] {
+                    if !files.contains(f3) { files.push(f3) }
+                }
+            }
+        }
+    }
+    for fid in files {
+        if is_test_path(ix.files[fid.to_u64()].path.clone()) && !gtest { continue }
+        let names = ix.callnames[fid.to_u64()].clone()
+        if name != "" && gcls == NONE && fid != gsi && !names.contains(name.clone()) && ix.imports[fid.to_u64()].len() == 0 {
+            continue
+        }
+        let nf = models[fid.to_u64()].fns.len()
+        for F in 0..nf {
+            let fu = F.to_u32()
+            let calls = models[fid.to_u64()].fns[F].calls.clone()
+            for n in calls {
+                if tree_kind(models[fid.to_u64()].tree, n) != KIND_CALL { continue }
+                let sk = (fid, fu, n)
+                if seen.contains(sk.clone()) { continue }
+                let nn = tree_name(models[fid.to_u64()].tree, n)
+                if name != "" && nn != name && !models[fid.to_u64()].imports.contains(nn) { continue }
+                let (found, inst) = refs(mut e, ix, models, tails, fid, fu, n, gsi, gfi)
+                if found {
+                    seen.insert(sk, true)
+                    out.push(Site { si: fid, fi: fu, n: n, inst: inst })
+                }
+            }
+        }
+    }
+    out
+}
+
+fn passed_of(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32) -> Vec<(u32, u32, u32, u32)> {
+    let out: Vec<(u32, u32, u32, u32)> = []
+    let name = models[gsi.to_u64()].fns[gfi.to_u64()].name.clone()
+    if name == "" { return out }
+    let files: Vec<u32> = [gsi]
+    for f2 in rev.get_cloned(gsi) ?? [] {
+        if !files.contains(f2) { files.push(f2) }
+    }
+    for fid in files {
+        let nf = models[fid.to_u64()].fns.len()
+        for F in 0..nf {
+            let calls = models[fid.to_u64()].fns[F].calls.clone()
+            for n in calls {
+                if tree_kind(models[fid.to_u64()].tree, n) != KIND_CALL { continue }
+                let kids = tree_kids(models[fid.to_u64()].tree, n)
+                let idx: u64 = 1
+                while idx < kids.len() {
+                    let a = kids[idx]
+                    match dotted(models[fid.to_u64()].tree, a) {
+                        .Some(d) => {
+                            let parts = d.split(".")
+                            let last = parts[parts.len() - 1].clone()
+                            if last == name {
+                                let v = ev(mut e.st, ix, models, tails, a, fid, F.to_u32(), 0)
+                                let vk = val_kind(e.st.vs, v)
+                                if vk == K_FN || vk == K_BOUND {
+                                    let fp = fn_at(e.st.vs, val_a(e.st.vs, v))
+                                    if fp.0 == gsi && fp.1 == gfi {
+                                        out.push((fid, F.to_u32(), n, (idx - 1).to_u32()))
+                                    }
+                                }
+                            }
+                        },
+                        .None => {}
+                    }
+                    idx += 1
+                }
+            }
+        }
+    }
+    out
+}
+
+fn bind_at(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    p: u32, gsi: u32, gfi: u32, pos: [u32], kw: [(str, u32)], fsi: u32, ffi: u32, inst: u32) -> Option<u32> {
+    bind_one(mut e.st, ix, models, tails, p, gsi, gfi, pos, kw, fsi, ffi, inst)
+}
+
+fn all_text(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    rev: Map<u32, Vec<u32>>, gsi: u32, gfi: u32, ps: Vec<u32>, sites: Vec<Site>,
+    mut seen: Map<(u32, u32), bool>, d: u32) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if sites.len() == 0 { return false }
+    let lim: u64 = if sites.len() < 40 { sites.len() } else { 40 }
+    for si_i in 0..lim {
+        let F = sites[si_i]
+        let (pos, kw) = args(mut e.st, ix, models, tails, F.n, F.si, F.fi, 0)
+        let text = false
+        let on: Vec<u32> = []
+        for p in ps.clone() {
+            match bind_at(mut e, ix, models, tails, p, gsi, gfi, pos.view_of(), kw.view_of(), F.si, F.fi, F.inst) {
+                .None => {}
+                .Some(v) => {
+                    if expand_has_letter(mut e, v) { text = true }
+                    for q in places(mut e.st.vs, v) {
+                        if val_kind(e.st.vs, q) == K_P {
+                            let fp = fn_at(e.st.vs, val_a(e.st.vs, q))
+                            if fp.0 == F.si && fp.1 == F.fi { on.push(q) }
+                        }
+                    }
+                }
+            }
+        }
+        if !text {
+            if on.len() == 0 || d >= 4 { return false }
+            let fk = (F.si, F.fi)
+            if seen.contains(fk.clone()) { continue }
+            seen.insert(fk, true)
+            let fsites = sites_of(mut e, ix, models, tails, rev.clone(), F.si, F.fi)?
+            if !all_text(mut e, ix, models, tails, rev.clone(), F.si, F.fi, on, fsites, mut seen, d + 1)? { return false }
+        }
+    }
+    true
+}
+
+fn is_wrapper_row(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    rev: Map<u32, Vec<u32>>, row: Row, si: u32, fi: u32, sites: Vec<Site>)
+    -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let ap = places(mut e.st.vs, row.addr)
+    let vp = places(mut e.st.vs, row.verb)
+    if ap.len() == 0 && vp.len() == 0 { return false }
+    if vp.len() > 0 && verb_open(e.st.vs, row.verb) { return true }
+    if ap.len() > 0 {
+        if row.gives != "http" { return true }
+        let kp = known_parts(mut e, row.addr)
+        let all_ok = true
+        for p in kp {
+            if !has_alnum(p.clone()) { all_ok = false }
+        }
+        if !all_ok { return true }
+    }
+    let ps: Vec<u32> = []
+    for p in ap { ps.push(p) }
+    for p in vp { ps.push(p) }
+    let seen: Map<(u32, u32), bool> = []
+    seen.insert((si, fi), true)
+    all_text(mut e, ix, models, tails, rev, si, fi, ps, sites, mut seen, 0)?
+}
+
+fn add_row(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    rev: Map<u32, Vec<u32>>, row: Row, si: u32, fi: u32)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let rw = row.clone()
+    let wsi = si
+    let wfi = fi
+    loop {
+        let name = models[wsi.to_u64()].fns[wfi.to_u64()].name.clone()
+        let par = models[wsi.to_u64()].fns[wfi.to_u64()].parent
+        if name == "" && par != NONE && models[wsi.to_u64()].fns[par.to_u64()].parent != NONE {
+            let inner = (wsi, wfi)
+            let uv = u(mut e.st.vs, "parameter of a callback")
+            let fm: Map<u32, u32> = []
+            for p in places(mut e.st.vs, rw.verb) {
+                if val_kind(e.st.vs, p) == K_P {
+                    let fp = fn_at(e.st.vs, val_a(e.st.vs, p))
+                    if fp.0 == inner.0 && fp.1 == inner.1 { fm.insert(p, uv) }
+                }
+            }
+            for p in places(mut e.st.vs, rw.addr) {
+                if val_kind(e.st.vs, p) == K_P {
+                    let fp = fn_at(e.st.vs, val_a(e.st.vs, p))
+                    if fp.0 == inner.0 && fp.1 == inner.1 { fm.insert(p, uv) }
+                }
+            }
+            let nv = subst(mut e.st.vs, rw.verb, fm.clone())
+            let na = subst(mut e.st.vs, rw.addr, fm)
+            wfi = par
+            rw = Row { gives: rw.gives, verb: nv, addr: na, depth: rw.depth, origin: rw.origin, lib: rw.lib }
+        } else {
+            break
+        }
+    }
+    if places(mut e.st.vs, rw.verb).len() == 0 && places(mut e.st.vs, rw.addr).len() == 0 {
+        emit_row(mut e, ix, models, rw, wsi, wfi)?
+        return
+    }
+    if rw.depth >= MAX_DEPTH {
+        lost_inc(mut e, "deeper than 6")
+        emit_row(mut e, ix, models, rw, wsi, wfi)?
+        return
+    }
+    let key = (wsi, wfi)
+    let rk = (rw.gives.clone(), rw.verb, rw.addr)
+    if e.summary.contains(key.clone()) {
+        let d = e.summary.get_cloned(key.clone()) ?? []
+        if d.contains(rk.clone()) { return }
+        if d.len() >= 32 {
+            lost_inc(mut e, "more than 32 rows of one function")
+            return
+        }
+    }
+    if !e.summary.contains(key.clone()) {
+        let inner: Map<(str, u32, u32), Row> = []
+        e.summary.insert(key.clone(), inner)
+    }
+    let _ = e.summary.modify(key.clone(), { m => m.insert(rk.clone(), rw.clone()) })
+    if !e.queued.contains(key.clone()) {
+        e.queued.insert(key.clone(), true)
+        e.queue.push(key)
+    }
+}
+
+fn scan(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, hr: HttpRules, si: u32) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let nf = models[si.to_u64()].fns.len()
+    for fi in 0..nf {
+        let calls = models[si.to_u64()].fns[fi].calls.clone()
+        for n in calls {
+            let rows = library(mut e.st, ix, models, tails, aws.clone(), hr.clone(), n, si, fi.to_u32())
+            for r in rows {
+                let nr = Row { gives: r.gives.clone(), verb: r.verb, addr: r.addr, depth: 0,
+                    origin: gid_of(models, si, fi.to_u32()), lib: r.lib.clone() }
+                add_row(mut e, ix, models, tails, [], nr, si, fi.to_u32())?
+            }
+        }
+    }
+    true
+}
+
+fn carriers(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>, si: u32) -> bool {
+    let m = models[si.to_u64()]
+    for k in m.fns[0].locals.keys_view() {
+        let defs = m.fns[0].locals.get_cloned(k) ?? []
+        if defs.len() == 0 { continue }
+        let en = defs[0].node
+        if en != NO_KID {
+            let kk = tree_kind(m.tree, en)
+            if kk == KIND_CALL || kk == KIND_NEW || kk == KIND_NAME {
+                let v = lookup(mut e.st, ix, models, tails, k.clone(), si, 0, 0)
+                if val_kind(e.st.vs, v) == K_INST { return true }
+            }
+        }
+    }
+    for ci in 0..m.classes.len() {
+        let cl = m.classes[ci]
+        for fk in cl.fields.keys_view() {
+            let defs = cl.fields.get_cloned(fk.clone()) ?? []
+            if defs.len() == 0 { continue }
+            if defs[0].is_param { continue }
+            let en = defs[0].node
+            if en != NO_KID {
+                let kk = tree_kind(m.tree, en)
+                if kk == KIND_CALL || kk == KIND_NEW {
+                    let v = ev(mut e.st, ix, models, tails, en, si, defs[0].scope, 0)
+                    if val_kind(e.st.vs, v) == K_INST { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn apply_row(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    gsi: u32, gfi: u32, row: Row, Fsi: u32, Ffi: u32, pos: Vec<u32>, kw: Vec<(str, u32)>,
+    inst: u32, depth: u32) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let verb = binder_apply(mut e.st, ix, models, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.verb)
+    let addr = binder_apply(mut e.st, ix, models, tails, gsi, gfi, pos.view_of(), kw.view_of(), Fsi, Ffi, inst, row.addr)
+    let nr = Row { gives: row.gives.clone(), verb: verb, addr: addr, depth: depth, origin: row.origin, lib: row.lib.clone() }
+    add_row(mut e, ix, models, tails, [], nr, Fsi, Ffi)?
+    true
+}
+
+fn ancestors_has(models: [FileModel], si: u32, hfi: u32, start: u32) -> bool {
+    let a = start
+    loop {
+        if a == hfi { return true }
+        let par = models[si.to_u64()].fns[a.to_u64()].parent
+        if par == NONE { return false }
+        a = par
+    }
+}
+
+pub fn run_engine(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, hr: HttpRules, rev: Map<u32, Vec<u32>>, seed: Vec<u32>)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let todo: Vec<u32> = []
+    let seen: Map<u32, bool> = []
+    for fid in seed {
+        if !seen.contains(fid) { seen.insert(fid, true); todo.push(fid) }
+    }
+    let head: u64 = 0
+    while head < todo.len() {
+        let fid = todo[head]
+        head += 1
+        let _ = scan(mut e, ix, models, tails, aws.clone(), hr.clone(), fid)?
+        let lang = models[fid.to_u64()].lang.clone()
+        if (lang == "typescript" || lang == "python") && carriers(mut e, ix, models, tails, fid) {
+            for f2 in rev.get_cloned(fid) ?? [] {
+                if !seen.contains(f2) { seen.insert(f2, true); todo.push(f2) }
+            }
+        }
+    }
+    while e.qhead < e.queue.len() {
+        let key = e.queue[e.qhead]
+        e.qhead += 1
+        let _ = e.queued.remove(key)
+        let rows: Vec<Row> = match e.summary.get_view(key) {
+            .Some(m) => {
+                let v: Vec<Row> = []
+                for k in m.keys_view() { v.push(m.get_cloned(k) ?? Row { gives: "", verb: 0, addr: 0, depth: 0, origin: -1, lib: "" }) }
+                v
+            },
+            .None => [],
+        }
+        let sites = sites_of(mut e, ix, models, tails, rev.clone(), key.0, key.1)?
+        let passed = passed_of(mut e, ix, models, tails, rev.clone(), key.0, key.1)
+        for row in rows {
+            let wrap = is_wrapper_row(mut e, ix, models, tails, rev.clone(), row.clone(), key.0, key.1, sites.clone())?
+            if !wrap && passed.len() == 0 {
+                emit_row(mut e, ix, models, row, key.0, key.1)?
+                continue
+            }
+            if sites.len() == 0 && passed.len() == 0 {
+                emit_row(mut e, ix, models, row.clone(), key.0, key.1)?
+                note_lost(mut e, "a wrapper nobody calls", key.0, key.1, row.origin)
+                continue
+            }
+            if !wrap && passed.len() > 0 {
+                emit_row(mut e, ix, models, row.clone(), key.0, key.1)?
+            }
+            for F in sites.clone() {
+                let ak = ApplyKey { gsi: key.0, gfi: key.1, gives: row.gives.clone(), verb: row.verb, addr: row.addr,
+                    fsi: F.si, ffi: F.fi, n: F.n }
+                if e.applied.contains(ak.clone()) { continue }
+                e.applied.insert(ak, true)
+                let (pos, kw) = args(mut e.st, ix, models, tails, F.n, F.si, F.fi, 0)
+                let combos: Vec<Vec<u32>> = [[]]
+                for v in pos {
+                    let sp = splits(mut e.st.vs, v)
+                    let next: Vec<Vec<u32>> = []
+                    for c in combos {
+                        for x in sp.clone() {
+                            let cc = c.clone()
+                            cc.push(x)
+                            if next.len() < MAX_ALT { next.push(cc) }
+                        }
+                    }
+                    combos = next
+                }
+                for c in combos {
+                    let _ = apply_row(mut e, ix, models, tails, key.0, key.1, row.clone(), F.si, F.fi, c, kw.clone(), F.inst, row.depth + 1)?
+                }
+            }
+            for (Fsi, Ffi, n, i) in passed.clone() {
+                let cv = callee(mut e.st, ix, models, tails, n, Fsi, Ffi, 0)
+                let ck = val_kind(e.st.vs, cv)
+                if ck != K_FN && ck != K_BOUND {
+                    note_lost(mut e, "passed to code outside", key.0, key.1, row.origin)
+                    continue
+                }
+                let fp = fn_at(e.st.vs, val_a(e.st.vs, cv))
+                let Hsi = fp.0
+                let Hfi = fp.1
+                if i.to_u64() >= models[Hsi.to_u64()].fns[Hfi.to_u64()].params.len() { continue }
+                let pname = models[Hsi.to_u64()].fns[Hfi.to_u64()].params[i.to_u64()].name.clone()
+                let (outer, okw) = args(mut e.st, ix, models, tails, n, Fsi, Ffi, 0)
+                let nf2 = models[Hsi.to_u64()].fns.len()
+                for H2 in 0..nf2 {
+                    if !ancestors_has(models, Hsi, Hfi, H2.to_u32()) { continue }
+                    let calls = models[Hsi.to_u64()].fns[H2].calls.clone()
+                    for n2 in calls {
+                        if tree_kind(models[Hsi.to_u64()].tree, n2) != KIND_CALL { continue }
+                        if tree_name(models[Hsi.to_u64()].tree, n2) != pname { continue }
+                        let kids = tree_kids(models[Hsi.to_u64()].tree, n2)
+                        let recv2 = if kids.len() > 0 { kids[0] } else { NO_KID }
+                        if recv2 != NO_KID { continue }
+                        let (pos2, kw2) = args(mut e.st, ix, models, tails, n2, Hsi, H2.to_u32(), 0)
+                        let p2: Vec<u32> = []
+                        for v in pos2 {
+                            p2.push(binder_apply(mut e.st, ix, models, tails, Hsi, Hfi, outer.view_of(), okw.view_of(), Fsi, Ffi, NO_KID, v))
+                        }
+                        let _ = apply_row(mut e, ix, models, tails, key.0, key.1, row.clone(), Fsi, Ffi, p2, kw2, NO_KID, row.depth + 2)?
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The facts after a run, sorted as run.py sorts them.
+pub fn print_engine(e: Engine, models: [FileModel]) -> str {
+    let keys: Vec<FactKey> = []
+    for k in e.facts.keys_view() { keys.push(k.clone()) }
+    keys.sort_by { a, b =>
+        let c = a.file.cmp(b.file.clone())
+        if c is .Equal {
+            let c2 = a.fname.cmp(b.fname.clone())
+            if c2 is .Equal {
+                let c3 = a.line.cmp(b.line)
+                if c3 is .Equal {
+                    let c4 = a.gives.cmp(b.gives.clone())
+                    if c4 is .Equal {
+                        let c5 = a.verb.cmp(b.verb.clone())
+                        if c5 is .Equal { a.path.cmp(b.path.clone()) } else { c5 }
+                    } else { c4 }
+                } else { c3 }
+            } else { c2 }
+        } else { c }
+    }
+    let lines: Vec<str> = []
+    for k in keys {
+        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", lib: "", origin: 0, gid: 0, moved: false }
+        let v = if k.verb == "" { "-" } else { k.verb.clone() }
+        let fn0 = if k.fname == "" { "-" } else { k.fname.clone() }
+        lines.push("${k.gives}  $v  ${k.path}  ${k.file}:${k.line}  $fn0  ${info.how}")
+    }
+    let _ = models
+    if lines.len() == 0 { return "" }
+    let body = std.text.join(lines, "\n")
+    "$body\n"
+}
+
+pub fn lost_lines(e: Engine) -> str {
+    let items: Vec<(str, u32, u32)> = []
+    let i: u32 = 0
+    for k in e.lost_order {
+        let n = e.lost.get_cloned(k.clone()) ?? 0
+        items.push((k.clone(), n, i))
+        i += 1
+    }
+    items.sort_by { a, b =>
+        let c = b.1.cmp(a.1)
+        if c is .Equal { a.2.cmp(b.2) } else { c }
+    }
+    let lines: Vec<str> = []
+    for it in items {
+        lines.push("lost ${it.1}  ${it.0}")
+    }
+    if lines.len() == 0 { return "" }
+    let body = std.text.join(lines, "\n")
+    "$body\n"
+}
+
+fn collect_go_keys(models: [FileModel], si: u32, n: u32, folder: str, mut keys: Vec<(str, str, str)>) {
+    if n == NO_KID { return }
+    let tree = models[si.to_u64()].tree
+    let k = tree_kind(tree, n)
+    if k == KIND_OBJECT {
+        let typ = go_type_tail(tree_name(tree, n))
+        if typ != "" {
+            for c in tree_kids(tree, n) {
+                if c == NO_KID { continue }
+                if tree_kind(tree, c) == KIND_PAIR {
+                    let name = tree_name(tree, c)
+                    let key = (folder.clone(), typ.clone(), name)
+                    if !keys.contains(key.clone()) { keys.push(key) }
+                }
+            }
+        }
+    }
+    for c in tree_kids(tree, n) {
+        if c != NO_KID { collect_go_keys(models, si, c, folder, mut keys) }
+    }
+}
+
+fn go_field_walk(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, hr: HttpRules, rev: Map<u32, Vec<u32>>, si: u32, n: u32, fn_i: u32,
+    typ: str, name: str, d: u32, mut vals: Vec<u32>) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if n == NO_KID { return true }
+    let tree = models[si.to_u64()].tree
+    let k = tree_kind(tree, n)
+    let fn_here = fn_i
+    if k == KIND_FUNCTION {
+        let xv = tree.nodes[n.to_u64()].x
+        if xv < 0 { fn_here = (0 - xv.to_i64() - 1).to_u32() }
+    }
+    if k == KIND_OBJECT && go_type_tail(tree_name(tree, n)) == typ {
+        for c in tree_kids(tree, n) {
+            if c == NO_KID { continue }
+            if tree_kind(tree, c) == KIND_PAIR && tree_name(tree, c) == name {
+                let ck = tree_kids(tree, c)
+                if ck.len() > 0 && ck[0] != NO_KID {
+                    let v = ev(mut e.st, ix, models, tails, ck[0], si, fn_here, d + 1)
+                    let ups = custom_open_up(mut e, ix, models, tails, aws.clone(), hr.clone(), rev.clone(), v, si, fn_here, d, 0)?
+                    for x in ups { vals.push(x) }
+                }
+            }
+        }
+    }
+    for c in tree_kids(tree, n) {
+        if c != NO_KID {
+            let _ = go_field_walk(mut e, ix, models, tails, aws.clone(), hr.clone(), rev.clone(), si, c, fn_here, typ.clone(), name.clone(), d, mut vals)?
+        }
+    }
+    true
+}
+
+fn custom_open_up(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, hr: HttpRules, rev: Map<u32, Vec<u32>>, v: u32, fnsi: u32, fnfi: u32, d: u32, depth: u32)
+    -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let ps = places(mut e.st.vs, v)
+    if ps.len() == 0 || depth >= 3 {
+        let one: Vec<u32> = [v]
+        return one
+    }
+    let sites = sites_of(mut e, ix, models, tails, rev.clone(), fnsi, fnfi)?
+    let out: Vec<u32> = []
+    let lim: u64 = if sites.len() < 8 { sites.len() } else { 8 }
+    for i in 0..lim {
+        let F = sites[i]
+        if is_test_path(models[F.si.to_u64()].path.clone()) { continue }
+        let (pos, kw) = args(mut e.st, ix, models, tails, F.n, F.si, F.fi, d)
+        let bound = binder_apply(mut e.st, ix, models, tails, fnsi, fnfi, pos.view_of(), kw.view_of(), F.si, F.fi, F.inst, v)
+        let sub = custom_open_up(mut e, ix, models, tails, aws.clone(), hr.clone(), rev.clone(), bound, F.si, F.fi, d, depth + 1)?
+        for x in sub { out.push(x) }
+    }
+    if out.len() > 8 {
+        let cut: Vec<u32> = []
+        for i in 0..8 { cut.push(out[i]) }
+        return cut
+    }
+    if out.len() == 0 {
+        let one: Vec<u32> = [v]
+        return one
+    }
+    out
+}
+
+pub fn prefill_gofields(mut e: Engine, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, hr: HttpRules, rev: Map<u32, Vec<u32>>)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let keys: Vec<(str, str, str)> = []
+    for si in 0..models.len() {
+        if models[si].lang != "go" { continue }
+        if is_test_path(models[si].path.clone()) { continue }
+        let folder = folder_of(models[si].path.clone())
+        collect_go_keys(models, si.to_u32(), 0, folder, mut keys)
+    }
+    for _pass in 0..3 {
+        for key in keys.clone() {
+            let folder = key.0.clone()
+            let typ = key.1.clone()
+            let name = key.2.clone()
+            e.st.gofields.insert(key.clone(), u(mut e.st.vs, "field, in a circle"))
+            let vals: Vec<u32> = []
+            for si in 0..models.len() {
+                if models[si].lang != "go" || folder_of(models[si].path.clone()) != folder { continue }
+                if is_test_path(models[si].path.clone()) { continue }
+                if !ix.callnames[si].contains(typ.clone()) { continue }
+                let _ = go_field_walk(mut e, ix, models, tails, aws.clone(), hr.clone(), rev.clone(), si.to_u32(), 0, 0, typ.clone(), name.clone(), 0, mut vals)?
+            }
+            let r = if vals.len() > 0 { alt(mut e.st.vs, vals.view_of()) } else { u(mut e.st.vs, "a field nobody sets") }
+            e.st.gofields.insert(key.clone(), r)
+        }
+    }
+}

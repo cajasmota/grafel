@@ -28,4 +28,16 @@ public class Service {
 
   public void send(Object value) {
   }
+
+  public String fetchItems() {
+    return rest.getForObject("/items", String.class);
+  }
+
+  public String fetchPath(String path) {
+    return rest.getForObject(path, String.class);
+  }
+
+  public String useFetch() {
+    return fetchPath("/orders");
+  }
 }

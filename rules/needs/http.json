@@ -1,1 +1,32 @@
-{"gates": ["axios", "@angular/common/http", "node-fetch", "isomorphic-fetch", "cross-fetch", "fetch(", "RestTemplate", "WebClient", "requests", "httpx", "net/http"]}
+{
+ "gates": ["axios", "@angular/common/http", "node-fetch", "isomorphic-fetch", "cross-fetch", "fetch(", "RestTemplate", "WebClient", "requests", "httpx", "net/http"],
+ "kinds": ["axios", "requests", "fetch", "gohttp", "angular", "resttemplate", "webclient", "gohttpclient"],
+ "modules": {
+  "axios": "axios",
+  "requests": "requests",
+  "httpx": "requests",
+  "net/http": "gohttp",
+  "node-fetch": "fetch",
+  "isomorphic-fetch": "fetch",
+  "cross-fetch": "fetch"
+ },
+ "types": [
+  {"type": "HttpClient", "kind": "angular", "import": "@angular/common/http"},
+  {"type": "RestTemplate", "kind": "resttemplate", "import": "RestTemplate"},
+  {"type": "WebClient", "kind": "webclient", "import": "WebClient"},
+  {"type": "http.Client", "kind": "gohttpclient", "import": "net/http"},
+  {"type": "Client:http", "kind": "gohttpclient", "import": "net/http"}
+ ],
+ "new": {"RestTemplate": "resttemplate", "TestRestTemplate": "resttemplate"},
+ "verbs": ["get", "post", "put", "patch", "delete", "head", "options"],
+ "rest": {
+  "getForObject": "GET", "getForEntity": "GET", "headForHeaders": "HEAD",
+  "postForObject": "POST", "postForEntity": "POST", "postForLocation": "POST",
+  "put": "PUT", "delete": "DELETE", "patchForObject": "PATCH",
+  "exchange": "", "execute": "", "optionsForAllow": "OPTIONS"
+ },
+ "string_keep": ["replace", "replaceAll", "replaceFirst", "trim", "strip", "rstrip", "lstrip", "toString", "toLowerCase", "lower", "toLocaleLowerCase", "valueOf", "intern", "stripTrailing", "String", "StringValue", "requireNonNull", "Must", "str", "URI", "create_uri", "toURL", "toUri", "build_url_never", "normalize", "href", "Sprint", "toUriString"],
+ "string_arg": ["String", "valueOf", "str", "requireNonNull", "StringValue", "Must"],
+ "env_calls": ["getenv", "Getenv", "getProperty", "getRequiredProperty", "GetString", "LookupEnv"],
+ "encode": ["encodeURIComponent", "encodeURI", "quote", "quote_plus", "PathEscape", "QueryEscape", "encode", "urlencode", "format_url_param"]
+}

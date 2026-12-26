@@ -17,3 +17,15 @@ class Service:
         send(self.base)
         send(self.root)
         send(BASE)
+
+
+def fetch_items():
+    return requests.get("/items")
+
+
+def fetch_path(path):
+    return requests.get(path)
+
+
+def use_fetch():
+    return fetch_path("/orders")

@@ -47,3 +47,15 @@ func Use() {
 	send(BasePath)
 	send(c.SendBase())
 }
+
+func FetchItems() {
+	http.Get("/items")
+}
+
+func FetchPath(path string) {
+	http.Get(path)
+}
+
+func UseFetch() {
+	FetchPath("/orders")
+}

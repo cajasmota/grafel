@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { BASE_PATH, DEFAULT_URL } from './paths';
 import { VERBS } from './items';
 import { listItems, buildDefault as viaBarrel } from './index';
@@ -92,4 +93,16 @@ export function tooMany() {
   v = 'v7';
   v = 'v8';
   send(v);
+}
+
+export function fetchItems() {
+  return axios.get('/items');
+}
+
+export function fetchPath(path: string) {
+  return axios.get(path);
+}
+
+export function useFetchPath() {
+  return fetchPath('/orders');
 }
