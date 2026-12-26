@@ -123,6 +123,8 @@ priv fn files(dir: str, n: u64) -> Files needs { std.sys.Fs } fails { std.sys.Io
 /// The entity links without CONTAINS.
 priv fn entity_graph(o: Out) -> Csr {
     let ok = circle_kinds(o.kinds)
+    // Files that import each other are the circles of files.
+    ok[kind_number(o.kinds, "IMPORTS")] = false
     let off: Vec<u32> = Vec.with_capacity(o.n + 1)
     let to: Vec<u32> = Vec.with_capacity(o.to.len())
     off.push(0)

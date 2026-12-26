@@ -1,5 +1,4 @@
 $ cycles
-2 circles of functions and types, 1 circle of files
-2 in a circle: a.py, b.py
+1 circle of functions and types, 1 circle of files
 2 in a circle: f  a.py:4, g  b.py:4
 2 files in a circle: a.py, b.py
