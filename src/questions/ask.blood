@@ -44,6 +44,14 @@ pub fn all() -> Vec<Question> {
         args: [Arg { name: "query", required: false, number: false, about: "the question or words to search for" }],
     })
     out.push(Question {
+        name: "show",
+        about: "Read the code of a thing and of what it calls, with line numbers. Use it instead of opening files, before you say what a function does or under which condition.",
+        args: [
+            name.clone(),
+            Arg { name: "lines", required: false, number: true, about: "how many lines of code in all: default 200, highest 600" },
+        ],
+    })
+    out.push(Question {
         name: "cycles",
         about: "What depends on itself in a loop? Strongly connected groups of entities and of files.",
         args: [],
@@ -172,6 +180,9 @@ priv fn number_arg(q: Question, given: Map<str, str>, name: str) -> Option<u64> 
             .None => {
                 if name == "limit" {
                     fail BadNumber { text: "limit must be an integer from 1 to 200" }
+                }
+                if name == "lines" {
+                    fail BadNumber { text: "lines must be an integer from 1 to 600" }
                 }
                 fail BadNumber { text: "${q.name} needs $name as a whole number, got \"$v\"" }
             }
@@ -552,6 +563,18 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
         if extra.len() == 0 { return base }
         let more = std.text.join(extra, "\n")
         return grafel.answers.Text { text: "${base.text}\ncross-system links:\n$more", bad: false }
+    }
+    if q.name == "show" {
+        let raw = args.get_cloned("name") ?? ""
+        let line_arg: Option<u64> = try { number_arg(q.clone(), args.clone(), "lines")? } catch {
+            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+        }
+        let n: u64 = match line_arg {
+            .Some(v) => v,
+            .None => 200,
+        }
+        if n < 1 || n > 600 { return grafel.answers.Text { text: "lines must be an integer from 1 to 600", bad: true } }
+        return grafel.questions.show_answer(dir, raw, n)?
     }
     if q.name == "flow" {
         let name = resolved_name(dir, args.get_cloned("name") ?? "")?

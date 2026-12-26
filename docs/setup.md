@@ -12,6 +12,7 @@ At the end, `grafel check` prints `next: nothing to do` and exits 0. For that to
 grafel check                 # what is there and what to do next; exit 4 when something is to do
 grafel grammars update csharp # install or update one missing grammar pack
 grafel index                 # index this repository; repeat after source changes
+grafel show NAME             # read the code of a thing and of what it calls
 grafel serve                 # answer MCP on stdin/stdout for this folder
 ```
 
@@ -50,6 +51,7 @@ Ask grafel instead of grep when the question is about relationships between code
 function, what it calls, what it reaches or depends on, which files import a module, what a request
 or queue sets in motion, or where a named entity is defined. Use `grafel find NAME`,
 `grafel callers NAME`, `grafel callees NAME`, `grafel flow NAME`, `grafel impact NAME`,
-`grafel search WORDS` or the MCP tools. Use grep for exact text, literals, comments and
-configuration that the graph does not hold. If grafel says the index is not ready, run
+`grafel search WORDS`, `grafel show NAME` or the MCP tools. Use `grafel show NAME` instead of
+opening files before you say what a function does or under which condition. Use grep for exact
+text, literals, comments and configuration that the graph does not hold. If grafel says the index is not ready, run
 `grafel check` and follow its `next:` line.

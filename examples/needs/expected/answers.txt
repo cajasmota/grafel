@@ -30,3 +30,8 @@ $ callers OrderController.get
 asks for GET /orders/{id}:
 1 askers of GET /orders/{id}
 loadOrder  function  web/src/orders.ts:3
+$ show http:GET:/missing
+http:GET:/missing
+nothing in this repository answers GET /missing
+asked for by:
+  loadMissing  web/src/orders.ts:11

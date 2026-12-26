@@ -29,3 +29,8 @@ export const handler = async (event: any) => {
   // case 28: a state machine.
   await sfn.send(new StartExecutionCommand({ stateMachineArn: process.env.MACHINE }));
 };
+
+export function countdown(n: number): number {
+  if (n <= 0) return 0;
+  return countdown(n - 1);
+}

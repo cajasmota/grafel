@@ -125,6 +125,17 @@ priv fn field_ent(db: grafel.db.Db, mut m: Memo, fid: i64) -> Ent needs { grafel
     Ent { field: true, id: fid, kind: "field", name, file, line, ord: line }
 }
 
+/// The entity of node `id` as the answers show it, or None when there is no such node.
+pub fn ent_of(db: grafel.db.Db, id: i64) -> Option<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if id <= 0 { return .None }
+    let s = db.prepare("select 1 from node where id = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if !s.step()? { return .None }
+    let m = memo_new()
+    .Some(node_ent(db, mut m, id)?)
+}
+
 /// The nodes with this own name (kinds from 2 up: files, types, functions, the others).
 priv fn nodes_named(db: grafel.db.Db, own: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let s = db.prepare("select id from node where name = ?1 and kind >= 2")?
@@ -170,7 +181,7 @@ pub fn find(db: grafel.db.Db, want: str) -> Vec<Ent> needs { grafel.db.DbFlat } 
 }
 
 /// The path of an endpoint `http:<verb>:<path>`; empty for any other name.
-priv fn endpoint_path(name: str) -> str {
+pub fn endpoint_path(name: str) -> str {
     if !name.starts_with("http:") { return "" }
     let i: u64 = 5
     while i < name.len() && name.byte(i) != ':' { i += 1 }
@@ -279,13 +290,13 @@ priv fn endpoints_for(db: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.D
 }
 
 /// The functions that ask for endpoint `id`: the sources of its REQUESTS links.
-priv fn askers_of(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+pub fn askers_of(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and kind = 22")?
     ents_of(db, ids)?
 }
 
 /// `GET /orders/{id}` for endpoint `http:GET:/orders/{id}`.
-priv fn endpoint_words(name: str) -> str {
+pub fn endpoint_words(name: str) -> str {
     let rest = if name.starts_with("http:") { name[5..name.len()].clone() } else { name.clone() }
     let parts = rest.split(":")
     if parts.len() >= 2 {
@@ -362,7 +373,7 @@ pub fn callees(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat }
 }
 
 /// The order of the answers: the file's path, then the place in the file; no file last, by kind and name.
-priv fn key_of(e: Ent) -> std.bytes.Bytes {
+pub fn key_of(e: Ent) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     b.push_u32_be(if e.file == "" { 1 } else { 0 })
     b.push_bytes(std.bytes.of_str(e.file))
@@ -377,7 +388,7 @@ priv fn key_of(e: Ent) -> std.bytes.Bytes {
     b
 }
 
-priv fn sorted(ents: Vec<Ent>) -> Vec<Ent> {
+pub fn sorted(ents: Vec<Ent>) -> Vec<Ent> {
     let keys: Vec<(std.bytes.Bytes, u64)> = []
     for i in 0..ents.len() { keys.push((key_of(ents[i].clone()), i)) }
     keys.sort_by { x, y => std.slice.cmp(x.0.view_of(), y.0.view_of()) }

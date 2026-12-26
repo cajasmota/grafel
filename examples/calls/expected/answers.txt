@@ -153,3 +153,85 @@ Table  table  infra/app.ts:18
 $ find ?Table
 1 entity named Table
 Table  table  infra/app.ts:18
+$ show handler
+handler  ts/send.ts:18
+called by none
+18  export const handler = async (event: any) => {
+19    const notifier = new Notifier(process.env.TOPIC_ARN!);
+20    await notifier.notify('x');
+21    // case 10: source from another file, matched with the rule.
+22    await bridge.send(new PutEventsCommand({ Entries: [{ EventBusName: process.env.BUS, Source: SOURCE, DetailType: 'OrderPlaced', Detail: '{}' }] }));
+23    // case 11: DocumentClient of v2 through a configuration object.
+24    await docs.get({ TableName: config.table, Key: { id: '1' } }).promise();
+25    // case 12: no link, the address comes from a service.
+26    await sqs.send(new SendMessageCommand({ QueueUrl: await lookup(), MessageBody: 'x' }));
+27    // case 13: no link, one of two, picked while running.
+28    await sqs.send(new SendMessageCommand({ QueueUrl: event.fast ? 'fast-queue' : 'slow-queue', MessageBody: 'x' }));
+29    // case 28: a state machine.
+30    await sfn.send(new StartExecutionCommand({ stateMachineArn: process.env.MACHINE }));
+31  };
+uses:
+Notifier.notify  ts/notifier.ts:8
+8    async notify(body: string) {
+9      await this.client.send(new PublishCommand({ TopicArn: this.topic, Message: body, MessageAttributes: { kind: { DataType: 'String', StringValue: 'order' } } }));
+10    }
+lookup  ts/send.ts:14
+14  async function lookup(): Promise<string> {
+15    return (await fetch('http://config')).text();
+16  }
+$ show go/cmd/b/main.go:12
+handle  go/cmd/b/main.go:12
+called by none
+12  func handle(ctx context.Context) error {
+13  	publisher.New(nil, os.Getenv("QUEUE_URL")).Send(ctx, "b")
+14  	return nil
+15  }
+uses:
+New  go/publisher/publisher.go:15
+15  func New(client *sqs.Client, url string) *Publisher {
+16  	return &Publisher{client: client, url: url}
+17  }
+Publisher.Send  go/publisher/publisher.go:20
+20  func (p *Publisher) Send(ctx context.Context, body string) {
+21  	p.client.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: aws.String(p.url), MessageBody: aws.String(body)})
+22  }
+$ show countdown
+countdown  ts/send.ts:33
+called by countdown (ts/send.ts:33)
+33  export function countdown(n: number): number {
+34    if (n <= 0) return 0;
+35    return countdown(n - 1);
+36  }
+uses:
+countdown  ts/send.ts:33
+33  export function countdown(n: number): number {
+34    if (n <= 0) return 0;
+35    return countdown(n - 1);
+36  }
+$ show handler --lines 8
+handler  ts/send.ts:18
+called by none
+18  export const handler = async (event: any) => {
+...
+20    await notifier.notify('x');
+...
+uses:
+and 2 more
+$ show Config
+Config  go/config/config.go:3
+fields:
+  Table: string  go/config/config.go:4
+functions:
+  none
+$ show generatedStamp
+generatedStamp  ts/generated.ts:2
+called by none
+generated file ts/generated.ts, not shown
+uses: none
+$ show marked
+marked  ts/marker.ts:2
+called by none
+2  export function marked(): number {
+3    return 1;
+4  }
+uses: none

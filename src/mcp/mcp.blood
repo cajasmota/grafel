@@ -20,6 +20,7 @@ priv fn schema(q: grafel.questions.Question) -> str {
         out.push_str("\",\"description\":")
         std.json.push_str_with(mut out, a.about, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
         if a.name == "limit" { out.push_str(",\"minimum\":1,\"maximum\":200") }
+        if a.name == "lines" { out.push_str(",\"minimum\":1,\"maximum\":600") }
         out.push_str("}")
     }
     out.push_str("},\"required\":[")
@@ -41,7 +42,14 @@ priv fn schema(q: grafel.questions.Question) -> str {
 priv fn server() -> bloody.mcp.Server {
     let tools: Vec<bloody.mcp.Tool> = []
     for q in grafel.questions.all() {
-        tools.push(bloody.mcp.Tool { name: q.name.clone(), description: q.about.clone(), schema: schema(q) })
+        if q.name == "search" || q.name == "show" {
+            tools.push(bloody.mcp.Tool { name: q.name.clone(), description: q.about.clone(), schema: schema(q) })
+        }
+    }
+    for q in grafel.questions.all() {
+        if q.name != "search" && q.name != "show" {
+            tools.push(bloody.mcp.Tool { name: q.name.clone(), description: q.about.clone(), schema: schema(q) })
+        }
     }
     bloody.mcp.Server {
         name: "gp",

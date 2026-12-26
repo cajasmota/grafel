@@ -65,6 +65,7 @@ app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-stepfunctions  :1
+countdown -CALLS-> countdown  :35
 fact Audit app = infra/app.ts
 fact Audit app_stages = -
 fact Audit env = QUEUE_URL
@@ -206,6 +207,7 @@ field handler.py.fn: -  :0
 field handler.py.kinesis: -  :0
 field handler.py.s3: -  :0
 field handler.py.sqs: -  :0
+field marker.ts.marker: -  :0
 field names.ts.SOURCE: -  :0
 field repo.py.ddb: -  :0
 field send.ts.bridge: -  :0
@@ -218,9 +220,11 @@ file OrderHandler.java  -:0  [com.acme]
 file app.ts  -:0
 file config.go  -:0  [example.com/shop/config]
 file config.ts  -:0
+file generated.ts  -:0
 file handler.py  -:0
 file main.go  -:0  [example.com/shop/cmd/a]
 file main.go  -:0  [example.com/shop/cmd/b]
+file marker.ts  -:0
 file names.go  -:0  [example.com/shop/names]
 file names.ts  -:0
 file notifier.ts  -:0
@@ -245,6 +249,8 @@ function Orders.Partner  go/repo/repo.go:31
 function Orders.Put  go/repo/repo.go:21
 function Orders.PutAll  go/repo/repo.go:26
 function Publisher.Send  go/publisher/publisher.go:20
+function countdown  ts/send.ts:33
+function generatedStamp  ts/generated.ts:2
 function handle  go/cmd/a/main.go:24
 function handle  go/cmd/b/main.go:12
 function handler  ts/send.ts:18
@@ -252,6 +258,7 @@ function lookup  ts/send.ts:14
 function main  go/cmd/a/main.go:45
 function main  go/cmd/b/main.go:17
 function main  py/handler.py:13
+function marked  ts/marker.ts:2
 function orphan  ts/orphan.ts:4
 handle -CALLS-> Bus.Publish  :41
 handle -CALLS-> New  :13
