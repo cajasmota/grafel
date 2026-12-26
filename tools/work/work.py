@@ -144,7 +144,7 @@ def sh(host, cmd, folder=None, minutes=5, stdin="", ok=False):
     line = f"cd {shlex.quote(folder)} && {cmd}" if folder else cmd
     # The line gets its own process group, so that at the end of the time everything it started ends too.
     end = "$t=shift; $p=fork; if(!$p){setpgrp(0,0); exec @ARGV; exit 127} $SIG{ALRM}=sub{kill 9,-$p; exit 142}; alarm $t; waitpid $p,0; exit($?>>8 || ($? ? 1 : 0))"
-    line = f"perl -e '{end}' {int(minutes * 60)} bash -c {shlex.quote('export PATH=$HOME/gp-work/bin:$HOME/.opencode/bin:/opt/homebrew/bin:$PATH; ' + line)}"
+    line = f"perl -e '{end}' {int(minutes * 60)} bash -c {shlex.quote('export PATH=$HOME/Developer/grafel-work/bin:$HOME/.opencode/bin:/opt/homebrew/bin:$PATH; ' + line)}"
     p = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, line] if host else ["bash", "-c", line], input=stdin, capture_output=True, text=True, errors="replace")
     if ok and p.returncode: raise Refused(f"{cmd.split()[0]} failed on {host or 'this machine'}: {(p.stderr or p.stdout).strip()[-400:]}")
     return p
