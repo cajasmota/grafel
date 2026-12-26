@@ -356,7 +356,9 @@ priv fn walk_decls(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, ns: str
             emit_attrs(t, src, ids, c, mut out)
             let ac = t.child(c, ids.f_accessors)
             if ac != NONE { walk_body(t, src, ids, ac, t.end(c), mut out) }
-        } else if k == ids.global_statement || k == ids.local_declaration_statement || k == ids.expression_statement || k == ids.block {
+        } else if k == ids.global_statement {
+            walk_body(t, src, ids, c, src.len().to_u32(), mut out)
+        } else if k == ids.local_declaration_statement || k == ids.expression_statement || k == ids.block {
             walk_body(t, src, ids, c, t.end(c), mut out)
         } else if k == ids.local_function_statement {
             emit_local_function(t, src, ids, c, mut out)
@@ -412,7 +414,8 @@ priv fn emit_attrs(t: grafel.syntax.Tree, src: [u8], ids: Kinds, owner: u32, mut
                     if t.kind(arg) != ids.attribute_argument { continue }
                     let kids = t.named(arg)
                     if kids.len() == 0 { continue }
-                    grafel.wire.put_str(mut args, b"value")
+                    let key: Vec<u8> = if kids.len() >= 2 && t.kind(kids[0]) == ids.identifier { t.text(kids[0], src) } else { b"value" }
+                    grafel.wire.put_str(mut args, key)
                     let last = kids[kids.len() - 1]
                     grafel.wire.put_str(mut args, expr(t, src, ids, last, 0))
                 }

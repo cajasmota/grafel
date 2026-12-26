@@ -27,7 +27,7 @@ struct Ty {
     node: u32 = 4294967295
 }
 struct LocalType { ty: u32, s: u32, e: u32 }
-struct FRow { path: str, off: u64, ns: str, imports: Vec<ImportRow>, locals: Vec<LocalType> }
+struct FRow { path: str, off: u64, ns: str, imports: Vec<ImportRow>, locals: Vec<LocalType>, notes: Vec<grafel.emit.Note> }
 struct Pspan { s: u32, e: u32, name: str }
 
 struct R {
@@ -101,6 +101,17 @@ priv fn owner_local(locals: [LocalType], s: u32, e: u32) -> u32 {
     ty
 }
 
+priv fn parse_note_args(b: [u8]) -> Vec<(str, Vec<u8>)> fails { grafel.wire.Corrupt } {
+    let out: Vec<(str, Vec<u8>)> = []
+    let at: u64 = 0
+    while at < b.len() {
+        let k = grafel.wire.get_str(b, mut at)?
+        let v = grafel.wire.get_str(b, mut at)?
+        out.push((text(b[k.from..k.to]), b[v.from..v.to].to_vec()))
+    }
+    out
+}
+
 priv fn count_arity(rows: [grafel.wire.Row], s: u32, e: u32) -> u32 {
     let n: u32 = 0
     for x in rows {
@@ -126,11 +137,14 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         let spans: Vec<Pspan> = []
         let imports: Vec<ImportRow> = []
         let locals: Vec<LocalType> = []
+        let notes: Vec<grafel.emit.Note> = []
         for x in rows {
             if x.k == 'P' {
                 spans.push(Pspan { s: x.s, e: x.e, name: text(x.a) })
             } else if x.k == 'I' {
                 imports.push(ImportRow { target: text(x.a).trim().clone(), flags: text(x.b).trim().clone(), alias: text(x.c).trim().clone(), line: x.l })
+            } else if x.k == 'A' {
+                notes.push(grafel.emit.Note { name: text(x.a), args: parse_note_args(x.b)?, s: x.s, e: x.e, line: x.l })
             } else if x.k == 'T' {
                 let ns = namespace_at(spans, x.s)
                 let simple = text(x.a)
@@ -202,7 +216,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         } else if spans.len() > 0 {
             fns = spans[0].name.clone()
         }
-        r.files.push(FRow { path, off, ns: fns, imports, locals })
+        r.files.push(FRow { path, off, ns: fns, imports, locals, notes })
     }
     for fi in 0..r.files.len() {
         for imp in r.files[fi].imports.clone() {
