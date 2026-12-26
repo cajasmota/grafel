@@ -109,12 +109,16 @@ fn copy_var(v: grafel.rules.Var) -> grafel.rules.Var {
     let parts: Vec<grafel.rules.Part> = []
     for i in 0..v.parts.len() { parts.push(copy_part(v.parts[i])) }
     grafel.rules.Var { name: v.name.clone(), enum_value: v.enum_value, fallback: v.fallback.clone(), path: v.path, parts,
-        arg: v.arg, has_arg: v.has_arg, param: v.param, has_param: v.has_param, take: v.take.clone() }
+        arg: v.arg, has_arg: v.has_arg, param: v.param, has_param: v.has_param, take: v.take.clone(), self_mode: v.self_mode.clone() }
 }
 
 fn copy_emit(e: grafel.rules.Emit) -> grafel.rules.Emit {
     grafel.rules.Emit { kind: e.kind.clone(), name: e.name.clone(), link: e.link.clone(), handler_first: e.handler_first,
         shared: e.shared, fact: e.fact.clone(), value: e.value.clone() }
+}
+
+fn copy_repo(x: grafel.rules.Repo) -> grafel.rules.Repo {
+    grafel.rules.Repo { name: x.name.clone(), entity: x.entity }
 }
 
 fn copy_rule(r: grafel.rules.Rule) -> grafel.rules.Rule {
@@ -128,8 +132,12 @@ fn copy_rule(r: grafel.rules.Rule) -> grafel.rules.Rule {
     for i in 0..r.vars.len() { vars.push(copy_var(r.vars[i])) }
     let emit: Vec<grafel.rules.Emit> = []
     for i in 0..r.emit.len() { emit.push(copy_emit(r.emit[i])) }
+    let repositories: Vec<grafel.rules.Repo> = []
+    for i in 0..r.repositories.len() { repositories.push(copy_repo(r.repositories[i])) }
+    let writes: Vec<str> = []
+    for i in 0..r.writes.len() { writes.push(r.writes[i].clone()) }
     grafel.rules.Rule { id: r.id.clone(), on: r.on.clone(), class_any: any, class_none: none, triggers, vars, emit,
-        call_type: r.call_type.clone(), call_method: r.call_method.clone() }
+        call_type: r.call_type.clone(), call_method: r.call_method.clone(), repositories, writes }
 }
 
 /// The rules the old emitter still handles: those without any new word.

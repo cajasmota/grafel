@@ -6,14 +6,16 @@ pub struct BadRule { file: str, why: str }
 pub struct Part { on_class: bool, annotation: str, args: Vec<str> }
 pub struct Var {
     name: str, enum_value: bool, fallback: str, path: bool, parts: Vec<Part>,
-    arg: u64, has_arg: bool, param: u64, has_param: bool, take: str,
+    arg: u64, has_arg: bool, param: u64, has_param: bool, take: str, self_mode: str,
 }
 pub struct Emit { kind: str, name: str, link: str, handler_first: bool, shared: bool, fact: str, value: str }
 /// `fixed` holds, per annotation name, values set by the table itself.
 pub struct Trigger { annotation: str, fixed: Vec<(str, str)> }
+/// A repository type of a call rule: its short name, and which type argument is the entity.
+pub struct Repo { name: str, entity: u64 }
 pub struct Rule {
     id: str, on: str, class_any: Vec<str>, class_none: Vec<str>, triggers: Vec<Trigger>, vars: Vec<Var>, emit: Vec<Emit>,
-    call_type: str, call_method: str,
+    call_type: str, call_method: str, repositories: Vec<Repo>, writes: Vec<str>,
 }
 
 /// One library type: its type parameters, its parents, and what each method gives back.
@@ -74,7 +76,8 @@ fn rules_doc(file: str, text: [u8]) -> Vec<Rule> fails { BadRule, std.json.Bad, 
 fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std.json.Bad, std.Malformed } {
     want_kind(file, "rule #$n", obj, std.json.Kind.Object, "an object")?
     let who = rule_who(n, obj)?
-    let r = Rule { id: "", on: "", class_any: [], class_none: [], triggers: [], vars: [], emit: [], call_type: "", call_method: "" }
+    let r = Rule { id: "", on: "", class_any: [], class_none: [], triggers: [], vars: [], emit: [], call_type: "", call_method: "",
+        repositories: [], writes: [] }
     let seen: Vec<str> = []
     let it = obj
     loop {
@@ -92,25 +95,38 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 else if k == "emit" { r.emit = emits_of(file, who, f.value)? }
                 else if k == "type" { r.call_type = want_str(file, "$who: 'type'", f.value)? }
                 else if k == "method" { r.call_method = want_str(file, "$who: 'method'", f.value)? }
+                else if k == "repositories" { r.repositories = repos_of(file, who, f.value)? }
+                else if k == "writes" { r.writes = want_strs(file, "$who: 'writes'", f.value)? }
                 else { fail BadRule { file: file.clone(), why: "$who: unknown key '$k'" } }
             }
         }
     }
     if r.id == "" { fail BadRule { file: file.clone(), why: "$who: id is missing or empty" } }
     if r.on == "call" {
-        if r.call_type == "" { fail BadRule { file: file.clone(), why: "$who: a call rule needs 'type'" } }
-        if r.call_method == "" { fail BadRule { file: file.clone(), why: "$who: a call rule needs 'method'" } }
-        if r.triggers.len() > 0 { fail BadRule { file: file.clone(), why: "$who: a call rule cannot have annotations" } }
+        let by_type = r.call_type != "" || r.call_method != ""
+        if by_type {
+            if r.call_type == "" { fail BadRule { file: file.clone(), why: "$who: a call rule needs 'type'" } }
+            if r.call_method == "" { fail BadRule { file: file.clone(), why: "$who: a call rule needs 'method'" } }
+            if r.repositories.len() > 0 || r.writes.len() > 0 {
+                fail BadRule { file: file.clone(), why: "$who: 'repositories' and 'writes' cannot mix with 'type' and 'method'" }
+            }
+        } else if r.repositories.len() == 0 {
+            fail BadRule { file: file.clone(), why: "$who: a call rule needs 'type' and 'method' or 'repositories'" }
+        }
+        if r.repositories.len() == 0 && r.triggers.len() > 0 {
+            fail BadRule { file: file.clone(), why: "$who: a call rule cannot have annotations" }
+        }
+        if by_type && r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
     } else {
         if r.on != "method" && r.on != "class" && r.on != "field" {
             fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field or call" }
         }
-        if r.call_type != "" || r.call_method != "" {
-            fail BadRule { file: file.clone(), why: "$who: 'type' and 'method' are only for a rule on call" }
+        if r.call_type != "" || r.call_method != "" || r.repositories.len() > 0 || r.writes.len() > 0 {
+            fail BadRule { file: file.clone(), why: "$who: 'type', 'method', 'repositories' and 'writes' are only for a rule on call" }
         }
         if r.triggers.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no annotations, so it can never match" } }
+        if r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
     }
-    if r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
     // A fixed name with no var of its own is accepted, as the Go loader accepts it (rules_tests: "a good rule loads").
     r
 }
@@ -200,6 +216,7 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
     let param: u64 = 0
     let has_param = false
     let take = ""
+    let self_mode = ""
     let seen: Vec<str> = []
     let it = c
     loop {
@@ -219,9 +236,20 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
                 else if k == "arg" { arg = want_u64(file, "$vw: 'arg'", f.value)?; has_arg = true }
                 else if k == "param" { param = want_u64(file, "$vw: 'param'", f.value)?; has_param = true }
                 else if k == "take" { take = want_str(file, "$vw: 'take'", f.value)? }
+                else if k == "self" {
+                    let sm = want_str(file, "$vw: 'self'", f.value)?
+                    if sm != "snake" && sm != "name" { fail BadRule { file: file.clone(), why: "$vw: self is '$sm'; it must be 'snake' or 'name'" } }
+                    self_mode = sm
+                }
                 else { fail BadRule { file: file.clone(), why: "$vw: unknown key '$k'" } }
             }
         }
+    }
+    if self_mode != "" {
+        if args.len() > 0 || parts.len() > 0 { fail BadRule { file: file.clone(), why: "$vw: has 'self' with 'args' or 'parts'" } }
+        let key = if self_mode == "snake" { "$$self_snake" } else { "$$self" }
+        let one: Vec<str> = [key.clone()]
+        parts.push(Part { on_class: false, annotation: "", args: one })
     }
     if args.len() > 0 {
         if parts.len() > 0 { fail BadRule { file: file.clone(), why: "$vw: has both 'args' and 'parts'; 'args' would be ignored" } }
@@ -233,7 +261,29 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
     if take != "" && !has_arg && !has_param { fail BadRule { file: file.clone(), why: "$vw: 'take' needs 'arg' or 'param'" } }
     if (has_arg || has_param) && take == "" { fail BadRule { file: file.clone(), why: "$vw: 'arg' and 'param' need 'take'" } }
     Var { name: name.clone(), enum_value: enum_value, fallback: fallback, path: path, parts: parts,
-        arg: arg, has_arg: has_arg, param: param, has_param: has_param, take: take }
+        arg: arg, has_arg: has_arg, param: param, has_param: has_param, take: take, self_mode: self_mode }
+}
+
+/// `repositories`: repository type short name to the index of its entity type argument.
+fn repos_of(file: str, who: str, c: std.json.Cursor) -> Vec<Repo> fails { BadRule, std.json.Bad, std.Malformed } {
+    want_kind(file, "$who: 'repositories'", c, std.json.Kind.Object, "an object of numbers")?
+    let out: Vec<Repo> = []
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let name = key_of(f.key_raw)?
+                check_once(file, "$who: 'repositories'", mut seen, name)?
+                if f.value.kind()? != std.json.Kind.Number {
+                    fail BadRule { file: file.clone(), why: "$who: repository '$name' must be the index of its entity type argument" }
+                }
+                out.push(Repo { name: name.clone(), entity: f.value.as_u64()? })
+            }
+        }
+    }
+    out
 }
 
 fn parts_of(file: str, who: str, c: std.json.Cursor) -> Vec<Part> fails { BadRule, std.json.Bad, std.Malformed } {

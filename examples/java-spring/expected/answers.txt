@@ -17,11 +17,13 @@ UserController.createUser  com/example/demo/controller/UserController.java:33 (2
   answers POST /users
   UserService.create  com/example/demo/service/UserService.java:26 (2 getters)
     creates User
+    writes table table:user
 not in this repository: org.springframework (1)
 $ flow UserController.listUsers
 UserController.listUsers  com/example/demo/controller/UserController.java:23
   answers GET /users
   UserService.listAll  com/example/demo/service/UserService.java:18
+    reads table table:user
 not in this repository: org.springframework (1)
 $ impact UserService.create
 UserService.create  com/example/demo/service/UserService.java:26

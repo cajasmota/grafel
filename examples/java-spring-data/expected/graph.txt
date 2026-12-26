@@ -1,0 +1,80 @@
+BaseRepo -EXTENDS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :5
+BaseRepo.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :1
+Customer -MAPS_TO-> table:customer  :5
+Customer.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
+CustomerRepository -EXTENDS-> outside ext:org.springframework.data.repository.CrudRepository  :5
+CustomerRepository.java -IMPORTS-> outside ext:org.springframework.data.repository.CrudRepository  :1
+GhostRepository -EXTENDS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :5
+GhostRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :1
+Order -MAPS_TO-> table:orders  :6
+Order.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
+Order.java -IMPORTS-> outside ext:javax.persistence.Table  :1
+OrderRepository -EXTENDS-> BaseRepo  :8
+OrderRepository.java -IMPORTS-> outside ext:java.util.List  :1
+OrderRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.Modifying  :1
+OrderRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.Query  :1
+OrderRepository.java -IMPORTS-> outside ext:org.springframework.data.repository.query.Param  :1
+OrderService.allCustomers -CALLS-> outside ext:org.springframework.data.repository.CrudRepository.findAll  :37
+OrderService.allCustomers -READS-> table:customer  :37
+OrderService.allGhosts -CALLS-> outside ext:org.springframework.data.jpa.repository.JpaRepository.findAll  :45
+OrderService.archive -CALLS-> OrderRepository.archive  :29
+OrderService.archive -WRITES-> table:orders  :29
+OrderService.byCustomer -CALLS-> OrderRepository.findByCustomer  :17
+OrderService.byCustomer -READS-> table:orders  :17
+OrderService.byStatus -CALLS-> OrderRepository.findByStatus  :21
+OrderService.byStatus -READS-> table:orders  :21
+OrderService.java -IMPORTS-> outside ext:java.util.List  :1
+OrderService.nativeByStatus -CALLS-> OrderRepository.nativeByStatus  :25
+OrderService.nativeByStatus -READS-> table:orders  :25
+OrderService.place -CALLS-> OrderRepository.saveOrder  :33
+OrderService.place -WRITES-> table:orders  :33
+OrderService.removeCustomer -CALLS-> outside ext:org.springframework.data.repository.CrudRepository.delete  :41
+OrderService.removeCustomer -WRITES-> table:customer  :41
+field Customer.id: Long  :5
+field Customer.name: String  :5
+field Ghost.name: String  :3
+field Order.customer: String  :6
+field Order.id: Long  :6
+field Order.status: String  :6
+field OrderService.customers: CustomerRepository  :5
+field OrderService.ghosts: GhostRepository  :5
+field OrderService.orders: OrderRepository  :5
+file BaseRepo.java  -:0  [com.example.shop]
+file Customer.java  -:0  [com.example.shop]
+file CustomerRepository.java  -:0  [com.example.shop]
+file Ghost.java  -:0  [com.example.shop]
+file GhostRepository.java  -:0  [com.example.shop]
+file Order.java  -:0  [com.example.shop]
+file OrderRepository.java  -:0  [com.example.shop]
+file OrderService.java  -:0  [com.example.shop]
+function Customer.getId  com/example/shop/Customer.java:10
+function Customer.getName  com/example/shop/Customer.java:11
+function Ghost.getName  com/example/shop/Ghost.java:6
+function Order.getCustomer  com/example/shop/Order.java:14
+function Order.getId  com/example/shop/Order.java:13
+function Order.getStatus  com/example/shop/Order.java:15
+function Order.setStatus  com/example/shop/Order.java:16  [String]
+function OrderRepository.archive  com/example/shop/OrderRepository.java:17  [String;String]
+function OrderRepository.findByCustomer  com/example/shop/OrderRepository.java:9  [String]
+function OrderRepository.findByStatus  com/example/shop/OrderRepository.java:11  [String]
+function OrderRepository.nativeByStatus  com/example/shop/OrderRepository.java:14  [String]
+function OrderRepository.saveOrder  com/example/shop/OrderRepository.java:21  [Order]
+function OrderService.OrderService  com/example/shop/OrderService.java:10  [OrderRepository;CustomerRepository;GhostRepository]
+function OrderService.allCustomers  com/example/shop/OrderService.java:36
+function OrderService.allGhosts  com/example/shop/OrderService.java:44
+function OrderService.archive  com/example/shop/OrderService.java:28  [String;String]
+function OrderService.byCustomer  com/example/shop/OrderService.java:16  [String]
+function OrderService.byStatus  com/example/shop/OrderService.java:20  [String]
+function OrderService.nativeByStatus  com/example/shop/OrderService.java:24  [String]
+function OrderService.place  com/example/shop/OrderService.java:32  [Order]
+function OrderService.removeCustomer  com/example/shop/OrderService.java:40  [Customer]
+table table:customer  -:5  [jpa-entity-table]
+table table:orders  -:6  [jpa-table]
+type BaseRepo  com/example/shop/BaseRepo.java:5
+type Customer  com/example/shop/Customer.java:5
+type CustomerRepository  com/example/shop/CustomerRepository.java:5
+type Ghost  com/example/shop/Ghost.java:3
+type GhostRepository  com/example/shop/GhostRepository.java:5
+type Order  com/example/shop/Order.java:6
+type OrderRepository  com/example/shop/OrderRepository.java:8
+type OrderService  com/example/shop/OrderService.java:5
