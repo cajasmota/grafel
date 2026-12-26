@@ -436,6 +436,22 @@ fn builtin(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.t
     .None
 }
 
+/// The project class a call creates, when the name it calls means one.
+fn created_class(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    need(p, 2)?
+    let got = grafel.types.unknown()
+    if e[p.at(0).from..p.at(0).to].len() == 0 {
+        let n = text(e[p.at(1).from..p.at(1).to])
+        if visible(r, n, pos).len() > 0 { return .None }
+        got = name_of(mut r, n)?
+    } else {
+        let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
+        got = member(mut r, t, text(e[p.at(1).from..p.at(1).to]))?
+    }
+    if got.p != grafel.types.NONE && r.p.types[got.p.to_u64()].kind == "class" { return .Some(got.p) }
+    .None
+}
+
 /// `p` is receiver, name, arguments.
 fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = call(mut r, e, p, pos)?

@@ -176,6 +176,13 @@ fn call_link(mut r: R, x: grafel.wire.Row, mut s: grafel.emit.Sink, mut st: Stat
     if e.len() == 1 && e[0] == '?' { return }
     st.calls += 1
     let p = grafel.wire.split(e)?
+    if created_class(mut r, e, p, x.s)? is .Some(cls) {
+        st.project += 1
+        s.link(from, "CREATES", type_entity(r, cls).id(), "type", x.l)?
+        let (hit, _) = find(mut r, grafel.types.project(cls, []), "__init__")?
+        if hit is .Some(h) { s.link(from, "CALLS", op_id(mut r, h.t, h.m), "type", x.l)? }
+        return
+    }
     let c = call(mut r, e, p, x.s)?
     if c.hit is .Some(h) {
         st.project += 1

@@ -61,11 +61,11 @@ manage.py -CALLS-> main  :14
 manage.py -IMPORTS-> outside ext:django.core.management  :1
 manage.py -IMPORTS-> outside ext:os  :1
 manage.py -IMPORTS-> outside ext:sys  :1
-models.py -CALLS-> outside ?ActiveUserManager  :21
 models.py -CALLS-> outside ext:django.db.models.BooleanField  :18
 models.py -CALLS-> outside ext:django.db.models.CharField  :17
 models.py -CALLS-> outside ext:django.db.models.EmailField  :16
 models.py -CALLS-> outside ext:django.db.models.Manager  :20
+models.py -CREATES-> ActiveUserManager  :21
 models.py -IMPORTS-> outside ext:django.db  :1
 signals.py -IMPORTS-> models.py  :1
 signals.py -IMPORTS-> outside ext:django.db.models.signals  :1

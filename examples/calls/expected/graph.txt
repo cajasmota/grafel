@@ -435,8 +435,8 @@ job report-fn  -:0
 lookup -CALLS-> outside ?fetch  :15
 lookup -CALLS-> outside ?text  :15
 machine Flow  infra/app.ts:22
+main -CALLS-> OrderRepo.__init__  :14
 main -CALLS-> OrderRepo.save  :14
-main -CALLS-> outside ?OrderRepo  :14
 main -CALLS-> outside ?get_item  :25
 main -CALLS-> outside ?invoke  :22
 main -CALLS-> outside ?put_object  :16
@@ -447,6 +447,7 @@ main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :18
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :46
 main -CALLS-> outside ext:os.environ.get  :16
 main -CALLS-> outside ext:os.getenv  :18
+main -CREATES-> OrderRepo  :14
 main -SENDS_TO-> Clicks  :18
 main -SENDS_TO-> report-fn  :22
 main -WRITES-> Files  :16
