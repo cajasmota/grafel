@@ -23,6 +23,9 @@ library() {
 # copy <from> <to>
 copy() { cmp -s "$1" "$2" 2>/dev/null || { cp "$1" "$2.tmp"; mv "$2.tmp" "$2"; echo "copied $2"; worked=1; }; }
 
+# A generated parser of tens of megabytes is kept compressed.
+for z in vendor/*/src/parser.c.gz; do [ -e "${z%.gz}" ] && [ ! "$z" -nt "${z%.gz}" ] || { gunzip -c "$z" > "${z%.gz}.tmp"; mv "${z%.gz}.tmp" "${z%.gz}"; }; done
+
 for dir in grammars/*/; do
   dir=${dir%/}; lang=${dir##*/}
   [ "$lang" = built ] && continue

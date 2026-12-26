@@ -4,3 +4,4 @@ __pycache__/
 .blood/
 grammars/built/
 vendor/built/
+/vendor/csharp/src/parser.c

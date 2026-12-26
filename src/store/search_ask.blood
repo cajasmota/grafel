@@ -204,15 +204,6 @@ pub linear struct Searcher { priv idx: std.ReadMap, priv vec: Option<std.ReadMap
 @derive(Copy, Eq)
 pub enum Mode { Words, Meaning, Joined }
 
-pub fn mode_of(s: str) -> Option<Mode> {
-    match s {
-        "words" => .Some(.Words),
-        "meaning" => .Some(.Meaning),
-        "joined" => .Some(.Joined),
-        _ => .None,
-    }
-}
-
 /// The dot product of two vectors of signed bytes whose length is a multiple of 16.
 fn dot(a: [u8], b: [u8]) -> i32 {
     let acc = std.simd.i32x4.splat(0)
