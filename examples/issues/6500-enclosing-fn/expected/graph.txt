@@ -1,10 +1,10 @@
 Svc.byCode -CALLS-> base  :7
 Svc.byCode -CALLS-> outside ext:axios.default.get  :7
-Svc.byCode -REQUESTS-> http:GET:/x/things/:code  :7
+Svc.byCode -REQUESTS-> http:GET:/x/things/{code}  :7
 X.one -CALLS-> outside ext:@nestjs/common.Get.Get  :4
-X.one -IMPLEMENTS-> http:GET:/x/things/:code  :5
+X.one -IMPLEMENTS-> http:GET:/x/things/{code}  :5
 d.ts -IMPORTS-> outside ext:axios  :1
-endpoint http:GET:/x/things/:code  srv.controller.ts:5  [nest-endpoint]
+endpoint http:GET:/x/things/{code}  srv.controller.ts:5  [nest-endpoint]
 field d.ts.BASE: -  :0
 file d.ts  -:0
 file srv.controller.ts  -:0

@@ -13,7 +13,7 @@ UsersController.one -CALLS-> RequirePage  :9
 UsersController.one -CALLS-> UsersService.find  :10
 UsersController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :8
 UsersController.one -CALLS-> outside ext:@nestjs/common.Param.Param  :10
-UsersController.one -IMPLEMENTS-> http:GET:/users/:id  :10
+UsersController.one -IMPLEMENTS-> http:GET:/users/{id}  :10
 UsersService -CREATES-> Wallet  :11
 UsersService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepository.InjectRepository  :12
 UsersService.find -CALLS-> outside ext:typeorm.Repository.findOne  :13
@@ -46,7 +46,7 @@ Wallet.show -CALLS-> Money.add  :3
 Wallet.show -CALLS-> Money.format  :3
 Wallet.show -CREATES-> Money  :3
 endpoint http:GET:/users  src/users/users.controller.ts:14  [nest-endpoint]
-endpoint http:GET:/users/:id  src/users/users.controller.ts:10  [nest-endpoint]
+endpoint http:GET:/users/{id}  src/users/users.controller.ts:10  [nest-endpoint]
 endpoint http:POST:/users  src/users/users.controller.ts:11  [nest-endpoint]
 fact UsersService.names calls left out = 2
 field FacetSpec.pipeline: -  :2

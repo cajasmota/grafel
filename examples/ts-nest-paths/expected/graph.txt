@@ -1,0 +1,19 @@
+ItemsController.any -CALLS-> outside ext:@nestjs/common.Get.Get  :14
+ItemsController.any -IMPLEMENTS-> http:GET:/items/*  :15
+ItemsController.bad -CALLS-> outside ext:@nestjs/common.Get.Get  :17
+ItemsController.byNumber -CALLS-> outside ext:@nestjs/common.Get.Get  :8
+ItemsController.byNumber -IMPLEMENTS-> http:GET:/items/{id}  :9
+ItemsController.maybe -CALLS-> outside ext:@nestjs/common.Get.Get  :11
+ItemsController.maybe -IMPLEMENTS-> http:GET:/items/{id}  :12
+ItemsController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+ItemsController.one -IMPLEMENTS-> http:GET:/items/{id}  :6
+endpoint http:GET:/items/*  src/items.controller.ts:15  [nest-endpoint]
+endpoint http:GET:/items/{id}  src/items.controller.ts:6  [nest-endpoint]
+file items.controller.ts  -:0
+function ItemsController.any  src/items.controller.ts:15
+function ItemsController.bad  src/items.controller.ts:18
+function ItemsController.byNumber  src/items.controller.ts:9
+function ItemsController.maybe  src/items.controller.ts:12
+function ItemsController.one  src/items.controller.ts:6
+items.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+type ItemsController  src/items.controller.ts:4

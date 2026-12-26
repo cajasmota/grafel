@@ -222,25 +222,75 @@ pub fn template(s: str, sets: [(str, str)]) -> str {
     name
 }
 
-fn joined(vals: [str], got: [str], path: bool) -> Vec<str> {
+fn joined(vals: [str], got: [str], path: bool) -> Option<Vec<str>> {
     let out: Vec<str> = []
     for x in 0..vals.len() {
         for y in 0..got.len() {
-            let piece = if path { segment(got[y]) } else { got[y].clone() }
-            out.push("${vals[x]}$piece")
+            if path {
+                let .Some(piece) = segment(got[y].clone()) else { return .None }
+                out.push("${vals[x]}$piece")
+            } else {
+                out.push("${vals[x]}${got[y]}")
+            }
         }
     }
-    out
+    .Some(out)
 }
 
-fn segment(y: str) -> str {
+fn word_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128
+}
+
+/// One path part; `:name` (with a regex or modifier) becomes `{name}`.
+fn path_part(part: str) -> Option<str> {
+    let n = part.len()
+    if n == 0 || part.byte(0) != ':' { return .Some(part.clone()) }
+    let end: u64 = 1
+    while end < n && word_byte(part.byte(end)) { end += 1 }
+    if end == 1 { return .None }
+    let name = part[1..end].clone()
+    let i = end
+    if i < n && part.byte(i) == '(' {
+        let depth: u64 = 1
+        i += 1
+        let closed = false
+        while i < n && !closed {
+            let c = part.byte(i)
+            if c == '\\' && i + 1 < n {
+                i += 2
+                continue
+            }
+            if c == '(' { depth += 1 }
+            else if c == ')' {
+                depth -= 1
+                if depth == 0 {
+                    i += 1
+                    closed = true
+                    break
+                }
+            }
+            i += 1
+        }
+        if !closed { return .None }
+    }
+    while i < n && (part.byte(i) == '?' || part.byte(i) == '+' || part.byte(i) == '*') { i += 1 }
+    if i != n { return .None }
+    .Some("{${name}}")
+}
+
+fn segment(y: str) -> Option<str> {
     let from: u64 = 0
     let to = y.len()
     while from < to && y.byte(from) == 47 { from += 1 }
     while to > from && y.byte(to - 1) == 47 { to -= 1 }
-    if from == to { return "" }
+    if from == to { return .Some("") }
     let mid = y[from..to].clone()
-    "/$mid"
+    let parts: Vec<str> = []
+    for raw in mid.split("/") {
+        let .Some(p) = path_part(raw.clone()) else { return .None }
+        parts.push(p)
+    }
+    .Some("/${std.text.join(parts, "/")}")
 }
 
 fn join_piece(vals: [str], got: [str], sep: str) -> Vec<str> {
@@ -290,7 +340,10 @@ fn resolve_var(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [
                 }
                 if refused { break }
                 if v.join != "" { vals = join_piece(vals, got, v.join.clone()) }
-                else { vals = joined(vals, got, v.path) }
+                else {
+                    let .Some(x) = joined(vals, got, v.path) else { refused = true; break }
+                    vals = x
+                }
             }
             if refused { return .None }
             let pname = if v.take != "" && v.has_param && v.take == "type" { param_type(v.param) } else { "" }

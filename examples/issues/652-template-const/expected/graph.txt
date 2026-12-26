@@ -1,13 +1,13 @@
 InspController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :4
 InspController.one -CALLS-> outside ext:@nestjs/common.Param.Param  :5
-InspController.one -IMPLEMENTS-> http:GET:/inspections/:id  :5
+InspController.one -IMPLEMENTS-> http:GET:/inspections/{id}  :5
 InspController.remove -CALLS-> outside ext:@nestjs/common.Delete.Delete  :6
 InspController.remove -CALLS-> outside ext:@nestjs/common.Param.Param  :7
-InspController.remove -IMPLEMENTS-> http:DELETE:/inspections/:id  :7
+InspController.remove -IMPLEMENTS-> http:DELETE:/inspections/{id}  :7
 delGroup -CALLS-> outside ext:axios.default.delete  :4
-delGroup -REQUESTS-> http:DELETE:/inspections/:id  :4
-endpoint http:DELETE:/inspections/:id  server/insp.controller.ts:7  [nest-endpoint]
-endpoint http:GET:/inspections/:id  server/insp.controller.ts:5  [nest-endpoint]
+delGroup -REQUESTS-> http:DELETE:/inspections/{id}  :4
+endpoint http:DELETE:/inspections/{id}  server/insp.controller.ts:7  [nest-endpoint]
+endpoint http:GET:/inspections/{id}  server/insp.controller.ts:5  [nest-endpoint]
 field inspections.api.ts.BASE_PATH: -  :0
 file insp.controller.ts  -:0
 file inspections.api.ts  -:0
@@ -16,7 +16,7 @@ function InspController.remove  server/insp.controller.ts:7
 function delGroup  client/inspections.api.ts:4
 function getGroup  client/inspections.api.ts:3
 getGroup -CALLS-> outside ext:axios.default.get  :3
-getGroup -REQUESTS-> http:GET:/inspections/:id  :3
+getGroup -REQUESTS-> http:GET:/inspections/{id}  :3
 insp.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
 inspections.api.ts -IMPORTS-> outside ext:axios  :1
 type InspController  server/insp.controller.ts:3
