@@ -22,6 +22,9 @@ struct NotReady { why: str }
 /// `grafel forget` found no index to remove: exit 3.
 struct Missing { text: str }
 
+/// `grafel report` found no index or no measures log: exit 4.
+struct NoMeasures { text: str }
+
 /// The groups of repositories: the answers of grafel.group, written as they are.
 priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, grafel.db.DbFlat } fails { Usage, Unanswered, std.sys.IoError, grafel.db.DbError } {
     let what = a[0].clone()
@@ -171,6 +174,7 @@ priv fn usage_groups() -> str {
     lines.push("  grafel clean")
     lines.push("more:")
     lines.push("  grafel check [--json]")
+    lines.push("  grafel report [FILE]")
     lines.push("  grafel serve [<dir>]")
     lines.push("  grafel document <file>")
     lines.push("  grafel grammars list|update [lang]")
@@ -185,7 +189,7 @@ priv fn usage_groups() -> str {
 }
 
 priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat, grafel.search.DbRank }
-    fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
+    fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, NoMeasures, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
@@ -194,7 +198,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         std.sys.Stdio.write_out("${usage_groups()}\n")?
         return
     }
-    if a.len() < 2 && a[0] != "index" && a[0] != "list" && a[0] != "clean" && a[0] != "serve" && a[0] != "check" { fail Usage { why: usage_groups() } }
+    if a.len() < 2 && a[0] != "index" && a[0] != "list" && a[0] != "clean" && a[0] != "serve" && a[0] != "check" && a[0] != "report" { fail Usage { why: usage_groups() } }
     for q in grafel.questions.all() {
         if q.name == a[0] {
             grafel.questions.question_cmd(q, a.clone())?
@@ -272,6 +276,8 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "document" => document_cmd(a)?,
         // grafel check [--json]                 what is there, what to do next
         "check" => check_cmd(a)?,
+        // grafel report [FILE]                  one file with the measures of all indexes
+        "report" => grafel.report.cmd(a)?,
         // grafel serve <dir>                    the MCP server on stdin and stdout
         "serve" => serve_cmd(a)?,
         // grafel values <dir> [--lost]   what each function sends or asks for, found through any wrapper (not in the usage)
@@ -299,6 +305,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             FirstIndex { text } => { std.sys.Stdio.eprintln(text); 4 }
             NotReady { .. } => 4,
             Missing { text } => { std.sys.Stdio.eprintln(text); 3 }
+            NoMeasures { text } => { std.sys.Stdio.eprintln(text); 4 }
             StageFailed { code, .. } => code,
             // A write whose error names no file (std's write_all keeps no path) is named by its command, so that the
             // message says where it failed: the stage (`grafel: stage-db-base: File too large`), or the folder of `index`.

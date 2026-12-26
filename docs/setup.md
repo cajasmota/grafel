@@ -55,6 +55,8 @@ Cursor (`~/.cursor/mcp.json`):
 
 Each index run and each question (command or MCP) adds one JSON line to `metrics.jsonl` in the index folder (`~/.grafel/repos/...` by default, or under `GRAFEL_HOME`). It records timings, memory, counts and unsupported file endings, and never code names or paths. Set `GRAFEL_METRICS=0` to leave the log unwritten. The file keeps its last 500 lines.
 
+To give feedback, run `grafel report` (or `grafel report FILE`) and attach the file it writes (`grafel-report.md` in this folder by default). Read it first: it has the machine and program, a short table for each index named `repository 1`, `repository 2` in order of files with no repository names or paths, timings and peak memory, questions by kind, failed runs, the last 50 raw measure lines, and empty lines for `What did you ask?`, `What was wrong or missing?` and `What helped?`. Nothing is sent anywhere. If `metrics.jsonl` is missing or empty, run `grafel index` first; `GRAFEL_METRICS=0` switches the log off, so there is nothing to report.
+
 ## For AGENTS.md
 
 Ask grafel instead of grep when the question is about relationships between code: who calls a

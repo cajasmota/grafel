@@ -1,0 +1,535 @@
+/// `grafel report [FILE]`: one Markdown file with the measures of every index on this machine.
+namespace grafel.report
+
+struct StepMeasure { label: str = "", seconds: f64 = 0.0, peak_mb: u64 = 0 }
+
+struct IndexRow {
+    day: str = "",
+    program: str = "",
+    os: str = "",
+    cores: u64 = 0,
+    memory_mb: u64 = 0,
+    reason: str = "",
+    files: u64 = 0,
+    bytes: u64 = 0,
+    languages: Vec<(str, u64)> = [],
+    unsupported: Vec<(str, u64)> = [],
+    nodes: u64 = 0,
+    links: u64 = 0,
+    unknown_calls: u64 = 0,
+    syntax_errors: u64 = 0,
+    left_out: u64 = 0,
+    seconds: f64 = 0.0,
+    peak_mb: u64 = 0,
+    peak_step: str = "",
+    steps: Vec<StepMeasure> = [],
+    index_mb: u64 = 0,
+    exit_code: u64 = 0,
+    error: str = "",
+}
+
+struct QuestionRow {
+    day: str = "",
+    program: str = "",
+    question: str = "",
+    ms: u64 = 0,
+    refresh_ms: u64 = 0,
+    answer_bytes: u64 = 0,
+    found: bool = false,
+}
+
+enum Row { Index { row: IndexRow }, Question { row: QuestionRow } }
+
+struct LogFile { mtime: i64 = 0, order: u64 = 0, raw: Vec<str> = [], rows: Vec<Row> = [], bad: u64 = 0 }
+struct Repo { files: u64 = 0, order: u64 = 0, row: Option<IndexRow> = .None }
+
+priv fn field(v: std.json.Value, name: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = v else { return .None }
+    for i in 0..keys.len() {
+        if keys[i] == name { return .Some(values[i].clone()) }
+    }
+    .None
+}
+
+priv fn str_field(v: std.json.Value, name: str) -> Option<str> {
+    let .Some(x) = field(v, name) else { return .None }
+    let .Str { value } = x else { return .None }
+    .Some(value)
+}
+
+priv fn value_u64(x: std.json.Value) -> Option<u64> {
+    let .Number { value } = x else { return .None }
+    try { .Some(std.num.parse_u64(value.text)?) } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+}
+
+priv fn value_f64(x: std.json.Value) -> Option<f64> {
+    let .Number { value } = x else { return .None }
+    try { .Some(std.num.parse_f64(value.text)?) } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+priv fn u64_field(v: std.json.Value, name: str) -> Option<u64> {
+    let .Some(x) = field(v, name) else { return .None }
+    value_u64(x)
+}
+
+priv fn f64_field(v: std.json.Value, name: str) -> Option<f64> {
+    let .Some(x) = field(v, name) else { return .None }
+    value_f64(x)
+}
+
+priv fn bool_field(v: std.json.Value, name: str) -> Option<bool> {
+    let .Some(x) = field(v, name) else { return .None }
+    let .Bool { value } = x else { return .None }
+    .Some(value)
+}
+
+priv fn map_u64(v: std.json.Value, name: str) -> Option<Vec<(str, u64)>> {
+    let .Some(x) = field(v, name) else { return .None }
+    let .Object { keys, values } = x else { return .None }
+    let out: Vec<(str, u64)> = []
+    for i in 0..keys.len() {
+        let .Some(n) = value_u64(values[i].clone()) else { return .None }
+        out.push((keys[i].clone(), n))
+    }
+    out.sort_by { a, b => a.0.cmp(b.0) }
+    .Some(out)
+}
+
+priv fn steps_field(v: std.json.Value, name: str) -> Option<Vec<StepMeasure>> {
+    let .Some(x) = field(v, name) else { return .None }
+    let .Object { keys, values } = x else { return .None }
+    let out: Vec<StepMeasure> = []
+    for i in 0..keys.len() {
+        let .List { items: pair } = values[i].clone() else { return .None }
+        if pair.len() < 2 { return .None }
+        let .Some(sec) = value_f64(pair[0].clone()) else { return .None }
+        let .Some(peak) = value_u64(pair[1].clone()) else { return .None }
+        out.push(StepMeasure { label: keys[i].clone(), seconds: sec, peak_mb: peak })
+    }
+    .Some(out)
+}
+
+priv fn parse_index(v: std.json.Value) -> Option<Row> {
+    let .Some(day) = str_field(v, "day") else { return .None }
+    let .Some(program) = str_field(v, "program") else { return .None }
+    let .Some(os) = str_field(v, "os") else { return .None }
+    let .Some(cores) = u64_field(v, "cores") else { return .None }
+    let .Some(memory_mb) = u64_field(v, "memory_mb") else { return .None }
+    let .Some(reason) = str_field(v, "reason") else { return .None }
+    let .Some(files) = u64_field(v, "files") else { return .None }
+    let .Some(bytes) = u64_field(v, "bytes") else { return .None }
+    let .Some(languages) = map_u64(v, "languages") else { return .None }
+    let .Some(unsupported) = map_u64(v, "unsupported") else { return .None }
+    let .Some(nodes) = u64_field(v, "nodes") else { return .None }
+    let .Some(links) = u64_field(v, "links") else { return .None }
+    let .Some(unknown_calls) = u64_field(v, "unknown_calls") else { return .None }
+    let .Some(syntax_errors) = u64_field(v, "syntax_errors") else { return .None }
+    let .Some(left_out) = u64_field(v, "left_out") else { return .None }
+    let .Some(seconds) = f64_field(v, "seconds") else { return .None }
+    let .Some(peak_mb) = u64_field(v, "peak_mb") else { return .None }
+    let .Some(peak_step) = str_field(v, "peak_step") else { return .None }
+    let .Some(steps) = steps_field(v, "steps") else { return .None }
+    let .Some(index_mb) = u64_field(v, "index_mb") else { return .None }
+    let .Some(exit_code) = u64_field(v, "exit") else { return .None }
+    let .Some(error) = str_field(v, "error") else { return .None }
+    .Some(Row.Index { row: IndexRow {
+        day, program, os, cores, memory_mb, reason, files, bytes, languages, unsupported,
+        nodes, links, unknown_calls, syntax_errors, left_out, seconds, peak_mb, peak_step,
+        steps, index_mb, exit_code, error,
+    } })
+}
+
+priv fn parse_question(v: std.json.Value) -> Option<Row> {
+    let .Some(question) = str_field(v, "question") else { return .None }
+    let .Some(ms) = u64_field(v, "ms") else { return .None }
+    let .Some(found) = bool_field(v, "found") else { return .None }
+    let day = str_field(v, "day") ?? ""
+    let program = str_field(v, "program") ?? ""
+    let refresh_ms = u64_field(v, "refresh_ms") ?? 0
+    let answer_bytes = u64_field(v, "answer_bytes") ?? 0
+    .Some(Row.Question { row: QuestionRow { day, program, question, ms, refresh_ms, answer_bytes, found } })
+}
+
+priv fn parse_line(text: str) -> Option<Row> {
+    let bytes = std.bytes.of_str(text)
+    let tree = try { std.json.decode_bytes<std.json.Value>(bytes)? } catch {
+        std.json.Bad { .. } => return .None,
+    }
+    let .Some(kind) = str_field(tree, "kind") else { return .None }
+    if kind == "index" { return parse_index(tree) }
+    if kind == "question" { return parse_question(tree) }
+    .None
+}
+
+priv fn read_log(path: str, order: u64) -> LogFile needs { std.sys.Fs } fails { std.sys.IoError } {
+    let mtime = try { std.sys.Fs.stat(path.clone())?.modified.ns } catch { std.sys.IoError { .. } => 0 }
+    let raw = std.sys.Fs.read(path)?
+    let text = std.text.from_utf8_lossy(raw.view_of())
+    let log = LogFile { mtime, order, raw: [], rows: [], bad: 0 }
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t == "" { continue }
+        let one = t.clone()
+        match parse_line(one.clone()) {
+            .Some(r) => { log.raw.push(one); log.rows.push(r) },
+            .None => { log.bad += 1 },
+        }
+    }
+    log
+}
+
+priv fn median_f64(xs: Vec<f64>) -> f64 {
+    if xs.len() == 0 { return 0.0 }
+    let v = xs.clone()
+    v.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let n = v.len()
+    if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
+}
+
+priv fn max_f64(xs: Vec<f64>) -> f64 {
+    let m: f64 = 0.0
+    for i in 0..xs.len() {
+        if i == 0 || xs[i] > m { m = xs[i] }
+    }
+    m
+}
+
+priv fn human_bytes(n: u64) -> str {
+    if n < 1024 { return "$n B" }
+    if n < 1048576 {
+        let q = n / 1024
+        let r = (n % 1024) * 10 / 1024
+        return "$q.$r KB"
+    }
+    if n < 1073741824 {
+        let q = n / 1048576
+        let r = (n % 1048576) * 10 / 1048576
+        return "$q.$r MB"
+    }
+    let q = n / 1073741824
+    let r = (n % 1073741824) * 10 / 1073741824
+    "$q.$r GB"
+}
+
+priv fn pct_tenths(part: u64, whole: u64) -> str {
+    if whole == 0 { return "0.0%" }
+    let t = part * 1000 / whole
+    "${t / 10}.${t % 10}%"
+}
+
+priv fn pair_text(xs: Vec<(str, u64)>) -> str {
+    if xs.len() == 0 { return "none" }
+    let parts: Vec<str> = []
+    for p in xs { parts.push("${p.0} ${p.1}") }
+    std.text.join(parts, ", ")
+}
+
+priv fn reason_label(r: str) -> str {
+    if r == "first" { return "first index" }
+    if r == "changed" { return "after a change" }
+    if r == "nothing" { return "nothing changed" }
+    if r == "new program" { return "new program" }
+    r.clone()
+}
+
+priv fn split_error(e: str) -> (str, str) {
+    let ps = e.split(": ")
+    if ps.len() >= 2 {
+        let step = ps[0].clone()
+        let kind = std.text.join(ps[1..ps.len()].to_vec(), ": ")
+        return (step, kind)
+    }
+    if e == "" { return ("-".clone(), "unknown".clone()) }
+    ("-".clone(), e.clone())
+}
+
+priv fn fail_no_index() fails { grafel.NoMeasures } {
+    fail grafel.NoMeasures { text: "grafel: no index yet: run grafel index" }
+}
+
+priv fn fail_no_log() fails { grafel.NoMeasures } {
+    fail grafel.NoMeasures { text: "grafel: no measures log yet: run grafel index (with GRAFEL_METRICS not 0)" }
+}
+
+pub fn make_text() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { grafel.NoMeasures, std.sys.IoError } {
+    let entries = grafel.places.entries()?
+    if entries.len() == 0 { fail_no_index()? }
+    let logs: Vec<LogFile> = []
+    for i in 0..entries.len() {
+        let path = std.path.join(entries[i].dir.clone(), "metrics.jsonl")
+        if std.sys.Fs.exists(path.clone())? {
+            logs.push(read_log(path, i)?)
+        }
+    }
+    if logs.len() == 0 { fail_no_log()? }
+    let total_lines: u64 = 0
+    for l in logs { total_lines += l.raw.len() + l.bad }
+    if total_lines == 0 { fail_no_log()? }
+    logs.sort_by { a, b => if a.mtime != b.mtime { a.mtime.cmp(b.mtime) } else { a.order.cmp(b.order) } }
+
+    let times: Map<str, Vec<f64>> = []
+    let steps: Map<str, Vec<f64>> = []
+    let step_peak: Map<str, u64> = []
+    let failed: Map<str, u64> = []
+    let q_ms: Map<str, Vec<f64>> = []
+    let q_total: Map<str, u64> = []
+    let q_none: Map<str, u64> = []
+    let repos: Vec<Repo> = []
+    let meta = IndexRow {}
+    let q_day = ""
+    let q_program = ""
+    let peak_mb: u64 = 0
+    let peak_step = ""
+    let bad_total: u64 = 0
+    let failed_runs: u64 = 0
+    let ok_runs: u64 = 0
+
+    for log in logs {
+        bad_total += log.bad
+        let last_ok_idx: Option<u64> = .None
+        for i in 0..log.rows.len() {
+            match log.rows[i] {
+                .Index { row } => {
+                    meta.day = row.day.clone()
+                    meta.program = row.program.clone()
+                    meta.os = row.os.clone()
+                    meta.cores = row.cores
+                    meta.memory_mb = row.memory_mb
+                    if row.exit_code == 0 {
+                        last_ok_idx = .Some(i)
+                        ok_runs += 1
+                        let key = row.reason.clone()
+                        if !times.modify(key.clone(), { v => v.push(row.seconds) }) {
+                            times.insert(key, [row.seconds])
+                        }
+                        if row.peak_mb > peak_mb {
+                            peak_mb = row.peak_mb
+                            peak_step = row.peak_step.clone()
+                        }
+                        for st in row.steps {
+                            if !steps.modify(st.label.clone(), { v => v.push(st.seconds) }) {
+                                steps.insert(st.label.clone(), [st.seconds])
+                            }
+                            if !step_peak.modify(st.label.clone(), { v => if st.peak_mb > v { v = st.peak_mb } }) {
+                                step_peak.insert(st.label.clone(), st.peak_mb)
+                            }
+                        }
+                    } else {
+                        failed_runs += 1
+                        let (step, kind) = split_error(row.error.clone())
+                        let key = "$step\t$kind"
+                        if !failed.modify(key.clone(), { v => v += 1 }) {
+                            failed.insert(key, 1)
+                        }
+                    }
+                },
+                .Question { row } => {
+                    q_day = row.day.clone()
+                    q_program = row.program.clone()
+                    let q = row.question.clone()
+                    let msf = row.ms.to_f64()
+                    if !q_ms.modify(q.clone(), { v => v.push(msf) }) {
+                        q_ms.insert(q.clone(), [msf])
+                    }
+                    if !q_total.modify(q.clone(), { v => v += 1 }) {
+                        q_total.insert(q.clone(), 1)
+                    }
+                    if !row.found {
+                        if !q_none.modify(q.clone(), { v => v += 1 }) {
+                            q_none.insert(q.clone(), 1)
+                        }
+                    }
+                },
+            }
+        }
+        let chosen: Option<IndexRow> = match last_ok_idx {
+            .Some(idx) => match log.rows[idx] { .Index { row } => .Some(row.clone()), _ => .None },
+            .None => .None,
+        }
+        let files: u64 = if chosen is .Some(r) { r.files } else { 0 }
+        repos.push(Repo { files, order: log.order, row: chosen })
+    }
+    if meta.day == "" && meta.program == "" {
+        meta.day = q_day
+        meta.program = q_program
+    }
+    repos.sort_by { a, b => if a.files != b.files { b.files.cmp(a.files) } else { a.order.cmp(b.order) } }
+
+    let raw_all: Vec<str> = []
+    for log in logs {
+        for line in log.raw { raw_all.push(line.clone()) }
+    }
+    let last_raw = if raw_all.len() > 50 { raw_all.slice(raw_all.len() - 50, raw_all.len()) } else { raw_all }
+
+    let out: Vec<str> = []
+    out.push("# grafel report".clone())
+    out.push("".clone())
+    out.push("## Machine and program".clone())
+    out.push("".clone())
+    out.push("| Measure | Value |".clone())
+    out.push("|---|---|".clone())
+    out.push("| os | ${if meta.os == "" { "not known".clone() } else { meta.os.clone() }} |")
+    out.push("| cores | ${if meta.cores == 0 { "not known".clone() } else { "${meta.cores}" }} |")
+    out.push("| memory | ${if meta.memory_mb == 0 { "not known".clone() } else { "${meta.memory_mb} MB" }} |")
+    out.push("| program | ${if meta.program == "" { "not known".clone() } else { meta.program.clone() }} |")
+    out.push("| day | ${if meta.day == "" { "not known".clone() } else { meta.day.clone() }} |")
+    out.push("".clone())
+
+    out.push("## Repositories".clone())
+    out.push("".clone())
+    for i in 0..repos.len() {
+        let repo = repos[i].clone()
+        let n = i + 1
+        out.push("### repository $n".clone())
+        out.push("".clone())
+        out.push("| Measure | Value |".clone())
+        out.push("|---|---|".clone())
+        match repo.row {
+            .Some(r) => {
+                out.push("| Files | ${r.files} |")
+                out.push("| Size | ${human_bytes(r.bytes)} |")
+                out.push("| Index size | ${r.index_mb} MB |")
+                out.push("| Languages | ${pair_text(r.languages.clone())} |")
+                out.push("| Nodes | ${r.nodes} |")
+                out.push("| Links | ${r.links} |")
+                let whole = r.links + r.unknown_calls
+                out.push("| Unknown calls | ${r.unknown_calls} (${pct_tenths(r.unknown_calls, whole)}) |")
+                out.push("| Files with syntax errors | ${r.syntax_errors} |")
+                out.push("| Left out | ${r.left_out} |")
+                out.push("| Unsupported endings | ${pair_text(r.unsupported.clone())} |")
+            },
+            .None => {
+                out.push("| Measures | not known |")
+            },
+        }
+        out.push("".clone())
+    }
+
+    out.push("## Time and memory".clone())
+    out.push("".clone())
+    out.push("| Run | Runs | Middle (s) | Slowest (s) |".clone())
+    out.push("|---|---:|---:|---:|".clone())
+    let reasons: Vec<str> = ["first".clone(), "changed".clone(), "nothing".clone(), "new program".clone()]
+    for k in times.keys_view() {
+        if !reasons.contains(k.clone()) { reasons.push(k.clone()) }
+    }
+    for r in reasons {
+        let vals = times.get_cloned(r.clone()) ?? []
+        let runs = vals.len()
+        let mid = if runs == 0 { "-".clone() } else { std.text.fmt_f64_fixed(median_f64(vals.clone()), 2) }
+        let slow = if runs == 0 { "-".clone() } else { std.text.fmt_f64_fixed(max_f64(vals.clone()), 2) }
+        out.push("| ${reason_label(r.clone())} | $runs | $mid | $slow |")
+    }
+    out.push("".clone())
+    if ok_runs == 0 {
+        out.push("Peak memory: not known".clone())
+    } else {
+        let step_s = if peak_step == "" { "no step recorded".clone() } else { peak_step.clone() }
+        out.push("Peak memory: $peak_mb MB in step `$step_s`".clone())
+    }
+    out.push("".clone())
+    out.push("### Five slowest steps".clone())
+    out.push("".clone())
+    let step_stats: Vec<(str, u64, f64, f64, u64)> = []
+    for k in steps.keys_view() {
+        let vals = steps.get_cloned(k.clone()) ?? []
+        let pk = step_peak.get_cloned(k.clone()) ?? 0
+        step_stats.push((k.clone(), vals.len(), median_f64(vals.clone()), max_f64(vals), pk))
+    }
+    step_stats.sort_by { a, b => if a.3 > b.3 { .Less } else if a.3 < b.3 { .Greater } else if a.2 > b.2 { .Less } else if a.2 < b.2 { .Greater } else { a.0.cmp(b.0) } }
+    if step_stats.len() == 0 {
+        out.push("No steps in the log.".clone())
+    } else {
+        out.push("| Step | Runs | Middle (s) | Slowest (s) | Peak (MB) |".clone())
+        out.push("|---|---:|---:|---:|---:|".clone())
+        let upto = if step_stats.len() > 5 { 5 } else { step_stats.len() }
+        for i in 0..upto {
+            let s = step_stats[i].clone()
+            out.push("| ${s.0} | ${s.1} | ${std.text.fmt_f64_fixed(s.2, 2)} | ${std.text.fmt_f64_fixed(s.3, 2)} | ${s.4} |")
+        }
+    }
+    out.push("".clone())
+
+    out.push("## Questions".clone())
+    out.push("".clone())
+    if q_ms.len() == 0 {
+        out.push("No questions in the log.".clone())
+    } else {
+        let q_keys: Vec<str> = []
+        for k in q_ms.keys_view() { q_keys.push(k.clone()) }
+        q_keys.sort_by { a, b => a.cmp(b) }
+        out.push("| Question | Runs | Middle (ms) | Slowest (ms) | Found nothing |".clone())
+        out.push("|---|---:|---:|---:|---:|".clone())
+        for k in q_keys {
+            let vals = q_ms.get_cloned(k.clone()) ?? []
+            let total = q_total.get_cloned(k.clone()) ?? vals.len()
+            let none = q_none.get_cloned(k.clone()) ?? 0
+            let mid = median_f64(vals.clone())
+            let slow = max_f64(vals)
+            out.push("| $k | $total | ${std.text.fmt_f64_fixed(mid, 1)} | ${std.text.fmt_f64_fixed(slow, 1)} | ${pct_tenths(none, total)} |")
+        }
+    }
+    out.push("".clone())
+
+    out.push("## Runs that failed".clone())
+    out.push("".clone())
+    out.push("Failed runs: $failed_runs".clone())
+    out.push("".clone())
+    if failed.len() > 0 {
+        let frows: Vec<(str, str, u64)> = []
+        for k in failed.keys_view() {
+            let n = failed.get_cloned(k.clone()) ?? 0
+            let ps = k.split("\t")
+            let step = if ps.len() > 0 { ps[0].clone() } else { "-".clone() }
+            let kind = if ps.len() > 1 { ps[1].clone() } else { "".clone() }
+            frows.push((step, kind, n))
+        }
+        frows.sort_by { a, b => if a.2 != b.2 { b.2.cmp(a.2) } else if a.0 != b.0 { a.0.cmp(b.0) } else { a.1.cmp(b.1) } }
+        out.push("| Step | Kind | How often |".clone())
+        out.push("|---|---|---:|".clone())
+        for r in frows {
+            out.push("| ${r.0} | ${r.1} | ${r.2} |")
+        }
+    }
+    out.push("".clone())
+
+    out.push("## Raw lines".clone())
+    out.push("".clone())
+    out.push("Lines read: $total_lines. Lines that could not be read and were skipped: $bad_total. Showing the last ${last_raw.len()}.".clone())
+    out.push("".clone())
+    out.push("```".clone())
+    for line in last_raw { out.push(line.clone()) }
+    out.push("```".clone())
+    out.push("".clone())
+
+    out.push("## Your feedback".clone())
+    out.push("".clone())
+    out.push("What did you ask?".clone())
+    out.push("".clone())
+    out.push("".clone())
+    out.push("".clone())
+    out.push("What was wrong or missing?".clone())
+    out.push("".clone())
+    out.push("".clone())
+    out.push("".clone())
+    out.push("What helped?".clone())
+    out.push("".clone())
+    out.push("".clone())
+    std.text.join(out, "\n")
+}
+
+pub fn cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.Usage, grafel.NoMeasures, std.sys.IoError } {
+    if a.len() > 2 { fail grafel.Usage { why: "usage: grafel report [FILE]" } }
+    let path = if a.len() == 2 { a[1].clone() } else { "grafel-report.md".clone() }
+    if std.sys.Fs.exists(path.clone())? {
+        fail grafel.Usage { why: "the file $path exists; choose another file name" }
+    }
+    let text = make_text()?
+    std.sys.Fs.write(path.clone(), std.bytes.of_str(text))?
+    std.sys.Stdio.write_out(std.bytes.of_str("$path\nread it, then attach it: it has no names and no paths; nothing was sent\n"))?
+}
