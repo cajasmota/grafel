@@ -434,7 +434,7 @@ priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.
     if t.text != "" { std.sys.Stdio.write_out("${t.text}\n")? }
 }
 
-/// `grafel document <file>`: reads a JSON or YAML file into one tree and prints it, one node a line.
+/// `grafel document <file>`: reads a JSON, YAML or XML file into one tree and prints it, one node a line.
 priv fn document_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Usage, Unanswered, std.sys.IoError } {
     if a.len() != 2 { fail Usage { why: usage() } }
     let name = a[1].clone()
@@ -639,7 +639,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "group-missing" => group_cmd(a)?,
         "group-callers" => group_cmd(a)?,
         "group-from" => group_cmd(a)?,
-        // grafel document <file>                one JSON or YAML file as a tree
+        // grafel document <file>                one JSON, YAML or XML file as a tree
         "document" => document_cmd(a)?,
         // grafel serve <dir>                    the MCP server on stdin and stdout
         "serve" => serve_cmd(a)?,

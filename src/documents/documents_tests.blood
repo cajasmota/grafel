@@ -213,3 +213,95 @@ test "render prints one line per node with indentation and line" {
     let lines = out.split("\n")
     assert lines.len() == 4
 }
+
+test "XML elements, attributes, text and lines" {
+    let t = parse("a.xml", "<?xml version=\"1.0\"?>\n<root id=\" 7 \">\n  <child a='x'> hi &amp; bye </child>\n  <empty/>\n  <child>second</child>\n</root>\n")?
+    let root = t.first[0]
+    assert t.kind[0] == LIST && t.kind[root.to_u64()] == MAP
+    assert t.strs[t.key[root.to_u64()].to_u64()] == "root"
+    assert t.line[root.to_u64()] == 2
+    assert text(t, get(t, root, "@id")) == " 7 "
+    let first = get(t, root, "child")
+    assert t.line[first.to_u64()] == 3
+    assert t.kind[first.to_u64()] == MAP
+    assert text(t, get(t, first, "@a")) == "x"
+    assert text(t, get(t, first, "#text")) == "hi & bye"
+    let empty = get(t, root, "empty")
+    assert empty != NONE && t.first[empty.to_u64()] == NONE && t.line[empty.to_u64()] == 4
+    let second = t.next[t.next[first.to_u64()].to_u64()]
+    assert second != NONE && t.line[second.to_u64()] == 5
+    assert text(t, get(t, second, "#text")) == "second"
+    assert get(t, root, "#text") == NONE
+}
+
+test "XML namespace prefixes and paths" {
+    let t = parse("n.xml", "<a:r xmlns:a='urn:x' xsi:type=\"T\"><a:item>1</a:item></a:r>")?
+    let root = t.first[0]
+    assert t.strs[t.key[root.to_u64()].to_u64()] == "r"
+    assert text(t, get(t, root, "@type")) == "T"
+    let item = get(t, root, "item")
+    assert item != NONE && path(t, item) == "r.item"
+}
+
+test "XML entities, CDATA, comments, processing instructions and DOCTYPE" {
+    let t = parse("e.xml", "<?xml version=\"1.0\"?>\n<!DOCTYPE root [\n <!ENTITY e \"x > y\">\n]>\n<!-- c -->\n<root a=\"&lt;&quot;&apos;\" b=\"&unknown;\">\n  &lt;b&gt; &amp; &quot;q&quot; &apos; &foo; &#10;x&#x41;\n  <![CDATA[<u>&amp;]]>\n  <?pi data?>\n</root>")?
+    let root = t.first[0]
+    assert text(t, get(t, root, "@a")) == "<\"'"
+    assert text(t, get(t, root, "@b")) == "&unknown;"
+    let s = text(t, get(t, root, "#text"))
+    assert s.contains("<b> & \"q\" ' &foo; \nxA")
+    assert s.contains("<u>&amp;")
+    assert t.line[root.to_u64()] == 6
+}
+
+test "XML encodings Latin-1 and Windows-1252" {
+    let bs = std.bytes.Bytes.new()
+    bs.push_str("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>caf")
+    bs.push_byte(233)
+    bs.push_str("</a>")
+    let t = read("e.xml", bs)?
+    assert text(t, get(t, t.first[0], "#text")) == "café"
+    let w = std.bytes.Bytes.new()
+    w.push_str("<?xml version='1.0' encoding='windows-1252'?><a>")
+    w.push_byte(128)
+    w.push_byte(151)
+    w.push_str("</a>")
+    let t2 = read("e.xml", w)?
+    assert text(t2, get(t2, t2.first[0], "#text")) == "€—"
+    assert bad_reason("u.xml", "<?xml version=\"1.0\" encoding=\"UTF-16\"?><a/>") != ""
+    assert bad_line("u.xml", "<?xml version=\"1.0\" encoding=\"UTF-16\"?><a/>") == 1
+}
+
+test "XML unclosed tags say their line" {
+    assert bad_reason("b.xml", "<a>") == "unclosed tag"
+    assert bad_line("b.xml", "<a>\n<b>") == 2
+    assert bad_line("b.xml", "<a>\n<b>\n</a>") == 3
+    assert bad_line("b.xml", "<a>\n<input") == 2
+}
+
+test "XML file endings are accepted" {
+    let names: Vec<str> = ["a.xml", "b.ktr", "c.kjb", "d.jrxml", "e.csproj", "f.props", "g.config", "h.xsd", "i.wsdl"]
+    for name in names {
+        let t = parse(name, "<r><x>1</x></r>")?
+        assert text(t, get(t, get(t, t.first[0], "x"), "#text")) == "1"
+    }
+}
+
+test "XML BOM and CRLF keep opening-tag lines" {
+    let bs = std.bytes.Bytes.new()
+    bs.push_byte(239)
+    bs.push_byte(187)
+    bs.push_byte(191)
+    bs.push_str("<?xml version=\"1.0\"?>\r\n<a>\r\n<b>x</b>\r\n</a>")
+    let t = read("r.xml", bs)?
+    let a = t.first[0]
+    assert t.line[a.to_u64()] == 2
+    assert t.line[get(t, a, "b").to_u64()] == 3
+}
+
+test "XML malformed tags and unsupported escapes" {
+    assert bad_reason("x.xml", "<a x=\"1\"") == "unclosed tag"
+    assert bad_reason("x.xml", "<a></b>") == "mismatched closing tag"
+    let t = parse("x.xml", "<a>&#xD800; &#1114112; &#x110000;</a>")?
+    assert text(t, get(t, t.first[0], "#text")) == "&#xD800; &#1114112; &#x110000;"
+}

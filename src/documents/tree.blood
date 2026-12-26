@@ -171,45 +171,12 @@ fn shown(s: str) -> str {
 
 fn label(t: Tree, node: u32) -> str {
     let n = node.to_u64()
-    let k = t.kind[n]
-    let val = if scalar(k) { shown(text(t, node)) } else { "" }
+    // An element at the top of an XML file has a name though its parent is a list.
+    let head = if t.key[n] != 0 || t.parent[n] != NONE && t.kind[t.parent[n].to_u64()] == MAP { "${t.strs[t.key[n].to_u64()]}:" } else { "-" }
     let tg = tag_of(t, node)
-    let base = if t.parent[n] == NONE {
-        "-"
-    } else if t.kind[t.parent[n].to_u64()] == MAP {
-        let ki = t.key[n]
-        let key = if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
-        if scalar(k) {
-            if val == "" { "${key}:" } else { "${key}: $val" }
-        } else {
-            "${key}:"
-        }
-    } else {
-        if scalar(k) && val != "" { "- $val" } else { "-" }
-    }
-    if tg == "" { return base }
-    if scalar(k) {
-        if val == "" {
-            if t.parent[n] != NONE && t.kind[t.parent[n].to_u64()] == MAP {
-                let ki = t.key[n]
-                let key = if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
-                return "${key}: $tg"
-            }
-            return "- $tg"
-        }
-        if t.parent[n] != NONE && t.kind[t.parent[n].to_u64()] == MAP {
-            let ki = t.key[n]
-            let key = if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
-            return "${key}: $tg $val"
-        }
-        return "- $tg $val"
-    }
-    if t.parent[n] != NONE && t.kind[t.parent[n].to_u64()] == MAP {
-        let ki = t.key[n]
-        let key = if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
-        return "${key}: $tg"
-    }
-    "- $tg"
+    if tg != "" { head = "$head $tg" }
+    let val = if scalar(t.kind[n]) { shown(text(t, node)) } else { "" }
+    if val == "" { head } else { "$head $val" }
 }
 
 fn render_node(t: Tree, node: u32, depth: u32, mut out: Vec<str>) {
@@ -299,8 +266,15 @@ fn is_number(s: str) -> bool {
     i == n
 }
 
+fn xml_name(name: str) -> bool {
+    name.ends_with(".xml") || name.ends_with(".ktr") || name.ends_with(".kjb") || name.ends_with(".jrxml")
+        || name.ends_with(".csproj") || name.ends_with(".props") || name.ends_with(".config")
+        || name.ends_with(".xsd") || name.ends_with(".wsdl")
+}
+
 pub fn read(name: str, bytes: [u8]) -> Tree fails { Bad } {
     if name.ends_with(".json") { return read_json(bytes)? }
     if name.ends_with(".yaml") || name.ends_with(".yml") { return read_yaml(bytes)? }
+    if xml_name(name) { return read_xml(bytes)? }
     fail Bad { line: 1, reason: "unknown file type" }
 }
