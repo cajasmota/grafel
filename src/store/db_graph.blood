@@ -69,11 +69,13 @@ pub struct Ctx {
     ords: Map<u64, u64>
     /// Set by an edit (`edit_ctx`): nothing is loaded, so every source may have rows, and a name is looked up in graph.db.
     all_rows: bool
+    /// The node keys of a new file, while its unique index is made at the end (`write_base`).
+    nkeys: Set<u64>
 }
 
 priv fn ctx_new() -> Ctx {
     Ctx { next: 1, cross_next: CROSS_BASE, outs: 1, dirs: [], outside: [], rules: [], pkeys: [], pids: [], rows_lang: [],
-        rows_cross: [], keys: [], ords: [], all_rows: false }
+        rows_cross: [], keys: [], ords: [], all_rows: false, nkeys: Set.new() }
 }
 
 /// Whether node `v` is the source of link rows in the file (see `Ctx.rows_lang`).
@@ -295,12 +297,10 @@ priv fn take_id(mut c: Ctx, cross: bool) -> u64 {
 
 /// A text as text when it is UTF-8, else as bytes, so that the bytes are kept whole.
 priv fn put_text(s: grafel.db.Stmt, i: u32, b: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
-    try {
-        let t = std.text.from_utf8_slice(b)?
-        s.bind_text(i, t)?
-    } catch {
-        std.Malformed { .. } => s.bind_bytes(i, b)?
-        _ => ?
+    if std.bytes.is_valid_utf8(b) {
+        s.bind_text_bytes(i, b)?
+    } else {
+        s.bind_bytes(i, b)?
     }
 }
 
@@ -309,10 +309,10 @@ priv fn put_id(s: grafel.db.Stmt, i: u32, v: u64) needs { grafel.db.DbFlat } fai
     if v == 0 { s.bind_null(i)? } else { s.bind_i64(i, v.to_i64())? }
 }
 
-/// Inserts one node with the key `key`. False when a node with that key is there already (SQLite's code 19, which the
-/// unique index of `key` gives); the statement is reset in either case.
-priv fn try_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
-    line: u32, length: u32, ord: u64, key: u64) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+/// Binds the columns of one row of `node`.
+@inline
+priv fn bind_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     n.bind_i64(1, id.to_i64())?
     put_id(n, 2, owner)?
     put_id(n, 3, file)?
@@ -324,6 +324,13 @@ priv fn try_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, fo
     if has_extra { put_text(n, 9, extra)? } else { n.bind_null(9)? }
     n.bind_i64(10, key.to_i64())?
     n.bind_i64(11, ord.to_i64())?
+}
+
+/// Inserts one node with the key `key`. False when a node with that key is there already (SQLite's code 19, which the
+/// unique index of `key` gives); the statement is reset in either case.
+priv fn try_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    bind_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)?
     let rc: u32 = 0
     try { let _ = n.step()? } catch {
         grafel.db.DbError { code, .. } => { rc = code }
@@ -336,13 +343,27 @@ priv fn try_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, fo
     fail grafel.db.DbError { code: rc, text: "graph.db: a node could not be written" }
 }
 
+/// Inserts one node into a new file, whose keys are free (the set said so) and whose unique index is not made yet.
+priv fn write_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    bind_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)?
+    let _ = n.step()?
+    n.reset()?
+}
+
 /// Writes a node with the first key of its base that is free: the place among the nodes with that base. Returns the key.
-priv fn put_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+/// In a new file the keys are kept here and the unique index is made at the end; `cross` adds to a file whose index is there.
+priv fn put_node(n: grafel.db.Stmt, mut c: Ctx, cross: bool, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
     line: u32, length: u32, ord: u64, base: u64) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError, grafel.emit.BadEmit } {
     let place: u64 = 0
     while place < 1024 {
         let key = key_at(base, place)
-        if try_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)? { return key }
+        if cross {
+            if try_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)? { return key }
+        } else if c.nkeys.insert(key) {
+            write_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)?
+            return key
+        }
         place += 1
     }
     fail grafel.emit.BadEmit { why: "more than 1024 nodes with one key" }
@@ -523,6 +544,31 @@ priv fn note_path(mut fpath: Map<u64, Vec<u8>>, mut files: Map<str, u64>, kind: 
     }
 }
 
+/// The common one-byte case of `grafel.wire.get_uvarint`, with the same failure for damaged bytes.
+@inline
+priv fn next_varint(b: [u8], mut at: u64) -> u64 fails { grafel.wire.Corrupt } {
+    if at < b.len() && b[at] < 128 {
+        let v = b[at].to_u64()
+        at += 1
+        return v
+    }
+    grafel.wire.get_uvarint(b, mut at)?
+}
+
+/// The common one-byte-length case of `grafel.wire.get_str`, with the same failure for damaged bytes.
+@inline
+priv fn next_span(b: [u8], mut at: u64) -> grafel.wire.Span fails { grafel.wire.Corrupt } {
+    if at < b.len() && b[at] < 128 {
+        let n = b[at].to_u64()
+        at += 1
+        if n > b.len() - at { fail grafel.wire.Corrupt { at } }
+        let s = grafel.wire.Span { from: at, to: at + n }
+        at += n
+        return s
+    }
+    grafel.wire.get_str(b, mut at)?
+}
+
 /// The frame of a `syntax.facts` record, as ask_index.blood reads it (a copy: that file goes when the calls use this one).
 priv fn frame(b: [u8], at: u64) -> u64 { b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216 }
 
@@ -586,20 +632,20 @@ priv fn stem_of(p: str) -> str {
     if dot > i + 1 { p[i..dot - 1].clone() } else { "" }
 }
 
-/// One `module` row: a non-empty name of a file (the same names as ask_index.blood's module index).
-priv fn put_module(s: grafel.db.Stmt, name: str, file: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
-    if name == "" { return }
-    s.bind_text(1, name)?
+/// One `module` row: a non-empty UTF-8 name of a file (the same names as ask_index.blood's module index).
+priv fn put_module(s: grafel.db.Stmt, name: [u8], file: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if name.len() == 0 { return }
+    s.bind_text_bytes(1, name)?
     s.bind_i64(2, file.to_i64())?
     let _ = s.step()?
     s.reset()?
 }
 
 /// One `import` row: the module of a file, as written, at its place among the file's imports.
-priv fn put_import(s: grafel.db.Stmt, file: u64, seq: u64, name: str) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn put_import(s: grafel.db.Stmt, file: u64, seq: u64, name: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     s.bind_i64(1, file.to_i64())?
     s.bind_i64(2, seq.to_i64())?
-    s.bind_text(3, name)?
+    s.bind_text_bytes(3, name)?
     let _ = s.step()?
     s.reset()?
 }
@@ -624,6 +670,7 @@ priv fn write_files(db: grafel.db.Db, dir: str, lang: str, move files: Map<str, 
     let ins_fact = db.prepare(SQL_FACT)?
     defer ins_fact.finalize()?
     db.begin()?
+    let langb = std.bytes.of_str(lang)
     let id = first
     let at: u64 = 0
     while at + 4 <= b.len() {
@@ -633,41 +680,47 @@ priv fn write_files(db: grafel.db.Db, dir: str, lang: str, move files: Map<str, 
         let rec = b[at + 4..end]
         at = end
         let k: u64 = 0
-        let ps = grafel.wire.get_str(rec, mut k)?
-        let path = std.text.from_utf8_slice(rec[ps.from..ps.to]) ?? ""
+        let ps = next_span(rec, mut k)?
+        let pb = rec[ps.from..ps.to]
+        let pok = std.bytes.is_valid_utf8(pb)
         let tree: [u64; 6] = [0, 0, 0, 0, 0, 0]
         let seq: u64 = 0
         while k < rec.len() {
             let kind = rec[k]
             k += 1
-            let s = grafel.wire.get_uvarint(rec, mut k)?
-            let e = grafel.wire.get_uvarint(rec, mut k)?
-            let _ = grafel.wire.get_uvarint(rec, mut k)?
-            let _ = grafel.wire.get_uvarint(rec, mut k)?
-            let a = grafel.wire.get_str(rec, mut k)?
-            let bb = grafel.wire.get_str(rec, mut k)?
-            let _ = grafel.wire.get_str(rec, mut k)?
+            let s = next_varint(rec, mut k)?
+            let e = next_varint(rec, mut k)?
+            let _ = next_varint(rec, mut k)?
+            let _ = next_varint(rec, mut k)?
+            let a = next_span(rec, mut k)?
+            let bb = next_span(rec, mut k)?
+            let _ = next_span(rec, mut k)?
             if kind == 'Z' {
                 tree = [base + a.from, a.to - a.from, base + bb.from, bb.to - bb.from, s, e]
                 continue
             }
             if kind != 'I' && kind != 'E' { continue }
-            let x = std.text.from_utf8_slice(rec[a.from..a.to]) ?? ""
-            let y = std.text.from_utf8_slice(rec[bb.from..bb.to]) ?? ""
+            let xb = rec[a.from..a.to]
+            let yb = rec[bb.from..bb.to]
+            let xok = xb.len() > 0 && std.bytes.is_valid_utf8(xb)
+            let yok = yb.len() > 0 && std.bytes.is_valid_utf8(yb)
             // Both columns are in the module index, so that a question about a library finds either.
-            put_module(ins_module, x, id)?
-            put_module(ins_module, y, id)?
-            let spec = if lang == "java" { x } else { y }
-            if spec != "" {
-                put_import(ins_import, id, seq, spec)?
+            let same = xok && yok && std.slice.cmp(xb, yb) is .Equal
+            if xok { put_module(ins_module, xb, id)? }
+            if yok && !same { put_module(ins_module, yb, id)? }
+            if lang == "java" {
+                if xok { put_import(ins_import, id, seq, xb)?; seq += 1 }
+            } else if yok {
+                put_import(ins_import, id, seq, yb)?
                 seq += 1
             }
         }
-        let node = files.get_cloned(path.clone()) ?? 0
+        let pathb = if pok { pb } else { b[0..0] }
+        let node = files.lookup_bytes(pathb) ?? 0
         let dig = digs.get_cloned(node) ?? 0
         ins_file.bind_i64(1, id.to_i64())?
-        ins_file.bind_text(2, path)?
-        ins_file.bind_text(3, lang)?
+        ins_file.bind_text_bytes(2, pathb)?
+        ins_file.bind_text_bytes(3, langb.view_of())?
         put_id(ins_file, 4, node)?
         ins_file.bind_i64(5, tree[0].to_i64())?
         ins_file.bind_i64(6, tree[1].to_i64())?
@@ -675,12 +728,20 @@ priv fn write_files(db: grafel.db.Db, dir: str, lang: str, move files: Map<str, 
         ins_file.bind_i64(8, tree[3].to_i64())?
         ins_file.bind_i64(9, tree[4].to_i64())?
         ins_file.bind_i64(10, tree[5].to_i64())?
-        ins_file.bind_text(11, folder_of(path))?
-        let stem = stem_of(path)
-        if stem == "" { ins_file.bind_null(12)? } else { ins_file.bind_text(12, stem)? }
+        let fi = pb.len()
+        while fi > 0 && pb[fi - 1] != '/' { fi -= 1 }
+        ins_file.bind_text_bytes(11, if fi == 0 || !pok { b[0..0] } else { pb[0..fi - 1] })?
+        let di = pb.len()
+        while di > fi && pb[di - 1] != '.' { di -= 1 }
+        if pok && di > fi + 1 {
+            ins_file.bind_text_bytes(12, pb[fi..di - 1])?
+        } else {
+            ins_file.bind_null(12)?
+        }
         ins_file.bind_i64(13, dig.to_i64())?
-        let fhash: u64 = match frames.get_cloned(path.clone()) { .Some(x) => x.hash, .None => 0 }
-        let ferr: bool = match frames.get_cloned(path.clone()) { .Some(x) => x.has_error, .None => false }
+        let fhash: u64 = 0
+        let ferr = false
+        if frames.lookup_bytes(pathb) is .Some(x) { fhash = x.hash; ferr = x.has_error }
         ins_file.bind_i64(14, fhash.to_i64())?
         let _ = ins_file.step()?
         ins_file.reset()?
@@ -771,7 +832,7 @@ priv fn rule_code(mut c: Ctx, text: [u8]) -> u8 fails { grafel.emit.BadEmit } {
 /// The id of an outside name, numbered from 1 in order of first use; a new one is written to `outside`.
 priv fn outside_id(mut c: Ctx, ins: grafel.db.Stmt, sel: grafel.db.Stmt, name: [u8]) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let key = name.to_vec()
-    if c.outside.get_cloned(key.clone()) is .Some(v) { return v }
+    if c.outside.lookup(key) is .Some(v) { return v }
     // An edit does not load the outside names: the name is looked up, and kept when it is there.
     if c.all_rows {
         let txt = std.text.from_utf8_slice(name) ?? ""
@@ -885,7 +946,7 @@ priv fn write_part(db: grafel.db.Db, move c: Ctx, path: str, name: str, cross: b
             let dkey: Vec<u8> = []
             if dedupe {
                 dkey = if shared { shared_key(n.kind, nm) } else { dir_key(n.kind, owner, nm) }
-                if c.dirs.get_cloned(dkey.clone()) is .Some((v, vk)) {
+                if c.dirs.lookup(dkey) is .Some((v, vk)) {
                     own.push(v)
                     okey.push(vk)
                     last = v
@@ -898,7 +959,7 @@ priv fn write_part(db: grafel.db.Db, move c: Ctx, path: str, name: str, cross: b
             let ord: u64 = 0
             if n.kind != 2 && file != 0 { ord = ord_next(mut c, file, sel_ord)? }
             let base = base_key(owner_key, file_key, n.kind, n.form, nm)
-            let key = put_node(ins_node, id, owner, file, n.kind, n.form, nm, extra, has_extra, n.line, n.length, ord, base)?
+            let key = put_node(ins_node, mut c, cross, id, owner, file, n.kind, n.form, nm, extra, has_extra, n.line, n.length, ord, base)?
             if dedupe { c.dirs.insert(dkey, (id, key)) }
             let st_here = NO_ST
             if !cross {
@@ -987,11 +1048,11 @@ priv fn write_part(db: grafel.db.Db, move c: Ctx, path: str, name: str, cross: b
     c
 }
 
-/// The schema of graph.db, as docs/formats.md gives it. The unique index of `key` is made here, not at the end: a
-/// node that clashes with one that is there is then written with the next place (`put_node`).
+/// The schema of graph.db, as docs/formats.md gives it. The unique index of `key` is made at the end (`make_indexes`):
+/// a new file keeps the keys it used in `Ctx.nkeys` and `put_node` takes the next free place; `cross` finds clashes
+/// in the index.
 priv fn make_schema(db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     db.exec("create table node(id integer primary key, owner int, file int, kind int, form int, line int, len int, name text, extra text, key int, ord int);
-create unique index node_key on node(key);
 create table field(id integer primary key, owner int, line int, name text, type text);
 create table outside(id integer primary key, name text unique);
 create table link(src int, kind int, dst int, seq int, line int, n int, bound int, primary key(src, kind, dst, seq)) without rowid;
@@ -1004,7 +1065,7 @@ create table module(name text, file int, primary key(name, file)) without rowid;
 
 /// The indexes, made at the end of the run by SQLite.
 priv fn make_indexes(db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
-    db.exec("create index node_name on node(name); create index node_owner on node(owner); create index node_file on node(file, ord);
+    db.exec("create unique index node_key on node(key); create index node_name on node(name); create index node_owner on node(owner); create index node_file on node(file, ord);
 create index field_owner on field(owner); create index link_back on link(dst, kind, src); create index link_cross on link(src) where seq >= 1000000;
 create unique index file_path on file(path); create index file_folder on file(folder); create index file_stem on file(stem);
 create index file_lang on file(lang); create index file_of_node on file(node);")?
@@ -2114,7 +2175,7 @@ priv fn write_imports(ins_import: grafel.db.Stmt, ins_module: grafel.db.Stmt, fi
         let _ = ins_import.step()?
         ins_import.reset()?
     }
-    for m in mods { put_module(ins_module, m, fid)? }
+    for m in mods { put_module(ins_module, std.bytes.of_str(m), fid)? }
 }
 
 /// The shared rule nodes that no plan of this run gives any more: removed with their links and facts (none may be the target

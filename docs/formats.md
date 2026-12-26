@@ -722,7 +722,7 @@ create index file_lang on file(lang);  create index file_of_node on file(node); 
   the name, and then the place: the number of nodes before it in the order of the facts that have the same of these (for a node
   with a file, the order of its `ord`; in a base run that is the order of `id`, and an edit gives the same keys). The key
   of the place `k` is the hash of the base and `k`; a node takes the first place whose key is free (it is a probe in the
-  unique index, so two nodes never have one key). The repository's key is that of kind 0, form 0, no owner, no file, no name.
+  unique index, or in `Ctx.nkeys` while the base is written, so two nodes never have one key). The repository's key is that of kind 0, form 0, no owner, no file, no name.
   A node's key does not depend on its line, length, extra, or on any id, so two runs give the same keys, and a file
   added with a path that sorts before the others adds only its own rows (and the folders it is in, if new).
 - **`node.ord`**: a file's is 0; a node with a file is 1 plus the number of nodes of its file before it in the order of the facts; any
@@ -774,8 +774,8 @@ create index file_lang on file(lang);  create index file_of_node on file(node); 
   `stage-db-cross` and by an edit's checks). No part keeps the node ids of its nodes any more: a
   node of another language is found by its `node.key` (unique index), and `cross` takes the keys of a language from its
   `lean.facts`. The search step reads `ids` and `search` (below); nothing else is read from `meta`.
-- **Indexes.** `node_key` is made with the table, so that a clash is seen while the nodes are written; the others are made by
-  the base step, after the languages' rows. `node_name` finds a node by name; `node_owner` the members of a type or file;
+- **Indexes.** All are made by the base step, after the languages' rows; until then `put_node` looks into `Ctx.nkeys`
+  for a free key, so that a clash is seen while the nodes are written. `node_name` finds a node by name; `node_owner` the members of a type or file;
   `node_file` the nodes of a file in `ord` order; `field_owner` the fields of a type; `link_back` the incoming links of a node
   of one kind; `link_cross` the links of `cross`; `file_path` the file at a path; `file_folder` the files of a folder;
   `file_stem` the files of a name without its ending; `file_lang` the files of a language; `file_of_node` the file of a node.

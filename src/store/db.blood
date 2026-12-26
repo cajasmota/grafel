@@ -143,6 +143,10 @@ pub fn Stmt.bind_i64(s: Stmt, i: u32, v: i64) needs { DbFlat } fails { DbError }
 pub fn Stmt.bind_text(s: Stmt, i: u32, v: str) needs { DbFlat } fails { DbError } {
     check_rc(DbFlat.bind_text(s.handle, i, std.bytes.of_str(v)))?
 }
+/// The same for text already held as bytes, valid UTF-8: no copy is made before SQLite takes its own.
+pub fn Stmt.bind_text_bytes(s: Stmt, i: u32, v: [u8]) needs { DbFlat } fails { DbError } {
+    check_rc(DbFlat.bind_text(s.handle, i, v))?
+}
 pub fn Stmt.bind_bytes(s: Stmt, i: u32, v: [u8]) needs { DbFlat } fails { DbError } { check_rc(DbFlat.bind_bytes(s.handle, i, v))? }
 
 /// Runs the statement one step. True when there is a row to read, false when it is done.
