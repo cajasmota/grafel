@@ -16,6 +16,10 @@ Read this first; every line comes from a mistake below or in the work before.
 ## Entries
 | Date | Seen | Why | What follows |
 |---|---|---|---|
+| 2026-12-26 | T209: all 33 new links of one kind were wrong, although all examples passed and three reviews had been made | any text in an annotation counted as the queue; a method of the project had the name of a library call | after a change of links, read ALL new ones of a kind when they are few, else a sample from each kind |
+| 2026-12-26 | T334: requirements that were not met stood in the table as "not offered" | the proof looked only for the word "no" | a proof lists the words that are allowed, not the one that is forbidden |
+| 2026-12-26 | T321 was merged without the reviewer's correction | the patch did not fit and the script went on | every step of a merge stops when it fails (merge.sh) |
+| 2026-12-26 | grafel ran on Linux x86-64 without a change, on Windows after about 270 lines, on Intel Macs after changes to the build scripts | paths, processes and the loading of libraries stand in few places | keep it so: what differs between systems belongs into src/core or src/c |
 | 2026-12-26 | The proof of an optimization passed without a change (T154) | 3% is less than what other agents on the same machine move | a gain counts from 10%; the coordinator confirms it on the big repository |
 | 2026-12-26 | Two reviewers of the same change found different faults (T323) | one tried forms of names, the other Java annotations | for risky changes two reviews; the brief names what to try |
 | 2026-12-26 | T151: linking C# about 4 times as fast (400 copies of the examples: 3.96 to 1.07 s) | whole lists of fields, types and imports were copied for every look into them | in Blood look first for `.clone()` of a list inside of a loop |
