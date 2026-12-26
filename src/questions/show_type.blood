@@ -1,0 +1,215 @@
+namespace grafel.questions
+
+priv fn show_fields(db: bloody.sqlite.Db, owner: i64) -> Vec<(str, str, u32)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select name, coalesce(type, ''), line from field where owner = ?1 order by line, id")?
+    defer s.finalize()?
+    s.bind_i64(1, owner)?
+    let out: Vec<(str, str, u32)> = []
+    while s.step()? {
+        out.push((s.column_text(0)?.clone(), s.column_text(1)?.clone(), s.column_i64(2).to_u32()))
+    }
+    out
+}
+
+priv fn show_file_lang(db: bloody.sqlite.Db, path: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select lang from file where path = ?1 limit 1")?
+    defer s.finalize()?
+    s.bind_text(1, path)?
+    if s.step()? { return s.column_text(0)?.clone() }
+    ""
+}
+
+/// The field rows (name, line) of one file from its syntax.facts.
+priv fn show_fact_fields(dir: str, lang: str, rel: str) -> Vec<(str, u32)> needs { std.sys.Fs } {
+    let out: Vec<(str, u32)> = []
+    if dir == "" || lang == "" { return out }
+    try {
+        let path = "$dir/$lang/syntax.facts"
+        if !std.sys.Fs.exists(path.clone())? { return out }
+        let all = std.sys.Fs.read(path)?
+        let b = all.view_of()
+        let at: u64 = 0
+        while at + 4 <= b.len() {
+            let len = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+            let end = at + 4 + len
+            if end > b.len() { return out }
+            let rec = b[at + 4..end]
+            let k: u64 = 0
+            let ps = grafel.wire.get_str(rec, mut k)?
+            let p = std.text.from_utf8_slice(rec[ps.from..ps.to]) ?? ""
+            if p == rel {
+                while k < rec.len() {
+                    let r = grafel.wire.get_row(rec, mut k)?
+                    if r.k == 'F' {
+                        let nm = std.text.from_utf8_slice(r.a.view_of()) ?? ""
+                        out.push((nm, r.l))
+                    }
+                }
+                return out
+            }
+            at = end
+        }
+    } catch {
+        std.sys.IoError { .. } => return out,
+        grafel.wire.Corrupt { .. } => return out,
+    }
+    out
+}
+
+/// The line of a field from the facts under its owner's span, not in an inner type, else the field row of graph.db when it carries one.
+priv fn show_owner_field_line(frows: Vec<(str, u32)>, owner_line: u32, owner_len: u32, name: str, rec: u32, nested: [(u32, u32)]) -> u32 {
+    let end = if owner_len > 0 { owner_line + owner_len - 1 } else { owner_line }
+    let any: u32 = 0
+    for f in frows {
+        if f.0 != name || f.1 < owner_line || f.1 > end { continue }
+        if any == 0 { any = f.1 }
+        let inner = false
+        for sp in nested {
+            if f.1 >= sp.0 && f.1 <= sp.1 { inner = true }
+        }
+        if !inner { return f.1 }
+    }
+    if any > 0 { return any }
+    if rec > 0 && rec != owner_line { return rec }
+    0
+}
+
+priv fn show_child_types(db: bloody.sqlite.Db, owner: i64) -> Vec<(u32, u32)>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select line, len from node where kind = 3 and owner = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, owner)?
+    let out: Vec<(u32, u32)> = []
+    while s.step()? {
+        let l = s.column_i64(0).to_u32()
+        let n = s.column_i64(1).to_u32()
+        if l > 0 {
+            out.push((l, if n > 0 { l + n - 1 } else { l }))
+        }
+    }
+    out
+}
+
+priv fn show_functions(db: bloody.sqlite.Db, sql: str, id: i64) -> Vec<ShowCal>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out: Vec<ShowCal> = []
+    while s.step()? {
+        let nid = s.column_i64(0)
+        match grafel.db_read.ent_of(db, nid)? {
+            .Some(e) => out.push(ShowCal { ent: e, len: show_len(db, nid)? }),
+            .None => {},
+        }
+    }
+    out
+}
+
+priv fn show_owned_functions(db: bloody.sqlite.Db, owner: i64) -> Vec<ShowCal>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    show_functions(db, "select id from node where kind = 4 and owner = ?1 order by line, ord, id", owner)?
+}
+
+priv fn show_file_functions(db: bloody.sqlite.Db, file: i64) -> Vec<ShowCal>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    show_functions(db, "select id from node where kind = 4 and file = ?1 order by line, ord, id", file)?
+}
+
+fn show_type(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.Ent)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let _ = show_put(mut c, show_place(e.clone()))
+    let fields = show_fields(db, e.id)?
+    if c.left > 0 { let _ = show_put(mut c, "fields:".clone()) }
+    if fields.len() == 0 {
+        if c.left > 0 { let _ = show_put(mut c, "  none".clone()) }
+    } else {
+        let olen = show_len(db, e.id)?
+        let frows = if e.file != "" { show_fact_fields(c.dir.clone(), show_file_lang(db, e.file.clone())?, e.file.clone()) } else { [] }
+        let nested = show_child_types(db, e.id)?
+        let i: u64 = 0
+        while i < fields.len() {
+            let after = fields.len() - i - 1
+            let reserve_more: u64 = if after > 0 { 1 } else { 0 }
+            if c.left <= reserve_more {
+                show_more(mut c, fields.len() - i)
+                return
+            }
+            let f = fields[i].clone()
+            let line = if e.file != "" { show_owner_field_line(frows.clone(), e.line, olen, f.0.clone(), f.2, nested.view_of()) } else { 0 }
+            let t = if f.1 == "" { "-".clone() } else { f.1.clone() }
+            let s = if line > 0 && e.file != "" {
+                "  ${f.0}: $t  ${e.file}:$line"
+            } else {
+                "  ${f.0}: $t"
+            }
+            let _ = show_put(mut c, s)
+            i += 1
+        }
+    }
+    let funcs = show_owned_functions(db, e.id)?
+    if c.left == 0 {
+        if funcs.len() > 0 { show_more(mut c, funcs.len()) }
+        return
+    }
+    let _ = show_put(mut c, "functions:".clone())
+    if funcs.len() == 0 {
+        if c.left > 0 { let _ = show_put(mut c, "  none".clone()) }
+        return
+    }
+    let half = c.budget
+    let i: u64 = 0
+    while i < funcs.len() {
+        let after = funcs.len() - i - 1
+        let reserve_more: u64 = if after > 0 { 1 } else { 0 }
+        if c.left <= reserve_more {
+            show_more(mut c, funcs.len() - i)
+            return
+        }
+        let avail = c.left - reserve_more
+        let fnc = funcs[i].clone()
+        if fnc.ent.file == "" {
+            let _ = show_put(mut c, show_place(fnc.ent.clone()))
+            i += 1
+            continue
+        }
+        if avail < 2 {
+            show_more(mut c, funcs.len() - i)
+            return
+        }
+        let fsrc = show_get_source(mut c, fnc.ent.file.clone())
+        if fsrc.state != 0 {
+            let _ = show_put(mut c, show_place(fnc.ent.clone()))
+            let _ = show_put(mut c, show_problem_text(fsrc, fnc.ent.file.clone()))
+            i += 1
+            continue
+        }
+        let end = if fnc.len > 0 { fnc.ent.line + fnc.len - 1 } else { fnc.ent.line }
+        let changed = fsrc.changed
+        if fnc.ent.line == 0 || fnc.ent.line.to_u64() > fsrc.lines.len() || end < fnc.ent.line {
+            if avail < 2 {
+                show_more(mut c, funcs.len() - i)
+                return
+            }
+            let _ = show_put(mut c, show_place(fnc.ent.clone()))
+            let _ = show_put(mut c, "the file has changed since the index".clone())
+            i += 1
+            continue
+        }
+        let real_end: u32 = if end.to_u64() > fsrc.lines.len() { fsrc.lines.len().to_u32() } else { end }
+        let head_end = show_head_end(fsrc.lines.view_of(), fnc.ent.line, real_end)
+        let sn = show_snippet(fsrc, fnc.ent.line, head_end, half, [])
+        let tail = head_end < real_end
+        let need = 1 + (if changed { 1 } else { 0 }) + sn.lines.len() + (if tail { 1 } else { 0 })
+        if need > avail {
+            show_more(mut c, funcs.len() - i)
+            return
+        }
+        let _ = show_put(mut c, show_place(fnc.ent.clone()))
+        if changed { let _ = show_put(mut c, "the file has changed since the index".clone()) }
+        for l in sn.lines { let _ = show_put(mut c, l) }
+        if tail { let _ = show_put(mut c, "...".clone()) }
+        i += 1
+    }
+}

@@ -140,17 +140,11 @@
  "src/questions/check.blood": {
   "repeated functions": 2
  },
- "src/questions/group.blood": {
-  "lines": 847
- },
  "src/questions/impact.blood": {
   "repeated functions": 2
  },
  "src/questions/search_answer.blood": {
   "lines": 866
- },
- "src/questions/show.blood": {
-  "lines": 953
  },
  "src/store/ask_graph.blood": {
   "repeated functions": 1
