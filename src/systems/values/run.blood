@@ -43,9 +43,10 @@ fn value_rev(ix: Index, tails: Map<(str, str), Vec<Tail>>) -> Map<u32, Vec<u32>>
     }
     rev
 }
-fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>, qr: QueueRules) -> Vec<u32>
+fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Vec<Tail>>, qr: QueueRules, of: OfferRule) -> (Vec<u32>, Vec<u32>)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let out: Vec<u32> = []
+    let offer_seed: Vec<u32> = []
     let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
     for si in 0..ix.files.len() {
         let lang = ix.files[si].lang.clone()
@@ -55,6 +56,7 @@ fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Ve
             if lang == "java" { mods.push(item.0) } else { mods.push(item.1) }
         }
         let hit = lib_is_http_file(ix, si.to_u32(), hr, tails)
+        let ohit = false
         for m in mods {
             for g in aws.gates {
                 if m.contains(g.clone()) { hit = true }
@@ -62,11 +64,15 @@ fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Ve
             for qm in qr.modules.keys_view() {
                 if q_mod_match(m.clone(), qm.clone()) { hit = true }
             }
+            for om in of.modules {
+                if m == om || m.starts_with("$om/") { ohit = true }
+            }
         }
         if lang == "typescript" && fetch_name != "" && ix_has_callname(ix, si.to_u32(), fetch_name.clone()) { hit = true }
         if hit { out.push(si.to_u32()) }
+        if ohit { offer_seed.push(si.to_u32()) }
     }
-    out
+    (out, offer_seed)
 }
 /// The facts of an index, sorted, plus the lost counts when asked, as run.py prints them.
 pub fn values_run(dir: str, lost_flag: bool) -> str
@@ -79,7 +85,7 @@ pub fn values_run(dir: str, lost_flag: bool) -> str
     let qr = load_queues("rules/needs/queues.json")?
     let ld = new_loaded(ix)
     let e = new_engine()
-    let seed = seed_files(ix, aws, hr, tails, qr.clone())
+    let (seed, _) = seed_files(ix, aws, hr, tails, qr.clone(), no_offers())
     run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }

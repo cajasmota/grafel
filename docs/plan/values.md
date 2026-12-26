@@ -18,6 +18,7 @@ The complete behaviour is in `tools/reference/values/` (Python, tested on real f
 | `call.blood` | the value of a call, arguments, parameters bound to them | `Engine.args`, `evcall`, `callee`, `binder` |
 | `library.blood` | library calls, from `rules/needs/*.json` | `tables.py`, `Engine.library` and what it calls |
 | `wrappers.blood` | made rows, callers, the work list | `Engine.emit` to the end |
+| `offers.blood` | offers made by calls, from `rules/needs/offers.json` | |
 | `run.blood` | the stage: which files start it, what it writes | `run.py` |
 
 `src/systems/calls` (the same for AWS alone, without wrappers) is replaced by it at the end of the milestone and removed.

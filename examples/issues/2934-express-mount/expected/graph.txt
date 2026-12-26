@@ -1,0 +1,114 @@
+arr.js -CALLS-> outside ext:express.Router  :2
+arr.js -IMPORTS-> outside ext:express  :1
+bare.js -CALLS-> outside ext:express.Router  :2
+bare.js -IMPORTS-> outside ext:express  :1
+claims.js -CALLS-> outside ext:express.Router  :2
+claims.js -IMPORTS-> outside ext:express  :1
+endpoint http:GET:/a/arr  arr.js:5
+endpoint http:GET:/a/arrows  arr.js:8
+endpoint http:GET:/a/multi  arr.js:6
+endpoint http:GET:/a/wild/{name}/{}  arr.js:7
+endpoint http:GET:/api/users/{id}  routes/users.js:4
+endpoint http:GET:/f/y  factory.js:4
+endpoint http:GET:/list  server.js:18
+endpoint http:GET:/m/x  mk.js:5
+endpoint http:GET:/one  param.js:7
+endpoint http:GET:/ping  bare.js:4
+endpoint http:GET:/two  server.js:17
+endpoint http:POST:/claims/history  claims.js:3
+endpoint http:POST:/one  param.js:7
+fact arr.js calls left out = 4
+fact bare.js calls left out = 1
+fact claims.js calls left out = 1
+fact getUser calls left out = 1
+fact handler of GET /a/arrows calls left out = 1
+fact handler of GET /f/y calls left out = 1
+fact handler of GET /one calls left out = 1
+fact handler of GET /two calls left out = 1
+fact handler of POST /claims/history calls left out = 1
+fact handler of POST /one calls left out = 1
+fact list calls left out = 1
+fact make calls left out = 1
+fact mk.js calls left out = 2
+fact param.js calls left out = 2
+fact ping calls left out = 1
+fact register calls left out = 1
+fact server.js calls left out = 12
+fact tests.js calls left out = 4
+fact users.js calls left out = 1
+factory.js -IMPORTS-> outside ext:express  :1
+field arr.js.express: -  :0
+field arr.js.router: -  :0
+field bare.js.express: -  :0
+field bare.js.router: -  :0
+field claims.js.router: -  :0
+field factory.js.express: -  :0
+field mk.js.express: -  :0
+field param.js.app: -  :0
+field param.js.express: -  :0
+field server.js.app: -  :0
+field server.js.arr: -  :0
+field server.js.bare: -  :0
+field server.js.cache: -  :0
+field server.js.claims: -  :0
+field server.js.express: -  :0
+field server.js.factory: -  :0
+field server.js.make: -  :0
+field server.js.unused: -  :0
+field server.js.users: -  :0
+field users.js.express: -  :0
+field users.js.router: -  :0
+file arr.js  -:0
+file bare.js  -:0
+file claims.js  -:0
+file factory.js  -:0
+file handlers.js  -:0
+file mk.js  -:0
+file param.js  -:0
+file server.js  -:0
+file tests.js  -:0
+file users.js  -:0
+function first  arr.js:3
+function getUser  routes/users.js:3
+function handler of GET /a/arrows  arr.js:8
+function handler of GET /f/y  factory.js:4
+function handler of GET /one  param.js:7
+function handler of GET /two  server.js:17
+function handler of POST /claims/history  claims.js:3
+function handler of POST /one  param.js:7
+function last  arr.js:4
+function list  handlers.js:1
+function make  factory.js:2
+function ping  bare.js:3
+function register  param.js:3
+getUser -IMPLEMENTS-> http:GET:/api/users/{id}  :4
+handler of GET /a/arrows -IMPLEMENTS-> http:GET:/a/arrows  :8
+handler of GET /f/y -IMPLEMENTS-> http:GET:/f/y  :4
+handler of GET /one -IMPLEMENTS-> http:GET:/one  :7
+handler of GET /two -IMPLEMENTS-> http:GET:/two  :17
+handler of POST /claims/history -IMPLEMENTS-> http:POST:/claims/history  :3
+handler of POST /one -IMPLEMENTS-> http:POST:/one  :7
+last -IMPLEMENTS-> http:GET:/a/arr  :5
+last -IMPLEMENTS-> http:GET:/a/multi  :6
+last -IMPLEMENTS-> http:GET:/a/wild/{name}/{}  :7
+list -IMPLEMENTS-> http:GET:/list  :18
+make -CALLS-> outside ext:express.Router  :3
+mk.js -CALLS-> outside ext:express.Router  :3
+mk.js -IMPORTS-> outside ext:express  :1
+param.js -CALLS-> outside ext:express  :6
+param.js -IMPORTS-> outside ext:express  :1
+ping -IMPLEMENTS-> http:GET:/ping  :4
+server.js -CALLS-> outside ?make  :11
+server.js -CALLS-> outside ext:express  :9
+server.js -CALLS-> outside ext:express.Router  :19
+server.js -IMPORTS-> arr.js  :1
+server.js -IMPORTS-> bare.js  :1
+server.js -IMPORTS-> claims.js  :1
+server.js -IMPORTS-> factory.js  :1
+server.js -IMPORTS-> handlers.js  :1
+server.js -IMPORTS-> mk.js  :1
+server.js -IMPORTS-> outside ext:express  :1
+server.js -IMPORTS-> users.js  :1
+type cache  server.js:21
+users.js -CALLS-> outside ext:express.Router  :2
+users.js -IMPORTS-> outside ext:express  :1

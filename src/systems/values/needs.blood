@@ -101,6 +101,9 @@ fn needs_entity_id(kind: str, name: str, file: str, qname: str) -> [u8; 16] {
     grafel.key.h128_of(hb.view_of())
 }
 fn needs_identity(db: bloody.sqlite.Db, id: i64) -> Option<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    needs_identity_as(db, id, "")?
+}
+fn needs_identity_as(db: bloody.sqlite.Db, id: i64, named: str) -> Option<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if id <= 0 { return .None }
     let r = match needs_row(db, id)? {
         .Some(x) => x,
@@ -108,7 +111,9 @@ fn needs_identity(db: bloody.sqlite.Db, id: i64) -> Option<[u8; 16]> needs { blo
     }
     if r.kind < 2 || r.kind == 5 || r.kind > 9 { return .None }
     let path = if r.kind == 2 { needs_file_path(db, id)? } else { needs_file_path(db, r.file)? }
-    let name = if r.kind == 2 { path.clone() } else if r.kind == 3 || r.kind == 4 { needs_shown(db, id)? } else { r.name.clone() }
+    let name = if r.kind == 2 { path.clone() } else if r.kind == 3 || r.kind == 4 {
+        if named != "" { named.clone() } else { needs_shown(db, id)? }
+    } else { r.name.clone() }
     let qname = if r.kind == 3 || r.kind == 4 {
         let file_row = match needs_row(db, r.file)? {
             .Some(x) => x,
@@ -359,6 +364,16 @@ fn needs_queue_entity_frame(mut out: std.bytes.Bytes, name: str, qname: str) {
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
+fn needs_offer_entity_frame(mut out: std.bytes.Bytes, name: str, file: str, language: str, line: u32) {
+    let body = std.bytes.Bytes.new()
+    for s in ["http_endpoint_definition".clone(), name.clone(), file.clone(), "".clone(),
+        "route".clone(), "".clone(), language.clone(), "".clone()] { needs_text(mut body, s) }
+    grafel.wire.put_uvarint(mut body, line.to_u64())
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
 fn needs_queue_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, kind: str, when: str) {
     let props: Vec<(str, str)> = []
     props.push(("bound".clone(), "needs".clone()))
@@ -375,6 +390,20 @@ fn needs_queue_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16]
         needs_text(mut body, p.0)
         needs_text(mut body, p.1)
     }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+fn needs_implements_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32) {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(from)
+    body.push_bytes(to)
+    needs_text(mut body, "IMPLEMENTS")
+    needs_text(mut body, "")
+    grafel.wire.put_uvarint(mut body, 2)
+    needs_text(mut body, "bound")
+    needs_text(mut body, "needs")
+    needs_text(mut body, "line")
+    needs_text(mut body, "$line")
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
@@ -399,7 +428,7 @@ fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
-fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>, Vec<QueueFact>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>, Vec<QueueFact>, Vec<OfferFound>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let ix = open_index_part_root(dir, root)?
     defer close_index(move ix)?
@@ -407,10 +436,13 @@ fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<Aws
     let aws = load_aws("rules/calls/aws.json")?
     let hr = load_http("rules/needs/http.json")?
     let qr = load_queues("rules/needs/queues.json")?
+    let of = load_offers("rules/needs/offers.json")?
     let ld = new_loaded(ix)
     let e = new_engine()
-    let seed = seed_files(ix, aws, hr, tails, qr.clone())
+    e.st.offers = of.clone()
+    let (seed, offer_seed) = seed_files(ix, aws, hr, tails, qr.clone(), of)
     run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, seed)?
+    let offered = offers_scan(mut e, ix, mut ld, tails, of, offer_seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
     let needs: Vec<Need> = []
@@ -448,7 +480,7 @@ fn needs_http_facts(root: str, dir: str) -> (Vec<Need>, Vec<(str, u32)>, Vec<Aws
         lost.push((reason.clone(), e.lost.get_cloned(reason.clone()) ?? 0))
     }
     lost.sort_by { a, b => a.0.cmp(b.0) }
-    (needs, lost, aws_facts, queue_facts)
+    (needs, lost, aws_facts, queue_facts, offered)
 }
 /// A client interface's method asks for the address its annotations name: a fact the Java rules leave on it.
 fn needs_client_needs(db: bloody.sqlite.Db) -> Vec<Need> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
@@ -489,6 +521,7 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Cl
     let lost = got.1
     let aws_facts = got.2
     let queue_facts = got.3
+    let offered = got.4
     let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
     defer db.close_keep()?
     let offers = needs_offers(db)?
@@ -500,6 +533,27 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Cl
     let ents = std.bytes.Bytes.new()
     let links = std.bytes.Bytes.new()
     let open_seen: Map<str, bool> = []
+    for o in offered {
+        let oid = needs_entity_id("http_endpoint_definition", o.name.clone(), o.file.clone(), "")
+        needs_offer_entity_frame(mut ents, o.name.clone(), o.file.clone(), o.language.clone(), o.line)
+        match o.handler {
+            .Some(g) => {
+                let old = ""
+                match needs_row(db, g)? {
+                    .Some(r) => if r.name.starts_with("handler of ") { old = "handler of ${o.verb} ${o.route_path}" },
+                    .None => {}
+                }
+                match needs_identity_as(db, g, old)? {
+                    .Some(hid) => needs_implements_frame(mut links, hid, oid, o.line),
+                    .None => {}
+                }
+            },
+            .None => {}
+        }
+        let norm = needs_norm_path(o.path.clone())
+        let fixed = needs_fixed(needs_segs(norm.clone()).view_of())
+        offers.push(Offer { id: oid, verb: o.verb.clone(), path: o.name.clone(), norm, file: o.file.clone(), fixed })
+    }
     for nd in needs {
         if needs_is_test(nd.file.clone()) { continue }
         let uid = match needs_identity(db, nd.gid)? {
@@ -567,6 +621,10 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Cl
     let qrb = std.sys.Fs.read(qrule_path)?
     for b in std.crypto.sha256(qrb.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
     inputs.push_str("\t$qrule_path\n")
+    let offers_path = "rules/needs/offers.json"
+    let ob = std.sys.Fs.read(offers_path)?
+    for b in std.crypto.sha256(ob.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
+    inputs.push_str("\t$offers_path\n")
     let aws_path = "rules/calls/aws.json"
     let ab = std.sys.Fs.read(aws_path)?
     for b in std.crypto.sha256(ab.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
@@ -591,9 +649,11 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Cl
         std.sys.Stdio.eprintln("grafel: $line")
     }
     grafel.facts.write_publish("$out/said.txt", sb.view_of())?
+    let handlers = offer_handler_list(db, offered)?
+    grafel.facts.write_publish("$out/handlers", std.bytes.of_str(handlers))?
 }
 fn needs_inputs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let out: Vec<str> = ["rules/needs/http.json", "rules/needs/queues.json", "rules/calls/aws.json"]
+    let out: Vec<str> = ["rules/needs/http.json", "rules/needs/queues.json", "rules/needs/offers.json", "rules/calls/aws.json"]
     for f in ["cross/cdk/entities.facts", "cross/cdk/links.facts"] { out.push(std.path.join(dir, f)) }
     for l in grafel.lean.langs() {
         for f in ["syntax.facts", "lean.facts"] {
@@ -604,7 +664,7 @@ fn needs_inputs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoErr
     out
 }
 fn needs_outs(out: str) -> Vec<str> {
-    ["$out/entities.facts", "$out/links.facts", "$out/inputs", "$out/open.txt", "$out/said.txt"]
+    ["$out/entities.facts", "$out/links.facts", "$out/inputs", "$out/open.txt", "$out/said.txt", "$out/handlers"]
 }
 fn needs_head(dir: str, names: [str]) -> std.bytes.Bytes {
     let unit = "needs"

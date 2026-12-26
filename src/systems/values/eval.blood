@@ -19,11 +19,12 @@ pub struct Eval {
     pub field_busy: Map<(u32, u32, str), bool>,
     pub qr: QueueRules,
     pub qnear: Map<u32, bool>,
+    pub offers: OfferRule,
 }
 pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     Eval { vs: new(), busy: [], busy_ret: [], gofields: [], go_importers: [], go_importers_done: false,
         assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0,
-        qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [] }
+        qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [], offers: no_offers() }
 }
 fn folder_of(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let i = path.len()
@@ -561,7 +562,14 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 }
                 for qi in 0..path.len() {
                     let q = path[qi].clone()
-                    if q != "" { v = member(mut st.vs, v, q) }
+                    if q == "" { continue }
+                    if val_kind(st.vs, v) == K_MOD {
+                        v = export_val(mut st, ix, mut ld, tails, val_a(st.vs, v), q, d + 1)
+                    } else if val_kind(st.vs, v) == K_EXT {
+                        v = ext(mut st.vs, "${text_at(st.vs, val_a(st.vs, v))}.$q")
+                    } else {
+                        v = member(mut st.vs, v, q)
+                    }
                 }
                 vals.push(v)
             }
@@ -802,6 +810,14 @@ pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
     if has_local {
         return lookup(mut st, ix, mut ld, tails, local, fid, 0, d + 1, NO_KID)
     }
+    need(mut ld, ix, fid)
+    let nf = ld.ms[ld.slot[fid.to_u64()].to_u64()].fns.len()
+    for fi in 1..nf {
+        if ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[fi].name == local
+            && ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[fi].parent == 0 {
+            return fnv(mut st.vs, fid, fi.to_u32())
+        }
+    }
     let keys: Vec<str> = []
     for k in ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.keys_view() { keys.push(k.clone()) }
     for a in keys {
@@ -821,6 +837,16 @@ pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
     let flang = ld.ms[ld.slot[fid.to_u64()].to_u64()].lang.clone()
     if flang == "python" {
         if fv_resolve(ix, fid, ".$name", tails) is .Some(t) { return module(mut st.vs, t) }
+    }
+    if name == "default" || name == "*" {
+        need(mut ld, ix, fid)
+        let na = ld.ms[ld.slot[fid.to_u64()].to_u64()].assigns.len()
+        for j in 0..na {
+            let a = ld.ms[ld.slot[fid.to_u64()].to_u64()].assigns[j].clone()
+            if a.0 == "module" && a.1 == "exports" {
+                return ev(mut st, ix, mut ld, tails, a.2, fid, a.3, d + 1)
+            }
+        }
     }
     u(mut st.vs, "export not found")
 }

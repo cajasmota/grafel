@@ -344,6 +344,7 @@ priv fn emit_require(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, m
         for p in named_of(t, name) {
             if t.kind(p) == ids.shorthand_pattern {
                 out.push(add(ids, t, n, 'I', txt(t, src, p), src_mod, txt(t, src, p)))
+                out.push(add(ids, t, n, 'K', b"cjs", txt(t, src, p), src_mod))
             } else if t.kind(p) == ids.pair_pattern {
                 let v = fld(t, p, ids.f_value)
                 let k = fld(t, p, ids.f_key)
@@ -1051,5 +1052,53 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
     for s in statics {
         let xs: Vec<Vec<u8>> = [s.prop.clone(), s.target.clone()]
         out.push(grafel.wire.Row { k: 'K', s: t.start(s.at), e: t.end(s.at), l: t.line(s.at), el: 0, a: b"static".to_vec(), b: s.owner.clone(), c: pack_strs(xs) })
+    }
+    // A CommonJS export assigned a function is a named function of the file.
+    for j in 0..total {
+        let n = j.to_u32()
+        if t.kind(n) != ids.assignment { continue }
+        let p = par(t, n)
+        if p == bloody.treesitter.NONE || t.kind(p) != ids.expr_stmt { continue }
+        let gp = par(t, p)
+        if gp == bloody.treesitter.NONE || t.kind(gp) != ids.program { continue }
+        let left = fld(t, n, ids.f_left)
+        let right = fld(t, n, ids.f_right)
+        if left == bloody.treesitter.NONE || right == bloody.treesitter.NONE || t.kind(left) != ids.member { continue }
+        let lv = unwrap_expr(ids, t, right)
+        if lv == bloody.treesitter.NONE || !is_fn(ids, t, lv) { continue }
+        let owner = fld(t, left, ids.f_object)
+        let prop = fld(t, left, ids.f_property)
+        if owner == bloody.treesitter.NONE || prop == bloody.treesitter.NONE { continue }
+        let ot = txt(t, src, owner)
+        if bytes_eq(ot, b"exports") || bytes_eq(ot, b"module.exports") {
+            let name = key_text(t, src, prop)
+            if name.len() > 0 { out.push(fn_row(ids, t, src, n, lv, name)) }
+        }
+    }
+    // A function given in place as the last argument of a route-like method call: a candidate handler.
+    // The linker keeps it only in a file that imports a module of the offers table, and names it there.
+    for j in 0..total {
+        let n = j.to_u32()
+        if t.kind(n) != ids.call { continue }
+        let fnode = fld(t, n, ids.f_function)
+        if fnode == bloody.treesitter.NONE || t.kind(fnode) != ids.member { continue }
+        let obj = fld(t, fnode, ids.f_object)
+        if obj == bloody.treesitter.NONE || t.kind(obj) != ids.identifier { continue }
+        let prop = fld(t, fnode, ids.f_property)
+        if prop == bloody.treesitter.NONE { continue }
+        let args = fld(t, n, ids.f_arguments)
+        if args == bloody.treesitter.NONE || t.kind(args) != ids.arguments { continue }
+        let items = named_of(t, args)
+        if items.len() < 2 || t.kind(items[0]) != ids.string_lit { continue }
+        let lv = unwrap_expr(ids, t, items[items.len() - 1])
+        if lv != bloody.treesitter.NONE && t.kind(lv) == ids.array {
+            let elems = named_of(t, lv)
+            if elems.len() == 0 { continue }
+            lv = unwrap_expr(ids, t, elems[elems.len() - 1])
+        }
+        if lv == bloody.treesitter.NONE || !is_fn(ids, t, lv) { continue }
+        out.push(grafel.wire.Row { k: 'K', s: t.start(lv), e: t.end(lv), l: line_of(t, lv), el: 0,
+            a: b"handler".to_vec(), b: key_text(t, src, prop), c: key_text(t, src, items[0]) })
+        out.push(fn_row(ids, t, src, lv, lv, b"grafel:handler".to_vec()))
     }
 }

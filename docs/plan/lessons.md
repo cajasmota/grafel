@@ -16,6 +16,7 @@ Read this first; every line comes from a mistake below or in the work before.
 ## Entries
 | Date | Seen | Why | What follows |
 |---|---|---|---|
+| 2026-12-26 | T146: an edited index lost the handler of a mounted route, the fresh one had it | a unit of `cross` renamed and removed nodes of graph.db, which the edit and a kept unit do not see | a change of rows that needs the whole run is applied where graph.db is written, from a file; test every such change with `--edit` |
 | 2026-12-26 | a run ended without a word, a review had no steps | the provider serves 20 requests at a time for one account; tasks, reviews, research and libraries together were more | 9 tasks here, 4 for the libraries, the rest for reviews and research; a cut-off session goes on after a pause |
 | 2026-12-26 | T146 took 14.8 instead of 6.1 s on the big repository, the agent had called it repaired | the value of every called function was worked out before its name was compared | ask the cheap questions first: the library of the file, then the name, then the value |
 | 2026-12-26 | our own SQLite wrapper was published before anybody had compared it with the one that Blood ships | nobody looked into the list of the packages | before a library is planned: does Blood have it already |

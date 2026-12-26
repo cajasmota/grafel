@@ -43,6 +43,7 @@ pub struct Index {
     pub scoped_fields: Vec<Vec<FieldFact>>,
     pub scoped_vars: Vec<Vec<FnFact>>,
     pub scoped_loops: Vec<Vec<LoopFact>>,
+    pub offers: OfferRule,
 }
 pub struct Param {
     pub name: str,
@@ -109,6 +110,7 @@ pub struct FileModel {
     pub bygid: Map<i64, Vec<u32>>,
     pub assigns: Vec<(str, str, u32, u32)>,
     pub loop_facts: Vec<LoopFact>,
+    pub has_offer: bool,
 }
 pub const MODEL_BYTES: u64 = 10000000;
 pub struct Loaded {
@@ -130,7 +132,7 @@ pub struct Loaded {
 fn empty_model(fid: u32) -> FileModel {
     FileModel {
         fid: fid, path: "", lang: "", tree: Tree { nodes: [], kids: [], names: [] }, loops: [],
-        fns: [], classes: [], class_at: [], imports: [], exports: [], bygid: [], assigns: [], loop_facts: [],
+        fns: [], classes: [], class_at: [], imports: [], exports: [], bygid: [], assigns: [], loop_facts: [], has_offer: false,
     }
 }
 pub fn new_loaded(ix: Index) -> Loaded {
@@ -518,6 +520,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
         go_dirs: [], java_files: [], node_map: [], rev: [],
         go_mods: [], dir_lang: [], profiles: [], conf: [], test_dirs: [],
         scoped_fields: [], scoped_vars: [], scoped_loops: [],
+        offers: if root != "" { try { load_offers("rules/needs/offers.json")? } catch { std.sys.IoError { .. } => no_offers() } } else { no_offers() },
     }
     errdefer release_index(move ix)
     ix.db.exec("PRAGMA cache_size = -8000")?
@@ -1172,6 +1175,8 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
                     let fcls = m.fns[f.to_u64()].cls
                     if (obj == "this" || obj == "self") && fcls != NONE {
                         put_class_field(mut m, fcls, lname, FieldDef { is_param: false, param: 0, node: r, scope: f })
+                    } else if obj == "module" && lname == "exports" {
+                        put_assign(mut m, "module".clone(), "exports".clone(), r, f)
                     } else if obj == "module" || obj == "exports" {
                     } else {
                         put_assign(mut m, obj.clone(), lname.clone(), r, f)
@@ -1224,8 +1229,46 @@ fn build_tree_model(mut m: FileModel) {
         if c != NO_KID { walk(mut m, c, top, "", NONE) }
     }
 }
-fn associate(mut m: FileModel, graph: [(i64, str, u32)]) {
+pub fn model_has_offer(m: FileModel, of: OfferRule) -> bool {
+    for k in m.imports.keys_view() {
+        let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
+        for om in of.modules {
+            if modn == om || modn.starts_with("$om/") { return true }
+        }
+    }
+    false
+}
+/// The name the linker gave the handler node of each function without a name that a route call is given.
+/// Which calls register a route, and with what verb, the offers table says.
+fn handler_labels(m: FileModel, of: OfferRule) -> Map<u32, str> {
+    let out: Map<u32, str> = []
+    if !m.has_offer { return out }
+    for j in 0..m.tree.nodes.len() {
+        let n = j.to_u32()
+        if tree_kind(m.tree, n) != KIND_CALL { continue }
+        let method = tree_name(m.tree, n)
+        if method == "" || offer_verb(of, method) is .None { continue }
+        let kids = tree_kids(m.tree, n)
+        if kids.len() < 3 { continue }
+        let a1 = kids[1]
+        if tree_kind(m.tree, a1) != KIND_TEXT { continue }
+        let last = kids[kids.len() - 1]
+        if tree_kind(m.tree, last) == KIND_LIST {
+            let items = tree_kids(m.tree, last)
+            if items.len() == 0 { continue }
+            last = items[items.len() - 1]
+        }
+        if tree_kind(m.tree, last) != KIND_FUNCTION { continue }
+        if m.tree.nodes[last.to_u64()].x >= 0 { continue }
+        let fi = (0 - m.tree.nodes[last.to_u64()].x.to_i64() - 1).to_u32()
+        if fi.to_u64() >= m.fns.len() || m.fns[fi.to_u64()].name != "" { continue }
+        if offer_handler_name(of, method, tree_name(m.tree, a1)) is .Some(label) { out.insert(fi, label) }
+    }
+    out
+}
+fn associate(mut m: FileModel, graph: [(i64, str, u32)], of: OfferRule) {
     let byname: Map<str, Vec<(u32, i64)>> = []
+    let byline: Map<u32, Vec<(i64, str)>> = []
     for g in graph {
         let gid = g.0
         let gn = g.1.clone()
@@ -1236,7 +1279,16 @@ fn associate(mut m: FileModel, graph: [(i64, str, u32)]) {
         } else {
             byname.insert(gn, entry)
         }
+        if g.2 > 0 {
+            if byline.contains(g.2) {
+                let _ = byline.modify(g.2, { v => v.push((g.0, g.1.clone())) })
+            } else {
+                let one: Vec<(i64, str)> = [(g.0, g.1.clone())]
+                byline.insert(g.2, one)
+            }
+        }
     }
+    let labels = handler_labels(m, of)
     let used: Map<i64, bool> = []
     let idx: u64 = 1
     while idx < m.fns.len() {
@@ -1266,6 +1318,26 @@ fn associate(mut m: FileModel, graph: [(i64, str, u32)]) {
                     best_d = d
                     best_g = .Some(gid)
                 }
+            }
+        }
+        if best_g is .None && fname == "" && fline > 0 {
+            match labels.get_view(idx.to_u32()) {
+                .Some(label) => {
+                    let lab = "${label}".clone()
+                    match byline.get_cloned(fline) {
+                        .Some(list) => {
+                            for j in 0..list.len() {
+                                let gid = list[j].0
+                                if used.contains(gid) { continue }
+                                if list[j].1 == lab { best_g = .Some(gid); break }
+                                // A graph.db that was edited still has the name with the mount's prefix.
+                                if best_g is .None && offer_same_handler(list[j].1.clone(), lab.clone()) { best_g = .Some(gid) }
+                            }
+                        },
+                        .None => {}
+                    }
+                },
+                .None => {}
             }
         }
         match best_g {
@@ -1299,12 +1371,13 @@ fn associate(mut m: FileModel, graph: [(i64, str, u32)]) {
                     let one: Vec<u32> = [idx.to_u32()]
                     m.bygid.insert(g, one)
                 }
-            }
+            },
             .None => {}
         }
         idx += 1
     }
 }
+
 fn read_tree(ix: Index, p: RowPlace) -> Tree needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let fd = std.sys.Fs.open(ix.facts[p.map.to_u64()].clone(), .Read)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -1338,6 +1411,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
         bygid: [],
         assigns: [],
         loop_facts: ix.scoped_loops[si.to_u64()].clone(),
+        has_offer: false,
     }
     for im in 0..ix.imports[si.to_u64()].len() {
         let (a, b, c) = ix_import_at(ix, si, im)
@@ -1355,6 +1429,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
         let (a, b, c) = ix_export_at(ix, si, e)
         m.exports.insert(a, (b, c))
     }
+    m.has_offer = model_has_offer(m, ix.offers)
     build_tree_model(mut m)
     // Only the saved TypeScript trees lack the types; the others have them already.
     if m.lang == "typescript" {
@@ -1362,7 +1437,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
     }
     m.fns[0].gid = src.node
     let graph = graph_funcs(ix.db, src.node)?
-    associate(mut m, graph)
+    associate(mut m, graph, ix.offers)
     m
 }
 /// The function of a fact: the one that starts on its line, the best by name. `at` maps a line to its functions.

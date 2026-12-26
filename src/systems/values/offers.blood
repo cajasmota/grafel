@@ -1,0 +1,615 @@
+/// Offers made by calls: an address and the function that answers it, from rules/needs/offers.json.
+namespace grafel.values
+
+pub struct OfferRule {
+    pub modules: Vec<str>,
+    pub apps: Vec<str>,
+    pub routers: Vec<str>,
+    pub methods: Vec<(str, str)>,
+    pub path_arg: u32,
+    pub handler_arg: u32,
+    pub mount_method: str,
+    pub mount_prefix_arg: u32,
+    pub mount_router_arg: u32,
+}
+pub fn no_offers() -> OfferRule {
+    OfferRule {
+        modules: [], apps: [], routers: [], methods: [], path_arg: 0, handler_arg: 1,
+        mount_method: "", mount_prefix_arg: 0, mount_router_arg: 1,
+    }
+}
+fn offer_str_list(c: std.json.Cursor) -> Vec<str> needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let out: Vec<str> = []
+    if c.kind()? != std.json.Kind.Array { return out }
+    let it = c
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => if e.kind()? == std.json.Kind.Str { out.push(e.as_str()?.clone()) },
+        }
+    }
+    out
+}
+fn offer_num_field(c: std.json.Cursor, key: str, dflt: u32) -> u32 needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let out = dflt
+    if c.kind()? != std.json.Kind.Object { return out }
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = std.text.from_utf8_slice(f.key_raw) ?? ""
+                if k == key && f.value.kind()? == std.json.Kind.Number {
+                    out = f.value.as_u64()?.to_u32()
+                }
+            }
+        }
+    }
+    out
+}
+fn offer_str_field(c: std.json.Cursor, key: str) -> str needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let out = ""
+    if c.kind()? != std.json.Kind.Object { return out }
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = std.text.from_utf8_slice(f.key_raw) ?? ""
+                if k == key && f.value.kind()? == std.json.Kind.Str {
+                    out = f.value.as_str()?.clone()
+                }
+            }
+        }
+    }
+    out
+}
+fn offer_load(text: [u8]) -> OfferRule needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let r = no_offers()
+    let top = std.json.Cursor.new(text)
+    let .Some(doc) = top.next_doc()? else { return r }
+    if doc.kind()? != std.json.Kind.Object { return r }
+    let it = doc
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let key = std.text.from_utf8_slice(f.key_raw) ?? ""
+                if key == "modules" { r.modules = offer_str_list(f.value)? }
+                else if key == "apps" || key == "app" { r.apps = offer_str_list(f.value)? }
+                else if key == "routers" || key == "router" { r.routers = offer_str_list(f.value)? }
+                else if key == "methods" {
+                    if f.value.kind()? == std.json.Kind.Object {
+                        let m = f.value
+                        loop {
+                            match m.next_field()? {
+                                .None => break,
+                                .Some(g) => {
+                                    let k = std.text.from_utf8_slice(g.key_raw) ?? ""
+                                    if g.value.kind()? == std.json.Kind.Str {
+                                        r.methods.push((k, g.value.as_str()?.clone()))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if key == "route" {
+                    r.path_arg = offer_num_field(f.value, "path", r.path_arg)?
+                    r.handler_arg = offer_num_field(f.value, "handler", r.handler_arg)?
+                } else if key == "mount" {
+                    r.mount_method = offer_str_field(f.value, "method")?
+                    r.mount_prefix_arg = offer_num_field(f.value, "prefix", r.mount_prefix_arg)?
+                    r.mount_router_arg = offer_num_field(f.value, "router", r.mount_router_arg)?
+                }
+            }
+        }
+    }
+    r
+}
+pub fn load_offers(path: str) -> OfferRule needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    try { offer_load(bytes.view_of())? } catch {
+        std.json.Bad { .. } => no_offers(),
+        std.Malformed { .. } => no_offers(),
+    }
+}
+pub fn offer_verb(of: OfferRule, method: str) -> Option<str> {
+    for m in of.methods {
+        if m.0 == method { return .Some(m.1.clone()) }
+    }
+    .None
+}
+fn offer_last_part(s: str) -> str {
+    let parts = s.split(".")
+    if parts.len() == 0 { return "".clone() }
+    parts[parts.len() - 1].clone()
+}
+pub fn offer_is_word(of: OfferRule, name: str) -> bool {
+    for a in of.apps {
+        if offer_last_part(a.clone()) == name { return true }
+    }
+    for r in of.routers {
+        if offer_last_part(r.clone()) == name { return true }
+    }
+    for m in of.methods {
+        if m.0 == name { return true }
+    }
+    of.mount_method != "" && of.mount_method == name
+}
+fn offer_file_has(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let _ = st
+    at(mut ld, ix, fsi).has_offer
+}
+/// The name of the handler node of a route call, or None when the method is not a route method.
+pub fn offer_handler_name(of: OfferRule, method: str, raw: str) -> Option<str> {
+    match offer_verb(of, method) {
+        .Some(verb) => .Some("handler of $verb ${offer_join_paths("", raw)}"),
+        .None => .None,
+    }
+}
+fn offer_inst_make(mut st: Eval, kind: str, id: str, prefix: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let tag = ext(mut st.vs, "offer:$kind")
+    let body = obj(mut st.vs, [key("id", s(mut st.vs, id)), key("prefix", s(mut st.vs, prefix))])
+    inst(mut st.vs, tag, body)
+}
+fn offer_inst(vs: Values, v: u32) -> Option<(str, str, str)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if val_kind(vs, v) != K_INST { return .None }
+    let tag = val_child(vs, v, 0)
+    if val_kind(vs, tag) != K_EXT { return .None }
+    let tag_s = text_at(vs, val_a(vs, tag))
+    if !tag_s.starts_with("offer:") { return .None }
+    let kind = tag_s[6..tag_s.len()].clone()
+    let body = val_child(vs, v, 1)
+    let id = ""
+    let prefix = ""
+    if val_kind(vs, body) == K_O {
+        let n = val_len(vs, body) / 2
+        for j in 0..n {
+            let kv = val_child(vs, body, j * 2)
+            let vv = val_child(vs, body, j * 2 + 1)
+            if val_kind(vs, kv) != K_S || val_kind(vs, vv) != K_S { continue }
+            let k = text_at(vs, val_a(vs, kv))
+            let t = text_at(vs, val_a(vs, vv))
+            if k == "id" { id = t } else if k == "prefix" { prefix = t }
+        }
+    }
+    if id == "" { return .None }
+    .Some((kind, id, prefix))
+}
+/// A call that constructs an app or a router value.
+pub fn offer_ctor(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if st.offers.apps.len() == 0 && st.offers.routers.len() == 0 { return .None }
+    let cname = tree_name(at(mut ld, ix, fsi).tree, n)
+    if !offer_file_has(mut st, ix, mut ld, fsi) { return .None }
+    if !offer_is_word(st.offers, cname) { return .None }
+    let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, d + 1)
+    if val_kind(st.vs, cv) != K_EXT { return .None }
+    let name = text_at(st.vs, val_a(st.vs, cv))
+    let kind = ""
+    if st.offers.apps.contains(name.clone()) { kind = "app" }
+    else if st.offers.routers.contains(name.clone()) { kind = "router" }
+    else { return .None }
+    let path = ix.files[fsi.to_u64()].path.clone()
+    let line = at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line
+    let id = "$path:$line:$n"
+    .Some(offer_inst_make(mut st, kind, id, ""))
+}
+fn offer_module_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    v: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if val_kind(st.vs, v) != K_MOD || d > 8 { return v }
+    let fid = val_a(st.vs, v)
+    export_val(mut st, ix, mut ld, tails, fid, "default", d + 1)
+}
+fn offer_handler_gid(mut ld: Loaded, ix: Index, vs: Values, v: u32) -> Option<i64> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let fidx: Option<(u32, u32)> = .None
+    let k = val_kind(vs, v)
+    if k == K_FN || k == K_BOUND { fidx = .Some(fn_at(vs, val_a(vs, v))) }
+    else if k == K_ALT {
+        let j = val_len(vs, v)
+        while j > 0 {
+            j -= 1
+            let x = val_child(vs, v, j)
+            let xk = val_kind(vs, x)
+            if xk == K_FN || xk == K_BOUND { fidx = .Some(fn_at(vs, val_a(vs, x))); break }
+        }
+    }
+    match fidx {
+        .Some(pair) => {
+            need(mut ld, ix, pair.0)
+            if at(mut ld, ix, pair.0).fns[pair.1.to_u64()].borrowed { return .None }
+            match at(mut ld, ix, pair.0).fns[pair.1.to_u64()].gid {
+                .Some(g) => if g > 0 { .Some(g) } else { .None },
+                .None => .None,
+            }
+        },
+        .None => .None,
+    }
+}
+fn offer_raw_paths(mut vs: Values, v: u32) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<str> = []
+    let exps = expand(mut vs, v)
+    for item in exps {
+        let toks = item
+        let ok = true
+        for t in toks {
+            if t.kind != TOK_TEXT { ok = false; break }
+        }
+        if !ok { continue }
+        let (p, _) = path_of(toks.view_of())
+        if p == "" { continue }
+        if !out.contains(p.clone()) { out.push(p) }
+    }
+    out
+}
+fn offer_var_seg(raw: str) -> str {
+    let n = raw.len()
+    if n >= 2 && raw.byte(0) == ':' {
+        let end: u64 = 1
+        while end < n {
+            let c = raw.byte(end)
+            let word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+            if !word { break }
+            end += 1
+        }
+        if end > 1 { return "{${raw[1..end]}}" }
+        return "{}".clone()
+    }
+    if n >= 1 && raw.byte(0) == '*' { return "{}".clone() }
+    raw.clone()
+}
+fn offer_segs(p0: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let p = p0.clone()
+    for raw in p.split("/") {
+        if raw != "" { out.push(offer_var_seg(raw.clone())) }
+    }
+    out
+}
+fn offer_join_paths(prefix: str, path: str) -> str {
+    let segs = offer_segs(prefix)
+    for s in offer_segs(path.clone()) { segs.push(s.clone()) }
+    if segs.len() == 0 { return "/".clone() }
+    "/${std.text.join(segs, "/")}"
+}
+struct OfferRoute {
+    recv: str,
+    recv_kind: str,
+    file: str,
+    language: str,
+    line: u32,
+    verb: str,
+    path: str,
+    handler: Option<i64>,
+}
+struct OfferMount {
+    parent: str,
+    child: str,
+    prefix: str,
+}
+struct OfferState {
+    routes: Vec<OfferRoute>,
+    mounts: Vec<OfferMount>,
+    kinds: Map<str, str>,
+    attempted: Map<str, bool>,
+}
+fn offer_note_kind(mut st: OfferState, id: str, kind: str) {
+    if !st.kinds.contains(id.clone()) { st.kinds.insert(id.clone(), kind.clone()) }
+}
+pub struct OfferFound {
+    pub name: str,
+    pub file: str,
+    pub language: str,
+    pub line: u32,
+    pub verb: str,
+    pub path: str,
+    pub route_path: str,
+    pub handler: Option<i64>,
+}
+fn offer_last_arg_node(t: Tree, n: u32) -> u32 {
+    let kids = tree_kids(t, n)
+    let start: u64 = if tree_kind(t, n) == KIND_NEW { 0 } else { 1 }
+    let out = NO_KID
+    let i = start
+    while i < kids.len() {
+        let c = kids[i]
+        i += 1
+        if c == NO_KID { continue }
+        let ck = tree_kind(t, c)
+        if ck == KIND_KW || ck == KIND_SPREAD { continue }
+        out = c
+    }
+    out
+}
+fn offer_route(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    of: OfferRule, si: u32, fi: u32, n: u32, verb: str, mut state: OfferState)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let kids = tree_kids(at(mut ld, ix, si).tree, n)
+    if kids.len() == 0 { return }
+    let recv_node = kids[0]
+    if recv_node == NO_KID { return }
+    let rv = ev(mut e.st, ix, mut ld, tails, recv_node, si, fi, 0)
+    let .Some(inst) = offer_inst(e.st.vs, rv) else { return }
+    let (pos, _) = args(mut e.st, ix, mut ld, tails, n, si, fi, 0)
+    if of.path_arg.to_u64() >= pos.len() { return }
+    if pos.len() <= of.handler_arg.to_u64() { return }
+    let paths = offer_raw_paths(mut e.st.vs, pos[of.path_arg.to_u64()])
+    if paths.len() == 0 { return }
+    let hval = pos[pos.len() - 1]
+    let hnode = offer_last_arg_node(at(mut ld, ix, si).tree, n)
+    if hnode != NO_KID && tree_kind(at(mut ld, ix, si).tree, hnode) == KIND_LIST {
+        let items = tree_kids(at(mut ld, ix, si).tree, hnode)
+        if items.len() > 0 {
+            hval = ev(mut e.st, ix, mut ld, tails, items[items.len() - 1], si, fi, 0)
+        }
+    }
+    let hgid = offer_handler_gid(mut ld, ix, e.st.vs, hval)
+    let path = ix.files[si.to_u64()].path.clone()
+    let lang = ix.files[si.to_u64()].lang.clone()
+    let line = at(mut ld, ix, si).tree.nodes[n.to_u64()].line
+    offer_note_kind(mut state, inst.1.clone(), inst.0.clone())
+    for raw in paths {
+        state.routes.push(OfferRoute {
+            recv: inst.1.clone(), recv_kind: inst.0.clone(), file: path.clone(), language: lang.clone(),
+            line, verb: verb.clone(), path: offer_join_paths("", raw), handler: hgid,
+        })
+    }
+}
+fn offer_mount(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    of: OfferRule, si: u32, fi: u32, n: u32, mut state: OfferState)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let kids = tree_kids(at(mut ld, ix, si).tree, n)
+    if kids.len() == 0 { return }
+    let recv_node = kids[0]
+    if recv_node == NO_KID { return }
+    let rv = ev(mut e.st, ix, mut ld, tails, recv_node, si, fi, 0)
+    let .Some(parent) = offer_inst(e.st.vs, rv) else { return }
+    let (pos, _) = args(mut e.st, ix, mut ld, tails, n, si, fi, 0)
+    let tv0 = 0
+    let prefixes: Vec<str> = []
+    if of.mount_router_arg.to_u64() < pos.len() {
+        tv0 = pos[of.mount_router_arg.to_u64()]
+        if of.mount_prefix_arg.to_u64() < pos.len() {
+            prefixes = offer_raw_paths(mut e.st.vs, pos[of.mount_prefix_arg.to_u64()])
+        }
+    } else if of.mount_prefix_arg.to_u64() < pos.len()
+        && pos.len() == of.mount_prefix_arg.to_u64() + 1 {
+        // Only the router was given: the mount is at `/`.
+        tv0 = pos[of.mount_prefix_arg.to_u64()]
+        let one: Vec<str> = ["/".clone()]
+        prefixes = one
+    } else {
+        return
+    }
+    let tv = offer_module_value(mut e.st, ix, mut ld, tails, tv0, 0)
+    let child = offer_inst(e.st.vs, tv)
+    if child is .Some(c) {
+        offer_note_kind(mut state, c.1.clone(), c.0.clone())
+        state.attempted.insert(c.1.clone(), true)
+    }
+    if prefixes.len() == 0 {
+        lost_inc(mut e, "a prefix cannot be followed")
+        return
+    }
+    let .Some(c) = child else { return }
+    offer_note_kind(mut state, parent.1.clone(), parent.0.clone())
+    for pre in prefixes {
+        state.mounts.push(OfferMount {
+            parent: parent.1.clone(), child: c.1.clone(), prefix: offer_join_paths("", pre),
+        })
+    }
+}
+/// The endpoints offered by registration calls, with their handler when it can be followed.
+pub fn offers_scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    of: OfferRule, seed: Vec<u32>) -> Vec<OfferFound> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let order: Vec<u32> = []
+    let chosen: Map<u32, bool> = []
+    for fid in seed {
+        if !chosen.contains(fid) { chosen.insert(fid, true); order.push(fid) }
+    }
+    let head: u64 = 0
+    while head < order.len() {
+        let fid = order[head]
+        head += 1
+        for f2 in ix.rev.get_cloned(fid) ?? [] {
+            if !chosen.contains(f2) { chosen.insert(f2, true); order.push(f2) }
+        }
+    }
+    order.sort_by { a, b => ix.files[a.to_u64()].path.cmp(ix.files[b.to_u64()].path) }
+    let state = OfferState { routes: [], mounts: [], kinds: [], attempted: [] }
+    for fid in order {
+        need(mut ld, ix, fid)
+        let nf = at(mut ld, ix, fid).fns.len()
+        for fi in 0..nf {
+            need(mut ld, ix, fid)
+            let calls = at(mut ld, ix, fid).fns[fi].calls.clone()
+            for n in calls {
+                need(mut ld, ix, fid)
+                if tree_kind(at(mut ld, ix, fid).tree, n) != KIND_CALL { continue }
+                let method = tree_name(at(mut ld, ix, fid).tree, n)
+                if of.mount_method != "" && method == of.mount_method {
+                    offer_mount(mut e, ix, mut ld, tails, of, fid, fi.to_u32(), n, mut state)?
+                } else {
+                    match offer_verb(of, method) {
+                        .Some(verb) => offer_route(mut e, ix, mut ld, tails, of, fid, fi.to_u32(), n, verb, mut state)?,
+                        .None => {}
+                    }
+                }
+            }
+        }
+    }
+    let prefixes: Map<str, Vec<str>> = []
+    let work: Vec<(str, str)> = []
+    for id in state.kinds.keys_view() {
+        if state.kinds.get_cloned(id.clone()) is .Some(k) && k == "app" {
+            let one: Vec<str> = [""]
+            prefixes.insert(id.clone(), one)
+            work.push((id.clone(), "".clone()))
+        }
+    }
+    let head2: u64 = 0
+    while head2 < work.len() && head2 < 10000 {
+        let item = work[head2]
+        head2 += 1
+        let parent = item.0.clone()
+        let pre = item.1.clone()
+        for m in state.mounts {
+            if m.parent != parent { continue }
+            let full = offer_join_paths(pre.clone(), m.prefix.clone())
+            let add = true
+            if prefixes.contains(m.child.clone()) {
+                let cur = prefixes.get_cloned(m.child.clone()) ?? []
+                if cur.contains(full.clone()) { add = false }
+            }
+            if add {
+                if prefixes.contains(m.child.clone()) {
+                    let _ = prefixes.modify(m.child.clone(), { l => l.push(full.clone()) })
+                } else {
+                    let one: Vec<str> = [full.clone()]
+                    prefixes.insert(m.child.clone(), one)
+                }
+                work.push((m.child.clone(), full))
+            }
+        }
+    }
+    let found: Vec<OfferFound> = []
+    let unreached: Map<str, bool> = []
+    for r in state.routes {
+        if prefixes.contains(r.recv.clone()) {
+            let pres = prefixes.get_cloned(r.recv.clone()) ?? []
+            for pre in pres {
+                let full = offer_join_paths(pre, r.path.clone())
+                found.push(OfferFound {
+                    name: "http:${r.verb}:$full", file: r.file.clone(), language: r.language.clone(),
+                    line: r.line, verb: r.verb.clone(), path: full, route_path: r.path.clone(), handler: r.handler,
+                })
+            }
+        } else if r.recv_kind == "router" && !state.attempted.contains(r.recv.clone()) {
+            unreached.insert(r.recv.clone(), true)
+        }
+    }
+    for _id in unreached.keys_view() { lost_inc(mut e, "a router is never mounted") }
+    found.sort_by { a, b =>
+        a.file.cmp(b.file.clone()).then(a.line.cmp(b.line)).then(a.verb.cmp(b.verb.clone())).then(a.path.cmp(b.path.clone()))
+    }
+    let out: Vec<OfferFound> = []
+    let seen: Map<str, bool> = []
+    for f in move found {
+        let hg = match f.handler { .Some(g) => "$g", .None => "" }
+        let key = "${f.name}\0${f.file}\0${f.line}\0$hg"
+        if !seen.contains(key.clone()) {
+            seen.insert(key, true)
+            out.push(f)
+        }
+    }
+    out
+}
+
+/// Whether `full` is the name `local` (`handler of VERB /path`) after mounts put a prefix before the path.
+pub fn offer_same_handler(full: str, local: str) -> bool {
+    if full == local { return true }
+    let l = local.split(" ")
+    let f = full.split(" ")
+    if l.len() != 4 || f.len() != 4 || !full.starts_with("handler of ") || l[2] != f[2] { return false }
+    l[3] == "/" || f[3].ends_with(l[3])
+}
+
+/// The anonymous handlers that have an endpoint, one line each: file, line, name in the file, name with the mounts.
+/// `handlers_apply` reads it when graph.db is written.
+pub fn offer_handler_list(db: bloody.sqlite.Db, offered: Vec<OfferFound>) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = []
+    let seen: Map<i64, bool> = []
+    let q = db.prepare("select f.path, n.line from node n join file f on f.node = n.file where n.id = ?1 and n.name like 'handler of %'")?
+    defer q.finalize()?
+    for o in offered {
+        let .Some(g) = o.handler else { continue }
+        if seen.contains(g) { continue }
+        seen.insert(g, true)
+        q.bind_i64(1, g)?
+        if q.step()? {
+            out.push("${q.column_text(0)?}\t${q.column_i64(1)}\thandler of ${o.verb} ${o.route_path}\thandler of ${o.verb} ${o.path}\n")
+        }
+        q.reset()?
+    }
+    std.text.join(out, "")
+}
+
+struct Handler { path: str, line: i64, local: str, full: str }
+
+/// Names each anonymous handler node of the graph.db being written after its whole address, and takes away those
+/// that no endpoint was made for; their calls go to the function or file around them. Run with every write of
+/// graph.db: the linker cannot know the mounts, so its rows have the nodes as the files show them.
+pub fn handlers_apply(dir: str) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let list = "$dir/cross/needs/handlers"
+    if !std.sys.Fs.exists(list)? { return }
+    let bytes = std.sys.Fs.read(list)?
+    let wanted: Vec<Handler> = []
+    for row in std.text.from_utf8_lossy(bytes.view_of()).split("\n") {
+        let cols = row.split("\t")
+        if cols.len() != 4 { continue }
+        let line = try { std.text.parse_i64(cols[1])? } catch { _ => 0 }
+        wanted.push(Handler { path: cols[0].clone(), line, local: cols[2].clone(), full: cols[3].clone() })
+    }
+    let w = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
+    defer w.close_keep()?
+    let updates: Vec<(i64, str)> = []
+    let deletes: Vec<i64> = []
+    {
+        let q = w.prepare("select n.id, n.name, n.line, f.path from node n join file f on f.node = n.file where n.kind = 4 and n.name like 'handler of %'")?
+        defer q.finalize()?
+        let used: Map<u64, bool> = []
+        while q.step()? {
+            let id = q.column_i64(0)
+            let name = q.column_text(1)?.clone()
+            let line = q.column_i64(2)
+            let path = q.column_text(3)?.clone()
+            let pick: Option<u64> = .None
+            for i in 0..wanted.len() {
+                if used.contains(i) || wanted[i].line != line || wanted[i].path != path { continue }
+                if name == wanted[i].full || name == wanted[i].local { pick = .Some(i); break }
+                if pick is .None && offer_same_handler(name.clone(), wanted[i].local.clone()) { pick = .Some(i) }
+            }
+            match pick {
+                .Some(i) => {
+                    used.insert(i, true)
+                    if name != wanted[i].full { updates.push((id, wanted[i].full.clone())) }
+                },
+                .None => deletes.push(id),
+            }
+        }
+    }
+    if updates.len() == 0 && deletes.len() == 0 { return }
+    w.begin()?
+    if updates.len() > 0 {
+        let upd = w.prepare("update node set name = ?1 where id = ?2")?
+        defer upd.finalize()?
+        for u in updates {
+            upd.bind_text(1, u.1)?
+            upd.bind_i64(2, u.0)?
+            upd.step()?
+            upd.reset()?
+        }
+    }
+    if deletes.len() > 0 {
+        let moved = w.prepare("update or ignore link set src = (select owner from node where id = ?1) where src = ?1 and (select owner from node where id = ?1) > 0")?
+        defer moved.finalize()?
+        let gone: Vec<str> = ["delete from fact where subject = ?1", "delete from link where src = ?1",
+            "delete from link where dst = ?1", "delete from field where owner = ?1", "delete from node where id = ?1"]
+        for id in deletes {
+            moved.bind_i64(1, id)?
+            moved.step()?
+            moved.reset()?
+        }
+        for sql in gone {
+            let st = w.prepare(sql)?
+            defer st.finalize()?
+            for id in deletes {
+                st.bind_i64(1, id)?
+                st.step()?
+                st.reset()?
+            }
+        }
+    }
+    w.commit()?
+}

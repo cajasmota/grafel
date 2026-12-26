@@ -605,7 +605,9 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
         st.library += 1
         let l = c.libs[0].l.clone()
         let name = text(x.a)
-        out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
+        // A namespace that is called itself (`const express = require("express"); express()`) is its module.
+        let target = if l.ends_with(".*") { l[0..l.len() - 2].clone() } else { "$l.$name" }
+        out_text(mut o, from, 1, 4, x.l, "ext:$target")
     } else {
         let name = text(x.a)
         out_text(mut o, from, 1, 5, x.l, "?$name")

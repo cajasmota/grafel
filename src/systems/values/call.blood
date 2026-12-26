@@ -157,6 +157,19 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
     let lang = at(mut ld, ix, fsi).lang.clone()
     let k = tree_kind(at(mut ld, ix, fsi).tree, n)
+    if k == KIND_CALL && name == "require" {
+        let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+        if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_S {
+            let spec = text_at(st.vs, val_a(st.vs, pos[0]))
+            match fv_resolve(ix, fsi, spec.clone(), tails) {
+                .Some(fid) => return module(mut st.vs, fid),
+                .None => return ext(mut st.vs, spec),
+            }
+        }
+    }
+    if k == KIND_CALL {
+        if offer_ctor(mut st, ix, mut ld, tails, n, fsi, fi, d) is .Some(v) { return v }
+    }
     if k == KIND_NEW {
         if (name == "RestTemplate" || name == "TestRestTemplate") && imports_match(at(mut ld, ix, fsi), name) {
             let tag = ext(mut st.vs, "resttemplate")
@@ -401,6 +414,15 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     }
     let cv = callee(mut st, ix, mut ld, tails, n, fsi, fi, d)
     let ck = val_kind(st.vs, cv)
+    if ck == K_MOD {
+        let mfid = val_a(st.vs, cv)
+        let dv = export_val(mut st, ix, mut ld, tails, mfid, "default", d + 1)
+        let dk = val_kind(st.vs, dv)
+        if dk == K_FN || dk == K_BOUND {
+            cv = dv
+            ck = dk
+        }
+    }
     if ck == K_CLS {
         let cfid = val_a(st.vs, cv)
         let cname = text_at(st.vs, val_b(st.vs, cv))

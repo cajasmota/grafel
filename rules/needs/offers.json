@@ -1,0 +1,15 @@
+{
+ "modules": ["express"],
+ "apps": ["express"],
+ "routers": ["express.Router"],
+ "methods": {
+  "get": "GET",
+  "post": "POST",
+  "put": "PUT",
+  "patch": "PATCH",
+  "delete": "DELETE",
+  "all": "ANY"
+ },
+ "route": {"path": 0, "handler": 1},
+ "mount": {"method": "use", "prefix": 0, "router": 1}
+}
