@@ -21,10 +21,10 @@ priv fn stage_dir(what: str, v: [str]) -> str {
 
 /// One stage, `a[0]` = `stage-...`: what `grafel index` runs as a process of its own, or in its own with --one-process.
 /// With --times it ends with one line: seconds and CPU of the stage, and the peak resident size of its process.
-priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
-    fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
-        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError,
-        grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy } {
+priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
+    fails { Usage, Unanswered, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
+        bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError,
+        grafel.build.Dangling, bloody.treesitter.NoSuchName, grafel.facts.Busy } {
     let (o, v) = options(a)?
     let t0 = std.perf.now_ns()
     let (cpu0, _) = usage_now()

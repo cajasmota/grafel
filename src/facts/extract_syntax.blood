@@ -5,7 +5,7 @@ namespace grafel.extract.calls
 
 const OPAQUE_SYN: u8 = 53
 
-priv fn named_all(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
+priv fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     if n == NIL { return [] }
     t.named(n)
 }
@@ -30,7 +30,7 @@ priv fn hide(mut ir: Ir, id: u32) -> u32 {
 }
 
 /// A node of the syntax only, hidden from the plain view.
-priv fn ghost(mut ir: Ir, g: grafel.syntax.Parser, syn: u8, line: u32, text: str, kids: [u32]) -> u32 {
+priv fn ghost(mut ir: Ir, g: bloody.treesitter.Parser, syn: u8, line: u32, text: str, kids: [u32]) -> u32 {
     let id = mk(mut ir, g, OTHER, "", "", line, kids)
     say(mut ir, id, text)
     let _ = hide(mut ir, id)
@@ -38,7 +38,7 @@ priv fn ghost(mut ir: Ir, g: grafel.syntax.Parser, syn: u8, line: u32, text: str
 }
 
 /// A node of the syntax where the plain view has only what is below it.
-priv fn wrap(mut ir: Ir, g: grafel.syntax.Parser, syn: u8, line: u32, text: str, kids: [u32]) -> u32 {
+priv fn wrap(mut ir: Ir, g: bloody.treesitter.Parser, syn: u8, line: u32, text: str, kids: [u32]) -> u32 {
     let id = mk(mut ir, g, OTHER, "", "", line, kids)
     say(mut ir, id, text)
     ir.nodes[id.to_u64()].vis = SPLICED
@@ -46,27 +46,27 @@ priv fn wrap(mut ir: Ir, g: grafel.syntax.Parser, syn: u8, line: u32, text: str,
 }
 
 /// A plain `other` with a syntax kind.
-priv fn other(mut ir: Ir, g: grafel.syntax.Parser, syn: u8, line: u32, text: str, kids: [u32]) -> u32 {
+priv fn other(mut ir: Ir, g: bloody.treesitter.Parser, syn: u8, line: u32, text: str, kids: [u32]) -> u32 {
     let id = mk(mut ir, g, OTHER, "", "", line, kids)
     say(mut ir, id, text)
     mark(mut ir, id, syn)
 }
 
 /// What the syntax does not look at: the plain tree of it, marked. NIL when the plain view has nothing either.
-priv fn skip(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn skip(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let id = lower(mut ir, g, t, src, n)
     mark(mut ir, id, SKIPPED)
 }
 
 /// An expression that is not followed.
-priv fn opaque(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn opaque(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let id = lower(mut ir, g, t, src, n)
     if id == NIL { return ghost(mut ir, g, OPAQUE_SYN, t.line(n), "", []) }
     mark(mut ir, id, OPAQUE_SYN)
 }
 
 /// The expression that is the first named child. The syntax takes a comment there as the child, the plain view does not.
-priv fn firstx(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn firstx(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let all = first_of(named_all(t, n))
     let plain = first_of(named_of(g, t, n))
     if all == plain { return ex(mut ir, g, t, src, all) }
@@ -75,7 +75,7 @@ priv fn firstx(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: 
     wrap(mut ir, g, THROUGH, t.line(n), "", [a, b])
 }
 
-priv fn ts_file(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> u32 {
+priv fn ts_file(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> u32 {
     let out: Vec<u32> = []
     for c in named_of(g, t, 0) { st(mut ir, g, t, src, c, mut out) }
     for c in named_all(t, 0) {
@@ -86,14 +86,14 @@ priv fn ts_file(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src:
     mk(mut ir, g, FILE, "", "", 1, out)
 }
 
-priv fn sts(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], ns: [u32]) -> Vec<u32> {
+priv fn sts(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], ns: [u32]) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in ns { st(mut ir, g, t, src, c, mut out) }
     out
 }
 
 /// A statement, or a block of them, where the syntax always has a block.
-priv fn blk(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn blk(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     if n == NIL { return ghost(mut ir, g, 1, 0, "", []) }
     let line = t.line(n)
     if kind_of(g, t, n) == "statement_block" {
@@ -106,7 +106,7 @@ priv fn blk(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8
     wrap(mut ir, g, 1, line, "", ks)
 }
 
-priv fn st(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<u32>) {
+priv fn st(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<u32>) {
     let kd = kind_of(g, t, n)
     let line = if n == NIL { 0 } else { t.line(n) }
     match kd {
@@ -218,7 +218,7 @@ priv fn st(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]
     }
 }
 
-priv fn decl(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn decl(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let nm = by_field(g, t, n, ["name"])
     let name = text_of(t, src, nm)
     let val = by_field(g, t, n, ["value"])
@@ -232,7 +232,7 @@ priv fn decl(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u
     mark(mut ir, id, 2)
 }
 
-priv fn if_(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn if_(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let cond = by_field(g, t, n, ["condition"])
     let cons = by_field(g, t, n, ["consequence"])
     let alt = by_field(g, t, n, ["alternative"])
@@ -259,7 +259,7 @@ priv fn if_(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8
     mark(mut ir, id, 4)
 }
 
-priv fn for_(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn for_(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let init = by_field(g, t, n, ["initializer"])
     let cn = by_field(g, t, n, ["condition"])
@@ -282,7 +282,7 @@ priv fn for_(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u
     other(mut ir, g, 7, line, "", ks)
 }
 
-priv fn switch_(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn switch_(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let value = by_field(g, t, n, ["value"])
     let body = by_field(g, t, n, ["body"])
     let ks: Vec<u32> = []
@@ -311,14 +311,14 @@ priv fn switch_(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src:
     other(mut ir, g, 10, t.line(n), "", ks)
 }
 
-priv fn has_word(g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32, word: str) -> bool {
+priv fn has_word(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32, word: str) -> bool {
     for c in t.children(n) {
         if text_of(t, src, c) == word { return true }
     }
     false
 }
 
-priv fn member(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn member(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let k = kind_of(g, t, n)
     if k == "public_field_definition" {
         let v = by_field(g, t, n, ["value"])
@@ -343,7 +343,7 @@ priv fn member(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: 
 }
 
 /// A class. The class it extends is written first, hidden: the plain view has it as a part of the heritage, or not.
-priv fn cls(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn cls(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let name = text_of(t, src, by_field(g, t, n, ["name"]))
     let line = t.line(n)
     let base: u32 = NIL
@@ -374,7 +374,7 @@ priv fn cls(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8
     other(mut ir, g, 15, line, name, ks)
 }
 
-priv fn enum_(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn enum_(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let body = by_field(g, t, n, ["body"])
     let ks: Vec<u32> = []
     // A comment counts as a member too.
@@ -401,7 +401,7 @@ priv fn enum_(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [
 }
 
 /// A function of any kind: the plain function node, with its parameters and its body.
-priv fn fun(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn fun(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let kd = kind_of(g, t, n)
     let name = if kd == "arrow_function" || kd == "function_expression" { "" } else { text_of(t, src, by_field(g, t, n, ["name"])) }
@@ -435,7 +435,7 @@ priv fn fun(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8
     mark(mut ir, id, 48)
 }
 
-priv fn param(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], p: u32, mut ks: Vec<u32>) {
+priv fn param(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], p: u32, mut ks: Vec<u32>) {
     let pk = kind_of(g, t, p)
     if pk == "identifier" {
         let id = mk(mut ir, g, PARAM, text_of(t, src, p), "", t.line(p), [])
@@ -480,7 +480,7 @@ priv fn param(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [
 }
 
 /// The text of a piece of a template that is no `${}`.
-priv fn piece(g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], c: u32) -> str {
+priv fn piece(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], c: u32) -> str {
     let raw = text_of(t, src, c)
     if kind_of(g, t, c) != "escape_sequence" { return raw }
     if raw == "\\n" { return "\n" }
@@ -488,7 +488,7 @@ priv fn piece(g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], c: u32)
     raw
 }
 
-priv fn template(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn template(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let holes = false
     for x in named_of(g, t, n) {
@@ -512,7 +512,7 @@ priv fn template(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src
 }
 
 /// A template as the argument of a call: the plain view takes its pieces as the arguments.
-priv fn tagged(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn tagged(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let parts: Vec<u32> = []
     for x in named_of(g, t, n) {
@@ -528,7 +528,7 @@ priv fn tagged(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: 
     wrap(mut ir, g, 32, line, "", parts)
 }
 
-priv fn call(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn call(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let args = by_field(g, t, n, ["arguments"])
     let f = by_field(g, t, n, ["function"])
@@ -554,7 +554,7 @@ priv fn call(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u
     mk(mut ir, g, CALL, name, "", line, ks)
 }
 
-priv fn object(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn object(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let ks: Vec<u32> = []
     for c in named_of(g, t, n) {
@@ -617,7 +617,7 @@ priv fn unescaped_key(s: str) -> str {
     out.into_str_lossy()
 }
 
-priv fn ex(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn ex(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     if n == NIL { return ghost(mut ir, g, 35, 0, "", []) }
     let kd = kind_of(g, t, n)
     let line = t.line(n)
@@ -731,7 +731,7 @@ priv fn ex(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]
     }
 }
 
-priv fn pat(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn pat(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     if n == NIL { return ghost(mut ir, g, 19, 0, "", []) }
     let kd = kind_of(g, t, n)
     let line = t.line(n)
@@ -829,20 +829,20 @@ priv fn pat(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8
 
 // ---- the names a module imports and exports, hidden after its statements ----
 
-priv fn text_part(mut ir: Ir, g: grafel.syntax.Parser, s: str, line: u32) -> u32 { ghost(mut ir, g, 105, line, s, []) }
+priv fn text_part(mut ir: Ir, g: bloody.treesitter.Parser, s: str, line: u32) -> u32 { ghost(mut ir, g, 105, line, s, []) }
 
-priv fn bound(mut ir: Ir, g: grafel.syntax.Parser, syn: u8, line: u32, name: str, a: str, b: str, mut out: Vec<u32>) {
+priv fn bound(mut ir: Ir, g: bloody.treesitter.Parser, syn: u8, line: u32, name: str, a: str, b: str, mut out: Vec<u32>) {
     let x = text_part(mut ir, g, a, line)
     let y = text_part(mut ir, g, b, line)
     out.push(ghost(mut ir, g, syn, line, name, [x, y]))
 }
 
 /// The text of a module specifier, escapes read.
-priv fn spec_of(t: grafel.syntax.Tree, src: [u8], s: u32) -> str {
+priv fn spec_of(t: bloody.treesitter.Tree, src: [u8], s: u32) -> str {
     if s == NIL { "" } else { unescaped_key(text_of(t, src, s)) }
 }
 
-priv fn import_names(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<u32>) {
+priv fn import_names(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<u32>) {
     let line = t.line(n)
     let spec = spec_of(t, src, by_field(g, t, n, ["source"]))
     for cl in named_all(t, n) {
@@ -872,7 +872,7 @@ priv fn import_names(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree,
     }
 }
 
-priv fn export_names(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<u32>) {
+priv fn export_names(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<u32>) {
     let line = t.line(n)
     let from = spec_of(t, src, by_field(g, t, n, ["source"]))
     let star = from != ""

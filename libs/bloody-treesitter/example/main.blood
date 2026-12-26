@@ -1,0 +1,25 @@
+namespace bloody.treesitter.example
+
+/// Opens the test grammar pack, parses a small Java class and prints its text back.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    provide { bloody.treesitter.TsFlat } {
+        let src = b"class A { int f() { return g(1); } }"
+        let out = try {
+            let p = bloody.treesitter.Parser.open("tests/built/java/v0.23.5")?
+            defer p.close()
+            let t = p.parse(src)?
+            if t.has_error { "syntax error\n" } else { "${std.text.from_utf8_slice(t.text(0, src)) ?? ""}\n" }
+        } catch {
+            bloody.treesitter.NotInstalled { .. } => "not installed\n",
+            bloody.treesitter.CannotLoad { .. } => "cannot load\n",
+            bloody.treesitter.NoSymbol { .. } => "no symbol\n",
+            bloody.treesitter.BadGrammar { .. } => "bad grammar\n",
+            bloody.treesitter.BadQuery { .. } => "bad query\n",
+            bloody.treesitter.TooSlow { .. } => "too slow\n",
+            bloody.treesitter.ParseFailed { .. } => "parse failed\n",
+            std.sys.IoError { .. } => "io error\n",
+        }
+        let ok = try { std.sys.Stdio.write_out(std.bytes.of_str(out))?; true } catch { std.sys.IoError { .. } => false }
+        if ok { 0 } else { 1 }
+    }
+}

@@ -233,9 +233,9 @@ priv fn stage_args(o: Opts, move a: Vec<str>) -> Vec<str> {
 }
 
 /// The CPU time and peak resident size used so far.
-priv fn usage_now() -> (u64, u64) needs { grafel.syntax.TsFlat, bloody.sqlite.DbFlat } {
+priv fn usage_now() -> (u64, u64) needs { bloody.treesitter.TsFlat, bloody.sqlite.DbFlat } {
     let u: [u64; 2] = [0, 0]
-    grafel.syntax.TsFlat.usage(mut u)
+    bloody.treesitter.TsFlat.usage(mut u)
     (u[0], u[1])
 }
 
@@ -248,10 +248,10 @@ priv fn hundredths(v: u64) -> str {
 }
 
 /// Runs a stage: as a process of its own, or here with --one-process.
-priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
-    fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
-        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError,
-        grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy, StageFailed } {
+priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
+    fails { Usage, Unanswered, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
+        bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError,
+        grafel.build.Dangling, bloody.treesitter.NoSuchName, grafel.facts.Busy, StageFailed } {
     let args = stage_args(o, move a)
     let name = args[0].clone()
     let t0 = std.perf.now_ns()
@@ -352,14 +352,14 @@ priv fn pack_source() -> Option<str> needs { std.sys.Env } {
 priv fn languages() -> Vec<grafel.syntax.Lang> { [.Java, .TypeScript, .Python, .Go, .CSharp] }
 
 /// The folder of the pack of a language.
-priv fn pack_of(l: grafel.syntax.Lang) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat, bloody.sqlite.DbFlat }
-    fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad } {
+priv fn pack_of(l: grafel.syntax.Lang) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad } {
     grafel.syntax.find_pack(grammar_root()?, l)?
 }
 
 /// What one language's run is made of.
-priv fn plan(lang: str, root: str, dir: str, no_calls: bool) -> grafel.facts.Plan needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat, bloody.sqlite.DbFlat }
-    fails { Usage, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad } {
+priv fn plan(lang: str, root: str, dir: str, no_calls: bool) -> grafel.facts.Plan needs { std.sys.Env, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat }
+    fails { Usage, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad } {
     let l = lang_of(lang)?
     grafel.facts.Plan { root: root.clone(), dir: dir.clone(), pack: pack_of(l)?, lang: l, no_calls }
 }
@@ -375,9 +375,9 @@ struct Part { lang: str, plan: grafel.facts.Plan, sources: Vec<str>, seen: grafe
 /// One language of several: facts, entities and links into its own folder, and no graph. Each stage takes the
 /// folder's stage lock. `at` is when the stamps were taken. Returns whether a stage ran.
 priv fn index_part(root: str, part: Part, at: u64, o: Opts, list: RunList, mut t: Spent)
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
-    fails { Usage, Unanswered, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
-        grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName,
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
+    fails { Usage, Unanswered, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName,
         grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, grafel.facts.Busy, StageFailed } {
     let lang = part.lang.clone()
     let dir = part.plan.dir.clone()
@@ -422,9 +422,9 @@ priv fn write_failure(mut m: grafel.metrics.IndexLine, t: Spent, code: u8, error
 /// Finds the languages of a repository, fetches the packs it lacks, then indexes each language into `dir/<lang>`,
 /// one at a time, and builds one graph of them all in `dir`.
 priv fn index_all(root: str, dir: str, o: Opts) -> bool
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
-    fails { Usage, Unanswered, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
-        grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName,
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
+    fails { Usage, Unanswered, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName,
         grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource,
         grafel.packs.Unfit, grafel.facts.Busy, StageFailed, grafel.files.BadEndings } {
     // `grafel index java <root>` with the folder forgotten must not be read as a repository named "java".
@@ -615,37 +615,37 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
             write_failure(mut m, t, 1, "index: not found")
             fail std.NotFound {}
         }
-        grafel.syntax.NotInstalled { lang, folder } => {
+        bloody.treesitter.NotInstalled { lang, folder } => {
             write_failure(mut m, t, 1, "index: not installed")
-            fail grafel.syntax.NotInstalled { lang, folder }
+            fail bloody.treesitter.NotInstalled { lang, folder }
         }
-        grafel.syntax.CannotLoad { lang, folder, why } => {
+        bloody.treesitter.CannotLoad { lang, folder, why } => {
             write_failure(mut m, t, 1, "index: cannot load")
-            fail grafel.syntax.CannotLoad { lang, folder, why }
+            fail bloody.treesitter.CannotLoad { lang, folder, why }
         }
-        grafel.syntax.NoSymbol { lang, folder, symbol } => {
+        bloody.treesitter.NoSymbol { lang, folder, symbol } => {
             write_failure(mut m, t, 1, "index: no symbol")
-            fail grafel.syntax.NoSymbol { lang, folder, symbol }
+            fail bloody.treesitter.NoSymbol { lang, folder, symbol }
         }
-        grafel.syntax.BadGrammar { lang, folder, version } => {
+        bloody.treesitter.BadGrammar { lang, folder, version } => {
             write_failure(mut m, t, 1, "index: bad grammar")
-            fail grafel.syntax.BadGrammar { lang, folder, version }
+            fail bloody.treesitter.BadGrammar { lang, folder, version }
         }
-        grafel.syntax.BadQuery { code, at } => {
+        bloody.treesitter.BadQuery { code, at } => {
             write_failure(mut m, t, 1, "index: bad query")
-            fail grafel.syntax.BadQuery { code, at }
+            fail bloody.treesitter.BadQuery { code, at }
         }
-        grafel.syntax.TooSlow { limit_ms } => {
+        bloody.treesitter.TooSlow { limit_ms } => {
             write_failure(mut m, t, 1, "index: too slow")
-            fail grafel.syntax.TooSlow { limit_ms }
+            fail bloody.treesitter.TooSlow { limit_ms }
         }
-        grafel.syntax.ParseFailed { code } => {
+        bloody.treesitter.ParseFailed { code } => {
             write_failure(mut m, t, 1, "index: parse failed")
-            fail grafel.syntax.ParseFailed { code }
+            fail bloody.treesitter.ParseFailed { code }
         }
-        grafel.syntax.NoSuchName { name } => {
+        bloody.treesitter.NoSuchName { name } => {
             write_failure(mut m, t, 1, "index: no such name")
-            fail grafel.syntax.NoSuchName { name }
+            fail bloody.treesitter.NoSuchName { name }
         }
         grafel.wire.Corrupt { at } => {
             write_failure(mut m, t, 1, "index: corrupt")
@@ -778,9 +778,9 @@ priv fn left_out_of_copy(name: str, depth: u64) -> bool {
 }
 
 /// `stage-facts <lang> <root> <dir>`: extracts the facts of one language and writes its log lines.
-priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
-    fails { Usage, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
-        grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName } {
+priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
+    fails { Usage, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName } {
     let l = lang_of(lang)?
     // The record of the folder is trusted only for the plan it was made from (`who`): the same as the run's record.
     let p = plan(lang, root, dir, no_calls)?
@@ -818,10 +818,10 @@ priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files:
 }
 
 /// `grafel index`: details of the last run, or an index run and its summary.
-pub fn index_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat, grafel.places.PlacesWin }
-    fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
-        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
-        grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
+pub fn index_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat, grafel.places.PlacesWin }
+    fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
+        bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed,
+        grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, bloody.treesitter.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
         grafel.files.BadEndings, NotReady } {
             let (o, v) = options(a)?

@@ -33,7 +33,7 @@ if [ "${1:-}" = "--universal" ]; then
 
   # stale <target> <input>...: true if the target is missing or an input is newer.
   stale() { local t=$1; shift; [ ! -e "$t" ] || [ -n "$(find "$@" -type f -newer "$t" | head -1)" ]; }
-  inputs=(src package.blood libs/bloody-mcp libs/bloody-sqlite vendor/core tools/build.sh "$lib_arm")
+  inputs=(src package.blood libs/bloody-mcp libs/bloody-sqlite libs/bloody-treesitter vendor/core tools/build.sh "$lib_arm")
 
   if stale "$work/grafel-arm64" "${inputs[@]}"; then
     rm -f "$work/grafel-arm64.new"
@@ -94,6 +94,7 @@ if [ "${1:-}" = "--universal" ]; then
 fi
 
 libs/bloody-sqlite/tools/build-libs.sh > /dev/null
+libs/bloody-treesitter/tools/build-fixtures.sh > /dev/null
 tools/build-grammars.sh > /dev/null
 rm -f ./grafel.new
 if ! $BLOOD build grafel.main -o ./grafel.new > /tmp/build.$$ 2>&1; then grep -v '^warning: ignoring "' /tmp/build.$$; rm -f /tmp/build.$$ ./grafel; echo "the build failed: there is no ./grafel now"; exit 1; fi

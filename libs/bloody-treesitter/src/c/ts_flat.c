@@ -28,8 +28,8 @@
 #endif
 #include <tree_sitter/api.h>
 
-#ifndef GRAFEL_PATH_MAX
-#define GRAFEL_PATH_MAX 4096
+#ifndef TSF_PATH_MAX
+#define TSF_PATH_MAX 4096
 #endif
 
 // What the idle cache checks: the library file and the query must be the same.
@@ -47,7 +47,7 @@ static void unlock_idle(void) { pthread_mutex_unlock(&idle_lock); }
 
 static int full_path(const char *rel, char *out, size_t on, char *why, size_t wn) {
 #ifdef _WIN32
-  return grafel_win_full(rel, out, on, why, wn);
+  return tsf_win_full(rel, out, on, why, wn);
 #else
   (void)on;
   if (!realpath(rel, out)) { snprintf(why, wn, "%s", strerror(errno)); return 0; }
@@ -57,10 +57,10 @@ static int full_path(const char *rel, char *out, size_t on, char *why, size_t wn
 
 static int file_stamp(const char *path, Stamp *st, char *why, size_t wn) {
 #ifdef _WIN32
-  wchar_t lw[GRAFEL_PATH_MAX];
-  if (!grafel_win_wide(path, lw, GRAFEL_PATH_MAX, 1, why, wn)) return 0;
+  wchar_t lw[TSF_PATH_MAX];
+  if (!tsf_win_wide(path, lw, TSF_PATH_MAX, 1, why, wn)) return 0;
   WIN32_FILE_ATTRIBUTE_DATA a;
-  if (!GetFileAttributesExW(lw, GetFileExInfoStandard, &a)) { grafel_win_error(why, wn); return 0; }
+  if (!GetFileAttributesExW(lw, GetFileExInfoStandard, &a)) { tsf_win_error(why, wn); return 0; }
   st->dev = 0; st->ino = 0;
   st->size = ((uint64_t)a.nFileSizeHigh << 32) | a.nFileSizeLow;
   uint64_t ticks = ((uint64_t)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime;
@@ -77,10 +77,10 @@ static int file_stamp(const char *path, Stamp *st, char *why, size_t wn) {
 
 static void *open_lib(const char *path, char *why, size_t wn) {
 #ifdef _WIN32
-  wchar_t lw[GRAFEL_PATH_MAX];
-  if (!grafel_win_wide(path, lw, GRAFEL_PATH_MAX, 1, why, wn)) return NULL;
+  wchar_t lw[TSF_PATH_MAX];
+  if (!tsf_win_wide(path, lw, TSF_PATH_MAX, 1, why, wn)) return NULL;
   HMODULE lib = LoadLibraryW(lw);
-  if (!lib) grafel_win_error(why, wn);
+  if (!lib) tsf_win_error(why, wn);
   return (void *)lib;
 #else
   void *lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -221,7 +221,7 @@ uint64_t tsf_open(const uint8_t *base, size_t bn, const uint8_t *sym, size_t sn,
                   uint32_t *err, size_t en, uint8_t *msg, size_t mn) {
   if (en < 3) return 0;
   H *h = calloc(1, sizeof(H));
-  char rel[GRAFEL_PATH_MAX], full[GRAFEL_PATH_MAX], name[128], why[512];
+  char rel[TSF_PATH_MAX], full[TSF_PATH_MAX], name[128], why[512];
   int pn = snprintf(rel, sizeof rel, "%.*s%s", (int)bn, (const char *)base, LIB_SUFFIX);
   if (bn >= sizeof rel || pn < 0 || pn >= (int)sizeof rel) return no_load(h, err, "path too long", msg, mn);
   if (!full_path(rel, full, sizeof full, why, sizeof why)) return no_load(h, err, why, msg, mn);
@@ -381,7 +381,7 @@ uint32_t tsf_names(const uint8_t *src, size_t n, const uint8_t *list, size_t ln)
   return 0;
 }
 
-// For `grafel index --times`. out[0]: CPU time of this process and of the programs it waited for, in nanoseconds.
+// For `usage`. out[0]: CPU time of this process and of the programs it waited for, in nanoseconds.
 // out[1]: the peak resident size of this process, in bytes.
 void tsf_usage(uint64_t *out, size_t n) {
   if (n < 2) return;

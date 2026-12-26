@@ -1,0 +1,12 @@
+namespace grafel.syntax
+
+test "a file's ending picks its grammar" {
+    assert grammar_of("src/a.ts") == "typescript"
+    assert grammar_of("src/a.tsx") == "tsx"
+    assert grammar_of("src/a.js") == "javascript"
+    assert grammar_of("src/a.mjs") == "javascript"
+    assert grammar_of("src/a.cjs") == "javascript"
+    assert grammar_of("src/a.jsx") == "javascript"
+    assert grammar_of("src/a.py") == ""
+    assert grammar_index("src/a.tsx") == 1
+}

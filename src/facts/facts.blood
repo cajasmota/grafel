@@ -45,9 +45,9 @@ priv fn endings(l: grafel.syntax.Lang) -> Vec<str> {
 /// Files whose content hash is in the previous index are copied from the previous facts, not parsed.
 /// `grammars` is the folder of the packs (`grammars/built`); the packs a language uses are found in it.
 pub fn write(root: str, dir: str, grammars: str, l: grafel.syntax.Lang, o: Options, files: Vec<str>, gv: GitView) -> Stats
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
-        grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName } {
     std.sys.Fs.make_dir_all(dir)?
     // GRAFEL_OPENS is the measuring switch for opened sources (opens.blood); unset, it is off.
     let opens = std.sys.Env.var("GRAFEL_OPENS") ?? ""
@@ -59,8 +59,8 @@ pub fn write(root: str, dir: str, grammars: str, l: grafel.syntax.Lang, o: Optio
 
 /// The folder of each grammar this run reads, in the order of `grafel.syntax.GRAMMARS` for TypeScript; for the other
 /// languages the one pack of the language, first. An empty folder is a grammar no listed file needs.
-priv fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<str> needs { std.sys.Fs, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad } {
+priv fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<str> needs { std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad } {
     let out: Vec<str> = ["", "", ""]
     if l != .TypeScript {
         out[0] = grafel.syntax.find_pack(grammars, l)?
@@ -70,7 +70,7 @@ priv fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<s
     out[0] = grafel.syntax.find_grammar_pack(grammars, "typescript")?
     for f in files {
         let g = grafel.syntax.grammar_index(f)
-        if g != grafel.syntax.NONE && out[g.to_u64()] == "" { out[g.to_u64()] = grafel.syntax.find_grammar_pack(grammars, grafel.syntax.GRAMMARS[g.to_u64()])? }
+        if g != bloody.treesitter.NONE && out[g.to_u64()] == "" { out[g.to_u64()] = grafel.syntax.find_grammar_pack(grammars, grafel.syntax.GRAMMARS[g.to_u64()])? }
     }
     out
 }
@@ -121,7 +121,7 @@ priv fn call_gates() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } 
     out
 }
 
-priv fn wants_calls(root: str, dir: str, l: grafel.syntax.Lang, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
+priv fn wants_calls(root: str, dir: str, l: grafel.syntax.Lang, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError } {
     if l == .Blood { return false }
     let gates = call_gates()?
     if gates.len() == 0 { return true }
@@ -129,7 +129,7 @@ priv fn wants_calls(root: str, dir: str, l: grafel.syntax.Lang, files: Vec<str>,
 }
 
 /// Whether some TypeScript file names a CDK package.
-priv fn wants_cdk(root: str, dir: str, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
+priv fn wants_cdk(root: str, dir: str, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError } {
     let gates: Vec<str> = ["aws-cdk"]
     names_one(root, dir, "$dir/gates.cdk.record", files, o, gates, log, gv.clone())?
 }
@@ -141,7 +141,7 @@ priv struct Passed { stamp: Stamp, racy: bool, content: [u8; 32] }
 /// Whether one of `files` (sources of one language) holds one of `gates`: the files are read one after another, symbolic
 /// links and files that are gone left out, and reading stops at the first that does. A file that passed before is not
 /// read again when its stamp is the one it had then, or when git vouches that it holds what the last record says it held.
-priv fn names_one(root: str, dir: str, cache: str, files: Vec<str>, o: Options, gates: Vec<str>, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
+priv fn names_one(root: str, dir: str, cache: str, files: Vec<str>, o: Options, gates: Vec<str>, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError } {
     let list = std.bytes.Bytes.new()
     for g in gates {
         list.push_str(g)
@@ -177,7 +177,7 @@ priv fn names_one(root: str, dir: str, cache: str, files: Vec<str>, o: Options, 
                 break
             }
         }
-        if grafel.syntax.TsFlat.names(src.view_of(), list.view_of()) != 0 && !(std.sys.Fs.stat(path)?.kind is .Symlink) {
+        if bloody.treesitter.TsFlat.names(src.view_of(), list.view_of()) != 0 && !(std.sys.Fs.stat(path)?.kind is .Symlink) {
             found = true
             break
         }
@@ -344,9 +344,9 @@ priv const RACY_NS: u64 = 2000000000
 priv fn none_kept() -> Kept { Kept { files: [], taken: 0, root: [0; 32], common: [0; 32] } }
 
 priv fn write_files(root: str, dir: str, packs: Vec<str>, l: grafel.syntax.Lang, o: Options, files: Vec<str>, lim: Limits, opens: str, gv: GitView) -> Stats
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
-        grafel.syntax.BadQuery, grafel.syntax.NoSuchName, grafel.wire.Corrupt } {
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.NoSuchName, grafel.wire.Corrupt } {
     std.sys.Fs.make_dir_all(dir)?
     let facts = "$dir/syntax.facts"
     let index = "$dir/syntax.index"
@@ -496,9 +496,9 @@ priv fn discarded(path: str) -> bool needs { std.sys.Fs } {
 /// Writes every frame to `tmp`, one round at a time, and returns the number of bytes written.
 priv fn write_rounds(shared: Shared, files: Vec<str>, o: Options, lim: Limits, tmp: str, text_tmp: str,
     mut entries: std.bytes.Bytes, mut text_entries: std.bytes.Bytes, mut stats: Stats) -> u64
-    needs { std.sys.Fs, std.tasks.Tasks, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
-        grafel.syntax.BadQuery, grafel.syntax.NoSuchName, grafel.wire.Corrupt } {
+    needs { std.sys.Fs, std.tasks.Tasks, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.NoSuchName, grafel.wire.Corrupt } {
     let fd = std.sys.Fs.open(tmp, .Truncate)?
     defer std.sys.Fs.close_quiet(move fd)
     // syntax.text: a header, the frames, the trailer (each file's place and hash), then the trailer's start (8 bytes).
@@ -1149,7 +1149,7 @@ priv enum Read {
 priv fn pack_index(l: grafel.syntax.Lang, path: str) -> u64 {
     if l != .TypeScript { return 0 }
     let g = grafel.syntax.grammar_index(path)
-    if g == grafel.syntax.NONE { 0 } else { g.to_u64() }
+    if g == bloody.treesitter.NONE { 0 } else { g.to_u64() }
 }
 
 /// Whether a name ends as `793.2cca1cd927e07b24.js`: a dot, 16 or more hex digits, a dot and the ending.
@@ -1339,7 +1339,7 @@ priv fn read_one(shared: Shared, path: str) -> Read needs { std.sys.Fs } {
 }
 
 /// One worker's job. Each grammar's files are parsed by one parser of that grammar, opened at the first of them.
-priv fn work(shared: Shared, job: Job) -> Batch needs { grafel.syntax.TsFlat, std.sys.Fs } {
+priv fn work(shared: Shared, job: Job) -> Batch needs { bloody.treesitter.TsFlat, std.sys.Fs } {
     let outs: Vec<Out> = []
     for i in 0..job.paths.len() { outs.push(.Gone) }
     for i in 0..job.paths.len() {
@@ -1357,7 +1357,7 @@ priv fn work(shared: Shared, job: Job) -> Batch needs { grafel.syntax.TsFlat, st
 }
 
 /// Parses the files of the job that need parsing and are read with grammar `g`.
-priv fn parse_group(shared: Shared, job: Job, g: u64, mut outs: Vec<Out>) -> Fatal needs { grafel.syntax.TsFlat, std.sys.Fs } {
+priv fn parse_group(shared: Shared, job: Job, g: u64, mut outs: Vec<Out>) -> Fatal needs { bloody.treesitter.TsFlat, std.sys.Fs } {
     let want: Vec<u64> = []
     for i in 0..job.paths.len() {
         let parse = match job.reads[i] {
@@ -1371,9 +1371,9 @@ priv fn parse_group(shared: Shared, job: Job, g: u64, mut outs: Vec<Out>) -> Fat
 }
 
 priv fn parse_from(shared: Shared, job: Job, g: u64, want: Vec<u64>, mut outs: Vec<Out>) -> Fatal
-    needs { std.sys.Fs, grafel.syntax.TsFlat } {
+    needs { std.sys.Fs, bloody.treesitter.TsFlat } {
     try {
-        let p = grafel.syntax.Parser.open(shared.packs[g].clone())?
+        let p = bloody.treesitter.Parser.open(shared.packs[g].clone())?
         defer p.close()
         for i in want {
             match job.reads[i] {
@@ -1384,17 +1384,17 @@ priv fn parse_from(shared: Shared, job: Job, g: u64, want: Vec<u64>, mut outs: V
         Fatal.Fine
     } catch {
         std.sys.IoError { path, kind } => .Io { path: path.clone(), kind },
-        grafel.syntax.NotInstalled { lang, folder } => .NotInstalled { lang: lang.clone(), folder: folder.clone() },
-        grafel.syntax.CannotLoad { lang, folder, why } => .CannotLoad { lang: lang.clone(), folder: folder.clone(), why: why.clone() },
-        grafel.syntax.NoSymbol { lang, folder, symbol } => .NoSymbol { lang: lang.clone(), folder: folder.clone(), symbol: symbol.clone() },
-        grafel.syntax.BadGrammar { lang, folder, version } => .BadGrammar { lang: lang.clone(), folder: folder.clone(), version },
-        grafel.syntax.BadQuery { code, at } => .BadQuery { code, at },
-        grafel.syntax.NoSuchName { name } => .NoSuchName { name: name.clone() },
+        bloody.treesitter.NotInstalled { lang, folder } => .NotInstalled { lang: lang.clone(), folder: folder.clone() },
+        bloody.treesitter.CannotLoad { lang, folder, why } => .CannotLoad { lang: lang.clone(), folder: folder.clone(), why: why.clone() },
+        bloody.treesitter.NoSymbol { lang, folder, symbol } => .NoSymbol { lang: lang.clone(), folder: folder.clone(), symbol: symbol.clone() },
+        bloody.treesitter.BadGrammar { lang, folder, version } => .BadGrammar { lang: lang.clone(), folder: folder.clone(), version },
+        bloody.treesitter.BadQuery { code, at } => .BadQuery { code, at },
+        bloody.treesitter.NoSuchName { name } => .NoSuchName { name: name.clone() },
     }
 }
 
-priv fn parsed(p: grafel.syntax.Parser, shared: Shared, path: str, src: [u8], content: [u8; 32], key: [u8; 32]) -> Out
-    needs { grafel.syntax.TsFlat } fails { grafel.syntax.NoSuchName } {
+priv fn parsed(p: bloody.treesitter.Parser, shared: Shared, path: str, src: [u8], content: [u8; 32], key: [u8; 32]) -> Out
+    needs { bloody.treesitter.TsFlat } fails { bloody.treesitter.NoSuchName } {
     if src.len() > shared.max_bytes { return .Failed { why: "larger than ${shared.max_bytes} bytes" } }
     try {
         let t = p.parse_within(src, shared.parse_ms)?
@@ -1406,7 +1406,7 @@ priv fn parsed(p: grafel.syntax.Parser, shared: Shared, path: str, src: [u8], co
             .Go => grafel.extract.go.rows(p, t, src)?,
             .CSharp => grafel.extract.csharp.rows(p, t, src)?,
         }
-        let wide = shared.gate_all || (shared.gates.len() > 0 && grafel.syntax.TsFlat.names(src, shared.gates.view_of()) > 0)
+        let wide = shared.gate_all || (shared.gates.len() > 0 && bloody.treesitter.TsFlat.names(src, shared.gates.view_of()) > 0)
         let text = text_frame(path, src, rows.view_of(), decl_lines(rows.view_of(), wide).view_of())
         let record = std.bytes.Bytes.new()
         grafel.wire.put_str(mut record, std.bytes.of_str(path))
@@ -1419,23 +1419,23 @@ priv fn parsed(p: grafel.syntax.Parser, shared: Shared, path: str, src: [u8], co
         frame.push_bytes(record.view_of())
         Out.Kept { frame: frame.into_vec(), content, has_error: t.has_error, reused: false, key, text: text }
     } catch {
-        grafel.syntax.TooSlow { limit_ms } => .Failed { why: "parse took over $limit_ms ms" },
-        grafel.syntax.ParseFailed { code } => .Failed { why: "parse failed with code $code" },
+        bloody.treesitter.TooSlow { limit_ms } => .Failed { why: "parse took over $limit_ms ms" },
+        bloody.treesitter.ParseFailed { code } => .Failed { why: "parse failed with code $code" },
         _ => ?,
     }
 }
 
-priv fn check(f: Fatal) fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol,
-    grafel.syntax.BadGrammar, grafel.syntax.BadQuery, grafel.syntax.NoSuchName } {
+priv fn check(f: Fatal) fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol,
+    bloody.treesitter.BadGrammar, bloody.treesitter.BadQuery, bloody.treesitter.NoSuchName } {
     match f {
         .Fine => {}
         .Io { path, kind } => fail std.sys.IoError { path: path.clone(), kind },
-        .NotInstalled { lang, folder } => fail grafel.syntax.NotInstalled { lang: lang.clone(), folder: folder.clone() },
-        .CannotLoad { lang, folder, why } => fail grafel.syntax.CannotLoad { lang: lang.clone(), folder: folder.clone(), why: why.clone() },
-        .NoSymbol { lang, folder, symbol } => fail grafel.syntax.NoSymbol { lang: lang.clone(), folder: folder.clone(), symbol: symbol.clone() },
-        .BadGrammar { lang, folder, version } => fail grafel.syntax.BadGrammar { lang: lang.clone(), folder: folder.clone(), version },
-        .BadQuery { code, at } => fail grafel.syntax.BadQuery { code, at },
-        .NoSuchName { name } => fail grafel.syntax.NoSuchName { name: name.clone() },
+        .NotInstalled { lang, folder } => fail bloody.treesitter.NotInstalled { lang: lang.clone(), folder: folder.clone() },
+        .CannotLoad { lang, folder, why } => fail bloody.treesitter.CannotLoad { lang: lang.clone(), folder: folder.clone(), why: why.clone() },
+        .NoSymbol { lang, folder, symbol } => fail bloody.treesitter.NoSymbol { lang: lang.clone(), folder: folder.clone(), symbol: symbol.clone() },
+        .BadGrammar { lang, folder, version } => fail bloody.treesitter.BadGrammar { lang: lang.clone(), folder: folder.clone(), version },
+        .BadQuery { code, at } => fail bloody.treesitter.BadQuery { code, at },
+        .NoSuchName { name } => fail bloody.treesitter.NoSuchName { name: name.clone() },
     }
 }
 
@@ -1865,7 +1865,7 @@ pub fn digest_of(path: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoE
 
 /// The identity of a plan, as its record names it (the first thing `up_to_date` checks). When it cannot be made (a path
 /// that cannot be stepped out of), it is zeros: no record is of that, so no record is trusted.
-pub fn identity_of(p: Plan) -> [u8; 32] needs { std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError, grafel.syntax.CannotLoad } {
+pub fn identity_of(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError, bloody.treesitter.CannotLoad } {
     try { identity(p)? } catch { std.NotFound { .. } => [0; 32], _ => ? }
 }
 
@@ -1939,8 +1939,8 @@ priv fn package_of(p: Plan) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoEr
 /// The key of a plan's run: its pack and, for TypeScript, the other grammars installed beside it (tsx, javascript).
 /// A pack that is added or changed makes the run different, so the run is done again; a pack that cannot be loaded
 /// is left out here and reported by the facts stage when a file needs it.
-priv fn grammar_of(p: Plan) -> [u8; 32] needs { std.sys.Fs, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
+priv fn grammar_of(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
     let pkg = package_of(p)?
     let all = std.bytes.Bytes.new()
     all.push_bytes(grammar_key(p.pack, p.lang, pkg)?)
@@ -1955,10 +1955,10 @@ priv fn grammar_of(p: Plan) -> [u8; 32] needs { std.sys.Fs, grafel.syntax.TsFlat
 
 /// The folder of an installed pack, or None when it is not installed (that is not a failure: the run lacks the pack).
 /// A pack that cannot be loaded is a failure.
-priv fn optional_pack(root: str, name: str) -> Option<str> needs { std.sys.Fs, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, grafel.syntax.CannotLoad } {
+priv fn optional_pack(root: str, name: str) -> Option<str> needs { std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.CannotLoad } {
     try { .Some(grafel.syntax.find_grammar_pack(root, name)?) } catch {
-        grafel.syntax.NotInstalled { .. } => .None,
+        bloody.treesitter.NotInstalled { .. } => .None,
         _ => ?,
     }
 }
@@ -1976,7 +1976,7 @@ priv fn index_key(p: Plan) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoEr
 /// The identity of a run: everything the outputs depend on besides the sources and go.mod files. A change of any part
 /// (the language, the grammar, the options) gives another identity. A change of the program or the rules clears the
 /// index folder by its `program` mark.
-priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
+priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
     let g = grammar_of(p)?
     let b = std.bytes.Bytes.new()
     grafel.wire.put_str(mut b, std.bytes.of_str(grafel.syntax.lang_name(p.lang)))
@@ -2021,14 +2021,14 @@ priv fn run_wanted(p: Plan, sources: [str], graph: bool) -> Vec<Want> {
 /// recorded (all of them without a record); `nows`: the stamps of the sources, in their order.
 pub struct Seen { has: bool, same_root: bool, place: u64, moved: u64, nows: Vec<Option<Stamp>>, kept: Kept, ents: Vec<Ent>, tail: Vec<u8> }
 
-pub fn look(p: Plan, sources: [str]) -> Seen needs { std.sys.Fs, grafel.syntax.TsFlat } {
+pub fn look(p: Plan, sources: [str]) -> Seen needs { std.sys.Fs, bloody.treesitter.TsFlat } {
     let seen = Seen { has: false, same_root: false, place: 2, moved: 0, nows: [], kept: none_kept(), ents: [], tail: [] }
     try { read_record(p, mut seen)? } catch {
         std.sys.IoError { .. } => {}
         grafel.wire.Corrupt { .. } => {}
         // A pack that cannot be read, or a path that cannot be stepped out of: the record is not known to be of this plan.
         std.NotFound { .. } => {}
-        grafel.syntax.CannotLoad { .. } => {}
+        bloody.treesitter.CannotLoad { .. } => {}
     }
     for name in sources {
         let now = stamp_or_none(std.path.join(p.root, name))
@@ -2042,7 +2042,7 @@ pub fn look(p: Plan, sources: [str]) -> Seen needs { std.sys.Fs, grafel.syntax.T
     seen
 }
 
-priv fn read_record(p: Plan, mut seen: Seen) needs { std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError, grafel.wire.Corrupt, std.NotFound, grafel.syntax.CannotLoad } {
+priv fn read_record(p: Plan, mut seen: Seen) needs { std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError, grafel.wire.Corrupt, std.NotFound, bloody.treesitter.CannotLoad } {
     let b = std.sys.Fs.read(std.path.join(p.dir, record_name()))?
     if b.len() < 37 || !b.view_of().starts_with(b"GPRUN") { return }
     let end = b.len() - 32
@@ -2089,7 +2089,7 @@ priv fn read_record(p: Plan, mut seen: Seen) needs { std.sys.Fs, grafel.syntax.T
 /// Outputs are not here: the run writes them, and `record` stamps them.
 /// `at` is the wall-clock time (ns) the stamps are taken at: what the record's time check compares the stamps' times with
 /// (`reused_frame`). The caller reads the clock, so that a test can say what it is.
-pub fn before(p: Plan, sources: [str], at: u64) -> Vec<Snap> needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, grafel.syntax.CannotLoad } {
+pub fn before(p: Plan, sources: [str], at: u64) -> Vec<Snap> needs { std.sys.Env, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, bloody.treesitter.CannotLoad } {
     let seen = look(p, sources)
     let asked = !seen.has || seen.moved >= MOVED_FROM
     let g = if asked { git_view(p.root, p.lang) } else { no_git() }
@@ -2273,12 +2273,12 @@ priv fn built_here(name: str) -> bool {
 /// Writes run.record for a run that has finished: `before` is what `before` saw when it began, and the outputs are
 /// read as they are now. Returns false and writes nothing when a source, a go.mod file or an output cannot be named
 /// (it is missing, or it could not be read or parsed): the next run then does everything.
-pub fn record(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
+pub fn record(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
     record_of(p, sources, before, true)?
 }
 
 /// `record` for the folder of one language of several.
-pub fn record_part(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
+pub fn record_part(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
     record_of(p, sources, before, false)?
 }
 
@@ -2296,7 +2296,7 @@ priv fn left_out_digest(path: str, name: str, then: Stamp) -> Option<[u8; 32]> n
     }
 }
 
-priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
+priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
     let want = run_wanted(p, sources, graph)
     let inputs = want.len() - outputs(p.lang, graph, p.lean).len()
     if before.len() != inputs { return false }

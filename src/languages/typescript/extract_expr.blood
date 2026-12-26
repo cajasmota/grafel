@@ -107,7 +107,7 @@ pub struct Kinds {
 }
 
 /// Looks up every kind and field name once. A name the grammar lacks is an error at startup.
-pub fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName } {
+pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoSuchName } {
     let fn_kinds: Vec<u32> = [p.kind_or_none("arrow_function")?, p.kind_or_none("function_expression")?, p.kind_or_none("function_declaration")?, p.kind_or_none("generator_function_declaration")?, p.kind_or_none("method_definition")?]
     let scopes: Vec<u32> = [p.kind_or_none("statement_block")?, p.kind_or_none("for_statement")?, p.kind_or_none("for_in_statement")?, p.kind_or_none("catch_clause")?, p.kind_or_none("switch_body")?, p.kind_or_none("program")?]
     let param_like: Vec<u32> = []
@@ -208,31 +208,31 @@ pub fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName 
 }
 
 /// The parent of `n`, or NONE.
-pub fn par(t: grafel.syntax.Tree, n: u32) -> u32 {
-    if n == grafel.syntax.NONE { return grafel.syntax.NONE }
+pub fn par(t: bloody.treesitter.Tree, n: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
     t.parent(n)
 }
 
 /// The child of `n` under field `f`, or NONE.
-pub fn fld(t: grafel.syntax.Tree, n: u32, f: u32) -> u32 {
-    if n == grafel.syntax.NONE { return grafel.syntax.NONE }
+pub fn fld(t: bloody.treesitter.Tree, n: u32, f: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
     t.child(n, f)
 }
 
 /// All children of `n`, anonymous ones included, as Go's Child(i) sees them.
-pub fn kids(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
-    if n == grafel.syntax.NONE { return [] }
+pub fn kids(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
+    if n == bloody.treesitter.NONE { return [] }
     t.children(n)
 }
 
 /// Named children of `n`, comments left out: Go's `named`.
-pub fn named_of(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
-    if n == grafel.syntax.NONE { return [] }
+pub fn named_of(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
+    if n == bloody.treesitter.NONE { return [] }
     t.named(n)
 }
 
 /// Named children of `n`, comments included: Go's NamedChild(i).
-pub fn named_all(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
+pub fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in kids(t, n) {
         if t.is_named(c) { out.push(c) }
@@ -242,18 +242,18 @@ pub fn named_all(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
 
 /// The first of a list, or NONE.
 pub fn first_or(xs: Vec<u32>) -> u32 {
-    if xs.len() == 0 { return grafel.syntax.NONE }
+    if xs.len() == 0 { return bloody.treesitter.NONE }
     xs[0]
 }
 
 /// The bytes of a node, or empty for NONE. Go's `text`.
-pub fn txt(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
-    if n == grafel.syntax.NONE { return [] }
+pub fn txt(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == bloody.treesitter.NONE { return [] }
     t.text(n, src)
 }
 
 /// Go's `keyText`: the text with quotes, backticks and `#` trimmed from both ends.
-pub fn key_text(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+pub fn key_text(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     trim_keys(txt(t, src, n))
 }
 
@@ -269,8 +269,8 @@ priv fn trim_keys(s: [u8]) -> Vec<u8> {
 priv fn is_key_char(c: u8) -> bool { c == 39 || c == 34 || c == 96 || c == 35 }
 
 /// Go's `typeText` of a node. NONE gives empty text.
-pub fn type_of(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
-    if n == grafel.syntax.NONE { return [] }
+pub fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == bloody.treesitter.NONE { return [] }
     type_text(t.text(n, src))
 }
 
@@ -349,14 +349,14 @@ priv fn ws3(c: u8, d: u8, e: u8) -> bool {
 }
 
 /// Go's isFn: an arrow function or a function expression.
-pub fn is_fn(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> bool {
-    if n == grafel.syntax.NONE { return false }
+pub fn is_fn(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    if n == bloody.treesitter.NONE { return false }
     let k = t.kind(n)
     k == ids.arrow || k == ids.fn_expr
 }
 
 /// Go's `async`: "async" when one of the first six children is the async keyword, else empty.
-pub fn async_of(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> Vec<u8> {
+pub fn async_of(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> Vec<u8> {
     let c = kids(t, n)
     let i: u64 = 0
     while i < c.len() && i < 6 {
@@ -367,7 +367,7 @@ pub fn async_of(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> Vec<u8> {
 }
 
 /// Go's `paramTypes`: the type text of each named parameter, joined by byte 0x1f.
-pub fn param_types(ids: Kinds, t: grafel.syntax.Tree, src: [u8], f: u32) -> Vec<u8> {
+pub fn param_types(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], f: u32) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     let first = true
     for p in named_of(t, fld(t, f, ids.f_parameters)) {
@@ -379,24 +379,24 @@ pub fn param_types(ids: Kinds, t: grafel.syntax.Tree, src: [u8], f: u32) -> Vec<
 }
 
 /// Go's `up`: the nearest ancestor of `n` (n included) whose kind is in `want`, or NONE.
-pub fn up(t: grafel.syntax.Tree, n: u32, want: [u32]) -> u32 {
+pub fn up(t: bloody.treesitter.Tree, n: u32, want: [u32]) -> u32 {
     let p = n
-    while p != grafel.syntax.NONE {
+    while p != bloody.treesitter.NONE {
         let k = t.kind(p)
         for w in want {
             if w == k { return p }
         }
         p = par(t, p)
     }
-    grafel.syntax.NONE
+    bloody.treesitter.NONE
 }
 
 /// Go's `home`: what a function or field belongs to. Local is the empty string in Go.
-pub fn home(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u8 {
+pub fn home(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u8 {
     let p = par(t, n)
-    if p == grafel.syntax.NONE { return HOME_LOCAL }
+    if p == bloody.treesitter.NONE { return HOME_LOCAL }
     if t.kind(n) == ids.var_decl { p = par(t, p) }
-    if p != grafel.syntax.NONE && t.kind(p) == ids.export_stmt { p = par(t, p) }
+    if p != bloody.treesitter.NONE && t.kind(p) == ids.export_stmt { p = par(t, p) }
     let k = t.kind(p)
     if k == ids.program { return HOME_TOP }
     if k == ids.class_body || k == ids.interface_body { return HOME_BODY }
@@ -413,11 +413,11 @@ pub fn home(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u8 {
 }
 
 /// Go's `start`: where a declaration begins. Inside a class body, the decorators written above it count.
-pub fn start_of(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
-    if n == grafel.syntax.NONE { return 0 }
+pub fn start_of(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return 0 }
     let s = n
     let p = par(t, n)
-    if p != grafel.syntax.NONE && t.kind(p) == ids.class_body {
+    if p != bloody.treesitter.NONE && t.kind(p) == ids.class_body {
         // The named siblings before n, nearest first, while they are decorators or comments.
         let before: Vec<u32> = []
         for c in named_all(t, p) {
@@ -439,21 +439,21 @@ pub fn start_of(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
 }
 
 /// The start byte of a node, or 0 for NONE. Go would panic on a nil node here.
-pub fn byte_start(t: grafel.syntax.Tree, n: u32) -> u64 {
-    if n == grafel.syntax.NONE { return 0 }
+pub fn byte_start(t: bloody.treesitter.Tree, n: u32) -> u64 {
+    if n == bloody.treesitter.NONE { return 0 }
     t.start(n).to_u64()
 }
 
 /// The end byte of a node, or 0 for NONE. Go would panic on a nil node here.
-pub fn byte_end(t: grafel.syntax.Tree, n: u32) -> u64 {
-    if n == grafel.syntax.NONE { return 0 }
+pub fn byte_end(t: bloody.treesitter.Tree, n: u32) -> u64 {
+    if n == bloody.treesitter.NONE { return 0 }
     t.end(n).to_u64()
 }
 
 /// The Go `expr`: keeps just enough of an expression to work out its type or constant value later.
 /// `d` is the depth; past 40 the answer is "?".
-pub fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
-    if n == grafel.syntax.NONE || d > 40 { return b"?".to_vec() }
+pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if n == bloody.treesitter.NONE || d > 40 { return b"?".to_vec() }
     let k = t.kind(n)
     if k == ids.identifier || k == ids.shorthand { return grafel.wire.op('v', [txt(t, src, n)]) }
     if k == ids.this_kw { return b"t".to_vec() }
@@ -463,7 +463,7 @@ pub fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec
     }
     if k == ids.subscript {
         let i = fld(t, n, ids.f_index)
-        if i != grafel.syntax.NONE && t.kind(i) == ids.string_lit {
+        if i != bloody.treesitter.NONE && t.kind(i) == ids.string_lit {
             return grafel.wire.op('f', [sub(ids, t, src, n, ids.f_object, d), key_text(t, src, i)])
         }
         return grafel.wire.op('a', [sub(ids, t, src, n, ids.f_object, d)])
@@ -478,7 +478,7 @@ pub fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec
     if k == ids.new_expr {
         let tn = txt(t, src, fld(t, n, ids.f_constructor))
         let a = fld(t, n, ids.f_type_arguments)
-        if a != grafel.syntax.NONE {
+        if a != bloody.treesitter.NONE {
             tn = concat(tn, type_of(t, src, a))
         } else if bytes_eq(tn, b"Map") || bytes_eq(tn, b"Set") {
             tn = concat(tn, b"<?>")
@@ -532,7 +532,7 @@ pub fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec
 }
 
 /// The `template_string` case of `expr`: the pieces joined with '+'.
-priv fn template_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+priv fn template_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let e: Vec<u8> = []
     for c in named_of(t, n) {
         let x = grafel.wire.op('S', [txt(t, src, c)])
@@ -552,14 +552,14 @@ priv fn template_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u
 }
 
 /// Go's `first`: the expression of the first named child, or "?".
-priv fn first_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+priv fn first_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let c = named_of(t, n)
     if c.len() > 0 { return expr(ids, t, src, c[0], d + 1) }
     b"?".to_vec()
 }
 
 /// The `call_expression` case of `expr`.
-priv fn call_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let fnode = fld(t, n, ids.f_function)
     let args = fld(t, n, ids.f_arguments)
     let aw = t.kind(fnode) == ids.await_expr
@@ -576,12 +576,12 @@ priv fn call_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) 
         return b"?".to_vec()
     }
     let parts: Vec<Vec<u8>> = [p0, p1]
-    if args != grafel.syntax.NONE && t.kind(args) == ids.arguments {
+    if args != bloody.treesitter.NONE && t.kind(args) == ids.arguments {
         for a in named_of(t, args) { parts.push(expr(ids, t, src, a, d + 1)) }
     }
     let e = grafel.wire.op('c', parts)
     let ta = fld(t, n, ids.f_type_arguments)
-    if ta != grafel.syntax.NONE {
+    if ta != bloody.treesitter.NONE {
         let ca = named_all(t, ta)
         if ca.len() > 0 { e = grafel.wire.op('g', [type_of(t, src, ca[0]), e]) }
     }
@@ -590,7 +590,7 @@ priv fn call_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) 
 }
 
 /// `expr` of the child under field `f` of `n`, one level deeper.
-priv fn sub(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, f: u32, d: u64) -> Vec<u8> {
+priv fn sub(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, f: u32, d: u64) -> Vec<u8> {
     expr(ids, t, src, fld(t, n, f), d + 1)
 }
 

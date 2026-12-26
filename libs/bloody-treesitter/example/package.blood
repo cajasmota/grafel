@@ -1,0 +1,5 @@
+Package {
+    name: "bloody-treesitter-example"
+    entry: "bloody.treesitter.example.main"
+    deps: [Dep { name: "bloody_treesitter", source: .Path { path: ".." }, allow_ffi: true }]
+}

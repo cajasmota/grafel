@@ -113,7 +113,7 @@ priv struct Kinds {
     f_right: u32
 }
 
-priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName } {
+priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoSuchName } {
     Kinds {
         compilation_unit: p.kind_id("compilation_unit")?,
         identifier: p.kind_id("identifier")?,
@@ -226,7 +226,7 @@ priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName
 }
 
 /// Facts of one file, as rows. The order of rows does not matter.
-pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { grafel.syntax.NoSuchName } {
+pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
     let ids = kinds(p)?
     let out: Vec<grafel.wire.Row> = []
     for c in t.captures() {
@@ -241,7 +241,7 @@ priv fn join_ns(ns: str, name: str) -> str {
     if ns == "" { name.clone() } else { "$ns.$name" }
 }
 
-priv fn type_bytes(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+priv fn type_bytes(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == NONE { return [] }
     let out = std.bytes.Bytes.new()
     let space = false
@@ -293,7 +293,7 @@ priv fn split_first(s: [u8], sep: u8) -> (Vec<u8>, Vec<u8>) {
     (s.to_vec(), [])
 }
 
-priv fn mk(k: u8, t: grafel.syntax.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+priv fn mk(k: u8, t: bloody.treesitter.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
 
@@ -301,7 +301,7 @@ priv fn row_at(k: u8, s: u32, e: u32, l: u32, el: u32, a: [u8], b: [u8], c: [u8]
     grafel.wire.Row { k, s, e, l, el, a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
 
-priv fn simple_node(t: grafel.syntax.Tree, ids: Kinds, n: u32) -> u32 {
+priv fn simple_node(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
     if n == NONE { return NONE }
     let k = t.kind(n)
     if k == ids.identifier { return n }
@@ -326,7 +326,7 @@ priv fn simple_node(t: grafel.syntax.Tree, ids: Kinds, n: u32) -> u32 {
     n
 }
 
-priv fn walk_decls(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, ns: str, mut out: Vec<grafel.wire.Row>) {
+priv fn walk_decls(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns: str, mut out: Vec<grafel.wire.Row>) {
     let cur_ns = ns.clone()
     for c in t.named(n) {
         let k = t.kind(c)
@@ -393,7 +393,7 @@ priv fn walk_decls(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, ns: str
     }
 }
 
-priv fn emit_using(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_using(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
     let s = text(t.text(n, src))
     let trimmed = s.trim()
     let body = if trimmed.ends_with(";") { trimmed[0..trimmed.len() - 1].trim().clone() } else { trimmed.clone() }
@@ -423,7 +423,7 @@ priv fn emit_using(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out
     out.push(mk('I', t, n, std.bytes.of_str(target), std.bytes.of_str(f), std.bytes.of_str(alias)))
 }
 
-priv fn emit_attrs(t: grafel.syntax.Tree, src: [u8], ids: Kinds, owner: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_attrs(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, owner: u32, mut out: Vec<grafel.wire.Row>) {
     for c in t.named(owner) {
         if t.kind(c) != ids.attribute_list { continue }
         for a in t.named(c) {
@@ -448,7 +448,7 @@ priv fn emit_attrs(t: grafel.syntax.Tree, src: [u8], ids: Kinds, owner: u32, mut
     }
 }
 
-priv fn handle_type(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, ns: str, kind: str, mut out: Vec<grafel.wire.Row>) {
+priv fn handle_type(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns: str, kind: str, mut out: Vec<grafel.wire.Row>) {
     let name_node = t.child(n, ids.f_name)
     let name = if name_node == NONE { [] } else { t.text(name_node, src) }
     let local_name = text(name.clone())
@@ -501,7 +501,7 @@ priv fn handle_type(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, ns: st
     if body != NONE { walk_decls(t, src, ids, body, ns, mut out) }
 }
 
-priv fn emit_bases(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_bases(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
     for c in t.named(n) {
         if t.kind(c) == ids.primary_constructor_base_type {
             for d in t.named(c) {
@@ -517,7 +517,7 @@ priv fn emit_bases(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out
     }
 }
 
-priv fn emit_enum_member(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_enum_member(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
     let nm = simple_node(t, ids, t.child(n, ids.f_name))
     if nm == NONE { return }
     let val = t.child(n, ids.f_value)
@@ -526,7 +526,7 @@ priv fn emit_enum_member(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, m
     emit_attrs(t, src, ids, n, mut out)
 }
 
-priv fn emit_field(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_field(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
     emit_attrs(t, src, ids, n, mut out)
     for c in t.named(n) {
         if t.kind(c) != ids.variable_declaration { continue }
@@ -544,7 +544,7 @@ priv fn emit_field(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out
     }
 }
 
-priv fn init_of(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, name_node: u32) -> Vec<u8> {
+priv fn init_of(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, name_node: u32) -> Vec<u8> {
     for c in t.named(n) {
         if c == name_node { continue }
         let k = t.kind(c)
@@ -553,7 +553,7 @@ priv fn init_of(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, name_node:
     []
 }
 
-priv fn emit_member(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, form: str, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_member(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, form: str, mut out: Vec<grafel.wire.Row>) {
     emit_attrs(t, src, ids, n, mut out)
     let k = t.kind(n)
     let name_node = t.child(n, ids.f_name)
@@ -607,7 +607,7 @@ priv fn emit_member(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, form: 
     }
 }
 
-priv fn is_extension_method(t: grafel.syntax.Tree, src: [u8], ids: Kinds, pl: u32) -> bool {
+priv fn is_extension_method(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32) -> bool {
     if pl == NONE { return false }
     let first = true
     for c in t.named(pl) {
@@ -629,7 +629,7 @@ priv fn bytes_eq_prefix(x: [u8], p: [u8]) -> bool {
     true
 }
 
-priv fn emit_ctor_init(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_ctor_init(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
     let txt = t.text(n, src)
     let is_base = contains_bytes(txt, b"base")
     let recv: Vec<u8> = if is_base { b"s" } else { b"t" }
@@ -665,7 +665,7 @@ priv fn dec(x: u64) -> Vec<u8> {
 }
 
 /// Reads the parameters in `pl`, writing V rows when `write_vars`; returns their types, names and flags.
-priv fn read_params(t: grafel.syntax.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, write_vars: bool, mut out: Vec<grafel.wire.Row>) -> ParamList {
+priv fn read_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, write_vars: bool, mut out: Vec<grafel.wire.Row>) -> ParamList {
     let types: Vec<Vec<u8>> = []
     let names: Vec<Vec<u8>> = []
     let flags: Vec<Vec<u8>> = []
@@ -717,11 +717,11 @@ priv fn read_params(t: grafel.syntax.Tree, src: [u8], ids: Kinds, pl: u32, body_
     ParamList { types, names, flags }
 }
 
-priv fn emit_params(t: grafel.syntax.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) -> ParamList {
+priv fn emit_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) -> ParamList {
     read_params(t, src, ids, pl, body_end, true, mut out)
 }
 
-priv fn emit_local_function(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_local_function(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
     emit_attrs(t, src, ids, n, mut out)
     let nm = simple_node(t, ids, t.child(n, ids.f_name))
     let name = if nm == NONE { [] } else { t.text(nm, src) }
@@ -736,7 +736,7 @@ priv fn emit_local_function(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32
     if body != NONE { walk_body(t, src, ids, body, t.end(n), mut out) }
 }
 
-priv fn emit_locals(t: grafel.syntax.Tree, src: [u8], ids: Kinds, vd: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_locals(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, vd: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
     let ty = type_bytes(t, src, t.child(vd, ids.f_type))
     for c in t.named(vd) {
         if t.kind(c) != ids.variable_declarator { continue }
@@ -751,7 +751,7 @@ priv fn emit_locals(t: grafel.syntax.Tree, src: [u8], ids: Kinds, vd: u32, body_
     }
 }
 
-priv fn walk_body(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn walk_body(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
     if n == NONE { return }
     let k = t.kind(n)
     if k == ids.local_declaration_statement {
@@ -817,7 +817,7 @@ priv fn walk_body(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, body_end
     for c in t.named(n) { walk_body(t, src, ids, c, body_end, mut out) }
 }
 
-priv fn new_expected(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+priv fn new_expected(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
     let p = t.parent(n)
     if p == NONE { return [] }
     let k = t.kind(p)
@@ -837,7 +837,7 @@ priv fn new_expected(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32) -> Ve
     []
 }
 
-priv fn emit_lambda_params(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_lambda_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
     let pn = t.child(n, ids.f_parameters)
     if pn == NONE { return }
     let call = enclosing_call_expr(t, src, ids, n)
@@ -866,7 +866,7 @@ priv fn emit_lambda_params(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32,
     }
 }
 
-priv fn enclosing_call_expr(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+priv fn enclosing_call_expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
     let p = t.parent(n)
     while p != NONE {
         let k = t.kind(p)
@@ -881,7 +881,7 @@ priv fn enclosing_call_expr(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32
     []
 }
 
-priv fn emit_query_vars(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_query_vars(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
     let end = t.end(n)
     for c in t.named(n) {
         let k = t.kind(c)
@@ -903,12 +903,12 @@ priv fn emit_query_vars(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mu
     }
 }
 
-priv fn first_kind(t: grafel.syntax.Tree, ids: Kinds, n: u32, k: u32) -> u32 {
+priv fn first_kind(t: bloody.treesitter.Tree, ids: Kinds, n: u32, k: u32) -> u32 {
     for c in t.named(n) { if t.kind(c) == k { return c } }
     NONE
 }
 
-priv fn query_expr_child(t: grafel.syntax.Tree, ids: Kinds, n: u32, skip: u32, skip2: u32) -> u32 {
+priv fn query_expr_child(t: bloody.treesitter.Tree, ids: Kinds, n: u32, skip: u32, skip2: u32) -> u32 {
     for c in t.named(n) {
         let k = t.kind(c)
         if c == skip || c == skip2 { continue }
@@ -918,7 +918,7 @@ priv fn query_expr_child(t: grafel.syntax.Tree, ids: Kinds, n: u32, skip: u32, s
     NONE
 }
 
-priv fn emit_call(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit_call(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
     let fn_node = t.child(n, ids.f_function)
     let (name, at) = call_target(t, src, ids, fn_node)
     if at == NONE { return }
@@ -926,7 +926,7 @@ priv fn emit_call(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out:
     out.push(row_at('C', t.start(at), t.end(n), t.line(at), t.end_line(n), name, expr(t, src, ids, n, 0), []))
 }
 
-priv fn call_target(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32) -> (Vec<u8>, u32) {
+priv fn call_target(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> (Vec<u8>, u32) {
     if n == NONE { return ([], NONE) }
     let k = t.kind(n)
     if k == ids.identifier { return (t.text(n, src), n) }
@@ -944,7 +944,7 @@ priv fn call_target(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32) -> (Ve
     ([], n)
 }
 
-priv fn last_ident(t: grafel.syntax.Tree, ids: Kinds, n: u32) -> u32 {
+priv fn last_ident(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
     if t.kind(n) == ids.identifier { return n }
     let kids = t.named(n)
     let i = kids.len()
@@ -956,7 +956,7 @@ priv fn last_ident(t: grafel.syntax.Tree, ids: Kinds, n: u32) -> u32 {
     NONE
 }
 
-priv fn type_args_of(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+priv fn type_args_of(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
     if n == NONE { return [] }
     let k = t.kind(n)
     let gn = if k == ids.generic_name { n }
@@ -974,7 +974,7 @@ priv fn type_args_of(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32) -> Ve
     []
 }
 
-priv fn expr(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec<u8> {
+priv fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec<u8> {
     if n == NONE || d > 40 { return b"?" }
     let k = t.kind(n)
     if k == ids.identifier { return grafel.wire.op(118, [t.text(n, src)]) }

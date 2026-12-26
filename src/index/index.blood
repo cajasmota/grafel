@@ -150,10 +150,10 @@ pub fn run_graph(dir: str) -> RunGraph needs { std.sys.Fs, bloody.sqlite.DbFlat 
 /// The graph.db of all the languages under `dir`: the languages go in before CDK
 /// (stage-db-base), cross after the calls (stage-db-cross). Cross runs unless nothing changed. When the lean
 /// facts are unchanged and graph.db is not, only the database steps run. A graph.db that is current runs nothing.
-priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut t: Spent) -> RunGraph needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
-    fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
-        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError,
-        grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy, StageFailed } {
+priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut t: Spent) -> RunGraph needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
+    fails { Usage, Unanswered, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
+        bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError,
+        grafel.build.Dangling, bloody.treesitter.NoSuchName, grafel.facts.Busy, StageFailed } {
     let how = "lean ${o.cdk}"
     // lean.graph is built only when asked for (tools/db-check.py): otherwise one from before goes.
     let t_lean = std.perf.now_ns()

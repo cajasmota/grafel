@@ -88,26 +88,26 @@ priv struct Caps {
 }
 
 /// Facts of one file, as rows. The order of rows does not matter.
-pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { grafel.syntax.NoSuchName } {
+pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
     let ids = kinds(p)?
     let caps = caps_of(p)?
     let ncap = p.captures.len()
     let out: Vec<grafel.wire.Row> = []
     let all = t.captures()
     // One list of captured nodes, cleared for every match.
-    let slot: Vec<u32> = std.Vec.filled<u32>(ncap, grafel.syntax.NONE)
+    let slot: Vec<u32> = std.Vec.filled<u32>(ncap, bloody.treesitter.NONE)
     let i: u64 = 0
     // Captures of one match are consecutive and share `m`.
     while i < all.len() {
         let m = all[i].m
-        for j in 0..ncap { slot[j] = grafel.syntax.NONE }
+        for j in 0..ncap { slot[j] = bloody.treesitter.NONE }
         // Like Go's map c: a name captured twice in one match keeps its last node.
         while i < all.len() && all[i].m == m {
             slot[all[i].name.to_u64()] = all[i].node
             i += 1
         }
         for kk in 0..ncap {
-            if slot[kk] != grafel.syntax.NONE {
+            if slot[kk] != bloody.treesitter.NONE {
                 emit(ids, caps, t, src, slot, kk.to_u32(), slot[kk], mut out)
             }
         }
@@ -115,7 +115,7 @@ pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> Vec<gr
     out
 }
 
-priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName } {
+priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoSuchName } {
     let scopes: Vec<u32> = [
         p.kind_id("block")?, p.kind_id("constructor_body")?, p.kind_id("for_statement")?,
         p.kind_id("enhanced_for_statement")?, p.kind_id("lambda_expression")?,
@@ -170,7 +170,7 @@ priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName
     }
 }
 
-priv fn caps_of(p: grafel.syntax.Parser) -> Caps fails { grafel.syntax.NoSuchName } {
+priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.NoSuchName } {
     Caps {
         c_package: cap_id(p, "package")?,
         c_import: cap_id(p, "import")?,
@@ -209,15 +209,15 @@ priv fn caps_of(p: grafel.syntax.Parser) -> Caps fails { grafel.syntax.NoSuchNam
     }
 }
 
-priv fn cap_id(p: grafel.syntax.Parser, name: str) -> u32 fails { grafel.syntax.NoSuchName } {
+priv fn cap_id(p: bloody.treesitter.Parser, name: str) -> u32 fails { bloody.treesitter.NoSuchName } {
     for i in 0..p.captures.len() {
         if p.captures[i] == name { return i.to_u32() }
     }
-    fail grafel.syntax.NoSuchName { name: name.clone() }
+    fail bloody.treesitter.NoSuchName { name: name.clone() }
 }
 
 /// Emits the rows of one capture `kk` of one match. `n` is its node. Mirrors the Go switch on k.
-priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u32], kk: u32, n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], kk: u32, n: u32, mut out: Vec<grafel.wire.Row>) {
     if kk == caps.c_package {
         out.push(mk('P', t, n, t.text(n, src), b"", b""))
     } else if kk == caps.c_import {
@@ -244,7 +244,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u3
         out.push(mk('X', t, n, type_of(t, src, nd(slot, caps.c_extends)), b"", b""))
     } else if kk == caps.c_extends {
         // An anonymous class's extends is written by the type.anonymous case above.
-        if nd(slot, caps.c_type_anonymous) == grafel.syntax.NONE {
+        if nd(slot, caps.c_type_anonymous) == bloody.treesitter.NONE {
             out.push(mk('X', t, n, type_of(t, src, n), b"", b""))
         }
     } else if kk == caps.c_implements {
@@ -271,7 +271,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u3
         out.push(mk('M', t, n, tx(t, src, slot, caps.c_method_name), type_of(t, src, nd(slot, caps.c_returns)), join_semi(types)))
     } else if kk == caps.c_field {
         let vi = nd(slot, caps.c_var_init)
-        let init: Vec<u8> = if vi != grafel.syntax.NONE && ends_with(tx(t, src, slot, caps.c_var_type), b"String") {
+        let init: Vec<u8> = if vi != bloody.treesitter.NONE && ends_with(tx(t, src, slot, caps.c_var_type), b"String") {
             expr(ids, t, src, vi, 0)
         } else {
             []
@@ -281,12 +281,12 @@ priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u3
         out.push(mk('F', t, n, tx(t, src, slot, caps.c_var_name), b"", b""))
     } else if kk == caps.c_local || kk == caps.c_local_array {
         let each = nd(slot, caps.c_var_each)
-        let k: u8 = if each != grafel.syntax.NONE { 'W' } else { 'V' }
+        let k: u8 = if each != bloody.treesitter.NONE { 'W' } else { 'V' }
         let ty = type_of(t, src, nd(slot, caps.c_var_type))
         let init: Vec<u8> = if bytes_eq(ty, b"var") {
-            if each != grafel.syntax.NONE {
+            if each != bloody.treesitter.NONE {
                 expr(ids, t, src, each, 0)
-            } else if nd(slot, caps.c_var_init) != grafel.syntax.NONE {
+            } else if nd(slot, caps.c_var_init) != bloody.treesitter.NONE {
                 expr(ids, t, src, nd(slot, caps.c_var_init), 0)
             } else {
                 []
@@ -294,7 +294,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u3
         } else {
             []
         }
-        let full: Vec<u8> = if nd(slot, caps.c_local_array) != grafel.syntax.NONE { concat(ty, b"[]") } else { ty }
+        let full: Vec<u8> = if nd(slot, caps.c_local_array) != bloody.treesitter.NONE { concat(ty, b"[]") } else { ty }
         let vn = nd(slot, caps.c_var_name)
         out.push(grafel.wire.Row {
             k,
@@ -309,8 +309,8 @@ priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u3
     } else if kk == caps.c_lambda {
         // Which argument of which call is this lambda, and which parameter is this name?
         let arg = t.parent(n)
-        let call: Vec<u8> = if arg != grafel.syntax.NONE && t.kind(arg) == ids.argument_list
-            && t.parent(arg) != grafel.syntax.NONE && t.kind(t.parent(arg)) == ids.method_invocation {
+        let call: Vec<u8> = if arg != bloody.treesitter.NONE && t.kind(arg) == ids.argument_list
+            && t.parent(arg) != bloody.treesitter.NONE && t.kind(t.parent(arg)) == ids.method_invocation {
             expr(ids, t, src, t.parent(arg), 0)
         } else {
             []
@@ -349,10 +349,10 @@ priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u3
         out.push(mk('N', t, n, type_of(t, src, nd(slot, caps.c_new_type)), b"", b""))
     } else if kk == caps.c_annotation {
         let md = t.parent(n)
-        if md != grafel.syntax.NONE && t.kind(md) == ids.modifiers {
+        if md != bloody.treesitter.NONE && t.kind(md) == ids.modifiers {
             let args = std.bytes.Bytes.new()
             let arg_list = t.child(n, ids.f_arguments)
-            if arg_list != grafel.syntax.NONE {
+            if arg_list != bloody.treesitter.NONE {
                 for a in named_all(t, arg_list) {
                     if t.kind(a) == ids.element_value_pair {
                         grafel.wire.put_str(mut args, t.text(t.child(a, ids.f_key), src))
@@ -370,8 +370,8 @@ priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u3
 
 /// The Go `expr`: keeps just enough of an expression to work out its type or constant value later.
 /// `d` is the depth; past 40 the answer is "?".
-priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
-    if n == grafel.syntax.NONE || d > 40 { return b"?" }
+priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if n == bloody.treesitter.NONE || d > 40 { return b"?" }
     let k = t.kind(n)
     if k == ids.identifier { return grafel.wire.op(118, [t.text(n, src)]) }
     if k == ids.kw_this { return b"t" }
@@ -382,7 +382,7 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
     }
     if k == ids.method_invocation {
         let obj = t.child(n, ids.f_object)
-        let recv: Vec<u8> = if obj == grafel.syntax.NONE { [] } else { expr(ids, t, src, obj, d + 1) }
+        let recv: Vec<u8> = if obj == bloody.treesitter.NONE { [] } else { expr(ids, t, src, obj, d + 1) }
         let parts: Vec<Vec<u8>> = [recv, t.text(t.child(n, ids.f_name), src)]
         for c in t.named(t.child(n, ids.f_arguments)) {
             parts.push(expr(ids, t, src, c, d + 1))
@@ -397,7 +397,7 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
     }
     if k == ids.parenthesized {
         let inner = named_all(t, n)
-        let first = if inner.len() == 0 { grafel.syntax.NONE } else { inner[0] }
+        let first = if inner.len() == 0 { bloody.treesitter.NONE } else { inner[0] }
         return expr(ids, t, src, first, d + 1)
     }
     if k == ids.ternary {
@@ -451,13 +451,13 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
 }
 
 /// The Go `scopeEnd`: where a variable declared at `n` stops being visible.
-priv fn scope_end(t: grafel.syntax.Tree, ids: Kinds, n: u32) -> u32 {
+priv fn scope_end(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
     let p = n
-    while p != grafel.syntax.NONE {
+    while p != bloody.treesitter.NONE {
         if is_scope(ids, t.kind(p)) { return t.end(p) }
         p = t.parent(p)
     }
-    grafel.syntax.NONE
+    bloody.treesitter.NONE
 }
 
 priv fn is_scope(ids: Kinds, k: u32) -> bool {
@@ -468,8 +468,8 @@ priv fn is_scope(ids: Kinds, k: u32) -> bool {
 }
 
 /// The Go `typeText` of a node.
-priv fn type_of(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
-    if n == grafel.syntax.NONE { return [] }
+priv fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == bloody.treesitter.NONE { return [] }
     type_text(t.text(n, src))
 }
 
@@ -600,7 +600,7 @@ priv fn dec(x: u64) -> Vec<u8> {
 }
 
 /// The named children of `n`, comments included, as Go's NamedChild(i) loop sees them.
-priv fn named_all(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
+priv fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in t.children(n) {
         if t.is_named(c) { out.push(c) }
@@ -609,7 +609,7 @@ priv fn named_all(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
 }
 
 /// How many named siblings come before `pn`, the Go PrevNamedSibling chain.
-priv fn named_before(t: grafel.syntax.Tree, pn: u32) -> u64 {
+priv fn named_before(t: bloody.treesitter.Tree, pn: u32) -> u64 {
     let i: u64 = 0
     for c in t.children(t.parent(pn)) {
         if c == pn { break }
@@ -619,9 +619,9 @@ priv fn named_before(t: grafel.syntax.Tree, pn: u32) -> u64 {
 }
 
 /// The text of a capture of this match, or empty when the match does not have it.
-priv fn tx(t: grafel.syntax.Tree, src: [u8], slot: [u32], id: u32) -> Vec<u8> {
+priv fn tx(t: bloody.treesitter.Tree, src: [u8], slot: [u32], id: u32) -> Vec<u8> {
     let n = slot[id.to_u64()]
-    if n == grafel.syntax.NONE { return [] }
+    if n == bloody.treesitter.NONE { return [] }
     t.text(n, src)
 }
 
@@ -631,6 +631,6 @@ priv fn nd(slot: [u32], id: u32) -> u32 {
 }
 
 /// One fact row. Its start, end and lines are those of node `n`.
-priv fn mk(k: u8, t: grafel.syntax.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+priv fn mk(k: u8, t: bloody.treesitter.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }

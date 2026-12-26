@@ -1,6 +1,6 @@
 /// The parser, seen from Blood: one file in, one flat tree out. The only module that calls C.
 /// WORKED EXAMPLE for service use. Do not change without the coordinator.
-namespace grafel.syntax
+namespace bloody.treesitter
 
 /// `shareable` lets parallel workers call it. That is sound because the C side keeps all its state in
 /// the handle, and a `Parser` is owned by one worker at a time.
@@ -18,12 +18,9 @@ shareable extern service TsFlat {
     fn close(h: u64) = "tsf_close"
     /// 1 when `src` holds one of the texts of `list`, each ending in a zero byte.
     fn names(src: [u8], list: [u8]) -> u32 = "tsf_names"
-    /// CPU nanoseconds and peak resident bytes of this process, for `grafel index --times`.
+    /// CPU nanoseconds and peak resident bytes of this process, for measuring process CPU time and peak memory.
     fn usage(mut out: [u64]) = "tsf_usage"
 }
-
-@derive(Copy, Eq)
-pub enum Lang { Java, TypeScript, Python, Blood, Go, CSharp }
 
 /// "No node".
 pub const NONE: u32 = 4294967295
@@ -37,9 +34,6 @@ pub struct CannotLoad { lang: str, folder: str, why: str }
 pub struct NoSymbol { lang: str, folder: str, symbol: str }
 /// The runtime cannot read a grammar of this ABI version.
 pub struct BadGrammar { lang: str, folder: str, version: u32 }
-
-/// The names our extractors need. A pack with another number is for another program.
-pub const EXTRACTOR: u32 = 1
 
 /// The parse ran over its time limit. The parser stays usable.
 @derive(Copy)
@@ -76,43 +70,6 @@ pub struct Tree {
 @derive(Copy)
 pub struct Capture { m: u32, name: u32, node: u32 }
 
-pub fn lang_name(l: Lang) -> str { match l { .Java => "java", .TypeScript => "typescript", .Python => "python", .Blood => "blood", .Go => "go", .CSharp => "csharp" } }
-
-/// The grammar of a file of the TypeScript language, by its ending: `typescript` for .ts, `tsx` for .tsx and
-/// `javascript` for .js, .mjs, .cjs and .jsx. Its folder under the packs' root is that name. "" for any other file.
-/// ASCII capitals in the ending count as lower case.
-pub fn grammar_of(path: str) -> str {
-    let p = ascii_lower(path)
-    if p.ends_with(".tsx") { return "tsx" }
-    if p.ends_with(".ts") { return "typescript" }
-    for ending in [".js", ".mjs", ".cjs", ".jsx"] {
-        if p.ends_with(ending) { return "javascript" }
-    }
-    ""
-}
-
-/// `s` with its ASCII capitals in lower case. Every other byte stays as it is.
-pub fn ascii_lower(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
-    for c in std.bytes.of_str(s) {
-        if c >= 'A' && c <= 'Z' { out.push_byte(c + 32) } else { out.push_byte(c) }
-    }
-    out.into_str_lossy()
-}
-
-/// The number of a grammar in `GRAMMARS`, or NONE for a file that has none.
-pub fn grammar_index(path: str) -> u32 {
-    match grammar_of(path) {
-        "typescript" => 0,
-        "tsx" => 1,
-        "javascript" => 2,
-        _ => NONE,
-    }
-}
-
-/// The grammars the TypeScript language reads, in the order of `grammar_index`.
-pub const GRAMMARS: [str; 3] = ["typescript", "tsx", "javascript"]
-
 /// grammar.json of a pack.
 @derive(std.Json)
 priv struct Manifest { language: str, source: str, version: str, abi: u32, extractor: u32 }
@@ -136,7 +93,8 @@ priv fn manifest(lang: str, folder: str) -> Manifest needs { std.sys.Fs } fails 
 
 /// Packs live in `<root>/<language>/<version>`, so the folder names the language even when empty.
 priv fn lang_of_folder(folder: str) -> str {
-    let parts = grafel.places.slash_path(folder).split("/")
+    let p = if std.os.target() is .Windows { folder.replace("\\", "/") } else { folder.clone() }
+    let parts = p.split("/")
     if parts.len() < 2 { return "unknown" }
     "${parts[parts.len() - 2]}"
 }
@@ -155,14 +113,9 @@ priv fn newer(a: Vec<u64>, b: Vec<u64>) -> bool {
     false
 }
 
-/// The folder of the newest pack of a language under `root` that has this program's extractor
-/// number and a grammar version the runtime reads.
-pub fn find_pack(root: str, l: Lang) -> str needs { TsFlat, std.sys.Fs } fails { NotInstalled, CannotLoad, std.sys.IoError } {
-    find_grammar_pack(root, lang_name(l))?
-}
-
-/// The same for one grammar, named as its folder (`typescript`, `tsx`, `javascript`, ...).
-pub fn find_grammar_pack(root: str, lang: str) -> str needs { TsFlat, std.sys.Fs } fails { NotInstalled, CannotLoad, std.sys.IoError } {
+/// The folder of the newest pack of one grammar (`java`, `python`, ...) under `root`
+/// that has extractor number `extractor` and a grammar version the runtime reads.
+pub fn find_grammar_pack(root: str, lang: str, extractor: u32) -> str needs { TsFlat, std.sys.Fs } fails { NotInstalled, CannotLoad, std.sys.IoError } {
     let dir = "$root/$lang"
     let entries = try { std.sys.Fs.list(dir)? } catch {
         std.sys.IoError { path, kind } => {
@@ -182,7 +135,7 @@ pub fn find_grammar_pack(root: str, lang: str) -> str needs { TsFlat, std.sys.Fs
             _ => ?,
         }
         let .Some(m) = found else { continue }
-        if m.extractor != EXTRACTOR || TsFlat.abi_readable(m.abi) == 0 { continue }
+        if m.extractor != extractor || TsFlat.abi_readable(m.abi) == 0 { continue }
         let v = numbers(m.version)
         if best == "" || newer(v, best_version) {
             best = folder.clone()

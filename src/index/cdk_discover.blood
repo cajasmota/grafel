@@ -8,9 +8,9 @@ struct Found { frames: std.bytes.Bytes, listed: Vec<u8> }
 
 /// Writes `dir/syntax.extra` and `dir/extra.inputs` for the TypeScript facts in `dir`, both empty when the
 /// repository has no CDK app. `pack` is the TypeScript grammar.
-pub fn discover(root: str, dir: str, pack: str, files: str = "") needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat , grafel.places.PlacesWin }
-    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
-        grafel.syntax.BadQuery }
+pub fn discover(root: str, dir: str, pack: str, files: str = "") needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat , grafel.places.PlacesWin }
+    fails { std.sys.IoError, grafel.wire.Corrupt, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery }
 {
     let got = Found { frames: std.bytes.Bytes.new(), listed: [] }
     let facts_map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/syntax.facts"))?
@@ -24,9 +24,9 @@ pub fn discover(root: str, dir: str, pack: str, files: str = "") needs { std.sys
     grafel.facts.write_publish(inputs_path, got.listed.view_of())?
 }
 
-priv fn walk(root: str, facts: [u8], pack: str, extra_path: str, files: str, mut got: Found) needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat , grafel.places.PlacesWin }
-    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
-        grafel.syntax.BadQuery }
+priv fn walk(root: str, facts: [u8], pack: str, extra_path: str, files: str, mut got: Found) needs { std.sys.Env, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat , grafel.places.PlacesWin }
+    fails { std.sys.IoError, grafel.wire.Corrupt, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery }
 {
     let paths: Vec<str> = []
     let trees: Map<str, Saved> = []
@@ -41,7 +41,7 @@ priv fn walk(root: str, facts: [u8], pack: str, extra_path: str, files: str, mut
     let names = listed_names(mut it, root, files)?
     let apps = find_apps(mut it, mut l, cdk_files, app_files, names.view_of())?
     if apps.len() > 0 {
-        let parser = grafel.syntax.Parser.open(pack)?
+        let parser = bloody.treesitter.Parser.open(pack)?
         defer parser.close()
         let queue: Vec<str> = []
         for a in apps { queue.push(a.entry.clone()) }
@@ -76,8 +76,8 @@ priv fn walk(root: str, facts: [u8], pack: str, extra_path: str, files: str, mut
 
 /// Parses a file that has no tree and appends its frame: a source git does not list, or a JSON file, which reads as
 /// a module whose default export is its value. False when there is nothing to read.
-priv fn add_extra(mut l: Load, parser: grafel.syntax.Parser, path: str, mut frames: std.bytes.Bytes) -> bool
-    needs { std.sys.Fs, grafel.syntax.TsFlat , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
+priv fn add_extra(mut l: Load, parser: bloody.treesitter.Parser, path: str, mut frames: std.bytes.Bytes) -> bool
+    needs { std.sys.Fs, bloody.treesitter.TsFlat , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     let .Some(text) = input(mut l, path)? else { return false }
     let data: Vec<u8> = []
@@ -89,8 +89,8 @@ priv fn add_extra(mut l: Load, parser: grafel.syntax.Parser, path: str, mut fram
         let tree = parser.parse(data.view_of())?
         .Some(grafel.extract.calls.tree_row(parser, tree, data.view_of(), true))
     } catch {
-        grafel.syntax.TooSlow { .. } => .None,
-        grafel.syntax.ParseFailed { .. } => .None,
+        bloody.treesitter.TooSlow { .. } => .None,
+        bloody.treesitter.ParseFailed { .. } => .None,
     }
     let .Some(z) = row else { return false }
     let record = std.bytes.Bytes.new()

@@ -6,16 +6,16 @@ Package {
     deps: [
         Dep { name: "bloody_mcp", source: .Path { path: "libs/bloody-mcp" } },
         Dep { name: "bloody_sqlite", source: .Path { path: "libs/bloody-sqlite" }, allow_ffi: true },
+        Dep { name: "bloody_treesitter", source: .Path { path: "libs/bloody-treesitter" }, allow_ffi: true },
     ]
     ffi: Ffi {
-        symbols: ["tsf_*", "grafel_*"]
+        symbols: ["grafel_*"]
         common: Link {
-            c_sources: ["src/c/ts_flat.c", "src/c/db_rank.c", "vendor/core/src/lib.c"]
-            include_dirs: ["vendor/core/include", "vendor/core/src"]
+            c_sources: ["src/c/db_rank.c", "src/c/win.c"]
             c_flags: ["-O3", "-w"]
         }
         windows: Link {
-            include_dirs: ["vendor/core/include", "vendor/core/src",
+            include_dirs: [
                 "dist/.windows/winsdk/crt/include",
                 "dist/.windows/winsdk/sdk/include/ucrt",
                 "dist/.windows/winsdk/sdk/include/shared",

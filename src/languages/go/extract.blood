@@ -93,7 +93,7 @@ priv struct Kinds {
 }
 
 /// Facts of one file, as rows. The order of rows does not matter.
-pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { grafel.syntax.NoSuchName } {
+pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
     let ids = kinds(p)?
     let out: Vec<grafel.wire.Row> = []
     for cap in t.captures() {
@@ -102,7 +102,7 @@ pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> Vec<gr
     out
 }
 
-priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName } {
+priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoSuchName } {
     let types: Vec<u32> = [
         p.kind_id("type_identifier")?, p.kind_id("generic_type")?, p.kind_id("qualified_type")?,
         p.kind_id("pointer_type")?, p.kind_id("slice_type")?, p.kind_id("array_type")?, p.kind_id("map_type")?,
@@ -202,7 +202,7 @@ priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName
 }
 
 /// Emits the rows of one captured node. Dispatches on its kind.
-priv fn emit(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn emit(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let kind = t.kind(n)
     if kind == ids.package_clause {
         package_of(ids, t, src, n, mut out)
@@ -242,12 +242,12 @@ priv fn emit(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<
         generic_call(ids, t, src, n, mut out)
     } else if kind == ids.composite_literal {
         let ty = fch(t, n, ids.f_type)
-        if ty != grafel.syntax.NONE { out.push(mk('N', t, n, type_text(t, src, ty), [], [])) }
+        if ty != bloody.treesitter.NONE { out.push(mk('N', t, n, type_text(t, src, ty), [], [])) }
     }
 }
 
 /// `package main`: P, with the name.
-priv fn package_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn package_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     for c in t.named(n) {
         if t.kind(c) == ids.package_identifier {
             out.push(mk('P', t, n, txt(t, src, c), [], []))
@@ -256,23 +256,23 @@ priv fn package_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out
 }
 
 /// An import: I, with the local name as written (empty when none is written) and the path without quotes.
-priv fn import_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn import_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let name = txt(t, src, fch(t, n, ids.f_name))
     let path = unquote(txt(t, src, fch(t, n, ids.f_path)))
     out.push(mk('I', t, n, name, path, []))
 }
 
 /// A function literal with results: L, at the start of its body, with the result types.
-priv fn literal_results(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn literal_results(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let body = fch(t, n, ids.f_body)
     let ret = result_types(ids, t, src, fch(t, n, ids.f_result))
-    if body != grafel.syntax.NONE && ret.len() > 0 { out.push(mk('L', t, body, b"", ret, b"")) }
+    if body != bloody.treesitter.NONE && ret.len() > 0 { out.push(mk('L', t, body, b"", ret, b"")) }
 }
 
 /// A type declared at the top level: T, with its kind and, for an alias or a named non-struct type, the type text.
 /// A type declared inside a function is a D row: its name, its type text, and the scope where it is visible.
 /// Its type parameters are G rows, whose position is the declaration's.
-priv fn type_decl(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn type_decl(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let name = txt(t, src, fch(t, n, ids.f_name))
     let ty = fch(t, n, ids.f_type)
     if in_function(ids, t, n) {
@@ -282,9 +282,9 @@ priv fn type_decl(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out:
     let is_alias = t.kind(n) == ids.type_alias
     let kind_name: Vec<u8> = if is_alias {
         b"alias".to_vec()
-    } else if ty != grafel.syntax.NONE && t.kind(ty) == ids.struct_type {
+    } else if ty != bloody.treesitter.NONE && t.kind(ty) == ids.struct_type {
         b"struct".to_vec()
-    } else if ty != grafel.syntax.NONE && t.kind(ty) == ids.interface_type {
+    } else if ty != bloody.treesitter.NONE && t.kind(ty) == ids.interface_type {
         b"interface".to_vec()
     } else {
         b"type".to_vec()
@@ -295,8 +295,8 @@ priv fn type_decl(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out:
 }
 
 /// G rows of a type parameter list: one per name, bound to the constraint text.
-priv fn type_params(ids: Kinds, t: grafel.syntax.Tree, src: [u8], owner: u32, list: u32, mut out: Vec<grafel.wire.Row>) {
-    if list == grafel.syntax.NONE { return }
+priv fn type_params(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], owner: u32, list: u32, mut out: Vec<grafel.wire.Row>) {
+    if list == bloody.treesitter.NONE { return }
     for decl in t.named(list) {
         let bound = type_text(t, src, fch(t, decl, ids.f_type))
         for nm in fchs(t, decl, ids.f_name) {
@@ -307,13 +307,13 @@ priv fn type_params(ids: Kinds, t: grafel.syntax.Tree, src: [u8], owner: u32, li
 
 /// A function or method: M, its receiver's type and name for a method, its result types, and in `c` the flags,
 /// the start of the function, and the parameter types. Then the variables of its receiver, parameters and results.
-priv fn function_decl(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn function_decl(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let name = txt(t, src, fch(t, n, ids.f_name))
     let recv = fch(t, n, ids.f_receiver)
     let flags: Vec<u8> = []
     let full = name.clone()
     let rargs: Vec<u32> = []
-    if t.kind(n) == ids.method_declaration && recv != grafel.syntax.NONE {
+    if t.kind(n) == ids.method_declaration && recv != bloody.treesitter.NONE {
         let rps = t.named(recv)
         if rps.len() > 0 {
             let rty = fch(t, rps[0], ids.f_type)
@@ -325,7 +325,7 @@ priv fn function_decl(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut 
             if rargs.len() > 0 { flags = join_flag(flags, b"generic") }
         }
     }
-    if fch(t, n, ids.f_type_parameters) != grafel.syntax.NONE { flags = join_flag(flags, b"generic") }
+    if fch(t, n, ids.f_type_parameters) != bloody.treesitter.NONE { flags = join_flag(flags, b"generic") }
     let ret = result_types(ids, t, src, fch(t, n, ids.f_result))
     let params = param_types(ids, t, src, fch(t, n, ids.f_parameters))
     let cell = concat(concat(flags, b" "), concat(dec(t.start(n).to_u64()), concat(b" ", join_semi(params))))
@@ -337,8 +337,8 @@ priv fn function_decl(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut 
 }
 
 /// The base type name of a receiver: `List` for `*List[T]`, `(List)`, `List`. "?" for anything else, as the judge does.
-priv fn receiver_base(ids: Kinds, t: grafel.syntax.Tree, src: [u8], ty: u32) -> Vec<u8> {
-    if ty == grafel.syntax.NONE { return b"?".to_vec() }
+priv fn receiver_base(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], ty: u32) -> Vec<u8> {
+    if ty == bloody.treesitter.NONE { return b"?".to_vec() }
     let k = t.kind(ty)
     if k == ids.pointer_type || k == ids.parenthesized_type {
         let inner = t.named(ty)
@@ -351,8 +351,8 @@ priv fn receiver_base(ids: Kinds, t: grafel.syntax.Tree, src: [u8], ty: u32) -> 
 }
 
 /// The type arguments of a generic receiver type, as their type_elem nodes. Empty for any other type.
-priv fn receiver_args(ids: Kinds, t: grafel.syntax.Tree, ty: u32) -> Vec<u32> {
-    if ty == grafel.syntax.NONE { return [] }
+priv fn receiver_args(ids: Kinds, t: bloody.treesitter.Tree, ty: u32) -> Vec<u32> {
+    if ty == bloody.treesitter.NONE { return [] }
     let k = t.kind(ty)
     if k == ids.pointer_type || k == ids.parenthesized_type {
         let inner = t.named(ty)
@@ -371,11 +371,11 @@ priv fn join_flag(flags: [u8], word: [u8]) -> Vec<u8> {
 
 /// `var`, `const` and their specs. Top level: F. Inside a function: V, visible to the end of the enclosing scope.
 /// A constant spec with no values repeats the values and type of the spec before it in its group.
-priv fn var_spec(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn var_spec(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let spec = n
-    if t.kind(n) == ids.const_spec && fch(t, n, ids.f_value) == grafel.syntax.NONE {
+    if t.kind(n) == ids.const_spec && fch(t, n, ids.f_value) == bloody.treesitter.NONE {
         let prev = previous_with_value(ids, t, n)
-        if prev != grafel.syntax.NONE { spec = prev }
+        if prev != bloody.treesitter.NONE { spec = prev }
     }
     let rhs = items(ids, t, fch(t, spec, ids.f_value))
     let local = in_function(ids, t, n)
@@ -396,25 +396,25 @@ priv fn var_spec(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: 
 }
 
 /// The nearest earlier const spec of the same group that has values, or NONE.
-priv fn previous_with_value(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
-    let prev = grafel.syntax.NONE
+priv fn previous_with_value(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let prev = bloody.treesitter.NONE
     for c in t.named(t.parent(n)) {
         if c == n { break }
-        if t.kind(c) == ids.const_spec && fch(t, c, ids.f_value) != grafel.syntax.NONE { prev = c }
+        if t.kind(c) == ids.const_spec && fch(t, c, ids.f_value) != bloody.treesitter.NONE { prev = c }
     }
     prev
 }
 
 /// The expression of the `i`th of `count` names bound to the values `rhs`. One expression for several names is
 /// a tuple: item `i` of it.
-priv fn init_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], rhs: [u32], count: u64, i: u64) -> Vec<u8> {
+priv fn init_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], rhs: [u32], count: u64, i: u64) -> Vec<u8> {
     if rhs.len() == count { return expr(ids, t, src, rhs[i], 0) }
     if rhs.len() == 1 { return grafel.wire.op('i', [expr(ids, t, src, rhs[0], 0), dec(i)]) }
     nothing()
 }
 
 /// `a, b := x, y` and `v := <-ch`: local variables with no type text. The blank name is not a variable.
-priv fn define(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, left: u32, rhs: [u32], mut out: Vec<grafel.wire.Row>) {
+priv fn define(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, left: u32, rhs: [u32], mut out: Vec<grafel.wire.Row>) {
     let names = items(ids, t, left)
     let scope = scope_end(ids, t, n)
     for i in 0..names.len() {
@@ -429,7 +429,7 @@ priv fn define(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, left: u32, 
 
 /// `for k, v := range x`: W. The key is not described. A value is an element of the ranged expression.
 /// With one name the expression is not described either: over a slice it is the index, over a channel the element.
-priv fn range_vars(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn range_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     if !has_define(t, src, n) { return }
     let names = items(ids, t, fch(t, n, ids.f_left))
     let right = fch(t, n, ids.f_right)
@@ -447,7 +447,7 @@ priv fn range_vars(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out
 }
 
 /// True when the node has a `:=` token among its children.
-priv fn has_define(t: grafel.syntax.Tree, src: [u8], n: u32) -> bool {
+priv fn has_define(t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
     for c in t.children(n) {
         if bytes_eq(t.text(c, src), b":=") { return true }
     }
@@ -455,15 +455,15 @@ priv fn has_define(t: grafel.syntax.Tree, src: [u8], n: u32) -> bool {
 }
 
 /// `switch v := x.(type)`: one V for `v` in each clause. A clause with one type gives that type.
-priv fn switch_alias(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn switch_alias(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let alias = fch(t, n, ids.f_alias)
-    if alias == grafel.syntax.NONE { return }
+    if alias == bloody.treesitter.NONE { return }
     let names = items(ids, t, alias)
     if names.len() == 0 { return }
     let nm = names[0]
     // In a clause with several types, or none, the variable has the type of the switched value.
     let value = fch(t, n, ids.f_value)
-    let whole = if value == grafel.syntax.NONE { nothing() } else { expr(ids, t, src, value, 0) }
+    let whole = if value == bloody.treesitter.NONE { nothing() } else { expr(ids, t, src, value, 0) }
     for c in t.named(n) {
         if t.kind(c) == ids.type_case {
             let tys = fchs(t, c, ids.f_type)
@@ -478,7 +478,7 @@ priv fn switch_alias(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut o
 
 /// A struct field: F, one per name. An embedded type has no name: F with the flag `@embedded`. A field's `c` is its
 /// tag as written, empty when it has none.
-priv fn field_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn field_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     if in_function(ids, t, n) { return }
     let ty = fch(t, n, ids.f_type)
     let names = fchs(t, n, ids.f_name)
@@ -489,14 +489,14 @@ priv fn field_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: 
         return
     }
     let tag = fch(t, n, ids.f_tag)
-    let tag_text = if tag == grafel.syntax.NONE { nothing() } else { txt(t, src, tag) }
+    let tag_text = if tag == bloody.treesitter.NONE { nothing() } else { txt(t, src, tag) }
     for i in 0..names.len() {
         out.push(mk('F', t, n, txt(t, src, names[i]), type_text(t, src, ty), tag_text.clone()))
     }
 }
 
 /// True when a field has a `*` token of its own, as an embedded pointer does.
-priv fn has_star(t: grafel.syntax.Tree, src: [u8], n: u32) -> bool {
+priv fn has_star(t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
     for c in t.children(n) {
         if bytes_eq(t.text(c, src), b"*") { return true }
     }
@@ -504,8 +504,8 @@ priv fn has_star(t: grafel.syntax.Tree, src: [u8], n: u32) -> bool {
 }
 
 /// The name an embedded type is known by: `Base` for `*Base`, `Reader` for `io.Reader`, `List` for `List[T]`.
-priv fn embedded_name(ids: Kinds, t: grafel.syntax.Tree, src: [u8], ty: u32) -> Vec<u8> {
-    if ty == grafel.syntax.NONE { return nothing() }
+priv fn embedded_name(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], ty: u32) -> Vec<u8> {
+    if ty == bloody.treesitter.NONE { return nothing() }
     let k = t.kind(ty)
     if k == ids.pointer_type || k == ids.parenthesized_type {
         let inner = t.named(ty)
@@ -518,28 +518,28 @@ priv fn embedded_name(ids: Kinds, t: grafel.syntax.Tree, src: [u8], ty: u32) -> 
 }
 
 /// A method of an interface: F with the flag `@method`. Its text is `func` and the signature, without the name.
-priv fn method_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn method_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     if in_function(ids, t, n) { return }
     let head = concat(b"func", txt(t, src, fch(t, n, ids.f_parameters)))
     let res = fch(t, n, ids.f_result)
-    let full = if res == grafel.syntax.NONE { head } else { concat(concat(head, b" "), type_text(t, src, res)) }
+    let full = if res == bloody.treesitter.NONE { head } else { concat(concat(head, b" "), type_text(t, src, res)) }
     out.push(mk('F', t, n, txt(t, src, fch(t, n, ids.f_name)), full, b"@method"))
 }
 
 /// An embedded element of an interface: F with the flag `@embedded`. Its name is empty for a union.
-priv fn embedded_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn embedded_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     if in_function(ids, t, n) { return }
     let parent = t.parent(n)
-    if parent == grafel.syntax.NONE || t.kind(parent) != ids.interface_type { return }
+    if parent == bloody.treesitter.NONE || t.kind(parent) != ids.interface_type { return }
     let inner = t.named(n)
     let name = if inner.len() == 1 { embedded_name(ids, t, src, inner[0]) } else { nothing() }
     out.push(mk('F', t, n, name, type_text(t, src, n), b"@embedded"))
 }
 
 /// `return a, b`: one R per value, with the start of the function it returns from.
-priv fn returns(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn returns(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let f = enclosing_fn(ids, t, n)
-    if f == grafel.syntax.NONE { return }
+    if f == bloody.treesitter.NONE { return }
     let at = dec(t.start(f).to_u64())
     for list in t.named(n) {
         for e in items(ids, t, list) {
@@ -550,15 +550,15 @@ priv fn returns(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: V
 
 /// A call: C, with the name called (empty when the receiver itself is called) and the expression. `c` is "go" or
 /// "defer" when the call is the whole statement of one. `new(T)` is also N, with type T.
-priv fn call_fact(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn call_fact(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let flag = call_flag(ids, t, n)
     let callee = fch(t, n, ids.f_function)
     let nm = call_name(ids, t, src, callee)
-    let at = if nm == grafel.syntax.NONE { n } else { nm }
+    let at = if nm == bloody.treesitter.NONE { n } else { nm }
     let name = txt(t, src, nm)
     out.push(grafel.wire.Row { k: 'C', s: t.start(at), e: t.end(n), l: t.line(at), el: 0, a: name, b: expr(ids, t, src, n, 0), c: flag })
     let core = core_callee(ids, t, src, callee)
-    if core != grafel.syntax.NONE && t.kind(core) == ids.identifier && bytes_eq(txt(t, src, core), b"new") {
+    if core != bloody.treesitter.NONE && t.kind(core) == ids.identifier && bytes_eq(txt(t, src, core), b"new") {
         let args = call_args(ids, t, n)
         if args.len() == 1 { out.push(mk('N', t, n, type_text(t, src, args[0]), b"", b"")) }
     }
@@ -566,9 +566,9 @@ priv fn call_fact(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out:
 
 /// `F[int](x)` is read by the grammar as a conversion to the type `F[int]`, and may be a call of `F`. It is recorded
 /// as a call of `F` with `c` "generic" (or "go" or "defer"). Only a conversion to a generic type can be this.
-priv fn generic_call(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn generic_call(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let ty = fch(t, n, ids.f_type)
-    if ty == grafel.syntax.NONE || t.kind(ty) != ids.generic_type { return }
+    if ty == bloody.treesitter.NONE || t.kind(ty) != ids.generic_type { return }
     let base = fch(t, ty, ids.f_type)
     let flag = call_flag(ids, t, n)
     let shown: Vec<u8> = if flag.len() == 0 { b"generic".to_vec() } else { flag }
@@ -577,54 +577,54 @@ priv fn generic_call(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut o
 }
 
 /// "go" or "defer" when the call is the whole statement of one; empty otherwise.
-priv fn call_flag(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> Vec<u8> {
+priv fn call_flag(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> Vec<u8> {
     let parent = t.parent(n)
-    if parent == grafel.syntax.NONE { return nothing() }
+    if parent == bloody.treesitter.NONE { return nothing() }
     if t.kind(parent) == ids.go_statement { return b"go".to_vec() }
     if t.kind(parent) == ids.defer_statement { return b"defer".to_vec() }
     nothing()
 }
 
 /// The node of the name a call invokes: an identifier, or the field of a selector. NONE for any other callee.
-priv fn call_name(ids: Kinds, t: grafel.syntax.Tree, src: [u8], callee: u32) -> u32 {
+priv fn call_name(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], callee: u32) -> u32 {
     let c = core_callee(ids, t, src, callee)
-    if c == grafel.syntax.NONE { return c }
+    if c == bloody.treesitter.NONE { return c }
     if t.kind(c) == ids.identifier { return c }
     if t.kind(c) == ids.selector_expression { return fch(t, c, ids.f_field) }
-    grafel.syntax.NONE
+    bloody.treesitter.NONE
 }
 
 /// A callee without its type arguments: `F[int]` is `F`. An index by a value stays as it is.
-priv fn core_callee(ids: Kinds, t: grafel.syntax.Tree, src: [u8], callee: u32) -> u32 {
+priv fn core_callee(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], callee: u32) -> u32 {
     let c = callee
-    while c != grafel.syntax.NONE && t.kind(c) == ids.index_expression && is_type_index(ids, t, src, fch(t, c, ids.f_index)) {
+    while c != bloody.treesitter.NONE && t.kind(c) == ids.index_expression && is_type_index(ids, t, src, fch(t, c, ids.f_index)) {
         c = fch(t, c, ids.f_operand)
     }
     c
 }
 
 /// The arguments of a call, as nodes.
-priv fn call_args(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
+priv fn call_args(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     let list = fch(t, n, ids.f_arguments)
-    if list == grafel.syntax.NONE { return [] }
+    if list == bloody.treesitter.NONE { return [] }
     t.named(list)
 }
 
 /// Parameters and results of a function as variables, visible through the whole function (or literal):
 /// the receiver, the parameters, and the results that have names.
-priv fn signature_vars(ids: Kinds, t: grafel.syntax.Tree, src: [u8], fnode: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn signature_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fnode: u32, mut out: Vec<grafel.wire.Row>) {
     let recv = fch(t, fnode, ids.f_receiver)
-    if recv != grafel.syntax.NONE { vars_of(ids, t, src, recv, t.start(fnode), t.end(fnode), mut out) }
+    if recv != bloody.treesitter.NONE { vars_of(ids, t, src, recv, t.start(fnode), t.end(fnode), mut out) }
     let ps = fch(t, fnode, ids.f_parameters)
-    if ps != grafel.syntax.NONE { vars_of(ids, t, src, ps, t.start(fnode), t.end(fnode), mut out) }
+    if ps != bloody.treesitter.NONE { vars_of(ids, t, src, ps, t.start(fnode), t.end(fnode), mut out) }
     let res = fch(t, fnode, ids.f_result)
-    if res != grafel.syntax.NONE && t.kind(res) == ids.parameter_list {
+    if res != bloody.treesitter.NONE && t.kind(res) == ids.parameter_list {
         vars_of(ids, t, src, res, t.start(fnode), t.end(fnode), mut out)
     }
 }
 
 /// One V per named parameter of a parameter list. A variadic parameter is a slice inside the function.
-priv fn vars_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], list: u32, s: u32, e: u32, mut out: Vec<grafel.wire.Row>) {
+priv fn vars_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], list: u32, s: u32, e: u32, mut out: Vec<grafel.wire.Row>) {
     for pd in t.named(list) {
         for nm in fchs(t, pd, ids.f_name) {
             let name = txt(t, src, nm)
@@ -635,16 +635,16 @@ priv fn vars_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], list: u32, s: u32,
 }
 
 /// The type text of a parameter: `...T` for a variadic one in a signature, `[]T` for a variable of it.
-priv fn shown_type(ids: Kinds, t: grafel.syntax.Tree, src: [u8], pd: u32, signature: bool) -> Vec<u8> {
+priv fn shown_type(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], pd: u32, signature: bool) -> Vec<u8> {
     let ty = type_text(t, src, fch(t, pd, ids.f_type))
     if t.kind(pd) != ids.variadic_parameter_declaration { return ty }
     if signature { concat(b"...", ty) } else { concat(b"[]", ty) }
 }
 
 /// The parameter types of a parameter list, one per name (an unnamed parameter counts once).
-priv fn param_types(ids: Kinds, t: grafel.syntax.Tree, src: [u8], list: u32) -> Vec<Vec<u8>> {
+priv fn param_types(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], list: u32) -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = []
-    if list == grafel.syntax.NONE { return out }
+    if list == bloody.treesitter.NONE { return out }
     for pd in t.named(list) {
         let names = fchs(t, pd, ids.f_name).len()
         let times = if names == 0 { 1 } else { names }
@@ -654,23 +654,23 @@ priv fn param_types(ids: Kinds, t: grafel.syntax.Tree, src: [u8], list: u32) -> 
 }
 
 /// The result types of a function, joined by `;`. A single unnamed result is its type text.
-priv fn result_types(ids: Kinds, t: grafel.syntax.Tree, src: [u8], res: u32) -> Vec<u8> {
-    if res == grafel.syntax.NONE { return nothing() }
+priv fn result_types(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], res: u32) -> Vec<u8> {
+    if res == bloody.treesitter.NONE { return nothing() }
     if t.kind(res) != ids.parameter_list { return type_text(t, src, res) }
     join_semi(param_types(ids, t, src, res))
 }
 
 /// The expression of a `return` or a value list: a parenthesised list is its items, anything else is itself.
-priv fn items(ids: Kinds, t: grafel.syntax.Tree, x: u32) -> Vec<u32> {
-    if x == grafel.syntax.NONE { return [] }
+priv fn items(ids: Kinds, t: bloody.treesitter.Tree, x: u32) -> Vec<u32> {
+    if x == bloody.treesitter.NONE { return [] }
     if t.kind(x) == ids.expression_list { return t.named(x) }
     [x]
 }
 
 /// True when an index node is a type: a type node, or a predeclared type name, which this grammar gives as an
 /// identifier. `m[k]` stays a value. A user type named like a predeclared one is taken for the predeclared one.
-priv fn is_type_index(ids: Kinds, t: grafel.syntax.Tree, src: [u8], idx: u32) -> bool {
-    if idx == grafel.syntax.NONE { return false }
+priv fn is_type_index(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], idx: u32) -> bool {
+    if idx == bloody.treesitter.NONE { return false }
     if is_in(t.kind(idx), ids.types) { return true }
     if t.kind(idx) != ids.identifier { return false }
     let name = txt(t, src, idx)
@@ -689,9 +689,9 @@ priv fn is_predeclared(name: [u8]) -> bool {
     false
 }
 
-priv fn is_generic_conversion(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> bool {
+priv fn is_generic_conversion(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
     let ty = fch(t, n, ids.f_type)
-    ty != grafel.syntax.NONE && t.kind(ty) == ids.generic_type
+    ty != bloody.treesitter.NONE && t.kind(ty) == ids.generic_type
 }
 
 /// True when `k` is one of the kinds in `xs`.
@@ -703,32 +703,32 @@ priv fn is_in(k: u32, xs: [u32]) -> bool {
 }
 
 /// The nearest function (declaration or literal) around `n`, or NONE.
-priv fn enclosing_fn(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
+priv fn enclosing_fn(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
     let p = t.parent(n)
-    while p != grafel.syntax.NONE {
+    while p != bloody.treesitter.NONE {
         if is_in(t.kind(p), ids.functions) { return p }
         p = t.parent(p)
     }
-    grafel.syntax.NONE
+    bloody.treesitter.NONE
 }
 
-priv fn in_function(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> bool {
-    enclosing_fn(ids, t, n) != grafel.syntax.NONE
+priv fn in_function(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    enclosing_fn(ids, t, n) != bloody.treesitter.NONE
 }
 
 /// Where a variable declared at `n` stops being visible: the end of the nearest scope around it, or NONE.
-priv fn scope_end(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
+priv fn scope_end(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
     let p = n
-    while p != grafel.syntax.NONE {
+    while p != bloody.treesitter.NONE {
         if is_in(t.kind(p), ids.scopes) { return t.end(p) }
         p = t.parent(p)
     }
-    grafel.syntax.NONE
+    bloody.treesitter.NONE
 }
 
 /// The expression of a Go expression, as far as a later type or value needs it. `d` is the depth; past 40 it is "?".
-priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
-    if n == grafel.syntax.NONE || d > 40 { return b"?".to_vec() }
+priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if n == bloody.treesitter.NONE || d > 40 { return b"?".to_vec() }
     let k = t.kind(n)
     if k == ids.identifier { return grafel.wire.op('v', [txt(t, src, n)]) }
     if k == ids.selector_expression {
@@ -748,7 +748,7 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
     }
     if k == ids.type_conversion_expression || k == ids.type_assertion_expression || k == ids.composite_literal {
         let ty = fch(t, n, ids.f_type)
-        if ty == grafel.syntax.NONE { return b"?".to_vec() }
+        if ty == bloody.treesitter.NONE { return b"?".to_vec() }
         return grafel.wire.op('k', [type_text(t, src, ty)])
     }
     if k == ids.func_literal {
@@ -802,23 +802,23 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
 }
 
 /// `f(x)`, `x.M(y)`, `new(T)`, `make(T, n)`. The call of a builtin that makes a value is that value.
-priv fn call_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let core = core_callee(ids, t, src, fch(t, n, ids.f_function))
     let args = call_args(ids, t, n)
     let callee = fch(t, n, ids.f_function)
-    if core != grafel.syntax.NONE && t.kind(core) == ids.identifier {
+    if core != bloody.treesitter.NONE && t.kind(core) == ids.identifier {
         let nm = txt(t, src, core)
         if bytes_eq(nm, b"new") && args.len() == 1 { return grafel.wire.op('k', [concat(b"*", type_text(t, src, args[0]))]) }
         if bytes_eq(nm, b"make") && args.len() > 0 { return grafel.wire.op('k', [type_text(t, src, args[0])]) }
     }
     let parts: Vec<Vec<u8>> = []
-    if core != grafel.syntax.NONE && t.kind(core) == ids.identifier {
+    if core != bloody.treesitter.NONE && t.kind(core) == ids.identifier {
         parts.push(nothing())
         parts.push(txt(t, src, core))
-    } else if core != grafel.syntax.NONE && t.kind(core) == ids.selector_expression {
+    } else if core != bloody.treesitter.NONE && t.kind(core) == ids.selector_expression {
         parts.push(expr(ids, t, src, fch(t, core, ids.f_operand), d + 1))
         parts.push(txt(t, src, fch(t, core, ids.f_field)))
-    } else if core != grafel.syntax.NONE && t.kind(core) == ids.index_expression && is_name_index(ids, t, fch(t, core, ids.f_index)) {
+    } else if core != bloody.treesitter.NONE && t.kind(core) == ids.index_expression && is_name_index(ids, t, fch(t, core, ids.f_index)) {
         // `F[T](x)` with a type of this program, which the grammar cannot tell from `fs[i](x)`: the index is kept.
         let operand = expr(ids, t, src, fch(t, core, ids.f_operand), d + 1)
         parts.push(grafel.wire.op('g', [type_text(t, src, fch(t, core, ids.f_index)), operand]))
@@ -830,15 +830,15 @@ priv fn call_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) 
     for a in args { parts.push(expr(ids, t, src, a, d + 1)) }
     let call = grafel.wire.op('c', parts)
     // Type arguments taken off the callee, `F[*T](x)`, are kept around the call.
-    if callee != core && callee != grafel.syntax.NONE && t.kind(callee) == ids.index_expression {
+    if callee != core && callee != bloody.treesitter.NONE && t.kind(callee) == ids.index_expression {
         return grafel.wire.op('g', [type_text(t, src, fch(t, callee, ids.f_index)), call])
     }
     call
 }
 
 /// True when an index is a name, so that it may be a type.
-priv fn is_name_index(ids: Kinds, t: grafel.syntax.Tree, idx: u32) -> bool {
-    idx != grafel.syntax.NONE && (t.kind(idx) == ids.identifier || t.kind(idx) == ids.selector_expression)
+priv fn is_name_index(ids: Kinds, t: bloody.treesitter.Tree, idx: u32) -> bool {
+    idx != bloody.treesitter.NONE && (t.kind(idx) == ids.identifier || t.kind(idx) == ids.selector_expression)
 }
 
 priv fn is_comparison(o: [u8]) -> bool {
@@ -846,19 +846,19 @@ priv fn is_comparison(o: [u8]) -> bool {
         || bytes_eq(o, b">=") || bytes_eq(o, b"&&") || bytes_eq(o, b"||")
 }
 
-priv fn mk(k: u8, t: grafel.syntax.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+priv fn mk(k: u8, t: bloody.treesitter.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
 
 /// The bytes of a node, or nothing for NONE.
-priv fn txt(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
-    if n == grafel.syntax.NONE { return nothing() }
+priv fn txt(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == bloody.treesitter.NONE { return nothing() }
     t.text(n, src)
 }
 
 /// The text of a type: its bytes with each run of white space made one space. Comments and strings (struct tags)
 /// are left out, and a line break that ends a field or a method becomes `;`, as Go itself reads it.
-priv fn type_text(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+priv fn type_text(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     collapse(txt(t, src, n))
 }
 
@@ -923,15 +923,15 @@ priv fn unquote(s: [u8]) -> Vec<u8> {
 }
 
 /// The first child stored under a field, or NONE.
-priv fn fch(t: grafel.syntax.Tree, n: u32, f: u32) -> u32 {
-    if n == grafel.syntax.NONE { return grafel.syntax.NONE }
+priv fn fch(t: bloody.treesitter.Tree, n: u32, f: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
     t.child(n, f)
 }
 
 /// Every child stored under a field, in order.
-priv fn fchs(t: grafel.syntax.Tree, n: u32, f: u32) -> Vec<u32> {
+priv fn fchs(t: bloody.treesitter.Tree, n: u32, f: u32) -> Vec<u32> {
     let out: Vec<u32> = []
-    if n == grafel.syntax.NONE { return out }
+    if n == bloody.treesitter.NONE { return out }
     for c in t.children(n) {
         if t.field(c) == f { out.push(c) }
     }

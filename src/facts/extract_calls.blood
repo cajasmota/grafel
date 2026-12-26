@@ -46,7 +46,7 @@ struct Nd { k: u8, name: u32, aux: u32, first: u32, n: u32, line: u32, vis: u8, 
 struct Ir { nodes: Vec<Nd>, kids: Vec<u32>, names: Vec<str>, name_at: Map<str, u32> }
 
 /// The `Z` row of a file whose source is `src` and tree is `t`. `full`: with the full syntax (TypeScript only).
-pub fn tree_row(g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], full: bool = false) -> grafel.wire.Row {
+pub fn tree_row(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], full: bool = false) -> grafel.wire.Row {
     let ir = Ir { nodes: [], kids: [], names: [], name_at: [] }
     // Node 0 stands for "no receiver" and is written as one byte.
     ir.nodes.push(Nd { k: OTHER, name: 0, aux: 0, first: 0, n: 0, line: 0, vis: 0, syn: 0, flags: 0, stext: 0, sline: 0 })
@@ -203,7 +203,7 @@ priv fn intern(mut ir: Ir, s: str) -> u32 {
     }
 }
 
-priv fn mk(mut ir: Ir, g: grafel.syntax.Parser, k: u8, name: str, aux: str, line: u32, kids: [u32]) -> u32 {
+priv fn mk(mut ir: Ir, g: bloody.treesitter.Parser, k: u8, name: str, aux: str, line: u32, kids: [u32]) -> u32 {
     let id = ir.nodes.len().to_u32()
     let first = ir.kids.len().to_u32()
     let n: u32 = 0
@@ -218,13 +218,13 @@ priv fn mk(mut ir: Ir, g: grafel.syntax.Parser, k: u8, name: str, aux: str, line
     id
 }
 
-priv fn kind_of(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32) -> str {
+priv fn kind_of(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, n: u32) -> str {
     if n == NIL { return "" }
     let k = t.kind(n).to_u64()
     if k < g.kinds.len() { g.kinds[k].clone() } else { "" }
 }
 
-priv fn text_of(t: grafel.syntax.Tree, src: [u8], n: u32) -> str {
+priv fn text_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> str {
     if n == NIL { return "" }
     let o = std.bytes.Bytes.new()
     o.push_bytes(src[t.start(n).to_u64()..t.end(n).to_u64()])
@@ -232,7 +232,7 @@ priv fn text_of(t: grafel.syntax.Tree, src: [u8], n: u32) -> str {
 }
 
 /// The child in the first of these fields that is there.
-priv fn by_field(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32, names: [str]) -> u32 {
+priv fn by_field(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, n: u32, names: [str]) -> u32 {
     if n == NIL { return NIL }
     for want in names {
         for c in t.children(n) {
@@ -243,7 +243,7 @@ priv fn by_field(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32, names: 
     NIL
 }
 
-priv fn all_by_field(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32, want: str) -> Vec<u32> {
+priv fn all_by_field(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, n: u32, want: str) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in t.children(n) {
         let f = t.field(c).to_u64()
@@ -252,14 +252,14 @@ priv fn all_by_field(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32, wan
     out
 }
 
-priv fn named_of(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
+priv fn named_of(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     if n == NIL { return out }
     for c in t.named(n) { if kind_of(g, t, c) != "comment" { out.push(c) } }
     out
 }
 
-priv fn of_kind(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32, what: str) -> u32 {
+priv fn of_kind(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, n: u32, what: str) -> u32 {
     for c in named_of(g, t, n) { if kind_of(g, t, c) == what { return c } }
     NIL
 }
@@ -308,13 +308,13 @@ priv fn fold_spaces(s: str) -> str {
     out.into_str_lossy()
 }
 
-priv fn each(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], ns: [u32]) -> Vec<u32> {
+priv fn each(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], ns: [u32]) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in ns { out.push(lower(mut ir, g, t, src, c)) }
     out
 }
 
-priv fn lower(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn lower(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     if n == NIL { return NIL }
     let kd = kind_of(g, t, n)
     let line = t.line(n)
@@ -571,7 +571,7 @@ priv fn go_import_name(path: str) -> str {
     p[i].clone()
 }
 
-priv fn lower_import(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn lower_import(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let out: Vec<u32> = []
     let kd = kind_of(g, t, n)
@@ -617,7 +617,7 @@ priv fn lower_import(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree,
     mk(mut ir, g, OTHER, "", "", line, out)
 }
 
-priv fn lower_text(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn lower_text(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let c = named_of(g, t, n)
     let holes = false
@@ -643,7 +643,7 @@ priv fn lower_text(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, s
     mk(mut ir, g, CAT, "", "", line, parts)
 }
 
-priv fn lower_call(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn lower_call(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let args = by_field(g, t, n, ["arguments"])
     let recv: u32 = NIL
@@ -674,12 +674,12 @@ priv fn lower_call(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, s
     mk(mut ir, g, CALL, name, "", line, ks)
 }
 
-priv fn line_of(t: grafel.syntax.Tree, n: u32, mut line: u32) {
+priv fn line_of(t: bloody.treesitter.Tree, n: u32, mut line: u32) {
     if n != NIL { line = t.line(n) }
 }
 
 /// The annotations written on a declaration (Java).
-priv fn annotations(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u32> {
+priv fn annotations(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     let m = of_kind(g, t, n, "modifiers")
     for a in named_of(g, t, m) {
@@ -703,7 +703,7 @@ priv fn annotations(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, 
     out
 }
 
-priv fn lower_func(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+priv fn lower_func(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
     let line = t.line(n)
     let kd = kind_of(g, t, n)
     let name = if kd == "arrow_function" || kd == "func_literal" || kd == "lambda_expression" || kd == "lambda" || kd == "function_expression" { "" }

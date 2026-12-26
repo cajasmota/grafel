@@ -1,0 +1,58 @@
+/// Languages grafel reads, the endings that pick them, and the pack extractor number they need.
+namespace grafel.syntax
+
+@derive(Copy, Eq)
+pub enum Lang { Java, TypeScript, Python, Blood, Go, CSharp }
+
+/// The names our extractors need. A pack with another number is for another program.
+pub const EXTRACTOR: u32 = 1
+
+pub fn lang_name(l: Lang) -> str { match l { .Java => "java", .TypeScript => "typescript", .Python => "python", .Blood => "blood", .Go => "go", .CSharp => "csharp" } }
+
+/// The grammar of a file of the TypeScript language, by its ending: `typescript` for .ts, `tsx` for .tsx and
+/// `javascript` for .js, .mjs, .cjs and .jsx. Its folder under the packs' root is that name. "" for any other file.
+/// ASCII capitals in the ending count as lower case.
+pub fn grammar_of(path: str) -> str {
+    let p = ascii_lower(path)
+    if p.ends_with(".tsx") { return "tsx" }
+    if p.ends_with(".ts") { return "typescript" }
+    for ending in [".js", ".mjs", ".cjs", ".jsx"] {
+        if p.ends_with(ending) { return "javascript" }
+    }
+    ""
+}
+
+/// `s` with its ASCII capitals in lower case. Every other byte stays as it is.
+pub fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for c in std.bytes.of_str(s) {
+        if c >= 'A' && c <= 'Z' { out.push_byte(c + 32) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+/// The number of a grammar in `GRAMMARS`, or bloody.treesitter.NONE for a file that has none.
+pub fn grammar_index(path: str) -> u32 {
+    match grammar_of(path) {
+        "typescript" => 0,
+        "tsx" => 1,
+        "javascript" => 2,
+        _ => bloody.treesitter.NONE,
+    }
+}
+
+/// The grammars the TypeScript language reads, in the order of `grammar_index`.
+pub const GRAMMARS: [str; 3] = ["typescript", "tsx", "javascript"]
+
+/// The folder of the newest pack of a language under `root` that has this program's extractor
+/// number and a grammar version the runtime reads.
+pub fn find_pack(root: str, l: Lang) -> str needs { bloody.treesitter.TsFlat, std.sys.Fs }
+    fails { bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, std.sys.IoError } {
+    find_grammar_pack(root, lang_name(l))?
+}
+
+/// The same for one grammar, named as its folder (`typescript`, `tsx`, `javascript`, ...).
+pub fn find_grammar_pack(root: str, lang: str) -> str needs { bloody.treesitter.TsFlat, std.sys.Fs }
+    fails { bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, std.sys.IoError } {
+    bloody.treesitter.find_grammar_pack(root, lang, EXTRACTOR)?
+}

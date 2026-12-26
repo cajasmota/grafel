@@ -56,7 +56,7 @@ priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, b
 }
 
 /// `grafel check [--json]`: what is installed, whether this folder has an index, what is not read, and what comes next.
-priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.syntax.TsFlat, bloody.sqlite.DbFlat }
+priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat }
     fails { Usage, NotReady, std.sys.IoError, bloody.sqlite.DbError, grafel.files.BadEndings } {
     if a.len() > 2 { fail Usage { why: usage_groups() } }
     let json = false
@@ -103,8 +103,8 @@ priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
     grafel.mcp.serve_at(root, dir, live, as_is)?
 }
 
-priv fn grammars(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, grafel.syntax.TsFlat, bloody.sqlite.DbFlat }
-    fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.CannotLoad, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.Unfit } {
+priv fn grammars(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat }
+    fails { Usage, Unanswered, std.sys.IoError, bloody.treesitter.CannotLoad, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.Unfit } {
     if a[1] == "list" && a.len() == 2 { list_grammars()? }
     else if a[1] == "update" && a.len() <= 3 {
         let only: Option<grafel.syntax.Lang> = if a.len() == 3 { .Some(lang_of(a[2])?) } else { .None }
@@ -126,8 +126,8 @@ priv fn list_grammars() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.
 }
 
 /// Without a language, every installed one; with one, that one, installed or not.
-priv fn update_grammars(only: Option<grafel.syntax.Lang>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, grafel.syntax.TsFlat, bloody.sqlite.DbFlat }
-    fails { Unanswered, std.sys.IoError, grafel.syntax.CannotLoad, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.Unfit } {
+priv fn update_grammars(only: Option<grafel.syntax.Lang>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat }
+    fails { Unanswered, std.sys.IoError, bloody.treesitter.CannotLoad, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.Unfit } {
     let root = grammar_root()?
     let wanted: Vec<grafel.syntax.Lang> = []
     match only {
@@ -188,10 +188,10 @@ priv fn usage_groups() -> str {
     std.text.join(lines, "\n")
 }
 
-priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin }
-    fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, NoMeasures, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
-        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
-        grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
+priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin }
+    fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, NoMeasures, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
+        bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed,
+        grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, bloody.treesitter.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
         grafel.files.BadEndings, NotReady } {
     if a.len() == 0 {
@@ -293,7 +293,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
-    provide { grafel.syntax.TsFlat, std.tasks.PoolTasks, bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Clock.Live, grafel.places.PlacesWin } {
+    provide { bloody.treesitter.TsFlat, std.tasks.PoolTasks, bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Clock.Live, grafel.places.PlacesWin } {
         let argv = std.os.args()
         let code: u8 = try {
             run(argv.clone())?
@@ -321,14 +321,14 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
                 }
             }
             std.NotFound { .. } => { std.sys.Stdio.eprintln("grafel: a path has no parent folder"); 1 }
-            grafel.syntax.BadQuery { code, at } => { std.sys.Stdio.eprintln("grafel: query error $code at byte $at"); 1 }
-            grafel.syntax.NotInstalled { lang, folder } => { std.sys.Stdio.eprintln("grafel: no $lang grammar pack in $folder"); 1 }
-            grafel.syntax.CannotLoad { lang, folder, why } => { std.sys.Stdio.eprintln("grafel: cannot load the $lang grammar in $folder: $why"); 1 }
-            grafel.syntax.NoSymbol { lang, folder, symbol } => { std.sys.Stdio.eprintln("grafel: the $lang grammar in $folder has no $symbol"); 1 }
-            grafel.syntax.BadGrammar { lang, folder, version } => { std.sys.Stdio.eprintln("grafel: the $lang grammar in $folder has version $version, which cannot be read"); 1 }
-            grafel.syntax.TooSlow { limit_ms } => { std.sys.Stdio.eprintln("grafel: parse took over $limit_ms ms"); 1 }
-            grafel.syntax.ParseFailed { code } => { std.sys.Stdio.eprintln("grafel: parse failed with code $code"); 1 }
-            grafel.syntax.NoSuchName { name } => { std.sys.Stdio.eprintln("grafel: this grammar has no $name"); 1 }
+            bloody.treesitter.BadQuery { code, at } => { std.sys.Stdio.eprintln("grafel: query error $code at byte $at"); 1 }
+            bloody.treesitter.NotInstalled { lang, folder } => { std.sys.Stdio.eprintln("grafel: no $lang grammar pack in $folder"); 1 }
+            bloody.treesitter.CannotLoad { lang, folder, why } => { std.sys.Stdio.eprintln("grafel: cannot load the $lang grammar in $folder: $why"); 1 }
+            bloody.treesitter.NoSymbol { lang, folder, symbol } => { std.sys.Stdio.eprintln("grafel: the $lang grammar in $folder has no $symbol"); 1 }
+            bloody.treesitter.BadGrammar { lang, folder, version } => { std.sys.Stdio.eprintln("grafel: the $lang grammar in $folder has version $version, which cannot be read"); 1 }
+            bloody.treesitter.TooSlow { limit_ms } => { std.sys.Stdio.eprintln("grafel: parse took over $limit_ms ms"); 1 }
+            bloody.treesitter.ParseFailed { code } => { std.sys.Stdio.eprintln("grafel: parse failed with code $code"); 1 }
+            bloody.treesitter.NoSuchName { name } => { std.sys.Stdio.eprintln("grafel: this grammar has no $name"); 1 }
             grafel.wire.Corrupt { at } => { std.sys.Stdio.eprintln("grafel: corrupt data at byte $at"); 1 }
             grafel.rules.BadRule { file, why } => { std.sys.Stdio.eprintln("grafel: $file: $why"); 1 }
             grafel.files.BadEndings { file, why } => { std.sys.Stdio.eprintln("grafel: $file: $why"); 1 }

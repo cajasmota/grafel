@@ -1,0 +1,12 @@
+Package {
+    name: "bloody_treesitter"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["tsf_*"]
+        common: Link {
+            c_sources: ["src/c/ts_flat.c", "vendor/core/src/lib.c"]
+            include_dirs: ["vendor/core/include", "vendor/core/src"]
+            c_flags: ["-O3", "-w"]
+        }
+    }
+}

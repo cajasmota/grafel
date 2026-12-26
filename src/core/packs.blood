@@ -182,9 +182,9 @@ pub fn reason(w: Why) -> str {
 }
 
 /// `choose` for this program on this platform.
-pub fn pick(entries: Vec<Entry>, lang: str) -> Choice needs { std.sys.Env, grafel.syntax.TsFlat } {
+pub fn pick(entries: Vec<Entry>, lang: str) -> Choice needs { std.sys.Env, bloody.treesitter.TsFlat } {
     let readable: Vec<u32> = []
-    for e in entries { if grafel.syntax.TsFlat.abi_readable(e.abi) != 0 { readable.push(e.abi) } }
+    for e in entries { if bloody.treesitter.TsFlat.abi_readable(e.abi) != 0 { readable.push(e.abi) } }
     choose(entries, lang, platform(), grafel.syntax.EXTRACTOR, readable)
 }
 
@@ -236,10 +236,10 @@ pub fn manifest(folder: str) -> Option<Manifest> needs { std.sys.Fs } {
 }
 
 /// The folder of the pack `grafel index` would use, or .None when none is installed.
-pub fn installed(root: str, l: grafel.syntax.Lang) -> Option<str> needs { std.sys.Fs, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, grafel.syntax.CannotLoad } {
+pub fn installed(root: str, l: grafel.syntax.Lang) -> Option<str> needs { std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.CannotLoad } {
     try { .Some(grafel.syntax.find_pack(root, l)?) } catch {
-        grafel.syntax.NotInstalled { .. } => .None,
+        bloody.treesitter.NotInstalled { .. } => .None,
         _ => ?,
     }
 }
@@ -271,10 +271,10 @@ priv fn describes(e: Entry, m: Manifest) -> bool {
 }
 
 /// Opens the library with its query, and looks up every name the extractor needs.
-priv fn try_parser(folder: str, l: grafel.syntax.Lang) needs { std.sys.Fs, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
-        grafel.syntax.BadQuery, grafel.syntax.NoSuchName, grafel.syntax.TooSlow, grafel.syntax.ParseFailed } {
-    let p = grafel.syntax.Parser.open(folder)?
+priv fn try_parser(folder: str, l: grafel.syntax.Lang) needs { std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.NoSuchName, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed } {
+    let p = bloody.treesitter.Parser.open(folder)?
     defer p.close()
     let empty: Vec<u8> = []
     let t = p.parse(empty)?
@@ -288,18 +288,18 @@ priv fn try_parser(folder: str, l: grafel.syntax.Lang) needs { std.sys.Fs, grafe
     }
 }
 
-priv fn verify(folder: str, l: grafel.syntax.Lang, file: str) needs { std.sys.Fs, grafel.syntax.TsFlat }
+priv fn verify(folder: str, l: grafel.syntax.Lang, file: str) needs { std.sys.Fs, bloody.treesitter.TsFlat }
     fails { std.sys.IoError, BadPack } {
     try { try_parser(folder, l)? } catch {
         std.sys.IoError { path, kind } => fail std.sys.IoError { path: path.clone(), kind },
-        grafel.syntax.NotInstalled { .. } => fail BadPack { file: file.clone(), why: "a file of the pack is missing" },
-        grafel.syntax.CannotLoad { why, .. } => fail BadPack { file: file.clone(), why: "it cannot be loaded: $why" },
-        grafel.syntax.NoSymbol { symbol, .. } => fail BadPack { file: file.clone(), why: "its library has no $symbol" },
-        grafel.syntax.BadGrammar { version, .. } => fail BadPack { file: file.clone(), why: "its grammar version $version cannot be read" },
-        grafel.syntax.BadQuery { code, at } => fail BadPack { file: file.clone(), why: "query error $code at byte $at" },
-        grafel.syntax.NoSuchName { name } => fail BadPack { file: file.clone(), why: "its grammar has no $name" },
-        grafel.syntax.TooSlow { .. } => fail BadPack { file: file.clone(), why: "it takes too long to parse nothing" },
-        grafel.syntax.ParseFailed { code } => fail BadPack { file: file.clone(), why: "parsing failed with code $code" },
+        bloody.treesitter.NotInstalled { .. } => fail BadPack { file: file.clone(), why: "a file of the pack is missing" },
+        bloody.treesitter.CannotLoad { why, .. } => fail BadPack { file: file.clone(), why: "it cannot be loaded: $why" },
+        bloody.treesitter.NoSymbol { symbol, .. } => fail BadPack { file: file.clone(), why: "its library has no $symbol" },
+        bloody.treesitter.BadGrammar { version, .. } => fail BadPack { file: file.clone(), why: "its grammar version $version cannot be read" },
+        bloody.treesitter.BadQuery { code, at } => fail BadPack { file: file.clone(), why: "query error $code at byte $at" },
+        bloody.treesitter.NoSuchName { name } => fail BadPack { file: file.clone(), why: "its grammar has no $name" },
+        bloody.treesitter.TooSlow { .. } => fail BadPack { file: file.clone(), why: "it takes too long to parse nothing" },
+        bloody.treesitter.ParseFailed { code } => fail BadPack { file: file.clone(), why: "parsing failed with code $code" },
     }
 }
 
@@ -357,7 +357,7 @@ priv fn discarded(path: str) -> bool needs { std.sys.Fs } {
 
 /// Installs one pack of `source` under `root` and returns its folder. The file is checked before
 /// anything is written, and the pack is opened before it gets its name.
-pub fn install(source: str, root: str, l: grafel.syntax.Lang, e: Entry) -> str needs { std.sys.Fs, grafel.syntax.TsFlat }
+pub fn install(source: str, root: str, l: grafel.syntax.Lang, e: Entry) -> str needs { std.sys.Fs, bloody.treesitter.TsFlat }
     fails { std.sys.IoError, BadPack } {
     let c = checked(source, e)?
     let dir = "$root/${grafel.syntax.lang_name(l)}"
@@ -375,8 +375,8 @@ pub struct Ready { folder: str, fetched: Option<str> }
 
 /// The installed pack of a language, or else the newest fitting one of the source, installed.
 /// The source is not read when a pack is installed.
-pub fn ensure(root: str, source: Option<str>, l: grafel.syntax.Lang) -> Ready needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, grafel.syntax.CannotLoad, BadIndex, BadPack, NoSource, Unfit } {
+pub fn ensure(root: str, source: Option<str>, l: grafel.syntax.Lang) -> Ready needs { std.sys.Env, std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.CannotLoad, BadIndex, BadPack, NoSource, Unfit } {
     if installed(root, l)? is .Some(folder) { return Ready { folder: folder.clone(), fetched: .None } }
     let lang = grafel.syntax.lang_name(l)
     let .Some(from) = source else { fail NoSource { lang: lang.clone(), root: root.clone() } }
@@ -390,8 +390,8 @@ pub fn ensure(root: str, source: Option<str>, l: grafel.syntax.Lang) -> Ready ne
 /// Installs the newest fitting pack of a language if it is newer than the installed one, and says
 /// what happened in one line.
 pub fn update(root: str, source: str, entries: Vec<Entry>, l: grafel.syntax.Lang) -> str
-    needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat }
-    fails { std.sys.IoError, grafel.syntax.CannotLoad, BadPack, Unfit } {
+    needs { std.sys.Env, std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.CannotLoad, BadPack, Unfit } {
     let lang = grafel.syntax.lang_name(l)
     let old: Option<str> = .None
     if installed(root, l)? is .Some(folder) {
