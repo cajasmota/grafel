@@ -33,6 +33,9 @@ priv struct Kinds {
     set_comp: u32
     gen_expr: u32
     lambda_expr: u32
+    true_lit: u32
+    false_lit: u32
+    none_lit: u32
     call: u32
     argument_list: u32
     keyword_arg: u32
@@ -53,6 +56,7 @@ priv struct Kinds {
     typed_default_parameter: u32
     module: u32
     assignment: u32
+    aug_assignment: u32
     f_object: u32
     f_attribute: u32
     f_subscript: u32
@@ -68,6 +72,7 @@ priv struct Kinds {
     f_module_name: u32
     f_return_type: u32
     f_type: u32
+    f_key: u32
     f_parameters: u32
     f_definition: u32
     fn_kinds: Vec<u32>
@@ -129,6 +134,16 @@ pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> Vec<gr
             }
         }
     }
+    for n in 0..t.count() {
+        if t.kind(n) != ids.aug_assignment { continue }
+        let left = fld(t, n, ids.f_left)
+        let right = fld(t, n, ids.f_right)
+        let op = fld(t, n, ids.f_operator)
+        out.push(grafel.wire.Row {
+            k: 'J', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
+            a: txt(t, src, left), b: txt(t, src, op), c: expr(ids, t, src, right, 0),
+        })
+    }
     out
 }
 
@@ -160,6 +175,9 @@ priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName
         set_comp: p.kind_id("set_comprehension")?,
         gen_expr: p.kind_id("generator_expression")?,
         lambda_expr: p.kind_id("lambda")?,
+        true_lit: p.kind_id("true")?,
+        false_lit: p.kind_id("false")?,
+        none_lit: p.kind_id("none")?,
         call: p.kind_id("call")?,
         argument_list: p.kind_id("argument_list")?,
         keyword_arg: p.kind_id("keyword_argument")?,
@@ -180,6 +198,7 @@ priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName
         typed_default_parameter: p.kind_id("typed_default_parameter")?,
         module: p.kind_id("module")?,
         assignment: p.kind_id("assignment")?,
+        aug_assignment: p.kind_id("augmented_assignment")?,
         f_object: p.field_id("object")?,
         f_attribute: p.field_id("attribute")?,
         f_subscript: p.field_id("subscript")?,
@@ -195,6 +214,7 @@ priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName
         f_module_name: p.field_id("module_name")?,
         f_return_type: p.field_id("return_type")?,
         f_type: p.field_id("type")?,
+        f_key: p.field_id("key")?,
         f_parameters: p.field_id("parameters")?,
         f_definition: p.field_id("definition")?,
         fn_kinds,
@@ -559,6 +579,9 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
     if n == grafel.syntax.NONE || d > 40 { return b"?".to_vec() }
     let k = t.kind(n)
     if k == ids.identifier { return grafel.wire.op('v', [txt(t, src, n)]) }
+    if k == ids.true_lit { return grafel.wire.op('v', [b"True"]) }
+    if k == ids.false_lit { return grafel.wire.op('v', [b"False"]) }
+    if k == ids.none_lit { return grafel.wire.op('v', [b"None"]) }
     if k == ids.attribute {
         return grafel.wire.op('f', [sub(ids, t, src, n, ids.f_object, d), txt(t, src, fld(t, n, ids.f_attribute))])
     }
@@ -601,14 +624,13 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
         return grafel.wire.op('u', parts)
     }
     if k == ids.dict_lit {
-        let v: Vec<u8> = b"?".to_vec()
+        let parts: Vec<Vec<u8>> = []
         for c in named_of(t, n) {
-            if t.kind(c) == ids.pair {
-                v = expr(ids, t, src, fld(t, c, ids.f_value), d + 1)
-                break
-            }
+            if t.kind(c) != ids.pair { continue }
+            parts.push(expr(ids, t, src, fld(t, c, ids.f_key), d + 1))
+            parts.push(expr(ids, t, src, fld(t, c, ids.f_value), d + 1))
         }
-        return grafel.wire.op('d', [v])
+        return grafel.wire.op('d', parts)
     }
     if k == ids.list_comp || k == ids.set_comp || k == ids.gen_expr {
         let body = fld(t, n, ids.f_body)

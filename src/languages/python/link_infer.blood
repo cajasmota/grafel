@@ -338,8 +338,8 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
     if tag == 'i' { return item(mut r, e, p, pos)? }
     if tag == '[' { return list_of(mut r, e, p, pos)? }
     if tag == 'd' {
-        need(p, 1)?
-        let v = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
+        if p.len() < 2 { return grafel.types.library("dict", [grafel.types.unknown(), grafel.types.unknown()]) }
+        let v = infer(mut r, e[p.at(1).from..p.at(1).to], pos)?
         return grafel.types.library("dict", [grafel.types.unknown(), move v])
     }
     if tag == 'u' {
@@ -629,7 +629,7 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>
         out.push(text(e[p.at(0).from..p.at(0).to]))
         return .Some(out)
     }
-    if tag == '[' {
+    if tag == '[' || tag == 'u' {
         let out: Vec<str> = []
         for i in 0..p.len() {
             let .Some(v) = consts(mut r, e[p.at(i).from..p.at(i).to], pos, is_enum, d + 1)? else { return .None }

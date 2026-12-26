@@ -1,0 +1,168 @@
+LoginViewSet -EXTENDS-> outside ext:viewsets.ViewSet  :4
+LoginViewSet.create -IMPLEMENTS-> http:POST:/api/v1/auth/login  :8
+NotificationViewSet -EXTENDS-> outside ext:viewsets.ViewSet  :4
+NotificationViewSet.delete_all -IMPLEMENTS-> http:DELETE:/api/v1/notifications  :21
+NotificationViewSet.list -IMPLEMENTS-> http:GET:/api/v1/notifications  :21
+NotificationViewSet.mark_all_read -IMPLEMENTS-> http:POST:/api/v1/notifications/mark-all-read  :22
+OrderView -EXTENDS-> outside ext:View  :41
+OrderView.delete -IMPLEMENTS-> http:DELETE:/api/send  :10
+OrderView.get -IMPLEMENTS-> http:GET:/api/send  :10
+OrderView.patch -IMPLEMENTS-> http:PATCH:/api/send  :10
+OrderView.post -IMPLEMENTS-> http:POST:/api/send  :10
+OrderView.put -IMPLEMENTS-> http:PUT:/api/send  :10
+OrderViewSet -EXTENDS-> outside ext:ModelViewSet  :16
+OrderViewSet -IMPLEMENTS-> http:DELETE:/api/orders/{pk}  :6
+OrderViewSet -IMPLEMENTS-> http:GET:/api/orders/{pk}  :6
+OrderViewSet -IMPLEMENTS-> http:PATCH:/api/orders/{pk}  :6
+OrderViewSet -IMPLEMENTS-> http:POST:/api/orders  :6
+OrderViewSet -IMPLEMENTS-> http:PUT:/api/orders/{pk}  :6
+OrderViewSet.list -IMPLEMENTS-> http:GET:/api/orders  :6
+OrderViewSet.recent -CALLS-> outside ext:rest_framework.decorators.action.action  :24
+OrderViewSet.recent -IMPLEMENTS-> http:GET:/api/orders/recent  :25
+OrderViewSet.send_mail -CALLS-> outside ext:rest_framework.decorators.action.action  :20
+OrderViewSet.send_mail -IMPLEMENTS-> http:POST:/api/orders/{pk}/send-mail  :21
+OrderViewSet.stats -CALLS-> outside ext:rest_framework.decorators.action.action  :28
+OrderViewSet.stats -IMPLEMENTS-> http:GET:/api/orders/stats  :29
+ReportViewSet -EXTENDS-> outside ext:ReadOnlyModelViewSet  :33
+ReportViewSet -IMPLEMENTS-> http:GET:/api/reports  :7
+ReportViewSet -IMPLEMENTS-> http:GET:/api/reports/{uuid}  :7
+TagViewSet -EXTENDS-> outside ext:GenericViewSet  :37
+TagViewSet -EXTENDS-> outside ext:ListModelMixin  :37
+TagViewSet -EXTENDS-> outside ext:RetrieveModelMixin  :37
+TagViewSet -IMPLEMENTS-> http:GET:/api/tags  :8
+TagViewSet -IMPLEMENTS-> http:GET:/api/tags/{pk}  :8
+TagViewSet -IMPLEMENTS-> http:GET:/api/v1/tags  :11
+TagViewSet -IMPLEMENTS-> http:GET:/api/v1/tags/{pk}  :11
+TagViewSet -IMPLEMENTS-> http:GET:/api/v2/tags  :11
+TagViewSet -IMPLEMENTS-> http:GET:/api/v2/tags/{pk}  :11
+UpdatePasswordViewSet -EXTENDS-> outside ext:viewsets.ViewSet  :9
+UpdatePasswordViewSet.create -IMPLEMENTS-> http:POST:/api/v1/auth/update_password  :9
+__init__.py -IMPORTS-> auth.py  :1
+auth.py -IMPORTS-> outside ext:rest_framework  :1
+debug -IMPLEMENTS-> http:ANY:/api/v1/debug  :26
+endpoint http:ANY:/api/ping  orders/urls.py:9  [django-url]
+endpoint http:ANY:/api/v1/debug  core/routers.py:26  [django-url]
+endpoint http:ANY:/api/v1/notifications/test  core/routers.py:23  [django-url]
+endpoint http:DELETE:/api/orders/{pk}  orders/routers.py:6  [django-router]
+endpoint http:DELETE:/api/send  orders/urls.py:10  [django-url]
+endpoint http:DELETE:/api/v1/notifications  core/routers.py:21  [django-url]
+endpoint http:GET:/api/orders  orders/routers.py:6  [django-router]
+endpoint http:GET:/api/orders/recent  orders/views.py:25  [django-action]
+endpoint http:GET:/api/orders/stats  orders/views.py:29  [django-action]
+endpoint http:GET:/api/orders/{id}  orders/urls.py:8  [django-url]
+endpoint http:GET:/api/orders/{pk}  orders/routers.py:6  [django-router]
+endpoint http:GET:/api/reports  orders/routers.py:7  [django-router]
+endpoint http:GET:/api/reports/{uuid}  orders/routers.py:7  [django-router]
+endpoint http:GET:/api/send  orders/urls.py:10  [django-url]
+endpoint http:GET:/api/tags  orders/routers.py:8  [django-router]
+endpoint http:GET:/api/tags/{pk}  orders/routers.py:8  [django-router]
+endpoint http:GET:/api/v1/notifications  core/routers.py:21  [django-url]
+endpoint http:GET:/api/v1/tags  orders/routers.py:11  [django-router]
+endpoint http:GET:/api/v1/tags/{pk}  orders/routers.py:11  [django-router]
+endpoint http:GET:/api/v2/tags  orders/routers.py:11  [django-router]
+endpoint http:GET:/api/v2/tags/{pk}  orders/routers.py:11  [django-router]
+endpoint http:GET:/x/{id}  shop/urls.py:13  [django-url]
+endpoint http:PATCH:/api/orders/{pk}  orders/routers.py:6  [django-router]
+endpoint http:PATCH:/api/send  orders/urls.py:10  [django-url]
+endpoint http:POST:/api/orders  orders/routers.py:6  [django-router]
+endpoint http:POST:/api/orders/{id}  orders/urls.py:8  [django-url]
+endpoint http:POST:/api/orders/{pk}/send-mail  orders/views.py:21  [django-action]
+endpoint http:POST:/api/send  orders/urls.py:10  [django-url]
+endpoint http:POST:/api/v1/auth/login  core/routers.py:8  [django-router]
+endpoint http:POST:/api/v1/auth/update_password  core/routers.py:9  [django-router]
+endpoint http:POST:/api/v1/notifications/mark-all-read  core/routers.py:22  [django-url]
+endpoint http:POST:/x/{id}  shop/urls.py:13  [django-url]
+endpoint http:PUT:/api/orders/{pk}  orders/routers.py:6  [django-router]
+endpoint http:PUT:/api/send  orders/urls.py:10  [django-url]
+fact routers.py calls left out = 2
+fact routers.py calls left out = 4
+fact urls.py calls left out = 1
+field ReportViewSet.lookup_field: -  :33
+field routers.py._mark: -  :0
+field routers.py._notification_list: -  :0
+field routers.py.alt_router: -  :0
+field routers.py.router: -  :0
+field routers.py.router: -  :0
+field routers.py.urlpatterns: -  :0
+field settings.py.DEBUG: -  :0
+field settings.py.MEDIA_ROOT: -  :0
+field settings.py.MEDIA_URL: -  :0
+field settings.py.ROOT_URLCONF: -  :0
+field urls.py.urlpatterns: -  :0
+field urls.py.urlpatterns: -  :0
+file __init__.py  -:0
+file __init__.py  -:0
+file __init__.py  -:0
+file __init__.py  -:0
+file auth.py  -:0
+file notifications.py  -:0
+file routers.py  -:0
+file routers.py  -:0
+file settings.py  -:0
+file urls.py  -:0
+file urls.py  -:0
+file views.py  -:0
+function LoginViewSet.create  core/views/auth.py:5
+function NotificationViewSet.delete_all  core/views/notifications.py:8
+function NotificationViewSet.list  core/views/notifications.py:5
+function NotificationViewSet.mark_all_read  core/views/notifications.py:11
+function OrderView.delete  orders/views.py:54
+function OrderView.get  orders/views.py:42
+function OrderView.patch  orders/views.py:51
+function OrderView.post  orders/views.py:45
+function OrderView.put  orders/views.py:48
+function OrderViewSet.list  orders/views.py:17
+function OrderViewSet.recent  orders/views.py:25
+function OrderViewSet.send_mail  orders/views.py:21
+function OrderViewSet.stats  orders/views.py:29
+function UpdatePasswordViewSet.create  core/views/auth.py:10
+function debug  core/views/notifications.py:19
+function order_detail  orders/views.py:8
+function ping  orders/views.py:12
+function trigger_test_notification  core/views/notifications.py:15
+notifications.py -IMPORTS-> outside ext:rest_framework  :1
+order_detail -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :7
+order_detail -IMPLEMENTS-> http:GET:/api/orders/{id}  :8
+order_detail -IMPLEMENTS-> http:GET:/x/{id}  :13
+order_detail -IMPLEMENTS-> http:POST:/api/orders/{id}  :8
+order_detail -IMPLEMENTS-> http:POST:/x/{id}  :13
+ping -IMPLEMENTS-> http:ANY:/api/ping  :9
+routers.py -CALLS-> outside ext:django.urls.include.include  :20
+routers.py -CALLS-> outside ext:django.urls.path.path  :20
+routers.py -CALLS-> outside ext:rest_framework.routers.DefaultRouter.DefaultRouter  :5
+routers.py -CALLS-> outside ext:rest_framework.routers.DefaultRouter.DefaultRouter  :7
+routers.py -CALLS-> outside ext:rest_framework.routers.SimpleRouter.SimpleRouter  :10
+routers.py -CALLS-> outside ext:rest_framework.viewsets.ViewSet.as_view  :14
+routers.py -IMPORTS-> __init__.py  :1
+routers.py -IMPORTS-> __init__.py  :1
+routers.py -IMPORTS-> outside ext:django.conf  :1
+routers.py -IMPORTS-> outside ext:django.urls  :1
+routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
+routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
+trigger_test_notification -IMPLEMENTS-> http:ANY:/api/v1/notifications/test  :23
+type LoginViewSet  core/views/auth.py:4
+type NotificationViewSet  core/views/notifications.py:4
+type OrderView  orders/views.py:41
+type OrderViewSet  orders/views.py:16
+type ReportViewSet  orders/views.py:33
+type TagViewSet  orders/views.py:37
+type UpdatePasswordViewSet  core/views/auth.py:9
+urls.py -CALLS-> outside ext:django.conf.urls.static.static.static  :14
+urls.py -CALLS-> outside ext:django.urls.include.include  :10
+urls.py -CALLS-> outside ext:django.urls.include.include  :7
+urls.py -CALLS-> outside ext:django.urls.path.path  :7
+urls.py -CALLS-> outside ext:django.urls.path.path  :9
+urls.py -CALLS-> outside ext:django.urls.re_path.re_path  :13
+urls.py -CALLS-> outside ext:django.views.View.as_view  :10
+urls.py -IMPORTS-> __init__.py  :1
+urls.py -IMPORTS-> __init__.py  :1
+urls.py -IMPORTS-> outside ext:django.conf  :1
+urls.py -IMPORTS-> outside ext:django.conf.urls.static  :1
+urls.py -IMPORTS-> outside ext:django.contrib  :1
+urls.py -IMPORTS-> outside ext:django.urls  :1
+urls.py -IMPORTS-> outside ext:django.urls  :1
+urls.py -IMPORTS-> routers.py  :1
+views.py -IMPORTS-> outside ext:django.views  :1
+views.py -IMPORTS-> outside ext:rest_framework.decorators  :1
+views.py -IMPORTS-> outside ext:rest_framework.mixins  :1
+views.py -IMPORTS-> outside ext:rest_framework.viewsets  :1

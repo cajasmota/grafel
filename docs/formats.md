@@ -51,9 +51,10 @@ One frame per source file, in `git ls-files` order: the path as a string, then r
 | `R` | returned value | start of the function | expression | |
 | `C` | call; `s` is where the called name starts | name | expression | |
 | `N` | object creation | type text | | |
-| `A` | annotation; `s`/`e` are those of the thing it is on | short name | pairs: argument name, expression | |
+| `A` | annotation; `s`/`e` are those of the thing it is on | short name | pairs: argument name, expression |
+| `J` | augmented assignment (Python) | target text | operator | expression |
 
-The extractor of each language decides every detail.
+The extractor of each language decides every detail. Python writes `J` rows by walking the tree after its query captures.
 
 ## Expressions
 One tag byte, then strings. `grafel.wire.op` writes them, `grafel.wire.parts` reads them. `?` alone means "not worth describing".
@@ -80,8 +81,10 @@ One tag byte, then strings. `grafel.wire.op` writes them, `grafel.wire.parts` re
 | `h` | call, parameter number, argument number, keys... | parameter of a callback | TypeScript |
 | `i` | value, number | that item of a tuple | TypeScript, Python, Go |
 | `b` | value, index text | subscript | Python |
-| `u` `d` `m` `n` | items...; value; start and body; type | tuple; dict; comprehension; caught exception | Python |
+| `u` `d` `m` `n` | items...; key, value, ...; start and body; type | tuple; dict; comprehension; caught exception | Python |
 | `q` | value | `?` on a fallible value: the value itself | Blood |
+
+Python writes `True`, `False` and `None` as `v` with those words.
 
 ## Go
 Go is read from its own grammar (`grammars/go`). Decisions the facts above do not settle:
@@ -994,3 +997,5 @@ X facts beside`: the rows of `node`, `field`, `link`, the links with a node as t
 A rule table is a JSON array of rules, read by `src/core/rules.blood` and applied by `src/link/rules.blood` to node numbers for every language. Each rule has `id`, `on` (`class`, `method`, `field` or `call`), and its `emit` entries (entities with `in`/`out`, or `fact` and `value`). An annotation rule has `annotations`, optional `class_any` and `class_none`, and `vars`. A call rule has `type` and `method`, or `repositories` and `writes`.
 
 A var reads one annotation argument with `args`, or a type with `take: type` and `param` (annotation) or `arg` (call). `default` is its fallback; `enum` reads the last name of an enum; `self` gives the type or method name. `parts` reads arguments from the note, its own annotations, or the class's annotations. `join: path` joins path pieces; `join: "<sep>"` joins several values of one var with `<sep>`. `lower: true` lower-cases the value. A flag (`when`, `flag`, `if` or `add`: an object with `arg`, optional `value` default `true`, and `text`) adds `text` when that annotation argument has the value. `inherit: methods` on a class rule copies its facts to methods that have none of their own. `implements` next to `class_any` matches a class with one of those supertypes, `class_ends` matches a class whose name ends in one of those words, and `method_name` names the method (a string or an array of strings) for a rule without annotations.
+
+Python also reads a method rule with `implements` and `method_name` whose emit is the fact `http` with value `<verb> collection` or `<verb> item`: it tells which standard actions a router class has, itself or from that base. `rules/python/django.json` holds those offers. The Python linker turns registered routers, `path` and `re_path` entries, `view.as_view()` (also with its verb-to-method map), `@action` methods, package re-exports and `urlpatterns` lists joined with `+` or extended with `+=` into endpoint nodes and `IMPLEMENTS` links to the handler. A view, include or registration it cannot follow makes no endpoint and adds one to `unresolved`; the rest of the file still counts.

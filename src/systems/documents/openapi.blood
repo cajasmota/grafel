@@ -243,7 +243,9 @@ fn oa_base(t: Tree, root: u32) -> str {
     ""
 }
 
-fn oa_join_path(base: str, path: str) -> str {
+fn oa_join_path(base: str, path0: str) -> str {
+    // No slash at the end, as the addresses from code have it.
+    let path = if path0.len() > 1 && path0.ends_with("/") { path0[0..path0.len() - 1].clone() } else { path0.clone() }
     let p = if path.starts_with("/") { path.clone() } else { "/$path" }
     if base == "" { return p }
     if base.ends_with("/") { return "${base[0..base.len() - 1]}$p" }

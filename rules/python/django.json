@@ -1,0 +1,14 @@
+[
+ {"id": "django-viewset-list", "on": "method", "implements": ["ListModelMixin", "ModelViewSet", "ReadOnlyModelViewSet"], "method_name": "list",
+  "emit": [{"fact": "http", "value": "GET collection"}]},
+ {"id": "django-viewset-create", "on": "method", "implements": ["CreateModelMixin", "ModelViewSet"], "method_name": "create",
+  "emit": [{"fact": "http", "value": "POST collection"}]},
+ {"id": "django-viewset-retrieve", "on": "method", "implements": ["RetrieveModelMixin", "ModelViewSet", "ReadOnlyModelViewSet"], "method_name": "retrieve",
+  "emit": [{"fact": "http", "value": "GET item"}]},
+ {"id": "django-viewset-update", "on": "method", "implements": ["UpdateModelMixin", "ModelViewSet"], "method_name": "update",
+  "emit": [{"fact": "http", "value": "PUT item"}]},
+ {"id": "django-viewset-partial-update", "on": "method", "implements": ["UpdateModelMixin", "ModelViewSet"], "method_name": "partial_update",
+  "emit": [{"fact": "http", "value": "PATCH item"}]},
+ {"id": "django-viewset-destroy", "on": "method", "implements": ["DestroyModelMixin", "ModelViewSet"], "method_name": "destroy",
+  "emit": [{"fact": "http", "value": "DELETE item"}]}
+]
