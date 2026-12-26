@@ -16,7 +16,7 @@ You build one task. The task text is complete: do what it says and nothing else.
 - Never edit `examples/*/expected/` to make a difference go away. When the task says that a result changes, write it with `tools/examples.py --write NAME` and read the difference.
 
 ## Code
-- Short and plain. Reuse what is there. No option, layer or setting that the task does not ask for.
+- Short and plain. Before you write a helper, look for it with `grep -rn "fn NAME" src`. What two files need stands once: for the languages in src/languages/common.blood, for all in src/core. Only what is really the same: rules that differ between languages stay apart. Reuse what is there. No option, layer or setting that the task does not ask for.
 - An error says what was expected, what came, and where.
 - What is not known is said, never guessed: "not known" is a right answer of this program.
 - Results are the same for the same input: sort what has no order.
