@@ -227,7 +227,17 @@ def ask(L, folder, text, minutes, session=None):
     sh(L.get("host"), f"cat > {name}", stdin=text, ok=True)
     cmd = cmd.replace('"$(cat)" < /dev/stdin', f'"$(cat {name})" < /dev/null') if L["kind"] == "opencode" else f"{cmd} < {name}"
     p = sh(L.get("host"), f"export {env}; {cmd}" if env else cmd, folder, minutes); sh(L.get("host"), f"rm -f {name}")
-    return p, *numbers(p.stdout)
+    session2, steps, say = numbers(p.stdout)
+    # The provider cuts off when too many ask at once (20 for one account): the same session goes on after a pause.
+    for n in range(6):
+        if L["kind"] != "opencode" or say.strip() or p.returncode == 142: break
+        time.sleep(45 * (n + 1)); go_on = f" --session {session2}" if session2 else (f" --session {session} --fork" if session else "")
+        t = "You were cut off by a limit of the provider. Go on where you were, and end with your last message." if session2 else text
+        sh(L.get("host"), f"cat > {name}", stdin=t, ok=True)
+        cmd = f'opencode run --standalone --auto --format json -m {L["model"]}{go_on} "$(cat {name})" < /dev/null'
+        p = sh(L.get("host"), f"export {env}; {cmd}" if env else cmd, folder, minutes); sh(L.get("host"), f"rm -f {name}")
+        s2, more, say = numbers(p.stdout); session2, steps = s2 or session2, steps + more
+    return p, session2, steps, say
 
 
 def forget(L, session):

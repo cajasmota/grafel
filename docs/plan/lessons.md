@@ -16,6 +16,9 @@ Read this first; every line comes from a mistake below or in the work before.
 ## Entries
 | Date | Seen | Why | What follows |
 |---|---|---|---|
+| 2026-12-26 | a run ended without a word, a review had no steps | the provider serves 20 requests at a time for one account; tasks, reviews, research and libraries together were more | 9 tasks here, 4 for the libraries, the rest for reviews and research; a cut-off session goes on after a pause |
+| 2026-12-26 | T146 took 14.8 instead of 6.1 s on the big repository, the agent had called it repaired | the value of every called function was worked out before its name was compared | ask the cheap questions first: the library of the file, then the name, then the value |
+| 2026-12-26 | our own SQLite wrapper was published before anybody had compared it with the one that Blood ships | nobody looked into the list of the packages | before a library is planned: does Blood have it already |
 | 2026-12-26 | four comparisons with agents said "no better than plain search", an hour each | `search` named 17% of the files that hold the answer; nobody had measured it | measure what is found first (seconds), then what agents make of it; try an order in a model before the ticket |
 | 2026-12-26 | T146 found 24 addresses and made 313 nodes without a name | a new kind of node for all, needed by a few | a new node only where a link needs it; count the nodes by kind before the merge |
 | 2026-12-26 | T506 came back three times | six forms and four libraries in one ticket | wrong links first, further forms in a task of their own |
