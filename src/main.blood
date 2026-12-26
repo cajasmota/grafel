@@ -8,7 +8,7 @@ struct Usage { why: str }
 struct Unanswered { text: str }
 
 /// A stage run as a process of its own that did not end well. It has said why; its exit code is passed on.
-struct StageFailed { code: u8 }
+struct StageFailed { code: u8, error: str }
 
 /// A question or a server asked in a folder that has no index yet: exit 4.
 struct NotIndexed { root: str }
@@ -228,7 +228,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         // grafel refresh <root> <dir> <status> <token>   the index in another process, for a question
         "refresh" => {
             if a.len() != 5 { fail Usage { why: usage_groups() } }
-            let _ = index_all(a[1].clone(), a[2].clone(), Opts {})?
+            let _ = index_all(a[1].clone(), a[2].clone(), Opts { refresh: true })?
         }
         // grafel build <dir>                    the graph files
         // grafel index [<folder>]                one folder, at its place; with two folders as before
@@ -299,7 +299,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             FirstIndex { text } => { std.sys.Stdio.eprintln(text); 4 }
             NotReady { .. } => 4,
             Missing { text } => { std.sys.Stdio.eprintln(text); 3 }
-            StageFailed { code } => code,
+            StageFailed { code, .. } => code,
             // A write whose error names no file (std's write_all keeps no path) is named by its command, so that the
             // message says where it failed: the stage (`grafel: stage-db-base: File too large`), or the folder of `index`.
             std.sys.IoError { path, kind } => {

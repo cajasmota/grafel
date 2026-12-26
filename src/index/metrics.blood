@@ -1,0 +1,389 @@
+/// Measures of one run, appended to `<index folder>/metrics.jsonl`. Nothing here names code.
+namespace grafel.metrics
+
+/// One step of an index run, as `--times` reports it.
+pub struct Step { label: str, elapsed_ns: u64, peak_bytes: u64, cpu_ns: u64 }
+
+/// What one index run has measured so far.
+pub struct IndexLine {
+    dir: str,
+    started_ns: u64,
+    program: str,
+    reason: str,
+    files: u64,
+    bytes: u64,
+    changed: u64,
+    languages: Vec<(str, u64)>,
+    unsupported: Vec<(str, u64)>,
+    steps: Vec<Step>,
+    cpu_ns: u64,
+    nodes: u64,
+    links: u64,
+    index_bytes: u64,
+    refresh: bool,
+    exit_code: u8,
+    error: str,
+}
+
+/// The measure file of a run: `GRAFEL_METRICS=0` turns the log off.
+pub fn enabled() -> bool needs { std.sys.Env } {
+    (std.sys.Env.var("GRAFEL_METRICS") ?? "") != "0"
+}
+
+/// The first 12 bytes of a mark or version.
+pub fn short(s: str) -> str {
+    if s.len() > 12 { s[0..12].clone() } else { s.clone() }
+}
+
+/// Where a stage writes its own measure, beside the index home so the log folder may be read only.
+pub fn stage_path() -> str needs { std.sys.Env } {
+    std.path.join(grafel.places.home(), "metrics.stage")
+}
+
+pub fn stage_clear(path: str) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.remove(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// Where the refresh command leaves how long it took, for the question line after it.
+priv fn refresh_path(dir: str) -> str { std.path.join(dir, "metrics.refresh") }
+
+pub fn refresh_clear(dir: str) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.remove(refresh_path(dir))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn refresh_write(dir: str, ms: u64) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.write(refresh_path(dir), std.bytes.of_str("$ms\n"))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// The time of the refresh this question follows, and it is cleared.
+pub fn refresh_take(dir: str) -> u64 needs { std.sys.Fs } {
+    let path = refresh_path(dir)
+    let raw = try { std.sys.Fs.read(path.clone())? } catch { std.sys.IoError { .. } => return 0 }
+    refresh_clear(dir)
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    try { std.num.parse_u64(text.trim())? } catch {
+        std.Malformed { .. } => 0,
+        std.Overflow { .. } => 0,
+    }
+}
+
+/// Writes the one measure line of a stage. It never fails the stage.
+pub fn stage_write(path: str, label: str, elapsed_ns: u64, peak_bytes: u64, cpu_ns: u64, ran: bool) needs { std.sys.Fs } {
+    let tag = if ran { "R" } else { "K" }
+    let text = "$tag\t$label\t$elapsed_ns\t$peak_bytes\t$cpu_ns\n"
+    let _ = try {
+        let fd = std.sys.Fs.open(path, .Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, std.bytes.of_str(text).view_of())?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// Reads the one measure line of a stage, if it wrote one.
+pub fn stage_read(path: str) -> Option<Step> needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return .None }
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    for line in text.split("\n") {
+        if line == "" { continue }
+        let p = line.split("\t")
+        if p.len() < 5 { return .None }
+        let elapsed = u64_of(p[2].clone())
+        let peak = u64_of(p[3].clone())
+        let cpu = u64_of(p[4].clone())
+        return .Some(Step { label: p[1].clone(), elapsed_ns: elapsed, peak_bytes: peak, cpu_ns: cpu })
+    }
+    .None
+}
+
+priv fn u64_of(s: str) -> u64 {
+    try { std.text.parse_u64(s)? } catch {
+        std.Malformed { .. } => 0,
+        std.Overflow { .. } => 0,
+    }
+}
+
+/// Total bytes of the files in the run list, as stat sees them.
+pub fn names_bytes(root: str, names: [str]) -> u64 needs { std.sys.Fs } {
+    let total: u64 = 0
+    for n in names {
+        let len = try { std.sys.Fs.stat("$root/$n")?.len } catch { std.sys.IoError { .. } => 0 }
+        total += len
+    }
+    total
+}
+
+/// Unsupported files by ending, straight from what `grafel.files.counted` counted; the rest under `other`.
+pub fn unsupported_rows(rows: Vec<grafel.files.NotRead>, other: u64) -> Vec<(str, u64)> {
+    let counts: Vec<(str, u64)> = []
+    for r in rows { counts.push((r.ending.clone(), r.files)) }
+    if other > 0 { counts.push(("other".clone(), other)) }
+    counts.sort_by { a, b => a.0.cmp(b.0) }
+    counts
+}
+
+priv fn quote(mut out: std.bytes.Bytes, s: str) {
+    std.json.push_str_with(mut out, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+}
+
+/// Seconds from nanoseconds with two places after the point.
+priv fn seconds_ns(ns: u64) -> str {
+    let h = (ns / 10000000) % 100
+    let tens = h / 10
+    let ones = h % 10
+    "${ns / 1000000000}.$tens$ones"
+}
+
+/// Milliseconds from nanoseconds, rounded.
+pub fn millis(ns: u64) -> u64 {
+    (ns + 500000) / 1000000
+}
+
+/// The local day `YYYY-MM-DD`, from the clock.
+pub fn today() -> str needs { std.sys.Clock } {
+    let t = std.sys.Clock.wall()
+    let d = try { std.time.local(t)? } catch { std.sys.IoError { .. } => std.time.at_offset(t, 0) }
+    let s = std.time.format_datetime_utc(d)
+    if s.len() >= 10 { s[0..10].clone() } else { s }
+}
+
+/// The local day `YYYY-MM-DD` from the database's clock, for questions (the MCP path holds no Clock).
+pub fn today_at(dir: str) -> str needs { grafel.db.DbFlat } {
+    try {
+        let db = grafel.db.Db.open_read("$dir/graph.db")?
+        defer grafel.db.Db.close_keep(move db)?
+        let s = db.prepare("select strftime('%Y-%m-%d', 'now', 'localtime')")?
+        defer s.finalize()?
+        if s.step()? { s.column_text(0)?.clone() } else { "" }
+    } catch {
+        grafel.db.DbError { .. } => "".clone(),
+    }
+}
+
+/// The mark of the program, from the index folder's `program` file.
+pub fn program_of(dir: str) -> str needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read(std.path.join(dir, "program"))? } catch {
+        std.sys.IoError { .. } => return short(grafel.check.VERSION),
+    }
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    let mark = text.trim().clone()
+    if mark == "" { short(grafel.check.VERSION) } else { short(mark) }
+}
+
+/// The platform of this machine: `macos-arm64`, `linux-x86_64` and the like.
+priv fn host_os() -> str needs { std.sys.Env } {
+    grafel.packs.platform()
+}
+
+priv fn leading_u64(s: str) -> u64 {
+    let n: u64 = 0
+    let started = false
+    for b in std.bytes.of_str(s) {
+        if b >= '0' && b <= '9' {
+            n = n * 10 + (b - '0').to_u64()
+            started = true
+        } else if started {
+            return n
+        } else if b != ' ' && b != '\t' {
+            return 0
+        }
+    }
+    n
+}
+
+/// Cores and memory in MB, from the host; zero where it cannot be read.
+priv fn host_hw() -> (u64, u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let os = host_os()
+    if os.starts_with("macos") {
+        let out = try {
+            let o = std.sys.Process.run_status(std.sys.Command { args: ["-n", "hw.ncpu", "hw.memsize"], ..std.sys.command("/usr/sbin/sysctl") })?
+            match o.status { .Code { code } => if code == 0 { o.stdout.clone() } else { "" }, _ => "" }
+        } catch { std.sys.IoError { .. } => "".clone() }
+        if out != "" {
+            let ls = out.split("\n")
+            if ls.len() >= 2 {
+                let cores = leading_u64(ls[0].clone())
+                let bytes = leading_u64(ls[1].clone())
+                return (cores, bytes / 1048576)
+            }
+        }
+        return (0, 0)
+    }
+    if os.starts_with("linux") {
+        let cores: u64 = 0
+        try {
+            let raw = std.sys.Fs.read("/proc/cpuinfo")?
+            let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+            for l in text.split("\n") { if l.starts_with("processor") { cores += 1 } }
+        } catch { std.sys.IoError { .. } => {} }
+        let mem_mb: u64 = 0
+        try {
+            let raw = std.sys.Fs.read("/proc/meminfo")?
+            let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+            for l in text.split("\n") {
+                if l.starts_with("MemTotal:") {
+                    let kb = leading_u64(l[9..l.len()].clone())
+                    mem_mb = kb / 1024
+                    break
+                }
+            }
+        } catch { std.sys.IoError { .. } => {} }
+        return (cores, mem_mb)
+    }
+    (0, 0)
+}
+
+/// The number of calls the resolution left out, from the fact table.
+priv fn unknown_calls(dir: str) -> u64 needs { std.sys.Fs, grafel.db.DbFlat } {
+    try {
+        let db = grafel.db_read.open(dir)?
+        defer grafel.db_read.close(move db)?
+        let s = db.prepare("select coalesce(sum(cast(value as integer)), 0) from fact where key = 'calls left out'")?
+        defer s.finalize()?
+        if s.step()? { s.column_i64(0).to_u64() } else { 0 }
+    } catch {
+        grafel.db.DbError { .. } => 0,
+        std.sys.IoError { .. } => 0,
+    }
+}
+
+/// Syntax errors and left-out source files, from the log of the run.
+priv fn log_counts(dir: str) -> (u64, u64, u64) needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read(std.path.join(dir, "index.log"))? } catch { std.sys.IoError { .. } => return (0, 0, 0) }
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    let syntax: u64 = 0
+    let left: u64 = 0
+    for l in text.split("\n") {
+        if l.starts_with("grafel: left out ") { left += 1 }
+        if l.contains("with errors ") {
+            let ps = l.split("with errors ")
+            if ps.len() > 1 { syntax += leading_u64(ps[1].clone()) }
+        }
+    }
+    (syntax, left, 0)
+}
+
+/// Appends one line to `dir/metrics.jsonl`, trimming when it holds more than 600 lines.
+pub fn append(dir: str, line: str) needs { std.sys.Fs } {
+    let path = std.path.join(dir, "metrics.jsonl")
+    let ok = try { append_one(path.clone(), line)?; true } catch { std.sys.IoError { .. } => false }
+    if ok {
+        let size = try { std.sys.Fs.stat(path.clone())?.len } catch { std.sys.IoError { .. } => 0 }
+        if size > 409600 { trim(path) }
+    }
+}
+
+priv fn append_one(path: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let locked = try { std.sys.Fs.lock(fd, .Exclusive)?; true } catch { std.sys.IoError { .. } => false }
+    std.sys.Fs.write_all(fd, std.bytes.of_str("$line\n").view_of())?
+    if locked { let _ = try { std.sys.Fs.lock(fd, .Unlock)?; true } catch { std.sys.IoError { .. } => false } }
+}
+
+/// Keeps the last 500 lines when the file has more than 600. Under the file's lock, in place.
+priv fn trim(path: str) needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(path, .ReadWrite)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let locked = try { std.sys.Fs.lock(fd, .Exclusive)?; true } catch { std.sys.IoError { .. } => false }
+        let size = std.sys.Fs.size(fd)?
+        let into = std.bytes.Bytes.new()
+        let _ = std.sys.Fs.read_at(fd, 0, size, mut into)?
+        let raw = std.text.from_utf8_slice(into.view_of()) ?? ""
+        let lines: Vec<str> = []
+        for l in raw.split("\n") { if l != "" { lines.push(l.clone()) } }
+        if lines.len() > 600 {
+            let start = lines.len() - 500
+            let b = std.bytes.Bytes.new()
+            for i in start..lines.len() {
+                b.push_str(lines[i].clone())
+                b.push_byte('\n')
+            }
+            std.sys.Fs.truncate(fd, 0)?
+            let _ = std.sys.Fs.write_at(fd, 0, b.view_of())?
+        }
+        if locked { let _ = try { std.sys.Fs.lock(fd, .Unlock)?; true } catch { std.sys.IoError { .. } => false } }
+    } catch {
+        std.sys.IoError { .. } => {},
+    }
+}
+
+/// Writes the one index line. A failure to write is quiet and never fails the run.
+pub fn write_index(m: IndexLine) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.db.DbFlat } {
+    let whole = if std.perf.now_ns() > m.started_ns { std.perf.now_ns() - m.started_ns } else { 0 }
+    if m.refresh { refresh_write(m.dir.clone(), millis(whole)) }
+    let line = try { build_index(m)? } catch { std.sys.IoError { .. } => return }
+    append(m.dir, line)
+}
+
+priv fn build_index(m: IndexLine) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.db.DbFlat } fails { std.sys.IoError } {
+    let (cores, memory_mb) = host_hw()
+    let whole = if std.perf.now_ns() > m.started_ns { std.perf.now_ns() - m.started_ns } else { 0 }
+    let cores_used = if whole == 0 || m.cpu_ns == 0 { 0 } else { (m.cpu_ns + whole / 2) / whole }
+    let (syntax_errors, left_out, _) = log_counts(m.dir.clone())
+    let calls = unknown_calls(m.dir.clone())
+    let index_bytes = m.index_bytes
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"v\":1,\"kind\":\"index\",\"day\":")
+    quote(mut out, today())
+    out.push_str(",\"program\":")
+    quote(mut out, short(m.program.clone()))
+    out.push_str(",\"os\":")
+    quote(mut out, host_os())
+    out.push_str(",\"cores\":$cores,\"memory_mb\":$memory_mb,\"cores_used\":$cores_used,\"reason\":")
+    quote(mut out, m.reason.clone())
+    out.push_str(",\"files\":${m.files},\"bytes\":${m.bytes},\"changed\":${m.changed},\"languages\":{")
+    for i in 0..m.languages.len() {
+        if i > 0 { out.push_byte(',') }
+        quote(mut out, m.languages[i].0.clone())
+        out.push_str(":${m.languages[i].1}")
+    }
+    out.push_str("},\"unsupported\":{")
+    for i in 0..m.unsupported.len() {
+        if i > 0 { out.push_byte(',') }
+        quote(mut out, m.unsupported[i].0.clone())
+        out.push_str(":${m.unsupported[i].1}")
+    }
+    out.push_str("},\"nodes\":${m.nodes},\"links\":${m.links},\"unknown_calls\":$calls,\"syntax_errors\":$syntax_errors,\"left_out\":$left_out")
+    out.push_str(",\"seconds\":${seconds_ns(whole)}")
+    let peak_mb: u64 = 0
+    let peak_step = ""
+    for s in m.steps.clone() {
+        let mb = s.peak_bytes / 1048576
+        if mb > peak_mb || (peak_mb == 0 && s.peak_bytes > 0) {
+            peak_mb = mb
+            peak_step = s.label.clone()
+        }
+    }
+    out.push_str(",\"peak_mb\":$peak_mb,\"peak_step\":")
+    quote(mut out, peak_step.clone())
+    out.push_str(",\"steps\":{")
+    for i in 0..m.steps.len() {
+        if i > 0 { out.push_byte(',') }
+        let s = m.steps[i].clone()
+        quote(mut out, s.label.clone())
+        out.push_str(":[${seconds_ns(s.elapsed_ns)},${s.peak_bytes / 1048576}]")
+    }
+    out.push_str("},\"index_mb\":${index_bytes / 1048576},\"exit\":${m.exit_code},\"error\":")
+    quote(mut out, m.error.clone())
+    out.push_byte('}')
+    out.into_str_lossy()
+}
+
+/// Writes the one question line, to the index folder `dir`, on `day`.
+pub fn question(dir: str, day: str, question: str, ms: u64, refresh_ms: u64, answer_bytes: u64, found: bool)
+    needs { std.sys.Env, std.sys.Fs } {
+    if !enabled() { return }
+    let program = program_of(dir.clone())
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"v\":1,\"kind\":\"question\",\"day\":")
+    quote(mut out, day)
+    out.push_str(",\"program\":")
+    quote(mut out, program)
+    out.push_str(",\"question\":")
+    quote(mut out, question)
+    out.push_str(",\"ms\":$ms,\"refresh_ms\":$refresh_ms,\"answer_bytes\":$answer_bytes,\"found\":")
+    out.push_str(if found { "true" } else { "false" })
+    out.push_byte('}')
+    append(dir, out.into_str_lossy())
+}

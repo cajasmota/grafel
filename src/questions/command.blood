@@ -103,16 +103,19 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
         }
     }
     let fresh = grafel.places.Fresh { ready: true, first: false, running: false, note: "" }
+    let refresh_ns: u64 = 0
     if live {
         let has = std.sys.Fs.exists("$dir/graph.db")?
         if !has && as_is { fail grafel.NotIndexed { root } }
         if !as_is {
+            let t_refresh = std.perf.now_ns()
             fresh = try { grafel.places.refresh(root.clone(), dir.clone(), has)? } catch {
                 std.sys.IoError { path, kind } => {
                     let why = if path == "" { "$kind" } else { "$path: $kind" }
                     grafel.places.Fresh { ready: false, first: !has, running: false, note: "refresh failed: $why" }
                 }
             }
+            refresh_ns = std.perf.now_ns() - t_refresh
             if !fresh.ready && fresh.first {
                 if fresh.running { fail grafel.FirstIndex { text: fresh.note } }
                 fail grafel.Unanswered { text: fresh.note }
@@ -121,7 +124,13 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
     } else if !std.sys.Fs.exists("$dir/graph.db")? {
         fail grafel.NotIndexed { root }
     }
-    let t = ask(dir, q.name.clone(), given)
+    let t_ask = std.perf.now_ns()
+    let t = ask_quiet(dir.clone(), q.name.clone(), given)
+    let ask_ns = std.perf.now_ns() - t_ask
+    grafel.metrics.refresh_clear(dir.clone())
+    if std.sys.Fs.exists("$dir/graph.db")? {
+        grafel.metrics.question(dir.clone(), grafel.metrics.today_at(dir.clone()), q.name.clone(), grafel.metrics.millis(ask_ns), refresh_ns / 1000000, t.text.len(), !t.bad && t.text.len() > 0)
+    }
     let suffix = if fresh.note == "" { "" } else { fresh.note.clone() }
     if t.bad {
         let text = if suffix == "" { t.text } else if t.text == "" { suffix } else { "${t.text}\n$suffix" }

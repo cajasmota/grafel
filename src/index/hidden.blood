@@ -104,17 +104,28 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
     } else {
         fail Usage { why: "unknown command $what\n${usage()}" }
     }
-    if o.times {
+    if o.times || o.measure != "" {
         if !ran {
             // What the decision cost: the stage's time up to here, which is its check and its process.
-            let secs = hundredths((std.perf.now_ns() - t0) / 10000000)
-            std.sys.Stdio.write_out("time $label: kept, nothing it read has changed ($secs s)\n")?
+            let elapsed = std.perf.now_ns() - t0
+            if o.times {
+                let secs = hundredths(elapsed / 10000000)
+                std.sys.Stdio.write_out("time $label: kept, nothing it read has changed ($secs s)\n")?
+            }
+            if o.measure != "" {
+                let (cpu, peak) = usage_now()
+                grafel.metrics.stage_write(o.measure.clone(), label.clone(), elapsed, peak, cpu - cpu0, false)
+            }
         } else {
             let (cpu, peak) = usage_now()
-            let secs = hundredths((std.perf.now_ns() - t0) / 10000000)
+            let elapsed = std.perf.now_ns() - t0
+            let secs = hundredths(elapsed / 10000000)
             let used = hundredths((cpu - cpu0) / 10000000)
             let mb = peak / 1048576
-            std.sys.Stdio.write_out("time $label: $secs s, cpu $used s, peak rss $mb MB\n")?
+            if o.times { std.sys.Stdio.write_out("time $label: $secs s, cpu $used s, peak rss $mb MB\n")? }
+            if o.measure != "" {
+                grafel.metrics.stage_write(o.measure.clone(), label.clone(), elapsed, peak, cpu - cpu0, true)
+            }
         }
     }
 }

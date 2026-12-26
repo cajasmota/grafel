@@ -657,6 +657,23 @@ priv fn index_for(dir: str) -> (str, bool) needs { std.sys.Env, std.sys.Fs } fai
 /// failure of SQLite or a file is a bad Text whose message is the one the command line gave for it.
 pub fn ask(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
     needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+    let t0 = std.perf.now_ns()
+    let r = ask_quiet(dir.clone(), question.clone(), given)
+    let ms = grafel.metrics.millis(std.perf.now_ns() - t0)
+    let at = try {
+        let (d, ok) = index_for(dir.clone())?
+        if ok { d } else { "" }
+    } catch { std.sys.IoError { .. } => "" }
+    if at != "" {
+        let refresh = grafel.metrics.refresh_take(at.clone())
+        grafel.metrics.question(at.clone(), grafel.metrics.today_at(at.clone()), question, ms, refresh, r.text.len(), !r.bad && r.text.len() > 0)
+    }
+    r
+}
+
+/// `ask` without the metrics line: the command line writes it with its refresh time.
+pub fn ask_quiet(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
+    needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     try {
         let (at, ok) = index_for(dir)?
         if !ok { return grafel.answers.Text { text: "no index for $at yet: run grafel index", bad: true } }

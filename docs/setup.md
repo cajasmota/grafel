@@ -45,6 +45,10 @@ Cursor (`~/.cursor/mcp.json`):
 {"mcpServers":{"grafel":{"command":"grafel","args":["serve"]}}}
 ```
 
+## Local measures
+
+Each index run and each question (command or MCP) adds one JSON line to `metrics.jsonl` in the index folder (`~/.grafel/repos/...` by default, or under `GRAFEL_HOME`). It records timings, memory, counts and unsupported file endings, and never code names or paths. Set `GRAFEL_METRICS=0` to leave the log unwritten. The file keeps its last 500 lines.
+
 ## For AGENTS.md
 
 Ask grafel instead of grep when the question is about relationships between code: who calls a

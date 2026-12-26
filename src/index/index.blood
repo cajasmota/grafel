@@ -128,10 +128,28 @@ priv fn db_paths(dir: str, langs: [str]) -> Vec<str> {
     paths
 }
 
+/// What the run's graph holds, as numbers, and the size of graph.db.
+pub struct RunGraph { pub nodes: u64, pub links: u64, pub index_bytes: u64 }
+
+priv fn db_count(db: grafel.db.Db, sql: str) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
+}
+
+pub fn run_graph(dir: str) -> RunGraph needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let nodes = db_count(db, "select count(*) from node")?
+    let links = db_count(db, "select count(*) from link")?
+    let size = try { std.sys.Fs.stat(std.path.join(dir, "graph.db"))?.len } catch { std.sys.IoError { .. } => 0 }
+    RunGraph { nodes, links, index_bytes: size }
+}
+
 /// The graph.db of all the languages under `dir`: the languages go in before CDK
 /// (stage-db-base), cross after the calls (stage-db-cross). Cross runs unless nothing changed. When the lean
 /// facts are unchanged and graph.db is not, only the database steps run. A graph.db that is current runs nothing.
-priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut t: Spent) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut t: Spent) -> RunGraph needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
     fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError,
         grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy, StageFailed } {
@@ -154,14 +172,14 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
         // renewed, on a copy of graph.db. Their rows are compared with the content hashes of syntax.index.
         if !grafel.search.search_stale(dir, std.sys.Env.var("GRAFEL_VECTORS") ?? "")? {
             log_text(dir.clone(), "graph: up to date\n")?
-            return
+            return run_graph(dir)?
         }
         put_list(o, list)?
         step(o, ["stage-db-search", root.clone(), dir.clone()].to_vec(), mut t)?
         step(o, ["stage-db-finish", dir.clone()].to_vec(), mut t)?
         let _ = grafel.facts.db_record(dir, made.view_of(), dbp)?
         log_text(dir.clone(), "graph: search tables renewed (a source changed that no fact shows)\n")?
-        return
+        return run_graph(dir)?
     }
     // graph.db is edited from the rows that differ when it can be; otherwise it is written whole, and the
     // reason is said on one line when a graph.db is there.
@@ -201,5 +219,7 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
     step(o, ["stage-db-search", root.clone(), dir.clone()].to_vec(), mut t)?
     step(o, ["stage-db-finish", dir.clone()].to_vec(), mut t)?
     let _ = grafel.facts.db_record(dir, made.view_of(), dbp)?
-    log_text(dir.clone(), "${grafel.db_read.counts(dir)?}\n")?
+    let counts_line = grafel.db_read.counts(dir.clone())?
+    log_text(dir.clone(), "$counts_line\n")?
+    run_graph(dir)?
 }
