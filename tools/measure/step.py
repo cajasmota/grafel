@@ -4,7 +4,7 @@ STEP is a part of a line of `grafel index --times`, for instance `resolve csharp
 The input is all examples, or those whose name has PATTERN, COPIES times (default 60), in one repository. Take so many copies
 that the step needs about a second. The program of the last commit is built beside
 yours, both index the same files from nothing five times in turn, and the best time and the smallest peak count.
-Exit 0 when the time or the memory is at least 3% lower and neither is more than 3% higher; 1 when not."""
+Exit 0 when the time or the memory is at least 10% lower and neither is more than 5% higher (other work on the machine moves it by some percent); 1 when not."""
 import os, re, shutil, subprocess, sys, tempfile
 T = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -35,8 +35,8 @@ def main(a):
                 o = best.get(who, (1e9, 10**9)); best[who] = (min(o[0], s), min(o[1], m))
         (s0, m0), (s1, m1) = best["before"], best["after"]
         print(f"{step}: before {s0:.2f} s {m0} MB, after {s1:.2f} s {m1} MB")
-        better = s1 <= s0 * .97 or m1 <= m0 * .97 and m0 > 0
-        sys.exit(0 if better and s1 <= s0 * 1.03 and m1 <= m0 * 1.03 else 1)
+        better = s1 <= s0 * .9 or m1 <= m0 * .9 and m0 > 0
+        sys.exit(0 if better and s1 <= s0 * 1.05 and m1 <= m0 * 1.05 else 1)
 
 
 if __name__ == "__main__":

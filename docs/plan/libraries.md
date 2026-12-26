@@ -1,6 +1,6 @@
 # What can become a library (`bloody-*`)
 
-Looked at again at the end of every epic and milestone (docs/plan/backlog.md). Private repositories for now; publishing is the owner's decision.
+Looked at again at the end of every epic and milestone (docs/plan/backlog.md). Each gets a public repository of the owner's personal account, with the MIT licence as grafel has it (owner, 2026-12-26). Before the first push: the private check on every file, no history of grafel, a README whose example was run from a fresh clone. No release and no version tag without the owner's word.
 
 A part qualifies when it knows nothing about grafel, solves a whole task that somebody would look for a library for, and its own tests can leave our complete check. A helper does not qualify, however independent it is: it stays in src/core. Lines and dependencies: 2026-12-26, commit 108a44c38.
 

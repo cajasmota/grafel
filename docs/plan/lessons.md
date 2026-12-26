@@ -16,6 +16,8 @@ Read this first; every line comes from a mistake below or in the work before.
 ## Entries
 | Date | Seen | Why | What follows |
 |---|---|---|---|
+| 2026-12-26 | The proof of an optimization passed without a change (T154) | 3% is less than what other agents on the same machine move | a gain counts from 10%; the coordinator confirms it on the big repository |
+| 2026-12-26 | Two reviewers of the same change found different faults (T323) | one tried forms of names, the other Java annotations | for risky changes two reviews; the brief names what to try |
 | 2026-12-26 | T151: linking C# about 4 times as fast (400 copies of the examples: 3.96 to 1.07 s) | whole lists of fields, types and imports were copied for every look into them | in Blood look first for `.clone()` of a list inside of a loop |
 | 2026-12-26 | A script merged nothing and said that all was well (T144) | `git apply` drops the whole change when one file is missing | a script checks that something arrived |
 | 2026-12-26 | T133 would have deleted everything in the index folder when the program changed | "remove all except five names" | code that removes names what is OURS, never what is to be spared |
