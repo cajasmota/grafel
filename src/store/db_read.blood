@@ -103,7 +103,7 @@ priv fn node_ent(db: grafel.db.Db, mut m: Memo, id: i64) -> Ent needs { grafel.d
     let r = row_of(db, mut m, id)?
     let name = if r.kind == 2 { node_path(db, mut m, id, r.clone())? } else if r.kind == 3 || r.kind == 4 { shown(db, mut m, id)? } else { r.name.clone() }
     let file = node_path(db, mut m, id, r.clone())?
-    Ent { field: false, id, kind: grafel.lean.kind_word(r.kind), name, file, line: r.line, ord: r.ord }
+    Ent { field: false, id, kind: kind_name(r.kind), name, file, line: r.line, ord: r.ord }
 }
 
 /// The entity of a field: its shown name is its owner's, a dot, and its own name (the owner is a type).
@@ -122,7 +122,7 @@ priv fn field_ent(db: grafel.db.Db, mut m: Memo, fid: i64) -> Ent needs { grafel
     let o = row_of(db, mut m, owner)?
     let name = if o.kind == 3 { "${shown(db, mut m, owner)?}.${own}" } else { own }
     let file = if o.kind >= 2 { node_path(db, mut m, owner, o)? } else { "" }
-    Ent { field: true, id: fid, kind: "SCOPE.Schema", name, file, line, ord: line }
+    Ent { field: true, id: fid, kind: "field", name, file, line, ord: line }
 }
 
 /// The nodes with this own name (kinds from 2 up: files, types, functions, the others).
@@ -216,13 +216,13 @@ pub fn callers(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat }
     sorted(out)
 }
 
-/// The word a library's users show for their kind, as the graph dump names a node's kind.
-priv fn user_kind(kind: u8) -> str {
+/// The word a node's kind is shown by, in plain words; "" for an unknown kind.
+pub fn kind_name(kind: u8) -> str {
     match kind {
-        0 => "", 1 => "folder", 2 => "file", 3 => "type", 4 => "function",
+        1 => "folder", 2 => "file", 3 => "type", 4 => "function",
         6 => "route", 7 => "endpoint", 8 => "topic", 9 => "table",
         10 => "job", 11 => "machine", 12 => "schedule", 13 => "gateway",
-        _ => grafel.lean.kind_word(kind),
+        _ => "",
     }
 }
 
@@ -231,7 +231,7 @@ priv fn user_ent(db: grafel.db.Db, mut m: Memo, id: i64, line: u32) -> Ent needs
     let r = row_of(db, mut m, id)?
     let name = if r.kind == 2 { node_path(db, mut m, id, r.clone())? } else if r.kind == 3 || r.kind == 4 { shown(db, mut m, id)? } else { r.name.clone() }
     let file = node_path(db, mut m, id, r.clone())?
-    Ent { field: false, id, kind: user_kind(r.kind), name, file, line, ord: r.ord }
+    Ent { field: false, id, kind: kind_name(r.kind), name, file, line, ord: r.ord }
 }
 
 /// Whether an outside name is a library called `want`: `ext:want`, or `ext:want.` or `ext:want/` followed by anything.

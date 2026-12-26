@@ -712,7 +712,7 @@ pub fn DbSearcher.ask(s: DbSearcher, mode: Mode, query: str) -> Vec<u32> needs {
 }
 
 /// The best ten answers as `grafel search` prints them: "name  kind  file:line", read from graph.db alone. The
-/// names are those the search words are made from (`shown_name`), the kinds those of the lean graph (`kind_word`).
+/// names are those the search words are made from (`shown_name`), the kinds in plain words (`kind_name`).
 pub fn DbSearcher.show(s: DbSearcher, mode: Mode, query: str) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let found = DbSearcher.ids(s, mode, query)?
     let out: Vec<str> = []
@@ -724,7 +724,7 @@ pub fn DbSearcher.show(s: DbSearcher, mode: Mode, query: str) -> Vec<str> needs 
         if q.step()? {
             let name = shown_from(s.db, q.column_i64(1), q.column_i64(2), q.column_text(0)?)?
             let path = if q.column_is_null(4) { "" } else { q.column_text(4)? }
-            out.push("$name  ${grafel.lean.kind_word(q.column_i64(1).to_u8())}  $path:${q.column_i64(3)}")
+            out.push("$name  ${grafel.db_read.kind_name(q.column_i64(1).to_u8())}  $path:${q.column_i64(3)}")
         }
         q.reset()?
     }

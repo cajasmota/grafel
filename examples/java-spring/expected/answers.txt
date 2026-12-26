@@ -1,0 +1,14 @@
+$ find UserService.create
+1 entity named UserService.create
+UserService.create  function  com/example/demo/service/UserService.java:26
+$ callers User.setName
+1 callers of User.setName
+UserService.create  function  com/example/demo/service/UserService.java:26
+$ callees UserController.createUser
+3 callees of UserController.createUser
+User.getEmail  function  com/example/demo/model/User.java:16
+User.getName  function  com/example/demo/model/User.java:17
+UserService.create  function  com/example/demo/service/UserService.java:26
+$ find User
+1 entity named User
+User  type  com/example/demo/model/User.java:7
