@@ -1,0 +1,254 @@
+/// A file's tree from the `Z` row of its frame in syntax.facts: flat nodes and kids, with numbers for names.
+/// The plain view is what the evaluator reads; `x` is the syntax kind of a prefix (or a function's place in the
+/// model, negated), and a kid that is "no receiver" is `NO_KID`.
+namespace grafel.values
+
+pub const KIND_FILE: u8 = 1
+pub const KIND_IMPORT: u8 = 2
+pub const KIND_CLASS: u8 = 3
+pub const KIND_FIELD: u8 = 4
+pub const KIND_FUNCTION: u8 = 5
+pub const KIND_PARAM: u8 = 6
+pub const KIND_VAR: u8 = 7
+pub const KIND_ASSIGN: u8 = 8
+pub const KIND_CALL: u8 = 9
+pub const KIND_KW: u8 = 10
+pub const KIND_NEW: u8 = 11
+pub const KIND_OBJECT: u8 = 12
+pub const KIND_PAIR: u8 = 13
+pub const KIND_TEXT: u8 = 14
+pub const KIND_NAME: u8 = 15
+pub const KIND_MEMBER: u8 = 16
+pub const KIND_INDEX: u8 = 17
+pub const KIND_CONCAT: u8 = 18
+pub const KIND_EITHER: u8 = 19
+pub const KIND_LIST: u8 = 20
+pub const KIND_RETURN: u8 = 21
+pub const KIND_ANNOT: u8 = 22
+pub const KIND_OTHER: u8 = 23
+pub const KIND_SPREAD: u8 = 24
+
+/// A kid that stands for "no receiver" (a bare call), and one value that is not there.
+pub const NO_KID: u32 = 4294967295
+
+/// A node of a file's tree. `name` and `aux` are numbers of texts in `Tree.names`; `first` and `n` are its place
+/// in `Tree.kids`. Nodes are in preorder.
+@derive(Copy)
+pub struct TreeNode {
+    pub k: u8,
+    pub name: u32,
+    pub aux: u32,
+    pub line: u32,
+    pub first: u32,
+    pub n: u32,
+    pub x: i32,
+}
+
+pub struct Tree {
+    pub nodes: Vec<TreeNode>,
+    pub kids: Vec<u32>,
+    pub names: Vec<str>,
+}
+
+/// Where a file's `Z` row is in the mapped syntax.facts of its language.
+@derive(Copy)
+pub struct RowPlace {
+    pub map: u32,
+    pub names: u64,
+    pub names_len: u64,
+    pub at: u64,
+    pub len: u64,
+}
+
+pub fn empty_tree() -> Tree {
+    Tree {
+        nodes: [TreeNode { k: KIND_FILE, name: 0, aux: 0, line: 1, first: 0, n: 0, x: 0 }],
+        kids: [],
+        names: [""],
+    }
+}
+
+pub fn tree_name(t: Tree, n: u32) -> str {
+    if n == NO_KID { return "" }
+    let nd = t.nodes[n.to_u64()]
+    t.names[nd.name.to_u64()].clone()
+}
+
+pub fn tree_aux(t: Tree, n: u32) -> str {
+    if n == NO_KID { return "" }
+    let nd = t.nodes[n.to_u64()]
+    t.names[nd.aux.to_u64()].clone()
+}
+
+pub fn tree_kind(t: Tree, n: u32) -> u8 {
+    if n == NO_KID { return KIND_OTHER }
+    t.nodes[n.to_u64()].k
+}
+
+pub fn tree_kids(t: Tree, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if n == NO_KID { return out }
+    let nd = t.nodes[n.to_u64()]
+    let first = nd.first.to_u64()
+    for i in first..first + nd.n.to_u64() {
+        out.push(t.kids[i])
+    }
+    out
+}
+
+/// Gives a node a name that was not in the row's names (a function named by the variable of a call).
+pub fn tree_set_name(mut t: Tree, n: u32, s: str) {
+    let id = t.names.len().to_u32()
+    t.names.push(s.clone())
+    t.nodes[n.to_u64()].name = id
+}
+
+fn tree_number(b: [u8], mut at: u64) -> u64 fails { grafel.wire.Corrupt } {
+    if at < b.len() && b[at] < 128 {
+        let x = b[at].to_u64()
+        at += 1
+        return x
+    }
+    grafel.wire.get_uvarint(b, mut at)?
+}
+
+@inline
+fn tree_moved(line: u32, d: u64, at: u64) -> u32 fails { grafel.wire.Corrupt } {
+    if d % 2 == 0 { return line + (d / 2).to_u32() }
+    let back = ((d + 1) / 2).to_u32()
+    if back > line { fail grafel.wire.Corrupt { at } }
+    line - back
+}
+
+fn tree_kind_of(k: u8) -> u8 {
+    if k >= 1 && k <= 23 { k } else { KIND_OTHER }
+}
+
+/// Reads the names of a `Z` row.
+fn row_names(a: [u8]) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let names: Vec<str> = [""]
+    let i: u64 = 0
+    let n = grafel.wire.get_uvarint(a, mut i)?
+    for _ in 0..n {
+        let len = grafel.wire.get_uvarint(a, mut i)?
+        if i + len > a.len() { fail grafel.wire.Corrupt { at: i } }
+        names.push(std.text.from_utf8_lossy(a[i..i + len]))
+        i += len
+    }
+    names
+}
+
+/// Decodes the `a` (names) and `b` (nodes) columns of a file's `Z` row.
+pub fn decode_tree(a: [u8], b: [u8]) -> Tree fails { grafel.wire.Corrupt } {
+    let tree = Tree { nodes: [], kids: [], names: row_names(a)? }
+    let at: u64 = 0
+    let line: u32 = 0
+    let out: Vec<u32> = []
+    decode_node(b, mut at, mut tree, mut line, false, mut out, 0)?
+    if tree.nodes.len() == 0 { return empty_tree() }
+    tree
+}
+
+fn skip_node(b: [u8], mut at: u64, mut line: u32, depth: u32) fails { grafel.wire.Corrupt } {
+    if at >= b.len() || depth > 4000 { fail grafel.wire.Corrupt { at } }
+    let h = b[at]
+    at += 1
+    if h == 0 { return }
+    if h == 31 {
+        if at >= b.len() { fail grafel.wire.Corrupt { at } }
+        let m = b[at]
+        at += 1
+        if m & 4 != 0 { at += 1 }
+        if m & 8 != 0 { let _ = tree_number(b, mut at)? }
+        if m & 16 != 0 { at += 1 }
+        if m & 32 != 0 { let _ = tree_number(b, mut at)? }
+        if at >= b.len() { fail grafel.wire.Corrupt { at } }
+        h = b[at]
+        at += 1
+    }
+    if h == 0 { return }
+    if h & 32 != 0 { let _ = tree_number(b, mut at)? }
+    if h & 64 != 0 { let _ = tree_number(b, mut at)? }
+    line = tree_moved(line, tree_number(b, mut at)?, at)?
+    let n: u64 = if h & 128 != 0 { tree_number(b, mut at)? } else { 0 }
+    for _ in 0..n { skip_node(b, mut at, mut line, depth + 1)? }
+}
+
+fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, mut out: Vec<u32>, depth: u32) -> u32
+    fails { grafel.wire.Corrupt } {
+    if at >= b.len() || depth > 4000 { fail grafel.wire.Corrupt { at } }
+    let h = b[at]
+    at += 1
+    if h == 0 { return NO_KID }
+    let mode: u8 = 0
+    let x: i32 = 0
+    if h == 31 {
+        if at >= b.len() { fail grafel.wire.Corrupt { at } }
+        let m = b[at]
+        at += 1
+        mode = m & 3
+        if m & 4 != 0 {
+            if at >= b.len() { fail grafel.wire.Corrupt { at } }
+            x = b[at].to_i32()
+            at += 1
+        }
+        if m & 8 != 0 { let _ = tree_number(b, mut at)? }
+        if m & 16 != 0 {
+            if at >= b.len() { fail grafel.wire.Corrupt { at } }
+            at += 1
+        }
+        if m & 32 != 0 { let _ = tree_number(b, mut at)? }
+        if at >= b.len() { fail grafel.wire.Corrupt { at } }
+        h = b[at]
+        at += 1
+    }
+    if h == 0 { return NO_KID }
+    let name: u32 = 0
+    let aux: u32 = 0
+    if h & 32 != 0 {
+        let j = tree_number(b, mut at)?
+        if j >= tree.names.len() { fail grafel.wire.Corrupt { at } }
+        name = j.to_u32()
+    }
+    if h & 64 != 0 {
+        let j = tree_number(b, mut at)?
+        if j >= tree.names.len() { fail grafel.wire.Corrupt { at } }
+        aux = j.to_u32()
+    }
+    line = tree_moved(line, tree_number(b, mut at)?, at)?
+    let n: u64 = if h & 128 != 0 { tree_number(b, mut at)? } else { 0 }
+    if mode == 1 && !keep {
+        for _ in 0..n { skip_node(b, mut at, mut line, depth + 1)? }
+        return NO_KID
+    }
+    let inside_keep = keep || x == 47
+    if mode == 2 {
+        for _ in 0..n {
+            if at >= b.len() { fail grafel.wire.Corrupt { at } }
+            let zero = b[at] == 0
+            decode_node(b, mut at, mut tree, mut line, inside_keep, mut out, depth + 1)?
+            if zero { out.push(NO_KID) }
+        }
+        return NO_KID
+    }
+    let me = tree.nodes.len().to_u32()
+    let k0 = tree_kind_of(h & 31)
+    tree.nodes.push(TreeNode { k: k0, name: name, aux: aux, line: line, first: 0, n: 0, x: x })
+    out.push(me)
+    if n > 0 {
+        let kids: Vec<u32> = []
+        for _ in 0..n {
+            if at >= b.len() { fail grafel.wire.Corrupt { at } }
+            let zero = b[at] == 0
+            decode_node(b, mut at, mut tree, mut line, inside_keep, mut kids, depth + 1)?
+            if zero { kids.push(NO_KID) }
+        }
+        tree.nodes[me.to_u64()].first = tree.kids.len().to_u32()
+        tree.nodes[me.to_u64()].n = kids.len().to_u32()
+        for c in kids { tree.kids.push(c) }
+    }
+    if x == 47 || (k0 == KIND_OTHER && tree.names[aux.to_u64()] == "spread") {
+        tree.nodes[me.to_u64()].k = KIND_SPREAD
+    }
+    me
+}

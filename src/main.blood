@@ -490,6 +490,11 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "group-from" => group_cmd(a)?,
         // grafel serve <dir>                    the MCP server on stdin and stdout
         "serve" => serve_cmd(a)?,
+        // grafel values-model <dir>   a file's tree as functions, classes and names (not in the usage)
+        "values-model" => {
+            if a.len() != 2 { fail Usage { why: usage() } }
+            grafel.values.print_models(a[1])?
+        }
         // grafel bench <dir> <count> <seed>     timings and memory on stdout
         // grafel db-probe <what> ...             grafel.db run by hand, for bench/db-check.py (not in the usage)
         _ => fail Usage { why: "unknown command ${a[0]}\n${usage()}" },
