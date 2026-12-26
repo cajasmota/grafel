@@ -190,11 +190,16 @@ fn docs_plan(root: str, dir: str, classes: Map<str, DocClass>) -> DocsPlan
     for p in docs_lean_files(dir)? { docs_add_name(mut record, p) }
     docs_add_name(mut record, "rules/documents/cloudformation.json")
     let uniq: Vec<str> = []
-    for p in record { docs_add_name(mut uniq, p) }
+    let seen: Set<str> = Set.new()
+    for p in record {
+        if p == "" || seen.contains(p.clone()) { continue }
+        let _ = seen.insert(p.clone())
+        uniq.push(p.clone())
+    }
     uniq.sort_by { a, b => a.cmp(b) }
-    let unit = "docs"
-    for p in uniq.clone() { unit = "$unit\n$p" }
-    DocsPlan { rels, lq: lqrels, names: uniq, head: grafel.facts.unit_head(unit) }
+    let parts: Vec<str> = ["docs"]
+    for p in uniq { parts.push(p.clone()) }
+    DocsPlan { rels, lq: lqrels, names: uniq, head: grafel.facts.unit_head(std.text.join(parts, "\n")) }
 }
 
 fn docs_outs(out: str) -> Vec<str> {
@@ -386,10 +391,14 @@ fn docs_entity_id(kind: str, name: str, file: str, qname: str) -> [u8; 16] {
 
 fn docs_add_id(mut m: Map<str, Vec<[u8; 16]>>, key: str, id: [u8; 16]) {
     if key == "" { return }
-    let list: Vec<[u8; 16]> = match m.get_cloned(key.clone()) { .Some(v) => v, .None => [] }
-    for x in list.clone() { if docs_same(x, id) { return } }
-    list.push(id)
-    m.insert(key.clone(), list)
+    match m.get_cloned(key.clone()) {
+        .Some(list) => {
+            if list.len() >= 2 { return }
+            if list.len() == 1 && docs_same(list[0], id) { return }
+            m.push_entry(key.clone(), id)
+        }
+        .None => m.insert(key.clone(), [id]),
+    }
 }
 
 /// Functions of CDK (or CloudFormation) from the old-form entity files of the other units.
@@ -502,7 +511,7 @@ fn docs_read_lean(path: str, mut code: Map<str, Vec<[u8; 16]>>, mut seen: Map<st
         let path = docs_node_path(nodes, strs, b, fnode)
         if path == "" { continue }
         let rest = name[5..name.len()].clone()
-        let cut = docs_find_char(rest.clone(), ':')
+        let cut = docs_find_char(rest, ':')
         if cut == 0xFFFFFFFFFFFFFFFF { continue }
         let verb = rest[0..cut].clone()
         let addr = rest[cut + 1..rest.len()].clone()

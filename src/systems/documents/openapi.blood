@@ -45,10 +45,11 @@ fn oa_text(t: Tree, n: u32) -> str {
     text(t, n)
 }
 
-fn oa_lines(bytes: [u8]) -> Vec<str> {
-    let out: Vec<str> = []
-    let s = std.text.from_utf8_slice(bytes) ?? ""
-    for l in s.split("\n") { out.push(l.clone()) }
+fn oa_line_starts(s: str) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    for i in 0..s.len() {
+        if s.byte(i) == '\n' { out.push(i + 1) }
+    }
     out
 }
 
@@ -97,12 +98,14 @@ fn oa_has_key(line: str, word: str) -> bool {
 }
 
 /// The line of the key of an operation, near the line the tree gives its map.
-fn oa_verb_line(lines: [str], verb: str, near: u32) -> u32 {
-    if lines.len() == 0 { return near }
+fn oa_verb_line(s: str, starts: [u64], verb: str, near: u32) -> u32 {
+    if s.len() == 0 || starts.len() == 0 { return near }
     let mut_n: u64 = if near == 0 { 0 } else { (near - 1).to_u64() }
-    if mut_n >= lines.len() { mut_n = lines.len() - 1 }
+    if mut_n >= starts.len() { mut_n = starts.len() - 1 }
     while true {
-        if oa_has_key(lines[mut_n], verb) { return (mut_n + 1).to_u32() }
+        let a = starts[mut_n]
+        let b = if mut_n + 1 < starts.len() { starts[mut_n + 1] - 1 } else { s.len() }
+        if oa_has_key(s[a..b], verb) { return (mut_n + 1).to_u32() }
         if mut_n == 0 { break }
         mut_n -= 1
     }
@@ -339,7 +342,7 @@ fn oa_first_doc(t: Tree) -> u32 {
 
 pub fn oa_read(rel: str, bytes: [u8]) -> OaDoc {
     let out = OaDoc { endpoints: [], open: [] }
-    let t = try { read(rel.clone(), bytes.clone())? } catch {
+    let t = try { read(rel.clone(), bytes)? } catch {
         Bad { line, reason } => {
             out.open.push("${rel}:$line\t$reason")
             return out
@@ -350,7 +353,8 @@ pub fn oa_read(rel: str, bytes: [u8]) -> OaDoc {
     if get(t, root, "openapi") == NONE && get(t, root, "swagger") == NONE { return out }
     let paths = get(t, root, "paths")
     if paths == NONE || !oa_is_map(t, paths) { return out }
-    let lines = oa_lines(bytes)
+    let s = std.text.from_utf8_slice(bytes) ?? ""
+    let starts = oa_line_starts(s)
     let base = oa_base(t, root)
     // options, head and trace are left out: they answer browsers and tools, and no code stands behind them.
     let verbs = ["get", "put", "post", "delete", "patch"]
@@ -365,7 +369,7 @@ pub fn oa_read(rel: str, bytes: [u8]) -> OaDoc {
             let op = get(t, item, verb)
             if op == NONE || !oa_is_map(t, op) { continue }
             let near = t.line[op.to_u64()]
-            let line = oa_verb_line(lines, verb, near)
+            let line = oa_verb_line(s, starts, verb, near)
             let opid = oa_text(t, get(t, op, "operationId"))
             let uri = oa_uri_text(t, get(t, op, "x-amazon-apigateway-integration"))
             let v = oa_upper(verb)
