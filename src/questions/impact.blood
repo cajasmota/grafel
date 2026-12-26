@@ -1,0 +1,580 @@
+/// `grafel impact NAME`: everything that reaches a function, table, queue or type, backwards as an indented tree.
+namespace grafel.flows
+
+const IMPACT_DEPTH: u32 = 8
+const IMPACT_CALLERS_AT: u64 = 30
+const IMPACT_CALLERS_SHOW: u64 = 10
+const IMPACT_TESTS_SHOW: u64 = 5
+
+priv struct ImpactRow { kind: u8, form: u8, owner: i64, file: i64, line: u32, ord: u32, name: str, extra: str }
+
+priv struct ImpactEdge { kind: u8, dst: i64 }
+
+priv struct ImpactState {
+    rows: Map<i64, ImpactRow>,
+    paths: Map<i64, str>,
+    shown: Map<i64, str>,
+    sorts: Map<i64, str>,
+    qnames: Map<i64, str>,
+    ifaces: Map<i64, Vec<i64>>,
+    endpoints: Map<i64, bool>,
+    queues: Map<i64, bool>,
+    schedules: Map<i64, bool>,
+    files: Map<str, bool>,
+    tests: Map<i64, str>,
+    root: i64,
+}
+
+priv struct ImpactKid {
+    key: Vec<u8>,
+    id: i64,
+    prefix: str,
+    custom: str,
+    expand: i64,
+    seen_id: i64,
+}
+
+priv fn impact_state(root: i64) -> ImpactState {
+    ImpactState { rows: Map.new(), paths: Map.new(), shown: Map.new(), sorts: Map.new(), qnames: Map.new(),
+        ifaces: Map.new(), endpoints: Map.new(), queues: Map.new(), schedules: Map.new(), files: Map.new(),
+        tests: Map.new(), root }
+}
+
+priv fn impact_nz(s: grafel.db.Stmt, c: u32) -> i64 needs { grafel.db.DbFlat } {
+    if s.column_is_null(c) { 0 } else { s.column_i64(c) }
+}
+
+priv fn impact_row(db: grafel.db.Db, mut st: ImpactState, id: i64) -> ImpactRow
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if st.rows.get_cloned(id) is .Some(r) { return r }
+    let s = db.prepare("select kind, form, owner, file, line, ord, name, extra from node where id = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out = ImpactRow { kind: 0, form: 0, owner: 0, file: 0, line: 0, ord: 0, name: "", extra: "" }
+    if s.step()? {
+        out = ImpactRow { kind: s.column_i64(0).to_u8(), form: s.column_i64(1).to_u8(), owner: impact_nz(s, 2),
+            file: impact_nz(s, 3), line: s.column_i64(4).to_u32(), ord: s.column_i64(5).to_u32(),
+            name: s.column_text(6)?.clone(), extra: "" }
+        if !s.column_is_null(7) { out.extra = s.column_text(7)?.clone() }
+    }
+    let kept = out.clone()
+    st.rows.insert(id, out)
+    kept
+}
+
+priv fn impact_path(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if st.paths.get_cloned(id) is .Some(p) { return p }
+    let r = impact_row(db, mut st, id)?
+    let p = if r.owner > 0 {
+        let o = impact_row(db, mut st, r.owner)?
+        if o.kind == 0 { r.name.clone() } else {
+            let up = impact_path(db, mut st, r.owner)?
+            if up == "" { r.name.clone() } else { "$up/${r.name}" }
+        }
+    } else { r.name.clone() }
+    st.paths.insert(id, p.clone())
+    p
+}
+
+priv fn impact_shown(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if st.shown.get_cloned(id) is .Some(p) { return p }
+    let r = impact_row(db, mut st, id)?
+    let nm = if (r.kind == 3 || r.kind == 4) && r.owner > 0 {
+        let o = impact_row(db, mut st, r.owner)?
+        if o.kind == 3 { "${impact_shown(db, mut st, r.owner)?}.${r.name}" } else { r.name.clone() }
+    } else { r.name.clone() }
+    st.shown.insert(id, nm.clone())
+    nm
+}
+
+priv fn impact_node_path(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = impact_row(db, mut st, id)?
+    if r.kind == 2 { return impact_path(db, mut st, id)? }
+    if r.file > 0 { return impact_path(db, mut st, r.file)? }
+    ""
+}
+
+priv fn impact_base(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = impact_row(db, mut st, id)?
+    let name = if r.kind == 2 { impact_path(db, mut st, id)? } else { impact_shown(db, mut st, id)? }
+    let path = impact_node_path(db, mut st, id)?
+    if path == "" { name } else { "$name  $path:${r.line}" }
+}
+
+priv fn impact_place_key(db: grafel.db.Db, mut st: ImpactState, id: i64) -> Vec<u8>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = impact_row(db, mut st, id)?
+    let p = impact_node_path(db, mut st, id)?
+    let b = std.bytes.Bytes.new()
+    b.push_byte(if p == "" { 1 } else { 0 })
+    b.push_bytes(std.bytes.of_str(p))
+    b.push_byte(0)
+    b.push_u32_be(r.ord)
+    b.push_u32_be(r.kind.to_u32())
+    b.push_bytes(std.bytes.of_str(r.name.clone()))
+    b.push_byte(0)
+    b.push_u64_be(id.to_u64())
+    b.into_vec()
+}
+
+priv fn impact_out(db: grafel.db.Db, src: i64, kinds: str) -> Vec<ImpactEdge>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select kind, dst from link where src = ?1 and kind in ($kinds) order by line, seq, kind, dst")?
+    defer s.finalize()?
+    s.bind_i64(1, src)?
+    let out: Vec<ImpactEdge> = []
+    while s.step()? {
+        out.push(ImpactEdge { kind: s.column_i64(0).to_u8(), dst: s.column_i64(1) })
+    }
+    out
+}
+
+priv fn impact_in(db: grafel.db.Db, dst: i64, kinds: str) -> Vec<ImpactEdge>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select kind, src from link where dst = ?1 and kind in ($kinds) order by line, seq, kind, src")?
+    defer s.finalize()?
+    s.bind_i64(1, dst)?
+    let out: Vec<ImpactEdge> = []
+    while s.step()? {
+        out.push(ImpactEdge { kind: s.column_i64(0).to_u8(), dst: s.column_i64(1) })
+    }
+    out
+}
+
+priv fn impact_answer_text(name: str) -> str {
+    let rest = if name.starts_with("http:") { name[5..name.len()].clone() } else { name.clone() }
+    let parts = rest.split(":")
+    if parts.len() >= 2 {
+        let path = std.text.join(parts.slice(1, parts.len()), ":")
+        "answers ${parts[0]} $path"
+    } else {
+        "answers $rest"
+    }
+}
+
+priv fn impact_qname(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if st.qnames.get_cloned(id) is .Some(q) { return q }
+    let q = std.bytes.Bytes.new()
+    let s = db.prepare("select value from fact where subject = ?1 and key = 'qname' order by seq limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if s.step()? { q.push_bytes(s.column_bytes(0)) }
+    let out = q.into_str_lossy()
+    st.qnames.insert(id, out.clone())
+    out
+}
+
+priv fn impact_sort_word(sort: str, kind: u8) -> str {
+    if sort == "event-bus" || sort == "bus" { return "bus" }
+    if sort == "state-machine" || sort == "machine" { return "machine" }
+    if sort != "" { return sort.clone() }
+    if kind == 8 { return "topic" }
+    if kind == 9 { return "table" }
+    ""
+}
+
+priv fn impact_sort(db: grafel.db.Db, mut st: ImpactState, id: i64) -> str
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if st.sorts.get_cloned(id) is .Some(s) { return s }
+    let r = impact_row(db, mut st, id)?
+    let q = impact_qname(db, mut st, id)?
+    let sort = if q.starts_with("cdk:name:") {
+        let rest = q[9..q.len()].clone()
+        let parts = rest.split(":")
+        if parts.len() >= 2 { parts[0].clone() } else { "" }
+    } else {
+        match r.form {
+            16 => "queue", 17 => "topic", 18 => "stream", 19 => "event-bus", 20 => "delivery-stream",
+            24 => "table", 25 => "bucket", 32 => "function", 33 => "task", 40 => "state-machine",
+            48 => "rule", 49 => "schedule", 50 => "pipe", 56 => "api", 57 => "user-pool",
+            _ => "",
+        }
+    }
+    let out = impact_sort_word(sort, r.kind)
+    st.sorts.insert(id, out.clone())
+    out
+}
+
+priv fn impact_is_test_path(p: str) -> bool {
+    if p.starts_with("test") { return true }
+    if p.contains("/test/") || p.contains("/tests/") { return true }
+    if p.contains("_test.") || p.contains(".test.") || p.contains(".spec.") { return true }
+    false
+}
+
+/// True when `id` is a function in test code: it is counted and named, not printed nor walked on.
+priv fn impact_hidden_test(db: grafel.db.Db, mut st: ImpactState, id: i64) -> bool
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if id == st.root { return false }
+    let r = impact_row(db, mut st, id)?
+    if r.kind != 4 { return false }
+    let p = impact_node_path(db, mut st, id)?
+    if !impact_is_test_path(p) { return false }
+    let nm = impact_shown(db, mut st, id)?
+    st.tests.insert(id, nm)
+    true
+}
+
+priv fn impact_methods_named(db: grafel.db.Db, owner: i64, name: str, extra: str) -> Vec<i64>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select id, coalesce(extra, '') from node where owner = ?1 and kind = 4 and name = ?2 order by ord, id")?
+    defer s.finalize()?
+    s.bind_i64(1, owner)?
+    s.bind_text(2, name)?
+    let all: Vec<i64> = []
+    let same: Vec<i64> = []
+    while s.step()? {
+        let id = s.column_i64(0)
+        all.push(id)
+        if s.column_text(1)? == extra { same.push(id) }
+    }
+    if same.len() > 0 { same } else { all }
+}
+
+priv fn impact_has_id(v: [i64], id: i64) -> bool {
+    for x in v { if x == id { return true } }
+    false
+}
+
+/// The interface methods a function may implement: the same-named methods of the interfaces its type extends or
+/// implements, and the MAY_CALL sources of the function that are interface methods.
+priv fn impact_ifaces_of(db: grafel.db.Db, mut st: ImpactState, id: i64) -> Vec<i64>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if st.ifaces.get_cloned(id) is .Some(v) { return v }
+    let out: Vec<i64> = []
+    let r = impact_row(db, mut st, id)?
+    if r.kind != 4 || r.owner <= 0 { st.ifaces.insert(id, out.clone()); return out }
+    let owner = impact_row(db, mut st, r.owner)?
+    if owner.kind != 3 || owner.form == 2 { st.ifaces.insert(id, out.clone()); return out }
+    let seen: Map<i64, bool> = []
+    seen.insert(r.owner, true)
+    let queue: Vec<i64> = [r.owner]
+    let head: u64 = 0
+    while head < queue.len() {
+        let cur = queue[head]
+        head += 1
+        for e in impact_out(db, cur, "3,4")? {
+            if e.dst <= 0 || seen.contains(e.dst) { continue }
+            let t = impact_row(db, mut st, e.dst)?
+            if t.kind != 3 { continue }
+            seen.insert(e.dst, true)
+            queue.push(e.dst)
+            if t.form == 2 {
+                for mid in impact_methods_named(db, e.dst, r.name.clone(), r.extra.clone())? {
+                    if !impact_has_id(out.view_of(), mid) { out.push(mid) }
+                }
+            }
+        }
+    }
+    for e in impact_in(db, id, "10")? {
+        let src = e.dst
+        if src > 0 {
+            let sr = impact_row(db, mut st, src)?
+            if sr.kind == 4 && sr.owner > 0 {
+                let so = impact_row(db, mut st, sr.owner)?
+                if so.kind == 3 && so.form == 2 && !impact_has_id(out.view_of(), src) {
+                    out.push(src)
+                }
+            }
+        }
+    }
+    st.ifaces.insert(id, out.clone())
+    out
+}
+
+priv fn impact_prefix(kind: u8) -> str {
+    match kind {
+        1 => "called by ",
+        10 => "may be called by ",
+        5 => "created by ",
+        3 => "extended by ",
+        4 => "implemented by ",
+        11 => "run by ",
+        14 => "read by ",
+        15 => "written by ",
+        8 => "sent by ",
+        12 => "sent by ",
+        _ => "",
+    }
+}
+
+priv fn impact_note_dep(mut deps: Map<i64, u8>, id: i64, kind: u8) {
+    if !deps.contains(id) {
+        deps.insert(id, kind)
+        return
+    }
+    if kind == 1 { deps.insert(id, 1) }
+}
+
+/// Adds the normal dependency lines of `deps` to `kids`, skipping test functions (which are counted instead).
+priv fn impact_kid_deps(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, deps: Map<i64, u8>)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let items: Vec<(Vec<u8>, i64, u8)> = []
+    for id in deps.keys_view() {
+        let cid = id.clone()
+        if impact_hidden_test(db, mut st, cid)? { continue }
+        let key = impact_place_key(db, mut st, cid)?
+        let kind = deps.get_cloned(cid) ?? 1
+        items.push((key, cid, kind))
+    }
+    items.sort_by { a, b => std.slice.cmp(a.0.view_of(), b.0.view_of()) }
+    for it in items {
+        kids.push(ImpactKid { key: it.0.clone(), id: it.1, prefix: impact_prefix(it.2), custom: "", expand: it.1, seen_id: it.1 })
+    }
+}
+
+priv fn impact_queue_kid(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, qid: i64)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    st.queues.insert(qid, true)
+    let q = impact_shown(db, mut st, qid)?
+    let sort = impact_sort(db, mut st, qid)?
+    let word = if sort == "" { "queue" } else { sort }
+    let key = impact_place_key(db, mut st, qid)?
+    kids.push(ImpactKid { key, id: qid, prefix: "", custom: "receives from $word $q", expand: qid, seen_id: qid })
+}
+
+priv fn impact_schedule_kid(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, sid: i64)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    st.schedules.insert(sid, true)
+    let base = impact_base(db, mut st, sid)?
+    let key = impact_place_key(db, mut st, sid)?
+    kids.push(ImpactKid { key, id: sid, prefix: "", custom: "triggered by schedule $base", expand: 0, seen_id: sid })
+}
+
+priv fn impact_endpoint_kid(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, eid: i64)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = impact_row(db, mut st, eid)?
+    if r.kind != 7 { return }
+    st.endpoints.insert(eid, true)
+    let text = impact_answer_text(r.name.clone())
+    let key = impact_place_key(db, mut st, eid)?
+    kids.push(ImpactKid { key, id: 0, prefix: "", custom: text, expand: 0, seen_id: 0 })
+}
+
+priv fn impact_kids_function(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let caller_map: Map<i64, u8> = []
+    let targets: Vec<i64> = [id]
+    for x in impact_ifaces_of(db, mut st, id)? { targets.push(x) }
+    for tid in targets {
+        for e in impact_in(db, tid, "1,10")? {
+            if e.dst > 0 { impact_note_dep(mut caller_map, e.dst, e.kind) }
+        }
+    }
+    let callers: Vec<(Vec<u8>, i64, u8)> = []
+    for cid in caller_map.keys_view() {
+        let c = cid.clone()
+        if impact_hidden_test(db, mut st, c)? { continue }
+        let key = impact_place_key(db, mut st, c)?
+        let kind = caller_map.get_cloned(c) ?? 1
+        callers.push((key, c, kind))
+    }
+    callers.sort_by { a, b => std.slice.cmp(a.0.view_of(), b.0.view_of()) }
+    let total = callers.len()
+    let show = if total > IMPACT_CALLERS_AT { IMPACT_CALLERS_SHOW } else { total }
+    for i in 0..show {
+        let c = callers[i].1
+        kids.push(ImpactKid { key: callers[i].0.clone(), id: c, prefix: impact_prefix(callers[i].2), custom: "",
+            expand: c, seen_id: c })
+    }
+    if total > IMPACT_CALLERS_AT {
+        let more = total - IMPACT_CALLERS_SHOW
+        let kb = std.bytes.Bytes.new()
+        kb.push_byte(2)
+        kids.push(ImpactKid { key: kb.into_vec(), id: 0, prefix: "", custom: "${more} more callers", expand: 0, seen_id: 0 })
+    }
+    let other: Map<i64, u8> = []
+    for e in impact_in(db, id, "11")? {
+        if e.dst > 0 {
+            let sr = impact_row(db, mut st, e.dst)?
+            if sr.kind == 12 { impact_schedule_kid(db, mut st, mut kids, e.dst)? }
+            else { impact_note_dep(mut other, e.dst, 11) }
+        }
+    }
+    for e in impact_in(db, id, "18")? {
+        if e.dst > 0 {
+            let sr = impact_row(db, mut st, e.dst)?
+            if sr.kind == 8 { impact_queue_kid(db, mut st, mut kids, e.dst)? }
+            else if sr.kind == 12 { impact_schedule_kid(db, mut st, mut kids, e.dst)? }
+        }
+    }
+    impact_kid_deps(db, mut st, mut kids, other)?
+    let seen_q: Map<i64, bool> = []
+    for e in impact_out(db, id, "7,13")? {
+        if e.dst > 0 && !seen_q.contains(e.dst) {
+            let qr = impact_row(db, mut st, e.dst)?
+            if qr.kind == 8 {
+                seen_q.insert(e.dst, true)
+                impact_queue_kid(db, mut st, mut kids, e.dst)?
+            }
+        }
+    }
+    for e in impact_out(db, id, "4")? {
+        if e.dst > 0 {
+            let er = impact_row(db, mut st, e.dst)?
+            if er.kind == 7 { impact_endpoint_kid(db, mut st, mut kids, e.dst)? }
+        }
+    }
+}
+
+priv fn impact_kids_type(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let deps: Map<i64, u8> = []
+    for e in impact_in(db, id, "5")? {
+        if e.dst > 0 { impact_note_dep(mut deps, e.dst, 5) }
+    }
+    for e in impact_in(db, id, "3")? {
+        if e.dst > 0 {
+            let sr = impact_row(db, mut st, e.dst)?
+            if sr.kind == 3 { impact_note_dep(mut deps, e.dst, 3) }
+        }
+    }
+    for e in impact_in(db, id, "4")? {
+        if e.dst > 0 {
+            let sr = impact_row(db, mut st, e.dst)?
+            if sr.kind == 3 { impact_note_dep(mut deps, e.dst, 4) }
+        }
+    }
+    impact_kid_deps(db, mut st, mut kids, deps)?
+}
+
+priv fn impact_kids_table(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let deps: Map<i64, u8> = []
+    for e in impact_in(db, id, "14,15")? {
+        if e.dst > 0 { impact_note_dep(mut deps, e.dst, e.kind) }
+    }
+    impact_kid_deps(db, mut st, mut kids, deps)?
+}
+
+priv fn impact_kids_queue(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let deps: Map<i64, u8> = []
+    for e in impact_in(db, id, "8,12")? {
+        if e.dst > 0 { impact_note_dep(mut deps, e.dst, e.kind) }
+    }
+    impact_kid_deps(db, mut st, mut kids, deps)?
+    for e in impact_in(db, id, "18")? {
+        if e.dst > 0 {
+            let sr = impact_row(db, mut st, e.dst)?
+            if sr.kind == 12 { impact_schedule_kid(db, mut st, mut kids, e.dst)? }
+        }
+    }
+}
+
+priv fn impact_add_kid(db: grafel.db.Db, mut st: ImpactState, mut t: FlowTree, parent: i64, depth: u32,
+    k: ImpactKid) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let repeated = k.seen_id > 0 && t.seen.contains(k.seen_id)
+    if k.custom != "" {
+        let line = if repeated { "${k.custom} (above)" } else { k.custom.clone() }
+        let ok = flow_tree_add(mut t, line, parent, depth, if repeated { 0 } else { k.expand })
+        if !ok { return }
+        if !repeated && k.seen_id > 0 { t.seen.insert(k.seen_id, true) }
+    } else {
+        let base = impact_base(db, mut st, k.id)?
+        let line = if repeated { "${k.prefix}$base (above)" } else { "${k.prefix}$base" }
+        let ok = flow_tree_add(mut t, line, parent, depth, if repeated { 0 } else { k.expand })
+        if !ok { return }
+        if !repeated && k.seen_id > 0 { t.seen.insert(k.seen_id, true) }
+        let p = impact_node_path(db, mut st, k.id)?
+        if p != "" { st.files.insert(p, true) }
+    }
+}
+
+priv fn impact_expand_node(db: grafel.db.Db, mut st: ImpactState, mut t: FlowTree, at: u64)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let id = t.lines[at].id
+    if id <= 0 { return }
+    let parent = at.to_i64()
+    let depth = t.lines[at].depth
+    if depth >= IMPACT_DEPTH { return }
+    let r = impact_row(db, mut st, id)?
+    let kids: Vec<ImpactKid> = []
+    if r.kind == 4 {
+        impact_kids_function(db, mut st, mut kids, id)?
+    } else if r.kind == 3 {
+        impact_kids_type(db, mut st, mut kids, id)?
+    } else if r.kind == 9 {
+        impact_kids_table(db, mut st, mut kids, id)?
+    } else if r.kind == 8 {
+        impact_kids_queue(db, mut st, mut kids, id)?
+    }
+    kids.sort_by { a, b => std.slice.cmp(a.key.view_of(), b.key.view_of()) }
+    let child_depth = depth + 1
+    for k in kids { impact_add_kid(db, mut st, mut t, parent, child_depth, k)? }
+    flow_tree_done(mut t, parent, child_depth)
+}
+
+priv fn impact_count(n: u64) -> str {
+    "$n"
+}
+
+priv fn impact_plural(n: u64, one: str, many: str) -> str {
+    if n == 1 { one.clone() } else { many.clone() }
+}
+
+priv fn impact_summary(st: ImpactState) -> str {
+    let ep = st.endpoints.len()
+    let q = st.queues.len()
+    let s = st.schedules.len()
+    let f = st.files.len()
+    let te = st.tests.len()
+    "reached from: ${impact_count(ep)} ${impact_plural(ep, "endpoint", "endpoints")}, ${impact_count(q)} ${impact_plural(q, "queue", "queues")}, ${impact_count(s)} ${impact_plural(s, "schedule", "schedules")}; ${impact_count(f)} ${impact_plural(f, "file", "files")}; ${impact_count(te)} ${impact_plural(te, "test", "tests")}"
+}
+
+priv fn impact_tests_line(db: grafel.db.Db, mut st: ImpactState) -> str
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let items: Vec<(Vec<u8>, str)> = []
+    for id in st.tests.keys_view() {
+        let tid = id.clone()
+        let name = st.tests.get_cloned(tid) ?? ""
+        items.push((impact_place_key(db, mut st, tid)?, name))
+    }
+    items.sort_by { a, b => std.slice.cmp(a.0.view_of(), b.0.view_of()) }
+    let n = if items.len() < IMPACT_TESTS_SHOW { items.len() } else { IMPACT_TESTS_SHOW }
+    let names: Vec<str> = []
+    for i in 0..n { names.push(items[i].1.clone()) }
+    "tests: ${std.text.join(names, ", ")}"
+}
+
+/// `grafel impact NAME` from graph.db in `dir`: the backwards tree of what reaches each entity named `name`.
+pub fn impact_db(dir: str, name: str) -> grafel.answers.Text
+    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let found = grafel.db_read.find(db, name)?
+    let ids: Vec<i64> = []
+    for e in found { if !e.field { ids.push(e.id) } }
+    if ids.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
+    let out: Vec<str> = []
+    let shown_n = if ids.len() < 3 { ids.len() } else { 3 }
+    for i in 0..shown_n {
+        let root = ids[i]
+        let st = impact_state(root)
+        let t = flow_tree_new()
+        let _ = flow_tree_add(mut t, impact_base(db, mut st, root)?, -1, 0, root)
+        t.seen.insert(root, true)
+        while t.head < t.queue.len() && t.lines.len() < FLOW_MAX {
+            let idx = t.queue[t.head]
+            t.head += 1
+            impact_expand_node(db, mut st, mut t, idx)?
+        }
+        let only_root = t.lines.len() == 1
+        for line in flow_tree_lines(t) { out.push(line.clone()) }
+        let nothing = only_root && st.tests.len() == 0 && st.endpoints.len() == 0 && st.queues.len() == 0
+            && st.schedules.len() == 0
+        if nothing {
+            out.push("nothing in this repository uses it")
+        } else {
+            out.push(impact_summary(st.clone()))
+            if st.tests.len() > 0 { out.push(impact_tests_line(db, mut st)?) }
+        }
+    }
+    if ids.len() > 3 { out.push("${ids.len() - 3} more named $name") }
+    grafel.answers.Text { text: std.text.join(out, "\n"), bad: false }
+}

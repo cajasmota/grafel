@@ -68,3 +68,20 @@ PyWrite  infra/app.ts:28
     sends to stream Clicks
     sends to function report-fn
 not in this repository: boto3.client (1), os.environ (1), os.getenv (1), unknown: 7 calls
+$ impact Table
+Table  infra/app.ts:18
+  written by Orders.Put  go/repo/repo.go:21
+    called by handle  go/cmd/a/main.go:24
+  written by Orders.PutAll  go/repo/repo.go:26
+    called by handle  go/cmd/a/main.go:24 (above)
+  written by OrderRepo.save  py/repo.py:12
+    called by main  py/handler.py:13
+      run by PyWrite  infra/app.ts:28
+  read by handler  ts/send.ts:18
+    run by TsSend  infra/app.ts:27
+reached from: 0 endpoints, 0 queues, 0 schedules; 6 files; 0 tests
+$ impact Listener.on
+Listener.on  java/src/main/java/com/acme/Listener.java:16
+  receives from queue legacy-queue
+    sent by handle  go/cmd/a/main.go:24
+reached from: 0 endpoints, 1 queue, 0 schedules; 1 file; 0 tests

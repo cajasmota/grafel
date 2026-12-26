@@ -34,6 +34,11 @@ pub fn all() -> Vec<Question> {
         args: [name.clone()],
     })
     out.push(Question {
+        name: "impact",
+        about: "What reaches this function, table, queue or type: the backwards tree of what depends on it.",
+        args: [name.clone()],
+    })
+    out.push(Question {
         name: "search",
         about: "The ten best entities for a question by words, as find prints them.",
         args: [Arg { name: "words", required: true, number: false, about: "the words to search for" }],
@@ -168,6 +173,13 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
         let name = given.get_cloned("name") ?? ""
         if grafel.db_read.present(dir)? {
             return grafel.flows.flow_db(dir, name)?
+        }
+        return grafel.answers.Text { text: "no entity named $name", bad: true }
+    }
+    if q.name == "impact" {
+        let name = given.get_cloned("name") ?? ""
+        if grafel.db_read.present(dir)? {
+            return grafel.flows.impact_db(dir, name)?
         }
         return grafel.answers.Text { text: "no entity named $name", bad: true }
     }
