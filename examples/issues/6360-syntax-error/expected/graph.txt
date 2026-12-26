@@ -1,0 +1,6 @@
+fact A.java syntax = errors
+file A.java  -:0
+function A.after  A.java:4
+function A.broken  A.java:3
+function A.ok  A.java:2
+type A  A.java:1

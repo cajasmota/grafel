@@ -1,0 +1,4 @@
+$ find A
+1 entity named A
+A  type  A.java:1
+note: A.java has syntax errors, something may be missing

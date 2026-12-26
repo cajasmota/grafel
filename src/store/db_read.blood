@@ -352,6 +352,35 @@ pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.
     answer_in(db, question, name, n)?
 }
 
+/// The source files that have syntax errors, by path: a file node with the fact `syntax = errors`.
+priv fn error_files(db: grafel.db.Db) -> Map<str, bool> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Map<str, bool> = []
+    let s = db.prepare("select distinct fi.path from fact f join file fi on fi.node = f.subject where f.key = 'syntax' and f.value = 'errors'")?
+    defer s.finalize()?
+    while s.step()? { out.insert(s.column_text(0)?.clone(), true) }
+    out
+}
+
+/// Adds the syntax-error notes for the files of the shown lines, after them: at most three, then the rest.
+priv fn add_notes(mut lines: Vec<str>, db: grafel.db.Db, files: Vec<str>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if files.len() == 0 { return }
+    let bad = error_files(db)?
+    if bad.len() == 0 { return }
+    let seen: Map<str, bool> = []
+    let shown: Vec<str> = []
+    for f in files {
+        if bad.contains(f.clone()) && !seen.contains(f.clone()) {
+            seen.insert(f.clone(), true)
+            shown.push(f.clone())
+        }
+    }
+    let limit = if shown.len() < 3 { shown.len() } else { 3 }
+    for i in 0..limit {
+        lines.push("note: ${shown[i]} has syntax errors, something may be missing")
+    }
+    if shown.len() > 3 { lines.push("note: ${shown.len() - 3} more files with syntax errors") }
+}
+
 priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.answers.Text needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let found = find(db, name)?
     if found.len() == 0 && question != "callees" && library_present(db, name)? {
@@ -364,10 +393,13 @@ priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.
         let shown_n = if total < n { total } else { n }
         let head = if total > shown_n { "$total users of $name, showing $shown_n" } else { "$total users of $name" }
         let lines: Vec<str> = [head]
+        let files: Vec<str> = []
         for i in 0..shown_n {
             let e = users[i].clone()
             lines.push("${e.name}  ${e.kind}  ${e.file}:${e.line}")
+            files.push(e.file.clone())
         }
+        add_notes(mut lines, db, files)?
         return grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
     }
     if found.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
@@ -377,13 +409,19 @@ priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.
         let word = if total == 1 { "entity" } else { "entities" }
         let head = if total > shown_n { "$total $word named $name, showing $shown_n" } else { "$total $word named $name" }
         let lines: Vec<str> = [head]
-        for i in 0..shown_n { lines.push("${found[i].name}  ${found[i].kind}  ${found[i].file}:${found[i].line}") }
+        let files: Vec<str> = []
+        for i in 0..shown_n {
+            lines.push("${found[i].name}  ${found[i].kind}  ${found[i].file}:${found[i].line}")
+            files.push(found[i].file.clone())
+        }
+        add_notes(mut lines, db, files)?
         return grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
     }
     let total = found.len()
     let many = total > 1
     let fanned = if total < 5 { total } else { 5 }
     let lines: Vec<str> = []
+    let files: Vec<str> = []
     if many {
         let head = if total > fanned { "$total entities named $name, showing $fanned" } else { "$total entities named $name" }
         lines.push(head)
@@ -392,7 +430,10 @@ priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.
     let left = n
     for i in 0..fanned {
         let e = found[i].clone()
-        if many { lines.push("== ${e.name}  ${e.file}") }
+        if many {
+            lines.push("== ${e.name}  ${e.file}")
+            files.push(e.file.clone())
+        }
         let all: Vec<Ent> = []
         if !e.field {
             all = if question == "callers" { callers(db, e.id)? } else { callees(db, e.id)? }
@@ -404,7 +445,10 @@ priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.
         } else {
             lines.push("${all.len()} $what of ${e.name}")
         }
-        for j in 0..shown_here { lines.push("${all[j].name}  ${all[j].kind}  ${all[j].file}:${all[j].line}") }
+        for j in 0..shown_here {
+            lines.push("${all[j].name}  ${all[j].kind}  ${all[j].file}:${all[j].line}")
+            files.push(all[j].file.clone())
+        }
         if question == "callers" && !e.field {
             for q in queues_for(db, e.id)? {
                 let ss = senders(db, q.id)?
@@ -419,11 +463,15 @@ priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.
                     } else {
                         lines.push("${total_s} senders of ${q.name}")
                     }
-                    for k in 0..shown_s { lines.push("${ss[k].name}  ${ss[k].kind}  ${ss[k].file}:${ss[k].line}") }
+                    for k in 0..shown_s {
+                        lines.push("${ss[k].name}  ${ss[k].kind}  ${ss[k].file}:${ss[k].line}")
+                        files.push(ss[k].file.clone())
+                    }
                 }
             }
         }
     }
+    add_notes(mut lines, db, files)?
     grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
 }
 

@@ -533,11 +533,17 @@ priv fn folder_of(p: str) -> str {
     if i == 0 { "" } else { p[0..i - 1].clone() }
 }
 
+/// What `syntax.index` says of one file's frame: the first 8 bytes of its hash (`file.frame` keeps them as a number),
+/// and whether it had syntax errors.
+@derive(Copy)
+priv struct Frame { hash: u64, has_error: bool }
+
 /// The first 8 bytes of the hash of each frame of `<dir>/<lang>/syntax.facts`, by path, as `syntax.index` holds them (the
-/// hash of a frame is 32 bytes there; `file.frame` keeps the first 8, as a number). Empty when there is no index. The
-/// index is read whole and its own hash is checked by the reader of `wire.blood` (`check_facts`), not here.
-priv fn frame_hashes(dir: str, lang: str) -> Map<str, u64> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let out: Map<str, u64> = []
+/// hash of a frame is 32 bytes there; `file.frame` keeps the first 8, as a number), and whether the file had syntax errors.
+/// Empty when there is no index. The index is read whole and its own hash is checked by the reader of `wire.blood`
+/// (`check_facts`), not here.
+priv fn frame_hashes(dir: str, lang: str) -> Map<str, Frame> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let out: Map<str, Frame> = []
     let path = "$dir/$lang/syntax.index"
     if !std.sys.Fs.exists(path)? { return out }
     let all = std.sys.Fs.read(path)?
@@ -556,6 +562,7 @@ priv fn frame_hashes(dir: str, lang: str) -> Map<str, u64> needs { std.sys.Fs } 
         at += 32
         let _ = grafel.wire.get_uvarint(b, mut at)?
         let _ = grafel.wire.get_uvarint(b, mut at)?
+        let has_error = b[at] != 0
         at += 1
         if at + 32 > end { fail grafel.wire.Corrupt { at } }
         let v: u64 = 0
@@ -564,7 +571,7 @@ priv fn frame_hashes(dir: str, lang: str) -> Map<str, u64> needs { std.sys.Fs } 
             v += b[at + i].to_u64() * mul
             if i < 7 { mul *= 256 }
         }
-        out.insert(path_f, v)
+        out.insert(path_f, Frame { hash: v, has_error })
         at += 64
     }
     out
@@ -614,6 +621,8 @@ priv fn write_files(db: grafel.db.Db, dir: str, lang: str, move files: Map<str, 
     defer ins_import.finalize()?
     let ins_module = db.prepare(SQL_MODULE)?
     defer ins_module.finalize()?
+    let ins_fact = db.prepare(SQL_FACT)?
+    defer ins_fact.finalize()?
     db.begin()?
     let id = first
     let at: u64 = 0
@@ -670,9 +679,14 @@ priv fn write_files(db: grafel.db.Db, dir: str, lang: str, move files: Map<str, 
         let stem = stem_of(path)
         if stem == "" { ins_file.bind_null(12)? } else { ins_file.bind_text(12, stem)? }
         ins_file.bind_i64(13, dig.to_i64())?
-        ins_file.bind_i64(14, (frames.get_cloned(path.clone()) ?? 0).to_i64())?
+        let fhash: u64 = match frames.get_cloned(path.clone()) { .Some(x) => x.hash, .None => 0 }
+        let ferr: bool = match frames.get_cloned(path.clone()) { .Some(x) => x.has_error, .None => false }
+        ins_file.bind_i64(14, fhash.to_i64())?
         let _ = ins_file.step()?
         ins_file.reset()?
+        if node != 0 && ferr {
+            put_fact(ins_fact, node.to_i64(), -1, b"syntax", b"errors")?
+        }
         id += 1
     }
     db.commit()?
@@ -1954,6 +1968,10 @@ priv fn edit_files(db: grafel.db.Db, dir: str, lang: str, p: Plan, mut own: Vec<
     defer q_max.finalize()?
     let _ = q_max.step()?
     let next_id = q_max.column_i64(0).to_u64()
+    let ins_fact = db.prepare(SQL_FACT)?
+    defer ins_fact.finalize()?
+    let del_sfact = db.prepare("delete from fact where subject = ?1 and seq = -1 and key = 'syntax'")?
+    defer del_sfact.finalize()?
     let seen: Set<str> = Set.new()
     let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/syntax.facts"))?
     defer { let _ = try std.ReadMap.close(move m) }
@@ -1973,7 +1991,9 @@ priv fn edit_files(db: grafel.db.Db, dir: str, lang: str, p: Plan, mut own: Vec<
         let i = pidx.get_cloned(path.clone()) ?? 0
         let node: i64 = 0
         let digest: i64 = 0
-        let frame_h = (frames.get_cloned(path.clone()) ?? 0).to_i64()
+        let fhash: u64 = match frames.get_cloned(path.clone()) { .Some(x) => x.hash, .None => 0 }
+        let ferr: bool = match frames.get_cloned(path.clone()) { .Some(x) => x.has_error, .None => false }
+        let frame_h = fhash.to_i64()
         let had = old.contains(path.clone())
         let o: Vec<i64> = []
         if had { o = old.get_cloned(path.clone()) ?? [] }
@@ -2060,6 +2080,10 @@ priv fn edit_files(db: grafel.db.Db, dir: str, lang: str, p: Plan, mut own: Vec<
             let _ = ins_file.step()?
             ins_file.reset()?
             write_imports(ins_import, ins_module, fid.to_u64(), imps, mods)?
+        }
+        if node != 0 {
+            run1(del_sfact, node)?
+            if ferr { put_fact(ins_fact, node, -1, b"syntax", b"errors")? }
         }
     }
     for i in 0..p.paths.len() {

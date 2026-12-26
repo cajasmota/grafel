@@ -206,7 +206,7 @@ priv struct Limits {
 }
 
 /// The layout of syntax.index. Change it when the layout or the facts it describes change.
-priv const INDEX_FORMAT: u64 = 2
+priv const INDEX_FORMAT: u64 = 3
 
 /// What the previous run knows about one file. Its text (syntax.text) is the place and hash the trailer of that file says.
 @derive(Copy)
@@ -1272,6 +1272,8 @@ priv fn parsed(p: grafel.syntax.Parser, shared: Shared, path: str, src: [u8], co
         let record = std.bytes.Bytes.new()
         grafel.wire.put_str(mut record, std.bytes.of_str(path))
         for r in rows { grafel.wire.put_row(mut record, r) }
+        // The marker makes a frame change when only the syntax-error state changes, so an edit sees it.
+        if t.has_error { grafel.wire.put_row(mut record, grafel.wire.Row { k: 'Q', s: 0, e: 0, l: 0, el: 0, a: [], b: [], c: [] }) }
         if (shared.calls || shared.full) && shared.lang != .Blood { grafel.wire.put_row(mut record, grafel.extract.calls.tree_row(p, t, src, shared.full)) }
         let frame = std.bytes.Bytes.with_capacity(record.len() + 4)
         frame.push_u32_le(record.len().to_u32())
