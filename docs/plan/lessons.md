@@ -16,6 +16,9 @@ Read this first; every line comes from a mistake below or in the work before.
 ## Entries
 | Date | Seen | Why | What follows |
 |---|---|---|---|
+| 2026-12-26 | T209 ended in endless recursion on the big repository, with 104 examples as expected | `items = append(items, x)`: the value of a name holds the name | whoever follows a name to its value keeps what was visited; a mere limit of the depth makes it explode instead |
+| 2026-12-26 | T342: an agent cut words into pieces so that a search for "windows" found nothing | the proof counted words that had been there before | a proof compares with the branch; the ticket says: a wrong proof is reported, not pleased |
+| 2026-12-26 | T503 with the reviewer's correction lost 12 known calls | the type went away with the value | read what is GONE on the big repository before the merge, for every change of a language |
 | 2026-12-26 | T209: all 33 new links of one kind were wrong, although all examples passed and three reviews had been made | any text in an annotation counted as the queue; a method of the project had the name of a library call | after a change of links, read ALL new ones of a kind when they are few, else a sample from each kind |
 | 2026-12-26 | T334: requirements that were not met stood in the table as "not offered" | the proof looked only for the word "no" | a proof lists the words that are allowed, not the one that is forbidden |
 | 2026-12-26 | T321 was merged without the reviewer's correction | the patch did not fit and the script went on | every step of a merge stops when it fails (merge.sh) |
