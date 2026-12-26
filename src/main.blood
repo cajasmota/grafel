@@ -1326,11 +1326,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
                 // A git call that failed says itself what was wrong (grafel.git.failure).
                 if path.starts_with("git ") {
                     std.sys.Stdio.eprintln("grafel: $path")
-                    return 1
+                    1
+                } else {
+                    let where_ = if path == "" && argv.len() > 1 { argv[1].clone() } else { path }
+                    std.sys.Stdio.eprintln("grafel: $where_: $kind")
+                    1
                 }
-                let where_ = if path == "" && argv.len() > 1 { argv[1].clone() } else { path }
-                std.sys.Stdio.eprintln("grafel: $where_: $kind")
-                1
             }
             std.NotFound { .. } => { std.sys.Stdio.eprintln("grafel: a path has no parent folder"); 1 }
             grafel.syntax.BadQuery { code, at } => { std.sys.Stdio.eprintln("grafel: query error $code at byte $at"); 1 }

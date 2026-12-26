@@ -55,17 +55,29 @@ priv fn code_of(status: std.sys.Exit) -> i32 {
     match status { .Code { code } => code.to_i32(), _ => 0 - 1 }
 }
 
+priv fn start_failure(kind: std.sys.IoKind, path: str) -> std.sys.IoError {
+    if kind is .NotFound && (path == "git" || path == "") {
+        std.sys.IoError { kind, path: "git is not installed: grafel needs git" }
+    } else {
+        std.sys.IoError { kind, path: path.clone() }
+    }
+}
+
 /// Runs git in `root` with `args` (the pinned settings and the environment above): the exit code, the standard output and
 /// what it wrote to the error channel. A code of -1 is a program that ended by a signal. A git that is missing or cannot
 /// start is an error.
 pub fn run(root: str, args: [str]) -> (i32, str, str) needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
-    let o = std.sys.Process.run_status(command(root, args))?
+    let o = try { std.sys.Process.run_status(command(root, args))? } catch {
+        std.sys.IoError { kind, path } => { fail start_failure(kind, path) }
+    }
     (code_of(o.status), o.stdout, o.stderr)
 }
 
 /// `run` with `input` on the standard input.
 pub fn run_in(root: str, args: [str], input: [u8]) -> (i32, str, str) needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
-    let child = std.sys.spawn_stdin(command(root, args))?
+    let child = try { std.sys.spawn_stdin(command(root, args))? } catch {
+        std.sys.IoError { kind, path } => { fail start_failure(kind, path) }
+    }
     let wrote = try std.sys.PipeChild.write_all(mut child, input)
     let o = std.sys.PipeChild.close(move child)?
     wrote?

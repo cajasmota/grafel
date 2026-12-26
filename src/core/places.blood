@@ -271,6 +271,15 @@ priv fn mark_quiet(dir: str, root: str) needs { std.sys.Fs } {
     let _ = try mark(dir, root)
 }
 
+priv fn child_exited(mut c: std.sys.IoChild) -> bool needs { std.sys.Process } {
+    try {
+        match std.sys.IoChild.try_wait(mut c)? {
+            .Some(_) => true,
+            .None => false,
+        }
+    } catch { std.sys.IoError { .. } => false }
+}
+
 /// Looks whether the files changed, and refreshes in another process when they did. It waits at most 10 seconds; after
 /// that the refresh keeps running on its own, and the answer is the old index with a note.
 pub fn refresh(root: str, dir: str, has_index: bool) -> Fresh
@@ -306,23 +315,39 @@ pub fn refresh(root: str, dir: str, has_index: bool) -> Fresh
     let t0 = std.perf.now_ns()
     let result = ""
     let finished = false
-    while !finished && std.perf.now_ns() - t0 < 10000000000 {
+    let gone = false
+    while !finished && !gone && std.perf.now_ns() - t0 < 10000000000 {
         match status_of(status.clone(), token.clone()) {
             .Some(r) => { result = r; finished = true },
-            .None => std.time.sleep(std.time.Duration { ns: 50000000 }),
+            .None => {
+                if child_exited(mut child) {
+                    match status_of(status.clone(), token.clone()) {
+                        .Some(r) => { result = r; finished = true },
+                        .None => gone = true,
+                    }
+                } else {
+                    std.time.sleep(std.time.Duration { ns: 50000000 })
+                }
+            },
         }
     }
-    if finished {
+    if finished || gone {
         reap_quiet(move child)
         remove_quiet(status.clone())
-        if result == "ok" {
+        if finished && result == "ok" {
             if !has_index { mark_quiet(dir.clone(), root.clone()) }
             let note = empty_note(log.clone())
             if note == "" { note = empty_note(std.path.join(dir.clone(), "index.log")) }
             return Fresh { ready: true, first: false, running: false, note }
         }
         let reason = last_line(log.clone())
-        let why = if reason == "" { "refresh failed" } else { reason }
+        let why = if reason != "" {
+            reason
+        } else if gone && !finished {
+            "refresh ended without a status".clone()
+        } else {
+            "refresh failed".clone()
+        }
         if has_index {
             return Fresh { ready: false, first: false, running: false, note: "refresh failed: $why" }
         }
