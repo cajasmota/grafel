@@ -43,7 +43,7 @@ pub fn all() -> Vec<Question> {
         about: "Which code or resources match this question in words? A few entities, what connects them, and what to ask next. Use it first when you do not know a name.",
         args: [
             Arg { name: "query", required: false, number: false, about: "the question or words to search for" },
-            Arg { name: "limit", required: false, number: true, about: "how many entities to show: default 10, highest 50" },
+            Arg { name: "limit", required: false, number: true, about: "how many entities to show: default 20, highest 50" },
             Arg { name: "code", required: false, number: true, about: "how many lines of source to show: default 120, 0 for none" },
         ],
     })
@@ -575,7 +575,7 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
             BadNumber { text } => return grafel.answers.Text { text, bad: true },
         }
         let count: u64 = match lim {
-            .None => 10,
+            .None => 20,
             .Some(v) => v,
         }
         if count < 1 || count > 50 { return grafel.answers.Text { text: "limit must be an integer from 1 to 50", bad: true } }

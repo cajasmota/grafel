@@ -41,22 +41,17 @@ table:user  table
   read by UserService.listAll  com/example/demo/service/UserService.java:18, and 1 more
   written by UserService.create  com/example/demo/service/UserService.java:26
 com/example/demo/
+UserService.create  function  service/UserService.java:26
+  writes table table:user
+  called by UserController.createUser  controller/UserController.java:33
+  and 3 more
+User  type  model/User.java:7
+  created by UserService.create  service/UserService.java:26
 UserController.createUser  function  controller/UserController.java:33
   answers POST /users  controller/UserController.java:33
   calls User.getEmail  model/User.java:16, and 2 more
-UserController.listUsers  function  controller/UserController.java:23
-  answers GET /users  controller/UserController.java:23
-  calls UserService.listAll  service/UserService.java:18
-UserService.UserService  function  service/UserService.java:14
-UserService.listAll  function  service/UserService.java:18
-  reads table table:user
-  called by UserController.listUsers  controller/UserController.java:23
-User.getId  function  model/User.java:15
-User.getEmail  function  model/User.java:16
-  called by UserController.createUser  controller/UserController.java:33
-UserRepository.findByEmail  function  repository/UserRepository.java:11
-  called by UserService.findByEmail  service/UserService.java:22
-more: grafel flow table:user, grafel impact UserRepository.findByEmail
+UserRepository  type  repository/UserRepository.java:9
+more: grafel flow table:user, grafel impact UserRepository
 code:
 UserService.create  com/example/demo/service/UserService.java:26
 26      public User create(String email, String name) {
@@ -66,15 +61,12 @@ UserService.create  com/example/demo/service/UserService.java:26
 30          return repo.save(u);
 31      }
 next: User.setEmail  com/example/demo/model/User.java:18, User.setName  com/example/demo/model/User.java:19
+User.getId  com/example/demo/model/User.java:15
+15      public Long getId() { return id; }
+next: none
 UserController.createUser  com/example/demo/controller/UserController.java:33
 33      @PostMapping
 34      public User createUser(@RequestBody User payload) {
 35          return service.create(payload.getEmail(), payload.getName());
 36      }
 next: User.getEmail  com/example/demo/model/User.java:16, User.getName  com/example/demo/model/User.java:17
-UserController.listUsers  com/example/demo/controller/UserController.java:23
-23      @GetMapping
-24      public List<User> listUsers() {
-25          return service.listAll();
-26      }
-next: UserService.listAll  com/example/demo/service/UserService.java:18

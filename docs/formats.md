@@ -866,19 +866,23 @@ create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- 
   of `searched` (the sums of `rows` and `tokens`), read when the connection registers the function**, not FTS5's own: FTS5
   keeps the rows that `contentless_delete` removed in its averages, and its scores then differed from a fresh index's. The per-row
   length is FTS5's own (`xColumnSize`), which is right. Meaning: the same dot products as `search.vec`, ties to the smaller id.
-  `grafel search` scores files instead: BM25 over the same words (k1 1.5, b 0.75, length from `searched.tokens`), each
-  node of group 0 a file of its own with its own words, a test file counted 0.3 unless the question has `test`, and
-  `0.5 * idf'` added for a question word that stands in the file's path (`idf'` over the paths). The best 12 files each
-  give the one or two nodes with the highest `gp_rank(word)` (a type only when no function or system node of the file
-  matches).
+  `grafel search` scores nodes: `gp_rank(word)` over the question's words (each once, stop words out, joined with OR),
+  times the part of the question's words the node has; 0.3 when the node is in a test, mock, fixture or test harness
+  (unless the question asks for tests); 0.3 for a function of at most four lines with no outgoing link (a getter or
+  setter). The 400 best lift the nodes that link to them (calls 1, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 22, at most
+  40 for each target): a caller j adds 0.5 of the three largest of `s(target) / (1 + ln(1 + links into target))`, and
+  needs no word of the question itself. The best node of each file comes first, by score and then by the smaller id, at
+  most twenty.
 - **Answers.** `grafel search` and `grafel search-batch` answer from these tables when they are there. `grafel search` prints
-  at most eight entities for a question in words, each as its name, kind and file:line, with at most three lines under it for
-  the links that cross systems first and then its callers and callees in project code (the words are the one table in
+  at most twenty entities for a question in words, grouped by folder as before; the first eight have their connections, the
+  others one line each. Each entity is its name, kind and file:line, with at most three lines under it for the links that
+  cross systems first and then its callers and callees in project code (the words are the one table in
   `src/questions/words.blood`); one hit may show up to ten lines. Exact names of question words written as names (a capital
   inside, `_`, `-`, `.`, `/` or a digit; or a one-word question) come first, at most three. Tests come last and only appear
   when the question has the word `test`. Neighbours whose files share a folder at least three parts deep stand under a line
   with that folder, and their paths are written from there. The last line is `more: grafel flow NAME` and/or
-  `grafel impact NAME`; no hit is `nothing found for ...; try one name with find`. At most 60 lines and 7,000 characters.
+  `grafel impact NAME`; no hit is `nothing found for ...; try one name with find`. The answer stays under 12,000 characters
+  with the code of the best three, chosen from the new order.
   `grafel search-batch` prints numbers: a node's id less one (a `cross` node: after the languages' count). Those are a fresh
   graph's numbers, and not after an edit: read them with that in mind.
 - **The finish.** `stage-db-finish` checks the whole file (`PRAGMA quick_check`, on a new connection) before the

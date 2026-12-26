@@ -28,30 +28,33 @@ legacy-queue  infra/app.ts:16
     sends to topic alerts
 not in this repository: io.awspring (1)
 $ search order total
-java/src/main/java/com/acme/
-OrderHandler.OrderHandler  function  OrderHandler.java:16
-OrderHandler.handleRequest  function  OrderHandler.java:20
+NewOrders  function  go/repo/repo.go:16
+  called by handle  go/cmd/a/main.go:24
+  creates Orders  go/repo/repo.go:11
+OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.java:20
   sends to queue Orders  infra/app.ts:14
   writes table orders-archive
 Orders  queue  infra/app.ts:14
   sent by Publisher.Send  go/publisher/publisher.go:20, and 1 more
-NewOrders  function  go/repo/repo.go:16
-  called by handle  go/cmd/a/main.go:24
-  creates Orders  go/repo/repo.go:11
-Orders.Partner  function  go/repo/repo.go:31
-  reads table partners
-  called by handle  go/cmd/a/main.go:24
-OrderRepo.__init__  function  py/repo.py:8
-  called by main  py/handler.py:13
-OrderRepo.save  function  py/repo.py:12
-  writes table Table  infra/app.ts:18
-  called by main  py/handler.py:13
-more: grafel flow OrderHandler.OrderHandler, grafel impact OrderRepo.save
+OrderRepo  type  py/repo.py:7
+  created by main  py/handler.py:13
+handle  function  go/cmd/a/main.go:24
+  sends to queue legacy-queue  infra/app.ts:16
+  calls Bus.Publish  go/cmd/a/main.go:22, and 6 more
+  creates Bus  go/cmd/a/main.go:20
+main  function  py/handler.py:13
+  run by PyWrite  infra/app.ts:28
+  sends to function report-fn
+  and 5 more
+Publisher.Send  function  go/publisher/publisher.go:20
+  sends to queue Orders  infra/app.ts:14, and 1 more
+  called by handle  go/cmd/a/main.go:24, and 1 more
+more: grafel flow NewOrders, grafel impact Publisher.Send
 code:
-OrderHandler.OrderHandler  java/src/main/java/com/acme/OrderHandler.java:16
-16      public OrderHandler() {
-17          this.queueUrl = System.getenv("APP_QUEUE");
-18      }
+NewOrders  go/repo/repo.go:16
+16  func NewOrders(db *dynamodb.Client, table string) *Orders {
+17  	return &Orders{db: db, table: table}
+18  }
 next: none
 OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
 20      public String handleRequest(String input) {
@@ -69,31 +72,33 @@ OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
 32          return input;
 33      }
 next: none
-NewOrders  go/repo/repo.go:16
-16  func NewOrders(db *dynamodb.Client, table string) *Orders {
-17  	return &Orders{db: db, table: table}
-18  }
+OrderRepo.__init__  py/repo.py:8
+8      def __init__(self, table_name):
+9          self.table = ddb.Table(table_name)
 next: none
 $ search order total --code 0
-java/src/main/java/com/acme/
-OrderHandler.OrderHandler  function  OrderHandler.java:16
-OrderHandler.handleRequest  function  OrderHandler.java:20
+NewOrders  function  go/repo/repo.go:16
+  called by handle  go/cmd/a/main.go:24
+  creates Orders  go/repo/repo.go:11
+OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.java:20
   sends to queue Orders  infra/app.ts:14
   writes table orders-archive
 Orders  queue  infra/app.ts:14
   sent by Publisher.Send  go/publisher/publisher.go:20, and 1 more
-NewOrders  function  go/repo/repo.go:16
-  called by handle  go/cmd/a/main.go:24
-  creates Orders  go/repo/repo.go:11
-Orders.Partner  function  go/repo/repo.go:31
-  reads table partners
-  called by handle  go/cmd/a/main.go:24
-OrderRepo.__init__  function  py/repo.py:8
-  called by main  py/handler.py:13
-OrderRepo.save  function  py/repo.py:12
-  writes table Table  infra/app.ts:18
-  called by main  py/handler.py:13
-more: grafel flow OrderHandler.OrderHandler, grafel impact OrderRepo.save
+OrderRepo  type  py/repo.py:7
+  created by main  py/handler.py:13
+handle  function  go/cmd/a/main.go:24
+  sends to queue legacy-queue  infra/app.ts:16
+  calls Bus.Publish  go/cmd/a/main.go:22, and 6 more
+  creates Bus  go/cmd/a/main.go:20
+main  function  py/handler.py:13
+  run by PyWrite  infra/app.ts:28
+  sends to function report-fn
+  and 5 more
+Publisher.Send  function  go/publisher/publisher.go:20
+  sends to queue Orders  infra/app.ts:14, and 1 more
+  called by handle  go/cmd/a/main.go:24, and 1 more
+more: grafel flow NewOrders, grafel impact Publisher.Send
 $ search Config
 Config  type  go/config/config.go:3
 config  type  ts/config.ts:1
@@ -163,11 +168,7 @@ Listener.on  java/src/main/java/com/acme/Listener.java:16
     sent by handle  go/cmd/a/main.go:24
 reached from: 0 endpoints, 1 queue, 0 schedules; 1 file; 0 tests
 $ search handle listener
-java/src/main/java/com/acme/
-Listener.Listener  function  Listener.java:11
-Listener.on  function  Listener.java:16
-  receives from queue legacy-queue  infra/app.ts:16
-  sends to topic alerts
+Listener  type  java/src/main/java/com/acme/Listener.java:7
 handle  function  go/cmd/b/main.go:12
   calls New  go/publisher/publisher.go:15, and 1 more
 handle  function  go/cmd/a/main.go:24
@@ -180,19 +181,16 @@ OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.j
 OrderRepo.save  function  py/repo.py:12
   writes table Table  infra/app.ts:18
   called by main  py/handler.py:13
-more: grafel flow Listener.Listener, grafel impact OrderRepo.save
+main  function  py/handler.py:13
+  run by PyWrite  infra/app.ts:28
+  sends to function report-fn
+  and 5 more
+more: grafel flow Listener, grafel impact main
 code:
 Listener.Listener  java/src/main/java/com/acme/Listener.java:11
 11      public Listener(SnsTemplate sns) {
 12          this.sns = sns;
 13      }
-next: none
-Listener.on  java/src/main/java/com/acme/Listener.java:16
-16      @SqsListener("${app.queue}")
-17      void on(String message) {
-18          // case 25: a topic by its ARN.
-19          sns.sendNotification("arn:aws:sns:eu-west-1:111111111111:alerts", message, "s");
-20      }
 next: none
 handle  go/cmd/b/main.go:12
 also: handle  go/cmd/a/main.go:24
@@ -201,21 +199,44 @@ also: handle  go/cmd/a/main.go:24
 14  	return nil
 15  }
 next: New  go/publisher/publisher.go:15, Publisher.Send  go/publisher/publisher.go:20
+OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
+20      public String handleRequest(String input) {
+21          // case 22: a builder.
+22          sqs.sendMessage(SendMessageRequest.builder().queueUrl(System.getenv("APP_QUEUE")).messageBody(input).build());
+23          // case 23: a builder in a lambda, the name in a field.
+24          sqs.sendMessage(r -> r.queueUrl(this.queueUrl).messageBody(input));
+25          // case 24: the enhanced client.
+26          DynamoDbTable<Order> archive = enhanced.table("orders-archive", null);
+27          archive.putItem(new Order());
+28          // case 26: no link, the value is not followed.
+29          sqs.sendMessage(r -> r.queueUrl(settings.find(input)).messageBody(input));
+30          // case 27: no link, this function has no BUCKET.
+31          s3.getObject(r -> r.bucket(System.getenv("BUCKET")).key(input));
+32          return input;
+33      }
+next: none
 $ search who writes to the table and what starts it
-PyWrite  function in AWS  infra/app.ts:28
-  runs main  py/handler.py:13
-Table  table  infra/app.ts:18
-  read by handler  ts/send.ts:18
-  written by Orders.Put  go/repo/repo.go:21, and 2 more
 Orders.PutAll  function  go/repo/repo.go:26
   writes table Table  infra/app.ts:18
   called by handle  go/cmd/a/main.go:24
-NewOrders  function  go/repo/repo.go:16
-  called by handle  go/cmd/a/main.go:24
-  creates Orders  go/repo/repo.go:11
-OrderRepo.__init__  function  py/repo.py:8
+PyWrite  function in AWS  infra/app.ts:28
+  runs main  py/handler.py:13
+handle  function  go/cmd/a/main.go:24
+  sends to queue legacy-queue  infra/app.ts:16
+  calls Bus.Publish  go/cmd/a/main.go:22, and 6 more
+  creates Bus  go/cmd/a/main.go:20
+handler  function  ts/send.ts:18
+  reads table Table  infra/app.ts:18
+  run by TsSend  infra/app.ts:27
+  and 7 more
+OrderRepo.save  function  py/repo.py:12
+  writes table Table  infra/app.ts:18
   called by main  py/handler.py:13
-more: grafel flow PyWrite, grafel impact OrderRepo.__init__
+main  function  py/handler.py:13
+  run by PyWrite  infra/app.ts:28
+  sends to function report-fn
+  and 5 more
+more: grafel flow Orders.PutAll, grafel impact main
 code:
 main  py/handler.py:13
 13  def main(event, context):
@@ -232,51 +253,65 @@ main  py/handler.py:13
 24      ddb = boto3.client("dynamodb")
 25      ddb.get_item(TableName=event["table"], Key={})
 next: OrderRepo.__init__  py/repo.py:8, OrderRepo.save  py/repo.py:12
-Orders.Put  go/repo/repo.go:21
-21  func (o *Orders) Put(ctx context.Context) {
-22  	o.db.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(o.table)})
-23  }
-next: none
 Orders.PutAll  go/repo/repo.go:26
 26  func (o *Orders) PutAll(ctx context.Context, items []types.WriteRequest) {
 27  	o.db.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{RequestItems: map[string][]types.WriteRequest{o.table: items}})
 28  }
 next: none
+handle  go/cmd/a/main.go:24
+24  func handle(ctx context.Context, key string) error {
+25  	var cfg config.Config
+26  	env.Parse(&cfg)
+27  	p := publisher.New(client, os.Getenv("QUEUE_URL"))
+28  	p.Send(ctx, "x")
+29  	o := repo.NewOrders(nil, cfg.Table)
+30  	o.Put(ctx)
+31  	o.PutAll(ctx, nil)
+32  	o.Partner(ctx)
+33  	// case 3: a constant of another package.
+34  	client.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: aws.String(names.Legacy)})
+35  	urls := map[string]string{}
+36  	// case 5: no link, picked while running.
+37  	client.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: aws.String(urls[key])})
+38  	// case 6: no link, the variable is not set for this function.
+39  	client.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: aws.String(os.Getenv("MISSING"))})
+40  	// case 8: no link, our own Publish and no library call.
+41  	Bus{}.Publish(ctx, "m")
+42  	return nil
+43  }
+next: New  go/publisher/publisher.go:15, Publisher.Send  go/publisher/publisher.go:20, NewOrders  go/repo/repo.go:16, Orders.Put  go/repo/repo.go:21, Orders.Partner  go/repo/repo.go:31, and 1 more
 $ search send order to the queue
-Orders  queue  infra/app.ts:14
-  sent by Publisher.Send  go/publisher/publisher.go:20, and 1 more
-java/src/main/java/com/acme/
-OrderHandler.OrderHandler  function  OrderHandler.java:16
-OrderHandler.handleRequest  function  OrderHandler.java:20
-  sends to queue Orders  infra/app.ts:14
-  writes table orders-archive
-lookup  function  ts/send.ts:14
-  called by handler  ts/send.ts:18
-handler  function  ts/send.ts:18
-  reads table Table  infra/app.ts:18
-  run by TsSend  infra/app.ts:27
-  and 7 more
 Publisher.Send  function  go/publisher/publisher.go:20
   sends to queue Orders  infra/app.ts:14, and 1 more
   called by handle  go/cmd/a/main.go:24, and 1 more
-TsSend  function in AWS  infra/app.ts:27
-  runs handler  ts/send.ts:18
+Orders  queue  infra/app.ts:14
+  sent by Publisher.Send  go/publisher/publisher.go:20, and 1 more
+OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.java:20
+  sends to queue Orders  infra/app.ts:14
+  writes table orders-archive
+handle  function  go/cmd/a/main.go:24
+  sends to queue legacy-queue  infra/app.ts:16
+  calls Bus.Publish  go/cmd/a/main.go:22, and 6 more
+  creates Bus  go/cmd/a/main.go:20
+countdown  function  ts/send.ts:33
+  called by countdown  ts/send.ts:33
+  calls countdown  ts/send.ts:33
 NewOrders  function  go/repo/repo.go:16
   called by handle  go/cmd/a/main.go:24
   creates Orders  go/repo/repo.go:11
-Orders.Partner  function  go/repo/repo.go:31
-OrderRepo.__init__  function  py/repo.py:8
-more: grafel flow Orders, grafel impact OrderRepo.__init__
+Listener.on  function  java/src/main/java/com/acme/Listener.java:16
+  receives from queue legacy-queue  infra/app.ts:16
+  sends to topic alerts
+handle  function  go/cmd/b/main.go:12
+  calls New  go/publisher/publisher.go:15, and 1 more
+OrderRepo  type  py/repo.py:7
+main  function  py/handler.py:13
+more: grafel flow Publisher.Send, grafel impact main
 code:
 Publisher.Send  go/publisher/publisher.go:20
 20  func (p *Publisher) Send(ctx context.Context, body string) {
 21  	p.client.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: aws.String(p.url), MessageBody: aws.String(body)})
 22  }
-next: none
-OrderHandler.OrderHandler  java/src/main/java/com/acme/OrderHandler.java:16
-16      public OrderHandler() {
-17          this.queueUrl = System.getenv("APP_QUEUE");
-18      }
 next: none
 OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
 20      public String handleRequest(String input) {
@@ -293,6 +328,11 @@ OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
 31          s3.getObject(r -> r.bucket(System.getenv("BUCKET")).key(input));
 32          return input;
 33      }
+next: none
+NewOrders  go/repo/repo.go:16
+16  func NewOrders(db *dynamodb.Client, table string) *Orders {
+17  	return &Orders{db: db, table: table}
+18  }
 next: none
 $ callers Table
 0 callers of Table

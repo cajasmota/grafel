@@ -1,8 +1,7 @@
 $ search total
 total  function  app.py:1
 total_total_total  function  app.py:13
-total_total  function  app.py:5
-more: grafel flow total, grafel impact total_total
+more: grafel flow total, grafel impact total_total_total
 code:
 total  app.py:1
 1  def total():
@@ -12,15 +11,10 @@ total_total_total  app.py:13
 13  def total_total_total():
 14      pass
 next: none
-total_total  app.py:5
-5  def total_total():
-6      pass
-next: none
 $ search Total
 Total  function  app.py:29
 total_total_total  function  app.py:13
-total_total  function  app.py:5
-more: grafel flow Total, grafel impact total_total
+more: grafel flow Total, grafel impact total_total_total
 code:
 Total  app.py:29
 29  def Total():
@@ -30,22 +24,13 @@ total_total_total  app.py:13
 13  def total_total_total():
 14      pass
 next: none
-total_total  app.py:5
-5  def total_total():
-6      pass
-next: none
 $ search order total
 order_total_of_total  function  app.py:9
-total_total_total  function  app.py:13
-more: grafel flow order_total_of_total, grafel impact total_total_total
+more: grafel flow order_total_of_total
 code:
 order_total_of_total  app.py:9
 9  def order_total_of_total():
 10      pass
-next: none
-total_total_total  app.py:13
-13  def total_total_total():
-14      pass
 next: none
 $ search Owner.name
 Owner.name  function  app.py:34

@@ -63,7 +63,7 @@ priv fn sa_node(db: grafel.db.Db, mut st: SAState, id: i64) -> SNode needs { gra
             let o = sa_node(db, mut st, out.owner)?
             if o.kind == 3 { out.shown = "${o.shown}.${out.name}" }
         }
-        out.is_test = out.kind == 4 && grafel.files.is_test(out.path.clone())
+        out.is_test = grafel.search.is_test_path(out.path.clone())
     }
     let kept = out.clone()
     st.nodes.insert(id, out)
@@ -618,7 +618,7 @@ priv fn sa_choose_code(db: grafel.db.Db, mut c: ShowCtx, mut st: SAState, cands:
             },
             .None => {},
         }
-        if grafel.files.is_test(e.file.clone()) {
+        if grafel.search.is_test_path(e.file.clone()) {
             sa_entry_add(mut fallback, mut fallback_pos, cand.func, e, key, cand.rscore)
             continue
         }

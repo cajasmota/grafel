@@ -56,9 +56,8 @@ static int grafel_rank_data(const Fts5ExtensionApi *pApi, Fts5Context *pFts, GpR
   return SQLITE_OK;
 }
 
-// grafel_rank(word): the score of the current row for the query's phrases; larger is better.
-static void grafel_rank_fn(const Fts5ExtensionApi *pApi, Fts5Context *pFts, sqlite3_context *pCtx, int nVal, sqlite3_value **apVal) {
-  (void)nVal; (void)apVal;
+// The BM25 score of the current row for the query's phrases; larger is better.
+static int grafel_score(const Fts5ExtensionApi *pApi, Fts5Context *pFts, double *out) {
   GpRankData *p = NULL;
   int nInst = 0;
   int rc = grafel_rank_data(pApi, pFts, &p);
@@ -77,14 +76,37 @@ static void grafel_rank_fn(const Fts5ExtensionApi *pApi, Fts5Context *pFts, sqli
     rc = pApi->xColumnSize(pFts, -1, &nTok);
     D = (double)nTok;
   }
-  if (rc != SQLITE_OK) { sqlite3_result_error_code(pCtx, rc); return; }
+  if (rc != SQLITE_OK) return rc;
   double score = 0.0;
   for (int i = 0; i < p->nPhrase; i++) {
     double f = p->aFreq[i];
     if (f <= 0.0) continue;
     score += p->aIDF[i] * ((f * (GRAFEL_K1 + 1.0)) / (f + GRAFEL_K1 * (1 - GRAFEL_B + GRAFEL_B * D / p->avgdl)));
   }
+  *out = score;
+  return SQLITE_OK;
+}
+
+// grafel_rank(word): the score of the current row for the query's phrases; larger is better.
+static void grafel_rank_fn(const Fts5ExtensionApi *pApi, Fts5Context *pFts, sqlite3_context *pCtx, int nVal, sqlite3_value **apVal) {
+  (void)nVal; (void)apVal;
+  double score = 0.0;
+  int rc = grafel_score(pApi, pFts, &score);
+  if (rc != SQLITE_OK) { sqlite3_result_error_code(pCtx, rc); return; }
   sqlite3_result_double(pCtx, score);
+}
+
+// grafel_rank_bits(word): the same score as 8 bytes, its double bits, the smallest byte first.
+static void grafel_rank_bits_fn(const Fts5ExtensionApi *pApi, Fts5Context *pFts, sqlite3_context *pCtx, int nVal, sqlite3_value **apVal) {
+  (void)nVal; (void)apVal;
+  double score = 0.0;
+  int rc = grafel_score(pApi, pFts, &score);
+  if (rc != SQLITE_OK) { sqlite3_result_error_code(pCtx, rc); return; }
+  uint64_t u = 0;
+  memcpy(&u, &score, sizeof(u));
+  unsigned char b[8];
+  for (int i = 0; i < 8; i++) b[i] = (unsigned char)(u >> (8 * i));
+  sqlite3_result_blob(pCtx, b, 8, SQLITE_TRANSIENT);
 }
 
 // grafel_counts(word): how often each phrase of the query stands in the current row, two bytes each, and then the number of
@@ -131,8 +153,14 @@ uint32_t grafel_rank_register(uint64_t h) {
   if (rc == SQLITE_OK) rc = sqlite3_step(st) == SQLITE_ROW ? SQLITE_OK : SQLITE_ERROR;
   sqlite3_finalize(st);
   if (rc != SQLITE_OK || !api) { sqlite3_free(t); return (uint32_t)(rc != SQLITE_OK ? rc : SQLITE_ERROR); }
-  // The totals are the user data of the function; xDestroy frees them with it.
+  // The totals are the user data of the functions; xDestroy frees each copy with its function.
+  GpTotals *t2 = (GpTotals *)sqlite3_malloc(sizeof(GpTotals));
+  if (!t2) { sqlite3_free(t); return SQLITE_NOMEM; }
+  *t2 = *t;
   rc = api->xCreateFunction(api, "grafel_rank", t, grafel_rank_fn, sqlite3_free);
-  if (rc == SQLITE_OK) rc = api->xCreateFunction(api, "grafel_counts", NULL, grafel_counts_fn, NULL);
+  if (rc != SQLITE_OK) { sqlite3_free(t); sqlite3_free(t2); return (uint32_t)rc; }
+  rc = api->xCreateFunction(api, "grafel_rank_bits", t2, grafel_rank_bits_fn, sqlite3_free);
+  if (rc != SQLITE_OK) { sqlite3_free(t2); return (uint32_t)rc; }
+  rc = api->xCreateFunction(api, "grafel_counts", NULL, grafel_counts_fn, NULL);
   return (uint32_t)rc;
 }

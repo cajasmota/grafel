@@ -923,36 +923,43 @@ priv fn db_words(db: grafel.db.Db, query: str) -> Vec<Found> needs { grafel.db.D
     out
 }
 
-/// Which of the terms stand in a path: bit `i` for `terms[i]`.
-priv fn path_terms(path: str, terms: [str], stop: Terms, mut words: Words, mut stemmed: std.bytes.Bytes) -> u64 {
-    words.b.clear()
-    words.ends.clear()
-    split_into(std.bytes.of_str(path), mut words)
-    let out: u64 = 0
-    let from: u64 = 0
-    for k in 0..words.ends.len() {
-        let to = words.ends[k].to_u64()
-        let w = words.b.view_of()[from..to]
-        from = to
-        if !index_word(w, stop, mut stemmed) { continue }
-        for i in 0..terms.len() {
-            if std.slice.cmp(std.bytes.of_str(terms[i]), stemmed.view_of()) is .Equal { let bit: u64 = 1; out = out | (bit << i.to_u32()) }
-        }
+/// Whether a path is test code for search: `is_test`, and the folders and names that hold tests, mocks and fixtures.
+pub fn is_test_path(p: str) -> bool {
+    if grafel.files.is_test(p) { return true }
+    if p.contains("test-harness") { return true }
+    for part in p.split("/") {
+        if part == "mocks" || part == "testdata" || part == "e2e" || part == "itutil" { return true }
     }
-    out
+    false
 }
 
-/// A node that has a word of the question: its place in the list of groups, and where its counts are.
+/// One node with its score while a search is ranked.
 @derive(Copy)
-priv struct Hit { node: i64, group: u32, size: u32 }
+priv struct Scored { id: i64, score: f64 }
 
-/// BM25 of a count: k1 1.5, b 0.75.
-priv fn bm(tf: f64, idf: f64, long: f64) -> f64 { idf * (tf * 2.5) / (tf + 1.5 * (0.25 + 0.75 * long)) }
+/// Records one of the parts that lift a caller.
+priv fn add_lift(mut parts: Map<i64, Vec<f64>>, j: i64, value: f64) {
+    let list: Vec<f64> = match parts.get_cloned(j) {
+        .Some(x) => x,
+        .None => [],
+    }
+    list.push(value)
+    parts.insert(j, list)
+}
 
-/// The nodes that answer a question in words best: the best `most` files by BM25 over all their words, and from each its one
-/// or two best nodes. A node without a file (a queue, a table) counts as a file of its own. A test counts 0.3. A type is left
-/// out when a function or system node of its file has a word, too.
-/// Measured with 20 questions on 20,000 files: the files that hold the answer come out twice as often as by the best nodes.
+/// The sum of the three largest of a node's parts.
+priv fn top3_sum(xs: Vec<f64>) -> f64 {
+    let sorted = xs.clone()
+    sorted.sort_by { a, b => if a > b { .Less } else if a < b { .Greater } else { .Equal } }
+    let n = if sorted.len() < 3 { sorted.len() } else { 3 }
+    let total: f64 = 0.0
+    for i in 0..n { total += sorted[i] }
+    total
+}
+
+/// The nodes that answer a question in words best: BM25 by `grafel_rank` over the question's words, times the part
+/// of them the node has; tests and getters count 0.3; the 400 best lift the nodes that link to them; then the best
+/// node of each file, in order, at most `most`.
 pub fn DbSearcher.file_nodes(s: DbSearcher, query: str, wants_test: bool, most: u64) -> Vec<i64>
     needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let terms = question_terms(query)
@@ -960,113 +967,85 @@ pub fn DbSearcher.file_nodes(s: DbSearcher, query: str, wants_test: bool, most: 
     let nt = terms.len()
     if nt == 0 { return [] }
     let db = s.db
-    let paths: Vec<str> = []
-    let long: Vec<f64> = []
-    let group_of: Vec<u32> = []
-    let sq = db.prepare("select path, nodes, tokens from searched where file > 0 order by file")?
-    defer sq.finalize()?
-    while sq.step()? {
-        let g = paths.len().to_u32()
-        paths.push(sq.column_text(0)?)
-        long.push(sq.column_i64(2).to_f64())
-        let nodes = sq.column_bytes(1)
-        for j in 0..(nodes.len() / 4) {
-            let id = le(nodes.view_of(), 4 * j, 4)
-            if id >= 1000000000 { continue }
-            while group_of.len() <= id { group_of.push(4294967295) }
-            group_of[id] = g
-        }
-    }
-    let files = paths.len()
-    // One pass over the rows that have a word.
     let quoted: Vec<str> = []
     for t in terms { quoted.push("\"$t\"") }
-    let hits: Vec<Hit> = []
-    let counts: Vec<u16> = []
-    let hq = db.prepare("select rowid, grafel_counts(word) from word where word match ?1")?
+    let expr = std.text.join(quoted, " OR ")
+    let scores: Map<i64, f64> = []
+    let paths: Map<i64, str> = []
+    let initial: Vec<Scored> = []
+    let hq = db.prepare("select word.rowid, grafel_rank_bits(word), grafel_counts(word), coalesce(n.kind, 0), coalesce(n.len, 0), coalesce(f.path, ''), case when n.kind = 4 and n.len > 0 and n.len <= 4 then (select count(*) from link where link.src = word.rowid) else 0 end from word left join node n on n.id = word.rowid left join file f on f.node = n.file where word match ?1")?
     defer hq.finalize()?
-    hq.bind_text(1, std.text.join(quoted, " OR "))?
+    hq.bind_text(1, expr)?
     while hq.step()? {
         let id = hq.column_i64(0)
-        let c = hq.column_bytes(1)
-        let size = le(c.view_of(), 2 * nt, 4).to_u32()
-        let g: u32 = if id.to_u64() < group_of.len() { group_of[id.to_u64()] } else { 4294967295 }
-        if g == 4294967295 {
-            g = long.len().to_u32()
-            long.push(size.to_f64())
+        let bits = hq.column_bytes(1)
+        let rank = std.f64.from_bits(le(bits.view_of(), 0, 8))
+        let c = hq.column_bytes(2)
+        let present: u64 = 0
+        for i in 0..nt { if le(c.view_of(), 2 * i, 2) > 0 { present += 1 } }
+        if present == 0 { continue }
+        let kind = hq.column_i64(3)
+        let len = hq.column_i64(4)
+        let path = hq.column_text(5)?
+        let out_links = hq.column_i64(6)
+        let score = rank * (present.to_f64() / nt.to_f64())
+        if !wants_test && is_test_path(path.clone()) { score *= 0.3 }
+        if kind == 4 && len > 0 && len <= 4 && out_links == 0 { score *= 0.3 }
+        if score <= 0.0 { continue }
+        scores.insert(id, score)
+        paths.insert(id, path)
+        initial.push(Scored { id, score })
+    }
+    // The 400 best lift the nodes that have a link to them.
+    initial.sort_by { u, v => if u.score > v.score { .Less } else if u.score < v.score { .Greater } else { u.id.cmp(v.id) } }
+    let top_n = if initial.len() < 400 { initial.len() } else { 400 }
+    let parts: Map<i64, Vec<f64>> = []
+    let inq = db.prepare("select l.src, coalesce(f.path, '') from link l join node n on n.id = l.src left join file f on f.node = n.file where l.dst = ?1 and l.src > 0 and l.kind in (1, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 22) group by l.src order by l.src limit 40")?
+    defer inq.finalize()?
+    let cntq = db.prepare("select count(*) from link where dst = ?1 and src > 0 and kind in (1, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 22)")?
+    defer cntq.finalize()?
+    for i in 0..top_n {
+        let target = initial[i].id
+        let target_score = initial[i].score
+        cntq.reset()?
+        cntq.bind_i64(1, target)?
+        let nlinks: i64 = 0
+        if cntq.step()? { nlinks = cntq.column_i64(0) }
+        let denom = 1.0 + std.f64.ln(1.0 + nlinks.to_f64())
+        inq.reset()?
+        inq.bind_i64(1, target)?
+        while inq.step()? {
+            let j = inq.column_i64(0)
+            let jp = inq.column_text(1)?
+            if !wants_test && is_test_path(jp.clone()) { continue }
+            paths.insert(j, jp)
+            add_lift(mut parts, j, target_score / denom)
         }
-        hits.push(Hit { node: id, group: g, size })
-        for i in 0..nt { counts.push(le(c.view_of(), 2 * i, 2).to_u16()) }
     }
-    let groups = long.len()
-    let tf: Vec<u32> = std.Vec.filled<u32>(groups * nt, 0)
-    for h in 0..hits.len() {
-        let at = hits[h].group.to_u64() * nt
-        for i in 0..nt { tf[at + i] += counts[h * nt + i].to_u32() }
-    }
-    let total: f64 = 0.0
-    for l in long { total += l }
-    let mean = total / groups.to_f64()
-    let stop = stop_words()
-    let words = Words.new()
-    let stemmed = std.bytes.Bytes.new()
-    let in_path: Vec<u64> = []
-    for p in paths { in_path.push(path_terms(p, terms, stop, mut words, mut stemmed)) }
-    let idf: Vec<f64> = []
-    let pidf: Vec<f64> = []
-    for i in 0..nt {
-        let df: u64 = 0
-        for g in 0..groups { if tf[g * nt + i] > 0 { df += 1 } }
-        let dp: u64 = 0
-        for m in in_path { if (m >> i.to_u32()) & 1 == 1 { dp += 1 } }
-        idf.push(std.f64.ln(1.0 + (groups.to_f64() - df.to_f64() + 0.5) / (df.to_f64() + 0.5)))
-        pidf.push(std.f64.ln(1.0 + (files.to_f64() - dp.to_f64() + 0.5) / (dp.to_f64() + 0.5)))
-    }
-    let scored: Vec<(f64, u64)> = []
-    for g in 0..groups {
-        let score: f64 = 0.0
-        for i in 0..nt {
-            let n = tf[g * nt + i]
-            if n > 0 { score += bm(n.to_f64(), idf[i], long[g] / mean) }
-            if g < files && (in_path[g] >> i.to_u32()) & 1 == 1 { score += 0.5 * pidf[i] }
+    for j in parts.keys_view() {
+        let v = parts.get_cloned(j.clone()) ?? []
+        let lift = 0.5 * top3_sum(v)
+        if lift > 0.0 {
+            let had = scores.get_cloned(j.clone()) ?? 0.0
+            scores.insert(j.clone(), had + lift)
         }
-        if score == 0.0 { continue }
-        if g < files && !wants_test && grafel.files.is_test(paths[g]) { score *= 0.3 }
-        scored.push((score, g))
     }
-    scored.sort_by { u, v => if u.0 > v.0 { .Less } else if u.0 < v.0 { .Greater } else { u.1.cmp(v.1) } }
-    // The best nodes of the best files.
-    let place: Map<u32, u64> = []
-    for i in 0..scored.len() { if i < most { place.insert(scored[i].1.to_u32(), i) } }
-    let of: Vec<Vec<(f64, i64)>> = []
-    for _ in 0..place.len() { of.push([]) }
-    for h in 0..hits.len() {
-        let .Some(at) = place.get_cloned(hits[h].group) else { continue }
-        let score: f64 = 0.0
-        for i in 0..nt {
-            let n = counts[h * nt + i]
-            if n > 0 { score += bm(n.to_f64(), idf[i], hits[h].size.to_f64() / 45.0) }
-        }
-        of[at].push((score, hits[h].node))
+    let all: Vec<Scored> = []
+    for id in scores.keys_view() {
+        let score = scores.get_cloned(id.clone()) ?? 0.0
+        all.push(Scored { id: id.clone(), score })
     }
-    let kq = db.prepare("select kind, line from node where id = ?1")?
-    defer kq.finalize()?
+    all.sort_by { u, v => if u.score > v.score { .Less } else if u.score < v.score { .Greater } else { u.id.cmp(v.id) } }
+    let seen: Set<str> = Set.new()
     let out: Vec<i64> = []
-    for i in 0..of.len() {
-        of[i].sort_by { u, v => if u.0 > v.0 { .Less } else if u.0 < v.0 { .Greater } else { u.1.cmp(v.1) } }
-        let types: Vec<i64> = []
-        let others: Vec<i64> = []
-        for k in 0..of[i].len() {
-            kq.reset()?
-            kq.bind_i64(1, of[i][k].1)?
-            if !kq.step()? { continue }
-            let kind = kq.column_i64(0)
-            if kind < 3 { continue }
-            if kind == 3 { types.push(of[i][k].1) } else { others.push(of[i][k].1) }
-            if others.len() == 2 { break }
+    for e in all {
+        if out.len() >= most { break }
+        let p = paths.get_cloned(e.id) ?? ""
+        let key = if p == "" { "n:${e.id}" } else { "f:$p" }
+        if !seen.contains(key.clone()) {
+            let _ = seen.insert(key)
+            out.push(e.id)
         }
-        if others.len() == 0 { if types.len() > 0 { others.push(types[0]) } }
-        for x in others { out.push(x) }
     }
     out
 }
