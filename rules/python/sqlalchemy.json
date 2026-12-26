@@ -1,0 +1,120 @@
+[
+ {
+  "id": "sqlalchemy-model",
+  "on": "class",
+  "implements": [
+   "Model"
+  ],
+  "model_base": "sqlalchemy.orm.DeclarativeBase",
+  "table_format": "{table}",
+  "table_key": "__tablename__",
+  "manager_base": "sqlalchemy.orm.Session",
+  "queryset_base": "sqlalchemy.orm.Query",
+  "writes": [
+   "save",
+   "delete",
+   "update",
+   "add",
+   "add_all",
+   "merge",
+   "insert",
+   "sqlalchemy.Delete",
+   "sqlalchemy.Insert",
+   "sqlalchemy.Update",
+   "sqlmodel.Delete",
+   "sqlmodel.Insert",
+   "sqlmodel.Update"
+  ],
+  "emit": [
+   {
+    "kind": "SCOPE.Datastore",
+    "name": "table:model",
+    "shared": true,
+    "in": "MAPS_TO"
+   }
+  ],
+  "view_read_bases": [
+   "sqlalchemy.Select",
+   "sqlmodel.Select"
+  ]
+ },
+ {
+  "id": "flask-sqlalchemy-model",
+  "on": "class",
+  "implements": [
+   "Model"
+  ],
+  "model_base": "flask_sqlalchemy.SQLAlchemy.Model",
+  "table_format": "{snake}",
+  "table_key": "__tablename__",
+  "manager_base": "sqlalchemy.orm.Session",
+  "queryset_base": "sqlalchemy.orm.Query",
+  "writes": [
+   "save",
+   "delete",
+   "update",
+   "add",
+   "add_all",
+   "merge",
+   "insert",
+   "sqlalchemy.Delete",
+   "sqlalchemy.Insert",
+   "sqlalchemy.Update",
+   "sqlmodel.Delete",
+   "sqlmodel.Insert",
+   "sqlmodel.Update"
+  ],
+  "emit": [
+   {
+    "kind": "SCOPE.Datastore",
+    "name": "table:model",
+    "shared": true,
+    "in": "MAPS_TO"
+   }
+  ],
+  "view_read_bases": [
+   "sqlalchemy.Select",
+   "sqlmodel.Select"
+  ]
+ },
+ {
+  "id": "sqlmodel-model",
+  "on": "class",
+  "implements": [
+   "SQLModel"
+  ],
+  "model_base": "sqlmodel.SQLModel",
+  "table_format": "{snake}",
+  "table_key": "__tablename__",
+  "abstract_key": "table",
+  "manager_base": "sqlmodel.Session",
+  "queryset_base": "sqlalchemy.orm.Query",
+  "writes": [
+   "save",
+   "delete",
+   "update",
+   "add",
+   "add_all",
+   "merge",
+   "insert",
+   "sqlalchemy.Delete",
+   "sqlalchemy.Insert",
+   "sqlalchemy.Update",
+   "sqlmodel.Delete",
+   "sqlmodel.Insert",
+   "sqlmodel.Update"
+  ],
+  "emit": [
+   {
+    "kind": "SCOPE.Datastore",
+    "name": "table:model",
+    "shared": true,
+    "in": "MAPS_TO"
+   }
+  ],
+  "view_read_bases": [
+   "sqlalchemy.Select",
+   "sqlmodel.Select"
+  ]
+ }
+]

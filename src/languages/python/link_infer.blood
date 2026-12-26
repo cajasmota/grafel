@@ -303,14 +303,19 @@ fn member(mut r: R, t: grafel.types.Typ, name: str) -> grafel.types.Typ fails { 
     }
     if field(mut r, t, name)? is .Some(x) {
         let got = x.typ.clone()
-        if t.p != grafel.types.NONE && r.manager_base != "" && got.a.len() == 0 && is_manager_type(mut r, got.clone(), r.manager_base.clone())? {
-            got.a = [t.clone()]
+        if t.p != grafel.types.NONE && got.a.len() == 0 {
+            for i in 0..r.manager_bases.len() {
+                if is_manager_type(mut r, got.clone(), r.manager_bases[i].clone())? {
+                    got.a = [t.clone()]
+                    break
+                }
+            }
         }
         return got
     }
-    if t.p != grafel.types.NONE && r.manager_base != "" {
+    if t.p != grafel.types.NONE {
         if r.related.get_cloned((t.p, name.clone())) is .Some(m) {
-            return grafel.types.library(r.manager_base.clone(), [grafel.types.project(m, [])])
+            return grafel.types.library(m.1.clone(), [grafel.types.project(m.0, [])])
         }
     }
     if t.l != "" && t.p == grafel.types.NONE && t.a.len() == 0 {
@@ -394,7 +399,13 @@ fn subscript(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.
     if atoi(e[p.at(1).from..p.at(1).to]) is .Some(i) {
         if t.l == "tuple" && i >= 0 && i.to_u64() < t.a.len() { return t.a[i.to_u64()].clone() }
     }
-    if lib_method(r, t, "[x]", 0) is .Some(h) { return grafel.types.subst(lib_typ(h.spec), h.bind) }
+    if lib_method(r, t, "[x]", 0) is .Some(h) {
+        if h.spec == "$$X" {
+            let txt = text(e[p.at(1).from..p.at(1).to])
+            return typ(mut r, txt, r.fi, type_at(r, pos))?
+        }
+        return grafel.types.subst(lib_typ(h.spec), h.bind)
+    }
     grafel.types.unknown()
 }
 
@@ -549,6 +560,7 @@ fn library_call(mut r: R, l: grafel.types.Typ, e: [u8], p: grafel.wire.Parts, po
     let b = h.bind.clone()
     put_bind(mut b, "$$T", grafel.types.unknown())
     put_bind(mut b, "$$W", grafel.types.unknown())
+    put_bind(mut b, "$$S", grafel.types.unknown())
     if p.len() > 2 && h.spec.contains("$$T") {
         let t = type_argument(mut r, e[p.at(2).from..p.at(2).to], pos)?
         put_bind(mut b, "$$T", t)
@@ -556,6 +568,10 @@ fn library_call(mut r: R, l: grafel.types.Typ, e: [u8], p: grafel.wire.Parts, po
     if p.len() > 2 && h.spec.contains("$$W") {
         let t = infer(mut r, e[p.at(2).from..p.at(2).to], pos)?
         put_bind(mut b, "$$W", grafel.types.awaited(t))
+    }
+    if h.spec.contains("$$S") && e[p.at(0).from..p.at(0).to].len() > 0 {
+        let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
+        put_bind(mut b, "$$S", t)
     }
     .Some(grafel.types.subst(lib_typ(h.spec), b))
 }

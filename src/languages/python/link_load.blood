@@ -40,10 +40,9 @@ linear struct R {
     /// Return types worked out from bodies, by type and method.
     rets: Map<u64, grafel.types.Typ>
     depth: u32
-    /// The table model rules that inference needs.
-    manager_base: str
-    queryset_base: str
-    related: Map<(u32, str), u32>
+    /// The manager bases of the table model rules that inference needs.
+    manager_bases: Vec<str>
+    related: Map<(u32, str), (u32, str)>
 }
 
 /// The most bodies kept, as in the reference.
@@ -95,7 +94,7 @@ fn load_all(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         src: move src,
         p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
         state: [], chains: [], type_ids: [], op_ids: [], slots: [], free: [], by_file: [], clock: 0, fi: 0, cur: grafel.types.NONE, rets: [], depth: 0,
-        manager_base: "", queryset_base: "", related: [],
+        manager_bases: [], related: [],
     }
     let bad: Option<u64> = .None
     try { load_frames(mut r)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at) } }
@@ -633,6 +632,14 @@ fn typ_text(mut r: R, move s: str, fi: u32, inn: u32) -> grafel.types.Typ fails 
     named(mut r, s, move args, fi, inn)?
 }
 
+/// `x.a.b` on a value of type `t`.
+fn member_dotted(mut r: R, t: grafel.types.Typ, name: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let (head, tail, more) = cut_dot(name)
+    let got = member(mut r, t, head)?
+    if !more { return got }
+    member_dotted(mut r, got, tail)?
+}
+
 /// A name, perhaps dotted, with its type arguments already worked out.
 fn named(mut r: R, s: str, move args: Vec<grafel.types.Typ>, fi: u32, inn: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let (first, rest, dotted) = cut_dot(s)
@@ -649,9 +656,16 @@ fn named(mut r: R, s: str, move args: Vec<grafel.types.Typ>, fi: u32, inn: u32) 
     let lib = b.lib.clone()
     while dotted && lib == "" && f != grafel.types.NONE {
         if name != "*" {
-            let id = kid(r, module_of(r, f), name)
-            if id != grafel.types.NONE { id = kid(r, id, rest) }
-            if id != grafel.types.NONE { return grafel.types.project(id, []) }
+            let md = module_of(r, f)
+            let id = kid(r, md, name)
+            if id != grafel.types.NONE {
+                let id2 = kid(r, id, rest)
+                if id2 != grafel.types.NONE { return grafel.types.project(id2, []) }
+                return grafel.types.unknown()
+            }
+            if field(mut r, grafel.types.project(md, []), name)? is .Some(x) {
+                return member_dotted(mut r, x.typ.clone(), rest)?
+            }
             return grafel.types.unknown()
         }
         let (head, tail, more) = cut_dot(rest)

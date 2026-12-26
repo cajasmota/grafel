@@ -1,0 +1,102 @@
+Article -EXTENDS-> Model  :10
+Article -MAPS_TO-> article  :10
+Item -EXTENDS-> outside ext:SQLModel  :23
+Item -MAPS_TO-> item  :23
+Model -EXTENDS-> outside ext:DeclarativeBase  :6
+OrderLine -EXTENDS-> outside ext:db.Model  :30
+OrderLine -MAPS_TO-> order_line  :30
+User -EXTENDS-> UserBase  :19
+User -MAPS_TO-> user  :19
+UserBase -EXTENDS-> outside ext:SQLModel  :15
+field Article.__tablename__: -  :10
+field Article.id: -  :10
+field Item.title: -  :23
+field OrderLine.id: -  :30
+field User.id: -  :19
+field UserBase.email: -  :15
+field models.py.db: -  :0
+file __init__.py  -:0
+file models.py  -:0
+file service.py  -:0
+function read_exec  app/service.py:18
+function read_execute  app/service.py:23
+function read_flask_query  app/service.py:10
+function read_get  app/service.py:32
+function read_query  app/service.py:6
+function read_scalars  app/service.py:27
+function read_session_query  app/service.py:14
+function read_two  app/service.py:36
+function write_add_all  app/service.py:45
+function write_created  app/service.py:40
+function write_delete_statement  app/service.py:67
+function write_from_get  app/service.py:50
+function write_insert  app/service.py:59
+function write_merge  app/service.py:55
+function write_unknown  app/service.py:72
+function write_update  app/service.py:63
+models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.SQLAlchemy  :27
+models.py -IMPORTS-> outside ext:flask_sqlalchemy  :1
+models.py -IMPORTS-> outside ext:sqlalchemy.orm  :1
+models.py -IMPORTS-> outside ext:sqlmodel  :1
+read_exec -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :20
+read_exec -CALLS-> outside ext:sqlmodel.Select.first  :20
+read_exec -CALLS-> outside ext:sqlmodel.Select.where  :19
+read_exec -CALLS-> outside ext:sqlmodel.select.select  :19
+read_exec -READS-> user  :19
+read_execute -CALLS-> outside ext:sqlalchemy.orm.Session.execute  :24
+read_execute -CALLS-> outside ext:sqlmodel.select.select  :24
+read_execute -READS-> item  :24
+read_flask_query -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :11
+read_flask_query -CALLS-> outside ext:sqlalchemy.orm.Query.first  :11
+read_flask_query -READS-> order_line  :11
+read_get -CALLS-> outside ext:sqlalchemy.orm.Session.get  :33
+read_get -READS-> user  :33
+read_query -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :7
+read_query -CALLS-> outside ext:sqlalchemy.orm.Query.first  :7
+read_query -READS-> article  :7
+read_scalars -CALLS-> outside ext:sqlalchemy.orm.Session.scalars  :29
+read_scalars -CALLS-> outside ext:sqlmodel.select.select  :28
+read_scalars -READS-> item  :28
+read_session_query -CALLS-> outside ext:sqlalchemy.orm.Query.all  :15
+read_session_query -CALLS-> outside ext:sqlalchemy.orm.Session.query  :15
+read_session_query -READS-> user  :15
+read_two -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :37
+read_two -CALLS-> outside ext:sqlmodel.select.select  :37
+read_two -READS-> item  :37
+read_two -READS-> user  :37
+service.py -IMPORTS-> models.py  :1
+service.py -IMPORTS-> outside ext:sqlmodel  :1
+table article  -:10  [sqlalchemy-model]
+table item  -:23  [sqlmodel-model]
+table order_line  -:30  [flask-sqlalchemy-model]
+table user  -:19  [sqlmodel-model]
+type Article  app/models.py:10
+type Ghost  app/models.py:34
+type Item  app/models.py:23
+type Model  app/models.py:6
+type OrderLine  app/models.py:30
+type User  app/models.py:19
+type UserBase  app/models.py:15
+write_add_all -CALLS-> outside ext:sqlalchemy.orm.Session.add_all  :47
+write_add_all -CREATES-> Item  :46
+write_add_all -WRITES-> item  :47
+write_created -CALLS-> outside ext:sqlalchemy.orm.Session.add  :42
+write_created -CREATES-> User  :41
+write_created -WRITES-> user  :42
+write_delete_statement -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :69
+write_delete_statement -CALLS-> outside ext:sqlmodel.delete.delete  :68
+write_delete_statement -WRITES-> item  :68
+write_from_get -CALLS-> outside ext:sqlalchemy.orm.Session.delete  :52
+write_from_get -CALLS-> outside ext:sqlalchemy.orm.Session.get  :51
+write_from_get -READS-> user  :51
+write_from_get -WRITES-> user  :52
+write_insert -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :60
+write_insert -CALLS-> outside ext:sqlmodel.insert.insert  :60
+write_insert -WRITES-> user  :60
+write_merge -CALLS-> outside ext:sqlalchemy.orm.Session.merge  :56
+write_merge -WRITES-> item  :56
+write_unknown -CALLS-> outside ext:sqlalchemy.orm.Session.add  :73
+write_unknown -CREATES-> Ghost  :73
+write_update -CALLS-> outside ext:sqlalchemy.orm.Session.execute  :64
+write_update -CALLS-> outside ext:sqlmodel.update.update  :64
+write_update -WRITES-> item  :64

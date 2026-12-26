@@ -145,6 +145,20 @@ pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> Vec<gr
             a: txt(t, src, left), b: txt(t, src, op), c: expr(ids, t, src, right, 0),
         })
     }
+    // Class keywords (`class X(Base, table=True)`) are not extends rows; keep them apart for model rules.
+    for n in 0..t.count() {
+        if t.kind(n) != ids.class_def { continue }
+        for c in named_of(t, n) {
+            if t.kind(c) != ids.argument_list { continue }
+            for a in named_of(t, c) {
+                if t.kind(a) != ids.keyword_arg { continue }
+                out.push(grafel.wire.Row {
+                    k: 'K', s: start_of(ids, t, n), e: t.end(n), l: t.line(n), el: t.end_line(n),
+                    a: txt(t, src, fld(t, a, ids.f_name)), b: expr(ids, t, src, fld(t, a, ids.f_value), 0), c: [],
+                })
+            }
+        }
+    }
     out
 }
 
