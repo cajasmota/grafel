@@ -398,63 +398,22 @@ fn tree_line(t: Tree, n: u32) -> u32 {
     if n == NO_KID { return 0 }
     t.nodes[n.to_u64()].line
 }
-fn loop_header(t: Tree, n: u32, at: u32) -> bool {
-    if tree_kind(t, n) != KIND_OTHER || tree_name(t, n) != "" || tree_aux(t, n) != "" { return false }
-    if tree_line(t, n) != at { return false }
-    let ks = tree_kids(t, n)
-    if ks.len() == 0 { return false }
-    for c in ks {
-        if c == NO_KID { continue }
-        if tree_kind(t, c) != KIND_VAR { return true }
-        if tree_kids(t, c).len() > 0 { return true }
+fn same_loop(t: Tree, loops: [(u32, u32)], a: u32, b: u32) -> bool {
+    let la = tree_line(t, a)
+    let lb = tree_line(t, b)
+    if la == 0 || lb == 0 { return false }
+    for span in loops {
+        if la >= span.0 && la <= span.1 && lb >= span.0 && lb <= span.1 { return true }
     }
     false
 }
-fn loop_node(t: Tree, n: u32) -> bool {
-    if n == NO_KID { return false }
-    let x = t.nodes[n.to_u64()].x
-    if x == 5 || x == 6 || x == 7 || x == 8 || x == 102 { return true }
-    if tree_kind(t, n) != KIND_OTHER || tree_name(t, n) != "" || tree_aux(t, n) != "" { return false }
-    let ks = tree_kids(t, n)
-    if ks.len() == 0 { return false }
-    let nl = tree_line(t, n)
-    if ks.len() >= 2 {
-        let h = ks[0]
-        if h == NO_KID || loop_node(t, h) { return false }
-        return loop_header(t, h, nl)
-    }
-    let c = ks[0]
-    c != NO_KID && tree_line(t, c) > nl
-}
-fn path_to(t: Tree, n: u32, target: u32, mut path: Vec<u32>, depth: u32) -> bool {
-    if n == NO_KID || depth > 2000 { return false }
-    path.push(n)
-    if n == target { return true }
-    for c in tree_kids(t, n) {
-        if c != NO_KID && path_to(t, c, target, mut path, depth + 1) { return true }
-    }
-    let _ = path.pop() ?? 0
-    false
-}
-fn same_loop(t: Tree, a: u32, b: u32) -> bool {
-    let pa: Vec<u32> = []
-    let pb: Vec<u32> = []
-    if !path_to(t, 0, a, mut pa, 0) { return false }
-    if !path_to(t, 0, b, mut pb, 0) { return false }
-    let n = if pa.len() < pb.len() { pa.len() } else { pb.len() }
-    for i in 0..n {
-        if pa[i] != pb[i] { break }
-        if loop_node(t, pa[i]) { return true }
-    }
-    false
-}
-fn before_or_loop(t: Tree, def_node: u32, anchor: u32) -> bool {
+fn before_or_loop(t: Tree, loops: [(u32, u32)], def_node: u32, anchor: u32) -> bool {
     if def_node == NO_KID || anchor == NO_KID { return true }
     let al = tree_line(t, anchor)
     if al == 0 { return true }
     let dl = tree_line(t, def_node)
     if dl == 0 || dl <= al { return true }
-    same_loop(t, def_node, anchor)
+    same_loop(t, loops, def_node, anchor)
 }
 pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     name: str, fsi: u32, fi: u32, d: u32, anchor: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
@@ -520,8 +479,9 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                             if def.node == NO_KID { continue }
                             need(mut ld, ix, fsi)
                             let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+                            let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
                             let dk = tree_kind(tr, def.node)
-                            if dk != KIND_FUNCTION && dk != KIND_CLASS && !before_or_loop(tr, def.node, anchor) { continue }
+                            if dk != KIND_FUNCTION && dk != KIND_CLASS && !before_or_loop(tr, loops, def.node, anchor) { continue }
                             if uses_node(tr, def.node, name) { continue }
                             vals.push(ev(mut st, ix, mut ld, tails, def.node, fsi, def.scope, d + 1))
                         }
@@ -588,8 +548,9 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 let v = 0
                 need(mut ld, ix, fsi)
                 let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
+                let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
                 let ek = tree_kind(tr, e)
-                if ek != KIND_FUNCTION && ek != KIND_CLASS && !before_or_loop(tr, e, anchor) { continue }
+                if ek != KIND_FUNCTION && ek != KIND_CLASS && !before_or_loop(tr, loops, e, anchor) { continue }
                 if ek == KIND_FUNCTION && ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x < 0 {
                     let xi = 0 - ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x.to_i64() - 1
                     v = fnv(mut st.vs, fsi, xi.to_u32())
@@ -648,7 +609,8 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 if val_kind(st.vs, v) == K_O {
                     need(mut ld, ix, fsi)
                     let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
-                    if !before_or_loop(tr, ws[j].value, anchor) { continue }
+                    let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
+                    if !before_or_loop(tr, loops, ws[j].value, anchor) { continue }
                     let fld = ws[j].field.clone()
                     let val = ev(mut st, ix, mut ld, tails, ws[j].value, fsi, ws[j].scope, d + 1)
                     v = obj_append(mut st.vs, v, fld, val)

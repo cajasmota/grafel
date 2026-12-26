@@ -247,33 +247,16 @@ fn aws_op(r: AwsRules, verb: str) -> Option<AwsOp> needs { bloody.sqlite.DbFlat,
     }
 }
 fn aws_node_path(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select f.path from node n join file f on f.node = n.file where n.id = ?1")?
+    let s = db.prepare("select coalesce((select path from file where node = ?1), (select f.path from node n join file f on f.node = n.file where n.id = ?1), '')")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     if s.step()? { s.column_text(0)?.clone() } else { "".clone() }
 }
-fn aws_adj(db: bloody.sqlite.Db) -> Map<i64, Vec<i64>> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let adj: Map<i64, Vec<i64>> = []
-    let s = db.prepare("select src, dst from link where kind in (1, 10) and src > 0 and dst > 0")?
-    defer s.finalize()?
-    while s.step()? {
-        adj.push_entry(s.column_i64(0), s.column_i64(1))
-    }
-    adj
-}
-struct Reach {
-    units: Vec<u32>,
-    seen: Vec<Map<i64, bool>>,
-    ident: Map<i64, [u8; 16]>,
-    paths: Map<i64, str>,
-}
-fn aws_unit_nodes(db: bloody.sqlite.Db, c: Cloud) -> (Map<str, i64>, Map<i64, [u8; 16]>, Map<i64, str>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+fn aws_unit_starts(db: bloody.sqlite.Db, c: Cloud) -> Map<str, i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<str, i64> = []
-    let ident: Map<i64, [u8; 16]> = []
-    let paths: Map<i64, str> = []
     let want: Map<str, bool> = []
     for ui in 0..c.units.len() { if c.units[ui].code != "" { want.insert(c.units[ui].code.clone(), true) } }
-    if want.len() == 0 { return (out, ident, paths) }
+    if want.len() == 0 { return out }
     // Files by their identity (name and qualified name are the path).
     let sf = db.prepare("select fn.id, f.path from file f join node fn on fn.id = f.node")?
     defer sf.finalize()?
@@ -282,17 +265,11 @@ fn aws_unit_nodes(db: bloody.sqlite.Db, c: Cloud) -> (Map<str, i64>, Map<i64, [u
         let path = sf.column_text(1)?.clone()
         let fid = aws_id("SCOPE.Component", path.clone(), path, "")
         let h = aws_hex(fid)
-        ident.insert(id, fid)
-        paths.insert(id, path)
         if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
     }
-    // Classes by id, for the shown name of their methods.
-    let cls: Map<i64, (str, i64)> = []
-    let sc = db.prepare("select id, name, owner from node where kind = 3")?
-    defer sc.finalize()?
-    while sc.step()? {
-        cls.insert(sc.column_i64(0), (sc.column_text(1)?.clone(), sc.column_i64(2)))
-    }
+    // Classes by id, for the shown name of their methods, read only along an owner chain.
+    let owner_q = db.prepare("select name, owner from node where id = ?1 and kind = 3")?
+    defer owner_q.finalize()?
     // Functions, with the same identity needs_identity gives them.
     let sq = db.prepare("select n.id, n.name, n.extra, n.owner, f.path, ff.form, ff.extra from node n join file f on f.node = n.file join node ff on ff.id = f.node where n.kind = 4 order by n.id")?
     defer sq.finalize()?
@@ -307,10 +284,17 @@ fn aws_unit_nodes(db: bloody.sqlite.Db, c: Cloud) -> (Map<str, i64>, Map<i64, [u
         let shown = name.clone()
         let o = owner
         let steps: u64 = 0
-        while o > 0 && steps < 20 && cls.contains(o) {
-            let pair = cls.get_cloned(o) ?? ("".clone(), 0)
-            shown = "${pair.0}.$shown"
-            o = pair.1
+        while o > 0 && steps < 20 {
+            owner_q.bind_i64(1, o)?
+            if !owner_q.step()? {
+                owner_q.reset()?
+                break
+            }
+            let cname = owner_q.column_text(0)?.clone()
+            let cowner = owner_q.column_i64(1)
+            owner_q.reset()?
+            shown = "${cname}.$shown"
+            o = cowner
             steps += 1
         }
         let q = ""
@@ -326,42 +310,51 @@ fn aws_unit_nodes(db: bloody.sqlite.Db, c: Cloud) -> (Map<str, i64>, Map<i64, [u
         }
         let fid = aws_id("SCOPE.Operation", shown, path.clone(), q)
         let h = aws_hex(fid)
-        ident.insert(id, fid)
-        paths.insert(id, path)
         if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
     }
-    (out, ident, paths)
+    out
 }
 
-fn aws_reach(db: bloody.sqlite.Db, c: Cloud) -> Reach needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let units: Vec<u32> = []
-    let out: Vec<Map<i64, bool>> = []
-    let by_start: Map<str, u32> = []
-    let (starts, ident, paths) = aws_unit_nodes(db, c)?
-    let adj = aws_adj(db)?
+fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact]) -> Map<i64, Vec<u32>>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Map<i64, Vec<u32>> = []
+    let origins: Vec<i64> = []
+    let origin_seen: Map<i64, bool> = []
+    for f in facts {
+        if !origin_seen.contains(f.origin) {
+            origin_seen.insert(f.origin, true)
+            origins.push(f.origin)
+        }
+    }
+    origins.sort()
+    let starts = aws_unit_starts(db, c)?
+    let groups: Map<str, Vec<u32>> = []
+    for ui in 0..c.units.len() {
+        let u = c.units[ui]
+        let sk = if u.code != "" { "c:${u.code}" } else if u.task && u.folder != "" { "f:${u.folder}" } else { "u:$ui" }
+        if groups.contains(sk.clone()) {
+            let _ = groups.modify(sk, { l => l.push(ui.to_u32()) })
+        } else {
+            let one: Vec<u32> = [ui.to_u32()]
+            groups.insert(sk, one)
+        }
+    }
     let by_file = db.prepare("select id from node where file = ?1 and kind = 4")?
     defer by_file.finalize()?
     let by_folder = db.prepare("select n.id from node n join file f on f.node = n.file where f.path like ?1")?
     defer by_folder.finalize()?
-    let go_file_funcs: Map<i64, Vec<i64>> = []
-    let main_files: Map<i64, i64> = []
-    let gof = db.prepare("select n.id, n.file, n.name from node n join file f on f.node = n.file where n.kind = 4 and f.lang = 'go'")?
-    defer gof.finalize()?
-    while gof.step()? {
-        if gof.column_is_null(1) { continue }
-        let id = gof.column_i64(0)
-        let file = gof.column_i64(1)
-        let name = gof.column_text(2)?.clone()
-        go_file_funcs.push_entry(file, id)
-        if name == "main" { main_files.insert(id, file) }
-    }
-    for ui in 0..c.units.len() {
-        let u = c.units[ui]
-        let sk = if u.code != "" { "c:${u.code}" } else if u.task && u.folder != "" { "f:${u.folder}" } else { "u:$ui" }
-        if by_start.contains(sk.clone()) {
-            units.push(by_start.get_cloned(sk) ?? 0)
-            continue
-        }
+    let next_q = db.prepare("select dst from link where src = ?1 and kind in (1, 10) and dst > 0")?
+    defer next_q.finalize()?
+    let main_q = db.prepare("select n.file from node n join file f on f.node = n.file where n.id = ?1 and n.kind = 4 and n.name = 'main' and f.lang = 'go'")?
+    defer main_q.finalize()?
+    let gof_q = db.prepare("select id from node where file = ?1 and kind = 4")?
+    defer gof_q.finalize()?
+    let sk_keys: Vec<str> = []
+    for k in groups.keys_view() { sk_keys.push(k.clone()) }
+    for sk in sk_keys {
+        let units = groups.get_cloned(sk.clone()) ?? []
+        if units.len() == 0 { continue }
+        let u = c.units[units[0].to_u64()]
         let seen: Map<i64, bool> = []
         let q: Vec<i64> = []
         if u.code != "" {
@@ -388,34 +381,44 @@ fn aws_reach(db: bloody.sqlite.Db, c: Cloud) -> Reach needs { bloody.sqlite.DbFl
         while at < q.len() && q.len() < 20000 {
             let x = q[at]
             at += 1
-            match adj.get_view(x) {
-                .Some(list) => {
-                    for i in 0..list.len() {
-                        let y = list[i]
-                        if !seen.contains(y) { seen.insert(y, true); q.push(y) }
-                    }
-                },
-                .None => {}
+            next_q.bind_i64(1, x)?
+            while next_q.step()? {
+                let y = next_q.column_i64(0)
+                if !seen.contains(y) { seen.insert(y, true); q.push(y) }
             }
+            next_q.reset()?
             // A Go main hands its handler on as a value: a function in the same file runs too.
-            match main_files.get_view(x) {
-                .Some(file) => {
-                    if go_file_funcs.get_view(file) is .Some(list) {
-                        for i in 0..list.len() {
-                            let y = list[i]
-                            if !seen.contains(y) { seen.insert(y, true); q.push(y) }
-                        }
-                    }
-                },
-                .None => {}
+            main_q.bind_i64(1, x)?
+            if main_q.step()? {
+                let file = main_q.column_i64(0)
+                main_q.reset()?
+                gof_q.bind_i64(1, file)?
+                while gof_q.step()? {
+                    let y = gof_q.column_i64(0)
+                    if !seen.contains(y) { seen.insert(y, true); q.push(y) }
+                }
+                gof_q.reset()?
+            } else {
+                main_q.reset()?
             }
         }
-        let idx = out.len().to_u32()
-        out.push(seen)
-        by_start.insert(sk, idx)
-        units.push(idx)
+        for oi in 0..origins.len() {
+            let o = origins[oi]
+            if seen.contains(o) {
+                let cur: Vec<u32> = out.get_cloned(o) ?? []
+                for k in 0..units.len() { cur.push(units[k]) }
+                out.insert(o, cur)
+            }
+        }
     }
-    Reach { units: units, seen: out, ident: ident, paths: paths }
+    let okeys: Vec<i64> = []
+    for k in out.keys_view() { okeys.push(k.clone()) }
+    for k in okeys {
+        let l = out.get_cloned(k.clone()) ?? []
+        l.sort_by { a, b => a.cmp(b) }
+        out.insert(k, l)
+    }
+    out
 }
 fn event_value(event: str, key: str) -> str {
     for part in event.split(";") {
@@ -488,7 +491,7 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
     let out = AwsOut { ents: [], links: [], open: [] }
     if facts.len() == 0 { return out }
     let c = read_cloud(cdk_e, cdk_l)?
-    let reach = aws_reach(db, c)?
+    let reach = aws_reach(db, c, facts.view_of())?
     let named: Map<str, ANamed> = []
     let links: Vec<Made> = []
     let at: Map<str, u64> = []
@@ -500,9 +503,9 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
     for fi in 0..facts.len() {
         let f = facts[fi]
         if aws_pure_env(f.path.clone()) is .Some(var) {
-            for ui in 0..c.units.len() {
-                if !reach.seen[reach.units[ui].to_u64()].contains(f.origin) { continue }
-                let u = c.units[ui]
+            let units = reach.get_cloned(f.origin) ?? []
+            for ui in units {
+                let u = c.units[ui.to_u64()]
                 if u.vars.get_cloned(var.clone()) is .Some(_) || u.texts.get_cloned(var.clone()) is .Some(_) {
                     env_known.insert((f.origin, f.verb.clone(), f.call_line), true)
                 }
@@ -518,34 +521,28 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
         if aws_pure_env(f.path.clone()) is .None {
             if env_known.contains((f.origin, f.verb.clone(), f.call_line)) { continue }
         }
-        let from_id = match reach.ident.get_view(f.origin) {
-            .Some(_) => reach.ident.get_cloned(f.origin) ?? [0u8; 16],
-            .None => if ident.contains(f.origin) {
-                ident.get_cloned(f.origin) ?? [0u8; 16]
-            } else {
-                match needs_identity(db, f.origin)? {
-                    .Some(h) => { ident.insert(f.origin, h); h },
-                    .None => continue,
-                }
-            },
+        let from_id = if ident.contains(f.origin) {
+            ident.get_cloned(f.origin) ?? [0u8; 16]
+        } else {
+            match needs_identity(db, f.origin)? {
+                .Some(h) => { ident.insert(f.origin, h); h },
+                .None => continue,
+            }
         }
-        let origin_path = match reach.paths.get_view(f.origin) {
-            .Some(_) => reach.paths.get_cloned(f.origin) ?? "".clone(),
-            .None => match opaths.get_cloned(f.origin) {
-                .Some(p) => p,
-                .None => {
-                    let p = aws_node_path(db, f.origin)?
-                    opaths.insert(f.origin, p.clone())
-                    p
-                },
+        let origin_path = match opaths.get_cloned(f.origin) {
+            .Some(p) => p,
+            .None => {
+                let p = aws_node_path(db, f.origin)?
+                opaths.insert(f.origin, p.clone())
+                p
             },
         }
         let line = if f.call_line > 0 { f.call_line } else { f.line }
         let targets: Vec<(Res, str, str)> = []
         if aws_pure_env(f.path.clone()) is .Some(var) {
-            for ui in 0..c.units.len() {
-                if !reach.seen[reach.units[ui].to_u64()].contains(f.origin) { continue }
-                let u = c.units[ui]
+            let units = reach.get_cloned(f.origin) ?? []
+            for ui in units {
+                let u = c.units[ui.to_u64()]
                 if u.vars.get_cloned(var.clone()) is .Some(list) {
                     for b in list {
                         let .Some(res) = c.res.get_view(b.res) else { continue }
@@ -564,8 +561,9 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
             if f.path.contains("$") || f.path.contains("{") { continue }
             if by_name(c, service.clone(), f.path.clone(), mut named) is .Some(t) {
                 let holders: Vec<(str, str)> = []
-                for ui in 0..c.units.len() {
-                    if reach.seen[reach.units[ui].to_u64()].contains(f.origin) { holders.push((c.units[ui].name.clone(), c.units[ui].stages.clone())) }
+                let units = reach.get_cloned(f.origin) ?? []
+                for ui in units {
+                    holders.push((c.units[ui.to_u64()].name.clone(), c.units[ui.to_u64()].stages.clone()))
                 }
                 if holders.len() == 0 { holders.push(("".clone(), "-".clone())) }
                 for h in holders { targets.push((Res { id: t.id, sub: t.sub.clone(), name: t.name.clone() }, h.1.clone(), h.0.clone())) }

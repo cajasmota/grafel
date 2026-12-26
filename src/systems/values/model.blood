@@ -10,8 +10,8 @@ pub struct Source {
 pub struct FactSpan { pub s: u64, pub e: u64, pub line: u32, pub name: str }
 pub struct FieldFact { pub owner: str, pub line: u32, pub name: str, pub ty: str }
 pub struct FnFact { pub line: u32, pub fname: str, pub name: str, pub ty: str }
-/// A loop variable and the form of its list: the saved tree of a TypeScript loop has no name for it.
-pub struct LoopFact { pub name: str, pub list: str }
+/// The variable of a loop and the line the loop starts on: the saved tree of a TypeScript loop has no name for it.
+pub struct LoopFact { pub name: str, pub line: u32 }
 pub struct Index {
     pub dir: str,
     pub db: bloody.sqlite.Db,
@@ -27,6 +27,7 @@ pub struct Index {
     pub file_types: Vec<Vec<u32>>,
     pub file_pkgs: Vec<u32>,
     pub file_lits: Vec<Vec<(str, u32)>>,
+    pub file_loops: Vec<Vec<(u32, u32)>>,
     pub java_types: Map<(u32, u32), Vec<u32>>,
     pub go_types: Map<(str, u32), Vec<u32>>,
     pub go_lits: Map<(str, u32), Vec<u32>>,
@@ -99,6 +100,7 @@ pub struct FileModel {
     pub path: str,
     pub lang: str,
     pub tree: Tree,
+    pub loops: Vec<(u32, u32)>,
     pub fns: Vec<Fn>,
     pub classes: Vec<Cls>,
     pub class_at: Map<str, u32>,
@@ -127,7 +129,7 @@ pub struct Loaded {
 }
 fn empty_model(fid: u32) -> FileModel {
     FileModel {
-        fid: fid, path: "", lang: "", tree: Tree { nodes: [], kids: [], names: [] },
+        fid: fid, path: "", lang: "", tree: Tree { nodes: [], kids: [], names: [] }, loops: [],
         fns: [], classes: [], class_at: [], imports: [], exports: [], bygid: [], assigns: [], loop_facts: [],
     }
 }
@@ -282,19 +284,9 @@ pub fn ix_has_callname(ix: Index, fid: u32, name: str) -> bool {
     }
     false
 }
-fn loop_list_form(e: [u8]) -> str fails { grafel.wire.Corrupt } {
-    let ps = grafel.wire.parts(e)?
-    if ps.len() == 0 || ps[0].from >= ps[0].to { return "" }
-    let inner = e[ps[0].from..ps[0].to]
-    if inner[0] == '[' { return "[" }
-    let ins = grafel.wire.parts(inner)?
-    if inner[0] == 'v' && ins.len() > 0 { return "v:${std.text.from_utf8_lossy(inner[ins[0].from..ins[0].to])}" }
-    if inner[0] == 'f' && ins.len() > 1 { return "f:${std.text.from_utf8_lossy(inner[ins[1].from..ins[1].to])}" }
-    "c"
-}
 fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mut exports: Vec<Vec<(u32, u32, u32)>>,
     mut callnames: Vec<Vec<u32>>, mut file_types: Vec<Vec<u32>>, mut file_pkgs: Vec<u32>,
-    mut file_lits: Vec<Vec<(str, u32)>>, mut scoped_fields: Vec<Vec<FieldFact>>,
+    mut file_lits: Vec<Vec<(str, u32)>>, mut file_loops: Vec<Vec<(u32, u32)>>, mut scoped_fields: Vec<Vec<FieldFact>>,
     mut scoped_vars: Vec<Vec<FnFact>>, mut scoped_loops: Vec<Vec<LoopFact>>, bypath: Map<str, u32>,
     mut names: Vec<str>, mut name_at: Map<str, u32>,
     lang: str, d: [u8], base: u64, map_id: u32)
@@ -316,13 +308,16 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
     let m_rows: Vec<FactSpan> = []
     let f_rows: Vec<(u64, str, str)> = []
     let v_rows: Vec<(u64, u64, str, str)> = []
+    // The loops by their first byte, and the variables that a row binds to an element of something.
+    let loop_at: Map<u64, u32> = []
+    let each_rows: Vec<(u64, str)> = []
     while k < len {
         let kind = d[k]
         k += 1
         let s0 = grafel.wire.get_uvarint(d, mut k)?
         let e0 = grafel.wire.get_uvarint(d, mut k)?
         let l0 = grafel.wire.get_uvarint(d, mut k)?
-        let _ = grafel.wire.get_uvarint(d, mut k)?
+        let el0 = grafel.wire.get_uvarint(d, mut k)?
         let a = grafel.wire.get_str(d, mut k)?
         let b = grafel.wire.get_str(d, mut k)?
         let c = grafel.wire.get_str(d, mut k)?
@@ -361,13 +356,14 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
         } else if kind == 'V' {
             let nm = std.text.from_utf8_lossy(d[a.from..a.to])
             let ty = std.text.from_utf8_lossy(d[b.from..b.to])
-            if c.from < c.to && d[c.from] == 'a' {
-                let list = loop_list_form(d[c.from..c.to])?
-                scoped_loops[idx].push(LoopFact { name: nm.clone(), list: list })
-            }
+            // Python writes where the loop starts into the line's place; TypeScript's row begins there.
+            if c.from < c.to && d[c.from] == 'a' { each_rows.push((if l0 != 0 { l0 } else { s0 }, nm.clone())) }
             if scoped && ty != "" && ty != "?" { v_rows.push((s0, e0, nm, ty)) }
         } else if kind == 'P' {
             file_pkgs[idx] = intern_name(mut names, mut name_at, std.text.from_utf8_lossy(d[a.from..a.to]))
+        } else if kind == 'B' {
+            file_loops[idx].push((l0.to_u32(), el0.to_u32()))
+            loop_at.insert(s0, l0.to_u32())
         } else if kind == 'Z' {
             files[idx].place = .Some(RowPlace {
                 map: map_id,
@@ -377,6 +373,10 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
                 len: b.to - b.from,
             })
         }
+    }
+    // An element of a list is a loop variable when a loop starts where its row does.
+    for v in each_rows {
+        if loop_at.contains(v.0) { scoped_loops[idx].push(LoopFact { name: v.1.clone(), line: loop_at.get_cloned(v.0) ?? 0 }) }
     }
     for fr in f_rows {
         let owner = ""
@@ -423,7 +423,7 @@ fn scan_one_lang(mut ix: Index, lang: str, path: str, map_id: u32)
         let rn = std.sys.Fs.read_at(fd, base, n, mut rec)?
         if rn != n { fail grafel.wire.Corrupt { at: base } }
         scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, mut ix.file_types,
-            mut ix.file_pkgs, mut ix.file_lits, mut ix.scoped_fields,
+            mut ix.file_pkgs, mut ix.file_lits, mut ix.file_loops, mut ix.scoped_fields,
             mut ix.scoped_vars, mut ix.scoped_loops, ix.bypath,
             mut ix.names, mut ix.name_at, lang.clone(), rec.view_of(), base, map_id)?
         at = end
@@ -513,7 +513,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
     let ix = Index {
         dir: dir.clone(), db: db, langs: [], facts: [], files: [], bypath: [],
         names: [], name_at: [], imports: [], exports: [], callnames: [],
-        file_types: [], file_pkgs: [], file_lits: [],
+        file_types: [], file_pkgs: [], file_lits: [], file_loops: [],
         java_types: [], go_types: [], go_lits: [],
         go_dirs: [], java_files: [], node_map: [], rev: [],
         go_mods: [], dir_lang: [], profiles: [], conf: [], test_dirs: [],
@@ -533,6 +533,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
         ix.scoped_fields.push([])
         ix.scoped_vars.push([])
         ix.scoped_loops.push([])
+        ix.file_loops.push([])
     }
     scan_langs(mut ix)?
     if root != "" { load_go_mods(mut ix, root.clone())? }
@@ -997,25 +998,12 @@ fn klass(mut m: FileModel, node: u32, scope: u32, name: str) -> u32 {
     }
     ci
 }
-fn tree_has_name(t: Tree, n: u32, name: str) -> bool {
-    if n == NO_KID { return false }
-    if tree_kind(t, n) == KIND_NAME && tree_name(t, n) == name { return true }
-    for c in tree_kids(t, n) {
-        if tree_has_name(t, c, name.clone()) { return true }
-    }
-    false
-}
-/// The variable of a loop whose tree has none: the one name, of the loops over a list of this form, that the body uses.
-/// Two such names, as with loops in loops, give none.
-fn loop_var(m: FileModel, list: u32, body: u32) -> str {
-    let kind = tree_kind(m.tree, list)
-    let form = if kind == KIND_NAME { "v:${tree_name(m.tree, list)}" }
-        else if kind == KIND_MEMBER { "f:${tree_name(m.tree, list)}" }
-        else if kind == KIND_LIST { "[".clone() }
-        else { "c".clone() }
+/// The variable of the loop that starts on this line, for a tree that has none. Two names on one line, as a pair
+/// taken apart, give none.
+fn loop_var(m: FileModel, line: u32) -> str {
     let found = ""
     for l in m.loop_facts {
-        if l.list != form || l.name == found || !tree_has_name(m.tree, body, l.name.clone()) { continue }
+        if l.line != line || l.name == found { continue }
         if found != "" { return "" }
         found = l.name.clone()
     }
@@ -1042,14 +1030,20 @@ fn loop_node_parts(m: FileModel, n: u32) -> Option<(u32, u32, str)> {
     }
     .None
 }
+fn starts_loop(m: FileModel, n: u32) -> bool {
+    let line = m.tree.nodes[n.to_u64()].line
+    for span in m.loops { if span.0 == line { return true } }
+    false
+}
 fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
     if n == NO_KID { return }
     let k = tree_kind(m.tree, n)
-    if k == KIND_OTHER {
+    // What is a loop, the grammar says (B rows); the tree only shows which of its parts is the list and the body.
+    if k == KIND_OTHER && starts_loop(m, n) {
         match loop_node_parts(m, n) {
             .Some(parts) => {
                 let mut_nm = parts.2.clone()
-                if mut_nm == "" { mut_nm = loop_var(m, parts.0, parts.1) }
+                if mut_nm == "" { mut_nm = loop_var(m, m.tree.nodes[n.to_u64()].line) }
                 if mut_nm != "" {
                     put_local(mut m, f, mut_nm, LocalDef { node: parts.0, path: [], scope: f, body: parts.1 })
                 }
@@ -1335,6 +1329,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
         path: src.path.clone(),
         lang: src.lang.clone(),
         tree: tree,
+        loops: ix.file_loops[si.to_u64()].clone(),
         fns: [],
         classes: [],
         class_at: [],

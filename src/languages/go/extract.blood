@@ -99,7 +99,18 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     for cap in t.captures() {
         emit(ids, t, src, cap.node, mut out)
     }
+    let loops: Vec<u32> = [p.kind_id("for_statement")?]
+    add_loops(loops, t, mut out)
     out
+}
+
+/// The spans of the language's loop syntax, so the follower tells a loop from a block by its grammar.
+priv fn add_loops(loops: Vec<u32>, t: bloody.treesitter.Tree, mut out: Vec<grafel.wire.Row>) {
+    for n in 0..t.count() {
+        if loops.contains(t.kind(n)) {
+            out.push(grafel.wire.Row { k: 'B', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: [], b: [], c: [] })
+        }
+    }
 }
 
 priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoSuchName } {

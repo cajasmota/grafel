@@ -242,7 +242,6 @@ pub fn lib_is_http_file(ix: Index, fid: u32, hr: HttpRules, tails: Map<(str, str
     if lang != "typescript" && lang != "python" { return false }
     for i in 0..ix.imports[fid.to_u64()].len() {
         let (a, b, c) = ix_import_at(ix, fid, i)
-        if lang != "python" && !b.starts_with(".") { continue }
         match fv_resolve(ix, fid, b, tails) {
             .Some(t) => if t != fid && lib_import_has_http(ix, t, hr) { return true },
             .None => {}
@@ -627,6 +626,8 @@ fn lib_ast_key_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: 
         } else if vk == KIND_NAME {
             let vname = tree_name(at(mut ld, ix, fsi).tree, val)
             let root = lib_fn_root(ix, mut ld, fsi, fi)
+            need(mut ld, ix, fsi)
+            let loops = at(mut ld, ix, fsi).loops.clone()
             // assignments items[key] = ... in this function
             let stack: Vec<u32> = [root]
             while stack.len() > 0 {
@@ -639,7 +640,7 @@ fn lib_ast_key_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: 
                     if ak.len() == 2 && ak[0] != NO_KID && tree_kind(t, ak[0]) == KIND_INDEX {
                         let ik = tree_kids(t, ak[0])
                         if ik.len() == 2 && ik[0] != NO_KID && tree_name(t, ik[0]) == vname && ik[1] != NO_KID
-                            && before_or_loop(t, x, n) {
+                            && before_or_loop(t, loops.view_of(), x, n) {
                             out.push(ik[1])
                         }
                     }

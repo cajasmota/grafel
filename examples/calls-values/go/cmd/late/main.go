@@ -54,3 +54,37 @@ func handle(ctx context.Context) {
 func main() {
 	lambda.Start(handle)
 }
+
+func lateSwitch(ctx context.Context, client *dynamodb.Client, mode int) {
+	input := &dynamodb.GetItemInput{}
+	switch mode {
+	case 1:
+		client.GetItem(ctx, input)
+		input.TableName = aws.String("LateSwitch")
+	}
+}
+
+func lateSelect(ctx context.Context, client *dynamodb.Client) {
+	input := &dynamodb.GetItemInput{}
+	select {
+	default:
+		client.GetItem(ctx, input)
+		input.TableName = aws.String("LateSelect")
+	}
+}
+
+func lateIf(ctx context.Context, client *dynamodb.Client, ok bool) {
+	input := &dynamodb.GetItemInput{}
+	if ok {
+		client.GetItem(ctx, input)
+		input.TableName = aws.String("LateIf")
+	}
+}
+
+func loopForever(ctx context.Context, client *dynamodb.Client) {
+	input := &dynamodb.GetItemInput{}
+	for {
+		client.GetItem(ctx, input)
+		input.TableName = aws.String("ForeverGo")
+	}
+}

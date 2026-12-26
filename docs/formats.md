@@ -48,6 +48,7 @@ One frame per source file, in `git ls-files` order: the path as a string, then r
 | `V` `W` | local variable, for-each variable (Java); `s`..`e` is where it is visible | name | type text | expression |
 | `H` | lambda parameter without a type (Java) | name | expression of the call receiving the lambda | parameter number |
 | `R` | returned value | start of the function | expression | |
+| `B` | loop (Go, Java, TypeScript, C#, Python); `l`..`el` are its first and last lines | | | |
 | `C` | call; `s` is where the called name starts | name | expression | |
 | `N` | object creation | type text | | |
 | `A` | annotation; `s`/`e` are those of the thing it is on | short name | pairs: argument name, expression |

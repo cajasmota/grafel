@@ -65,6 +65,7 @@ UsersDao.UpdateUser -WRITES-> ClosedMonths  :30
 UsersDao.UpdateUser -WRITES-> QAQueue  :30
 Write -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.PutItem  :21
 Write -WRITES-> QAQueue  :21
+api-alias.ts -IMPORTS-> outside ext:@/api-client  :1
 api-client.ts -CALLS-> outside ext:axios.default.create  :3
 api-client.ts -IMPORTS-> outside ext:axios  :1
 api-orders.ts -IMPORTS-> api-client.ts  :1
@@ -114,7 +115,13 @@ deleteAll -WRITES-> Fax  :15
 endpoint http:GET:/api/orders  -:0
 endpoint http:GET:/r4/Location  -:0
 endpoint http:GET:/r4/Guest  -:0
+endpoint http:GET:/r4/for  -:0
+endpoint http:GET:/r4/kinds/alpha  -:0
+endpoint http:GET:/r4/kinds/beta  -:0
+endpoint http:GET:/r4/kinds/delta  -:0
+endpoint http:GET:/r4/kinds/gamma  -:0
 endpoint http:GET:/r4/orders  -:0
+endpoint http:GET:/r4/while  -:0
 events -PASSES_NAME-> StreamFn  :21
 extraItems -CALLS-> outside ext:@aws-sdk/client-dynamodb.DynamoDBClient.send  :22
 extraItems -WRITES-> BatchFilled  :22
@@ -166,6 +173,8 @@ fact FieldBucketName origin = named
 fact FieldBucketName qname = cdk:name:bucket:FieldBucketName
 fact FilledTable origin = named
 fact FilledTable qname = cdk:name:table:FilledTable
+fact ForeverGo origin = named
+fact ForeverGo qname = cdk:name:table:ForeverGo
 fact InvokeLambdaConst origin = named
 fact InvokeLambdaConst qname = cdk:name:function:InvokeLambdaConst
 fact JsFn app = infra/app.ts
@@ -259,6 +268,7 @@ fact handle for = StreamFn
 fact handler file = js/handler.mjs
 fact handler for = JsFn
 fact invokeLambda file = go/cmd/invoke/main.go
+fact late_with calls left out = 1
 fact listOrders calls left out = 1
 fact list_orders calls left out = 1
 fact listener-queue origin = named
@@ -267,8 +277,10 @@ fact local-events origin = named
 fact local-events qname = cdk:name:stream:local-events
 fact loopCond file = go/cmd/late/main.go
 fact loopField file = go/cmd/late/main.go
+fact loopForever file = go/cmd/late/main.go
 fact loopItems file = js/handler.mjs
 fact loopThree file = go/cmd/late/main.go
+fact loop_nested calls left out = 1
 fact metrics-cache origin = named
 fact metrics-cache qname = cdk:name:table:metrics-cache
 fact orders-queue origin = named
@@ -335,6 +347,7 @@ file Names.java  -:0  [aaa]
 file Names.java  -:0  [com.acme]
 file QueueConfiguration.java  -:0  [com.acme.web]
 file __init__.py  -:0
+file api-alias.ts  -:0
 file api-client.ts  -:0
 file api-orders.ts  -:0
 file app.ts  -:0
@@ -347,6 +360,7 @@ file fax.go  -:0  [example.com/values/repository]
 file handler.mjs  -:0
 file handler.py  -:0
 file handler.ts  -:0
+file late.py  -:0
 file main.go  -:0  [example.com/values/cmd/branch]
 file main.go  -:0  [example.com/values/cmd/closed]
 file main.go  -:0  [example.com/values/cmd/ctor]
@@ -428,15 +442,28 @@ function handler  js/handler.mjs:9
 function init  go/cmd/userinit/main.go:12
 function init  go/data/users.go:40
 function invokeLambda  go/cmd/invoke/main.go:11
+function kind_get  py/late.py:36
 function lateField  go/cmd/late/main.go:17
+function lateIf  go/cmd/late/main.go:76
 function lateItems  js/handler.mjs:25
+function lateSelect  go/cmd/late/main.go:67
+function lateSwitch  go/cmd/late/main.go:58
 function lateVar  go/cmd/late/main.go:11
+function late_if  py/late.py:10
+function late_try  py/late.py:16
+function late_with  py/late.py:4
+function listAlias  ts/api-alias.ts:3
 function listOrders  ts/api-orders.ts:3
 function list_orders  py/app/orders.py:4
 function loopCond  go/cmd/late/main.go:39
 function loopField  go/cmd/late/main.go:23
+function loopForever  go/cmd/late/main.go:84
 function loopItems  js/handler.mjs:31
 function loopThree  go/cmd/late/main.go:31
+function loop_for  py/late.py:24
+function loop_kinds  py/late.py:41
+function loop_nested  py/late.py:46
+function loop_while  py/late.py:30
 function main  go/cmd/branch/main.go:27
 function main  go/cmd/closed/main.go:17
 function main  go/cmd/ctor/main.go:34
@@ -527,11 +554,24 @@ job Qa2Fn  infra/app.ts:17
 job Qa3Fn  infra/app.ts:18
 job QaFn  infra/app.ts:16
 job StreamFn  infra/app.ts:21
+kind_get -CALLS-> outside ext:requests.get  :37
+late.py -IMPORTS-> outside ext:requests  :1
 lateField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :20
 lateField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :19
+lateIf -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :80
+lateIf -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :79
 lateItems -CALLS-> outside ext:@aws-sdk/client-dynamodb.DynamoDBClient.send  :27
+lateSelect -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :72
+lateSelect -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :71
+lateSwitch -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :63
+lateSwitch -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :62
 lateVar -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :13
 lateVar -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :13
+late_if -CALLS-> outside ext:requests.get  :12
+late_try -CALLS-> outside ext:requests.get  :18
+late_with -CALLS-> outside ext:requests.get  :6
+listAlias -CALLS-> outside ext:@/api-client.api.get  :4
+listAlias -REQUESTS-> http:GET:/api/orders  :3
 listOrders -REQUESTS-> http:GET:/api/orders  :3
 list_orders -REQUESTS-> http:GET:/r4/orders  :4
 loopCond -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :43
@@ -540,11 +580,24 @@ loopCond -READS-> LoopCondGo  :40
 loopField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :27
 loopField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :26
 loopField -READS-> LoopGo  :24
+loopForever -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :88
+loopForever -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :87
+loopForever -READS-> ForeverGo  :85
 loopItems -CALLS-> outside ext:@aws-sdk/client-dynamodb.DynamoDBClient.send  :34
 loopItems -WRITES-> LoopJs  :34
 loopThree -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :35
 loopThree -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :34
 loopThree -READS-> LoopThreeGo  :32
+loop_for -CALLS-> outside ext:requests.get  :26
+loop_for -REQUESTS-> http:GET:/r4/for  :24
+loop_kinds -CALLS-> kind_get  :43
+loop_kinds -REQUESTS-> http:GET:/r4/kinds/alpha  :41
+loop_kinds -REQUESTS-> http:GET:/r4/kinds/beta  :41
+loop_nested -CALLS-> kind_get  :48
+loop_nested -REQUESTS-> http:GET:/r4/kinds/delta  :46
+loop_nested -REQUESTS-> http:GET:/r4/kinds/gamma  :46
+loop_while -CALLS-> outside ext:requests.get  :32
+loop_while -REQUESTS-> http:GET:/r4/while  :30
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :17
@@ -623,6 +676,7 @@ table Fax  -:0
 table Fax  infra/app.ts:10
 table FieldBucketName  -:0
 table FilledTable  -:0
+table ForeverGo  -:0
 table KwTable  -:0
 table LoopCondGo  -:0
 table LoopGo  -:0
