@@ -955,6 +955,9 @@ priv fn write_part(db: grafel.db.Db, move c: Ctx, path: str, name: str, cross: b
                 bound = rules[k]
             }
             pending = true
+        } else if r.tag == 'X' {
+            let target = node_of(mut c, own, r.owner_part, r.a, sel_id)?
+            put_fact(ins_fact, target.to_i64(), -2, local(b, strs, r.b)?, local(b, strs, r.c)?)?
         } else if r.tag == 'P' {
             if r.a == 0 {
                 // A fact beside a node: `cross` puts those of a language's node at -2, its own at -1.
@@ -1463,6 +1466,8 @@ priv fn plan_pass(b: [u8], flagged: [u64]) -> Plan fails { grafel.wire.Corrupt, 
                 if k >= rules.len() { fail grafel.wire.Corrupt { at: k } }
                 bound = rules[k]
             }
+        } else if r.tag == 'X' {
+            // Cross facts on a language node are written again by write_cross after the edit.
         } else if r.tag == 'P' {
             if r.a != 0 {
                 facts.push((local(b, strs, r.b)?.to_vec(), local(b, strs, r.c)?.to_vec()))

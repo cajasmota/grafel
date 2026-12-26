@@ -135,7 +135,7 @@ def main(a):
         for n, r, d in R:
             if r != "same": print(f"{r}: {n}\n{d}")
         count = lambda r: sum(x[1] == r for x in R); failed = count("failed")
-        print(f"{len(R)} examples edited: {count('same')} the same, {count('differs')} differ" + (f", {failed} failed" if failed else "") + f"; {time.time() - t0:.1f} s")
+        print(f"{len(R)} examples edited: {count('same')} the same, {count('differs')} differ" + f", {failed} failed; {time.time() - t0:.1f} s")
         return bool(count("differs") + failed)
     with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("EXAMPLES_JOBS", "6"))) as e: R = list(e.map(lambda n: one(n, write), names))
     for n, r, d in R:

@@ -565,7 +565,8 @@ Extends "Graph facts" above; what is not said here is as there. `<dir>/<lang>/le
 
 **Numbering.** Node 0 is the repository. Then the parts in the order java, typescript, python, blood, go, each with its nodes in its own order; a folder that an earlier part had is that one (same owner and name) and gets no new number. Then the nodes of `cross`, CDK's before those of the calls, each in the order written.
 
-**`cross/lean.facts`** has records as `lean.facts`, and names nodes of other parts by a reference: uvarint part (0 = its own, else 1 + place in the order above), uvarint local number in that part's `lean.facts` (counted there with its own folders and repository node 0). New record tag `P`: subject (0 node, 1 link: the last one written), key string, value string.
+**`cross/lean.facts`** has records as `lean.facts`, and names nodes of other parts by a reference: uvarint part (0 = its own, else 1 + place in the order above), uvarint local number in that part's `lean.facts` (counted there with its own folders and repository node 0). New record tag `P`: subject (0 node, 1 link: the last one written), key string, value string. New record tag `X`: part (uvarint, not 0), local node number in that part's `lean.facts` (uvarint), key string, value string: a fact beside that node of a language, written to `graph.db` with `seq` -2.
+- An entity of a cross unit whose old identity is that of a node of a language (kind and name, no file) is not written as a node of `cross`: its facts are `X` records beside that node, and links to it name that node.
 - CDK's result is read from `entities.facts` and `links.facts` in the old form. Its links name others by the 16-byte id of the old form. The step finds them by working out that id for the nodes of the parts (kind, name, file, qualified name: `grafel.key`), and keeps only those it needs. **A link to a node of a language that is not in this run is left out and counted by kind on stderr.**
 - The calls stage reads who calls whom from the parts' `lean.facts`.
 
@@ -581,6 +582,7 @@ What the text above left open, or what would have lost something.
 **Records.** `P` comes right after its node or link; its key and value are string numbers (`S` before first use), as all strings. In `cross/lean.facts`:
 - `N`: `owner?` and `file?` are two uvarints each, part and number plus one; none is `0 0`.
 - `L`: source is part and number; target is part, then `2*number`, or part 0 and `2*string+1`.
+- `X`: part, local node number (not plus one), key string, value string.
 - `F` is not written.
 
 **Go nodes.** In `go/lean.facts`: the repository; then for each file in `syntax.facts` order its new folders and the file (form 4, `extra` the package's import path, which may be empty); then, per file in that order, its types in the order of their start, each followed by its interface methods (and its `F` records: all fields, also embedded ones, one per type node and name, the field's line); then, per file in that order, its declared functions in the order of their start. Forms: interface 2, struct 8, alias 9, type 11; a function with a receiver (also an interface's) 6, without 12. A function whose receiver's type is found belongs to that type and has its own name; else it belongs to its file, and `Type.name` is the own name. One node for each kind, owner, file and name (the first).
@@ -601,7 +603,7 @@ What the text above left open, or what would have lost something.
 - A CDK node's owner and file are its file node; a named resource has neither. Line and length as elsewhere.
 - `cross` writes the folders and files of CDK's paths itself (form of the file: its language, typescript 2; `extra` the empty string). When building, a folder or file with the same owner and name as an earlier one is that one.
 - Facts beside each of these nodes: all its old properties but `rule`, `bound`, `line`, `type`, **and `qname`**, the old qualified name. Without it the stack group and the app of a CDK resource's identity would be lost. CDK's links that name a resource by identity are resolved with it.
-- One node per old identity (kind, name, file, qname), the first. CDK's links are written before the calls' links, both in their old order.
+- One node per old identity (kind, name, file, qname), the first; when a language part has a node of the same identity (kind and name, no file), that node is used and no node is written. CDK's links are written before the calls' links, both in their old order.
 
 **The calls stage** takes as code the files and functions of the parts: parts in order; in a part, files in node order, the file first, then its functions by node number; one entry per old identity. `CALLS` and `MAY_CALL` in the order of the `L` records. This is the order the old form had.
 

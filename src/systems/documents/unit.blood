@@ -1,7 +1,7 @@
 /// The `docs` unit of `cross`: OpenAPI and Swagger documents into <dir>/cross/docs/.
 namespace grafel.documents
 
-struct DocsPlan { rels: Vec<str>, names: Vec<str>, head: std.bytes.Bytes }
+struct DocsPlan { rels: Vec<str>, lq: Vec<str>, names: Vec<str>, head: std.bytes.Bytes }
 
 struct LNode { kind: u8, owner: u32, file: u32, name: u32 }
 
@@ -80,17 +80,21 @@ fn docs_plan(root: str, dir: str, names: [str]) -> DocsPlan
     let all = names.to_vec()
     all.sort_by { a, b => a.cmp(b) }
     let rels: Vec<str> = []
+    let lqrels: Vec<str> = []
     let record: Vec<str> = []
     for rel in all {
-        if !rel.ends_with(".json") && !rel.ends_with(".yaml") && !rel.ends_with(".yml") { continue }
+        let doc_ext = rel.ends_with(".json") || rel.ends_with(".yaml") || rel.ends_with(".yml")
+        if !doc_ext && !rel.ends_with(".xml") && !rel.ends_with(".sql") { continue }
         if docs_in_cdk_out(rel.clone()) { continue }
         let abs = std.path.join(root, rel.clone())
         let len = try { std.sys.Fs.stat(abs.clone())?.len } catch { std.sys.IoError { .. } => 0 }
         if len == 0 || len > 2097152 { continue }
         let bytes = try { std.sys.Fs.read(abs.clone())? } catch { std.sys.IoError { .. } => continue }
-        if !docs_head_key(bytes.view_of()) && !cfn_head_key(bytes.view_of()) { continue }
-        rels.push(rel.clone())
-        record.push(abs)
+        let is_doc = doc_ext && (docs_head_key(bytes.view_of()) || cfn_head_key(bytes.view_of()))
+        let is_lq = lq_is_file(rel.clone(), bytes.view_of())
+        if is_doc { rels.push(rel.clone()) }
+        if is_lq { lqrels.push(rel.clone()) }
+        if is_doc || is_lq { record.push(abs) }
     }
     for p in docs_entity_files(dir)? { docs_add_name(mut record, p) }
     for p in docs_lean_files(dir)? { docs_add_name(mut record, p) }
@@ -100,7 +104,7 @@ fn docs_plan(root: str, dir: str, names: [str]) -> DocsPlan
     uniq.sort_by { a, b => a.cmp(b) }
     let unit = "docs"
     for p in uniq.clone() { unit = "$unit\n$p" }
-    DocsPlan { rels, names: uniq, head: grafel.facts.unit_head(unit) }
+    DocsPlan { rels, lq: lqrels, names: uniq, head: grafel.facts.unit_head(unit) }
 }
 
 fn docs_outs(out: str) -> Vec<str> {
@@ -142,7 +146,7 @@ pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
     }
     grafel.facts.unit_forget(record.clone())?
     let snap = grafel.facts.unit_snap(plan.names.clone())?
-    docs_write(root, dir, out, plan.rels)?
+    docs_write(root, dir, out, plan.rels, plan.lq, names.clone())?
     let written = grafel.facts.unit_snap(docs_outs(out))?
     grafel.facts.unit_record(record, plan.head, snap.view_of(), written.view_of())?
     true
@@ -350,7 +354,7 @@ fn docs_lines_bytes(lines: [str]) -> Vec<u8> {
     b.into_vec()
 }
 
-fn docs_write(root: str, dir: str, out: str, rels: Vec<str>)
+fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, sources: Vec<str>)
     needs { std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt }
 {
@@ -439,10 +443,16 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>)
             cfn_links += got.2
         }
     }
+    let lq = lq_write(root.clone(), lq_rels.clone())?
+    ents.push_bytes(lq.ents.view_of())
+    links.push_bytes(lq.links.view_of())
+    inputs.push_bytes(lq.inputs.view_of())
+    for x in lq.open { open_lines.push(x.clone()) }
+    n_ents += lq.tables
     open_lines.sort_by { a, b => a.cmp(b) }
     let n_open = open_lines.len()
     let said: Vec<str> = []
-    if rels.len() > 0 {
+    if rels.len() > 0 || lq_rels.len() > 0 {
         said.push("docs: ${rels.len()} files, $n_ents endpoints, $n_links links, $n_open open")
     }
     if cfn_files > 0 {

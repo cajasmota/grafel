@@ -1,0 +1,38 @@
+databaseChangeLog:
+  - changeSet:
+      id: 3
+      author: test
+      changes:
+        - createTable:
+            tableName: ${schema.name}.customers
+            columns:
+              - column:
+                  name: id
+                  type: bigint
+                  constraints:
+                    primaryKey: true
+              - column:
+                  name: name
+                  type: varchar(100)
+  - changeSet:
+      id: 4
+      author: test
+      changes:
+        - addColumn:
+            tableName: ${schema.name}.orders
+            columns:
+              - column:
+                  name: status
+                  type: varchar(20)
+      rollback:
+        - dropTable:
+            tableName: ${schema.name}.orders
+  - changeSet:
+      id: 5
+      author: test
+      changes:
+        - dropColumn:
+            tableName: ${schema.name}.orders
+            columnName: status
+        - sql:
+            sql: "CREATE TABLE scratch (x INT); DROP TABLE scratch;"

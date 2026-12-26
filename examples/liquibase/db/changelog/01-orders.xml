@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog">
+  <changeSet id="1" author="test">
+    <createTable tableName="${schema.name}.orders">
+      <column name="id" type="bigint">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="customer_id" type="bigint"/>
+      <column name="total" type="numeric"/>
+    </createTable>
+  </changeSet>
+  <changeSet id="2" author="test">
+    <addForeignKeyConstraint baseTableName="${schema.name}.orders" baseColumnNames="customer_id"
+        referencedTableName="customers" referencedColumnNames="id"/>
+  </changeSet>
+</databaseChangeLog>

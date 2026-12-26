@@ -72,6 +72,11 @@ pub fn next_rec(b: [u8], mut at: u64, cross: bool, mut r: Rec) -> bool fails { g
         r.a = u(b, mut at)?
         r.b = u(b, mut at)?
         r.c = u(b, mut at)?
+    } else if tag == 'X' {
+        r.owner_part = u(b, mut at)?.to_u8()
+        r.a = u(b, mut at)?
+        r.b = u(b, mut at)?
+        r.c = u(b, mut at)?
     } else {
         fail grafel.wire.Corrupt { at: at - 1 }
     }

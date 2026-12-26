@@ -102,6 +102,17 @@ pub fn Facts.fact(mut f: Facts, subject: u8, key: [u8], value: [u8]) {
     put_num(mut f, v)
 }
 
+/// A fact beside a node of another part (`X` in cross/lean.facts): the part and local node, then key and value.
+fn Facts.fact_ref(mut f: Facts, part: u8, local: u32, key: [u8], value: [u8]) {
+    let k = Facts.raw(mut f, key)
+    let v = Facts.raw(mut f, value)
+    f.buf.push_byte('X')
+    grafel.wire.put_uvarint(mut f.buf, part.to_u64())
+    grafel.wire.put_uvarint(mut f.buf, local.to_u64())
+    put_num(mut f, k)
+    put_num(mut f, v)
+}
+
 /// The bound code of a rule, which gets its number the first time it is met.
 pub fn Facts.rule(mut f: Facts, id: str) -> u8 fails { grafel.emit.BadEmit } {
     let s = Facts.str(mut f, id)

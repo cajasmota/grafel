@@ -1,0 +1,1346 @@
+/// Liquibase change logs: their tables and columns, from grafel.documents.Tree and formatted SQL.
+namespace grafel.documents
+
+struct LqCol { name: str, typ: str, pk: bool, ref: str }
+
+struct LqTable {
+    schema: str,
+    cols: Vec<LqCol>,
+    created: str,
+    changed: str,
+    line: u32,
+}
+
+struct LqInc { all: bool, path: str, relative: bool, line: u32 }
+
+struct LqState {
+    tables: Map<str, LqTable>,
+    props: Map<str, str>,
+    open: Vec<str>,
+    all_rels: Vec<str>,
+    seen: Map<str, bool>,
+    inputs_seen: Map<str, bool>,
+    inputs: std.bytes.Bytes,
+}
+
+pub struct LqOut { ents: std.bytes.Bytes, links: std.bytes.Bytes, inputs: std.bytes.Bytes, open: Vec<str>, tables: u64 }
+
+fn lq_word(b: [u8], at: u64, word: str) -> bool {
+    if at + word.len() > b.len() { return false }
+    for i in 0..word.len() {
+        if b[at + i] != word.byte(i) { return false }
+    }
+    true
+}
+
+fn lq_ident(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
+/// Whether the bytes hold `databaseChangeLog` as a key near the start.
+fn lq_head_key(b: [u8]) -> bool {
+    let limit = if b.len() < 4096 { b.len() } else { 4096 }
+    let word = "databaseChangeLog"
+    let m = word.len()
+    let i: u64 = 0
+    while i + m <= limit {
+        if (i == 0 || !lq_ident(b[i - 1])) && lq_word(b, i, word) {
+            let j = i + m
+            if j < limit && (b[j] == '"' || b[j] == '\'') {
+                let mut_k = j + 1
+                while mut_k < limit && (b[mut_k] == ' ' || b[mut_k] == '\t' || b[mut_k] == '\r') { mut_k += 1 }
+                if mut_k < limit && b[mut_k] == ':' { return true }
+            } else if j < limit && b[j] == ':' { return true }
+        }
+        i += 1
+    }
+    false
+}
+
+fn lq_sql_header(b: [u8]) -> bool {
+    let i: u64 = if b.len() >= 3 && b[0] == 239 && b[1] == 187 && b[2] == 191 { 3 } else { 0 }
+    let mut_j = i
+    while mut_j < b.len() && (b[mut_j] == ' ' || b[mut_j] == '\t' || b[mut_j] == '\r' || b[mut_j] == '\n') { mut_j += 1 }
+    lq_word(b, mut_j, "--liquibase formatted sql")
+}
+
+pub fn lq_is_file(rel: str, bytes: [u8]) -> bool {
+    if rel.ends_with(".sql") { return lq_sql_header(bytes) }
+    if rel.ends_with(".xml") {
+        let word = "databaseChangeLog"
+        let limit = if bytes.len() < 4096 { bytes.len() } else { 4096 }
+        let i: u64 = 0
+        while i + word.len() <= limit {
+            if lq_word(bytes, i, word) { return true }
+            i += 1
+        }
+        return false
+    }
+    if rel.ends_with(".json") || rel.ends_with(".yaml") || rel.ends_with(".yml") { return lq_head_key(bytes) }
+    false
+}
+
+fn lq_is_xml(rel: str) -> bool { rel.ends_with(".xml") }
+
+fn lq_text_of(t: Tree, n: u32) -> str {
+    if n == NONE || n.to_u64() >= t.kind.len() { return "" }
+    let k = t.kind[n.to_u64()]
+    if k == MAP || k == LIST { return "" }
+    text(t, n)
+}
+
+fn lq_children(t: Tree, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if n == NONE || n.to_u64() >= t.kind.len() { return out }
+    let mut_c = t.first[n.to_u64()]
+    while mut_c != NONE {
+        out.push(mut_c)
+        mut_c = t.next[mut_c.to_u64()]
+    }
+    out
+}
+
+fn lq_key(t: Tree, n: u32) -> str {
+    if n == NONE || n.to_u64() >= t.kind.len() { return "" }
+    let ki = t.key[n.to_u64()]
+    if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
+}
+
+fn lq_is_map(t: Tree, n: u32) -> bool {
+    n != NONE && n.to_u64() < t.kind.len() && t.kind[n.to_u64()] == MAP
+}
+
+fn lq_is_list(t: Tree, n: u32) -> bool {
+    n != NONE && n.to_u64() < t.kind.len() && t.kind[n.to_u64()] == LIST
+}
+
+fn lq_attr(t: Tree, xml: bool, n: u32, key: str) -> str {
+    if n == NONE || !lq_is_map(t, n) { return "" }
+    let k = if xml { "@$key" } else { key.clone() }
+    lq_text_of(t, get(t, n, k))
+}
+
+fn lq_bool_attr(t: Tree, xml: bool, n: u32, key: str) -> bool {
+    let v = lq_attr(t, xml, n, key)
+    v == "true" || v == "True" || v == "TRUE" || v == "1" || v == "yes"
+}
+
+/// The node holding databaseChangeLog, and whether the file is XML's element form.
+fn lq_container(t: Tree) -> (u32, bool) {
+    if t.kind.len() == 0 { return (NONE, false) }
+    for doc in lq_children(t, 0) {
+        if !lq_is_map(t, doc) { continue }
+        if lq_key(t, doc) == "databaseChangeLog" { return (doc, true) }
+        let d = get(t, doc, "databaseChangeLog")
+        if d != NONE {
+            if lq_is_map(t, d) && get(t, d, "databaseChangeLog") != NONE {
+                return (get(t, d, "databaseChangeLog"), false)
+            }
+            return (d, false)
+        }
+    }
+    (NONE, false)
+}
+
+/// Sections of a change log in file order: name and payload node.
+fn lq_entries(t: Tree, container: u32, xml: bool) -> Vec<(str, u32)> {
+    let out: Vec<(str, u32)> = []
+    if container == NONE { return out }
+    if xml {
+        for c in lq_children(t, container) {
+            let k = lq_key(t, c)
+            if k == "" || k.starts_with("@") || k == "#text" { continue }
+            out.push((k, c))
+        }
+        return out
+    }
+    if lq_is_list(t, container) {
+        for ent in lq_children(t, container) {
+            if !lq_is_map(t, ent) { continue }
+            for ch in lq_children(t, ent) {
+                let k = lq_key(t, ch)
+                if k != "" {
+                    out.push((k, ch))
+                    break
+                }
+            }
+        }
+        return out
+    }
+    if lq_is_map(t, container) {
+        for ch in lq_children(t, container) {
+            let k = lq_key(t, ch)
+            if k != "" { out.push((k, ch)) }
+        }
+    }
+    out
+}
+
+fn lq_trim(s: str) -> str { std.text.trim(s) }
+
+fn lq_unquote(s: str) -> str {
+    let x = lq_trim(s)
+    if x.len() >= 2 {
+        let a = x.byte(0)
+        let z = x.byte(x.len() - 1)
+        if (a == '"' && z == '"') || (a == '\'' && z == '\'') || (a == '`' && z == '`')
+            || (a == '[' && z == ']') {
+            return x[1..x.len() - 1].clone()
+        }
+    }
+    x
+}
+
+/// Splits `schema.table` at its last dot; the schema may be empty.
+fn lq_split_name(s: str) -> (str, str) {
+    let x = lq_unquote(s)
+    let mut_cut = 0xFFFFFFFFFFFFFFFF
+    for i in 0..x.len() {
+        if x.byte(i) == '.' { mut_cut = i }
+    }
+    if mut_cut == 0xFFFFFFFFFFFFFFFF { return ("", x) }
+    let left = lq_unquote(x[0..mut_cut].clone())
+    let right = lq_unquote(x[mut_cut + 1..x.len()].clone())
+    (left, right)
+}
+
+fn lq_ref_target(raw: str) -> str {
+    let s = lq_trim(raw)
+    let mut_lp = 0xFFFFFFFFFFFFFFFF
+    for i in 0..s.len() {
+        if s.byte(i) == '(' { mut_lp = i; break }
+    }
+    if mut_lp == 0xFFFFFFFFFFFFFFFF { return lq_unquote(s) }
+    let table = lq_unquote(s[0..mut_lp].clone())
+    let rest = s[mut_lp + 1..s.len()].clone()
+    let mut_rp = rest.len()
+    for i in 0..rest.len() {
+        if rest.byte(i) == ')' { mut_rp = i; break }
+    }
+    let inside = rest[0..mut_rp].clone()
+    let mut_cut = inside.len()
+    for i in 0..inside.len() {
+        if inside.byte(i) == ',' { mut_cut = i; break }
+    }
+    let col = lq_unquote(inside[0..mut_cut].clone())
+    if col == "" { table } else { "${table}.${col}" }
+}
+
+fn lq_subst(raw: str, props: Map<str, str>, rel: str, line: u32, mut open: Vec<str>) -> str {
+    let s = lq_trim(raw)
+    let out = std.bytes.Bytes.new()
+    let mut_i: u64 = 0
+    while mut_i < s.len() {
+        if mut_i + 1 < s.len() && s.byte(mut_i) == '$' && s.byte(mut_i + 1) == '{' {
+            let mut_j = mut_i + 2
+            while mut_j < s.len() && s.byte(mut_j) != '}' { mut_j += 1 }
+            if mut_j < s.len() {
+                let name = s[mut_i + 2..mut_j].clone()
+                match props.get_cloned(name.clone()) {
+                    .Some(v) => out.push_str(v),
+                    .None => {
+                        open.push("${rel}:$line\tproperty ${name} is not known")
+                        for q in mut_i..mut_j + 1 { out.push_byte(s.byte(q)) }
+                    }
+                }
+                mut_i = mut_j + 1
+                continue
+            }
+        }
+        out.push_byte(s.byte(mut_i))
+        mut_i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn lq_stamp(rel: str, line: u32) -> str { "${rel}:$line" }
+
+fn lq_col_text(c: LqCol) -> str {
+    let s = if c.pk { "${c.name} ${c.typ} pk" } else { "${c.name} ${c.typ}" }
+    if c.ref != "" { return "$s -> ${c.ref}" }
+    s
+}
+
+fn lq_cols_fact(tb: LqTable) -> str {
+    let parts: Vec<str> = []
+    for c in tb.cols { parts.push(lq_col_text(c)) }
+    std.text.join(parts, ", ")
+}
+
+fn lq_find_col(cols: [LqCol], name: str) -> i64 {
+    for i in 0..cols.len() {
+        if cols[i].name == name { return i.to_i64() }
+    }
+    -1
+}
+
+fn lq_col_from(t: Tree, xml: bool, cn: u32, props: Map<str, str>, rel: str, line: u32, mut open: Vec<str>) -> LqCol {
+    let name = lq_subst(lq_attr(t, xml, cn, "name"), props.clone(), rel.clone(), line, mut open)
+    let typ = lq_subst(lq_attr(t, xml, cn, "type"), props.clone(), rel.clone(), line, mut open)
+    let mut_pk = false
+    let mut_ref = ""
+    let cons = get(t, cn, "constraints")
+    if cons != NONE {
+        if lq_bool_attr(t, xml, cons, "primaryKey") { mut_pk = true }
+        let rr = lq_attr(t, xml, cons, "references")
+        if rr != "" { mut_ref = lq_ref_target(lq_subst(rr, props.clone(), rel.clone(), line, mut open)) }
+    }
+    if !mut_pk && lq_bool_attr(t, xml, cn, "primaryKey") { mut_pk = true }
+    if mut_ref == "" {
+        let rr2 = lq_attr(t, xml, cn, "references")
+        if rr2 != "" { mut_ref = lq_ref_target(lq_subst(rr2, props.clone(), rel.clone(), line, mut open)) }
+    }
+    LqCol { name, typ, pk: mut_pk, ref: mut_ref }
+}
+
+fn lq_columns(t: Tree, xml: bool, op: u32, props: Map<str, str>, rel: str, line: u32, mut open: Vec<str>) -> Vec<LqCol> {
+    let out: Vec<LqCol> = []
+    if xml {
+        for c in lq_children(t, op) {
+            if lq_key(t, c) == "column" {
+                out.push(lq_col_from(t, true, c, props.clone(), rel.clone(), line, mut open))
+            }
+        }
+        return out
+    }
+    let cols = get(t, op, "columns")
+    if cols != NONE {
+        if lq_is_list(t, cols) {
+            for item in lq_children(t, cols) {
+                if !lq_is_map(t, item) { continue }
+                let cn = get(t, item, "column")
+                let cnode = if cn != NONE { cn } else { item }
+                out.push(lq_col_from(t, false, cnode, props.clone(), rel.clone(), line, mut open))
+            }
+        } else if lq_is_map(t, cols) {
+            let cn = get(t, cols, "column")
+            if cn != NONE { out.push(lq_col_from(t, false, cn, props.clone(), rel.clone(), line, mut open)) }
+        }
+    }
+    let direct = get(t, op, "column")
+    if direct != NONE {
+        if lq_is_list(t, direct) {
+            for item in lq_children(t, direct) {
+                if !lq_is_map(t, item) { continue }
+                let cn = get(t, item, "column")
+                let cnode = if cn != NONE { cn } else { item }
+                out.push(lq_col_from(t, false, cnode, props.clone(), rel.clone(), line, mut open))
+            }
+        } else if lq_is_map(t, direct) {
+            out.push(lq_col_from(t, false, direct, props.clone(), rel.clone(), line, mut open))
+        }
+    }
+    out
+}
+
+fn lq_split_commas(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let mut_start: u64 = 0
+    for i in 0..s.len() {
+        if s.byte(i) == ',' {
+            let x = lq_trim(s[mut_start..i].clone())
+            if x != "" { out.push(x) }
+            mut_start = i + 1
+        }
+    }
+    let last = lq_trim(s[mut_start..s.len()].clone())
+    if last != "" { out.push(last) }
+    out
+}
+
+fn lq_op_create_table(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line: u32, stamp: str) {
+    let raw = lq_attr(t, xml, op, "tableName")
+    if raw == "" { return }
+    let full = lq_subst(raw, st.props.clone(), rel.clone(), line, mut st.open)
+    let (schema, table) = lq_split_name(full)
+    let cols = lq_columns(t, xml, op, st.props.clone(), rel.clone(), line, mut st.open)
+    match st.tables.get_cloned(table.clone()) {
+        .Some(old_tb) => {
+            let tb = old_tb
+            tb.cols = cols
+            if schema != "" { tb.schema = schema }
+            tb.changed = stamp.clone()
+            st.tables.insert(table, tb)
+        }
+        .None => {
+            let tb = LqTable { schema, cols, created: stamp.clone(), changed: stamp.clone(), line }
+            st.tables.insert(table, tb)
+        }
+    }
+}
+
+fn lq_op_add_column(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line: u32, stamp: str) {
+    let raw = lq_attr(t, xml, op, "tableName")
+    if raw == "" { return }
+    let full = lq_subst(raw, st.props.clone(), rel.clone(), line, mut st.open)
+    let (schema, table) = lq_split_name(full)
+    let add = lq_columns(t, xml, op, st.props.clone(), rel.clone(), line, mut st.open)
+    match st.tables.get_cloned(table.clone()) {
+        .Some(old_tb) => {
+            let tb = old_tb
+            for c in add { tb.cols.push(c.clone()) }
+            if schema != "" { tb.schema = schema }
+            tb.changed = stamp.clone()
+            st.tables.insert(table, tb)
+        }
+        .None => {
+            let tb = LqTable { schema, cols: add, created: stamp.clone(), changed: stamp.clone(), line }
+            st.tables.insert(table, tb)
+        }
+    }
+}
+
+fn lq_op_drop_column(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line: u32, stamp: str) {
+    let raw = lq_attr(t, xml, op, "tableName")
+    if raw == "" { return }
+    let full = lq_subst(raw, st.props.clone(), rel.clone(), line, mut st.open)
+    let (_schema, table) = lq_split_name(full)
+    let names: Vec<str> = []
+    let one = lq_attr(t, xml, op, "columnName")
+    if one != "" {
+        let sub = lq_subst(one, st.props.clone(), rel.clone(), line, mut st.open)
+        for x in lq_split_commas(sub) { names.push(lq_unquote(x)) }
+    }
+    if !xml {
+        let cols = get(t, op, "columns")
+        if cols != NONE && lq_is_list(t, cols) {
+            for item in lq_children(t, cols) {
+                if !lq_is_map(t, item) { continue }
+                let cn = get(t, item, "column")
+                let cnode = if cn != NONE { cn } else { item }
+                let nm = lq_attr(t, false, cnode, "name")
+                if nm != "" { names.push(lq_unquote(lq_subst(nm, st.props.clone(), rel.clone(), line, mut st.open))) }
+            }
+        }
+    }
+    match st.tables.get_cloned(table.clone()) {
+        .Some(old_tb) => {
+            let tb = old_tb
+            let keep: Vec<LqCol> = []
+            for c in tb.cols {
+                let mut_drop = false
+                for nm in names.clone() {
+                    if c.name == nm { mut_drop = true }
+                }
+                if !mut_drop { keep.push(c.clone()) }
+            }
+            tb.cols = keep
+            tb.changed = stamp.clone()
+            st.tables.insert(table, tb)
+        }
+        .None => {}
+    }
+}
+
+fn lq_op_rename_column(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line: u32, stamp: str) {
+    let raw = lq_attr(t, xml, op, "tableName")
+    if raw == "" { return }
+    let full = lq_subst(raw, st.props.clone(), rel.clone(), line, mut st.open)
+    let (_schema, table) = lq_split_name(full)
+    let old = lq_unquote(lq_subst(lq_attr(t, xml, op, "oldColumnName"), st.props.clone(), rel.clone(), line, mut st.open))
+    let new = lq_unquote(lq_subst(lq_attr(t, xml, op, "newColumnName"), st.props.clone(), rel.clone(), line, mut st.open))
+    if old == "" || new == "" { return }
+    match st.tables.get_cloned(table.clone()) {
+        .Some(old_tb) => {
+            let tb = old_tb
+            let i = lq_find_col(tb.cols.view_of(), old.clone())
+            if i >= 0 { tb.cols[i.to_u64()].name = new }
+            tb.changed = stamp.clone()
+            st.tables.insert(table, tb)
+        }
+        .None => {}
+    }
+}
+
+fn lq_op_rename_table(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line: u32, stamp: str) {
+    let raw_old = lq_attr(t, xml, op, "oldTableName")
+    let raw_new = lq_attr(t, xml, op, "newTableName")
+    if raw_old == "" || raw_new == "" { return }
+    let old_full = lq_subst(raw_old, st.props.clone(), rel.clone(), line, mut st.open)
+    let new_full = lq_subst(raw_new, st.props.clone(), rel.clone(), line, mut st.open)
+    let (_os, old_key) = lq_split_name(old_full)
+    let (new_schema, new_key) = lq_split_name(new_full)
+    let found = match st.tables.get_cloned(old_key.clone()) {
+        .Some(tb) => tb,
+        .None => LqTable { schema: new_schema.clone(), cols: [], created: stamp.clone(), changed: stamp.clone(), line },
+    }
+    let _ = st.tables.remove(old_key)
+    let tb = found
+    if new_schema != "" { tb.schema = new_schema }
+    tb.changed = stamp.clone()
+    st.tables.insert(new_key, tb)
+}
+
+fn lq_op_drop_table(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line: u32, stamp: str) {
+    let raw = lq_attr(t, xml, op, "tableName")
+    if raw == "" { return }
+    let full = lq_subst(raw, st.props.clone(), rel.clone(), line, mut st.open)
+    let (_schema, table) = lq_split_name(full)
+    let _ = st.tables.remove(table)
+}
+
+fn lq_op_add_fk(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line: u32, stamp: str) {
+    let raw_base = lq_attr(t, xml, op, "baseTableName")
+    let raw_bcols = lq_attr(t, xml, op, "baseColumnNames")
+    let raw_ref = lq_attr(t, xml, op, "referencedTableName")
+    let raw_rcols = lq_attr(t, xml, op, "referencedColumnNames")
+    if raw_base == "" || raw_bcols == "" || raw_ref == "" { return }
+    let base_full = lq_subst(raw_base, st.props.clone(), rel.clone(), line, mut st.open)
+    let bcols = lq_split_commas(lq_subst(raw_bcols, st.props.clone(), rel.clone(), line, mut st.open))
+    let ref_table = lq_trim(lq_subst(raw_ref, st.props.clone(), rel.clone(), line, mut st.open))
+    let rcols = lq_split_commas(lq_subst(raw_rcols, st.props.clone(), rel.clone(), line, mut st.open))
+    let (schema, table) = lq_split_name(base_full)
+    match st.tables.get_cloned(table.clone()) {
+        .Some(_) => {}
+        .None => {
+            let tb = LqTable { schema: schema.clone(), cols: [], created: stamp.clone(), changed: stamp.clone(), line }
+            st.tables.insert(table.clone(), tb)
+        }
+    }
+    let tb0 = match st.tables.get_cloned(table.clone()) { .Some(x) => x, .None => return }
+    let tb = tb0
+    for i in 0..bcols.len() {
+        let bn = lq_unquote(bcols[i].clone())
+        let ref = if i < rcols.len() {
+            "${ref_table}.${lq_unquote(rcols[i].clone())}"
+        } else {
+            st.open.push("${rel}:$line\treferenced column of ${ref_table} is not known")
+            ref_table.clone()
+        }
+        let idx = lq_find_col(tb.cols.view_of(), bn.clone())
+        if idx >= 0 {
+            tb.cols[idx.to_u64()].ref = ref
+        } else {
+            tb.cols.push(LqCol { name: bn, typ: "", pk: false, ref })
+        }
+    }
+    if schema != "" { tb.schema = schema }
+    tb.changed = stamp.clone()
+    st.tables.insert(table, tb)
+}
+
+fn lq_op_create_index(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line: u32, stamp: str) {
+    let raw = lq_attr(t, xml, op, "tableName")
+    if raw == "" { return }
+    let full = lq_subst(raw, st.props.clone(), rel.clone(), line, mut st.open)
+    let (schema, table) = lq_split_name(full)
+    match st.tables.get_cloned(table.clone()) {
+        .Some(old_tb) => {
+            let tb = old_tb
+            if schema != "" { tb.schema = schema }
+            tb.changed = stamp.clone()
+            st.tables.insert(table, tb)
+        }
+        .None => {}
+    }
+}
+
+// ---- SQL change bodies ----
+
+fn lq_ascii_lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c - 'A' + 'a' } else { c } }
+
+fn lq_eq_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if lq_ascii_lower(a.byte(i)) != lq_ascii_lower(b.byte(i)) { return false }
+    }
+    true
+}
+
+fn lq_sql_tokens(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let mut_i: u64 = 0
+    let n = s.len()
+    while mut_i < n {
+        let c = s.byte(mut_i)
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { mut_i += 1; continue }
+        if c == '-' && mut_i + 1 < n && s.byte(mut_i + 1) == '-' {
+            mut_i += 2
+            while mut_i < n && s.byte(mut_i) != '\n' { mut_i += 1 }
+            continue
+        }
+        if c == '/' && mut_i + 1 < n && s.byte(mut_i + 1) == '*' {
+            mut_i += 2
+            while mut_i + 1 < n && !(s.byte(mut_i) == '*' && s.byte(mut_i + 1) == '/') { mut_i += 1 }
+            if mut_i + 1 < n { mut_i += 2 } else { mut_i = n }
+            continue
+        }
+        if c == '\'' {
+            let start = mut_i
+            mut_i += 1
+            while mut_i < n {
+                if s.byte(mut_i) == '\'' {
+                    if mut_i + 1 < n && s.byte(mut_i + 1) == '\'' { mut_i += 2; continue }
+                    mut_i += 1
+                    break
+                }
+                mut_i += 1
+            }
+            out.push(s[start..mut_i].clone())
+            continue
+        }
+        if c == '"' || c == '`' {
+            let q = c
+            mut_i += 1
+            let start = mut_i
+            while mut_i < n && s.byte(mut_i) != q { mut_i += 1 }
+            out.push(s[start..mut_i].clone())
+            if mut_i < n { mut_i += 1 }
+            continue
+        }
+        if c == '[' {
+            mut_i += 1
+            let start = mut_i
+            while mut_i < n && s.byte(mut_i) != ']' { mut_i += 1 }
+            out.push(s[start..mut_i].clone())
+            if mut_i < n { mut_i += 1 }
+            continue
+        }
+        if c == '(' || c == ')' || c == ',' || c == ';' || c == '.' {
+            out.push(s[mut_i..mut_i + 1].clone())
+            mut_i += 1
+            continue
+        }
+        let start = mut_i
+        while mut_i < n {
+            let x = s.byte(mut_i)
+            if x == ' ' || x == '\t' || x == '\r' || x == '\n' || x == '(' || x == ')' || x == ','
+                || x == ';' || x == '.' || x == '"' || x == '`' || x == '[' || x == '\'' { break }
+            mut_i += 1
+        }
+        out.push(s[start..mut_i].clone())
+    }
+    out
+}
+
+fn lq_sql_take_qname(toks: [str], start: u64) -> (str, str, u64) {
+    let parts: Vec<str> = []
+    let mut_i = start
+    if mut_i >= toks.len() { return ("", "", mut_i) }
+    parts.push(toks[mut_i].clone())
+    mut_i += 1
+    while mut_i + 1 < toks.len() && toks[mut_i] == "." {
+        parts.push(toks[mut_i + 1].clone())
+        mut_i += 2
+    }
+    let raw = std.text.join(parts, ".")
+    let (schema, table) = lq_split_name(raw)
+    (schema, table, mut_i)
+}
+
+fn lq_sql_paren_names(toks: [str], start: u64) -> (Vec<str>, u64) {
+    let out: Vec<str> = []
+    let mut_i = start
+    if mut_i >= toks.len() || toks[mut_i] != "(" { return (out, mut_i) }
+    mut_i += 1
+    let mut_depth: u64 = 1
+    while mut_i < toks.len() && mut_depth > 0 {
+        let x = toks[mut_i]
+        if x == "(" { mut_depth += 1 }
+        else if x == ")" { mut_depth -= 1 }
+        else if x == "," { }
+        else if x != "." {
+            let u = lq_trim(x)
+            let up = lq_ascii_lower(if u.len() > 0 { u.byte(0) } else { 0 })
+            if mut_depth == 1 && !(u.len() > 0 && (up >= 'a' && up <= 'z')) {
+                // ignore
+            }
+            out.push(lq_unquote(u))
+        }
+        mut_i += 1
+    }
+    (out, mut_i)
+}
+
+fn lq_sql_set_refs(mut cols: Vec<LqCol>, bases: Vec<str>, ref_table: str, ref_cols: Vec<str>) {
+    for i in 0..bases.len() {
+        let bn = bases[i].clone()
+        let ref = if ref_table == "" {
+            if i < ref_cols.len() { ref_cols[i].clone() } else { "".clone() }
+        } else if i < ref_cols.len() {
+            "${ref_table}.${ref_cols[i].clone()}"
+        } else {
+            ref_table.clone()
+        }
+        let idx = lq_find_col(cols.view_of(), bn.clone())
+        if idx >= 0 {
+            cols[idx.to_u64()].ref = ref
+        } else {
+            cols.push(LqCol { name: bn, typ: "", pk: false, ref })
+        }
+    }
+}
+
+fn lq_sql_type(toks: [str], start: u64, end: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let mut_first = true
+    for i in start..end {
+        let x = toks[i]
+        if !mut_first {
+            let prev = toks[i - 1]
+            let no_space = x == ")" || x == "(" || x == "," || x == "." || prev == "(" || prev == "," || prev == ".";
+            if !no_space { out.push_byte(' ') }
+        }
+        out.push_str(x)
+        mut_first = false
+    }
+    out.into_str_lossy()
+}
+
+fn lq_sql_is_stop(x: str) -> bool {
+    lq_eq_ci(x, "not") || lq_eq_ci(x, "null") || lq_eq_ci(x, "default") || lq_eq_ci(x, "primary")
+        || lq_eq_ci(x, "references") || lq_eq_ci(x, "unique") || lq_eq_ci(x, "check")
+        || lq_eq_ci(x, "constraint") || lq_eq_ci(x, "generated") || lq_eq_ci(x, "collate")
+        || lq_eq_ci(x, "comment") || lq_eq_ci(x, "auto_increment") || lq_eq_ci(x, "autoincrement")
+        || lq_eq_ci(x, "on")
+}
+
+fn lq_sql_apply_coldef(mut cols: Vec<LqCol>, toks: [str], props: Map<str, str>, rel: str, line: u32, mut open: Vec<str>) {
+    if toks.len() == 0 { return }
+    let mut_star: u64 = 0
+    if lq_eq_ci(toks[0], "constraint") && toks.len() >= 3 { mut_star = 2 }
+    if mut_star < toks.len() && lq_eq_ci(toks[mut_star], "primary") && mut_star + 1 < toks.len() && lq_eq_ci(toks[mut_star + 1], "key") {
+        let (names, _) = lq_sql_paren_names(toks, mut_star + 2)
+        for nm in names {
+            let idx = lq_find_col(cols.view_of(), nm.clone())
+            if idx >= 0 { cols[idx.to_u64()].pk = true }
+        }
+        return
+    }
+    if mut_star < toks.len() && lq_eq_ci(toks[mut_star], "foreign") && mut_star + 1 < toks.len() && lq_eq_ci(toks[mut_star + 1], "key") {
+        let (bases, after) = lq_sql_paren_names(toks, mut_star + 2)
+        let mut_i = after
+        while mut_i < toks.len() && !lq_eq_ci(toks[mut_i], "references") { mut_i += 1 }
+        if mut_i < toks.len() {
+            let (schema, table, next) = lq_sql_take_qname(toks, mut_i + 1)
+            let rtab = if schema == "" { table } else { "${schema}.${table}" }
+            let (rcols, _) = lq_sql_paren_names(toks, next)
+            lq_sql_set_refs(mut cols, bases, rtab, rcols)
+        }
+        return
+    }
+    if mut_star < toks.len() && (lq_eq_ci(toks[mut_star], "unique") || lq_eq_ci(toks[mut_star], "check")
+        || lq_eq_ci(toks[mut_star], "index") || lq_eq_ci(toks[mut_star], "key")) { return }
+    let name = lq_unquote(toks[0])
+    if name == "" { return }
+    let mut_i: u64 = 1
+    let type_start = mut_i
+    while mut_i < toks.len() && !lq_sql_is_stop(toks[mut_i]) { mut_i += 1 }
+    let typ = lq_subst(lq_sql_type(toks, type_start, mut_i), props.clone(), rel.clone(), line, mut open)
+    let mut_pk = false
+    let mut_ref = ""
+    while mut_i < toks.len() {
+        if lq_eq_ci(toks[mut_i], "primary") && mut_i + 1 < toks.len() && lq_eq_ci(toks[mut_i + 1], "key") {
+            mut_pk = true
+            mut_i += 2
+            continue
+        }
+        if lq_eq_ci(toks[mut_i], "references") {
+            let (schema, table, next) = lq_sql_take_qname(toks, mut_i + 1)
+            let rtab = if schema == "" { table } else { "${schema}.${table}" }
+            let (rcols, nxt) = lq_sql_paren_names(toks, next)
+            if rtab == "" {
+                mut_ref = if rcols.len() > 0 { rcols[0].clone() } else { "".clone() }
+            } else if rcols.len() > 0 {
+                mut_ref = "${rtab}.${rcols[0].clone()}"
+            } else {
+                mut_ref = rtab.clone()
+            }
+            mut_i = nxt
+            continue
+        }
+        if lq_eq_ci(toks[mut_i], "constraint") { mut_i += 2; continue }
+        mut_i += 1
+    }
+    let idx = lq_find_col(cols.view_of(), name.clone())
+    if idx >= 0 {
+        if typ != "" { cols[idx.to_u64()].typ = typ }
+        if mut_pk { cols[idx.to_u64()].pk = true }
+        if mut_ref != "" { cols[idx.to_u64()].ref = mut_ref }
+    } else {
+        cols.push(LqCol { name: lq_unquote(lq_subst(name, props.clone(), rel.clone(), line, mut open)), typ, pk: mut_pk, ref: mut_ref })
+    }
+}
+
+fn lq_sql_split_defs(toks: [str], start: u64, end: u64) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let cur: Vec<str> = []
+    let mut_depth: u64 = 0
+    for i in start..end {
+        let x = toks[i]
+        if x == "(" { mut_depth += 1 }
+        else if x == ")" { if mut_depth > 0 { mut_depth -= 1 } }
+        if x == "," && mut_depth == 0 {
+            if cur.len() > 0 { out.push(cur.clone()); cur = [] }
+            continue
+        }
+        cur.push(x.clone())
+    }
+    if cur.len() > 0 { out.push(cur.clone()) }
+    out
+}
+
+fn lq_sql_apply_stmt(mut st: LqState, toks: [str], rel: str, line: u32, stamp: str) {
+    if toks.len() == 0 { return }
+    let mut_i: u64 = 0
+    if lq_eq_ci(toks[0], "create") {
+        mut_i = 1
+        if mut_i < toks.len() && lq_eq_ci(toks[mut_i], "or") {
+            mut_i += 3
+        }
+        if mut_i < toks.len() && lq_eq_ci(toks[mut_i], "unique") { mut_i += 1 }
+        if mut_i < toks.len() && lq_eq_ci(toks[mut_i], "table") {
+            mut_i += 1
+            while mut_i < toks.len() && (lq_eq_ci(toks[mut_i], "if") || lq_eq_ci(toks[mut_i], "not") || lq_eq_ci(toks[mut_i], "exists")) { mut_i += 1 }
+            let (schema, table, next) = lq_sql_take_qname(toks, mut_i)
+            if table == "" { return }
+            let (schema, table) = lq_split_name(lq_subst(if schema == "" { table } else { "${schema}.${table}" }, st.props.clone(), rel.clone(), line, mut st.open))
+            mut_i = next
+            while mut_i < toks.len() && toks[mut_i] != "(" { mut_i += 1 }
+            let cols: Vec<LqCol> = []
+            if mut_i < toks.len() && toks[mut_i] == "(" {
+                let mut_depth: u64 = 1
+                let start = mut_i + 1
+                let mut_j = mut_i + 1
+                let mut_end = mut_j
+                while mut_j < toks.len() && mut_depth > 0 {
+                    if toks[mut_j] == "(" { mut_depth += 1 }
+                    else if toks[mut_j] == ")" {
+                        mut_depth -= 1
+                        if mut_depth == 0 { mut_end = mut_j }
+                    }
+                    mut_j += 1
+                }
+                let defs = lq_sql_split_defs(toks, start, mut_end)
+                let mut_all = cols
+                for d in defs { lq_sql_apply_coldef(mut mut_all, d.view_of(), st.props.clone(), rel.clone(), line, mut st.open) }
+                match st.tables.get_cloned(table.clone()) {
+                    .Some(old_tb) => {
+                        let tb = old_tb
+                        tb.cols = mut_all
+                        if schema != "" { tb.schema = schema }
+                        tb.changed = stamp.clone()
+                        st.tables.insert(table, tb)
+                    }
+                    .None => {
+                        let tb = LqTable { schema, cols: mut_all, created: stamp.clone(), changed: stamp.clone(), line }
+                        st.tables.insert(table, tb)
+                    }
+                }
+            }
+            return
+        }
+        if mut_i < toks.len() && lq_eq_ci(toks[mut_i], "index") {
+            let mut_j = mut_i + 1
+            while mut_j < toks.len() && !lq_eq_ci(toks[mut_j], "on") { mut_j += 1 }
+            if mut_j + 1 < toks.len() {
+                let (schema, table, _) = lq_sql_take_qname(toks, mut_j + 1)
+                let full = if schema == "" { table } else { "${schema}.${table}" }
+                match st.tables.get_cloned(lq_split_name(lq_subst(full, st.props.clone(), rel.clone(), line, mut st.open)).1) {
+                    .Some(old_tb) => {
+                        let tb = old_tb
+                        tb.changed = stamp.clone()
+                        let key = tb_key(lq_subst(if schema == "" { table } else { "${schema}.${table}" }, st.props.clone(), rel.clone(), line, mut st.open))
+                        st.tables.insert(key, tb)
+                    }
+                    .None => {}
+                }
+            }
+            return
+        }
+    }
+    if lq_eq_ci(toks[0], "alter") {
+        mut_i = 1
+        if mut_i >= toks.len() || !lq_eq_ci(toks[mut_i], "table") { return }
+        mut_i += 1
+        while mut_i < toks.len() && (lq_eq_ci(toks[mut_i], "if") || lq_eq_ci(toks[mut_i], "exists") || lq_eq_ci(toks[mut_i], "only")) { mut_i += 1 }
+        let (schema0, table0, next) = lq_sql_take_qname(toks, mut_i)
+        if table0 == "" { return }
+        let full = lq_subst(if schema0 == "" { table0 } else { "${schema0}.${table0}" }, st.props.clone(), rel.clone(), line, mut st.open)
+        let (schema, table) = lq_split_name(full)
+        let actions = lq_sql_split_defs(toks, next, toks.len())
+        for act in actions {
+            if act.len() == 0 { continue }
+            if lq_eq_ci(act[0], "add") {
+                let mut_a: u64 = 1
+                if mut_a < act.len() && lq_eq_ci(act[mut_a], "column") { mut_a += 1 }
+                let is_constraint = mut_a < act.len() && (lq_eq_ci(act[mut_a], "constraint")
+                    || lq_eq_ci(act[mut_a], "primary") || lq_eq_ci(act[mut_a], "foreign") || lq_eq_ci(act[mut_a], "unique") || lq_eq_ci(act[mut_a], "check"))
+                match st.tables.get_cloned(table.clone()) {
+                    .Some(old_tb) => {
+                        let tb = old_tb
+                        if is_constraint {
+                            lq_sql_apply_coldef(mut tb.cols, act[mut_a..act.len()].to_vec().view_of(), st.props.clone(), rel.clone(), line, mut st.open)
+                        } else {
+                            let mut_one: Vec<LqCol> = []
+                            lq_sql_apply_coldef(mut mut_one, act[mut_a..act.len()].to_vec().view_of(), st.props.clone(), rel.clone(), line, mut st.open)
+                            for c in mut_one { tb.cols.push(c.clone()) }
+                        }
+                        tb.changed = stamp.clone()
+                        st.tables.insert(table.clone(), tb)
+                    }
+                    .None => {
+                        let tb = LqTable { schema: schema.clone(), cols: [], created: stamp.clone(), changed: stamp.clone(), line }
+                        if is_constraint {
+                            lq_sql_apply_coldef(mut tb.cols, act[mut_a..act.len()].to_vec().view_of(), st.props.clone(), rel.clone(), line, mut st.open)
+                        } else {
+                            lq_sql_apply_coldef(mut tb.cols, act[mut_a..act.len()].to_vec().view_of(), st.props.clone(), rel.clone(), line, mut st.open)
+                        }
+                        tb.changed = stamp.clone()
+                        st.tables.insert(table.clone(), tb)
+                    }
+                }
+                continue
+            }
+            if lq_eq_ci(act[0], "drop") {
+                let mut_a: u64 = 1
+                if mut_a < act.len() && lq_eq_ci(act[mut_a], "column") { mut_a += 1 }
+                if mut_a < act.len() {
+                    let nm = lq_unquote(act[mut_a].clone())
+                    match st.tables.get_cloned(table.clone()) {
+                        .Some(old_tb) => {
+                            let tb = old_tb
+                            let keep: Vec<LqCol> = []
+                            for c in tb.cols { if c.name != nm { keep.push(c.clone()) } }
+                            tb.cols = keep
+                            tb.changed = stamp.clone()
+                            st.tables.insert(table.clone(), tb)
+                        }
+                        .None => {}
+                    }
+                }
+                continue
+            }
+            if lq_eq_ci(act[0], "rename") {
+                let mut_a: u64 = 1
+                if mut_a < act.len() && lq_eq_ci(act[mut_a], "column") {
+                    if mut_a + 2 < act.len() && lq_eq_ci(act[mut_a + 2], "to") && mut_a + 3 < act.len() {
+                        let old = lq_unquote(act[mut_a + 1].clone())
+                        let new = lq_unquote(act[mut_a + 3].clone())
+                        match st.tables.get_cloned(table.clone()) {
+                            .Some(old_tb) => {
+                                let tb = old_tb
+                                let i = lq_find_col(tb.cols.view_of(), old)
+                                if i >= 0 { tb.cols[i.to_u64()].name = new }
+                                tb.changed = stamp.clone()
+                                st.tables.insert(table.clone(), tb)
+                            }
+                            .None => {}
+                        }
+                    }
+                } else if mut_a < act.len() && lq_eq_ci(act[mut_a], "to") && mut_a + 1 < act.len() {
+                    let (nsc, ntc, _) = lq_sql_take_qname(act, mut_a + 1)
+                    let new_raw = lq_subst(if nsc == "" { ntc } else { "${nsc}.${ntc}" }, st.props.clone(), rel.clone(), line, mut st.open)
+                    let (ns, nk) = lq_split_name(new_raw)
+                    match st.tables.get_cloned(table.clone()) {
+                        .Some(old_tb) => {
+                            let _ = st.tables.remove(table.clone())
+                            let tb = old_tb
+                            if ns != "" { tb.schema = ns }
+                            tb.changed = stamp.clone()
+                            st.tables.insert(nk, tb)
+                        }
+                        .None => {}
+                    }
+                }
+                continue
+            }
+        }
+        return
+    }
+    if lq_eq_ci(toks[0], "drop") {
+        mut_i = 1
+        if mut_i >= toks.len() || !lq_eq_ci(toks[mut_i], "table") { return }
+        mut_i += 1
+        while mut_i < toks.len() && (lq_eq_ci(toks[mut_i], "if") || lq_eq_ci(toks[mut_i], "exists")) { mut_i += 1 }
+        let (schema, table, _) = lq_sql_take_qname(toks, mut_i)
+        if table == "" { return }
+        let full = lq_subst(if schema == "" { table } else { "${schema}.${table}" }, st.props.clone(), rel.clone(), line, mut st.open)
+        let (_s, key) = lq_split_name(full)
+        let _ = st.tables.remove(key)
+    }
+}
+
+fn tb_key(full: str) -> str { lq_split_name(full).1 }
+
+fn lq_apply_sql_text(mut st: LqState, text: str, rel: str, line: u32, stamp: str) {
+    let toks = lq_sql_tokens(text)
+    let cur: Vec<str> = []
+    for x in toks {
+        if x == ";" {
+            if cur.len() > 0 {
+                lq_sql_apply_stmt(mut st, cur.view_of(), rel.clone(), line, stamp.clone())
+                cur = []
+            }
+        } else {
+            cur.push(x.clone())
+        }
+    }
+    if cur.len() > 0 { lq_sql_apply_stmt(mut st, cur.view_of(), rel, line, stamp) }
+}
+
+fn lq_apply_sql_op(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line: u32, stamp: str) {
+    if xml {
+        let n = get(t, op, "#text")
+        lq_apply_sql_text(mut st, lq_text_of(t, n), rel, line, stamp)
+        return
+    }
+    if lq_is_map(t, op) {
+        let n = get(t, op, "sql")
+        let target = if n != NONE { n } else { get(t, op, "#text") }
+        if lq_is_list(t, target) {
+            for x in lq_children(t, target) { lq_apply_sql_text(mut st, lq_text_of(t, x), rel.clone(), line, stamp.clone()) }
+        } else {
+            lq_apply_sql_text(mut st, lq_text_of(t, target), rel, line, stamp)
+        }
+        return
+    }
+    lq_apply_sql_text(mut st, lq_text_of(t, op), rel, line, stamp)
+}
+
+fn lq_apply_sql_file(mut st: LqState, rel: str, text: str) {
+    let buf = std.bytes.Bytes.new()
+    let lines = text.split("\n")
+    let mut_seg = std.bytes.Bytes.new()
+    let mut_line: u32 = 1
+    let have = false
+    let mut_n: u32 = 1
+    for l in lines {
+        let ln = mut_n
+        mut_n += 1
+        let tr = lq_trim(l)
+        if tr.starts_with("--changeset") {
+            if have && mut_seg.len() > 0 {
+                let s = std.text.from_utf8_slice(mut_seg.view_of()) ?? ""
+                lq_apply_sql_text(mut st, s, rel.clone(), mut_line, lq_stamp(rel.clone(), mut_line))
+                mut_seg.clear()
+            }
+            mut_line = ln
+            have = true
+            continue
+        }
+        if tr.starts_with("--rollback") { continue }
+        mut_seg.push_str(l.clone())
+        mut_seg.push_byte('\n')
+    }
+    if mut_seg.len() > 0 {
+        let s = std.text.from_utf8_slice(mut_seg.view_of()) ?? ""
+        let use_line = if have { mut_line } else { 1 }
+        lq_apply_sql_text(mut st, s, rel.clone(), use_line, lq_stamp(rel.clone(), use_line))
+    }
+}
+
+fn lq_apply_op(mut st: LqState, root: str, rel: str, t: Tree, name: str, op: u32, xml: bool, line: u32, stamp: str)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    if name == "createTable" { lq_op_create_table(mut st, t, xml, op, rel, line, stamp) }
+    else if name == "addColumn" { lq_op_add_column(mut st, t, xml, op, rel, line, stamp) }
+    else if name == "dropColumn" { lq_op_drop_column(mut st, t, xml, op, rel, line, stamp) }
+    else if name == "renameColumn" { lq_op_rename_column(mut st, t, xml, op, rel, line, stamp) }
+    else if name == "renameTable" { lq_op_rename_table(mut st, t, xml, op, rel, line, stamp) }
+    else if name == "dropTable" { lq_op_drop_table(mut st, t, xml, op, rel, line, stamp) }
+    else if name == "addForeignKeyConstraint" { lq_op_add_fk(mut st, t, xml, op, rel, line, stamp) }
+    else if name == "createIndex" { lq_op_create_index(mut st, t, xml, op, rel, line, stamp) }
+    else if name == "sql" { lq_apply_sql_op(mut st, t, xml, op, rel, line, stamp) }
+    else if name == "sqlFile" {
+        let raw = lq_attr(t, xml, op, "path")
+        if raw != "" {
+            let full = lq_subst(raw, st.props.clone(), rel.clone(), line, mut st.open)
+            let target = lq_resolve_path(root, rel.clone(), full, true)
+            lq_apply_path(mut st, root, target)?
+        }
+    }
+}
+
+fn lq_apply_change_set(mut st: LqState, root: str, rel: str, t: Tree, xml: bool, payload: u32)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let line = if payload.to_u64() < t.line.len() { t.line[payload.to_u64()] } else { 1 }
+    let stamp = lq_stamp(rel.clone(), line)
+    if xml {
+        for ch in lq_children(t, payload) {
+            let name = lq_key(t, ch)
+            if name == "" || name.starts_with("@") || name == "#text" { continue }
+            if name == "rollback" || name == "preconditions" || name == "comment" || name == "validCheckSum" { continue }
+            lq_apply_op(mut st, root.clone(), rel.clone(), t, name, ch, true, line, stamp.clone())?
+        }
+        return
+    }
+    let changes = get(t, payload, "changes")
+    if changes != NONE {
+        if lq_is_list(t, changes) {
+            for item in lq_children(t, changes) {
+                if !lq_is_map(t, item) { continue }
+                for ch in lq_children(t, item) {
+                    let name = lq_key(t, ch)
+                    if name != "" { lq_apply_op(mut st, root.clone(), rel.clone(), t, name, ch, false, line, stamp.clone())? }
+                }
+            }
+        } else if lq_is_map(t, changes) {
+            for ch in lq_children(t, changes) {
+                let name = lq_key(t, ch)
+                if name != "" { lq_apply_op(mut st, root.clone(), rel.clone(), t, name, ch, false, line, stamp.clone())? }
+            }
+        }
+        return
+    }
+    for ch in lq_children(t, payload) {
+        let name = lq_key(t, ch)
+        if name == "createTable" || name == "addColumn" || name == "dropColumn" || name == "renameColumn"
+            || name == "renameTable" || name == "dropTable" || name == "addForeignKeyConstraint"
+            || name == "createIndex" || name == "sql" {
+            lq_apply_op(mut st, root.clone(), rel.clone(), t, name, ch, false, line, stamp.clone())?
+        }
+    }
+}
+
+fn lq_dirname(rel: str) -> str {
+    let mut_cut = 0xFFFFFFFFFFFFFFFF
+    for i in 0..rel.len() { if rel.byte(i) == '/' { mut_cut = i } }
+    if mut_cut == 0xFFFFFFFFFFFFFFFF { "" } else { rel[0..mut_cut].clone() }
+}
+
+fn lq_norm_path(raw: str) -> str {
+    let parts: Vec<str> = []
+    for seg in raw.split("/") {
+        if seg == "" || seg == "." { continue }
+        if seg == ".." {
+            if parts.len() > 0 { parts.truncate(parts.len() - 1) }
+        } else {
+            parts.push(seg.clone())
+        }
+    }
+    std.text.join(parts, "/")
+}
+
+fn lq_resolve_path(root: str, cur: str, path: str, relative: bool) -> str {
+    let p = lq_trim(path)
+    if p == "" { return "" }
+    if p.starts_with("/") { return lq_norm_path(p[1..p.len()].clone()) }
+    if relative {
+        let d = lq_dirname(cur)
+        if d == "" { return lq_norm_path(p) }
+        return lq_norm_path("$d/$p")
+    }
+    lq_norm_path(p)
+}
+
+fn lq_resolve_any(root: str, cur: str, path: str, relative: bool) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError }
+{
+    let p = lq_resolve_path(root.clone(), cur.clone(), path.clone(), relative)
+    let d = lq_dirname(cur)
+    let alt = if d == "" { lq_norm_path(path.clone()) } else { lq_norm_path("$d/$path") }
+    if p != "" && std.sys.Fs.exists(std.path.join(root.clone(), p.clone()))? { return p }
+    if alt != "" && alt != p && std.sys.Fs.exists(std.path.join(root.clone(), alt.clone()))? { return alt }
+    if relative { return alt }
+    p
+}
+
+fn lq_inc_from(t: Tree, container: u32, xml: bool) -> Vec<LqInc> {
+    let out: Vec<LqInc> = []
+    for pair in lq_entries(t, container, xml) {
+        let name = pair.0
+        let payload = pair.1
+        if name == "include" || name == "includeAll" {
+            let is_all = name == "includeAll"
+            let raw = if is_all {
+                let p = lq_attr(t, xml, payload, "path")
+                if p == "" { lq_attr(t, xml, payload, "file") } else { p }
+            } else {
+                let f = lq_attr(t, xml, payload, "file")
+                if f == "" { lq_attr(t, xml, payload, "path") } else { f }
+            }
+            if raw != "" {
+                out.push(LqInc { all: is_all, path: raw, relative: lq_bool_attr(t, xml, payload, "relativeToChangelogFile"),
+                    line: if payload.to_u64() < t.line.len() { t.line[payload.to_u64()] } else { 1 } })
+            }
+        }
+    }
+    out
+}
+
+fn lq_paths_under(all_rels: [str], prefix: str, skip: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in all_rels {
+        if p == skip { continue }
+        if prefix == "" || p.starts_with(prefix) {
+            out.push(p.clone())
+        }
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+fn lq_apply_path(mut st: LqState, root: str, rel: str)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    if rel == "" { return }
+    if st.seen.contains(rel.clone()) { return }
+    st.seen.insert(rel.clone(), true)
+    let abs = std.path.join(root.clone(), rel.clone())
+    let bytes = try { std.sys.Fs.read(abs.clone())? } catch {
+        std.sys.IoError { .. } => {
+            st.open.push("${rel}:1\tcould not be read")
+            return
+        }
+    }
+    if !st.inputs_seen.contains(rel.clone()) {
+        st.inputs_seen.insert(rel.clone(), true)
+        let sum = lq_hex(std.crypto.sha256(bytes.view_of()))
+        st.inputs.push_str("$sum\t$abs\n")
+    }
+    if rel.ends_with(".sql") && lq_sql_header(bytes.view_of()) {
+        let text = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+        lq_apply_sql_file(mut st, rel, text)
+        return
+    }
+    let t = try { read(rel.clone(), bytes)? } catch {
+        Bad { line, reason } => {
+            st.open.push("${rel}:$line\t$reason")
+            return
+        }
+    }
+    let (container, xml) = lq_container(t)
+    if container == NONE { return }
+    lq_apply_container(mut st, root, rel, t, container, xml)?
+}
+
+fn lq_apply_container(mut st: LqState, root: str, rel: str, t: Tree, container: u32, xml: bool)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    for pair in lq_entries(t, container, xml) {
+        let name = pair.0
+        let payload = pair.1
+        if name == "property" {
+            let nm = lq_attr(t, xml, payload, "name")
+            if nm != "" {
+                let v = lq_attr(t, xml, payload, "value")
+                st.props.insert(nm, v)
+            }
+        } else if name == "include" {
+            let raw = lq_attr(t, xml, payload, "file")
+            let path = if raw != "" { raw } else { lq_attr(t, xml, payload, "path") }
+            if path != "" {
+                let relative = lq_bool_attr(t, xml, payload, "relativeToChangelogFile")
+                let target = lq_resolve_any(root.clone(), rel.clone(), path.clone(), relative)?
+                if target != "" && std.sys.Fs.exists(std.path.join(root.clone(), target.clone()))? {
+                    lq_apply_path(mut st, root.clone(), target)?
+                } else {
+                    let ln = if payload.to_u64() < t.line.len() { t.line[payload.to_u64()] } else { 1 }
+                    st.open.push("${rel}:$ln\tinclude not found: ${path}")
+                }
+            }
+        } else if name == "includeAll" {
+            let raw0 = lq_attr(t, xml, payload, "path")
+            let raw = if raw0 != "" { raw0 } else { lq_attr(t, xml, payload, "file") }
+            if raw != "" {
+                let relative = lq_bool_attr(t, xml, payload, "relativeToChangelogFile")
+                let dir0 = lq_resolve_any(root.clone(), rel.clone(), raw.clone(), relative)?
+                let mut_prefix = dir0
+                if mut_prefix != "" && !mut_prefix.ends_with("/") { mut_prefix = "$mut_prefix/" }
+                for p in lq_paths_under(st.all_rels.view_of(), mut_prefix.clone(), rel.clone()) {
+                    lq_apply_path(mut st, root.clone(), p)?
+                }
+            }
+        } else if name == "changeSet" {
+            lq_apply_change_set(mut st, root.clone(), rel.clone(), t, xml, payload)?
+        }
+    }
+}
+
+fn lq_hex(b: [u8; 32]) -> str {
+    let o = std.bytes.Bytes.new()
+    for x in b { o.push_hex(x.to_u64(), 2, .Lower) }
+    o.into_str_lossy()
+}
+
+pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let all = rels.clone()
+    all.sort_by { a, b => a.cmp(b) }
+    let st = LqState {
+        tables: [], props: [], open: [], all_rels: all.clone(), seen: [], inputs_seen: [], inputs: std.bytes.Bytes.new(),
+    }
+    // First pass: what each file includes, to find the master files.
+    let incs: Map<str, Vec<LqInc>> = []
+    for rel in all.clone() {
+        let abs = std.path.join(root.clone(), rel.clone())
+        let bytes = try { std.sys.Fs.read(abs.clone())? } catch {
+            std.sys.IoError { .. } => {
+                st.open.push("${rel}:1\tcould not be read")
+                continue
+            }
+        }
+        st.inputs_seen.insert(rel.clone(), true)
+        let sum = lq_hex(std.crypto.sha256(bytes.view_of()))
+        st.inputs.push_str("$sum\t$abs\n")
+        if rel.ends_with(".sql") && lq_sql_header(bytes.view_of()) {
+            incs.insert(rel.clone(), [])
+            continue
+        }
+        let t = try { read(rel.clone(), bytes)? } catch {
+            Bad { line, reason } => {
+                st.open.push("${rel}:$line\t$reason")
+                incs.insert(rel.clone(), [])
+                continue
+            }
+        }
+        let (container, xml) = lq_container(t)
+        let v = if container == NONE { [] } else { lq_inc_from(t, container, xml) }
+        incs.insert(rel.clone(), v)
+    }
+    let included: Map<str, bool> = []
+    for rel in all.clone() {
+        let list = match incs.get_cloned(rel.clone()) { .Some(v) => v, .None => [] }
+        for inc in list {
+            if inc.all {
+                let d = lq_resolve_path(root.clone(), rel.clone(), inc.path.clone(), inc.relative)
+                let mut_prefix = d
+                if mut_prefix != "" && !mut_prefix.ends_with("/") { mut_prefix = "$mut_prefix/" }
+                for p in lq_paths_under(all.view_of(), mut_prefix.clone(), rel.clone()) {
+                    included.insert(p.clone(), true)
+                }
+            } else {
+                let target = lq_resolve_path(root.clone(), rel.clone(), inc.path.clone(), inc.relative)
+                if target != "" { included.insert(target, true) }
+            }
+        }
+    }
+    let masters: Vec<str> = []
+    for rel in all.clone() { if !included.contains(rel.clone()) { masters.push(rel.clone()) } }
+    if masters.len() == 0 { for rel in all.clone() { masters.push(rel.clone()) } }
+    masters.sort_by { a, b => a.cmp(b) }
+    // Second pass: apply change sets from masters, following includes in order.
+    let mut_st = st
+    for rel in masters {
+        lq_apply_path(mut mut_st, root.clone(), rel)?
+    }
+    let keys: Vec<str> = []
+    for k in mut_st.tables.keys_view() { keys.push("$k") }
+    keys.sort_by { a, b => a.cmp(b) }
+    let ents = std.bytes.Bytes.new()
+    let links = std.bytes.Bytes.new()
+    let n: u64 = keys.len()
+    for k in keys {
+        let tb = mut_st.tables.get_cloned(k.clone()) ?? LqTable { schema: "", cols: [], created: "", changed: "", line: 1 }
+        let full_name = "table:${k}"
+        let props: Vec<(str, str)> = []
+        props.push(("columns", lq_cols_fact(tb.clone())))
+        props.push(("created", tb.created.clone()))
+        props.push(("changed", tb.changed.clone()))
+        if tb.schema != "" { props.push(("schema", tb.schema.clone())) }
+        docs_put_entity(mut ents, "SCOPE.Datastore", full_name, "", "", "table", tb.line, move props)
+    }
+    let mut_open = mut_st.open
+    mut_open.sort_by { a, b => a.cmp(b) }
+    let uniq: Vec<str> = []
+    for x in mut_open { docs_add_name(mut uniq, x) }
+    LqOut { ents, links, inputs: mut_st.inputs, open: uniq, tables: n }
+}
