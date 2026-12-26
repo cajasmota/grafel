@@ -255,7 +255,9 @@ def warm(L, lane, epic, text):
 
 # ---- one task, from ready to review
 
-def allowed(path, change): return any(path == f or (f.endswith("/") and path.startswith(f)) for f in change)
+def allowed(path, change):
+    """A library (libs/) always has its line in workspace.blood too."""
+    return any(path == f or (f.endswith("/") and path.startswith(f)) for f in change) or path == "workspace.blood" and "libs/" in change
 
 
 def run(key, lane):
