@@ -1,0 +1,39 @@
+/orders -ROUTES_TO-> OrderController.all  :21
+/orders/{id} -ROUTES_TO-> OrderController.one  :15
+OrderController.all -CALLS-> OrderService.all  :23
+OrderController.all -IMPLEMENTS-> http:GET:/orders  :21
+OrderController.java -IMPORTS-> outside ext:org.springframework.security.access.prepost.PreAuthorize  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+OrderController.one -CALLS-> OrderService.find  :18
+OrderController.one -IMPLEMENTS-> http:GET:/orders/{id}  :15
+OrderService.java -IMPORTS-> outside ext:org.springframework.scheduling.annotation.Async  :1
+OrderService.java -IMPORTS-> outside ext:org.springframework.security.access.annotation.Secured  :1
+OrderService.java -IMPORTS-> outside ext:org.springframework.security.access.prepost.PreAuthorize  :1
+OrderService.java -IMPORTS-> outside ext:org.springframework.stereotype.Service  :1
+OrderService.java -IMPORTS-> outside ext:org.springframework.transaction.annotation.Propagation  :1
+OrderService.java -IMPORTS-> outside ext:org.springframework.transaction.annotation.Transactional  :1
+endpoint http:GET:/orders  com/example/guards/OrderController.java:21  [spring-mvc-endpoint]
+endpoint http:GET:/orders/{id}  com/example/guards/OrderController.java:15  [spring-mvc-endpoint]
+fact OrderController.one guard = hasRole('ADMIN')
+fact OrderService guard = isAuthenticated()
+fact OrderService.all transaction = REQUIRED
+fact OrderService.archive guard = ADMIN, CLERK
+fact OrderService.notify runs = beside
+fact OrderService.save guard = hasRole('CLERK')
+fact OrderService.save transaction = REQUIRES_NEW
+field OrderController.orders: OrderService  :7
+file OrderController.java  -:0  [com.example.guards]
+file OrderService.java  -:0  [com.example.guards]
+function OrderController.OrderController  com/example/guards/OrderController.java:11  [OrderService]
+function OrderController.all  com/example/guards/OrderController.java:21
+function OrderController.one  com/example/guards/OrderController.java:15  [String]
+function OrderService.all  com/example/guards/OrderService.java:17
+function OrderService.archive  com/example/guards/OrderService.java:31
+function OrderService.find  com/example/guards/OrderService.java:13  [String]
+function OrderService.notify  com/example/guards/OrderService.java:27  [String]
+function OrderService.save  com/example/guards/OrderService.java:22  [String]
+route /orders  com/example/guards/OrderController.java:21  [spring-mvc-endpoint]
+route /orders/{id}  com/example/guards/OrderController.java:15  [spring-mvc-endpoint]
+type OrderController  com/example/guards/OrderController.java:7
+type OrderService  com/example/guards/OrderService.java:10

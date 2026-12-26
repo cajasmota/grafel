@@ -453,10 +453,20 @@ fn facts_at(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str, t: u
                     if emit.fact == "" { continue }
                     let key = template(emit.fact, sets[si])
                     let value = template(emit.value, sets[si])
-                    if key != "" { out.push((key, value)) }
+                    if key != "" { one_fact(mut out, key, value) }
                 }
             }
         }
     }
     out
+}
+
+/// Adds a fact. A key that is there already gets the value added: a thing has one value for each key.
+fn one_fact(mut out: Vec<(str, str)>, key: str, value: str) {
+    for i in 0..out.len() {
+        if out[i].0 != key { continue }
+        if out[i].1 != value { out[i].1 = "${out[i].1}, $value" }
+        return
+    }
+    out.push((key.clone(), value.clone()))
 }
