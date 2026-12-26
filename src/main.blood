@@ -477,6 +477,11 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "grammars" => grammars(a)?,
         // gp group-add|refresh|remove|show|missing|callers|from ...   groups of repositories
         "group-add" => group_cmd(a)?,
+        // grafel values-files <dir>             files, imports, importers, functions and callers, for the values port
+        "values-files" => {
+            if a.len() != 2 { fail Usage { why: usage() } }
+            std.sys.Stdio.write_out(grafel.values.files_dump(a[1])?)?
+        },
         "group-refresh" => group_cmd(a)?,
         "group-remove" => group_cmd(a)?,
         "group-show" => group_cmd(a)?,

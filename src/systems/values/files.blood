@@ -1,0 +1,398 @@
+/// What files import and offer, which file an import means, and who calls what: the part of index.py that
+/// reads graph.db and the I/E rows of syntax.facts, without a tree.
+namespace grafel.values
+
+/// One file row of graph.db and the rows of its syntax frame.
+struct FRec {
+    path: str,
+    lang: str,
+    node: i64,
+    imports: Vec<(str, str, str)> = [],
+    exports: Vec<(str, str, str)> = [],
+    calls: Vec<str> = [],
+}
+
+/// One function of a file: its node id and line.
+struct FnRow { id: i64, name: str, line: u32 }
+
+/// The languages of graph.db, from the meta row `langs`.
+fn fv_langs(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<str> = []
+    let s = db.prepare("select value from meta where key = 'langs'")?
+    defer s.finalize()?
+    if s.step()? {
+        let raw = s.column_bytes(0)
+        let text = std.text.from_utf8_lossy(raw.view_of())
+        for l in text.split_whitespace() { out.push(l.clone()) }
+    }
+    out
+}
+
+/// The files of graph.db, in the order of their id. A file's number here is its place in this list.
+fn fv_files(db: grafel.db.Db) -> Vec<FRec> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<FRec> = []
+    let s = db.prepare("select path, lang, node from file order by id")?
+    defer s.finalize()?
+    while s.step()? {
+        let node: i64 = if s.column_is_null(2) { 0 } else { s.column_i64(2) }
+        out.push(FRec { path: s.column_text(0)?.clone(), lang: s.column_text(1)?.clone(), node })
+    }
+    out
+}
+
+/// The last '.' of the name part of a path, or its length when there is no extension.
+fn fv_ext_at(path: str) -> u64 {
+    let sep: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) == '/' { sep = i + 1 }
+    }
+    let dot: u64 = path.len()
+    let found = false
+    let i = path.len()
+    while i > sep {
+        i -= 1
+        if path.byte(i) == '.' { dot = i; found = true; break }
+    }
+    if !found { return path.len() }
+    let j = sep
+    while j < dot {
+        if path.byte(j) != '.' { return dot }
+        j += 1
+    }
+    path.len()
+}
+
+/// The path without its extension (os.path.splitext).
+fn fv_stem(path: str) -> str { path[0..fv_ext_at(path)].clone() }
+
+/// The folder of a path (os.path.dirname), "" when it has none.
+fn fv_dir_name(path: str) -> str {
+    let at: u64 = path.len() + 1
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { at = i; break }
+    }
+    if at > path.len() { return "" }
+    if at == 0 { return "/" }
+    let end = at
+    while end > 0 && path.byte(end - 1) == '/' { end -= 1 }
+    if end == 0 { return "/" }
+    path[0..end].clone()
+}
+
+/// Python's os.path.normpath for a relative path.
+fn fv_norm(path: str) -> str {
+    let abs = path.len() > 0 && path.byte(0) == '/'
+    let out: Vec<str> = []
+    for c in path.split("/") {
+        if c == "" || c == "." { continue }
+        if c == ".." {
+            if out.len() > 0 && out[out.len() - 1] != ".." {
+                let _ = out.pop() ?? ""
+            } else if !abs {
+                out.push("..")
+            }
+        } else {
+            out.push(c.clone())
+        }
+    }
+    let joined = std.text.join(out, "/")
+    if abs {
+        if joined == "" { "/" } else { "/$joined" }
+    } else if joined == "" {
+        "."
+    } else {
+        joined
+    }
+}
+
+/// TypeScript's re.sub(r'\.(js|jsx|ts|tsx|mjs|cjs)$', '', mod).
+fn fv_strip_ts(mod: str) -> str {
+    let n = mod.len()
+    if n >= 3 && mod.ends_with(".js") { return mod[0..n - 3].clone() }
+    if n >= 3 && mod.ends_with(".ts") { return mod[0..n - 3].clone() }
+    if n >= 4 && mod.ends_with(".jsx") { return mod[0..n - 4].clone() }
+    if n >= 4 && mod.ends_with(".tsx") { return mod[0..n - 4].clone() }
+    if n >= 4 && mod.ends_with(".mjs") { return mod[0..n - 4].clone() }
+    if n >= 4 && mod.ends_with(".cjs") { return mod[0..n - 4].clone() }
+    mod.clone()
+}
+
+/// The number of leading dots of a Python import.
+fn fv_dots(mod: str) -> u64 {
+    let i: u64 = 0
+    while i < mod.len() && mod.byte(i) == '.' { i += 1 }
+    i
+}
+
+/// One candidate of the suffix table: the file number and the parts of one of its stems (a stem without
+/// `index` or `__init__` when it has one, and the stem itself).
+struct Tail { fid: u32, name: Vec<str> }
+
+/// The suffixes of all files, by language and last part of the stem, so only matching files are viewed.
+fn fv_tails(files: [FRec]) -> Map<(str, str), Vec<Tail>> {
+    let out: Map<(str, str), Vec<Tail>> = []
+    for fid in 0..files.len() {
+        let path = files[fid].path.clone()
+        let lang = files[fid].lang.clone()
+        let stem = fv_stem(path)
+        let parts = stem.split("/")
+        let names: Vec<Vec<str>> = []
+        if parts.len() > 0 {
+            let last = parts[parts.len() - 1]
+            if last == "index" || last == "__init__" {
+                let short: Vec<str> = []
+                for i in 0..parts.len() - 1 { short.push(parts[i].clone()) }
+                names.push(move short)
+            }
+            names.push(parts)
+        }
+        for st in names {
+            if st.len() == 0 { continue }
+            let tail = st[st.len() - 1].clone()
+            out.push_entry((lang.clone(), tail), Tail { fid: fid.to_u32(), name: st.clone() })
+        }
+    }
+    out
+}
+
+/// The files matching a language's suffix `m`: a stem ending in the parts of `m`.
+fn fv_lookup(lang: str, m: str, tails: Map<(str, str), Vec<Tail>>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let q = m.split("/")
+    if q.len() == 0 { return out }
+    let tail = q[q.len() - 1].clone()
+    if tails.get_view((lang.clone(), tail)) is .Some(list) {
+        for i in 0..list.len() {
+            let t = list[i]
+            if t.name.len() < q.len() { continue }
+            let off = t.name.len() - q.len()
+            let ok = true
+            for j in 0..q.len() {
+                if t.name[off + j] != q[j] { ok = false; break }
+            }
+            if ok { out.push(t.fid) }
+        }
+    }
+    out
+}
+
+/// The number of leading path parts two paths share.
+fn fv_common(a: str, b: str) -> u64 {
+    let x = a.split("/")
+    let y = b.split("/")
+    let n: u64 = 0
+    while n < x.len() && n < y.len() && x[n] == y[n] { n += 1 }
+    n
+}
+
+/// Which file a module name means in file `fid`, or none. Port of Index.resolve.
+fn fv_resolve(fid: u32, files: [FRec], tails: Map<(str, str), Vec<Tail>>, mod: str) -> Option<u32> {
+    let path = files[fid].path.clone()
+    let lang = files[fid].lang.clone()
+    let m = mod.clone()
+    let found: Vec<u32> = []
+    if lang == "typescript" {
+        m = fv_strip_ts(m)
+        if m.starts_with(".") {
+            let joined = std.path.join(fv_dir_name(path), m)
+            m = fv_norm(joined)
+            if m == "." { m = "index" }
+        } else {
+            if m.starts_with("@/") || m.starts_with("~/") { m = m[2..m.len()].clone() }
+            if !m.contains("/") && m == mod {
+                found = fv_lookup(lang, "src/$m", tails)
+                if found.len() == 1 { return .Some(found[0]) }
+                return .None
+            }
+        }
+    } else if lang == "python" {
+        let dots = fv_dots(m)
+        let rest = m[dots..m.len()].clone()
+        let mm = rest.replace(".", "/")
+        if dots > 0 {
+            let base = fv_dir_name(path)
+            let k: u64 = 1
+            while k < dots {
+                base = fv_dir_name(base)
+                k += 1
+            }
+            mm = if mm == "" { base } else { std.path.join(base, mm) }
+        }
+        m = mm
+    } else {
+        return .None
+    }
+    found = fv_lookup(lang, m, tails)
+    if found.len() == 0 { return .None }
+    if found.len() == 1 { return .Some(found[0]) }
+    let best = found[0]
+    let best_n = fv_common(files[best].path, path.clone())
+    let best_len = files[best].path.len()
+    for i in 1..found.len() {
+        let c = found[i]
+        let n = fv_common(files[c].path, path.clone())
+        let l = files[c].path.len()
+        if n > best_n || (n == best_n && l < best_len) {
+            best = c
+            best_n = n
+            best_len = l
+        }
+    }
+    .Some(best)
+}
+
+/// Reads all frames of `dir/<lang>/syntax.facts` and gives each to its file.
+fn fv_scan_lang(dir: str, lang: str, mut files: Vec<FRec>, by_path: Map<(str, str), u32>)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let path = "$dir/$lang/syntax.facts"
+    if !std.sys.Fs.exists(path)? { return }
+    let all = std.sys.Fs.read(path)?
+    let b = all.view_of()
+    let off: u64 = 0
+    while off + 4 <= b.len() {
+        let n = b[off].to_u64() + b[off + 1].to_u64() * 256 + b[off + 2].to_u64() * 65536 + b[off + 3].to_u64() * 16777216
+        let end = off + 4 + n
+        if end > b.len() { fail grafel.wire.Corrupt { at: off } }
+        let body = b[off + 4..end]
+        let k: u64 = 0
+        let ps = grafel.wire.get_str(body, mut k)?
+        let fpath = std.text.from_utf8_lossy(body[ps.from..ps.to])
+        if by_path.get_view((lang.clone(), fpath)) is .Some(fv) {
+            let fid = fv + 0
+            let imps: Vec<(str, str, str)> = []
+            let exps: Vec<(str, str, str)> = []
+            let names: Vec<str> = []
+            while k < body.len() {
+                let kind = body[k]
+                k += 1
+                let _ = grafel.wire.get_uvarint(body, mut k)?
+                let _ = grafel.wire.get_uvarint(body, mut k)?
+                let _ = grafel.wire.get_uvarint(body, mut k)?
+                let _ = grafel.wire.get_uvarint(body, mut k)?
+                let a = grafel.wire.get_str(body, mut k)?
+                let bb = grafel.wire.get_str(body, mut k)?
+                let c = grafel.wire.get_str(body, mut k)?
+                if kind == 'I' || kind == 'E' {
+                    let x = std.text.from_utf8_lossy(body[a.from..a.to])
+                    let y = std.text.from_utf8_lossy(body[bb.from..bb.to])
+                    let z = std.text.from_utf8_lossy(body[c.from..c.to])
+                    if kind == 'I' { imps.push((x, y, z)) } else { exps.push((x, y, z)) }
+                } else if kind == 'C' || kind == 'N' {
+                    let x = std.text.from_utf8_lossy(body[a.from..a.to])
+                    if !names.contains(x) { names.push(x) }
+                }
+            }
+            files[fid.to_u64()].imports = move imps
+            files[fid.to_u64()].exports = move exps
+            files[fid.to_u64()].calls = move names
+        }
+        off = end
+    }
+}
+
+/// The functions below a file node, in node order. Same question as Index.funcs.
+fn fv_funcs(db: grafel.db.Db, node: i64) -> Vec<FnRow> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<FnRow> = []
+    let s = db.prepare("with recursive u(id) as (select ?1 union all select n.id from node n join u on n.owner=u.id) select n.id,n.name,n.line,n.len from u join node n on n.id=u.id where n.kind=4 order by n.ord")?
+    defer s.finalize()?
+    s.bind_i64(1, node)?
+    while s.step()? {
+        out.push(FnRow { id: s.column_i64(0), name: s.column_text(1)?.clone(), line: s.column_i64(2).to_u32() })
+    }
+    out
+}
+
+/// The links to a function that call it (kinds CALLS and MAY_CALL), as rows. Same question as Index.callers.
+fn fv_callers(db: grafel.db.Db, id: i64) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select count(*) from link where dst=?1 and kind in (1,10)")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
+}
+
+fn fv_add_rev(mut rev: Map<u32, Vec<u32>>, target: u32, from: u32) {
+    if !rev.modify(target, { list => if !list.contains(from) { list.push(from) } }) {
+        let one: Vec<u32> = [from]
+        rev.insert(target, move one)
+    }
+}
+
+/// Files, imports, imports answered, importers, functions and their callers, as text.
+pub fn files_dump(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let langs = fv_langs(db)?
+    let files = fv_files(db)?
+    let by_path: Map<(str, str), u32> = []
+    for i in 0..files.len() {
+        by_path.insert((files[i].lang.clone(), files[i].path.clone()), i.to_u32())
+    }
+    for l in langs { fv_scan_lang(dir, l, mut files, by_path)? }
+    let tails = fv_tails(files.view_of())
+    let rev: Map<u32, Vec<u32>> = []
+    for f in 0..files.len() {
+        let lang = files[f].lang.clone()
+        if lang != "typescript" && lang != "python" { continue }
+        let fid = f.to_u32()
+        for imp in 0..files[f].imports.len() {
+            let b = files[f].imports[imp].1.clone()
+            let c = files[f].imports[imp].2.clone()
+            let t = fv_resolve(fid, files.view_of(), tails, b.clone())
+            let added = false
+            if t is .Some(x) {
+                if x != fid {
+                    fv_add_rev(mut rev, x, fid)
+                    added = true
+                }
+            }
+            if !added && lang == "python" && c != "" && c != "*" {
+                if fv_resolve(fid, files.view_of(), tails, "$b.$c") is .Some(y) {
+                    fv_add_rev(mut rev, y, fid)
+                }
+            }
+        }
+        for e in 0..files[f].exports.len() {
+            let b = files[f].exports[e].1.clone()
+            if b != "" {
+                if fv_resolve(fid, files.view_of(), tails, b) is .Some(y) {
+                    fv_add_rev(mut rev, y, fid)
+                }
+            }
+        }
+    }
+    let order: Vec<u32> = []
+    for i in 0..files.len() { order.push(i.to_u32()) }
+    order.sort_by { a, b =>
+        let x = files[a.to_u64()].lang.cmp(files[b.to_u64()].lang)
+        if x is .Equal { files[a.to_u64()].path.cmp(files[b.to_u64()].path) } else { x }
+    }
+    let lines: Vec<str> = []
+    for fi in 0..order.len() {
+        let fid = order[fi]
+        let f = fid.to_u64()
+        lines.push("file ${files[f].lang} ${files[f].path}")
+        for imp in 0..files[f].imports.len() {
+            let (a, b, c) = files[f].imports[imp].clone()
+            let dest = match fv_resolve(fid, files.view_of(), tails, b.clone()) {
+                .Some(t) => files[t.to_u64()].path.clone(),
+                .None => "-",
+            }
+            lines.push("  import $a $b $c -> $dest")
+        }
+        let importers = match rev.get_view(fid) {
+            .Some(list) => list.len(),
+            .None => 0,
+        }
+        lines.push("  importers $importers")
+        let fns = fv_funcs(db, files[f].node)?
+        for fr in fns {
+            let callers = fv_callers(db, fr.id)?
+            lines.push("  fn ${fr.name} line ${fr.line} callers $callers")
+        }
+    }
+    if lines.len() == 0 { return "" }
+    let body = std.text.join(lines, "\n")
+    "$body\n"
+}
