@@ -1,20 +1,13 @@
 [
- {"id": "spring-mvc-endpoint", "on": "method", "class_any": ["RestController", "Controller"],
-  "annotations": {
-    "GetMapping": {"verb": "GET"}, "PostMapping": {"verb": "POST"}, "PutMapping": {"verb": "PUT"},
-    "DeleteMapping": {"verb": "DELETE"}, "PatchMapping": {"verb": "PATCH"}, "RequestMapping": {}},
-  "vars": {
-    "verb": {"args": ["method"], "enum": true, "default": "ANY"},
-    "path": {"join": "path", "parts": [
-      {"on": "class", "annotation": "RequestMapping", "args": ["value", "path"]},
-      {"args": ["value", "path"]}]}},
-  "emit": [
-    {"kind": "Route", "name": "{path}", "out": "ROUTES_TO"},
-    {"kind": "http_endpoint_definition", "name": "http:{verb}:{path}", "in": "IMPLEMENTS"}]},
- {"id": "spring-kafka-listener", "on": "method", "annotations": {"KafkaListener": {}},
-  "vars": {"topic": {"args": ["topics", "value"]}},
-  "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "SUBSCRIBES_TO"}]},
- {"id": "jpa-table", "on": "class", "annotations": {"Table": {}}, "class_any": ["Entity"],
-  "vars": {"table": {"args": ["name"]}},
-  "emit": [{"kind": "SCOPE.Datastore", "name": "table:{table}", "shared": true, "in": "MAPS_TO"}]}
+ {"id": "spring-mvc-endpoint", "on": "method", "class_any": ["RestController", "Controller"], "annotations": {"GetMapping": {"verb": "GET"}, "PostMapping": {"verb": "POST"}, "PutMapping": {"verb": "PUT"}, "DeleteMapping": {"verb": "DELETE"}, "PatchMapping": {"verb": "PATCH"}, "RequestMapping": {}}, "vars": {"verb": {"args": ["method"], "enum": true, "default": "ANY"}, "path": {"join": "path", "parts": [{"on": "class", "annotation": "RequestMapping", "args": ["value", "path"]}, {"args": ["value", "path"]}]}}, "emit": [{"kind": "Route", "name": "{path}", "out": "ROUTES_TO"}, {"kind": "http_endpoint_definition", "name": "http:{verb}:{path}", "in": "IMPLEMENTS"}]},
+ {"id": "spring-kafka-listener", "on": "method", "annotations": {"KafkaListener": {}}, "vars": {"topic": {"args": ["topics", "value"]}}, "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "SUBSCRIBES_TO"}]},
+ {"id": "jpa-table", "on": "class", "annotations": {"Table": {}}, "class_any": ["Entity"], "vars": {"table": {"args": ["name"]}}, "emit": [{"kind": "SCOPE.Datastore", "name": "table:{table}", "shared": true, "in": "MAPS_TO"}]},
+ {"id": "spring-scheduled-cron", "on": "method", "annotations": {"Scheduled": {}}, "vars": {"when": {"args": ["cron"]}}, "emit": [{"kind": "Schedule", "name": "{when}", "in": "TRIGGERS"}]},
+ {"id": "spring-scheduled-fixed-rate", "on": "method", "annotations": {"Scheduled": {}}, "vars": {"when": {"args": ["fixedRate", "fixedRateString"]}}, "emit": [{"kind": "Schedule", "name": "every {when} ms", "in": "TRIGGERS"}]},
+ {"id": "spring-scheduled-fixed-delay", "on": "method", "annotations": {"Scheduled": {}}, "vars": {"when": {"args": ["fixedDelay", "fixedDelayString"]}}, "emit": [{"kind": "Schedule", "name": "every {when} ms after the end", "in": "TRIGGERS"}]},
+ {"id": "spring-event-listener", "on": "method", "annotations": {"EventListener": {}, "TransactionalEventListener": {}}, "vars": {"topic": {"args": ["classes", "value"], "param": 0, "take": "type"}}, "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "SUBSCRIBES_TO"}]},
+ {"id": "spring-publish", "on": "call", "type": "org.springframework.context.ApplicationEventPublisher", "method": "publishEvent", "vars": {"t": {"arg": 0, "take": "type"}}, "emit": [{"kind": "SCOPE.MessageTopic", "name": "{t}", "shared": true, "in": "PUBLISHES_TO"}]},
+ {"id": "spring-publish", "on": "call", "type": "org.springframework.context.ApplicationContext", "method": "publishEvent", "vars": {"t": {"arg": 0, "take": "type"}}, "emit": [{"kind": "SCOPE.MessageTopic", "name": "{t}", "shared": true, "in": "PUBLISHES_TO"}]},
+ {"id": "spring-preauthorize", "on": "method", "annotations": {"PreAuthorize": {}}, "vars": {"expr": {"args": ["value"]}}, "emit": [{"fact": "guard", "value": "{expr}"}]},
+ {"id": "spring-preauthorize", "on": "class", "annotations": {"PreAuthorize": {}}, "vars": {"expr": {"args": ["value"]}}, "emit": [{"fact": "guard", "value": "{expr}"}]}
 ]

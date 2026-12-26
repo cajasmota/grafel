@@ -2,10 +2,14 @@
 /// texts, and rows of numbers in flat lists (methods, fields and parameters in lean_members.blood).
 namespace grafel.resolve.jlean
 
+struct NoteRow { name: str, args: Vec<u8>, s: u32, e: u32, line: u32 }
+
 struct R {
     lib: Map<str, grafel.rules.LibType>
     texts: Texts
     m: Members
+    /// The annotation rows of each file, in the order read.
+    notes: Vec<Vec<NoteRow>>
     types: Vec<TRow>
     files: Vec<FileRow>
     /// Numbers of texts: parents, type parameters and their bounds, imports and the like; each row says where.
@@ -47,7 +51,7 @@ fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
 
 /// Loads every frame of `dir/syntax.facts`, then works out all supertypes.
 fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let r = R { lib, texts: texts_new(), m: members_new(), types: [], files: [], lists: [], sup: [], by_fq: [], kids: [] }
+    let r = R { lib, texts: texts_new(), m: members_new(), notes: [], types: [], files: [], lists: [], sup: [], by_fq: [], kids: [] }
     read_all(dir, mut r)?
     fill_supers(mut r)
     r
@@ -96,6 +100,13 @@ priv fn load_rows(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>
     for x in file.stars { add_list(mut r, x) }
     let wild = r.lists.len().to_u32()
     for x in wild_static { add_list(mut r, x) }
+    let notes: Vec<NoteRow> = []
+    for i in 0..rows.len() {
+        if rows[i].k == 'A' {
+            notes.push(NoteRow { name: text(rows[i].a), args: rows[i].b.clone(), s: rows[i].s, e: rows[i].e, line: rows[i].l })
+        }
+    }
+    r.notes.push(notes)
     let name = put_str(mut r.texts, path)
     r.files.push(FileRow {
         path: name, off, pkg, imp, nimp: (st - imp) / 2, st, nst: (star - st) / 2, star, nstar: wild - star,

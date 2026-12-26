@@ -1,0 +1,40 @@
+0 0 2 * * * -TRIGGERS-> OrderEvents.nightly  :8
+OrderEvents.afterOrder -SUBSCRIBES_TO-> OrderPlaced  :24
+OrderEvents.java -IMPORTS-> outside ext:org.springframework.context.event.EventListener  :1
+OrderEvents.java -IMPORTS-> outside ext:org.springframework.scheduling.annotation.Scheduled  :1
+OrderEvents.java -IMPORTS-> outside ext:org.springframework.transaction.event.TransactionalEventListener  :1
+OrderEvents.onOrder -SUBSCRIBES_TO-> OrderPlaced  :20
+OrderPublisher.java -IMPORTS-> outside ext:org.springframework.context.ApplicationContext  :1
+OrderPublisher.java -IMPORTS-> outside ext:org.springframework.context.ApplicationEventPublisher  :1
+OrderPublisher.java -IMPORTS-> outside ext:org.springframework.security.access.prepost.PreAuthorize  :1
+OrderPublisher.nothing -CALLS-> outside ext:org.springframework.context.ApplicationEventPublisher.publishEvent  :23
+OrderPublisher.place -CALLS-> outside ext:org.springframework.context.ApplicationContext.publishEvent  :19
+OrderPublisher.place -CALLS-> outside ext:org.springframework.context.ApplicationEventPublisher.publishEvent  :18
+OrderPublisher.place -CREATES-> OrderPlaced  :18
+OrderPublisher.place -PUBLISHES_TO-> OrderPlaced  :18
+every ${orders.delay:1500} ms after the end -TRIGGERS-> OrderEvents.retry  :16
+every 5000 ms -TRIGGERS-> OrderEvents.poll  :12
+fact OrderPublisher.place guard = hasRole('ADMIN')
+field OrderPlaced.id: String  :3
+field OrderPublisher.context: ApplicationContext  :7
+field OrderPublisher.publisher: ApplicationEventPublisher  :7
+file OrderEvents.java  -:0  [com.example.events]
+file OrderPlaced.java  -:0  [com.example.events]
+file OrderPublisher.java  -:0  [com.example.events]
+function OrderEvents.afterOrder  com/example/events/OrderEvents.java:24  [Object]
+function OrderEvents.nightly  com/example/events/OrderEvents.java:8
+function OrderEvents.onOrder  com/example/events/OrderEvents.java:20  [OrderPlaced]
+function OrderEvents.poll  com/example/events/OrderEvents.java:12
+function OrderEvents.retry  com/example/events/OrderEvents.java:16
+function OrderPlaced.OrderPlaced  com/example/events/OrderPlaced.java:6  [String]
+function OrderPlaced.id  com/example/events/OrderPlaced.java:10
+function OrderPublisher.OrderPublisher  com/example/events/OrderPublisher.java:11  [ApplicationEventPublisher;ApplicationContext]
+function OrderPublisher.nothing  com/example/events/OrderPublisher.java:22
+function OrderPublisher.place  com/example/events/OrderPublisher.java:16  [String]
+schedule 0 0 2 * * *  com/example/events/OrderEvents.java:8  [spring-scheduled-cron]
+schedule every ${orders.delay:1500} ms after the end  com/example/events/OrderEvents.java:16  [spring-scheduled-fixed-delay]
+schedule every 5000 ms  com/example/events/OrderEvents.java:12  [spring-scheduled-fixed-rate]
+topic OrderPlaced  -:20  [spring-event-listener]
+type OrderEvents  com/example/events/OrderEvents.java:7
+type OrderPlaced  com/example/events/OrderPlaced.java:3
+type OrderPublisher  com/example/events/OrderPublisher.java:7

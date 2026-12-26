@@ -637,6 +637,14 @@ fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Ve
         }
         return .None
     }
+    if tag == 'k' {
+        if p.len() > 1 {
+            let x = p.at(1)
+            let out: Vec<str> = [text(e[x.from..x.to])]
+            return .Some(out)
+        }
+        return .None
+    }
     if tag != 'v' && tag != 'f' { return .None }
     let last = p.at(p.len() - 1)
     let name = text(e[last.from..last.to])

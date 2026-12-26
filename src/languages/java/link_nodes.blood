@@ -123,6 +123,7 @@ priv fn lean_node_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
         "http_endpoint_definition" => 7,
         "SCOPE.MessageTopic" => 8,
         "SCOPE.Datastore" => 9,
+        "Schedule" => 12,
         _ => fail grafel.emit.BadEmit { why: "a rule made a node of kind '$k'" },
     }
 }
@@ -138,6 +139,18 @@ priv fn lean_link_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
         "SUBSCRIBES_TO" => 7,
         "PUBLISHES_TO" => 8,
         "MAPS_TO" => 9,
+        "MAY_CALL" => 10,
+        "RUNS" => 11,
+        "SENDS_TO" => 12,
+        "RECEIVES_FROM" => 13,
+        "READS" => 14,
+        "WRITES" => 15,
+        "MAY_READ" => 16,
+        "MAY_WRITE" => 17,
+        "TRIGGERS" => 18,
+        "PASSES_NAME" => 19,
+        "EXPORTS" => 20,
+        "CONTAINS" => 21,
         _ => fail grafel.emit.BadEmit { why: "a link of unknown kind '$k'" },
     }
 }
@@ -148,7 +161,7 @@ priv fn key_text(kind: u8, owner: u32, name: u32, more: u32) -> (u64, u64) {
 }
 
 /// Writes the nodes of the repository, folders, files, types and functions, and the fields.
-priv fn lean_declare(mut r: R, mut w: LW, file_form: u8) -> LPlan fails { grafel.emit.BadEmit } {
+priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Rule], mut sw: W) -> LPlan fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let p = LPlan { file: [], typ: [], method: [] }
     for _ in 0..r.types.len() {
         p.typ.push(NONE)
@@ -189,15 +202,19 @@ priv fn lean_declare(mut r: R, mut w: LW, file_form: u8) -> LPlan fails { grafel
         let first = r.files[fi].ty.to_u64()
         for t in first..first + r.files[fi].nty.to_u64() {
             if r.types[t].simple == 0 { continue }
-            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields)?
+            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, rules, mut sw)?
         }
     }
     p
 }
 
-priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mut seen: Map<(u64, u64), u32>, mut fields: Map<u64, bool>)
-    fails { grafel.emit.BadEmit }
+priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mut seen: Map<(u64, u64), u32>, mut fields: Map<u64, bool>,
+    rules: [grafel.rules.Rule], mut sw: W)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
+    sw.fi = fi.to_u32()
+    sw.locals.clear()
+    sw.memo.clear()
     let owner = p.file[fi]
     let dots = std.bytes.Bytes.new()
     let o = r.types[t].parent
@@ -218,14 +235,27 @@ priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mu
     let name = lw_str(mut r.texts, mut w, own)
     let key = key_text(3, owner, name, 0)
     let n: u32 = 0
+    let made_type = false
     if seen.get_cloned(key) is .Some(have) {
         n = have
     } else {
         let length = r.types[t].el - r.types[t].l + 1
         n = lw_node(mut w, 3, form, owner, p.file[fi], name, NONE, r.types[t].l, length)
         seen.insert(key, n)
+        made_type = true
     }
     p.typ[t] = n
+    if made_type {
+        let fs = facts_at(r, mut sw, rules, fi.to_u32(), "class", t.to_u32(), grafel.types.NONE)?
+        for f in fs {
+            let k = lw_str(mut r.texts, mut w, f.0)
+            let v = lw_str(mut r.texts, mut w, f.1)
+            w.buf.push_byte('P')
+            w.buf.push_byte(0)
+            grafel.wire.put_uvarint(mut w.buf, k.to_u64())
+            grafel.wire.put_uvarint(mut w.buf, v.to_u64())
+        }
+    }
     let ids: Vec<u32> = Vec.with_capacity(m_count(r, t))
     for m in 0..m_count(r, t) {
         let x = m_row(r, t, m)
@@ -240,12 +270,25 @@ priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mu
         let params = all.into_str_lossy()
         let more = lw_str(mut r.texts, mut w, params)
         let key = key_text(4, n, name, more)
+        let made_method = false
         if seen.get_cloned(key) is .Some(have) {
             ids.push(have)
         } else {
             let id = lw_node(mut w, 4, form, n, p.file[fi], name, more, x.l, x.el - x.l + 1)
             seen.insert(key, id)
             ids.push(id)
+            made_method = true
+        }
+        if made_method {
+            let fs = facts_at(r, mut sw, rules, fi.to_u32(), "method", t.to_u32(), m.to_u32())?
+            for f in fs {
+                let k = lw_str(mut r.texts, mut w, f.0)
+                let v = lw_str(mut r.texts, mut w, f.1)
+                w.buf.push_byte('P')
+                w.buf.push_byte(0)
+                grafel.wire.put_uvarint(mut w.buf, k.to_u64())
+                grafel.wire.put_uvarint(mut w.buf, v.to_u64())
+            }
         }
     }
     p.method[t] = ids
@@ -315,7 +358,7 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
                 if t.p != grafel.types.NONE { out_link(mut o, from, plan.typ[t.p.to_u64()], 5, 2, rows[i].l) }
             }
         } else if k == 'C' {
-            lean_call(r, mut w, plan, rows[i], mut o, mut st)?
+            lean_call(r, mut w, plan, rows[i], rules, mut o, mut st)?
         }
     }
     lean_framework(r, mut w, plan, rules, rows, annotations, path, mut sink, mut ents, mut links, mut o)?
@@ -352,7 +395,7 @@ priv fn lean_imports(r: R, w: W, plan: LPlan, fid: u32, mut o: LOut) {
     }
 }
 
-priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, mut o: LOut, mut st: grafel.resolve.java.Stats) fails { grafel.wire.Corrupt } {
+priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafel.rules.Rule], mut o: LOut, mut st: grafel.resolve.java.Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let .Some(from) = lean_owner(r, w, plan, x.s) else { return }
     if x.b.len() > 0 && x.b[0] == 'r' {
         lean_ref(r, mut w, plan, x, from, mut o, mut st)?
@@ -377,6 +420,7 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, mut o: LOut, 
         let name = text(x.a)
         out_text(mut o, from, 1, 5, x.l, "?$name")
     }
+    apply_new_call(r, mut w, rules, x, p, c, from, mut o)?
 }
 
 priv fn lean_ref(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, from: u32, mut o: LOut, mut st: grafel.resolve.java.Stats) fails { grafel.wire.Corrupt } {
@@ -415,6 +459,8 @@ priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     mut sink: grafel.emit.Sink, mut ents: std.bytes.Bytes, mut links: std.bytes.Bytes, mut o: LOut)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
+    let olds = old_rules(rules)
+    let news = new_rules(rules)
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     for i in 0..annotations.len() {
         let n = grafel.resolve.java.note_of(rows[annotations[i]])?
@@ -422,11 +468,11 @@ priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     }
     for i in 0..annotations.len() {
         let note = grafel.resolve.java.note_of(rows[annotations[i]])?
-        lean_annotated(r, mut w, plan, rules, note, on, path, mut sink, mut ents, mut links, mut o)?
+        lean_annotated(r, mut w, plan, olds, news, note, on, path, mut sink, mut ents, mut links, mut o)?
     }
 }
 
-priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str,
+priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], news: [grafel.rules.Rule], note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str,
     mut sink: grafel.emit.Sink, mut ents: std.bytes.Bytes, mut links: std.bytes.Bytes, mut o: LOut)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -435,6 +481,7 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     let i = t.to_u64()
     let kind = "field"
     let me = plan.typ[i]
+    let mi: u32 = grafel.types.NONE
     if r.types[i].s == note.s && r.types[i].e == note.e {
         kind = "class"
     } else {
@@ -443,12 +490,13 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
             if x.s == note.s && x.e == note.e && r.types[i].simple != 0 {
                 kind = "method"
                 me = plan.method[i][m]
+                mi = m.to_u32()
             }
         }
     }
     // The identity stands for the annotated thing only to the rule code; its node number is `me`.
     let self_id = grafel.emit.Entity { kind: "SCOPE.Component", name: "", file: "", qname: "", sub: "", line: 0, end: 0 }.id()
-    let place = grafel.emit.Place { on: kind, self_id, file: path.clone() }
+    let place = grafel.emit.Place { on: kind.clone(), self_id, file: path.clone() }
     let class_key = grafel.resolve.java.range_key(r.types[i].s, r.types[i].e)
     let class_notes: Vec<grafel.emit.Note> = on.get_cloned(class_key) ?? []
     let mine: Vec<grafel.emit.Note> = on.get_cloned(grafel.resolve.java.range_key(note.s, note.e)) ?? []
@@ -460,6 +508,7 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     sink.lean_take(mut ents, mut links)
     lean_read_back(ents.view_of(), links.view_of(), me, path, mut o)?
+    apply_new_annotation(r, mut w, news, note, mine, class_notes, kind, t, mi, me, mut o)?
 }
 
 priv fn frame_at(b: [u8], mut at: u64) -> grafel.wire.Span {
@@ -598,7 +647,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let w = LW { buf: std.bytes.Bytes.new(), num: [], strings: 0, nodes: 0, rules: [] }
     w.buf.push_str("GPLF")
     w.buf.push_u32_le(1)
-    let plan = lean_declare(mut r, mut w, file_form)?
+    let sw = empty_w()
+    let plan = lean_declare(mut r, mut w, file_form, rules, mut sw)?
     let facts = "$dir/syntax.facts"
     let st = no_stats()
     let slots: Vec<LSlot> = []
