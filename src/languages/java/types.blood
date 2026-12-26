@@ -546,6 +546,21 @@ fn find(r: R, mut w: W, ls: [grafel.types.Level], name: str, e: [u8], p: grafel.
     .Some(Found { t: c[best].t, m: c[best].m, bind: ls[c[best].level].bind.clone(), ambiguous: tie })
 }
 
+/// Resolves a method reference written as object, object text, method. The method is picked by name only.
+fn ref_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
+    let v = p.at(0)
+    let n = p.at(2)
+    let recv = e[v.from..v.to]
+    let name = text(e[n.from..n.to])
+    let libs: Vec<grafel.types.Typ> = []
+    if recv.len() == 0 { return Called { hit: .None, libs } }
+    let t = infer(r, mut w, recv, pos)?
+    if !t.known() || t.dim > 0 { return Called { hit: .None, libs } }
+    let c = chain(r, mut w, t)
+    let hit = find(r, mut w, c.levels, name, e, grafel.resolve.java.no_parts(), .None, pos)?
+    Called { hit, libs: c.libs.clone() }
+}
+
 /// Resolves a call written as receiver, name, arguments.
 fn call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     let v = p.at(0)

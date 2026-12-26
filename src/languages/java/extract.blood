@@ -80,6 +80,7 @@ priv struct Caps {
     c_lambda_param: u32
     c_call: u32
     c_call_name: u32
+    c_ref: u32
     c_new: u32
     c_new_type: u32
     c_annotation: u32
@@ -200,6 +201,7 @@ priv fn caps_of(p: grafel.syntax.Parser) -> Caps fails { grafel.syntax.NoSuchNam
         c_lambda_param: cap_id(p, "lambda.param")?,
         c_call: cap_id(p, "call")?,
         c_call_name: cap_id(p, "call.name")?,
+        c_ref: cap_id(p, "ref")?,
         c_new: cap_id(p, "new")?,
         c_new_type: cap_id(p, "new.type")?,
         c_annotation: cap_id(p, "annotation")?,
@@ -328,6 +330,21 @@ priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u3
             b: expr(ids, t, src, n, 0),
             c: [],
         })
+    } else if kk == caps.c_ref {
+        let kids = t.children(n)
+        if kids.len() >= 2 {
+            let last = kids[kids.len() - 1]
+            out.push(grafel.wire.Row {
+                k: 'C',
+                s: t.start(last),
+                e: t.end(n),
+                l: t.line(last),
+                el: 0,
+                a: t.text(last, src),
+                b: expr(ids, t, src, n, 0),
+                c: [],
+            })
+        }
     } else if kk == caps.c_new {
         out.push(mk('N', t, n, type_of(t, src, nd(slot, caps.c_new_type)), b"", b""))
     } else if kk == caps.c_annotation {

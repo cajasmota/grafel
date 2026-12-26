@@ -35,6 +35,7 @@
 (lambda_expression parameters: (inferred_parameters (identifier) @lambda.param)) @lambda
 
 (method_invocation name: (identifier) @call.name) @call
+(method_reference) @ref
 (object_creation_expression type: (_) @new.type) @new
 (marker_annotation name: (_) @annotation.name) @annotation
 (annotation name: (_) @annotation.name) @annotation

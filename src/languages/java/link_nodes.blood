@@ -354,6 +354,10 @@ priv fn lean_imports(r: R, w: W, plan: LPlan, fid: u32, mut o: LOut) {
 
 priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, mut o: LOut, mut st: grafel.resolve.java.Stats) fails { grafel.wire.Corrupt } {
     let .Some(from) = lean_owner(r, w, plan, x.s) else { return }
+    if x.b.len() > 0 && x.b[0] == 'r' {
+        lean_ref(r, mut w, plan, x, from, mut o, mut st)?
+        return
+    }
     let p = grafel.wire.split(x.b)?
     if p.len() < 2 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
     st.calls += 1
@@ -371,6 +375,37 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, mut o: LOut, 
     } else {
         st.unresolved += 1
         let name = text(x.a)
+        out_text(mut o, from, 1, 5, x.l, "?$name")
+    }
+}
+
+priv fn lean_ref(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, from: u32, mut o: LOut, mut st: grafel.resolve.java.Stats) fails { grafel.wire.Corrupt } {
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 3 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
+    st.calls += 1
+    let name = text(x.a)
+    if name == "new" {
+        let a = p.at(0)
+        let t = infer(r, mut w, x.b[a.from..a.to], x.s)?
+        if t.p != grafel.types.NONE {
+            if anonymous(r, t.p) { return }
+            st.project += 1
+            out_link(mut o, from, plan.typ[t.p.to_u64()], 5, 2, x.l)
+        }
+        return
+    }
+    let c = ref_call(r, mut w, x.b, p, x.s)?
+    if c.hit is .Some(h) {
+        if anonymous(r, h.t) { return }
+        let how: u8 = if h.ambiguous { 3 } else { 2 }
+        st.project += 1
+        out_link(mut o, from, plan.method[h.t.to_u64()][h.m.to_u64()], 1, how, x.l)
+    } else if c.libs.len() > 0 {
+        st.library += 1
+        let l = c.libs[0].l.clone()
+        out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
+    } else {
+        st.unresolved += 1
         out_text(mut o, from, 1, 5, x.l, "?$name")
     }
 }
