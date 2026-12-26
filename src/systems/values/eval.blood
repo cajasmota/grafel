@@ -1,0 +1,976 @@
+/// The value of an expression of a TypeScript or JavaScript file, as Engine.ev does.
+namespace grafel.values
+
+/// The evaluator's state: values made so far, and the names being looked up right now.
+pub struct Eval {
+    pub vs: Values,
+    pub busy: Map<(u32, u32, str), bool>,
+    pub busy_ret: Map<(u32, u32), bool>,
+}
+
+pub fn new_eval() -> Eval { Eval { vs: new(), busy: [], busy_ret: [] } }
+
+fn node_kind_name(k: u8) -> str {
+    match k {
+        KIND_FILE => "file", KIND_IMPORT => "import", KIND_CLASS => "class", KIND_FIELD => "field",
+        KIND_FUNCTION => "function", KIND_PARAM => "param", KIND_VAR => "var", KIND_ASSIGN => "assign",
+        KIND_CALL => "call", KIND_KW => "kw", KIND_NEW => "new", KIND_OBJECT => "object",
+        KIND_PAIR => "pair", KIND_TEXT => "text", KIND_NAME => "name", KIND_MEMBER => "member",
+        KIND_INDEX => "index", KIND_CONCAT => "concat", KIND_EITHER => "either", KIND_LIST => "list",
+        KIND_RETURN => "return", KIND_ANNOT => "annot", KIND_OTHER => "other", KIND_SPREAD => "spread",
+        _ => "?",
+    }
+}
+
+/// The class with this name in file `fsi`, as a position in its FileModel.classes.
+pub fn class_at_name(models: [FileModel], fsi: u32, name: str) -> Option<u32> {
+    match models[fsi.to_u64()].class_at.get_view(name) {
+        .Some(ci) => .Some(ci + 0),
+        .None => .None,
+    }
+}
+
+pub fn dotted(t: Tree, n: u32) -> Option<str> {
+    if n == NO_KID { return .None }
+    let k = tree_kind(t, n)
+    if k == KIND_NAME { return .Some(tree_name(t, n)) }
+    if k == KIND_MEMBER {
+        let kids = tree_kids(t, n)
+        if kids.len() > 0 {
+            match dotted(t, kids[0]) {
+                .Some(a) => if a == "" { .None } else { .Some("$a.${tree_name(t, n)}") },
+                .None => .None,
+            }
+        } else { .None }
+    } else if k == KIND_OTHER && tree_name(t, n) == "" {
+        let kids = tree_kids(t, n)
+        if kids.len() == 1 { dotted(t, kids[0]) } else { .None }
+    } else { .None }
+}
+
+fn uses_node(t: Tree, n: u32, name: str) -> bool {
+    if n == NO_KID { return false }
+    if tree_kind(t, n) == KIND_NAME { return tree_name(t, n) == name }
+    for c in tree_kids(t, n) {
+        if c != NO_KID && uses_node(t, c, name) { return true }
+    }
+    false
+}
+
+fn env_member(txt: str) -> Option<str> {
+    let rest = ""
+    let ok = false
+    if txt.starts_with("process.env.") { rest = txt[12..txt.len()].clone(); ok = true }
+    else if txt.starts_with("import.meta.env.") { rest = txt[16..txt.len()].clone(); ok = true }
+    else if txt.starts_with("os.environ.") { rest = txt[11..txt.len()].clone(); ok = true }
+    if !ok || rest.len() == 0 { return .None }
+    for i in 0..rest.len() {
+        let b = rest.byte(i)
+        let w = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128
+        if !w { return .None }
+    }
+    .Some(rest)
+}
+
+fn upper_const(name: str) -> bool {
+    if name.len() < 2 { return false }
+    let b0 = name.byte(0)
+    if !(b0 >= 'A' && b0 <= 'Z') { return false }
+    for i in 1..name.len() {
+        let b = name.byte(i)
+        if !((b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_') { return false }
+    }
+    true
+}
+
+/// Does the file import something with this text in its module or imported name?
+pub fn imports_match(m: FileModel, text: str) -> bool {
+    for k in m.imports.keys_view() {
+        let (modn, imp) = m.imports.get_cloned(k) ?? ("", "")
+        if modn.contains(text) || imp.contains(text) { return true }
+    }
+    false
+}
+
+fn http_module(mod: str) -> Option<str> {
+    if mod == "axios" { return .Some("axios") }
+    if mod == "requests" { return .Some("requests") }
+    if mod == "httpx" { return .Some("requests") }
+    if mod == "net/http" { return .Some("gohttp") }
+    if mod == "node-fetch" { return .Some("fetch") }
+    if mod == "isomorphic-fetch" { return .Some("fetch") }
+    if mod == "cross-fetch" { return .Some("fetch") }
+    .None
+}
+
+fn typed_val(mut st: Eval, m: FileModel, t: str) -> Option<u32> {
+    let kind = ""
+    let need = ""
+    if t == "HttpClient" { kind = "angular"; need = "@angular/common/http" }
+    else if t == "RestTemplate" { kind = "resttemplate"; need = "RestTemplate" }
+    else if t == "WebClient" { kind = "webclient"; need = "WebClient" }
+    else if t == "http.Client" || t == "Client:http" { kind = "gohttpclient"; need = "net/http" }
+    if need == "" { return .None }
+    if imports_match(m, need) {
+        let tag = ext(mut st.vs, kind)
+        let body = obj(mut st.vs, [])
+        return .Some(inst(mut st.vs, tag, body))
+    }
+    .None
+}
+
+/// The value of expression node `n` in function `fi` of file `fsi`.
+pub fn ev(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>, n: u32, fsi: u32, fi: u32, d: u32) -> u32 {
+    if n == NO_KID { return undef(mut st.vs) }
+    if d > 30 { return u(mut st.vs, "deep") }
+    let k = tree_kind(models[fsi.to_u64()].tree, n)
+    if k == KIND_TEXT { return s(mut st.vs, tree_name(models[fsi.to_u64()].tree, n)) }
+    if k == KIND_CONCAT {
+        let parts: Vec<u32> = []
+        for c in tree_kids(models[fsi.to_u64()].tree, n) {
+            parts.push(ev(mut st, ix, models, tails, c, fsi, fi, d + 1))
+        }
+        return cat(mut st.vs, parts.view_of())
+    }
+    if k == KIND_NAME {
+        return lookup(mut st, ix, models, tails, tree_name(models[fsi.to_u64()].tree, n), fsi, fi, d + 1)
+    }
+    if k == KIND_MEMBER {
+        let kids = tree_kids(models[fsi.to_u64()].tree, n)
+        let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
+        return ev_member(mut st, ix, models, tails, fsi, fi, d, recv, tree_name(models[fsi.to_u64()].tree, n))
+    }
+    if k == KIND_OBJECT {
+        let fields: Vec<Field> = []
+        for c in tree_kids(models[fsi.to_u64()].tree, n) {
+            if c == NO_KID { continue }
+            let ck = tree_kind(models[fsi.to_u64()].tree, c)
+            if ck == KIND_PAIR {
+                if tree_aux(models[fsi.to_u64()].tree, c) == "computed" { continue }
+                let ckids = tree_kids(models[fsi.to_u64()].tree, c)
+                let vnode: u32 = if ckids.len() > 0 { ckids[0] } else { NO_KID }
+                let val = ev(mut st, ix, models, tails, vnode, fsi, fi, d + 1)
+                fields.push(key(tree_name(models[fsi.to_u64()].tree, c), val))
+            } else if ck == KIND_SPREAD {
+                let ckids = tree_kids(models[fsi.to_u64()].tree, c)
+                let val = if ckids.len() > 0 {
+                    ev(mut st, ix, models, tails, ckids[0], fsi, fi, d + 1)
+                } else {
+                    u(mut st.vs, "spread")
+                }
+                fields.push(spread(val))
+            } else if ck == KIND_FUNCTION && models[fsi.to_u64()].tree.nodes[c.to_u64()].x < 0 {
+                let xi = 0 - models[fsi.to_u64()].tree.nodes[c.to_u64()].x.to_i64() - 1
+                let fv = fnv(mut st.vs, fsi, xi.to_u32())
+                fields.push(key(tree_name(models[fsi.to_u64()].tree, c), fv))
+            } else if ck == KIND_KW {
+                let ckids = tree_kids(models[fsi.to_u64()].tree, c)
+                let val = if ckids.len() > 0 {
+                    ev(mut st, ix, models, tails, ckids[0], fsi, fi, d + 1)
+                } else { undef(mut st.vs) }
+                fields.push(key(tree_name(models[fsi.to_u64()].tree, c), val))
+            }
+        }
+        return obj(mut st.vs, fields.view_of())
+    }
+    if k == KIND_EITHER {
+        let kids = tree_kids(models[fsi.to_u64()].tree, n)
+        if kids.len() < 2 {
+            if kids.len() > 0 { return ev(mut st, ix, models, tails, kids[0], fsi, fi, d + 1) }
+            return undef(mut st.vs)
+        }
+        let a = ev(mut st, ix, models, tails, kids[0], fsi, fi, d + 1)
+        let b = ev(mut st, ix, models, tails, kids[1], fsi, fi, d + 1)
+        let nm = tree_name(models[fsi.to_u64()].tree, n)
+        if nm != "" && val_kind(st.vs, a) != K_UNDEF && val_kind(st.vs, b) != K_UNDEF {
+            return ch(mut st.vs, fsi, nm, a, b)
+        }
+        if val_kind(st.vs, a) == K_S && val_kind(st.vs, b) == K_S
+            && text_at(st.vs, val_a(st.vs, a)).len() > 0 && text_at(st.vs, val_a(st.vs, b)).len() > 0 {
+            return alt(mut st.vs, [a, b])
+        }
+        return co(mut st.vs, a, b)
+    }
+    if k == KIND_FUNCTION {
+        let x = models[fsi.to_u64()].tree.nodes[n.to_u64()].x
+        if x < 0 { return fnv(mut st.vs, fsi, (0 - x.to_i64() - 1).to_u32()) }
+        return u(mut st.vs, "function")
+    }
+    if k == KIND_CALL || k == KIND_NEW {
+        return evcall(mut st, ix, models, tails, n, fsi, fi, d + 1)
+    }
+    if k == KIND_ASSIGN {
+        let kids = tree_kids(models[fsi.to_u64()].tree, n)
+        if kids.len() == 2 { return ev(mut st, ix, models, tails, kids[1], fsi, fi, d + 1) }
+    }
+    if k == KIND_INDEX {
+        let kids = tree_kids(models[fsi.to_u64()].tree, n)
+        if kids.len() == 2 {
+            let o = ev(mut st, ix, models, tails, kids[0], fsi, fi, d + 1)
+            let i = kids[1]
+            if i != NO_KID && tree_kind(models[fsi.to_u64()].tree, i) == KIND_TEXT {
+                let dt = dotted(models[fsi.to_u64()].tree, kids[0])
+                if dt is .Some(ds) && (ds == "process.env" || ds == "os.environ") {
+                    return set(mut st.vs, tree_name(models[fsi.to_u64()].tree, i))
+                }
+                return member(mut st.vs, o, tree_name(models[fsi.to_u64()].tree, i))
+            }
+            // R1: a key nobody knows into a constant object is one of its values.
+            if val_kind(st.vs, o) == K_O {
+                let nent = val_len(st.vs, o) / 2
+                if nent > 0 && nent <= MAX_ALT.to_u32() {
+                    let all = true
+                    let vals: Vec<u32> = []
+                    for j in 0..nent {
+                        let keyv = val_child(st.vs, o, j * 2)
+                        let valv = val_child(st.vs, o, j * 2 + 1)
+                        if val_kind(st.vs, keyv) != K_S || val_kind(st.vs, valv) != K_S { all = false; break }
+                        vals.push(valv)
+                    }
+                    if all { return alt(mut st.vs, vals.view_of()) }
+                }
+            }
+            return u(mut st.vs, "index")
+        }
+    }
+    if k == KIND_OTHER {
+        let ks: Vec<u32> = []
+        for c in tree_kids(models[fsi.to_u64()].tree, n) {
+            if c != NO_KID { ks.push(c) }
+        }
+        if ks.len() == 1 { return ev(mut st, ix, models, tails, ks[0], fsi, fi, d + 1) }
+        return u(mut st.vs, "expression")
+    }
+    u(mut st.vs, node_kind_name(k))
+}
+
+pub fn ev_member(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, d: u32, recv: u32, name: str) -> u32 {
+    if d > 30 { return u(mut st.vs, "deep") }
+    let tdot: Option<str> = if recv == NO_KID { .None } else { dotted(models[fsi.to_u64()].tree, recv) }
+    let txt = match tdot {
+        .Some(a) => if a == "" { "" } else { "$a.$name" },
+        .None => "",
+    }
+    if txt != "" {
+        if env_member(txt) is .Some(key) { return set(mut st.vs, key) }
+        let fcls = models[fsi.to_u64()].fns[fi.to_u64()].cls
+        if fcls != NONE && (txt == "this.$name" || txt == "self.$name") {
+            return field(mut st, ix, models, tails, fsi, fcls, name, fi, d + 1)
+        }
+    }
+    let v = ev(mut st, ix, models, tails, recv, fsi, fi, d + 1)
+    let kv = val_kind(st.vs, v)
+    if kv == K_GORECV { return u(mut st.vs, "not yet") }
+    if kv == K_MOD {
+        let target = val_a(st.vs, v)
+        return export_val(mut st, ix, models, tails, target, name, d + 1)
+    }
+    if kv == K_CLS {
+        let cfid = val_a(st.vs, v)
+        let cname = text_at(st.vs, val_b(st.vs, v))
+        if class_at_name(models, cfid, cname) is .Some(ci) {
+            let cl = models[cfid.to_u64()].classes[ci.to_u64()]
+            if cl.fields.contains(name) {
+                let vals: Vec<u32> = []
+                match cl.fields.get_view(name) {
+                    .Some(defs) => for j in 0..defs.len() {
+                        let def = defs[j]
+                        if !def.is_param {
+                            vals.push(ev(mut st, ix, models, tails, def.node, cfid, def.scope, d + 1))
+                        }
+                    },
+                    .None => {}
+                }
+                return alt(mut st.vs, vals.view_of())
+            }
+            if cl.methods.contains(name) {
+                let mi = cl.methods.get_cloned(name) ?? 0
+                return fnv(mut st.vs, cfid, mi)
+            }
+        }
+        return u(mut st.vs, "member of a class")
+    }
+    if kv == K_INST {
+        let tag = val_child(st.vs, v, 0)
+        if val_kind(st.vs, tag) == K_CLS {
+            let cfid = val_a(st.vs, tag)
+            let cname = text_at(st.vs, val_b(st.vs, tag))
+            if class_at_name(models, cfid, cname) is .Some(ci) {
+                let cl = models[cfid.to_u64()].classes[ci.to_u64()]
+                if cl.methods.contains(name) {
+                    let mi = cl.methods.get_cloned(name) ?? 0
+                    return bound(mut st.vs, cfid, mi, v)
+                }
+                return instfield(mut st, ix, models, tails, cfid, ci, v, name, d + 1)
+            }
+        }
+        return meth(mut st.vs, v, name)
+    }
+    if kv == K_EXT {
+        let extname = text_at(st.vs, val_a(st.vs, v))
+        if name == "GET" || name == "POST" || name == "PUT" || name == "PATCH" || name == "DELETE" || name == "HEAD" || name == "OPTIONS" {
+            return s(mut st.vs, name)
+        }
+        if upper_const(name) { return set(mut st.vs, name) }
+        return ext(mut st.vs, "$extname.$name")
+    }
+    if kv == K_LIB {
+        let root = text_at(st.vs, val_a(st.vs, v))
+        if root == "gohttp" && name.starts_with("Method") {
+            return s(mut st.vs, name[6..name.len()].clone())
+        }
+    }
+    member(mut st.vs, v, name)
+}
+
+/// The value of a name in function `fi` of file `fsi`.
+pub fn lookup(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    name: str, fsi: u32, fi: u32, d: u32) -> u32 {
+    let fcls = models[fsi.to_u64()].fns[fi.to_u64()].cls
+    if (name == "this" || name == "self") && fcls != NONE {
+        let cname = models[fsi.to_u64()].classes[fcls.to_u64()].name.clone()
+        return selfv(mut st.vs, fsi, cname)
+    }
+    if name == "undefined" || name == "null" || name == "nil" || name == "None" {
+        return undef(mut st.vs)
+    }
+    if models[fsi.to_u64()].lang == "go" { return u(mut st.vs, "not yet") }
+    let key = (fsi, fi, name.clone())
+    if st.busy.contains(key) || d > 30 { return u(mut st.vs, "circle") }
+    st.busy.insert(key.clone(), true)
+    let r = lookup_walk(mut st, ix, models, tails, name, fsi, fi, d)
+    let _ = st.busy.remove(key)
+    r
+}
+
+fn lookup_walk(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    name: str, fsi: u32, fi: u32, d: u32) -> u32 {
+    let ai = fi
+    loop {
+        let anode = models[fsi.to_u64()].fns[ai.to_u64()].node
+        if anode != NO_KID {
+            let plen = models[fsi.to_u64()].fns[ai.to_u64()].params.len()
+            for i in 0..plen {
+                let pn = models[fsi.to_u64()].fns[ai.to_u64()].params[i].name.clone()
+                if pn == name {
+                    let v0 = p(mut st.vs, fsi, ai, i.to_u32(), [])
+                    if models[fsi.to_u64()].fns[ai.to_u64()].locals.contains(name) {
+                        let vals: Vec<u32> = [v0]
+                        match models[fsi.to_u64()].fns[ai.to_u64()].locals.get_view(name) {
+                            .Some(defs) => for j in 0..defs.len() {
+                                let def = defs[j]
+                                if def.node == NO_KID { continue }
+                                if uses_node(models[fsi.to_u64()].tree, def.node, name) { continue }
+                                vals.push(ev(mut st, ix, models, tails, def.node, fsi, def.scope, d + 1))
+                            },
+                            .None => {}
+                        }
+                        return alt(mut st.vs, vals.view_of())
+                    }
+                    return v0
+                }
+                if pn.starts_with("{") || pn.starts_with("[") {
+                    let pats = pattern_names(pn)
+                    for pat in pats {
+                        let (nm, path, df) = pat
+                        if nm == name {
+                            let v0 = p(mut st.vs, fsi, ai, i.to_u32(), path.view_of())
+                            let v = v0
+                            if df is .Some(ds) && ds.len() >= 1 {
+                                let b0 = ds.byte(0)
+                                if b0 == '\'' || b0 == '"' || b0 == '`' {
+                                    let inside = if ds.len() >= 2 { ds[1..ds.len() - 1].clone() } else { "" }
+                                    v = co(mut st.vs, v0, s(mut st.vs, inside))
+                                }
+                            }
+                            return v
+                        }
+                    }
+                }
+            }
+        }
+        if models[fsi.to_u64()].fns[ai.to_u64()].locals.contains(name) {
+            let vals: Vec<u32> = []
+            match models[fsi.to_u64()].fns[ai.to_u64()].locals.get_view(name) {
+                .Some(defs) => for j in 0..defs.len() {
+                    let def = defs[j]
+                    if def.node == NO_KID { continue }
+                    let e = def.node
+                    let sc = def.scope
+                    let v = 0
+                    if tree_kind(models[fsi.to_u64()].tree, e) == KIND_FUNCTION
+                        && models[fsi.to_u64()].tree.nodes[e.to_u64()].x < 0 {
+                        let xi = 0 - models[fsi.to_u64()].tree.nodes[e.to_u64()].x.to_i64() - 1
+                        v = fnv(mut st.vs, fsi, xi.to_u32())
+                    } else if tree_kind(models[fsi.to_u64()].tree, e) == KIND_CLASS {
+                        v = cls(mut st.vs, fsi, name)
+                    } else {
+                        v = ev(mut st, ix, models, tails, e, fsi, sc, d + 1)
+                    }
+                    for qi in 0..def.path.len() {
+                        let q = def.path[qi].clone()
+                        if q != "" { v = member(mut st.vs, v, q) }
+                    }
+                    vals.push(v)
+                },
+                .None => {}
+            }
+            if vals.len() == 0 {
+                if models[fsi.to_u64()].fns[ai.to_u64()].writes_type.get_cloned(name) is .Some(t) {
+                    if t != "" {
+                        if typed_val(mut st, models[fsi.to_u64()], t) is .Some(tv) { return tv }
+                    }
+                }
+                return u(mut st.vs, "declared")
+            }
+            let v = alt(mut st.vs, vals.view_of())
+            match models[fsi.to_u64()].fns[ai.to_u64()].writes_set.get_view(name) {
+                .Some(ws) => for j in 0..ws.len() {
+                    if val_kind(st.vs, v) == K_O {
+                        let fld = ws[j].field.clone()
+                        let val = ev(mut st, ix, models, tails, ws[j].value, fsi, ws[j].scope, d + 1)
+                        v = obj_append(mut st.vs, v, fld, val)
+                    }
+                },
+                .None => {}
+            }
+            if models[fsi.to_u64()].fns[ai.to_u64()].writes_type.get_cloned(name) is .Some(t) {
+                if t != "" && val_kind(st.vs, v) == K_U {
+                    if typed_val(mut st, models[fsi.to_u64()], t) is .Some(tv) { return tv }
+                }
+            }
+            return v
+        }
+        let par = models[fsi.to_u64()].fns[ai.to_u64()].parent
+        if par == NONE { break }
+        ai = par
+    }
+    if models[fsi.to_u64()].class_at.contains(name) {
+        return cls(mut st.vs, fsi, name)
+    }
+    if models[fsi.to_u64()].imports.contains(name) {
+        let (modn, imp) = models[fsi.to_u64()].imports.get_cloned(name) ?? ("", "")
+        return imported(mut st, ix, models, tails, fsi, modn, imp, d + 1)
+    }
+    let fcls = models[fsi.to_u64()].fns[fi.to_u64()].cls
+    if fcls != NONE {
+        let cl = models[fsi.to_u64()].classes[fcls.to_u64()]
+        if cl.fields.contains(name) || cl.types.contains(name) {
+            return field(mut st, ix, models, tails, fsi, fcls, name, fi, d + 1)
+        }
+    }
+    if models[fsi.to_u64()].lang == "go" { return u(mut st.vs, "not yet") }
+    if models[fsi.to_u64()].lang == "typescript" && (name == "fetch" || name == "window" || name == "globalThis") {
+        if name == "fetch" { return lib(mut st.vs, "fetch", []) }
+        return ext(mut st.vs, "window")
+    }
+    u(mut st.vs, "global")
+}
+
+/// What an imported name of a module means, as Engine.imported.
+pub fn imported(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, mod: str, imp: str, d: u32) -> u32 {
+    if http_module(mod) is .Some(v) {
+        let path: Vec<str> = if imp == "*" || imp == "default" { [] } else { [imp.clone()] }
+        return lib(mut st.vs, v, path.view_of())
+    }
+    let lang = models[fsi.to_u64()].lang.clone()
+    if lang == "java" { return u(mut st.vs, "not yet") }
+    let fid: Option<u32> = fv_resolve(ix, fsi, mod.clone(), tails)
+    if fid is .None && lang == "python" && imp != "*" {
+        fid = fv_resolve(ix, fsi, "$mod.$imp", tails)
+        if fid is .Some(f) { return module(mut st.vs, f) }
+    }
+    match fid {
+        .None => {
+            if imp == "*" || imp == "default" { ext(mut st.vs, mod) }
+            else { ext(mut st.vs, "$mod.$imp") }
+        }
+        .Some(f) => {
+            if imp == "*" || (lang == "python" && imp == mod) { return module(mut st.vs, f) }
+            export_val(mut st, ix, models, tails, f, imp, d + 1)
+        }
+    }
+}
+
+/// A name exported from file `fid`, as Engine.export.
+pub fn export_val(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    fid: u32, name: str, d: u32) -> u32 {
+    if d > 30 { return u(mut st.vs, "deep") }
+    let local = name.clone()
+    if models[fid.to_u64()].exports.contains(name) {
+        let (b, c) = models[fid.to_u64()].exports.get_cloned(name) ?? ("", "")
+        if b != "" {
+            match fv_resolve(ix, fid, b.clone(), tails) {
+                .Some(t) => {
+                    let cname = if c != "" { c } else { name.clone() }
+                    return export_val(mut st, ix, models, tails, t, cname, d + 1)
+                }
+                .None => return ext(mut st.vs, b),
+            }
+        }
+        local = if c != "" { c } else { name.clone() }
+    }
+    let m = models[fid.to_u64()]
+    if m.fns[0].locals.contains(local.clone()) || m.imports.contains(local.clone()) || m.class_at.contains(local.clone()) {
+        return lookup(mut st, ix, models, tails, local, fid, 0, d + 1)
+    }
+    let keys: Vec<str> = []
+    for k in m.exports.keys_view() { keys.push(k.clone()) }
+    for a in keys {
+        if a == "*" {
+            let (b, _) = m.exports.get_cloned("*") ?? ("", "")
+            match fv_resolve(ix, fid, b, tails) {
+                .Some(t) => {
+                    let r = export_val(mut st, ix, models, tails, t, name.clone(), d + 1)
+                    if val_kind(st.vs, r) != K_U { return r }
+                }
+                .None => {}
+            }
+        }
+    }
+    if m.lang == "python" {
+        if fv_resolve(ix, fid, ".$name", tails) is .Some(t) { return module(mut st.vs, t) }
+    }
+    u(mut st.vs, "export not found")
+}
+
+/// A field or method of a class, as Engine.field.
+pub fn field(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 {
+    let cl = models[fsi.to_u64()].classes[ci.to_u64()]
+    if cl.types.contains(name) {
+        let ty = cl.types.get_cloned(name) ?? ""
+        if ty != "" {
+            if typed_val(mut st, models[fsi.to_u64()], ty) is .Some(tv) { return tv }
+        }
+    }
+    let an = ".$name"
+    if cl.annot.contains(an) {
+        if cl.annot.get_view(an) is .Some(anns) {
+            for j in 0..anns.len() {
+                let a = anns[j]
+                if tree_name(models[fsi.to_u64()].tree, a) == "Value" {
+                    let ak = tree_kids(models[fsi.to_u64()].tree, a)
+                    if ak.len() > 0 && ak[0] != NO_KID {
+                        let bk = tree_kids(models[fsi.to_u64()].tree, ak[0])
+                        if bk.len() > 0 && bk[0] != NO_KID {
+                            let tt = tree_name(models[fsi.to_u64()].tree, bk[0])
+                            if tt.starts_with("$${") {
+                                let end = tt.len()
+                                for q in 2..tt.len() {
+                                    let b = tt.byte(q)
+                                    if b == ':' || b == '}' { end = q; break }
+                                }
+                                tt = tt[2..end].clone()
+                            }
+                            return set(mut st.vs, tt)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if cl.fields.contains(name) {
+        let vals: Vec<u32> = []
+        let ctor = cl.ctor
+        let cname = cl.name.clone()
+        match cl.fields.get_view(name) {
+            .Some(defs) => for j in 0..defs.len() {
+                let def = defs[j]
+                if def.is_param {
+                    vals.push(this(mut st.vs, fsi, cname.clone(), [name.clone()]))
+                } else {
+                    let sc = def.scope
+                    let e = def.node
+                    let scnode = models[fsi.to_u64()].fns[sc.to_u64()].node
+                    if scnode != NO_KID && sc == ctor && has_param(models[fsi.to_u64()].tree, e, models[fsi.to_u64()].fns[sc.to_u64()].params) {
+                        let v = ev(mut st, ix, models, tails, e, fsi, sc, d + 1)
+                        if val_kind(st.vs, v) == K_INST {
+                            vals.push(v)
+                        } else {
+                            vals.push(this(mut st.vs, fsi, cname.clone(), [name.clone()]))
+                        }
+                    } else {
+                        let v = ev(mut st, ix, models, tails, e, fsi, sc, d + 1)
+                        if places(mut st.vs, v).len() > 0 && val_kind(st.vs, v) != K_INST {
+                            vals.push(this(mut st.vs, fsi, cname.clone(), [name.clone()]))
+                        } else {
+                            vals.push(v)
+                        }
+                    }
+                }
+            },
+            .None => {}
+        }
+        return alt(mut st.vs, vals.view_of())
+    }
+    if cl.methods.contains(name) {
+        let mi = cl.methods.get_cloned(name) ?? 0
+        let cname = cl.name.clone()
+        let recv = selfv(mut st.vs, fsi, cname)
+        return bound(mut st.vs, fsi, mi, recv)
+    }
+    if cl.ctor != NONE {
+        let plen = models[fsi.to_u64()].fns[cl.ctor.to_u64()].params.len()
+        for i in 0..plen {
+            if models[fsi.to_u64()].fns[cl.ctor.to_u64()].params[i].name == name {
+                let cname = cl.name.clone()
+                return this(mut st.vs, fsi, cname, [name.clone()])
+            }
+        }
+    }
+    u(mut st.vs, "field")
+}
+
+pub fn has_param(t: Tree, e: u32, params: [Param]) -> bool {
+    for p in params {
+        if uses_node(t, e, p.name.clone()) { return true }
+    }
+    false
+}
+
+/// The keys and values of an instance body object.
+pub fn inst_args(vs: Values, instv: u32) -> Map<str, u32> {
+    let args: Map<str, u32> = []
+    if val_kind(vs, instv) != K_INST { return args }
+    let body = val_child(vs, instv, 1)
+    if val_kind(vs, body) != K_O { return args }
+    let nent = val_len(vs, body) / 2
+    for j in 0..nent {
+        let kv = val_child(vs, body, j * 2)
+        let vv = val_child(vs, body, j * 2 + 1)
+        if val_kind(vs, kv) == K_S {
+            args.insert(text_at(vs, val_a(vs, kv)), vv)
+        }
+    }
+    args
+}
+
+pub fn default_val(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, i: u32) -> u32 {
+    let plen = models[fsi.to_u64()].fns[fi.to_u64()].params.len()
+    if i < plen {
+        let dflt = models[fsi.to_u64()].fns[fi.to_u64()].params[i].dflt
+        if dflt != NO_KID {
+            let par = models[fsi.to_u64()].fns[fi.to_u64()].parent
+            let scope = if par != NONE { par } else { fi }
+            return ev(mut st, ix, models, tails, dflt, fsi, scope, 0)
+        }
+    }
+    undef(mut st.vs)
+}
+
+/// A field of one instance, as Engine.instfield.
+pub fn instfield(mut st: Eval, ix: Index, models: [FileModel], tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, ci: u32, instv: u32, name: str, d: u32) -> u32 {
+    if d > 8 { return u(mut st.vs, "deep") }
+    let cl = models[fsi.to_u64()].classes[ci.to_u64()]
+    let cname = cl.name.clone()
+    let ctor = cl.ctor
+    let args = inst_args(st.vs, instv)
+    if !cl.fields.contains(name) {
+        if ctor == NONE { return u(mut st.vs, "field") }
+        if args.contains(name) { return args.get_cloned(name) ?? 0 }
+        return u(mut st.vs, "field")
+    }
+    let vals: Vec<u32> = []
+    match cl.fields.get_view(name) {
+        .Some(defs) => for j in 0..defs.len() {
+            let def = defs[j]
+            if def.is_param {
+                let key = "${def.param}"
+                if args.contains(key) {
+                    vals.push(args.get_cloned(key) ?? 0)
+                } else {
+                    vals.push(default_val(mut st, ix, models, tails, fsi, def.scope, def.param))
+                }
+            } else {
+                let e = def.node
+                let sc = def.scope
+                let v = ev(mut st, ix, models, tails, e, fsi, sc, d + 1)
+                let ps = places(mut st.vs, v)
+                let fm: Map<u32, u32> = []
+                for pv in ps {
+                    let pk = val_kind(st.vs, pv)
+                    if pk == K_P {
+                        let fpair = fn_at(st.vs, val_a(st.vs, pv))
+                        let pfid = fpair.0
+                        let pfi = fpair.1
+                        let pos = val_b(st.vs, pv)
+                        if pfid == fsi && pfi == sc {
+                            let key = "${pos}"
+                            let x = if args.contains(key) {
+                                args.get_cloned(key) ?? 0
+                            } else {
+                                default_val(mut st, ix, models, tails, fsi, sc, pos)
+                            }
+                            let np = val_len(st.vs, pv)
+                            for qi in 0..np {
+                                let q = text_at(st.vs, val_child(st.vs, pv, qi))
+                                x = member(mut st.vs, x, q)
+                            }
+                            fm.insert(pv, x)
+                        }
+                    } else if pk == K_THIS {
+                        let cfid = val_a(st.vs, pv)
+                        let cnm = text_at(st.vs, val_b(st.vs, pv))
+                        let np = val_len(st.vs, pv)
+                        if cfid == fsi && cnm == cname && np > 0 {
+                            let first = text_at(st.vs, val_child(st.vs, pv, 0))
+                            if first != name {
+                                let x = instfield(mut st, ix, models, tails, fsi, ci, instv, first, d + 1)
+                                for qi in 1..np {
+                                    let q = text_at(st.vs, val_child(st.vs, pv, qi))
+                                    x = member(mut st.vs, x, q)
+                                }
+                                fm.insert(pv, x)
+                            }
+                        }
+                    }
+                }
+                vals.push(subst(mut st.vs, v, fm))
+            }
+        },
+        .None => {}
+    }
+    alt(mut st.vs, vals.view_of())
+}
+
+fn quote_text(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(34)
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == 34 { b.push_byte(92); b.push_byte(34) }
+        else if c == 92 { b.push_byte(92); b.push_byte(92) }
+        else if c == 10 { b.push_byte(92); b.push_byte(110) }
+        else if c == 13 { b.push_byte(92); b.push_byte(114) }
+        else if c == 9 { b.push_byte(92); b.push_byte(116) }
+        else { b.push_byte(c) }
+    }
+    b.push_byte(34)
+    b.into_str_lossy()
+}
+
+fn fn_key_text(models: [FileModel], fsi: u32, idx: u32) -> str {
+    "${models[fsi.to_u64()].path}#$idx"
+}
+
+fn class_key_text(models: [FileModel], fsi: u32, name: str) -> str {
+    "${models[fsi.to_u64()].path}#$name"
+}
+
+/// A value written as text. A function is PATH#NUMBER.
+pub fn show_value(st: Eval, models: [FileModel], v: u32) -> str {
+    let k = val_kind(st.vs, v)
+    if k == K_S { return quote_text(text_at(st.vs, val_a(st.vs, v))) }
+    if k == K_U { return "?${text_at(st.vs, val_a(st.vs, v))}" }
+    if k == K_UNDEF { return "undef" }
+    if k == K_FN {
+        let fp = fn_at(st.vs, val_a(st.vs, v))
+        return fn_key_text(models, fp.0, fp.1)
+    }
+    if k == K_P {
+        let fp = fn_at(st.vs, val_a(st.vs, v))
+        let pos = val_b(st.vs, v)
+        let s = "param(${fn_key_text(models, fp.0, fp.1)}@$pos"
+        for j in 0..val_len(st.vs, v) {
+            let q = text_at(st.vs, val_child(st.vs, v, j))
+            s = "$s.$q"
+        }
+        return "$s)"
+    }
+    if k == K_THIS {
+        let cfid = val_a(st.vs, v)
+        let cname = text_at(st.vs, val_b(st.vs, v))
+        let s = "this(${class_key_text(models, cfid, cname)}"
+        for j in 0..val_len(st.vs, v) {
+            let q = text_at(st.vs, val_child(st.vs, v, j))
+            s = "$s.$q"
+        }
+        return "$s)"
+    }
+    if k == K_BOUND {
+        let fp = fn_at(st.vs, val_a(st.vs, v))
+        let recv = val_child(st.vs, v, 0)
+        return "bound(${fn_key_text(models, fp.0, fp.1)},${show_value(st, models, recv)})"
+    }
+    if k == K_METH {
+        let recv = val_a(st.vs, v)
+        let name = text_at(st.vs, val_b(st.vs, v))
+        return "meth(${show_value(st, models, recv)},$name)"
+    }
+    if k == K_CLS {
+        let cfid = val_a(st.vs, v)
+        let cname = text_at(st.vs, val_b(st.vs, v))
+        return "cls(${class_key_text(models, cfid, cname)})"
+    }
+    if k == K_MOD {
+        let fid = val_a(st.vs, v)
+        return "mod(${models[fid.to_u64()].path})"
+    }
+    if k == K_EXT { return "ext(${text_at(st.vs, val_a(st.vs, v))})" }
+    if k == K_LIB {
+        let root = text_at(st.vs, val_a(st.vs, v))
+        let s = "lib($root"
+        for j in 0..val_len(st.vs, v) {
+            let q = text_at(st.vs, val_child(st.vs, v, j))
+            s = "$s/$q"
+        }
+        return "$s)"
+    }
+    if k == K_SET { return "set(${text_at(st.vs, val_a(st.vs, v))})" }
+    if k == K_SELF {
+        let cfid = val_a(st.vs, v)
+        let cname = text_at(st.vs, val_b(st.vs, v))
+        return "self(${class_key_text(models, cfid, cname)})"
+    }
+    if k == K_O {
+        let parts: Vec<str> = []
+        let nent = val_len(st.vs, v) / 2
+        for j in 0..nent {
+            let kv = val_child(st.vs, v, j * 2)
+            let vv = val_child(st.vs, v, j * 2 + 1)
+            if val_kind(st.vs, kv) == K_UNDEF {
+                parts.push("...${show_value(st, models, vv)}")
+            } else {
+                let kn = if val_kind(st.vs, kv) == K_S { text_at(st.vs, val_a(st.vs, kv)) } else { "?" }
+                parts.push("${quote_text(kn)}:${show_value(st, models, vv)}")
+            }
+        }
+        return "{${std.text.join(parts, ",")}}"
+    }
+    if k == K_INST {
+        let tag = val_child(st.vs, v, 0)
+        let body = val_child(st.vs, v, 1)
+        return "inst(${show_value(st, models, tag)},${show_value(st, models, body)})"
+    }
+    if k == K_ALT {
+        let parts: Vec<str> = []
+        for j in 0..val_len(st.vs, v) {
+            parts.push(show_value(st, models, val_child(st.vs, v, j)))
+        }
+        return "alt(${std.text.join(parts, " | ")})"
+    }
+    if k == K_CAT {
+        let parts: Vec<str> = []
+        for j in 0..val_len(st.vs, v) {
+            parts.push(show_value(st, models, val_child(st.vs, v, j)))
+        }
+        return "cat(${std.text.join(parts, " + ")})"
+    }
+    if k == K_CO {
+        let a = val_child(st.vs, v, 0)
+        let b = val_child(st.vs, v, 1)
+        return "co(${show_value(st, models, a)},${show_value(st, models, b)})"
+    }
+    if k == K_CH {
+        let fid = val_a(st.vs, v)
+        let cond = text_at(st.vs, val_b(st.vs, v))
+        let a = val_child(st.vs, v, 0)
+        let b = val_child(st.vs, v, 1)
+        return "ch(${models[fid.to_u64()].path}:$cond,${show_value(st, models, a)},${show_value(st, models, b)})"
+    }
+    if k == K_PRE {
+        return "pre(${show_value(st, models, val_child(st.vs, v, 0))})"
+    }
+    if k == K_GORECV {
+        return "gorecv(${text_at(st.vs, val_a(st.vs, v))},${text_at(st.vs, val_b(st.vs, v))})"
+    }
+    if k == K_OBJ_OF {
+        let fid = val_a(st.vs, v)
+        let name = text_at(st.vs, val_b(st.vs, v))
+        return "obj_of(${models[fid.to_u64()].path}#$name)"
+    }
+    "?${kind_name(k)}"
+}
+
+fn lang_wanted(lang: str, langs: [str]) -> bool {
+    if langs.len() == 0 { return lang == "typescript" || lang == "javascript" }
+    for i in 0..langs.len() {
+        if langs[i] == lang { return true }
+    }
+    false
+}
+
+/// Prints the value of every argument of every call of the selected languages: the reference for `grafel values-eval`.
+pub fn print_eval(dir: str, langs: [str]) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    let ix = open_index(dir)?
+    defer close_index(move ix)?
+    let models: Vec<FileModel> = []
+    for si in 0..ix.files.len() {
+        models.push(build_model(ix, si.to_u32())?)
+    }
+    let tails = fv_tails(ix)
+    let order: Vec<u32> = []
+    for si in 0..ix.files.len() {
+        if lang_wanted(ix.files[si].lang.clone(), langs) { order.push(si.to_u32()) }
+    }
+    order.sort_by { a, b =>
+        let pa = ix.files[a.to_u64()].path.clone()
+        let pb = ix.files[b.to_u64()].path.clone()
+        let c = pa.cmp(pb)
+        if c is .Equal { ix.files[a.to_u64()].fid.cmp(ix.files[b.to_u64()].fid) } else { c }
+    }
+    let st = new_eval()
+    let lines: Vec<str> = []
+    for oi in 0..order.len() {
+        let si = order[oi]
+        let path = models[si.to_u64()].path.clone()
+        let nf = models[si.to_u64()].fns.len()
+        for fi in 0..nf {
+            let nc = models[si.to_u64()].fns[fi].calls.len()
+            for ci in 0..nc {
+                let n = models[si.to_u64()].fns[fi].calls[ci]
+                let line = models[si.to_u64()].tree.nodes[n.to_u64()].line
+                let nm = tree_name(models[si.to_u64()].tree, n)
+                if nm == "" { nm = "-" }
+                lines.push("$path:$line $nm")
+                let (pos, kw) = args(mut st, ix, models.view_of(), tails, n, si, fi.to_u32(), 0)
+                for ai in 0..pos.len() {
+                    let val = pos[ai]
+                    let ln = "  $ai ${show_value(st, models.view_of(), val)}"
+                    let exps = expand(mut st.vs, val)
+                    let has = false
+                    let addrs: Vec<str> = []
+                    for toks in exps {
+                        let has_tok = false
+                        for t in toks { if t.kind == TOK_TEXT && t.text.len() > 0 { has_tok = true } }
+                        if has_tok { has = true }
+                        let (p, tail) = path_of(toks.view_of())
+                        if tail { addrs.push("$p...") } else { addrs.push(p) }
+                    }
+                    if has && addrs.len() > 0 {
+                        ln = "$ln  addresses: ${std.text.join(addrs, " ")}"
+                    }
+                    lines.push(ln)
+                }
+                for ki in 0..kw.len() {
+                    let (nmk, val) = kw[ki].clone()
+                    let ln = "  $nmk ${show_value(st, models.view_of(), val)}"
+                    let exps = expand(mut st.vs, val)
+                    let has = false
+                    let addrs: Vec<str> = []
+                    for toks in exps {
+                        let has_tok = false
+                        for t in toks { if t.kind == TOK_TEXT && t.text.len() > 0 { has_tok = true } }
+                        if has_tok { has = true }
+                        let (p, tail) = path_of(toks.view_of())
+                        if tail { addrs.push("$p...") } else { addrs.push(p) }
+                    }
+                    if has && addrs.len() > 0 {
+                        ln = "$ln  addresses: ${std.text.join(addrs, " ")}"
+                    }
+                    lines.push(ln)
+                }
+            }
+        }
+    }
+    if lines.len() > 0 {
+        let body = std.text.join(lines, "\n")
+        std.sys.Stdio.write_out("$body\n")?
+    }
+}

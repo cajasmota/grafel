@@ -81,7 +81,7 @@ fn text_of(vs: Values, v: u32) -> str {
     vs.texts[id.to_u64()].clone()
 }
 
-fn kind_name(k: u8) -> str {
+pub fn kind_name(k: u8) -> str {
     match k {
         K_S => "s", K_U => "u", K_UNDEF => "undef", K_P => "p", K_THIS => "this",
         K_CAT => "cat", K_ALT => "alt", K_CO => "co", K_CH => "ch", K_O => "o",
@@ -812,6 +812,30 @@ pub fn has_literal(mut vs: Values, v: u32) -> bool {
     }
     true
 }
+
+
+/// Views of a value for the evaluator and its dump.
+pub fn val_kind(vs: Values, v: u32) -> u8 { vs.vals[v.to_u64()].kind }
+pub fn val_a(vs: Values, v: u32) -> u32 { vs.vals[v.to_u64()].a }
+pub fn val_b(vs: Values, v: u32) -> u32 { vs.vals[v.to_u64()].b }
+pub fn val_len(vs: Values, v: u32) -> u32 { vs.vals[v.to_u64()].len.to_u32() }
+pub fn val_child(vs: Values, v: u32, i: u32) -> u32 { vs.kids[vs.vals[v.to_u64()].start + i.to_u64()] }
+pub fn fn_at(vs: Values, id: u32) -> (u32, u32) { vs.funcs[id.to_u64()] }
+pub fn text_at(vs: Values, id: u32) -> str { vs.texts[id.to_u64()].clone() }
+pub fn text_val(vs: Values, v: u32) -> str { text_of(vs, v) }
+
+/// Joins a key and its value to an object value.
+pub fn obj_append(mut vs: Values, v: u32, name: str, val: u32) -> u32 {
+    let at = vs.vals[v.to_u64()].start
+    let n = vs.vals[v.to_u64()].len
+    let ks: Vec<u32> = []
+    for i in 0..n { ks.push(vs.kids[at + i]) }
+    ks.push(s(mut vs, name))
+    ks.push(val)
+    make(mut vs, K_O, 0, 0, ks.view_of())
+}
+
+pub fn value_kind(v: u8) -> str { kind_name(v) }
 
 fn has_alnum(s: str) -> bool {
     for i in 0..s.len() {

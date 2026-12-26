@@ -648,6 +648,13 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
             if a.len() != 2 { fail Usage { why: usage() } }
             grafel.values.print_models(a[1])?
         }
+        // grafel values-eval <dir> [lang...]   the value of every argument of every call (not in the usage)
+        "values-eval" => {
+            if a.len() < 2 { fail Usage { why: usage() } }
+            let langs: Vec<str> = []
+            for i in 2..a.len() { langs.push(a[i].clone()) }
+            grafel.values.print_eval(a[1], langs.view_of())?
+        }
         // grafel bench <dir> <count> <seed>     timings and memory on stdout
         // grafel db-probe <what> ...             grafel.db run by hand, for bench/db-check.py (not in the usage)
         _ => fail Usage { why: "unknown command ${a[0]}\n${usage()}" },

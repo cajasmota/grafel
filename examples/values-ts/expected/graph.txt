@@ -1,0 +1,57 @@
+Client.fetch -CALLS-> outside ?request  :47
+choices -CALLS-> outside ?send  :25
+circle -CALLS-> outside ?send  :77
+deepValue -CALLS-> outside ?send  :81
+destructured -CALLS-> outside ?request  :14
+envValue -CALLS-> outside ?send  :60
+exportsUsed -CALLS-> buildDefault  :69
+exportsUsed -CALLS-> getItems  :71
+exportsUsed -CALLS-> outside ?send  :69
+field Client.base: -  :41
+field VERBS.GET: -  :1
+field VERBS.POST: -  :1
+field defaults.ts.PREFIX: -  :0
+field items.ts.VERBS: -  :0
+field paths.ts.BASE_PATH: -  :0
+field paths.ts.DEFAULT_URL: -  :0
+field service.ts.ENV_URL: -  :0
+file defaults.ts  -:0
+file index.ts  -:0
+file items.ts  -:0
+file paths.ts  -:0
+file service.ts  -:0
+function Client.constructor  src/service.ts:43
+function Client.fetch  src/service.ts:46
+function buildDefault  src/defaults.ts:2
+function choices  src/service.ts:24
+function circle  src/service.ts:74
+function deepValue  src/service.ts:80
+function destructured  src/service.ts:13
+function envValue  src/service.ts:57
+function exportsUsed  src/service.ts:68
+function getItems  src/items.ts:2
+function helper  src/paths.ts:3
+function nullish  src/service.ts:28
+function orValue  src/service.ts:32
+function spreads  src/service.ts:17
+function template  src/service.ts:8
+function tooMany  src/service.ts:84
+function urlBuild  src/service.ts:63
+function useClient  src/service.ts:51
+function verbs  src/service.ts:36
+nullish -CALLS-> outside ?send  :29
+orValue -CALLS-> outside ?send  :33
+service.ts -IMPORTS-> defaults.ts  :1
+service.ts -IMPORTS-> index.ts  :1
+service.ts -IMPORTS-> items.ts  :1
+service.ts -IMPORTS-> paths.ts  :1
+spreads -CALLS-> outside ?send  :19
+template -CALLS-> outside ?send  :10
+tooMany -CALLS-> outside ?send  :94
+type Client  src/service.ts:41
+type VERBS  src/items.ts:1
+urlBuild -CALLS-> outside ?send  :65
+useClient -CALLS-> Client.fetch  :54
+useClient -CALLS-> outside ?send  :53
+useClient -CREATES-> Client  :52
+verbs -CALLS-> outside ?send  :37
