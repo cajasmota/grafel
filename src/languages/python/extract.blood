@@ -661,18 +661,32 @@ priv fn call_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) 
         return b"?".to_vec()
     }
     let parts: Vec<Vec<u8>> = [p0, p1]
+    let kw: Vec<Vec<u8>> = []
+    let npos: u64 = 0
     if args != grafel.syntax.NONE && t.kind(args) == ids.argument_list {
         for a in named_of(t, args) {
             if t.kind(a) != ids.keyword_arg {
                 parts.push(expr(ids, t, src, a, d + 1))
-            } else if bytes_eq(txt(t, src, fld(t, a, ids.f_name)), b"to") {
-                parts.push(expr(ids, t, src, fld(t, a, ids.f_value), d + 1))
+                npos += 1
+            } else {
+                let kn = txt(t, src, fld(t, a, ids.f_name))
+                if bytes_eq(kn, b"to") {
+                    parts.push(expr(ids, t, src, fld(t, a, ids.f_value), d + 1))
+                    npos += 1
+                } else {
+                    kw.push(kn)
+                    kw.push(expr(ids, t, src, fld(t, a, ids.f_value), d + 1))
+                }
             }
         }
     } else if args != grafel.syntax.NONE {
         parts.push(expr(ids, t, src, args, d + 1))
+        npos += 1
     }
-    grafel.wire.op('c', parts)
+    if kw.len() == 0 { return grafel.wire.op('c', parts) }
+    for k in kw { parts.push(k.clone()) }
+    parts.push(dec(npos))
+    grafel.wire.op('C', parts)
 }
 
 /// `expr` of the child under field `f` of `n`, one level deeper.

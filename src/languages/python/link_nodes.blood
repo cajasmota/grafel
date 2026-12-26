@@ -187,7 +187,7 @@ priv fn imports(r: R, p: Plan, fid: u32, mut o: LOut) fails { grafel.emit.BadEmi
     }
 }
 
-priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], x: grafel.wire.Row, mut o: LOut, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, x: grafel.wire.Row, mut o: LOut, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let (t, m) = method_at(r, x.s)
     let from = if m == grafel.types.NONE {
         let md = r.p.files[r.fi.to_u64()].types[0].to_u64()
@@ -222,8 +222,9 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], x: grafel.wire.
         out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
     } else if c.libs.len() > 0 {
         st.library += 1
-        let l = c.libs[0].l.clone()
         let name = text(x.a)
+        let own = owning_library(r, c.libs, name.clone())
+        let l = if own != "" { own } else { c.libs[0].l.clone() }
         out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
     } else {
         let name = text(x.a)
@@ -241,6 +242,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], x: grafel.wire.
     }, from, x.l)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     apply_applied(mut o, applied)
+    orm_call_links(mut r, orm, x, e, from, mut o)?
 }
 
 // ---- framework rules ----
@@ -557,7 +559,7 @@ priv fn rt_row_for_call(rows: [grafel.wire.Row], e: [u8]) -> (u32, u32) {
 }
 
 priv fn rt_call_callee(r: R, fi: u32, e: [u8]) -> Option<(str, grafel.wire.Parts)> fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || e[0] != 'c' { return .None }
+    if e.len() == 0 || (e[0] != 'c' && e[0] != 'C') { return .None }
     let parts = grafel.wire.split(e)?
     if parts.len() < 2 { return .None }
     let sp = parts.at(1)
@@ -857,7 +859,7 @@ priv fn rt_viewset_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
 }
 
 priv fn rt_router_init_ok(r: R, fi: u32, init: [u8]) -> bool fails { grafel.wire.Corrupt } {
-    if init.len() == 0 || init[0] != 'c' { return false }
+    if init.len() == 0 || (init[0] != 'c' && init[0] != 'C') { return false }
     let p = grafel.wire.split(init)?
     if p.len() < 2 { return false }
     let sp = p.at(1)
@@ -1011,7 +1013,7 @@ priv fn rt_variable_as_view(mut r: R, p: Plan, fi: u32, varg: [u8], pos: u32, li
     let b = binding(r, fi, name)
     if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return false }
     let .Some((init, s)) = rt_module_field(r, b.f, b.name) else { return false }
-    if init.len() == 0 || init[0] != 'c' { return false }
+    if init.len() == 0 || (init[0] != 'c' && init[0] != 'C') { return false }
     let old = enter(mut r, b.f)?
     let handled = rt_as_view_call(mut r, p, init, s, b.f, line, full, mut routes, mut st)?
     leave(mut r, old)
@@ -1118,8 +1120,132 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut st: St
     out
 }
 
+priv fn orm_table_pending(mut o: LOut, table: str, rule: str, line: u32) -> u32 {
+    for i in 0..o.ents.len() {
+        if o.ents[i].kind == 9 && o.ents[i].shared && o.ents[i].name == table && o.ents[i].rule == rule {
+            return PENDING + i.to_u32()
+        }
+    }
+    let at = o.ents.len().to_u32()
+    o.ents.push(LEnt { kind: 9, shared: true, name: table.clone(), rule: rule.clone(), line })
+    PENDING + at
+}
+
+priv fn add_table_link(mut o: LOut, from: u32, table: str, rule: str, tline: u32, kind: u8, line: u32) {
+    let to = orm_table_pending(mut o, table, rule, tline)
+    for i in 0..o.links.len() {
+        let l = o.links[i]
+        if l.from == from && l.to == to && l.kind == kind && l.bound == 16 { return }
+    }
+    out_link(mut o, from, to, kind, 16, line)
+}
+
+priv fn orm_decl_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: LOut) fails { grafel.wire.Corrupt } {
+    if orm.cfg.rule == "" { return }
+    for k in 0..r.p.files[fi.to_u64()].types.len() {
+        let t = r.p.files[fi.to_u64()].types[k]
+        if r.p.types[t.to_u64()].kind == "module" { continue }
+        if orm.models.get_view(t) is .Some(mi) {
+            let to = orm_table_pending(mut o, mi.table.clone(), mi.rule.clone(), mi.line)
+            out_link(mut o, p.typ[t.to_u64()], to, 9, 16, mi.line)
+        }
+    }
+}
+
+priv fn orm_call_links(mut r: R, orm: OrmData, x: grafel.wire.Row, e: [u8], from: u32, mut o: LOut) fails { grafel.wire.Corrupt } {
+    if orm.cfg.rule == "" || x.a.len() == 0 { return }
+    let name = text(x.a)
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return }
+    let recv = p.at(0)
+    if recv.to == recv.from { return }
+    let rt = infer(mut r, e[recv.from..recv.to], x.s)?
+    if rt.p != grafel.types.NONE && orm.models.get_view(rt.p) is .Some(mi) {
+        if orm_is_write(orm.cfg, name) { add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, x.l) }
+        return
+    }
+    if is_manager_type(mut r, rt.clone(), orm.cfg.manager_base.clone())? || is_manager_type(mut r, rt.clone(), orm.cfg.queryset_base.clone())? {
+        if rt.a.len() > 0 && rt.a[0].p != grafel.types.NONE {
+            let mt = rt.a[0].p
+            if orm.models.get_view(mt) is .Some(mi) {
+                let kind: u8 = if orm_is_write(orm.cfg, name) { 15 } else { 14 }
+                add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, kind, x.l)
+            }
+        }
+    }
+}
+
+fn orm_field_index(r: R, t: u32, name: str) -> Option<u64> {
+    let i = t.to_u64()
+    for f in 0..r.p.types[i].fields.len() {
+        if r.p.types[i].fields[f].name == name { return .Some(f) }
+    }
+    .None
+}
+
+fn orm_class_model(mut r: R, t: u32, orm: OrmData) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if orm.cfg.serializer_key != "" {
+        if orm_field_index(r, t, orm.cfg.serializer_key.clone()) is .Some(f) {
+            let st = declared(mut r, t, f)?
+            if st.p != grafel.types.NONE {
+                let meta = nested_type(r, st.p, orm.cfg.meta_class.clone())
+                if meta != grafel.types.NONE && orm.cfg.model_key != "" {
+                    if orm_field_index(r, meta, orm.cfg.model_key.clone()) is .Some(mf) {
+                        let mt = declared(mut r, meta, mf)?
+                        if mt.p != grafel.types.NONE && orm.models.contains(mt.p) { return .Some(mt.p) }
+                    }
+                }
+            }
+        }
+    }
+    if orm.cfg.queryset_key != "" {
+        if orm_field_index(r, t, orm.cfg.queryset_key.clone()) is .Some(f) {
+            let qt = declared(mut r, t, f)?
+            if qt.a.len() > 0 && qt.a[0].p != grafel.types.NONE && orm.models.contains(qt.a[0].p) {
+                return .Some(qt.a[0].p)
+            }
+            if qt.p != grafel.types.NONE && orm.models.contains(qt.p) { return .Some(qt.p) }
+        }
+    }
+    .None
+}
+
+fn orm_has_base(mut r: R, t: u32, bases: [str]) -> bool fails { grafel.wire.Corrupt } {
+    if bases.len() == 0 { return false }
+    let c = chain(mut r, grafel.types.project(t, []))?
+    for li in 0..c.levels.len() {
+        let n = r.p.types[c.levels[li].t.to_u64()].simple.clone()
+        for bi in 0..bases.len() {
+            if n == bases[bi] { return true }
+        }
+    }
+    for li in 0..c.libs.len() {
+        let l = c.libs[li].l.clone()
+        for bi in 0..bases.len() {
+            if name_is(l.clone(), bases[bi].clone()) { return true }
+        }
+    }
+    false
+}
+
+priv fn orm_view_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: LOut) fails { grafel.wire.Corrupt } {
+    if orm.cfg.rule == "" { return }
+    for k in 0..r.p.files[fi.to_u64()].types.len() {
+        let t = r.p.files[fi.to_u64()].types[k]
+        if r.p.types[t.to_u64()].kind == "module" { continue }
+        if orm_class_model(mut r, t, orm)? is .Some(mt) {
+            if orm.models.get_view(mt) is .Some(mi) {
+                add_table_link(mut o, p.typ[t.to_u64()], mi.table.clone(), mi.rule.clone(), mi.line, 14, r.p.types[t.to_u64()].l)
+                if orm_has_base(mut r, t, orm.cfg.view_write_bases.clone())? {
+                    add_table_link(mut o, p.typ[t.to_u64()], mi.table.clone(), mi.rule.clone(), mi.line, 15, r.p.types[t.to_u64()].l)
+                }
+            }
+        }
+    }
+}
+
 /// The links of the current file, in the order the old files had them.
-priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>,
+priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>,
     mut o: LOut, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -1132,14 +1258,16 @@ priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut rows: Vec<g
         declaration_links(mut r, p, t, mut o)?
     }
     imports(r, p, fid, mut o)?
+    orm_decl_links(mut r, p, fi.to_u32(), orm, mut o)?
     let annotations: Vec<u64> = []
     for i in 0..rows.len() {
         if rows[i].k == 'A' {
             annotations.push(i)
         } else if rows[i].k == 'C' {
-            call_link(mut r, p, rules, rows[i], mut o, mut st)?
+            call_link(mut r, p, rules, orm, rows[i], mut o, mut st)?
         }
     }
+    orm_view_links(mut r, p, fi.to_u32(), orm, mut o)?
     lean_framework(mut r, rules, p, rows, annotations, path, mut o)?
 }
 
@@ -1161,6 +1289,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     grafel.wire.check_facts(dir)?
     let r = load_all(dir, move lib)?
     defer close_r(move r)
+    let cfg = orm_cfg(rules)
+    r.manager_base = cfg.manager_base.clone()
+    r.queryset_base = cfg.queryset_base.clone()
+    let orm = build_orm(mut r, cfg)?
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
@@ -1173,7 +1305,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     for fi in 0..r.p.files.len() {
         step_to(mut r, fi.to_u32())?
         let o = LOut { links: [], ents: [], texts: [] }
-        lean_file(mut r, p, rules, mut rows, mut spare, mut o, mut st)?
+        lean_file(mut r, p, rules, orm, mut rows, mut spare, mut o, mut st)?
         outs.push(move o)
     }
     let routes = rt_routes_emit(mut r, p, rules, mut st)?

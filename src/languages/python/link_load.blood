@@ -40,6 +40,10 @@ linear struct R {
     /// Return types worked out from bodies, by type and method.
     rets: Map<u64, grafel.types.Typ>
     depth: u32
+    /// The table model rules that inference needs.
+    manager_base: str
+    queryset_base: str
+    related: Map<(u32, str), u32>
 }
 
 /// The most bodies kept, as in the reference.
@@ -91,6 +95,7 @@ fn load_all(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         src: move src,
         p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
         state: [], chains: [], type_ids: [], op_ids: [], slots: [], free: [], by_file: [], clock: 0, fi: 0, cur: grafel.types.NONE, rets: [], depth: 0,
+        manager_base: "", queryset_base: "", related: [],
     }
     let bad: Option<u64> = .None
     try { load_frames(mut r)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at) } }
@@ -727,7 +732,15 @@ fn walk(mut r: R, t: grafel.types.Typ) -> grafel.types.Chain fails { grafel.wire
             seen.push(p)
             let b = grafel.types.bind(r.p.types[p.to_u64()].tparams, q[at].a)
             super_of(mut r, p)?
-            for k in 0..r.p.types[p.to_u64()].supers.len() { q.push(super_at(r, p, k, b)) }
+            for k in 0..r.p.types[p.to_u64()].supers.len() {
+                let sp = super_at(r, p, k, b)
+                if sp.p == grafel.types.NONE && sp.l != "" && sp.a.len() == 0 && q[at].a.len() > 0 {
+                    if r.p.lib.get_view(sp.l) is .Some(l) {
+                        if l.params.len() == q[at].a.len() { sp.a = q[at].a.clone() }
+                    }
+                }
+                q.push(sp)
+            }
             levels.push(grafel.types.Level { t: p, bind: move b })
         }
         at += 1

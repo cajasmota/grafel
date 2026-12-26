@@ -1,7 +1,10 @@
 ActiveUserManager -EXTENDS-> outside ext:models.Manager  :5
 ActiveUserManager.by_email -CALLS-> ActiveUserManager.get_queryset  :12
+ActiveUserManager.by_email -CALLS-> outside ext:django.db.models.QuerySet.filter  :12
 ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.Manager.get_queryset  :9
+ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.QuerySet.filter  :9
 User -EXTENDS-> outside ext:models.Model  :15
+User -MAPS_TO-> table:users_user  :15
 UserAdmin -EXTENDS-> outside ext:admin.ModelAdmin  :8
 UserDetailView -EXTENDS-> outside ext:View  :17
 UserDetailView.get -CALLS-> outside ?full_label  :22
@@ -9,9 +12,10 @@ UserDetailView.get -CALLS-> outside ?get  :21
 UserDetailView.get -CALLS-> outside ext:django.http.JsonResponse.JsonResponse  :22
 UserDetailView.get -IMPLEMENTS-> http:GET:/users/{pk}  :9
 UserListView -EXTENDS-> outside ext:View  :8
-UserListView.get -CALLS-> outside ext:django.db.models.Manager.all  :12
+UserListView.get -CALLS-> outside ext:django.db.models.QuerySet.all  :12
 UserListView.get -CALLS-> outside ext:django.http.JsonResponse.JsonResponse  :14
 UserListView.get -IMPLEMENTS-> http:GET:/users  :8
+UserListView.get -READS-> table:users_user  :12
 UsersConfig -EXTENDS-> outside ext:AppConfig  :5
 admin.py -CALLS-> outside ext:django.contrib.admin.register  :7
 admin.py -IMPORTS-> models.py  :1
@@ -21,8 +25,6 @@ apps.py -IMPORTS-> outside ext:django.apps  :1
 endpoint http:ANY:/users/health  users/urls.py:10  [django-url]
 endpoint http:GET:/users  users/urls.py:8  [django-url]
 endpoint http:GET:/users/{pk}  users/urls.py:9  [django-url]
-fact ActiveUserManager.by_email calls left out = 1
-fact ActiveUserManager.get_queryset calls left out = 1
 field User.Meta.ordering: -  :23
 field User.active: -  :15
 field User.email: -  :15
@@ -76,6 +78,7 @@ models.py -IMPORTS-> outside ext:django.db  :1
 signals.py -IMPORTS-> models.py  :1
 signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
 signals.py -IMPORTS-> outside ext:django.dispatch  :1
+table table:users_user  -:15  [django-model]
 type ActiveUserManager  users/models.py:5
 type User  users/models.py:15
 type User.Meta  users/models.py:23

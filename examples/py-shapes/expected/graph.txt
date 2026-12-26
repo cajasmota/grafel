@@ -1,9 +1,13 @@
-Base.__init__ -CALLS-> outside ext:Manager.get  :10
+Base.__init__ -CALLS-> outside ext:django.db.models.QuerySet.get  :10
+Base.__init__ -READS-> table:app_group  :10
 Group -EXTENDS-> outside ext:models.Model  :4
-Group.owner -CALLS-> outside ext:Manager.filter  :8
-Group.owner -CALLS-> outside ext:QuerySet.first  :8
+Group -MAPS_TO-> table:app_group  :4
+Group.owner -CALLS-> outside ext:django.db.models.QuerySet.filter  :8
+Group.owner -CALLS-> outside ext:django.db.models.QuerySet.first  :8
+Group.owner -READS-> table:app_user  :8
 Group.save -CALLS-> outside ext:django.db.models.Model.save  :9
 User -EXTENDS-> outside ext:models.Model  :8
+User -MAPS_TO-> table:app_user  :8
 User.boss -CALLS-> outside ext:Group.owner  :17
 User.build -CALLS-> User.display  :23
 User.build -CALLS-> User.make  :23
@@ -18,12 +22,14 @@ View.get -CALLS-> User.make  :22
 View.get -CALLS-> helper  :27
 View.get -CALLS-> outside ?display  :20
 View.get -CALLS-> outside ?get  :18
-View.get -CALLS-> outside ext:Manager.filter  :19
-View.get -CALLS-> outside ext:Manager.get_or_create  :24
-View.get -CALLS-> outside ext:QuerySet.order_by  :19
 View.get -CALLS-> outside ext:dict.items  :26
+View.get -CALLS-> outside ext:django.db.models.QuerySet.filter  :19
+View.get -CALLS-> outside ext:django.db.models.QuerySet.get_or_create  :24
+View.get -CALLS-> outside ext:django.db.models.QuerySet.order_by  :19
 View.get -CALLS-> wrap  :16
 View.get -CREATES-> User  :28
+View.get -READS-> table:app_user  :19
+View.get -WRITES-> table:app_group  :24
 View.outer -CALLS-> Group.title  :34
 View.outer -CALLS-> View.slow  :34
 __init__.py -IMPORTS-> user.py  :1
@@ -61,6 +67,8 @@ main -CALLS-> Base.__init__  :37
 main -CALLS-> View.outer  :37
 main -CALLS-> outside ext:asyncio.run  :37
 main -CREATES-> View  :37
+table table:app_group  -:4  [django-model]
+table table:app_user  -:8  [django-model]
 type Base  app/views/user_view.py:8
 type Group  app/models/group.py:4
 type User  app/models/user.py:8

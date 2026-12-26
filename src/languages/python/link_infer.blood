@@ -278,6 +278,14 @@ fn name_of(mut r: R, n: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     }
 }
 
+fn is_manager_type(mut r: R, t: grafel.types.Typ, base: str) -> bool fails { grafel.wire.Corrupt } {
+    let c = chain(mut r, t)?
+    for i in 0..c.libs.len() {
+        if c.libs[i].l == base || c.libs[i].l.ends_with(".$base") { return true }
+    }
+    false
+}
+
 fn is_module(r: R, t: grafel.types.Typ) -> bool {
     t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module"
 }
@@ -293,7 +301,18 @@ fn member(mut r: R, t: grafel.types.Typ, name: str) -> grafel.types.Typ fails { 
         leave(mut r, old)
         return got
     }
-    if field(mut r, t, name)? is .Some(x) { return x.typ.clone() }
+    if field(mut r, t, name)? is .Some(x) {
+        let got = x.typ.clone()
+        if t.p != grafel.types.NONE && r.manager_base != "" && got.a.len() == 0 && is_manager_type(mut r, got.clone(), r.manager_base.clone())? {
+            got.a = [t.clone()]
+        }
+        return got
+    }
+    if t.p != grafel.types.NONE && r.manager_base != "" {
+        if r.related.get_cloned((t.p, name.clone())) is .Some(m) {
+            return grafel.types.library(r.manager_base.clone(), [grafel.types.project(m, [])])
+        }
+    }
     if t.l != "" && t.p == grafel.types.NONE && t.a.len() == 0 {
         let l = t.l.clone()
         return grafel.types.library("$l.$name", [])
@@ -365,7 +384,7 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
         let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
         return member(mut r, t, text(e[p.at(1).from..p.at(1).to]))?
     }
-    if tag == 'c' { return call_type(mut r, e, p, pos)? }
+    if tag == 'c' || tag == 'C' { return call_type(mut r, e, p, pos)? }
     grafel.types.unknown()
 }
 
@@ -486,6 +505,33 @@ fn last_dot(s: str) -> u64 {
         if s.byte(i) == '.' { return i }
     }
     s.len()
+}
+
+/// The library type that owns `name`, following `extends`; empty when none says.
+fn owning_library(r: R, libs: [grafel.types.Typ], name: str) -> str {
+    for i in 0..libs.len() {
+        let got = lib_owner(r, libs[i].clone(), name, 0)
+        if got != "" { return got }
+    }
+    if libs.len() > 0 { return libs[0].l.clone() }
+    ""
+}
+
+fn lib_owner(r: R, t: grafel.types.Typ, name: str, d: u32) -> str {
+    if d > 6 || t.l == "" { return "" }
+    match r.p.lib.get_view(t.l) {
+        .None => "",
+        .Some(l) => {
+            if l.methods.contains(name) { return t.l.clone() }
+            let b = grafel.types.bind(l.params, t.a)
+            for i in 0..l.extends.len() {
+                let sub = grafel.types.subst(lib_typ(l.extends[i].clone()), b.clone())
+                let got = lib_owner(r, sub, name, d + 1)
+                if got != "" { return got }
+            }
+            ""
+        }
+    }
 }
 
 /// The library table's answer for a call on library type `l`; .None when it says nothing.

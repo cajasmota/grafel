@@ -18,6 +18,10 @@ pub struct Rule {
     id: str, on: str, class_any: Vec<str>, class_none: Vec<str>, triggers: Vec<Trigger>, vars: Vec<Var>, emit: Vec<Emit>,
     call_type: str, call_method: str, repositories: Vec<Repo>, writes: Vec<str>,
     implements: Vec<str>, method_name: Vec<str>, class_ends: Vec<str>, inherit: str,
+    model_base: str, table_format: str, meta_class: str, table_key: str, abstract_key: str,
+    manager_name: str, manager_base: str, queryset_base: str, related_key: str,
+    view_read_bases: Vec<str>, view_write_bases: Vec<str>,
+    serializer_key: str, queryset_key: str, model_key: str,
 }
 
 /// One library type: its type parameters, its parents, and what each method gives back.
@@ -79,7 +83,10 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
     want_kind(file, "rule #$n", obj, std.json.Kind.Object, "an object")?
     let who = rule_who(n, obj)?
     let r = Rule { id: "", on: "", class_any: [], class_none: [], triggers: [], vars: [], emit: [], call_type: "", call_method: "",
-        repositories: [], writes: [], implements: [], method_name: [], class_ends: [], inherit: "" }
+        repositories: [], writes: [], implements: [], method_name: [], class_ends: [], inherit: "",
+        model_base: "", table_format: "", meta_class: "", table_key: "", abstract_key: "",
+        manager_name: "", manager_base: "", queryset_base: "", related_key: "",
+        view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "" }
     let seen: Vec<str> = []
     let it = obj
     loop {
@@ -113,6 +120,20 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                     if inh != "methods" { fail BadRule { file: file.clone(), why: "$who: inherit is '$inh'; the only inherit is 'methods'" } }
                     r.inherit = inh
                 }
+                else if k == "model_base" { r.model_base = want_str(file, "$who: 'model_base'", f.value)? }
+                else if k == "table_format" { r.table_format = want_str(file, "$who: 'table_format'", f.value)? }
+                else if k == "meta_class" { r.meta_class = want_str(file, "$who: 'meta_class'", f.value)? }
+                else if k == "table_key" { r.table_key = want_str(file, "$who: 'table_key'", f.value)? }
+                else if k == "abstract_key" { r.abstract_key = want_str(file, "$who: 'abstract_key'", f.value)? }
+                else if k == "manager_name" { r.manager_name = want_str(file, "$who: 'manager_name'", f.value)? }
+                else if k == "manager_base" { r.manager_base = want_str(file, "$who: 'manager_base'", f.value)? }
+                else if k == "queryset_base" { r.queryset_base = want_str(file, "$who: 'queryset_base'", f.value)? }
+                else if k == "related_key" { r.related_key = want_str(file, "$who: 'related_key'", f.value)? }
+                else if k == "view_read_bases" { r.view_read_bases = want_strs(file, "$who: 'view_read_bases'", f.value)? }
+                else if k == "view_write_bases" { r.view_write_bases = want_strs(file, "$who: 'view_write_bases'", f.value)? }
+                else if k == "serializer_key" { r.serializer_key = want_str(file, "$who: 'serializer_key'", f.value)? }
+                else if k == "queryset_key" { r.queryset_key = want_str(file, "$who: 'queryset_key'", f.value)? }
+                else if k == "model_key" { r.model_key = want_str(file, "$who: 'model_key'", f.value)? }
                 else { fail BadRule { file: file.clone(), why: "$who: unknown key '$k'" } }
             }
         }
@@ -137,8 +158,8 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         if r.on != "method" && r.on != "class" && r.on != "field" {
             fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field or call" }
         }
-        if r.call_type != "" || r.call_method != "" || r.repositories.len() > 0 || r.writes.len() > 0 {
-            fail BadRule { file: file.clone(), why: "$who: 'type', 'method', 'repositories' and 'writes' are only for a rule on call" }
+        if r.call_type != "" || r.call_method != "" || r.repositories.len() > 0 || (r.writes.len() > 0 && r.model_base == "") {
+            fail BadRule { file: file.clone(), why: "$who: 'type', 'method', 'repositories' and 'writes' are only for a rule on call or a model" }
         }
         if r.triggers.len() == 0 && r.implements.len() == 0 && r.class_ends.len() == 0 && r.method_name.len() == 0 {
             fail BadRule { file: file.clone(), why: "$who: no annotations, so it can never match" }

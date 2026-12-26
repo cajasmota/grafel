@@ -1,0 +1,238 @@
+/// Table models read from a rule table: which classes are tables, their names and related names.
+namespace grafel.resolve.python
+
+pub struct OrmCfg {
+    rule: str, model_base: str, table_format: str, meta_class: str, table_key: str,
+    abstract_key: str, manager_name: str, manager_base: str, queryset_base: str,
+    related_key: str, writes: Vec<str>, view_read_bases: Vec<str>, view_write_bases: Vec<str>,
+    serializer_key: str, queryset_key: str, model_key: str,
+}
+
+pub struct ModelInfo {
+    table: str, rule: str, line: u32, related: Map<str, u32>, managers: Vec<str>,
+}
+
+pub struct OrmData {
+    cfg: OrmCfg,
+    models: Map<u32, ModelInfo>,
+    simple: Map<str, u32>,
+    ids: Vec<u32>,
+}
+
+pub fn orm_cfg(rules: [grafel.rules.Rule]) -> OrmCfg {
+    let c = OrmCfg { rule: "", model_base: "", table_format: "", meta_class: "", table_key: "",
+        abstract_key: "", manager_name: "", manager_base: "", queryset_base: "", related_key: "",
+        writes: [], view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "" }
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if ru.model_base == "" || c.rule != "" { continue }
+        c.rule = ru.id.clone()
+        c.model_base = ru.model_base.clone()
+        c.table_format = ru.table_format.clone()
+        c.meta_class = ru.meta_class.clone()
+        c.table_key = ru.table_key.clone()
+        c.abstract_key = ru.abstract_key.clone()
+        c.manager_name = ru.manager_name.clone()
+        c.manager_base = ru.manager_base.clone()
+        c.queryset_base = ru.queryset_base.clone()
+        c.related_key = ru.related_key.clone()
+        for j in 0..ru.writes.len() { c.writes.push(ru.writes[j].clone()) }
+        for j in 0..ru.view_read_bases.len() { c.view_read_bases.push(ru.view_read_bases[j].clone()) }
+        for j in 0..ru.view_write_bases.len() { c.view_write_bases.push(ru.view_write_bases[j].clone()) }
+        c.serializer_key = ru.serializer_key.clone()
+        c.queryset_key = ru.queryset_key.clone()
+        c.model_key = ru.model_key.clone()
+    }
+    c
+}
+
+pub fn name_is(l: str, base: str) -> bool {
+    if l == base { return true }
+    let tail = ".$base"
+    l.ends_with(tail)
+}
+
+fn orm_is_model(mut r: R, t: u32, base: str) -> bool fails { grafel.wire.Corrupt } {
+    let c = chain(mut r, grafel.types.project(t, []))?
+    for i in 0..c.libs.len() {
+        if name_is(c.libs[i].l.clone(), base.clone()) { return true }
+    }
+    false
+}
+
+fn nested_type(r: R, t: u32, name: str) -> u32 {
+    let fi = r.p.types[t.to_u64()].file.to_u64()
+    let tys = r.p.files[fi].types.clone()
+    for i in 0..tys.len() {
+        let x = tys[i]
+        if x == t { continue }
+        if r.p.types[x.to_u64()].parent == t && r.p.types[x.to_u64()].simple == name { return x }
+    }
+    grafel.types.NONE
+}
+
+fn field_init(r: R, t: u32, name: str) -> Vec<u8> {
+    let i = t.to_u64()
+    for f in 0..r.p.types[i].fields.len() {
+        if r.p.types[i].fields[f].name == name { return r.p.types[i].fields[f].init.clone() }
+    }
+    []
+}
+
+fn literal_str(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'S' { return "" }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return "" }
+    let v = p.at(0)
+    text(e[v.from..v.to])
+}
+
+fn literal_true(e: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return false }
+    let v = p.at(0)
+    let s = text(e[v.from..v.to])
+    s == "True" || s == "1"
+}
+
+fn call_keyword(e: [u8], key: str) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'C' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 3 { return .None }
+    let last = p.at(p.len() - 1)
+    let npos = atoi(std.bytes.of_str(text(e[last.from..last.to]))) ?? -1
+    if npos < 0 { return .None }
+    let start = 2 + npos.to_u64()
+    let end = p.len() - 1
+    let i = start
+    while i + 1 < end {
+        let k = p.at(i)
+        let v = p.at(i + 1)
+        if text(e[k.from..k.to]) == key { return .Some(e[v.from..v.to].to_vec()) }
+        i += 2
+    }
+    .None
+}
+
+fn call_arg0(e: [u8]) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e[0] != 'c' && e[0] != 'C') { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 3 { return .None }
+    let v = p.at(2)
+    .Some(e[v.from..v.to].to_vec())
+}
+
+/// The app folder: the folder that holds models.py or models/.
+fn app_of(path: str) -> str {
+    if path.ends_with("/models.py") {
+        let base = path[0..path.len() - 10].clone()
+        return last_segment(base)
+    }
+    let marker = "/models/"
+    let i: u64 = 0
+    while i + marker.len() <= path.len() {
+        let same = true
+        for k in 0..marker.len() {
+            if path.byte(i + k) != marker.byte(k) { same = false; break }
+        }
+        if same { return last_segment(path[0..i].clone()) }
+        i += 1
+    }
+    ""
+}
+
+fn last_segment(s: str) -> str {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == '/' { return s[i + 1..s.len()].clone() }
+    }
+    s.clone()
+}
+
+pub fn orm_is_write(cfg: OrmCfg, name: str) -> bool {
+    for i in 0..cfg.writes.len() {
+        if cfg.writes[i] == name { return true }
+    }
+    false
+}
+
+fn field_is_manager(mut r: R, t: u32, f: u64, base: str) -> bool fails { grafel.wire.Corrupt } {
+    let x = declared(mut r, t, f)?
+    is_manager_type(mut r, x, base)?
+}
+
+pub fn build_orm(mut r: R, cfg: OrmCfg) -> OrmData fails { grafel.wire.Corrupt } {
+    let data = OrmData { cfg: cfg.clone(), models: [], simple: [], ids: [] }
+    for fi in 0..r.p.files.len() {
+        let nty = r.p.files[fi].types.len()
+        for k in 0..nty {
+            let t = r.p.files[fi].types[k]
+            if r.p.types[t.to_u64()].kind == "module" { continue }
+            if !orm_is_model(mut r, t, cfg.model_base.clone())? { continue }
+            let simple = r.p.types[t.to_u64()].simple.clone()
+            let meta = nested_type(r, t, cfg.meta_class.clone())
+            let is_abs = meta != grafel.types.NONE && literal_true(field_init(r, meta, cfg.abstract_key.clone()))?
+            if is_abs { continue }
+            let over = if meta != grafel.types.NONE { literal_str(field_init(r, meta, cfg.table_key.clone()))? } else { "" }
+            let app = app_of(r.p.files[fi].path.clone())
+            let table = if over != "" { "table:$over" } else {
+                let model_l = grafel.syntax.ascii_lower(simple.clone())
+                let tfmt = cfg.table_format.clone()
+                tfmt.replace("{app}", app).replace("{model}", model_l)
+            }
+            if table == "" { continue }
+            let line = r.p.types[t.to_u64()].l
+            let info = ModelInfo { table, rule: cfg.rule.clone(), line, related: [], managers: [] }
+            data.models.insert(t, move info)
+            data.ids.push(t)
+            if !data.simple.contains(simple.clone()) {
+                data.simple.insert(simple.clone(), t)
+            } else if (data.simple.get_cloned(simple.clone()) ?? grafel.types.NONE) != t {
+                data.simple.insert(simple, grafel.types.NONE)
+            }
+        }
+    }
+    for ix in 0..data.ids.len() {
+        let t = data.ids[ix]
+        let c = chain(mut r, grafel.types.project(t, []))?
+        let mgrs: Vec<str> = []
+        if cfg.manager_name != "" { mgrs.push(cfg.manager_name.clone()) }
+        let rel: Map<str, u32> = []
+        for li in 0..c.levels.len() {
+            let lt = c.levels[li].t
+            let nf = r.p.types[lt.to_u64()].fields.len()
+            for f in 0..nf {
+                let fname = r.p.types[lt.to_u64()].fields[f].name.clone()
+                if !mgrs.contains(fname.clone()) && field_is_manager(mut r, lt, f, cfg.manager_base.clone())? {
+                    mgrs.push(fname.clone())
+                }
+                let init = r.p.types[lt.to_u64()].fields[f].init.clone()
+                if init.len() == 0 { continue }
+                let kw = call_keyword(init.clone(), cfg.related_key.clone())?
+                let .Some(kwv) = kw else { continue }
+                let rn = literal_str(kwv)?
+                if rn == "" { continue }
+                let target = declared(mut r, lt, f)?
+                let target_t = target.p
+                if target_t == grafel.types.NONE {
+                    let a0 = call_arg0(init)?
+                    if a0 is .Some(x) {
+                        let sn = literal_str(x)?
+                        if sn != "" {
+                            if data.simple.get_cloned(last_segment(sn)) is .Some(m) { target_t = m }
+                        }
+                    }
+                }
+                if target_t != grafel.types.NONE && data.models.contains(target_t) {
+                    rel.insert(rn.clone(), t)
+                    r.related.insert((target_t, rn.clone()), t)
+                }
+            }
+        }
+        let found = data.models.modify(t, { v => { v.managers = mgrs.clone(); v.related = rel.clone() } })
+        assert found
+    }
+    data
+}
