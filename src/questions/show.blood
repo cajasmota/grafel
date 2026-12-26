@@ -30,18 +30,19 @@ priv fn show_more(mut c: ShowCtx, n: u64) {
     }
 }
 
+priv fn show_take_lines(lines: Vec<str>, room: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if room == 0 { return out }
+    if lines.len() <= room { return lines.clone() }
+    let take = room - 1
+    for i in 0..take { out.push(lines[i].clone()) }
+    if take == 0 || lines[take - 1] != "..." { out.push("...".clone()) }
+    out
+}
+
 priv fn show_put_lines(mut c: ShowCtx, lines: Vec<str>, room: u64) {
     if room == 0 { return }
-    let n = lines.len()
-    if n <= room {
-        for l in lines { let _ = show_put(mut c, l) }
-    } else {
-        let take = room - 1
-        for i in 0..take { let _ = show_put(mut c, lines[i].clone()) }
-        if take == 0 || lines[take - 1] != "..." {
-            let _ = show_put(mut c, "...".clone())
-        }
-    }
+    for l in show_take_lines(lines, room) { let _ = show_put(mut c, l) }
 }
 
 /// The repository root of an index folder: the `root` record when there is one, else the root named by files.record.
@@ -648,30 +649,64 @@ priv fn show_fact_fields(dir: str, lang: str, rel: str) -> Vec<(str, u32)> needs
     out
 }
 
-/// The line of a field from the facts under its owner's span, else the field row of graph.db when it carries one.
-priv fn show_owner_field_line(frows: Vec<(str, u32)>, owner_line: u32, owner_len: u32, name: str, rec: u32) -> u32 {
+/// The line of a field from the facts under its owner's span, not in an inner type, else the field row of graph.db when it carries one.
+priv fn show_owner_field_line(frows: Vec<(str, u32)>, owner_line: u32, owner_len: u32, name: str, rec: u32, nested: [(u32, u32)]) -> u32 {
     let end = if owner_len > 0 { owner_line + owner_len - 1 } else { owner_line }
+    let any: u32 = 0
     for f in frows {
-        if f.0 == name && f.1 >= owner_line && f.1 <= end { return f.1 }
+        if f.0 != name || f.1 < owner_line || f.1 > end { continue }
+        if any == 0 { any = f.1 }
+        let inner = false
+        for sp in nested {
+            if f.1 >= sp.0 && f.1 <= sp.1 { inner = true }
+        }
+        if !inner { return f.1 }
     }
+    if any > 0 { return any }
     if rec > 0 && rec != owner_line { return rec }
     0
 }
 
-priv fn show_owned_functions(db: grafel.db.Db, owner: i64) -> Vec<ShowCal>
+priv fn show_child_types(db: grafel.db.Db, owner: i64) -> Vec<(u32, u32)>
     needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
-    let s = db.prepare("select id from node where kind = 4 and owner = ?1 order by line, ord, id")?
+    let s = db.prepare("select line, len from node where kind = 3 and owner = ?1")?
     defer s.finalize()?
     s.bind_i64(1, owner)?
+    let out: Vec<(u32, u32)> = []
+    while s.step()? {
+        let l = s.column_i64(0).to_u32()
+        let n = s.column_i64(1).to_u32()
+        if l > 0 {
+            out.push((l, if n > 0 { l + n - 1 } else { l }))
+        }
+    }
+    out
+}
+
+priv fn show_functions(db: grafel.db.Db, sql: str, id: i64) -> Vec<ShowCal>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
     let out: Vec<ShowCal> = []
     while s.step()? {
-        let id = s.column_i64(0)
-        match grafel.db_read.ent_of(db, id)? {
-            .Some(e) => out.push(ShowCal { ent: e, len: show_len(db, id)? }),
+        let nid = s.column_i64(0)
+        match grafel.db_read.ent_of(db, nid)? {
+            .Some(e) => out.push(ShowCal { ent: e, len: show_len(db, nid)? }),
             .None => {},
         }
     }
     out
+}
+
+priv fn show_owned_functions(db: grafel.db.Db, owner: i64) -> Vec<ShowCal>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    show_functions(db, "select id from node where kind = 4 and owner = ?1 order by line, ord, id", owner)?
+}
+
+priv fn show_file_functions(db: grafel.db.Db, file: i64) -> Vec<ShowCal>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    show_functions(db, "select id from node where kind = 4 and file = ?1 order by line, ord, id", file)?
 }
 
 priv fn show_type(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
@@ -684,6 +719,7 @@ priv fn show_type(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
     } else {
         let olen = show_len(db, e.id)?
         let frows = if e.file != "" { show_fact_fields(c.dir.clone(), show_file_lang(db, e.file.clone())?, e.file.clone()) } else { [] }
+        let nested = show_child_types(db, e.id)?
         let i: u64 = 0
         while i < fields.len() {
             let after = fields.len() - i - 1
@@ -693,7 +729,7 @@ priv fn show_type(mut c: ShowCtx, db: grafel.db.Db, e: grafel.db_read.Ent)
                 return
             }
             let f = fields[i].clone()
-            let line = if e.file != "" { show_owner_field_line(frows.clone(), e.line, olen, f.0.clone(), f.2) } else { 0 }
+            let line = if e.file != "" { show_owner_field_line(frows.clone(), e.line, olen, f.0.clone(), f.2, nested.view_of()) } else { 0 }
             let t = if f.1 == "" { "-".clone() } else { f.1.clone() }
             let s = if line > 0 && e.file != "" {
                 "  ${f.0}: $t  ${e.file}:$line"

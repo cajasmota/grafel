@@ -74,6 +74,37 @@ NewOrders  go/repo/repo.go:16
 17  	return &Orders{db: db, table: table}
 18  }
 next: none
+$ search order total --code 0
+java/src/main/java/com/acme/
+OrderHandler.OrderHandler  function  OrderHandler.java:16
+OrderHandler.handleRequest  function  OrderHandler.java:20
+  sends to queue Orders  infra/app.ts:14
+  writes table orders-archive
+Orders  queue  infra/app.ts:14
+  sent by Publisher.Send  go/publisher/publisher.go:20, and 1 more
+NewOrders  function  go/repo/repo.go:16
+  called by handle  go/cmd/a/main.go:24
+  creates Orders  go/repo/repo.go:11
+Orders.Partner  function  go/repo/repo.go:31
+  reads table partners
+  called by handle  go/cmd/a/main.go:24
+OrderRepo.__init__  function  py/repo.py:8
+  called by main  py/handler.py:13
+OrderRepo.save  function  py/repo.py:12
+  writes table Table  infra/app.ts:18
+  called by main  py/handler.py:13
+more: grafel flow OrderHandler.OrderHandler, grafel impact OrderRepo.save
+$ search Config
+Config  type  go/config/config.go:3
+config  type  ts/config.ts:1
+more: grafel flow Config, grafel impact config
+$ search countdown --code 2
+countdown  function  ts/send.ts:33
+  called by countdown  ts/send.ts:33
+  calls countdown  ts/send.ts:33
+more: grafel flow countdown
+code:
+no room: countdown  ts/send.ts:33
 $ cycles
 no circles
 $ modules --depth 1
