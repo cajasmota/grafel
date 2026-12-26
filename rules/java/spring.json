@@ -8,12 +8,14 @@
  {"id": "spring-event-listener", "on": "method", "annotations": {"EventListener": {}, "TransactionalEventListener": {}}, "vars": {"topic": {"args": ["classes", "value"], "param": 0, "take": "type"}}, "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "SUBSCRIBES_TO"}]},
  {"id": "spring-publish", "on": "call", "type": "org.springframework.context.ApplicationEventPublisher", "method": "publishEvent", "vars": {"t": {"arg": 0, "take": "type"}}, "emit": [{"kind": "SCOPE.MessageTopic", "name": "{t}", "shared": true, "in": "PUBLISHES_TO"}]},
  {"id": "spring-publish", "on": "call", "type": "org.springframework.context.ApplicationContext", "method": "publishEvent", "vars": {"t": {"arg": 0, "take": "type"}}, "emit": [{"kind": "SCOPE.MessageTopic", "name": "{t}", "shared": true, "in": "PUBLISHES_TO"}]},
- {"id": "spring-preauthorize", "on": "method", "annotations": {"PreAuthorize": {}}, "vars": {"expr": {"args": ["value"]}}, "emit": [{"fact": "guard", "value": "{expr}"}]},
- {"id": "spring-preauthorize", "on": "class", "annotations": {"PreAuthorize": {}}, "vars": {"expr": {"args": ["value"]}}, "emit": [{"fact": "guard", "value": "{expr}"}]},
- {"id": "spring-secured", "on": "method", "annotations": {"Secured": {}, "RolesAllowed": {}}, "vars": {"role": {"args": ["value"]}}, "emit": [{"fact": "guard", "value": "{role}"}]},
- {"id": "spring-transactional", "on": "method", "annotations": {"Transactional": {}}, "vars": {"propagation": {"args": ["propagation"], "enum": true, "default": "REQUIRED"}}, "emit": [{"fact": "transaction", "value": "{propagation}"}]},
+ {"id": "spring-preauthorize", "on": "method", "annotations": {"PreAuthorize": {}}, "vars": {"expr": {"args": ["value"], "join": ", "}}, "emit": [{"fact": "guard", "value": "{expr}"}]},
+ {"id": "spring-preauthorize", "on": "class", "annotations": {"PreAuthorize": {}}, "inherit": "methods", "vars": {"expr": {"args": ["value"], "join": ", "}}, "emit": [{"fact": "guard", "value": "{expr}"}]},
+ {"id": "spring-secured", "on": "method", "annotations": {"Secured": {}, "RolesAllowed": {}}, "vars": {"role": {"args": ["value"], "join": ", "}}, "emit": [{"fact": "guard", "value": "{role}"}]},
+ {"id": "spring-secured", "on": "class", "annotations": {"Secured": {}, "RolesAllowed": {}}, "inherit": "methods", "vars": {"role": {"args": ["value"], "join": ", "}}, "emit": [{"fact": "guard", "value": "{role}"}]},
+ {"id": "spring-transactional", "on": "method", "annotations": {"Transactional": {}}, "vars": {"propagation": {"args": ["propagation"], "enum": true, "default": "REQUIRED", "lower": true, "join": ", ", "when": {"arg": "readOnly", "value": true, "text": "read only"}}}, "emit": [{"fact": "transaction", "value": "{propagation}"}]},
  {"id": "spring-async", "on": "method", "annotations": {"Async": {}}, "emit": [{"fact": "runs", "value": "beside"}]},
  {"id": "spring-exception-handler", "on": "method", "annotations": {"ExceptionHandler": {}}, "vars": {"error": {"args": ["value"]}}, "emit": [{"fact": "called by", "value": "Spring, for errors of type {error}"}]},
  {"id": "spring-start-bean", "on": "method", "annotations": {"Bean": {}, "PostConstruct": {}}, "emit": [{"fact": "called by", "value": "Spring, at the start"}]},
+ {"id": "spring-start-runner", "on": "method", "implements": ["org.springframework.boot.CommandLineRunner", "org.springframework.boot.ApplicationRunner"], "method_name": "run", "emit": [{"fact": "called by", "value": "Spring, at the start"}]},
  {"id": "spring-end-predestroy", "on": "method", "annotations": {"PreDestroy": {}}, "emit": [{"fact": "called by", "value": "Spring, at the end"}]}
 ]

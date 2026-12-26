@@ -932,3 +932,8 @@ X facts beside`: the rows of `node`, `field`, `link`, the links with a node as t
   message that says so.
 
 
+
+## Rule tables (`rules/<language>/*.json`)
+A rule table is a JSON array of rules, read by `src/core/rules.blood` and applied by `src/link/rules.blood` to node numbers for every language. Each rule has `id`, `on` (`class`, `method`, `field` or `call`), and its `emit` entries (entities with `in`/`out`, or `fact` and `value`). An annotation rule has `annotations`, optional `class_any` and `class_none`, and `vars`. A call rule has `type` and `method`, or `repositories` and `writes`.
+
+A var reads one annotation argument with `args`, or a type with `take: type` and `param` (annotation) or `arg` (call). `default` is its fallback; `enum` reads the last name of an enum; `self` gives the type or method name. `parts` reads arguments from the note, its own annotations, or the class's annotations. `join: path` joins path pieces; `join: "<sep>"` joins several values of one var with `<sep>`. `lower: true` lower-cases the value. A flag (`when`, `flag`, `if` or `add`: an object with `arg`, optional `value` default `true`, and `text`) adds `text` when that annotation argument has the value. `inherit: methods` on a class rule copies its facts to methods that have none of their own. `implements` next to `class_any` matches a class with one of those supertypes, `class_ends` matches a class whose name ends in one of those words, and `method_name` names the method (a string or an array of strings) for a rule without annotations.

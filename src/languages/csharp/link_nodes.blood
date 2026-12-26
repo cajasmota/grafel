@@ -214,23 +214,23 @@ priv fn emit_links(r: R, plan: Plan, mut f: grafel.lean.Facts) -> u64 {
     links
 }
 
+priv fn load_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let rules: Vec<grafel.rules.Rule> = []
+    if !std.sys.Fs.exists("rules/csharp")? { return rules }
+    for e in std.sys.Fs.list("rules/csharp")? {
+        if e.name != "library.json" && e.name.ends_with(".json") {
+            for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/csharp/${e.name}")?)? { rules.push(move r) }
+        }
+    }
+    rules
+}
+
 priv fn load_library() -> Map<str, grafel.rules.LibType> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
     if !std.sys.Fs.exists("rules/csharp/library.json")? {
         let empty: Map<str, grafel.rules.LibType> = []
         return empty
     }
     grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/csharp/library.json")?)?
-}
-
-priv fn load_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
-    let out: Vec<grafel.rules.Rule> = []
-    if !std.sys.Fs.exists("rules/csharp")? { return out }
-    for e in std.sys.Fs.list("rules/csharp")? {
-        if e.name != "library.json" && e.name.ends_with(".json") {
-            for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/csharp/${e.name}")?)? { out.push(move r) }
-        }
-    }
-    out
 }
 
 priv fn link_node(mut f: grafel.lean.Facts, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
@@ -284,7 +284,7 @@ priv fn emit_method_groups(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.R
     }
 }
 
-priv fn emit_call_row(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
+priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi: u32, x: grafel.wire.Row, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let from = owner_node(r, plan, fi, x.s)
@@ -321,7 +321,18 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, m
         link_outside(mut f, from, 1, 5, x.l, "?$name")
     }
     emit_method_groups(r, mut w, plan, fi, x, p, from, mut f)?
-    emit_publish(r, w, plan, fi, x, p, mut f, mut seen)?
+    let libs: Vec<str> = []
+    for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
+    let bad: Option<u64> = .None
+    let applied = grafel.linkrules.apply_call(rules, name, libs, { idx =>
+        let j = idx + 2
+        if j >= p.len() { return "" }
+        let sp = p.at(j)
+        let t = try { infer_expr(r, mut w, x.b[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
+        grafel.linkrules.type_name(t, { id => r.tys[id.to_u64()].name.clone() })
+    }, from, x.l)?;
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    write_applied(mut f, mut seen, plan, fi, applied)?
     emit_minimal_api(r, mut w, plan, fi, x, p, mut f, mut seen)?
 }
 
@@ -349,25 +360,17 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], mu
             if k == 'V' || k == 'W' || k == 'H' { add_local(mut w, rows[i]) }
         }
         apply_file_rules(r, fi, plan, rules, mut f, mut seen)?
-        emit_handlers(r, fi, plan, mut f, mut seen)?
+        apply_method_rules(r, fi, plan, rules, mut f, mut seen)?
         for i in 0..rows.len() {
             let k = rows[i].k
             if k == 'N' { emit_creation(r, mut w, plan, fi, rows[i], mut f)? }
-            else if k == 'C' { emit_call_row(r, mut w, plan, fi, rows[i], mut f, mut seen)? }
+            else if k == 'C' { emit_call_row(r, mut w, plan, rules, fi, rows[i], mut f, mut seen)? }
         }
         fi += 1
     }
 }
 
-// ---- framework rules and messages ----
-
-priv fn note_arg(note: grafel.emit.Note, key: str) -> Option<Vec<u8>> {
-    let out: Option<Vec<u8>> = .None
-    for i in 0..note.args.len() {
-        if note.args[i].0 == key { out = .Some(note.args[i].1.clone()) }
-    }
-    out
-}
+// ---- framework rule glue ----
 
 priv fn notes_of(notes: [grafel.emit.Note], s: u32, e: u32) -> Vec<grafel.emit.Note> {
     let out: Vec<grafel.emit.Note> = []
@@ -377,25 +380,10 @@ priv fn notes_of(notes: [grafel.emit.Note], s: u32, e: u32) -> Vec<grafel.emit.N
     out
 }
 
-priv fn has_note(notes: [grafel.emit.Note], name: str) -> bool {
-    for i in 0..notes.len() {
-        if notes[i].name == name { return true }
-    }
-    false
-}
-
-priv fn arg_in_notes(notes: [grafel.emit.Note], annotation: str, key: str) -> Option<Vec<u8>> {
-    for i in 0..notes.len() {
-        if notes[i].name == annotation { return note_arg(notes[i].clone(), key) }
-    }
-    .None
-}
-
-priv fn fixed_of(t: grafel.rules.Trigger, name: str) -> Option<str> {
-    for i in 0..t.fixed.len() {
-        if t.fixed[i].0 == name { return .Some(t.fixed[i].1.clone()) }
-    }
-    .None
+priv fn same_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
 }
 
 priv fn consts_expr(e: [u8], d: u64) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
@@ -496,6 +484,13 @@ priv fn route_text(s: str, controller: str, action: str) -> str {
     out.into_str_lossy()
 }
 
+priv fn route_consts(e: [u8], controller: str, action: str) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let .Some(vals) = consts_expr(e, 0)? else { return .None }
+    let out: Vec<str> = []
+    for i in 0..vals.len() { out.push(route_text(vals[i].clone(), controller.clone(), action.clone())) }
+    .Some(out)
+}
+
 priv fn path_piece(y: str) -> str {
     let t = y.trim().clone()
     if t.starts_with("~/") { t = t[1..t.len()].clone() }
@@ -506,75 +501,6 @@ priv fn path_piece(y: str) -> str {
     if from == to { return "" }
     let mid = t[from..to].clone()
     "/$mid"
-}
-
-priv fn join_rule_vals(vals: [str], got: [str], path: bool) -> Vec<str> {
-    let out: Vec<str> = []
-    for x in 0..vals.len() {
-        for y in 0..got.len() {
-            if path {
-                let gy = got[y].trim().clone()
-                let abs = gy.starts_with("/") || gy.starts_with("~/")
-                let piece = path_piece(gy.clone())
-                if abs {
-                    out.push(piece)
-                } else {
-                    out.push("${vals[x]}$piece")
-                }
-            } else {
-                out.push("${vals[x]}${got[y]}")
-            }
-        }
-    }
-    out
-}
-
-priv fn tmpl(s: str, sets: [(str, str)]) -> str {
-    let name = s.clone()
-    for i in 0..sets.len() {
-        let a = sets[i].0.clone()
-        let b = sets[i].1.clone()
-        name = name.replace("{$a}", b)
-    }
-    name
-}
-
-priv fn lean_node_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
-    match k {
-        "Route" => 6,
-        "http_endpoint_definition" => 7,
-        "SCOPE.MessageTopic" => 8,
-        "SCOPE.Datastore" => 9,
-        "Schedule" => 12,
-        _ => fail grafel.emit.BadEmit { why: "a rule made a node of kind '$k'" },
-    }
-}
-
-priv fn lean_link_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
-    match k {
-        "CALLS" => 1,
-        "IMPORTS" => 2,
-        "EXTENDS" => 3,
-        "IMPLEMENTS" => 4,
-        "CREATES" => 5,
-        "ROUTES_TO" => 6,
-        "SUBSCRIBES_TO" => 7,
-        "PUBLISHES_TO" => 8,
-        "MAPS_TO" => 9,
-        "MAY_CALL" => 10,
-        "RUNS" => 11,
-        "SENDS_TO" => 12,
-        "RECEIVES_FROM" => 13,
-        "READS" => 14,
-        "WRITES" => 15,
-        "MAY_READ" => 16,
-        "MAY_WRITE" => 17,
-        "TRIGGERS" => 18,
-        "PASSES_NAME" => 19,
-        "EXPORTS" => 20,
-        "CONTAINS" => 21,
-        _ => fail grafel.emit.BadEmit { why: "a link of unknown kind '$k'" },
-    }
 }
 
 priv fn rule_node(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, kind: u8, shared: bool, name: str, extra: str, file: u32, line: u32) -> u32 {
@@ -592,107 +518,45 @@ priv fn rule_node(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, kind: 
     }
 }
 
-priv fn emit_rule_link(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, em: grafel.rules.Emit, rule_id: str, name: str,
-    handler: u32, file: u32, line: u32) fails { grafel.emit.BadEmit }
+priv fn write_applied(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, plan: Plan, fi: u32,
+    a: grafel.linkrules.Applied) fails { grafel.emit.BadEmit }
 {
-    let kind = lean_node_kind(em.kind.clone())?
-    let lkind = lean_link_kind(em.link.clone())?
-    let node = rule_node(mut f, mut seen, kind, em.shared, name, rule_id.clone(), file, line)
-    let bound = grafel.lean.Facts.rule(mut f, rule_id.clone())?
-    if em.handler_first {
-        grafel.lean.Facts.link(mut f, handler, lkind, bound, node.to_u64() * 2, line)
-    } else {
-        grafel.lean.Facts.link(mut f, node, lkind, bound, handler.to_u64() * 2, line)
+    let nodes: Vec<u32> = []
+    let file = plan.file_node[fi.to_u64()]
+    for i in 0..a.ents.len() {
+        let e = a.ents[i]
+        nodes.push(rule_node(mut f, mut seen, e.kind, e.shared, e.name.clone(), e.rule.clone(), file, e.line))
+    }
+    for i in 0..a.links.len() {
+        let l = a.links[i]
+        let from = l.from
+        let to = l.to
+        let rid = ""
+        if from >= 2147483648 {
+            let k = (from - 2147483648).to_u64()
+            from = nodes[k]
+            rid = a.ents[k].rule.clone()
+        } else if to >= 2147483648 {
+            let k = (to - 2147483648).to_u64()
+            to = nodes[k]
+            rid = a.ents[k].rule.clone()
+        }
+        let bound = grafel.lean.Facts.rule(mut f, rid)?
+        grafel.lean.Facts.link(mut f, from, l.kind, bound, to.to_u64() * 2, l.line)
     }
 }
 
-priv fn apply_rules_at(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], kind: str, t: u64, m: u32, note: grafel.emit.Note,
-    my: [grafel.emit.Note], class_notes: [grafel.emit.Note], handler: u32, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
-    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
-{
-    let controller = controller_token(r.tys[t].name.clone())
-    let action = if m != NONE { r.tys[t].members[m.to_u64()].name.clone() } else { "" }
-    for ri in 0..rules.len() {
-        let rule = rules[ri]
-        if rule.on != kind { continue }
-        let trigger_idx: Option<u64> = .None
-        for ti in 0..rule.triggers.len() {
-            if rule.triggers[ti].annotation == note.name { trigger_idx = .Some(ti) }
-        }
-        let .Some(ti) = trigger_idx else { continue }
-        let ok = rule.class_any.len() == 0
-        for i in 0..rule.class_any.len() {
-            if has_note(class_notes, rule.class_any[i]) { ok = true }
-        }
-        for i in 0..rule.class_none.len() {
-            if has_note(class_notes, rule.class_none[i]) { ok = false }
-        }
-        if !ok { continue }
-        let sets: Vec<Vec<(str, str)>> = [[]]
-        let refused = false
-        for vi in 0..rule.vars.len() {
-            let v = rule.vars[vi]
-            let vals: Vec<str> = []
-            match fixed_of(rule.triggers[ti], v.name.clone()) {
-                .Some(x) => vals.push(x),
-                .None => {
-                    vals.push("")
-                    for pi in 0..v.parts.len() {
-                        let ann = v.parts[pi].annotation.clone()
-                        let on_class = v.parts[pi].on_class
-                        let got: Vec<str> = [""]
-                        for ai in 0..v.parts[pi].args.len() {
-                            let key = v.parts[pi].args[ai].clone()
-                            let expr: Option<Vec<u8>> = if ann == "" { note_arg(note.clone(), key) }
-                                else if on_class { arg_in_notes(class_notes, ann.clone(), key) }
-                                else { arg_in_notes(my, ann.clone(), key) }
-                            let .Some(e) = expr else { continue }
-                            let .Some(c) = consts_expr(e, 0)? else { refused = true; break }
-                            if c.len() > 0 {
-                                let g2: Vec<str> = []
-                                for ci in 0..c.len() {
-                                    if v.path { g2.push(route_text(c[ci].clone(), controller.clone(), action.clone())) }
-                                    else { g2.push(c[ci].clone()) }
-                                }
-                                got = g2
-                            }
-                        }
-                        if refused { break }
-                        vals = join_rule_vals(vals, got, v.path)
-                    }
-                    if refused { break }
-                    for i in 0..vals.len() {
-                        if vals[i] == "" {
-                            if v.fallback != "" { vals[i] = v.fallback.clone() }
-                            else if v.path { vals[i] = "/" }
-                        }
-                    }
-                }
-            }
-            let next: Vec<Vec<(str, str)>> = []
-            for si in 0..sets.len() {
-                for xi in 0..vals.len() {
-                    let n = sets[si].clone()
-                    n.push((v.name.clone(), vals[xi].clone()))
-                    next.push(n)
-                }
-            }
-            sets = next
-        }
-        if refused { continue }
-        for si in 0..sets.len() {
-            let blank = false
-            for k in 0..sets[si].len() { blank = blank || sets[si][k].1 == "" }
-            if blank { continue }
-            for ei in 0..rule.emit.len() {
-                let em = rule.emit[ei]
-                if em.fact != "" { continue }
-                let name = tmpl(em.name.clone(), sets[si].clone())
-                if name == "" { continue }
-                emit_rule_link(mut f, mut seen, em, rule.id.clone(), name, handler, plan.file_node[fi.to_u64()], note.line)?
-            }
-        }
+priv fn class_super_names(r: R, t: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in r.tys[t.to_u64()].bases.clone() {
+        let raw = b.text.trim().clone()
+        if raw != "" { out.push(raw.clone()) }
+        let short = base_name(raw.clone())
+        if short != "" && short != raw { out.push(short) }
+        let target = find_type(r, raw.clone(), r.tys[t.to_u64()].ns.clone(), r.tys[t.to_u64()].file, t)
+        if target != NONE { out.push(r.tys[target.to_u64()].full.clone()) }
     }
+    out
 }
 
 priv fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
@@ -736,48 +600,70 @@ priv fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], 
         let my = notes_of(notes, note.s, note.e)
         let tn = r.tys[t_id.to_u64()]
         let class_notes = if kind == "class" { my.clone() } else { notes_of(notes, tn.s, tn.e) }
-        apply_rules_at(r, fi, plan, rules, kind, t_id.to_u64(), m_id, note, my, class_notes, handler, mut f, mut seen)?
-    }
-}
-
-priv fn simple_type_name(s: str) -> str {
-    let t = s.trim().clone()
-    if t.starts_with("global::") { t = t[8..t.len()].clone() }
-    let out = std.bytes.Bytes.new()
-    let depth: i64 = 0
-    for c in std.bytes.of_str(t) {
-        if c == '<' {
-            depth += 1
-        } else if c == '>' {
-            if depth > 0 { depth -= 1 }
-        } else if depth == 0 && c != '?' && c != '*' && c != ' ' && c != '\t' && c != '[' && c != ']' {
-            out.push_byte(c)
+        let controller = controller_token(tn.name.clone())
+        let action = if m_id != NONE { tn.members[m_id.to_u64()].name.clone() } else { "" }
+        let abs = false
+        if kind == "method" {
+            for ai in 0..my.len() {
+                for aj in 0..my[ai].args.len() {
+                    let got = consts_expr(my[ai].args[aj].1.clone(), 0)?
+                    if got is .Some(vals) {
+                        for v in vals {
+                            let t = route_text(v.clone(), controller.clone(), action.clone()).trim().clone()
+                            if t.starts_with("/") || t.starts_with("~/") { abs = true }
+                        }
+                    }
+                }
+            }
         }
+        let skip_exprs: Vec<Vec<u8>> = []
+        if abs {
+            for ci in 0..class_notes.len() {
+                if class_notes[ci].name != "Route" { continue }
+                for ai in 0..class_notes[ci].args.len() { skip_exprs.push(class_notes[ci].args[ai].1.clone()) }
+            }
+        }
+        let names = class_super_names(r, t_id)
+        let class_name = tn.name.clone()
+        let bad: Option<u64> = .None
+        let applied = grafel.linkrules.apply_annotation(rules, note, my, class_notes, kind, handler, names, class_name,
+            { e, en =>
+                if abs {
+                    for se in skip_exprs {
+                        if same_bytes(e, se) {
+                            let empty: Vec<str> = []
+                            return .Some(empty)
+                        }
+                    }
+                }
+                try { route_consts(e, controller.clone(), action.clone())? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
+            },
+            { j => if kind == "method" && m_id != NONE {
+                let mem = r.tys[t_id.to_u64()].members[m_id.to_u64()]
+                if j < mem.params.len() { grafel.linkrules.simple_type_name(mem.params[j].clone()) } else { "" }
+            } else { "" } })?;
+        if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        write_applied(mut f, mut seen, plan, fi, applied)?
     }
-    let flat = out.into_str_lossy()
-    let cut: u64 = 0
-    for i in 0..flat.len() {
-        if flat.byte(i) == '.' { cut = i + 1 }
-    }
-    flat[cut..flat.len()].clone()
 }
 
-priv fn emit_handlers(r: R, fi: u32, plan: Plan, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>) fails { grafel.emit.BadEmit } {
+priv fn apply_method_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let notes = r.files[fi.to_u64()].notes.clone()
     for i in 0..r.tys.len() {
         if r.tys[i].file != fi { continue }
-        if r.tys[i].kind != "class" { continue }
-        let tname = r.tys[i].name.clone()
-        if !(tname.ends_with("Handler") || tname.ends_with("Consumer")) { continue }
+        let class_notes = notes_of(notes, r.tys[i].s, r.tys[i].e)
+        let names = class_super_names(r, i.to_u32())
+        let class_name = r.tys[i].name.clone()
         for mi in 0..r.tys[i].members.len() {
             let mem = r.tys[i].members[mi]
             if mem.form != "method" && mem.form != "extension" { continue }
-            if mem.name != "Handle" && mem.name != "Consume" { continue }
-            if mem.params.len() == 0 { continue }
-            let topic = simple_type_name(mem.params[0].clone())
-            if topic == "" { continue }
-            let node = rule_node(mut f, mut seen, 8, true, topic, "wolverine-handler", plan.file_node[fi.to_u64()], mem.l)
-            let bound = grafel.lean.Facts.rule(mut f, "wolverine-handler")?
-            grafel.lean.Facts.link(mut f, mem.node, 7, bound, node.to_u64() * 2, mem.l)
+            let applied = grafel.linkrules.apply_method(rules, mem.name.clone(), class_name.clone(),
+                class_notes.clone(), names.clone(),
+                { j => if j < mem.params.len() { grafel.linkrules.simple_type_name(mem.params[j].clone()) } else { "" } },
+                mem.node, mem.l, { e, en => { let _ = e; let _ = en; .None } })?;
+            write_applied(mut f, mut seen, plan, fi, applied)?
         }
     }
 }
@@ -796,57 +682,6 @@ priv fn field_type_text(r: R, t: u32, name: str) -> str {
         cur = r.tys[ti].parent
     }
     ""
-}
-
-priv fn receiver_type_text(r: R, w: W, fi: u32, e: [u8], pos: u32) -> str fails { grafel.wire.Corrupt } {
-    if e.len() == 0 { return "" }
-    let p = grafel.wire.split(e)?
-    let tag = e[0]
-    if tag == 'v' {
-        if p.len() < 1 { return "" }
-        let a = p.at(0)
-        let name = text(e[a.from..a.to])
-        if visible(r, w, name.clone(), pos) is .Some(row) { return simple_type_name(text(row.b)) }
-        let at = type_at(r, w.fi, pos)
-        if at != NONE { return simple_type_name(field_type_text(r, at, name)) }
-        return ""
-    }
-    if tag == 'f' {
-        if p.len() < 2 { return "" }
-        let o = p.at(0)
-        let n = p.at(1)
-        let obj = e[o.from..o.to]
-        let name = text(e[n.from..n.to])
-        let at = type_at(r, w.fi, pos)
-        if obj.len() > 0 && (obj[0] == 't' || obj[0] == 's') {
-            if at != NONE { return simple_type_name(field_type_text(r, at, name)) }
-        }
-        return ""
-    }
-    ""
-}
-
-priv fn emit_publish(r: R, w: W, plan: Plan, fi: u32, x: grafel.wire.Row, p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
-    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
-{
-    let name = text(x.a)
-    if name != "PublishAsync" && name != "SendAsync" && name != "InvokeAsync" { return }
-    if p.len() < 3 { return }
-    let recv = p.at(0)
-    let rt = receiver_type_text(r, w, fi, x.b[recv.from..recv.to], x.s)?
-    if rt != "IMessageBus" { return }
-    let arg = p.at(2)
-    let ae = x.b[arg.from..arg.to]
-    if ae.len() == 0 || ae[0] != 'k' { return }
-    let ap = grafel.wire.split(ae)?
-    if ap.len() == 0 { return }
-    let aspan = ap.at(0)
-    let topic = simple_type_name(text(ae[aspan.from..aspan.to]))
-    if topic == "" { return }
-    let from = owner_node(r, plan, fi, x.s)
-    let node = rule_node(mut f, mut seen, 8, true, topic, "wolverine-publish", plan.file_node[fi.to_u64()], x.l)
-    let bound = grafel.lean.Facts.rule(mut f, "wolverine-publish")?
-    grafel.lean.Facts.link(mut f, from, 8, bound, node.to_u64() * 2, x.l)
 }
 
 priv fn bytes_has(x: [u8], p: [u8]) -> bool {
@@ -884,7 +719,7 @@ priv fn receiver_is_app(r: R, w: W, fi: u32, e: [u8], pos: u32) -> bool fails { 
         let a = p.at(0)
         let name = text(e[a.from..a.to])
         if visible(r, w, name.clone(), pos) is .Some(row) {
-            if simple_type_name(text(row.b)) == "WebApplication" { return true }
+            if grafel.linkrules.simple_type_name(text(row.b)) == "WebApplication" { return true }
             if row.c.len() > 0 {
                 if expr_is_webapp(row.c.clone())? { return true }
             }
@@ -892,7 +727,7 @@ priv fn receiver_is_app(r: R, w: W, fi: u32, e: [u8], pos: u32) -> bool fails { 
         }
         let at = type_at(r, w.fi, pos)
         if at != NONE {
-            if simple_type_name(field_type_text(r, at, name.clone())) == "WebApplication" { return true }
+            if grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())) == "WebApplication" { return true }
         }
         return false
     }

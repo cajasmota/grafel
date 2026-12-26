@@ -7,6 +7,7 @@ pub struct Part { on_class: bool, annotation: str, args: Vec<str> }
 pub struct Var {
     name: str, enum_value: bool, fallback: str, path: bool, parts: Vec<Part>,
     arg: u64, has_arg: bool, param: u64, has_param: bool, take: str, self_mode: str,
+    join: str, lower: bool, flag_arg: str, flag_value: str, flag_text: str,
 }
 pub struct Emit { kind: str, name: str, link: str, handler_first: bool, shared: bool, fact: str, value: str }
 /// `fixed` holds, per annotation name, values set by the table itself.
@@ -16,6 +17,7 @@ pub struct Repo { name: str, entity: u64 }
 pub struct Rule {
     id: str, on: str, class_any: Vec<str>, class_none: Vec<str>, triggers: Vec<Trigger>, vars: Vec<Var>, emit: Vec<Emit>,
     call_type: str, call_method: str, repositories: Vec<Repo>, writes: Vec<str>,
+    implements: Vec<str>, method_name: Vec<str>, class_ends: Vec<str>, inherit: str,
 }
 
 /// One library type: its type parameters, its parents, and what each method gives back.
@@ -77,7 +79,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
     want_kind(file, "rule #$n", obj, std.json.Kind.Object, "an object")?
     let who = rule_who(n, obj)?
     let r = Rule { id: "", on: "", class_any: [], class_none: [], triggers: [], vars: [], emit: [], call_type: "", call_method: "",
-        repositories: [], writes: [] }
+        repositories: [], writes: [], implements: [], method_name: [], class_ends: [], inherit: "" }
     let seen: Vec<str> = []
     let it = obj
     loop {
@@ -97,6 +99,20 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 else if k == "method" { r.call_method = want_str(file, "$who: 'method'", f.value)? }
                 else if k == "repositories" { r.repositories = repos_of(file, who, f.value)? }
                 else if k == "writes" { r.writes = want_strs(file, "$who: 'writes'", f.value)? }
+                else if k == "implements" { r.implements = want_strs(file, "$who: 'implements'", f.value)? }
+                else if k == "method_name" {
+                    if f.value.kind()? == std.json.Kind.Array {
+                        r.method_name = want_strs(file, "$who: 'method_name'", f.value)?
+                    } else {
+                        r.method_name = [want_str(file, "$who: 'method_name'", f.value)?]
+                    }
+                }
+                else if k == "class_ends" { r.class_ends = want_strs(file, "$who: 'class_ends'", f.value)? }
+                else if k == "inherit" {
+                    let inh = want_str(file, "$who: 'inherit'", f.value)?
+                    if inh != "methods" { fail BadRule { file: file.clone(), why: "$who: inherit is '$inh'; the only inherit is 'methods'" } }
+                    r.inherit = inh
+                }
                 else { fail BadRule { file: file.clone(), why: "$who: unknown key '$k'" } }
             }
         }
@@ -124,7 +140,9 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         if r.call_type != "" || r.call_method != "" || r.repositories.len() > 0 || r.writes.len() > 0 {
             fail BadRule { file: file.clone(), why: "$who: 'type', 'method', 'repositories' and 'writes' are only for a rule on call" }
         }
-        if r.triggers.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no annotations, so it can never match" } }
+        if r.triggers.len() == 0 && r.implements.len() == 0 && r.class_ends.len() == 0 && r.method_name.len() == 0 {
+            fail BadRule { file: file.clone(), why: "$who: no annotations, so it can never match" }
+        }
         if r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
     }
     // A fixed name with no var of its own is accepted, as the Go loader accepts it (rules_tests: "a good rule loads").
@@ -217,6 +235,11 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
     let has_param = false
     let take = ""
     let self_mode = ""
+    let join = ""
+    let lower = false
+    let flag_arg = ""
+    let flag_value = "true"
+    let flag_text = ""
     let seen: Vec<str> = []
     let it = c
     loop {
@@ -230,9 +253,23 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
                 else if k == "default" { fallback = want_str(file, "$vw: 'default'", f.value)? }
                 else if k == "join" {
                     let j = want_str(file, "$vw: 'join'", f.value)?
-                    if j != "path" { fail BadRule { file: file.clone(), why: "$vw: join is '$j'; the only join is 'path'" } }
-                    path = true
-                } else if k == "parts" { parts = parts_of(file, vw, f.value)? }
+                    if j == "path" { path = true } else { join = j }
+                } else if k == "lower" { lower = want_bool(file, "$vw: 'lower'", f.value)? }
+                else if k == "when" || k == "flag" || k == "if" || k == "add" || k == "then" || k == "text" {
+                    if f.value.kind()? == std.json.Kind.Str {
+                        let s = want_str(file, "$vw: '$k'", f.value)?
+                        if k == "then" || k == "text" { flag_text = s } else { flag_arg = s }
+                    } else {
+                        let fl = flag_of(file, vw, f.value)?
+                        if fl.0 != "" { flag_arg = fl.0 }
+                        if fl.1 != "true" || k == "when" || k == "flag" || k == "if" || k == "add" { flag_value = fl.1 }
+                        if fl.2 != "" { flag_text = fl.2 }
+                    }
+                }
+                else if k == "flag_arg" { flag_arg = want_str(file, "$vw: 'flag_arg'", f.value)? }
+                else if k == "flag_value" { flag_value = want_str(file, "$vw: 'flag_value'", f.value)? }
+                else if k == "flag_text" { flag_text = want_str(file, "$vw: 'flag_text'", f.value)? }
+                else if k == "parts" { parts = parts_of(file, vw, f.value)? }
                 else if k == "arg" { arg = want_u64(file, "$vw: 'arg'", f.value)?; has_arg = true }
                 else if k == "param" { param = want_u64(file, "$vw: 'param'", f.value)?; has_param = true }
                 else if k == "take" { take = want_str(file, "$vw: 'take'", f.value)? }
@@ -260,8 +297,60 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
     if take != "" && take != "type" { fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the only take is 'type'" } }
     if take != "" && !has_arg && !has_param { fail BadRule { file: file.clone(), why: "$vw: 'take' needs 'arg' or 'param'" } }
     if (has_arg || has_param) && take == "" { fail BadRule { file: file.clone(), why: "$vw: 'arg' and 'param' need 'take'" } }
+    if flag_arg != "" && flag_text == "" { fail BadRule { file: file.clone(), why: "$vw: a flag needs a text to add" } }
     Var { name: name.clone(), enum_value: enum_value, fallback: fallback, path: path, parts: parts,
-        arg: arg, has_arg: has_arg, param: param, has_param: has_param, take: take, self_mode: self_mode }
+        arg: arg, has_arg: has_arg, param: param, has_param: has_param, take: take, self_mode: self_mode,
+        join: join, lower: lower, flag_arg: flag_arg, flag_value: flag_value, flag_text: flag_text }
+}
+
+/// A flag added to a var's value when an annotation argument holds a value: arg, value, text.
+fn flag_of(file: str, what: str, c: std.json.Cursor) -> (str, str, str) fails { BadRule, std.json.Bad, std.Malformed } {
+    let fw = "$what: a flag"
+    if c.kind()? == std.json.Kind.Array {
+        want_kind(file, fw, c, std.json.Kind.Array, "an array")?
+        let arg = ""
+        let value = "true"
+        let txt = ""
+        let n: u64 = 0
+        let it = c
+        loop {
+            match it.next_elem()? {
+                .None => break,
+                .Some(e) => {
+                    let s = scalar_str(file, fw, e)?
+                    if n == 0 { arg = s } else if n == 1 { txt = s } else if n == 2 { value = s; txt = "" }
+                    n += 1
+                }
+            }
+        }
+        return (arg, value, txt)
+    }
+    want_kind(file, fw, c, std.json.Kind.Object, "an object")?
+    let arg = ""
+    let value = "true"
+    let txt = ""
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = key_of(f.key_raw)?
+                if k == "arg" || k == "name" || k == "key" { arg = scalar_str(file, "$fw: '$k'", f.value)? }
+                else if k == "value" || k == "is" || k == "equals" || k == "true" { value = scalar_str(file, "$fw: '$k'", f.value)? }
+                else if k == "text" || k == "then" || k == "add" { txt = scalar_str(file, "$fw: '$k'", f.value)? }
+                else { fail BadRule { file: file.clone(), why: "$fw: unknown key '$k'" } }
+            }
+        }
+    }
+    (arg, value, txt)
+}
+
+fn scalar_str(file: str, what: str, c: std.json.Cursor) -> str fails { BadRule, std.json.Bad } {
+    let k = c.kind()?
+    if k == std.json.Kind.Str { return c.as_str()? }
+    if k == std.json.Kind.Bool { return if c.as_bool()? { "true" } else { "false" } }
+    if k == std.json.Kind.Number { let n = c.as_u64()?; return "$n" }
+    fail BadRule { file: file.clone(), why: "$what must be a string, a number or true or false" }
 }
 
 /// `repositories`: repository type short name to the index of its entity type argument.

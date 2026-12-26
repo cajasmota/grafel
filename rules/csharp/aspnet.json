@@ -12,5 +12,19 @@
   "vars": {"verb": {}, "path": {"join": "path", "parts": [{"args": ["value", "Template", "template"]}]}},
   "emit": [
     {"kind": "Route", "name": "{path}", "out": "ROUTES_TO"},
-    {"kind": "http_endpoint_definition", "name": "http:{verb}:{path}", "in": "IMPLEMENTS"}]}
+    {"kind": "http_endpoint_definition", "name": "http:{verb}:{path}", "in": "IMPLEMENTS"}]},
+ {"id": "wolverine-handler", "on": "method",
+  "class_ends": ["Handler", "Consumer"],
+  "method_name": ["Handle", "HandleAsync", "Consume", "ConsumeAsync"],
+  "vars": {"topic": {"param": 0, "take": "type"}},
+  "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "SUBSCRIBES_TO"}]},
+ {"id": "wolverine-publish", "on": "call", "type": "Wolverine.IMessageBus", "method": "PublishAsync",
+  "vars": {"topic": {"arg": 0, "take": "type"}},
+  "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "PUBLISHES_TO"}]},
+ {"id": "wolverine-publish", "on": "call", "type": "Wolverine.IMessageBus", "method": "SendAsync",
+  "vars": {"topic": {"arg": 0, "take": "type"}},
+  "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "PUBLISHES_TO"}]},
+ {"id": "wolverine-publish", "on": "call", "type": "Wolverine.IMessageBus", "method": "InvokeAsync",
+  "vars": {"topic": {"arg": 0, "take": "type"}},
+  "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "PUBLISHES_TO"}]}
 ]

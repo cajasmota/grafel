@@ -170,7 +170,7 @@ priv fn lean_creation(r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean
     if t.p != grafel.types.NONE { link_node(mut f, p.fun[from.to_u64()], p.typ[t.p.to_u64()], 5, 2, x.l) }
 }
 
-priv fn lean_call(mut r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let owner = fn_at(r, x.s)
     // A call in the initialiser of a package variable belongs to no function.
     if owner == grafel.types.NONE || x.b.to == x.b.from { return }
@@ -217,10 +217,34 @@ priv fn lean_call(mut r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean
         st.library += 1
         link_outside(mut f, from, 1, 4, x.l, tg.text)
     }
+    if tg.kind == 5 {
+        let tt = tg.text.clone()
+        let cut = tt.len()
+        let at = tt.len()
+        while at > 0 {
+            at -= 1
+            if tt.byte(at) == 46 { cut = at; break }
+        }
+        if cut > 4 && cut < tt.len() {
+            let libtype = tt[4..cut].clone()
+            let method = tt[cut + 1..tt.len()].clone()
+            let libs: Vec<str> = [libtype.clone(), "ext:$libtype"]
+            let bad: Option<u64> = .None
+            let applied = grafel.linkrules.apply_call(rules, method, libs, { idx =>
+                let j = idx + 2
+                if j >= parts.len() { return "" }
+                let sp = parts.at(j)
+                let t = try { infer(mut r, e[sp.from..sp.to], r.fi, x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
+                grafel.linkrules.type_name(t, { id => r.types[id.to_u64()].name.clone() })
+            }, from, x.l)?;
+            if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+            grafel.linkrules.write_applied(mut f, applied, p.file[r.fi.to_u64()])?
+        }
+    }
 }
 
 /// The links of one file, whose frame is in `r.frame`: what types embed, the outside imports, then what the rows say.
-priv fn lean_frame(mut r: R, p: LeanPlan, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let _ = frame_rows(r.frame.view_of(), b"VWDLNC", mut r.rows)?
     open_file(mut r)
     let fi = r.fi.to_u64()
@@ -251,22 +275,34 @@ priv fn lean_frame(mut r: R, p: LeanPlan, mut f: grafel.lean.Facts, mut st: Stat
     for i in 0..r.rows.len() {
         let x = r.rows[i]
         if x.k == 'N' { lean_creation(r, p, x, mut f) }
-        else if x.k == 'C' { lean_call(mut r, p, x, mut f, mut st)? }
+        else if x.k == 'C' { lean_call(mut r, p, rules, x, mut f, mut st)? }
     }
+}
+
+priv fn load_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let rules: Vec<grafel.rules.Rule> = []
+    if !std.sys.Fs.exists("rules/go")? { return rules }
+    for e in std.sys.Fs.list("rules/go")? {
+        if e.name != "library.json" && e.name.ends_with(".json") {
+            for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/go/${e.name}")?)? { rules.push(move r) }
+        }
+    }
+    rules
 }
 
 /// Reads `dir/syntax.facts` and `dir/src.path`, and writes `dir/lean.facts`: the body writes `lean.facts.tmp`, which is
 /// published once the file is closed (the same bytes keep the old one).
 pub fn lean_run(dir: str) -> Stats
     needs { std.sys.Fs }
-    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule }
 {
-    let s = lean_write(dir)?
+    let rules = load_rules()?
+    let s = lean_write(dir, rules)?
     let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
     s
 }
 
-priv fn lean_write(dir: str) -> Stats
+priv fn lean_write(dir: str, rules: [grafel.rules.Rule]) -> Stats
     needs { std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -285,7 +321,7 @@ priv fn lean_write(dir: str) -> Stats
     loop {
         if !read_frame(fd, mut at, mut r.frame)? { break }
         r.fi = fi
-        lean_frame(mut r, p, mut f, mut st)?
+        lean_frame(mut r, p, rules, mut f, mut st)?
         grafel.lean.Facts.flush(mut f, out, 262144)?
         fi += 1
     }

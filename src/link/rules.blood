@@ -1,0 +1,593 @@
+/// The one engine for the framework rule tables: it works on node numbers and gives nodes, links and facts.
+/// A language supplies its notes, constants, types of parameters and arguments, and where results go.
+namespace grafel.linkrules
+
+/// A link a rule makes, with node endpoints as numbers or PENDING + index in `ents`.
+@derive(Copy)
+pub struct ELink { from: u32, to: u32, kind: u8, bound: u8, line: u32 }
+/// A node a rule makes.
+pub struct ENode { kind: u8, shared: bool, name: str, rule: str, line: u32 }
+/// What the engine adds: nodes and links in the order they were made.
+pub struct Applied { links: Vec<ELink>, ents: Vec<ENode> }
+
+/// The node kind code of a rule's emitted entity.
+pub fn node_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
+    match k {
+        "Route" => 6,
+        "http_endpoint_definition" => 7,
+        "SCOPE.MessageTopic" => 8,
+        "SCOPE.Datastore" => 9,
+        "Schedule" => 12,
+        other => fail grafel.emit.BadEmit { why: "a rule made a node of kind '$other'" },
+    }
+}
+
+/// The link kind code of a rule's emitted link.
+pub fn link_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
+    match k {
+        "CALLS" => 1,
+        "IMPORTS" => 2,
+        "EXTENDS" => 3,
+        "IMPLEMENTS" => 4,
+        "CREATES" => 5,
+        "ROUTES_TO" => 6,
+        "SUBSCRIBES_TO" => 7,
+        "PUBLISHES_TO" => 8,
+        "MAPS_TO" => 9,
+        "MAY_CALL" => 10,
+        "RUNS" => 11,
+        "SENDS_TO" => 12,
+        "RECEIVES_FROM" => 13,
+        "READS" => 14,
+        "WRITES" => 15,
+        "MAY_READ" => 16,
+        "MAY_WRITE" => 17,
+        "TRIGGERS" => 18,
+        "PASSES_NAME" => 19,
+        "EXPORTS" => 20,
+        "CONTAINS" => 21,
+        other => fail grafel.emit.BadEmit { why: "a link of unknown kind '$other'" },
+    }
+}
+
+/// The simple name of a written type.
+pub fn simple_type_name(s: str) -> str {
+    let x = s.trim().clone()
+    if x.len() == 0 { return "" }
+    let end = x.len()
+    let done = false
+    while !done {
+        if end >= 2 && x.byte(end - 2) == 91 && x.byte(end - 1) == 93 {
+            end -= 2
+        } else if end >= 3 && x.byte(end - 3) == 46 && x.byte(end - 2) == 46 && x.byte(end - 1) == 46 {
+            end -= 3
+        } else {
+            done = true
+        }
+    }
+    let stop: u64 = end
+    for i in 0..end {
+        if x.byte(i) == 60 { stop = i; break }
+    }
+    if stop == 0 { return "" }
+    let last: u64 = 0
+    for i in 0..stop {
+        if x.byte(i) == 46 { last = i + 1 }
+    }
+    let seg = x[last..stop].trim().clone()
+    if seg.starts_with("?") { return "" }
+    seg
+}
+
+/// The simple name of a worked-out type; `project_name` gives a project type's name.
+pub fn type_name(t: grafel.types.Typ, project_name: (u32) -> str) -> str {
+    if t.dim > 0 { return "" }
+    if t.p != grafel.types.NONE { return simple_type_name(project_name(t.p)) }
+    if t.l != "" {
+        if t.l.starts_with("?") { return "" }
+        return simple_type_name(t.l)
+    }
+    ""
+}
+
+
+/// Writes the nodes and links of an applied rule straight into a lean facts stream.
+pub fn write_applied(mut f: grafel.lean.Facts, a: Applied, file_node: u32) fails { grafel.emit.BadEmit } {
+    let nodes: Vec<u32> = []
+    for i in 0..a.ents.len() {
+        let e = a.ents[i]
+        let own = grafel.lean.Facts.str(mut f, e.name)
+        let rid = grafel.lean.Facts.str(mut f, e.rule)
+        let owner = if e.shared { 4294967295 } else { file_node }
+        nodes.push(grafel.lean.Facts.node(mut f, e.kind, 0, owner, owner, own, rid, e.line, 0))
+    }
+    for i in 0..a.links.len() {
+        let l = a.links[i]
+        let from = l.from
+        let to = l.to
+        let rid = ""
+        if from >= 2147483648 {
+            let k = (from - 2147483648).to_u64()
+            from = nodes[k]
+            rid = a.ents[k].rule.clone()
+        } else if to >= 2147483648 {
+            let k = (to - 2147483648).to_u64()
+            to = nodes[k]
+            rid = a.ents[k].rule.clone()
+        }
+        let bound = grafel.lean.Facts.rule(mut f, rid)?
+        grafel.lean.Facts.link(mut f, from, l.kind, bound, to.to_u64() * 2, l.line)
+    }
+}
+
+pub fn find_note(notes: [grafel.emit.Note], name: str) -> Option<u64> {
+    for i in 0..notes.len() {
+        if notes[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+pub fn has_note(notes: [grafel.emit.Note], name: str) -> bool {
+    find_note(notes, name).is_some()
+}
+
+pub fn arg_of_note(note: grafel.emit.Note, key: str) -> Option<Vec<u8>> {
+    let out: Option<Vec<u8>> = .None
+    for i in 0..note.args.len() {
+        if note.args[i].0 == key { out = .Some(note.args[i].1.clone()) }
+    }
+    out
+}
+
+pub fn arg_in_notes(notes: [grafel.emit.Note], annotation: str, key: str) -> Option<Vec<u8>> {
+    let .Some(i) = find_note(notes, annotation) else { return .None }
+    arg_of_note(notes[i], key)
+}
+
+pub fn trigger_index(rule: grafel.rules.Rule, name: str) -> Option<u64> {
+    for i in 0..rule.triggers.len() {
+        if rule.triggers[i].annotation == name { return .Some(i) }
+    }
+    .None
+}
+
+fn fixed_value_of(rule: grafel.rules.Rule, ti: u64, name: str) -> Option<str> {
+    if ti >= rule.triggers.len() { return .None }
+    let fixed = rule.triggers[ti].fixed
+    for i in 0..fixed.len() {
+        if fixed[i].0 == name { return .Some(fixed[i].1.clone()) }
+    }
+    .None
+}
+
+fn in_list(xs: [str], x: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == x { return true }
+    }
+    false
+}
+
+fn ends_with(s: str, tail: str) -> bool {
+    if tail.len() > s.len() { return false }
+    let off = s.len() - tail.len()
+    for i in 0..tail.len() {
+        if s.byte(off + i) != tail.byte(i) { return false }
+    }
+    true
+}
+
+fn class_ends_ok(rule: grafel.rules.Rule, class_name: str) -> bool {
+    if rule.class_ends.len() == 0 { return true }
+    for i in 0..rule.class_ends.len() {
+        if ends_with(class_name, rule.class_ends[i]) { return true }
+    }
+    false
+}
+
+fn method_name_ok(rule: grafel.rules.Rule, method_name: str) -> bool {
+    if rule.method_name.len() == 0 { return true }
+    in_list(rule.method_name, method_name)
+}
+
+fn same_super(want: str, got: str) -> bool {
+    if want == got { return true }
+    if want.ends_with(".$got") { return true }
+    if got.ends_with(".$want") { return true }
+    false
+}
+
+fn supers_ok(rule: grafel.rules.Rule, class_names: [str]) -> bool {
+    if rule.implements.len() == 0 { return true }
+    for i in 0..rule.implements.len() {
+        for j in 0..class_names.len() {
+            if same_super(rule.implements[i], class_names[j]) { return true }
+        }
+    }
+    false
+}
+
+pub fn class_ok(rule: grafel.rules.Rule, class_notes: [grafel.emit.Note], class_names: [str], class_name: str) -> bool {
+    let ok = rule.class_any.len() == 0
+    for i in 0..rule.class_any.len() {
+        if has_note(class_notes, rule.class_any[i]) { ok = true }
+    }
+    for i in 0..rule.class_none.len() {
+        if has_note(class_notes, rule.class_none[i]) { ok = false }
+    }
+    ok && supers_ok(rule, class_names) && class_ends_ok(rule, class_name)
+}
+
+pub fn template(s: str, sets: [(str, str)]) -> str {
+    let name = s.clone()
+    for i in 0..sets.len() { name = name.replace("{${sets[i].0}}", sets[i].1) }
+    name
+}
+
+fn joined(vals: [str], got: [str], path: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in 0..vals.len() {
+        for y in 0..got.len() {
+            let piece = if path { segment(got[y]) } else { got[y].clone() }
+            out.push("${vals[x]}$piece")
+        }
+    }
+    out
+}
+
+fn segment(y: str) -> str {
+    let from: u64 = 0
+    let to = y.len()
+    while from < to && y.byte(from) == 47 { from += 1 }
+    while to > from && y.byte(to - 1) == 47 { to -= 1 }
+    if from == to { return "" }
+    let mid = y[from..to].clone()
+    "/$mid"
+}
+
+fn join_piece(vals: [str], got: [str], sep: str) -> Vec<str> {
+    let piece = std.text.join(got.to_vec(), sep)
+    let out: Vec<str> = []
+    for i in 0..vals.len() {
+        if vals[i] == "" { out.push(piece.clone()) } else { out.push("${vals[i]}$sep$piece") }
+    }
+    out
+}
+
+fn flag_is_true(note: grafel.emit.Note, v: grafel.rules.Var, const_of: ([u8], bool) -> Option<Vec<str>>) -> bool {
+    let .Some(e) = arg_of_note(note, v.flag_arg) else { return false }
+    match const_of(e, false) {
+        .Some(vals) => {
+            for i in 0..vals.len() {
+                if vals[i] == v.flag_value { return true }
+            }
+            false
+        }
+        .None => false,
+    }
+}
+
+fn resolve_var(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [grafel.emit.Note],
+    class_notes: [grafel.emit.Note], v: grafel.rules.Var,
+    const_of: ([u8], bool) -> Option<Vec<str>>, param_type: (u64) -> str) -> Option<Vec<str>> fails { grafel.wire.Corrupt }
+{
+    let vals: Vec<str> = []
+    match fixed_value_of(rule, ti, v.name) {
+        .Some(x) => vals.push(x),
+        .None => {
+            vals.push("")
+            let refused = false
+            for p in 0..v.parts.len() {
+                let ann = v.parts[p].annotation.clone()
+                let on_class = v.parts[p].on_class
+                let got: Vec<str> = [""]
+                for k in 0..v.parts[p].args.len() {
+                    let key = v.parts[p].args[k].clone()
+                    let expr: Option<Vec<u8>> = if ann == "" { arg_of_note(note, key) }
+                        else if on_class { arg_in_notes(class_notes, ann, key) }
+                        else { arg_in_notes(mine, ann, key) }
+                    let .Some(e) = expr else { continue }
+                    let .Some(c) = const_of(e, v.enum_value) else { refused = true; break }
+                    if c.len() > 0 { got = c.clone() }
+                }
+                if refused { break }
+                if v.join != "" { vals = join_piece(vals, got, v.join.clone()) }
+                else { vals = joined(vals, got, v.path) }
+            }
+            if refused { return .None }
+            let pname = if v.take != "" && v.has_param && v.take == "type" { param_type(v.param) } else { "" }
+            let add_flag = v.flag_arg != "" && flag_is_true(note, v, const_of)
+            for i in 0..vals.len() {
+                if vals[i] == "" {
+                    if pname != "" {
+                        vals[i] = pname.clone()
+                    } else if v.fallback != "" {
+                        vals[i] = v.fallback.clone()
+                    } else if v.path {
+                        vals[i] = "/"
+                    }
+                }
+                if v.lower { vals[i] = grafel.syntax.ascii_lower(vals[i].clone()) }
+                if add_flag {
+                    if v.join != "" { vals[i] = "${vals[i]}${v.join}${v.flag_text}" }
+                    else { vals[i] = "${vals[i]}${v.flag_text}" }
+                }
+            }
+        }
+    }
+    .Some(vals)
+}
+
+fn emit_rule_link(emit: grafel.rules.Emit, rule_id: str, name: str, self_node: u32, line: u32, mut out: Applied) fails { grafel.emit.BadEmit } {
+    let ek = node_kind(emit.kind)?
+    let lk = link_kind(emit.link)?
+    let pending = 2147483648 + out.ents.len().to_u32()
+    out.ents.push(ENode { kind: ek, shared: emit.shared, name: name.clone(), rule: rule_id.clone(), line })
+    if emit.kind == "Schedule" {
+        out.links.push(ELink { from: pending, to: self_node, kind: lk, bound: 16, line })
+    } else if emit.handler_first {
+        out.links.push(ELink { from: self_node, to: pending, kind: lk, bound: 16, line })
+    } else {
+        out.links.push(ELink { from: pending, to: self_node, kind: lk, bound: 16, line })
+    }
+}
+
+/// Applies annotation rules to one note. Facts are made by `facts_for`.
+pub fn apply_annotation(rules: [grafel.rules.Rule], note: grafel.emit.Note, mine: [grafel.emit.Note],
+    class_notes: [grafel.emit.Note], kind: str, me: u32, class_names: [str], class_name: str,
+    const_of: ([u8], bool) -> Option<Vec<str>>, param_type: (u64) -> str)
+    -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let out = Applied { links: [], ents: [] }
+    if me == grafel.types.NONE { return out }
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        if rule.on != kind { continue }
+        let .Some(ti) = trigger_index(rule, note.name) else { continue }
+        if !class_ok(rule, class_notes, class_names, class_name) { continue }
+        let sets: Vec<Vec<(str, str)>> = [[]]
+        let refused = false
+        for vi in 0..rule.vars.len() {
+            let v = rule.vars[vi]
+            let .Some(vals) = resolve_var(rule, ti, note, mine, class_notes, v, const_of, param_type)? else {
+                refused = true
+                break
+            }
+            let next: Vec<Vec<(str, str)>> = []
+            for si in 0..sets.len() {
+                for xi in 0..vals.len() {
+                    let n = sets[si].clone()
+                    n.push((v.name.clone(), vals[xi].clone()))
+                    next.push(n)
+                }
+            }
+            sets = next
+        }
+        if refused { continue }
+        for si in 0..sets.len() {
+            let blank = false
+            for k in 0..sets[si].len() { blank = blank || sets[si][k].1 == "" }
+            if blank { continue }
+            for ei in 0..rule.emit.len() {
+                let emit = rule.emit[ei]
+                if emit.fact != "" { continue }
+                let name = template(emit.name, sets[si])
+                if name == "" { continue }
+                emit_rule_link(emit, rule.id, name, me, note.line, mut out)?
+            }
+        }
+    }
+    out
+}
+
+/// Applies annotation-less method rules (class name endings, method names, supertypes).
+pub fn apply_method(rules: [grafel.rules.Rule], method_name: str, class_name: str,
+    class_notes: [grafel.emit.Note], class_names: [str], param_type: (u64) -> str, me: u32, line: u32,
+    const_of: ([u8], bool) -> Option<Vec<str>>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let out = Applied { links: [], ents: [] }
+    if me == grafel.types.NONE { return out }
+    let no_args: Vec<(str, Vec<u8>)> = []
+    let note = grafel.emit.Note { name: "", args: no_args, s: 0, e: 0, line }
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        if rule.on != "method" || rule.triggers.len() > 0 { continue }
+        if !method_name_ok(rule, method_name) { continue }
+        if !class_ok(rule, class_notes, class_names, class_name) { continue }
+        let sets: Vec<Vec<(str, str)>> = [[]]
+        let refused = false
+        for vi in 0..rule.vars.len() {
+            let v = rule.vars[vi]
+            let .Some(vals) = resolve_var(rule, 0, note, class_notes, class_notes, v, const_of, param_type)? else {
+                refused = true
+                break
+            }
+            let next: Vec<Vec<(str, str)>> = []
+            for si in 0..sets.len() {
+                for xi in 0..vals.len() {
+                    let n = sets[si].clone()
+                    n.push((v.name.clone(), vals[xi].clone()))
+                    next.push(n)
+                }
+            }
+            sets = next
+        }
+        if refused { continue }
+        for si in 0..sets.len() {
+            let blank = false
+            for k in 0..sets[si].len() { blank = blank || sets[si][k].1 == "" }
+            if blank { continue }
+            for ei in 0..rule.emit.len() {
+                let emit = rule.emit[ei]
+                if emit.fact != "" { continue }
+                let name = template(emit.name, sets[si])
+                if name == "" { continue }
+                emit_rule_link(emit, rule.id, name, me, line, mut out)?
+            }
+        }
+    }
+    out
+}
+
+/// Applies a call rule to a resolved call whose receiver is one of `libs`.
+pub fn apply_call(rules: [grafel.rules.Rule], method: str, libs: [str], arg_type: (u64) -> str,
+    from: u32, line: u32) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let out = Applied { links: [], ents: [] }
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        if rule.on != "call" { continue }
+        if rule.call_method != method { continue }
+        let lib_ok = false
+        for i in 0..libs.len() {
+            if libs[i] == rule.call_type { lib_ok = true }
+        }
+        if !lib_ok { continue }
+        let sets: Vec<Vec<(str, str)>> = [[]]
+        let refused = false
+        for vi in 0..rule.vars.len() {
+            let v = rule.vars[vi]
+            let vals: Vec<str> = []
+            let mut_ok = false
+            if v.take == "type" && v.has_arg {
+                let name = arg_type(v.arg)
+                if name != "" {
+                    vals.push(name)
+                    mut_ok = true
+                } else if v.fallback != "" {
+                    vals.push(v.fallback.clone())
+                    mut_ok = true
+                }
+            } else if v.fallback != "" {
+                vals.push(v.fallback.clone())
+                mut_ok = true
+            }
+            if !mut_ok {
+                refused = true
+                break
+            }
+            for i in 0..vals.len() {
+                if v.lower { vals[i] = grafel.syntax.ascii_lower(vals[i].clone()) }
+            }
+            let next: Vec<Vec<(str, str)>> = []
+            for si in 0..sets.len() {
+                for xi in 0..vals.len() {
+                    let n = sets[si].clone()
+                    n.push((v.name.clone(), vals[xi].clone()))
+                    next.push(n)
+                }
+            }
+            sets = next
+        }
+        if refused { continue }
+        for si in 0..sets.len() {
+            let blank = false
+            for k in 0..sets[si].len() { blank = blank || sets[si][k].1 == "" }
+            if blank { continue }
+            for ei in 0..rule.emit.len() {
+                let emit = rule.emit[ei]
+                if emit.fact != "" { continue }
+                let ename = template(emit.name, sets[si])
+                if ename == "" { continue }
+                emit_rule_link(emit, rule.id, ename, from, line, mut out)?
+            }
+        }
+    }
+    out
+}
+
+fn one_fact(mut out: Vec<(str, str)>, key: str, value: str) {
+    for i in 0..out.len() {
+        if out[i].0 != key { continue }
+        if out[i].1 != value { out[i].1 = "${out[i].1}, $value" }
+        return
+    }
+    out.push((key.clone(), value.clone()))
+}
+
+fn emit_facts_of_rule(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, decl_notes: [grafel.emit.Note],
+    class_notes: [grafel.emit.Note], mut out: Vec<(str, str)>,
+    const_of: ([u8], bool) -> Option<Vec<str>>, param_type: (u64) -> str) fails { grafel.wire.Corrupt }
+{
+    let sets: Vec<Vec<(str, str)>> = [[]]
+    let refused = false
+    for vi in 0..rule.vars.len() {
+        let v = rule.vars[vi]
+        let .Some(vals) = resolve_var(rule, ti, note, decl_notes, class_notes, v, const_of, param_type)? else {
+            refused = true
+            break
+        }
+        let next: Vec<Vec<(str, str)>> = []
+        for si in 0..sets.len() {
+            for xi in 0..vals.len() {
+                let n = sets[si].clone()
+                n.push((v.name.clone(), vals[xi].clone()))
+                next.push(n)
+            }
+        }
+        sets = next
+    }
+    if refused { return }
+    for si in 0..sets.len() {
+        let blank = false
+        for k in 0..sets[si].len() { blank = blank || sets[si][k].1 == "" }
+        if blank { continue }
+        for ei in 0..rule.emit.len() {
+            let emit = rule.emit[ei]
+            if emit.fact == "" { continue }
+            let key = template(emit.fact, sets[si])
+            let value = template(emit.value, sets[si])
+            if key != "" { one_fact(mut out, key, value) }
+        }
+    }
+}
+
+/// The facts the rules give a declaration (class or method) from its notes and its class's notes.
+pub fn facts_for(rules: [grafel.rules.Rule], kind: str, decl_notes: [grafel.emit.Note],
+    class_notes: [grafel.emit.Note], class_names: [str], decl_name: str, class_name: str,
+    const_of: ([u8], bool) -> Option<Vec<str>>, param_type: (u64) -> str) -> Vec<(str, str)> fails { grafel.wire.Corrupt }
+{
+    let out: Vec<(str, str)> = []
+    for ni in 0..decl_notes.len() {
+        let note = decl_notes[ni]
+        for ri in 0..rules.len() {
+            let rule = rules[ri]
+            if rule.on != kind { continue }
+            let .Some(ti) = trigger_index(rule, note.name) else { continue }
+            if !class_ok(rule, class_notes, class_names, class_name) { continue }
+            emit_facts_of_rule(rule, ti, note, decl_notes, class_notes, mut out, const_of, param_type)?
+        }
+    }
+    // Rules that name a method of a class with an interface, without an annotation.
+    if kind == "method" {
+        for ri in 0..rules.len() {
+            let rule = rules[ri]
+            if rule.on != kind || rule.triggers.len() > 0 { continue }
+            if rule.implements.len() == 0 && rule.class_ends.len() == 0 && rule.method_name.len() == 0 { continue }
+            if !method_name_ok(rule, decl_name) { continue }
+            if !class_ok(rule, class_notes, class_names, class_name) { continue }
+            let no_args: Vec<(str, Vec<u8>)> = []
+            let fake = grafel.emit.Note { name: "", args: no_args, s: 0, e: 0, line: 0 }
+            emit_facts_of_rule(rule, 0, fake, decl_notes, class_notes, mut out, const_of, param_type)?
+        }
+        // Facts of a class rule that hold for its methods that have none of their own.
+        for ri in 0..rules.len() {
+            let rule = rules[ri]
+            if rule.on != "class" || rule.inherit != "methods" { continue }
+            if !class_ok(rule, class_notes, class_names, class_name) { continue }
+            for ni in 0..class_notes.len() {
+                let cnote = class_notes[ni]
+                let .Some(ti) = trigger_index(rule, cnote.name) else { continue }
+                let extra: Vec<(str, str)> = []
+                emit_facts_of_rule(rule, ti, cnote, class_notes, class_notes, mut extra, const_of, param_type)?
+                for i in 0..extra.len() {
+                    let has = false
+                    for k in 0..out.len() {
+                        if out[k].0 == extra[i].0 { has = true }
+                    }
+                    if !has { one_fact(mut out, extra[i].0.clone(), extra[i].1.clone()) }
+                }
+            }
+        }
+    }
+    out
+}

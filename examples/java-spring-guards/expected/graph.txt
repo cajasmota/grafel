@@ -22,6 +22,10 @@ OrderService.java -IMPORTS-> outside ext:org.springframework.security.access.pre
 OrderService.java -IMPORTS-> outside ext:org.springframework.stereotype.Service  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.transaction.annotation.Propagation  :1
 OrderService.java -IMPORTS-> outside ext:org.springframework.transaction.annotation.Transactional  :1
+Runner -IMPLEMENTS-> outside ext:org.springframework.boot.ApplicationRunner  :6
+Runner -IMPLEMENTS-> outside ext:org.springframework.boot.CommandLineRunner  :6
+Runner.java -IMPORTS-> outside ext:org.springframework.boot.ApplicationRunner  :1
+Runner.java -IMPORTS-> outside ext:org.springframework.boot.CommandLineRunner  :1
 endpoint http:GET:/orders  com/example/guards/OrderController.java:21  [spring-mvc-endpoint]
 endpoint http:GET:/orders/{id}  com/example/guards/OrderController.java:15  [spring-mvc-endpoint]
 fact GlobalErrors.missing called by = Spring, for errors of type OrderMissing
@@ -31,16 +35,21 @@ fact Lifecycle.open called by = Spring, at the start
 fact Lifecycle.orderService called by = Spring, at the start
 fact OrderController.one guard = hasRole('ADMIN')
 fact OrderService guard = isAuthenticated()
-fact OrderService.all transaction = REQUIRED
+fact OrderService.all guard = isAuthenticated()
+fact OrderService.all transaction = required, read only
 fact OrderService.archive guard = ADMIN, CLERK
+fact OrderService.find guard = isAuthenticated()
+fact OrderService.notify guard = isAuthenticated()
 fact OrderService.notify runs = beside
 fact OrderService.save guard = hasRole('CLERK')
-fact OrderService.save transaction = REQUIRES_NEW
+fact OrderService.save transaction = requires_new
+fact Runner.run called by = Spring, at the start
 field OrderController.orders: OrderService  :7
 file GlobalErrors.java  -:0  [com.example.guards]
 file Lifecycle.java  -:0  [com.example.guards]
 file OrderController.java  -:0  [com.example.guards]
 file OrderService.java  -:0  [com.example.guards]
+file Runner.java  -:0  [com.example.guards]
 function GlobalErrors.missing  com/example/guards/GlobalErrors.java:8  [OrderMissing]
 function Lifecycle.close  com/example/guards/Lifecycle.java:24
 function Lifecycle.namedOrderService  com/example/guards/Lifecycle.java:15
@@ -54,6 +63,7 @@ function OrderService.archive  com/example/guards/OrderService.java:31
 function OrderService.find  com/example/guards/OrderService.java:13  [String]
 function OrderService.notify  com/example/guards/OrderService.java:27  [String]
 function OrderService.save  com/example/guards/OrderService.java:22  [String]
+function Runner.run  com/example/guards/Runner.java:7  [String...]
 route /orders  com/example/guards/OrderController.java:21  [spring-mvc-endpoint]
 route /orders/{id}  com/example/guards/OrderController.java:15  [spring-mvc-endpoint]
 type GlobalErrors  com/example/guards/GlobalErrors.java:6
@@ -61,3 +71,4 @@ type Lifecycle  com/example/guards/Lifecycle.java:8
 type OrderController  com/example/guards/OrderController.java:7
 type OrderMissing  com/example/guards/GlobalErrors.java:14
 type OrderService  com/example/guards/OrderService.java:10
+type Runner  com/example/guards/Runner.java:6

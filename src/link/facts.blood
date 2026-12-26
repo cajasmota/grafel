@@ -42,7 +42,7 @@ priv fn number_of(mut f: Facts, id: u32) -> u32 {
 }
 
 /// The string number of a text.
-fn Facts.str(mut f: Facts, s: str) -> u32 {
+pub fn Facts.str(mut f: Facts, s: str) -> u32 {
     let id = grafel.resolve.jlean.put_str(mut f.texts, s)
     number_of(mut f, id)
 }
@@ -59,7 +59,7 @@ priv fn put_num(mut f: Facts, v: u32) { grafel.wire.put_uvarint(mut f.buf, v.to_
 priv fn put_opt(mut f: Facts, v: u32) { grafel.wire.put_uvarint(mut f.buf, if v == NONE_NODE { 0 } else { v.to_u64() + 1 }) }
 
 /// A node record of a part.
-fn Facts.node(mut f: Facts, kind: u8, form: u8, owner: u32, file: u32, name: u32, extra: u32, line: u32, length: u32) -> u32 {
+pub fn Facts.node(mut f: Facts, kind: u8, form: u8, owner: u32, file: u32, name: u32, extra: u32, line: u32, length: u32) -> u32 {
     f.buf.push_byte('N')
     f.buf.push_byte(kind)
     f.buf.push_byte(form)
@@ -74,7 +74,7 @@ fn Facts.node(mut f: Facts, kind: u8, form: u8, owner: u32, file: u32, name: u32
     n
 }
 
-fn Facts.field(mut f: Facts, owner: u32, name: u32, typ: u32, line: u32) {
+pub fn Facts.field(mut f: Facts, owner: u32, name: u32, typ: u32, line: u32) {
     f.buf.push_byte('F')
     put_num(mut f, owner)
     put_num(mut f, name)
@@ -83,7 +83,7 @@ fn Facts.field(mut f: Facts, owner: u32, name: u32, typ: u32, line: u32) {
 }
 
 /// A link record of a part: `target` is `2 * node`, or `2 * string + 1` for something outside the project.
-fn Facts.link(mut f: Facts, from: u32, kind: u8, bound: u8, target: u64, line: u32) {
+pub fn Facts.link(mut f: Facts, from: u32, kind: u8, bound: u8, target: u64, line: u32) {
     f.buf.push_byte('L')
     put_num(mut f, from)
     f.buf.push_byte(kind)
@@ -93,7 +93,7 @@ fn Facts.link(mut f: Facts, from: u32, kind: u8, bound: u8, target: u64, line: u
 }
 
 /// A fact beside the node (subject 0) or the link (1) just written.
-fn Facts.fact(mut f: Facts, subject: u8, key: [u8], value: [u8]) {
+pub fn Facts.fact(mut f: Facts, subject: u8, key: [u8], value: [u8]) {
     let k = Facts.raw(mut f, key)
     let v = Facts.raw(mut f, value)
     f.buf.push_byte('P')
@@ -103,7 +103,7 @@ fn Facts.fact(mut f: Facts, subject: u8, key: [u8], value: [u8]) {
 }
 
 /// The bound code of a rule, which gets its number the first time it is met.
-fn Facts.rule(mut f: Facts, id: str) -> u8 fails { grafel.emit.BadEmit } {
+pub fn Facts.rule(mut f: Facts, id: str) -> u8 fails { grafel.emit.BadEmit } {
     let s = Facts.str(mut f, id)
     for i in 0..f.rules.len() {
         if f.rules[i] == s { return (16 + i).to_u8() }

@@ -438,7 +438,10 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
         let raw: Vec<u8> = if is_long { txt.view_of()[0..txt.len() - 1].to_vec() } else { txt.clone() }
         return grafel.wire.op(107, [ty, raw])
     }
-    if k == ids.kw_true || k == ids.kw_false { return grafel.wire.op(107, [b"boolean"]) }
+    if k == ids.kw_true || k == ids.kw_false {
+        let lit: Vec<u8> = if k == ids.kw_true { b"true".to_vec() } else { b"false".to_vec() }
+        return grafel.wire.op(107, [b"boolean".to_vec(), lit])
+    }
     if k == ids.class_literal {
         let txt = trim_ws(t.text(n, src))
         let core: Vec<u8> = if txt.len() > 6 && bytes_eq(txt[txt.len() - 6..txt.len()], b".class") { txt.view_of()[0..txt.len() - 6].to_vec() } else { txt.clone() }
