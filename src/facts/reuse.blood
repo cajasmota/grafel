@@ -1,0 +1,127 @@
+namespace grafel.facts
+
+// Previous facts: the index of the last run, and the frames this run may copy from it.
+
+/// The layout of syntax.index. Change it when the layout or the facts it describes change.
+priv const INDEX_FORMAT: u64 = 3
+
+/// What the previous run knows about one file. Its text (syntax.text) is the place and hash the trailer of that file says.
+@derive(Copy)
+priv struct Old {
+    content: [u8; 32]
+    at: u64
+    len: u64
+    has_error: bool
+    frame: [u8; 32]
+    /// The key of the grammar pack the frame was read with.
+    key: [u8; 32]
+    tat: u64
+    tlen: u64
+    tframe: [u8; 32]
+}
+
+/// The previous index of any flavour: with calls trees or without, with the full syntax or without.
+priv fn previous_any(index: str, facts: str, text: str, grammar: [u8; 32]) -> Map<str, Old> needs { std.sys.Fs } {
+    for key in [grammar, with_calls(grammar), with_full(grammar), with_full(with_calls(grammar))] {
+        let old = previous(index, facts, key, text)
+        if old.len() > 0 { return old }
+    }
+    []
+}
+
+/// The previous index, or nothing when there is none or it cannot be trusted.
+priv fn previous(index: str, facts: str, grammar: [u8; 32], text: str) -> Map<str, Old> needs { std.sys.Fs } {
+    try {
+        let b = std.sys.Fs.read(index)?
+        let size = file_size(facts)?
+        read_index(b, grammar, size, text_places(text))?
+    } catch {
+        std.sys.IoError { .. } => [],
+        grafel.wire.Corrupt { .. } => [],
+    }
+}
+
+priv fn file_size(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.size(fd)?
+}
+
+priv fn get_hash(b: [u8], mut at: u64) -> [u8; 32] fails { grafel.wire.Corrupt } {
+    if b.len() - at < 32 { fail grafel.wire.Corrupt { at } }
+    let out: [u8; 32] = [0; 32]
+    for i in 0..32 { out[i] = b[at + i] }
+    at += 32
+    out
+}
+
+/// Empty when the index was made by another format, extractor or grammar, or for other facts.
+priv fn read_index(all: [u8], grammar: [u8; 32], facts_len: u64, texts: Map<str, TextAt>) -> Map<str, Old> fails { grafel.wire.Corrupt } {
+    if all.len() < 36 || !all.starts_with(b"GPIX") { fail grafel.wire.Corrupt { at: 0 } }
+    let end = all.len() - 32
+    let b = all[0..end]
+    let at = end
+    let stored = get_hash(all, mut at)?
+    if std.crypto.sha256(b) != stored { fail grafel.wire.Corrupt { at: end } }
+    at = 4
+    let out: Map<str, Old> = []
+    if grafel.wire.get_uvarint(b, mut at)? != INDEX_FORMAT { return out }
+    if grafel.wire.get_uvarint(b, mut at)? != grafel.syntax.EXTRACTOR.to_u64() { return out }
+    if get_hash(b, mut at)? != grammar { return out }
+    if grafel.wire.get_uvarint(b, mut at)? != facts_len { return out }
+    while at < b.len() {
+        let name = grafel.wire.get_str(b, mut at)?
+        let path = try { std.text.from_utf8_slice(b[name.from..name.to])? } catch { std.Malformed { .. } => fail grafel.wire.Corrupt { at: name.from } }
+        let content = get_hash(b, mut at)?
+        let start = grafel.wire.get_uvarint(b, mut at)?
+        let len = grafel.wire.get_uvarint(b, mut at)?
+        if start > facts_len || len > facts_len - start || at >= b.len() { fail grafel.wire.Corrupt { at } }
+        let has_error = b[at] != 0
+        at += 1
+        let frame = get_hash(b, mut at)?
+        let key = get_hash(b, mut at)?
+        // A file whose text is not in syntax.text, or is another text, is not reused: it is parsed again.
+        let file = "$path"
+        if texts.get_view(file) is .Some(t) {
+            if t.content == content {
+                out.insert(file, Old { content, at: start, len, has_error, frame, key, tat: t.at, tlen: t.len, tframe: t.frame })
+            }
+        }
+    }
+    out
+}
+
+/// The old frame of a file whose content is unchanged, checked against its hash. Read from the old facts held whole (`buf`) when there is one: one read per run, not one open per frame.
+/// Otherwise it is read from the file.
+priv fn frame_of(shared: Shared, old: Old) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    if shared.old_bytes.len() > 0 { copied_in(shared.old_bytes.view_of(), old) } else { copied(shared.old_facts, old) }
+}
+
+priv fn copied_in(buf: [u8], old: Old) -> Option<Vec<u8>> {
+    if old.at + old.len > buf.len() { return .None }
+    let frame = buf[old.at..old.at + old.len].to_vec()
+    if std.crypto.sha256(frame.view_of()) == old.frame { .Some(frame) } else { .None }
+}
+
+priv fn copied(facts: str, old: Old) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try {
+        let into = std.bytes.Bytes.with_capacity(old.len)
+        read_range(facts, old.at, old.len, mut into)?
+        if std.crypto.sha256(into.view_of()) == old.frame { .Some(into.into_vec()) } else { .None }
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+priv fn read_range(path: str, at: u64, len: u64, mut into: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let _ = std.sys.Fs.read_at(fd, at, len, mut into)?
+}
+
+/// Whether the file at `path` still has the stamp `want`. False when there is none, or it is not there.
+priv fn holds_stamp(path: str, want: Option<Stamp>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(w) = want else { return false }
+    match stamp_at(path)? {
+        .None => false,
+        .Some(now) => same(now, w),
+    }
+}

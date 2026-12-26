@@ -1,0 +1,135 @@
+namespace grafel.facts
+
+// The grammar packs a run uses, and the keys that name them.
+
+/// The folder of each grammar this run reads, in the order of `grafel.syntax.GRAMMARS` for TypeScript; for the other
+/// languages the one pack of the language, first. An empty folder is a grammar no listed file needs.
+priv fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<str> needs { std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad } {
+    let out: Vec<str> = ["", "", ""]
+    if l != .TypeScript {
+        out[0] = grafel.syntax.find_pack(grammars, l)?
+        return out
+    }
+    // The TypeScript pack is always needed, as before; the others when a file of their ending is listed.
+    out[0] = grafel.syntax.find_grammar_pack(grammars, "typescript")?
+    for f in files {
+        let g = grafel.syntax.grammar_index(f)
+        if g != bloody.treesitter.NONE && out[g.to_u64()] == "" { out[g.to_u64()] = grafel.syntax.find_grammar_pack(grammars, grafel.syntax.GRAMMARS[g.to_u64()])? }
+    }
+    out
+}
+
+/// The library of a pack. A missing one counts as empty here: opening the pack names it.
+priv fn library(pack: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.read("$pack/grammar${std.os.DLL_SUFFIX}")? } catch {
+        std.sys.IoError { path, kind } => {
+            if !(kind is .NotFound) { fail std.sys.IoError { path: path.clone(), kind } }
+            []
+        }
+    }
+}
+
+/// The sha256 of a pack's library, kept beside it in `grammar.digest` (a stamp line, then the 32 bytes). Hashing the libraries of three languages was most of a run's fixed cost.
+/// The stamp is compared, not the bytes: a library that changed has another stamp and is hashed again.
+priv fn library_digest(pack: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "$pack/grammar${std.os.DLL_SUFFIX}"
+    let cache = "$pack/grammar.digest"
+    let st = match stamp_at(path.clone())? {
+        .Some(s) => s,
+        .None => return std.crypto.sha256([]),
+    }
+    let want = "${st.len} ${st.mtime} ${st.changed} ${st.inode} ${st.dev}\n"
+    let wb = std.bytes.of_str(want.clone())
+    let have = try { std.sys.Fs.read(cache.clone())? } catch { std.sys.IoError { .. } => std.bytes.Bytes.new().into_vec() }
+    if have.len() == wb.len() + 32 && have.view_of()[0..wb.len()] == wb.view_of() {
+        let kept: [u8; 32] = [0; 32]
+        for i in 0..32 { kept[i] = have[wb.len() + i] }
+        return kept
+    }
+    let digest = digest_of(path)?
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(wb.view_of())
+    all.push_bytes(digest)
+    let _ = try { write_new(cache, all.view_of())?; true } catch { std.sys.IoError { .. } => false }
+    digest
+}
+
+/// The part of a file's key that the language decides: its name and, for Blood, the name in package.blood.
+/// The index is for one such key; `grammar_key` adds the pack of each file.
+priv fn lang_key(l: grafel.syntax.Lang, pkg: [u8]) -> [u8; 32] {
+    let all = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut all, std.bytes.of_str(grafel.syntax.lang_name(l)))
+    grafel.wire.put_uvarint(mut all, TEXT_FORMAT)
+    if pkg.len() > 0 { grafel.wire.put_str(mut all, pkg) }
+    std.crypto.sha256(all.view_of())
+}
+
+/// Identifies what a file's facts depend on besides its content: the grammar pack (manifest, query, hash of
+/// its library) and, for Blood, the name in package.blood.
+priv fn grammar_key(pack: str, l: grafel.syntax.Lang, pkg: [u8]) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut all, std.bytes.of_str(grafel.syntax.lang_name(l)))
+    for name in ["grammar.json", "query.scm"] {
+        let part = std.sys.Fs.read("$pack/$name")?
+        grafel.wire.put_str(mut all, part)
+    }
+    let code = library_digest(pack)?
+    grafel.wire.put_str(mut all, code)
+    if pkg.len() > 0 { grafel.wire.put_str(mut all, pkg) }
+    std.crypto.sha256(all.view_of())
+}
+
+/// The key of frames that have a calls tree.
+priv fn with_calls(grammar: [u8; 32]) -> [u8; 32] {
+    let both = std.bytes.Bytes.new()
+    both.push_bytes(grammar)
+    both.push_str("calls")
+    std.crypto.sha256(both.view_of())
+}
+
+/// The key of frames whose calls tree holds the full syntax.
+priv fn with_full(grammar: [u8; 32]) -> [u8; 32] {
+    let both = std.bytes.Bytes.new()
+    both.push_bytes(grammar)
+    both.push_str("syntax")
+    std.crypto.sha256(both.view_of())
+}
+
+/// The package name of a Blood plan (empty for the other languages).
+priv fn package_of(p: Plan) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let pkg: Vec<u8> = []
+    if p.lang == .Blood { pkg = grafel.extract.blood.package_name(p.root)? }
+    pkg
+}
+
+/// The key of a plan's run: its pack and, for TypeScript, the other grammars beside it (tsx, javascript). A pack that is added or changed makes the run different.
+/// A pack that cannot be loaded is left out here and reported by the facts stage when a file needs it.
+priv fn grammar_of(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
+    let pkg = package_of(p)?
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(grammar_key(p.pack, p.lang, pkg)?)
+    if p.lang == .TypeScript {
+        let root = grammar_root_of(p.pack)?
+        for name in ["tsx", "javascript"] {
+            if optional_pack(root, name)? is .Some(folder) { all.push_bytes(grammar_key(folder, p.lang, pkg)?) }
+        }
+    }
+    std.crypto.sha256(all.view_of())
+}
+
+/// The folder of an installed pack, or None when it is not installed (that is not a failure: the run lacks the pack).
+/// A pack that cannot be loaded is a failure.
+priv fn optional_pack(root: str, name: str) -> Option<str> needs { std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.CannotLoad } {
+    try { .Some(grafel.syntax.find_grammar_pack(root, name)?) } catch {
+        bloody.treesitter.NotInstalled { .. } => .None,
+        _ => ?,
+    }
+}
+
+/// The folder that holds the packs of a pack folder `<root>/<language>/<version>`.
+priv fn grammar_root_of(pack: str) -> str fails { std.NotFound } {
+    std.path.parent(std.path.parent(pack)?)?
+}

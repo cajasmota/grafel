@@ -1,0 +1,198 @@
+namespace grafel.facts
+
+// Stamps and digests of files, and the locks and atomic writes that guard them.
+
+/// Writes `b` to the file at `path`, emptied first. Not flushed.
+pub fn write_new(path: str, b: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, b)?
+}
+
+/// Writes `b` to `path` the way every output of `grafel index --lean` is written: to `path.tmp`, then published (below).
+pub fn write_publish(path: str, b: [u8]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let tmp = "$path.tmp"
+    write_new(tmp, b)?
+    let _ = publish(tmp, path)?
+}
+
+/// Puts a finished file at `path`, unless it already has the same bytes: then `tmp` is removed and `path` keeps its old stamp, so records that name it still hold.
+/// Otherwise `tmp` is renamed over `path`. True when `path` was replaced. A failure is an error, never a quiet skip (docs/formats.md, "Same bytes").
+pub fn publish(tmp: str, path: str) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    if same_bytes(tmp, path)? {
+        std.sys.Fs.remove(tmp)?
+        return false
+    }
+    grafel.places.replace(tmp, path)?
+    true
+}
+
+/// True when the two files have the same bytes. Sizes first; then both are read in pieces of one megabyte, so that
+/// neither is held whole. A file that is not there is not the same.
+pub fn same_bytes(a: str, b: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(x) = stamp_at(a)? else { return false }
+    let .Some(y) = stamp_at(b)? else { return false }
+    if x.len != y.len { return false }
+    let fa = std.sys.Fs.open(a, .Read)?
+    defer std.sys.Fs.close_quiet(move fa)
+    let fb = std.sys.Fs.open(b, .Read)?
+    defer std.sys.Fs.close_quiet(move fb)
+    let ba = std.bytes.Bytes.new()
+    let bb = std.bytes.Bytes.new()
+    let at: u64 = 0
+    loop {
+        ba.clear()
+        bb.clear()
+        let n = std.sys.Fs.read_at(fa, at, 1048576, mut ba)?
+        let m = std.sys.Fs.read_at(fb, at, 1048576, mut bb)?
+        if n != m { return false }
+        if n == 0 { return true }
+        if ba.view_of() != bb.view_of() { return false }
+        at += n
+    }
+}
+
+/// Removes what a killed run left behind: the temporary files of the stages and the sorter's runs. Only for the holder
+/// of the folder's lock: another run's files look the same.
+pub fn sweep(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list(dir)? {
+        if leftover(e.name) { std.sys.Fs.remove("$dir/${e.name}")? }
+    }
+}
+
+/// Whether `name` is a temporary file that `grafel index` itself makes. Anything else in the folder stays.
+priv fn leftover(name: str) -> bool {
+    let ours: Vec<str> = ["syntax.facts.tmp", "syntax.index.tmp", "syntax.text.tmp", "names.sfx.tmp", "run.record.tmp", "inner.tmp", "graph.stamp.tmp",
+        "analysis.ent.tmp", "analysis.com.tmp", "analysis.flw.tmp", "search.idx.tmp", "search.vec.tmp", "all.record.tmp",
+        "lean.graph.tmp", "links.tmp", "communities.txt.tmp", "flows.txt.tmp", "cycles.txt.tmp", "modules.txt.tmp",
+        "syntax.extra.tmp", "extra.inputs.tmp", "lean.facts.tmp", "files.record.tmp", "files.run.tmp", "files.run"]
+    for f in old_graph_files() { ours.push("$f.tmp") }
+    if ours.contains(name) { return true }
+    // Earlier versions wrote through std.sys.Fs.write, which leaves `.<name>.blood-tmp-...` when killed.
+    for f in ours { if name.starts_with(".$f.blood-tmp-") { return true } }
+    for tag in ["ent.run", "link.run", "ext.run", "links.run"] {
+        if name.starts_with(tag) && name.len() > tag.len() {
+            let digits = true
+            for i in tag.len()..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { digits = false } }
+            if digits { return true }
+        }
+    }
+    false
+}
+
+/// Removes a temporary file. False when there was none, or it would not go; either way the run's
+/// result stands, and the next run truncates it.
+priv fn discarded(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.remove(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// The grafel.index lock is held by another run of the same folder.
+pub struct Busy { dir: str }
+
+/// The metadata that changes when a file's content does: size, times, inode and device. `changed` is the time of the last status change, which only the system sets.
+/// It catches a file replaced by one of the same size and times.
+@derive(Copy)
+pub struct Stamp { len: u64, mtime: u64, changed: u64, inode: u64, dev: u64 }
+
+/// What one input was when a run began: its stamp, and for a go.mod its digest. Taken before any stage reads it.
+/// `git`: the fingerprint git vouched for the source (see `vouched_now`), zeros when it did not.
+@derive(Copy)
+pub struct Snap { stamp: Option<Stamp>, digest: Option<[u8; 32]>, at: u64, git: [u8; 32] }
+
+/// Takes the lock of a folder for the whole run. A second run waits up to 60 s for the release, then fails `Busy`; with `wait` false it fails at once.
+/// Blood has no timed lock, so the wait asks again every 50 ms. A killed run lets go of the lock, since the system releases it when its process ends.
+pub fn lock(dir: str, wait: bool) -> std.os.Fd needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Busy, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    let fd = std.sys.Fs.open("$dir/index.lock", .ReadWriteCreate)?
+    let t0 = std.perf.now_ns()
+    let got = try_lock(fd)
+    if !got && wait { std.sys.Stdio.eprintln("grafel: another run is writing $dir; waiting for it to finish (at most 60 s)") }
+    while !got && wait && std.perf.now_ns() - t0 < 60000000000 {
+        std.time.sleep(std.time.Duration { ns: 50000000 })
+        got = try_lock(fd)
+    }
+    if !got {
+        std.sys.Fs.close_quiet(move fd)
+        fail Busy { dir: dir.clone() }
+    }
+    fd
+}
+
+/// Whether the lock of `fd` was taken now. Any failure to take it counts as busy: a run does not start on a folder it
+/// cannot lock.
+priv fn try_lock(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// The stamp of the file at `path`, through links (their target is what is read), or None when nothing stands there. Any other failure fails.
+pub fn stamp_at(path: str) -> Option<Stamp> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let s = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+        .Some(Stamp { len: s.len, mtime: nonneg(s.modified.ns), changed: nonneg(s.changed.ns), inode: s.inode, dev: s.dev })
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound || kind is .NotDir { .None } else { fail std.sys.IoError { path: path.clone(), kind } }
+        }
+    }
+}
+
+/// `stamp_at`, with a file that cannot be asked about taken as not there (in a folder that cannot be read).
+pub fn stamp_or_none(path: str) -> Option<Stamp> needs { std.sys.Fs } {
+    try { stamp_at(path)? } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The stamp that `std.sys.Fs.stat` answers, and the stamp of nothing.
+pub fn stamp_of(s: std.sys.Stat) -> Stamp {
+    Stamp { len: s.len, mtime: nonneg(s.modified.ns), changed: nonneg(s.changed.ns), inode: s.inode, dev: s.dev }
+}
+
+pub fn no_stamp() -> Stamp { Stamp { len: 0, mtime: 0, changed: 0, inode: 0, dev: 0 } }
+
+pub fn same_stamp(a: Stamp, b: Stamp) -> bool { same(a, b) }
+
+priv fn nonneg(ns: i64) -> u64 { if ns < 0 { 0 } else { ns.to_u64() } }
+
+priv fn same(a: Stamp, b: Stamp) -> bool {
+    a.len == b.len && a.mtime == b.mtime && a.changed == b.changed && a.inode == b.inode && a.dev == b.dev
+}
+
+/// The sha256 of a whole file, read in pieces of one megabyte through one buffer.
+pub fn digest_of(path: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let h = std.crypto.Sha256.new()
+    let buf = std.bytes.Bytes.new()
+    let at: u64 = 0
+    loop {
+        buf.clear()
+        let n = std.sys.Fs.read_at(fd, at, 1048576, mut buf)?
+        if n == 0 { break }
+        h.update(buf.view_of())
+        at += n
+    }
+    h.finish()
+}
+
+pub fn put_stamp(mut b: std.bytes.Bytes, s: Stamp) {
+    grafel.wire.put_uvarint(mut b, s.len)
+    grafel.wire.put_uvarint(mut b, s.mtime)
+    grafel.wire.put_uvarint(mut b, s.changed)
+    grafel.wire.put_uvarint(mut b, s.inode)
+    grafel.wire.put_uvarint(mut b, s.dev)
+}
+
+pub fn get_stamp(b: [u8], mut at: u64) -> Stamp fails { grafel.wire.Corrupt } {
+    let len = grafel.wire.get_uvarint(b, mut at)?
+    let mtime = grafel.wire.get_uvarint(b, mut at)?
+    let changed = grafel.wire.get_uvarint(b, mut at)?
+    let inode = grafel.wire.get_uvarint(b, mut at)?
+    let dev = grafel.wire.get_uvarint(b, mut at)?
+    Stamp { len: len, mtime: mtime, changed: changed, inode: inode, dev: dev }
+}
+
+priv fn get_hash_of(b: [u8], at: u64) -> [u8; 32] fails { grafel.wire.Corrupt } {
+    if b.len() - at < 32 { fail grafel.wire.Corrupt { at } }
+    let out: [u8; 32] = [0; 32]
+    for i in 0..32 { out[i] = b[at + i] }
+    out
+}

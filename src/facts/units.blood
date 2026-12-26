@@ -1,0 +1,228 @@
+namespace grafel.facts
+
+// The graph and unit records: what each step read and wrote, so an unchanged step is skipped.
+
+/// What the graph in a folder is made from, by name under it: per language its facts, entities and links.
+priv fn graph_inputs(langs: [str], lean: str = "") -> Vec<str> {
+    let out: Vec<str> = []
+    // In the lean form syntax.facts is named too: the calls units read the trees in it, and they run only when the graph
+    // is not up to date (lean_index.blood). A tree that changed without a change of lean.facts must still run them.
+    let files: Vec<str> = if lean == "" { ["syntax.facts", "entities.facts", "links.facts"] } else { ["syntax.facts", "lean.facts"] }
+    for l in langs { for f in files { out.push("$l/$f") } }
+    out
+}
+
+/// The inputs, then what `cross` and the build write. In the lean form the units of `cross` come after
+/// `cross/inputs`: their files are recorded too, so that a damaged one makes the graph run again.
+priv fn graph_names(langs: [str], lean: str = "", no_calls: bool = false) -> Vec<str> {
+    let out = graph_inputs(langs, lean)
+    if lean != "" {
+        out.push("cross/lean.facts")
+        out.push("cross/inputs")
+        out.push("cross/open.txt")
+        for f in ["entities.facts", "links.facts", "inputs", "said.txt"] { out.push("cross/cdk/$f") }
+        if !no_calls {
+            for l in langs {
+                if l == "blood" { continue }
+                for f in ["entities.facts", "links.facts", "inputs", "open.txt", "said.txt", "unit.record"] { out.push("cross/$l/$f") }
+            }
+        }
+        return out
+    }
+    out.push("cross/entities.facts")
+    out.push("cross/links.facts")
+    out.push("cross/inputs")
+    for f in old_graph_files() { out.push(f.clone()) }
+    out
+}
+
+/// `lean` is empty for the old form; else it says the lean form and what else went into its build.
+priv fn graph_head(langs: [str], no_calls: bool, lean: str = "") -> std.bytes.Bytes {
+    let id = std.bytes.Bytes.new()
+    for l in langs { grafel.wire.put_str(mut id, std.bytes.of_str(l)) }
+    if no_calls { grafel.wire.put_str(mut id, b"no calls") }
+    if lean != "" { grafel.wire.put_str(mut id, std.bytes.of_str(lean)) }
+    let b = std.bytes.Bytes.new()
+    b.push_str("GPALL")
+    b.push_bytes(std.crypto.sha256(id.view_of()))
+    b
+}
+
+/// The stamps of the inputs of a graph, taken before `cross` or the build reads them.
+pub fn graph_before(dir: str, langs: [str], lean: str = "") -> Vec<Snap> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Snap> = []
+    for n in graph_inputs(langs, lean) { out.push(Snap { stamp: stamp_at(std.path.join(dir, n))?, digest: .None, at: 0, git: [0; 32] }) }
+    out
+}
+
+/// True when the graph in `dir` was finished from exactly these languages' files as they are now. Stamps only: a part
+/// that ran again builds again, also when it wrote the same bytes. Any doubt is false.
+pub fn graph_up_to_date(dir: str, langs: [str], no_calls: bool = false, lean: str = "") -> bool needs { std.sys.Fs } {
+    try { graph_check(dir, langs, no_calls, lean)? } catch {
+        std.sys.IoError { .. } => false,
+        grafel.wire.Corrupt { .. } => false,
+    }
+}
+
+priv fn graph_check(dir: str, langs: [str], no_calls: bool, lean: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let b = std.sys.Fs.read(std.path.join(dir, record_name()))?
+    let head = graph_head(langs, no_calls, lean)
+    if b.len() < head.len() + 32 || !b.view_of().starts_with(head.view_of()) { return false }
+    let end = b.len() - 32
+    let body = b[0..end]
+    if std.crypto.sha256(body) != get_hash_of(b, end)? { return false }
+    let at = head.len()
+    for n in graph_names(langs, lean, no_calls) {
+        let want = get_stamp(body, mut at)?
+        match stamp_at(std.path.join(dir, n))? {
+            .None => return false,
+            .Some(now) => if !same(now, want) { return false },
+        }
+    }
+    at == body.len() && cross_inputs_hold(dir)?
+}
+
+/// The files `cross` read besides the languages' (cross/inputs: a hash or `-`, a tab, the path): still the same.
+priv fn cross_inputs_hold(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(dir, "cross/inputs")
+    std.sys.Fs.exists(path)? && lines_hold(path)?
+}
+
+/// Whether every line of such a list is still true: `+` there, `-` not there, else the content's hash. A list that
+/// is not there holds.
+pub fn lines_hold(path_of_list: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path_of_list)? { return true }
+    let list = std.sys.Fs.read(path_of_list)?
+    let text = std.text.from_utf8_slice(list.view_of()) ?? "?"
+    for line in text.split("\n") {
+        if line == "" { continue }
+        let parts = line.split("\t")
+        if parts.len() != 2 { return false }
+        let path = parts[1].clone()
+        if parts[0] == "+" {
+            if !std.sys.Fs.exists(path)? { return false }
+            continue
+        }
+        let now = ""
+        if std.sys.Fs.exists(path)? {
+            let o = std.bytes.Bytes.new()
+            for x in digest_of(path)? { o.push_hex(x.to_u64(), 2, .Lower) }
+            now = o.into_str_lossy()
+        } else {
+            now = "-"
+        }
+        if now != parts[0] { return false }
+    }
+    true
+}
+
+/// Writes the record of a finished graph: the inputs as `before` saw them, the rest as it is now. Writes nothing when
+/// a file is not there.
+pub fn graph_record(dir: str, langs: [str], before: [Snap], no_calls: bool = false, lean: str = "") -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let names = graph_names(langs, lean, no_calls)
+    let b = graph_head(langs, no_calls, lean)
+    for i in 0..names.len() {
+        let path = std.path.join(dir, names[i])
+        let seen = if i < before.len() { before[i].stamp } else {
+            // The build made its own files durable before their renames.
+            if !built_here(names[i]) { grafel.places.sync_path(path)? }
+            stamp_at(path)?
+        }
+        let .Some(s) = seen else { return false }
+        put_stamp(mut b, s)
+    }
+    put_record(dir, mut b)?
+    true
+}
+
+/// The record of one unit: which unit it is. Its inputs follow it in the record.
+pub fn unit_head(unit: str) -> std.bytes.Bytes {
+    let id = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut id, std.bytes.of_str(unit))
+    let b = std.bytes.Bytes.new()
+    b.push_str("GPUNIT")
+    b.push_bytes(std.crypto.sha256(id.view_of()))
+    b
+}
+
+/// What each input of a unit was: a flag, and when it is there its stamp and its sha256. Taken before the unit reads
+/// the inputs. An input that is not there is a flag of 0.
+pub fn unit_snap(names: [str]) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    for n in names {
+        match stamp_at(n)? {
+            .None => b.push_byte(0),
+            .Some(s) => {
+                b.push_byte(1)
+                put_stamp(mut b, s)
+                b.push_bytes(digest_of(n)?)
+            }
+        }
+    }
+    b
+}
+
+/// Writes the record of a unit that finished: its head, the snapshot of its inputs taken before it read them, the
+/// snapshot of its outputs taken after it wrote them, and the sha256 of all before.
+pub fn unit_record(path: str, head: std.bytes.Bytes, snap: [u8], outs: [u8]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(head.view_of())
+    b.push_bytes(snap)
+    b.push_bytes(outs)
+    let sum = std.crypto.sha256(b.view_of())
+    b.push_bytes(sum)
+    let tmp = "$path.tmp"
+    write_new(tmp, b.view_of())?
+    grafel.places.replace(tmp, path)?
+}
+
+/// Removes the record of a unit, first thing when it runs: a unit that stops half way leaves none behind.
+pub fn unit_forget(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+}
+
+/// True when the record at `path` was written by this unit (`head`), and each input in `names` and output in `outs` is still as the unit left it.
+/// The list of files the unit read (`lines`, when not empty) must still hold. Any doubt is false.
+pub fn unit_holds(path: str, head: std.bytes.Bytes, names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Fs } {
+    try { unit_check(path, head, names, lines, outs)? } catch {
+        std.sys.IoError { .. } => false,
+        grafel.wire.Corrupt { .. } => false,
+    }
+}
+
+/// Whether the entries of a snapshot at `at` (one per path, as `unit_snap` wrote them) still hold; and where it ends.
+priv fn snap_holds(body: [u8], start: u64, paths: [str]) -> (bool, u64) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let at = start
+    for n in paths {
+        if at >= body.len() { return (false, at) }
+        let present = body[at]
+        at += 1
+        match stamp_at(n)? {
+            .None => if present != 0 { return (false, at) },
+            .Some(now) => {
+                if present == 0 { return (false, at) }
+                let want = get_stamp(body, mut at)?
+                let digest = get_hash_of(body, at)?
+                at += 32
+                if !same(now, want) {
+                    if digest_of(n)? != digest { return (false, at) }
+                }
+            }
+        }
+    }
+    (true, at)
+}
+
+priv fn unit_check(path: str, head: std.bytes.Bytes, names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let b = std.sys.Fs.read(path)?
+    if b.len() < head.len() + 32 || !b.view_of().starts_with(head.view_of()) { return false }
+    let end = b.len() - 32
+    let body = b[0..end]
+    if std.crypto.sha256(body) != get_hash_of(b, end)? { return false }
+    let (ok_in, at) = snap_holds(body, head.len(), names)?
+    if !ok_in { return false }
+    let (ok_out, last) = snap_holds(body, at, outs)?
+    if !ok_out || last != body.len() { return false }
+    if lines == "" { return true }
+    lines_hold(lines)?
+}

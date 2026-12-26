@@ -36,10 +36,23 @@
   "lines": 901,
   "tasks named": 1
  },
- "src/facts/facts.blood": {
-  "languages named": 14,
-  "lines": 2533,
-  "repeated functions": 2
+ "src/facts/grammar.blood": {
+  "languages named": 4
+ },
+ "src/facts/reuse.blood": {
+  "repeated functions": 1
+ },
+ "src/facts/runs.blood": {
+  "languages named": 2
+ },
+ "src/facts/sources.blood": {
+  "languages named": 7
+ },
+ "src/facts/stamps.blood": {
+  "repeated functions": 1
+ },
+ "src/facts/write.blood": {
+  "languages named": 1
  },
  "src/index/hidden.blood": {
   "languages named": 1

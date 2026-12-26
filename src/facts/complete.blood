@@ -1,0 +1,127 @@
+namespace grafel.facts
+
+// Whether the graph database is up to date, and the record that says so.
+
+priv fn done_head(made_from: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str("GPDONE")
+    b.push_bytes(std.crypto.sha256(made_from))
+    b
+}
+
+priv fn record_check(name: str, dir: str, made_from: [u8], paths: [str]) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let b = std.sys.Fs.read(std.path.join(dir, name))?
+    let head = done_head(made_from)
+    if b.len() < head.len() + 32 || !b.view_of().starts_with(head.view_of()) { return false }
+    let end = b.len() - 32
+    let body = b[0..end]
+    if std.crypto.sha256(body) != get_hash_of(b, end)? { return false }
+    let at = head.len()
+    for path in paths {
+        let want = get_stamp(body, mut at)?
+        match stamp_at(path)? {
+            .None => return false,
+            .Some(now) => if !same(now, want) { return false },
+        }
+    }
+    at == body.len()
+}
+
+/// The record of graph.db: what it is made from, with the stamps the files of `paths` have now (graph.db
+/// itself and the lean.facts it was written from). The same check as `done_record`, under its own name.
+pub fn db_up_to_date(dir: str, made_from: [u8], paths: [str]) -> bool needs { std.sys.Fs } {
+    try { record_check(db_record_name(), dir, made_from, paths)? } catch {
+        std.sys.IoError { .. } => false,
+        grafel.wire.Corrupt { .. } => false,
+    }
+}
+
+/// Writes the record of graph.db, after it was renamed into place. Writes nothing when one of `paths` is not there.
+pub fn db_record(dir: str, made_from: [u8], paths: [str]) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    record_put(db_record_name(), dir, made_from, paths)?
+}
+
+/// Removes the record of graph.db, before a new one is written: the old file is still there, but no record says it is current.
+pub fn db_forget(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(dir, db_record_name())
+    if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+}
+
+priv fn db_record_name() -> str { "graph.db.record" }
+
+/// What graph.db is made from: its writer's format, the languages, and the word-vector pack (a pack makes another graph.db).
+pub fn db_made_from(langs: [str], pack: str) -> Vec<u8> {
+    let what = "graph.db 3"
+    for l in langs { what = "$what $l" }
+    // So does the format of the search tables.
+    what = "$what search ${grafel.search.SEARCH_FORMAT} $pack"
+    std.bytes.of_str(what)
+}
+
+/// True when the graph.db record in `dir` names `path` at place `at` with the stamp the file has now, and that stamp is old enough to be trusted.
+/// Any doubt is false. An edit uses it to leave a language's rows alone when its lean.facts did not change.
+pub fn db_unchanged_at(dir: str, made_from: [u8], at: u64, path: str) -> bool needs { std.sys.Fs } {
+    try { db_unchanged_check(dir, made_from, at, path)? } catch {
+        std.sys.IoError { .. } => false,
+        grafel.wire.Corrupt { .. } => false,
+    }
+}
+
+priv fn db_unchanged_check(dir: str, made_from: [u8], place: u64, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let rec_path = std.path.join(dir, db_record_name())
+    let b = std.sys.Fs.read(rec_path)?
+    let head = done_head(made_from)
+    if b.len() < head.len() + 32 || !b.view_of().starts_with(head.view_of()) { return false }
+    let end = b.len() - 32
+    let body = b[0..end]
+    if std.crypto.sha256(body) != get_hash_of(b, end)? { return false }
+    let at = head.len()
+    for _ in 0..place { let _ = get_stamp(body, mut at)? }
+    let want = get_stamp(body, mut at)?
+    let .Some(rec) = stamp_at(rec_path)? else { return false }
+    let .Some(now) = stamp_at(path)? else { return false }
+    if !same(now, want) { return false }
+    now.mtime + RACY_NS <= rec.mtime && now.changed + RACY_NS <= rec.mtime
+}
+
+/// Whether `path` (graph.db) has exactly the stamp that the graph.db record in `dir` gives its first entry. The record is written after the file, so no racy window is needed.
+/// Any doubt is false. The record's own hash is checked; its head is not.
+pub fn db_stamp_recorded(dir: str, path: str) -> bool needs { std.sys.Fs } {
+    try { db_stamp_recorded_check(dir, path)? } catch {
+        std.sys.IoError { .. } => false,
+        grafel.wire.Corrupt { .. } => false,
+    }
+}
+
+priv fn db_stamp_recorded_check(dir: str, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let b = std.sys.Fs.read(std.path.join(dir, db_record_name()))?
+    // The head is "GPDONE" and the sha256 of the made-from text: 38 bytes.
+    if b.len() < 38 + 32 || !b.view_of().starts_with(std.bytes.of_str("GPDONE")) { return false }
+    let end = b.len() - 32
+    let body = b[0..end]
+    if std.crypto.sha256(body) != get_hash_of(b, end)? { return false }
+    let at: u64 = 38
+    let want = get_stamp(body, mut at)?
+    match stamp_at(path)? {
+        .None => false,
+        .Some(now) => same(now, want),
+    }
+}
+
+priv fn record_put(name: str, dir: str, made_from: [u8], paths: [str]) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let b = done_head(made_from)
+    for path in paths {
+        if !std.sys.Fs.exists(path)? { return false }
+        grafel.places.sync_path(path)?
+        let .Some(s) = stamp_at(path)? else { return false }
+        put_stamp(mut b, s)
+    }
+    put_record(dir, mut b, name)?
+    true
+}
+
+/// Files that an earlier version wrote beside a graph. graph.db replaces them: they are only removed, never read.
+pub fn old_graph_files() -> Vec<str> {
+    ["entities.dat", "entities.off", "names.idx", "links.dat", "external.dat", "out.off", "out.to", "out.kind", "in.off", "in.from",
+        "rank.dat", "kinds.dat", "names.sfx", "graph.stamp"]
+}

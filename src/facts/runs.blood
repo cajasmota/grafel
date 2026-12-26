@@ -1,0 +1,438 @@
+namespace grafel.facts
+
+// The run record: what a run read and made, and whether a later run may keep it.
+
+/// The record's file name in the output folder. It is written last, after every output it names.
+priv fn record_name() -> str { "run.record" }
+
+/// The inputs of one run: the root (as given), the output folder, the grammar pack, the language and the options.
+pub struct Plan { root: str, dir: str, pack: str, lang: grafel.syntax.Lang, no_calls: bool = false, lean: bool = false, inputs: Vec<str> = [] }
+
+/// One record entry to check: 1 a source, 2 a go.mod file of a Go repository, 3 an output.
+priv struct Want { kind: u8, name: str }
+
+/// One entry of a run record, as read by `run_check`.
+priv struct Ent { kind: u8, name: str, present: bool, stamp: Stamp, digest: [u8; 32], git: [u8; 32] }
+
+/// The identity of a plan, as its record names it (the first thing `up_to_date` checks). When it cannot be made (a path
+/// that cannot be stepped out of), it is zeros: no record is of that, so no record is trusted.
+pub fn identity_of(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError, bloody.treesitter.CannotLoad } {
+    try { identity(p)? } catch { std.NotFound { .. } => [0; 32], _ => ? }
+}
+
+/// From this many sources with another stamp on, git is asked. Below it, the moved files are opened.
+pub const MOVED_FROM: u64 = 50
+
+/// Whether git's ids are asked for one folder alone (a stage started by hand, or `grafel index <lang>`).
+pub fn pays(seen: Seen) -> bool { !seen.has || seen.place == 1 || seen.moved >= MOVED_FROM }
+
+/// The fingerprint of a source whose stamp is the one the last run's record holds: the one that record has for it. Zeros when the stamp is not that one, or the record has none.
+priv fn recorded_fp(kept: Kept, name: str, now: Option<Stamp>) -> [u8; 32] {
+    match kept.files.get_cloned(name) {
+        .Some(k) => match now {
+            .Some(s) => { if same(s, k.stamp) { k.git } else { [0; 32] } }
+            .None => [0; 32],
+        },
+        .None => [0; 32],
+    }
+}
+
+/// Where a run was made: the root as it is given, by its hash, and git's common folder (shared by a
+/// worktree and the folder it came from), by its hash. The common folder is zeros when git cannot say.
+priv fn root_hash(root: str) -> [u8; 32] {
+    std.crypto.sha256(std.bytes.of_str(root))
+}
+
+priv fn common_hash(root: str) -> [u8; 32] needs { std.sys.Fs } {
+    try { common_of(root)? } catch { std.sys.IoError { .. } => [0; 32] }
+}
+
+/// The identity of git's common folder, read from the files and not asked of git: a spawn costs more than the run it would serve.
+/// Its device and inode are hashed, so the same folder has the same identity from every worktree.
+priv fn common_of(root: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dotgit = std.path.join(root, ".git")
+    let common = if std.sys.Fs.stat(dotgit.clone())?.kind is .Dir {
+        dotgit.clone()
+    } else {
+        let text = std.text.from_utf8_slice(std.sys.Fs.read(dotgit.clone())?.view_of()) ?? ""
+        let line = text.trim()
+        if !line.starts_with("gitdir: ") { return [0; 32] }
+        let gd = line.split(": ")[1].trim()
+        let gitdir = if grafel.places.is_abs_path(gd.clone()) { gd.clone() } else { grafel.places.join_path(root, gd) }
+        let cd = std.text.from_utf8_slice(std.sys.Fs.read(std.path.join(gitdir.clone(), "commondir"))?.view_of()) ?? ""
+        let rel = cd.trim()
+        if grafel.places.is_abs_path(rel.clone()) { rel.clone() } else { grafel.places.join_path(gitdir, rel) }
+    }
+    match stamp_at(common)? {
+        .Some(st) => std.crypto.sha256(std.bytes.of_str("${st.dev} ${st.inode}").view_of()),
+        .None => [0; 32],
+    }
+}
+
+/// Where a record was made against this folder: 0 the same root, 1 another root of the same git common folder, 2 neither (nothing is taken from it).
+/// Place 1 takes frames by git's id only; no stamp of the other folder is compared.
+priv fn placed(rec_root: [u8; 32], rec_common: [u8; 32], root: str) -> u64 needs { std.sys.Fs } {
+    if rec_root == root_hash(root) { return 0 }
+    let mine = common_hash(root)
+    if mine != [0; 32] && rec_common == mine { return 1 }
+    2
+}
+
+/// The header key of the index that a plan reads (see `lang_key`).
+priv fn index_key(p: Plan) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
+    lang_key(p.lang, package_of(p)?)
+}
+
+/// The identity of a run: everything the outputs depend on besides the sources and go.mod files (language, grammar, options). A change of any part gives another identity.
+/// A change of the program or the rules clears the index folder by its `program` mark.
+priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
+    let g = grammar_of(p)?
+    let b = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut b, std.bytes.of_str(grafel.syntax.lang_name(p.lang)))
+    grafel.wire.put_uvarint(mut b, INDEX_FORMAT)
+    grafel.wire.put_uvarint(mut b, grafel.syntax.EXTRACTOR.to_u64())
+    b.push_bytes(g)
+    // Facts written without calls trees are not those a run with the calls needs.
+    if p.no_calls { grafel.wire.put_str(mut b, b"no calls") }
+    if p.lean { grafel.wire.put_str(mut b, b"lean") }
+    std.crypto.sha256(b.view_of())
+}
+
+/// Every output a run leaves in its folder. Without `graph` the folder holds one language of several, and no graph.
+priv fn outputs(l: grafel.syntax.Lang, graph: bool = true, lean: bool = false) -> Vec<str> {
+    let out: Vec<str> = ["syntax.facts", "syntax.index", "syntax.text"]
+    if lean { out.push("lean.facts") }
+    if graph { for f in old_graph_files() { out.push(f.clone()) } }
+    out.push("src.path")
+    out
+}
+
+/// The entries of a record for this plan and these sources, in record order: sources, input files, outputs.
+priv fn run_wanted(p: Plan, sources: [str], graph: bool) -> Vec<Want> {
+    let out: Vec<Want> = []
+    for s in sources { out.push(Want { kind: 1, name: s.clone() }) }
+    for t in p.inputs { out.push(Want { kind: 2, name: t.clone() }) }
+    for o in outputs(p.lang, graph, p.lean) { out.push(Want { kind: 3, name: o.clone() }) }
+    out
+}
+
+/// What the last run's record and the sources' stamps say now. `has`: the record is complete and of this plan; `moved`: the sources whose stamp is not the recorded one.
+/// `place`: see `placed`. `nows`: the stamps of the sources, in their order.
+pub struct Seen { has: bool, same_root: bool, place: u64, moved: u64, nows: Vec<Option<Stamp>>, kept: Kept, ents: Vec<Ent>, tail: Vec<u8> }
+
+pub fn look(p: Plan, sources: [str]) -> Seen needs { std.sys.Fs, bloody.treesitter.TsFlat } {
+    let seen = Seen { has: false, same_root: false, place: 2, moved: 0, nows: [], kept: none_kept(), ents: [], tail: [] }
+    try { read_record(p, mut seen)? } catch {
+        std.sys.IoError { .. } => {}
+        grafel.wire.Corrupt { .. } => {}
+        // A pack that cannot be read, or a path that cannot be stepped out of: the record is not known to be of this plan.
+        std.NotFound { .. } => {}
+        bloody.treesitter.CannotLoad { .. } => {}
+    }
+    for name in sources {
+        let now = stamp_or_none(std.path.join(p.root, name))
+        let same_now = match seen.kept.files.get_cloned(name) {
+            .Some(k) => match now { .Some(s) => same(s, k.stamp), .None => false },
+            .None => false,
+        }
+        if !same_now { seen.moved += 1 }
+        seen.nows.push(now)
+    }
+    seen
+}
+
+priv fn read_record(p: Plan, mut seen: Seen) needs { std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError, grafel.wire.Corrupt, std.NotFound, bloody.treesitter.CannotLoad } {
+    let b = std.sys.Fs.read(std.path.join(p.dir, record_name()))?
+    if b.len() < 37 || !b.view_of().starts_with(b"GPRUN") { return }
+    let end = b.len() - 32
+    let body = b[0..end]
+    if std.crypto.sha256(body) != get_hash_of(b, end)? { return }
+    let key = identity(p)?
+    let at: u64 = 5
+    if get_hash_of(body, at)? != key { return }
+    at += 32
+    let rec_root = get_hash_of(body, at)?
+    at += 32
+    let rec_common = get_hash_of(body, at)?
+    at += 32
+    let taken = grafel.wire.get_uvarint(body, mut at)?
+    let count = grafel.wire.get_uvarint(body, mut at)?
+    let files: Map<str, Snapped> = []
+    let ents: Vec<Ent> = []
+    for _ in 0..count {
+        if at >= body.len() { return }
+        let kind = body[at]
+        at += 1
+        let name = grafel.wire.get_str(body, mut at)?
+        let got = std.text.from_utf8_slice(body[name.from..name.to]) ?? ""
+        let present = body[at] != 0
+        at += 1
+        let stamp = get_stamp(body, mut at)?
+        let digest = get_hash_of(body, at)?
+        at += 32
+        let git = get_hash_of(body, at)?
+        at += 32
+        if kind == 1 && present { files.insert(got.clone(), Snapped { stamp, digest, git }) }
+        ents.push(Ent { kind, name: got, present, stamp, digest, git })
+    }
+    seen.has = true
+    // Up to date needs the same root: another root's stamps are never compared.
+    seen.same_root = rec_root == root_hash(p.root.clone())
+    seen.place = placed(rec_root, rec_common, p.root.clone())
+    if seen.place != 2 { seen.kept = Kept { files, taken, root: rec_root, common: rec_common } }
+    seen.ents = ents
+    seen.tail = b[at..end].to_vec()
+}
+
+/// The stamps (and digests of go.mod files) of the sources, taken before the run reads anything. Outputs are not here: `record` stamps them.
+/// `at` is the wall-clock time (ns) the stamps are taken at, compared with the stamps' times by `reused_frame`. The caller reads the clock, so a test can say what it is.
+pub fn before(p: Plan, sources: [str], at: u64) -> Vec<Snap> needs { std.sys.Env, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, bloody.treesitter.CannotLoad } {
+    let seen = look(p, sources)
+    let asked = !seen.has || seen.moved >= MOVED_FROM
+    let g = if asked { git_view(p.root, p.lang) } else { no_git() }
+    before_of(p, sources, at, seen, g, asked)?
+}
+
+/// `before`, from what `look` saw and what the run asked git (`asked`; then `g`). The ids come from the last run's record
+/// for the sources that did not move; when git was asked, they are git's. A changed file gets none.
+pub fn before_of(p: Plan, sources: [str], at: u64, seen: Seen, g: GitView, asked: bool) -> Vec<Snap> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Snap> = []
+    let i: u64 = 0
+    for w in run_wanted(p, sources, false) {
+        if w.kind == 3 { break }
+        let path = std.path.join(p.root, w.name)
+        let st = if w.kind == 1 { seen.nows[i] } else { stamp_or_none(path) }
+        i += 1
+        let dg: Option<[u8; 32]> = if w.kind == 2 && st is .Some(_) { .Some(digest_of(path)?) } else { .None }
+        let fp: [u8; 32] = if w.kind == 1 {
+            if asked {
+                match st {
+                    .Some(s) => vouched_now(g, w.name, s),
+                    .None => [0; 32],
+                }
+            } else {
+                recorded_fp(seen.kept, w.name, st)
+            }
+        } else { [0; 32] }
+        out.push(Snap { stamp: st, digest: dg, at, git: fp })
+    }
+    out
+}
+
+/// Whether one recorded entry still holds, `now` being its stamp now. A source or go.mod: the same stamp, or git's word, or the same content when the stamp moved.
+/// An output: the same stamp, and for syntax.facts the same content when it moved.
+priv fn entry_ok(p: Plan, e: Ent, now: Option<Stamp>, gv: GitView) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if e.kind == 3 {
+        let path = std.path.join(p.dir, e.name)
+        match now {
+            .None => false,
+            .Some(s) => same(s, e.stamp) || (e.name == "syntax.facts" && digest_of(path)? == e.digest),
+        }
+    } else {
+        let path = std.path.join(p.root, e.name)
+        match now {
+            .None => !e.present,
+            .Some(s) => e.present && (same(s, e.stamp) || vouched(gv, e.name, e.git, s) || digest_of(path)? == e.digest),
+        }
+    }
+}
+
+/// The check of `up_to_date` (and, with `graph` false, `up_to_date_part`), from what `look` saw and what git says.
+pub fn holds(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool) -> bool needs { std.sys.Fs } {
+    try { run_check(p, sources, seen, gv, graph)? } catch {
+        std.sys.IoError { .. } => false,
+        grafel.wire.Corrupt { .. } => false,
+    }
+}
+
+priv fn run_check(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    if !seen.has || !seen.same_root { return false }
+    let want = run_wanted(p, sources, graph)
+    if seen.ents.len() != want.len() { return false }
+    for i in 0..want.len() {
+        if seen.ents[i].kind != want[i].kind || seen.ents[i].name != want[i].name { return false }
+    }
+    for i in 0..want.len() {
+        let e = seen.ents[i].clone()
+        let now: Option<Stamp> = if e.kind == 1 { seen.nows[i] } else {
+            stamp_at(std.path.join(if e.kind == 3 { p.dir } else { p.root }, e.name))?
+        }
+        if !entry_ok(p, e, now, gv)? { return false }
+    }
+    let body = seen.tail.clone()
+    let at: u64 = 0
+    if p.lang == .TypeScript {
+        if get_hash_of(body.view_of(), at)? != extra_digest(p.dir)? { return false }
+        at += 32
+        if !lines_hold(std.path.join(p.dir, "extra.inputs"))? { return false }
+    }
+    at == body.len()
+}
+
+/// Takes the run record of folder `from` over for folder `to`. Its stamps are kept, except that an output whose size and time match the record gets the copy's stamp.
+/// Other outputs keep their old stamp, so their step runs. False when `from` has no record, or it is not one.
+pub fn take_over(from: str, to: str) -> bool needs { std.sys.Clock, std.sys.Fs } {
+    try { take_over_of(from, to)? } catch {
+        std.sys.IoError { .. } => false,
+        grafel.wire.Corrupt { .. } => false,
+    }
+}
+
+priv fn take_over_of(from: str, to: str) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let src = std.path.join(from, record_name())
+    if !std.sys.Fs.exists(src)? { return false }
+    let b = std.sys.Fs.read(src)?
+    if b.len() < 37 || !b.view_of().starts_with(b"GPRUN") { return false }
+    let end = b.len() - 32
+    let body = b[0..end]
+    if std.crypto.sha256(body) != get_hash_of(b, end)? { return false }
+    let at: u64 = 5
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(body[0..at])
+    // identity, the two places, then the time: copied as they are.
+    out.push_bytes(body[at..at + 96])
+    at += 96
+    let taken = grafel.wire.get_uvarint(body, mut at)?
+    grafel.wire.put_uvarint(mut out, taken)
+    let count = grafel.wire.get_uvarint(body, mut at)?
+    grafel.wire.put_uvarint(mut out, count)
+    for _ in 0..count {
+        let kind = body[at]
+        at += 1
+        let name = grafel.wire.get_str(body, mut at)?
+        let got = std.text.from_utf8_slice(body[name.from..name.to]) ?? ""
+        let present = body[at]
+        at += 1
+        let stamp = get_stamp(body, mut at)?
+        let digest = get_hash_of(body, at)?
+        at += 32
+        let git = get_hash_of(body, at)?
+        at += 32
+        let kept_stamp = stamp
+        if kind == 3 {
+            match stamp_at(std.path.join(to, got.clone()))? {
+                .Some(now) => { if now.len == stamp.len && now.mtime == stamp.mtime { kept_stamp = now } }
+                .None => {}
+            }
+        }
+        out.push_byte(kind)
+        grafel.wire.put_str(mut out, std.bytes.of_str(got))
+        out.push_byte(present)
+        put_stamp(mut out, kept_stamp)
+        out.push_bytes(digest)
+        out.push_bytes(git)
+    }
+    // What follows the entries (the extra digest of TypeScript, when there is one) is copied as it is.
+    out.push_bytes(body[at..body.len()])
+    put_record(to, mut out)?
+    true
+}
+
+/// The content of `extra.inputs`, which the first pass of a repository with CDK writes; zeros when there is none.
+priv fn extra_digest(dir: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(dir, "extra.inputs")
+    if std.sys.Fs.exists(path)? { digest_of(path)? } else { [0; 32] }
+}
+
+/// Whether the build made an output durable itself (the graph files and names.sfx).
+priv fn built_here(name: str) -> bool {
+    old_graph_files().contains(name)
+}
+
+/// Writes run.record for a finished run: `before` is what `before` saw when it began, and the outputs are read as they are now.
+/// Returns false and writes nothing when a source, go.mod file or output cannot be named; the next run then does everything.
+pub fn record(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
+    record_of(p, sources, before, true)?
+}
+
+/// `record` for the folder of one language of several.
+pub fn record_part(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
+    record_of(p, sources, before, false)?
+}
+
+/// The digest of a source that `left_out_why` leaves out, when it is still as it was when the run began (`then`).
+/// None for any other file without facts: it could not be read or parsed, and is tried again.
+priv fn left_out_digest(path: str, name: str, then: Stamp) -> Option<[u8; 32]> needs { std.sys.Fs } {
+    try {
+        let src = std.sys.Fs.read(path)?
+        match stamp_at(path)? { .Some(now) => { if !same(now, then) { return .None } }, .None => return .None }
+        if left_out_why(name, src.view_of()) == "" { return .None }
+        .Some(std.crypto.sha256(src.view_of()))
+    } catch {
+        // Gone or unreadable by now: not known.
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
+    let want = run_wanted(p, sources, graph)
+    let inputs = want.len() - outputs(p.lang, graph, p.lean).len()
+    if before.len() != inputs { return false }
+    let g = index_key(p)?
+    let old = previous_any(std.path.join(p.dir, "syntax.index"), std.path.join(p.dir, "syntax.facts"), std.path.join(p.dir, "syntax.text"), g)
+    let b = std.bytes.Bytes.new()
+    b.push_str("GPRUN")
+    b.push_bytes(identity(p)?)
+    b.push_bytes(root_hash(p.root.clone()))
+    b.push_bytes(common_hash(p.root.clone()))
+    grafel.wire.put_uvarint(mut b, if before.len() > 0 { before[0].at } else { 0 })
+    grafel.wire.put_uvarint(mut b, want.len())
+    for i in 0..want.len() {
+        let kind = want[i].kind
+        let name = want[i].name.clone()
+        let present = true
+        let stamp = Stamp { len: 0, mtime: 0, changed: 0, inode: 0, dev: 0 }
+        let digest: [u8; 32] = [0; 32]
+        let gitfp: [u8; 32] = [0; 32]
+        if kind == 1 {
+            match before[i].stamp {
+                .Some(s) => {
+                    stamp = s
+                    // git's fingerprint is written only when the source did not move between the stamps and the record.
+                    let moved = match stamp_at(std.path.join(p.root, name.clone()))? { .Some(t) => !same(t, s), .None => true }
+                    if !moved { gitfp = before[i].git }
+                    digest = match old.get_view(name) {
+                        .Some(o) => o.content,
+                        // Left out by a rule: that depends on the content only, so the content holds for it, too.
+                        .None => match left_out_digest(std.path.join(p.root, name), name, stamp) { .Some(d) => d, .None => return false },
+                    }
+                }
+                // Git lists it and it is not there: a link that leads nowhere, or a removal git was not told of.
+                .None => present = false,
+            }
+        } else if kind == 2 {
+            match before[i].stamp {
+                .Some(s) => { stamp = s; digest = before[i].digest ?? digest }
+                .None => present = false,
+            }
+        } else {
+            let path = std.path.join(p.dir, name)
+            // The graph files and names.sfx were made durable by the build, before their renames.
+            if !built_here(name) { grafel.places.sync_path(path)? }
+            stamp = match stamp_at(path)? { .Some(s) => s, .None => return false }
+            if name == "syntax.facts" { digest = digest_of(path)? }
+        }
+        b.push_byte(kind)
+        grafel.wire.put_str(mut b, std.bytes.of_str(name))
+        b.push_byte(if present { 1 } else { 0 })
+        put_stamp(mut b, stamp)
+        b.push_bytes(digest)
+        b.push_bytes(gitfp)
+    }
+    if p.lang == .TypeScript { b.push_bytes(extra_digest(p.dir)?) }
+    put_record(p.dir, mut b)?
+    true
+}
+
+/// Ends a record with its own hash and puts it in place, after everything it names.
+priv fn put_record(dir: str, mut b: std.bytes.Bytes, name: str = "") needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let sum = std.crypto.sha256(b.view_of())
+    b.push_bytes(sum)
+    let path = std.path.join(dir, if name == "" { record_name() } else { name.clone() })
+    let tmp = "$path.tmp"
+    write_new(tmp, b.view_of())?
+    grafel.places.sync_path(tmp)?
+    // The renames that published the outputs come before the record's.
+    grafel.places.sync_path(dir)?
+    grafel.places.replace(tmp, path)?
+}

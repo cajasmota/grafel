@@ -1,0 +1,315 @@
+namespace grafel.facts
+
+// Which source files a run reads, and how one file is read and parsed.
+
+/// The source files of one language among `names` (the list of the run, files.blood), in its order. TypeScript reads
+/// every ending of its grammars, and no `.d.ts`.
+pub fn of_lang(names: [str], l: grafel.syntax.Lang) -> Vec<str> {
+    let ends = grafel.syntax.endings(l)
+    let out: Vec<str> = []
+    for f in names {
+        let low = grafel.syntax.ascii_lower(f)
+        if l == .TypeScript && low.ends_with(".d.ts") { continue }
+        for i in 0..ends.len() {
+            if low.ends_with(ends[i]) {
+                out.push(f.clone())
+                break
+            }
+        }
+    }
+    out
+}
+
+/// One source as the last run's record names it: its stamp when the run began, and its content digest.
+@derive(Copy)
+priv struct Snapped { stamp: Stamp, digest: [u8; 32], git: [u8; 32] }
+
+/// What the last run's record says about the sources of a folder, and when its stamps were taken (`Snap.at`).
+priv struct Kept { files: Map<str, Snapped>, taken: u64, root: [u8; 32], common: [u8; 32] }
+
+priv fn none_kept() -> Kept { Kept { files: [], taken: 0, root: [0; 32], common: [0; 32] } }
+
+/// One file as read: what to do with it if nothing needs parsing, else its bytes.
+priv enum Read {
+    Ready { out: Out },
+    Parse { src: Vec<u8>, content: [u8; 32] },
+}
+
+/// The grammar a file is read with, as its index in `Shared.packs`. Other languages have one pack, the first. A file
+/// of TypeScript is listed only by its ending, so it has a grammar.
+priv fn pack_index(l: grafel.syntax.Lang, path: str) -> u64 {
+    if l != .TypeScript { return 0 }
+    let g = grafel.syntax.grammar_index(path)
+    if g == bloody.treesitter.NONE { 0 } else { g.to_u64() }
+}
+
+/// Whether a name ends as `793.2cca1cd927e07b24.js`: a dot, 16 or more hex digits, a dot and the ending.
+priv fn hashed_name(path: str) -> bool {
+    let b = std.bytes.of_str(path)
+    let end = b.len()
+    while end > 0 && b[end - 1] != '.' { end -= 1 }
+    if end == 0 { return false }
+    let n: u64 = 0
+    let i = end - 1
+    while i > 0 && ((b[i - 1] >= '0' && b[i - 1] <= '9') || (b[i - 1] >= 'a' && b[i - 1] <= 'f')) { i -= 1; n += 1 }
+    n >= 16 && i > 0 && b[i - 1] == '.'
+}
+
+/// Whether a path has a folder named bin or obj.
+priv fn in_build_folder(path: str) -> bool {
+    for part in path.split("/") {
+        if part == "bin" || part == "obj" { return true }
+    }
+    false
+}
+
+/// What makes a JavaScript file left out before it is parsed: a minified or packed file, found by its name, size, average line length or a very long line.
+/// Data inside the code does not count: a long run of letters, digits and `+/=` (a picture as text) says nothing about the file. Other languages keep every file.
+priv fn left_out_why(path: str, src: [u8]) -> str {
+    let low = grafel.syntax.ascii_lower(path)
+    if low.ends_with(".cs") {
+        if low.ends_with(".g.cs") { return "generated (*.g.cs)" }
+        if low.ends_with(".designer.cs") { return "generated (*.designer.cs)" }
+        if low.ends_with(".generated.cs") { return "generated (*.generated.cs)" }
+        if in_build_folder(path) { return "in bin/ or obj/" }
+    }
+    if !(low.ends_with(".js") || low.ends_with(".mjs") || low.ends_with(".cjs") || low.ends_with(".jsx")) { return "" }
+    if low.ends_with(".min.js") { return "minified (*.min.js)" }
+    if hashed_name(path) { return "a piece of a web bundle (a hash in its name)" }
+    let lines: u64 = 1
+    let size: u64 = 0
+    let run: u64 = 0
+    let data: u64 = 0
+    let long = false
+    for c in src {
+        if data_char(c) { data += 1 } else {
+            if data > 200 {
+                size -= data
+                run = if run > data { run - data } else { 0 }
+            }
+            data = 0
+        }
+        size += 1
+        if c == 10 {
+            lines += 1
+            run = 0
+        } else if (c & 192) != 128 {
+            run += 1
+            if run - (if data < run { data } else { run }) > 5000 { long = true }
+        }
+    }
+    if data > 200 { size -= data }
+    if size > 100000 && !low.ends_with(".jsx") { return "JavaScript of more than 100000 bytes, taken for a library" }
+    if size > 2000 && size / lines > 200 { return "JavaScript with more than 200 bytes a line, taken for packed" }
+    if long { return "a line of more than 5000 characters" }
+    ""
+}
+
+/// A byte that text made of data (base64) consists of.
+priv fn data_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '='
+}
+
+/// The record of the last run, read once. Trusted only when it is complete, of this program (`who`), and its syntax.facts and syntax.index still have the stamps it recorded.
+/// Otherwise nothing is taken from it.
+priv fn kept_sources(dir: str, who: [u8; 32]) -> Kept needs { std.sys.Fs } {
+    try { kept_check(dir, who)? } catch {
+        std.sys.IoError { .. } => none_kept(),
+        grafel.wire.Corrupt { .. } => none_kept(),
+    }
+}
+
+priv fn kept_check(dir: str, who: [u8; 32]) -> Kept needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let b = std.sys.Fs.read(std.path.join(dir, record_name()))?
+    if b.len() < 37 || !b.view_of().starts_with(b"GPRUN") { return none_kept() }
+    let end = b.len() - 32
+    let body = b[0..end]
+    if std.crypto.sha256(body) != get_hash_of(b, end)? { return none_kept() }
+    let at: u64 = 5
+    if get_hash_of(body, at)? != who { return none_kept() }
+    at += 32
+    let rec_root = get_hash_of(body, at)?
+    at += 32
+    let rec_common = get_hash_of(body, at)?
+    at += 32
+    let taken = grafel.wire.get_uvarint(body, mut at)?
+    let count = grafel.wire.get_uvarint(body, mut at)?
+    let files: Map<str, Snapped> = []
+    let facts_now: Option<Stamp> = .None
+    let index_now: Option<Stamp> = .None
+    for _ in 0..count {
+        if at >= body.len() { return none_kept() }
+        let kind = body[at]
+        at += 1
+        let name = grafel.wire.get_str(body, mut at)?
+        let got = std.text.from_utf8_slice(body[name.from..name.to]) ?? ""
+        let present = body[at] != 0
+        at += 1
+        let stamp = get_stamp(body, mut at)?
+        let digest = get_hash_of(body, at)?
+        at += 32
+        let git = get_hash_of(body, at)?
+        at += 32
+        if kind == 1 && present { files.insert(got.clone(), Snapped { stamp, digest, git }) }
+        if kind == 3 && got == "syntax.facts" { facts_now = .Some(stamp) }
+        if kind == 3 && got == "syntax.index" { index_now = .Some(stamp) }
+    }
+    if !holds_stamp(std.path.join(dir, "syntax.facts"), facts_now)? { return none_kept() }
+    if !holds_stamp(std.path.join(dir, "syntax.index"), index_now)? { return none_kept() }
+    Kept { files, taken, root: rec_root, common: rec_common }
+}
+
+/// The frame of a source that the last run's record vouches for, taken from the old facts without opening the source.
+/// It needs the recorded stamp unchanged, a stamp not taken within `RACY_NS` of a change, and the old index's digest and grammar key. Otherwise the source is read.
+priv fn reused_frame(shared: Shared, path: str, key: [u8; 32]) -> Option<Out> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let k = match shared.kept.files.get_cloned(path) {
+        .Some(k) => k,
+        .None => return .None,
+    }
+    if shared.place == 0 {
+        if k.stamp.mtime + RACY_NS >= shared.kept.taken || k.stamp.changed + RACY_NS >= shared.kept.taken { return .None }
+        let now = match stamp_at("${shared.root}/$path")? {
+            .Some(s) => s,
+            .None => return .None,
+        }
+        // A stamp that moved is trusted only as git vouches for it: the same blob, not changed, the same settings.
+        if !same(now, k.stamp) && !vouched(shared.git, path, k.git, now) { return .None }
+    } else {
+        // Another root of the same folder: git's id only. The stamps of the other folder are never compared.
+        let now = match stamp_at("${shared.root}/$path")? {
+            .Some(s) => s,
+            .None => return .None,
+        }
+        if !vouched(shared.git, path, k.git, now) { return .None }
+    }
+    if shared.old.get_cloned(path) is .Some(old) {
+        if old.content == k.digest && old.key == key {
+            if frame_of(shared, old) is .Some(_) { return .Some(.Reuse { old, content: k.digest, key }) }
+        }
+    }
+    .None
+}
+
+priv fn read_one(shared: Shared, path: str) -> Read needs { std.sys.Fs } {
+    try {
+        let key = shared.keys[pack_index(shared.lang, path)]
+        if reused_frame(shared, path, key)? is .Some(out) { return .Ready { out } }
+        grafel.opens.note(shared.opens.clone(), "facts", path.clone())
+        let src = std.sys.Fs.read("${shared.root}/$path")?
+        let content = std.crypto.sha256(src)
+        if shared.old.get_cloned(path) is .Some(old) {
+            if old.content == content && old.key == key {
+                if frame_of(shared, old) is .Some(_) { return .Ready { out: .Reuse { old, content, key } } }
+            }
+        }
+        let why = left_out_why(path, src)
+        if why.len() > 0 { return .Ready { out: .Left { why } } }
+        .Parse { src: move src, content }
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound || kind is .NotDir { .Ready { out: .Gone } }
+            else { .Ready { out: .Failed { why: "cannot be read: $kind" } } }
+        }
+    }
+}
+
+/// One worker's job. Each grammar's files are parsed by one parser of that grammar, opened at the first of them.
+priv fn work(shared: Shared, job: Job) -> Batch needs { bloody.treesitter.TsFlat, std.sys.Fs } {
+    let outs: Vec<Out> = []
+    for i in 0..job.paths.len() { outs.push(.Gone) }
+    for i in 0..job.paths.len() {
+        match job.reads[i] {
+            .Ready { out } => { outs[i] = out.clone() }
+            .Parse { .. } => {}
+        }
+    }
+    let fatal: Fatal = .Fine
+    for g in 0..shared.packs.len() {
+        if !(fatal is .Fine) { break }
+        fatal = parse_group(shared, job, g, mut outs)
+    }
+    Batch { outs, fatal }
+}
+
+/// Parses the files of the job that need parsing and are read with grammar `g`.
+priv fn parse_group(shared: Shared, job: Job, g: u64, mut outs: Vec<Out>) -> Fatal needs { bloody.treesitter.TsFlat, std.sys.Fs } {
+    let want: Vec<u64> = []
+    for i in 0..job.paths.len() {
+        let parse = match job.reads[i] {
+            .Parse { .. } => true,
+            .Ready { .. } => false,
+        }
+        if parse && pack_index(shared.lang, job.paths[i]) == g { want.push(i) }
+    }
+    if want.len() == 0 { return Fatal.Fine }
+    parse_from(shared, job, g, want, mut outs)
+}
+
+priv fn parse_from(shared: Shared, job: Job, g: u64, want: Vec<u64>, mut outs: Vec<Out>) -> Fatal
+    needs { std.sys.Fs, bloody.treesitter.TsFlat } {
+    try {
+        let p = bloody.treesitter.Parser.open(shared.packs[g].clone())?
+        defer p.close()
+        for i in want {
+            match job.reads[i] {
+                .Parse { src, content } => { outs[i] = parsed(p, shared, job.paths[i], src, content, shared.keys[g])? }
+                .Ready { .. } => {}
+            }
+        }
+        Fatal.Fine
+    } catch {
+        std.sys.IoError { path, kind } => .Io { path: path.clone(), kind },
+        bloody.treesitter.NotInstalled { lang, folder } => .NotInstalled { lang: lang.clone(), folder: folder.clone() },
+        bloody.treesitter.CannotLoad { lang, folder, why } => .CannotLoad { lang: lang.clone(), folder: folder.clone(), why: why.clone() },
+        bloody.treesitter.NoSymbol { lang, folder, symbol } => .NoSymbol { lang: lang.clone(), folder: folder.clone(), symbol: symbol.clone() },
+        bloody.treesitter.BadGrammar { lang, folder, version } => .BadGrammar { lang: lang.clone(), folder: folder.clone(), version },
+        bloody.treesitter.BadQuery { code, at } => .BadQuery { code, at },
+        bloody.treesitter.NoSuchName { name } => .NoSuchName { name: name.clone() },
+    }
+}
+
+priv fn parsed(p: bloody.treesitter.Parser, shared: Shared, path: str, src: [u8], content: [u8; 32], key: [u8; 32]) -> Out
+    needs { bloody.treesitter.TsFlat } fails { bloody.treesitter.NoSuchName } {
+    if src.len() > shared.max_bytes { return .Failed { why: "larger than ${shared.max_bytes} bytes" } }
+    try {
+        let t = p.parse_within(src, shared.parse_ms)?
+        let rows = match shared.lang {
+            .Java => grafel.extract.java.rows(p, t, src)?,
+            .TypeScript => grafel.extract.typescript.rows(p, t, src)?,
+            .Python => grafel.extract.python.rows(p, t, src)?,
+            .Blood => grafel.extract.blood.rows(p, t, src, shared.pkg)?,
+            .Go => grafel.extract.go.rows(p, t, src)?,
+            .CSharp => grafel.extract.csharp.rows(p, t, src)?,
+        }
+        let wide = shared.gate_all || (shared.gates.len() > 0 && bloody.treesitter.TsFlat.names(src, shared.gates.view_of()) > 0)
+        let text = text_frame(path, src, rows.view_of(), decl_lines(rows.view_of(), wide).view_of())
+        let record = std.bytes.Bytes.new()
+        grafel.wire.put_str(mut record, std.bytes.of_str(path))
+        for r in rows { grafel.wire.put_row(mut record, r) }
+        // The marker makes a frame change when only the syntax-error state changes, so an edit sees it.
+        if t.has_error { grafel.wire.put_row(mut record, grafel.wire.Row { k: 'Q', s: 0, e: 0, l: 0, el: 0, a: [], b: [], c: [] }) }
+        if (shared.calls || shared.full) && shared.lang != .Blood { grafel.wire.put_row(mut record, grafel.extract.calls.tree_row(p, t, src, shared.full)) }
+        let frame = std.bytes.Bytes.with_capacity(record.len() + 4)
+        frame.push_u32_le(record.len().to_u32())
+        frame.push_bytes(record.view_of())
+        Out.Kept { frame: frame.into_vec(), content, has_error: t.has_error, reused: false, key, text: text }
+    } catch {
+        bloody.treesitter.TooSlow { limit_ms } => .Failed { why: "parse took over $limit_ms ms" },
+        bloody.treesitter.ParseFailed { code } => .Failed { why: "parse failed with code $code" },
+        _ => ?,
+    }
+}
+
+priv fn check(f: Fatal) fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol,
+    bloody.treesitter.BadGrammar, bloody.treesitter.BadQuery, bloody.treesitter.NoSuchName } {
+    match f {
+        .Fine => {}
+        .Io { path, kind } => fail std.sys.IoError { path: path.clone(), kind },
+        .NotInstalled { lang, folder } => fail bloody.treesitter.NotInstalled { lang: lang.clone(), folder: folder.clone() },
+        .CannotLoad { lang, folder, why } => fail bloody.treesitter.CannotLoad { lang: lang.clone(), folder: folder.clone(), why: why.clone() },
+        .NoSymbol { lang, folder, symbol } => fail bloody.treesitter.NoSymbol { lang: lang.clone(), folder: folder.clone(), symbol: symbol.clone() },
+        .BadGrammar { lang, folder, version } => fail bloody.treesitter.BadGrammar { lang: lang.clone(), folder: folder.clone(), version },
+        .BadQuery { code, at } => fail bloody.treesitter.BadQuery { code, at },
+        .NoSuchName { name } => fail bloody.treesitter.NoSuchName { name: name.clone() },
+    }
+}
