@@ -38,7 +38,7 @@ def read_two(session: Session):
 
 
 def write_created(session: Session):
-    user = User(email="a@example.com")
+    user = User(name="a")
     session.add(user)
 
 

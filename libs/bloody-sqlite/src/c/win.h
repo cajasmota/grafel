@@ -52,22 +52,6 @@ static int bsq_win_wide(const char *utf8, wchar_t *out, size_t cap, int long_pat
   return 1;
 }
 
-/ Windows helpers shared by the C parts: UTF-8 paths to wide paths, with the long-path prefix.
-#ifndef BSQ_WIN_H
-#define BSQ_WIN_H
-#include <stddef.h>
-#include <stdint.h>
-#include <string.h>
-#ifdef _WIN32
-#include <windows.h>
-#include <wchar.h>
-#include <stdio.h>
-#ifndef BSQ_PATH_MAX
-#define BSQ_PATH_MAX 4096
-#endif
-static int bsq_to_wide(const char *s, wchar_t *out, size_t cap) {
-  return MultiByteToWideChar(CP_UTF8, 0, s, -1, out, (int)cap) > 0;
-}
 static int bsq_from_wide(const wchar_t *s, char *out, size_t cap) {
   return WideCharToMultiByte(CP_UTF8, 0, s, -1, out, (int)cap, NULL, NULL) > 0;
 }
