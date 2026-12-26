@@ -400,7 +400,10 @@ priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.
             i += 1
         }
     }
-    if in_folder != "" {
+    if in_folder != "" && std.sys.Fs.exists("$in_folder/graph.db")? {
+        dir = in_folder.clone()
+        explicit = true
+    } else if in_folder != "" {
         root = grafel.places.root_of(in_folder)?
         dir = grafel.places.index_dir(root.clone())?
         explicit = true
@@ -631,11 +634,9 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
                     let t0 = std.perf.now_ns()
                     let folder = if v.len() == 2 { v[1].clone() } else { grafel.places.cwd()? }
                     let root = grafel.places.root_of(folder)?
-                    let user = grafel.places.user_home()
-                    let is_home = if user == "" { false } else { root == grafel.places.real(user)? }
-                    if !o.yes && (root == "/" || is_home) {
-                        let what = if root == "/" { "the root folder /" } else { "your home folder $root" }
-                        fail Unanswered { text: "grafel: refusing to index $what: write --yes to index it anyway" }
+                    if !o.yes {
+                        let why = grafel.places.too_wide(root)?
+                        if why != "" { fail Unanswered { text: why } }
                     }
                     let dir = grafel.places.index_dir(root.clone())?
                     index_all(root.clone(), dir.clone(), o)?

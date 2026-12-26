@@ -27,13 +27,21 @@ pub fn real(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
 /// The nearest folder above `folder` that has a `.git` entry, a folder or a file (a worktree), else `folder` itself.
 /// The answer is a real path. No git is started.
 pub fn root_of(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let at = real(folder)?
+    let start = real(folder)?
+    let at = start.clone()
     loop {
         if std.sys.Fs.exists(std.path.join(at, ".git"))? { return at }
         let up: Option<str> = try { Option.Some(std.path.parent(at)?) } catch { std.NotFound { .. } => Option.None }
-        let .Some(next) = up else { return at }
+        let .Some(next) = up else { return start }
         at = next
     }
+}
+
+/// Why `root` is not indexed without being asked twice: it is the whole disk or the whole home folder. Else "".
+pub fn too_wide(root: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let user = user_home()
+    let what = if root == "/" { "the root folder /" } else if user != "" && root == real(user)? { "your home folder $root" } else { return "" }
+    "grafel: refusing to index $what: grafel index --yes does it anyway"
 }
 
 /// The index folder of a repository root: $GRAFEL_HOME/repos/<last name>-<8 hex digits of the path's hash>.
@@ -269,6 +277,10 @@ pub fn refresh(root: str, dir: str, has_index: bool) -> Fresh
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let h = home()
     std.sys.Fs.make_dir_all(h)?
+    if !has_index {
+        let why = too_wide(root)?
+        if why != "" { return Fresh { ready: false, first: true, running: false, note: why } }
+    }
     if machine_busy() { return busy_fresh(dir.clone(), has_index) }
     std.sys.Fs.make_dir_all(dir.clone())?
     let status = refresh_status_path()
