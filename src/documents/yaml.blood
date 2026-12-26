@@ -150,43 +150,79 @@ fn apply_mods(mut p: Yp, node: u32, tag: str, anchor: str) fails { Bad } {
 fn quote_string(mut p: Yp) -> str fails { Bad } {
     let ln = (p.li + 1).to_u32()
     let q = p.b[p.at]
-    let e = lend(p, p.li)
+    let is_double = q == '"'
     p.at += 1
     let out = std.bytes.Bytes.new()
-    if q == '\'' {
-        while p.at < e {
-            let c = p.b[p.at]
-            if c == '\'' {
-                if p.at + 1 < e && p.b[p.at + 1] == '\'' {
-                    out.push_byte('\'')
-                    p.at += 2
-                } else {
-                    p.at += 1
-                    return try { out.to_str()? } catch { std.Malformed { .. } => fail ybad(ln, "not UTF-8") }
+    while true {
+        if p.li >= p.lines.len() { fail ybad(ln, "unterminated string") }
+        let e = lend(p, p.li)
+        if p.at >= e {
+            // A line break in a quoted text folds: one break is a space,
+            // each empty line after it adds a line break.
+            if p.li + 1 >= p.lines.len() { fail ybad(ln, "unterminated string") }
+            let breaks: u64 = 1
+            p.li += 1
+            p.at = lstart(p, p.li)
+            while true {
+                let ne = lend(p, p.li)
+                while p.at < ne && (p.b[p.at] == ' ' || p.b[p.at] == '\t') { p.at += 1 }
+                if p.at >= ne {
+                    if p.li + 1 >= p.lines.len() { fail ybad(ln, "unterminated string") }
+                    breaks += 1
+                    p.li += 1
+                    p.at = lstart(p, p.li)
+                    continue
                 }
-            } else {
-                out.push_byte(c)
-                p.at += 1
+                break
             }
+            if breaks == 1 { out.push_byte(' ') }
+            else { for _ in 0..(breaks - 1) { out.push_byte(10) } }
+            continue
         }
-        fail ybad(ln, "unterminated string")
-    }
-    while p.at < e {
         let c = p.b[p.at]
-        if c == '"' {
+        if c == ' ' || c == '\t' {
+            let start = p.at
+            while p.at < e && (p.b[p.at] == ' ' || p.b[p.at] == '\t') { p.at += 1 }
+            if p.at < e { for k in start..p.at { out.push_byte(p.b[k]) } }
+            continue
+        }
+        if c == q {
+            if !is_double && p.at + 1 < e && p.b[p.at + 1] == '\'' {
+                out.push_byte('\'')
+                p.at += 2
+                continue
+            }
             p.at += 1
             return try { out.to_str()? } catch { std.Malformed { .. } => fail ybad(ln, "not UTF-8") }
         }
-        if c == '\\' {
+        if is_double && c == '\\' {
             p.at += 1
-            if p.at >= e { fail ybad(ln, "unterminated escape") }
+            if p.at >= e {
+                // A backslash at the end of a line joins the next line without a space.
+                if p.li + 1 >= p.lines.len() { fail ybad(ln, "unterminated string") }
+                p.li += 1
+                p.at = lstart(p, p.li)
+                while true {
+                    let ne = lend(p, p.li)
+                    while p.at < ne && (p.b[p.at] == ' ' || p.b[p.at] == '\t') { p.at += 1 }
+                    if p.at >= ne {
+                        if p.li + 1 >= p.lines.len() { fail ybad(ln, "unterminated string") }
+                        out.push_byte(10)
+                        p.li += 1
+                        p.at = lstart(p, p.li)
+                        continue
+                    }
+                    break
+                }
+                continue
+            }
             let x = p.b[p.at]
             p.at += 1
             if x == '"' || x == '\\' || x == '/' { out.push_byte(x) }
             else if x == '0' { out.push_byte(0) }
             else if x == 'a' { out.push_byte(7) }
             else if x == 'b' { out.push_byte(8) }
-            else if x == 't' { out.push_byte(9) }
+            else if x == 't' || x == '\t' { out.push_byte(9) }
             else if x == 'n' { out.push_byte(10) }
             else if x == 'v' { out.push_byte(11) }
             else if x == 'f' { out.push_byte(12) }
@@ -242,6 +278,66 @@ fn plain_text(p: Yp, a: u64, z: u64, line: u32) -> str fails { Bad } {
     while mut_e > mut_s && (p.b[mut_e - 1] == ' ' || p.b[mut_e - 1] == '\t') { mut_e -= 1 }
     while mut_s < mut_e && (p.b[mut_s] == ' ' || p.b[mut_s] == '\t') { mut_s += 1 }
     yslice(p.b.view_of(), mut_s, mut_e, line)?
+}
+
+fn plain_scan_line(p: Yp, li: u64, start: u64) -> u64 fails { Bad } {
+    let ln = (li + 1).to_u32()
+    let e = lend(p, li)
+    let i = start
+    while i < e {
+        let c = p.b[i]
+        if c == ':' && (i + 1 >= e || p.b[i + 1] == ' ' || p.b[i + 1] == '\t') {
+            fail ybad(ln, "mapping values are not allowed here")
+        }
+        if c == '#' && (i == start || p.b[i - 1] == ' ' || p.b[i - 1] == '\t') { break }
+        i += 1
+    }
+    i
+}
+
+/// A plain scalar in a block: its lines that are indented more go on with it.
+fn plain_block(mut p: Yp, min_cont: u64) -> str fails { Bad } {
+    let ln = (p.li + 1).to_u32()
+    let start = p.at
+    let i = plain_scan_line(p, p.li, start)?
+    let first = plain_text(p, start, i, ln)?
+    let out = std.bytes.Bytes.new()
+    out.push_str(first)
+    let e = lend(p, p.li)
+    let has_comment = i < e && p.b[i] == '#'
+    let last_li = p.li
+    let prev_li = p.li
+    if !has_comment {
+        let k = p.li + 1
+        while k < p.lines.len() {
+            let ks = lstart(p, k)
+            let ke = lend(p, k)
+            let j = ks
+            while j < ke && p.b[j] == ' ' { j += 1 }
+            if j < ke && p.b[j] == '\t' { fail ybad((k + 1).to_u32(), "tab") }
+            if j >= ke {
+                k += 1
+                continue
+            }
+            if p.b[j] == '#' { break }
+            let ind = j - ks
+            if ind < min_cont { break }
+            if ind == 0 && (is_marker(p, k, "---") || is_marker(p, k, "...")) { break }
+            let blanks = k - prev_li - 1
+            if blanks == 0 { out.push_byte(' ') }
+            else { for _ in 0..blanks { out.push_byte(10) } }
+            let ci = plain_scan_line(p, k, j)?
+            let piece = plain_text(p, j, ci, (k + 1).to_u32())?
+            out.push_str(piece)
+            last_li = k
+            prev_li = k
+            if ci < ke && p.b[ci] == '#' { break }
+            k += 1
+        }
+    }
+    p.li = last_li + 1
+    if p.li < p.lines.len() { p.at = lstart(p, p.li) } else { p.at = p.b.len() }
+    try { out.to_str()? } catch { std.Malformed { .. } => fail ybad(ln, "not UTF-8") }
 }
 
 /// The text of a flow plain scalar, ending at a separator or the end of the line.
@@ -407,6 +503,7 @@ fn block_scalar(mut p: Yp, parent_indent: u64) -> u32 fails { Bad } {
         while j < p.lines.len() {
             let s = lstart(p, j)
             let ee = lend(p, j)
+            if s == ee && s == p.b.len() { break }
             let k = s
             while k < ee && p.b[k] == ' ' { k += 1 }
             if k < ee {
@@ -419,78 +516,88 @@ fn block_scalar(mut p: Yp, parent_indent: u64) -> u32 fails { Bad } {
             j += 1
         }
     }
-    if !found {
-        return scalar_node(mut p, TEXT, "", start_line)
-    }
     let body: Vec<str> = []
-    while p.li < p.lines.len() {
-        let s = lstart(p, p.li)
-        let ee = lend(p, p.li)
-        let k = s
-        while k < ee && p.b[k] == ' ' { k += 1 }
-        if k >= ee {
+    let last_content_li: u64 = 0
+    if !found {
+        while p.li < p.lines.len() {
+            let s = lstart(p, p.li)
+            let ee = lend(p, p.li)
+            if s == ee && s == p.b.len() { break }
+            let k = s
+            while k < ee && p.b[k] == ' ' { k += 1 }
+            if k < ee { break }
             body.push("")
             p.li += 1
-            continue
-        }
-        let ind = k - s
-        if ind < content_indent {
-            if ind <= parent_indent { break }
-            fail ybad((p.li + 1).to_u32(), "bad indentation in block scalar")
-        }
-        body.push(yslice(p.b.view_of(), s + content_indent, ee, start_line)?)
-        p.li += 1
-    }
-    let used = body.len()
-    while used > 0 && body[used - 1] == "" { used -= 1 }
-    let trailing = body.len() - used
-    let out = std.bytes.Bytes.new()
-    if fold {
-        let pending: u64 = 0
-        let wrote = false
-        let i: u64 = 0
-        while i < used {
-            if body[i] == "" {
-                pending += 1
-            } else {
-                if wrote {
-                    if pending > 0 {
-                        for _ in 0..pending { out.push_byte(10) }
-                    } else {
-                        out.push_byte(32)
-                    }
-                }
-                out.push_str(body[i])
-                pending = 0
-                wrote = true
-            }
-            i += 1
         }
     } else {
-        let i: u64 = 0
-        while i < used {
-            if i > 0 { out.push_byte(10) }
-            out.push_str(body[i])
-            i += 1
+        while p.li < p.lines.len() {
+            let s = lstart(p, p.li)
+            let ee = lend(p, p.li)
+            if s == ee && s == p.b.len() { break }
+            let k = s
+            while k < ee && p.b[k] == ' ' { k += 1 }
+            if k >= ee {
+                body.push("")
+                p.li += 1
+                continue
+            }
+            let ind = k - s
+            if ind < content_indent {
+                if ind <= parent_indent { break }
+                fail ybad((p.li + 1).to_u32(), "bad indentation in block scalar")
+            }
+            body.push(yslice(p.b.view_of(), s + content_indent, ee, start_line)?)
+            last_content_li = p.li
+            p.li += 1
         }
     }
-    if chomp == '-' {
-        if used == 0 { out.clear() }
-    } else if chomp == '+' {
-        if used > 0 {
-            out.push_byte(10)
-            for _ in 0..trailing { out.push_byte(10) }
-        } else {
+    let first: u64 = 0
+    while first < body.len() && body[first] == "" { first += 1 }
+    if first >= body.len() {
+        let out = std.bytes.Bytes.new()
+        if chomp == '+' {
             for _ in 0..body.len() { out.push_byte(10) }
         }
-    } else {
-        if used > 0 { out.push_byte(10) } else { out.clear() }
+        let text = try { out.to_str()? } catch { std.Malformed { .. } => fail ybad(start_line, "not UTF-8") }
+        return scalar_node(mut p, TEXT, text, start_line)
+    }
+    let last: u64 = body.len() - 1
+    while last > first && body[last] == "" { last -= 1 }
+    let trailing = body.len() - 1 - last
+    let out = std.bytes.Bytes.new()
+    for _ in 0..first { out.push_byte(10) }
+    out.push_str(body[first])
+    let prev = first
+    let i = first + 1
+    while i <= last {
+        if body[i] != "" {
+            let blanks = i - prev - 1
+            let prev_plain = body[prev].byte(0) != ' ' && body[prev].byte(0) != '\t'
+            let cur_plain = body[i].byte(0) != ' ' && body[i].byte(0) != '\t'
+            if fold && prev_plain && cur_plain {
+                if blanks == 0 { out.push_byte(' ') }
+                else { for _ in 0..blanks { out.push_byte(10) } }
+            } else {
+                out.push_byte(10)
+                for _ in 0..blanks { out.push_byte(10) }
+            }
+            out.push_str(body[i])
+            prev = i
+        }
+        i += 1
+    }
+    let line_break = lend(p, last_content_li) < p.b.len()
+    if chomp == '+' {
+        if line_break { out.push_byte(10) }
+        for _ in 0..trailing { out.push_byte(10) }
+    } else if chomp != '-' {
+        if line_break { out.push_byte(10) }
     }
     let text = try { out.to_str()? } catch { std.Malformed { .. } => fail ybad(start_line, "not UTF-8") }
     scalar_node(mut p, TEXT, text, start_line)
 }
 
-fn parse_inline_block(mut p: Yp, parent_indent: u64) -> u32 fails { Bad } {
+fn parse_inline_block(mut p: Yp, parent_indent: u64, min_cont: u64) -> u32 fails { Bad } {
     let ln = (p.li + 1).to_u32()
     let tag = ""
     let anchor = ""
@@ -522,7 +629,7 @@ fn parse_inline_block(mut p: Yp, parent_indent: u64) -> u32 fails { Bad } {
         let indopt = next_content(mut p)?
         let child: u32 = 0
         if indopt is .Some(ind) && ind > parent_indent {
-            child = parse_block(mut p, ind, false)?
+            child = parse_block(mut p, ind, false, parent_indent, min_cont)?
         } else {
             child = scalar_node(mut p, NULL, "", ln)
         }
@@ -548,18 +655,9 @@ fn parse_inline_block(mut p: Yp, parent_indent: u64) -> u32 fails { Bad } {
         apply_mods(mut p, n, tag, anchor)?
         return n
     }
-    let start = p.at
-    let i = p.at
-    while i < e {
-        let x = p.b[i]
-        if x == '#' && (i == start || p.b[i - 1] == ' ' || p.b[i - 1] == '\t') { break }
-        i += 1
-    }
-    p.at = i
-    let s = plain_text(p, start, i, ln)?
+    let s = plain_block(mut p, min_cont)?
     let n = scalar_node(mut p, kind_of_plain(s), s, ln)
     apply_mods(mut p, n, tag, anchor)?
-    finish_block_line(mut p)?
     n
 }
 
@@ -656,14 +754,14 @@ fn parse_map_value(mut p: Yp, indent: u64, entry_line: u32) -> u32 fails { Bad }
         p.li += 1
         let indopt = next_content(mut p)?
         if indopt is .Some(ind) {
-            if ind > indent { return parse_block(mut p, ind, false)? }
-            if ind == indent && is_seq_line(p, p.li, indent) { return parse_block(mut p, ind, false)? }
+            if ind > indent { return parse_block(mut p, ind, false, indent, indent + 1)? }
+            if ind == indent && is_seq_line(p, p.li, indent) { return parse_block(mut p, ind, false, indent, indent + 1)? }
         }
         return scalar_node(mut p, NULL, "", entry_line)
     }
     let c = p.b[p.at]
     if c == '|' || c == '>' { return block_scalar(mut p, indent)? }
-    parse_inline_block(mut p, indent)?
+    parse_inline_block(mut p, indent, indent + 1)?
 }
 
 fn is_seq_line(p: Yp, i: u64, indent: u64) -> bool {
@@ -779,7 +877,7 @@ fn parse_seq(mut p: Yp, indent: u64, here: bool) -> u32 fails { Bad } {
             let indopt = next_content(mut p)?
             let item: u32 = 0
             if indopt is .Some(ni) && ni > indent {
-                item = parse_block(mut p, ni, false)?
+                item = parse_block(mut p, ni, false, indent, indent + 1)?
             } else {
                 item = scalar_node(mut p, NULL, "", ln)
             }
@@ -787,9 +885,9 @@ fn parse_seq(mut p: Yp, indent: u64, here: bool) -> u32 fails { Bad } {
         } else {
             let fc = p.at - s
             let item: u32 = if is_seq_line(p, p.li, fc) || is_explicit_key(p, p.li, fc) || find_colon(p, p.at, e) is .Some(_) {
-                parse_block(mut p, fc, true)?
+                parse_block(mut p, fc, true, indent, indent + 1)?
             } else {
-                parse_inline_block(mut p, indent)?
+                parse_inline_block(mut p, indent, indent + 1)?
             }
             append_child(mut p.t, list, item)
         }
@@ -797,14 +895,14 @@ fn parse_seq(mut p: Yp, indent: u64, here: bool) -> u32 fails { Bad } {
     list
 }
 
-fn parse_block(mut p: Yp, indent: u64, here: bool) -> u32 fails { Bad } {
+fn parse_block(mut p: Yp, indent: u64, here: bool, parent_indent: u64, min_cont: u64) -> u32 fails { Bad } {
     if is_seq_line(p, p.li, indent) { return parse_seq(mut p, indent, here)? }
     if is_explicit_key(p, p.li, indent) { return parse_map(mut p, indent, here)? }
     let s = lstart(p, p.li)
     let e = lend(p, p.li)
     if find_colon(p, s + indent, e) is .Some(_) { return parse_map(mut p, indent, here)? }
     p.at = s + indent
-    parse_inline_block(mut p, indent)?
+    parse_inline_block(mut p, parent_indent, min_cont)?
 }
 
 fn build_lines(b: [u8]) -> Vec<(u64, u64)> {
@@ -857,7 +955,7 @@ fn read_documents(bytes: [u8]) -> Tree fails { Bad } {
             let e = lend(p, p.li)
             if p.at < e && p.b[p.at] != '#' {
                 let fc = p.at - s
-                let doc = parse_block(mut p, fc, true)?
+                let doc = parse_block(mut p, fc, true, 0, 0)?
                 append_child(mut p.t, 0, doc)
             } else {
                 p.li += 1
@@ -870,7 +968,7 @@ fn read_documents(bytes: [u8]) -> Tree fails { Bad } {
                     append_child(mut p.t, 0, n)
                 } else {
                     let ni = match opt { .Some(x) => x, .None => 0 }
-                    let doc = parse_block(mut p, ni, false)?
+                    let doc = parse_block(mut p, ni, false, ni, 0)?
                     append_child(mut p.t, 0, doc)
                 }
             }
@@ -884,7 +982,7 @@ fn read_documents(bytes: [u8]) -> Tree fails { Bad } {
             if more is .None { break }
             continue
         }
-        let doc = parse_block(mut p, ind, false)?
+        let doc = parse_block(mut p, ind, false, ind, 0)?
         append_child(mut p.t, 0, doc)
         let more = next_content(mut p)?
         if more is .None { break }

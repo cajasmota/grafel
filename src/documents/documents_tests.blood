@@ -190,6 +190,52 @@ test "broken YAML says line and reason" {
     assert bad_line("b.yaml", "a: 1\nb: 2\n  c: 3\n") == 3
 }
 
+test "YAML quoted texts cross lines and fold" {
+    let t = parse("mq.yaml", "a: 'one\ntwo\nthree'\nb: '{\"x\": $$in(''$$.y''), \"m\":\n  $$in(''$$.z'')}'\nc: 'one\n\n  two'\nd: \"first\n  second\\\n  third\n\n  fourth\"\n")?
+    let root = t.first[0]
+    assert text(t, get(t, root, "a")) == "one two three"
+    assert text(t, get(t, root, "b")) == "{\"x\": $$in('$$.y'), \"m\": $$in('$$.z')}"
+    assert text(t, get(t, root, "c")) == "one\ntwo"
+    assert text(t, get(t, root, "d")) == "first secondthird\nfourth"
+}
+
+test "YAML quoted texts handle CRLF, tabs and hashes" {
+    let t = parse("mc.yaml", "a: 'one\r\n  # two\r\n\tthree' # tail\r\nb: \"p\tq\r\n  r\"\r\n")?
+    let root = t.first[0]
+    assert text(t, get(t, root, "a")) == "one # two three"
+    assert text(t, get(t, root, "b")) == "p\tq r"
+}
+
+test "YAML plain texts in blocks cross lines" {
+    let t = parse("mp.yaml", "# note\ne:\n  - -c\n  - cmd one\n    && cmd two\n    && cmd three\na: one\n\n  two#x\n\n\n  three # comment\nz: 1\n")?
+    let root = t.first[0]
+    let e = get(t, root, "e")
+    let second = t.next[t.first[e.to_u64()].to_u64()]
+    assert text(t, second) == "cmd one && cmd two && cmd three"
+    assert text(t, get(t, root, "a")) == "one\ntwo#x\n\nthree"
+}
+
+test "YAML folded scalars keep deeper lines and chomp the end" {
+    let t = parse("mf.yaml", "g: >\n  one\n  two\n\n    more\n  three\nh: >-\n  x\n\n\n  y\nk: >+\n  a\n  b\n\n\nm: >\n  c\n  d\n\n\nz: 1\n")?
+    let root = t.first[0]
+    assert text(t, get(t, root, "g")) == "one two\n\n  more\nthree\n"
+    assert text(t, get(t, root, "h")) == "x\n\ny"
+    assert text(t, get(t, root, "k")) == "a b\n\n\n"
+    assert text(t, get(t, root, "m")) == "c d\n"
+}
+
+test "YAML unclosed quoted texts report their first line" {
+    assert bad_line("mu.yaml", "a: 1\nb: 'one\ntwo\n") == 2
+    assert bad_reason("mu.yaml", "a: 1\nb: 'one\ntwo\n") == "unterminated string"
+    assert bad_line("mu.yaml", "a: 1\nb: \"one\\\n  two\n") == 2
+}
+
+test "YAML plain text with a colon is refused" {
+    assert bad_reason("mj.yaml", "j: plain: not a key\n") == "mapping values are not allowed here"
+    assert bad_line("mj.yaml", "j: plain: not a key\n") == 1
+    assert bad_line("mj.yaml", "a: one\n  b: two\n") == 2
+}
+
 test "helpers get, text and path follow the example" {
     let t = parse("p.yaml", "paths:\n  /orders:\n    get: op\n")?
     let root = t.first[0]
