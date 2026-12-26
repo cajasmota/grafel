@@ -1,0 +1,32 @@
+$ flow loadOrder
+loadOrder  web/src/orders.ts:3
+  asks for GET /orders/{id}
+    OrderController.get  server/src/main/java/com/example/orders/OrderController.java:12
+      answers GET /orders/{id}
+  callApi  web/src/api.ts:5
+not in this repository: axios.default (1)
+$ flow createOrder
+createOrder  web/src/orders.ts:7
+  asks for POST /orders
+    OrderController.create  server/src/main/java/com/example/orders/OrderController.java:15
+      answers POST /orders
+  callApi  web/src/api.ts:5
+not in this repository: axios.default (1)
+$ flow loadMissing
+loadMissing  web/src/orders.ts:11
+  asks for GET /missing
+  callApi  web/src/api.ts:5
+not in this repository: axios.default (1)
+$ impact OrderController.get
+OrderController.get  server/src/main/java/com/example/orders/OrderController.java:12
+  answers GET /orders/{id}
+  asked for by loadOrder  web/src/orders.ts:3
+reached from: 1 endpoint, 0 queues, 0 schedules; 1 file; 0 tests
+$ callers /orders/{id}
+1 callers of http:GET:/orders/{id}
+loadOrder  function  web/src/orders.ts:3
+$ callers OrderController.get
+0 callers of OrderController.get
+asks for GET /orders/{id}:
+1 askers of GET /orders/{id}
+loadOrder  function  web/src/orders.ts:3

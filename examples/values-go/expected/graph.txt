@@ -1,4 +1,5 @@
 FetchItems -CALLS-> outside ext:net/http.Get  :52
+FetchItems -REQUESTS-> http:GET:/items  :51
 FetchPath -CALLS-> outside ext:net/http.Get  :56
 Loop.Cycle -CREATES-> Loop  :35
 NewClient -CREATES-> Client  :14
@@ -7,6 +8,9 @@ Use -CALLS-> NewClient  :41
 Use -CALLS-> outside ext:fmt.Sprintf  :42
 Use -CALLS-> outside ext:os.Getenv  :43
 UseFetch -CALLS-> FetchPath  :60
+UseFetch -REQUESTS-> http:GET:/orders  :59
+endpoint http:GET:/items  -:0
+endpoint http:GET:/orders  -:0
 fact Client.SendBase calls left out = 1
 fact Empty.Read calls left out = 1
 fact Loop.Cycle calls left out = 1

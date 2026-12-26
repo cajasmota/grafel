@@ -249,10 +249,10 @@ priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
             for j in pv.from..pv.to { line = line * 10 + (b[j] - '0').to_u32() }
         } else if key == "bound" {
             let v = span_text(b, pv)
-            bound = if v == "cdk" { 14 } else if v == "sdk" { 15 } else { fail grafel.emit.BadEmit { why: "a link of CDK's file bound $v" } }
+            bound = if v == "cdk" { 14 } else if v == "sdk" { 15 } else if v == "needs" { 1 } else { fail grafel.emit.BadEmit { why: "a link of a cross unit bound $v" } }
         }
     }
-    if bound == 0 { fail grafel.emit.BadEmit { why: "a link of CDK's file without a bound" } }
+    if bound == 0 { fail grafel.emit.BadEmit { why: "a link of a cross unit without a bound" } }
     let part = z.part
     let target: u64 = z.local.to_u64() * 2
     let tpart = part

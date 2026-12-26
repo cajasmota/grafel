@@ -1,5 +1,7 @@
 a.py -IMPORTS-> outside ext:falcon  :1
 a.py -IMPORTS-> outside ext:requests  :1
+endpoint http:GET:/x  -:0
 f -CALLS-> outside ext:requests.get  :5
+f -REQUESTS-> http:GET:/x  :4
 file a.py  -:0
 function f  a.py:4

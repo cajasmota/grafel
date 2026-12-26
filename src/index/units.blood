@@ -10,14 +10,11 @@ priv fn calls_langs(langs: [str]) -> Vec<str> {
     out
 }
 
-/// Every language name a folder under `cross/` can be named by.
-priv fn known_langs() -> Vec<str> { ["java", "typescript", "python", "blood", "go"] }
-
 /// The lean form of every language in the folder. The numbers of cross (and of the calls, which ask the same graph) are
 /// numbers of those nodes, so a change to any language's lean.facts is a change to them.
 priv fn all_lean(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = []
-    for l in known_langs() {
+    for l in grafel.lean.langs() {
         let p = std.path.join(dir, "$l/lean.facts")
         if std.sys.Fs.exists(p)? { out.push(p) }
     }
@@ -283,6 +280,7 @@ priv fn join_names(dir: str, calls: [str]) -> Vec<str> needs { std.sys.Fs } fail
     let out: Vec<str> = []
     for f in ["entities.facts", "links.facts", "inputs"] { out.push(std.path.join(dir, "cross/cdk/$f")) }
     for f in ["entities.facts", "links.facts", "inputs", "open.txt", "said.txt"] { out.push(std.path.join(dir, "cross/docs/$f")) }
+    for f in ["entities.facts", "links.facts", "inputs", "open.txt", "said.txt"] { out.push(std.path.join(dir, "cross/needs/$f")) }
     for l in calls {
         for f in ["entities.facts", "links.facts", "open.txt", "inputs", "said.txt"] { out.push(std.path.join(dir, "cross/$l/$f")) }
     }
@@ -320,7 +318,7 @@ pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys
     let snap = grafel.facts.unit_snap(names)?
     let wanted: Map<str, bool> = []
     for l in calls.clone() { wanted.insert(l.clone(), true) }
-    for l in known_langs() {
+    for l in grafel.lean.langs() {
         if !wanted.contains(l) { std.sys.Fs.remove_tree(std.path.join(dir, "cross/$l"))? }
     }
     let ents = std.bytes.Bytes.new()
@@ -365,6 +363,12 @@ pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys
     open.push_bytes(std.sys.Fs.read("$docs/open.txt")?.view_of())
     for x in lines_of(std.sys.Fs.read("$docs/inputs")?.view_of()) { inputs.push_str("$x\n") }
     for s in lines_of(std.sys.Fs.read("$docs/said.txt")?.view_of()) { said_all.push(s.clone()) }
+    let needs = std.path.join(dir, "cross/needs")
+    ents.push_bytes(std.sys.Fs.read("$needs/entities.facts")?.view_of())
+    links.push_bytes(std.sys.Fs.read("$needs/links.facts")?.view_of())
+    open.push_bytes(std.sys.Fs.read("$needs/open.txt")?.view_of())
+    for x in lines_of(std.sys.Fs.read("$needs/inputs")?.view_of()) { inputs.push_str("$x\n") }
+    for s in lines_of(std.sys.Fs.read("$needs/said.txt")?.view_of()) { said_all.push(s.clone()) }
     let said_lines = said_sum(said_all)
     let missing = grafel.lean.write_cross(dir, langs, ents.view_of(), links.view_of())?
     grafel.facts.write_publish("$cross/open.txt", open.view_of())?

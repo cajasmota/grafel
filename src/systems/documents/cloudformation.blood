@@ -142,7 +142,7 @@ pub fn cfn_code_load(dir: str) -> CfnCode
 {
     let out = CfnCode { ops: [], files: [], mains: [], funcs: [] }
     let hb = std.bytes.Bytes.new()
-    for lang in ["java", "typescript", "python", "blood", "go"] {
+    for lang in grafel.lean.langs() {
         let ldir = std.path.join(dir, lang.clone())
         if !std.sys.Fs.exists(std.path.join(ldir.clone(), "lean.facts"))? { continue }
         let part = grafel.lean.part_load(ldir, lang.clone())?

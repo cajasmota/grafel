@@ -11,9 +11,9 @@ pub struct Row {
 }
 
 @derive(std.Eq, std.Hash)
-struct FactKey { file: str, fname: str, line: u32, gives: str, verb: str, path: str }
+pub struct FactKey { pub file: str, pub fname: str, pub line: u32, pub gives: str, pub verb: str, pub path: str }
 
-struct Fact { depth: u32, how: str, lib: str, origin: i64, gid: i64, moved: bool }
+pub struct Fact { pub depth: u32, pub how: str, pub lib: str, pub origin: i64, pub gid: i64, pub moved: bool, pub base: str }
 
 @derive(Copy)
 struct Site { si: u32, fi: u32, n: u32, inst: u32 }
@@ -163,6 +163,20 @@ fn why_vs(vs: Values, v: u32) -> str needs { grafel.db.DbFlat } {
     "address unknown: ${std.text.join(rs, ", ")}"
 }
 
+/// The leading setting pieces of an address before its first fixed text, shown as `${NAME}`.
+fn base_of(toks: [Tok]) -> str {
+    let out: Vec<str> = []
+    for t in toks {
+        if t.kind == TOK_TEXT {
+            if t.text.len() == 0 { continue }
+            break
+        }
+        if t.kind == TOK_SET { out.push("$${${t.text}}") }
+        else if t.kind == TOK_ANY { out.push("{}") }
+    }
+    std.text.join(out, "")
+}
+
 fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32)
     needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let verb = close_val(mut e, row.verb)
@@ -209,6 +223,7 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
             }
             if !compat { continue }
             let pair = ("", false)
+            let base = ""
             if row.gives == "http" {
                 let (p0, t0) = path_of(toks.view_of())
                 let bare = p0.replace("{}", "")
@@ -217,6 +232,7 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
                     continue
                 }
                 pair = (p0, t0)
+                base = base_of(toks)
             } else {
                 let all_any = toks.len() > 0 && toks.all({ t => t.kind == TOK_ANY })
                 if all_any {
@@ -242,14 +258,14 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
             let fk = FactKey { file: w.0, fname: w.1, line: w.2, gives: row.gives.clone(), verb: v.clone(), path: path.clone() }
             let set = true
             if e.facts.contains(fk.clone()) {
-                let old = e.facts.get_cloned(fk.clone()) ?? Fact { depth: 0, how: "", lib: "", origin: 0, gid: 0, moved: false }
+                let old = e.facts.get_cloned(fk.clone()) ?? Fact { depth: 0, how: "", lib: "", origin: 0, gid: 0, moved: false, base: "" }
                 if row.depth >= old.depth { set = false }
             }
             if set {
                 let how = if tail { "tail" } else { "seen" }
                 let fg = gid_of(mut ld, ix, si, fi)
                 e.facts.insert(fk, Fact { depth: row.depth, how: how.clone(), lib: row.lib.clone(),
-                    origin: row.origin, gid: fg, moved: fg != row.origin })
+                    origin: row.origin, gid: fg, moved: fg != row.origin, base: base.clone() })
             }
         }
     }
@@ -877,7 +893,7 @@ pub fn print_engine(e: Engine) -> str needs { grafel.db.DbFlat } {
     }
     let lines: Vec<str> = []
     for k in keys {
-        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", lib: "", origin: 0, gid: 0, moved: false }
+        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", lib: "", origin: 0, gid: 0, moved: false, base: "" }
         let v = if k.verb == "" { "-" } else { k.verb.clone() }
         let fn0 = if k.fname == "" { "-" } else { k.fname.clone() }
         lines.push("${k.gives}  $v  ${k.path}  ${k.file}:${k.line}  $fn0  ${info.how}")

@@ -169,9 +169,27 @@ pub fn find(db: grafel.db.Db, want: str) -> Vec<Ent> needs { grafel.db.DbFlat } 
     find_m(db, mut m, want)?
 }
 
+/// The path of an endpoint `http:<verb>:<path>`; empty for any other name.
+priv fn endpoint_path(name: str) -> str {
+    if !name.starts_with("http:") { return "" }
+    let i: u64 = 5
+    while i < name.len() && name.byte(i) != ':' { i += 1 }
+    if i >= name.len() { return "" }
+    name[i + 1..name.len()].clone()
+}
+
 priv fn find_m(db: grafel.db.Db, mut m: Memo, want: str) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let out: Vec<Ent> = []
     if want.is_empty() { return out }
+    if want.starts_with("/") {
+        let s = db.prepare("select id, name from node where kind = 7 order by id")?
+        defer s.finalize()?
+        while s.step()? {
+            let id = s.column_i64(0)
+            if endpoint_path(s.column_text(1)?.clone()) == want { out.push(node_ent(db, mut m, id)?) }
+        }
+        if out.len() > 0 { return sorted(out) }
+    }
     let names = dot_suffixes(want)
     let tail = after_slash(want)
     let exact_names = names.clone()
@@ -237,14 +255,45 @@ priv fn queues_for(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFl
 }
 
 /// The callers of a node: each node with a CALLS link to it, once. For a queue or topic (kind 8), also its senders.
+/// For an endpoint (kind 7), also the functions that ask for it.
 pub fn callers(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let r = node_row(db, id)?
     if r.kind == 8 {
         let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and (kind = 1 or kind in (8, 12))")?
         return ents_of(db, ids)?
     }
+    if r.kind == 7 {
+        let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and kind in (1, 22)")?
+        return ents_of(db, ids)?
+    }
     let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and kind = 1")?
     ents_of(db, ids)?
+}
+
+/// The endpoints a handler implements: its IMPLEMENTS links to kind 7.
+priv fn endpoints_for(db: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select distinct l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind = 4 and n.kind = 7 order by n.id")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    ids_of(s)?
+}
+
+/// The functions that ask for endpoint `id`: the sources of its REQUESTS links.
+priv fn askers_of(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and kind = 22")?
+    ents_of(db, ids)?
+}
+
+/// `GET /orders/{id}` for endpoint `http:GET:/orders/{id}`.
+priv fn endpoint_words(name: str) -> str {
+    let rest = if name.starts_with("http:") { name[5..name.len()].clone() } else { name.clone() }
+    let parts = rest.split(":")
+    if parts.len() >= 2 {
+        let path = std.text.join(parts.slice(1, parts.len()), ":")
+        "${parts[0]} $path"
+    } else {
+        rest
+    }
 }
 
 /// The word a node's kind is shown by, in plain words; "" for an unknown kind.
@@ -467,6 +516,24 @@ priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.
                         lines.push("${ss[k].name}  ${ss[k].kind}  ${ss[k].file}:${ss[k].line}")
                         files.push(ss[k].file.clone())
                     }
+                }
+            }
+            for ep in endpoints_for(db, e.id)? {
+                let er = node_row(db, ep)?
+                let words = endpoint_words(er.name.clone())
+                let askers = askers_of(db, ep)?
+                if askers.len() == 0 { continue }
+                lines.push("asks for $words:")
+                let total_a = askers.len()
+                let shown_a: u64 = if total_a < n { total_a } else { n }
+                if total_a > shown_a {
+                    lines.push("${total_a} askers of $words, showing $shown_a of $total_a")
+                } else {
+                    lines.push("${total_a} askers of $words")
+                }
+                for k in 0..shown_a {
+                    lines.push("${askers[k].name}  ${askers[k].kind}  ${askers[k].file}:${askers[k].line}")
+                    files.push(askers[k].file.clone())
                 }
             }
         }

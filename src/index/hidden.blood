@@ -51,6 +51,12 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
         defer std.sys.Fs.close_quiet(move held)
         label = "docs"
         ran = grafel.documents.docs_unit(v[1], v[2], o.files)?
+    } else if what == "stage-lean-needs" {
+        if v.len() != 3 { fail Usage { why: usage() } }
+        let held = stage_lock(v[2])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "needs"
+        ran = grafel.values.needs_unit(v[1], v[2], o.files)?
     } else if what == "stage-lean-join" {
         if v.len() < 2 { fail Usage { why: usage() } }
         let held = stage_lock(v[1])?

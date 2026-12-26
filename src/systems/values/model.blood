@@ -380,7 +380,18 @@ fn build_file_maps(mut ix: Index) needs { grafel.db.DbFlat } {
 
 pub fn open_index(dir: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
-    let db = grafel.db.Db.open_read("$dir/graph.db")?
+    open_index_at(dir, "$dir/graph.db")?
+}
+
+/// Opens the unfinished graph.db.part that the cross units read.
+pub fn open_index_part(dir: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    open_index_at(dir, "$dir/graph.db.part")?
+}
+
+fn open_index_at(dir: str, path: str) -> Index needs { std.sys.Fs, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    let db = grafel.db.Db.open_read(path)?
     let ix = Index {
         dir: dir.clone(), db: db, langs: [], maps: [], files: [], bypath: [],
         names: [], name_at: [], imports: [], exports: [], callnames: [],

@@ -1,0 +1,33 @@
+OrderController.create -IMPLEMENTS-> http:POST:/orders  :15
+OrderController.get -IMPLEMENTS-> http:GET:/orders/{id}  :12
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PathVariable  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+api.ts -IMPORTS-> outside ext:axios  :1
+callApi -CALLS-> outside ext:axios.default.request  :6
+createOrder -CALLS-> callApi  :8
+createOrder -REQUESTS-> http:POST:/orders  :7
+endpoint http:GET:/missing  -:0
+endpoint http:GET:/orders/{id}  server/src/main/java/com/example/orders/OrderController.java:12  [spring-mvc-endpoint]
+endpoint http:POST:/orders  server/src/main/java/com/example/orders/OrderController.java:15  [spring-mvc-endpoint]
+fact createOrder base = ${API_URL}
+fact loadMissing base = ${API_URL}
+fact loadOrder base = ${API_URL}
+field api.ts.API_URL: -  :0
+file OrderController.java  -:0  [com.example.orders]
+file api.ts  -:0
+file orders.ts  -:0
+function OrderController.create  server/src/main/java/com/example/orders/OrderController.java:15
+function OrderController.get  server/src/main/java/com/example/orders/OrderController.java:12  [String]
+function callApi  web/src/api.ts:5
+function createOrder  web/src/orders.ts:7
+function loadMissing  web/src/orders.ts:11
+function loadOrder  web/src/orders.ts:3
+loadMissing -CALLS-> callApi  :12
+loadMissing -REQUESTS-> http:GET:/missing  :11
+loadOrder -CALLS-> callApi  :4
+loadOrder -REQUESTS-> http:GET:/orders/{id}  :3
+orders.ts -IMPORTS-> api.ts  :1
+type OrderController  server/src/main/java/com/example/orders/OrderController.java:9

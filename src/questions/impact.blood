@@ -303,6 +303,7 @@ priv fn impact_prefix(kind: u8) -> str {
         15 => "written by ",
         8 => "sent by ",
         12 => "sent by ",
+        22 => "asked for by ",
         _ => "",
     }
 }
@@ -418,12 +419,19 @@ priv fn impact_kids_function(db: grafel.db.Db, mut st: ImpactState, mut kids: Ve
             }
         }
     }
+    let asked: Map<i64, u8> = []
     for e in impact_out(db, id, "4")? {
         if e.dst > 0 {
             let er = impact_row(db, mut st, e.dst)?
-            if er.kind == 7 { impact_endpoint_kid(db, mut st, mut kids, e.dst)? }
+            if er.kind == 7 {
+                impact_endpoint_kid(db, mut st, mut kids, e.dst)?
+                for a in impact_in(db, e.dst, "22")? {
+                    if a.dst > 0 { impact_note_dep(mut asked, a.dst, 22) }
+                }
+            }
         }
     }
+    impact_kid_deps(db, mut st, mut kids, asked)?
 }
 
 priv fn impact_kids_type(db: grafel.db.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
@@ -507,6 +515,12 @@ priv fn impact_expand_node(db: grafel.db.Db, mut st: ImpactState, mut t: FlowTre
         impact_kids_table(db, mut st, mut kids, id)?
     } else if r.kind == 8 {
         impact_kids_queue(db, mut st, mut kids, id)?
+    } else if r.kind == 7 {
+        let asked: Map<i64, u8> = []
+        for a in impact_in(db, id, "22")? {
+            if a.dst > 0 { impact_note_dep(mut asked, a.dst, 22) }
+        }
+        impact_kid_deps(db, mut st, mut kids, asked)?
     }
     kids.sort_by { a, b => std.slice.cmp(a.key.view_of(), b.key.view_of()) }
     let child_depth = depth + 1

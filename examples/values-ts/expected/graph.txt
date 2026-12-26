@@ -1,3 +1,5 @@
+endpoint http:GET:/items  -:0
+endpoint http:GET:/orders  -:0
 exportsUsed -CALLS-> buildDefault  :70
 exportsUsed -CALLS-> getItems  :72
 fact Client.fetch calls left out = 1
@@ -16,6 +18,7 @@ fact urlBuild calls left out = 1
 fact useClient calls left out = 1
 fact verbs calls left out = 2
 fetchItems -CALLS-> outside ext:axios.default.get  :99
+fetchItems -REQUESTS-> http:GET:/items  :98
 fetchPath -CALLS-> outside ext:axios.default.get  :103
 field Client.base: -  :42
 field VERBS.GET: -  :1
@@ -62,3 +65,4 @@ type VERBS  src/items.ts:1
 useClient -CALLS-> Client.fetch  :55
 useClient -CREATES-> Client  :53
 useFetchPath -CALLS-> fetchPath  :107
+useFetchPath -REQUESTS-> http:GET:/orders  :106

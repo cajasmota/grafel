@@ -218,6 +218,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "stage-lean-cdk" => run_stage(a)?,
         "stage-lean-calls" => run_stage(a)?,
         "stage-lean-docs" => run_stage(a)?,
+        "stage-lean-needs" => run_stage(a)?,
         "stage-lean-join" => run_stage(a)?,
         "stage-db-base" => run_stage(a)?,
         "stage-db-cross" => run_stage(a)?,

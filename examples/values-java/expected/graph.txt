@@ -5,6 +5,7 @@ OrderBuilder.use -CALLS-> OrderBuilder.name  :26
 OrderBuilder.use -CALLS-> OrderBuilder.path  :26
 OrderBuilder.use -CALLS-> OrderBuilder.send  :26
 Service.fetchItems -CALLS-> outside ext:org.springframework.web.client.RestTemplate.getForObject  :33
+Service.fetchItems -REQUESTS-> http:GET:/items  :32
 Service.fetchPath -CALLS-> outside ext:org.springframework.web.client.RestTemplate.getForObject  :37
 Service.java -IMPORTS-> Constants  :1
 Service.java -IMPORTS-> outside ext:org.springframework.beans.factory.annotation.Value  :1
@@ -13,6 +14,9 @@ Service.load -CALLS-> Service.send  :19
 Service.load -CALLS-> outside ext:java.lang.String.format  :24
 Service.load -CREATES-> Service  :25
 Service.useFetch -CALLS-> Service.fetchPath  :41
+Service.useFetch -REQUESTS-> http:GET:/orders  :40
+endpoint http:GET:/items  -:0
+endpoint http:GET:/orders  -:0
 field Constants.ROOT: String  :3
 field OrderBuilder.name: String  :3
 field OrderBuilder.path: String  :3

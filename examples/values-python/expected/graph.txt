@@ -1,7 +1,10 @@
 Service.show -CALLS-> outside ext:os.environ.get  :16
 Service.show -CALLS-> outside ext:str.format  :15
+endpoint http:GET:/items  -:0
+endpoint http:GET:/orders  -:0
 fact Service.show calls left out = 7
 fetch_items -CALLS-> outside ext:requests.get  :23
+fetch_items -REQUESTS-> http:GET:/items  :22
 fetch_path -CALLS-> outside ext:requests.get  :27
 field Service.base: -  :7
 field Service.root: -  :7
@@ -18,3 +21,4 @@ service.py -IMPORTS-> outside ext:os  :1
 service.py -IMPORTS-> outside ext:requests  :1
 type Service  src/service.py:7
 use_fetch -CALLS-> fetch_path  :31
+use_fetch -REQUESTS-> http:GET:/orders  :30

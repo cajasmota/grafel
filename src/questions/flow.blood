@@ -19,6 +19,17 @@ priv fn flow_answer_text(name: str) -> str {
     }
 }
 
+priv fn flow_request_text(name: str) -> str {
+    let rest = if name.starts_with("http:") { name[5..name.len()].clone() } else { name.clone() }
+    let parts = rest.split(":")
+    if parts.len() >= 2 {
+        let path = std.text.join(parts.slice(1, parts.len()), ":")
+        "asks for ${parts[0]} $path"
+    } else {
+        "asks for $rest"
+    }
+}
+
 priv fn flow_getter_name(name: str) -> bool {
     let b = std.bytes.of_str(name)
     let plen: u64 = if name.starts_with("get") || name.starts_with("set") { 3 }
@@ -135,7 +146,7 @@ priv fn flow_expand_function(db: grafel.db.Db, mut st: FlowState, mut t: FlowTre
             }
         }
     }
-    let edges = flow_out(db, id, "1,5,8,10,11,12,14,15")?
+    let edges = flow_out(db, id, "1,5,8,10,11,12,14,15,22")?
     let via: Map<i64, bool> = []
     for e in edges {
         if e.kind == 1 && e.dst > 0 && flow_is_interface_method(db, mut st, e.dst)? {
@@ -205,6 +216,12 @@ priv fn flow_expand_function(db: grafel.db.Db, mut st: FlowState, mut t: FlowTre
         } else if e.kind == 11 {
             if e.dst > 0 {
                 let _ = flow_add_entity(db, mut st, mut t, parent, depth, e.dst, "", "")?
+            }
+        } else if e.kind == 22 {
+            if e.dst > 0 {
+                let a = flow_row(db, mut st, e.dst)?
+                let text = flow_request_text(a.name.clone())
+                let _ = flow_add_custom(mut t, parent, depth, e.dst, text)
             }
         }
     }

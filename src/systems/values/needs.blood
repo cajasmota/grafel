@@ -1,0 +1,563 @@
+/// The `needs` unit of `cross`: what the follower finds as HTTP needs becomes REQUESTS links from the function to the
+/// endpoint that offers the address, or to an open endpoint of its own.
+namespace grafel.values
+
+struct Need {
+    file: str,
+    fname: str,
+    line: u32,
+    verb: str,
+    path: str,
+    base: str,
+    gid: i64,
+}
+
+struct Offer {
+    id: [u8; 16],
+    verb: str,
+    path: str,
+    norm: str,
+    file: str,
+    fixed: u32,
+}
+
+struct NeedMatch {
+    offers: Vec<Offer>,
+    prefix: str,
+}
+
+fn needs_nz(s: grafel.db.Stmt, c: u32) -> i64 needs { grafel.db.DbFlat } {
+    if s.column_is_null(c) { 0 } else { s.column_i64(c) }
+}
+
+struct NRow {
+    kind: u8,
+    form: u8,
+    owner: i64,
+    file: i64,
+    line: u32,
+    name: str,
+    extra: Option<str>,
+}
+
+fn needs_row(db: grafel.db.Db, id: i64) -> Option<NRow> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select kind, form, owner, file, line, name, extra from node where id = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if !s.step()? { return .None }
+    let extra: Option<str> = if s.column_is_null(6) { .None } else { .Some(s.column_text(6)?.clone()) }
+    .Some(NRow { kind: s.column_i64(0).to_u8(), form: s.column_i64(1).to_u8(), owner: needs_nz(s, 2),
+        file: needs_nz(s, 3), line: s.column_i64(4).to_u32(), name: s.column_text(5)?.clone(), extra })
+}
+
+fn needs_file_path(db: grafel.db.Db, file_id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if file_id <= 0 { return "" }
+    let s = db.prepare("select path from file where node = ?1 limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, file_id)?
+    if s.step()? { s.column_text(0)?.clone() } else { "" }
+}
+
+fn needs_kind_word(kind: u8) -> str {
+    match kind {
+        2 | 3 => "SCOPE.Component", 4 => "SCOPE.Operation", 6 => "Route", 7 => "http_endpoint_definition",
+        8 => "SCOPE.MessageTopic", 9 => "SCOPE.Datastore", _ => "",
+    }
+}
+
+fn needs_form_word(kind: u8, form: u8) -> str {
+    match form {
+        1 => "class", 2 => "interface", 3 => "enum", 4 => "record", 5 => "annotation", 6 => "method", 7 => "constructor",
+        8 => "struct", 9 => "alias", 10 => "object", 11 => "type", 12 => "function", 13 => "service", 14 => "test",
+        _ => if kind == 7 { "route" } else { "" },
+    }
+}
+
+fn needs_shown(db: grafel.db.Db, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let parts: Vec<str> = []
+    let cur = id
+    let steps: u64 = 0
+    while cur > 0 && steps < 20 {
+        steps += 1
+        let r = match needs_row(db, cur)? {
+            .Some(x) => x,
+            .None => break,
+        }
+        parts.push(r.name.clone())
+        if r.owner > 0 {
+            match needs_row(db, r.owner)? {
+                .Some(o) => if o.kind == 3 { cur = r.owner; continue } else { break },
+                .None => break,
+            }
+        } else {
+            break
+        }
+    }
+    parts.reverse()
+    std.text.join(parts, ".")
+}
+
+fn needs_entity_id(kind: str, name: str, file: str, qname: str) -> [u8; 16] {
+    let hb = std.bytes.Bytes.new()
+    for part in [kind.clone(), name.clone(), file.clone(), qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
+    grafel.key.h128_of(hb.view_of())
+}
+
+fn needs_identity(db: grafel.db.Db, id: i64) -> Option<[u8; 16]> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if id <= 0 { return .None }
+    let r = match needs_row(db, id)? {
+        .Some(x) => x,
+        .None => return .None,
+    }
+    if r.kind < 2 || r.kind == 5 || r.kind > 9 { return .None }
+    let path = if r.kind == 2 { needs_file_path(db, id)? } else { needs_file_path(db, r.file)? }
+    let name = if r.kind == 3 || r.kind == 4 { needs_shown(db, id)? } else { r.name.clone() }
+    let qname = if r.kind == 3 || r.kind == 4 {
+        let file_row = match needs_row(db, r.file)? {
+            .Some(x) => x,
+            .None => NRow { kind: 2, form: 0, owner: 0, file: 0, line: 0, name: "", extra: .None },
+        }
+        let lang = file_row.form
+        let file_extra = match file_row.extra {
+            .Some(x) => x.clone(),
+            .None => "".clone(),
+        }
+        let q = ""
+        if lang == 1 || lang == 4 {
+            if lang == 1 || file_extra.len() > 0 { q = "${file_extra}.${name}" } else { q = name.clone() }
+            if r.kind == 4 && lang == 1 {
+                let ex = match r.extra { .Some(x) => x.clone(), .None => "".clone() }
+                q = "$q($ex)"
+            }
+            q
+        } else if r.extra is .Some(x) {
+            x.clone()
+        } else if lang == 5 {
+            "${file_extra}.${name}"
+        } else {
+            let base = "${path}#${name}"
+            if r.kind == 3 { "$base:${needs_form_word(r.kind, r.form)}" } else { base }
+        }
+    } else {
+        "".clone()
+    }
+    .Some(needs_entity_id(needs_kind_word(r.kind), name, path, qname))
+}
+
+fn needs_lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' { out.push_byte((c.to_u32() + 32).to_u8()) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+fn needs_upper(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'a' && c <= 'z' { out.push_byte((c.to_u32() - 32).to_u8()) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+fn needs_is_test(p: str) -> bool {
+    if p.ends_with("_test.go") { return true }
+    if p.contains(".test.") || p.contains(".spec.") { return true }
+    if p.contains("/test/") || p.contains("/tests/") || p.contains("/__tests__/") { return true }
+    if p.starts_with("test/") || p.starts_with("tests/") || p.starts_with("e2e/") { return true }
+    if p.contains("/e2e/") || p.contains("/src/test/") { return true }
+    false
+}
+
+fn needs_parse_http(name: str) -> Option<(str, str)> {
+    if !name.starts_with("http:") { return .None }
+    let i: u64 = 5
+    while i < name.len() && name.byte(i) != ':' { i += 1 }
+    if i >= name.len() { return .None }
+    let verb = needs_upper(name[5..i].clone())
+    let path = name[i + 1..name.len()].clone()
+    .Some((verb, path))
+}
+
+/// A segment that is a variable in any framework's route syntax becomes `{}`.
+fn needs_norm_seg(seg: str) -> str {
+    let n = seg.len()
+    if n >= 2 && seg.byte(0) == ':' { return "{}".clone() }
+    if n >= 2 && seg.byte(0) == '*' { return "{}".clone() }
+    if n >= 2 && seg.byte(0) == '<' && seg.byte(n - 1) == '>' { return "{}".clone() }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        let c = seg.byte(i)
+        if c == '{' || c == '<' {
+            let close: u8 = if c == '{' { '}' } else { '>' }
+            let j = i + 1
+            let found = false
+            while j < n {
+                if seg.byte(j) == close { found = true; break }
+                j += 1
+            }
+            if found {
+                // Adjacent `{}` stay one.
+                let view = out.view_of()
+                let already = view.len() >= 2 && view[view.len() - 2] == '{' && view[view.len() - 1] == '}'
+                if !already { out.push_byte('{'); out.push_byte('}') }
+                i = j + 1
+                continue
+            }
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn needs_norm_path(p0: str) -> str {
+    let p = p0.clone()
+    let n = p.len()
+    let mut_end: u64 = n
+    let i: u64 = 0
+    while i < n {
+        let c = p.byte(i)
+        if c == '?' || c == '#' { mut_end = i; break }
+        i += 1
+    }
+    let q = p[0..mut_end].clone()
+    let segs: Vec<str> = []
+    for raw in q.split("/") {
+        if raw == "" { continue }
+        segs.push(needs_norm_seg(raw.clone()))
+    }
+    if segs.len() == 0 { return "/".clone() }
+    "/${std.text.join(segs, "/")}"
+}
+
+fn needs_segs(p: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in p.split("/") {
+        if raw != "" { out.push(raw.clone()) }
+    }
+    out
+}
+
+/// How well a needed address fits an offered one: the number of fixed parts they have in common, or None. A part that varies
+/// in the need fits only one that varies in the offer: `/{}/{}` would be every address of two parts otherwise. A fixed part
+/// of the need may be the value of a varying one (`/users/me` asks for `/users/{id}` when nobody offers `/users/me`).
+fn needs_fit(need: [str], offer: [str]) -> Option<u32> {
+    if need.len() != offer.len() { return .None }
+    let same: u32 = 0
+    for i in 0..need.len() {
+        if need[i] == offer[i] {
+            if need[i] != "{}" { same += 1 }
+        } else if offer[i] != "{}" { return .None }
+    }
+    if same == 0 { .None } else { .Some(same) }
+}
+
+fn needs_fixed(segs: [str]) -> u32 {
+    let n: u32 = 0
+    for s in segs { if s != "{}" { n += 1 } }
+    n
+}
+
+/// The offers that fit an address best. More than five are no answer: the address is too common to say whose it is.
+fn needs_find_offers(verb: str, need_segs: [str], offers: [Offer]) -> Vec<Offer> {
+    let best: u32 = 0
+    let all: Vec<Offer> = []
+    for o in offers {
+        if o.verb != verb && o.verb != "ANY" && verb != "ANY" { continue }
+        let .Some(n) = needs_fit(need_segs, needs_segs(o.norm.clone()).view_of()) else { continue }
+        if n < best { continue }
+        if n > best { best = n; all.clear() }
+        all.push(o.clone())
+    }
+    if all.len() > 5 { all.clear() }
+    all
+}
+
+fn needs_join_segs(segs: [str], from: u64) -> str {
+    let out: Vec<str> = []
+    for i in from..segs.len() { out.push(segs[i].clone()) }
+    if out.len() == 0 { "/".clone() } else { std.text.join(out, "/") }
+}
+
+/// Offers for a need: the whole address first, then without one or its first two fixed parts.
+fn needs_match_offers(verb: str, need_path: str, offers: [Offer]) -> NeedMatch {
+    let segs = needs_segs(need_path)
+    let whole = needs_find_offers(verb.clone(), segs.view_of(), offers.clone())
+    if whole.len() > 0 {
+        return NeedMatch { offers: whole, prefix: "" }
+    }
+    if segs.len() >= 2 {
+        let rest = needs_join_segs(segs.view_of(), 1)
+        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), offers.clone())
+        if got.len() > 0 {
+            return NeedMatch { offers: got, prefix: "/${segs[0]}" }
+        }
+    }
+    if segs.len() >= 3 && segs[1] != "{}" {
+        let rest = needs_join_segs(segs.view_of(), 2)
+        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), offers.clone())
+        if got.len() > 0 {
+            return NeedMatch { offers: got, prefix: "/${segs[0]}/${segs[1]}" }
+        }
+    }
+    let none: Vec<Offer> = []
+    NeedMatch { offers: none, prefix: "" }
+}
+
+fn needs_offers(db: grafel.db.Db) -> Vec<Offer> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<Offer> = []
+    let s = db.prepare("select id, name from node where kind = 7 order by id")?
+    defer s.finalize()?
+    while s.step()? {
+        let nid = s.column_i64(0)
+        let name = s.column_text(1)?.clone()
+        let got = match needs_parse_http(name.clone()) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let verb = got.0
+        let norm = needs_norm_path(got.1)
+        let row = match needs_row(db, nid)? {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let file = needs_file_path(db, row.file)?
+        let id = match needs_identity(db, nid)? {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let fixed = needs_fixed(needs_segs(norm.clone()).view_of())
+        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed })
+    }
+    out
+}
+
+fn needs_sort_offers(move v: Vec<Offer>) -> Vec<Offer> {
+    v.sort_by { a, b =>
+        let c = a.path.cmp(b.path.clone())
+        if c is .Equal {
+            let c2 = a.file.cmp(b.file.clone())
+            if c2 is .Equal { std.slice.cmp(a.id, b.id) } else { c2 }
+        } else { c }
+    }
+    v
+}
+
+fn needs_span(b: [u8], s: grafel.wire.Span) -> str {
+    try { std.text.from_utf8_slice(b[s.from..s.to])? } catch {
+        std.Malformed { .. } => {
+            let o = std.bytes.Bytes.new()
+            o.push_bytes(b[s.from..s.to])
+            o.into_str_lossy()
+        }
+    }
+}
+
+fn needs_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
+
+fn needs_entity_frame(mut out: std.bytes.Bytes, name: str, line: u32) {
+    let body = std.bytes.Bytes.new()
+    for s in ["http_endpoint_definition".clone(), name.clone(), "".clone(), "".clone(),
+        "route".clone(), "".clone(), "".clone(), "".clone()] { needs_text(mut body, s) }
+    grafel.wire.put_uvarint(mut body, line.to_u64())
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, base: str, matched: str, one_of: u32) {
+    let props: Vec<(str, str)> = []
+    props.push(("bound".clone(), "needs".clone()))
+    props.push(("line".clone(), "$line"))
+    if base != "" { props.push(("base".clone(), base.clone())) }
+    if matched != "" { props.push(("matched".clone(), matched.clone())) }
+    if one_of > 1 { props.push(("one of".clone(), "$one_of")) }
+    props.sort_by { a, b => a.0.cmp(b.0) }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(from)
+    body.push_bytes(to)
+    needs_text(mut body, "REQUESTS")
+    needs_text(mut body, "")
+    grafel.wire.put_uvarint(mut body, props.len())
+    for p in props {
+        needs_text(mut body, p.0)
+        needs_text(mut body, p.1)
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+fn needs_http_facts(dir: str) -> (Vec<Need>, Vec<(str, u32)>) needs { std.sys.Fs, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    let ix = open_index_part(dir)?
+    defer close_index(move ix)?
+    let tails = fv_tails(ix)
+    let aws = no_aws()
+    let hr = load_http("rules/needs/http.json")?
+    let ld = new_loaded(ix)
+    let e = new_engine()
+    let seed = seed_files(ix, aws, hr)
+    run_engine(mut e, ix, mut ld, tails, aws, hr, ix.rev, seed)?
+    if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
+    if ld.err_kind == 2 { fail grafel.db.DbError { code: ld.err_code, text: ld.err_text.clone() } }
+    let needs: Vec<Need> = []
+    let keys: Vec<FactKey> = []
+    for k in e.facts.keys_view() { if k.gives == "http" { keys.push(k.clone()) } }
+    keys.sort_by { a, b =>
+        let c = a.file.cmp(b.file.clone())
+        if c is .Equal {
+            let c2 = a.fname.cmp(b.fname.clone())
+            if c2 is .Equal {
+                let c3 = a.line.cmp(b.line)
+                if c3 is .Equal {
+                    let c4 = a.verb.cmp(b.verb.clone())
+                    if c4 is .Equal { a.path.cmp(b.path.clone()) } else { c4 }
+                } else { c3 }
+            } else { c2 }
+        } else { c }
+    }
+    for k in keys {
+        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", lib: "", origin: 0, gid: 0, moved: false, base: "" }
+        needs.push(Need { file: k.file.clone(), fname: k.fname.clone(), line: k.line, verb: k.verb.clone(),
+            path: needs_norm_path(k.path.clone()), base: info.base.clone(), gid: info.gid })
+    }
+    let lost: Vec<(str, u32)> = []
+    for reason in e.lost_order {
+        lost.push((reason.clone(), e.lost.get_cloned(reason.clone()) ?? 0))
+    }
+    lost.sort_by { a, b => a.0.cmp(b.0) }
+    (needs, lost)
+}
+
+fn needs_write(dir: str, out: str) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    let got = needs_http_facts(dir)?
+    let needs = got.0
+    let lost = got.1
+    let db = grafel.db.Db.open_read("$dir/graph.db.part")?
+    defer db.close_keep()?
+    let offers = needs_offers(db)?
+    let ents = std.bytes.Bytes.new()
+    let links = std.bytes.Bytes.new()
+    let open_seen: Map<str, bool> = []
+    for nd in needs {
+        if needs_is_test(nd.file.clone()) { continue }
+        let uid = match needs_identity(db, nd.gid)? {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let m = needs_match_offers(nd.verb.clone(), nd.path.clone(), offers.clone())
+        if m.offers.len() > 0 {
+            let chosen = needs_sort_offers(m.offers.clone())
+            let n = chosen.len().to_u32()
+            let matched = if m.prefix != "" { "without ${m.prefix}" } else { "" }
+            for o in chosen {
+                if needs_is_test(o.file.clone()) { continue }
+                if o.file != "" && o.file == nd.file { continue }
+                needs_link_frame(mut links, uid, o.id, nd.line, nd.base.clone(), matched.clone(), n)
+            }
+        } else {
+            let name = "http:${nd.verb}:${nd.path}"
+            let oid = needs_entity_id("http_endpoint_definition", name.clone(), "", "")
+            if !open_seen.contains(name.clone()) {
+                open_seen.insert(name.clone(), true)
+                needs_entity_frame(mut ents, name.clone(), 0)
+            }
+            let one: u32 = 1
+            needs_link_frame(mut links, uid, oid, nd.line, nd.base.clone(), "", one)
+        }
+    }
+    grafel.facts.write_publish("$out/entities.facts", ents.view_of())?
+    grafel.facts.write_publish("$out/links.facts", links.view_of())?
+    let inputs = std.bytes.Bytes.new()
+    let rule_path = "rules/needs/http.json"
+    let rb = std.sys.Fs.read(rule_path)?
+    for b in std.crypto.sha256(rb.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
+    inputs.push_str("\t$rule_path\n")
+    grafel.facts.write_publish("$out/inputs", inputs.view_of())?
+    let open_lines: Vec<str> = []
+    grafel.facts.write_publish("$out/open.txt", b"")?
+    let said: Vec<str> = []
+    if lost.len() > 0 {
+        // Counted by reason in index.log and open.txt.
+        let open_b = std.bytes.Bytes.new()
+        for it in lost {
+            let line = "needs: open: ${it.0} (${it.1})"
+            open_lines.push(line.clone())
+            said.push(line.clone())
+            open_b.push_str("$line\n")
+        }
+        grafel.facts.write_publish("$out/open.txt", open_b.view_of())?
+    }
+    let sb = std.bytes.Bytes.new()
+    for line in said {
+        sb.push_str("$line\n")
+        std.sys.Stdio.eprintln("grafel: $line")
+    }
+    grafel.facts.write_publish("$out/said.txt", sb.view_of())?
+}
+
+fn needs_inputs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = ["rules/needs/http.json"]
+    for l in grafel.lean.langs() {
+        for f in ["syntax.facts", "lean.facts"] {
+            let p = std.path.join(dir, "$l/$f")
+            if std.sys.Fs.exists(p)? { out.push(p) }
+        }
+    }
+    out
+}
+
+fn needs_outs(out: str) -> Vec<str> {
+    ["$out/entities.facts", "$out/links.facts", "$out/inputs", "$out/open.txt", "$out/said.txt"]
+}
+
+fn needs_head(dir: str, names: [str]) -> std.bytes.Bytes {
+    let unit = "needs"
+    for n in names { unit = "$unit\n$n" }
+    grafel.facts.unit_head(unit)
+}
+
+/// True when the unit's record does not hold for the files it read.
+pub fn needs_stale(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = needs_inputs(dir)?
+    let head = needs_head(dir, names.clone())
+    let out = std.path.join(dir, "cross/needs")
+    !grafel.facts.unit_holds("$out/unit.record", head, names, "$out/inputs", needs_outs(out))
+}
+
+fn needs_said_lines(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return out }
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    for l in text.split("\n") { if l != "" { out.push(l.clone()) } }
+    out
+}
+
+/// The `needs` unit: its links in `cross/needs/`, with what it read and what it said. True when it ran.
+pub fn needs_unit(root: str, dir: str, files: str = "") -> bool
+    needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    let out = std.path.join(dir, "cross/needs")
+    std.sys.Fs.make_dir_all(out)?
+    let names = needs_inputs(dir)?
+    let head = needs_head(dir, names.clone())
+    let record = "$out/unit.record"
+    if grafel.facts.unit_holds(record.clone(), head.clone(), names.clone(), "$out/inputs", needs_outs(out.clone())) {
+        for line in needs_said_lines("$out/said.txt") {
+            std.sys.Stdio.eprintln("grafel: $line")
+        }
+        return false
+    }
+    grafel.facts.unit_forget(record.clone())?
+    let snap = grafel.facts.unit_snap(names)?
+    needs_write(dir, out.clone())?
+    let written = grafel.facts.unit_snap(needs_outs(out))?
+    grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
+    true
+}

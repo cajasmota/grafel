@@ -1,5 +1,6 @@
 Svc.byCode -CALLS-> base  :7
 Svc.byCode -CALLS-> outside ext:axios.default.get  :7
+Svc.byCode -REQUESTS-> http:GET:/x/things/:code  :7
 X.one -CALLS-> outside ext:@nestjs/common.Get.Get  :4
 X.one -IMPLEMENTS-> http:GET:/x/things/:code  :5
 d.ts -IMPORTS-> outside ext:axios  :1

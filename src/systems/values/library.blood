@@ -189,6 +189,10 @@ pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, grafel.db.DbFlat } fa
     }
 }
 
+pub fn no_aws() -> AwsRules needs { grafel.db.DbFlat } {
+    AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [] }
+}
+
 fn lib_kind(r: HttpRules, i: u64) -> str needs { grafel.db.DbFlat } {
     if i < r.kinds.len() { r.kinds[i].clone() } else { "" }
 }

@@ -53,6 +53,7 @@ pub fn forward_word(kind: u8, target_kind: u8, sort: str) -> str {
         16 => if sort == "" { "may read table " } else { "may read $sort " },
         17 => if sort == "" { "may write table " } else { "may write $sort " },
         18 => "triggers ",
+        22 => "asks for ",
         _ => "",
     }
 }
@@ -73,6 +74,7 @@ pub fn backward_word(kind: u8, source_kind: u8, sort: str) -> str {
         16 => "may be read by ",
         17 => "may be written by ",
         18 => if source_kind == 12 { "triggered by schedule " } else if sort == "" { "receives from queue " } else { "receives from $sort " },
+        22 => "asked for by ",
         _ => "",
     }
 }
