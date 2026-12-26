@@ -37,7 +37,7 @@ struct R {
     namespaces: Map<str, bool>
     by_key: Map<str, u32>
     by_full: Map<str, Vec<u32>>
-    global_usings: Vec<str>
+    global_usings: Vec<(str, str)>
     global_statics: Vec<str>
     short_types: Map<str, str>
     lib_shorts: Map<str, bool>
@@ -241,21 +241,42 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
     }
     for fi in 0..r.files.len() {
         let n = r.files[fi].imports.len()
+        let scope = global_scope(r.files[fi].path.clone())
         for i in 0..n {
             let imp = r.files[fi].imports[i]
             if imp.flags.contains("global") {
                 if imp.flags.contains("static") {
                     if !r.global_statics.contains(imp.target) { r.global_statics.push(imp.target.clone()) }
-                } else if imp.alias == "" && !r.global_usings.contains(imp.target) {
-                    r.global_usings.push(imp.target.clone())
+                } else if imp.alias == "" {
+                    let seen = false
+                    for g in r.global_usings {
+                        if g.0 == imp.target && g.1 == scope { seen = true; break }
+                    }
+                    if !seen { r.global_usings.push((imp.target.clone(), scope.clone())) }
                 }
             }
         }
     }
     for u in project_usings(dir) {
-        if !r.global_usings.contains(u.clone()) { r.global_usings.push(u.clone()) }
+        let seen = false
+        for g in r.global_usings {
+            if g.0 == u && g.1 == "" { seen = true; break }
+        }
+        if !seen { r.global_usings.push((u.clone(), "")) }
     }
     r
+}
+
+/// A `GlobalUsings.cs` applies to its project folder; a global using in another file keeps applying everywhere.
+fn global_scope(path: str) -> str {
+    let slash: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { slash = i } }
+    let name = if slash == 0 && path.byte(0) != '/' { path.clone() } else { path[slash + 1..path.len()].clone() }
+    if name == "GlobalUsings.cs" {
+        if slash == 0 && path.byte(0) != '/' { return "" }
+        return path[0..slash + 1].clone()
+    }
+    ""
 }
 
 priv fn try_sealed(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {

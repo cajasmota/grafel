@@ -1,0 +1,397 @@
+/// C# tables of EF Core, from the model table in `rules/csharp/ef.json`.
+namespace grafel.resolve.csharp
+
+priv const EF_NONE: u32 = 4294967295
+
+pub struct EfTable { name: str, line: u32 }
+pub struct EfModel { rule: str, tables: Map<u32, EfTable> }
+pub struct EfOp {
+    from: u32, kind: u8, entity: u32, line: u32,
+    call: Vec<u8>, recv: Vec<u8>,
+}
+
+fn ef_type_is(got: str, want: str) -> bool {
+    if got == want { return true }
+    got.ends_with(".$want")
+}
+
+fn ef_in_list(xs: [str], x: str) -> bool {
+    for i in 0..xs.len() { if xs[i] == x { return true } }
+    false
+}
+
+fn ef_last_name(s: str) -> str {
+    let t = s.trim().clone()
+    let cut: u64 = 0
+    for i in 0..t.len() {
+        if t.byte(i) == '.' { cut = i + 1 }
+        else if t.byte(i) == ':' && i > 0 && t.byte(i - 1) == ':' { cut = i + 1 }
+    }
+    t[cut..t.len()].trim().clone()
+}
+
+fn ef_is_context(r: R, cfg: grafel.linkrules.ModelTable, t: u32) -> bool {
+    let c = chain(r, self_typ(r, t))
+    for i in 0..c.libs.len() {
+        if ef_type_is(c.libs[i].l.clone(), cfg.owner_base.clone()) { return true }
+    }
+    false
+}
+
+fn ef_is_set_type(ty: grafel.types.Typ, cfg: grafel.linkrules.ModelTable) -> bool {
+    ty.l != "" && ef_type_is(ty.l.clone(), cfg.set_type.clone())
+}
+
+/// The string of one expression when it is a constant.
+fn ef_const_str(e: [u8], d: u64) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || d > 8 { return "" }
+    let tag = e[0]
+    if tag == 'S' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 1 {
+            let x = p.at(0)
+            return text(e[x.from..x.to])
+        }
+        return ""
+    }
+    if tag == '+' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 2 {
+            let a = p.at(0)
+            let b = p.at(1)
+            let l = ef_const_str(e[a.from..a.to], d + 1)?
+            if l == "" { return "" }
+            let r = ef_const_str(e[b.from..b.to], d + 1)?
+            if r == "" { return "" }
+            return "$l$r"
+        }
+    }
+    ""
+}
+
+fn ef_call_arg0_str(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    let (cs, _) = unwrap_call(e)?
+    let call = e[cs.from..cs.to]
+    if call.len() == 0 || call[0] != 'c' { return "" }
+    let p = grafel.wire.split(call)?
+    if p.len() <= 2 { return "" }
+    let a = p.at(2)
+    let aspan = arg_span(call, a)?
+    ef_const_str(call[aspan.from..aspan.to], 0)?
+}
+
+fn ef_attr_is(got: str, want: str) -> bool {
+    got == want || got == "${want}Attribute"
+}
+
+/// The table named by an attribute on a type, or "".
+fn ef_table_attribute(r: R, cfg: grafel.linkrules.ModelTable, t: u32) -> str fails { grafel.wire.Corrupt } {
+    let ty = r.tys[t.to_u64()]
+    let notes = r.files[ty.file.to_u64()].notes
+    for i in 0..notes.len() {
+        let n = notes[i]
+        if n.s != ty.s || n.e != ty.e { continue }
+        if !ef_attr_is(n.name.clone(), cfg.table_attribute.clone()) { continue }
+        for ai in 0..n.args.len() {
+            let got = ef_const_str(n.args[ai].1.clone(), 0)?
+            if got != "" { return got }
+        }
+    }
+    ""
+}
+
+/// The entity type named by `IEntityTypeConfiguration<T>` in the bases of `t`.
+fn ef_config_entity(r: R, cfg: grafel.linkrules.ModelTable, t: u32) -> u32 fails { grafel.wire.Corrupt } {
+    let ty = r.tys[t.to_u64()]
+    for i in 0..ty.bases.len() {
+        let raw = ty.bases[i].text.clone()
+        let open: Option<u64> = .None
+        let close: Option<u64> = .None
+        let depth: u64 = 0
+        for j in 0..raw.len() {
+            let c = raw.byte(j)
+            if c == '<' {
+                if open.is_none() { open = .Some(j) }
+                depth += 1
+            } else if c == '>' && depth > 0 {
+                depth -= 1
+                if depth == 0 && close.is_none() { close = .Some(j) }
+            }
+        }
+        if open is .Some(o) && close is .Some(cl) {
+            let head = raw[0..o].trim().clone()
+            if ef_last_name(head) == cfg.config_interface {
+                let inner = raw[o + 1..cl].trim().clone()
+                let args = grafel.types.split_top(inner, ',')
+                if args.len() > 0 {
+                    let ent = parse_type(r, args[0].clone(), ty.file, t)
+                    if ent.p != EF_NONE { return ent.p }
+                }
+            }
+        }
+    }
+    EF_NONE
+}
+
+fn ef_entity_receiver_ok(r: R, cfg: grafel.linkrules.ModelTable, t: grafel.types.Typ) -> bool {
+    if !t.known() { return true }
+    if t.p != EF_NONE { return ef_is_context(r, cfg, t.p) }
+    if t.l != "" {
+        return ef_type_is(t.l.clone(), cfg.model_builder.clone()) || ef_type_is(t.l.clone(), cfg.owner_base.clone())
+    }
+    false
+}
+
+/// The entity of a call `Entity<T>(...)` or `Entity<T>()`, or NONE.
+fn ef_entity_from_call(r: R, mut w: W, fi: u32, pos: u32, e: [u8], cfg: grafel.linkrules.ModelTable) -> u32 fails { grafel.wire.Corrupt } {
+    let (cs, targs) = unwrap_call(e)?
+    if targs == "" { return EF_NONE }
+    let call = e[cs.from..cs.to]
+    if call.len() == 0 || call[0] != 'c' { return EF_NONE }
+    let p = grafel.wire.split(call)?
+    if p.len() < 2 { return EF_NONE }
+    let n = p.at(1)
+    if text(call[n.from..n.to]) != cfg.entity_method { return EF_NONE }
+    let rp = p.at(0)
+    let rt = infer_expr(r, mut w, call[rp.from..rp.to], pos)?
+    if !ef_entity_receiver_ok(r, cfg, rt) { return EF_NONE }
+    let args = grafel.types.split_top(targs, ',')
+    if args.len() == 0 { return EF_NONE }
+    let ent = parse_type(r, args[0].clone(), fi, type_at(r, fi, pos))
+    ent.p
+}
+
+/// The entity a `ToTable` call belongs to.
+fn ef_table_target(r: R, mut w: W, cfg: grafel.linkrules.ModelTable, fi: u32, row: grafel.wire.Row) -> u32 fails { grafel.wire.Corrupt } {
+    let t = type_at(r, fi, row.s)
+    if t != EF_NONE {
+        let ent = ef_config_entity(r, cfg, t)?
+        if ent != EF_NONE { return ent }
+    }
+    let (cs, _) = unwrap_call(row.b)?
+    let call = row.b[cs.from..cs.to]
+    if call.len() == 0 || call[0] != 'c' { return EF_NONE }
+    let p = grafel.wire.split(call)?
+    if p.len() < 2 { return EF_NONE }
+    let rp = p.at(0)
+    let recv = call[rp.from..rp.to]
+    let direct = ef_entity_from_call(r, mut w, fi, row.s, recv, cfg)?
+    if direct != EF_NONE { return direct }
+    if recv.len() > 0 && recv[0] == 'v' {
+        let rps = grafel.wire.split(recv)?
+        if rps.len() >= 1 {
+            let ns = rps.at(0)
+            let name = text(recv[ns.from..ns.to])
+            if visible(r, w, name, row.s) is .Some(vr) {
+                if vr.k == 'H' { return ef_entity_from_call(r, mut w, fi, row.s, vr.b.clone(), cfg)? }
+                if vr.k == 'V' && vr.c.len() > 0 { return ef_entity_from_call(r, mut w, fi, row.s, vr.c.clone(), cfg)? }
+            }
+        }
+    }
+    EF_NONE
+}
+
+fn scan_ef_overrides(r: R, cfg: grafel.linkrules.ModelTable, dir: str) -> Map<u32, str> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let out: Map<u32, str> = []
+    if cfg.id == "" || cfg.table_method == "" { return out }
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let at: u64 = 0
+    let fi: u32 = 0
+    loop {
+        if !read_frame(fd, mut at, mut buf)? { break }
+        let _path = frame_rows(buf.view_of(), mut rows, mut spare)?
+        rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
+        let w = empty_w()
+        w.fi = fi
+        for i in 0..rows.len() {
+            let k = rows[i].k
+            if k == 'V' || k == 'W' || k == 'H' { add_local(mut w, rows[i]) }
+        }
+        for i in 0..rows.len() {
+            if rows[i].k != 'C' { continue }
+            if text(rows[i].a) != cfg.table_method { continue }
+            let ent = ef_table_target(r, mut w, cfg, fi, rows[i])?
+            if ent == EF_NONE { continue }
+            let name = ef_call_arg0_str(rows[i].b.clone())?
+            if name != "" { out.insert(ent, name) }
+        }
+        fi += 1
+    }
+    out
+}
+
+/// The tables of the entities of every context, with attribute and `ToTable` names.
+pub fn build_ef_model(r: R, cfg: grafel.linkrules.ModelTable, dir: str) -> EfModel needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let model = EfModel { rule: cfg.id.clone(), tables: [] }
+    if cfg.id == "" { return model }
+    for t in 0..r.tys.len() {
+        if !ef_is_context(r, cfg, t.to_u32()) { continue }
+        for mi in 0..r.tys[t].members.len() {
+            let mem = r.tys[t].members[mi]
+            if mem.form != "property" { continue }
+            let ty = parse_type(r, mem.ret.clone(), mem.file, t.to_u32())
+            if !ef_is_set_type(ty.clone(), cfg) { continue }
+            if ty.a.len() > 0 && ty.a[0].p != EF_NONE {
+                let eid = ty.a[0].p
+                if !model.tables.contains(eid) {
+                    model.tables.insert(eid, EfTable { name: mem.name.clone(), line: r.tys[eid.to_u64()].l })
+                }
+            }
+        }
+    }
+    let overrides = scan_ef_overrides(r, cfg, dir)?
+    for k in overrides.keys_view() {
+        let eid = k.clone()
+        if !model.tables.contains(eid) {
+            let name = overrides.get_cloned(eid) ?? ""
+            model.tables.insert(eid, EfTable { name: name, line: r.tys[eid.to_u64()].l })
+        }
+    }
+    for t in 0..r.tys.len() {
+        let tid = t.to_u32()
+        if !model.tables.contains(tid) { continue }
+        let name = ef_table_attribute(r, cfg, tid)?
+        if name != "" {
+            model.tables.modify(tid, { v => v.name = name.clone() })
+        }
+    }
+    for k in overrides.keys_view() {
+        let eid = k.clone()
+        let name = overrides.get_cloned(eid) ?? ""
+        if name != "" && model.tables.contains(eid) {
+            model.tables.modify(eid, { v => v.name = name.clone() })
+        }
+    }
+    model
+}
+
+fn ef_query_entity_of_type(ty: grafel.types.Typ, cfg: grafel.linkrules.ModelTable, model: EfModel) -> u32 {
+    if ty.l == "" || ty.a.len() == 0 { return EF_NONE }
+    let ok = ef_type_is(ty.l.clone(), cfg.set_type.clone()) || ef_in_list(cfg.query_types, ty.l.clone())
+    if !ok { return EF_NONE }
+    for i in 0..ty.a.len() {
+        if ty.a[i].p != EF_NONE && model.tables.contains(ty.a[i].p) { return ty.a[i].p }
+    }
+    EF_NONE
+}
+
+fn ef_set_receiver_ok(r: R, cfg: grafel.linkrules.ModelTable, t: grafel.types.Typ) -> bool {
+    if t.p != EF_NONE { return ef_is_context(r, cfg, t.p) }
+    if t.l != "" { return ef_type_is(t.l.clone(), cfg.owner_base.clone()) }
+    t.v != ""
+}
+
+fn ef_set_call_entity(r: R, mut w: W, cfg: grafel.linkrules.ModelTable, model: EfModel, fi: u32, pos: u32, call: [u8], targs: str) -> u32 fails { grafel.wire.Corrupt } {
+    if targs == "" { return EF_NONE }
+    let p = grafel.wire.split(call)?
+    if p.len() < 2 { return EF_NONE }
+    let n = p.at(1)
+    if text(call[n.from..n.to]) != cfg.set_method { return EF_NONE }
+    let rp = p.at(0)
+    let rt = infer_expr(r, mut w, call[rp.from..rp.to], pos)?
+    if !ef_set_receiver_ok(r, cfg, rt) { return EF_NONE }
+    let args = grafel.types.split_top(targs, ',')
+    if args.len() == 0 { return EF_NONE }
+    let ty = parse_type(r, args[0].clone(), fi, type_at(r, fi, pos))
+    if ty.p != EF_NONE && model.tables.contains(ty.p) { return ty.p }
+    EF_NONE
+}
+
+fn ef_expr_query_entity(r: R, mut w: W, e: [u8], pos: u32, cfg: grafel.linkrules.ModelTable, model: EfModel, depth: u64) -> u32 fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || depth > 20 { return EF_NONE }
+    let rt = infer_expr(r, mut w, e, pos)?
+    if rt.known() { return ef_query_entity_of_type(rt, cfg, model) }
+    let tag = e[0]
+    if tag == 'g' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return EF_NONE }
+        let ts = p.at(0)
+        let cs = p.at(1)
+        let targs = text(e[ts.from..ts.to])
+        let inner = e[cs.from..cs.to]
+        if inner.len() == 0 || inner[0] != 'c' { return EF_NONE }
+        let ip = grafel.wire.split(inner)?
+        if ip.len() < 2 { return EF_NONE }
+        let n = ip.at(1)
+        let mname = text(inner[n.from..n.to])
+        if mname == cfg.set_method {
+            return ef_set_call_entity(r, mut w, cfg, model, w.fi, pos, inner, targs)?
+        }
+        if ef_in_list(cfg.writes, mname) { return EF_NONE }
+        let rp = ip.at(0)
+        return ef_expr_query_entity(r, mut w, inner[rp.from..rp.to], pos, cfg, model, depth + 1)?
+    }
+    if tag == 'c' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return EF_NONE }
+        let n = p.at(1)
+        let mname = text(e[n.from..n.to])
+        if ef_in_list(cfg.writes, mname) { return EF_NONE }
+        let rp = p.at(0)
+        return ef_expr_query_entity(r, mut w, e[rp.from..rp.to], pos, cfg, model, depth + 1)?
+    }
+    EF_NONE
+}
+
+/// The read or write a call makes on a table, if any.
+pub fn ef_call_op(r: R, mut w: W, fi: u32, x: grafel.wire.Row, from: u32, cfg: grafel.linkrules.ModelTable, model: EfModel) -> Option<EfOp> fails { grafel.wire.Corrupt } {
+    if cfg.id == "" || x.b.len() == 0 { return .None }
+    let (cs, targs) = unwrap_call(x.b)?
+    let call = x.b[cs.from..cs.to]
+    if call.len() == 0 || call[0] != 'c' { return .None }
+    let p = grafel.wire.split(call)?
+    if p.len() < 2 { return .None }
+    let name = text(x.a)
+    let rp = p.at(0)
+    let recv = call[rp.from..rp.to]
+    let qent = ef_expr_query_entity(r, mut w, recv, x.s, cfg, model, 0)?
+    if qent != EF_NONE {
+        let kind: u8 = if ef_in_list(cfg.writes, name.clone()) { 15 } else { 14 }
+        return .Some(EfOp { from, kind, entity: qent, line: x.l, call: x.b.clone(), recv: recv.to_vec() })
+    }
+    if name == cfg.set_method {
+        let ent = ef_set_call_entity(r, mut w, cfg, model, fi, x.s, call, targs)?
+        if ent != EF_NONE {
+            return .Some(EfOp { from, kind: 14, entity: ent, line: x.l, call: x.b.clone(), recv: recv.to_vec() })
+        }
+    }
+    let rt = infer_expr(r, mut w, recv, x.s)?
+    if rt.p != EF_NONE && ef_is_context(r, cfg, rt.p) && ef_in_list(cfg.owner_writes, name.clone()) {
+        if p.len() >= 3 {
+            let a = p.at(2)
+            let aspan = arg_span(call, a)?
+            let arg = call[aspan.from..aspan.to]
+            let at = infer_expr(r, mut w, arg, x.s)?
+            if at.p != EF_NONE && model.tables.contains(at.p) {
+                return .Some(EfOp { from, kind: 15, entity: at.p, line: x.l, call: x.b.clone(), recv: recv.to_vec() })
+            }
+        }
+    }
+    .None
+}
+
+/// A read from a query or foreach variable whose source expression is `e`.
+pub fn ef_init_op(r: R, mut w: W, fi: u32, e: [u8], pos: u32, line: u32, from: u32, cfg: grafel.linkrules.ModelTable, model: EfModel) -> Option<EfOp> fails { grafel.wire.Corrupt } {
+    if cfg.id == "" || e.len() == 0 { return .None }
+    let ent = ef_expr_query_entity(r, mut w, e, pos, cfg, model, 0)?
+    if ent == EF_NONE { return .None }
+    .Some(EfOp { from, kind: 14, entity: ent, line, call: [], recv: [] })
+}
+
+/// Whether the bytes `inner` appear inside `outer`.
+pub fn ef_has_bytes(outer: [u8], inner: [u8]) -> bool {
+    if inner.len() == 0 { return false }
+    if outer.len() < inner.len() { return false }
+    for i in 0..outer.len() - inner.len() + 1 {
+        let ok = true
+        for j in 0..inner.len() {
+            if outer[i + j] != inner[j] { ok = false; break }
+        }
+        if ok { return true }
+    }
+    false
+}

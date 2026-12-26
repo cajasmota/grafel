@@ -179,8 +179,12 @@ fn ns_imports(r: R, fi: u32) -> Vec<str> {
         let imp = r.files[fi.to_u64()].imports[i]
         if imp.alias == "" && !imp.flags.contains("static") && imp.target != "" { out.push(imp.target.clone()) }
     }
+    let path = r.files[fi.to_u64()].path.clone()
     let ng = r.global_usings.len()
-    for i in 0..ng { out.push(r.global_usings[i].clone()) }
+    for i in 0..ng {
+        let scope = r.global_usings[i].1.clone()
+        if scope == "" || path.starts_with(scope.clone()) { out.push(r.global_usings[i].0.clone()) }
+    }
     out
 }
 
@@ -240,10 +244,21 @@ fn named_impl(r: R, s: str, fi: u32, at: u32, written: bool) -> grafel.types.Typ
         else { id = nested_id(r, cur, first) }
         cur = r.tys[cur.to_u64()].parent
     }
-    // Current namespace.
+    // Current namespace and its enclosing namespaces.
     let ns = if at != 4294967295 { r.tys[at.to_u64()].ns.clone() } else { r.files[fi.to_u64()].ns.clone() }
     if id == 4294967295 && ns != "" {
-        id = lookup_id(r, "$ns.$first")
+        let cur = ns.clone()
+        let done = false
+        while !done {
+            let hit = lookup_id(r, "$cur.$first")
+            if hit != 4294967295 { id = hit; break }
+            let last: u64 = 0
+            let has = false
+            for i in 0..cur.len() {
+                if cur.byte(i) == '.' { last = i; has = true }
+            }
+            if !has || last == 0 { done = true } else { cur = cur[0..last].clone() }
+        }
     }
     // Using aliases for project types.
     if id == 4294967295 {

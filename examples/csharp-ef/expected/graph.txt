@@ -1,0 +1,124 @@
+CatalogApi.Add -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.Add  :16
+CatalogApi.Add -WRITES-> CatalogItems  :16
+CatalogApi.Find -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.FindAsync  :20
+CatalogApi.Find -READS-> customers  :20
+CatalogApi.Get -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.SingleOrDefaultAsync  :12
+CatalogApi.Get -READS-> CatalogItems  :12
+CatalogApi.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :2
+CatalogApi.cs -IMPORTS-> outside ext:System.Threading.Tasks  :1
+CatalogItem -MAPS_TO-> CatalogItems  :19
+Customer -MAPS_TO-> customers  :10
+Entities.cs -IMPORTS-> outside ext:System.ComponentModel.DataAnnotations.Schema  :1
+FakeUse.Map -CALLS-> FakeModel.Entity  :22
+FakeUse.Map -CALLS-> outside ext:System.Object.ToTable  :22
+FakeUse.Read -CALLS-> FakeModel.Set  :28
+False.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :1
+GenericQueries.Orders -CALLS-> outside ?Set  :16
+GenericQueries.Orders -READS-> orders  :16
+Order -MAPS_TO-> orders  :5
+OrderQueries.AddToContext -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Add  :25
+OrderQueries.AddToContext -WRITES-> orders  :25
+OrderQueries.All -READS-> orders  :9
+OrderQueries.DeleteOld -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.Where  :21
+OrderQueries.DeleteOld -CALLS-> outside ext:System.Linq.IQueryable.ExecuteDeleteAsync  :21
+OrderQueries.DeleteOld -WRITES-> orders  :21
+OrderQueries.One -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.Set  :13
+OrderQueries.One -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.SingleOrDefaultAsync  :13
+OrderQueries.One -READS-> orders  :13
+OrderQueries.UpdateStatuses -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.Where  :17
+OrderQueries.UpdateStatuses -CALLS-> outside ext:System.Linq.IQueryable.ExecuteUpdateAsync  :17
+OrderQueries.UpdateStatuses -WRITES-> orders  :17
+OrderQueries.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :3
+OrderQueries.cs -IMPORTS-> outside ext:System.Collections.Generic  :1
+OrderQueries.cs -IMPORTS-> outside ext:System.Threading.Tasks  :2
+OrderRepository.Add -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.Add  :21
+OrderRepository.Add -WRITES-> orders  :21
+OrderRepository.AddAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.AddAsync  :25
+OrderRepository.AddAsync -WRITES-> orders  :25
+OrderRepository.FindAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.FindAsync  :13
+OrderRepository.FindAsync -READS-> orders  :13
+OrderRepository.ListAsync -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.Where  :17
+OrderRepository.ListAsync -CALLS-> outside ext:System.Linq.IQueryable.ToListAsync  :17
+OrderRepository.ListAsync -READS-> orders  :17
+OrderRepository.Remove -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.Remove  :33
+OrderRepository.Remove -WRITES-> orders  :33
+OrderRepository.Save -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbContext.SaveChanges  :37
+OrderRepository.Update -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.Update  :29
+OrderRepository.Update -WRITES-> orders  :29
+OrderRepository.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :3
+OrderRepository.cs -IMPORTS-> outside ext:System.Collections.Generic  :1
+OrderRepository.cs -IMPORTS-> outside ext:System.Threading.Tasks  :2
+PaymentMethod -MAPS_TO-> paymentmethods  :15
+PaymentMethodConfiguration -IMPLEMENTS-> outside ext:IEntityTypeConfiguration  :15
+PaymentMethodConfiguration.Configure -CALLS-> outside ext:Microsoft.EntityFrameworkCore.EntityTypeBuilder.ToTable  :17
+ShopContext -EXTENDS-> outside ext:DbContext  :5
+ShopContext.OnModelCreating -CALLS-> outside ext:Microsoft.EntityFrameworkCore.ModelBuilder.Entity  :11
+ShopContext.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :1
+fact OrderQueries.UpdateStatuses calls left out = 1
+fact ShopContext.OnModelCreating calls left out = 1
+field CatalogServices.context: ShopContext  :6
+field GenericQueries._context: TContext  :11
+field OrderQueries.context: ShopContext  :7
+field OrderRepository._context: ShopContext  :8
+file CatalogApi.cs  -:0  [Shop.Data]
+file Entities.cs  -:0  [Shop.Data]
+file False.cs  -:0  [Shop.Data]
+file OrderQueries.cs  -:0  [Shop.Data]
+file OrderRepository.cs  -:0  [Shop.Data]
+file ShopContext.cs  -:0  [Shop.Data]
+function CatalogApi.Add  Services/CatalogApi.cs:15  [CatalogServices;CatalogItem]
+function CatalogApi.Find  Services/CatalogApi.cs:19  [ShopContext;int]
+function CatalogApi.Get  Services/CatalogApi.cs:11  [CatalogServices;int]
+function CatalogItem.Id  Models/Entities.cs:20
+function CatalogServices.CatalogServices  Services/CatalogApi.cs:6  [ShopContext]
+function CatalogServices.Context  Services/CatalogApi.cs:7
+function Customer.Id  Models/Entities.cs:12
+function FakeModel.Entity  Fake/False.cs:6
+function FakeModel.Set  Fake/False.cs:7
+function FakeUse.Map  Fake/False.cs:21  [FakeModel]
+function FakeUse.Read  Fake/False.cs:27  [FakeModel]
+function GenericQueries.GenericQueries  Fake/False.cs:13  [TContext]
+function GenericQueries.Orders  Fake/False.cs:15
+function NotAContext.Shadows  Context/ShopContext.cs:22
+function Order.Id  Models/Entities.cs:6
+function Order.Status  Models/Entities.cs:7
+function OrderQueries.AddToContext  Queries/OrderQueries.cs:24  [Order]
+function OrderQueries.All  Queries/OrderQueries.cs:8
+function OrderQueries.DeleteOld  Queries/OrderQueries.cs:20
+function OrderQueries.One  Queries/OrderQueries.cs:12  [int]
+function OrderQueries.OrderQueries  Queries/OrderQueries.cs:7  [ShopContext]
+function OrderQueries.UpdateStatuses  Queries/OrderQueries.cs:16
+function OrderRepository.Add  Repositories/OrderRepository.cs:20  [Order]
+function OrderRepository.AddAsync  Repositories/OrderRepository.cs:24  [Order]
+function OrderRepository.FindAsync  Repositories/OrderRepository.cs:12  [int]
+function OrderRepository.ListAsync  Repositories/OrderRepository.cs:16
+function OrderRepository.OrderRepository  Repositories/OrderRepository.cs:10  [ShopContext]
+function OrderRepository.Remove  Repositories/OrderRepository.cs:32  [Order]
+function OrderRepository.Save  Repositories/OrderRepository.cs:36
+function OrderRepository.Update  Repositories/OrderRepository.cs:28  [Order]
+function PaymentMethod.Id  Models/Entities.cs:16
+function PaymentMethodConfiguration.Configure  Context/ShopContext.cs:16  [EntityTypeBuilder<PaymentMethod>]
+function Shadow.Id  Models/Entities.cs:24
+function ShopContext.CatalogItems  Context/ShopContext.cs:8
+function ShopContext.Customers  Context/ShopContext.cs:7
+function ShopContext.OnModelCreating  Context/ShopContext.cs:10  [ModelBuilder]
+function ShopContext.Orders  Context/ShopContext.cs:6
+table CatalogItems  -:19  [ef-core]
+table customers  -:10  [ef-core]
+table orders  -:5  [ef-core]
+table paymentmethods  -:15  [ef-core]
+type CatalogApi  Services/CatalogApi.cs:10
+type CatalogItem  Models/Entities.cs:19
+type CatalogServices  Services/CatalogApi.cs:6
+type Customer  Models/Entities.cs:10
+type FakeModel  Fake/False.cs:5
+type FakeUse  Fake/False.cs:20
+type GenericQueries  Fake/False.cs:10
+type NotAContext  Context/ShopContext.cs:21
+type Order  Models/Entities.cs:5
+type OrderQueries  Queries/OrderQueries.cs:7
+type OrderRepository  Repositories/OrderRepository.cs:7
+type PaymentMethod  Models/Entities.cs:15
+type PaymentMethodConfiguration  Context/ShopContext.cs:15
+type Shadow  Models/Entities.cs:23
+type ShopContext  Context/ShopContext.cs:5
