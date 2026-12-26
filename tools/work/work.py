@@ -9,6 +9,7 @@
   work finish KEY           merges a task in review into the branch, then cleans up
   work back KEY "WHY"       gives a task back and cleans up
   work measure FILE.json    [{"milestone","machine","repo","name","value","unit"}]
+  work save "MESSAGE"       commits the coordinator's own changes as the account in the settings
   work push                 export, look for private data, push the branch as the account in the settings
   work export               writes docs/plan/backlog/<epic>.md
   work mcp                  the same over stdio, for the coordinator. Agents reach a smaller one while `run` and `go` work.
@@ -142,7 +143,7 @@ def sh(host, cmd, folder=None, minutes=5, stdin="", ok=False):
     line = f"cd {shlex.quote(folder)} && {cmd}" if folder else cmd
     # The line gets its own process group, so that at the end of the time everything it started ends too.
     end = "$t=shift; $p=fork; if(!$p){setpgrp(0,0); exec @ARGV; exit 127} $SIG{ALRM}=sub{kill 9,-$p; exit 142}; alarm $t; waitpid $p,0; exit($?>>8 || ($? ? 1 : 0))"
-    line = f"perl -e '{end}' {int(minutes * 60)} bash -c {shlex.quote('export PATH=$HOME/.opencode/bin:/opt/homebrew/bin:$PATH; ' + line)}"
+    line = f"perl -e '{end}' {int(minutes * 60)} bash -c {shlex.quote('export PATH=$HOME/gp-work/bin:$HOME/.opencode/bin:/opt/homebrew/bin:$PATH; ' + line)}"
     p = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, line] if host else ["bash", "-c", line], input=stdin, capture_output=True, text=True, errors="replace")
     if ok and p.returncode: raise Refused(f"{cmd.split()[0]} failed on {host or 'this machine'}: {(p.stderr or p.stdout).strip()[-400:]}")
     return p
@@ -394,6 +395,12 @@ def export():
                     f.write(f"| {r['key']} | {r['level']} | {'open' if r['state'] == 'taken' else r['state']} | {r['title']} | {goal} |\n")
 
 
+def save(message):
+    cf = config(); T = cf["tree"]; p = sh(None, cf["check"], T, 10)
+    if p.returncode: raise Refused(f"the check fails: {(p.stdout + p.stderr).strip()[-300:]}")
+    git(T, "add", "-A"); git(T, *[x for k, v in cf["author"].items() for x in ("-c", f"user.{k}={v}")], "commit", "-q", "-m", message); return git(T, "log", "-1", "--format=%h %s")
+
+
 def push():
     """Never with the account that happens to be active: the token of the named one is asked for by name."""
     cf = config(); T = cf["tree"]; export()
@@ -486,6 +493,7 @@ def main(a):
         case ["back", k, why]: print(back(k, why))
         case ["measure", p]: measure(load(p))
         case ["export"]: export()
+        case ["save", m]: print(save(m))
         case ["push"]: print(push())
         case ["mcp"]: mcp()
         case _: print(__doc__); return 2

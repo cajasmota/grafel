@@ -33,4 +33,4 @@ From opencode's own list of models (`https://opencode.ai/inference/go/v1/models`
 
 - All of it counts against one allowance for each account, both Macs together: $100 a month for this model on the plan "Go", at most 20% of it in 5 hours and 50% in a week.
 - Prompts are not kept and not used for training, says the same list.
-- How long the cache lives is not written there. It is being measured (after 5, 20, 60 and 180 minutes). DeepSeek's page for its own service says hours to days, and that a common start is recognised only from the third request on; a branch continues a complete earlier request, which fits what we saw.
+- How long the cache lives is not written there. Measured on the second Mac, one session for each time: after 0 and 5 minutes 11,520 of about 11,800 tokens came from the cache. The answers for 20, 60 and 180 minutes follow. DeepSeek's page for its own service says hours to days, and that a common start is recognised only from the third request on; a branch continues a complete earlier request, which fits what we saw.
