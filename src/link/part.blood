@@ -178,3 +178,68 @@ priv fn put_code(p: Part, v: u32, file: u32, mut hb: std.bytes.Bytes, mut out: V
     let end = if n.length > 0 { n.line + n.length - 1 } else { 0 }
     out.push(Code { id: grafel.key.h128_of(hb.view_of()), node: v, file, line: n.line, end, whole: n.kind == 2 })
 }
+
+/// The first eight bytes of an identity, which tell the entities of one build apart.
+pub fn id_key(id: [u8]) -> u64 {
+    let v: u64 = 0
+    for i in 0..8 { v = v * 256 + id[i].to_u64() }
+    v
+}
+
+/// The number of a link kind (docs/formats.md, Lean graph).
+pub fn link_kind_number(k: [u8]) -> u8 {
+    let kinds = link_kinds()
+    for i in 1..kinds.len() {
+        if std.slice.cmp(k, std.bytes.of_str(kinds[i])) is .Equal { return i.to_u8() }
+    }
+    0
+}
+
+pub fn link_kinds() -> Vec<str> {
+    ["", "CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS", "CREATES", "ROUTES_TO", "SUBSCRIBES_TO", "PUBLISHES_TO", "MAPS_TO",
+        "MAY_CALL", "RUNS", "SENDS_TO", "RECEIVES_FROM", "READS", "WRITES", "MAY_READ", "MAY_WRITE", "TRIGGERS", "PASSES_NAME",
+        "EXPORTS", "CONTAINS"]
+}
+
+/// The word of a form, as the old form had it in `sub`.
+pub fn form_word(kind: u8, form: u8) -> str {
+    match form {
+        1 => "class", 2 => "interface", 3 => "enum", 4 => "record", 5 => "annotation", 6 => "method", 7 => "constructor",
+        8 => "struct", 9 => "alias", 10 => "object", 11 => "type", 12 => "function", 13 => "service", 14 => "test",
+        16 => "queue", 17 => "topic", 18 => "stream", 19 => "event-bus", 20 => "delivery-stream", 24 => "table",
+        25 => "bucket", 32 => "function", 33 => "task", 40 => "state-machine", 48 => "rule", 49 => "schedule",
+        50 => "pipe", 56 => "api", 57 => "user-pool",
+        _ => if kind == 7 { "route" } else { "" },
+    }
+}
+
+/// The qualified name the old form of TypeScript, Python and Blood gave a type or function, when it follows from its
+/// file and shown name: what differs is stored in `extra`. `package` is the file's `extra`.
+pub fn derived_qname(mut to: std.bytes.Bytes, lang: u8, kind: u8, form: u8, path: [u8], package: [u8], shown: [u8]) {
+    if lang == 5 {
+        to.push_bytes(package)
+        to.push_byte('.')
+        to.push_bytes(shown)
+        return
+    }
+    to.push_bytes(path)
+    to.push_byte('#')
+    to.push_bytes(shown)
+    if kind == 3 {
+        to.push_byte(':')
+        to.push_str(form_word(kind, form))
+    }
+}
+
+/// The length of the frame that starts at `at`.
+pub fn frame_end(b: [u8], at: u64) -> u64 fails { grafel.wire.Corrupt } {
+    if at + 4 > b.len() { fail grafel.wire.Corrupt { at } }
+    let n = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+    if at + 4 + n > b.len() { fail grafel.wire.Corrupt { at } }
+    at + 4 + n
+}
+
+/// The number of a language's file form.
+pub fn lang_form(lang: str) -> u8 {
+    match lang { "java" => 1, "typescript" => 2, "python" => 3, "go" => 4, "blood" => 5, _ => 0 }
+}

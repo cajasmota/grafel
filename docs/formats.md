@@ -10,8 +10,8 @@
 | syntax.text | signatures and comments for search |
 | TypeScript grammars by ending | which grammar pack each ending uses |
 | Go resolver | Go names and interface calls |
-| entities.facts | entity rows for the old-form languages |
-| links.facts | link rows for the old-form languages |
+| entities.facts | entity rows of the old form, kept by `cross` (CDK and calls) |
+| links.facts | link rows of the old form, kept by `cross` (CDK and calls) |
 | Graph files (all little-endian unless noted) | the twelve built graph files |
 | Git, one module (`src/git.blood`) | how the indexer asks git |
 | The list of files (`src/files.blood`) | which files a run sees |
@@ -291,10 +291,10 @@ One language, `typescript`, with several grammars. A file's ending picks its pac
 A file is reused only if all of this matches. **Whoever changes what an extractor writes must raise that language's number in `facts_version` in `src/syntax.blood`**, or unchanged files keep their old facts. `EXTRACTOR` is something else: it says which grammar packs fit this program.
 
 ## entities.facts
-One frame per entity: strings kind, name, file, qname, sub, `""`, language, `""`; uvarints line, end; then properties: a uvarint count, and key and value strings sorted by key.
+The old form, kept by `cross` for CDK and the calls. One frame per entity: strings kind, name, file, qname, sub, `""`, language, `""`; uvarints line, end; then properties: a uvarint count, and key and value strings sorted by key.
 
 ## links.facts
-One frame per link: 16 bytes source identity, 16 bytes target identity (zeros if none), strings kind and text, then properties. The properties are always `bound` (the reason) and `line`. Text is empty for a project target, `ext:...` for a library, `?name` when unknown.
+The old form, kept by `cross` for CDK and the calls. One frame per link: 16 bytes source identity, 16 bytes target identity (zeros if none), strings kind and text, then properties. The properties are always `bound` (the reason) and `line`. Text is empty for a project target, `ext:...` for a library, `?name` when unknown.
 
 Identity: `h128([kind, name, file, qname])`.
 
@@ -386,7 +386,7 @@ Our own file, written by `grafel index` (both forms) in each output folder, last
 **What is recorded:**
 - Sources: the files of the language in the list of the run, in order. Stamp: taken before the facts stage reads anything (at the time T above). Digest: the content sha256 the facts stage read, from `syntax.index`.
 - Go only: each `go.mod` in the folder of a source and in every folder above it, up to the root. Stamp and digest taken before the run (the resolver reads them after facts).
-- Outputs: `syntax.facts`, `syntax.index`, `syntax.text`, `entities.facts`, `links.facts`, the twelve graph files, and `src.path` for Go. Stamp after the run; `syntax.facts` also has its digest. A folder of one language of several has no graph files, and its record names none.
+- Outputs: `syntax.facts`, `syntax.index`, `syntax.text`, `lean.facts` in the lean form, the twelve graph files, and `src.path` for Go and TypeScript. Stamp after the run; `syntax.facts` also has its digest. A folder of one language of several has no graph files, and its record names none.
 
 **Stamps first, git only when asked.** `grafel index` takes the stamp of every source once, for all languages, before anything else. Git is asked for the ids (see "Git, one module") only when 50 or more of them have another stamp, when the record's place is another root, or when no language has a record; once for the run. A record's id is taken from the record for a file whose stamp holds, and is set only after a full pass. Git's id of a source is recorded only when the length on disk was the blob's size (`objectsize`), so git had changed nothing on checkout. The git view is not withheld for any setting or attribute name: a filter, ident or working-tree-encoding attribute on a file leaves that file out (it is opened), and a clean filter is never run by us (`diff-files` leaves those files out). The common folder of a record is read from the `.git` files (device and inode), not by asking git.
 
@@ -417,11 +417,11 @@ The run ends when the graph can answer everything: facts and linking per languag
 - **Options:** `--langs java,go` indexes only these. `--no-calls` leaves out the calls to AWS: no calls trees in the facts, no `grafel.calls` in `cross` (CDK stays); it is part of each language's and the graph's record. `--one-process` runs every step in one process. `--times` ends each step with `time <step>: S s, cpu S s, peak rss N MB` (with `--one-process` the peak is that of the process so far).
 - **Steps** are processes of their own: `grafel stage-facts <lang> <root> <dir>`, `stage-resolve <lang> <dir>`, `stage-cross`, `stage-build`, `stage-analyze <dir>`, `stage-search <root> <dir>`. Each holds the `stage.lock` of the folder it writes.
 - **Record of a complete index** (`<dir>/all.record`): `GPDONE`; sha256 of the text `<DONE_FORMAT> <analysis format> <pack path or empty>`; five-uvarint stamps of `run.record`, the three analysis files, and with a pack `search.vec` and the pack; sha256 of all before it. It is written after the search tables. Without a match both steps run again. `search.vec` holds entity numbers, so it and `all.record` are removed before a graph is rebuilt, and before the two steps run.
-- **Folders:** `<dir>/<lang>/` as above minus the graph; `<dir>/cross/` with the `entities.facts` and `links.facts` of the stage between resolving and building; `<dir>` with the graph, `run.record`, `index.lock`.
-- **Build input:** `entities.facts` of each language in the order java, typescript, python, blood, go, then `cross`; then `links.facts` the same way. The first entity of an identity wins; kinds are numbered by first appearance.
+- **Folders:** `<dir>/<lang>/` as above minus the graph; `<dir>/cross/` with the files `cross` makes and its own old-form `entities.facts` and `links.facts` (CDK and the calls); `<dir>` with the graph, `run.record`, `index.lock`.
+- **Build input:** each language's `lean.facts` in the order java, typescript, python, blood, go, then `cross/lean.facts` (see "Graph facts of several languages").
 - **Processes:** `cross` and the building each run as a process of their own (`grafel stage-cross <root> <dir> <lang>...`, `grafel stage-build <dir> <lang>...`; for one language `grafel stage-graph <dir>`), with the output of `grafel index` as theirs. Their exit code is that of `grafel index`; one stopped by a signal gives 1 and says so. A stage holds `<dir>/stage.lock`, so that one that outlives a killed run keeps the next run out.
-- **`cross`** (`grafel.build.cross`): may read the three fact files of every language and `syntax.extra`; writes `entities.facts`, `links.facts` and `inputs` in `<dir>/cross`. It may add links between any entities of the build, and entities of its own (identity is kind, name, file and qualified name; one that a language already made is dropped, so its own qualified names start `cdk:`). It runs exactly when the graph is built. **A change to what it writes must raise `CROSS_FORMAT`; anything else it starts to read must be listed in `cross/inputs`.**
-- **Graph record** (`<dir>/run.record`): `GPALL`; 32-byte sha256 of `RUN_FORMAT`, `BUILD_FORMAT`, `CROSS_FORMAT` and the language names; five-uvarint stamps, in order, of: per language `syntax.facts`, `entities.facts`, `links.facts` (taken before `cross` reads them); the two `cross` files and `cross/inputs`; the twelve graph files; then the sha256 of all before it. Stamps only, except the files listed in `cross/inputs` (what `cross` read besides the facts: a sha256, or `-` for a file that was not there, a tab, the path), whose content is hashed again (`+`: the file only has to be there). A language that ran again builds again. A language that is gone or new changes the list.
+- **`cross`** (`grafel.build.cross`): reads the languages' `lean.facts` and `syntax.extra`; its units keep their own old-form `entities.facts` and `links.facts` in `<dir>/cross/cdk` and `<dir>/cross/<lang>`, and the join writes `cross/lean.facts`, `cross/open.txt` and `cross/inputs` in `<dir>/cross`. It may add links between any nodes, and nodes of its own (identity is kind, name, file and qualified name; one that a language already made is dropped, so its own qualified names start `cdk:`). It runs exactly when the graph is built. **A change to what it writes must raise `CROSS_FORMAT`; anything else it starts to read must be listed in `cross/inputs`.**
+- **Graph record** (`<dir>/run.record`): `GPALL`; 32-byte sha256 of `RUN_FORMAT`, `BUILD_FORMAT`, `CROSS_FORMAT` and the language names; five-uvarint stamps, in order, of: per language `syntax.facts`, `lean.facts` (taken before `cross` reads them); the `cross` files and `cross/inputs`; the twelve graph files; then the sha256 of all before it. Stamps only, except the files listed in `cross/inputs` (what `cross` read besides the facts: a sha256, or `-` for a file that was not there, a tab, the path), whose content is hashed again (`+`: the file only has to be there). A language that ran again builds again. A language that is gone or new changes the list.
 - **Locks:** `<dir>/index.lock` for the whole run, `<dir>/<lang>/index.lock` while that language runs.
 - A language that no longer has files keeps its folder, which nothing reads; if it comes back unchanged, it is reused.
 
@@ -481,7 +481,7 @@ Reads AWS CDK apps (v1 `@aws-cdk/*` and v2 `aws-cdk-lib`) written in TypeScript.
 ## SDK calls (`grafel.calls`, run by `cross` after CDK)
 Calls of the AWS libraries in Go, Java, TypeScript and Python. Which calls exist is `rules/calls/aws.json`; following the address is code, once for all four.
 
-**What is read.** No source file: the calls trees of syntax.facts (above) and `go.mod` and Spring's `application.yml|yaml|properties` (listed in `cross/inputs`). Nothing unless some file imports a library named in `gates`. Then the trees of those files, their folders, what they import and who calls them (2 rounds; 200 MB of source, 3,000,000 tree nodes and 30,000,000 steps of following values; each limit is reported). Each of those is decoded once to index what it declares; after that a tree is decoded again only when a value leads there, and all decoded trees are dropped when they hold more than 300,000 nodes. Who calls whom is read from each language's `links.facts`; handler values and calls with one possible target are worked out for a file when a walk from a CDK function first reaches it. What is written in test, script or tool code is taken as a value only by such code: that is checked where the evaluator takes a value from the tree.
+**What is read.** No source file: the calls trees of syntax.facts (above) and `go.mod` and Spring's `application.yml|yaml|properties` (listed in `cross/inputs`). Nothing unless some file imports a library named in `gates`. Then the trees of those files, their folders, what they import and who calls them (2 rounds; 200 MB of source, 3,000,000 tree nodes and 30,000,000 steps of following values; each limit is reported). Each of those is decoded once to index what it declares; after that a tree is decoded again only when a value leads there, and all decoded trees are dropped when they hold more than 300,000 nodes. Who calls whom is read from each language's `lean.facts`; handler values and calls with one possible target are worked out for a file when a walk from a CDK function first reaches it. What is written in test, script or tool code is taken as a value only by such code: that is checked where the evaluator takes a value from the tree.
 
 **Which facts have trees.** TypeScript of a repository that names `aws-cdk` also has them, with the full syntax, whatever `--no-calls` says. `grafel facts <lang>` asks git whether a tracked file of the language holds one of the `gates` texts; only then does it write `Z` rows, for every file. That answer is part of the key for reusing frames, and `rules/calls` is part of the run record. A file that is read and has no `Z` row is reported as a limit.
 
@@ -569,7 +569,7 @@ Extends "Graph facts" above; what is not said here is as there. `<dir>/<lang>/le
 - CDK's result is read from `entities.facts` and `links.facts` in the old form. Its links name others by the 16-byte id of the old form. The step finds them by working out that id for the nodes of the parts (kind, name, file, qualified name: `grafel.key`), and keeps only those it needs. **A link to a node of a language that is not in this run is left out and counted by kind on stderr.**
 - The calls stage reads who calls whom from the parts' `lean.facts`.
 
-**Languages without native graph linking** (TypeScript, Python, Blood): their `entities.facts` and `links.facts` are turned into `lean.facts` by a step of its own, before `cross`.
+Each language's linking writes its `lean.facts` directly; only `cross` keeps the old `entities.facts` and `links.facts`.
 
 **Algorithms** read links between nodes, and owners where a type or file contains a function; fields are no nodes. They read them from `graph.db` (see "Questions from graph.db" below).
 
@@ -591,7 +591,7 @@ What the text above left open, or what would have lost something.
 
 **Qualified names** (for identities and checks): Java `package.shown(params)`, with the dot also for an empty package; Go `importpath.shown`, or `shown` alone when the path is empty.
 
-**TypeScript, Python and Blood** (turned into `lean.facts` from their old files):
+**TypeScript, Python and Blood** (written straight to `lean.facts`):
 - The qualified name of a type or function follows from the rest: TypeScript and Python `path#shown`, with `:` and the form's word after it for a type; Blood `package.shown`, where the package is the file's `extra`. A node whose qualified name is different keeps it whole in `extra`; else `extra` is none.
 - A field of a module (no type) is owned by its file and its own name is its whole name. So the owner of a field is a type or a file.
 - Their fields have no type: the string is empty. A Blood field's qualified name is that of its owner type (nothing for a file), `.`, its own name.
@@ -906,14 +906,14 @@ X facts beside`: the rows of `node`, `field`, `link`, the links with a node as t
   the file keeps its old stamp, so the records that name it still hold; otherwise the `.tmp` is renamed over it. The bytes are
   compared by size first and then in pieces of one megabyte, so neither file is held whole. The files that use it:
   `<lang>/syntax.facts`, `<lang>/syntax.index`, `<lang>/syntax.extra` and `<lang>/extra.inputs` (TypeScript with CDK),
-  `<lang>/lean.facts` (Java, Go, and the others through `convert`), `<lang>/src.path` (Go), `cross/cdk/*`, `cross/<lang>/*` and
+  `<lang>/lean.facts` (every language), `<lang>/src.path` (Go and TypeScript), `cross/cdk/*`, `cross/<lang>/*` and
   `cross/lean.facts`, `cross/open.txt`, `cross/inputs`. Not used for the twelve graph files (they are built again when the
   graph's inputs changed), `graph.db` (its own edit) and `search.vec` (their records follow).
 - **Units and their records.** A unit that runs when its inputs are the same wastes time, so each one has a record whose identity
   names its inputs (a list that changes gives another record, not a shifted one), and when the record holds the unit is kept and
   says again what it said (`said` file): `<lang>/resolve.record` (linking; inputs `syntax.facts`, `syntax.extra`, the rule
-  files of `rules/<lang>` (in the identity), and for Go `src.path` and the go.mod files; outputs `lean.facts`, `entities.facts`,
-  `links.facts`, `resolve.said`); `cross/cdk/unit.record` (inputs as above, plus the files of `cross/cdk/inputs`; output
+  files of `rules/<lang>` (in the identity), and for Go `src.path` and the go.mod files; outputs `lean.facts`,
+  `resolve.said`); `cross/cdk/unit.record` (inputs as above, plus the files of `cross/cdk/inputs`; output
   `entities.facts`, `links.facts`, `inputs`, `said.txt`); `cross/<lang>/unit.record` (calls: own `syntax.facts` and
   `lean.facts`, `cross/cdk/entities.facts` and `links.facts`); `cross/join.record` (the units' outputs, every `<lang>/lean.facts`).
 - **Search.** The search reads the sources (the words of graph.db's search tables), so it depends on each language's `syntax.index`.

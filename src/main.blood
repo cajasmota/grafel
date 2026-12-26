@@ -592,7 +592,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     match a[0] {
         // grafel rows <lang> <root> <file>...   facts of single files, unsorted
         // grafel facts <lang> <root> <dir>      all files, with reuse
-        // grafel resolve <lang> <dir>           dir/syntax.facts to dir/entities.facts and links.facts
+        // grafel resolve <lang> <dir>           dir/syntax.facts to dir/lean.facts
         // grafel algo <dir>                     the graph algorithms, as text
         // grafel flows <dir>                    the process flows, as text (the reference's own text)
         // grafel communities-in <dir> <folder> [min] [--members]   the communities of one folder, on its own links
@@ -1037,26 +1037,6 @@ priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files:
     if l == .Go || l == .TypeScript { grafel.facts.write_publish("$dir/src.path", std.bytes.of_str(root))? }
     std.sys.Stdio.write_out("files ${s.files}, with errors ${s.with_errors}, reused ${s.reused}\n")?
     for p in s.problems { std.sys.Stdio.eprintln("grafel: left out ${p.path}: ${p.why}") }
-}
-
-/// The stdout lines of `resolve`, without their newlines. A lean unit keeps them, so that a run which does not link
-/// again can say what the linking said (lean_index.blood).
-priv fn resolve_lines(l: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks }
-    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
-    let out: Vec<str> = []
-    let rules: Vec<grafel.rules.Rule> = []
-    for e in std.sys.Fs.list("rules/$l")? {
-        if e.name != "library.json" && e.name.ends_with(".json") {
-            for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/$l/${e.name}")?)? { rules.push(move r) }
-        }
-    }
-    let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/$l/library.json")?)?
-    let (calls, project, library, unresolved) = match lang_of(l)? {
-        .TypeScript => { let s = grafel.resolve.typescript.run(dir, rules, move lib)?; (s.calls, s.project, s.library, s.unresolved) }
-        _ => fail Usage { why: "$l is linked by grafel.resolve.jlean, grafel.resolve.python or grafel.resolve.go" },
-    }
-    out.push("calls $calls: project $project, library $library, unresolved $unresolved")
-    out
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {

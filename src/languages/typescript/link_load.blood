@@ -31,9 +31,6 @@ linear struct R {
     state: Vec<u8>
     /// Per type, once asked for: its chain when nothing is bound to its parameters. One per type at most.
     chains: Map<u32, grafel.types.Chain>
-    /// Entity ids already hashed: one per type and one per method at most.
-    type_ids: Map<u32, grafel.emit.Id>
-    op_ids: Map<u64, grafel.emit.Id>
     /// Slots of loaded bodies, the slot of each cached file, and the slots free for reuse.
     arena: Vec<Body>
     slot_of: Map<u32, u32>
@@ -84,7 +81,7 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
     let facts = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/syntax.facts"))?
     let r = R {
         p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
-        facts, state: [], chains: [], type_ids: [], op_ids: [], arena: [], slot_of: [], free: [], clock: 0,
+        facts, state: [], chains: [], arena: [], slot_of: [], free: [], clock: 0,
         fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [],
     }
     errdefer close_r(move r)

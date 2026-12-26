@@ -1971,12 +1971,8 @@ priv fn graph_outputs() -> Vec<str> {
 
 /// Every output a run leaves in its folder. Without `graph` the folder holds one language of several, and no graph.
 priv fn outputs(l: grafel.syntax.Lang, graph: bool = true, lean: bool = false) -> Vec<str> {
-    let out: Vec<str> = ["syntax.facts", "syntax.index", "syntax.text", "entities.facts", "links.facts"]
-    // In the lean form Java and Go are linked straight to lean.facts; the others keep their links, converted.
-    if lean {
-        if l == .Java || l == .Go || l == .CSharp { out = ["syntax.facts", "syntax.index", "syntax.text"] }
-        out.push("lean.facts")
-    }
+    let out: Vec<str> = ["syntax.facts", "syntax.index", "syntax.text"]
+    if lean { out.push("lean.facts") }
     if graph { for f in graph_outputs() { out.push(f.clone()) } }
     if l == .Go || l == .TypeScript { out.push("src.path") }
     out

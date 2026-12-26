@@ -40,8 +40,8 @@ priv fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.
     out
 }
 
-/// What linking one language says, one line each: "o" for stdout, "e" for stderr. Links it into the lean form (Java,
-/// Go and Python) or as before, then into the lean form (the rest).
+/// What linking one language says, one line each: "o" for stdout, "e" for stderr. Links it straight into the lean
+/// form.
 priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let out: Vec<str> = []
@@ -68,14 +68,19 @@ priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.tas
         }
         let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/python/library.json")?)?
         let s = grafel.resolve.python.lean_run(dir, rules, move lib)?
-        // The run record of grafel.facts still names the old files for Python, so they stay, empty.
-        grafel.facts.write_new(std.path.join(dir, "entities.facts"), b"")?
-        grafel.facts.write_new(std.path.join(dir, "links.facts"), b"")?
+        out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
+    } else if lang == "typescript" {
+        let rules: Vec<grafel.rules.Rule> = []
+        for e in std.sys.Fs.list("rules/typescript")? {
+            if e.name != "library.json" && e.name.ends_with(".json") {
+                for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/typescript/${e.name}")?)? { rules.push(move r) }
+            }
+        }
+        let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/typescript/library.json")?)?
+        let s = grafel.resolve.typescript.lean_run(dir, rules, move lib)?
         out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
     } else {
-        for x in resolve_lines(lang, dir)? { out.push("o$x") }
-        let other = grafel.lean.convert(dir, lang)?
-        if other > 0 { out.push("egp: $lang: $other CONTAINS links that no owner or field says, kept as links") }
+        fail Usage { why: "$lang is not linked by grafel.resolve.jlean, grafel.resolve.python, grafel.resolve.go or grafel.resolve.typescript" }
     }
     out
 }
@@ -87,17 +92,15 @@ priv fn say_lines(lines: [str]) needs { std.sys.Stdio } fails { std.sys.IoError 
     }
 }
 
-/// Links one language straight to the lean form, or links it as before and turns that into the lean form. This is a
-/// unit (lean_units.blood): its record names what linking reads (syntax.facts, syntax.extra, the rule files, and for Go
-/// the go.mod files and src.path) and what it wrote (lean.facts and, for the other languages, entities and links).
-/// When those hold, linking does not run and what it said is said again. Returns false then.
+/// Links one language straight to the lean form. This is a unit (lean_units.blood): its record names what linking
+/// reads (syntax.facts, syntax.extra, the rule files, and for Go the go.mod files and src.path) and what it wrote
+/// (lean.facts and what it said). When those hold, linking does not run and what it said is said again. Returns false
+/// then.
 priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let names = resolve_inputs(lang, dir, files)?
     let said = std.path.join(dir, "resolve.said")
-    let outs: Vec<str> = []
-    for f in ["lean.facts", "entities.facts", "links.facts"] { outs.push(std.path.join(dir, f)) }
-    outs.push(said.clone())
+    let outs: Vec<str> = [std.path.join(dir, "lean.facts"), said.clone()]
     // The names are part of the identity, so a go.mod that comes or goes gives another record, not a shifted one.
     let unit = "resolve $lang $RESOLVE_FORMAT ${rules_digest(lang)?}"
     for n in names.clone() { unit = "$unit\n$n" }
