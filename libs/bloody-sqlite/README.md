@@ -3,6 +3,9 @@
 SQLite without garbage in Blood: a small linear wrapper over the SQLite 3 C library for programs that manage
 their own resources. A connection (`Db`) and a prepared statement (`Stmt`) must be closed on every path.
 
+Blood ships a SQLite package of its own, `bsqlite`. This one compiles the original C sources of SQLite and makes
+the compiler check that everything opened is closed. The two have not been compared yet.
+
 ## What it can do
 
 - open a database for new output (`open_new`, written beside the final file as `path.part` and renamed by

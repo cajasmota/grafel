@@ -62,7 +62,7 @@ Requires Blood `0.0.23`. It has no `ffi` block and needs no C files.
 Start with an empty folder and clone this library into it as `bloody-mcp`:
 
 ```sh
-git clone <repository-url> bloody-mcp
+git clone https://github.com/cajasmota/bloody-mcp
 ```
 
 Create `workspace.blood`:
