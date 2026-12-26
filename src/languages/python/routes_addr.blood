@@ -1,0 +1,275 @@
+namespace grafel.resolve.python
+
+// Python routes: addresses, path strings and the root urls they start from.
+
+priv struct RouteEnt { fi: u32, shared: bool, name: str, rule: str, line: u32, handler: u32, link_line: u32 }
+
+priv fn rt_trim(s: str) -> str {
+    let from: u64 = 0
+    let to = s.len()
+    while from < to && s.byte(from) == '/' { from += 1 }
+    while to > from && s.byte(to - 1) == '/' { to -= 1 }
+    s[from..to].clone()
+}
+
+priv fn rt_join(a: str, b: str) -> str {
+    let x = rt_trim(a)
+    let y = rt_trim(b)
+    if x == "" { return y }
+    if y == "" { return x }
+    "$x/$y"
+}
+
+priv fn rt_addr(s: str) -> str {
+    let x = rt_trim(s)
+    if x == "" { return "/" }
+    "/$x"
+}
+
+priv fn rt_upper(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'a' && c <= 'z' { o.push_byte((c.to_u32() - 32).to_u8()) }
+        else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+priv fn rt_django_path(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '<' {
+            let j = i + 1
+            while j < s.len() && s.byte(j) != '>' { j += 1 }
+            if j < s.len() {
+                let inside = s[i + 1..j].clone()
+                let name = inside.clone()
+                for k in 0..inside.len() {
+                    if inside.byte(k) == ':' { name = inside[k + 1..inside.len()].clone() }
+                }
+                o.push_byte('{')
+                o.push_str(name)
+                o.push_byte('}')
+                i = j + 1
+                continue
+            }
+        }
+        o.push_byte(s.byte(i))
+        i += 1
+    }
+    o.into_str_lossy()
+}
+
+priv fn rt_regex_path(s: str) -> str {
+    let x = s.clone()
+    if x.starts_with("^") && x.len() > 0 { x = x[1..x.len()].clone() }
+    if x.ends_with("$") && x.len() > 0 { x = x[0..x.len() - 1].clone() }
+    let o = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < x.len() {
+        let c = x.byte(i)
+        if c == '(' && i + 3 < x.len() && x.byte(i + 1) == '?' && x.byte(i + 2) == 'P' && x.byte(i + 3) == '<' {
+            let j = i + 4
+            while j < x.len() && x.byte(j) != '>' { j += 1 }
+            if j < x.len() {
+                let name = x[i + 4..j].clone()
+                let depth: i64 = 1
+                let k = j + 1
+                while k < x.len() && depth > 0 {
+                    let d = x.byte(k)
+                    if d == '\\' { k += 2; continue }
+                    if d == '(' { depth += 1 }
+                    else if d == ')' { depth -= 1 }
+                    k += 1
+                }
+                let stop = if k > x.len() { x.len() } else { k }
+                o.push_byte('{')
+                o.push_str(name)
+                o.push_byte('}')
+                i = stop
+                continue
+            }
+        }
+        if c == '\\' && i + 1 < x.len() {
+            o.push_byte(x.byte(i + 1))
+            i += 2
+            continue
+        }
+        o.push_byte(c)
+        i += 1
+    }
+    o.into_str_lossy()
+}
+
+priv fn rt_expr_slice(e: [u8], p: grafel.wire.Parts, i: u64) -> Vec<u8> {
+    if i >= p.len() { return [] }
+    let sp = p.at(i)
+    e[sp.from..sp.to].to_vec()
+}
+
+priv fn rt_list_items(e: [u8]) -> Vec<Vec<u8>> fails { grafel.wire.Corrupt } {
+    let out: Vec<Vec<u8>> = []
+    if e.len() == 0 { return out }
+    if e[0] == '[' {
+        let parts = grafel.wire.split(e)?
+        for i in 0..parts.len() {
+            let sp = parts.at(i)
+            out.push(e[sp.from..sp.to].to_vec())
+        }
+        return out
+    }
+    if e[0] == '+' {
+        let parts = grafel.wire.split(e)?
+        if parts.len() >= 2 {
+            let left = rt_expr_slice(e, parts, 0)
+            let right = rt_expr_slice(e, parts, 1)
+            let a = rt_list_items(left)?
+            for x in a { out.push(x.clone()) }
+            let b = rt_list_items(right)?
+            for x in b { out.push(x.clone()) }
+        }
+    }
+    out
+}
+
+priv fn rt_url_items(init: [u8], rows: [grafel.wire.Row]) -> Vec<Vec<u8>> fails { grafel.wire.Corrupt } {
+    let out = rt_list_items(init)?
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'J' || text(row.a) != "urlpatterns" || text(row.b) != "+=" { continue }
+        let extra = rt_list_items(row.c)?
+        for j in 0..extra.len() { out.push(extra[j].clone()) }
+    }
+    out
+}
+
+priv fn rt_const_string(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return .None }
+    let got = consts(mut r, e, pos, false, 0)?
+    match got {
+        .Some(v) => if v.len() > 0 { .Some(v[0].clone()) } else { .None },
+        .None => .None,
+    }
+}
+
+priv fn rt_const_strings(mut r: R, e: [u8], pos: u32) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let got = consts(mut r, e, pos, false, 0)?
+    match got {
+        .Some(v) => v,
+        .None => [],
+    }
+}
+
+priv fn rt_expr_flag(e: [u8], dflt: bool) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return dflt }
+    if e[0] != 'v' { return dflt }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return dflt }
+    let sp = p.at(0)
+    let s = text(e[sp.from..sp.to])
+    if s == "False" || s == "false" { return false }
+    if s == "True" || s == "true" { return true }
+    dflt
+}
+
+priv fn rt_module_field(r: R, fi: u32, name: str) -> Option<(Vec<u8>, u32)> {
+    let md = module_of(r, fi).to_u64()
+    let n = r.p.types[md].fields.len()
+    let out: Option<(Vec<u8>, u32)> = .None
+    for i in 0..n {
+        if r.p.types[md].fields[i].name == name {
+            let init = r.p.types[md].fields[i].init.clone()
+            let s = r.p.types[md].fields[i].s
+            out = .Some((init, s))
+        }
+    }
+    out
+}
+
+priv fn rt_imported_name(r: R, fi: u32, written: str) -> str {
+    match import_of(r, fi, written) {
+        .Some(i) => if i.name != "*" && i.name != "" { i.name } else { written },
+        .None => written,
+    }
+}
+
+priv fn rt_row_for_call(rows: [grafel.wire.Row], e: [u8]) -> (u32, u32) {
+    for i in 0..rows.len() {
+        if rows[i].k == 'C' && grafel.extract.common.bytes_eq(rows[i].b, e) { return (rows[i].s, rows[i].l) }
+    }
+    (0, 0)
+}
+
+priv fn rt_call_callee(r: R, fi: u32, e: [u8]) -> Option<(str, grafel.wire.Parts)> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e[0] != 'c' && e[0] != 'C') { return .None }
+    let parts = grafel.wire.split(e)?
+    if parts.len() < 2 { return .None }
+    let sp = parts.at(1)
+    let written = text(e[sp.from..sp.to])
+    let name = rt_imported_name(r, fi, written)
+    .Some((name, parts))
+}
+
+priv fn rt_root_urls(mut r: R) -> Vec<u32> fails { grafel.wire.Corrupt } {
+    let root = NODE_NONE
+    for fi in 0..r.p.files.len() {
+        let ufi = fi.to_u32()
+        let md = module_of(r, ufi).to_u64()
+        let n = r.p.types[md].fields.len()
+        for j in 0..n {
+            if r.p.types[md].fields[j].name != "ROOT_URLCONF" { continue }
+            let init = r.p.types[md].fields[j].init.clone()
+            let s = r.p.types[md].fields[j].s
+            let old = enter(mut r, ufi)?
+            let got = rt_const_string(mut r, init, s)?
+            leave(mut r, old)
+            if got is .Some(spec) {
+                let target = module_file(r, ufi, spec)
+                if target != NODE_NONE { root = target }
+            }
+        }
+    }
+    if root != NODE_NONE { return [root] }
+    let candidates: Vec<u32> = []
+    for fi in 0..r.p.files.len() {
+        let ufi = fi.to_u32()
+        if rt_module_field(r, ufi, "urlpatterns") is .Some(_) { candidates.push(ufi) }
+    }
+    let inc = std.Vec.filled<bool>(r.p.files.len(), false)
+    for ci in 0..candidates.len() {
+        let fi = candidates[ci]
+        let .Some((init, _)) = rt_module_field(r, fi, "urlpatterns") else { continue }
+        let old = enter(mut r, fi)?
+        let rows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        let _ = rows_at(r.src, r.p.files[fi.to_u64()].off, mut rows, mut spare)?
+        let items = rt_url_items(init, rows)?
+        for k in 0..items.len() {
+            let pat = items[k].clone()
+            let .Some((name, pp)) = rt_call_callee(r, fi, pat)? else { continue }
+            if name != "path" && name != "re_path" { continue }
+            if pp.len() < 4 { continue }
+            let view = rt_expr_slice(pat, pp, 3)
+            let .Some((vname, vp)) = rt_call_callee(r, fi, view)? else { continue }
+            if vname != "include" { continue }
+            if vp.len() < 3 { continue }
+            let target = rt_expr_slice(view, vp, 2)
+            if target.len() == 0 || target[0] != 'S' { continue }
+            let got = rt_const_string(mut r, target, 0)?
+            if got is .Some(spec) {
+                let tf = module_file(r, fi, spec)
+                if tf != NODE_NONE { inc[tf.to_u64()] = true }
+            }
+        }
+        leave(mut r, old)
+    }
+    let out: Vec<u32> = []
+    for i in 0..candidates.len() {
+        if inc[candidates[i].to_u64()] { continue }
+        out.push(candidates[i])
+    }
+    if out.len() == 0 { return candidates }
+    out
+}

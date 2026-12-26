@@ -1,0 +1,129 @@
+namespace grafel.resolve.python
+
+// Python names: what a name, a base class or a call argument refers to.
+
+priv fn known_name(r: R, name: str, pos: u32) -> bool {
+    if import_of(r, r.fi, name.clone()).is_some() { return true }
+    if export(r, r.fi, name.clone(), 0).is_some() { return true }
+    visible(r, name, pos).len() > 0
+}
+
+priv fn known_base(mut r: R, e: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return false }
+    let p = grafel.wire.split(e)?
+    if e[0] == 'w' {
+        if p.len() < 1 { return false }
+        let sp = p.at(0)
+        return known_base(mut r, e[sp.from..sp.to], pos)?
+    }
+    if e[0] == 'v' {
+        if p.len() < 1 { return false }
+        let sp = p.at(0)
+        return known_name(r, text(e[sp.from..sp.to]), pos)
+    }
+    if e[0] == 'f' {
+        if p.len() < 2 { return false }
+        let a = p.at(0)
+        return known_base(mut r, e[a.from..a.to], pos)?
+    }
+    false
+}
+
+priv fn resolved_name(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let p = grafel.wire.split(e)?
+    if e[0] == 'w' {
+        if p.len() < 1 { return .None }
+        let sp = p.at(0)
+        return resolved_name(mut r, e[sp.from..sp.to], pos)?
+    }
+    if e[0] == 'S' {
+        if p.len() < 1 { return .None }
+        let sp = p.at(0)
+        return .Some(text(e[sp.from..sp.to]))
+    }
+    if e[0] == 'v' {
+        if p.len() < 1 { return .None }
+        let sp = p.at(0)
+        let name = text(e[sp.from..sp.to])
+        if !known_name(r, name.clone(), pos) { return .None }
+        return .Some(name)
+    }
+    if e[0] == 'f' {
+        if p.len() < 2 { return .None }
+        let a = p.at(0)
+        let b = p.at(1)
+        if !known_base(mut r, e[a.from..a.to], pos)? { return .None }
+        let name = text(e[b.from..b.to])
+        if name == "" { return .None }
+        return .Some(name)
+    }
+    .None
+}
+
+priv fn annotation_consts(mut r: R, e: [u8], pos: u32, is_enum: bool, take: str, mut st: Stats) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if take == "name" {
+        if e.len() > 0 && (e[0] == '[' || e[0] == 'u') {
+            let p = grafel.wire.split(e)?
+            let out: Vec<str> = []
+            for i in 0..p.len() {
+                let x = e[p.at(i).from..p.at(i).to]
+                let .Some(v) = annotation_consts(mut r, x, pos, is_enum, take.clone(), mut st)? else { return .None }
+                for s in v { out.push(s.clone()) }
+            }
+            return .Some(out)
+        }
+        match resolved_name(mut r, e, pos)? {
+            .Some(v) => {
+                let out: Vec<str> = [v]
+                return .Some(out)
+            }
+            .None => {
+                st.unresolved += 1
+                return .None
+            }
+        }
+    }
+    match consts(mut r, e, pos, is_enum, 0)? {
+        .Some(v) => .Some(v),
+        .None => {
+            st.unresolved += 1
+            .None
+        }
+    }
+}
+
+priv fn make_call_arg(mut r: R, p: Plan, e: [u8], pos: u32) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
+    let typ_s = ""
+    if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
+        let t = infer(mut r, e, pos)?
+        typ_s = grafel.linkrules.type_name(t, { id => r.p.types[id.to_u64()].name.clone() })
+    }
+    let strs: Vec<str> = []
+    if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
+        match consts(mut r, e, pos, false, 0)? {
+            .Some(v) => { for x in v { strs.push(x.clone()) } },
+            .None => {},
+        }
+    }
+    let name = ""
+    if resolved_name(mut r, e, pos)? is .Some(v) { name = v }
+    let node = NODE_NONE
+    if e.len() > 0 && (e[0] == 'v' || e[0] == 'f') {
+        if rt_resolve_function(mut r, r.fi, e, pos)? is .Some(h) {
+            node = p.fun[h.0.to_u64()][h.1.to_u64()]
+        }
+    }
+    grafel.linkrules.CallArg { typ: typ_s, strs, name, node }
+}
+
+priv fn class_names(r: R, t: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..r.p.types[t.to_u64()].ext.len() { out.push(r.p.types[t.to_u64()].ext[i].clone()) }
+    for i in 0..r.p.types[t.to_u64()].supers.len() {
+        let x = r.p.types[t.to_u64()].supers[i].clone()
+        if x.p != grafel.types.NONE { out.push(r.p.types[x.p.to_u64()].name.clone()) }
+        if x.l != "" { out.push(x.l.clone()) }
+    }
+    out
+}

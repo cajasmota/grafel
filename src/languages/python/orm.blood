@@ -293,3 +293,242 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
     }
     data
 }
+
+priv fn orm_table_pending(mut o: LOut, table: str, rule: str, line: u32) -> u32 {
+    for i in 0..o.ents.len() {
+        if o.ents[i].kind == 9 && o.ents[i].shared && o.ents[i].name == table && o.ents[i].rule == rule {
+            return PENDING + i.to_u32()
+        }
+    }
+    let at = o.ents.len().to_u32()
+    o.ents.push(LEnt { kind: 9, shared: true, name: table.clone(), rule: rule.clone(), line })
+    PENDING + at
+}
+
+priv fn add_table_link(mut o: LOut, from: u32, table: str, rule: str, tline: u32, kind: u8, line: u32) {
+    let to = orm_table_pending(mut o, table, rule, tline)
+    for i in 0..o.links.len() {
+        let l = o.links[i]
+        if l.from == from && l.to == to && l.kind == kind && l.bound == 16 { return }
+    }
+    out_link(mut o, from, to, kind, 16, line)
+}
+
+priv fn orm_decl_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: LOut) fails { grafel.wire.Corrupt } {
+    if orm.cfgs.len() == 0 { return }
+    for k in 0..r.p.files[fi.to_u64()].types.len() {
+        let t = r.p.files[fi.to_u64()].types[k]
+        if r.p.types[t.to_u64()].kind == "module" { continue }
+        if orm.models.get_view(t) is .Some(mi) {
+            let to = orm_table_pending(mut o, mi.table.clone(), mi.rule.clone(), mi.line)
+            out_link(mut o, p.typ[t.to_u64()], to, 9, 16, mi.line)
+        }
+    }
+}
+
+fn orm_type_is_write(cfg: OrmCfg, t: grafel.types.Typ) -> bool {
+    if t.l != "" {
+        for i in 0..cfg.writes.len() {
+            if name_is(t.l.clone(), cfg.writes[i].clone()) { return true }
+        }
+    }
+    for i in 0..t.a.len() {
+        if orm_type_is_write(cfg.clone(), t.a[i].clone()) { return true }
+    }
+    false
+}
+
+fn orm_models_of_type(orm: OrmData, t: grafel.types.Typ, mut out: Vec<u32>) {
+    if t.p != grafel.types.NONE && orm.models.contains(t.p) {
+        if !out.contains(t.p) { out.push(t.p) }
+    }
+    for i in 0..t.a.len() {
+        orm_models_of_type(orm, t.a[i].clone(), mut out)
+    }
+}
+
+priv fn call_args(e: [u8], p: grafel.wire.Parts) -> Vec<Vec<u8>> fails { grafel.wire.Corrupt } {
+    let out: Vec<Vec<u8>> = []
+    if p.len() < 2 { return out }
+    if e[0] == 'C' && p.len() >= 3 {
+        let last = p.at(p.len() - 1)
+        let n = atoi(e[last.from..last.to]) ?? 0
+        let npos = if n > 0 { n.to_u64() } else { 0 }
+        let end = p.len() - 1
+        let k: u64 = 2
+        while k < end && k < 2 + npos {
+            let sp = p.at(k)
+            out.push(e[sp.from..sp.to].to_vec())
+            k += 1
+        }
+        while k + 1 < end {
+            let kv = p.at(k + 1)
+            out.push(e[kv.from..kv.to].to_vec())
+            k += 2
+        }
+    } else {
+        for k in 2..p.len() {
+            let sp = p.at(k)
+            out.push(e[sp.from..sp.to].to_vec())
+        }
+    }
+    out
+}
+
+priv fn orm_link_typ(mut o: LOut, orm: OrmData, t: grafel.types.Typ, name: str, from: u32, line: u32) -> bool {
+    let mods: Vec<u32> = []
+    orm_models_of_type(orm, t.clone(), mut mods)
+    let any = mods.len() > 0
+    for i in 0..mods.len() {
+        let m = mods[i]
+        if orm.models.get_view(m) is .Some(mi) {
+            let cfg = orm.cfgs[mi.cfg.to_u64()].clone()
+            let write = orm_is_write(cfg.clone(), name.clone()) || orm_type_is_write(cfg.clone(), t.clone())
+            let kind: u8 = if write { 15 } else { 14 }
+            add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, kind, line)
+        }
+    }
+    any
+}
+
+fn orm_wrapper_known(orm: OrmData, t: grafel.types.Typ) -> bool {
+    if t.l == "" { return false }
+    for ci in 0..orm.cfgs.len() {
+        let cfg = orm.cfgs[ci].clone()
+        if cfg.queryset_base != "" && name_is(t.l.clone(), cfg.queryset_base.clone()) { return true }
+        if cfg.manager_base != "" && name_is(t.l.clone(), cfg.manager_base.clone()) { return true }
+        if orm_type_is_write(cfg.clone(), t.clone()) { return true }
+        for ri in 0..cfg.view_read_bases.len() {
+            if name_is(t.l.clone(), cfg.view_read_bases[ri].clone()) { return true }
+        }
+    }
+    false
+}
+
+priv fn orm_call_links(mut r: R, orm: OrmData, x: grafel.wire.Row, e: [u8], from: u32, mut o: LOut, mut st: Stats) fails { grafel.wire.Corrupt } {
+    if orm.cfgs.len() == 0 || x.a.len() == 0 { return }
+    let name = text(x.a)
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return }
+    let recv = p.at(0)
+    let recv_e = e[recv.from..recv.to]
+    if recv_e.len() > 0 {
+        let rt = infer(mut r, recv_e, x.s)?
+        if rt.p != grafel.types.NONE && orm.models.contains(rt.p) {
+            if orm.models.get_view(rt.p) is .Some(mi) {
+                let cfg = orm.cfgs[mi.cfg.to_u64()].clone()
+                if orm_is_write(cfg, name.clone()) {
+                    add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, x.l)
+                }
+            }
+            return
+        }
+        for ci in 0..orm.cfgs.len() {
+            let cfg = orm.cfgs[ci].clone()
+            if is_manager_type(mut r, rt.clone(), cfg.manager_base.clone())? || is_manager_type(mut r, rt.clone(), cfg.queryset_base.clone())? {
+                let recv_mods: Vec<u32> = []
+                orm_models_of_type(orm, rt.clone(), mut recv_mods)
+                if recv_mods.len() > 0 {
+                    let _ = orm_link_typ(mut o, orm, rt.clone(), name.clone(), from, x.l)
+                    return
+                }
+                let args = call_args(e, p)?
+                let found = false
+                let write_arg = false
+                for ai in 0..args.len() {
+                    let at = infer(mut r, args[ai].clone(), x.s)?
+                    if orm_link_typ(mut o, orm, at.clone(), name.clone(), from, x.l) { found = true } else if orm_type_is_write(cfg.clone(), at) { write_arg = true }
+                }
+                if (orm_is_write(cfg.clone(), name.clone()) || write_arg) && !found { st.unresolved += 1 }
+                return
+            }
+        }
+    }
+    let res = infer(mut r, e, x.s)?
+    if orm_wrapper_known(orm, res.clone()) {
+        let mods: Vec<u32> = []
+        orm_models_of_type(orm, res.clone(), mut mods)
+        if mods.len() > 0 {
+            let _ = orm_link_typ(mut o, orm, res.clone(), name.clone(), from, x.l)
+            let args = call_args(e, p)?
+            for ai in 0..args.len() {
+                let at = infer(mut r, args[ai].clone(), x.s)?
+                let _ = orm_link_typ(mut o, orm, at, name.clone(), from, x.l)
+            }
+        }
+    }
+}
+
+fn orm_field_index(r: R, t: u32, name: str) -> Option<u64> {
+    let i = t.to_u64()
+    for f in 0..r.p.types[i].fields.len() {
+        if r.p.types[i].fields[f].name == name { return .Some(f) }
+    }
+    .None
+}
+
+fn orm_class_model(mut r: R, t: u32, orm: OrmData) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
+    for ci in 0..orm.cfgs.len() {
+        let cfg = orm.cfgs[ci].clone()
+        if cfg.serializer_key != "" {
+            if orm_field_index(r, t, cfg.serializer_key.clone()) is .Some(f) {
+                let st = declared(mut r, t, f)?
+                if st.p != grafel.types.NONE {
+                    let meta = nested_type(r, st.p, cfg.meta_class.clone())
+                    if meta != grafel.types.NONE && cfg.model_key != "" {
+                        if orm_field_index(r, meta, cfg.model_key.clone()) is .Some(mf) {
+                            let mt = declared(mut r, meta, mf)?
+                            if mt.p != grafel.types.NONE && orm.models.contains(mt.p) { return .Some((mt.p, ci.to_u32())) }
+                        }
+                    }
+                }
+            }
+        }
+        if cfg.queryset_key != "" {
+            if orm_field_index(r, t, cfg.queryset_key.clone()) is .Some(f) {
+                let qt = declared(mut r, t, f)?
+                if qt.a.len() > 0 && qt.a[0].p != grafel.types.NONE && orm.models.contains(qt.a[0].p) {
+                    return .Some((qt.a[0].p, ci.to_u32()))
+                }
+                if qt.p != grafel.types.NONE && orm.models.contains(qt.p) { return .Some((qt.p, ci.to_u32())) }
+            }
+        }
+    }
+    .None
+}
+
+fn orm_has_base(mut r: R, t: u32, bases: [str]) -> bool fails { grafel.wire.Corrupt } {
+    if bases.len() == 0 { return false }
+    let c = chain(mut r, grafel.types.project(t, []))?
+    for li in 0..c.levels.len() {
+        let n = r.p.types[c.levels[li].t.to_u64()].simple.clone()
+        for bi in 0..bases.len() {
+            if n == bases[bi] { return true }
+        }
+    }
+    for li in 0..c.libs.len() {
+        let l = c.libs[li].l.clone()
+        for bi in 0..bases.len() {
+            if name_is(l.clone(), bases[bi].clone()) { return true }
+        }
+    }
+    false
+}
+
+priv fn orm_view_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: LOut) fails { grafel.wire.Corrupt } {
+    if orm.cfgs.len() == 0 { return }
+    for k in 0..r.p.files[fi.to_u64()].types.len() {
+        let t = r.p.files[fi.to_u64()].types[k]
+        if r.p.types[t.to_u64()].kind == "module" { continue }
+        if orm_class_model(mut r, t, orm)? is .Some(x) {
+            let mt = x.0
+            let cfg = orm.cfgs[x.1.to_u64()].clone()
+            if orm.models.get_view(mt) is .Some(mi) {
+                add_table_link(mut o, p.typ[t.to_u64()], mi.table.clone(), mi.rule.clone(), mi.line, 14, r.p.types[t.to_u64()].l)
+                if orm_has_base(mut r, t, cfg.view_write_bases.clone())? {
+                    add_table_link(mut o, p.typ[t.to_u64()], mi.table.clone(), mi.rule.clone(), mi.line, 15, r.p.types[t.to_u64()].l)
+                }
+            }
+        }
+    }
+}

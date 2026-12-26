@@ -1,0 +1,327 @@
+namespace grafel.resolve.python
+
+// Python schedules: raw dict text of beat schedules and the config that names their tasks.
+
+priv fn is_ws(c: u8) -> bool { c == 32 || c == 9 || c == 10 || c == 13 }
+
+priv fn raw_trim_text(s: str) -> str {
+    let a: u64 = 0
+    let b = s.len()
+    while a < b && is_ws(s.byte(a)) { a += 1 }
+    while b > a && is_ws(s.byte(b - 1)) { b -= 1 }
+    s[a..b].clone()
+}
+
+priv fn raw_unquote(s: str) -> str {
+    let x = raw_trim_text(s)
+    if x.len() >= 2 {
+        let f = x.byte(0)
+        let l = x.byte(x.len() - 1)
+        if (f == 39 && l == 39) || (f == 34 && l == 34) { return x[1..x.len() - 1].clone() }
+    }
+    x
+}
+
+priv struct RawEnt { key: str, val: str, off: u64 }
+
+priv fn raw_skip_ws_comments(raw: str, from: u64, to: u64) -> u64 {
+    let i = from
+    loop {
+        while i < to && is_ws(raw.byte(i)) { i += 1 }
+        if i < to && raw.byte(i) == 35 {
+            while i < to && raw.byte(i) != 10 { i += 1 }
+            continue
+        }
+        return i
+    }
+}
+
+priv fn raw_key_clean(raw: str, from: u64, to: u64) -> str {
+    let o = std.bytes.Bytes.new()
+    let i = from
+    let quote: u8 = 0
+    while i < to {
+        let c = raw.byte(i)
+        if quote != 0 {
+            o.push_byte(c)
+            if c == 92 && i + 1 < to {
+                o.push_byte(raw.byte(i + 1))
+                i += 2
+                continue
+            }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == 35 {
+            while i < to && raw.byte(i) != 10 { i += 1 }
+            continue
+        }
+        if c == 39 || c == 34 { quote = c }
+        o.push_byte(c)
+        i += 1
+    }
+    raw_unquote(raw_trim_text(o.into_str_lossy()))
+}
+
+priv fn raw_entry_add(raw: str, from: u64, to: u64, mut out: Vec<RawEnt>) {
+    let b = to
+    while b > from && is_ws(raw.byte(b - 1)) { b -= 1 }
+    let a = raw_skip_ws_comments(raw, from, b)
+    if a >= b { return }
+    let depth: i64 = 0
+    let quote: u8 = 0
+    let i = a
+    let colon = b
+    while i < b {
+        let c = raw.byte(i)
+        if quote != 0 {
+            if c == 92 { i += 2; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == 39 || c == 34 { quote = c; i += 1; continue }
+        if c == 35 {
+            while i < b && raw.byte(i) != 10 { i += 1 }
+            continue
+        }
+        if c == 40 || c == 91 || c == 123 { depth += 1; i += 1; continue }
+        if c == 41 || c == 93 || c == 125 { depth -= 1; i += 1; continue }
+        if c == 58 && depth == 0 { colon = i; break }
+        i += 1
+    }
+    if colon >= b { return }
+    let key = raw_key_clean(raw, a, colon)
+    let vs = raw_skip_ws_comments(raw, colon + 1, b)
+    if vs >= b { return }
+    let last: u64 = vs
+    let q2: u8 = 0
+    let j = vs
+    while j < b {
+        let c = raw.byte(j)
+        if q2 != 0 {
+            if c == 92 && j + 1 < b {
+                j += 2
+                last = j
+                continue
+            }
+            if c == q2 { q2 = 0 }
+            j += 1
+            last = j
+            continue
+        }
+        if c == 39 || c == 34 {
+            q2 = c
+            j += 1
+            last = j
+            continue
+        }
+        if c == 35 {
+            while j < b && raw.byte(j) != 10 { j += 1 }
+            continue
+        }
+        if !is_ws(c) { last = j + 1 }
+        j += 1
+    }
+    if last <= vs { return }
+    out.push(RawEnt { key, val: raw[vs..last].clone(), off: vs })
+}
+
+priv fn raw_dict_entries(raw: str) -> Vec<RawEnt> {
+    let out: Vec<RawEnt> = []
+    let start: u64 = 0
+    while start < raw.len() && raw.byte(start) != 123 { start += 1 }
+    if start >= raw.len() { return out }
+    let close = raw.len()
+    while close > start && raw.byte(close - 1) != 125 { close -= 1 }
+    if close <= start + 1 { return out }
+    let end_close = close - 1
+    let piece_from = start + 1
+    let depth: i64 = 0
+    let quote: u8 = 0
+    let i = start + 1
+    while i <= end_close {
+        if i == end_close {
+            raw_entry_add(raw, piece_from, i, mut out)
+            break
+        }
+        let c = raw.byte(i)
+        if quote != 0 {
+            if c == 92 { i += 2; continue }
+            if c == quote { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == 39 || c == 34 { quote = c; i += 1; continue }
+        if c == 35 {
+            while i < end_close && raw.byte(i) != 10 { i += 1 }
+            continue
+        }
+        if c == 40 || c == 91 || c == 123 { depth += 1; i += 1; continue }
+        if c == 41 || c == 93 || c == 125 { depth -= 1; i += 1; continue }
+        if c == 44 && depth == 0 {
+            raw_entry_add(raw, piece_from, i, mut out)
+            piece_from = i + 1
+        }
+        i += 1
+    }
+    out
+}
+
+priv fn raw_newlines(raw: str, from: u64, upto: u64) -> u64 {
+    let lo = if from < raw.len() { from } else { raw.len() }
+    let hi = if upto < raw.len() { upto } else { raw.len() }
+    if hi <= lo { return 0 }
+    let n: u64 = 0
+    let i = lo
+    while i < hi {
+        if raw.byte(i) == 10 { n += 1 }
+        i += 1
+    }
+    n
+}
+
+priv fn raw_is_number(s: str) -> bool {
+    let n = s.len()
+    if n == 0 { return false }
+    let i: u64 = 0
+    if s.byte(i) == 43 || s.byte(i) == 45 { i += 1 }
+    let before = false
+    while i < n && ((s.byte(i) >= 48 && s.byte(i) <= 57) || s.byte(i) == 95) {
+        if s.byte(i) != 95 { before = true }
+        i += 1
+    }
+    let after = false
+    if i < n && s.byte(i) == 46 {
+        i += 1
+        while i < n && ((s.byte(i) >= 48 && s.byte(i) <= 57) || s.byte(i) == 95) {
+            if s.byte(i) != 95 { after = true }
+            i += 1
+        }
+    }
+    if !before && !after { return false }
+    if i < n && (s.byte(i) == 101 || s.byte(i) == 69) {
+        i += 1
+        if i < n && (s.byte(i) == 43 || s.byte(i) == 45) { i += 1 }
+        let exp = false
+        while i < n && ((s.byte(i) >= 48 && s.byte(i) <= 57) || s.byte(i) == 95) {
+            if s.byte(i) != 95 { exp = true }
+            i += 1
+        }
+        if !exp { return false }
+    }
+    i == n
+}
+
+priv fn beat_schedule_name(raw: str) -> str {
+    let s = raw_trim_text(raw)
+    if s.len() >= 2 {
+        let f = s.byte(0)
+        let l = s.byte(s.len() - 1)
+        if (f == 39 && l == 39) || (f == 34 && l == 34) { return raw_unquote(s) }
+    }
+    if raw_is_number(s) { return "every $s s" }
+    s
+}
+
+priv fn field_init_at(r: R, s: u32, name: str) -> Vec<u8> {
+    for t in 0..r.p.types.len() {
+        for f in 0..r.p.types[t].fields.len() {
+            let x = r.p.types[t].fields[f]
+            if x.s == s && x.name == name { return x.init.clone() }
+        }
+    }
+    []
+}
+
+priv fn dict_pairs(e: [u8]) -> Vec<(Vec<u8>, Vec<u8>)> fails { grafel.wire.Corrupt } {
+    let out: Vec<(Vec<u8>, Vec<u8>)> = []
+    if e.len() == 0 || e[0] != 'd' { return out }
+    let p = grafel.wire.split(e)?
+    let i: u64 = 0
+    while i + 1 < p.len() {
+        let a = p.at(i)
+        let b = p.at(i + 1)
+        out.push((e[a.from..a.to].to_vec(), e[b.from..b.to].to_vec()))
+        i += 2
+    }
+    out
+}
+
+priv fn dict_value_at(mut r: R, e: [u8], pos: u32, key: str) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    let pairs = dict_pairs(e)?
+    let out: Option<Vec<u8>> = .None
+    for i in 0..pairs.len() {
+        let .Some(k) = consts(mut r, pairs[i].0.clone(), pos, false, 0)? else { continue }
+        if k.len() > 0 && k[0] == key { out = .Some(pairs[i].1.clone()) }
+    }
+    out
+}
+
+priv fn config_schedules(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], topic_fns: Map<str, Vec<u32>>, mut st: Stats, mut o: LOut) fails { grafel.wire.Corrupt } {
+    for i in 0..rows.len() {
+        if rows[i].k != 'Q' { continue }
+        let fname = text(rows[i].a)
+        let raw = text(rows[i].b)
+        for ri in 0..rules.len() {
+            let rule = rules[ri]
+            if rule.on != "config" { continue }
+            let matched = false
+            for ni in 0..rule.config_names.len() {
+                let nm = rule.config_names[ni].clone()
+                if fname == nm { matched = true }
+                else if fname.len() > nm.len() + 1 && fname.ends_with(nm.clone()) && fname.byte(fname.len() - nm.len() - 1) == 46 { matched = true }
+            }
+            if !matched { continue }
+            let outer = raw_dict_entries(raw)
+            let counted_off: u64 = 0
+            let counted_nl: u64 = 0
+            for oi in 0..outer.len() {
+                let inner = raw_dict_entries(outer[oi].val.clone())
+                let task_raw = ""
+                let sched_raw = ""
+                let sched_off: u64 = 0
+                let has_task = false
+                let has_sched = false
+                for ii in 0..inner.len() {
+                    if inner[ii].key == rule.task_key { task_raw = inner[ii].val.clone(); has_task = true }
+                    else if inner[ii].key == rule.schedule_key { sched_raw = inner[ii].val.clone(); sched_off = outer[oi].off + inner[ii].off; has_sched = true }
+                }
+                if !has_task || !has_sched { continue }
+                let task = ""
+                let init = field_init_at(r, rows[i].s, fname.clone())
+                let outer_pairs = dict_pairs(init)?
+                if oi < outer_pairs.len() {
+                    let inner_e = outer_pairs[oi].1.clone()
+                    let .Some(task_e) = dict_value_at(mut r, inner_e, rows[i].s, rule.task_key.clone())? else { st.unresolved += 1; continue }
+                    let .Some(tv) = consts(mut r, task_e, rows[i].s, false, 0)? else { st.unresolved += 1; continue }
+                    if tv.len() > 0 { task = tv[0].clone() }
+                } else {
+                    let t = raw_trim_text(task_raw)
+                    if t.len() >= 2 {
+                        let f = t.byte(0)
+                        let l = t.byte(t.len() - 1)
+                        if (f == 39 && l == 39) || (f == 34 && l == 34) { task = raw_unquote(t) }
+                    }
+                }
+                let sched = beat_schedule_name(sched_raw)
+                if task == "" || sched == "" { st.unresolved += 1; continue }
+                let topic = rule.topic.replace("{task}", task.clone())
+                let .Some(fns) = topic_fns.get_cloned(topic) else { continue }
+                grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
+                if sched_off >= counted_off {
+                    counted_nl += raw_newlines(raw, counted_off, sched_off)
+                    counted_off = sched_off
+                }
+                let line64 = rows[i].l.to_u64() + counted_nl
+                let line = if line64 <= 4294967295 { line64.to_u32() } else { rows[i].l }
+                for fi in 0..fns.len() {
+                    let local = o.ents.len().to_u32()
+                    o.ents.push(LEnt { kind: 12, shared: false, name: sched.clone(), rule: rule.id.clone(), line })
+                    o.links.push(LLink { from: PENDING + local, to: fns[fi], line, kind: 18, bound: 16, text: NODE_NONE })
+                }
+            }
+        }
+    }
+}

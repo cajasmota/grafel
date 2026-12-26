@@ -112,8 +112,7 @@
  "src/languages/python/link_load.blood": {
   "repeated functions": 1
  },
- "src/languages/python/link_nodes.blood": {
-  "lines": 2850,
+ "src/languages/python/nodes.blood": {
   "repeated functions": 1
  },
  "src/languages/typescript/extract.blood": {
