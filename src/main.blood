@@ -13,6 +13,9 @@ struct StageFailed { code: u8 }
 /// A question or a server asked in a folder that has no index yet: exit 4.
 struct NotIndexed { root: str }
 
+/// The first index of a folder is still running: exit 4.
+struct FirstIndex { text: str }
+
 /// `grafel forget` found no index to remove: exit 3.
 struct Missing { text: str }
 
@@ -187,7 +190,7 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
         label = "calls ${v[3]}"
         ran = calls_unit(v[1], v[2], v[3])?
     } else if what == "stage-lean-join" {
-        if v.len() < 3 { fail Usage { why: usage() } }
+        if v.len() < 2 { fail Usage { why: usage() } }
         let held = stage_lock(v[1])?
         defer std.sys.Fs.close_quiet(move held)
         label = "join"
@@ -345,15 +348,20 @@ priv fn q_has(q: grafel.questions.Question, name: str) -> bool {
     q.name == "flow-from" && name == "all"
 }
 
-/// `grafel QUESTION [ARGS] [--in FOLDER]`: a question from grafel.questions on the index of this folder, of
-/// another folder, or of an index folder named first (a folder that has graph.db).
-priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, Unanswered, NotIndexed, std.sys.IoError } {
+/// `grafel QUESTION [ARGS] [--in FOLDER] [--as-is]`: a question from grafel.questions on the index of this folder, of
+/// another folder, or of an index folder named first (a folder that has graph.db). An index found by places is looked
+/// at first, and refreshed when files changed, unless --as-is is given.
+priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank }
+    fails { Usage, Unanswered, NotIndexed, FirstIndex, std.sys.IoError } {
     if a.len() < 2 { fail Usage { why: usage() } }
     let given: Map<str, str> = []
     let positional: Vec<str> = []
     let in_folder = ""
     let explicit = false
+    let as_is = false
     let dir = ""
+    let root = ""
+    let live = false
     let i: u64 = 1
     if std.sys.Fs.exists("${a[1]}/graph.db")? {
         dir = a[1].clone()
@@ -362,7 +370,10 @@ priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.
     }
     while i < a.len() {
         let w = a[i].clone()
-        if w == "--in" && (!q_has(q, "in") || (i + 1 < a.len() && std.sys.Fs.exists(a[i + 1])?)) {
+        if w == "--as-is" {
+            as_is = true
+            i += 1
+        } else if w == "--in" && (!q_has(q, "in") || (i + 1 < a.len() && std.sys.Fs.exists(a[i + 1])?)) {
             i += 1
             if i >= a.len() { fail Usage { why: "${q.name} needs a value for --in" } }
             in_folder = a[i].clone()
@@ -390,17 +401,15 @@ priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.
         }
     }
     if in_folder != "" {
-        let root = grafel.places.root_of(in_folder)?
-        let idx = grafel.places.index_dir(root.clone())?
-        if !std.sys.Fs.exists("$idx/graph.db")? { fail NotIndexed { root } }
-        dir = idx
+        root = grafel.places.root_of(in_folder)?
+        dir = grafel.places.index_dir(root.clone())?
         explicit = true
+        live = true
     }
     if !explicit {
-        let root = grafel.places.root_of(grafel.places.cwd()?)?
-        let idx = grafel.places.index_dir(root.clone())?
-        if !std.sys.Fs.exists("$idx/graph.db")? { fail NotIndexed { root } }
-        dir = idx
+        root = grafel.places.root_of(grafel.places.cwd()?)?
+        dir = grafel.places.index_dir(root.clone())?
+        live = true
     }
     if q.name == "search" {
         if positional.len() > 0 {
@@ -429,9 +438,33 @@ priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.
             fail Usage { why: "${q.name} needs ${arg.name}: ${arg.about}" }
         }
     }
+    let fresh = grafel.places.Fresh { ready: true, first: false, running: false, note: "" }
+    if live {
+        let has = std.sys.Fs.exists("$dir/graph.db")?
+        if !has && as_is { fail NotIndexed { root } }
+        if !as_is {
+            fresh = try { grafel.places.refresh(root.clone(), dir.clone(), has)? } catch {
+                std.sys.IoError { path, kind } => {
+                    let why = if path == "" { "$kind" } else { "$path: $kind" }
+                    grafel.places.Fresh { ready: false, first: !has, running: false, note: "refresh failed: $why" }
+                }
+            }
+            if !fresh.ready && fresh.first {
+                if fresh.running { fail FirstIndex { text: fresh.note } }
+                fail Unanswered { text: fresh.note }
+            }
+        }
+    } else if !std.sys.Fs.exists("$dir/graph.db")? {
+        fail NotIndexed { root }
+    }
     let t = grafel.questions.ask(dir, q.name.clone(), given)
-    if t.bad { fail Unanswered { text: t.text } }
+    let suffix = if fresh.note == "" { "" } else { fresh.note.clone() }
+    if t.bad {
+        let text = if suffix == "" { t.text } else if t.text == "" { suffix } else { "${t.text}\n$suffix" }
+        fail Unanswered { text }
+    }
     if t.text != "" { std.sys.Stdio.write_out("${t.text}\n")? }
+    if suffix != "" { std.sys.Stdio.write_out("$suffix\n")? }
 }
 
 /// `grafel document <file>`: reads a JSON, YAML or XML file into one tree and prints it, one node a line.
@@ -445,19 +478,34 @@ priv fn document_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Us
     std.sys.Stdio.write_out(std.bytes.of_str("${grafel.documents.render(t)}\n"))?
 }
 
-/// `grafel serve [<dir>]`: answers the MCP protocol on stdin and stdout until stdin closes. Without a folder it
-/// serves the index of the folder it was started in.
-priv fn serve_cmd(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, NotIndexed, std.sys.IoError } {
-    if a.len() > 2 { fail Usage { why: usage() } }
-    let dir = if a.len() == 2 {
-        a[1].clone()
-    } else {
-        let root = grafel.places.root_of(grafel.places.cwd()?)?
-        let idx = grafel.places.index_dir(root.clone())?
-        if !std.sys.Fs.exists("$idx/graph.db")? { fail NotIndexed { root } }
-        idx
+/// `grafel serve [<dir>] [--as-is]`: answers the MCP protocol on stdin and stdout until stdin closes. Without a folder it
+/// serves the index of the folder it was started in. `--as-is` answers without looking for changed files.
+priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, NotIndexed, std.sys.IoError } {
+    if a.len() > 3 { fail Usage { why: usage() } }
+    let as_is = false
+    let folder = ""
+    for i in 1..a.len() {
+        if a[i] == "--as-is" { as_is = true }
+        else if folder == "" { folder = a[i].clone() }
+        else { fail Usage { why: usage() } }
     }
-    grafel.mcp.serve(dir)?
+    let root = ""
+    let dir = ""
+    let live = false
+    if folder != "" {
+        if std.sys.Fs.exists("$folder/graph.db")? {
+            dir = folder.clone()
+        } else {
+            root = grafel.places.root_of(folder.clone())?
+            dir = grafel.places.index_dir(root.clone())?
+            live = true
+        }
+    } else {
+        root = grafel.places.root_of(grafel.places.cwd()?)?
+        dir = grafel.places.index_dir(root.clone())?
+        live = true
+    }
+    grafel.mcp.serve_at(root, dir, live, as_is)?
 }
 
 /// The word-vector pack, from GRAFEL_VECTORS. Unset and empty are the same: there is none.
@@ -530,7 +578,7 @@ priv fn summary_line(root: str, dir: str, spent_ns: u64) -> str needs { std.sys.
 }
 
 priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat, grafel.search.DbRank }
-    fails { Usage, Unanswered, NotIndexed, Missing, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
+    fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed } {
@@ -563,6 +611,11 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "stage-db-edit" => run_stage(a)?,
         "stage-db-search" => run_stage(a)?,
         "stage-db-finish" => run_stage(a)?,
+        // grafel refresh <root> <dir> <status> <token>   the index in another process, for a question
+        "refresh" => {
+            if a.len() != 5 { fail Usage { why: usage() } }
+            index_all(a[1].clone(), a[2].clone(), Opts {})?
+        }
         // grafel build <dir>                    the graph files
         // grafel index [<folder>]                one folder, at its place; with two folders as before
         // grafel index <root> <dir>             every language of the repository: one graph in <dir>, the facts of each in <dir>/<lang>
@@ -731,6 +784,8 @@ priv fn index_all(root: str, dir: str, o: Opts)
     }
     let t_all = std.perf.now_ns()
     let t = Spent {}
+    let machine = grafel.places.machine_lock(!o.no_wait)?
+    defer std.sys.Fs.close_quiet(move machine)
     let lock = grafel.facts.lock(dir, !o.no_wait)?
     defer std.sys.Fs.close_quiet(move lock)
     no_stage(dir)?
@@ -751,8 +806,7 @@ priv fn index_all(root: str, dir: str, o: Opts)
     ptime("the list of the files", t_list)
     let not_read = grafel.files.unsupported(names.view_of())
     if found.len() == 0 {
-        if not_read != "" { std.sys.Stdio.eprintln("not supported: $not_read") }
-        fail Unanswered { text: "grafel: no Java, TypeScript, Python, Go or C# files in $root" }
+        std.sys.Stdio.eprintln("grafel: no Java, TypeScript, Python, Go or C# files in $root: the index is empty")
     }
     // Every pack first, so a missing one stops the run before any indexing.
     let t_packs = std.perf.now_ns()
@@ -1008,13 +1062,14 @@ priv fn resolve_lines(l: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.task
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     provide { grafel.syntax.TsFlat, std.tasks.PoolTasks, grafel.db.DbFlat, grafel.search.DbRank, std.sys.Clock.Live } {
         let argv = std.os.args()
-        try {
+        let code: u8 = try {
             run(argv.clone())?
             0
         } catch {
             Usage { why } => { std.sys.Stdio.eprintln("grafel: $why"); 2 }
             Unanswered { text } => { std.sys.Stdio.eprintln(text); 1 }
             NotIndexed { root } => { std.sys.Stdio.eprintln("no index for $root yet: run grafel index"); 4 }
+            FirstIndex { text } => { std.sys.Stdio.eprintln(text); 4 }
             Missing { text } => { std.sys.Stdio.eprintln(text); 3 }
             StageFailed { code } => code,
             // A write whose error names no file (std's write_all keeps no path) is named by its command, so that the
@@ -1052,5 +1107,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             grafel.facts.Busy { dir } => { std.sys.Stdio.eprintln("grafel: another run is writing $dir; wait for it to finish"); 1 }
             grafel.db.DbError { code, text } => { std.sys.Stdio.eprintln("grafel: graph.db: SQLite error $code: $text"); 1 }
         }
+        grafel.places.finish_refresh(argv.clone(), code)
+        code
     }
 }

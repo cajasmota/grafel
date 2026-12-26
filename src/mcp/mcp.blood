@@ -59,12 +59,55 @@ priv fn index_of(dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
 
 /// Answers one JSON-RPC line, or .None for a notification. Every tool reads only graph.db.
 pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+    answer_with(dir, line, "", false)
+}
+
+/// Answers one line, with a note after the tool's text, or with the note alone as an error when the index is not ready.
+priv fn answer_with(dir: str, line: [u8], note: str, blocked: bool) -> Option<str> needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     let at = index_of(dir)
-    grafel.mcp.protocol.answer(server(), line, { name, args => db_call(at, name, args) })
+    grafel.mcp.protocol.answer(server(), line, { name, args => {
+        if blocked {
+            grafel.mcp.protocol.ToolOut { text: note.clone(), bad: true }
+        } else {
+            let o = db_call(at.clone(), name, args)
+            if note == "" { o } else {
+                let text = if o.text == "" { note.clone() } else { "${o.text}\n$note" }
+                grafel.mcp.protocol.ToolOut { text, bad: o.bad }
+            }
+        }
+    }})
+}
+
+/// Looks for changed files for an index found by places, and refreshes it.
+priv fn look(root: str, dir: str) -> grafel.places.Fresh needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let has = try { std.sys.Fs.exists("$dir/graph.db")? } catch { std.sys.IoError { .. } => false }
+    try {
+        grafel.places.refresh(root.clone(), dir.clone(), has)?
+    } catch {
+        std.sys.IoError { path, kind } => {
+            let why = if path == "" { "$kind" } else { "$path: $kind" }
+            grafel.places.Fresh { ready: false, first: !has, running: false, note: "refresh failed: $why" }
+        }
+    }
 }
 
 /// Reads lines from stdin until it closes, and answers on stdout.
-pub fn serve(dir: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { std.sys.IoError } {
+pub fn serve(dir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { std.sys.IoError } {
+    serve_at("", dir, false, false)?
+}
+
+/// The MCP session. At its start, and before a question when the last look was over 5 seconds ago, an index found by
+/// places is looked at and refreshed in another process.
+pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { std.sys.IoError } {
+    let note = ""
+    let blocked = false
+    let last_look = std.perf.now_ns()
+    if live && !as_is {
+        let f = look(root.clone(), dir.clone())
+        note = f.note.clone()
+        blocked = f.first && !f.ready
+        last_look = std.perf.now_ns()
+    }
     let pending = std.bytes.Bytes.new()
     let skipping = false
     let more = true
@@ -79,7 +122,13 @@ pub fn serve(dir: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db
                 if skipping {
                     skipping = false
                 } else if !blank(pending.view_of()) {
-                    if !send(dir, pending.view_of()) { return }
+                    if live && !as_is && std.perf.now_ns() - last_look > 5000000000 {
+                        let f = look(root.clone(), dir.clone())
+                        note = f.note.clone()
+                        blocked = f.first && !f.ready
+                        last_look = std.perf.now_ns()
+                    }
+                    if !send_at(dir.clone(), pending.view_of(), note.clone(), blocked) { return }
                 }
                 pending = std.bytes.Bytes.new()
             } else if !skipping {
@@ -96,14 +145,20 @@ pub fn serve(dir: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db
     }
     // A last line that has no newline before the input closes.
     if !skipping && !blank(pending.view_of()) {
-        let _ = send(dir, pending.view_of())
+        if live && !as_is && std.perf.now_ns() - last_look > 5000000000 {
+            let f = look(root.clone(), dir.clone())
+            note = f.note.clone()
+            blocked = f.first && !f.ready
+            last_look = std.perf.now_ns()
+        }
+        let _ = send_at(dir.clone(), pending.view_of(), note.clone(), blocked)
     }
 }
 
 /// Answers one line and writes the answer with its line break at once. The bool is false when stdout is closed,
 /// or when writing failed for another reason: either way the server stops.
-priv fn send(dir: str, line: [u8]) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } {
-    match answer(dir, line) {
+priv fn send_at(dir: str, line: [u8], note: str, blocked: bool) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } {
+    match answer_with(dir, line, note, blocked) {
         .None => true,
         .Some(s) => {
             let open = try { std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("${s}\n"))? } catch { std.sys.IoError { .. } => false }

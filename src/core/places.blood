@@ -141,6 +141,189 @@ priv fn try_lock(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
 }
 
+/// Takes the machine-wide index lock in $GRAFEL_HOME. One index runs at a time. With wait false it fails Busy at once.
+pub fn machine_lock(wait: bool) -> std.os.Fd needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.facts.Busy, std.sys.IoError } {
+    let h = home()
+    std.sys.Fs.make_dir_all(h)?
+    let path = std.path.join(h, "index.lock")
+    let fd = std.sys.Fs.open(path.clone(), .ReadWriteCreate)?
+    let got = try_lock(fd)
+    if !got && wait { std.sys.Stdio.eprintln("grafel: another index is running; waiting for it to finish (at most 60 s)") }
+    let t0 = std.perf.now_ns()
+    while !got && wait && std.perf.now_ns() - t0 < 60000000000 {
+        std.time.sleep(std.time.Duration { ns: 50000000 })
+        got = try_lock(fd)
+    }
+    if !got {
+        std.sys.Fs.close_quiet(move fd)
+        fail grafel.facts.Busy { dir: path }
+    }
+    fd
+}
+
+/// Whether another process holds the machine-wide index lock.
+pub fn machine_busy() -> bool needs { std.sys.Env, std.sys.Fs } {
+    try {
+        let h = home()
+        std.sys.Fs.make_dir_all(h)?
+        let path = std.path.join(h, "index.lock")
+        let fd = std.sys.Fs.open(path, .ReadWriteCreate)?
+        let got = try_lock(fd)
+        std.sys.Fs.close_quiet(move fd)
+        !got
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// The age of the index in `dir`, as words: seconds, minutes, hours or days.
+pub fn index_age(dir: str) -> str needs { std.sys.Clock, std.sys.Fs } {
+    let secs = try { age_of(std.path.join(dir, "graph.db"))? } catch { std.sys.IoError { .. } => 0 }
+    if secs < 60 { return "$secs seconds ago" }
+    let m = secs / 60
+    if m < 60 {
+        if m == 1 { return "1 minute ago" } else { return "$m minutes ago" }
+    }
+    let h = secs / 3600
+    if h < 24 {
+        if h == 1 { return "1 hour ago" } else { return "$h hours ago" }
+    }
+    let d = secs / 86400
+    if d == 1 { "1 day ago" } else { "$d days ago" }
+}
+
+/// What looking at the index before a question found.
+pub struct Fresh { pub ready: bool, pub first: bool, pub running: bool, pub note: str }
+
+priv fn refresh_status_path() -> str needs { std.sys.Env } { std.path.join(home(), "refresh.status") }
+priv fn refresh_log_path() -> str needs { std.sys.Env } { std.path.join(home(), "refresh.log") }
+
+priv fn remove_quiet(path: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(path)
+}
+
+priv fn put_status(status: str, token: str, result: str) needs { std.sys.Fs } {
+    let tmp = "${status}.tmp"
+    let text = "$token\n$result\n"
+    let _ = try {
+        std.sys.Fs.write(tmp.clone(), std.bytes.of_str(text))?
+        std.sys.Fs.rename(tmp, status)?
+    } catch { std.sys.IoError { .. } => {} }
+}
+
+/// Writes the status of a refresh process that ends now: ok when code is 0, failed otherwise.
+pub fn finish_refresh(argv: [str], code: u8) needs { std.sys.Fs } {
+    if argv.len() < 5 || argv[0] != "refresh" { return }
+    put_status(argv[3].clone(), argv[4].clone(), if code == 0 { "ok" } else { "failed" })
+}
+
+priv fn status_of(path: str, token: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        if !std.sys.Fs.exists(path)? { return .None }
+        let raw = std.sys.Fs.read(path)?
+        let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+        let lines = text.split("\n")
+        if lines.len() < 2 || lines[0] != token { return .None }
+        .Some(lines[1].clone())
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+priv fn last_line(path: str) -> str needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return "" }
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    let out = ""
+    for l in text.split("\n") {
+        let t = l.trim()
+        if !t.is_empty() { out = t.clone() }
+    }
+    out
+}
+
+priv fn empty_note(path: str) -> str needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return "" }
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    for l in text.split("\n") {
+        let t = l.trim()
+        if t.contains("the index is empty") { return t.clone() }
+    }
+    ""
+}
+
+priv fn busy_fresh(dir: str, has_index: bool) -> Fresh needs { std.sys.Clock, std.sys.Fs } {
+    if has_index {
+        Fresh { ready: false, first: false, running: false, note: "index from ${index_age(dir.clone())}; it is being refreshed" }
+    } else {
+        Fresh { ready: false, first: true, running: true, note: "first index: running, ask again in a moment" }
+    }
+}
+
+priv fn reap_quiet(move c: std.sys.IoChild) needs { std.sys.Process } {
+    let _ = try c.wait()
+}
+
+priv fn mark_quiet(dir: str, root: str) needs { std.sys.Fs } {
+    let _ = try mark(dir, root)
+}
+
+/// Looks whether the files changed, and refreshes in another process when they did. It waits at most 10 seconds; after
+/// that the refresh keeps running on its own, and the answer is the old index with a note.
+pub fn refresh(root: str, dir: str, has_index: bool) -> Fresh
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let h = home()
+    std.sys.Fs.make_dir_all(h)?
+    if machine_busy() { return busy_fresh(dir.clone(), has_index) }
+    std.sys.Fs.make_dir_all(dir.clone())?
+    let status = refresh_status_path()
+    let log = refresh_log_path()
+    remove_quiet(status.clone())
+    let token = "${std.sys.Process.pid()}-${std.perf.now_ns()}"
+    let me = std.sys.Process.self_path()?
+    let here = try { std.path.parent(me.clone())? } catch { std.NotFound { .. } => "" }
+    let cmd = std.sys.Command {
+        args: ["refresh", root.clone(), dir.clone(), status.clone(), token.clone()],
+        cwd: here,
+        ..std.sys.command(me)
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: .Null,
+        stdout: .Null,
+        stderr: .File { path: log.clone(), append: false },
+        own_group: false,
+        reset_sigpipe: false,
+        detached: true,
+    }
+    let child = std.sys.spawn_io(cmd, opts)?
+    let t0 = std.perf.now_ns()
+    let result = ""
+    let finished = false
+    while !finished && std.perf.now_ns() - t0 < 10000000000 {
+        match status_of(status.clone(), token.clone()) {
+            .Some(r) => { result = r; finished = true },
+            .None => std.time.sleep(std.time.Duration { ns: 50000000 }),
+        }
+    }
+    if finished {
+        reap_quiet(move child)
+        remove_quiet(status.clone())
+        if result == "ok" {
+            if !has_index { mark_quiet(dir.clone(), root.clone()) }
+            return Fresh { ready: true, first: false, running: false, note: empty_note(log.clone()) }
+        }
+        let reason = last_line(log.clone())
+        let why = if reason == "" { "refresh failed" } else { reason }
+        if has_index {
+            return Fresh { ready: false, first: false, running: false, note: "refresh failed: $why" }
+        }
+        return Fresh { ready: false, first: true, running: false, note: "first index failed: $why" }
+    }
+    let _ = match std.sys.IoChild.detach(move child) {
+        .Ok(_) => {},
+        .Err(e) => {
+            let std.sys.IoDetachError { child: c, .. } = e
+            std.sys.IoChild.abort(move c)
+        },
+    };
+    return busy_fresh(dir.clone(), has_index)
+}
+
 /// Takes the lock of an index folder for removing it: waits at most 10 seconds, then fails Busy.
 pub fn lock_remove(dir: str) -> std.os.Fd needs { std.sys.Clock, std.sys.Fs } fails { grafel.facts.Busy, std.sys.IoError } {
     let fd = std.sys.Fs.open("$dir/index.lock", .ReadWriteCreate)?
