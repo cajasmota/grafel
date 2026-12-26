@@ -1,0 +1,306 @@
+/// One tree for JSON and YAML documents, stored as flat tables.
+namespace grafel.documents
+
+pub const NONE: u32 = 4294967295
+
+pub const MAP: u8 = 0
+pub const LIST: u8 = 1
+pub const TEXT: u8 = 2
+pub const NUMBER: u8 = 3
+pub const BOOL: u8 = 4
+pub const NULL: u8 = 5
+
+pub struct Bad { line: u32, reason: str }
+
+pub struct Tree {
+    kind: Vec<u8>,
+    key: Vec<u32>,
+    text: Vec<u32>,
+    tag: Vec<u32>,
+    line: Vec<u32>,
+    first: Vec<u32>,
+    /// The last child, so that a child is added at once.
+    last: Vec<u32>,
+    next: Vec<u32>,
+    parent: Vec<u32>,
+    strs: Vec<str>,
+}
+
+/// A tree with only its root list, node 0.
+pub fn Tree.new() -> Tree {
+    Tree {
+        kind: [LIST],
+        key: [0],
+        text: [0],
+        tag: [0],
+        line: [1],
+        first: [NONE],
+        last: [NONE],
+        next: [NONE],
+        parent: [NONE],
+        strs: [""],
+    }
+}
+
+pub fn intern(mut t: Tree, s: str) -> u32 {
+    if s == "" { return 0 }
+    let id = t.strs.len().to_u32()
+    t.strs.push(s.clone())
+    id
+}
+
+pub fn add_node(mut t: Tree, k: u8, line: u32) -> u32 {
+    let id = t.kind.len().to_u32()
+    t.kind.push(k)
+    t.key.push(0)
+    t.text.push(0)
+    t.tag.push(0)
+    t.line.push(line)
+    t.first.push(NONE)
+    t.last.push(NONE)
+    t.next.push(NONE)
+    t.parent.push(NONE)
+    id
+}
+
+pub fn append_child(mut t: Tree, parent: u32, child: u32) {
+    let pi = parent.to_u64()
+    let ci = child.to_u64()
+    t.parent[ci] = parent
+    if t.first[pi] == NONE { t.first[pi] = child } else { t.next[t.last[pi].to_u64()] = child }
+    t.last[pi] = child
+}
+
+/// One map entry: a key already interned, and a child node not yet in a list.
+pub fn map_put(mut t: Tree, map: u32, key: u32, child: u32) {
+    // Replace an earlier entry of the same key by taking the old one out of the child list.
+    let ks = t.strs[key.to_u64()].clone()
+    let prev: u32 = NONE
+    let c = t.first[map.to_u64()]
+    while c != NONE {
+        let nxt = t.next[c.to_u64()]
+        let same = t.key[c.to_u64()] != 0 && t.strs[t.key[c.to_u64()].to_u64()] == ks
+        if same {
+            if prev == NONE {
+                t.first[map.to_u64()] = nxt
+            } else {
+                t.next[prev.to_u64()] = nxt
+            }
+        } else {
+            prev = c
+        }
+        c = nxt
+    }
+    t.last[map.to_u64()] = prev
+    t.key[child.to_u64()] = key
+    append_child(mut t, map, child)
+}
+
+pub fn get(t: Tree, node: u32, key: str) -> u32 {
+    if node == NONE || node.to_u64() >= t.kind.len() { return NONE }
+    if t.kind[node.to_u64()] != MAP { return NONE }
+    let c = t.first[node.to_u64()]
+    while c != NONE {
+        let ki = t.key[c.to_u64()]
+        if ki != 0 && t.strs[ki.to_u64()] == key { return c }
+        c = t.next[c.to_u64()]
+    }
+    NONE
+}
+
+pub fn text(t: Tree, node: u32) -> str {
+    if node == NONE || node.to_u64() >= t.text.len() { return "" }
+    let i = t.text[node.to_u64()]
+    if i == 0 { "" } else { t.strs[i.to_u64()].clone() }
+}
+
+pub fn tag_of(t: Tree, node: u32) -> str {
+    if node == NONE || node.to_u64() >= t.tag.len() { return "" }
+    let i = t.tag[node.to_u64()]
+    if i == 0 { "" } else { t.strs[i.to_u64()].clone() }
+}
+
+pub fn path(t: Tree, node: u32) -> str {
+    let parts: Vec<str> = []
+    let c = node
+    while c != NONE && c != 0 {
+        let ki = t.key[c.to_u64()]
+        if ki != 0 { parts.push(t.strs[ki.to_u64()].clone()) }
+        c = t.parent[c.to_u64()]
+    }
+    parts.reverse()
+    std.text.join(parts, ".")
+}
+
+/// Copies a subtree for an alias. The copy's line is the line of the alias.
+pub fn copy_subtree(mut t: Tree, src: u32, alias_line: u32) -> u32 fails { Bad } {
+    copy_node(mut t, src, true, alias_line)?
+}
+
+fn copy_node(mut t: Tree, src: u32, use_line: bool, line_in: u32) -> u32 fails { Bad } {
+    if t.kind.len() >= 100000 { fail Bad { line: line_in, reason: "too many nodes" } }
+    let si = src.to_u64()
+    let k = t.kind[si]
+    let ln = if use_line { line_in } else { t.line[si] }
+    let n = add_node(mut t, k, ln)
+    t.key[n.to_u64()] = t.key[si]
+    t.text[n.to_u64()] = t.text[si]
+    t.tag[n.to_u64()] = t.tag[si]
+    let c = t.first[si]
+    while c != NONE {
+        let cp = copy_node(mut t, c, false, line_in)?
+        append_child(mut t, n, cp)
+        c = t.next[c.to_u64()]
+    }
+    n
+}
+
+fn scalar(k: u8) -> bool { k != MAP && k != LIST }
+
+fn shown(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == 10 { out.push_byte('\\'); out.push_byte('n') }
+        else if c == 9 { out.push_byte('\\'); out.push_byte('t') }
+        else if c == 13 { out.push_byte('\\'); out.push_byte('r') }
+        else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+fn label(t: Tree, node: u32) -> str {
+    let n = node.to_u64()
+    let k = t.kind[n]
+    let val = if scalar(k) { shown(text(t, node)) } else { "" }
+    let tg = tag_of(t, node)
+    let base = if t.parent[n] == NONE {
+        "-"
+    } else if t.kind[t.parent[n].to_u64()] == MAP {
+        let ki = t.key[n]
+        let key = if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
+        if scalar(k) {
+            if val == "" { "${key}:" } else { "${key}: $val" }
+        } else {
+            "${key}:"
+        }
+    } else {
+        if scalar(k) && val != "" { "- $val" } else { "-" }
+    }
+    if tg == "" { return base }
+    if scalar(k) {
+        if val == "" {
+            if t.parent[n] != NONE && t.kind[t.parent[n].to_u64()] == MAP {
+                let ki = t.key[n]
+                let key = if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
+                return "${key}: $tg"
+            }
+            return "- $tg"
+        }
+        if t.parent[n] != NONE && t.kind[t.parent[n].to_u64()] == MAP {
+            let ki = t.key[n]
+            let key = if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
+            return "${key}: $tg $val"
+        }
+        return "- $tg $val"
+    }
+    if t.parent[n] != NONE && t.kind[t.parent[n].to_u64()] == MAP {
+        let ki = t.key[n]
+        let key = if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
+        return "${key}: $tg"
+    }
+    "- $tg"
+}
+
+fn render_node(t: Tree, node: u32, depth: u32, mut out: Vec<str>) {
+    let pad = ""
+    for _ in 0..depth { pad.push("  ") }
+    out.push("$pad${label(t, node)}  :${t.line[node.to_u64()]}")
+    let c = t.first[node.to_u64()]
+    while c != NONE {
+        render_node(t, c, depth + 1, mut out)
+        c = t.next[c.to_u64()]
+    }
+}
+
+/// One line per node: indentation, key or dash and text, then the line.
+pub fn render(t: Tree) -> str {
+    let out: Vec<str> = []
+    render_node(t, 0, 0, mut out)
+    std.text.join(out, "\n")
+}
+
+/// Classifies a plain scalar, as YAML and JSON do: number, bool, null, else text.
+pub fn kind_of_plain(s: str) -> u8 {
+    if s == "" || s == "~" || s == "null" || s == "Null" || s == "NULL" { return NULL }
+    if s == "true" || s == "True" || s == "TRUE" || s == "false" || s == "False" || s == "FALSE" { return BOOL }
+    if is_number(s) { return NUMBER }
+    TEXT
+}
+
+fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+fn hex_digit(c: u8) -> bool {
+    digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+fn is_number(s: str) -> bool {
+    let n = s.len()
+    if n == 0 { return false }
+    let i: u64 = 0
+    if s.byte(i) == '+' || s.byte(i) == '-' {
+        i += 1
+        if i == n { return false }
+    }
+    // 0x, 0o and 0b integers.
+    if i + 2 <= n && s.byte(i) == '0' {
+        let b = s.byte(i + 1)
+        if b == 'x' || b == 'X' {
+            if i + 2 == n { return false }
+            let j = i + 2
+            while j < n { if !hex_digit(s.byte(j)) { return false }; j += 1 }
+            return true
+        }
+        if b == 'o' || b == 'O' {
+            if i + 2 == n { return false }
+            let j = i + 2
+            while j < n {
+                let c = s.byte(j)
+                if c < '0' || c > '7' { return false }
+                j += 1
+            }
+            return true
+        }
+        if b == 'b' || b == 'B' {
+            if i + 2 == n { return false }
+            let j = i + 2
+            while j < n {
+                let c = s.byte(j)
+                if c != '0' && c != '1' { return false }
+                j += 1
+            }
+            return true
+        }
+    }
+    let digits: u64 = 0
+    while i < n && digit(s.byte(i)) { i += 1; digits += 1 }
+    if i < n && s.byte(i) == '.' {
+        i += 1
+        while i < n && digit(s.byte(i)) { i += 1; digits += 1 }
+    }
+    if digits == 0 { return false }
+    if i < n && (s.byte(i) == 'e' || s.byte(i) == 'E') {
+        i += 1
+        if i < n && (s.byte(i) == '+' || s.byte(i) == '-') { i += 1 }
+        let e: u64 = 0
+        while i < n && digit(s.byte(i)) { i += 1; e += 1 }
+        if e == 0 { return false }
+    }
+    i == n
+}
+
+pub fn read(name: str, bytes: [u8]) -> Tree fails { Bad } {
+    if name.ends_with(".json") { return read_json(bytes)? }
+    if name.ends_with(".yaml") || name.ends_with(".yml") { return read_yaml(bytes)? }
+    fail Bad { line: 1, reason: "unknown file type" }
+}

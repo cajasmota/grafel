@@ -1,0 +1,244 @@
+/// JSON into grafel.documents.Tree: comments and trailing commas are allowed.
+namespace grafel.documents
+
+struct Jp { b: Vec<u8>, at: u64, line: u32, t: Tree }
+
+fn jbad(line: u32, reason: str) -> Bad { Bad { line, reason: reason.clone() } }
+
+fn jslice(b: [u8], a: u64, z: u64, line: u32) -> str fails { Bad } {
+    try { std.text.from_utf8_slice(b[a..z])? } catch { std.Malformed { .. } => fail jbad(line, "not UTF-8") }
+}
+
+fn jws(mut p: Jp) fails { Bad } {
+    while true {
+        while p.at < p.b.len() {
+            let c = p.b[p.at]
+            if c == ' ' || c == '\t' || c == '\r' { p.at += 1 }
+            else if c == '\n' { p.at += 1; p.line += 1 }
+            else { break }
+        }
+        if p.at + 1 < p.b.len() && p.b[p.at] == '/' && p.b[p.at + 1] == '/' {
+            p.at += 2
+            while p.at < p.b.len() && p.b[p.at] != '\n' { p.at += 1 }
+        } else if p.at + 1 < p.b.len() && p.b[p.at] == '/' && p.b[p.at + 1] == '*' {
+            p.at += 2
+            let done = false
+            while p.at + 1 < p.b.len() {
+                if p.b[p.at] == '\n' { p.line += 1 }
+                if p.b[p.at] == '*' && p.b[p.at + 1] == '/' { p.at += 2; done = true; break }
+                p.at += 1
+            }
+            if !done { fail jbad(p.line, "unterminated comment") }
+        } else { break }
+    }
+}
+
+fn push_cp(mut out: std.bytes.Bytes, cp: u32) {
+    if cp < 128 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 2048 {
+        out.push_byte((192 + (cp >> 6)).to_u8())
+        out.push_byte((128 + (cp & 63)).to_u8())
+    } else if cp < 65536 {
+        out.push_byte((224 + (cp >> 12)).to_u8())
+        out.push_byte((128 + ((cp >> 6) & 63)).to_u8())
+        out.push_byte((128 + (cp & 63)).to_u8())
+    } else {
+        out.push_byte((240 + (cp >> 18)).to_u8())
+        out.push_byte((128 + ((cp >> 12) & 63)).to_u8())
+        out.push_byte((128 + ((cp >> 6) & 63)).to_u8())
+        out.push_byte((128 + (cp & 63)).to_u8())
+    }
+}
+
+fn jhex(c: u8) -> u32 {
+    if c >= '0' && c <= '9' { (c - '0').to_u32() }
+    else if c >= 'a' && c <= 'f' { (c - 'a' + 10).to_u32() }
+    else { (c - 'A' + 10).to_u32() }
+}
+
+fn jhex4(p: Jp, at: u64) -> u32 {
+    jhex(p.b[at]) * 4096 + jhex(p.b[at + 1]) * 256 + jhex(p.b[at + 2]) * 16 + jhex(p.b[at + 3])
+}
+
+fn jis_hex(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+fn jstring(mut p: Jp) -> str fails { Bad } {
+    let ln = p.line
+    if p.at >= p.b.len() || p.b[p.at] != '"' { fail jbad(ln, "string expected") }
+    p.at += 1
+    let out = std.bytes.Bytes.new()
+    while p.at < p.b.len() {
+        let c = p.b[p.at]
+        if c == '"' {
+            p.at += 1
+            return try { out.to_str()? } catch { std.Malformed { .. } => fail jbad(ln, "not UTF-8") }
+        }
+        if c == '\n' { p.line += 1; p.at += 1; continue }
+        if c == '\\' {
+            p.at += 1
+            if p.at >= p.b.len() { fail jbad(p.line, "unterminated string") }
+            let e = p.b[p.at]
+            p.at += 1
+            if e == '"' || e == '\\' || e == '/' { out.push_byte(e) }
+            else if e == 'b' { out.push_byte(8) }
+            else if e == 'f' { out.push_byte(12) }
+            else if e == 'n' { out.push_byte(10) }
+            else if e == 'r' { out.push_byte(13) }
+            else if e == 't' { out.push_byte(9) }
+            else if e == 'u' {
+                if p.at + 4 > p.b.len() { fail jbad(p.line, "bad unicode escape") }
+                for k in 0..4 { if !jis_hex(p.b[p.at + k]) { fail jbad(p.line, "bad unicode escape") } }
+                let mut_cp = jhex4(p, p.at)
+                p.at += 4
+                if mut_cp >= 55296 && mut_cp <= 56319 && p.at + 6 <= p.b.len() && p.b[p.at] == '\\' && p.b[p.at + 1] == 'u' {
+                    let cp2 = jhex4(p, p.at + 2)
+                    if cp2 >= 56320 && cp2 <= 57343 {
+                        mut_cp = 65536 + (mut_cp - 55296) * 1024 + (cp2 - 56320)
+                        p.at += 6
+                    }
+                }
+                push_cp(mut out, mut_cp)
+            } else { fail jbad(p.line, "bad escape") }
+            continue
+        }
+        out.push_byte(c)
+        p.at += 1
+    }
+    fail jbad(ln, "unterminated string")
+}
+
+fn jnumber(mut p: Jp) -> u32 fails { Bad } {
+    let start = p.at
+    let ln = p.line
+    if p.at < p.b.len() && p.b[p.at] == '-' { p.at += 1 }
+    let d0 = p.at
+    while p.at < p.b.len() && p.b[p.at] >= '0' && p.b[p.at] <= '9' { p.at += 1 }
+    if p.at == d0 { fail jbad(ln, "bad number") }
+    if p.at < p.b.len() && p.b[p.at] == '.' {
+        p.at += 1
+        let df = p.at
+        while p.at < p.b.len() && p.b[p.at] >= '0' && p.b[p.at] <= '9' { p.at += 1 }
+        if p.at == df { fail jbad(ln, "bad number") }
+    }
+    if p.at < p.b.len() && (p.b[p.at] == 'e' || p.b[p.at] == 'E') {
+        p.at += 1
+        if p.at < p.b.len() && (p.b[p.at] == '+' || p.b[p.at] == '-') { p.at += 1 }
+        let de = p.at
+        while p.at < p.b.len() && p.b[p.at] >= '0' && p.b[p.at] <= '9' { p.at += 1 }
+        if p.at == de { fail jbad(ln, "bad number") }
+    }
+    let s = jslice(p.b.view_of(), start, p.at, ln)?
+    let n = add_node(mut p.t, NUMBER, ln)
+    p.t.text[n.to_u64()] = intern(mut p.t, s)
+    n
+}
+
+fn jvalue(mut p: Jp) -> u32 fails { Bad } {
+    jws(mut p)?
+    if p.at >= p.b.len() { fail jbad(p.line, "value expected") }
+    let ln = p.line
+    let c = p.b[p.at]
+    if c == '{' { return jobject(mut p)? }
+    if c == '[' { return jarray(mut p)? }
+    if c == '"' {
+        let s = jstring(mut p)?
+        let n = add_node(mut p.t, TEXT, ln)
+        p.t.text[n.to_u64()] = intern(mut p.t, s)
+        return n
+    }
+    if c == 't' {
+        if p.at + 4 <= p.b.len() && p.b[p.at] == 't' && p.b[p.at + 1] == 'r' && p.b[p.at + 2] == 'u' && p.b[p.at + 3] == 'e' {
+            p.at += 4
+            let n = add_node(mut p.t, BOOL, ln)
+            p.t.text[n.to_u64()] = intern(mut p.t, "true")
+            return n
+        }
+        fail jbad(ln, "bad value")
+    }
+    if c == 'f' {
+        if p.at + 5 <= p.b.len() && p.b[p.at] == 'f' && p.b[p.at + 1] == 'a' && p.b[p.at + 2] == 'l' && p.b[p.at + 3] == 's' && p.b[p.at + 4] == 'e' {
+            p.at += 5
+            let n = add_node(mut p.t, BOOL, ln)
+            p.t.text[n.to_u64()] = intern(mut p.t, "false")
+            return n
+        }
+        fail jbad(ln, "bad value")
+    }
+    if c == 'n' {
+        if p.at + 4 <= p.b.len() && p.b[p.at] == 'n' && p.b[p.at + 1] == 'u' && p.b[p.at + 2] == 'l' && p.b[p.at + 3] == 'l' {
+            p.at += 4
+            let n = add_node(mut p.t, NULL, ln)
+            p.t.text[n.to_u64()] = intern(mut p.t, "null")
+            return n
+        }
+        fail jbad(ln, "bad value")
+    }
+    if c == '-' || (c >= '0' && c <= '9') { return jnumber(mut p)? }
+    fail jbad(ln, "unexpected character")
+}
+
+fn jobject(mut p: Jp) -> u32 fails { Bad } {
+    let ln = p.line
+    let map = add_node(mut p.t, MAP, ln)
+    p.at += 1
+    jws(mut p)?
+    if p.at < p.b.len() && p.b[p.at] == '}' { p.at += 1; return map }
+    while true {
+        jws(mut p)?
+        if p.at >= p.b.len() { fail jbad(p.line, "unterminated object") }
+        if p.b[p.at] == '}' { p.at += 1; break }
+        if p.b[p.at] != '"' { fail jbad(p.line, "key expected") }
+        let k = jstring(mut p)?
+        jws(mut p)?
+        if p.at >= p.b.len() || p.b[p.at] != ':' { fail jbad(p.line, "expected :") }
+        p.at += 1
+        let v = jvalue(mut p)?
+        let ki = intern(mut p.t, k)
+        map_put(mut p.t, map, ki, v)
+        jws(mut p)?
+        if p.at >= p.b.len() { fail jbad(p.line, "unterminated object") }
+        if p.b[p.at] == ',' { p.at += 1; continue }
+        if p.b[p.at] == '}' { p.at += 1; break }
+        fail jbad(p.line, "expected , or }")
+    }
+    map
+}
+
+fn jarray(mut p: Jp) -> u32 fails { Bad } {
+    let ln = p.line
+    let list = add_node(mut p.t, LIST, ln)
+    p.at += 1
+    jws(mut p)?
+    if p.at < p.b.len() && p.b[p.at] == ']' { p.at += 1; return list }
+    while true {
+        jws(mut p)?
+        if p.at >= p.b.len() { fail jbad(p.line, "unterminated list") }
+        if p.b[p.at] == ']' { p.at += 1; break }
+        let v = jvalue(mut p)?
+        append_child(mut p.t, list, v)
+        jws(mut p)?
+        if p.at >= p.b.len() { fail jbad(p.line, "unterminated list") }
+        if p.b[p.at] == ',' { p.at += 1; continue }
+        if p.b[p.at] == ']' { p.at += 1; break }
+        fail jbad(p.line, "expected , or ]")
+    }
+    list
+}
+
+fn read_json(bytes: [u8]) -> Tree fails { Bad } {
+    let b = bytes.to_vec()
+    let start = if b.len() >= 3 && b[0] == 239 && b[1] == 187 && b[2] == 191 { 3 } else { 0 }
+    let t = Tree.new()
+    let p = Jp { b, at: start, line: 1, t }
+    jws(mut p)?
+    if p.at < p.b.len() {
+        let doc = jvalue(mut p)?
+        append_child(mut p.t, 0, doc)
+        jws(mut p)?
+        if p.at < p.b.len() { fail jbad(p.line, "trailing content") }
+    }
+    p.t
+}

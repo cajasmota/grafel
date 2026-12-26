@@ -1,0 +1,215 @@
+namespace grafel.documents
+
+fn parse(name: str, s: str) -> Tree fails { Bad } {
+    read(name, std.bytes.of_str(s))?
+}
+
+fn bad_reason(name: str, s: str) -> str {
+    try {
+        let _ = read(name, std.bytes.of_str(s))?
+        ""
+    } catch {
+        Bad { reason, .. } => reason,
+    }
+}
+
+fn bad_line(name: str, s: str) -> u32 {
+    try {
+        let _ = read(name, std.bytes.of_str(s))?
+        0
+    } catch {
+        Bad { line, .. } => line,
+    }
+}
+
+test "JSON reads objects, lists and scalars" {
+    let t = parse("a.json", r#"// c
+{
+  "a": 1,
+  "b": [true, false, null, "two\n",],
+  "c": {"x": -1.5e2},
+}"#)?
+    let root = t.first[0]
+    assert t.kind[root.to_u64()] == MAP
+    assert text(t, get(t, root, "a")) == "1"
+    assert t.kind[get(t, root, "a").to_u64()] == NUMBER
+    let b = get(t, root, "b")
+    assert t.kind[b.to_u64()] == LIST
+    assert t.kind[t.first[b.to_u64()].to_u64()] == BOOL
+    assert text(t, t.first[b.to_u64()]) == "true"
+    let c = get(t, root, "c")
+    assert text(t, get(t, c, "x")) == "-1.5e2"
+}
+
+test "JSON with a BOM and a broken value" {
+    let bs = std.bytes.Bytes.new()
+    bs.push_byte(239)
+    bs.push_byte(187)
+    bs.push_byte(191)
+    bs.push_str("{\"k\": null}")
+    let t = read("b.json", bs)?
+    let root = t.first[0]
+    assert t.kind[get(t, root, "k").to_u64()] == NULL
+    assert bad_reason("b.json", "{\"a\": }") != ""
+    assert bad_line("b.json", "{\n \"a\": 1,\n \"b\": ]\n}") == 3
+}
+
+test "YAML block maps and lists keep scalar kinds and texts" {
+    let t = parse("a.yaml", "a: 1\nb: true\nc: false\nd: null\ne: on\nf: yes\ng: no\nlist:\n  - one\n  - 2\n")?
+    let root = t.first[0]
+    assert t.kind[get(t, root, "a").to_u64()] == NUMBER
+    assert text(t, get(t, root, "a")) == "1"
+    assert t.kind[get(t, root, "b").to_u64()] == BOOL
+    assert t.kind[get(t, root, "c").to_u64()] == BOOL
+    assert t.kind[get(t, root, "d").to_u64()] == NULL
+    assert t.kind[get(t, root, "e").to_u64()] == TEXT && text(t, get(t, root, "e")) == "on"
+    assert t.kind[get(t, root, "f").to_u64()] == TEXT
+    assert t.kind[get(t, root, "g").to_u64()] == TEXT
+    let list = get(t, root, "list")
+    assert t.kind[list.to_u64()] == LIST
+    assert text(t, t.first[list.to_u64()]) == "one"
+    assert t.kind[t.first[list.to_u64()].to_u64()] == TEXT
+}
+
+test "YAML flow maps and lists cross lines" {
+    let t = parse("f.yaml", "a: [1,\n  2, {x: y,\n  z: [true, false]}]\n")?
+    let a = get(t, t.first[0], "a")
+    assert t.kind[a.to_u64()] == LIST
+    let m = t.next[t.next[t.first[a.to_u64()].to_u64()].to_u64()].to_u64()
+    assert t.kind[m] == MAP
+    assert text(t, get(t, t.next[t.next[t.first[a.to_u64()].to_u64()].to_u64()], "x")) == "y"
+}
+
+test "YAML quoted texts and escapes" {
+    let t = parse("q.yaml", "a: 'it''s'\nb: \"tab\\there \\u0041 \\n\"\n")?
+    let root = t.first[0]
+    assert text(t, get(t, root, "a")) == "it's"
+    assert text(t, get(t, root, "b")) == "tab\there A \n"
+}
+
+test "YAML literal and folded block scalars with chomping" {
+    let t = parse("s.yaml", "lit: |\n  l1\n  l2\nfold: >-\n  hello\n  world\nplus: |+\n  x\n\nclip: |\n  one\n")?
+    let root = t.first[0]
+    assert text(t, get(t, root, "lit")) == "l1\nl2\n"
+    assert text(t, get(t, root, "fold")) == "hello world"
+    assert text(t, get(t, root, "plus")) == "x\n\n"
+    assert text(t, get(t, root, "clip")) == "one\n"
+}
+
+test "YAML comments stay out of texts and values" {
+    let t = parse("c.yaml", "# head\na: value # tail\nb: 'x # y'\n")?
+    let root = t.first[0]
+    assert text(t, get(t, root, "a")) == "value"
+    assert text(t, get(t, root, "b")) == "x # y"
+}
+
+test "YAML documents are children of the root list" {
+    let t = parse("d.yaml", "---\na: 1\n---\nb: 2\n")?
+    assert t.kind[0] == LIST
+    let d1 = t.first[0]
+    let d2 = t.next[d1.to_u64()]
+    assert d2 != NONE && t.next[d2.to_u64()] == NONE
+    assert text(t, get(t, d1, "a")) == "1"
+    assert text(t, get(t, d2, "b")) == "2"
+}
+
+test "YAML aliases copy the subtree" {
+    let t = parse("al.yaml", "base: &x\n  b: [1, two]\nfirst: *x\nsecond: *x\n")?
+    let root = t.first[0]
+    let first = get(t, root, "first")
+    let second = get(t, root, "second")
+    assert first != second
+    assert text(t, t.next[t.first[get(t, first, "b").to_u64()].to_u64()]) == "two"
+    assert text(t, t.next[t.first[get(t, second, "b").to_u64()].to_u64()]) == "two"
+}
+
+test "YAML merge key copies entries and explicit keys win" {
+    let t = parse("m.yaml", "x: &a\n  b: 1\n  c: 2\ny:\n  <<: *a\n  b: 3\n  d: 4\n")?
+    let root = t.first[0]
+    let y = get(t, root, "y")
+    assert text(t, get(t, y, "b")) == "3"
+    assert text(t, get(t, y, "c")) == "2"
+    assert text(t, get(t, y, "d")) == "4"
+    assert get(t, y, "<<") == NONE
+}
+
+test "YAML tags on scalars, maps and lists" {
+    let t = parse("g.yaml", "a: !Ref Q\nb: !GetAtt x.y\nc: !Sub\n  z: 1\nd: !Ref\n  - one\n")?
+    let root = t.first[0]
+    assert tag_of(t, get(t, root, "a")) == "!Ref"
+    assert text(t, get(t, root, "a")) == "Q"
+    assert tag_of(t, get(t, root, "b")) == "!GetAtt"
+    assert tag_of(t, get(t, root, "c")) == "!Sub"
+    assert t.kind[get(t, root, "c").to_u64()] == MAP
+    assert tag_of(t, get(t, root, "d")) == "!Ref"
+    assert t.kind[get(t, root, "d").to_u64()] == LIST
+}
+
+test "YAML explicit keys" {
+    let t = parse("e.yaml", "? a\n: value\n? b\n: 2\n")?
+    let root = t.first[0]
+    assert text(t, get(t, root, "a")) == "value"
+    assert text(t, get(t, root, "b")) == "2"
+}
+
+test "YAML BOM and CRLF" {
+    let bs = std.bytes.Bytes.new()
+    bs.push_byte(239)
+    bs.push_byte(187)
+    bs.push_byte(191)
+    bs.push_str("a: 1\r\nb: two\r\n")
+    let t = read("r.yaml", bs)?
+    let root = t.first[0]
+    assert text(t, get(t, root, "a")) == "1"
+    assert text(t, get(t, root, "b")) == "two"
+}
+
+test "tabs outside texts are refused but inside texts pass" {
+    assert bad_reason("t.yaml", "a:\n\tb: 1\n") == "tab"
+    let t = parse("t.yaml", "a: |\n  x\ty\nb: \"p\tq\"\n")?
+    let root = t.first[0]
+    assert text(t, get(t, root, "a")) == "x\ty\n"
+    assert text(t, get(t, root, "b")) == "p\tq"
+}
+
+test "templates are refused with reason template" {
+    assert bad_reason("h.yaml", "a: 1\nb: {{ .Values.x }}\n") == "template"
+    assert bad_line("h.yaml", "a: 1\nb: {{ .Values.x }}\n") == 2
+}
+
+test "an empty file is a root without children" {
+    let t = parse("z.yaml", "")?
+    assert t.kind[0] == LIST && t.first[0] == NONE
+}
+
+test "broken YAML says line and reason" {
+    assert bad_reason("b.yaml", "a: [1, 2\n") == "unterminated list"
+    assert bad_reason("b.yaml", "a: *missing\n") == "unknown anchor missing"
+    assert bad_line("b.yaml", "a: 1\n  b: 2\n") == 2
+    assert bad_reason("b.yaml", "a: \"x\n") == "unterminated string"
+    assert bad_line("b.yaml", "a: 1\nb: 2\n  c: 3\n") == 3
+}
+
+test "helpers get, text and path follow the example" {
+    let t = parse("p.yaml", "paths:\n  /orders:\n    get: op\n")?
+    let root = t.first[0]
+    let paths = get(t, root, "paths")
+    let orders = get(t, paths, "/orders")
+    let getn = get(t, orders, "get")
+    assert text(t, getn) == "op"
+    assert path(t, getn) == "paths./orders.get"
+    assert get(t, orders, "post") == NONE
+    assert text(t, NONE) == ""
+}
+
+test "unknown ending is refused" {
+    assert bad_reason("a.txt", "a: 1\n") == "unknown file type"
+}
+
+test "render prints one line per node with indentation and line" {
+    let t = parse("a.yaml", "a:\n  - x\n")?
+    let out = render(t)
+    assert out.contains("a:") && out.contains("- x  :2")
+    let lines = out.split("\n")
+    assert lines.len() == 4
+}

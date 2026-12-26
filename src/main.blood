@@ -270,6 +270,7 @@ priv fn usage() -> str {
         lines.push(line.into_str_lossy())
     }
     lines.push("grafel index <root> <dir> [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait]")
+    lines.push("grafel document <file>")
     lines.push("grafel serve <dir>")
     lines.push("grafel grammars list|update [lang]")
     lines.push("grafel group-add <group> <name> <index folder>")
@@ -382,6 +383,17 @@ priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.
     if t.text != "" { std.sys.Stdio.write_out("${t.text}\n")? }
 }
 
+/// `grafel document <file>`: reads a JSON or YAML file into one tree and prints it, one node a line.
+priv fn document_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Usage, Unanswered, std.sys.IoError } {
+    if a.len() != 2 { fail Usage { why: usage() } }
+    let name = a[1].clone()
+    let bytes = std.sys.Fs.read(name.clone())?
+    let t = try { grafel.documents.read(name.clone(), bytes)? } catch {
+        grafel.documents.Bad { line, reason } => fail Unanswered { text: "$name:$line: $reason" },
+    }
+    std.sys.Stdio.write_out(std.bytes.of_str("${grafel.documents.render(t)}\n"))?
+}
+
 /// `grafel serve <dir>`: answers the MCP protocol on stdin and stdout until stdin closes.
 priv fn serve_cmd(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, std.sys.IoError } {
     if a.len() != 2 { fail Usage { why: usage() } }
@@ -488,6 +500,8 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "group-missing" => group_cmd(a)?,
         "group-callers" => group_cmd(a)?,
         "group-from" => group_cmd(a)?,
+        // grafel document <file>                one JSON or YAML file as a tree
+        "document" => document_cmd(a)?,
         // grafel serve <dir>                    the MCP server on stdin and stdout
         "serve" => serve_cmd(a)?,
         // grafel values-model <dir>   a file's tree as functions, classes and names (not in the usage)
