@@ -1,14 +1,10 @@
 /// The MCP server: one process per session, started and ended by the client.
-/// The protocol and the stdio loop are in the mcp package; this file defines the tools and what they answer.
 namespace grafel.mcp
 
-/// Lines longer than this many bytes are refused with an error, not read.
 priv fn max_line() -> u64 { 1048576 }
 
-/// The text of one tool run: the answer, and whether it is an error.
 priv struct Out { text: str, bad: bool }
 
-/// The JSON schema of one question, made from its arguments.
 priv fn schema(q: grafel.questions.Question) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("{\"type\":\"object\",\"properties\":{")
@@ -43,7 +39,6 @@ priv fn schema(q: grafel.questions.Question) -> str {
     out.into_str_lossy()
 }
 
-/// The tools: one for each question in grafel.questions. Search and show come first.
 priv fn tools() -> Vec<mcp.Tool> fails { mcp.Error } {
     let list: Vec<mcp.Tool> = []
     for q in grafel.questions.all() {
@@ -64,7 +59,6 @@ priv fn tools() -> Vec<mcp.Tool> fails { mcp.Error } {
     list
 }
 
-/// The session: the server's name and version, its instructions, and its tools.
 priv fn new_session() -> mcp.Session fails { mcp.Error } {
     let config = mcp.Session.Config.new("grafel", grafel.check.VERSION.clone())
     config.max_message_bytes = max_line()
@@ -73,14 +67,12 @@ priv fn new_session() -> mcp.Session fails { mcp.Error } {
     mcp.Session.new(config, catalog)?
 }
 
-/// The index folder for `dir`: itself when it has graph.db, else the index of the folder's repository root.
 priv fn index_of(dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
     try {
         if std.sys.Fs.exists("$dir/graph.db")? { dir.clone() } else { grafel.places.locate(dir)? }
     } catch { std.sys.IoError { .. } => dir.clone() }
 }
 
-/// Looks for changed files for an index found by places, and refreshes it.
 priv fn look(root: str, dir: str) -> grafel.places.Fresh needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.places.PlacesWin } {
     let has = try { std.sys.Fs.exists("$dir/graph.db")? } catch { std.sys.IoError { .. } => false }
     try {
@@ -93,7 +85,6 @@ priv fn look(root: str, dir: str) -> grafel.places.Fresh needs { std.sys.Clock, 
     }
 }
 
-/// What one session keeps between requests: its protocol state, and what the last look at the index found.
 priv struct Serve {
     session: mcp.Session
     root: str
@@ -105,7 +96,6 @@ priv struct Serve {
     last_look: u64
 }
 
-/// Reads requests from stdin until it closes, and answers on stdout. The client ends the session by closing stdin.
 pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin } fails { std.sys.IoError } {
     try {
         run(root, dir, live, as_is)?
@@ -115,7 +105,6 @@ pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Cl
     }
 }
 
-/// Reads lines and answers each before the next. A line is answered at once, so two requests in one read are both answered.
 priv fn run(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin } fails { mcp.Error, std.sys.IoError } {
     let s = Serve { session: new_session()?, root: root.clone(), dir: dir.clone(), live, as_is, note: "", blocked: false, last_look: 0 }
     if live && !as_is { s.look_now() }
@@ -154,7 +143,6 @@ priv fn run(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock,
     }
 }
 
-/// Looks at the index for a session that has one, and again before a request when the last look was over 5 seconds ago.
 priv fn Serve.look_now(mut s: Serve) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.places.PlacesWin } {
     let f = look(s.root.clone(), s.dir.clone())
     s.note = f.note.clone()
@@ -162,7 +150,6 @@ priv fn Serve.look_now(mut s: Serve) needs { std.sys.Clock, std.sys.Env, std.sys
     s.last_look = std.perf.now_ns()
 }
 
-/// Answers one request line and writes what the session queued. False when stdout is closed or failed: the server stops.
 priv fn Serve.line(mut s: Serve, line: [u8]) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin } fails { std.sys.IoError } {
     if s.live && !s.as_is && std.perf.now_ns() - s.last_look > 5000000000 { s.look_now() }
     match s.session.feed(line) {
@@ -185,7 +172,6 @@ priv fn Serve.line(mut s: Serve, line: [u8]) -> bool needs { std.sys.Clock, std.
     true
 }
 
-/// Whether a line holds nothing but spaces, tabs and carriage returns. Such a line is skipped.
 priv fn blank(b: [u8]) -> bool {
     for x in b {
         if x != 32 && x != 9 && x != 13 { return false }
@@ -193,7 +179,6 @@ priv fn blank(b: [u8]) -> bool {
     true
 }
 
-/// Runs one tool. With `blocked`, the note is the error: the index is not ready. Otherwise the note follows the text.
 priv fn run_tool(dir: str, name: str, args: [u8], note: str, blocked: bool) -> Out needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     if blocked { return Out { text: note.clone(), bad: true } }
     let at = index_of(dir)
@@ -204,7 +189,6 @@ priv fn run_tool(dir: str, name: str, args: [u8], note: str, blocked: bool) -> O
     }
 }
 
-/// Whether the question of `tool` has an argument called `key`.
 priv fn has_argument(tool: str, key: str) -> bool {
     for q in grafel.questions.all() {
         if q.name == tool { for a in q.args { if a.name == key { return true } } }
@@ -212,7 +196,6 @@ priv fn has_argument(tool: str, key: str) -> bool {
     false
 }
 
-/// A question on a folder of graph.db. Its arguments come as a JSON object, and are handed to grafel.questions.ask.
 priv fn db_call(dir: str, tool: str, args: [u8]) -> Out needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     let given: Map<str, str> = []
     try {

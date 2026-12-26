@@ -316,7 +316,6 @@ priv fn impact_note_dep(mut deps: Map<i64, u8>, id: i64, kind: u8) {
     if kind == 1 { deps.insert(id, 1) }
 }
 
-/// Adds the normal dependency lines of `deps` to `kids`, skipping test functions (which are counted instead).
 priv fn impact_kid_deps(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, deps: Map<i64, u8>)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let items: Vec<(Vec<u8>, i64, u8)> = []

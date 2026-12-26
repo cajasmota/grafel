@@ -18,7 +18,6 @@ pub fn flow_tree_new() -> FlowTree {
     FlowTree { lines: [], queue: [], head: 0, seen: Map.new(), omitted: 0 }
 }
 
-/// Adds one line when there is room, else counts it as left out of its parent.
 pub fn flow_tree_add(mut t: FlowTree, text: str, parent: i64, depth: u32, id: i64) -> bool {
     if t.lines.len() >= FLOW_MAX {
         t.omitted += 1

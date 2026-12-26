@@ -22,7 +22,6 @@ fn flow_state() -> FlowState {
         impls: Map.new(), ext: Map.new(), unknown: 0 }
 }
 
-/// The path of an endpoint `http:<verb>:<path>`; empty for any other name.
 priv fn endpoint_path(name: str) -> str {
     if !name.starts_with("http:") { return "" }
     let i: u64 = 5
@@ -55,7 +54,6 @@ priv fn sorted_ents(ents: Vec<grafel.db_read.Ent>) -> Vec<grafel.db_read.Ent> {
     out
 }
 
-/// Entities with this name, or endpoints whose path is this name.
 pub fn find_name(db: bloody.sqlite.Db, want: str) -> Vec<grafel.db_read.Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if want.starts_with("/") {
         let s = db.prepare("select name from node where kind = 7 order by id")?
@@ -96,7 +94,6 @@ priv fn flow_row(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> FlowRow ne
     kept
 }
 
-/// The path of a folder or file node, with its owners' names joined by `/`.
 priv fn flow_path(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.paths.get_cloned(id) is .Some(p) { return p }
     let r = flow_row(db, mut st, id)?
@@ -111,7 +108,6 @@ priv fn flow_path(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str needs
     p
 }
 
-/// A type or function with its owner's shown name in front while the owner is a type.
 priv fn flow_shown(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.shown.get_cloned(id) is .Some(p) { return p }
     let r = flow_row(db, mut st, id)?
@@ -142,7 +138,6 @@ priv fn flow_out(db: bloody.sqlite.Db, src: i64, kinds: str) -> Vec<FlowEdge> ne
     out
 }
 
-/// Links into `dst`; their other end is in `dst` of the edge.
 priv fn flow_in(db: bloody.sqlite.Db, dst: i64, kinds: str) -> Vec<FlowEdge> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select kind, src, line, seq, n from link where dst = ?1 and kind in ($kinds) order by line, seq, kind, src")?
     defer s.finalize()?
@@ -170,7 +165,6 @@ priv fn flow_outside(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite
     ""
 }
 
-/// How many functions of the same language as node `id` have own name `name`.
 priv fn flow_name_count(db: bloody.sqlite.Db, id: i64, name: str) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select count(*) from node n join file f on f.node = n.file where n.kind = 4 and n.name = ?1 and f.lang = (select f2.lang from node s join file f2 on f2.node = s.file or f2.node = s.id where s.id = ?2 limit 1)")?
     defer s.finalize()?
@@ -196,7 +190,6 @@ priv fn flow_place_key(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> Vec<
 
 priv struct FlowRecv { key: Vec<u8>, id: i64 }
 
-/// The nodes that receive from queue `qid`: RECEIVES_FROM or SUBSCRIBES_TO into it, and its TRIGGERS, in place order.
 priv fn flow_receivers(db: bloody.sqlite.Db, mut st: FlowState, qid: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let set: Map<i64, bool> = []
     for e in flow_in(db, qid, "7,13")? {
@@ -215,7 +208,6 @@ priv fn flow_receivers(db: bloody.sqlite.Db, mut st: FlowState, qid: i64) -> Vec
     out
 }
 
-/// The `qname` fact of a node, made from `app` and `path` when it is missing.
 priv fn flow_qname(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.qnames.get_cloned(id) is .Some(q) { return q }
     let q = ""
@@ -239,7 +231,6 @@ priv fn flow_qname(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str need
     out
 }
 
-/// The short word for a resource's sort, from its qname or its form.
 priv fn flow_sort_word(sort: str, kind: u8) -> str {
     if sort == "event-bus" || sort == "bus" { return "bus" }
     if sort == "state-machine" || sort == "machine" { return "machine" }
@@ -270,7 +261,6 @@ priv fn flow_sort(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str needs
     out
 }
 
-/// The function of `owner` named `name` whose parameters `extra` match, else all of that name.
 priv fn flow_methods_of(db: bloody.sqlite.Db, owner: i64, name: str, extra: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select id, coalesce(extra, '') from node where owner = ?1 and kind = 4 and name = ?2 order by ord, id")?
     defer s.finalize()?
@@ -288,8 +278,6 @@ priv fn flow_methods_of(db: bloody.sqlite.Db, owner: i64, name: str, extra: str)
 
 priv struct FlowPick { key: Vec<u8>, id: i64 }
 
-/// The functions that may run for interface method `id`: same-named functions in the types that implement or
-/// extend its interface, through any number of levels; MAY_CALL targets are included once.
 priv fn flow_impls(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.impls.get_cloned(id) is .Some(v) { return v }
     let out: Vec<i64> = []

@@ -1,7 +1,5 @@
-/// A question from the command line: its folder, options, and freshness.
 namespace grafel.questions
 
-/// Whether question `q` takes an argument called `name`.
 priv fn q_has(q: grafel.questions.Question, name: str) -> bool {
     for a in q.args {
         if a.name == name { return true }
@@ -9,9 +7,7 @@ priv fn q_has(q: grafel.questions.Question, name: str) -> bool {
     q.name == "flow-from" && name == "all"
 }
 
-/// `grafel QUESTION [ARGS] [--in FOLDER] [--as-is]`: a question from grafel.questions on the index of this folder, of
-/// another folder, or of an index folder named first (a folder that has graph.db). An index found by places is looked
-/// at first, and refreshed when files changed, unless --as-is is given.
+/// An index found by places is refreshed first, unless --as-is is given.
 pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin }
     fails { grafel.Usage, grafel.Unanswered, grafel.NotIndexed, grafel.FirstIndex, std.sys.IoError } {
     if a.len() < 2 { fail grafel.Usage { why: grafel.usage() } }

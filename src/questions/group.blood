@@ -1,7 +1,6 @@
-/// Groups of repositories: `group.db` in a folder holds one row for each member (its index folder and
-/// the sha256 of its ports.tsv), its ports, and the links from each need to the offers that fit it. The rules are
-/// those of tasks/T40f.md, including the points settled while building. Every write is one transaction in a rollback
-/// journal, under the folder's `group.lock`.
+/// Groups of repositories: `group.db` in a folder holds each member (its index folder and the sha256 of its
+/// ports.tsv), its ports, and the links from each need to the offers that fit it. Every write is one transaction
+/// in a rollback journal, under the folder's `group.lock`.
 namespace grafel.group
 
 const SIDE_NEED: i64 = 0
@@ -9,28 +8,22 @@ const SIDE_OFFER: i64 = 1
 const WALK_LIMIT: u64 = 2000
 const MISSING_SHOWN: u64 = 200
 
-/// One line of a member's ports.tsv, read.
 struct PortIn { side: i64, verb: str, path: str, tail: i64, file: str, line: i64, name: str }
 
 /// A member's folder as read: its ports, and the sha256 of its ports.tsv (32 zero bytes when it has none).
 struct Read { ports: Vec<PortIn>, sha: Vec<u8> }
 
-/// A member as the group holds it.
 struct MemRow { name: str, dir: str, sha: Vec<u8> }
 
-/// A member that changed, with what it has now.
 struct Plan { name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn> }
 
 /// A line of an answer, with the key it is sorted by (bytes).
 struct Item { key: Vec<u8>, text: str }
 
-/// A function in a graph.db: its shown name, the path of its file, its line.
 struct NodeAt { name: str, file: str, line: i64 }
 
-/// A port of another member: its member and its folder, its function, its file and line; `key` sorts it.
 struct Other { key: Vec<u8>, member: str, dir: str, name: str, file: str, line: i64 }
 
-/// A port of this member, read from group.db.
 struct PortAt { id: i64, verb: str, path: str, file: str, line: i64, name: str }
 
 /// The number in a decimal text (the files this reads are written by us).
@@ -83,7 +76,6 @@ priv fn retry_path(path: str) -> str {
     r
 }
 
-/// The `again` of a need: the rev of its rule-3 path, or empty.
 priv fn again_of(path: str) -> str {
     let rp = retry_path(path)
     if rp == "" { return "" }
@@ -104,7 +96,6 @@ priv fn prefixes(rev: str) -> Vec<str> {
     out
 }
 
-/// The sha256 of bytes, as a vector.
 priv fn sha_of(data: [u8]) -> Vec<u8> {
     let h = std.crypto.sha256(data)
     let out: Vec<u8> = []
@@ -112,7 +103,6 @@ priv fn sha_of(data: [u8]) -> Vec<u8> {
     out
 }
 
-/// The ports of a ports.tsv, in its order. None when a line is not a port.
 priv fn parse_ports(text: str) -> Option<Vec<PortIn>> {
     let out: Vec<PortIn> = []
     for line in text.lines() {
@@ -289,7 +279,6 @@ priv fn ids_text(st: bloody.sqlite.Stmt, mid: i64, text: str) -> Vec<i64> needs 
     out
 }
 
-/// The id of member `name`, 0 when there is none.
 priv fn member_id(db: bloody.sqlite.Db, name: str) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select id from member where name = ?1")?
     defer s.finalize()?
@@ -306,7 +295,6 @@ priv fn count_of(db: bloody.sqlite.Db, sql: str, mid: i64) -> i64 needs { bloody
     s.column_i64(0)
 }
 
-/// The needs, offers and links a member has (its links: those touching it on either side).
 priv fn counts(db: bloody.sqlite.Db, mid: i64) -> (i64, i64, i64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let n = count_of(db, "select count(*) from port where member = ?1 and side = 0", mid)?
     let o = count_of(db, "select count(*) from port where member = ?1 and side = 1", mid)?
@@ -314,7 +302,6 @@ priv fn counts(db: bloody.sqlite.Db, mid: i64) -> (i64, i64, i64) needs { bloody
     (n, o, l)
 }
 
-/// The revs of a member's offers, as they are stored.
 priv fn offer_revs(db: bloody.sqlite.Db, mid: i64) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select rev from port where member = ?1 and side = 1")?
     defer s.finalize()?
@@ -336,7 +323,6 @@ priv fn drop_ports(db: bloody.sqlite.Db, mid: i64) needs { bloody.sqlite.DbFlat 
     let _ = p.step()?
 }
 
-/// Writes a member's ports, with their rev and `again`.
 priv fn insert_ports(db: bloody.sqlite.Db, mid: i64, ports: Vec<PortIn>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let ins = db.prepare("insert into port(member, side, verb, path, rev, tail, file, line, name, again) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?
     defer ins.finalize()?
@@ -356,9 +342,8 @@ priv fn insert_ports(db: bloody.sqlite.Db, mid: i64, ports: Vec<PortIn>) needs {
     }
 }
 
-/// One member's change inside the caller's transaction. Its links and ports go, its row is kept or
-/// made, its ports come; then the needs of the member and the needs of others that its old or new offers can touch
-/// get their links made new. The fault switch `GRAFEL_GROUP_FAULT=needs` leaves the others' needs out, as a test.
+/// One member's change inside the caller's transaction: its links and ports go, its row is kept or made, its ports
+/// come, then the needs that its old or new offers can touch are relinked.
 priv fn apply_member(db: bloody.sqlite.Db, name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn>, skip_others: bool) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let old = member_id(db, name)?
     let revs = offer_revs(db, old)?
@@ -381,7 +366,6 @@ priv fn apply_member(db: bloody.sqlite.Db, name: str, dir: str, sha: Vec<u8>, po
     mid
 }
 
-/// The needs of a member.
 priv fn own_needs(db: bloody.sqlite.Db, mid: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select id from port where member = ?1 and side = 0 order by id")?
     defer s.finalize()?
@@ -412,7 +396,6 @@ priv fn stored_in(g: bloody.sqlite.Db, name: str, sha: Vec<u8>) -> (bool, bool) 
     if s.step()? { (true, s.column_bytes(0) == sha) } else { (false, false) }
 }
 
-/// The members of the group, by name, with their folders and stored sha256.
 priv fn members_of(g: bloody.sqlite.Db) -> Vec<MemRow> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select name, dir, ports from member order by name")?
     defer s.finalize()?
@@ -435,7 +418,6 @@ pub fn add(group: str, name: str, dir: str) -> str needs { bloody.sqlite.DbFlat,
     res?
 }
 
-/// One transaction: the member's change, then its line of the answer.
 priv fn write_one(db: bloody.sqlite.Db, name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn>, was: bool) -> str needs { bloody.sqlite.DbFlat, std.sys.Env } fails { bloody.sqlite.DbError } {
     db.begin()?
     let mid = apply_member(db, name, dir, sha, ports, fault_skips())?
@@ -491,7 +473,6 @@ pub fn refresh(group: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs, std.
     out
 }
 
-/// The changed members, then the lines of the answer, in one transaction.
 priv fn write_refresh(db: bloody.sqlite.Db, move plans: Vec<Plan>, names: [str], status: [i64]) -> str needs { bloody.sqlite.DbFlat, std.sys.Env } fails { bloody.sqlite.DbError } {
     db.begin()?
     let fault = fault_skips()
@@ -605,21 +586,18 @@ priv fn missing_in(g: bloody.sqlite.Db, name: str) -> str needs { bloody.sqlite.
     out
 }
 
-/// The items in the order of their keys (bytes).
 priv fn sorted_items(move items: Vec<Item>) -> Vec<Item> {
     let v = items
     v.sort_by { x, y => std.slice.cmp(x.key.view_of(), y.key.view_of()) }
     v
 }
 
-/// The other members' ports, in the order of their keys (bytes).
 priv fn sorted_others(move items: Vec<Other>) -> Vec<Other> {
     let v = items
     v.sort_by { x, y => std.slice.cmp(x.key.view_of(), y.key.view_of()) }
     v
 }
 
-/// The folder of a member, "" when there is none.
 priv fn member_dir(g: bloody.sqlite.Db, name: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select dir from member where name = ?1")?
     defer s.finalize()?
@@ -627,7 +605,6 @@ priv fn member_dir(g: bloody.sqlite.Db, name: str) -> str needs { bloody.sqlite.
     if s.step()? { s.column_text(0)? } else { "" }
 }
 
-/// The ports of a member that have this function name and are offers, in the order of the ports.
 priv fn offers_named(g: bloody.sqlite.Db, mid: i64, name: str) -> Vec<PortAt> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = g.prepare("select id, verb, path, file, line, name from port where member = ?1 and side = 1 and name = ?2 order by id")?
     defer s.finalize()?
@@ -675,7 +652,6 @@ priv fn linked(g: bloody.sqlite.Db, id: i64, need_side: bool) -> Vec<Other> need
     sorted_others(move out)
 }
 
-/// The ids of the functions named `name` in a graph, as find shows them.
 priv fn graph_starts(dir: str, name: str) -> Vec<i64> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let d = grafel.db_read.open(dir)?
     let res = try grafel.db_read.find(d, name)
@@ -688,7 +664,6 @@ priv fn graph_starts(dir: str, name: str) -> Vec<i64> needs { bloody.sqlite.DbFl
     out
 }
 
-/// A function of a graph: its shown name, its file, its line.
 priv fn node_at(d: bloody.sqlite.Db, id: i64) -> NodeAt needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = d.prepare("select n.name, f.path, n.line, o.name, o.kind from node n left join file f on f.node = n.file left join node o on o.id = n.owner where n.id = ?1")?
     defer s.finalize()?
@@ -723,7 +698,6 @@ priv fn callees_ids(d: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sql
     out
 }
 
-/// The functions one step back over CALLS and MAY_CALL, each once.
 priv fn callers_ids(d: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = d.prepare("select distinct src from link where dst = ?1 and kind in (1, 10) and src > 0")?
     defer s.finalize()?
@@ -733,7 +707,6 @@ priv fn callers_ids(d: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sql
     out
 }
 
-/// The node of the function `name` at `file` and `line` (0 when there is none).
 priv fn find_at(d: bloody.sqlite.Db, name: str, file: str, line: i64) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let res = try grafel.db_read.find(d, name)
     let ents = res?

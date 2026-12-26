@@ -96,7 +96,6 @@ priv fn sa_tokens(q: str) -> Vec<str> {
     out
 }
 
-/// A word written as a name: a capital inside, a separator, or a digit in more than three letters; or the whole question is one word.
 priv fn sa_name_word(w: str, single: bool) -> bool {
     if single { return true }
     let b = std.bytes.of_str(w)
@@ -114,7 +113,6 @@ priv fn sa_name_char(c: u8) -> bool {
         || c == '_' || c == '-' || c == '.' || c == '/'
 }
 
-/// The words of the question that are written as names.
 priv fn sa_name_words(query: str) -> Vec<str> {
     let b = std.bytes.of_str(query)
     let chunks: Vec<str> = []
@@ -145,7 +143,6 @@ priv fn sa_wants_test(tokens: [str]) -> bool {
     false
 }
 
-/// The candidates: exact names of question words written as names first (at most three), then nodes of the best files.
 priv fn sa_candidates(db: bloody.sqlite.Db, mut st: SAState, s: grafel.search.DbSearcher, query: str, tokens: [str]) -> Vec<i64>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let wants = sa_wants_test(tokens)
@@ -214,7 +211,6 @@ priv fn sa_rel_add(mut groups: Map<str, Vec<RelEntry>>, mut seen: Set<str>, e: R
     groups.insert(gk, v)
 }
 
-/// The relations of one node: links across systems first, then callers and callees in project code, in flow/impact words.
 priv fn sa_relations(db: bloody.sqlite.Db, mut st: SAState, id: i64, wants_test: bool) -> Vec<RelGroup>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let me = sa_node(db, mut st, id)?
@@ -366,7 +362,6 @@ priv fn sa_common_folder(a: str, b: str) -> str {
     std.text.join(out, "/")
 }
 
-/// The folder each neighbour stands under, or "" when it does not share one with its neighbours (at least three deep).
 priv fn sa_group_prefixes(nodes: [SNode]) -> Vec<str> {
     let out: Vec<str> = []
     for _ in 0..nodes.len() { out.push("") }

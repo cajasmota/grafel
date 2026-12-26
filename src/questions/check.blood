@@ -61,7 +61,6 @@ priv fn quoted_list(mut out: std.bytes.Bytes, xs: Vec<str>) {
     out.push_byte(']')
 }
 
-/// The answer for `root`, whose index folder is `dir`, with the program under `tool` and its packs under `grammars`.
 pub fn answer(root: str, dir: str, tool: str, grammars: str) -> Answer
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, bloody.sqlite.DbFlat, bloody.treesitter.TsFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.files.BadEndings } {

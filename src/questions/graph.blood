@@ -18,5 +18,4 @@ pub fn Graph.count(g: Graph) -> u64 { g.mem.n }
 
 pub fn Graph.entity(g: Graph, id: u32) -> Entity fails { grafel.wire.Corrupt } { Mem.entity(g.mem, id)? }
 
-/// The properties of an entity, as written: key and value.
 pub fn Graph.props(g: Graph, id: u32) -> Vec<(str, str)> fails { grafel.wire.Corrupt } { Mem.props(g.mem, id)? }

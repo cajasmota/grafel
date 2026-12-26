@@ -2,10 +2,8 @@
 /// The command line and the MCP server take the list and the answers from here.
 namespace grafel.questions
 
-/// One argument of a question: its name, whether it must be given, whether it is a whole number, and what it is.
 pub struct Arg { name: str, required: bool, number: bool, about: str }
 
-/// One question: its name, what it answers, and the arguments it takes.
 pub struct Question { name: str, about: str, args: Vec<Arg> }
 
 /// All questions, in the order the usage and the tool list show them.
@@ -101,7 +99,6 @@ priv fn arg_required(q: Question, a: Arg) -> bool {
     a.required || (q.name == "search" && a.name == "query")
 }
 
-/// The argument name `k` means for question `q`, when known.
 priv fn canonical_key(q: Question, k: str) -> Option<str> {
     if has_arg(q, k.clone()) { return .Some(k.clone()) }
     if q.name == "search" && has_arg(q, "query") {
@@ -133,7 +130,6 @@ priv fn arg_names(q: Question) -> str {
     std.text.join(names, ", ")
 }
 
-/// The last-line note for arguments the question does not have, or "" when all are known.
 priv fn extra_note(q: Question, args: Map<str, str>) -> str {
     let names: Vec<str> = []
     for k in args.keys_view() {
@@ -153,7 +149,6 @@ priv fn checked(q: Question, given: Map<str, str>) -> Option<grafel.answers.Text
     .None
 }
 
-/// A whole decimal number, or .None when the text is not one.
 priv fn number(s: str) -> Option<u64> {
     try { .Some(std.text.parse_u64(s)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
 }
@@ -193,7 +188,6 @@ priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
     if p.is_empty() { .None } else { .Some(p.clone()) }
 }
 
-/// `find` for a path: the endpoints whose path it is.
 priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
     needs { std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let n: u64 = match lim {
@@ -217,13 +211,11 @@ priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
     grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
 }
 
-/// The graph a walk reads: from graph.db.
 priv fn open_graph(dir: str) -> grafel.graph.Graph needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let m = grafel.db_read.snapshot_of(dir)?
     grafel.graph.Graph.from_mem(move m)
 }
 
-/// Remove spaces around an entity name, a leading `?`, and `(` and `)`.
 priv fn clean_name(s: str) -> str {
     let b = std.bytes.of_str(s)
     let a: u64 = 0
@@ -243,7 +235,6 @@ priv fn clean_name(s: str) -> str {
     if r.starts_with("./") { r[2..r.len()].clone() } else { r }
 }
 
-/// A name ending in `:line`, as a file and a line number.
 priv fn parse_file_line(s: str) -> Option<(str, u32)> {
     let b = std.bytes.of_str(s)
     if b.len() == 0 { return .None }
@@ -272,7 +263,6 @@ priv fn node_at_line(db: bloody.sqlite.Db, file: str, line: u32) -> Option<i64>
     .None
 }
 
-/// The name `find` uses for node `id`: its shown name, with owner types in front.
 priv fn node_find_name(db: bloody.sqlite.Db, id: i64) -> Option<str>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select n.kind, n.name, coalesce(o.kind, 0), coalesce(o.name, ''), coalesce(o2.kind, 0), coalesce(o2.name, '') from node n left join node o on o.id = n.owner left join node o2 on o2.id = o.owner where n.id = ?1")?
@@ -292,7 +282,6 @@ priv fn node_find_name(db: bloody.sqlite.Db, id: i64) -> Option<str>
     .Some(nm)
 }
 
-/// The entity `raw` names: a plain name, a path, or a file:line place.
 priv fn resolved_name(dir: str, raw: str) -> str
     needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let s = clean_name(raw)
@@ -313,7 +302,6 @@ priv fn resolved_name(dir: str, raw: str) -> str
     }
 }
 
-/// One cross-system link, worded for an answer.
 struct XLink { phrase: str, label: str, path: str, line: u32 }
 
 priv fn xlink_label(kind: u8, name: str, path: str, okind: u8, oname: str, o2kind: u8, o2name: str) -> str {
@@ -635,7 +623,6 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
     grafel.answers.stages(g, into, not_in, kind, differ)
 }
 
-/// Answers a question, with a note on the last line for each argument the question does not have.
 priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
     needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank }
     fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {

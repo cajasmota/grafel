@@ -1,7 +1,4 @@
-/// One flow, walked when asked: `grafel flow-from <dir> <name>` gives the flows that start at the entities of that name,
-/// in the lines `grafel flows` prints. The links of a node are read when the walk reaches it, and the sets of the walk
-/// are small maps. Children are taken in entity number order. Same rules as grafel.flows.compute (see src/flows.blood).
-///
+/// Children are taken in entity number order, as grafel.flows.compute does: the same graph gives the same lines.
 namespace grafel.flows
 
 priv fn has(list: [u32], x: u32) -> bool {

@@ -1,9 +1,7 @@
 /// Modules: each entity belongs to the longest matching folder of a list, or else to the first `depth` folders of
 /// its path; then the number of links by kind for each ordered pair of different modules, CONTAINS left out.
-/// One pass over the links; memory by modules and pairs. The same output as bench/go-tuned/modules.go.
 namespace grafel.modules
 
-/// Where an entity goes: folders of a list, or the first `depth` folders of its path.
 pub struct Rule { list: Set<str>, depth: u64 }
 
 /// `of[e]` is the module of entity `e`; `name[m]` its folder ("" is the root).
@@ -12,7 +10,6 @@ struct Modules { of: Vec<u32>, name: Vec<str> }
 /// The pairs seen: `key[r]` is `from<<32|to`, `count[r * kinds + k]` the links of kind `k`, `total[r]` all of them.
 struct Pairs { key: Vec<u64>, count: Vec<u64>, total: Vec<u64> }
 
-/// The rule of the command line: `--depth N` or `--list <file>` (one folder on a line).
 pub fn rule(depth: u64, list: str) -> Rule needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let folders: Set<str> = Set.new()
     if list != "" {
@@ -29,7 +26,6 @@ pub fn rule(depth: u64, list: str) -> Rule needs { std.sys.Fs } fails { std.sys.
     Rule { list: folders, depth }
 }
 
-/// The module of a file path: the longest folder of the list that holds it, or else its first `depth` folders.
 priv fn module_of(r: Rule, path: [u8]) -> u64 fails { grafel.wire.Corrupt } {
     if r.list.len() > 0 {
         let i = path.len()
@@ -52,7 +48,6 @@ priv fn module_of(r: Rule, path: [u8]) -> u64 fails { grafel.wire.Corrupt } {
     end
 }
 
-/// One pass over the links.
 priv fn count(o: grafel.cycles.Out, of: [u32]) -> Pairs {
     let contains = grafel.cycles.kind_number(o.kinds, "CONTAINS")
     let nk = o.kinds.len()
@@ -86,9 +81,8 @@ priv fn count(o: grafel.cycles.Out, of: [u32]) -> Pairs {
     Pairs { key, count, total }
 }
 
-/// `grafel modules <dir>` when the folder has graph.db: the same text, from the arrays of db_read.load. A folder or the
-/// repository (below kind 2) is module 0; any other node is in the module of its path (the root when it has none).
-/// Each link counts once: equal links are added up by the question (one row for each).
+/// A folder or the repository (below kind 2) is module 0; any other node is in the module of its path.
+/// Equal links are added up by the question, one row for each.
 pub fn text_db(dir: str, r: Rule) -> std.bytes.Bytes needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
@@ -123,7 +117,6 @@ pub fn text_db(dir: str, r: Rule) -> std.bytes.Bytes needs { std.sys.Fs, bloody.
     render(o.kinds, Modules { of, name }, p)
 }
 
-/// The text of the modules and their pairs, most links first, as `text` writes it.
 priv fn render(kinds_names: [str], m: Modules, p: Pairs) -> std.bytes.Bytes {
     let nk = kinds_names.len()
     let kinds: Vec<u64> = []

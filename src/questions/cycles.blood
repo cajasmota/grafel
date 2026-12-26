@@ -1,9 +1,7 @@
 /// Cycles: strongly connected groups of two or more, over the calls, imports and type links (see `circle_kinds`), between
 /// entities and between files. Number arrays read from the graph files; no recursion on the stack.
-/// The same output as bench/go-tuned/cycles.go.
 namespace grafel.cycles
 
-/// The links of a graph as they are on disk, and each link's kind number.
 pub struct Out { n: u64, off: Vec<u32>, to: Vec<u32>, kind: Vec<u8>, kinds: Vec<str> }
 
 /// A directed graph in compact form: the targets of `u` are `to[off[u]..off[u+1]]`.
@@ -14,7 +12,6 @@ struct Groups { members: Vec<u32>, ends: Vec<u64> }
 
 pub const NONE: u32 = 4294967295
 
-/// The kind number of link `q`.
 pub fn kind_at(kind: [u8], q: u64) -> u64 { kind[2 * q].to_u64() | (kind[2 * q + 1].to_u64() << 8) }
 
 /// The number of the kind called `name`, or a number no link has.
@@ -23,7 +20,6 @@ pub fn kind_number(kinds: [str], name: str) -> u64 {
     65536
 }
 
-/// The bytes of a span as a string the caller owns.
 pub fn text_of(b: [u8], s: grafel.wire.Span) -> str fails { grafel.wire.Corrupt } {
     try { std.text.from_utf8_slice(b[s.from..s.to])? } catch { std.Malformed { .. } => fail grafel.wire.Corrupt { at: s.from } }
 }
@@ -78,9 +74,8 @@ priv fn file_graph(o: Out, of: [u32], n: u64) -> Csr {
     Csr { off, to }
 }
 
-/// Tarjan's strongly connected groups with its own stack. `seen[v]` is the visit number (0 not visited), `low[v]`
-/// the lowest visit number it reaches; a finished node gets `low` NONE, so it no longer counts. `node` and `next`
-/// are the call stack: the node and its next link. Members of each group come out ascending.
+/// Tarjan's strongly connected groups, with its own stack, so no recursion. A finished node gets `low` NONE.
+/// Members of each group come out ascending.
 priv fn strong(g: Csr) -> Groups {
     let n = g.off.len() - 1
     let seen: Vec<u32> = std.Vec.filled<u32>(n, 0)
@@ -174,9 +169,8 @@ priv fn circle_kinds(kinds: [str]) -> Vec<bool> {
     out
 }
 
-/// The three members of each group that have the most links inside the group, in place order; a group with fewer
-/// than three members has the rest NONE. `unit[e]` is the unit entity `e` counts for (NONE for none): the entity itself
-/// for entity circles, its file for file circles. A link counts for both its ends when both are in the group.
+/// The three members with the most links inside their group, in place order; NONE where a group has fewer.
+/// `unit[e]` is what entity `e` counts for: itself, or its file. A link counts for both ends when both are in the group.
 priv fn top_three(o: Out, unit: [u32], g: Groups, units: u64) -> Vec<u32> {
     let ok = circle_kinds(o.kinds)
     let group_of: Vec<u32> = std.Vec.filled<u32>(units, NONE)
@@ -215,7 +209,6 @@ priv fn top_three(o: Out, unit: [u32], g: Groups, units: u64) -> Vec<u32> {
     chosen
 }
 
-/// The shown name of the node at place `p`, as `find` shows it: a function or type inside a type is `Owner.name`.
 priv fn shown_name(m: grafel.graph.Mem, p: u64) -> str {
     let k = m.node_kind[p]
     if (k == 3 || k == 4) && m.owner[p] != NONE {
@@ -225,7 +218,6 @@ priv fn shown_name(m: grafel.graph.Mem, p: u64) -> str {
     m.name[p].clone()
 }
 
-/// A member of an entity circle as a name and its place: `name  file:line`; a file is its path alone.
 priv fn member_text(m: grafel.graph.Mem, p: u64) -> str {
     let file = if m.file[p] == NONE { "" } else { m.paths[m.file[p].to_u64()].clone() }
     if m.node_kind[p] == 2 { return file }
@@ -233,13 +225,11 @@ priv fn member_text(m: grafel.graph.Mem, p: u64) -> str {
     if file == "" { name } else { "$name  $file:${m.line[p]}" }
 }
 
-/// One circle as a line: its size, its members shown (at most three), and how many are left out.
 priv fn circle_line(size: u64, what: str, shown: Vec<str>) -> str {
     let s = "$size $what: ${std.text.join(shown, ", ")}"
     if size > shown.len() { "$s, ... ${size - shown.len()} more" } else { s }
 }
 
-/// The line of entity circle `i`, with its three members from `chosen`.
 priv fn entity_line(m: grafel.graph.Mem, g: Groups, i: u64, chosen: [u32]) -> str {
     let shown: Vec<str> = []
     let base = 3 * i
@@ -250,7 +240,6 @@ priv fn entity_line(m: grafel.graph.Mem, g: Groups, i: u64, chosen: [u32]) -> st
     circle_line(g.ends[i] - start(g, i), "in a circle", shown)
 }
 
-/// The line of file circle `i`, with its three files from `chosen`.
 priv fn file_line(name: [str], g: Groups, i: u64, chosen: [u32]) -> str {
     let shown: Vec<str> = []
     let base = 3 * i
@@ -261,9 +250,8 @@ priv fn file_line(name: [str], g: Groups, i: u64, chosen: [u32]) -> str {
     circle_line(g.ends[i] - start(g, i), "files in a circle", shown)
 }
 
-/// `grafel cycles <dir>` when the folder has graph.db: the names of the circles, from the snapshot of db_read. The
-/// groups are the largest first; at most 20 of each kind are listed, then how many more there are. Files are the paths
-/// of the entities (a folder or the repository has none).
+/// `grafel cycles <dir>` for a folder with graph.db: largest groups first, at most 20 of each kind, then how many more.
+/// File circles use the paths of the entities; a folder or the repository has none.
 pub fn text_db(dir: str) -> std.bytes.Bytes needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?

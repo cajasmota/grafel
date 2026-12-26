@@ -3,13 +3,10 @@
 namespace grafel.answers
 
 /// An answer: its text, and whether it is an error (no such name, a bad limit, a damaged graph).
-/// `soft` is a useful answer that the command line still counts as an error, so its exit code stays; MCP returns it
-/// as an answer, not an error.
+/// `soft`: a useful answer that the command line still counts as an error (exit code); MCP returns it as an answer.
 pub struct Text { text: str, bad: bool, soft: bool = false }
 
-// ---- the analysis questions: communities, community, important, flows. ----
 
-/// One resource of an infrastructure app, with what it says about its stages.
 priv struct Staged { kind: str, name: str, file: str, line: u32, app: str, stages: str, maybe: str, all: str, differs: str, when: str, labels: str }
 
 priv fn lower(s: str) -> str {
@@ -21,7 +18,6 @@ priv fn lower(s: str) -> str {
     o.into_str_lossy()
 }
 
-/// The label of a stage id of an app.
 priv fn label(labels: str, id: str) -> str {
     for p in labels.split(";") {
         if p.starts_with("$id=") { return p[id.len() + 1..p.len()].clone() }
@@ -29,7 +25,6 @@ priv fn label(labels: str, id: str) -> str {
     id.clone()
 }
 
-/// Whether one of the stages is the one asked for: by its id, or by its label in any case.
 priv fn has(list: str, x: str, labels: str) -> bool {
     let want = lower(x)
     for p in list.split(",") {
@@ -38,7 +33,6 @@ priv fn has(list: str, x: str, labels: str) -> bool {
     false
 }
 
-/// The stages of an app as text: labels, with the id where it is longer.
 priv fn shown(all: str, labels: str) -> str {
     let out: Vec<str> = []
     for p in all.split(",") {

@@ -603,7 +603,6 @@ priv fn show_fields(db: bloody.sqlite.Db, owner: i64) -> Vec<(str, str, u32)>
     out
 }
 
-/// The language of a file in graph.db.
 priv fn show_file_lang(db: bloody.sqlite.Db, path: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select lang from file where path = ?1 limit 1")?
     defer s.finalize()?
@@ -883,7 +882,6 @@ priv fn show_unanswered(mut c: ShowCtx, db: bloody.sqlite.Db, eps: Vec<i64>, _wa
     }
 }
 
-/// The content hashes of the files from the search tables of graph.db.
 priv fn show_hashes(db: bloody.sqlite.Db) -> Map<str, Vec<u8>> needs { bloody.sqlite.DbFlat } {
     let out: Map<str, Vec<u8>> = []
     try {

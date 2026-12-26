@@ -1,7 +1,6 @@
 /// The words that search, flow and impact use for kinds and links, in one place.
 namespace grafel.questions
 
-/// The short word for a resource from its form, then its kind: queue, table, machine and so on.
 pub fn sort_word(kind: u8, form: u8) -> str {
     let s = match form {
         16 => "queue", 17 => "topic", 18 => "stream", 19 => "bus", 20 => "delivery-stream",
@@ -16,7 +15,6 @@ pub fn sort_word(kind: u8, form: u8) -> str {
     }
 }
 
-/// The kind of a node in plain words.
 pub fn kind_word(kind: u8, form: u8) -> str {
     match kind {
         0 => "repository", 1 => "folder", 2 => "file", 3 => "type", 4 => "function",
