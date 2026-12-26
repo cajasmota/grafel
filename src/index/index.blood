@@ -40,10 +40,12 @@ priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.sys
         let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/java/library.json")?)?
         let s = grafel.resolve.jlean.lean_run(dir, rules, move lib, 1)?
         out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
+        for l in grafel.linkrules.rule_lines(s.rules) { out.push("o$l") }
     } else if lang == "go" {
         let s = grafel.resolve.go.lean_run(dir)?
         out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
         out.push("omay_call ${s.may}: from ${s.may_sites} interface calls, most from one ${s.may_most}")
+        for l in grafel.linkrules.rule_lines(s.rules) { out.push("o$l") }
     } else if lang == "python" {
         let rules: Vec<grafel.rules.Rule> = []
         for e in std.sys.Fs.list("rules/python")? {
@@ -54,6 +56,7 @@ priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.sys
         let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/python/library.json")?)?
         let s = grafel.resolve.python.lean_run(dir, rules, move lib)?
         out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
+        for l in grafel.linkrules.rule_lines(s.rules) { out.push("o$l") }
     } else if lang == "typescript" {
         let rules: Vec<grafel.rules.Rule> = []
         for e in std.sys.Fs.list("rules/typescript")? {
@@ -64,6 +67,7 @@ priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.sys
         let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/typescript/library.json")?)?
         let s = grafel.resolve.typescript.lean_run(dir, rules, move lib)?
         out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
+        for l in grafel.linkrules.rule_lines(s.rules) { out.push("o$l") }
     } else {
         fail Usage { why: "$lang is not linked by grafel.resolve.jlean, grafel.resolve.python, grafel.resolve.go or grafel.resolve.typescript" }
     }

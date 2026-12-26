@@ -16,13 +16,14 @@ priv struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
 priv struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
 
 struct TableRef { name: str, rule: str, line: u32 }
-struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str> }
+struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str>, rule: str }
 /// The datastore nodes of the annotated classes and the repository call rules.
 struct DataMeta { tables: Map<u32, TableRef>, repos: Vec<RepoGroup> }
 
 /// Builds the datastore of each annotated class and collects repository call rules.
-fn build_meta(mut r: R, rules: [grafel.rules.Rule]) -> DataMeta fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> DataMeta fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let meta = DataMeta { tables: [], repos: [] }
+    let ignored: Map<str, u64> = []
     for i in 0..rules.len() {
         let ru = rules[i]
         if ru.on == "call" && ru.repositories.len() > 0 {
@@ -30,7 +31,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule]) -> DataMeta fails { grafel.w
             for j in 0..ru.repositories.len() {
                 repos.push((ru.repositories[j].name.clone(), ru.repositories[j].entity))
             }
-            meta.repos.push(RepoGroup { repos, writes: ru.writes.clone() })
+            meta.repos.push(RepoGroup { repos, writes: ru.writes.clone(), rule: ru.id.clone() })
         }
     }
     for fi in 0..r.p.files.len() {
@@ -64,7 +65,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule]) -> DataMeta fails { grafel.w
                 let applied = grafel.linkrules.apply_annotation(rules, note.clone(), notes.clone(), notes.clone(),
                     "class", 1, names.clone(), tname.clone(),
                     { e, en, take => try { consts(mut r, e, note.s, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-                    { _ => "" })?;
+                    { _ => "" }, mut ignored)?;
                 if bad is .Some(x) { fail grafel.wire.Corrupt { at: x } }
                 for ai in 0..applied.ents.len() {
                     let e = applied.ents[ai]
@@ -93,6 +94,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule]) -> DataMeta fails { grafel.w
                             let name = grafel.linkrules.template(em.name.clone(), sets)
                             if name != "" {
                                 meta.tables.insert(tid, TableRef { name: name.clone(), rule: ru.id.clone(), line: notes[ni].line })
+                                grafel.linkrules.hit_rule(mut counts, ru.id.clone())
                                 done = true
                                 break
                             }
@@ -169,7 +171,7 @@ fn expr_datastore(mut r: R, meta: DataMeta, e: [u8], pos: u32) -> Option<TableRe
 
 /// A call of a repository or model method: READS or WRITES the table of its entity.
 fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts,
-    from: u32, rows: [grafel.wire.Row], mut o: LOut) fails { grafel.wire.Corrupt }
+    from: u32, rows: [grafel.wire.Row], mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
 {
     if meta.repos.len() == 0 { return }
     let method = text(x.a)
@@ -257,6 +259,7 @@ fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [
     let idx = o.ents.len().to_u32()
     o.ents.push(LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
     out_link(mut o, from, PENDING + idx, kind, 16, x.l)
+    grafel.linkrules.hit_rule(mut counts, meta.repos[gi].rule.clone())
 }
 
 fn call_expr_of(b: [u8]) -> [u8] fails { grafel.wire.Corrupt } {
@@ -297,7 +300,7 @@ fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> O
 
 /// A queue or schedule call: a node named by a constant argument, and its link.
 fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: grafel.wire.Row, e: [u8],
-    bits: grafel.wire.Parts, from: u32, mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    bits: grafel.wire.Parts, from: u32, mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let method = text(x.a)
     let libs: Vec<str> = []
@@ -338,11 +341,13 @@ fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: 
         }
         let msg_pending: u32 = 0
         let sched_pending: u32 = 0
+        let matched = false
         for ei in 0..ru.emit.len() {
             let em = ru.emit[ei]
             if em.fact != "" { continue }
             let name = grafel.linkrules.template(em.name.clone(), sets.clone())
             if name == "" { continue }
+            matched = true
             let kindn = grafel.linkrules.node_kind(em.kind.clone())?
             let lk = grafel.linkrules.link_kind(em.link.clone())?
             // The rule loader has no RECEIVES_FROM word; a queue work rule writes SUBSCRIBES_TO.
@@ -373,6 +378,7 @@ fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: 
         if has_msg && has_sched && msg_pending != 0 && sched_pending != 0 {
             out_link(mut o, sched_pending, msg_pending, 18, 16, x.l)
         }
+        if matched { grafel.linkrules.hit_rule(mut counts, ru.id.clone()) }
     }
 }
 
@@ -613,11 +619,11 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
         let sp = bits.at(j)
         let t = try { infer(mut r, e[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
         grafel.linkrules.type_name(t, { id => r.p.types[id.to_u64()].name.clone() })
-    }, from, x.l)?;
+    }, from, x.l, mut st.rules)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     apply_applied(mut o, applied)
-    link_repository(mut r, meta, c, x, e, bits, from, rows, mut o)?
-    link_topic_call(mut r, p, rules, c, x, e, bits, from, mut o)?
+    link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?
+    link_topic_call(mut r, p, rules, c, x, e, bits, from, mut o, mut st.rules)?
 }
 
 // ---- framework rules ----
@@ -668,7 +674,7 @@ priv fn apply_applied(mut o: LOut, a: grafel.linkrules.Applied) {
 }
 
 priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [grafel.wire.Row], annotations: [u64], path: str,
-    mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     for i in 0..annotations.len() {
@@ -677,13 +683,13 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
     }
     for i in 0..annotations.len() {
         let note = note_of(rows[annotations[i]])?
-        lean_annotated(mut r, rules, p, note, on, path, mut o)?
+        lean_annotated(mut r, rules, p, note, on, path, mut o, mut counts)?
     }
 }
 
 /// Where the annotated thing is: "class", "method" or "field", and the node the rules link to.
 priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str,
-    mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let t = type_at(r, note.s)
     let i = t.to_u64()
@@ -719,7 +725,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     if kind == "method" && mi != grafel.types.NONE { ps = r.p.types[i].methods[mi.to_u64()].params.clone() }
     let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, names, r.p.types[i].name.clone(),
         { e, en, take => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-        { j => if j < ps.len() { grafel.linkrules.simple_type_name(ps[j].clone()) } else { "" } })?;
+        { j => if j < ps.len() { grafel.linkrules.simple_type_name(ps[j].clone()) } else { "" } }, mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     apply_applied(mut o, applied)
     let _ = path
@@ -802,7 +808,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
             .None => {}
         }
     }
-    lean_framework(mut r, rules, p, rows, annotations, path, mut o)?
+    lean_framework(mut r, rules, p, rows, annotations, path, mut o, mut st.rules)?
     // A class rule that finds no written name still has a table from its class name.
     let ftypes = r.p.files[fi.to_u64()].types.clone()
     for k in 0..ftypes.len() {
@@ -833,7 +839,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     grafel.wire.check_facts(dir)?
     let r = load(dir, move lib)?
     defer close_r(move r)
-    let meta = build_meta(mut r, rules)?
+    let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
+    let meta = build_meta(mut r, rules, mut st.rules)?
     let plain: Vec<grafel.rules.Rule> = []
     for i in 0..rules.len() {
         if !is_topic_call_rule(rules[i]) { plain.push(rules[i].clone()) }
@@ -843,7 +850,6 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let f = grafel.lean.facts_new()
     let p = declare_nodes(mut r, mut f)?
     let unk = function_names(r, p)
-    let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0 }
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     let outs: Vec<LOut> = []

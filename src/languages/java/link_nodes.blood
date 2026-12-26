@@ -27,7 +27,7 @@ priv struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
 
 priv struct TableRef { name: str, rule: str, line: u32 }
 /// What the Spring Data call table, the entity tables and their annotations say about the project.
-priv struct Meta { tables: Map<u32, TableRef>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, fallback_rule: str, fallback_mode: str }
+priv struct Meta { tables: Map<u32, TableRef>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, fallback_rule: str, fallback_mode: str }
 
 /// Why a worker stopped.
 priv enum Fault { Fine, Io { path: str, kind: std.sys.IoKind }, Bad { at: u64 }, Refused { why: str } }
@@ -36,7 +36,7 @@ priv const WORKERS: u64 = 3
 /// Bytes of facts one worker takes in a round.
 priv const CHUNK: u64 = 65536
 
-priv fn no_stats() -> grafel.resolve.java.Stats { grafel.resolve.java.Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0 } }
+priv fn no_stats() -> grafel.resolve.java.Stats { grafel.resolve.java.Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] } }
 
 fn parse_note_args(b: [u8]) -> Vec<(str, Vec<u8>)> fails { grafel.wire.Corrupt } {
     let out: Vec<(str, Vec<u8>)> = []
@@ -162,12 +162,13 @@ priv fn key_text(kind: u8, owner: u32, name: u32, more: u32) -> (u64, u64) {
 
 /// Reads the annotation rows once: which project types have tables, and which methods are write-annotated.
 priv fn build_meta(r: R, rules: [grafel.rules.Rule]) -> Meta fails { grafel.wire.Corrupt } {
-    let meta = Meta { tables: [], modifying: [], repos: [], writes: [], mod_anns: [], table_rule: "", fallback_rule: "", fallback_mode: "" }
+    let meta = Meta { tables: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", fallback_rule: "", fallback_mode: "" }
     for i in 0..rules.len() {
         let ru = rules[i]
         if ru.on == "call" {
             for j in 0..ru.repositories.len() {
                 meta.repos.push((ru.repositories[j].name.clone(), ru.repositories[j].entity))
+                meta.repo_ids.push(ru.id.clone())
             }
             for j in 0..ru.writes.len() { meta.writes.push(ru.writes[j].clone()) }
             for j in 0..ru.triggers.len() { meta.mod_anns.push(ru.triggers[j].annotation.clone()) }
@@ -286,7 +287,7 @@ priv fn repo_is_write(name: str, hit: Option<Found>, meta: Meta) -> bool {
     false
 }
 
-priv fn lean_repo_link(r: R, mut w: W, x: grafel.wire.Row, from: u32, hit: Option<Found>, meta: Meta, mut o: LOut) fails { grafel.wire.Corrupt } {
+priv fn lean_repo_link(r: R, mut w: W, x: grafel.wire.Row, from: u32, hit: Option<Found>, meta: Meta, mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt } {
     if meta.repos.len() == 0 || x.b.len() == 0 { return }
     let e = x.b
     let p = grafel.wire.split(e)?
@@ -320,6 +321,7 @@ priv fn lean_repo_link(r: R, mut w: W, x: grafel.wire.Row, from: u32, hit: Optio
         }
     }
     let found: Option<TableRef> = .None
+    let found_rule = ""
     for i in 0..libs.len() {
         if found is .Some(_) { break }
         for j in 0..meta.repos.len() {
@@ -330,7 +332,10 @@ priv fn lean_repo_link(r: R, mut w: W, x: grafel.wire.Row, from: u32, hit: Optio
                 if idx < libs[i].a.len() {
                     let ent = libs[i].a[idx].clone()
                     if ent.p != grafel.types.NONE {
-                        if meta.tables.get_cloned(ent.p) is .Some(tr) { found = .Some(tr) }
+                        if meta.tables.get_cloned(ent.p) is .Some(tr) {
+                            found = .Some(tr)
+                            found_rule = meta.repo_ids[j].clone()
+                        }
                     }
                 }
             }
@@ -342,10 +347,11 @@ priv fn lean_repo_link(r: R, mut w: W, x: grafel.wire.Row, from: u32, hit: Optio
     o.ents.push(LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
     let kind: u8 = if write { 15 } else { 14 }
     out_link(mut o, from, pending, kind, 16, x.l)
+    if found_rule != "" { grafel.linkrules.hit_rule(mut counts, found_rule) }
 }
 
 /// Writes the nodes of the repository, folders, files, types and functions, and the fields.
-priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns) -> LPlan fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>) -> LPlan fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let p = LPlan { file: [], typ: [], method: [] }
     for _ in 0..r.types.len() {
         p.typ.push(NONE)
@@ -386,14 +392,14 @@ priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Ru
         let first = r.files[fi].ty.to_u64()
         for t in first..first + r.files[fi].nty.to_u64() {
             if r.types[t].simple == 0 { continue }
-            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, rules, mut sw, mut unk)?
+            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, rules, mut sw, mut unk, mut counts)?
         }
     }
     p
 }
 
 priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mut seen: Map<(u64, u64), u32>, mut fields: Map<u64, bool>,
-    rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns)
+    rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     sw.fi = fi.to_u32()
@@ -430,7 +436,7 @@ priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mu
     }
     p.typ[t] = n
     if made_type {
-        let fs = facts_of(r, mut sw, rules, fi.to_u32(), "class", t.to_u32(), grafel.types.NONE, "")?
+        let fs = facts_of(r, mut sw, rules, fi.to_u32(), "class", t.to_u32(), grafel.types.NONE, "", mut counts)?
         for f in fs {
             let k = lw_str(mut r.texts, mut w, f.0)
             let v = lw_str(mut r.texts, mut w, f.1)
@@ -465,7 +471,7 @@ priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mu
         }
         if made_method {
             grafel.lean.Unknowns.add(mut unk, get(r.texts, x.name))
-            let fs = facts_of(r, mut sw, rules, fi.to_u32(), "method", t.to_u32(), m.to_u32(), get(r.texts, x.name))?
+            let fs = facts_of(r, mut sw, rules, fi.to_u32(), "method", t.to_u32(), m.to_u32(), get(r.texts, x.name), mut counts)?
             for f in fs {
                 let k = lw_str(mut r.texts, mut w, f.0)
                 let v = lw_str(mut r.texts, mut w, f.1)
@@ -546,7 +552,7 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
             lean_call(r, mut w, plan, rows[i], rules, meta, mut o, mut st)?
         }
     }
-    lean_framework(r, mut w, plan, rules, rows, annotations, path, mut o)?
+    lean_framework(r, mut w, plan, rules, rows, annotations, path, mut o, mut st.rules)?
 }
 
 priv fn lean_supers(r: R, plan: LPlan, t: u64, mut o: LOut) {
@@ -604,8 +610,8 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafe
         let name = text(x.a)
         out_text(mut o, from, 1, 5, x.l, "?$name")
     }
-    lean_apply_call(r, mut w, rules, x, p, c, from, mut o)?
-    lean_repo_link(r, mut w, x, from, c.hit, meta, mut o)?
+    lean_apply_call(r, mut w, rules, x, p, c, from, mut o, mut st.rules)?
+    lean_repo_link(r, mut w, x, from, c.hit, meta, mut o, mut st.rules)?
 }
 
 priv fn lean_ref(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, from: u32, mut o: LOut, mut st: grafel.resolve.java.Stats) fails { grafel.wire.Corrupt } {
@@ -655,7 +661,7 @@ priv fn super_names(r: R, t: u32) -> Vec<str> {
 }
 
 /// The facts the rules give a type or method of one file.
-priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str, t: u32, m: u32, decl_name: str)
+priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str, t: u32, m: u32, decl_name: str, mut counts: Map<str, u64>)
     -> Vec<(str, str)> fails { grafel.wire.Corrupt }
 {
     let ds: u32 = 0
@@ -680,14 +686,14 @@ priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str,
         { e, en, take =>
             try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
         },
-        { j => if kind == "method" && m != grafel.types.NONE { param_type_name(r, t, m, j) } else { "" } })?;
+        { j => if kind == "method" && m != grafel.types.NONE { param_type_name(r, t, m, j) } else { "" } }, mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     out
 }
 
 /// Applies a call rule after the call itself has been linked.
 priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wire.Row, p: grafel.wire.Parts, c: Called,
-    from: u32, mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    from: u32, mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let name = text(x.a)
     let libs: Vec<str> = []
@@ -699,7 +705,7 @@ priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wi
         let sp = p.at(j)
         let t = try { infer(r, mut w, x.b[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
         grafel.linkrules.type_name(t, { id => get(r.texts, r.types[id.to_u64()].simple) })
-    }, from, x.l)?;
+    }, from, x.l, mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     apply_applied(mut o, applied)
 }
@@ -721,7 +727,7 @@ priv fn apply_applied(mut o: LOut, a: grafel.linkrules.Applied) {
 
 /// The framework rules are applied straight to the numbers of the annotated thing.
 priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], annotations: [u64], path: str,
-    mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     for i in 0..annotations.len() {
@@ -730,12 +736,12 @@ priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     }
     for i in 0..annotations.len() {
         let note = grafel.resolve.java.note_of(rows[annotations[i]])?
-        lean_annotated(r, mut w, plan, rules, note, on, path, mut o)?
+        lean_annotated(r, mut w, plan, rules, note, on, path, mut o, mut counts)?
     }
 }
 
 priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], note: grafel.emit.Note,
-    on: Map<u64, Vec<grafel.emit.Note>>, path: str, mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    on: Map<u64, Vec<grafel.emit.Note>>, path: str, mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let t = type_at(r, w, note.s)
     if t == grafel.types.NONE { return }
@@ -777,7 +783,7 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     let bad: Option<u64> = .None
     let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, class_names, class_name,
         { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-        { j => if kind == "method" && mi != grafel.types.NONE { param_type_name(r, t, mi, j) } else { "" } })?;
+        { j => if kind == "method" && mi != grafel.types.NONE { param_type_name(r, t, mi, j) } else { "" } }, mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     apply_applied(mut o, applied)
     let _ = path
@@ -982,10 +988,12 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     w.buf.push_u32_le(1)
     let sw = empty_w()
     let unk = grafel.lean.unknowns_new()
-    let plan = lean_declare(mut r, mut w, file_form, rules, mut sw, mut unk)?
+    let counts: Map<str, u64> = []
+    let plan = lean_declare(mut r, mut w, file_form, rules, mut sw, mut unk, mut counts)?
     let meta = build_meta(r, rules)?
     let facts = "$dir/syntax.facts"
     let st = no_stats()
+    st.rules = counts
     let slots: Vec<LSlot> = []
     for _ in 0..WORKERS {
         slots.push(LSlot { w: empty_w(), out: [], sink: grafel.emit.Sink.new("java"), ents: std.bytes.Bytes.new(), links: std.bytes.Bytes.new(), st: no_stats(), from: 0, end: 0, fault: .Fine })
@@ -1014,6 +1022,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         st.calls += slots[i].st.calls
         st.project += slots[i].st.project
         st.library += slots[i].st.library
+        grafel.linkrules.merge_rules(mut st.rules, slots[i].st.rules)
     }
     st
 }

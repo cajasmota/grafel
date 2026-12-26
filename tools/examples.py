@@ -10,7 +10,7 @@ examples/<name>/expected/graph.txt     nodes and links of the graph, sorted
 examples/<name>/expected/answers.txt   questions, each line `$ callers Orders.place` followed by the exact answer; optional
 examples/<name>/expected/open.txt      what is wrong or missing and not built yet; such an example is counted and not run
 Everything beside expected/ is the project. Each is copied into a folder of its own and is a git repository there."""
-import collections, concurrent.futures, difflib, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
+import collections, concurrent.futures, difflib, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAM = os.path.abspath(os.environ.get("GRAFEL_PROGRAM") or f"{ROOT}/grafel")
 GRAMMARS = os.path.abspath(os.environ.get("GRAFEL_GRAMMARS") or f"{ROOT}/grammars/built")
@@ -164,12 +164,68 @@ def one(name, write):
     finally: shutil.rmtree(tmp, ignore_errors=True)
 
 
+def rule_tables():
+    """Every rule id of the list tables in rules/*/*.json, with the table's path."""
+    out = {}
+    root = f"{ROOT}/rules"
+    for lang in sorted(os.listdir(root)):
+        d = f"{root}/{lang}"
+        if not os.path.isdir(d): continue
+        for f in sorted(os.listdir(d)):
+            if not f.endswith(".json"): continue
+            try: doc = json.load(open(f"{d}/{f}", encoding="utf-8"))
+            except (OSError, ValueError): continue
+            if not isinstance(doc, list): continue
+            rel = f"rules/{lang}/{f}"
+            for r in doc:
+                if isinstance(r, dict) and isinstance(r.get("id"), str) and r["id"] not in out:
+                    out[r["id"]] = rel
+    return out
+
+
+def rules_one(name):
+    """Indexes one example and returns the rule counts written to index.log."""
+    src = f"{ROOT}/examples/{name}"
+    if os.path.exists(f"{src}/expected/open.txt"): return name, "open", {}
+    tmp = tempfile.mkdtemp(prefix="grafel-rules-")
+    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
+    run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True)
+    try:
+        shutil.copytree(src, f"{tmp}/p", ignore=lambda d, fs: ["expected"] if d == src else [])
+        git = ("git", "-c", "user.name=t", "-c", "user.email=t")
+        run("git", "init", "-q", cwd=f"{tmp}/p"); run("git", "add", "-Af", cwd=f"{tmp}/p"); run(*git, "commit", "-qm", "x", cwd=f"{tmp}/p")
+        p = run(PROGRAM, "index", f"{tmp}/p", f"{tmp}/i")
+        if p.returncode: return name, "failed", {}
+        counts = collections.Counter()
+        log = f"{tmp}/i/index.log"
+        if os.path.exists(log):
+            for line in open(log, encoding="utf-8", errors="replace"):
+                if not line.startswith("rule "): continue
+                parts = line.split()
+                if len(parts) >= 3:
+                    try: counts[parts[1]] += int(parts[2])
+                    except ValueError: pass
+        return name, "same", counts
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main(a):
-    write, edit, cst = "--write" in a, "--edit" in a, "--cost" in a; words = [x for x in a if x not in ("--write", "--edit", "--cost")]; t0 = time.time()
+    write, edit, cst, rules = "--write" in a, "--edit" in a, "--cost" in a, "--rules" in a
+    words = [x for x in a if x not in ("--write", "--edit", "--cost", "--rules")]; t0 = time.time()
     if write and not words: print("--write needs a name"); return 2
     if write and edit: print("--write and --edit do not go together"); return 2
     names = sorted(os.path.relpath(d, f"{ROOT}/examples") for d, ds, _ in os.walk(f"{ROOT}/examples") if "expected" in ds); names = [n for n in names if not words or any(w in n for w in words)]
     if not names: print("no such example"); return 1
+    if rules:
+        tables = rule_tables()
+        with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("EXAMPLES_JOBS", "6"))) as e: R = list(e.map(rules_one, names))
+        used = collections.Counter()
+        for _, _, c in R: used.update(c)
+        missing = sorted((f, i) for i, f in tables.items() if used[i] == 0)
+        for f, i in missing: print(f"never used: {i}  {f}")
+        print(f"{len(tables)} rules, {len(missing)} never used")
+        return 0
     if cst:
         cost([n for n in names if os.path.exists(f"{ROOT}/examples/{n}/expected/graph.txt")]); return 0
     if edit:

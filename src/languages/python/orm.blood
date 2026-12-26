@@ -163,7 +163,7 @@ fn field_is_manager(mut r: R, t: u32, f: u64, base: str) -> bool fails { grafel.
     is_manager_type(mut r, x, base)?
 }
 
-pub fn build_orm(mut r: R, cfg: OrmCfg) -> OrmData fails { grafel.wire.Corrupt } {
+pub fn build_orm(mut r: R, cfg: OrmCfg, mut counts: Map<str, u64>) -> OrmData fails { grafel.wire.Corrupt } {
     let data = OrmData { cfg: cfg.clone(), models: [], simple: [], ids: [] }
     for fi in 0..r.p.files.len() {
         let nty = r.p.files[fi].types.len()
@@ -185,6 +185,7 @@ pub fn build_orm(mut r: R, cfg: OrmCfg) -> OrmData fails { grafel.wire.Corrupt }
             if table == "" { continue }
             let line = r.p.types[t.to_u64()].l
             let info = ModelInfo { table, rule: cfg.rule.clone(), line, related: [], managers: [] }
+            grafel.linkrules.hit_rule(mut counts, cfg.rule.clone())
             data.models.insert(t, move info)
             data.ids.push(t)
             if !data.simple.contains(simple.clone()) {

@@ -242,7 +242,7 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], x: grafel.w
                 let sp = parts.at(j)
                 let t = try { infer(mut r, e[sp.from..sp.to], r.fi, x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
                 grafel.linkrules.type_name(t, { id => r.types[id.to_u64()].name.clone() })
-            }, from, x.l)?;
+            }, from, x.l, mut st.rules)?;
             if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
             grafel.linkrules.write_applied(mut f, applied, p.file[r.fi.to_u64()])?
         }

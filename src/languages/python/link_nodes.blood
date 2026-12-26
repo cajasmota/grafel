@@ -708,6 +708,7 @@ priv fn config_schedules(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wir
                 if task == "" || sched == "" { st.unresolved += 1; continue }
                 let topic = rule.topic.replace("{task}", task.clone())
                 let .Some(fns) = topic_fns.get_cloned(topic) else { continue }
+                grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
                 if sched_off >= counted_off {
                     counted_nl += raw_newlines(raw, counted_off, sched_off)
                     counted_off = sched_off
@@ -808,7 +809,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
         }
     }
     let data = grafel.linkrules.CallData { args, kws, receiver_name, receiver_topic, from, line: x.l, method: text(x.a), libs }
-    let applied = grafel.linkrules.apply_call_data(rules, data)?
+    let applied = grafel.linkrules.apply_call_data(rules, data, mut st.rules)?
     st.unresolved += apply_applied(mut o, applied)
     orm_call_links(mut r, orm, x, e, from, mut o)?
 }
@@ -925,10 +926,12 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     }
     let bad: Option<u64> = .None
     let names = class_names(r, t)
+    let hit: Map<str, u64> = []
     let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, names, r.p.types[i].name.clone(),
         { e, en, take => try { annotation_consts(mut r, e, pos, en, take, mut st)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-        { j => "" })?;
+        { j => "" }, mut hit)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    grafel.linkrules.merge_rules(mut st.rules, hit)
     st.unresolved += apply_applied(mut o, applied)
     let _ = mi
 }
@@ -1413,7 +1416,7 @@ priv fn rt_action_routes(mut r: R, p: Plan, cls: u32, base: str, lookup: str, mu
 }
 
 priv fn rt_viewset_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u32, base: str,
-    owner_fi: u32, reg_line: u32, mut routes: Vec<RouteEnt>) fails { grafel.wire.Corrupt }
+    owner_fi: u32, reg_line: u32, mut routes: Vec<RouteEnt>, mut st: Stats) fails { grafel.wire.Corrupt }
 {
     let names = rt_viewset_names(mut r, cls)?
     let lookup = rt_class_lookup(mut r, cls)?
@@ -1438,6 +1441,7 @@ priv fn rt_viewset_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
             let full = if item { rt_join(base.clone(), "{${lookup}}") } else { base.clone() }
             let name = "http:$verb:${rt_addr(full)}"
             routes.push(RouteEnt { fi: owner_fi, shared: false, name, rule: "django-router", line: reg_line, handler, link_line: reg_line })
+            grafel.linkrules.hit_rule(mut st.rules, rule.id.clone())
         }
     }
     rt_action_routes(mut r, p, cls, base, lookup, mut routes)?
@@ -1505,7 +1509,7 @@ priv fn rt_process_router(mut r: R, p: Plan, rules: [grafel.rules.Rule], router_
             continue
         }
         let base = rt_join(prefix, reg_prefix)
-        rt_viewset_routes(mut r, p, rules, typ.p, base, router_fi, line, mut routes)?
+        rt_viewset_routes(mut r, p, rules, typ.p, base, router_fi, line, mut routes, mut st)?
     }
     leave(mut r, old)
 }
@@ -1878,13 +1882,13 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let cfg = orm_cfg(rules)
     r.manager_base = cfg.manager_base.clone()
     r.queryset_base = cfg.queryset_base.clone()
-    let orm = build_orm(mut r, cfg)?
+    let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
+    let orm = build_orm(mut r, cfg, mut st.rules)?
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
     let p = declare_nodes(mut r, mut f)?
     let unk = function_names(r, p)
-    let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0 }
     let roots = collect_roots(r)
     let fn_topic: Map<u32, str> = []
     let topic_fns: Map<str, Vec<u32>> = []
@@ -1897,7 +1901,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         let annotations: Vec<u64> = []
         for i in 0..probe_rows.len() { if probe_rows[i].k == 'A' { annotations.push(i) } }
         let probe = LOut { links: [], ents: [], texts: [] }
-        let pst = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0 }
+        let pst = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
         lean_framework(mut r, rules, p, probe_rows, annotations, path, roots, mut pst, mut probe)?
         for j in 0..probe.links.len() {
             let l = probe.links[j]
