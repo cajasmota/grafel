@@ -1,4 +1,0 @@
-Workspace {
-    members: [".", "example", "conformance/server"]
-    toolchain: "0.0.23"
-}

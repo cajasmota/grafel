@@ -4,7 +4,6 @@ Package {
     src: "src"
     entry: "grafel.main"
     deps: [
-        Dep { name: "bloody_mcp", source: .Path { path: "libs/bloody-mcp" } },
         Dep { name: "bloody_sqlite", source: .Path { path: "libs/bloody-sqlite" }, allow_ffi: true },
         Dep { name: "bloody_treesitter", source: .Path { path: "libs/bloody-treesitter" }, allow_ffi: true },
         Dep { name: "mcp", source: .Blood },

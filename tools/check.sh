@@ -5,7 +5,6 @@ python3 tools/limits.py
 tools/build.sh
 $BLOOD check 2>&1 | tail -1
 $BLOOD test 2>&1 | tail -1
-libs/bloody-mcp/tools/check.sh
 libs/bloody-sqlite/tools/check.sh
 libs/bloody-treesitter/tools/check.sh
 python3 tools/examples.py | tail -30

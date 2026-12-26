@@ -1,9 +1,12 @@
 /// The MCP server: one process per session, started and ended by the client.
-/// The protocol is in bloody.mcp; this file defines the three tools and what they answer.
+/// The protocol and the stdio loop are in the mcp package; this file defines the tools and what they answer.
 namespace grafel.mcp
 
 /// Lines longer than this many bytes are refused with an error, not read.
 priv fn max_line() -> u64 { 1048576 }
+
+/// The text of one tool run: the answer, and whether it is an error.
+priv struct Out { text: str, bad: bool }
 
 /// The JSON schema of one question, made from its arguments.
 priv fn schema(q: grafel.questions.Question) -> str {
@@ -40,9 +43,9 @@ priv fn schema(q: grafel.questions.Question) -> str {
     out.into_str_lossy()
 }
 
-/// The server's identity and its tools: one for each question in grafel.questions.
-priv fn server() -> bloody.mcp.Server {
-    let tools: Vec<bloody.mcp.Tool> = []
+/// The tools: one for each question in grafel.questions. Search and show come first.
+priv fn tools() -> Vec<mcp.Tool> fails { mcp.Error } {
+    let list: Vec<mcp.Tool> = []
     for q in grafel.questions.all() {
         if q.name == "search" || q.name == "show" {
             let about = if q.name == "search" {
@@ -50,20 +53,24 @@ priv fn server() -> bloody.mcp.Server {
             } else {
                 q.about.clone()
             }
-            tools.push(bloody.mcp.Tool { name: q.name.clone(), description: about, schema: schema(q) })
+            list.push(mcp.Tool.new(q.name.clone(), about, mcp.Schema.parse(schema(q))?))
         }
     }
     for q in grafel.questions.all() {
         if q.name != "search" && q.name != "show" {
-            tools.push(bloody.mcp.Tool { name: q.name.clone(), description: q.about.clone(), schema: schema(q) })
+            list.push(mcp.Tool.new(q.name.clone(), q.about.clone(), mcp.Schema.parse(schema(q))?))
         }
     }
-    bloody.mcp.Server {
-        name: "gp",
-        version: "0",
-        instructions: "Grafel knows this repository's code, endpoints, queues, tables and infrastructure, and what connects them; the index is always up to date, so no setup is needed. Work in this order: 1. A question in words -> `search` with `query`, for example {\"query\":\"where orders are written\"}. 2. What happens after X, end to end -> `flow` with `name`, for example {\"name\":\"OrderHandler.handleRequest\"}. 3. Who uses X, what breaks -> `impact` with `name`, for example {\"name\":\"Table\"}. 4. Read the few files it names, at the lines given; do not guess names or connections. Use callers, callees, find, modules, cycles and stages for narrower questions.",
-        tools,
-    }
+    list
+}
+
+/// The session: the server's name and version, its instructions, and its tools.
+priv fn new_session() -> mcp.Session fails { mcp.Error } {
+    let config = mcp.Session.Config.new("grafel", grafel.check.VERSION.clone())
+    config.max_message_bytes = max_line()
+    config.instructions = .Some("Grafel knows this repository's code, endpoints, queues, tables and infrastructure, and what connects them; the index is always up to date, so no setup is needed. Work in this order: 1. A question in words -> `search` with `query`, for example {\"query\":\"where orders are written\"}. 2. What happens after X, end to end -> `flow` with `name`, for example {\"name\":\"OrderHandler.handleRequest\"}. 3. Who uses X, what breaks -> `impact` with `name`, for example {\"name\":\"Table\"}. 4. Read the few files it names, at the lines given; do not guess names or connections. Use callers, callees, find, modules, cycles and stages for narrower questions.")
+    let catalog = mcp.Catalog.new(mcp.Catalog.Spec { tools: tools()? })?
+    mcp.Session.new(config, catalog)?
 }
 
 /// The index folder for `dir`: itself when it has graph.db, else the index of the folder's repository root.
@@ -71,27 +78,6 @@ priv fn index_of(dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
     try {
         if std.sys.Fs.exists("$dir/graph.db")? { dir.clone() } else { grafel.places.locate(dir)? }
     } catch { std.sys.IoError { .. } => dir.clone() }
-}
-
-/// Answers one JSON-RPC line, or .None for a notification. Every tool reads only graph.db.
-pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
-    answer_with(dir, line, "", false)
-}
-
-/// Answers one line, with a note after the tool's text, or with the note alone as an error when the index is not ready.
-priv fn answer_with(dir: str, line: [u8], note: str, blocked: bool) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
-    let at = index_of(dir)
-    bloody.mcp.answer(server(), line, { name, args => {
-        if blocked {
-            bloody.mcp.ToolOut { text: note.clone(), bad: true }
-        } else {
-            let o = db_call(at.clone(), name, args)
-            if note == "" { o } else {
-                let text = if o.text == "" { note.clone() } else { "${o.text}\n$note" }
-                bloody.mcp.ToolOut { text, bad: o.bad }
-            }
-        }
-    }})
 }
 
 /// Looks for changed files for an index found by places, and refreshes it.
@@ -107,18 +93,32 @@ priv fn look(root: str, dir: str) -> grafel.places.Fresh needs { std.sys.Clock, 
     }
 }
 
-/// The MCP session. At its start, and before a question when the last look was over 5 seconds ago, an index found by
-/// places is looked at and refreshed in another process.
-pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { std.sys.IoError } {
-    let note = ""
-    let blocked = false
-    let last_look = std.perf.now_ns()
-    if live && !as_is {
-        let f = look(root.clone(), dir.clone())
-        note = f.note.clone()
-        blocked = f.first && !f.ready
-        last_look = std.perf.now_ns()
+/// What one session keeps between requests: its protocol state, and what the last look at the index found.
+priv struct Serve {
+    session: mcp.Session
+    root: str
+    dir: str
+    live: bool
+    as_is: bool
+    note: str
+    blocked: bool
+    last_look: u64
+}
+
+/// Reads requests from stdin until it closes, and answers on stdout. The client ends the session by closing stdin.
+pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin } fails { std.sys.IoError } {
+    try {
+        run(root, dir, live, as_is)?
+    } catch {
+        mcp.Error { message, .. } => std.sys.Stdio.eprintln("grafel serve: $message"),
+        _ => ?,
     }
+}
+
+/// Reads lines and answers each before the next. A line is answered at once, so two requests in one read are both answered.
+priv fn run(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin } fails { mcp.Error, std.sys.IoError } {
+    let s = Serve { session: new_session()?, root: root.clone(), dir: dir.clone(), live, as_is, note: "", blocked: false, last_look: 0 }
+    if live && !as_is { s.look_now() }
     let pending = std.bytes.Bytes.new()
     let skipping = false
     let more = true
@@ -133,13 +133,7 @@ pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Cl
                 if skipping {
                     skipping = false
                 } else if !blank(pending.view_of()) {
-                    if live && !as_is && std.perf.now_ns() - last_look > 5000000000 {
-                        let f = look(root.clone(), dir.clone())
-                        note = f.note.clone()
-                        blocked = f.first && !f.ready
-                        last_look = std.perf.now_ns()
-                    }
-                    if !send_at(dir.clone(), pending.view_of(), note.clone(), blocked) { return }
+                    if !s.line(pending.view_of())? { return }
                 }
                 pending = std.bytes.Bytes.new()
             } else if !skipping {
@@ -156,25 +150,57 @@ pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Cl
     }
     // A last line that has no newline before the input closes.
     if !skipping && !blank(pending.view_of()) {
-        if live && !as_is && std.perf.now_ns() - last_look > 5000000000 {
-            let f = look(root.clone(), dir.clone())
-            note = f.note.clone()
-            blocked = f.first && !f.ready
-            last_look = std.perf.now_ns()
-        }
-        let _ = send_at(dir.clone(), pending.view_of(), note.clone(), blocked)
+        let _ = s.line(pending.view_of())?
     }
 }
 
-/// Answers one line and writes the answer with its line break at once. The bool is false when stdout is closed,
-/// or when writing failed for another reason: either way the server stops.
-priv fn send_at(dir: str, line: [u8], note: str, blocked: bool) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank } {
-    match answer_with(dir, line, note, blocked) {
-        .None => true,
-        .Some(s) => {
-            let open = try { std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("${s}\n"))? } catch { std.sys.IoError { .. } => false }
-            open
-        }
+/// Looks at the index for a session that has one, and again before a request when the last look was over 5 seconds ago.
+priv fn Serve.look_now(mut s: Serve) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.places.PlacesWin } {
+    let f = look(s.root.clone(), s.dir.clone())
+    s.note = f.note.clone()
+    s.blocked = f.first && !f.ready
+    s.last_look = std.perf.now_ns()
+}
+
+/// Answers one request line and writes what the session queued. False when stdout is closed or failed: the server stops.
+priv fn Serve.line(mut s: Serve, line: [u8]) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin } fails { std.sys.IoError } {
+    if s.live && !s.as_is && std.perf.now_ns() - s.last_look > 5000000000 { s.look_now() }
+    match s.session.feed(line) {
+        .Some(event) => match move event {
+            .CallTool { call } => {
+                let args = std.bytes.of_str(call.arguments_raw.clone())
+                let out = run_tool(s.dir.clone(), call.name.clone(), args.view_of(), s.note.clone(), s.blocked)
+                let result = if out.bad { mcp.Tool.Result.error(out.text) } else { mcp.Tool.Result.text(out.text) }
+                let _ = s.session.reply_tool(call.id, result)
+            }
+            _ => {}
+        },
+        .None => {}
+    }
+    for o in s.session.take_outbound() {
+        let bytes = o.bytes
+        bytes.push_byte(10)
+        if !std.sys.Stdio.write_out_or_broken_pipe(bytes.view_of())? { return false }
+    }
+    true
+}
+
+/// Whether a line holds nothing but spaces, tabs and carriage returns. Such a line is skipped.
+priv fn blank(b: [u8]) -> bool {
+    for x in b {
+        if x != 32 && x != 9 && x != 13 { return false }
+    }
+    true
+}
+
+/// Runs one tool. With `blocked`, the note is the error: the index is not ready. Otherwise the note follows the text.
+priv fn run_tool(dir: str, name: str, args: [u8], note: str, blocked: bool) -> Out needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
+    if blocked { return Out { text: note.clone(), bad: true } }
+    let at = index_of(dir)
+    let o = db_call(at, name, args)
+    if note == "" { o } else {
+        let text = if o.text == "" { note.clone() } else { "${o.text}\n$note" }
+        Out { text, bad: o.bad }
     }
 }
 
@@ -187,7 +213,7 @@ priv fn has_argument(tool: str, key: str) -> bool {
 }
 
 /// A question on a folder of graph.db. Its arguments come as a JSON object, and are handed to grafel.questions.ask.
-priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
+priv fn db_call(dir: str, tool: str, args: [u8]) -> Out needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
     let given: Map<str, str> = []
     try {
         let c = std.json.Cursor.new(args)
@@ -207,7 +233,7 @@ priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { s
                         let b = f.value.as_bool()?
                         given.insert(key, if b { "true" } else { "false" })
                     } else if has_argument(tool.clone(), key.clone()) {
-                        return bloody.mcp.ToolOut { text: "the argument $key must be a string, a number or a boolean", bad: true }
+                        return Out { text: "the argument $key must be a string, a number or a boolean", bad: true }
                     } else {
                         given.insert(key, "".clone())
                     }
@@ -215,17 +241,9 @@ priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { s
             }
         }
     } catch {
-        std.json.Bad { .. } => return bloody.mcp.ToolOut { text: "the arguments must be a JSON object of values", bad: true },
-        std.Malformed { .. } => return bloody.mcp.ToolOut { text: "the arguments are not valid UTF-8", bad: true },
+        std.json.Bad { .. } => return Out { text: "the arguments must be a JSON object of values", bad: true },
+        std.Malformed { .. } => return Out { text: "the arguments are not valid UTF-8", bad: true },
     }
     let t = grafel.questions.ask(dir, tool, given)
-    bloody.mcp.ToolOut { text: t.text, bad: t.bad && !t.soft }
-}
-
-/// Whether a line holds nothing but spaces, tabs and carriage returns. Such a line is skipped.
-priv fn blank(b: [u8]) -> bool {
-    for x in b {
-        if x != 32 && x != 9 && x != 13 { return false }
-    }
-    true
+    Out { text: t.text, bad: t.bad && !t.soft }
 }

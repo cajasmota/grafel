@@ -1,5 +1,0 @@
-Package {
-    name: "bloody-mcp-conformance-server"
-    entry: "bloody.mcp.conformance.main"
-    deps: [Dep { name: "bloody_mcp", source: .Path { path: "../.." } }]
-}

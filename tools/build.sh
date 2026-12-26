@@ -33,7 +33,7 @@ if [ "${1:-}" = "--universal" ]; then
 
   # stale <target> <input>...: true if the target is missing or an input is newer.
   stale() { local t=$1; shift; [ ! -e "$t" ] || [ -n "$(find "$@" -type f -newer "$t" | head -1)" ]; }
-  inputs=(src package.blood libs/bloody-mcp libs/bloody-sqlite libs/bloody-treesitter vendor/core tools/build.sh "$lib_arm")
+  inputs=(src package.blood libs/bloody-sqlite libs/bloody-treesitter vendor/core tools/build.sh "$lib_arm")
 
   if stale "$work/grafel-arm64" "${inputs[@]}"; then
     rm -f "$work/grafel-arm64.new"
