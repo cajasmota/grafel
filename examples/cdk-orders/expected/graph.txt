@@ -222,6 +222,8 @@ audited-worker.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 audited-worker.ts -IMPORTS-> outside ext:constructs  :1
 audited-worker.ts -IMPORTS-> queued-function.ts  :1
 baseEnv -CALLS-> outside ?tryGetContext  :13
+config.ts -CALLS-> outside ext:aws-cdk-lib.Duration.seconds  :24
+config.ts -CALLS-> outside ext:node:path.join  :18
 config.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 config.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
 config.ts -IMPORTS-> outside ext:node:path  :1
@@ -1547,6 +1549,12 @@ schedule weeklyReportSchedule  infra/lib/reports-stack.ts:60
 service-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 service-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
 service-stack.ts -IMPORTS-> outside ext:constructs  :1
+shop.ts -CALLS-> outside ?tryGetContext  :10
+shop.ts -CREATES-> ApiStack  :29
+shop.ts -CREATES-> DataStack  :13
+shop.ts -CREATES-> NotificationsStack  :16
+shop.ts -CREATES-> OrdersStack  :15
+shop.ts -CREATES-> ReportsStack  :21
 shop.ts -IMPORTS-> api-stack.ts  :1
 shop.ts -IMPORTS-> data-stack.ts  :1
 shop.ts -IMPORTS-> notifications-stack.ts  :1

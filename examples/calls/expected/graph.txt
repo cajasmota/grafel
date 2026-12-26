@@ -62,6 +62,7 @@ Table -PASSES_NAME-> GoA  :25
 Table -PASSES_NAME-> PyWrite  :28
 Table -PASSES_NAME-> TsSend  :27
 TsSend -RUNS-> handler  :27
+app.ts -CALLS-> outside ?fromAsset  :25
 app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-events  :1

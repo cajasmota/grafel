@@ -92,6 +92,8 @@ Seed -WRITES-> companies-it  :14
 TestExport -CREATES-> OutputModel  :16
 TestPurge -CALLS-> Purge  :12
 TestSeed -CALLS-> Seed  :9
+app.ts -CALLS-> go  :14
+app.ts -CALLS-> outside ?fromAsset  :17
 app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1

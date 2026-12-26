@@ -17,6 +17,7 @@ UsersController.one -CALLS-> UsersService.find  :10
 UsersController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :8
 UsersController.one -CALLS-> outside ext:@nestjs/common.Param.Param  :10
 UsersController.one -IMPLEMENTS-> http:GET:/users/:id  :10
+UsersService -CREATES-> Wallet  :11
 UsersService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepository.InjectRepository  :12
 UsersService.find -CALLS-> outside ext:typeorm.Repository.findOne  :13
 UsersService.names -CALLS-> Builder.facet  :22
@@ -43,6 +44,7 @@ UsersService.names -CALLS-> rates.usd  :21
 UsersService.names -CALLS-> run  :22
 UsersService.names -CREATES-> Money  :24
 UsersService.price -CREATES-> Money  :28
+Wallet -CREATES-> Money  :3
 Wallet.show -CALLS-> Money.add  :3
 Wallet.show -CALLS-> Money.format  :3
 Wallet.show -CREATES-> Money  :3

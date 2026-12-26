@@ -18,6 +18,18 @@ Shop.constructor -CALLS-> outside ?tryGetContext  :22
 Shop.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadData  :13
 Site -EXTENDS-> outside ext:Stack  :5
 Work -EXTENDS-> outside ext:Stack  :5
+app.ts -CALLS-> outside ?toUpperCase  :18
+app.ts -CALLS-> outside ?tryGetContext  :19
+app.ts -CALLS-> outside ?tryGetContext  :5
+app.ts -CALLS-> outside ext:string.charAt  :18
+app.ts -CALLS-> outside ext:string.substring  :18
+app.ts -CREATES-> Deploy  :12
+app.ts -CREATES-> Edge  :12
+app.ts -CREATES-> Env  :18
+app.ts -CREATES-> Service  :14
+app.ts -CREATES-> Shop  :6
+app.ts -CREATES-> Site  :4
+app.ts -CREATES-> Site  :4
 app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1

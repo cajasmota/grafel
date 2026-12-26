@@ -77,6 +77,9 @@ Sweeper -MAY_READ-> Ledger  :83
 TracedFn -RUNS-> traced  :7
 UnusedFn -RUNS-> unused  :7
 UnusedFn -SENDS_TO-> OrderFlow  :66
+app.ts -CREATES-> ChannelsStack  :9
+app.ts -CREATES-> ConsumersStack  :10
+app.ts -CREATES-> FlowsStack  :11
 app.ts -IMPORTS-> channels-stack.ts  :1
 app.ts -IMPORTS-> consumers-stack.ts  :1
 app.ts -IMPORTS-> flows-stack.ts  :1

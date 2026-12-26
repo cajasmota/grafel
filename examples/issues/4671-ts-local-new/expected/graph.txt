@@ -1,0 +1,22 @@
+UserController.create -CALLS-> UserService.save  :4
+field UserController.users: -  :2
+file user.controller.ts  -:0
+file user.service.ts  -:0
+file user.spec.ts  -:0
+function UserController.constructor  src/user.controller.ts:3
+function UserController.create  src/user.controller.ts:4
+function UserService.save  src/user.service.ts:1
+function helper  src/user.spec.ts:9
+helper -CALLS-> UserController.create  :11
+helper -CREATES-> UserController  :10
+helper -CREATES-> UserService  :10
+type UserController  src/user.controller.ts:2
+type UserService  src/user.service.ts:1
+user.controller.ts -IMPORTS-> user.service.ts  :1
+user.spec.ts -CALLS-> UserController.create  :6
+user.spec.ts -CALLS-> outside ?describe  :3
+user.spec.ts -CALLS-> outside ?it  :4
+user.spec.ts -CREATES-> UserController  :5
+user.spec.ts -CREATES-> UserService  :5
+user.spec.ts -IMPORTS-> user.controller.ts  :1
+user.spec.ts -IMPORTS-> user.service.ts  :1

@@ -4,6 +4,7 @@ S -EXTENDS-> outside ext:Stack  :9
 S.constructor -CALLS-> outside ?fromAsset  :15
 S.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda.Function.addEventSource  :17
 S.constructor -CALLS-> outside ext:aws-cdk-lib/aws-s3.Bucket.addEventNotification  :18
+app.ts -CREATES-> S  :3
 app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 app.ts -IMPORTS-> stack.ts  :1
 fact OnChange app = cdk/app.ts

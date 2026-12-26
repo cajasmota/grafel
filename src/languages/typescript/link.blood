@@ -35,6 +35,33 @@ pub fn run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules
     st
 }
 
+/// Which rows are calls inside a decorator: the call of each annotation, or a call inside its arguments.
+fn decorator_calls(rows: [grafel.wire.Row], annotations: [u64]) -> Vec<bool> {
+    let spans: Vec<(u32, u32)> = []
+    for i in 0..annotations.len() {
+        let a = rows[annotations[i]]
+        for j in 0..rows.len() {
+            let x = rows[j]
+            if x.k != 'C' && x.k != 'N' { continue }
+            if !(std.slice.cmp(x.a, a.a) is .Equal) { continue }
+            // A decorator of a class is before its declaration; one of a member is inside it.
+            if (x.s < a.s && x.e <= a.s) || (a.s <= x.s && x.s < a.e) {
+                spans.push((x.s, x.e))
+            }
+        }
+    }
+    let out: Vec<bool> = []
+    for j in 0..rows.len() {
+        let x = rows[j]
+        let hit = false
+        for k in 0..spans.len() {
+            if spans[k].0 <= x.s && x.e <= spans[k].1 { hit = true }
+        }
+        out.push(hit)
+    }
+    out
+}
+
 /// The entities and links of one file.
 fn resolve_file(mut r: R, fi: u32, rules: [grafel.rules.Rule], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut s: grafel.emit.Sink, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
@@ -53,18 +80,28 @@ fn resolve_file(mut r: R, fi: u32, rules: [grafel.rules.Rule], mut rows: Vec<gra
     imports(r, fid, mut s)?
     let annotations: Vec<u64> = []
     for i in 0..rows.len() {
+        if rows[i].k == 'A' { annotations.push(i) }
+    }
+    let decorators = decorator_calls(rows, annotations)
+    for i in 0..rows.len() {
         let k = rows[i].k
-        if k == 'A' {
-            annotations.push(i)
-        } else if k == 'N' || k == 'C' {
-            let m = method_at(r, rows[i].s)
-            if m.t == grafel.types.NONE { continue }
-            let from = op_id(mut r, m.t, m.i)
-            if k == 'N' {
-                creation(mut r, rows[i], from, mut s)?
-            } else {
-                call_link(mut r, rows[i], from, mut s, mut st)?
-            }
+        if k != 'N' && k != 'C' { continue }
+        let m = method_at(r, rows[i].s)
+        let from = if m.t != grafel.types.NONE {
+            op_id(mut r, m.t, m.i)
+        } else if decorators[i] {
+            // A decorator on a type or field was dropped before, and stays so.
+            continue
+        } else {
+            let t = type_at(r, rows[i].s)
+            let tk = if t == mod_of(r, fi) { "" } else { r.p.types[t.to_u64()].kind.clone() }
+            // A module-level object is part of the top of the file, not a class field.
+            if t == mod_of(r, fi) || tk == "object" { fid } else { type_entity(r, t).id() }
+        }
+        if k == 'N' {
+            creation(mut r, rows[i], from, mut s)?
+        } else {
+            call_link(mut r, rows[i], from, mut s, mut st)?
         }
     }
     framework(mut r, rules, rows, annotations, path, mut s)?
