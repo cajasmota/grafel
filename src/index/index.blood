@@ -27,7 +27,7 @@ priv fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.
 
 /// What linking one language says, one line each: "o" for stdout, "e" for stderr. Links it straight into the lean
 /// form.
-priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks }
+priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let out: Vec<str> = []
     if lang == "java" {
@@ -149,7 +149,7 @@ pub fn run_graph(dir: str) -> RunGraph needs { std.sys.Fs, grafel.db.DbFlat } fa
 /// The graph.db of all the languages under `dir`: the languages go in before CDK
 /// (stage-db-base), cross after the calls (stage-db-cross). Cross runs unless nothing changed. When the lean
 /// facts are unchanged and graph.db is not, only the database steps run. A graph.db that is current runs nothing.
-priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut t: Spent) -> RunGraph needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut t: Spent) -> RunGraph needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat , grafel.places.PlacesWin }
     fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError,
         grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy, StageFailed } {

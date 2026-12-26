@@ -6,6 +6,11 @@ macOS on Apple chips and Linux x86-64 are tested. Intel Macs work and are tested
 promise; Intel processors from 2013 on (AVX2) are needed. `tools/build.sh --universal` makes one program and one
 set of grammars for both kinds of Mac in `dist/macos-universal/`.
 
+Windows x64 is built on a Mac or Linux with `tools/build-windows.sh`, which writes `dist/windows-x64/` when
+`GRAFEL_WINSDK` and `GRAFEL_LLD` name a Windows SDK folder and an LLVM folder with `lld-link`. The program links
+the C runtime dynamically, so a fresh Windows needs the Microsoft Visual C++ 2015–2022 Redistributable (x64)
+for `VCRUNTIME140.dll`: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+
 At the end, `grafel check` prints `next: nothing to do` and exits 0. For that to be true:
 
 - `grafel` is on PATH and its grammar packs for java, typescript, python, go and csharp are installed.

@@ -118,18 +118,12 @@ priv fn link_outside(mut f: grafel.lean.Facts, from: u32, kind: u8, bound: u8, l
     grafel.lean.Facts.link(mut f, from, kind, bound, s.to_u64() * 2 + 1, line)
 }
 
-priv fn warn_line(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open("/dev/stderr", .Append)?
-    defer std.sys.Fs.close_quiet(move fd)
-    std.sys.Fs.write_all(fd, std.bytes.of_str("$text\n"))?
-}
-
-priv fn warn(text: str) needs { std.sys.Fs } {
-    let _ = try { warn_line(text)?; true } catch { std.sys.IoError { .. } => false }
+priv fn warn(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text.clone())
 }
 
 /// IMPLEMENTS links: each non-test type that has all methods of an interface of its module.
-priv fn lean_implements(mut r: R, p: LeanPlan, mut f: grafel.lean.Facts) needs { std.sys.Fs } {
+priv fn lean_implements(mut r: R, p: LeanPlan, mut f: grafel.lean.Facts) needs { std.sys.Fs, std.sys.Stdio } {
     for k in 0..r.types.len() {
         let iface = k.to_u32()
         if r.types[k].kind != "interface" { continue }
@@ -305,7 +299,7 @@ priv fn load_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.
 /// Reads `dir/syntax.facts` and `dir/src.path`, and writes `dir/lean.facts`: the body writes `lean.facts.tmp`, which is
 /// published once the file is closed (the same bytes keep the old one).
 pub fn lean_run(dir: str) -> Stats
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule }
 {
     let rules = load_rules()?
@@ -315,7 +309,7 @@ pub fn lean_run(dir: str) -> Stats
 }
 
 priv fn lean_write(dir: str, rules: [grafel.rules.Rule]) -> Stats
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     grafel.wire.check_facts(dir)?

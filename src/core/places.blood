@@ -1,17 +1,95 @@
 /// Where indexes lie, and how a folder finds its own.
 namespace grafel.places
 
-/// The user's home folder, from HOME (empty when it is not set).
-pub fn user_home() -> str needs { std.sys.Env } {
-    std.sys.Env.var("HOME") ?? ""
+/// The C side's case fold for comparing paths on Windows.
+extern service PlacesWin {
+    fn same_path(a: [u8], b: [u8]) -> u32 = "grafel_win_same_path"
 }
+
+/// The user's home folder: HOME on Unix; on Windows USERPROFILE (or HOMEDRIVE + HOMEPATH) when HOME is not set.
+pub fn user_home() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if !home.is_empty() || !(std.os.target() is .Windows) { return home }
+    let profile = std.sys.Env.var("USERPROFILE") ?? ""
+    if !profile.is_empty() { return profile }
+    let drive = std.sys.Env.var("HOMEDRIVE") ?? ""
+    let rest = std.sys.Env.var("HOMEPATH") ?? ""
+    if !drive.is_empty() && !rest.is_empty() { return "$drive$rest" }
+    ""
+}
+
+/// Whether `p` is an absolute path on this system: `/...` on Unix; a drive, UNC or rooted path on Windows.
+pub fn is_abs_path(p: str) -> bool {
+    std.path.is_abs_in(std.path.host_flavor(), p)
+}
+
+/// Whether `p` is a file system root: `/`, a drive root, a bare backslash or a network share.
+pub fn is_root(p: str) -> bool {
+    if p == "/" { return true }
+    if !(std.os.target() is .Windows) { return false }
+    if p == "\\" { return true }
+    if p.len() == 3 && p.byte(1) == ':' && (p.byte(2) == '/' || p.byte(2) == '\\') { return true }
+    unc_root(p)
+}
+
+/// Whether `p` is the root of a network share: `\\server\share` or `//server/share`, with no path after it.
+priv fn unc_root(p: str) -> bool {
+    if p.len() < 5 { return false }
+    let c = p.byte(0)
+    if !((c == '/' || c == '\\') && p.byte(1) == c) { return false }
+    let i = 2
+    let server = i
+    while i < p.len() && p.byte(i) != '/' && p.byte(i) != '\\' { i += 1 }
+    if i == server || i >= p.len() { return false }
+    i += 1
+    let share = i
+    while i < p.len() && p.byte(i) != '/' && p.byte(i) != '\\' { i += 1 }
+    if i == share { return false }
+    while i < p.len() {
+        let s = p.byte(i)
+        if s != '/' && s != '\\' { return false }
+        i += 1
+    }
+    true
+}
+
+/// Joins a base path and a child, keeping `/` between their parts. On Unix this is std.path.join.
+pub fn join_path(base: str, child: str) -> str {
+    let j = std.path.join_in(std.path.host_flavor(), base, child)
+    if std.os.target() is .Windows { j.replace("\\", "/") } else { j }
+}
+
+/// The path with `/` as its separator, so that graph.db and path comparisons never see a backslash.
+pub fn slash_path(p: str) -> str {
+    if std.os.target() is .Windows { p.replace("\\", "/") } else { p.clone() }
+}
+
+priv fn without_trailing_slash(p: str) -> str {
+    let n = p.len()
+    while n > 1 && p.byte(n - 1) == '/' { n -= 1 }
+    if n == p.len() { p.clone() } else { p[0..n].clone() }
+}
+
+/// Whether two paths name the same place, with `/` separators. Capitals are the same on Windows, not elsewhere.
+pub fn same_path(a: str, b: str) -> bool needs { PlacesWin } {
+    let x = without_trailing_slash(slash_path(a.clone()))
+    let y = without_trailing_slash(slash_path(b.clone()))
+    if std.os.target() is .Windows {
+        PlacesWin.same_path(std.bytes.of_str(x), std.bytes.of_str(y)) != 0
+    } else {
+        x == y
+    }
+}
+
+/// The null device of this system: NUL on Windows, /dev/null elsewhere.
+pub fn null_device() -> str { std.os.NULL_DEVICE }
 
 /// The folder that holds every index: GRAFEL_HOME, else ~/.grafel.
 pub fn home() -> str needs { std.sys.Env } {
     let given = std.sys.Env.var("GRAFEL_HOME") ?? ""
     if !given.is_empty() { return given }
     let user = user_home()
-    if user.is_empty() { ".grafel" } else { std.path.join(user, ".grafel") }
+    if user.is_empty() { ".grafel" } else { join_path(user, ".grafel") }
 }
 
 /// The working folder, as a real path.
@@ -30,7 +108,7 @@ pub fn root_of(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError 
     let start = real(folder)?
     let at = start.clone()
     loop {
-        if std.sys.Fs.exists(std.path.join(at, ".git"))? { return at }
+        if std.sys.Fs.exists(join_path(at, ".git"))? { return at }
         let up: Option<str> = try { Option.Some(std.path.parent(at)?) } catch { std.NotFound { .. } => Option.None }
         let .Some(next) = up else { return start }
         at = next
@@ -38,9 +116,9 @@ pub fn root_of(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError 
 }
 
 /// Why `root` is not indexed without being asked twice: it is the whole disk or the whole home folder. Else "".
-pub fn too_wide(root: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+pub fn too_wide(root: str) -> str needs { std.sys.Env, std.sys.Fs, PlacesWin } fails { std.sys.IoError } {
     let user = user_home()
-    let what = if root == "/" { "the root folder /" } else if user != "" && root == real(user)? { "your home folder $root" } else { return "" }
+    let what = if is_root(root.clone()) { "the root folder $root" } else if user != "" && same_path(root.clone(), real(user)?) { "your home folder $root" } else { return "" }
     "grafel: refusing to index $what: grafel index --yes does it anyway"
 }
 
@@ -54,7 +132,7 @@ pub fn index_dir(root: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std
     h.push_hex(digest[1].to_u64(), 2, .Lower)
     h.push_hex(digest[2].to_u64(), 2, .Lower)
     h.push_hex(digest[3].to_u64(), 2, .Lower)
-    std.path.join(std.path.join(home(), "repos"), "$name-${h.into_str_lossy()}")
+    join_path(join_path(home(), "repos"), "$name-${h.into_str_lossy()}")
 }
 
 /// The index folder for `folder`: the one of its repository root.
@@ -65,12 +143,12 @@ pub fn locate(folder: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.
 /// Writes the `root` file of an index folder: the real path of the repository it belongs to.
 pub fn mark(dir: str, root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
-    std.sys.Fs.write(std.path.join(dir, "root"), std.bytes.of_str(root))?
+    std.sys.Fs.write(join_path(dir, "root"), std.bytes.of_str(root))?
 }
 
 /// The path kept in the `root` file of an index folder, or None when it has none.
 pub fn recorded_root(dir: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let path = std.path.join(dir, "root")
+    let path = join_path(dir, "root")
     if !std.sys.Fs.exists(path)? { return .None }
     let raw = std.sys.Fs.read(path)?
     let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
@@ -82,7 +160,7 @@ pub fn gone(root: str) -> bool needs { std.sys.Fs } {
     if root == "" { return true }
     let there = try { std.sys.Fs.exists(root)? } catch { std.sys.IoError { .. } => false }
     if !there { return true }
-    let git = std.path.join(root, ".git")
+    let git = join_path(root, ".git")
     let has_git = try { std.sys.Fs.exists(git)? } catch { std.sys.IoError { .. } => false }
     if !has_git { return false }
     let st = try { std.sys.Fs.stat(git)? } catch { std.sys.IoError { .. } => return false }
@@ -94,7 +172,7 @@ pub fn gone(root: str) -> bool needs { std.sys.Fs } {
     let line = text.trim().clone()
     if !line.starts_with("gitdir: ") { return false }
     let target = line[8..line.len()].clone()
-    let full = if target.starts_with("/") { target } else { std.path.join(root, target) }
+    let full = if is_abs_path(target.clone()) { target } else { join_path(root, target) }
     let there_git = try { std.sys.Fs.exists(full)? } catch { std.sys.IoError { .. } => true }
     !there_git
 }
@@ -105,7 +183,7 @@ pub struct Entry { pub root: str, pub dir: str, pub size: u64, pub age: u64, pub
 priv fn dir_size(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
     let total: u64 = 0
     for e in std.sys.Fs.list(path)? {
-        let full = std.path.join(path, e.name)
+        let full = join_path(path, e.name)
         let st = std.sys.Fs.stat(full)?
         if st.kind is .Dir {
             total += dir_size(full)?
@@ -126,11 +204,11 @@ priv fn age_of(path: str) -> u64 needs { std.sys.Clock, std.sys.Fs } fails { std
 
 /// Every index under $GRAFEL_HOME/repos, sorted by the path it belongs to.
 pub fn entries() -> Vec<Entry> needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let repos = std.path.join(home(), "repos")
+    let repos = join_path(home(), "repos")
     let out: Vec<Entry> = []
     if !std.sys.Fs.exists(repos)? { return out }
     for e in std.sys.Fs.list(repos)? {
-        let dir = std.path.join(repos, e.name)
+        let dir = join_path(repos, e.name)
         let st = std.sys.Fs.stat(dir)?
         if !(st.kind is .Dir) { continue }
         let root = match recorded_root(dir)? {
@@ -149,11 +227,23 @@ priv fn try_lock(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
 }
 
+/// Orders what was written to `path` (a file or a folder) before everything written afterwards. After a power cut a
+/// later write, the record, is then never there without it. Nothing waits for stable storage: the newest results may
+/// be lost, and are then made again. On Windows the renames give the order: it cannot flush a folder and wants write
+/// access to flush a file.
+pub fn sync_path(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.os.target() is .Windows { return }
+    let fd = std.sys.Fs.open(path, .Read)?
+    let w = try std.sys.Fs.sync(fd, std.os.SyncMode.Ordered)
+    std.sys.Fs.close(move fd)?
+    w?
+}
+
 /// Takes the machine-wide index lock in $GRAFEL_HOME. One index runs at a time. With wait false it fails Busy at once.
 pub fn machine_lock(wait: bool) -> std.os.Fd needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.facts.Busy, std.sys.IoError } {
     let h = home()
     std.sys.Fs.make_dir_all(h)?
-    let path = std.path.join(h, "index.lock")
+    let path = join_path(h, "index.lock")
     let fd = std.sys.Fs.open(path.clone(), .ReadWriteCreate)?
     let got = try_lock(fd)
     if !got && wait { std.sys.Stdio.eprintln("grafel: another index is running; waiting for it to finish (at most 60 s)") }
@@ -174,7 +264,7 @@ pub fn machine_busy() -> bool needs { std.sys.Env, std.sys.Fs } {
     try {
         let h = home()
         std.sys.Fs.make_dir_all(h)?
-        let path = std.path.join(h, "index.lock")
+        let path = join_path(h, "index.lock")
         let fd = std.sys.Fs.open(path, .ReadWriteCreate)?
         let got = try_lock(fd)
         std.sys.Fs.close_quiet(move fd)
@@ -184,7 +274,7 @@ pub fn machine_busy() -> bool needs { std.sys.Env, std.sys.Fs } {
 
 /// The age of the index in `dir`, as words: seconds, minutes, hours or days.
 pub fn index_age(dir: str) -> str needs { std.sys.Clock, std.sys.Fs } {
-    let secs = try { age_of(std.path.join(dir, "graph.db"))? } catch { std.sys.IoError { .. } => 0 }
+    let secs = try { age_of(join_path(dir, "graph.db"))? } catch { std.sys.IoError { .. } => 0 }
     if secs < 60 { return "$secs seconds ago" }
     let m = secs / 60
     if m < 60 {
@@ -201,8 +291,8 @@ pub fn index_age(dir: str) -> str needs { std.sys.Clock, std.sys.Fs } {
 /// What looking at the index before a question found.
 pub struct Fresh { pub ready: bool, pub first: bool, pub running: bool, pub note: str }
 
-priv fn refresh_status_path() -> str needs { std.sys.Env } { std.path.join(home(), "refresh.status") }
-priv fn refresh_log_path() -> str needs { std.sys.Env } { std.path.join(home(), "refresh.log") }
+priv fn refresh_status_path() -> str needs { std.sys.Env } { join_path(home(), "refresh.status") }
+priv fn refresh_log_path() -> str needs { std.sys.Env } { join_path(home(), "refresh.log") }
 
 priv fn remove_quiet(path: str) needs { std.sys.Fs } {
     let _ = try std.sys.Fs.remove(path)
@@ -283,7 +373,7 @@ priv fn child_exited(mut c: std.sys.IoChild) -> bool needs { std.sys.Process } {
 /// Looks whether the files changed, and refreshes in another process when they did. It waits at most 10 seconds; after
 /// that the refresh keeps running on its own, and the answer is the old index with a note.
 pub fn refresh(root: str, dir: str, has_index: bool) -> Fresh
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    needs { PlacesWin, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let h = home()
     std.sys.Fs.make_dir_all(h)?
     if !has_index {
@@ -337,7 +427,7 @@ pub fn refresh(root: str, dir: str, has_index: bool) -> Fresh
         if finished && result == "ok" {
             if !has_index { mark_quiet(dir.clone(), root.clone()) }
             let note = empty_note(log.clone())
-            if note == "" { note = empty_note(std.path.join(dir.clone(), "index.log")) }
+            if note == "" { note = empty_note(join_path(dir.clone(), "index.log")) }
             return Fresh { ready: true, first: false, running: false, note }
         }
         let reason = last_line(log.clone())
@@ -380,9 +470,26 @@ pub fn lock_remove(dir: str) -> std.os.Fd needs { std.sys.Clock, std.sys.Fs } fa
 }
 
 /// Removes one index folder, after waiting for its lock at most 10 seconds.
+/// Windows cannot delete the lock file while it is open, so everything else is removed first.
 pub fn remove(dir: str) needs { std.sys.Clock, std.sys.Fs } fails { grafel.facts.Busy, std.sys.IoError } {
     let held = lock_remove(dir)?
-    defer std.sys.Fs.close_quiet(move held)
+    let lock = join_path(dir, "index.lock")
+    let err: Option<std.sys.IoError> = try {
+        let rest: Vec<str> = []
+        for e in std.sys.Fs.list(dir)? {
+            if e.name != "index.lock" { rest.push(e.name.clone()) }
+        }
+        for name in rest { std.sys.Fs.remove_tree(join_path(dir, name))? }
+        Option.None
+    } catch {
+        std.sys.IoError { path, kind } => Option.Some(std.sys.IoError { path, kind }),
+    }
+    std.sys.Fs.close_quiet(move held)
+    match err {
+        .None => {},
+        .Some(std.sys.IoError { path, kind }) => fail std.sys.IoError { path, kind },
+    }
+    if std.sys.Fs.exists(lock.clone())? { std.sys.Fs.remove(lock)? }
     std.sys.Fs.remove_tree(dir)?
 }
 

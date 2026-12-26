@@ -433,7 +433,7 @@ fn parse_definition(mut it: It, text: [u8]) -> u32 {
 }
 
 /// The definition of one machine, whichever way it was written. `l` reads definition files.
-fn read_machine(mut it: It, mut l: Load, r: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn read_machine(mut it: It, mut l: Load, r: u32) needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     let i = r.to_u64()
     let f = it.res[i].fields
     let props = obj_get(it, f, "%props")

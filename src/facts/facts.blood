@@ -1478,7 +1478,7 @@ priv fn record_put(name: str, dir: str, made_from: [u8], paths: [str]) -> bool n
     let b = done_head(made_from)
     for path in paths {
         if !std.sys.Fs.exists(path)? { return false }
-        sync_path(path)?
+        grafel.places.sync_path(path)?
         let .Some(s) = stamp_at(path)? else { return false }
         put_stamp(mut b, s)
     }
@@ -1821,10 +1821,10 @@ priv fn common_of(root: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.Io
         let line = text.trim()
         if !line.starts_with("gitdir: ") { return [0; 32] }
         let gd = line.split(": ")[1].trim()
-        let gitdir = if gd.starts_with("/") { gd.clone() } else { std.path.join(root, gd) }
+        let gitdir = if grafel.places.is_abs_path(gd.clone()) { gd.clone() } else { grafel.places.join_path(root, gd) }
         let cd = std.text.from_utf8_slice(std.sys.Fs.read(std.path.join(gitdir.clone(), "commondir"))?.view_of()) ?? ""
         let rel = cd.trim()
-        if rel.starts_with("/") { rel.clone() } else { std.path.join(gitdir, rel) }
+        if grafel.places.is_abs_path(rel.clone()) { rel.clone() } else { grafel.places.join_path(gitdir, rel) }
     }
     match stamp_at(common)? {
         .Some(st) => std.crypto.sha256(std.bytes.of_str("${st.dev} ${st.inode}").view_of()),
@@ -2244,16 +2244,6 @@ priv fn built_here(name: str) -> bool {
     graph_outputs().contains(name)
 }
 
-/// Orders what was written to `path` (a file or a folder) before everything written afterwards. After a power cut a
-/// later write, the record, is then never there without it. Nothing waits for stable storage: the newest results may
-/// be lost, and are then made again.
-priv fn sync_path(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, .Read)?
-    let w = try std.sys.Fs.sync(fd, std.os.SyncMode.Ordered)
-    std.sys.Fs.close(move fd)?
-    w?
-}
-
 /// Writes run.record for a run that has finished: `before` is what `before` saw when it began, and the outputs are
 /// read as they are now. Returns false and writes nothing when a source, a go.mod file or an output cannot be named
 /// (it is missing, or it could not be read or parsed): the next run then does everything.
@@ -2324,7 +2314,7 @@ priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool 
         } else {
             let path = std.path.join(p.dir, name)
             // The graph files and names.sfx were made durable by the build, before their renames.
-            if !built_here(name) { sync_path(path)? }
+            if !built_here(name) { grafel.places.sync_path(path)? }
             stamp = match stamp_at(path)? { .Some(s) => s, .None => return false }
             if name == "syntax.facts" { digest = digest_of(path)? }
         }
@@ -2347,9 +2337,9 @@ priv fn put_record(dir: str, mut b: std.bytes.Bytes, name: str = "") needs { std
     let path = std.path.join(dir, if name == "" { record_name() } else { name.clone() })
     let tmp = "$path.tmp"
     write_new(tmp, b.view_of())?
-    sync_path(tmp)?
+    grafel.places.sync_path(tmp)?
     // The renames that published the outputs come before the record's.
-    sync_path(dir)?
+    grafel.places.sync_path(dir)?
     std.sys.Fs.rename(tmp, path)?
 }
 
@@ -2478,7 +2468,7 @@ pub fn graph_record(dir: str, langs: [str], before: [Snap], no_calls: bool = fal
         let path = std.path.join(dir, names[i])
         let seen = if i < before.len() { before[i].stamp } else {
             // The build made its own files durable before their renames.
-            if !built_here(names[i]) { sync_path(path)? }
+            if !built_here(names[i]) { grafel.places.sync_path(path)? }
             stamp_at(path)?
         }
         let .Some(s) = seen else { return false }

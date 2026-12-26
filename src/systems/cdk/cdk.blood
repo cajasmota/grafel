@@ -73,7 +73,7 @@ fn contains_bytes(b: [u8], what: [u8]) -> bool {
 /// trees are those the first pass saved. One app at a time, and its result is kept in `dir/cross/apps` with what it
 /// was made from.
 pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "") -> Out
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
 {
     let none = Out { entities: [], links: [], inputs: [], said: [] }
@@ -190,7 +190,7 @@ fn take_reports(mut it: It, mut into: Map<str, u64>) {
 /// Loads, runs and reads out one app, keeps the result at `path`, and drops its trees.
 fn one_app(mut it: It, mut l: Load, w: World, a: App, number: u32, mark: (u64, u64, u64), facts: [u8], extra: [u8], path: str,
     key: [u8; 32], mut seen: Checks) -> AppOut
-    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+    needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     drop_modules(mut it)
     l.log.truncate(0)
@@ -263,14 +263,14 @@ fn listed_names(mut it: It, root: str, files: str) -> Vec<str> needs { std.sys.E
 }
 
 /// The apps, for a caller that has no saved trees to scan for classes (the discovery pass reads its own).
-fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt } {
     find_apps_with(mut it, mut l, cdk_files, app_files, names, b"", b"")?
 }
 
 /// The apps: one for each cdk.json above a CDK file, then every other file that makes an `App`. When the start
 /// file is missing, a worktree reads it from the main working folder; else the root classes of the folder are the
 /// app.
-fn find_apps_with(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str], facts: [u8], extra: [u8]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+fn find_apps_with(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str], facts: [u8], extra: [u8]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let out: Vec<App> = []
     let seen: Map<str, bool> = []
     let dirs: Vec<str> = []

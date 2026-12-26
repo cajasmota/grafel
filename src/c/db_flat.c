@@ -247,6 +247,19 @@ uint32_t db_insert_text(uint64_t h, const uint8_t *sql, size_t sn, const uint8_t
 // (macOS clonefile, Linux FICLONE), else a byte copy. `dst` must not exist. `force_copy` != 0 skips the clone (the
 // tests use it for the fallback). Returns 0 when the copy is a clone, 1 when it is a byte copy, else a code with the
 // text (the copy is removed again when it fails part way).
+#ifdef _WIN32
+#define GRAFEL_WIN_STATIC
+#include "win.h"
+static uint32_t copy_bytes(const char *from, const char *to) {
+  wchar_t wf[GRAFEL_PATH_MAX], wt[GRAFEL_PATH_MAX];
+  char why[256];
+  if (!grafel_win_wide(from, wf, GRAFEL_PATH_MAX, 1, why, sizeof why)) return fail_code(1007, "the file to copy cannot be read");
+  if (GetFileAttributesW(wf) == INVALID_FILE_ATTRIBUTES) return fail_code(1007, "the file to copy cannot be read");
+  if (!grafel_win_wide(to, wt, GRAFEL_PATH_MAX, 1, why, sizeof why)) return fail_code(1008, "the copy cannot be created");
+  if (!CopyFileW(wf, wt, TRUE)) return fail_code(1008, "the copy cannot be created");
+  return 0;
+}
+#else
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -283,6 +296,7 @@ static uint32_t copy_bytes(const char *from, const char *to) {
   if (rc) unlink(to);
   return rc;
 }
+#endif
 
 uint32_t db_clone(const uint8_t *src, size_t sn, const uint8_t *dst, size_t dn, uint32_t force_copy) {
   if (!src || !dst || sn == 0 || dn == 0 || sn > 4000 || dn > 4000) return fail_code(DB_BAD_ARG, "bad path for a copy");
@@ -290,7 +304,9 @@ uint32_t db_clone(const uint8_t *src, size_t sn, const uint8_t *dst, size_t dn, 
   if (!a || !b) { free(a); free(b); return fail_code(SQLITE_NOMEM, "out of memory"); }
   uint32_t rc;
   if (!force_copy) {
-#if defined(__APPLE__)
+#if defined(_WIN32)
+    rc = 2;
+#elif defined(__APPLE__)
     if (clonefile(a, b, 0) == 0) rc = 0; else rc = 2;
 #elif defined(__linux__)
     int in = open(a, O_RDONLY), out = in < 0 ? -1 : open(b, O_WRONLY | O_CREAT | O_EXCL, 0644);
@@ -305,7 +321,12 @@ uint32_t db_clone(const uint8_t *src, size_t sn, const uint8_t *dst, size_t dn, 
     rc = 2;
   }
   if (rc == 2) {
+#ifdef _WIN32
+    wchar_t wb[GRAFEL_PATH_MAX]; char why[256];
+    if (grafel_win_wide(b, wb, GRAFEL_PATH_MAX, 1, why, sizeof why)) DeleteFileW(wb);
+#else
     unlink(b);
+#endif
     uint32_t cr = copy_bytes(a, b);
     rc = cr == 0 ? 1 : cr;
   }

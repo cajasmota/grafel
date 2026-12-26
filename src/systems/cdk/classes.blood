@@ -76,7 +76,7 @@ fn class_at(sc: Scan, m: u64, name: str) -> Option<u64> {
 }
 
 fn kind_of_export(mut sc: Scan, mut it: It, mut l: Load, facts: [u8], extra: [u8], path: str, want: str, depth: u32) -> str
-    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+    needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     if depth > 40 { return "" }
     let .Some(m) = load_def(mut sc, l, facts, extra, path)? else { return "" }
@@ -117,7 +117,7 @@ fn kind_of_export(mut sc: Scan, mut it: It, mut l: Load, facts: [u8], extra: [u8
 }
 
 fn kind_of_class(mut sc: Scan, mut it: It, mut l: Load, facts: [u8], extra: [u8], path: str, name: str, depth: u32) -> str
-    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+    needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     if depth > 40 { return "" }
     let .Some(m) = load_def(mut sc, l, facts, extra, path)? else { return "" }
@@ -169,7 +169,7 @@ fn in_folder(dir: str, path: str) -> bool {
 /// The root classes of `dir`: those that extend Stack, NestedStack or Stage (directly or through other classes) and
 /// that no other class of the folder creates with `new X(`. Stages come before stacks.
 fn class_roots(mut it: It, mut l: Load, dir: str, facts: [u8], extra: [u8]) -> Vec<ClassRoot>
-    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+    needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     let out: Vec<ClassRoot> = []
     if facts.len() == 0 && extra.len() == 0 { return out }

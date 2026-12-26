@@ -65,9 +65,9 @@ priv fn write_stamp(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     }
     let path = std.path.join(dir, stamp_name())
     grafel.facts.write_new("$path.tmp", out.view_of())?
-    sync_file("$path.tmp")?
+    grafel.places.sync_path("$path.tmp")?
     std.sys.Fs.rename("$path.tmp", path)?
-    sync_file(dir)?
+    grafel.places.sync_path(dir)?
 }
 
 priv fn built(dir: str, parts: [str], stamped: bool) -> (Stats, Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, Dangling } {
@@ -138,21 +138,14 @@ priv fn put_suffixes(dir: str, n: u64, move keys: Vec<Sfx>) needs { std.sys.Fs }
         }
         out_close(mut out, fd)?
     }
-    sync_file("$path.tmp")?
+    grafel.places.sync_path("$path.tmp")?
     std.sys.Fs.rename("$path.tmp", path)?
 }
 
 /// Orders every graph file's bytes before the first rename: after a power cut no graph name points at bytes that were
 /// not written. Not a flush to stable storage: the newest graph may be lost in a power cut, because it can be made again.
 priv fn sync_graph(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    for f in graph_files() { sync_file(tmp(dir, f))? }
-}
-
-priv fn sync_file(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, .Read)?
-    let w = try std.sys.Fs.sync(fd, std.os.SyncMode.Ordered)
-    std.sys.Fs.close(move fd)?
-    w?
+    for f in graph_files() { grafel.places.sync_path(tmp(dir, f))? }
 }
 
 /// After a failed build: removes what it wrote. The graph files of the last good build stay.

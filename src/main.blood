@@ -75,7 +75,7 @@ priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 
 /// `grafel serve [<dir>] [--as-is]`: answers the MCP protocol on stdin and stdout until stdin closes. Without a folder it
 /// serves the index of the folder it was started in. `--as-is` answers without looking for changed files.
-priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, NotIndexed, std.sys.IoError } {
+priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { Usage, NotIndexed, std.sys.IoError } {
     if a.len() > 3 { fail Usage { why: usage_groups() } }
     let as_is = false
     let folder = ""
@@ -188,7 +188,7 @@ priv fn usage_groups() -> str {
     std.text.join(lines, "\n")
 }
 
-priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat, grafel.search.DbRank }
+priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat, grafel.search.DbRank, grafel.places.PlacesWin }
     fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, NoMeasures, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
@@ -293,7 +293,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
-    provide { grafel.syntax.TsFlat, std.tasks.PoolTasks, grafel.db.DbFlat, grafel.search.DbRank, std.sys.Clock.Live } {
+    provide { grafel.syntax.TsFlat, std.tasks.PoolTasks, grafel.db.DbFlat, grafel.search.DbRank, std.sys.Clock.Live, grafel.places.PlacesWin } {
         let argv = std.os.args()
         let code: u8 = try {
             run(argv.clone())?

@@ -69,7 +69,7 @@ priv fn split_names(s: str) -> Vec<str> {
         if f.is_empty() { continue }
         if f == prev { continue }
         prev = f.clone()
-        out.push("$f")
+        out.push(grafel.places.slash_path(f.clone()))
     }
     out
 }
@@ -114,12 +114,13 @@ priv fn plain_listing(raw: str, logdir: str) -> str needs { std.sys.Fs } fails {
     let b = std.bytes.Bytes.new()
     for f in raw.split("\0") {
         if f.is_empty() { continue }
-        if f.ends_with("/") {
-            let name = f[0..f.len() - 1].clone()
-            grafel.log_text(logdir, "grafel: left out $name: it is a repository of its own\n")?
+        let name = grafel.places.slash_path(f.clone())
+        if name.ends_with("/") {
+            let dir = name[0..name.len() - 1].clone()
+            grafel.log_text(logdir, "grafel: left out $dir: it is a repository of its own\n")?
             continue
         }
-        b.push_str(f)
+        b.push_str(name)
         b.push_byte(0)
     }
     b.into_str_lossy()
@@ -195,8 +196,9 @@ pub fn list(root: str, dir: str) -> Vec<str> needs { std.sys.Clock, std.sys.Env,
 /// The name of `dir` under `root` when it lies inside of it, else "".
 priv fn inside_of(root: str, dir: str) -> str needs { std.sys.Fs } {
     try {
-        let r = std.sys.Fs.resolve(root)?
-        let d = std.sys.Fs.resolve(dir)?
+        let r0 = grafel.places.slash_path(std.sys.Fs.resolve(root)?)
+        let d = grafel.places.slash_path(std.sys.Fs.resolve(dir)?)
+        let r = if r0.len() > 1 && r0.ends_with("/") { r0[0..r0.len() - 1].clone() } else { r0 }
         let prefix = "$r/"
         if d.starts_with(prefix) { d[prefix.len()..d.len()].clone() } else { "" }
     } catch { std.sys.IoError { .. } => "" }
@@ -644,7 +646,7 @@ priv fn load_of(path: str, root: str) -> Option<State> needs { std.sys.Fs } fail
     for _ in 0..nr {
         let name = get_text(b, mut at)?
         let want = get_digest(b, mut at)?
-        let now = digest_or_none(if name.starts_with("/") { name.clone() } else { full_of(root, name) })
+        let now = digest_or_none(if grafel.places.is_abs_path(name.clone()) { name.clone() } else { full_of(root, name) })
         if now != want { return .None }
         rules.push((name, want))
     }

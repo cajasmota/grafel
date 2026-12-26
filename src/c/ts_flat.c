@@ -1,58 +1,140 @@
 // The only C we write. Parses one file, runs the query, and hands back flat arrays of u32.
 // Blood never sees a tree-sitter pointer except the opaque handle.
 // No grammar is linked in: each one is a shared library opened from its pack folder.
-#include <dlfcn.h>
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
-#include <pthread.h>
-#include <sys/resource.h>
-#include <sys/stat.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "win.h"
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#define LIB_SUFFIX ".dll"
+#else
+#include <dlfcn.h>
+#include <pthread.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <time.h>
-#include <tree_sitter/api.h>
-
 #ifdef __APPLE__
 #define st_ctim st_ctimespec
 #define LIB_SUFFIX ".dylib"
 #else
 #define LIB_SUFFIX ".so"
 #endif
+#endif
+#include <tree_sitter/api.h>
+
+#ifndef GRAFEL_PATH_MAX
+#define GRAFEL_PATH_MAX 4096
+#endif
+
+// What the idle cache checks: the library file and the query must be the same.
+typedef struct { uint64_t dev, ino, size; int64_t csec; long cnsec; } Stamp;
+
+#ifdef _WIN32
+static SRWLOCK idle_lock = SRWLOCK_INIT;
+static void lock_idle(void) { AcquireSRWLockExclusive(&idle_lock); }
+static void unlock_idle(void) { ReleaseSRWLockExclusive(&idle_lock); }
+#else
+static pthread_mutex_t idle_lock = PTHREAD_MUTEX_INITIALIZER;
+static void lock_idle(void) { pthread_mutex_lock(&idle_lock); }
+static void unlock_idle(void) { pthread_mutex_unlock(&idle_lock); }
+#endif
+
+static int full_path(const char *rel, char *out, size_t on, char *why, size_t wn) {
+#ifdef _WIN32
+  return grafel_win_full(rel, out, on, why, wn);
+#else
+  (void)on;
+  if (!realpath(rel, out)) { snprintf(why, wn, "%s", strerror(errno)); return 0; }
+  return 1;
+#endif
+}
+
+static int file_stamp(const char *path, Stamp *st, char *why, size_t wn) {
+#ifdef _WIN32
+  wchar_t lw[GRAFEL_PATH_MAX];
+  if (!grafel_win_wide(path, lw, GRAFEL_PATH_MAX, 1, why, wn)) return 0;
+  WIN32_FILE_ATTRIBUTE_DATA a;
+  if (!GetFileAttributesExW(lw, GetFileExInfoStandard, &a)) { grafel_win_error(why, wn); return 0; }
+  st->dev = 0; st->ino = 0;
+  st->size = ((uint64_t)a.nFileSizeHigh << 32) | a.nFileSizeLow;
+  uint64_t ticks = ((uint64_t)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime;
+  st->csec = (int64_t)(ticks / 10000000ULL); st->cnsec = (long)((ticks % 10000000ULL) * 100ULL);
+  return 1;
+#else
+  struct stat s;
+  if (stat(path, &s)) { snprintf(why, wn, "%s", strerror(errno)); return 0; }
+  st->dev = (uint64_t)s.st_dev; st->ino = (uint64_t)s.st_ino; st->size = (uint64_t)s.st_size;
+  st->csec = (int64_t)s.st_ctim.tv_sec; st->cnsec = s.st_ctim.tv_nsec;
+  return 1;
+#endif
+}
+
+static void *open_lib(const char *path, char *why, size_t wn) {
+#ifdef _WIN32
+  wchar_t lw[GRAFEL_PATH_MAX];
+  if (!grafel_win_wide(path, lw, GRAFEL_PATH_MAX, 1, why, wn)) return NULL;
+  HMODULE lib = LoadLibraryW(lw);
+  if (!lib) grafel_win_error(why, wn);
+  return (void *)lib;
+#else
+  void *lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+  if (!lib) { const char *e = dlerror(); snprintf(why, wn, "%s", e ? e : "cannot load library"); }
+  return lib;
+#endif
+}
+
+static void *lib_symbol(void *lib, const char *name) {
+#ifdef _WIN32
+  return (void *)GetProcAddress((HMODULE)lib, name);
+#else
+  return dlsym(lib, name);
+#endif
+}
+
+static void close_lib(void *lib) {
+#ifdef _WIN32
+  FreeLibrary((HMODULE)lib);
+#else
+  dlclose(lib);
+#endif
+}
 
 typedef struct { void *lib; const TSLanguage *lang; TSParser *parser; TSQuery *query; TSQueryCursor *cursor;
   uint32_t *nodes, n_nodes, cap_nodes, *caps, n_caps, cap_caps; const void **ids; uint32_t *slots, cap_slots; uint16_t *kind;
   // For a query that only lists kinds of nodes: capture number plus one for each kind, else NULL. See node_list.
   uint16_t *listed; uint32_t n_listed;
   // What this handle was made from: the library file as it was, the symbol and the query.
-  char *path, *key; size_t key_len; dev_t dev; ino_t ino; off_t size; struct timespec changed; } H;
+  char *path, *key; size_t key_len; Stamp stamp; } H;
 
 // Compiling the query costs about as much as parsing 100 small files, and the callers open a parser for every batch.
 // So a closed handle is kept idle and given to the next open of the same library and query. At most IDLE of them are
 // kept, one more than the most workers ever hold at once would ask for.
 #define IDLE 12
 static H *idle[IDLE];
-static pthread_mutex_t idle_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void destroy(H *h) {
   ts_query_cursor_delete(h->cursor); ts_query_delete(h->query); ts_parser_delete(h->parser);
   free(h->nodes); free(h->caps); free(h->ids); free(h->slots); free(h->kind); free(h->listed); free(h->path); free(h->key);
-  dlclose(h->lib); // last: the parser and query above point into the library
+  close_lib(h->lib); // last: the parser and query above point into the library
   free(h);
 }
 
-static H *take_idle(const char *path, const struct stat *st, const char *key, size_t key_len) {
+static H *take_idle(const char *path, const Stamp *st, const char *key, size_t key_len) {
   H *found = NULL;
-  pthread_mutex_lock(&idle_lock);
+  lock_idle();
   for (int i = 0; i < IDLE; i++) {
     H *h = idle[i];
-    if (h && h->dev == st->st_dev && h->ino == st->st_ino && h->size == st->st_size &&
-        h->changed.tv_sec == st->st_ctim.tv_sec && h->changed.tv_nsec == st->st_ctim.tv_nsec &&
+    if (h && h->stamp.dev == st->dev && h->stamp.ino == st->ino && h->stamp.size == st->size &&
+        h->stamp.csec == st->csec && h->stamp.cnsec == st->cnsec &&
         h->key_len == key_len && !memcmp(h->key, key, key_len) && !strcmp(h->path, path)) { idle[i] = NULL; found = h; break; }
   }
-  pthread_mutex_unlock(&idle_lock);
+  unlock_idle();
   return found;
 }
 
@@ -124,7 +206,7 @@ static uint32_t put(const char *s, uint32_t len, uint8_t *out, size_t n) { if (!
 static uint64_t refuse(H *h, uint32_t *err, uint32_t what) {
   err[0] = what;
   if (h->parser) ts_parser_delete(h->parser);
-  if (h->lib) dlclose(h->lib);
+  if (h->lib) close_lib(h->lib);
   free(h->path); free(h->key); free(h); return 0;
 }
 static uint64_t no_load(H *h, uint32_t *err, const char *why, uint8_t *msg, size_t mn) {
@@ -139,12 +221,12 @@ uint64_t tsf_open(const uint8_t *base, size_t bn, const uint8_t *sym, size_t sn,
                   uint32_t *err, size_t en, uint8_t *msg, size_t mn) {
   if (en < 3) return 0;
   H *h = calloc(1, sizeof(H));
-  char rel[PATH_MAX], full[PATH_MAX], name[128];
+  char rel[GRAFEL_PATH_MAX], full[GRAFEL_PATH_MAX], name[128], why[512];
   int pn = snprintf(rel, sizeof rel, "%.*s%s", (int)bn, (const char *)base, LIB_SUFFIX);
-  if (bn >= PATH_MAX || pn < 0 || pn >= (int)sizeof rel) return no_load(h, err, "path too long", msg, mn);
-  if (!realpath(rel, full)) return no_load(h, err, strerror(errno), msg, mn);
-  struct stat st;
-  if (stat(full, &st)) return no_load(h, err, strerror(errno), msg, mn);
+  if (bn >= sizeof rel || pn < 0 || pn >= (int)sizeof rel) return no_load(h, err, "path too long", msg, mn);
+  if (!full_path(rel, full, sizeof full, why, sizeof why)) return no_load(h, err, why, msg, mn);
+  Stamp st;
+  if (!file_stamp(full, &st, why, sizeof why)) return no_load(h, err, why, msg, mn);
   // The symbol, a zero, the query.
   if (sn >= sizeof name) return refuse(h, err, 2);
   size_t key_len = sn + 1 + qn;
@@ -154,11 +236,11 @@ uint64_t tsf_open(const uint8_t *base, size_t bn, const uint8_t *sym, size_t sn,
   H *kept = take_idle(full, &st, key, key_len);
   if (kept) { free(key); free(h); return (uint64_t)kept; }
   h->path = strdup(full); h->key = key; h->key_len = key_len;
-  h->dev = st.st_dev; h->ino = st.st_ino; h->size = st.st_size; h->changed = st.st_ctim;
-  h->lib = dlopen(full, RTLD_NOW | RTLD_LOCAL);
-  if (!h->lib) return no_load(h, err, dlerror(), msg, mn);
+  h->stamp = st;
+  h->lib = open_lib(full, why, sizeof why);
+  if (!h->lib) return no_load(h, err, why, msg, mn);
   memcpy(name, sym, sn); name[sn] = 0;
-  const TSLanguage *(*language)(void) = (const TSLanguage *(*)(void))dlsym(h->lib, name);
+  const TSLanguage *(*language)(void) = (const TSLanguage *(*)(void))lib_symbol(h->lib, name);
   if (!language) return refuse(h, err, 2);
   h->lang = language();
   if (!h->lang) return no_load(h, err, "the grammar function returned nothing", msg, mn);
@@ -185,7 +267,11 @@ static const char *read_buf(void *p, uint32_t at, TSPoint pos, uint32_t *n) {
 }
 
 typedef struct { uint64_t deadline; bool expired; } Limit;
+#ifdef _WIN32
+static uint64_t now_ns(void) { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (uint64_t)((double)c.QuadPart * 1000000000.0 / (double)f.QuadPart); }
+#else
 static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }
+#endif
 // Returning true cancels the parse or the query.
 static bool past(Limit *l) { if (now_ns() >= l->deadline) l->expired = true; return l->expired; }
 static bool over_limit(TSParseState *s) { return past(s->payload); }
@@ -298,8 +384,23 @@ uint32_t tsf_names(const uint8_t *src, size_t n, const uint8_t *list, size_t ln)
 // For `grafel index --times`. out[0]: CPU time of this process and of the programs it waited for, in nanoseconds.
 // out[1]: the peak resident size of this process, in bytes.
 void tsf_usage(uint64_t *out, size_t n) {
+  if (n < 2) return;
+#ifdef _WIN32
+  FILETIME creation, exit_time, kernel, user;
+  uint64_t ns = 0, peak = 0;
+  if (GetProcessTimes(GetCurrentProcess(), &creation, &exit_time, &kernel, &user)) {
+    uint64_t k = ((uint64_t)kernel.dwHighDateTime << 32) | kernel.dwLowDateTime;
+    uint64_t u = ((uint64_t)user.dwHighDateTime << 32) | user.dwLowDateTime;
+    ns = (k + u) * 100ULL;
+  }
+  PROCESS_MEMORY_COUNTERS pmc;
+  pmc.cb = sizeof pmc;
+  if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc)) peak = (uint64_t)pmc.PeakWorkingSetSize;
+  out[0] = ns;
+  out[1] = peak;
+#else
   struct rusage self, children;
-  if (n < 2 || getrusage(RUSAGE_SELF, &self) || getrusage(RUSAGE_CHILDREN, &children)) return;
+  if (getrusage(RUSAGE_SELF, &self) || getrusage(RUSAGE_CHILDREN, &children)) return;
   const struct rusage *both[2] = { &self, &children };
   uint64_t ns = 0;
   for (int i = 0; i < 2; i++)
@@ -311,12 +412,13 @@ void tsf_usage(uint64_t *out, size_t n) {
 #else
   out[1] = (uint64_t)self.ru_maxrss * 1024u;
 #endif
+#endif
 }
 
 void tsf_close(uint64_t hh) {
   H *h = (H *)hh;
-  pthread_mutex_lock(&idle_lock);
+  lock_idle();
   for (int i = 0; h && i < IDLE; i++) if (!idle[i]) { idle[i] = h; h = NULL; }
-  pthread_mutex_unlock(&idle_lock);
+  unlock_idle();
   if (h) destroy(h);
 }

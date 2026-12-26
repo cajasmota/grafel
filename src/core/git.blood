@@ -10,6 +10,7 @@ namespace grafel.git
 
 /// The settings we pin for every call, in the form `-c key=value`. Each one is named where it guards a result.
 priv fn pinned() -> Vec<str> {
+    let null = grafel.places.null_device()
     let v: Vec<str> = [
         "-c", "core.quotePath=false",
         "-c", "core.checkStat=default",
@@ -23,7 +24,7 @@ priv fn pinned() -> Vec<str> {
         "-c", "submodule.recurse=false",
         "-c", "diff.relative=false",
         "-c", "diff.ignoreSubmodules=none",
-        "-c", "core.excludesFile=/dev/null",
+        "-c", "core.excludesFile=$null",
     ]
     v
 }
@@ -34,6 +35,13 @@ priv fn child_env() -> Vec<str> needs { std.sys.Env } {
     for name in ["PATH", "HOME"] {
         if std.os.env_bytes(name) is .Some(b) {
             v.push("$name=${std.text.from_utf8_slice(b.view_of()) ?? ""}")
+        }
+    }
+    if std.os.target() is .Windows {
+        for name in ["USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP"] {
+            if std.os.env_bytes(name) is .Some(b) {
+                v.push("$name=${std.text.from_utf8_slice(b.view_of()) ?? ""}")
+            }
         }
     }
     v

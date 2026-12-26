@@ -78,7 +78,8 @@ fn hex(b: [u8]) -> str {
 /// A path with `.` and `..` resolved, keeping its leading `/`.
 fn clean_path(p: str) -> str {
     let out: Vec<str> = []
-    for s in p.split("/") {
+    let s0 = grafel.places.slash_path(p)
+    for s in s0.split("/") {
         if s == "" || s == "." { continue }
         if s == ".." && out.len() > 0 && out[out.len() - 1] != ".." {
             out.truncate(out.len() - 1)
@@ -87,12 +88,13 @@ fn clean_path(p: str) -> str {
         out.push(s.clone())
     }
     let body = std.text.join(out, "/")
-    if p.starts_with("/") { "/$body" } else { body }
+    let lead = if s0.starts_with("//") { "//" } else if s0.starts_with("/") { "/" } else { "" }
+    "$lead$body"
 }
 
 /// The main working folder of a git worktree, read from `.git` and `commondir` without starting git; empty for a
 /// repository that is not a worktree.
-fn worktree_main(root: str) -> str needs { std.sys.Fs } {
+fn worktree_main(root: str) -> str needs { std.sys.Fs, grafel.places.PlacesWin } {
     let dotgit = std.path.join(root, ".git")
     let there = try { std.sys.Fs.exists(dotgit.clone())? } catch { std.sys.IoError { .. } => false }
     if !there { return "" }
@@ -103,21 +105,21 @@ fn worktree_main(root: str) -> str needs { std.sys.Fs } {
     let line = text.trim()
     if !line.starts_with("gitdir: ") { return "" }
     let gd = line[8..line.len()].trim()
-    let gitdir = if gd.starts_with("/") { gd.clone() } else { std.path.join(root, gd) }
+    let gitdir = if grafel.places.is_abs_path(gd.clone()) { gd.clone() } else { grafel.places.join_path(root, gd) }
     let cd_file = std.path.join(gitdir.clone(), "commondir")
     let has_cd = try { std.sys.Fs.exists(cd_file.clone())? } catch { std.sys.IoError { .. } => false }
     if !has_cd { return "" }
     let cd = try { std.sys.Fs.read(cd_file)? } catch { std.sys.IoError { .. } => return "" }
     let rel = (std.text.from_utf8_slice(cd.view_of()) ?? "").trim()
     if rel == "" { return "" }
-    let common = clean_path(if rel.starts_with("/") { rel.clone() } else { std.path.join(gitdir, rel) })
+    let common = clean_path(if grafel.places.is_abs_path(rel.clone()) { rel.clone() } else { grafel.places.join_path(gitdir, rel) })
     let main = try { std.path.parent(common)? } catch { std.NotFound { .. } => return "" }
     let mine = clean_path(root)
-    if main == mine { return "" }
+    if grafel.places.same_path(main, mine) { return "" }
     main
 }
 
-fn main_of(mut l: Load) -> str needs { std.sys.Fs } {
+fn main_of(mut l: Load) -> str needs { std.sys.Fs, grafel.places.PlacesWin } {
     if !l.main_checked {
         l.main_checked = true
         l.main_root = worktree_main(l.root)
@@ -127,7 +129,7 @@ fn main_of(mut l: Load) -> str needs { std.sys.Fs } {
 
 /// A file of the repository that is no tracked source, read and remembered as an input. In a worktree a file
 /// that is missing in it is read from the main working folder when that has it.
-fn input(mut l: Load, path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn input(mut l: Load, path: str) -> Option<Vec<u8>> needs { std.sys.Fs, grafel.places.PlacesWin } fails { std.sys.IoError } {
     let full = std.path.join(l.root, path)
     if std.sys.Fs.exists(full.clone())? {
         let data = std.sys.Fs.read(full.clone())?
@@ -192,7 +194,7 @@ fn strip_json(b: [u8]) -> Vec<u8> {
 }
 
 /// A JSON file as a value, or .None when it is not there or not JSON (which is reported).
-fn read_json(mut it: It, mut l: Load, path: str) -> Option<u32> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn read_json(mut it: It, mut l: Load, path: str) -> Option<u32> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     let .Some(data) = input(mut l, path)? else { return .None }
     let clean = strip_json(data.view_of())
     let top = std.json.Cursor.new(clean.view_of())
@@ -241,7 +243,7 @@ fn plain_at(root: str, p: str) -> bool needs { std.sys.Fs } fails { std.sys.IoEr
     true
 }
 
-fn plain_file(mut l: Load, p: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+fn plain_file(mut l: Load, p: str) -> bool needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if plain_at(l.root, p)? { return true }
     let main = main_of(mut l)
     main != "" && plain_at(main, p)?
@@ -249,7 +251,7 @@ fn plain_file(mut l: Load, p: str) -> bool needs { std.sys.Fs } fails { std.sys.
 
 /// The source a specifier means among the files on disk that git does not list, such as a start file under an
 /// ignored `bin/`.
-fn on_disk(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn on_disk(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if !readable_path(p) { return .None }
     let base = if p.ends_with(".js") { p[0..p.len() - 3].clone() } else { p.clone() }
     let tries: Vec<str> = if p.ends_with(".ts") { [p.clone()] } else { ["$base.ts", "$base/index.ts", "$base.tsx", "$base/index.tsx"] }
@@ -262,7 +264,7 @@ fn on_disk(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs } fails { std.
 }
 
 /// The tracked source a path means, else the one on disk. One that is nowhere is remembered as an input.
-fn find_source(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn find_source(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if source_at(l, p) is .Some(f) { return .Some(f) }
     if on_disk(mut l, p)? is .Some(f) { return .Some(f) }
     if readable_path(p) && p != "" {
@@ -284,7 +286,7 @@ fn folders(path: str) -> Vec<str> {
     out
 }
 
-fn scan_packages(mut it: It, mut l: Load) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn scan_packages(mut it: It, mut l: Load) needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if l.scanned {
         if l.packages_told { return }
         l.packages_told = true
@@ -316,7 +318,7 @@ fn scan_packages(mut it: It, mut l: Load) needs { std.sys.Fs } fails { std.sys.I
     }
 }
 
-fn read_aliases(mut it: It, mut l: Load, file: str, depth: u32, mut out: Vec<(str, str)>) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn read_aliases(mut it: It, mut l: Load, file: str, depth: u32, mut out: Vec<(str, str)>) needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if depth > 4 { return }
     let .Some(j) = read_json(mut it, mut l, file)? else { return }
     let dir = dir_of(file)
@@ -344,7 +346,7 @@ fn read_aliases(mut it: It, mut l: Load, file: str, depth: u32, mut out: Vec<(st
 }
 
 /// The aliases of the nearest tsconfig.json above a file.
-fn aliases_for(mut it: It, mut l: Load, path: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn aliases_for(mut it: It, mut l: Load, path: str) -> Vec<(str, str)> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     let dir = dir_of(path)
     if l.aliases.get_cloned(dir) is .Some(a) {
         for x in l.alias_log.get_cloned(dir) ?? [] { l.log.push(x.clone()) }
@@ -367,7 +369,7 @@ fn aliases_for(mut it: It, mut l: Load, path: str) -> Vec<(str, str)> needs { st
 }
 
 /// The tracked source an import means, or .None for a library.
-fn resolve_spec(mut it: It, mut l: Load, from: str, spec: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn resolve_spec(mut it: It, mut l: Load, from: str, spec: str) -> Option<str> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if spec.starts_with(".") {
         let p = join_rel(dir_of(from), spec)
         if p.ends_with(".json") {
@@ -456,7 +458,7 @@ fn specs_of(it: It, m: u32, first_node: u64) -> Vec<str> {
 
 /// Loads a file and everything of the repository it reaches. `wanted` collects what each module names.
 fn load(mut it: It, mut l: Load, facts: [u8], extra: [u8], entry: str, mut wanted: Vec<(u32, str)>)
-    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+    needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     let queue: Vec<str> = [entry.clone()]
     let at: u64 = 0
@@ -479,7 +481,7 @@ fn load(mut it: It, mut l: Load, facts: [u8], extra: [u8], entry: str, mut wante
 }
 
 /// Records which module each specifier of each module means, once all are loaded.
-fn link_specs(mut it: It, mut l: Load, wanted: [(u32, str)]) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn link_specs(mut it: It, mut l: Load, wanted: [(u32, str)]) needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     for i in 0..wanted.len() {
         let m = wanted[i].0
         let spec = wanted[i].1.clone()
@@ -498,7 +500,7 @@ enum StartFile { Found(str), Missing(str), NoFile }
 
 /// The entry file that the `app` command of a cdk.json names. What could not be read is said.
 fn entry_of(mut it: It, mut l: Load, dir: str, command: str) -> StartFile
-    needs { std.sys.Fs } fails { std.sys.IoError }
+    needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError }
 {
     let file = join_rel(dir, "cdk.json")
     let named = false

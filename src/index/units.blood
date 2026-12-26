@@ -33,7 +33,7 @@ priv fn cdk_names(dir: str, langs: [str]) -> Vec<str> {
 /// (`inputs`) and what it said (`said.txt`). `cdk` is a folder with a result already (`--cdk`), else empty: CDK runs.
 /// With no result folder it is a unit: when its record holds (what it read is as it was, and so is its result), it does
 /// not run, and returns false; what it said is said again.
-pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
 {
     let out = std.path.join(dir, "cross/cdk")
@@ -63,7 +63,7 @@ pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") ->
 }
 
 /// The outputs of the CDK unit, written as the unit writes them, and said.
-priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
 {
     let ents = std.bytes.Bytes.new()

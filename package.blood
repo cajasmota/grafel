@@ -14,5 +14,14 @@ Package {
             libs: ["grafelsqlite"]
             lib_dirs: ["vendor/built"]
         }
+        windows: Link {
+            include_dirs: ["vendor/core/include", "vendor/core/src",
+                "dist/.windows/winsdk/crt/include",
+                "dist/.windows/winsdk/sdk/include/ucrt",
+                "dist/.windows/winsdk/sdk/include/shared",
+                "dist/.windows/winsdk/sdk/include/um"]
+            libs: ["grafelsqlite"]
+            lib_dirs: ["dist/.windows/lib"]
+        }
     }
 }

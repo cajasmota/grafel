@@ -136,7 +136,7 @@ priv fn manifest(lang: str, folder: str) -> Manifest needs { std.sys.Fs } fails 
 
 /// Packs live in `<root>/<language>/<version>`, so the folder names the language even when empty.
 priv fn lang_of_folder(folder: str) -> str {
-    let parts = folder.split("/")
+    let parts = grafel.places.slash_path(folder).split("/")
     if parts.len() < 2 { return "unknown" }
     "${parts[parts.len() - 2]}"
 }

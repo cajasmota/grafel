@@ -8,7 +8,7 @@ struct Found { frames: std.bytes.Bytes, listed: Vec<u8> }
 
 /// Writes `dir/syntax.extra` and `dir/extra.inputs` for the TypeScript facts in `dir`, both empty when the
 /// repository has no CDK app. `pack` is the TypeScript grammar.
-pub fn discover(root: str, dir: str, pack: str, files: str = "") needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat }
+pub fn discover(root: str, dir: str, pack: str, files: str = "") needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
         grafel.syntax.BadQuery }
 {
@@ -24,7 +24,7 @@ pub fn discover(root: str, dir: str, pack: str, files: str = "") needs { std.sys
     grafel.facts.write_publish(inputs_path, got.listed.view_of())?
 }
 
-priv fn walk(root: str, facts: [u8], pack: str, extra_path: str, files: str, mut got: Found) needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat }
+priv fn walk(root: str, facts: [u8], pack: str, extra_path: str, files: str, mut got: Found) needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
         grafel.syntax.BadQuery }
 {
@@ -77,7 +77,7 @@ priv fn walk(root: str, facts: [u8], pack: str, extra_path: str, files: str, mut
 /// Parses a file that has no tree and appends its frame: a source git does not list, or a JSON file, which reads as
 /// a module whose default export is its value. False when there is nothing to read.
 priv fn add_extra(mut l: Load, parser: grafel.syntax.Parser, path: str, mut frames: std.bytes.Bytes) -> bool
-    needs { std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError, grafel.wire.Corrupt }
+    needs { std.sys.Fs, grafel.syntax.TsFlat , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     let .Some(text) = input(mut l, path)? else { return false }
     let data: Vec<u8> = []
