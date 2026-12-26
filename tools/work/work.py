@@ -164,7 +164,7 @@ def worktree(cf, L, key):
     git(cf["tree"], "branch", "-f", b, cf["branch"])
     if host:
         sh(host, f"test -d {base}/repo.git || git init -q --bare {base}/repo.git", ok=True)
-        git(cf["tree"], "push", "-q", "--force", f"ssh://{host}{base}/repo.git", b)
+        with SENDING: git(cf["tree"], "push", "-q", "--force", f"ssh://{host}{base}/repo.git", b)
         sh(host, f"git --git-dir={base}/repo.git worktree add -q {wt} {b}", ok=True)
     else:
         git(cf["tree"], "worktree", "add", "-q", wt, b)
@@ -235,6 +235,7 @@ def forget(L, session):
 
 
 WARMING = threading.Lock()
+SENDING = threading.Lock()   # two uploads at the same moment write the same pack file
 
 
 def warm(L, lane, epic, text):
