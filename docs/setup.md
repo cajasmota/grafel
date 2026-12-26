@@ -1,0 +1,55 @@
+# Setup
+
+At the end, `grafel check` prints `next: nothing to do` and exits 0. For that to be true:
+
+- `grafel` is on PATH and its grammar packs for java, typescript, python, go and csharp are installed.
+- The folder is a git repository and has an index (`~/.grafel/repos/...`, or `GRAFEL_HOME`).
+- The MCP server is configured in the agent you use.
+
+## Commands
+
+```sh
+grafel check                 # what is there and what to do next; exit 4 when something is to do
+grafel grammars update csharp # install or update one missing grammar pack
+grafel index                 # index this repository; repeat after source changes
+grafel serve                 # answer MCP on stdin/stdout for this folder
+```
+
+If several things are to do, run the command on the `next:` line and run `grafel check` again.
+`grafel check --json` prints the same facts as one JSON object.
+
+## Add the MCP server
+
+Claude Code:
+
+```sh
+claude mcp add grafel -- grafel serve
+```
+
+opencode (`opencode.json`):
+
+```json
+{"mcp":{"grafel":{"type":"local","command":["grafel","serve"],"enabled":true}}}
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+mcp_servers.grafel = { command = "grafel", args = ["serve"] }
+```
+
+Cursor (`~/.cursor/mcp.json`):
+
+```json
+{"mcpServers":{"grafel":{"command":"grafel","args":["serve"]}}}
+```
+
+## For AGENTS.md
+
+Ask grafel instead of grep when the question is about relationships between code: who calls a
+function, what it calls, what it reaches or depends on, which files import a module, what a request
+or queue sets in motion, or where a named entity is defined. Use `grafel find NAME`,
+`grafel callers NAME`, `grafel callees NAME`, `grafel flow NAME`, `grafel impact NAME`,
+`grafel search WORDS` or the MCP tools. Use grep for exact text, literals, comments and
+configuration that the graph does not hold. If grafel says the index is not ready, run
+`grafel check` and follow its `next:` line.

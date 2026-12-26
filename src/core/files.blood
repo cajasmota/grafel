@@ -718,30 +718,87 @@ pub fn get(path: str) -> (Vec<str>, grafel.facts.GitView, bool, u64) needs { std
 
 // ---- code we do not read ----
 
-/// Endings known to be code that no language of ours takes.
-priv fn other_code() -> Vec<str> {
-    [".rs", ".kt", ".kts", ".scala", ".groovy", ".rb", ".php", ".fs", ".vb", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp",
-        ".swift", ".m", ".mm", ".dart", ".ex", ".exs", ".erl", ".hs", ".ml", ".clj", ".lua", ".pl", ".r", ".jl", ".zig", ".nim",
-        ".sol", ".vue", ".svelte"]
+/// One ending of code that no language of ours takes, and the number of files.
+pub struct NotRead { pub ending: str, pub language: str, pub files: u64 }
+
+/// The table in rules/endings.json cannot be read or does not have the shape ending -> language.
+pub struct BadEndings { file: str, why: str }
+
+priv fn ending_table(path: str) -> Map<str, str> needs { std.sys.Fs } fails { BadEndings } {
+    let raw = try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { kind, .. } => fail BadEndings { file: path.clone(), why: "$kind" },
+    }
+    let tree = try { std.json.decode_bytes<std.json.Value>(raw)? } catch {
+        std.json.Bad { at, .. } => fail BadEndings { file: path.clone(), why: "not valid JSON at byte $at" },
+    }
+    let .Object { keys, values } = tree else {
+        fail BadEndings { file: path.clone(), why: "the top level is not an object" }
+    }
+    let out: Map<str, str> = []
+    for i in 0..keys.len() {
+        let ending = keys[i].clone()
+        let language = match values[i] {
+            .Str { value } => value.clone(),
+            _ => fail BadEndings { file: path.clone(), why: "\"$ending\" is not a string" },
+        }
+        if !ending.starts_with(".") || ending.len() < 2 {
+            fail BadEndings { file: path.clone(), why: "\"$ending\" is not an ending" }
+        }
+        if language.is_empty() {
+            fail BadEndings { file: path.clone(), why: "\"$ending\" has no language" }
+        }
+        if out.contains(ending.clone()) {
+            fail BadEndings { file: path.clone(), why: "\"$ending\" is there twice" }
+        }
+        out.insert(ending, language)
+    }
+    out
+}
+
+/// All unsupported endings with files, the most first; equal counts by ending.
+priv fn counted(path: str, names: [str]) -> Vec<NotRead> needs { std.sys.Fs } fails { BadEndings } {
+    let table = ending_table(path)?
+    let endings: Vec<str> = []
+    let languages: Vec<str> = []
+    for k in table.keys_view() {
+        endings.push(k.clone())
+        languages.push(table.get_cloned(k) ?? "")
+    }
+    let count: Vec<u64> = []
+    for _ in 0..endings.len() { count.push(0) }
+    for name in names {
+        let low = grafel.syntax.ascii_lower(name)
+        let best: i64 = -1
+        let best_len: u64 = 0
+        for i in 0..endings.len() {
+            let e = endings[i].clone()
+            if low.ends_with(e.clone()) && (best < 0 || e.len() > best_len) {
+                best = i.to_i64()
+                best_len = e.len()
+            }
+        }
+        if best >= 0 { count[best.to_u64()] += 1 }
+    }
+    let found: Vec<NotRead> = []
+    for i in 0..endings.len() {
+        if count[i] > 0 {
+            found.push(NotRead { ending: endings[i].clone(), language: languages[i].clone(), files: count[i] })
+        }
+    }
+    found.sort_by { a, b => if a.files == b.files { a.ending.cmp(b.ending) } else { b.files.cmp(a.files) } }
+    found
+}
+
+/// The most frequent unsupported endings, at most `limit`, the most first.
+pub fn not_read(path: str, names: [str], limit: u64) -> Vec<NotRead> needs { std.sys.Fs } fails { BadEndings } {
+    let found = counted(path, names)?
+    if found.len() > limit { found.slice(0, limit) } else { found }
 }
 
 /// `212 .rs, 14 .kt`: the files of each such ending, the most first; "" when there is none.
-pub fn unsupported(names: [str]) -> str {
-    let endings = other_code()
-    let count: Vec<u64> = []
-    for _ in 0..endings.len() { count.push(0) }
-    for n in names {
-        for i in 0..endings.len() {
-            if n.ends_with(endings[i]) {
-                count[i] += 1
-                break
-            }
-        }
-    }
-    let found: Vec<(u64, str)> = []
-    for i in 0..endings.len() { if count[i] > 0 { found.push((count[i], endings[i].clone())) } }
-    found.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
+pub fn unsupported(path: str, names: [str]) -> str needs { std.sys.Fs } fails { BadEndings } {
+    let found = counted(path, names)?
     let parts: Vec<str> = []
-    for f in found { parts.push("${f.0} ${f.1}") }
+    for f in found { parts.push("${f.files} ${f.ending}") }
     std.text.join(parts, ", ")
 }

@@ -16,6 +16,9 @@ struct NotIndexed { root: str }
 /// The first index of a folder is still running: exit 4.
 struct FirstIndex { text: str }
 
+/// `grafel check` found something to do; it already wrote its lines.
+struct NotReady { why: str }
+
 /// `grafel forget` found no index to remove: exit 3.
 struct Missing { text: str }
 
@@ -361,6 +364,7 @@ priv fn usage() -> str {
         }
         lines.push(line.into_str_lossy())
     }
+    lines.push("grafel check [--json]")
     lines.push("grafel index [<folder>] [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait] [--yes]")
     lines.push("grafel index <root> <dir> [same options]")
     lines.push("grafel list")
@@ -537,6 +541,24 @@ priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.
     }
     if t.text != "" { std.sys.Stdio.write_out("${t.text}\n")? }
     if suffix != "" { std.sys.Stdio.write_out("$suffix\n")? }
+}
+
+/// `grafel check [--json]`: what is installed, whether this folder has an index, what is not read, and what comes next.
+priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { Usage, NotReady, std.sys.IoError, grafel.db.DbError, grafel.files.BadEndings } {
+    if a.len() > 2 { fail Usage { why: usage() } }
+    let json = false
+    if a.len() == 2 {
+        if a[1] != "--json" { fail Usage { why: usage() } }
+        json = true
+    }
+    let root = grafel.places.root_of(grafel.places.cwd()?)?
+    let dir = grafel.places.index_dir(root.clone())?
+    let tool = tool_root()?
+    let grammars = grammar_root()?
+    let r = grafel.check.answer(root, dir, tool, grammars)?
+    if json { std.sys.Stdio.write_out("${r.json}\n")? } else { std.sys.Stdio.write_out("${r.text}\n")? }
+    if !r.ok { fail NotReady { why: "" } }
 }
 
 /// `grafel document <file>`: reads a JSON, YAML or XML file into one tree and prints it, one node a line.
@@ -820,8 +842,9 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
-        grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed } {
-    if a.len() < 2 && a[0] != "index" && a[0] != "list" && a[0] != "clean" && a[0] != "serve" { fail Usage { why: usage() } }
+        grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
+        grafel.files.BadEndings, NotReady } {
+    if a.len() < 2 && a[0] != "index" && a[0] != "list" && a[0] != "clean" && a[0] != "serve" && a[0] != "check" { fail Usage { why: usage() } }
     for q in grafel.questions.all() {
         if q.name == a[0] {
             question_cmd(q, a.clone())?
@@ -956,6 +979,8 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "group-from" => group_cmd(a)?,
         // grafel document <file>                one JSON, YAML or XML file as a tree
         "document" => document_cmd(a)?,
+        // grafel check [--json]                 what is there, what to do next
+        "check" => check_cmd(a)?,
         // grafel serve <dir>                    the MCP server on stdin and stdout
         "serve" => serve_cmd(a)?,
         // grafel values-model <dir>   a file's tree as functions, classes and names (not in the usage)
@@ -1039,7 +1064,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     fails { Usage, Unanswered, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
         grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName,
         grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource,
-        grafel.packs.Unfit, grafel.facts.Busy, StageFailed } {
+        grafel.packs.Unfit, grafel.facts.Busy, StageFailed, grafel.files.BadEndings } {
     // `grafel index java <root>` with the folder forgotten must not be read as a repository named "java".
     if root == "java" || root == "typescript" || root == "python" || root == "csharp" {
         fail Usage { why: "grafel index $root needs <root> and <dir>; for a folder named $root, write ./$root\n${usage()}" }
@@ -1067,7 +1092,8 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     }
     t.list = std.perf.now_ns() - t_list
     ptime("the list of the files", t_list)
-    let not_read = grafel.files.unsupported(names.view_of())
+    let endings = std.path.join(tool_root()?, "rules/endings.json")
+    let not_read = grafel.files.unsupported(endings, names.view_of())?
     if found.len() == 0 {
         log_text(dir.clone(), "grafel: no Java, TypeScript, Python, Go or C# files in $root: the index is empty\n")?
     }
@@ -1318,6 +1344,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             Unanswered { text } => { std.sys.Stdio.eprintln(text); 1 }
             NotIndexed { root } => { std.sys.Stdio.eprintln("no index for $root yet: run grafel index"); 4 }
             FirstIndex { text } => { std.sys.Stdio.eprintln(text); 4 }
+            NotReady { .. } => 4,
             Missing { text } => { std.sys.Stdio.eprintln(text); 3 }
             StageFailed { code } => code,
             // A write whose error names no file (std's write_all keeps no path) is named by its command, so that the
@@ -1344,6 +1371,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             grafel.syntax.NoSuchName { name } => { std.sys.Stdio.eprintln("grafel: this grammar has no $name"); 1 }
             grafel.wire.Corrupt { at } => { std.sys.Stdio.eprintln("grafel: corrupt data at byte $at"); 1 }
             grafel.rules.BadRule { file, why } => { std.sys.Stdio.eprintln("grafel: $file: $why"); 1 }
+            grafel.files.BadEndings { file, why } => { std.sys.Stdio.eprintln("grafel: $file: $why"); 1 }
             grafel.emit.BadEmit { why } => { std.sys.Stdio.eprintln("grafel: refused: $why"); 1 }
             grafel.build.Dangling { at } => { std.sys.Stdio.eprintln("grafel: link $at has no such end"); 1 }
             grafel.packs.BadIndex { why } => { std.sys.Stdio.eprintln("grafel: the index of the pack source is refused: $why"); 1 }
