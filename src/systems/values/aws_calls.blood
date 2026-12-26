@@ -1,0 +1,694 @@
+namespace grafel.values
+fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let name = tree_name(at(mut ld, ix, fsi).tree, n)
+    if !aws_may_call(name.clone(), aws) { return [] }
+    let norm0 = lib_lower(name.replace("_", ""))
+    let lang = at(mut ld, ix, fsi).lang.clone()
+    let norm = if lang == "go" && norm0.ends_with("withcontext") { norm0[0..norm0.len() - 11].clone() } else { norm0 }
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
+    let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
+    let client_ok = if recv != NO_KID { aws_receiver_is_client(ix, mut ld, aws, recv, fsi, fi) } else { false }
+    let inputs: Option<u32> = .None
+    let op_i: Option<u32> = .None
+    let cmd_node: u32 = NO_KID
+    if lang == "java" && recv != NO_KID {
+        if expr_type_name(ix, mut ld, fsi, fi, recv) is .Some(ty) {
+            for tpl in aws.templates {
+                if tpl.0 == ty && tpl.1.contains(name.clone()) {
+                    let pos = lib_args(mut st, ix, mut ld, tails, n, fsi, fi).0
+                    if pos.len() > 0 {
+                        let opname = if tpl.2 == "sqs" { "SendMessage".clone() } else { "Publish".clone() }
+                        return [LRow { gives: "aws", verb: lib_s(mut st, opname), addr: pos[0], lib: "aws ${tpl.2}", line: at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line, event: "", handler: NONE, when: NONE }]
+                    }
+                    return []
+                }
+            }
+        }
+    }
+    if client_ok && (norm == "send" || norm == "sendasync") && kids.len() > 1 && kids[1] != NO_KID {
+        let a = kids[1]
+        if tree_kind(at(mut ld, ix, fsi).tree, a) == KIND_NAME {
+            let aname = tree_name(at(mut ld, ix, fsi).tree, a)
+            let ai = fi
+            loop {
+                need(mut ld, ix, fsi)
+                let has_loc = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.contains(aname.clone())
+                if has_loc {
+                    let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(aname.clone()) ?? []
+                    if defs.len() > 0 && defs[0].node != NO_KID { a = defs[0].node }
+                    break
+                }
+                let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].parent
+                if par == NONE { break }
+                ai = par
+            }
+        }
+        if tree_kind(at(mut ld, ix, fsi).tree, a) == KIND_NEW {
+            let aname = tree_name(at(mut ld, ix, fsi).tree, a)
+            if aname.ends_with("Command") {
+                cmd_node = a
+                let low = lib_lower(aname.clone())
+                let short = aname[0..aname.len() - 7].clone()
+                let o = match aws.aliases.get_cloned(low) {
+                    .Some(x) => if x != "" { x } else { short },
+                    .None => short,
+                }
+                op_i = lib_find_op(aws, o)
+                match op_i {
+                    .Some(_) => {
+                        let (pos, _) = lib_args(mut st, ix, mut ld, tails, a, fsi, fi)
+                        inputs = .Some(if pos.len() > 0 { pos[0] } else { lib_undef(mut st) })
+                    },
+                    .None => {}
+                }
+            }
+        }
+    }
+    if op_i is .None {
+        if recv != NO_KID && lang != "go" {
+            let hrows = lib_aws_handle(mut st, ix, mut ld, tails, aws, n, fsi, fi)
+            if hrows.len() > 0 { return hrows }
+        }
+        let go_input = if lang == "go" && !client_ok { aws_go_call_input(ix, mut ld, aws, n, fsi, fi) } else { false }
+        if client_ok || go_input { op_i = lib_find_op(aws, norm.clone()) }
+        let pos: Vec<u32> = []
+        let kw: Vec<(str, u32)> = []
+        let have_args = false
+        if op_i is .None && recv != NO_KID && client_ok && aws.document.contains(name.clone()) {
+            let a = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
+            pos = a.0
+            kw = a.1
+            have_args = true
+            if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_O {
+                let tbl = member(mut st.vs, pos[0], "TableName")
+                if tbl != undef(mut st.vs) {
+                    let doc_op = aws.document.get_cloned(name.clone()) ?? ""
+                    op_i = lib_find_op(aws, doc_op)
+                    inputs = .Some(pos[0])
+                }
+            }
+        }
+        match op_i {
+            .None => return lib_aws_handle(mut st, ix, mut ld, tails, aws, n, fsi, fi),
+            .Some(_) => {
+                if recv == NO_KID { return [] }
+                if inputs is .None {
+                    if !have_args {
+                        let a = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
+                        pos = a.0
+                        kw = a.1
+                    }
+                    if kw.len() > 0 {
+                        let fields: Vec<Field> = []
+                        for e in kw { fields.push(key(e.0.clone(), e.1)) }
+                        inputs = .Some(obj(mut st.vs, fields.view_of()))
+                    } else {
+                        let ks: Vec<u32> = []
+                        let j: u64 = 1
+                        while j < kids.len() {
+                            ks.push(kids[j])
+                            j += 1
+                        }
+                        let last = if ks.len() > 0 { ks[ks.len() - 1] } else { NO_KID }
+                        if ks.len() == 1 && last != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, last) == KIND_FUNCTION {
+                            let xv = at(mut ld, ix, fsi).tree.nodes[last.to_u64()].x
+                            if xv < 0 {
+                                let gi = (0 - xv.to_i64() - 1).to_u32()
+                                let calls = at(mut ld, ix, fsi).fns[gi.to_u64()].calls.clone()
+                                let lp = at(mut ld, ix, fsi).fns[gi.to_u64()].params.clone()
+                                let lparam = if lp.len() > 0 { lp[0].name.clone() } else { "".clone() }
+                                let fields: Vec<Field> = []
+                                for c in calls {
+                                    let tk = at(mut ld, ix, fsi).tree
+                                    let ck = tree_kids(tk, c)
+                                    let rn = if ck.len() > 0 && ck[0] != NO_KID {
+                                        match dotted(tk, ck[0]) { .Some(x) => x, .None => "".clone() }
+                                    } else { "".clone() }
+                                    if lparam != "" && rn != lparam { continue }
+                                    let (cp, _) = lib_args(mut st, ix, mut ld, tails, c, fsi, gi)
+                                    let val = if cp.len() > 0 { cp[0] } else { lib_undef(mut st) }
+                                    fields.push(key(tree_name(at(mut ld, ix, fsi).tree, c), val))
+                                }
+                                inputs = .Some(obj(mut st.vs, fields.view_of()))
+                            }
+                        }
+                        if inputs is .None {
+                            let lang = at(mut ld, ix, fsi).lang.clone()
+                            if lang == "go" && pos.len() > 2 && val_kind(st.vs, pos[pos.len() - 1]) != K_O { return [] }
+                            let os_: Vec<u32> = []
+                            for p in pos {
+                                let pk = val_kind(st.vs, p)
+                                if pk == K_O || pk == K_P { os_.push(p) }
+                            }
+                            let inp: Option<u32> = .None
+                            if lang == "go" && pos.len() > 1 {
+                                let lastp = pos[pos.len() - 1]
+                                if val_kind(st.vs, lastp) != K_U {
+                                    inp = .Some(lastp)
+                                } else if os_.len() > 0 {
+                                    inp = .Some(os_[os_.len() - 1])
+                                }
+                            } else if os_.len() > 0 {
+                                inp = .Some(os_[0])
+                            } else if pos.len() > 0 {
+                                inp = .Some(pos[0])
+                            }
+                            if inp is .None { return [] }
+                            inputs = inp
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let op = aws.ops[match op_i { .Some(i) => i.to_u64(), .None => return [] }].clone()
+    let ev = lib_aws_event(mut st, ix, mut ld, tails, n, fsi, fi, op.service.clone())
+    let out: Vec<LRow> = []
+    let mut_line: u32 = 0
+    if lang == "go" {
+        mut_line = lib_go_input_line(ix, mut ld, fsi, fi, kids.view_of(), op.op.clone(), 0)
+    } else if cmd_node != NO_KID {
+        mut_line = at(mut ld, ix, fsi).tree.nodes[cmd_node.to_u64()].line
+    } else {
+        mut_line = at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line
+    }
+    // Batch forms with a map (RequestItems): the keys are the addresses.
+    if op.form == "keys" {
+        let knodes = lib_ast_key_nodes(ix, mut ld, fsi, fi, n, op.key.clone())
+        let kvals: Vec<u32> = []
+        for kn in knodes {
+            let kv = lib_ev(mut st, ix, mut ld, tails, kn, fsi, fi)
+            if kv != undef(mut st.vs) { kvals.push(kv) }
+        }
+        if kvals.len() > 0 {
+            let all = alt(mut st.vs, kvals.view_of())
+            for one in splits(mut st.vs, all) {
+                out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: one, lib: "aws ${op.service}", line: mut_line, event: ev.clone(), handler: NONE, when: NONE })
+            }
+            return out
+        }
+    }
+    let inp = match inputs { .Some(x) => x, .None => return [] }
+    for one in splits(mut st.vs, inp) {
+        let v = lib_anycase(mut st, one, op.key.clone())
+        if v == undef(mut st.vs) && op.other != "" { v = lib_anycase(mut st, one, op.other.clone()) }
+        if v == undef(mut st.vs) && op.form == "deep" { v = lib_deep(mut st, one, op.key.clone(), 0) }
+        if v == undef(mut st.vs) && op.form == "deep" {
+            let dnodes = lib_ast_deep_nodes(ix, mut ld, fsi, fi, n, op.key.clone())
+            let dvals: Vec<u32> = []
+            for dn in dnodes {
+                let dv = lib_ev(mut st, ix, mut ld, tails, dn, fsi, fi)
+                if dv != undef(mut st.vs) { dvals.push(dv) }
+            }
+            if dvals.len() > 0 { v = alt(mut st.vs, dvals.view_of()) }
+        }
+        if v == undef(mut st.vs) && op.dflt != "" { v = lib_s(mut st, op.dflt.clone()) }
+        if v == undef(mut st.vs) {
+            let ok = val_kind(st.vs, one)
+            if lang == "java" && (ok == K_S || ok == K_SET) { v = one } else { continue }
+        }
+        out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: v, lib: "aws ${op.service}", line: mut_line, event: ev.clone(), handler: NONE, when: NONE })
+    }
+    if lang == "go" && op.service == "events" && op.op == "PutEvents" && out.len() > 0 {
+        let root = lib_fn_root(ix, mut ld, fsi, fi)
+        let entry_line: u32 = 0
+        let stack: Vec<u32> = [root]
+        while stack.len() > 0 && entry_line == 0 {
+            let x = stack[stack.len() - 1]
+            let _ = stack.truncate(stack.len() - 1)
+            need(mut ld, ix, fsi)
+            let t = at(mut ld, ix, fsi).tree
+            if tree_kind(t, x) == KIND_OBJECT && tree_name(t, x).ends_with("PutEventsRequestEntry") {
+                entry_line = t.nodes[x.to_u64()].line
+            }
+            for c in tree_kids(t, x) { if c != NO_KID { stack.push(c) } }
+        }
+        if entry_line == 0 {
+            let eps = lib_ast_pairs(ix, mut ld, fsi, n, "Entries".clone())
+            for p in eps {
+                need(mut ld, ix, fsi)
+                entry_line = at(mut ld, ix, fsi).tree.nodes[p.0.to_u64()].line
+            }
+        }
+        if entry_line > 0 {
+            let base: Vec<LRow> = []
+            for r in out { base.push(r.clone()) }
+            for r in base {
+                out.push(LRow { gives: r.gives.clone(), verb: r.verb, addr: r.addr, lib: r.lib.clone(), line: entry_line, event: r.event.clone(), handler: r.handler, when: r.when })
+            }
+        }
+    }
+    out
+}
+pub fn lib_aws_annot(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, a: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<LRow> = []
+    let aname = tree_name(at(mut ld, ix, fsi).tree, a)
+    let service = ""
+    let access = ""
+    let arg_names: Vec<str> = []
+    let hit = false
+    for l in aws.listeners {
+        if l.0 == aname { service = l.1.clone(); access = l.2.clone(); arg_names = l.3.clone(); hit = true }
+    }
+    if !hit { return out }
+    let line = at(mut ld, ix, fsi).tree.nodes[a.to_u64()].line
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, a)
+    let vals: Vec<u32> = []
+    for c in kids {
+        if c == NO_KID { continue }
+        let t = at(mut ld, ix, fsi).tree
+        if tree_kind(t, c) == KIND_PAIR {
+            let ck = tree_kids(t, c)
+            if ck.len() > 0 && ck[0] != NO_KID && arg_names.contains(tree_name(t, c)) {
+                vals.push(lib_ev(mut st, ix, mut ld, tails, ck[0], fsi, fi))
+            }
+        }
+    }
+    let opname = if service == "sqs" { if access == "receive" { "ReceiveMessage".clone() } else { "SendMessage".clone() } }
+        else if service == "sns" { "Publish".clone() } else { "Publish".clone() }
+    if vals.len() == 0 { return out }
+    let all: Vec<u32> = []
+    for v in vals { for one in splits(mut st.vs, v) { all.push(one) } }
+    let addr = alt(mut st.vs, all.view_of())
+    out.push(LRow { gives: "aws", verb: lib_s(mut st, opname), addr: addr, lib: "aws $service", line, event: "", handler: NONE, when: NONE })
+    out
+}
+pub fn lib_aws_event(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32, service: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let parts: Vec<str> = []
+    if service == "events" {
+        let srcs = lib_all_pairs(ix, mut ld, fsi, n, "Source".clone())
+        let types = lib_all_pairs(ix, mut ld, fsi, n, "DetailType".clone())
+        let sv = if srcs.len() > 0 { lib_text_of_node(mut st, ix, mut ld, tails, srcs[0].0, fsi, fi) } else { "".clone() }
+        let tv = if types.len() > 0 { lib_text_of_node(mut st, ix, mut ld, tails, types[0].0, fsi, fi) } else { "".clone() }
+        if sv != "" { parts.push("source=$sv") }
+        if tv != "" { parts.push("detail-type=$tv") }
+        return std.text.join(parts, ";")
+    }
+    if service == "sns" || service == "sqs" {
+        let attrs = lib_all_pairs(ix, mut ld, fsi, n, "MessageAttributes".clone())
+        for ap in attrs {
+            let obj = ap.0
+            if obj == NO_KID { continue }
+            need(mut ld, ix, fsi)
+            if tree_kind(at(mut ld, ix, fsi).tree, obj) != KIND_OBJECT { continue }
+            let kids = tree_kids(at(mut ld, ix, fsi).tree, obj)
+            for c in kids {
+                need(mut ld, ix, fsi)
+                let t = at(mut ld, ix, fsi).tree
+                if c == NO_KID || tree_kind(t, c) != KIND_PAIR { continue }
+                let an = tree_name(t, c)
+                let ck = tree_kids(t, c)
+                if ck.len() == 0 || ck[0] == NO_KID { continue }
+                let svs = lib_all_pairs(ix, mut ld, fsi, ck[0], "StringValue".clone())
+                if svs.len() > 0 {
+                    let v = lib_text_of_node(mut st, ix, mut ld, tails, svs[0].0, fsi, fi)
+                    if v != "" { parts.push("$an=$v") }
+                }
+            }
+        }
+        return std.text.join(parts, ";")
+    }
+    "".clone()
+}
+fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let name = tree_name(at(mut ld, ix, fsi).tree, n)
+    let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
+    let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
+    let found_hop = false
+    for h in aws.handle_ops {
+        if h.1 == name { found_hop = true; break }
+    }
+    if !found_hop || recv == NO_KID { return [] }
+    let e = recv
+    let efi = fi
+    let d = dotted(at(mut ld, ix, fsi).tree, recv)
+    match d {
+        .Some(ds) => {
+            if !ds.contains(".") {
+                let ai = fi
+                loop {
+                    need(mut ld, ix, fsi)
+                    let has_loc = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.contains(ds.clone())
+                    if has_loc {
+                        let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].locals.get_cloned(ds.clone()) ?? []
+                        if defs.len() > 0 { e = defs[0].node; efi = defs[0].scope }
+                        break
+                    }
+                    let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[ai.to_u64()].parent
+                    if par == NONE { break }
+                    ai = par
+                }
+            } else if ds.starts_with("self.") {
+                need(mut ld, ix, fsi)
+                let fcls = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].cls
+                if fcls != NONE {
+                    let fld = ds[5..ds.len()].clone()
+                    let list = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[fcls.to_u64()].fields.get_cloned(fld) ?? []
+                    if list.len() > 0 { e = list[0].node; efi = list[0].scope }
+                }
+            }
+        },
+        .None => {}
+    }
+    need(mut ld, ix, fsi)
+    if e == NO_KID || tree_kind(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, e) != KIND_CALL { return [] }
+    let kind = aws.handles.get_cloned(tree_name(ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree, e)) ?? ""
+    for h in aws.handle_ops {
+        if h.1 == name && h.0 == kind {
+            let (pos, _) = lib_args(mut st, ix, mut ld, tails, e, fsi, efi)
+            let access = h.2.clone()
+            let op = if access == "write" { "PutItem" }
+                else if access == "read" { "Query" }
+                else if access == "send" { if kind == "queue" { "SendMessage" } else { "Publish" } }
+                else { "ReceiveMessage" }
+            let addr = if pos.len() > 0 { pos[0] } else { lib_u(mut st, "handle") }
+            return [LRow { gives: "aws", verb: lib_s(mut st, op), addr: addr, lib: "aws handle" , line: 0, event: "", handler: NONE, when: NONE }]
+        }
+    }
+    []
+}
+fn aws_may_call(name: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if name == "send" || name == "sendAsync" { return true }
+    if name.ends_with("Command") { return true }
+    let norm = lib_lower(name.replace("_", ""))
+    if norm == "sendasync" { return true }
+    if aws.op_at.contains(norm.clone()) { return true }
+    if norm.ends_with("withcontext") {
+        let short = norm[0..norm.len() - 11].clone()
+        if aws.op_at.contains(short) { return true }
+    }
+    if aws.document.contains(name.clone()) { return true }
+    if aws.aliases.contains(norm.clone()) { return true }
+    for h in aws.handle_ops { if h.1 == name { return true } }
+    for t in aws.templates {
+        for m in t.1 { if m == name { return true } }
+    }
+    for f in aws.files { if f.0 == name { return true } }
+    false
+}
+fn aws_in_gate(s: str, aws: AwsRules) -> bool {
+    for g in aws.gates { if s.contains(g.clone()) { return true } }
+    false
+}
+fn aws_import_client(ix: Index, mut ld: Loaded, fsi: u32, name: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if aws_in_gate(name.clone(), aws) { return true }
+    need(mut ld, ix, fsi)
+    let keys: Vec<str> = [name.clone()]
+    for i in 0..name.len() {
+        if name.byte(i) == '.' { keys.push(name[0..i].clone()); break }
+    }
+    for k in keys {
+        match ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports.get_view(k) {
+            .Some(x) => if aws_in_gate(x.0.clone(), aws) { return true },
+            .None => {}
+        }
+    }
+    false
+}
+fn aws_mentions(ix: Index, mut ld: Loaded, fsi: u32, node: u32, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return false }
+    let t = at(mut ld, ix, fsi).tree
+    let k = tree_kind(t, node)
+    let nm = tree_name(t, node)
+    if k == KIND_NEW || k == KIND_OBJECT || k == KIND_NAME { return aws_import_client(ix, mut ld, fsi, nm, aws) }
+    let ks = tree_kids(t, node)
+    if k == KIND_CALL {
+        if nm != "" && aws_import_client(ix, mut ld, fsi, nm, aws) { return true }
+        return ks.len() > 0 && ks[0] != NO_KID && aws_mentions(ix, mut ld, fsi, ks[0], aws)
+    }
+    for c in ks { if c != NO_KID && aws_mentions(ix, mut ld, fsi, c, aws) { return true } }
+    false
+}
+fn aws_local_or_field(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let cls = enclosing_cls(ix, mut ld, fsi, fi)
+    if cls != NONE {
+        need(mut ld, ix, fsi)
+        let cy = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].types.get_cloned(name.clone()) ?? ""
+        if cy != "" && aws_import_client(ix, mut ld, fsi, cy, aws) { return true }
+        need(mut ld, ix, fsi)
+        if ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].fields.contains(name.clone()) {
+            let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].fields.get_cloned(name.clone()) ?? []
+            for def in defs { if def.node != NO_KID && aws_mentions(ix, mut ld, fsi, def.node, aws) { return true } }
+        }
+    }
+    let a = fi
+    loop {
+        need(mut ld, ix, fsi)
+        if ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.contains(name.clone()) {
+            let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.get_cloned(name.clone()) ?? []
+            for def in defs { if def.node != NO_KID && aws_mentions(ix, mut ld, fsi, def.node, aws) { return true } }
+        }
+        let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].parent
+        if par == NONE { break }
+        a = par
+    }
+    false
+}
+fn aws_receiver_is_client(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return false }
+    let t = at(mut ld, ix, fsi).tree
+    let k = tree_kind(t, node)
+    let nm = tree_name(t, node)
+    if k == KIND_NEW { return aws_import_client(ix, mut ld, fsi, nm, aws) }
+    if k == KIND_NAME {
+        if expr_type_name(ix, mut ld, fsi, fi, node) is .Some(ty) {
+            if aws_import_client(ix, mut ld, fsi, ty, aws) { return true }
+        }
+        if aws_import_client(ix, mut ld, fsi, nm.clone(), aws) { return true }
+        return aws_local_or_field(ix, mut ld, fsi, fi, nm, aws)
+    }
+    if k == KIND_MEMBER {
+        let dpath = match dotted(at(mut ld, ix, fsi).tree, node) { .Some(x) => x, .None => nm.clone() }
+        if dpath.starts_with("this.") || dpath.starts_with("self.") { return aws_local_or_field(ix, mut ld, fsi, fi, nm, aws) }
+        let root = dpath.clone()
+        for i in 0..dpath.len() { if dpath.byte(i) == '.' { root = dpath[0..i].clone(); break } }
+        if root != dpath { return aws_local_or_field(ix, mut ld, fsi, fi, root, aws) }
+        return false
+    }
+    let ks = tree_kids(t, node)
+    if k == KIND_CALL {
+        if nm != "" && aws_import_client(ix, mut ld, fsi, nm, aws) { return true }
+        if ks.len() > 0 && ks[0] != NO_KID { return aws_receiver_is_client(ix, mut ld, aws, ks[0], fsi, fi) }
+        return false
+    }
+    if ks.len() == 1 && ks[0] != NO_KID { return aws_receiver_is_client(ix, mut ld, aws, ks[0], fsi, fi) }
+    false
+}
+fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32, mut seen: Map<(u32, str), bool>) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return false }
+    let t = at(mut ld, ix, fsi).tree
+    let k = tree_kind(t, node)
+    let nm = tree_name(t, node)
+    if k == KIND_OBJECT || k == KIND_NEW {
+        return (nm.ends_with("Input") || nm.ends_with("RequestEntry") || nm.contains("PutEventsRequestEntry"))
+            && aws_import_client(ix, mut ld, fsi, nm, aws)
+    }
+    if k == KIND_NAME {
+        let a = fi
+        loop {
+            need(mut ld, ix, fsi)
+            if ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.contains(nm.clone()) {
+                // Each name once: `list = append(list, x)` holds the name itself.
+                if seen.contains((a, nm.clone())) { return false }
+                seen.insert((a, nm.clone()), true)
+                let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.get_cloned(nm.clone()) ?? []
+                for def in defs { if def.node != NO_KID && aws_input_node(ix, mut ld, aws, def.node, fsi, def.scope, mut seen) { return true } }
+            }
+            let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].parent
+            if par == NONE { break }
+            a = par
+        }
+        return false
+    }
+    let ks = tree_kids(t, node)
+    for c in ks { if c != NO_KID && aws_input_node(ix, mut ld, aws, c, fsi, fi, mut seen) { return true } }
+    false
+}
+fn aws_go_call_input(ix: Index, mut ld: Loaded, aws: AwsRules, n: u32, fsi: u32, fi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let ks = tree_kids(at(mut ld, ix, fsi).tree, n)
+    let seen: Map<(u32, str), bool> = []
+    for i in 1..ks.len() { if ks[i] != NO_KID && aws_input_node(ix, mut ld, aws, ks[i], fsi, fi, mut seen) { return true } }
+    false
+}
+fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let t = val_kind(st.vs, v)
+    let lk = lib_lower(key.clone())
+    let wk = "with$lk"
+    if t == K_O {
+        let nent = val_len(st.vs, v) / 2
+        let i = nent
+        while i > 0 {
+            i -= 1
+            let kv = val_child(st.vs, v, i * 2)
+            let vv = val_child(st.vs, v, i * 2 + 1)
+            let kk = val_kind(st.vs, kv)
+            if kk == K_UNDEF {
+                let r = lib_anycase(mut st, vv, key.clone())
+                if r != undef(mut st.vs) { return r }
+            } else if kk == K_S {
+                let nm = lib_lower(text_at(st.vs, val_a(st.vs, kv)))
+                if nm == lk || nm == wk { return vv }
+            }
+        }
+        return undef(mut st.vs)
+    }
+    if t == K_P || t == K_THIS { return member(mut st.vs, v, key.clone()) }
+    if t == K_ALT {
+        let vals: Vec<u32> = []
+        for j in 0..val_len(st.vs, v) {
+            vals.push(lib_anycase(mut st, val_child(st.vs, v, j), key.clone()))
+        }
+        return alt(mut st.vs, vals.view_of())
+    }
+    undef(mut st.vs)
+}
+fn lib_deep(mut st: Eval, o: u32, key: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 3 || val_kind(st.vs, o) != K_O { return undef(mut st.vs) }
+    let lk = lib_lower(key.clone())
+    let nent = val_len(st.vs, o) / 2
+    for i in 0..nent {
+        let kv = val_child(st.vs, o, i * 2)
+        let vv = val_child(st.vs, o, i * 2 + 1)
+        if val_kind(st.vs, kv) == K_S && lib_lower(text_at(st.vs, val_a(st.vs, kv))) == lk { return vv }
+        let r = lib_deep(mut st, vv, key.clone(), d + 1)
+        if r != undef(mut st.vs) { return r }
+    }
+    undef(mut st.vs)
+}
+fn lib_find_op(aws: AwsRules, key: str) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    match aws.op_at.get_cloned(lib_lower(key.clone())) {
+        .Some(i) => .Some(i),
+        .None => .None,
+    }
+}
+fn lib_ast_pairs(ix: Index, mut ld: Loaded, fsi: u32, root: u32, key: str) -> Vec<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<(u32, u32)> = []
+    if root == NO_KID { return out }
+    let want = lib_lower(key)
+    let stack: Vec<u32> = [root]
+    while stack.len() > 0 {
+        let n = stack[stack.len() - 1]
+        let _ = stack.truncate(stack.len() - 1)
+        need(mut ld, ix, fsi)
+        let t = at(mut ld, ix, fsi).tree
+        if tree_kind(t, n) == KIND_PAIR && lib_lower(tree_name(t, n)) == want {
+            let ck = tree_kids(t, n)
+            if ck.len() > 0 {
+                out.push((ck[0], if ck.len() > 1 { ck[1] } else { NO_KID }))
+            }
+        }
+        let kids = tree_kids(t, n)
+        for c in kids { if c != NO_KID { stack.push(c) } }
+    }
+    out
+}
+fn lib_fn_root(ix: Index, mut ld: Loaded, fsi: u32, fi: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let n = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[fi.to_u64()].node
+    if n == NO_KID { 0 } else { n }
+}
+fn lib_ast_deep_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: str) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let ps = lib_ast_pairs(ix, mut ld, fsi, n, key.clone())
+    if ps.len() > 0 {
+        let out: Vec<u32> = []
+        for p in ps { out.push(p.0) }
+        return out
+    }
+    let root = lib_fn_root(ix, mut ld, fsi, fi)
+    let ps2 = lib_ast_pairs(ix, mut ld, fsi, root, key)
+    let out: Vec<u32> = []
+    for p in ps2 { out.push(p.0) }
+    out
+}
+fn lib_ast_key_nodes(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, n: u32, key: str) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<u32> = []
+    let ps = lib_ast_pairs(ix, mut ld, fsi, n, key)
+    for p in ps {
+        let val = p.0
+        need(mut ld, ix, fsi)
+        let vk = tree_kind(at(mut ld, ix, fsi).tree, val)
+        if vk == KIND_OBJECT {
+            let t = at(mut ld, ix, fsi).tree
+            for c in tree_kids(t, val) {
+                need(mut ld, ix, fsi)
+                let t2 = at(mut ld, ix, fsi).tree
+                if tree_kind(t2, c) == KIND_PAIR {
+                    let ck = tree_kids(t2, c)
+                    if ck.len() > 1 && ck[1] != NO_KID { out.push(ck[1]) }
+                }
+            }
+        } else if vk == KIND_NAME {
+            let vname = tree_name(at(mut ld, ix, fsi).tree, val)
+            let root = lib_fn_root(ix, mut ld, fsi, fi)
+            need(mut ld, ix, fsi)
+            let loops = at(mut ld, ix, fsi).loops.clone()
+            // assignments items[key] = ... in this function
+            let stack: Vec<u32> = [root]
+            while stack.len() > 0 {
+                let x = stack[stack.len() - 1]
+                let _ = stack.truncate(stack.len() - 1)
+                need(mut ld, ix, fsi)
+                let t = at(mut ld, ix, fsi).tree
+                if tree_kind(t, x) == KIND_ASSIGN {
+                    let ak = tree_kids(t, x)
+                    if ak.len() == 2 && ak[0] != NO_KID && tree_kind(t, ak[0]) == KIND_INDEX {
+                        let ik = tree_kids(t, ak[0])
+                        if ik.len() == 2 && ik[0] != NO_KID && tree_name(t, ik[0]) == vname && ik[1] != NO_KID
+                            && before_or_loop(t, loops.view_of(), x, n) {
+                            out.push(ik[1])
+                        }
+                    }
+                }
+                let kids = tree_kids(t, x)
+                for c in kids { if c != NO_KID { stack.push(c) } }
+            }
+        }
+    }
+    out
+}
+fn lib_go_input_line(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, kids: [u32], opname: str, fallback: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let t = at(mut ld, ix, fsi).tree
+    for i in 0..kids.len() {
+        let j = kids.len() - 1 - i
+        let c = kids[j]
+        if c != NO_KID && tree_kind(t, c) == KIND_OBJECT { return t.nodes[c.to_u64()].line }
+    }
+    let root = lib_fn_root(ix, mut ld, fsi, fi)
+    let want = "${opname}Input"
+    let stack: Vec<u32> = [root]
+    while stack.len() > 0 {
+        let x = stack[stack.len() - 1]
+        let _ = stack.truncate(stack.len() - 1)
+        need(mut ld, ix, fsi)
+        let t = at(mut ld, ix, fsi).tree
+        if tree_kind(t, x) == KIND_OBJECT {
+            let nm = tree_name(t, x)
+            if nm.ends_with(want.clone()) { return t.nodes[x.to_u64()].line }
+        }
+        let ks = tree_kids(t, x)
+        for c in ks { if c != NO_KID { stack.push(c) } }
+    }
+    fallback
+}
+fn lib_all_pairs(ix: Index, mut ld: Loaded, fsi: u32, root: u32, key: str) -> Vec<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    return lib_ast_pairs(ix, mut ld, fsi, root, key)
+}
+fn lib_text_of_node(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    node: u32, fsi: u32, fi: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return "".clone() }
+    let v = lib_ev(mut st, ix, mut ld, tails, node, fsi, fi)
+    if val_kind(st.vs, v) == K_S { return text_at(st.vs, val_a(st.vs, v)) }
+    if val_kind(st.vs, v) == K_PROF { return lib_text_of_node(mut st, ix, mut ld, tails, val_child(st.vs, v, 0), fsi, fi) }
+    if val_kind(st.vs, v) == K_ALT {
+        for j in 0..val_len(st.vs, v) {
+            let x = val_child(st.vs, v, j)
+            if val_kind(st.vs, x) == K_S { return text_at(st.vs, val_a(st.vs, x)) }
+        }
+    }
+    "".clone()
+}
