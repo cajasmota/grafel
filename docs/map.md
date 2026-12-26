@@ -8,7 +8,7 @@ files ─► facts ─► link ─► systems ─► store ─► questions ─�
          at a time language calls
 ```
 
-1. `src/main.blood`: the command line. `grafel index <root> <folder>` starts the steps `stage-...` one after the other and keeps a record, so that a run does only what changed.
+1. `src/main.blood`: the command line, one call per command. `src/index/steps.blood` runs `grafel index <root> <folder>`: it starts the steps `stage-...` one after the other and keeps a record, so that a run does only what changed. `src/index/log.blood` holds `index.log`, `--details` and the summary line. `src/questions/command.blood` runs a question from the command line. `src/index/hidden.blood` holds the commands only tests and measuring use (`stage-*`, `values-*`, `document`).
 2. `src/core/`: what all share. `files` (which files, by git), `git` (the only place that calls git), `syntax` (tree-sitter; grammars are packs loaded while running), `wire` (bytes), `rules` (loads the framework tables in `rules/`), `emit` (the only door into the graph), `packs`, `sorter`, `types`, `key`.
 3. `src/languages/<name>/`: `extract` turns one file into rows of facts; `link*` finds what names and calls mean in this language. Java and Go write numbers directly (`link_nodes`); TypeScript and Python write the older rows, which `src/link/convert.blood` turns into the same form.
 4. `src/facts/`: runs the extraction over all files, keeps what did not change, saves the syntax trees that later steps need.

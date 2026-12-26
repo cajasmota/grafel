@@ -1,0 +1,612 @@
+/// The steps of an index run: their options, locks, processes and order.
+namespace grafel
+
+/// The size of a log, or 0 when it cannot be read.
+priv fn log_size(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+}
+
+/// The lines added to the log since `from`, last `n` of them.
+priv fn log_tail(log: str, from: u64, n: u64) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let raw = try { std.sys.Fs.read(log)? } catch { std.sys.IoError { .. } => return out }
+    if raw.len() <= from { return out }
+    let text = std.text.from_utf8_slice(raw.view_of()[from..raw.len()]) ?? ""
+    let lines: Vec<str> = []
+    for l in text.split("\n") { if l != "" { lines.push(l.clone()) } }
+    let start = if lines.len() > n { lines.len() - n } else { 0 }
+    for i in start..lines.len() { out.push(lines[i].clone()) }
+    out
+}
+
+/// Prints the last five lines of a failed step, with its name.
+priv fn print_step_tail(log: str, from: u64, name: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let lines = log_tail(log, from, 5)
+    if lines.len() == 0 {
+        std.sys.Stdio.eprintln("grafel: $name failed")
+        return
+    }
+    std.sys.Stdio.eprintln("grafel: $name failed; its last ${lines.len()} lines:")
+    for l in lines { std.sys.Stdio.eprintln("  $l") }
+}
+
+/// Prints the time lines a step wrote into the log, when --times asks for them on stdout.
+priv fn forward_times(log: str, from: u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let raw = try { std.sys.Fs.read(log)? } catch { std.sys.IoError { .. } => return }
+    if raw.len() <= from { return }
+    let text = std.text.from_utf8_slice(raw.view_of()[from..raw.len()]) ?? ""
+    for l in text.split("\n") {
+        if l.starts_with("time ") { std.sys.Stdio.write_out("$l\n")? }
+    }
+}
+
+/// The lock of a running stage, `dir/stage.lock`. The folder's own lock goes with the process that started the run,
+/// so a stage that outlives a killed run holds this one, and the next run does not write beside it.
+priv fn stage_lock(dir: str) -> std.os.Fd needs { std.sys.Fs } fails { grafel.facts.Busy, std.sys.IoError } {
+    let fd = std.sys.Fs.open("$dir/stage.lock", .ReadWriteCreate)?
+    let got = try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
+    if !got {
+        std.sys.Fs.close_quiet(move fd)
+        fail grafel.facts.Busy { dir: dir.clone() }
+    }
+    fd
+}
+
+/// Fails when a stage of an earlier run is still writing `dir`.
+priv fn no_stage(dir: str) needs { std.sys.Fs } fails { grafel.facts.Busy, std.sys.IoError } {
+    let fd = stage_lock(dir)?
+    std.sys.Fs.close_quiet(move fd)
+}
+
+/// The folder that holds the grafel program, and with it its rules and default grammar packs.
+priv fn tool_root() -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let me = std.sys.Process.self_path()?
+    try { std.path.parent(me)? } catch { std.NotFound { .. } => "" }
+}
+
+/// Runs `grafel <args>` as a process of its own, so that what one stage held is gone before the next starts and the peak of
+/// a run is that of its largest stage. Its output is ours. It starts in the program's own folder so that its rules and
+/// default grammar packs are found when the user ran grafel from another folder.
+priv fn stage(log: str, move args: Vec<str>) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, StageFailed } {
+    let me = std.sys.Process.self_path()?
+    let root = tool_root()?
+    let name = args[0].clone()
+    let before = log_size(log.clone())
+    let o = std.sys.Process.run_status(std.sys.Command { args: move args, cwd: root, stdout: .File { path: log.clone(), append: true }, stderr: .File { path: log.clone(), append: true }, ..std.sys.command(me) })?
+    match o.status {
+        .Code { code } => if code != 0 {
+            print_step_tail(log, before, name)
+            fail StageFailed { code }
+        },
+        .Signal { number } => {
+            print_step_tail(log, before, name.clone())
+            std.sys.Stdio.eprintln("grafel: $name was stopped by signal $number")
+            fail StageFailed { code: 1 }
+        }
+        .Unknown => {
+            print_step_tail(log, before, name.clone())
+            std.sys.Stdio.eprintln("grafel: $name ended in no known way")
+            fail StageFailed { code: 1 }
+        }
+    }
+}
+
+/// The options of `grafel index`, and of the stages it starts.
+struct Opts { langs: str = "", no_calls: bool = false, one_process: bool = false, times: bool = false, cdk: str = "", no_wait: bool = false, from: str = "", files: str = "", yes: bool = false, details: bool = false, log: str = "" }
+
+/// The list of the files of a run and what git says of them, held by `grafel index` until a stage needs it.
+struct RunList { names: Vec<str>, gv: grafel.facts.GitView, asked: bool, at: u64 }
+
+/// Where the time of `grafel index` goes (`--times`): the steps with their processes, and the parts of the main process.
+struct Spent { steps: u64 = 0, list: u64 = 0, ids: u64 = 0, looked: u64 = 0, records: u64 = 0, graph: u64 = 0 }
+
+/// Writes the list of the run for the stages, unless it is there.
+priv fn put_list(o: Opts, list: RunList) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if o.files != "" && !std.sys.Fs.exists(o.files)? { grafel.files.put(o.files, list.names, list.gv, list.asked, list.at)? }
+}
+
+/// Takes the options out of `a`, wherever they stand.
+priv fn options(a: [str]) -> (Opts, Vec<str>) fails { Usage } {
+    let o = Opts {}
+    let rest: Vec<str> = []
+    let i: u64 = 0
+    while i < a.len() {
+        let w = a[i].clone()
+        if w == "--no-calls" { o.no_calls = true }
+        else if w == "--no-wait" { o.no_wait = true }
+        else if w == "--one-process" { o.one_process = true }
+        else if w == "--times" { o.times = true }
+        else if w == "--yes" { o.yes = true }
+        else if w == "--details" { o.details = true }
+        else if w == "--from" {
+            i += 1
+            if i == a.len() { fail Usage { why: usage() } }
+            o.from = a[i].clone()
+        }
+        // Not in the usage: the list of the run, which `grafel index` hands to its stages.
+        else if w == "--files" {
+            i += 1
+            if i == a.len() { fail Usage { why: usage() } }
+            o.files = a[i].clone()
+        }
+        else if w == "--cdk" {
+            i += 1
+            if i == a.len() { fail Usage { why: usage() } }
+            o.cdk = a[i].clone()
+        }
+        else if w == "--langs" {
+            i += 1
+            if i == a.len() { fail Usage { why: usage() } }
+            for l in a[i].split(",") { let _ = lang_of("$l")? }
+            o.langs = a[i].clone()
+        } else if w.starts_with("--") {
+            // An option this program does not know is not a folder name: the usage is the answer.
+            fail Usage { why: usage() }
+        } else { rest.push(w) }
+        i += 1
+    }
+    (o, rest)
+}
+
+/// The arguments of a stage, with the options it reads.
+priv fn stage_args(o: Opts, move a: Vec<str>) -> Vec<str> {
+    if o.no_calls { a.push("--no-calls") }
+    if o.times { a.push("--times") }
+    if o.files != "" {
+        a.push("--files")
+        a.push(o.files.clone())
+    }
+    a
+}
+
+/// The CPU time and peak resident size used so far.
+priv fn usage_now() -> (u64, u64) needs { grafel.syntax.TsFlat, grafel.db.DbFlat } {
+    let u: [u64; 2] = [0, 0]
+    grafel.syntax.TsFlat.usage(mut u)
+    (u[0], u[1])
+}
+
+/// Two places after the point.
+priv fn hundredths(v: u64) -> str {
+    let h = v % 100
+    let tens = h / 10
+    let ones = h % 10
+    "${v / 100}.$tens$ones"
+}
+
+/// Runs a stage: as a process of its own, or here with --one-process.
+priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
+        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError,
+        grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy, StageFailed } {
+    let args = stage_args(o, move a)
+    let name = args[0].clone()
+    let t0 = std.perf.now_ns()
+    let before = if o.times { log_size(o.log.clone()) } else { 0 }
+    if o.one_process { run_stage(args)? } else { stage(o.log.clone(), move args)? }
+    if o.times { forward_times(o.log.clone(), before)? }
+    ptime("step $name", t0)
+    let wall = std.perf.now_ns() - t0
+    t.steps += wall
+    if o.times { std.sys.Stdio.write_out("time step $name with its process: ${seconds(wall)} s\n")? }
+}
+
+/// Nanoseconds as seconds with two places after the point.
+priv fn seconds(ns: u64) -> str { hundredths(ns / 10000000) }
+
+/// Where the parent's time goes: one line on stderr for each measured part, with GRAFEL_PARENT_TIMES set. A
+/// measurement only: no normal run sets it, and nothing else depends on it.
+pub fn ptime(label: str, t0: u64) needs { std.sys.Env, std.sys.Stdio } {
+    if (std.sys.Env.var("GRAFEL_PARENT_TIMES") ?? "") == "" { return }
+    let us = (std.perf.now_ns() - t0) / 1000
+    let _ = std.sys.Stdio.eprintln("parent $label: $us us")
+}
+
+/// The commands, for the usage message: the questions from grafel.questions, and the commands that are not questions.
+pub fn usage() -> str {
+    let lines: Vec<str> = []
+    for q in grafel.questions.all() {
+        let line = std.bytes.Bytes.new()
+        line.push_str("grafel ${q.name} <dir>")
+        for a in q.args {
+            if a.required {
+                line.push_str(" <${a.name}>")
+            } else if a.number {
+                line.push_str(" [--${a.name} <n>]")
+            } else {
+                line.push_str(" [--${a.name} <value>]")
+            }
+        }
+        lines.push(line.into_str_lossy())
+    }
+    lines.push("grafel check [--json]")
+    lines.push("grafel index [<folder>] [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait] [--yes]")
+    lines.push("grafel index <root> <dir> [same options]")
+    lines.push("grafel list")
+    lines.push("grafel forget [<folder>]")
+    lines.push("grafel clean")
+    lines.push("grafel document <file>")
+    lines.push("grafel serve [<dir>]")
+    lines.push("grafel grammars list|update [lang]")
+    lines.push("grafel group-add <group> <name> <index folder>")
+    lines.push("grafel group-refresh <group>")
+    lines.push("grafel group-remove <group> <name>")
+    lines.push("grafel group-show <group>")
+    lines.push("grafel group-missing <group> [name]")
+    lines.push("grafel group-callers <group> <member> <name>")
+    lines.push("grafel group-from <group> <member> <name>")
+    "usage: ${std.text.join(lines, "\n       ")}"
+}
+
+/// The language with this name, or a usage error.
+priv fn lang_of(s: str) -> grafel.syntax.Lang fails { Usage } {
+    match s {
+        "java" => .Java,
+        "typescript" => .TypeScript,
+        "python" => .Python,
+        "go" => .Go,
+        "csharp" => .CSharp,
+        _ => fail Usage { why: "unknown language: $s" },
+    }
+}
+
+/// Where packs are installed. Unset and empty mean the program's own grammars/built.
+priv fn grammar_root() -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let given = std.sys.Env.var("GRAFEL_GRAMMARS") ?? ""
+    if !given.is_empty() { return given }
+    let root = tool_root()?
+    if root == "" { "grammars/built" } else { std.path.join(root, "grammars/built") }
+}
+
+/// Where packs come from. Unset and empty are the same: there is no source.
+priv fn pack_source() -> Option<str> needs { std.sys.Env } {
+    let s = std.sys.Env.var("GRAFEL_PACK_SOURCE") ?? ""
+    if s.is_empty() { .None } else { .Some(s.clone()) }
+}
+
+/// Every language grafel reads, in the order of the rules.
+priv fn languages() -> Vec<grafel.syntax.Lang> { [.Java, .TypeScript, .Python, .Go, .CSharp] }
+
+/// The folder of the pack of a language.
+priv fn pack_of(l: grafel.syntax.Lang) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad } {
+    grafel.syntax.find_pack(grammar_root()?, l)?
+}
+
+/// What the resolver of this program does. Raise it when its links change for the same facts.
+priv const RESOLVE_FORMAT: u64 = 1
+
+/// What one language's run is made of.
+priv fn plan(lang: str, root: str, dir: str, no_calls: bool) -> grafel.facts.Plan needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { Usage, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad } {
+    let l = lang_of(lang)?
+    grafel.facts.Plan { root: root.clone(), dir: dir.clone(), pack: pack_of(l)?, lang: l, rules: "rules/$lang", resolve: RESOLVE_FORMAT, no_calls }
+}
+
+/// One language into one folder. A folder whose run record (docs/formats.md) matches these inputs is left as it is;
+/// otherwise every stage runs. The folder's lock is held for the whole run.
+/// The wall clock in ns, for the record of the stamps (the time check of `grafel.facts`).
+priv fn nonneg_ns() -> u64 needs { std.sys.Clock } { let t = std.time.wall_ns(); if t < 0 { 0 } else { t.to_u64() } }
+
+/// One language of several, as `index_all` holds it: its plan, its sources and what `look` saw of them.
+struct Part { lang: str, plan: grafel.facts.Plan, sources: Vec<str>, seen: grafel.facts.Seen, lock: str }
+
+/// One language of several: facts, entities and links into its own folder, and no graph. Each stage takes the
+/// folder's stage lock. `at` is when the stamps were taken. Returns whether a stage ran.
+priv fn index_part(root: str, part: Part, at: u64, o: Opts, list: RunList, mut t: Spent)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { Usage, Unanswered, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
+        grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName,
+        grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.facts.Busy, StageFailed } {
+    let lang = part.lang.clone()
+    let dir = part.plan.dir.clone()
+    let t_look = std.perf.now_ns()
+    let ok = grafel.facts.holds(part.plan, part.sources, part.seen, list.gv, false)
+    t.looked += std.perf.now_ns() - t_look
+    if ok {
+        log_append(o.log.clone(), std.bytes.of_str("up to date: nothing changed\n"))?
+        return
+    }
+    let t_rec = std.perf.now_ns()
+    let before = grafel.facts.before_of(part.plan, part.sources, at, part.seen, list.gv, list.asked)?
+    put_list(o, list)?
+    t.records += std.perf.now_ns() - t_rec
+    step(o, ["stage-facts", lang.clone(), root.clone(), dir.clone()], mut t)?
+    step(o, ["stage-lean-resolve", lang.clone(), dir.clone()], mut t)?
+    let t_end = std.perf.now_ns()
+    let _ = grafel.facts.record_part(part.plan, part.sources, before)?
+    t.records += std.perf.now_ns() - t_end
+}
+
+/// Removes a graph from the folder of one language (an earlier version left one there): nothing keeps it current.
+priv fn drop_graph(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = grafel.build.graph_files()
+    names.push(grafel.build.suffix_name())
+    names.push(grafel.build.stamp_name())
+    for f in names {
+        let path = std.path.join(dir, f)
+        if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+    }
+}
+
+/// Finds the languages of a repository, fetches the packs it lacks, then indexes each language into `dir/<lang>`,
+/// one at a time, and builds one graph of them all in `dir`.
+priv fn index_all(root: str, dir: str, o: Opts) -> bool
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { Usage, Unanswered, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
+        grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName,
+        grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource,
+        grafel.packs.Unfit, grafel.facts.Busy, StageFailed, grafel.files.BadEndings } {
+    // `grafel index java <root>` with the folder forgotten must not be read as a repository named "java".
+    if root == "java" || root == "typescript" || root == "python" || root == "csharp" {
+        fail Usage { why: "grafel index $root needs <root> and <dir>; for a folder named $root, write ./$root\n${usage()}" }
+    }
+    let t_all = std.perf.now_ns()
+    let t = Spent {}
+    let machine = grafel.places.machine_lock(!o.no_wait)?
+    defer std.sys.Fs.close_quiet(move machine)
+    let lock = grafel.facts.lock(dir, !o.no_wait)?
+    defer std.sys.Fs.close_quiet(move lock)
+    no_stage(dir)?
+    grafel.facts.write_new(log_file(dir), b"")?
+    clone_from(o.from, dir)?
+    let t_sweep = std.perf.now_ns()
+    grafel.facts.sweep(dir)?
+    ptime("sweep of the folder", t_sweep)
+    // The list of the files, once a run; the languages are those that are in it now.
+    let t_list = std.perf.now_ns()
+    let names = grafel.files.list(root, dir)?
+    let found: Vec<grafel.syntax.Lang> = []
+    let wanted = o.langs.split(",")
+    for l in languages() {
+        if o.langs != "" && !wanted.any({ w => w == grafel.syntax.lang_name(l) }) { continue }
+        if grafel.facts.of_lang(names.view_of(), l).len() > 0 { found.push(l) }
+    }
+    t.list = std.perf.now_ns() - t_list
+    ptime("the list of the files", t_list)
+    let endings = std.path.join(tool_root()?, "rules/endings.json")
+    let not_read = grafel.files.unsupported(endings, names.view_of())?
+    if found.len() == 0 {
+        log_text(dir.clone(), "grafel: no Java, TypeScript, Python, Go or C# files in $root: the index is empty\n")?
+    }
+    // Every pack first, so a missing one stops the run before any indexing.
+    let t_packs = std.perf.now_ns()
+    for l in found {
+        let ready = grafel.packs.ensure(grammar_root()?, pack_source(), l)?
+        if ready.fetched is .Some(version) {
+            log_text(dir.clone(), "fetched ${grafel.syntax.lang_name(l)} $version\n")?
+        }
+    }
+    ptime("grammar packs", t_packs)
+    // What the records and the stamps say, for all languages before git is asked anything: it is asked when another
+    // folder's record is read, when 50 or more sources of all languages have another stamp, or in a folder without any
+    // record.
+    let t_look = std.perf.now_ns()
+    let at = nonneg_ns()
+    let parts: Vec<Part> = []
+    let moved: u64 = 0
+    let elsewhere = false
+    let any = false
+    for l in found {
+        let lang = grafel.syntax.lang_name(l)
+        let p = plan(lang, root, "$dir/$lang", o.no_calls)?
+        p.lean = true
+        let sources = grafel.facts.of_lang(names.view_of(), l)
+        std.sys.Fs.make_dir_all("$dir/$lang")?
+        let seen = grafel.facts.look(p, sources)
+        moved += seen.moved
+        if seen.has { any = true }
+        if seen.place == 1 { elsewhere = true }
+        parts.push(Part { lang: lang.clone(), plan: move p, sources, seen: move seen, lock: "$dir/$lang" })
+    }
+    t.looked += std.perf.now_ns() - t_look
+    let asked = elsewhere || !any || moved >= grafel.facts.MOVED_FROM
+    let t_ids = std.perf.now_ns()
+    let gv = if asked { grafel.facts.git_view_for(root, found.clone(), nonneg_ns()) } else { grafel.facts.no_git() }
+    t.ids = std.perf.now_ns() - t_ids
+    if asked && !gv.ok { log_text(dir.clone(), "worktree: git's answers are not used (a call failed, or git is older than 2.38): every source is opened\n")? }
+    if elsewhere && gv.ok { report_worktree(root, o.from, dir.clone(), parts, gv)? }
+    let list = RunList { names, gv, asked, at }
+    let with = o.clone()
+    with.files = "$dir/${grafel.files.run_name()}"
+    with.log = log_file(dir)
+    let files = with.files.clone()
+    defer { let _ = try std.sys.Fs.remove(files) }
+    let langs: Vec<str> = []
+    for part in parts {
+        let lang = part.lang.clone()
+        log_text(dir.clone(), "$lang: ")?
+        let t_part = std.perf.now_ns()
+        let held = grafel.facts.lock(part.lock, !o.no_wait)?
+        defer std.sys.Fs.close_quiet(move held)
+        no_stage(part.lock)?
+        grafel.facts.sweep(part.lock)?
+        drop_graph(part.lock)?
+        index_part(root, part, at, with, list, mut t)?
+        ptime("index_part $lang (its steps are above)", t_part)
+        langs.push(lang.clone())
+    }
+    let t_graph = std.perf.now_ns()
+    let steps_before = t.steps
+    let t_join = std.perf.now_ns()
+    lean_join(root, dir, langs, with, list, mut t)?
+    ptime("lean_join (its steps are above)", t_join)
+    t.graph = std.perf.now_ns() - t_graph - (t.steps - steps_before)
+    // Said when an index was made: a run in which no step started made none.
+    if t.steps > 0 && not_read != "" { log_text(dir.clone(), "not supported: $not_read\n")? }
+    if o.times {
+        let whole = std.perf.now_ns() - t_all
+        let main_ns = if whole > t.steps { whole - t.steps } else { 0 }
+        let named = t.list + t.looked + t.ids + t.records + t.graph
+        let other = if main_ns > named { main_ns - named } else { 0 }
+        std.sys.Stdio.write_out("time main list of files: ${seconds(t.list)} s\n")?
+        std.sys.Stdio.write_out("time main stamps and records: ${seconds(t.looked + t.records)} s\n")?
+        std.sys.Stdio.write_out("time main git ids: ${seconds(t.ids)} s\n")?
+        std.sys.Stdio.write_out("time main graph checks and records: ${seconds(t.graph)} s\n")?
+        std.sys.Stdio.write_out("time main other (locks, packs): ${seconds(other)} s\n")?
+        std.sys.Stdio.write_out("time all: ${seconds(whole)} s, main ${seconds(main_ns)} s, steps ${seconds(t.steps)} s\n")?
+    }
+    t.steps > 0
+}
+
+/// The one line of a run that took files over from another folder: the sources of the languages
+/// whose record was made elsewhere that git vouches for (taken) or not (opened).
+priv fn report_worktree(root: str, from: str, dir: str, parts: Vec<Part>, gv: grafel.facts.GitView) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let n: u64 = 0
+    let m: u64 = 0
+    let k: u64 = 0
+    let f: u64 = 0
+    let z: u64 = 0
+    for part in parts {
+        let (a, b, c, d, e) = grafel.facts.worktree_counts(gv, root, part.sources.clone())?
+        n += a
+        m += b
+        k += c
+        f += d
+        z += e
+    }
+    if n == 0 { return }
+    let other = if from == "" { "another folder" } else { from.clone() }
+    log_text(dir, "worktree: $n files taken from $other, $m opened ($k changed, $f with a filter, $z of another size)\n")?
+}
+
+/// `--from <other>`: when `dir` has no run record and `other` has one, the files of `other` are copied into `dir`
+/// (copy_file: a clone on the file system that has them, else a copy), under the lock of `other` so that they are one state.
+/// Run records are not copied, and neither are the outputs that name a folder or a root by its path (their names are the
+/// paths of `other`): a stage that finds no record makes its output again, and the per-file frames of the facts stage are
+/// still reused where the content is the same. Nothing is copied when `dir` has a record, or `other` has none.
+priv fn clone_from(other: str, dir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.facts.Busy } {
+    if other == "" || other == dir || std.sys.Fs.exists("$dir/run.record")? || !std.sys.Fs.exists("$other/run.record")? { return }
+    let src_lock = grafel.facts.lock(other, true)?
+    defer std.sys.Fs.close_quiet(move src_lock)
+    let n = copy_tree(other, dir, 0)?
+    // The run record of each language folder says where it was; it is taken over for this folder.
+    for e in std.sys.Fs.list(dir)? {
+        if std.sys.Fs.stat("$dir/${e.name}")?.kind is .Dir { let _ = grafel.facts.take_over("$other/${e.name}", "$dir/${e.name}") }
+    }
+    log_text(dir, "from $other: $n files copied\n")?
+}
+
+/// Copies every file of the folder `from` into `to`, the folders under it too, except what `clone_from` leaves out.
+priv fn copy_tree(from: str, to: str, depth: u64) -> u64 needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError } {
+    std.sys.Fs.make_dir_all(to)?
+    let n: u64 = 0
+    for e in std.sys.Fs.list(from)? {
+        let a = "$from/${e.name}"
+        let b = "$to/${e.name}"
+        if std.sys.Fs.stat(a)?.kind is .Dir {
+            n += copy_tree(a, b, depth + 1)?
+        } else if left_out_of_copy(e.name, depth) {
+            continue
+        } else {
+            if std.sys.Fs.exists(b)? { std.sys.Fs.remove(b)? }
+            let _ = grafel.db.copy_file(a, b, false)?
+            n += 1
+        }
+    }
+    n
+}
+
+/// The files `clone_from` leaves out: locks and temporary files, the run records (identity-bound), and the outputs that
+/// name paths (a folder or a root by its absolute path, the sources CDK read, what was said about them).
+priv fn left_out_of_copy(name: str, depth: u64) -> bool {
+    // The run record of a language folder is taken over (take_over); the other records are made again.
+    if name == "run.record" && depth > 0 { return false }
+    // The files the gates passed over: entries of another folder are believed only through git's word (facts.blood).
+    if name.starts_with("gates.") && name.ends_with(".record") { return false }
+    if name == grafel.files.run_name() { return true }
+    if name.ends_with(".record") || name.ends_with(".lock") || name.ends_with(".tmp") || name.ends_with(".part") { return true }
+    let names: Vec<str> = ["inputs", "extra.inputs", "src.path", "open.txt", "said.txt", "join.said", "resolve.said", "stage.said"]
+    names.contains(name) || name.ends_with(".said")
+}
+
+/// `stage-facts <lang> <root> <dir>`: extracts the facts of one language and writes its log lines.
+priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { Usage, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
+        grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName } {
+    let l = lang_of(lang)?
+    // The record of the folder is trusted only for the plan it was made from (`who`): the same as the run's record.
+    let p = plan(lang, root, dir, no_calls)?
+    p.lean = lean
+    let who = grafel.facts.identity_of(p)?
+    // When the run began, by the list it wrote; 0 by hand.
+    let now: u64 = 0
+    let names: Vec<str> = []
+    let gv = grafel.facts.no_git()
+    if files != "" {
+        let (n, g, _, began) = grafel.files.get(files)?
+        names = n
+        gv = g
+        now = began
+    } else {
+        // Started by hand: the list is asked of git, and git's ids when they pay.
+        names = grafel.files.all(root)?
+    }
+    let sources = grafel.facts.of_lang(names.view_of(), l)
+    if files == "" {
+        let seen = grafel.facts.look(p, sources)
+        // Without a clock nothing changed since git was asked is assumed: the stamps are taken before.
+        if grafel.facts.pays(seen) { gv = grafel.facts.git_view(root, l) }
+    }
+    let s = grafel.facts.write(root, dir, grammar_root()?, l, grafel.facts.Options { no_calls, who, now }, sources, gv)?
+    // The trees of the files CDK needs that have no facts, when there is CDK (docs/formats.md, the calls tree).
+    if l == .TypeScript { grafel.cdk.discover(root, dir, pack_of(l)?, files)? }
+    // The Go resolver reads go.mod files, which are not source and so not in the facts.
+    if l == .Go || l == .TypeScript { grafel.facts.write_publish("$dir/src.path", std.bytes.of_str(root))? }
+    let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
+    let b = std.bytes.Bytes.new()
+    b.push_str("files ${s.files}, with errors ${s.with_errors}, reused ${s.reused}\n")
+    for p in s.problems { b.push_str("grafel: left out ${p.path}: ${p.why}\n") }
+    log_append(log_file(logdir), b.view_of())?
+}
+
+/// `grafel index`: details of the last run, or an index run and its summary.
+pub fn index_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
+        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
+        grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
+        grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
+        grafel.files.BadEndings, NotReady } {
+            let (o, v) = options(a)?
+            let failure_name = if v.len() == 3 { v[2].clone() } else if v.len() == 2 { v[1].clone() } else { grafel.places.cwd()? }
+            try {
+                if o.details {
+                    details_cmd(v)?
+                } else if v.len() == 3 {
+                    let real_root = grafel.places.real(v[1])?
+                    let real_dir = grafel.places.real(v[2])?
+                    let t0 = std.perf.now_ns()
+                    let changed = index_all(real_root.clone(), real_dir.clone(), o)?
+                    let line = summary_line(real_root.clone(), real_dir.clone(), std.perf.now_ns() - t0, changed)?
+                    std.sys.Stdio.write_out("$line\n")?
+                    let hint = details_hint(real_dir)?
+                    if hint != "" { std.sys.Stdio.write_out("$hint\n")? }
+                } else if v.len() == 1 || v.len() == 2 {
+                    let t0 = std.perf.now_ns()
+                    let folder = if v.len() == 2 { v[1].clone() } else { grafel.places.cwd()? }
+                    let root = grafel.places.root_of(folder)?
+                    if !o.yes {
+                        let why = grafel.places.too_wide(root)?
+                        if why != "" { fail Unanswered { text: why } }
+                    }
+                    let dir = grafel.places.index_dir(root.clone())?
+                    let changed = index_all(root.clone(), dir.clone(), o)?
+                    grafel.places.mark(dir.clone(), root.clone())?
+                    let line = summary_line(root.clone(), dir.clone(), std.perf.now_ns() - t0, changed)?
+                    std.sys.Stdio.write_out("$line\n")?
+                    let hint = details_hint(dir)?
+                    if hint != "" { std.sys.Stdio.write_out("$hint\n")? }
+                } else {
+                    fail Usage { why: usage() }
+                }
+            } catch {
+                // The writes of a run do not name their file (std's write_all keeps no path): the folder is named instead,
+                // so that the message says where it failed and why.
+                std.sys.IoError { path, kind } => {
+                    if path == "" { fail std.sys.IoError { path: failure_name.clone(), kind } }
+                    fail std.sys.IoError { path, kind }
+                },
+                _ => ?,
+            }
+}

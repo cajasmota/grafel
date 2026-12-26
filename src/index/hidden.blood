@@ -1,0 +1,158 @@
+/// Commands that only tests and measuring use: stage-*, values-*, document.
+namespace grafel
+
+/// One stage, `a[0]` = `stage-...`: what `grafel index` runs as a process of its own, or in its own with --one-process.
+/// With --times it ends with one line: seconds and CPU of the stage, and the peak resident size of its process.
+priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
+        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError,
+        grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy } {
+    let (o, v) = options(a)?
+    let t0 = std.perf.now_ns()
+    let (cpu0, _) = usage_now()
+    let what = v[0].clone()
+    let label = what[6..what.len()].clone()
+    // False when a unit found its inputs unchanged and did not run.
+    let ran = true
+    if what == "stage-facts" {
+        if v.len() != 4 { fail Usage { why: usage() } }
+        let dir = v[3].clone()
+        let held = stage_lock(dir)?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "$label ${v[1]}"
+        facts(v[1], v[2], dir, o.no_calls, true, o.files)?
+    } else if what == "stage-lean-resolve" {
+        if v.len() != 3 { fail Usage { why: usage() } }
+        let held = stage_lock(v[2])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "resolve ${v[1]}"
+        if v[1] == "csharp" {
+            let _ = grafel.resolve.csharp.run(v[2])?
+            ran = true
+        } else {
+            ran = lean_resolve_lang(v[1], v[2], o.files)?
+        }
+    } else if what == "stage-lean-cdk" {
+        if v.len() < 4 { fail Usage { why: usage() } }
+        let held = stage_lock(v[2])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "cdk"
+        let cdk = if v[3] == "-" { "" } else { v[3].clone() }
+        ran = cdk_unit(v[1], v[2], cdk, v[4..], o.files)?
+    } else if what == "stage-lean-calls" {
+        if v.len() != 4 { fail Usage { why: usage() } }
+        let held = stage_lock(v[2])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "calls ${v[3]}"
+        ran = calls_unit(v[1], v[2], v[3])?
+    } else if what == "stage-lean-docs" {
+        if v.len() != 3 { fail Usage { why: usage() } }
+        let held = stage_lock(v[2])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "docs"
+        ran = grafel.documents.docs_unit(v[1], v[2], o.files)?
+    } else if what == "stage-lean-join" {
+        if v.len() < 2 { fail Usage { why: usage() } }
+        let held = stage_lock(v[1])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "join"
+        ran = join_unit(v[1], v[2..], o.no_calls)?
+    } else if what == "stage-db-base" {
+        if v.len() < 2 { fail Usage { why: usage() } }
+        let held = stage_lock(v[1])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "graph.db base"
+        grafel.dbgraph.write_base(v[1], v[2..])?
+    } else if what == "stage-db-cross" {
+        if v.len() != 2 { fail Usage { why: usage() } }
+        let held = stage_lock(v[1])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "graph.db cross"
+        grafel.dbgraph.write_cross(v[1])?
+        grafel.documents.docs_fix_files(v[1])?
+    } else if what == "stage-db-edit" {
+        if v.len() < 3 { fail Usage { why: usage() } }
+        let held = stage_lock(if v[1] == "--plan" { v[2] } else { v[1] })?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "graph.db edit"
+        if v[1] == "--plan" {
+            if v.len() < 3 { fail Usage { why: usage() } }
+            grafel.dbgraph.edit_check(v[2], v[3..])?
+        } else {
+            grafel.dbgraph.write_edit(v[1], v[2..])?
+        }
+    } else if what == "stage-db-search" {
+        // The fourth argument, when there is one, is a blind file of entity numbers (for measuring: docs/formats.md).
+        if v.len() != 3 && v.len() != 4 { fail Usage { why: usage() } }
+        let held = stage_lock(v[2])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "graph.db search"
+        let blind = if v.len() == 4 { v[3].clone() } else { "" }
+        grafel.search.stage_db_search(v[1], v[2], vector_pack(), blind)?
+    } else if what == "stage-db-finish" {
+        if v.len() != 2 { fail Usage { why: usage() } }
+        let held = stage_lock(v[1])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "graph.db finish"
+        grafel.search.finish_db(v[1])?
+    } else {
+        fail Usage { why: "unknown command $what\n${usage()}" }
+    }
+    if o.times {
+        if !ran {
+            // What the decision cost: the stage's time up to here, which is its check and its process.
+            let secs = hundredths((std.perf.now_ns() - t0) / 10000000)
+            std.sys.Stdio.write_out("time $label: kept, nothing it read has changed ($secs s)\n")?
+        } else {
+            let (cpu, peak) = usage_now()
+            let secs = hundredths((std.perf.now_ns() - t0) / 10000000)
+            let used = hundredths((cpu - cpu0) / 10000000)
+            let mb = peak / 1048576
+            std.sys.Stdio.write_out("time $label: $secs s, cpu $used s, peak rss $mb MB\n")?
+        }
+    }
+}
+
+/// `grafel document <file>`: reads a JSON, YAML or XML file into one tree and prints it, one node a line.
+priv fn document_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Usage, Unanswered, std.sys.IoError } {
+    if a.len() != 2 { fail Usage { why: usage() } }
+    let name = a[1].clone()
+    let bytes = std.sys.Fs.read(name.clone())?
+    let t = try { grafel.documents.read(name.clone(), bytes)? } catch {
+        grafel.documents.Bad { line, reason } => fail Unanswered { text: "$name:$line: $reason" },
+    }
+    std.sys.Stdio.write_out(std.bytes.of_str("${grafel.documents.render(t)}\n"))?
+}
+
+/// The word-vector pack, from GRAFEL_VECTORS. Unset and empty are the same: there is none.
+priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
+    let p = std.sys.Env.var("GRAFEL_VECTORS") ?? ""
+    if p.is_empty() { .None } else { .Some(p.clone()) }
+}
+
+/// `grafel values-files <dir>`: files, imports, importers, functions and callers, for the values port.
+priv fn values_files_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    if a.len() != 2 { fail Usage { why: usage() } }
+    std.sys.Stdio.write_out(grafel.values.files_dump(a[1])?)?
+}
+
+/// `grafel values <dir> [--lost]`: what each function sends or asks for, through any wrapper.
+priv fn values_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    if a.len() < 2 || a.len() > 3 { fail Usage { why: usage() } }
+    if a.len() == 3 && a[2] != "--lost" { fail Usage { why: usage() } }
+    std.sys.Stdio.write_out(grafel.values.values_run(a[1], a.len() == 3)?)?
+}
+
+/// `grafel values-model <dir>`: a file's tree as functions, classes and names.
+priv fn values_model_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    if a.len() != 2 { fail Usage { why: usage() } }
+    grafel.values.print_models(a[1])?
+}
+
+/// `grafel values-eval <dir> [lang...]`: the value of every argument of every call.
+priv fn values_eval_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt } {
+    if a.len() < 2 { fail Usage { why: usage() } }
+    let langs: Vec<str> = []
+    for i in 2..a.len() { langs.push(a[i].clone()) }
+    grafel.values.print_eval(a[1], langs.view_of())?
+}

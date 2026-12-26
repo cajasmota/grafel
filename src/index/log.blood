@@ -1,0 +1,234 @@
+/// The log of an index run: what it says, `--details`, and the summary line.
+namespace grafel
+
+/// The log of the details of an index run, in its folder.
+pub fn log_file(dir: str) -> str { std.path.join(dir, "index.log") }
+
+/// Appends bytes to the log file of a run.
+pub fn log_append(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
+}
+
+/// Appends text to the log file of a run in `dir`.
+pub fn log_text(dir: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    log_append(log_file(dir), std.bytes.of_str(text))?
+}
+
+priv fn query_count(db: grafel.db.Db, sql: str) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
+}
+
+/// The first number at the start of `s`.
+priv fn leading_count(s: str) -> u64 {
+    let n: u64 = 0
+    let started = false
+    for b in std.bytes.of_str(s) {
+        if b >= '0' && b <= '9' {
+            n = n * 10 + (b - '0').to_u64()
+            started = true
+        } else if started {
+            return n
+        }
+    }
+    n
+}
+
+/// What follows the first `mark` in `s`.
+priv fn text_after(s: str, mark: str) -> str {
+    let ps = s.split(mark)
+    if ps.len() < 2 { return "" }
+    let out = ps[1].clone()
+    for i in 2..ps.len() { out = "$out$mark${ps[i]}" }
+    out
+}
+
+/// Whether a left-out reason is a parse or read failure, not a rule that leaves generated or packed code out.
+priv fn failed_left(why: str) -> bool {
+    why.starts_with("parse failed") || why.starts_with("parse took over") || why.starts_with("larger than") || why.starts_with("cannot be read")
+}
+
+/// The source files that have syntax errors, by path.
+priv fn syntax_error_paths(dir: str) -> Vec<str> needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError } {
+    let out: Vec<str> = []
+    if !std.sys.Fs.exists("$dir/graph.db")? { return out }
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let s = db.prepare("select distinct fi.path from fact f join file fi on fi.node = f.subject where f.key = 'syntax' and f.value = 'errors' order by fi.path")?
+    defer s.finalize()?
+    while s.step()? { out.push(s.column_text(0)?.clone()) }
+    out
+}
+
+/// The hint on the second line of `grafel index`, when the log has something to decide about.
+priv fn details_hint(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = log_file(dir)
+    if !std.sys.Fs.exists(path.clone())? { return "" }
+    let raw = std.sys.Fs.read(path)?
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    let syntax: u64 = 0
+    let left_gen: u64 = 0
+    let left_fail: u64 = 0
+    let unsupported: Vec<str> = []
+    let limits: u64 = 0
+    let opens: u64 = 0
+    for line in text.split("\n") {
+        if line.starts_with("grafel: left out ") {
+            let rest = line[17..line.len()].clone()
+            let parts = rest.split(": ")
+            if parts.len() >= 2 {
+                let why = std.text.join(parts[1..parts.len()].to_vec(), ": ")
+                if failed_left(why) { left_fail += 1 } else { left_gen += 1 }
+            }
+        } else if line.starts_with("not supported: ") {
+            unsupported.push(line[15..line.len()].clone())
+        } else if line.contains("with errors ") {
+            syntax += leading_count(text_after(line.clone(), "with errors "))
+        } else if line.contains("limit:") {
+            limits += 1
+        } else if line.contains("calls: open:") {
+            opens += 1
+        }
+    }
+    let parts: Vec<str> = []
+    if syntax > 0 {
+        parts.push(if syntax == 1 { "1 file with syntax errors" } else { "$syntax files with syntax errors" })
+    }
+    if left_gen > 0 {
+        parts.push(if left_gen == 1 { "1 file left out as generated or packed" } else { "$left_gen files left out as generated or packed" })
+    }
+    if left_fail > 0 {
+        parts.push(if left_fail == 1 { "1 file left out with errors" } else { "$left_fail files left out with errors" })
+    }
+    if unsupported.len() > 0 { parts.push("${std.text.join(unsupported, ", ")} files not supported") }
+    if limits > 0 { parts.push(if limits == 1 { "1 limit" } else { "$limits limits" }) }
+    if opens > 0 { parts.push(if opens == 1 { "1 open call" } else { "$opens open calls" }) }
+    if parts.len() == 0 { return "" }
+    "${std.text.join(parts, ", ")}: grafel index --details"
+}
+
+/// The grouped details of the last run, from its log.
+pub fn details_report(dir: str) -> str needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError } {
+    let path = log_file(dir)
+    if !std.sys.Fs.exists(path.clone())? { return "" }
+    let raw = std.sys.Fs.read(path)?
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    let reasons: Map<str, Vec<str>> = []
+    let unsupported: Vec<str> = []
+    let err_lines: Vec<str> = []
+    let limits: Vec<str> = []
+    let opens: Vec<str> = []
+    let syntax: u64 = 0
+    for line in text.split("\n") {
+        if line.starts_with("grafel: left out ") {
+            let rest = line[17..line.len()].clone()
+            let parts = rest.split(": ")
+            if parts.len() >= 2 {
+                let why = std.text.join(parts[1..parts.len()].to_vec(), ": ")
+                reasons.push_entry(why, parts[0].clone())
+            }
+        } else if line.starts_with("not supported: ") {
+            unsupported.push(line[15..line.len()].clone())
+        } else if line.starts_with("grafel: cannot read the folder ") {
+            err_lines.push(line.clone())
+        } else if line.contains("with errors ") {
+            syntax += leading_count(text_after(line.clone(), "with errors "))
+        } else if line.contains("limit:") {
+            limits.push(line.clone())
+        } else if line.contains("calls: open:") {
+            opens.push(line.clone())
+        }
+    }
+    let out: Vec<str> = []
+    if reasons.len() > 0 || unsupported.len() > 0 {
+        let keys: Vec<str> = []
+        let total: u64 = 0
+        for k in reasons.keys_view() {
+            keys.push(k.clone())
+            let n = match reasons.get_cloned(k) { .Some(v) => v.len(), .None => 0 }
+            total += n
+        }
+        keys.sort_by { a, b => a.cmp(b) }
+        if total == 1 { out.push("left out: 1 file") } else { out.push("left out: $total files") }
+        for k in keys {
+            let paths = match reasons.get_cloned(k) {
+                .Some(v) => v,
+                .None => { let none: Vec<str> = []; none },
+            }
+            paths.sort_by { a, b => a.cmp(b) }
+            out.push("  $k (${paths.len()})")
+            let upto = if paths.len() > 10 { 10 } else { paths.len() }
+            for i in 0..upto { out.push("    ${paths[i]}") }
+        }
+        for u in unsupported { out.push("  not supported: $u") }
+    }
+    if syntax > 0 || err_lines.len() > 0 {
+        out.push("errors:")
+        if syntax > 0 {
+            out.push(if syntax == 1 { "  1 file with syntax errors" } else { "  $syntax files with syntax errors" })
+            for p in syntax_error_paths(dir)? { out.push("    $p") }
+        }
+        err_lines.sort_by { a, b => a.cmp(b) }
+        for e in err_lines { out.push("  $e") }
+    }
+    if limits.len() > 0 {
+        limits.sort_by { a, b => a.cmp(b) }
+        out.push("limits:")
+        for l in limits { out.push("  $l") }
+    }
+    if opens.len() > 0 {
+        opens.sort_by { a, b => a.cmp(b) }
+        out.push("open:")
+        for l in opens { out.push("  $l") }
+    }
+    if out.len() == 0 { return "" }
+    "${std.text.join(out, "\n")}\n"
+}
+
+/// `grafel index --details`: the grouped details of the last run, from its log.
+pub fn details_cmd(v: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Unanswered, std.sys.IoError, grafel.db.DbError } {
+    let root = if v.len() == 3 {
+        grafel.places.real(v[1])?
+    } else {
+        let folder = if v.len() == 2 { v[1].clone() } else { grafel.places.cwd()? }
+        grafel.places.root_of(folder)?
+    }
+    let dir = if v.len() == 3 {
+        grafel.places.real(v[2])?
+    } else {
+        grafel.places.index_dir(root.clone())?
+    }
+    if !std.sys.Fs.exists(log_file(dir.clone()))? {
+        fail Unanswered { text: "no details for $root yet: run grafel index" }
+    }
+    let report = details_report(dir)?
+    if report != "" { std.sys.Stdio.write_out(report)? }
+}
+
+/// The one line after `grafel index <folder>`: name, files, functions, calls, languages and seconds.
+priv fn summary_line(root: str, dir: str, spent_ns: u64, changed: bool) -> str needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let files = query_count(db, "select count(*) from file")?
+    let funcs = query_count(db, "select count(*) from node where kind = 4")?
+    let calls = query_count(db, "select count(*) from link where kind = 1")?
+    let langs: Vec<str> = []
+    let s = db.prepare("select distinct lang from file order by lang")?
+    defer s.finalize()?
+    while s.step()? {
+        let l = s.column_text(0)?.clone()
+        if l != "" { langs.push(l) }
+    }
+    let name = try { std.path.file_name(root)? } catch { std.NotFound { .. } => root.clone() }
+    let fword = if files == 1 { "file" } else { "files" }
+    let uword = if funcs == 1 { "function" } else { "functions" }
+    let cword = if calls == 1 { "call" } else { "calls" }
+    let secs = spent_ns / 1000000000
+    let tenth = (spent_ns / 100000000) % 10
+    let joined = std.text.join(langs, ", ")
+    let tail = if changed { "$secs.$tenth s" } else { "nothing changed" }
+    "$name: $files $fword, $funcs $uword, $calls $cword; $joined; $tail"
+}
