@@ -208,6 +208,7 @@ def numbers(text):
         if d.get("type") == "assistant" and (u := d["message"].get("usage")):
             steps = [x for x in steps if x[3:] != (d["message"]["id"],)] + [(u["input_tokens"] + u.get("cache_creation_input_tokens", 0), u.get("cache_read_input_tokens", 0), u["output_tokens"], d["message"]["id"])]
         if d.get("type") == "result": say = d.get("result") or say
+        if d.get("type") == "result" and steps and "usage" in d: steps[-1] = (*steps[-1][:2], d["usage"]["output_tokens"] - sum(x[2] for x in steps[:-1]), *steps[-1][3:])  # the messages carry only a first count
     return s, steps, say
 
 
