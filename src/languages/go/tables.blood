@@ -98,8 +98,6 @@ fn irregular_plural(w: str) -> str {
         "die" => "dice", "criterion" => "criteria", "phenomenon" => "phenomena",
         "analysis" => "analyses", "basis" => "bases", "diagnosis" => "diagnoses",
         "thesis" => "theses", "crisis" => "crises", "datum" => "data", "medium" => "media",
-        "index" => "indices", "matrix" => "matrices", "vertex" => "vertices",
-        "quiz" => "quizzes",
         other => other.clone(),
     }
 }
@@ -108,8 +106,7 @@ fn irregular_known(w: str) -> bool {
     match w {
         "person" | "man" | "woman" | "child" | "sex" | "move" | "zombie" | "mouse" | "goose"
         | "tooth" | "foot" | "ox" | "die" | "criterion" | "phenomenon" | "analysis" | "basis"
-        | "diagnosis" | "thesis" | "crisis" | "datum" | "medium" | "index" | "matrix"
-        | "vertex" | "quiz" => true,
+        | "diagnosis" | "thesis" | "crisis" | "datum" | "medium" => true,
         _ => false,
     }
 }
@@ -117,28 +114,33 @@ fn irregular_known(w: str) -> bool {
 fn uncountable(w: str) -> bool {
     match w {
         "equipment" | "information" | "rice" | "money" | "species" | "series" | "fish"
-        | "sheep" | "jeans" | "police" | "news" => true,
+        | "sheep" | "jeans" | "police" | "news" | "metadata" => true,
         _ => false,
     }
 }
 
+/// The plural of one word, by GORM's rules (github.com/jinzhu/inflection), in its order:
+/// the first rule that matches the end of the word decides.
 fn plural_word(w: str) -> str {
     if w == "" { return w.clone() }
     if irregular_known(w.clone()) { return irregular_plural(w.clone()) }
     if uncountable(w.clone()) { return w.clone() }
-    if ends_with(w.clone(), "ch") || ends_with(w.clone(), "sh") || ends_with(w.clone(), "ss")
-        || ends_with(w.clone(), "s") || ends_with(w.clone(), "x") || ends_with(w.clone(), "z") {
+    if ends_with(w.clone(), "ta") || ends_with(w.clone(), "ia") { return w.clone() }
+    if ends_with(w.clone(), "buffalo") || ends_with(w.clone(), "tomato") { return "${w}es" }
+    if ends_with(w.clone(), "sis") { return "${w[0..w.len() - 3]}ses" }
+    if ends_with(w.clone(), "fe") && w.len() > 2 { return "${w[0..w.len() - 2]}ves" }
+    if ends_with(w.clone(), "lf") || ends_with(w.clone(), "rf") { return "${w[0..w.len() - 1]}ves" }
+    if ends_with(w.clone(), "quiz") { return "${w}zes" }
+    if ends_with(w.clone(), "matrix") || ends_with(w.clone(), "vertex") || ends_with(w.clone(), "index") {
+        return "${w[0..w.len() - 2]}ices"
+    }
+    if ends_with(w.clone(), "ch") || ends_with(w.clone(), "sh") || ends_with(w.clone(), "ss") || ends_with(w.clone(), "x") {
         return "${w}es"
     }
     if ends_with(w.clone(), "y") && w.len() > 1 && !is_vowel(w.byte(w.len() - 2)) {
         return "${w[0..w.len() - 1]}ies"
     }
-    if ends_with(w.clone(), "fe") && w.len() > 2 {
-        return "${w[0..w.len() - 2]}ves"
-    }
-    if ends_with(w.clone(), "lf") || ends_with(w.clone(), "rf") {
-        return "${w[0..w.len() - 1]}ves"
-    }
+    if ends_with(w.clone(), "s") { return w.clone() }
     "${w}s"
 }
 
@@ -292,8 +294,8 @@ fn table_call(mut r: R, tables: TableData, x: grafel.wire.Lent, e: [u8], p: graf
     if !matches_db_type(r, rt.l.clone()) { return }
     let name = text(e[p.at(1).from..p.at(1).to])
     if name == tables.cfg.model_method { return }
-    let write = name_in(tables.cfg.writes.clone(), name.clone())
-    let read = name_in(tables.cfg.reads.clone(), name.clone())
+    let write = name_in(tables.cfg.writes, name.clone())
+    let read = name_in(tables.cfg.reads, name.clone())
     if !write && !read { return }
     let kind_no: u8 = 0
     if p.len() > 2 {

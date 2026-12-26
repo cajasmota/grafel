@@ -19,3 +19,13 @@ type Post struct {
 }
 
 func (Post) TableName() string { return "articles" }
+
+// Table names by GORM's plural rules: -ta and -ia words stay, -ss and -y take -es and -ies.
+type Data struct{ gorm.Model }
+type Media struct{ gorm.Model }
+type Category struct{ gorm.Model }
+type Address struct{ gorm.Model }
+type Person struct{ gorm.Model }
+
+// No gorm.Model: not a table, so no MAPS_TO link may appear for it.
+type Plain struct{ Name string }

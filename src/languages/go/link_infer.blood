@@ -738,7 +738,7 @@ fn result_of(mut r: R, tg: Tg, e: [u8], p: grafel.wire.Parts, targs: str, fi: u3
     if tg.kind == 3 { return tg.t.clone() }
     if tg.kind == 5 {
         let mname = text(e[p.at(1).from..p.at(1).to])
-        if tg.t.l != "" && matches_db_type(r, tg.t.l.clone()) && has_name(r.chain_methods.clone(), mname.clone()) {
+        if tg.t.l != "" && matches_db_type(r, tg.t.l.clone()) && has_name(r.chain_methods, mname.clone()) {
             let base = tg.t.clone()
             if mname == r.model_method.clone() {
                 let next = base.clone()

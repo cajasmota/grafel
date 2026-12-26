@@ -1,5 +1,9 @@
+Address -EXTENDS-> outside ext:gorm.io/gorm.Model  :27
+Address -MAPS_TO-> addresses  :27
 ArticleModel -EXTENDS-> outside ext:gorm.io/gorm.Model  :5
 ArticleModel -MAPS_TO-> article_models  :5
+Category -EXTENDS-> outside ext:gorm.io/gorm.Model  :26
+Category -MAPS_TO-> categories  :26
 CountFavorites -CALLS-> outside ext:gorm.io/gorm.DB.Count  :60
 CountFavorites -CALLS-> outside ext:gorm.io/gorm.DB.Model  :60
 CountFavorites -CALLS-> outside ext:gorm.io/gorm.DB.Where  :60
@@ -11,6 +15,8 @@ CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Commit  :43
 CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Create  :39
 CreateArticle -CALLS-> outside ext:gorm.io/gorm.DB.Rollback  :40
 CreateArticle -WRITES-> article_models  :39
+Data -EXTENDS-> outside ext:gorm.io/gorm.Model  :24
+Data -MAPS_TO-> data  :24
 DeleteFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Delete  :55
 DeleteFavorite -CREATES-> FavoriteModel  :55
 DeleteFavorite -WRITES-> favorite_models  :55
@@ -29,7 +35,11 @@ LoadArticle -CALLS-> outside ext:gorm.io/gorm.DB.First  :21
 LoadArticle -CALLS-> outside ext:gorm.io/gorm.DB.Preload  :21
 LoadArticle -CALLS-> outside ext:gorm.io/gorm.DB.Where  :21
 LoadArticle -READS-> article_models  :21
+Media -EXTENDS-> outside ext:gorm.io/gorm.Model  :25
+Media -MAPS_TO-> media  :25
 New -CREATES-> Store  :16
+Person -EXTENDS-> outside ext:gorm.io/gorm.Model  :28
+Person -MAPS_TO-> people  :28
 Post -EXTENDS-> outside ext:gorm.io/gorm.Model  :16
 Post -MAPS_TO-> articles  :16
 RenameFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Model  :51
@@ -50,12 +60,18 @@ UpdateFavorite -CALLS-> outside ext:gorm.io/gorm.DB.Where  :47
 UpdateFavorite -CREATES-> FavoriteModel  :47
 UpdateFavorite -WRITES-> favorite_models  :47
 db.go -IMPORTS-> outside ext:gorm.io/gorm  :1
+field Address.Model: gorm.Model  :27
 field ArticleModel.Model: gorm.Model  :6
 field ArticleModel.Slug: string  :7
 field ArticleModel.Title: string  :8
+field Category.Model: gorm.Model  :26
+field Data.Model: gorm.Model  :24
 field FavoriteModel.ArticleID: uint  :13
 field FavoriteModel.ID: uint  :12
+field Media.Model: gorm.Model  :25
 field Note.Text: string  :9
+field Person.Model: gorm.Model  :28
+field Plain.Name: string  :31
 field Post.Model: gorm.Model  :17
 field Post.Title: string  :18
 field Store.current: models.FavoriteModel  :13
@@ -81,11 +97,22 @@ function TakeCurrent  store/store.go:70
 function UpdateFavorite  store/store.go:46
 models.go -IMPORTS-> outside ext:gorm.io/gorm  :1
 store.go -IMPORTS-> outside ext:gorm.io/gorm  :1
+table addresses  -:27  [gorm-model]
 table article_models  -:5  [gorm-model]
 table articles  -:16  [gorm-model]
+table categories  -:26  [gorm-model]
+table data  -:24  [gorm-model]
 table favorite_models  -:11  [gorm-model]
+table media  -:25  [gorm-model]
+table people  -:28  [gorm-model]
+type Address  models/models.go:27
 type ArticleModel  models/models.go:5
+type Category  models/models.go:26
+type Data  models/models.go:24
 type FavoriteModel  models/models.go:11
+type Media  models/models.go:25
 type Note  store/store.go:9
+type Person  models/models.go:28
+type Plain  models/models.go:31
 type Post  models/models.go:16
 type Store  store/store.go:11

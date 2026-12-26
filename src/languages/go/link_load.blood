@@ -313,16 +313,19 @@ fn load_file(mut r: R, mut keys: Map<str, u32>, path: str, b: [u8], rows: [grafe
     for i in 0..rows.len() {
         if rows[i].k == 'G' { add_tparam(mut r, f, b, rows[i]) }
     }
+    // A function starts at its own byte, so one map from start to id finds it
+    // without a scan of every function for every return row.
+    let by_start: Map<u32, u64> = []
+    for j in 0..f.fns.len() {
+        let id = f.fns[j].to_u64()
+        by_start.insert(r.fns[id].s, id)
+    }
     for i in 0..rows.len() {
         if rows[i].k != 'R' { continue }
         let at = decimal_u32(span(b, rows[i].a))
         let .Some(start) = at else { continue }
-        for j in 0..f.fns.len() {
-            let id = f.fns[j].to_u64()
-            if r.fns[id].s == start {
-                r.fns[id].returns.push(b[rows[i].b.from..rows[i].b.to].to_vec())
-            }
-        }
+        let .Some(id) = by_start.get_cloned(start) else { continue }
+        r.fns[id].returns.push(b[rows[i].b.from..rows[i].b.to].to_vec())
     }
     r.files.push(move f)
 }
