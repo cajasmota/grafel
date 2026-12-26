@@ -13,8 +13,8 @@
 | entities.facts | entity rows of the old form, kept by `cross` (CDK and calls) |
 | links.facts | link rows of the old form, kept by `cross` (CDK and calls) |
 | Graph files (all little-endian unless noted) | the twelve built graph files |
-| Git, one module (`src/git.blood`) | how the indexer asks git |
-| The list of files (`src/files.blood`) | which files a run sees |
+| Git, one module (`src/core/git.blood`) | how the indexer asks git |
+| The list of files (`src/core/files.blood`) | which files a run sees |
 | Run record (`run.record`, `index.lock`): when a folder's results still belong to their inputs | when a folder's results still hold |
 | Several languages (`grafel index <root> <dir>`) | steps and records of one multi-language index |
 | CDK (`grafel.cdk`, run by `cross`) | AWS CDK reading and its entities and links |
@@ -254,8 +254,8 @@ each file of `syntax.facts`, the signature and the comment that search takes for
   of its comment. Two lines with the same text share the string.
   The lines are those of the file's rows of kinds `T`, `M`, `O` (types, methods, functions), always; and `C`, `N` (calls and
   `new` expressions) and `F` (fields and variables) only in a file that names a calls gate or `aws-cdk` (`wide_names`,
-  `Shared.gates`): only such a file has a calls or CDK node (`decl_lines`, `src/facts.blood`). The signature and the comment
-  are `signature` and `comment` of `src/search.blood` on the file's bytes, with the Python rules for a `.py` file. Made only
+  `Shared.gates`): only such a file has a calls or CDK node (`decl_lines`, `src/facts/facts.blood`). The signature and the comment
+  are `signature` and `comment` of `src/store/search.blood` on the file's bytes, with the Python rules for a `.py` file. Made only
   for a file that is parsed now.
 - **Trailer:** for each file in the same order: the path (a string), 32-byte sha256 of its content, uvarint offset and length
   of its frame, and 32-byte sha256 of the frame.
@@ -318,7 +318,7 @@ Class in a link id: 0 project (`to` is the entity number), 1 library, 2 unknown 
 
 
 
-## Git, one module (`src/git.blood`)
+## Git, one module (`src/core/git.blood`)
 
 Every call to git of the indexer goes through `grafel.git.run`. A repository is not trusted: git's answers are read, no program a repository or the user names is run for us, and no setting or environment variable of the user changes what is read. The environment of a call is `PATH`, `HOME`, `LC_ALL=C` and `GIT_OPTIONAL_LOCKS=0`; the settings below come first on the command line, `-c` outranks every file.
 
@@ -361,7 +361,7 @@ So an unchanged run and an ordinary edit make one call, and a run in a new workt
 
 **Limits.** More than about 2000 filter files (the exclude pathspecs are on the command line) are not excluded: then git's view is not used and the files are opened; one line says so. This is a count of files, not a setting.
 
-## The list of files (`src/files.blood`)
+## The list of files (`src/core/files.blood`)
 
 **What is listed:** what `git ls-files -c -o --exclude-per-directory=.gitignore` would say: the tracked files (a removed one too, until git is told), and the files git does not track yet unless a `.gitignore` of the repository names them. The user's own ignore file and `.git/info/exclude` are not read. A repository inside (a folder with `.git`, or a submodule) is not looked into; a symbolic link to a folder is a file, not followed. A folder that cannot be read is named (`grafel: cannot read the folder X: ...`) at every run and the run goes on. The output folder, when it lies inside the root, is left out. From this one list come the languages (by their endings, TypeScript without `.d.ts`), the sources of each, `go.mod` and `cdk.json`, at every run; nothing else lists files.
 
@@ -373,7 +373,7 @@ So an unchanged run and an ordinary edit make one call, and a run in a new workt
 
 **`<dir>/<lang>/gates.calls.record`, `gates.cdk.record`:** the sources read that named no SDK library (or `aws-cdk`), so that only new and changed ones are read again, in place of `git grep`: `GPGT1`; sha256 of the gate names; count; per file: name, stamp, byte "the stamp was too fresh", sha256 of the content; sha256. A file is passed over when its stamp is the recorded one, or git vouches that it holds what the run record says it held and that digest is the recorded one. `--from` copies them.
 
-**Code we do not read:** a run in which a step ran prints one line, `not supported: 212 .rs, 14 .kt` (a fixed table of endings, `other_code` in `src/files.blood`, the most files first).
+**Code we do not read:** a run in which a step ran prints one line, `not supported: 212 .rs, 14 .kt` (the endings that `rules/endings.json` does not map to a language; that file maps each ending to its language and is read by `src/core/files.blood`; the most files first).
 
 **`--times`** adds, for the main process: `time step <stage> with its process: S s` for each step, `time main list of files`, `stamps and records`, `git ids`, `graph checks and records`, `other (locks, packs)`, and `time all: W s, main M s, steps S s`.
 
@@ -433,7 +433,7 @@ The run ends when the graph can answer everything: facts and linking per languag
 ## CDK (`grafel.cdk`, run by `cross`)
 Reads AWS CDK apps (v1 `@aws-cdk/*` and v2 `aws-cdk-lib`) written in TypeScript. A repository whose TypeScript facts never name `aws-cdk` costs one scan of those facts.
 
-**What is read.** No TypeScript file. The reader takes the syntax tree of a file from its `Z` row (above, the full syntax), lowers it to the small tree it runs (`src/cdk_tree.blood`) and runs that on values that may be unknown. It reads from disk only settings: `cdk.json`, `package.json`, `tsconfig.json`, the rule table, and workflow definitions written as JSON files. The owner allows reading one certain source file again for a detail that would make every saved tree larger; no detail needs it today, and there is no function for it.
+**What is read.** No TypeScript file. The reader takes the syntax tree of a file from its `Z` row (above, the full syntax), lowers it to the small tree it runs (`src/systems/cdk/ast.blood`) and runs that on values that may be unknown. It reads from disk only settings: `cdk.json`, `package.json`, `tsconfig.json`, the rule table, and workflow definitions written as JSON files. The owner allows reading one certain source file again for a detail that would make every saved tree larger; no detail needs it today, and there is no function for it.
 
 **Apps.** One for each tracked `cdk.json` and each `cdk.json` above a file that names CDK (its `app` command names the entry); then every other file with `new App()` that is not a test. The start file, and what it imports inside the repository, is read from disk even when git does not list it (never from `node_modules`, `cdk.out`, `.git`, through a symbolic link or from outside the root): by the facts stage of TypeScript, once, into `syntax.extra` (above), as are imported JSON files. The stage says whether a start file was ignored or untracked (asked of git in one call) or missing. Imports follow relative paths, `tsconfig.json` `paths`, and workspace packages by the `name` of their `package.json`; JSON files read as their value. Relative `entry` and asset paths start at the `cdk.json` folder; `__dirname` is the file's folder.
 
@@ -507,7 +507,7 @@ A source (the calls; later CDK, CloudFormation, Spring settings) does not load t
 
 The calls of a language ask `<dir>/graph.db.part` (read only, a cache of 4 MB), one prepared statement for each kind of question, kept until the calls end. Every answer is limited to one language: a file by `file.lang`, a node by the file it is in, so that the answers are those of one graph for each language. Numbers are database ids: a file's `file.id`, a node's `node.id`; 0 is none. Answers come in the order of the paths and of `ord`: a file's by its `path`; a node's by the path of its file, then its `ord`; except `callees`, which comes in the order of `seq`. No question relies on ids: a file of a language is found by its `lang`, not by an id range.
 
-| Question (`grafel.ask`) | SQL (one statement each, `src/ask_graph.blood`) | Index |
+| Question (`grafel.ask`) | SQL (one statement each, `src/store/ask_graph.blood`) | Index |
 |---|---|---|
 | `file_path` `file_lang` `file_node` `file_tree` | `file` by `id` | primary key |
 | `file_at` | `file` by `path` and `lang` | `file_path` |
@@ -669,7 +669,7 @@ Written by `stage-lean-calls` with the outputs, and named in the unit record (`o
 
 **Contents:** `GPREAD`; uvarint format (1); the sha256 of the unit's identity (`unit_head`) and of CDK's results (`cross/cdk/entities.facts` and `links.facts`, as read); the inode of `graph.db.part` when the run was made; a byte for "a limit was reached" (then the unit is never kept); uvarint count, then for each file whose tree was decoded its path and the sha256 of its saved tree's names and tree bytes (the `Z` row without its source length); uvarint count of keys, each 8 bytes (`node.key`, little-endian), of the nodes whose callers or callees were asked; the sha256 of all before.
 
-**When it is kept** (`grafel.calls.kept`, `src/calls_kept.blood`): not when `GRAFEL_CALLS_RERUN=1` (the switch: every unit runs as before, for comparing bytes). Otherwise, all of these hold, checked on the old `graph.db` and the new `graph.db.part` only:
+**When it is kept** (`grafel.calls.kept`, `src/systems/calls/kept.blood`): not when `GRAFEL_CALLS_RERUN=1` (the switch: every unit runs as before, for comparing bytes). Otherwise, all of these hold, checked on the old `graph.db` and the new `graph.db.part` only:
 - the identity and CDK's sums are as recorded, the inputs of the unit hold (rules, go.mod, configuration files), and the old `graph.db` has the inode the part had when the run was made (a copy of the folder, or a run killed before the rename, makes the step run);
 - **a**: the same identity, CDK results and inputs (above);
 - **b**: the same paths of the language, in the same order;
@@ -692,7 +692,7 @@ Then the step is not run: the record is written anew (with the inode of the part
 ## graph.db (`grafel index <root> <dir>`)
 A SQLite file, the graph: every question reads it. It is written by every `grafel index`. It holds
 the same nodes, fields, links and facts, as rows, and the tables of the files, their imports and their modules that the
-calls ask (see "Ask the graph"). Written by `src/db_graph.blood`; read with Python's
+calls ask (see "Ask the graph"). Written by `src/store/db_graph.blood`; read with Python's
 `sqlite3` or any SQLite reader.
 
 **Schema**:
@@ -823,7 +823,7 @@ them (the edit sets them again for each shared node of the plans).
 **Shared nodes and languages that are not planned**. A language whose lean.facts and syntax.facts the record holds is not planned. When a planned language gives a shared node that a skipped one uses too, the one that comes first in the order of the languages gives the values. Only when a planned language that came first does not give it any more is the edit started again, once, with every language planned (`grafel: graph.db: every language planned: ...`). It is no reason for a whole write.
 
 **Damage and the stamp.** A damaged graph.db must never answer, and the next index must write it
-whole. Three rules, all in `src/db_graph.blood` (`question_check`, `old_damage`, `release`) and `src/db.blood` (`Db.finish`):
+whole. Three rules, all in `src/store/db_graph.blood` (`question_check`, `old_damage`, `release`) and `src/store/db.blood` (`Db.finish`):
 - **Is this file the one we wrote?** `graph.db.record` holds the stamp of graph.db, written right after the rename. A question
   (`grafel search`, `grafel search-batch`) and an edit compare that stamp with the file's now (`grafel.facts.db_stamp_recorded`, one `stat`, no
   racy window: a change after the record shows in the stamp). The same stamp: no check at all. Another stamp, or no record: then
@@ -874,7 +874,7 @@ create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- 
   own index after that (default `automerge`).
 - **Where the texts come from.** Search takes the signature and the comment of a node from `syntax.text` (see
   that section): the sources are not opened when every node's line is in it. The words are those of `entity_text`, put together
-  by `entity_text_of` (`src/search_build.blood`); the tables written from the texts are the same rows as those written from
+  by `entity_text_of` (`src/store/search_build.blood`); the tables written from the texts are the same rows as those written from
   the sources (`db-check.py --same`, in `tools/accept-moved.sh` and `tools/accept-edit.sh`). A file's text is used only when
   its hash in `syntax.index` is the one the text was made from.
 - **Ranking.** Words: `gp_rank(word)`, then the file's path and the node's `ord`; a larger score is better. `gp_rank` is
@@ -946,8 +946,8 @@ and its record.
 | `find`, `callers`, `callees` | `grafel.db_read`, by the indexes on names and links |
 | `search` | the search tables |
 | `cycles`, `modules` | `grafel.db_read.load`: one question for the nodes, one for the links |
-| `flow-from` | `grafel.flows.from_db` (`src/flow_from_db.blood`): asks for the links of each node the walk reaches |
-| `flows`, `communities-in`, `stages`, `bench` | `grafel.db_read.snapshot` into `grafel.graph.Mem` (`src/mem_graph.blood`), behind the same `grafel.graph.Graph` as the old form |
+| `flow-from` | `grafel.flows.from_db` (`src/questions/flow_from_db.blood`): asks for the links of each node the walk reaches |
+| `flows`, `communities-in`, `stages`, `bench` | `grafel.db_read.snapshot` into `grafel.graph.Mem` (`src/store/mem_graph.blood`), behind the same `grafel.graph.Graph` as the old form |
 
 **Order.** Entity numbers in memory are places: the path of the node's file, then `node.ord`; nodes with no file last, by
 kind, name and id. Answers are listed in that order, and every tie an algorithm broke by number or identity is broken by it.
