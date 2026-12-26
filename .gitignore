@@ -3,7 +3,10 @@ __pycache__/
 /grafel
 .blood/
 grammars/built/
+grammars/built-x86_64/
 vendor/built/
+vendor/built-x86_64/
 /vendor/csharp/src/parser.c
 /grafel.prof*
 /*.prof.dSYM/
+/dist/

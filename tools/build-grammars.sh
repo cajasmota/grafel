@@ -1,11 +1,28 @@
 #!/bin/bash
-# tools/build-grammars.sh   Compiles each grammars/<lang>/ into grammars/built/<lang>/<version>/
-# (library, query.scm, grammar.json), and the broken packs the tests use. Does only what is out of date.
+# tools/build-grammars.sh [arm64|x86_64]   Compiles each grammars/<lang>/ into the folder of that processor:
+# <folder>/<lang>/<version>/ (library, query.scm, grammar.json), and the broken packs the tests use.
+# Without a processor, that of the machine. Does only what is out of date. Linux has one folder, as before.
 cd "$(dirname "$0")/.." || exit 1
 set -eu
-tools/build-libs.sh
+flags=
+arch=
+case $(uname -s) in
+Darwin)
+  arch=$(uname -m)
+  if [ $# -gt 0 ]; then arch=$1; fi
+  case $arch in
+    arm64|aarch64) arch=arm64; out=grammars/built ;;
+    x86_64|amd64) arch=x86_64; out=grammars/built-x86_64 ;;
+    *) echo "tools/build-grammars.sh: unknown processor: $arch" >&2; exit 2 ;;
+  esac
+  flags="-arch $arch -mmacosx-version-min=15.0"
+  ;;
+*)
+  out=grammars/built
+  ;;
+esac
+if [ -n "$arch" ]; then tools/build-libs.sh "$arch"; else tools/build-libs.sh; fi
 case $(uname -s) in Darwin) so=dylib;; *) so=so;; esac
-out=grammars/built
 script=tools/build-grammars.sh
 worked=0
 
@@ -15,7 +32,7 @@ stale() { local t=$1; shift; [ ! -e "$t" ] || [ -n "$(find "$@" -type f -newer "
 # library <target> <cc arguments>...: one compiler process, renamed into place only when it succeeded.
 library() {
   local t=$1; shift
-  ${CC:-cc} -O3 -w -shared -fPIC "$@" -o "$t.tmp"
+  ${CC:-cc} -O3 -w -shared -fPIC $flags "$@" -o "$t.tmp"
   mv "$t.tmp" "$t"
   echo "built $t"; worked=1
 }
@@ -28,7 +45,7 @@ for z in vendor/*/src/parser.c.gz; do [ -e "${z%.gz}" ] && [ ! "$z" -nt "${z%.gz
 
 for dir in grammars/*/; do
   dir=${dir%/}; lang=${dir##*/}
-  [ "$lang" = built ] && continue
+  case $lang in built|built-*) continue;; esac
   version=$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "$dir/grammar.json")
   [ -n "$version" ] || { echo "no version in $dir/grammar.json" >&2; exit 1; }
   pack=$out/$lang/$version
