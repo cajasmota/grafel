@@ -1,0 +1,573 @@
+/// SDK calls, part 6: from the calls and the values to links. A link starts at the code that calls and is made for
+/// the CDK functions that reach that code. What stays open is listed with file, line and reason.
+namespace grafel.calls
+
+/// A resource CDK made, or one known only by its name.
+struct Res { id: [u8; 16], sub: str, name: str }
+
+/// A variable of a function: the resource it names (`res`, hex) and in which stages.
+struct Bound { res: str, stages: str }
+
+/// A function of the CDK code, with what it runs and what its environment holds.
+struct Unit { id: str, name: str, task: bool, folder: str, code: str, stages: str, vars: Map<str, Vec<Bound>>, texts: Map<str, Vec<str>>, reach: Map<u32, bool> }
+
+struct Cloud {
+    units: Vec<Unit>
+    res: Map<str, Res>
+    /// `sub:physical name` to the resources that carry it.
+    physical: Map<str, Vec<str>>
+    /// Rules with their event pattern, as written: name, pattern.
+    patterns: Vec<(str, str)>
+    /// Subscriptions: source resource, target name, filter as written (empty: all).
+    subs: Vec<(str, str, str)>
+}
+
+/// Reads one string of a record as text.
+fn text_at(rec: [u8], mut k: u64) -> str fails { grafel.wire.Corrupt } {
+    let s = grafel.wire.get_str(rec, mut k)?
+    std.text.from_utf8_slice(rec[s.from..s.to]) ?? ""
+}
+
+fn read_cloud(ents: [u8], links: [u8]) -> Cloud fails { grafel.wire.Corrupt } {
+    let c = Cloud { units: [], res: [], physical: [], patterns: [], subs: [] }
+    let unit_at: Map<str, u64> = []
+    let at: u64 = 0
+    let hb = std.bytes.Bytes.new()
+    while at + 4 <= ents.len() {
+        let end = at + 4 + frame_len(ents, at)
+        if end > ents.len() { fail grafel.wire.Corrupt { at } }
+        let rec = ents[at + 4..end]
+        at = end
+        let k: u64 = 0
+        let kind = text_at(rec, mut k)?
+        let name = text_at(rec, mut k)?
+        let file = text_at(rec, mut k)?
+        let qname = text_at(rec, mut k)?
+        let sub = text_at(rec, mut k)?
+        for _ in 0..3 { let _ = grafel.wire.get_str(rec, mut k)? }
+        let _ = grafel.wire.get_uvarint(rec, mut k)?
+        let _ = grafel.wire.get_uvarint(rec, mut k)?
+        let n = grafel.wire.get_uvarint(rec, mut k)?
+        let props: Map<str, str> = []
+        for _ in 0..n {
+            let a = text_at(rec, mut k)?
+            let b = text_at(rec, mut k)?
+            props.insert(a, b)
+        }
+        hb.clear()
+        for part in [kind.clone(), name.clone(), file.clone(), qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
+        let id = grafel.key.h128_of(hb.view_of())
+        let h = hex(id)
+        c.res.insert(h.clone(), Res { id, sub: sub.clone(), name: name.clone() })
+        let names = props.get_cloned("physicals") ?? props.get_cloned("physical") ?? ""
+        if names != "" { for p in names.split(",") { c.physical.push_entry("$sub:$p", h.clone()) } }
+        if props.get_cloned("pattern") is .Some(p) { c.patterns.push((name.clone(), p)) }
+        if sub == "function" || sub == "task" {
+            let texts: Map<str, Vec<str>> = []
+            for line in (props.get_cloned("vars") ?? "").split("\n") {
+                let eq = line.len()
+                for i in 0..line.len() { if line.byte(i) == '=' { eq = i; break } }
+                if eq < line.len() { texts.push_entry("${line[0..eq]}", "${line[eq + 1..line.len()]}") }
+            }
+            unit_at.insert(h.clone(), c.units.len())
+            c.units.push(Unit { id: h.clone(), name: name.clone(), task: sub == "task", folder: "", code: "", stages: props.get_cloned("stages") ?? "-", vars: [], texts, reach: [] })
+        }
+    }
+    at = 0
+    while at + 4 <= links.len() {
+        let end = at + 4 + frame_len(links, at)
+        if end > links.len() { fail grafel.wire.Corrupt { at } }
+        let l = read_link(links[at + 4..end])?
+        at = end
+        if l.kind == "RUNS" {
+            if unit_at.get_cloned(l.from) is .Some(u) {
+                c.units[u].code = l.to.clone()
+                if l.text.starts_with("?") { c.units[u].folder = l.text[1..l.text.len()].clone() }
+            }
+        }
+        if l.kind == "PASSES_NAME" {
+            if unit_at.get_cloned(l.to) is .Some(u) {
+                let stages = l.props.get_cloned("stages") ?? "-"
+                for v in (l.props.get_cloned("env") ?? "").split(",") {
+                    c.units[u].vars.push_entry("$v", Bound { res: l.from.clone(), stages: stages.clone() })
+                }
+            }
+        }
+        if l.kind == "TRIGGERS" || l.kind == "SENDS_TO" {
+            let to = match c.res.get_view(l.to) { .Some(r) => r.name.clone(), .None => "" }
+            c.subs.push((l.from.clone(), to, l.props.get_cloned("filter") ?? ""))
+        }
+    }
+    c
+}
+
+/// Follows the calls from the code each function runs, plus functions handed on as values (`lambda.Start(h.Handle)`).
+/// Those, and calls with exactly one possible target, are worked out for a file when the walk first reaches it.
+fn reach(mut p: Pr, mut c: Cloud, ids: Map<u64, u32>) needs { grafel.db.DbFlat } fails { grafel.wire.Corrupt, grafel.db.DbError } {
+    let refs: Map<u32, Vec<u32>> = []
+    let done: Map<u32, bool> = []
+    for u in 0..c.units.len() {
+        let queue: Vec<u32> = []
+        if c.units[u].code != "" && ids.get_cloned(key_of_hex(c.units[u].code)) is .Some(start) {
+            if p.ents[start.to_u64()].whole {
+                for e in p.ents_of.get_cloned(p.paths[p.ents[start.to_u64()].file.to_u64()]) ?? [] { queue.push(e) }
+            } else {
+                queue.push(start)
+            }
+        } else if c.units[u].task && c.units[u].folder != "" {
+            // A container built from a folder: everything under it runs there.
+            ents_under(mut p, c.units[u].folder, mut queue)?
+        } else { continue }
+        for e in queue { c.units[u].reach.insert(e, true) }
+        let at: u64 = 0
+        while at < queue.len() && queue.len() < 20000 {
+            let e = queue[at]
+            at += 1
+            for n in callees(mut p, e)? {
+                if !c.units[u].reach.contains(n) {
+                    c.units[u].reach.insert(n, true)
+                    queue.push(n)
+                }
+            }
+            if p.file_at.get_cloned(p.paths[p.ents[e.to_u64()].file.to_u64()]) is .Some(f) {
+                if !done.contains(f) {
+                    done.insert(f, true)
+                    file_edges(mut p, f, mut refs)?
+                }
+            }
+            for n in refs.get_cloned(e) ?? [] {
+                if !c.units[u].reach.contains(n) {
+                    c.units[u].reach.insert(n, true)
+                    queue.push(n)
+                }
+            }
+        }
+    }
+}
+
+/// Calls the facts' links may not have, from one file: a function named as a value, and a call with exactly one
+/// possible target.
+fn file_edges(mut p: Pr, f: u32, mut out: Map<u32, Vec<u32>>) fails { grafel.wire.Corrupt } {
+    make_room(mut p)
+    need_file(mut p.ir, f)?
+    let all: Vec<u32> = []
+    every(p, p.files[f.to_u64()].root, mut all)
+    for n in all {
+        let k = nk(p, n)
+        let up = nup(p, n)
+        let is_ref = (k == NAME || k == MEMBER) && nk(p, up) == CALL && kid(p, up, 0) != n
+        if !is_ref && k != CALL && k != NEW { continue }
+        let name = if k == NEW { "constructor" } else { nname(p, n) }
+        let .Some(list) = p.funcs.get_cloned(name) else { continue }
+        if list.len() > 40 { continue }
+        let found: Vec<u32> = []
+        for x in list {
+            let g = touch(mut p, x)?
+            let fits = if k == CALL { may_call(mut p, n, g, above(p, g, CLASS), false)? }
+                else if k == NEW { class_named(mut p, nname(p, n), nfile(p, n))? == above(p, g, CLASS) }
+                else { ref_fits(mut p, n, g)? }
+            if fits { found.push(g) }
+        }
+        if found.len() != 1 { continue }
+        let .Some(from) = ent_of(p, n) else { continue }
+        let .Some(to) = ent_of_func(p, found[0]) else { continue }
+        if from != to { out.push_entry(from, to) }
+    }
+}
+
+fn ent_of_func(p: Pr, f: u32) -> Option<u32> {
+    let .Some(list) = p.ents_of.get_cloned(path_of(p, f)) else { return .None }
+    let line = nline(p, f)
+    let best: Option<u32> = .None
+    let start: u32 = 0
+    for e in list {
+        let x = p.ents[e.to_u64()].line
+        if p.ents[e.to_u64()].whole || x > line || p.ents[e.to_u64()].end < line || x < start { continue }
+        best = .Some(e)
+        start = x
+    }
+    best
+}
+
+/// Whether a name or `x.name` handed on as a value means the function `g`.
+fn ref_fits(mut p: Pr, n: u32, g: u32) -> bool fails { grafel.wire.Corrupt } {
+    let file = nfile(p, n)
+    if p.files[file.to_u64()].lang != p.files[nfile(p, g).to_u64()].lang { return false }
+    if nk(p, n) == NAME {
+        if declared(p, n, nname(p, n)) != NIL { return false }
+        let from = import_of(p, file, nname(p, n))
+        if from != "" { return module_is(p, file, from, nfile(p, g)) }
+        return dir_name(path_of(p, n)) == dir_name(path_of(p, g))
+    }
+    let owner = if naux(p, g) != "" { class_named(mut p, naux(p, g), nfile(p, g))? } else { above(p, g, CLASS) }
+    let o = kid(p, n, 0)
+    if owner != NIL {
+        let t = type_of(mut p, o, 0)?
+        return t == owner || t == NIL && near(p, file, nfile(p, g))
+    }
+    let from = import_of(p, file, nname(p, o))
+    from != "" && module_is(p, file, from, nfile(p, g))
+}
+
+fn kind_of_service(s: str) -> str {
+    match s { "sqs" => "queue", "sns" => "topic", "dynamodb" => "table", "kinesis" => "stream", "events" => "event-bus", "s3" => "bucket", "states" => "state-machine", _ => "function" }
+}
+
+/// The name in a text that may be an ARN or a queue URL.
+fn bare_name(service: str, v: str) -> str {
+    if v.starts_with("http") {
+        let p = v.split("/")
+        return p[p.len() - 1].clone()
+    }
+    if !v.starts_with("arn:") { return v.clone() }
+    let p = v.split(":")
+    if service == "dynamodb" || service == "kinesis" {
+        let q = v.split("/")
+        return if q.len() > 1 { q[1].clone() } else { "" }
+    }
+    p[p.len() - 1].clone()
+}
+
+/// One link before it is written.
+struct Made { from: [u8; 16], to: [u8; 16], kind: str, file: str, line: u32, holders: str, stages: str, event: str, selected: str, also: str, code: str, profile: str }
+
+struct Found {
+    links: Vec<Made>
+    at: Map<str, u64>
+    /// Resources known by name only.
+    named: Map<str, Res>
+    open: Vec<str>
+    reasons: Map<str, u64>
+    /// Steps spent following values.
+    steps: u64
+}
+
+fn list_add(mut list: str, x: str) {
+    if x == "" || x == "-" { return }
+    if list == "" { list = x.clone(); return }
+    for v in list.split(",") { if v == x { return } }
+    list.push(",")
+    list.push(x)
+}
+
+fn open_call(mut f: Found, p: Pr, s: Site, why: str, class: str) {
+    let line = "${path_of(p, s.node)}:${nline(p, s.node)}\t${s.op}\t$why"
+    for x in f.open { if x == line { return } }
+    if !f.reasons.modify(class, { n => n += 1 }) { f.reasons.insert(class.clone(), 1) }
+    f.open.push(line)
+}
+
+/// The class of a reason, for counting: the reason without its names.
+fn reason_class(why: str) -> str {
+    for c in ["limit of steps", "is not set for", "no function of the CDK code", "one of these", "built from parts", "the name ", "the field ", "parameter ",
+        "returned by ", "type that holds", "picked while running", "not followed", "does not set", "not an object", "default destination", "not written", "holds a "] {
+        if why.contains(c) { return c.trim().clone() }
+    }
+    why.clone()
+}
+
+/// The resource a name means: the one of the CDK code that has this physical name, else an entity of its own.
+fn by_name(c: Cloud, mut f: Found, service: str, v: str) -> Option<Res> {
+    let sub = kind_of_service(service)
+    let name = bare_name(service, v)
+    // Nothing with a placeholder or an unknown part left in it is a name.
+    if name == "" || name.contains("$${") || name.contains("#{") || name.contains("{}") || name.contains("%s") || name.contains("*") || name.contains(" ") { return .None }
+    let list = c.physical.get_cloned("$sub:$name") ?? []
+    if list.len() > 0 && list.all({ x => x == list[0] }) {
+        if c.res.get_view(list[0]) is .Some(r) { return .Some(Res { id: r.id, sub: r.sub.clone(), name: r.name.clone() }) }
+    }
+    let key = "$sub:$name"
+    if !f.named.contains(key) {
+        let kind = match sub { "table" | "bucket" => "SCOPE.Datastore", "queue" | "topic" | "event-bus" | "stream" => "SCOPE.MessageTopic", _ => "SCOPE.Component" }
+        let file = ""
+        let qname = "cdk:name:$key"
+        let hb = std.bytes.Bytes.new()
+        for part in [kind, name.clone(), file.clone(), qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
+        f.named.insert(key.clone(), Res { id: grafel.key.h128_of(hb.view_of()), sub: sub.clone(), name: name.clone() })
+    }
+    let .Some(r) = f.named.get_view(key) else { return .None }
+    .Some(Res { id: r.id, sub: r.sub.clone(), name: r.name.clone() })
+}
+
+/// What one value means for one function (or for code no function runs): the resources, each with its stages.
+fn targets_of_atom(p: Pr, c: Cloud, mut f: Found, s: Site, unit: Option<u64>, a: Atom, mut out: Vec<(Res, str, str)>) {
+    if a.k == UNK {
+        open_call(mut f, p, s, a.s, reason_class(a.s))
+        return
+    }
+    let stages = match unit { .Some(u) => c.units[u].stages.clone(), .None => "-" }
+    if a.k == LIT {
+        match by_name(c, mut f, s.service, a.s) {
+            .Some(r) => out.push((r, stages, a.prof.clone())),
+            .None => open_call(mut f, p, s, "the text \"${a.s}\" is not a name", "not a name"),
+        }
+        return
+    }
+    if a.k != ENV {
+        open_call(mut f, p, s, "a handle object where a name is needed", "handle")
+        return
+    }
+    if unit is .Some(u) {
+        if c.units[u].vars.get_cloned(a.s) is .Some(list) {
+            for b in list {
+                let .Some(r) = c.res.get_view(b.res) else { continue }
+                if r.sub != kind_of_service(s.service) {
+                    open_call(mut f, p, s, "${a.s} holds a ${r.sub}, the call is for a ${kind_of_service(s.service)}", "holds a ")
+                    continue
+                }
+                out.push((Res { id: r.id, sub: r.sub.clone(), name: r.name.clone() }, b.stages.clone(), a.prof.clone()))
+            }
+            return
+        }
+        if c.units[u].texts.get_cloned(a.s) is .Some(list) {
+            for v in list {
+                if by_name(c, mut f, s.service, v) is .Some(r) { out.push((r, stages.clone(), a.prof.clone())) }
+                else { open_call(mut f, p, s, "${a.s} holds \"$v\", which is not a name", "not a name") }
+            }
+            return
+        }
+    }
+    if a.fb != "" {
+        if by_name(c, mut f, s.service, a.fb) is .Some(r) {
+            out.push((r, stages, a.prof.clone()))
+            return
+        }
+    }
+    match unit {
+        .Some(u) => open_call(mut f, p, s, "variable ${a.s} is not set for the function ${c.units[u].name}", "variable is not set for the function"),
+        .None => open_call(mut f, p, s, "variable ${a.s}: no function of the CDK code runs this call", "variable, and no function of the CDK code runs the call"),
+    }
+}
+
+fn link_kind(access: str) -> str {
+    match access { "send" => "SENDS_TO", "receive" => "RECEIVES_FROM", "read" => "READS", _ => "WRITES" }
+}
+
+fn resolve_site(mut p: Pr, c: Cloud, mut f: Found, s: Site) needs { grafel.db.DbFlat } fails { grafel.wire.Corrupt, grafel.db.DbError } {
+    let .Some(e) = ent_of(p, s.node) else { return }
+    if s.why != "" {
+        open_call(mut f, p, s, s.why, reason_class(s.why))
+        return
+    }
+    let caller = ent_id(mut p, e)?
+    let holders: Vec<Option<u64>> = []
+    for u in 0..c.units.len() { if c.units[u].reach.contains(e) { holders.push(.Some(u)) } }
+    if holders.len() == 0 { holders.push(.None) }
+    if holders.len() > 400 {
+        holders.truncate(400)
+        open_call(mut f, p, s, "limit of steps: more than 400 functions reach this call", "limit of steps")
+    }
+    let code = side_code(p, path_of(p, s.node))
+    if f.steps > MAX_TOTAL_STEPS {
+        open_call(mut f, p, s, "limit of steps: the budget of the whole run is used up", "limit of steps")
+        return
+    }
+    for h in holders {
+        let cx = Ctx { reach: [], filtered: false, binds: [], steps: 0, limit: false, side: code != "" }
+        if h is .Some(u) {
+            for k in c.units[u].reach.keys_view() { cx.reach.insert(k, true) }
+            cx.filtered = true
+        }
+        let atoms: Vec<Atom> = []
+        for n in s.names { add(mut atoms, lit(n)) }
+        for x in s.addr {
+            cx.steps = 0
+            extend(mut atoms, eval(mut p, x, mut cx, 0)?)
+            f.steps += cx.steps
+        }
+        if atoms.len() == 0 { open_call(mut f, p, s, "the value is not set in the code that is followed", "not set in the code that is followed") }
+        let to: Vec<(Res, str, str)> = []
+        for a in atoms { targets_of_atom(p, c, mut f, s, h, a, mut to) }
+        if to.len() == 0 { continue }
+        let holder = match h { .Some(u) => c.units[u].name.clone(), .None => "" }
+        let event = event_of(mut p, s, mut cx)?
+        for t in to {
+            let kind = link_kind(s.access)
+            let key = "${hex(caller)}${hex(t.0.id)}$kind"
+            let selected = selected_by(c, s, t.0, event)
+            let file = path_of(p, s.node)
+            let line = nline(p, s.node)
+            match f.at.get_cloned(key) {
+                .Some(i) => {
+                    let hs = f.links[i].holders.clone()
+                    list_add(mut hs, holder)
+                    f.links[i].holders = hs
+                    let st = f.links[i].stages.clone()
+                    for x in t.1.split(",") { list_add(mut st, "$x") }
+                    f.links[i].stages = st
+                    let pr = f.links[i].profile.clone()
+                    list_add(mut pr, t.2)
+                    f.links[i].profile = pr
+                    let ev = f.links[i].event.clone()
+                    if event != "" && !ev.contains(event) {
+                        if ev != "" { ev.push("|") }
+                        ev.push(event)
+                    }
+                    f.links[i].event = ev
+                    let sel = f.links[i].selected.clone()
+                    if selected != "" { for x in selected.split(",") { list_add(mut sel, "$x") } }
+                    f.links[i].selected = sel
+                    if f.links[i].line != line || f.links[i].file != file {
+                        let also = f.links[i].also.clone()
+                        list_add(mut also, "$file:$line")
+                        f.links[i].also = also
+                    }
+                }
+                .None => {
+                    f.at.insert(key, f.links.len())
+                    let stages = ""
+                    for x in t.1.split(",") { list_add(mut stages, "$x") }
+                    f.links.push(Made { from: caller, to: t.0.id, kind, file, line, holders: holder.clone(), stages, event: event.clone(), selected, also: "", code: code.clone(), profile: t.2.clone() })
+                }
+            }
+        }
+    }
+}
+
+/// The text of an expression when it is one known text.
+fn one_text(mut p: Pr, n: u32, mut cx: Ctx) -> str fails { grafel.wire.Corrupt } {
+    if n == NIL { return "" }
+    cx.steps = 0
+    let a = eval(mut p, n, mut cx, 0)?
+    if a.len() == 1 && a[0].k == LIT { a[0].s.clone() } else { "" }
+}
+
+/// What a filter or a rule may look at: source and detail type of an event, or the attributes of a message.
+fn event_of(mut p: Pr, s: Site, mut cx: Ctx) -> str fails { grafel.wire.Corrupt } {
+    if s.about == NIL || s.access != "send" { return "" }
+    let parts: Vec<str> = []
+    if s.service == "events" {
+        for (field, label) in [("Source", "source"), ("DetailType", "detail-type")] {
+            let v = ""
+            let found: Vec<u32> = []
+            pairs_named(p, s.about, field, mut found)
+            if found.len() > 0 { v = one_text(mut p, kid(p, found[0], 0), mut cx)? }
+            else { v = one_text(mut p, call_below(p, s.about, field), mut cx)? }
+            if v != "" { parts.push("$label=$v") }
+        }
+    }
+    if s.service == "sns" || s.service == "sqs" {
+        let found: Vec<u32> = []
+        pairs_named(p, s.about, "MessageAttributes", mut found)
+        for m in found {
+            let obj = object_of(mut p, kid(p, m, 0), 0)?
+            for pair in kids_of(p, obj) {
+                if nk(p, pair) != PAIR { continue }
+                let values: Vec<u32> = []
+                pairs_named(p, pair, "StringValue", mut values)
+                if values.len() == 0 { continue }
+                let v = one_text(mut p, kid(p, values[0], 0), mut cx)?
+                if v != "" { parts.push("${nname(p, pair)}=$v") }
+            }
+        }
+        let calls: Vec<u32> = []
+        below(p, s.about, CALL, mut calls)
+        for m in calls {
+            if nname(p, m) != "of" || nname(p, nup(p, m)) != "messageAttributes" { continue }
+            let args = kids_of(p, m)
+            let i: u64 = 1
+            while i + 1 < args.len() {
+                let key = one_text(mut p, args[i], mut cx)?
+                let v = one_text(mut p, call_below(p, args[i + 1], "stringValue"), mut cx)?
+                if key != "" && v != "" { parts.push("$key=$v") }
+                i += 2
+            }
+        }
+    }
+    std.text.join(parts, ";")
+}
+
+/// The texts in the lists of a JSON object under one of these keys.
+fn listed_under(json: str, keys: [str]) -> Option<Vec<str>> {
+    try { under(json, keys)? } catch {
+        std.json.Bad { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+fn under(json: str, keys: [str]) -> Option<Vec<str>> fails { std.json.Bad, std.Malformed } {
+    let top = std.json.Cursor.new(std.bytes.of_str(json))
+    let .Some(doc) = top.next_doc()? else { return .None }
+    let all = flat(doc)?
+    for k in keys {
+        if all.lists.get_cloned(k) is .Some(v) { return .Some(v) }
+    }
+    .None
+}
+
+fn event_value(event: str, key: str) -> str {
+    for part in event.split(";") {
+        if part.starts_with("$key=") { return part[key.len() + 1..part.len()].clone() }
+    }
+    ""
+}
+
+/// The rules or subscriptions whose pattern the event passes; `?name` when the pattern cannot be judged.
+fn selected_by(c: Cloud, s: Site, to: Res, event: str) -> str {
+    let out = ""
+    if event == "" { return out }
+    if s.service == "events" {
+        let source = event_value(event, "source")
+        let detail = event_value(event, "detail-type")
+        for pt in c.patterns {
+            let sources = listed_under(pt.1, ["source"])
+            let types = listed_under(pt.1, ["detailType", "detail-type"])
+            if sources is .None && types is .None { list_add(mut out, "?${pt.0}"); continue }
+            let ok = true
+            if sources is .Some(l) { if !l.any({ x => x == source }) { ok = false } }
+            if types is .Some(l) { if !l.any({ x => x == detail }) { ok = false } }
+            if ok { list_add(mut out, pt.0) }
+        }
+    }
+    if s.service == "sns" {
+        let topic = hex(to.id)
+        for sub in c.subs {
+            if sub.0 != topic || sub.2 == "" { continue }
+            for part in event.split(";") {
+                let kv = part.split("=")
+                if kv.len() == 2 && sub.2.contains("\"${kv[0]}\"") && sub.2.contains("\"${kv[1]}\"") { list_add(mut out, sub.1) }
+            }
+        }
+    }
+    out
+}
+
+fn put_made(mut out: std.bytes.Bytes, m: Made) {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(m.from)
+    body.push_bytes(m.to)
+    grafel.wire.put_str(mut body, std.bytes.of_str(m.kind))
+    grafel.wire.put_str(mut body, std.bytes.of_str(""))
+    let props: Vec<(str, str)> = []
+    if m.also != "" { props.push(("also", m.also.clone())) }
+    props.push(("bound", "sdk"))
+    if m.code != "" { props.push(("code", m.code.clone())) }
+    if m.event != "" { props.push(("event", m.event.clone())) }
+    props.push(("file", m.file.clone()))
+    if m.holders != "" {
+        let who = m.holders.split(",")
+        who.sort_by { a, b => a.cmp(b) }
+        props.push(("for", std.text.join(who, ",")))
+    }
+    props.push(("line", "${m.line}"))
+    if m.profile != "" { props.push(("profile", m.profile.clone())) }
+    if m.selected != "" { props.push(("selected", m.selected.clone())) }
+    props.push(("stages", if m.stages == "" { "-" } else { m.stages.clone() }))
+    grafel.wire.put_uvarint(mut body, props.len())
+    for i in 0..props.len() {
+        grafel.wire.put_str(mut body, std.bytes.of_str(props[i].0))
+        grafel.wire.put_str(mut body, std.bytes.of_str(props[i].1))
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+/// `key_at` of an identity written as hex.
+fn key_of_hex(s: str) -> u64 {
+    let out: u64 = 0
+    if s.len() != 32 { return out }
+    for i in 0..16 { out = out * 16 + hex_digit(s.byte(i)) }
+    out
+}
+
+fn hex_digit(c: u8) -> u64 { if c >= 'a' { c.to_u64() - 87 } else { c.to_u64() - 48 } }

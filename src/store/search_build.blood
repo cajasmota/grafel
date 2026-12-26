@@ -1,0 +1,237 @@
+/// Building search.idx and search.vec (docs/formats.md) from a graph and the sources it was made from.
+namespace grafel.search
+
+@derive(Copy)
+pub struct Built { entities: u64, words: u64 }
+
+@derive(Copy)
+struct Post { doc: u32, tf: u32 }
+
+/// What one run collects: the word table and postings, and the words of the entity at hand.
+struct Index {
+    stop: Terms,
+    terms: Terms,
+    posts: Vec<Vec<Post>>,
+    tf: Vec<u32>,
+    used: Vec<u32>,
+    stemmed: std.bytes.Bytes,
+    words: Words,
+    dl: u32,
+    pieces: u64,
+}
+
+fn Index.new() -> Index {
+    Index { stop: stop_words(), terms: Terms.new(), posts: [], tf: [], used: [], stemmed: std.bytes.Bytes.new(), words: Words.new(), dl: 0, pieces: 0 }
+}
+
+/// Counts the words of `text` with weight `weight`, for the word index and, with `emb`, for the vector.
+fn take(mut ix: Index, text: [u8], weight: u32, mut emb: Embedder, pk: Option<Pack>) {
+    split_into(text, mut ix.words)
+    let from: u64 = 0
+    for k in 0..ix.words.ends.len() {
+        let to = ix.words.ends[k].to_u64()
+        let w = ix.words.b.view_of()[from..to]
+        from = to
+        if ix.pieces < MAX_PIECES {
+            ix.pieces += 1
+            match pk {
+                .Some(p) => emb.add(p, w, weight),
+                .None => {},
+            }
+        }
+        if !index_word(w, ix.stop, mut ix.stemmed) { continue }
+        let (id, new) = Terms.add(mut ix.terms, ix.stemmed.view_of())
+        if new {
+            ix.posts.push([])
+            ix.tf.push(0)
+        }
+        let i = id.to_u64()
+        if ix.tf[i] == 0 { ix.used.push(id) }
+        ix.tf[i] += weight
+        ix.dl += weight
+    }
+}
+
+/// The words counted for the entity just taken, each as many times as it counts, in `out`; the counts are then cleared.
+/// The word table of graph.db holds this text (src/db_search.blood).
+fn Index.drain_text(mut ix: Index, mut out: std.bytes.Bytes) {
+    out.clear()
+    for id in ix.used {
+        let i = id.to_u64()
+        let c = ix.tf[i].to_u64()
+        let w = Terms.word(ix.terms, i)
+        for _ in 0..c {
+            out.push_bytes(w)
+            out.push_byte(' ')
+        }
+        ix.tf[i] = 0
+    }
+    ix.used.clear()
+    ix.dl = 0
+    ix.pieces = 0
+}
+
+/// Moves the counts of the entity `doc` into the postings, and returns its length.
+priv fn Index.close_entity(mut ix: Index, doc: u32) -> u32 {
+    for id in ix.used {
+        let i = id.to_u64()
+        ix.posts[i].push(Post { doc, tf: ix.tf[i] })
+        ix.tf[i] = 0
+    }
+    ix.used.clear()
+    let dl = ix.dl
+    ix.dl = 0
+    ix.pieces = 0
+    dl
+}
+
+fn close_pack(move pk: Option<Pack>) {
+    match move pk {
+        .Some(p) => Pack.close(move p),
+        .None => {},
+    }
+}
+
+/// One entity's entry in the list of source files read so far.
+priv fn source_at(mut files: Vec<Source>, mut seen: Map<str, u64>, root: str, path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    match seen.lookup(path.clone()) {
+        .Some(i) => i,
+        .None => {
+            let at = files.len()
+            // A resource known only by its name has no file.
+            let data: Vec<u8> = []
+            if path != "" { data = std.sys.Fs.read(std.path.join(root, path))? }
+            files.push(source_of(move data))
+            seen.insert(path.clone(), at)
+            at
+        }
+    }
+}
+
+/// Appends the text of one entity: name (counted `NAME_WEIGHT` times), path, signature, comment.
+fn entity_text(mut ix: Index, name: str, file: str, line: u32, f: Source, blind: bool, mut text: std.bytes.Bytes, mut emb: Embedder, pk: Option<Pack>) {
+    take(mut ix, std.bytes.of_str(name), NAME_WEIGHT, mut emb, pk)
+    take(mut ix, std.bytes.of_str(file), 1, mut emb, pk)
+    let py = file.ends_with(".py")
+    text.clear()
+    signature(f, line.to_u64(), py, mut text)
+    take(mut ix, text.view_of(), 1, mut emb, pk)
+    if !blind {
+        text.clear()
+        comment(f, line.to_u64(), py, mut text)
+        take(mut ix, text.view_of(), 1, mut emb, pk)
+    }
+}
+
+/// The words of an entity whose signature and comment are given (from syntax.text, T40d part 3): the same words as
+/// `entity_text` takes for them, in the same order.
+fn entity_text_of(mut ix: Index, name: str, file: str, sig: [u8], com: [u8], blind: bool, mut emb: Embedder, pk: Option<Pack>) {
+    take(mut ix, std.bytes.of_str(name), NAME_WEIGHT, mut emb, pk)
+    take(mut ix, std.bytes.of_str(file), 1, mut emb, pk)
+    take(mut ix, sig, 1, mut emb, pk)
+    if !blind { take(mut ix, com, 1, mut emb, pk) }
+}
+
+/// The entities that can be found, in number order, with their lengths.
+struct Docs { ids: Vec<u32>, lens: Vec<u32>, total: u64 }
+
+priv fn searched(e: grafel.graph.Entity) -> bool { e.line != 0 && e.sub != "file" && e.sub != "field" }
+
+priv fn run(g: grafel.graph.Graph, root: str, out: str, pk: Option<Pack>, blind: Set<u32>) -> Built needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let dim: u64 = match pk {
+        .Some(p) => p.dim,
+        .None => 0,
+    }
+    let ix = Index.new()
+    let docs = Docs { ids: [], lens: [], total: 0 }
+    let files: Vec<Source> = []
+    let seen: Map<str, u64> = []
+    let text = std.bytes.Bytes.new()
+    let emb = Embedder.new(dim)
+    let norms = std.bytes.Bytes.new()
+    let values = std.bytes.Bytes.new()
+    let n = grafel.graph.Graph.count(g)
+    let together = grafel.graph.Graph.files_together(g)
+    for u in 0..n {
+        let e = grafel.graph.Graph.entity(g, u.to_u32())?
+        if !searched(e) { continue }
+        // Of a lean graph a file is done when the next one starts: one source is held, not all.
+        if together && !seen.contains(e.file.clone()) {
+            files.clear()
+            seen.clear()
+        }
+        let at = source_at(mut files, mut seen, root, e.file)?
+        entity_text(mut ix, e.name, e.file, e.line, files[at], blind.contains(e.id), mut text, mut emb, pk)
+        finish(mut ix, mut docs, e.id)
+        if dim > 0 { norms.push_u64_le(emb.quantize(mut values)) }
+    }
+    write_words(std.path.join(out, "search.idx"), docs, ix)?
+    if dim > 0 {
+        let head = std.bytes.Bytes.with_capacity(24 + 12 * docs.ids.len() + values.len())
+        head.push_str("GPSV")
+        for v in [1u32, docs.ids.len().to_u32(), dim.to_u32(), 1, TOP.to_u32()] { head.push_u32_le(v) }
+        for id in docs.ids { head.push_u32_le(id) }
+        head.push_bytes(norms.view_of())
+        head.push_bytes(values.view_of())
+        replace_file(std.path.join(out, "search.vec"), head)?
+    }
+    Built { entities: docs.ids.len(), words: Terms.len(ix.terms) }
+}
+
+fn finish(mut ix: Index, mut docs: Docs, id: u32) {
+    let doc = docs.ids.len().to_u32()
+    let dl = Index.close_entity(mut ix, doc)
+    docs.ids.push(id)
+    docs.lens.push(dl)
+    docs.total += dl.to_u64()
+}
+
+/// The file is written under another name first: a reader never sees half of it.
+priv fn replace_file(path: str, move b: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let tmp = "${path}.tmp"
+    std.sys.Fs.write(tmp, b.into_vec())?
+    std.sys.Fs.rename(tmp, path)?
+}
+
+/// search.idx: "GPSW", u32 1, u32 entities, u32 words; entity numbers; per word u32 text start and u32 posting start,
+/// and one pair for the ends; the word texts in byte order; postings of u32 entity and u16 impact.
+fn write_words(path: str, docs: Docs, ix: Index) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let nt = Terms.len(ix.terms)
+    let order: Vec<u32> = Vec.with_capacity(nt)
+    for i in 0..nt { order.push(i.to_u32()) }
+    order.sort_by { a, b => std.slice.cmp(Terms.word(ix.terms, a.to_u64()), Terms.word(ix.terms, b.to_u64())) }
+    let nd = docs.ids.len()
+    let w = std.bytes.Bytes.new()
+    w.push_str("GPSW")
+    for v in [1u32, nd.to_u32(), nt.to_u32()] { w.push_u32_le(v) }
+    for id in docs.ids { w.push_u32_le(id) }
+    let at: u32 = 0
+    let pat: u32 = 0
+    for t in order {
+        w.push_u32_le(at)
+        w.push_u32_le(pat)
+        at += Terms.word(ix.terms, t.to_u64()).len().to_u32()
+        pat += ix.posts[t.to_u64()].len().to_u32()
+    }
+    w.push_u32_le(at)
+    w.push_u32_le(pat)
+    for t in order { w.push_bytes(Terms.word(ix.terms, t.to_u64())) }
+    // BM25 (k1 1.2, b 0.75), worked out here and stored as a whole number: a question only adds.
+    let count = nd.to_f64()
+    let avg = docs.total.to_f64() / count
+    let norm: Vec<f64> = Vec.with_capacity(nd)
+    for l in docs.lens { norm.push(1.2 * (0.25 + 0.75 * l.to_f64() / avg)) }
+    for t in order {
+        let posts = ix.posts[t.to_u64()].view_of()
+        let df = posts.len().to_f64()
+        let idf = std.f64.ln(1.0 + (count - df + 0.5) / (df + 0.5))
+        for p in posts {
+            let tf = p.tf.to_f64()
+            let x = 1024.0 * idf * (tf * 2.2) / (tf + norm[p.doc.to_u64()])
+            let v = (x + 0.5).to_u32()
+            w.push_u32_le(p.doc)
+            w.push_u16_le((if v > 65535 { 65535 } else { v }).to_u16())
+        }
+    }
+    replace_file(path, w)?
+}

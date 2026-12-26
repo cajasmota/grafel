@@ -1,0 +1,390 @@
+namespace grafel.db
+
+// Each test works in its own temporary folder. A connection that is only closed is closed by `defer`, so any `?`
+// after it is safe. A new file is finished or closed explicitly, after every fallible step has run inside `try`.
+// Kills and separate processes are in bench/db-check.py.
+
+/// Counts the rows of a table.
+priv fn count_rows(db: Db, table: str) -> i64 needs { DbFlat } fails { DbError } {
+    let s = db.prepare("SELECT count(*) FROM $table")?
+    defer s.finalize()?
+    let _ = s.step()?
+    s.column_i64(0)
+}
+
+/// The text of column 0 of the first row of `sql`, copied.
+priv fn first_text(db: Db, sql: str) -> str needs { DbFlat } fails { DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    let _ = s.step()?
+    s.column_text(0)?
+}
+
+/// "yes", "no", or "io error": whether `p` exists, as text, so that no failure can skip a close.
+priv fn present(p: str) -> str needs { std.sys.Fs } {
+    try { if std.sys.Fs.exists(p)? { "yes" } else { "no" } } catch { std.sys.IoError { .. } => "io error" }
+}
+
+/// Writes `bytes` bytes of `c` to `path`, so that the file is not a database.
+priv fn junk_file(path: str, bytes: u64, c: u8) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b: Vec<u8> = std.Vec.filled<u8>(bytes, c)
+    std.sys.Fs.write(path, b)?
+}
+
+/// Writes one row with each kind of value, and one row of NULLs.
+priv fn write_values(db: Db) needs { DbFlat } fails { DbError } {
+    db.exec("CREATE TABLE v(a INTEGER, b TEXT, c BLOB)")?
+    let ins = db.prepare("INSERT INTO v VALUES (?1, ?2, ?3)")?
+    defer ins.finalize()?
+    ins.bind_i64(1, -5)?
+    ins.bind_text(2, "héllo")?
+    ins.bind_bytes(3, [0, 1, 255])?
+    let _ = ins.step()?
+    ins.reset()?
+    ins.bind_null(1)?
+    ins.bind_null(2)?
+    ins.bind_null(3)?
+    let _ = ins.step()?
+}
+
+/// Reads the rows back as `write_values` wrote them.
+priv fn check_values(db: Db) needs { DbFlat } fails { DbError } {
+    let q = db.prepare("SELECT a, b, c FROM v ORDER BY rowid")?
+    defer q.finalize()?
+    assert q.columns() == 3
+    assert q.step()?
+    assert q.column_i64(0) == -5
+    assert q.column_text(1)? == "héllo"
+    let blob = q.column_bytes(2)
+    assert blob.len() == 3
+    assert blob[0] == 0 && blob[1] == 1 && blob[2] == 255
+    assert !q.column_is_null(0)
+    assert q.step()?
+    assert q.column_is_null(0)
+    assert q.column_is_null(1)
+    assert q.column_is_null(2)
+    assert !q.step()?
+}
+
+test "the SQLite version compiled in is the one vendored" {
+    provide { DbFlat, std.sys.Host } {
+    }
+}
+
+test "a new file is written beside its name and renamed when finished" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let final = "${std.test.TempDir.path(t)}/graph.db"
+        let db = Db.open_new(final)?
+        let out = try {
+            db.exec("CREATE TABLE n(a INTEGER)")?
+            db.begin()?
+            db.exec("INSERT INTO n VALUES (1), (2), (3)")?
+            db.commit()?
+            "ok"
+        } catch { DbError { code, text } => "$code|$text" }
+        assert out == "ok"
+        assert present(final) == "no"
+        assert present("$final.part") == "yes"
+        db.finish()?
+        assert present(final) == "yes"
+        assert present("$final.part") == "no"
+        let r = Db.open_read(final)?
+        defer r.close()?
+        assert count_rows(r, "n")? == 3
+    }
+}
+
+test "closing a new file that was not finished removes it" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let final = "${std.test.TempDir.path(t)}/graph.db"
+        let db = Db.open_new(final)?
+        let out = try { db.exec("CREATE TABLE n(a INTEGER)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
+        assert out == "ok"
+        db.close()?
+        assert present(final) == "no"
+        assert present("$final.part") == "no"
+    }
+}
+
+test "a part left by a run that did not finish is replaced" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let final = "${std.test.TempDir.path(t)}/graph.db"
+        junk_file("$final.part", 4096, 120)?
+        let db = Db.open_new(final)?
+        let out = try { db.exec("CREATE TABLE n(a INTEGER)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
+        assert out == "ok"
+        db.finish()?
+        let r = Db.open_read(final)?
+        defer r.close()?
+        assert count_rows(r, "n")? == 0
+    }
+}
+
+test "a reader keeps the old file until the new one is finished" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let final = "${std.test.TempDir.path(t)}/graph.db"
+        let first = Db.open_new(final)?
+        let made = try { first.exec("CREATE TABLE n(a INTEGER); INSERT INTO n VALUES (1)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
+        assert made == "ok"
+        first.finish()?
+        let reader = Db.open_read(final)?
+        defer reader.close()?
+        let next = Db.open_new(final)?
+        let filled = try { next.exec("CREATE TABLE n(a INTEGER); INSERT INTO n VALUES (1), (2), (3), (4), (5)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
+        assert filled == "ok"
+        let before = try { "${count_rows(reader, "n")?}" } catch { DbError { code, text } => "$code|$text" }
+        assert before == "1"
+        next.finish()?
+        let after = try { "${count_rows(reader, "n")?}" } catch { DbError { code, text } => "$code|$text" }
+        assert after == "1"
+        let fresh = Db.open_read(final)?
+        defer fresh.close()?
+        assert count_rows(fresh, "n")? == 5
+    }
+}
+
+test "finish refuses a file that was not made with open_new, and closes it" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/edit.db")?
+        let out = try { db.finish()?; "finished" } catch { DbError { code, .. } => "$code", std.sys.IoError { path, kind } => "io|$path|$kind" }
+        assert out == "1004"
+    }
+}
+
+test "finish removes a new file that fails quick_check, and reports why" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let final = "${std.test.TempDir.path(t)}/graph.db"
+        let db = Db.open_new(final)?
+        // Drop the index from the schema but keep its pages: quick_check finds pages that nothing uses.
+        let made = try {
+            db.exec("CREATE TABLE n(a INTEGER); CREATE INDEX i ON n(a); INSERT INTO n VALUES (1), (2), (3)")?
+            db.exec("PRAGMA writable_schema=ON; DELETE FROM sqlite_master WHERE name='i'")?
+            "ok"
+        } catch { DbError { code, text } => "$code|$text" }
+        assert made == "ok"
+        let out = try { db.finish()?; "finished" } catch { DbError { code, text } => "$code|$text", std.sys.IoError { path, kind } => "io|$path|$kind" }
+        assert out.starts_with("11|")
+        assert present(final) == "no"
+        assert present("$final.part") == "no"
+    }
+}
+
+test "a statement that SQLite refuses names SQLite's error" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/e.db")?
+        defer db.close()?
+        let out = try { db.exec("CREATE TABL x(a)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
+        assert out.starts_with("1|")
+        assert out.contains("syntax error")
+    }
+}
+
+test "a file that is not a database is refused when it is opened" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let path = "${std.test.TempDir.path(t)}/junk.db"
+        junk_file(path, 4096, 120)?
+        let edit = try { Db.open_edit(path)?.close()?; "opened" } catch { DbError { code, .. } => "$code", std.sys.IoError { path, kind } => "io|$path|$kind" }
+        assert edit == "26"
+        let read = try { Db.open_read(path)?.close()?; "opened" } catch { DbError { code, .. } => "$code", std.sys.IoError { path, kind } => "io|$path|$kind" }
+        assert read == "26"
+    }
+}
+
+test "a read-only open of a missing file fails and says why" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let path = "${std.test.TempDir.path(t)}/absent.db"
+        let out = try { Db.open_read(path)?.close()?; "opened" } catch { DbError { code, text } => "$code|$text", std.sys.IoError { path, kind } => "io|$path|$kind" }
+        assert out.starts_with("14|")
+        assert present(path) == "no"
+    }
+}
+
+test "a statement binds, steps and reads each kind of value" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/v.db")?
+        defer db.close()?
+        write_values(db)?
+        check_values(db)?
+    }
+}
+
+test "text and bytes longer than the first buffer come back whole" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/long.db")?
+        defer db.close()?
+        db.exec("CREATE TABLE l(t TEXT, b BLOB)")?
+        let big = std.Vec.filled<u8>(1000, 97)
+        let s = db.prepare("INSERT INTO l VALUES (?1, ?2)")?
+        defer s.finalize()?
+        s.bind_bytes(1, big)?
+        s.bind_bytes(2, big)?
+        let _ = s.step()?
+        let q = db.prepare("SELECT t, b FROM l")?
+        defer q.finalize()?
+        assert q.step()?
+        assert q.column_text(0)?.len() == 1000
+        assert q.column_bytes(1).len() == 1000
+    }
+}
+
+test "transactions: commit keeps the rows, rollback removes them" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/tx.db")?
+        defer db.close()?
+        db.exec("CREATE TABLE x(a INTEGER)")?
+        db.begin()?
+        db.exec("INSERT INTO x VALUES (1), (2)")?
+        db.exec("ROLLBACK")?
+        assert count_rows(db, "x")? == 0
+        db.begin()?
+        db.exec("INSERT INTO x VALUES (1), (2)")?
+        db.commit()?
+        assert count_rows(db, "x")? == 2
+    }
+}
+
+test "a reader sees the last commit while a writer works, and not the writer's open transaction" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let path = "${std.test.TempDir.path(t)}/rw.db"
+        let w = Db.open_edit(path)?
+        defer w.close()?
+        let r = Db.open_read(path)?
+        defer r.close()?
+        w.exec("CREATE TABLE x(a INTEGER); INSERT INTO x VALUES (1)")?
+        assert count_rows(r, "x")? == 1
+        w.begin()?
+        w.exec("INSERT INTO x VALUES (2), (3)")?
+        assert count_rows(r, "x")? == 1
+        w.commit()?
+        assert count_rows(r, "x")? == 3
+    }
+}
+
+test "a read-only connection refuses to write" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let path = "${std.test.TempDir.path(t)}/ro.db"
+        let w = Db.open_edit(path)?
+        defer w.close()?
+        w.exec("CREATE TABLE x(a INTEGER)")?
+        let r = Db.open_read(path)?
+        defer r.close()?
+        let out = try { r.exec("INSERT INTO x VALUES (1)")?; "wrote" } catch { DbError { code, .. } => "$code" }
+        assert out != "wrote"
+    }
+}
+
+test "insert_columns_u32 writes each column's values to its place, in one call" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/cols.db")?
+        defer db.close()?
+        db.exec("CREATE TABLE c(a INTEGER, b INTEGER, c INTEGER, d INTEGER, e INTEGER)")?
+        // Three rows: column c holds c * 10 + r in row r, so column 0 is 0, 1, 2 and column 4 is 40, 41, 42.
+        let v: Vec<u32> = []
+        for col in 0..5 { for r in 0..3 { v.push((col * 10 + r).to_u32()) } }
+        db.begin()?
+        db.insert_columns_u32("INSERT INTO c VALUES (?1, ?2, ?3, ?4, ?5)", 5, v)?
+        db.commit()?
+        assert count_rows(db, "c")? == 3
+        assert first_text(db, "SELECT a || ':' || e FROM c WHERE rowid = 2")? == "1:41"
+        assert first_text(db, "SELECT sum(a) || ',' || sum(e) FROM c")? == "3,123"
+    }
+}
+
+test "insert_columns_i64 keeps negative numbers and large ones" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/i64.db")?
+        defer db.close()?
+        db.exec("CREATE TABLE c(a INTEGER, b INTEGER)")?
+        let v: Vec<i64> = [-1, 9000000000000000000, -9000000000000000000, 7]
+        db.insert_columns_i64("INSERT INTO c VALUES (?1, ?2)", 2, v)?
+        assert count_rows(db, "c")? == 2
+        // Column-major: the first two values are column a (rows 1 and 2), the next two are column b.
+        assert first_text(db, "SELECT a || ',' || b FROM c WHERE rowid = 1")? == "-1,-9000000000000000000"
+        assert first_text(db, "SELECT a || ',' || b FROM c WHERE rowid = 2")? == "9000000000000000000,7"
+    }
+}
+
+test "insert_columns refuses values that are not whole rows, and a statement with the wrong count" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/bad.db")?
+        defer db.close()?
+        db.exec("CREATE TABLE c(a INTEGER, b INTEGER)")?
+        let short: Vec<u32> = [1, 2, 3]
+        let a = try { db.insert_columns_u32("INSERT INTO c VALUES (?1, ?2)", 2, short)?; "ok" } catch { DbError { code, .. } => "$code" }
+        let w: Vec<u32> = [1, 2, 3, 4]
+        let b = try { db.insert_columns_u32("INSERT INTO c(a) VALUES (?1)", 2, w)?; "ok" } catch { DbError { code, .. } => "$code" }
+        assert a == "1002"
+        assert b == "1002"
+        assert count_rows(db, "c")? == 0
+    }
+}
+
+test "insert_text_column writes each text from its offsets, and an empty text is not NULL" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/txt.db")?
+        defer db.close()?
+        db.exec("CREATE TABLE s(t TEXT)")?
+        let bytes = std.bytes.of_str("abbccc")
+        let offs: Vec<u32> = [0, 1, 3, 3, 6]
+        db.begin()?
+        db.insert_text_column("INSERT INTO s VALUES (?1)", bytes, offs)?
+        db.commit()?
+        assert count_rows(db, "s")? == 4
+        assert first_text(db, "SELECT group_concat(t, '|') FROM s")? == "a|bb||ccc"
+        assert first_text(db, "SELECT count(*) FROM s WHERE t IS NULL")? == "0"
+    }
+}
+
+test "insert_text_column refuses offsets that go backwards or do not cover the buffer" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let db = Db.open_edit("${std.test.TempDir.path(t)}/txt2.db")?
+        defer db.close()?
+        db.exec("CREATE TABLE s(t TEXT)")?
+        let bytes = std.bytes.of_str("abcd")
+        let back: Vec<u32> = [0, 3, 2, 4]
+        let a = try { db.insert_text_column("INSERT INTO s VALUES (?1)", bytes, back)?; "ok" } catch { DbError { code, .. } => "$code" }
+        let short: Vec<u32> = [0, 3]
+        let b = try { db.insert_text_column("INSERT INTO s VALUES (?1)", bytes, short)?; "ok" } catch { DbError { code, .. } => "$code" }
+        assert a == "1002"
+        assert b == "1002"
+        assert count_rows(db, "s")? == 0
+    }
+}

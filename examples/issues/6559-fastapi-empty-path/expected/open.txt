@@ -1,0 +1,12 @@
+issue #6559 (closed): the two fastapi decorator regexes require at least one path character, so a route registered at a prefixed router's own path is dropped before any prefix fold r
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT endpoint GET /items for list_items (router prefix /items, path "")
+
+verdict: missing - no FastAPI rules
+
+came:
+list_items in routes.py -CALLS-> ext:?get [UNRESOLVED] :4

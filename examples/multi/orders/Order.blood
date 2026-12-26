@@ -1,0 +1,5 @@
+namespace multi.orders
+
+pub struct Order { price: u64 }
+
+pub fn total(o: Order) -> u64 { o.price }

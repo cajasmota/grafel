@@ -1,0 +1,636 @@
+Archive -TRIGGERS-> DropFn  :52
+AuditFn -RUNS-> audit  :7
+AuditQueue -TRIGGERS-> AuditFn  :32
+ChannelsStack -EXTENDS-> outside -2  :9
+ChargeFn -RUNS-> charge  :7
+ConsumersStack -EXTENDS-> outside -2  :16
+ConsumersStack.constructor -CALLS-> handlerFn  :27
+ConsumersStack.constructor -CALLS-> outside -15  :21
+ConsumersStack.constructor -CALLS-> outside -16  :21
+ConsumersStack.constructor -CALLS-> outside -17  :22
+ConsumersStack.constructor -CALLS-> outside -18  :29
+ConsumersStack.constructor -CALLS-> outside -19  :29
+ConsumersStack.constructor -CALLS-> outside -20  :34
+ConsumersStack.constructor -CALLS-> outside -21  :39
+ConsumersStack.constructor -CALLS-> outside -22  :39
+ConsumersStack.constructor -CALLS-> outside -23  :46
+ConsumersStack.constructor -CALLS-> outside -24  :47
+ConsumersStack.constructor -CALLS-> outside -25  :50
+ConsumersStack.constructor -CALLS-> outside -26  :58
+ConsumersStack.constructor -CALLS-> outside -27  :67
+ConsumersStack.constructor -CALLS-> outside -28  :80
+Delivered -TRIGGERS-> NotifyFn  :63
+DropFn -RUNS-> fileDrop  :7
+Dumps -SENDS_TO-> Extra  :54
+EnrichFn -RUNS-> enrich  :7
+Extra -TRIGGERS-> AuditFn  :34
+FlowsStack -EXTENDS-> outside -2  :14
+FlowsStack.constructor -CALLS-> handlerFn  :18
+FlowsStack.constructor -CALLS-> outside -28  :67
+FlowsStack.constructor -CALLS-> outside -34  :30
+FlowsStack.constructor -CALLS-> outside -35  :30
+FlowsStack.constructor -CALLS-> outside -36  :30
+FlowsStack.constructor -CALLS-> outside -37  :33
+FlowsStack.constructor -CALLS-> outside -38  :33
+FlowsStack.constructor -CALLS-> outside -39  :40
+FlowsStack.constructor -CALLS-> outside -40  :45
+FlowsStack.constructor -CALLS-> outside -41  :47
+FlowsStack.constructor -CALLS-> outside -42  :53
+FlowsStack.constructor -CALLS-> outside -43  :54
+FlowsStack.constructor -CALLS-> outside -44  :54
+FlowsStack.constructor -CALLS-> outside -45  :54
+FlowsStack.constructor -CALLS-> outside -46  :54
+FlowsStack.constructor -CALLS-> outside -47  :55
+FlowsStack.constructor -CALLS-> outside -48  :57
+FlowsStack.constructor -CALLS-> outside -49  :61
+FlowsStack.constructor -CALLS-> outside -50  :65
+FlowsStack.constructor -CALLS-> outside -51  :66
+FlowsStack.constructor -CALLS-> outside -52  :82
+FlowsStack.constructor -CALLS-> outside -53  :82
+FlowsStack.constructor -CALLS-> outside -54  :83
+Inbox -TRIGGERS-> DropFn  :50
+IntakeFn -RUNS-> intake  :7
+Ledger -PASSES_NAME-> Sweeper  :82
+Night -TRIGGERS-> NightlyFlow  :65
+NightlyFlow -TRIGGERS-> OrderFlow  :62
+NotifyFn -RUNS-> notify  :7
+NotifyFn -SENDS_TO-> parcel-intake  :69
+OrderFlow -MAY_WRITE-> Ledger  :43
+OrderFlow -PASSES_NAME-> UnusedFn  :67
+OrderFlow -SENDS_TO-> Failures  :39
+OrderFlow -SENDS_TO-> Notices  :48
+OrderFlow -TRIGGERS-> ChargeFn  :38
+OrderFlow -TRIGGERS-> ReserveFn  :37
+OrderFlow -TRIGGERS-> ShipFn  :45
+OrderPipe -TRIGGERS-> EnrichFn  :76
+OrderPipe -TRIGGERS-> OrderFlow  :77
+Orders -TRIGGERS-> OrderPipe  :74
+Raw -TRIGGERS-> AuditFn  :36
+RefundFn -RUNS-> refund  :7
+RelicFn -RUNS-> charge  :7
+ReserveFn -RUNS-> reserve  :7
+ReturnsFlow -SENDS_TO-> Notices  :32
+ReturnsFlow -TRIGGERS-> RefundFn  :32
+RowFn -RUNS-> rowChange  :7
+ShipFn -RUNS-> ship  :7
+Sweeper -MAY_READ-> Ledger  :83
+TracedFn -RUNS-> traced  :7
+UnusedFn -RUNS-> unused  :7
+UnusedFn -SENDS_TO-> OrderFlow  :66
+app.ts -IMPORTS-> channels-stack.ts  :1
+app.ts -IMPORTS-> consumers-stack.ts  :1
+app.ts -IMPORTS-> flows-stack.ts  :1
+app.ts -IMPORTS-> names.ts  :1
+app.ts -IMPORTS-> outside -1  :1
+channels-stack.ts -IMPORTS-> outside -1  :1
+channels-stack.ts -IMPORTS-> outside -3  :1
+channels-stack.ts -IMPORTS-> outside -4  :1
+channels-stack.ts -IMPORTS-> outside -5  :1
+channels-stack.ts -IMPORTS-> outside -6  :1
+channels-stack.ts -IMPORTS-> outside -7  :1
+channels-stack.ts -IMPORTS-> outside -8  :1
+consumers-stack.ts -IMPORTS-> fn.ts  :1
+consumers-stack.ts -IMPORTS-> outside -1  :1
+consumers-stack.ts -IMPORTS-> outside -10  :1
+consumers-stack.ts -IMPORTS-> outside -11  :1
+consumers-stack.ts -IMPORTS-> outside -12  :1
+consumers-stack.ts -IMPORTS-> outside -13  :1
+consumers-stack.ts -IMPORTS-> outside -14  :1
+consumers-stack.ts -IMPORTS-> outside -3  :1
+consumers-stack.ts -IMPORTS-> outside -4  :1
+consumers-stack.ts -IMPORTS-> outside -5  :1
+consumers-stack.ts -IMPORTS-> outside -6  :1
+consumers-stack.ts -IMPORTS-> outside -7  :1
+consumers-stack.ts -IMPORTS-> outside -8  :1
+consumers-stack.ts -IMPORTS-> outside -9  :1
+fact Archive app = bin/app.ts
+fact Archive app_stages = -
+fact Archive file = lib/consumers-stack.ts
+fact Archive origin = created
+fact Archive path = Consumers/Archive
+fact Archive qname = cdk:bin/app.ts:Consumers/Archive
+fact Archive stages = -
+fact Archive stages = -
+fact Archive when = always
+fact Archive when = always
+fact AuditFn app = bin/app.ts
+fact AuditFn app_stages = -
+fact AuditFn file = lib/fn.ts
+fact AuditFn note = handler=lib/fn.ts:8
+fact AuditFn origin = created
+fact AuditFn path = Consumers/AuditFn
+fact AuditFn qname = cdk:bin/app.ts:Consumers/AuditFn
+fact AuditFn stages = -
+fact AuditFn stages = -
+fact AuditFn when = always
+fact AuditFn when = always
+fact AuditQueue app = bin/app.ts
+fact AuditQueue app_stages = -
+fact AuditQueue file = lib/consumers-stack.ts
+fact AuditQueue origin = created
+fact AuditQueue path = Channels/AuditQueue
+fact AuditQueue qname = cdk:bin/app.ts:Channels/AuditQueue
+fact AuditQueue stages = -
+fact AuditQueue stages = -
+fact AuditQueue when = always
+fact AuditQueue when = always
+fact ChargeFn app = bin/app.ts
+fact ChargeFn app_stages = -
+fact ChargeFn file = lib/fn.ts
+fact ChargeFn note = handler=lib/fn.ts:8
+fact ChargeFn origin = created
+fact ChargeFn path = Flows/ChargeFn
+fact ChargeFn qname = cdk:bin/app.ts:Flows/ChargeFn
+fact ChargeFn stages = -
+fact ChargeFn stages = -
+fact ChargeFn when = always
+fact ChargeFn when = always
+fact Delivered app = bin/app.ts
+fact Delivered app_stages = -
+fact Delivered file = lib/consumers-stack.ts
+fact Delivered origin = created
+fact Delivered path = Consumers/Delivered
+fact Delivered pattern = {"source":["parcel.tracking"],"detailType":["Delivered"]}
+fact Delivered qname = cdk:bin/app.ts:Consumers/Delivered
+fact Delivered stages = -
+fact Delivered stages = -
+fact Delivered when = always
+fact Delivered when = always
+fact DropFn app = bin/app.ts
+fact DropFn app_stages = -
+fact DropFn file = lib/fn.ts
+fact DropFn note = handler=lib/fn.ts:8
+fact DropFn origin = created
+fact DropFn path = Consumers/DropFn
+fact DropFn qname = cdk:bin/app.ts:Consumers/DropFn
+fact DropFn stages = -
+fact DropFn stages = -
+fact DropFn when = always
+fact DropFn when = always
+fact Dumps app = bin/app.ts
+fact Dumps app_stages = -
+fact Dumps file = lib/consumers-stack.ts
+fact Dumps origin = created
+fact Dumps path = Consumers/Dumps
+fact Dumps qname = cdk:bin/app.ts:Consumers/Dumps
+fact Dumps stages = -
+fact Dumps stages = -
+fact Dumps when = always
+fact Dumps when = always
+fact EnrichFn app = bin/app.ts
+fact EnrichFn app_stages = -
+fact EnrichFn file = lib/fn.ts
+fact EnrichFn note = handler=lib/fn.ts:8
+fact EnrichFn origin = created
+fact EnrichFn path = Flows/EnrichFn
+fact EnrichFn qname = cdk:bin/app.ts:Flows/EnrichFn
+fact EnrichFn stages = -
+fact EnrichFn stages = -
+fact EnrichFn when = always
+fact EnrichFn when = always
+fact Extra app = bin/app.ts
+fact Extra app_stages = -
+fact Extra file = lib/consumers-stack.ts
+fact Extra origin = created
+fact Extra path = Consumers/Extra
+fact Extra qname = cdk:bin/app.ts:Consumers/Extra
+fact Extra stages = -
+fact Extra stages = -
+fact Extra when = always
+fact Extra when = always
+fact Failures app = bin/app.ts
+fact Failures app_stages = -
+fact Failures origin = created
+fact Failures path = Flows/Failures
+fact Failures qname = cdk:bin/app.ts:Flows/Failures
+fact Failures stages = -
+fact Failures when = always
+fact Inbox app = bin/app.ts
+fact Inbox app_stages = -
+fact Inbox file = lib/consumers-stack.ts
+fact Inbox origin = created
+fact Inbox path = Consumers/Inbox
+fact Inbox qname = cdk:bin/app.ts:Consumers/Inbox
+fact Inbox stages = -
+fact Inbox stages = -
+fact Inbox when = always
+fact Inbox when = always
+fact IntakeFn app = bin/app.ts
+fact IntakeFn app_stages = -
+fact IntakeFn file = lib/fn.ts
+fact IntakeFn note = handler=lib/fn.ts:8
+fact IntakeFn origin = created
+fact IntakeFn path = Consumers/IntakeFn
+fact IntakeFn qname = cdk:bin/app.ts:Consumers/IntakeFn
+fact IntakeFn stages = -
+fact IntakeFn stages = -
+fact IntakeFn vars = PARCELS_TABLE=.import
+fact IntakeFn when = always
+fact IntakeFn when = always
+fact L1Queue app = bin/app.ts
+fact L1Queue app_stages = -
+fact L1Queue origin = created
+fact L1Queue path = Consumers/L1Queue
+fact L1Queue qname = cdk:bin/app.ts:Consumers/L1Queue
+fact L1Queue stages = -
+fact L1Queue when = always
+fact Ledger app = bin/app.ts
+fact Ledger app_stages = -
+fact Ledger env = LEDGER_TABLE
+fact Ledger file = lib/flows-stack.ts
+fact Ledger origin = created
+fact Ledger path = Flows/Ledger
+fact Ledger qname = cdk:bin/app.ts:Flows/Ledger
+fact Ledger stages = -
+fact Ledger stages = -
+fact Ledger when = always
+fact Ledger when = always
+fact Night app = bin/app.ts
+fact Night app_stages = -
+fact Night file = lib/flows-stack.ts
+fact Night origin = created
+fact Night path = Flows/Night
+fact Night qname = cdk:bin/app.ts:Flows/Night
+fact Night stages = -
+fact Night stages = -
+fact Night when = always
+fact Night when = always
+fact NightlyFlow app = bin/app.ts
+fact NightlyFlow app_stages = -
+fact NightlyFlow file = lib/flows-stack.ts
+fact NightlyFlow origin = created
+fact NightlyFlow path = Flows/NightlyFlow
+fact NightlyFlow position = 3
+fact NightlyFlow qname = cdk:bin/app.ts:Flows/NightlyFlow
+fact NightlyFlow stages = -
+fact NightlyFlow stages = -
+fact NightlyFlow state = RunOrders
+fact NightlyFlow states = Begin>Later;Later>RunOrders;RunOrders>Done;Done
+fact NightlyFlow when = always
+fact NightlyFlow when = always
+fact Notices app = bin/app.ts
+fact Notices app_stages = -
+fact Notices origin = created
+fact Notices path = Flows/Notices
+fact Notices qname = cdk:bin/app.ts:Flows/Notices
+fact Notices stages = -
+fact Notices when = always
+fact NotifyFn app = bin/app.ts
+fact NotifyFn app_stages = -
+fact NotifyFn file = lib/consumers-stack.ts
+fact NotifyFn file = lib/fn.ts
+fact NotifyFn note = handler=lib/fn.ts:8
+fact NotifyFn origin = created
+fact NotifyFn path = Consumers/NotifyFn
+fact NotifyFn qname = cdk:bin/app.ts:Consumers/NotifyFn
+fact NotifyFn stages = -
+fact NotifyFn stages = -
+fact NotifyFn stages = -
+fact NotifyFn when = always
+fact NotifyFn when = always
+fact NotifyFn when = always
+fact OrderFlow also = lib/flows-stack.ts:49
+fact OrderFlow app = bin/app.ts
+fact OrderFlow app_stages = -
+fact OrderFlow env = ORDER_FLOW_ARN
+fact OrderFlow file = lib/flows-stack.ts
+fact OrderFlow file = lib/flows-stack.ts
+fact OrderFlow file = lib/flows-stack.ts
+fact OrderFlow file = lib/flows-stack.ts
+fact OrderFlow file = lib/flows-stack.ts
+fact OrderFlow file = lib/flows-stack.ts
+fact OrderFlow file = lib/flows-stack.ts
+fact OrderFlow origin = created
+fact OrderFlow path = Flows/OrderFlow
+fact OrderFlow position = 1
+fact OrderFlow position = 10
+fact OrderFlow position = 3
+fact OrderFlow position = 5
+fact OrderFlow position = 6,11
+fact OrderFlow position = 8
+fact OrderFlow qname = cdk:bin/app.ts:Flows/OrderFlow
+fact OrderFlow stages = -
+fact OrderFlow stages = -
+fact OrderFlow stages = -
+fact OrderFlow stages = -
+fact OrderFlow stages = -
+fact OrderFlow stages = -
+fact OrderFlow stages = -
+fact OrderFlow stages = -
+fact OrderFlow state = Charge
+fact OrderFlow state = GiveUp
+fact OrderFlow state = Mail
+fact OrderFlow state = Pack
+fact OrderFlow state = Record,Count
+fact OrderFlow state = Reserve
+fact OrderFlow states = Reserve>InStock?;InStock?~Charge:NoStock;Charge!GiveUp>Record;NoStock;GiveUp;Record>PackEach;PackEach*Pack>Announce;Pack;Announce&Mail&Count;Mail;Count
+fact OrderFlow when = always
+fact OrderFlow when = always
+fact OrderFlow when = always
+fact OrderFlow when = always
+fact OrderFlow when = always
+fact OrderFlow when = always
+fact OrderFlow when = always
+fact OrderFlow when = always
+fact OrderPipe app = bin/app.ts
+fact OrderPipe app_stages = -
+fact OrderPipe file = lib/flows-stack.ts
+fact OrderPipe file = lib/flows-stack.ts
+fact OrderPipe filter = {"body":{"type":["order"]}}
+fact OrderPipe note = enrichment
+fact OrderPipe origin = created
+fact OrderPipe path = Flows/OrderPipe
+fact OrderPipe qname = cdk:bin/app.ts:Flows/OrderPipe
+fact OrderPipe stages = -
+fact OrderPipe stages = -
+fact OrderPipe stages = -
+fact OrderPipe when = always
+fact OrderPipe when = always
+fact OrderPipe when = always
+fact Orders app = bin/app.ts
+fact Orders app_stages = -
+fact Orders file = lib/flows-stack.ts
+fact Orders origin = created
+fact Orders path = Flows/Orders
+fact Orders qname = cdk:bin/app.ts:Flows/Orders
+fact Orders stages = -
+fact Orders stages = -
+fact Orders when = always
+fact Orders when = always
+fact Raw app = bin/app.ts
+fact Raw app_stages = -
+fact Raw file = lib/consumers-stack.ts
+fact Raw origin = created
+fact Raw path = Consumers/Raw
+fact Raw qname = cdk:bin/app.ts:Consumers/Raw
+fact Raw stages = -
+fact Raw stages = -
+fact Raw when = always
+fact Raw when = always
+fact RefundFn app = bin/app.ts
+fact RefundFn app_stages = -
+fact RefundFn file = lib/fn.ts
+fact RefundFn note = handler=lib/fn.ts:8
+fact RefundFn origin = created
+fact RefundFn path = Flows/RefundFn
+fact RefundFn qname = cdk:bin/app.ts:Flows/RefundFn
+fact RefundFn stages = -
+fact RefundFn stages = -
+fact RefundFn when = always
+fact RefundFn when = always
+fact RelicFn app = bin/app.ts
+fact RelicFn app_stages = -
+fact RelicFn file = lib/fn.ts
+fact RelicFn note = handler=lib/consumers-stack.ts:80
+fact RelicFn origin = created
+fact RelicFn path = Consumers/RelicFn
+fact RelicFn qname = cdk:bin/app.ts:Consumers/RelicFn
+fact RelicFn stages = -
+fact RelicFn stages = -
+fact RelicFn vars = NEW_RELIC_LAMBDA_HANDLER=handlers.charge
+fact RelicFn when = always
+fact RelicFn when = always
+fact ReserveFn app = bin/app.ts
+fact ReserveFn app_stages = -
+fact ReserveFn file = lib/fn.ts
+fact ReserveFn note = handler=lib/fn.ts:8
+fact ReserveFn origin = created
+fact ReserveFn path = Flows/ReserveFn
+fact ReserveFn qname = cdk:bin/app.ts:Flows/ReserveFn
+fact ReserveFn stages = -
+fact ReserveFn stages = -
+fact ReserveFn when = always
+fact ReserveFn when = always
+fact Returns app = bin/app.ts
+fact Returns app_stages = -
+fact Returns origin = created
+fact Returns path = Flows/Returns
+fact Returns qname = cdk:bin/app.ts:Flows/Returns
+fact Returns stages = -
+fact Returns when = always
+fact ReturnsFlow app = bin/app.ts
+fact ReturnsFlow app_stages = -
+fact ReturnsFlow file = lib/flows-stack.ts
+fact ReturnsFlow file = lib/flows-stack.ts
+fact ReturnsFlow origin = created
+fact ReturnsFlow path = Flows/ReturnsFlow
+fact ReturnsFlow position = 1
+fact ReturnsFlow position = 2
+fact ReturnsFlow qname = cdk:bin/app.ts:Flows/ReturnsFlow
+fact ReturnsFlow stages = -
+fact ReturnsFlow stages = -
+fact ReturnsFlow stages = -
+fact ReturnsFlow state = Refund
+fact ReturnsFlow state = Tell
+fact ReturnsFlow states = Refund>Tell;Tell
+fact ReturnsFlow when = always
+fact ReturnsFlow when = always
+fact ReturnsFlow when = always
+fact RowFn app = bin/app.ts
+fact RowFn app_stages = -
+fact RowFn file = lib/fn.ts
+fact RowFn note = handler=lib/fn.ts:8
+fact RowFn origin = created
+fact RowFn path = Consumers/RowFn
+fact RowFn qname = cdk:bin/app.ts:Consumers/RowFn
+fact RowFn stages = -
+fact RowFn stages = -
+fact RowFn when = always
+fact RowFn when = always
+fact Scans app = bin/app.ts
+fact Scans app_stages = -
+fact Scans origin = created
+fact Scans path = Channels/Scans
+fact Scans qname = cdk:bin/app.ts:Channels/Scans
+fact Scans stages = -
+fact Scans when = always
+fact ShipFn app = bin/app.ts
+fact ShipFn app_stages = -
+fact ShipFn file = lib/fn.ts
+fact ShipFn note = handler=lib/fn.ts:8
+fact ShipFn origin = created
+fact ShipFn path = Flows/ShipFn
+fact ShipFn qname = cdk:bin/app.ts:Flows/ShipFn
+fact ShipFn stages = -
+fact ShipFn stages = -
+fact ShipFn when = always
+fact ShipFn when = always
+fact Sweeper also = lib/flows-stack.ts:84
+fact Sweeper app = bin/app.ts
+fact Sweeper app_stages = -
+fact Sweeper file = lib/flows-stack.ts
+fact Sweeper origin = created
+fact Sweeper path = Flows/Sweeper
+fact Sweeper qname = cdk:bin/app.ts:Flows/Sweeper
+fact Sweeper stages = -
+fact Sweeper stages = -
+fact Sweeper vars = LEDGER_TABLE=Flows/Ledger.tableName
+fact Sweeper when = always
+fact Sweeper when = always
+fact TracedFn app = bin/app.ts
+fact TracedFn app_stages = -
+fact TracedFn file = lib/fn.ts
+fact TracedFn note = handler=lib/consumers-stack.ts:78
+fact TracedFn origin = created
+fact TracedFn path = Consumers/TracedFn
+fact TracedFn qname = cdk:bin/app.ts:Consumers/TracedFn
+fact TracedFn stages = -
+fact TracedFn stages = -
+fact TracedFn vars = DD_LAMBDA_HANDLER=handlers.traced
+fact TracedFn when = always
+fact TracedFn when = always
+fact UnusedFn app = bin/app.ts
+fact UnusedFn app_stages = -
+fact UnusedFn file = lib/flows-stack.ts
+fact UnusedFn file = lib/fn.ts
+fact UnusedFn note = handler=lib/fn.ts:8
+fact UnusedFn origin = created
+fact UnusedFn path = Flows/UnusedFn
+fact UnusedFn qname = cdk:bin/app.ts:Flows/UnusedFn
+fact UnusedFn stages = -
+fact UnusedFn stages = -
+fact UnusedFn stages = -
+fact UnusedFn vars = ORDER_FLOW_ARN=Flows/OrderFlow.stateMachineArn
+fact UnusedFn when = always
+fact UnusedFn when = always
+fact UnusedFn when = always
+fact parcel-bus app = bin/app.ts
+fact parcel-bus app_stages = -
+fact parcel-bus origin = created
+fact parcel-bus path = Channels/Bus
+fact parcel-bus physical = parcel-bus
+fact parcel-bus qname = cdk:bin/app.ts:Channels/Bus
+fact parcel-bus stages = -
+fact parcel-bus when = always
+fact parcel-events app = bin/app.ts
+fact parcel-events app_stages = -
+fact parcel-events file = lib/consumers-stack.ts
+fact parcel-events file = lib/consumers-stack.ts
+fact parcel-events file = lib/consumers-stack.ts
+fact parcel-events filter = {"weight":{"numericFilter":{"greaterThan":10}}}
+fact parcel-events origin = created
+fact parcel-events path = Channels/ParcelEvents
+fact parcel-events physical = parcel-events
+fact parcel-events qname = cdk:bin/app.ts:Channels/ParcelEvents
+fact parcel-events stages = -
+fact parcel-events stages = -
+fact parcel-events stages = -
+fact parcel-events stages = -
+fact parcel-events when = always
+fact parcel-events when = always
+fact parcel-events when = always
+fact parcel-events when = always
+fact parcel-intake app = bin/app.ts
+fact parcel-intake app_stages = -
+fact parcel-intake file = lib/consumers-stack.ts
+fact parcel-intake filter = {"kind":{"isEqual":"parcel"}}
+fact parcel-intake origin = created
+fact parcel-intake path = Channels/IntakeQueue
+fact parcel-intake physical = parcel-intake
+fact parcel-intake qname = cdk:bin/app.ts:Channels/IntakeQueue
+fact parcel-intake stages = -
+fact parcel-intake stages = -
+fact parcel-intake when = always
+fact parcel-intake when = always
+fact parcels app = bin/app.ts
+fact parcels app_stages = -
+fact parcels env = PARCELS_TABLE
+fact parcels file = lib/consumers-stack.ts
+fact parcels file = lib/consumers-stack.ts
+fact parcels origin = created
+fact parcels path = Channels/Parcels
+fact parcels physical = parcels
+fact parcels qname = cdk:bin/app.ts:Channels/Parcels
+fact parcels stages = -
+fact parcels stages = -
+fact parcels stages = -
+fact parcels when = always
+fact parcels when = always
+fact parcels when = always
+field app.ts.app: -  :0
+field names.ts.suffix: -  :0
+file app.ts  -:0
+file channels-stack.ts  -:0
+file consumers-stack.ts  -:0
+file flows-stack.ts  -:0
+file fn.ts  -:0
+file handlers.ts  -:0
+file names.ts  -:0
+flows-stack.ts -IMPORTS-> fn.ts  :1
+flows-stack.ts -IMPORTS-> outside -1  :1
+flows-stack.ts -IMPORTS-> outside -29  :1
+flows-stack.ts -IMPORTS-> outside -3  :1
+flows-stack.ts -IMPORTS-> outside -30  :1
+flows-stack.ts -IMPORTS-> outside -31  :1
+flows-stack.ts -IMPORTS-> outside -32  :1
+flows-stack.ts -IMPORTS-> outside -33  :1
+flows-stack.ts -IMPORTS-> outside -4  :1
+flows-stack.ts -IMPORTS-> outside -7  :1
+flows-stack.ts -IMPORTS-> outside -8  :1
+flows-stack.ts -IMPORTS-> outside -9  :1
+fn.ts -IMPORTS-> outside -29  :1
+fn.ts -IMPORTS-> outside -55  :1
+fn.ts -IMPORTS-> outside -8  :1
+function ChannelsStack.constructor  lib/channels-stack.ts:10
+function ConsumersStack.constructor  lib/consumers-stack.ts:17
+function FlowsStack.constructor  lib/flows-stack.ts:15
+function audit  lambdas/handlers.ts:2
+function charge  lambdas/handlers.ts:6
+function enrich  lambdas/handlers.ts:10
+function fileDrop  lambdas/handlers.ts:4
+function handlerFn  lib/fn.ts:5
+function intake  lambdas/handlers.ts:1
+function notify  lambdas/handlers.ts:9
+function refund  lambdas/handlers.ts:8
+function reserve  lambdas/handlers.ts:5
+function rowChange  lambdas/handlers.ts:3
+function ship  lambdas/handlers.ts:7
+function traced  lambdas/handlers.ts:12
+function unused  lambdas/handlers.ts:11
+handlerFn -CALLS-> outside -38  :7
+job AuditFn  lib/fn.ts:6
+job ChargeFn  lib/fn.ts:6
+job DropFn  lib/fn.ts:6
+job EnrichFn  lib/fn.ts:6
+job IntakeFn  lib/fn.ts:6
+job NotifyFn  lib/fn.ts:6
+job RefundFn  lib/fn.ts:6
+job RelicFn  lib/fn.ts:6
+job ReserveFn  lib/fn.ts:6
+job RowFn  lib/fn.ts:6
+job ShipFn  lib/fn.ts:6
+job Sweeper  lib/flows-stack.ts:81
+job TracedFn  lib/fn.ts:6
+job UnusedFn  lib/fn.ts:6
+machine NightlyFlow  lib/flows-stack.ts:60
+machine OrderFlow  lib/flows-stack.ts:56
+machine Returns  lib/flows-stack.ts:28
+machine ReturnsFlow  lib/flows-stack.ts:32
+parcel-events -SENDS_TO-> Extra  :39
+parcel-events -SENDS_TO-> L1Queue  :42
+parcel-events -SENDS_TO-> Raw  :40
+parcel-intake -TRIGGERS-> IntakeFn  :29
+parcels -PASSES_NAME-> IntakeFn  :28
+parcels -TRIGGERS-> RowFn  :47
+schedule Delivered  lib/consumers-stack.ts:60
+schedule Night  lib/flows-stack.ts:65
+schedule OrderPipe  lib/flows-stack.ts:72
+table Archive  lib/consumers-stack.ts:51
+table Dumps  lib/consumers-stack.ts:53
+table Inbox  lib/consumers-stack.ts:48
+table Ledger  lib/flows-stack.ts:25
+table Scans  lib/channels-stack.ts:18
+table parcels  lib/channels-stack.ts:13
+topic AuditQueue  lib/channels-stack.ts:21
+topic Extra  lib/consumers-stack.ts:33
+topic Failures  lib/flows-stack.ts:24
+topic L1Queue  lib/consumers-stack.ts:41
+topic Notices  lib/flows-stack.ts:23
+topic Orders  lib/flows-stack.ts:71
+topic Raw  lib/consumers-stack.ts:35
+topic parcel-bus  lib/channels-stack.ts:22
+topic parcel-events  lib/channels-stack.ts:19
+topic parcel-intake  lib/channels-stack.ts:20
+type ChannelsStack  lib/channels-stack.ts:9
+type ConsumersStack  lib/consumers-stack.ts:16
+type FlowsStack  lib/flows-stack.ts:14

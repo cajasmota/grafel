@@ -1,0 +1,1604 @@
+Alerts -PASSES_NAME-> Mailer  :43
+ApiStack -EXTENDS-> outside -3  :19
+ApiStack.constructor -CALLS-> outside -12  :26
+ApiStack.constructor -CALLS-> outside -13  :27
+ApiStack.constructor -CALLS-> outside -14  :37
+ApiStack.constructor -CALLS-> outside -15  :46
+ApiStack.constructor -CALLS-> outside -16  :50
+ApiStack.constructor -CALLS-> queueEnv  :41
+ApiStackProps -EXTENDS-> outside -2  :12
+AuditTable -PASSES_NAME-> Mailer  :42
+AuditTable -PASSES_NAME-> Pipeline/Handler/Fn  :19
+AuditedWorker -EXTENDS-> outside -17  :10
+AuditedWorker.constructor -CALLS-> outside -19  :21
+AuditedWorker.constructor -CREATES-> QueuedFunction  :16
+AuditedWorkerProps -EXTENDS-> QueuedFunctionProps  :5
+Checkout/Fn -MAY_READ-> OrdersTable  :63
+Checkout/Fn -MAY_READ-> legacy-catalog  :66
+Checkout/Fn -MAY_WRITE-> OrdersTable  :59
+Checkout/Fn -RUNS-> main  :23
+Checkout/Fn -SENDS_TO-> OrdersStack/AuditQueue  :70
+Checkout/Fn -SENDS_TO-> kettle-bus-dev  :68
+Checkout/Fn -SENDS_TO-> kettle-order-events-dev  :67
+DataStack -EXTENDS-> outside -3  :9
+DataStack.constructor -CALLS-> outside -25  :26
+Fulfilment/DeadLetters -TRIGGERS-> Replay/Fn  :117
+Fulfilment/Handler/Fn -MAY_READ-> OrdersTable  :89
+Fulfilment/Handler/Fn -MAY_WRITE-> OrdersTable  :91
+Fulfilment/Handler/Fn -RUNS-> main  :23
+Fulfilment/Handler/Fn -SENDS_TO-> partner-feed  :101
+Fulfilment/Queue -PASSES_NAME-> Replay/Fn  :28
+Fulfilment/Queue -SENDS_TO-> Fulfilment/DeadLetters  :25
+Fulfilment/Queue -TRIGGERS-> Fulfilment/Handler/Fn  :30
+GET -TRIGGERS-> GetOrder  :29
+GetOrder -MAY_READ-> OrdersTable  :83
+GetOrder -RUNS-> main  :79
+GoService -EXTENDS-> outside -17  :11
+GoService.constructor -CALLS-> baseEnv  :24
+GoService.constructor -CALLS-> outside -14  :23
+Invoicing/Handler/Fn -MAY_READ-> OrdersTable  :89
+Invoicing/Handler/Fn -MAY_WRITE-> Reports  :106
+Invoicing/Handler/Fn -RUNS-> main  :23
+Invoicing/Queue -SENDS_TO-> Invoicing/DeadLetters  :25
+Invoicing/Queue -TRIGGERS-> Invoicing/Handler/Fn  :30
+LoyaltyStack -EXTENDS-> outside -3  :8
+LoyaltyStack.constructor -CALLS-> outside -30  :19
+LoyaltyStack.constructor -CALLS-> outside -31  :20
+MailQueue -PASSES_NAME-> PaymentHook  :28
+MailQueue -PASSES_NAME-> Settlement/Fn  :28
+MailQueue -TRIGGERS-> Mailer  :47
+Mailer -MAY_WRITE-> AuditTable  :48
+Mailer -RUNS-> handler  :40
+Mailer -SENDS_TO-> Alerts  :49
+New -CALLS-> outside -95  :19
+New -CALLS-> outside -98  :19
+New -CREATES-> Store  :19
+NotificationsStack -EXTENDS-> outside -3  :20
+NotificationsStack.constructor -CALLS-> allowOrderWork  :63
+NotificationsStack.constructor -CALLS-> outside -14  :40
+NotificationsStack.constructor -CALLS-> outside -19  :48
+NotificationsStack.constructor -CALLS-> outside -22  :61
+NotificationsStack.constructor -CALLS-> outside -35  :29
+NotificationsStack.constructor -CALLS-> outside -36  :32
+NotificationsStack.constructor -CALLS-> outside -37  :32
+NotificationsStack.constructor -CALLS-> outside -38  :40
+NotificationsStack.constructor -CALLS-> outside -39  :47
+NotificationsStack.constructor -CALLS-> outside -40  :49
+NotificationsStack.constructor -CALLS-> outside -41  :52
+NotificationsStack.constructor -CALLS-> outside -42  :54
+NotificationsStack.constructor -CALLS-> queueEnv  :58
+NotificationsStack.constructor -CALLS-> tableEnv  :58
+NotificationsStack.constructor -CREATES-> GoService  :56
+NotificationsStackProps -EXTENDS-> outside -2  :15
+OrderPlacedRule -SENDS_TO-> Pipeline/Queue  :84
+OrderPlacedRule -TRIGGERS-> Projector/Fn  :84
+OrdersStack -EXTENDS-> ServiceStack  :26
+OrdersStack.addRestock -CALLS-> outside -50  :146
+OrdersStack.addRestock -CALLS-> tableEnv  :144
+OrdersStack.addRestock -CREATES-> GoService  :144
+OrdersStack.addStockSync -CALLS-> outside -28  :129
+OrdersStack.addStockSync -CALLS-> outside -46  :131
+OrdersStack.addStockSync -CALLS-> outside -56  :137
+OrdersStack.addStockSync -CALLS-> outside -57  :137
+OrdersStack.addStockSync -CALLS-> tableEnv  :126
+OrdersStack.addStockSync -CREATES-> GoService  :124
+OrdersStack.constructor -CALLS-> OrdersStack.addRestock  :109
+OrdersStack.constructor -CALLS-> OrdersStack.addStockSync  :108
+OrdersStack.constructor -CALLS-> Queue.grantSendMessages  :74
+OrdersStack.constructor -CALLS-> outside -15  :101
+OrdersStack.constructor -CALLS-> outside -19  :59
+OrdersStack.constructor -CALLS-> outside -22  :117
+OrdersStack.constructor -CALLS-> outside -31  :70
+OrdersStack.constructor -CALLS-> outside -42  :44
+OrdersStack.constructor -CALLS-> outside -45  :42
+OrdersStack.constructor -CALLS-> outside -46  :61
+OrdersStack.constructor -CALLS-> outside -47  :66
+OrdersStack.constructor -CALLS-> outside -48  :67
+OrdersStack.constructor -CALLS-> outside -49  :68
+OrdersStack.constructor -CALLS-> outside -50  :83
+OrdersStack.constructor -CALLS-> outside -51  :94
+OrdersStack.constructor -CALLS-> outside -52  :95
+OrdersStack.constructor -CALLS-> outside -53  :98
+OrdersStack.constructor -CALLS-> outside -54  :99
+OrdersStack.constructor -CALLS-> outside -55  :106
+OrdersStack.constructor -CALLS-> queueEnv  :50
+OrdersStack.constructor -CALLS-> tableEnv  :49
+OrdersStack.constructor -CREATES-> GoService  :46
+OrdersStack.constructor -CREATES-> Queue  :73
+OrdersStack.constructor -CREATES-> QueuedFunction  :88
+OrdersStack/AuditQueue -PASSES_NAME-> Checkout/Fn  :28
+OrdersStackProps -EXTENDS-> outside -2  :20
+OrdersTable -PASSES_NAME-> Checkout/Fn  :21
+OrdersTable -PASSES_NAME-> Fulfilment/Handler/Fn  :21
+OrdersTable -PASSES_NAME-> GetOrder  :21
+OrdersTable -PASSES_NAME-> Invoicing/Handler/Fn  :21
+OrdersTable -PASSES_NAME-> Restock/Fn  :21
+OrdersTable -PASSES_NAME-> Settlement/Fn  :21
+OrdersTable -PASSES_NAME-> StockSync/Fn  :21
+OrdersTable -PASSES_NAME-> dailyReport/Fn  :52
+OrdersTable -PASSES_NAME-> weeklyReport/Fn  :52
+OrdersTable -TRIGGERS-> Projector/Fn  :74
+POST -TRIGGERS-> Checkout/Fn  :27
+POST--hooks--payment -TRIGGERS-> PaymentHook  :53
+POST--stock--restock -TRIGGERS-> Restock/Fn  :58
+PaymentHook -RUNS-> handle  :37
+PaymentHook -SENDS_TO-> MailQueue  :46
+PaymentsQueue -TRIGGERS-> Settlement/Fn  :61
+Pipeline/Handler/Fn -MAY_WRITE-> AuditTable  :21
+Pipeline/Handler/Fn -RUNS-> main  :23
+Pipeline/Queue -SENDS_TO-> Pipeline/DeadLetters  :25
+Pipeline/Queue -TRIGGERS-> Pipeline/Handler/Fn  :30
+Projector/Fn -MAY_READ-> StockTable  :76
+Projector/Fn -MAY_WRITE-> StockTable  :76
+Projector/Fn -RUNS-> main  :23
+Queue.grantSendMessages -CALLS-> outside -29  :8
+QueuedFunction -EXTENDS-> outside -17  :14
+QueuedFunction.constructor -CALLS-> outside -22  :30
+QueuedFunction.constructor -CREATES-> GoService  :28
+Replay/Fn -RUNS-> main  :23
+Replay/Fn -SENDS_TO-> Fulfilment/Queue  :118
+Reports -PASSES_NAME-> Checkout/Fn  :55
+Reports -PASSES_NAME-> Invoicing/Handler/Fn  :104
+Reports -PASSES_NAME-> dailyReport/Fn  :53
+Reports -PASSES_NAME-> exporter  :91
+Reports -PASSES_NAME-> weeklyReport/Fn  :53
+ReportsStack -EXTENDS-> ServiceStack  :25
+ReportsStack.addPreviewBus -CALLS-> outside -50  :112
+ReportsStack.addPreviewBus -CREATES-> GoService  :111
+ReportsStack.constructor -CALLS-> outside -14  :37
+ReportsStack.constructor -CALLS-> outside -22  :74
+ReportsStack.constructor -CALLS-> outside -28  :76
+ReportsStack.constructor -CALLS-> outside -38  :37
+ReportsStack.constructor -CALLS-> outside -50  :57
+ReportsStack.constructor -CALLS-> outside -55  :58
+ReportsStack.constructor -CALLS-> outside -63  :40
+ReportsStack.constructor -CALLS-> outside -64  :42
+ReportsStack.constructor -CALLS-> outside -65  :47
+ReportsStack.constructor -CALLS-> outside -66  :62
+ReportsStack.constructor -CALLS-> outside -67  :96
+ReportsStack.constructor -CALLS-> outside -68  :98
+ReportsStack.constructor -CREATES-> AuditedWorker  :78
+ReportsStack.constructor -CREATES-> GoService  :48
+ReportsStackProps -EXTENDS-> outside -2  :18
+Restock/Fn -MAY_READ-> StockTable  :146
+Restock/Fn -RUNS-> main  :23
+ServiceStack -EXTENDS-> outside -3  :6
+Settlement/Fn -MAY_READ-> OrdersTable  :9
+Settlement/Fn -MAY_WRITE-> OrdersTable  :9
+Settlement/Fn -RUNS-> main  :23
+Settlement/Fn -SENDS_TO-> MailQueue  :11
+StockSync/Fn -MAY_READ-> StockTable  :129
+StockSync/Fn -MAY_READ-> legacy-catalog  :133
+StockSync/Fn -MAY_WRITE-> StockTable  :129
+StockSync/Fn -RUNS-> main  :23
+StockSyncSchedule -TRIGGERS-> StockSync/Fn  :138
+StockTable -PASSES_NAME-> Checkout/Fn  :22
+StockTable -PASSES_NAME-> Fulfilment/Handler/Fn  :22
+StockTable -PASSES_NAME-> GetOrder  :22
+StockTable -PASSES_NAME-> Invoicing/Handler/Fn  :22
+StockTable -PASSES_NAME-> Projector/Fn  :71
+StockTable -PASSES_NAME-> Restock/Fn  :22
+StockTable -PASSES_NAME-> Settlement/Fn  :22
+StockTable -PASSES_NAME-> StockSync/Fn  :22
+Store.Count -CALLS-> outside -127  :70
+Store.Count -READS-> OrdersTable  :70
+Store.CountByCustomer -CALLS-> outside -125  :42
+Store.CountByCustomer -CALLS-> outside -97  :45
+Store.CountByCustomer -READS-> OrdersTable  :42
+Store.Get -CALLS-> key  :34
+Store.Get -CALLS-> outside -124  :34
+Store.Get -READS-> OrdersTable  :34
+Store.Put -CALLS-> key  :27
+Store.Put -CALLS-> outside -123  :29
+Store.Put -WRITES-> OrdersTable  :29
+Store.SetStatus -CALLS-> key  :59
+Store.SetStatus -CALLS-> outside -126  :57
+Store.SetStatus -CALLS-> outside -97  :60
+Store.SetStatus -WRITES-> OrdersTable  :57
+Thumbnails -MAY_READ-> Uploads  :40
+Thumbnails -MAY_WRITE-> Uploads  :40
+Thumbnails -RUNS-> main  :37
+Uploads -PASSES_NAME-> Thumbnails  :38
+Uploads -SENDS_TO-> ReportsStack/AuditQueue  :44
+Uploads -TRIGGERS-> Thumbnails  :42
+allowOrderWork -CALLS-> outside -15  :11
+allowOrderWork -CALLS-> outside -28  :9
+api-stack.ts -IMPORTS-> env.ts  :1
+api-stack.ts -IMPORTS-> outside -1  :1
+api-stack.ts -IMPORTS-> outside -10  :1
+api-stack.ts -IMPORTS-> outside -11  :1
+api-stack.ts -IMPORTS-> outside -4  :1
+api-stack.ts -IMPORTS-> outside -5  :1
+api-stack.ts -IMPORTS-> outside -6  :1
+api-stack.ts -IMPORTS-> outside -7  :1
+api-stack.ts -IMPORTS-> outside -8  :1
+api-stack.ts -IMPORTS-> outside -9  :1
+app.py -IMPORTS-> outside -73  :1
+app.py -IMPORTS-> outside -74  :1
+app.py -IMPORTS-> outside -75  :1
+audited-worker.ts -IMPORTS-> outside -11  :1
+audited-worker.ts -IMPORTS-> outside -18  :1
+audited-worker.ts -IMPORTS-> queued-function.ts  :1
+baseEnv -CALLS-> outside -26  :13
+config.ts -IMPORTS-> outside -1  :1
+config.ts -IMPORTS-> outside -4  :1
+config.ts -IMPORTS-> outside -8  :1
+dailyReport/Fn -MAY_READ-> OrdersTable  :57
+dailyReport/Fn -MAY_WRITE-> Reports  :58
+dailyReport/Fn -RUNS-> main  :23
+dailyReportSchedule -TRIGGERS-> dailyReport/Fn  :64
+data-stack.ts -IMPORTS-> config.ts  :1
+data-stack.ts -IMPORTS-> env.ts  :1
+data-stack.ts -IMPORTS-> outside -1  :1
+data-stack.ts -IMPORTS-> outside -11  :1
+data-stack.ts -IMPORTS-> outside -18  :1
+data-stack.ts -IMPORTS-> outside -23  :1
+data-stack.ts -IMPORTS-> outside -24  :1
+endpoint GET  infra/lib/api-stack.ts:29
+endpoint POST  infra/lib/api-stack.ts:27
+endpoint POST--hooks--payment  infra/lib/api-stack.ts:50
+endpoint POST--stock--restock  infra/lib/api-stack.ts:55
+env.ts -IMPORTS-> config.ts  :1
+env.ts -IMPORTS-> outside -10  :1
+env.ts -IMPORTS-> outside -11  :1
+env.ts -IMPORTS-> outside -18  :1
+exporter -MAY_READ-> AuditTable  :105
+exporter -MAY_READ-> Reports  :96
+exporter -RUNS-> handler  :88
+fact Alerts app = infra/bin/shop.ts
+fact Alerts app_stages = ?
+fact Alerts env = ALERTS_TOPIC_ARN
+fact Alerts file = infra/lib/notifications-stack.ts
+fact Alerts origin = imported
+fact Alerts path = NotificationsStack/Alerts
+fact Alerts qname = cdk:infra/bin/shop.ts:NotificationsStack/Alerts
+fact Alerts stages = -
+fact Alerts stages = -
+fact Alerts when = always
+fact Alerts when = always
+fact AuditTable app = infra/bin/shop.ts
+fact AuditTable app_stages = ?
+fact AuditTable env = AUDIT_TABLE
+fact AuditTable env = MAIL_LOG_TABLE
+fact AuditTable file = infra/lib/constructs/audited-worker.ts
+fact AuditTable file = infra/lib/notifications-stack.ts
+fact AuditTable origin = created
+fact AuditTable path = DataStack/AuditTable
+fact AuditTable qname = cdk:infra/bin/shop.ts:DataStack/AuditTable
+fact AuditTable stages = -
+fact AuditTable stages = -
+fact AuditTable stages = ?
+fact AuditTable when = always
+fact AuditTable when = always
+fact AuditTable when = always
+fact Checkout/Fn app = infra/bin/shop.ts
+fact Checkout/Fn app_stages = ?
+fact Checkout/Fn file = infra/lib/constructs/go-service.ts
+fact Checkout/Fn file = infra/lib/orders-stack.ts
+fact Checkout/Fn file = infra/lib/orders-stack.ts
+fact Checkout/Fn file = infra/lib/orders-stack.ts
+fact Checkout/Fn file = infra/lib/orders-stack.ts
+fact Checkout/Fn file = infra/lib/orders-stack.ts
+fact Checkout/Fn file = infra/lib/orders-stack.ts
+fact Checkout/Fn note = index=byCustomer
+fact Checkout/Fn origin = created
+fact Checkout/Fn path = OrdersStack/Checkout/Fn
+fact Checkout/Fn qname = cdk:infra/bin/shop.ts:OrdersStack/Checkout/Fn
+fact Checkout/Fn stages = ?
+fact Checkout/Fn stages = ?
+fact Checkout/Fn stages = ?
+fact Checkout/Fn stages = ?
+fact Checkout/Fn stages = ?
+fact Checkout/Fn stages = ?
+fact Checkout/Fn stages = ?
+fact Checkout/Fn stages = ?
+fact Checkout/Fn vars = SHOP_STAGE=dev
+ORDERS_TABLE=DataStack/OrdersTable.tableName
+STOCK_TABLE=DataStack/StockTable.tableName
+AUDIT_QUEUE_URL=OrdersStack/AuditQueue.queueUrl
+CATALOG_TABLE=OrdersStack/LegacyCatalog.tableName
+ORDER_TOPIC_ARN=OrdersStack/OrderEvents.topicArn
+EVENT_BUS_NAME=OrdersStack/ShopBus.eventBusName
+LEGACY_BUCKET=DataStack/Reports.bucketName
+LEGACY_MODE=off
+fact Checkout/Fn when = always
+fact Checkout/Fn when = always
+fact Checkout/Fn when = always
+fact Checkout/Fn when = always
+fact Checkout/Fn when = always
+fact Checkout/Fn when = always
+fact Checkout/Fn when = always
+fact Checkout/Fn when = always
+fact Fulfilment/DeadLetters app = infra/bin/shop.ts
+fact Fulfilment/DeadLetters app_stages = ?
+fact Fulfilment/DeadLetters file = infra/lib/orders-stack.ts
+fact Fulfilment/DeadLetters maybe = ?
+fact Fulfilment/DeadLetters origin = created
+fact Fulfilment/DeadLetters path = OrdersStack/Fulfilment/DeadLetters
+fact Fulfilment/DeadLetters qname = cdk:infra/bin/shop.ts:OrdersStack/Fulfilment/DeadLetters
+fact Fulfilment/DeadLetters stages = ?
+fact Fulfilment/DeadLetters stages = ?
+fact Fulfilment/DeadLetters when = always
+fact Fulfilment/DeadLetters when = stage=prod
+fact Fulfilment/Handler/Fn app = infra/bin/shop.ts
+fact Fulfilment/Handler/Fn app_stages = ?
+fact Fulfilment/Handler/Fn file = infra/lib/constructs/go-service.ts
+fact Fulfilment/Handler/Fn file = infra/lib/orders-stack.ts
+fact Fulfilment/Handler/Fn file = infra/lib/orders-stack.ts
+fact Fulfilment/Handler/Fn file = infra/lib/orders-stack.ts
+fact Fulfilment/Handler/Fn origin = created
+fact Fulfilment/Handler/Fn path = OrdersStack/Fulfilment/Handler/Fn
+fact Fulfilment/Handler/Fn qname = cdk:infra/bin/shop.ts:OrdersStack/Fulfilment/Handler/Fn
+fact Fulfilment/Handler/Fn stages = ?
+fact Fulfilment/Handler/Fn stages = ?
+fact Fulfilment/Handler/Fn stages = ?
+fact Fulfilment/Handler/Fn stages = ?
+fact Fulfilment/Handler/Fn stages = ?
+fact Fulfilment/Handler/Fn vars = SHOP_STAGE=dev
+ORDERS_TABLE=DataStack/OrdersTable.tableName
+STOCK_TABLE=DataStack/StockTable.tableName
+PARTNER_QUEUE_URL=OrdersStack/PartnerFeed.queueUrl
+fact Fulfilment/Handler/Fn when = always
+fact Fulfilment/Handler/Fn when = always
+fact Fulfilment/Handler/Fn when = always
+fact Fulfilment/Handler/Fn when = always
+fact Fulfilment/Handler/Fn when = always
+fact Fulfilment/Queue app = infra/bin/shop.ts
+fact Fulfilment/Queue app_stages = ?
+fact Fulfilment/Queue env = TARGET_QUEUE_URL
+fact Fulfilment/Queue file = infra/lib/constructs/queued-function.ts
+fact Fulfilment/Queue file = infra/lib/constructs/queued-function.ts
+fact Fulfilment/Queue file = infra/lib/env.ts
+fact Fulfilment/Queue maybe = ?
+fact Fulfilment/Queue note = redrive
+fact Fulfilment/Queue origin = created
+fact Fulfilment/Queue path = OrdersStack/Fulfilment/Queue
+fact Fulfilment/Queue qname = cdk:infra/bin/shop.ts:OrdersStack/Fulfilment/Queue
+fact Fulfilment/Queue stages = ?
+fact Fulfilment/Queue stages = ?
+fact Fulfilment/Queue stages = ?
+fact Fulfilment/Queue stages = ?
+fact Fulfilment/Queue when = always
+fact Fulfilment/Queue when = always
+fact Fulfilment/Queue when = always
+fact Fulfilment/Queue when = stage=prod
+fact GET app = infra/bin/shop.ts
+fact GET app_stages = ?
+fact GET file = infra/lib/api-stack.ts
+fact GET origin = created
+fact GET path = ApiStack/PublicApi/Default/orders/{orderId}/GET
+fact GET qname = cdk:infra/bin/shop.ts:ApiStack/PublicApi/Default/orders/{orderId}/GET
+fact GET stages = -
+fact GET stages = ?
+fact GET when = always
+fact GET when = always
+fact GetOrder app = infra/bin/shop.ts
+fact GetOrder app_stages = ?
+fact GetOrder file = infra/lib/orders-stack.ts
+fact GetOrder file = infra/lib/orders-stack.ts
+fact GetOrder origin = created
+fact GetOrder path = OrdersStack/GetOrder
+fact GetOrder qname = cdk:infra/bin/shop.ts:OrdersStack/GetOrder
+fact GetOrder stages = ?
+fact GetOrder stages = ?
+fact GetOrder stages = ?
+fact GetOrder vars = ORDERS_TABLE=DataStack/OrdersTable.tableName
+STOCK_TABLE=DataStack/StockTable.tableName
+fact GetOrder when = always
+fact GetOrder when = always
+fact GetOrder when = always
+fact HooksApi app = infra/bin/shop.ts
+fact HooksApi app_stages = ?
+fact HooksApi origin = created
+fact HooksApi path = ApiStack/HooksApi
+fact HooksApi qname = cdk:infra/bin/shop.ts:ApiStack/HooksApi
+fact HooksApi stages = -
+fact HooksApi when = always
+fact Invoicing/DeadLetters app = infra/bin/shop.ts
+fact Invoicing/DeadLetters app_stages = ?
+fact Invoicing/DeadLetters origin = created
+fact Invoicing/DeadLetters path = OrdersStack/Invoicing/DeadLetters
+fact Invoicing/DeadLetters qname = cdk:infra/bin/shop.ts:OrdersStack/Invoicing/DeadLetters
+fact Invoicing/DeadLetters stages = ?
+fact Invoicing/DeadLetters when = always
+fact Invoicing/Handler/Fn app = infra/bin/shop.ts
+fact Invoicing/Handler/Fn app_stages = ?
+fact Invoicing/Handler/Fn file = infra/lib/constructs/go-service.ts
+fact Invoicing/Handler/Fn file = infra/lib/orders-stack.ts
+fact Invoicing/Handler/Fn file = infra/lib/orders-stack.ts
+fact Invoicing/Handler/Fn origin = created
+fact Invoicing/Handler/Fn path = OrdersStack/Invoicing/Handler/Fn
+fact Invoicing/Handler/Fn qname = cdk:infra/bin/shop.ts:OrdersStack/Invoicing/Handler/Fn
+fact Invoicing/Handler/Fn stages = ?
+fact Invoicing/Handler/Fn stages = ?
+fact Invoicing/Handler/Fn stages = ?
+fact Invoicing/Handler/Fn stages = ?
+fact Invoicing/Handler/Fn vars = SHOP_STAGE=dev
+ORDERS_TABLE=DataStack/OrdersTable.tableName
+STOCK_TABLE=DataStack/StockTable.tableName
+INVOICE_BUCKET=DataStack/Reports.bucketName
+fact Invoicing/Handler/Fn when = always
+fact Invoicing/Handler/Fn when = always
+fact Invoicing/Handler/Fn when = always
+fact Invoicing/Handler/Fn when = always
+fact Invoicing/Queue app = infra/bin/shop.ts
+fact Invoicing/Queue app_stages = ?
+fact Invoicing/Queue file = infra/lib/constructs/queued-function.ts
+fact Invoicing/Queue file = infra/lib/constructs/queued-function.ts
+fact Invoicing/Queue note = redrive
+fact Invoicing/Queue origin = created
+fact Invoicing/Queue path = OrdersStack/Invoicing/Queue
+fact Invoicing/Queue qname = cdk:infra/bin/shop.ts:OrdersStack/Invoicing/Queue
+fact Invoicing/Queue stages = ?
+fact Invoicing/Queue stages = ?
+fact Invoicing/Queue stages = ?
+fact Invoicing/Queue when = always
+fact Invoicing/Queue when = always
+fact Invoicing/Queue when = always
+fact MailQueue app = infra/bin/shop.ts
+fact MailQueue app_stages = ?
+fact MailQueue env = MAIL_QUEUE_URL
+fact MailQueue env = MAIL_QUEUE_URL
+fact MailQueue file = infra/lib/env.ts
+fact MailQueue file = infra/lib/env.ts
+fact MailQueue file = infra/lib/notifications-stack.ts
+fact MailQueue origin = created
+fact MailQueue path = NotificationsStack/MailQueue
+fact MailQueue qname = cdk:infra/bin/shop.ts:NotificationsStack/MailQueue
+fact MailQueue stages = -
+fact MailQueue stages = -
+fact MailQueue stages = -
+fact MailQueue stages = -
+fact MailQueue when = always
+fact MailQueue when = always
+fact MailQueue when = always
+fact MailQueue when = always
+fact Mailer app = infra/bin/shop.ts
+fact Mailer app_stages = ?
+fact Mailer file = infra/lib/notifications-stack.ts
+fact Mailer file = infra/lib/notifications-stack.ts
+fact Mailer file = infra/lib/notifications-stack.ts
+fact Mailer note = handler=infra/lib/notifications-stack.ts:38
+fact Mailer origin = created
+fact Mailer path = NotificationsStack/Mailer
+fact Mailer qname = cdk:infra/bin/shop.ts:NotificationsStack/Mailer
+fact Mailer stages = -
+fact Mailer stages = -
+fact Mailer stages = -
+fact Mailer stages = -
+fact Mailer vars = MAIL_LOG_TABLE=DataStack/AuditTable.tableName
+ALERTS_TOPIC_ARN=NotificationsStack/Alerts.topicArn
+fact Mailer when = always
+fact Mailer when = always
+fact Mailer when = always
+fact Mailer when = always
+fact OrderPlacedRule app = infra/bin/shop.ts
+fact OrderPlacedRule app_stages = ?
+fact OrderPlacedRule file = infra/lib/reports-stack.ts
+fact OrderPlacedRule file = infra/lib/reports-stack.ts
+fact OrderPlacedRule origin = created
+fact OrderPlacedRule path = ReportsStack/OrderPlacedRule
+fact OrderPlacedRule pattern = {"source":["kettle.orders"],"detailType":["OrderPlaced"]}
+fact OrderPlacedRule qname = cdk:infra/bin/shop.ts:ReportsStack/OrderPlacedRule
+fact OrderPlacedRule stages = ?
+fact OrderPlacedRule stages = ?
+fact OrderPlacedRule stages = ?
+fact OrderPlacedRule when = always
+fact OrderPlacedRule when = always
+fact OrderPlacedRule when = always
+fact OrdersStack/AuditQueue app = infra/bin/shop.ts
+fact OrdersStack/AuditQueue app_stages = ?
+fact OrdersStack/AuditQueue env = AUDIT_QUEUE_URL
+fact OrdersStack/AuditQueue file = infra/lib/env.ts
+fact OrdersStack/AuditQueue origin = created
+fact OrdersStack/AuditQueue path = OrdersStack/AuditQueue
+fact OrdersStack/AuditQueue qname = cdk:infra/bin/shop.ts:OrdersStack/AuditQueue
+fact OrdersStack/AuditQueue stages = ?
+fact OrdersStack/AuditQueue stages = ?
+fact OrdersStack/AuditQueue when = always
+fact OrdersStack/AuditQueue when = always
+fact OrdersTable app = infra/bin/shop.ts
+fact OrdersTable app_stages = ?
+fact OrdersTable env = ORDERS_TABLE
+fact OrdersTable env = ORDERS_TABLE
+fact OrdersTable env = ORDERS_TABLE
+fact OrdersTable env = ORDERS_TABLE
+fact OrdersTable env = ORDERS_TABLE
+fact OrdersTable env = ORDERS_TABLE
+fact OrdersTable env = ORDERS_TABLE
+fact OrdersTable env = ORDERS_TABLE
+fact OrdersTable env = ORDERS_TABLE
+fact OrdersTable file = infra/lib/env.ts
+fact OrdersTable file = infra/lib/env.ts
+fact OrdersTable file = infra/lib/env.ts
+fact OrdersTable file = infra/lib/env.ts
+fact OrdersTable file = infra/lib/env.ts
+fact OrdersTable file = infra/lib/env.ts
+fact OrdersTable file = infra/lib/env.ts
+fact OrdersTable file = infra/lib/reports-stack.ts
+fact OrdersTable file = infra/lib/reports-stack.ts
+fact OrdersTable file = infra/lib/reports-stack.ts
+fact OrdersTable origin = created
+fact OrdersTable path = DataStack/OrdersTable
+fact OrdersTable qname = cdk:infra/bin/shop.ts:DataStack/OrdersTable
+fact OrdersTable stages = -
+fact OrdersTable stages = -
+fact OrdersTable stages = ?
+fact OrdersTable stages = ?
+fact OrdersTable stages = ?
+fact OrdersTable stages = ?
+fact OrdersTable stages = ?
+fact OrdersTable stages = ?
+fact OrdersTable stages = ?
+fact OrdersTable stages = ?
+fact OrdersTable stages = ?
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact OrdersTable when = always
+fact POST app = infra/bin/shop.ts
+fact POST app_stages = ?
+fact POST file = infra/lib/api-stack.ts
+fact POST origin = created
+fact POST path = ApiStack/PublicApi/Default/orders/POST
+fact POST qname = cdk:infra/bin/shop.ts:ApiStack/PublicApi/Default/orders/POST
+fact POST stages = -
+fact POST stages = ?
+fact POST when = always
+fact POST when = always
+fact POST--hooks--payment app = infra/bin/shop.ts
+fact POST--hooks--payment app_stages = ?
+fact POST--hooks--payment file = infra/lib/api-stack.ts
+fact POST--hooks--payment origin = created
+fact POST--hooks--payment path = ApiStack/HooksApi/POST--hooks--payment
+fact POST--hooks--payment qname = cdk:infra/bin/shop.ts:ApiStack/HooksApi/POST--hooks--payment
+fact POST--hooks--payment stages = -
+fact POST--hooks--payment stages = -
+fact POST--hooks--payment when = always
+fact POST--hooks--payment when = always
+fact POST--stock--restock app = infra/bin/shop.ts
+fact POST--stock--restock app_stages = ?
+fact POST--stock--restock file = infra/lib/api-stack.ts
+fact POST--stock--restock origin = created
+fact POST--stock--restock path = ApiStack/HooksApi/POST--stock--restock
+fact POST--stock--restock qname = cdk:infra/bin/shop.ts:ApiStack/HooksApi/POST--stock--restock
+fact POST--stock--restock stages = -
+fact POST--stock--restock stages = ?
+fact POST--stock--restock when = always
+fact POST--stock--restock when = always
+fact PaymentHook app = infra/bin/shop.ts
+fact PaymentHook app_stages = ?
+fact PaymentHook file = infra/lib/api-stack.ts
+fact PaymentHook file = infra/lib/api-stack.ts
+fact PaymentHook note = handler=infra/lib/api-stack.ts:38
+fact PaymentHook origin = created
+fact PaymentHook path = ApiStack/PaymentHook
+fact PaymentHook qname = cdk:infra/bin/shop.ts:ApiStack/PaymentHook
+fact PaymentHook stages = -
+fact PaymentHook stages = -
+fact PaymentHook stages = -
+fact PaymentHook vars = MAIL_QUEUE_URL=NotificationsStack/MailQueue.queueUrl
+CARRIER_URL=${valueAsString}
+fact PaymentHook when = always
+fact PaymentHook when = always
+fact PaymentHook when = always
+fact PaymentsQueue app = infra/bin/shop.ts
+fact PaymentsQueue app_stages = ?
+fact PaymentsQueue file = infra/lib/notifications-stack.ts
+fact PaymentsQueue origin = imported
+fact PaymentsQueue path = NotificationsStack/PaymentsQueue
+fact PaymentsQueue qname = cdk:infra/bin/shop.ts:NotificationsStack/PaymentsQueue
+fact PaymentsQueue stages = -
+fact PaymentsQueue stages = -
+fact PaymentsQueue when = always
+fact PaymentsQueue when = always
+fact Pipeline/DeadLetters app = infra/bin/shop.ts
+fact Pipeline/DeadLetters app_stages = ?
+fact Pipeline/DeadLetters origin = created
+fact Pipeline/DeadLetters path = ReportsStack/Auditor/Pipeline/DeadLetters
+fact Pipeline/DeadLetters qname = cdk:infra/bin/shop.ts:ReportsStack/Auditor/Pipeline/DeadLetters
+fact Pipeline/DeadLetters stages = ?
+fact Pipeline/DeadLetters when = always
+fact Pipeline/Handler/Fn app = infra/bin/shop.ts
+fact Pipeline/Handler/Fn app_stages = ?
+fact Pipeline/Handler/Fn file = infra/lib/constructs/audited-worker.ts
+fact Pipeline/Handler/Fn file = infra/lib/constructs/go-service.ts
+fact Pipeline/Handler/Fn origin = created
+fact Pipeline/Handler/Fn path = ReportsStack/Auditor/Pipeline/Handler/Fn
+fact Pipeline/Handler/Fn qname = cdk:infra/bin/shop.ts:ReportsStack/Auditor/Pipeline/Handler/Fn
+fact Pipeline/Handler/Fn stages = ?
+fact Pipeline/Handler/Fn stages = ?
+fact Pipeline/Handler/Fn stages = ?
+fact Pipeline/Handler/Fn vars = SHOP_STAGE=dev
+AUDIT_TABLE=DataStack/AuditTable.tableName
+fact Pipeline/Handler/Fn when = always
+fact Pipeline/Handler/Fn when = always
+fact Pipeline/Handler/Fn when = always
+fact Pipeline/Queue app = infra/bin/shop.ts
+fact Pipeline/Queue app_stages = ?
+fact Pipeline/Queue file = infra/lib/constructs/queued-function.ts
+fact Pipeline/Queue file = infra/lib/constructs/queued-function.ts
+fact Pipeline/Queue note = redrive
+fact Pipeline/Queue origin = created
+fact Pipeline/Queue path = ReportsStack/Auditor/Pipeline/Queue
+fact Pipeline/Queue qname = cdk:infra/bin/shop.ts:ReportsStack/Auditor/Pipeline/Queue
+fact Pipeline/Queue stages = ?
+fact Pipeline/Queue stages = ?
+fact Pipeline/Queue stages = ?
+fact Pipeline/Queue when = always
+fact Pipeline/Queue when = always
+fact Pipeline/Queue when = always
+fact Projector/Fn app = infra/bin/shop.ts
+fact Projector/Fn app_stages = ?
+fact Projector/Fn file = infra/lib/constructs/go-service.ts
+fact Projector/Fn file = infra/lib/reports-stack.ts
+fact Projector/Fn file = infra/lib/reports-stack.ts
+fact Projector/Fn origin = created
+fact Projector/Fn path = ReportsStack/Projector/Fn
+fact Projector/Fn qname = cdk:infra/bin/shop.ts:ReportsStack/Projector/Fn
+fact Projector/Fn stages = ?
+fact Projector/Fn stages = ?
+fact Projector/Fn stages = ?
+fact Projector/Fn stages = ?
+fact Projector/Fn vars = SHOP_STAGE=dev
+STOCK_TABLE=DataStack/StockTable.tableName
+fact Projector/Fn when = always
+fact Projector/Fn when = always
+fact Projector/Fn when = always
+fact Projector/Fn when = always
+fact PublicApi app = infra/bin/shop.ts
+fact PublicApi app_stages = ?
+fact PublicApi origin = created
+fact PublicApi path = ApiStack/PublicApi
+fact PublicApi qname = cdk:infra/bin/shop.ts:ApiStack/PublicApi
+fact PublicApi stages = -
+fact PublicApi when = always
+fact Replay/Fn app = infra/bin/shop.ts
+fact Replay/Fn app_stages = ?
+fact Replay/Fn file = infra/lib/constructs/go-service.ts
+fact Replay/Fn file = infra/lib/orders-stack.ts
+fact Replay/Fn maybe = ?
+fact Replay/Fn maybe = ?
+fact Replay/Fn maybe = ?
+fact Replay/Fn origin = created
+fact Replay/Fn path = OrdersStack/Replay/Fn
+fact Replay/Fn qname = cdk:infra/bin/shop.ts:OrdersStack/Replay/Fn
+fact Replay/Fn stages = ?
+fact Replay/Fn stages = ?
+fact Replay/Fn stages = ?
+fact Replay/Fn vars = SHOP_STAGE=dev
+TARGET_QUEUE_URL=OrdersStack/Fulfilment/Queue.queueUrl
+fact Replay/Fn when = stage=prod
+fact Replay/Fn when = stage=prod
+fact Replay/Fn when = stage=prod
+fact Reports app = infra/bin/shop.ts
+fact Reports app_stages = ?
+fact Reports env = INVOICE_BUCKET
+fact Reports env = LEGACY_BUCKET
+fact Reports env = REPORTS_BUCKET
+fact Reports env = REPORTS_BUCKET
+fact Reports env = REPORTS_BUCKET
+fact Reports file = infra/lib/orders-stack.ts
+fact Reports file = infra/lib/orders-stack.ts
+fact Reports file = infra/lib/reports-stack.ts
+fact Reports file = infra/lib/reports-stack.ts
+fact Reports file = infra/lib/reports-stack.ts
+fact Reports origin = created
+fact Reports path = DataStack/Reports
+fact Reports qname = cdk:infra/bin/shop.ts:DataStack/Reports
+fact Reports stages = -
+fact Reports stages = ?
+fact Reports stages = ?
+fact Reports stages = ?
+fact Reports stages = ?
+fact Reports stages = ?
+fact Reports when = always
+fact Reports when = always
+fact Reports when = always
+fact Reports when = always
+fact Reports when = always
+fact Reports when = always
+fact ReportsStack/AuditQueue app = infra/bin/shop.ts
+fact ReportsStack/AuditQueue app_stages = ?
+fact ReportsStack/AuditQueue origin = created
+fact ReportsStack/AuditQueue path = ReportsStack/AuditQueue
+fact ReportsStack/AuditQueue qname = cdk:infra/bin/shop.ts:ReportsStack/AuditQueue
+fact ReportsStack/AuditQueue stages = ?
+fact ReportsStack/AuditQueue when = always
+fact Restock/Fn app = infra/bin/shop.ts
+fact Restock/Fn app_stages = ?
+fact Restock/Fn file = infra/lib/constructs/go-service.ts
+fact Restock/Fn file = infra/lib/orders-stack.ts
+fact Restock/Fn origin = created
+fact Restock/Fn path = OrdersStack/Restock/Fn
+fact Restock/Fn qname = cdk:infra/bin/shop.ts:OrdersStack/Restock/Fn
+fact Restock/Fn stages = ?
+fact Restock/Fn stages = ?
+fact Restock/Fn stages = ?
+fact Restock/Fn vars = SHOP_STAGE=dev
+ORDERS_TABLE=DataStack/OrdersTable.tableName
+STOCK_TABLE=DataStack/StockTable.tableName
+fact Restock/Fn when = always
+fact Restock/Fn when = always
+fact Restock/Fn when = always
+fact Settlement/Fn app = infra/bin/shop.ts
+fact Settlement/Fn app_stages = ?
+fact Settlement/Fn file = infra/lib/constructs/go-service.ts
+fact Settlement/Fn file = infra/lib/grants.ts
+fact Settlement/Fn file = infra/lib/grants.ts
+fact Settlement/Fn file = infra/lib/grants.ts
+fact Settlement/Fn note = via=infra/lib/notifications-stack.ts:63
+fact Settlement/Fn note = via=infra/lib/notifications-stack.ts:63
+fact Settlement/Fn note = via=infra/lib/notifications-stack.ts:63
+fact Settlement/Fn origin = created
+fact Settlement/Fn path = NotificationsStack/Settlement/Fn
+fact Settlement/Fn qname = cdk:infra/bin/shop.ts:NotificationsStack/Settlement/Fn
+fact Settlement/Fn stages = -
+fact Settlement/Fn stages = -
+fact Settlement/Fn stages = -
+fact Settlement/Fn stages = -
+fact Settlement/Fn stages = -
+fact Settlement/Fn vars = SHOP_STAGE=dev
+ORDERS_TABLE=DataStack/OrdersTable.tableName
+STOCK_TABLE=DataStack/StockTable.tableName
+MAIL_QUEUE_URL=NotificationsStack/MailQueue.queueUrl
+fact Settlement/Fn when = always
+fact Settlement/Fn when = always
+fact Settlement/Fn when = always
+fact Settlement/Fn when = always
+fact Settlement/Fn when = always
+fact StockSync/Fn app = infra/bin/shop.ts
+fact StockSync/Fn app_stages = ?
+fact StockSync/Fn file = infra/lib/constructs/go-service.ts
+fact StockSync/Fn file = infra/lib/orders-stack.ts
+fact StockSync/Fn file = infra/lib/orders-stack.ts
+fact StockSync/Fn file = infra/lib/orders-stack.ts
+fact StockSync/Fn origin = created
+fact StockSync/Fn path = OrdersStack/StockSync/Fn
+fact StockSync/Fn qname = cdk:infra/bin/shop.ts:OrdersStack/StockSync/Fn
+fact StockSync/Fn stages = ?
+fact StockSync/Fn stages = ?
+fact StockSync/Fn stages = ?
+fact StockSync/Fn stages = ?
+fact StockSync/Fn stages = ?
+fact StockSync/Fn vars = SHOP_STAGE=dev
+ORDERS_TABLE=DataStack/OrdersTable.tableName
+STOCK_TABLE=DataStack/StockTable.tableName
+CATALOG_TABLE=OrdersStack/LegacyCatalog.tableName
+fact StockSync/Fn when = always
+fact StockSync/Fn when = always
+fact StockSync/Fn when = always
+fact StockSync/Fn when = always
+fact StockSync/Fn when = always
+fact StockSyncSchedule app = infra/bin/shop.ts
+fact StockSyncSchedule app_stages = ?
+fact StockSyncSchedule file = infra/lib/orders-stack.ts
+fact StockSyncSchedule origin = created
+fact StockSyncSchedule path = OrdersStack/StockSyncSchedule
+fact StockSyncSchedule qname = cdk:infra/bin/shop.ts:OrdersStack/StockSyncSchedule
+fact StockSyncSchedule stages = ?
+fact StockSyncSchedule stages = ?
+fact StockSyncSchedule when = always
+fact StockSyncSchedule when = always
+fact StockTable app = infra/bin/shop.ts
+fact StockTable app_stages = ?
+fact StockTable env = STOCK_TABLE
+fact StockTable env = STOCK_TABLE
+fact StockTable env = STOCK_TABLE
+fact StockTable env = STOCK_TABLE
+fact StockTable env = STOCK_TABLE
+fact StockTable env = STOCK_TABLE
+fact StockTable env = STOCK_TABLE
+fact StockTable env = STOCK_TABLE
+fact StockTable file = infra/lib/env.ts
+fact StockTable file = infra/lib/env.ts
+fact StockTable file = infra/lib/env.ts
+fact StockTable file = infra/lib/env.ts
+fact StockTable file = infra/lib/env.ts
+fact StockTable file = infra/lib/env.ts
+fact StockTable file = infra/lib/env.ts
+fact StockTable file = infra/lib/reports-stack.ts
+fact StockTable origin = created
+fact StockTable path = DataStack/StockTable
+fact StockTable qname = cdk:infra/bin/shop.ts:DataStack/StockTable
+fact StockTable stages = -
+fact StockTable stages = -
+fact StockTable stages = ?
+fact StockTable stages = ?
+fact StockTable stages = ?
+fact StockTable stages = ?
+fact StockTable stages = ?
+fact StockTable stages = ?
+fact StockTable stages = ?
+fact StockTable when = always
+fact StockTable when = always
+fact StockTable when = always
+fact StockTable when = always
+fact StockTable when = always
+fact StockTable when = always
+fact StockTable when = always
+fact StockTable when = always
+fact StockTable when = always
+fact Store.Count file = services/internal/store/store.go
+fact Store.Count for = dailyReport/Fn,weeklyReport/Fn
+fact Store.Count stages = ?
+fact Store.CountByCustomer file = services/internal/store/store.go
+fact Store.CountByCustomer for = Checkout/Fn
+fact Store.CountByCustomer stages = ?
+fact Store.Get file = services/internal/store/store.go
+fact Store.Get for = Fulfilment/Handler/Fn,GetOrder,Invoicing/Handler/Fn
+fact Store.Get stages = ?
+fact Store.Put file = services/internal/store/store.go
+fact Store.Put for = Checkout/Fn
+fact Store.Put stages = ?
+fact Store.SetStatus file = services/internal/store/store.go
+fact Store.SetStatus for = Fulfilment/Handler/Fn,Settlement/Fn
+fact Store.SetStatus stages = ?
+fact Thumbnails app = infra/bin/shop.ts
+fact Thumbnails app_stages = ?
+fact Thumbnails file = infra/lib/reports-stack.ts
+fact Thumbnails file = infra/lib/reports-stack.ts
+fact Thumbnails file = infra/lib/reports-stack.ts
+fact Thumbnails note = handler=infra/lib/reports-stack.ts:35
+fact Thumbnails origin = created
+fact Thumbnails path = ReportsStack/Thumbnails
+fact Thumbnails qname = cdk:infra/bin/shop.ts:ReportsStack/Thumbnails
+fact Thumbnails stages = ?
+fact Thumbnails stages = ?
+fact Thumbnails stages = ?
+fact Thumbnails stages = ?
+fact Thumbnails vars = THUMB_BUCKET=ReportsStack/Uploads.bucketName
+fact Thumbnails when = always
+fact Thumbnails when = always
+fact Thumbnails when = always
+fact Thumbnails when = always
+fact Uploads app = infra/bin/shop.ts
+fact Uploads app_stages = ?
+fact Uploads env = THUMB_BUCKET
+fact Uploads file = infra/lib/reports-stack.ts
+fact Uploads file = infra/lib/reports-stack.ts
+fact Uploads file = infra/lib/reports-stack.ts
+fact Uploads origin = created
+fact Uploads path = ReportsStack/Uploads
+fact Uploads qname = cdk:infra/bin/shop.ts:ReportsStack/Uploads
+fact Uploads stages = ?
+fact Uploads stages = ?
+fact Uploads stages = ?
+fact Uploads stages = ?
+fact Uploads when = always
+fact Uploads when = always
+fact Uploads when = always
+fact Uploads when = always
+fact dailyReport/Fn app = infra/bin/shop.ts
+fact dailyReport/Fn app_stages = ?
+fact dailyReport/Fn file = infra/lib/constructs/go-service.ts
+fact dailyReport/Fn file = infra/lib/reports-stack.ts
+fact dailyReport/Fn file = infra/lib/reports-stack.ts
+fact dailyReport/Fn origin = created
+fact dailyReport/Fn path = ReportsStack/dailyReport/Fn
+fact dailyReport/Fn qname = cdk:infra/bin/shop.ts:ReportsStack/dailyReport/Fn
+fact dailyReport/Fn stages = ?
+fact dailyReport/Fn stages = ?
+fact dailyReport/Fn stages = ?
+fact dailyReport/Fn stages = ?
+fact dailyReport/Fn vars = SHOP_STAGE=dev
+REPORT_PERIOD=daily
+ORDERS_TABLE=DataStack/OrdersTable.tableName
+REPORTS_BUCKET=DataStack/Reports.bucketName
+fact dailyReport/Fn when = always
+fact dailyReport/Fn when = always
+fact dailyReport/Fn when = always
+fact dailyReport/Fn when = always
+fact dailyReportSchedule app = infra/bin/shop.ts
+fact dailyReportSchedule app_stages = ?
+fact dailyReportSchedule file = infra/lib/reports-stack.ts
+fact dailyReportSchedule origin = created
+fact dailyReportSchedule path = ReportsStack/dailyReportSchedule
+fact dailyReportSchedule qname = cdk:infra/bin/shop.ts:ReportsStack/dailyReportSchedule
+fact dailyReportSchedule stages = ?
+fact dailyReportSchedule stages = ?
+fact dailyReportSchedule when = always
+fact dailyReportSchedule when = always
+fact exporter app = infra/bin/shop.ts
+fact exporter app_stages = ?
+fact exporter file = infra/lib/reports-stack.ts
+fact exporter file = infra/lib/reports-stack.ts
+fact exporter file = infra/lib/reports-stack.ts
+fact exporter maybe = ?
+fact exporter note = default-entry
+fact exporter origin = created
+fact exporter path = ReportsStack/exporter
+fact exporter qname = cdk:infra/bin/shop.ts:ReportsStack/exporter
+fact exporter stages = ?
+fact exporter stages = ?
+fact exporter stages = ?
+fact exporter stages = ?
+fact exporter vars = REPORTS_BUCKET=DataStack/Reports.bucketName
+ARCHIVE_TABLE=kettle-archive-${?}
+fact exporter when = always
+fact exporter when = always
+fact exporter when = always
+fact exporter when = stage=prod
+fact handle also = services/cmd/checkout/main.go:55
+fact handle event = source=kettle.orders;detail-type=OrderPlaced
+fact handle file = lambdas/hooks/payment.ts
+fact handle file = services/cmd/auditor/main.go
+fact handle file = services/cmd/checkout/main.go
+fact handle file = services/cmd/checkout/main.go
+fact handle file = services/cmd/checkout/main.go
+fact handle file = services/cmd/checkout/main.go
+fact handle file = services/cmd/fulfilment/main.go
+fact handle file = services/cmd/invoicing/main.go
+fact handle file = services/cmd/projector/main.go
+fact handle file = services/cmd/replay/main.go
+fact handle file = services/cmd/report/main.go
+fact handle file = services/cmd/restock/main.go
+fact handle file = services/cmd/settlement/main.go
+fact handle file = services/cmd/stocksync/main.go
+fact handle file = services/cmd/stocksync/main.go
+fact handle file = services/cmd/stocksync/main.go
+fact handle for = Checkout/Fn
+fact handle for = Checkout/Fn
+fact handle for = Checkout/Fn
+fact handle for = Checkout/Fn
+fact handle for = Fulfilment/Handler/Fn
+fact handle for = Invoicing/Handler/Fn
+fact handle for = PaymentHook
+fact handle for = Pipeline/Handler/Fn
+fact handle for = Projector/Fn
+fact handle for = Replay/Fn
+fact handle for = Restock/Fn
+fact handle for = Settlement/Fn
+fact handle for = StockSync/Fn
+fact handle for = StockSync/Fn
+fact handle for = StockSync/Fn
+fact handle for = dailyReport/Fn,weeklyReport/Fn
+fact handle selected = OrderPlacedRule
+fact handle stages = -
+fact handle stages = -
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handle stages = ?
+fact handler file = infra/lib/reports-stack.exporter.ts
+fact handler file = py/mailer/app.py
+fact handler file = py/mailer/app.py
+fact handler for = Mailer
+fact handler for = Mailer
+fact handler for = exporter
+fact handler stages = -
+fact handler stages = -
+fact handler stages = ?
+fact kettle-bus-dev app = infra/bin/shop.ts
+fact kettle-bus-dev app_stages = ?
+fact kettle-bus-dev env = EVENT_BUS_NAME
+fact kettle-bus-dev file = infra/lib/orders-stack.ts
+fact kettle-bus-dev origin = created
+fact kettle-bus-dev path = OrdersStack/ShopBus
+fact kettle-bus-dev physical = kettle-bus-dev
+fact kettle-bus-dev qname = cdk:infra/bin/shop.ts:OrdersStack/ShopBus
+fact kettle-bus-dev stages = ?
+fact kettle-bus-dev stages = ?
+fact kettle-bus-dev when = always
+fact kettle-bus-dev when = always
+fact kettle-order-events-dev app = infra/bin/shop.ts
+fact kettle-order-events-dev app_stages = ?
+fact kettle-order-events-dev env = ORDER_TOPIC_ARN
+fact kettle-order-events-dev file = infra/lib/notifications-stack.ts
+fact kettle-order-events-dev file = infra/lib/orders-stack.ts
+fact kettle-order-events-dev file = infra/lib/orders-stack.ts
+fact kettle-order-events-dev file = infra/lib/orders-stack.ts
+fact kettle-order-events-dev origin = created
+fact kettle-order-events-dev path = OrdersStack/OrderEvents
+fact kettle-order-events-dev physical = kettle-order-events-dev
+fact kettle-order-events-dev qname = cdk:infra/bin/shop.ts:OrdersStack/OrderEvents
+fact kettle-order-events-dev stages = ?
+fact kettle-order-events-dev stages = ?
+fact kettle-order-events-dev stages = ?
+fact kettle-order-events-dev stages = ?
+fact kettle-order-events-dev stages = ?
+fact kettle-order-events-dev when = always
+fact kettle-order-events-dev when = always
+fact kettle-order-events-dev when = always
+fact kettle-order-events-dev when = always
+fact kettle-order-events-dev when = always
+fact legacy-catalog app = infra/bin/shop.ts
+fact legacy-catalog app_stages = ?
+fact legacy-catalog env = CATALOG_TABLE
+fact legacy-catalog env = CATALOG_TABLE
+fact legacy-catalog file = infra/lib/orders-stack.ts
+fact legacy-catalog file = infra/lib/orders-stack.ts
+fact legacy-catalog origin = imported
+fact legacy-catalog path = OrdersStack/LegacyCatalog
+fact legacy-catalog physical = legacy-catalog
+fact legacy-catalog qname = cdk:infra/bin/shop.ts:OrdersStack/LegacyCatalog
+fact legacy-catalog stages = ?
+fact legacy-catalog stages = ?
+fact legacy-catalog stages = ?
+fact legacy-catalog when = always
+fact legacy-catalog when = always
+fact legacy-catalog when = always
+fact main file = py/thumbs/handlers/resize.py
+fact main for = Thumbnails
+fact main stages = ?
+fact partner-feed app = infra/bin/shop.ts
+fact partner-feed app_stages = ?
+fact partner-feed env = PARTNER_QUEUE_URL
+fact partner-feed file = infra/lib/orders-stack.ts
+fact partner-feed origin = imported
+fact partner-feed path = OrdersStack/PartnerFeed
+fact partner-feed physical = arn:aws:sqs:eu-west-1:111111111111:partner-feed
+fact partner-feed qname = cdk:infra/bin/shop.ts:OrdersStack/PartnerFeed
+fact partner-feed stages = ?
+fact partner-feed stages = ?
+fact partner-feed when = always
+fact partner-feed when = always
+fact weeklyReport/Fn app = infra/bin/shop.ts
+fact weeklyReport/Fn app_stages = ?
+fact weeklyReport/Fn file = infra/lib/constructs/go-service.ts
+fact weeklyReport/Fn file = infra/lib/reports-stack.ts
+fact weeklyReport/Fn file = infra/lib/reports-stack.ts
+fact weeklyReport/Fn origin = created
+fact weeklyReport/Fn path = ReportsStack/weeklyReport/Fn
+fact weeklyReport/Fn qname = cdk:infra/bin/shop.ts:ReportsStack/weeklyReport/Fn
+fact weeklyReport/Fn stages = ?
+fact weeklyReport/Fn stages = ?
+fact weeklyReport/Fn stages = ?
+fact weeklyReport/Fn stages = ?
+fact weeklyReport/Fn vars = SHOP_STAGE=dev
+REPORT_PERIOD=weekly
+ORDERS_TABLE=DataStack/OrdersTable.tableName
+REPORTS_BUCKET=DataStack/Reports.bucketName
+fact weeklyReport/Fn when = always
+fact weeklyReport/Fn when = always
+fact weeklyReport/Fn when = always
+fact weeklyReport/Fn when = always
+fact weeklyReportSchedule app = infra/bin/shop.ts
+fact weeklyReportSchedule app_stages = ?
+fact weeklyReportSchedule file = infra/lib/reports-stack.ts
+fact weeklyReportSchedule origin = created
+fact weeklyReportSchedule path = ReportsStack/weeklyReportSchedule
+fact weeklyReportSchedule qname = cdk:infra/bin/shop.ts:ReportsStack/weeklyReportSchedule
+fact weeklyReportSchedule stages = ?
+fact weeklyReportSchedule stages = ?
+fact weeklyReportSchedule when = always
+fact weeklyReportSchedule when = always
+field ApiStackProps.checkout: -  :12
+field ApiStackProps.getOrder: -  :12
+field ApiStackProps.mailQueue: -  :12
+field ApiStackProps.restock: -  :12
+field AuditedWorker.pipeline: -  :10
+field AuditedWorkerProps.auditTable: -  :5
+field DataStack.reports: -  :9
+field DataStack.tables: -  :9
+field ENV.ordersTable: -  :9
+field ENV.stockTable: -  :9
+field GO_DEFAULTS.architecture: -  :22
+field GO_DEFAULTS.memorySize: -  :22
+field GO_DEFAULTS.timeout: -  :22
+field GoService.fn: -  :11
+field NotificationsStack.mailQueue: -  :20
+field NotificationsStackProps.orderEvents: -  :15
+field NotificationsStackProps.tables: -  :15
+field OrdersStack.bus: -  :26
+field OrdersStack.checkout: -  :26
+field OrdersStack.getOrder: -  :26
+field OrdersStack.orderEvents: -  :26
+field OrdersStack.restock: -  :26
+field OrdersStackProps.reports: -  :20
+field OrdersStackProps.stage: -  :20
+field OrdersStackProps.tables: -  :20
+field Queue.name: -  :2
+field Queue.owner: -  :2
+field Queue.writers: -  :2
+field QueuedFunction.deadLetters: -  :14
+field QueuedFunction.handler: -  :14
+field QueuedFunction.queue: -  :14
+field QueuedFunctionProps.environment: -  :7
+field QueuedFunctionProps.maxReceiveCount: -  :7
+field QueuedFunctionProps.service: -  :7
+field ReportsStackProps.bus: -  :18
+field ReportsStackProps.reports: -  :18
+field ReportsStackProps.stage: -  :18
+field ReportsStackProps.tables: -  :18
+field ServiceStack.auditQueue: -  :6
+field ShopTables.audit: -  :6
+field ShopTables.orders: -  :6
+field ShopTables.stock: -  :6
+field Store.db: *dynamodb.Client  :14
+field Store.table: string  :15
+field app.py.dynamo: -  :0
+field app.py.sns: -  :0
+field config.ts.APP: -  :0
+field config.ts.CONSUMERS: -  :0
+field config.ts.CUSTOMER_INDEX: -  :0
+field config.ts.ENV: -  :0
+field config.ts.GO_DEFAULTS: -  :0
+field config.ts.LEGACY_CATALOG_NAME: -  :0
+field config.ts.PARTNER_FEED_ARN: -  :0
+field config.ts.PAYMENTS_QUEUE_PARAM: -  :0
+field config.ts.PROD: -  :0
+field config.ts.PY_DIR: -  :0
+field config.ts.SERVICES_DIR: -  :0
+field env.account: -  :11
+field env.region: -  :11
+field payment.ts.sqs: -  :0
+field reports-stack.exporter.ts.dynamo: -  :0
+field reports-stack.exporter.ts.s3: -  :0
+field resize.py.s3: -  :0
+field shop.ts.app: -  :0
+field shop.ts.data: -  :0
+field shop.ts.env: -  :0
+field shop.ts.notifications: -  :0
+field shop.ts.orders: -  :0
+field shop.ts.stage: -  :0
+file api-stack.ts  -:0
+file app.py  -:0
+file audited-worker.ts  -:0
+file config.ts  -:0
+file data-stack.ts  -:0
+file env.ts  -:0
+file go-service.ts  -:0
+file grants.ts  -:0
+file loyalty-stack.ts  -:0
+file main.go  -:0  [example.com/kettle/services/cmd/auditor]
+file main.go  -:0  [example.com/kettle/services/cmd/checkout]
+file main.go  -:0  [example.com/kettle/services/cmd/fulfilment]
+file main.go  -:0  [example.com/kettle/services/cmd/getorder]
+file main.go  -:0  [example.com/kettle/services/cmd/invoicing]
+file main.go  -:0  [example.com/kettle/services/cmd/projector]
+file main.go  -:0  [example.com/kettle/services/cmd/replay]
+file main.go  -:0  [example.com/kettle/services/cmd/report]
+file main.go  -:0  [example.com/kettle/services/cmd/restock]
+file main.go  -:0  [example.com/kettle/services/cmd/settlement]
+file main.go  -:0  [example.com/kettle/services/cmd/stocksync]
+file notifications-stack.ts  -:0
+file orders-stack.ts  -:0
+file payment.ts  -:0
+file queue.ts  -:0
+file queued-function.ts  -:0
+file reports-stack.exporter.ts  -:0
+file reports-stack.ts  -:0
+file resize.py  -:0
+file service-stack.ts  -:0
+file shop.ts  -:0
+file store.go  -:0  [example.com/kettle/services/internal/store]
+function ApiStack.constructor  infra/lib/api-stack.ts:20
+function AuditedWorker.constructor  infra/lib/constructs/audited-worker.ts:13
+function DataStack.constructor  infra/lib/data-stack.ts:13
+function GoService.constructor  infra/lib/constructs/go-service.ts:14
+function LoyaltyStack.constructor  infra/lib/loyalty-stack.ts:9
+function New  services/internal/store/store.go:18
+function NotificationsStack.constructor  infra/lib/notifications-stack.ts:23
+function OrdersStack.addRestock  infra/lib/orders-stack.ts:142
+function OrdersStack.addStockSync  infra/lib/orders-stack.ts:122
+function OrdersStack.constructor  infra/lib/orders-stack.ts:33
+function Queue.constructor  infra/lib/legacy/queue.ts:5
+function Queue.grantSendMessages  infra/lib/legacy/queue.ts:7
+function QueuedFunction.constructor  infra/lib/constructs/queued-function.ts:19
+function ReportsStack.addPreviewBus  infra/lib/reports-stack.ts:110
+function ReportsStack.constructor  infra/lib/reports-stack.ts:26
+function ServiceStack.constructor  infra/lib/service-stack.ts:9
+function Store.Count  services/internal/store/store.go:69
+function Store.CountByCustomer  services/internal/store/store.go:41
+function Store.Get  services/internal/store/store.go:33
+function Store.Put  services/internal/store/store.go:26
+function Store.SetStatus  services/internal/store/store.go:56
+function allowOrderWork  infra/lib/grants.ts:6
+function baseEnv  infra/lib/env.ts:12
+function handle  lambdas/hooks/payment.ts:5
+function handle  services/cmd/auditor/main.go:15
+function handle  services/cmd/checkout/main.go:21
+function handle  services/cmd/fulfilment/main.go:15
+function handle  services/cmd/getorder/main.go:12
+function handle  services/cmd/invoicing/main.go:16
+function handle  services/cmd/projector/main.go:16
+function handle  services/cmd/replay/main.go:14
+function handle  services/cmd/report/main.go:16
+function handle  services/cmd/restock/main.go:15
+function handle  services/cmd/settlement/main.go:15
+function handle  services/cmd/stocksync/main.go:13
+function handler  infra/lib/reports-stack.exporter.ts:7
+function handler  py/mailer/app.py:10
+function key  services/internal/store/store.go:22
+function main  py/thumbs/handlers/resize.py:8
+function main  services/cmd/auditor/main.go:35
+function main  services/cmd/checkout/main.go:72
+function main  services/cmd/fulfilment/main.go:38
+function main  services/cmd/getorder/main.go:24
+function main  services/cmd/invoicing/main.go:37
+function main  services/cmd/projector/main.go:32
+function main  services/cmd/replay/main.go:31
+function main  services/cmd/report/main.go:33
+function main  services/cmd/restock/main.go:30
+function main  services/cmd/settlement/main.go:35
+function main  services/cmd/stocksync/main.go:42
+function queueEnv  infra/lib/env.ts:27
+function tableEnv  infra/lib/env.ts:17
+gateway HooksApi  infra/lib/api-stack.ts:49
+gateway PublicApi  infra/lib/api-stack.ts:25
+go-service.ts -IMPORTS-> config.ts  :1
+go-service.ts -IMPORTS-> env.ts  :1
+go-service.ts -IMPORTS-> outside -11  :1
+go-service.ts -IMPORTS-> outside -20  :1
+go-service.ts -IMPORTS-> outside -4  :1
+grants.ts -IMPORTS-> outside -10  :1
+grants.ts -IMPORTS-> outside -18  :1
+grants.ts -IMPORTS-> outside -27  :1
+handle -CALLS-> New  :17
+handle -CALLS-> New  :20
+handle -CALLS-> New  :20
+handle -CALLS-> New  :21
+handle -CALLS-> New  :21
+handle -CALLS-> New  :38
+handle -CALLS-> Store.Count  :21
+handle -CALLS-> Store.CountByCustomer  :39
+handle -CALLS-> Store.Get  :17
+handle -CALLS-> Store.Get  :22
+handle -CALLS-> Store.Get  :23
+handle -CALLS-> Store.Put  :46
+handle -CALLS-> Store.SetStatus  :22
+handle -CALLS-> Store.SetStatus  :31
+handle -CALLS-> outside -105  :20
+handle -CALLS-> outside -105  :25
+handle -CALLS-> outside -105  :30
+handle -CALLS-> outside -106  :50
+handle -CALLS-> outside -107  :50
+handle -CALLS-> outside -108  :54
+handle -CALLS-> outside -109  :54
+handle -CALLS-> outside -110  :19
+handle -CALLS-> outside -110  :20
+handle -CALLS-> outside -110  :20
+handle -CALLS-> outside -110  :62
+handle -CALLS-> outside -111  :21
+handle -CALLS-> outside -111  :25
+handle -CALLS-> outside -111  :25
+handle -CALLS-> outside -111  :62
+handle -CALLS-> outside -112  :66
+handle -CALLS-> outside -115  :21
+handle -CALLS-> outside -115  :25
+handle -CALLS-> outside -116  :25
+handle -CALLS-> outside -116  :26
+handle -CALLS-> outside -117  :28
+handle -CALLS-> outside -117  :29
+handle -CALLS-> outside -119  :21
+handle -CALLS-> outside -121  :28
+handle -CALLS-> outside -122  :20
+handle -CALLS-> outside -70  :6
+handle -CALLS-> outside -71  :10
+handle -CALLS-> outside -72  :12
+handle -CALLS-> outside -94  :13
+handle -CALLS-> outside -94  :14
+handle -CALLS-> outside -94  :15
+handle -CALLS-> outside -94  :16
+handle -CALLS-> outside -94  :16
+handle -CALLS-> outside -94  :16
+handle -CALLS-> outside -94  :16
+handle -CALLS-> outside -94  :17
+handle -CALLS-> outside -94  :17
+handle -CALLS-> outside -94  :17
+handle -CALLS-> outside -94  :23
+handle -CALLS-> outside -95  :18
+handle -CALLS-> outside -95  :20
+handle -CALLS-> outside -95  :20
+handle -CALLS-> outside -95  :21
+handle -CALLS-> outside -95  :29
+handle -CALLS-> outside -96  :22
+handle -CALLS-> outside -96  :35
+handle -CALLS-> outside -97  :19
+handle -CALLS-> outside -97  :21
+handle -CALLS-> outside -97  :22
+handle -CALLS-> outside -97  :22
+handle -CALLS-> outside -97  :23
+handle -CALLS-> outside -97  :26
+handle -CALLS-> outside -97  :26
+handle -CALLS-> outside -97  :26
+handle -CALLS-> outside -97  :27
+handle -CALLS-> outside -97  :31
+handle -CALLS-> outside -98  :19
+handle -CALLS-> outside -98  :21
+handle -CALLS-> outside -98  :22
+handle -CALLS-> outside -98  :22
+handle -CALLS-> outside -98  :23
+handle -CALLS-> outside -98  :26
+handle -CALLS-> outside -98  :26
+handle -CALLS-> outside -98  :26
+handle -CALLS-> outside -98  :27
+handle -CALLS-> outside -98  :31
+handle -READS-> StockTable  :20
+handle -READS-> StockTable  :20
+handle -READS-> legacy-catalog  :25
+handle -READS-> legacy-catalog  :30
+handle -SENDS_TO-> Fulfilment/Queue  :21
+handle -SENDS_TO-> MailQueue  :10
+handle -SENDS_TO-> MailQueue  :25
+handle -SENDS_TO-> OrdersStack/AuditQueue  :62
+handle -SENDS_TO-> kettle-bus-dev  :54
+handle -SENDS_TO-> kettle-order-events-dev  :50
+handle -SENDS_TO-> partner-feed  :25
+handle -WRITES-> AuditTable  :22
+handle -WRITES-> Reports  :25
+handle -WRITES-> Reports  :26
+handle -WRITES-> StockTable  :21
+handle -WRITES-> StockTable  :35
+handler -CALLS-> outside -60  :9
+handler -CALLS-> outside -61  :11
+handler -CALLS-> outside -76  :11
+handler -CALLS-> outside -77  :13
+handler -CALLS-> outside -78  :15
+handler -CALLS-> outside -79  :16
+handler -CALLS-> outside -80  :16
+handler -CALLS-> outside -81  :17
+handler -CALLS-> outside -82  :18
+handler -CALLS-> outside -83  :20
+handler -CALLS-> outside -84  :20
+handler -READS-> Reports  :9
+handler -SENDS_TO-> Alerts  :18
+handler -WRITES-> AuditTable  :16
+job Checkout/Fn  infra/lib/constructs/go-service.ts:18
+job Fulfilment/Handler/Fn  infra/lib/constructs/go-service.ts:18
+job GetOrder  infra/lib/orders-stack.ts:77
+job Invoicing/Handler/Fn  infra/lib/constructs/go-service.ts:18
+job Mailer  infra/lib/notifications-stack.ts:35
+job PaymentHook  infra/lib/api-stack.ts:35
+job Pipeline/Handler/Fn  infra/lib/constructs/go-service.ts:18
+job Projector/Fn  infra/lib/constructs/go-service.ts:18
+job Replay/Fn  infra/lib/constructs/go-service.ts:18
+job Restock/Fn  infra/lib/constructs/go-service.ts:18
+job Settlement/Fn  infra/lib/constructs/go-service.ts:18
+job StockSync/Fn  infra/lib/constructs/go-service.ts:18
+job Thumbnails  infra/lib/reports-stack.ts:32
+job dailyReport/Fn  infra/lib/constructs/go-service.ts:18
+job exporter  infra/lib/reports-stack.ts:88
+job weeklyReport/Fn  infra/lib/constructs/go-service.ts:18
+kettle-bus-dev -PASSES_NAME-> Checkout/Fn  :53
+kettle-order-events-dev -PASSES_NAME-> Checkout/Fn  :52
+kettle-order-events-dev -SENDS_TO-> Fulfilment/Queue  :94
+kettle-order-events-dev -SENDS_TO-> Invoicing/Queue  :94
+kettle-order-events-dev -SENDS_TO-> MailQueue  :29
+legacy-catalog -PASSES_NAME-> Checkout/Fn  :51
+legacy-catalog -PASSES_NAME-> StockSync/Fn  :126
+loyalty-stack.ts -IMPORTS-> outside -1  :1
+loyalty-stack.ts -IMPORTS-> outside -10  :1
+loyalty-stack.ts -IMPORTS-> outside -11  :1
+loyalty-stack.ts -IMPORTS-> outside -18  :1
+loyalty-stack.ts -IMPORTS-> outside -20  :1
+main -CALLS-> outside -84  :13
+main -CALLS-> outside -85  :12
+main -CALLS-> outside -86  :12
+main -CALLS-> outside -99  :24
+main -CALLS-> outside -99  :30
+main -CALLS-> outside -99  :31
+main -CALLS-> outside -99  :32
+main -CALLS-> outside -99  :33
+main -CALLS-> outside -99  :35
+main -CALLS-> outside -99  :35
+main -CALLS-> outside -99  :37
+main -CALLS-> outside -99  :38
+main -CALLS-> outside -99  :42
+main -CALLS-> outside -99  :72
+main -WRITES-> Uploads  :13
+main.go -IMPORTS-> outside -100  :1
+main.go -IMPORTS-> outside -101  :1
+main.go -IMPORTS-> outside -102  :1
+main.go -IMPORTS-> outside -103  :1
+main.go -IMPORTS-> outside -104  :1
+main.go -IMPORTS-> outside -104  :1
+main.go -IMPORTS-> outside -104  :1
+main.go -IMPORTS-> outside -104  :1
+main.go -IMPORTS-> outside -113  :1
+main.go -IMPORTS-> outside -113  :1
+main.go -IMPORTS-> outside -114  :1
+main.go -IMPORTS-> outside -114  :1
+main.go -IMPORTS-> outside -118  :1
+main.go -IMPORTS-> outside -120  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -74  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -87  :1
+main.go -IMPORTS-> outside -88  :1
+main.go -IMPORTS-> outside -88  :1
+main.go -IMPORTS-> outside -88  :1
+main.go -IMPORTS-> outside -88  :1
+main.go -IMPORTS-> outside -88  :1
+main.go -IMPORTS-> outside -88  :1
+main.go -IMPORTS-> outside -88  :1
+main.go -IMPORTS-> outside -88  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -89  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -90  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -91  :1
+main.go -IMPORTS-> outside -92  :1
+main.go -IMPORTS-> outside -92  :1
+main.go -IMPORTS-> outside -92  :1
+main.go -IMPORTS-> outside -92  :1
+main.go -IMPORTS-> outside -92  :1
+main.go -IMPORTS-> outside -93  :1
+main.go -IMPORTS-> outside -93  :1
+main.go -IMPORTS-> outside -93  :1
+main.go -IMPORTS-> outside -93  :1
+notifications-stack.ts -IMPORTS-> config.ts  :1
+notifications-stack.ts -IMPORTS-> env.ts  :1
+notifications-stack.ts -IMPORTS-> go-service.ts  :1
+notifications-stack.ts -IMPORTS-> grants.ts  :1
+notifications-stack.ts -IMPORTS-> outside -1  :1
+notifications-stack.ts -IMPORTS-> outside -10  :1
+notifications-stack.ts -IMPORTS-> outside -11  :1
+notifications-stack.ts -IMPORTS-> outside -21  :1
+notifications-stack.ts -IMPORTS-> outside -32  :1
+notifications-stack.ts -IMPORTS-> outside -33  :1
+notifications-stack.ts -IMPORTS-> outside -34  :1
+notifications-stack.ts -IMPORTS-> outside -4  :1
+notifications-stack.ts -IMPORTS-> outside -8  :1
+orders-stack.ts -IMPORTS-> config.ts  :1
+orders-stack.ts -IMPORTS-> env.ts  :1
+orders-stack.ts -IMPORTS-> go-service.ts  :1
+orders-stack.ts -IMPORTS-> outside -1  :1
+orders-stack.ts -IMPORTS-> outside -10  :1
+orders-stack.ts -IMPORTS-> outside -11  :1
+orders-stack.ts -IMPORTS-> outside -18  :1
+orders-stack.ts -IMPORTS-> outside -20  :1
+orders-stack.ts -IMPORTS-> outside -21  :1
+orders-stack.ts -IMPORTS-> outside -24  :1
+orders-stack.ts -IMPORTS-> outside -27  :1
+orders-stack.ts -IMPORTS-> outside -32  :1
+orders-stack.ts -IMPORTS-> outside -33  :1
+orders-stack.ts -IMPORTS-> outside -43  :1
+orders-stack.ts -IMPORTS-> outside -44  :1
+orders-stack.ts -IMPORTS-> queue.ts  :1
+orders-stack.ts -IMPORTS-> queued-function.ts  :1
+orders-stack.ts -IMPORTS-> service-stack.ts  :1
+partner-feed -PASSES_NAME-> Fulfilment/Handler/Fn  :99
+payment.ts -IMPORTS-> outside -69  :1
+queued-function.ts -IMPORTS-> go-service.ts  :1
+queued-function.ts -IMPORTS-> outside -10  :1
+queued-function.ts -IMPORTS-> outside -11  :1
+queued-function.ts -IMPORTS-> outside -20  :1
+queued-function.ts -IMPORTS-> outside -21  :1
+reports-stack.exporter.ts -IMPORTS-> outside -58  :1
+reports-stack.exporter.ts -IMPORTS-> outside -59  :1
+reports-stack.ts -IMPORTS-> audited-worker.ts  :1
+reports-stack.ts -IMPORTS-> config.ts  :1
+reports-stack.ts -IMPORTS-> env.ts  :1
+reports-stack.ts -IMPORTS-> go-service.ts  :1
+reports-stack.ts -IMPORTS-> outside -1  :1
+reports-stack.ts -IMPORTS-> outside -11  :1
+reports-stack.ts -IMPORTS-> outside -21  :1
+reports-stack.ts -IMPORTS-> outside -24  :1
+reports-stack.ts -IMPORTS-> outside -27  :1
+reports-stack.ts -IMPORTS-> outside -4  :1
+reports-stack.ts -IMPORTS-> outside -43  :1
+reports-stack.ts -IMPORTS-> outside -44  :1
+reports-stack.ts -IMPORTS-> outside -62  :1
+reports-stack.ts -IMPORTS-> outside -8  :1
+reports-stack.ts -IMPORTS-> outside -9  :1
+reports-stack.ts -IMPORTS-> service-stack.ts  :1
+resize.py -IMPORTS-> outside -74  :1
+resize.py -IMPORTS-> outside -75  :1
+schedule OrderPlacedRule  infra/lib/reports-stack.ts:81
+schedule StockSyncSchedule  infra/lib/orders-stack.ts:136
+schedule dailyReportSchedule  infra/lib/reports-stack.ts:60
+schedule weeklyReportSchedule  infra/lib/reports-stack.ts:60
+service-stack.ts -IMPORTS-> outside -1  :1
+service-stack.ts -IMPORTS-> outside -10  :1
+service-stack.ts -IMPORTS-> outside -11  :1
+shop.ts -IMPORTS-> api-stack.ts  :1
+shop.ts -IMPORTS-> data-stack.ts  :1
+shop.ts -IMPORTS-> notifications-stack.ts  :1
+shop.ts -IMPORTS-> orders-stack.ts  :1
+shop.ts -IMPORTS-> outside -1  :1
+shop.ts -IMPORTS-> reports-stack.ts  :1
+store.go -IMPORTS-> outside -74  :1
+store.go -IMPORTS-> outside -87  :1
+store.go -IMPORTS-> outside -90  :1
+store.go -IMPORTS-> outside -92  :1
+store.go -IMPORTS-> outside -93  :1
+table AuditTable  infra/lib/data-stack.ts:33
+table OrdersTable  infra/lib/data-stack.ts:19
+table Reports  infra/lib/data-stack.ts:37
+table StockTable  infra/lib/data-stack.ts:30
+table Uploads  infra/lib/reports-stack.ts:31
+table legacy-catalog  infra/lib/orders-stack.ts:42
+topic Alerts  infra/lib/notifications-stack.ts:32
+topic Fulfilment/DeadLetters  infra/lib/constructs/queued-function.ts:23
+topic Fulfilment/Queue  infra/lib/constructs/queued-function.ts:24
+topic Invoicing/DeadLetters  infra/lib/constructs/queued-function.ts:23
+topic Invoicing/Queue  infra/lib/constructs/queued-function.ts:24
+topic MailQueue  infra/lib/notifications-stack.ts:27
+topic OrdersStack/AuditQueue  infra/lib/service-stack.ts:11
+topic PaymentsQueue  infra/lib/notifications-stack.ts:54
+topic Pipeline/DeadLetters  infra/lib/constructs/queued-function.ts:23
+topic Pipeline/Queue  infra/lib/constructs/queued-function.ts:24
+topic ReportsStack/AuditQueue  infra/lib/service-stack.ts:11
+topic kettle-bus-dev  infra/lib/orders-stack.ts:39
+topic kettle-order-events-dev  infra/lib/orders-stack.ts:38
+topic partner-feed  infra/lib/orders-stack.ts:44
+type ApiStack  infra/lib/api-stack.ts:19
+type ApiStackProps  infra/lib/api-stack.ts:12
+type AuditedWorker  infra/lib/constructs/audited-worker.ts:10
+type AuditedWorkerProps  infra/lib/constructs/audited-worker.ts:5
+type DataStack  infra/lib/data-stack.ts:9
+type ENV  infra/lib/config.ts:9
+type GO_DEFAULTS  infra/lib/config.ts:22
+type GoService  infra/lib/constructs/go-service.ts:11
+type GoServiceProps  infra/lib/constructs/go-service.ts:7
+type LoyaltyStack  infra/lib/loyalty-stack.ts:8
+type NotificationsStack  infra/lib/notifications-stack.ts:20
+type NotificationsStackProps  infra/lib/notifications-stack.ts:15
+type OrdersStack  infra/lib/orders-stack.ts:26
+type OrdersStackProps  infra/lib/orders-stack.ts:20
+type Queue  infra/lib/legacy/queue.ts:2
+type QueuedFunction  infra/lib/constructs/queued-function.ts:14
+type QueuedFunctionProps  infra/lib/constructs/queued-function.ts:7
+type ReportsStack  infra/lib/reports-stack.ts:25
+type ReportsStackProps  infra/lib/reports-stack.ts:18
+type ServiceStack  infra/lib/service-stack.ts:6
+type ShopTables  infra/lib/env.ts:6
+type Store  services/internal/store/store.go:13
+type env  infra/bin/shop.ts:11
+weeklyReport/Fn -MAY_READ-> OrdersTable  :57
+weeklyReport/Fn -MAY_WRITE-> Reports  :58
+weeklyReport/Fn -RUNS-> main  :23
+weeklyReportSchedule -TRIGGERS-> weeklyReport/Fn  :64

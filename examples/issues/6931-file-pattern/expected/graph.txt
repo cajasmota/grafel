@@ -1,0 +1,6 @@
+file a.go  -:0  [m]
+file x.pb.go  -:0  [m]
+file y.gen.ts  -:0
+function Generated  x.pb.go:2
+function Keep  a.go:2
+function genTs  y.gen.ts:1

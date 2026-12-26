@@ -1,0 +1,81 @@
+ActiveUserManager -EXTENDS-> outside -11  :5
+ActiveUserManager.by_email -CALLS-> ActiveUserManager.get_queryset  :12
+ActiveUserManager.by_email -CALLS-> outside -15  :12
+ActiveUserManager.get_queryset -CALLS-> outside -14  :9
+ActiveUserManager.get_queryset -CALLS-> outside -15  :9
+User -EXTENDS-> outside -12  :15
+UserAdmin -EXTENDS-> outside -8  :8
+UserDetailView -EXTENDS-> outside -20  :17
+UserDetailView.get -CALLS-> outside -19  :22
+UserDetailView.get -CALLS-> outside -24  :22
+UserDetailView.get -CALLS-> outside -25  :21
+UserListView -EXTENDS-> outside -20  :8
+UserListView.get -CALLS-> outside -23  :12
+UserListView.get -CALLS-> outside -24  :14
+UsersConfig -EXTENDS-> outside -9  :5
+admin.py -IMPORTS-> models.py  :1
+admin.py -IMPORTS-> outside -6  :1
+apps.py -IMPORTS-> __init__.py  :1
+apps.py -IMPORTS-> outside -10  :1
+field User.Meta.ordering: -  :23
+field User.active: -  :15
+field User.email: -  :15
+field User.is_active: -  :15
+field User.name: -  :15
+field User.objects: -  :15
+field UserAdmin.list_display: -  :8
+field UserAdmin.search_fields: -  :8
+field UsersConfig.default_auto_field: -  :5
+field UsersConfig.name: -  :5
+field settings.py.DATABASES: -  :0
+field settings.py.INSTALLED_APPS: -  :0
+field settings.py.ROOT_URLCONF: -  :0
+field settings.py.SECRET_KEY: -  :0
+field urls.py.urlpatterns: -  :0
+field urls.py.urlpatterns: -  :0
+file __init__.py  -:0
+file __init__.py  -:0
+file admin.py  -:0
+file apps.py  -:0
+file manage.py  -:0
+file models.py  -:0
+file settings.py  -:0
+file signals.py  -:0
+file urls.py  -:0
+file urls.py  -:0
+file views.py  -:0
+function ActiveUserManager.by_email  users/models.py:11
+function ActiveUserManager.get_queryset  users/models.py:8
+function User.full_label  users/models.py:26
+function UserDetailView.get  users/views.py:20
+function UserListView.get  users/views.py:11
+function UsersConfig.ready  users/apps.py:9
+function health_check  users/views.py:25
+function main  manage.py:8
+function user_post_save  users/signals.py:9
+health_check -CALLS-> outside -24  :27
+main -CALLS-> outside -4  :9
+main -CALLS-> outside -5  :10
+manage.py -IMPORTS-> outside -1  :1
+manage.py -IMPORTS-> outside -2  :1
+manage.py -IMPORTS-> outside -3  :1
+models.py -IMPORTS-> outside -13  :1
+signals.py -IMPORTS-> models.py  :1
+signals.py -IMPORTS-> outside -16  :1
+signals.py -IMPORTS-> outside -17  :1
+type ActiveUserManager  users/models.py:5
+type User  users/models.py:15
+type User.Meta  users/models.py:23
+type UserAdmin  users/admin.py:8
+type UserDetailView  users/views.py:17
+type UserListView  users/views.py:8
+type UsersConfig  users/apps.py:5
+urls.py -IMPORTS-> __init__.py  :1
+urls.py -IMPORTS-> outside -6  :1
+urls.py -IMPORTS-> outside -7  :1
+urls.py -IMPORTS-> outside -7  :1
+user_post_save -CALLS-> outside -18  :8
+user_post_save -CALLS-> outside -19  :12
+views.py -IMPORTS-> models.py  :1
+views.py -IMPORTS-> outside -21  :1
+views.py -IMPORTS-> outside -22  :1

@@ -7,4 +7,4 @@ This branch is a new start: a smaller, faster grafel. The released version is on
 - Rules for agents: [AGENTS.md](AGENTS.md)
 - The tool that hands out the work: `python3 tools/work/work.py`
 
-The language, Go or Blood, is not chosen yet.
+It is written in [Blood](https://blood-lang.org).

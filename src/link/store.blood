@@ -1,0 +1,235 @@
+/// The declarations of the Java linking of the lean graph, and how they are read from syntax.facts: one store of
+/// texts, and rows of numbers in flat lists (methods, fields and parameters in lean_members.blood).
+namespace grafel.resolve.jlean
+
+struct R {
+    lib: Map<str, grafel.rules.LibType>
+    texts: Texts
+    m: Members
+    types: Vec<TRow>
+    files: Vec<FileRow>
+    /// Numbers of texts: parents, type parameters and their bounds, imports and the like; each row says where.
+    lists: Vec<u32>
+    /// The supertypes worked out, those of one type side by side.
+    sup: Vec<grafel.types.Typ>
+    /// The first type of a qualified name; the rows chain the others.
+    by_fq: Map<u32, u32>
+    /// Nested types, by parent * 2^32 + simple name.
+    kids: Map<u64, u32>
+}
+
+/// A type. Its parents are `next` texts written with `extends`, then the others: `next_all` from `ext`. Its type
+/// parameters are `ntp` names from `tp`, and after them their bounds. Its `next_all` supertypes are in `R.sup` from `sup`.
+@derive(Copy)
+struct TRow { simple: u32, fq: u32, kind: u32, file: u32, parent: u32, s: u32, e: u32, l: u32, el: u32, ext: u32, next_all: u32, next: u32, tp: u32, ntp: u32, fq_next: u32, sup: u32 }
+
+/// A file. Imports and static imports are pairs (name, module) in `lists`; its types are rows side by side.
+@derive(Copy)
+struct FileRow { path: u32, off: u64, pkg: u32, imp: u32, nimp: u32, st: u32, nst: u32, star: u32, nstar: u32, wild: u32, nwild: u32, ty: u32, nty: u32 }
+
+/// What one worker works with and changes: its caches, and where it is.
+struct W {
+    state: Vec<u8>
+    sup: Vec<Vec<grafel.types.Typ>>
+    fi: u32
+    locals: Map<str, Vec<grafel.wire.Row>>
+    memo: Map<Vec<u8>, grafel.types.Typ>
+    depth: u32
+}
+
+fn empty_w() -> W { W { state: [], sup: [], fi: 0, locals: [], memo: [], depth: 0 } }
+
+fn add_local(mut w: W, x: grafel.wire.Row) {
+    w.locals.push_entry(grafel.resolve.java.text(x.a), x.clone())
+}
+
+fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
+
+/// Loads every frame of `dir/syntax.facts`, then works out all supertypes.
+fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let r = R { lib, texts: texts_new(), m: members_new(), types: [], files: [], lists: [], sup: [], by_fq: [], kids: [] }
+    read_all(dir, mut r)?
+    fill_supers(mut r)
+    r
+}
+
+priv fn read_all(dir: str, mut r: R) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    loop {
+        let off = at
+        if !grafel.resolve.java.read_frame(fd, mut at, mut buf)? { break }
+        load_rows(mut r, buf.view_of(), off, mut rows, mut spare)?
+    }
+}
+
+/// Keeps the declarations of one file.
+priv fn load_rows(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) fails { grafel.wire.Corrupt } {
+    let path = grafel.resolve.java.frame_rows(body, mut rows, mut spare)?
+    rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+    let fi = r.files.len().to_u32()
+    // The imports of one file are gathered as resolve_java_load.blood gathers them, then put in the lists.
+    let file = grafel.types.File { path: "", off, pkg: "", imports: [], statics: [], exports: [], stars: [], types: [] }
+    let wild_static: Vec<str> = []
+    let first = r.types.len().to_u32()
+    let pkg = 0u32
+    for i in 0..rows.len() {
+        if rows[i].k == 'P' {
+            pkg = put_str(mut r.texts, text(rows[i].a))
+        } else if rows[i].k == 'I' {
+            grafel.resolve.java.add_import(mut file, mut wild_static, text(rows[i].a), text(rows[i].b))
+        }
+    }
+    for i in 0..rows.len() {
+        if rows[i].k == 'T' { add_type(mut r, fi, pkg, first, rows[i]) }
+    }
+    add_members(mut r, first, rows)
+    let imp = r.lists.len().to_u32()
+    add_pairs(mut r, file.imports)
+    let st = r.lists.len().to_u32()
+    add_pairs(mut r, file.statics)
+    let star = r.lists.len().to_u32()
+    for x in file.stars { add_list(mut r, x) }
+    let wild = r.lists.len().to_u32()
+    for x in wild_static { add_list(mut r, x) }
+    let name = put_str(mut r.texts, path)
+    r.files.push(FileRow {
+        path: name, off, pkg, imp, nimp: (st - imp) / 2, st, nst: (star - st) / 2, star, nstar: wild - star,
+        wild, nwild: r.lists.len().to_u32() - wild, ty: first, nty: r.types.len().to_u32() - first,
+    })
+}
+
+priv fn add_list(mut r: R, s: str) {
+    let id = put_str(mut r.texts, s)
+    r.lists.push(id)
+}
+
+priv fn add_pairs(mut r: R, m: Map<str, grafel.types.Ref>) {
+    for name in m.keys_view() {
+        if m.get_view(name) is .Some(x) {
+            let n = name.clone()
+            let module = x.module.clone()
+            add_list(mut r, n)
+            add_list(mut r, module)
+        }
+    }
+}
+
+priv fn add_type(mut r: R, fi: u32, pkg: u32, first: u32, x: grafel.wire.Row) {
+    let parent = grafel.types.NONE
+    let i = r.types.len().to_u32()
+    while i > first {
+        i -= 1
+        let o = r.types[i.to_u64()]
+        if o.s <= x.s && x.e <= o.e {
+            parent = i
+            break
+        }
+    }
+    let id = r.types.len().to_u32()
+    let simple = text(x.a)
+    let outer = get(r.texts, if parent == grafel.types.NONE { pkg } else { r.types[parent.to_u64()].fq })
+    let simple_id = put_str(mut r.texts, simple)
+    let fq = put_str(mut r.texts, "$outer.$simple")
+    let kind = put_str(mut r.texts, text(x.b))
+    let fq_next = grafel.types.NONE
+    if simple_id != 0 {
+        if parent != grafel.types.NONE { r.kids.insert(kid_key(parent, simple_id), id) }
+        if r.by_fq.get_cloned(fq) is .Some(have) {
+            fq_next = have
+            let _ = r.by_fq.modify(fq, { v => v = id })
+        } else {
+            r.by_fq.insert(fq, id)
+        }
+    }
+    r.types.push(TRow { simple: simple_id, fq, kind, file: fi, parent, s: x.s, e: x.e, l: x.l, el: x.el, ext: 0, next_all: 0, next: 0, tp: 0, ntp: 0, fq_next, sup: 0 })
+}
+
+priv fn kid_key(parent: u32, simple: u32) -> u64 { parent.to_u64() * 4294967296 + simple.to_u64() }
+
+/// The innermost type from `first` on around byte `p`, or NONE.
+priv fn inner_of(r: R, first: u32, p: u32) -> u32 {
+    let i = r.types.len().to_u32()
+    while i > first {
+        i -= 1
+        let t = r.types[i.to_u64()]
+        if t.s <= p && p < t.e { return i }
+    }
+    grafel.types.NONE
+}
+
+/// The members, parents and type parameters of the types of one file. Their rows come in the order of the file,
+/// nested types between them, so each type takes its own in turn: its rows are then side by side.
+priv fn add_members(mut r: R, first: u32, rows: [grafel.wire.Row]) {
+    // The type each row belongs to, and the rows that name a type parameter.
+    let owner: Vec<u32> = Vec.with_capacity(rows.len())
+    let generic: Vec<u64> = []
+    for i in 0..rows.len() {
+        let k = rows[i].k
+        if k == 'G' { generic.push(i) }
+        owner.push(if k == 'X' || k == 'Y' || k == 'M' || k == 'F' { inner_of(r, first, rows[i].s) } else { grafel.types.NONE })
+    }
+    for at in first..r.types.len().to_u32() {
+        let t = at.to_u64()
+        let extends: Vec<u32> = []
+        let others: Vec<u32> = []
+        for i in 0..rows.len() {
+            if owner[i] != at { continue }
+            let k = rows[i].k
+            if k == 'X' {
+                extends.push(put_str(mut r.texts, text(rows[i].a)))
+            } else if k == 'Y' {
+                others.push(put_str(mut r.texts, text(rows[i].a)))
+            } else if k == 'M' {
+                add_method(mut r, rows, generic, i)
+            } else {
+                let name = put_str(mut r.texts, text(rows[i].a))
+                let typ = put_str(mut r.texts, text(rows[i].b))
+                let init = put_raw(mut r.texts, rows[i].c.view_of())
+                r.m.fields.push(FRow { name, typ, init })
+            }
+        }
+        r.types[t].ext = r.lists.len().to_u32()
+        // Each `extends` is put before those already there.
+        for i in 0..extends.len() { r.lists.push(extends[extends.len() - 1 - i]) }
+        for x in others { r.lists.push(x) }
+        r.types[t].next = extends.len().to_u32()
+        r.types[t].next_all = (extends.len() + others.len()).to_u32()
+        r.types[t].tp = r.lists.len().to_u32()
+        let mine: Vec<u64> = []
+        for g in generic {
+            if r.types[t].s == rows[g].s && r.types[t].e == rows[g].e { mine.push(g) }
+        }
+        for g in mine { add_list(mut r, text(rows[g].a)) }
+        for g in mine { add_list(mut r, text(rows[g].b)) }
+        r.types[t].ntp = mine.len().to_u32()
+        r.m.m_from.push(r.m.methods.len().to_u32())
+        r.m.f_from.push(r.m.fields.len().to_u32())
+    }
+}
+
+priv fn add_method(mut r: R, rows: [grafel.wire.Row], generic: [u64], i: u64) {
+    let name = put_str(mut r.texts, text(rows[i].a))
+    let ret = put_str(mut r.texts, text(rows[i].b))
+    let par = r.m.lists.len().to_u32()
+    let joined = text(rows[i].c)
+    if joined != "" {
+        for one in joined.split(";") {
+            let id = put_str(mut r.texts, one)
+            r.m.lists.push(id)
+        }
+    }
+    let tp = r.m.lists.len().to_u32()
+    for g in generic {
+        if rows[g].s == rows[i].s && rows[g].e == rows[i].e {
+            let id = put_str(mut r.texts, text(rows[g].a))
+            r.m.lists.push(id)
+        }
+    }
+    let ntp = r.m.lists.len().to_u32() - tp
+    r.m.methods.push(MRow { name, ret, par, npar: tp - par, tp, ntp, s: rows[i].s, e: rows[i].e, l: rows[i].l, el: rows[i].el })
+}

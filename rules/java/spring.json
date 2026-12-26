@@ -1,0 +1,20 @@
+[
+ {"id": "spring-mvc-endpoint", "on": "method", "class_any": ["RestController", "Controller"],
+  "annotations": {
+    "GetMapping": {"verb": "GET"}, "PostMapping": {"verb": "POST"}, "PutMapping": {"verb": "PUT"},
+    "DeleteMapping": {"verb": "DELETE"}, "PatchMapping": {"verb": "PATCH"}, "RequestMapping": {}},
+  "vars": {
+    "verb": {"args": ["method"], "enum": true, "default": "ANY"},
+    "path": {"join": "path", "parts": [
+      {"on": "class", "annotation": "RequestMapping", "args": ["value", "path"]},
+      {"args": ["value", "path"]}]}},
+  "emit": [
+    {"kind": "Route", "name": "{path}", "out": "ROUTES_TO"},
+    {"kind": "http_endpoint_definition", "name": "http:{verb}:{path}", "in": "IMPLEMENTS"}]},
+ {"id": "spring-kafka-listener", "on": "method", "annotations": {"KafkaListener": {}},
+  "vars": {"topic": {"args": ["topics", "value"]}},
+  "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "SUBSCRIBES_TO"}]},
+ {"id": "jpa-table", "on": "class", "annotations": {"Table": {}}, "class_any": ["Entity"],
+  "vars": {"table": {"args": ["name"]}},
+  "emit": [{"kind": "SCOPE.Datastore", "name": "table:{table}", "shared": true, "in": "MAPS_TO"}]}
+]

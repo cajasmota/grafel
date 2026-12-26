@@ -1,0 +1,11 @@
+Use.go -CALLS-> outside -1  :1
+Use.go -CALLS-> outside -2  :1
+file Model.java  -:0
+file Model.java  -:0
+file Use.java  -:0
+function Model.save  a/Model.java:1
+function Model.save  b/Model.java:1
+function Use.go  c/Use.java:1  [Model]
+type Model  a/Model.java:1
+type Model  b/Model.java:1
+type Use  c/Use.java:1

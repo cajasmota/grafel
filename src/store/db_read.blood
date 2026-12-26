@@ -1,0 +1,539 @@
+/// Reading graph.db for the questions: `find`, `callers` and `callees` answered from the database alone.
+/// The order of an answer is the path of the entity's file, then its place in the file (`node.ord`, or the line of a
+/// field); an entity with no file comes last, by kind and name. Nothing here reads lean.graph.
+/// One read transaction is open for a question; statements are prepared where they are used (few per question).
+namespace grafel.db_read
+
+/// One entity an answer names: a node (`field` false, `id` its node id), or a field (`id` its row in the field table).
+pub struct Ent { pub field: bool, pub id: i64, pub kind: str, pub name: str, pub file: str, pub line: u32, pub ord: u32 }
+
+/// A node row as the questions read it. `owner`, `file` are 0 for none.
+pub struct Row { kind: u8, owner: i64, file: i64, line: u32, ord: u32, name: str }
+
+/// What one question has read: the rows of the nodes it has met and the paths it has made. A row is read,
+/// and a path made, once for the question (before: each call prepared its own statement and walked its owners again).
+pub struct Memo { rows: Map<i64, Row>, paths: Map<i64, str> }
+
+/// An empty memo, for one question.
+pub fn memo_new() -> Memo { Memo { rows: Map.new(), paths: Map.new() } }
+
+/// The row of node `id`, from the question's memo when it was read before.
+priv fn row_of(db: grafel.db.Db, mut m: Memo, id: i64) -> Row needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if m.rows.get_cloned(id) is .Some(r) { return r }
+    let r = node_row(db, id)?
+    m.rows.insert(id, r.clone())
+    r
+}
+
+/// Whether the folder has a graph.db to read.
+pub fn present(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.exists("$dir/graph.db")?
+}
+
+/// Opens graph.db read only, after the damage check, in one read transaction.
+pub fn open(dir: str) -> grafel.db.Db needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    grafel.dbgraph.question_check(dir)?
+    let db = grafel.db.Db.open_read("$dir/graph.db")?
+    errdefer release(move db)
+    db.exec("PRAGMA cache_size = -4096")?
+    db.exec("BEGIN")?
+    db
+}
+
+/// Ends the transaction and closes the file.
+pub fn close(move db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    db.close_keep()?
+}
+
+priv fn release(move db: grafel.db.Db) needs { grafel.db.DbFlat } {
+    let _: Option<grafel.db.DbError> = try { db.close_keep()?; Option.None } catch {
+        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+    }
+}
+
+/// A column that is NULL is 0.
+priv fn nz(s: grafel.db.Stmt, c: u32) -> i64 needs { grafel.db.DbFlat } {
+    if s.column_is_null(c) { 0 } else { s.column_i64(c) }
+}
+
+priv fn node_row(db: grafel.db.Db, id: i64) -> Row needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select kind, owner, file, line, ord, name from node where id = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out = Row { kind: 0, owner: 0, file: 0, line: 0, ord: 0, name: "" }
+    if s.step()? {
+        out = Row { kind: s.column_i64(0).to_u8(), owner: nz(s, 1), file: nz(s, 2), line: s.column_i64(3).to_u32(),
+            ord: s.column_i64(4).to_u32(), name: s.column_text(5)?.clone() }
+    }
+    out
+}
+
+/// The path of a folder or a file: the names from the repository down, joined by "/" (lean's path_into). The owner
+/// chain is walked, and `memo` keeps each node's path, so a question that asks for many paths walks each node once.
+pub fn path_into(db: grafel.db.Db, mut m: Memo, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if m.paths.get_cloned(id) is .Some(p) { return p }
+    let r = row_of(db, mut m, id)?
+    let owner_kind: u8 = if r.owner > 0 { row_of(db, mut m, r.owner)?.kind } else { 0 }
+    let p = if r.owner > 0 && owner_kind != 0 { "${path_into(db, mut m, r.owner)?}/${r.name}" } else { r.name.clone() }
+    m.paths.insert(id, p.clone())
+    p
+}
+
+/// The path of the file a node is in (of a file node, its own path), or "" for a node with no file; a folder or the
+/// repository has no path at all, and is told by its kind (below 2).
+priv fn node_path(db: grafel.db.Db, mut m: Memo, id: i64, r: Row) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if r.kind == 2 { return path_into(db, mut m, id)? }
+    if r.file > 0 { return path_into(db, mut m, r.file)? }
+    ""
+}
+
+/// The shown name of a node: a type's or function's own name, with its owner's shown name and a dot in front of it
+/// while the owner is a type; the owner chain goes up as far as it has types.
+priv fn shown(db: grafel.db.Db, mut m: Memo, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = row_of(db, mut m, id)?
+    if (r.kind == 3 || r.kind == 4) && r.owner > 0 {
+        let o = row_of(db, mut m, r.owner)?
+        if o.kind == 3 { return "${shown(db, mut m, r.owner)?}.${r.name}" }
+    }
+    r.name
+}
+
+/// The entity of a node, as the answers show it: a file by its path, a type or function by its shown name.
+priv fn node_ent(db: grafel.db.Db, mut m: Memo, id: i64) -> Ent needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = row_of(db, mut m, id)?
+    let name = if r.kind == 2 { node_path(db, mut m, id, r.clone())? } else if r.kind == 3 || r.kind == 4 { shown(db, mut m, id)? } else { r.name.clone() }
+    let file = node_path(db, mut m, id, r.clone())?
+    Ent { field: false, id, kind: grafel.lean.kind_word(r.kind), name, file, line: r.line, ord: r.ord }
+}
+
+/// The entity of a field: its shown name is its owner's, a dot, and its own name (the owner is a type).
+priv fn field_ent(db: grafel.db.Db, mut m: Memo, fid: i64) -> Ent needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select owner, name, line from field where id = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, fid)?
+    let owner: i64 = 0
+    let own = ""
+    let line: u32 = 0
+    if s.step()? {
+        owner = s.column_i64(0)
+        own = s.column_text(1)?.clone()
+        line = s.column_i64(2).to_u32()
+    }
+    let o = row_of(db, mut m, owner)?
+    let name = if o.kind == 3 { "${shown(db, mut m, owner)?}.${own}" } else { own }
+    let file = if o.kind >= 2 { node_path(db, mut m, owner, o)? } else { "" }
+    Ent { field: true, id: fid, kind: "SCOPE.Schema", name, file, line, ord: line }
+}
+
+/// The nodes with this own name (kinds from 2 up: files, types, functions, the others).
+priv fn nodes_named(db: grafel.db.Db, own: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select id from node where name = ?1 and kind >= 2")?
+    defer s.finalize()?
+    s.bind_text(1, own)?
+    ids_of(s)?
+}
+
+/// The fields with this own name.
+priv fn fields_named(db: grafel.db.Db, own: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select id from field where name = ?1")?
+    defer s.finalize()?
+    s.bind_text(1, own)?
+    ids_of(s)?
+}
+
+priv fn ids_of(s: grafel.db.Stmt) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<i64> = []
+    while s.step()? { out.push(s.column_i64(0)) }
+    out
+}
+
+/// The own names a question can name: each of its dot suffixes, the whole name first.
+priv fn dot_suffixes(want: str) -> Vec<str> {
+    let parts = want.split(".")
+    let out: Vec<str> = []
+    for i in 0..parts.len() { out.push(std.text.join(parts.slice(i, parts.len()), ".")) }
+    out
+}
+
+/// `want` with its path's last segment, when that is not all of it.
+priv fn after_slash(want: str) -> str {
+    let parts = want.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// `find`: the entities named `want`. Exact first: a node or field whose shown name is `want`, found by the index on its
+/// own name, which is one of the dot suffixes of `want` (or the last path segment). With none, those whose shown name
+/// ends with ".want", found through the dot suffixes. Ordered as the module says.
+pub fn find(db: grafel.db.Db, want: str) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let m = memo_new()
+    find_m(db, mut m, want)?
+}
+
+priv fn find_m(db: grafel.db.Db, mut m: Memo, want: str) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<Ent> = []
+    if want.is_empty() { return out }
+    let names = dot_suffixes(want)
+    let tail = after_slash(want)
+    let exact_names = names.clone()
+    if tail != want { exact_names.push(tail.clone()) }
+    for s in exact_names {
+        for id in nodes_named(db, s)? {
+            let r = row_of(db, mut m, id)?
+            let nm = if r.kind == 2 { node_path(db, mut m, id, r.clone())? } else if r.kind == 3 || r.kind == 4 { shown(db, mut m, id)? } else { r.name.clone() }
+            if nm == want { out.push(node_ent(db, mut m, id)?) }
+        }
+        for f in fields_named(db, s)? {
+            let fe = field_ent(db, mut m, f)?
+            if fe.name == want { out.push(fe) }
+        }
+    }
+    if out.len() == 0 {
+        for s in names {
+            for id in nodes_named(db, s)? {
+                let r = row_of(db, mut m, id)?
+                if r.kind < 2 { continue }
+                let e = node_ent(db, mut m, id)?
+                if e.name.ends_with(".${want}") { out.push(e) }
+            }
+            for f in fields_named(db, s)? {
+                let e = field_ent(db, mut m, f)?
+                if e.name.ends_with(".${want}") { out.push(e) }
+            }
+        }
+    }
+    sorted(out)
+}
+
+/// The callers of a node: each node with a CALLS link to it, once.
+pub fn callers(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select distinct src from link where dst = ?1 and kind = 1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let ids = ids_of(s)?
+    let out: Vec<Ent> = []
+    let m = memo_new()
+    for i in ids { out.push(node_ent(db, mut m, i)?) }
+    sorted(out)
+}
+
+/// The callees of a node: each node it has a CALLS link to, once.
+pub fn callees(db: grafel.db.Db, id: i64) -> Vec<Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select distinct dst from link where src = ?1 and kind = 1 and dst > 0")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let ids = ids_of(s)?
+    let out: Vec<Ent> = []
+    let m = memo_new()
+    for i in ids { out.push(node_ent(db, mut m, i)?) }
+    sorted(out)
+}
+
+/// The order of the answers: the file's path, then the place in the file; no file last, by kind and name.
+priv fn key_of(e: Ent) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_be(if e.file == "" { 1 } else { 0 })
+    b.push_bytes(std.bytes.of_str(e.file))
+    b.push_u32_be(0)
+    b.push_u32_be(e.ord)
+    b.push_u32_be(if e.field { 1 } else { 0 })
+    b.push_bytes(std.bytes.of_str(e.kind))
+    b.push_u32_be(0)
+    b.push_bytes(std.bytes.of_str(e.name))
+    b.push_u32_be(0)
+    b.push_u64_be(e.id.to_u64())
+    b
+}
+
+priv fn sorted(ents: Vec<Ent>) -> Vec<Ent> {
+    let keys: Vec<(std.bytes.Bytes, u64)> = []
+    for i in 0..ents.len() { keys.push((key_of(ents[i].clone()), i)) }
+    keys.sort_by { x, y => std.slice.cmp(x.0.view_of(), y.0.view_of()) }
+    let out: Vec<Ent> = []
+    for k in keys { out.push(ents[k.1].clone()) }
+    out
+}
+
+/// The answer to `question` for `name`, as grafel.answers writes it. The limit is checked as grafel.answers checks it.
+pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.answers.Text needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    let n: u64 = match limit {
+        .None => 20,
+        .Some(v) => v,
+    }
+    if n < 1 || n > 200 { return grafel.answers.Text { text: "limit must be an integer from 1 to 200", bad: true } }
+    if question != "find" && question != "callers" && question != "callees" {
+        return grafel.answers.Text { text: "unknown question $question", bad: true }
+    }
+    let db = open(dir)?
+    defer close(move db)?
+    answer_in(db, question, name, n)?
+}
+
+priv fn answer_in(db: grafel.db.Db, question: str, name: str, n: u64) -> grafel.answers.Text needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let found = find(db, name)?
+    if found.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
+    if question == "find" {
+        let total = found.len()
+        let shown_n = if total < n { total } else { n }
+        let word = if total == 1 { "entity" } else { "entities" }
+        let head = if total > shown_n { "$total $word named $name, showing $shown_n" } else { "$total $word named $name" }
+        let lines: Vec<str> = [head]
+        for i in 0..shown_n { lines.push("${found[i].name}  ${found[i].kind}  ${found[i].file}:${found[i].line}") }
+        return grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
+    }
+    let total = found.len()
+    let many = total > 1
+    let fanned = if total < 5 { total } else { 5 }
+    let lines: Vec<str> = []
+    if many {
+        let head = if total > fanned { "$total entities named $name, showing $fanned" } else { "$total entities named $name" }
+        lines.push(head)
+    }
+    let what = question
+    let left = n
+    for i in 0..fanned {
+        let e = found[i].clone()
+        if many { lines.push("== ${e.name}  ${e.file}") }
+        let all: Vec<Ent> = []
+        if !e.field {
+            all = if question == "callers" { callers(db, e.id)? } else { callees(db, e.id)? }
+        }
+        let shown_here: u64 = if all.len() < left { all.len() } else { left }
+        left -= shown_here
+        if all.len() > shown_here {
+            lines.push("${all.len()} $what of ${e.name}, showing $shown_here")
+        } else {
+            lines.push("${all.len()} $what of ${e.name}")
+        }
+        for j in 0..shown_here { lines.push("${all[j].name}  ${all[j].kind}  ${all[j].file}:${all[j].line}") }
+    }
+    grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
+}
+
+/// The whole graph of graph.db as arrays, for the whole passes: one question for the nodes and one for
+/// the links, then the arrays are made in memory. A node's place is its rank in path order: its path (the owners' names
+/// from the repository down, as lean's path_into gives it), then its `ord`; a node with no path comes after, by kind,
+/// name and id. `off`, `to` and `kind` are the links by place (`kind` two bytes each, little-endian, as the old form had).
+/// `paths` holds each path once, in path order, and `file[p]` says which is the path of the node at place `p` (NONE_ROW
+/// for none). `number` is the number lean.graph gave the node (a language's node is its id less one; cross follows the
+/// languages). `lang_at[id]` and `cross_at[id - CROSS]` are the places of the nodes by id.
+pub struct Whole { pub n: u64, pub off: Vec<u32>, pub to: Vec<u32>, pub kind: Vec<u8>, pub paths: Vec<str>, pub file: Vec<u32>, pub node_kind: Vec<u8>, pub number: Vec<u32>, pub lang_at: Vec<u32>, pub cross_at: Vec<u32> }
+
+/// The first id of a node of `cross` (src/db_graph.blood).
+const CROSS: i64 = 1000000000
+
+/// The place of the node with this id, or NONE_ROW.
+priv fn at_id(lang_at: [u32], cross_at: [u32], id: i64) -> u32 {
+    if id <= 0 { return NONE_ROW }
+    if id < CROSS {
+        let i = id.to_u64()
+        if i < lang_at.len() { lang_at[i] } else { NONE_ROW }
+    } else {
+        let i = (id - CROSS).to_u64()
+        if i < cross_at.len() { cross_at[i] } else { NONE_ROW }
+    }
+}
+
+pub fn load(db: grafel.db.Db) -> Whole needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let lang_at: Vec<u32> = []
+    let cross_at: Vec<u32> = []
+    let ids: Vec<i64> = []
+    let owner: Vec<i64> = []
+    let kind: Vec<u8> = []
+    let file: Vec<i64> = []
+    let name: Vec<str> = []
+    let ord: Vec<u32> = []
+    // Only the containers (folders, files) and the nodes with no file need their names here.
+    let s = db.prepare("select id, kind, owner, file, ord, case when kind <= 2 or file is null then name else '' end from node")?
+    defer s.finalize()?
+    while s.step()? {
+        let id = s.column_i64(0)
+        let row = ids.len().to_u32()
+        ids.push(id)
+        kind.push(s.column_i64(1).to_u8())
+        owner.push(nz(s, 2))
+        file.push(nz(s, 3))
+        ord.push(s.column_i64(4).to_u32())
+        name.push(s.column_text(5)?.clone())
+        if id < CROSS {
+            while lang_at.len() <= id.to_u64() { lang_at.push(NONE_ROW) }
+            lang_at[id.to_u64()] = row
+        } else {
+            while cross_at.len() <= (id - CROSS).to_u64() { cross_at.push(NONE_ROW) }
+            cross_at[(id - CROSS).to_u64()] = row
+        }
+    }
+    let n = ids.len()
+    // Paths of the containers, owners first (the repository is no part of a path).
+    let ownrow: Vec<u32> = Vec.with_capacity(n)
+    for i in 0..n {
+        let o = at_id(lang_at.view_of(), cross_at.view_of(), owner[i])
+        ownrow.push(if o != NONE_ROW && kind[o.to_u64()] == 0 { NONE_ROW } else { o })
+    }
+    let fp: Vec<str> = std.Vec.filled<str>(n, "")
+    let done: Vec<bool> = std.Vec.filled<bool>(n, false)
+    let files: Vec<u32> = []
+    for i in 0..n {
+        if kind[i] != 2 { continue }
+        files.push(i.to_u32())
+        if done[i] { continue }
+        let chain: Vec<u32> = []
+        let cur = i.to_u32()
+        while true {
+            chain.push(cur)
+            let o = ownrow[cur.to_u64()]
+            if o == NONE_ROW || done[o.to_u64()] { break }
+            cur = o
+        }
+        for k in 0..chain.len() {
+            let c = chain[chain.len() - 1 - k].to_u64()
+            let o = ownrow[c]
+            fp[c] = if o == NONE_ROW { name[c].clone() } else { "${fp[o.to_u64()]}/${name[c]}" }
+            done[c] = true
+        }
+    }
+    files.sort_by { a, b => fp[a.to_u64()].cmp(fp[b.to_u64()]) }
+    let rank: Vec<u32> = std.Vec.filled<u32>(n, NONE_ROW)
+    for r in 0..files.len() { rank[files[r].to_u64()] = r.to_u32() }
+    // The file of each row, as the rank of its path: of a file itself; of any other node, of its file.
+    let frank: Vec<u32> = Vec.with_capacity(n)
+    let keyed: Vec<(u64, u32)> = []
+    let loose: Vec<u32> = []
+    for i in 0..n {
+        let f = if kind[i] == 2 { i.to_u32() } else { at_id(lang_at.view_of(), cross_at.view_of(), file[i]) }
+        let r = if f == NONE_ROW || kind[i] < 2 { NONE_ROW } else { rank[f.to_u64()] }
+        frank.push(r)
+        if r == NONE_ROW { loose.push(i.to_u32()) } else { keyed.push(((r.to_u64() << 32) | ord[i].to_u64(), i.to_u32())) }
+    }
+    keyed.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else { a.1.cmp(b.1) } }
+    loose.sort_by { a, b =>
+        let x = a.to_u64()
+        let y = b.to_u64()
+        let c1 = kind[x].cmp(kind[y])
+        if !(c1 is .Equal) { c1 } else {
+            let c2 = name[x].cmp(name[y])
+            if !(c2 is .Equal) { c2 } else { ids[x].cmp(ids[y]) }
+        }
+    }
+    let paths: Vec<str> = Vec.with_capacity(files.len())
+    for r in 0..files.len() { paths.push(fp[files[r].to_u64()].clone()) }
+    let p_file: Vec<u32> = Vec.with_capacity(n)
+    let p_kind: Vec<u8> = Vec.with_capacity(n)
+    let number: Vec<u32> = Vec.with_capacity(n)
+    let maxlang: i64 = if lang_at.len() == 0 { 0 } else { (lang_at.len() - 1).to_i64() }
+    for p in 0..n {
+        let i = if p < keyed.len() { keyed[p].1.to_u64() } else { loose[p - keyed.len()].to_u64() }
+        let id = ids[i]
+        if id < CROSS { lang_at[id.to_u64()] = p.to_u32() } else { cross_at[(id - CROSS).to_u64()] = p.to_u32() }
+        p_file.push(frank[i])
+        p_kind.push(kind[i])
+        number.push((if id < CROSS { id - 1 } else { maxlang + (id - CROSS) }).to_u32())
+    }
+    // The links: one question, equal links (same source, kind and target) added up, by place of their source.
+    let src_p: Vec<u32> = []
+    let dst_p: Vec<u32> = []
+    let kd: Vec<u8> = []
+    let lk = db.prepare("select src, kind, dst from link where dst > 0 group by src, kind, dst")?
+    defer lk.finalize()?
+    while lk.step()? {
+        let a = at_id(lang_at.view_of(), cross_at.view_of(), lk.column_i64(0))
+        let b = at_id(lang_at.view_of(), cross_at.view_of(), lk.column_i64(2))
+        if a == NONE_ROW || b == NONE_ROW { continue }
+        src_p.push(a)
+        dst_p.push(b)
+        kd.push(lk.column_i64(1).to_u8())
+    }
+    let off: Vec<u32> = std.Vec.filled<u32>(n + 1, 0)
+    for i in 0..src_p.len() { off[src_p[i].to_u64() + 1] += 1 }
+    for i in 0..n { off[i + 1] += off[i] }
+    let pos: Vec<u32> = std.Vec.filled<u32>(n, 0)
+    for i in 0..n { pos[i] = off[i] }
+    let to: Vec<u32> = std.Vec.filled<u32>(src_p.len(), 0)
+    let kind2: Vec<u8> = std.Vec.filled<u8>(2 * src_p.len(), 0)
+    for i in 0..src_p.len() {
+        let a = src_p[i].to_u64()
+        let q = pos[a].to_u64()
+        to[q] = dst_p[i]
+        kind2[2 * q] = kd[i]
+        pos[a] += 1
+    }
+    Whole { n: n, off, to, kind: kind2, paths, file: p_file, node_kind: p_kind, number, lang_at, cross_at }
+}
+
+/// Everything the walks (flows, flow-from, communities of a folder, stages) read, in place order: the arrays of `load`,
+/// then one question for the rest of each node, one for the fields' names and one for the facts beside nodes.
+pub fn snapshot(db: grafel.db.Db) -> grafel.graph.Mem needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let w = load(db)?
+    let n = w.n
+    let form: Vec<u8> = std.Vec.filled<u8>(n, 0)
+    let line: Vec<u32> = std.Vec.filled<u32>(n, 0)
+    let len: Vec<u32> = std.Vec.filled<u32>(n, 0)
+    let name: Vec<str> = std.Vec.filled<str>(n, "")
+    let extra: Vec<str> = std.Vec.filled<str>(n, "")
+    let has_extra: Vec<bool> = std.Vec.filled<bool>(n, false)
+    let owner: Vec<u32> = std.Vec.filled<u32>(n, NONE_ROW)
+    let file_node: Vec<u32> = std.Vec.filled<u32>(w.paths.len(), NONE_ROW)
+    let s = db.prepare("select id, form, line, len, name, extra, owner from node")?
+    defer s.finalize()?
+    while s.step()? {
+        let p = at_id(w.lang_at.view_of(), w.cross_at.view_of(), s.column_i64(0))
+        if p == NONE_ROW { continue }
+        let i = p.to_u64()
+        form[i] = s.column_i64(1).to_u8()
+        line[i] = s.column_i64(2).to_u32()
+        len[i] = s.column_i64(3).to_u32()
+        name[i] = s.column_text(4)?.clone()
+        if !s.column_is_null(5) {
+            has_extra[i] = true
+            extra[i] = s.column_text(5)?.clone()
+        }
+        owner[i] = at_id(w.lang_at.view_of(), w.cross_at.view_of(), nz(s, 6))
+        if w.node_kind[i] == 2 && w.file[i] != NONE_ROW { file_node[w.file[i].to_u64()] = p }
+    }
+    let field_owner: Vec<u32> = []
+    let field_name: Vec<str> = []
+    let f = db.prepare("select owner, name from field")?
+    defer f.finalize()?
+    while f.step()? {
+        field_owner.push(at_id(w.lang_at.view_of(), w.cross_at.view_of(), f.column_i64(0)))
+        field_name.push(f.column_text(1)?.clone())
+    }
+    let facts: Map<u32, Vec<(str, str)>> = Map.new()
+    let q = db.prepare("select subject, key, value from fact where seq < 0")?
+    defer q.finalize()?
+    while q.step()? {
+        let p = at_id(w.lang_at.view_of(), w.cross_at.view_of(), q.column_i64(0))
+        if p == NONE_ROW { continue }
+        facts.push_entry(p, (q.column_text(1)?.clone(), q.column_text(2)?.clone()))
+    }
+    grafel.graph.Mem { n: n, off: w.off, to: w.to, kind: w.kind, paths: w.paths, file: w.file, node_kind: w.node_kind, number: w.number,
+        form, line, len, name, extra, has_extra, owner, file_node, field_owner, field_name, facts,
+        in_off: [], in_from: [], in_kind: [] }
+}
+
+/// `snapshot` of the graph.db in `dir`, opened and closed for it.
+pub fn snapshot_of(dir: str) -> grafel.graph.Mem needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    let db = open(dir)?
+    defer close(move db)?
+    snapshot(db)?
+}
+
+/// The line a run of `grafel index --lean` says about its graph, from one count each.
+pub fn counts(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    let db = open(dir)?
+    defer close(move db)?
+    let nodes = one(db, "select count(*) from node")?
+    let fields = one(db, "select count(*) from field")?
+    let links = one(db, "select count(*) from link")?
+    let inner = one(db, "select count(*) from link where dst > 0")?
+    let facts = one(db, "select count(*) from fact")?
+    "graph: $nodes nodes, $fields fields, $links links, $inner between nodes, $facts facts beside"
+}
+
+priv fn one(db: grafel.db.Db, sql: str) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    if s.step()? { s.column_i64(0) } else { 0 }
+}
+
+/// "No row" in the arrays of `load`.
+const NONE_ROW: u32 = 4294967295

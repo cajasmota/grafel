@@ -1,0 +1,227 @@
+/// SDK calls: the calls of the AWS libraries in Go, Java, TypeScript and Python as links to the resources they use
+/// (docs/formats.md, SDK calls). Part of the stage `cross`, after CDK.
+namespace grafel.calls
+
+fn nothing() -> Out { Out { entities: [], links: [], inputs: [], said: [], open: [], read: read_empty() } }
+
+/// The files to read: those that import an AWS library, then their folders, what they import and who calls them.
+fn load_all(mut p: Pr, mut listed: Listed, spoken: [str], names: Names, mut limits: Vec<str>) needs { grafel.db.DbFlat } fails { grafel.wire.Corrupt, grafel.db.DbError }
+{
+    let wanted: Map<u32, bool> = []
+    let queue: Vec<u32> = []
+    for f in listed.aws { wanted.insert(f, true); queue.push(f) }
+    // Who calls each entity: the links backwards, in the order the callers were read.
+    let n = p.ents.len()
+    let from: Vec<u32> = []
+    for _ in 0..n + 1 { from.push(0) }
+    for t in p.out_to { from[t.to_u64() + 1] += 1 }
+    for i in 0..n { from[i + 1] += from[i] }
+    // With questions both are empty: the callers of an entity are asked for.
+    let next_at = from.clone()
+    let callers: Vec<u32> = []
+    for _ in 0..p.out_to.len() { callers.push(0) }
+    for i in 0..n {
+        for j in p.out_from[i]..p.out_from[i + 1] {
+            let t = p.out_to[j.to_u64()].to_u64()
+            callers[next_at[t].to_u64()] = i.to_u32()
+            next_at[t] += 1
+        }
+    }
+    let bytes: u64 = 0
+    let done: u64 = 0
+    let round: u32 = 0
+    let untold: u64 = 0
+    while done < queue.len() && round < LOAD_ROUNDS && bytes < MAX_SOURCE && p.ir.total < MAX_NODES {
+        round += 1
+        let start = done
+        let to = queue.len()
+        done = to
+        for lang in spoken {
+            for i in start..to {
+                let f = queue[i]
+                if listed.langs[f.to_u64()] != lang { continue }
+                if bytes >= MAX_SOURCE || p.ir.total >= MAX_NODES { break }
+                if listed.tree[f.to_u64()].nodes == 0 {
+                    untold += 1
+                    continue
+                }
+                bytes += listed.tree[f.to_u64()].source.to_u64()
+                code_of(mut p, f)?
+                load_file(mut p, listed, f, names)?
+            }
+        }
+        // What the files of this round lead to.
+        for i in start..to {
+            let id = queue[i]
+            let path = listed.paths[id.to_u64()].clone()
+            let next: Vec<u32> = []
+            know_folder(mut p, mut listed, dir_name(path), spoken)?
+            for f in listed.dirs.get_cloned(dir_name(path)) ?? [] {
+                if listed.langs[f.to_u64()] == listed.langs[id.to_u64()] { next.push(f) }
+            }
+            let specs: Vec<(str, str)> = []
+            for spec in listed.imports[id.to_u64()] { specs.push((tail(spec), spec.clone())) }
+            if p.file_at.get_cloned(path) is .Some(x) {
+                for im in p.imports[x.to_u64()] { specs.push((im.0.clone(), im.1.clone())) }
+            }
+            for im in specs {
+                let l = look(listed, id, im.1, im.0)
+                if asking(p) { know_look(mut p, mut listed, l, spoken)? }
+                found_at(listed, id, l, mut next)
+            }
+            code_of(mut p, id)?
+            for e in p.ents_of.get_cloned(path) ?? [] {
+                if asking(p) {
+                    caller_files(mut p, mut listed, e, spoken, mut next)?
+                    continue
+                }
+                for c in from[e.to_u64()]..from[e.to_u64() + 1] {
+                    if listed.at.get_cloned(p.paths[p.ents[callers[c.to_u64()].to_u64()].file.to_u64()]) is .Some(f) { next.push(f) }
+                }
+            }
+            for f in next {
+                if !wanted.contains(f) {
+                    wanted.insert(f, true)
+                    queue.push(f)
+                }
+            }
+        }
+    }
+    if done < queue.len() && (bytes >= MAX_SOURCE || p.ir.total >= MAX_NODES) {
+        limits.push("calls: limit: ${queue.len() - done} files that matter were not read (${p.ir.total} tree nodes, $bytes bytes of source)")
+    }
+    if untold > 0 { limits.push("calls: limit: $untold files have no calls tree in syntax.facts; index into a new folder") }
+}
+
+/// Reads the calls of the repository at `root`, whose facts are in `dir/<lang>`; `cdk_entities` and `cdk_links` are
+/// what CDK wrote.
+pub fn run(root: str, dir: str, langs: [str], cdk_entities: [u8], cdk_links: [u8], lean: bool = false) -> Out
+    needs { std.sys.Fs, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.db.DbError }
+{
+    let spoken: Vec<str> = []
+    for l in langs { if l != "blood" { spoken.push(l.clone()) } }
+    if spoken.len() == 0 { return nothing() }
+    let table = std.sys.Fs.read(TABLE)?
+    let r = try { load_rules(table.view_of())? } catch {
+        std.json.Bad { .. } => fail grafel.rules.BadRule { file: TABLE, why: "not valid JSON" },
+        std.Malformed { .. } => fail grafel.rules.BadRule { file: TABLE, why: "not valid UTF-8" },
+    }
+    let listed = Listed { paths: [], langs: [], at: [], dirs: [], aws: [], gomods: [], imports: [], stems: [], tree: [] }
+    let p = Pr {
+        ir: new_ir(), files: [], file_at: [], dirs: [], funcs: [], classes: [], calls: [], tops: [], ents: [], paths: [],
+        ents_of: [], out_from: [], out_to: [], conf: [], handles: [], wrappers: [], gomods: [], sets: [], profiles: [], side: [],
+        helpers: [], imports: [], may_call_library: [], asked: [], ent_node: [], node_ent: [], filled: [], missed: [], read_keys: [],
+    }
+    defer close_pr(move p)?
+    for l in spoken { p.ir.maps.push(std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$l/syntax.facts"))?) }
+    if lean {
+        // The questions read the database that stage-db-base wrote before this stage: the languages' rows, not CDK's.
+        p.asked.push(grafel.ask.open("$dir/$DB_PART", spoken[0].clone())?)
+        blank_files(mut listed, grafel.ask.file_count(p.asked[0])?)
+        know_aws(mut p, mut listed, r.gates, spoken)?
+    } else {
+        for i in 0..spoken.len() {
+            survey(p.ir.maps[i].view_of(), i, spoken[i], r.gates, mut listed)?
+        }
+    }
+    // A repository without AWS libraries ends here.
+    if listed.aws.len() == 0 {
+        let out = nothing()
+        if lean {
+            // The Go modules are listed in the inputs whatever the other languages say: one run lists them when some
+            // language has an AWS call. The join decides whether they count (lean_units.blood).
+            let gomods: Map<str, str> = []
+            let folders = go_folders(mut p, listed)?
+            read_gomods(root, folders, mut listed, mut gomods)?
+            let o = std.bytes.Bytes.new()
+            for k in gomods.keys_view() { o.push_str("${gomods.get_cloned(k) ?? "-"}\t$k\n") }
+            out.inputs = o.into_vec()
+            // What was asked to find that out is printed all the same.
+            for l in grafel.ask.counts(p.asked[0]) { out.said.push(l.clone()) }
+        }
+        return out
+    }
+    for k in r.handles.keys_view() { p.handles.insert("$k", r.handles.get_cloned(k) ?? "") }
+    for k in r.wrappers.keys_view() { p.wrappers.insert("$k", true) }
+    for k in r.side.keys_view() { p.side.insert("$k", r.side.get_cloned(k) ?? "") }
+    let ids: Map<u64, u32> = []
+    if !lean {
+        for l in langs { read_entities("$dir/$l/entities.facts", mut p, mut ids)? }
+        read_calls(dir, langs, mut p, ids)?
+    }
+    let inputs: Map<str, str> = []
+    let folders = go_folders(mut p, listed)?
+    read_gomods(root, folders, mut listed, mut inputs)?
+    for m in listed.gomods.keys_view() { p.gomods.insert("$m", listed.gomods.get_cloned(m) ?? "") }
+    find_helpers(mut p, mut listed, spoken)?
+    let limits: Vec<str> = []
+    load_all(mut p, mut listed, spoken, site_names(r), mut limits)?
+    count_trees(mut p)?
+    for i in 0..p.files.len() {
+        if p.files[i].lang == "java" { read_conf(root, p.files[i].path, mut p, mut inputs)? }
+    }
+    let c = read_cloud(cdk_entities, cdk_links)?
+    known_ids(mut p, c, mut ids)?
+    reach(mut p, mut c, ids)?
+    let f = Found { links: [], at: [], named: [], open: [], reasons: [], steps: 0 }
+    let calls: u64 = 0
+    for i in 0..p.files.len() {
+        if !p.may_call_library[i] { continue }
+        make_room(mut p)
+        let sites: Vec<Site> = []
+        sites_of(mut p, r, i.to_u32(), mut sites)?
+        calls += sites.len()
+        for s in sites { resolve_site(mut p, c, mut f, s)? }
+    }
+    let out = finish(f, calls, p.files.len(), inputs, table.view_of())
+    if lean { for l in grafel.ask.counts(p.asked[0]) { out.said.push(l.clone()) } }
+    out.said.push("calls: ${p.ir.total} tree nodes")
+    for l in limits { out.said.push(l.clone()) }
+    out.read = read_of(p)
+    out
+}
+
+fn finish(f: Found, calls: u64, files: u64, inputs: Map<str, str>, table: [u8]) -> Out {
+    let out = nothing()
+    let links = std.bytes.Bytes.new()
+    for m in f.links { put_made(mut links, m) }
+    out.links = links.into_vec()
+    let ents = std.bytes.Bytes.new()
+    let used: Map<str, bool> = []
+    for m in f.links { used.insert(hex(m.to), true) }
+    for k in f.named.keys_view() {
+        let .Some(n) = f.named.get_view(k) else { continue }
+        if !used.contains(hex(n.id)) { continue }
+        let kind = match n.sub { "table" | "bucket" => "SCOPE.Datastore", "queue" | "topic" | "event-bus" | "stream" => "SCOPE.MessageTopic", _ => "SCOPE.Component" }
+        put_entity(mut ents, kind, n.name, "cdk:name:$k", n.sub)
+    }
+    out.entities = ents.into_vec()
+    let o = std.bytes.Bytes.new()
+    o.push_str("${hex(std.crypto.sha256(table))}\t$TABLE\n")
+    for k in inputs.keys_view() { o.push_str("${inputs.get_cloned(k) ?? "-"}\t$k\n") }
+    out.inputs = o.into_vec()
+    let open = std.bytes.Bytes.new()
+    for line in f.open { open.push_str("$line\n") }
+    out.open = open.into_vec()
+    let n = f.links.len()
+    let m = f.open.len()
+    out.said.push("calls: $calls calls in $files files, $n links, $m open")
+    for k in f.reasons.keys_view() {
+        let times = f.reasons.get_cloned(k) ?? 0
+        out.said.push("calls: open: $k ($times)")
+    }
+    out
+}
+
+fn put_entity(mut out: std.bytes.Bytes, kind: str, name: str, qname: str, sub: str) {
+    let body = std.bytes.Bytes.new()
+    for s in [kind.clone(), name.clone(), "", qname.clone(), sub.clone(), "", "", ""] { grafel.wire.put_str(mut body, std.bytes.of_str(s)) }
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 1)
+    grafel.wire.put_str(mut body, std.bytes.of_str("origin"))
+    grafel.wire.put_str(mut body, std.bytes.of_str("named"))
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}

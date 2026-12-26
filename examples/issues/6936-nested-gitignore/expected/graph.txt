@@ -1,0 +1,6 @@
+file g.ts  -:0
+file keep.ts  -:0
+file r.ts  -:0
+function hidden  sub/gen/g.ts:1
+function keep  sub/keep.ts:1
+function rootgen  gen/r.ts:1

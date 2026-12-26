@@ -1,0 +1,5 @@
+/// Graph algorithms, with the same results as grafel's own (internal/graph).
+namespace grafel.algo
+
+pub struct Community { id: u32, size: u32, modularity: f64, name: str, top: Vec<str> }
+pub struct Surprise { from: u32, to: u32, score: f64 }

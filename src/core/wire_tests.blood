@@ -1,0 +1,84 @@
+namespace grafel.wire
+
+test "numbers survive a round trip" (seed: u64, mut random: std.Tape) {
+    let v = random.draw<u64>()
+    let out = std.bytes.Bytes.new()
+    put_uvarint(mut out, v)
+    let at: u64 = 0
+    assert get_uvarint(out, mut at)? == v
+    assert at == out.len()
+}
+
+test "300 is two bytes, low bits first" {
+    let out = std.bytes.Bytes.new()
+    put_uvarint(mut out, 300)
+    assert out.len() == 2 && out.byte(0) == 172 && out.byte(1) == 2
+}
+
+test "a row survives a round trip" {
+    let r = Row { k: 'M', s: 1, e: 300, l: 2, el: 3, a: b"run", b: b"", c: b"\xff\x00" }
+    let out = std.bytes.Bytes.new()
+    put_row(mut out, r)
+    let at: u64 = 0
+    let g = get_row(out, mut at)?
+    assert g.k == 'M' && g.s == 1 && g.e == 300 && g.l == 2 && g.el == 3
+    assert g.a == r.a && g.b == r.b && g.c == r.c
+}
+
+test "a cut-off string is refused" {
+    let at: u64 = 0
+    let r = try get_str(b"\x05ab", mut at)
+    assert r is .Err(_)
+}
+
+test "expressions nest" {
+    let x = op('v', [b"repo"])
+    let e = op('f', [x.clone(), b"find"])
+    let p = parts(e)?
+    assert p.len() == 2
+    assert own(e, p[0]) == x
+    assert own(e, p[1]) == b"find".to_vec()
+}
+
+/// An index of one frame at offset 0, laid out as `grafel.facts` writes format 1.
+fn index_of(frame: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("GPIX")
+    put_uvarint(mut out, 1)
+    put_uvarint(mut out, 7)
+    let zero: [u8; 32] = [0; 32]
+    out.push_bytes(zero)
+    put_uvarint(mut out, frame.len())
+    put_str(mut out, b"A.java")
+    out.push_bytes(zero)
+    put_uvarint(mut out, 0)
+    put_uvarint(mut out, frame.len())
+    out.push_byte(0)
+    let sum = std.crypto.sha256(frame)
+    out.push_bytes(sum)
+    let whole = std.crypto.sha256(out.view_of())
+    out.push_bytes(whole)
+    out
+}
+
+fn refused(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { check_facts(dir)? } catch { Corrupt { .. } => return true, _ => ? }
+    false
+}
+
+test "facts are checked against the index beside them" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/g")?
+        std.sys.Fs.write("/g/syntax.facts", b"abcdef".to_vec())?
+        assert !refused("/g")?
+        std.sys.Fs.write("/g/syntax.index", index_of(b"abcdef").into_vec())?
+        assert !refused("/g")?
+        std.sys.Fs.write("/g/syntax.facts", b"abcdeg".to_vec())?
+        assert refused("/g")?
+        std.sys.Fs.write("/g/syntax.facts", b"abcdefg".to_vec())?
+        assert refused("/g")?
+        std.sys.Fs.write("/g/syntax.facts", b"abcdef".to_vec())?
+        std.sys.Fs.write("/g/syntax.index", b"GPIX".to_vec())?
+        assert refused("/g")?
+    }
+}

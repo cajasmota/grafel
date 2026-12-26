@@ -1,0 +1,420 @@
+/// SDK calls, part 4: where the library is called, and which expression holds the address.
+namespace grafel.calls
+
+/// One call. `addr` are the expressions that hold the address, `names` addresses written as keys, `why` is set when
+/// no expression was found. `about` is where the source, detail type or message attributes are looked for.
+struct Site { node: u32, op: str, service: str, access: str, addr: Vec<u32>, names: Vec<str>, why: str, about: u32 }
+
+fn site(node: u32, op: Op, move addr: Vec<u32>, about: u32) -> Site {
+    Site { node, op: op.op.clone(), service: op.service.clone(), access: op.access.clone(), addr, names: [], why: "", about }
+}
+
+fn low(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' { o.push_byte((c.to_u32() + 32).to_u8()) } else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+fn lower_first(s: str) -> str {
+    if s == "" { return "" }
+    "${low(s[0..1].clone())}${s[1..s.len()]}"
+}
+
+fn snake(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            if i > 0 { o.push_byte('_') }
+            o.push_byte((c.to_u32() + 32).to_u8())
+        } else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+fn op_named(r: Rules, name: str) -> Option<Op> {
+    let real = r.aliases.get_cloned(name) ?? name.clone()
+    let .Some(i) = r.op_at.get_cloned(real) else { return .None }
+    let o = r.ops[i]
+    .Some(Op { op: o.op.clone(), service: o.service.clone(), access: o.access.clone(), key: o.key.clone(), other: o.other.clone(), form: o.form.clone(), dflt: o.dflt.clone(), camel: o.camel.clone(), snake: o.snake.clone() })
+}
+
+fn cut_end(s: str, end: str) -> str { if s.ends_with(end) { s[0..s.len() - end.len()].clone() } else { "" } }
+
+/// The pairs named `key` below `n`, whatever the case of the name.
+fn pairs_named(p: Pr, n: u32, key: str, mut out: Vec<u32>) {
+    let found: Vec<u32> = []
+    below(p, n, PAIR, mut found)
+    let want = low(key)
+    for x in found { if low(nname(p, x)) == want { out.push(x) } }
+}
+
+/// The address of an operation inside the object that was given.
+fn from_object(mut p: Pr, obj: u32, op: Op, mut s: Site) fails { grafel.wire.Corrupt } {
+    let found: Vec<u32> = []
+    pairs_named(p, obj, op.key, mut found)
+    if found.len() == 0 && op.other != "" { pairs_named(p, obj, op.other, mut found) }
+    if op.form == "keys" {
+        for x in found {
+            let given = kid(p, x, 0)
+            // `items[table] = requests` before the call.
+            if nk(p, given) == NAME {
+                let sets: Vec<u32> = []
+                below(p, above(p, given, FUNC), ASSIGN, mut sets)
+                for a in sets {
+                    let t = kid(p, a, 0)
+                    if nk(p, t) == INDEX && nname(p, kid(p, t, 0)) == nname(p, given) { s.addr.push(kid(p, t, 1)) }
+                }
+            }
+            let m = object_of(mut p, given, 0)?
+            for pair in kids_of(p, m) {
+                if nk(p, pair) != PAIR { continue }
+                let k = kid(p, pair, 1)
+                if k != NIL { s.addr.push(k) } else { s.names.push(nname(p, pair)) }
+            }
+        }
+    } else {
+        if op.form == "deep" && found.len() == 0 {
+            // The items are put together by the statements before the call.
+            let objs: Vec<u32> = []
+            below(p, above(p, obj, FUNC), OBJ, mut objs)
+            for o in objs {
+                let t = tail(nname(p, o))
+                if t != "Put" && t != "Update" && t != "Delete" && t != "ConditionCheck" && t != "Get" { continue }
+                pairs_named(p, o, op.key, mut found)
+            }
+        }
+        for x in found {
+            let v = kid(p, x, 0)
+            if op.form == "deep" { s.addr.push(v) } else if s.addr.len() == 0 { s.addr.push(v) }
+        }
+    }
+    if s.addr.len() == 0 && s.names.len() == 0 {
+        // `in.QueueUrl = x` after the literal.
+        let v = nup(p, obj)
+        if nk(p, v) == VAR {
+            let sets: Vec<u32> = []
+            below(p, above(p, v, FUNC), ASSIGN, mut sets)
+            for a in sets {
+                let t = kid(p, a, 0)
+                if nk(p, t) == MEMBER && low(nname(p, t)) == low(op.key) && nname(p, kid(p, t, 0)) == nname(p, v) { s.addr.push(kid(p, a, 1)) }
+            }
+        }
+    }
+    if s.addr.len() == 0 && s.names.len() == 0 {
+        if op.dflt != "" { s.names.push(op.dflt.clone()) } else { s.why = "the input does not set ${op.key} in the code" }
+    }
+}
+
+/// The calls of `name` (any case) that follow in the chain of builder calls on `n`.
+fn chained(p: Pr, n: u32, name: str) -> u32 {
+    let want = low(name)
+    let cur = n
+    loop {
+        let up = nup(p, cur)
+        if nk(p, up) != CALL || kid(p, up, 0) != cur { break }
+        cur = up
+        if low(nname(p, cur)) == want { return arg_of(p, cur, 0) }
+    }
+    NIL
+}
+
+fn call_below(p: Pr, n: u32, name: str) -> u32 {
+    let found: Vec<u32> = []
+    below(p, n, CALL, mut found)
+    let want = low(name)
+    for c in found { if low(nname(p, c)) == want { return arg_of(p, c, 0) } }
+    NIL
+}
+
+/// The top of the chain of builder calls on `n`.
+fn chain_top(p: Pr, n: u32) -> u32 {
+    let cur = n
+    loop {
+        let up = nup(p, cur)
+        if nk(p, up) != CALL || kid(p, up, 0) != cur { return cur }
+        cur = up
+    }
+    cur
+}
+
+/// A request built by a builder or a constructor (Java).
+fn request_site(p: Pr, n: u32, op: Op, mut out: Vec<Site>) {
+    let top = chain_top(p, n)
+    let s = site(n, op, [], top)
+    let v = chained(p, n, op.key)
+    if v == NIL { v = chained(p, n, "with${op.key}") }
+    if v == NIL && op.other != "" { v = chained(p, n, op.other) }
+    if v == NIL && nk(p, n) == NEW && arg_of_new(p, n, 0) != NIL { v = arg_of_new(p, n, 0) }
+    if v == NIL {
+        // `request.setQueueUrl(x)` on the variable that holds it.
+        let holder = nup(p, top)
+        if nk(p, holder) == VAR {
+            let sets: Vec<u32> = []
+            below(p, above(p, holder, FUNC), CALL, mut sets)
+            for c in sets {
+                if low(nname(p, c)) == low("set${op.key}") && nname(p, kid(p, c, 0)) == nname(p, holder) { v = arg_of(p, c, 0) }
+            }
+        }
+    }
+    if v != NIL { s.addr.push(v) } else if op.dflt != "" { s.names.push(op.dflt.clone()) }
+    else { s.why = "the request does not set ${op.key} in the code" }
+    out.push(s)
+}
+
+fn arg_of_new(p: Pr, n: u32, i: u64) -> u32 { kid(p, n, i) }
+
+/// The type a name is declared with: of a field, parameter or variable.
+fn declared_type(mut p: Pr, n: u32) -> str fails { grafel.wire.Corrupt } {
+    let name = nname(p, n)
+    if nk(p, n) == NAME {
+        let d = declared(p, n, name)
+        return if d == NIL { "" } else { naux(p, d) }
+    }
+    if nk(p, n) == MEMBER {
+        let cls = class_of(mut p, n)?
+        for c in kids_of(p, cls) { if nk(p, c) == FIELD && nname(p, c) == name { return naux(p, c) } }
+    }
+    ""
+}
+
+fn imports_of(p: Pr, file: u32, what: str) -> bool {
+    let found: Vec<u32> = []
+    below(p, p.files[file.to_u64()].root, IMPORT, mut found)
+    for i in found { if naux(p, i).contains(what) { return true } }
+    false
+}
+
+fn method_site(mut p: Pr, r: Rules, n: u32, mut cx: Ctx, mut out: Vec<Site>) fails { grafel.wire.Corrupt } {
+    let name = nname(p, n)
+    let recv = kid(p, n, 0)
+    if naux(p, recv) == "none" { return }
+    let lang = p.files[nfile(p, n).to_u64()].lang.clone()
+    let args = kids_of(p, n)
+    let first = arg_of(p, n, 0)
+    // Templates of a framework, by the declared type of the receiver.
+    if lang == "java" {
+        let ty = declared_type(mut p, recv)?
+        if ty != "" {
+            for t in r.templates {
+                if t.ty != ty || !t.methods.any({ m => m == name }) { continue }
+                let s = Site { node: n, op: "${t.ty}.$name", service: t.service.clone(), access: t.access.clone(), addr: [], names: [], why: "", about: n }
+                let v = first
+                if nk(p, first) == FUNC { v = call_below(p, first, t.builder) }
+                if v != NIL && args.len() > 2 || nk(p, first) == FUNC && v != NIL { s.addr.push(v) }
+                else if v != NIL && args.len() == 2 { s.why = "sent to the template's default destination" }
+                else { s.why = "the destination is not written at the call" }
+                out.push(s)
+                return
+            }
+        }
+    }
+    // A method of a handle: `table.put_item(...)`.
+    for h in r.handle_ops {
+        if h.method != name { continue }
+        for a in eval(mut p, recv, mut cx, 0)? {
+            if a.k != HANDLE || a.s != h.handle { continue }
+            let service = match h.handle { "table" => "dynamodb", "queue" => "sqs", "topic" => "sns", _ => "s3" }
+            let s = Site { node: n, op: "${h.handle}.$name", service: service.clone(), access: h.access.clone(), addr: [], names: [], why: "", about: n }
+            let v = arg_of(p, a.node, 0)
+            if nk(p, v) == KW { v = kid(p, v, 0) }
+            if v != NIL { s.addr.push(v) } else { s.why = "the handle is made without a name" }
+            out.push(s)
+        }
+        if out.len() > 0 && out[out.len() - 1].node == n { return }
+    }
+    for i in 0..r.ops.len() {
+        // Almost no call is named like an operation: look before anything is copied.
+        if lang == "python" { if name != r.ops[i].snake { continue } }
+        else if name != r.ops[i].camel && !(lang == "go" && name == r.ops[i].op) { continue }
+        let o = r.ops[i]
+        let op = Op { op: o.op.clone(), service: o.service.clone(), access: o.access.clone(), key: o.key.clone(), other: o.other.clone(), form: o.form.clone(), dflt: o.dflt.clone(), camel: "", snake: "" }
+        if lang == "python" {
+            let s = site(n, op, [], n)
+            let found = false
+            for i in 1..args.len() {
+                if nk(p, args[i]) != KW { continue }
+                let k = low(nname(p, args[i]))
+                if k != low(op.key) && (op.other == "" || k != low(op.other)) && !(op.form == "deep" && (k == "entries" || k == "transactitems")) { continue }
+                found = true
+                let v = kid(p, args[i], 0)
+                if op.form == "keys" {
+                    for pair in kids_of(p, object_of(mut p, v, 0)?) {
+                        let key = kid(p, pair, 1)
+                        if key != NIL { s.addr.push(key) } else { s.names.push(nname(p, pair)) }
+                    }
+                } else if op.form == "deep" {
+                    let inner: Vec<u32> = []
+                    pairs_named(p, listed_of(p, v), op.key, mut inner)
+                    for x in inner { s.addr.push(kid(p, x, 0)) }
+                    if inner.len() == 0 && op.dflt != "" { s.names.push(op.dflt.clone()) }
+                } else { s.addr.push(v) }
+            }
+            if found { out.push(s) }
+            continue
+        }
+        if lang == "go" { continue }
+        let obj = object_of(mut p, first, 0)?
+        if obj != NIL {
+            let s = site(n, op, [], obj)
+            from_object(mut p, obj, op, mut s)?
+            out.push(s)
+            return
+        }
+        if lang == "java" && first != NIL {
+            if nk(p, first) == FUNC {
+                let s = site(n, op, [], first)
+                let v = call_below(p, first, op.key)
+                if v != NIL { s.addr.push(v) } else if op.dflt != "" { s.names.push(op.dflt.clone()) } else { s.why = "the request does not set ${op.key} in the code" }
+                out.push(s)
+            } else if args.len() > 2 && imports_of(p, nfile(p, n), "com.amazonaws") {
+                out.push(site(n, op, [first], n))
+            }
+        }
+        return
+    }
+    // The DocumentClient of JavaScript v2.
+    if lang == "typescript" {
+        if r.document.get_cloned(name) is .Some(real) {
+            let obj = object_of(mut p, first, 0)?
+            let found: Vec<u32> = []
+            if obj != NIL { pairs_named(p, obj, "TableName", mut found) }
+            if found.len() == 0 && !(obj != NIL && (name == "batchGet" || name == "batchWrite")) { return }
+            if op_named(r, real) is .Some(op) {
+                let s = site(n, op, [], obj)
+                from_object(mut p, obj, op, mut s)?
+                out.push(s)
+            }
+        }
+    }
+    if lang == "python" {
+        for f in r.files {
+            if f.method != name || !imports_of(p, nfile(p, n), "boto") { continue }
+            let v = arg_of(p, n, f.position)
+            if v == NIL { continue }
+            out.push(Site { node: n, op: name.clone(), service: f.service.clone(), access: f.access.clone(), addr: [v], names: [], why: "", about: n })
+        }
+    }
+}
+
+/// The list or object a name stands for.
+fn listed_of(p: Pr, n: u32) -> u32 {
+    if nk(p, n) == NAME {
+        let d = declared(p, n, nname(p, n))
+        if d != NIL && nk(p, d) == VAR { return kid(p, d, 0) }
+    }
+    n
+}
+
+/// The method names `method_site` can accept, by what has to be true of the call besides.
+struct Names { handles: Map<str, bool>, templates: Map<str, bool>, camel: Map<str, bool>, snake: Map<str, bool>, document: Map<str, bool>, files: Map<str, bool>, listeners: Map<str, bool> }
+
+fn site_names(r: Rules) -> Names {
+    let out = Names { handles: [], templates: [], camel: [], snake: [], document: [], files: [], listeners: [] }
+    for o in r.ops {
+        out.camel.insert(o.camel.clone(), true)
+        out.snake.insert(o.snake.clone(), true)
+    }
+    for h in r.handle_ops { out.handles.insert(h.method.clone(), true) }
+    for t in r.templates { for m in t.methods { out.templates.insert(m.clone(), true) } }
+    for k in r.document.keys_view() { out.document.insert("$k", true) }
+    for f in r.files { out.files.insert(f.method.clone(), true) }
+    for l in r.listeners { out.listeners.insert(l.annotation.clone(), true) }
+    out
+}
+
+/// Whether `sites_of` can find a site at this node: the conditions of its branches and of `method_site` that need no
+/// other file. A file with none is not decoded again. A new branch there needs its condition here.
+fn may_be_site(p: Pr, names: Names, lang: str, n: u32, k: u8) -> bool {
+    if k == OBJ {
+        if lang != "go" { return false }
+        let t = tail(nname(p, n))
+        return t.ends_with("Input") || t == "PutEventsRequestEntry"
+    }
+    if k == NEW {
+        let name = nname(p, n)
+        return lang == "typescript" && name.ends_with("Command") || lang == "java" && name.ends_with("Request")
+    }
+    if k == ANNO { return lang == "java" && names.listeners.contains(nname(p, n)) }
+    if k != CALL { return false }
+    let name = nname(p, n)
+    if lang == "java" && name == "builder" { return true }
+    if kid(p, n, 0) == NO_RECEIVER { return false }
+    if names.handles.contains(name) { return true }
+    let args = arg_of(p, n, 0) != NIL
+    if lang == "java" { return names.templates.contains(name) || args && names.camel.contains(name) }
+    if lang == "typescript" { return args && (names.camel.contains(name) || names.document.contains(name)) }
+    if lang == "python" { return args && (names.snake.contains(name) || names.files.contains(name)) }
+    false
+}
+
+/// Every library call of one file.
+fn sites_of(mut p: Pr, r: Rules, file: u32, mut out: Vec<Site>) fails { grafel.wire.Corrupt } {
+    need_file(mut p.ir, file)?
+    let root = p.files[file.to_u64()].root
+    let lang = p.files[file.to_u64()].lang.clone()
+    let all: Vec<u32> = []
+    every(p, root, mut all)
+    let cx = Ctx { reach: [], filtered: false, binds: [], steps: 0, limit: false, side: side_code(p, p.files[file.to_u64()].path) != "" }
+    for n in all {
+        let k = nk(p, n)
+        let name = nname(p, n)
+        if k == OBJ && lang == "go" {
+            let t = tail(name)
+            let base = cut_end(t, "Input")
+            if base == "" && t == "PutEventsRequestEntry" { base = "PutEventsRequestEntry" }
+            if base != "" {
+                if op_named(r, base) is .Some(op) {
+                    let s = site(n, op, [], n)
+                    from_object(mut p, n, op, mut s)?
+                    out.push(s)
+                }
+            }
+        } else if k == NEW {
+            let base = cut_end(name, "Command")
+            if base != "" && lang == "typescript" {
+                let real = if r.aliases.contains(name) { name.clone() } else { base }
+                if op_named(r, real) is .Some(op) {
+                    let obj = object_of(mut p, kid(p, n, 0), 0)?
+                    let s = site(n, op, [], obj)
+                    if obj == NIL { s.why = "the input is not an object written in the code" } else { from_object(mut p, obj, op, mut s)? }
+                    out.push(s)
+                }
+            }
+            let req = cut_end(name, "Request")
+            if req != "" && lang == "java" {
+                if op_named(r, req) is .Some(op) { request_site(p, n, op, mut out) }
+            }
+        } else if k == CALL && lang == "java" && name == "builder" {
+            let t = tail(nname(p, kid(p, n, 0)))
+            let req = cut_end(t, "Request")
+            if req == "" && t == "PutEventsRequestEntry" { req = t }
+            if req != "" {
+                // `PutEventsRequest` holds entries; the bus is written on each entry.
+                if req != "PutEvents" {
+                    if op_named(r, req) is .Some(op) { request_site(p, n, op, mut out) }
+                }
+            }
+        } else if k == CALL {
+            cx.steps = 0
+            method_site(mut p, r, n, mut cx, mut out)?
+        } else if k == ANNO && lang == "java" {
+            for l in r.listeners {
+                if l.annotation != name { continue }
+                let s = Site { node: n, op: "@$name", service: l.service.clone(), access: l.access.clone(), addr: [], names: [], why: "", about: n }
+                for pair in kids_of(p, n) {
+                    if nname(p, pair) != "value" && nname(p, pair) != "queueNames" { continue }
+                    let v = kid(p, pair, 0)
+                    if nk(p, v) == LIST { for x in kids_of(p, v) { s.addr.push(x) } } else { s.addr.push(v) }
+                }
+                if s.addr.len() == 0 { s.why = "the listener names no queue" }
+                out.push(s)
+            }
+        }
+    }
+}
+
+fn every(p: Pr, n: u32, mut out: Vec<u32>) { range_of(p, n, 0, 200000, mut out) }

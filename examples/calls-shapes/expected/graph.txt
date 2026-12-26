@@ -1,0 +1,476 @@
+Api -RUNS-> main  :13
+Audit -CALLS-> outside -41  :47
+Audit -CALLS-> outside -50  :47
+BillingProperties.java -IMPORTS-> outside -1  :1
+Both -CALLS-> outside -41  :28
+Both -CALLS-> outside -48  :29
+Both -WRITES-> Companies  :27
+Companies -PASSES_NAME-> Company  :14
+Company -RUNS-> main  :13
+CompanyRepository.Save -CALLS-> outside -54  :20
+CompanyRepository.Save -WRITES-> Companies  :20
+CompanyRepository.Save -WRITES-> Invoices  :20
+Drop -CALLS-> outside -41  :43
+Drop -CALLS-> outside -42  :43
+Export -CALLS-> outside -41  :38
+Export -CALLS-> outside -43  :38
+Exporter -CALLS-> outside -3  :6
+Exporter.export -CALLS-> ExportRequest.getBucketName  :10
+Exporter.export -CALLS-> outside -4  :10
+Exporter.export -CALLS-> outside -5  :10
+Exporter.export -CALLS-> outside -6  :10
+Exporter.java -IMPORTS-> outside -2  :1
+ExporterTest.fill -CALLS-> ExportRequest.setBucketName  :5
+ExporterTest.fill -CREATES-> ExportRequest  :5
+Get -CALLS-> outside -41  :22
+Get -CALLS-> outside -47  :22
+Get -READS-> Companies  :22
+Handler -CALLS-> outside -8  :6
+Handler.Handle -CALLS-> Sender.Enqueue  :14
+Handler.Handle -MAY_CALL-> sqsSender.Enqueue  :14
+Handler.deliver -CALLS-> outside -10  :16
+Handler.deliver -CALLS-> outside -11  :16
+Handler.deliver -CALLS-> outside -12  :16
+Handler.deliver -CALLS-> outside -13  :16
+Handler.deliver -SENDS_TO-> Jobs  :16
+Handler.forward -CALLS-> outside -10  :21
+Handler.forward -CALLS-> outside -11  :21
+Handler.forward -CALLS-> outside -12  :21
+Handler.forward -CALLS-> outside -13  :21
+Handler.handleRequest -CALLS-> Handler.deliver  :9
+Handler.handleRequest -CALLS-> Handler.forward  :10
+Handler.handleRequest -CALLS-> outside -9  :9
+Handler.handleRequest -CREATES-> Send  :9
+Handler.java -IMPORTS-> outside -7  :1
+HandlerTest.java -IMPORTS-> Names  :1
+HandlerTest.java -IMPORTS-> outside -7  :1
+HandlerTest.seeds -CALLS-> outside -10  :10
+HandlerTest.seeds -CALLS-> outside -11  :10
+HandlerTest.seeds -CALLS-> outside -12  :10
+HandlerTest.seeds -SENDS_TO-> audit-queue  :12
+HandlerTest.seeds -SENDS_TO-> test-queue  :10
+Invoice -RUNS-> main  :13
+Invoices -PASSES_NAME-> Invoice  :15
+Invoices -PASSES_NAME-> PyJob  :17
+JavaFn -RUNS-> Handler.java  :18
+Jobs -PASSES_NAME-> Api  :16
+Jobs -PASSES_NAME-> JavaFn  :18
+Jobs -PASSES_NAME-> PyJob  :17
+Listeners.bill -CALLS-> BillingProperties.getQueueUrl  :34
+Listeners.bill -CALLS-> outside -10  :34
+Listeners.bill -CALLS-> outside -11  :34
+Listeners.bill -CALLS-> outside -12  :34
+Listeners.bill -SENDS_TO-> billing-queue  :34
+Listeners.java -IMPORTS-> outside -14  :1
+Listeners.java -IMPORTS-> outside -7  :1
+Listeners.orders -RECEIVES_FROM-> orders-inbox  :18
+Listeners.report -CALLS-> outside -10  :39
+Listeners.report -CALLS-> outside -11  :39
+Listeners.report -CALLS-> outside -12  :39
+Listeners.report -CALLS-> outside -15  :39
+Listeners.report -SENDS_TO-> report-queue  :39
+Listeners.report -SENDS_TO-> report-queue-dev  :39
+Lookup -CALLS-> outside -40  :24
+Lookup -CALLS-> outside -41  :24
+Many -CALLS-> outside -49  :36
+Many -WRITES-> Companies  :36
+NewCompanyRepository -CREATES-> CompanyRepository  :15
+NewSender -CREATES-> sqsSender  :17
+Purge -CALLS-> outside -41  :29
+Purge -CALLS-> outside -42  :29
+PyJob -RUNS-> handle  :17
+Query -CALLS-> outside -40  :19
+Query -CALLS-> outside -41  :19
+Query -READS-> Companies  :19
+QueueConfiguration.java -IMPORTS-> outside -16  :1
+QueueConfiguration.java -IMPORTS-> outside -17  :1
+QueueConfiguration.java -IMPORTS-> outside -18  :1
+Seed -CALLS-> Drop  :16
+Seed -CALLS-> outside -41  :14
+Seed -CALLS-> outside -45  :14
+Seed -WRITES-> companies-it  :14
+TestExport -CREATES-> OutputModel  :16
+TestPurge -CALLS-> Purge  :12
+TestSeed -CALLS-> Seed  :9
+app.ts -IMPORTS-> outside -19  :1
+app.ts -IMPORTS-> outside -20  :1
+app.ts -IMPORTS-> outside -21  :1
+app.ts -IMPORTS-> outside -22  :1
+backfill.py -IMPORTS-> outside -25  :1
+client.go -IMPORTS-> outside -24  :1
+client.go -IMPORTS-> outside -32  :1
+client.go -IMPORTS-> outside -37  :1
+client.go -IMPORTS-> outside -51  :1
+data.go -IMPORTS-> outside -32  :1
+data.go -IMPORTS-> outside -37  :1
+data.go -IMPORTS-> outside -38  :1
+data.go -IMPORTS-> outside -39  :1
+data_test.go -IMPORTS-> outside -44  :1
+fact Api app = infra/app.ts
+fact Api app_stages = -
+fact Api file = infra/app.ts
+fact Api origin = created
+fact Api path = Shapes/Api
+fact Api qname = cdk:infra/app.ts:Shapes/Api
+fact Api stages = -
+fact Api stages = -
+fact Api vars = JOBS_URL=Shapes/Jobs.queueUrl
+fact Api when = always
+fact Api when = always
+fact Both file = go/app/internal/store/store.go
+fact Both for = Company
+fact Both stages = -
+fact Companies app = infra/app.ts
+fact Companies app_stages = -
+fact Companies env = TABLE_NAME
+fact Companies file = infra/app.ts
+fact Companies origin = created
+fact Companies path = Shapes/Companies
+fact Companies qname = cdk:infra/app.ts:Shapes/Companies
+fact Companies stages = -
+fact Companies stages = -
+fact Companies when = always
+fact Companies when = always
+fact Company app = infra/app.ts
+fact Company app_stages = -
+fact Company file = infra/app.ts
+fact Company origin = created
+fact Company path = Shapes/Company
+fact Company qname = cdk:infra/app.ts:Shapes/Company
+fact Company stages = -
+fact Company stages = -
+fact Company vars = TABLE_NAME=Shapes/Companies.tableName
+fact Company when = always
+fact Company when = always
+fact CompanyRepository.Save file = go/lib/repo/repo.go
+fact CompanyRepository.Save file = go/lib/repo/repo.go
+fact CompanyRepository.Save for = Company
+fact CompanyRepository.Save for = Invoice
+fact CompanyRepository.Save stages = -
+fact CompanyRepository.Save stages = -
+fact Get file = go/app/internal/store/store.go
+fact Get for = Company
+fact Get stages = -
+fact Handler.deliver file = java/src/main/java/com/acme/Handler.java
+fact Handler.deliver for = JavaFn
+fact Handler.deliver stages = -
+fact HandlerTest.seeds code = test
+fact HandlerTest.seeds code = test
+fact HandlerTest.seeds file = java/src/test/java/com/acme/HandlerTest.java
+fact HandlerTest.seeds file = java/src/test/java/com/acme/HandlerTest.java
+fact HandlerTest.seeds stages = -
+fact HandlerTest.seeds stages = -
+fact Invoice app = infra/app.ts
+fact Invoice app_stages = -
+fact Invoice file = infra/app.ts
+fact Invoice origin = created
+fact Invoice path = Shapes/Invoice
+fact Invoice qname = cdk:infra/app.ts:Shapes/Invoice
+fact Invoice stages = -
+fact Invoice stages = -
+fact Invoice vars = TABLE_NAME=Shapes/Invoices.tableName
+fact Invoice when = always
+fact Invoice when = always
+fact Invoices app = infra/app.ts
+fact Invoices app_stages = -
+fact Invoices env = TABLE_NAME
+fact Invoices env = TABLE_NAME
+fact Invoices file = infra/app.ts
+fact Invoices file = infra/app.ts
+fact Invoices origin = created
+fact Invoices path = Shapes/Invoices
+fact Invoices qname = cdk:infra/app.ts:Shapes/Invoices
+fact Invoices stages = -
+fact Invoices stages = -
+fact Invoices stages = -
+fact Invoices when = always
+fact Invoices when = always
+fact Invoices when = always
+fact JavaFn app = infra/app.ts
+fact JavaFn app_stages = -
+fact JavaFn file = infra/app.ts
+fact JavaFn note = handler=infra/app.ts:18
+fact JavaFn origin = created
+fact JavaFn path = Shapes/JavaFn
+fact JavaFn qname = cdk:infra/app.ts:Shapes/JavaFn
+fact JavaFn stages = -
+fact JavaFn stages = -
+fact JavaFn vars = JOBS_QUEUE=Shapes/Jobs.queueUrl
+fact JavaFn when = always
+fact JavaFn when = always
+fact Jobs app = infra/app.ts
+fact Jobs app_stages = -
+fact Jobs env = JOBS_QUEUE
+fact Jobs env = JOBS_URL
+fact Jobs env = JOBS_URL
+fact Jobs file = infra/app.ts
+fact Jobs file = infra/app.ts
+fact Jobs file = infra/app.ts
+fact Jobs origin = created
+fact Jobs path = Shapes/Jobs
+fact Jobs qname = cdk:infra/app.ts:Shapes/Jobs
+fact Jobs stages = -
+fact Jobs stages = -
+fact Jobs stages = -
+fact Jobs stages = -
+fact Jobs when = always
+fact Jobs when = always
+fact Jobs when = always
+fact Jobs when = always
+fact Listeners.bill file = java/src/main/java/com/acme/Listeners.java
+fact Listeners.bill stages = -
+fact Listeners.orders file = java/src/main/java/com/acme/Listeners.java
+fact Listeners.orders stages = -
+fact Listeners.report file = java/src/main/java/com/acme/Listeners.java
+fact Listeners.report file = java/src/main/java/com/acme/Listeners.java
+fact Listeners.report profile = default
+fact Listeners.report profile = dev
+fact Listeners.report stages = -
+fact Listeners.report stages = -
+fact Many file = go/app/internal/store/store.go
+fact Many for = Company
+fact Many stages = -
+fact PyJob app = infra/app.ts
+fact PyJob app_stages = -
+fact PyJob file = infra/app.ts
+fact PyJob note = handler=infra/app.ts:17
+fact PyJob origin = created
+fact PyJob path = Shapes/PyJob
+fact PyJob qname = cdk:infra/app.ts:Shapes/PyJob
+fact PyJob stages = -
+fact PyJob stages = -
+fact PyJob vars = TABLE_NAME=Shapes/Invoices.tableName
+JOBS_URL=Shapes/Jobs.queueUrl
+fact PyJob when = always
+fact PyJob when = always
+fact Query file = go/app/internal/data/data.go
+fact Query for = Company
+fact Query stages = -
+fact Seed code = test
+fact Seed file = go/app/internal/itkit/kit.go
+fact Seed stages = -
+fact audit-queue origin = named
+fact audit-queue qname = cdk:name:queue:audit-queue
+fact backfill-queue origin = named
+fact backfill-queue qname = cdk:name:queue:backfill-queue
+fact billing-queue origin = named
+fact billing-queue qname = cdk:name:queue:billing-queue
+fact companies-it origin = named
+fact companies-it qname = cdk:name:table:companies-it
+fact handle file = py/job.py
+fact handle for = PyJob
+fact handle stages = -
+fact orders-inbox origin = named
+fact orders-inbox qname = cdk:name:queue:orders-inbox
+fact report-queue origin = named
+fact report-queue qname = cdk:name:queue:report-queue
+fact report-queue-dev origin = named
+fact report-queue-dev qname = cdk:name:queue:report-queue-dev
+fact run code = tool
+fact run file = tools/backfill.py
+fact run stages = -
+fact send file = py/job.py
+fact send for = PyJob
+fact send stages = -
+fact sqsSender.Enqueue file = go/lib/client/client.go
+fact sqsSender.Enqueue for = Api
+fact sqsSender.Enqueue stages = -
+fact test-queue origin = named
+fact test-queue qname = cdk:name:queue:test-queue
+field BillingProperties.queueUrl: String  :5
+field CompanyRepository.db: *dynamodb.DynamoDB  :10
+field CompanyRepository.tableName: string  :11
+field ExportRequest.bucketName: String  :3
+field Exporter.s3: S3Client  :5
+field Handler.sender: client.Sender  :11
+field Handler.sqs: SqsClient  :5
+field Listeners.billing: BillingProperties  :6
+field Listeners.config: QueueConfiguration  :6
+field Listeners.sqs: SqsClient  :6
+field Names.AUDIT: String  :3
+field OutputModel.BucketName: string  :32
+field QueueConfiguration.partial: String  :7
+field QueueConfiguration.queue: String  :7
+field QueueConfiguration.report: String  :7
+field Send.body: String  :3
+field Send.queueUrl: String  :3
+field app.ts.app: -  :0
+field app.ts.companies: -  :0
+field app.ts.invoices: -  :0
+field app.ts.jobs: -  :0
+field app.ts.key: -  :0
+field app.ts.stack: -  :0
+field backfill.py.sqs: -  :0
+field job.py.ddb: -  :0
+field job.py.sqs: -  :0
+field key.name: -  :8
+field key.type: -  :8
+field settings.py.OUTPUT: -  :0
+field settings.py.TABLE: -  :0
+field sqsSender.c: *sqs.Client  :15
+file BillingProperties.java  -:0  [com.acme]
+file ExportRequest.java  -:0  [com.acme]
+file Exporter.java  -:0  [com.acme]
+file ExporterTest.java  -:0  [com.acme]
+file Handler.java  -:0  [com.acme]
+file HandlerTest.java  -:0  [com.acme]
+file Listeners.java  -:0  [com.acme]
+file Names.java  -:0  [com.acme]
+file QueueConfiguration.java  -:0  [com.acme]
+file Send.java  -:0  [com.acme]
+file app.ts  -:0
+file backfill.py  -:0
+file client.go  -:0  [example.com/lib/client]
+file data.go  -:0  [example.com/app/internal/data]
+file data_test.go  -:0  [example.com/app/internal/data]
+file job.py  -:0
+file kit.go  -:0  [example.com/app/internal/itkit]
+file main.go  -:0  [example.com/app/cmd/api]
+file main.go  -:0  [example.com/app/cmd/company]
+file main.go  -:0  [example.com/app/cmd/invoice]
+file repo.go  -:0  [example.com/lib/repo]
+file settings.py  -:0
+file store.go  -:0  [example.com/app/internal/store]
+file test_job.py  -:0
+find -CALLS-> outside -36  :30
+function Audit  go/app/internal/store/store.go:40
+function BillingProperties.getQueueUrl  java/src/main/java/com/acme/BillingProperties.java:9
+function BillingProperties.setQueueUrl  java/src/main/java/com/acme/BillingProperties.java:13  [String]
+function Both  go/app/internal/store/store.go:26
+function CompanyRepository.Save  go/lib/repo/repo.go:19
+function Drop  go/app/internal/data/data.go:42
+function Export  go/app/internal/data/data.go:37
+function ExportRequest.getBucketName  java/src/main/java/com/acme/ExportRequest.java:6
+function ExportRequest.setBucketName  java/src/main/java/com/acme/ExportRequest.java:10  [String]
+function Exporter.export  java/src/main/java/com/acme/Exporter.java:9  [ExportRequest]
+function ExporterTest.fill  java/src/test/java/com/acme/ExporterTest.java:4
+function Get  go/app/internal/store/store.go:21
+function Handler.Handle  go/app/cmd/api/main.go:13
+function Handler.deliver  java/src/main/java/com/acme/Handler.java:15  [Send]
+function Handler.forward  java/src/main/java/com/acme/Handler.java:20  [Send]
+function Handler.handleRequest  java/src/main/java/com/acme/Handler.java:8  [String]
+function HandlerTest.seeds  java/src/test/java/com/acme/HandlerTest.java:9  [SqsClient]
+function Listeners.Listeners  java/src/main/java/com/acme/Listeners.java:11  [SqsClient;QueueConfiguration;BillingProperties]
+function Listeners.bill  java/src/main/java/com/acme/Listeners.java:33
+function Listeners.orders  java/src/main/java/com/acme/Listeners.java:18  [String]
+function Listeners.other  java/src/main/java/com/acme/Listeners.java:23  [String]
+function Listeners.partial  java/src/main/java/com/acme/Listeners.java:28  [String]
+function Listeners.report  java/src/main/java/com/acme/Listeners.java:38
+function Lookup  go/app/internal/data/data.go:23
+function Many  go/app/internal/store/store.go:33
+function NewCompanyRepository  go/lib/repo/repo.go:14
+function NewSender  go/lib/client/client.go:17
+function Purge  go/app/internal/data/data.go:28
+function Query  go/app/internal/data/data.go:18
+function Seed  go/app/internal/itkit/kit.go:13
+function Sender.Enqueue  go/lib/client/client.go:12
+function TestExport  go/app/internal/data/data_test.go:15
+function TestPurge  go/app/internal/data/data_test.go:11
+function TestSeed  go/app/internal/data/data_test.go:9
+function find  go/app/cmd/company/main.go:30
+function go  infra/app.ts:12
+function handle  go/app/cmd/company/main.go:14
+function handle  go/app/cmd/invoice/main.go:12
+function handle  py/job.py:16
+function init  go/app/internal/store/store.go:16
+function load  py/settings.py:6
+function main  go/app/cmd/api/main.go:17
+function main  go/app/cmd/company/main.go:32
+function main  go/app/cmd/invoice/main.go:16
+function run  tools/backfill.py:6
+function send  py/job.py:12
+function sqsSender.Enqueue  go/lib/client/client.go:20
+function test_output  test/test_job.py:4
+go -CALLS-> outside -23  :13
+handle -CALLS-> Audit  :20
+handle -CALLS-> Both  :18
+handle -CALLS-> CompanyRepository.Save  :13
+handle -CALLS-> CompanyRepository.Save  :16
+handle -CALLS-> Export  :27
+handle -CALLS-> Get  :17
+handle -CALLS-> Lookup  :24
+handle -CALLS-> Many  :19
+handle -CALLS-> NewCompanyRepository  :13
+handle -CALLS-> NewCompanyRepository  :15
+handle -CALLS-> Purge  :25
+handle -CALLS-> Query  :23
+handle -CALLS-> find  :22
+handle -CALLS-> load  :17
+handle -CALLS-> outside -26  :22
+handle -CALLS-> outside -27  :19
+handle -CALLS-> outside -28  :22
+handle -CALLS-> outside -29  :24
+handle -CALLS-> outside -30  :24
+handle -CALLS-> outside -35  :13
+handle -CALLS-> outside -35  :15
+handle -CALLS-> send  :20
+handle -WRITES-> Invoices  :19
+init -CALLS-> outside -35  :17
+job Api  infra/app.ts:13
+job Company  infra/app.ts:13
+job Invoice  infra/app.ts:13
+job JavaFn  infra/app.ts:18
+job PyJob  infra/app.ts:17
+job.py -IMPORTS-> outside -24  :1
+job.py -IMPORTS-> outside -25  :1
+job.py -IMPORTS-> settings.py  :1
+kit.go -IMPORTS-> outside -32  :1
+kit.go -IMPORTS-> outside -37  :1
+kit.go -IMPORTS-> outside -38  :1
+main -CALLS-> NewSender  :18
+main -CALLS-> outside -34  :16
+main -CALLS-> outside -34  :19
+main -CALLS-> outside -34  :32
+main -CREATES-> Handler  :18
+main.go -IMPORTS-> outside -24  :1
+main.go -IMPORTS-> outside -24  :1
+main.go -IMPORTS-> outside -32  :1
+main.go -IMPORTS-> outside -32  :1
+main.go -IMPORTS-> outside -32  :1
+main.go -IMPORTS-> outside -33  :1
+main.go -IMPORTS-> outside -33  :1
+main.go -IMPORTS-> outside -33  :1
+repo.go -IMPORTS-> outside -32  :1
+repo.go -IMPORTS-> outside -53  :1
+run -CALLS-> outside -26  :7
+run -SENDS_TO-> backfill-queue  :7
+send -CALLS-> outside -26  :13
+send -SENDS_TO-> Jobs  :13
+settings.py -IMPORTS-> outside -24  :1
+sqsSender.Enqueue -CALLS-> outside -35  :21
+sqsSender.Enqueue -CALLS-> outside -41  :21
+sqsSender.Enqueue -CALLS-> outside -52  :21
+sqsSender.Enqueue -SENDS_TO-> Jobs  :21
+store.go -IMPORTS-> outside -24  :1
+store.go -IMPORTS-> outside -32  :1
+store.go -IMPORTS-> outside -37  :1
+store.go -IMPORTS-> outside -38  :1
+store.go -IMPORTS-> outside -46  :1
+table Companies  infra/app.ts:9
+table Invoices  infra/app.ts:10
+table companies-it  -:0
+test_job.py -IMPORTS-> outside -31  :1
+topic Jobs  infra/app.ts:11
+topic audit-queue  -:0
+topic backfill-queue  -:0
+topic billing-queue  -:0
+topic orders-inbox  -:0
+topic report-queue  -:0
+topic report-queue-dev  -:0
+topic test-queue  -:0
+type BillingProperties  java/src/main/java/com/acme/BillingProperties.java:5
+type CompanyRepository  go/lib/repo/repo.go:9
+type ExportRequest  java/src/main/java/com/acme/ExportRequest.java:3
+type Exporter  java/src/main/java/com/acme/Exporter.java:5
+type ExporterTest  java/src/test/java/com/acme/ExporterTest.java:3
+type Handler  go/app/cmd/api/main.go:11
+type Handler  java/src/main/java/com/acme/Handler.java:5
+type HandlerTest  java/src/test/java/com/acme/HandlerTest.java:7
+type Listeners  java/src/main/java/com/acme/Listeners.java:6
+type Names  java/src/main/java/com/acme/Names.java:3
+type OutputModel  go/app/internal/data/data.go:32
+type QueueConfiguration  java/src/main/java/com/acme/QueueConfiguration.java:7
+type Send  java/src/main/java/com/acme/Send.java:3
+type Sender  go/lib/client/client.go:11
+type key  infra/app.ts:8
+type sqsSender  go/lib/client/client.go:15

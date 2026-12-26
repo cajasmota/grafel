@@ -1,0 +1,180 @@
+/// A part's lean.facts read back: its nodes, and who calls whom. The calls stage, CDK and the cross part read the code
+/// of the other languages from it.
+namespace grafel.lean
+
+/// A node of a part. `owner`, `file` and `extra` may be NONE_NODE.
+@derive(Copy)
+pub struct PNode { name: u32, owner: u32, file: u32, extra: u32, line: u32, length: u32, kind: u8, form: u8 }
+
+/// `strs` are places in `bytes`; `calls` the CALLS and MAY_CALL links between nodes, in the order written.
+struct Part { place: u8, bytes: std.bytes.Bytes, strs: Vec<grafel.wire.Span>, nodes: Vec<PNode>, calls: Vec<(u32, u32)> }
+
+/// The place of a language's part (docs/formats.md, "Parts").
+pub fn place_of(lang: str) -> u8 {
+    match lang { "java" => 1, "typescript" => 2, "python" => 3, "blood" => 4, "go" => 5, _ => 0 }
+}
+
+priv fn number(b: [u8], mut at: u64) -> u32 fails { grafel.wire.Corrupt } { grafel.wire.get_uvarint(b, mut at)?.to_u32() }
+priv fn minus_one(v: u32) -> u32 { if v == 0 { NONE_NODE } else { v - 1 } }
+
+/// Reads `dir/lean.facts` of a part.
+fn part_load(dir: str, lang: str) -> Part needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let file = std.sys.Fs.read("$dir/lean.facts")?
+    let p = Part { place: place_of(lang), bytes: std.bytes.Bytes.new(), strs: [], nodes: [], calls: [] }
+    p.bytes.push_bytes(file.view_of())
+    let b = p.bytes.view_of()
+    if b.len() < 8 || !b.starts_with(b"GPLF") { fail grafel.wire.Corrupt { at: 0 } }
+    let at: u64 = 8
+    while at < b.len() {
+        let tag = b[at]
+        at += 1
+        if tag == 'S' {
+            let s = grafel.wire.get_str(b, mut at)?
+            p.strs.push(s)
+        } else if tag == 'N' {
+            let kind = number(b, mut at)?.to_u8()
+            let form = number(b, mut at)?.to_u8()
+            let owner = minus_one(number(b, mut at)?)
+            let nfile = minus_one(number(b, mut at)?)
+            let name = number(b, mut at)?
+            let extra = minus_one(number(b, mut at)?)
+            let line = number(b, mut at)?
+            let length = number(b, mut at)?
+            p.nodes.push(PNode { name, owner, file: nfile, extra, line, length, kind, form })
+        } else if tag == 'L' {
+            let from = number(b, mut at)?
+            let kind = number(b, mut at)?
+            let _ = number(b, mut at)?
+            let to = grafel.wire.get_uvarint(b, mut at)?
+            let _ = number(b, mut at)?
+            if (kind == 1 || kind == 10) && to % 2 == 0 { p.calls.push((from, (to / 2).to_u32())) }
+        } else {
+            let fields: u32 = if tag == 'R' { 1 } else if tag == 'F' { 4 } else if tag == 'P' { 3 } else { fail grafel.wire.Corrupt { at: at - 1 } }
+            for _ in 0..fields { let _ = number(b, mut at)? }
+        }
+    }
+    p
+}
+
+fn Part.str(p: Part, s: u32) -> [u8] { let x = p.strs[s.to_u64()]; p.bytes.view_of()[x.from..x.to] }
+
+/// The path of a file or folder, from the repository down.
+fn Part.path(p: Part, v: u32, mut to: std.bytes.Bytes) {
+    let n = p.nodes[v.to_u64()]
+    if n.owner != NONE_NODE && p.nodes[n.owner.to_u64()].kind != 0 {
+        Part.path(p, n.owner, mut to)
+        to.push_byte('/')
+    }
+    to.push_bytes(Part.str(p, n.name))
+}
+
+/// The shown name: the names of the types around, then its own.
+fn Part.shown(p: Part, v: u32, mut to: std.bytes.Bytes) {
+    let n = p.nodes[v.to_u64()]
+    if (n.kind == 3 || n.kind == 4) && n.owner != NONE_NODE && p.nodes[n.owner.to_u64()].kind == 3 {
+        Part.shown(p, n.owner, mut to)
+        to.push_byte('.')
+    }
+    to.push_bytes(Part.str(p, n.name))
+}
+
+/// The word of the old entity kind of a node; empty for the repository and folders.
+pub fn kind_word(kind: u8) -> str {
+    match kind {
+        2 | 3 => "SCOPE.Component", 4 => "SCOPE.Operation", 6 => "Route", 7 => "http_endpoint_definition",
+        8 => "SCOPE.MessageTopic", 9 => "SCOPE.Datastore", 0 | 1 => "", _ => "SCOPE.Component",
+    }
+}
+
+/// The qualified name the old form gave a type or function of a file of language `lang`. `file_extra` is the file's
+/// `extra`, `extra` the node's own (the parameters of a Java function; else a qualified name that does not follow from
+/// the rest), and `path` the file's path.
+pub fn old_qname(mut to: std.bytes.Bytes, lang: u8, kind: u8, form: u8, path: [u8], file_extra: [u8], shown: [u8], extra: Option<grafel.wire.Span>, strings: [u8]) {
+    if lang == 1 || lang == 4 {
+        if lang == 1 || file_extra.len() > 0 {
+            to.push_bytes(file_extra)
+            to.push_byte('.')
+        }
+        to.push_bytes(shown)
+        if kind == 4 && lang == 1 {
+            to.push_byte('(')
+            if extra is .Some(x) { to.push_bytes(strings[x.from..x.to]) }
+            to.push_byte(')')
+        }
+    } else if extra is .Some(x) {
+        to.push_bytes(strings[x.from..x.to])
+    } else {
+        grafel.lean.derived_qname(mut to, lang, kind, form, path, file_extra, shown)
+    }
+}
+
+/// The identity of node `v` as the old form had it: false when it had none (the repository, folders, and resources,
+/// which the other parts do not hold).
+fn Part.identity(p: Part, v: u32, mut hb: std.bytes.Bytes) -> bool {
+    let n = p.nodes[v.to_u64()]
+    if n.kind < 2 || n.kind == 5 || n.kind > 9 { return false }
+    let path = std.bytes.Bytes.new()
+    let name = std.bytes.Bytes.new()
+    let qname = std.bytes.Bytes.new()
+    if n.kind == 2 {
+        Part.path(p, v, mut path)
+        name.push_bytes(path.view_of())
+    } else {
+        if n.file != NONE_NODE { Part.path(p, n.file, mut path) }
+        if n.kind == 3 || n.kind == 4 {
+            Part.shown(p, v, mut name)
+            let f = p.nodes[n.file.to_u64()]
+            let extra: Option<grafel.wire.Span> = if n.extra == NONE_NODE { .None } else { .Some(p.strs[n.extra.to_u64()]) }
+            old_qname(mut qname, f.form, n.kind, n.form, path.view_of(), Part.str(p, f.extra), name.view_of(), extra, p.bytes.view_of())
+        } else {
+            name.push_bytes(Part.str(p, n.name))
+        }
+    }
+    hb.clear()
+    grafel.key.push_part(mut hb, std.bytes.of_str(kind_word(n.kind)))
+    grafel.key.push_part(mut hb, name.view_of())
+    grafel.key.push_part(mut hb, path.view_of())
+    grafel.key.push_part(mut hb, qname.view_of())
+    true
+}
+
+/// Fields a part gives the calls stage and CDK for one function or file node.
+pub struct Code { id: [u8; 16], node: u32, file: u32, line: u32, end: u32, whole: bool }
+
+/// The files of a part in node order, each followed by its functions by node number: what the old form had as code,
+/// in the old order. Each file's path comes first in `paths`.
+fn part_code(p: Part, mut paths: Vec<str>, mut out: Vec<Code>) {
+    let n = p.nodes.len()
+    // The functions of each file, by counting.
+    let off: Vec<u32> = std.Vec.filled<u32>(n + 1, 0)
+    for i in 0..n {
+        if p.nodes[i].kind == 4 { off[p.nodes[i].file.to_u64() + 1] += 1 }
+    }
+    for i in 0..n { off[i + 1] += off[i] }
+    let at = off.clone()
+    let funcs: Vec<u32> = std.Vec.filled<u32>(off[n].to_u64(), 0)
+    for i in 0..n {
+        if p.nodes[i].kind == 4 {
+            let f = p.nodes[i].file.to_u64()
+            funcs[at[f].to_u64()] = i.to_u32()
+            at[f] += 1
+        }
+    }
+    let hb = std.bytes.Bytes.new()
+    for fi in 0..n {
+        if p.nodes[fi].kind != 2 { continue }
+        let b = std.bytes.Bytes.new()
+        Part.path(p, fi.to_u32(), mut b)
+        let file = paths.len().to_u32()
+        paths.push(b.into_str_lossy())
+        put_code(p, fi.to_u32(), file, mut hb, mut out)
+        for k in off[fi].to_u64()..off[fi + 1].to_u64() { put_code(p, funcs[k], file, mut hb, mut out) }
+    }
+}
+
+priv fn put_code(p: Part, v: u32, file: u32, mut hb: std.bytes.Bytes, mut out: Vec<Code>) {
+    let n = p.nodes[v.to_u64()]
+    if !Part.identity(p, v, mut hb) { return }
+    let end = if n.length > 0 { n.line + n.length - 1 } else { 0 }
+    out.push(Code { id: grafel.key.h128_of(hb.view_of()), node: v, file, line: n.line, end, whole: n.kind == 2 })
+}

@@ -1,0 +1,827 @@
+/// CDK reader, part 4: members, calls, classes of the project, and the few built-ins of JavaScript that
+/// construction code uses.
+namespace grafel.cdk
+
+fn dir_of(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return path[0..i].clone() }
+    }
+    ""
+}
+
+fn member(mut it: It, o: u32, name: str) -> u32 {
+    match get(it, o) {
+        .Obj(x) => {
+            if entry_at(it, x, name) is .Some(_) { return obj_get(it, x, name) }
+            if name == "size" && entry_at(it, x, "%map") is .Some(_) {
+                let n = keys_of(mut it, x).len()
+                return num_val(mut it, n.to_i64())
+            }
+            if entry_at(it, x, "%unknown") is .Some(_) { return unk(mut it, name) }
+            V_UNDEF
+        }
+        .Arr(a) => {
+            if name != "length" { return V_UNDEF }
+            let n = it.arrs[a.to_u64()].len()
+            num_val(mut it, n.to_i64())
+        }
+        .Str(s) => if name == "length" { num_val(mut it, s.len().to_i64()) } else { V_UNDEF },
+        .Res(r) => res_member(mut it, r, name),
+        .Lib(p) => lib_member(mut it, p, name),
+        .Libv(l) => libv_member(mut it, l, name),
+        .Cls(c) => static_member(mut it, c, name),
+        .Mod(m) => export_value(mut it, m, name, 0) ?? V_UNDEF,
+        .OneOf(a) => {
+            let out: Vec<u32> = []
+            for x in arr_items(it, a) {
+                if get(it, x) is .Undef { continue }
+                out.push(member(mut it, x, name))
+            }
+            one_of(mut it, out)
+        }
+        .Unk(why) => unk(mut it, "$why.$name"),
+        .Undef => V_UNDEF,
+        .Null => V_UNDEF,
+        _ => unk(mut it, name),
+    }
+}
+
+fn lib_member(mut it: It, p: str, name: str) -> u32 {
+    if p == "core" && name.starts_with("aws_") { return val(mut it, V.Lib(name.replace("_", "-"))) }
+    if p == "global.process" && name == "env" { return val(mut it, V.Lib("env")) }
+    if p == "env" { return unk(mut it, "env $name") }
+    val(mut it, V.Lib("$p.$name"))
+}
+
+/// The heritage of a class as a value, or NONE when it extends nothing.
+fn base_of(mut it: It, c: u32) -> u32 {
+    let n = it.classes[c.to_u64()].node
+    let h = kid_of(it, n, 0)
+    if kd(it, h) == NOP { return NONE }
+    let s = it.classes[c.to_u64()].scope
+    eval(mut it, h, s)
+}
+
+/// The member of the class chain with this name: the class that has it and its node. `static` picks which kind.
+fn find_member(mut it: It, c: u32, name: str, is_static: bool) -> Option<(u32, u32)> {
+    let at = c
+    for _ in 0..30 {
+        let n = it.classes[at.to_u64()].node
+        for i in 1..count_of(it, n) {
+            let m = kid_of(it, n, i)
+            if flag_of(it, m, F_STATIC) != is_static { continue }
+            if flag_of(it, m, F_SET) { continue }
+            if txt_of(it, m) == name { return .Some((at, m)) }
+        }
+        let b = base_of(mut it, at)
+        if b == NONE { break }
+        let .Cls(next) = get(it, b) else { break }
+        at = next
+    }
+    .None
+}
+
+/// A method as a value: its scope holds `this` and the class it was written in.
+fn method_value(mut it: It, c: u32, m: u32, this: u32) -> u32 {
+    let parent = it.classes[c.to_u64()].scope
+    let s = sub_scope(mut it, parent)
+    define(mut it, s, "this", this)
+    let cv = val(mut it, V.Cls(c))
+    define(mut it, s, "%class", cv)
+    let f = kid_of(it, m, 0)
+    val(mut it, V.Fn(f, s))
+}
+
+fn run_method(mut it: It, c: u32, m: u32, this: u32, args: [u32]) -> u32 {
+    let f = method_value(mut it, c, m, this)
+    let via = it.via.clone()
+    it.via = ""
+    let out = invoke(mut it, f, args, NONE)
+    it.via = via
+    out
+}
+
+fn res_member(mut it: It, r: u32, name: str) -> u32 {
+    let i = r.to_u64()
+    let f = it.res[i].fields
+    if entry_at(it, f, name) is .Some(_) { return obj_get(it, f, name) }
+    let c = it.res[i].cls
+    if c != NONE && find_member(mut it, c, name, false) is .Some(hit) {
+        let (owner, m) = hit
+        let this = val(mut it, V.Res(r))
+        if kd(it, m) == FIELD { return V_UNDEF }
+        if flag_of(it, m, F_GET) { return run_method(mut it, owner, m, this, []) }
+        return method_value(mut it, owner, m, this)
+    }
+    if it.res[i].lib != "" { return aws_member(mut it, r, name) }
+    V_UNDEF
+}
+
+fn static_member(mut it: It, c: u32, name: str) -> u32 {
+    let i = c.to_u64()
+    if it.classes[i].statics == NONE {
+        let o = new_obj(mut it)
+        it.classes[i].statics = o
+    }
+    let o = it.classes[i].statics
+    if entry_at(it, o, name) is .Some(_) { return obj_get(it, o, name) }
+    if find_member(mut it, c, name, true) is .Some(hit) {
+        let (owner, m) = hit
+        let cv = val(mut it, V.Cls(c))
+        if kd(it, m) == FIELD {
+            let parent = it.classes[owner.to_u64()].scope
+            let s = sub_scope(mut it, parent)
+            define(mut it, s, "this", cv)
+            let v = if count_of(it, m) > 0 { eval(mut it, kid_of(it, m, 0), s) } else { V_UNDEF }
+            obj_put(mut it, o, name, v, file_at(it, m), line_at(it, m), "")
+            return v
+        }
+        if flag_of(it, m, F_GET) { return run_method(mut it, owner, m, cv, []) }
+        return method_value(mut it, owner, m, cv)
+    }
+    let b = base_of(mut it, c)
+    if b != NONE {
+        if get(it, b) is .Lib(p) { return lib_member(mut it, p, name) }
+    }
+    V_UNDEF
+}
+
+fn super_member(mut it: It, name: str, s: u32) -> u32 {
+    let cv = lookup(mut it, "%class", s)
+    let this = lookup_this(mut it, s)
+    let .Cls(c) = get(it, cv) else { return unk(mut it, name) }
+    let b = base_of(mut it, c)
+    if b != NONE {
+        if get(it, b) is .Cls(bc) && find_member(mut it, bc, name, false) is .Some(hit) {
+            let (owner, m) = hit
+            return method_value(mut it, owner, m, this)
+        }
+    }
+    member(mut it, this, name)
+}
+
+fn call_args(mut it: It, n: u32, s: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 1..count_of(it, n) {
+        let c = kid_of(it, n, i)
+        if kd(it, c) == SPREAD {
+            let v = eval(mut it, kid_of(it, c, 0), s)
+            match items_of(it, v) {
+                .Some(list) => { for x in list { out.push(x) } }
+                .None => out.push(unk(mut it, "spread")),
+            }
+        } else {
+            out.push(eval(mut it, c, s))
+        }
+    }
+    out
+}
+
+fn arg(args: [u32], i: u64) -> u32 { if i < args.len() { args[i] } else { V_UNDEF } }
+
+fn here(it: It, n: u32) -> str {
+    let f = it.mods[file_at(it, n).to_u64()].path.clone()
+    "$f:${line_at(it, n)}"
+}
+
+/// Calls a plain function, not a method: a grant inside it says where it was called from.
+fn call_function(mut it: It, f: u32, args: [u32], n: u32) -> u32 {
+    let via = it.via.clone()
+    if get(it, f) is .Fn(node, scope) {
+        let m = it.scopes[scope.to_u64()]
+        // A function declared at the top of a module.
+        if m.parent == NONE && !flag_of(it, node, F_ARROW) { it.via = here(it, n) }
+    }
+    let out = invoke(mut it, f, args, NONE)
+    it.via = via
+    out
+}
+
+fn eval_call(mut it: It, n: u32, s: u32) -> u32 {
+    let callee = kid_of(it, n, 0)
+    let args = call_args(mut it, n, s)
+    let ck = kd(it, callee)
+    if ck == SUPER {
+        super_call(mut it, args, n, s)
+        return V_UNDEF
+    }
+    if ck == MEMBER {
+        let on = kid_of(it, callee, 0)
+        let name = txt_of(it, callee)
+        if kd(it, on) == SUPER {
+            let f = super_member(mut it, name, s)
+            if get(it, f) is .Fn(_, _) { return invoke(mut it, f, args, NONE) }
+            let this = lookup_this(mut it, s)
+            return method_call(mut it, this, name, args, n)
+        }
+        let o = eval(mut it, on, s)
+        return method_call(mut it, o, name, args, n)
+    }
+    let f = eval(mut it, callee, s)
+    match get(it, f) {
+        .Fn(_, _) => call_function(mut it, f, args, n),
+        .Lib(p) => {
+            if p == "global.require" {
+                let spec = show_str(it, arg(args, 0))
+                return import_value(mut it, file_at(it, n), spec, "*", 0)
+            }
+            lib_call(mut it, p, args, n)
+        }
+        .Undef => V_UNDEF,
+        _ => unk(mut it, "call"),
+    }
+}
+
+fn method_call(mut it: It, o: u32, name: str, args: [u32], n: u32) -> u32 {
+    match get(it, o) {
+        .Res(r) => {
+            let i = r.to_u64()
+            let f = it.res[i].fields
+            if entry_at(it, f, name) is .Some(_) {
+                let v = obj_get(it, f, name)
+                if get(it, v) is .Fn(_, _) { return invoke(mut it, v, args, NONE) }
+            }
+            let c = it.res[i].cls
+            if c != NONE && find_member(mut it, c, name, false) is .Some(hit) {
+                let (owner, m) = hit
+                if kd(it, m) == MDEF { return run_method(mut it, owner, m, o, args) }
+            }
+            if it.res[i].lib != "" { return aws_method(mut it, r, name, args, n) }
+            unk(mut it, name)
+        }
+        .Arr(a) => array_method(mut it, a, o, name, args, n),
+        .Str(s) => string_method(mut it, s, o, name, args),
+        .Tpl(_) => if name == "toString" { o } else { unk(mut it, name) },
+        .Obj(x) => object_method(mut it, x, o, name, args),
+        .Lib(p) => lib_call(mut it, "$p.$name", args, n),
+        .Libv(l) => libv_method(mut it, l, name, args, n),
+        .Cls(c) => {
+            let f = static_member(mut it, c, name)
+            if get(it, f) is .Fn(_, _) { return invoke(mut it, f, args, NONE) }
+            if get(it, f) is .Lib(p) { return lib_call(mut it, p, args, n) }
+            unk(mut it, name)
+        }
+        .Mod(m) => {
+            let f = export_value(mut it, m, name, 0) ?? V_UNDEF
+            if get(it, f) is .Fn(_, _) { return call_function(mut it, f, args, n) }
+            unk(mut it, name)
+        }
+        .OneOf(a) => {
+            let out: Vec<u32> = []
+            for x in arr_items(it, a) {
+                if get(it, x) is .Undef { continue }
+                out.push(method_call(mut it, x, name, args, n))
+            }
+            one_of(mut it, out)
+        }
+        .Fn(_, _) => {
+            if name == "bind" { return o }
+            if name == "call" { return invoke(mut it, o, rest_args(args), arg(args, 0)) }
+            unk(mut it, name)
+        }
+        _ => {
+            // A list method on something unknown still runs its function once: what it makes is there.
+            if name == "forEach" || name == "map" || name == "flatMap" {
+                for f in args {
+                    if get(it, f) is .Fn(_, _) {
+                        report(mut it, "loop over a list that is not in the code: run once, with unknown elements")
+                        let u = unk(mut it, "loop element")
+                        let _ = invoke(mut it, f, [u], NONE)
+                    }
+                }
+            }
+            if name == "toString" { o } else { unk(mut it, name) }
+        }
+    }
+}
+
+fn rest_args(args: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 1..args.len() { out.push(args[i]) }
+    out
+}
+
+fn each_call(mut it: It, f: u32, x: u32, i: u64, whole: u32) -> u32 {
+    let at = num_val(mut it, i.to_i64())
+    invoke(mut it, f, [x, at, whole], NONE)
+}
+
+fn array_method(mut it: It, a: u32, o: u32, name: str, args: [u32], n: u32) -> u32 {
+    let items = arr_items(it, a)
+    charge(mut it, items.len(), 4 * items.len())
+    let f = arg(args, 0)
+    match name {
+        "forEach" | "map" | "flatMap" => {
+            let out: Vec<u32> = []
+            for i in 0..items.len() {
+                if !step(mut it) { break }
+                let got = each_call(mut it, f, items[i], i, o)
+                if out.len() >= MAX_LIST { break }
+                if name == "flatMap" && get(it, got) is .Arr(inner) {
+                    for y in arr_items(it, inner) { out.push(y) }
+                } else {
+                    out.push(got)
+                }
+            }
+            if name == "forEach" { V_UNDEF } else { arr_val(mut it, move out) }
+        }
+        "filter" => {
+            let out: Vec<u32> = []
+            for i in 0..items.len() {
+                let got = each_call(mut it, f, items[i], i, o)
+                let (t, _) = truth(it, got)
+                if t ?? true { out.push(items[i]) }
+            }
+            arr_val(mut it, move out)
+        }
+        "find" | "findIndex" | "some" | "every" => {
+            let maybe: Vec<u32> = []
+            let label = ""
+            for i in 0..items.len() {
+                let got = each_call(mut it, f, items[i], i, o)
+                let (t, l) = truth(it, got)
+                match t {
+                    .Some(b) => {
+                        if name == "find" && b { maybe.push(items[i]); return one_of(mut it, maybe) }
+                        if name == "findIndex" && b { return num_val(mut it, i.to_i64()) }
+                        if name == "some" && b { return V_TRUE }
+                        if name == "every" && !b { return V_FALSE }
+                    }
+                    .None => {
+                        label = l
+                        maybe.push(items[i])
+                    }
+                }
+            }
+            if label != "" && name != "find" { return unk(mut it, label) }
+            if name == "find" { if maybe.len() == 0 { V_UNDEF } else { one_of(mut it, maybe) } }
+            else if name == "findIndex" { num_val(mut it, 0 - 1) }
+            else if name == "some" { V_FALSE }
+            else { V_TRUE }
+        }
+        "includes" | "indexOf" => {
+            let unknown = false
+            for i in 0..items.len() {
+                let c = compare(mut it, items[i], f, false)
+                let (t, _) = truth(it, c)
+                match t {
+                    .Some(b) => if b { return if name == "includes" { V_TRUE } else { num_val(mut it, i.to_i64()) } },
+                    .None => unknown = true,
+                }
+            }
+            if unknown { return unk(mut it, "includes") }
+            if name == "includes" { V_FALSE } else { num_val(mut it, 0 - 1) }
+        }
+        "push" | "unshift" => {
+            let x = a.to_u64()
+            for v in args {
+                if it.arrs[x].len() >= MAX_LIST { report(mut it, "limit: a list too long to follow"); break }
+                it.arrs[x].push(v)
+                it.bytes += 4
+            }
+            V_UNDEF
+        }
+        "reduce" => {
+            let acc = if args.len() > 1 { args[1] } else if items.len() > 0 { items[0] } else { V_UNDEF }
+            let from: u64 = if args.len() > 1 { 0 } else { 1 }
+            for i in from..items.len() {
+                let at = num_val(mut it, i.to_i64())
+                acc = invoke(mut it, f, [acc, items[i], at, o], NONE)
+            }
+            acc
+        }
+        "join" => {
+            let sep = if args.len() > 0 { f } else { str_val(mut it, ",") }
+            let out = str_val(mut it, "")
+            for i in 0..items.len() {
+                if i > 0 { out = joined(mut it, out, sep) }
+                out = joined(mut it, out, items[i])
+            }
+            out
+        }
+        "concat" => {
+            let out = items.clone()
+            for v in args {
+                match get(it, v) {
+                    .Arr(b) => {
+                        let more = arr_items(it, b)
+                        charge(mut it, more.len(), 4 * more.len())
+                        if out.len() + more.len() <= MAX_LIST { for y in more { out.push(y) } }
+                        else { report(mut it, "limit: a list too long to follow") }
+                    }
+                    _ => out.push(v),
+                }
+            }
+            arr_val(mut it, move out)
+        }
+        "slice" => {
+            let len = items.len().to_i64()
+            let from: i64 = if args.len() > 0 { if get(it, f) is .Num(v) { v } else { 0 } } else { 0 }
+            let to: i64 = if args.len() > 1 { if get(it, args[1]) is .Num(v) { v } else { len } } else { len }
+            if from < 0 { from += len }
+            if to < 0 { to += len }
+            let out: Vec<u32> = []
+            for i in 0..items.len() { if i.to_i64() >= from && i.to_i64() < to { out.push(items[i]) } }
+            arr_val(mut it, move out)
+        }
+        "sort" | "reverse" => o,
+        "entries" => {
+            let out: Vec<u32> = []
+            for i in 0..items.len() {
+                let at = num_val(mut it, i.to_i64())
+                out.push(arr_val(mut it, [at, items[i]]))
+            }
+            arr_val(mut it, move out)
+        }
+        "values" => o,
+        "at" => if get(it, f) is .Num(v) { let k = if v < 0 { v + items.len().to_i64() } else { v }; if k >= 0 && k.to_u64() < items.len() { items[k.to_u64()] } else { V_UNDEF } } else { unk(mut it, "at") },
+        "pop" | "shift" => unk(mut it, name),
+        "add" => { let x = a.to_u64(); if it.arrs[x].len() < MAX_LIST { it.arrs[x].push(f) }; o }
+        "has" => array_method(mut it, a, o, "includes", args, n),
+        _ => unk(mut it, name),
+    }
+}
+
+fn upper(s: str, up: bool) -> str {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if up && c >= 'a' && c <= 'z' { o.push_byte(c - 32) }
+        else if !up && c >= 'A' && c <= 'Z' { o.push_byte(c + 32) }
+        else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+/// Bytes `from..to` of a text, moved to character boundaries.
+fn cut_str(s: str, from: i64, to: i64) -> str {
+    let n = s.len().to_i64()
+    let a = if from < 0 { if from + n < 0 { 0 } else { from + n } } else if from > n { n } else { from }
+    let b = if to < 0 { if to + n < 0 { 0 } else { to + n } } else if to > n { n } else { to }
+    if b <= a { return "" }
+    let x = s.floor_char_boundary(a.to_u64())
+    let y = s.floor_char_boundary(b.to_u64())
+    s[x..y].clone()
+}
+
+fn int_arg(it: It, args: [u32], i: u64, or: i64) -> i64 {
+    if i >= args.len() { return or }
+    match get(it, args[i]) { .Num(v) => if small(v) { v } else { or }, _ => or }
+}
+
+fn string_method(mut it: It, s: str, o: u32, name: str, args: [u32]) -> u32 {
+    let a0: Option<str> = if args.len() > 0 { known_str(it, args[0]) } else { .None }
+    let len = s.len().to_i64()
+    match name {
+        "toUpperCase" => str_val(mut it, upper(s, true)),
+        "toLowerCase" => str_val(mut it, upper(s, false)),
+        "toString" => o,
+        "trim" => str_val(mut it, s.trim()),
+        "charAt" => { let i = int_arg(it, args, 0, 0); str_val(mut it, cut_str(s, i, i + 1)) }
+        "slice" | "substring" => { let a = int_arg(it, args, 0, 0); let b = int_arg(it, args, 1, len); str_val(mut it, cut_str(s, a, b)) }
+        "substr" => { let a = int_arg(it, args, 0, 0); let b = int_arg(it, args, 1, len); str_val(mut it, cut_str(s, a, a + b)) }
+        "replace" | "replaceAll" => {
+            let .Some(from) = a0 else { return unk(mut it, "replace with a pattern") }
+            let .Some(to) = known_str(it, arg(args, 1)) else { return unk(mut it, "replace") }
+            if from == "" { return o }
+            if name == "replaceAll" { return str_val(mut it, s.replace(from, to)) }
+            let at = s.split(from)
+            if at.len() < 2 { return o }
+            let out = at[0].clone()
+            out.push(to)
+            for i in 1..at.len() {
+                if i > 1 { out.push(from) }
+                out.push(at[i])
+            }
+            str_val(mut it, out)
+        }
+        "split" => {
+            let .Some(sep) = a0 else { return unk(mut it, "split") }
+            if sep == "" { return unk(mut it, "split") }
+            let out: Vec<u32> = []
+            for p in s.split(sep) { out.push(str_val(mut it, p)) }
+            arr_val(mut it, move out)
+        }
+        "startsWith" => match a0 { .Some(x) => if s.starts_with(x) { V_TRUE } else { V_FALSE }, .None => unk(mut it, name) },
+        "endsWith" => match a0 { .Some(x) => if s.ends_with(x) { V_TRUE } else { V_FALSE }, .None => unk(mut it, name) },
+        "includes" => match a0 { .Some(x) => if s.contains(x) { V_TRUE } else { V_FALSE }, .None => unk(mut it, name) },
+        "concat" => { let out = o; for x in args { out = joined(mut it, out, x) }; out }
+        _ => unk(mut it, name),
+    }
+}
+
+fn object_method(mut it: It, x: u32, o: u32, name: str, args: [u32]) -> u32 {
+    if entry_at(it, x, name) is .Some(_) {
+        let f = obj_get(it, x, name)
+        if get(it, f) is .Fn(_, _) { return invoke(mut it, f, args, o) }
+    }
+    if entry_at(it, x, "%map") is .Some(_) {
+        let key = show_str(it, arg(args, 0))
+        match name {
+            "set" => { let v = arg(args, 1); obj_put(mut it, x, key, v, 0, 0, it.cond); return o }
+            "get" => {
+                if entry_at(it, x, key) is .Some(_) { return obj_get(it, x, key) }
+                if known_str(it, arg(args, 0)) is .None {
+                    let all = values_of(it, x)
+                    return one_of(mut it, all)
+                }
+                return V_UNDEF
+            }
+            "has" => return if entry_at(it, x, key) is .Some(_) { V_TRUE } else { V_FALSE },
+            "keys" => { let k = keys_of(mut it, x); return arr_val(mut it, move k) }
+            "values" => { let v = values_of(it, x); return arr_val(mut it, move v) }
+            "entries" => { let p = pairs_of(mut it, x); return arr_val(mut it, move p) }
+            "forEach" => {
+                for k in keys_of(mut it, x) {
+                    let v = obj_get(it, x, show_str(it, k))
+                    let _ = invoke(mut it, arg(args, 0), [v, k, o], NONE)
+                }
+                return V_UNDEF
+            }
+            _ => {}
+        }
+    }
+    if name == "toString" { return o }
+    unk(mut it, name)
+}
+
+fn values_of(it: It, o: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for e in it.objs[o.to_u64()].entries {
+        if !e.key.starts_with("%") { out.push(e.val) }
+    }
+    out
+}
+
+fn pairs_of(mut it: It, o: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for k in keys_of(mut it, o) {
+        let v = obj_get(it, o, show_str(it, k))
+        out.push(arr_val(mut it, [k, v]))
+    }
+    out
+}
+
+/// The object of a value that has keys: an object, an instance's fields, or an enum.
+fn as_obj(it: It, v: u32) -> Option<u32> {
+    match get(it, v) {
+        .Obj(o) => .Some(o),
+        .Res(r) => .Some(it.res[r.to_u64()].fields),
+        _ => .None,
+    }
+}
+
+fn global_call(mut it: It, p: str, args: [u32], n: u32) -> u32 {
+    let a0 = arg(args, 0)
+    match p {
+        "global.Object.keys" | "global.Object.values" | "global.Object.entries" => {
+            let .Some(o) = as_obj(it, a0) else { return unk(mut it, "keys") }
+            let out = if p == "global.Object.keys" { keys_of(mut it, o) } else if p == "global.Object.values" { values_of(it, o) } else { pairs_of(mut it, o) }
+            arr_val(mut it, move out)
+        }
+        "global.Object.assign" => {
+            if as_obj(it, a0) is .Some(into) {
+                for i in 1..args.len() { spread_into(mut it, into, args[i], file_at(it, n), line_at(it, n)) }
+            }
+            a0
+        }
+        "global.Object.freeze" => a0,
+        "global.Object.fromEntries" => {
+            let o = new_obj(mut it)
+            if items_of(it, a0) is .Some(list) {
+                for pair in list {
+                    if items_of(it, pair) is .Some(kv) && kv.len() == 2 {
+                        obj_put(mut it, o, show_str(it, kv[0]), kv[1], file_at(it, n), line_at(it, n), it.cond)
+                    }
+                }
+            }
+            obj_val(mut it, o)
+        }
+        "global.Array.from" => {
+            match items_of(it, a0) {
+                .Some(list) => { let a = arr_val(mut it, move list); if args.len() > 1 { method_call(mut it, a, "map", [args[1]], n) } else { a } }
+                .None => unk(mut it, "Array.from"),
+            }
+        }
+        "global.Array.isArray" => if get(it, a0) is .Arr(_) { V_TRUE } else if get(it, a0) is .Unk(_) { unk(mut it, "isArray") } else { V_FALSE },
+        "global.String" => a0,
+        "global.Boolean" => { let (t, l) = truth(it, a0); match t { .Some(b) => if b { V_TRUE } else { V_FALSE }, .None => unk(mut it, l) } }
+        // What goes in still names its resources.
+        "global.JSON.stringify" => {
+            let found: Vec<(u32, str)> = []
+            deep_refs(it, a0, 0, mut found)
+            let parts: Vec<u32> = [unk(mut it, "json")]
+            for x in found { let (r, at) = x; parts.push(val(mut it, V.Attr(r, at.clone()))) }
+            if parts.len() == 1 {
+                let u = parts[0]
+                it.stringified.insert(u, a0)
+                return u
+            }
+            let a = new_arr(mut it, move parts)
+            let out = val(mut it, V.Tpl(a))
+            it.stringified.insert(out, a0)
+            out
+        }
+        _ => if p.starts_with("global.console.") { V_UNDEF } else { unk(mut it, p[7..p.len()].clone()) },
+    }
+}
+
+fn deep_refs(it: It, v: u32, d: u32, mut out: Vec<(u32, str)>) {
+    if d > 8 { return }
+    match get(it, v) {
+        .Obj(o) => { for x in values_of(it, o) { deep_refs(it, x, d + 1, mut out) } }
+        .Arr(a) => { for x in arr_items(it, a) { deep_refs(it, x, d + 1, mut out) } }
+        _ => refs(it, v, d, mut out),
+    }
+}
+
+/// Joins path pieces and resolves `.` and `..`. A path that starts at a file's folder keeps its `@/` mark.
+fn path_norm(p: str) -> str {
+    let rooted = p.starts_with("@/") || p == "@"
+    let body = if rooted { p[1..p.len()].clone() } else { p.clone() }
+    let out: Vec<str> = []
+    for s in body.split("/") {
+        if s == "" || s == "." { continue }
+        if s == ".." && out.len() > 0 && out[out.len() - 1] != ".." {
+            out.truncate(out.len() - 1)
+            continue
+        }
+        out.push(s.clone())
+    }
+    let j = std.text.join(out, "/")
+    if rooted { "@/$j" } else { j }
+}
+
+fn path_call(mut it: It, p: str, args: [u32]) -> u32 {
+    if p == "path.join" || p == "path.resolve" {
+        let out = ""
+        for x in args {
+            let .Some(s) = known_str(it, x) else { return unk(mut it, "path") }
+            if p == "path.resolve" && s.starts_with("@") { out = s.clone() }
+            else {
+                if out != "" { out.push("/") }
+                out.push(s)
+            }
+        }
+        return str_val(mut it, path_norm(out))
+    }
+    let .Some(s) = known_str(it, arg(args, 0)) else { return unk(mut it, "path") }
+    if p == "path.dirname" { return str_val(mut it, dir_of(s)) }
+    if p == "path.basename" {
+        let parts = s.split("/")
+        return str_val(mut it, parts[parts.len() - 1])
+    }
+    unk(mut it, "path")
+}
+
+fn lib_call(mut it: It, p: str, args: [u32], n: u32) -> u32 {
+    if p.starts_with("global.") { return global_call(mut it, p, args, n) }
+    if p.starts_with("path.") { return path_call(mut it, p, args) }
+    aws_static(mut it, p, args, n)
+}
+
+/// A new instance of a class of the project.
+fn construct_project(mut it: It, c: u32, args: [u32], n: u32) -> u32 {
+    if it.res.len() >= MAX_RES {
+        report(mut it, "limit: too many instances")
+        return unk(mut it, "instance")
+    }
+    if it.depth >= MAX_DEPTH {
+        report(mut it, "limit: calls nested too deeply")
+        return unk(mut it, "instance")
+    }
+    if it.spent { return unk(mut it, "instance") }
+    let class_node = it.classes[c.to_u64()].node
+    if goes_round(it, class_node, NONE - 1, args) {
+        report(mut it, "a construct that makes itself with nothing new known: taken as unknown")
+        return unk(mut it, "recursion")
+    }
+    let r = new_res(mut it, c, "", file_at(it, n), line_at(it, n))
+    it.depth += 1
+    it.active.push(Frame { node: class_node, this: NONE - 1, args: args.to_vec() })
+    run_ctor(mut it, r, c, args, n)
+    it.active.truncate(it.active.len() - 1)
+    it.depth -= 1
+    val(mut it, V.Res(r))
+}
+
+fn new_res(mut it: It, c: u32, lib: str, file: u32, line: u32) -> u32 {
+    it.bytes += 320
+    let r = it.res.len().to_u32()
+    let f = new_obj(mut it)
+    it.res.push(Res { cls: c, lib: lib.clone(), kind: "", path: "", file, line, cond: it.cond.clone(), imported: false, fields: f, parent: NONE, physical: "", app: it.app, imp: "", props: V_UNDEF })
+    r
+}
+
+fn ctor_of(it: It, c: u32) -> u32 {
+    let n = it.classes[c.to_u64()].node
+    for i in 1..count_of(it, n) {
+        let m = kid_of(it, n, i)
+        if kd(it, m) == MDEF && txt_of(it, m) == "constructor" { return m }
+    }
+    NONE
+}
+
+fn init_fields(mut it: It, r: u32, c: u32) {
+    let n = it.classes[c.to_u64()].node
+    let parent = it.classes[c.to_u64()].scope
+    let s = sub_scope(mut it, parent)
+    let this = val(mut it, V.Res(r))
+    define(mut it, s, "this", this)
+    let cv = val(mut it, V.Cls(c))
+    define(mut it, s, "%class", cv)
+    let fields = it.res[r.to_u64()].fields
+    for i in 1..count_of(it, n) {
+        let m = kid_of(it, n, i)
+        if kd(it, m) != FIELD || flag_of(it, m, F_STATIC) || count_of(it, m) == 0 { continue }
+        let v = eval(mut it, kid_of(it, m, 0), s)
+        obj_put(mut it, fields, txt_of(it, m), v, file_at(it, m), line_at(it, m), it.cond.clone())
+    }
+}
+
+/// Runs the constructor of class `c` on instance `r`; `n` is the node that asked for it.
+fn run_ctor(mut it: It, r: u32, c: u32, args: [u32], n: u32) {
+    let ctor = ctor_of(it, c)
+    let base = base_of(mut it, c)
+    if ctor == NONE {
+        if base != NONE { super_init(mut it, r, base, args, n) }
+        init_fields(mut it, r, c)
+        return
+    }
+    let parent = it.classes[c.to_u64()].scope
+    let s = sub_scope(mut it, parent)
+    let this = val(mut it, V.Res(r))
+    define(mut it, s, "this", this)
+    let cv = val(mut it, V.Cls(c))
+    define(mut it, s, "%class", cv)
+    let f = kid_of(it, ctor, 0)
+    if base == NONE { init_fields(mut it, r, c) }
+    bind_params(mut it, kid_of(it, f, 0), args, s, r)
+    let cond = it.cond.clone()
+    let via = it.via.clone()
+    it.via = ""
+    it.rets.push([])
+    let list = kids_from(it, kid_of(it, f, 1), 0)
+    let _ = exec_list(mut it, list, s)
+    pop_rets(mut it)
+    it.cond = cond
+    it.via = via
+}
+
+fn super_init(mut it: It, r: u32, base: u32, args: [u32], n: u32) {
+    if it.depth >= MAX_DEPTH {
+        report(mut it, "limit: calls nested too deeply")
+        return
+    }
+    it.depth += 1
+    match get(it, base) {
+        .Cls(b) => run_ctor(mut it, r, b, args, n),
+        .Lib(p) => lib_construct(mut it, r, p, args, n),
+        _ => {
+            report(mut it, "a class extends something that is not known")
+            lib_construct(mut it, r, "ext:unknown", args, n)
+        }
+    }
+    it.depth -= 1
+}
+
+fn super_call(mut it: It, args: [u32], n: u32, s: u32) {
+    let cv = lookup(mut it, "%class", s)
+    let this = lookup_this(mut it, s)
+    let .Cls(c) = get(it, cv) else { return }
+    let .Res(r) = get(it, this) else { return }
+    let base = base_of(mut it, c)
+    if base == NONE { return }
+    super_init(mut it, r, base, args, n)
+    init_fields(mut it, r, c)
+}
+
+fn eval_new(mut it: It, n: u32, s: u32) -> u32 {
+    let c = eval(mut it, kid_of(it, n, 0), s)
+    let args = call_args(mut it, n, s)
+    match get(it, c) {
+        .Cls(k) => construct_project(mut it, k, args, n),
+        .Lib(p) => {
+            if p == "global.Map" {
+                let o = new_obj(mut it)
+                let u = V_TRUE
+                obj_put(mut it, o, "%map", u, 0, 0, "")
+                if items_of(it, arg(args, 0)) is .Some(list) {
+                    for pair in list {
+                        if items_of(it, pair) is .Some(kv) && kv.len() == 2 { obj_put(mut it, o, show_str(it, kv[0]), kv[1], 0, 0, "") }
+                    }
+                }
+                return obj_val(mut it, o)
+            }
+            if p == "global.Set" {
+                let list = items_of(it, arg(args, 0)) ?? []
+                return arr_val(mut it, move list)
+            }
+            if p.starts_with("global.") { return unk(mut it, p) }
+            aws_new(mut it, p, args, n)
+        }
+        _ => unk(mut it, "new of something unknown"),
+    }
+}

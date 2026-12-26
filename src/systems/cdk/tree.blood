@@ -1,0 +1,246 @@
+/// CDK reader, part 1b: the tree of a module out of the full syntax in its `Z` row (docs/formats.md, the calls
+/// tree). No TypeScript file is read or parsed here.
+namespace grafel.cdk
+
+/// The plain kinds a node without syntax kind is read from, and the marks of the full syntax.
+const Z_FILE: u8 = 1
+const Z_CALL: u8 = 9
+const Z_NEW: u8 = 11
+const Z_OBJ: u8 = 12
+const Z_PAIR: u8 = 13
+const Z_STR: u8 = 14
+const Z_NAME: u8 = 15
+const Z_MEMBER: u8 = 16
+const Z_INDEX: u8 = 17
+const Z_LIST: u8 = 20
+const THROUGH: u8 = 100
+const SKIPPED: u8 = 101
+const DOWHILE: u8 = 102
+const IMPORTED: u8 = 103
+const EXPORTED: u8 = 104
+const PART: u8 = 105
+
+/// Where a tree is being read.
+struct Rd { b: [u8], names: Vec<str>, at: u64, line: u32 }
+
+/// The head of one node of the stream.
+@derive(Copy)
+struct Head { syn: u8, flags: u8, stext: u64, k: u8, name: u64, aux: u64, line: u32, sline: u32, n: u64 }
+
+fn unzig(line: u32, d: u64, at: u64) -> u32 fails { grafel.wire.Corrupt } {
+    if d % 2 == 0 { return line + (d / 2).to_u32() }
+    let back = ((d + 1) / 2).to_u32()
+    if back > line { fail grafel.wire.Corrupt { at } }
+    line - back
+}
+
+fn next_byte(mut r: Rd) -> u8 fails { grafel.wire.Corrupt } {
+    if r.at >= r.b.len() { fail grafel.wire.Corrupt { at: r.at } }
+    let x = r.b[r.at]
+    r.at += 1
+    x
+}
+
+fn name_number(mut r: Rd) -> u64 fails { grafel.wire.Corrupt } {
+    let x = grafel.wire.get_uvarint(r.b, mut r.at)?
+    if x >= r.names.len() { fail grafel.wire.Corrupt { at: r.at } }
+    x
+}
+
+/// The next node's head; `None` for "no receiver".
+fn head(mut r: Rd) -> Option<Head> fails { grafel.wire.Corrupt } {
+    let h = next_byte(mut r)?
+    if h == 0 { return .None }
+    let m: u8 = 0
+    let x = Head { syn: 0, flags: 0, stext: 0, k: 0, name: 0, aux: 0, line: 0, sline: 0, n: 0 }
+    let shift: u64 = 0
+    if h == 31 {
+        m = next_byte(mut r)?
+        if m & 4 != 0 { x.syn = next_byte(mut r)? }
+        if m & 8 != 0 { x.stext = name_number(mut r)? }
+        if m & 16 != 0 { x.flags = next_byte(mut r)? }
+        if m & 32 != 0 { shift = grafel.wire.get_uvarint(r.b, mut r.at)? }
+        h = next_byte(mut r)?
+    }
+    x.k = h & 31
+    if h & 32 != 0 { x.name = name_number(mut r)? }
+    if h & 64 != 0 { x.aux = name_number(mut r)? }
+    let d = grafel.wire.get_uvarint(r.b, mut r.at)?
+    r.line = unzig(r.line, d, r.at)?
+    x.line = r.line
+    x.sline = if m & 32 != 0 { unzig(x.line, shift, r.at)? } else { x.line }
+    if h & 128 != 0 { x.n = grafel.wire.get_uvarint(r.b, mut r.at)? }
+    .Some(x)
+}
+
+/// Reads over `n` nodes and what is below them.
+fn pass(mut r: Rd, n: u64, depth: u32) fails { grafel.wire.Corrupt } {
+    if depth > 4000 { fail grafel.wire.Corrupt { at: r.at } }
+    for _ in 0..n {
+        if head(mut r)? is .Some(x) { pass(mut r, x.n, depth + 1)? }
+    }
+}
+
+/// Adds the module of file number `lw` from the parts of its `Z` row (names `a`, nodes `b`): its statements as a
+/// block, which is returned, and the names it imports and exports.
+fn from_tree(mut a: Ast, lw: u32, names: [u8], nodes: [u8], mut imports: Vec<Imp>, mut exports: Vec<Exp>) -> u32 fails { grafel.wire.Corrupt } {
+    let k: u64 = 0
+    let n = grafel.wire.get_uvarint(names, mut k)?
+    let r = Rd { b: nodes, names: [""], at: 0, line: 0 }
+    for _ in 0..n {
+        let s = grafel.wire.get_str(names, mut k)?
+        r.names.push("${std.text.from_utf8_slice(names[s.from..s.to]) ?? ""}")
+    }
+    let .Some(top) = head(mut r)? else { fail grafel.wire.Corrupt { at: 0 } }
+    if top.k != Z_FILE { fail grafel.wire.Corrupt { at: 0 } }
+    let out: Vec<u32> = []
+    let parts: Vec<u32> = []
+    for _ in 0..top.n { conv(mut a, lw, mut r, mut out, mut imports, mut exports, mut parts, 0)? }
+    put(mut a, lw, BLOCK, 0, 1, "", out)
+}
+
+fn put(mut a: Ast, file: u32, k: u8, flag: u8, line: u32, text: str, kids: [u32]) -> u32 {
+    let first = a.kids.len().to_u32()
+    for c in kids { a.kids.push(c) }
+    let id = a.nodes.len().to_u32()
+    a.nodes.push(Nd { k, flag, line, file, first, n: kids.len().to_u32(), text: text.clone() })
+    id
+}
+
+fn has_text(k: u8) -> bool {
+    k == NUM || k == STR || k == BOOL || k == ID || k == MEMBER || k == UNARY || k == BINARY || k == ASSIGN || k == UPDATE
+        || k == PROP || k == FUNC || k == MDEF || k == FIELD || k == CLASS || k == ENUM || k == PID || k == PENTRY
+}
+
+/// Reads the next node and adds to `out` what the syntax has for it: a node, or those below it, or nothing.
+/// `parts` collects the texts of an imported or exported name.
+fn conv(mut a: Ast, lw: u32, mut r: Rd, mut out: Vec<u32>, mut imports: Vec<Imp>, mut exports: Vec<Exp>, mut parts: Vec<u32>, depth: u32)
+    fails { grafel.wire.Corrupt } {
+    if depth > 4000 { fail grafel.wire.Corrupt { at: r.at } }
+    let .Some(x) = head(mut r)? else { return }
+    if x.syn == SKIPPED {
+        pass(mut r, x.n, depth)?
+        return
+    }
+    if x.syn == THROUGH {
+        for _ in 0..x.n { conv(mut a, lw, mut r, mut out, mut imports, mut exports, mut parts, depth + 1)? }
+        return
+    }
+    if x.syn == PART {
+        parts.push(x.stext.to_u32())
+        pass(mut r, x.n, depth)?
+        return
+    }
+    if x.syn == IMPORTED || x.syn == EXPORTED {
+        parts.truncate(0)
+        let none: Vec<u32> = []
+        for _ in 0..x.n { conv(mut a, lw, mut r, mut none, mut imports, mut exports, mut parts, depth + 1)? }
+        if parts.len() != 2 { fail grafel.wire.Corrupt { at: r.at } }
+        let local = r.names[x.stext].clone()
+        let one = r.names[parts[0].to_u64()].clone()
+        let two = r.names[parts[1].to_u64()].clone()
+        if x.syn == IMPORTED { imports.push(Imp { local, spec: one, name: two }) } else { exports.push(Exp { name: local, local: one, from: two }) }
+        return
+    }
+    let k = x.syn
+    let flag = x.flags
+    if k == THROW || k == BREAK || k == CONTINUE || k == OPAQUE {
+        pass(mut r, x.n, depth)?
+        out.push(put(mut a, lw, k, flag, x.sline, "", []))
+        return
+    }
+    if k == 0 && x.k == Z_CALL {
+        out.push(conv_call(mut a, lw, mut r, x, mut imports, mut exports, mut parts, depth)?)
+        return
+    }
+    let kids: Vec<u32> = []
+    for _ in 0..x.n { conv(mut a, lw, mut r, mut kids, mut imports, mut exports, mut parts, depth + 1)? }
+    let text = if x.stext != 0 { x.stext } else { x.name }
+    if k == 0 {
+        k = match x.k {
+            Z_NAME => {
+                let s = r.names[x.name].clone()
+                if s == "this" { THIS } else if s == "super" { SUPER } else if s == "undefined" { UNDEF } else { ID }
+            }
+            Z_STR => STR,
+            Z_MEMBER => MEMBER,
+            Z_NEW => NEW,
+            Z_OBJ => OBJ,
+            Z_PAIR => if x.aux != 0 { CPROP } else { PROP },
+            Z_LIST => ARR,
+            Z_INDEX => INDEX,
+            _ => { fail grafel.wire.Corrupt { at: r.at } }
+        }
+        if k == STR {
+            // The name is the text as written between the quotes.
+            let raw = r.names[x.name].clone()
+            out.push(put(mut a, lw, STR, flag, x.sline, escapes(raw), kids))
+            return
+        }
+        // A computed property is written value, key; the reader wants the key first.
+        if k == CPROP && kids.len() == 2 { swap_two(mut kids) }
+    } else if k == CASE && kids.len() == 2 {
+        // Written value, block; the reader wants the block first.
+        swap_two(mut kids)
+    } else if k == DOWHILE {
+        k = WHILE
+        if kids.len() == 2 { swap_two(mut kids) }
+    }
+    if k == FN {
+        // Written parameters, body; the reader wants the parameters in a node of their own.
+        if kids.len() == 0 { fail grafel.wire.Corrupt { at: r.at } }
+        let body = kids[kids.len() - 1]
+        kids.truncate(kids.len() - 1)
+        let params = put(mut a, lw, PARAMS, 0, x.sline, "", kids)
+        out.push(put(mut a, lw, FN, flag, x.sline, "", [params, body]))
+        return
+    }
+    let said = if has_text(k) { r.names[text].clone() } else { "" }
+    out.push(put(mut a, lw, k, flag, x.sline, said, kids))
+}
+
+fn swap_two(mut v: Vec<u32>) {
+    let x = v[0]
+    v[0] = v[1]
+    v[1] = x
+}
+
+/// A call as written without syntax kind: `name(receiver)`, the name alone, or the value that is called.
+fn conv_call(mut a: Ast, lw: u32, mut r: Rd, x: Head, mut imports: Vec<Imp>, mut exports: Vec<Exp>, mut parts: Vec<u32>, depth: u32) -> u32
+    fails { grafel.wire.Corrupt } {
+    if x.n == 0 { fail grafel.wire.Corrupt { at: r.at } }
+    let got: Vec<u32> = []
+    conv(mut a, lw, mut r, mut got, mut imports, mut exports, mut parts, depth + 1)?
+    let name = r.names[x.name].clone()
+    let callee = if name == "" {
+        if got.len() != 1 { fail grafel.wire.Corrupt { at: r.at } }
+        got[0]
+    } else if got.len() == 0 {
+        put(mut a, lw, ID, 0, x.sline, name, [])
+    } else {
+        put(mut a, lw, MEMBER, 0, x.sline, name, got)
+    }
+    let kids: Vec<u32> = [callee]
+    for _ in 1..x.n { conv(mut a, lw, mut r, mut kids, mut imports, mut exports, mut parts, depth + 1)? }
+    let line = a.nodes[callee.to_u64()].line
+    put(mut a, lw, CALL, 0, line, "", kids)
+}
+
+/// The escapes of a text read: `\n`, `\t`, else the character after `\`.
+fn escapes(s: str) -> str {
+    let n = s.len()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        let c = s.byte(i)
+        if c == '\\' && i + 1 < n {
+            let d = s.byte(i + 1)
+            i += 2
+            if d == 'n' { out.push_byte('\n') } else if d == 't' { out.push_byte('\t') } else { out.push_byte(d) }
+            continue
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}

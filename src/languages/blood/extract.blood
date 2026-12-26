@@ -1,0 +1,1281 @@
+/// Blood source to facts.
+/// There is no Go reference for Blood: the rules are in docs/formats.md, section "Blood", and the
+/// judge is the Blood compiler (tools/accept-blood.sh). Captures come from grammars/blood/query.scm.
+namespace grafel.extract.blood
+
+/// Node kinds and field names of the Blood grammar, as numbers.
+priv struct Kinds {
+    k_identifier: u32
+    k_raw_identifier: u32
+    k_self: u32
+    k_string: u32
+    k_primary: u32
+    k_path: u32
+    k_member: u32
+    k_call: u32
+    k_generic_call: u32
+    k_question: u32
+    k_construct: u32
+    k_argument: u32
+    k_field: u32
+    k_variant: u32
+    k_visibility: u32
+    k_attribute: u32
+    k_attr_arg: u32
+    k_needs: u32
+    k_fails: u32
+    k_block: u32
+    k_fn: u32
+    k_impl: u32
+    k_trait: u32
+    k_service: u32
+    k_struct: u32
+    k_enum: u32
+    k_namespace: u32
+    k_closure: u32
+    k_closure_param: u32
+    k_block_params: u32
+    k_statement: u32
+    k_let: u32
+    k_for: u32
+    k_match: u32
+    k_match_arm: u32
+    k_catch_arm: u32
+    k_binary: u32
+    k_unary: u32
+    k_if: u32
+    k_while: u32
+    k_loop: u32
+    k_loop_state: u32
+    k_index: u32
+    k_list: u32
+    k_repeat: u32
+    k_tuple: u32
+    k_number: u32
+    k_boolean: u32
+    k_char: u32
+    k_bytes: u32
+    k_implicit: u32
+    k_call_block: u32
+    k_applied_member: u32
+    k_try: u32
+    k_catch: u32
+    k_try_result: u32
+    k_layer: u32
+    k_let_member: u32
+    k_const: u32
+    k_manifest: u32
+    k_field_init: u32
+    k_type_param: u32
+    k_type_params: u32
+    k_type_args: u32
+    k_break: u32
+    f_service: u32
+    f_condition: u32
+    f_then: u32
+    f_else: u32
+    f_index: u32
+    f_guard: u32
+    f_name: u32
+    f_body: u32
+    f_return: u32
+    f_type: u32
+    f_default: u32
+    f_value: u32
+    f_pattern: u32
+    f_iterable: u32
+    f_function: u32
+    f_object: u32
+    f_property: u32
+    f_trait: u32
+}
+
+/// Capture numbers of query.scm. Each is the index of its name in the compiled query.
+priv struct Caps {
+    c_namespace: u32
+    c_fn: u32
+    c_struct: u32
+    c_enum: u32
+    c_alias: u32
+    c_trait: u32
+    c_service: u32
+    c_impl: u32
+    c_test: u32
+    c_field: u32
+    c_variant: u32
+    c_param: u32
+    c_let: u32
+    c_for: u32
+    c_return: u32
+    c_call: u32
+    c_construct: u32
+    c_attr: u32
+}
+
+/// Facts of one file, as rows. `pkg` is the package name: the namespace of a file with no `namespace` line.
+/// Rows: see docs/formats.md, section Blood.
+pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], pkg: [u8]) -> Vec<grafel.wire.Row> fails { grafel.syntax.NoSuchName } {
+    let k = kinds(p)?
+    let c = caps_of(p)?
+    let out: Vec<grafel.wire.Row> = []
+    let all = t.captures()
+    // package.blood has nothing the query captures, only its manifest.
+    if all.len() > 0 { namespaces(k, c, t, src, pkg, all, mut out) }
+    for cap in all {
+        emit(k, c, t, src, cap.name, cap.node, mut out)
+    }
+    for n in 0..t.count() { walk(k, t, src, n, mut out) }
+    out
+}
+
+/// A `P` row per namespace, at the byte it starts at. Code before the first `namespace` line, or a file without
+/// one, is in the package's namespace: that row has `default` as its `c`, so a resolver that knows the folders
+/// can give it the name of the nearest package.
+priv fn namespaces(k: Kinds, c: Caps, t: grafel.syntax.Tree, src: [u8], pkg: [u8], all: Vec<grafel.syntax.Capture>, mut out: Vec<grafel.wire.Row>) {
+    let first: u32 = grafel.syntax.NONE
+    for cap in all.clone() {
+        if cap.name == c.c_namespace { first = cap.node; break }
+    }
+    let leading = first == grafel.syntax.NONE
+    if first != grafel.syntax.NONE {
+        for x in t.named(0) {
+            if !t.is_extra(x) { leading = x != first; break }
+        }
+    }
+    if leading {
+        out.push(grafel.wire.Row { k: 'P', s: 0, e: 0, l: 0, el: 0, a: pkg.to_vec(), b: nothing(), c: b"default".to_vec() })
+    }
+    for cap in all {
+        if cap.name == c.c_namespace {
+            out.push(mk(t, cap.node, 'P', namespace_text(k, t, src, cap.node), nothing(), nothing()))
+        }
+    }
+}
+
+priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName } {
+    Kinds {
+        k_identifier: p.kind_id("identifier")?,
+        k_raw_identifier: p.kind_id("raw_identifier")?,
+        k_self: p.kind_id("self")?,
+        k_string: p.kind_id("string")?,
+        k_primary: p.kind_id("primary")?,
+        k_path: p.kind_id("path")?,
+        k_member: p.kind_id("member_expr")?,
+        k_call: p.kind_id("call_expr")?,
+        k_generic_call: p.kind_id("generic_call_expr")?,
+        k_question: p.kind_id("question_expr")?,
+        k_construct: p.kind_id("construct_expr")?,
+        k_argument: p.kind_id("argument")?,
+        k_field: p.kind_id("field")?,
+        k_variant: p.kind_id("variant")?,
+        k_visibility: p.kind_id("visibility")?,
+        k_attribute: p.kind_id("attribute")?,
+        k_attr_arg: p.kind_id("attribute_argument")?,
+        k_needs: p.kind_id("needs_clause")?,
+        k_fails: p.kind_id("fails_clause")?,
+        k_block: p.kind_id("block")?,
+        k_fn: p.kind_id("fn_item")?,
+        k_impl: p.kind_id("impl_item")?,
+        k_trait: p.kind_id("trait_item")?,
+        k_service: p.kind_id("service_item")?,
+        k_struct: p.kind_id("struct_item")?,
+        k_enum: p.kind_id("enum_item")?,
+        k_namespace: p.kind_id("namespace_item")?,
+        k_closure: p.kind_id("closure")?,
+        k_closure_param: p.kind_id("closure_parameter")?,
+        k_block_params: p.kind_id("block_params")?,
+        k_statement: p.kind_id("statement")?,
+        k_let: p.kind_id("let_statement")?,
+        k_for: p.kind_id("for_expr")?,
+        k_match: p.kind_id("match_expr")?,
+        k_match_arm: p.kind_id("match_arm")?,
+        k_catch_arm: p.kind_id("catch_arm")?,
+        k_binary: p.kind_id("binary_expr")?,
+        k_unary: p.kind_id("unary_expr")?,
+        k_if: p.kind_id("if_expr")?,
+        k_while: p.kind_id("while_expr")?,
+        k_loop: p.kind_id("loop_expr")?,
+        k_loop_state: p.kind_id("loop_state")?,
+        k_index: p.kind_id("index_expr")?,
+        k_list: p.kind_id("list_expr")?,
+        k_repeat: p.kind_id("repeat_expr")?,
+        k_tuple: p.kind_id("tuple_expr")?,
+        k_number: p.kind_id("number")?,
+        k_boolean: p.kind_id("boolean")?,
+        k_char: p.kind_id("char")?,
+        k_bytes: p.kind_id("bytes_string")?,
+        k_implicit: p.kind_id("implicit_variant")?,
+        k_call_block: p.kind_id("call_block_expr")?,
+        k_applied_member: p.kind_id("applied_member_expr")?,
+        k_try: p.kind_id("try_expr")?,
+        k_catch: p.kind_id("catch_expr")?,
+        k_try_result: p.kind_id("try_result_expr")?,
+        k_layer: p.kind_id("layer_item")?,
+        k_let_member: p.kind_id("let_member")?,
+        k_const: p.kind_id("const_item")?,
+        k_manifest: p.kind_id("manifest_item")?,
+        k_field_init: p.kind_id("field_initializer")?,
+        k_type_param: p.kind_id("type_parameter")?,
+        k_type_params: p.kind_id("type_parameters")?,
+        k_type_args: p.kind_id("type_arguments")?,
+        k_break: p.kind_id("break_expr")?,
+        f_service: p.field_id("service")?,
+        f_condition: p.field_id("condition")?,
+        f_then: p.field_id("then")?,
+        f_else: p.field_id("else")?,
+        f_index: p.field_id("index")?,
+        f_guard: p.field_id("guard")?,
+        f_name: p.field_id("name")?,
+        f_body: p.field_id("body")?,
+        f_return: p.field_id("return")?,
+        f_type: p.field_id("type")?,
+        f_default: p.field_id("default")?,
+        f_value: p.field_id("value")?,
+        f_pattern: p.field_id("pattern")?,
+        f_iterable: p.field_id("iterable")?,
+        f_function: p.field_id("function")?,
+        f_object: p.field_id("object")?,
+        f_property: p.field_id("property")?,
+        f_trait: p.field_id("trait")?,
+    }
+}
+
+priv fn caps_of(p: grafel.syntax.Parser) -> Caps fails { grafel.syntax.NoSuchName } {
+    Caps {
+        c_namespace: cap_id(p, "namespace")?,
+        c_fn: cap_id(p, "fn")?,
+        c_struct: cap_id(p, "struct")?,
+        c_enum: cap_id(p, "enum")?,
+        c_alias: cap_id(p, "alias")?,
+        c_trait: cap_id(p, "trait")?,
+        c_service: cap_id(p, "service")?,
+        c_impl: cap_id(p, "impl")?,
+        c_test: cap_id(p, "test")?,
+        c_field: cap_id(p, "field")?,
+        c_variant: cap_id(p, "variant")?,
+        c_param: cap_id(p, "param")?,
+        c_let: cap_id(p, "let")?,
+        c_for: cap_id(p, "for")?,
+        c_return: cap_id(p, "return")?,
+        c_call: cap_id(p, "call")?,
+        c_construct: cap_id(p, "construct")?,
+        c_attr: cap_id(p, "attr")?,
+    }
+}
+
+priv fn cap_id(p: grafel.syntax.Parser, name: str) -> u32 fails { grafel.syntax.NoSuchName } {
+    for i in 0..p.captures.len() {
+        if p.captures[i] == name { return i.to_u32() }
+    }
+    fail grafel.syntax.NoSuchName { name: name.clone() }
+}
+
+/// Dispatches one capture to the function that writes its rows.
+priv fn emit(k: Kinds, c: Caps, t: grafel.syntax.Tree, src: [u8], cap: u32, n: u32, mut out: Vec<grafel.wire.Row>) {
+    if cap == c.c_fn {
+        emit_fn(k, t, src, n, mut out)
+    } else if cap == c.c_test {
+        emit_test(k, t, src, n, mut out)
+    } else if cap == c.c_struct {
+        emit_type(k, t, src, n, b"struct", mut out)
+    } else if cap == c.c_enum {
+        emit_type(k, t, src, n, b"enum", mut out)
+    } else if cap == c.c_alias {
+        emit_alias(k, t, src, n, mut out)
+    } else if cap == c.c_trait {
+        emit_type(k, t, src, n, b"trait", mut out)
+    } else if cap == c.c_service {
+        emit_type(k, t, src, n, b"service", mut out)
+    } else if cap == c.c_impl {
+        let tr = t.child(n, k.f_trait)
+        if tr != grafel.syntax.NONE { out.push(mk(t, n, 'Y', norm(txt(t, src, tr)), nothing(), norm(txt(t, src, t.child(n, k.f_type))))) }
+    } else if cap == c.c_field {
+        emit_field(k, t, src, n, mut out)
+    } else if cap == c.c_variant {
+        emit_variant(k, t, src, n, mut out)
+    } else if cap == c.c_param {
+        emit_param(k, t, src, n, mut out)
+    } else if cap == c.c_let {
+        emit_let(k, t, src, n, mut out)
+    } else if cap == c.c_for {
+        emit_for(k, t, src, n, mut out)
+    } else if cap == c.c_return {
+        emit_return(k, t, src, n, mut out)
+    } else if cap == c.c_call {
+        emit_call(k, t, src, n, mut out)
+    } else if cap == c.c_construct {
+        let ty = first_named(t, n)
+        if ty != grafel.syntax.NONE { out.push(mk(t, n, 'N', norm(txt(t, src, ty)), nothing(), nothing())) }
+    } else if cap == c.c_attr {
+        emit_attr(k, t, src, n, mut out)
+    }
+}
+
+/// The namespace named by a `namespace` item: its identifiers joined with dots.
+priv fn namespace_text(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let o = std.bytes.Bytes.new()
+    for c in t.named(n) {
+        let kd = t.kind(c)
+        if kd == k.k_identifier || kd == k.k_raw_identifier {
+            if o.len() > 0 { o.push_byte(46) }
+            o.push_bytes(txt(t, src, c))
+        }
+    }
+    o.into_vec()
+}
+
+/// Function, method, or service function. A function without a body is a declaration and is not listed.
+priv fn emit_fn(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let body = t.child(n, k.f_body)
+    if body == grafel.syntax.NONE || t.kind(body) != k.k_block { return }
+    let names = name_parts(k, t, src, n)
+    if names.len() == 0 { return }
+    let owner: Vec<u8> = nothing()
+    let name = names[names.len() - 1].clone()
+    if names.len() >= 2 {
+        owner = names[0].clone()
+    } else {
+        owner = container_name(k, t, src, n)
+    }
+    let full: Vec<u8> = if owner.len() > 0 { concat(concat(owner, b"."), name) } else { name }
+    let ret = t.child(n, k.f_return)
+    let typ: Vec<u8> = if ret == grafel.syntax.NONE { nothing() } else { norm(txt(t, src, ret)) }
+    let words = flags_of(k, t, src, n)
+    out.push(mk(t, n, 'M', full, typ, cell(words, t.start(n))))
+}
+
+/// Words of the flags: visibility (`pub` unless `priv`), and `needs:` and `fails:` with their names.
+priv fn flags_of(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<Vec<u8>> {
+    let vis: Vec<u8> = b"pub".to_vec()
+    let rest: Vec<Vec<u8>> = []
+    for c in t.named(n) {
+        let kd = t.kind(c)
+        if kd == k.k_visibility && starts_with(txt(t, src, c), b"priv") { vis = b"priv".to_vec() }
+        if kd == k.k_needs { rest.push(concat(b"needs:", clause_list(txt(t, src, c)))) }
+        if kd == k.k_fails { rest.push(concat(b"fails:", clause_list(txt(t, src, c)))) }
+    }
+    let words: Vec<Vec<u8>> = [vis]
+    for w in move rest { words.push(move w) }
+    words
+}
+
+/// The names of a `name` field: `Owner.name` gives two, a plain name one. Anonymous dots are left out.
+priv fn name_parts(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for c in t.children(n) {
+        if t.field(c) == k.f_name && t.is_named(c) { out.push(txt(t, src, c)) }
+    }
+    out
+}
+
+/// The owner of a function written without one: the type of its `impl`, or the name of its trait or service.
+priv fn container_name(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let p = t.parent(n)
+    if p == grafel.syntax.NONE { return nothing() }
+    if t.kind(p) == k.k_impl {
+        let ty = t.child(p, k.f_type)
+        if ty != grafel.syntax.NONE { return norm(txt(t, src, ty)) }
+        return nothing()
+    }
+    if t.kind(p) == k.k_trait || t.kind(p) == k.k_service || t.kind(p) == k.k_layer {
+        let nm = name_parts(k, t, src, p)
+        if nm.len() > 0 { return nm[0].clone() }
+    }
+    nothing()
+}
+
+/// A test: its name is the text of its string. The flag word is `test`.
+priv fn emit_test(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let words: Vec<Vec<u8>> = [b"test".to_vec()]
+    let name = unquote(txt(t, src, t.child(n, k.f_name)))
+    out.push(mk(t, n, 'M', name, nothing(), cell(words, t.start(n))))
+}
+
+/// A struct, enum, trait or service: a `T` whose kind is `kind`.
+priv fn emit_type(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, kind: [u8], mut out: Vec<grafel.wire.Row>) {
+    let names = name_parts(k, t, src, n)
+    if names.len() == 0 { return }
+    let signatures: Vec<u8> = if kind == b"trait" { signatures_of(k, t, src, n) } else { nothing() }
+    out.push(mk(t, n, 'T', dotted(names), kind.to_vec(), signatures))
+}
+
+/// What the functions of a trait return, for calls on a type parameter: `name`, a tab, the type, a line each.
+priv fn signatures_of(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for c in t.named(n) {
+        if t.kind(c) != k.k_fn { continue }
+        let names = name_parts(k, t, src, c)
+        let ret = t.child(c, k.f_return)
+        if names.len() == 0 || ret == grafel.syntax.NONE { continue }
+        out.push_bytes(names[names.len() - 1])
+        out.push_byte(9)
+        out.push_bytes(norm(txt(t, src, ret)))
+        out.push_byte(10)
+    }
+    out.into_vec()
+}
+
+/// A type alias: its value's text is in `c`.
+priv fn emit_alias(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let names = name_parts(k, t, src, n)
+    if names.len() == 0 { return }
+    let v = t.child(n, k.f_value)
+    let body: Vec<u8> = if v == grafel.syntax.NONE { nothing() } else { norm(txt(t, src, v)) }
+    out.push(mk(t, n, 'T', dotted(names), b"alias".to_vec(), body))
+}
+
+/// A struct field (`F`, value: its default or `?`), or a named field of a variant (`Variant.field`).
+priv fn emit_field(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let par = t.parent(n)
+    let nm = txt(t, src, t.child(n, k.f_name))
+    let typ = norm(txt(t, src, t.child(n, k.f_type)))
+    if t.kind(par) == k.k_struct {
+        let d = t.child(n, k.f_default)
+        let init: Vec<u8> = if d == grafel.syntax.NONE { b"?".to_vec() } else { expr(k, t, src, d, 0) }
+        out.push(mk(t, n, 'F', nm, typ, init))
+    } else if t.kind(par) == k.k_variant {
+        let vname = txt(t, src, t.child(par, k.f_name))
+        out.push(mk(t, n, 'F', concat(concat(vname, b"."), nm), typ, b"?".to_vec()))
+    }
+}
+
+/// A variant of an enum. Its payload types (tuple style) are `F` rows named after the variant, with the type as `b`.
+priv fn emit_variant(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let vname = txt(t, src, t.child(n, k.f_name))
+    for c in t.named(n) {
+        let kd = t.kind(c)
+        if t.field(c) == k.f_name || kd == k.k_field || kd == k.k_attribute || kd == k.k_visibility { continue }
+        out.push(mk(t, c, 'F', vname, norm(txt(t, src, c)), b"?".to_vec()))
+    }
+}
+
+/// An attribute such as `@derive(Copy, Eq)`: `A` on the item it is written on, with its arguments as pairs.
+priv fn emit_attr(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let item = t.parent(n)
+    if item == grafel.syntax.NONE { return }
+    let name: Vec<u8> = nothing()
+    let args = std.bytes.Bytes.new()
+    for c in t.named(n) {
+        let kd = t.kind(c)
+        if kd == k.k_identifier || kd == k.k_raw_identifier {
+            if name.len() == 0 { name = txt(t, src, c) }
+        } else if kd == k.k_attr_arg {
+            grafel.wire.put_str(mut args, b"value")
+            grafel.wire.put_str(mut args, grafel.wire.op('v', [txt(t, src, c)]))
+        }
+    }
+    out.push(grafel.wire.Row { k: 'A', s: t.start(item), e: t.end(item), l: t.line(item), el: t.end_line(item), a: name, b: args.into_vec(), c: nothing() })
+}
+
+/// A parameter: a local of its function, with its type. `self` is not a local.
+priv fn emit_param(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let nm = txt(t, src, t.child(n, k.f_name))
+    if nm.len() == 0 { return }
+    let f = up(k, t, n, k.k_fn)
+    if f == grafel.syntax.NONE || t.kind(t.child(f, k.f_body)) != k.k_block { return }
+    let typ = if nm == b"self" { b"Self".to_vec() } else { norm(txt(t, src, t.child(n, k.f_type))) }
+    out.push(grafel.wire.Row { k: 'V', s: t.start(f), e: t.end(f), l: t.start(f), el: 0, a: nm, b: typ, c: b"?".to_vec() })
+}
+
+/// A `let` of one name: a local, visible from the end of the `let` to the end of its block.
+priv fn emit_let(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let pat = unwrap(k, t, t.child(n, k.f_pattern))
+    if pat == grafel.syntax.NONE { return }
+    let kd = t.kind(pat)
+    if kd != k.k_identifier && kd != k.k_raw_identifier && kd != k.k_path { return }
+    let blk = up(k, t, n, k.k_block)
+    if blk == grafel.syntax.NONE { return }
+    let typ = norm(txt(t, src, t.child(n, k.f_type)))
+    let v = t.child(n, k.f_value)
+    let init: Vec<u8> = if v == grafel.syntax.NONE { b"?".to_vec() } else { expr(k, t, src, v, 0) }
+    out.push(grafel.wire.Row { k: 'V', s: t.end(n), e: t.end(blk), l: t.start(n), el: 0, a: txt(t, src, pat), b: typ, c: init })
+}
+
+/// A `for` over one name: a `W` whose visible range is the body, and whose expression is the element of the iterable.
+priv fn emit_for(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let pat = unwrap(k, t, t.child(n, k.f_pattern))
+    if pat == grafel.syntax.NONE { return }
+    let kd = t.kind(pat)
+    if kd != k.k_identifier && kd != k.k_raw_identifier && kd != k.k_path { return }
+    let body = t.child(n, k.f_body)
+    if body == grafel.syntax.NONE { return }
+    let typ = norm(txt(t, src, t.child(n, k.f_type)))
+    let it = expr(k, t, src, t.child(n, k.f_iterable), 0)
+    out.push(grafel.wire.Row { k: 'W', s: t.start(body), e: t.end(body), l: t.start(n), el: 0, a: txt(t, src, pat), b: typ, c: grafel.wire.op('a', [it]) })
+}
+
+/// `return v`: `R` with the start of the function as `a`.
+priv fn emit_return(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let f = up(k, t, n, k.k_fn)
+    if f == grafel.syntax.NONE { return }
+    let v = first_named(t, n)
+    let e: Vec<u8> = if v == grafel.syntax.NONE { b"?".to_vec() } else { expr(k, t, src, v, 0) }
+    out.push(mk(t, n, 'R', dec(t.start(f).to_u64()), e, nothing()))
+}
+
+/// A call: `C` with the called name, and the call as an expression.
+priv fn emit_call(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let nm = call_name(k, t, n)
+    if nm == grafel.syntax.NONE { return }
+    let e = grafel.wire.op('c', call_parts(k, t, src, n, 0, false))
+    out.push(grafel.wire.Row { k: 'C', s: t.start(nm), e: t.end(n), l: t.line(nm), el: 0, a: squeeze(txt(t, src, nm)), b: e, c: nothing() })
+}
+
+/// The node of the called name: the property of `a.b(...)`, or the identifier of `b(...)`. NONE if unknown.
+priv fn call_name(k: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
+    let f = unwrap(k, t, t.child(n, k.f_function))
+    if f == grafel.syntax.NONE { return grafel.syntax.NONE }
+    if t.kind(f) == k.k_member { return t.child(f, k.f_property) }
+    f
+}
+
+/// Receiver (or empty), name, then the arguments, as the parts of a `c` expression.
+/// With `bare`, closure arguments are written `?`: the expression is used to type those closures' parameters.
+priv fn call_parts(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64, bare: bool) -> Vec<Vec<u8>> {
+    let f = unwrap(k, t, t.child(n, k.f_function))
+    let recv: Vec<u8> = nothing()
+    if f != grafel.syntax.NONE && (t.kind(f) == k.k_member || t.kind(f) == k.k_applied_member) {
+        recv = expr(k, t, src, unwrap(k, t, t.child(f, k.f_object)), d + 1)
+    }
+    let nm = call_name(k, t, n)
+    let parts: Vec<Vec<u8>> = [recv, squeeze(txt(t, src, nm))]
+    for c in t.named(n) {
+        if t.kind(c) != k.k_argument { continue }
+        let v = argument_value(k, t, c)
+        if bare && v != grafel.syntax.NONE && is_closure(k, t, v) { parts.push(b"?".to_vec()) }
+        else { parts.push(expr(k, t, src, v, d + 1)) }
+    }
+    parts
+}
+
+/// The value of an `argument`, past its label if it has one.
+priv fn argument_value(k: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
+    let v = t.child(n, k.f_value)
+    if v != grafel.syntax.NONE { return v }
+    first_named(t, n)
+}
+
+/// A closure: written `{ x => ... }` (a block with parameters) or with typed parameters.
+priv fn is_closure(k: Kinds, t: grafel.syntax.Tree, n0: u32) -> bool {
+    let n = unwrap(k, t, n0)
+    if n == grafel.syntax.NONE { return false }
+    if t.kind(n) == k.k_closure { return true }
+    if t.kind(n) != k.k_block { return false }
+    for c in t.named(n) {
+        if t.kind(c) == k.k_block_params { return true }
+    }
+    false
+}
+
+/// A closure: a byte inside it, where its parameters are visible, and what its body gives.
+priv fn lambda(k: Kinds, t: grafel.syntax.Tree, src: [u8], closure: u32, body: u32, d: u64) -> Vec<u8> {
+    let at: u64 = if closure == grafel.syntax.NONE || t.end(closure) == 0 { 0 } else { (t.end(closure) - 1).to_u64() }
+    grafel.wire.op('L', [dec(at), tail(k, t, src, body, d + 1)])
+}
+
+/// The first `break value` of the loop `n`: what the loop gives.
+priv fn broken(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if d > 24 { return b"?".to_vec() }
+    for c in t.named(n) {
+        let kd = t.kind(c)
+        if kd == k.k_loop || kd == k.k_for || kd == k.k_while || kd == k.k_closure { continue }
+        if kd == k.k_break {
+            let v = first_named(t, c)
+            if v != grafel.syntax.NONE { return read_at(t, v, expr(k, t, src, v, d + 1)) }
+            continue
+        }
+        let got = broken(k, t, src, c, d + 1)
+        if got != b"?" { return got }
+    }
+    b"?".to_vec()
+}
+
+/// The value of a block: its last statement when that is an expression, else `?`.
+priv fn tail(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if n == grafel.syntax.NONE || t.kind(n) != k.k_block { return expr(k, t, src, n, d) }
+    let last = grafel.syntax.NONE
+    for c in t.named(n) {
+        if !t.is_extra(c) { last = c }
+    }
+    if last == grafel.syntax.NONE || t.kind(last) != k.k_statement { return b"?".to_vec() }
+    let x = first_named(t, last)
+    if x == grafel.syntax.NONE || t.kind(x) == k.k_let { return b"?".to_vec() }
+    read_at(t, x, expr(k, t, src, x, d))
+}
+
+/// An expression to be read where node `n` starts: it may name what is bound only there, by a pattern or a
+/// `let` of its block, while the whole is written further out.
+priv fn read_at(t: grafel.syntax.Tree, n: u32, e: Vec<u8>) -> Vec<u8> {
+    if e == b"?" { return e.clone() }
+    grafel.wire.op('n', [dec(t.start(n).to_u64()), e.clone()])
+}
+
+/// The operator of a unary or binary expression: its first child that is not a node of its own.
+priv fn operator(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+    for c in t.children(n) {
+        if !t.is_named(c) && !t.is_extra(c) { return txt(t, src, c) }
+    }
+    nothing()
+}
+
+/// A Go-style expression of Blood: docs/formats.md, section Blood.
+priv fn expr(k: Kinds, t: grafel.syntax.Tree, src: [u8], n0: u32, d: u64) -> Vec<u8> {
+    let n = unwrap(k, t, n0)
+    if n == grafel.syntax.NONE || d > 24 { return b"?".to_vec() }
+    let kd = t.kind(n)
+    if kd == k.k_identifier || kd == k.k_raw_identifier || kd == k.k_path || kd == k.k_implicit { return grafel.wire.op('v', [squeeze(txt(t, src, n))]) }
+    if kd == k.k_self { return b"t".to_vec() }
+    if kd == k.k_string { return grafel.wire.op('S', [unquote(txt(t, src, n))]) }
+    if kd == k.k_member || kd == k.k_applied_member {
+        return grafel.wire.op('f', [expr(k, t, src, t.child(n, k.f_object), d + 1), txt(t, src, t.child(n, k.f_property))])
+    }
+    if kd == k.k_call || kd == k.k_generic_call {
+        let call = grafel.wire.op('c', call_parts(k, t, src, n, d, false))
+        for c in t.named(n) {
+            // `Vec.new<T>()`: the types written between `<` and `>`.
+            if t.kind(c) == k.k_type_args {
+                let written = norm(txt(t, src, c))
+                if written.len() > 2 { return grafel.wire.op('g', [written[1..written.len() - 1].to_vec(), call]) }
+            }
+        }
+        return call
+    }
+    if kd == k.k_call_block {
+        let f = t.child(n, k.f_function)
+        if f == grafel.syntax.NONE { return b"?".to_vec() }
+        let parts = call_parts(k, t, src, f, d, false)
+        parts.push(lambda(k, t, src, t.child(n, k.f_body), t.child(n, k.f_body), d))
+        return grafel.wire.op('c', parts)
+    }
+    if kd == k.k_question { return grafel.wire.op('q', [expr(k, t, src, first_named(t, n), d + 1)]) }
+    if kd == k.k_construct {
+        let ty = first_named(t, n)
+        if ty == grafel.syntax.NONE { return b"?".to_vec() }
+        let head = squeeze(txt(t, src, ty))
+        if t.kind(ty) == k.k_implicit { return grafel.wire.op('v', [head]) }
+        let parts: Vec<Vec<u8>> = [head]
+        for c in t.named(n) {
+            if t.kind(c) != k.k_field_init || parts.len() > 6 { continue }
+            let name = t.child(c, k.f_name)
+            if name == grafel.syntax.NONE { continue }
+            let v = t.child(c, k.f_value)
+            parts.push(txt(t, src, name))
+            parts.push(if v == grafel.syntax.NONE { grafel.wire.op('v', [txt(t, src, name)]) } else { expr(k, t, src, v, d + 1) })
+        }
+        return grafel.wire.op('k', parts)
+    }
+    if kd == k.k_number { return grafel.wire.op('k', [b"u64"]) }
+    if kd == k.k_boolean { return grafel.wire.op('k', [b"bool"]) }
+    if kd == k.k_char { return grafel.wire.op('k', [b"char"]) }
+    if kd == k.k_bytes { return grafel.wire.op('k', [b"Vec<u8>"]) }
+    if kd == k.k_block {
+        if is_closure(k, t, n) { return lambda(k, t, src, n, n, d) }
+        return tail(k, t, src, n, d + 1)
+    }
+    if kd == k.k_closure { return lambda(k, t, src, n, t.child(n, k.f_body), d) }
+    if kd == k.k_list || kd == k.k_tuple || kd == k.k_repeat {
+        let items: Vec<Vec<u8>> = []
+        for c in t.named(n) {
+            if t.is_extra(c) { continue }
+            items.push(expr(k, t, src, c, d + 1))
+            if items.len() >= 6 || kd == k.k_repeat { break }
+        }
+        if kd == k.k_tuple {
+            if items.len() == 1 { return items[0].clone() }
+            return grafel.wire.op('u', items)
+        }
+        return grafel.wire.op('[', items)
+    }
+    if kd == k.k_index {
+        let ix = unwrap(k, t, t.child(n, k.f_index))
+        let range = ix != grafel.syntax.NONE && t.kind(ix) == k.k_binary && starts_with(operator(t, src, ix), b"..")
+        let how: Vec<u8> = if range { b"..".to_vec() } else { nothing() }
+        return grafel.wire.op('b', [expr(k, t, src, t.child(n, k.f_object), d + 1), how])
+    }
+    if kd == k.k_unary {
+        if starts_with(operator(t, src, n), b"!") { return grafel.wire.op('k', [b"bool"]) }
+        return expr(k, t, src, first_named(t, n), d + 1)
+    }
+    if kd == k.k_binary {
+        let op = operator(t, src, n)
+        let named = t.named(n)
+        if named.len() < 2 { return b"?".to_vec() }
+        if op == b"??" { return grafel.wire.op('z', [expr(k, t, src, named[0], d + 1), expr(k, t, src, named[named.len() - 1], d + 1)]) }
+        if op == b"==" || op == b"!=" || op == b"<" || op == b">" || op == b"<=" || op == b">=" || op == b"&&" || op == b"||" || op == b"is" {
+            return grafel.wire.op('k', [b"bool"])
+        }
+        if starts_with(op, b"..") { return b"?".to_vec() }
+        return grafel.wire.op('|', [expr(k, t, src, named[0], d + 1), expr(k, t, src, named[named.len() - 1], d + 1)])
+    }
+    if kd == k.k_if {
+        let a = tail(k, t, src, t.child(n, k.f_then), d + 1)
+        let other = t.child(n, k.f_else)
+        for c in t.named(n) {
+            if t.kind(c) == k.k_if { other = c }
+        }
+        return grafel.wire.op('|', [a, tail(k, t, src, other, d + 1)])
+    }
+    if kd == k.k_match {
+        let arms: Vec<Vec<u8>> = []
+        for c in t.named(n) {
+            if t.kind(c) != k.k_match_arm { continue }
+            let value = t.child(c, k.f_value)
+            if value == grafel.syntax.NONE { continue }
+            let v = read_at(t, value, expr(k, t, src, value, d + 1))
+            if v != b"?" { arms.push(v) }
+            if arms.len() >= 3 { break }
+        }
+        if arms.len() == 0 { return b"?".to_vec() }
+        if arms.len() == 1 { return arms[0].clone() }
+        return grafel.wire.op('|', arms)
+    }
+    if kd == k.k_loop || kd == k.k_for || kd == k.k_while {
+        let v = broken(k, t, src, n, d + 1)
+        if v != b"?" { return v }
+        if kd != k.k_for { return b"?".to_vec() }
+        return tail(k, t, src, t.child(n, k.f_else), d + 1)
+    }
+    if kd == k.k_try { return tail(k, t, src, t.child(n, k.f_body), d + 1) }
+    if kd == k.k_catch { return expr(k, t, src, t.child(n, k.f_value), d + 1) }
+    if kd == k.k_try_result { return grafel.wire.op('y', [expr(k, t, src, first_named(t, n), d + 1)]) }
+    b"?".to_vec()
+}
+
+// ---- what the captures do not cover ----
+
+/// The facts of nodes query.scm does not capture: patterns, closures, layers, constants, type parameters,
+/// declarations without a body, and the manifest.
+priv fn walk(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let kd = t.kind(n)
+    if kd == k.k_let { walk_let(k, t, src, n, mut out) }
+    else if kd == k.k_for { walk_for(k, t, src, n, mut out) }
+    else if kd == k.k_match_arm { walk_arm(k, t, src, n, mut out) }
+    else if kd == k.k_catch_arm { walk_catch(k, t, src, n, mut out) }
+    else if kd == k.k_binary { walk_is(k, t, src, n, mut out) }
+    else if kd == k.k_loop_state { walk_loop(k, t, src, n, mut out) }
+    else if kd == k.k_block { walk_block(k, t, src, n, mut out) }
+    else if kd == k.k_closure { walk_closure(k, t, src, n, mut out) }
+    else if kd == k.k_layer { walk_layer(k, t, src, n, mut out) }
+    else if kd == k.k_const || kd == k.k_let_member { walk_const(k, t, src, n, mut out) }
+    else if kd == k.k_type_param { walk_type_param(k, t, src, n, mut out) }
+    else if kd == k.k_fn { walk_bodiless(k, t, src, n, mut out) }
+    else if kd == k.k_manifest { walk_manifest(k, t, src, n, mut out) }
+}
+
+/// A local bound by a pattern, visible in `from`..`to`. `el` is 1: not a parameter.
+priv fn bound(name: [u8], typ: [u8], value: [u8], from: u32, to: u32, mut out: Vec<grafel.wire.Row>) {
+    out.push(grafel.wire.Row { k: 'V', s: from, e: to, l: from, el: 1, a: name.to_vec(), b: typ.to_vec(), c: value.to_vec() })
+}
+
+/// Binds every name of pattern `n`, which is matched against the expression `value`.
+priv fn bind(k: Kinds, t: grafel.syntax.Tree, src: [u8], n0: u32, value: Vec<u8>, from: u32, to: u32, d: u64, mut out: Vec<grafel.wire.Row>) {
+    let n = unwrap(k, t, n0)
+    if n == grafel.syntax.NONE || d > 6 { return }
+    let kd = t.kind(n)
+    if kd == k.k_identifier || kd == k.k_raw_identifier || kd == k.k_path {
+        let name = squeeze(txt(t, src, n))
+        if name != b"_" && !name.contains(46) { bound(name, nothing(), value.clone(), from, to, mut out) }
+        return
+    }
+    if kd == k.k_tuple {
+        let i: u64 = 0
+        for c in t.named(n) {
+            if t.is_extra(c) { continue }
+            bind(k, t, src, c, grafel.wire.op('i', [value.clone(), dec(i)]), from, to, d + 1, mut out)
+            i += 1
+        }
+        return
+    }
+    if kd == k.k_unary || kd == k.k_binary {
+        bind(k, t, src, first_named(t, n), value, from, to, d + 1, mut out)
+        return
+    }
+    if kd == k.k_call {
+        let head = squeeze(txt(t, src, unwrap(k, t, t.child(n, k.f_function))))
+        let i: u64 = 0
+        for c in t.named(n) {
+            if t.kind(c) != k.k_argument { continue }
+            bind(k, t, src, argument_value(k, t, c), grafel.wire.op('p', [value.clone(), head.clone(), dec(i)]), from, to, d + 1, mut out)
+            i += 1
+        }
+        return
+    }
+    if kd == k.k_construct {
+        let head = squeeze(txt(t, src, first_named(t, n)))
+        for c in t.named(n) {
+            if t.kind(c) != k.k_field_init { continue }
+            let name = t.child(c, k.f_name)
+            if name == grafel.syntax.NONE { continue }
+            let part = grafel.wire.op('p', [value.clone(), head.clone(), txt(t, src, name)])
+            let v = t.child(c, k.f_value)
+            if v == grafel.syntax.NONE { bound(txt(t, src, name), nothing(), part, from, to, mut out) }
+            else { bind(k, t, src, v, part, from, to, d + 1, mut out) }
+        }
+    }
+}
+
+/// A `let` of anything but one name (those are `emit_let`'s).
+priv fn walk_let(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let pat = unwrap(k, t, t.child(n, k.f_pattern))
+    if pat == grafel.syntax.NONE { return }
+    let kd = t.kind(pat)
+    if kd == k.k_identifier || kd == k.k_raw_identifier || kd == k.k_path { return }
+    let blk = up(k, t, n, k.k_block)
+    let v = t.child(n, k.f_value)
+    if blk == grafel.syntax.NONE || v == grafel.syntax.NONE { return }
+    bind(k, t, src, pat, expr(k, t, src, v, 0), t.end(n), t.end(blk), 0, mut out)
+}
+
+priv fn walk_for(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let pat = unwrap(k, t, t.child(n, k.f_pattern))
+    let body = t.child(n, k.f_body)
+    if pat == grafel.syntax.NONE || body == grafel.syntax.NONE || t.kind(pat) != k.k_tuple { return }
+    let value = grafel.wire.op('a', [expr(k, t, src, t.child(n, k.f_iterable), 0)])
+    bind(k, t, src, pat, value, t.start(body), t.end(body), 0, mut out)
+}
+
+priv fn walk_arm(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let m = t.parent(n)
+    let pat = t.child(n, k.f_pattern)
+    if pat == grafel.syntax.NONE || m == grafel.syntax.NONE { return }
+    bind(k, t, src, pat, expr(k, t, src, t.child(m, k.f_value), 0), t.end(pat), t.end(n), 0, mut out)
+}
+
+/// `Error { field } => ...` in a `catch`: the fields are those of the error type the arm names.
+/// `e => ...` binds what the caught expression fails with (`x`).
+priv fn walk_catch(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let pat = unwrap(k, t, t.child(n, k.f_pattern))
+    let around = t.parent(n)
+    if pat == grafel.syntax.NONE || around == grafel.syntax.NONE { return }
+    if t.kind(pat) == k.k_construct {
+        let head = squeeze(txt(t, src, first_named(t, pat)))
+        bind(k, t, src, pat, grafel.wire.op('k', [head]), t.end(pat), t.end(n), 0, mut out)
+        return
+    }
+    let caught = if t.kind(around) == k.k_try { tail(k, t, src, t.child(around, k.f_body), 1) }
+        else { expr(k, t, src, t.child(around, k.f_value), 1) }
+    bind(k, t, src, pat, grafel.wire.op('x', [caught]), t.end(pat), t.end(n), 0, mut out)
+}
+
+/// `value is pattern`: the names are visible from there to the end of the `if`, `while` or arm around it.
+priv fn walk_is(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    if !(operator(t, src, n) == b"is") { return }
+    let named = t.named(n)
+    if named.len() < 2 { return }
+    let top = t.parent(n)
+    while top != grafel.syntax.NONE {
+        let kd = t.kind(top)
+        if kd == k.k_if || kd == k.k_while || kd == k.k_match_arm || kd == k.k_fn || kd == k.k_statement { break }
+        top = t.parent(top)
+    }
+    if top == grafel.syntax.NONE { return }
+    bind(k, t, src, named[named.len() - 1], expr(k, t, src, named[0], 0), t.end(n), t.end(top), 0, mut out)
+}
+
+priv fn walk_loop(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let body = t.child(t.parent(n), k.f_body)
+    let name = t.child(n, k.f_name)
+    if body == grafel.syntax.NONE || name == grafel.syntax.NONE { return }
+    bound(txt(t, src, name), norm(txt(t, src, t.child(n, k.f_type))), expr(k, t, src, t.child(n, k.f_value), 0), t.start(body), t.end(body), mut out)
+}
+
+/// The call a closure is an argument of, as the parts of its `c` expression, and the closure's position.
+/// The grammar reads `xs.filter { x => ... }` as two statements, so a block with parameters that follows a
+/// member on the same line is that member's argument.
+struct Owner { parts: Vec<Vec<u8>>, at: u64, call: u32 }
+
+priv fn owner_of(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> Option<Owner> {
+    let p = t.parent(n)
+    if p == grafel.syntax.NONE { return .None }
+    if t.kind(p) == k.k_argument {
+        let call = t.parent(p)
+        if call == grafel.syntax.NONE || (t.kind(call) != k.k_call && t.kind(call) != k.k_generic_call) { return .None }
+        let at: u64 = 0
+        for c in t.named(call) {
+            if c == p { break }
+            if t.kind(c) == k.k_argument { at += 1 }
+        }
+        return .Some(Owner { parts: call_parts(k, t, src, call, 0, true), at, call: grafel.syntax.NONE })
+    }
+    if t.kind(p) == k.k_call_block {
+        let f = t.child(p, k.f_function)
+        if f == grafel.syntax.NONE { return .None }
+        let parts = call_parts(k, t, src, f, 0, true)
+        let at = parts.len() - 2
+        return .Some(Owner { parts, at, call: grafel.syntax.NONE })
+    }
+    let head = trailing_head(k, t, src, n)
+    if head == grafel.syntax.NONE { return .None }
+    if t.kind(head) == k.k_call || t.kind(head) == k.k_generic_call {
+        let parts = call_parts(k, t, src, head, 0, true)
+        let at = parts.len() - 2
+        return .Some(Owner { parts, at, call: head })
+    }
+    let parts: Vec<Vec<u8>> = []
+    if t.kind(head) == k.k_member {
+        parts.push(expr(k, t, src, t.child(head, k.f_object), 0))
+        parts.push(txt(t, src, t.child(head, k.f_property)))
+    } else {
+        let full = squeeze(txt(t, src, head))
+        let dot = full.len()
+        for i in 0..full.len() {
+            if full[i] == 46 { dot = i }
+        }
+        if dot == full.len() {
+            parts.push(nothing())
+            parts.push(full.clone())
+        } else {
+            parts.push(grafel.wire.op('v', [full[0..dot].to_vec()]))
+            parts.push(full[dot + 1..full.len()].to_vec())
+        }
+    }
+    .Some(Owner { parts, at: 0, call: head })
+}
+
+/// The member or name a trailing block belongs to, or NONE.
+priv fn trailing_head(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+    let st = t.parent(n)
+    if st == grafel.syntax.NONE || t.kind(st) != k.k_statement { return grafel.syntax.NONE }
+    let prev = grafel.syntax.NONE
+    for c in t.named(t.parent(st)) {
+        if c == st { break }
+        if !t.is_extra(c) { prev = c }
+    }
+    if prev == grafel.syntax.NONE || t.end(prev) > t.start(st) { return grafel.syntax.NONE }
+    for b in src[t.end(prev).to_u64()..t.start(st).to_u64()] {
+        if b == 10 { return grafel.syntax.NONE }
+    }
+    let x = prev
+    if t.kind(x) == k.k_statement { x = first_named(t, x) }
+    if x != grafel.syntax.NONE && t.kind(x) == k.k_let { x = t.child(x, k.f_value) }
+    x = unwrap(k, t, x)
+    if x == grafel.syntax.NONE { return grafel.syntax.NONE }
+    let kd = t.kind(x)
+    if kd == k.k_member || kd == k.k_path || kd == k.k_call || kd == k.k_generic_call { x } else { grafel.syntax.NONE }
+}
+
+/// The parameters of a closure: their type is written, or comes from the call it is given to (`h`).
+priv fn closure_params(k: Kinds, t: grafel.syntax.Tree, src: [u8], closure: u32, params: Vec<u32>, mut out: Vec<grafel.wire.Row>) {
+    let owner = owner_of(k, t, src, closure)
+    let i: u64 = 0
+    for name in params {
+        let after = t.after(name)
+        let typ: Vec<u8> = nothing()
+        if after != grafel.syntax.NONE && t.field(after) == k.f_type { typ = norm(txt(t, src, after)) }
+        else {
+            let next = if after == grafel.syntax.NONE { grafel.syntax.NONE } else { t.after(after) }
+            if next != grafel.syntax.NONE && t.field(next) == k.f_type { typ = norm(txt(t, src, next)) }
+        }
+        let value: Vec<u8> = b"?".to_vec()
+        if owner is .Some(o) {
+            value = grafel.wire.op('h', [grafel.wire.op('c', o.parts.clone()), dec(o.at), dec(i)])
+        }
+        bound(txt(t, src, name), typ, value, t.start(closure), t.end(closure), mut out)
+        i += 1
+    }
+}
+
+priv fn walk_block(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let params: Vec<u32> = []
+    for c in t.named(n) {
+        if t.kind(c) != k.k_block_params { continue }
+        for x in t.named(c) {
+            if t.field(x) == k.f_name { params.push(x) }
+        }
+    }
+    if params.len() == 0 { return }
+    // A trailing block makes a member a call: query.scm saw no `call_expr`, so the call is written here.
+    if owner_of(k, t, src, n) is .Some(o) {
+        if o.call != grafel.syntax.NONE && t.kind(o.call) != k.k_call && t.kind(o.call) != k.k_generic_call {
+            let parts = o.parts.clone()
+            let name = parts[1].clone()
+            parts.push(lambda(k, t, src, n, n, 0))
+            out.push(grafel.wire.Row { k: 'C', s: t.start(o.call), e: t.end(n), l: t.line(o.call), el: 0, a: name, b: grafel.wire.op('c', parts), c: nothing() })
+        }
+    }
+    closure_params(k, t, src, n, params, mut out)
+}
+
+priv fn walk_closure(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let params: Vec<u32> = []
+    for c in t.named(n) {
+        if t.kind(c) != k.k_closure_param { continue }
+        let name = t.child(c, k.f_name)
+        if name != grafel.syntax.NONE { params.push(name) }
+    }
+    closure_params(k, t, src, n, params, mut out)
+}
+
+/// A layer is a `T` of kind `layer`, its service a `Y`, and its parameters are locals of the whole layer.
+priv fn walk_layer(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let name = t.child(n, k.f_name)
+    if name == grafel.syntax.NONE { return }
+    emit_type(k, t, src, n, b"layer", mut out)
+    let sv = t.child(n, k.f_service)
+    if sv != grafel.syntax.NONE { out.push(mk(t, n, 'Y', norm(txt(t, src, sv)), nothing(), txt(t, src, name))) }
+    for c in t.named(n) {
+        for p in t.named(c) {
+            let pn = t.child(p, k.f_name)
+            let ty = t.child(p, k.f_type)
+            if pn == grafel.syntax.NONE || ty == grafel.syntax.NONE || t.kind(c) == k.k_fn || t.kind(c) == k.k_let_member { continue }
+            bound(txt(t, src, pn), norm(txt(t, src, ty)), b"?".to_vec(), t.start(n), t.end(n), mut out)
+        }
+    }
+}
+
+/// A `const`, or a `let` member of a service or layer: an `F` of what holds it. A constant of a type keeps the
+/// type in its name (`V.UNIT`), written so or inside an `impl` or `trait`.
+priv fn walk_const(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let names = name_parts(k, t, src, n)
+    if names.len() == 0 { return }
+    let owner: Vec<u8> = if names.len() > 1 { names[0].clone() }
+        else if t.kind(n) == k.k_const { container_name(k, t, src, n) }
+        else { nothing() }
+    let name = names[names.len() - 1].clone()
+    let full: Vec<u8> = if owner.len() > 0 { concat(concat(owner, b"."), name) } else { name }
+    let typ = norm(txt(t, src, t.child(n, k.f_type)))
+    let written: Vec<u8> = if typ == b"Self" && owner.len() > 0 { owner.clone() } else { typ }
+    let v = t.child(n, k.f_value)
+    let init: Vec<u8> = if v == grafel.syntax.NONE { b"?".to_vec() } else { expr(k, t, src, v, 0) }
+    out.push(mk(t, n, 'F', full, written, init))
+}
+
+/// A type parameter: `G` with the range of the function or type it belongs to.
+priv fn walk_type_param(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let list = t.parent(n)
+    if list == grafel.syntax.NONE || t.kind(list) != k.k_type_params { return }
+    let owner = t.parent(list)
+    let name = t.child(n, k.f_name)
+    if owner == grafel.syntax.NONE || name == grafel.syntax.NONE { return }
+    let bnd: Vec<u8> = nothing()
+    for c in t.named(n) {
+        if c != name { bnd = norm(txt(t, src, c)) }
+    }
+    out.push(grafel.wire.Row { k: 'G', s: t.start(owner), e: t.end(owner), l: t.line(n), el: 0, a: txt(t, src, name), b: bnd, c: nothing() })
+}
+
+/// A function without a body in a service: `O`, like `M`. Those of an `extern service` are bound to C, so a call
+/// of one stays a library call, and they are not written.
+priv fn walk_bodiless(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    if t.child(n, k.f_body) != grafel.syntax.NONE { return }
+    let holder = t.parent(n)
+    if holder == grafel.syntax.NONE || t.kind(holder) != k.k_service { return }
+    // `= "symbol"` binds the function to C.
+    for c in t.named(n) {
+        if t.kind(c) == k.k_string { return }
+    }
+    let names = name_parts(k, t, src, n)
+    let owner = container_name(k, t, src, n)
+    if names.len() == 0 || owner.len() == 0 { return }
+    let ret = t.child(n, k.f_return)
+    let typ: Vec<u8> = if ret == grafel.syntax.NONE { nothing() } else { norm(txt(t, src, ret)) }
+    let full = concat(concat(owner, b"."), names[names.len() - 1])
+    out.push(mk(t, n, 'O', full, typ, cell(flags_of(k, t, src, n), t.start(n))))
+    for c in t.named(n) {
+        for p in t.named(c) {
+            let pn = t.child(p, k.f_name)
+            let ty = t.child(p, k.f_type)
+            if pn == grafel.syntax.NONE || ty == grafel.syntax.NONE { continue }
+            out.push(grafel.wire.Row { k: 'V', s: t.start(n), e: t.end(n), l: t.start(n), el: 0, a: txt(t, src, pn), b: norm(txt(t, src, ty)), c: b"?".to_vec() })
+        }
+    }
+}
+
+/// package.blood: `N` rows `Package` (b: its name) and `Dep` (b: the name, c: its path if it has one).
+priv fn walk_manifest(k: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    for m in n..t.count() {
+        if t.kind(m) != k.k_field_init || t.start(m) >= t.end(n) { continue }
+        let name = t.child(m, k.f_name)
+        let v = unwrap(k, t, t.child(m, k.f_value))
+        if name == grafel.syntax.NONE || v == grafel.syntax.NONE || t.kind(v) != k.k_string { continue }
+        let key = txt(t, src, name)
+        let value = unquote(txt(t, src, v))
+        if key == b"name" {
+            let top = t.parent(m) == n
+            out.push(mk(t, m, 'N', if top { b"Package".to_vec() } else { b"Dep".to_vec() }, value, nothing()))
+        } else if key == b"path" {
+            out.push(mk(t, m, 'N', b"Path".to_vec(), value, nothing()))
+        }
+    }
+}
+
+/// The node inside a `primary` wrapper (which the grammar puts around identifiers and literals), or `n` itself.
+priv fn unwrap(k: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
+    let x = n
+    while x != grafel.syntax.NONE && t.kind(x) == k.k_primary {
+        let c = first_named(t, x)
+        if c == grafel.syntax.NONE { break }
+        x = c
+    }
+    x
+}
+
+/// The first named child, comments left out, or NONE.
+priv fn first_named(t: grafel.syntax.Tree, n: u32) -> u32 {
+    if n == grafel.syntax.NONE { return grafel.syntax.NONE }
+    let cs = t.named(n)
+    if cs.len() == 0 { return grafel.syntax.NONE }
+    cs[0]
+}
+
+/// The nearest ancestor of `n` (n not included) of kind `want`, or NONE.
+priv fn up(k: Kinds, t: grafel.syntax.Tree, n: u32, want: u32) -> u32 {
+    let p = t.parent(n)
+    while p != grafel.syntax.NONE {
+        if t.kind(p) == want { return p }
+        p = t.parent(p)
+    }
+    grafel.syntax.NONE
+}
+
+/// The words of a `needs {...}` or `fails {...}` clause, without the keyword, spaces and braces.
+priv fn clause_list(s: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let past_keyword = false
+    for c in s {
+        if !past_keyword {
+            if ws(c) { past_keyword = true }
+            continue
+        }
+        if ws(c) || c == 123 || c == 125 { continue }
+        out.push_byte(c)
+    }
+    out.into_vec()
+}
+
+/// An empty byte string, typed.
+priv fn nothing() -> Vec<u8> {
+    let e: Vec<u8> = []
+    e
+}
+
+/// A node made into a row, with its own positions.
+priv fn mk(t: grafel.syntax.Tree, n: u32, k: u8, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+    grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
+}
+
+/// Flags, a space, then the start of the function (as Python and Java rows do).
+priv fn cell(words: Vec<Vec<u8>>, at: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for w in words {
+        out.push_bytes(w)
+        out.push_byte(32)
+    }
+    out.push_bytes(dec(at.to_u64()))
+    out.into_vec()
+}
+
+/// The text of a node, or empty for NONE.
+priv fn txt(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == grafel.syntax.NONE { return nothing() }
+    t.text(n, src)
+}
+
+/// A name without any white space.
+priv fn squeeze(s: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for c in s {
+        if !ws(c) { out.push_byte(c) }
+    }
+    out.into_vec()
+}
+
+/// Collapses runs of white space to one space, and trims both ends.
+priv fn norm(s: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let pending = false
+    for c in s {
+        if ws(c) {
+            pending = out.len() > 0
+        } else {
+            if pending { out.push_byte(32) }
+            pending = false
+            out.push_byte(c)
+        }
+    }
+    out.into_vec()
+}
+
+priv fn ws(c: u8) -> bool { c == 32 || c == 9 || c == 10 || c == 13 }
+
+/// The parts of a name joined with dots: `Owner.name`.
+priv fn dotted(names: Vec<Vec<u8>>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for n in names {
+        if out.len() > 0 { out.push_byte(46) }
+        out.push_bytes(n)
+    }
+    out.into_vec()
+}
+
+/// A string literal without its quotes, with its escapes read as Blood reads them: `\\`, `\"`, `\n`, `\t`, `\r`, and `$$`.
+priv fn unquote(s: [u8]) -> Vec<u8> {
+    if s.len() < 2 { return s.to_vec() }
+    let inner = s[1..s.len() - 1]
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < inner.len() {
+        let c = inner[i]
+        if c == 92 && i + 1 < inner.len() {
+            let d = inner[i + 1]
+            i += 2
+            if d == 110 { out.push_byte(10) } else if d == 116 { out.push_byte(9) } else if d == 114 { out.push_byte(13) } else { out.push_byte(d) }
+            continue
+        }
+        if c == 36 && i + 1 < inner.len() && inner[i + 1] == 36 {
+            out.push_byte(36)
+            i += 2
+            continue
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_vec()
+}
+
+priv fn starts_with(s: [u8], prefix: [u8]) -> bool {
+    if prefix.len() > s.len() { return false }
+    for i in 0..prefix.len() {
+        if s[i] != prefix[i] { return false }
+    }
+    true
+}
+
+priv fn concat(x: [u8], y: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(x)
+    out.push_bytes(y)
+    out.into_vec()
+}
+
+/// Decimal text of a number.
+priv fn dec(x: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u64(x)
+    out.into_vec()
+}
+
+/// The name of the package at `root`: the `name: "..."` of its `Package` in package.blood. Empty if there is none;
+/// A repository may keep its packages in folders, with no package.blood at its root.
+pub fn package_name(root: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text: Vec<u8> = try { std.sys.Fs.read("$root/package.blood")? } catch {
+        std.sys.IoError { path, kind } => {
+            if !(kind is .NotFound) { fail std.sys.IoError { path: path.clone(), kind } }
+            nothing()
+        }
+    }
+    let i: u64 = 0
+    while i + 5 <= text.len() {
+        if starts_with(text[i..], b"name:") {
+            let j = i + 5
+            while j < text.len() && ws(text[j]) { j += 1 }
+            if j < text.len() && text[j] == 34 {
+                let end = j + 1
+                while end < text.len() && text[end] != 34 { end += 1 }
+                if end < text.len() { return text[j + 1..end].to_vec() }
+            }
+        }
+        i += 1
+    }
+    nothing()
+}

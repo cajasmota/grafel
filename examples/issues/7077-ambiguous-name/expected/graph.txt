@@ -1,0 +1,9 @@
+file a.py  -:0
+file b.py  -:0
+file use.py  -:0
+function A.save  a.py:2
+function B.save  b.py:2
+function go  use.py:1
+go -CALLS-> outside -1  :2
+type A  a.py:1
+type B  b.py:1

@@ -1,0 +1,317 @@
+/// Search by words (BM25) and by meaning (averaged word vectors): the text of an entity and the two index files of
+/// docs/formats.md. The Go version is bench/go-tuned/search.go; both write the same bytes.
+namespace grafel.search
+
+/// What the search files or the pack are not: the text says which.
+pub struct Bad { why: str }
+
+priv const MAX_WORD: u64 = 40
+/// How often one occurrence counts in the name; in the path, signature and comment it counts once.
+priv const NAME_WEIGHT: u32 = 3
+/// The model reads at most this many words of one entity.
+priv const MAX_PIECES: u64 = 512
+/// Entity vectors are brought into -127..127.
+priv const TOP: i64 = 127
+
+// ---- words ----
+
+/// The parts of every name in one text, lower case, one after another in `b`; `ends` says where each stops.
+struct Words { b: std.bytes.Bytes, ends: Vec<u32> }
+
+fn Words.new() -> Words { Words { b: std.bytes.Bytes.new(), ends: [] } }
+
+priv fn is_alnum(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') }
+priv fn is_upper(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+priv fn is_lower_or_digit(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') }
+
+/// Ends the part that started at `from`; one that is longer than a word can be is dropped.
+priv fn end_word(mut w: Words, from: u64) {
+    if w.b.len() - from <= MAX_WORD {
+        w.ends.push(w.b.len().to_u32())
+    } else {
+        w.b.truncate(from)
+    }
+}
+
+/// Splits every name in `s` at capitals (`approvePayment`, `HTTPServer`) and at anything that is no letter or digit.
+fn split_into(s: [u8], mut w: Words) {
+    w.b.clear()
+    w.ends.clear()
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        if !is_alnum(s[i]) {
+            i += 1
+            continue
+        }
+        let from = w.b.len()
+        let j = i
+        while j < n && is_alnum(s[j]) {
+            let c = s[j]
+            if j > i && is_upper(c) && (is_lower_or_digit(s[j - 1]) || (is_upper(s[j - 1]) && j + 1 < n && s[j + 1] >= 'a' && s[j + 1] <= 'z')) {
+                end_word(mut w, from)
+                from = w.b.len()
+            }
+            w.b.push_byte(if is_upper(c) { c + 32 } else { c })
+            j += 1
+        }
+        end_word(mut w, from)
+        i = j
+    }
+}
+
+/// Writes into `out` what is left of `w` after the common English endings: "approves", "approved" and "approve" are one word.
+priv fn stem_into(w: [u8], mut out: std.bytes.Bytes) {
+    out.clear()
+    let n = w.len()
+    let y = false
+    if n > 4 && w[n - 3] == 'i' && w[n - 2] == 'e' && w[n - 1] == 's' {
+        n -= 3
+        y = true
+    } else if n > 3 && w[n - 1] == 's' && w[n - 2] != 's' {
+        n -= 1
+    }
+    out.push_bytes(w[0..n])
+    if y { out.push_byte('y') }
+    let len = out.len()
+    if len > 5 && ends(out.view_of(), b"ing") {
+        out.truncate(len - 3)
+    } else if len > 4 && ends(out.view_of(), b"ed") {
+        out.truncate(len - 2)
+    }
+    let cut = out.len()
+    if cut > 3 && out.view_of()[cut - 1] == 'e' { out.truncate(cut - 1) }
+}
+
+priv fn ends(w: [u8], tail: [u8]) -> bool {
+    if w.len() < tail.len() { return false }
+    let from = w.len() - tail.len()
+    for i in 0..tail.len() { if w[from + i] != tail[i] { return false } }
+    true
+}
+
+// ---- a table of distinct words, numbered in the order they came ----
+
+struct Terms { text: std.bytes.Bytes, starts: Vec<u32>, slots: Vec<u32> }
+
+fn Terms.new() -> Terms {
+    let starts: Vec<u32> = [0]
+    Terms { text: std.bytes.Bytes.new(), starts, slots: std.Vec.filled<u32>(1024, 0) }
+}
+
+fn Terms.len(t: Terms) -> u64 { t.starts.len() - 1 }
+
+fn Terms.word(t: Terms, id: u64) -> [u8] { t.text.view_of()[t.starts[id].to_u64()..t.starts[id + 1].to_u64()] }
+
+@overflow(wrap)
+priv fn fnv(w: [u8]) -> u64 {
+    let h: u64 = 1469598103934665603
+    for i in 0..w.len() { h = (h ^ w[i].to_u64()) * 1099511628211 }
+    h
+}
+
+priv fn same(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+/// The slot that holds `w`, or the free one where it belongs.
+priv fn Terms.slot(t: Terms, w: [u8]) -> u64 {
+    let mask = t.slots.len() - 1
+    let i = fnv(w) & mask
+    while t.slots[i] != 0 && !same(Terms.word(t, (t.slots[i] - 1).to_u64()), w) { i = (i + 1) & mask }
+    i
+}
+
+/// The number of `w`, and whether it is new.
+fn Terms.add(mut t: Terms, w: [u8]) -> (u32, bool) {
+    let i = Terms.slot(t, w)
+    if t.slots[i] != 0 { return (t.slots[i] - 1, false) }
+    let id = Terms.len(t).to_u32()
+    t.text.push_bytes(w)
+    t.starts.push(t.text.len().to_u32())
+    t.slots[i] = id + 1
+    if 2 * Terms.len(t) > t.slots.len() {
+        t.slots = std.Vec.filled<u32>(2 * t.slots.len(), 0)
+        for k in 0..Terms.len(t) {
+            let at = Terms.slot(t, Terms.word(t, k))
+            t.slots[at] = k.to_u32() + 1
+        }
+    }
+    (id, true)
+}
+
+fn Terms.has(t: Terms, w: [u8]) -> bool { t.slots[Terms.slot(t, w)] != 0 }
+
+fn stop_words() -> Terms {
+    let t = Terms.new()
+    let list = "a an the and or for are was were is be am not but with from this that these those its into onto than then them they when where what which who how why can could does did do has have had will would should may might must it in on of to at by as if so no one two any all some each such only also very out off per via our your their his her you she he we me my i been being there here about over under between after before while get"
+    for w in list.split(" ") { let _ = Terms.add(mut t, std.bytes.of_str(w)) }
+    t
+}
+
+/// The word as the word index holds it, in `out`; false when it is left out.
+fn index_word(w: [u8], stop: Terms, mut out: std.bytes.Bytes) -> bool {
+    if w.len() < 2 || Terms.has(stop, w) { return false }
+    stem_into(w, mut out)
+    true
+}
+
+// ---- the text of an entity ----
+
+/// A source file and the start of each of its lines, plus the end + 1.
+struct Source { data: Vec<u8>, lines: Vec<u32> }
+
+fn source_of(move data: Vec<u8>) -> Source {
+    let lines: Vec<u32> = [0]
+    let b: [u8] = data.view_of()
+    for i in 0..b.len() {
+        if b[i] == '\n' { lines.push((i + 1).to_u32()) }
+    }
+    lines.push((b.len() + 1).to_u32())
+    Source { data, lines }
+}
+
+priv fn line_count(f: Source) -> u64 { f.lines.len() - 1 }
+priv fn line_of(f: Source, i: u64) -> [u8] { f.data.view_of()[f.lines[i].to_u64()..(f.lines[i + 1] - 1).to_u64()] }
+
+priv fn is_blank(c: u8) -> bool { c == ' ' || c == '\t' || c == '\r' }
+
+priv fn trim_right(s: [u8]) -> [u8] {
+    let e = s.len()
+    while e > 0 && is_blank(s[e - 1]) { e -= 1 }
+    s[0..e]
+}
+
+priv fn trim(s: [u8]) -> [u8] {
+    let t = trim_right(s)
+    let a: u64 = 0
+    while a < t.len() && is_blank(t[a]) { a += 1 }
+    t[a..t.len()]
+}
+
+priv fn find_byte(s: [u8], c: u8) -> u64 {
+    for i in 0..s.len() { if s[i] == c { return i } }
+    s.len()
+}
+
+/// Where `a b` first stands in `s`, else its length.
+priv fn find_pair(s: [u8], a: u8, b: u8) -> u64 {
+    let n = s.len()
+    if n < 2 { return n }
+    for i in 0..n - 1 { if s[i] == a && s[i + 1] == b { return i } }
+    n
+}
+
+/// Where the three bytes `q` first stand in `s`, else its length.
+priv fn find_three(s: [u8], q: [u8]) -> u64 {
+    let n = s.len()
+    if n < 3 { return n }
+    for i in 0..n - 2 { if s[i] == q[0] && s[i + 1] == q[1] && s[i + 2] == q[2] { return i } }
+    n
+}
+
+/// Appends a part of the text, on a line of its own.
+priv fn put_part(mut out: std.bytes.Bytes, part: [u8]) {
+    out.push_bytes(part)
+    out.push_byte('\n')
+}
+
+/// The lines that declare the entity at line `line` (from 1): at most 5, up to the body.
+fn signature(f: Source, line: u64, py: bool, mut out: std.bytes.Bytes) {
+    let i = line - 1
+    while i < line_count(f) {
+        let t = trim(line_of(f, i))
+        if t.len() > 0 && t[0] != '@' { break }
+        i += 1
+    }
+    let k: u64 = 0
+    while k < 5 && i < line_count(f) {
+        let t = line_of(f, i)
+        if py {
+            t = t[0..find_byte(t, '#')]
+            put_part(mut out, t)
+            let tt = trim_right(t)
+            if tt.len() > 0 && tt[tt.len() - 1] == ':' { return }
+        } else {
+            t = t[0..find_pair(t, '/', '/')]
+            let brace = find_byte(t, '{')
+            if brace < t.len() {
+                put_part(mut out, t[0..brace])
+                return
+            }
+            put_part(mut out, t)
+            if find_byte(t, ';') < t.len() { return }
+        }
+        k += 1
+        i += 1
+    }
+}
+
+/// The lines of the comment above the entity, and of its docstring.
+fn comment(f: Source, line: u64, py: bool, mut out: std.bytes.Bytes) {
+    let above = line - 1
+    if above > line_count(f) { return }
+    while above > 0 {
+        let i = above - 1
+        let t = trim(line_of(f, i))
+        if t.len() > 0 && t[0] == '@' {
+            above -= 1
+            continue
+        }
+        if py {
+            if t.len() == 0 || t[0] != '#' { break }
+        } else if t.len() >= 2 && t[t.len() - 2] == '*' && t[t.len() - 1] == '/' {
+            while above > 0 && find_pair(line_of(f, above - 1), '/', '*') == line_of(f, above - 1).len() {
+                put_part(mut out, line_of(f, above - 1))
+                above -= 1
+            }
+            if above > 0 {
+                put_part(mut out, line_of(f, above - 1))
+                above -= 1
+            }
+            continue
+        } else if !(t.len() >= 2 && t[0] == '/' && t[1] == '/') {
+            break
+        }
+        put_part(mut out, line_of(f, i))
+        above -= 1
+    }
+    if py { docstring(f, line, mut out) }
+}
+
+priv fn docstring(f: Source, line: u64, mut out: std.bytes.Bytes) {
+    let n = line_count(f)
+    let j = line - 1
+    while j < n {
+        let t = trim(line_of(f, j))
+        if t.len() == 0 || t[0] != '@' { break }
+        j += 1
+    }
+    let k = j
+    while k < j + 12 && k < n {
+        let raw = line_of(f, k)
+        let t = trim_right(raw[0..find_byte(raw, '#')])
+        if t.len() == 0 || t[t.len() - 1] != ':' {
+            k += 1
+            continue
+        }
+        let m = k + 1
+        while m < n && trim(line_of(f, m)).len() == 0 { m += 1 }
+        if m >= n { return }
+        let d = trim(line_of(f, m))
+        if d.len() > 0 && (d[0] == 'r' || d[0] == 'R' || d[0] == 'u' || d[0] == 'U' || d[0] == 'b' || d[0] == 'B') { d = d[1..d.len()] }
+        if d.len() < 3 || !((d[0] == '"' && d[1] == '"' && d[2] == '"') || (d[0] == '\'' && d[1] == '\'' && d[2] == '\'')) { return }
+        let q = d[0..3]
+        put_part(mut out, line_of(f, m))
+        let rest = d[3..d.len()]
+        if find_three(rest, q) < rest.len() { return }
+        for x in m + 1..n {
+            let l = line_of(f, x)
+            put_part(mut out, l)
+            if find_three(l, q) < l.len() { break }
+        }
+        return
+    }
+}

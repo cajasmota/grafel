@@ -1,0 +1,330 @@
+/// The parser, seen from Blood: one file in, one flat tree out. The only module that calls C.
+/// WORKED EXAMPLE for service use. Do not change without the coordinator.
+namespace grafel.syntax
+
+/// `shareable` lets parallel workers call it. That is sound because the C side keeps all its state in
+/// the handle, and a `Parser` is owned by one worker at a time.
+shareable extern service TsFlat {
+    fn open(base: [u8], symbol: [u8], query: [u8], mut err: [u32], mut msg: [u8]) -> u64 = "tsf_open"
+    fn abi_readable(v: u32) -> u32 = "tsf_abi_readable"
+    fn parse(h: u64, src: [u8], limit_ms: u32, mut counts: [u32]) -> u32 = "tsf_parse"
+    fn take(h: u64, mut nodes: [u32], mut caps: [u32]) = "tsf_take"
+    fn kind_count(h: u64) -> u32 = "tsf_kind_count"
+    fn field_count(h: u64) -> u32 = "tsf_field_count"
+    fn capture_count(h: u64) -> u32 = "tsf_capture_count"
+    fn kind_name(h: u64, i: u32, mut out: [u8]) -> u32 = "tsf_kind_name"
+    fn field_name(h: u64, i: u32, mut out: [u8]) -> u32 = "tsf_field_name"
+    fn capture_name(h: u64, i: u32, mut out: [u8]) -> u32 = "tsf_capture_name"
+    fn close(h: u64) = "tsf_close"
+    /// 1 when `src` holds one of the texts of `list`, each ending in a zero byte.
+    fn names(src: [u8], list: [u8]) -> u32 = "tsf_names"
+    /// CPU nanoseconds and peak resident bytes of this process, for `grafel index --times`.
+    fn usage(mut out: [u64]) = "tsf_usage"
+}
+
+@derive(Copy, Eq)
+pub enum Lang { Java, TypeScript, Python, Blood, Go }
+
+/// "No node".
+pub const NONE: u32 = 4294967295
+
+pub struct BadQuery { code: u32, at: u32 }
+/// No pack is there, or none that this program can use. `folder` is where it was looked for.
+pub struct NotInstalled { lang: str, folder: str }
+/// The pack is there, but its library or its grammar.json cannot be loaded.
+pub struct CannotLoad { lang: str, folder: str, why: str }
+/// The library has no function named `symbol`.
+pub struct NoSymbol { lang: str, folder: str, symbol: str }
+/// The runtime cannot read a grammar of this ABI version.
+pub struct BadGrammar { lang: str, folder: str, version: u32 }
+
+/// The names our extractors need. A pack with another number is for another program.
+pub const EXTRACTOR: u32 = 1
+
+/// Raise a language's number whenever its extractor writes other facts for the same source. It is part of the key
+/// for reusing facts, so only that language's files are read again. Grammar packs do not depend on it.
+pub fn facts_version(l: Lang) -> u32 { match l { .Java => 2, .TypeScript => 4, .Python => 2, .Blood => 2, .Go => 3 } }
+
+/// The parse ran over its time limit. The parser stays usable.
+@derive(Copy)
+pub struct TooSlow { limit_ms: u32 }
+/// The parser gave no tree for a reason other than time. `code` is from `tsf_parse`.
+@derive(Copy)
+pub struct ParseFailed { code: u32 }
+
+/// The time limit of `Parser.parse`, covering the parse and the query.
+pub const DEFAULT_LIMIT_MS: u32 = 5000
+
+/// A parser plus a compiled query. One per worker thread; release it with `Parser.close`.
+pub linear struct Parser {
+    priv handle: u64
+    kinds: Vec<str>
+    fields: Vec<str>
+    captures: Vec<str>
+    /// The first number of each kind and field name: an extractor asks for some fifty names for every file.
+    priv kind_at: Map<str, u32>
+    priv field_at: Map<str, u32>
+    /// True for javascript, whose grammar has no types: a name it lacks is NONE (no node has it) instead of an error.
+    /// The TypeScript and TSX grammars must have every name; `kind_id` checks that when the extractor starts.
+    priv optional_names: bool
+}
+
+/// One parsed file. Node 0 is the root; children come after their parent (preorder).
+pub struct Tree {
+    priv nodes: Vec<u32>
+    priv caps: Vec<u32>
+    has_error: bool
+}
+
+/// One captured node. Captures of the same match share `m`.
+@derive(Copy)
+pub struct Capture { m: u32, name: u32, node: u32 }
+
+pub fn lang_name(l: Lang) -> str { match l { .Java => "java", .TypeScript => "typescript", .Python => "python", .Blood => "blood", .Go => "go" } }
+
+/// The grammar of a file of the TypeScript language, by its ending: `typescript` for .ts, `tsx` for .tsx and
+/// `javascript` for .js, .mjs, .cjs and .jsx. Its folder under the packs' root is that name. "" for any other file.
+pub fn grammar_of(path: str) -> str {
+    if path.ends_with(".tsx") { return "tsx" }
+    if path.ends_with(".ts") { return "typescript" }
+    for ending in [".js", ".mjs", ".cjs", ".jsx"] {
+        if path.ends_with(ending) { return "javascript" }
+    }
+    ""
+}
+
+/// The number of a grammar in `GRAMMARS`, or NONE for a file that has none.
+pub fn grammar_index(path: str) -> u32 {
+    match grammar_of(path) {
+        "typescript" => 0,
+        "tsx" => 1,
+        "javascript" => 2,
+        _ => NONE,
+    }
+}
+
+/// The grammars the TypeScript language reads, in the order of `grammar_index`.
+pub const GRAMMARS: [str; 3] = ["typescript", "tsx", "javascript"]
+
+/// grammar.json of a pack.
+@derive(std.Json)
+priv struct Manifest { language: str, source: str, version: str, abi: u32, extractor: u32 }
+
+/// A file of a pack. A missing one means the pack is not installed; other errors pass on.
+priv fn pack_file(lang: str, folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { NotInstalled, std.sys.IoError } {
+    try { std.sys.Fs.read("$folder/$name")? } catch {
+        std.sys.IoError { path, kind } => {
+            if kind is .NotFound { fail NotInstalled { lang: lang.clone(), folder: folder.clone() } }
+            fail std.sys.IoError { path, kind }
+        }
+    }
+}
+
+priv fn manifest(lang: str, folder: str) -> Manifest needs { std.sys.Fs } fails { NotInstalled, CannotLoad, std.sys.IoError } {
+    let bytes = pack_file(lang, folder, "grammar.json")?
+    try { std.json.decode_bytes<Manifest>(bytes)? } catch {
+        std.json.Bad { at, .. } => fail CannotLoad { lang: lang.clone(), folder: folder.clone(), why: "grammar.json is wrong at byte $at" },
+    }
+}
+
+/// Packs live in `<root>/<language>/<version>`, so the folder names the language even when empty.
+priv fn lang_of_folder(folder: str) -> str {
+    let parts = folder.split("/")
+    if parts.len() < 2 { return "unknown" }
+    "${parts[parts.len() - 2]}"
+}
+
+/// Numbers of a version such as "v0.23.5".
+priv fn numbers(version: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for part in version.replace("v", "").split(".") { out.push(try { std.num.parse_u64("$part")? } catch { Malformed { .. } => 0, std.Overflow { .. } => 0 }) }
+    out
+}
+priv fn newer(a: Vec<u64>, b: Vec<u64>) -> bool {
+    for i in 0..a.len() {
+        if i >= b.len() { return true }
+        if a[i] != b[i] { return a[i] > b[i] }
+    }
+    false
+}
+
+/// The folder of the newest pack of a language under `root` that has this program's extractor
+/// number and a grammar version the runtime reads.
+pub fn find_pack(root: str, l: Lang) -> str needs { TsFlat, std.sys.Fs } fails { NotInstalled, CannotLoad, std.sys.IoError } {
+    find_grammar_pack(root, lang_name(l))?
+}
+
+/// The same for one grammar, named as its folder (`typescript`, `tsx`, `javascript`, ...).
+pub fn find_grammar_pack(root: str, lang: str) -> str needs { TsFlat, std.sys.Fs } fails { NotInstalled, CannotLoad, std.sys.IoError } {
+    let dir = "$root/$lang"
+    let entries = try { std.sys.Fs.list(dir)? } catch {
+        std.sys.IoError { path, kind } => {
+            if kind is .NotFound { fail NotInstalled { lang: lang.clone(), folder: dir.clone() } }
+            fail std.sys.IoError { path, kind }
+        }
+    }
+    let best = ""
+    let best_version: Vec<u64> = []
+    for e in entries {
+        // Names starting with a dot are not versions.
+        if e.name.starts_with(".") { continue }
+        let folder = "$dir/${e.name}"
+        let found: Option<Manifest> = try { .Some(manifest(lang, folder)?) } catch {
+            // A folder without grammar.json is not a pack.
+            NotInstalled { .. } => .None,
+            _ => ?,
+        }
+        let .Some(m) = found else { continue }
+        if m.extractor != EXTRACTOR || TsFlat.abi_readable(m.abi) == 0 { continue }
+        let v = numbers(m.version)
+        if best == "" || newer(v, best_version) {
+            best = folder.clone()
+            best_version = move v
+        }
+    }
+    if best == "" { fail NotInstalled { lang: lang.clone(), folder: dir.clone() } }
+    best
+}
+
+/// Opens the pack in `folder`: its library, and the query that names the grammar's nodes.
+pub fn Parser.open(folder: str) -> Parser needs { TsFlat, std.sys.Fs }
+    fails { NotInstalled, CannotLoad, NoSymbol, BadGrammar, BadQuery, std.sys.IoError } {
+    let m = manifest(lang_of_folder(folder), folder)?
+    let query = pack_file(m.language, folder, "query.scm")?
+    open_with(folder, m.language, query)?
+}
+
+/// The library in `folder` with any query.
+priv fn open_with(folder: str, language: str, query: [u8]) -> Parser needs { TsFlat } fails { CannotLoad, NoSymbol, BadGrammar, BadQuery } {
+    let base = "$folder/grammar"
+    let symbol = "tree_sitter_$language"
+    let err: [u32; 3] = [0, 0, 0]
+    let msg: [u8; 512] = [0; 512]
+    let handle = TsFlat.open(std.bytes.of_str(base), std.bytes.of_str(symbol), query, mut err, mut msg)
+    if handle == 0 {
+        let lang = language.clone()
+        match err[0] {
+            2 => fail NoSymbol { lang, folder: folder.clone(), symbol: symbol.clone() },
+            3 => fail BadGrammar { lang, folder: folder.clone(), version: err[1] },
+            4 => fail BadQuery { code: err[1], at: err[2] },
+            _ => fail CannotLoad { lang, folder: folder.clone(), why: text(msg, err[1]) },
+        }
+    }
+    let buf: [u8; 128] = [0; 128]
+    let kinds: Vec<str> = []
+    for i in 0..TsFlat.kind_count(handle) { let n = TsFlat.kind_name(handle, i, mut buf); kinds.push(text(buf, n)) }
+    let fields: Vec<str> = []
+    for i in 0..TsFlat.field_count(handle) + 1 { let n = TsFlat.field_name(handle, i, mut buf); fields.push(text(buf, n)) }
+    let captures: Vec<str> = []
+    for i in 0..TsFlat.capture_count(handle) { let n = TsFlat.capture_name(handle, i, mut buf); captures.push(text(buf, n)) }
+    let kind_at = first_of(kinds)
+    let field_at = first_of(fields)
+    Parser { handle, kinds, fields, captures, kind_at, field_at, optional_names: language == "javascript" }
+}
+
+/// The number of each name's first place in `xs`.
+priv fn first_of(xs: Vec<str>) -> Map<str, u32> {
+    let out: Map<str, u32> = []
+    for i in 0..xs.len() { if !out.contains(xs[i]) { out.insert(xs[i].clone(), i.to_u32()) } }
+    out
+}
+
+priv fn text(b: [u8], n: u32) -> str { std.text.from_utf8_slice(b[0..n.to_u64()]) ?? "" }
+
+pub fn Parser.parse(p: Parser, src: [u8]) -> Tree needs { TsFlat } fails { TooSlow, ParseFailed } {
+    p.parse_within(src, DEFAULT_LIMIT_MS)?
+}
+
+/// `parse` with another time limit, in milliseconds. The clock is read only every 100 parser
+/// steps, so a very small file finishes under any limit.
+pub fn Parser.parse_within(p: Parser, src: [u8], limit_ms: u32) -> Tree needs { TsFlat } fails { TooSlow, ParseFailed } {
+    let c: [u32; 3] = [0, 0, 0]
+    let status = TsFlat.parse(p.handle, src, limit_ms, mut c)
+    if status == 2 { fail TooSlow { limit_ms } }
+    if status != 0 { fail ParseFailed { code: status } }
+    let nodes: Vec<u32> = std.Vec.filled<u32>(c[0].to_u64() * 8, 0)
+    let caps: Vec<u32> = std.Vec.filled<u32>(c[1].to_u64() * 3, 0)
+    TsFlat.take(p.handle, mut nodes, mut caps)
+    Tree { nodes, caps, has_error: c[2] != 0 }
+}
+
+pub fn Parser.close(move p: Parser) needs { TsFlat } {
+    let Parser { handle, .. } = move p
+    TsFlat.close(handle)
+}
+
+/// A name our code uses that this version of the grammar does not have.
+pub struct NoSuchName { name: str }
+
+/// The number of a node kind or field. Look every name up once, when the extractor starts, and keep
+/// the numbers. A name the grammar lacks is an error at startup, never a silent "no match".
+pub fn Parser.kind_id(p: Parser, name: str) -> u32 fails { NoSuchName } { must(p.kind_at.get_cloned(name) ?? NONE, name)? }
+pub fn Parser.field_id(p: Parser, name: str) -> u32 fails { NoSuchName } { must(p.field_at.get_cloned(name) ?? NONE, name)? }
+/// `kind_id`, except that a grammar with `optional_names` answers NONE for a name it lacks: no node has that kind.
+pub fn Parser.kind_or_none(p: Parser, name: str) -> u32 fails { NoSuchName } {
+    if p.optional_names { return p.kind_at.get_cloned(name) ?? NONE }
+    p.kind_id(name)?
+}
+/// The number of a node kind, or NONE when this grammar has no such kind. For kinds that only some grammars have
+/// (JSX is in tsx and javascript, not in typescript): no error, and no node has NONE.
+pub fn Parser.kind_if_any(p: Parser, name: str) -> u32 { p.kind_at.get_cloned(name) ?? NONE }
+/// `field_id`, with the same rule as `kind_or_none`.
+pub fn Parser.field_or_none(p: Parser, name: str) -> u32 fails { NoSuchName } {
+    if p.optional_names { return p.field_at.get_cloned(name) ?? NONE }
+    p.field_id(name)?
+}
+/// The number of a capture of the query. A query without that name gives the number of captures: a slot that no
+/// match fills, so reading it gives NONE. Only `lenient` parsers may lack a name; the caller must check that.
+pub fn Parser.capture_slot(p: Parser, name: str) -> u32 {
+    for i in 0..p.captures.len() { if p.captures[i] == name { return i.to_u32() } }
+    p.captures.len().to_u32()
+}
+/// Whether a missing name is allowed (javascript): see `optional_names`.
+pub fn Parser.lenient(p: Parser) -> bool { p.optional_names }
+priv fn must(i: u32, name: str) -> u32 fails { NoSuchName } { if i == NONE { fail NoSuchName { name: name.clone() } } else { i } }
+@inline priv fn at(t: Tree, n: u32, k: u64) -> u32 { t.nodes[n.to_u64() * 8 + k] }
+pub fn Tree.count(t: Tree) -> u32 { (t.nodes.len() / 8).to_u32() }
+/// NONE for NONE, so a kind can be asked of a parent or child that may not exist. Symbols that share a
+/// name share a number, the one `Parser.kind_id` gives.
+pub fn Tree.kind(t: Tree, n: u32) -> u32 { if n == NONE { NONE } else { at(t, n, 0) % 65536 } }
+pub fn Tree.field(t: Tree, n: u32) -> u32 { at(t, n, 0) / 65536 }
+pub fn Tree.start(t: Tree, n: u32) -> u32 { at(t, n, 1) }
+pub fn Tree.end(t: Tree, n: u32) -> u32 { at(t, n, 2) }
+/// Line numbers count from 1.
+pub fn Tree.line(t: Tree, n: u32) -> u32 { at(t, n, 3) + 1 }
+pub fn Tree.end_line(t: Tree, n: u32) -> u32 { at(t, n, 4) + 1 }
+pub fn Tree.parent(t: Tree, n: u32) -> u32 { at(t, n, 5) }
+/// The first node that is not inside `n`.
+pub fn Tree.after(t: Tree, n: u32) -> u32 { at(t, n, 6) }
+pub fn Tree.is_named(t: Tree, n: u32) -> bool { at(t, n, 7) % 2 == 1 }
+/// Comments and similar, which can appear anywhere.
+pub fn Tree.is_extra(t: Tree, n: u32) -> bool { at(t, n, 7) / 2 % 2 == 1 }
+
+/// All children, including punctuation and keywords.
+pub fn Tree.children(t: Tree, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let end = t.after(n)
+    let c = n + 1
+    while c < end { out.push(c); c = t.after(c) }
+    out
+}
+/// Named children without comments.
+pub fn Tree.named(t: Tree, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in t.children(n) { if t.is_named(c) && !t.is_extra(c) { out.push(c) } }
+    out
+}
+/// The first child stored under a field, or NONE.
+pub fn Tree.child(t: Tree, n: u32, field: u32) -> u32 {
+    let end = t.after(n)
+    let c = n + 1
+    while c < end { if t.field(c) == field { return c }; c = t.after(c) }
+    NONE
+}
+/// The bytes of a node, copied.
+pub fn Tree.text(t: Tree, n: u32, src: [u8]) -> Vec<u8> { src[t.start(n).to_u64()..t.end(n).to_u64()].to_vec() }
+pub fn Tree.captures(t: Tree) -> Vec<Capture> {
+    let out: Vec<Capture> = []
+    for i in 0..t.caps.len() / 3 { out.push(Capture { m: t.caps[i * 3], name: t.caps[i * 3 + 1], node: t.caps[i * 3 + 2] }) }
+    out
+}

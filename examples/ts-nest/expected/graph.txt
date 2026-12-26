@@ -1,0 +1,121 @@
+/users -ROUTES_TO-> UsersController.create  :11
+/users -ROUTES_TO-> UsersController.list  :14
+/users/:id -ROUTES_TO-> UsersController.one  :10
+Money.add -CREATES-> Money  :1
+User -EXTENDS-> Named  :4
+User -MAPS_TO-> table:users  :4
+UsersController.create -CALLS-> Public  :11
+UsersController.create -CALLS-> UsersService.names  :13
+UsersController.create -CALLS-> outside -5  :12
+UsersController.create -IMPLEMENTS-> http:POST:/users  :11
+UsersController.list -CALLS-> UsersService.names  :14
+UsersController.list -CALLS-> outside -3  :14
+UsersController.list -IMPLEMENTS-> http:GET:/users  :14
+UsersController.one -CALLS-> Named.fullName  :10
+UsersController.one -CALLS-> RequirePage  :9
+UsersController.one -CALLS-> UsersService.find  :10
+UsersController.one -CALLS-> outside -3  :8
+UsersController.one -CALLS-> outside -4  :10
+UsersController.one -IMPLEMENTS-> http:GET:/users/:id  :10
+UsersService.constructor -CALLS-> outside -7  :12
+UsersService.find -CALLS-> outside -8  :13
+UsersService.names -CALLS-> Builder.facet  :22
+UsersService.names -CALLS-> Builder.facets  :22
+UsersService.names -CALLS-> Builder.limit  :22
+UsersService.names -CALLS-> Builder.where  :22
+UsersService.names -CALLS-> Money.format  :21
+UsersService.names -CALLS-> Named.fullName  :16
+UsersService.names -CALLS-> User.isActive  :16
+UsersService.names -CALLS-> User.rename  :17
+UsersService.names -CALLS-> UsersService.find  :18
+UsersService.names -CALLS-> UsersService.price  :20
+UsersService.names -CALLS-> Wallet.show  :21
+UsersService.names -CALLS-> Where.eq  :22
+UsersService.names -CALLS-> outside -10  :16
+UsersService.names -CALLS-> outside -11  :16
+UsersService.names -CALLS-> outside -12  :18
+UsersService.names -CALLS-> outside -13  :24
+UsersService.names -CALLS-> outside -14  :25
+UsersService.names -CALLS-> outside -9  :15
+UsersService.names -CALLS-> query  :22
+UsersService.names -CALLS-> rates.eur  :21
+UsersService.names -CALLS-> rates.usd  :21
+UsersService.names -CALLS-> run  :22
+UsersService.names -CREATES-> Money  :24
+UsersService.price -CREATES-> Money  :28
+Wallet.show -CALLS-> Money.add  :3
+Wallet.show -CALLS-> Money.format  :3
+Wallet.show -CREATES-> Money  :3
+endpoint http:GET:/users  src/users/users.controller.ts:14  [nest-endpoint]
+endpoint http:GET:/users/:id  src/users/users.controller.ts:10  [nest-endpoint]
+endpoint http:POST:/users  src/users/users.controller.ts:11  [nest-endpoint]
+field FacetSpec.pipeline: -  :2
+field Money.cents: -  :1
+field Named.first: -  :2
+field User.id: -  :4
+field UsersController.users: -  :6
+field UsersService.repo: -  :10
+field UsersService.wallet: -  :10
+field Wallet.cash: -  :3
+field money.ts.rates: -  :0
+field users.controller.ts.BASE: -  :0
+file builder.ts  -:0
+file decorators.ts  -:0
+file index.ts  -:0
+file money.ts  -:0
+file user.entity.ts  -:0
+file users.controller.ts  -:0
+file users.service.ts  -:0
+function Builder.facet  src/query/builder.ts:6
+function Builder.facets  src/query/builder.ts:7
+function Builder.limit  src/query/builder.ts:5
+function Builder.where  src/query/builder.ts:4
+function Money.add  src/common/money.ts:1
+function Money.constructor  src/common/money.ts:1
+function Money.format  src/common/money.ts:1
+function Named.fullName  src/users/user.entity.ts:2
+function Named.isActive  src/users/user.entity.ts:2
+function Public  src/common/decorators.ts:2
+function RequirePage  src/common/decorators.ts:1
+function User.isActive  src/users/user.entity.ts:4
+function User.rename  src/users/user.entity.ts:4
+function UsersController.constructor  src/users/users.controller.ts:7
+function UsersController.create  src/users/users.controller.ts:11
+function UsersController.list  src/users/users.controller.ts:14
+function UsersController.one  src/users/users.controller.ts:10
+function UsersService.constructor  src/users/users.service.ts:12
+function UsersService.find  src/users/users.service.ts:13
+function UsersService.names  src/users/users.service.ts:14
+function UsersService.price  src/users/users.service.ts:28
+function Wallet.show  src/common/money.ts:3
+function Where.eq  src/query/builder.ts:1
+function query  src/query/builder.ts:9
+function rates.eur  src/common/money.ts:2
+function rates.usd  src/common/money.ts:2
+function run  src/query/builder.ts:10
+query -CREATES-> Builder  :9
+route /users  src/users/users.controller.ts:11  [nest-endpoint]
+route /users/:id  src/users/users.controller.ts:10  [nest-endpoint]
+table table:users  -:4  [typeorm-table]
+type Builder  src/query/builder.ts:3
+type FacetSpec  src/query/builder.ts:2
+type Maybe  src/common/index.ts:3
+type Money  src/common/money.ts:1
+type Named  src/users/user.entity.ts:2
+type User  src/users/user.entity.ts:4
+type UsersController  src/users/users.controller.ts:6
+type UsersService  src/users/users.service.ts:10
+type Wallet  src/common/money.ts:3
+type Where  src/query/builder.ts:1
+type rates  src/common/money.ts:2
+user.entity.ts -IMPORTS-> outside -1  :1
+users.controller.ts -IMPORTS-> index.ts  :1
+users.controller.ts -IMPORTS-> outside -2  :1
+users.controller.ts -IMPORTS-> users.service.ts  :1
+users.service.ts -IMPORTS-> builder.ts  :1
+users.service.ts -IMPORTS-> index.ts  :1
+users.service.ts -IMPORTS-> money.ts  :1
+users.service.ts -IMPORTS-> outside -1  :1
+users.service.ts -IMPORTS-> outside -2  :1
+users.service.ts -IMPORTS-> outside -6  :1
+users.service.ts -IMPORTS-> user.entity.ts  :1

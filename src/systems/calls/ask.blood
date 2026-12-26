@@ -1,0 +1,240 @@
+/// SDK calls on the questions of `grafel.ask` (the lean form): the file table and the tables of functions are filled
+/// only for what is asked about. Without the database (the old form) the tables are whole and nothing here reads.
+///; the questions read `graph.db.part` since T40b part 3.
+namespace grafel.calls
+
+/// The database that stage-db-base writes before the calls, beside the parts.
+const DB_PART: str = "graph.db.part"
+
+fn asking(p: Pr) -> bool { p.asked.len() > 0 }
+
+/// The places of the file table, empty until asked for.
+fn blank_files(mut listed: Listed, n: u64) {
+    for _ in 0..n {
+        listed.paths.push("")
+        listed.langs.push("")
+        listed.imports.push([])
+        listed.tree.push(Place { map: 0, names: 0, names_len: 0, at: 0, len: 0, nodes: 0, source: 0 })
+    }
+}
+
+/// Fills the places of file `f`. A file of a language the calls do not read stays unnamed to the lookups by path.
+fn know_file(mut p: Pr, mut listed: Listed, f: u32, spoken: [str]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let i = f.to_u64()
+    if listed.paths[i] != "" { return }
+    let path = grafel.ask.file_path(mut p.asked[0], f)?
+    let lang = grafel.ask.file_lang(mut p.asked[0], f)?
+    listed.paths[i] = path.clone()
+    listed.langs[i] = lang.clone()
+    for m in 0..spoken.len() {
+        if spoken[m] != lang { continue }
+        let t = grafel.ask.file_tree(mut p.asked[0], f)?
+        listed.tree[i] = Place { map: m, names: t.names, names_len: t.names_len, at: t.at, len: t.len, nodes: t.nodes, source: t.source }
+        listed.imports[i] = grafel.ask.file_imports(mut p.asked[0], f)?
+        listed.at.insert(path.clone(), f)
+    }
+}
+
+/// The files of a list that the calls read.
+fn know_files(mut p: Pr, mut listed: Listed, files: Vec<u32>, spoken: [str]) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<u32> = []
+    for f in files {
+        know_file(mut p, mut listed, f, spoken)?
+        if spoken.any({ l => l == listed.langs[f.to_u64()] }) { out.push(f) }
+    }
+    out
+}
+
+fn know_folder(mut p: Pr, mut listed: Listed, folder: str, spoken: [str]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if !asking(p) || listed.dirs.contains(folder) { return }
+    let files = grafel.ask.folder_files(mut p.asked[0], folder)?
+    let mine = know_files(mut p, mut listed, files, spoken)?
+    listed.dirs.insert(folder.clone(), mine)
+}
+
+/// What `targets` is going to look up, asked for first.
+fn know_look(mut p: Pr, mut listed: Listed, look: Look, spoken: [str]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if look.folder is .Some(d) { know_folder(mut p, mut listed, d, spoken)? }
+    for c in look.paths {
+        if listed.at.contains(c) || p.missed.contains(c) { continue }
+        match grafel.ask.file_at(mut p.asked[0], c)? {
+            .Some(f) => know_file(mut p, mut listed, f, spoken)?,
+            .None => p.missed.insert(c.clone(), true),
+        }
+    }
+    if look.stem != "" && !listed.stems.contains(look.stem) {
+        let files = grafel.ask.stem_files(mut p.asked[0], look.stem)?
+        let mine = know_files(mut p, mut listed, files, spoken)?
+        listed.stems.insert(look.stem.clone(), mine)
+    }
+}
+
+/// The files that import an AWS library.
+fn know_aws(mut p: Pr, mut listed: Listed, gates: [str], spoken: [str]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let files = grafel.ask.importing(mut p.asked[0], gates)?
+    listed.aws = know_files(mut p, mut listed, files, spoken)?
+}
+
+/// The folders of the Go sources, in the order of their first file.
+fn go_folders(mut p: Pr, listed: Listed) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if asking(p) { return grafel.ask.folders_of(mut p.asked[0], "go")? }
+    let out: Vec<str> = []
+    let seen: Map<str, bool> = []
+    for i in 0..listed.paths.len() {
+        if listed.langs[i] != "go" { continue }
+        let d = dir_name(listed.paths[i])
+        if seen.contains(d) { continue }
+        seen.insert(d.clone(), true)
+        out.push(d)
+    }
+    out
+}
+
+/// Which Go files import which folder of the repository, folder of their own left out.
+fn folder_users(mut p: Pr, mut listed: Listed, spoken: [str]) -> Map<str, Vec<u32>> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let users: Map<str, Vec<u32>> = []
+    if !asking(p) {
+        for i in 0..listed.paths.len() {
+            if listed.langs[i] != "go" { continue }
+            let own = dir_name(listed.paths[i])
+            for spec in listed.imports[i] {
+                if go_folder(listed.gomods, spec) is .Some(d) { if d != own { users.push_entry(d, i.to_u32()) } }
+            }
+        }
+        return users
+    }
+    // Only the modules that lead into the repository are followed to the files that import them. Which lead there
+    // depends on the go.mod files, so every module name is looked at.
+    let names = grafel.ask.module_names(p.asked[0])?
+    grafel.ask.pass(mut p.asked[0], "module names tried as folders of the repository", names.len())
+    for spec in names {
+        let .Some(d) = go_folder(listed.gomods, spec) else { continue }
+        let files = grafel.ask.module_files(mut p.asked[0], spec.clone())?
+        for f in know_files(mut p, mut listed, files, spoken)? {
+            let i = f.to_u64()
+            if listed.langs[i] != "go" || dir_name(listed.paths[i]) == d { continue }
+            if listed.imports[i].any({ s => s == spec }) { users.push_entry(d.clone(), f) }
+        }
+    }
+    users
+}
+
+/// A value is found by name: a field set anywhere, a setter called anywhere, the callers through an interface.
+/// Which files hold such a name only their trees say (the names a tree lists are all it mentions, and nearly every
+/// file mentions one that is asked for). So the exception to asking: the trees of the files a value can lead to (those
+/// that import a library, and two rounds of what is related to them) are read and indexed by name, as without a graph.
+/// Bounded by MAX_SOURCE and MAX_NODES.
+fn count_trees(mut p: Pr) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if !asking(p) { return }
+    let files = p.files.len()
+    let nodes = p.ir.total
+    grafel.ask.pass(mut p.asked[0], "saved trees read and indexed by name, files", files)
+    grafel.ask.pass(mut p.asked[0], "saved trees read and indexed by name, tree nodes", nodes)
+}
+
+/// The tables of the functions of file `f`: once, the file itself first, then its functions by node number.
+fn code_of(mut p: Pr, f: u32) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if !asking(p) || p.filled.contains(f) { return }
+    p.filled.insert(f, true)
+    let nodes = grafel.ask.file_code(mut p.asked[0], f)?
+    if nodes.len() == 0 { return }
+    let path = grafel.ask.file_path(mut p.asked[0], f)?
+    let at = p.paths.len().to_u32()
+    p.paths.push(path.clone())
+    for v in nodes {
+        let n = p.ents.len().to_u32()
+        let whole = grafel.ask.node_kind(mut p.asked[0], v)? == 2
+        // The identity is worked out only for the entities a link starts at.
+        p.ents.push(Ent { id: no_id(), file: at, line: grafel.ask.node_line(mut p.asked[0], v)?, end: grafel.ask.node_end(mut p.asked[0], v)?, whole })
+        p.ent_node.push(v)
+        p.node_ent.insert(v, n)
+        p.ents_of.push_entry(path.clone(), n)
+    }
+}
+
+fn no_id() -> [u8; 16] { [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+
+/// The entity of a node of code; none for a type and the like.
+fn ent_at(mut p: Pr, v: u32) -> Option<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if p.node_ent.get_cloned(v) is .Some(e) { return .Some(e) }
+    let k = grafel.ask.node_kind(mut p.asked[0], v)?
+    if k != 2 && k != 4 { return .None }
+    let .Some(f) = grafel.ask.node_file(mut p.asked[0], v)? else { return .None }
+    code_of(mut p, f)?
+    p.node_ent.get_cloned(v)
+}
+
+/// Records that the callers or callees of node `v` were asked for: its key goes into `read.idx`.
+fn note_read(mut p: Pr, v: u32) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let k = grafel.ask.node_key(mut p.asked[0], v)?
+    if !p.read_keys.contains(k) { p.read_keys.insert(k, true) }
+}
+
+/// The entities `e` calls.
+fn callees(mut p: Pr, e: u32) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<u32> = []
+    if !asking(p) {
+        for i in p.out_from[e.to_u64()]..p.out_from[e.to_u64() + 1] { out.push(p.out_to[i.to_u64()]) }
+        return out
+    }
+    let v = p.ent_node[e.to_u64()]
+    note_read(mut p, v)?
+    for n in grafel.ask.callees(mut p.asked[0], v)? {
+        if ent_at(mut p, n)? is .Some(x) { out.push(x) }
+    }
+    out
+}
+
+/// The files of those who call `e`, in the order of the part's files (the order the whole tables give).
+fn caller_files(mut p: Pr, mut listed: Listed, e: u32, spoken: [str], mut out: Vec<u32>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let v = p.ent_node[e.to_u64()]
+    note_read(mut p, v)?
+    // Sorted by path: the node ids of files are the order of a fresh index, and an edit keeps the ids it kept.
+    let found: Vec<(str, u32)> = []
+    for u in grafel.ask.callers(mut p.asked[0], v)? {
+        let k = grafel.ask.node_kind(mut p.asked[0], u)?
+        if k != 2 && k != 4 { continue }
+        let .Some(f) = grafel.ask.node_file(mut p.asked[0], u)? else { continue }
+        found.push((grafel.ask.file_path(mut p.asked[0], f)?, f))
+    }
+    found.sort_by { a, b => a.0.cmp(b.0) }
+    for x in found {
+        know_file(mut p, mut listed, x.1, spoken)?
+        if listed.at.contains(listed.paths[x.1.to_u64()]) { out.push(x.1) }
+    }
+}
+
+/// The identity of entity `e` as the old form had it, for the links.
+fn ent_id(mut p: Pr, e: u32) -> [u8; 16] needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if !asking(p) { return p.ents[e.to_u64()].id }
+    let v = p.ent_node[e.to_u64()]
+    grafel.ask.identity(mut p.asked[0], v)?
+}
+
+/// The entities the CDK code names by identity, under the key `ids` looks them up by.
+fn known_ids(mut p: Pr, c: Cloud, mut ids: Map<u64, u32>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if !asking(p) { return }
+    let want: Map<u64, bool> = []
+    for u in 0..c.units.len() {
+        if c.units[u].code != "" { want.insert(key_of_hex(c.units[u].code), true) }
+    }
+    let found = grafel.ask.by_identity(mut p.asked[0], want)?
+    for k in found.keys_view() {
+        let .Some(v) = found.get_cloned(k) else { continue }
+        if ent_at(mut p, v)? is .Some(e) { ids.insert(k + 0, e) }
+    }
+}
+
+/// The entities of everything under a folder.
+fn ents_under(mut p: Pr, folder: str, mut out: Vec<u32>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let under = "$folder/"
+    if !asking(p) {
+        for i in 0..p.ents.len() { if p.paths[p.ents[i].file.to_u64()].starts_with(under) { out.push(i.to_u32()) } }
+        return
+    }
+    for f in grafel.ask.files_under(mut p.asked[0], folder)? {
+        code_of(mut p, f)?
+        let path = grafel.ask.file_path(mut p.asked[0], f)?
+        for e in p.ents_of.get_cloned(path) ?? [] { out.push(e) }
+    }
+}

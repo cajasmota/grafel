@@ -1,0 +1,15 @@
+issue #5686 (closed): Async/event-driven entry points not modeled as callers (SNS/SQS/@SqsListener, NATS)
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT OrderHandler.on has an inbound link from queue "orders" (so callers of the handler are not empty)
+
+verdict: part - RECEIVES_FROM stored, but `callers` of the handler and of the topic say 0 and no flow starts
+
+came:
+OrderHandler.on in OrderHandler.java -CALLS-> Service.handle in Service.java :7
+OrderHandler.on in OrderHandler.java -RECEIVES_FROM-> topic orders [15] :6
+NODE topic orders
+gp callers <idx> OrderHandler.on: 0 callers; gp callers <idx> orders: 0 callers; gp flow-from <idx> OrderHandler.on: no flow starts

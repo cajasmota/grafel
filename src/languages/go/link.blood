@@ -1,0 +1,223 @@
+/// Go facts to entities and links. The judge is go/types (reference/judge-go).
+namespace grafel.resolve.go
+
+/// `may`: MAY_CALL links written; `may_sites`: interface calls that have one; `may_most`: the most of one call.
+@derive(Copy)
+pub struct Stats { calls: u64 = 0, project: u64 = 0, library: u64 = 0, unresolved: u64 = 0, may: u64 = 0, may_sites: u64 = 0, may_most: u64 = 0 }
+
+/// What the current file's links are written to.
+struct Out { s: grafel.emit.Sink, st: Stats }
+
+fn flush(ents: std.os.Fd, links: std.os.Fd, mut o: Out) needs { std.sys.Fs } fails { std.sys.IoError } {
+    o.s.write_to(ents, links)?
+}
+
+/// A copy of a part of a row of the current file, for what takes the whole program as well.
+fn bytes_of(r: R, s: grafel.wire.Span) -> Vec<u8> { r.frame.view_of()[s.from..s.to].to_vec() }
+fn text_of(r: R, s: grafel.wire.Span) -> str { text(r.frame.view_of()[s.from..s.to]) }
+
+/// Chains the rows that inference needs and drops the previous file's.
+fn open_file(mut r: R) {
+    r.locals.clear()
+    r.local_types = []
+    r.lits = []
+    r.memo.clear()
+    r.next.clear()
+    for _ in 0..r.rows.len() { r.next.push(grafel.types.NONE) }
+    // From the last row to the first, so that each chain runs in row order.
+    let i = r.rows.len()
+    while i > 0 {
+        i -= 1
+        let x = r.rows[i]
+        if x.k == 'V' || x.k == 'W' {
+            let name = text_of(r, x.a)
+            match r.locals.get_cloned(name) {
+                .Some(head) => {
+                    r.next[i] = head
+                    let _ = r.locals.modify(name, { v => v = i.to_u32() })
+                }
+                .None => { r.locals.insert(name, i.to_u32()) }
+            }
+        }
+    }
+    for k in 0..r.rows.len() {
+        let x = r.rows[k]
+        if x.k == 'D' { r.local_types.push_entry(text_of(r, x.a), k.to_u32()) }
+        else if x.k == 'L' {
+            let ret = text_of(r, x.b)
+            r.lits.insert(x.s, ret)
+        }
+    }
+}
+
+// ---- entities ----
+
+fn qualified(r: R, p: u32, name: str) -> str {
+    let path = r.pkgs[p.to_u64()].path.clone()
+    if path == "" { return name.clone() }
+    "$path.$name"
+}
+
+fn type_entity(r: R, t: u32) -> grafel.emit.Entity {
+    let i = t.to_u64()
+    let file = r.files[r.types[i].file.to_u64()].path.clone()
+    grafel.emit.Entity { kind: "SCOPE.Component", name: r.types[i].name.clone(), file, qname: r.ty_qname[i].clone(), sub: r.types[i].kind.clone(), line: r.types[i].l, end: r.types[i].el }
+}
+
+/// `Name`, or `Type.Method`.
+fn fn_name(r: R, f: u32) -> str {
+    let i = f.to_u64()
+    let name = r.fns[i].name.clone()
+    let recv = r.fns[i].recv_name.clone()
+    if recv == "" { return name }
+    "$recv.$name"
+}
+
+fn fn_entity(r: R, f: u32) -> grafel.emit.Entity {
+    let i = f.to_u64()
+    let file = r.files[r.fns[i].file.to_u64()].path.clone()
+    let sub = if r.fns[i].recv_name == "" { "function" } else { "method" }
+    grafel.emit.Entity { kind: "SCOPE.Operation", name: r.fn_full[i].clone(), file, qname: r.fn_qname[i].clone(), sub, line: r.fns[i].l, end: r.fns[i].el }
+}
+
+/// Embedding, as EXTENDS.
+fn embedded(r: R, t: u32, id: grafel.emit.Id, mut s: grafel.emit.Sink) fails { grafel.emit.BadEmit } {
+    let i = t.to_u64()
+    let texts: Vec<str> = r.types[i].embeds.clone()
+    for k in 0..r.types[i].fields.len() {
+        if r.types[i].fields[k].embedded { texts.push(r.types[i].fields[k].typ.clone()) }
+    }
+    let sc = Scope { names: r.types[i].tparams.clone() }
+    for k in 0..texts.len() {
+        let up = typ(r, texts[k], r.types[i].file, sc, 0)
+        if up.p != grafel.types.NONE {
+            s.link(id, "EXTENDS", r.ty_id[up.p.to_u64()], "type", r.types[i].l)?
+        } else if up.l.starts_with("ext:") {
+            s.link_text(id, "EXTENDS", up.l, "external", r.types[i].l)?
+        }
+    }
+}
+
+// ---- calls ----
+
+// ---- MAY_CALL: what an interface call may run ----
+
+/// A type as text that is equal for equal types, whatever file wrote them.
+fn canon(t: grafel.types.Typ) -> str {
+    let head = if t.p != grafel.types.NONE { "P${t.p}" }
+        else if t.v != "" { "v${t.v}" }
+        else if t.l == "any" || t.l == "iface" { "any" }
+        else if t.l == "byte" { "uint8" }
+        else if t.l == "rune" { "int32" }
+        else { t.l.clone() }
+    let inner: Vec<str> = []
+    for i in 0..t.a.len() { inner.push(canon(t.a[i])) }
+    for i in 0..t.o.len() {
+        let n = t.o[i].0.clone()
+        let c = canon(t.o[i].1)
+        inner.push("$n $c")
+    }
+    if inner.len() == 0 { return head }
+    let joined = std.text.join(inner, ",")
+    "$head($joined)"
+}
+
+fn signature(mut r: R, f: u32) -> str {
+    if r.sigs.get_cloned(f) is .Some(x) { return x }
+    let x = signature_of(r, f)
+    r.sigs.insert(f, x.clone())
+    x
+}
+
+fn signature_of(r: R, f: u32) -> str {
+    let i = f.to_u64()
+    let sc = fn_scope(r, f)
+    let ps: Vec<str> = []
+    for k in 0..r.fns[i].params.len() {
+        let variadic = if r.fns[i].params[k].starts_with("...") { "..." } else { "" }
+        let c = canon(typ(r, r.fns[i].params[k], r.fns[i].file, sc, 0))
+        ps.push("$variadic$c")
+    }
+    let rs: Vec<str> = []
+    if r.fns[i].ret != "" {
+        for x in split_go(r.fns[i].ret, ';') { rs.push(canon(typ(r, x, r.fns[i].file, sc, 0))) }
+    }
+    let a = std.text.join(ps, ",")
+    let b = std.text.join(rs, ",")
+    "($a)($b)"
+}
+
+/// Adds the methods of interface `t` to `set`. False when a part of the set is not in the repository.
+fn method_set(mut r: R, t: u32, mut set: Vec<(str, str)>, d: u32) -> bool {
+    let i = t.to_u64()
+    if d > 8 || r.types[i].tparams.len() > 0 { return false }
+    for k in 0..r.types[i].imethods.len() {
+        let m = r.types[i].imethods[k]
+        let sig = signature(mut r, m)
+        set.push((r.fns[m.to_u64()].name.clone(), sig))
+    }
+    let all = true
+    for k in 0..r.types[i].embeds.len() {
+        let e = typ(r, r.types[i].embeds[k], r.types[i].file, no_scope(), 0)
+        if e.p != grafel.types.NONE && r.types[e.p.to_u64()].kind == "interface" {
+            all = method_set(mut r, e.p, mut set, d + 1) && all
+        } else if e.l == "error" {
+            set.push(("Error", "()(string)"))
+        } else if e.l != "any" {
+            all = false
+        }
+    }
+    all
+}
+
+/// True when a value of type `t`, or a pointer to it, has every method of `set`, those of interface `iface`.
+fn implements(mut r: R, t: u32, iface: u32, set: [(str, str)]) -> bool {
+    let value = grafel.types.project(t, [])
+    let want = r.types[iface.to_u64()].pkg
+    for k in 0..set.len() {
+        let m = member(r, value, set[k].0)
+        if m.found != 1 || r.fns[m.f.to_u64()].iface { return false }
+        // A method that is not exported is another method in another package.
+        let first = set[k].0.byte(0)
+        if !(first >= 'A' && first <= 'Z') && r.fns[m.f.to_u64()].pkg != want { return false }
+        if signature(mut r, m.f) != set[k].1 { return false }
+    }
+    true
+}
+
+/// The module's types whose method set holds all of interface `iface`, whose set is `set`.
+fn implementers(mut r: R, iface: u32, set: [(str, str)]) -> Vec<u32> {
+    if r.impls.get_cloned(iface) is .Some(x) { return x }
+    let out: Vec<u32> = []
+    let module = r.pkgs[r.types[iface.to_u64()].pkg.to_u64()].module.clone()
+    // Only a type that declares the first method, or one with embedded fields, can have them all.
+    let types: Vec<u32> = r.by_method.get_cloned(set[0].0) ?? []
+    for k in 0..r.embedders.len() { types.push(r.embedders[k]) }
+    std.slice.sort_u32(mut types)
+    let last = grafel.types.NONE
+    for k in 0..types.len() {
+        let t = types[k]
+        if t == last { continue }
+        last = t
+        if r.types[t.to_u64()].kind == "interface" || r.pkgs[r.types[t.to_u64()].pkg.to_u64()].module != module { continue }
+        if implements(mut r, t, iface, set) { out.push(t) }
+    }
+    r.impls.insert(iface, out.clone())
+    out
+}
+
+/// All methods of the module's types that the interface method `f` may stand for.
+fn implementations(mut r: R, f: u32) -> Vec<u32> {
+    let i = f.to_u64()
+    let iface = r.fns[i].recv
+    let set: Vec<(str, str)> = []
+    let out: Vec<u32> = []
+    if !method_set(mut r, iface, mut set, 0) || set.len() == 0 { return out }
+    let types = implementers(mut r, iface, set)
+    let name = r.fns[i].name.clone()
+    for k in 0..types.len() {
+        let m = member(r, grafel.types.project(types[k], []), name)
+        if m.found == 1 && !out.contains(m.f) { out.push(m.f) }
+    }
+    out
+}

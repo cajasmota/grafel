@@ -1,0 +1,36 @@
+Order -MAPS_TO-> table:orders  :2
+Order -MAPS_TO-> table:orders  :3
+OrderService.Create -CALLS-> Order.Total  :5
+OrderService.create -CALLS-> Order.total  :4
+OrderService.create -CALLS-> Order.total  :4
+OrderService.create -CALLS-> Order.total  :6
+OrderService.py -IMPORTS-> order.py  :1
+OrderService.ts -IMPORTS-> Order.ts  :1
+field Order.Price: int  :4
+field Order.price: -  :2
+field Order.price: int  :3
+file Order.java  -:0  [orders]
+file Order.ts  -:0
+file OrderService.go  -:0  [example.com/multi/orders]
+file OrderService.java  -:0  [orders]
+file OrderService.py  -:0
+file OrderService.ts  -:0
+file order.go  -:0  [example.com/multi/orders]
+file order.py  -:0
+function Order.Total  orders/order.go:7
+function Order.total  orders/Order.java:8
+function Order.total  orders/Order.ts:5
+function Order.total  orders/order.py:2
+function OrderService.Create  orders/OrderService.go:5
+function OrderService.create  orders/OrderService.java:4  [Order]
+function OrderService.create  orders/OrderService.py:5
+function OrderService.create  orders/OrderService.ts:4
+table table:orders  -:3  [jpa-table]
+type Order  orders/Order.java:3
+type Order  orders/Order.ts:2
+type Order  orders/order.go:3
+type Order  orders/order.py:1
+type OrderService  orders/OrderService.go:3
+type OrderService  orders/OrderService.java:3
+type OrderService  orders/OrderService.py:4
+type OrderService  orders/OrderService.ts:3

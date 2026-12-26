@@ -1,0 +1,8 @@
+{
+  "name": "@kettle/lambdas",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@aws-sdk/client-sqs": "^3.700.0"
+  }
+}

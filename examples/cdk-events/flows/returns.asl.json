@@ -1,0 +1,7 @@
+{
+  "StartAt": "Refund",
+  "States": {
+    "Refund": { "Type": "Task", "Resource": "arn:aws:states:::lambda:invoke", "Parameters": { "FunctionName": "${RefundArn}" }, "Next": "Tell" },
+    "Tell": { "Type": "Task", "Resource": "arn:aws:states:::sqs:sendMessage", "Parameters": { "QueueUrl": "${NoticeUrl}", "MessageBody.$": "$" }, "End": true }
+  }
+}

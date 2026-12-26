@@ -1,0 +1,285 @@
+/// What the three resolvers share: the shape of a program and pure questions about it.
+/// Nothing here reads files, and nothing here knows a language.
+namespace grafel.types
+
+pub const NONE: u32 = 4294967295
+
+/// A worked-out type. Exactly one of these describes it: a project type (`p`), a library type (`l`),
+/// a type variable (`v`), an object shape (`o`); or none of them, which means "unknown".
+pub struct Typ { p: u32 = 4294967295, l: str = "", v: str = "", dim: u32 = 0, a: Vec<Typ> = [], o: Vec<(str, Typ)> = [], shape: bool = false }
+
+pub struct Method { name: str, ret: str, params: Vec<str>, tparams: Vec<str>, s: u32, e: u32, l: u32, el: u32, fn_at: u32 = 0, is_async: bool = false, is_property: bool = false }
+pub struct Field { name: str, typ: str, init: Vec<u8>, s: u32 }
+pub struct Type {
+    name: str
+    simple: str
+    fq: str
+    kind: str
+    alias: str = ""
+    file: u32
+    parent: u32
+    s: u32
+    e: u32
+    l: u32
+    el: u32
+    /// Text of the parents. The first `next` were written with `extends`.
+    ext: Vec<str> = []
+    next: u32 = 0
+    tparams: Vec<str> = []
+    bounds: Vec<str> = []
+    methods: Vec<Method> = []
+    fields: Vec<Field> = []
+    /// Filled by the language adapter once all files are loaded.
+    supers: Vec<Typ> = []
+}
+pub struct Ref { module: str, name: str }
+pub struct File {
+    path: str
+    off: u64
+    pkg: str = ""
+    imports: Map<str, Ref> = []
+    statics: Map<str, Ref> = []
+    exports: Map<str, Ref> = []
+    stars: Vec<str> = []
+    types: Vec<u32> = []
+}
+pub struct Program {
+    files: Vec<File>
+    types: Vec<Type>
+    by_path: Map<str, u32>
+    by_fq: Map<str, Vec<u32>>
+    /// Nested types: `kids[t]` maps a simple name to a type.
+    kids: Map<u32, Map<str, u32>>
+    lib: Map<str, grafel.rules.LibType>
+}
+
+/// One step up a type's ancestry, with what its type parameters stand for there.
+pub struct Level { t: u32, bind: Vec<(str, Typ)> }
+pub struct Chain { levels: Vec<Level>, libs: Vec<Typ> }
+pub struct Hit { t: u32, m: u32, bind: Vec<(str, Typ)> }
+pub struct LibHit { spec: str, bind: Vec<(str, Typ)> }
+
+/// True when the type is a project type, a library type, or an object shape.
+pub fn Typ.known(t: Typ) -> bool {
+    t.p != NONE || t.l != "" || t.shape
+}
+pub fn unknown() -> Typ { Typ {} }
+pub fn project(p: u32, move a: Vec<Typ>) -> Typ { Typ { p, a } }
+pub fn library(l: str, move a: Vec<Typ>) -> Typ { Typ { l: l.clone(), a } }
+
+/// Replaces type variables by what they stand for, at every depth.
+/// A variable with no binding stays a variable. Array dimensions add up: `T[]` with T = `X[]` is `X[][]`.
+pub fn subst(t: Typ, bind: [(str, Typ)]) -> Typ {
+    if t.v != "" {
+        for i in 0..bind.len() {
+            if bind[i].0 == t.v { return Typ { dim: bind[i].1.dim + t.dim, ..bind[i].1.clone() } }
+        }
+        return t.clone()
+    }
+    if bind.len() == 0 { return t.clone() }
+    let a: Vec<Typ> = []
+    for i in 0..t.a.len() { a.push(subst(t.a[i].clone(), bind)) }
+    let o: Vec<(str, Typ)> = []
+    for i in 0..t.o.len() { o.push((t.o[i].0.clone(), subst(t.o[i].1.clone(), bind))) }
+    Typ { p: t.p, l: t.l.clone(), v: t.v.clone(), dim: t.dim, a, o, shape: t.shape }
+}
+
+/// Pairs each parameter with the argument at the same position. Missing arguments leave the parameter unbound.
+/// A repeated name keeps the last argument, as a map would.
+pub fn bind(params: [str], args: [Typ]) -> Vec<(str, Typ)> {
+    let out: Vec<(str, Typ)> = []
+    for i in 0..params.len() {
+        if i < args.len() { put_bind(mut out, params[i].clone(), args[i].clone()) }
+    }
+    out
+}
+
+priv fn put_bind(mut out: Vec<(str, Typ)>, name: str, val: Typ) {
+    for i in 0..out.len() {
+        if out[i].0 == name {
+            out[i] = (name.clone(), val.clone())
+            return
+        }
+    }
+    out.push((name.clone(), val.clone()))
+}
+
+/// Splits at `sep`, ignoring separators inside brackets or quotes. Pieces are trimmed.
+/// Quotes: a quote opens on ' or " and closes on the same character. A `>` right after `=` is an arrow, not a bracket.
+/// Brackets are counted without a floor, so an unmatched closer stops later splits.
+pub fn split_top(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let d: i64 = 0
+    let j: u64 = 0
+    let q: u8 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        let arrow = c == 62 && i > 0 && s.byte(i - 1) == 61
+        if q != 0 {
+            if c == q { q = 0 }
+        } else if c == 39 || c == 34 {
+            q = c
+        } else if c == 60 || c == 40 || c == 123 || c == 91 {
+            d += 1
+        } else if !arrow && (c == 62 || c == 41 || c == 125 || c == 93) {
+            d -= 1
+        } else if !arrow && c == sep && d == 0 {
+            out.push(s[j..i].trim())
+            j = i + 1
+        }
+        i += 1
+    }
+    out.push(s[j..s.len()].trim())
+    out
+}
+
+/// The type and its project ancestors, nearest first and each once, then library ancestors.
+/// Breadth first. A type's supers are written in its own parameters, so each one is substituted with this level's binding.
+pub fn Program.chain(p: Program, t: Typ) -> Chain {
+    let levels: Vec<Level> = []
+    let libs: Vec<Typ> = []
+    let seen: Vec<u32> = []
+    let q: Vec<Typ> = [t.clone()]
+    let at: u64 = 0
+    while at < q.len() {
+        let x = q[at].clone()
+        at += 1
+        if x.p == NONE {
+            if x.l != "" { libs.push(x) }
+            continue
+        }
+        if seen.contains(x.p) { continue }
+        seen.push(x.p)
+        let b = bind(p.types[x.p.to_u64()].tparams, x.a)
+        for k in 0..p.types[x.p.to_u64()].supers.len() {
+            q.push(subst(p.types[x.p.to_u64()].supers[k].clone(), b))
+        }
+        levels.push(Level { t: x.p, bind: b })
+    }
+    Chain { levels, libs }
+}
+
+/// The first method with this name along the chain.
+pub fn Program.find(p: Program, t: Typ, name: str) -> Option<Hit> {
+    let c = p.chain(t)
+    for i in 0..c.levels.len() {
+        let tt = c.levels[i].t
+        for m in 0..p.types[tt.to_u64()].methods.len() {
+            if p.types[tt.to_u64()].methods[m].name == name {
+                return .Some(Hit { t: tt, m: m.to_u32(), bind: c.levels[i].bind.clone() })
+            }
+        }
+    }
+    .None
+}
+
+/// Looks a method up in the library table, following `extends`.
+pub fn Program.lib_method(p: Program, t: Typ, name: str) -> Option<LibHit> {
+    lib_method_at(p, t, name, 0)
+}
+
+/// Gives up below depth 6 (a parent of depth 7 is not searched), as the Go and Java code does.
+priv fn lib_method_at(p: Program, t: Typ, name: str, d: u64) -> Option<LibHit> {
+    if d > 6 { return .None }
+    match p.lib.get_view(t.l) {
+        .None => .None,
+        .Some(l) => {
+            let b = bind(l.params, t.a)
+            if l.methods.get_view(name) is .Some(s) {
+                return .Some(LibHit { spec: s.to_owned(), bind: b.clone() })
+            }
+            for i in 0..l.extends.len() {
+                let sub = subst(lib_typ(l.extends[i].clone()), b)
+                if lib_method_at(p, sub, name, d + 1) is .Some(h) { return .Some(h) }
+            }
+            .None
+        }
+    }
+}
+
+/// Parses type text from the library table. A name of one or two characters is a variable.
+/// Arguments are split at commas outside brackets and quotes. The text is cut at the first `<` and the last character.
+pub fn lib_typ(s: str) -> Typ {
+    let lt = lt_at(s)
+    let head: str = s[0..lt].clone()
+    let args: Vec<Typ> = []
+    if lt < s.len() {
+        let stop = s.len() - 1
+        let text: str = ""
+        if lt + 1 <= stop { text = s[lt + 1..stop].clone() }
+        for piece in split_top(text, 44) { args.push(lib_typ(piece)) }
+    }
+    if head.len() <= 2 { return Typ { v: head } }
+    library(head, args)
+}
+
+/// Position of the first `<`, or the length of the text when there is none.
+priv fn lt_at(s: str) -> u64 {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == 60 { return i }
+        i += 1
+    }
+    s.len()
+}
+
+/// What iterating over a value gives: the library method named `[]`.
+/// A library tuple gives its first argument. Unknown when no library ancestor says.
+pub fn Program.element(p: Program, t: Typ) -> Typ {
+    let c = p.chain(t)
+    for i in 0..c.libs.len() {
+        let l = c.libs[i].clone()
+        if l.l == "tuple" && l.a.len() > 0 { return l.a[0].clone() }
+        if p.lib_method(l, "[]") is .Some(h) { return subst(lib_typ(h.spec), h.bind) }
+    }
+    unknown()
+}
+
+/// Removes `Promise<...>`, however deep. A `Promise` with no argument is unknown.
+pub fn awaited(t: Typ) -> Typ {
+    let cur = t.clone()
+    while cur.l == "Promise" {
+        if cur.a.len() == 0 { return unknown() }
+        cur = cur.a[0].clone()
+    }
+    cur
+}
+
+/// Go's `path.Join` of two relative paths, cleaned. Nothing left gives ".".
+/// Written straight into one buffer: no list of the pieces.
+pub fn join_path(a: str, b: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(a.len() + b.len() + 1)
+    add_segments(mut out, a)
+    add_segments(mut out, b)
+    if out.len() == 0 { return "." }
+    out.into_str_lossy()
+}
+
+priv fn add_segments(mut out: std.bytes.Bytes, p: str) {
+    let from: u64 = 0
+    let i: u64 = 0
+    while i <= p.len() {
+        if i == p.len() || p.byte(i) == '/' {
+            add_segment(mut out, p[from..i])
+            from = i + 1
+        }
+        i += 1
+    }
+}
+
+priv fn add_segment(mut out: std.bytes.Bytes, seg: str) {
+    if seg == "" || seg == "." { return }
+    if seg == ".." && out.len() > 0 {
+        // `..` takes back the last segment, unless that is a `..` itself.
+        let at = out.len()
+        while at > 0 && out.view_of()[at - 1] != '/' { at -= 1 }
+        let v = out.view_of()
+        if !(v.len() - at == 2 && v[at] == '.' && v[at + 1] == '.') {
+            out.truncate(if at == 0 { 0 } else { at - 1 })
+            return
+        }
+    }
+    if out.len() > 0 { out.push_byte('/') }
+    out.push_str(seg)
+}

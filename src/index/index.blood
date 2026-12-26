@@ -1,0 +1,195 @@
+/// The complete index in the lean form (`grafel index <root> <dir> --lean`, T44d): per language its facts and lean.facts,
+/// then cross, graph.db and the search tables. The algorithms are not in it: the analysis
+/// questions make it when asked. The old form is not written.
+namespace grafel
+
+/// The names of the algorithm results, each in `<name>.txt`.
+priv fn lean_results() -> Vec<str> { ["communities", "flows", "cycles", "modules"] }
+
+/// The rule files a language's linking reads (the JSON rules and library.json of `rules/<lang>`), as a digest of each
+/// file's name and content. Languages that read none give "-".
+priv fn rules_digest(lang: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if lang != "java" && lang != "typescript" && lang != "python" { return "-" }
+    let folder = "rules/$lang"
+    if !std.sys.Fs.exists(folder)? { return "none" }
+    let out = std.bytes.Bytes.new()
+    for e in std.sys.Fs.list(folder)? {
+        let d = grafel.facts.digest_of(std.path.join(folder, e.name))?
+        out.push_str("${e.name} ")
+        for b in d { out.push_hex(b.to_u64(), 2, .Lower) }
+        out.push_byte('\n')
+    }
+    out.into_str_lossy()
+}
+
+/// What the linking of one language reads besides its own run: syntax.facts and syntax.extra, and for Go the go.mod
+/// files of the repository (the same list the run record names) and src.path, which gives the repository.
+priv fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let out: Vec<str> = [std.path.join(dir, "syntax.facts"), std.path.join(dir, "syntax.extra")]
+    let at = std.path.join(dir, "src.path")
+    if lang == "go" && std.sys.Fs.exists(at)? {
+        out.push(at.clone())
+        let raw = std.sys.Fs.read(at)?
+        let root = (std.text.from_utf8_slice(raw.view_of()) ?? "").trim().clone()
+        for m in grafel.facts.go_mod_list(grafel.files.names(root, files)?.view_of()) { out.push(std.path.join(root, m)) }
+    }
+    out
+}
+
+/// What linking one language says, one line each: "o" for stdout, "e" for stderr. Links it into the lean form (Java and
+/// Go) or as before, then into the lean form (the rest).
+priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks }
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
+    let out: Vec<str> = []
+    if lang == "java" {
+        let rules: Vec<grafel.rules.Rule> = []
+        for e in std.sys.Fs.list("rules/java")? {
+            if e.name != "library.json" && e.name.ends_with(".json") {
+                for r in move grafel.rules.parse_rules(e.name, std.sys.Fs.read("rules/java/${e.name}")?)? { rules.push(move r) }
+            }
+        }
+        let lib = grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/java/library.json")?)?
+        let s = grafel.resolve.jlean.lean_run(dir, rules, move lib, 1)?
+        out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
+    } else if lang == "go" {
+        let s = grafel.resolve.go.lean_run(dir)?
+        out.push("ocalls ${s.calls}: project ${s.project}, library ${s.library}, unresolved ${s.unresolved}")
+        out.push("omay_call ${s.may}: from ${s.may_sites} interface calls, most from one ${s.may_most}")
+    } else {
+        for x in resolve_lines(lang, dir)? { out.push("o$x") }
+        let other = grafel.lean.convert(dir, lang)?
+        if other > 0 { out.push("egp: $lang: $other CONTAINS links that no owner or field says, kept as links") }
+    }
+    out
+}
+
+/// Says what a run said, in its order: stdout lines with "o" in front, stderr lines with "e".
+priv fn say_lines(lines: [str]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for l in lines {
+        if l.starts_with("e") { std.sys.Stdio.eprintln(l[1..l.len()].clone()) } else { std.sys.Stdio.write_out("${l[1..l.len()]}\n")? }
+    }
+}
+
+/// Links one language straight to the lean form, or links it as before and turns that into the lean form. This is a
+/// unit (lean_units.blood): its record names what linking reads (syntax.facts, syntax.extra, the rule files, and for Go
+/// the go.mod files and src.path) and what it wrote (lean.facts and, for the other languages, entities and links).
+/// When those hold, linking does not run and what it said is said again. Returns false then.
+priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
+    let names = resolve_inputs(lang, dir, files)?
+    let said = std.path.join(dir, "resolve.said")
+    let outs: Vec<str> = []
+    for f in ["lean.facts", "entities.facts", "links.facts"] { outs.push(std.path.join(dir, f)) }
+    outs.push(said.clone())
+    // The names are part of the identity, so a go.mod that comes or goes gives another record, not a shifted one.
+    let unit = "resolve $lang $RESOLVE_FORMAT ${rules_digest(lang)?}"
+    for n in names.clone() { unit = "$unit\n$n" }
+    let head = grafel.facts.unit_head(unit)
+    let record = std.path.join(dir, "resolve.record")
+    if grafel.facts.unit_holds(record, head, names.clone(), "", outs.clone()) {
+        let raw = std.sys.Fs.read(said)?
+        let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+        let lines: Vec<str> = []
+        for l in text.split("\n") { if l != "" { lines.push(l.clone()) } }
+        say_lines(lines)?
+        return false
+    }
+    grafel.facts.unit_forget(record)?
+    let snap = grafel.facts.unit_snap(names)?
+    let lines = resolve_run(lang, dir)?
+    let b = std.bytes.Bytes.new()
+    for l in lines.clone() { b.push_str("$l\n") }
+    grafel.facts.write_new(said.clone(), b.view_of())?
+    let written = grafel.facts.unit_snap(outs)?
+    grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
+    say_lines(lines)?
+    true
+}
+
+/// The files graph.db is made from, by their place: graph.db itself, then for each language its lean.facts and its
+/// syntax.facts (places 1 + 2 * i and 2 + 2 * i), then cross/lean.facts. Its record names them, so that a change to any
+/// of them runs it again (grafel.facts.db_unchanged_at reads the places).
+priv fn db_paths(dir: str, langs: [str]) -> Vec<str> {
+    let paths: Vec<str> = [std.path.join(dir, "graph.db")]
+    // graph.db is also made from each language's syntax.facts (the saved trees' places, and the frames that
+    // file.frame hashes). syntax.index is not named: it holds each source's content hash, so it changes with every
+    // edit, a comment too. Its frame hashes are a function of syntax.facts, which is named.
+    for l in langs {
+        paths.push(std.path.join(dir, "$l/lean.facts"))
+        paths.push(std.path.join(dir, "$l/syntax.facts"))
+    }
+    paths.push(std.path.join(dir, "cross/lean.facts"))
+    paths
+}
+
+/// The graph.db of all the languages under `dir`: the languages go in before CDK
+/// (stage-db-base), cross after the calls (stage-db-cross). Cross runs unless nothing changed. When the lean
+/// facts are unchanged and graph.db is not, only the database steps run. A graph.db that is current runs nothing.
+priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut t: Spent) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+    fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
+        grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError,
+        grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy, StageFailed } {
+    let how = "lean ${o.cdk}"
+    // lean.graph is built only when asked for (tools/db-check.py): otherwise one from before goes.
+    let t_lean = std.perf.now_ns()
+    let lean_ok = grafel.facts.graph_up_to_date(dir, langs, o.no_calls, how)
+    ptime("graph_up_to_date (stamps of the lean facts)", t_lean)
+    // The search tables depend on the word-vector pack too: another pack makes another graph.db.
+    let made = grafel.facts.db_made_from(langs, std.sys.Env.var("GRAFEL_VECTORS") ?? "")
+    let dbp = db_paths(dir, langs)
+    // Asked for when nothing else runs: it is built from the lean facts that are there.
+    let t_db = std.perf.now_ns()
+    let db_ok = grafel.facts.db_up_to_date(dir, made.view_of(), dbp)
+    ptime("db_up_to_date (the record of graph.db)", t_db)
+    if lean_ok && db_ok {
+        // The lean facts did not change, but a source may have (a comment changes no fact): then only the search tables are
+        // renewed, on a copy of graph.db. Their rows are compared with the content hashes of syntax.index.
+        if !grafel.search.search_stale(dir, std.sys.Env.var("GRAFEL_VECTORS") ?? "")? {
+            std.sys.Stdio.write_out("graph: up to date\n")?
+            return
+        }
+        put_list(o, list)?
+        step(o, ["stage-db-search", root.clone(), dir.clone()].to_vec(), mut t)?
+        step(o, ["stage-db-finish", dir.clone()].to_vec(), mut t)?
+        let _ = grafel.facts.db_record(dir, made.view_of(), dbp)?
+        std.sys.Stdio.write_out("graph: search tables renewed (a source changed that no fact shows)\n")?
+        return
+    }
+    // graph.db is edited from the rows that differ when it can be; otherwise it is written whole, and the
+    // reason is said on one line when a graph.db is there.
+    let t_ep = std.perf.now_ns()
+    let why = grafel.dbgraph.edit_possible(dir, langs)?
+    ptime("edit_possible", t_ep)
+    let db_stage = if why == "" { "stage-db-edit" } else { "stage-db-base" }
+    if why != "" && why != "there is no graph.db" { std.sys.Stdio.write_out("grafel: graph.db: base, because $why\n")? }
+    let base: Vec<str> = [db_stage, dir.clone()]
+    for l in langs { base.push(l.clone()) }
+    put_list(o, list)?
+    step(o, move base, mut t)?
+    if !lean_ok {
+        for f in lean_results() {
+            let path = std.path.join(dir, "$f.txt")
+            if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+        }
+        let before = grafel.facts.graph_before(dir, langs, how)?
+        // CDK first, as its own process; then the calls of each language, each a process of its own (not Blood: it has
+        // none); then the join. A unit whose inputs did not change does not run (lean_units.blood).
+        let cdk: Vec<str> = ["stage-lean-cdk", root.clone(), dir.clone(), if o.cdk == "" { "-" } else { o.cdk.clone() }]
+        for l in langs { cdk.push(l.clone()) }
+        step(o, move cdk, mut t)?
+        if !o.no_calls {
+            for l in langs {
+                if l != "blood" { step(o, ["stage-lean-calls", root.clone(), dir.clone(), l.clone()].to_vec(), mut t)? }
+            }
+        }
+        let join: Vec<str> = ["stage-lean-join", dir.clone()]
+        for l in langs { join.push(l.clone()) }
+        step(o, move join, mut t)?
+        let _ = grafel.facts.graph_record(dir, langs, before, o.no_calls, how)?
+    }
+    step(o, ["stage-db-cross", dir.clone()].to_vec(), mut t)?
+    step(o, ["stage-db-search", root.clone(), dir.clone()].to_vec(), mut t)?
+    step(o, ["stage-db-finish", dir.clone()].to_vec(), mut t)?
+    let _ = grafel.facts.db_record(dir, made.view_of(), dbp)?
+    std.sys.Stdio.write_out("${grafel.db_read.counts(dir)?}\n")?
+}

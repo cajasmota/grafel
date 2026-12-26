@@ -1,0 +1,13 @@
+issue #6922 (closed): `.git/info/exclude` and `core.excludesFile` are read by nothing — grafel indexes files git will never report at any `-u` level
+
+setup: git init; git add a.ts; echo "secret/" >> .git/info/exclude; add a new n.ts without git add
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT files listed in .git/info/exclude are not indexed; a new file without git add IS indexed
+
+verdict: wrong - a file named only in .git/info/exclude is indexed (by design: only .gitignore counts)
+
+came:
+files in graph.db: a.ts, n.ts, secret/s.ts
+(no links, no special nodes)

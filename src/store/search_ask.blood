@@ -1,0 +1,259 @@
+/// The word-vector pack, and questions to search.idx and search.vec. Both are mapped: a session holds nothing of them.
+///
+namespace grafel.search
+
+/// How many of each list are kept, and joined.
+const KEEP: u64 = 100
+/// Reciprocal rank fusion: 1 / (60 + rank).
+priv const RRF: u64 = 60
+
+/// A word-vector pack (bench/search/make-pack.py).
+pub linear struct Pack { priv map: std.ReadMap, n: u64, dim: u64, bits: u64, text_at: u64, vec_at: u64 }
+
+fn Pack.open(path: str) -> Pack needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    if m.len() < 24 || !m.view_of().starts_with(b"GPVP") || m.read_le(4, 4) != 1 {
+        shut(move m)
+        fail Bad { why: "not a word-vector pack: $path" }
+    }
+    let n = m.read_le(8, 4)
+    let dim = m.read_le(12, 4)
+    let bits = m.read_le(16, 4)
+    let text = m.read_le(20, 4)
+    let text_at = 24 + 4 * (n + 1)
+    let vec_at = text_at + text
+    if (bits != 8 && bits != 16) || dim == 0 || dim > 4096 || dim % 16 != 0 || m.len() != vec_at + n * dim * bits / 8 {
+        shut(move m)
+        fail Bad { why: "damaged word-vector pack, or dimensions that are no multiple of 16: $path" }
+    }
+    Pack { map: m, n, dim, bits, text_at, vec_at }
+}
+
+fn Pack.close(move p: Pack) {
+    let Pack { map, .. } = move p
+    shut(move map)
+}
+
+/// Nothing can be done about a mapping that will not close, and the answer does not depend on it.
+priv fn shut(move m: std.ReadMap) {
+    // A mapping that will not close changes no answer, and there is nobody to tell.
+    let closed = try std.ReadMap.close(move m)
+    let _ = closed.is_ok()
+}
+
+/// The number of the token `w` in the pack.
+priv fn Pack.find(p: Pack, w: [u8]) -> Option<u64> {
+    let all = p.map.view_of()
+    let lo: u64 = 0
+    let hi = p.n
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let a = p.text_at + p.map.read_le(24 + 4 * mid, 4)
+        let b = p.text_at + p.map.read_le(28 + 4 * mid, 4)
+        if a > b || b > p.vec_at { return .None }
+        match std.slice.cmp(all[a..b], w) {
+            .Less => lo = mid + 1,
+            .Greater => hi = mid,
+            .Equal => return .Some(mid),
+        }
+    }
+    .None
+}
+
+/// Adds up the vectors of the pieces of words (WordPiece, as the model's tokenizer cuts them). The sum of one word's
+/// pieces is worked out once and kept in `rows`; `row` says where, plus one, and 0 for an unknown word.
+struct Embedder {
+    dim: u64,
+    words: Terms,
+    row: Vec<u32>,
+    rows: Vec<i32>,
+    sum: Vec<i32>,
+    piece: std.bytes.Bytes,
+}
+
+fn Embedder.new(dim: u64) -> Embedder {
+    Embedder { dim, words: Terms.new(), row: [], rows: [], sum: std.Vec.filled<i32>(dim, 0), piece: std.bytes.Bytes.new() }
+}
+
+/// The longest known start of the word, then of the rest ("##" before it), and so on. One unknown piece makes the whole
+/// word unknown.
+priv fn Embedder.cut(mut e: Embedder, p: Pack, w: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at: u64 = 0
+    while at < w.len() {
+        let end = w.len()
+        let found: Option<u64> = .None
+        while end > at {
+            e.piece.clear()
+            if at > 0 { e.piece.push_str("##") }
+            e.piece.push_bytes(w[at..end])
+            found = Pack.find(p, e.piece.view_of())
+            if found.is_some() { break }
+            end -= 1
+        }
+        let .Some(id) = found else {
+            out.clear()
+            return out
+        }
+        out.push(id)
+        at = end
+    }
+    out
+}
+
+/// Appends the sum of the pieces of `w` to `rows`, and returns its number plus one; 0 for an unknown word.
+priv fn Embedder.new_row(mut e: Embedder, p: Pack, w: [u8]) -> u32 {
+    let ids = Embedder.cut(mut e, p, w)
+    if ids.len() == 0 { return 0 }
+    let from = e.rows.len()
+    for _ in 0..e.dim { e.rows.push(0) }
+    let all = p.map.view_of()
+    let vecs = all[p.vec_at..all.len()]
+    for id in ids { add_token(mut e.rows, from, vecs, id, p.bits, e.dim) }
+    (e.rows.len() / e.dim).to_u32()
+}
+
+/// `rows[from..from + d] += vector of token id`.
+priv fn add_token(mut rows: Vec<i32>, from: u64, vecs: [u8], id: u64, bits: u64, d: u64) {
+    let s = rows.items.slice_mut(from, from + d)
+    if bits == 8 {
+        let v = vecs[d * id..d * id + d]
+        for k in 0..d { s[k] += (v[k] ^ 128).to_i32() - 128 }
+    } else {
+        let v = vecs[2 * d * id..2 * d * id + 2 * d]
+        for k in 0..d {
+            let x = v[2 * k].to_u32() | (v[2 * k + 1].to_u32() << 8)
+            s[k] += (x ^ 32768).to_i32() - 32768
+        }
+    }
+}
+
+/// `sum += times * the vector of the word w`. The values are small: at most 512 words, each counted 3 times, so no
+/// lane of the four added at once can wrap.
+fn Embedder.add(mut e: Embedder, p: Pack, w: [u8], times: u32) {
+    let (k, new) = Terms.add(mut e.words, w)
+    if new {
+        let r = Embedder.new_row(mut e, p, w)
+        e.row.push(r)
+    }
+    let r = e.row[k.to_u64()].to_u64()
+    if r == 0 { return }
+    let all = e.rows.view_of()
+    let row = all[(r - 1) * e.dim..r * e.dim]
+    let d = e.sum.len()
+    let sum = e.sum.items.slice_mut(0, d)
+    let at: u64 = 0
+    while at < d {
+        let v = std.simd.i32x4.load_slice(row, at)
+        let s = std.simd.i32x4.load_slice(sum, at)
+        for _ in 0..times { s = std.simd.i32x4.wrapping_add(s, v) }
+        std.simd.i32x4.store_slice(s, mut sum, at)
+        at += 4
+    }
+}
+
+/// Brings the sum into -127..127, the largest to the edge, as one signed byte each in `out`; returns the sum of squares
+/// of those bytes and clears the sum.
+fn Embedder.quantize(mut e: Embedder, mut out: std.bytes.Bytes) -> u64 {
+    let mx: i64 = 0
+    for k in 0..e.dim {
+        let v = e.sum[k].to_i64()
+        let a = if v < 0 { 0 - v } else { v }
+        if a > mx { mx = a }
+    }
+    let norm: i64 = 0
+    for k in 0..e.dim {
+        let v = e.sum[k].to_i64()
+        let q: i64 = if mx == 0 {
+            0
+        } else if v >= 0 {
+            (2 * v * TOP + mx) / (2 * mx)
+        } else {
+            0 - (((0 - 2) * v * TOP + mx) / (2 * mx))
+        }
+        out.push_byte((if q < 0 { q + 256 } else { q }).to_u8())
+        norm += q * q
+        e.sum[k] = 0
+    }
+    norm.to_u64()
+}
+
+/// An entity and how well it matches.
+@derive(Copy)
+struct Found { score: f64, doc: u32 }
+
+/// Keeps the KEEP highest, ties to the smaller number; entities must arrive in number order.
+fn keep(mut best: Vec<Found>, score: f64, doc: u32) {
+    if best.len() == KEEP {
+        if score <= best[KEEP - 1].score { return }
+        best.truncate(KEEP - 1)
+    }
+    let i = best.len()
+    best.push(Found { score, doc })
+    while i > 0 && best[i - 1].score < score {
+        best[i] = best[i - 1]
+        i -= 1
+    }
+    best[i] = Found { score, doc }
+}
+
+/// The open search files of one folder.
+pub linear struct Searcher { priv idx: std.ReadMap, priv vec: Option<std.ReadMap>, priv pack: Option<Pack>, nd: u64, nt: u64 }
+
+/// How a question is asked.
+@derive(Copy, Eq)
+pub enum Mode { Words, Meaning, Joined }
+
+pub fn mode_of(s: str) -> Option<Mode> {
+    match s {
+        "words" => .Some(.Words),
+        "meaning" => .Some(.Meaning),
+        "joined" => .Some(.Joined),
+        _ => .None,
+    }
+}
+
+/// The dot product of two vectors of signed bytes whose length is a multiple of 16.
+fn dot(a: [u8], b: [u8]) -> i32 {
+    let acc = std.simd.i32x4.splat(0)
+    let k: u64 = 0
+    while k < b.len() {
+        acc = std.simd.i8x16.sdot(acc, std.simd.i8x16.load(a, k), std.simd.i8x16.load(b, k))
+        k += 16
+    }
+    std.simd.i32x4.reduce_add(acc)
+}
+
+fn question_vector(p: Pack, query: str, mut q: std.bytes.Bytes) -> u64 {
+    let e = Embedder.new(p.dim)
+    let words = Words.new()
+    split_into(std.bytes.of_str(query), mut words)
+    let from: u64 = 0
+    let count = words.ends.len()
+    for k in 0..(if count < MAX_PIECES { count } else { MAX_PIECES }) {
+        let to = words.ends[k].to_u64()
+        e.add(p, words.b.view_of()[from..to], 1)
+        from = to
+    }
+    Embedder.quantize(mut e, mut q)
+}
+
+/// Adds 1/(60+rank) from both lists, in fixed point so that the order is exact.
+fn joined(a: Vec<Found>, b: Vec<Found>) -> Vec<Found> {
+    let all: Vec<(u32, u64)> = []
+    for i in 0..a.len() { all.push((a[i].doc, 4294967296 / (RRF + i + 1))) }
+    for i in 0..b.len() { all.push((b[i].doc, 4294967296 / (RRF + i + 1))) }
+    all.sort_by { x, y => x.0.cmp(y.0) }
+    let out: Vec<Found> = Vec.with_capacity(KEEP)
+    let i: u64 = 0
+    while i < all.len() {
+        let (doc, score) = all[i]
+        while i + 1 < all.len() && all[i + 1].0 == doc {
+            i += 1
+            score += all[i].1
+        }
+        keep(mut out, score.to_f64(), doc)
+        i += 1
+    }
+    out
+}

@@ -1,0 +1,111 @@
+/// CDK reader, part 11: the first pass for the files CDK needs that have no facts, because git does not list them
+/// (a start file under an ignored `bin/`) or because no language reads them (JSON modules). They are parsed here,
+/// once, and their trees go to `syntax.extra` (docs/formats.md, the calls tree).
+namespace grafel.cdk
+
+/// What `discover` found: the frames of syntax.extra and the list extra.inputs.
+struct Found { frames: std.bytes.Bytes, listed: Vec<u8> }
+
+/// Writes `dir/syntax.extra` and `dir/extra.inputs` for the TypeScript facts in `dir`, both empty when the
+/// repository has no CDK app. `pack` is the TypeScript grammar.
+pub fn discover(root: str, dir: str, pack: str, files: str = "") needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
+        grafel.syntax.BadQuery }
+{
+    let got = Found { frames: std.bytes.Bytes.new(), listed: [] }
+    let facts_map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/syntax.facts"))?
+    defer { let _ = try std.ReadMap.close(move facts_map) }
+    let facts = facts_map.view_of()
+    let extra_path = "$dir/syntax.extra"
+    if contains_bytes(facts, b"aws-cdk") { walk(root, facts, pack, extra_path, files, mut got)? }
+    // Published like every output of a lean run: the same bytes keep the old file, and what reads it is not run again.
+    grafel.facts.write_publish(extra_path, got.frames.view_of())?
+    let inputs_path = "$dir/extra.inputs"
+    grafel.facts.write_publish(inputs_path, got.listed.view_of())?
+}
+
+priv fn walk(root: str, facts: [u8], pack: str, extra_path: str, files: str, mut got: Found) needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
+        grafel.syntax.BadQuery }
+{
+    let paths: Vec<str> = []
+    let trees: Map<str, Saved> = []
+    let cdk_files: Vec<str> = []
+    let app_files: Vec<str> = []
+    survey(facts, false, mut paths, mut trees, mut cdk_files, mut app_files)?
+    if cdk_files.len() == 0 { return }
+    let it = It.new()
+    let l = new_load(root, move paths, true)
+    l.trees = move trees
+    let mark = (it.vals.len(), it.objs.len(), it.arrs.len())
+    let names = listed_names(mut it, root, files)?
+    let apps = find_apps(mut it, mut l, cdk_files, app_files, names.view_of())?
+    if apps.len() > 0 {
+        let parser = grafel.syntax.Parser.open(pack)?
+        defer parser.close()
+        let queue: Vec<str> = []
+        for a in apps { queue.push(a.entry.clone()) }
+        let done: Map<str, bool> = []
+        let at: u64 = 0
+        while at < queue.len() {
+            let path = queue[at].clone()
+            at += 1
+            if done.contains(path) { continue }
+            done.insert(path.clone(), true)
+            if !l.trees.contains(path) && !add_extra(mut l, parser, path, mut got.frames)? { continue }
+            let .Some(t) = l.trees.get_cloned(path) else { continue }
+            it.a.nodes.truncate(0)
+            it.a.kids.truncate(0)
+            // Only the apps of a later run ask what was looked at for them; here `inputs` has it all.
+            l.log.truncate(0)
+            l.packages_told = false
+            // The values of the settings files read for the file before: what is needed of them is kept as text.
+            it.vals.truncate(mark.0)
+            it.objs.truncate(mark.1)
+            it.arrs.truncate(mark.2)
+            let m = add_module(mut it, path, if t.extra { got.frames.view_of() } else { facts }, t)?
+            for spec in specs_of(it, m, 0) {
+                if resolve_spec(mut it, mut l, path, spec)? is .Some(target) { queue.push(target) }
+            }
+        }
+    }
+    // The extra trees are part of what this run made: a damaged file of them is noticed.
+    l.inputs.insert(extra_path.clone(), hex(std.crypto.sha256(got.frames.view_of())))
+    got.listed = input_list(l)
+}
+
+/// Parses a file that has no tree and appends its frame: a source git does not list, or a JSON file, which reads as
+/// a module whose default export is its value. False when there is nothing to read.
+priv fn add_extra(mut l: Load, parser: grafel.syntax.Parser, path: str, mut frames: std.bytes.Bytes) -> bool
+    needs { std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let .Some(text) = input(mut l, path)? else { return false }
+    let data: Vec<u8> = []
+    if path.ends_with(".json") {
+        for c in b"export default " { data.push(c) }
+    }
+    for c in text { data.push(c) }
+    let row: Option<grafel.wire.Row> = try {
+        let tree = parser.parse(data.view_of())?
+        .Some(grafel.extract.calls.tree_row(parser, tree, data.view_of(), true))
+    } catch {
+        grafel.syntax.TooSlow { .. } => .None,
+        grafel.syntax.ParseFailed { .. } => .None,
+    }
+    let .Some(z) = row else { return false }
+    let record = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut record, std.bytes.of_str(path))
+    grafel.wire.put_row(mut record, z)
+    let from = frames.len()
+    frames.push_u32_le(record.len().to_u32())
+    frames.push_bytes(record.view_of())
+    // Where the two parts of the row are, read back as `survey` reads them.
+    let paths: Vec<str> = []
+    let one: Map<str, Saved> = []
+    let none: Vec<str> = []
+    let none2: Vec<str> = []
+    survey(frames.view_of()[from..frames.len()], true, mut paths, mut one, mut none, mut none2)?
+    let .Some(s) = one.get_cloned(path) else { return false }
+    l.trees.insert(path.clone(), Saved { extra: true, names: from + s.names, names_len: s.names_len, at: from + s.at, len: s.len })
+    true
+}

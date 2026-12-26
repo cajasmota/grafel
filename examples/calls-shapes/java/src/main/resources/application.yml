@@ -1,0 +1,7 @@
+app:
+  orders: orders-inbox
+  bus: ${BUS_NAME:shop-bus}
+  report: report-queue
+  partial: ${UNSET_PREFIX}-queue
+billing:
+  queue-url: billing-queue

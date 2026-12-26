@@ -1,0 +1,47 @@
+App -CALLS-> OrderList  :4
+Cart -EXTENDS-> outside -1  :4
+Cart.render -CALLS-> OrderList  :6
+Cart.tsx -IMPORTS-> OrderList.tsx  :1
+Cart.tsx -IMPORTS-> outside -2  :1
+OrderList -CALLS-> Empty  :14
+OrderList -CALLS-> OrderRow  :17
+OrderList -CALLS-> outside -3  :16
+OrderList -CALLS-> outside -4  :17
+OrderList -CALLS-> useCount  :13
+OrderList -CALLS-> useOrders  :12
+OrderList.tsx -IMPORTS-> OrderRow.tsx  :1
+OrderList.tsx -IMPORTS-> outside -2  :1
+OrderList.tsx -IMPORTS-> types.ts  :1
+OrderList.tsx -IMPORTS-> useOrders.ts  :1
+OrderRow -CALLS-> formatTotal  :3
+OrderRow.tsx -IMPORTS-> types.ts  :1
+app.tsx -IMPORTS-> OrderList.tsx  :1
+field Order.id: -  :1
+field Order.total: -  :1
+field OrderListProps.limit: -  :6
+field OrderListProps.title: -  :6
+field Store.rows: -  :3
+file Cart.tsx  -:0
+file OrderList.tsx  -:0
+file OrderRow.tsx  -:0
+file app.tsx  -:0
+file types.ts  -:0
+file useOrders.ts  -:0
+file util.ts  -:0
+function App  src/app.tsx:3
+function Cart.render  src/components/Cart.tsx:5
+function Empty  src/components/OrderList.tsx:22
+function OrderList  src/components/OrderList.tsx:11
+function OrderRow  src/components/OrderRow.tsx:3
+function Store.first  src/util.ts:6
+function formatTotal  src/types.ts:8
+function total  src/util.ts:11
+function useCount  src/hooks/useOrders.ts:7
+function useOrders  src/hooks/useOrders.ts:3
+type Cart  src/components/Cart.tsx:4
+type Order  src/types.ts:1
+type OrderListProps  src/components/OrderList.tsx:6
+type Status  src/types.ts:6
+type Store  src/util.ts:3
+useOrders.ts -IMPORTS-> types.ts  :1
+util.ts -IMPORTS-> types.ts  :1

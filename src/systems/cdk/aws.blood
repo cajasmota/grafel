@@ -1,0 +1,1249 @@
+/// CDK reader, part 5: what CDK classes and methods mean. The meaning is in rules/cdk/; only following values
+/// is code here.
+namespace grafel.cdk
+
+/// Reads a rule table into the heap, as a value.
+fn json_value(mut it: It, c: std.json.Cursor) -> u32 fails { std.json.Bad, std.Malformed } {
+    let k = c.kind()?
+    if k == std.json.Kind.Object {
+        let o = new_obj(mut it)
+        let at = c
+        loop {
+            match at.next_field()? {
+                .None => break,
+                .Some(f) => {
+                    let key = std.text.from_utf8_slice(f.key_raw)?
+                    let v = json_value(mut it, f.value)?
+                    obj_put(mut it, o, "$key", v, 0, 0, "")
+                }
+            }
+        }
+        return obj_val(mut it, o)
+    }
+    if k == std.json.Kind.Array {
+        let out: Vec<u32> = []
+        let at = c
+        loop {
+            match at.next_elem()? {
+                .None => break,
+                .Some(e) => out.push(json_value(mut it, e)?),
+            }
+        }
+        return arr_val(mut it, move out)
+    }
+    if k == std.json.Kind.Number {
+        let n = c.as_u64()?
+        return num_val(mut it, n.to_i64())
+    }
+    if k == std.json.Kind.Str {
+        let s = c.as_str()?
+        return str_val(mut it, s)
+    }
+    V_UNDEF
+}
+
+fn load_table(mut it: It, text: [u8]) fails { std.json.Bad, std.Malformed } {
+    let top = std.json.Cursor.new(text)
+    if top.next_doc()? is .Some(d) { it.table = json_value(mut it, d)? }
+}
+
+fn field_of_val(it: It, v: u32, key: str) -> u32 {
+    match get(it, v) {
+        .Obj(o) => obj_get(it, o, key),
+        _ => V_UNDEF,
+    }
+}
+
+fn tstr(it: It, v: u32, key: str) -> str {
+    let x = field_of_val(it, v, key)
+    known_str(it, x) ?? ""
+}
+
+fn class_spec(it: It, p: str) -> u32 {
+    let classes = field_of_val(it, it.table, "classes")
+    field_of_val(it, classes, p)
+}
+
+fn value_spec(it: It, p: str) -> u32 {
+    let values = field_of_val(it, it.table, "values")
+    field_of_val(it, values, p)
+}
+
+fn listed(it: It, key: str, name: str) -> bool {
+    let l = field_of_val(it, it.table, key)
+    let .Some(items) = items_of(it, l) else { return false }
+    for x in items {
+        if get(it, x) is .Str(s) && s == name { return true }
+    }
+    false
+}
+
+/// The module of an import specifier as the tables name it: `aws-sqs`, `core`, `constructs`, `path`.
+fn norm_lib(spec: str) -> str {
+    if spec == "path" || spec == "node:path" { return "path" }
+    if spec == "constructs" { return "constructs" }
+    if spec == "aws-cdk-lib" || spec == "@aws-cdk/core" { return "core" }
+    let rest = if spec.starts_with("aws-cdk-lib/") { spec[12..spec.len()].clone() }
+        else if spec.starts_with("@aws-cdk/") { spec[9..spec.len()].clone() }
+        else { return "ext:$spec" }
+    let first = rest.split("/")[0].clone()
+    if first.ends_with("-alpha") { return first[0..first.len() - 6].clone() }
+    first
+}
+
+fn lib_of_import(mut it: It, spec: str, name: str) -> u32 {
+    let m = norm_lib(spec)
+    if name == "*" || name == "default" { return val(mut it, V.Lib(m)) }
+    if m == "core" { return lib_member(mut it, "core", name) }
+    val(mut it, V.Lib("$m.$name"))
+}
+
+fn holds_role(it: It, r: u32) -> bool {
+    let lib = it.res[r.to_u64()].lib.clone()
+    tstr(it, class_spec(it, lib), "holds") == "role"
+}
+
+fn add_link(mut it: It, from: u32, to: u32, kind: str, file: u32, line: u32, note: str, env: str, cond: str) {
+    let k = kind
+    if k == "none" { return }
+    if !is_end(it, from) || !is_end(it, to) { return }
+    // What an export stands for is known only when every app is read; so is what `auto` means for it.
+    let real = if k == "auto" && it.res[to.to_u64()].kind != "" { auto_kind(it.res[to.to_u64()].kind) } else { k }
+    if it.links.len() >= 200000 {
+        report(mut it, "limit: too many links")
+        return
+    }
+    it.links.push(Link { from, to, kind: real.clone(), file, line, cond: cond.clone(), note: note.clone(), env: env.clone(), state: "", pos: "", filter: "" })
+}
+
+/// A resource, or an export that may turn out to be one.
+fn is_end(it: It, r: u32) -> bool { it.res[r.to_u64()].kind != "" || it.res[r.to_u64()].imp != "" }
+
+fn auto_kind(target: str) -> str {
+    if target == "function" || target == "state-machine" || target == "task" { "TRIGGERS" } else { "SENDS_TO" }
+}
+
+/// The resources a value stands for: a resource, an attribute of one, a text made of them.
+fn targets_of(mut it: It, v: u32, d: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if d > 4 { return out }
+    for x in alts(it, v) {
+        match get(it, x) {
+            .Res(r) => {
+                if it.res[r.to_u64()].kind != "" || it.res[r.to_u64()].imp != "" || holds_role(it, r) { out.push(r) }
+                else {
+                    // A construct of the project that stands for the resource it holds.
+                    let p = res_member(mut it, r, "grantPrincipal")
+                    if get(it, p) is .Res(q) && q != r { out.push(q) }
+                }
+            }
+            .Libv(l) => {
+                if it.libs[l.to_u64()].key == "role" {
+                    let a0 = arg(it.libs[l.to_u64()].args, 0)
+                    if get(it, a0) is .Res(r) { out.push(r) }
+                }
+            }
+            _ => {
+                let found: Vec<(u32, str)> = []
+                refs(it, x, 0, mut found)
+                for p in found {
+                    let (r, _) = p
+                    out.push(r)
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A value found at a path of the props: where it was written, and under which condition.
+struct At { v: u32, file: u32, line: u32, cond: str }
+
+/// Every value at a dotted path of an object, `*` standing for each element of a list.
+fn walk_path(mut it: It, v: u32, parts: [str], at: u64, file: u32, line: u32, cond: str, mut out: Vec<At>) {
+    if at >= parts.len() {
+        out.push(At { v, file, line, cond: cond.clone() })
+        return
+    }
+    if parts[at] == "*" {
+        if get(it, v) is .Obj(o) {
+            for x in values_of(it, o) { walk_path(mut it, x, parts, at + 1, file, line, cond, mut out) }
+            return
+        }
+        if items_of(it, v) is .Some(list) {
+            for x in list { walk_path(mut it, x, parts, at + 1, file, line, cond, mut out) }
+        }
+        return
+    }
+    for x in alts(it, v) {
+        let from = match get(it, x) {
+            .Obj(o) => o,
+            .Res(r) => it.res[r.to_u64()].fields,
+            _ => continue,
+        }
+        if entry_at(it, from, parts[at]) is .Some(k) {
+            let e = it.objs[from.to_u64()].entries[k].clone()
+            let c = both(cond, e.cond)
+            walk_path(mut it, e.val, parts, at + 1, e.file, e.line, c, mut out)
+        }
+    }
+}
+
+/// Where a key of the props was written, or `n`'s place.
+fn at_entry(it: It, props: u32, key: str, n: u32) -> (u32, u32) {
+    if get(it, props) is .Obj(o) {
+        if entry_at(it, o, key) is .Some(k) {
+            return (it.objs[o.to_u64()].entries[k].file, it.objs[o.to_u64()].entries[k].line)
+        }
+    }
+    (file_at(it, n), line_at(it, n))
+}
+
+/// The environment of a function: every entry that holds a resource's name, URL or ARN.
+fn env_entries(mut it: It, r: u32, env: u32) {
+    for x in alts(it, env) {
+        let .Obj(o) = get(it, x) else {
+            if !(get(it, x) is .Undef) { report(mut it, "an environment that is not an object in the code") }
+            continue
+        }
+        for k in 0..it.objs[o.to_u64()].entries.len() {
+            let e = it.objs[o.to_u64()].entries[k].clone()
+            if e.key.starts_with("%") {
+                report(mut it, "an environment with entries that are not known")
+                continue
+            }
+            env_one(mut it, r, e.key, e.val, e.file, e.line, both(it.cond, e.cond))
+        }
+    }
+}
+
+fn env_one(mut it: It, r: u32, key: str, v: u32, file: u32, line: u32, cond: str) {
+    // A monitoring wrapper is the handler; the real one is in a variable of its own.
+    if listed(it, "handler_variables", key) {
+        let f = it.res[r.to_u64()].fields
+        obj_put(mut it, f, "%wrapped", v, file, line, "")
+    }
+    if it.envs.len() < 20000 { it.envs.push((r, key.clone(), v)) }
+    let found: Vec<(u32, str)> = []
+    refs(it, v, 0, mut found)
+    for p in found {
+        let (t, attr) = p
+        if listed(it, "names", attr) { add_link(mut it, t, r, "PASSES_NAME", file, line, "", key, cond) }
+    }
+}
+
+fn add_grant(mut it: It, target: u32, who: u32, kind: str, file: u32, line: u32, note: str) {
+    for p in targets_of(mut it, who, 0) {
+        let pk = it.res[p.to_u64()].kind.clone()
+        if pk != "function" && pk != "task" && pk != "state-machine" && !holds_role(it, p) { continue }
+        let full = note.clone()
+        if it.via != "" {
+            if full != "" { full.push(";") }
+            full.push("via=")
+            full.push(it.via)
+        }
+        it.grants.push(Grant { target, who: p, kind: kind.clone(), file, line, cond: it.cond.clone(), note: full, by_name: "", state: "", pos: "" })
+    }
+}
+
+/// The link kinds an action gives on a resource of this kind.
+fn action_kinds(action: str, kind: str, mut out: Vec<str>) {
+    let service = match kind { "table" => "dynamodb", "bucket" => "s3", "queue" => "sqs", "topic" => "sns", "event-bus" => "events", "function" => "lambda", "stream" => "kinesis", "state-machine" => "states", _ => "" }
+    if service == "" { return }
+    let parts = action.split(":")
+    if action != "*" && (parts.len() != 2 || parts[0] != service) { return }
+    let verb = if action == "*" { "*" } else { parts[1].clone() }
+    let stem = verb.replace("*", "")
+    let reads = kind == "table" || kind == "bucket"
+    let r = false
+    let w = false
+    let s = false
+    if stem == "" {
+        if reads { r = true; w = true } else { s = true }
+    } else if kind == "table" {
+        for p in ["Get", "BatchGet", "Query", "Scan", "Describe", "List", "ConditionCheck", "PartiQLSelect"] { if stem.starts_with(p) { r = true } }
+        for p in ["Put", "Update", "Delete", "BatchWrite", "PartiQLInsert", "PartiQLUpdate", "PartiQLDelete", "Restore"] { if stem.starts_with(p) { w = true } }
+    } else if kind == "bucket" {
+        for p in ["Get", "List", "Head"] { if stem.starts_with(p) { r = true } }
+        for p in ["Put", "Delete", "Abort", "Restore", "Replicate"] { if stem.starts_with(p) { w = true } }
+    } else if kind == "queue" {
+        s = stem.starts_with("SendMessage")
+    } else if kind == "topic" {
+        s = stem.starts_with("Publish")
+    } else if kind == "event-bus" {
+        s = stem.starts_with("PutEvents")
+    } else if kind == "stream" {
+        s = stem.starts_with("PutRecord")
+        r = stem.starts_with("Get") || stem.starts_with("Describe") || stem.starts_with("Subscribe") || stem.starts_with("List")
+    } else if kind == "state-machine" {
+        s = stem.starts_with("Start")
+    } else {
+        s = stem.starts_with("Invoke")
+    }
+    if r && !out.contains("MAY_READ") { out.push("MAY_READ") }
+    if w && !out.contains("MAY_WRITE") { out.push("MAY_WRITE") }
+    if s && !out.contains("SENDS_TO") { out.push("SENDS_TO") }
+}
+
+/// `dynamodb:Query` and the like, from values that may be lists.
+fn action_texts(it: It, v: u32, mut out: Vec<str>) {
+    match get(it, v) {
+        .Str(s) => out.push(s.clone()),
+        .Arr(a) => { for x in it.arrs[a.to_u64()] { action_texts(it, x, mut out) } }
+        .OneOf(a) => { for x in it.arrs[a.to_u64()] { action_texts(it, x, mut out) } }
+        _ => {}
+    }
+}
+
+/// A text the code builds around a resource, with the index it names: `.../index/x`.
+fn index_of(it: It, v: u32) -> str {
+    let s = show_str(it, v)
+    let parts = s.split("/index/")
+    if parts.len() == 2 && parts[1] != "" && parts[1] != "*" { "index=${parts[1]}" } else { "" }
+}
+
+/// The props object of a value object, made when it has none.
+fn libv_props(mut it: It, l: u32) -> u32 {
+    let i = l.to_u64()
+    if it.libs[i].args.len() == 0 {
+        let o = new_obj(mut it)
+        let v = obj_val(mut it, o)
+        it.libs[i].args.push(v)
+    }
+    it.libs[i].args[0]
+}
+
+fn apply_policy(mut it: It, who: u32, stmt: u32, n: u32) {
+    for x in alts(it, stmt) {
+        match get(it, x) {
+            .Libv(l) => {
+                if it.libs[l.to_u64()].key != "aws-iam.PolicyStatement" {
+                    report(mut it, "a policy statement that is not written in the code")
+                    continue
+                }
+                let props = libv_props(mut it, l)
+                let effect = field_of_val(it, props, "effect")
+                if get(it, effect) is .Lib(e2) && e2.ends_with("DENY") { continue }
+                let actions: Vec<str> = []
+                let av = field_of_val(it, props, "actions")
+                action_texts(it, av, mut actions)
+                let (file, line) = at_entry(it, props, "resources", n)
+                let rs = field_of_val(it, props, "resources")
+                let list = items_of(it, rs) ?? [rs]
+                for one in list {
+                    let found = targets_of(mut it, one, 0)
+                    if found.len() == 0 {
+                        policy_by_name(mut it, who, one, actions, file, line)
+                        continue
+                    }
+                    let note = index_of(it, one)
+                    for t in found {
+                        let kinds: Vec<str> = []
+                        let tk = it.res[t.to_u64()].kind.clone()
+                        // For an export the service of the action says what it must be.
+                        for a in actions {
+                            if tk != "" { action_kinds(a, tk, mut kinds) }
+                            else { action_kinds(a, kind_of_service(a.split(":")[0]), mut kinds) }
+                        }
+                        for k in kinds { add_grant(mut it, t, who, k, file, line, note) }
+                    }
+                }
+            }
+            .Arr(a) => { for y in arr_items(it, a) { apply_policy(mut it, who, y, n) } }
+            .Undef => {}
+            _ => report(mut it, "a policy statement that is not written in the code"),
+        }
+    }
+}
+
+/// A policy on an ARN written as text: a link when it names one resource whole (decided when all are known).
+fn policy_by_name(mut it: It, who: u32, one: u32, actions: [str], file: u32, line: u32) {
+    let text = show_str(it, one)
+    let named = false
+    for a in actions {
+        let service = a.split(":")[0].clone()
+        let what = named_by_text(text, service)
+        if what == "" { continue }
+        let kinds: Vec<str> = []
+        action_kinds(a, kind_of_service(service), mut kinds)
+        for k in kinds {
+            for p in targets_of(mut it, who, 0) {
+                it.grants.push(Grant { target: NONE, who: p, kind: k.clone(), file, line, cond: it.cond.clone(), note: "", by_name: what.clone(), state: "", pos: "" })
+                named = true
+            }
+        }
+    }
+    if !named { report(mut it, "a policy on a wildcard or an ARN written as text: no link") }
+}
+
+/// Every statement of a Policy or a PolicyDocument, for one principal.
+fn apply_document(mut it: It, who: u32, doc: u32, n: u32) {
+    for x in alts(it, doc) {
+        match get(it, x) {
+            .Libv(l) => {
+                let props = libv_props(mut it, l)
+                let st = field_of_val(it, props, "statements")
+                apply_policy(mut it, who, st, n)
+            }
+            .Res(r) => {
+                let f = it.res[r.to_u64()].fields
+                let st = obj_get(it, f, "%statements")
+                apply_policy(mut it, who, st, n)
+                let roles = obj_get(it, f, "%roles")
+                if get(it, roles) is .Arr(a) { it.arrs[a.to_u64()].push(who) }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// An event source: what it reads triggers the function.
+fn source_link(mut it: It, src: u32, to: u32, file: u32, line: u32) {
+    for x in alts(it, src) {
+        match get(it, x) {
+            .Libv(l) => {
+                let key = it.libs[l.to_u64()].key.clone()
+                let spec = value_spec(it, key)
+                if tstr(it, spec, "role") != "source" {
+                    report(mut it, "unknown event source $key")
+                    continue
+                }
+                let a0 = arg(it.libs[l.to_u64()].args, 0)
+                let cond = both(it.cond, it.libs[l.to_u64()].cond)
+                let opts = arg(it.libs[l.to_u64()].args, 1)
+                let filters = field_of_val(it, opts, "filters")
+                // A list of one filter is that filter.
+                if get(it, filters) is .Arr(one) && it.arrs[one.to_u64()].len() == 1 { filters = it.arrs[one.to_u64()][0] }
+                let text = filter_text(mut it, filters)
+                for f in targets_of(mut it, a0, 0) {
+                    add_link(mut it, f, to, "TRIGGERS", file, line, "", "", cond)
+                    set_filter(mut it, f, to, text)
+                }
+            }
+            .Arr(a) => { for y in arr_items(it, a) { source_link(mut it, y, to, file, line) } }
+            .Undef => {}
+            _ => report(mut it, "an event source that is not written in the code"),
+        }
+    }
+}
+
+/// A value object that says where something is delivered (a target, a subscription, a destination): links `from`
+/// to it. `at_n`: take the line of the statement instead of the object's.
+fn deliver(mut it: It, from: u32, what: u32, role: str, note: str) {
+    for x in alts(it, what) {
+        match get(it, x) {
+            .Libv(l) => {
+                let key = it.libs[l.to_u64()].key.clone()
+                let spec = value_spec(it, key)
+                if tstr(it, spec, "role") != role {
+                    report(mut it, "unknown $role $key")
+                    continue
+                }
+                let a0 = arg(it.libs[l.to_u64()].args, 0)
+                let prop = tstr(it, spec, "prop")
+                if prop != "" { a0 = field_of_val(it, a0, prop) }
+                let link = tstr(it, spec, "link")
+                let file = it.libs[l.to_u64()].file
+                let line = it.libs[l.to_u64()].line
+                let cond = both(it.cond, it.libs[l.to_u64()].cond)
+                let opts = arg(it.libs[l.to_u64()].args, 1)
+                let policy = field_of_val(it, opts, "filterPolicy")
+                if get(it, policy) is .Undef { policy = field_of_val(it, opts, "filterPolicyWithMessageBody") }
+                let text = filter_text(mut it, policy)
+                for t in targets_of(mut it, a0, 0) {
+                    add_link(mut it, from, t, link, file, line, note, "", cond)
+                    set_filter(mut it, from, t, text)
+                }
+            }
+            .Arr(a) => { for y in arr_items(it, a) { deliver(mut it, from, y, role, note) } }
+            .Undef => {}
+            _ => report(mut it, "a $role that is not written in the code"),
+        }
+    }
+}
+
+/// The function behind a route integration, with where the integration is written.
+fn integrate(mut it: It, route: u32, integ: u32, n: u32) {
+    for x in alts(it, integ) {
+        match get(it, x) {
+            .Libv(l) => {
+                let key = it.libs[l.to_u64()].key.clone()
+                let spec = value_spec(it, key)
+                if tstr(it, spec, "role") != "integration" {
+                    report(mut it, "an integration without a function: $key")
+                    continue
+                }
+                let at = if tstr(it, spec, "arg") == "1" { 1 } else { 0 }
+                let prop = tstr(it, spec, "prop")
+                let a = arg(it.libs[l.to_u64()].args, at)
+                if prop != "" { a = field_of_val(it, a, prop) }
+                let file = it.libs[l.to_u64()].file
+                let line = it.libs[l.to_u64()].line
+                let cond = both(it.cond, it.libs[l.to_u64()].cond)
+                for t in targets_of(mut it, a, 0) { add_link(mut it, route, t, "TRIGGERS", file, line, "", "", cond) }
+            }
+            .Undef => {}
+            _ => report(mut it, "an integration that is not written in the code"),
+        }
+    }
+}
+
+/// The filter of the link just made between the two.
+fn set_filter(mut it: It, from: u32, to: u32, text: str) {
+    let n = it.links.len()
+    if text != "" && n > 0 && it.links[n - 1].from == from && it.links[n - 1].to == to { it.links[n - 1].filter = text.clone() }
+}
+
+fn join_id(a: str, b: str) -> str {
+    if a == "" { return b.clone() }
+    "$a/$b"
+}
+
+/// A resource the reader makes itself: a route, or a part of a REST API.
+fn child_res(mut it: It, parent: u32, lib: str, kind: str, id: str, n: u32) -> u32 {
+    let r = new_res(mut it, NONE, lib, file_at(it, n), line_at(it, n))
+    let base = it.res[parent.to_u64()].path.clone()
+    it.res[r.to_u64()].path = join_id(base, id)
+    it.res[r.to_u64()].parent = parent
+    it.res[r.to_u64()].kind = kind.clone()
+    r
+}
+
+fn rest_root(mut it: It, api: u32, n: u32) -> u32 {
+    let f = it.res[api.to_u64()].fields
+    let have = obj_get(it, f, "%root")
+    if get(it, have) is .Res(r) { return r }
+    let root = child_res(mut it, api, "aws-apigateway.Resource", "", "Default", n)
+    let v = val(mut it, V.Res(root))
+    obj_put(mut it, f, "%root", v, 0, 0, "")
+    let rf = it.res[root.to_u64()].fields
+    let d = obj_get(it, f, "%default")
+    obj_put(mut it, rf, "%default", d, 0, 0, "")
+    root
+}
+
+fn rest_child(mut it: It, at: u32, part: str, opts: u32, n: u32) -> u32 {
+    let f = it.res[at.to_u64()].fields
+    let key = "%c:$part"
+    let have = obj_get(it, f, key)
+    if get(it, have) is .Res(r) { return r }
+    let c = child_res(mut it, at, "aws-apigateway.Resource", "", part, n)
+    let cf = it.res[c.to_u64()].fields
+    let d = field_of_val(it, opts, "defaultIntegration")
+    if get(it, d) is .Undef { d = obj_get(it, f, "%default") }
+    obj_put(mut it, cf, "%default", d, 0, 0, "")
+    let v = val(mut it, V.Res(c))
+    obj_put(mut it, f, key, v, 0, 0, "")
+    c
+}
+
+fn rest_path(mut it: It, at: u32, path: str, n: u32) -> u32 {
+    let r = at
+    for p in path.split("/") {
+        if p != "" {
+            let part = p.clone()
+            r = rest_child(mut it, r, part, V_UNDEF, n)
+        }
+    }
+    r
+}
+
+fn rest_method(mut it: It, at: u32, method: str, integ: u32, n: u32) -> u32 {
+    let route = child_res(mut it, at, "aws-apigateway.Method", "route", upper(method, true), n)
+    let i = integ
+    if get(it, i) is .Undef {
+        let f = it.res[at.to_u64()].fields
+        i = obj_get(it, f, "%default")
+    }
+    integrate(mut it, route, i, n)
+    val(mut it, V.Res(route))
+}
+
+/// The last word of `aws-apigatewayv2.HttpMethod.POST`.
+fn enum_word(it: It, v: u32) -> str {
+    match get(it, v) {
+        .Lib(p) => { let parts = p.split("."); parts[parts.len() - 1].clone() }
+        _ => show_str(it, v),
+    }
+}
+
+fn http_route(mut it: It, api: u32, method: str, path: str, integ: u32, n: u32) {
+    let id = "$method${path.replace("/", "--")}"
+    let route = child_res(mut it, api, "aws-apigatewayv2.HttpRoute", "route", id, n)
+    integrate(mut it, route, integ, n)
+}
+
+fn add_routes(mut it: It, api: u32, opts: u32, n: u32) {
+    let p = field_of_val(it, opts, "path")
+    let path = show_str(it, p)
+    let ms = field_of_val(it, opts, "methods")
+    let methods: Vec<str> = []
+    if items_of(it, ms) is .Some(list) { for m in list { methods.push(enum_word(it, m)) } }
+    if methods.len() == 0 { methods.push("ANY") }
+    let integ = field_of_val(it, opts, "integration")
+    if get(it, integ) is .Undef {
+        let f = it.res[api.to_u64()].fields
+        integ = obj_get(it, f, "%default")
+    }
+    for m in methods { http_route(mut it, api, m, path, integ, n) }
+}
+
+fn code_of(mut it: It, r: u32, style: str, props: u32, n: u32) {
+    let c = Code {
+        res: r, style: style.clone(), entry: V_UNDEF, handler: V_UNDEF, runtime: "", file: file_at(it, n),
+        line: line_at(it, n), handler_line: 0, handler_file: 0, deffile: file_at(it, n), id: "", cond: it.cond.clone(),
+    }
+    let path = it.res[r.to_u64()].path.clone()
+    let parts = path.split("/")
+    c.id = parts[parts.len() - 1].clone()
+    c.handler = field_of_val(it, props, "handler")
+    if !(get(it, c.handler) is .Undef) {
+        let (hf, hl) = at_entry(it, props, "handler", n)
+        c.handler_file = hf
+        c.handler_line = hl
+    }
+    let rt = field_of_val(it, props, "runtime")
+    c.runtime = enum_word(it, rt)
+    let key = "entry"
+    if style == "asset" || style == "docker" || style == "cfn" {
+        key = "code"
+        let code = field_of_val(it, props, "code")
+        c.style = if style == "docker" { "docker" } else { "unknown" }
+        if get(it, code) is .Libv(l) {
+            let k = it.libs[l.to_u64()].key.clone()
+            let a0 = arg(it.libs[l.to_u64()].args, 0)
+            if k == "aws-lambda.Code.fromAsset" || k == "aws-lambda.AssetCode.fromAsset" || k == "aws-lambda.AssetCode" {
+                c.style = "asset"
+                c.entry = a0
+            } else if k == "aws-lambda.DockerImageCode.fromImageAsset" {
+                c.style = "docker"
+                c.entry = a0
+            } else if k == "aws-lambda.Code.fromInline" || k == "aws-lambda.InlineCode" {
+                c.style = "inline"
+            }
+        }
+    } else {
+        c.entry = field_of_val(it, props, "entry")
+        if style == "python" {
+            let index = field_of_val(it, props, "index")
+            if !(get(it, index) is .Undef) { c.runtime = show_str(it, index) } else { c.runtime = "index.py" }
+        }
+    }
+    if get(it, props) is .Obj(o) && entry_at(it, o, key) is .Some(_) {
+        let (f, l) = at_entry(it, props, key, n)
+        c.file = f
+        c.line = l
+    }
+    it.codes.push(c)
+}
+
+fn role_of(mut it: It, role: u32, f: u32) {
+    for p in targets_of(mut it, role, 0) {
+        if !it.roles.modify(p, { l => l.push(f) }) { it.roles.insert(p, [f]) }
+    }
+}
+
+/// What the props of a construct of a listed class do.
+fn effects(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
+    let i = r.to_u64()
+    let kind = it.res[i].kind.clone()
+    let physical = tstr(it, spec, "physical")
+    if physical != "" {
+        let p = field_of_val(it, props, physical)
+        if !(get(it, p) is .Undef) {
+            // A name with a part that is not known is no name.
+            let text = show_str(it, p)
+            if !text.contains("$${") { it.res[i].physical = text }
+        }
+    }
+    if tstr(it, spec, "state") != "" || tstr(it, spec, "machine") != "" {
+        let f = it.res[i].fields
+        obj_put(mut it, f, "%props", props, 0, 0, "")
+        if tstr(it, spec, "machine") != "" { it.machines.push(r) }
+    }
+    let shown = tstr(it, spec, "keep")
+    if shown != "" {
+        let found: Vec<At> = []
+        walk_path(mut it, props, shown.split("."), 0, 0, 0, "", mut found)
+        if found.len() > 0 {
+            let v = if found.len() == 1 { found[0].v } else {
+                let all: Vec<u32> = []
+                for k in 0..found.len() { all.push(found[k].v) }
+                arr_val(mut it, move all)
+            }
+            let text = filter_text(mut it, v)
+            let f = it.res[i].fields
+            let tv = str_val(mut it, text)
+            let parts = shown.split(".")
+            let word = if parts[parts.len() - 1] == "eventPattern" { "%pattern" } else { "%filter" }
+            obj_put(mut it, f, word, tv, 0, 0, "")
+        }
+    }
+    if tstr(it, spec, "export") != "" {
+        let name = field_of_val(it, props, "exportName")
+        if !(get(it, name) is .Undef) {
+            let export = show_str(it, name)
+            let v = field_of_val(it, props, "value")
+            if !export.contains("$${?}") && !export.contains("$${loop") {
+                for t in targets_of(mut it, v, 0) { it.exports.push((export.clone(), t)) }
+            }
+        }
+    }
+    let holds = tstr(it, spec, "holds")
+    if holds == "policy" {
+        let f = it.res[i].fields
+        let st = field_of_val(it, props, "statements")
+        let list = items_of(it, st) ?? []
+        let sv = arr_val(mut it, move list)
+        obj_put(mut it, f, "%statements", sv, 0, 0, "")
+        let roles = arr_val(mut it, [])
+        obj_put(mut it, f, "%roles", roles, 0, 0, "")
+        let given = field_of_val(it, props, "roles")
+        if items_of(it, given) is .Some(rs) {
+            let me = val(mut it, V.Res(r))
+            for x in rs { apply_document(mut it, x, me, n) }
+        }
+        return
+    }
+    if holds == "role" {
+        let me = val(mut it, V.Res(r))
+        let inl = field_of_val(it, props, "inlinePolicies")
+        if get(it, inl) is .Obj(o) { for d in values_of(it, o) { apply_document(mut it, me, d, n) } }
+        return
+    }
+    let env = tstr(it, spec, "env")
+    if env != "" {
+        let found: Vec<At> = []
+        walk_path(mut it, props, env.split("."), 0, 0, 0, "", mut found)
+        for x in 0..found.len() {
+            let v = found[x].v
+            env_entries(mut it, r, v)
+        }
+    }
+    let style = tstr(it, spec, "code")
+    if style != "" {
+        code_of(mut it, r, style, props, n)
+        let me = val(mut it, V.Res(r))
+        let role = field_of_val(it, props, "role")
+        if !(get(it, role) is .Undef) {
+            role_of(mut it, role, r)
+            let f = it.res[i].fields
+            obj_put(mut it, f, "%role", role, 0, 0, "")
+        }
+        let ip = field_of_val(it, props, "initialPolicy")
+        if !(get(it, ip) is .Undef) { apply_policy(mut it, me, ip, n) }
+        let events = field_of_val(it, props, "events")
+        if !(get(it, events) is .Undef) { let (ef, el) = at_entry(it, props, "events", n); source_link(mut it, events, r, ef, el) }
+        for k in ["onSuccess", "onFailure"] {
+            let d = field_of_val(it, props, k)
+            if !(get(it, d) is .Undef) { deliver(mut it, r, d, "destination", "") }
+        }
+    }
+    spec_links(mut it, r, spec, props, n)
+    let sources = tstr(it, spec, "sources")
+    if sources != "" {
+        let v = field_of_val(it, props, sources)
+        if !(get(it, v) is .Undef) { let (sf, sl) = at_entry(it, props, sources, n); source_link(mut it, v, r, sf, sl) }
+    }
+    let targets = tstr(it, spec, "targets")
+    if targets != "" {
+        if kind == "rule" {
+            let sched = field_of_val(it, props, "schedule")
+            if !(get(it, sched) is .Undef) { it.res[i].kind = "schedule" }
+        }
+        let t = field_of_val(it, props, targets)
+        if !(get(it, t) is .Undef) { deliver(mut it, r, t, "target", "") }
+    }
+    if it.res[i].lib == "aws-events.CfnRule" {
+        let sched = field_of_val(it, props, "scheduleExpression")
+        if !(get(it, sched) is .Undef) { it.res[i].kind = "schedule" }
+    }
+    api_effects(mut it, r, spec, props, n)
+}
+
+/// The links a table writes as paths of the props.
+fn spec_links(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
+    let links = field_of_val(it, spec, "links")
+    let .Some(list) = items_of(it, links) else { return }
+    for l in list {
+        let from = tstr(it, l, "from")
+        let to = tstr(it, l, "to")
+        let kind = tstr(it, l, "link")
+        let note = tstr(it, l, "note")
+        let froms: Vec<At> = []
+        let tos: Vec<At> = []
+        if from == "self" { let me = val(mut it, V.Res(r)); froms.push(At { v: me, file: 0, line: 0, cond: "" }) }
+        else { walk_path(mut it, props, from.split("."), 0, 0, 0, "", mut froms) }
+        if to == "self" { let me2 = val(mut it, V.Res(r)); tos.push(At { v: me2, file: 0, line: 0, cond: "" }) }
+        else { walk_path(mut it, props, to.split("."), 0, 0, 0, "", mut tos) }
+        for i in 0..froms.len() {
+            let av = froms[i].v
+            for j in 0..tos.len() {
+                let bv = tos[j].v
+                // The line is that of the property the table names, the far end first.
+                let file = if to != "self" { tos[j].file } else if from != "self" { froms[i].file } else { file_at(it, n) }
+                let line = if to != "self" { tos[j].line } else if from != "self" { froms[i].line } else { line_at(it, n) }
+                let cond = both(it.cond, both(froms[i].cond, tos[j].cond))
+                let filtered = tstr(it, l, "filter")
+                let text = ""
+                if filtered != "" {
+                    let got: Vec<At> = []
+                    walk_path(mut it, props, filtered.split("."), 0, 0, 0, "", mut got)
+                    if got.len() > 0 { let gv = got[0].v; text = filter_text(mut it, gv) }
+                }
+                for x in targets_of(mut it, av, 0) {
+                    for y in targets_of(mut it, bv, 0) {
+                        add_link(mut it, x, y, kind, file, line, note, "", cond)
+                        set_filter(mut it, x, y, text)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn api_effects(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
+    let api = tstr(it, spec, "api")
+    if api == "" { return }
+    let f = it.res[r.to_u64()].fields
+    let d = field_of_val(it, props, "defaultIntegration")
+    if !(get(it, d) is .Undef) { obj_put(mut it, f, "%default", d, 0, 0, "") }
+    if api == "rest" {
+        let handler = tstr(it, spec, "handler")
+        if handler != "" {
+            let h = field_of_val(it, props, handler)
+            let k = new_arr(mut it, [h])
+            let lv = new_libv(mut it, "aws-apigateway.LambdaIntegration", k, n)
+            let (hf, hl) = at_entry(it, props, handler, n)
+            if get(it, lv) is .Libv(l) {
+                it.libs[l.to_u64()].file = hf
+                it.libs[l.to_u64()].line = hl
+            }
+            let root = rest_root(mut it, r, n)
+            let proxy = field_of_val(it, props, "proxy")
+            if tstr(it, spec, "rootonly") != "" {
+                let _ = rest_method(mut it, root, "ANY", lv, n)
+            } else if !(get(it, proxy) is .Bool(false)) {
+                let _ = rest_method(mut it, root, "ANY", lv, n)
+                let p = rest_child(mut it, root, "{proxy+}", V_UNDEF, n)
+                let _ = rest_method(mut it, p, "ANY", lv, n)
+            } else {
+                let rf = it.res[root.to_u64()].fields
+                obj_put(mut it, rf, "%default", lv, 0, 0, "")
+            }
+        }
+    } else if api == "http" {
+        if !(get(it, d) is .Undef) {
+            let route = child_res(mut it, r, "aws-apigatewayv2.HttpRoute", "route", "$$default", n)
+            integrate(mut it, route, d, n)
+        }
+    } else if api == "websocket" {
+        for k in ["connect", "disconnect", "default"] {
+            let o = field_of_val(it, props, "${k}RouteOptions")
+            if get(it, o) is .Undef { continue }
+            let integ = field_of_val(it, o, "integration")
+            let route = child_res(mut it, r, "aws-apigatewayv2.WebSocketRoute", "route", "$$$k", n)
+            integrate(mut it, route, integ, n)
+        }
+    } else if api == "httproute" {
+        let a = field_of_val(it, props, "httpApi")
+        let integ = field_of_val(it, props, "integration")
+        let key = field_of_val(it, props, "routeKey")
+        let path = "/?"
+        let method = "ANY"
+        if get(it, key) is .Libv(l) {
+            let args = it.libs[l.to_u64()].args.clone()
+            path = show_str(it, arg(args, 0))
+            if args.len() > 1 { method = enum_word(it, args[1]) }
+        }
+        if get(it, a) is .Res(ar) { http_route(mut it, ar, method, path, integ, n) }
+    } else if api == "wsroute" {
+        let a = field_of_val(it, props, "webSocketApi")
+        let integ = field_of_val(it, props, "integration")
+        let key = field_of_val(it, props, "routeKey")
+        if get(it, a) is .Res(ar) {
+            let route = child_res(mut it, ar, "aws-apigatewayv2.WebSocketRoute", "route", show_str(it, key), n)
+            integrate(mut it, route, integ, n)
+        }
+    }
+}
+
+fn new_libv(mut it: It, key: str, args: u32, n: u32) -> u32 {
+    let l = it.libs.len().to_u32()
+    let list = arr_items(it, args)
+    it.libs.push(LibV { key: key.clone(), args: list, file: file_at(it, n), line: line_at(it, n), cond: it.cond.clone() })
+    val(mut it, V.Libv(l))
+}
+
+fn is_scope_value(it: It, v: u32) -> bool {
+    match get(it, v) {
+        .Res(r) => it.res[r.to_u64()].lib != "",
+        _ => false,
+    }
+}
+
+/// `new` of a library class.
+fn aws_new(mut it: It, p: str, args: [u32], n: u32) -> u32 {
+    let spec = class_spec(it, p)
+    let looks = args.len() >= 2 && is_scope_value(it, args[0]) && known_str(it, args[1]) is .Some(_)
+    let templated = args.len() >= 2 && is_scope_value(it, args[0]) && get(it, args[1]) is .Tpl(_)
+    // A class that only stands for something it is given, such as a function's alias.
+    let stands = tstr(it, spec, "stands")
+    if stands != "" {
+        let under = field_of_val(it, arg(args, 2), stands)
+        if !(get(it, under) is .Undef) { return under }
+    }
+    let rest = tstr(it, spec, "rest")
+    if rest != "" {
+        let props = arg(args, 2)
+        if rest == "resource" {
+            let parent = field_of_val(it, props, "parent")
+            let part = field_of_val(it, props, "pathPart")
+            if get(it, parent) is .Res(pr) { let c = rest_child(mut it, pr, show_str(it, part), props, n); return val(mut it, V.Res(c)) }
+        } else {
+            let on = field_of_val(it, props, "resource")
+            let method = field_of_val(it, props, "httpMethod")
+            let integ = field_of_val(it, props, "integration")
+            if get(it, on) is .Res(pr) { return rest_method(mut it, pr, show_str(it, method), integ, n) }
+        }
+        return unk(mut it, "resource")
+    }
+    // A listed class made without a scope is a value: `new ShellStep('Synth', ...)`.
+    let scoped = args.len() > 0 && is_scope_value(it, args[0])
+    let listed_construct = !(get(it, spec) is .Undef) && (scoped || tstr(it, spec, "construct") != "")
+    if listed_construct || looks || templated {
+        if it.res.len() >= MAX_RES {
+            report(mut it, "limit: too many instances")
+            return unk(mut it, "instance")
+        }
+        let r = new_res(mut it, NONE, p, file_at(it, n), line_at(it, n))
+        lib_construct(mut it, r, p, args, n)
+        return val(mut it, V.Res(r))
+    }
+    let a = new_arr(mut it, args.to_vec())
+    new_libv(mut it, p, a, n)
+}
+
+/// Gives instance `r` its place in the tree, and what its class means.
+fn lib_construct(mut it: It, r: u32, p: str, args: [u32], n: u32) {
+    let i = r.to_u64()
+    let spec = class_spec(it, p)
+    it.res[i].lib = p.clone()
+    it.res[i].file = file_at(it, n)
+    it.res[i].line = line_at(it, n)
+    it.res[i].cond = it.cond.clone()
+    if get(it, spec) is .Undef {
+        if p != "ext:unknown" { report(mut it, "unknown construct $p") }
+    }
+    let shape = tstr(it, spec, "construct")
+    if shape == "app" {
+        it.res[i].path = ""
+        return
+    }
+    let scope = arg(args, 0)
+    let base = "?"
+    match get(it, scope) {
+        .Res(s) => {
+            it.res[i].parent = s
+            base = it.res[s.to_u64()].path.clone()
+            it.res[i].cond = both(it.cond, it.res[s.to_u64()].cond)
+        }
+        _ => {
+            if shape != "stage" && shape != "stack" { report(mut it, "a construct whose scope is not known") } else { base = "" }
+        }
+    }
+    let idv = arg(args, 1)
+    let id = if get(it, idv) is .Undef { "Default" } else { show_str(it, idv) }
+    if id.contains("$${") { report(mut it, "a construct id that is not wholly known") }
+    it.res[i].path = join_id(base, id)
+    let kind = tstr(it, spec, "kind")
+    it.res[i].kind = kind
+    it.res[i].props = arg(args, 2)
+    effects(mut it, r, spec, arg(args, 2), n)
+}
+
+/// A call of a static function of a library class.
+fn aws_static(mut it: It, p: str, args: [u32], n: u32) -> u32 {
+    if p == "core.Stack.of" { return arg(args, 0) }
+    if p == "core.Fn.join" {
+        let sep = arg(args, 0)
+        let list = arg(args, 1)
+        if items_of(it, list) is .Some(items) {
+            let out = str_val(mut it, "")
+            for i in 0..items.len() {
+                if i > 0 { out = joined(mut it, out, sep) }
+                out = joined(mut it, out, items[i])
+            }
+            return out
+        }
+        return unk(mut it, "Fn.join")
+    }
+    if p == "core.Fn.importValue" {
+        let n0 = arg(args, 0)
+        let name = show_str(it, n0)
+        if name.contains("$${?}") || name.contains("$${loop") { return unk(mut it, "import") }
+        // A stand-in that becomes the exported resource when an app of the repository exports the name.
+        let r = new_res(mut it, NONE, "export", file_at(it, n), line_at(it, n))
+        it.res[r.to_u64()].imp = name
+        return val(mut it, V.Attr(r, "import"))
+    }
+    if p == "core.Fn.sub" {
+        let t = arg(args, 0)
+        let vars = arg(args, 1)
+        let out = substituted(mut it, t, vars)
+        let kept = new_arr(mut it, [t, vars])
+        it.subbed.insert(out, kept)
+        return out
+    }
+    if p == "aws-stepfunctions.Chain.start" || p == "aws-stepfunctions.Chain.custom" { return arg(args, 0) }
+    if p == "aws-stepfunctions.Chain.sequence" {
+        if state_of(it, arg(args, 0)) is .Some(first) { link_next(mut it, first, arg(args, 1)) }
+        return arg(args, 0)
+    }
+    if p.starts_with("core.Fn.") { return unk(mut it, "deploy value") }
+    if p == "aws-ssm.StringParameter.valueForStringParameter" || p == "aws-ssm.StringParameter.valueFromLookup" { return unk(mut it, "parameter") }
+    let parts = p.split(".")
+    if parts.len() == 3 && parts[2].starts_with("from") {
+        let class = "${parts[0]}.${parts[1]}"
+        let spec = class_spec(it, class)
+        if args.len() >= 2 && is_scope_value(it, args[0]) && !(get(it, spec) is .Undef) {
+            let r = new_res(mut it, NONE, class, file_at(it, n), line_at(it, n))
+            let i = r.to_u64()
+            let id = show_str(it, args[1])
+            if get(it, args[0]) is .Res(s) {
+                it.res[i].parent = s
+                let base = it.res[s.to_u64()].path.clone()
+                it.res[i].path = join_id(base, id)
+                it.res[i].cond = both(it.cond, it.res[s.to_u64()].cond)
+            }
+            it.res[i].kind = tstr(it, spec, "kind")
+            it.res[i].imported = true
+            if args.len() > 2 {
+                let text = show_str(it, args[2])
+                if !text.contains("$${") { it.res[i].physical = text }
+                let found: Vec<(u32, str)> = []
+                deep_refs(it, args[2], 0, mut found)
+                for x in found {
+                    let (t, _) = x
+                    let stands = it.res[t.to_u64()].imp.clone()
+                    if stands != "" { it.res[i].imp = stands }
+                }
+            }
+            return val(mut it, V.Res(r))
+        }
+    }
+    let a = new_arr(mut it, args.to_vec())
+    new_libv(mut it, p, a, n)
+}
+
+/// A member of a construct of a library class that its fields do not have.
+fn aws_member(mut it: It, r: u32, name: str) -> u32 {
+    let i = r.to_u64()
+    let lib = it.res[i].lib.clone()
+    let kind = it.res[i].kind.clone()
+    match name {
+        "node" => {
+            let me = val(mut it, V.Res(r))
+            let a = new_arr(mut it, [me])
+            let l = it.libs.len().to_u32()
+            let list = arr_items(it, a)
+            it.libs.push(LibV { key: "node", args: list, file: 0, line: 0, cond: "" })
+            return val(mut it, V.Libv(l))
+        }
+        "env" | "account" | "region" | "stackName" | "stackId" | "partition" | "urlSuffix" => return unk(mut it, "deploy $name"),
+        "currentVersion" | "latestVersion" | "defaultChild" | "lambda" => return val(mut it, V.Res(r)),
+        _ => {}
+    }
+    if name == "root" && kind == "api" {
+        let root = rest_root_at(mut it, r)
+        return val(mut it, V.Res(root))
+    }
+    if kind == "task" && (name == "taskRole" || name == "executionRole" || name == "grantPrincipal") { return val(mut it, V.Res(r)) }
+    if kind == "state-machine" && (name == "role" || name == "grantPrincipal") { return val(mut it, V.Res(r)) }
+    if name == "role" || name == "grantPrincipal" {
+        if lib == "aws-iam.Role" || lib == "aws-iam.User" { return val(mut it, V.Res(r)) }
+        if kind == "function" {
+            let f = it.res[i].fields
+            let own = obj_get(it, f, "%role")
+            if !(get(it, own) is .Undef) { return own }
+            let me = val(mut it, V.Res(r))
+            let l = it.libs.len().to_u32()
+            it.libs.push(LibV { key: "role", args: [me], file: 0, line: 0, cond: "" })
+            return val(mut it, V.Libv(l))
+        }
+    }
+    let spec = class_spec(it, lib)
+    if kind == "" && tstr(it, spec, "construct") != "" { return V_UNDEF }
+    if listed(it, "names", name) || name.ends_with("Arn") || name.ends_with("Name") || name.ends_with("Url") || name.ends_with("Id") || name.starts_with("attr") {
+        return val(mut it, V.Attr(r, name.clone()))
+    }
+    if get(it, spec) is .Undef { return V_UNDEF }
+    unk(mut it, name)
+}
+
+/// The root of a REST API, made at the line of the API itself.
+fn rest_root_at(mut it: It, api: u32) -> u32 {
+    let f = it.res[api.to_u64()].fields
+    let have = obj_get(it, f, "%root")
+    if get(it, have) is .Res(r) { return r }
+    let root = new_res(mut it, NONE, "aws-apigateway.Resource", it.res[api.to_u64()].file, it.res[api.to_u64()].line)
+    let base = it.res[api.to_u64()].path.clone()
+    it.res[root.to_u64()].path = join_id(base, "Default")
+    it.res[root.to_u64()].parent = api
+    let v = val(mut it, V.Res(root))
+    obj_put(mut it, f, "%root", v, 0, 0, "")
+    let d = obj_get(it, f, "%default")
+    let rf = it.res[root.to_u64()].fields
+    obj_put(mut it, rf, "%default", d, 0, 0, "")
+    root
+}
+
+fn libv_member(mut it: It, l: u32, name: str) -> u32 {
+    let i = l.to_u64()
+    let key = it.libs[i].key.clone()
+    if key == "node" {
+        let a0 = arg(it.libs[i].args, 0)
+        if get(it, a0) is .Res(r) {
+            let path = it.res[r.to_u64()].path.clone()
+            if name == "path" { return str_val(mut it, path) }
+            if name == "id" {
+                let parts = path.split("/")
+                return str_val(mut it, parts[parts.len() - 1])
+            }
+        }
+    }
+    unk(mut it, name)
+}
+
+fn libv_method(mut it: It, l: u32, name: str, args: [u32], n: u32) -> u32 {
+    let i = l.to_u64()
+    let key = it.libs[i].key.clone()
+    if key == "node" {
+        // Context is given when deploying, so its value is not known.
+        if name == "tryGetContext" || name == "getContext" { let k = show_str(it, arg(args, 0)); return unk(mut it, k) }
+        return unk(mut it, name)
+    }
+    if key == "role" {
+        let f = arg(it.libs[i].args, 0)
+        if name == "addToPrincipalPolicy" || name == "addToPolicy" { apply_policy(mut it, f, arg(args, 0), n) }
+        else if name == "attachInlinePolicy" { apply_document(mut it, f, arg(args, 0), n) }
+        return V_UNDEF
+    }
+    if key == "aws-iam.PolicyStatement" || key == "aws-iam.PolicyDocument" {
+        let props = libv_props(mut it, l)
+        let into = if name == "addActions" { "actions" } else if name == "addResources" { "resources" } else if name == "addStatements" { "statements" } else { "" }
+        if into != "" && get(it, props) is .Obj(o) {
+            let have = obj_get(it, o, into)
+            let list = items_of(it, have) ?? []
+            for x in args { list.push(x) }
+            let v = arr_val(mut it, move list)
+            obj_put(mut it, o, into, v, file_at(it, n), line_at(it, n), "")
+        }
+        return V_UNDEF
+    }
+    unk(mut it, name)
+}
+
+fn method_spec(it: It, key: str, name: str) -> u32 {
+    let methods = field_of_val(it, it.table, "methods")
+    let by = field_of_val(it, methods, key)
+    let s = field_of_val(it, by, name)
+    if !(get(it, s) is .Undef) { return s }
+    let any = field_of_val(it, methods, "any")
+    field_of_val(it, any, name)
+}
+
+/// A method of a construct of a library class.
+fn aws_method(mut it: It, r: u32, name: str, args: [u32], n: u32) -> u32 {
+    let i = r.to_u64()
+    let kind = it.res[i].kind.clone()
+    let lib = it.res[i].lib.clone()
+    if lib == "aws-ecs.ContainerDefinition" && name == "addEnvironment" {
+        let f = it.res[i].fields
+        let task = obj_get(it, f, "%task")
+        if get(it, task) is .Res(t) { env_one(mut it, t, show_str(it, arg(args, 0)), arg(args, 1), file_at(it, n), line_at(it, n), it.cond.clone()) }
+        return V_UNDEF
+    }
+    let key = if lib == "aws-apigateway.Resource" { "apiresource" } else if kind == "schedule" { "rule" } else if kind != "" { kind.clone() } else { lib.clone() }
+    if kind == "" && tstr(it, class_spec(it, lib), "state") != "" { return state_method(mut it, r, name, args) }
+    let spec = method_spec(it, key, name)
+    let me = val(mut it, V.Res(r))
+    let file = file_at(it, n)
+    let line = line_at(it, n)
+    match get(it, spec) {
+        .Arr(a) => {
+            for k in arr_items(it, a) {
+                let link = show_str(it, k)
+                add_grant(mut it, r, arg(args, 0), link, file, line, "")
+            }
+            return unk(mut it, "grant")
+        }
+        .Str(what) => {
+            let a0 = arg(args, 0)
+            match what {
+                "actions" => {
+                    let kinds: Vec<str> = []
+                    let actions: Vec<str> = []
+                    for j in 1..args.len() { action_texts(it, args[j], mut actions) }
+                    for x in actions { action_kinds(x, kind, mut kinds) }
+                    for k in kinds { add_grant(mut it, r, a0, k, file, line, "") }
+                    return unk(mut it, "grant")
+                }
+                "env" => { env_one(mut it, r, show_str(it, a0), arg(args, 1), file, line, it.cond); return me }
+                "source" => source_link(mut it, a0, r, file, line),
+                "policy" => apply_policy(mut it, me, a0, n),
+                "statements" => {
+                    let f = it.res[i].fields
+                    let have = obj_get(it, f, "%statements")
+                    let roles = obj_get(it, f, "%roles")
+                    for x in args {
+                        if get(it, have) is .Arr(h) { it.arrs[h.to_u64()].push(x) }
+                        if items_of(it, roles) is .Some(rs) { for who in rs { apply_policy(mut it, who, x, n) } }
+                    }
+                }
+                "torole" => apply_document(mut it, a0, me, n),
+                "attach" => apply_document(mut it, me, a0, n),
+                "subscribe" => deliver(mut it, r, a0, "subscription", ""),
+                "target" => deliver(mut it, r, a0, "target", ""),
+                "notify0" => deliver(mut it, r, a0, "notification", ""),
+                "notify1" => deliver(mut it, r, arg(args, 1), "notification", ""),
+                "mapping" => {
+                    let arn = field_of_val(it, arg(args, 1), "eventSourceArn")
+                    for f in targets_of(mut it, arn, 0) { add_link(mut it, f, r, "TRIGGERS", file, line, "", "", it.cond) }
+                }
+                "self" => return me,
+                "trigger" => { for f in targets_of(mut it, arg(args, 1), 0) { add_link(mut it, r, f, "TRIGGERS", file, line, "", "", it.cond.clone()) } }
+                "container" => {
+                    let env = field_of_val(it, arg(args, 1), "environment")
+                    if !(get(it, env) is .Undef) { env_entries(mut it, r, env) }
+                    // What a container is given belongs to its task.
+                    let c = new_res(mut it, NONE, "aws-ecs.ContainerDefinition", file, line)
+                    let f = it.res[c.to_u64()].fields
+                    obj_put(mut it, f, "%task", me, 0, 0, "")
+                    return val(mut it, V.Res(c))
+                }
+                "arn" => return val(mut it, V.Attr(r, "arn")),
+                "routes" => add_routes(mut it, r, a0, n),
+                "resource" => { let part = show_str(it, a0); let c = rest_child(mut it, r, part, arg(args, 1), n); return val(mut it, V.Res(c)) }
+                "getresource" => {
+                    let f = it.res[i].fields
+                    return obj_get(it, f, "%c:${show_str(it, a0)}")
+                }
+                "path" => { let c = rest_path(mut it, r, show_str(it, a0), n); return val(mut it, V.Res(c)) }
+                "method" => return rest_method(mut it, r, show_str(it, a0), arg(args, 1), n),
+                "proxy" => {
+                    let p = rest_child(mut it, r, "{proxy+}", a0, n)
+                    let anym = field_of_val(it, a0, "anyMethod")
+                    if !(get(it, anym) is .Bool(false)) { let _ = rest_method(mut it, p, "ANY", V_UNDEF, n) }
+                    return val(mut it, V.Res(p))
+                }
+                _ => {}
+            }
+            return unk(mut it, name)
+        }
+        _ => {}
+    }
+    if !listed(it, "ignore", name) && !name.starts_with("metric") && kind != "" { report(mut it, "unknown method $lib.$name") }
+    else if !listed(it, "ignore", name) && !name.starts_with("metric") && tstr(it, class_spec(it, lib), "construct") != "" { report(mut it, "unknown method $lib.$name") }
+    unk(mut it, name)
+}

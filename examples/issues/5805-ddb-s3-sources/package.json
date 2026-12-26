@@ -1,0 +1,1 @@
+{"name":"x","dependencies":{"aws-cdk-lib":"2","@aws-sdk/client-sns":"3","@aws-sdk/client-sqs":"3"}}

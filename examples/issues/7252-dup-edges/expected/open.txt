@@ -1,0 +1,16 @@
+issue #7252 (open): DESIGN: a dropped duplicate entity keeps its EDGES — the relationship loop is outside the identity fold, so a colliding declaration's relationships silently re-
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT two declarations of one name in one file (TS function overloads in two namespaces / Python redefinition) stay two nodes, each with its own calls: A.run->x, B.run->y
+
+verdict: part - no two things folded; TS functions inside `namespace` are absent altogether
+
+came:
+outer_a in m.py -CALLS-> p in m.py :9
+outer_a in m.py -CALLS-> ext:?run [UNRESOLVED] :10
+outer_b in m.py -CALLS-> q in m.py :14
+outer_b in m.py -CALLS-> ext:?run [UNRESOLVED] :15
+gp find <idx> run: no entity named run

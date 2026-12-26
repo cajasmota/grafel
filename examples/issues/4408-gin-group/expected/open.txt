@@ -1,0 +1,15 @@
+issue #4408 (closed): Go gin r.Group(prefix) route prefixes not applied in HTTP-endpoint synthesis
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT endpoints GET /v1/items and GET /v1/admin/users with handlers
+
+verdict: missing - no Go route rules. Needs values followed through Group() variables
+
+came:
+main in main.go -CALLS-> ext:ext:github.com/gin-gonic/gin.Default [ext] :9
+main in main.go -CALLS-> ext:ext:?.Group [ext] :10
+main in main.go -CALLS-> ext:ext:?.GET [ext] :11
+main in main.go -CALLS-> ext:ext:?.Run [ext] :14

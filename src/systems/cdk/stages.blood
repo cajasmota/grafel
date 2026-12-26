@@ -1,0 +1,327 @@
+/// CDK reader, part 9: which stage a resource belongs to, and what differs between the copies.
+/// A stage is seen by the structure of the program: a `Stage` object, or stacks of one class that differ only in the
+/// stage's configuration (a property listed in `stage_props` of the rule table, or the account and region).
+/// Three answers are kept apart: in the stage, not in it, not known (a condition the code does not decide).
+namespace grafel.cdk
+
+/// Per resource of one app: its stage ("" for none, "?" for unknown), its name inside the stage and the group of
+/// copies it belongs to ("" when nothing is merged).
+struct Stages { stage: Vec<str>, rel: Vec<str>, group: Vec<str>, all: str }
+
+fn root_of(it: It, r: u32) -> u32 {
+    let top = NONE
+    let stage = NONE
+    let x = r
+    let hops: u32 = 0
+    while x != NONE && hops < 64 {
+        let i = x.to_u64()
+        if it.res[i].lib == "core.Stage" { stage = x }
+        if it.res[i].lib == "core.Stack" { top = x }
+        x = it.res[i].parent
+        hops += 1
+    }
+    if stage != NONE { stage } else { top }
+}
+
+fn last_id(path: str) -> str {
+    let p = path.split("/")
+    p[p.len() - 1].clone()
+}
+
+/// The stage a stack is configured with, and the account and region it is for.
+fn config_of(it: It, r: u32) -> (str, str) {
+    let props = it.res[r.to_u64()].props
+    let .Obj(o) = get(it, props) else { return ("", "") }
+    let keys = field_of_val(it, it.table, "stage_props")
+    let stage = ""
+    if get(it, keys) is .Arr(a) {
+        for k in arr_items(it, a) {
+            let .Some(key) = known_str(it, k) else { continue }
+            let v = obj_get(it, o, key)
+            if get(it, v) is .Undef { continue }
+            stage = known_str(it, v) ?? "?"
+            break
+        }
+    }
+    let place = ""
+    if get(it, obj_get(it, o, "env")) is .Obj(e) {
+        let a = obj_get(it, e, "account")
+        let g = obj_get(it, e, "region")
+        if !(get(it, a) is .Undef) || !(get(it, g) is .Undef) { place = "${show_str(it, a)}/${show_str(it, g)}" }
+    }
+    (stage, place)
+}
+
+fn group_of(it: It, r: u32) -> str {
+    let c = it.res[r.to_u64()].cls
+    if c != NONE && c.to_u64() < it.classes.len() {
+        let f = it.files[it.classes[c.to_u64()].file.to_u64()].clone()
+        return "$f#${it.classes[c.to_u64()].name}"
+    }
+    "${it.files[it.res[r.to_u64()].file.to_u64()]}:${it.res[r.to_u64()].line}"
+}
+
+/// Adds `x` to a list written `a,b`, kept in order and without repeats. "-" and "" add nothing.
+fn add_name(list: str, x: str) -> str {
+    if x == "" || x == "-" { return list.clone() }
+    if list == "" || list == "-" { return x.clone() }
+    let parts = list.split(",")
+    for p in parts { if p == x { return list.clone() } }
+    parts.push(x.clone())
+    parts.sort_by { a, b => a.cmp(b) }
+    std.text.join(parts, ",")
+}
+
+fn add_names(list: str, more: str) -> str {
+    let out = list.clone()
+    if more == "" { return out }
+    for p in more.split(",") { out = add_name(out, p) }
+    out
+}
+
+fn stages_of(it: It) -> Stages {
+    let roots: Vec<u32> = []
+    let root_at: Vec<u32> = []
+    for i in 0..it.res.len() {
+        let r = root_of(it, i.to_u32())
+        root_at.push(r)
+        if r == i.to_u32() { roots.push(r) }
+    }
+    // Per root: its stage name, and per group whether the copies are stages.
+    let names: Map<u32, str> = []
+    let members: Map<str, Vec<u32>> = []
+    for r in roots { members.push_entry(group_of(it, r), r) }
+    let merged: Map<str, bool> = []
+    for g in members.keys_view() {
+        let list = members.get_cloned(g) ?? []
+        let first = list[0]
+        if it.res[first.to_u64()].lib == "core.Stage" {
+            for r in list { names.insert(r, last_id(it.res[r.to_u64()].path)) }
+            if list.len() > 1 { merged.insert("$g", true) }
+            continue
+        }
+        let by_prop: Map<str, u64> = []
+        let by_place: Map<str, u64> = []
+        for r in list {
+            let (s, p) = config_of(it, r)
+            if s != "" { by_prop.insert(s, 1) }
+            if p != "" { by_place.insert(p, 1) }
+        }
+        let differs = list.len() > 1 && (by_prop.len() == list.len() || by_prop.len() == 0 && by_place.len() == list.len())
+        for r in list {
+            let (s, _) = config_of(it, r)
+            if s != "" { names.insert(r, s) }
+            else if differs { names.insert(r, last_id(it.res[r.to_u64()].path)) }
+        }
+        if differs { merged.insert("$g", true) }
+    }
+    let all = ""
+    for r in roots { if names.get_cloned(r) is .Some(s) { all = add_name(all, s) } }
+    // A condition on the stage that nothing decides, as with `-c env=dev`.
+    for i in 0..it.res.len() {
+        let c = it.res[i].cond.clone()
+        if c != "" && about_stage(it, c) { all = add_name(all, "?") }
+    }
+    let out = Stages { stage: [], rel: [], group: [], all }
+    for i in 0..it.res.len() {
+        let r = root_at[i]
+        let stage = ""
+        let rel = ""
+        let group = ""
+        if r != NONE {
+            stage = names.get_cloned(r) ?? ""
+            let g = group_of(it, r)
+            if merged.contains(g) {
+                let base = it.res[r.to_u64()].path.clone()
+                let p = it.res[i].path.clone()
+                if p.len() > base.len() && p.starts_with(base) {
+                    rel = p[base.len() + 1..p.len()].clone()
+                    group = g.clone()
+                }
+            }
+        }
+        out.stage.push(stage)
+        out.rel.push(rel)
+        out.group.push(group)
+    }
+    out
+}
+
+fn about_stage(it: It, cond: str) -> bool {
+    let keys = field_of_val(it, it.table, "stage_props")
+    if get(it, keys) is .Arr(a) {
+        for k in arr_items(it, a) {
+            if known_str(it, k) is .Some(key) { if cond.contains(key) { return true } }
+        }
+    }
+    cond.starts_with("env=") || cond.starts_with("env!=")
+}
+
+/// A value as text for comparing the copies of a resource.
+fn setting_text(it: It, st: Stages, v: u32, depth: u32) -> str {
+    if depth > 4 { return "?" }
+    if known_str(it, v) is .Some(s) { return s }
+    match get(it, v) {
+        .Attr(r, a) => {
+            let i = r.to_u64()
+            let n = if i < st.rel.len() && st.rel[i] != "" { st.rel[i].clone() } else if i < it.res.len() { it.res[i].path.clone() } else { "?" }
+            "$n.$a"
+        }
+        .Libv(l) => {
+            let out = "${it.libs[l.to_u64()].key}("
+            for x in it.libs[l.to_u64()].args {
+                out.push(setting_text(it, st, x, depth + 1))
+                out.push(";")
+            }
+            out.push(")")
+            out
+        }
+        .Tpl(a) => {
+            let out = ""
+            for x in arr_items(it, a) { out.push(setting_text(it, st, x, depth + 1)) }
+            out
+        }
+        .Undef => "",
+        _ => show_str(it, v),
+    }
+}
+
+/// What a copy is configured with: memory, time limit, whether it is on, its name and its environment.
+fn settings(it: It, st: Stages, r: u32) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let i = r.to_u64()
+    if it.res[i].physical != "" { out.push(("physical", it.res[i].physical.clone())) }
+    if get(it, it.res[i].props) is .Obj(o) {
+        for key in ["memorySize", "timeout", "enabled", "schedule", "reservedConcurrentExecutions"] {
+            let v = obj_get(it, o, key)
+            if !(get(it, v) is .Undef) { out.push(("$key", setting_text(it, st, v, 0))) }
+        }
+    }
+    for e in it.envs {
+        if e.0 == r { out.push(("env.${e.1}", setting_text(it, st, e.2, 0))) }
+    }
+    out
+}
+
+/// `key:stage=value;...` for each setting that is not the same in every stage.
+fn differences(stages: str, values: [(str, str, str)]) -> str {
+    let keys: Vec<str> = []
+    for v in values {
+        let have = false
+        for k in keys { if k == v.1 { have = true } }
+        if !have { keys.push(v.1.clone()) }
+    }
+    let out: Vec<str> = []
+    for k in keys {
+        let parts: Vec<str> = []
+        let first = ""
+        let n: u64 = 0
+        let same = true
+        for v in values {
+            if v.1 != k { continue }
+            if n == 0 { first = v.2.clone() } else if v.2 != first { same = false }
+            n += 1
+            parts.push("${v.0}=${v.2}")
+        }
+        if same && n >= stages.split(",").len() { continue }
+        parts.sort_by { a, b => a.cmp(b) }
+        out.push("$k:${std.text.join(parts, ",")}")
+    }
+    std.text.join(out, ";")
+}
+
+/// The words of a stage's id, as positions: parts at `-`, `_`, `/`, `.`, and where the case changes.
+fn words(s: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    let n = s.len()
+    for i in 0..n {
+        let c = s.byte(i)
+        if c == '-' || c == '_' || c == '/' || c == '.' {
+            if i > from { out.push((from, i)) }
+            from = i + 1
+            continue
+        }
+        if i == from { continue }
+        let upper = c >= 'A' && c <= 'Z'
+        let before = s.byte(i - 1)
+        let was_upper = before >= 'A' && before <= 'Z'
+        let next_lower = i + 1 < n && s.byte(i + 1) >= 'a' && s.byte(i + 1) <= 'z'
+        if upper && (!was_upper || next_lower) {
+            out.push((from, i))
+            from = i
+        }
+    }
+    if n > from { out.push((from, n)) }
+    out
+}
+
+/// The part in which the stages of one app differ, exactly as written; the id itself when no clear part differs.
+fn labels(ids: [str]) -> Vec<str> {
+    let whole: Vec<str> = []
+    for x in ids { whole.push(x.clone()) }
+    if ids.len() < 2 { return whole }
+    let all: Vec<Vec<(u64, u64)>> = []
+    let shortest: u64 = 1000
+    for x in ids {
+        let w = words(x)
+        if w.len() < shortest { shortest = w.len() }
+        all.push(w)
+    }
+    let pre: u64 = 0
+    while pre < shortest && all_same(ids, all, pre, false) { pre += 1 }
+    let post: u64 = 0
+    while pre + post < shortest && all_same(ids, all, post, true) { post += 1 }
+    let out: Vec<str> = []
+    for k in 0..ids.len() {
+        let n = all[k].len()
+        if pre + post >= n { return whole }
+        let part = ids[k][all[k][pre].0..all[k][n - 1 - post].1].clone()
+        for other in out { if other == part { return whole } }
+        out.push(part)
+    }
+    out
+}
+
+fn all_same(ids: [str], all: [Vec<(u64, u64)>], i: u64, from_end: bool) -> bool {
+    let first = ""
+    for k in 0..ids.len() {
+        let j = if from_end { all[k].len() - 1 - i } else { i }
+        let w = ids[k][all[k][j].0..all[k][j].1].clone()
+        if k == 0 { first = w } else if w != first { return false }
+    }
+    true
+}
+
+/// A path with each unknown piece shown as `?`.
+fn without_unknowns(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '$' && i + 1 < s.len() && s.byte(i + 1) == '{' {
+            let j = i + 2
+            while j < s.len() && s.byte(j) != '}' { j += 1 }
+            o.push_byte('?')
+            i = j + 1
+            continue
+        }
+        o.push_byte(s.byte(i))
+        i += 1
+    }
+    o.into_str_lossy()
+}
+
+/// The last `k` parts of a construct path.
+fn last_parts(path: str, k: u64) -> str {
+    let p = path.split("/")
+    if k >= p.len() { return path.clone() }
+    std.text.join(p[p.len() - k..p.len()].to_vec(), "/")
+}
+
+/// The name at the end of an ARN or a queue URL; any other text as it is.
+fn arn_tail(s: str) -> str {
+    if !s.starts_with("arn:") && !s.starts_with("https://") { return s.clone() }
+    let p = s.split("/")
+    let last = p[p.len() - 1].split(":")
+    last[last.len() - 1].clone()
+}

@@ -1,0 +1,53 @@
+/// Identity and sort keys.
+namespace grafel.key
+
+/// Appends one part to a hash input: the part, then one zero byte. The input of `h128` is the parts
+/// appended in order, so a caller can build it in a buffer it reuses, with no copy of each part.
+pub fn push_part(mut hb: std.bytes.Bytes, part: [u8]) {
+    hb.push_bytes(part)
+    hb.push_byte(0)
+}
+
+/// First 16 bytes of sha256 over a hash input built by `push_part`.
+pub fn h128_of(hb: [u8]) -> [u8; 16] {
+    let s = std.crypto.sha256(hb)
+    let o: [u8; 16] = [0u8; 16]
+    for i in 0..16 { o[i] = s[i] }
+    o
+}
+
+/// First 8 bytes of `h128_of`, read as a big-endian number.
+pub fn h64_of(hb: [u8]) -> u64 {
+    let o = h128_of(hb)
+    let v: u64 = 0
+    for i in 0..8 { v = v * 256 + o[i].to_u64() }
+    v
+}
+
+/// First 8 bytes of `h128`, read as a big-endian number.
+pub fn h64(parts: [Vec<u8>]) -> u64 {
+    let hb = std.bytes.Bytes.new()
+    for p in parts { push_part(mut hb, p) }
+    h64_of(hb.view_of())
+}
+
+/// 16 identity bytes, then the arrival number (8 bytes, big-endian). Sorting by it groups equal
+/// identities with the first writer first.
+pub fn sort_key(id: [u8; 16], seq: u64) -> [u8; 24] {
+    let k: [u8; 24] = [0u8; 24]
+    for i in 0..16 { k[i] = id[i] }
+    for i in 0..8 { k[16 + i] = ((seq >> (56 - 8 * i)) & 255).to_u8() }
+    k
+}
+
+/// from (4 bytes), kind (2), class (1), to (8), one zero byte. All big-endian.
+pub fn link_id(from: u32, kind: u16, class: u8, to: u64) -> [u8; 16] {
+    let o: [u8; 16] = [0u8; 16]
+    let f = from.to_u64()
+    let kd = kind.to_u64()
+    for i in 0..4 { o[i] = ((f >> (24 - 8 * i)) & 255).to_u8() }
+    for i in 0..2 { o[4 + i] = ((kd >> (8 - 8 * i)) & 255).to_u8() }
+    o[6] = class
+    for i in 0..8 { o[7 + i] = ((to >> (56 - 8 * i)) & 255).to_u8() }
+    o
+}

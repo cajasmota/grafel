@@ -1,0 +1,17 @@
+issue #3970 (closed): [P0] NestJS DI: emit INJECTED_INTO into @Controller consumers (DI stops at controller boundary)
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT DevicesController uses DevicesService (injection): CALLS list -> DevicesService.find, and a link controller -> service
+
+verdict: part - controller CALLS service; no injection link
+
+came:
+DevicesController.list in devices.controller.ts -CALLS-> ext:ext: in nestjs/common.Get.Get [ext] :6
+DevicesController.list in devices.controller.ts -CALLS-> DevicesService.find in devices.service.ts :7
+DevicesController.list in devices.controller.ts -IMPLEMENTS-> endpoint http:GET:/devices [rule] :7
+route /devices -ROUTES_TO-> DevicesController.list in devices.controller.ts [rule] :7
+NODE route /devices in devices.controller.ts
+NODE endpoint http:GET:/devices in devices.controller.ts

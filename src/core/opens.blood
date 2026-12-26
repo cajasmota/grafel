@@ -1,0 +1,18 @@
+/// The measuring switch for opened sources. When GRAFEL_OPENS names a file, every place that opens a source
+/// of the repository appends one line to it, "<step> <path>". Nothing reads that file in the program; it is for the
+/// count in bench/results/search.md. Unset, nothing is written and nothing is opened.
+namespace grafel.opens
+
+/// Appends the line for one opening of `path` by `step`. A failure to write is not an error here: the count is lost,
+/// the run is not.
+pub fn note(log: str, step: str, path: str) needs { std.sys.Fs } {
+    if log == "" { return }
+    let line = std.bytes.of_str("$step $path\n")
+    let _ = try { append(log, line.view_of())? ; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn append(log: str, b: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(log, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, b)?
+}

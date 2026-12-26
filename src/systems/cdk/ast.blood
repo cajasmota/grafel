@@ -1,0 +1,82 @@
+/// CDK reader, part 1: the syntax tree the reader runs, of one TypeScript file. It comes out of the saved tree of
+/// the file (src/cdk_tree.blood; docs/formats.md, the calls tree and CDK).
+namespace grafel.cdk
+
+// Statements.
+const BLOCK: u8 = 1
+const VAR: u8 = 2
+const EXPR: u8 = 3
+const IF: u8 = 4
+const FOROF: u8 = 5
+const FORIN: u8 = 6
+const FORC: u8 = 7
+const WHILE: u8 = 8
+const RETURN: u8 = 9
+const SWITCH: u8 = 10
+const CASE: u8 = 11
+const THROW: u8 = 12
+const TRY: u8 = 13
+const FUNC: u8 = 14
+const CLASS: u8 = 15
+const ENUM: u8 = 16
+const BREAK: u8 = 17
+const CONTINUE: u8 = 18
+const NOP: u8 = 19
+// Expressions.
+const NUM: u8 = 30
+const STR: u8 = 31
+const TPL: u8 = 32
+const BOOL: u8 = 33
+const NUL: u8 = 34
+const UNDEF: u8 = 35
+const ID: u8 = 36
+const THIS: u8 = 37
+const SUPER: u8 = 38
+const MEMBER: u8 = 39
+const INDEX: u8 = 40
+const CALL: u8 = 41
+const NEW: u8 = 42
+const ARR: u8 = 43
+const OBJ: u8 = 44
+const PROP: u8 = 45
+const CPROP: u8 = 46
+const SPREAD: u8 = 47
+const FN: u8 = 48
+const UNARY: u8 = 49
+const BINARY: u8 = 50
+const ASSIGN: u8 = 51
+const TERNARY: u8 = 52
+const OPAQUE: u8 = 53
+const UPDATE: u8 = 54
+// Patterns and parts.
+const PID: u8 = 60
+const POBJ: u8 = 61
+const PARR: u8 = 62
+const PENTRY: u8 = 63
+const PDEFAULT: u8 = 64
+const PREST: u8 = 65
+const PARAMS: u8 = 67
+const FIELD: u8 = 68
+const MDEF: u8 = 69
+const HOLE: u8 = 70
+
+/// Flags of a node.
+const F_STATIC: u8 = 1
+const F_ARROW: u8 = 2
+const F_GET: u8 = 4
+const F_SET: u8 = 8
+const F_PROP: u8 = 16
+
+/// No node or value.
+const NONE: u32 = 4294967295
+
+/// One node: its kind, the line it starts on, its file, its children (`kids[first..first+n]`) and its text.
+struct Nd { k: u8, flag: u8, line: u32, file: u32, first: u32, n: u32, text: str }
+
+/// An imported name: the module written, and the name taken from it (`*` for the whole module, `default`).
+struct Imp { local: str, spec: str, name: str }
+
+/// What one file declares. `exports` pairs an exported name with a local one; a re-export has `from`.
+struct Exp { name: str, local: str, from: str }
+
+struct Ast { nodes: Vec<Nd>, kids: Vec<u32> }

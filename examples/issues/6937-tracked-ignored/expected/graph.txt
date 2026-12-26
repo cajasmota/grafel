@@ -1,0 +1,6 @@
+file tool.ts  -:0
+file x.gen.ts  -:0
+file y.ts  -:0
+function tracked_gen  x.gen.ts:1
+function tracked_in_build  build/tool.ts:1
+function y  y.ts:1

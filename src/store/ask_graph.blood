@@ -1,0 +1,743 @@
+/// The questions a source asks the graph of one language (docs/formats.md, "Ask the graph"). They read the database
+/// `graph.db.part` that `stage-db-base` writes before the calls, through one prepared statement for each kind of
+/// question. Every answer is limited to the files and the nodes of one language, as when each language had a graph of
+/// its own. The files of a language lie together in the file table, so a file of the language is a `file.id` between
+/// the first and the last one (`open` reads them). Numbers are database ids: a file's is its `file.id`, a node's its
+/// `node.id`; 0 is none. Every question and every bounded pass is counted., moved to the database by T40b
+/// part 3, and T40b part 3b (no question by position, no question twice).
+namespace grafel.ask
+
+/// The kinds of question, the place of each count.
+pub const Q_FILE: u64 = 0
+pub const Q_IMPORTS: u64 = 1
+pub const Q_TREE: u64 = 2
+pub const Q_PATH: u64 = 3
+pub const Q_FOLDER: u64 = 4
+pub const Q_STEM: u64 = 5
+pub const Q_MODULE: u64 = 6
+pub const Q_CODE: u64 = 7
+pub const Q_CALLEES: u64 = 8
+pub const Q_CALLERS: u64 = 9
+pub const Q_NAMED: u64 = 10
+pub const Q_OUTSIDE: u64 = 11
+pub const Q_IDENTITY: u64 = 12
+const KINDS: u64 = 13
+
+fn kind_name(k: u64) -> str {
+    match k {
+        0 => "file", 1 => "imports", 2 => "tree place", 3 => "path", 4 => "folder", 5 => "stem", 6 => "module",
+        7 => "code of a file", 8 => "callees", 9 => "callers", 10 => "declaration", 11 => "outside", _ => "identity",
+    }
+}
+
+const SQL_LANG_COUNT: str = "select count(*) from file where lang = ?1"
+const SQL_MAX_FILE: str = "select max(id) from file"
+const SQL_FILE_ROW: str = "select path, lang, node, names, names_len, tree, tree_len, tree_nodes, source from file where id = ?1"
+const SQL_FILE_AT: str = "select id from file where path = ?1 and lang = ?2"
+const SQL_IMPORTS: str = "select name from import where file = ?1 order by seq"
+// `indexed by`: left to itself, SQLite walks every file of the language (big repo: 620 us against 5 for a question).
+const SQL_FOLDER_FILES: str = "select id from file indexed by file_folder where folder = ?1 and lang = ?2 order by path"
+/// The path range is read from `file_path`: the planner would otherwise walk every file of the language (`indexed by`).
+const SQL_UNDER: str = "select id from file indexed by file_path where path >= ?1 and path < ?2 and lang = ?3 order by path"
+const SQL_STEM_FILES: str = "select id from file indexed by file_stem where stem = ?1 and lang = ?2 order by path"
+const SQL_IMPORTING: str = "select m.name, f.path, m.file from module m join file f on f.id = m.file where f.lang = ?1 order by m.name, f.path"
+const SQL_MODULE_NAMES: str = "select distinct m.name from module m join file f on f.id = m.file where f.lang = ?1 order by m.name"
+const SQL_MODULE_FILES: str = "select m.file from module m join file f on f.id = m.file where m.name = ?1 and f.lang = ?2 order by f.path"
+const SQL_FOLDERS_OF: str = "select folder, min(path) from file where lang = ?1 group by folder order by min(path)"
+const SQL_FOLDER_COUNT: str = "select count(distinct folder) from file where lang = ?1"
+const SQL_MEMBERS: str = "select id from node where file = ?1 and kind = ?2 order by ord"
+const SQL_NODE: str = "select owner, file, kind, form, line, len, name, extra, key from node where id = ?1"
+const SQL_FILE_OF_NODE: str = "select id, lang, path from file where node = ?1"
+const SQL_CALLEES: str = "select l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind in (1, 10) and l.dst > 0 and coalesce((select f.lang from file f where f.node = (case when n.kind = 2 then n.id else n.file end)), '') = ?2 order by l.seq"
+const SQL_CALLERS: str = "select l.src from link l join node n on n.id = l.src join file f on f.node = (case when n.kind = 2 then n.id else n.file end) where l.dst = ?1 and l.kind in (1, 10) and f.lang = ?2 group by l.src order by f.path, n.ord"
+const SQL_NAMED: str = "select n.id from node n join file f on f.node = n.file where n.name = ?1 and n.kind >= 3 and (?2 = 0 or (?2 = 1 and n.file = ?3) or (?2 = 2 and exists (select 1 from file g where g.node = n.file and g.folder = ?4)) or (?2 = 3 and exists (select 1 from file g join node m on m.id = g.node where g.node = n.file and coalesce(m.extra, '') = ?4))) and f.lang = ?5 order by f.path, n.ord"
+const SQL_OUTSIDE_USERS: str = "select l.src from link l join outside o on o.id = -l.dst join node n on n.id = l.src join file f on f.node = (case when n.kind = 2 then n.id else n.file end) where l.dst < 0 and instr(o.name, ?1) > 0 and f.lang = ?2 group by l.src order by f.path, n.ord"
+const SQL_OUTSIDE_COUNT: str = "select count(distinct l.dst) from link l join node n on n.id = l.src join file f on f.node = (case when n.kind = 2 then n.id else n.file end) where l.dst < 0 and f.lang = ?1"
+/// The identities of the files of the language: the node of each file and its path (a file's identity is its path).
+const SQL_IDENT_FILES: str = "select f.node, f.path from file f where f.lang = ?1 and f.node is not null order by f.path"
+/// The identities of the functions of the language, one row each: the node, its form, name and extra, the path and the
+/// form and extra of its file, and its owner's kind, name and owner's kind (for a type inside a type, see `by_identity`).
+const SQL_IDENT_CODE: str = "select n.id, n.form, n.name, n.extra, f.path, fn.form, fn.extra, n.owner, o.kind, o.name, o2.kind from file f join node fn on fn.id = f.node join node n on n.file = f.node left join node o on o.id = n.owner left join node o2 on o2.id = o.owner where f.lang = ?1 and n.kind = 4 order by f.path, n.ord"
+const SQL_FACT_QNAME: str = "select value from fact where subject = ?1 and seq = -1 and key = 'qname'"
+
+/// One prepared statement for each kind of question, and the few more the answers need. Each is reset after its use;
+/// `close` finalizes them all.
+linear struct Queries {
+    lang_count: grafel.db.Stmt
+    max_file: grafel.db.Stmt
+    file_row: grafel.db.Stmt
+    file_at: grafel.db.Stmt
+    imports: grafel.db.Stmt
+    folder_files: grafel.db.Stmt
+    under: grafel.db.Stmt
+    stem_files: grafel.db.Stmt
+    importing: grafel.db.Stmt
+    module_names: grafel.db.Stmt
+    module_files: grafel.db.Stmt
+    folders_of: grafel.db.Stmt
+    folder_count: grafel.db.Stmt
+    members: grafel.db.Stmt
+    node_row: grafel.db.Stmt
+    file_of_node: grafel.db.Stmt
+    callees: grafel.db.Stmt
+    callers: grafel.db.Stmt
+    named: grafel.db.Stmt
+    outside_users: grafel.db.Stmt
+    outside_count: grafel.db.Stmt
+    ident_files: grafel.db.Stmt
+    ident_code: grafel.db.Stmt
+    fact_qname: grafel.db.Stmt
+}
+
+/// The database of one language's graph, its statements, the last node and the last file row that were read (the next
+/// question about the same one needs no read), and what has been asked. Ends with `close`.
+pub linear struct Graph {
+    db: grafel.db.Db
+    q: Queries
+    lang: str
+    asked: Vec<u64>
+    /// Reasons of the bounded passes, with how often each was taken and how much it read.
+    passes: Map<str, u64>
+    node_id: u32
+    node_last: NodeRow
+    file_id: u32
+    file_last: FileRow
+}
+
+/// Where a saved tree is in the syntax.facts of its language; no nodes when the file has none.
+@derive(Copy)
+pub struct Tree { names: u64, names_len: u64, at: u64, len: u64, nodes: u32, source: u32 }
+
+/// A row of the file table.
+struct FileRow { found: bool, path: str, lang: str, node: u32, names: u64, names_len: u64, tree: u64, tree_len: u64, nodes: u32, source: u32 }
+
+/// A row of the node table: what the identities and the questions read.
+struct NodeRow { found: bool, owner: u32, file: u32, kind: u8, form: u8, line: u32, len: u32, name: Vec<u8>, extra: Option<Vec<u8>>, key: u64 }
+
+/// The file a node is the node of, found by its node number.
+struct NodeFile { found: bool, id: u32, lang: str, path: str }
+
+/// Finalizes one statement. The first failure is kept and returned; a statement is released whatever happens.
+priv fn fin(move s: grafel.db.Stmt, move first: Option<grafel.db.DbError>) -> Option<grafel.db.DbError> needs { grafel.db.DbFlat } {
+    let r: Option<grafel.db.DbError> = try { s.finalize()?; Option.None } catch {
+        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+    }
+    if first is .Some(_) { first } else { r }
+}
+
+/// Releases a statement or a connection whose opening failed: the failure is not reported, the open already is.
+priv fn release_stmt(move s: grafel.db.Stmt) needs { grafel.db.DbFlat } {
+    let _ = fin(move s, .None)
+}
+
+priv fn release_db(move db: grafel.db.Db) needs { grafel.db.DbFlat } {
+    let _: Option<grafel.db.DbError> = try { db.close_keep()?; Option.None } catch {
+        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+    }
+}
+
+priv fn no_node() -> NodeRow {
+    let none: Vec<u8> = []
+    NodeRow { found: false, owner: 0, file: 0, kind: 0, form: 0, line: 0, len: 0, name: none, extra: .None, key: 0 }
+}
+
+priv fn no_file() -> FileRow { FileRow { found: false, path: "", lang: "", node: 0, names: 0, names_len: 0, tree: 0, tree_len: 0, nodes: 0, source: 0 } }
+
+/// The graph of `lang` in the database at `path`: read only, a cache of 4 MB, and one statement for each kind of
+/// question, prepared here and kept until `close`. The files of a language are found by `lang`, not by their ids.
+pub fn open(path: str, lang: str) -> Graph needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let db = grafel.db.Db.open_read(path)?
+    errdefer release_db(move db)
+    db.exec("PRAGMA cache_size = -4096")?
+    // One read transaction for all questions. Without it each question locks and unlocks the file and looks for a journal,
+    // which took more time than the answers. Closing the connection ends it.
+    db.exec("BEGIN")?
+    let lang_count = db.prepare(SQL_LANG_COUNT)?
+    errdefer release_stmt(move lang_count)
+    lang_count.bind_text(1, lang)?
+    lang_count.step()?
+    lang_count.reset()?
+    let max_file = db.prepare(SQL_MAX_FILE)?
+    errdefer release_stmt(move max_file)
+    let file_row = db.prepare(SQL_FILE_ROW)?
+    errdefer release_stmt(move file_row)
+    let file_at = db.prepare(SQL_FILE_AT)?
+    errdefer release_stmt(move file_at)
+    let imports = db.prepare(SQL_IMPORTS)?
+    errdefer release_stmt(move imports)
+    let folder_files = db.prepare(SQL_FOLDER_FILES)?
+    errdefer release_stmt(move folder_files)
+    let under = db.prepare(SQL_UNDER)?
+    errdefer release_stmt(move under)
+    let stem_files = db.prepare(SQL_STEM_FILES)?
+    errdefer release_stmt(move stem_files)
+    let importing = db.prepare(SQL_IMPORTING)?
+    errdefer release_stmt(move importing)
+    let module_names = db.prepare(SQL_MODULE_NAMES)?
+    errdefer release_stmt(move module_names)
+    let module_files = db.prepare(SQL_MODULE_FILES)?
+    errdefer release_stmt(move module_files)
+    let folders_of = db.prepare(SQL_FOLDERS_OF)?
+    errdefer release_stmt(move folders_of)
+    let folder_count = db.prepare(SQL_FOLDER_COUNT)?
+    errdefer release_stmt(move folder_count)
+    let members = db.prepare(SQL_MEMBERS)?
+    errdefer release_stmt(move members)
+    let node_row = db.prepare(SQL_NODE)?
+    errdefer release_stmt(move node_row)
+    let file_of_node = db.prepare(SQL_FILE_OF_NODE)?
+    errdefer release_stmt(move file_of_node)
+    let callees = db.prepare(SQL_CALLEES)?
+    errdefer release_stmt(move callees)
+    let callers = db.prepare(SQL_CALLERS)?
+    errdefer release_stmt(move callers)
+    let named = db.prepare(SQL_NAMED)?
+    errdefer release_stmt(move named)
+    let outside_users = db.prepare(SQL_OUTSIDE_USERS)?
+    errdefer release_stmt(move outside_users)
+    let outside_count = db.prepare(SQL_OUTSIDE_COUNT)?
+    errdefer release_stmt(move outside_count)
+    let ident_files = db.prepare(SQL_IDENT_FILES)?
+    errdefer release_stmt(move ident_files)
+    let ident_code = db.prepare(SQL_IDENT_CODE)?
+    errdefer release_stmt(move ident_code)
+    let fact_qname = db.prepare(SQL_FACT_QNAME)?
+    Graph {
+        db,
+        q: Queries { lang_count, max_file, file_row, file_at, imports, folder_files, under, stem_files, importing, module_names,
+            module_files, folders_of, folder_count, members, node_row, file_of_node, callees, callers, named, outside_users, outside_count,
+            ident_files, ident_code, fact_qname },
+        lang: lang.clone(),
+        asked: std.Vec.filled<u64>(KINDS, 0),
+        passes: [],
+        node_id: 0,
+        node_last: no_node(),
+        file_id: 0,
+        file_last: no_file(),
+    }
+}
+
+/// Finalizes every statement and closes the database. The first failure is reported after all of them are released.
+pub fn close(move g: Graph) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let Graph { db, q, .. } = move g
+    let Queries { lang_count, max_file, file_row, file_at, imports, folder_files, under, stem_files, importing, module_names,
+        module_files, folders_of, folder_count, members, node_row, file_of_node, callees, callers, named, outside_users, outside_count,
+        ident_files, ident_code, fact_qname } = move q
+    let e = fin(move lang_count, .None)
+    let e = fin(move max_file, e)
+    let e = fin(move file_row, e)
+    let e = fin(move file_at, e)
+    let e = fin(move imports, e)
+    let e = fin(move folder_files, e)
+    let e = fin(move under, e)
+    let e = fin(move stem_files, e)
+    let e = fin(move importing, e)
+    let e = fin(move module_names, e)
+    let e = fin(move module_files, e)
+    let e = fin(move folders_of, e)
+    let e = fin(move folder_count, e)
+    let e = fin(move members, e)
+    let e = fin(move node_row, e)
+    let e = fin(move file_of_node, e)
+    let e = fin(move callees, e)
+    let e = fin(move callers, e)
+    let e = fin(move named, e)
+    let e = fin(move outside_users, e)
+    let e = fin(move outside_count, e)
+    let e = fin(move ident_files, e)
+    let e = fin(move ident_code, e)
+    let e = fin(move fact_qname, e)
+    let closed: Option<grafel.db.DbError> = try { db.close_keep()?; Option.None } catch {
+        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+    }
+    let first = match e {
+        .Some(x) => Option.Some(x),
+        .None => closed,
+    }
+    if first is .Some(x) { fail grafel.db.DbError { code: x.code, text: x.text } }
+}
+
+fn count(mut g: Graph, kind: u64) { g.asked[kind] += 1 }
+
+/// The key of node `v` (`node.key`, which an edit keeps; the node number is not kept by a fresh index). 0 when none.
+pub fn node_key(mut g: Graph, v: u32) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } { node_of(mut g, v)?.key }
+
+/// The one way to read more than a question gives: a pass over a bounded part. `why` is printed with the counts,
+/// `read` is how much it looked at.
+pub fn pass(mut g: Graph, why: str, read: u64) {
+    if !g.passes.modify(why, { v => v += read }) { g.passes.insert(why.clone(), read) }
+}
+
+/// What was asked, for stderr.
+pub fn counts(g: Graph) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts: Vec<str> = []
+    for k in 0..KINDS {
+        if g.asked[k] == 0 { continue }
+        parts.push("${kind_name(k)} ${g.asked[k]}")
+    }
+    let all = std.text.join(parts, ", ")
+    out.push("ask: $all")
+    for k in g.passes.keys_view() {
+        let v = g.passes.get_cloned(k) ?? 0
+        out.push("ask: bounded pass: $k: $v")
+    }
+    out
+}
+
+/// A column as a number; NULL reads as 0, which is none.
+priv fn num32(s: grafel.db.Stmt, c: u32) -> u32 needs { grafel.db.DbFlat } { s.column_i64(c).to_u32() }
+priv fn num64(s: grafel.db.Stmt, c: u32) -> u64 needs { grafel.db.DbFlat } { s.column_i64(c).to_u64() }
+priv fn num8(s: grafel.db.Stmt, c: u32) -> u8 needs { grafel.db.DbFlat } { s.column_i64(c).to_u8() }
+
+/// The number of file ids, plus one: the ids run from 1, so the tables of the calls are indexed by id.
+pub fn file_count(g: Graph) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    g.q.max_file.step()?
+    let n = num64(g.q.max_file, 0)
+    g.q.max_file.reset()?
+    n + 1
+}
+
+/// The row of a file. The last one read is kept: the questions about one file ask its path, language and tree in turn.
+priv fn file_row(mut g: Graph, f: u32) -> FileRow needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if g.file_id == f && f != 0 { return g.file_last.clone() }
+    g.q.file_row.bind_i64(1, f.to_u64().to_i64())?
+    let out = no_file()
+    if g.q.file_row.step()? {
+        out = FileRow { found: true, path: g.q.file_row.column_text(0)?, lang: g.q.file_row.column_text(1)?, node: num32(g.q.file_row, 2),
+            names: num64(g.q.file_row, 3), names_len: num64(g.q.file_row, 4), tree: num64(g.q.file_row, 5), tree_len: num64(g.q.file_row, 6),
+            nodes: num32(g.q.file_row, 7), source: num32(g.q.file_row, 8) }
+    }
+    g.q.file_row.reset()?
+    g.file_id = f
+    g.file_last = out.clone()
+    out
+}
+
+/// The path of a file.
+pub fn file_path(mut g: Graph, f: u32) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_FILE)
+    file_row(mut g, f)?.path
+}
+
+/// The node of a file in the graph; 0 when it has none.
+pub fn file_node(mut g: Graph, f: u32) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } { file_row(mut g, f)?.node }
+
+pub fn file_lang(mut g: Graph, f: u32) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } { file_row(mut g, f)?.lang }
+
+/// The file with this path in the language, or none.
+pub fn file_at(mut g: Graph, path: str) -> Option<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_PATH)
+    g.q.file_at.bind_text(1, path)?
+    g.q.file_at.bind_text(2, g.lang)?
+    let out: Option<u32> = .None
+    if g.q.file_at.step()? { out = .Some(num32(g.q.file_at, 0)) }
+    g.q.file_at.reset()?
+    out
+}
+
+/// The modules a file imports, in the order written.
+pub fn file_imports(mut g: Graph, f: u32) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_IMPORTS)
+    let out: Vec<str> = []
+    g.q.imports.bind_i64(1, f.to_u64().to_i64())?
+    while g.q.imports.step()? { out.push(g.q.imports.column_text(0)?) }
+    g.q.imports.reset()?
+    out
+}
+
+/// The saved tree of a file, where it is in the syntax.facts of its language.
+pub fn file_tree(mut g: Graph, f: u32) -> Tree needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_TREE)
+    let r = file_row(mut g, f)?
+    Tree { names: r.names, names_len: r.names_len, at: r.tree, len: r.tree_len, nodes: r.nodes, source: r.source }
+}
+
+/// The numbers of a list of ids, in order.
+fn ids_of(s: grafel.db.Stmt) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<u32> = []
+    while s.step()? { out.push(num32(s, 0)) }
+    s.reset()?
+    out
+}
+
+/// The files directly in a folder ("" is the top), in the order of the file table.
+pub fn folder_files(mut g: Graph, folder: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_FOLDER)
+    g.q.folder_files.bind_text(1, folder)?
+    g.q.folder_files.bind_text(2, g.lang)?
+    ids_of(g.q.folder_files)?
+}
+
+/// The files anywhere under a folder, in the order of the file table.
+pub fn files_under(mut g: Graph, folder: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_FOLDER)
+    // Every path that starts with "folder/" lies from "folder/" up to "folder0": '/' and '0' are next to each other.
+    let under = "$folder/"
+    g.q.under.bind_text(1, under.clone())?
+    g.q.under.bind_text(2, "${folder}0")?
+    g.q.under.bind_text(3, g.lang)?
+    ids_of(g.q.under)?
+}
+
+/// Files by their name without the ending.
+pub fn stem_files(mut g: Graph, stem: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_STEM)
+    g.q.stem_files.bind_text(1, stem)?
+    g.q.stem_files.bind_text(2, g.lang)?
+    ids_of(g.q.stem_files)?
+}
+
+/// The files that import a module whose name holds one of `parts`, in the order of their paths. It looks at every
+/// distinct module name once.
+pub fn importing(mut g: Graph, parts: [str]) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_MODULE)
+    g.q.importing.bind_text(1, g.lang)?
+    let found: Vec<(str, u32)> = []
+    let names: u64 = 0
+    let prev = ""
+    let first = true
+    while g.q.importing.step()? {
+        let name = g.q.importing.column_text(0)?
+        if first || name != prev { names += 1 }
+        first = false
+        prev = name.clone()
+        let hit = false
+        for p in parts { if name.contains(p) { hit = true } }
+        if hit { found.push((g.q.importing.column_text(1)?, num32(g.q.importing, 2))) }
+    }
+    g.q.importing.reset()?
+    // A part of a name cannot be searched for in sorted names; there are few of them next to the files.
+    pass(mut g, "module names compared with the parts asked for", names)
+    found.sort_by { a, b => a.0.cmp(b.0) }
+    let out: Vec<u32> = []
+    for f in found { if out.len() == 0 || out[out.len() - 1] != f.1 { out.push(f.1) } }
+    out
+}
+
+/// The distinct names of the modules of the language, sorted: one question for all of them.
+pub fn module_names(g: Graph) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    g.q.module_names.bind_text(1, g.lang)?
+    let out: Vec<str> = []
+    while g.q.module_names.step()? { out.push(g.q.module_names.column_text(0)?) }
+    g.q.module_names.reset()?
+    out
+}
+
+/// The files of the language that import the module `name`, in the order of their paths.
+pub fn module_files(mut g: Graph, name: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_MODULE)
+    g.q.module_files.bind_text(1, name)?
+    g.q.module_files.bind_text(2, g.lang)?
+    ids_of(g.q.module_files)?
+}
+
+/// The distinct folders that have a file of the language, in the order of their first file.
+pub fn folders_of(mut g: Graph, lang: str) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_FOLDER)
+    // The pass counts the folders of this graph's language, whatever `lang` is: the graph holds no other.
+    g.q.folder_count.bind_text(1, g.lang)?
+    g.q.folder_count.step()?
+    let n = num64(g.q.folder_count, 0)
+    g.q.folder_count.reset()?
+    pass(mut g, "folders looked at for their language", n)
+    let out: Vec<str> = []
+    if lang == g.lang {
+        g.q.folders_of.bind_text(1, g.lang)?
+        while g.q.folders_of.step()? { out.push(g.q.folders_of.column_text(0)?) }
+        g.q.folders_of.reset()?
+    }
+    out
+}
+
+/// The node of a row: what the questions read of it. `found` is false for a node the database does not have. The last
+/// one read is kept, so that the kind, line and end of one node cost one read.
+priv fn node_of(mut g: Graph, v: u32) -> NodeRow needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if g.node_id == v && v != 0 { return g.node_last.clone() }
+    g.q.node_row.bind_i64(1, v.to_u64().to_i64())?
+    let out = no_node()
+    if g.q.node_row.step()? {
+        let extra: Option<Vec<u8>> = .None
+        if !g.q.node_row.column_is_null(7) { extra = .Some(g.q.node_row.column_bytes(7)) }
+        out = NodeRow { found: true, owner: num32(g.q.node_row, 0), file: num32(g.q.node_row, 1), kind: num8(g.q.node_row, 2),
+            form: num8(g.q.node_row, 3), line: num32(g.q.node_row, 4), len: num32(g.q.node_row, 5), name: g.q.node_row.column_bytes(6),
+            extra: extra, key: num64(g.q.node_row, 8) }
+    }
+    g.q.node_row.reset()?
+    g.node_id = v
+    g.node_last = out.clone()
+    out
+}
+
+/// The file that is the node `node`, when it is a file of this language.
+priv fn file_of(g: Graph, node: u32) -> NodeFile needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    g.q.file_of_node.bind_i64(1, node.to_u64().to_i64())?
+    let out = NodeFile { found: false, id: 0, lang: "", path: "" }
+    if g.q.file_of_node.step()? {
+        out = NodeFile { found: true, id: num32(g.q.file_of_node, 0), lang: g.q.file_of_node.column_text(1)?, path: g.q.file_of_node.column_text(2)? }
+    }
+    g.q.file_of_node.reset()?
+    out
+}
+
+/// The kind of a node; 0 for one the database does not have.
+pub fn node_kind(mut g: Graph, v: u32) -> u8 needs { grafel.db.DbFlat } fails { grafel.db.DbError } { node_of(mut g, v)?.kind }
+
+pub fn node_line(mut g: Graph, v: u32) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } { node_of(mut g, v)?.line }
+
+pub fn node_end(mut g: Graph, v: u32) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let n = node_of(mut g, v)?
+    if n.len == 0 { 0 } else { n.line + n.len - 1 }
+}
+
+/// The file the node is in: the file itself for a file node, else the file of a type or function. None when it is
+/// not a file of this language.
+pub fn node_file(mut g: Graph, v: u32) -> Option<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let n = node_of(mut g, v)?
+    let want = if n.kind == 2 { v } else { n.file }
+    if want == 0 { return .None }
+    let f = file_of(g, want)?
+    if f.found && f.lang == g.lang { .Some(f.id) } else { .None }
+}
+
+/// The code of a file: its own node, then its functions by node number. Empty for a file the graph does not have.
+pub fn file_code(mut g: Graph, f: u32) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_CODE)
+    let out: Vec<u32> = []
+    let own = file_row(mut g, f)?.node
+    if own == 0 { return out }
+    out.push(own)
+    for v in members(g, own, 4)? { out.push(v) }
+    out
+}
+
+/// The nodes of kind `kind` whose file is the file node `own`, by node number.
+fn members(g: Graph, own: u32, kind: u8) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    g.q.members.bind_i64(1, own.to_u64().to_i64())?
+    g.q.members.bind_i64(2, kind.to_i64())?
+    ids_of(g.q.members)?
+}
+
+/// What `v` calls, in the order the links were written.
+pub fn callees(mut g: Graph, v: u32) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_CALLEES)
+    g.q.callees.bind_i64(1, v.to_u64().to_i64())?
+    g.q.callees.bind_text(2, g.lang)?
+    ids_of(g.q.callees)?
+}
+
+/// Who calls `v`, by node number, each once.
+pub fn callers(mut g: Graph, v: u32) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_CALLERS)
+    g.q.callers.bind_i64(1, v.to_u64().to_i64())?
+    g.q.callers.bind_text(2, g.lang)?
+    ids_of(g.q.callers)?
+}
+
+/// Where a declaration is looked for.
+pub enum Within { File(u32), Folder(str), Package(str), Everywhere }
+
+/// The nodes (types, functions and the others) whose own name is `name`, within `scope`. A package is the text a
+/// file node carries: the package of Java, the import path of Go.
+pub fn named(mut g: Graph, name: str, scope: Within) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_NAMED)
+    let mode: i64 = 0
+    let file_node: i64 = 0
+    let text = ""
+    match scope {
+        .Everywhere => { mode = 0 }
+        .File(f) => {
+            mode = 1
+            file_node = file_row(mut g, f)?.node.to_u64().to_i64()
+        }
+        .Folder(d) => {
+            mode = 2
+            text = d.clone()
+        }
+        .Package(p) => {
+            mode = 3
+            text = p.clone()
+        }
+    }
+    g.q.named.bind_text(1, name)?
+    g.q.named.bind_i64(2, mode)?
+    g.q.named.bind_i64(3, file_node)?
+    g.q.named.bind_text(4, text)?
+    g.q.named.bind_text(5, g.lang)?
+    ids_of(g.q.named)?
+}
+
+/// The nodes whose links go outside the repository to a name that holds `part`: the calls that go to a library.
+pub fn outside_users(mut g: Graph, part: str) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_OUTSIDE)
+    g.q.outside_count.bind_text(1, g.lang)?
+    g.q.outside_count.step()?
+    // As for modules: a part of a name is looked for in every name.
+    let names = num64(g.q.outside_count, 0)
+    g.q.outside_count.reset()?
+    pass(mut g, "outside names compared with the part asked for", names)
+    g.q.outside_users.bind_text(1, part)?
+    g.q.outside_users.bind_text(2, g.lang)?
+    ids_of(g.q.outside_users)?
+}
+
+/// Work buffers of the identities.
+struct Work { hb: std.bytes.Bytes, name: std.bytes.Bytes, path: std.bytes.Bytes, qname: std.bytes.Bytes }
+
+fn work() -> Work { Work { hb: std.bytes.Bytes.new(), name: std.bytes.Bytes.new(), path: std.bytes.Bytes.new(), qname: std.bytes.Bytes.new() } }
+
+/// The name of a type or function as the old form had it: its owner's names joined by dots, when the owner is a type.
+priv fn shown_into(mut g: Graph, v: u32, mut to: std.bytes.Bytes) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let n = node_of(mut g, v)?
+    if (n.kind == 3 || n.kind == 4) && n.owner != 0 {
+        if node_of(mut g, n.owner)?.kind == 3 {
+            shown_into(mut g, n.owner, mut to)?
+            to.push_byte('.')
+        }
+    }
+    to.push_bytes(n.name.view_of())
+}
+
+/// The identity the old form gave the file or function at node `v` (`grafel.graph.lean_code_identity`), put together from the
+/// owners and the file in the database: its kind word, its name, its path and its qualified name, as the old form
+/// had them. `w` holds the buffers, so that a pass over many nodes allocates nothing.
+priv fn identity_in(mut g: Graph, v: u32, mut w: Work) -> [u8; 16] needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    w.name.clear()
+    w.path.clear()
+    w.qname.clear()
+    let n = node_of(mut g, v)?
+    // The path: a file's own, else the path of the file the node is in.
+    if n.kind == 2 {
+        let f = file_of(g, v)?
+        w.path.push_str(f.path)
+        w.name.push_bytes(w.path.view_of())
+    } else {
+        if n.file != 0 {
+            let f = file_of(g, n.file)?
+            w.path.push_str(f.path)
+        }
+        if n.kind == 3 || n.kind == 4 {
+            shown_into(mut g, v, mut w.name)?
+            if n.file != 0 {
+                let fnode = node_of(mut g, n.file)?
+                let package: Vec<u8> = []
+                if fnode.extra is .Some(x) { package = x.clone() }
+                let extra: Vec<u8> = []
+                let span: Option<grafel.wire.Span> = .None
+                if n.extra is .Some(x) {
+                    extra = x.clone()
+                    span = .Some(grafel.wire.Span { from: 0, to: x.len() })
+                }
+                grafel.lean.old_qname(mut w.qname, fnode.form, n.kind, n.form, w.path.view_of(), package.view_of(), w.name.view_of(), span, extra.view_of())
+            }
+        } else {
+            w.name.push_bytes(n.name.view_of())
+            if n.kind >= 6 && !(n.kind <= 9 && n.extra is .Some(_)) {
+                if fact_qname(g, v)? is .Some(q) { w.qname.push_bytes(q.view_of()) }
+            }
+        }
+    }
+    w.hb.clear()
+    grafel.key.push_part(mut w.hb, std.bytes.of_str(grafel.lean.kind_word(n.kind)))
+    grafel.key.push_part(mut w.hb, w.name.view_of())
+    grafel.key.push_part(mut w.hb, w.path.view_of())
+    grafel.key.push_part(mut w.hb, w.qname.view_of())
+    grafel.key.h128_of(w.hb.view_of())
+}
+
+/// The `qname` fact of a node, if it has one.
+priv fn fact_qname(g: Graph, v: u32) -> Option<Vec<u8>> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    g.q.fact_qname.bind_i64(1, v.to_u64().to_i64())?
+    let out: Option<Vec<u8>> = .None
+    if g.q.fact_qname.step()? { out = .Some(g.q.fact_qname.column_bytes(0)) }
+    g.q.fact_qname.reset()?
+    out
+}
+
+/// The 16-byte identity the old form gave a file or function (`grafel.key`).
+pub fn identity(mut g: Graph, v: u32) -> [u8; 16] needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    count(mut g, Q_IDENTITY)
+    let w = work()
+    identity_in(mut g, v, mut w)?
+}
+
+/// Keeps `node` under `key` when the key is wanted and no node has it yet. The nodes come in the order of their paths
+/// and `ord`, so the first one is the one that has the lowest path and `ord`.
+priv fn keep(mut out: Map<u64, u32>, want: Map<u64, bool>, key: u64, node: u32) {
+    if !want.contains(key) { return }
+    if out.contains(key) { return }
+    out.insert(key, node)
+}
+
+/// The files and functions that have these identities, by the first eight bytes of each. There is no index from an
+/// identity to its node, so this is one pass over the files and the functions of the language, read row by row: each
+/// row is one statement's, with the owner and the file joined, so that one row is one identity. The pass reads every
+/// row (the first of two nodes with one key, in the order of their paths and `ord`, is the answer). A file's
+/// identity is its path; a function's is its owner's names, its file and its qualified name. The files and the
+/// functions never share a key (their kind words differ), so the two passes need no order between them.
+pub fn by_identity(mut g: Graph, want: Map<u64, bool>) -> Map<u64, u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Map<u64, u32> = []
+    if want.len() == 0 { return out }
+    let read: u64 = 0
+    let w = work()
+    g.q.ident_files.bind_text(1, g.lang)?
+    while g.q.ident_files.step()? {
+        read += 1
+        let node = num32(g.q.ident_files, 0)
+        let path = g.q.ident_files.column_bytes(1)
+        w.hb.clear()
+        grafel.key.push_part(mut w.hb, std.bytes.of_str(grafel.lean.kind_word(2)))
+        grafel.key.push_part(mut w.hb, path.view_of())
+        grafel.key.push_part(mut w.hb, path.view_of())
+        grafel.key.push_part(mut w.hb, b"")
+        let id = grafel.key.h128_of(w.hb.view_of())
+        keep(mut out, want, grafel.lean.id_key(id[0..8]), node)
+    }
+    g.q.ident_files.reset()?
+    g.q.ident_code.bind_text(1, g.lang)?
+    while g.q.ident_code.step()? {
+        read += 1
+        let node = num32(g.q.ident_code, 0)
+        let form = num8(g.q.ident_code, 1)
+        let name = g.q.ident_code.column_bytes(2)
+        let has_extra = !g.q.ident_code.column_is_null(3)
+        let extra: Vec<u8> = []
+        if has_extra { extra = g.q.ident_code.column_bytes(3) }
+        let path = g.q.ident_code.column_bytes(4)
+        let file_form = num8(g.q.ident_code, 5)
+        let file_extra: Vec<u8> = []
+        if !g.q.ident_code.column_is_null(6) { file_extra = g.q.ident_code.column_bytes(6) }
+        let owner = num32(g.q.ident_code, 7)
+        let owner_kind = num8(g.q.ident_code, 8)
+        let owner_name = g.q.ident_code.column_bytes(9)
+        let owner_owner_kind = num8(g.q.ident_code, 10)
+        // The shown name: the owner's when the owner is a type; a type inside a type asks for the rest of the chain.
+        w.name.clear()
+        if owner_kind == 3 {
+            if owner_owner_kind == 3 {
+                shown_into(mut g, owner, mut w.name)?
+            } else {
+                w.name.push_bytes(owner_name.view_of())
+            }
+            w.name.push_byte('.')
+        }
+        w.name.push_bytes(name.view_of())
+        w.path.clear()
+        w.path.push_bytes(path.view_of())
+        w.qname.clear()
+        let span: Option<grafel.wire.Span> = .None
+        if has_extra { span = .Some(grafel.wire.Span { from: 0, to: extra.len() }) }
+        grafel.lean.old_qname(mut w.qname, file_form, 4, form, w.path.view_of(), file_extra.view_of(), w.name.view_of(), span, extra.view_of())
+        w.hb.clear()
+        grafel.key.push_part(mut w.hb, std.bytes.of_str(grafel.lean.kind_word(4)))
+        grafel.key.push_part(mut w.hb, w.name.view_of())
+        grafel.key.push_part(mut w.hb, w.path.view_of())
+        grafel.key.push_part(mut w.hb, w.qname.view_of())
+        let id = grafel.key.h128_of(w.hb.view_of())
+        keep(mut out, want, grafel.lean.id_key(id[0..8]), node)
+    }
+    g.q.ident_code.reset()?
+    pass(mut g, "identity of code computed to find the code CDK names (nodes read)", read)
+    if out.len() < want.len() { pass(mut g, "identities CDK names that no code node has", want.len() - out.len()) }
+    out
+}

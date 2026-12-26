@@ -1,0 +1,710 @@
+/// CDK reader, part 8: the entities and links of one app.
+namespace grafel.cdk
+
+/// A function of a language that code can be run from: its id, by `file#name`, by file, and Go's `main` by folder.
+struct World { ops: Map<str, [u8; 16]>, files: Map<str, [u8; 16]>, mains: Map<str, [u8; 16]> }
+
+fn read_entities(mut w: World, path: str, lang: str) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let b = std.sys.Fs.read(path)?
+    let at: u64 = 0
+    let hb = std.bytes.Bytes.new()
+    while at + 4 <= b.len() {
+        let len = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+        let end = at + 4 + len
+        if end > b.len() { fail grafel.wire.Corrupt { at } }
+        let rec = b[at + 4..end]
+        let k: u64 = 0
+        let ks = grafel.wire.get_str(rec, mut k)?
+        let ns = grafel.wire.get_str(rec, mut k)?
+        let fs = grafel.wire.get_str(rec, mut k)?
+        let qs = grafel.wire.get_str(rec, mut k)?
+        let ss = grafel.wire.get_str(rec, mut k)?
+        let kind = std.text.from_utf8_slice(rec[ks.from..ks.to]) ?? ""
+        let name = std.text.from_utf8_slice(rec[ns.from..ns.to]) ?? ""
+        let file = std.text.from_utf8_slice(rec[fs.from..fs.to]) ?? ""
+        let sub = std.text.from_utf8_slice(rec[ss.from..ss.to]) ?? ""
+        at = end
+        let func = kind == "SCOPE.Operation" && sub == "function"
+        let whole = kind == "SCOPE.Component" && sub == "file"
+        if !func && !whole { continue }
+        hb.clear()
+        grafel.key.push_part(mut hb, rec[ks.from..ks.to])
+        grafel.key.push_part(mut hb, rec[ns.from..ns.to])
+        grafel.key.push_part(mut hb, rec[fs.from..fs.to])
+        grafel.key.push_part(mut hb, rec[qs.from..qs.to])
+        let id = grafel.key.h128_of(hb.view_of())
+        if whole {
+            w.files.insert("$file", id)
+        } else {
+            let key = "$file#$name"
+            if !w.ops.contains(key) { w.ops.insert(key, id) }
+            if lang == "go" && "$name" == "main" {
+                let d = dir_of("$file")
+                if !w.mains.contains(d) { w.mains.insert(d, id) }
+            }
+        }
+    }
+}
+
+/// `read_entities` from a part's lean.facts: its files, and its functions that are not methods, in node order, which
+/// for each file is the order of the old form.
+fn read_part(mut w: World, dir: str, lang: str) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let part = grafel.lean.part_load(dir, lang)?
+    let paths: Vec<str> = []
+    let code: Vec<grafel.lean.Code> = []
+    grafel.lean.part_code(part, mut paths, mut code)
+    for c in 0..code.len() {
+        let x = code[c]
+        let file = paths[x.file.to_u64()].clone()
+        if x.whole {
+            w.files.insert(move file, x.id)
+            continue
+        }
+        if part.nodes[x.node.to_u64()].form != 12 { continue }
+        let name = std.bytes.Bytes.new()
+        grafel.lean.Part.shown(part, x.node, mut name)
+        let n = name.into_str_lossy()
+        let key = "$file#$n"
+        if !w.ops.contains(key) { w.ops.insert(move key, x.id) }
+        if lang == "go" && n == "main" {
+            let d = dir_of(file)
+            if !w.mains.contains(d) { w.mains.insert(move d, x.id) }
+        }
+    }
+}
+
+/// The entity kind and sort of a resource (docs/formats.md, CDK).
+fn graph_kind(k: str) -> str {
+    match k {
+        "table" | "bucket" => "SCOPE.Datastore",
+        "queue" | "topic" | "event-bus" | "stream" | "delivery-stream" => "SCOPE.MessageTopic",
+        "route" => "http_endpoint_definition",
+        _ => "SCOPE.Component",
+    }
+}
+
+fn entity_of(it: It, st: Stages, r: u32, app: str) -> grafel.emit.Entity {
+    let i = r.to_u64()
+    let path = it.res[i].path.clone()
+    let kind = it.res[i].kind.clone()
+    let file = it.files[it.res[i].file.to_u64()].clone()
+    // Ids that are not wholly known can collide between two places, so the line tells them apart.
+    let qname = if path.contains("$${") { "cdk:$app:$path:${it.res[i].line}" } else { "cdk:$app:$path" }
+    if st.group[i] != "" {
+        // One entity for the copies of all stages.
+        path = st.rel[i].clone()
+        qname = if path.contains("$${") { "cdk:$app:~${st.group[i]}:$path:${it.res[i].line}" } else { "cdk:$app:~${st.group[i]}:$path" }
+    }
+    let props: Vec<(str, str)> = [("app", app.clone())]
+    props.push(("origin", if it.res[i].imported { "imported" } else { "created" }))
+    if it.res[i].physical != "" { props.push(("physical", it.res[i].physical.clone())) }
+    props.push(("when", if it.res[i].cond == "" { "always" } else { it.res[i].cond.clone() }))
+    let f = it.res[i].fields
+    for key in ["%states", "%pattern", "%filter"] {
+        let v = obj_get(it, f, key)
+        if known_str(it, v) is .Some(text) { props.push((key[1..key.len()].clone(), text)) }
+    }
+    grafel.emit.Entity { kind: graph_kind(kind), name: path.clone(), file, qname, sub: kind.clone(), line: it.res[i].line, end: 0, props }
+}
+
+/// One link before it is written. An end is an identity, or `ref` names it until every app is read:
+/// `x:<export name>`, or `n:<kind>:<physical name>`.
+struct Edge {
+    from: [u8; 16], to: [u8; 16], from_ref: str, to_ref: str, text: str, kind: str, file: str, line: u32, cond: str
+    note: str, env: str, state: str, pos: str, filter: str, also: str, app: str
+    /// The stages the link is in, and those where a condition leaves it open.
+    stage: str, maybe: str
+}
+
+/// An entity of one app, kept until the exports of all apps are known.
+struct Made { id: [u8; 16], e: grafel.emit.Entity, kind: str, imp: str, app: str, stage: str, maybe: str, all: str, settings: Vec<(str, str)> }
+
+/// What all apps together made.
+struct Pool {
+    made: Vec<Made>
+    edges: Vec<Edge>
+    /// Export name to the identities exported under it.
+    exports: Map<str, Vec<u64>>
+    /// `kind:physical name` to the entities that carry it.
+    named: Map<str, Vec<u64>>
+}
+
+fn hex16(x: [u8]) -> str {
+    let key = std.bytes.Bytes.new()
+    for b in x { key.push_hex(b.to_u64(), 2, .Lower) }
+    key.into_str_lossy()
+}
+
+fn joined_list(a: str, b: str) -> str {
+    if a == "" { return b.clone() }
+    if b == "" { return a.clone() }
+    for v in a.split(",") { if v == b { return a.clone() } }
+    let out = a.clone()
+    out.push(",")
+    out.push(b)
+    out
+}
+
+struct Edges { list: Vec<Edge>, at: Map<str, u64> }
+
+/// One link for each pair and kind: the first one stays; variables, states and the places of the others are added.
+fn add_edge(mut es: Edges, move e: Edge) {
+    let k = "${hex16(e.from)}${hex16(e.to)}${e.kind}|${e.text}"
+    match es.at.get_cloned(k) {
+        .Some(i) => {
+            if e.cond == "" { es.list[i].cond = "" }
+            let st = add_names(es.list[i].stage, e.stage)
+            es.list[i].stage = st
+            let mb = add_names(es.list[i].maybe, e.maybe)
+            es.list[i].maybe = mb
+            let env = joined_list(es.list[i].env, e.env)
+            es.list[i].env = env
+            if e.state != "" {
+                let have = false
+                for v in es.list[i].state.split(",") { if v == e.state { have = true } }
+                if !have {
+                    let s = joined_list(es.list[i].state, e.state)
+                    es.list[i].state = s
+                    let p = es.list[i].pos.clone()
+                    p.push(",")
+                    p.push(e.pos)
+                    es.list[i].pos = p
+                }
+            }
+            if e.line != es.list[i].line || e.file != es.list[i].file {
+                let also = joined_list(es.list[i].also, "${e.file}:${e.line}")
+                es.list[i].also = also
+            }
+        }
+        .None => {
+            es.at.insert(k, es.list.len())
+            es.list.push(move e)
+        }
+    }
+}
+
+fn put_edge(mut out: std.bytes.Bytes, e: Edge) {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(e.from)
+    body.push_bytes(e.to)
+    grafel.wire.put_str(mut body, std.bytes.of_str(e.kind))
+    grafel.wire.put_str(mut body, std.bytes.of_str(e.text))
+    let line = "${e.line}"
+    // In the order of their keys.
+    let props: Vec<(str, str)> = []
+    if e.also != "" { props.push(("also", e.also.clone())) }
+    props.push(("bound", "cdk"))
+    if e.env != "" { props.push(("env", e.env.clone())) }
+    props.push(("file", e.file.clone()))
+    if e.filter != "" { props.push(("filter", e.filter.clone())) }
+    props.push(("line", line))
+    if e.note != "" { props.push(("note", e.note.clone())) }
+    if e.pos != "" { props.push(("position", e.pos.clone())) }
+    props.push(("stages", if e.stage == "" { "-" } else { e.stage.clone() }))
+    if e.maybe != "" { props.push(("maybe", e.maybe.clone())) }
+    if e.state != "" { props.push(("state", e.state.clone())) }
+    props.push(("when", if e.cond == "" { "always" } else { e.cond.clone() }))
+    grafel.wire.put_uvarint(mut body, props.len())
+    for i in 0..props.len() {
+        grafel.wire.put_str(mut body, std.bytes.of_str(props[i].0))
+        grafel.wire.put_str(mut body, std.bytes.of_str(props[i].1))
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+/// A path written in the code, as a path of the repository.
+fn code_path(it: It, v: u32) -> Option<str> {
+    let .Some(s) = known_str(it, v) else { return .None }
+    if s.starts_with("@") { let rest = s[1..s.len()].clone()
+        return .Some(path_norm(rest)) }
+    if s.starts_with("/") { return .None }
+    .Some(join_rel(it.app_dir, s))
+}
+
+/// One question about the functions of the other languages, and its answer: what a kept result of an app depends
+/// on besides its own files.
+struct Query { kind: u8, a: str, b: str, id: Option<[u8; 16]> }
+
+/// The function `name` of `file`, else the file.
+fn ask_handler(w: World, file: str, name: str) -> Option<[u8; 16]> {
+    let key = "$file#$name"
+    if w.ops.get_cloned(key) is .Some(id) { return .Some(id) }
+    w.files.get_cloned(file)
+}
+
+fn ask_main(w: World, dir: str) -> Option<[u8; 16]> { w.mains.get_cloned(dir) }
+
+/// The method of the class in whichever folder it is.
+fn ask_java(w: World, want: str, name: str) -> Option<[u8; 16]> {
+    // Made once: a project has many files and many functions.
+    let exact = "$want.java"
+    let below = "/$exact"
+    for f in w.files.keys_view() {
+        if f != exact && !f.ends_with(below) { continue }
+        if ask_handler(w, "$f", name) is .Some(id) { return .Some(id) }
+    }
+    .None
+}
+
+fn answer(w: World, q: Query) -> Option<[u8; 16]> {
+    if q.kind == 1 { ask_handler(w, q.a, q.b) } else if q.kind == 2 { ask_main(w, q.a) } else { ask_java(w, q.a, q.b) }
+}
+
+/// Where a function's code is: the id of the entity, or the text that says what is not known.
+struct Runs { id: [u8; 16], text: str, note: str }
+
+fn found(id: [u8; 16], note: str) -> Runs { Runs { id, text: "", note: note.clone() } }
+fn lost(text: str, note: str) -> Runs { Runs { id: [0u8; 16], text: "?$text", note: note.clone() } }
+
+/// A handler of `file`: the function, else the file.
+fn handler_in(mut l: Load, w: World, file: str, name: str, note: str) -> Option<Runs> {
+    let got = ask_handler(w, file, name)
+    l.asked.push(Query { kind: 1, a: file.clone(), b: name.clone(), id: got })
+    if got is .Some(id) { return .Some(found(id, note)) }
+    .None
+}
+
+fn go_main(mut l: Load, w: World, dir: str, note: str) -> Option<Runs> {
+    let d = if dir.ends_with(".go") { dir_of(dir) } else { dir.clone() }
+    let got = ask_main(w, d)
+    l.asked.push(Query { kind: 2, a: d, b: "", id: got })
+    if got is .Some(id) { return .Some(found(id, note)) }
+    .None
+}
+
+/// A file that is no tracked source of an indexed language but is there.
+fn there(mut l: Load, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    probe(mut l, path)?
+}
+
+fn last_part(s: str) -> str {
+    let p = s.split(".")
+    p[p.len() - 1].clone()
+}
+
+fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } fails { std.sys.IoError } {
+    let note = ""
+    if c.handler_line != 0 && c.style != "go" {
+        note = "handler=${it.files[c.handler_file.to_u64()]}:${c.handler_line}"
+    }
+    let handler = known_str(it, c.handler) ?? ""
+    let has_handler = !(get(it, c.handler) is .Undef)
+    let f = it.res[c.res.to_u64()].fields
+    if entry_at(it, f, "%wrapped") is .Some(k) {
+        let e = it.objs[f.to_u64()].entries[k].clone()
+        handler = known_str(it, e.val) ?? ""
+        has_handler = true
+        note = "handler=${it.files[e.file.to_u64()]}:${e.line}"
+    }
+    if c.style == "inline" { return lost("inline code", note) }
+    let entry: Option<str> = if get(it, c.entry) is .Undef { .None } else { code_path(it, c.entry) }
+    if c.style == "nodejs" {
+        let name = if handler == "" { "handler" } else { last_part(handler) }
+        if get(it, c.entry) is .Undef {
+            note = "default-entry"
+            let def = it.files[c.deffile.to_u64()].clone()
+            let base = if def.ends_with(".ts") { def[0..def.len() - 3].clone() } else { def }
+            for ext in ["ts", "js", "mjs"] {
+                let f = "$base.${c.id}.$ext"
+                if handler_in(mut l, w, f, name, note) is .Some(x) { return x }
+                if there(mut l, f)? { return lost("$f#$name", note) }
+            }
+            return lost("$base.${c.id}.ts#$name", note)
+        }
+        let .Some(f) = entry else { return lost("unknown entry", note) }
+        if handler_in(mut l, w, f, name, note) is .Some(x) { return x }
+        return lost("$f#$name", note)
+    }
+    let .Some(dir) = entry else { return lost("unknown code", note) }
+    if c.style == "go" {
+        if go_main(mut l, w, dir, note) is .Some(x) { return x }
+        return lost(dir, note)
+    }
+    if c.style == "python" {
+        let name = if handler == "" { "handler" } else { handler }
+        let f = join_rel(dir, c.runtime)
+        if handler_in(mut l, w, f, name, note) is .Some(x) { return x }
+        return lost("$f#$name", note)
+    }
+    if c.style == "docker" {
+        if go_main(mut l, w, dir, note) is .Some(x) { return x }
+        return lost(dir, note)
+    }
+    if c.runtime.starts_with("JAVA") && handler != "" {
+        // `a.b.Class::method`: the code is a built jar, so the source is found by the class's name.
+        let parts = handler.split("::")
+        let method = if parts.len() > 1 { parts[1].clone() } else { "handleRequest" }
+        let want = parts[0].replace(".", "/")
+        let class = last_part(parts[0])
+        let got = ask_java(w, want, "$class.$method")
+        l.asked.push(Query { kind: 3, a: want.clone(), b: "$class.$method", id: got })
+        if got is .Some(id) { return found(id, note) }
+        return lost("$want.java#$method", note)
+    }
+    // A code folder and a handler string.
+    let go = c.runtime.starts_with("GO") || c.runtime.starts_with("PROVIDED")
+    if go || !has_handler {
+        // A Go program has no handler to point at.
+        if go_main(mut l, w, dir, "") is .Some(x) { return x }
+        return lost(dir, note)
+    }
+    if handler == "" { return lost("$dir with an unknown handler", note) }
+    let parts = handler.split(".")
+    if parts.len() < 2 {
+        if go_main(mut l, w, dir, note) is .Some(x) { return x }
+        return lost("$dir#$handler", note)
+    }
+    let name = parts[parts.len() - 1].clone()
+    let module = handler[0..handler.len() - name.len() - 1].clone()
+    let python = c.runtime.starts_with("PYTHON")
+    let base = join_rel(dir, if python { module.replace(".", "/") } else { module })
+    let exts: Vec<str> = if python { ["py"] } else if c.runtime.starts_with("NODEJS") { ["ts", "js", "mjs"] } else { ["py", "ts", "js", "go"] }
+    for ext in exts {
+        let f = "$base.$ext"
+        if handler_in(mut l, w, f, name, note) is .Some(x) { return x }
+    }
+    for ext in exts {
+        let f = "$base.$ext"
+        if there(mut l, f)? { return lost("$f#$name", note) }
+    }
+    if go_main(mut l, w, dir, note) is .Some(x) { return x }
+    lost("$base#$name", note)
+}
+
+/// An end of a link: the identity of the resource, or the export it stands for.
+struct End { id: [u8; 16], name: str }
+
+fn end_of_res(it: It, ids: Map<u32, [u8; 16]>, r: u32) -> Option<End> {
+    if ids.get_cloned(r) is .Some(id) { return .Some(End { id, name: "" }) }
+    let imp = it.res[r.to_u64()].imp.clone()
+    if imp != "" && it.res[r.to_u64()].kind == "" { return .Some(End { id: [0u8; 16], name: "x:$imp" }) }
+    .None
+}
+
+fn edge(a: End, b: End, kind: str, file: str, line: u32, cond: str, note: str, app: str) -> Edge {
+    Edge {
+        from: a.id, to: b.id, from_ref: a.name.clone(), to_ref: b.name.clone(), text: "", kind: kind.clone(), file: file.clone(), line,
+        cond: cond.clone(), note: note.clone(), env: "", state: "", pos: "", filter: "", also: "", app: app.clone(), stage: "", maybe: "",
+    }
+}
+
+/// Adds the entities and links of one app to the pool; returns how many resources there are.
+fn emit_app(mut it: It, mut l: Load, w: World, app: str, mut pool: Pool) -> u64
+    needs { std.sys.Fs } fails { std.sys.IoError }
+{
+    // Workflows are read when all their states are chained.
+    for k in 0..it.machines.len() {
+        let m = it.machines[k]
+        read_machine(mut it, mut l, m)?
+    }
+    let ids: Map<u32, [u8; 16]> = []
+    let at: Map<u32, u64> = []
+    let seen: Map<str, u32> = []
+    let n: u64 = 0
+    let hb = std.bytes.Bytes.new()
+    let st = stages_of(it)
+    for i in 0..it.res.len() {
+        if it.res[i].kind == "" { continue }
+        let r = i.to_u32()
+        let e = entity_of(it, st, r, app)
+        hb.clear()
+        for part in [e.kind.clone(), e.name.clone(), e.file.clone(), e.qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
+        let id = grafel.key.h128_of(hb.view_of())
+        ids.insert(r, id)
+        let key = "${e.name}|${e.file}|${e.kind}|${e.qname}|${st.stage[i]}"
+        if seen.contains(key) { continue }
+        seen.insert(key, r)
+        n += 1
+        let slot = pool.made.len()
+        at.insert(r, slot)
+        let physical = it.res[i].physical.clone()
+        if physical != "" && !it.res[i].imported { pool.named.push_entry("${it.res[i].kind}:$physical", slot) }
+        let may = if it.res[i].cond == "" { "" } else if st.stage[i] == "" { "?" } else { st.stage[i].clone() }
+        pool.made.push(Made { id, e, kind: it.res[i].kind.clone(), imp: it.res[i].imp.clone(), app: app.clone(), stage: st.stage[i].clone(), maybe: may,
+            all: st.all.clone(), settings: settings(it, st, r) })
+    }
+    for k in 0..it.exports.len() {
+        let name = it.exports[k].0.clone()
+        let r = it.exports[k].1
+        if at.get_cloned(r) is .Some(slot) { pool.exports.push_entry(name, slot) }
+    }
+    for i in 0..it.links.len() {
+        let x = it.links[i].from
+        let y = it.links[i].to
+        let .Some(from) = end_of_res(it, ids, x) else { continue }
+        let .Some(to) = end_of_res(it, ids, y) else { continue }
+        let cond = both(both(it.links[i].cond, it.res[x.to_u64()].cond), it.res[y.to_u64()].cond)
+        let file = it.files[it.links[i].file.to_u64()].clone()
+        let e = edge(from, to, it.links[i].kind, file, it.links[i].line, cond, it.links[i].note, app)
+        e.env = it.links[i].env.clone()
+        e.state = it.links[i].state.clone()
+        e.pos = it.links[i].pos.clone()
+        e.filter = it.links[i].filter.clone()
+        e.stage = stage_at(st, x, y)
+        if cond != "" { e.maybe = if e.stage == "" { "?" } else { e.stage.clone() } }
+        pool.edges.push(move e)
+    }
+    let granted: u64 = 0
+    for i in 0..it.grants.len() {
+        let named = it.grants[i].by_name.clone()
+        let who = it.grants[i].who
+        let target = it.grants[i].target
+        let kind = it.res[who.to_u64()].kind.clone()
+        let holders: Vec<u32> = if kind == "function" || kind == "task" || kind == "state-machine" { [who] } else { it.roles.get_cloned(who) ?? [] }
+        for f in holders {
+            let .Some(from) = end_of_res(it, ids, f) else { continue }
+            let file = it.files[it.grants[i].file.to_u64()].clone()
+            let to = if named != "" { End { id: [0u8; 16], name: "n:$named" } } else {
+                let .Some(t) = end_of_res(it, ids, target) else { continue }
+                t
+            }
+            let cond = both(it.grants[i].cond, it.res[f.to_u64()].cond)
+            if named == "" { cond = both(cond, it.res[target.to_u64()].cond) }
+            let e = edge(from, to, it.grants[i].kind, file, it.grants[i].line, cond, it.grants[i].note, app)
+            e.state = it.grants[i].state.clone()
+            e.pos = it.grants[i].pos.clone()
+            e.stage = st.stage[f.to_u64()].clone()
+            if cond != "" { e.maybe = if e.stage == "" { "?" } else { e.stage.clone() } }
+            pool.edges.push(move e)
+            granted += 1
+            if granted >= 200000 { report(mut it, "limit: too many links"); break }
+        }
+    }
+    for i in 0..it.codes.len() {
+        let r = it.codes[i].res
+        let .Some(from) = ids.get_cloned(r) else { continue }
+        let target = runs_of(it, mut l, w, it.codes[i])?
+        let cond = both(it.codes[i].cond, it.res[r.to_u64()].cond)
+        let file = it.files[it.codes[i].file.to_u64()].clone()
+        let e = edge(End { id: from, name: "" }, End { id: target.id, name: "" }, "RUNS", file, it.codes[i].line, cond, target.note, app)
+        e.text = target.text.clone()
+        e.stage = st.stage[r.to_u64()].clone()
+        if cond != "" { e.maybe = if e.stage == "" { "?" } else { e.stage.clone() } }
+        pool.edges.push(move e)
+    }
+    n
+}
+
+fn stage_at(st: Stages, x: u32, y: u32) -> str {
+    let a = st.stage[x.to_u64()].clone()
+    if a != "" { a } else { st.stage[y.to_u64()].clone() }
+}
+
+/// The one entity an export name or a physical name means: .None when none, or more than one.
+fn only(pool: Pool, list: [u64], app: str) -> Option<u64> {
+    let here: Vec<u64> = []
+    for x in list { if pool.made[x].app == app { here.push(x) } }
+    let from: Vec<u64> = if here.len() > 0 { here } else { list.to_vec() }
+    if from.len() == 0 { return .None }
+    for x in from { if pool.made[x].id != pool.made[from[0]].id { return .None } }
+    .Some(from[0])
+}
+
+/// The entity a `ref` of an edge means.
+fn meant(pool: Pool, name: str, app: str) -> Option<u64> {
+    if name.starts_with("x:") {
+        let export = name[2..name.len()].clone()
+        let list = pool.exports.get_cloned(export) ?? []
+        return only(pool, list, app)
+    }
+    let what = name[2..name.len()].clone()
+    let list = pool.named.get_cloned(what) ?? []
+    only(pool, list, app)
+}
+
+/// Joins what names say across all apps, then writes the entities into `sink` and the links into `links`.
+fn finish_pool(mut it: It, mut pool: Pool, mut sink: grafel.emit.Sink, mut links: std.bytes.Bytes) {
+    // An imported resource that an app of the repository exports is that resource.
+    let same: Map<str, [u8; 16]> = []
+    let keep: Vec<u64> = []
+    for i in 0..pool.made.len() {
+        let imp = pool.made[i].imp.clone()
+        let target: Option<u64> = if imp == "" { .None } else {
+            let list = pool.exports.get_cloned(imp) ?? []
+            only(pool, list, pool.made[i].app)
+        }
+        if target is .Some(t) && pool.made[t].id != pool.made[i].id && pool.made[t].kind == pool.made[i].kind {
+            let other = pool.made[t].id
+            same.insert(hex16(pool.made[i].id), other)
+            continue
+        }
+        keep.push(i)
+    }
+    let kinds: Map<str, str> = []
+    for i in 0..pool.made.len() { kinds.insert(hex16(pool.made[i].id), pool.made[i].kind.clone()) }
+    let es = Edges { list: [], at: [] }
+    for i in 0..pool.edges.len() {
+        let e = pool.edges[i].clone_edge()
+        let ok = true
+        if e.from_ref != "" {
+            match meant(pool, e.from_ref, e.app) {
+                .Some(x) => e.from = pool.made[x].id,
+                .None => ok = false,
+            }
+        }
+        if e.to_ref != "" {
+            match meant(pool, e.to_ref, e.app) {
+                .Some(x) => {
+                    e.to = pool.made[x].id
+                    if e.kind == "auto" { e.kind = auto_kind(pool.made[x].kind) }
+                }
+                .None => {
+                    ok = false
+                    if e.to_ref.starts_with("n:") { report(mut it, "a policy on a wildcard or an ARN written as text: no link") }
+                    else { report(mut it, "an import that no app of the repository exports") }
+                }
+            }
+        }
+        if !ok { continue }
+        if same.get_cloned(hex16(e.from)) is .Some(a) { e.from = a }
+        if same.get_cloned(hex16(e.to)) is .Some(b) { e.to = b }
+        if e.kind == "auto" { e.kind = auto_kind(kinds.get_cloned(hex16(e.to)) ?? "") }
+        add_edge(mut es, move e)
+    }
+    write_merged(mut it, pool, keep, mut es, mut sink)
+    for i in 0..es.list.len() { put_edge(mut links, es.list[i]) }
+}
+
+/// One entity for the copies of a resource, with every stage it is in, those left open, and what differs. It is
+/// shown by its physical name, else by the shortest end of its path that no other resource of the app has.
+fn write_merged(mut it: It, pool: Pool, keep: [u64], mut es: Edges, mut sink: grafel.emit.Sink) {
+    let groups: Map<str, Vec<u64>> = []
+    for i in keep { groups.push_entry(hex16(pool.made[i].id), i) }
+    let count: Map<str, u64> = []
+    let stage_ids: Map<str, str> = []
+    for key in groups.keys_view() {
+        let list = groups.get_cloned(key) ?? []
+        let first = list[0]
+        let app = pool.made[first].app.clone()
+        let path = pool.made[first].e.name.clone()
+        for k in 1..=path.split("/").len() {
+            let suffix = "$app|${last_parts(path, k)}"
+            count.insert(suffix.clone(), (count.get_cloned(suffix) ?? 0) + 1)
+        }
+        for i in list {
+            let have = stage_ids.get_cloned(app) ?? ""
+            stage_ids.insert(app.clone(), add_names(have, pool.made[i].all.replace("?", "")))
+        }
+    }
+    // Per app: `id=label;...` for the stages whose label is shorter than their id.
+    let short: Map<str, str> = []
+    for app in stage_ids.keys_view() {
+        let ids: Vec<str> = []
+        for x in (stage_ids.get_cloned(app) ?? "").split(",") { if x != "" { ids.push(x.clone()) } }
+        let named = labels(ids)
+        let pairs: Vec<str> = []
+        for i in 0..ids.len() { if ids[i] != named[i] { pairs.push("${ids[i]}=${named[i]}") } }
+        short.insert("$app", std.text.join(pairs, ";"))
+    }
+    let names: Map<str, str> = []
+    let moved: Map<str, [u8; 16]> = []
+    let ents: Vec<grafel.emit.Entity> = []
+    for key in groups.keys_view() {
+        let list = groups.get_cloned(key) ?? []
+        let first = list[0]
+        let app = pool.made[first].app.clone()
+        let e = pool.made[first].e.clone_entity()
+        let path = e.name.clone()
+        let physical = ""
+        for i in list { for x in pool.made[i].settings { if x.0 == "physical" { physical = add_name(physical, x.1) } } }
+        for x in e.props { if x.0 == "physical" && physical == "" { physical = x.1.clone() } }
+        let shown = path.clone()
+        for k in 1..=path.split("/").len() {
+            if (count.get_cloned("$app|${last_parts(path, k)}") ?? 0) == 1 {
+                shown = last_parts(path, k)
+                break
+            }
+        }
+        if physical != "" && !physical.contains(",") { shown = arn_tail(physical) }
+        if shown.contains("$${") {
+            shown = without_unknowns(shown)
+            e.props.push(("name_unknown", "yes"))
+        }
+        e.props.push(("path", path))
+        e.name = shown.clone()
+        let pairs = short.get_cloned(app) ?? ""
+        if pairs != "" { e.props.push(("labels", pairs)) }
+        let hb = std.bytes.Bytes.new()
+        for part in [e.kind.clone(), e.name.clone(), e.file.clone(), e.qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
+        moved.insert(key.clone(), grafel.key.h128_of(hb.view_of()))
+        names.insert(key.clone(), shown)
+        ents.push(e)
+    }
+    let from: Map<str, Vec<u64>> = []
+    for i in 0..es.list.len() { from.push_entry(hex16(es.list[i].from), i) }
+    let at: u64 = 0
+    for key in groups.keys_view() {
+        let list = groups.get_cloned(key) ?? []
+        let stages = ""
+        let maybe = ""
+        let all = ""
+        let values: Vec<(str, str, str)> = []
+        for i in list {
+            stages = add_names(stages, pool.made[i].stage)
+            maybe = add_names(maybe, pool.made[i].maybe)
+            all = add_names(all, pool.made[i].all)
+            for s in pool.made[i].settings { values.push((pool.made[i].stage.clone(), s.0.clone(), s.1.clone())) }
+        }
+        let e = ents[at].clone_entity()
+        at += 1
+        e.props.push(("stages", if stages == "" { "-" } else { stages.clone() }))
+        e.props.push(("app_stages", if all == "" { "-" } else { all.clone() }))
+        if maybe != "" { e.props.push(("maybe", maybe.clone())) }
+        let env: Vec<str> = []
+        for v in values {
+            if !v.1.starts_with("env.") { continue }
+            let line = "${v.1[4..v.1.len()]}=${v.2}"
+            let have = false
+            for x in env { if x == line { have = true } }
+            if !have { env.push(line) }
+        }
+        if env.len() > 0 { e.props.push(("vars", std.text.join(env, "\n"))) }
+        let physicals = ""
+        for v in values { if v.1 == "physical" { physicals = add_name(physicals, v.2) } }
+        if physicals.contains(",") { e.props.push(("physicals", physicals)) }
+        if stages.contains(",") {
+            let text = differences(stages, values)
+            let links: Vec<str> = []
+            for k in from.get_cloned(key) ?? [] {
+                if es.list[k].stage == stages || es.list[k].stage == "" { continue }
+                let to = names.get_cloned(hex16(es.list[k].to)) ?? es.list[k].text.clone()
+                links.push("link ${es.list[k].kind} $to:${es.list[k].stage}")
+            }
+            for l in links {
+                if text != "" { text.push(";") }
+                text.push(l)
+            }
+            if text != "" { e.props.push(("differs", text)) }
+        }
+        let ok = try sink.entity(e)
+        if ok is .Err(_) { report(mut it, "a resource that could not be written") }
+    }
+    for i in 0..es.list.len() {
+        if moved.get_cloned(hex16(es.list[i].from)) is .Some(a) { es.list[i].from = a }
+        if moved.get_cloned(hex16(es.list[i].to)) is .Some(b) { es.list[i].to = b }
+    }
+}
+
+fn grafel.emit.Entity.clone_entity(e: grafel.emit.Entity) -> grafel.emit.Entity {
+    let props: Vec<(str, str)> = []
+    for p in e.props { props.push((p.0.clone(), p.1.clone())) }
+    grafel.emit.Entity { kind: e.kind.clone(), name: e.name.clone(), file: e.file.clone(), qname: e.qname.clone(), sub: e.sub.clone(), line: e.line, end: e.end, props }
+}
+
+fn Edge.clone_edge(e: Edge) -> Edge {
+    Edge {
+        from: e.from, to: e.to, from_ref: e.from_ref.clone(), to_ref: e.to_ref.clone(), text: e.text.clone(), kind: e.kind.clone(),
+        file: e.file.clone(), line: e.line, cond: e.cond.clone(), note: e.note.clone(), env: e.env.clone(), state: e.state.clone(),
+        pos: e.pos.clone(), filter: e.filter.clone(), also: e.also.clone(), app: e.app.clone(), stage: e.stage.clone(), maybe: e.maybe.clone(),
+    }
+}
+
+/// What the sink gathered, as the bytes of entities.facts.
+fn sink_bytes(mut sink: grafel.emit.Sink, dir: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = "$dir/cross"
+    std.sys.Fs.make_dir_all(out)?
+    for f in ["entities.facts", "links.facts"] { grafel.facts.write_new("$out/$f", b"")? }
+    sink.flush(out)?
+    std.sys.Fs.read("$out/entities.facts")?
+}

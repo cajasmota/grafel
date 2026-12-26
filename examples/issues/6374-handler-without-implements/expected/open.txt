@@ -1,0 +1,12 @@
+issue #6374 (open): parent: three unrelated causes leave http_endpoint_definition entities without an IMPLEMENTS edge (the 24.71% headline is not reproducible)
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT every endpoint has IMPLEMENTS from its handler: Express named handler from another file, Express inline arrow, Flask function view and add_url_rule
+
+verdict: missing - no Express or Flask rules: no endpoint at all. Rule (registration by call: untried form)
+
+came:
+ping in web.py -CALLS-> ext:?route [UNRESOLVED] :9

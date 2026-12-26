@@ -1,0 +1,72 @@
+Builder.build -CREATES-> Util  :3
+Circle -IMPLEMENTS-> Shape  :9
+Circle.area -CALLS-> Util.twice  :9
+Holder -EXTENDS-> Base  :10
+Holder.run -CALLS-> Base.get  :15
+Holder.run -CALLS-> Circle.area  :15
+Holder.run -CALLS-> Circle.grow  :15
+Holder.run -CALLS-> Circle.grow  :15
+Holder.run -CALLS-> Circle.name  :16
+Holder.run -CALLS-> Mode.flip  :21
+Holder.run -CALLS-> Pair.first  :22
+Holder.run -CALLS-> Shape.area  :24
+Holder.run -CALLS-> Shape.label  :17
+Holder.run -CALLS-> Shape.name  :25
+Holder.run -CALLS-> outside -10  :19
+Holder.run -CALLS-> outside -11  :20
+Holder.run -CALLS-> outside -12  :20
+Holder.run -CALLS-> outside -13  :21
+Holder.run -CALLS-> outside -14  :26
+Holder.run -CALLS-> outside -15  :26
+Holder.run -CALLS-> outside -3  :17
+Holder.run -CALLS-> outside -4  :17
+Holder.run -CALLS-> outside -5  :17
+Holder.run -CALLS-> outside -6  :18
+Holder.run -CALLS-> outside -7  :18
+Holder.run -CALLS-> outside -8  :18
+Holder.run -CALLS-> outside -9  :18
+Holder.run -CREATES-> Holder.Pair  :22
+Holder.run -CREATES-> Shape  :23
+Pair.first -CALLS-> outside -2  :13
+Shape.label -CALLS-> Shape.area  :7
+Shape.label -CALLS-> Shape.name  :7
+Shapes.java -IMPORTS-> outside -1  :1
+Util.builder -CREATES-> Util.Builder  :3
+Util.go -CALLS-> Builder.build  :3
+Util.go -CALLS-> Builder.with  :3
+Util.go -CALLS-> Util.builder  :3
+Util.go -CALLS-> Util.go  :3
+field Base.item: T  :8
+field Circle.r: double  :9
+field Holder.Mode.FAST: -  :12
+field Holder.Mode.SLOW: -  :12
+field Holder.Pair.left: Circle  :13
+field Holder.Pair.right: Circle  :13
+field Holder.byName: Map<String,List<Circle>>  :10
+file Shapes.java  -:0  [a.b]
+file Util.java  -:0  [a.b]
+function Base.get  a/b/Shapes.java:8
+function Base.set  a/b/Shapes.java:8  [T]
+function Builder.build  a/b/Util.java:3
+function Builder.with  a/b/Util.java:3  [int]
+function Circle.area  a/b/Shapes.java:9
+function Circle.grow  a/b/Shapes.java:9  [String]
+function Circle.grow  a/b/Shapes.java:9  [int]
+function Circle.name  a/b/Shapes.java:9
+function Holder.run  a/b/Shapes.java:14  [List<Circle>;Optional<Circle>]
+function Mode.flip  a/b/Shapes.java:12
+function Pair.first  a/b/Shapes.java:13
+function Shape.area  a/b/Shapes.java:7
+function Shape.label  a/b/Shapes.java:7
+function Shape.name  a/b/Shapes.java:7
+function Util.builder  a/b/Util.java:3
+function Util.go  a/b/Util.java:3
+function Util.twice  a/b/Util.java:3  [double]
+type Base  a/b/Shapes.java:8
+type Circle  a/b/Shapes.java:9
+type Holder  a/b/Shapes.java:10
+type Holder.Mode  a/b/Shapes.java:12
+type Holder.Pair  a/b/Shapes.java:13
+type Shape  a/b/Shapes.java:7
+type Util  a/b/Util.java:3
+type Util.Builder  a/b/Util.java:3

@@ -1,0 +1,12 @@
+issue #2014 (closed): DEPENDS_ON_CONFIG consumer detection: only Django `settings.X` covered, NOT os.getenv()/os.environ.get() patterns
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT S3Helper.__init__ -> setting AWS_KEY / AWS_REGION (who reads which setting)
+
+verdict: missing - only CALLS ext:os.getenv; no setting node. Rule
+
+came:
+S3Helper.__init__ in s3.py -CALLS-> ext:ext:os.getenv [ext] :5

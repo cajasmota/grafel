@@ -1,0 +1,242 @@
+namespace grafel.syntax
+
+// These tests use what tools/build-grammars.sh makes.
+fn open_real(l: Lang, query: str) -> Parser needs { TsFlat, std.sys.Fs }
+    fails { NotInstalled, CannotLoad, NoSymbol, BadGrammar, BadQuery, std.sys.IoError } {
+    open_with(find_pack("grammars/built", l)?, lang_name(l), std.bytes.of_str(query))?
+}
+
+/// What opening a pack says, with every detail of a refusal.
+fn outcome(folder: str) -> str needs { TsFlat, std.sys.Fs } {
+    try {
+        let p = Parser.open(folder)?
+        p.close()
+        "opened"
+    } catch {
+        NotInstalled { lang, folder: at } => "not installed|$lang|$at",
+        CannotLoad { lang, folder: at, why } => "cannot load|$lang|$at|${why != ""}",
+        NoSymbol { lang, folder: at, symbol } => "no symbol|$lang|$at|$symbol",
+        BadGrammar { lang, folder: at, version } => "bad version|$lang|$at|$version",
+        BadQuery { code, at } => "bad query|$code|$at",
+        std.sys.IoError { path, kind } => "io|$path|$kind",
+    }
+}
+
+fn chosen(root: str, l: Lang) -> str needs { TsFlat, std.sys.Fs } {
+    try { find_pack(root, l)? } catch {
+        NotInstalled { lang, folder } => "not installed|$lang|$folder",
+        CannotLoad { lang, folder, .. } => "cannot load|$lang|$folder",
+        std.sys.IoError { path, kind } => "io|$path|$kind",
+    }
+}
+
+const BROKEN: str = "grammars/built/test-broken"
+
+test "a pack that is not installed is named" {
+    provide { TsFlat, std.sys.Host } {
+        let folder = "$BROKEN/absent/java/v1"
+        assert outcome(folder) == "not installed|java|$folder"
+        assert chosen("$BROKEN/absent", .Python) == "not installed|python|$BROKEN/absent/python"
+    }
+}
+
+test "a library that cannot be loaded is named" {
+    provide { TsFlat, std.sys.Host } {
+        let folder = "$BROKEN/notlib/java/v1"
+        assert outcome(folder) == "cannot load|java|$folder|true"
+    }
+}
+
+test "a library without the grammar function is named" {
+    provide { TsFlat, std.sys.Host } {
+        let folder = "$BROKEN/nosymbol/java/v1"
+        assert outcome(folder) == "no symbol|java|$folder|tree_sitter_java"
+    }
+}
+
+test "a grammar version the runtime cannot read is named" {
+    provide { TsFlat, std.sys.Host } {
+        let folder = "$BROKEN/version99/java/v1"
+        assert outcome(folder) == "bad version|java|$folder|99"
+    }
+}
+
+test "the newest pack with our extractor number and a readable grammar is chosen" {
+    provide { TsFlat, std.sys.Host } {
+        assert chosen("$BROKEN/choose", .Java) == "$BROKEN/choose/java/v0.10.0"
+        assert chosen("$BROKEN/nofit", .Java) == "not installed|java|$BROKEN/nofit/java"
+    }
+}
+
+/// Opens the pack twice and closes the first before handing back the second.
+fn second_of_two(folder: str) -> Parser needs { TsFlat, std.sys.Fs }
+    fails { NotInstalled, CannotLoad, NoSymbol, BadGrammar, BadQuery, std.sys.IoError } {
+    let first = Parser.open(folder)?
+    defer first.close()
+    Parser.open(folder)?
+}
+
+test "a library stays loaded while any parser uses it" {
+    provide { TsFlat, std.sys.Host } {
+        let second = second_of_two(find_pack("grammars/built", .Java)?)?
+        defer second.close()
+        assert !second.parse(b"class B {}")?.has_error
+    }
+}
+
+test "a query over the time limit fails instead of giving fewer captures" {
+    provide { TsFlat, std.sys.Host } {
+        // Many patterns that start on every method and then fail: the query costs far more than the parse.
+        let q = std.bytes.Bytes.new()
+        for _ in 0..4000 { q.push_str("(method_declaration (modifiers) @x) ") }
+        let big = std.bytes.Bytes.new()
+        big.push_str("class A {")
+        for _ in 0..20000 { big.push_str(" int f() { return g(1); }") }
+        big.push_str(" }")
+        let src = big.into_vec()
+        // The control: the same file parses well inside the limit.
+        let cheap = open_real(.Java, "(class_declaration) @c")?
+        defer cheap.close()
+        assert cheap.parse_within(src, 2000)?.captures().len() == 1
+        let costly = open_with(find_pack("grammars/built", .Java)?, "java", q.into_vec())?
+        defer costly.close()
+        let slow = try {
+            let _ = costly.parse_within(src, 2000)?
+            false
+        } catch { TooSlow { .. } => true, ParseFailed { .. } => false }
+        assert slow
+        assert !costly.parse(b"class B {}")?.has_error
+    }
+}
+
+test "a Java file becomes a flat tree with captures" {
+    provide { TsFlat, std.sys.Host } {
+        let src = b"class A { int f() { return g(1); } }"
+        let p = open_real(.Java, "(method_invocation name: (identifier) @call.name) @call")?
+        defer p.close()
+        let t = p.parse(src)?
+        assert !t.has_error
+        assert t.end(0) == 36 && t.parent(0) == NONE && t.after(0) == t.count()
+        let c = t.captures()
+        assert c.len() == 2
+        let call = c[0].node
+        assert p.captures[c[0].name.to_u64()] == "call"
+        assert t.text(call, src) == b"g(1)".to_vec()
+        assert t.text(t.child(call, p.field_id("name")?), src) == b"g".to_vec()
+        assert t.named(call).len() == 2 && t.children(call).len() == 2
+    }
+}
+
+test "all three languages open, and a bad query is refused" {
+    provide { TsFlat, std.sys.Host } {
+        for l in [Lang.TypeScript, Lang.Python] { let p = open_real(l, "(identifier) @x")?; p.close() }
+        let refused = try {
+            let p = open_real(.Python, "(nonsense) @x")?
+            p.close()
+            false
+        } catch {
+            BadQuery { .. } => true,
+            NotInstalled { .. } | CannotLoad { .. } | NoSymbol { .. } | BadGrammar { .. } | std.sys.IoError { .. } => false,
+        }
+        assert refused
+    }
+}
+
+test "a name the grammar lacks is an error, not a silent miss" {
+    provide { TsFlat, std.sys.Host } {
+        let p = open_real(.Java, "(identifier) @x")?
+        defer p.close()
+        assert (try p.kind_id("method_invocation")) is .Ok(_)
+        assert (try p.kind_id("method_invokation")) is .Err(_)
+    }
+}
+
+test "a parse over its time limit fails, and the parser still works" {
+    provide { TsFlat, std.sys.Host } {
+        let p = open_real(.Java, "(identifier) @x")?
+        defer p.close()
+        let big = std.bytes.Bytes.new()
+        big.push_str("class A {")
+        for _ in 0..5000 { big.push_str(" int f() { return g(1); }") }
+        big.push_str(" }")
+        let src = big.into_vec()
+        let slow = try {
+            let _ = p.parse_within(src, 0)?
+            false
+        } catch { TooSlow { .. } => true, ParseFailed { .. } => false }
+        assert slow
+        let t = p.parse(b"class B {}")?
+        assert !t.has_error && t.end(0) == 10 && t.captures().len() == 1
+    }
+}
+
+/// One worker's job: open its own parser on the shared pack, parse, and sum up what it saw.
+fn seen(n: u64) -> u64 needs { TsFlat, std.sys.Fs } {
+    let src = std.bytes.Bytes.new()
+    src.push_str("class A {")
+    for _ in 0..n { src.push_str(" int f() { return g(1); }") }
+    src.push_str(" }")
+    try { count_in(src.into_vec())? } catch { _ => 0 }
+}
+fn count_in(src: Vec<u8>) -> u64 needs { TsFlat, std.sys.Fs } fails { NotInstalled, CannotLoad, NoSymbol, BadGrammar, BadQuery, std.sys.IoError, TooSlow, ParseFailed } {
+    let p = Parser.open(find_pack("grammars/built", .Java)?)?
+    defer p.close()
+    let t = p.parse(src)?
+    if t.has_error { return 0 }
+    t.count().to_u64() * 100000 + t.captures().len()
+}
+
+test "parallel workers share one grammar and see what a single one sees" {
+    provide { TsFlat, std.sys.Host, std.tasks.PoolTasks } {
+        let jobs: Vec<u64> = []
+        for i in 0..48 { jobs.push(1 + i * 7 % 40) }
+        let alone: Vec<u64> = []
+        for j in jobs { alone.push(seen(j)) }
+        let together = std.tasks.par_map_dynamic(jobs, 1, seen)
+        assert together == alone
+        for x in together { assert x > 0 }
+    }
+}
+
+test "a node named like a keyword is found by its name" {
+    provide { TsFlat, std.sys.Host } {
+        let p = Parser.open(find_pack("grammars/built", .Python)?)?
+        defer p.close()
+        let t = p.parse(b"async def f():\n    return await g(lambda x: x)\n")?
+        let await_kind = p.kind_id("await")?
+        let lambda_kind = p.kind_id("lambda")?
+        let nodes: Vec<u32> = []
+        for n in 0..t.count() { if t.is_named(n) && (t.kind(n) == await_kind || t.kind(n) == lambda_kind) { nodes.push(n) } }
+        assert nodes.len() == 2
+        assert t.kind(t.parent(0)) == NONE
+    }
+}
+
+// A query that only lists kinds is answered by the walk of the tree; an alternation is the same question put to the
+// query cursor.
+test "the walk of a list query gives the captures of the query cursor" {
+    provide { TsFlat, std.sys.Host } {
+        let walked = open_real(.Go, "; kinds\n(call_expression) @d\n(function_declaration) @d\n(identifier) @d\n")?
+        defer walked.close()
+        let asked = open_real(.Go, "[(call_expression) (function_declaration) (identifier)] @d\n")?
+        defer asked.close()
+        let src = b"package p\n// c\nfunc a(x int) { a(b(x)); func() { a(1) }() }\nfunc ( { broken(\n"
+        let one = walked.parse(src)?
+        let two = asked.parse(src)?
+        let x = one.captures()
+        let y = two.captures()
+        assert x.len() > 8 && x.len() == y.len()
+        for i in 0..x.len() { assert x[i].node == y[i].node && x[i].name == y[i].name && x[i].m == y[i].m }
+    }
+}
+
+test "a file's ending picks its grammar" {
+    assert grammar_of("src/a.ts") == "typescript"
+    assert grammar_of("src/a.tsx") == "tsx"
+    assert grammar_of("src/a.js") == "javascript"
+    assert grammar_of("src/a.mjs") == "javascript"
+    assert grammar_of("src/a.cjs") == "javascript"
+    assert grammar_of("src/a.jsx") == "javascript"
+    assert grammar_of("src/a.py") == ""
+    assert grammar_index("src/a.tsx") == 1
+}

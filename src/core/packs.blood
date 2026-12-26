@@ -1,0 +1,436 @@
+/// Grammar packs: reading a source, choosing a pack and installing it. The layouts are described in
+/// docs/06-grammars.md, "Grammars as plug-ins". There is no network code: a source is a folder.
+namespace grafel.packs
+
+/// The index of a source does not follow the format.
+pub struct BadIndex { why: str }
+/// A pack file of a source was refused. Nothing that was installed has changed.
+pub struct BadPack { file: str, why: str }
+/// A pack is missing and there is no source to get it from. `root` is where packs are installed.
+pub struct NoSource { lang: str, root: str }
+/// The source has no pack of this language that this program can use.
+pub struct Unfit { lang: str, why: str }
+
+/// One pack as the index describes it.
+@derive(std.Json)
+pub struct Entry {
+    language: str
+    version: str
+    platform: str
+    abi: u32
+    extractor: u32
+    file: str
+    size: u64
+    sha256: str
+}
+
+@derive(std.Json)
+priv struct Index { format: u64, packs: Vec<Entry> }
+
+priv const INDEX_FORMAT: u64 = 1
+priv const MAGIC: str = "GPPK"
+
+/// Why no pack of an index fits.
+@derive(Copy, Eq)
+pub enum Why { NotPublished, NotForThisPlatform, NeedsNewerProgram, OnlyForOlderPrograms }
+
+/// `at` is a position in the entries.
+@derive(Copy, Eq)
+pub enum Choice { Fits { at: u64 }, Nothing { why: Why } }
+
+/// The files of one pack.
+pub struct Contents { manifest: Vec<u8>, query: Vec<u8>, library: Vec<u8> }
+
+/// The platform this program runs on, as the index writes it.
+pub fn platform() -> str needs { std.sys.Env } {
+    let os = match std.os.target() { .MacOs => "macos", .Linux => "linux", .Windows => "windows", .Wasm => "wasm" }
+    let arch = match std.os.host_arch() {
+        .Some(cpu) => match cpu { .Aarch64 => "arm64", .X86_64 => "x86_64" },
+        .None => "unknown",
+    }
+    "$os-$arch"
+}
+
+// ---------------------------------------------------------------- the index
+
+priv fn only(v: std.json.Value, allowed: [str]) fails { BadIndex } {
+    let .Object { keys, .. } = v else { fail BadIndex { why: "not an object" } }
+    let names = allowed.to_vec()
+    for i in 0..keys.len() {
+        if !names.contains(keys[i].clone()) { fail BadIndex { why: "unknown key \"${keys[i]}\"" } }
+    }
+}
+
+/// Unknown keys. The typed decoding lets them pass, and refuses missing and repeated ones.
+priv fn known_keys(v: std.json.Value) fails { BadIndex } {
+    only(v, ["format", "packs"])?
+    let .Object { keys, values } = v else { fail BadIndex { why: "not an object" } }
+    for i in 0..keys.len() {
+        if keys[i] != "packs" { continue }
+        let .List { items } = values[i] else { fail BadIndex { why: "packs is not a list" } }
+        for j in 0..items.len() { only(items[j], ["language", "version", "platform", "abi", "extractor", "file", "size", "sha256"])? }
+    }
+}
+
+/// A language, version or file name becomes part of a path: it must stay inside its folder.
+priv fn plain(s: str) -> bool {
+    !s.is_empty() && !s.starts_with(".") && !s.contains("/") && !s.contains("\\") && !s.contains("..") && !s.contains("\0")
+}
+
+priv fn is_hash(s: str) -> bool {
+    if s.len() != 64 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102) { return false }
+    }
+    true
+}
+
+priv fn check_entry(e: Entry) fails { BadIndex } {
+    if !plain(e.language) { fail BadIndex { why: "bad language \"${e.language}\"" } }
+    if !plain(e.version) { fail BadIndex { why: "bad version \"${e.version}\"" } }
+    if !plain(e.file) { fail BadIndex { why: "bad file name \"${e.file}\"" } }
+    if !is_hash(e.sha256) { fail BadIndex { why: "bad sha256 for ${e.file}" } }
+}
+
+/// Reads index.json. Anything it does not expect refuses the whole index.
+pub fn parse_index(bytes: [u8]) -> Vec<Entry> fails { BadIndex } {
+    let index = try { std.json.decode_bytes<Index>(bytes)? } catch {
+        std.json.Bad { at, .. } => fail BadIndex { why: "wrong at byte $at" },
+    }
+    let tree = try { std.json.decode_bytes<std.json.Value>(bytes)? } catch {
+        std.json.Bad { at, .. } => fail BadIndex { why: "wrong at byte $at" },
+    }
+    known_keys(tree)?
+    if index.format != INDEX_FORMAT { fail BadIndex { why: "format ${index.format} is not $INDEX_FORMAT" } }
+    let seen: Set<str> = Set.new<str>()
+    let out: Vec<Entry> = []
+    for e in move index.packs {
+        check_entry(e)?
+        if !seen.insert("${e.language}/${e.version}/${e.platform}/${e.extractor}") {
+            fail BadIndex { why: "two entries for ${e.language} ${e.version} ${e.platform} extractor ${e.extractor}" }
+        }
+        out.push(move e)
+    }
+    out
+}
+
+/// The only place that reads from a source. A download would replace it.
+priv fn fetch(source: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read("$source/$name")?
+}
+
+pub fn offers(source: str) -> Vec<Entry> needs { std.sys.Fs } fails { std.sys.IoError, BadIndex } {
+    parse_index(fetch(source, "index.json")?)?
+}
+
+// ---------------------------------------------------------------- choosing
+
+/// Numbers of a version such as "v0.23.5". The same order as `grafel.syntax.find_pack`.
+priv fn numbers(version: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for part in version.replace("v", "").split(".") { out.push(try { std.num.parse_u64("$part")? } catch { Malformed { .. } => 0, std.Overflow { .. } => 0 }) }
+    out
+}
+
+pub fn newer(a: str, b: str) -> bool {
+    let x = numbers(a)
+    let y = numbers(b)
+    for i in 0..x.len() {
+        if i >= y.len() { return true }
+        if x[i] != y[i] { return x[i] > y[i] }
+    }
+    false
+}
+
+/// The newest pack of `lang` for this platform with this extractor number and a grammar version in
+/// `readable`, or why there is none.
+pub fn choose(entries: Vec<Entry>, lang: str, platform: str, extractor: u32, readable: Vec<u32>) -> Choice {
+    let newest: u32 = 0
+    for v in readable { if v > newest { newest = v } }
+    let best: Option<u64> = .None
+    let published = false
+    let here = false
+    let ahead = false
+    for i in 0..entries.len() {
+        if entries[i].language != lang { continue }
+        published = true
+        if entries[i].platform != platform { continue }
+        here = true
+        if entries[i].extractor != extractor || !readable.contains(entries[i].abi) {
+            if entries[i].extractor > extractor || entries[i].abi > newest { ahead = true }
+            continue
+        }
+        let take = match best { .Some(b) => newer(entries[i].version, entries[b].version), .None => true }
+        if take { best = .Some(i) }
+    }
+    if best is .Some(at) { return .Fits { at } }
+    let why: Why = if !published { .NotPublished }
+        else if !here { .NotForThisPlatform }
+        else if ahead { .NeedsNewerProgram }
+        else { .OnlyForOlderPrograms }
+    .Nothing { why }
+}
+
+pub fn reason(w: Why) -> str {
+    match w {
+        .NotPublished => "not published",
+        .NotForThisPlatform => "not published for this platform",
+        .NeedsNewerProgram => "a newer program is needed",
+        .OnlyForOlderPrograms => "only published for older programs",
+    }
+}
+
+/// `choose` for this program on this platform.
+pub fn pick(entries: Vec<Entry>, lang: str) -> Choice needs { std.sys.Env, grafel.syntax.TsFlat } {
+    let readable: Vec<u32> = []
+    for e in entries { if grafel.syntax.TsFlat.abi_readable(e.abi) != 0 { readable.push(e.abi) } }
+    choose(entries, lang, platform(), grafel.syntax.EXTRACTOR, readable)
+}
+
+// ---------------------------------------------------------------- the pack file
+
+/// One part of a pack file: its name, then its bytes.
+priv fn part(b: [u8], mut at: u64, file: str) -> (grafel.wire.Span, grafel.wire.Span) fails { BadPack } {
+    try {
+        let name = grafel.wire.get_str(b, mut at)?
+        let body = grafel.wire.get_str(b, mut at)?
+        (name, body)
+    } catch {
+        grafel.wire.Corrupt { at: wrong } => fail BadPack { file: file.clone(), why: "cut short or a wrong length at byte $wrong" },
+    }
+}
+
+/// The three files of a pack file.
+pub fn unpack(b: [u8], file: str) -> Contents fails { BadPack } {
+    if !b.starts_with(std.bytes.of_str(MAGIC)) { fail BadPack { file: file.clone(), why: "not a pack file" } }
+    let at = MAGIC.len()
+    let found: Map<str, Vec<u8>> = []
+    for _ in 0..3 {
+        let (name, body) = part(b, mut at, file)?
+        let n = std.text.from_utf8_slice(b[name.from..name.to]) ?? "?"
+        if n != "grammar.json" && n != "query.scm" && n != "library" { fail BadPack { file: file.clone(), why: "unknown part \"$n\"" } }
+        if found.contains("$n") { fail BadPack { file: file.clone(), why: "part \"$n\" is there twice" } }
+        found.insert("$n", grafel.wire.own(b, body))
+    }
+    if at != b.len() { fail BadPack { file: file.clone(), why: "bytes after the end" } }
+    Contents {
+        manifest: found.remove("grammar.json") ?? [],
+        query: found.remove("query.scm") ?? [],
+        library: found.remove("library") ?? [],
+    }
+}
+
+// ---------------------------------------------------------------- what is installed
+
+/// grammar.json of an installed pack.
+@derive(std.Json)
+pub struct Manifest { language: str, source: str, version: str, abi: u32, extractor: u32 }
+
+/// The manifest in `folder`, or .None when it cannot be read or is wrong.
+pub fn manifest(folder: str) -> Option<Manifest> needs { std.sys.Fs } {
+    try { .Some(std.json.decode_bytes<Manifest>(std.sys.Fs.read("$folder/grammar.json")?)?) } catch {
+        std.sys.IoError { .. } => .None,
+        std.json.Bad { .. } => .None,
+    }
+}
+
+/// The folder of the pack `grafel index` would use, or .None when none is installed.
+pub fn installed(root: str, l: grafel.syntax.Lang) -> Option<str> needs { std.sys.Fs, grafel.syntax.TsFlat }
+    fails { std.sys.IoError, grafel.syntax.CannotLoad } {
+    try { .Some(grafel.syntax.find_pack(root, l)?) } catch {
+        grafel.syntax.NotInstalled { .. } => .None,
+        _ => ?,
+    }
+}
+
+// ---------------------------------------------------------------- installing
+
+priv fn hex(b: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    for x in b { out.push_hex(x.to_u64(), 2, .Lower) }
+    out.into_str_lossy()
+}
+
+/// The contents of a pack file, only if it is the one the index describes.
+priv fn checked(source: str, e: Entry) -> Contents needs { std.sys.Fs } fails { std.sys.IoError, BadPack } {
+    let data = fetch(source, e.file)?
+    if data.len() != e.size { fail BadPack { file: e.file.clone(), why: "it has ${data.len()} bytes, the index says ${e.size}" } }
+    let sum = std.crypto.sha256(data)
+    if hex(sum) != e.sha256 { fail BadPack { file: e.file.clone(), why: "its sha256 is not the one in the index" } }
+    let c = unpack(data, e.file)?
+    let m = try { std.json.decode_bytes<Manifest>(c.manifest)? } catch {
+        std.json.Bad { .. } => fail BadPack { file: e.file.clone(), why: "its grammar.json is wrong" },
+    }
+    if !describes(e, m) { fail BadPack { file: e.file.clone(), why: "its grammar.json disagrees with the index" } }
+    c
+}
+
+priv fn describes(e: Entry, m: Manifest) -> bool {
+    m.language == e.language && m.version == e.version && m.abi == e.abi && m.extractor == e.extractor
+}
+
+/// Opens the library with its query, and looks up every name the extractor needs.
+priv fn try_parser(folder: str, l: grafel.syntax.Lang) needs { std.sys.Fs, grafel.syntax.TsFlat }
+    fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
+        grafel.syntax.BadQuery, grafel.syntax.NoSuchName, grafel.syntax.TooSlow, grafel.syntax.ParseFailed } {
+    let p = grafel.syntax.Parser.open(folder)?
+    defer p.close()
+    let empty: Vec<u8> = []
+    let t = p.parse(empty)?
+    let _ = match l {
+        .Java => grafel.extract.java.rows(p, t, empty)?,
+        .TypeScript => grafel.extract.typescript.rows(p, t, empty)?,
+        .Python => grafel.extract.python.rows(p, t, empty)?,
+        .Blood => grafel.extract.blood.rows(p, t, empty, empty)?,
+        .Go => grafel.extract.go.rows(p, t, empty)?,
+    }
+}
+
+priv fn verify(folder: str, l: grafel.syntax.Lang, file: str) needs { std.sys.Fs, grafel.syntax.TsFlat }
+    fails { std.sys.IoError, BadPack } {
+    try { try_parser(folder, l)? } catch {
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path: path.clone(), kind },
+        grafel.syntax.NotInstalled { .. } => fail BadPack { file: file.clone(), why: "a file of the pack is missing" },
+        grafel.syntax.CannotLoad { why, .. } => fail BadPack { file: file.clone(), why: "it cannot be loaded: $why" },
+        grafel.syntax.NoSymbol { symbol, .. } => fail BadPack { file: file.clone(), why: "its library has no $symbol" },
+        grafel.syntax.BadGrammar { version, .. } => fail BadPack { file: file.clone(), why: "its grammar version $version cannot be read" },
+        grafel.syntax.BadQuery { code, at } => fail BadPack { file: file.clone(), why: "query error $code at byte $at" },
+        grafel.syntax.NoSuchName { name } => fail BadPack { file: file.clone(), why: "its grammar has no $name" },
+        grafel.syntax.TooSlow { .. } => fail BadPack { file: file.clone(), why: "it takes too long to parse nothing" },
+        grafel.syntax.ParseFailed { code } => fail BadPack { file: file.clone(), why: "parsing failed with code $code" },
+    }
+}
+
+/// A new empty folder in `dir`. Its name starts with a dot, so it is never taken for a pack.
+priv fn temporary(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let stamp = std.perf.now_ns()
+    let n: u64 = 0
+    loop {
+        let path = "$dir/.new-$stamp-$n"
+        let made = try { std.sys.Fs.create_dir_mode(path, 493)?; true } catch {
+            std.sys.IoError { path: at, kind } => {
+                if !(kind is .Exists) || n >= 1000 { fail std.sys.IoError { path: at.clone(), kind } }
+                false
+            }
+        }
+        if made { break path.clone() }
+        n += 1
+    }
+}
+
+/// Renames `from` to `to`. False when something already stands at `to`.
+priv fn moved(from: str, to: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.rename(from, to)?; true } catch {
+        std.sys.IoError { path, kind } => {
+            if !std.sys.Fs.exists(to)? { fail std.sys.IoError { path: path.clone(), kind } }
+            false
+        }
+    }
+}
+
+/// Puts a finished folder in its place without ever removing or overwriting an installed one.
+/// Returns where the pack is: another program may have put the same one there first.
+priv fn place(tmp: str, dir: str, e: Entry) -> str needs { std.sys.Fs } fails { std.sys.IoError, BadPack } {
+    // The second name is for a version whose folder holds a pack this program cannot use.
+    for name in [e.version.clone(), "${e.version}-${e.sha256[0..12]}"] {
+        let to = "$dir/$name"
+        if moved(tmp, to)? { return to }
+        if manifest(to) is .Some(m) {
+            if describes(e, m) { return to }
+        }
+    }
+    fail BadPack { file: e.file.clone(), why: "$dir/${e.version} is in the way; remove it" }
+}
+
+priv fn fill(tmp: str, c: Contents) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("$tmp/grammar.json", c.manifest)?
+    std.sys.Fs.write("$tmp/query.scm", c.query)?
+    std.sys.Fs.write("$tmp/grammar${std.os.DLL_SUFFIX}", c.library)?
+}
+
+/// Removes a temporary folder. False when it would not go: its name keeps it from being used.
+priv fn discarded(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.remove_tree(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// Installs one pack of `source` under `root` and returns its folder. The file is checked before
+/// anything is written, and the pack is opened before it gets its name.
+pub fn install(source: str, root: str, l: grafel.syntax.Lang, e: Entry) -> str needs { std.sys.Fs, grafel.syntax.TsFlat }
+    fails { std.sys.IoError, BadPack } {
+    let c = checked(source, e)?
+    let dir = "$root/${grafel.syntax.lang_name(l)}"
+    std.sys.Fs.make_dir_all(dir)?
+    let tmp = temporary(dir)?
+    // After the rename there is nothing left here to remove.
+    defer { let _ = discarded(tmp) }
+    fill(tmp, c)?
+    verify(tmp, l, e.file)?
+    place(tmp, dir, e)?
+}
+
+/// A pack ready to use. `fetched` is the version, when it had to be installed now.
+pub struct Ready { folder: str, fetched: Option<str> }
+
+/// The installed pack of a language, or else the newest fitting one of the source, installed.
+/// The source is not read when a pack is installed.
+pub fn ensure(root: str, source: Option<str>, l: grafel.syntax.Lang) -> Ready needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat }
+    fails { std.sys.IoError, grafel.syntax.CannotLoad, BadIndex, BadPack, NoSource, Unfit } {
+    if installed(root, l)? is .Some(folder) { return Ready { folder: folder.clone(), fetched: .None } }
+    let lang = grafel.syntax.lang_name(l)
+    let .Some(from) = source else { fail NoSource { lang: lang.clone(), root: root.clone() } }
+    let entries = offers(from)?
+    match pick(entries, lang) {
+        .Nothing { why } => fail Unfit { lang: lang.clone(), why: reason(why) },
+        .Fits { at } => Ready { folder: install(from, root, l, entries[at])?, fetched: .Some(entries[at].version.clone()) },
+    }
+}
+
+/// Installs the newest fitting pack of a language if it is newer than the installed one, and says
+/// what happened in one line.
+pub fn update(root: str, source: str, entries: Vec<Entry>, l: grafel.syntax.Lang) -> str
+    needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat }
+    fails { std.sys.IoError, grafel.syntax.CannotLoad, BadPack, Unfit } {
+    let lang = grafel.syntax.lang_name(l)
+    let old: Option<str> = .None
+    if installed(root, l)? is .Some(folder) {
+        if manifest(folder) is .Some(m) { old = .Some(m.version.clone()) }
+    }
+    match pick(entries, lang) {
+        .Nothing { why } => {
+            let said = reason(why)
+            let .Some(have) = old else { fail Unfit { lang: lang.clone(), why: said.clone() } }
+            "$lang: $have kept ($said)"
+        }
+        .Fits { at } => {
+            if old is .Some(have) {
+                if !newer(entries[at].version, have) { return "$lang: $have is up to date" }
+            }
+            let _ = install(source, root, l, entries[at])?
+            let to = entries[at].version.clone()
+            match old { .Some(have) => "$lang: $have -> $to", .None => "$lang: installed $to" }
+        }
+    }
+}
+
+/// One line per installed version of a language, in folder order.
+pub fn listing(root: str, l: grafel.syntax.Lang) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lang = grafel.syntax.lang_name(l)
+    let dir = "$root/$lang"
+    let out: Vec<str> = []
+    let entries = try { std.sys.Fs.list(dir)? } catch {
+        std.sys.IoError { path, kind } => {
+            if !(kind is .NotFound) { fail std.sys.IoError { path: path.clone(), kind } }
+            return out
+        }
+    }
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        let folder = "$dir/${e.name}"
+        out.push(match manifest(folder) {
+            .Some(m) => "installed $lang ${m.version} abi ${m.abi} extractor ${m.extractor} $folder",
+            .None => "installed $lang: grammar.json cannot be read in $folder",
+        })
+    }
+    out
+}

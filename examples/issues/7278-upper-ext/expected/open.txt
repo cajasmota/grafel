@@ -1,0 +1,13 @@
+issue #7278 (open): Uppercase extensions (`App.TS`) are classified as TypeScript but register no dotted module and fall to bug-extractor — the #7272 symptom, one alphabet over
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT App.TS is read like App.ts and use.ts's import of './App' resolves: CALLS use -> app
+
+verdict: wrong - App.TS is not read, not reported, and its import is called external
+
+came:
+files in graph.db: use.ts
+use in use.ts -CALLS-> ext:ext:./App.app.app [ext] :2

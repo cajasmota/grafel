@@ -1,0 +1,349 @@
+/// SDK calls, part 1: the files that matter for them as small trees, the same for Go, Java, TypeScript and Python,
+/// read from the `Z` rows of syntax.facts (docs/formats.md, the calls tree; written by src/extract_calls.blood).
+/// A file's tree is decoded when a value leads there and dropped again when too many are held.
+namespace grafel.calls
+
+const NIL: u32 = 4294967295
+/// The one node that stands for "no receiver" in every bare call. No file's tree holds it.
+const NO_RECEIVER: u32 = 0
+/// Node ids of a file start at a multiple of this, so that the file of an id is one lookup.
+const BLOCK: u32 = 64
+/// Nodes held decoded; past it, all are dropped at the next point where no node is held.
+const RESIDENT: u64 = 300000
+
+const IMPORT: u8 = 2
+const CLASS: u8 = 3
+const FIELD: u8 = 4
+const FUNC: u8 = 5
+const PARAM: u8 = 6
+const VAR: u8 = 7
+const ASSIGN: u8 = 8
+const CALL: u8 = 9
+const KW: u8 = 10
+const NEW: u8 = 11
+const OBJ: u8 = 12
+const PAIR: u8 = 13
+const STR: u8 = 14
+const NAME: u8 = 15
+const MEMBER: u8 = 16
+const INDEX: u8 = 17
+const CAT: u8 = 18
+const ALT: u8 = 19
+const LIST: u8 = 20
+const RET: u8 = 21
+const ANNO: u8 = 22
+const OTHER: u8 = 23
+
+/// A node: `name` and `aux` are numbers of texts, `first` and `n` its places in `kids`, `up` its parent. All are
+/// numbers within the file. The nodes are in preorder, so those below a node are the ones up to `end`.
+@derive(Copy)
+struct Nd { k: u8, name: u32, aux: u32, first: u32, n: u32, line: u32, up: u32, end: u32 }
+struct FileTree { nodes: Vec<Nd>, kids: Vec<u32> }
+
+/// Where the `Z` row of a file is in the mapped facts of its language.
+@derive(Copy)
+struct Place { map: u64, names: u64, names_len: u64, at: u64, len: u64, nodes: u32, source: u32 }
+
+/// The trees: one slot per loaded file, empty while the tree is not decoded.
+struct Ir {
+    trees: Vec<FileTree>
+    base: Vec<u32>
+    place: Vec<Place>
+    /// Node id / BLOCK to the file.
+    owner: Vec<u32>
+    maps: Vec<std.ReadMap>
+    /// Per file: its names as numbers, kept when its tree is dropped.
+    ids: Vec<Vec<u32>>
+    names: Vec<str>
+    name_at: Map<str, u32>
+    resident: u64
+    /// Nodes of all the files decoded once, for the limit of the run.
+    total: u64
+}
+
+fn new_ir() -> Ir {
+    Ir { trees: [], base: [], place: [], owner: [0], maps: [], ids: [], names: ["", "none"], name_at: [], resident: 0, total: 1 }
+}
+
+/// Unmaps the facts; the trees go with the value.
+fn close_pr(move p: Pr) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let Pr { ir, asked, .. } = move p
+    let Ir { maps, .. } = move ir
+    for m in move maps { let _ = try std.ReadMap.close(move m) }
+    // Every graph is closed, even after one failed; the first failure is the one reported.
+    let failed: Option<grafel.db.DbError> = .None
+    for g in move asked {
+        let r: Option<grafel.db.DbError> = try { grafel.ask.close(move g)?; Option.None } catch {
+            grafel.db.DbError { code, text } => Option.Some(grafel.db.DbError { code, text }),
+        }
+        if failed is .None && r is .Some(_) { failed = r }
+    }
+    if failed is .Some(x) { fail grafel.db.DbError { code: x.code, text: x.text.clone() } }
+}
+
+/// A file with a tree becomes a slot, not decoded yet. Returns its number.
+fn add_slot(mut ir: Ir, place: Place) -> u32 {
+    let f = ir.base.len().to_u32()
+    let at = ir.owner.len().to_u32() * BLOCK
+    ir.base.push(at)
+    for _ in 0..(place.nodes + BLOCK - 1) / BLOCK { ir.owner.push(f) }
+    ir.place.push(place)
+    ir.trees.push(FileTree { nodes: [], kids: [] })
+    ir.ids.push([])
+    f
+}
+
+/// The numbers in `ir.names` of the names of one file, by its own numbers; 0 is the empty text.
+fn file_names(mut names: Vec<str>, mut name_at: Map<str, u32>, a: [u8]) -> Vec<u32> fails { grafel.wire.Corrupt } {
+    let k: u64 = 0
+    let n = number_at(a, mut k)?
+    let ids: Vec<u32> = Vec.with_capacity(n + 1)
+    ids.push(0)
+    for _ in 0..n {
+        let s = grafel.wire.get_str(a, mut k)?
+        let text = std.text.from_utf8_slice(a[s.from..s.to]) ?? ""
+        let id = match name_at.get_view(text) {
+            .Some(x) => x + 0,
+            .None => {
+                let x = names.len().to_u32()
+                names.push("$text")
+                name_at.insert("$text", x)
+                x
+            }
+        }
+        ids.push(id)
+    }
+    ids
+}
+
+/// `grafel.wire.get_uvarint`, with the numbers of one byte, which are nearly all, read in place.
+@inline
+fn number_at(b: [u8], mut at: u64) -> u64 fails { grafel.wire.Corrupt } {
+    if at < b.len() && b[at] < 128 {
+        let x = b[at].to_u64()
+        at += 1
+        return x
+    }
+    grafel.wire.get_uvarint(b, mut at)?
+}
+
+/// Decodes the tree of file `f` if it is not held. Its names are numbered once and the numbers kept.
+fn need_file(mut ir: Ir, f: u32) fails { grafel.wire.Corrupt } {
+    let i = f.to_u64()
+    if ir.trees[i].nodes.len() > 0 { return }
+    let at = ir.place[i]
+    if ir.ids[i].len() == 0 {
+        let view = ir.maps[at.map].view_of()
+        ir.ids[i] = file_names(mut ir.names, mut ir.name_at, view[at.names..at.names + at.names_len])?
+    }
+    let tree = FileTree { nodes: Vec.with_capacity(at.nodes.to_u64()), kids: Vec.with_capacity(at.nodes.to_u64()) }
+    let stack: Vec<u32> = []
+    let pos: u64 = 0
+    let line: u32 = 0
+    let view = ir.maps[at.map].view_of()
+    let _ = decode(view[at.at..at.at + at.len], mut pos, mut tree, ir.ids[i].view_of(), NIL, mut line, mut stack, 0)?
+    ir.resident += tree.nodes.len()
+    ir.trees[i] = move tree
+}
+
+/// What `decode` gives for a node that is not in the plain view, or whose children took its place.
+const NOTHING: u32 = 4294967294
+
+/// One node and what is below it; NIL for "no receiver". `depth` guards against a damaged row. A row with the full
+/// syntax (docs/formats.md, the calls tree) marks what is hidden from this view and what is spliced into it.
+fn decode(b: [u8], mut at: u64, mut tree: FileTree, ids: [u32], up: u32, mut line: u32, mut stack: Vec<u32>, depth: u32) -> u32 fails { grafel.wire.Corrupt } {
+    if at >= b.len() || depth > 4000 { fail grafel.wire.Corrupt { at } }
+    let h = b[at]
+    at += 1
+    if h == 0 { return NIL }
+    let view: u8 = 0
+    if h == 31 {
+        let (m, under) = prefix(b, mut at)?
+        view = m & 3
+        h = under
+    }
+    let name: u32 = 0
+    let aux: u32 = 0
+    if h & 32 != 0 {
+        let x = number_at(b, mut at)?
+        if x >= ids.len() { fail grafel.wire.Corrupt { at } }
+        name = ids[x]
+    }
+    if h & 64 != 0 {
+        let x = number_at(b, mut at)?
+        if x >= ids.len() { fail grafel.wire.Corrupt { at } }
+        aux = ids[x]
+    }
+    line = moved(line, number_at(b, mut at)?, at)?
+    let n: u64 = if h & 128 != 0 { number_at(b, mut at)? } else { 0 }
+    if view == 1 {
+        pass_over(b, mut at, n, mut line, depth + 1)?
+        return NOTHING
+    }
+    if view == 2 {
+        for _ in 0..n {
+            let c = decode(b, mut at, mut tree, ids, up, mut line, mut stack, depth + 1)?
+            if c != NOTHING { stack.push(c) }
+        }
+        return NOTHING
+    }
+    let me = tree.nodes.len().to_u32()
+    tree.nodes.push(Nd { k: h & 31, name, aux, first: 0, n: 0, line, up, end: me + 1 })
+    if n == 0 { return me }
+    let mark = stack.len()
+    for _ in 0..n {
+        let c = decode(b, mut at, mut tree, ids, me, mut line, mut stack, depth + 1)?
+        if c != NOTHING { stack.push(c) }
+    }
+    tree.nodes[me.to_u64()].first = tree.kids.len().to_u32()
+    tree.nodes[me.to_u64()].n = (stack.len() - mark).to_u32()
+    for i in mark..stack.len() { tree.kids.push(stack[i]) }
+    stack.truncate(mark)
+    tree.nodes[me.to_u64()].end = tree.nodes.len().to_u32()
+    me
+}
+
+/// The prefix of a node after its first byte: what it says about the view, and the node's own first byte.
+fn prefix(b: [u8], mut at: u64) -> (u8, u8) fails { grafel.wire.Corrupt } {
+    if at >= b.len() { fail grafel.wire.Corrupt { at } }
+    let m = b[at]
+    at += 1
+    if m & 4 != 0 { at += 1 }
+    if m & 8 != 0 { let _ = number_at(b, mut at)? }
+    if m & 16 != 0 { at += 1 }
+    if m & 32 != 0 { let _ = number_at(b, mut at)? }
+    if at >= b.len() { fail grafel.wire.Corrupt { at } }
+    let h = b[at]
+    at += 1
+    (m, h)
+}
+
+/// The line after a delta.
+@inline
+fn moved(line: u32, d: u64, at: u64) -> u32 fails { grafel.wire.Corrupt } {
+    if d % 2 == 0 { return line + (d / 2).to_u32() }
+    let back = ((d + 1) / 2).to_u32()
+    if back > line { fail grafel.wire.Corrupt { at } }
+    line - back
+}
+
+/// Reads over `count` hidden nodes and what is below them, keeping the line.
+fn pass_over(b: [u8], mut at: u64, count: u64, mut line: u32, depth: u32) fails { grafel.wire.Corrupt } {
+    if depth > 4000 { fail grafel.wire.Corrupt { at } }
+    for _ in 0..count {
+        if at >= b.len() { fail grafel.wire.Corrupt { at } }
+        let h = b[at]
+        at += 1
+        if h == 0 { continue }
+        if h == 31 {
+            let (_, under) = prefix(b, mut at)?
+            h = under
+        }
+        if h & 32 != 0 { let _ = number_at(b, mut at)? }
+        if h & 64 != 0 { let _ = number_at(b, mut at)? }
+        line = moved(line, number_at(b, mut at)?, at)?
+        let n: u64 = if h & 128 != 0 { number_at(b, mut at)? } else { 0 }
+        pass_over(b, mut at, n, mut line, depth + 1)?
+    }
+}
+
+/// Drops every decoded tree. Only where no node id is held that will be read without `need_file`.
+fn drop_trees(mut ir: Ir) {
+    for i in 0..ir.trees.len() {
+        if ir.trees[i].nodes.len() > 0 { ir.trees[i] = FileTree { nodes: [], kids: [] } }
+    }
+    ir.resident = 0
+}
+
+/// Adds the nodes below `n`, itself included, to `out`: those of kind `k`, or all for kind 0, at most `most`.
+fn range_of(p: Pr, n: u32, k: u8, most: u64, mut out: Vec<u32>) {
+    if n == NIL || n == NO_RECEIVER { return }
+    let f = nfile(p, n).to_u64()
+    let base = p.ir.base[f]
+    let from = (n - base).to_u64()
+    for i in from..p.ir.trees[f].nodes[from].end.to_u64() {
+        if out.len() > most { return }
+        if k == 0 || p.ir.trees[f].nodes[i].k == k { out.push(base + i.to_u32()) }
+    }
+}
+
+fn nfile(p: Pr, n: u32) -> u32 { p.ir.owner[(n / BLOCK).to_u64()] }
+fn local_of(ir: Ir, f: u32, n: u32) -> u64 { (n - ir.base[f.to_u64()]).to_u64() }
+
+/// The node `n`, its file decoded: every id from an index goes through this before it is read.
+fn touch(mut p: Pr, n: u32) -> u32 fails { grafel.wire.Corrupt } {
+    if n != NIL && n != NO_RECEIVER { need_file(mut p.ir, nfile(p, n))? }
+    n
+}
+
+fn nk(p: Pr, n: u32) -> u8 {
+    if n == NIL { return 0 }
+    if n == NO_RECEIVER { return OTHER }
+    let f = nfile(p, n)
+    p.ir.trees[f.to_u64()].nodes[local_of(p.ir, f, n)].k
+}
+fn nname(p: Pr, n: u32) -> str {
+    if n == NIL || n == NO_RECEIVER { return "" }
+    let f = nfile(p, n)
+    p.ir.names[p.ir.trees[f.to_u64()].nodes[local_of(p.ir, f, n)].name.to_u64()].clone()
+}
+fn naux(p: Pr, n: u32) -> str {
+    if n == NIL { return "" }
+    if n == NO_RECEIVER { return "none" }
+    let f = nfile(p, n)
+    p.ir.names[p.ir.trees[f.to_u64()].nodes[local_of(p.ir, f, n)].aux.to_u64()].clone()
+}
+fn nup(p: Pr, n: u32) -> u32 {
+    if n == NIL || n == NO_RECEIVER { return NIL }
+    let f = nfile(p, n)
+    let up = p.ir.trees[f.to_u64()].nodes[local_of(p.ir, f, n)].up
+    if up == NIL { NIL } else { p.ir.base[f.to_u64()] + up }
+}
+fn nline(p: Pr, n: u32) -> u32 {
+    let f = nfile(p, n)
+    p.ir.trees[f.to_u64()].nodes[local_of(p.ir, f, n)].line
+}
+fn path_of(p: Pr, n: u32) -> str { p.files[nfile(p, n).to_u64()].path.clone() }
+
+fn kid(p: Pr, n: u32, k: u64) -> u32 {
+    if n == NIL || n == NO_RECEIVER { return NIL }
+    let f = nfile(p, n)
+    let base = p.ir.base[f.to_u64()]
+    let i = local_of(p.ir, f, n)
+    if k >= p.ir.trees[f.to_u64()].nodes[i].n.to_u64() { return NIL }
+    let c = p.ir.trees[f.to_u64()].kids[p.ir.trees[f.to_u64()].nodes[i].first.to_u64() + k]
+    if c == NIL { NO_RECEIVER } else { base + c }
+}
+
+fn kids_of(p: Pr, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if n == NIL || n == NO_RECEIVER { return out }
+    let f = nfile(p, n)
+    let base = p.ir.base[f.to_u64()]
+    let i = local_of(p.ir, f, n)
+    let first = p.ir.trees[f.to_u64()].nodes[i].first.to_u64()
+    for j in first..first + p.ir.trees[f.to_u64()].nodes[i].n.to_u64() {
+        let c = p.ir.trees[f.to_u64()].kids[j]
+        out.push(if c == NIL { NO_RECEIVER } else { base + c })
+    }
+    out
+}
+
+fn unquote(s: str) -> str {
+    let a: u64 = 0
+    let b = s.len()
+    while a < b && s.byte(a) != '"' && s.byte(a) != '\'' && s.byte(a) != '`' { a += 1 }
+    if a >= b { return s.clone() }
+    let q = s.byte(a)
+    let lead: u64 = 1
+    if a + 2 < b && s.byte(a + 1) == q && s.byte(a + 2) == q { lead = 3 }
+    if b < a + 2 * lead { return "" }
+    // Not closed by the same quote: no quoted text, such as "Don't…" between two tags.
+    for i in b - lead..b { if s.byte(i) != q { return s.clone() } }
+    s[a + lead..b - lead].clone()
+}
+
+fn tail(s: str) -> str {
+    let p = s.split(".")
+    p[p.len() - 1].clone()
+}

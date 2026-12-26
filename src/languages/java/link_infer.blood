@@ -1,0 +1,119 @@
+/// Java resolver: types of expressions, overloads and constants. Ported from reference/go-java/resolve.go 438-953.
+namespace grafel.resolve.java
+
+/// Pairs parameters with arguments only when their numbers agree. A repeated name keeps the last.
+fn bind(params: [str], args: [grafel.types.Typ]) -> Vec<(str, grafel.types.Typ)> {
+    let out: Vec<(str, grafel.types.Typ)> = []
+    if args.len() != params.len() { return out }
+    for i in 0..params.len() { put_bind(mut out, params[i], args[i]) }
+    out
+}
+
+fn put_bind(mut out: Vec<(str, grafel.types.Typ)>, name: str, val: grafel.types.Typ) {
+    for i in 0..out.len() {
+        if out[i].0 == name {
+            out[i] = (name.clone(), val.clone())
+            return
+        }
+    }
+    out.push((name.clone(), val.clone()))
+}
+
+/// Parses type text from the library table, where names are always full.
+fn lib_typ(s: str) -> grafel.types.Typ {
+    let head = s.clone()
+    let args: Vec<grafel.types.Typ> = []
+    if byte_at(s, '<') is .Some(i) {
+        let inner = ""
+        if i + 1 < s.len() { inner = s[i + 1..s.len() - 1].clone() }
+        for x in split_args(inner) { args.push(lib_typ(x)) }
+        head = s[0..i].clone()
+    }
+    if head == "?" { return grafel.types.unknown() }
+    if !head.contains(".") && head != "void" && head != "boolean" { return grafel.types.Typ { v: head } }
+    grafel.types.library(head, args)
+}
+
+fn type_at(r: R, w: W, p: u32) -> u32 {
+    inner_at(r, r.p.files[w.fi.to_u64()].types, p)
+}
+
+fn method_in(r: R, t: u32, p: u32) -> u32 {
+    let i = t.to_u64()
+    for m in 0..r.p.types[i].methods.len() {
+        if r.p.types[i].methods[m].s <= p && p < r.p.types[i].methods[m].e { return m.to_u32() }
+    }
+    grafel.types.NONE
+}
+
+/// The type and method around byte `p`. With `named_only`, anonymous classes are passed over,
+/// and the answer is the nearest named type even when no method of it holds `p`.
+fn method_at(r: R, w: W, p: u32, named_only: bool) -> (u32, u32) {
+    let t = type_at(r, w, p)
+    while t != grafel.types.NONE {
+        if !(named_only && r.p.types[t.to_u64()].simple == "") {
+            let m = method_in(r, t, p)
+            if m != grafel.types.NONE { return (t, m) }
+            if named_only { return (t, grafel.types.NONE) }
+        }
+        t = r.p.types[t.to_u64()].parent
+    }
+    (grafel.types.NONE, grafel.types.NONE)
+}
+
+fn memo_key(e: [u8], pos: u32) -> Vec<u8> {
+    let k = std.bytes.Bytes.with_capacity(e.len() + 4)
+    k.push_u32_le(pos)
+    k.push_bytes(e)
+    k.into_vec()
+}
+
+fn number(b: [u8]) -> u32 {
+    let n: u32 = 0
+    for i in 0..b.len() {
+        if b[i] < '0' || b[i] > '9' { return 0 }
+        n = n * 10 + (b[i] - '0').to_u32()
+    }
+    n
+}
+
+/// The dotted name an expression spells, or "".
+fn dotted(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return "" }
+    if e[0] == 'v' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        return text(e[a.from..a.to])
+    }
+    if e[0] == 'f' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        let q = dotted(e[a.from..a.to])?
+        if q != "" {
+            let n = p.at(1)
+            let name = text(e[n.from..n.to])
+            return "$q.$name"
+        }
+    }
+    ""
+}
+
+fn box(s: str) -> str {
+    match s {
+        "int" => "java.lang.Integer",
+        "long" => "java.lang.Long",
+        "boolean" => "java.lang.Boolean",
+        "double" => "java.lang.Double",
+        _ => s.clone(),
+    }
+}
+
+/// The number of arguments of a call: what follows the receiver and the name.
+fn args_of(p: grafel.wire.Parts) -> u64 { if p.len() > 2 { p.len() - 2 } else { 0 } }
+
+fn no_parts() -> grafel.wire.Parts {
+    let none = grafel.wire.Span { from: 0, to: 0 }
+    grafel.wire.Parts { n: 0, p0: none, p1: none, p2: none, p3: none, rest: [] }
+}
+
+// ---- constants ----

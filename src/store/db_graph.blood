@@ -1,0 +1,2414 @@
+/// The writer of `graph.db` (docs/formats.md, "graph.db"): the `lean.facts` of each part, record by record, into the
+/// tables of a new SQLite file. part 2; T40c part 3 (keys, `ord`, digests, `cross` apart by number).
+///
+/// Node ids are the lean graph's numbers plus one: the repository is 1, and 0 means "none" in a column. The nodes of
+/// `cross` have ids from CROSS_BASE up; their links have `seq` from CROSS_SEQ up, and their facts on nodes of a
+/// language have `seq` -2. Outside names are numbered from 1 and a link to one has the negative of that number as its
+/// target. Two steps, each a process of its own: `write_base` (the languages, before CDK and the calls) and
+/// `write_cross` (cross, after the build). The unfinished file, `graph.db.part`, is opened again by the second.
+///
+/// A node's `key` is a hash of its owner's key, its file's key, its kind, form and name, and the place among the nodes
+/// equal in those (their order in the facts). A node's `ord` is its place among the nodes of its file (the file itself
+/// is 0). A file's `digest` covers what the file's own facts say, keys and not ids (see `Dig`).
+namespace grafel.dbgraph
+
+/// The first id of a node of `cross`, and the first `seq` of a link of `cross`.
+const CROSS_BASE: u64 = 1000000000
+const CROSS_SEQ: i64 = 1000000
+/// No state: a node that is no file's, or a source that has none.
+const NO_ST: u32 = 4294967295
+/// The start of every hash (FNV-1a, 64 bits; equal input gives equal output in every run).
+const BASIS: u64 = 14695981039346656037
+
+const SQL_NODE: str = "insert into node(id, owner, file, kind, form, line, len, name, extra, key, ord) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+const SQL_FIELD: str = "insert into field(owner, line, name, type) values (?1, ?2, ?3, ?4)"
+const SQL_LINK: str = "insert into link(src, kind, dst, seq, line, n, bound) values (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+const SQL_FACT: str = "insert into fact(subject, seq, key, value) values (?1, ?2, ?3, ?4)"
+const SQL_OUTSIDE: str = "insert into outside(id, name) values (?1, ?2)"
+const SQL_SEQS: str = "select seq from link where src = ?1 and kind = ?2 and dst = ?3 and seq >= ?4 and seq < ?5"
+const SQL_FACTS_OF: str = "select key, value from fact where subject = ?1 and seq = ?2 order by key, value"
+const SQL_NEXT_SEQ: str = "select coalesce(max(seq), ?2 - 1) + 1 from link where src = ?1 and seq >= ?2 and seq < ?3"
+/// One more occurrence of a link, while its count is below the cap. It returns the row when it counted (a row at the cap
+/// returns none), so that the digest adds one more occurrence exactly when the count rose.
+const SQL_BUMP: str = "update link set n = n + 1 where src = ?1 and kind = ?2 and dst = ?3 and seq = ?4 and n < 65535 returning seq"
+const SQL_META_PUT: str = "insert or replace into meta(key, value) values (?1, ?2)"
+const SQL_META_GET: str = "select value from meta where key = ?1"
+const SQL_FILE: str = "insert into file(id, path, lang, node, names, names_len, tree, tree_len, tree_nodes, source, folder, stem, digest, frame) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+const SQL_IMPORT: str = "insert into import(file, seq, name) values (?1, ?2, ?3)"
+const SQL_MODULE: str = "insert or ignore into module(name, file) values (?1, ?2)"
+/// The key of a node that is already written (a node of a language, for `cross`).
+const SQL_NODE_KEY: str = "select key from node where id = ?1"
+/// The next `ord` of a file's group: the file's own is 0, so the first of the rest is 1.
+const SQL_ORD_NEXT: str = "select coalesce(max(ord), 0) + 1 from node where file = ?1"
+
+/// What the parts share while they are written. Plain data: it is read from the file by a later process and saved to it.
+pub struct Ctx {
+    /// The next node id of the languages, and of `cross` (from CROSS_BASE), and the next outside id.
+    next: u64
+    cross_next: u64
+    outs: u64
+    /// Folders and files (see `dir_key`) and shared rule nodes (`shared_key`): their node id and key.
+    dirs: Map<Vec<u8>, (u64, u64)>
+    /// Outside names (the targets outside the project) and their ids.
+    outside: Map<Vec<u8>, u64>
+    /// The rule of each code: code 16 is `rules[0]`.
+    rules: Vec<Vec<u8>>
+    /// The keys of the local nodes of each language, by place: `write_cross` reads them from the languages' lean.facts
+    ///. Nothing keeps the node ids of a language: a node of another part is found by its key.
+    pkeys: Vec<(u8, Vec<u64>)>
+    /// The node id of each key looked up for `cross` (kept, so that each lookup is made once).
+    pids: Map<u64, u64>
+    /// One bit for each node id: set when the node is the source of link rows in the file. A source without the bit
+    /// has no rows yet, so its links can be kept in memory (`Pend`) and no question is asked of SQLite for them.
+    /// Ids from CROSS_BASE have their own bits.
+    rows_lang: Vec<u64>
+    rows_cross: Vec<u64>
+    /// The keys of nodes of the languages, as `cross` reads them (a node of another part, by id).
+    keys: Map<u64, u64>
+    /// The next `ord` of each file's group, by the file's node id.
+    ords: Map<u64, u64>
+    /// Set by an edit (`edit_ctx`): nothing is loaded, so every source may have rows, and a name is looked up in graph.db.
+    all_rows: bool
+}
+
+priv fn ctx_new() -> Ctx {
+    Ctx { next: 1, cross_next: CROSS_BASE, outs: 1, dirs: [], outside: [], rules: [], pkeys: [], pids: [], rows_lang: [],
+        rows_cross: [], keys: [], ords: [], all_rows: false }
+}
+
+/// Whether node `v` is the source of link rows in the file (see `Ctx.rows_lang`).
+priv fn has_rows(c: Ctx, v: u64) -> bool {
+    if c.all_rows { return true }
+    let bit: u64 = 1
+    if v >= CROSS_BASE {
+        let x = v - CROSS_BASE
+        let w = x / 64
+        if w >= c.rows_cross.len() { return false }
+        return (c.rows_cross[w] & (bit << (x % 64))) != 0
+    }
+    let w = v / 64
+    if w >= c.rows_lang.len() { return false }
+    (c.rows_lang[w] & (bit << (v % 64))) != 0
+}
+
+/// Marks node `v` as the source of link rows in the file.
+priv fn set_rows(mut c: Ctx, v: u64) {
+    let bit: u64 = 1
+    if v >= CROSS_BASE {
+        let x = v - CROSS_BASE
+        let w = x / 64
+        while c.rows_cross.len() <= w { c.rows_cross.push(0) }
+        let y = c.rows_cross[w] | (bit << (x % 64))
+        c.rows_cross[w] = y
+    } else {
+        let w = v / 64
+        while c.rows_lang.len() <= w { c.rows_lang.push(0) }
+        let y = c.rows_lang[w] | (bit << (v % 64))
+        c.rows_lang[w] = y
+    }
+}
+
+/// One link of the source in memory: its kind, target, place, count, line, rule and facts beside. Its row is not in the
+/// file until the source changes or the part ends (`flush`).
+priv struct Row {
+    kind: u8
+    dst: i64
+    seq: i64
+    line: u32
+    n: u32
+    bound: u8
+    facts: Vec<(Vec<u8>, Vec<u8>)>
+}
+
+/// The source whose links are kept in memory, and its rows (none when `src` is 0).
+priv struct Pend {
+    src: u64
+    rows: Vec<Row>
+}
+
+/// What a part's digests collect, one state for each file of the part (its node file, `ids` holds the file's node id).
+/// A file's digest is the mix of three states: its nodes (in `ord` order, which is the order of the facts), its fields
+/// (in the order of the facts), and its links, which are added up source by source, so the order of the sources does
+/// not matter (a source's links are one run, and in the order of their `seq`). `starts` and `sts` hold, for each local
+/// node number, the state of its file as runs: the state of local `v` is that of the last start at or before `v`.
+priv struct Dig {
+    starts: Vec<u32>
+    sts: Vec<u32>
+    ids: Vec<u64>
+    nodes: Vec<u64>
+    fields: Vec<u64>
+    links: Vec<u64>
+    fidx: Map<u64, u32>
+}
+
+/// The key of a folder or file: its kind, its owner's id and its name.
+priv fn dir_key(kind: u8, owner: u64, name: [u8]) -> Vec<u8> {
+    let k = std.bytes.Bytes.new()
+    k.push_byte('D')
+    k.push_byte(kind)
+    k.push_u64_le(owner)
+    k.push_bytes(name)
+    k.view_of().to_vec()
+}
+
+/// The key of a shared rule node (no owner, no file): its kind and name.
+priv fn shared_key(kind: u8, name: [u8]) -> Vec<u8> {
+    let k = std.bytes.Bytes.new()
+    k.push_byte('S')
+    k.push_byte(kind)
+    k.push_bytes(name)
+    k.view_of().to_vec()
+}
+
+/// One step of the hash: a 64-bit word (wrapping, as all hashes here).
+@overflow(wrap)
+priv fn mix(h: u64, x: u64) -> u64 { (h ^ x) * 1099511628211 }
+
+/// A text: its length, then its bytes.
+@overflow(wrap)
+priv fn mix_bytes(h: u64, b: [u8]) -> u64 {
+    let v = mix(h, b.len())
+    for x in b { v = (v ^ x.to_u64()) * 1099511628211 }
+    v
+}
+
+@overflow(wrap)
+priv fn add_w(a: u64, b: u64) -> u64 { a + b }
+
+/// The base of a node's key: owner's key (0 for none), file's key (0 for none), kind, form and name.
+priv fn base_key(owner: u64, file: u64, kind: u8, form: u8, name: [u8]) -> u64 {
+    let h = mix(BASIS, owner)
+    h = mix(h, file)
+    h = mix(h, kind.to_u64())
+    h = mix(h, form.to_u64())
+    mix_bytes(h, name)
+}
+
+/// The key of a node: its base and its place among the nodes with that base (0 is the first).
+@overflow(wrap)
+priv fn key_at(base: u64, place: u64) -> u64 { mix(mix(BASIS, base), place) }
+
+/// The key of the repository: no owner, no file, kind 0, form 0 and no name.
+priv fn repo_key() -> u64 { key_at(base_key(0, 0, 0, 0, b""), 0) }
+
+/// A node's contribution to its file's node state.
+@overflow(wrap)
+priv fn node_item(h: u64, key: u64, line: u32, len: u32, has_extra: bool, extra: [u8]) -> u64 {
+    let v = mix(mix(mix(h, key), line.to_u64()), len.to_u64())
+    if has_extra { mix_bytes(mix(v, 1), extra) } else { mix(v, 0) }
+}
+
+/// A field's contribution to its file's field state: its owner's key, name, type and line.
+@overflow(wrap)
+priv fn field_item(h: u64, owner_key: u64, line: u32, name: [u8], typ: [u8]) -> u64 {
+    mix(mix_bytes(mix_bytes(mix(h, owner_key), name), typ), line.to_u64())
+}
+
+/// The second start of the hash that a link's occurrences add (another constant than BASIS).
+const BASIS2: u64 = 11400714819323198485
+
+/// The item of a link row in the link state of its file: `h` of the row (the source's key, the seq, kind, target's key or
+/// the hash of the outside name, line, the rule's text or the bound, and the facts beside) plus `n` times `occurrence`.
+/// A row enters with one occurrence; each equal link that raises its count adds `occurrence` once more, so the state
+/// does not depend on the order in which the links arrive, and no row has to be read again.
+@overflow(wrap)
+priv fn row_h(c: Ctx, skey: u64, seq: i64, kind: u8, dk: u64, ext: bool, line: u32, bound: u8, facts: [(Vec<u8>, Vec<u8>)]) -> u64 {
+    let v = mix(BASIS, skey)
+    v = mix(v, seq.to_u64())
+    v = mix(v, kind.to_u64())
+    v = mix(v, if ext { 2 } else { 1 })
+    v = mix(v, dk)
+    v = mix(v, line.to_u64())
+    if bound >= 16 && bound <= 239 {
+        v = mix_bytes(mix(v, 1), c.rules[(bound - 16).to_u64()])
+    } else {
+        v = mix(mix(v, 0), bound.to_u64())
+    }
+    v = mix(v, facts.len())
+    for f in facts { v = mix_bytes(mix_bytes(v, f.0.view_of()), f.1.view_of()) }
+    v
+}
+
+/// What one occurrence of a link adds to the link state (see `row_h`).
+@overflow(wrap)
+priv fn occurrence(skey: u64, seq: i64) -> u64 { mix(mix(BASIS2, skey), seq.to_u64()) }
+
+/// Adds `v` to the link state of the file in state `st` (nothing for a link that is not a language's).
+@overflow(wrap)
+priv fn link_add(mut dg: Dig, st: u32, v: u64) {
+    if st != NO_ST { dg.links[st.to_u64()] = add_w(dg.links[st.to_u64()], v) }
+}
+
+/// The digest of a file from its three states.
+@overflow(wrap)
+priv fn file_digest(nodes: u64, fields: u64, links: u64) -> u64 { mix(mix(mix(BASIS, nodes), fields), links) }
+
+/// A fact beside a language's node (such as `needs` of a Blood function) enters the link state of the node's file: a sum, so
+/// the order of the facts does not matter. Without it an edit that changes nothing else would not be seen.
+@overflow(wrap)
+priv fn fact_add(mut dg: Dig, st: u32, key: u64, name: [u8], value: [u8]) {
+    dg.links[st.to_u64()] += mix_bytes(mix_bytes(mix(mix(BASIS2, key), 7), name), value)
+}
+
+/// The state of local node `v` (NO_ST when it is no file's): the last run that starts at or before it.
+priv fn state_of(dg: Dig, v: u32) -> u32 {
+    let lo: u64 = 0
+    let hi = dg.starts.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if dg.starts[mid] <= v { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { NO_ST } else { dg.sts[lo - 1] }
+}
+
+/// Records that local node `v` is in state `st`: a new run, unless the last run has that state.
+priv fn run_at(mut dg: Dig, v: u32, st: u32) {
+    let n = dg.sts.len()
+    if n > 0 && dg.sts[n - 1] == st { return }
+    dg.starts.push(v)
+    dg.sts.push(st)
+}
+
+/// A new file's state, for the file node `id`.
+priv fn file_state(mut dg: Dig, id: u64) -> u32 {
+    let st = dg.ids.len().to_u32()
+    dg.ids.push(id)
+    dg.nodes.push(BASIS)
+    dg.fields.push(BASIS)
+    dg.links.push(0)
+    dg.fidx.insert(id, st)
+    st
+}
+
+/// The id of a new node: of the languages, or of `cross`.
+priv fn take_id(mut c: Ctx, cross: bool) -> u64 {
+    if cross {
+        let v = c.cross_next
+        c.cross_next += 1
+        v
+    } else {
+        let v = c.next
+        c.next += 1
+        v
+    }
+}
+
+/// A text as text when it is UTF-8, else as bytes, so that the bytes are kept whole.
+priv fn put_text(s: grafel.db.Stmt, i: u32, b: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    try {
+        let t = std.text.from_utf8_slice(b)?
+        s.bind_text(i, t)?
+    } catch {
+        std.Malformed { .. } => s.bind_bytes(i, b)?
+        _ => ?
+    }
+}
+
+/// An id, or NULL for 0 (none).
+priv fn put_id(s: grafel.db.Stmt, i: u32, v: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if v == 0 { s.bind_null(i)? } else { s.bind_i64(i, v.to_i64())? }
+}
+
+/// Inserts one node with the key `key`. False when a node with that key is there already (SQLite's code 19, which the
+/// unique index of `key` gives); the statement is reset in either case.
+priv fn try_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    n.bind_i64(1, id.to_i64())?
+    put_id(n, 2, owner)?
+    put_id(n, 3, file)?
+    n.bind_i64(4, kind.to_i64())?
+    n.bind_i64(5, form.to_i64())?
+    n.bind_i64(6, line.to_i64())?
+    n.bind_i64(7, length.to_i64())?
+    put_text(n, 8, name)?
+    if has_extra { put_text(n, 9, extra)? } else { n.bind_null(9)? }
+    n.bind_i64(10, key.to_i64())?
+    n.bind_i64(11, ord.to_i64())?
+    let rc: u32 = 0
+    try { let _ = n.step()? } catch {
+        grafel.db.DbError { code, .. } => { rc = code }
+    }
+    try { n.reset()? } catch {
+        grafel.db.DbError { .. } => {}
+    }
+    if rc == 0 { return true }
+    if rc == 19 { return false }
+    fail grafel.db.DbError { code: rc, text: "graph.db: a node could not be written" }
+}
+
+/// Writes a node with the first key of its base that is free: the place among the nodes with that base. Returns the key.
+priv fn put_node(n: grafel.db.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, base: u64) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError, grafel.emit.BadEmit } {
+    let place: u64 = 0
+    while place < 1024 {
+        let key = key_at(base, place)
+        if try_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)? { return key }
+        place += 1
+    }
+    fail grafel.emit.BadEmit { why: "more than 1024 nodes with one key" }
+}
+
+priv fn put_field(f: grafel.db.Stmt, owner: u64, line: u32, name: [u8], typ: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    f.bind_i64(1, owner.to_i64())?
+    f.bind_i64(2, line.to_i64())?
+    put_text(f, 3, name)?
+    put_text(f, 4, typ)?
+    let _ = f.step()?
+    f.reset()?
+}
+
+priv fn put_fact(f: grafel.db.Stmt, subject: i64, seq: i64, key: [u8], value: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    f.bind_i64(1, subject)?
+    f.bind_i64(2, seq)?
+    put_text(f, 3, key)?
+    put_text(f, 4, value)?
+    let _ = f.step()?
+    f.reset()?
+}
+
+/// The order of two facts beside a link: by key, then by value.
+priv fn cmp_fact(x: (Vec<u8>, Vec<u8>), y: (Vec<u8>, Vec<u8>)) -> std.Ordering {
+    let o = std.slice.cmp(x.0.view_of(), y.0.view_of())
+    if o is .Equal { std.slice.cmp(x.1.view_of(), y.1.view_of()) } else { o }
+}
+
+/// Whether the facts beside link `src`, `seq` are exactly `want` (sorted the same way).
+priv fn facts_match(q: grafel.db.Stmt, src: u64, seq: i64, want: [(Vec<u8>, Vec<u8>)]) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    q.bind_i64(1, src.to_i64())?
+    q.bind_i64(2, seq)?
+    let got: Vec<(Vec<u8>, Vec<u8>)> = []
+    while q.step()? { got.push((q.column_bytes(0), q.column_bytes(1))) }
+    q.reset()?
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        if got[i].0 != want[i].0 || got[i].1 != want[i].1 { return false }
+    }
+    true
+}
+
+/// Whether two lists of facts beside a link are the same (both sorted).
+priv fn same_facts(a: [(Vec<u8>, Vec<u8>)], b: [(Vec<u8>, Vec<u8>)]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].0 != b[i].0 || a[i].1 != b[i].1 { return false }
+    }
+    true
+}
+
+/// Writes the rows of the source in memory into the file, with their facts beside. Then the source is none and the rows
+/// are empty. (Their digest was added when each row entered, see `put_link`.)
+priv fn flush(ins: grafel.db.Stmt, ins_fact: grafel.db.Stmt, mut c: Ctx, mut p: Pend) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if p.src == 0 { return }
+    for i in 0..p.rows.len() {
+        ins.bind_i64(1, p.src.to_i64())?
+        ins.bind_i64(2, p.rows[i].kind.to_i64())?
+        ins.bind_i64(3, p.rows[i].dst)?
+        ins.bind_i64(4, p.rows[i].seq)?
+        ins.bind_i64(5, p.rows[i].line.to_i64())?
+        ins.bind_i64(6, p.rows[i].n.to_i64())?
+        ins.bind_i64(7, p.rows[i].bound.to_i64())?
+        let _ = ins.step()?
+        ins.reset()?
+        for j in 0..p.rows[i].facts.len() {
+            put_fact(ins_fact, p.src.to_i64(), p.rows[i].seq, p.rows[i].facts[j].0.view_of(), p.rows[i].facts[j].1.view_of())?
+        }
+    }
+    if p.rows.len() > 0 { set_rows(mut c, p.src) }
+    p.rows.clear()
+    p.src = 0
+}
+
+/// One link of a part, with its facts beside. An equal link (same source, kind, target and facts) counts one more
+/// occurrence; any other one gets the next place of its source, which is the link's `seq`. The digest of the file (a
+/// language's, `st` not NO_ST) takes the row when it enters and one occurrence for each count that rises (`row_h`).
+/// A source with no rows in the file keeps its links in `p` (in memory) until the source changes or the part ends, so
+/// no question is asked. A source that has rows already, because it came back after another one, is asked of SQLite
+/// (`put_link_db`), as before part 3.
+priv fn put_link(ins: grafel.db.Stmt, ins_fact: grafel.db.Stmt, seqs: grafel.db.Stmt, facts_of: grafel.db.Stmt, next: grafel.db.Stmt, bump: grafel.db.Stmt,
+    mut c: Ctx, mut p: Pend, mut dg: Dig, cross: bool, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, dk: u64, ext: bool, st: u32,
+    mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    facts.sort_by { x, y => cmp_fact(x, y) }
+    if src != p.src { flush(ins, ins_fact, mut c, mut p)? }
+    p.src = src
+    if has_rows(c, src) {
+        let lo: i64 = 0
+        let hi: i64 = CROSS_SEQ
+        if cross {
+            lo = CROSS_SEQ
+            hi = 4611686018427387904
+        }
+        put_link_db(ins, ins_fact, seqs, facts_of, next, bump, c, mut dg, src, skey, kind, dst, bound, line, dk, ext, st, lo, hi, mut facts)?
+        return
+    }
+    for i in 0..p.rows.len() {
+        if p.rows[i].kind == kind && p.rows[i].dst == dst && same_facts(p.rows[i].facts, facts) {
+            if p.rows[i].n < 65535 {
+                p.rows[i].n += 1
+                link_add(mut dg, st, occurrence(skey, p.rows[i].seq))
+            }
+            return
+        }
+    }
+    let base: i64 = 0
+    if cross { base = CROSS_SEQ }
+    let seq = base + p.rows.len().to_i64()
+    if st != NO_ST { link_add(mut dg, st, add_w(row_h(c, skey, seq, kind, dk, ext, line, bound, facts), occurrence(skey, seq))) }
+    p.rows.push(Row { kind: kind, dst: dst, seq: seq, line: line, n: 1, bound: bound, facts: facts })
+    facts = []
+}
+
+/// `put_link` for a source that has rows in the file: the questions to SQLite. The place is the next one in the range of
+/// the link's part: below CROSS_SEQ for a language, from it for `cross`. An occurrence that raises a count is added to
+/// the digest only when the count rose (`SQL_BUMP` says so).
+priv fn put_link_db(ins: grafel.db.Stmt, ins_fact: grafel.db.Stmt, seqs: grafel.db.Stmt, facts_of: grafel.db.Stmt, next: grafel.db.Stmt, bump: grafel.db.Stmt,
+    c: Ctx, mut dg: Dig, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, dk: u64, ext: bool, st: u32, lo: i64, hi: i64,
+    mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    seqs.bind_i64(1, src.to_i64())?
+    seqs.bind_i64(2, kind.to_i64())?
+    seqs.bind_i64(3, dst)?
+    seqs.bind_i64(4, lo)?
+    seqs.bind_i64(5, hi)?
+    let found: Vec<i64> = []
+    while seqs.step()? { found.push(seqs.column_i64(0)) }
+    seqs.reset()?
+    for i in 0..found.len() {
+        if facts_match(facts_of, src, found[i], facts)? {
+            bump.bind_i64(1, src.to_i64())?
+            bump.bind_i64(2, kind.to_i64())?
+            bump.bind_i64(3, dst)?
+            bump.bind_i64(4, found[i])?
+            let counted = bump.step()?
+            bump.reset()?
+            if counted { link_add(mut dg, st, occurrence(skey, found[i])) }
+            return
+        }
+    }
+    next.bind_i64(1, src.to_i64())?
+    next.bind_i64(2, lo)?
+    next.bind_i64(3, hi)?
+    let _ = next.step()?
+    let seq = next.column_i64(0)
+    next.reset()?
+    ins.bind_i64(1, src.to_i64())?
+    ins.bind_i64(2, kind.to_i64())?
+    ins.bind_i64(3, dst)?
+    ins.bind_i64(4, seq)?
+    ins.bind_i64(5, line.to_i64())?
+    ins.bind_i64(6, 1)?
+    ins.bind_i64(7, bound.to_i64())?
+    let _ = ins.step()?
+    ins.reset()?
+    for i in 0..facts.len() {
+        put_fact(ins_fact, src.to_i64(), seq, facts[i].0.view_of(), facts[i].1.view_of())?
+    }
+    if st != NO_ST { link_add(mut dg, st, add_w(row_h(c, skey, seq, kind, dk, ext, line, bound, facts), occurrence(skey, seq))) }
+}
+
+/// Records the path of a folder (kind 1) or a file (kind 2), its owner's path then its name, as the file table reads
+/// it: the folder in `fpath` for the paths below it, the file in `files` (path to node id). Other kinds are not kept.
+priv fn note_path(mut fpath: Map<u64, Vec<u8>>, mut files: Map<str, u64>, kind: u8, owner: u64, name: [u8], id: u64) {
+    if kind != 1 && kind != 2 { return }
+    let full = std.bytes.Bytes.new()
+    if owner != 0 {
+        if fpath.get_view(owner) is .Some(p) {
+            full.push_bytes(p[0..p.len()])
+            full.push_byte('/')
+        }
+    }
+    full.push_bytes(name)
+    if kind == 1 {
+        fpath.insert(id, full.view_of().to_vec())
+    } else {
+        files.insert(std.text.from_utf8_slice(full.view_of()) ?? "", id)
+    }
+}
+
+/// The frame of a `syntax.facts` record, as ask_index.blood reads it (a copy: that file goes when the calls use this one).
+priv fn frame(b: [u8], at: u64) -> u64 { b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216 }
+
+/// The folder of a path, "" at the top; a copy of ask_index.blood's, for the same reason as `frame`.
+priv fn folder_of(p: str) -> str {
+    let i = p.len()
+    while i > 0 && p.byte(i - 1) != '/' { i -= 1 }
+    if i == 0 { "" } else { p[0..i - 1].clone() }
+}
+
+/// The first 8 bytes of the hash of each frame of `<dir>/<lang>/syntax.facts`, by path, as `syntax.index` holds them (the
+/// hash of a frame is 32 bytes there; `file.frame` keeps the first 8, as a number). Empty when there is no index. The
+/// index is read whole and its own hash is checked by the reader of `wire.blood` (`check_facts`), not here.
+priv fn frame_hashes(dir: str, lang: str) -> Map<str, u64> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let out: Map<str, u64> = []
+    let path = "$dir/$lang/syntax.index"
+    if !std.sys.Fs.exists(path)? { return out }
+    let all = std.sys.Fs.read(path)?
+    let b = all.view_of()
+    if b.len() < 36 || !b.starts_with(b"GPIX") { fail grafel.wire.Corrupt { at: 0 } }
+    let end = b.len() - 32
+    let at: u64 = 4
+    let _ = grafel.wire.get_uvarint(b, mut at)?
+    let _ = grafel.wire.get_uvarint(b, mut at)?
+    at += 32
+    let _ = grafel.wire.get_uvarint(b, mut at)?
+    while at < end {
+        let ps = grafel.wire.get_str(b, mut at)?
+        let path_f = std.text.from_utf8_slice(b[ps.from..ps.to]) ?? ""
+        // The content's hash, the frame's start and length, one byte for syntax errors, then the frame's hash.
+        at += 32
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        at += 1
+        if at + 32 > end { fail grafel.wire.Corrupt { at } }
+        let v: u64 = 0
+        let mul: u64 = 1
+        for i in 0..8 {
+            v += b[at + i].to_u64() * mul
+            if i < 7 { mul *= 256 }
+        }
+        out.insert(path_f, v)
+        at += 64
+    }
+    out
+}
+
+/// The file name without its last ending, "" when it has none (a copy of ask_index.blood's).
+priv fn stem_of(p: str) -> str {
+    let i = p.len()
+    while i > 0 && p.byte(i - 1) != '/' { i -= 1 }
+    let dot = p.len()
+    while dot > i && p.byte(dot - 1) != '.' { dot -= 1 }
+    if dot > i + 1 { p[i..dot - 1].clone() } else { "" }
+}
+
+/// One `module` row: a non-empty name of a file (the same names as ask_index.blood's module index).
+priv fn put_module(s: grafel.db.Stmt, name: str, file: u64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if name == "" { return }
+    s.bind_text(1, name)?
+    s.bind_i64(2, file.to_i64())?
+    let _ = s.step()?
+    s.reset()?
+}
+
+/// One `import` row: the module of a file, as written, at its place among the file's imports.
+priv fn put_import(s: grafel.db.Stmt, file: u64, seq: u64, name: str) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    s.bind_i64(1, file.to_i64())?
+    s.bind_i64(2, seq.to_i64())?
+    s.bind_text(3, name)?
+    let _ = s.step()?
+    s.reset()?
+}
+
+/// The `file`, `import` and `module` rows of one language, from its `syntax.facts`, read record by record and not kept
+/// (the file is mapped). The files, their order, their imports and modules and their saved trees are as ask_index.blood
+/// reads them. `files` gives the node id of each file by its path, and `digs` its digest (both from `write_part`). The
+/// ids of the files count from `first`, in the order of the records; the next free id is returned.
+priv fn write_files(db: grafel.db.Db, dir: str, lang: str, move files: Map<str, u64>, move digs: Map<u64, u64>, first: u64) -> u64
+    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt }
+{
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/syntax.facts"))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    let frames = frame_hashes(dir, lang)?
+    let ins_file = db.prepare(SQL_FILE)?
+    defer ins_file.finalize()?
+    let ins_import = db.prepare(SQL_IMPORT)?
+    defer ins_import.finalize()?
+    let ins_module = db.prepare(SQL_MODULE)?
+    defer ins_module.finalize()?
+    db.begin()?
+    let id = first
+    let at: u64 = 0
+    while at + 4 <= b.len() {
+        let end = at + 4 + frame(b, at)
+        if end > b.len() { fail grafel.wire.Corrupt { at } }
+        let base = at + 4
+        let rec = b[at + 4..end]
+        at = end
+        let k: u64 = 0
+        let ps = grafel.wire.get_str(rec, mut k)?
+        let path = std.text.from_utf8_slice(rec[ps.from..ps.to]) ?? ""
+        let tree: [u64; 6] = [0, 0, 0, 0, 0, 0]
+        let seq: u64 = 0
+        while k < rec.len() {
+            let kind = rec[k]
+            k += 1
+            let s = grafel.wire.get_uvarint(rec, mut k)?
+            let e = grafel.wire.get_uvarint(rec, mut k)?
+            let _ = grafel.wire.get_uvarint(rec, mut k)?
+            let _ = grafel.wire.get_uvarint(rec, mut k)?
+            let a = grafel.wire.get_str(rec, mut k)?
+            let bb = grafel.wire.get_str(rec, mut k)?
+            let _ = grafel.wire.get_str(rec, mut k)?
+            if kind == 'Z' {
+                tree = [base + a.from, a.to - a.from, base + bb.from, bb.to - bb.from, s, e]
+                continue
+            }
+            if kind != 'I' && kind != 'E' { continue }
+            let x = std.text.from_utf8_slice(rec[a.from..a.to]) ?? ""
+            let y = std.text.from_utf8_slice(rec[bb.from..bb.to]) ?? ""
+            // Both columns are in the module index, so that a question about a library finds either.
+            put_module(ins_module, x, id)?
+            put_module(ins_module, y, id)?
+            let spec = if lang == "java" { x } else { y }
+            if spec != "" {
+                put_import(ins_import, id, seq, spec)?
+                seq += 1
+            }
+        }
+        let node = files.get_cloned(path.clone()) ?? 0
+        let dig = digs.get_cloned(node) ?? 0
+        ins_file.bind_i64(1, id.to_i64())?
+        ins_file.bind_text(2, path)?
+        ins_file.bind_text(3, lang)?
+        put_id(ins_file, 4, node)?
+        ins_file.bind_i64(5, tree[0].to_i64())?
+        ins_file.bind_i64(6, tree[1].to_i64())?
+        ins_file.bind_i64(7, tree[2].to_i64())?
+        ins_file.bind_i64(8, tree[3].to_i64())?
+        ins_file.bind_i64(9, tree[4].to_i64())?
+        ins_file.bind_i64(10, tree[5].to_i64())?
+        ins_file.bind_text(11, folder_of(path))?
+        let stem = stem_of(path)
+        if stem == "" { ins_file.bind_null(12)? } else { ins_file.bind_text(12, stem)? }
+        ins_file.bind_i64(13, dig.to_i64())?
+        ins_file.bind_i64(14, (frames.get_cloned(path.clone()) ?? 0).to_i64())?
+        let _ = ins_file.step()?
+        ins_file.reset()?
+        id += 1
+    }
+    db.commit()?
+    id
+}
+
+/// The key of local node `v` of a language part (`part` is not 0), from the first pass of its lean.facts.
+priv fn pkey_of(c: Ctx, part: u8, v: u32) -> u64 fails { grafel.wire.Corrupt } {
+    for i in 0..c.pkeys.len() {
+        if c.pkeys[i].0 == part {
+            let keys = c.pkeys[i].1
+            if v.to_u64() >= keys.len() { fail grafel.wire.Corrupt { at: v.to_u64() } }
+            return keys[v.to_u64()]
+        }
+    }
+    fail grafel.wire.Corrupt { at: part.to_u64() }
+}
+
+/// The node id of a local node `v` of a part: `part` 0 is the part being read (`own`); another part's node is found by its
+/// key in graph.db (`q` looks up `node.key`), once: the id is kept for the next reference.
+priv fn node_of(mut c: Ctx, own: [u64], part: u8, v: u32, q: grafel.db.Stmt) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError, grafel.wire.Corrupt } {
+    if v == grafel.lean.NONE_NODE { return 0 }
+    if part == 0 {
+        if v.to_u64() >= own.len() { fail grafel.wire.Corrupt { at: v.to_u64() } }
+        return own[v.to_u64()]
+    }
+    let key = pkey_of(c, part, v)?
+    if c.pids.contains(key) { return c.pids.get_cloned(key) ?? 0 }
+    q.bind_i64(1, key.to_i64())?
+    let id: u64 = 0
+    if q.step()? { id = q.column_i64(0).to_u64() }
+    q.reset()?
+    if id == 0 { fail grafel.wire.Corrupt { at: v.to_u64() } }
+    c.pids.insert(key, id)
+    id
+}
+
+/// The key of local node `v` of a part, or 0 for none. Part 0 is the part being read (its keys in `okey`).
+priv fn key_ref(c: Ctx, own: [u64], okey: [u64], part: u8, v: u32) -> u64 fails { grafel.wire.Corrupt } {
+    if v == grafel.lean.NONE_NODE { return 0 }
+    if part == 0 {
+        if v.to_u64() >= okey.len() { fail grafel.wire.Corrupt { at: v.to_u64() } }
+        return okey[v.to_u64()]
+    }
+    pkey_of(c, part, v)?
+}
+
+/// The `ord` of the next node of a file's group (the file's node id), and counts it.
+priv fn ord_next(mut c: Ctx, group: u64, q: grafel.db.Stmt) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if c.ords.contains(group) {
+        let v = c.ords.get_cloned(group) ?? 1
+        c.ords.insert(group, v + 1)
+        return v
+    }
+    q.bind_i64(1, group.to_i64())?
+    let _ = q.step()?
+    let v = q.column_i64(0).to_u64()
+    q.reset()?
+    c.ords.insert(group, v + 1)
+    v
+}
+
+/// The span of a local string of the part.
+priv fn local(b: [u8], strs: [grafel.wire.Span], n: u32) -> [u8] fails { grafel.wire.Corrupt } {
+    if n.to_u64() >= strs.len() { fail grafel.wire.Corrupt { at: n.to_u64() } }
+    let s = strs[n.to_u64()]
+    b[s.from..s.to]
+}
+
+/// The code of a rule text: 16 + its place in the order of first use (lean.facts' R records, as lean_all.blood).
+priv fn rule_code(mut c: Ctx, text: [u8]) -> u8 fails { grafel.emit.BadEmit } {
+    let key = text.to_vec()
+    for i in 0..c.rules.len() {
+        if c.rules[i] == key { return (16 + i).to_u8() }
+    }
+    if 16 + c.rules.len() > 239 { fail grafel.emit.BadEmit { why: "too many rules for the lean graph" } }
+    let code = (16 + c.rules.len()).to_u8()
+    c.rules.push(key)
+    code
+}
+
+/// The id of an outside name, numbered from 1 in order of first use; a new one is written to `outside`.
+priv fn outside_id(mut c: Ctx, ins: grafel.db.Stmt, sel: grafel.db.Stmt, name: [u8]) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let key = name.to_vec()
+    if c.outside.get_cloned(key.clone()) is .Some(v) { return v }
+    // An edit does not load the outside names: the name is looked up, and kept when it is there.
+    if c.all_rows {
+        let txt = std.text.from_utf8_slice(name) ?? ""
+        sel.bind_text(1, txt)?
+        let found: u64 = 0
+        if sel.step()? { found = sel.column_i64(0).to_u64() }
+        sel.reset()?
+        if found != 0 {
+            c.outside.insert(key, found)
+            return found
+        }
+    }
+    let id = c.outs
+    c.outs += 1
+    ins.bind_i64(1, id.to_i64())?
+    put_text(ins, 2, name)?
+    let _ = ins.step()?
+    ins.reset()?
+    c.outside.insert(key, id)
+    id
+}
+
+/// Writes one lean.facts file (`<dir>/<name>/lean.facts`) into the open file as one transaction. `cross` reads the
+/// names of the other parts by place (docs/formats.md, "Lean graph of several languages"). The digests of its files
+/// go to `digs` (not for `cross`, which has no file of its own).
+priv fn write_part(db: grafel.db.Db, move c: Ctx, path: str, name: str, cross: bool, mut files: Map<str, u64>, mut digs: Map<u64, u64>) -> Ctx
+    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    // Mapped, not read: the records are taken one at a time from the file's pages.
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    if b.len() < 8 || !b.starts_with(b"GPLF") { fail grafel.wire.Corrupt { at: 0 } }
+    let place = grafel.lean.place_of(name)
+    let ins_node = db.prepare(SQL_NODE)?
+    defer ins_node.finalize()?
+    let ins_field = db.prepare(SQL_FIELD)?
+    defer ins_field.finalize()?
+    let ins_link = db.prepare(SQL_LINK)?
+    defer ins_link.finalize()?
+    let ins_fact = db.prepare(SQL_FACT)?
+    defer ins_fact.finalize()?
+    let ins_out = db.prepare(SQL_OUTSIDE)?
+    defer ins_out.finalize()?
+    let seqs = db.prepare(SQL_SEQS)?
+    defer seqs.finalize()?
+    let facts_of = db.prepare(SQL_FACTS_OF)?
+    defer facts_of.finalize()?
+    let next = db.prepare(SQL_NEXT_SEQ)?
+    defer next.finalize()?
+    let bump = db.prepare(SQL_BUMP)?
+    defer bump.finalize()?
+    let sel_key = db.prepare(SQL_NODE_KEY)?
+    defer sel_key.finalize()?
+    let sel_ord = db.prepare(SQL_ORD_NEXT)?
+    defer sel_ord.finalize()?
+    let sel_id = db.prepare("select id from node where key = ?1")?
+    defer sel_id.finalize()?
+    let sel_out = db.prepare("select id from outside where name = ?1")?
+    defer sel_out.finalize()?
+    db.begin()?
+
+    let mut_c = c
+    let strs: Vec<grafel.wire.Span> = []
+    let own: Vec<u64> = []
+    let okey: Vec<u64> = []
+    let rules: Vec<u8> = []
+    let last: u64 = 0
+    let pending = false
+    let src: u64 = 0
+    let kind: u8 = 0
+    let dst: i64 = 0
+    let bound: u8 = 0
+    let line: u32 = 0
+    let dk: u64 = 0
+    let ext = false
+    let st: u32 = NO_ST
+    let skey: u64 = 0
+    let facts: Vec<(Vec<u8>, Vec<u8>)> = []
+    let p = Pend { src: 0, rows: [] }
+    let dg = Dig { starts: [], sts: [], ids: [], nodes: [], fields: [], links: [], fidx: [] }
+    // The folders of this part by node id, for the paths of the files below them (`note_path`).
+    let fpath: Map<u64, Vec<u8>> = []
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    while grafel.lean.next_rec(b, mut at, cross, mut r)? {
+        if r.tag == 'S' {
+            strs.push(r.text)
+        } else if r.tag == 'R' {
+            rules.push(rule_code(mut c, local(b, strs, r.a)?)?)
+        } else if r.tag == 'N' {
+            let n = r.node
+            let li = own.len().to_u32()
+            // The first node of every part after the first is the repository, which is already there (and `cross`'s).
+            if own.len() == 0 && (cross || c.next > 1) {
+                own.push(1)
+                okey.push(repo_key())
+                last = 1
+                run_at(mut dg, li, NO_ST)
+                continue
+            }
+            let owner = node_of(mut c, own, r.owner_part, n.owner, sel_id)?
+            let file = node_of(mut c, own, r.file_part, n.file, sel_id)?
+            let owner_key = key_ref(c, own, okey, r.owner_part, n.owner)?
+            let file_key = key_ref(c, own, okey, r.file_part, n.file)?
+            let nm = local(b, strs, n.name)?
+            let has_extra = n.extra != grafel.lean.NONE_NODE
+            let extra = if has_extra { local(b, strs, n.extra)? } else { b[0..0] }
+            let shared = owner == 0 && file == 0 && has_extra && n.kind >= 6 && n.kind <= 9
+            let dedupe = n.kind == 1 || n.kind == 2 || shared
+            let dkey: Vec<u8> = []
+            if dedupe {
+                dkey = if shared { shared_key(n.kind, nm) } else { dir_key(n.kind, owner, nm) }
+                if c.dirs.get_cloned(dkey.clone()) is .Some((v, vk)) {
+                    own.push(v)
+                    okey.push(vk)
+                    last = v
+                    note_path(mut fpath, mut files, n.kind, owner, nm, v)
+                    run_at(mut dg, li, NO_ST)
+                    continue
+                }
+            }
+            let id = take_id(mut c, cross)
+            let ord: u64 = 0
+            if n.kind != 2 && file != 0 { ord = ord_next(mut c, file, sel_ord)? }
+            let base = base_key(owner_key, file_key, n.kind, n.form, nm)
+            let key = put_node(ins_node, id, owner, file, n.kind, n.form, nm, extra, has_extra, n.line, n.length, ord, base)?
+            if dedupe { c.dirs.insert(dkey, (id, key)) }
+            let st_here = NO_ST
+            if !cross {
+                if n.kind == 2 {
+                    st_here = file_state(mut dg, id)
+                    c.ords.insert(id, 1)
+                } else if file != 0 {
+                    st_here = dg.fidx.get_cloned(file) ?? NO_ST
+                }
+                if st_here != NO_ST { dg.nodes[st_here.to_u64()] = node_item(dg.nodes[st_here.to_u64()], key, n.line, n.length, has_extra, extra) }
+            }
+            if n.kind == 2 && cross { c.ords.insert(id, 1) }
+            run_at(mut dg, li, st_here)
+            own.push(id)
+            okey.push(key)
+            last = id
+            note_path(mut fpath, mut files, n.kind, owner, nm, id)
+        } else if r.tag == 'F' {
+            let owner = node_of(mut c, own, 0, r.a, sel_id)?
+            let oy = okey[r.a.to_u64()]
+            let name_f = local(b, strs, r.b)?
+            let type_f = local(b, strs, r.c)?
+            if !cross {
+                let sf = state_of(dg, r.a)
+                if sf != NO_ST { dg.fields[sf.to_u64()] = field_item(dg.fields[sf.to_u64()], oy, r.d, name_f, type_f) }
+            }
+            put_field(ins_field, owner, r.d, name_f, type_f)?
+        } else if r.tag == 'L' {
+            if pending {
+                put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, dk, ext, st, mut facts)?
+                facts = []
+            }
+            src = node_of(mut c, own, r.from_part, r.a, sel_id)?
+            st = if cross { NO_ST } else { state_of(dg, r.a) }
+            skey = if cross { 0 } else { okey[r.a.to_u64()] }
+            kind = r.kind
+            line = r.d
+            if r.to % 2 != 0 {
+                let oname = local(b, strs, (r.to / 2).to_u32())?
+                dst = -(outside_id(mut c, ins_out, sel_out, oname)?.to_i64())
+                ext = true
+                dk = if cross { 0 } else { mix_bytes(BASIS, oname) }
+            } else {
+                dst = node_of(mut c, own, r.to_part, (r.to / 2).to_u32(), sel_id)?.to_i64()
+                ext = false
+                dk = if cross { 0 } else { key_ref(c, own, okey, r.to_part, (r.to / 2).to_u32())? }
+                // A link whose source has no file (a shared rule node) is the file's of its target.
+                if st == NO_ST && !cross && r.to_part == 0 { st = state_of(dg, (r.to / 2).to_u32()) }
+            }
+            bound = r.bound
+            if r.bound >= 16 && r.bound.to_u64() <= 239 {
+                let k = (r.bound - 16).to_u64()
+                if k >= rules.len() { fail grafel.wire.Corrupt { at: k } }
+                bound = rules[k]
+            }
+            pending = true
+        } else if r.tag == 'P' {
+            if r.a == 0 {
+                // A fact beside a node: `cross` puts those of a language's node at -2, its own at -1.
+                let subject = last.to_i64()
+                let fseq: i64 = -1
+                if cross && last < CROSS_BASE { fseq = -2 }
+                put_fact(ins_fact, subject, fseq, local(b, strs, r.b)?, local(b, strs, r.c)?)?
+                if !cross {
+                    let sn = state_of(dg, (okey.len() - 1).to_u32())
+                    if sn != NO_ST { fact_add(mut dg, sn, okey[okey.len() - 1], local(b, strs, r.b)?, local(b, strs, r.c)?) }
+                }
+            } else {
+                facts.push((local(b, strs, r.b)?.to_vec(), local(b, strs, r.c)?.to_vec()))
+            }
+        }
+    }
+    if pending {
+        put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, dk, ext, st, mut facts)?
+    }
+    flush(ins_link, ins_fact, mut c, mut p)?
+    db.commit()?
+    if !cross {
+        for i in 0..dg.ids.len() {
+            digs.insert(dg.ids[i], file_digest(dg.nodes[i], dg.fields[i], dg.links[i]))
+        }
+    }
+    c
+}
+
+/// The schema of graph.db, as docs/formats.md gives it. The unique index of `key` is made here, not at the end: a
+/// node that clashes with one that is there is then written with the next place (`put_node`).
+priv fn make_schema(db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    db.exec("create table node(id integer primary key, owner int, file int, kind int, form int, line int, len int, name text, extra text, key int, ord int);
+create unique index node_key on node(key);
+create table field(id integer primary key, owner int, line int, name text, type text);
+create table outside(id integer primary key, name text unique);
+create table link(src int, kind int, dst int, seq int, line int, n int, bound int, primary key(src, kind, dst, seq)) without rowid;
+create table fact(subject int, seq int, key text, value text, primary key(subject, seq, key)) without rowid;
+create table meta(key text primary key, value text) without rowid;
+create table file(id integer primary key, path text, lang text, node int, names int, names_len int, tree int, tree_len int, tree_nodes int, source int, folder text, stem text, digest int, frame int);
+create table import(file int, seq int, name text, primary key(file, seq)) without rowid;
+create table module(name text, file int, primary key(name, file)) without rowid;")?
+}
+
+/// The indexes, made at the end of the run by SQLite.
+priv fn make_indexes(db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    db.exec("create index node_name on node(name); create index node_owner on node(owner); create index node_file on node(file, ord);
+create index field_owner on field(owner); create index link_back on link(dst, kind, src); create index link_cross on link(src) where seq >= 1000000;
+create unique index file_path on file(path); create index file_folder on file(folder); create index file_stem on file(stem);
+create index file_lang on file(lang); create index file_of_node on file(node);")?
+}
+
+/// Reads one meta value (empty when it is not there).
+priv fn meta_get(db: grafel.db.Db, key: str) -> Vec<u8> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let q = db.prepare(SQL_META_GET)?
+    defer q.finalize()?
+    q.bind_text(1, key)?
+    let out: Vec<u8> = []
+    if q.step()? { out = q.column_bytes(0) }
+    q.reset()?
+    out
+}
+
+priv fn meta_put(db: grafel.db.Db, key: str, value: [u8]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let q = db.prepare(SQL_META_PUT)?
+    defer q.finalize()?
+    q.bind_text(1, key)?
+    q.bind_bytes(2, value)?
+    let _ = q.step()?
+}
+
+/// The state of the parts, saved in the meta table: the rules (joined by newlines), and for each part its place and
+/// its node ids (u32 each, little-endian), so that a later process has what it needs.
+/// The languages graph.db holds, in their order (the meta row `langs`, written by `write_base`).
+priv fn langs_of(db: grafel.db.Db) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let text = std.text.from_utf8(meta_get(db, "langs")?) ?? ""
+    let out: Vec<str> = []
+    if text != "" { for l in text.split(" ") { out.push(l.clone()) } }
+    out
+}
+
+priv fn save_meta(db: grafel.db.Db, c: Ctx) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let rules = std.bytes.Bytes.new()
+    for i in 0..c.rules.len() {
+        if i > 0 { rules.push_byte(10) }
+        rules.push_bytes(c.rules[i].view_of())
+    }
+    meta_put(db, "rules", rules.view_of())?
+    meta_put(db, "format", std.bytes.of_str("graph.db 3"))?
+}
+
+/// The state that save_meta wrote, and the ids and names that the file holds already.
+priv fn load_ctx(db: grafel.db.Db) -> Ctx needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let c = ctx_new()
+    let rules = meta_get(db, "rules")?
+    if rules.len() > 0 {
+        let at: u64 = 0
+        for i in 0..rules.len() + 1 {
+            if i == rules.len() || rules[i] == 10 {
+                c.rules.push(rules[at..i].to_vec())
+                at = i + 1
+            }
+        }
+    }
+    let q = db.prepare("select coalesce(max(id), 0) + 1 from node where id < 1000000000")?
+    defer release(move q)
+    let _ = q.step()?
+    c.next = q.column_i64(0).to_u64()
+    q.reset()?
+    let qc = db.prepare("select coalesce(max(id) + 1, 1000000000) from node where id >= 1000000000")?
+    defer release(move qc)
+    let _ = qc.step()?
+    c.cross_next = qc.column_i64(0).to_u64()
+    qc.reset()?
+    let d = db.prepare("select id, owner, name, kind, extra, key from node where kind in (1, 2) or (owner is null and file is null and extra is not null and kind between 6 and 9)")?
+    defer release(move d)
+    while d.step()? {
+        let kind = d.column_i64(3).to_u8()
+        let name = d.column_bytes(2)
+        let key = if kind == 1 || kind == 2 { dir_key(kind, d.column_i64(1).to_u64(), name.view_of()) } else { shared_key(kind, name.view_of()) }
+        c.dirs.insert(key, (d.column_i64(0).to_u64(), d.column_i64(5).to_u64()))
+    }
+    d.reset()?
+    let o = db.prepare("select id, name from outside")?
+    defer release(move o)
+    while o.step()? {
+        let id = o.column_i64(0).to_u64()
+        if id >= c.outs { c.outs = id + 1 }
+        c.outside.insert(o.column_bytes(1), id)
+    }
+    o.reset()?
+    let s = db.prepare("select distinct src from link")?
+    defer release(move s)
+    while s.step()? { set_rows(mut c, s.column_i64(0).to_u64()) }
+    s.reset()?
+    c
+}
+
+/// The measured settings, from the environment, for the measurements of docs/09 (none is set in a normal run):
+/// GRAFEL_DB_CACHE_MB is the page cache of each connection (default 8 MB, as db_flat.c opens it), GRAFEL_DB_PAGE_KB the page
+/// size of a new file (default SQLite's 4 KB; it must be set before the first table is made).
+priv fn env_number(name: str) -> u64 needs { std.sys.Env } {
+    let s = std.sys.Env.var(name) ?? ""
+    try { std.text.parse_u64(s)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+}
+
+priv fn tune_cache(db: grafel.db.Db) needs { grafel.db.DbFlat, std.sys.Env } fails { grafel.db.DbError } {
+    let mb = env_number("GRAFEL_DB_CACHE_MB")
+    if mb > 0 { db.exec("PRAGMA cache_size=-${mb * 1024}")? }
+}
+
+priv fn tune_new(db: grafel.db.Db) needs { grafel.db.DbFlat, std.sys.Env } fails { grafel.db.DbError } {
+    let kb = env_number("GRAFEL_DB_PAGE_KB")
+    if kb > 0 { db.exec("PRAGMA page_size=${kb * 1024}")? }
+    tune_cache(db)?
+}
+
+/// Says a failure on stderr; the caller then reports that the file is not written.
+priv fn say(text: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.eprintln(text)
+}
+
+/// The first step of `grafel index --lean --db`: makes `<dir>/graph.db.part` with the schema, the rows of the
+/// lean.facts of `langs` in their order, the state and all indexes, and keeps the part open for `write_cross`. The old
+/// `graph.db` is not touched: it stays readable until `write_cross` renames the part over it, and its record is removed
+/// now, so that no record says it is current. A failure removes the part, and the error says why.
+pub fn write_base(dir: str, langs: [str]) needs { grafel.db.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError } {
+    grafel.facts.db_forget(dir)?
+    let db = grafel.db.Db.open_new("$dir/graph.db")?
+    let ok = try {
+        tune_new(db)?
+        make_schema(db)?
+        let c = ctx_new()
+        let first: u64 = 1
+        for l in langs {
+            let files: Map<str, u64> = []
+            let digs: Map<u64, u64> = []
+            let lean_path = "$dir/$l/lean.facts"
+            let syntax_path = "$dir/$l/syntax.facts"
+            c = try { write_part(db, move c, lean_path, l, false, mut files, mut digs)? } catch {
+                grafel.wire.Corrupt { at } => fail grafel.emit.BadEmit { why: "$lean_path (language $l) is damaged at record $at" }
+                _ => ?
+            }
+            first = try { write_files(db, dir, l, move files, move digs, first)? } catch {
+                grafel.wire.Corrupt { at } => fail grafel.emit.BadEmit { why: "$syntax_path (language $l) is damaged at byte $at" }
+                _ => ?
+            }
+        }
+        save_meta(db, c)?
+        // The languages, in their order: `cross` reads each one's lean.facts for the keys it refers to.
+        meta_put(db, "langs", std.bytes.of_str(std.text.join(langs.to_vec(), " ")))?
+        // The node ids of this part are all new: the search step writes its tables whole.
+        meta_put(db, "ids", std.bytes.of_str("new"))?
+        make_indexes(db)?
+        true
+    } catch {
+        grafel.db.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
+        std.sys.IoError { .. } => { say("grafel: graph.db: a file could not be read or written"); false }
+        grafel.emit.BadEmit { why } => { say("grafel: graph.db: $why"); false }
+    }
+    if !ok {
+        db.close()?
+        fail grafel.db.DbError { code: 1006, text: "graph.db is not written" }
+    }
+    db.close_keep()?
+}
+
+/// The last step of `grafel index --lean --db`: `cross` added to the part that `write_base` left, then the state, then the
+/// finish (a check, then the rename over `graph.db`). The indexes were made by `write_base` and are not made again.
+pub fn write_cross(dir: str) needs { grafel.db.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError } {
+    let db = grafel.db.Db.reopen_new("$dir/graph.db")?
+    let ok = try {
+        tune_cache(db)?
+        let c = load_ctx(db)?
+        // The keys of each language's local nodes, from the first pass of its lean.facts (no writing); `cross` finds the
+        // ids of the keys it refers to in graph.db.
+        for l in langs_of(db)? {
+            let p = plan_lang(dir, l.clone())?
+            c.pkeys.push((grafel.lean.place_of(l), p.keys.clone()))
+        }
+        let dummy: Map<str, u64> = []
+        let dummy_d: Map<u64, u64> = []
+        let c2 = write_part(db, move c, "$dir/cross/lean.facts", "cross", true, mut dummy, mut dummy_d)?
+        save_meta(db, c2)?
+        true
+    } catch {
+        grafel.db.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
+        std.sys.IoError { .. } => { say("grafel: graph.db: a file could not be read or written"); false }
+        grafel.wire.Corrupt { at } => { say("grafel: graph.db: cross/lean.facts is damaged at $at"); false }
+        grafel.emit.BadEmit { why } => { say("grafel: graph.db: $why"); false }
+    }
+    if !ok {
+        db.close()?
+        fail grafel.db.DbError { code: 1006, text: "graph.db is not written" }
+    }
+    // The part stays open: stage-db-search adds the search tables, then stage-db-finish checks and renames it.
+    db.close_keep()?
+}
+
+// ---- The edit: the first pass, which finds the changed files, and the writer of their rows ----
+
+/// What the first pass of an edit computes for one language's lean.facts (`plan_lang`). Local node numbers are the order
+/// of the `N` records of the language, from 0. Nothing is written to make it.
+pub struct Plan {
+    /// The key of each local node: the key that `write_part` gives it.
+    keys: Vec<u64>
+    /// The local number of each node's file (`grafel.lean.NONE_NODE` when none); a file node has none.
+    filev: Vec<u32>
+    /// The file state of each node (NO_ST when none): an index into `paths`, `pnode` and `digs`. A link is in the state of its
+    /// source, or of its target when its source has none (a shared rule node).
+    sts: Vec<u32>
+    /// Each file, in the order of its state: its path, its local node number and its digest.
+    paths: Vec<str>
+    pnode: Vec<u32>
+    digs: Vec<u64>
+    /// The keys of the shared rule nodes (no owner, no file, kinds 6 to 9), and the line, length and extra of each one's
+    /// first record in this language: graph.db keeps the first record's values (the first language of the run that has it).
+    shared: Vec<i64>
+    shared_line: Vec<u32>
+    shared_len: Vec<u32>
+    shared_extra: Vec<Vec<u8>>
+    /// The links that have no file at either end: no digest covers them, so an edit cannot be trusted with them.
+    unfiled: u64
+}
+
+/// One group of equal links of a source: the hash of kind, target and facts, the link's `seq`, and its count.
+@derive(Copy)
+priv struct Grp { h: u64, seq: u64, n: u64 }
+
+/// The links of the source being read, and of the sources that come back (`ret`, by hash with the source; `gcount`: the
+/// number of groups of each of those sources).
+priv struct LinkState {
+    cur_src: u64
+    cur: Vec<Grp>
+    ret: Map<u64, Grp>
+    gcount: Map<u64, u64>
+}
+
+/// Sets bit `x` of a bit set (grown as needed).
+priv fn bit_set(mut v: Vec<u64>, x: u64) {
+    let w = x / 64
+    while v.len() <= w { v.push(0) }
+    let y = v[w] | (1 << (x % 64))
+    v[w] = y
+}
+
+priv fn bit_get(v: [u64], x: u64) -> bool {
+    let w = x / 64
+    if w >= v.len() { return false }
+    (v[w] & (1 << (x % 64))) != 0
+}
+
+/// The sources whose links come back after another source in lean.facts (the database keeps their rows, and `put_link`
+/// merges into them): their local numbers, as a bit set.
+priv fn returners(b: [u8]) -> Vec<u64> fails { grafel.wire.Corrupt } {
+    let seen: Vec<u64> = []
+    let flag: Vec<u64> = []
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    let last: u64 = 0
+    let have = false
+    while grafel.lean.next_rec(b, mut at, false, mut r)? {
+        if r.tag == 'L' && (!have || r.a.to_u64() != last) {
+            if have { bit_set(mut seen, last) }
+            if bit_get(seen, r.a.to_u64()) { bit_set(mut flag, r.a.to_u64()) }
+            last = r.a.to_u64()
+            have = true
+        }
+    }
+    flag
+}
+
+/// The hash that tells two links of one source apart: kind, target (its key, or the hash of an outside name) and the
+/// facts beside (sorted).
+@overflow(wrap)
+priv fn link_hash(kind: u8, dk: u64, facts: [(Vec<u8>, Vec<u8>)]) -> u64 {
+    let v = mix(mix(BASIS2, kind.to_u64()), dk)
+    for f in facts { v = mix_bytes(mix_bytes(v, f.0.view_of()), f.1.view_of()) }
+    v
+}
+
+/// The digest contributions of one link of the first pass (what `put_link` adds to the link state of its file).
+priv fn plan_link(c: Ctx, mut ls: LinkState, flagged: bool, src: u64, skey: u64, kind: u8, dk: u64, ext: bool, line: u32,
+    bound: u8, mut facts: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<u64> {
+    facts.sort_by { x, y => cmp_fact(x, y) }
+    let adds: Vec<u64> = []
+    let h = link_hash(kind, dk, facts)
+    if flagged {
+        let key = mix(h, src)
+        if ls.ret.get_cloned(key) is .Some(g) {
+            if g.n < 65535 {
+                ls.ret.insert(key, Grp { h: key, seq: g.seq, n: g.n + 1 })
+                adds.push(occurrence(skey, g.seq.to_i64()))
+            }
+            return adds
+        }
+        let sq = ls.gcount.get_cloned(src) ?? 0
+        ls.gcount.insert(src, sq + 1)
+        ls.ret.insert(key, Grp { h: key, seq: sq, n: 1 })
+        adds.push(add_w(row_h(c, skey, sq.to_i64(), kind, dk, ext, line, bound, facts), occurrence(skey, sq.to_i64())))
+        return adds
+    }
+    if src != ls.cur_src {
+        ls.cur.clear()
+        ls.cur_src = src
+    }
+    for i in 0..ls.cur.len() {
+        if ls.cur[i].h == h {
+            if ls.cur[i].n < 65535 {
+                ls.cur[i].n += 1
+                adds.push(occurrence(skey, ls.cur[i].seq.to_i64()))
+            }
+            return adds
+        }
+    }
+    let sq = ls.cur.len()
+    ls.cur.push(Grp { h: h, seq: sq, n: 1 })
+    adds.push(add_w(row_h(c, skey, sq.to_i64(), kind, dk, ext, line, bound, facts), occurrence(skey, sq.to_i64())))
+    adds
+}
+
+/// The first pass: one read of the records, with the keys and digests `write_part` gives, and no writing.
+priv fn plan_pass(b: [u8], flagged: [u64]) -> Plan fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let c = ctx_new()
+    let strs: Vec<grafel.wire.Span> = []
+    let rules: Vec<u8> = []
+    let keys: Vec<u64> = []
+    let filev: Vec<u32> = []
+    let sts: Vec<u32> = []
+    let places: Map<u64, u64> = []
+    let dirs: Map<Vec<u8>, u64> = []
+    let fpath: Map<u64, Vec<u8>> = []
+    let ordc: Map<u64, u64> = []
+    let dg = Dig { starts: [], sts: [], ids: [], nodes: [], fields: [], links: [], fidx: [] }
+    let paths: Vec<str> = []
+    let pnode: Vec<u32> = []
+    let shared: Vec<i64> = []
+    let shared_line: Vec<u32> = []
+    let shared_len: Vec<u32> = []
+    let shared_extra: Vec<Vec<u8>> = []
+    let unfiled: u64 = 0
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    let ls = LinkState { cur_src: 18446744073709551615, cur: [], ret: [], gcount: [] }
+    let pend = false
+    let src: u64 = 0
+    let kind: u8 = 0
+    let dst: i64 = 0
+    let bound: u8 = 0
+    let line: u32 = 0
+    let dk: u64 = 0
+    let ext = false
+    let skey: u64 = 0
+    let lst: u32 = NO_ST
+    let facts: Vec<(Vec<u8>, Vec<u8>)> = []
+    while grafel.lean.next_rec(b, mut at, false, mut r)? {
+        if r.tag == 'S' {
+            strs.push(r.text)
+        } else if r.tag == 'R' {
+            rules.push(rule_code(mut c, local(b, strs, r.a)?)?)
+        } else if r.tag == 'N' {
+            let n = r.node
+            let li = keys.len().to_u32()
+            let li64 = li.to_u64()
+            let owner_key = if n.owner == grafel.lean.NONE_NODE { 0 } else { keys[n.owner.to_u64()] }
+            let file_key = if n.file == grafel.lean.NONE_NODE { 0 } else { keys[n.file.to_u64()] }
+            let nm = local(b, strs, n.name)?
+            let has_extra = n.extra != grafel.lean.NONE_NODE
+            let extra = if has_extra { local(b, strs, n.extra)? } else { b[0..0] }
+            let is_shared = n.owner == grafel.lean.NONE_NODE && n.file == grafel.lean.NONE_NODE && has_extra && n.kind >= 6 && n.kind <= 9
+            let dedupe = n.kind == 1 || n.kind == 2 || is_shared
+            let base = base_key(owner_key, file_key, n.kind, n.form, nm)
+            let dkey: Vec<u8> = []
+            let key: u64 = 0
+            let found = false
+            if dedupe {
+                dkey = if is_shared { shared_key(n.kind, nm) } else { dir_key(n.kind, owner_key, nm) }
+                if dirs.get_cloned(dkey.clone()) is .Some(v) {
+                    key = keys[v]
+                    found = true
+                } else {
+                    dirs.insert(dkey, li64)
+                }
+            }
+            if !found {
+                let place = places.get_cloned(base) ?? 0
+                places.insert(base, place + 1)
+                key = key_at(base, place)
+            }
+            keys.push(key)
+            filev.push(n.file)
+            if found {
+                sts.push(NO_ST)
+                continue
+            }
+            if is_shared {
+                shared.push(key.to_i64())
+                shared_line.push(n.line)
+                shared_len.push(n.length)
+                shared_extra.push(extra.to_vec())
+            }
+            let st_here = NO_ST
+            if n.kind == 2 {
+                st_here = file_state(mut dg, li64)
+                ordc.insert(li64, 1)
+                let full = std.bytes.Bytes.new()
+                if n.owner != grafel.lean.NONE_NODE && fpath.get_view(n.owner.to_u64()) is .Some(p) {
+                    full.push_bytes(p[0..p.len()])
+                    full.push_byte('/')
+                }
+                full.push_bytes(nm)
+                paths.push(std.text.from_utf8_slice(full.view_of()) ?? "")
+                pnode.push(li)
+            } else if n.file != grafel.lean.NONE_NODE {
+                st_here = dg.fidx.get_cloned(n.file.to_u64()) ?? NO_ST
+                if st_here != NO_ST {
+                    let o = ordc.get_cloned(n.file.to_u64()) ?? 1
+                    ordc.insert(n.file.to_u64(), o + 1)
+                }
+            }
+            if n.kind == 1 {
+                let full = std.bytes.Bytes.new()
+                if n.owner != grafel.lean.NONE_NODE && fpath.get_view(n.owner.to_u64()) is .Some(p) {
+                    full.push_bytes(p[0..p.len()])
+                    full.push_byte('/')
+                }
+                full.push_bytes(nm)
+                fpath.insert(li64, full.view_of().to_vec())
+            }
+            sts.push(st_here)
+            if st_here != NO_ST {
+                dg.nodes[st_here.to_u64()] = node_item(dg.nodes[st_here.to_u64()], key, n.line, n.length, has_extra, extra)
+            }
+        } else if r.tag == 'F' {
+            let oy = keys[r.a.to_u64()]
+            let sf = sts[r.a.to_u64()]
+            if sf != NO_ST { dg.fields[sf.to_u64()] = field_item(dg.fields[sf.to_u64()], oy, r.d, local(b, strs, r.b)?, local(b, strs, r.c)?) }
+        } else if r.tag == 'L' {
+            if pend {
+                let adds = plan_link(c, mut ls, bit_get(flagged, src), src, skey, kind, dk, ext, line, bound, mut facts)
+                for a in adds { link_add(mut dg, lst, a) }
+                facts = []
+            }
+            pend = true
+            src = r.a.to_u64()
+            skey = keys[src]
+            kind = r.kind
+            line = r.d
+            bound = r.bound
+            lst = sts[src]
+            if r.to % 2 != 0 {
+                let oname = local(b, strs, (r.to / 2).to_u32())?
+                dst = -1
+                ext = true
+                dk = mix_bytes(BASIS, oname)
+            } else {
+                let t = r.to / 2
+                dst = t.to_i64()
+                ext = false
+                dk = keys[t]
+                if lst == NO_ST { lst = sts[t] }
+            }
+            if lst == NO_ST { unfiled += 1 }
+            if r.bound >= 16 && r.bound.to_u64() <= 239 {
+                let k = (r.bound - 16).to_u64()
+                if k >= rules.len() { fail grafel.wire.Corrupt { at: k } }
+                bound = rules[k]
+            }
+        } else if r.tag == 'P' {
+            if r.a != 0 {
+                facts.push((local(b, strs, r.b)?.to_vec(), local(b, strs, r.c)?.to_vec()))
+            } else {
+                // The node of the fact is the last one. One without a file is in no digest: counted, so that all is written.
+                let ln = sts.len() - 1
+                if sts[ln] == NO_ST { unfiled += 1 } else { fact_add(mut dg, sts[ln], keys[ln], local(b, strs, r.b)?, local(b, strs, r.c)?) }
+            }
+        }
+    }
+    if pend {
+        let adds = plan_link(c, mut ls, bit_get(flagged, src), src, skey, kind, dk, ext, line, bound, mut facts)
+        for a in adds { link_add(mut dg, lst, a) }
+    }
+    let digs: Vec<u64> = []
+    for i in 0..dg.ids.len() {
+        digs.push(file_digest(dg.nodes[i], dg.fields[i], dg.links[i]))
+    }
+    Plan { keys: keys, filev: filev, sts: sts, paths: paths, pnode: pnode, digs: digs, shared: shared, shared_line: shared_line,
+        shared_len: shared_len, shared_extra: shared_extra, unfiled: unfiled }
+}
+
+/// The first pass of one language: its lean.facts is mapped and read once; nothing is written.
+pub fn plan_lang(dir: str, lang: str) -> Plan needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/lean.facts"))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    if b.len() < 8 || !b.starts_with(b"GPLF") { fail grafel.wire.Corrupt { at: 0 } }
+    let flagged = returners(b)?
+    plan_pass(b, flagged)?
+}
+
+/// `stage-db-edit --plan`: the first pass of each language against `graph.db`, without writing. Prints
+/// how many keys are the keys of graph.db (by the node ids that graph.db's parts hold) and which files differ.
+pub fn edit_check(dir: str, langs: [str]) needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let db = grafel.db.Db.open_read("$dir/graph.db")?
+    let ok = try {
+        edit_report(db, dir, langs)?
+        true
+    } catch {
+        grafel.db.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
+        std.sys.IoError { .. } => { say("grafel: graph.db: a file could not be read"); false }
+        grafel.wire.Corrupt { at } => { say("grafel: graph.db: a lean.facts file is damaged at $at"); false }
+        grafel.emit.BadEmit { why } => { say("grafel: graph.db: $why"); false }
+    }
+    db.close()?
+    if !ok { fail grafel.db.DbError { code: 1006, text: "the edit check failed" } }
+}
+
+/// The report of `edit_check`, for one open database.
+priv fn edit_report(db: grafel.db.Db, dir: str, langs: [str]) needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    for l in langs {
+        let p = plan_lang(dir, l)?
+        // A node is in graph.db when its key is there: the keys are the only thing that names a node now.
+        let same: u64 = 0
+        let first_bad = ""
+        let q = db.prepare("select count(*) from node where key = ?1")?
+        defer q.finalize()?
+        for v in 0..p.keys.len() {
+            q.bind_i64(1, p.keys[v].to_i64())?
+            let _ = q.step()?
+            let here = q.column_i64(0)
+            q.reset()?
+            if here == 1 { same += 1 } else if first_bad == "" { first_bad = "local $v" }
+        }
+        let fq = db.prepare("select path, digest from file where lang = ?1")?
+        defer fq.finalize()?
+        fq.bind_text(1, l)?
+        let old: Map<str, u64> = []
+        while fq.step()? { old.insert(fq.column_text(0)?, fq.column_i64(1).to_u64()) }
+        fq.reset()?
+        let changed: Vec<str> = []
+        for i in 0..p.paths.len() {
+            let had = old.contains(p.paths[i].clone())
+            if !had || (old.get_cloned(p.paths[i].clone()) ?? 0) != p.digs[i] { changed.push(p.paths[i].clone()) }
+        }
+        let note = ""
+        if first_bad != "" { note = ", first key differs: $first_bad" }
+        std.sys.Stdio.write_out("edit $l: ${p.keys.len()} nodes, $same keys equal to graph.db, ${p.paths.len()} files, ${changed.len()} differ$note\n")?
+        for f in changed { std.sys.Stdio.write_out("  differs: $f\n")? }
+    }
+}
+
+/// The edit gives up and graph.db is written whole by `write_base`: the reason is the message.
+pub struct EditRefused { why: str }
+
+/// The rows of the file table of one language, by path: id, node, names, names_len, tree, tree_len, tree_nodes, source,
+/// digest and frame (ten values, as i64 as SQLite gives them; a NULL node is 0).
+priv fn file_rows(db: grafel.db.Db, lang: str) -> Map<str, Vec<i64>> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Map<str, Vec<i64>> = []
+    let q = db.prepare("select id, path, node, names, names_len, tree, tree_len, tree_nodes, source, digest, frame from file where lang = ?1")?
+    defer q.finalize()?
+    q.bind_text(1, lang)?
+    while q.step()? {
+        let row: Vec<i64> = [q.column_i64(0), q.column_i64(2), q.column_i64(3), q.column_i64(4), q.column_i64(5), q.column_i64(6),
+            q.column_i64(7), q.column_i64(8), q.column_i64(9), q.column_i64(10)]
+        out.insert(q.column_text(1)?, row)
+    }
+    q.reset()?
+    out
+}
+
+/// Runs a statement with one integer parameter.
+priv fn run1(s: grafel.db.Stmt, v: i64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    s.bind_i64(1, v)?
+    let _ = s.step()?
+    s.reset()?
+}
+
+/// The id of local node `li` of the plan: kept in `own` once it is known; else looked up by its key in graph.db (0 when
+/// graph.db does not hold the key), and kept. An edit reads no id of a language whole.
+priv fn own_at(q: grafel.db.Stmt, key: u64, li: u64, mut own: Vec<u64>, mut looked: Vec<u64>) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if bit_get(looked, li) { return own[li] }
+    q.bind_i64(1, key.to_i64())?
+    let id: u64 = 0
+    if q.step()? { id = q.column_i64(0).to_u64() }
+    q.reset()?
+    own[li] = id
+    bit_set(mut looked, li)
+    id
+}
+
+/// Sets the id of local node `li` once it is written.
+priv fn own_set(mut own: Vec<u64>, mut looked: Vec<u64>, li: u64, id: u64) {
+    own[li] = id
+    bit_set(mut looked, li)
+}
+
+/// The context of an edit: the rule texts and the next ids only. Folders, outside names and link sources
+/// are looked up when they are needed, not loaded (`all_rows`: every source may have rows).
+priv fn edit_ctx(db: grafel.db.Db) -> Ctx needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let c = ctx_new()
+    let rules = meta_get(db, "rules")?
+    if rules.len() > 0 {
+        let at: u64 = 0
+        for i in 0..rules.len() + 1 {
+            if i == rules.len() || rules[i] == 10 {
+                c.rules.push(rules[at..i].to_vec())
+                at = i + 1
+            }
+        }
+    }
+    let q = db.prepare("select coalesce(max(id), 0) + 1 from node where id < 1000000000")?
+    defer release(move q)
+    let _ = q.step()?
+    c.next = q.column_i64(0).to_u64()
+    let qc = db.prepare("select coalesce(max(id) + 1, 1000000000) from node where id >= 1000000000")?
+    defer release(move qc)
+    let _ = qc.step()?
+    c.cross_next = qc.column_i64(0).to_u64()
+    let qo = db.prepare("select coalesce(max(id), 0) + 1 from outside")?
+    defer release(move qo)
+    let _ = qo.step()?
+    c.outs = qo.column_i64(0).to_u64()
+    c.all_rows = true
+    c
+}
+
+/// Removes the cross rows: their nodes from CROSS_BASE, their fields, their links from CROSS_SEQ and the facts
+/// of both, and the cross facts beside language nodes (seq -2). `write_cross` writes them again.
+priv fn delete_cross(db: grafel.db.Db) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    db.exec("delete from fact where seq = -2 or seq >= 1000000 or subject >= 1000000000;
+delete from link where seq >= 1000000;
+delete from field where owner >= 1000000000;
+delete from node where id >= 1000000000;")?
+}
+
+/// Removes the folders on the way up from `owners` that have nothing in them (the folders a file left).
+priv fn gc_folders(db: grafel.db.Db, owners: [u64]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let q = db.prepare("select kind, owner from node where id = ?1")?
+    defer q.finalize()?
+    let kids = db.prepare("select count(*) from node where owner = ?1")?
+    defer kids.finalize()?
+    let del = db.prepare("delete from node where id = ?1")?
+    defer del.finalize()?
+    for o in owners {
+        let cur = o
+        while cur != 0 {
+            q.bind_i64(1, cur.to_i64())?
+            let found = q.step()?
+            let kind: i64 = 0
+            let parent: u64 = 0
+            if found {
+                kind = q.column_i64(0)
+                parent = q.column_i64(1).to_u64()
+            }
+            q.reset()?
+            if !found || kind != 1 { break }
+            kids.bind_i64(1, cur.to_i64())?
+            let _ = kids.step()?
+            let n = kids.column_i64(0)
+            kids.reset()?
+            if n != 0 { break }
+            run1(del, cur.to_i64())?
+            cur = parent
+        }
+    }
+}
+
+/// Whether node `id` has an incoming link (an error of the edit when it no longer exists).
+priv fn links_into(db: grafel.db.Db, id: u64) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let q = db.prepare("select count(*) from link where dst = ?1")?
+    defer q.finalize()?
+    q.bind_i64(1, id.to_i64())?
+    let _ = q.step()?
+    q.column_i64(0)
+}
+
+/// The edit of one language: the rows of its changed and gone files go; then the nodes, fields and links
+/// that belong to the changed files are written with their keys, their ids kept where the key is kept, and the parts,
+/// the file rows and the folders of the language are brought up to date.
+/// `old` is this language's file rows as `edit_refusal` read them. Nothing changes them in between: an edit writes the file
+/// rows of its own language only (T50: they were read twice before).
+priv fn edit_lang(db: grafel.db.Db, dir: str, lang: str, p: Plan, mut c: Ctx, old: Map<str, Vec<i64>>) needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
+    let place = grafel.lean.place_of(lang)
+    let pidx: Map<str, u64> = []
+    for i in 0..p.paths.len() { pidx.insert(p.paths[i].clone(), i) }
+    // Which files change: a new path, or a digest that differs. A file that is gone is changed too.
+    let chg: Vec<u64> = []
+    let changed: u64 = 0
+    for i in 0..p.paths.len() {
+        let differs = true
+        if old.contains(p.paths[i].clone()) {
+            let o = old.get_cloned(p.paths[i].clone()) ?? []
+            differs = o[8] != p.digs[i].to_i64()
+        }
+        if differs {
+            bit_set(mut chg, i)
+            changed += 1
+        }
+    }
+    // A file in syntax.facts but not in lean.facts (a manifest, such as Blood's package.blood) has a row with no node; those
+    // rows are the business of `edit_files`, which reads syntax.facts. Only a gone file with a node is listed here.
+    let gone: Vec<str> = []
+    for k in old.keys_view() {
+        if !pidx.contains(k.clone()) && (old.get_cloned(k.clone()) ?? [0])[1] != 0 { gone.push(k.clone()) }
+    }
+    // The ids of the language's nodes are looked up by key as they are needed and kept: none is read whole.
+    let own: Vec<u64> = []
+    let looked: Vec<u64> = []
+    for _ in 0..p.keys.len() { own.push(0) }
+    let q_key = db.prepare("select id from node where key = ?1")?
+    defer q_key.finalize()?
+    let sel_out = db.prepare("select id from outside where name = ?1")?
+    defer sel_out.finalize()?
+    // Measurement stops (GRAFEL_EDIT_STAGE, docs/09): "keys" after the key merge, "nodes" after the node and link rows.
+    let stage = std.sys.Env.var("GRAFEL_EDIT_STAGE") ?? ""
+    if stage == "keys" { return }
+    db.begin()?
+    // The ids of the nodes of the changed files are read before any of them is removed: a node that is written again keeps
+    // its id only when it is looked up now.
+    for li in 0..p.keys.len() {
+        if p.sts[li] != NO_ST && bit_get(chg, p.sts[li].to_u64()) {
+            let _ = own_at(q_key, p.keys[li], li, mut own, mut looked)?
+        }
+    }
+    // The old nodes of the changed and gone files, and the owners of their files.
+    let dels: Vec<u64> = []
+    let owners: Vec<u64> = []
+    let q_nodes = db.prepare("select id from node where file = ?1")?
+    defer q_nodes.finalize()?
+    let q_owner = db.prepare("select owner from node where id = ?1")?
+    defer q_owner.finalize()?
+    let fnodes: Vec<u64> = []
+    for k in old.keys_view() {
+        let keep_row = pidx.contains(k.clone())
+        if keep_row && !bit_get(chg, pidx.get_cloned(k.clone()) ?? 0) { continue }
+        let o = old.get_cloned(k.clone()) ?? []
+        if o[1] != 0 { fnodes.push(o[1].to_u64()) }
+    }
+    for f in fnodes {
+        q_nodes.bind_i64(1, f.to_i64())?
+        while q_nodes.step()? { dels.push(q_nodes.column_i64(0).to_u64()) }
+        q_nodes.reset()?
+        q_owner.bind_i64(1, f.to_i64())?
+        if q_owner.step()? {
+            let ow = q_owner.column_i64(0)
+            if !q_owner.column_is_null(0) { owners.push(ow.to_u64()) }
+        }
+        q_owner.reset()?
+        dels.push(f)
+    }
+    // Links from shared rule nodes into a node that goes, and the facts beside them, are removed with it.
+    let q_in = db.prepare("select src, kind, seq from link where dst = ?1")?
+    defer q_in.finalize()?
+    let q_shared = db.prepare("select owner is null and file is null from node where id = ?1")?
+    defer q_shared.finalize()?
+    let d_fact = db.prepare("delete from fact where subject = ?1 and seq = ?2")?
+    defer d_fact.finalize()?
+    let d_link = db.prepare("delete from link where src = ?1 and kind = ?2 and dst = ?3 and seq = ?4")?
+    defer d_link.finalize()?
+    let d_field = db.prepare("delete from field where owner = ?1")?
+    defer d_field.finalize()?
+    let d_facts = db.prepare("delete from fact where subject = ?1")?
+    defer d_facts.finalize()?
+    let d_links = db.prepare("delete from link where src = ?1")?
+    defer d_links.finalize()?
+    let d_node = db.prepare("delete from node where id = ?1")?
+    defer d_node.finalize()?
+    for di in 0..dels.len() {
+        let d = dels[di]
+        let rows: Vec<(i64, i64, i64)> = []
+        q_in.bind_i64(1, d.to_i64())?
+        while q_in.step()? { rows.push((q_in.column_i64(0), q_in.column_i64(1), q_in.column_i64(2))) }
+        q_in.reset()?
+        for r in rows {
+            q_shared.bind_i64(1, r.0)?
+            let _ = q_shared.step()?
+            let shared = q_shared.column_i64(0) == 1
+            q_shared.reset()?
+            if shared {
+                d_fact.bind_i64(1, r.0)?
+                d_fact.bind_i64(2, r.2)?
+                let _ = d_fact.step()?
+                d_fact.reset()?
+                d_link.bind_i64(1, r.0)?
+                d_link.bind_i64(2, r.1)?
+                d_link.bind_i64(3, d.to_i64())?
+                d_link.bind_i64(4, r.2)?
+                let _ = d_link.step()?
+                d_link.reset()?
+            }
+        }
+        run1(d_field, d.to_i64())?
+        run1(d_facts, d.to_i64())?
+        run1(d_links, d.to_i64())?
+        run1(d_node, d.to_i64())?
+    }
+    // The nodes, fields and links of the changed files, in the order of the records (as `write_part` writes them).
+    let ins_node = db.prepare(SQL_NODE)?
+    defer ins_node.finalize()?
+    let ins_field = db.prepare(SQL_FIELD)?
+    defer ins_field.finalize()?
+    let ins_link = db.prepare(SQL_LINK)?
+    defer ins_link.finalize()?
+    let ins_fact = db.prepare(SQL_FACT)?
+    defer ins_fact.finalize()?
+    let ins_out = db.prepare(SQL_OUTSIDE)?
+    defer ins_out.finalize()?
+    let seqs = db.prepare(SQL_SEQS)?
+    defer seqs.finalize()?
+    let facts_of = db.prepare(SQL_FACTS_OF)?
+    defer facts_of.finalize()?
+    let next = db.prepare(SQL_NEXT_SEQ)?
+    defer next.finalize()?
+    let bump = db.prepare(SQL_BUMP)?
+    defer bump.finalize()?
+    let dg = Dig { starts: [], sts: [], ids: [], nodes: [], fields: [], links: [], fidx: [] }
+    let ordc: Map<u64, u64> = []
+    let newk: Map<i64, u64> = []
+    let strs: Vec<grafel.wire.Span> = []
+    let rules: Vec<u8> = []
+    let pn = Pend { src: 0, rows: [] }
+    let facts: Vec<(Vec<u8>, Vec<u8>)> = []
+    let pend_ok = false
+    let p_src: u64 = 0
+    let p_kind: u8 = 0
+    let p_dst: i64 = 0
+    let p_bound: u8 = 0
+    let p_line: u32 = 0
+    let p_ext = false
+    let v: u64 = 0
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/lean.facts"))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    while grafel.lean.next_rec(b, mut at, false, mut r)? {
+        if r.tag == 'S' {
+            strs.push(r.text)
+        } else if r.tag == 'R' {
+            rules.push(rule_code(mut c, local(b, strs, r.a)?)?)
+        } else if r.tag == 'N' {
+            let n = r.node
+            let li = v
+            v += 1
+            let key = p.keys[li]
+            let fv = p.filev[li]
+            let shared_s = p.sts[li] != NO_ST && bit_get(chg, p.sts[li].to_u64())
+            // A node of a file that did not change is kept as it is: no id is looked up for it.
+            if !shared_s && p.sts[li] != NO_ST { continue }
+            let have = own_at(q_key, key, li, mut own, mut looked)?
+            if !shared_s && have != 0 { continue }
+            if !shared_s && newk.contains(key.to_i64()) {
+                own_set(mut own, mut looked, li, newk.get_cloned(key.to_i64()) ?? 0)
+                continue
+            }
+            let id = have
+            if id == 0 { id = take_id(mut c, false) }
+            let owner_id: u64 = 0
+            if n.owner != grafel.lean.NONE_NODE { owner_id = own_at(q_key, p.keys[n.owner.to_u64()], n.owner.to_u64(), mut own, mut looked)? }
+            let file_id: u64 = 0
+            if fv != grafel.lean.NONE_NODE { file_id = own_at(q_key, p.keys[fv.to_u64()], fv.to_u64(), mut own, mut looked)? }
+            let ord: u64 = 0
+            if n.kind == 2 {
+                ordc.insert(li, 1)
+            } else if fv != grafel.lean.NONE_NODE {
+                ord = ordc.get_cloned(fv.to_u64()) ?? 1
+                ordc.insert(fv.to_u64(), ord + 1)
+            }
+            let nm = local(b, strs, n.name)?
+            let has_extra = n.extra != grafel.lean.NONE_NODE
+            let extra = if has_extra { local(b, strs, n.extra)? } else { b[0..0] }
+            let ok = try_node(ins_node, id, owner_id, file_id, n.kind, n.form, nm, extra, has_extra, n.line, n.length, ord, key)?
+            if !ok { fail EditRefused { why: "a node of a changed file has the key of another node" } }
+            own_set(mut own, mut looked, li, id)
+            newk.insert(key.to_i64(), id)
+        } else if r.tag == 'F' {
+            let o = r.a.to_u64()
+            if p.sts[o] != NO_ST && bit_get(chg, p.sts[o].to_u64()) {
+                let oid = own_at(q_key, p.keys[o], o, mut own, mut looked)?
+                put_field(ins_field, oid, r.d, local(b, strs, r.b)?, local(b, strs, r.c)?)?
+            }
+        } else if r.tag == 'L' {
+            if pend_ok {
+                put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut pn, mut dg, false, p_src, 0, p_kind, p_dst, p_bound, p_line, 0, p_ext, NO_ST, mut facts)?
+            }
+            facts = []
+            let src_l = r.a.to_u64()
+            let t = r.to / 2
+            let outside = r.to % 2 != 0
+            let lst = p.sts[src_l]
+            if lst == NO_ST && !outside { lst = p.sts[t] }
+            pend_ok = lst != NO_ST && bit_get(chg, lst.to_u64())
+            if pend_ok {
+                p_src = own_at(q_key, p.keys[src_l], src_l, mut own, mut looked)?
+                p_kind = r.kind
+                p_line = r.d
+                p_ext = outside
+                if outside {
+                    let oname = local(b, strs, t.to_u32())?
+                    p_dst = -(outside_id(mut c, ins_out, sel_out, oname)?.to_i64())
+                } else {
+                    p_dst = own_at(q_key, p.keys[t], t, mut own, mut looked)?.to_i64()
+                }
+                p_bound = r.bound
+                if r.bound >= 16 && r.bound.to_u64() <= 239 {
+                    let k = (r.bound - 16).to_u64()
+                    if k >= rules.len() { fail grafel.wire.Corrupt { at: k } }
+                    p_bound = rules[k]
+                }
+            }
+        } else if r.tag == 'P' {
+            if r.a != 0 {
+                facts.push((local(b, strs, r.b)?.to_vec(), local(b, strs, r.c)?.to_vec()))
+            } else if v > 0 && p.sts[v - 1] != NO_ST && bit_get(chg, p.sts[v - 1].to_u64()) {
+                // Beside a node that was written again: its facts went with the old row.
+                put_fact(ins_fact, own_at(q_key, p.keys[v - 1], v - 1, mut own, mut looked)?.to_i64(), -1, local(b, strs, r.b)?, local(b, strs, r.c)?)?
+            }
+        }
+    }
+    if pend_ok {
+        put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut pn, mut dg, false, p_src, 0, p_kind, p_dst, p_bound, p_line, 0, p_ext, NO_ST, mut facts)?
+    }
+    flush(ins_link, ins_fact, mut c, mut pn)?
+    if stage == "nodes" {
+        db.commit()?
+        return
+    }
+    // A removed node must have no link left into it.
+    let q2 = db.prepare("select count(*) from node where id = ?1")?
+    defer q2.finalize()?
+    for di in 0..dels.len() {
+        let d = dels[di]
+        q2.bind_i64(1, d.to_i64())?
+        let _ = q2.step()?
+        let there = q2.column_i64(0)
+        q2.reset()?
+        if there == 0 && links_into(db, d)? != 0 { fail EditRefused { why: "a removed node of $lang is still the target of a link" } }
+    }
+    gc_folders(db, owners)?
+    edit_files(db, dir, lang, p, mut own, mut looked, chg, old, gone)?
+    db.commit()?
+    say("grafel: graph.db: $lang: $changed files changed, ${gone.len()} gone, ${dels.len()} nodes removed and written again")
+}
+
+const SQL_FILE_UPD: str = "update file set node = ?2, names = ?3, names_len = ?4, tree = ?5, tree_len = ?6, tree_nodes = ?7, source = ?8, digest = ?9, frame = ?10 where id = ?1"
+
+/// The file table of one language, after the nodes: a row for each file of syntax.facts, as `write_files` writes it, but
+/// only the rows that differ are written. A file's imports and modules are written again when its frame changed (or it is
+/// new); its node is the node the plan gives it. The files that are gone lose their rows, imports and modules.
+priv fn edit_files(db: grafel.db.Db, dir: str, lang: str, p: Plan, mut own: Vec<u64>, mut looked: Vec<u64>, chg: [u64], old: Map<str, Vec<i64>>, gone: [str]) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, EditRefused } {
+    let q_key = db.prepare("select id from node where key = ?1")?
+    defer q_key.finalize()?
+    let pidx: Map<str, u64> = []
+    for i in 0..p.paths.len() { pidx.insert(p.paths[i].clone(), i) }
+    let frames = frame_hashes(dir, lang)?
+    let ins_file = db.prepare(SQL_FILE)?
+    defer ins_file.finalize()?
+    let upd = db.prepare(SQL_FILE_UPD)?
+    defer upd.finalize()?
+    let ins_import = db.prepare(SQL_IMPORT)?
+    defer ins_import.finalize()?
+    let ins_module = db.prepare(SQL_MODULE)?
+    defer ins_module.finalize()?
+    let del_import = db.prepare("delete from import where file = ?1")?
+    defer del_import.finalize()?
+    let del_module = db.prepare("delete from module where file = ?1")?
+    defer del_module.finalize()?
+    let del_file = db.prepare("delete from file where id = ?1")?
+    defer del_file.finalize()?
+    let q_max = db.prepare("select coalesce(max(id), 0) + 1 from file")?
+    defer q_max.finalize()?
+    let _ = q_max.step()?
+    let next_id = q_max.column_i64(0).to_u64()
+    let seen: Set<str> = Set.new()
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/syntax.facts"))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    let at: u64 = 0
+    while at + 4 <= b.len() {
+        let end = at + 4 + frame(b, at)
+        if end > b.len() { fail grafel.wire.Corrupt { at: at } }
+        let base = at + 4
+        let rec = b[at + 4..end]
+        at = end
+        let k: u64 = 0
+        let ps = grafel.wire.get_str(rec, mut k)?
+        let path = std.text.from_utf8_slice(rec[ps.from..ps.to]) ?? ""
+        // A file with no node in lean.facts (its row has node NULL and digest 0, as `write_files` writes it).
+        let has_node = pidx.contains(path.clone())
+        let i = pidx.get_cloned(path.clone()) ?? 0
+        let node: i64 = 0
+        let digest: i64 = 0
+        let frame_h = (frames.get_cloned(path.clone()) ?? 0).to_i64()
+        let had = old.contains(path.clone())
+        let o: Vec<i64> = []
+        if had { o = old.get_cloned(path.clone()) ?? [] }
+        if has_node {
+            digest = p.digs[i].to_i64()
+            // A file that did not change keeps its node, so the id in its row is the node's id; a changed one is looked up.
+            let fnode = p.pnode[i].to_u64()
+            if had && !bit_get(chg, i) { node = o[1] } else { node = own_at(q_key, p.keys[fnode], fnode, mut own, mut looked)?.to_i64() }
+        }
+        let need = !had || o[9] != frame_h
+        let tree: [u64; 6] = [0, 0, 0, 0, 0, 0]
+        let imps: Vec<str> = []
+        let mods: Vec<str> = []
+        while k < rec.len() {
+            let kind = rec[k]
+            k += 1
+            let s = grafel.wire.get_uvarint(rec, mut k)?
+            let e = grafel.wire.get_uvarint(rec, mut k)?
+            let _ = grafel.wire.get_uvarint(rec, mut k)?
+            let _ = grafel.wire.get_uvarint(rec, mut k)?
+            let a = grafel.wire.get_str(rec, mut k)?
+            let bb = grafel.wire.get_str(rec, mut k)?
+            let _ = grafel.wire.get_str(rec, mut k)?
+            if kind == 'Z' {
+                tree = [base + a.from, a.to - a.from, base + bb.from, bb.to - bb.from, s, e]
+                continue
+            }
+            if !need || (kind != 'I' && kind != 'E') { continue }
+            let x = std.text.from_utf8_slice(rec[a.from..a.to]) ?? ""
+            let y = std.text.from_utf8_slice(rec[bb.from..bb.to]) ?? ""
+            if x != "" { mods.push(x.clone()) }
+            if y != "" { mods.push(y.clone()) }
+            let spec = if lang == "java" { x } else { y }
+            if spec != "" { imps.push(spec) }
+        }
+        let names = tree[0].to_i64()
+        let names_len = tree[1].to_i64()
+        let toff = tree[2].to_i64()
+        let tlen = tree[3].to_i64()
+        let tnodes = tree[4].to_i64()
+        let source = tree[5].to_i64()
+        seen.insert(path.clone())
+        if had {
+            let fid = o[0]
+            let same = o[1] == node && o[2] == names && o[3] == names_len && o[4] == toff && o[5] == tlen && o[6] == tnodes
+                && o[7] == source && o[8] == digest && o[9] == frame_h
+            if !same {
+                upd.bind_i64(1, fid)?
+                if node == 0 { upd.bind_null(2)? } else { upd.bind_i64(2, node)? }
+                upd.bind_i64(3, names)?
+                upd.bind_i64(4, names_len)?
+                upd.bind_i64(5, toff)?
+                upd.bind_i64(6, tlen)?
+                upd.bind_i64(7, tnodes)?
+                upd.bind_i64(8, source)?
+                upd.bind_i64(9, digest)?
+                upd.bind_i64(10, frame_h)?
+                let _ = upd.step()?
+                upd.reset()?
+            }
+            if o[9] != frame_h {
+                run1(del_import, fid)?
+                run1(del_module, fid)?
+                write_imports(ins_import, ins_module, fid.to_u64(), imps, mods)?
+            }
+        } else {
+            let fid = next_id.to_i64()
+            next_id += 1
+            ins_file.bind_i64(1, fid)?
+            ins_file.bind_text(2, path.clone())?
+            ins_file.bind_text(3, lang)?
+            if node == 0 { ins_file.bind_null(4)? } else { ins_file.bind_i64(4, node)? }
+            ins_file.bind_i64(5, names)?
+            ins_file.bind_i64(6, names_len)?
+            ins_file.bind_i64(7, toff)?
+            ins_file.bind_i64(8, tlen)?
+            ins_file.bind_i64(9, tnodes)?
+            ins_file.bind_i64(10, source)?
+            ins_file.bind_text(11, folder_of(path.clone()))?
+            let stem = stem_of(path.clone())
+            if stem == "" { ins_file.bind_null(12)? } else { ins_file.bind_text(12, stem)? }
+            ins_file.bind_i64(13, digest)?
+            ins_file.bind_i64(14, frame_h)?
+            let _ = ins_file.step()?
+            ins_file.reset()?
+            write_imports(ins_import, ins_module, fid.to_u64(), imps, mods)?
+        }
+    }
+    for i in 0..p.paths.len() {
+        if !seen.contains(p.paths[i].clone()) { fail EditRefused { why: "${p.paths[i]} is in lean.facts but not in syntax.facts" } }
+    }
+    // The rows of the files that syntax.facts no longer has (with or without a node).
+    for k in old.keys_view() {
+        if !seen.contains(k.clone()) {
+            let fid = (old.get_cloned(k.clone()) ?? [0])[0]
+            run1(del_import, fid)?
+            run1(del_module, fid)?
+            run1(del_file, fid)?
+        }
+    }
+}
+
+/// The import and module rows of one file (the file's id `fid`): its imports in order, and its module names.
+priv fn write_imports(ins_import: grafel.db.Stmt, ins_module: grafel.db.Stmt, fid: u64, imps: [str], mods: [str]) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    for i in 0..imps.len() {
+        ins_import.bind_i64(1, fid.to_i64())?
+        ins_import.bind_i64(2, i.to_i64())?
+        ins_import.bind_text(3, imps[i])?
+        let _ = ins_import.step()?
+        ins_import.reset()?
+    }
+    for m in mods { put_module(ins_module, m, fid)? }
+}
+
+/// The shared rule nodes that no plan of this run gives any more: removed with their links and facts (none may be the target
+/// of a link that is left).
+priv fn gc_shared(db: grafel.db.Db, keep: Set<i64>, has_unchanged: bool) needs { grafel.db.DbFlat } fails { grafel.db.DbError, EditRefused } {
+    let gone: Vec<u64> = []
+    let q = db.prepare("select id, key from node where owner is null and +file is null and kind between 6 and 9 and extra is not null")?
+    defer q.finalize()?
+    while q.step()? {
+        if !keep.contains(q.column_i64(1)) {
+            // A node no changed plan gives may still be linked from an unchanged language: then it is kept.
+            if has_unchanged && links_into(db, q.column_i64(0).to_u64())? != 0 { continue }
+            gone.push(q.column_i64(0).to_u64())
+        }
+    }
+    q.reset()?
+    for i in 0..gone.len() {
+        let id = gone[i]
+        if links_into(db, id)? != 0 { fail EditRefused { why: "a shared node that goes is still the target of a link" } }
+        let d1 = db.prepare("delete from fact where subject = ?1")?
+        defer d1.finalize()?
+        run1(d1, id.to_i64())?
+        let d2 = db.prepare("delete from link where src = ?1")?
+        defer d2.finalize()?
+        run1(d2, id.to_i64())?
+        let d3 = db.prepare("delete from node where id = ?1")?
+        defer d3.finalize()?
+        run1(d3, id.to_i64())?
+    }
+}
+
+/// The reasons the edit cannot be trusted with this graph.db, from its shape and its counts (empty when it can be used).
+priv fn edit_refusal(db: grafel.db.Db, langs: [str], is_changed: [bool], plans: [Plan], c: Ctx, mut olds: Vec<Map<str, Vec<i64>>>) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let q = db.prepare("select count(*) from pragma_table_info('file') where name = 'frame'")?
+    defer q.finalize()?
+    let _ = q.step()?
+    if q.column_i64(0) == 0 { return "graph.db has no frame column (it was made before T40c part 4)" }
+    let have = langs_of(db)?
+    if have.len() != langs.len() { return "graph.db holds ${have.len()} languages, not these ${langs.len()}" }
+    let total: u64 = 0
+    let changed: u64 = 0
+    let pk: u64 = 0
+    for i in 0..langs.len() {
+        let place = grafel.lean.place_of(langs[i])
+        let found = false
+        for k in 0..have.len() {
+            if have[k] == langs[i] { found = true }
+        }
+        if !found { return "${langs[i]} is not in graph.db" }
+        // An unchanged language has its files in the total, and none changed.
+        if !is_changed[i] {
+            let q = db.prepare("select count(*) from file where lang = '${langs[i]}'")?
+            defer q.finalize()?
+            let _ = q.step()?
+            total += q.column_i64(0).to_u64()
+            continue
+        }
+        let p = plans[pk]
+        pk += 1
+        if p.unfiled > 0 { return "${p.unfiled} links of ${langs[i]} have no file at either end" }
+        total += p.paths.len()
+        let old = file_rows(db, langs[i])?
+        let matched: u64 = 0
+        for j in 0..p.paths.len() {
+            if old.contains(p.paths[j].clone()) {
+                matched += 1
+                let o: Vec<i64> = old.get_cloned(p.paths[j].clone()) ?? []
+                if o.len() == 10 && o[8] == p.digs[j].to_i64() { continue }
+            }
+            changed += 1
+        }
+        changed += old.len() - matched
+        // Kept for the edit of this language, which reads no file rows of its own (one read, not two).
+        olds.push(old)
+    }
+    if changed * 4 > total { return "more than a quarter of the files changed ($changed of $total)" }
+    ""
+}
+
+/// The edit of the whole graph.db (`edit_all` runs on the part): the checks, the cross rows out, each language, the shared
+/// nodes no plan gives any more, and the state. Returns "" when done. Else it cannot know, from graph.db and these plans,
+/// which values a shared node has, and says why: the edit is then started again with every language planned (this cannot
+/// happen when every language is).
+priv fn edit_all(db: grafel.db.Db, dir: str, langs: [str], changed: [bool], plans: [Plan]) -> str needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
+    let c = edit_ctx(db)?
+    let olds: Vec<Map<str, Vec<i64>>> = []
+    let why = edit_refusal(db, langs, changed, plans, c, mut olds)?
+    if why != "" { fail EditRefused { why: why } }
+    db.exec("create index if not exists module_file on module(file)")?
+    delete_cross(db)?
+    let skipped = changed.any({ x => !x })
+    // Read before any link goes.
+    let first_skipped: Map<i64, u64> = []
+    let had: Vec<i64> = []
+    if skipped { shared_held(db, langs, changed, mut first_skipped, mut had)? }
+    // The place in `langs` of the language of each plan.
+    let place: Vec<u64> = []
+    let pk: u64 = 0
+    for i in 0..langs.len() {
+        if !changed[i] { continue }
+        edit_lang(db, dir, langs[i].clone(), plans[pk], mut c, olds[pk])?
+        place.push(i)
+        pk += 1
+    }
+    // A shared rule node has the line, length and extra of its first record, in the order of the languages, as the base
+    // writer gives it (the node is written once, by the first part that has it). A skipped language that comes before the
+    // plan's has those values in the row already, unless a changed language still before it had given them until now.
+    let keep: Set<i64> = Set.new()
+    let fixed: Set<i64> = Set.new()
+    let set_here: Set<i64> = Set.new()
+    let upd = db.prepare("update node set line = ?2, len = ?3, extra = ?4 where key = ?1 and (line is not ?2 or len is not ?3 or extra is not ?4)")?
+    defer upd.finalize()?
+    for i in 0..plans.len() {
+        for j in 0..plans[i].shared.len() {
+            let key = plans[i].shared[j]
+            keep.insert(key)
+            if fixed.contains(key) { continue }
+            fixed.insert(key)
+            if first_skipped.get_cloned(key) is .Some(f) {
+                if f < place[i] { continue }
+            }
+            set_here.insert(key)
+            upd.bind_i64(1, key)?
+            upd.bind_i64(2, plans[i].shared_line[j].to_i64())?
+            upd.bind_i64(3, plans[i].shared_len[j].to_i64())?
+            put_text(upd, 4, plans[i].shared_extra[j].view_of())?
+            let _ = upd.step()?
+            upd.reset()?
+        }
+    }
+    // A changed language before the first skipped one linked to these, so the row may hold its values; no plan set them.
+    for key in had {
+        if !set_here.contains(key) { return "a shared node may have its values from a language that does not use it any more" }
+    }
+    gc_shared(db, keep, skipped)?
+    save_meta(db, c)?
+    ""
+}
+
+/// The reason the plans cannot be made (a damaged lean.facts): empty when they are.
+/// The plans of the changed languages only, in the order of `langs`.
+priv fn plan_all(dir: str, langs: [str], changed: [bool], mut plans: Vec<Plan>) -> str needs { std.sys.Fs } {
+    for i in 0..langs.len() {
+        if !changed[i] { continue }
+        let l = langs[i].clone()
+        let r = try { plans.push(plan_lang(dir, l.clone())?); "" } catch {
+            grafel.wire.Corrupt { at } => "lean.facts of $l is damaged at $at"
+            grafel.emit.BadEmit { why } => why
+            std.sys.IoError { .. } => "lean.facts of $l could not be read"
+        }
+        if r != "" { return r }
+    }
+    ""
+}
+
+/// Before an edit: of each shared node that a skipped language links to, the place of the first such language (by key, in
+/// `first_skipped`); in `had`, the keys of those that a changed language before it links to as well. Shared nodes are few:
+/// the links into each are read by the index on their target.
+priv fn shared_held(db: grafel.db.Db, langs: [str], changed: [bool], mut first_skipped: Map<i64, u64>, mut had: Vec<i64>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let q = db.prepare("select id, key from node where owner is null and +file is null and kind between 6 and 9 and extra is not null")?
+    defer q.finalize()?
+    let users = db.prepare("select distinct file.lang from link join node on node.id = link.src join file on file.node = coalesce(node.file, node.id) where link.dst = ?1")?
+    defer users.finalize()?
+    while q.step()? {
+        let key = q.column_i64(1)
+        let skip = langs.len()
+        let chg = langs.len()
+        users.bind_i64(1, q.column_i64(0))?
+        while users.step()? {
+            let l = users.column_text(0)?
+            for i in 0..langs.len() {
+                if langs[i] != l { continue }
+                if changed[i] {
+                    if i < chg { chg = i }
+                } else if i < skip {
+                    skip = i
+                }
+            }
+        }
+        users.reset()?
+        if skip < langs.len() {
+            first_skipped.insert(key, skip)
+            if chg < skip { had.push(key) }
+        }
+    }
+    q.reset()?
+}
+
+/// One try of the edit, on a copy of graph.db: ("", "") when the part holds the edited database (it is left open for
+/// `write_cross`); else the part is removed, and the first says why graph.db cannot be edited, the second why the try
+/// must be made again with every language planned.
+priv fn edit_part(dir: str, langs: [str], changed: [bool], plans: [Plan]) -> (str, str) needs { grafel.db.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError } {
+    let db = grafel.db.Db.open_part_copy("$dir/graph.db", false)?
+    let again = ""
+    // The node ids of the part are those of graph.db, kept by the edit: the search step may keep its rows.
+    let res = try {
+        again = edit_all(db, dir, langs, changed, plans)?
+        if again == "" { meta_put(db, "ids", std.bytes.of_str("kept"))? }
+        ""
+    } catch {
+        EditRefused { why: w } => w
+        grafel.db.DbError { text, .. } => "graph.db: $text"
+        std.sys.IoError { .. } => "a file could not be read or written"
+        grafel.wire.Corrupt { at } => "a file is damaged at $at"
+        grafel.emit.BadEmit { why: w } => w
+    }
+    if res == "" && again == "" { db.close_keep()? } else { db.close()? }
+    (res, again)
+}
+
+/// The reason graph.db cannot be edited by `write_edit`, from its shape alone (empty when it can be tried).
+pub fn edit_possible(dir: str, langs: [str]) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    if !std.sys.Fs.exists("$dir/graph.db")? { return "there is no graph.db" }
+    // The open is inside the try too: db_open reads the schema, so a damaged file fails there.
+    try {
+        let db = grafel.db.Db.open_read("$dir/graph.db")?
+        let res = try {
+            let q = db.prepare("select count(*) from pragma_table_info('file') where name = 'frame'")?
+            defer release(move q)
+            let _ = q.step()?
+            if q.column_i64(0) == 0 { "graph.db has no frame column (it was made before T40c part 4)" }
+            else if langs_of(db)?.len() != langs.len() { "graph.db holds other languages than these" }
+            else { "" }
+        } catch {
+            grafel.db.DbError { text, .. } => "graph.db cannot be read: $text",
+        }
+        db.close()?
+        res
+    } catch {
+        grafel.db.DbError { text, .. } => "graph.db cannot be read: $text",
+        _ => ?,
+    }
+}
+
+/// The whole check of graph.db, for a question that reads it: nothing is answered from a file that
+/// does not pass `PRAGMA quick_check`. A file that is missing is not checked here (the caller says so, as before).
+pub fn question_check(dir: str) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    if !std.sys.Fs.exists("$dir/graph.db")? { return }
+    // The stamp the record gives graph.db is the proof that it is the file gp wrote: no check then.
+    if grafel.facts.db_stamp_recorded(dir, "$dir/graph.db") { return }
+    let bad = damage_of("$dir/graph.db")?
+    if bad != "" { fail grafel.db.DbError { code: 1009, text: "graph.db is damaged ($bad), so it gives no answer; run gp index --lean on this folder" } }
+}
+
+/// What is wrong with the file at `path` as SQLite reads it, whole: "" when it passes, else the reason. A file that
+/// cannot be opened or read is a reason too (`SQLite error <code>: <text>`).
+priv fn damage_of(path: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let db = grafel.db.Db.open_read(path)?
+        let text = db.check_text()
+        db.close()?
+        text
+    } catch {
+        grafel.db.DbError { code, text } => "SQLite error $code: $text",
+        _ => ?,
+    }
+}
+
+/// Finalizes a statement at the end of its scope on any path. A failure here is not reported: sqlite3_finalize repeats the
+/// error of the statement that failed, which that statement already reported, and a `defer` that fails escapes the `try`
+/// around it (T40c part 6: a damaged graph.db ended the index here instead of being written whole).
+priv fn release(move s: grafel.db.Stmt) needs { grafel.db.DbFlat } {
+    let _ = try { s.finalize()?; true } catch { grafel.db.DbError { .. } => false }
+}
+
+/// What is wrong with the old graph.db before an edit, as one line; "" when it may be edited. When its stamp is the record's
+/// it is the file gp wrote and nothing is read; otherwise it is checked whole, and a damaged one is written whole.
+priv fn old_damage(dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { std.sys.IoError } {
+    let path = "$dir/graph.db"
+    if !std.sys.Fs.exists(path)? { return "" }
+    if grafel.facts.db_stamp_recorded(dir, path) { return "" }
+    let text = damage_of(path)?
+    if text == "" { "" } else { "graph.db is damaged: $text" }
+}
+
+/// `stage-db-edit <dir> <langs>`: graph.db is edited where it was made, from the rows that differ. When that
+/// cannot be trusted, the whole graph.db is written by `write_base`, and the reason is printed on one line. The part is
+/// left open for `write_cross`, as `write_base` leaves it.
+pub fn write_edit(dir: str, langs: [str]) needs { grafel.db.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.db.DbError, std.sys.IoError } {
+    // The old graph.db is edited only when it passes the whole check. A damaged one is written whole: an
+    // edit copies its pages, so it would keep the damage and fail later.
+    let why = old_damage(dir)?
+    // Which languages changed: one whose lean.facts and syntax.facts the record of graph.db holds, unchanged and trusted, is
+    // not read. Both are asked: a changed comment is in syntax.facts only. The record is read before it is removed.
+    let made = grafel.facts.db_made_from(langs, std.sys.Env.var("GRAFEL_VECTORS") ?? "")
+    let changed: Vec<bool> = []
+    for i in 0..langs.len() {
+        let lean = std.path.join(dir, "${langs[i]}/lean.facts")
+        let syntax = std.path.join(dir, "${langs[i]}/syntax.facts")
+        let same = grafel.facts.db_unchanged_at(dir, made.clone(), 1 + 2 * i, lean)
+            && grafel.facts.db_unchanged_at(dir, made.clone(), 2 + 2 * i, syntax)
+        changed.push(!same)
+    }
+    if std.sys.Env.var("GRAFEL_TRACE_PLAN") is .Some(_) {
+        for i in 0..langs.len() { say(if changed[i] { "grafel: plan ${langs[i]}" } else { "grafel: skip ${langs[i]}" }) }
+    }
+    grafel.facts.db_forget(dir)?
+    if why == "" && !std.sys.Fs.exists("$dir/graph.db")? { why = "there is no graph.db" }
+    let plans: Vec<Plan> = []
+    if why == "" { why = plan_all(dir, langs, changed.clone(), mut plans) }
+    // The measurements of docs/09 stop here, after the first pass (GRAFEL_EDIT_STAGE=plan); no normal run sets it.
+    let stage = std.sys.Env.var("GRAFEL_EDIT_STAGE") ?? ""
+    if why == "" && stage == "plan" {
+        say("grafel: graph.db: first pass only (GRAFEL_EDIT_STAGE=plan)")
+        return
+    }
+    if why == "" {
+        let (res, again) = edit_part(dir, langs, changed, plans)?
+        why = res.clone()
+        if res == "" && again != "" {
+            // Once: with every language planned, as before an edit skipped any.
+            say("grafel: graph.db: every language planned: $again")
+            let all: Vec<bool> = []
+            for _ in 0..langs.len() { all.push(true) }
+            let every: Vec<Plan> = []
+            why = plan_all(dir, langs, all.clone(), mut every)
+            if why == "" {
+                let (res2, again2) = edit_part(dir, langs, all, every)?
+                why = if res2 == "" { again2.clone() } else { res2.clone() }
+            }
+        }
+        if why == "" { return }
+    }
+    say("grafel: graph.db: whole, not edited: $why")
+    write_base(dir, langs)?
+}

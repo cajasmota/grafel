@@ -1,0 +1,393 @@
+namespace grafel.packs
+
+// These tests use what tools/build-grammars.sh makes.
+priv const PYTHON: str = "grammars/built/python/v0.25.0"
+priv const JAVA: str = "grammars/built/java/v0.23.5"
+priv const HASH: str = "0000000000000000000000000000000000000000000000000000000000000000"
+
+// ---------------------------------------------------------------- helpers
+
+priv fn entry_text(language: str, version: str, file: str, sha: str) -> str {
+    "{\"language\":\"$language\",\"version\":\"$version\",\"platform\":\"p\",\"abi\":14,\"extractor\":1,\"file\":\"$file\",\"size\":1,\"sha256\":\"$sha\"}"
+}
+
+priv fn index_text(entries: str) -> str { "{\"format\":1,\"packs\":[$entries]}" }
+
+/// "ok <n>" or why the index is refused.
+priv fn read_index_text(s: str) -> str {
+    try { "ok ${parse_index(std.bytes.of_str(s))?.len()}" } catch { BadIndex { why } => "refused: $why" }
+}
+
+priv fn e(language: str, version: str, platform: str, abi: u32, extractor: u32) -> Entry {
+    Entry {
+        language: language.clone(), version: version.clone(), platform: platform.clone(), abi, extractor,
+        file: "f", size: 1, sha256: HASH,
+    }
+}
+
+priv fn pack_bytes(parts: [str], bodies: [Vec<u8>]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str(MAGIC)
+    for i in 0..parts.len() {
+        grafel.wire.put_str(mut out, std.bytes.of_str(parts[i]))
+        grafel.wire.put_str(mut out, bodies[i])
+    }
+    out.into_vec()
+}
+
+priv fn refusal(b: [u8]) -> str {
+    try { let _ = unpack(b, "f")?; "ok" } catch { BadPack { why, .. } => why.clone() }
+}
+
+/// One pack to publish: the files of an installed pack, under another description.
+priv struct Offer {
+    language: str
+    version: str
+    abi: u32 = 0
+    extractor: u32 = 1
+    library: str = ""
+}
+
+/// The abi of the real pack of a language.
+priv fn abi_of(language: str) -> u32 { if language == "python" { 15 } else { 14 } }
+
+/// Writes a source folder holding these packs and their index.
+priv fn publish(source: str, offered: Vec<Offer>) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(source)?
+    let entries: Vec<str> = []
+    for o in offered {
+        let from = if o.language == "python" { PYTHON } else { JAVA }
+        let abi = if o.abi == 0 { abi_of(o.language) } else { o.abi }
+        let manifest = "{\"language\":\"${o.language}\",\"source\":\"t\",\"version\":\"${o.version}\",\"abi\":$abi,\"extractor\":${o.extractor}}"
+        let library = if o.library.is_empty() { std.sys.Fs.read("$from/grammar${std.os.DLL_SUFFIX}")? } else { std.bytes.of_str(o.library) }
+        let data = pack_bytes(["grammar.json", "query.scm", "library"],
+            [std.bytes.of_str(manifest), std.sys.Fs.read("$from/query.scm")?, move library])
+        let file = "${o.language}-${o.version}-${o.extractor}.pack"
+        let sum = std.crypto.sha256(data)
+        entries.push("{\"language\":\"${o.language}\",\"version\":\"${o.version}\",\"platform\":\"${platform()}\",\"abi\":$abi,\"extractor\":${o.extractor},\"file\":\"$file\",\"size\":${data.len()},\"sha256\":\"${hex(sum)}\"}")
+        std.sys.Fs.write("$source/$file", data)?
+    }
+    std.sys.Fs.write("$source/index.json", std.bytes.of_str(index_text(std.text.join(entries, ","))))?
+}
+
+/// The names in a folder, dot names included.
+priv fn names(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for x in std.sys.Fs.list(dir)? { out.push(x.name.clone()) }
+    std.text.join(out, " ")
+}
+
+/// What `ensure` says, in one line.
+priv fn ensured(root: str, source: Option<str>, l: grafel.syntax.Lang) -> str
+    needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } {
+    try {
+        let r = ensure(root, source, l)?
+        match r.fetched { .Some(v) => "fetched $v", .None => "had ${r.folder}" }
+    } catch {
+        NoSource { lang, .. } => "no source|$lang",
+        Unfit { lang, why } => "unfit|$lang|$why",
+        BadPack { why, .. } => "bad pack|$why",
+        BadIndex { why } => "bad index|$why",
+        grafel.syntax.CannotLoad { lang, .. } => "cannot load|$lang",
+        std.sys.IoError { path, kind } => "io|$path|$kind",
+    }
+}
+
+/// What `update` of one language says, in one line.
+priv fn updated(root: str, source: str, l: grafel.syntax.Lang) -> str needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } {
+    try { update(root, source, offers(source)?, l)? } catch {
+        Unfit { lang, why } => "unfit|$lang|$why",
+        BadPack { why, .. } => "bad pack|$why",
+        BadIndex { why } => "bad index|$why",
+        grafel.syntax.CannotLoad { lang, .. } => "cannot load|$lang",
+        std.sys.IoError { path, kind } => "io|$path|$kind",
+    }
+}
+
+/// Whether the pack in use opens and parses.
+priv fn works(root: str, l: grafel.syntax.Lang) -> str needs { std.sys.Fs, grafel.syntax.TsFlat } {
+    try {
+        let folder = grafel.syntax.find_pack(root, l)?
+        try_parser(folder, l)?
+        folder.clone()
+    } catch {
+        std.sys.IoError { path, kind } => "io|$path|$kind",
+        grafel.syntax.NotInstalled { .. } => "not installed",
+        grafel.syntax.CannotLoad { lang, folder, .. } => "cannot load|$lang|$folder",
+        grafel.syntax.NoSymbol { .. } => "no symbol",
+        grafel.syntax.BadGrammar { .. } => "bad version",
+        grafel.syntax.BadQuery { .. } => "bad query",
+        grafel.syntax.NoSuchName { name } => "no $name",
+        grafel.syntax.TooSlow { .. } => "too slow",
+        grafel.syntax.ParseFailed { .. } => "parse failed",
+    }
+}
+
+// ---------------------------------------------------------------- the index
+
+test "a good index is read" {
+    assert read_index_text(index_text(entry_text("java", "v1", "a.pack", HASH))) == "ok 1"
+    assert read_index_text(index_text("")) == "ok 0"
+}
+
+test "each departure from the index format is refused" {
+    let good = entry_text("java", "v1", "a.pack", HASH)
+    assert read_index_text("{\"format\":1,\"extra\":0,\"packs\":[]}") == "refused: unknown key \"extra\""
+    assert read_index_text(index_text(good.replace("\"size\":1", "\"size\":1,\"url\":\"x\""))) == "refused: unknown key \"url\""
+    assert read_index_text(index_text(good.replace("\"size\":1,", ""))).starts_with("refused: wrong at byte")
+    assert read_index_text("{\"packs\":[]}").starts_with("refused: wrong at byte")
+    assert read_index_text(index_text(good.replace("\"size\":1", "\"size\":1,\"size\":1"))).starts_with("refused: wrong at byte")
+    assert read_index_text("${index_text(good)} x").starts_with("refused: wrong at byte")
+    assert read_index_text("{\"format\":2,\"packs\":[]}") == "refused: format 2 is not 1"
+    assert read_index_text(index_text("$good,$good")) == "refused: two entries for java v1 p extractor 1"
+    for file in ["a/b", "..", "a..b", "", ".a", "a\\\\b"] {
+        assert read_index_text(index_text(entry_text("java", "v1", "$file", HASH))).starts_with("refused: bad file name")
+    }
+    assert read_index_text(index_text(entry_text("../x", "v1", "a", HASH))).starts_with("refused: bad language")
+    assert read_index_text(index_text(entry_text("java", "../v1", "a", HASH))).starts_with("refused: bad version")
+    assert read_index_text(index_text(entry_text("java", "v1", "a", "abc"))) == "refused: bad sha256 for a"
+}
+
+// ---------------------------------------------------------------- choosing
+
+test "the newest fitting version is chosen" {
+    let all: Vec<Entry> = [
+        e("java", "v0.9.0", "a", 14, 1), e("java", "v0.10.0", "a", 14, 1), e("java", "v0.11.0", "a", 14, 2),
+        e("java", "v0.12.0", "a", 99, 1), e("java", "v0.13.0", "b", 14, 1), e("python", "v9", "a", 14, 1),
+    ]
+    let readable: Vec<u32> = [13, 14, 15]
+    assert choose(all, "java", "a", 1, readable) == .Fits { at: 1 }
+    assert choose(all, "java", "a", 2, readable) == .Fits { at: 2 }
+    assert choose(all, "java", "b", 1, readable) == .Fits { at: 4 }
+}
+
+test "when nothing fits the reason is said" {
+    let readable: Vec<u32> = [14]
+    let none: Vec<Entry> = []
+    assert choose(none, "java", "a", 1, readable) == .Nothing { why: .NotPublished }
+    assert choose([e("java", "v1", "b", 14, 1)], "java", "a", 1, readable) == .Nothing { why: .NotForThisPlatform }
+    assert choose([e("java", "v1", "a", 14, 2)], "java", "a", 1, readable) == .Nothing { why: .NeedsNewerProgram }
+    assert choose([e("java", "v1", "a", 15, 1)], "java", "a", 1, readable) == .Nothing { why: .NeedsNewerProgram }
+    assert choose([e("java", "v1", "a", 14, 1)], "java", "a", 2, readable) == .Nothing { why: .OnlyForOlderPrograms }
+    assert choose([e("java", "v1", "a", 12, 1)], "java", "a", 1, readable) == .Nothing { why: .OnlyForOlderPrograms }
+}
+
+// ---------------------------------------------------------------- the pack file
+
+test "a pack file is read back, and each departure from the format is refused" {
+    let j: Vec<u8> = b"j"
+    let q: Vec<u8> = b""
+    let l: Vec<u8> = b"llll"
+    let good = pack_bytes(["library", "grammar.json", "query.scm"], [l.clone(), j.clone(), q.clone()])
+    assert refusal(good) == "ok"
+    for n in 0..good.len() { assert refusal(good.view_of()[0..n]) != "ok" }
+    let long = good.clone()
+    long.push(0)
+    assert refusal(long) == "bytes after the end"
+    assert refusal(b"GPPX") == "not a pack file"
+    assert refusal(pack_bytes(["library", "grammar.json", "other"], [l.clone(), j.clone(), q.clone()])) == "unknown part \"other\""
+    assert refusal(pack_bytes(["library", "library", "query.scm"], [l.clone(), l.clone(), q.clone()])) == "part \"library\" is there twice"
+    assert refusal(b"GPPK\x07library\x7fab").starts_with("cut short or a wrong length")
+}
+
+// ---------------------------------------------------------------- installing
+
+test "first use fetches, second use does not, and the source is then not needed" {
+    provide { grafel.syntax.TsFlat, std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("packs")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let root = "$base/root"
+        let source = "$base/source"
+        publish(source, [Offer { language: "python", version: "v1" }])?
+        assert ensured(root, .None, .Python) == "no source|python"
+        assert ensured(root, .Some(source.clone()), .Java) == "unfit|java|not published"
+        assert ensured(root, .Some(source.clone()), .Python) == "fetched v1"
+        assert names("$root/python")? == "v1"
+        assert ensured(root, .Some(source.clone()), .Python) == "had $root/python/v1"
+        std.sys.Fs.remove_tree(source)?
+        assert ensured(root, .Some(source.clone()), .Python) == "had $root/python/v1"
+        assert ensured(root, .None, .Python) == "had $root/python/v1"
+        assert works(root, .Python) == "$root/python/v1"
+    }
+}
+
+test "refused packs leave the old one working" {
+    provide { grafel.syntax.TsFlat, std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("packs")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let root = "$base/root"
+        let source = "$base/source"
+        publish(source, [Offer { language: "python", version: "v1" }])?
+        assert updated(root, source, .Python) == "python: installed v1"
+
+        // A grammar version that is too new, and another extractor number: nothing to take.
+        publish(source, [Offer { language: "python", version: "v2", abi: 99 }, Offer { language: "python", version: "v3", extractor: 2 }])?
+        assert updated(root, source, .Python) == "python: v1 kept (a newer program is needed)"
+
+        // The right size, one byte wrong.
+        publish(source, [Offer { language: "python", version: "v4" }])?
+        let file = "$source/python-v4-1.pack"
+        let good = std.sys.Fs.read(file)?
+        let bad = good.clone()
+        let at = bad.len() - 1
+        bad[at] = if bad[at] == 0 { 1 } else { 0 }
+        std.sys.Fs.write(file, bad)?
+        assert updated(root, source, .Python) == "bad pack|its sha256 is not the one in the index"
+
+        // Cut short.
+        std.sys.Fs.write(file, good.view_of()[0..good.len() / 2].to_vec())?
+        assert updated(root, source, .Python).starts_with("bad pack|it has ")
+
+        // Checked and unpacked, but the library does not load.
+        publish(source, [Offer { language: "python", version: "v5", library: "not a library" }])?
+        assert updated(root, source, .Python).starts_with("bad pack|it cannot be loaded")
+
+        assert names("$root/python")? == "v1"
+        assert works(root, .Python) == "$root/python/v1"
+    }
+}
+
+test "a pack that disagrees with the index is refused" {
+    provide { grafel.syntax.TsFlat, std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("packs")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let source = "$base/source"
+        publish(source, [Offer { language: "python", version: "v1" }])?
+        let index = std.sys.Fs.read_text("$source/index.json")?
+        std.sys.Fs.write("$source/index.json", std.bytes.of_str(index.replace("\"version\":\"v1\"", "\"version\":\"v2\"")))?
+        assert ensured("$base/root", .Some(source.clone()), .Python) == "bad pack|its grammar.json disagrees with the index"
+        assert !std.sys.Fs.exists("$base/root")?
+    }
+}
+
+test "a damaged installed pack is named and not replaced" {
+    provide { grafel.syntax.TsFlat, std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("packs")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let root = "$base/root"
+        let source = "$base/source"
+        publish(source, [Offer { language: "python", version: "v1" }])?
+        assert ensured(root, .Some(source.clone()), .Python) == "fetched v1"
+        std.sys.Fs.write("$root/python/v1/grammar${std.os.DLL_SUFFIX}", std.bytes.of_str("damaged"))?
+        assert ensured(root, .Some(source.clone()), .Python) == "had $root/python/v1"
+        assert updated(root, source, .Python) == "python: v1 is up to date"
+        assert works(root, .Python) == "cannot load|python|$root/python/v1"
+    }
+}
+
+test "a version folder this program cannot use is left alone" {
+    provide { grafel.syntax.TsFlat, std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("packs")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let root = "$base/root"
+        let source = "$base/source"
+        std.sys.Fs.make_dir_all("$root/python/v1")?
+        std.sys.Fs.write("$root/python/v1/grammar.json", std.bytes.of_str("{\"language\":\"python\",\"source\":\"t\",\"version\":\"v1\",\"abi\":15,\"extractor\":9}"))?
+        publish(source, [Offer { language: "python", version: "v1" }])?
+        assert ensured(root, .Some(source.clone()), .Python) == "fetched v1"
+        assert std.sys.Fs.read_text("$root/python/v1/grammar.json")?.contains("\"extractor\":9")
+        assert works(root, .Python).starts_with("$root/python/v1-")
+    }
+}
+
+priv fn install_one(source: str, root: str) -> str needs { std.sys.Fs, grafel.syntax.TsFlat } {
+    try { install(source, root, .Python, offers(source)?[0])? } catch {
+        BadPack { why, .. } => "bad pack|$why",
+        BadIndex { why } => "bad index|$why",
+        std.sys.IoError { path, kind } => "io|$path|$kind",
+    }
+}
+
+test "installing the same pack at once gives one whole pack" {
+    provide { grafel.syntax.TsFlat, std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.test.TempDir.with_prefix("packs")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let root = "$base/root"
+        let source = "$base/source"
+        publish(source, [Offer { language: "python", version: "v1" }])?
+        let ids: Vec<u64> = [0, 1, 2, 3, 4, 5]
+        let done = std.tasks.par_map_dynamic(ids, 1, { _ => install_one(source, root) })
+        for d in done { assert d == "$root/python/v1" }
+        assert install_one(source, root) == "$root/python/v1"
+        assert names("$root/python")? == "v1"
+    }
+}
+
+// ---------------------------------------------------------------- reuse and the script
+
+priv fn git(dir: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError } {
+    let all: Vec<str> = ["-C", dir.clone()]
+    for a in args { all.push(a.clone()) }
+    let o = std.sys.Process.run_status(std.sys.Command { args: move all, ..std.sys.command("git") })?
+    let code: i32 = match o.status { .Code { code } => code.to_i32(), _ => 0 - 1 }
+    if code != 0 { fail std.sys.IoError { path: "git: ${o.stderr}", kind: .Other { code } } }
+}
+
+/// How many of the files of a language were copied instead of parsed, after indexing it.
+priv fn reused(repo: str, out: str, root: str, l: grafel.syntax.Lang) -> str
+    needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat } {
+    try {
+        let s = grafel.facts.write(repo, "$out/${grafel.syntax.lang_name(l)}", root, l, grafel.facts.Options {}, grafel.facts.of_lang(grafel.files.all(repo)?.view_of(), l), grafel.facts.no_git())?
+        "${s.reused} of ${s.files}"
+    } catch {
+        std.sys.IoError { path, kind } => "io|$path|$kind",
+        grafel.syntax.NotInstalled { .. } => "not installed",
+        grafel.syntax.CannotLoad { .. } => "cannot load",
+        grafel.syntax.NoSymbol { .. } => "no symbol",
+        grafel.syntax.BadGrammar { .. } => "bad version",
+        grafel.syntax.BadQuery { .. } => "bad query",
+        grafel.syntax.TooSlow { .. } => "too slow",
+        grafel.syntax.ParseFailed { .. } => "parse failed",
+        grafel.wire.Corrupt { .. } => "corrupt",
+        grafel.syntax.NoSuchName { name } => "no $name",
+    }
+}
+
+test "an update parses again only the language it changed" {
+    provide { grafel.syntax.TsFlat, std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.test.TempDir.with_prefix("packs")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let root = "$base/root"
+        let source = "$base/source"
+        let repo = "$base/repo"
+        let out = "$base/out"
+        std.sys.Fs.make_dir_all(repo)?
+        std.sys.Fs.write("$repo/a.py", std.bytes.of_str("def f():\n    pass\n"))?
+        std.sys.Fs.write("$repo/A.java", std.bytes.of_str("class A {}\n"))?
+        git(repo, ["init", "-q"])?
+        git(repo, ["add", "-A"])?
+
+        publish(source, [Offer { language: "python", version: "v1" }, Offer { language: "java", version: "v1" }])?
+        assert updated(root, source, .Python) == "python: installed v1"
+        assert updated(root, source, .Java) == "java: installed v1"
+        assert reused(repo, out, root, .Python) == "0 of 1" && reused(repo, out, root, .Java) == "0 of 1"
+        assert reused(repo, out, root, .Python) == "1 of 1" && reused(repo, out, root, .Java) == "1 of 1"
+
+        publish(source, [Offer { language: "python", version: "v2" }, Offer { language: "java", version: "v1" }])?
+        assert updated(root, source, .Python) == "python: v1 -> v2"
+        assert updated(root, source, .Java) == "java: v1 is up to date"
+        assert reused(repo, out, root, .Python) == "0 of 1"
+        assert reused(repo, out, root, .Java) == "1 of 1"
+    }
+}
+
+test "what the script makes can be installed" {
+    provide { grafel.syntax.TsFlat, std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("packs")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let o = std.sys.Process.run_status(std.sys.Command { args: ["$base/source"], ..std.sys.command("tools/make-pack-index.sh") })?
+        assert o.status is .Code { .. } && o.stderr == ""
+        for l in [grafel.syntax.Lang.Java, grafel.syntax.Lang.TypeScript, grafel.syntax.Lang.Python] {
+            assert ensured("$base/root", .Some("$base/source"), l).starts_with("fetched v")
+            assert works("$base/root", l).starts_with("$base/root/")
+        }
+    }
+}

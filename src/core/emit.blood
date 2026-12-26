@@ -1,0 +1,318 @@
+/// The only way to add something to the graph.
+namespace grafel.emit
+
+pub struct Entity { kind: str, name: str, file: str, qname: str, sub: str, line: u32, end: u32, props: Vec<(str, str)> = [] }
+
+/// A handle to an entity that was emitted. Links take handles, never text, so they cannot dangle.
+@derive(Copy, Eq)
+pub struct Id { priv raw: [u8; 16] }
+pub fn Entity.id(e: Entity) -> Id {
+    let hb = std.bytes.Bytes.with_capacity(e.kind.len() + e.name.len() + e.file.len() + e.qname.len() + 4)
+    // The parts as `grafel.key.push_part` writes them, without a list of byte copies.
+    push_part(mut hb, e.kind)
+    push_part(mut hb, e.name)
+    push_part(mut hb, e.file)
+    push_part(mut hb, e.qname)
+    Id { raw: grafel.key.h128_of(hb.view_of()) }
+}
+
+priv fn push_part(mut hb: std.bytes.Bytes, part: str) {
+    hb.push_str(part)
+    hb.push_byte(0)
+}
+
+pub struct BadEmit { why: str }
+pub struct Sink { priv ents: std.bytes.Bytes, priv links: std.bytes.Bytes, priv lang: str, priv counts: Map<str, u64>, n_ents: u64, n_links: u64 }
+pub fn Sink.new(lang: str) -> Sink { Sink { ents: std.bytes.Bytes.new(), links: std.bytes.Bytes.new(), lang: lang.clone(), counts: [], n_ents: 0, n_links: 0 } }
+
+pub fn Sink.entity(mut s: Sink, e: Entity) -> Id fails { BadEmit } {
+    s.record(e)?
+    e.id()
+}
+/// `entity` for one whose id the caller already has: nothing is hashed.
+pub fn Sink.record(mut s: Sink, e: Entity) fails { BadEmit } {
+    if !grafel.rules.is_entity_kind(e.kind) { fail BadEmit { why: "unknown entity kind '${e.kind}' (name '${e.name}')" } }
+    if e.name == "" { fail BadEmit { why: "empty name for an entity of kind '${e.kind}'" } }
+    // A list of one needs no sorting and so no copy.
+    let sorted: Vec<(str, str)> = []
+    if e.props.len() > 1 {
+        sorted = e.props.clone()
+        sorted.sort_by { a, b => a.0.cmp(b.0) }
+        // Go holds the properties in a map, so a key cannot occur twice.
+        for i in 1..sorted.len() {
+            if sorted[i - 1].0 == sorted[i].0 { fail BadEmit { why: "property '${sorted[i].0}' given twice for entity '${e.name}'" } }
+        }
+    }
+    // The record is written straight into the output: nothing below can fail.
+    let at = open_frame(mut s.ents)
+    put_text(mut s.ents, e.kind)
+    put_text(mut s.ents, e.name)
+    put_text(mut s.ents, e.file)
+    put_text(mut s.ents, e.qname)
+    put_text(mut s.ents, e.sub)
+    put_text(mut s.ents, "")
+    put_text(mut s.ents, s.lang)
+    put_text(mut s.ents, "")
+    grafel.wire.put_uvarint(mut s.ents, e.line.to_u64())
+    grafel.wire.put_uvarint(mut s.ents, e.end.to_u64())
+    if e.props.len() > 1 { put_props(mut s.ents, sorted) } else { put_props(mut s.ents, e.props) }
+    close_frame(mut s.ents, at)
+    s.n_ents += 1
+}
+/// `how` records the reason for the link. It is stored with it.
+pub fn Sink.link(mut s: Sink, from: Id, kind: str, to: Id, how: str, line: u32) fails { BadEmit } {
+    put_link(mut s, from, kind, to, "", how, line)?
+}
+/// A link to something outside the project (`ext:...`) or not known (`?name`).
+pub fn Sink.link_text(mut s: Sink, from: Id, kind: str, text: str, how: str, line: u32) fails { BadEmit } {
+    if !text.starts_with("ext:") && !text.starts_with("?") {
+        fail BadEmit { why: "link text '$text' is neither 'ext:...' nor '?...'" }
+    }
+    put_link(mut s, from, kind, Id { raw: [0; 16] }, text, how, line)?
+}
+/// Appends what has gathered to `dir/entities.facts` and `dir/links.facts`, and empties the sink.
+pub fn Sink.flush(mut s: Sink, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ents = std.sys.Fs.open("$dir/entities.facts", .Append)?
+    defer std.sys.Fs.close_quiet(move ents)
+    let links = std.sys.Fs.open("$dir/links.facts", .Append)?
+    defer std.sys.Fs.close_quiet(move links)
+    s.write_to(ents, links)?
+}
+
+/// `flush` into two files that are already open.
+pub fn Sink.write_to(mut s: Sink, ents: std.os.Fd, links: std.os.Fd) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_all(ents, s.ents.view_of())?
+    s.ents.clear()
+    std.sys.Fs.write_all(links, s.links.view_of())?
+    s.links.clear()
+}
+
+/// What `apply` has counted so far, under the Go names, in order of first appearance. `flush` keeps them.
+pub fn Sink.stats(s: Sink) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for k in s.counts.keys_view() {
+        let n = s.counts.get_cloned(k) ?? 0
+        out.push((k.clone(), n))
+    }
+    out
+}
+
+priv fn count(mut s: Sink, what: str) {
+    if !s.counts.modify(what, { v => v += 1 }) { s.counts.insert(what.clone(), 1) }
+}
+
+priv fn put_text(mut out: std.bytes.Bytes, s: str) {
+    grafel.wire.put_uvarint(mut out, s.len())
+    out.push_str(s)
+}
+
+/// `props` must already be sorted by key.
+priv fn put_props(mut out: std.bytes.Bytes, props: [(str, str)]) {
+    grafel.wire.put_uvarint(mut out, props.len())
+    for i in 0..props.len() {
+        put_text(mut out, props[i].0)
+        put_text(mut out, props[i].1)
+    }
+}
+
+/// A record is behind its length, 4 bytes little-endian. The length is left empty until the record is written.
+priv fn open_frame(mut out: std.bytes.Bytes) -> u64 {
+    let at = out.len()
+    out.push_u32_le(0)
+    at
+}
+
+priv fn close_frame(mut out: std.bytes.Bytes, at: u64) {
+    let n = (out.len() - at - 4).to_u32()
+    let head = out.slice_mut(at, at + 4)
+    head[0] = (n % 256).to_u8()
+    head[1] = (n / 256 % 256).to_u8()
+    head[2] = (n / 65536 % 256).to_u8()
+    head[3] = (n / 16777216).to_u8()
+}
+
+priv fn digits(n: u32) -> u64 {
+    let d: u64 = 1
+    let v = n
+    while v >= 10 {
+        v = v / 10
+        d += 1
+    }
+    d
+}
+
+priv fn put_link(mut s: Sink, from: Id, kind: str, to: Id, text: str, how: str, line: u32) fails { BadEmit } {
+    if !grafel.rules.is_link_kind(kind) { fail BadEmit { why: "unknown link kind '$kind'" } }
+    let at = open_frame(mut s.links)
+    s.links.push_bytes(from.raw)
+    s.links.push_bytes(to.raw)
+    put_text(mut s.links, kind)
+    put_text(mut s.links, text)
+    // Two properties, in key order: the reason and the line.
+    grafel.wire.put_uvarint(mut s.links, 2)
+    put_text(mut s.links, "bound")
+    put_text(mut s.links, how)
+    put_text(mut s.links, "line")
+    grafel.wire.put_uvarint(mut s.links, digits(line))
+    s.links.push_u64(line.to_u64())
+    close_frame(mut s.links, at)
+    s.n_links += 1
+}
+
+/// An annotation found on a class, method or field, with its arguments as encoded expressions.
+pub struct Note { name: str, args: Vec<(str, Vec<u8>)>, s: u32, e: u32, line: u32 }
+/// Where a note sits. `class_notes` are those of the class around it.
+pub struct Place { on: str, self_id: Id, file: str }
+
+/// Applies the rule tables to one note. `eval(expr, enum_value)` gives the constant strings of an
+/// expression, or .None when it is not a constant; then the rule emits nothing.
+pub fn apply(rules: [grafel.rules.Rule], note: Note, mine: [Note], class_notes: [Note], at: Place, mut s: Sink, eval: ([u8], bool) -> Option<Vec<str>>) fails { BadEmit } {
+    for r in 0..rules.len() {
+        if rules[r].on != at.on { continue }
+        let found: Option<u64> = .None
+        for t in 0..rules[r].triggers.len() {
+            if rules[r].triggers[t].annotation == note.name { found = .Some(t) }
+        }
+        let .Some(trigger) = found else { continue }
+
+        let ok = rules[r].class_any.len() == 0
+        for c in 0..rules[r].class_any.len() { ok = ok || first_note(class_notes, rules[r].class_any[c]) is .Some(_) }
+        for c in 0..rules[r].class_none.len() { ok = ok && first_note(class_notes, rules[r].class_none[c]) is .None }
+        if !ok { continue }
+
+        // Every combination of the vars' values, as (var name, value) lists.
+        let sets: Vec<Vec<(str, str)>> = [[]]
+        let refused = false
+        for v in 0..rules[r].vars.len() {
+            let name = rules[r].vars[v].name.clone()
+            let vals: Vec<str> = []
+            match fixed_value(rules[r].triggers[trigger], name) {
+                .Some(x) => vals.push(x),
+                .None => {
+                    vals.push("")
+                    for p in 0..rules[r].vars[v].parts.len() {
+                        let ann = rules[r].vars[v].parts[p].annotation.clone()
+                        let got: Vec<str> = [""]
+                        for k in 0..rules[r].vars[v].parts[p].args.len() {
+                            let key = rules[r].vars[v].parts[p].args[k].clone()
+                            let expr: Option<Vec<u8>> =
+                                if ann == "" { arg_of(note, key) }
+                                else if rules[r].vars[v].parts[p].on_class { arg_in(class_notes, ann, key) }
+                                else { arg_in(mine, ann, key) }
+                            let .Some(e) = expr else { continue }
+                            match eval(e, rules[r].vars[v].enum_value) {
+                                .None => {
+                                    refused = true
+                                    break
+                                }
+                                .Some(c) => if c.len() > 0 { got = c.clone() },
+                            }
+                        }
+                        if refused { break }
+                        vals = joined(vals, got, rules[r].vars[v].path)
+                    }
+                    if refused { break }
+                    for i in 0..vals.len() {
+                        if vals[i] == "" {
+                            vals[i] = if rules[r].vars[v].path { "/" } else { rules[r].vars[v].fallback.clone() }
+                        }
+                    }
+                }
+            }
+            let next: Vec<Vec<(str, str)>> = []
+            for m in 0..sets.len() {
+                for x in 0..vals.len() {
+                    let n = sets[m].clone()
+                    n.push((name.clone(), vals[x].clone()))
+                    next.push(n)
+                }
+            }
+            sets = next
+        }
+        if refused {
+            count(mut s, "rule values refused (not a constant)")
+            continue
+        }
+
+        for m in 0..sets.len() {
+            let blank = false
+            for i in 0..sets[m].len() { blank = blank || sets[m][i].1 == "" }
+            if blank { continue }
+            for k in 0..rules[r].emit.len() {
+                let name = rules[r].emit[k].name.clone()
+                for i in 0..sets[m].len() {
+                    let var_name = sets[m][i].0.clone()
+                    name = name.replace("{$var_name}", sets[m][i].1)
+                }
+                let id = s.entity(rule_entity(rules[r], k, name, at, note.line))?
+                let rule_id = "${rules[r].id}"
+                let kind = "${rules[r].emit[k].kind}"
+                count(mut s, "emitted by rule $rule_id ($kind)")
+                if rules[r].emit[k].handler_first {
+                    s.link(at.self_id, rules[r].emit[k].link, id, "rule $rule_id", note.line)?
+                } else {
+                    s.link(id, rules[r].emit[k].link, at.self_id, "rule $rule_id", note.line)?
+                }
+            }
+        }
+    }
+}
+
+/// What emit entry `k` of a rule makes. A shared entity belongs to no file.
+priv fn rule_entity(r: grafel.rules.Rule, k: u64, name: str, at: Place, line: u32) -> Entity {
+    Entity {
+        kind: r.emit[k].kind.clone(), name: name.clone(), file: if r.emit[k].shared { "" } else { at.file.clone() },
+        qname: "", sub: "rule", line, end: 0, props: [("rule", r.id.clone())],
+    }
+}
+
+/// The first note of that name, as Go's `get`.
+priv fn first_note(notes: [Note], name: str) -> Option<u64> {
+    for i in 0..notes.len() {
+        if notes[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+/// The argument under `key`. Go reads the arguments into a map, so the last one wins.
+priv fn arg_of(note: Note, key: str) -> Option<Vec<u8>> {
+    let out: Option<Vec<u8>> = .None
+    for i in 0..note.args.len() {
+        if note.args[i].0 == key { out = .Some(note.args[i].1.clone()) }
+    }
+    out
+}
+
+priv fn arg_in(notes: [Note], annotation: str, key: str) -> Option<Vec<u8>> {
+    let .Some(i) = first_note(notes, annotation) else { return .None }
+    arg_of(notes[i], key)
+}
+
+priv fn fixed_value(t: grafel.rules.Trigger, name: str) -> Option<str> {
+    for i in 0..t.fixed.len() {
+        if t.fixed[i].0 == name { return .Some(t.fixed[i].1.clone()) }
+    }
+    .None
+}
+
+/// Each of `vals` followed by each of `got`. In a path, each piece gets one leading `/` and no trailing one.
+priv fn joined(vals: [str], got: [str], path: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in 0..vals.len() {
+        for y in 0..got.len() {
+            let piece = if path { segment(got[y]) } else { got[y].clone() }
+            out.push("${vals[x]}$piece")
+        }
+    }
+    out
+}
+
+priv fn segment(y: str) -> str {
+    let from: u64 = 0
+    let to = y.len()
+    while from < to && y.byte(from) == 47 { from += 1 }
+    while to > from && y.byte(to - 1) == 47 { to -= 1 }
+    if from == to { return "" }
+    let mid = y[from..to].clone()
+    "/$mid"
+}

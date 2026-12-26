@@ -1,0 +1,13 @@
+issue #1979 (closed): Celery dispatch edges: .delay() / .apply_async() callers not connected to task entities via graph walk
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT CALLS/dispatch View.update -> refresh_building (.delay and .apply_async)
+
+verdict: missing - .delay/.apply_async are unresolved calls. Rule
+
+came:
+View.update in views.py -CALLS-> ext:?delay [UNRESOLVED] :5
+View.later in views.py -CALLS-> ext:?apply_async [UNRESOLVED] :8

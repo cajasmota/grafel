@@ -1,0 +1,123 @@
+/// Every distinct text once, for the Java linking of the lean graph.
+namespace grafel.resolve.jlean
+
+/// The bytes of all texts in one buffer, where each starts, and a table that finds a text's number.
+struct Texts { bytes: std.bytes.Bytes, from: Vec<u32>, slots: Vec<u32> }
+
+/// Text 0 is the empty text.
+fn texts_new() -> Texts {
+    let t = Texts { bytes: std.bytes.Bytes.new(), from: [0], slots: [] }
+    for _ in 0..1024 { t.slots.push(0) }
+    let _ = put_str(mut t, "")
+    t
+}
+
+@overflow(wrap)
+priv fn hash_bytes(s: [u8]) -> u64 {
+    let h: u64 = 14695981039346656037
+    for b in s { h = (h ^ b.to_u64()) * 1099511628211 }
+    h
+}
+
+@overflow(wrap)
+priv fn hash_str(s: str) -> u64 {
+    let h: u64 = 14695981039346656037
+    for i in 0..s.len() { h = (h ^ s.byte(i).to_u64()) * 1099511628211 }
+    h
+}
+
+fn is_str(t: Texts, id: u32, s: str) -> bool {
+    let from = t.from[id.to_u64()].to_u64()
+    if t.from[id.to_u64() + 1].to_u64() - from != s.len() { return false }
+    let b = t.bytes.view_of()
+    for i in 0..s.len() {
+        if b[from + i] != s.byte(i) { return false }
+    }
+    true
+}
+
+/// The slot of `s`: the one that holds it, or the empty one where it goes.
+priv fn slot_of(t: Texts, s: str) -> u64 {
+    let mask = t.slots.len() - 1
+    let at = hash_str(s) & mask
+    while t.slots[at] != 0 && !is_str(t, t.slots[at] - 1, s) { at = (at + 1) & mask }
+    at
+}
+
+/// The number of `s`, or NONE when no declaration and no earlier call has put it.
+fn find_str(t: Texts, s: str) -> u32 {
+    let at = slot_of(t, s)
+    if t.slots[at] == 0 { grafel.types.NONE } else { t.slots[at] - 1 }
+}
+
+fn put_str(mut t: Texts, s: str) -> u32 {
+    let at = slot_of(t, s)
+    if t.slots[at] != 0 { return t.slots[at] - 1 }
+    let id = (t.from.len() - 1).to_u32()
+    t.bytes.push_str(s)
+    t.from.push(t.bytes.len().to_u32())
+    t.slots[at] = id + 1
+    if t.from.len() * 2 > t.slots.len() { grow(mut t) }
+    id
+}
+
+priv fn grow(mut t: Texts) {
+    let size = t.slots.len() * 2
+    let slots: Vec<u32> = Vec.with_capacity(size)
+    for _ in 0..size { slots.push(0) }
+    let mask = size - 1
+    for id in 0..t.from.len() - 1 {
+        let from = t.from[id].to_u64()
+        let to = t.from[id + 1].to_u64()
+        let at = hash_bytes(t.bytes.view_of()[from..to]) & mask
+        while slots[at] != 0 { at = (at + 1) & mask }
+        slots[at] = id.to_u32() + 1
+    }
+    t.slots = slots
+}
+
+/// `put_str` for bytes that need not be UTF-8: a field's expression is kept byte for byte.
+fn put_raw(mut t: Texts, s: [u8]) -> u32 {
+    let mask = t.slots.len() - 1
+    let at = hash_bytes(s) & mask
+    while t.slots[at] != 0 {
+        let id = (t.slots[at] - 1).to_u64()
+        if std.slice.cmp(t.bytes.view_of()[t.from[id].to_u64()..t.from[id + 1].to_u64()], s) is .Equal { return t.slots[at] - 1 }
+        at = (at + 1) & mask
+    }
+    let id = (t.from.len() - 1).to_u32()
+    t.bytes.push_bytes(s)
+    t.from.push(t.bytes.len().to_u32())
+    t.slots[at] = id + 1
+    if t.from.len() * 2 > t.slots.len() { grow(mut t) }
+    id
+}
+
+/// Text `id`, put together. Up to 23 bytes a `str` holds itself, without memory of its own.
+fn get(t: Texts, id: u32) -> str {
+    let from = t.from[id.to_u64()].to_u64()
+    let to = t.from[id.to_u64() + 1].to_u64()
+    // Every text read this way was put as a `str`, so it is one.
+    try { std.text.from_utf8_slice(t.bytes.view_of()[from..to])? } catch {
+        std.Malformed { .. } => {
+            assert false
+            ""
+        }
+    }
+}
+
+fn get_bytes(t: Texts, id: u32) -> Vec<u8> {
+    let from = t.from[id.to_u64()].to_u64()
+    let to = t.from[id.to_u64() + 1].to_u64()
+    t.bytes.view_of()[from..to].to_vec()
+}
+
+fn length(t: Texts, id: u32) -> u64 { (t.from[id.to_u64() + 1] - t.from[id.to_u64()]).to_u64() }
+
+/// Whether text `id` ends with "...", as a variable-length parameter does.
+fn ends_with_dots(t: Texts, id: u32) -> bool {
+    if length(t, id) < 3 { return false }
+    let to = t.from[id.to_u64() + 1].to_u64()
+    let b = t.bytes.view_of()
+    b[to - 1] == '.' && b[to - 2] == '.' && b[to - 3] == '.'
+}

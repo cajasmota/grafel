@@ -1,0 +1,15 @@
+issue #4671 (closed): COVERAGE ROOT CAUSE (live-proven): TS call resolver doesn't type local-variable receivers (new XController()/module.get(X)) → unit-spec controller.method() emit
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT CALLS spec (the test function or its file) -> UserController.create; also UserController.create -> UserService.save
+
+verdict: part - `new X().m()` typed in a named function; the same call inside it()/describe() is not in the graph
+
+came:
+UserController.create in src/user.controller.ts -CALLS-> UserService.save in src/user.service.ts :4
+helper in src/user.spec.ts -CREATES-> UserController in src/user.controller.ts :10
+helper in src/user.spec.ts -CREATES-> UserService in src/user.service.ts :10
+helper in src/user.spec.ts -CALLS-> UserController.create in src/user.controller.ts :11

@@ -1,0 +1,15 @@
+issue #5812 (open): fix(extract/lambda): resolve wrapper-handler indirection to the real handler code
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT the Lambda function node of the template / CDK runs functions/order-handler.handler (the env var), not the vendor wrapper
+
+verdict: missing - RUNS the vendor wrapper (marked unresolved); the env var with the real handler is not read. Rule
+
+came:
+OrderStack in cdk/stack.ts -EXTENDS-> ext:ext:Stack [ext] :4
+OrderStack.constructor in cdk/stack.ts -CALLS-> ext:?fromAsset [UNRESOLVED] :9
+n10 OrderFn -RUNS-> ext:?../node_modules/some-wrapper/handler#handler [14] :9
+NODE n10 OrderFn in cdk/stack.ts

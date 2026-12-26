@@ -1,0 +1,83 @@
+/// Building the lean graph of several languages from the parts' lean.facts (docs/formats.md, "Lean graph of
+/// several languages"), as bench/go-tuned/lean_all_build.go does. Each part is read twice: first its texts and nodes,
+/// then, with the texts sorted, its links. The links are sorted in pieces of a fixed size: when there are more, each
+/// piece goes to a file and the files are merged.
+namespace grafel.lean
+
+/// One record of a lean.facts file. In the cross part a node is named by a part (0: its own) and a number there.
+@derive(Copy)
+pub struct Rec {
+    tag: u8
+    /// S: the string. N: owner and file. F: owner, name, type, line. P: subject, key, value.
+    text: grafel.wire.Span
+    a: u32
+    b: u32
+    c: u32
+    d: u32
+    node: PNode
+    owner_part: u8
+    file_part: u8
+    from_part: u8
+    to_part: u8
+    to: u64
+    kind: u8
+    bound: u8
+}
+
+pub fn empty_rec() -> Rec {
+    Rec { tag: 0, text: grafel.wire.Span { from: 0, to: 0 }, a: 0, b: 0, c: 0, d: 0,
+        node: PNode { name: 0, owner: 0, file: 0, extra: 0, line: 0, length: 0, kind: 0, form: 0 },
+        owner_part: 0, file_part: 0, from_part: 0, to_part: 0, to: 0, kind: 0, bound: 0 }
+}
+
+priv fn u(b: [u8], mut at: u64) -> u32 fails { grafel.wire.Corrupt } { grafel.wire.get_uvarint(b, mut at)?.to_u32() }
+
+pub fn next_rec(b: [u8], mut at: u64, cross: bool, mut r: Rec) -> bool fails { grafel.wire.Corrupt } {
+    if at >= b.len() { return false }
+    r.tag = b[at]
+    at += 1
+    let tag = r.tag
+    if tag == 'S' {
+        r.text = grafel.wire.get_str(b, mut at)?
+    } else if tag == 'R' {
+        r.a = u(b, mut at)?
+    } else if tag == 'N' {
+        r.node.kind = u(b, mut at)?.to_u8()
+        r.node.form = u(b, mut at)?.to_u8()
+        r.owner_part = if cross { u(b, mut at)?.to_u8() } else { 0 }
+        let owner = u(b, mut at)?
+        r.node.owner = if owner == 0 { NONE_NODE } else { owner - 1 }
+        r.file_part = if cross { u(b, mut at)?.to_u8() } else { 0 }
+        let file = u(b, mut at)?
+        r.node.file = if file == 0 { NONE_NODE } else { file - 1 }
+        r.node.name = u(b, mut at)?
+        let extra = u(b, mut at)?
+        r.node.extra = if extra == 0 { NONE_NODE } else { extra - 1 }
+        r.node.line = u(b, mut at)?
+        r.node.length = u(b, mut at)?
+    } else if tag == 'F' {
+        r.a = u(b, mut at)?
+        r.b = u(b, mut at)?
+        r.c = u(b, mut at)?
+        r.d = u(b, mut at)?
+    } else if tag == 'L' {
+        r.from_part = if cross { u(b, mut at)?.to_u8() } else { 0 }
+        r.a = u(b, mut at)?
+        r.kind = u(b, mut at)?.to_u8()
+        r.bound = u(b, mut at)?.to_u8()
+        r.to_part = if cross { u(b, mut at)?.to_u8() } else { 0 }
+        r.to = grafel.wire.get_uvarint(b, mut at)?
+        r.d = u(b, mut at)?
+    } else if tag == 'P' {
+        r.a = u(b, mut at)?
+        r.b = u(b, mut at)?
+        r.c = u(b, mut at)?
+    } else {
+        fail grafel.wire.Corrupt { at: at - 1 }
+    }
+    true
+}
+
+// ---- links ----
+
+// ---- writing ----

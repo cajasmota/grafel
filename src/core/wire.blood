@@ -1,0 +1,228 @@
+/// Byte formats shared by every module. WORKED EXAMPLE: copy this file's style.
+/// The formats themselves are described in docs/formats.md.
+namespace grafel.wire
+
+/// Input bytes that do not follow the format.
+pub struct Corrupt { at: u64 }
+
+/// A piece of a buffer: bytes `from..to`. Used instead of returning borrowed slices.
+@derive(Copy, Eq)
+pub struct Span { from: u64, to: u64 }
+
+/// One syntax fact. Meanings of `k` and the fields: docs/formats.md.
+pub struct Row {
+    k: u8
+    s: u32
+    e: u32
+    l: u32
+    el: u32
+    a: Vec<u8>
+    b: Vec<u8>
+    c: Vec<u8>
+}
+
+/// Appends an unsigned LEB128 number: 7 bits per byte, low bits first.
+pub fn put_uvarint(mut out: std.bytes.Bytes, v: u64) {
+    let x = v
+    while x >= 128 {
+        out.push_byte((x % 128 + 128).to_u8())
+        x = x / 128
+    }
+    out.push_byte(x.to_u8())
+}
+
+/// Reads a number at `at` and moves `at` past it.
+pub fn get_uvarint(b: [u8], mut at: u64) -> u64 fails { Corrupt } {
+    let v: u64 = 0
+    let shift: u64 = 0
+    while at < b.len() && shift < 64 {
+        let x = b[at].to_u64()
+        at += 1
+        v |= (x % 128) << shift
+        if x < 128 { return v }
+        shift += 7
+    }
+    fail Corrupt { at }
+}
+
+/// Appends a length, then the bytes.
+pub fn put_str(mut out: std.bytes.Bytes, s: [u8]) {
+    put_uvarint(mut out, s.len())
+    out.push_bytes(s)
+}
+
+/// Reads a string at `at`, moves `at` past it, and says where its bytes are in `b`.
+pub fn get_str(b: [u8], mut at: u64) -> Span fails { Corrupt } {
+    let n = get_uvarint(b, mut at)?
+    if n > b.len() - at { fail Corrupt { at } }
+    let s = Span { from: at, to: at + n }
+    at += n
+    s
+}
+
+pub fn put_row(mut out: std.bytes.Bytes, r: Row) {
+    out.push_byte(r.k)
+    for v in [r.s, r.e, r.l, r.el] { put_uvarint(mut out, v.to_u64()) }
+    put_str(mut out, r.a)
+    put_str(mut out, r.b)
+    put_str(mut out, r.c)
+}
+
+/// Copies the bytes of a span into a value the caller owns.
+pub fn own(b: [u8], s: Span) -> Vec<u8> { b[s.from..s.to].to_vec() }
+
+/// A row whose texts are still positions in the buffer it was read from.
+@derive(Copy)
+struct Lent { k: u8, s: u32, e: u32, l: u32, el: u32, a: Span, b: Span, c: Span }
+
+@inline
+fn lent_row(b: [u8], mut at: u64) -> Lent fails { Corrupt } {
+    if at >= b.len() { fail Corrupt { at } }
+    let k = b[at]
+    at += 1
+    let s = get_uvarint(b, mut at)?.to_u32()
+    let e = get_uvarint(b, mut at)?.to_u32()
+    let l = get_uvarint(b, mut at)?.to_u32()
+    let el = get_uvarint(b, mut at)?.to_u32()
+    let a = get_str(b, mut at)?
+    let bb = get_str(b, mut at)?
+    let c = get_str(b, mut at)?
+    Lent { k, s, e, l, el, a, b: bb, c }
+}
+
+pub fn get_row(b: [u8], mut at: u64) -> Row fails { Corrupt } {
+    let x = lent_row(b, mut at)?
+    Row { k: x.k, s: x.s, e: x.e, l: x.l, el: x.el, a: own(b, x.a), b: own(b, x.b), c: own(b, x.c) }
+}
+
+/// Moves `at` past one row.
+pub fn skip_row(b: [u8], mut at: u64) fails { Corrupt } {
+    let _ = lent_row(b, mut at)?
+}
+
+/// Reads every row from `at` to the end of `b` into `rows`. The rows `rows` held before are put aside
+/// in `spare` and their buffers filled again, so two lists kept from file to file stop allocating.
+pub fn get_rows(b: [u8], mut at: u64, mut rows: Vec<Row>, mut spare: Vec<Row>) fails { Corrupt } {
+    while rows.len() > 0 { move_last(mut rows, mut spare) }
+    while at < b.len() {
+        let x = lent_row(b, mut at)?
+        if spare.len() == 0 { spare.push(Row { k: 0, s: 0, e: 0, l: 0, el: 0, a: [], b: [], c: [] }) }
+        move_last(mut spare, mut rows)
+        let i = rows.len() - 1
+        rows[i].k = x.k
+        rows[i].s = x.s
+        rows[i].e = x.e
+        rows[i].l = x.l
+        rows[i].el = x.el
+        refill(mut rows[i].a, b[x.a.from..x.a.to])
+        refill(mut rows[i].b, b[x.b.from..x.b.to])
+        refill(mut rows[i].c, b[x.c.from..x.c.to])
+    }
+}
+
+priv fn move_last(mut from: Vec<Row>, mut to: Vec<Row>) {
+    let x: Option<Row> = try { Option.Some(from.pop()?) } catch { NotFound => Option.None }
+    if x is .Some(r) { to.push(move r) }
+}
+
+/// Makes `v` a copy of `xs` in the buffer it has.
+priv fn refill(mut v: Vec<u8>, xs: [u8]) {
+    if v.len() > xs.len() { v.truncate(xs.len()) }
+    while v.len() < xs.len() { v.push(0) }
+    v.copy_from_slice(0, xs, 0, xs.len())
+}
+
+/// Encodes an expression: a tag byte, then its parts as strings. `op('v', ["x"])` is the name x.
+pub fn op(tag: u8, parts: [Vec<u8>]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(tag)
+    for p in parts { put_str(mut out, p) }
+    out.into_vec()
+}
+
+/// The parts of an encoded expression, as positions inside `e`.
+pub fn parts(e: [u8]) -> Vec<Span> fails { Corrupt } {
+    let at: u64 = 1
+    let out: Vec<Span> = []
+    while at < e.len() { out.push(get_str(e, mut at)?) }
+    out
+}
+
+/// The parts of one expression as positions, held in the value: a list is built only past the fourth.
+pub struct Parts { n: u64, p0: Span, p1: Span, p2: Span, p3: Span, rest: Vec<Span> }
+
+pub fn Parts.len(p: Parts) -> u64 { p.n }
+
+/// Part `i`, which must be below `len`.
+pub fn Parts.at(p: Parts, i: u64) -> Span {
+    assert i < p.n
+    if i == 0 { p.p0 } else if i == 1 { p.p1 } else if i == 2 { p.p2 } else if i == 3 { p.p3 } else { p.rest[i - 4] }
+}
+
+/// `parts` without a list. An expression of one byte, or none, has no parts.
+pub fn split(e: [u8]) -> Parts fails { Corrupt } {
+    let none = Span { from: 0, to: 0 }
+    let p = Parts { n: 0, p0: none, p1: none, p2: none, p3: none, rest: [] }
+    let at: u64 = 1
+    while at < e.len() {
+        let s = get_str(e, mut at)?
+        if p.n == 0 { p.p0 = s } else if p.n == 1 { p.p1 = s } else if p.n == 2 { p.p2 = s } else if p.n == 3 { p.p3 = s } else { p.rest.push(s) }
+        p.n += 1
+    }
+    p
+}
+
+// ---- syntax.index ----
+
+/// Checks `dir/syntax.facts` against the frame hashes of `dir/syntax.index`, when that file exists:
+/// the index is whole, its frames cover the facts exactly, and each frame has its hash. Facts without an
+/// index, such as hand-made ones, are not checked. An index of another format cannot be read and is passed over.
+pub fn check_facts(dir: str) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let index = "$dir/syntax.index"
+    if !std.sys.Fs.exists(index)? { return }
+    let all = std.sys.Fs.read(index)?
+    let head: u64 = 4
+    if all.len() < 36 || !all.view_of().starts_with(b"GPIX") { fail Corrupt { at: 0 } }
+    let end = all.len() - 32
+    let b = all[0..end]
+    if !same_hash(std.crypto.sha256(b), all[end..all.len()]) { fail Corrupt { at: end } }
+    // The layout of `grafel.facts`, format 1.
+    if get_uvarint(b, mut head)? != 1 { return }
+    let _ = get_uvarint(b, mut head)?
+    head += 32
+    if head > b.len() { fail Corrupt { at: head } }
+    let facts_len = get_uvarint(b, mut head)?
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    if std.sys.Fs.size(fd)? != facts_len { fail Corrupt { at: 0 } }
+    check_frames(fd, b, mut head, facts_len)?
+}
+
+/// The entries of the index from `at` on: one per frame, in the order of the frames.
+priv fn check_frames(fd: std.os.Fd, b: [u8], mut at: u64, facts_len: u64) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
+    let frame = std.bytes.Bytes.new()
+    let next: u64 = 0
+    while at < b.len() {
+        let _ = get_str(b, mut at)?
+        // The hash of the source file's content.
+        if b.len() - at < 32 { fail Corrupt { at } }
+        at += 32
+        let start = get_uvarint(b, mut at)?
+        let len = get_uvarint(b, mut at)?
+        // One byte for syntax errors, then the frame's hash.
+        if start != next || len > facts_len - start || b.len() - at < 33 { fail Corrupt { at } }
+        frame.clear()
+        let got = std.sys.Fs.read_at(fd, start, len, mut frame)?
+        if got != len || !same_hash(std.crypto.sha256(frame.view_of()), b[at + 1..at + 33]) { fail Corrupt { at: start } }
+        at += 33
+        next = start + len
+    }
+    if next != facts_len { fail Corrupt { at: next } }
+}
+
+priv fn same_hash(a: [u8; 32], b: [u8]) -> bool {
+    for i in 0..32 {
+        if a[i] != b[i] { return false }
+    }
+    true
+}

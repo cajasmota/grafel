@@ -1,0 +1,14 @@
+issue #711 (closed): [ts] define-then-export pattern: no edge for `const X = createIcon(); export { X }` style re-export
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT CALLS use -> HomeIcon and use -> Other (export { Y as Other }) resolved into icons.ts
+
+verdict: part - `export { x as Y }` resolves; a const made by a factory call stays unresolved (no node)
+
+came:
+use.ts -IMPORTS-> icons.ts [mod] :1
+use in use.ts -CALLS-> ext:?HomeIcon [UNRESOLVED] :2
+use in use.ts -CALLS-> inner in icons.ts :2

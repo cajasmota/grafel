@@ -1,0 +1,116 @@
+/// What the resolver asks the store of declarations (lean_store.blood). A text is put together only when the
+/// question needs it; names are compared as numbers.
+namespace grafel.resolve.jlean
+
+fn t_at(r: R, t: u32) -> TRow { r.types[t.to_u64()] }
+
+fn anonymous(r: R, t: u32) -> bool { t_at(r, t).simple == 0 }
+
+fn t_is(r: R, t: u32, name: str) -> bool { is_str(r.texts, t_at(r, t).simple, name) }
+
+fn t_kind_is(r: R, t: u32, kind: str) -> bool { is_str(r.texts, t_at(r, t).kind, kind) }
+
+fn t_tparams(r: R, t: u32) -> Vec<str> {
+    let x = t_at(r, t)
+    let out: Vec<str> = []
+    for i in 0..x.ntp.to_u64() { out.push(get(r.texts, r.lists[x.tp.to_u64() + i])) }
+    out
+}
+
+/// The written bound of type parameter `k` of `t`, or "".
+fn t_bound(r: R, t: u32, k: u64) -> str {
+    let x = t_at(r, t)
+    get(r.texts, r.lists[x.tp.to_u64() + x.ntp.to_u64() + k])
+}
+
+fn t_has_tparam(r: R, t: u32, s: str) -> bool {
+    let id = find_str(r.texts, s)
+    if id == grafel.types.NONE { return false }
+    let x = t_at(r, t)
+    for i in 0..x.ntp.to_u64() {
+        if r.lists[x.tp.to_u64() + i] == id { return true }
+    }
+    false
+}
+
+/// The written parents, those of `extends` first.
+fn t_parents(r: R, t: u32) -> Vec<str> {
+    let x = t_at(r, t)
+    let out: Vec<str> = []
+    for i in 0..x.next_all.to_u64() { out.push(get(r.texts, r.lists[x.ext.to_u64() + i])) }
+    out
+}
+
+fn t_super(r: R, t: u32, k: u64) -> grafel.types.Typ { r.sup[t_at(r, t).sup.to_u64() + k].clone() }
+
+fn kid(r: R, t: u32, name: str) -> Option<u32> {
+    let id = find_str(r.texts, name)
+    if id == grafel.types.NONE { return .None }
+    r.kids.get_cloned(t.to_u64() * 4294967296 + id.to_u64())
+}
+
+/// The types of one qualified name.
+fn fq_ids(r: R, fq: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let id = find_str(r.texts, fq)
+    if id == grafel.types.NONE { return out }
+    if r.by_fq.get_cloned(id) is .Some(first) {
+        let t = first
+        while t != grafel.types.NONE {
+            out.push(t)
+            t = t_at(r, t).fq_next
+        }
+    }
+    out
+}
+
+fn f_at(r: R, fi: u32) -> FileRow { r.files[fi.to_u64()] }
+
+fn f_path(r: R, fi: u32) -> str { get(r.texts, f_at(r, fi).path) }
+
+fn f_pkg(r: R, fi: u32) -> str { get(r.texts, f_at(r, fi).pkg) }
+
+/// The top-level type of the file with this simple name: the last one wins.
+fn top(r: R, fi: u32, name: str) -> Option<u32> {
+    let id = find_str(r.texts, name)
+    if id == grafel.types.NONE { return .None }
+    let f = f_at(r, fi)
+    let i = f.ty + f.nty
+    while i > f.ty {
+        i -= 1
+        let t = t_at(r, i)
+        if t.parent == grafel.types.NONE && t.simple == id { return .Some(i) }
+    }
+    .None
+}
+
+/// The module paired with `name` in `n` pairs from `from`.
+priv fn paired(r: R, from: u32, n: u32, name: str) -> Option<str> {
+    let id = find_str(r.texts, name)
+    if id == grafel.types.NONE { return .None }
+    for i in 0..n.to_u64() {
+        if r.lists[from.to_u64() + 2 * i] == id { return .Some(get(r.texts, r.lists[from.to_u64() + 2 * i + 1])) }
+    }
+    .None
+}
+
+fn f_import(r: R, fi: u32, name: str) -> Option<str> { paired(r, f_at(r, fi).imp, f_at(r, fi).nimp, name) }
+
+fn f_static(r: R, fi: u32, name: str) -> Option<str> { paired(r, f_at(r, fi).st, f_at(r, fi).nst, name) }
+
+fn f_imports(r: R, fi: u32) -> Vec<str> {
+    let f = f_at(r, fi)
+    let out: Vec<str> = []
+    for i in 0..f.nimp.to_u64() { out.push(get(r.texts, r.lists[f.imp.to_u64() + 2 * i + 1])) }
+    out
+}
+
+priv fn list(r: R, from: u32, n: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..n.to_u64() { out.push(get(r.texts, r.lists[from.to_u64() + i])) }
+    out
+}
+
+fn f_stars(r: R, fi: u32) -> Vec<str> { list(r, f_at(r, fi).star, f_at(r, fi).nstar) }
+
+fn f_wild_static(r: R, fi: u32) -> Vec<str> { list(r, f_at(r, fi).wild, f_at(r, fi).nwild) }

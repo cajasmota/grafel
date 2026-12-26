@@ -1,0 +1,419 @@
+/// Framework tables: strict loading, and nothing else.
+namespace grafel.rules
+
+pub struct BadRule { file: str, why: str }
+
+pub struct Part { on_class: bool, annotation: str, args: Vec<str> }
+pub struct Var { name: str, enum_value: bool, fallback: str, path: bool, parts: Vec<Part> }
+pub struct Emit { kind: str, name: str, link: str, handler_first: bool, shared: bool }
+/// `fixed` holds, per annotation name, values set by the table itself.
+pub struct Trigger { annotation: str, fixed: Vec<(str, str)> }
+pub struct Rule { id: str, on: str, class_any: Vec<str>, class_none: Vec<str>, triggers: Vec<Trigger>, vars: Vec<Var>, emit: Vec<Emit> }
+
+/// One library type: its type parameters, its parents, and what each method gives back.
+pub struct LibType { params: Vec<str>, extends: Vec<str>, methods: Map<str, str> }
+
+/// Every table in `text`. Unknown keys, unknown kinds and rules that can never emit are refused.
+pub fn parse_rules(file: str, text: [u8]) -> Vec<Rule> fails { BadRule } {
+    try { rules_doc(file, text)? } catch {
+        BadRule { file: f, why: w } => fail BadRule { file: f, why: "$f: $w" },
+        std.json.Bad { at, .. } => fail BadRule { file: file.clone(), why: "$file: not valid JSON at byte $at" },
+        std.Malformed { .. } => fail BadRule { file: file.clone(), why: "$file: not valid UTF-8" },
+    }
+}
+
+pub fn parse_library(file: str, text: [u8]) -> Map<str, LibType> fails { BadRule } {
+    try { library_doc(file, text)? } catch {
+        BadRule { file: f, why: w } => fail BadRule { file: f, why: "$f: $w" },
+        std.json.Bad { at, .. } => fail BadRule { file: file.clone(), why: "$file: not valid JSON at byte $at" },
+        std.Malformed { .. } => fail BadRule { file: file.clone(), why: "$file: not valid UTF-8" },
+    }
+}
+
+/// The entity kinds the Go loader accepts (reference/go-java/emit.go line 15).
+pub fn is_entity_kind(k: str) -> bool {
+    k == "SCOPE.Component" || k == "SCOPE.Operation" || k == "SCOPE.Schema" || k == "Route" || k == "http_endpoint_definition" || k == "SCOPE.MessageTopic" || k == "SCOPE.Datastore"
+}
+
+/// The link kinds the Go loader accepts (reference/go-java/emit.go line 16), then those of CDK (docs/formats.md).
+pub fn is_link_kind(k: str) -> bool {
+    k == "CONTAINS" || k == "CALLS" || k == "MAY_CALL" || k == "IMPORTS" || k == "EXTENDS" || k == "IMPLEMENTS" || k == "CREATES" || k == "ROUTES_TO" || k == "SUBSCRIBES_TO" || k == "PUBLISHES_TO" || k == "MAPS_TO" || k == "RUNS" || k == "TRIGGERS" || k == "MAY_READ" || k == "MAY_WRITE" || k == "SENDS_TO" || k == "PASSES_NAME"
+}
+
+// ---- rule files: a top-level array of rule objects ----
+
+fn rules_doc(file: str, text: [u8]) -> Vec<Rule> fails { BadRule, std.json.Bad, std.Malformed } {
+    let top = std.json.Cursor.new(text)
+    let whole = match top.next_doc()? {
+        .Some(d) => d,
+        .None => fail BadRule { file: file.clone(), why: "the top level is missing" },
+    }
+    want_kind(file, "the top level", whole, std.json.Kind.Array, "an array of rules")?
+    refuse_trailing(file, text, "one array of rules")?
+    let out: Vec<Rule> = []
+    let it = whole
+    let n: u64 = 0
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => {
+                out.push(rule_at(file, n, e)?)
+                n += 1
+            }
+        }
+    }
+    out
+}
+
+fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std.json.Bad, std.Malformed } {
+    want_kind(file, "rule #$n", obj, std.json.Kind.Object, "an object")?
+    let who = rule_who(n, obj)?
+    let r = Rule { id: "", on: "", class_any: [], class_none: [], triggers: [], vars: [], emit: [] }
+    let seen: Vec<str> = []
+    let it = obj
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = key_of(f.key_raw)?
+                check_once(file, who, mut seen, k)?
+                if k == "id" { r.id = want_str(file, "$who: 'id'", f.value)? }
+                else if k == "on" { r.on = want_str(file, "$who: 'on'", f.value)? }
+                else if k == "class_any" { r.class_any = want_strs(file, "$who: 'class_any'", f.value)? }
+                else if k == "class_none" { r.class_none = want_strs(file, "$who: 'class_none'", f.value)? }
+                else if k == "annotations" { r.triggers = triggers_of(file, who, f.value)? }
+                else if k == "vars" { r.vars = vars_of(file, who, f.value)? }
+                else if k == "emit" { r.emit = emits_of(file, who, f.value)? }
+                else { fail BadRule { file: file.clone(), why: "$who: unknown key '$k'" } }
+            }
+        }
+    }
+    if r.id == "" { fail BadRule { file: file.clone(), why: "$who: id is missing or empty" } }
+    if r.on != "method" && r.on != "class" && r.on != "field" {
+        fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class or field" }
+    }
+    if r.triggers.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no annotations, so it can never match" } }
+    if r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
+    // A fixed name with no var of its own is accepted, as the Go loader accepts it (rules_tests: "a good rule loads").
+    r
+}
+
+/// The rule's name for messages: its id when it has one, else its position in the file.
+fn rule_who(n: u64, obj: std.json.Cursor) -> str fails { std.json.Bad, std.Malformed } {
+    let it = obj
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                if key_of(f.key_raw)? == "id" && f.value.kind()? == std.json.Kind.Str {
+                    let id = f.value.as_str()?
+                    return "rule '$id'"
+                }
+            }
+        }
+    }
+    "rule #$n"
+}
+
+/// `annotations`: annotation name to the values it fixes for the rule's vars.
+fn triggers_of(file: str, who: str, c: std.json.Cursor) -> Vec<Trigger> fails { BadRule, std.json.Bad, std.Malformed } {
+    want_kind(file, "$who: 'annotations'", c, std.json.Kind.Object, "an object")?
+    let out: Vec<Trigger> = []
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let a = key_of(f.key_raw)?
+                check_once(file, "$who: 'annotations'", mut seen, a)?
+                let here = "$who: annotation '$a'"
+                want_kind(file, here, f.value, std.json.Kind.Object, "an object of strings")?
+                let fixed: Vec<(str, str)> = []
+                let inner = f.value
+                let seen2: Vec<str> = []
+                let it2 = inner
+                loop {
+                    match it2.next_field()? {
+                        .None => break,
+                        .Some(g) => {
+                            let name = key_of(g.key_raw)?
+                            check_once(file, here, mut seen2, name)?
+                            let v = want_str(file, "$here: '$name'", g.value)?
+                            fixed.push((name.clone(), v))
+                        }
+                    }
+                }
+                out.push(Trigger { annotation: a.clone(), fixed: fixed })
+            }
+        }
+    }
+    out
+}
+
+/// `vars`: each var is a name of its own, so the object's keys are the var names.
+fn vars_of(file: str, who: str, c: std.json.Cursor) -> Vec<Var> fails { BadRule, std.json.Bad, std.Malformed } {
+    want_kind(file, "$who: 'vars'", c, std.json.Kind.Object, "an object")?
+    let out: Vec<Var> = []
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let name = key_of(f.key_raw)?
+                check_once(file, "$who: 'vars'", mut seen, name)?
+                out.push(var_of(file, who, name, f.value)?)
+            }
+        }
+    }
+    out
+}
+
+fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { BadRule, std.json.Bad, std.Malformed } {
+    let vw = "$who: var '$name'"
+    want_kind(file, vw, c, std.json.Kind.Object, "an object")?
+    let args: Vec<str> = []
+    let parts: Vec<Part> = []
+    let enum_value = false
+    let fallback = ""
+    let path = false
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = key_of(f.key_raw)?
+                check_once(file, vw, mut seen, k)?
+                if k == "args" { args = want_strs(file, "$vw: 'args'", f.value)? }
+                else if k == "enum" { enum_value = want_bool(file, "$vw: 'enum'", f.value)? }
+                else if k == "default" { fallback = want_str(file, "$vw: 'default'", f.value)? }
+                else if k == "join" {
+                    let j = want_str(file, "$vw: 'join'", f.value)?
+                    if j != "path" { fail BadRule { file: file.clone(), why: "$vw: join is '$j'; the only join is 'path'" } }
+                    path = true
+                } else if k == "parts" { parts = parts_of(file, vw, f.value)? }
+                else { fail BadRule { file: file.clone(), why: "$vw: unknown key '$k'" } }
+            }
+        }
+    }
+    if args.len() > 0 {
+        if parts.len() > 0 { fail BadRule { file: file.clone(), why: "$vw: has both 'args' and 'parts'; 'args' would be ignored" } }
+        // The Go loader reads a var's own `args` as one part with no annotation.
+        parts.push(Part { on_class: false, annotation: "", args: args })
+    }
+    Var { name: name.clone(), enum_value: enum_value, fallback: fallback, path: path, parts: parts }
+}
+
+fn parts_of(file: str, who: str, c: std.json.Cursor) -> Vec<Part> fails { BadRule, std.json.Bad, std.Malformed } {
+    want_kind(file, "$who: 'parts'", c, std.json.Kind.Array, "an array of objects")?
+    let out: Vec<Part> = []
+    let it = c
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => out.push(part_of(file, who, e)?),
+        }
+    }
+    out
+}
+
+fn part_of(file: str, who: str, c: std.json.Cursor) -> Part fails { BadRule, std.json.Bad, std.Malformed } {
+    let pw = "$who: a part"
+    want_kind(file, pw, c, std.json.Kind.Object, "an object")?
+    let on_v = ""
+    let annotation = ""
+    let args: Vec<str> = []
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = key_of(f.key_raw)?
+                check_once(file, pw, mut seen, k)?
+                if k == "on" { on_v = want_str(file, "$pw: 'on'", f.value)? }
+                else if k == "annotation" { annotation = want_str(file, "$pw: 'annotation'", f.value)? }
+                else if k == "args" { args = want_strs(file, "$pw: 'args'", f.value)? }
+                else { fail BadRule { file: file.clone(), why: "$pw: unknown key '$k'" } }
+            }
+        }
+    }
+    if on_v != "" && on_v != "class" && on_v != "method" {
+        fail BadRule { file: file.clone(), why: "$pw: 'on' is '$on_v'; it must be class or method" }
+    }
+    if on_v != "" && annotation == "" {
+        fail BadRule { file: file.clone(), why: "$pw: has 'on' but no 'annotation', so 'on' would do nothing" }
+    }
+    Part { on_class: on_v == "class", annotation: annotation, args: args }
+}
+
+/// `emit`: the entities and links a rule makes. Exactly one of `in` and `out` names the link.
+fn emits_of(file: str, who: str, c: std.json.Cursor) -> Vec<Emit> fails { BadRule, std.json.Bad, std.Malformed } {
+    want_kind(file, "$who: 'emit'", c, std.json.Kind.Array, "an array of objects")?
+    let out: Vec<Emit> = []
+    let it = c
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => out.push(emit_of(file, who, e)?),
+        }
+    }
+    out
+}
+
+fn emit_of(file: str, who: str, c: std.json.Cursor) -> Emit fails { BadRule, std.json.Bad, std.Malformed } {
+    let ew = "$who: an emit entry"
+    want_kind(file, ew, c, std.json.Kind.Object, "an object")?
+    let kind_v = ""
+    let name = ""
+    let ink = ""
+    let outk = ""
+    let shared = false
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = key_of(f.key_raw)?
+                check_once(file, ew, mut seen, k)?
+                if k == "kind" { kind_v = want_str(file, "$ew: 'kind'", f.value)? }
+                else if k == "name" { name = want_str(file, "$ew: 'name'", f.value)? }
+                else if k == "in" { ink = want_str(file, "$ew: 'in'", f.value)? }
+                else if k == "out" { outk = want_str(file, "$ew: 'out'", f.value)? }
+                else if k == "shared" { shared = want_bool(file, "$ew: 'shared'", f.value)? }
+                else { fail BadRule { file: file.clone(), why: "$ew: unknown key '$k'" } }
+            }
+        }
+    }
+    if name == "" { fail BadRule { file: file.clone(), why: "$who: emit name is missing or empty" } }
+    if !is_entity_kind(kind_v) { fail BadRule { file: file.clone(), why: "$who: emit kind '$kind_v' is not an entity kind" } }
+    if ink != "" && outk != "" { fail BadRule { file: file.clone(), why: "$who: emit has both 'in' and 'out'; give one" } }
+    if ink == "" && outk == "" { fail BadRule { file: file.clone(), why: "$who: emit has neither 'in' nor 'out'" } }
+    let link = if ink != "" { ink } else { outk }
+    if !is_link_kind(link) { fail BadRule { file: file.clone(), why: "$who: link kind '$link' is not a link kind" } }
+    Emit { kind: kind_v, name: name, link: link, handler_first: ink != "", shared: shared }
+}
+
+// ---- library files: a top-level object of library types ----
+
+fn library_doc(file: str, text: [u8]) -> Map<str, LibType> fails { BadRule, std.json.Bad, std.Malformed } {
+    let top = std.json.Cursor.new(text)
+    let whole = match top.next_doc()? {
+        .Some(d) => d,
+        .None => fail BadRule { file: file.clone(), why: "the top level is missing" },
+    }
+    want_kind(file, "the top level", whole, std.json.Kind.Object, "an object")?
+    refuse_trailing(file, text, "one object")?
+    let out: Map<str, LibType> = []
+    let seen: Vec<str> = []
+    let it = whole
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let name = key_of(f.key_raw)?
+                check_once(file, "the library", mut seen, name)?
+                let t = lib_type_of(file, name, f.value)?
+                out.insert(name.clone(), t)
+            }
+        }
+    }
+    out
+}
+
+fn lib_type_of(file: str, name: str, c: std.json.Cursor) -> LibType fails { BadRule, std.json.Bad, std.Malformed } {
+    let lw = "library type '$name'"
+    want_kind(file, lw, c, std.json.Kind.Object, "an object")?
+    let params: Vec<str> = []
+    let extends: Vec<str> = []
+    let methods: Map<str, str> = []
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = key_of(f.key_raw)?
+                check_once(file, lw, mut seen, k)?
+                if k == "params" { params = want_strs(file, "$lw: 'params'", f.value)? }
+                else if k == "extends" { extends = want_strs(file, "$lw: 'extends'", f.value)? }
+                else if k == "methods" { methods = methods_of(file, "$lw: 'methods'", f.value)? }
+                else { fail BadRule { file: file.clone(), why: "$lw: unknown key '$k'" } }
+            }
+        }
+    }
+    LibType { params: params, extends: extends, methods: methods }
+}
+
+fn methods_of(file: str, what: str, c: std.json.Cursor) -> Map<str, str> fails { BadRule, std.json.Bad, std.Malformed } {
+    want_kind(file, what, c, std.json.Kind.Object, "an object of strings")?
+    let out: Map<str, str> = []
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let m = key_of(f.key_raw)?
+                check_once(file, what, mut seen, m)?
+                let v = want_str(file, "$what: method '$m'", f.value)?
+                out.insert(m.clone(), v)
+            }
+        }
+    }
+    out
+}
+
+// ---- shared helpers ----
+
+/// Raw key bytes as text. The scanner has already checked them as UTF-8; escapes stay as written.
+fn key_of(raw: [u8]) -> str fails { std.Malformed } {
+    std.text.from_utf8_slice(raw)?
+}
+
+/// Refuses text after the one top-level value in `text`.
+fn refuse_trailing(file: str, text: [u8], what: str) fails { BadRule, std.json.Bad } {
+    let c = std.json.Cursor.new(text)
+    let _whole = c.next_doc()?
+    let more = c.next_doc()?
+    if more.is_some() { fail BadRule { file: file.clone(), why: "text follows the top-level value, but the file must hold just $what" } }
+}
+
+/// Refuses a key that already appeared in the same object.
+fn check_once(file: str, place: str, mut seen: Vec<str>, k: str) fails { BadRule } {
+    if seen.contains(k) { fail BadRule { file: file.clone(), why: "$place: key '$k' appears twice" } }
+    seen.push(k.clone())
+}
+
+fn want_kind(file: str, what: str, c: std.json.Cursor, want: std.json.Kind, expected: str) fails { BadRule, std.json.Bad } {
+    if c.kind()? != want { fail BadRule { file: file.clone(), why: "$what must be $expected" } }
+}
+
+fn want_str(file: str, what: str, c: std.json.Cursor) -> str fails { BadRule, std.json.Bad } {
+    want_kind(file, what, c, std.json.Kind.Str, "a string")?
+    c.as_str()?
+}
+
+fn want_bool(file: str, what: str, c: std.json.Cursor) -> bool fails { BadRule, std.json.Bad } {
+    want_kind(file, what, c, std.json.Kind.Bool, "true or false")?
+    c.as_bool()?
+}
+
+fn want_strs(file: str, what: str, c: std.json.Cursor) -> Vec<str> fails { BadRule, std.json.Bad } {
+    want_kind(file, what, c, std.json.Kind.Array, "an array of strings")?
+    let out: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => {
+                if e.kind()? != std.json.Kind.Str { fail BadRule { file: file.clone(), why: "$what must be an array of strings" } }
+                out.push(e.as_str()?)
+            }
+        }
+    }
+    out
+}

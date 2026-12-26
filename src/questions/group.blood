@@ -1,0 +1,873 @@
+/// Groups of repositories: `group.db` in a folder holds one row for each member (its index folder and
+/// the sha256 of its ports.tsv), its ports, and the links from each need to the offers that fit it. The rules are
+/// those of tasks/T40f.md, including the points settled while building. Every write is one transaction in a rollback
+/// journal, under the folder's `group.lock`.
+namespace grafel.group
+
+const SIDE_NEED: i64 = 0
+const SIDE_OFFER: i64 = 1
+const WALK_LIMIT: u64 = 2000
+const MISSING_SHOWN: u64 = 200
+
+/// One line of a member's ports.tsv, read.
+struct PortIn { side: i64, verb: str, path: str, tail: i64, file: str, line: i64, name: str }
+
+/// A member's folder as read: its ports, and the sha256 of its ports.tsv (32 zero bytes when it has none).
+struct Read { ports: Vec<PortIn>, sha: Vec<u8> }
+
+/// A member as the group holds it.
+struct MemRow { name: str, dir: str, sha: Vec<u8> }
+
+/// A member that changed, with what it has now.
+struct Plan { name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn> }
+
+/// A line of an answer, with the key it is sorted by (bytes).
+struct Item { key: Vec<u8>, text: str }
+
+/// A function in a graph.db: its shown name, the path of its file, its line.
+struct NodeAt { name: str, file: str, line: i64 }
+
+/// A port of another member: its member and its folder, its function, its file and line; `key` sorts it.
+struct Other { key: Vec<u8>, member: str, dir: str, name: str, file: str, line: i64 }
+
+/// A port of this member, read from group.db.
+struct PortAt { id: i64, verb: str, path: str, file: str, line: i64, name: str }
+
+/// The number in a decimal text (the files this reads are written by us).
+priv fn num(s: str) -> i64 {
+    let v: i64 = 0
+    for i in 0..s.len() { v = v * 10 + (s.byte(i).to_i64() - 48) }
+    v
+}
+
+/// The number as text of at least ten digits, so that texts of numbers sort as the numbers.
+priv fn pad(n: i64) -> str {
+    let s = "$n"
+    while s.len() < 10 { s = "0$s" }
+    s
+}
+
+/// The rev of a path: its segments turned round, each with a slash after it: "/api/v1/orders/{}" is "{}/orders/v1/api/".
+priv fn rev_of(path: str) -> str {
+    let segs = path.split("/")
+    let r = ""
+    let i = segs.len()
+    while i > 0 {
+        i = i - 1
+        if segs[i] != "" {
+            r.push(segs[i])
+            r.push("/")
+        }
+    }
+    r
+}
+
+/// The path of rule 3: the last segment as `{}`, when that applies: the last segment is a name, and
+/// another segment of the need is not `{}`. Empty when rule 3 does not apply.
+priv fn retry_path(path: str) -> str {
+    let segs = path.split("/")
+    if segs.len() < 2 { return "" }
+    let last = segs[segs.len() - 1]
+    if last == "" || last == "{}" { return "" }
+    let other = false
+    for i in 0..segs.len() - 1 {
+        if segs[i] != "" && segs[i] != "{}" { other = true }
+    }
+    if !other { return "" }
+    let r = ""
+    for i in 0..segs.len() - 1 {
+        r.push(segs[i])
+        r.push("/")
+    }
+    r.push("{}")
+    r
+}
+
+/// The `again` of a need: the rev of its rule-3 path, or empty.
+priv fn again_of(path: str) -> str {
+    let rp = retry_path(path)
+    if rp == "" { return "" }
+    rev_of(rp)
+}
+
+/// The starts of a rev cut at a slash: "{}/", "{}/buildings/", ... up to the whole rev.
+priv fn prefixes(rev: str) -> Vec<str> {
+    let parts = rev.split("/")
+    let out: Vec<str> = []
+    let p = ""
+    for i in 0..parts.len() {
+        if parts[i] == "" { continue }
+        p.push(parts[i])
+        p.push("/")
+        out.push(p.clone())
+    }
+    out
+}
+
+/// The sha256 of bytes, as a vector.
+priv fn sha_of(data: [u8]) -> Vec<u8> {
+    let h = std.crypto.sha256(data)
+    let out: Vec<u8> = []
+    for x in h { out.push(x) }
+    out
+}
+
+/// The ports of a ports.tsv, in its order. None when a line is not a port.
+priv fn parse_ports(text: str) -> Option<Vec<PortIn>> {
+    let out: Vec<PortIn> = []
+    for line in text.lines() {
+        if line.is_empty() { continue }
+        let f = line.split("\t")
+        if f.len() != 7 { return .None }
+        let key = f[2].split(" ")
+        if key.len() != 2 { return .None }
+        let side: i64 = if f[0] == "offer" { SIDE_OFFER } else { SIDE_NEED }
+        let tail: i64 = if f[6] == "tail" { 1 } else { 0 }
+        out.push(PortIn { side: side, verb: key[0].clone(), path: key[1].clone(), tail: tail, file: f[3].clone(), line: num(f[4]), name: f[5].clone() })
+    }
+    .Some(out)
+}
+
+/// A member's folder as read. None when the folder cannot be read (it is not there, or its ports.tsv is not).
+/// A folder without ports.tsv has no ports.
+priv fn read_member(dir: str) -> Option<Read> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(dir)? { return .None }
+    if !std.sys.Fs.exists("$dir/ports.tsv")? {
+        let none: Vec<PortIn> = []
+        return .Some(Read { ports: none, sha: std.Vec.filled<u8>(32, 0) })
+    }
+    let got = try std.sys.Fs.read("$dir/ports.tsv")
+    if got.is_err() { return .None }
+    let data = match got.ok() { .Some(d) => d, .None => return .None }
+    let sha = sha_of(data.view_of())
+    let tr = try std.text.from_utf8(data)
+    let text = match tr.ok() { .Some(t) => t, .None => return .None }
+    let ports = match parse_ports(text) { .Some(p) => p, .None => return .None }
+    .Some(Read { ports: ports, sha: sha })
+}
+
+/// The lock of the group folder: one writer at a time, as a graph folder has (`group.lock`).
+priv fn lock_group(group: str) -> std.os.Fd needs { std.sys.Fs } fails { grafel.Unanswered, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(group)?
+    let fd = std.sys.Fs.open("$group/group.lock", .ReadWriteCreate)?
+    let got = try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
+    if !got {
+        std.sys.Fs.close_quiet(move fd)
+        fail grafel.Unanswered { text: "grafel: the group in $group is being written by another run" }
+    }
+    fd
+}
+
+/// Ends a connection on a path that fails: its error is not reported (the failure already is).
+priv fn release_db(move db: grafel.db.Db) needs { grafel.db.DbFlat } {
+    let _: Option<grafel.db.DbError> = try { db.close_keep()?; Option.None } catch {
+        grafel.db.DbError { code, text } => .Some(grafel.db.DbError { code, text }),
+    }
+}
+
+/// group.db for reading. It must exist.
+priv fn open_read_group(group: str) -> grafel.db.Db needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    if !std.sys.Fs.exists("$group/group.db")? { fail grafel.Unanswered { text: "grafel: there is no group in $group" } }
+    grafel.db.Db.open_read("$group/group.db")?
+}
+
+/// group.db for writing, with its tables. A rollback journal (not WAL), so that a run killed in the middle of a write
+/// leaves the last state whole. The caller holds `lock_group`.
+priv fn open_write_group(group: str) -> grafel.db.Db needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(group)?
+    let db = grafel.db.Db.open_edit("$group/group.db")?
+    errdefer release_db(move db)
+    db.exec("PRAGMA journal_mode=DELETE")?
+    db.exec("create table if not exists member(id integer primary key, name text not null unique, dir text not null, ports blob not null) strict;
+create table if not exists port(id integer primary key, member int not null, side int not null, verb text not null, path text not null, rev text not null, tail int not null, file text not null, line int not null, name text not null, again text not null) strict;
+create table if not exists link(need int not null, offer int not null, primary key(need, offer)) without rowid, strict;
+create index if not exists port_rev on port(side, rev);
+create index if not exists port_again on port(side, again);
+create index if not exists port_member on port(member);
+create index if not exists link_offer on link(offer);")?
+    db
+}
+
+/// The offers of other members that a need fits by `rev` (an exact rev when it is not a tail, else the rev's start),
+/// inserted as links. Returns how many.
+priv fn link_by(ex: grafel.db.Stmt, rg: grafel.db.Stmt, ins: grafel.db.Stmt, nid: i64, mid: i64, verb: str, rev: str, tail: bool) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let ids: Vec<i64> = []
+    if tail {
+        ids = offers_in(rg, mid, verb, rev)?
+    } else {
+        ids = offers_in(ex, mid, verb, rev)?
+    }
+    for oid in ids {
+        ins.reset()?
+        ins.bind_i64(1, nid)?
+        ins.bind_i64(2, oid)?
+        let _ = ins.step()?
+    }
+    ids.len()
+}
+
+/// The offers that fit: a verb the same or `ANY` on either side, and the rev as given.
+priv fn offers_in(st: grafel.db.Stmt, mid: i64, verb: str, rev: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    st.reset()?
+    st.bind_i64(1, mid)?
+    st.bind_text(2, rev)?
+    st.bind_text(3, verb)?
+    let out: Vec<i64> = []
+    while st.step()? { out.push(st.column_i64(0)) }
+    out
+}
+
+/// Makes the links of each need in `ids` new from nothing: its links go, then rules 1 to 4 join it with the
+/// offers of the other members: by its rev, and when that finds none, by its `again` (rule 3).
+priv fn relink(db: grafel.db.Db, ids: Vec<i64>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let row = db.prepare("select member, verb, rev, again, tail from port where id = ?1")?
+    defer row.finalize()?
+    let del = db.prepare("delete from link where need = ?1")?
+    defer del.finalize()?
+    let ex = db.prepare("select id from port where side = 1 and member <> ?1 and rev = ?2 and (verb = ?3 or verb = 'ANY' or ?3 = 'ANY') order by id")?
+    defer ex.finalize()?
+    let rg = db.prepare("select id from port where side = 1 and member <> ?1 and rev >= ?2 and rev < rtrim(?2, '/') || '0' and (verb = ?3 or verb = 'ANY' or ?3 = 'ANY') order by id")?
+    defer rg.finalize()?
+    let ins = db.prepare("insert into link(need, offer) values (?1, ?2)")?
+    defer ins.finalize()?
+    for nid in ids {
+        row.reset()?
+        row.bind_i64(1, nid)?
+        if !row.step()? { continue }
+        let mid = row.column_i64(0)
+        let verb = row.column_text(1)?
+        let rev = row.column_text(2)?
+        let again = row.column_text(3)?
+        let tail = row.column_i64(4) == 1
+        del.reset()?
+        del.bind_i64(1, nid)?
+        let _ = del.step()?
+        let found = link_by(ex, rg, ins, nid, mid, verb, rev, tail)?
+        if found == 0 && again != "" {
+            let _ = link_by(ex, rg, ins, nid, mid, verb, again, tail)?
+        }
+    }
+}
+
+/// The needs of other members that an offer with one of these revs can touch: those whose rev or
+/// `again` is one of the starts of the rev. Each need once.
+priv fn touched_needs(db: grafel.db.Db, mid: i64, revs: Vec<str>) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let by_rev = db.prepare("select id from port where side = 0 and member <> ?1 and rev = ?2 order by id")?
+    defer by_rev.finalize()?
+    let by_again = db.prepare("select id from port where side = 0 and member <> ?1 and again = ?2 order by id")?
+    defer by_again.finalize()?
+    let seen: Set<i64> = Set.new()
+    let out: Vec<i64> = []
+    for r in revs {
+        for p in prefixes(r) {
+            let a = ids_text(by_rev, mid, p)?
+            for id in a {
+                if !seen.contains(id) {
+                    let _ = seen.insert(id)
+                    out.push(id)
+                }
+            }
+            let b = ids_text(by_again, mid, p)?
+            for id in b {
+                if !seen.contains(id) {
+                    let _ = seen.insert(id)
+                    out.push(id)
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The ids a statement finds with member and one text (?1 the member, ?2 the text), in its order.
+priv fn ids_text(st: grafel.db.Stmt, mid: i64, text: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    st.reset()?
+    st.bind_i64(1, mid)?
+    st.bind_text(2, text)?
+    let out: Vec<i64> = []
+    while st.step()? { out.push(st.column_i64(0)) }
+    out
+}
+
+/// The id of member `name`, 0 when there is none.
+priv fn member_id(db: grafel.db.Db, name: str) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select id from member where name = ?1")?
+    defer s.finalize()?
+    s.bind_text(1, name)?
+    if s.step()? { s.column_i64(0) } else { 0 }
+}
+
+/// One count of a question about one member (?1 the member).
+priv fn count_of(db: grafel.db.Db, sql: str, mid: i64) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    s.bind_i64(1, mid)?
+    let _ = s.step()?
+    s.column_i64(0)
+}
+
+/// The needs, offers and links a member has (its links: those touching it on either side).
+priv fn counts(db: grafel.db.Db, mid: i64) -> (i64, i64, i64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let n = count_of(db, "select count(*) from port where member = ?1 and side = 0", mid)?
+    let o = count_of(db, "select count(*) from port where member = ?1 and side = 1", mid)?
+    let l = count_of(db, "select count(*) from link where need in (select id from port where member = ?1) or offer in (select id from port where member = ?1)", mid)?
+    (n, o, l)
+}
+
+/// The revs of a member's offers, as they are stored.
+priv fn offer_revs(db: grafel.db.Db, mid: i64) -> Vec<str> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select rev from port where member = ?1 and side = 1")?
+    defer s.finalize()?
+    s.bind_i64(1, mid)?
+    let out: Vec<str> = []
+    while s.step()? { out.push(s.column_text(0)?) }
+    out
+}
+
+/// Takes a member's links and ports out (its row stays).
+priv fn drop_ports(db: grafel.db.Db, mid: i64) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let d = db.prepare("delete from link where need in (select id from port where member = ?1) or offer in (select id from port where member = ?1)")?
+    defer d.finalize()?
+    d.bind_i64(1, mid)?
+    let _ = d.step()?
+    let p = db.prepare("delete from port where member = ?1")?
+    defer p.finalize()?
+    p.bind_i64(1, mid)?
+    let _ = p.step()?
+}
+
+/// Writes a member's ports, with their rev and `again`.
+priv fn insert_ports(db: grafel.db.Db, mid: i64, ports: Vec<PortIn>) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let ins = db.prepare("insert into port(member, side, verb, path, rev, tail, file, line, name, again) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?
+    defer ins.finalize()?
+    for p in ports {
+        ins.reset()?
+        ins.bind_i64(1, mid)?
+        ins.bind_i64(2, p.side)?
+        ins.bind_text(3, p.verb)?
+        ins.bind_text(4, p.path)?
+        ins.bind_text(5, rev_of(p.path))?
+        ins.bind_i64(6, p.tail)?
+        ins.bind_text(7, p.file)?
+        ins.bind_i64(8, p.line)?
+        ins.bind_text(9, p.name)?
+        ins.bind_text(10, if p.side == SIDE_NEED { again_of(p.path) } else { "" })?
+        let _ = ins.step()?
+    }
+}
+
+/// One member's change inside the caller's transaction. Its links and ports go, its row is kept or
+/// made, its ports come; then the needs of the member and the needs of others that its old or new offers can touch
+/// get their links made new. The fault switch `GRAFEL_GROUP_FAULT=needs` leaves the others' needs out, as a test.
+priv fn apply_member(db: grafel.db.Db, name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn>, skip_others: bool) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let old = member_id(db, name)?
+    let revs = offer_revs(db, old)?
+    for p in ports {
+        if p.side == SIDE_OFFER { revs.push(rev_of(p.path)) }
+    }
+    let touched: Vec<i64> = []
+    if !skip_others { touched = touched_needs(db, old, revs)? }
+    drop_ports(db, old)?
+    let up = db.prepare("insert into member(name, dir, ports) values (?1, ?2, ?3) on conflict(name) do update set dir = excluded.dir, ports = excluded.ports")?
+    defer up.finalize()?
+    up.bind_text(1, name)?
+    up.bind_text(2, dir)?
+    up.bind_bytes(3, sha.view_of())?
+    let _ = up.step()?
+    let mid = member_id(db, name)?
+    insert_ports(db, mid, ports)?
+    relink(db, own_needs(db, mid)?)?
+    relink(db, touched)?
+    mid
+}
+
+/// The needs of a member.
+priv fn own_needs(db: grafel.db.Db, mid: i64) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select id from port where member = ?1 and side = 0 order by id")?
+    defer s.finalize()?
+    s.bind_i64(1, mid)?
+    let out: Vec<i64> = []
+    while s.step()? { out.push(s.column_i64(0)) }
+    out
+}
+
+/// The fault switch of the test (`GRAFEL_GROUP_FAULT=needs`): read here only.
+priv fn fault_skips() -> bool needs { std.sys.Env } {
+    (std.sys.Env.var("GRAFEL_GROUP_FAULT") ?? "") == "needs"
+}
+
+/// The stored sha256 of member `name` and whether it equals `sha`: (is a member, same).
+priv fn stored(group: str, name: str, sha: Vec<u8>) -> (bool, bool) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    if !std.sys.Fs.exists("$group/group.db")? { return (false, false) }
+    let g = open_read_group(group)?
+    let res = try stored_in(g, name, sha)
+    g.close_keep()?
+    res?
+}
+
+priv fn stored_in(g: grafel.db.Db, name: str, sha: Vec<u8>) -> (bool, bool) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = g.prepare("select ports from member where name = ?1")?
+    defer s.finalize()?
+    s.bind_text(1, name)?
+    if s.step()? { (true, s.column_bytes(0) == sha) } else { (false, false) }
+}
+
+/// The members of the group, by name, with their folders and stored sha256.
+priv fn members_of(g: grafel.db.Db) -> Vec<MemRow> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = g.prepare("select name, dir, ports from member order by name")?
+    defer s.finalize()?
+    let out: Vec<MemRow> = []
+    while s.step()? { out.push(MemRow { name: s.column_text(0)?, dir: s.column_text(1)?, sha: s.column_bytes(2) }) }
+    out
+}
+
+/// `group-add`: adds a member, or refreshes it when its ports.tsv changed; makes the group when there is none.
+pub fn add(group: str, name: str, dir: str) -> str needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Env } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    let rd = match read_member(dir)? { .Some(r) => r, .None => fail grafel.Unanswered { text: "grafel: $dir cannot be read" } }
+    let Read { ports, sha } = rd
+    let (was, same) = stored(group, name, sha.clone())?
+    if was && same { return "$name: nothing to do\n" }
+    let lk = lock_group(group)?
+    defer std.sys.Fs.close_quiet(move lk)
+    let db = open_write_group(group)?
+    let res = try write_one(db, name, dir, sha, ports, was)
+    db.close_keep()?
+    res?
+}
+
+/// One transaction: the member's change, then its line of the answer.
+priv fn write_one(db: grafel.db.Db, name: str, dir: str, sha: Vec<u8>, ports: Vec<PortIn>, was: bool) -> str needs { grafel.db.DbFlat, std.sys.Env } fails { grafel.db.DbError } {
+    db.begin()?
+    let mid = apply_member(db, name, dir, sha, ports, fault_skips())?
+    let (n, o, l) = counts(db, mid)?
+    db.commit()?
+    let tag = if was { "changed" } else { "added" }
+    "$tag $name: $n needs, $o offers, $l links\n"
+}
+
+/// `group-refresh`: looks at every member; the changed ones are written in one transaction, a member that cannot be
+/// read is named and does not stop the others.
+pub fn refresh(group: str) -> str needs { grafel.db.DbFlat, std.sys.Fs, std.sys.Env } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    let g = open_read_group(group)?
+    let res = try members_of(g)
+    g.close_keep()?
+    let mem = res?
+    let names: Vec<str> = []
+    let status: Vec<i64> = []
+    let plans: Vec<Plan> = []
+    for m in mem {
+        names.push(m.name.clone())
+        match read_member(m.dir.clone())? {
+            .None => status.push(1),
+            .Some(r) => {
+                let Read { ports, sha } = r
+                if sha == m.sha {
+                    status.push(0)
+                } else {
+                    status.push(2)
+                    plans.push(Plan { name: m.name.clone(), dir: m.dir.clone(), sha: sha, ports: ports })
+                }
+            }
+        }
+    }
+    let changed: i64 = 0
+    for i in 0..status.len() {
+        if status[i] == 2 { changed = changed + 1 }
+    }
+    let out = ""
+    if changed == 0 {
+        for i in 0..names.len() {
+            if status[i] == 1 { out.push("${names[i]}: cannot be read, kept as it was\n") }
+        }
+    } else {
+        let lk = lock_group(group)?
+        defer std.sys.Fs.close_quiet(move lk)
+        let db = open_write_group(group)?
+        let res2 = try write_refresh(db, move plans, names, status)
+        db.close_keep()?
+        out = res2?
+    }
+    out.push("${names.len()} members, $changed changed\n")
+    out
+}
+
+/// The changed members, then the lines of the answer, in one transaction.
+priv fn write_refresh(db: grafel.db.Db, move plans: Vec<Plan>, names: [str], status: [i64]) -> str needs { grafel.db.DbFlat, std.sys.Env } fails { grafel.db.DbError } {
+    db.begin()?
+    let fault = fault_skips()
+    for p in plans {
+        let Plan { name, dir, sha, ports } = p
+        let _ = apply_member(db, name, dir, sha, ports, fault)?
+    }
+    let out = ""
+    for i in 0..names.len() {
+        if status[i] == 1 {
+            out.push("${names[i]}: cannot be read, kept as it was\n")
+        } else if status[i] == 2 {
+            let mid = member_id(db, names[i])?
+            let (n, o, l) = counts(db, mid)?
+            out.push("changed ${names[i]}: $n needs, $o offers, $l links\n")
+        }
+    }
+    db.commit()?
+    out
+}
+
+/// `group-remove`: takes a member out; the needs that its offers had get their links made new.
+pub fn remove(group: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    if !std.sys.Fs.exists("$group/group.db")? { return "$name is not in the group: nothing to do\n" }
+    let g = open_read_group(group)?
+    let res = try member_id(g, name)
+    g.close_keep()?
+    let mid = res?
+    if mid == 0 { return "$name is not in the group: nothing to do\n" }
+    let lk = lock_group(group)?
+    defer std.sys.Fs.close_quiet(move lk)
+    let db = open_write_group(group)?
+    let res2 = try remove_one(db, name, mid)
+    db.close_keep()?
+    let line = res2?
+    line
+}
+
+priv fn remove_one(db: grafel.db.Db, name: str, mid: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    db.begin()?
+    let revs = offer_revs(db, mid)?
+    let touched = touched_needs(db, mid, revs)?
+    drop_ports(db, mid)?
+    let d = db.prepare("delete from member where id = ?1")?
+    defer d.finalize()?
+    d.bind_i64(1, mid)?
+    let _ = d.step()?
+    relink(db, touched)?
+    db.commit()?
+    "removed $name\n"
+}
+
+/// `group-show`: each member by name, then the links.
+pub fn show(group: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    let g = open_read_group(group)?
+    defer grafel.db_read.close(move g)?
+    show_in(g)?
+}
+
+priv fn show_in(g: grafel.db.Db) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = g.prepare("select m.name, (select count(*) from port p where p.member = m.id and p.side = 1), (select count(*) from port p where p.member = m.id and p.side = 0), (select count(*) from port p where p.member = m.id and p.side = 0 and exists (select 1 from link l where l.need = p.id)) from member m order by m.name")?
+    defer s.finalize()?
+    let out = ""
+    while s.step()? {
+        let name = s.column_text(0)?
+        let o = s.column_i64(1)
+        let n = s.column_i64(2)
+        let j = s.column_i64(3)
+        out.push("$name  $o offers  $n needs  $j joined\n")
+    }
+    let t = g.prepare("select count(*) from link")?
+    defer t.finalize()?
+    let _ = t.step()?
+    let links = t.column_i64(0)
+    out.push("$links links\n")
+    out
+}
+
+/// `group-missing`: the needs that nobody offers, by their bytes; at most 200 shown.
+pub fn missing(group: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    let g = open_read_group(group)?
+    defer grafel.db_read.close(move g)?
+    missing_in(g, name)?
+}
+
+priv fn missing_in(g: grafel.db.Db, name: str) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = g.prepare("select m.name, p.verb, p.path, p.file, p.line, p.name from port p join member m on m.id = p.member where p.side = 0 and not exists (select 1 from link l where l.need = p.id) and (?1 = '' or m.name = ?1) order by m.name, p.id")?
+    defer s.finalize()?
+    s.bind_text(1, name)?
+    let items: Vec<Item> = []
+    while s.step()? {
+        let mname = s.column_text(0)?
+        let verb = s.column_text(1)?
+        let path = s.column_text(2)?
+        let file = s.column_text(3)?
+        let line = s.column_i64(4)
+        let pname = s.column_text(5)?
+        let text = "$mname  $verb $path  $file:$line  $pname"
+        items.push(Item { key: std.bytes.of_str(text.clone()), text: text })
+    }
+    let sorted = sorted_items(move items)
+    let total = sorted.len()
+    let out = if total > MISSING_SHOWN { "$total needs nobody offers, showing 200\n" } else { "$total needs nobody offers\n" }
+    let shown: u64 = 0
+    for it in sorted {
+        if shown < MISSING_SHOWN {
+            out.push("${it.text}\n")
+            shown = shown + 1
+        }
+    }
+    out
+}
+
+/// The items in the order of their keys (bytes).
+priv fn sorted_items(move items: Vec<Item>) -> Vec<Item> {
+    let v = items
+    v.sort_by { x, y => std.slice.cmp(x.key.view_of(), y.key.view_of()) }
+    v
+}
+
+/// The other members' ports, in the order of their keys (bytes).
+priv fn sorted_others(move items: Vec<Other>) -> Vec<Other> {
+    let v = items
+    v.sort_by { x, y => std.slice.cmp(x.key.view_of(), y.key.view_of()) }
+    v
+}
+
+/// The folder of a member, "" when there is none.
+priv fn member_dir(g: grafel.db.Db, name: str) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = g.prepare("select dir from member where name = ?1")?
+    defer s.finalize()?
+    s.bind_text(1, name)?
+    if s.step()? { s.column_text(0)? } else { "" }
+}
+
+/// The ports of a member that have this function name and are offers, in the order of the ports.
+priv fn offers_named(g: grafel.db.Db, mid: i64, name: str) -> Vec<PortAt> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = g.prepare("select id, verb, path, file, line, name from port where member = ?1 and side = 1 and name = ?2 order by id")?
+    defer s.finalize()?
+    s.bind_i64(1, mid)?
+    s.bind_text(2, name)?
+    let out: Vec<PortAt> = []
+    while s.step()? {
+        out.push(PortAt { id: s.column_i64(0), verb: s.column_text(1)?, path: s.column_text(2)?, file: s.column_text(3)?, line: s.column_i64(4), name: s.column_text(5)? })
+    }
+    out
+}
+
+/// The needs of a member at this file and line (a function has one line in its file).
+priv fn needs_at(g: grafel.db.Db, mid: i64, file: str, line: i64) -> Vec<PortAt> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = g.prepare("select id, verb, path, file, line, name from port where member = ?1 and side = 0 and file = ?2 and line = ?3 order by id")?
+    defer s.finalize()?
+    s.bind_i64(1, mid)?
+    s.bind_text(2, file)?
+    s.bind_i64(3, line)?
+    let out: Vec<PortAt> = []
+    while s.step()? {
+        out.push(PortAt { id: s.column_i64(0), verb: s.column_text(1)?, path: s.column_text(2)?, file: s.column_text(3)?, line: s.column_i64(4), name: s.column_text(5)? })
+    }
+    out
+}
+
+/// The members' ports that are linked to a port: the needs of an offer (`need_side` false) or the offers of a need.
+priv fn linked(g: grafel.db.Db, id: i64, need_side: bool) -> Vec<Other> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = if need_side {
+        g.prepare("select m.name, m.dir, p.name, p.file, p.line from link l join port p on p.id = l.need join member m on m.id = p.member where l.offer = ?1")?
+    } else {
+        g.prepare("select m.name, m.dir, p.name, p.file, p.line from link l join port p on p.id = l.offer join member m on m.id = p.member where l.need = ?1")?
+    }
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out: Vec<Other> = []
+    while s.step()? {
+        let member = s.column_text(0)?
+        let file = s.column_text(3)?
+        let line = s.column_i64(4)
+        let name = s.column_text(2)?
+        let key = std.bytes.of_str("$member\t$file\t${pad(line)}\t$name")
+        out.push(Other { key: key, member: member, dir: s.column_text(1)?, name: name, file: file, line: line })
+    }
+    sorted_others(move out)
+}
+
+/// The ids of the functions named `name` in a graph, as find shows them.
+priv fn graph_starts(dir: str, name: str) -> Vec<i64> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    let d = grafel.db_read.open(dir)?
+    let res = try grafel.db_read.find(d, name)
+    grafel.db_read.close(move d)?
+    let ents = res?
+    let out: Vec<i64> = []
+    for e in ents {
+        if !e.field { out.push(e.id) }
+    }
+    out
+}
+
+/// A function of a graph: its shown name, its file, its line.
+priv fn node_at(d: grafel.db.Db, id: i64) -> NodeAt needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = d.prepare("select n.name, f.path, n.line, o.name, o.kind from node n left join file f on f.node = n.file left join node o on o.id = n.owner where n.id = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if !s.step()? { return NodeAt { name: "", file: "", line: 0 } }
+    let own = s.column_text(0)?
+    let file = if s.column_is_null(1) { "" } else { s.column_text(1)? }
+    let line = s.column_i64(2)
+    let kind_o = if s.column_is_null(4) { 0 } else { s.column_i64(4) }
+    let shown = own.clone()
+    if kind_o == 3 {
+        let oname = s.column_text(3)?
+        shown = "$oname.$own"
+    }
+    NodeAt { name: shown, file: file, line: line }
+}
+
+/// The functions one step away over CALLS and MAY_CALL, each once, in the order of `seq`.
+priv fn callees_ids(d: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = d.prepare("select dst from link where src = ?1 and kind in (1, 10) and dst > 0 order by seq")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let seen: Set<i64> = Set.new()
+    let out: Vec<i64> = []
+    while s.step()? {
+        let v = s.column_i64(0)
+        if !seen.contains(v) {
+            let _ = seen.insert(v)
+            out.push(v)
+        }
+    }
+    out
+}
+
+/// The functions one step back over CALLS and MAY_CALL, each once.
+priv fn callers_ids(d: grafel.db.Db, id: i64) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = d.prepare("select distinct src from link where dst = ?1 and kind in (1, 10) and src > 0")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out: Vec<i64> = []
+    while s.step()? { out.push(s.column_i64(0)) }
+    out
+}
+
+/// The node of the function `name` at `file` and `line` (0 when there is none).
+priv fn find_at(d: grafel.db.Db, name: str, file: str, line: i64) -> i64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let res = try grafel.db_read.find(d, name)
+    let ents = res?
+    for e in ents {
+        if !e.field && e.file == file && e.line.to_i64() == line { return e.id }
+    }
+    0
+}
+
+/// The lines of some functions of a graph, sorted by file, line and name, each with `indent`.
+priv fn lines_of(d: grafel.db.Db, ids: Vec<i64>, indent: str) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let items: Vec<Item> = []
+    for id in ids {
+        let nd = node_at(d, id)?
+        let text = "$indent${nd.name}  ${nd.file}:${nd.line}"
+        let key = std.bytes.of_str("${nd.file}\t${pad(nd.line)}\t${nd.name}")
+        items.push(Item { key: key, text: text })
+    }
+    let sorted = sorted_items(move items)
+    let out = ""
+    for it in sorted { out.push("${it.text}\n") }
+    out
+}
+
+/// The lines of the callers (`callers`) or the callees of one function, read from its member's graph.
+priv fn graph_block(dir: str, name: str, file: str, line: i64, callers: bool, indent: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    let d = grafel.db_read.open(dir)?
+    let res = try block_in(d, name, file, line, callers, indent)
+    grafel.db_read.close(move d)?
+    let out = res?
+    out
+}
+
+priv fn block_in(d: grafel.db.Db, name: str, file: str, line: i64, callers: bool, indent: str) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let id = find_at(d, name, file, line)?
+    if id == 0 { return "" }
+    let ids = if callers { callers_ids(d, id)? } else { callees_ids(d, id)? }
+    lines_of(d, ids, indent)?
+}
+
+/// The functions reached from the starts over CALLS and MAY_CALL, the starts included, in the order of the walk, at
+/// most WALK_LIMIT.
+priv fn reach(dir: str, starts: Vec<i64>) -> Vec<NodeAt> needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    let d = grafel.db_read.open(dir)?
+    let res = try walk(d, starts)
+    grafel.db_read.close(move d)?
+    let out = res?
+    out
+}
+
+priv fn walk(d: grafel.db.Db, starts: Vec<i64>) -> Vec<NodeAt> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let seen: Set<i64> = Set.new()
+    let q: Vec<i64> = []
+    for s0 in starts {
+        if !seen.contains(s0) {
+            let _ = seen.insert(s0)
+            q.push(s0)
+        }
+    }
+    let head: u64 = 0
+    let out: Vec<NodeAt> = []
+    while head < q.len() && out.len() < WALK_LIMIT {
+        let id = q[head]
+        head = head + 1
+        out.push(node_at(d, id)?)
+        for c in callees_ids(d, id)? {
+            if !seen.contains(c) {
+                let _ = seen.insert(c)
+                q.push(c)
+            }
+        }
+    }
+    out
+}
+
+/// `group-callers`: for each offer of the function, the needs that use its address, and the callers of each need in
+/// its own repository. A function without an offer has no address.
+pub fn callers(group: str, member: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    let g = open_read_group(group)?
+    defer grafel.db_read.close(move g)?
+    callers_in_group(g, member, name)?
+}
+
+priv fn callers_in_group(g: grafel.db.Db, member: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    let mdir = member_dir(g, member)?
+    if mdir == "" { fail grafel.Unanswered { text: "no member named $member in the group" } }
+    let mid = member_id(g, member)?
+    let ps = offers_named(g, mid, name)?
+    if ps.len() == 0 {
+        let starts = graph_starts(mdir, name)?
+        if starts.len() == 0 { fail grafel.Unanswered { text: "no function named $name in $member" } }
+        return "$name offers no address\n"
+    }
+    let out = ""
+    for p in ps {
+        out.push("${p.verb} ${p.path}  ${p.file}:${p.line}\n")
+        let users = linked(g, p.id, true)?
+        if users.len() == 0 { out.push("  nobody\n") }
+        for u in users {
+            out.push("  ${u.member}  ${u.name}  ${u.file}:${u.line}\n")
+            out.push(graph_block(u.dir, u.name, u.file, u.line, true, "    ")?)
+        }
+    }
+    out
+}
+
+/// `group-from`: what a function reaches over the border: the needs it reaches (itself included), and for each the
+/// offers of the needs, with the functions those call.
+pub fn from(group: str, member: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    let g = open_read_group(group)?
+    defer grafel.db_read.close(move g)?
+    from_in(g, member, name)?
+}
+
+priv fn from_in(g: grafel.db.Db, member: str, name: str) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.Unanswered } {
+    let mdir = member_dir(g, member)?
+    if mdir == "" { fail grafel.Unanswered { text: "no member named $member in the group" } }
+    let starts = graph_starts(mdir, name)?
+    if starts.len() == 0 { fail grafel.Unanswered { text: "no function named $name in $member" } }
+    let nodes = reach(mdir, starts)?
+    let mid = member_id(g, member)?
+    let out = ""
+    for nd in nodes {
+        let nds = needs_at(g, mid, nd.file, nd.line)?
+        for np in nds {
+            out.push("${np.name}  ${np.verb} ${np.path}  ${np.file}:${np.line}\n")
+            let offers = linked(g, np.id, false)?
+            if offers.len() == 0 { out.push("  -> nobody\n") }
+            for o in offers {
+                out.push("  -> ${o.member}  ${o.name}  ${o.file}:${o.line}\n")
+                out.push(graph_block(o.dir, o.name, o.file, o.line, false, "     ")?)
+            }
+        }
+    }
+    if out == "" { return "$name reaches no address\n" }
+    out
+}

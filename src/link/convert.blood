@@ -1,0 +1,439 @@
+/// entities.facts and links.facts of a language without lean linking (TypeScript, Python, Blood) turned into its
+/// lean.facts (docs/formats.md, "Lean graph of several languages").
+namespace grafel.lean
+
+/// One entity as read: its texts stay in the mapped file.
+priv struct Ent {
+    kind: grafel.wire.Span
+    name: grafel.wire.Span
+    file: grafel.wire.Span
+    qname: grafel.wire.Span
+    sub: grafel.wire.Span
+    line: u32
+    end: u32
+    /// The rule of a rule node and the `needs` of a Blood function; empty spans when there is none.
+    rule: grafel.wire.Span
+    needs: grafel.wire.Span
+    /// The entity that contains it, or NONE.
+    holder: u32 = 4294967295
+    /// Its node, or NONE: a field, or not written yet.
+    node: u32 = 4294967295
+    /// Its own name starts this many bytes into the name; the owner is its file's node when 0 and not a type.
+    own: u32 = 0
+}
+
+priv struct Source { ents: std.bytes.Bytes, list: Vec<Ent>, ids: Map<u64, u32> }
+
+/// The first eight bytes of an identity, which tell the entities of one build apart.
+pub fn id_key(id: [u8]) -> u64 {
+    let v: u64 = 0
+    for i in 0..8 { v = v * 256 + id[i].to_u64() }
+    v
+}
+
+priv fn bytes_at(b: [u8], s: grafel.wire.Span) -> [u8] { b[s.from..s.to] }
+priv fn is_text(b: [u8], s: grafel.wire.Span, t: str) -> bool {
+    if s.to - s.from != t.len() { return false }
+    for i in 0..t.len() { if b[s.from + i] != t.byte(i) { return false } }
+    true
+}
+priv fn utf8(b: [u8], s: grafel.wire.Span) -> str {
+    try { std.text.from_utf8_slice(b[s.from..s.to])? } catch {
+        std.Malformed { .. } => {
+            let o = std.bytes.Bytes.new()
+            o.push_bytes(b[s.from..s.to])
+            o.into_str_lossy()
+        }
+    }
+}
+
+/// The length of the frame that starts at `at`.
+pub fn frame_end(b: [u8], at: u64) -> u64 fails { grafel.wire.Corrupt } {
+    if at + 4 > b.len() { fail grafel.wire.Corrupt { at } }
+    let n = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+    if at + 4 + n > b.len() { fail grafel.wire.Corrupt { at } }
+    at + 4 + n
+}
+
+priv fn read_ents(path: str) -> Source needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let file = std.sys.Fs.read(path)?
+    let s = Source { ents: std.bytes.Bytes.new(), list: [], ids: [] }
+    s.ents.push_bytes(file.view_of())
+    let b = s.ents.view_of()
+    let at: u64 = 0
+    let hb = std.bytes.Bytes.new()
+    while at < b.len() {
+        let end = frame_end(b, at)?
+        let k = at + 4
+        let kind = grafel.wire.get_str(b, mut k)?
+        let name = grafel.wire.get_str(b, mut k)?
+        let efile = grafel.wire.get_str(b, mut k)?
+        let qname = grafel.wire.get_str(b, mut k)?
+        let sub = grafel.wire.get_str(b, mut k)?
+        for _ in 0..3 { let _ = grafel.wire.get_str(b, mut k)? }
+        let line = grafel.wire.get_uvarint(b, mut k)?.to_u32()
+        let stop = grafel.wire.get_uvarint(b, mut k)?.to_u32()
+        let n = grafel.wire.get_uvarint(b, mut k)?
+        let none = grafel.wire.Span { from: 0, to: 0 }
+        let e = Ent { kind, name, file: efile, qname, sub, line, end: stop, rule: none, needs: none }
+        for _ in 0..n {
+            let key = grafel.wire.get_str(b, mut k)?
+            let value = grafel.wire.get_str(b, mut k)?
+            if is_text(b, key, "rule") { e.rule = value }
+            else if is_text(b, key, "needs") { e.needs = value }
+            else if !is_text(b, key, "type") {
+                fail grafel.wire.Corrupt { at }
+            }
+        }
+        hb.clear()
+        for part in [kind, name, efile, qname] { grafel.key.push_part(mut hb, bytes_at(b, part)) }
+        let key = id_key(grafel.key.h128_of(hb.view_of()))
+        if !s.ids.contains(key) {
+            s.ids.insert(key, s.list.len().to_u32())
+            s.list.push(e)
+        }
+        at = end
+    }
+    s
+}
+
+/// One link as read.
+priv struct Lnk { from: u32, to: u32, kind: grafel.wire.Span, text: grafel.wire.Span, bound: grafel.wire.Span, line: u32 }
+
+priv fn link_at(b: [u8], at: u64, s: Source) -> Lnk fails { grafel.wire.Corrupt } {
+    let r = at + 4
+    if r + 32 > b.len() { fail grafel.wire.Corrupt { at } }
+    let from = match s.ids.get_cloned(id_key(b[r..r + 16])) { .Some(v) => v, .None => fail grafel.wire.Corrupt { at } }
+    let k = r + 32
+    let kind = grafel.wire.get_str(b, mut k)?
+    let text = grafel.wire.get_str(b, mut k)?
+    let to: u32 = NONE_NODE
+    if text.to == text.from {
+        to = match s.ids.get_cloned(id_key(b[r + 16..r + 32])) { .Some(v) => v, .None => fail grafel.wire.Corrupt { at } }
+    }
+    let l = Lnk { from, to, kind, text, bound: grafel.wire.Span { from: 0, to: 0 }, line: 0 }
+    let n = grafel.wire.get_uvarint(b, mut k)?
+    for _ in 0..n {
+        let key = grafel.wire.get_str(b, mut k)?
+        let value = grafel.wire.get_str(b, mut k)?
+        if is_text(b, key, "bound") { l.bound = value }
+        else if is_text(b, key, "line") {
+            let v: u32 = 0
+            for i in value.from..value.to { v = v * 10 + (b[i] - '0').to_u32() }
+            l.line = v
+        }
+        else { fail grafel.wire.Corrupt { at } }
+    }
+    l
+}
+
+/// The number of a link kind (docs/formats.md, Lean graph).
+pub fn link_kind_number(k: [u8]) -> u8 {
+    let kinds = link_kinds()
+    for i in 1..kinds.len() {
+        if std.slice.cmp(k, std.bytes.of_str(kinds[i])) is .Equal { return i.to_u8() }
+    }
+    0
+}
+
+pub fn link_kinds() -> Vec<str> {
+    ["", "CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS", "CREATES", "ROUTES_TO", "SUBSCRIBES_TO", "PUBLISHES_TO", "MAPS_TO",
+        "MAY_CALL", "RUNS", "SENDS_TO", "RECEIVES_FROM", "READS", "WRITES", "MAY_READ", "MAY_WRITE", "TRIGGERS", "PASSES_NAME",
+        "EXPORTS", "CONTAINS"]
+}
+
+priv fn bound_code(mut f: Facts, b: [u8]) -> u8 fails { grafel.emit.BadEmit } {
+    let t = utf8(b, grafel.wire.Span { from: 0, to: b.len() })
+    if t.starts_with("rule ") { return Facts.rule(mut f, t[5..t.len()])? }
+    match t {
+        "type" => 2, "type, overload uncertain" => 3, "external" => 4, "unresolved" => 5, "package" => 6, "module" => 7,
+        "interface" => 8, "method set" => 9, "a function value" => 10, "cdk" => 14, "sdk" => 15,
+        "call of a value held in a local" => 240,
+        "no function of this name in the namespace" => 241,
+        "trait method: the type decides which one runs" => 242,
+        "the type has no function of this name" => 243,
+        "the namespace has no function of this name" => 244,
+        "the path is not a namespace, type or constant of the package" => 245,
+        "receiver is a type parameter" => 246,
+        "call of a value held in a field" => 247,
+        "the receiver's type has no method of this name" => 248,
+        "receiver type unknown" => 249,
+        other => fail grafel.emit.BadEmit { why: "a link is bound in a way the lean form has no code for: $other" },
+    }
+}
+
+/// The number of a language's file form.
+pub fn lang_form(lang: str) -> u8 {
+    match lang { "java" => 1, "typescript" => 2, "python" => 3, "go" => 4, "blood" => 5, _ => 0 }
+}
+
+priv fn type_form(sub: str) -> u8 fails { grafel.emit.BadEmit } {
+    match sub {
+        "class" => 1, "interface" => 2, "enum" => 3, "record" => 4, "annotation" => 5, "struct" => 8, "alias" => 9,
+        "object" => 10, "type" => 11, "function" => 12, "service" => 13,
+        other => fail grafel.emit.BadEmit { why: "a type of a sort the lean form does not list: $other" },
+    }
+}
+
+/// The word of a form, as the old form had it in `sub`.
+pub fn form_word(kind: u8, form: u8) -> str {
+    match form {
+        1 => "class", 2 => "interface", 3 => "enum", 4 => "record", 5 => "annotation", 6 => "method", 7 => "constructor",
+        8 => "struct", 9 => "alias", 10 => "object", 11 => "type", 12 => "function", 13 => "service", 14 => "test",
+        16 => "queue", 17 => "topic", 18 => "stream", 19 => "event-bus", 20 => "delivery-stream", 24 => "table",
+        25 => "bucket", 32 => "function", 33 => "task", 40 => "state-machine", 48 => "rule", 49 => "schedule",
+        50 => "pipe", 56 => "api", 57 => "user-pool",
+        _ => if kind == 7 { "route" } else { "" },
+    }
+}
+
+priv fn func_form(sub: str) -> u8 fails { grafel.emit.BadEmit } {
+    match sub {
+        "method" => 6, "constructor" => 7, "function" => 12, "test" => 14,
+        other => fail grafel.emit.BadEmit { why: "a function of a sort the lean form does not list: $other" },
+    }
+}
+
+/// The qualified name the old form of TypeScript, Python and Blood gave a type or function, when it follows from its
+/// file and shown name: what differs is stored in `extra`. `package` is the file's `extra`.
+pub fn derived_qname(mut to: std.bytes.Bytes, lang: u8, kind: u8, form: u8, path: [u8], package: [u8], shown: [u8]) {
+    if lang == 5 {
+        to.push_bytes(package)
+        to.push_byte('.')
+        to.push_bytes(shown)
+        return
+    }
+    to.push_bytes(path)
+    to.push_byte('#')
+    to.push_bytes(shown)
+    if kind == 3 {
+        to.push_byte(':')
+        to.push_str(form_word(kind, form))
+    }
+}
+
+priv struct Turn {
+    s: Source
+    f: Facts
+    lang: u8
+    folders: Map<str, u32>
+    /// The node of each file path, and the package of each Blood file.
+    files: Map<str, u32>
+    packages: Map<str, str>
+    names: Map<u64, bool>
+}
+
+/// The node of a path, with the folders above it, written the first time it is asked for.
+priv fn file_node(mut t: Turn, path: str) -> u32 {
+    if t.files.get_cloned(path) is .Some(n) { return n }
+    let whole = path.clone()
+    let owner: u32 = 0
+    let from: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) != '/' { continue }
+        let dir = path[0..i].clone()
+        let n = match t.folders.get_cloned(dir) {
+            .Some(n) => n,
+            .None => {
+                let own = Facts.str(mut t.f, path[from..i])
+                let n = Facts.node(mut t.f, 1, 0, owner, NONE_NODE, own, NONE_NODE, 0, 0)
+                t.folders.insert(dir, n)
+                n
+            }
+        }
+        owner = n
+        from = i + 1
+    }
+    let name = Facts.str(mut t.f, path[from..path.len()])
+    let package = t.packages.get_cloned(path) ?? ""
+    let extra = Facts.str(mut t.f, package)
+    let n = Facts.node(mut t.f, 2, t.lang, owner, NONE_NODE, name, extra, 0, 0)
+    t.files.insert(move whole, n)
+    n
+}
+
+/// Whether entity `e` is a type.
+priv fn is_type(t: Turn, e: u32) -> bool {
+    let x = t.s.list[e.to_u64()]
+    let b = t.s.ents.view_of()
+    is_text(b, x.kind, "SCOPE.Component") && !is_text(b, x.sub, "file") && !is_text(b, x.sub, "rule")
+}
+
+/// The node that owns entity `e`, and where its own name starts: the type that contains it when its name starts with
+/// that type's name and a dot, else its file.
+priv fn owner_of(mut t: Turn, e: u32, file: u32, depth: u32) -> (u32, u64) fails { grafel.emit.BadEmit, grafel.wire.Corrupt } {
+    let h = t.s.list[e.to_u64()].holder
+    if h == NONE_NODE || !is_type(t, h) || depth > 64 { return (file, 0) }
+    let outer = t.s.list[h.to_u64()].name
+    let name = t.s.list[e.to_u64()].name
+    let n = outer.to - outer.from
+    let b = t.s.ents.view_of()
+    if name.to - name.from <= n + 1 || b[name.from + n] != '.' || !(std.slice.cmp(b[name.from..name.from + n], b[outer.from..outer.to]) is .Equal) {
+        return (file, 0)
+    }
+    let node = put_type(mut t, h, depth + 1)?
+    (node, n + 1)
+}
+
+/// Writes the node of a type or function, with the facts beside a Blood function has.
+priv fn put_entity(mut t: Turn, e: u32, kind: u8, form: u8, depth: u32) -> u32 fails { grafel.emit.BadEmit, grafel.wire.Corrupt } {
+    let x = t.s.list[e.to_u64()]
+    let path = utf8(t.s.ents.view_of(), x.file)
+    let file = file_node(mut t, path)
+    let (owner, from) = owner_of(mut t, e, file, depth)?
+    let own = Facts.raw(mut t.f, t.s.ents.view_of()[x.name.from + from..x.name.to])
+    let want = std.bytes.Bytes.new()
+    let package = t.packages.get_cloned(path) ?? ""
+    let b = t.s.ents.view_of()
+    derived_qname(mut want, t.lang, kind, form, b[x.file.from..x.file.to], std.bytes.of_str(package), b[x.name.from..x.name.to])
+    let extra = NONE_NODE
+    if !(std.slice.cmp(want.view_of(), b[x.qname.from..x.qname.to]) is .Equal) {
+        extra = Facts.raw(mut t.f, t.s.ents.view_of()[x.qname.from..x.qname.to])
+    }
+    let length = if x.end == 0 { 0 } else { x.end - x.line + 1 }
+    let node = Facts.node(mut t.f, kind, form, owner, file, own, extra, x.line, length)
+    if x.needs.to > x.needs.from {
+        Facts.fact(mut t.f, 0, b"needs", t.s.ents.view_of()[x.needs.from..x.needs.to])
+    }
+    t.s.list[e.to_u64()].node = node
+    t.s.list[e.to_u64()].own = from.to_u32()
+    node
+}
+
+priv fn put_type(mut t: Turn, e: u32, depth: u32) -> u32 fails { grafel.emit.BadEmit, grafel.wire.Corrupt } {
+    let x = t.s.list[e.to_u64()]
+    if x.node != NONE_NODE { return x.node }
+    let form = type_form(utf8(t.s.ents.view_of(), x.sub))?
+    put_entity(mut t, e, 3, form, depth)?
+}
+
+priv fn rule_kind(kind: str) -> u8 fails { grafel.emit.BadEmit } {
+    match kind {
+        "Route" => 6, "http_endpoint_definition" => 7, "SCOPE.MessageTopic" => 8, "SCOPE.Datastore" => 9,
+        other => fail grafel.emit.BadEmit { why: "a rule node of a kind the lean form does not have: $other" },
+    }
+}
+
+/// The nodes and fields: files in the order of their entities, then types, functions, rule nodes and fields.
+priv fn declare(mut t: Turn) fails { grafel.emit.BadEmit, grafel.wire.Corrupt } {
+    let empty = Facts.str(mut t.f, "")
+    let _ = Facts.node(mut t.f, 0, 0, NONE_NODE, NONE_NODE, empty, NONE_NODE, 0, 0)
+    let n = t.s.list.len().to_u32()
+    for e in 0..n {
+        let x = t.s.list[e.to_u64()]
+        if is_text(t.s.ents.view_of(), x.sub, "file") && is_text(t.s.ents.view_of(), x.kind, "SCOPE.Component") {
+            let node = file_node(mut t, utf8(t.s.ents.view_of(), x.file))
+            t.s.list[e.to_u64()].node = node
+        }
+    }
+    for e in 0..n {
+        if is_type(t, e) { let _ = put_type(mut t, e, 0)? }
+    }
+    for e in 0..n {
+        let x = t.s.list[e.to_u64()]
+        if !is_text(t.s.ents.view_of(), x.kind, "SCOPE.Operation") { continue }
+        let form = func_form(utf8(t.s.ents.view_of(), x.sub))?
+        let _ = put_entity(mut t, e, 4, form, 0)?
+    }
+    for e in 0..n {
+        let x = t.s.list[e.to_u64()]
+        if !is_text(t.s.ents.view_of(), x.sub, "rule") { continue }
+        let kind = rule_kind(utf8(t.s.ents.view_of(), x.kind))?
+        let file: u32 = NONE_NODE
+        if x.file.to > x.file.from { file = file_node(mut t, utf8(t.s.ents.view_of(), x.file)) }
+        let name = Facts.raw(mut t.f, t.s.ents.view_of()[x.name.from..x.name.to])
+        let rule = Facts.raw(mut t.f, t.s.ents.view_of()[x.rule.from..x.rule.to])
+        let length = if x.end == 0 { 0 } else { x.end - x.line + 1 }
+        t.s.list[e.to_u64()].node = Facts.node(mut t.f, kind, 0, file, file, name, rule, x.line, length)
+    }
+    for e in 0..n {
+        let x = t.s.list[e.to_u64()]
+        if !is_text(t.s.ents.view_of(), x.kind, "SCOPE.Schema") { continue }
+        let file = file_node(mut t, utf8(t.s.ents.view_of(), x.file))
+        let owner = file
+        let from: u64 = 0
+        let h = x.holder
+        if h != NONE_NODE && is_type(t, h) {
+            let outer = t.s.list[h.to_u64()].name
+            owner = t.s.list[h.to_u64()].node
+            from = outer.to - outer.from + 1
+            if x.name.to - x.name.from < from { fail grafel.emit.BadEmit { why: "a field not named after its type: ${utf8(t.s.ents.view_of(), x.name)}" } }
+        }
+        let name = Facts.raw(mut t.f, t.s.ents.view_of()[x.name.from + from..x.name.to])
+        let key = owner.to_u64() * 4294967296 + name.to_u64()
+        if !t.names.contains(key) {
+            t.names.insert(key, true)
+            Facts.field(mut t.f, owner, name, empty, x.line)
+        }
+    }
+}
+
+/// The package of each Blood file: what the qualified name of its first type or function has before the shown name.
+priv fn packages(mut t: Turn) {
+    let b = t.s.ents.view_of()
+    for e in 0..t.s.list.len() {
+        let x = t.s.list[e]
+        if is_text(b, x.sub, "file") || !(x.qname.to - x.qname.from > x.name.to - x.name.from + 1) { continue }
+        if !is_text(b, x.kind, "SCOPE.Component") && !is_text(b, x.kind, "SCOPE.Operation") { continue }
+        let cut = x.qname.to - (x.name.to - x.name.from) - 1
+        if b[cut] != '.' || !(std.slice.cmp(b[cut + 1..x.qname.to], b[x.name.from..x.name.to]) is .Equal) { continue }
+        let path = utf8(b, x.file)
+        if !t.packages.contains(path) { t.packages.insert(path, utf8(b, grafel.wire.Span { from: x.qname.from, to: cut })) }
+    }
+}
+
+/// `dir/entities.facts` and `dir/links.facts` to `dir/lean.facts`; `lang` is the language of the files. The file is
+/// published once it is closed (the same bytes keep the old one).
+pub fn convert(dir: str, lang: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let n = convert_write(dir, lang)?
+    let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
+    n
+}
+
+priv fn convert_write(dir: str, lang: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let s = read_ents("$dir/entities.facts")?
+    let links = std.sys.Fs.read("$dir/links.facts")?
+    let lb = links.view_of()
+    let contains = std.bytes.of_str("CONTAINS")
+    // What contains what comes first: it says who owns each type, function and field.
+    let at: u64 = 0
+    while at < lb.len() {
+        let end = frame_end(lb, at)?
+        let l = link_at(lb[0..end], at, s)?
+        if std.slice.cmp(lb[l.kind.from..l.kind.to], contains) is .Equal && l.to != NONE_NODE && s.list[l.to.to_u64()].holder == NONE_NODE {
+            s.list[l.to.to_u64()].holder = l.from
+        }
+        at = end
+    }
+    let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
+    defer std.sys.Fs.close_quiet(move out)
+    let t = Turn { s, f: facts_new(), lang: lang_form(lang), folders: [], files: [], packages: [], names: [] }
+    if t.lang == 5 { packages(mut t) }
+    declare(mut t)?
+    at = 0
+    let extra: u64 = 0
+    while at < lb.len() {
+        let end = frame_end(lb, at)?
+        let l = link_at(lb[0..end], at, t.s)?
+        at = end
+        let kind = link_kind_number(lb[l.kind.from..l.kind.to])
+        if kind == 0 { fail grafel.emit.BadEmit { why: "a link kind the lean form has no number for: ${utf8(lb, l.kind)}" } }
+        if kind == 21 && l.to != NONE_NODE && t.s.list[l.to.to_u64()].holder == l.from { continue }
+        if kind == 21 { extra += 1 }
+        let from = t.s.list[l.from.to_u64()].node
+        let bound = bound_code(mut t.f, lb[l.bound.from..l.bound.to])?
+        let target: u64 = 0
+        if l.to == NONE_NODE {
+            target = Facts.raw(mut t.f, lb[l.text.from..l.text.to]).to_u64() * 2 + 1
+        } else {
+            let to = t.s.list[l.to.to_u64()].node
+            if to == NONE_NODE { fail grafel.emit.BadEmit { why: "a link to a field" } }
+            target = to.to_u64() * 2
+        }
+        if from == NONE_NODE { fail grafel.emit.BadEmit { why: "a link from a field" } }
+        Facts.link(mut t.f, from, kind, bound, target, l.line)
+        Facts.flush(mut t.f, out, 262144)?
+    }
+    Facts.flush(mut t.f, out, 1)?
+    extra
+}

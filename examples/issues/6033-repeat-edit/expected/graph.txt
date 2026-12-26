@@ -1,0 +1,7 @@
+A.a -CALLS-> B.b  :2
+file A.java  -:0  [p]
+file B.java  -:0  [p]
+function A.a  A.java:2  [B]
+function B.b  B.java:2
+type A  A.java:2
+type B  B.java:2

@@ -1,0 +1,12 @@
+issue #2934 (closed): [JS/TS audit] Phase 0c: compose router-mount/group/plugin prefix in endpoint paths (Express/Adonis/Fastify)
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT endpoint GET /api/users/{id} with handler getUser
+
+verdict: missing - no Express rules. Needs cross-file mount composition
+
+came:
+getUser in routes/users.js -CALLS-> ext:?send [UNRESOLVED] :3

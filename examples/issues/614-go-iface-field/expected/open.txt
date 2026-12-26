@@ -1,0 +1,13 @@
+issue #614 (closed): [quality-gap][go] cross-package method dispatch via interface field not resolved
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT CALLS UsersHandler.List -> Store.List (interface) and MAY_CALL/CALLS -> MemoryStore.List (only implementation); IMPLEMENTS MemoryStore -> Store
+
+verdict: part - CALLS the interface method and MAY_CALL the implementation; no IMPLEMENTS link
+
+came:
+UsersHandler.List in api/users.go -CALLS-> Store.List in store/store.go [iface] :7
+UsersHandler.List in api/users.go -MAY_CALL-> MemoryStore.List in store/store.go [mset] :7

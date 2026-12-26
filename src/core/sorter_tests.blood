@@ -1,0 +1,182 @@
+namespace grafel.sorter
+
+/// One record: its sort key and payload, as the sorter receives them.
+priv struct Item { key: [u8; 24], pay: Vec<u8> }
+
+/// Identity of record `i`: 10,000 records share 3,000 identities, so most identities repeat.
+priv fn id_of(i: u64) -> [u8; 16] {
+    let v = (i * 7919) % 3000
+    let o: [u8; 16] = [0u8; 16]
+    for k in 0..8 { o[k] = ((v >> (56 - 8 * k)) & 255).to_u8() }
+    o
+}
+
+/// Payload of record `i`: its arrival number, then filler, so payloads differ in length.
+priv fn payload_of(i: u64) -> Vec<u8> {
+    let p: Vec<u8> = []
+    p.push((i % 251).to_u8())
+    for j in 0..(3 + i % 37) { p.push(((i + j) % 256).to_u8()) }
+    p
+}
+
+/// One output entry: the 16 identity bytes, then the payload.
+priv fn entry(k: [u8], p: [u8]) -> Vec<u8> {
+    let e: Vec<u8> = []
+    for j in 0..16 { e.push(k[j]) }
+    for j in 0..p.len() { e.push(p[j]) }
+    e
+}
+
+/// The in-memory answer for the records given in arrival order: sort them all, keep the first of
+/// each identity, and count the rest.
+priv fn reference(move recs: Vec<Item>) -> (Vec<Vec<u8>>, u64) {
+    let items = recs
+    items.sort_by { a, b => std.slice.cmp(a.key, b.key) }
+    let out: Vec<Vec<u8>> = []
+    let dups: u64 = 0
+    let have = false
+    let last = [0u8; 16]
+    for it in items {
+        let same = have && (std.slice.cmp(it.key[0..16], last[0..16]) is .Equal)
+        if !same {
+            out.push(entry(it.key, it.pay.view_of()))
+            for j in 0..16 { last[j] = it.key[j] }
+            have = true
+        } else {
+            dups += 1
+        }
+    }
+    (out, dups)
+}
+
+/// Records 0..n, where record `oversize_at` has a 10,000-byte payload.
+priv fn items_of(n: u64, oversize_at: u64) -> Vec<Item> {
+    let recs: Vec<Item> = []
+    for i in 0..n {
+        let pay = if i == oversize_at { [7u8; 10000].to_vec() } else { payload_of(i) }
+        recs.push(Item { key: grafel.key.sort_key(id_of(i), i), pay })
+    }
+    recs
+}
+
+/// Adds every record to `s`. Takes the sorter by `mut`, so the caller still consumes it on every path.
+priv fn feed(mut s: Sorter, recs: Vec<Item>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for it in recs { s.add(it.key, it.pay.view_of())? }
+}
+
+test "10,000 records through a 4 KB buffer match an in-memory sort" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("sorter")?
+        defer std.test.TempDir.close(move t)?
+        let dir = std.test.TempDir.path(t)
+        let s = Sorter.new(dir, "ten", 4096, 1000000)
+        let fed = try feed(mut s, items_of(10000, 99999))
+        let got: Vec<Vec<u8>> = []
+        let dups = Sorter.merge<std.sys.IoError>(s, { k, p => got.push(entry(k, p)) })?
+        fed?
+        let (want, want_dups) = reference(items_of(10000, 99999))
+        assert dups == want_dups && dups == 7000
+        assert got.len() == 3000
+        assert got == want
+    }
+}
+
+test "first writer wins across runs" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("sorter")?
+        defer std.test.TempDir.close(move t)?
+        let dir = std.test.TempDir.path(t)
+        let shared = [9u8; 16]
+        let recs: Vec<Item> = []
+        // The two writers of `shared` are thousands of records apart, so they land in different runs.
+        let first: Vec<u8> = b"first writer"
+        let second: Vec<u8> = b"second writer"
+        recs.push(Item { key: grafel.key.sort_key(shared, 0), pay: first })
+        for i in 1..5000 {
+            let other = [1u8; 16]
+            other[15] = (i % 256).to_u8()
+            other[14] = (i / 256).to_u8()
+            recs.push(Item { key: grafel.key.sort_key(other, i), pay: payload_of(i) })
+        }
+        recs.push(Item { key: grafel.key.sort_key(shared, 5000), pay: second })
+        let s = Sorter.new(dir, "first", 4096, 1000000)
+        let fed = try feed(mut s, recs)
+        let got: Vec<Vec<u8>> = []
+        let dups = Sorter.merge<std.sys.IoError>(s, { k, p => got.push(entry(k, p)) })?
+        fed?
+        assert dups == 1
+        assert got.len() == 5000
+        let want: Vec<u8> = b"first writer"
+        assert got.contains(entry(shared, want.view_of()))
+        let lost: Vec<u8> = b"second writer"
+        assert !got.contains(entry(shared, lost.view_of()))
+    }
+}
+
+test "an empty sorter merges nothing and leaves no files" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("sorter")?
+        defer std.test.TempDir.close(move t)?
+        let dir = std.test.TempDir.path(t)
+        let s = Sorter.new(dir, "none", 4096, 100)
+        let got: Vec<Vec<u8>> = []
+        let dups = Sorter.merge<std.sys.IoError>(s, { k, p => got.push(entry(k, p)) })?
+        assert dups == 0 && got.len() == 0
+        assert std.sys.Fs.list(dir)?.len() == 0
+    }
+}
+
+test "one payload larger than the buffer is kept whole" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("sorter")?
+        defer std.test.TempDir.close(move t)?
+        let dir = std.test.TempDir.path(t)
+        let s = Sorter.new(dir, "big", 4096, 1000000)
+        let fed = try feed(mut s, items_of(20, 10))
+        let got: Vec<Vec<u8>> = []
+        let dups = Sorter.merge<std.sys.IoError>(s, { k, p => got.push(entry(k, p)) })?
+        fed?
+        let (want, _) = reference(items_of(20, 10))
+        assert dups == 0 && got.len() == 20
+        assert got == want
+        let big = got.filter { e => e.len() == 16 + 10000 }
+        assert big.len() == 1
+    }
+}
+
+test "run files are gone after the merge" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("sorter")?
+        defer std.test.TempDir.close(move t)?
+        let dir = std.test.TempDir.path(t)
+        let s = Sorter.new(dir, "gone", 4096, 1000000)
+        let fed = try feed(mut s, items_of(6000, 99999))
+        let n = Sorter.merge<std.sys.IoError>(s, { _k, _p => })?
+        fed?
+        assert n == 3000
+        assert std.sys.Fs.list(dir)?.len() == 0
+    }
+}
+
+/// Cuts the file at `path` down to its first `keep` bytes.
+priv fn cut_file(path: str, keep: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    std.sys.Fs.write(path, bytes.slice(0, keep))?
+}
+
+test "a cut-short run is an error, not the end of its data" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("sorter")?
+        defer std.test.TempDir.close(move t)?
+        let dir = std.test.TempDir.path(t)
+        let s = Sorter.new(dir, "cut", 4096, 1000000)
+        let fed = try feed(mut s, items_of(3000, 99999))
+        // Cut the first run inside its first record: the bytes that remain are not a whole run.
+        let cut = try cut_file(std.path.join(dir, "cut.run0"), 40)
+        let r = try Sorter.merge<std.sys.IoError>(s, { _k, _p => })
+        fed?
+        cut?
+        assert r.is_err()
+        assert std.sys.Fs.list(dir)?.len() == 0
+    }
+}

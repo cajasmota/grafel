@@ -1,0 +1,24 @@
+AppScheduler.java -IMPORTS-> outside -1  :1
+AppScheduler.start -CALLS-> outside -10  :32
+AppScheduler.start -CALLS-> outside -2  :11
+AppScheduler.start -CALLS-> outside -3  :14
+AppScheduler.start -CALLS-> outside -4  :15
+AppScheduler.start -CALLS-> outside -5  :16
+AppScheduler.start -CALLS-> outside -6  :19
+AppScheduler.start -CALLS-> outside -7  :21
+AppScheduler.start -CALLS-> outside -8  :25
+AppScheduler.start -CALLS-> outside -9  :30
+GenerateReportJob -IMPLEMENTS-> outside -11  :20
+SendEmailJob -IMPLEMENTS-> outside -11  :9
+SendEmailJob.java -IMPORTS-> outside -11  :1
+SendEmailJob.java -IMPORTS-> outside -12  :1
+SendEmailJob.java -IMPORTS-> outside -13  :1
+SendEmailJob.java -IMPORTS-> outside -14  :1
+file AppScheduler.java  -:0
+file SendEmailJob.java  -:0
+function AppScheduler.start  AppScheduler.java:10
+function GenerateReportJob.execute  jobs/SendEmailJob.java:22  [JobExecutionContext]
+function SendEmailJob.execute  jobs/SendEmailJob.java:10  [JobExecutionContext]
+type AppScheduler  AppScheduler.java:9
+type GenerateReportJob  jobs/SendEmailJob.java:20
+type SendEmailJob  jobs/SendEmailJob.java:9

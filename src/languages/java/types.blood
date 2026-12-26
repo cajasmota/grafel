@@ -1,0 +1,895 @@
+/// The Java resolver over the flat store of declarations: resolve_java_infer.blood and the type names of
+/// resolve_java_load.blood, copied, with every read of a declaration changed.
+namespace grafel.resolve.jlean
+
+/// A chosen method: type, method index, and what the type's variables stand for.
+struct Found { t: u32, m: u32, bind: Vec<(str, grafel.types.Typ)>, ambiguous: bool }
+
+/// `libs` are library types that may own the method.
+struct Called { hit: Option<Found>, libs: Vec<grafel.types.Typ> }
+
+/// A field: its type here, the type that declares it, and its index there.
+struct FieldAt { typ: grafel.types.Typ, t: u32, f: u64 }
+
+/// The project type and its ancestors, nearest first and each once, then library ancestors.
+fn chain(r: R, mut w: W, t: grafel.types.Typ) -> grafel.types.Chain {
+    if t.p == grafel.types.NONE {
+        let libs: Vec<grafel.types.Typ> = []
+        if t.l != "" { libs.push(t.clone()) }
+        return grafel.types.Chain { levels: [], libs }
+    }
+    walk(r, t)
+}
+
+fn walk(r: R, t: grafel.types.Typ) -> grafel.types.Chain {
+    let levels: Vec<grafel.types.Level> = []
+    let libs: Vec<grafel.types.Typ> = []
+    let seen: Vec<u32> = []
+    let q: Vec<grafel.types.Typ> = [t.clone()]
+    let at: u64 = 0
+    while at < q.len() {
+        let p = q[at].p
+        if p == grafel.types.NONE {
+            if q[at].l != "" { libs.push(q[at].clone()) }
+            at += 1
+            continue
+        }
+        if seen.contains(p) {
+            at += 1
+            continue
+        }
+        seen.push(p)
+        let tparams: Vec<str> = []
+        if q[at].a.len() > 0 { tparams = t_tparams(r, p) }
+        let b = grafel.resolve.java.bind(tparams, q[at].a)
+        for k in 0..t_at(r, p).next_all.to_u64() {
+            let up = t_super(r, p, k)
+            q.push(grafel.types.subst(up, b))
+        }
+        levels.push(grafel.types.Level { t: p, bind: b })
+        at += 1
+    }
+    grafel.types.Chain { levels, libs }
+}
+
+/// Looks a method up in the library table, following `extends`, to depth 6.
+fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.types.LibHit> {
+    if d > 6 { return .None }
+    match r.lib.get_view(t.l) {
+        .None => .None,
+        .Some(l) => {
+            let b = grafel.resolve.java.bind(l.params, t.a)
+            if l.methods.get_view(name) is .Some(s) { return .Some(grafel.types.LibHit { spec: s.to_owned(), bind: b.clone() }) }
+            for i in 0..l.extends.len() {
+                if lib_method(r, grafel.types.subst(grafel.resolve.java.lib_typ(l.extends[i]), b), name, d + 1) is .Some(h) { return .Some(h) }
+            }
+            .None
+        }
+    }
+}
+
+fn type_at(r: R, w: W, p: u32) -> u32 {
+    let f = f_at(r, w.fi)
+    let i = f.ty + f.nty
+    while i > f.ty {
+        i -= 1
+        let t = t_at(r, i)
+        if t.s <= p && p < t.e { return i }
+    }
+    grafel.types.NONE
+}
+
+fn method_in(r: R, t: u32, p: u32) -> u32 {
+    let i = t.to_u64()
+    for m in 0..m_count(r, i) {
+        let x = m_row(r, i, m)
+        if x.s <= p && p < x.e { return m.to_u32() }
+    }
+    grafel.types.NONE
+}
+
+/// The type and method around byte `p`. With `named_only`, anonymous classes are passed over,
+/// and the answer is the nearest named type even when no method of it holds `p`.
+fn method_at(r: R, w: W, p: u32, named_only: bool) -> (u32, u32) {
+    let t = type_at(r, w, p)
+    while t != grafel.types.NONE {
+        if !(named_only && anonymous(r, t)) {
+            let m = method_in(r, t, p)
+            if m != grafel.types.NONE { return (t, m) }
+            if named_only { return (t, grafel.types.NONE) }
+        }
+        t = t_at(r, t).parent
+    }
+    (grafel.types.NONE, grafel.types.NONE)
+}
+
+/// The type variables of the method around `p`.
+fn tparams_at(r: R, w: W, p: u32) -> Vec<str> {
+    let (t, m) = method_at(r, w, p, false)
+    if m == grafel.types.NONE { return [] }
+    m_tparams(r, m_row(r, t.to_u64(), m.to_u64()))
+}
+
+/// A type seen from inside: its parameters stand for themselves.
+fn self_typ(r: R, t: u32) -> grafel.types.Typ {
+    let a: Vec<grafel.types.Typ> = []
+    for x in t_tparams(r, t) { a.push(grafel.types.Typ { v: x.clone() }) }
+    grafel.types.project(t, a)
+}
+
+fn field_index(r: R, t: u32, name: str) -> Option<u64> {
+    let i = t.to_u64()
+    let id = find_str(r.texts, name)
+    if id == grafel.types.NONE { return .None }
+    for f in 0..f_count(r, i) {
+        if f_row(r, i, f).name == id { return .Some(f) }
+    }
+    .None
+}
+
+fn returned_type(r: R, mut w: W, t: u32, m: u32) -> grafel.types.Typ {
+    let i = t.to_u64()
+    let k = m.to_u64()
+    let row = m_row(r, i, k)
+    let ret = get(r.texts, row.ret)
+    let tparams = m_tparams(r, row)
+    let file = r.types[i].file
+    let x = typ(r, mut w, ret, file, t, tparams)
+    x
+}
+
+fn param_type(r: R, mut w: W, t: u32, m: u32, j: u64) -> grafel.types.Typ {
+    let i = t.to_u64()
+    let k = m.to_u64()
+    let row = m_row(r, i, k)
+    let written = get(r.texts, m_param(r, row, j))
+    let tparams = m_tparams(r, row)
+    let file = r.types[i].file
+    let x = typ(r, mut w, written, file, t, tparams)
+    x
+}
+
+/// The written type of field `f` of `t`, which has one.
+fn field_type(r: R, mut w: W, t: u32, f: u64) -> grafel.types.Typ {
+    let i = t.to_u64()
+    let written = get(r.texts, f_row(r, i, f).typ)
+    let file = r.types[i].file
+    let x = typ(r, mut w, written, file, t, [])
+    x
+}
+
+/// The first field of that name along the chain.
+fn field(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<FieldAt> {
+    let c = chain(r, mut w, t)
+    for i in 0..c.levels.len() {
+        let owner = c.levels[i].t
+        if field_index(r, owner, name) is .Some(f) {
+            let o = owner.to_u64()
+            if f_row(r, o, f).typ == 0 { return .Some(FieldAt { typ: grafel.types.project(owner, []), t: owner, f }) }
+            let found = field_type(r, mut w, owner, f)
+            return .Some(FieldAt { typ: grafel.types.subst(found, c.levels[i].bind), t: owner, f })
+        }
+    }
+    .None
+}
+
+/// The declared upper bound of `name` on `x` or an enclosing type, with the type that declares it.
+fn bound_text(r: R, name: str, at: u32) -> Option<(str, u32)> {
+    let x = at
+    while x != grafel.types.NONE {
+        let i = x.to_u64()
+        let id = find_str(r.texts, name)
+        for k in 0..r.types[i].ntp.to_u64() {
+            if r.lists[r.types[i].tp.to_u64() + k] == id && t_bound(r, x, k) != "" {
+                let written = t_bound(r, x, k)
+                let first = written.split("&")[0].clone()
+                return .Some((first, x))
+            }
+        }
+        x = r.types[i].parent
+    }
+    .None
+}
+
+/// Turns a leftover type variable into its declared upper bound.
+fn bound(r: R, mut w: W, move t: grafel.types.Typ, at: u32) -> grafel.types.Typ {
+    if t.v == "" { return t }
+    match bound_text(r, t.v, at) {
+        .Some(b) => {
+            let file = r.types[b.1.to_u64()].file
+            typ(r, mut w, b.0, file, b.1, [])
+        }
+        .None => grafel.types.unknown(),
+    }
+}
+
+fn remember(r: R, mut w: W, key: Vec<u8>, t: grafel.types.Typ) {
+    if !w.memo.modify(key, { v => v = t.clone() }) { w.memo.insert(key.clone(), t.clone()) }
+}
+
+/// The type of an expression written at byte `pos`. A cycle sees "unknown".
+fn infer(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || w.depth > 60 { return grafel.types.unknown() }
+    let key = grafel.resolve.java.memo_key(e, pos)
+    if w.memo.get_cloned(key) is .Some(t) { return t }
+    remember(r, mut w, key, grafel.types.unknown())
+    w.depth += 1
+    let raw = infer1(r, mut w, e, pos)?
+    let at = type_at(r, w, pos)
+    let t = bound(r, mut w, move raw, at)
+    w.depth -= 1
+    remember(r, mut w, key, t)
+    t
+}
+
+/// What iterating over a value gives.
+fn elem(r: R, mut w: W, move t: grafel.types.Typ) -> grafel.types.Typ {
+    if t.dim > 0 {
+        t.dim -= 1
+        return t
+    }
+    let c = chain(r, mut w, t)
+    for i in 0..c.libs.len() {
+        if lib_method(r, c.libs[i], "iterator", 0) is .Some(h) {
+            let x = grafel.types.subst(grafel.resolve.java.lib_typ(h.spec), h.bind)
+            if x.a.len() == 1 { return x.a[0].clone() }
+        }
+    }
+    grafel.types.unknown()
+}
+
+fn infer1(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let at = type_at(r, w, pos)
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 't' {
+        if at != grafel.types.NONE { return self_typ(r, at) }
+    } else if tag == 's' {
+        if at != grafel.types.NONE && t_at(r, at).next_all > 0 { return t_super(r, at, 0) }
+    } else if tag == 'S' {
+        return grafel.types.library("java.lang.String", [])
+    } else if tag == '+' {
+        for i in 0..p.len() {
+            let x = p.at(i)
+            let t = infer(r, mut w, e[x.from..x.to], pos)?
+            if t.l == "java.lang.String" { return t }
+        }
+    } else if tag == 'k' {
+        let tparams = tparams_at(r, w, pos)
+        let x = p.at(0)
+        return typ(r, mut w, text(e[x.from..x.to]), w.fi, at, tparams)
+    } else if tag == 'a' {
+        let x = p.at(0)
+        let t = infer(r, mut w, e[x.from..x.to], pos)?
+        if t.dim > 0 {
+            t.dim -= 1
+            return t
+        }
+    } else if tag == 'v' {
+        let x = p.at(0)
+        return infer_name(r, mut w, text(e[x.from..x.to]), pos, at)?
+    } else if tag == 'f' {
+        return infer_member(r, mut w, e, p, pos)?
+    } else if tag == 'c' {
+        return infer_call(r, mut w, e, p, pos)?
+    }
+    grafel.types.unknown()
+}
+
+/// A plain name: a local, a field of an enclosing type, a static import, or a type.
+fn infer_name(r: R, mut w: W, name: str, pos: u32, at: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    if local(r, mut w, name, pos)? is .Some(t) { return t }
+    let t = at
+    while t != grafel.types.NONE {
+        let me = self_typ(r, t)
+        if field(r, mut w, me, name) is .Some(f) { return f.typ.clone() }
+        t = t_at(r, t).parent
+    }
+    let imp = f_static(r, w.fi, name)
+    if imp is .Some(q) {
+        let id = pick_fq(r, q, w.fi)
+        if id != grafel.types.NONE {
+            return match field(r, mut w, grafel.types.project(id, []), name) {
+                .Some(f) => f.typ.clone(),
+                .None => grafel.types.unknown(),
+            }
+        }
+    }
+    let found = named(r, mut w, name, w.fi, at, [])
+    if found.known() { return found }
+    grafel.types.unknown()
+}
+
+/// `object.name`.
+fn infer_member(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let o = p.at(0)
+    let n = p.at(1)
+    let object = e[o.from..o.to]
+    let name = text(e[n.from..n.to])
+    if name == "this" { return infer(r, mut w, object, pos)? }
+    let t = infer(r, mut w, object, pos)?
+    if t.known() {
+        if field(r, mut w, t, name) is .Some(f) { return f.typ.clone() }
+        if t.p != grafel.types.NONE {
+            let id = nested(r, mut w, t.p, name, 0)
+            if id != grafel.types.NONE { return grafel.types.project(id, []) }
+        }
+        return grafel.types.unknown()
+    }
+    let q = grafel.resolve.java.dotted(e)?
+    if q != "" {
+        let id = pick_fq(r, q, w.fi)
+        if id != grafel.types.NONE { return grafel.types.project(id, []) }
+    }
+    grafel.types.unknown()
+}
+
+/// The text of a method's return type, seen through `h`.
+fn returned(r: R, mut w: W, h: Found) -> grafel.types.Typ {
+    let t = returned_type(r, mut w, h.t, h.m)
+    grafel.types.subst(t, h.bind)
+}
+
+/// `p` is receiver, name, arguments, as positions in `e`.
+fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let c = call(r, mut w, e, p, pos)?
+    if c.hit is .Some(h) {
+        let t = returned(r, mut w, h)
+        if t.v != "" { return bound(r, mut w, move t, h.t) }
+        return t
+    }
+    let v = p.at(0)
+    let n = p.at(1)
+    let recv = e[v.from..v.to]
+    let name = text(e[n.from..n.to])
+    for i in 0..c.libs.len() {
+        if lib_method(r, c.libs[i], name, 0) is .Some(h) {
+            let ret = h.spec.split("|")[0].clone()
+            let b = h.bind.clone()
+            if ret.contains("$$R") {
+                let out = grafel.types.unknown()
+                if p.len() > 2 {
+                    let a = p.at(2)
+                    out = result(r, mut w, e[a.from..a.to], pos)?
+                }
+                grafel.resolve.java.put_bind(mut b, "$$R", out)
+            }
+            return grafel.types.subst(grafel.resolve.java.lib_typ(ret), b)
+        }
+    }
+    if recv.len() > 0 && p.len() == 2 {
+        // Record accessors, and the methods every enum has.
+        let t = infer(r, mut w, recv, pos)?
+        if t.p != grafel.types.NONE {
+            if t_kind_is(r, t.p, "record") {
+                return match field(r, mut w, t, name) {
+                    .Some(f) => f.typ.clone(),
+                    .None => grafel.types.unknown(),
+                }
+            } else if t_kind_is(r, t.p, "enum") && name == "values" {
+                t.dim = 1
+                return t
+            }
+        }
+    } else if recv.len() > 0 && name == "valueOf" {
+        let t = infer(r, mut w, recv, pos)?
+        if t.p != grafel.types.NONE && t_kind_is(r, t.p, "enum") { return t }
+    }
+    grafel.types.unknown()
+}
+
+/// The type produced by a lambda or method reference.
+fn result(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return grafel.types.unknown() }
+    if e[0] == 'L' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        let b = p.at(1)
+        return infer(r, mut w, e[b.from..b.to], grafel.resolve.java.number(e[a.from..a.to]))?
+    }
+    if e[0] == 'r' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        let t = infer(r, mut w, e[a.from..a.to], pos)?
+        if t.known() {
+            let c = chain(r, mut w, t)
+            let n = p.at(2)
+            let name = text(e[n.from..n.to])
+            if find(r, mut w, c.levels, name, e, grafel.resolve.java.no_parts(), .None, pos)? is .Some(h) { return returned(r, mut w, h) }
+            if name == "new" { return t }
+        }
+    }
+    grafel.types.unknown()
+}
+
+/// The last declaration of `name` that is visible at `pos`.
+fn visible(r: R, w: W, name: str, pos: u32) -> Option<grafel.wire.Row> {
+    match w.locals.get_view(name) {
+        .None => .None,
+        .Some(ls) => {
+            let i = ls.len()
+            while i > 0 {
+                i -= 1
+                if ls[i].s <= pos && pos < ls[i].e { return .Some(ls[i].clone()) }
+            }
+            .None
+        }
+    }
+}
+
+/// A local variable or lambda parameter; .None when `name` is neither here.
+fn local(r: R, mut w: W, name: str, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
+    let .Some(x) = visible(r, w, name, pos) else { return .None }
+    let at = type_at(r, w, x.s)
+    // A field of a nested class hides a local declared outside it.
+    let t = type_at(r, w, pos)
+    while t != grafel.types.NONE && t != at {
+        let me = self_typ(r, t)
+        if field(r, mut w, me, name) is .Some(f) { return .Some(f.typ.clone()) }
+        t = t_at(r, t).parent
+    }
+    if x.k == 'H' { return .Some(lambda_param(r, mut w, x)?) }
+    let written = text(x.b)
+    if written == "var" {
+        let found = infer(r, mut w, x.c, x.s)?
+        if x.k == 'W' { return .Some(elem(r, mut w, move found)) }
+        return .Some(found)
+    }
+    let tparams = tparams_at(r, w, x.s)
+    .Some(typ(r, mut w, written, w.fi, at, tparams))
+}
+
+/// A lambda parameter without a type: the library table says what the receiving method passes it.
+fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 || p.at(0).from == p.at(0).to { return grafel.types.unknown() }
+    let n = grafel.resolve.java.number(x.c).to_u64()
+    let v = p.at(0)
+    let recv = infer(r, mut w, x.b[v.from..v.to], x.s)?
+    let c = chain(r, mut w, recv)
+    let m = p.at(1)
+    let name = text(x.b[m.from..m.to])
+    for i in 0..c.libs.len() {
+        if lib_method(r, c.libs[i], name, 0) is .Some(h) {
+            let halves = h.spec.split("|")
+            if halves.len() > 1 {
+                // Everything after the first bar, split at every comma.
+                let bar = grafel.resolve.java.byte_at(h.spec, '|') ?? 0
+                let tail = h.spec[bar + 1..h.spec.len()].clone()
+                let q = tail.split(",")
+                if n < q.len() { return grafel.types.subst(grafel.resolve.java.lib_typ(q[n]), h.bind) }
+            }
+        }
+    }
+    grafel.types.unknown()
+}
+
+@derive(Copy)
+struct Cand { t: u32, m: u32, level: u64 }
+
+/// Methods called `name` that could take `argc` arguments, nearest first, one per parameter list.
+fn candidates(r: R, ls: [grafel.types.Level], name: str, argc: Option<u64>) -> Vec<Cand> {
+    let c: Vec<Cand> = []
+    let id = find_str(r.texts, name)
+    if id == grafel.types.NONE { return c }
+    for l in 0..ls.len() {
+        let t = ls[l].t.to_u64()
+        for i in 0..m_count(r, t) {
+            let x = m_row(r, t, i)
+            if x.name != id || x.ret == 0 { continue }
+            if seen_params(r, c, x) { continue }
+            if argc is .Some(n) {
+                let np = x.npar.to_u64()
+                if np != n && !(m_varargs(r, x) && n + 1 >= np) { continue }
+            }
+            c.push(Cand { t: ls[l].t, m: i.to_u32(), level: l })
+        }
+    }
+    c
+}
+
+/// How well one argument type fits one parameter type.
+fn fit(r: R, mut w: W, a: grafel.types.Typ, want: grafel.types.Typ) -> i64 {
+    if !a.known() || !want.known() { return 0 }
+    if a.p == want.p && a.l == want.l && a.dim == want.dim { return 4 }
+    if a.p == grafel.types.NONE && want.p == grafel.types.NONE && grafel.resolve.java.box(a.l) == grafel.resolve.java.box(want.l) && a.dim == want.dim { return 3 }
+    if want.l == "java.lang.Object" { return 1 }
+    if a.p != grafel.types.NONE {
+        let c = chain(r, mut w, a)
+        let ok = false
+        for i in 0..c.levels.len() { ok = ok || (c.levels[i].t == want.p && want.p != grafel.types.NONE) }
+        for i in 0..c.libs.len() { ok = ok || (c.libs[i].l == want.l && want.p == grafel.types.NONE) }
+        if ok { return 2 }
+        return 0 - 6
+    }
+    if a.l.starts_with("?.") || want.l.starts_with("?.") { return 0 }
+    0 - 3
+}
+
+/// The arguments are the parts of `e` from the third on.
+fn score(r: R, mut w: W, h: Cand, b: [(str, grafel.types.Typ)], e: [u8], p: grafel.wire.Parts, argc: Option<u64>, pos: u32) -> i64 fails { grafel.wire.Corrupt } {
+    let t = h.t.to_u64()
+    let m = h.m.to_u64()
+    let np = m_row(r, t, m).npar.to_u64()
+    let s: i64 = 0
+    if argc is .Some(n) { if np == n { s += 1 } }
+    for j in 0..grafel.resolve.java.args_of(p) {
+        if j >= np { break }
+        let x = p.at(j + 2)
+        let a = infer(r, mut w, e[x.from..x.to], pos)?
+        let written = param_type(r, mut w, h.t, h.m, j)
+        let want = grafel.types.subst(written, b)
+        s += fit(r, mut w, a, want)
+    }
+    s
+}
+
+/// Picks the method a call refers to. Without `argc` any number of parameters matches (method references).
+fn find(r: R, mut w: W, ls: [grafel.types.Level], name: str, e: [u8], p: grafel.wire.Parts, argc: Option<u64>, pos: u32) -> Option<Found> fails { grafel.wire.Corrupt } {
+    let c = candidates(r, ls, name, argc)
+    if c.len() == 0 { return .None }
+    let best: u64 = 0
+    let tie = false
+    if c.len() > 1 {
+        let bs: i64 = 0 - 1073741824
+        for i in 0..c.len() {
+            let s = score(r, mut w, c[i], ls[c[i].level].bind, e, p, argc, pos)?
+            if s > bs {
+                best = i
+                bs = s
+                tie = false
+            } else if s == bs {
+                tie = true
+            }
+        }
+    }
+    .Some(Found { t: c[best].t, m: c[best].m, bind: ls[c[best].level].bind.clone(), ambiguous: tie })
+}
+
+/// Resolves a call written as receiver, name, arguments.
+fn call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
+    let v = p.at(0)
+    let n = p.at(1)
+    let recv = e[v.from..v.to]
+    let name = text(e[n.from..n.to])
+    let argc: Option<u64> = .Some(grafel.resolve.java.args_of(p))
+    let libs: Vec<grafel.types.Typ> = []
+    if recv.len() > 0 {
+        let t = infer(r, mut w, recv, pos)?
+        if !t.known() || t.dim > 0 { return Called { hit: .None, libs } }
+        let c = chain(r, mut w, t)
+        let hit = find(r, mut w, c.levels, name, e, p, argc, pos)?
+        return Called { hit, libs: c.libs.clone() }
+    }
+    let t = type_at(r, w, pos)
+    while t != grafel.types.NONE {
+        let c = chain(r, mut w, self_typ(r, t))
+        if find(r, mut w, c.levels, name, e, p, argc, pos)? is .Some(h) { return Called { hit: .Some(h), libs: [] } }
+        for i in 0..c.libs.len() { libs.push(c.libs[i].clone()) }
+        t = t_at(r, t).parent
+    }
+    let owners: Vec<str> = []
+    match f_static(r, w.fi, name) {
+        .Some(x) => owners.push(x),
+        .None => owners = f_wild_static(r, w.fi),
+    }
+    for i in 0..owners.len() {
+        let id = pick_fq(r, owners[i], w.fi)
+        if id != grafel.types.NONE {
+            let c = chain(r, mut w, grafel.types.project(id, []))
+            if find(r, mut w, c.levels, name, e, p, argc, pos)? is .Some(h) { return Called { hit: .Some(h), libs: [] } }
+        } else {
+            libs.push(grafel.types.library(owners[i], []))
+        }
+    }
+    Called { hit: .None, libs }
+}
+
+/// Evaluates a compile-time string. With `is_enum`, X.NAME gives "NAME". .None when it is not a constant.
+fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'S' {
+        let out: Vec<str> = []
+        let first = if p.len() == 0 { grafel.wire.Span { from: 0, to: 0 } } else { p.at(0) }
+        out.push(text(e[first.from..first.to]))
+        return .Some(out)
+    }
+    if tag == '[' {
+        let out: Vec<str> = []
+        for i in 0..p.len() {
+            let x = p.at(i)
+            let .Some(v) = consts(r, mut w, e[x.from..x.to], pos, is_enum, d + 1)? else { return .None }
+            for k in 0..v.len() { out.push(v[k].clone()) }
+        }
+        return .Some(out)
+    }
+    if tag == '+' {
+        let l = p.at(0)
+        let g = p.at(1)
+        let a = consts(r, mut w, e[l.from..l.to], pos, false, d + 1)?
+        let b = consts(r, mut w, e[g.from..g.to], pos, false, d + 1)?
+        if a is .Some(x) {
+            if b is .Some(y) {
+                if x.len() == 1 && y.len() == 1 {
+                    let left = x[0].clone()
+                    let right = y[0].clone()
+                    let out: Vec<str> = ["$left$right"]
+                    return .Some(out)
+                }
+            }
+        }
+        return .None
+    }
+    if tag != 'v' && tag != 'f' { return .None }
+    let last = p.at(p.len() - 1)
+    let name = text(e[last.from..last.to])
+    if is_enum {
+        let out: Vec<str> = [name]
+        return .Some(out)
+    }
+    let found: Option<FieldAt> = .None
+    if tag == 'f' {
+        let o = p.at(0)
+        let recv = infer(r, mut w, e[o.from..o.to], pos)?
+        found = field(r, mut w, recv, name)
+    } else {
+        found = constant_field(r, mut w, name, pos)
+    }
+    if found is .Some(f) { return field_value(r, mut w, f, d)? }
+    .None
+}
+
+/// The field a plain name means in a constant: an enclosing type's, else a static import's.
+fn constant_field(r: R, mut w: W, name: str, pos: u32) -> Option<FieldAt> {
+    let t = type_at(r, w, pos)
+    while t != grafel.types.NONE {
+        let me = self_typ(r, t)
+        if field(r, mut w, me, name) is .Some(f) { return .Some(f) }
+        t = t_at(r, t).parent
+    }
+    let imp = f_static(r, w.fi, name)
+    if imp is .Some(q) {
+        let id = pick_fq(r, q, w.fi)
+        if id != grafel.types.NONE { return field(r, mut w, grafel.types.project(id, []), name) }
+    }
+    .None
+}
+
+/// The initialiser is read in the file that declares it, with no locals and a cache of its own.
+fn field_value(r: R, mut w: W, f: FieldAt, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let t = f.t.to_u64()
+    let init = get_bytes(r.texts, f_row(r, t, f.f).init)
+    if init.len() == 0 { return .None }
+    let fi = w.fi
+    let no_locals: Map<str, Vec<grafel.wire.Row>> = []
+    let no_memo: Map<Vec<u8>, grafel.types.Typ> = []
+    let locals = std.mem.replace(mut w.locals, move no_locals)
+    let memo = std.mem.replace(mut w.memo, move no_memo)
+    w.fi = r.types[t].file
+    let s = r.types[t].s
+    let v = consts(r, mut w, init, s, false, d + 1)?
+    w.fi = fi
+    w.locals = move locals
+    w.memo = move memo
+    v
+}
+
+/// Chooses between same-named types by the closest directory. A tie is refused.
+fn pick(r: R, ids: [u32], from: u32) -> u32 {
+    if ids.len() == 1 { return ids[0] }
+    if ids.len() == 0 { return grafel.types.NONE }
+    let own = f_path(r, from)
+    let a = own.split("/")
+    let best = grafel.types.NONE
+    let bn: u64 = 0
+    let tie = false
+    for i in 0..ids.len() {
+        let other = f_path(r, t_at(r, ids[i]).file)
+        let n = grafel.resolve.java.shared_dirs(a, other)
+        if best == grafel.types.NONE || n > bn {
+            best = ids[i]
+            bn = n
+            tie = false
+        } else if n == bn {
+            tie = true
+        }
+    }
+    if tie { return grafel.types.NONE }
+    best
+}
+
+fn pick_fq(r: R, fq: str, from: u32) -> u32 {
+    let ids = fq_ids(r, fq)
+    pick(r, ids.view_of(), from)
+}
+
+/// Resolves type text written in file `fi`, inside type `at` (or NONE), where `tparams` are a method's variables.
+fn typ(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types.Typ {
+    let s0 = s.trim().clone()
+    if s0.starts_with("?") {
+        let found: Option<u64> = try { Option.Some(s0.find(" extends ")?) } catch { NotFound => Option.None }
+        return match found {
+            .Some(i) => typ(r, mut w, s0[i + 9..s0.len()].clone(), fi, at, tparams),
+            .None => grafel.types.unknown(),
+        }
+    }
+    let dim: u32 = 0
+    while s0.ends_with("[]") || s0.ends_with("...") {
+        dim += 1
+        if s0.ends_with("...") { s0 = s0[0..s0.len() - 3].clone() }
+        if s0.ends_with("[]") { s0 = s0[0..s0.len() - 2].clone() }
+    }
+    let args: Vec<grafel.types.Typ> = []
+    if grafel.resolve.java.byte_at(s0, '<') is .Some(i) {
+        if grafel.resolve.java.last_byte_at(s0, '>') is .Some(j) {
+            if j > i {
+                for a in grafel.resolve.java.split_args(s0[i + 1..j].clone()) {
+                    if a != "" { args.push(typ(r, mut w, a, fi, at, tparams)) }
+                }
+                let head = s0[0..i].clone()
+                let tail = s0[j + 1..s0.len()].clone()
+                s0 = "$head$tail"
+            }
+        }
+    }
+    let t = named(r, mut w, s0, fi, at, tparams)
+    t.dim = dim
+    t.a = args
+    t
+}
+
+/// The nested type `name` of `t` or of one of its ancestors, or NONE.
+fn nested(r: R, mut w: W, t: u32, name: str, d: u32) -> u32 {
+    let own = kid(r, t, name)
+    if own is .Some(id) { return id }
+    if d < 6 {
+        // While the program is loaded the supers are worked out on demand; afterwards they are in the program.
+        let loading = w.state.len() > 0
+        if loading { super_of(r, mut w, t) }
+        let i = t.to_u64()
+        let n = if loading { w.sup[i].len() } else { r.types[i].next_all.to_u64() }
+        let ups: Vec<u32> = []
+        for k in 0..n {
+            let p = if loading { w.sup[i][k].p } else { r.sup[r.types[i].sup.to_u64() + k].p }
+            if p != grafel.types.NONE { ups.push(p) }
+        }
+        for up in ups {
+            let id = nested(r, mut w, up, name, d + 1)
+            if id != grafel.types.NONE { return id }
+        }
+    }
+    grafel.types.NONE
+}
+
+fn is_tparam(r: R, t: u32, s: str) -> bool {
+    t_has_tparam(r, t, s)
+}
+
+/// What a name without arguments or brackets means, seen from type `at` of file `fi`.
+fn named(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types.Typ {
+    if s == "" || s == "var" { return grafel.types.unknown() }
+    if grafel.resolve.java.is_primitive(s) { return grafel.types.library(s, []) }
+    let segs = s.split(".")
+    let first = segs[0].clone()
+    let dotted = segs.len() > 1
+    if !dotted {
+        for i in 0..tparams.len() {
+            if tparams[i] == s { return grafel.types.Typ { v: s.clone() } }
+        }
+    }
+    let id = grafel.types.NONE
+    let lib = ""
+    let t = at
+    while t != grafel.types.NONE && id == grafel.types.NONE {
+        if !dotted && is_tparam(r, t, s) { return grafel.types.Typ { v: s.clone() } }
+        if t_is(r, t, first) {
+            id = t
+        } else {
+            id = nested(r, mut w, t, first, 0)
+        }
+        t = t_at(r, t).parent
+    }
+    if id == grafel.types.NONE { id = top(r, fi, first) ?? grafel.types.NONE }
+    if id == grafel.types.NONE {
+        let imp = f_import(r, fi, first)
+        if imp is .Some(p) {
+            id = pick_fq(r, p, fi)
+            if id == grafel.types.NONE {
+                if fq_ids(r, p).len() > 0 { return grafel.types.unknown() }
+                lib = p.clone()
+            }
+        }
+    }
+    if id == grafel.types.NONE && lib == "" {
+        let pkg = f_pkg(r, fi)
+        id = pick_fq(r, "$pkg.$first", fi)
+    }
+    if id == grafel.types.NONE && lib == "" { id = wild_pick(r, first, fi) }
+    if id == grafel.types.NONE && lib == "" {
+        if dotted {
+            let x = pick_fq(r, s, fi)
+            if x != grafel.types.NONE { return grafel.types.project(x, []) }
+        }
+        lib = lib_name(r, first, fi)
+        if lib == "" {
+            if first == "" { return grafel.types.unknown() }
+            let c = first.byte(0)
+            if grafel.resolve.java.is_lang_type(first) {
+                lib = "java.lang.$first"
+            } else if dotted && c >= 'a' && c <= 'z' {
+                return grafel.types.library(s, [])
+            } else if c >= 'A' && c <= 'Z' {
+                lib = "?.$first"
+            } else {
+                return grafel.types.unknown()
+            }
+        }
+    }
+    for i in 1..segs.len() {
+        let seg = segs[i].clone()
+        if id != grafel.types.NONE {
+            id = nested(r, mut w, id, seg, 0)
+            if id == grafel.types.NONE { return grafel.types.unknown() }
+        } else {
+            lib = "$lib.$seg"
+        }
+    }
+    if id != grafel.types.NONE { return grafel.types.project(id, []) }
+    grafel.types.library(lib, [])
+}
+
+/// The one type called `first` among the wildcard imports.
+fn wild_pick(r: R, first: str, fi: u32) -> u32 {
+    let hit: Vec<u32> = []
+    for star in f_stars(r, fi) {
+        for id in fq_ids(r, "$star.$first") { hit.push(id) }
+    }
+    pick(r, hit, fi)
+}
+
+/// The library table's name for `first` in java.lang or a wildcard import. The last match wins.
+fn lib_name(r: R, first: str, fi: u32) -> str {
+    let lib = ""
+    let std_name = "java.lang.$first"
+    if r.lib.contains(std_name) { lib = std_name.clone() }
+    for star in f_stars(r, fi) {
+        let full = "$star.$first"
+        if r.lib.contains(full) { lib = full.clone() }
+    }
+    lib
+}
+
+/// Works out the supers of `t` once. While that runs, `t` has none, which also stops cycles.
+fn super_of(r: R, mut w: W, t: u32) {
+    let i = t.to_u64()
+    if w.state[i] != 0 { return }
+    w.state[i] = 1
+    let ext = t_parents(r, t)
+    let tparams = t_tparams(r, t)
+    let file = r.types[i].file
+    let parent = r.types[i].parent
+    let out: Vec<grafel.types.Typ> = []
+    for e in ext { out.push(typ(r, mut w, e, file, parent, tparams)) }
+    w.sup[i] = out
+    w.state[i] = 2
+}
+
+/// Go works these out on demand; its first demands come in this same order.
+fn fill_supers(mut r: R) {
+    let w = empty_w()
+    for _ in 0..r.types.len() { w.state.push(0); w.sup.push([]) }
+    for t in 0..r.types.len() { super_of(r, mut w, t.to_u32()) }
+    for t in 0..r.types.len() {
+        r.types[t].sup = r.sup.len().to_u32()
+        for x in w.sup[t] { r.sup.push(x.clone()) }
+    }
+}
+
+fn seen_params(r: R, c: [Cand], x: MRow) -> bool {
+    for i in 0..c.len() {
+        if m_same_params(r, m_row(r, c[i].t.to_u64(), c[i].m.to_u64()), x) { return true }
+    }
+    false
+}

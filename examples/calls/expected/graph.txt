@@ -1,0 +1,501 @@
+Audit -PASSES_NAME-> GoB  :26
+Bus -PASSES_NAME-> TsSend  :27
+Clicks -PASSES_NAME-> PyWrite  :28
+Events -PASSES_NAME-> TsSend  :27
+Files -PASSES_NAME-> PyWrite  :28
+Flow -PASSES_NAME-> TsSend  :27
+GoA -RUNS-> main  :25
+GoB -RUNS-> main  :26
+JavaFn -RUNS-> OrderHandler.java  :29
+Listener.java -IMPORTS-> outside -1  :1
+Listener.java -IMPORTS-> outside -2  :1
+Listener.java -IMPORTS-> outside -3  :1
+Listener.on -CALLS-> outside -4  :19
+Listener.on -RECEIVES_FROM-> legacy-queue  :16
+Listener.on -SENDS_TO-> alerts  :19
+New -CREATES-> Publisher  :16
+NewOrders -CREATES-> Orders  :17
+Notifier.notify -CALLS-> outside -36  :9
+Notifier.notify -SENDS_TO-> Events  :9
+OrderHandler -CALLS-> outside -10  :10
+OrderHandler -CALLS-> outside -11  :11
+OrderHandler -CALLS-> outside -12  :12
+OrderHandler.OrderHandler -CALLS-> outside -13  :17
+OrderHandler.handleRequest -CALLS-> outside -13  :22
+OrderHandler.handleRequest -CALLS-> outside -14  :22
+OrderHandler.handleRequest -CALLS-> outside -15  :22
+OrderHandler.handleRequest -CALLS-> outside -16  :22
+OrderHandler.handleRequest -CALLS-> outside -17  :22
+OrderHandler.handleRequest -CALLS-> outside -18  :22
+OrderHandler.handleRequest -CALLS-> outside -19  :26
+OrderHandler.handleRequest -CALLS-> outside -20  :27
+OrderHandler.handleRequest -CALLS-> outside -21  :29
+OrderHandler.handleRequest -CALLS-> outside -22  :31
+OrderHandler.handleRequest -CALLS-> outside -23  :31
+OrderHandler.handleRequest -CALLS-> outside -24  :31
+OrderHandler.handleRequest -SENDS_TO-> Orders  :22
+OrderHandler.handleRequest -WRITES-> orders-archive  :27
+OrderHandler.java -IMPORTS-> outside -5  :1
+OrderHandler.java -IMPORTS-> outside -6  :1
+OrderHandler.java -IMPORTS-> outside -7  :1
+OrderHandler.java -IMPORTS-> outside -8  :1
+OrderHandler.java -IMPORTS-> outside -9  :1
+OrderRepo.__init__ -CALLS-> outside -59  :9
+OrderRepo.save -CALLS-> outside -60  :13
+OrderRepo.save -WRITES-> Table  :13
+Orders -PASSES_NAME-> GoA  :25
+Orders -PASSES_NAME-> JavaFn  :29
+Orders.Partner -CALLS-> outside -69  :32
+Orders.Partner -CALLS-> outside -75  :32
+Orders.Partner -READS-> partners  :32
+Orders.Put -CALLS-> outside -69  :22
+Orders.Put -CALLS-> outside -73  :22
+Orders.Put -WRITES-> Table  :22
+Orders.PutAll -CALLS-> outside -74  :27
+Orders.PutAll -WRITES-> Table  :27
+Publisher.Send -CALLS-> outside -68  :21
+Publisher.Send -CALLS-> outside -69  :21
+Publisher.Send -SENDS_TO-> Audit  :21
+Publisher.Send -SENDS_TO-> Orders  :21
+PyWrite -RUNS-> main  :28
+Table -PASSES_NAME-> GoA  :25
+Table -PASSES_NAME-> PyWrite  :28
+Table -PASSES_NAME-> TsSend  :27
+TsSend -RUNS-> handler  :27
+app.ts -IMPORTS-> outside -25  :1
+app.ts -IMPORTS-> outside -26  :1
+app.ts -IMPORTS-> outside -27  :1
+app.ts -IMPORTS-> outside -28  :1
+app.ts -IMPORTS-> outside -29  :1
+app.ts -IMPORTS-> outside -30  :1
+app.ts -IMPORTS-> outside -31  :1
+app.ts -IMPORTS-> outside -32  :1
+app.ts -IMPORTS-> outside -33  :1
+app.ts -IMPORTS-> outside -34  :1
+fact Audit app = infra/app.ts
+fact Audit app_stages = -
+fact Audit env = QUEUE_URL
+fact Audit file = infra/app.ts
+fact Audit origin = created
+fact Audit path = Shop/Audit
+fact Audit qname = cdk:infra/app.ts:Shop/Audit
+fact Audit stages = -
+fact Audit stages = -
+fact Audit when = always
+fact Audit when = always
+fact Bus app = infra/app.ts
+fact Bus app_stages = -
+fact Bus env = BUS
+fact Bus file = infra/app.ts
+fact Bus origin = created
+fact Bus path = Shop/Bus
+fact Bus qname = cdk:infra/app.ts:Shop/Bus
+fact Bus stages = -
+fact Bus stages = -
+fact Bus when = always
+fact Bus when = always
+fact Clicks app = infra/app.ts
+fact Clicks app_stages = -
+fact Clicks env = STREAM
+fact Clicks file = infra/app.ts
+fact Clicks origin = created
+fact Clicks path = Shop/Clicks
+fact Clicks qname = cdk:infra/app.ts:Shop/Clicks
+fact Clicks stages = -
+fact Clicks stages = -
+fact Clicks when = always
+fact Clicks when = always
+fact Events app = infra/app.ts
+fact Events app_stages = -
+fact Events env = TOPIC_ARN
+fact Events file = infra/app.ts
+fact Events origin = created
+fact Events path = Shop/Events
+fact Events qname = cdk:infra/app.ts:Shop/Events
+fact Events stages = -
+fact Events stages = -
+fact Events when = always
+fact Events when = always
+fact Files app = infra/app.ts
+fact Files app_stages = -
+fact Files env = BUCKET
+fact Files file = infra/app.ts
+fact Files origin = created
+fact Files path = Shop/Files
+fact Files qname = cdk:infra/app.ts:Shop/Files
+fact Files stages = -
+fact Files stages = -
+fact Files when = always
+fact Files when = always
+fact Flow app = infra/app.ts
+fact Flow app_stages = -
+fact Flow env = MACHINE
+fact Flow file = infra/app.ts
+fact Flow origin = created
+fact Flow path = Shop/Flow
+fact Flow qname = cdk:infra/app.ts:Shop/Flow
+fact Flow stages = -
+fact Flow stages = -
+fact Flow states = P
+fact Flow when = always
+fact Flow when = always
+fact GoA app = infra/app.ts
+fact GoA app_stages = -
+fact GoA file = infra/app.ts
+fact GoA origin = created
+fact GoA path = Shop/GoA
+fact GoA qname = cdk:infra/app.ts:Shop/GoA
+fact GoA stages = -
+fact GoA stages = -
+fact GoA vars = QUEUE_URL=Shop/Orders.queueUrl
+TABLE=Shop/Table.tableName
+fact GoA when = always
+fact GoA when = always
+fact GoB app = infra/app.ts
+fact GoB app_stages = -
+fact GoB file = infra/app.ts
+fact GoB origin = created
+fact GoB path = Shop/GoB
+fact GoB qname = cdk:infra/app.ts:Shop/GoB
+fact GoB stages = -
+fact GoB stages = -
+fact GoB vars = QUEUE_URL=Shop/Audit.queueUrl
+fact GoB when = always
+fact GoB when = always
+fact JavaFn app = infra/app.ts
+fact JavaFn app_stages = -
+fact JavaFn file = infra/app.ts
+fact JavaFn note = handler=infra/app.ts:29
+fact JavaFn origin = created
+fact JavaFn path = Shop/JavaFn
+fact JavaFn qname = cdk:infra/app.ts:Shop/JavaFn
+fact JavaFn stages = -
+fact JavaFn stages = -
+fact JavaFn vars = APP_QUEUE=Shop/Orders.queueUrl
+fact JavaFn when = always
+fact JavaFn when = always
+fact Listener.on file = java/src/main/java/com/acme/Listener.java
+fact Listener.on file = java/src/main/java/com/acme/Listener.java
+fact Listener.on stages = -
+fact Listener.on stages = -
+fact Notifier.notify event = kind=order
+fact Notifier.notify file = ts/notifier.ts
+fact Notifier.notify for = TsSend
+fact Notifier.notify stages = -
+fact OrderHandler.handleRequest also = java/src/main/java/com/acme/OrderHandler.java:24
+fact OrderHandler.handleRequest file = java/src/main/java/com/acme/OrderHandler.java
+fact OrderHandler.handleRequest file = java/src/main/java/com/acme/OrderHandler.java
+fact OrderHandler.handleRequest for = JavaFn
+fact OrderHandler.handleRequest for = JavaFn
+fact OrderHandler.handleRequest stages = -
+fact OrderHandler.handleRequest stages = -
+fact OrderRepo.save file = py/repo.py
+fact OrderRepo.save for = PyWrite
+fact OrderRepo.save stages = -
+fact Orders app = infra/app.ts
+fact Orders app_stages = -
+fact Orders env = APP_QUEUE
+fact Orders env = QUEUE_URL
+fact Orders file = infra/app.ts
+fact Orders file = infra/app.ts
+fact Orders origin = created
+fact Orders path = Shop/Orders
+fact Orders qname = cdk:infra/app.ts:Shop/Orders
+fact Orders stages = -
+fact Orders stages = -
+fact Orders stages = -
+fact Orders when = always
+fact Orders when = always
+fact Orders when = always
+fact Orders.Partner file = go/repo/repo.go
+fact Orders.Partner for = GoA
+fact Orders.Partner stages = -
+fact Orders.Put file = go/repo/repo.go
+fact Orders.Put for = GoA
+fact Orders.Put stages = -
+fact Orders.PutAll file = go/repo/repo.go
+fact Orders.PutAll for = GoA
+fact Orders.PutAll stages = -
+fact Placed app = infra/app.ts
+fact Placed app_stages = -
+fact Placed origin = created
+fact Placed path = Shop/Placed
+fact Placed pattern = {"source":["shop.orders"],"detailType":["OrderPlaced"]}
+fact Placed qname = cdk:infra/app.ts:Shop/Placed
+fact Placed stages = -
+fact Placed when = always
+fact Publisher.Send file = go/publisher/publisher.go
+fact Publisher.Send file = go/publisher/publisher.go
+fact Publisher.Send for = GoA
+fact Publisher.Send for = GoB
+fact Publisher.Send stages = -
+fact Publisher.Send stages = -
+fact PyWrite app = infra/app.ts
+fact PyWrite app_stages = -
+fact PyWrite file = infra/app.ts
+fact PyWrite note = handler=infra/app.ts:28
+fact PyWrite origin = created
+fact PyWrite path = Shop/PyWrite
+fact PyWrite qname = cdk:infra/app.ts:Shop/PyWrite
+fact PyWrite stages = -
+fact PyWrite stages = -
+fact PyWrite vars = TABLE=Shop/Table.tableName
+BUCKET=Shop/Files.bucketName
+STREAM=Shop/Clicks.streamName
+fact PyWrite when = always
+fact PyWrite when = always
+fact Table app = infra/app.ts
+fact Table app_stages = -
+fact Table env = TABLE
+fact Table env = TABLE
+fact Table env = TABLE
+fact Table file = infra/app.ts
+fact Table file = infra/app.ts
+fact Table file = infra/app.ts
+fact Table origin = created
+fact Table path = Shop/Table
+fact Table qname = cdk:infra/app.ts:Shop/Table
+fact Table stages = -
+fact Table stages = -
+fact Table stages = -
+fact Table stages = -
+fact Table when = always
+fact Table when = always
+fact Table when = always
+fact Table when = always
+fact TsSend app = infra/app.ts
+fact TsSend app_stages = -
+fact TsSend file = infra/app.ts
+fact TsSend note = handler=infra/app.ts:27
+fact TsSend origin = created
+fact TsSend path = Shop/TsSend
+fact TsSend qname = cdk:infra/app.ts:Shop/TsSend
+fact TsSend stages = -
+fact TsSend stages = -
+fact TsSend vars = TOPIC_ARN=Shop/Events.topicArn
+BUS=Shop/Bus.eventBusName
+TABLE=Shop/Table.tableName
+MACHINE=Shop/Flow.stateMachineArn
+fact TsSend when = always
+fact TsSend when = always
+fact alerts origin = named
+fact alerts qname = cdk:name:topic:alerts
+fact handle file = go/cmd/a/main.go
+fact handle for = GoA
+fact handle stages = -
+fact handler event = source=shop.orders;detail-type=OrderPlaced
+fact handler file = ts/send.ts
+fact handler file = ts/send.ts
+fact handler file = ts/send.ts
+fact handler for = TsSend
+fact handler for = TsSend
+fact handler for = TsSend
+fact handler selected = Placed
+fact handler stages = -
+fact handler stages = -
+fact handler stages = -
+fact legacy-queue app = infra/app.ts
+fact legacy-queue app_stages = -
+fact legacy-queue origin = created
+fact legacy-queue path = Shop/Legacy
+fact legacy-queue physical = legacy-queue
+fact legacy-queue qname = cdk:infra/app.ts:Shop/Legacy
+fact legacy-queue stages = -
+fact legacy-queue when = always
+fact main file = py/handler.py
+fact main file = py/handler.py
+fact main file = py/handler.py
+fact main for = PyWrite
+fact main for = PyWrite
+fact main for = PyWrite
+fact main stages = -
+fact main stages = -
+fact main stages = -
+fact orders-archive origin = named
+fact orders-archive qname = cdk:name:table:orders-archive
+fact partners origin = named
+fact partners qname = cdk:name:table:partners
+fact report-fn origin = named
+fact report-fn qname = cdk:name:function:report-fn
+field Config.Table: string  :4
+field Listener.sns: SnsTemplate  :7
+field Notifier.client: -  :3
+field Notifier.topic: -  :3
+field OrderHandler.enhanced: DynamoDbEnhancedClient  :9
+field OrderHandler.queueUrl: String  :9
+field OrderHandler.s3: S3Client  :9
+field OrderHandler.settings: Settings  :9
+field OrderHandler.sqs: SqsClient  :9
+field OrderRepo.table: -  :7
+field Orders.db: *dynamodb.Client  :12
+field Orders.table: string  :13
+field Publisher.client: *sqs.Client  :11
+field Publisher.url: string  :12
+field app.ts.app: -  :0
+field app.ts.audit: -  :0
+field app.ts.bus: -  :0
+field app.ts.clicks: -  :0
+field app.ts.files: -  :0
+field app.ts.flow: -  :0
+field app.ts.orders: -  :0
+field app.ts.stack: -  :0
+field app.ts.table: -  :0
+field app.ts.topic: -  :0
+field config.table: -  :1
+field config.ts.config: -  :0
+field handler.py.fn: -  :0
+field handler.py.kinesis: -  :0
+field handler.py.s3: -  :0
+field handler.py.sqs: -  :0
+field names.ts.SOURCE: -  :0
+field repo.py.ddb: -  :0
+field send.ts.bridge: -  :0
+field send.ts.docs: -  :0
+field send.ts.sfn: -  :0
+field send.ts.sqs: -  :0
+field settings.py.TABLE: -  :0
+file Listener.java  -:0  [com.acme]
+file OrderHandler.java  -:0  [com.acme]
+file app.ts  -:0
+file config.go  -:0  [example.com/shop/config]
+file config.ts  -:0
+file handler.py  -:0
+file main.go  -:0  [example.com/shop/cmd/a]
+file main.go  -:0  [example.com/shop/cmd/b]
+file names.go  -:0  [example.com/shop/names]
+file names.ts  -:0
+file notifier.ts  -:0
+file orphan.ts  -:0
+file publisher.go  -:0  [example.com/shop/publisher]
+file repo.go  -:0  [example.com/shop/repo]
+file repo.py  -:0
+file send.ts  -:0
+file settings.py  -:0
+function Bus.Publish  go/cmd/a/main.go:22
+function Listener.Listener  java/src/main/java/com/acme/Listener.java:11  [SnsTemplate]
+function Listener.on  java/src/main/java/com/acme/Listener.java:16  [String]
+function New  go/publisher/publisher.go:15
+function NewOrders  go/repo/repo.go:16
+function Notifier.constructor  ts/notifier.ts:5
+function Notifier.notify  ts/notifier.ts:8
+function OrderHandler.OrderHandler  java/src/main/java/com/acme/OrderHandler.java:16
+function OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20  [String]
+function OrderRepo.__init__  py/repo.py:8
+function OrderRepo.save  py/repo.py:12
+function Orders.Partner  go/repo/repo.go:31
+function Orders.Put  go/repo/repo.go:21
+function Orders.PutAll  go/repo/repo.go:26
+function Publisher.Send  go/publisher/publisher.go:20
+function handle  go/cmd/a/main.go:24
+function handle  go/cmd/b/main.go:12
+function handler  ts/send.ts:18
+function lookup  ts/send.ts:14
+function main  go/cmd/a/main.go:45
+function main  go/cmd/b/main.go:17
+function main  py/handler.py:13
+function orphan  ts/orphan.ts:4
+handle -CALLS-> Bus.Publish  :41
+handle -CALLS-> New  :13
+handle -CALLS-> New  :27
+handle -CALLS-> NewOrders  :29
+handle -CALLS-> Orders.Partner  :32
+handle -CALLS-> Orders.Put  :30
+handle -CALLS-> Orders.PutAll  :31
+handle -CALLS-> Publisher.Send  :13
+handle -CALLS-> Publisher.Send  :28
+handle -CALLS-> outside -66  :26
+handle -CALLS-> outside -67  :13
+handle -CALLS-> outside -67  :27
+handle -CALLS-> outside -68  :34
+handle -CALLS-> outside -69  :34
+handle -CREATES-> Bus  :41
+handle -SENDS_TO-> legacy-queue  :34
+handler -CALLS-> Notifier.notify  :20
+handler -CALLS-> lookup  :26
+handler -CALLS-> outside -38  :26
+handler -CALLS-> outside -44  :22
+handler -CALLS-> outside -45  :24
+handler -CALLS-> outside -46  :24
+handler -CALLS-> outside -47  :30
+handler -CREATES-> Notifier  :19
+handler -READS-> Table  :24
+handler -SENDS_TO-> Bus  :22
+handler -SENDS_TO-> Flow  :30
+handler.py -IMPORTS-> outside -48  :1
+handler.py -IMPORTS-> outside -49  :1
+handler.py -IMPORTS-> repo.py  :1
+handler.py -IMPORTS-> settings.py  :1
+job GoA  infra/app.ts:25
+job GoB  infra/app.ts:26
+job JavaFn  infra/app.ts:29
+job PyWrite  infra/app.ts:28
+job TsSend  infra/app.ts:27
+job report-fn  -:0
+lookup -CALLS-> outside -42  :15
+lookup -CALLS-> outside -43  :15
+machine Flow  infra/app.ts:22
+main -CALLS-> OrderRepo.save  :14
+main -CALLS-> outside -50  :14
+main -CALLS-> outside -51  :16
+main -CALLS-> outside -52  :16
+main -CALLS-> outside -53  :18
+main -CALLS-> outside -54  :18
+main -CALLS-> outside -55  :20
+main -CALLS-> outside -56  :22
+main -CALLS-> outside -57  :24
+main -CALLS-> outside -58  :25
+main -CALLS-> outside -70  :18
+main -CALLS-> outside -70  :46
+main -SENDS_TO-> Clicks  :18
+main -SENDS_TO-> report-fn  :22
+main -WRITES-> Files  :16
+main.go -IMPORTS-> outside -48  :1
+main.go -IMPORTS-> outside -48  :1
+main.go -IMPORTS-> outside -61  :1
+main.go -IMPORTS-> outside -61  :1
+main.go -IMPORTS-> outside -62  :1
+main.go -IMPORTS-> outside -62  :1
+main.go -IMPORTS-> outside -63  :1
+main.go -IMPORTS-> outside -64  :1
+main.go -IMPORTS-> outside -65  :1
+notifier.ts -IMPORTS-> outside -35  :1
+orphan -CALLS-> outside -38  :5
+orphan.ts -IMPORTS-> outside -37  :1
+publisher.go -IMPORTS-> outside -61  :1
+publisher.go -IMPORTS-> outside -63  :1
+publisher.go -IMPORTS-> outside -64  :1
+repo.go -IMPORTS-> outside -61  :1
+repo.go -IMPORTS-> outside -63  :1
+repo.go -IMPORTS-> outside -71  :1
+repo.go -IMPORTS-> outside -72  :1
+repo.py -IMPORTS-> outside -48  :1
+repo.py -IMPORTS-> outside -49  :1
+schedule Placed  infra/app.ts:23
+send.ts -IMPORTS-> config.ts  :1
+send.ts -IMPORTS-> names.ts  :1
+send.ts -IMPORTS-> notifier.ts  :1
+send.ts -IMPORTS-> outside -37  :1
+send.ts -IMPORTS-> outside -39  :1
+send.ts -IMPORTS-> outside -40  :1
+send.ts -IMPORTS-> outside -41  :1
+settings.py -IMPORTS-> outside -48  :1
+table Files  infra/app.ts:20
+table Table  infra/app.ts:18
+table orders-archive  -:0
+table partners  -:0
+topic Audit  infra/app.ts:15
+topic Bus  infra/app.ts:19
+topic Clicks  infra/app.ts:21
+topic Events  infra/app.ts:17
+topic Orders  infra/app.ts:14
+topic alerts  -:0
+topic legacy-queue  infra/app.ts:16
+type Bus  go/cmd/a/main.go:20
+type Config  go/config/config.go:3
+type Listener  java/src/main/java/com/acme/Listener.java:7
+type Notifier  ts/notifier.ts:3
+type OrderHandler  java/src/main/java/com/acme/OrderHandler.java:9
+type OrderRepo  py/repo.py:7
+type Orders  go/repo/repo.go:11
+type Publisher  go/publisher/publisher.go:10
+type config  ts/config.ts:1

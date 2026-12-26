@@ -1,0 +1,598 @@
+/// CDK reader, part 9: workflows (Step Functions, as constructs or as ASL), filters as text, and names that say
+/// which resource is meant without holding it (exports and ARNs written as text).
+namespace grafel.cdk
+
+/// One step from a state to another: `next`, `choice`, `default`, `catch`, `each` (of a Map), `branch`.
+struct SEdge { from: u32, to: u32, how: str }
+
+// ---- states written as constructs ----
+
+fn is_state(it: It, r: u32) -> bool {
+    let lib = it.res[r.to_u64()].lib.clone()
+    tstr(it, class_spec(it, lib), "state") != ""
+}
+
+/// The state a chain or state value starts at.
+fn state_of(it: It, v: u32) -> Option<u32> {
+    match get(it, v) {
+        .Res(r) => if is_state(it, r) { .Some(r) } else { .None },
+        .OneOf(a) => {
+            for x in it.arrs[a.to_u64()] {
+                if state_of(it, x) is .Some(r) { return .Some(r) }
+            }
+            .None
+        }
+        _ => .None,
+    }
+}
+
+fn step_to(mut it: It, from: u32, v: u32, how: str) {
+    for x in alts(it, v) {
+        if state_of(it, x) is .Some(to) {
+            if it.sedges.len() >= MAX_LIST { report(mut it, "limit: a workflow with too many steps"); return }
+            it.sedges.push(SEdge { from, to, how: how.clone() })
+        }
+    }
+}
+
+fn state_type(it: It, r: u32) -> str {
+    let lib = it.res[r.to_u64()].lib.clone()
+    tstr(it, class_spec(it, lib), "state")
+}
+
+fn has_edge(it: It, from: u32, how: str) -> bool {
+    for i in 0..it.sedges.len() {
+        if it.sedges[i].from == from && it.sedges[i].how == how { return true }
+    }
+    false
+}
+
+/// The states a chain that starts at `from` ends in: what `.next` is added to.
+fn chain_ends(mut it: It, from: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let seen: Map<u32, bool> = []
+    let todo: Vec<u32> = [from]
+    let at: u64 = 0
+    while at < todo.len() {
+        let r = todo[at]
+        at += 1
+        if seen.contains(r) { continue }
+        seen.insert(r, true)
+        charge(mut it, it.sedges.len() / 8 + 1, 0)
+        if !step(mut it) { break }
+        let kind = state_type(it, r)
+        let choice = kind == "Choice"
+        let onward = false
+        for i in 0..it.sedges.len() {
+            if it.sedges[i].from != r { continue }
+            let how = it.sedges[i].how.clone()
+            if how == "next" || (choice && (how == "choice" || how == "default")) {
+                todo.push(it.sedges[i].to)
+                onward = true
+            }
+        }
+        if choice {
+            // Without `otherwise`, what follows `afterwards` is also where no condition leads.
+            let f = it.res[r.to_u64()].fields
+            if entry_at(it, f, "%after") is .Some(_) && !has_edge(it, r, "default") && !has_edge(it, r, "next") { out.push(r) }
+        } else if !onward && kind != "Succeed" && kind != "Fail" {
+            out.push(r)
+        }
+    }
+    out
+}
+
+fn link_next(mut it: It, from: u32, to: u32) {
+    for e in chain_ends(mut it, from) {
+        let how = if state_type(it, e) == "Choice" { "default" } else { "next" }
+        step_to(mut it, e, to, how)
+    }
+}
+
+/// A method of a state or chain.
+fn state_method(mut it: It, r: u32, name: str, args: [u32]) -> u32 {
+    let me = val(mut it, V.Res(r))
+    let a0 = arg(args, 0)
+    match name {
+        "next" => link_next(mut it, r, a0),
+        "when" => step_to(mut it, r, arg(args, 1), "choice"),
+        "otherwise" => step_to(mut it, r, a0, "default"),
+        "afterwards" => {
+            let f = it.res[r.to_u64()].fields
+            obj_put(mut it, f, "%after", V_TRUE, 0, 0, "")
+        }
+        "addCatch" => step_to(mut it, r, a0, "catch"),
+        "itemProcessor" | "iterator" => step_to(mut it, r, a0, "each"),
+        "branch" => { for x in args { step_to(mut it, r, x, "branch") } }
+        "addRetry" | "addPrefix" | "prefixStates" | "toSingleState" => {}
+        _ => {
+            let lib = it.res[r.to_u64()].lib.clone()
+            report(mut it, "unknown method $lib.$name")
+            return unk(mut it, name)
+        }
+    }
+    me
+}
+
+// ---- machines ----
+
+fn state_name(it: It, r: u32) -> str {
+    let f = it.res[r.to_u64()].fields
+    let props = obj_get(it, f, "%props")
+    let given = field_of_val(it, props, "stateName")
+    if !(get(it, given) is .Undef) { return show_str(it, given) }
+    let path = it.res[r.to_u64()].path.clone()
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// `dynamodb:GetItem` from a service and an action written in the SDK's way.
+fn action_name(service: str, action: str) -> str {
+    if action == "" { return "" }
+    let head = upper(action[0..action.floor_char_boundary(1)].clone(), true)
+    let tail = action[head.len()..action.len()].clone()
+    let s = if service == "eventbridge" { "events" } else if service == "sfn" { "states" } else { service.clone() }
+    "$s:$head$tail"
+}
+
+/// The link a machine has to a target of this kind.
+fn flow_kind(kind: str, action: str) -> str {
+    if kind == "function" || kind == "state-machine" || kind == "task" { return "TRIGGERS" }
+    if kind == "table" || kind == "bucket" {
+        let out: Vec<str> = []
+        action_kinds(action, kind, mut out)
+        if out.contains("MAY_WRITE") { return "MAY_WRITE" }
+        return "MAY_READ"
+    }
+    "SENDS_TO"
+}
+
+fn machine_link(mut it: It, machine: u32, what: u32, action: str, state: str, pos: u64, file: u32, line: u32) {
+    for t in targets_of(mut it, what, 0) {
+        let tk = it.res[t.to_u64()].kind.clone()
+        let kind = if tk == "" { "auto" } else { flow_kind(tk, action) }
+        add_link(mut it, machine, t, kind, file, line, "", "", it.cond.clone())
+        let n = it.links.len()
+        if n > 0 && it.links[n - 1].from == machine && it.links[n - 1].to == t {
+            it.links[n - 1].state = state.clone()
+            it.links[n - 1].pos = "$pos"
+        }
+    }
+}
+
+/// The states reachable from a start, in the order a reader meets them, and what each runs.
+fn walk_states(mut it: It, machine: u32, start: u32) {
+    let order: Vec<u32> = [start]
+    let seen: Map<u32, bool> = []
+    seen.insert(start, true)
+    let shape = ""
+    let at: u64 = 0
+    while at < order.len() {
+        let r = order[at]
+        at += 1
+        charge(mut it, it.sedges.len() / 8 + 1, 64)
+        if !step(mut it) { break }
+        let name = state_name(it, r)
+        let next = ""
+        for i in 0..it.sedges.len() {
+            if it.sedges[i].from != r { continue }
+            let to = it.sedges[i].to
+            let mark = match it.sedges[i].how { "next" => ">", "choice" => "~", "default" => ":", "catch" => "!", "each" => "*", "branch" => "&", _ => ">" }
+            next.push(mark)
+            next.push(state_name(it, to))
+            if !seen.contains(to) && order.len() < 500 {
+                seen.insert(to, true)
+                order.push(to)
+            }
+        }
+        if shape.len() < 4000 {
+            if shape != "" { shape.push(";") }
+            shape.push(name)
+            shape.push(next)
+        }
+        run_state(mut it, machine, r, name, at)
+    }
+    let f = it.res[machine.to_u64()].fields
+    let v = str_val(mut it, shape)
+    obj_put(mut it, f, "%states", v, 0, 0, "")
+}
+
+/// What a task state written as a construct runs.
+fn run_state(mut it: It, machine: u32, r: u32, name: str, pos: u64) {
+    let i = r.to_u64()
+    let lib = it.res[i].lib.clone()
+    let spec = class_spec(it, lib)
+    let f = it.res[i].fields
+    let props = obj_get(it, f, "%props")
+    let file = it.res[i].file
+    let line = it.res[i].line
+    let targets = field_of_val(it, spec, "target")
+    if items_of(it, targets) is .Some(paths) {
+        for p in paths {
+            let path = show_str(it, p)
+            let found: Vec<At> = []
+            walk_path(mut it, props, path.split("."), 0, file, line, "", mut found)
+            let action = tstr(it, spec, "action")
+            for k in 0..found.len() { machine_link(mut it, machine, found[k].v, action, name, pos, found[k].file, found[k].line) }
+        }
+    }
+    let call = tstr(it, spec, "call")
+    if call == "aws" {
+        let s = field_of_val(it, props, "service")
+        let a = field_of_val(it, props, "action")
+        let action = action_name(show_str(it, s), show_str(it, a))
+        let found: Vec<(u32, str)> = []
+        for key in ["iamResources", "parameters"] {
+            let v = field_of_val(it, props, key)
+            deep_refs(it, v, 0, mut found)
+        }
+        for x in found {
+            let (t, attr) = x
+            let v = val(mut it, V.Attr(t, attr.clone()))
+            machine_link(mut it, machine, v, action, name, pos, file, line)
+        }
+    } else if call == "custom" {
+        let j = field_of_val(it, props, "stateJson")
+        asl_state(mut it, machine, j, V_UNDEF, name, pos, file, line)
+    }
+}
+
+// ---- machines written in the Amazon States Language ----
+
+/// A value of a definition: `${X}` stands for the substitution `X`.
+fn substituted(mut it: It, v: u32, subs: u32) -> u32 {
+    let .Some(s) = known_str(it, v) else { return v }
+    if !s.contains("$${") { return v }
+    let parts = s.split("$${")
+    let out = str_val(mut it, parts[0].clone())
+    for i in 1..parts.len() {
+        let one = parts[i].split("}")
+        if one.len() < 2 { return v }
+        let got = field_of_val(it, subs, one[0])
+        let x = if get(it, got) is .Undef { unk(mut it, one[0].clone()) } else { got }
+        let empty = str_val(mut it, "")
+        out = if parts[0] == "" && parts.len() == 2 && one[1] == "" { x } else {
+            let y = joined(mut it, out, x)
+            let tail = if one.len() == 2 { str_val(mut it, one[1].clone()) } else { empty }
+            joined(mut it, y, tail)
+        }
+    }
+    out
+}
+
+fn param(it: It, params: u32, key: str) -> u32 { field_of_val(it, params, key) }
+
+/// One state of a definition: what it runs.
+fn asl_state(mut it: It, machine: u32, state: u32, subs: u32, name: str, pos: u64, file: u32, line: u32) {
+    let res = field_of_val(it, state, "Resource")
+    if get(it, res) is .Undef { return }
+    let params = field_of_val(it, state, "Parameters")
+    if get(it, params) is .Undef { params = field_of_val(it, state, "Arguments") }
+    let written = substituted(mut it, res, subs)
+    let text = show_str(it, written)
+    if !text.starts_with("arn:aws:states:::") {
+        // The ARN of a function, or of an activity.
+        flow_value(mut it, machine, written, "lambda:InvokeFunction", name, pos, file, line)
+        return
+    }
+    let after = text[17..text.len()].clone()
+    let parts = after.split(":")
+    if parts.len() < 2 { return }
+    let service = parts[0].clone()
+    if service == "aws-sdk" && parts.len() >= 3 {
+        let action = action_name(parts[1], parts[2].split(".")[0])
+        let found: Vec<u32> = []
+        leaves(it, params, 0, mut found)
+        for x in found {
+            let v = substituted(mut it, x, subs)
+            flow_value(mut it, machine, v, action, name, pos, file, line)
+        }
+        return
+    }
+    let action = action_name(service, parts[1].split(".")[0])
+    let key = match service {
+        "lambda" => "FunctionName",
+        "sqs" => "QueueUrl",
+        "sns" => "TopicArn",
+        "dynamodb" => "TableName",
+        "states" => "StateMachineArn",
+        "ecs" => "TaskDefinition",
+        "s3" => "Bucket",
+        _ => "",
+    }
+    if service == "events" {
+        let entries = param(it, params, "Entries")
+        if items_of(it, entries) is .Some(list) {
+            for e in list {
+                let bus = param(it, e, "EventBusName")
+                let v = substituted(mut it, bus, subs)
+                flow_value(mut it, machine, v, action, name, pos, file, line)
+            }
+        }
+        return
+    }
+    if key == "" { return }
+    let p = param(it, params, key)
+    let v = substituted(mut it, p, subs)
+    flow_value(mut it, machine, v, action, name, pos, file, line)
+}
+
+/// The values inside a value, for calls whose target could be any of them.
+fn leaves(it: It, v: u32, d: u32, mut out: Vec<u32>) {
+    if d > 6 || out.len() > 200 { return }
+    match get(it, v) {
+        .Obj(o) => { for x in values_of(it, o) { leaves(it, x, d + 1, mut out) } }
+        .Arr(a) => { for x in arr_items(it, a) { leaves(it, x, d + 1, mut out) } }
+        _ => out.push(v),
+    }
+}
+
+/// A target given by a value of a definition: a resource it holds, or a name written as text.
+fn flow_value(mut it: It, machine: u32, v: u32, action: str, state: str, pos: u64, file: u32, line: u32) {
+    if targets_of(mut it, v, 0).len() > 0 {
+        machine_link(mut it, machine, v, action, state, pos, file, line)
+        return
+    }
+    let text = show_str(it, v)
+    let service = action.split(":")[0].clone()
+    let named = named_by_text(text, service)
+    if named != "" {
+        it.grants.push(Grant { target: NONE, who: machine, kind: flow_kind(kind_of_service(service), action), file, line, cond: it.cond.clone(), note: "", by_name: named, state: state.clone(), pos: "$pos" })
+    }
+}
+
+/// The states of a definition given as a value, from `StartAt` on.
+fn walk_asl(mut it: It, machine: u32, def: u32, subs: u32, file: u32, line: u32) {
+    let todo: Vec<(u32, str)> = []
+    let shape = ""
+    let pos: u64 = 0
+    let top = field_of_val(it, def, "States")
+    let start = field_of_val(it, def, "StartAt")
+    if get(it, top) is .Undef || get(it, start) is .Undef {
+        report(mut it, "a workflow definition that is not read")
+        return
+    }
+    todo.push((def, show_str(it, start)))
+    let seen: Map<str, bool> = []
+    let at: u64 = 0
+    while at < todo.len() && at < 500 {
+        let (scope, name) = todo[at]
+        let n = name.clone()
+        at += 1
+        let states = field_of_val(it, scope, "States")
+        let key = "$scope|$n"
+        if seen.contains(key) { continue }
+        seen.insert(key, true)
+        let st = field_of_val(it, states, n)
+        if get(it, st) is .Undef { continue }
+        if !step(mut it) { break }
+        pos += 1
+        let next = ""
+        let nx = field_of_val(it, st, "Next")
+        if !(get(it, nx) is .Undef) { let t = show_str(it, nx); next.push(">"); next.push(t); todo.push((scope, t)) }
+        let choices = field_of_val(it, st, "Choices")
+        if items_of(it, choices) is .Some(list) {
+            for c in list {
+                let cn = field_of_val(it, c, "Next")
+                if !(get(it, cn) is .Undef) { let t = show_str(it, cn); next.push("~"); next.push(t); todo.push((scope, t)) }
+            }
+        }
+        let dflt = field_of_val(it, st, "Default")
+        if !(get(it, dflt) is .Undef) { let t = show_str(it, dflt); next.push(":"); next.push(t); todo.push((scope, t)) }
+        let catches = field_of_val(it, st, "Catch")
+        if items_of(it, catches) is .Some(list) {
+            for c in list {
+                let cn = field_of_val(it, c, "Next")
+                if !(get(it, cn) is .Undef) { let t = show_str(it, cn); next.push("!"); next.push(t); todo.push((scope, t)) }
+            }
+        }
+        for k in ["ItemProcessor", "Iterator"] {
+            let sub = field_of_val(it, st, k)
+            if !(get(it, sub) is .Undef) {
+                let s = field_of_val(it, sub, "StartAt")
+                let t = show_str(it, s)
+                next.push("*")
+                next.push(t)
+                todo.push((sub, t))
+            }
+        }
+        let branches = field_of_val(it, st, "Branches")
+        if items_of(it, branches) is .Some(list) {
+            for b in list {
+                let s = field_of_val(it, b, "StartAt")
+                let t = show_str(it, s)
+                next.push("&")
+                next.push(t)
+                todo.push((b, t))
+            }
+        }
+        if shape.len() < 4000 {
+            if shape != "" { shape.push(";") }
+            shape.push(n)
+            shape.push(next)
+        }
+        asl_state(mut it, machine, st, subs, n, pos, file, line)
+    }
+    let f = it.res[machine.to_u64()].fields
+    let v = str_val(mut it, shape)
+    obj_put(mut it, f, "%states", v, 0, 0, "")
+}
+
+/// A definition that is JSON text.
+fn parse_definition(mut it: It, text: [u8]) -> u32 {
+    let top = std.json.Cursor.new(text)
+    try {
+        match top.next_doc()? {
+            .Some(d) => json_value(mut it, d)?,
+            .None => V_UNDEF,
+        }
+    } catch {
+        std.json.Bad { .. } => V_UNDEF,
+        std.Malformed { .. } => V_UNDEF,
+    }
+}
+
+/// The definition of one machine, whichever way it was written. `l` reads definition files.
+fn read_machine(mut it: It, mut l: Load, r: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let i = r.to_u64()
+    let f = it.res[i].fields
+    let props = obj_get(it, f, "%props")
+    let file = it.res[i].file
+    let line = it.res[i].line
+    let def = V_UNDEF
+    for key in ["definitionBody", "definition", "definitionString", "definitionS3Location"] {
+        let v = field_of_val(it, props, key)
+        if !(get(it, v) is .Undef) { def = v; break }
+    }
+    if get(it, def) is .Undef { return }
+    let subs = field_of_val(it, props, "definitionSubstitutions")
+    if state_of(it, def) is .Some(start) {
+        walk_states(mut it, r, start)
+        return
+    }
+    if get(it, def) is .Libv(lv) {
+        let key = it.libs[lv.to_u64()].key.clone()
+        let a0 = arg(it.libs[lv.to_u64()].args, 0)
+        if key.ends_with(".fromChainable") {
+            if state_of(it, a0) is .Some(start) { walk_states(mut it, r, start) }
+            return
+        }
+        if key.ends_with(".fromFile") {
+            let .Some(path) = code_path(it, a0) else { report(mut it, "a workflow definition file whose path is not known"); return }
+            let .Some(data) = input(mut l, path)? else { report(mut it, "a workflow definition file that is missing"); return }
+            let clean = strip_json(data.view_of())
+            def = parse_definition(mut it, clean.view_of())
+            if get(it, def) is .Undef { report(mut it, "a workflow definition that is not JSON"); return }
+        } else if key.ends_with(".fromString") {
+            def = a0
+        }
+    }
+    // Text: what JSON.stringify was given, what Fn.sub filled in, or JSON itself.
+    if it.subbed.get_cloned(def) is .Some(how) {
+        let args = arr_items(it, how)
+        def = arg(args, 0)
+        subs = arg(args, 1)
+    }
+    if it.stringified.get_cloned(def) is .Some(whole) { def = whole }
+    if known_str(it, def) is .Some(text) {
+        let b = std.bytes.of_str(text)
+        def = parse_definition(mut it, b.view_of())
+    }
+    walk_asl(mut it, r, def, subs, file, line)
+}
+
+// ---- filters and patterns, kept as text ----
+
+fn json_quote(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte('"')
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '"' || c == '\\' { out.push_byte('\\') }
+        if c == '\n' { out.push_str("\\n") } else if c == '\t' { out.push_str("\\t") } else { out.push_byte(c) }
+    }
+    out.push_byte('"')
+}
+
+fn render(mut it: It, v: u32, d: u32, mut out: std.bytes.Bytes) {
+    if d > 8 || out.len() > 2000 { out.push_str("..."); return }
+    match get(it, v) {
+        .Str(s) => json_quote(mut out, s),
+        .Num(n) => out.push_str("$n"),
+        .Bool(b) => out.push_str("$b"),
+        .Null => out.push_str("null"),
+        .Obj(o) => {
+            out.push_byte('{')
+            let first = true
+            for k in keys_of(mut it, o) {
+                let key = show_str(it, k)
+                let x = obj_get(it, o, key)
+                if !first { out.push_byte(',') }
+                first = false
+                json_quote(mut out, key)
+                out.push_byte(':')
+                render(mut it, x, d + 1, mut out)
+            }
+            out.push_byte('}')
+        }
+        .Arr(a) => {
+            out.push_byte('[')
+            let first = true
+            for x in arr_items(it, a) {
+                if !first { out.push_byte(',') }
+                first = false
+                render(mut it, x, d + 1, mut out)
+            }
+            out.push_byte(']')
+        }
+        // `FilterCriteria.filter(x)` and `FilterPattern.fromObject(x)` are x; other helpers name their test.
+        .Libv(l) => {
+            let key = it.libs[l.to_u64()].key.clone()
+            let args = it.libs[l.to_u64()].args.clone()
+            let parts = key.split(".")
+            let word = parts[parts.len() - 1].clone()
+            if word == "filter" || word == "fromObject" || word == "Filter" {
+                let one = arg(args, 0)
+                if get(it, one) is .Arr(x) && it.arrs[x.to_u64()].len() == 1 { one = it.arrs[x.to_u64()][0] }
+                render(mut it, one, d + 1, mut out)
+                return
+            }
+            out.push_byte('{')
+            json_quote(mut out, word)
+            out.push_byte(':')
+            if args.len() == 1 { render(mut it, args[0], d + 1, mut out) }
+            else {
+                let a = arr_val(mut it, args.clone())
+                render(mut it, a, d + 1, mut out)
+            }
+            out.push_byte('}')
+        }
+        .Lib(p) => { let parts = p.split("."); json_quote(mut out, parts[parts.len() - 1]) }
+        _ => json_quote(mut out, show_str(it, v)),
+    }
+}
+
+/// A filter or event pattern as JSON text, or "" when there is none.
+fn filter_text(mut it: It, v: u32) -> str {
+    if get(it, v) is .Undef { return "" }
+    // A pattern written as JSON text is that text.
+    if get(it, v) is .Str(s) { return s.clone() }
+    let out = std.bytes.Bytes.new()
+    render(mut it, v, 0, mut out)
+    out.into_str_lossy()
+}
+
+// ---- resources named by text ----
+
+fn kind_of_service(service: str) -> str {
+    match service {
+        "sqs" => "queue", "sns" => "topic", "dynamodb" => "table", "s3" => "bucket", "events" => "event-bus",
+        "lambda" => "function", "states" => "state-machine", "kinesis" => "stream", _ => "",
+    }
+}
+
+/// `kind:name` for an ARN, a queue URL or a plain name that names one resource whole, else "".
+fn named_by_text(text: str, service: str) -> str {
+    let kind = kind_of_service(service)
+    if kind == "" || text == "" || text.contains("*") || text.contains("$${?}") || text.contains("$${loop") { return "" }
+    let name = text.clone()
+    if text.starts_with("arn:") {
+        let parts = text.split(":")
+        if parts.len() < 6 || parts[2] != service { return "" }
+        name = parts[5].clone()
+        if kind == "function" || kind == "state-machine" {
+            if parts.len() < 7 { return "" }
+            name = parts[6].clone()
+        }
+        if kind == "table" || kind == "stream" || kind == "event-bus" {
+            let p = name.split("/")
+            if p.len() < 2 { return "" }
+            name = p[1].clone()
+        }
+        if kind == "bucket" { name = name.split("/")[0].clone() }
+    } else if text.starts_with("https://sqs.") {
+        let parts = text.split("/")
+        name = parts[parts.len() - 1].clone()
+    }
+    if name == "" || name.starts_with("$${") && name.ends_with("}") && !name.contains("-") { return "" }
+    "$kind:$name"
+}

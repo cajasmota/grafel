@@ -1,0 +1,609 @@
+/// TypeScript syntax to facts.
+/// Port of reference/go-typescript/extract.go lines 317-599 (the file function: the captures loop, bindNames,
+/// callback, and every case of the capture switch), with grammars/typescript/query.scm.
+/// Node numbers come src_mod the expression file (`kinds`); capture numbers are looked up once in `caps_of`.
+namespace grafel.extract.typescript
+
+/// Capture numbers of query.scm. Each is the index of its name in the compiled query.
+priv struct Caps {
+    c_import: u32
+    c_export: u32
+    c_type_class: u32
+    c_type_interface: u32
+    c_type_enum: u32
+    c_type_object: u32
+    c_type_alias: u32
+    c_type_name: u32
+    c_alias: u32
+    c_extends: u32
+    c_implements: u32
+    c_typaram: u32
+    c_fn: u32
+    c_fn_name: u32
+    c_fn_value: u32
+    c_field: u32
+    c_var_name: u32
+    c_local: u32
+    c_param: u32
+    c_param_bare: u32
+    c_loop: u32
+    c_each: u32
+    c_catch: u32
+    c_value: u32
+    c_return: u32
+    c_call: u32
+    c_callee: u32
+    c_new: u32
+    c_new_type: u32
+    c_annotation: u32
+    /// CommonJS, in javascript only: a declaration whose value is a call (`const x = require("m")`), and an assignment.
+    c_cjs_decl: u32
+    c_cjs_assign: u32
+    /// javascript only: a call through a computed callee, which stays open.
+    c_open: u32
+    /// Whether the grammar is javascript (a require binding is an import there, not a value).
+    javascript: bool
+}
+
+/// Facts of one file, as rows. The order of rows does not matter.
+pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { grafel.syntax.NoSuchName } {
+    let ids = grafel.extract.typescript.kinds(p)?
+    let caps = caps_of(p)?
+    let ncap = p.captures.len()
+    let out: Vec<grafel.wire.Row> = []
+    let all = t.captures()
+    let i: u64 = 0
+    // Captures of one match are consecutive and share `m`.
+    while i < all.len() {
+        let m = all[i].m
+        let slot: Vec<u32> = std.Vec.filled<u32>(ncap + 1, grafel.syntax.NONE)
+        // Like Go's map c: a name captured twice in one match keeps its last node.
+        while i < all.len() && all[i].m == m {
+            slot[all[i].name.to_u64()] = all[i].node
+            i += 1
+        }
+        for kk in 0..ncap {
+            if slot[kk] != grafel.syntax.NONE {
+                emit(ids, caps, t, src, slot, kk.to_u32(), slot[kk], mut out)
+            }
+        }
+    }
+    out
+}
+
+priv fn caps_of(p: grafel.syntax.Parser) -> Caps fails { grafel.syntax.NoSuchName } {
+    Caps {
+        c_import: cap_id(p, "import")?,
+        c_export: cap_id(p, "export")?,
+        c_type_class: cap_id(p, "type.class")?,
+        c_type_interface: cap_id(p, "type.interface")?,
+        c_type_enum: cap_id(p, "type.enum")?,
+        c_type_object: cap_id(p, "type.object")?,
+        c_type_alias: cap_id(p, "type.alias")?,
+        c_type_name: cap_id(p, "type.name")?,
+        c_alias: cap_id(p, "alias")?,
+        c_extends: cap_id(p, "extends")?,
+        c_implements: cap_id(p, "implements")?,
+        c_typaram: cap_id(p, "typaram")?,
+        c_fn: cap_id(p, "fn")?,
+        c_fn_name: cap_id(p, "fn.name")?,
+        c_fn_value: cap_id(p, "fn.value")?,
+        c_field: cap_id(p, "field")?,
+        c_var_name: cap_id(p, "var.name")?,
+        c_local: cap_id(p, "local")?,
+        c_param: cap_id(p, "param")?,
+        c_param_bare: cap_id(p, "param.bare")?,
+        c_loop: cap_id(p, "loop")?,
+        c_each: cap_id(p, "each")?,
+        c_catch: cap_id(p, "catch")?,
+        c_value: cap_id(p, "value")?,
+        c_return: cap_id(p, "return")?,
+        c_call: cap_id(p, "call")?,
+        c_callee: cap_id(p, "callee")?,
+        c_new: cap_id(p, "new")?,
+        c_new_type: cap_id(p, "new.type")?,
+        c_annotation: cap_id(p, "annotation")?,
+        c_cjs_decl: p.capture_slot("cjs.decl"),
+        c_cjs_assign: p.capture_slot("cjs.assign"),
+        c_open: p.capture_slot("open"),
+        javascript: p.lenient(),
+    }
+}
+
+/// The slot of a capture. A grammar that lacks the name (javascript) gets the slot no match fills; the others must have it.
+priv fn cap_id(p: grafel.syntax.Parser, name: str) -> u32 fails { grafel.syntax.NoSuchName } {
+    let i = p.capture_slot(name)
+    if i < p.captures.len().to_u32() || p.lenient() { return i }
+    fail grafel.syntax.NoSuchName { name: name.clone() }
+}
+
+/// Whether `n` is a JSX element named by a plain lower-case word (`<div>`): HTML, which makes no call. A member name
+/// (`<ui.Table>`) and a capital name (`<OrderList>`) are components.
+priv fn html_tag(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, f: u32) -> bool {
+    if !jsx_element(ids, t, n) || t.kind(f) != ids.identifier { return false }
+    let c = src[t.start(f).to_u64()]
+    !(c >= 65 && c <= 90)
+}
+
+priv fn jsx_element(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> bool {
+    t.kind(n) == ids.jsx_self || t.kind(n) == ids.jsx_open
+}
+
+/// The expression of a JSX element as a call of its component, with no arguments (the attributes are not read):
+/// the same form as a call `name()` or `object.name()`, so the resolver follows it as it does a call.
+priv fn jsx_call(ids: Kinds, t: grafel.syntax.Tree, src: [u8], name: u32) -> Vec<u8> {
+    if t.kind(name) == ids.member {
+        let recv = expr(ids, t, src, fld(t, name, ids.f_object), 0)
+        return grafel.wire.op('c', [recv, key_text(t, src, fld(t, name, ids.f_property))])
+    }
+    grafel.wire.op('c', [b"", key_text(t, src, name)])
+}
+
+/// The node of a capture of this match, or NONE.
+priv fn nd(slot: [u32], id: u32) -> u32 {
+    slot[id.to_u64()]
+}
+
+/// The end byte of a node, or 0 for NONE (Go would panic on a nil node).
+priv fn end_of(t: grafel.syntax.Tree, n: u32) -> u32 {
+    if n == grafel.syntax.NONE { return 0 }
+    t.end(n)
+}
+
+/// The line of a node, or 0 for NONE.
+priv fn line_of(t: grafel.syntax.Tree, n: u32) -> u32 {
+    if n == grafel.syntax.NONE { return 0 }
+    t.line(n)
+}
+
+/// The end line of a node, or 0 for NONE.
+priv fn end_line_of(t: grafel.syntax.Tree, n: u32) -> u32 {
+    if n == grafel.syntax.NONE { return 0 }
+    t.end_line(n)
+}
+
+/// Go's `add`: a fact whose start is `start(n)`, and whose lines and end are those of `n`.
+priv fn add(ids: Kinds, t: grafel.syntax.Tree, n: u32, k: u8, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+    grafel.wire.Row { k, s: start_of(ids, t, n), e: end_of(t, n), l: line_of(t, n), el: end_line_of(t, n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
+}
+
+/// A local variable row with explicit positions: Go's `row{K: 'V', S, E, A, B, C}`.
+priv fn row_put(vis: u32, end: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+    grafel.wire.Row { k: 'V', s: vis, e: end, l: 0, el: 0, a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
+}
+
+/// Emits the rows of one capture `kk` of one match. `n` is its node. Mirrors the Go switch on k.
+priv fn emit(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u32], kk: u32, n: u32, mut out: Vec<grafel.wire.Row>) {
+    if kk == caps.c_import {
+        emit_import(ids, t, src, n, mut out)
+    } else if kk == caps.c_export {
+        emit_export(ids, t, src, n, mut out)
+    } else if kk == caps.c_type_class {
+        out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"class", b""))
+    } else if kk == caps.c_type_interface {
+        out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"interface", b""))
+    } else if kk == caps.c_type_enum {
+        out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"enum", b""))
+    } else if kk == caps.c_type_object {
+        out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"object", b""))
+    } else if kk == caps.c_type_alias {
+        let al = nd(slot, caps.c_alias)
+        if t.kind(al) == ids.object_type {
+            out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"alias", b""))
+        } else {
+            out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"alias", type_of(t, src, al)))
+        }
+    } else if kk == caps.c_extends {
+        emit_extends(ids, t, src, n, mut out)
+    } else if kk == caps.c_implements {
+        out.push(add(ids, t, n, 'Y', type_of(t, src, n), b"", b""))
+    } else if kk == caps.c_typaram {
+        // The declaration is two levels up: type_parameter, then type_parameters, then the owner.
+        let b = trim_prefix(type_of(t, src, fld(t, n, ids.f_constraint)), b"extends ")
+        out.push(add(ids, t, par(t, par(t, n)), 'G', txt(t, src, fld(t, n, ids.f_name)), b, b""))
+    } else if kk == caps.c_fn {
+        emit_fn(ids, caps, t, src, slot, n, mut out)
+    } else if kk == caps.c_field {
+        emit_field(ids, caps, t, src, slot, n, mut out)
+    } else if kk == caps.c_local {
+        // A javascript `const { a } = require("m")` binds imports, which are rows of their own: no local value. A name
+        // bound to the whole module (`const u = require("m")`) is a value, as any other constant is.
+        if !(caps.javascript && is_require_pattern(ids, t, src, n)) { emit_local(ids, caps, t, src, slot, n, mut out) }
+    } else if kk == caps.c_param {
+        emit_param(ids, caps, t, src, slot, n, mut out)
+    } else if kk == caps.c_param_bare {
+        out.push(grafel.wire.Row { k: 'V', s: byte_start(t, n).to_u32(), e: byte_end(t, n).to_u32(), l: 0, el: 0, a: txt(t, src, nd(slot, caps.c_var_name)), b: nothing(), c: callback(ids, t, src, n, 0) })
+    } else if kk == caps.c_loop {
+        let init = if bytes_eq(txt(t, src, fld(t, n, ids.f_operator)), b"of") {
+            grafel.wire.op('a', [expr(ids, t, src, nd(slot, caps.c_each), 0)])
+        } else {
+            grafel.wire.op('k', [b"string"])
+        }
+        bind_names(ids, t, src, nd(slot, caps.c_var_name), byte_start(t, n).to_u32(), byte_end(t, n).to_u32(), nothing(), init, mut out)
+    } else if kk == caps.c_catch {
+        bind_names(ids, t, src, nd(slot, caps.c_var_name), byte_start(t, n).to_u32(), byte_end(t, n).to_u32(), nothing(), b"?", mut out)
+    } else if kk == caps.c_return {
+        let f = up(t, n, ids.fn_kinds)
+        if f != grafel.syntax.NONE {
+            out.push(add(ids, t, n, 'R', dec(byte_start(t, f)), expr(ids, t, src, nd(slot, caps.c_value), 0), nothing()))
+        }
+    } else if kk == caps.c_call {
+        // Go first moves n through an await of its function and back to the call, which changes nothing.
+        let callee = nd(slot, caps.c_callee)
+        // A JSX element is a use of its component, a call of it; an HTML tag (a lower-case name) is not a use.
+        // `require("m")` loads a module (its rows are the imports): it is not a call of a function.
+        let loads = caps.javascript && txt(t, src, callee) == b"require".to_vec()
+        if !html_tag(ids, t, src, n, callee) && !loads {
+            let f = callee
+            if t.kind(f) == ids.member { f = fld(t, f, ids.f_property) }
+            let b = if jsx_element(ids, t, n) { jsx_call(ids, t, src, callee) } else { expr(ids, t, src, n, 0) }
+            out.push(grafel.wire.Row { k: 'C', s: byte_start(t, f).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, f), el: 0, a: key_text(t, src, f), b, c: nothing() })
+        }
+    } else if kk == caps.c_new {
+        out.push(add(ids, t, n, 'N', txt(t, src, nd(slot, caps.c_new_type)), nothing(), nothing()))
+    } else if kk == caps.c_annotation {
+        emit_annotation(ids, t, src, n, mut out)
+    } else if kk == caps.c_cjs_decl {
+        emit_require(ids, t, src, n, mut out)
+    } else if kk == caps.c_cjs_assign {
+        emit_exports_assign(ids, t, src, n, mut out)
+    } else if kk == caps.c_open {
+        emit_open_call(ids, t, src, n, mut out)
+    }
+}
+
+/// Go's `import` capture: default, namespace and named imports of each import clause.
+priv fn emit_import(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let src_mod = key_text(t, src, fld(t, n, ids.f_source))
+    for cl in named_of(t, n) {
+        if t.kind(cl) != ids.import_clause { continue }
+        for y in named_of(t, cl) {
+            let yk = t.kind(y)
+            if yk == ids.identifier {
+                out.push(add(ids, t, n, 'I', txt(t, src, y), src_mod, b"default"))
+            } else if yk == ids.namespace_import {
+                out.push(add(ids, t, n, 'I', txt(t, src, first_or(named_all(t, y))), src_mod, b"*"))
+            } else if yk == ids.named_imports {
+                for s in named_of(t, y) {
+                    let nm = txt(t, src, fld(t, s, ids.f_name))
+                    let a = fld(t, s, ids.f_alias)
+                    let al = if a == grafel.syntax.NONE { nm.clone() } else { txt(t, src, a) }
+                    out.push(add(ids, t, n, 'I', al, src_mod, nm))
+                }
+            }
+        }
+    }
+}
+
+/// A call through a computed callee (`handlers[key]()`): no target can be known from the file. It stays open: a
+/// call row whose receiver is "?" (unknown), so the resolver leaves it as an unresolved link named by its text.
+priv fn emit_open_call(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let callee = fld(t, n, ids.f_function)
+    if callee == grafel.syntax.NONE { return }
+    out.push(grafel.wire.Row { k: 'C', s: byte_start(t, callee).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, callee), el: 0, a: key_text(t, src, callee), b: grafel.wire.op('c', [b"?", key_text(t, src, callee)]), c: nothing() })
+}
+
+/// Whether a declarator destructures a call of `require` into plain names only: `const { a, b: c } = require("m")`.
+/// A nested pattern is not read (see emit_require), so its declarator keeps its local value.
+priv fn is_require_pattern(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> bool {
+    let value = fld(t, n, ids.f_value)
+    let name = fld(t, n, ids.f_name)
+    if value == grafel.syntax.NONE || name == grafel.syntax.NONE || t.kind(name) != ids.object_pattern { return false }
+    if t.kind(value) != ids.call { return false }
+    let callee = fld(t, value, ids.f_function)
+    if callee == grafel.syntax.NONE || txt(t, src, callee) != b"require".to_vec() { return false }
+    for p in named_of(t, name) {
+        if t.kind(p) == ids.pair_pattern && t.kind(fld(t, p, ids.f_value)) != ids.identifier { return false }
+    }
+    true
+}
+
+/// CommonJS `const x = require("m")` and `const { a, b: c } = require("m")`: the same rows as an import. A name
+/// bound to the whole module is a namespace (`*`); each name of a pattern is a named import.
+priv fn emit_require(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let value = fld(t, n, ids.f_value)
+    let name = fld(t, n, ids.f_name)
+    if value == grafel.syntax.NONE || name == grafel.syntax.NONE || t.kind(value) != ids.call { return }
+    let callee = fld(t, value, ids.f_function)
+    if callee == grafel.syntax.NONE || txt(t, src, callee) != b"require".to_vec() { return }
+    let first = grafel.syntax.NONE
+    for a in named_of(t, fld(t, value, ids.f_arguments)) {
+        if t.kind(a) == ids.string_lit && first == grafel.syntax.NONE { first = a }
+    }
+    if first == grafel.syntax.NONE { return }
+    let src_mod = key_text(t, src, first)
+    if t.kind(name) == ids.identifier {
+        out.push(add(ids, t, n, 'I', txt(t, src, name), src_mod, b"*"))
+    } else if t.kind(name) == ids.object_pattern {
+        for p in named_of(t, name) {
+            if t.kind(p) == ids.shorthand_pattern {
+                out.push(add(ids, t, n, 'I', txt(t, src, p), src_mod, txt(t, src, p)))
+            } else if t.kind(p) == ids.pair_pattern {
+                let v = fld(t, p, ids.f_value)
+                let k = fld(t, p, ids.f_key)
+                // Only a plain name is read; a nested pattern (`{ a: { b } }`) is not understood and makes no row.
+                if v != grafel.syntax.NONE && k != grafel.syntax.NONE && t.kind(v) == ids.identifier { out.push(add(ids, t, n, 'I', txt(t, src, v), src_mod, txt(t, src, k))) }
+            }
+        }
+    }
+}
+
+/// CommonJS exports: `module.exports = { a, b: c }` names each property (a local name, or a plain identifier value);
+/// `exports.x = ...` and `module.exports.x = ...` export `x`. Each is an export row with no module, as `export { x }` is.
+priv fn emit_exports_assign(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let lhs = fld(t, n, ids.f_left)
+    let rhs = fld(t, n, ids.f_right)
+    if lhs == grafel.syntax.NONE || rhs == grafel.syntax.NONE { return }
+    let l = txt(t, src, lhs)
+    if l == b"module.exports".to_vec() {
+        if t.kind(rhs) != ids.object { return }
+        for p in named_of(t, rhs) {
+            if t.kind(p) == ids.shorthand {
+                out.push(add(ids, t, n, 'E', txt(t, src, p), b"", txt(t, src, p)))
+            } else if t.kind(p) == ids.pair {
+                let v = fld(t, p, ids.f_value)
+                let k = fld(t, p, ids.f_key)
+                if v != grafel.syntax.NONE && k != grafel.syntax.NONE && t.kind(v) == ids.identifier {
+                    out.push(add(ids, t, n, 'E', txt(t, src, k), b"", txt(t, src, v)))
+                }
+            }
+        }
+    } else if starts_with(l, b"exports.") {
+        let prop = l[8..l.len()].to_vec()
+        out.push(add(ids, t, n, 'E', prop.clone(), b"", prop))
+    } else if starts_with(l, b"module.exports.") {
+        let prop = l[15..l.len()].to_vec()
+        out.push(add(ids, t, n, 'E', prop.clone(), b"", prop))
+    }
+}
+
+/// Go's `export` capture: re-exported names, a star export, and `export default`.
+priv fn emit_export(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let src_mod = key_text(t, src, fld(t, n, ids.f_source))
+    let star = src_mod.len() > 0
+    for y in named_of(t, n) {
+        if t.kind(y) == ids.export_clause {
+            star = false
+            for s in named_of(t, y) {
+                let nm = txt(t, src, fld(t, s, ids.f_name))
+                let a = fld(t, s, ids.f_alias)
+                let al = if a == grafel.syntax.NONE { nm.clone() } else { txt(t, src, a) }
+                out.push(add(ids, t, n, 'E', al, src_mod, nm))
+            }
+        }
+    }
+    if star { out.push(add(ids, t, n, 'E', b"*", src_mod, b"*")) }
+    if starts_with(txt(t, src, n), b"export default") {
+        let d = fld(t, n, ids.f_declaration)
+        let v = fld(t, n, ids.f_value)
+        if d != grafel.syntax.NONE {
+            out.push(add(ids, t, n, 'E', b"default", b"", txt(t, src, fld(t, d, ids.f_name))))
+        } else if v != grafel.syntax.NONE && t.kind(v) == ids.identifier {
+            out.push(add(ids, t, n, 'E', b"default", b"", txt(t, src, v)))
+        }
+    }
+}
+
+/// Go's `extends` capture: the type text, with the type arguments that follow it as a named sibling.
+priv fn emit_extends(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let tt = type_of(t, src, n)
+    let a = next_named(t, n)
+    if a != grafel.syntax.NONE && t.kind(a) == ids.type_args {
+        tt = concat(tt, type_of(t, src, a))
+    }
+    out.push(add(ids, t, n, 'X', tt, nothing(), nothing()))
+}
+
+/// Go's `fn` capture: a function, a method, or a local function (its value, for an arrow or expression).
+priv fn emit_fn(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let f = n
+    let fv = nd(slot, caps.c_fn_value)
+    if fv != grafel.syntax.NONE { f = fv }
+    let nm = key_text(t, src, nd(slot, caps.c_fn_name))
+    if home(ids, t, n) != HOME_LOCAL {
+        // Go: async, a space, the start of the function, a space, then the parameter types.
+        let cell = std.bytes.Bytes.new()
+        cell.push_bytes(async_of(ids, t, f))
+        cell.push_byte(32)
+        cell.push_bytes(dec(byte_start(t, f)))
+        cell.push_byte(32)
+        cell.push_bytes(param_types(ids, t, src, f))
+        out.push(add(ids, t, n, 'M', nm, type_of(t, src, fld(t, f, ids.f_return_type)), cell.into_vec()))
+    } else if t.kind(n) == ids.fn_decl {
+        let e = up(t, par(t, n), ids.scopes)
+        out.push(grafel.wire.Row { k: 'V', s: byte_start(t, e).to_u32(), e: byte_end(t, e).to_u32(), l: 0, el: 0, a: nm, b: nothing(), c: expr(ids, t, src, n, 0) })
+    }
+}
+
+/// Go's `field` capture: a class field, an interface property, an enum member, or an object literal pair.
+priv fn emit_field(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let v = fld(t, n, ids.f_value)
+    if home(ids, t, n) == HOME_LOCAL || is_fn(ids, t, v) { return }
+    let inp: Vec<u8> = nothing()
+    if v != grafel.syntax.NONE { inp = expr(ids, t, src, v, 0) }
+    out.push(add(ids, t, n, 'F', key_text(t, src, nd(slot, caps.c_var_name)), type_of(t, src, fld(t, n, ids.f_type)), inp))
+}
+
+/// Go's `local` capture: a variable declarator, at the top of the file (a field) or inside a scope (locals).
+priv fn emit_local(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let v = fld(t, n, ids.f_value)
+    let vn = nd(slot, caps.c_var_name)
+    let inp: Vec<u8> = b"?".to_vec()
+    if v != grafel.syntax.NONE { inp = expr(ids, t, src, v, 0) }
+    let ty = type_of(t, src, fld(t, n, ids.f_type))
+    if home(ids, t, n) == HOME_TOP && t.kind(vn) == ids.identifier {
+        if !is_fn(ids, t, v) { out.push(add(ids, t, n, 'F', txt(t, src, vn), ty, inp)) }
+        return
+    }
+    let pp = par(t, par(t, n))
+    if pp != grafel.syntax.NONE && t.kind(pp) == ids.for_in { return }
+    let e = up(t, n, ids.scopes)
+    bind_names(ids, t, src, vn, byte_start(t, n).to_u32(), byte_end(t, e).to_u32(), ty, inp, mut out)
+}
+
+/// Go's `param` capture: a parameter of a function. A parameter with an access modifier is also a field.
+priv fn emit_param(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let fnode = up(t, n, ids.fn_kinds)
+    if fnode == grafel.syntax.NONE || t.kind(par(t, par(t, n))) == ids.function_type { return }
+    let vn = nd(slot, caps.c_var_name)
+    let ty = type_of(t, src, fld(t, n, ids.f_type))
+    let prop = false
+    for c in kids(t, n) {
+        let q = t.kind(c)
+        if q == ids.accessibility || q == ids.readonly_kw { prop = true }
+    }
+    if prop { out.push(add(ids, t, n, 'F', txt(t, src, vn), ty, nothing())) }
+    let inp: Vec<u8> = b"?".to_vec()
+    let v = fld(t, n, ids.f_value)
+    if v != grafel.syntax.NONE && ty.len() == 0 { inp = expr(ids, t, src, v, 0) }
+    if ty.len() == 0 && bytes_eq(inp, b"?") && is_fn(ids, t, fnode) {
+        inp = callback(ids, t, src, fnode, named_before(t, n))
+    }
+    bind_names(ids, t, src, vn, byte_start(t, fnode).to_u32(), byte_end(t, fnode).to_u32(), ty, inp, mut out)
+}
+
+/// Go's `annotation` capture: a decorator. Its object arguments are kept as name and expression pairs.
+priv fn emit_annotation(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let tn = par(t, n)
+    if tn != grafel.syntax.NONE && (t.kind(tn) == ids.class_body || t.kind(tn) == ids.export_stmt) {
+        tn = next_named(t, n)
+        while tn != grafel.syntax.NONE && t.kind(tn) == ids.decorator { tn = next_named(t, tn) }
+    }
+    let d = first_or(named_all(t, n))
+    if tn == grafel.syntax.NONE || d == grafel.syntax.NONE || ids.param_like.contains(t.kind(tn)) { return }
+    let name = txt(t, src, d)
+    let args = std.bytes.Bytes.new()
+    if t.kind(d) == ids.call {
+        name = txt(t, src, fld(t, d, ids.f_function))
+        let ar = named_of(t, fld(t, d, ids.f_arguments))
+        for i in 0..ar.len() {
+            let a = ar[i]
+            if t.kind(a) == ids.object {
+                let ps = pieces(expr(ids, t, src, a, 0))
+                let j: u64 = 0
+                while j + 1 < ps.len() {
+                    grafel.wire.put_str(mut args, ps[j])
+                    grafel.wire.put_str(mut args, ps[j + 1])
+                    j += 2
+                }
+            } else if i == 0 {
+                grafel.wire.put_str(mut args, b"value")
+                grafel.wire.put_str(mut args, expr(ids, t, src, a, 0))
+            }
+        }
+    }
+    out.push(add(ids, t, tn, 'A', after_last_dot(name), args.into_vec(), nothing()))
+}
+
+/// bindNames: turns a name or a destructuring pattern into locals. `init` is the expression of the value;
+/// a pattern under a type takes the type as its value.
+priv fn bind_names(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, vis: u32, end: u32, typ: [u8], init: [u8], mut out: Vec<grafel.wire.Row>) {
+    let k = t.kind(n)
+    let ini: Vec<u8> = init.to_vec()
+    if typ.len() > 0 && k != ids.identifier { ini = grafel.wire.op('k', [typ.to_vec()]) }
+    if k == ids.identifier {
+        out.push(row_put(vis, end, txt(t, src, n), typ, ini))
+    } else if k == ids.object_pattern {
+        for c in named_of(t, n) {
+            let ck = t.kind(c)
+            if ck == ids.shorthand_pattern {
+                out.push(row_put(vis, end, txt(t, src, c), nothing(), grafel.wire.op('f', [ini.clone(), txt(t, src, c)])))
+            } else if ck == ids.object_assign_pattern {
+                let l = fld(t, c, ids.f_left)
+                out.push(row_put(vis, end, txt(t, src, l), nothing(), grafel.wire.op('f', [ini.clone(), txt(t, src, l)])))
+            } else if ck == ids.pair_pattern {
+                let v = fld(t, c, ids.f_value)
+                if t.kind(v) == ids.assignment_pattern { v = fld(t, v, ids.f_left) }
+                bind_names(ids, t, src, v, vis, end, nothing(), grafel.wire.op('f', [ini.clone(), key_text(t, src, fld(t, c, ids.f_key))]), mut out)
+            } else if ck == ids.rest_pattern {
+                out.push(row_put(vis, end, trim_prefix(txt(t, src, c), b"..."), nothing(), b"?"))
+            }
+        }
+    } else if k == ids.array_pattern {
+        let cs = named_of(t, n)
+        for i in 0..cs.len() {
+            let c = cs[i]
+            if t.kind(c) == ids.assignment_pattern { c = fld(t, c, ids.f_left) }
+            let ck = t.kind(c)
+            if ck == ids.identifier || ck == ids.object_pattern || ck == ids.array_pattern {
+                bind_names(ids, t, src, c, vis, end, nothing(), grafel.wire.op('i', [ini.clone(), dec(i)]), mut out)
+            }
+        }
+    } else if k == ids.rest_pattern {
+        out.push(row_put(vis, end, trim_prefix(txt(t, src, n), b"..."), typ, b"?"))
+    }
+}
+
+/// Go's `callback`: which call receives this function, and where in its arguments. Keys of the object
+/// literals between the function and the call are kept, outermost first.
+priv fn callback(ids: Kinds, t: grafel.syntax.Tree, src: [u8], fnode: u32, i: u32) -> Vec<u8> {
+    let f = fnode
+    let keys: Vec<Vec<u8>> = []
+    let a = par(t, f)
+    while a != grafel.syntax.NONE && t.kind(a) == ids.pair {
+        keys.push(key_text(t, src, fld(t, a, ids.f_key)))
+        f = par(t, a)
+        a = par(t, f)
+    }
+    if a == grafel.syntax.NONE || t.kind(a) != ids.arguments || t.kind(par(t, a)) != ids.call { return b"?".to_vec() }
+    let at: u64 = 0
+    let args = named_of(t, a)
+    for j in 0..args.len() {
+        if byte_start(t, args[j]) == byte_start(t, f) { at = j }
+    }
+    let parts: Vec<Vec<u8>> = [expr(ids, t, src, par(t, a), 0), dec(i.to_u64()), dec(at)]
+    let j: u64 = keys.len()
+    while j > 0 {
+        j -= 1
+        parts.push(keys[j].clone())
+    }
+    grafel.wire.op('h', parts)
+}
+
+/// The next named sibling of `n` (comments included), or NONE.
+priv fn next_named(t: grafel.syntax.Tree, n: u32) -> u32 {
+    let after = false
+    for c in named_all(t, par(t, n)) {
+        if after { return c }
+        if c == n { after = true }
+    }
+    grafel.syntax.NONE
+}
+
+/// How many named siblings come before `n`, comments included: Go's chain of PrevNamedSibling.
+priv fn named_before(t: grafel.syntax.Tree, n: u32) -> u32 {
+    let i: u32 = 0
+    for c in kids(t, par(t, n)) {
+        if c == n { break }
+        if t.is_named(c) { i += 1 }
+    }
+    i
+}
+
+/// The parts of an encoded expression, each copied out. Expressions made here always parse.
+priv fn pieces(e: [u8]) -> Vec<Vec<u8>> {
+    let spans: Vec<grafel.wire.Span> = try { grafel.wire.parts(e)? } catch { grafel.wire.Corrupt { .. } => [] }
+    let out: Vec<Vec<u8>> = []
+    for s in spans { out.push(grafel.wire.own(e, s)) }
+    out
+}
+
+/// Go's `name[strings.LastIndex(name, ".")+1:]`.
+priv fn after_last_dot(nm: [u8]) -> Vec<u8> {
+    let cut: u64 = 0
+    for j in 0..nm.len() {
+        if nm[j] == 46 { cut = j + 1 }
+    }
+    nm[cut..].to_vec()
+}
+
+/// Go's `strings.TrimPrefix`.
+priv fn trim_prefix(s: [u8], prefix: [u8]) -> Vec<u8> {
+    if starts_with(s, prefix) { return s[prefix.len()..].to_vec() }
+    s.to_vec()
+}
+
+priv fn starts_with(s: [u8], prefix: [u8]) -> bool {
+    if prefix.len() > s.len() { return false }
+    bytes_eq(s[0..prefix.len()], prefix)
+}

@@ -1,0 +1,14 @@
+a.py -IMPORTS-> outside -1  :1
+b.py -IMPORTS-> outside -1  :1
+fa -CALLS-> outside -2  :4
+fb -CALLS-> outside -2  :4
+field a.py.router: -  :0
+field b.py.router: -  :0
+field main.py.app: -  :0
+file a.py  -:0
+file b.py  -:0
+file main.py  -:0
+function fa  a.py:5
+function fb  b.py:5
+main.py -IMPORTS-> a.py  :1
+main.py -IMPORTS-> outside -1  :1

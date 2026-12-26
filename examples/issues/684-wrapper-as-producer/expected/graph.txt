@@ -1,0 +1,6 @@
+add -CALLS-> outside -3  :3
+branches.service.js -IMPORTS-> outside -1  :1
+file branches.service.js  -:0
+function add  store/branches.service.js:3
+function list  store/branches.service.js:2
+list -CALLS-> outside -2  :2

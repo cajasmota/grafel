@@ -1,0 +1,372 @@
+/// The units of `cross` for `grafel index --lean`: CDK, then the SDK calls of each language, each a process of its
+/// own; then the join, which writes cross/lean.facts, cross/open.txt and cross/inputs as one run did. A unit keeps its
+/// result in `cross/<unit>/`; a calls unit whose inputs did not change is not run again.
+namespace grafel
+
+/// The languages whose calls are read. Blood has no SDK calls: its unit is not run.
+priv fn calls_langs(langs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in langs { if l != "blood" { out.push(l.clone()) } }
+    out
+}
+
+/// Every language name a folder under `cross/` can be named by.
+priv fn known_langs() -> Vec<str> { ["java", "typescript", "python", "blood", "go"] }
+
+/// The lean form of every language in the folder. The numbers of cross (and of the calls, which ask the same graph) are
+/// numbers of those nodes, so a change to any language's lean.facts is a change to them.
+priv fn all_lean(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for l in known_langs() {
+        let p = std.path.join(dir, "$l/lean.facts")
+        if std.sys.Fs.exists(p)? { out.push(p) }
+    }
+    out
+}
+
+/// Writes `lines` as a text file: one line each. Published like the other outputs of a unit.
+priv fn write_lines(path: str, lines: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    for l in lines { b.push_str("$l\n") }
+    grafel.facts.write_publish(path, b.view_of())?
+}
+
+/// What CDK reads besides the rule table and the files it lists in `cross/cdk/inputs`: the TypeScript facts and the first
+/// pass's trees (a CDK file, a new or a removed one, changes these), and the lean form of every language (its entities).
+priv fn cdk_names(dir: str, langs: [str]) -> Vec<str> {
+    let out: Vec<str> = [std.path.join(dir, "typescript/syntax.facts"), std.path.join(dir, "typescript/syntax.extra")]
+    for l in langs { out.push(std.path.join(dir, "$l/lean.facts")) }
+    out
+}
+
+/// The unit CDK: its result in `cross/cdk/` as the old form has it (`entities.facts`, `links.facts`), with what it read
+/// (`inputs`) and what it said (`said.txt`). `cdk` is a folder with a result already (`--cdk`), else empty: CDK runs.
+/// With no result folder it is a unit: when its record holds (what it read is as it was, and so is its result), it does
+/// not run, and returns false; what it said is said again.
+pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
+{
+    let out = std.path.join(dir, "cross/cdk")
+    std.sys.Fs.make_dir_all(out)?
+    if cdk == "" {
+        let names = cdk_names(dir, langs)
+        let outs = ["$out/entities.facts", "$out/links.facts", "$out/inputs", "$out/said.txt"]
+        let unit = "cdk"
+        for n in names.clone() { unit = "$unit\n$n" }
+        let head = grafel.facts.unit_head(unit)
+        let record = "$out/unit.record"
+        if grafel.facts.unit_holds(record, head, names.clone(), "$out/inputs", outs.clone()) {
+            for line in lines_of(std.sys.Fs.read("$out/said.txt")?.view_of()) { std.sys.Stdio.eprintln("grafel: $line") }
+            return false
+        }
+        grafel.facts.unit_forget(record)?
+        let snap = grafel.facts.unit_snap(names)?
+        cdk_write(root, dir, cdk, langs, out, files)?
+        let written = grafel.facts.unit_snap(outs)?
+        grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
+        return true
+    }
+    cdk_write(root, dir, cdk, langs, out, files)?
+    true
+}
+
+/// The outputs of the CDK unit, written as the unit writes them, and said.
+priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
+{
+    let ents = std.bytes.Bytes.new()
+    let links = std.bytes.Bytes.new()
+    let inputs = std.bytes.Bytes.new()
+    let said: Vec<str> = []
+    if cdk != "" {
+        let e = std.sys.Fs.read("$cdk/entities.facts")?
+        let l = std.sys.Fs.read("$cdk/links.facts")?
+        ents.push_bytes(e.view_of())
+        links.push_bytes(l.view_of())
+        for x in [("$cdk/entities.facts", std.crypto.sha256(e.view_of())), ("$cdk/links.facts", std.crypto.sha256(l.view_of()))] {
+            for b in x.1 { inputs.push_hex(b.to_u64(), 2, .Lower) }
+            inputs.push_str("\t${x.0}\n")
+        }
+    } else {
+        let got = grafel.cdk.run(root, dir, langs, true, files)?
+        ents.push_bytes(got.entities.view_of())
+        links.push_bytes(got.links.view_of())
+        inputs.push_bytes(got.inputs.view_of())
+        for line in got.said { said.push(line.clone()) }
+    }
+    grafel.facts.write_publish("$out/entities.facts", ents.view_of())?
+    grafel.facts.write_publish("$out/links.facts", links.view_of())?
+    grafel.facts.write_publish("$out/inputs", inputs.view_of())?
+    write_lines("$out/said.txt", said.clone())?
+    for line in said { std.sys.Stdio.eprintln("grafel: $line") }
+}
+
+/// The unit of one language's SDK calls: `cross/<lang>/` holds its entities, links, inputs, open calls, what it said and
+/// what it read (`read.idx`, T48). It asks `graph.db.part`, which stage-db-base wrote before. Returns false when it did
+/// not run: its inputs did not change since its record, or nothing it read has changed (kept; grafel.calls.kept).
+pub fn calls_unit(root: str, dir: str, lang: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError }
+{
+    let unit = "calls $lang"
+    let cdir = std.path.join(dir, "cross/$lang")
+    std.sys.Fs.make_dir_all(cdir)?
+    let record = std.path.join(cdir, "unit.record")
+    // Their answers are limited to this language, and their outputs name nodes, not numbers (cross/lean.facts numbers them;
+    // the join is the unit that depends on every language's lean.facts).
+    let names: Vec<str> = [std.path.join(dir, "$lang/syntax.facts"), std.path.join(dir, "$lang/lean.facts"),
+        std.path.join(dir, "cross/cdk/entities.facts"), std.path.join(dir, "cross/cdk/links.facts")]
+    let read_path = std.path.join(cdir, "read.idx")
+    let outs = [std.path.join(cdir, "entities.facts"), std.path.join(cdir, "links.facts"), std.path.join(cdir, "open.txt"),
+        std.path.join(cdir, "inputs"), std.path.join(cdir, "said.txt"), read_path.clone()]
+    // The names are part of the identity: a record made with other inputs is not compared position by position.
+    let id = unit.clone()
+    for n in names.clone() { id = "$id\n$n" }
+    let head = grafel.facts.unit_head(id)
+    if grafel.facts.unit_holds(record.clone(), head.clone(), names.clone(), std.path.join(cdir, "inputs"), outs.clone()) {
+        // Another language changed: this unit's answers hold in the new database, too (else its next edit runs it for nothing).
+        if grafel.calls.follow(dir, lang) {
+            let snap = grafel.facts.unit_snap(names.clone())?
+            let written = grafel.facts.unit_snap(outs.clone())?
+            grafel.facts.unit_record(record.clone(), head.clone(), snap.view_of(), written.view_of())?
+        }
+        return false
+    }
+    // The sums of the unit's identity and of CDK's results, as read.idx holds them.
+    let head_sum = grafel.calls.sum_vec(std.crypto.sha256(head.view_of()))
+    let cdk_bytes = std.bytes.Bytes.new()
+    cdk_bytes.push_bytes(std.sys.Fs.read(std.path.join(dir, "cross/cdk/entities.facts"))?.view_of())
+    cdk_bytes.push_bytes(std.sys.Fs.read(std.path.join(dir, "cross/cdk/links.facts"))?.view_of())
+    let cdk_sum = grafel.calls.sum_vec(std.crypto.sha256(cdk_bytes.view_of()))
+    // The database this unit reads is graph.db.part now; the next run reads from the same file, renamed to graph.db.
+    let part_inode = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(std.path.join(dir, "graph.db.part")))?.inode
+    if grafel.calls.kept(dir, lang, head_sum.clone(), cdk_sum.clone()) {
+        grafel.calls.renew(dir, lang, part_inode)?
+        let snap = grafel.facts.unit_snap(names)?
+        let written = grafel.facts.unit_snap(outs)?
+        grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
+        return false
+    }
+    grafel.facts.unit_forget(record.clone())?
+    let snap = grafel.facts.unit_snap(names.clone())?
+    let ents = std.sys.Fs.read(std.path.join(dir, "cross/cdk/entities.facts"))?
+    let links = std.sys.Fs.read(std.path.join(dir, "cross/cdk/links.facts"))?
+    let out = grafel.calls.run(root, dir, [lang.clone()], ents.view_of(), links.view_of(), true)?
+    grafel.facts.write_publish(outs[0].clone(), out.entities.view_of())?
+    grafel.facts.write_publish(outs[1].clone(), out.links.view_of())?
+    grafel.facts.write_publish(outs[2].clone(), out.open.view_of())?
+    grafel.facts.write_publish(outs[3].clone(), out.inputs.view_of())?
+    let limited = false
+    for l in out.said.clone() { if l.starts_with("calls: limit:") { limited = true } }
+    write_lines(outs[4].clone(), out.said)?
+    let r = out.read
+    r.head = head_sum
+    r.cdk = cdk_sum
+    r.inode = part_inode
+    r.limited = limited
+    grafel.calls.write_read(read_path, r)?
+    let written = grafel.facts.unit_snap(outs)?
+    grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
+    true
+}
+
+/// Parses the digits of `s` (a count); anything else is 0.
+priv fn count_of(s: str) -> u64 {
+    let n: u64 = 0
+    for b in std.bytes.of_str(s) {
+        if b < '0' || b > '9' { return 0 }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    n
+}
+
+/// What the calls of all languages say, as one run would say it: the counts added up, in the order of one run (the
+/// summary, the open calls by reason, the questions asked, the passes, the tree nodes, then the limits, each as it was).
+pub fn said_sum(all: [str]) -> Vec<str> {
+    let summary = false
+    let calls: u64 = 0
+    let files: u64 = 0
+    let links: u64 = 0
+    let open: u64 = 0
+    let reasons: Vec<str> = []
+    let reason_n: Map<str, u64> = []
+    let asks: Vec<str> = []
+    let ask_n: Map<str, u64> = []
+    let passes: Vec<str> = []
+    let pass_n: Map<str, u64> = []
+    let tree_seen = false
+    let tree: u64 = 0
+    let limits: Vec<str> = []
+    for raw in all {
+        let line = raw.clone()
+        if line.starts_with("calls: ") && line.contains(" calls in ") {
+            let t = line.split(" ")
+            summary = true
+            calls += count_of(t[1].clone())
+            files += count_of(t[4].clone())
+            links += count_of(t[6].clone())
+            open += count_of(t[8].clone())
+        } else if line.starts_with("calls: open: ") {
+            let cut = line.len()
+            let k = line.len()
+            // the reason is what lies between `calls: open: ` and the last ` (`
+            while k > 0 && !(line.byte(k - 1) == '(' && line.byte(k - 2) == ' ') { k -= 1 }
+            let reason = line[13..k - 2].clone()
+            let n = count_of(line[k..cut - 1].clone())
+            if !reason_n.modify(reason, { v => v += n }) {
+                reasons.push(reason.clone())
+                reason_n.insert(reason.clone(), n)
+            }
+        } else if line.starts_with("calls: ") && line.ends_with(" tree nodes") {
+            // Each run starts its count at 1 (the repository), so the runs' counts add up to one more than they say.
+            tree_seen = true
+            tree += count_of(line[7..line.len() - 11].clone()) - 1
+        } else if line.starts_with("ask: bounded pass: ") {
+            let k = line.len()
+            while k > 0 && !(line.byte(k - 1) == ' ' && line.byte(k - 2) == ':') { k -= 1 }
+            let key = line[19..k - 2].clone()
+            let n = count_of(line[k..line.len()].clone())
+            // A count of tree nodes starts at 1 in each run, as above.
+            if key.ends_with("tree nodes") && n > 0 { n -= 1 }
+            if !pass_n.modify(key, { v => v += n }) {
+                passes.push(key.clone())
+                pass_n.insert(key.clone(), n)
+            }
+        } else if line.starts_with("ask: ") {
+            let rest = line[5..line.len()].clone()
+            for part in rest.split(", ") {
+                let k = part.len()
+                while k > 0 && part.byte(k - 1) != ' ' { k -= 1 }
+                if k == 0 { continue }
+                let name = part[0..k - 1].clone()
+                let n = count_of(part[k..part.len()].clone())
+                if !ask_n.modify(name, { v => v += n }) {
+                    asks.push(name.clone())
+                    ask_n.insert(name.clone(), n)
+                }
+            }
+        } else {
+            limits.push(line.clone())
+        }
+    }
+    let out: Vec<str> = []
+    if summary { out.push("calls: $calls calls in $files files, $links links, $open open") }
+    for r in reasons { out.push("calls: open: $r (${reason_n.get_cloned(r) ?? 0})") }
+    if asks.len() > 0 {
+        let parts: Vec<str> = []
+        for a in asks { parts.push("$a ${ask_n.get_cloned(a) ?? 0}") }
+        out.push("ask: ${std.text.join(parts, ", ")}")
+    }
+    for p in passes {
+        let v = pass_n.get_cloned(p) ?? 0
+        out.push("ask: bounded pass: $p: ${if p.ends_with("tree nodes") { v + 1 } else { v }}")
+    }
+    if tree_seen { out.push("calls: ${tree + 1} tree nodes") }
+    for l in limits { out.push(l.clone()) }
+    out
+}
+
+/// The text of an output file, split into its lines (none for an empty file).
+priv fn lines_of(b: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let text = std.text.from_utf8_slice(b) ?? ""
+    for l in text.split("\n") { if l != "" { out.push(l.clone()) } }
+    out
+}
+
+/// What the join reads: the CDK unit's three files and, of each language whose calls are read, its five; and the lean
+/// form of every language, whose numbers cross/lean.facts holds.
+priv fn join_names(dir: str, calls: [str]) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for f in ["entities.facts", "links.facts", "inputs"] { out.push(std.path.join(dir, "cross/cdk/$f")) }
+    for l in calls {
+        for f in ["entities.facts", "links.facts", "open.txt", "inputs", "said.txt"] { out.push(std.path.join(dir, "cross/$l/$f")) }
+    }
+    for p in all_lean(dir)? { out.push(p.clone()) }
+    out
+}
+
+/// The join: cross/lean.facts, cross/open.txt and cross/inputs from the units, as one run wrote them. CDK first, then
+/// the calls of the languages in the order given. Removes the folders of languages the run does not have. A unit: when
+/// its record holds (what the units wrote is as they left it, and the languages are the same), it does not run and
+/// returns false; what it said (`cross/join.said`) is said again.
+pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let calls: Vec<str> = if no_calls { [] } else { calls_langs(langs) }
+    let cross = std.path.join(dir, "cross")
+    let names = join_names(dir, calls.clone())?
+    let said = std.path.join(cross, "join.said")
+    let outs = ["$cross/lean.facts", "$cross/open.txt", "$cross/inputs", said.clone()]
+    let unit = "join"
+    for l in langs { unit = "$unit,$l" }
+    unit = "$unit ${if no_calls { "no-calls" } else { "calls" }}"
+    for n in names.clone() { unit = "$unit\n$n" }
+    let head = grafel.facts.unit_head(unit)
+    let record = "$cross/join.record"
+    if grafel.facts.unit_holds(record, head, names.clone(), "", outs.clone()) {
+        let raw = std.sys.Fs.read(said)?
+        let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+        let lines: Vec<str> = []
+        for l in text.split("\n") { if l != "" { lines.push(l.clone()) } }
+        say_lines(lines)?
+        return false
+    }
+    grafel.facts.unit_forget(record)?
+    let snap = grafel.facts.unit_snap(names)?
+    let wanted: Map<str, bool> = []
+    for l in calls.clone() { wanted.insert(l.clone(), true) }
+    for l in known_langs() {
+        if !wanted.contains(l) { std.sys.Fs.remove_tree(std.path.join(dir, "cross/$l"))? }
+    }
+    let ents = std.bytes.Bytes.new()
+    let links = std.bytes.Bytes.new()
+    let inputs = std.bytes.Bytes.new()
+    let open = std.bytes.Bytes.new()
+    let said_all: Vec<str> = []
+    let cdk = std.path.join(dir, "cross/cdk")
+    ents.push_bytes(std.sys.Fs.read("$cdk/entities.facts")?.view_of())
+    links.push_bytes(std.sys.Fs.read("$cdk/links.facts")?.view_of())
+    inputs.push_bytes(std.sys.Fs.read("$cdk/inputs")?.view_of())
+    // The inputs of the calls: the table line once (the first unit's first line), then the Go modules, then the rest,
+    // which is the order one run read them in.
+    // The table line is written by a unit that found AWS calls. A run with none has no inputs of the calls at all, so
+    // then the Go modules that the units listed do not count either.
+    let table = ""
+    let bodies: Vec<(str, Vec<str>)> = []
+    for l in calls.clone() {
+        let cdir = std.path.join(dir, "cross/$l")
+        ents.push_bytes(std.sys.Fs.read("$cdir/entities.facts")?.view_of())
+        links.push_bytes(std.sys.Fs.read("$cdir/links.facts")?.view_of())
+        open.push_bytes(std.sys.Fs.read("$cdir/open.txt")?.view_of())
+        let body: Vec<str> = []
+        for x in lines_of(std.sys.Fs.read("$cdir/inputs")?.view_of()) {
+            if x.ends_with("\t${grafel.calls.TABLE}") {
+                if table == "" { table = x.clone() }
+            } else {
+                body.push(x.clone())
+            }
+        }
+        bodies.push((l.clone(), body))
+        for s in lines_of(std.sys.Fs.read("$cdir/said.txt")?.view_of()) { said_all.push(s.clone()) }
+    }
+    if table != "" {
+        inputs.push_str("$table\n")
+        for b in bodies.clone() { if b.0 == "go" { for x in b.1 { inputs.push_str("$x\n") } } }
+        for b in bodies { if b.0 != "go" { for x in b.1 { inputs.push_str("$x\n") } } }
+    }
+    let said_lines = said_sum(said_all)
+    let missing = grafel.lean.write_cross(dir, langs, ents.view_of(), links.view_of())?
+    grafel.facts.write_publish("$cross/open.txt", open.view_of())?
+    grafel.facts.write_publish("$cross/inputs", inputs.view_of())?
+    // What is said goes to stderr, as before; it is kept with the outputs so that a run which does not join says it too.
+    let lines: Vec<str> = []
+    for line in said_lines { lines.push("egp: $line") }
+    for line in missing { lines.push("egp: $line") }
+    let b = std.bytes.Bytes.new()
+    for l in lines.clone() { b.push_str("$l\n") }
+    grafel.facts.write_new(said.clone(), b.view_of())?
+    let written = grafel.facts.unit_snap(outs)?
+    grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
+    say_lines(lines)?
+    true
+}

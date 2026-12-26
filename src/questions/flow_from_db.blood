@@ -1,0 +1,294 @@
+/// `grafel flow-from` on a folder of graph.db: the walk asks the database for the links of each node it reaches, with
+/// one prepared statement for each kind of question, in one read transaction; nothing else of the graph is read. The
+/// limits and the cycle rule are those of `expand` (src/flows.blood), the chain is `longest_chain`, and children are taken
+/// in place order (the path, then the place in the file). The lines are written by `flow_line`, from a small graph of only
+/// the nodes the walk reached.
+namespace grafel.flows
+
+const DB_NONE: u32 = 4294967295
+const DB_CROSS: i64 = 1000000000
+
+/// The nodes reached, numbered in the order they were met. `file` is the file node's id (0 for none), `path` the path of
+/// that file (or ""), `kids` the children of a node once it is `opened`.
+priv struct Reached {
+    memo: grafel.db_read.Memo
+    at: Map<i64, u32>
+    ids: Vec<i64>
+    kind: Vec<u8>
+    owner: Vec<i64>
+    file: Vec<i64>
+    ord: Vec<u32>
+    name: Vec<str>
+    form: Vec<u8>
+    line: Vec<u32>
+    len: Vec<u32>
+    extra: Vec<str>
+    has_extra: Vec<bool>
+    path: Vec<str>
+    // By node number, as the numbers are dense: whether the children are asked, the children, the walk's path, and the
+    // stamp of the walk that last counted the node.
+    opened: Vec<bool>
+    kids: Vec<Vec<u32>>
+    on_path: Vec<bool>
+    seen_at: Vec<u32>
+    // The boundary answer of each node: 0 not asked yet, 1 no, 2 yes.
+    bound: Vec<u8>
+}
+
+priv fn reached() -> Reached {
+    Reached { memo: grafel.db_read.memo_new(), at: Map.new(), ids: [], kind: [], owner: [], file: [], ord: [], name: [], form: [], line: [], len: [],
+        extra: [], has_extra: [], path: [], opened: [], kids: [], on_path: [], seen_at: [], bound: [] }
+}
+
+/// The number of the node `id` in `r`, reading its row when it is new.
+priv fn meet(db: grafel.db.Db, row: grafel.db.Stmt, mut r: Reached, id: i64) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if r.at.get_cloned(id) is .Some(i) { return i }
+    let i = r.ids.len().to_u32()
+    row.reset()?
+    row.bind_i64(1, id)?
+    let kind: u8 = 0
+    let owner: i64 = 0
+    let file: i64 = 0
+    let ord: u32 = 0
+    let name = ""
+    let form: u8 = 0
+    let line: u32 = 0
+    let len: u32 = 0
+    let extra = ""
+    let has_extra = false
+    if row.step()? {
+        kind = row.column_i64(0).to_u8()
+        if !row.column_is_null(1) { owner = row.column_i64(1) }
+        if !row.column_is_null(2) { file = row.column_i64(2) }
+        ord = row.column_i64(3).to_u32()
+        name = row.column_text(4)?.clone()
+        form = row.column_i64(5).to_u8()
+        line = row.column_i64(6).to_u32()
+        len = row.column_i64(7).to_u32()
+        if !row.column_is_null(8) {
+            has_extra = true
+            extra = row.column_text(8)?.clone()
+        }
+    }
+    row.reset()?
+    let path = if kind == 2 { grafel.db_read.path_into(db, mut r.memo, id)? }
+        else if file > 0 && kind > 2 { grafel.db_read.path_into(db, mut r.memo, file)? }
+        else { "" }
+    r.at.insert(id, i)
+    r.ids.push(id)
+    r.kind.push(kind)
+    r.owner.push(owner)
+    r.file.push(file)
+    r.ord.push(ord)
+    r.name.push(name)
+    r.form.push(form)
+    r.line.push(line)
+    r.len.push(len)
+    r.extra.push(extra)
+    r.has_extra.push(has_extra)
+    r.path.push(path)
+    let none: Vec<u32> = []
+    r.opened.push(false)
+    r.kids.push(none)
+    r.on_path.push(false)
+    r.seen_at.push(0)
+    r.bound.push(0)
+    i
+}
+
+/// Whether node `a` comes before node `b` in place order: by path, then `ord`; a node with no path last, by kind, name, id.
+priv fn earlier(r: Reached, a: u32, b: u32) -> std.Ordering {
+    let x = a.to_u64()
+    let y = b.to_u64()
+    let lx: u8 = if r.path[x] == "" { 1 } else { 0 }
+    let ly: u8 = if r.path[y] == "" { 1 } else { 0 }
+    let c1 = lx.cmp(ly)
+    if !(c1 is .Equal) { return c1 }
+    let c2 = if lx == 0 { r.path[x].cmp(r.path[y]) } else { r.kind[x].cmp(r.kind[y]) }
+    if !(c2 is .Equal) { return c2 }
+    let c3 = if lx == 0 { r.ord[x].cmp(r.ord[y]) } else { r.name[x].cmp(r.name[y]) }
+    if !(c3 is .Equal) { return c3 }
+    r.ids[x].cmp(r.ids[y])
+}
+
+/// The nodes `s` gives for `id`.
+priv fn linked(db: grafel.db.Db, row: grafel.db.Stmt, s: grafel.db.Stmt, mut r: Reached, id: i64) -> Vec<u32> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    s.reset()?
+    s.bind_i64(1, id)?
+    let ids: Vec<i64> = []
+    while s.step()? { ids.push(s.column_i64(0)) }
+    s.reset()?
+    let out: Vec<u32> = []
+    for i in ids { out.push(meet(db, row, mut r, i)?) }
+    out
+}
+
+/// Asks, once, for the handlers of `u` (when it is an endpoint) and its children: CALLS targets and handlers, each once,
+/// never `u`, in place order.
+priv fn open_node(db: grafel.db.Db, row: grafel.db.Stmt, calls: grafel.db.Stmt, impls: grafel.db.Stmt, mut r: Reached, u: u32) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if r.opened[u.to_u64()] { return }
+    let id = r.ids[u.to_u64()]
+    let conts: Vec<u32> = []
+    if r.kind[u.to_u64()] == 7 { conts = linked(db, row, impls, mut r, id)? }
+    let found = linked(db, row, calls, mut r, id)?
+    for c in conts.view_of() { found.push(c) }
+    found.sort_by { a, b => earlier(r, a, b) }
+    let all: Vec<u32> = []
+    for x in found { if x != u && (all.len() == 0 || all[all.len() - 1] != x) { all.push(x) } }
+    r.kids[u.to_u64()] = all
+    r.opened[u.to_u64()] = true
+}
+
+priv struct Limit { branches: u64, nodes: u32, shortest_endpoint: u64, shortest: u64 }
+
+/// One walk: its tree, and `stamp`, which tells the nodes it has counted (`Reached.seen_at`) from those of other walks.
+priv struct DbTree { tree: Vec<Step>, parent: Vec<u32>, stamp: u32, nodes: u32, branches: u32, cap_hit: bool }
+
+/// The steps of `expand` (src/flows.blood), asking for each node as it is reached.
+priv fn walk_db(db: grafel.db.Db, row: grafel.db.Stmt, calls: grafel.db.Stmt, impls: grafel.db.Stmt, mut r: Reached, limit: Limit, mut w: DbTree, at: u32, u: u32, depth: u32) needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if depth >= max_depth() { return }
+    open_node(db, row, calls, impls, mut r, u)?
+    let kids: Vec<u32> = []
+    let overflow: u32 = 0
+    let ui = u.to_u64()
+    for j in 0..r.kids[ui].len() {
+        let t = r.kids[ui][j]
+        if r.on_path[t.to_u64()] { continue }
+        if kids.len() < limit.branches { kids.push(t) } else { overflow += 1 }
+    }
+    let real: u64 = 0
+    for t in kids {
+        if w.nodes >= limit.nodes {
+            w.cap_hit = true
+            overflow = 0
+            break
+        }
+        let child = w.tree.len().to_u32()
+        w.tree.push(Step { entity: t, depth, more: 0 })
+        w.parent.push(at)
+        real += 1
+        let ti = t.to_u64()
+        if r.seen_at[ti] != w.stamp {
+            r.seen_at[ti] = w.stamp
+            w.nodes += 1
+        }
+        r.on_path[ti] = true
+        walk_db(db, row, calls, impls, mut r, limit, mut w, child, t, depth + 1)?
+        r.on_path[ti] = false
+    }
+    if overflow > 0 {
+        w.tree.push(Step { entity: u, depth, more: overflow })
+        w.parent.push(at)
+    }
+    if real > 1 { w.branches += 1 }
+}
+
+/// Whether the node is on an IMPLEMENTS or ROUTES_TO link, out of it or into it (as `load` marks boundaries).
+priv fn boundary_db(out: grafel.db.Stmt, into: grafel.db.Stmt, id: i64) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    out.reset()?
+    out.bind_i64(1, id)?
+    let a = out.step()?
+    out.reset()?
+    into.reset()?
+    into.bind_i64(1, id)?
+    let b = into.step()?
+    into.reset()?
+    a || b
+}
+
+/// A graph of the nodes reached only, with their own numbers, for `flow_line`: the owners of types are added, so that a
+/// shown name is whole. `maxlang` is the largest id of a language's node, for the numbers that are printed.
+priv fn small_graph(db: grafel.db.Db, row: grafel.db.Stmt, mut r: Reached, maxlang: i64) -> grafel.graph.Mem needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    // The owners of what was reached; those of a type are met in turn, as the list grows.
+    let i: u64 = 0
+    while i < r.ids.len() {
+        let o = r.owner[i]
+        if (r.kind[i] == 3 || r.kind[i] == 4) && o > 0 { let _ = meet(db, row, mut r, o)? }
+        i += 1
+    }
+    let n = r.ids.len()
+    let owner: Vec<u32> = []
+    let file: Vec<u32> = []
+    let number: Vec<u32> = []
+    let paths: Vec<str> = []
+    for v in 0..n {
+        owner.push(if r.owner[v] > 0 { r.at.get_cloned(r.owner[v]) ?? DB_NONE } else { DB_NONE })
+        if r.path[v] == "" { file.push(DB_NONE) } else {
+            file.push(paths.len().to_u32())
+            paths.push(r.path[v].clone())
+        }
+        let id = r.ids[v]
+        number.push((if id < DB_CROSS { id - 1 } else { maxlang + (id - DB_CROSS) }).to_u32())
+    }
+    grafel.graph.Mem { n: n, off: std.Vec.filled<u32>(n + 1, 0), to: [], kind: [], paths, file, node_kind: r.kind.clone(), number,
+        form: r.form.clone(), line: r.line.clone(), len: r.len.clone(), name: r.name.clone(), extra: r.extra.clone(),
+        has_extra: r.has_extra.clone(), owner, file_node: std.Vec.filled<u32>(paths.len(), DB_NONE), field_owner: [], field_name: [],
+        facts: Map.new(), in_off: [], in_from: [], in_kind: [] }
+}
+
+/// The flows that start at the entities called `name`, in the lines `grafel flows` prints, from the graph.db in `dir`.
+/// `whole` lifts the limits on branches and nodes and on the length of a chain (for the check against the recorded walks).
+pub fn from_db(dir: str, name: str, whole: bool) -> str needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let row = db.prepare("select kind, owner, file, ord, name, form, line, len, extra from node where id = ?1")?
+    defer row.finalize()?
+    let calls = db.prepare("select distinct dst from link where src = ?1 and kind = 1 and dst > 0")?
+    defer calls.finalize()?
+    let impls = db.prepare("select distinct src from link where dst = ?1 and kind = 4")?
+    defer impls.finalize()?
+    let edge_out = db.prepare("select 1 from link where src = ?1 and kind in (4, 6) and dst > 0 limit 1")?
+    defer edge_out.finalize()?
+    let edge_in = db.prepare("select 1 from link where dst = ?1 and kind in (4, 6) limit 1")?
+    defer edge_in.finalize()?
+    let limit = if whole { Limit { branches: 4294967295, nodes: 4294967295, shortest_endpoint: 1, shortest: 1 } }
+        else { Limit { branches: max_branches(), nodes: max_nodes(), shortest_endpoint: 2, shortest: 3 } }
+    let r = reached()
+    let flows: Vec<Flow> = []
+    let boundaries: Vec<Vec<bool>> = []
+    let stamp: u32 = 0
+    for e in grafel.db_read.find(db, name)? {
+        // No flow starts at a field.
+        if e.field { continue }
+        let entry = meet(db, row, mut r, e.id)?
+        let endpoint = r.kind[entry.to_u64()] == 7
+        stamp += 1
+        let w = DbTree { tree: [Step { entity: entry, depth: 0, more: 0 }], parent: [0u32], stamp, nodes: 1, branches: 0, cap_hit: false }
+        r.on_path[entry.to_u64()] = true
+        r.seen_at[entry.to_u64()] = stamp
+        walk_db(db, row, calls, impls, mut r, limit, mut w, 0, entry, 1)?
+        r.on_path[entry.to_u64()] = false
+        let chain = longest_chain(w.tree.view_of(), w.parent.view_of())
+        if chain.len() < (if endpoint { limit.shortest_endpoint } else { limit.shortest }) { continue }
+        let boundary: Vec<bool> = []
+        for c in chain.view_of() {
+            let ci = c.to_u64()
+            if r.bound[ci] == 0 { r.bound[ci] = if boundary_db(edge_out, edge_in, r.ids[ci])? { 2 } else { 1 } }
+            boundary.push(r.bound[ci] == 2)
+        }
+        boundaries.push(boundary)
+        let kind: str = if endpoint { "http" } else { "" }
+        flows.push(Flow { name: "", entry_kind: kind, chain, nodes: w.nodes, branches: w.branches, cap_hit: w.cap_hit,
+            crosses_external_lib: false, cross_stack: false, tree: w.tree.clone() })
+    }
+    let out = std.bytes.Bytes.new()
+    if flows.len() > 0 {
+        let top = db.prepare("select max(id) from node where id < 1000000000")?
+        defer top.finalize()?
+        let maxlang: i64 = if top.step()? { top.column_i64(0) } else { 0 }
+        let small = small_graph(db, row, mut r, maxlang)?
+        let g = grafel.graph.Graph.from_mem(dir, move small)?
+        defer grafel.graph.Graph.close(move g)
+        let cache: Map<u32, str> = []
+        for i in 0..flows.len() {
+            let chain = flows[i].chain.clone()
+            let f = Flow { name: label(g, chain[0], chain[chain.len() - 1])?, entry_kind: flows[i].entry_kind.clone(), chain,
+                nodes: flows[i].nodes, branches: flows[i].branches, cap_hit: flows[i].cap_hit,
+                crosses_external_lib: crosses_external(g, boundaries[i].view_of(), flows[i].chain.view_of())?, cross_stack: false,
+                tree: flows[i].tree.clone() }
+            flow_line(g, f, mut cache, mut out)?
+        }
+    }
+    if out.len() == 0 { out.push_str("no flow starts at $name\n") }
+    out.into_str_lossy()
+}

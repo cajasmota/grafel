@@ -1,0 +1,256 @@
+/// Go linking straight to the lean form: what `run` writes, with nodes as numbers in place of identities. The
+/// same steps as bench/go-tuned/lean_go.go.
+namespace grafel.resolve.go
+
+/// The node of each file, type and function.
+priv struct LeanPlan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<u32> }
+
+priv fn form_of(kind: str) -> u8 fails { grafel.emit.BadEmit } {
+    match kind {
+        "interface" => 2,
+        "struct" => 8,
+        "alias" => 9,
+        "type" => 11,
+        other => fail grafel.emit.BadEmit { why: "type of unknown form $other" },
+    }
+}
+
+/// One node for each kind, owner, file and name: the first.
+priv fn add_node(mut f: grafel.lean.Facts, mut seen: Map<(u64, u64), u32>, kind: u8, form: u8, owner: u32, file: u32, name: u32, line: u32, end: u32) -> u32 {
+    let key = (owner.to_u64() * 4294967296 + name.to_u64(), file.to_u64() * 256 + kind.to_u64())
+    if seen.get_cloned(key) is .Some(n) { return n }
+    let n = grafel.lean.Facts.node(mut f, kind, form, owner, file, name, grafel.types.NONE, line, end - line + 1)
+    seen.insert(key, n)
+    n
+}
+
+/// The repository, folders and files; then the types of all files with their interface methods and fields; then
+/// their functions, whose owners may be types of later files.
+priv fn lean_declare(r: R, mut f: grafel.lean.Facts) -> LeanPlan fails { grafel.emit.BadEmit } {
+    let p = LeanPlan { file: [], typ: std.Vec.filled<u32>(r.types.len(), grafel.types.NONE), fun: std.Vec.filled<u32>(r.fns.len(), grafel.types.NONE) }
+    let empty = grafel.lean.Facts.str(mut f, "")
+    let repo = grafel.lean.Facts.node(mut f, 0, 0, grafel.types.NONE, grafel.types.NONE, empty, grafel.types.NONE, 0, 0)
+    let folders: Map<str, u32> = []
+    for fi in 0..r.files.len() {
+        let path = r.files[fi].path.clone()
+        let owner = repo
+        let from: u64 = 0
+        for i in 0..path.len() {
+            if path.byte(i) != '/' { continue }
+            let dir = path[0..i].clone()
+            let n = match folders.get_cloned(dir) {
+                .Some(n) => n,
+                .None => {
+                    let own = grafel.lean.Facts.str(mut f, path[from..i])
+                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, grafel.types.NONE, own, grafel.types.NONE, 0, 0)
+                    folders.insert(dir, n)
+                    n
+                }
+            }
+            owner = n
+            from = i + 1
+        }
+        let name = grafel.lean.Facts.str(mut f, path[from..path.len()])
+        let pkg = grafel.lean.Facts.str(mut f, r.pkgs[r.files[fi].pkg.to_u64()].path)
+        p.file.push(grafel.lean.Facts.node(mut f, 2, 4, owner, grafel.types.NONE, name, pkg, 0, 0))
+    }
+    let seen: Map<(u64, u64), u32> = []
+    let fields: Map<u64, bool> = []
+    for fi in 0..r.files.len() {
+        let file = p.file[fi]
+        for k in 0..r.files[fi].types.len() {
+            let t = r.files[fi].types[k].to_u64()
+            let form = form_of(r.types[t].kind)?
+            let name = grafel.lean.Facts.str(mut f, r.types[t].name)
+            let n = add_node(mut f, mut seen, 3, form, file, file, name, r.types[t].l, r.types[t].el)
+            p.typ[t] = n
+            for j in 0..r.types[t].imethods.len() {
+                let m = r.types[t].imethods[j].to_u64()
+                let own = grafel.lean.Facts.str(mut f, r.fns[m].name)
+                p.fun[m] = add_node(mut f, mut seen, 4, 6, n, file, own, r.fns[m].l, r.fns[m].el)
+            }
+            for j in 0..r.types[t].fields.len() {
+                let own = grafel.lean.Facts.str(mut f, r.types[t].fields[j].name)
+                let key = n.to_u64() * 4294967296 + own.to_u64()
+                if !fields.contains(key) {
+                    fields.insert(key, true)
+                    let typ = grafel.lean.Facts.str(mut f, r.types[t].fields[j].typ)
+                    grafel.lean.Facts.field(mut f, n, own, typ, r.types[t].fields[j].l)
+                }
+            }
+        }
+    }
+    for fi in 0..r.files.len() {
+        let file = p.file[fi]
+        for k in 0..r.files[fi].fns.len() {
+            let i = r.files[fi].fns[k].to_u64()
+            let form: u8 = if r.fns[i].recv_name == "" { 12 } else { 6 }
+            // Without a node for its receiver's type the whole name is the own name, and the file owns it.
+            let owner = file
+            let name: u32 = 0
+            if r.fns[i].recv != grafel.types.NONE {
+                owner = p.typ[r.fns[i].recv.to_u64()]
+                name = grafel.lean.Facts.str(mut f, r.fns[i].name)
+            } else {
+                let full = fn_name(r, r.files[fi].fns[k])
+                name = grafel.lean.Facts.str(mut f, full)
+            }
+            p.fun[i] = add_node(mut f, mut seen, 4, form, owner, file, name, r.fns[i].l, r.fns[i].el)
+        }
+    }
+    p
+}
+
+priv fn link_node(mut f: grafel.lean.Facts, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
+    grafel.lean.Facts.link(mut f, from, kind, bound, to.to_u64() * 2, line)
+}
+
+priv fn link_outside(mut f: grafel.lean.Facts, from: u32, kind: u8, bound: u8, line: u32, text: str) {
+    let s = grafel.lean.Facts.str(mut f, text)
+    grafel.lean.Facts.link(mut f, from, kind, bound, s.to_u64() * 2 + 1, line)
+}
+
+/// The code of the reason a Go call stays unresolved.
+priv fn reason(why: str) -> u8 fails { grafel.emit.BadEmit } {
+    match why {
+        "a function value" => 10,
+        "the type of the receiver is unknown" => 11,
+        "the name is not declared in the package" => 12,
+        "the type of the receiver has no such method" => 13,
+        "not described" => 251,
+        "an embedded library type may have it" => 252,
+        "ambiguous between two embedded types" => 253,
+        "the type has no such method" => 254,
+        "the package declares no such name" => 255,
+        other => fail grafel.emit.BadEmit { why: "a call left unresolved for a reason the lean form has no code for: $other" },
+    }
+}
+
+priv fn lean_creation(r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean.Facts) {
+    let from = fn_at(r, x.s)
+    if from == grafel.types.NONE { return }
+    let t = text_typ(r, text_of(r, x.a), r.fi, x.s)
+    if t.p != grafel.types.NONE { link_node(mut f, p.fun[from.to_u64()], p.typ[t.p.to_u64()], 5, 2, x.l) }
+}
+
+priv fn lean_call(mut r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let owner = fn_at(r, x.s)
+    // A call in the initialiser of a package variable belongs to no function.
+    if owner == grafel.types.NONE || x.b.to == x.b.from { return }
+    let whole = bytes_of(r, x.b)
+    let parts = grafel.wire.split(whole)?
+    let from_byte: u64 = 0
+    let to_byte = whole.len()
+    if whole[0] == 'g' && parts.len() == 2 {
+        let under = parts.at(1)
+        if under.to > under.from && whole[under.from] == 'c' {
+            from_byte = under.from
+            to_byte = under.to
+            parts = grafel.wire.split(whole[from_byte..to_byte])?
+        }
+    }
+    let e = whole[from_byte..to_byte]
+    // `new` and `make` are described as the value they give.
+    if e[0] != 'c' { return }
+    let tg = target(mut r, e, parts, r.fi, x.s)?
+    let from = p.fun[owner.to_u64()]
+    if tg.kind == 1 {
+        st.calls += 1
+        st.project += 1
+        let g = tg.f.to_u64()
+        let how: u8 = if r.fns[g].iface { 8 } else if r.fns[g].recv_name == "" { 6 } else { 2 }
+        link_node(mut f, from, p.fun[g], 1, how, x.l)
+        if r.fns[g].iface {
+            let found = implementations(mut r, tg.f)
+            if found.len() > 0 {
+                st.may += found.len()
+                st.may_sites += 1
+                if found.len() > st.may_most { st.may_most = found.len() }
+                for k in 0..found.len() { link_node(mut f, from, p.fun[found[k].to_u64()], 10, 9, x.l) }
+            }
+        }
+    } else if tg.kind == 4 || tg.kind == 6 {
+        st.calls += 1
+        st.unresolved += 1
+        let why = reason(tg.text)?
+        let name = text_of(r, x.a)
+        link_outside(mut f, from, 1, why, x.l, "?$name")
+    } else if tg.kind == 5 {
+        st.calls += 1
+        st.library += 1
+        link_outside(mut f, from, 1, 4, x.l, tg.text)
+    }
+}
+
+/// The links of one file, whose frame is in `r.frame`: what types embed, the outside imports, then what the rows say.
+priv fn lean_frame(mut r: R, p: LeanPlan, mut f: grafel.lean.Facts, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let _ = frame_rows(r.frame.view_of(), b"VWDLNC", mut r.rows)?
+    open_file(mut r)
+    let fi = r.fi.to_u64()
+    for k in 0..r.files[fi].types.len() {
+        let t = r.files[fi].types[k].to_u64()
+        let texts: Vec<str> = r.types[t].embeds.clone()
+        for j in 0..r.types[t].fields.len() {
+            if r.types[t].fields[j].embedded { texts.push(r.types[t].fields[j].typ.clone()) }
+        }
+        if texts.len() == 0 { continue }
+        let sc = Scope { names: r.types[t].tparams.clone() }
+        for j in 0..texts.len() {
+            let up = typ(r, texts[j], r.types[t].file, sc, 0)
+            if up.p != grafel.types.NONE {
+                link_node(mut f, p.typ[t], p.typ[up.p.to_u64()], 3, 2, r.types[t].l)
+            } else if up.l.starts_with("ext:") {
+                link_outside(mut f, p.typ[t], 3, 4, r.types[t].l, up.l)
+            }
+        }
+    }
+    let outside: Vec<str> = []
+    for k in 0..r.files[fi].all.len() {
+        let q = r.files[fi].all[k].clone()
+        if internal(r, r.fi, q) == grafel.types.NONE { outside.push(q) }
+    }
+    outside.sort_by { a, b => std.slice.cmp(std.bytes.of_str(a), std.bytes.of_str(b)) }
+    for q in outside { link_outside(mut f, p.file[fi], 2, 4, 1, "ext:$q") }
+    for i in 0..r.rows.len() {
+        let x = r.rows[i]
+        if x.k == 'N' { lean_creation(r, p, x, mut f) }
+        else if x.k == 'C' { lean_call(mut r, p, x, mut f, mut st)? }
+    }
+}
+
+/// Reads `dir/syntax.facts` and `dir/src.path`, and writes `dir/lean.facts`: the body writes `lean.facts.tmp`, which is
+/// published once the file is closed (the same bytes keep the old one).
+pub fn lean_run(dir: str) -> Stats
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let s = lean_write(dir)?
+    let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
+    s
+}
+
+priv fn lean_write(dir: str) -> Stats
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    grafel.wire.check_facts(dir)?
+    let r = load_for(dir, false)?
+    let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
+    defer std.sys.Fs.close_quiet(move out)
+    let f = grafel.lean.facts_new()
+    let p = lean_declare(r, mut f)?
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = Stats {}
+    let at: u64 = 0
+    let fi: u32 = 0
+    loop {
+        if !read_frame(fd, mut at, mut r.frame)? { break }
+        r.fi = fi
+        lean_frame(mut r, p, mut f, mut st)?
+        grafel.lean.Facts.flush(mut f, out, 262144)?
+        fi += 1
+    }
+    grafel.lean.Facts.flush(mut f, out, 1)?
+    st
+}

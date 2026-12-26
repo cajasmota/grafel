@@ -1,0 +1,34 @@
+Store.show -CALLS-> Store.total  :13
+Store.show -CALLS-> money  :13
+Store.total -CALLS-> outside -7  :9
+app.js -IMPORTS-> store.js  :1
+app.js -IMPORTS-> util.js  :1
+enqueue -CALLS-> outside -4  :5
+enqueue.js -IMPORTS-> outside -3  :1
+field app.js.util: -  :0
+file app.js  -:0
+file enqueue.js  -:0
+file format.js  -:0
+file other.js  -:0
+file store.js  -:0
+file util.js  -:0
+function Store.constructor  src/lib/store.js:4
+function Store.show  src/lib/store.js:12
+function Store.total  src/lib/store.js:8
+function enqueue  src/aws/enqueue.js:4
+function label  src/cjs/util.js:3
+function money  src/lib/format.js:1
+function money  src/lib/other.js:2
+function run  src/app.js:4
+function tax  src/lib/format.js:5
+label -CALLS-> money  :4
+money -CALLS-> outside -5  :2
+money -CALLS-> outside -6  :3
+run -CALLS-> Store.show  :6
+run -CALLS-> label  :7
+run -CALLS-> outside -1  :8
+run -CALLS-> outside -2  :9
+run -CREATES-> Store  :5
+store.js -IMPORTS-> format.js  :1
+type Store  src/lib/store.js:3
+util.js -IMPORTS-> format.js  :1

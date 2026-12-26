@@ -1,0 +1,620 @@
+/// TypeScript expressions, the node numbers they use, and the helpers of the facts.
+/// Port of reference/go-typescript/extract.go lines 54-316 (op, parts, text, typeText, named, keyText,
+/// isFn, async, expr, up, paramTypes, home, start).
+/// Node kinds and field names are looked up once, in `kinds`, and the numbers go to every function.
+namespace grafel.extract.typescript
+
+/// Where a declaration lives (Go `home`): inside a function (local), at the top of the file, or in a type's body.
+pub const HOME_LOCAL: u8 = 0
+pub const HOME_TOP: u8 = 1
+pub const HOME_BODY: u8 = 2
+
+/// Node kinds and field names of the TypeScript grammar, as numbers. `kinds` fills it in once.
+pub struct Kinds {
+    identifier: u32
+    /// JSX elements: `<X/>` and `<X>`. Only the tsx and javascript grammars have them.
+    jsx_self: u32
+    jsx_open: u32
+    shorthand: u32
+    this_kw: u32
+    super_kw: u32
+    member: u32
+    subscript: u32
+    await_expr: u32
+    non_null: u32
+    parenthesized: u32
+    satisfies: u32
+    as_expr: u32
+    new_expr: u32
+    call: u32
+    ternary: u32
+    binary: u32
+    string_lit: u32
+    template: u32
+    template_sub: u32
+    array: u32
+    object: u32
+    pair: u32
+    arrow: u32
+    fn_expr: u32
+    fn_decl: u32
+    gen_decl: u32
+    method_def: u32
+    block: u32
+    number: u32
+    true_kw: u32
+    false_kw: u32
+    arguments: u32
+    async_kw: u32
+    var_decl: u32
+    export_stmt: u32
+    class_body: u32
+    interface_body: u32
+    object_type: u32
+    type_alias: u32
+    program: u32
+    for_in: u32
+    catch_clause: u32
+    import_clause: u32
+    namespace_import: u32
+    named_imports: u32
+    export_clause: u32
+    rest_pattern: u32
+    object_pattern: u32
+    array_pattern: u32
+    assignment_pattern: u32
+    object_assign_pattern: u32
+    pair_pattern: u32
+    shorthand_pattern: u32
+    accessibility: u32
+    readonly_kw: u32
+    decorator: u32
+    comment: u32
+    function_type: u32
+    type_args: u32
+    f_object: u32
+    f_property: u32
+    f_index: u32
+    f_constructor: u32
+    f_type_arguments: u32
+    f_function: u32
+    f_arguments: u32
+    f_operator: u32
+    f_consequence: u32
+    f_alternative: u32
+    f_left: u32
+    f_right: u32
+    f_key: u32
+    f_value: u32
+    f_body: u32
+    f_return_type: u32
+    f_parameters: u32
+    f_type: u32
+    f_name: u32
+    f_alias: u32
+    f_declaration: u32
+    f_source: u32
+    f_constraint: u32
+    /// Go's fnKinds: the kinds that make a function, for `up`.
+    fn_kinds: Vec<u32>
+    /// Go's scopes: the kinds that a local variable is visible in.
+    scopes: Vec<u32>
+    /// Every kind whose name ends in `_parameter`. Go's HasSuffix test, done once, by name.
+    param_like: Vec<u32>
+}
+
+/// Looks up every kind and field name once. A name the grammar lacks is an error at startup.
+pub fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName } {
+    let fn_kinds: Vec<u32> = [p.kind_or_none("arrow_function")?, p.kind_or_none("function_expression")?, p.kind_or_none("function_declaration")?, p.kind_or_none("generator_function_declaration")?, p.kind_or_none("method_definition")?]
+    let scopes: Vec<u32> = [p.kind_or_none("statement_block")?, p.kind_or_none("for_statement")?, p.kind_or_none("for_in_statement")?, p.kind_or_none("catch_clause")?, p.kind_or_none("switch_body")?, p.kind_or_none("program")?]
+    let param_like: Vec<u32> = []
+    for i in 0..p.kinds.len() {
+        if ends_with(std.bytes.of_str(p.kinds[i]), b"_parameter") { param_like.push(i.to_u32()) }
+    }
+    Kinds {
+        identifier: p.kind_or_none("identifier")?,
+        jsx_self: p.kind_if_any("jsx_self_closing_element"),
+        jsx_open: p.kind_if_any("jsx_opening_element"),
+        shorthand: p.kind_or_none("shorthand_property_identifier")?,
+        this_kw: p.kind_or_none("this")?,
+        super_kw: p.kind_or_none("super")?,
+        member: p.kind_or_none("member_expression")?,
+        subscript: p.kind_or_none("subscript_expression")?,
+        await_expr: p.kind_or_none("await_expression")?,
+        non_null: p.kind_or_none("non_null_expression")?,
+        parenthesized: p.kind_or_none("parenthesized_expression")?,
+        satisfies: p.kind_or_none("satisfies_expression")?,
+        as_expr: p.kind_or_none("as_expression")?,
+        new_expr: p.kind_or_none("new_expression")?,
+        call: p.kind_or_none("call_expression")?,
+        ternary: p.kind_or_none("ternary_expression")?,
+        binary: p.kind_or_none("binary_expression")?,
+        string_lit: p.kind_or_none("string")?,
+        template: p.kind_or_none("template_string")?,
+        template_sub: p.kind_or_none("template_substitution")?,
+        array: p.kind_or_none("array")?,
+        object: p.kind_or_none("object")?,
+        pair: p.kind_or_none("pair")?,
+        arrow: p.kind_or_none("arrow_function")?,
+        fn_expr: p.kind_or_none("function_expression")?,
+        fn_decl: p.kind_or_none("function_declaration")?,
+        gen_decl: p.kind_or_none("generator_function_declaration")?,
+        method_def: p.kind_or_none("method_definition")?,
+        block: p.kind_or_none("statement_block")?,
+        number: p.kind_or_none("number")?,
+        true_kw: p.kind_or_none("true")?,
+        false_kw: p.kind_or_none("false")?,
+        arguments: p.kind_or_none("arguments")?,
+        async_kw: p.kind_or_none("async")?,
+        var_decl: p.kind_or_none("variable_declarator")?,
+        export_stmt: p.kind_or_none("export_statement")?,
+        class_body: p.kind_or_none("class_body")?,
+        interface_body: p.kind_or_none("interface_body")?,
+        object_type: p.kind_or_none("object_type")?,
+        type_alias: p.kind_or_none("type_alias_declaration")?,
+        program: p.kind_or_none("program")?,
+        for_in: p.kind_or_none("for_in_statement")?,
+        catch_clause: p.kind_or_none("catch_clause")?,
+        import_clause: p.kind_or_none("import_clause")?,
+        namespace_import: p.kind_or_none("namespace_import")?,
+        named_imports: p.kind_or_none("named_imports")?,
+        export_clause: p.kind_or_none("export_clause")?,
+        rest_pattern: p.kind_or_none("rest_pattern")?,
+        object_pattern: p.kind_or_none("object_pattern")?,
+        array_pattern: p.kind_or_none("array_pattern")?,
+        assignment_pattern: p.kind_or_none("assignment_pattern")?,
+        object_assign_pattern: p.kind_or_none("object_assignment_pattern")?,
+        pair_pattern: p.kind_or_none("pair_pattern")?,
+        shorthand_pattern: p.kind_or_none("shorthand_property_identifier_pattern")?,
+        accessibility: p.kind_or_none("accessibility_modifier")?,
+        readonly_kw: p.kind_or_none("readonly")?,
+        decorator: p.kind_or_none("decorator")?,
+        comment: p.kind_or_none("comment")?,
+        function_type: p.kind_or_none("function_type")?,
+        type_args: p.kind_or_none("type_arguments")?,
+        f_object: p.field_or_none("object")?,
+        f_property: p.field_or_none("property")?,
+        f_index: p.field_or_none("index")?,
+        f_constructor: p.field_or_none("constructor")?,
+        f_type_arguments: p.field_or_none("type_arguments")?,
+        f_function: p.field_or_none("function")?,
+        f_arguments: p.field_or_none("arguments")?,
+        f_operator: p.field_or_none("operator")?,
+        f_consequence: p.field_or_none("consequence")?,
+        f_alternative: p.field_or_none("alternative")?,
+        f_left: p.field_or_none("left")?,
+        f_right: p.field_or_none("right")?,
+        f_key: p.field_or_none("key")?,
+        f_value: p.field_or_none("value")?,
+        f_body: p.field_or_none("body")?,
+        f_return_type: p.field_or_none("return_type")?,
+        f_parameters: p.field_or_none("parameters")?,
+        f_type: p.field_or_none("type")?,
+        f_name: p.field_or_none("name")?,
+        f_alias: p.field_or_none("alias")?,
+        f_declaration: p.field_or_none("declaration")?,
+        f_source: p.field_or_none("source")?,
+        f_constraint: p.field_or_none("constraint")?,
+        fn_kinds,
+        scopes,
+        param_like,
+    }
+}
+
+/// The parent of `n`, or NONE.
+pub fn par(t: grafel.syntax.Tree, n: u32) -> u32 {
+    if n == grafel.syntax.NONE { return grafel.syntax.NONE }
+    t.parent(n)
+}
+
+/// The child of `n` under field `f`, or NONE.
+pub fn fld(t: grafel.syntax.Tree, n: u32, f: u32) -> u32 {
+    if n == grafel.syntax.NONE { return grafel.syntax.NONE }
+    t.child(n, f)
+}
+
+/// All children of `n`, anonymous ones included, as Go's Child(i) sees them.
+pub fn kids(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
+    if n == grafel.syntax.NONE { return [] }
+    t.children(n)
+}
+
+/// Named children of `n`, comments left out: Go's `named`.
+pub fn named_of(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
+    if n == grafel.syntax.NONE { return [] }
+    t.named(n)
+}
+
+/// Named children of `n`, comments included: Go's NamedChild(i).
+pub fn named_all(t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in kids(t, n) {
+        if t.is_named(c) { out.push(c) }
+    }
+    out
+}
+
+/// The first of a list, or NONE.
+pub fn first_or(xs: Vec<u32>) -> u32 {
+    if xs.len() == 0 { return grafel.syntax.NONE }
+    xs[0]
+}
+
+/// The bytes of a node, or empty for NONE. Go's `text`.
+pub fn txt(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == grafel.syntax.NONE { return [] }
+    t.text(n, src)
+}
+
+/// Go's `keyText`: the text with quotes, backticks and `#` trimmed from both ends.
+pub fn key_text(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+    trim_keys(txt(t, src, n))
+}
+
+priv fn trim_keys(s: [u8]) -> Vec<u8> {
+    let start: u64 = 0
+    while start < s.len() && is_key_char(s[start]) { start += 1 }
+    let end = s.len()
+    while end > start && is_key_char(s[end - 1]) { end -= 1 }
+    s[start..end].to_vec()
+}
+
+/// The characters Go's cutset "'\"`#" holds: ' " ` #.
+priv fn is_key_char(c: u8) -> bool { c == 39 || c == 34 || c == 96 || c == 35 }
+
+/// Go's `typeText` of a node. NONE gives empty text.
+pub fn type_of(t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == grafel.syntax.NONE { return [] }
+    type_text(t.text(n, src))
+}
+
+/// Go's `typeText` of a text: the words joined by one space, one leading ':' dropped, then trimmed.
+pub fn type_text(s: [u8]) -> Vec<u8> {
+    let joined = std.bytes.Bytes.new()
+    let words = fields(s)
+    for i in 0..words.len() {
+        if i > 0 { joined.push_byte(32) }
+        joined.push_bytes(words[i])
+    }
+    let v = joined.into_vec()
+    let body: Vec<u8> = if v.len() > 0 && v[0] == 58 { v[1..].to_vec() } else { v }
+    trim_ws(body)
+}
+
+/// Go's `strings.Fields`: the words of a text, split at any Unicode white space.
+priv fn fields(s: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let w = space_at(s, i)
+        if w > 0 {
+            i += w
+            continue
+        }
+        let start = i
+        while i < s.len() && space_at(s, i) == 0 { i += 1 }
+        out.push(s[start..i].to_vec())
+    }
+    out
+}
+
+/// Go's `strings.TrimSpace`.
+priv fn trim_ws(s: [u8]) -> Vec<u8> {
+    let start: u64 = 0
+    while start < s.len() {
+        let w = space_at(s, start)
+        if w == 0 { break }
+        start += w
+    }
+    let end = s.len()
+    while end > start {
+        let w = space_before(s, start, end)
+        if w == 0 { break }
+        end -= w
+    }
+    s[start..end].to_vec()
+}
+
+/// The byte length of a Unicode white space character starting at `i`, or 0. Same set as Go's unicode.IsSpace.
+priv fn space_at(s: [u8], i: u64) -> u64 {
+    let c = s[i]
+    if c == 32 || (c >= 9 && c <= 13) { return 1 }
+    if c == 194 && i + 1 < s.len() && (s[i + 1] == 133 || s[i + 1] == 160) { return 2 }
+    if i + 2 < s.len() && ws3(c, s[i + 1], s[i + 2]) { return 3 }
+    0
+}
+
+/// The byte length of the white space character that ends at `hi` (inside `lo..hi`), or 0.
+priv fn space_before(s: [u8], lo: u64, hi: u64) -> u64 {
+    let last = s[hi - 1]
+    if last == 32 || (last >= 9 && last <= 13) { return 1 }
+    if hi - lo >= 2 && s[hi - 2] == 194 && (last == 133 || last == 160) { return 2 }
+    if hi - lo >= 3 && ws3(s[hi - 3], s[hi - 2], last) { return 3 }
+    0
+}
+
+/// Three-byte white space: U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000.
+priv fn ws3(c: u8, d: u8, e: u8) -> bool {
+    if c == 225 && d == 154 && e == 128 { return true }
+    if c == 226 && d == 128 && e >= 128 && e <= 138 { return true }
+    if c == 226 && d == 128 && (e == 168 || e == 169 || e == 175) { return true }
+    if c == 226 && d == 129 && e == 159 { return true }
+    c == 227 && d == 128 && e == 128
+}
+
+/// Go's isFn: an arrow function or a function expression.
+pub fn is_fn(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> bool {
+    if n == grafel.syntax.NONE { return false }
+    let k = t.kind(n)
+    k == ids.arrow || k == ids.fn_expr
+}
+
+/// Go's `async`: "async" when one of the first six children is the async keyword, else empty.
+pub fn async_of(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> Vec<u8> {
+    let c = kids(t, n)
+    let i: u64 = 0
+    while i < c.len() && i < 6 {
+        if t.kind(c[i]) == ids.async_kw { return b"async".to_vec() }
+        i += 1
+    }
+    []
+}
+
+/// Go's `paramTypes`: the type text of each named parameter, joined by byte 0x1f.
+pub fn param_types(ids: Kinds, t: grafel.syntax.Tree, src: [u8], f: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let first = true
+    for p in named_of(t, fld(t, f, ids.f_parameters)) {
+        if !first { out.push_byte(31) }
+        first = false
+        out.push_bytes(type_of(t, src, fld(t, p, ids.f_type)))
+    }
+    out.into_vec()
+}
+
+/// Go's `up`: the nearest ancestor of `n` (n included) whose kind is in `want`, or NONE.
+pub fn up(t: grafel.syntax.Tree, n: u32, want: [u32]) -> u32 {
+    let p = n
+    while p != grafel.syntax.NONE {
+        let k = t.kind(p)
+        for w in want {
+            if w == k { return p }
+        }
+        p = par(t, p)
+    }
+    grafel.syntax.NONE
+}
+
+/// Go's `home`: what a function or field belongs to. Local is the empty string in Go.
+pub fn home(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u8 {
+    let p = par(t, n)
+    if p == grafel.syntax.NONE { return HOME_LOCAL }
+    if t.kind(n) == ids.var_decl { p = par(t, p) }
+    if p != grafel.syntax.NONE && t.kind(p) == ids.export_stmt { p = par(t, p) }
+    let k = t.kind(p)
+    if k == ids.program { return HOME_TOP }
+    if k == ids.class_body || k == ids.interface_body { return HOME_BODY }
+    if k == ids.object_type {
+        if t.kind(par(t, p)) == ids.type_alias { return HOME_BODY }
+        return HOME_LOCAL
+    }
+    if k == ids.object {
+        let q = par(t, p)
+        if t.kind(q) == ids.as_expr { q = par(t, q) }
+        if t.kind(q) == ids.var_decl && home(ids, t, q) == HOME_TOP { return HOME_BODY }
+    }
+    HOME_LOCAL
+}
+
+/// Go's `start`: where a declaration begins. Inside a class body, the decorators written above it count.
+pub fn start_of(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
+    if n == grafel.syntax.NONE { return 0 }
+    let s = n
+    let p = par(t, n)
+    if p != grafel.syntax.NONE && t.kind(p) == ids.class_body {
+        // The named siblings before n, nearest first, while they are decorators or comments.
+        let before: Vec<u32> = []
+        for c in named_all(t, p) {
+            if c == n { break }
+            before.push(c)
+        }
+        let j: u64 = before.len()
+        while j > 0 {
+            j -= 1
+            let kc = t.kind(before[j])
+            if kc == ids.decorator {
+                s = before[j]
+            } else if kc != ids.comment {
+                break
+            }
+        }
+    }
+    t.start(s)
+}
+
+/// The start byte of a node, or 0 for NONE. Go would panic on a nil node here.
+pub fn byte_start(t: grafel.syntax.Tree, n: u32) -> u64 {
+    if n == grafel.syntax.NONE { return 0 }
+    t.start(n).to_u64()
+}
+
+/// The end byte of a node, or 0 for NONE. Go would panic on a nil node here.
+pub fn byte_end(t: grafel.syntax.Tree, n: u32) -> u64 {
+    if n == grafel.syntax.NONE { return 0 }
+    t.end(n).to_u64()
+}
+
+/// The Go `expr`: keeps just enough of an expression to work out its type or constant value later.
+/// `d` is the depth; past 40 the answer is "?".
+pub fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if n == grafel.syntax.NONE || d > 40 { return b"?".to_vec() }
+    let k = t.kind(n)
+    if k == ids.identifier || k == ids.shorthand { return grafel.wire.op('v', [txt(t, src, n)]) }
+    if k == ids.this_kw { return b"t".to_vec() }
+    if k == ids.super_kw { return b"s".to_vec() }
+    if k == ids.member {
+        return grafel.wire.op('f', [sub(ids, t, src, n, ids.f_object, d), key_text(t, src, fld(t, n, ids.f_property))])
+    }
+    if k == ids.subscript {
+        let i = fld(t, n, ids.f_index)
+        if i != grafel.syntax.NONE && t.kind(i) == ids.string_lit {
+            return grafel.wire.op('f', [sub(ids, t, src, n, ids.f_object, d), key_text(t, src, i)])
+        }
+        return grafel.wire.op('a', [sub(ids, t, src, n, ids.f_object, d)])
+    }
+    if k == ids.await_expr { return grafel.wire.op('w', [first_expr(ids, t, src, n, d)]) }
+    if k == ids.non_null || k == ids.parenthesized || k == ids.satisfies { return first_expr(ids, t, src, n, d) }
+    if k == ids.as_expr {
+        let c = named_of(t, n)
+        if c.len() == 2 { return grafel.wire.op('k', [type_of(t, src, c[1])]) }
+        return first_expr(ids, t, src, n, d)
+    }
+    if k == ids.new_expr {
+        let tn = txt(t, src, fld(t, n, ids.f_constructor))
+        let a = fld(t, n, ids.f_type_arguments)
+        if a != grafel.syntax.NONE {
+            tn = concat(tn, type_of(t, src, a))
+        } else if bytes_eq(tn, b"Map") || bytes_eq(tn, b"Set") {
+            tn = concat(tn, b"<?>")
+        }
+        return grafel.wire.op('k', [tn])
+    }
+    if k == ids.call { return call_expr(ids, t, src, n, d) }
+    if k == ids.ternary {
+        return grafel.wire.op('|', [sub(ids, t, src, n, ids.f_consequence, d), sub(ids, t, src, n, ids.f_alternative, d)])
+    }
+    if k == ids.binary {
+        let o = txt(t, src, fld(t, n, ids.f_operator))
+        if bytes_eq(o, b"||") || bytes_eq(o, b"??") {
+            return grafel.wire.op('|', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
+        }
+        if bytes_eq(o, b"&&") { return sub(ids, t, src, n, ids.f_right, d) }
+        if bytes_eq(o, b"+") {
+            return grafel.wire.op('+', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
+        }
+        // Any other operator falls out of Go's switch and gives "?" below.
+    }
+    if k == ids.string_lit { return grafel.wire.op('S', [key_text(t, src, n)]) }
+    if k == ids.template { return template_expr(ids, t, src, n, d) }
+    if k == ids.array {
+        let parts: Vec<Vec<u8>> = []
+        for c in named_of(t, n) { parts.push(expr(ids, t, src, c, d + 1)) }
+        return grafel.wire.op('[', parts)
+    }
+    if k == ids.object {
+        let parts: Vec<Vec<u8>> = []
+        for c in named_of(t, n) {
+            if t.kind(c) == ids.pair {
+                parts.push(key_text(t, src, fld(t, c, ids.f_key)))
+                parts.push(expr(ids, t, src, fld(t, c, ids.f_value), d + 1))
+            } else if t.kind(c) == ids.shorthand {
+                parts.push(txt(t, src, c))
+                parts.push(expr(ids, t, src, c, d + 1))
+            }
+        }
+        return grafel.wire.op('o', parts)
+    }
+    if k == ids.arrow || k == ids.fn_expr || k == ids.fn_decl {
+        let b = fld(t, n, ids.f_body)
+        let e: Vec<u8> = []
+        if t.kind(b) != ids.block { e = expr(ids, t, src, b, d + 1) }
+        return grafel.wire.op('L', [dec(byte_start(t, b)), e, async_of(ids, t, n), type_of(t, src, fld(t, n, ids.f_return_type)), dec(byte_start(t, n))])
+    }
+    if k == ids.number { return grafel.wire.op('k', [b"number"]) }
+    if k == ids.true_kw || k == ids.false_kw { return grafel.wire.op('k', [b"boolean"]) }
+    b"?".to_vec()
+}
+
+/// The `template_string` case of `expr`: the pieces joined with '+'.
+priv fn template_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    let e: Vec<u8> = []
+    for c in named_of(t, n) {
+        let x = grafel.wire.op('S', [txt(t, src, c)])
+        if t.kind(c) == ids.template_sub {
+            x = b"?".to_vec()
+            let kk = named_of(t, c)
+            if kk.len() > 0 { x = expr(ids, t, src, kk[0], d + 1) }
+        }
+        if e.len() == 0 {
+            e = x
+        } else {
+            e = grafel.wire.op('+', [e, x])
+        }
+    }
+    if e.len() == 0 { return grafel.wire.op('S', [nothing()]) }
+    e
+}
+
+/// Go's `first`: the expression of the first named child, or "?".
+priv fn first_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    let c = named_of(t, n)
+    if c.len() > 0 { return expr(ids, t, src, c[0], d + 1) }
+    b"?".to_vec()
+}
+
+/// The `call_expression` case of `expr`.
+priv fn call_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    let fnode = fld(t, n, ids.f_function)
+    let args = fld(t, n, ids.f_arguments)
+    let aw = t.kind(fnode) == ids.await_expr
+    if aw { fnode = first_or(named_all(t, fnode)) }
+    let p0: Vec<u8> = nothing()
+    let p1: Vec<u8> = nothing()
+    let fk = t.kind(fnode)
+    if fk == ids.identifier {
+        p1 = txt(t, src, fnode)
+    } else if fk == ids.member {
+        p0 = expr(ids, t, src, fld(t, fnode, ids.f_object), d + 1)
+        p1 = key_text(t, src, fld(t, fnode, ids.f_property))
+    } else {
+        return b"?".to_vec()
+    }
+    let parts: Vec<Vec<u8>> = [p0, p1]
+    if args != grafel.syntax.NONE && t.kind(args) == ids.arguments {
+        for a in named_of(t, args) { parts.push(expr(ids, t, src, a, d + 1)) }
+    }
+    let e = grafel.wire.op('c', parts)
+    let ta = fld(t, n, ids.f_type_arguments)
+    if ta != grafel.syntax.NONE {
+        let ca = named_all(t, ta)
+        if ca.len() > 0 { e = grafel.wire.op('g', [type_of(t, src, ca[0]), e]) }
+    }
+    if aw { e = grafel.wire.op('w', [e]) }
+    e
+}
+
+/// `expr` of the child under field `f` of `n`, one level deeper.
+priv fn sub(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, f: u32, d: u64) -> Vec<u8> {
+    expr(ids, t, src, fld(t, n, f), d + 1)
+}
+
+/// Decimal text of a number, as fmt.Sprint writes it.
+pub fn dec(x: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u64(x)
+    out.into_vec()
+}
+
+/// Two byte strings joined.
+pub fn concat(x: [u8], y: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(x)
+    out.push_bytes(y)
+    out.into_vec()
+}
+
+pub fn bytes_eq(x: [u8], y: [u8]) -> bool {
+    if x.len() != y.len() { return false }
+    for i in 0..x.len() {
+        if x[i] != y[i] { return false }
+    }
+    true
+}
+
+pub fn ends_with(s: [u8], suffix: [u8]) -> bool {
+    if suffix.len() > s.len() { return false }
+    bytes_eq(s[s.len() - suffix.len()..], suffix)
+}
+
+/// An empty byte string, typed.
+pub fn nothing() -> Vec<u8> { [] }

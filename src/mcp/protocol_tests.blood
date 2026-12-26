@@ -1,0 +1,45 @@
+namespace grafel.mcp.protocol
+
+/// A server with one tool, for tests that do not need a graph.
+priv fn fake_server() -> Server {
+    let tools: Vec<Tool> = []
+    tools.push(Tool { name: "echo", description: "Echoes the size of its arguments.", schema: "{\"type\":\"object\"}" })
+    Server { name: "fake", version: "9", instructions: "for tests", tools }
+}
+
+/// A request that got no answer where one was due.
+priv struct NoAnswer { why: str }
+
+/// The answer to one line, from the fake server. Fails when there is none.
+priv fn reply(line: str) -> str fails { NoAnswer } {
+    match answer(fake_server(), std.bytes.of_str(line), { n, a => ToolOut { text: "$n got ${a.len()} bytes", bad: false } }) {
+        .Some(s) => s,
+        .None => fail NoAnswer { why: "no answer" },
+    }
+}
+
+test "the protocol runs a tool with its raw arguments, and wraps the text" {
+    let s = reply("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"x\":1}}}")?
+    assert s.contains("\"text\":\"echo got 7 bytes\"") && s.contains("\"isError\":false")
+}
+
+test "missing arguments reach the tool as an empty object" {
+    let s = reply("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\"}}")?
+    assert s.contains("echo got 2 bytes")
+}
+
+test "the fake server lists its one tool in both eras" {
+    let legacy = reply("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}")?
+    assert legacy == "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"tools\":[{\"name\":\"echo\",\"description\":\"Echoes the size of its arguments.\",\"inputSchema\":{\"type\":\"object\"}}]}}"
+    let modern = reply("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}")?
+    assert modern.contains("\"resultType\":\"complete\",\"tools\":[{\"name\":\"echo\"") && modern.contains("\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"fake\",\"version\":\"9\"}}")
+}
+
+test "a tool name the server does not list is -32602" {
+    let s = reply("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"missing\"}}")?
+    assert s.contains("\"code\":-32602")
+}
+
+test "a notifications/cancelled message gets no answer" {
+    assert answer(fake_server(), std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}"), { _n, _a => ToolOut { text: "", bad: false } }) is .None
+}

@@ -10,6 +10,11 @@ You build one task. The task text is complete: do what it says and nothing else.
 - Something else should be done, or a mistake outside of your task? Note it with the tool `propose` of `backlog`, with your task's key, and go on with your own task.
 - Stop at the time limit and say what is missing.
 
+## Working
+- `. tools/env.sh` first, in every shell. Then the short loop: edit, `$BLOOD check`, the proof. At most 8 builds for a task.
+- Three attempts at the same compiler message: stop and report the message.
+- Never edit `examples/*/expected/` to make a difference go away. When the task says that a result changes, write it with `tools/examples.py --write NAME` and read the difference.
+
 ## Code
 - Short and plain. Reuse what is there. No option, layer or setting that the task does not ask for.
 - An error says what was expected, what came, and where.

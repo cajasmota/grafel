@@ -1,0 +1,207 @@
+/// Java resolver, pass 1: declarations, imports and type names. Ported from reference/go-java/resolve.go 87-403.
+namespace grafel.resolve.java
+
+/// Everything the resolver keeps. The declarations stay for the whole run; `fi`, `locals`, `memo` and `depth`
+/// belong to the file being read.
+struct R {
+    p: grafel.types.Program
+    /// Per file: the classes named by `import static x.*`.
+    wild_static: Vec<Vec<str>>
+    /// Per file: top-level types by simple name. The last one wins.
+    tops: Vec<Map<str, u32>>
+}
+
+/// What one worker works with and changes: its caches, and where it is. The program in `R` is read by all of them at
+/// once and changed by none.
+struct W {
+    /// While the program is loaded: per type, supers not asked for (0), being worked out (1), known (2), and the
+    /// supers worked out. Both are empty afterwards, when the supers are in the program.
+    state: Vec<u8>
+    sup: Vec<Vec<grafel.types.Typ>>
+    /// Per type, once asked for: its chain when nothing is bound to its parameters. One per type at most.
+    chains: Map<u32, grafel.types.Chain>
+    /// Entity ids already hashed: one per type and one per method at most.
+    type_ids: Map<u32, grafel.emit.Id>
+    op_ids: Map<u64, grafel.emit.Id>
+    /// Declared types once worked out, by `member_key`: the text of a return, field or parameter type
+    /// means the same at every use, so there is at most one per declaration.
+    declared: Map<u64, grafel.types.Typ>
+    fi: u32
+    locals: Map<str, Vec<grafel.wire.Row>>
+    memo: Map<Vec<u8>, grafel.types.Typ>
+    depth: u32
+}
+
+/// Bytes as text. Names in Java source are UTF-8.
+fn text(b: [u8]) -> str {
+    let o = std.bytes.Bytes.new()
+    o.push_bytes(b)
+    o.into_str_lossy()
+}
+
+/// Reads the frame at `at` into `buf` and moves `at` past it. False at the end of the file.
+fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    buf.clear()
+    let got = std.sys.Fs.read_at(fd, at, 4, mut buf)?
+    if got == 0 { return false }
+    if got < 4 { fail grafel.wire.Corrupt { at } }
+    let h = buf.view_of()
+    let len = h[0].to_u64() + h[1].to_u64() * 256 + h[2].to_u64() * 65536 + h[3].to_u64() * 16777216
+    buf.clear()
+    let n = std.sys.Fs.read_at(fd, at + 4, len, mut buf)?
+    if n < len { fail grafel.wire.Corrupt { at } }
+    at += 4 + len
+    true
+}
+
+/// The path and the rows of one frame, in the order written.
+fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let ps = grafel.wire.get_str(b, mut at)?
+    let path = text(b[ps.from..ps.to])
+    grafel.wire.get_rows(b, mut at, mut rows, mut spare)?
+    path
+}
+
+fn last_dot(s: str) -> Option<u64> {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == '.' { return .Some(i) }
+    }
+    .None
+}
+
+fn add_import(mut file: grafel.types.File, mut wild_static: Vec<str>, path: str, mode: str) {
+    let (owner, last) = match last_dot(path) {
+        .Some(i) => (path[0..i].clone(), path[i + 1..path.len()].clone()),
+        .None => ("", path.clone()),
+    }
+    let is_static = mode == "static"
+    if is_static && last == "*" {
+        wild_static.push(owner)
+    } else if is_static {
+        put_ref(mut file.statics, last, owner)
+    } else if last == "*" {
+        file.stars.push(owner)
+    } else {
+        put_ref(mut file.imports, last, path)
+    }
+}
+
+fn put_ref(mut m: Map<str, grafel.types.Ref>, name: str, module: str) {
+    if !m.modify(name, { v => v.module = module.clone() }) { m.insert(name.clone(), grafel.types.Ref { module: module.clone(), name: "" }) }
+}
+
+/// The innermost of `types` (one file's) around byte `p`, or NONE.
+fn inner_at(r: R, types: [u32], p: u32) -> u32 {
+    let i = types.len()
+    while i > 0 {
+        i -= 1
+        let t = types[i].to_u64()
+        if r.p.types[t].s <= p && p < r.p.types[t].e { return types[i] }
+    }
+    grafel.types.NONE
+}
+
+// ---- type names ----
+
+/// How many leading path segments two paths share.
+fn shared_dirs(a: [str], path: str) -> u64 {
+    let b = path.split("/")
+    let n: u64 = 0
+    while n < a.len() && n < b.len() && a[n] == b[n] { n += 1 }
+    n
+}
+
+/// Chooses between same-named types by the closest directory. A tie is refused.
+fn pick(r: R, ids: [u32], from: u32) -> u32 {
+    if ids.len() == 1 { return ids[0] }
+    if ids.len() == 0 { return grafel.types.NONE }
+    let a = r.p.files[from.to_u64()].path.split("/")
+    let best = grafel.types.NONE
+    let bn: u64 = 0
+    let tie = false
+    for i in 0..ids.len() {
+        let f = r.p.types[ids[i].to_u64()].file.to_u64()
+        let n = shared_dirs(a, r.p.files[f].path)
+        if best == grafel.types.NONE || n > bn {
+            best = ids[i]
+            bn = n
+            tie = false
+        } else if n == bn {
+            tie = true
+        }
+    }
+    if tie { return grafel.types.NONE }
+    best
+}
+
+fn pick_fq(r: R, fq: str, from: u32) -> u32 {
+    match r.p.by_fq.get_view(fq) {
+        .Some(ids) => pick(r, ids.view_of(), from),
+        .None => grafel.types.NONE,
+    }
+}
+
+/// Splits type arguments at commas, knowing only `<` and `>`. Pieces are not trimmed.
+fn split_args(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let d: i64 = 0
+    let j: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '<' {
+            d += 1
+        } else if c == '>' {
+            d -= 1
+        } else if c == ',' && d == 0 {
+            out.push(s[j..i].clone())
+            j = i + 1
+        }
+        i += 1
+    }
+    out.push(s[j..s.len()].clone())
+    out
+}
+
+fn byte_at(s: str, c: u8) -> Option<u64> {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == c { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+fn last_byte_at(s: str, c: u8) -> Option<u64> {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == c { return .Some(i) }
+    }
+    .None
+}
+
+fn is_primitive(s: str) -> bool {
+    match s {
+        "int" | "long" | "boolean" | "double" | "float" | "short" | "byte" | "char" | "void" => true,
+        _ => false,
+    }
+}
+
+/// Names of java.lang that are used without an import.
+fn is_lang_type(s: str) -> bool {
+    match s {
+        "String" | "Integer" | "Long" | "Object" | "Boolean" | "Double" | "Float" | "Short" | "Byte" | "Character" => true,
+        "Number" | "Iterable" | "Class" | "Enum" | "Throwable" | "Exception" | "RuntimeException" | "Error" => true,
+        "StringBuilder" | "StringBuffer" | "Math" | "System" | "Thread" | "Runnable" | "Comparable" | "CharSequence" => true,
+        "Void" | "Override" | "IllegalArgumentException" | "IllegalStateException" | "NullPointerException" => true,
+        "UnsupportedOperationException" | "InterruptedException" | "Record" | "AutoCloseable" | "Cloneable" => true,
+        "Process" | "Runtime" => true,
+        _ => false,
+    }
+}
+
+// ---- supertypes ----

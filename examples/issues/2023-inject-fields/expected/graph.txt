@@ -1,0 +1,24 @@
+/transfers -ROUTES_TO-> Transfers.go  :13
+Transfers.go -CALLS-> Roles.check  :14
+Transfers.go -CALLS-> Tokens.issue  :14
+Transfers.go -CALLS-> Users.find  :14
+Transfers.go -IMPLEMENTS-> http:POST:/transfers  :13
+Transfers.java -IMPORTS-> outside -1  :1
+Transfers.java -IMPORTS-> outside -2  :1
+endpoint http:POST:/transfers  Transfers.java:13  [jaxrs-endpoint]
+field Transfers.roles: Roles  :5
+field Transfers.tokens: Tokens  :5
+field Transfers.users: Users  :5
+file Roles.java  -:0
+file Tokens.java  -:0
+file Transfers.java  -:0
+file Users.java  -:0
+function Roles.check  Roles.java:1
+function Tokens.issue  Tokens.java:1
+function Transfers.go  Transfers.java:13
+function Users.find  Users.java:1
+route /transfers  Transfers.java:13  [jaxrs-endpoint]
+type Roles  Roles.java:1
+type Tokens  Tokens.java:1
+type Transfers  Transfers.java:5
+type Users  Users.java:1

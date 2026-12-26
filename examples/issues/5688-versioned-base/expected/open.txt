@@ -1,0 +1,17 @@
+issue #5688 (closed): HTTP client→server joins unresolved for versioned/base-prefixed URLs (88%/79% endpoint orphan)
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT Java RestTemplate client call /api/v1/orders/{} (built from constants) and Angular HttpClient call joined to Spring route GET /api/v1/orders/{id}
+
+verdict: missing - server routes composed; neither client call becomes a node
+
+came:
+OrderClient.load in client/OrderClient.java -CALLS-> ext:ext:org.springframework.web.client.RestTemplate.getForObject [ext] :7
+OrderController.one in server/OrderController.java -IMPLEMENTS-> endpoint http:GET:/api/v1/orders/{id} [rule] :6
+route /api/v1/orders/{id} -ROUTES_TO-> OrderController.one in server/OrderController.java [rule] :6
+OrderService.load in web/order.service.ts -CALLS-> ext:ext: in angular/common/http.HttpClient.get [ext] :7
+NODE route /api/v1/orders/{id} in server/OrderController.java
+NODE endpoint http:GET:/api/v1/orders/{id} in server/OrderController.java

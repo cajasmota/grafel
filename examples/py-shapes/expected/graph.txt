@@ -1,0 +1,79 @@
+Base.__init__ -CALLS-> outside -12  :10
+Group -EXTENDS-> outside -1  :4
+Group.owner -CALLS-> outside -3  :8
+Group.owner -CALLS-> outside -4  :8
+Group.save -CALLS-> outside -5  :9
+User -EXTENDS-> outside -1  :8
+User.boss -CALLS-> outside -7  :17
+User.build -CALLS-> User.display  :23
+User.build -CALLS-> User.make  :23
+User.display -CALLS-> outside -6  :14
+User.make -CALLS-> outside -8  :20
+View -EXTENDS-> Base  :15
+View.get -CALLS-> Base.shared  :18
+View.get -CALLS-> Group.save  :24
+View.get -CALLS-> Group.title  :18
+View.get -CALLS-> User.display  :19
+View.get -CALLS-> User.make  :22
+View.get -CALLS-> helper  :27
+View.get -CALLS-> outside -13  :18
+View.get -CALLS-> outside -14  :19
+View.get -CALLS-> outside -15  :20
+View.get -CALLS-> outside -16  :24
+View.get -CALLS-> outside -17  :26
+View.get -CALLS-> outside -18  :29
+View.get -CALLS-> outside -19  :29
+View.get -CALLS-> outside -20  :30
+View.get -CALLS-> outside -21  :30
+View.get -CALLS-> outside -22  :31
+View.get -CALLS-> outside -3  :19
+View.get -CALLS-> outside -8  :28
+View.get -CALLS-> wrap  :16
+View.outer -CALLS-> Group.title  :34
+View.outer -CALLS-> View.slow  :34
+__init__.py -IMPORTS-> user.py  :1
+field Base.group: -  :8
+field Base.users: -  :8
+field User.Meta.ordering: -  :11
+field User.group: -  :8
+file __init__.py  -:0
+file __init__.py  -:0
+file group.py  -:0
+file user.py  -:0
+file user_view.py  -:0
+file util.py  -:0
+function Base.__init__  app/views/user_view.py:9
+function Base.shared  app/views/user_view.py:12
+function Group.owner  app/models/group.py:6
+function Group.save  app/models/group.py:9
+function Group.title  app/models/group.py:5
+function User.boss  app/models/user.py:17
+function User.build  app/models/user.py:23
+function User.display  app/models/user.py:14
+function User.make  app/models/user.py:20
+function UserQuerySet.active  app/models/user.py:5
+function View.get  app/views/user_view.py:17
+function View.outer  app/views/user_view.py:34
+function View.slow  app/views/user_view.py:33
+function helper  app/util.py:4
+function main  app/views/user_view.py:37
+function wrap  app/util.py:5
+group.py -IMPORTS-> outside -2  :1
+group.py -IMPORTS-> user.py  :1
+helper -CALLS-> outside -9  :4
+main -CALLS-> View.outer  :37
+main -CALLS-> outside -23  :37
+main -CALLS-> outside -24  :37
+type Base  app/views/user_view.py:8
+type Group  app/models/group.py:4
+type User  app/models/user.py:8
+type User.Meta  app/models/user.py:11
+type UserQuerySet  app/models/user.py:4
+type View  app/views/user_view.py:15
+user.py -IMPORTS-> outside -2  :1
+user_view.py -IMPORTS-> __init__.py  :1
+user_view.py -IMPORTS-> __init__.py  :1
+user_view.py -IMPORTS-> outside -10  :1
+user_view.py -IMPORTS-> outside -11  :1
+user_view.py -IMPORTS-> util.py  :1
+util.py -IMPORTS-> __init__.py  :1

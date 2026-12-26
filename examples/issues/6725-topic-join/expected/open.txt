@@ -1,0 +1,16 @@
+issue #6725 (open): SCOPE.Queue is 96.8% orphan on a real 22-repo group: publish/subscribe topic literals are never joined, least of all across repos
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT one topic "orders.created" with publisher OrderProducer.send and subscriber Billing.on (two services, one repo)
+
+verdict: part - listener linked to the topic; KafkaTemplate.send and kafkajs send are not
+
+came:
+Billing.on in billing/Billing.java -SUBSCRIBES_TO-> topic orders.created [rule] :4
+OrderProducer.send in producer/OrderProducer.java -CALLS-> ext:ext:org.springframework.kafka.core.KafkaTemplate.send [ext] :6
+emit in notify/n.ts -CALLS-> ext:ext:kafkajs.Kafka.producer [ext] :4
+emit in notify/n.ts -CALLS-> ext:?send [UNRESOLVED] :4
+NODE topic orders.created

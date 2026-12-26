@@ -1,0 +1,1 @@
+{ "name": "calls-mini", "dependencies": { "aws-cdk-lib": "2.0.0" } }

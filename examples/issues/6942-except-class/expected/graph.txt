@@ -1,0 +1,8 @@
+NotFound -EXTENDS-> outside -1  :1
+file errs.py  -:0
+file handler.py  -:0
+function handle  handler.py:3
+function work  handler.py:9
+handle -CALLS-> work  :5
+handler.py -IMPORTS-> errs.py  :1
+type NotFound  errs.py:1

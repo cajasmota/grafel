@@ -1,0 +1,717 @@
+/// The calls tree (docs/formats.md): the one row per file that holds what the SDK calls follow and the other
+/// rows do not: statements, assignments, literals with their fields, named arguments. It is lowered from the tree
+/// the facts stage has parsed, so no file is parsed twice. The kinds are those of `grafel.calls` (src/calls_tree.blood).
+///
+namespace grafel.extract.calls
+
+const NIL: u32 = 4294967295
+/// The one node that stands for "no receiver" in every bare call.
+const NO_RECEIVER: u32 = 0
+
+const FILE: u8 = 1
+const IMPORT: u8 = 2
+const CLASS: u8 = 3
+const FIELD: u8 = 4
+const FUNC: u8 = 5
+const PARAM: u8 = 6
+const VAR: u8 = 7
+const ASSIGN: u8 = 8
+const CALL: u8 = 9
+const KW: u8 = 10
+const NEW: u8 = 11
+const OBJ: u8 = 12
+const PAIR: u8 = 13
+const STR: u8 = 14
+const NAME: u8 = 15
+const MEMBER: u8 = 16
+const INDEX: u8 = 17
+const CAT: u8 = 18
+const ALT: u8 = 19
+const LIST: u8 = 20
+const RET: u8 = 21
+const ANNO: u8 = 22
+const OTHER: u8 = 23
+
+/// How the plain view sees a node, and the marks of the full syntax (docs/formats.md, the full syntax).
+const HIDDEN: u8 = 1
+const SPLICED: u8 = 2
+/// Syntax kinds that are not the reader's own numbers: not a node of the syntax, and not in the syntax.
+const THROUGH: u8 = 100
+const SKIPPED: u8 = 101
+
+/// A name is written once in `names`, and a node holds its number (0: the empty text). `syn` is 0 when the syntax is
+/// what the plain kind says; `sline` is 0 when the syntax line is the line.
+@derive(Copy)
+struct Nd { k: u8, name: u32, aux: u32, first: u32, n: u32, line: u32, vis: u8, syn: u8, flags: u8, stext: u32, sline: u32 }
+struct Ir { nodes: Vec<Nd>, kids: Vec<u32>, names: Vec<str>, name_at: Map<str, u32> }
+
+/// The `Z` row of a file whose source is `src` and tree is `t`. `full`: with the full syntax (TypeScript only).
+pub fn tree_row(g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], full: bool = false) -> grafel.wire.Row {
+    let ir = Ir { nodes: [], kids: [], names: [], name_at: [] }
+    // Node 0 stands for "no receiver" and is written as one byte.
+    ir.nodes.push(Nd { k: OTHER, name: 0, aux: 0, first: 0, n: 0, line: 0, vis: 0, syn: 0, flags: 0, stext: 0, sline: 0 })
+    let root = if full {
+        ts_file(mut ir, g, t, src)
+    } else {
+        let top = each(mut ir, g, t, src, named_of(g, t, 0))
+        mk(mut ir, g, FILE, "", "", 1, top)
+    }
+    settle(mut ir)
+    let nodes = std.bytes.Bytes.with_capacity(ir.nodes.len() * 4)
+    let line: u32 = 0
+    let used: Vec<u32> = []
+    for _ in 0..ir.names.len() + 1 { used.push(0) }
+    let count: u32 = 0
+    let order: Vec<str> = []
+    write(ir, root, false, false, full, mut nodes, mut line, mut used, mut order, mut count)
+    let names = std.bytes.Bytes.new()
+    grafel.wire.put_uvarint(mut names, order.len())
+    for s in order { grafel.wire.put_str(mut names, std.bytes.of_str(s)) }
+    grafel.wire.Row { k: 'Z', s: count, e: src.len().to_u32(), l: 0, el: 0, a: names.into_vec(), b: nodes.into_vec(), c: [] }
+}
+
+/// A child of a plain `other` that nothing can ask for: a name, a text or an empty `other`.
+priv fn inert(ir: Ir, n: u32) -> bool {
+    if n == NO_RECEIVER { return false }
+    let x = ir.nodes[n.to_u64()]
+    if x.k == NAME || x.k == STR { return x.aux == 0 && !has_plain_kids(ir, n) }
+    if x.k != OTHER || x.aux != 0 { return false }
+    plain_kids_inert(ir, n)
+}
+
+priv fn has_plain_kids(ir: Ir, n: u32) -> bool {
+    let x = ir.nodes[n.to_u64()]
+    for i in 0..x.n {
+        let c = ir.kids[(x.first + i).to_u64()]
+        if c == NO_RECEIVER { return true }
+        let v = ir.nodes[c.to_u64()].vis
+        if v == 0 || (v == SPLICED && has_plain_kids(ir, c)) { return true }
+    }
+    false
+}
+
+priv fn plain_kids_inert(ir: Ir, n: u32) -> bool {
+    let x = ir.nodes[n.to_u64()]
+    for i in 0..x.n {
+        let c = ir.kids[(x.first + i).to_u64()]
+        if c == NO_RECEIVER { return false }
+        let v = ir.nodes[c.to_u64()].vis
+        if v == HIDDEN { continue }
+        if v == SPLICED { if !plain_kids_inert(ir, c) { return false } } else if !inert(ir, c) { return false }
+    }
+    true
+}
+
+/// Leaves out of the plain view what nothing reads: a child of an `other` with no aux that is a name, a text or an
+/// empty `other`, from the leaves up.
+priv fn settle(mut ir: Ir) {
+    for i in 1..ir.nodes.len() {
+        let x = ir.nodes[i]
+        if x.k == OTHER && x.aux == 0 && x.vis != SPLICED { hide_inert(mut ir, i.to_u32()) }
+    }
+}
+
+priv fn hide_inert(mut ir: Ir, n: u32) {
+    let x = ir.nodes[n.to_u64()]
+    for i in 0..x.n {
+        let c = ir.kids[(x.first + i).to_u64()]
+        if c == NO_RECEIVER { continue }
+        let v = ir.nodes[c.to_u64()].vis
+        if v == SPLICED { hide_inert(mut ir, c) } else if v == 0 && inert(ir, c) { ir.nodes[c.to_u64()].vis = HIDDEN }
+    }
+}
+
+priv fn number(mut used: Vec<u32>, mut order: Vec<str>, ir: Ir, id: u32) -> u64 {
+    if used[id.to_u64()] == 0 {
+        order.push(ir.names[id.to_u64() - 1].clone())
+        used[id.to_u64()] = order.len().to_u32()
+    }
+    used[id.to_u64()].to_u64()
+}
+
+priv fn zigzag(to: u32, from: u32) -> u64 {
+    if to >= from { (to - from).to_u64() * 2 } else { (from - to).to_u64() * 2 - 1 }
+}
+
+/// Writes node `n`. `unseen`: it is below a hidden node. `dead`: the syntax does not look here, so nothing is written
+/// that the plain view does not have.
+priv fn write(ir: Ir, n: u32, unseen: bool, dead: bool, full: bool, mut out: std.bytes.Bytes, mut line: u32, mut used: Vec<u32>,
+    mut order: Vec<str>, mut count: u32) {
+    if n == NO_RECEIVER {
+        out.push_byte(0)
+        return
+    }
+    let x = ir.nodes[n.to_u64()]
+    // The syntax reads nothing below these.
+    let below = dead || x.syn == SKIPPED || x.syn == OPAQUE_SYN || x.syn == 12 || x.syn == 17 || x.syn == 18
+    let leave_out = !full || below
+    let kids: u64 = 0
+    for i in 0..x.n {
+        let c = ir.kids[(x.first + i).to_u64()]
+        if !(leave_out && c != NO_RECEIVER && ir.nodes[c.to_u64()].vis == HIDDEN) { kids += 1 }
+    }
+    let h = x.k
+    if x.name != 0 { h += 32 }
+    if x.aux != 0 { h += 64 }
+    if kids > 0 { h += 128 }
+    let mark = x.vis != 0 || x.syn != 0 || x.stext != 0 || x.flags != 0 || x.sline != 0
+    let m: u8 = 0
+    if full && mark && !dead {
+        m = x.vis
+        if x.syn != 0 { m += 4 }
+        if x.stext != 0 { m += 8 }
+        if x.flags != 0 { m += 16 }
+        if x.sline != 0 { m += 32 }
+        out.push_byte(31)
+        out.push_byte(m)
+        if x.syn != 0 { out.push_byte(x.syn) }
+    }
+    // The names are numbered in the order of name, aux, syntax text; the text is written before them.
+    let name = if x.name != 0 { number(mut used, mut order, ir, x.name) } else { 0 }
+    let aux = if x.aux != 0 { number(mut used, mut order, ir, x.aux) } else { 0 }
+    if m & 8 != 0 { grafel.wire.put_uvarint(mut out, number(mut used, mut order, ir, x.stext)) }
+    if m & 16 != 0 { out.push_byte(x.flags) }
+    if m & 32 != 0 { grafel.wire.put_uvarint(mut out, zigzag(x.sline, x.line)) }
+    out.push_byte(h)
+    let hidden = unseen || x.vis == HIDDEN
+    if !hidden && x.vis == 0 { count += 1 }
+    if x.name != 0 { grafel.wire.put_uvarint(mut out, name) }
+    if x.aux != 0 { grafel.wire.put_uvarint(mut out, aux) }
+    grafel.wire.put_uvarint(mut out, zigzag(x.line, line))
+    line = x.line
+    if kids == 0 { return }
+    grafel.wire.put_uvarint(mut out, kids)
+    for i in 0..x.n {
+        let c = ir.kids[(x.first + i).to_u64()]
+        if !(leave_out && c != NO_RECEIVER && ir.nodes[c.to_u64()].vis == HIDDEN) {
+            write(ir, c, hidden, below, full, mut out, mut line, mut used, mut order, mut count)
+        }
+    }
+}
+
+/// The number of a text; 0 is the empty one.
+priv fn intern(mut ir: Ir, s: str) -> u32 {
+    if s == "" { return 0 }
+    match ir.name_at.get_view(s) {
+        .Some(n) => n + 0,
+        .None => {
+            let n = ir.names.len().to_u32() + 1
+            ir.names.push(s.clone())
+            ir.name_at.insert(s.clone(), n)
+            n
+        }
+    }
+}
+
+priv fn mk(mut ir: Ir, g: grafel.syntax.Parser, k: u8, name: str, aux: str, line: u32, kids: [u32]) -> u32 {
+    let id = ir.nodes.len().to_u32()
+    let first = ir.kids.len().to_u32()
+    let n: u32 = 0
+    for c in kids {
+        if c == NIL { continue }
+        ir.kids.push(c)
+        n += 1
+    }
+    let a = intern(mut ir, name)
+    let b = intern(mut ir, aux)
+    ir.nodes.push(Nd { k, name: a, aux: b, first, n, line, vis: 0, syn: 0, flags: 0, stext: 0, sline: 0 })
+    id
+}
+
+priv fn kind_of(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32) -> str {
+    if n == NIL { return "" }
+    let k = t.kind(n).to_u64()
+    if k < g.kinds.len() { g.kinds[k].clone() } else { "" }
+}
+
+priv fn text_of(t: grafel.syntax.Tree, src: [u8], n: u32) -> str {
+    if n == NIL { return "" }
+    let o = std.bytes.Bytes.new()
+    o.push_bytes(src[t.start(n).to_u64()..t.end(n).to_u64()])
+    o.into_str_lossy()
+}
+
+/// The child in the first of these fields that is there.
+priv fn by_field(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32, names: [str]) -> u32 {
+    if n == NIL { return NIL }
+    for want in names {
+        for c in t.children(n) {
+            let f = t.field(c).to_u64()
+            if f < g.fields.len() && g.fields[f] == want { return c }
+        }
+    }
+    NIL
+}
+
+priv fn all_by_field(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32, want: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in t.children(n) {
+        let f = t.field(c).to_u64()
+        if f < g.fields.len() && g.fields[f] == want { out.push(c) }
+    }
+    out
+}
+
+priv fn named_of(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if n == NIL { return out }
+    for c in t.named(n) { if kind_of(g, t, c) != "comment" { out.push(c) } }
+    out
+}
+
+priv fn of_kind(g: grafel.syntax.Parser, t: grafel.syntax.Tree, n: u32, what: str) -> u32 {
+    for c in named_of(g, t, n) { if kind_of(g, t, c) == what { return c } }
+    NIL
+}
+
+priv fn unquote(s: str) -> str {
+    let a: u64 = 0
+    let b = s.len()
+    while a < b && s.byte(a) != '"' && s.byte(a) != '\'' && s.byte(a) != '`' { a += 1 }
+    if a >= b { return s.clone() }
+    let q = s.byte(a)
+    let lead: u64 = 1
+    if a + 2 < b && s.byte(a + 1) == q && s.byte(a + 2) == q { lead = 3 }
+    if b < a + 2 * lead { return "" }
+    // Not closed by the same quote: no quoted text, such as "Don't…" between two tags.
+    for i in b - lead..b { if s.byte(i) != q { return s.clone() } }
+    s[a + lead..b - lead].clone()
+}
+
+priv fn bare_type(s: str) -> str {
+    let a: u64 = 0
+    while a < s.len() && (s.byte(a) == '*' || s.byte(a) == '&' || s.byte(a) == '[' || s.byte(a) == ']') { a += 1 }
+    let b = a
+    while b < s.len() && s.byte(b) != '<' && s.byte(b) != '[' && s.byte(b) != ' ' && s.byte(b) != '{' && s.byte(b) != '|' { b += 1 }
+    s[a..b].clone()
+}
+
+priv fn tail(s: str) -> str {
+    let p = s.split(".")
+    p[p.len() - 1].clone()
+}
+
+priv fn each(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], ns: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in ns { out.push(lower(mut ir, g, t, src, c)) }
+    out
+}
+
+priv fn lower(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+    if n == NIL { return NIL }
+    let kd = kind_of(g, t, n)
+    let line = t.line(n)
+    match kd {
+        "comment" => NIL,
+        "identifier" | "property_identifier" | "field_identifier" | "type_identifier" | "package_identifier" | "shorthand_property_identifier"
+        | "shorthand_property_identifier_pattern" | "this" | "self" | "super" => {
+            let s = text_of(t, src, n)
+            mk(mut ir, g, NAME, s, "", line, [])
+        }
+        "interpreted_string_literal" | "raw_string_literal" | "string_literal" | "string" | "template_string" => lower_text(mut ir, g, t, src, n),
+        "selector_expression" | "member_expression" | "attribute" | "field_access" | "method_reference" => {
+            let o = by_field(g, t, n, ["operand", "object"])
+            let f = by_field(g, t, n, ["field", "property", "attribute"])
+            if kd == "method_reference" {
+                let c = named_of(g, t, n)
+                if c.len() == 2 {
+                    let a = lower(mut ir, g, t, src, c[0])
+                    let s = text_of(t, src, c[1])
+                    return mk(mut ir, g, MEMBER, s, "ref", line, [a])
+                }
+            }
+            let a = lower(mut ir, g, t, src, o)
+            let s = text_of(t, src, f)
+            mk(mut ir, g, MEMBER, s, "", line, [a])
+        }
+        "call_expression" | "call" | "method_invocation" => lower_call(mut ir, g, t, src, n),
+        "new_expression" | "object_creation_expression" => {
+            let ty = bare_type(text_of(t, src, by_field(g, t, n, ["constructor", "type"])))
+            let args = by_field(g, t, n, ["arguments"])
+            let ks = each(mut ir, g, t, src, named_of(g, t, args))
+            mk(mut ir, g, NEW, ty, "", line, ks)
+        }
+        "composite_literal" => {
+            let ty = bare_type(text_of(t, src, by_field(g, t, n, ["type"])))
+            let body = by_field(g, t, n, ["body"])
+            let ks = each(mut ir, g, t, src, named_of(g, t, body))
+            mk(mut ir, g, OBJ, ty, "", line, ks)
+        }
+        "if_statement" => {
+            // The condition is kept as text, to say under which one a value was given.
+            let cond = by_field(g, t, n, ["condition"])
+            let words = text_of(t, src, cond)
+            if words.len() > 60 { words = "a condition" }
+            let ks = each(mut ir, g, t, src, named_of(g, t, n))
+            mk(mut ir, g, OTHER, "", "if $words", line, ks)
+        }
+        "keyed_element" => {
+            let c = named_of(g, t, n)
+            if c.len() < 2 { return NIL }
+            let key = unquote(text_of(t, src, c[0]))
+            let k = lower(mut ir, g, t, src, c[0])
+            let v = lower(mut ir, g, t, src, c[1])
+            mk(mut ir, g, PAIR, key, "", line, [v, k])
+        }
+        "object" | "dictionary" => {
+            let ks: Vec<u32> = []
+            for c in named_of(g, t, n) {
+                let ck = kind_of(g, t, c)
+                if ck == "pair" {
+                    let key = by_field(g, t, c, ["key"])
+                    let kk = kind_of(g, t, key)
+                    let v = lower(mut ir, g, t, src, by_field(g, t, c, ["value"]))
+                    if kk == "computed_property_name" || (kd == "dictionary" && kk != "string") {
+                        let inner = if kk == "computed_property_name" { named_of(g, t, key) } else { let one: Vec<u32> = [key]
+ one }
+                        let k = if inner.len() > 0 { lower(mut ir, g, t, src, inner[0]) } else { NIL }
+                        ks.push(mk(mut ir, g, PAIR, "", "computed", line, [v, k]))
+                    } else {
+                        let kname = unquote(text_of(t, src, key))
+                        ks.push(mk(mut ir, g, PAIR, kname, "", t.line(c), [v]))
+                    }
+                } else if ck == "shorthand_property_identifier" {
+                    let s = text_of(t, src, c)
+                    let v = mk(mut ir, g, NAME, s, "", t.line(c), [])
+                    ks.push(mk(mut ir, g, PAIR, s, "", t.line(c), [v]))
+                } else {
+                    ks.push(lower(mut ir, g, t, src, c))
+                }
+            }
+            mk(mut ir, g, OBJ, "", "", line, ks)
+        }
+        "array" | "list" | "tuple" => {
+            let ks = each(mut ir, g, t, src, named_of(g, t, n))
+            mk(mut ir, g, LIST, "", "", line, ks)
+        }
+        "literal_value" | "literal_element" | "parenthesized_expression" | "non_null_expression" | "as_expression" | "await_expression" | "await"
+        | "expression_list" | "unary_expression" | "expression_statement" | "satisfies_expression" | "cast_expression" => {
+            let c = named_of(g, t, n)
+            if c.len() == 0 { return NIL }
+            if kd == "cast_expression" { return lower(mut ir, g, t, src, c[c.len() - 1]) }
+            if c.len() == 1 || kd != "literal_value" && kd != "expression_list" { return lower(mut ir, g, t, src, c[0]) }
+            let ks = each(mut ir, g, t, src, c)
+            mk(mut ir, g, LIST, "", "", line, ks)
+        }
+        "binary_expression" | "binary_operator" | "boolean_operator" => {
+            let l = lower(mut ir, g, t, src, by_field(g, t, n, ["left"]))
+            let r = lower(mut ir, g, t, src, by_field(g, t, n, ["right"]))
+            let op = text_of(t, src, by_field(g, t, n, ["operator"]))
+            let k = if op == "+" { CAT } else if op == "||" || op == "??" || op == "or" { ALT } else { OTHER }
+            mk(mut ir, g, k, "", "", line, [l, r])
+        }
+        "ternary_expression" | "conditional_expression" => {
+            let c = named_of(g, t, n)
+            if c.len() < 3 { return NIL }
+            let (x, y) = if kd == "conditional_expression" { (c[0], c[2]) } else { (c[1], c[2]) }
+            let a = lower(mut ir, g, t, src, x)
+            let b = lower(mut ir, g, t, src, y)
+            mk(mut ir, g, ALT, "", "", line, [a, b])
+        }
+        "subscript_expression" | "index_expression" | "subscript" => {
+            let o = lower(mut ir, g, t, src, by_field(g, t, n, ["object", "operand", "value"]))
+            let i = lower(mut ir, g, t, src, by_field(g, t, n, ["index", "subscript"]))
+            mk(mut ir, g, INDEX, "", "", line, [o, i])
+        }
+        "arrow_function" | "func_literal" | "lambda_expression" | "lambda" | "function_expression" | "function_declaration"
+        | "method_declaration" | "method_definition" | "constructor_declaration" | "function_definition" | "generator_function_declaration" =>
+            lower_func(mut ir, g, t, src, n),
+        "class_declaration" | "class_definition" | "enum_declaration" | "interface_declaration" | "record_declaration" => {
+            let name = text_of(t, src, by_field(g, t, n, ["name"]))
+            let body = by_field(g, t, n, ["body"])
+            let ks: Vec<u32> = []
+            if kd == "record_declaration" {
+                for c in named_of(g, t, by_field(g, t, n, ["parameters"])) {
+                    let part = text_of(t, src, by_field(g, t, c, ["name"]))
+                    let ty = bare_type(text_of(t, src, by_field(g, t, c, ["type"])))
+                    let an = annotations(mut ir, g, t, src, c)
+                    ks.push(mk(mut ir, g, FIELD, part, ty, t.line(c), an))
+                }
+            }
+            for c in named_of(g, t, body) { ks.push(lower(mut ir, g, t, src, c)) }
+            for a in annotations(mut ir, g, t, src, n) { ks.push(a) }
+            let what = if kd == "record_declaration" { "record" } else { "" }
+            mk(mut ir, g, CLASS, name, what, line, ks)
+        }
+        "type_spec" => {
+            let name = text_of(t, src, by_field(g, t, n, ["name"]))
+            let ty = by_field(g, t, n, ["type"])
+            if kind_of(g, t, ty) != "struct_type" { return NIL }
+            let ks: Vec<u32> = []
+            for list in named_of(g, t, ty) {
+                for f in named_of(g, t, list) {
+                    let fty = bare_type(text_of(t, src, by_field(g, t, f, ["type"])))
+                    let tag = by_field(g, t, f, ["tag"])
+                    let tags = if tag == NIL { "" } else { unquote(text_of(t, src, tag)) }
+                    for nm in all_by_field(g, t, f, "name") {
+                        let s = text_of(t, src, nm)
+                        let a = if tags == "" { NIL } else { mk(mut ir, g, STR, tags, "tag", t.line(f), []) }
+                        ks.push(mk(mut ir, g, FIELD, s, fty, t.line(f), [a]))
+                    }
+                }
+            }
+            mk(mut ir, g, CLASS, name, "", line, ks)
+        }
+        "field_declaration" | "public_field_definition" => {
+            let ty = bare_type(text_of(t, src, by_field(g, t, n, ["type"])))
+            let decl = by_field(g, t, n, ["declarator"])
+            let d = if decl == NIL { n } else { decl }
+            let name = text_of(t, src, by_field(g, t, d, ["name"]))
+            let v = lower(mut ir, g, t, src, by_field(g, t, d, ["value"]))
+            let ks: Vec<u32> = [v]
+            for a in annotations(mut ir, g, t, src, n) { ks.push(a) }
+            mk(mut ir, g, FIELD, name, ty, line, ks)
+        }
+        "variable_declarator" | "const_spec" | "var_spec" => {
+            let name = text_of(t, src, by_field(g, t, n, ["name"]))
+            let val = by_field(g, t, n, ["value"])
+            let v = lower(mut ir, g, t, src, val)
+            let tn = by_field(g, t, n, ["type"])
+            let up = t.parent(n)
+            let ty = if tn != NIL { bare_type(text_of(t, src, tn)) } else { bare_type(text_of(t, src, by_field(g, t, up, ["type"]))) }
+            mk(mut ir, g, VAR, name, ty, line, [v])
+        }
+        "short_var_declaration" | "assignment_statement" | "assignment_expression" | "assignment" => {
+            let l = by_field(g, t, n, ["left"])
+            let r = by_field(g, t, n, ["right"])
+            let first = if kind_of(g, t, l) == "expression_list" || kind_of(g, t, l) == "pattern_list" { named_of(g, t, l)[0] } else { l }
+            let v = lower(mut ir, g, t, src, r)
+            let fk = kind_of(g, t, first)
+            if fk == "identifier" && (kd == "short_var_declaration" || kd == "assignment") {
+                let name = text_of(t, src, first)
+                let ty = bare_type(text_of(t, src, by_field(g, t, n, ["type"])))
+                return mk(mut ir, g, VAR, name, ty, line, [v])
+            }
+            let a = lower(mut ir, g, t, src, first)
+            mk(mut ir, g, ASSIGN, "", "", line, [a, v])
+        }
+        "return_statement" => {
+            let ks = each(mut ir, g, t, src, named_of(g, t, n))
+            mk(mut ir, g, RET, "", "", line, ks)
+        }
+        "keyword_argument" => {
+            let name = text_of(t, src, by_field(g, t, n, ["name"]))
+            let v = lower(mut ir, g, t, src, by_field(g, t, n, ["value"]))
+            mk(mut ir, g, KW, name, "", line, [v])
+        }
+        "import_spec" => {
+            let path = unquote(text_of(t, src, by_field(g, t, n, ["path"])))
+            let nm = by_field(g, t, n, ["name"])
+            let local = if nm != NIL { text_of(t, src, nm) } else { go_import_name(path) }
+            mk(mut ir, g, IMPORT, local, path, line, [])
+        }
+        "import_statement" | "import_from_statement" | "import_declaration" => lower_import(mut ir, g, t, src, n),
+        _ => {
+            let ks = each(mut ir, g, t, src, named_of(g, t, n))
+            if ks.len() == 1 && kd == "decorated_definition" { return ks[0] }
+            // A block with one statement, or none, says nothing by itself.
+            if ks.len() < 2 && (kd == "block" || kd == "statement_list" || kd == "statement_block") {
+                return if ks.len() == 1 { ks[0] } else { NIL }
+            }
+            mk(mut ir, g, OTHER, "", "", line, ks)
+        }
+    }
+}
+
+/// The name a Go import is used by: the last part of its path, past a `/v2`.
+priv fn go_import_name(path: str) -> str {
+    let p = path.split("/")
+    let i = p.len() - 1
+    if i > 0 && p[i].len() >= 2 && p[i].byte(0) == 'v' && p[i].byte(1) >= '0' && p[i].byte(1) <= '9' { i -= 1 }
+    p[i].clone()
+}
+
+priv fn lower_import(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+    let line = t.line(n)
+    let out: Vec<u32> = []
+    let kd = kind_of(g, t, n)
+    let source = by_field(g, t, n, ["source"])
+    if source != NIL {
+        // TypeScript.
+        let m = unquote(text_of(t, src, source))
+        let clause = of_kind(g, t, n, "import_clause")
+        for c in named_of(g, t, clause) {
+            let ck = kind_of(g, t, c)
+            if ck == "identifier" { out.push(mk(mut ir, g, IMPORT, text_of(t, src, c), m, line, [])) }
+            if ck == "namespace_import" {
+                let ns = named_of(g, t, c)
+                if ns.len() > 0 { out.push(mk(mut ir, g, IMPORT, text_of(t, src, ns[0]), m, line, [])) }
+            }
+            if ck == "named_imports" {
+                for s in named_of(g, t, c) {
+                    let nm = by_field(g, t, s, ["alias", "name"])
+                    out.push(mk(mut ir, g, IMPORT, text_of(t, src, nm), m, line, []))
+                }
+            }
+        }
+        if out.len() == 0 { out.push(mk(mut ir, g, IMPORT, "", m, line, [])) }
+    } else if kd == "import_declaration" {
+        let c = named_of(g, t, n)
+        if c.len() > 0 && kind_of(g, t, c[0]) != "import_spec_list" && kind_of(g, t, c[0]) != "import_spec" {
+            let m = text_of(t, src, c[0])
+            out.push(mk(mut ir, g, IMPORT, tail(m), m, line, []))
+        } else {
+            for x in c { out.push(lower(mut ir, g, t, src, x)) }
+        }
+    } else {
+        // Python.
+        let module = text_of(t, src, by_field(g, t, n, ["module_name"]))
+        for nm in all_by_field(g, t, n, "name") {
+            let alias = by_field(g, t, nm, ["alias"])
+            let real = if alias != NIL { text_of(t, src, by_field(g, t, nm, ["name"])) } else { text_of(t, src, nm) }
+            let local = if alias != NIL { text_of(t, src, alias) } else { real.clone() }
+            let from = if module == "" { real } else { module.clone() }
+            out.push(mk(mut ir, g, IMPORT, local, from, line, []))
+        }
+    }
+    mk(mut ir, g, OTHER, "", "", line, out)
+}
+
+priv fn lower_text(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+    let line = t.line(n)
+    let c = named_of(g, t, n)
+    let holes = false
+    for x in c {
+        let k = kind_of(g, t, x)
+        if k == "template_substitution" || k == "interpolation" { holes = true }
+    }
+    if !holes {
+        let s = unquote(text_of(t, src, n))
+        return mk(mut ir, g, STR, s, "", line, [])
+    }
+    let parts: Vec<u32> = []
+    for x in c {
+        let k = kind_of(g, t, x)
+        if k == "template_substitution" || k == "interpolation" {
+            let inner = named_of(g, t, x)
+            if inner.len() > 0 { parts.push(lower(mut ir, g, t, src, inner[0])) }
+        } else if k == "string_fragment" || k == "string_content" {
+            let s = text_of(t, src, x)
+            parts.push(mk(mut ir, g, STR, s, "", line, []))
+        }
+    }
+    mk(mut ir, g, CAT, "", "", line, parts)
+}
+
+priv fn lower_call(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+    let line = t.line(n)
+    let args = by_field(g, t, n, ["arguments"])
+    let recv: u32 = NIL
+    let name = ""
+    if kind_of(g, t, n) == "method_invocation" {
+        let o = by_field(g, t, n, ["object"])
+        recv = lower(mut ir, g, t, src, o)
+        name = text_of(t, src, by_field(g, t, n, ["name"]))
+        line_of(t, by_field(g, t, n, ["name"]), mut line)
+    } else {
+        let f = by_field(g, t, n, ["function"])
+        let fk = kind_of(g, t, f)
+        if fk == "selector_expression" || fk == "member_expression" || fk == "attribute" {
+            recv = lower(mut ir, g, t, src, by_field(g, t, f, ["operand", "object"]))
+            let nm = by_field(g, t, f, ["field", "property", "attribute"])
+            name = text_of(t, src, nm)
+            line_of(t, nm, mut line)
+        } else if fk == "identifier" {
+            name = text_of(t, src, f)
+        } else {
+            recv = lower(mut ir, g, t, src, f)
+        }
+    }
+    let ks: Vec<u32> = [if recv == NIL { NO_RECEIVER } else { recv }]
+    let ac = named_of(g, t, args)
+    if kind_of(g, t, args) == "generator_expression" { ac = [args] }
+    for c in ac { ks.push(lower(mut ir, g, t, src, c)) }
+    mk(mut ir, g, CALL, name, "", line, ks)
+}
+
+priv fn line_of(t: grafel.syntax.Tree, n: u32, mut line: u32) {
+    if n != NIL { line = t.line(n) }
+}
+
+/// The annotations written on a declaration (Java).
+priv fn annotations(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let m = of_kind(g, t, n, "modifiers")
+    for a in named_of(g, t, m) {
+        let k = kind_of(g, t, a)
+        if k != "annotation" && k != "marker_annotation" { continue }
+        let name = tail(text_of(t, src, by_field(g, t, a, ["name"])))
+        let args = by_field(g, t, a, ["arguments"])
+        let ks: Vec<u32> = []
+        for x in named_of(g, t, args) {
+            if kind_of(g, t, x) == "element_value_pair" {
+                let key = text_of(t, src, by_field(g, t, x, ["key"]))
+                let v = lower(mut ir, g, t, src, by_field(g, t, x, ["value"]))
+                ks.push(mk(mut ir, g, PAIR, key, "", t.line(x), [v]))
+            } else {
+                let v = lower(mut ir, g, t, src, x)
+                ks.push(mk(mut ir, g, PAIR, "value", "", t.line(x), [v]))
+            }
+        }
+        out.push(mk(mut ir, g, ANNO, name, "", t.line(a), ks))
+    }
+    out
+}
+
+priv fn lower_func(mut ir: Ir, g: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8], n: u32) -> u32 {
+    let line = t.line(n)
+    let kd = kind_of(g, t, n)
+    let name = if kd == "arrow_function" || kd == "func_literal" || kd == "lambda_expression" || kd == "lambda" || kd == "function_expression" { "" }
+        else { text_of(t, src, by_field(g, t, n, ["name"])) }
+    let ks: Vec<u32> = []
+    let owner = ""
+    let recv = by_field(g, t, n, ["receiver"])
+    for d in named_of(g, t, recv) {
+        owner = bare_type(text_of(t, src, by_field(g, t, d, ["type"])))
+        let rn = text_of(t, src, by_field(g, t, d, ["name"]))
+        ks.push(mk(mut ir, g, PARAM, rn, owner, line, []))
+    }
+    let is_recv = ks.len() > 0
+    let ps = by_field(g, t, n, ["parameters", "parameter"])
+    let list = if kind_of(g, t, ps) == "identifier" { let one: Vec<u32> = [ps]
+ one } else { named_of(g, t, ps) }
+    for p in list {
+        let pk = kind_of(g, t, p)
+        if pk == "identifier" {
+            let s = text_of(t, src, p)
+            ks.push(mk(mut ir, g, PARAM, s, "", t.line(p), []))
+            continue
+        }
+        let ty = bare_type(text_of(t, src, by_field(g, t, p, ["type"])))
+        if ty.starts_with(":") { ty = bare_type(ty[1..ty.len()].trim()) }
+        let dv = lower(mut ir, g, t, src, by_field(g, t, p, ["value"]))
+        let an = annotations(mut ir, g, t, src, p)
+        // A TypeScript parameter with a modifier is also a field.
+        let stored = of_kind(g, t, p, "accessibility_modifier") != NIL || text_of(t, src, p).starts_with("readonly ")
+        let names = all_by_field(g, t, p, "name")
+        if names.len() == 0 {
+            let pat = by_field(g, t, p, ["pattern"])
+            if pat != NIL { names.push(pat) } else {
+                let c = named_of(g, t, p)
+                if c.len() > 0 { names.push(c[0]) }
+            }
+        }
+        for nm in names {
+            let s = text_of(t, src, nm)
+            let pks: Vec<u32> = [dv]
+            for a in an { pks.push(a) }
+            if stored { pks.push(mk(mut ir, g, OTHER, "", "stored", t.line(p), [])) }
+            ks.push(mk(mut ir, g, PARAM, s, ty, t.line(p), pks))
+        }
+    }
+    let body = by_field(g, t, n, ["body"])
+    if body != NIL {
+        let bk = kind_of(g, t, body)
+        let b = if bk == "block" || bk == "statement_block" || bk == "constructor_body" {
+            let inner = each(mut ir, g, t, src, named_of(g, t, body))
+            mk(mut ir, g, OTHER, "", "body", t.line(body), inner)
+        } else {
+            let e = lower(mut ir, g, t, src, body)
+            let r = mk(mut ir, g, RET, "", "", t.line(body), [e])
+            mk(mut ir, g, OTHER, "", "body", t.line(body), [r])
+        }
+        ks.push(b)
+    }
+    for a in annotations(mut ir, g, t, src, n) { ks.push(a) }
+    mk(mut ir, g, FUNC, name, if is_recv { owner } else { "" }, line, ks)
+}

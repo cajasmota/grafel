@@ -1,0 +1,629 @@
+/// TypeScript resolver, pass 1: declarations, modules, exports and type names.
+/// Ported from reference/go-typescript/resolve.go 90-458.
+namespace grafel.resolve.typescript
+
+/// What one file's body offers when another part of the program looks into it. `memo` caches inferred types.
+struct Body {
+    locals: Map<str, Vec<grafel.wire.Row>>
+    returns: Map<str, Vec<grafel.wire.Row>>
+    memo: Map<Vec<u8>, grafel.types.Typ>
+    used: u64
+    /// How many outer frames (see `enter`) still hold this slot.
+    pins: u32
+    /// Still the cached body of its file.
+    live: bool
+}
+
+/// A method, or NONE in `t`.
+@derive(Copy)
+struct Mref { t: u32, i: u32 }
+
+/// What a file-level name means: a declaration `name` in file `f` (NONE: unknown), or the library name `lib`.
+struct Bound { f: u32, name: str, lib: str }
+
+/// Everything the resolver keeps. The declarations stay for the whole run. Which file is being looked at
+/// (`fi`, `cur`) is changed only by `enter`, `leave` and the per-file loop.
+linear struct R {
+    p: grafel.types.Program
+    /// syntax.facts, mapped. Bodies are read from it by position.
+    facts: std.ReadMap
+    /// Per type: supers not asked for (0), being worked out (1), known (2).
+    state: Vec<u8>
+    /// Per type, once asked for: its chain when nothing is bound to its parameters. One per type at most.
+    chains: Map<u32, grafel.types.Chain>
+    /// Entity ids already hashed: one per type and one per method at most.
+    type_ids: Map<u32, grafel.emit.Id>
+    op_ids: Map<u64, grafel.emit.Id>
+    /// Slots of loaded bodies, the slot of each cached file, and the slots free for reuse.
+    arena: Vec<Body>
+    slot_of: Map<u32, u32>
+    free: Vec<u32>
+    clock: u64
+    /// The file being looked at, and its body's slot.
+    fi: u32
+    cur: u32
+    rets: Map<u64, grafel.types.Typ>
+    depth: u32
+}
+
+fn close_r(move r: R) {
+    let R { facts, .. } = move r
+    let _ = try std.ReadMap.close(move facts)
+}
+
+/// Bytes as text. Names in TypeScript source are UTF-8.
+fn text(b: [u8]) -> str {
+    let o = std.bytes.Bytes.new()
+    o.push_bytes(b)
+    o.into_str_lossy()
+}
+
+/// The path and the rows of the frame at `at` of `b`, in the order written. `at` moves past it.
+fn frame_rows(b: [u8], mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
+    if at + 4 > b.len() { fail grafel.wire.Corrupt { at } }
+    let len = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+    let end = at + 4 + len
+    if end > b.len() { fail grafel.wire.Corrupt { at } }
+    let rec = b[at + 4..end]
+    let k: u64 = 0
+    let ps = grafel.wire.get_str(rec, mut k)?
+    let path = text(rec[ps.from..ps.to])
+    grafel.wire.get_rows(rec, mut k, mut rows, mut spare)?
+    at = end
+    path
+}
+
+/// Keeps the declarations of every file of `dir/syntax.facts`.
+fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let facts = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/syntax.facts"))?
+    let r = R {
+        p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
+        facts, state: [], chains: [], type_ids: [], op_ids: [], arena: [], slot_of: [], free: [], clock: 0,
+        fi: 0, cur: grafel.types.NONE, rets: [], depth: 0,
+    }
+    errdefer close_r(move r)
+    let at: u64 = 0
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    while at < r.facts.len() { load_frame(mut r, mut at, mut rows, mut spare)? }
+    r
+}
+
+fn load_frame(mut r: R, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) fails { grafel.wire.Corrupt } {
+    let off = at
+    let path = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+    rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+    let fi = r.p.files.len().to_u32()
+    let file = grafel.types.File { path: path.clone(), off, pkg: "", imports: [], statics: [], exports: [], stars: [], types: [] }
+    let mo = r.p.types.len().to_u32()
+    r.p.types.push(grafel.types.Type { name: "", simple: "", fq: "", kind: "module", file: fi, parent: grafel.types.NONE, s: 0, e: grafel.types.NONE, l: 0, el: 0 })
+    r.state.push(0)
+    r.p.kids.insert(mo, [])
+    file.types.push(mo)
+    for i in 0..rows.len() { add_decl(mut r, mut file, mo, fi, path, rows[i]) }
+    for i in 0..rows.len() { add_member(mut r, file.types, rows[i]) }
+    for i in 0..rows.len() {
+        if rows[i].k == 'G' { add_tparam(mut r, file.types, rows[i]) }
+    }
+    r.p.by_path.insert(path.clone(), fi)
+    r.p.files.push(move file)
+}
+
+fn put_ref(mut m: Map<str, grafel.types.Ref>, name: str, module: str, orig: str) {
+    if !m.modify(name, { v => { v.module = module.clone(); v.name = orig.clone() } }) {
+        m.insert(name.clone(), grafel.types.Ref { module: module.clone(), name: orig.clone() })
+    }
+}
+
+/// Imports, exports and types.
+fn add_decl(mut r: R, mut file: grafel.types.File, mo: u32, fi: u32, path: str, x: grafel.wire.Row) {
+    if x.k == 'I' {
+        put_ref(mut file.imports, text(x.a), text(x.b), text(x.c))
+    } else if x.k == 'E' {
+        let name = text(x.a)
+        if name == "*" {
+            file.stars.push(text(x.b))
+        } else {
+            put_ref(mut file.exports, name, text(x.b), text(x.c))
+        }
+    } else if x.k == 'T' {
+        let id = r.p.types.len().to_u32()
+        let name = text(x.a)
+        r.p.types.push(grafel.types.Type {
+            name: name.clone(), simple: name.clone(), fq: "$path#$name", kind: text(x.b), alias: text(x.c),
+            file: fi, parent: mo, s: x.s, e: x.e, l: x.l, el: x.el,
+        })
+        r.state.push(0)
+        // The first declaration of a name wins, unless it was an interface.
+        let old = kid(r, mo, name)
+        let take = old == grafel.types.NONE || r.p.types[old.to_u64()].kind == "interface"
+        if take {
+            let _ = r.p.kids.modify(mo, { m => put_id(mut m, name, id) })
+        }
+        file.types.push(id)
+    }
+}
+
+fn put_id(mut m: Map<str, u32>, name: str, id: u32) {
+    if !m.modify(name, { v => v = id }) { m.insert(name.clone(), id) }
+}
+
+/// The type a file's module `mo` declares under `name`, or NONE.
+fn kid(r: R, mo: u32, name: str) -> u32 {
+    match r.p.kids.get_view(mo) {
+        .Some(m) => m.get_cloned(name) ?? grafel.types.NONE,
+        .None => grafel.types.NONE,
+    }
+}
+
+/// The innermost of `types` (one file's) that holds `s..e`, or the module.
+fn holder(r: R, types: [u32], s: u32, e: u32) -> u32 {
+    let i = types.len()
+    while i > 1 {
+        i -= 1
+        let t = types[i].to_u64()
+        if r.p.types[t].s <= s && e <= r.p.types[t].e { return types[i] }
+    }
+    types[0]
+}
+
+fn add_member(mut r: R, types: [u32], x: grafel.wire.Row) {
+    if x.k != 'X' && x.k != 'Y' && x.k != 'M' && x.k != 'F' { return }
+    let t = holder(r, types, x.s, x.e).to_u64()
+    if x.k == 'X' {
+        let ext: Vec<str> = [text(x.a)]
+        for i in 0..r.p.types[t].ext.len() { ext.push(r.p.types[t].ext[i].clone()) }
+        r.p.types[t].ext = ext
+        r.p.types[t].next += 1
+    } else if x.k == 'Y' {
+        r.p.types[t].ext.push(text(x.a))
+    } else if x.k == 'M' {
+        // Flags, a space, the start of the function, a space, the parameter types.
+        let (flag, rest, _) = cut(text(x.c), ' ')
+        let (start, ps, _) = cut(rest, ' ')
+        let params = ps.split("\x1f")
+        r.p.types[t].methods.push(grafel.types.Method {
+            name: text(x.a), ret: text(x.b), params, tparams: [], s: x.s, e: x.e, l: x.l, el: x.el,
+            fn_at: number(std.bytes.of_str(start)).to_u32(), is_async: flag == "async",
+        })
+    } else {
+        r.p.types[t].fields.push(grafel.types.Field { name: text(x.a), typ: text(x.b), init: x.c.clone(), s: x.s })
+    }
+}
+
+fn add_tparam(mut r: R, types: [u32], x: grafel.wire.Row) {
+    let name = text(x.a)
+    let bnd = text(x.b)
+    for i in 0..types.len() {
+        let t = types[i].to_u64()
+        if r.p.types[t].s == x.s && r.p.types[t].e == x.e {
+            r.p.types[t].tparams.push(name.clone())
+            r.p.types[t].bounds.push(bnd.clone())
+        }
+        for m in 0..r.p.types[t].methods.len() {
+            if r.p.types[t].methods[m].s == x.s || r.p.types[t].methods[m].fn_at == x.s { r.p.types[t].methods[m].tparams.push(name.clone()) }
+        }
+    }
+}
+
+/// Go's Atoi: 0 for anything that is not a plain number.
+fn number(b: [u8]) -> u64 {
+    let n: u64 = 0
+    if b.len() > 18 { return 0 }
+    for i in 0..b.len() {
+        if b[i] < '0' || b[i] > '9' { return 0 }
+        n = n * 10 + (b[i] - '0').to_u64()
+    }
+    n
+}
+
+fn byte_at(s: str, c: u8) -> Option<u64> {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == c { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// Go's strings.Cut at one ASCII byte.
+fn cut(s: str, c: u8) -> (str, str, bool) {
+    match byte_at(s, c) {
+        .Some(i) => (s[0..i].clone(), s[i + 1..s.len()].clone(), true),
+        .None => (s.clone(), "", false),
+    }
+}
+
+// ---- modules ----
+
+fn mod_of(r: R, f: u32) -> u32 { r.p.files[f.to_u64()].types[0] }
+
+/// Go's path.Join for relative paths.
+fn join_path(dir: str, spec: str) -> str { grafel.types.join_path(dir, spec) }
+
+fn dir_of(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return path[0..i].clone() }
+    }
+    "."
+}
+
+/// The name of a path without its JavaScript ending: `a.js` is `a`, so `./a.js` finds `a.ts` as well as `a.js`.
+fn without_js_ending(p: str) -> str {
+    for e in [".mjs", ".cjs", ".jsx", ".js"] {
+        if p.ends_with(e) { return p[0..p.len() - e.len()].clone() }
+    }
+    p.clone()
+}
+
+/// Turns an import path into a project file, or NONE for a library. The files tried, in order: `a.ts`, `a.tsx`,
+/// `a.js`, `a.jsx`, then `a/index` with the same endings; the path as it is last. A file of any ending is one module.
+fn module_file(r: R, from: u32, spec: str) -> u32 {
+    let p = spec.clone()
+    if spec.starts_with(".") { p = join_path(dir_of(r.p.files[from.to_u64()].path), spec) }
+    let base = without_js_ending(p)
+    for ext in [".ts", ".tsx", ".js", ".jsx"] {
+        if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
+    }
+    for ext in [".ts", ".tsx", ".js", ".jsx"] {
+        if r.p.by_path.get_cloned("$base/index$ext") is .Some(f) { return f }
+    }
+    r.p.by_path.get_cloned(p) ?? grafel.types.NONE
+}
+
+fn ref_of(m: Map<str, grafel.types.Ref>, name: str) -> Option<(str, str)> {
+    match m.get_view(name) {
+        .Some(x) => .Some((x.module.clone(), x.name.clone())),
+        .None => .None,
+    }
+}
+
+fn declares(r: R, t: u32, name: str) -> bool {
+    let i = t.to_u64()
+    for m in 0..r.p.types[i].methods.len() {
+        if r.p.types[i].methods[m].name == name { return true }
+    }
+    for f in 0..r.p.types[i].fields.len() {
+        if r.p.types[i].fields[f].name == name { return true }
+    }
+    false
+}
+
+/// Follows re-exports to where a name is declared. .None means library or unknown.
+fn export_of(r: R, fi: u32, name: str, d: u32) -> Option<(u32, str)> {
+    if d > 12 { return .None }
+    if ref_of(r.p.files[fi.to_u64()].exports, name) is .Some(ex) {
+        let (from, orig) = ex
+        if from != "" {
+            let m = module_file(r, fi, from)
+            if m != grafel.types.NONE { return export_of(r, m, orig, d + 1) }
+            return .None
+        }
+        if ref_of(r.p.files[fi.to_u64()].imports, orig) is .Some(im) {
+            let (module, iname) = im
+            let m = module_file(r, fi, module)
+            if m != grafel.types.NONE { return export_of(r, m, iname, d + 1) }
+            return .None
+        }
+        return .Some((fi, orig))
+    }
+    let mo = mod_of(r, fi)
+    if kid(r, mo, name) != grafel.types.NONE || declares(r, mo, name) { return .Some((fi, name.clone())) }
+    for i in 0..r.p.files[fi.to_u64()].stars.len() {
+        let m = module_file(r, fi, r.p.files[fi.to_u64()].stars[i])
+        if m != grafel.types.NONE {
+            if export_of(r, m, name, d + 1) is .Some(h) { return .Some(h) }
+        }
+    }
+    .None
+}
+
+/// What a file-level name means in file `fi`.
+fn binding(r: R, fi: u32, name: str) -> Bound {
+    if ref_of(r.p.files[fi.to_u64()].imports, name) is .Some(im) {
+        let (module, iname) = im
+        let m = module_file(r, fi, module)
+        if m == grafel.types.NONE { return Bound { f: grafel.types.NONE, name: "", lib: "$module.$iname" } }
+        if iname == "*" { return Bound { f: m, name: "*", lib: "" } }
+        return match export_of(r, m, iname, 0) {
+            .Some(h) => Bound { f: h.0, name: h.1.clone(), lib: "" },
+            .None => Bound { f: grafel.types.NONE, name: "", lib: "" },
+        }
+    }
+    Bound { f: fi, name: name.clone(), lib: "" }
+}
+
+// ---- type names ----
+
+/// Wrappers whose members are those of their first argument.
+fn is_wrapper(s: str) -> bool {
+    match s {
+        "Partial" | "Readonly" | "Required" | "Omit" | "Pick" | "NonNullable" => true,
+        "Awaited" | "Mocked" | "jest.Mocked" | "DeepPartial" | "MockedObject" | "InstanceType" => true,
+        _ => false,
+    }
+}
+
+fn no_method() -> Mref { Mref { t: grafel.types.NONE, i: 0 } }
+
+fn lib_of(name: str, move a: Vec<grafel.types.Typ>) -> grafel.types.Typ { grafel.types.library(name, move a) }
+
+/// Resolves type text written in file `fi`, inside type `at` (or NONE) and method `m` (or none).
+fn typ(mut r: R, written: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let s = written.trim().clone()
+    if s.starts_with("|") { s = s[1..s.len()].trim().clone() }
+    if r.depth > 60 || s == "" { return grafel.types.unknown() }
+    r.depth += 1
+    let t = typ_text(mut r, s, fi, at, m)?
+    r.depth -= 1
+    t
+}
+
+/// A union or intersection: the first known branch, a project type before anything else.
+fn typ_best(mut r: R, pieces: [str], fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let best = grafel.types.unknown()
+    for i in 0..pieces.len() {
+        if pieces[i] == "null" || pieces[i] == "undefined" || pieces[i] == "void" { continue }
+        let t = typ(mut r, pieces[i], fi, at, m)?
+        if !best.known() || (best.p == grafel.types.NONE && t.p != grafel.types.NONE) { best = t }
+    }
+    best
+}
+
+fn typ_list(mut r: R, pieces: [str], fi: u32, at: u32, m: Mref, mut out: Vec<grafel.types.Typ>) fails { grafel.wire.Corrupt } {
+    for i in 0..pieces.len() { out.push(typ(mut r, pieces[i], fi, at, m)?) }
+}
+
+fn put_member(mut o: Vec<(str, grafel.types.Typ)>, name: str, val: grafel.types.Typ) {
+    for i in 0..o.len() {
+        if o[i].0 == name {
+            o[i] = (name.clone(), val.clone())
+            return
+        }
+    }
+    o.push((name.clone(), val.clone()))
+}
+
+/// `{a: X; b?: Y}`. Every comma separates, even one inside generics, as in Go.
+fn typ_object(mut r: R, s: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let o: Vec<(str, grafel.types.Typ)> = []
+    let body = s[1..s.len() - 1].clone()
+    let inner = body.replace(",", ";")
+    for x in grafel.types.split_top(inner, ';') {
+        let (k, v, ok) = cut(x, ':')
+        if !ok || k.contains("(") || k.contains("[") { continue }
+        let key = k.clone()
+        if key.starts_with("readonly ") { key = key[9..key.len()].clone() }
+        key = key.trim().clone()
+        if key.ends_with("?") { key = key[0..key.len() - 1].clone() }
+        let t = typ(mut r, v, fi, at, m)?
+        put_member(mut o, key, t)
+    }
+    grafel.types.Typ { o, shape: true }
+}
+
+fn has_tparam(r: R, at: u32, m: Mref, s: str) -> bool {
+    if m.t != grafel.types.NONE && r.p.types[m.t.to_u64()].methods[m.i.to_u64()].tparams.contains(s) { return true }
+    at != grafel.types.NONE && r.p.types[at.to_u64()].tparams.contains(s)
+}
+
+/// `s` is trimmed and not empty.
+fn typ_text(mut r: R, s: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    // Looking for the separator first: without one, splitting only copies the text into a list of one.
+    if s.contains("|") {
+        let ors = grafel.types.split_top(s, '|')
+        if ors.len() > 1 { return typ_best(mut r, ors, fi, at, m)? }
+    }
+    if s.contains("&") {
+        let ands = grafel.types.split_top(s, '&')
+        if ands.len() > 1 { return typ_best(mut r, ands, fi, at, m)? }
+    }
+    if s.starts_with("(") {
+        let u = grafel.types.split_top(s, '=')
+        if u.len() == 2 && u[1].starts_with(">") {
+            let a: Vec<grafel.types.Typ> = []
+            a.push(typ(mut r, u[1][1..u[1].len()], fi, at, m)?)
+            let inner = u[0][1..u[0].len()].trim().clone()
+            if inner.ends_with(")") { inner = inner[0..inner.len() - 1].clone() }
+            for p in grafel.types.split_top(inner, ',') {
+                let (_, x, _) = cut(p, ':')
+                a.push(typ(mut r, x, fi, at, m)?)
+            }
+            return lib_of("fn", move a)
+        }
+        if s.ends_with(")") { return typ(mut r, s[1..s.len() - 1], fi, at, m)? }
+    }
+    if s.starts_with("readonly ") { return typ(mut r, s[9..s.len()], fi, at, m)? }
+    if s.starts_with("typeof ") {
+        let parts: Vec<Vec<u8>> = [std.bytes.of_str(s[7..s.len()])]
+        let e = grafel.wire.op('v', parts)
+        let mark = enter(mut r, fi)?
+        let t = infer(mut r, e, 0)?
+        leave(mut r, mark)
+        return t
+    }
+    if s.ends_with("[]") {
+        let a: Vec<grafel.types.Typ> = []
+        a.push(typ(mut r, s[0..s.len() - 2], fi, at, m)?)
+        return lib_of("Array", move a)
+    }
+    if s.byte(0) == '\'' || s.byte(0) == '"' { return lib_of("string", []) }
+    if s.byte(0) == '[' && s.ends_with("]") {
+        let a: Vec<grafel.types.Typ> = []
+        typ_list(mut r, grafel.types.split_top(s[1..s.len() - 1], ','), fi, at, m, mut a)?
+        return lib_of("tuple", move a)
+    }
+    if s.byte(0) == '{' && s.ends_with("}") { return typ_object(mut r, s, fi, at, m)? }
+    typ_named(mut r, s, fi, at, m)?
+}
+
+/// A name, perhaps dotted, perhaps with type arguments.
+fn typ_named(mut r: R, written: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let s = written.clone()
+    let args: Vec<grafel.types.Typ> = []
+    if byte_at(s, '<') is .Some(i) {
+        if i > 0 && s.ends_with(">") {
+            let a = grafel.types.split_top(s[i + 1..s.len() - 1], ',')
+            s = s[0..i].trim().clone()
+            if is_wrapper(s) { return typ(mut r, a[0], fi, at, m)? }
+            typ_list(mut r, a, fi, at, m, mut args)?
+        }
+    }
+    if s.ends_with("]") { return grafel.types.unknown() }
+    if has_tparam(r, at, m, s) { return grafel.types.Typ { v: s.clone() } }
+    let (first, rest, dotted) = cut(s, '.')
+    let b = binding(r, fi, first)
+    if b.lib != "" {
+        let l = b.lib.clone()
+        if dotted {
+            if l.ends_with(".*") { l = l[0..l.len() - 2].clone() }
+            l = "$l.$rest"
+        }
+        return lib_of(l, move args)
+    }
+    let f = b.f
+    let name = b.name.clone()
+    if f == grafel.types.NONE { return grafel.types.unknown() }
+    if name == "*" {
+        match export_of(r, f, rest, 0) {
+            .Some(h) => {
+                f = h.0
+                name = h.1.clone()
+            }
+            .None => return grafel.types.unknown(),
+        }
+    }
+    let id = kid(r, mod_of(r, f), name)
+    if id != grafel.types.NONE {
+        let alias = r.p.types[id.to_u64()].alias.clone()
+        if alias != "" {
+            let t = typ(mut r, alias, f, id, no_method())?
+            return grafel.types.subst(t, grafel.types.bind(r.p.types[id.to_u64()].tparams, args))
+        }
+        return grafel.types.project(id, move args)
+    }
+    if f == fi { return lib_of(s, move args) }
+    grafel.types.unknown()
+}
+
+// ---- supertypes ----
+
+/// Works out the supers of `t` once, on first demand. While that runs, `t` has none, which also stops cycles.
+fn super_of(mut r: R, t: u32) fails { grafel.wire.Corrupt } {
+    let i = t.to_u64()
+    if r.state[i] != 0 { return }
+    r.state[i] = 1
+    let ext = r.p.types[i].ext.clone()
+    let file = r.p.types[i].file
+    let out: Vec<grafel.types.Typ> = []
+    for k in 0..ext.len() { out.push(typ(mut r, ext[k], file, t, no_method())?) }
+    r.p.types[i].supers = out
+    r.state[i] = 2
+}
+
+// ---- the file being looked at ----
+
+/// Where to go back to after looking into another file.
+@derive(Copy)
+struct Mark { fi: u32, cur: u32 }
+
+/// Looks into file `fi` until the matching `leave`. A failure in between ends the run, so it is not restored.
+fn enter(mut r: R, fi: u32) -> Mark fails { grafel.wire.Corrupt } {
+    let mark = Mark { fi: r.fi, cur: r.cur }
+    let slot = body_of(mut r, fi)?
+    if mark.cur != grafel.types.NONE { r.arena[mark.cur.to_u64()].pins += 1 }
+    r.fi = fi
+    r.cur = slot
+    mark
+}
+
+fn leave(mut r: R, mark: Mark) {
+    let left = r.cur
+    r.fi = mark.fi
+    r.cur = mark.cur
+    if mark.cur != grafel.types.NONE { r.arena[mark.cur.to_u64()].pins -= 1 }
+    if left != mark.cur { release(mut r, left) }
+}
+
+fn empty_body() -> Body { Body { locals: [], returns: [], memo: [], used: 0, pins: 0, live: false } }
+
+/// Frees a slot that is neither cached nor held by an outer frame.
+fn release(mut r: R, slot: u32) {
+    let i = slot.to_u64()
+    if r.arena[i].live || r.arena[i].pins > 0 { return }
+    r.arena[i] = empty_body()
+    r.free.push(slot)
+}
+
+/// Keeps at most 64 bodies: drops the least recently used one that is not the current file's.
+fn evict(mut r: R) {
+    let old = grafel.types.NONE
+    let old_fi: u32 = 0
+    let at: u64 = 0
+    for k in r.slot_of.keys_view() {
+        let slot = r.slot_of.get_cloned(k) ?? grafel.types.NONE
+        if slot == r.cur { continue }
+        let used = r.arena[slot.to_u64()].used
+        if old == grafel.types.NONE || used < at {
+            old = slot
+            old_fi = k
+            at = used
+        }
+    }
+    if old == grafel.types.NONE { return }
+    let _ = r.slot_of.remove(old_fi)
+    r.arena[old.to_u64()].live = false
+    release(mut r, old)
+}
+
+/// The slot holding the locals, returns and cache of file `fi`.
+fn body_of(mut r: R, fi: u32) -> u32 fails { grafel.wire.Corrupt } {
+    r.clock += 1
+    if r.slot_of.get_cloned(fi) is .Some(slot) {
+        r.arena[slot.to_u64()].used = r.clock
+        return slot
+    }
+    if r.slot_of.len() >= 64 { evict(mut r) }
+    let body = read_body(r.facts.view_of(), r.p.files[fi.to_u64()].off)?
+    body.used = r.clock
+    let slot: u32 = r.arena.len().to_u32()
+    let reuse: u32 = try { r.free.pop()? } catch { NotFound => grafel.types.NONE }
+    if reuse != grafel.types.NONE {
+        slot = reuse
+        r.arena[slot.to_u64()] = move body
+    } else {
+        r.arena.push(move body)
+    }
+    r.slot_of.insert(fi, slot)
+    slot
+}
+
+fn read_body(facts: [u8], off: u64) -> Body fails { grafel.wire.Corrupt } {
+    let at = off
+    if at + 4 > facts.len() { fail grafel.wire.Corrupt { at } }
+    let len = facts[at].to_u64() + facts[at + 1].to_u64() * 256 + facts[at + 2].to_u64() * 65536 + facts[at + 3].to_u64() * 16777216
+    let end = at + 4 + len
+    if end > facts.len() { fail grafel.wire.Corrupt { at } }
+    let rec = facts[at + 4..end]
+    let k: u64 = 0
+    let _ = grafel.wire.get_str(rec, mut k)?
+    // Only the locals and returns are built.
+    let rows: Vec<grafel.wire.Row> = []
+    while k < rec.len() {
+        if rec[k] == 'V' || rec[k] == 'R' { rows.push(grafel.wire.get_row(rec, mut k)?) }
+        else { grafel.wire.skip_row(rec, mut k)? }
+    }
+    // Stable, so rows that start together stay in the order written.
+    rows.sort_by { a, b => a.s.cmp(b.s) }
+    let body = empty_body()
+    body.live = true
+    for x in move rows {
+        // The row is found by name from here on and never read for it: the name's buffer becomes the key.
+        let row = x
+        let name = std.bytes.Bytes.from_vec(std.mem.replace(mut row.a, [])).into_str_lossy()
+        if row.k == 'V' { body.locals.push_entry(name, row) } else { body.returns.push_entry(name, row) }
+    }
+    body
+}

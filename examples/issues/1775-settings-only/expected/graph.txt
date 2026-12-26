@@ -1,0 +1,5 @@
+field settings.py.DATABASES: -  :0
+field settings.py.ROOT_URLCONF: -  :0
+field settings.py.SECRET_KEY: -  :0
+file __init__.py  -:0
+file settings.py  -:0

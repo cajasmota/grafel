@@ -1,0 +1,1265 @@
+{
+ "stage_props": ["stage", "stageName", "environment", "envName", "env_name", "stageId", "deployEnv", "deploymentStage", "environmentName"],
+ "classes": {
+  "core.App": {
+   "construct": "app"
+  },
+  "core.Stack": {
+   "construct": "stack"
+  },
+  "core.Stage": {
+   "construct": "stage"
+  },
+  "core.NestedStack": {
+   "construct": "scope"
+  },
+  "constructs.Construct": {
+   "construct": "scope"
+  },
+  "core.Construct": {
+   "construct": "scope"
+  },
+  "core.Resource": {
+   "construct": "scope"
+  },
+  "pipelines.CodePipeline": {
+   "construct": "scope"
+  },
+  "core.CfnParameter": {},
+  "core.CfnOutput": {
+   "export": "yes"
+  },
+  "core.CustomResource": {},
+  "core.CfnCondition": {},
+  "core.CfnResource": {},
+  "core.CfnMapping": {},
+  "core.Tags": {},
+  "aws-kms.Key": {},
+  "aws-kms.Alias": {},
+  "aws-logs.LogGroup": {},
+  "aws-ssm.StringParameter": {},
+  "aws-secretsmanager.Secret": {},
+  "aws-ec2.Vpc": {},
+  "aws-ec2.SecurityGroup": {},
+  "aws-cloudwatch.Alarm": {},
+  "aws-cloudwatch.Dashboard": {},
+  "aws-cloudwatch.Metric": {},
+  "aws-certificatemanager.Certificate": {},
+  "aws-route53.ARecord": {},
+  "aws-route53.HostedZone": {},
+  "aws-lambda.Version": {
+   "stands": "lambda"
+  },
+  "aws-lambda.LayerVersion": {},
+  "aws-lambda-python.PythonLayerVersion": {},
+  "aws-lambda.CfnPermission": {},
+  "aws-lambda.CfnVersion": {},
+  "aws-apigateway.Deployment": {},
+  "aws-apigateway.Stage": {},
+  "aws-apigateway.ApiKey": {},
+  "aws-apigateway.UsagePlan": {},
+  "aws-apigateway.DomainName": {},
+  "aws-apigateway.RequestValidator": {},
+  "aws-apigateway.Model": {},
+  "aws-apigateway.TokenAuthorizer": {},
+  "aws-apigateway.RequestAuthorizer": {},
+  "aws-apigateway.CognitoUserPoolsAuthorizer": {},
+  "aws-apigatewayv2.HttpStage": {},
+  "aws-apigatewayv2.WebSocketStage": {},
+  "aws-apigatewayv2.DomainName": {},
+  "aws-sqs.QueuePolicy": {},
+  "aws-sqs.CfnQueuePolicy": {},
+  "aws-sns.TopicPolicy": {},
+  "aws-sns.CfnTopicPolicy": {},
+  "aws-s3.BucketPolicy": {},
+  "aws-s3-deployment.BucketDeployment": {},
+  "custom-resources.AwsCustomResource": {},
+  "custom-resources.Provider": {},
+  "pipelines.ShellStep": {},
+  "pipelines.ManualApprovalStep": {},
+  "aws-iam.Role": {
+   "holds": "role"
+  },
+  "aws-iam.User": {
+   "holds": "role"
+  },
+  "aws-iam.Group": {
+   "holds": "role"
+  },
+  "aws-iam.Policy": {
+   "holds": "policy"
+  },
+  "aws-iam.ManagedPolicy": {
+   "holds": "policy"
+  },
+  "aws-lambda.Function": {
+   "kind": "function",
+   "code": "asset",
+   "env": "environment",
+   "physical": "functionName",
+   "links": [
+    {
+     "from": "self",
+     "to": "deadLetterQueue",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    },
+    {
+     "from": "self",
+     "to": "deadLetterTopic",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    }
+   ]
+  },
+  "aws-lambda.SingletonFunction": {
+   "kind": "function",
+   "code": "asset",
+   "env": "environment",
+   "physical": "functionName",
+   "links": [
+    {
+     "from": "self",
+     "to": "deadLetterQueue",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    },
+    {
+     "from": "self",
+     "to": "deadLetterTopic",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    }
+   ]
+  },
+  "aws-lambda-nodejs.NodejsFunction": {
+   "kind": "function",
+   "code": "nodejs",
+   "env": "environment",
+   "physical": "functionName",
+   "links": [
+    {
+     "from": "self",
+     "to": "deadLetterQueue",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    },
+    {
+     "from": "self",
+     "to": "deadLetterTopic",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    }
+   ]
+  },
+  "aws-lambda-go.GoFunction": {
+   "kind": "function",
+   "code": "go",
+   "env": "environment",
+   "physical": "functionName",
+   "links": [
+    {
+     "from": "self",
+     "to": "deadLetterQueue",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    },
+    {
+     "from": "self",
+     "to": "deadLetterTopic",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    }
+   ]
+  },
+  "aws-lambda-python.PythonFunction": {
+   "kind": "function",
+   "code": "python",
+   "env": "environment",
+   "physical": "functionName",
+   "links": [
+    {
+     "from": "self",
+     "to": "deadLetterQueue",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    },
+    {
+     "from": "self",
+     "to": "deadLetterTopic",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    }
+   ]
+  },
+  "aws-lambda.DockerImageFunction": {
+   "kind": "function",
+   "code": "docker",
+   "env": "environment",
+   "physical": "functionName",
+   "links": [
+    {
+     "from": "self",
+     "to": "deadLetterQueue",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    },
+    {
+     "from": "self",
+     "to": "deadLetterTopic",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    }
+   ]
+  },
+  "aws-lambda.CfnFunction": {
+   "kind": "function",
+   "code": "cfn",
+   "env": "environment.variables",
+   "physical": "functionName",
+   "links": [
+    {
+     "from": "self",
+     "to": "deadLetterConfig.targetArn",
+     "link": "SENDS_TO",
+     "note": "dead-letter"
+    }
+   ]
+  },
+  "aws-sqs.Queue": {
+   "kind": "queue",
+   "physical": "queueName",
+   "links": [
+    {
+     "from": "self",
+     "to": "deadLetterQueue.queue",
+     "link": "SENDS_TO",
+     "note": "redrive"
+    }
+   ]
+  },
+  "aws-sqs.CfnQueue": {
+   "kind": "queue",
+   "physical": "queueName",
+   "links": [
+    {
+     "from": "self",
+     "to": "redrivePolicy.deadLetterTargetArn",
+     "link": "SENDS_TO",
+     "note": "redrive"
+    }
+   ]
+  },
+  "aws-sns.Topic": {
+   "kind": "topic",
+   "physical": "topicName"
+  },
+  "aws-sns.CfnTopic": {
+   "kind": "topic",
+   "physical": "topicName",
+   "links": [
+    {
+     "from": "self",
+     "to": "subscription.*.endpoint",
+     "link": "auto"
+    }
+   ]
+  },
+  "aws-sns.Subscription": {
+   "links": [
+    {
+     "from": "topic",
+     "to": "endpoint",
+     "link": "auto",
+     "filter": "filterPolicy"
+    }
+   ]
+  },
+  "aws-sns.CfnSubscription": {
+   "links": [
+    {
+     "from": "topicArn",
+     "to": "endpoint",
+     "link": "auto",
+     "filter": "filterPolicy"
+    }
+   ]
+  },
+  "aws-dynamodb.Table": {
+   "kind": "table",
+   "physical": "tableName"
+  },
+  "aws-dynamodb.TableV2": {
+   "kind": "table",
+   "physical": "tableName"
+  },
+  "aws-dynamodb.CfnTable": {
+   "kind": "table",
+   "physical": "tableName"
+  },
+  "aws-dynamodb.CfnGlobalTable": {
+   "kind": "table",
+   "physical": "tableName"
+  },
+  "aws-dynamodb.GlobalTable": {
+   "kind": "table",
+   "physical": "tableName"
+  },
+  "aws-s3.Bucket": {
+   "kind": "bucket",
+   "physical": "bucketName"
+  },
+  "aws-s3.CfnBucket": {
+   "kind": "bucket",
+   "physical": "bucketName",
+   "links": [
+    {
+     "from": "self",
+     "to": "notificationConfiguration.lambdaConfigurations.*.function",
+     "link": "TRIGGERS"
+    },
+    {
+     "from": "self",
+     "to": "notificationConfiguration.queueConfigurations.*.queue",
+     "link": "SENDS_TO"
+    },
+    {
+     "from": "self",
+     "to": "notificationConfiguration.topicConfigurations.*.topic",
+     "link": "SENDS_TO"
+    }
+   ]
+  },
+  "aws-events.EventBus": {
+   "kind": "event-bus",
+   "physical": "eventBusName"
+  },
+  "aws-events.CfnEventBus": {
+   "kind": "event-bus",
+   "physical": "eventBusName"
+  },
+  "aws-events.Rule": {
+   "kind": "rule",
+   "physical": "ruleName",
+   "targets": "targets",
+   "keep": "eventPattern"
+  },
+  "aws-events.CfnRule": {
+   "kind": "rule",
+   "physical": "name",
+   "links": [
+    {
+     "from": "self",
+     "to": "targets.*.arn",
+     "link": "auto"
+    }
+   ],
+   "keep": "eventPattern"
+  },
+  "aws-scheduler.Schedule": {
+   "kind": "schedule",
+   "physical": "scheduleName",
+   "targets": "target"
+  },
+  "aws-scheduler-alpha.Schedule": {
+   "kind": "schedule",
+   "physical": "scheduleName",
+   "targets": "target"
+  },
+  "aws-scheduler.CfnSchedule": {
+   "kind": "schedule",
+   "physical": "name",
+   "links": [
+    {
+     "from": "self",
+     "to": "target.arn",
+     "link": "auto"
+    }
+   ]
+  },
+  "aws-lambda.EventSourceMapping": {
+   "links": [
+    {
+     "from": "eventSourceArn",
+     "to": "target",
+     "link": "TRIGGERS",
+     "filter": "filters"
+    }
+   ]
+  },
+  "aws-lambda.CfnEventSourceMapping": {
+   "links": [
+    {
+     "from": "eventSourceArn",
+     "to": "functionName",
+     "link": "TRIGGERS",
+     "filter": "filterCriteria.filters.*.pattern"
+    }
+   ]
+  },
+  "aws-apigateway.RestApi": {
+   "kind": "api",
+   "physical": "restApiName",
+   "api": "rest"
+  },
+  "aws-apigateway.SpecRestApi": {
+   "kind": "api",
+   "physical": "restApiName",
+   "api": "rest"
+  },
+  "aws-apigateway.StepFunctionsRestApi": {
+   "kind": "api",
+   "physical": "restApiName",
+   "api": "rest",
+   "handler": "stateMachine",
+   "rootonly": "yes"
+  },
+  "aws-apigateway.LambdaRestApi": {
+   "kind": "api",
+   "physical": "restApiName",
+   "api": "rest",
+   "handler": "handler"
+  },
+  "aws-apigatewayv2.HttpApi": {
+   "kind": "api",
+   "physical": "apiName",
+   "api": "http"
+  },
+  "aws-apigatewayv2.WebSocketApi": {
+   "kind": "api",
+   "physical": "apiName",
+   "api": "websocket"
+  },
+  "aws-apigatewayv2.HttpRoute": {
+   "api": "httproute"
+  },
+  "aws-apigatewayv2.WebSocketRoute": {
+   "api": "wsroute"
+  },
+  "aws-lambda.Alias": {
+   "stands": "version"
+  },
+  "aws-stepfunctions.Pass": {
+   "state": "Pass"
+  },
+  "aws-stepfunctions.Choice": {
+   "state": "Choice"
+  },
+  "aws-stepfunctions.Succeed": {
+   "state": "Succeed"
+  },
+  "aws-stepfunctions.Fail": {
+   "state": "Fail"
+  },
+  "aws-stepfunctions.Wait": {
+   "state": "Wait"
+  },
+  "aws-stepfunctions.Map": {
+   "state": "Map"
+  },
+  "aws-stepfunctions.DistributedMap": {
+   "state": "Map"
+  },
+  "aws-stepfunctions.Parallel": {
+   "state": "Parallel"
+  },
+  "aws-stepfunctions-tasks.LambdaInvoke": {
+   "state": "Task",
+   "target": [
+    "lambdaFunction"
+   ]
+  },
+  "aws-stepfunctions-tasks.LambdaInvocation": {
+   "state": "Task",
+   "target": [
+    "lambdaFunction"
+   ]
+  },
+  "aws-stepfunctions-tasks.SqsSendMessage": {
+   "state": "Task",
+   "target": [
+    "queue"
+   ],
+   "action": "sqs:SendMessage"
+  },
+  "aws-stepfunctions-tasks.SnsPublish": {
+   "state": "Task",
+   "target": [
+    "topic"
+   ],
+   "action": "sns:Publish"
+  },
+  "aws-stepfunctions-tasks.DynamoGetItem": {
+   "state": "Task",
+   "target": [
+    "table"
+   ],
+   "action": "dynamodb:GetItem"
+  },
+  "aws-stepfunctions-tasks.DynamoPutItem": {
+   "state": "Task",
+   "target": [
+    "table"
+   ],
+   "action": "dynamodb:PutItem"
+  },
+  "aws-stepfunctions-tasks.DynamoUpdateItem": {
+   "state": "Task",
+   "target": [
+    "table"
+   ],
+   "action": "dynamodb:UpdateItem"
+  },
+  "aws-stepfunctions-tasks.DynamoDeleteItem": {
+   "state": "Task",
+   "target": [
+    "table"
+   ],
+   "action": "dynamodb:DeleteItem"
+  },
+  "aws-stepfunctions-tasks.EventBridgePutEvents": {
+   "state": "Task",
+   "target": [
+    "entries.*.eventBus"
+   ],
+   "action": "events:PutEvents"
+  },
+  "aws-stepfunctions-tasks.StepFunctionsStartExecution": {
+   "state": "Task",
+   "target": [
+    "stateMachine"
+   ],
+   "action": "states:StartExecution"
+  },
+  "aws-stepfunctions-tasks.EcsRunTask": {
+   "state": "Task",
+   "target": [
+    "taskDefinition"
+   ]
+  },
+  "aws-stepfunctions-tasks.GlueStartJobRun": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.BatchSubmitJob": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.CodeBuildStartBuild": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.EmrCreateCluster": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.AthenaStartQueryExecution": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.SageMakerCreateTrainingJob": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.HttpInvoke": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.BedrockInvokeModel": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.EvaluateExpression": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.GlueDataBrewStartJobRun": {
+   "state": "Task"
+  },
+  "aws-stepfunctions-tasks.CallAwsService": {
+   "state": "Task",
+   "call": "aws"
+  },
+  "aws-stepfunctions.CustomState": {
+   "state": "Task",
+   "call": "custom"
+  },
+  "aws-stepfunctions.StateMachine": {
+   "kind": "state-machine",
+   "physical": "stateMachineName",
+   "machine": "yes"
+  },
+  "aws-stepfunctions.CfnStateMachine": {
+   "kind": "state-machine",
+   "physical": "stateMachineName",
+   "machine": "yes"
+  },
+  "aws-stepfunctions.Activity": {},
+  "aws-stepfunctions.LogLevel": {},
+  "aws-kinesis.Stream": {
+   "kind": "stream",
+   "physical": "streamName"
+  },
+  "aws-kinesis.CfnStream": {
+   "kind": "stream",
+   "physical": "name"
+  },
+  "aws-kinesisfirehose.DeliveryStream": {
+   "kind": "delivery-stream",
+   "physical": "deliveryStreamName",
+   "links": [
+    {
+     "from": "source",
+     "to": "self",
+     "link": "TRIGGERS"
+    },
+    {
+     "from": "sourceStream",
+     "to": "self",
+     "link": "TRIGGERS"
+    }
+   ]
+  },
+  "aws-kinesisfirehose.CfnDeliveryStream": {
+   "kind": "delivery-stream",
+   "physical": "deliveryStreamName",
+   "links": [
+    {
+     "from": "kinesisStreamSourceConfiguration.kinesisStreamArn",
+     "to": "self",
+     "link": "TRIGGERS"
+    },
+    {
+     "from": "self",
+     "to": "s3DestinationConfiguration.bucketArn",
+     "link": "MAY_WRITE"
+    },
+    {
+     "from": "self",
+     "to": "extendedS3DestinationConfiguration.bucketArn",
+     "link": "MAY_WRITE"
+    },
+    {
+     "from": "self",
+     "to": "extendedS3DestinationConfiguration.processingConfiguration.processors.*.parameters.*.parameterValue",
+     "link": "TRIGGERS"
+    }
+   ]
+  },
+  "aws-pipes.CfnPipe": {
+   "kind": "pipe",
+   "physical": "name",
+   "keep": "sourceParameters.filterCriteria.filters.*.pattern",
+   "links": [
+    {
+     "from": "source",
+     "to": "self",
+     "link": "TRIGGERS"
+    },
+    {
+     "from": "self",
+     "to": "target",
+     "link": "auto"
+    },
+    {
+     "from": "self",
+     "to": "enrichment",
+     "link": "TRIGGERS",
+     "note": "enrichment"
+    }
+   ]
+  },
+  "aws-pipes.Pipe": {
+   "kind": "pipe",
+   "physical": "pipeName",
+   "targets": "target",
+   "keep": "filter",
+   "sources": "source"
+  },
+  "aws-cognito.UserPool": {
+   "kind": "user-pool",
+   "physical": "userPoolName",
+   "links": [
+    {
+     "from": "self",
+     "to": "lambdaTriggers.*",
+     "link": "TRIGGERS"
+    }
+   ]
+  },
+  "aws-cognito.CfnUserPool": {
+   "kind": "user-pool",
+   "physical": "userPoolName",
+   "links": [
+    {
+     "from": "self",
+     "to": "lambdaConfig.*",
+     "link": "TRIGGERS"
+    }
+   ]
+  },
+  "aws-cognito.UserPoolClient": {},
+  "aws-cognito.CfnUserPoolClient": {},
+  "aws-cognito.CfnUserPoolGroup": {},
+  "aws-cognito.CfnIdentityPool": {},
+  "aws-cognito.CfnIdentityPoolRoleAttachment": {},
+  "aws-cognito.UserPoolDomain": {},
+  "aws-cognito.CfnUserPoolUser": {},
+  "aws-cognito.UserPoolResourceServer": {},
+  "aws-cognito.CfnUserPoolUserToGroupAttachment": {},
+  "aws-cognito.UserPoolOperation": {},
+  "aws-cloudfront.Distribution": {},
+  "aws-cloudfront.CloudFrontWebDistribution": {},
+  "aws-cloudfront.OriginAccessIdentity": {},
+  "aws-cloudfront.CachePolicy": {},
+  "aws-cloudfront.OriginRequestPolicy": {},
+  "aws-cloudfront.ResponseHeadersPolicy": {},
+  "aws-cloudfront.Function": {},
+  "aws-cloudfront.CfnDistribution": {},
+  "aws-cloudfront.S3OriginAccessControl": {},
+  "aws-cloudfront.experimental": {},
+  "aws-codedeploy.LambdaDeploymentGroup": {},
+  "aws-codedeploy.LambdaApplication": {},
+  "aws-ecs.Cluster": {},
+  "aws-ecs.FargateService": {},
+  "aws-ecs.Ec2Service": {},
+  "aws-ecs.ContainerDefinition": {},
+  "aws-ecs.AwsLogDriver": {},
+  "aws-ecs.FargateTaskDefinition": {
+   "kind": "task",
+   "physical": "family"
+  },
+  "aws-ecs.Ec2TaskDefinition": {
+   "kind": "task",
+   "physical": "family"
+  },
+  "aws-ecs.TaskDefinition": {
+   "kind": "task",
+   "physical": "family"
+  },
+  "aws-ecs.ExternalTaskDefinition": {
+   "kind": "task",
+   "physical": "family"
+  },
+  "aws-ecs.CfnTaskDefinition": {
+   "kind": "task",
+   "physical": "family",
+   "links": []
+  },
+  "aws-apigateway.Resource": {
+   "rest": "resource"
+  },
+  "aws-apigateway.Method": {
+   "rest": "method"
+  }
+ },
+ "methods": {
+  "any": {
+   "addEventSource": "source"
+  },
+  "table": {
+   "grantReadData": [
+    "MAY_READ"
+   ],
+   "grantWriteData": [
+    "MAY_WRITE"
+   ],
+   "grantReadWriteData": [
+    "MAY_READ",
+    "MAY_WRITE"
+   ],
+   "grantFullAccess": [
+    "MAY_READ",
+    "MAY_WRITE"
+   ],
+   "grantStreamRead": [
+    "MAY_READ"
+   ],
+   "grantTableListStreams": [],
+   "grant": "actions",
+   "grantStream": "actions"
+  },
+  "bucket": {
+   "grantRead": [
+    "MAY_READ"
+   ],
+   "grantWrite": [
+    "MAY_WRITE"
+   ],
+   "grantPut": [
+    "MAY_WRITE"
+   ],
+   "grantPutAcl": [
+    "MAY_WRITE"
+   ],
+   "grantDelete": [
+    "MAY_WRITE"
+   ],
+   "grantReadWrite": [
+    "MAY_READ",
+    "MAY_WRITE"
+   ],
+   "grantPublicAccess": [],
+   "grant": "actions",
+   "addEventNotification": "notify1",
+   "addObjectCreatedNotification": "notify0",
+   "addObjectRemovedNotification": "notify0",
+   "arnForObjects": "arn",
+   "urlForObject": "arn",
+   "virtualHostedUrlForObject": "arn",
+   "s3UrlForObject": "arn"
+  },
+  "queue": {
+   "grantSendMessages": [
+    "SENDS_TO"
+   ],
+   "grantConsumeMessages": [],
+   "grantPurge": [],
+   "grant": "actions"
+  },
+  "topic": {
+   "grantPublish": [
+    "SENDS_TO"
+   ],
+   "grantSubscribe": [],
+   "addSubscription": "subscribe",
+   "grant": "actions"
+  },
+  "event-bus": {
+   "grantPutEventsTo": [
+    "SENDS_TO"
+   ],
+   "grantPutEvents": [
+    "SENDS_TO"
+   ],
+   "grantAllPutEvents": [],
+   "grant": "actions",
+   "archive": "ignore"
+  },
+  "function": {
+   "grantInvoke": [
+    "SENDS_TO"
+   ],
+   "grantInvokeCompositePrincipal": [],
+   "grantInvokeUrl": [],
+   "addEnvironment": "env",
+   "addToRolePolicy": "policy",
+   "addEventSourceMapping": "mapping",
+   "addAlias": "self",
+   "addVersion": "self"
+  },
+  "rule": {
+   "addTarget": "target",
+   "addEventPattern": "ignore"
+  },
+  "schedule": {
+   "addTarget": "target"
+  },
+  "api": {
+   "addRoutes": "routes",
+   "arnForExecuteApi": "arn",
+   "urlForPath": "arn",
+   "addStage": "ignore"
+  },
+  "apiresource": {
+   "addResource": "resource",
+   "addMethod": "method",
+   "addProxy": "proxy",
+   "getResource": "getresource",
+   "resourceForPath": "path"
+  },
+  "aws-iam.Role": {
+   "addToPolicy": "policy",
+   "addToPrincipalPolicy": "policy",
+   "attachInlinePolicy": "attach"
+  },
+  "aws-iam.User": {
+   "addToPolicy": "policy",
+   "addToPrincipalPolicy": "policy",
+   "attachInlinePolicy": "attach"
+  },
+  "aws-iam.Policy": {
+   "addStatements": "statements",
+   "attachToRole": "torole",
+   "attachToUser": "ignore"
+  },
+  "aws-iam.ManagedPolicy": {
+   "addStatements": "statements",
+   "attachToRole": "torole"
+  },
+  "state-machine": {
+   "grantStartExecution": [
+    "SENDS_TO"
+   ],
+   "grantStartSyncExecution": [
+    "SENDS_TO"
+   ],
+   "grantRead": [],
+   "grantTaskResponse": [],
+   "grant": "actions"
+  },
+  "stream": {
+   "grantRead": [
+    "MAY_READ"
+   ],
+   "grantWrite": [
+    "SENDS_TO"
+   ],
+   "grantReadWrite": [
+    "MAY_READ",
+    "SENDS_TO"
+   ],
+   "grant": "actions"
+  },
+  "delivery-stream": {
+   "grantPutRecords": [
+    "SENDS_TO"
+   ],
+   "grant": "actions"
+  },
+  "user-pool": {
+   "addTrigger": "trigger",
+   "addClient": "ignore",
+   "addDomain": "ignore",
+   "addResourceServer": "ignore",
+   "grant": "actions",
+   "registerIdentityProvider": "ignore"
+  },
+  "task": {
+   "addContainer": "container",
+   "addToTaskRolePolicy": "policy",
+   "addToExecutionRolePolicy": "ignore",
+   "addVolume": "ignore",
+   "addFirelensLogRouter": "ignore"
+  },
+  "pipe": {}
+ },
+ "values": {
+  "aws-lambda-event-sources.SqsEventSource": {
+   "role": "source",
+   "arg": "0"
+  },
+  "aws-lambda-event-sources.SnsEventSource": {
+   "role": "source",
+   "arg": "0"
+  },
+  "aws-lambda-event-sources.DynamoEventSource": {
+   "role": "source",
+   "arg": "0"
+  },
+  "aws-lambda-event-sources.S3EventSource": {
+   "role": "source",
+   "arg": "0"
+  },
+  "aws-lambda-event-sources.S3EventSourceV2": {
+   "role": "source",
+   "arg": "0"
+  },
+  "aws-lambda-event-sources.KinesisEventSource": {
+   "role": "source",
+   "arg": "0"
+  },
+  "aws-events-targets.LambdaFunction": {
+   "role": "target",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-events-targets.SqsQueue": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-events-targets.SnsTopic": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-events-targets.EventBus": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-scheduler-targets.LambdaInvoke": {
+   "role": "target",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-scheduler-targets-alpha.LambdaInvoke": {
+   "role": "target",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-scheduler-targets.SqsSendMessage": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-scheduler-targets.SnsPublish": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-scheduler-targets.EventBridgePutEvents": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-scheduler-targets-alpha.SqsSendMessage": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-scheduler-targets-alpha.SnsPublish": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-sns-subscriptions.SqsSubscription": {
+   "role": "subscription",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-sns-subscriptions.LambdaSubscription": {
+   "role": "subscription",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-sns-subscriptions.EmailSubscription": {
+   "role": "subscription",
+   "arg": "0",
+   "link": "none"
+  },
+  "aws-sns-subscriptions.UrlSubscription": {
+   "role": "subscription",
+   "arg": "0",
+   "link": "none"
+  },
+  "aws-sns-subscriptions.SmsSubscription": {
+   "role": "subscription",
+   "arg": "0",
+   "link": "none"
+  },
+  "aws-s3-notifications.LambdaDestination": {
+   "role": "notification",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-s3-notifications.SqsDestination": {
+   "role": "notification",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-s3-notifications.SnsDestination": {
+   "role": "notification",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-apigateway.LambdaIntegration": {
+   "role": "integration",
+   "arg": "0"
+  },
+  "aws-apigatewayv2-integrations.HttpLambdaIntegration": {
+   "role": "integration",
+   "arg": "1"
+  },
+  "aws-apigatewayv2-integrations.WebSocketLambdaIntegration": {
+   "role": "integration",
+   "arg": "1"
+  },
+  "aws-apigatewayv2-integrations.LambdaProxyIntegration": {
+   "role": "integration",
+   "arg": "0",
+   "prop": "handler"
+  },
+  "aws-apigatewayv2-integrations.LambdaWebSocketIntegration": {
+   "role": "integration",
+   "arg": "0",
+   "prop": "handler"
+  },
+  "aws-lambda-destinations.SqsDestination": {
+   "role": "destination",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-lambda-destinations.SnsDestination": {
+   "role": "destination",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-lambda-destinations.EventBridgeDestination": {
+   "role": "destination",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-lambda-destinations.LambdaDestination": {
+   "role": "destination",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-iam.PolicyStatement": {
+   "role": "statement"
+  },
+  "aws-iam.PolicyDocument": {
+   "role": "document"
+  },
+  "aws-events-targets.SfnStateMachine": {
+   "role": "target",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-events-targets.EcsTask": {
+   "role": "target",
+   "arg": "0",
+   "prop": "taskDefinition",
+   "link": "TRIGGERS"
+  },
+  "aws-scheduler-targets.StepFunctionsStartExecution": {
+   "role": "target",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-apigateway.StepFunctionsIntegration.startExecution": {
+   "role": "integration",
+   "arg": "0"
+  },
+  "aws-pipes-sources.SqsSource": {
+   "role": "source",
+   "arg": "0"
+  },
+  "aws-pipes-sources.DynamoDBSource": {
+   "role": "source",
+   "arg": "0"
+  },
+  "aws-pipes-sources.KinesisSource": {
+   "role": "source",
+   "arg": "0"
+  },
+  "aws-pipes-targets.SfnStateMachine": {
+   "role": "target",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-pipes-targets.LambdaFunction": {
+   "role": "target",
+   "arg": "0",
+   "link": "TRIGGERS"
+  },
+  "aws-pipes-targets.SqsTarget": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-pipes-targets.SnsTarget": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-pipes-targets.EventBridgeTarget": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  },
+  "aws-pipes-targets.KinesisTarget": {
+   "role": "target",
+   "arg": "0",
+   "link": "SENDS_TO"
+  }
+ },
+ "names": [
+  "tableName",
+  "tableArn",
+  "tableStreamArn",
+  "queueName",
+  "queueUrl",
+  "queueArn",
+  "topicName",
+  "topicArn",
+  "bucketName",
+  "bucketArn",
+  "bucketDomainName",
+  "bucketRegionalDomainName",
+  "bucketWebsiteUrl",
+  "eventBusName",
+  "eventBusArn",
+  "functionName",
+  "functionArn",
+  "url",
+  "apiEndpoint",
+  "ref",
+  "attrArn",
+  "attrQueueUrl",
+  "attrQueueName",
+  "attrName",
+  "attrTopicArn",
+  "attrTopicName",
+  "attrStreamArn",
+  "attrDomainName",
+  "attrFunctionUrl",
+  "arn",
+  "stateMachineArn",
+  "stateMachineName",
+  "streamArn",
+  "streamName",
+  "deliveryStreamArn",
+  "deliveryStreamName",
+  "taskDefinitionArn",
+  "userPoolId",
+  "userPoolArn",
+  "attrUserPoolId",
+  "import"
+ ],
+ "ignore": [
+  "applyRemovalPolicy",
+  "addGlobalSecondaryIndex",
+  "addLocalSecondaryIndex",
+  "addLifecycleRule",
+  "addCorsRule",
+  "addToResourcePolicy",
+  "addPermission",
+  "addFunctionUrl",
+  "addDependency",
+  "addDependsOn",
+  "addOverride",
+  "addPropertyOverride",
+  "addPropertyDeletionOverride",
+  "overrideLogicalId",
+  "configureAsyncInvoke",
+  "autoScaleReadCapacity",
+  "autoScaleWriteCapacity",
+  "addMetadata",
+  "addUsagePlan",
+  "addApiKey",
+  "addGatewayResponse",
+  "addModel",
+  "addRequestValidator",
+  "addDomainName",
+  "addBasePathMapping",
+  "addAuthorizer",
+  "addLayers",
+  "addInventory",
+  "addReplica",
+  "addContributorInsights",
+  "addSecurityGroup",
+  "addIngressRule",
+  "addEgressRule",
+  "addManagedPolicy",
+  "addVariable",
+  "exportValue",
+  "exportStringListValue",
+  "addTransform",
+  "toString",
+  "validate",
+  "addWarning",
+  "enableCrossZone",
+  "addCorsPreflight",
+  "addStage",
+  "addWave",
+  "buildPipeline",
+  "synth",
+  "addDependency",
+  "setContext",
+  "grantPrincipal",
+  "configureCognito",
+  "addAlarm"
+ ],
+ "limits": {
+  "steps": 2000000,
+  "megabytes": 100
+ },
+ "handler_variables": [
+  "DD_LAMBDA_HANDLER",
+  "NEW_RELIC_LAMBDA_HANDLER",
+  "LUMIGO_ORIGINAL_HANDLER"
+ ]
+}

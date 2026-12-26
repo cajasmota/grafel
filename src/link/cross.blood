@@ -1,0 +1,252 @@
+/// What CDK said and what the calls found, as cross/lean.facts: nodes of other parts are named by part and number.
+/// The same records as bench/go-tuned/lean_cross.go.
+namespace grafel.lean
+
+/// A node: the part it is in (0: this one) and its number there.
+@derive(Copy)
+priv struct Ref { part: u8, local: u32 }
+
+priv struct Cross {
+    f: Facts
+    folders: Map<str, u32>
+    /// The node of each old identity.
+    at: Map<(u64, u64), Ref>
+    /// The paths of the parts in a run, to count what is left out.
+    missing: Map<str, u64>
+}
+
+priv fn key_of(id: [u8]) -> (u64, u64) { (id_key(id[0..8]), id_key(id[8..16])) }
+
+priv fn put_ref(mut c: Cross, r: Ref) {
+    if r.local == NONE_NODE {
+        c.f.buf.push_byte(0)
+        c.f.buf.push_byte(0)
+    } else {
+        c.f.buf.push_byte(r.part)
+        grafel.wire.put_uvarint(mut c.f.buf, r.local.to_u64() + 1)
+    }
+}
+
+priv fn cross_node(mut c: Cross, kind: u8, form: u8, owner: u32, file: u32, name: u32, extra: u32, line: u32, length: u32) -> u32 {
+    c.f.buf.push_byte('N')
+    c.f.buf.push_byte(kind)
+    c.f.buf.push_byte(form)
+    put_ref(mut c, Ref { part: 0, local: owner })
+    put_ref(mut c, Ref { part: 0, local: file })
+    grafel.wire.put_uvarint(mut c.f.buf, name.to_u64())
+    grafel.wire.put_uvarint(mut c.f.buf, if extra == NONE_NODE { 0 } else { extra.to_u64() + 1 })
+    grafel.wire.put_uvarint(mut c.f.buf, line.to_u64())
+    grafel.wire.put_uvarint(mut c.f.buf, length.to_u64())
+    let n = c.f.nodes
+    c.f.nodes += 1
+    n
+}
+
+/// The node of a path, with the folders above it, written the first time it is asked for.
+priv fn cross_file(mut c: Cross, path: str, form: u8) -> u32 {
+    let owner: u32 = 0
+    let from: u64 = 0
+    for i in 0..path.len() + 1 {
+        if i < path.len() && path.byte(i) != '/' { continue }
+        let last = i == path.len()
+        let key: str = if last { "$path\n" } else { path[0..i].clone() }
+        let n = match c.folders.get_cloned(key) {
+            .Some(n) => n,
+            .None => {
+                let name = Facts.str(mut c.f, path[from..i])
+                let n = if last {
+                    let empty = Facts.str(mut c.f, "")
+                    cross_node(mut c, 2, form, owner, NONE_NODE, name, empty, 0, 0)
+                } else {
+                    cross_node(mut c, 1, 0, owner, NONE_NODE, name, NONE_NODE, 0, 0)
+                }
+                c.folders.insert(move key, n)
+                n
+            }
+        }
+        owner = n
+        from = i + 1
+    }
+    owner
+}
+
+/// The kind and form of a resource by its sort.
+priv fn sort_of(sub: str) -> (u8, u8) fails { grafel.emit.BadEmit } {
+    match sub {
+        "queue" => (8, 16), "topic" => (8, 17), "stream" => (8, 18), "event-bus" => (8, 19), "delivery-stream" => (8, 20),
+        "table" => (9, 24), "bucket" => (9, 25), "function" => (10, 32), "task" => (10, 33), "state-machine" => (11, 40),
+        "rule" => (12, 48), "schedule" => (12, 49), "pipe" => (12, 50), "api" => (13, 56), "user-pool" => (13, 57),
+        "route" => (7, 0),
+        other => fail grafel.emit.BadEmit { why: "a resource of a sort the lean form does not list: $other" },
+    }
+}
+
+/// Whether a property has a place of its own in the lean form.
+priv fn placed(b: [u8]) -> bool {
+    let k = std.text.from_utf8_slice(b) ?? ""
+    k == "rule" || k == "bound" || k == "line" || k == "type"
+}
+
+priv fn span_text(b: [u8], s: grafel.wire.Span) -> str {
+    try { std.text.from_utf8_slice(b[s.from..s.to])? } catch {
+        std.Malformed { .. } => {
+            let o = std.bytes.Bytes.new()
+            o.push_bytes(b[s.from..s.to])
+            o.into_str_lossy()
+        }
+    }
+}
+
+/// A node of CDK or of the calls, once per identity of the old form.
+priv fn resource(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let k = rec + 4
+    let f: Vec<grafel.wire.Span> = []
+    for _ in 0..8 { f.push(grafel.wire.get_str(b, mut k)?) }
+    let line = grafel.wire.get_uvarint(b, mut k)?.to_u32()
+    let end = grafel.wire.get_uvarint(b, mut k)?.to_u32()
+    let hb = std.bytes.Bytes.new()
+    for i in 0..4 { grafel.key.push_part(mut hb, b[f[i].from..f[i].to]) }
+    let id = grafel.key.h128_of(hb.view_of())
+    let key = key_of(id)
+    if c.at.contains(key) { return }
+    let (kind, form) = sort_of(span_text(b, f[4]))?
+    let file = span_text(b, f[2])
+    let fnode: u32 = NONE_NODE
+    if file != "" {
+        let language = span_text(b, f[6])
+        let lang = lang_form(language)
+        if lang == 0 { fail grafel.emit.BadEmit { why: "a file in a language the lean form does not list: $language" } }
+        fnode = cross_file(mut c, file, lang)
+    }
+    let name = Facts.raw(mut c.f, b[f[1].from..f[1].to])
+    let length = if end == 0 { 0 } else { end - line + 1 }
+    let n = cross_node(mut c, kind, form, fnode, fnode, name, NONE_NODE, line, length)
+    c.at.insert(key, Ref { part: 0, local: n })
+    let props = grafel.wire.get_uvarint(b, mut k)?
+    for _ in 0..props {
+        let pk = grafel.wire.get_str(b, mut k)?
+        let pv = grafel.wire.get_str(b, mut k)?
+        if !placed(b[pk.from..pk.to]) { Facts.fact(mut c.f, 0, b[pk.from..pk.to], b[pv.from..pv.to]) }
+    }
+    if f[3].to > f[3].from { Facts.fact(mut c.f, 0, b"qname", b[f[3].from..f[3].to]) }
+}
+
+/// Writes one link of CDK's file or of the calls, when both ends are known.
+priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let r = rec + 4
+    let k = r + 32
+    let kind = grafel.wire.get_str(b, mut k)?
+    let text = grafel.wire.get_str(b, mut k)?
+    let from = c.at.get_cloned(key_of(b[r..r + 16]))
+    let to: Option<Ref> = if text.to > text.from { .Some(Ref { part: 0, local: 0 }) } else { c.at.get_cloned(key_of(b[r + 16..r + 32])) }
+    let word = span_text(b, kind)
+    if from is .None || to is .None {
+        if !c.missing.modify(word, { v => v += 1 }) { c.missing.insert(word, 1) }
+        return
+    }
+    let .Some(a) = from else { return }
+    let .Some(z) = to else { return }
+    let number = link_kind_number(b[kind.from..kind.to])
+    if number == 0 { fail grafel.emit.BadEmit { why: "a link kind the lean form has no number for: $word" } }
+    let line: u32 = 0
+    let bound: u8 = 0
+    let props = grafel.wire.get_uvarint(b, mut k)?
+    let start = k
+    for _ in 0..props {
+        let pk = grafel.wire.get_str(b, mut k)?
+        let pv = grafel.wire.get_str(b, mut k)?
+        let key = span_text(b, pk)
+        if key == "line" {
+            for i in pv.from..pv.to { line = line * 10 + (b[i] - '0').to_u32() }
+        } else if key == "bound" {
+            let v = span_text(b, pv)
+            bound = if v == "cdk" { 14 } else if v == "sdk" { 15 } else { fail grafel.emit.BadEmit { why: "a link of CDK's file bound $v" } }
+        }
+    }
+    if bound == 0 { fail grafel.emit.BadEmit { why: "a link of CDK's file without a bound" } }
+    let part = z.part
+    let target: u64 = z.local.to_u64() * 2
+    let tpart = part
+    if text.to > text.from {
+        tpart = 0
+        target = Facts.raw(mut c.f, b[text.from..text.to]).to_u64() * 2 + 1
+    }
+    c.f.buf.push_byte('L')
+    c.f.buf.push_byte(a.part)
+    grafel.wire.put_uvarint(mut c.f.buf, a.local.to_u64())
+    c.f.buf.push_byte(number)
+    c.f.buf.push_byte(bound)
+    c.f.buf.push_byte(tpart)
+    grafel.wire.put_uvarint(mut c.f.buf, target)
+    grafel.wire.put_uvarint(mut c.f.buf, line.to_u64())
+    k = start
+    for _ in 0..props {
+        let pk = grafel.wire.get_str(b, mut k)?
+        let pv = grafel.wire.get_str(b, mut k)?
+        if !placed(b[pk.from..pk.to]) { Facts.fact(mut c.f, 1, b[pk.from..pk.to], b[pv.from..pv.to]) }
+    }
+}
+
+/// Writes `dir/cross/lean.facts` from the old-form records of CDK and of the calls. The parts `dir/<lang>/lean.facts`
+/// of `langs` are read only when a link names code. Returns what to tell the user.
+pub fn write_cross(dir: str, langs: [str], ents: [u8], links: [u8]) -> Vec<str>
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let c = Cross { f: facts_new(), folders: [], at: [], missing: [] }
+    let empty = Facts.str(mut c.f, "")
+    let _ = cross_node(mut c, 0, 0, NONE_NODE, NONE_NODE, empty, NONE_NODE, 0, 0)
+    let at: u64 = 0
+    while at < ents.len() {
+        let end = frame_end(ents, at)?
+        resource(mut c, ents[0..end], at)?
+        at = end
+    }
+    // CDK's links name both ends by identity. Those that are not CDK's are looked for among the parts' nodes.
+    let need: Map<(u64, u64), bool> = []
+    at = 0
+    while at < links.len() {
+        let end = frame_end(links, at)?
+        let r = at + 4
+        let k = r + 32
+        let _ = grafel.wire.get_str(links[0..end], mut k)?
+        let text = grafel.wire.get_str(links[0..end], mut k)?
+        let from = key_of(links[r..r + 16])
+        if !c.at.contains(from) { need.insert(from, true) }
+        let to = key_of(links[r + 16..r + 32])
+        if text.to == text.from && !c.at.contains(to) { need.insert(to, true) }
+        at = end
+    }
+    if need.len() > 0 {
+        let hb = std.bytes.Bytes.new()
+        for lang in langs {
+            let p = part_load("$dir/$lang", lang)?
+            for v in 0..p.nodes.len() {
+                if !Part.identity(p, v.to_u32(), mut hb) { continue }
+                let id = grafel.key.h128_of(hb.view_of())
+                let key = key_of(id)
+                if need.contains(key) && !c.at.contains(key) { c.at.insert(key, Ref { part: p.place, local: v.to_u32() }) }
+            }
+        }
+    }
+    at = 0
+    while at < links.len() {
+        let end = frame_end(links, at)?
+        put_link(mut c, links[0..end], at)?
+        at = end
+    }
+    let out = std.path.join(dir, "cross")
+    std.sys.Fs.make_dir_all(out)?
+    grafel.facts.write_publish("$out/lean.facts", c.f.buf.view_of())?
+    let kinds: Vec<str> = []
+    for k in c.missing.keys_view() { kinds.push("$k") }
+    if kinds.len() == 0 { return [] }
+    kinds.sort_by { a, b => a.cmp(b) }
+    let said: Vec<str> = []
+    for k in kinds {
+        let n = c.missing.get_cloned(k) ?? 0
+        said.push("$k $n")
+    }
+    let all = std.text.join(said, ", ")
+    ["cross: links to code of a language that is not in this run, left out: $all"]
+}

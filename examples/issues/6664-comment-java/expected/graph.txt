@@ -1,0 +1,16 @@
+/real -ROUTES_TO-> A.m  :8
+A.java -IMPORTS-> outside -1  :1
+A.m -IMPLEMENTS-> http:GET:/real  :8
+A.on -SUBSCRIBES_TO-> real-topic  :10
+endpoint http:GET:/real  6664b-comment-control/A.java:8  [spring-mvc-endpoint]
+file A.java  -:0
+file A.java  -:0
+file b.ts  -:0
+function A.m  6664b-comment-control/A.java:8
+function A.m  A.java:7
+function A.on  6664b-comment-control/A.java:10  [String]
+function doIt  b.ts:3
+route /real  6664b-comment-control/A.java:8  [spring-mvc-endpoint]
+topic real-topic  -:10  [spring-kafka-listener]
+type A  6664b-comment-control/A.java:4
+type A  A.java:3

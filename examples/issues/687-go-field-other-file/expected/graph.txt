@@ -1,0 +1,9 @@
+Server.Handle -CALLS-> Store.Save  :4
+field Server.db: *store.Store  :6
+file handle.go  -:0  [example.com/app/server]
+file server.go  -:0  [example.com/app/server]
+file store.go  -:0  [example.com/app/store]
+function Server.Handle  server/handle.go:3
+function Store.Save  store/store.go:5
+type Server  server/server.go:5
+type Store  store/store.go:3

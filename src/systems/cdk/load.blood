@@ -1,0 +1,481 @@
+/// CDK reader, part 6: which files make up the apps of a repository. Nothing is read unless the TypeScript facts
+/// name a CDK package.
+namespace grafel.cdk
+
+/// A CDK app: its entry file and the folder that relative paths start from.
+struct App { entry: str, dir: str }
+
+/// Where the saved tree of a file is: in syntax.facts or in syntax.extra, the two parts of its `Z` row.
+@derive(Copy)
+struct Saved { extra: bool, names: u64, names_len: u64, at: u64, len: u64 }
+
+/// What the loading needs besides the program: the sources tracked, the saved trees, packages and aliases.
+struct Load {
+    root: str
+    files: Map<str, u32>
+    paths: Vec<str>
+    /// Folder of a package by its name, filled when the first bare import asks.
+    packages: Map<str, str>
+    scanned: bool
+    /// tsconfig aliases by folder: (pattern, target) pairs, targets from the root.
+    aliases: Map<str, Vec<(str, str)>>
+    /// Every other file that was asked for, with the hash of what was there (`-` when nothing was, `+` when only
+    /// that it was there was asked).
+    inputs: Map<str, str>
+    /// The saved tree of each file that has one.
+    trees: Map<str, Saved>
+    /// The first pass: files git does not list are looked for on disk. Else only those it left a tree of.
+    disk: bool
+    /// What was asked since the current app began, as lines of cross/inputs.
+    log: Vec<str>
+    /// The lines behind `packages`, and behind each folder's `aliases`: an app that uses them used those files.
+    package_log: Vec<str>
+    /// Whether `log` has the lines of `package_log` already: they are the same for every import of an app.
+    packages_told: bool
+    alias_log: Map<str, Vec<str>>
+    /// What was asked about the functions of the other languages since the current app began.
+    asked: Vec<Query>
+    /// The start files git does not list, to be asked about all at once.
+    unlisted: Vec<str>
+}
+
+fn new_load(root: str, move paths: Vec<str>, disk: bool) -> Load {
+    let l = Load {
+        root: root.clone(), files: [], paths, packages: [], scanned: false, aliases: [], inputs: [], trees: [], disk, log: [],
+        package_log: [], packages_told: false, alias_log: [], asked: [], unlisted: [],
+    }
+    for i in 0..l.paths.len() {
+        let p = l.paths[i].clone()
+        l.files.insert(p, i.to_u32())
+    }
+    l
+}
+
+/// Remembers one thing asked of the file system.
+fn noted(mut l: Load, full: str, h: str) {
+    if !l.inputs.contains(full) { l.inputs.insert(full.clone(), h.clone()) }
+    l.log.push("$h\t$full\n")
+}
+
+/// Whether a file is there, and remembered as an input: nothing is read of it.
+fn probe(mut l: Load, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let full = std.path.join(l.root, path)
+    let there = std.sys.Fs.exists(full)?
+    noted(mut l, full, if there { "+" } else { "-" })
+    there
+}
+
+fn hex(b: [u8]) -> str {
+    let o = std.bytes.Bytes.new()
+    for x in b { o.push_hex(x.to_u64(), 2, .Lower) }
+    o.into_str_lossy()
+}
+
+/// A file of the repository that is no tracked source, read and remembered as an input.
+fn input(mut l: Load, path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let full = std.path.join(l.root, path)
+    if !std.sys.Fs.exists(full)? {
+        noted(mut l, full, "-")
+        return .None
+    }
+    let data = std.sys.Fs.read(full)?
+    let h = hex(std.crypto.sha256(data.view_of()))
+    noted(mut l, full, h)
+    .Some(data)
+}
+
+fn join_rel(dir: str, rest: str) -> str {
+    let p = if dir == "" { rest.clone() } else { "$dir/$rest" }
+    path_norm(p)
+}
+
+/// JSON with the comments and trailing commas that tsconfig files have, made strict.
+fn strip_json(b: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    let n = b.len()
+    let in_str = false
+    while i < n {
+        let c = b[i]
+        if in_str {
+            out.push(c)
+            if c == '\\' && i + 1 < n { out.push(b[i + 1]); i += 2; continue }
+            if c == '"' { in_str = false }
+            i += 1
+            continue
+        }
+        if c == '"' { in_str = true; out.push(c); i += 1; continue }
+        if c == '/' && i + 1 < n && b[i + 1] == '/' {
+            while i < n && b[i] != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < n && b[i + 1] == '*' {
+            i += 2
+            while i + 1 < n && !(b[i] == '*' && b[i + 1] == '/') { i += 1 }
+            i += 2
+            continue
+        }
+        if c == '}' || c == ']' {
+            let j = out.len()
+            while j > 0 && (out[j - 1] == ' ' || out[j - 1] == '\n' || out[j - 1] == '\t' || out[j - 1] == '\r') { j -= 1 }
+            if j > 0 && out[j - 1] == ',' { out[j - 1] = ' ' }
+        }
+        out.push(c)
+        i += 1
+    }
+    out
+}
+
+/// A JSON file as a value, or .None when it is not there or not JSON (which is reported).
+fn read_json(mut it: It, mut l: Load, path: str) -> Option<u32> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(data) = input(mut l, path)? else { return .None }
+    let clean = strip_json(data.view_of())
+    let top = std.json.Cursor.new(clean.view_of())
+    try {
+        match top.next_doc()? {
+            .Some(d) => .Some(json_value(mut it, d)?),
+            .None => .None,
+        }
+    } catch {
+        std.json.Bad { .. } => { report(mut it, "not readable as JSON: $path"); .None }
+        std.Malformed { .. } => { report(mut it, "not UTF-8: $path"); .None }
+    }
+}
+
+/// The source a specifier without extension means, among the tracked files.
+fn source_at(l: Load, p: str) -> Option<str> {
+    if p.ends_with(".ts") && l.files.contains(p) { return .Some(p.clone()) }
+    let base = if p.ends_with(".js") { p[0..p.len() - 3].clone() } else { p.clone() }
+    for c in ["$base.ts", "$base/index.ts", "$base.tsx", "$base/index.tsx"] {
+        if l.files.contains(c) { return .Some(c.clone()) }
+    }
+    if base == "" && l.files.contains("index.ts") { return .Some("index.ts") }
+    .None
+}
+
+/// Whether an untracked file may be read: inside the repository, and no installed or generated code.
+fn readable_path(p: str) -> bool {
+    if p.starts_with("/") || p == ".." || p.starts_with("../") { return false }
+    for part in p.split("/") {
+        if part == "node_modules" || part == "cdk.out" || part == ".git" { return false }
+    }
+    true
+}
+
+/// Whether the path below the root is a plain file reached without any symbolic link, which could lead outside.
+fn plain_file(l: Load, p: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = l.root.clone()
+    let parts = p.split("/")
+    for i in 0..parts.len() {
+        at = std.path.join(at, parts[i])
+        if !std.sys.Fs.exists(at)? { return false }
+        let kind = std.sys.Fs.stat(at)?.kind
+        if kind is .Symlink { return false }
+        if i + 1 == parts.len() && !(kind is .File) { return false }
+    }
+    true
+}
+
+/// The source a specifier means among the files on disk that git does not list, such as a start file under an
+/// ignored `bin/`.
+fn on_disk(l: Load, p: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !readable_path(p) { return .None }
+    let base = if p.ends_with(".js") { p[0..p.len() - 3].clone() } else { p.clone() }
+    let tries: Vec<str> = if p.ends_with(".ts") { [p.clone()] } else { ["$base.ts", "$base/index.ts", "$base.tsx", "$base/index.tsx"] }
+    for c in tries {
+        if !l.disk {
+            if l.trees.get_view(c) is .Some(t) && t.extra { return .Some(c.clone()) }
+        } else if plain_file(l, c)? { return .Some(c.clone()) }
+    }
+    .None
+}
+
+/// The tracked source a path means, else the one on disk. One that is nowhere is remembered as an input.
+fn find_source(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if source_at(l, p) is .Some(f) { return .Some(f) }
+    if on_disk(l, p)? is .Some(f) { return .Some(f) }
+    if readable_path(p) && p != "" {
+        let base = if p.ends_with(".js") || p.ends_with(".ts") { p[0..p.len() - 3].clone() } else { p.clone() }
+        let _ = probe(mut l, "$base.ts")?
+    }
+    .None
+}
+
+/// The folders from a file up to the root, the nearest first; "" is the root.
+fn folders(path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let d = dir_of(path)
+    loop {
+        out.push(d.clone())
+        if d == "" { break }
+        d = dir_of(d)
+    }
+    out
+}
+
+fn scan_packages(mut it: It, mut l: Load) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if l.scanned {
+        if l.packages_told { return }
+        l.packages_told = true
+        for x in l.package_log { l.log.push(x.clone()) }
+        return
+    }
+    l.scanned = true
+    l.packages_told = true
+    let from = l.log.len()
+    let seen: Map<str, bool> = []
+    let dirs: Vec<str> = []
+    for p in l.paths {
+        for d in folders(p) {
+            if seen.contains(d) { break }
+            seen.insert(d.clone(), true)
+            dirs.push(d.clone())
+        }
+    }
+    for d in dirs {
+        let file = join_rel(d, "package.json")
+        if read_json(mut it, mut l, file)? is .Some(j) {
+            let name = tstr(it, j, "name")
+            if name != "" && !l.packages.contains(name) { l.packages.insert(name, d.clone()) }
+        }
+    }
+    for i in from..l.log.len() {
+        let x = l.log[i].clone()
+        l.package_log.push(x)
+    }
+}
+
+fn read_aliases(mut it: It, mut l: Load, file: str, depth: u32, mut out: Vec<(str, str)>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if depth > 4 { return }
+    let .Some(j) = read_json(mut it, mut l, file)? else { return }
+    let dir = dir_of(file)
+    let co = field_of_val(it, j, "compilerOptions")
+    let base = tstr(it, co, "baseUrl")
+    let from = join_rel(dir, if base == "" { "." } else { base })
+    let paths = field_of_val(it, co, "paths")
+    if get(it, paths) is .Obj(o) {
+        let keys: Vec<str> = []
+        for e in it.objs[o.to_u64()].entries { keys.push(e.key.clone()) }
+        for k in keys {
+            let v = obj_get(it, o, k)
+            if items_of(it, v) is .Some(ts) {
+                for t in ts {
+                    if known_str(it, t) is .Some(s) { out.push((k.clone(), join_rel(from, s))) }
+                }
+            }
+        }
+    }
+    let ext = tstr(it, j, "extends")
+    if out.len() == 0 && ext.starts_with(".") {
+        let next = join_rel(dir, if ext.ends_with(".json") { ext } else { "$ext.json" })
+        read_aliases(mut it, mut l, next, depth + 1, mut out)?
+    }
+}
+
+/// The aliases of the nearest tsconfig.json above a file.
+fn aliases_for(mut it: It, mut l: Load, path: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = dir_of(path)
+    if l.aliases.get_cloned(dir) is .Some(a) {
+        for x in l.alias_log.get_cloned(dir) ?? [] { l.log.push(x.clone()) }
+        return a
+    }
+    let out: Vec<(str, str)> = []
+    let from = l.log.len()
+    for d in folders(path) {
+        let file = join_rel(d, "tsconfig.json")
+        if input(mut l, file)? is .Some(_) {
+            read_aliases(mut it, mut l, file, 0, mut out)?
+            break
+        }
+    }
+    l.aliases.insert(dir.clone(), out.clone())
+    let asked: Vec<str> = []
+    for i in from..l.log.len() { asked.push(l.log[i].clone()) }
+    l.alias_log.insert(dir.clone(), asked)
+    out
+}
+
+/// The tracked source an import means, or .None for a library.
+fn resolve_spec(mut it: It, mut l: Load, from: str, spec: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if spec.starts_with(".") {
+        let p = join_rel(dir_of(from), spec)
+        if p.ends_with(".json") {
+            return if input(mut l, p)? is .Some(_) { .Some(p) } else { .None }
+        }
+        return find_source(mut l, p)?
+    }
+    if spec == "constructs" || spec == "path" || spec.starts_with("node:") || spec.starts_with("aws-cdk-lib") || spec.starts_with("@aws-cdk/") || spec.starts_with("@aws-sdk/") { return .None }
+    for a in aliases_for(mut it, mut l, from)? {
+        let (pat, target) = a
+        if pat.ends_with("*") {
+            let head = pat[0..pat.len() - 1].clone()
+            if spec.starts_with(head) {
+                let rest = spec[head.len()..spec.len()].clone()
+                if find_source(mut l, path_norm(target.replace("*", rest)))? is .Some(f) { return .Some(f) }
+            }
+        } else if pat == spec {
+            if find_source(mut l, target)? is .Some(f) { return .Some(f) }
+        }
+    }
+    scan_packages(mut it, mut l)?
+    let parts = spec.split("/")
+    let take: u64 = if spec.starts_with("@") { 2 } else { 1 }
+    if parts.len() < take { return .None }
+    let name = if take == 2 { "${parts[0]}/${parts[1]}" } else { parts[0].clone() }
+    let .Some(dir) = l.packages.get_cloned(name) else { return .None }
+    let rest = ""
+    for i in take..parts.len() {
+        if rest != "" { rest.push("/") }
+        rest.push(parts[i])
+    }
+    let tries: Vec<str> = []
+    if rest != "" {
+        tries.push(join_rel(dir, rest))
+        tries.push(join_rel(dir, "src/$rest"))
+        tries.push(join_rel(dir, rest.replace("dist/", "src/")))
+    } else {
+        let pj = join_rel(dir, "package.json")
+        if read_json(mut it, mut l, pj)? is .Some(j) {
+            for key in ["types", "main"] {
+                let m = tstr(it, j, key)
+                if m == "" { continue }
+                let m2 = if m.ends_with(".d.ts") { m[0..m.len() - 5].clone() } else { m }
+                tries.push(join_rel(dir, m2.replace("dist/", "src/")))
+                tries.push(join_rel(dir, m2.replace("dist/", "")))
+            }
+        }
+        for c in ["index", "src/index", "lib/index"] { tries.push(join_rel(dir, c)) }
+    }
+    for t in tries {
+        if source_at(l, t) is .Some(f) { return .Some(f) }
+    }
+    .None
+}
+
+/// Adds the file at `path` to the program as a module, from its saved tree in `b`; returns its number.
+fn add_module(mut it: It, path: str, b: [u8], at: Saved) -> u32 fails { grafel.wire.Corrupt } {
+    let m = it.mods.len().to_u32()
+    let imports: Vec<Imp> = []
+    let exports: Vec<Exp> = []
+    let root = from_tree(mut it.a, m, b[at.names..at.names + at.names_len], b[at.at..at.at + at.len], mut imports, mut exports)?
+    it.files.push(path.clone())
+    it.mods.push(Module { path: path.clone(), root, scope: NONE, state: 0, imports, exports })
+    it.mod_of_path.insert(path.clone(), m)
+    m
+}
+
+/// The module specifiers a module names: imports, re-exports and `require`.
+fn specs_of(it: It, m: u32, first_node: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let i = m.to_u64()
+    for x in 0..it.mods[i].imports.len() { out.push(it.mods[i].imports[x].spec.clone()) }
+    for x in 0..it.mods[i].exports.len() {
+        if it.mods[i].exports[x].from != "" { out.push(it.mods[i].exports[x].from.clone()) }
+    }
+    for n in first_node..it.a.nodes.len() {
+        let id = n.to_u32()
+        if kd(it, id) == CALL && count_of(it, id) == 2 {
+            let c = kid_of(it, id, 0)
+            let a = kid_of(it, id, 1)
+            if kd(it, c) == ID && it.a.nodes[c.to_u64()].text == "require" && kd(it, a) == STR { out.push(txt_of(it, a)) }
+        }
+    }
+    out
+}
+
+/// Loads a file and everything of the repository it reaches. `wanted` collects what each module names.
+fn load(mut it: It, mut l: Load, facts: [u8], extra: [u8], entry: str, mut wanted: Vec<(u32, str)>)
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let queue: Vec<str> = [entry.clone()]
+    let at: u64 = 0
+    while at < queue.len() {
+        let path = queue[at].clone()
+        at += 1
+        if it.mod_of_path.contains(path) { continue }
+        let .Some(t) = l.trees.get_cloned(path) else {
+            // A JSON file that is missing has no tree; it was asked about when the import was resolved.
+            if !path.ends_with(".json") { report(mut it, "a file without a saved tree: $path") }
+            continue
+        }
+        let first = it.a.nodes.len()
+        let m = add_module(mut it, path, if t.extra { extra } else { facts }, t)?
+        for spec in specs_of(it, m, first) {
+            wanted.push((m, spec.clone()))
+            if resolve_spec(mut it, mut l, path, spec)? is .Some(target) { queue.push(target) }
+        }
+    }
+}
+
+/// Records which module each specifier of each module means, once all are loaded.
+fn link_specs(mut it: It, mut l: Load, wanted: [(u32, str)]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for i in 0..wanted.len() {
+        let m = wanted[i].0
+        let spec = wanted[i].1.clone()
+        let path = it.mods[m.to_u64()].path.clone()
+        if resolve_spec(mut it, mut l, path, spec)? is .Some(target) {
+            if it.mod_of_path.get_cloned(target) is .Some(t) {
+                let key = "$m|$spec"
+                if !it.spec_of.contains(key) { it.spec_of.insert(key, t) }
+            }
+        }
+    }
+}
+
+/// The entry file that the `app` command of a cdk.json names. What could not be read is said.
+fn entry_of(mut it: It, mut l: Load, dir: str, command: str) -> Option<str>
+    needs { std.sys.Fs } fails { std.sys.IoError }
+{
+    let file = join_rel(dir, "cdk.json")
+    let named = false
+    for w in command.replace("\"", " ").replace("'", " ").split(" ") {
+        if !(w.ends_with(".ts") || w.ends_with(".js")) { continue }
+        // Modules loaded into node before the program are not its start.
+        if w.starts_with("-") || w.contains("=") || w.contains("register") { continue }
+        named = true
+        let p = join_rel(dir, w)
+        if source_at(l, p) is .Some(f) { return .Some(f) }
+        if on_disk(l, p)? is .Some(f) {
+            l.unlisted.push(f.clone())
+            return .Some(f)
+        }
+        if !readable_path(p) {
+            report(mut it, "the start file of $file is outside the repository or in installed code: $w")
+        } else if p.ends_with(".js") && probe(mut l, p)? {
+            report(mut it, "the start file of $file is JavaScript, which is not read: $w")
+        } else {
+            let _ = probe(mut l, p)?
+            report(mut it, "the start file of $file is missing: $w")
+        }
+        return .None
+    }
+    if !named { report(mut it, "the app command of $file names no TypeScript file") }
+    .None
+}
+
+/// Says which start files are not in the list of the files: a `.gitignore` names them, so they are read from disk. One in
+/// the list that has no facts is said to have none.
+fn say_unlisted(mut it: It, l: Load, names: [str]) {
+    if l.unlisted.len() == 0 { return }
+    let listed: Set<str> = Set.new()
+    for n in names { let _ = listed.insert(n.clone()) }
+    for p in l.unlisted {
+        if !listed.contains(p) { report(mut it, "a start file that is ignored by git: read from disk") }
+    }
+    for p in l.unlisted {
+        if listed.contains(p) { report(mut it, "a start file that has no facts: read from disk") }
+    }
+}
+
+/// The folders of the listed cdk.json files. An app whose only TypeScript is ignored has no other trace.
+fn listed_apps(names: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in names {
+        if (f == "cdk.json" || f.ends_with("/cdk.json")) && readable_path("$f") { out.push(dir_of("$f")) }
+    }
+    out
+}
+
+fn is_test_path(p: str) -> bool {
+    p.ends_with(".test.ts") || p.ends_with(".spec.ts") || p.contains("__tests__") || p.starts_with("test/") || p.contains("/test/")
+}

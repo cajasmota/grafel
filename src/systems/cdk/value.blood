@@ -1,0 +1,424 @@
+/// CDK reader, part 2: the values of the small interpretation, and what is held while it runs.
+namespace grafel.cdk
+
+/// A value. Lists, objects, resources and the rest live in the heap of `It`; a value holds their number.
+enum V {
+    Undef,
+    Null,
+    /// Not known from the code. The text says what is not known (`stage`, `env X`, `deploy region`).
+    Unk(str),
+    Bool(bool),
+    Num(i64),
+    Str(str),
+    /// A text with pieces that are not plain text: the number of a list of values in `arrs`.
+    Tpl(u32),
+    /// An attribute of a resource, such as its queue URL.
+    Attr(u32, str),
+    /// A CDK resource, a construct, or an instance of a class of the project.
+    Res(u32),
+    Obj(u32),
+    Arr(u32),
+    /// A function: its node and the scope it sees.
+    Fn(u32, u32),
+    Cls(u32),
+    /// Something of a library, by its dotted name: `aws-sqs.Queue`, `core.Fn`, `path`, `global.Object`.
+    Lib(str),
+    /// A value object of a library class, such as an event source: its number in `libs`.
+    Libv(u32),
+    /// One of several, from a condition: the number of a list in `arrs`.
+    OneOf(u32),
+    /// A whole module of the project.
+    Mod(u32),
+}
+
+/// One key of an object, and where it was written.
+struct Entry { key: str, val: u32, file: u32, line: u32, cond: str }
+struct Obj { entries: Vec<Entry> }
+struct Scope { names: Map<str, u32>, parent: u32, mdl: u32 }
+struct Class { node: u32, scope: u32, statics: u32, file: u32, name: str }
+
+/// A construct or an instance. `kind` is empty for what is not listed.
+struct Res {
+    cls: u32
+    lib: str
+    kind: str
+    path: str
+    file: u32
+    line: u32
+    cond: str
+    imported: bool
+    /// The fields of a project instance, or what a library object was given.
+    fields: u32
+    parent: u32
+    physical: str
+    app: u32
+    /// The export name this resource is imported by, or stands for.
+    imp: str
+    /// What the construct was given.
+    props: u32
+}
+
+/// A library value object.
+struct LibV { key: str, args: Vec<u32>, file: u32, line: u32, cond: str }
+
+/// A link to be written. `text` is set instead of `to` for something outside the graph.
+struct Link { from: u32, to: u32, kind: str, file: u32, line: u32, cond: str, note: str, env: str, state: str, pos: str, filter: str }
+
+/// Something that is allowed to someone: resolved at the end, when roles and functions are all known.
+struct Grant { target: u32, who: u32, kind: str, file: u32, line: u32, cond: str, note: str, by_name: str, state: str, pos: str }
+
+/// Where the code of a function is.
+struct Code { res: u32, style: str, entry: u32, handler: u32, runtime: str, file: u32, line: u32, handler_line: u32, handler_file: u32, deffile: u32, id: str, cond: str }
+
+/// One file of the program, parsed. `state` is 0 before its statements ran, 1 while they run, 2 after.
+struct Module { path: str, root: u32, scope: u32, state: u8, imports: Vec<Imp>, exports: Vec<Exp> }
+
+struct It {
+    a: Ast
+    files: Vec<str>
+    mods: Vec<Module>
+    mod_of_path: Map<str, u32>
+    /// The module a module's import specifier means; a missing one is a library.
+    spec_of: Map<str, u32>
+    vals: Vec<V>
+    objs: Vec<Obj>
+    arrs: Vec<Vec<u32>>
+    scopes: Vec<Scope>
+    classes: Vec<Class>
+    res: Vec<Res>
+    libs: Vec<LibV>
+    links: Vec<Link>
+    grants: Vec<Grant>
+    codes: Vec<Code>
+    /// Role resource number to the functions that use it.
+    roles: Map<u32, Vec<u32>>
+    /// What was found and is not understood, each once.
+    reports: Map<str, u64>
+    /// The condition the statements are under, `&` between several.
+    cond: str
+    /// The values returned by the functions being run, innermost last.
+    rets: Vec<Vec<u32>>
+    depth: u32
+    /// Work done and memory taken for the app being read, and what they may reach (rules/cdk, `limits`).
+    steps: u64
+    bytes: u64
+    max_steps: u64
+    max_bytes: u64
+    /// A budget is used up: the rest of the app is not read.
+    spent: bool
+    /// The functions and constructors being run, innermost last.
+    active: Vec<Frame>
+    /// What a module exports under a name, once it was looked for: `module|name`. NONE: it does not.
+    exported: Map<str, u32>
+    /// The object a `JSON.stringify` text was made of.
+    stringified: Map<u32, u32>
+    /// The entry file of the app.
+    app_name: str
+    /// Steps between workflow states, the machines, and the exports of the app.
+    sedges: Vec<SEdge>
+    machines: Vec<u32>
+    exports: Vec<(str, u32)>
+    /// The template and variables a `Fn.sub` text was made of.
+    subbed: Map<u32, u32>
+    /// The call of the innermost function that is no method, as `file:line`.
+    via: str
+    /// The app being read: its number and the folder its cdk.json is in.
+    app: u32
+    app_dir: str
+    /// The rule tables, as a value.
+    table: u32
+    /// Paths used so far in the app, to tell two constructs with one id apart.
+    paths: Map<str, u32>
+    /// The environment entries of the functions: resource, variable, value.
+    envs: Vec<(u32, str, u32)>
+}
+
+/// The values that are always there.
+const V_UNDEF: u32 = 0
+const V_NULL: u32 = 1
+const V_TRUE: u32 = 2
+const V_FALSE: u32 = 3
+
+const MAX_DEPTH: u32 = 60
+const MAX_RES: u64 = 40000
+const MAX_ITER: u64 = 2000
+/// Sizes past which a value is no longer followed: each would otherwise let one statement cost without end.
+const MAX_TEXT: u64 = 4096
+const MAX_LIST: u64 = 20000
+const MAX_KEYS: u64 = 2000
+/// How often one function may be running inside itself.
+const MAX_AGAIN: u64 = 12
+
+/// One running function: its node, its `this` and its arguments.
+struct Frame { node: u32, this: u32, args: Vec<u32> }
+
+/// Adds work and memory that a single step does not count.
+fn charge(mut it: It, work: u64, memory: u64) {
+    it.steps += work
+    it.bytes += memory
+}
+
+fn It.new() -> It {
+    let it = It {
+        a: Ast { nodes: [], kids: [] }, files: [], mods: [], mod_of_path: [], spec_of: [], vals: [], objs: [], arrs: [],
+        scopes: [], classes: [], res: [], libs: [], links: [], grants: [], codes: [], roles: [], reports: [],
+        cond: "", rets: [], depth: 0, steps: 0, bytes: 0, max_steps: 2000000, max_bytes: 100000000, spent: false, active: [], exported: [], stringified: [], app_name: "", sedges: [], machines: [], exports: [], subbed: [], via: "", app: 0, app_dir: "", table: V_UNDEF, paths: [], envs: [],
+    }
+    it.vals.push(V.Undef)
+    it.vals.push(V.Null)
+    it.vals.push(V.Bool(true))
+    it.vals.push(V.Bool(false))
+    it
+}
+
+fn report(mut it: It, what: str) {
+    // After a budget ran out every value reads as missing; only the limit itself is worth saying then.
+    if it.spent && !what.starts_with("limit:") { return }
+    if !it.reports.modify(what, { n => n += 1 }) { it.reports.insert(what.clone(), 1) }
+}
+
+fn val(mut it: It, move v: V) -> u32 {
+    match v {
+        .Undef => V_UNDEF,
+        .Null => V_NULL,
+        .Bool(b) => if b { V_TRUE } else { V_FALSE },
+        _ => {
+            it.bytes += 48
+            let id = it.vals.len().to_u32()
+            it.vals.push(move v)
+            id
+        }
+    }
+}
+
+fn get(it: It, v: u32) -> V { it.vals[v.to_u64()].clone() }
+fn str_val(mut it: It, s: str) -> u32 {
+    charge(mut it, s.len() / 64, s.len())
+    if s.len() > MAX_TEXT { return unk(mut it, "a text too long to follow") }
+    val(mut it, V.Str(s.clone()))
+}
+fn unk(mut it: It, why: str) -> u32 { val(mut it, V.Unk(why.clone())) }
+fn num_val(mut it: It, n: i64) -> u32 { val(mut it, V.Num(n)) }
+
+fn new_obj(mut it: It) -> u32 {
+    it.bytes += 64
+    let id = it.objs.len().to_u32()
+    it.objs.push(Obj { entries: [] })
+    id
+}
+
+fn new_arr(mut it: It, move items: Vec<u32>) -> u32 {
+    charge(mut it, items.len() / 16, 48 + 4 * items.len())
+    let id = it.arrs.len().to_u32()
+    it.arrs.push(items)
+    id
+}
+
+fn arr_val(mut it: It, move items: Vec<u32>) -> u32 {
+    let a = new_arr(mut it, move items)
+    val(mut it, V.Arr(a))
+}
+
+fn obj_val(mut it: It, o: u32) -> u32 { val(mut it, V.Obj(o)) }
+
+fn entry_at(it: It, o: u32, key: str) -> Option<u64> {
+    let i = o.to_u64()
+    for k in 0..it.objs[i].entries.len() {
+        if it.objs[i].entries[k].key == key { return .Some(k) }
+    }
+    .None
+}
+
+fn obj_get(it: It, o: u32, key: str) -> u32 {
+    match entry_at(it, o, key) {
+        .Some(k) => it.objs[o.to_u64()].entries[k].val,
+        .None => V_UNDEF,
+    }
+}
+
+fn obj_put(mut it: It, o: u32, key: str, v: u32, file: u32, line: u32, cond: str) {
+    let e = Entry { key: key.clone(), val: v, file, line, cond: cond.clone() }
+    match entry_at(it, o, key) {
+        .Some(k) => it.objs[o.to_u64()].entries[k] = e,
+        .None => {
+            if it.objs[o.to_u64()].entries.len() >= MAX_KEYS {
+                report(mut it, "limit: an object with too many keys")
+                return
+            }
+            it.bytes += 96 + key.len()
+            it.objs[o.to_u64()].entries.push(e)
+        }
+    }
+}
+
+fn arr_items(it: It, a: u32) -> Vec<u32> { it.arrs[a.to_u64()].clone() }
+
+/// The values a value may be: itself, or the alternatives of a condition.
+fn alts(it: It, v: u32) -> Vec<u32> {
+    match it.vals[v.to_u64()] {
+        .OneOf(a) => it.arrs[a.to_u64()].clone(),
+        _ => [v],
+    }
+}
+
+/// Whether two values are the same as far as this reading can tell.
+fn same_val(it: It, x: u32, y: u32) -> bool {
+    if x == y { return true }
+    match get(it, x) {
+        .Str(a) => if get(it, y) is .Str(b) { a == b } else { false },
+        .Num(a) => if get(it, y) is .Num(b) { a == b } else { false },
+        .Bool(a) => if get(it, y) is .Bool(b) { a == b } else { false },
+        .Undef => get(it, y) is .Undef,
+        .Res(a) => if get(it, y) is .Res(b) { a == b } else { false },
+        .Unk(a) => if get(it, y) is .Unk(b) { a == b } else { false },
+        .Lib(a) => if get(it, y) is .Lib(b) { a == b } else { false },
+        _ => false,
+    }
+}
+
+/// One value out of several: the same ones once, a list of one as that one.
+fn one_of(mut it: It, vs: [u32]) -> u32 {
+    let out: Vec<u32> = []
+    for v in vs {
+        for x in alts(it, v) {
+            let seen = false
+            for y in out { if same_val(it, x, y) { seen = true } }
+            if !seen && out.len() < 40 { out.push(x) }
+        }
+    }
+    if out.len() == 0 { return V_UNDEF }
+    if out.len() == 1 { return out[0] }
+    let a = new_arr(mut it, move out)
+    val(mut it, V.OneOf(a))
+}
+
+/// `a&b`, without repeating one.
+fn both(a: str, b: str) -> str {
+    if a == "" { return b.clone() }
+    if b == "" { return a.clone() }
+    let parts = a.split("&")
+    for x in b.split("&") {
+        let have = false
+        for y in parts { if y == x { have = true } }
+        if !have { parts.push(x.clone()) }
+    }
+    std.text.join(parts, "&")
+}
+
+fn negate(label: str) -> str {
+    if label.contains("!=") { return label.replace("!=", "=") }
+    if label.contains("=") { return label.replace("=", "!=") }
+    if label.starts_with("!") { return label[1..label.len()].clone() }
+    "!$label"
+}
+
+/// Some(bool) when the code alone decides it, else None and the condition's name.
+fn truth(it: It, v: u32) -> (Option<bool>, str) {
+    match get(it, v) {
+        .Undef => (.Some(false), ""),
+        .Null => (.Some(false), ""),
+        .Bool(b) => (.Some(b), ""),
+        .Num(n) => (.Some(n != 0), ""),
+        .Str(s) => (.Some(s != ""), ""),
+        .Unk(why) => (.None, why.clone()),
+        .OneOf(a) => {
+            let yes = false
+            let no = false
+            let label = ""
+            for x in it.arrs[a.to_u64()] {
+                let (t, l) = truth(it, x)
+                match t {
+                    .Some(b) => if b { yes = true } else { no = true },
+                    .None => {
+                        yes = true
+                        no = true
+                        if label == "" { label = l }
+                    }
+                }
+            }
+            if yes && !no { (.Some(true), "") } else if no && !yes { (.Some(false), "") } else { (.None, if label == "" { "condition" } else { label }) }
+        }
+        _ => (.Some(true), ""),
+    }
+}
+
+/// The text of a value when it is wholly known.
+fn known_str(it: It, v: u32) -> Option<str> {
+    match get(it, v) {
+        .Str(s) => .Some(s.clone()),
+        .Num(n) => .Some("$n"),
+        .Bool(b) => .Some("$b"),
+        .Tpl(a) => {
+            let out = ""
+            for x in it.arrs[a.to_u64()] {
+                let .Some(s) = known_str(it, x) else { return .None }
+                out.push(s)
+            }
+            .Some(out)
+        }
+        _ => .None,
+    }
+}
+
+/// The text of a value with `?` for what is not known: for construct ids and names.
+fn show_str(it: It, v: u32) -> str {
+    match get(it, v) {
+        .Tpl(a) => {
+            let out = ""
+            for x in it.arrs[a.to_u64()] { out.push(show_str(it, x)) }
+            out
+        }
+        .OneOf(a) => {
+            // The alternative that is known, if only one is: a default next to a value given at deploy time.
+            let found = "$${?}"
+            let n: u64 = 0
+            for x in it.arrs[a.to_u64()] {
+                if known_str(it, x) is .Some(s) { found = s; n += 1 }
+            }
+            if n == 1 { found } else { "$${?}" }
+        }
+        // Not known: the name of what is missing, so that two ids stay apart and the reader sees why.
+        .Unk(why) => "$${$why}",
+        _ => known_str(it, v) ?? "$${?}",
+    }
+}
+
+/// The resources a value refers to, each with the attribute taken: what a text is made of.
+fn refs(it: It, v: u32, depth: u32, mut out: Vec<(u32, str)>) {
+    if depth > 12 { return }
+    match get(it, v) {
+        .Attr(r, a) => out.push((r, a.clone())),
+        .Tpl(a) => { for x in it.arrs[a.to_u64()] { refs(it, x, depth + 1, mut out) } }
+        .OneOf(a) => { for x in it.arrs[a.to_u64()] { refs(it, x, depth + 1, mut out) } }
+        .Arr(a) => { for x in it.arrs[a.to_u64()] { refs(it, x, depth + 1, mut out) } }
+        _ => {}
+    }
+}
+
+/// Arithmetic stays within numbers that cannot overflow.
+fn small(n: i64) -> bool { n < 1000000000 && n > 0 - 1000000000 }
+
+/// Two values joined as text.
+fn joined(mut it: It, x: u32, y: u32) -> u32 {
+    if get(it, x) is .Num(a) {
+        if get(it, y) is .Num(b) { return if small(a) && small(b) { num_val(mut it, a + b) } else { unk(mut it, "number") } }
+    }
+    if known_str(it, x) is .Some(a) {
+        if known_str(it, y) is .Some(b) {
+            if a.len() + b.len() > MAX_TEXT { return unk(mut it, "a text too long to follow") }
+            let s = a.clone()
+            s.push(b)
+            return str_val(mut it, s)
+        }
+    }
+    let parts: Vec<u32> = []
+    for v in [x, y] {
+        match get(it, v) {
+            .Tpl(a) => { for p in arr_items(it, a) { parts.push(p) } }
+            _ => parts.push(v),
+        }
+    }
+    if parts.len() > 200 { return unk(mut it, "a text too long to follow") }
+    let a = new_arr(mut it, move parts)
+    val(mut it, V.Tpl(a))
+}

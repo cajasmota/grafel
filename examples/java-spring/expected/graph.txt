@@ -1,0 +1,87 @@
+/health -ROUTES_TO-> HealthController.health  :8
+/users -ROUTES_TO-> UserController.createUser  :33
+/users -ROUTES_TO-> UserController.listUsers  :23
+/users/{email} -ROUTES_TO-> UserController.getByEmail  :28
+DemoApplication.java -IMPORTS-> outside -1  :1
+DemoApplication.java -IMPORTS-> outside -2  :1
+DemoApplication.main -CALLS-> outside -3  :9
+HealthController.health -IMPLEMENTS-> http:GET:/health  :8
+HealthController.java -IMPORTS-> outside -4  :1
+HealthController.java -IMPORTS-> outside -5  :1
+User.java -IMPORTS-> outside -12  :1
+User.java -IMPORTS-> outside -13  :1
+User.java -IMPORTS-> outside -14  :1
+UserController.createUser -CALLS-> User.getEmail  :35
+UserController.createUser -CALLS-> User.getName  :35
+UserController.createUser -CALLS-> UserService.create  :35
+UserController.createUser -IMPLEMENTS-> http:POST:/users  :33
+UserController.getByEmail -CALLS-> UserService.findByEmail  :30
+UserController.getByEmail -CALLS-> outside -11  :30
+UserController.getByEmail -IMPLEMENTS-> http:GET:/users/{email}  :28
+UserController.java -IMPORTS-> User  :1
+UserController.java -IMPORTS-> UserService  :1
+UserController.java -IMPORTS-> outside -10  :1
+UserController.java -IMPORTS-> outside -4  :1
+UserController.java -IMPORTS-> outside -5  :1
+UserController.java -IMPORTS-> outside -6  :1
+UserController.java -IMPORTS-> outside -7  :1
+UserController.java -IMPORTS-> outside -8  :1
+UserController.java -IMPORTS-> outside -9  :1
+UserController.listUsers -CALLS-> UserService.listAll  :25
+UserController.listUsers -IMPLEMENTS-> http:GET:/users  :23
+UserRepository -EXTENDS-> outside -15  :9
+UserRepository.java -IMPORTS-> User  :1
+UserRepository.java -IMPORTS-> outside -15  :1
+UserRepository.java -IMPORTS-> outside -16  :1
+UserRepository.java -IMPORTS-> outside -17  :1
+UserService.create -CALLS-> User.setEmail  :28
+UserService.create -CALLS-> User.setName  :29
+UserService.create -CALLS-> outside -20  :30
+UserService.create -CREATES-> User  :27
+UserService.findByEmail -CALLS-> UserRepository.findByEmail  :23
+UserService.java -IMPORTS-> User  :1
+UserService.java -IMPORTS-> UserRepository  :1
+UserService.java -IMPORTS-> outside -16  :1
+UserService.java -IMPORTS-> outside -18  :1
+UserService.java -IMPORTS-> outside -6  :1
+UserService.listAll -CALLS-> outside -19  :19
+endpoint http:GET:/health  com/example/demo/controller/HealthController.java:8  [spring-mvc-endpoint]
+endpoint http:GET:/users  com/example/demo/controller/UserController.java:23  [spring-mvc-endpoint]
+endpoint http:GET:/users/{email}  com/example/demo/controller/UserController.java:28  [spring-mvc-endpoint]
+endpoint http:POST:/users  com/example/demo/controller/UserController.java:33  [spring-mvc-endpoint]
+field User.email: String  :7
+field User.id: Long  :7
+field User.name: String  :7
+field UserController.service: UserService  :14
+field UserService.repo: UserRepository  :10
+file DemoApplication.java  -:0  [com.example.demo]
+file HealthController.java  -:0  [com.example.demo.controller]
+file User.java  -:0  [com.example.demo.model]
+file UserController.java  -:0  [com.example.demo.controller]
+file UserRepository.java  -:0  [com.example.demo.repository]
+file UserService.java  -:0  [com.example.demo.service]
+function DemoApplication.main  com/example/demo/DemoApplication.java:8  [String[]]
+function HealthController.health  com/example/demo/controller/HealthController.java:8
+function User.getEmail  com/example/demo/model/User.java:16
+function User.getId  com/example/demo/model/User.java:15
+function User.getName  com/example/demo/model/User.java:17
+function User.setEmail  com/example/demo/model/User.java:18  [String]
+function User.setName  com/example/demo/model/User.java:19  [String]
+function UserController.UserController  com/example/demo/controller/UserController.java:19  [UserService]
+function UserController.createUser  com/example/demo/controller/UserController.java:33  [User]
+function UserController.getByEmail  com/example/demo/controller/UserController.java:28  [String]
+function UserController.listUsers  com/example/demo/controller/UserController.java:23
+function UserRepository.findByEmail  com/example/demo/repository/UserRepository.java:11  [String]
+function UserService.UserService  com/example/demo/service/UserService.java:14  [UserRepository]
+function UserService.create  com/example/demo/service/UserService.java:26  [String;String]
+function UserService.findByEmail  com/example/demo/service/UserService.java:22  [String]
+function UserService.listAll  com/example/demo/service/UserService.java:18
+route /health  com/example/demo/controller/HealthController.java:8  [spring-mvc-endpoint]
+route /users  com/example/demo/controller/UserController.java:23  [spring-mvc-endpoint]
+route /users/{email}  com/example/demo/controller/UserController.java:28  [spring-mvc-endpoint]
+type DemoApplication  com/example/demo/DemoApplication.java:6
+type HealthController  com/example/demo/controller/HealthController.java:6
+type User  com/example/demo/model/User.java:7
+type UserController  com/example/demo/controller/UserController.java:14
+type UserRepository  com/example/demo/repository/UserRepository.java:9
+type UserService  com/example/demo/service/UserService.java:10

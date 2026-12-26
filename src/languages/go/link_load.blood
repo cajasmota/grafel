@@ -1,0 +1,868 @@
+/// Go resolver, pass 1: modules, packages, declarations and type texts.
+/// Types are `grafel.types.Typ`. A project type is `p`. Everything else is told apart by `l`:
+/// "[]" (slice or array, a = element), "map" (a = key, value), "chan" (a = element), "func" (a = results),
+/// "tuple" (a = items), "type" (a type used as a value, a = it), "pkg:path" (an imported package),
+/// "iface" (an interface literal), "ext:path.Name" (a type of another module, "ext:?" when not even that is known),
+/// and the names of the built-in types. A type variable is `v`, with its constraint in `a`.
+namespace grafel.resolve.go
+
+/// A function, a method, or a method of an interface.
+struct Fn {
+    name: str
+    /// The receiver's base type name, or "".
+    recv_name: str
+    pkg: u32
+    file: u32
+    /// The type it belongs to, or NONE.
+    recv: u32 = 4294967295
+    iface: bool = false
+    params: Vec<str> = []
+    ret: str = ""
+    /// Type parameter names and their constraint texts.
+    tparams: Vec<(str, str)> = []
+    /// The receiver's type arguments, as this method names them.
+    rargs: Vec<str> = []
+    s: u32
+    e: u32
+    l: u32
+    el: u32
+}
+
+struct Fd { name: str, typ: str, embedded: bool, l: u32 }
+
+struct Ty {
+    name: str
+    pkg: u32
+    file: u32
+    /// "struct", "interface", "alias" or "type".
+    kind: str
+    /// The type text of an alias or of a defined type.
+    text: str = ""
+    tparams: Vec<(str, str)> = []
+    fields: Vec<Fd> = []
+    /// Methods of an interface.
+    imethods: Vec<u32> = []
+    /// Embedded elements of an interface, as texts.
+    embeds: Vec<str> = []
+    methods: Vec<u32> = []
+    s: u32
+    e: u32
+    l: u32
+    el: u32
+}
+
+/// A package-level `var` or `const`.
+struct Var { typ: str, init: Vec<u8>, file: u32 }
+
+struct Pkg {
+    /// The import path, ending in `_test` for an outside test package.
+    path: str
+    dir: str
+    name: str
+    module: str
+    funcs: Map<str, Vec<u32>>
+    types: Map<str, Vec<u32>>
+    vars: Map<str, Vec<Var>>
+}
+
+struct Fi {
+    path: str
+    pkg: u32
+    is_test: bool
+    /// Local name to import path. Imports without a written name are under the name their package declares,
+    /// or a guess from the path when the package is not in the repository.
+    imports: Map<str, str>
+    /// Every import path, in the order written.
+    all: Vec<str> = []
+    dots: Vec<str> = []
+    types: Vec<u32> = []
+    fns: Vec<u32> = []
+}
+
+struct R {
+    files: Vec<Fi>
+    pkgs: Vec<Pkg>
+    types: Vec<Ty>
+    fns: Vec<Fn>
+    /// Import path to the packages that have it.
+    by_path: Map<str, Vec<u32>>
+    /// Method name to the types that declare it, and the types with embedded fields: MAY_CALL candidates.
+    by_method: Map<str, Vec<u32>>
+    embedders: Vec<u32>
+    /// The file being read, and its rows: variables, types inside functions, results of function literals.
+    fi: u32
+    locals: Map<str, u32>
+    local_types: Map<str, Vec<u32>>
+    lits: Map<u32, str>
+    memo: Map<Vec<u8>, grafel.types.Typ>
+    depth: u32
+    /// The types that implement each interface, by its number.
+    impls: Map<u32, Vec<u32>>
+    /// The current file's frame and its rows, whose texts stay in the frame. `locals` holds the first row of each
+    /// name, and `next` chains the others of that name in row order.
+    frame: std.bytes.Bytes
+    rows: Vec<grafel.wire.Lent>
+    next: Vec<u32>
+    /// Each declaration's names and identity, made once, after linking.
+    ty_qname: Vec<str>
+    ty_id: Vec<grafel.emit.Id>
+    fn_full: Vec<str>
+    fn_qname: Vec<str>
+    fn_id: Vec<grafel.emit.Id>
+    /// Signatures and result types, worked out once.
+    sigs: Map<u32, str>
+    rets: Map<u32, Vec<grafel.types.Typ>>
+}
+
+fn empty_r() -> R {
+    R { files: [], pkgs: [], types: [], fns: [], by_path: [], by_method: [], embedders: [], fi: 0, locals: [], local_types: [], lits: [], memo: [], depth: 0, impls: [], frame: std.bytes.Bytes.new(), rows: [], next: [], ty_qname: [], ty_id: [], fn_full: [], fn_qname: [], fn_id: [], sigs: [], rets: [] }
+}
+
+/// Bytes as text. Names in Go source are UTF-8. A short text is held in the value, with no memory of its own.
+fn text(b: [u8]) -> str {
+    try { std.text.from_utf8_slice(b)? } catch {
+        std.Malformed { .. } => {
+            let o = std.bytes.Bytes.new()
+            o.push_bytes(b)
+            o.into_str_lossy()
+        }
+    }
+}
+
+/// The text of a part of a row.
+fn span(b: [u8], s: grafel.wire.Span) -> str { text(b[s.from..s.to]) }
+
+/// Reads the frame at `at` into `buf` and moves `at` past it. False at the end of the file.
+fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    buf.clear()
+    let got = std.sys.Fs.read_at(fd, at, 4, mut buf)?
+    if got == 0 { return false }
+    if got < 4 { fail grafel.wire.Corrupt { at } }
+    let h = buf.view_of()
+    let len = h[0].to_u64() + h[1].to_u64() * 256 + h[2].to_u64() * 65536 + h[3].to_u64() * 16777216
+    buf.clear()
+    let n = std.sys.Fs.read_at(fd, at + 4, len, mut buf)?
+    if n < len { fail grafel.wire.Corrupt { at } }
+    at += 4 + len
+    true
+}
+
+fn holds(kinds: [u8], k: u8) -> bool {
+    for i in 0..kinds.len() {
+        if kinds[i] == k { return true }
+    }
+    false
+}
+
+/// Reads the path of a frame and, into `rows`, those of its rows whose kind `keep` lists, outer before inner.
+/// Rows come back sorted by start. Their texts stay in the frame.
+fn frame_rows(b: [u8], keep: [u8], mut rows: Vec<grafel.wire.Lent>) -> str fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let ps = grafel.wire.get_str(b, mut at)?
+    let path = text(b[ps.from..ps.to])
+    rows.clear()
+    while at < b.len() {
+        let x = grafel.wire.lent_row(b, mut at)?
+        if holds(keep, x.k) { rows.push(x) }
+    }
+    rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+    path
+}
+
+// ---- go.mod ----
+
+/// The module path declared in a go.mod, or "".
+fn module_line(mod_file: str) -> str {
+    for line in mod_file.split("\n") {
+        let l = line.trim()
+        if !l.starts_with("module ") && !l.starts_with("module\t") { continue }
+        let rest: str = l[7..l.len()].clone()
+        let cut = rest.split("//")
+        let name = cut[0].trim().replace("\"", "")
+        return name
+    }
+    ""
+}
+
+/// The folder of a path: "" at the root.
+fn dir_of(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return path[0..i].clone() }
+    }
+    ""
+}
+
+fn read_mod(path: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { .Some(text(std.sys.Fs.read(path)?)) } catch {
+        std.sys.IoError { path: p, kind } => {
+            if !(kind is .NotFound) { fail std.sys.IoError { path: p.clone(), kind } }
+            .None
+        }
+    }
+}
+
+/// The module of a folder, by the place of its go.mod, and the folder's import path: from the nearest go.mod at or above it.
+fn module_of(root: str, dir: str, mut cache: Map<str, (str, str)>) -> (str, str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if cache.get_cloned(dir) is .Some(x) { return x }
+    let at = if dir == "" { "$root/go.mod" } else { "$root/$dir/go.mod" }
+    let found: (str, str) = match read_mod(at)? {
+        .Some(m) => {
+            let name = module_line(m)
+            // A module is known by its folder: two folders of one repository can declare the same path.
+            ("$dir/go.mod", name)
+        }
+        .None => {
+            if dir == "" {
+                ("", "")
+            } else {
+                let up = dir_of(dir)
+                let (module, path) = module_of(root, up, mut cache)?
+                let last: str = dir[(if up == "" { 0 } else { up.len() + 1 })..dir.len()].clone()
+                (module, join_path(path, last))
+            }
+        }
+    }
+    cache.insert(dir.clone(), found.clone())
+    found
+}
+
+fn join_path(a: str, b: str) -> str {
+    if a == "" { return b.clone() }
+    "$a/$b"
+}
+
+// ---- loading ----
+
+/// `load`, with or without the identities of the old form, which the lean form has no use for.
+fn load_for(dir: str, ids: bool) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let root: str = text(std.sys.Fs.read("$dir/src.path")?).trim().clone()
+    let r = empty_r()
+    let keys: Map<str, u32> = []
+    let mods: Map<str, (str, str)> = []
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    // About one function to 700 bytes of facts: a list that grows copies itself again and again.
+    r.fns = Vec.with_capacity(std.sys.Fs.size(fd)? / 700)
+    let buf = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let rows: Vec<grafel.wire.Lent> = []
+    loop {
+        if !read_frame(fd, mut at, mut buf)? { break }
+        let path = frame_rows(buf.view_of(), b"PITMFG", mut rows)?
+        let d = dir_of(path)
+        let (module, import) = module_of(root, d, mut mods)?
+        load_file(mut r, mut keys, path, buf.view_of(), rows, d, module, import)
+    }
+    link_decls(mut r)
+    if ids { identities(mut r) }
+    r
+}
+
+/// The package of one file: the folder and the declared name.
+fn package_at(mut r: R, mut keys: Map<str, u32>, dir: str, name: str, is_test: bool, module: str, import: str) -> u32 {
+    let key = "$dir\n$name"
+    if keys.get_cloned(key) is .Some(p) { return p }
+    let id = r.pkgs.len().to_u32()
+    let outside = is_test && name.ends_with("_test")
+    let path = if outside { "${import}_test" } else { import.clone() }
+    r.pkgs.push(Pkg { path: path.clone(), dir: dir.clone(), name: name.clone(), module: module.clone(), funcs: [], types: [], vars: [] })
+    if !outside { r.by_path.push_entry(path, id) }
+    keys.insert(key, id)
+    id
+}
+
+/// Keeps the declarations of one file. Rows come sorted by start, outer before inner.
+fn load_file(mut r: R, mut keys: Map<str, u32>, path: str, b: [u8], rows: [grafel.wire.Lent], dir: str, module: str, import: str) {
+    let is_test = path.ends_with("_test.go")
+    let name = ""
+    for i in 0..rows.len() {
+        if rows[i].k == 'P' { name = span(b, rows[i].a) }
+    }
+    let pkg = package_at(mut r, mut keys, dir, name, is_test, module, import)
+    let fi = r.files.len().to_u32()
+    let f = Fi { path: path.clone(), pkg, is_test, imports: [] }
+    for i in 0..rows.len() {
+        let k = rows[i].k
+        if k == 'I' { add_import(mut f, span(b, rows[i].a), span(b, rows[i].b)) }
+        else if k == 'T' { add_type(mut r, mut f, fi, b, rows[i]) }
+        else if k == 'M' { add_fn(mut r, mut f, fi, b, rows[i]) }
+        else if k == 'F' { add_field(mut r, f, fi, b, rows[i]) }
+    }
+    for i in 0..rows.len() {
+        if rows[i].k == 'G' { add_tparam(mut r, f, b, rows[i]) }
+    }
+    r.files.push(move f)
+}
+
+/// An import without a written name is kept as `?path` until every package is known.
+fn add_import(mut f: Fi, local: str, path: str) {
+    f.all.push(path.clone())
+    if local == "." { f.dots.push(path.clone()) }
+    else if local == "_" { }
+    else if local == "" { put_str(mut f.imports, "?$path", path) }
+    else { put_str(mut f.imports, local, path) }
+}
+
+fn put_str(mut m: Map<str, str>, key: str, value: str) {
+    if !m.modify(key, { v => v = value.clone() }) { m.insert(key.clone(), value.clone()) }
+}
+
+fn add_type(mut r: R, mut f: Fi, fi: u32, b: [u8], x: grafel.wire.Lent) {
+    let id = r.types.len().to_u32()
+    let name = span(b, x.a)
+    let p = f.pkg.to_u64()
+    r.types.push(Ty { name: name.clone(), pkg: f.pkg, file: fi, kind: span(b, x.b), text: span(b, x.c), s: x.s, e: x.e, l: x.l, el: x.el })
+    r.pkgs[p].types.push_entry(name, id)
+    f.types.push(id)
+}
+
+/// The type of this file around byte `p`, or NONE.
+fn type_around(r: R, f: Fi, p: u32) -> u32 {
+    let i = f.types.len()
+    while i > 0 {
+        i -= 1
+        let t = f.types[i].to_u64()
+        if r.types[t].s <= p && p < r.types[t].e { return f.types[i] }
+    }
+    grafel.types.NONE
+}
+
+fn add_fn(mut r: R, mut f: Fi, fi: u32, b: [u8], x: grafel.wire.Lent) {
+    let full = span(b, x.a)
+    let (recv_name, name) = match first_byte(full, '.') {
+        .Some(i) => (full[0..i].clone(), full[i + 1..full.len()].clone()),
+        .None => ("", full.clone()),
+    }
+    let cell = span(b, x.c)
+    let words = cell.split(" ")
+    let params: Vec<str> = []
+    if words.len() > 2 {
+        let at = words[0].len() + words[1].len() + 2
+        let rest: str = cell[at..cell.len()].clone()
+        if rest != "" { params = split_go(rest, ';') }
+    }
+    let id = r.fns.len().to_u32()
+    if recv_name == "" && name != "init" {
+        let p = f.pkg.to_u64()
+        r.pkgs[p].funcs.push_entry(name.clone(), id)
+    }
+    f.fns.push(id)
+    r.fns.push(Fn { name, recv_name, pkg: f.pkg, file: fi, params, ret: span(b, x.b), s: x.s, e: x.e, l: x.l, el: x.el })
+}
+
+/// A struct field, a method or embedded element of an interface, or a package-level variable.
+fn add_field(mut r: R, f: Fi, fi: u32, b: [u8], x: grafel.wire.Lent) {
+    let name = span(b, x.a)
+    let written = span(b, x.b)
+    let mark = span(b, x.c)
+    let at = type_around(r, f, x.s)
+    if at == grafel.types.NONE {
+        let p = f.pkg.to_u64()
+        r.pkgs[p].vars.push_entry(name, Var { typ: written, init: b[x.c.from..x.c.to].to_vec(), file: fi })
+        return
+    }
+    let t = at.to_u64()
+    let interface = r.types[t].kind == "interface"
+    if mark == "@method" {
+        let id = r.fns.len().to_u32()
+        let params: Vec<str> = []
+        let ret = ""
+        if written.starts_with("func(") {
+            let close = closing(written, 4)
+            params = params_of(written[5..close].clone())
+            ret = std.text.join(results_of(written[close + 1..written.len()].clone()), ";")
+        }
+        let recv_name = r.types[t].name.clone()
+        r.fns.push(Fn { name, recv_name, pkg: f.pkg, file: fi, recv: at, iface: true, params, ret, s: x.s, e: x.e, l: x.l, el: x.el })
+        r.types[t].imethods.push(id)
+    } else if mark == "@embedded" && interface {
+        r.types[t].embeds.push(written)
+    } else {
+        r.types[t].fields.push(Fd { name, typ: written, embedded: mark == "@embedded", l: x.l })
+    }
+}
+
+fn add_tparam(mut r: R, f: Fi, b: [u8], x: grafel.wire.Lent) {
+    let name = span(b, x.a)
+    let bnd = span(b, x.b)
+    for i in 0..f.types.len() {
+        let t = f.types[i].to_u64()
+        if r.types[t].s == x.s && r.types[t].e == x.e { r.types[t].tparams.push((name.clone(), bnd.clone())) }
+    }
+    for i in 0..f.fns.len() {
+        let m = f.fns[i].to_u64()
+        if r.fns[m].s == x.s && r.fns[m].e == x.e {
+            // The receiver's type arguments come with no constraint.
+            if bnd == "" { r.fns[m].rargs.push(name.clone()) } else { r.fns[m].tparams.push((name.clone(), bnd.clone())) }
+        }
+    }
+}
+
+/// With every package known: methods find their types, and imports without a name get one.
+fn link_decls(mut r: R) {
+    for i in 0..r.fns.len() {
+        let id = i.to_u32()
+        if r.fns[i].iface {
+            continue
+        }
+        if r.fns[i].recv_name == "" { continue }
+        let t = pick_type(r, r.fns[i].pkg, r.fns[i].recv_name, r.fns[i].file)
+        if t == grafel.types.NONE { continue }
+        if r.types[t.to_u64()].kind == "alias" {
+            // A method declared on an alias belongs to the type it stands for, and is named after it.
+            let target = decl_typ(r, t, [], 0)
+            if target.p == grafel.types.NONE { continue }
+            t = target.p
+            r.fns[i].recv_name = r.types[t.to_u64()].name.clone()
+        }
+        r.fns[i].recv = t
+        r.types[t.to_u64()].methods.push(id)
+        let name = r.fns[i].name.clone()
+        r.by_method.push_entry(name, t)
+    }
+    for t in 0..r.types.len() {
+        for k in 0..r.types[t].fields.len() {
+            if r.types[t].fields[k].embedded {
+                r.embedders.push(t.to_u32())
+                break
+            }
+        }
+    }
+    for i in 0..r.files.len() { name_imports(mut r, i) }
+}
+
+fn name_imports(mut r: R, i: u64) {
+    let out: Map<str, str> = []
+    let guessed: Vec<(str, str)> = []
+    for key in r.files[i].imports.keys_view() {
+        let path = r.files[i].imports.get_cloned(key) ?? ""
+        if !key.starts_with("?") {
+            put_str(mut out, key, path)
+            continue
+        }
+        // A package of another module of the repository is a library here, but its declared name is known.
+        match declared_name(r, path) {
+            .Some(name) => put_str(mut out, name, path),
+            .None => guessed.push((guess_name(path), path.clone())),
+        }
+    }
+    // A guess never replaces a name that is known.
+    for g in 0..guessed.len() {
+        if !out.contains(guessed[g].0) { out.insert(guessed[g].0.clone(), guessed[g].1.clone()) }
+    }
+    r.files[i].imports = out
+}
+
+/// The name of the package in the repository with this import path.
+fn declared_name(r: R, path: str) -> Option<str> {
+    match r.by_path.get_view(path) {
+        .Some(ids) => {
+            let found = 0
+            for k in 0..ids.len() {
+                if r.pkgs[ids[k].to_u64()].name != "main" { found = k }
+            }
+            .Some(r.pkgs[ids[found].to_u64()].name.clone())
+        }
+        .None => .None,
+    }
+}
+
+/// The name an unseen package most likely declares: the last element of its path, without a version.
+fn guess_name(path: str) -> str {
+    let parts = path.split("/")
+    let n = parts.len()
+    let last: str = parts[n - 1].clone()
+    if n > 1 && is_version(last) { last = parts[n - 2].clone() }
+    let dots = last.split(".")
+    if dots.len() > 1 && is_version(dots[dots.len() - 1].clone()) { last = dots[0].clone() }
+    let dashes = last.split("-")
+    if dashes.len() > 1 { last = dashes[dashes.len() - 1].clone() }
+    last
+}
+
+fn is_version(s: str) -> bool {
+    if s.len() < 2 || s.byte(0) != 'v' { return false }
+    for i in 1..s.len() {
+        if s.byte(i) < '0' || s.byte(i) > '9' { return false }
+    }
+    true
+}
+
+/// Each type's and function's qualified name and identity, and each function's name, made once: links and
+/// records use them many times, and every id is a hash.
+fn identities(mut r: R) {
+    for i in 0..r.types.len() {
+        let t = i.to_u32()
+        r.ty_qname.push(qualified(r, r.types[i].pkg, r.types[i].name))
+        let id = type_entity(r, t).id()
+        r.ty_id.push(id)
+    }
+    for i in 0..r.fns.len() {
+        let f = i.to_u32()
+        let full = fn_name(r, f)
+        r.fn_qname.push(qualified(r, r.fns[i].pkg, full))
+        r.fn_full.push(full)
+        let id = fn_entity(r, f).id()
+        r.fn_id.push(id)
+    }
+}
+
+/// The package of the same module that file `fi` means by an import path, or NONE: then it is a library.
+fn internal(r: R, fi: u32, path: str) -> u32 {
+    let module = r.pkgs[r.files[fi.to_u64()].pkg.to_u64()].module.clone()
+    match r.by_path.get_view(path) {
+        .None => grafel.types.NONE,
+        .Some(ids) => {
+            let found = grafel.types.NONE
+            let others: u64 = 0
+            let other = grafel.types.NONE
+            for k in 0..ids.len() {
+                let p = ids[k].to_u64()
+                if r.pkgs[p].module != module {
+                    // Another module of this repository. Two folders that claim the same path decide nothing.
+                    if r.pkgs[p].name != "main" {
+                        others += 1
+                        other = ids[k]
+                    }
+                    continue
+                }
+                // A folder with `package main` beside a library (a generator) imports as the library.
+                if found == grafel.types.NONE || r.pkgs[found.to_u64()].name == "main" { found = ids[k] }
+            }
+            if found == grafel.types.NONE && others == 1 { other } else { found }
+        }
+    }
+}
+
+// ---- choosing among declarations of one name ----
+
+/// True for a file that only another platform than a Unix one builds.
+fn foreign_file(path: str) -> bool {
+    let stem = path.replace("_test.go", "").replace(".go", "")
+    stem.ends_with("_windows") || stem.ends_with("_plan9") || stem.ends_with("_js") || stem.ends_with("_wasm")
+        || stem.ends_with("_other") || stem.ends_with("_stub")
+}
+
+/// Of the declarations of one name, the one that file `from` sees: its own, else one for the usual platforms.
+/// A file that is no test does not see declarations of test files. NONE when none is left.
+fn pick_among(r: R, ids: [u32], files: [u32], from: u32) -> u32 {
+    let is_test = r.files[from.to_u64()].is_test
+    let best = grafel.types.NONE
+    let score: u32 = 0
+    for k in 0..ids.len() {
+        let f = files[k].to_u64()
+        if r.files[f].is_test && !is_test { continue }
+        let s: u32 = if files[k] == from { 3 } else if !foreign_file(r.files[f].path) { 2 } else { 1 }
+        if s > score {
+            score = s
+            best = ids[k]
+        }
+    }
+    best
+}
+
+fn pick_type(r: R, pkg: u32, name: str, from: u32) -> u32 {
+    match r.pkgs[pkg.to_u64()].types.get_view(name) {
+        .None => grafel.types.NONE,
+        .Some(ids) => {
+            if ids.len() == 1 { return ids[0] }
+            let files: Vec<u32> = []
+            for k in 0..ids.len() { files.push(r.types[ids[k].to_u64()].file) }
+            pick_among(r, ids.view_of(), files, from)
+        }
+    }
+}
+
+fn pick_func(r: R, pkg: u32, name: str, from: u32) -> u32 {
+    match r.pkgs[pkg.to_u64()].funcs.get_view(name) {
+        .None => grafel.types.NONE,
+        .Some(ids) => {
+            // One declaration needs no list of files, only the question whether `from` sees it.
+            if ids.len() == 1 {
+                let f = r.fns[ids[0].to_u64()].file.to_u64()
+                return if r.files[f].is_test && !r.files[from.to_u64()].is_test { grafel.types.NONE } else { ids[0] }
+            }
+            let files: Vec<u32> = []
+            for k in 0..ids.len() { files.push(r.fns[ids[k].to_u64()].file) }
+            pick_among(r, ids.view_of(), files, from)
+        }
+    }
+}
+
+// ---- type texts ----
+
+fn first_byte(s: str, c: u8) -> Option<u64> {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == c { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// Where the bracket opened at `open` closes; the end of the text when it does not.
+fn closing(s: str, open: u64) -> u64 {
+    let d: u64 = 0
+    let i = open
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '(' || c == '[' || c == '{' {
+            d += 1
+        } else if c == ')' || c == ']' || c == '}' {
+            if d <= 1 { return i }
+            d -= 1
+        }
+        i += 1
+    }
+    s.len()
+}
+
+/// Splits at `sep` outside brackets. Pieces are trimmed, and empty ones dropped.
+fn split_go(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let d: u64 = 0
+    let j: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '(' || c == '[' || c == '{' {
+            d += 1
+        } else if (c == ')' || c == ']' || c == '}') && d > 0 {
+            d -= 1
+        } else if c == sep && d == 0 {
+            push_piece(mut out, s[j..i].clone())
+            j = i + 1
+        }
+        i += 1
+    }
+    push_piece(mut out, s[j..s.len()].clone())
+    out
+}
+
+fn push_piece(mut out: Vec<str>, piece: str) {
+    let p: str = piece.trim().clone()
+    if p != "" { out.push(p) }
+}
+
+/// The name and the type of `name Type`; .None when the text is a type alone.
+fn named_part(s: str) -> Option<(str, str)> {
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == ' ' { break }
+        if c == '(' || c == '[' || c == '{' || c == '*' || c == '.' || c == '<' { return .None }
+        i += 1
+    }
+    if i == 0 || i >= s.len() { return .None }
+    let head: str = s[0..i].clone()
+    if head == "chan" || head == "func" || head == "struct" || head == "interface" || head == "map" { return .None }
+    let rest: str = s[i + 1..s.len()].trim().clone()
+    .Some((head, rest))
+}
+
+/// The parameter types of a written parameter list: all named (`a, b int, c string`) or none.
+fn params_of(s: str) -> Vec<str> {
+    let pieces = split_go(s, ',')
+    let named = false
+    for i in 0..pieces.len() {
+        if named_part(pieces[i]) is .Some(_) { named = true }
+    }
+    if !named { return pieces }
+    let out: Vec<str> = []
+    for i in 0..pieces.len() {
+        // A name without a type has the type of the next one that has it.
+        for k in i..pieces.len() {
+            if named_part(pieces[k]) is .Some(p) {
+                out.push(p.1.clone())
+                break
+            }
+        }
+    }
+    out
+}
+
+/// The result types written after a parameter list.
+fn results_of(s: str) -> Vec<str> {
+    let t: str = s.trim().clone()
+    if t == "" { return [] }
+    if t.starts_with("(") && closing(t, 0) == t.len() - 1 { return params_of(t[1..t.len() - 1].clone()) }
+    let out: Vec<str> = [t]
+    out
+}
+
+fn is_builtin_type(s: str) -> bool {
+    match s {
+        "bool" | "byte" | "rune" | "string" | "error" | "any" | "comparable" | "uintptr" => true,
+        "int" | "int8" | "int16" | "int32" | "int64" => true,
+        "uint" | "uint8" | "uint16" | "uint32" | "uint64" => true,
+        "float32" | "float64" | "complex64" | "complex128" => true,
+        _ => false,
+    }
+}
+
+fn lib(l: str) -> grafel.types.Typ { grafel.types.library(l, []) }
+/// A value from a library, of which nothing more is known.
+fn opaque() -> grafel.types.Typ { lib("ext:?") }
+fn composite(l: str, move a: Vec<grafel.types.Typ>) -> grafel.types.Typ { grafel.types.library(l, a) }
+fn of_one(l: str, move t: grafel.types.Typ) -> grafel.types.Typ {
+    let a: Vec<grafel.types.Typ> = [t]
+    composite(l, a)
+}
+
+/// What type parameters a text may name: their names and constraints.
+struct Scope { names: Vec<(str, str)>, locals: Vec<(str, str)> = [] }
+
+fn no_scope() -> Scope { Scope { names: [] } }
+
+/// The type a text written in file `fi` means.
+fn typ(r: R, s: str, fi: u32, sc: Scope, d: u32) -> grafel.types.Typ {
+    if d > 12 { return grafel.types.unknown() }
+    let t: str = s.trim().clone()
+    if t == "" { return grafel.types.unknown() }
+    let c = t.byte(0)
+    if c == '*' { return typ(r, t[1..t.len()].clone(), fi, sc, d + 1) }
+    if t.starts_with("...") { return of_one("[]", typ(r, t[3..t.len()].clone(), fi, sc, d + 1)) }
+    if c == '(' {
+        let close = closing(t, 0)
+        return typ(r, t[1..close].clone(), fi, sc, d + 1)
+    }
+    if c == '[' {
+        let close = closing(t, 0)
+        if close >= t.len() { return grafel.types.unknown() }
+        return of_one("[]", typ(r, t[close + 1..t.len()].clone(), fi, sc, d + 1))
+    }
+    if t.starts_with("map[") {
+        let close = closing(t, 3)
+        if close >= t.len() { return grafel.types.unknown() }
+        let a: Vec<grafel.types.Typ> = [
+            typ(r, t[4..close].clone(), fi, sc, d + 1),
+            typ(r, t[close + 1..t.len()].clone(), fi, sc, d + 1),
+        ]
+        return composite("map", a)
+    }
+    if t.starts_with("<-chan ") { return of_one("chan", typ(r, t[7..t.len()].clone(), fi, sc, d + 1)) }
+    if t.starts_with("chan<- ") { return of_one("chan", typ(r, t[7..t.len()].clone(), fi, sc, d + 1)) }
+    if t.starts_with("chan ") {
+        let rest: str = t[5..t.len()].trim().clone()
+        if rest.starts_with("<- ") { rest = rest[3..rest.len()].clone() }
+        return of_one("chan", typ(r, rest, fi, sc, d + 1))
+    }
+    if t.starts_with("func(") {
+        let close = closing(t, 4)
+        if close >= t.len() { return composite("func", []) }
+        let out: Vec<grafel.types.Typ> = []
+        for x in results_of(t[close + 1..t.len()].clone()) { out.push(typ(r, x, fi, sc, d + 1)) }
+        return composite("func", out)
+    }
+    if t.starts_with("struct{") || t.starts_with("struct {") { return struct_typ(r, t, fi, sc, d) }
+    if t.starts_with("interface{") || t.starts_with("interface {") { return lib("iface") }
+    named_typ(r, t, fi, sc, d)
+}
+
+/// A struct written in place. An embedded field's name starts with `^`.
+fn struct_typ(r: R, t: str, fi: u32, sc: Scope, d: u32) -> grafel.types.Typ {
+    let open = first_byte(t, '{') ?? 0
+    let close = closing(t, open)
+    let o: Vec<(str, grafel.types.Typ)> = []
+    for field in split_go(t[open + 1..close].clone(), ';') {
+        let names = split_go(field, ',')
+        if names.len() == 0 { continue }
+        let last = names[names.len() - 1].clone()
+        match named_part(last) {
+            .Some(p) => {
+                let ft = typ(r, p.1, fi, sc, d + 1)
+                for i in 0..names.len() - 1 { o.push((names[i].clone(), ft.clone())) }
+                o.push((p.0.clone(), ft))
+            }
+            .None => {
+                let ft = typ(r, last, fi, sc, d + 1)
+                let base = last.replace("*", "")
+                let cut = base.split("[")
+                let parts = cut[0].split(".")
+                let short = parts[parts.len() - 1].clone()
+                o.push(("^$short", ft))
+            }
+        }
+    }
+    grafel.types.Typ { o, shape: true }
+}
+
+/// `Name`, `pkg.Name`, either with type arguments.
+fn named_typ(r: R, t: str, fi: u32, sc: Scope, d: u32) -> grafel.types.Typ {
+    let head = t.clone()
+    let args: Vec<grafel.types.Typ> = []
+    if first_byte(t, '[') is .Some(i) {
+        let close = closing(t, i)
+        for x in split_go(t[i + 1..close].clone(), ',') { args.push(typ(r, x, fi, sc, d + 1)) }
+        head = t[0..i].clone()
+    }
+    let f = fi.to_u64()
+    for i in 0..sc.locals.len() {
+        if sc.locals[i].0 == head {
+            // Its own text is read without the local types, so that a type cannot lead back to itself.
+            return typ(r, sc.locals[i].1, fi, Scope { names: sc.names.clone() }, d + 1)
+        }
+    }
+    if first_byte(head, '.') is .Some(i) {
+        let qualifier: str = head[0..i].clone()
+        let name: str = head[i + 1..head.len()].clone()
+        let path = r.files[f].imports.get_cloned(qualifier) ?? ""
+        if path == "" { return lib("ext:$qualifier.$name") }
+        let p = internal(r, fi, path)
+        if p == grafel.types.NONE { return grafel.types.library("ext:$path.$name", args) }
+        return decl_typ(r, pick_type(r, p, name, fi), args, d)
+    }
+    for i in 0..sc.names.len() {
+        if sc.names[i].0 == head {
+            let v = grafel.types.Typ { v: head.clone() }
+            let bound = sc.names[i].1.clone()
+            if bound != "" && d < 5 { v.a.push(typ(r, bound, fi, sc, d + 4)) }
+            return v
+        }
+    }
+    let own = pick_type(r, r.files[f].pkg, head, fi)
+    if own != grafel.types.NONE { return decl_typ(r, own, args, d) }
+    if is_builtin_type(head) { return lib(head) }
+    for i in 0..r.files[f].dots.len() {
+        let path = r.files[f].dots[i].clone()
+        let p = internal(r, fi, path)
+        if p == grafel.types.NONE { return lib("ext:$path.$head") }
+        let found = pick_type(r, p, head, fi)
+        if found != grafel.types.NONE { return decl_typ(r, found, args, d) }
+    }
+    grafel.types.unknown()
+}
+
+/// A declared type; an alias is what it stands for.
+fn decl_typ(r: R, id: u32, move args: Vec<grafel.types.Typ>, d: u32) -> grafel.types.Typ {
+    if id == grafel.types.NONE { return grafel.types.unknown() }
+    let i = id.to_u64()
+    if r.types[i].kind != "alias" { return grafel.types.project(id, args) }
+    let sc = Scope { names: r.types[i].tparams.clone() }
+    let target = typ(r, r.types[i].text, r.types[i].file, sc, d + 1)
+    grafel.types.subst(target, bind_names(r.types[i].tparams, args))
+}
+
+fn bind_names(params: [(str, str)], args: [grafel.types.Typ]) -> Vec<(str, grafel.types.Typ)> {
+    let out: Vec<(str, grafel.types.Typ)> = []
+    for i in 0..params.len() {
+        if i < args.len() { out.push((params[i].0.clone(), args[i].clone())) }
+    }
+    out
+}
+
+/// A defined type followed to what it is made of: `type B A` is made of what `A` is made of.
+fn underlying(r: R, move t: grafel.types.Typ) -> grafel.types.Typ {
+    let n: u32 = 0
+    while t.p != grafel.types.NONE && n < 8 {
+        let i = t.p.to_u64()
+        if r.types[i].kind != "type" { return t }
+        let sc = Scope { names: r.types[i].tparams.clone() }
+        let next = typ(r, r.types[i].text, r.types[i].file, sc, 0)
+        t = grafel.types.subst(next, bind_names(r.types[i].tparams, t.a))
+        n += 1
+    }
+    t
+}

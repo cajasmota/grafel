@@ -1,0 +1,344 @@
+/// CDK reader, part 7: from the facts of the languages to the entities and links that CDK code describes.
+/// What it reads, what it writes and what it does not: docs/formats.md, CDK.
+namespace grafel.cdk
+
+/// What one run gives the stage `cross`: the two files, the other inputs that were read, and what to say.
+pub struct Out { entities: Vec<u8>, links: Vec<u8>, inputs: Vec<u8>, said: Vec<str> }
+
+/// The rule table, read from the working directory as the other rule tables are.
+pub const TABLE: str = "rules/cdk/aws.json"
+
+/// The length of the frame that starts at `at`, checked.
+fn frame_end(b: [u8], at: u64) -> u64 fails { grafel.wire.Corrupt } {
+    if at + 4 > b.len() { fail grafel.wire.Corrupt { at } }
+    let len = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+    let end = at + 4 + len
+    if end > b.len() { fail grafel.wire.Corrupt { at } }
+    end
+}
+
+/// The files of one fact file: the path of each, where its saved tree is, and which use CDK. Rows are read where
+/// they are; none is copied.
+fn survey(b: [u8], extra: bool, mut paths: Vec<str>, mut trees: Map<str, Saved>, mut cdk: Vec<str>, mut apps: Vec<str>)
+    fails { grafel.wire.Corrupt }
+{
+    let at: u64 = 0
+    while at < b.len() {
+        let end = frame_end(b, at)?
+        let k = at + 4
+        let rec = b[0..end]
+        let ps = grafel.wire.get_str(rec, mut k)?
+        let path = std.text.from_utf8_slice(b[ps.from..ps.to]) ?? ""
+        let uses = false
+        let new_app = false
+        while k < end {
+            let kind = b[k]
+            k += 1
+            for _ in 0..4 { let _ = grafel.wire.get_uvarint(rec, mut k)? }
+            let x = grafel.wire.get_str(rec, mut k)?
+            let y = grafel.wire.get_str(rec, mut k)?
+            let _ = grafel.wire.get_str(rec, mut k)?
+            if kind == 'I' || kind == 'E' {
+                let m = std.text.from_utf8_slice(b[y.from..y.to]) ?? ""
+                if m.starts_with("aws-cdk-lib") || m.starts_with("@aws-cdk/") { uses = true }
+            } else if kind == 'N' {
+                let t = std.text.from_utf8_slice(b[x.from..x.to]) ?? ""
+                if t == "App" || t.ends_with(".App") { new_app = true }
+            } else if kind == 'Z' {
+                trees.insert("$path", Saved { extra, names: x.from, names_len: x.to - x.from, at: y.from, len: y.to - y.from })
+            }
+        }
+        if !extra { paths.push("$path") }
+        if uses && !extra { cdk.push("$path") }
+        if uses && new_app && !extra { apps.push("$path") }
+        at = end
+    }
+}
+
+fn contains_bytes(b: [u8], what: [u8]) -> bool {
+    if what.len() > b.len() { return false }
+    let first = what[0]
+    let last = b.len() - what.len()
+    for i in 0..=last {
+        if b[i] != first { continue }
+        let same = for j in 1..what.len() {
+            if b[i + j] != what[j] { break false }
+        } else { true }
+        if same { return true }
+    }
+    false
+}
+
+/// Reads every CDK app of the repository at `root`, whose facts are in `dir/<lang>`. No source file is read: the
+/// trees are those the first pass saved. One app at a time, and its result is kept in `dir/cross/apps` with what it
+/// was made from.
+pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "") -> Out
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
+{
+    let none = Out { entities: [], links: [], inputs: [], said: [] }
+    let typescript = false
+    for x in langs { if x == "typescript" { typescript = true } }
+    if !typescript { return none }
+    let facts_map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/typescript/syntax.facts"))?
+    defer { let _ = try std.ReadMap.close(move facts_map) }
+    let facts = facts_map.view_of()
+    if !contains_bytes(facts, b"aws-cdk") { return none }
+    // The files git does not list, when the first pass found any.
+    let extra: Vec<u8> = []
+    let extra_path = "$dir/typescript/syntax.extra"
+    if std.sys.Fs.exists(extra_path)? { extra = std.sys.Fs.read(extra_path)? }
+    let paths: Vec<str> = []
+    let trees: Map<str, Saved> = []
+    let cdk_files: Vec<str> = []
+    let app_files: Vec<str> = []
+    survey(facts, false, mut paths, mut trees, mut cdk_files, mut app_files)?
+    if cdk_files.len() == 0 { return none }
+    survey(extra.view_of(), true, mut paths, mut trees, mut cdk_files, mut app_files)?
+
+    let it = It.new()
+    let l = new_load(root, move paths, false)
+    l.trees = move trees
+    let table = std.sys.Fs.read(TABLE)?
+    let th = hex(std.crypto.sha256(table.view_of()))
+    l.inputs.insert(TABLE.clone(), th.clone())
+    try { load_table(mut it, table.view_of())? } catch {
+        std.json.Bad { at, .. } => fail grafel.rules.BadRule { file: TABLE, why: "not valid JSON at byte $at" },
+        std.Malformed { .. } => fail grafel.rules.BadRule { file: TABLE, why: "not valid UTF-8" },
+    }
+
+    let limits = field_of_val(it, it.table, "limits")
+    let steps = field_of_val(it, limits, "steps")
+    if get(it, steps) is .Num(v) && v > 0 { it.max_steps = v.to_u64() }
+    let memory = field_of_val(it, limits, "megabytes")
+    if get(it, memory) is .Num(m) && m > 0 && small(m) { it.max_bytes = m.to_u64() * 1000000 }
+    let mark = (it.vals.len(), it.objs.len(), it.arrs.len())
+    let names = listed_names(mut it, root, files)?
+    let apps = find_apps(mut it, mut l, cdk_files, app_files, names.view_of())?
+    say_unlisted(mut it, l, names.view_of())
+    if apps.len() == 0 {
+        let out = none
+        out.said = ["cdk: files use CDK but no app was found (no cdk.json with an app, no new App())"]
+        out.inputs = input_list(l)
+        return out
+    }
+
+    let world = World { ops: [], files: [], mains: [] }
+    for lang in langs {
+        if lean { read_part(mut world, "$dir/$lang", lang)? } else { read_entities(mut world, "$dir/$lang/entities.facts", lang)? }
+    }
+
+    // What every app depends on: the version of this stage, the rule table and which files there are.
+    let key = whole_key(th, l, facts)
+    let kept = "$dir/cross/apps"
+    std.sys.Fs.make_dir_all(kept)?
+    let seen = Checks { trees: [], files: [] }
+    let sink = grafel.emit.Sink.new("typescript")
+    let links = std.bytes.Bytes.new()
+    let total_res: u64 = 0
+    let pool = Pool { made: [], edges: [], exports: [], named: [] }
+    let said: Map<str, u64> = []
+    take_reports(mut it, mut said)
+    let inputs: Map<str, bool> = []
+    let names: Map<str, bool> = []
+    for a in 0..apps.len() {
+        let name = app_file(apps[a])
+        names.insert(name.clone(), true)
+        let path = "$kept/$name"
+        let done: AppOut = match load_app(path, key)? {
+            .Some(x) => if holds(x, l, world, facts, extra.view_of(), mut seen)? { x } else {
+                one_app(mut it, mut l, world, apps[a], a.to_u32(), mark, facts, extra.view_of(), path, key, mut seen)?
+            },
+            .None => one_app(mut it, mut l, world, apps[a], a.to_u32(), mark, facts, extra.view_of(), path, key, mut seen)?,
+        }
+        total_res += done.total
+        for r in done.reports { said.insert(r.0.clone(), (said.get_cloned(r.0) ?? 0) + r.1) }
+        for x in done.inputs { if !inputs.contains(x) { inputs.insert(x.clone(), true) } }
+        merge(mut pool, move done)
+    }
+    drop_others(kept, names)?
+    finish_pool(mut it, mut pool, mut sink, mut links)
+    take_reports(mut it, mut said)
+    // What was asked outside the apps, then by each app.
+    let listed = input_list(l)
+    let whole = std.text.from_utf8_slice(listed.view_of()) ?? ""
+    for line in whole.split("\n") { if line != "" { inputs.insert("$line\n", true) } }
+    let ins = std.bytes.Bytes.new()
+    for x in inputs.keys_view() { ins.push_str(x) }
+    let out = Out { entities: [], links: links.into_vec(), inputs: ins.into_vec(), said: [] }
+    out.entities = sink_bytes(mut sink, dir)?
+    // The sink's files are no part of the lean form; left there, they would outlive the apps they came from.
+    if lean { for f in ["entities.facts", "links.facts"] { std.sys.Fs.remove("$dir/cross/$f")? } }
+    let n = apps.len()
+    out.said.push("cdk: $n apps, $total_res resources")
+    for k in said.keys_view() {
+        let times = said.get_cloned(k) ?? 0
+        out.said.push("cdk: $k ($times)")
+    }
+    out
+}
+
+/// Moves what was reported so far into `into`.
+fn take_reports(mut it: It, mut into: Map<str, u64>) {
+    for k in it.reports.keys_view() {
+        let n = it.reports.get_cloned(k) ?? 0
+        into.insert(k.clone(), (into.get_cloned(k) ?? 0) + n)
+    }
+    it.reports.clear()
+}
+
+/// Loads, runs and reads out one app, keeps the result at `path`, and drops its trees.
+fn one_app(mut it: It, mut l: Load, w: World, a: App, number: u32, mark: (u64, u64, u64), facts: [u8], extra: [u8], path: str,
+    key: [u8; 32], mut seen: Checks) -> AppOut
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    drop_modules(mut it)
+    l.log.truncate(0)
+    l.packages_told = false
+    l.asked.truncate(0)
+    let wanted: Vec<(u32, str)> = []
+    load(mut it, mut l, facts, extra, a.entry, mut wanted)?
+    link_specs(mut it, mut l, wanted)?
+    reset(mut it, number, a.dir, a.entry, mark)
+    if it.mod_of_path.get_cloned(a.entry) is .Some(m) { run_module(mut it, m) }
+    let out = AppOut { pool: Pool { made: [], edges: [], exports: [], named: [] }, total: 0, reports: [], files: [], inputs: [], asked: [] }
+    out.total = emit_app(mut it, mut l, w, a.entry, mut out.pool)?
+    for k in it.reports.keys_view() { out.reports.push((k.clone(), it.reports.get_cloned(k) ?? 0)) }
+    it.reports.clear()
+    for i in 0..it.files.len() {
+        let f = it.files[i].clone()
+        let h = tree_hash(l, f, facts, extra, mut seen)
+        out.files.push((f, h))
+    }
+    let once: Map<str, bool> = []
+    for x in l.log {
+        if once.contains(x) { continue }
+        once.insert(x.clone(), true)
+        out.inputs.push(x.clone())
+    }
+    for q in l.asked { out.asked.push(Query { kind: q.kind, a: q.a.clone(), b: q.b.clone(), id: q.id }) }
+    save_app(path, key, out)?
+    drop_modules(mut it)
+    out
+}
+
+/// Gives back the trees of the last app. Cut, not replaced: the lists keep their room, at most that of the largest app.
+fn drop_modules(mut it: It) {
+    it.a.nodes.truncate(0)
+    it.a.kids.truncate(0)
+    it.files.truncate(0)
+    it.mods.truncate(0)
+    it.mod_of_path.clear()
+    it.spec_of.clear()
+}
+
+fn input_list(l: Load) -> Vec<u8> {
+    let o = std.bytes.Bytes.new()
+    for k in l.inputs.keys_view() {
+        let h = l.inputs.get_cloned(k) ?? "-"
+        o.push_str("$h\t$k\n")
+    }
+    o.into_vec()
+}
+
+/// The files of the repository: those of the run's list (`files`), else asked of git. Without them only the folders
+/// above the CDK files are looked at.
+fn listed_names(mut it: It, root: str, files: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { grafel.wire.Corrupt } {
+    try { grafel.files.names(root, files)? } catch {
+        std.sys.IoError { .. } => {
+            report(mut it, "git could not list the cdk.json files: only folders above CDK files were looked at")
+            []
+        }
+        _ => ?,
+    }
+}
+
+/// The apps: one for each cdk.json above a CDK file, then every other file that makes an `App`.
+fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let out: Vec<App> = []
+    let seen: Map<str, bool> = []
+    let dirs: Vec<str> = []
+    for f in cdk_files {
+        for d in folders(f) {
+            if seen.contains(d) { break }
+            seen.insert(d.clone(), true)
+            dirs.push(d.clone())
+        }
+    }
+    for d in listed_apps(names) {
+        if !seen.contains(d) {
+            seen.insert(d.clone(), true)
+            dirs.push(d.clone())
+        }
+    }
+    let covered: Vec<str> = []
+    let taken: Map<str, bool> = []
+    for d in dirs {
+        let file = join_rel(d, "cdk.json")
+        let .Some(j) = read_json(mut it, mut l, file)? else { continue }
+        let command = tstr(it, j, "app")
+        if entry_of(mut it, mut l, d, command)? is .Some(e) {
+            if !taken.contains(e) {
+                taken.insert(e.clone(), true)
+                covered.push(d.clone())
+                out.push(App { entry: e, dir: d.clone() })
+            }
+        }
+    }
+    for f in app_files {
+        if taken.contains(f) || is_test_path(f) { continue }
+        let under = false
+        for d in covered { if d == "" || f.starts_with("$d/") { under = true } }
+        if under { continue }
+        // Without cdk.json, paths start at the folder with the nearest package.json.
+        let dir = ""
+        let up = folders(f)
+        for i in 0..up.len() {
+            let pj = join_rel(up[i], "package.json")
+            if input(mut l, pj)? is .Some(_) { dir = up[i].clone(); break }
+        }
+        out.push(App { entry: f.clone(), dir })
+    }
+    out
+}
+
+/// Everything that belongs to one run of one app is dropped before the next.
+/// Lists are cut and not replaced: assigning a new empty list here kept the old one's memory (11 MB an app).
+fn reset(mut it: It, app: u32, dir: str, name: str, mark: (u64, u64, u64)) {
+    it.app = app
+    it.app_dir = dir.clone()
+    it.res.truncate(0)
+    it.libs.truncate(0)
+    it.links.truncate(0)
+    it.grants.truncate(0)
+    it.codes.truncate(0)
+    it.roles.clear()
+    it.scopes.truncate(0)
+    it.classes.truncate(0)
+    // What the rule table was read into stays; the heap of the last app goes.
+    it.vals.truncate(mark.0)
+    it.objs.truncate(mark.1)
+    it.arrs.truncate(mark.2)
+    it.bytes = 0
+    it.spent = false
+    it.active.truncate(0)
+    it.exports.truncate(0)
+    it.machines.truncate(0)
+    it.sedges.truncate(0)
+    it.exported.clear()
+    it.subbed.clear()
+    it.stringified.clear()
+    it.app_name = name.clone()
+    it.cond = ""
+    it.via = ""
+    it.rets.truncate(0)
+    it.depth = 0
+    it.steps = 0
+    it.paths.clear()
+    it.envs.truncate(0)
+    for i in 0..it.mods.len() {
+        let s = new_scope(mut it, NONE, i.to_u32())
+        it.mods[i].scope = s
+        it.mods[i].state = 0
+    }
+}

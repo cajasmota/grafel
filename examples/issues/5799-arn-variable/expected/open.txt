@@ -1,0 +1,19 @@
+issue #5799 (open): feat(extract/aws): resolve publish target through variable / injected-config / wrapper-struct ARNs
+
+setup: git init; git add -A
+command: gp index <this folder> <index folder> --lean   (run from the root of the gp sources); links read from <index folder>/graph.db
+
+expected (written before the run):
+EXPECT publisher handler -> topic "orders" (SENDS_TO/PUBLISHES_TO) through env var set by CDK and through a wrapper class field
+
+verdict: missing - publish through a wrapper class field is not linked. Needs wrapper summaries
+
+came:
+S in cdk/stack.ts -EXTENDS-> ext:ext:Stack [ext] :9
+S.constructor in cdk/stack.ts -CALLS-> ext:?fromAsset [UNRESOLVED] :14
+Bus.emit in fn/bus.ts -CALLS-> ext:ext: in aws-sdk/client-sns.SNSClient.send [ext] :5
+handler in fn/pub.ts -CALLS-> Bus.emit in fn/bus.ts :3
+topic orders -PASSES_NAME-> n10 Pub [14] :15
+n10 Pub -RUNS-> handler in fn/pub.ts [14] :14
+NODE topic orders in cdk/stack.ts
+NODE n10 Pub in cdk/stack.ts
