@@ -43,3 +43,68 @@ test "a tool name the server does not list is -32602" {
 test "a notifications/cancelled message gets no answer" {
     assert answer(fake_server(), std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}"), { _n, _a => ToolOut { text: "", bad: false } }) is .None
 }
+
+test "a JSON-RPC batch gets an array of answers and notifications get none" {
+    let s = reply("[{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"},{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"},{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"x\":1}}}]")?
+    assert s.starts_with("[{\"jsonrpc\":\"2.0\",\"id\":7") && s.contains("},{\"jsonrpc\":\"2.0\",\"id\":8") && s.ends_with("\"isError\":false}}]")
+    let empty = reply("[]")?
+    assert empty.contains("\"code\":-32600") && empty.starts_with("{")
+}
+
+test "initialize must not be part of a JSON-RPC batch" {
+    let s = reply("[{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}]")?
+    assert s.contains("\"id\":9") && s.contains("\"code\":-32600")
+}
+
+test "a notification with an id is an invalid request" {
+    let s = reply("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"notifications/cancelled\"}")?
+    assert s.contains("\"id\":10") && s.contains("\"code\":-32600")
+}
+
+test "a modern request protocol version that is not a string is -32602" {
+    let s = reply("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":1,\"io.modelcontextprotocol/clientCapabilities\":{}}}}")?
+    assert s.contains("\"id\":11") && s.contains("\"code\":-32602")
+}
+
+test "a modern request with capabilities but no protocol version is -32602" {
+    let s = reply("{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/clientCapabilities\":{}}}}")?
+    assert s.contains("\"id\":12") && s.contains("\"code\":-32602")
+}
+
+test "a modern request for a legacy version lists only versions that work in _meta" {
+    let s = reply("{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2025-11-25\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}")?
+    assert s.contains("\"code\":-32022") && s.contains("\"supported\":[\"2026-07-28\"]") && !s.contains("\"supported\":[\"2026-07-28\",\"2025-11-25\"")
+}
+
+test "a tool schema that is not a JSON object is refused with a clear message" {
+    let tools: Vec<Tool> = [
+        Tool { name: "bad", description: "bad schema", schema: "{\"type\":\"object\"" },
+    ]
+    let s = Server { name: "fake", version: "9", instructions: "for tests", tools }
+    match check_server(s) {
+        .Some(why) => assert why.contains("bad") && why.contains("inputSchema"),
+        .None => assert false,
+    }
+    let null_tools: Vec<Tool> = [Tool { name: "nil", description: "null schema", schema: "null" }]
+    let ns = Server { name: "fake", version: "9", instructions: "for tests", tools: null_tools }
+    match check_server(ns) {
+        .Some(why) => assert why.contains("JSON object") && why.contains("nil"),
+        .None => assert false,
+    }
+}
+
+test "a tool schema with line breaks is answered on one line" {
+    let tools: Vec<Tool> = [
+        Tool { name: "multi", description: "multi-line schema", schema: "{\n  \"type\": \"object\",\n  \"properties\": {\"text\": {\"type\": \"string\"}}\n}" },
+    ]
+    let s = Server { name: "fake", version: "9", instructions: "for tests", tools }
+    match check_server(s) {
+        .Some(why) => assert false,
+        .None => {},
+    }
+    let out = answer(s, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"tools/list\"}"), { _n, _a => ToolOut { text: "", bad: false } })
+    match out {
+        .Some(text) => assert !text.contains("\n") && text.contains("\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}"),
+        .None => assert false,
+    }
+}

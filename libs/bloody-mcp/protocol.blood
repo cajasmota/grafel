@@ -12,9 +12,39 @@ pub struct Server { name: str, version: str, instructions: str, tools: Vec<Tool>
 
 priv fn modern_version() -> str { "2026-07-28" }
 priv fn legacy_default() -> str { "2025-11-25" }
-priv fn supported_json() -> str { "[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\",\"2025-03-26\",\"2024-11-05\"]" }
+priv fn supported_json() -> str { "[\"2026-07-28\"]" }
 priv fn version_key() -> str { "io.modelcontextprotocol/protocolVersion" }
 priv fn caps_key() -> str { "io.modelcontextprotocol/clientCapabilities" }
+
+/// Checks the server once when it is made: every tool schema must be a JSON object. Returns the clear reason when not.
+pub fn check_server(s: Server) -> Option<str> {
+    for t in s.tools {
+        match schema_problem(t.name, t.schema) {
+            .Some(why) => return .Some(why),
+            .None => {},
+        }
+    }
+    .None
+}
+
+/// Why `schema` is not a JSON object, or .None when it is one.
+priv fn schema_problem(name: str, schema: str) -> Option<str> {
+    let raw = std.bytes.of_str(schema)
+    if !exactly_one_doc(raw.view_of()) {
+        return .Some("tool \"$name\" inputSchema must be a JSON object: it is not valid JSON")
+    }
+    let c = std.json.Cursor.new(raw.view_of())
+    let d = try { c.next_doc()? } catch { std.json.Bad { .. } => return .Some("tool \"$name\" inputSchema must be a JSON object: it is not valid JSON") }
+    let doc = match d {
+        .Some(x) => x,
+        .None => return .Some("tool \"$name\" inputSchema must be a JSON object: it is not valid JSON"),
+    }
+    let kind = try { doc.kind()? } catch { std.json.Bad { .. } => return .Some("tool \"$name\" inputSchema must be a JSON object: it is not valid JSON") }
+    match kind {
+        std.json.Kind.Object => .None,
+        other => .Some("tool \"$name\" inputSchema must be a JSON object, got $other"),
+    }
+}
 
 /// Answers one JSON-RPC line, or .None for a notification or a response. `run` runs a tool by name, with its arguments as a JSON object.
 pub fn answer(s: Server, line: [u8], run: (str, [u8]) -> ToolOut) -> Option<str> {
@@ -27,11 +57,51 @@ pub fn answer(s: Server, line: [u8], run: (str, [u8]) -> ToolOut) -> Option<str>
         .Some(d) => d,
     }
     if !trailing_ok { return .Some(finish(reply_err(null_id(), -32700, "parse error"))) }
-    let r = try { respond(s, d, run)? } catch { std.json.Bad { .. } => .Some(reply_err(null_id(), -32600, "invalid request")) }
+    let r = if is_array(d) {
+        try { batch(s, d, run)? } catch { std.json.Bad { .. } => .Some(reply_err(null_id(), -32600, "invalid request")) }
+    } else {
+        one(s, d, run, false)
+    }
     match r {
         .None => .None,
         .Some(b) => .Some(finish(b)),
     }
+}
+
+/// One message of a JSON-RPC batch, or a single message. A JSON error becomes -32600.
+priv fn one(s: Server, d: std.json.Cursor, run: (str, [u8]) -> ToolOut, batched: bool) -> Option<std.bytes.Bytes> {
+    try { respond(s, d, run, batched)? } catch { std.json.Bad { .. } => .Some(reply_err(null_id(), -32600, "invalid request")) }
+}
+
+/// A JSON-RPC batch array: one answer per request, notifications left out. An empty array is one invalid request.
+priv fn batch(s: Server, d: std.json.Cursor, run: (str, [u8]) -> ToolOut) -> Option<std.bytes.Bytes> fails { std.json.Bad } {
+    let out = std.bytes.Bytes.new()
+    put(mut out, "[")
+    let first = true
+    let any = false
+    let count: u64 = 0
+    let it = d
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => {
+                count += 1
+                match one(s, e, run, true) {
+                    .None => {}
+                    .Some(b) => {
+                        if !first { put(mut out, ",") }
+                        first = false
+                        out.push_bytes(b.view_of())
+                        any = true
+                    },
+                }
+            },
+        }
+    }
+    if count == 0 { return .Some(reply_err(null_id(), -32600, "invalid request: empty batch")) }
+    if !any { return .None }
+    put(mut out, "]")
+    .Some(out)
 }
 
 /// The line holds one JSON value and nothing after it. A second value, or junk, is refused.
@@ -52,7 +122,7 @@ priv fn next_is_doc(mut c: std.json.Cursor) -> bool {
 }
 
 /// One request object. Notifications and responses give .None; a bad request gives an error with its id.
-priv fn respond(s: Server, d: std.json.Cursor, run: (str, [u8]) -> ToolOut) -> Option<std.bytes.Bytes> fails { std.json.Bad } {
+priv fn respond(s: Server, d: std.json.Cursor, run: (str, [u8]) -> ToolOut, batched: bool) -> Option<std.bytes.Bytes> fails { std.json.Bad } {
     if !is_object(d) { return .Some(reply_err(null_id(), -32600, "the request is not a JSON object")) }
     let idc = match member(d, "id") {
         .None => return .None,
@@ -68,7 +138,8 @@ priv fn respond(s: Server, d: std.json.Cursor, run: (str, [u8]) -> ToolOut) -> O
         }
     }
     if !version_ok(d) { return .Some(reply_err(id.view_of(), -32600, "jsonrpc must be \"2.0\"")) }
-    if m.starts_with("notifications/") { return .None }
+    if m.starts_with("notifications/") { return .Some(reply_err(id.view_of(), -32600, "a notification must not include an id")) }
+    if batched && m == "initialize" { return .Some(reply_err(id.view_of(), -32600, "initialize must not be part of a batch")) }
     let params = obj_member(d, "params")
     let meta: Option<std.json.Cursor> = match params {
         .None => std.Option.None,
@@ -80,7 +151,15 @@ priv fn respond(s: Server, d: std.json.Cursor, run: (str, [u8]) -> ToolOut) -> O
         .Some(mt) => member(mt, version_key()),
     }
     match version {
-        .None => .Some(legacy(s, id.view_of(), m, params, run)?),
+        .None => {
+            match meta {
+                .Some(mt) => if has_key(mt, caps_key()) {
+                    return .Some(reply_err(id.view_of(), -32602, "request is missing io.modelcontextprotocol/protocolVersion"))
+                },
+                .None => {},
+            }
+            .Some(legacy(s, id.view_of(), m, params, run)?)
+        },
         .Some(v) => .Some(modern(s, id.view_of(), m, params, meta, v, run)?),
     }
 }
@@ -122,12 +201,11 @@ priv fn legacy(s: Server, id: [u8], m: str, params: Option<std.json.Cursor>, run
 
 /// A request in the modern era: its `_meta` carries the version key. Only the supported version is answered.
 priv fn modern(s: Server, id: [u8], m: str, params: Option<std.json.Cursor>, meta: Option<std.json.Cursor>, v: std.json.Cursor, run: (str, [u8]) -> ToolOut) -> std.bytes.Bytes fails { std.json.Bad } {
-    let asked = str_of_cursor(v)
-    let ok = match asked {
-        .Some(x) => x == modern_version(),
-        .None => false,
+    let asked = match str_of_cursor(v) {
+        .Some(x) => x,
+        .None => return reply_err(id, -32602, "io.modelcontextprotocol/protocolVersion must be a string"),
     }
-    if !ok {
+    if asked != modern_version() {
         let data = std.bytes.Bytes.new()
         put(mut data, "{\"supported\":")
         put(mut data, supported_json())
@@ -213,11 +291,37 @@ priv fn tools_array(s: Server) -> std.bytes.Bytes {
         put(mut out, ",\"description\":")
         quoted(mut out, t.description)
         put(mut out, ",\"inputSchema\":")
-        put(mut out, t.schema)
+        put_schema(mut out, t.schema)
         put(mut out, "}")
     }
     put(mut out, "]")
     out
+}
+
+/// Appends a schema as compact JSON. Line breaks outside strings would split the message.
+priv fn put_schema(mut out: std.bytes.Bytes, schema: str) {
+    let raw = std.bytes.of_str(schema)
+    let bytes = raw.view_of()
+    let in_text = false
+    let escaped = false
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if in_text {
+            out.push_byte(b)
+            if escaped {
+                escaped = false
+            } else if b == 92 {
+                escaped = true
+            } else if b == 34 {
+                in_text = false
+            }
+        } else if b == 34 {
+            in_text = true
+            out.push_byte(b)
+        } else if b != 32 && b != 9 && b != 10 && b != 13 {
+            out.push_byte(b)
+        }
+    }
 }
 
 /// A legacy result: the body inside braces, with nothing else.
@@ -311,6 +415,10 @@ priv fn internal_line() -> str {
 
 priv fn is_object(c: std.json.Cursor) -> bool {
     try { c.kind()? == std.json.Kind.Object } catch { std.json.Bad { .. } => false }
+}
+
+priv fn is_array(c: std.json.Cursor) -> bool {
+    try { c.kind()? == std.json.Kind.Array } catch { std.json.Bad { .. } => false }
 }
 
 /// The member `key` of `c`, when `c` is an object that has it. Otherwise .None.
