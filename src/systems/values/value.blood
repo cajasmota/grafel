@@ -31,11 +31,9 @@ pub const TOK_TEXT: u8 = 0
 pub const TOK_SET: u8 = 1
 pub const TOK_ANY: u8 = 2
 pub struct Tok { pub kind: u8, pub text: str, pub prof: str }
-/// One entry of an object: a key and its value, or a spread value.
 pub struct Field { pub name: str, pub value: u32, pub spread: bool }
 @derive(Copy)
 struct Val { kind: u8, a: u32, b: u32, start: u64, len: u64 }
-/// The arena of all values of a run. A value is its number here.
 pub struct Values {
     vals: Vec<Val> = [],
     kids: Vec<u32> = [],
@@ -859,7 +857,6 @@ pub fn path_of(toks: [Tok]) -> (str, bool) {
     let text = std.text.from_utf8(out) ?? ""
     if text.len() == 0 { ("/", tail) } else { (text, tail) }
 }
-/// Views of a value for the evaluator and its dump.
 pub fn val_kind(vs: Values, v: u32) -> u8 { vs.vals[v.to_u64()].kind }
 pub fn val_a(vs: Values, v: u32) -> u32 { vs.vals[v.to_u64()].a }
 pub fn val_b(vs: Values, v: u32) -> u32 { vs.vals[v.to_u64()].b }
@@ -867,7 +864,6 @@ pub fn val_len(vs: Values, v: u32) -> u32 { vs.vals[v.to_u64()].len.to_u32() }
 pub fn val_child(vs: Values, v: u32, i: u32) -> u32 { vs.kids[vs.vals[v.to_u64()].start + i.to_u64()] }
 pub fn fn_at(vs: Values, id: u32) -> (u32, u32) { vs.funcs[id.to_u64()] }
 pub fn text_at(vs: Values, id: u32) -> str { vs.texts[id.to_u64()].clone() }
-/// Joins a key and its value to an object value.
 pub fn obj_append(mut vs: Values, v: u32, name: str, val: u32) -> u32 {
     let at = vs.vals[v.to_u64()].start
     let n = vs.vals[v.to_u64()].len

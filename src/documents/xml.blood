@@ -434,7 +434,6 @@ fn parse_element(mut p: Xp) -> u32 fails { Bad } {
     n
 }
 
-/// Reads XML bytes, converting the declared encoding when it is Latin-1 or Windows-1252.
 pub fn read_xml(bytes: [u8]) -> Tree fails { Bad } {
     let b = decode_input(bytes)?
     try { std.text.from_utf8_slice(b.view_of())? } catch { std.Malformed { .. } => fail xbad(1, "not UTF-8") }

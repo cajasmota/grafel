@@ -19,14 +19,12 @@ pub struct Tree {
     tag: Vec<u32>,
     line: Vec<u32>,
     first: Vec<u32>,
-    /// The last child, so that a child is added at once.
     last: Vec<u32>,
     next: Vec<u32>,
     parent: Vec<u32>,
     strs: Vec<str>,
 }
 
-/// A tree with only its root list, node 0.
 pub fn Tree.new() -> Tree {
     Tree {
         kind: [LIST],
@@ -71,9 +69,8 @@ pub fn append_child(mut t: Tree, parent: u32, child: u32) {
     t.last[pi] = child
 }
 
-/// One map entry: a key already interned, and a child node not yet in a list.
+/// The key is already interned and the child is in no list yet.
 pub fn map_put(mut t: Tree, map: u32, key: u32, child: u32) {
-    // Replace an earlier entry of the same key by taking the old one out of the child list.
     let ks = t.strs[key.to_u64()].clone()
     let prev: u32 = NONE
     let c = t.first[map.to_u64()]
@@ -132,7 +129,6 @@ pub fn path(t: Tree, node: u32) -> str {
     std.text.join(parts, ".")
 }
 
-/// Copies a subtree for an alias. The copy's line is the line of the alias.
 pub fn copy_subtree(mut t: Tree, src: u32, alias_line: u32) -> u32 fails { Bad } {
     copy_node(mut t, src, true, alias_line)?
 }
@@ -197,7 +193,6 @@ pub fn render(t: Tree) -> str {
     std.text.join(out, "\n")
 }
 
-/// Classifies a plain scalar, as YAML and JSON do: number, bool, null, else text.
 pub fn kind_of_plain(s: str) -> u8 {
     if s == "" || s == "~" || s == "null" || s == "Null" || s == "NULL" { return NULL }
     if s == "true" || s == "True" || s == "TRUE" || s == "false" || s == "False" || s == "FALSE" { return BOOL }
@@ -219,7 +214,6 @@ fn is_number(s: str) -> bool {
         i += 1
         if i == n { return false }
     }
-    // 0x, 0o and 0b integers.
     if i + 2 <= n && s.byte(i) == '0' {
         let b = s.byte(i + 1)
         if b == 'x' || b == 'X' {

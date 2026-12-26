@@ -140,7 +140,6 @@ fn offer_file_has(mut st: Eval, ix: Index, mut ld: Loaded, fsi: u32) -> bool nee
     let _ = st
     at(mut ld, ix, fsi).has_offer
 }
-/// The name of the handler node of a route call, or None when the method is not a route method.
 pub fn offer_handler_name(of: OfferRule, method: str, raw: str) -> Option<str> {
     match offer_verb(of, method) {
         .Some(verb) => .Some("handler of $verb ${offer_join_paths("", raw)}"),
@@ -176,7 +175,6 @@ fn offer_inst(vs: Values, v: u32) -> Option<(str, str, str)> needs { bloody.sqli
     if id == "" { return .None }
     .Some((kind, id, prefix))
 }
-/// A call that constructs an app or a router value.
 pub fn offer_ctor(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     n: u32, fsi: u32, fi: u32, d: u32) -> Option<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if st.offers.apps.len() == 0 && st.offers.routers.len() == 0 { return .None }
@@ -374,7 +372,6 @@ fn offer_mount(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         }
     } else if of.mount_prefix_arg.to_u64() < pos.len()
         && pos.len() == of.mount_prefix_arg.to_u64() + 1 {
-        // Only the router was given: the mount is at `/`.
         tv0 = pos[of.mount_prefix_arg.to_u64()]
         let one: Vec<str> = ["/".clone()]
         prefixes = one
@@ -399,7 +396,6 @@ fn offer_mount(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         })
     }
 }
-/// The endpoints offered by registration calls, with their handler when it can be followed.
 pub fn offers_scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     of: OfferRule, seed: Vec<u32>) -> Vec<OfferFound> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let order: Vec<u32> = []
@@ -537,9 +533,8 @@ pub fn offer_handler_list(db: bloody.sqlite.Db, offered: Vec<OfferFound>) -> str
 
 struct Handler { path: str, line: i64, local: str, full: str }
 
-/// Names each anonymous handler node of the graph.db being written after its whole address, and takes away those
-/// that no endpoint was made for; their calls go to the function or file around them. Run with every write of
-/// graph.db: the linker cannot know the mounts, so its rows have the nodes as the files show them.
+/// Names each anonymous handler by its whole address and drops those no endpoint was made for.
+/// The linker cannot know the mounts, so this runs with every write of graph.db.
 pub fn handlers_apply(dir: str) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let list = "$dir/cross/needs/handlers"
     if !std.sys.Fs.exists(list)? { return }

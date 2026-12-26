@@ -1,5 +1,5 @@
-/// CDK reader, part 6: which files make up the apps of a repository. Nothing is read unless the TypeScript facts
-/// name a CDK package.
+/// Which files make up the apps of a repository.
+/// Nothing is read unless the TypeScript facts name a CDK package.
 namespace grafel.cdk
 
 /// A CDK app: its entry file, the folder that relative paths start from, and the classes that are the app when the
@@ -10,35 +10,27 @@ struct App { entry: str, dir: str, classes: Vec<ClassRoot> }
 @derive(Copy)
 struct Saved { extra: bool, names: u64, names_len: u64, at: u64, len: u64 }
 
-/// What the loading needs besides the program: the sources tracked, the saved trees, packages and aliases.
 struct Load {
     root: str
     files: Map<str, u32>
     paths: Vec<str>
-    /// Folder of a package by its name, filled when the first bare import asks.
     packages: Map<str, str>
     scanned: bool
-    /// tsconfig aliases by folder: (pattern, target) pairs, targets from the root.
     aliases: Map<str, Vec<(str, str)>>
     /// Every other file that was asked for, with the hash of what was there (`-` when nothing was, `+` when only
     /// that it was there was asked).
     inputs: Map<str, str>
-    /// The saved tree of each file that has one.
     trees: Map<str, Saved>
     /// The first pass: files git does not list are looked for on disk. Else only those it left a tree of.
     disk: bool
-    /// What was asked since the current app began, as lines of cross/inputs.
     log: Vec<str>
     /// The lines behind `packages`, and behind each folder's `aliases`: an app that uses them used those files.
     package_log: Vec<str>
     /// Whether `log` has the lines of `package_log` already: they are the same for every import of an app.
     packages_told: bool
     alias_log: Map<str, Vec<str>>
-    /// What was asked about the functions of the other languages since the current app began.
     asked: Vec<Query>
-    /// The start files git does not list, to be asked about all at once.
     unlisted: Vec<str>
-    /// Whether the main working folder of a git worktree was looked for, and where it is (empty when none).
     main_checked: bool
     main_root: str
 }
@@ -55,7 +47,6 @@ fn new_load(root: str, move paths: Vec<str>, disk: bool) -> Load {
     l
 }
 
-/// Remembers one thing asked of the file system.
 fn noted(mut l: Load, full: str, h: str) {
     if !l.inputs.contains(full) { l.inputs.insert(full.clone(), h.clone()) }
     l.log.push("$h\t$full\n")
@@ -75,7 +66,6 @@ fn hex(b: [u8]) -> str {
     o.into_str_lossy()
 }
 
-/// A path with `.` and `..` resolved, keeping its leading `/`.
 fn clean_path(p: str) -> str {
     let out: Vec<str> = []
     let s0 = grafel.places.slash_path(p)
@@ -193,7 +183,6 @@ fn strip_json(b: [u8]) -> Vec<u8> {
     out
 }
 
-/// A JSON file as a value, or .None when it is not there or not JSON (which is reported).
 fn read_json(mut it: It, mut l: Load, path: str) -> Option<u32> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     let .Some(data) = input(mut l, path)? else { return .None }
     let clean = strip_json(data.view_of())
@@ -209,7 +198,6 @@ fn read_json(mut it: It, mut l: Load, path: str) -> Option<u32> needs { std.sys.
     }
 }
 
-/// The source a specifier without extension means, among the tracked files.
 fn source_at(l: Load, p: str) -> Option<str> {
     if p.ends_with(".ts") && l.files.contains(p) { return .Some(p.clone()) }
     let base = if p.ends_with(".js") { p[0..p.len() - 3].clone() } else { p.clone() }
@@ -263,7 +251,6 @@ fn on_disk(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs , grafel.place
     .None
 }
 
-/// The tracked source a path means, else the one on disk. One that is nowhere is remembered as an input.
 fn find_source(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if source_at(l, p) is .Some(f) { return .Some(f) }
     if on_disk(mut l, p)? is .Some(f) { return .Some(f) }
@@ -274,7 +261,6 @@ fn find_source(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs , grafel.p
     .None
 }
 
-/// The folders from a file up to the root, the nearest first; "" is the root.
 fn folders(path: str) -> Vec<str> {
     let out: Vec<str> = []
     let d = dir_of(path)
@@ -345,7 +331,6 @@ fn read_aliases(mut it: It, mut l: Load, file: str, depth: u32, mut out: Vec<(st
     }
 }
 
-/// The aliases of the nearest tsconfig.json above a file.
 fn aliases_for(mut it: It, mut l: Load, path: str) -> Vec<(str, str)> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     let dir = dir_of(path)
     if l.aliases.get_cloned(dir) is .Some(a) {
@@ -368,7 +353,6 @@ fn aliases_for(mut it: It, mut l: Load, path: str) -> Vec<(str, str)> needs { st
     out
 }
 
-/// The tracked source an import means, or .None for a library.
 fn resolve_spec(mut it: It, mut l: Load, from: str, spec: str) -> Option<str> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if spec.starts_with(".") {
         let p = join_rel(dir_of(from), spec)
@@ -425,7 +409,6 @@ fn resolve_spec(mut it: It, mut l: Load, from: str, spec: str) -> Option<str> ne
     .None
 }
 
-/// Adds the file at `path` to the program as a module, from its saved tree in `b`; returns its number.
 fn add_module(mut it: It, path: str, b: [u8], at: Saved) -> u32 fails { grafel.wire.Corrupt } {
     let m = it.mods.len().to_u32()
     let imports: Vec<Imp> = []
@@ -437,7 +420,6 @@ fn add_module(mut it: It, path: str, b: [u8], at: Saved) -> u32 fails { grafel.w
     m
 }
 
-/// The module specifiers a module names: imports, re-exports and `require`.
 fn specs_of(it: It, m: u32, first_node: u64) -> Vec<str> {
     let out: Vec<str> = []
     let i = m.to_u64()
@@ -456,7 +438,6 @@ fn specs_of(it: It, m: u32, first_node: u64) -> Vec<str> {
     out
 }
 
-/// Loads a file and everything of the repository it reaches. `wanted` collects what each module names.
 fn load(mut it: It, mut l: Load, facts: [u8], extra: [u8], entry: str, mut wanted: Vec<(u32, str)>)
     needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
@@ -480,7 +461,6 @@ fn load(mut it: It, mut l: Load, facts: [u8], extra: [u8], entry: str, mut wante
     }
 }
 
-/// Records which module each specifier of each module means, once all are loaded.
 fn link_specs(mut it: It, mut l: Load, wanted: [(u32, str)]) needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     for i in 0..wanted.len() {
         let m = wanted[i].0
@@ -495,10 +475,8 @@ fn link_specs(mut it: It, mut l: Load, wanted: [(u32, str)]) needs { std.sys.Fs 
     }
 }
 
-/// Where the entry file a cdk.json names is: found, missing (with its path in the command), or not nameable.
 enum StartFile { Found(str), Missing(str), NoFile }
 
-/// The entry file that the `app` command of a cdk.json names. What could not be read is said.
 fn entry_of(mut it: It, mut l: Load, dir: str, command: str) -> StartFile
     needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError }
 {

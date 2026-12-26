@@ -1,7 +1,6 @@
-/// CDK reader, part 9: which stage a resource belongs to, and what differs between the copies.
-/// A stage is seen by the structure of the program: a `Stage` object, or stacks of one class that differ only in the
-/// stage's configuration (a property listed in `stage_props` of the rule table, or the account and region).
-/// Three answers are kept apart: in the stage, not in it, not known (a condition the code does not decide).
+/// Which stage a resource belongs to, and what differs between the copies of a stack.
+/// A stage is a Stage object, or stacks of one class that differ only in stage_props, account or region.
+/// Three answers are kept apart: in the stage, not in it, not known.
 namespace grafel.cdk
 
 /// Per resource of one app: its stage ("" for none, "?" for unknown), its name inside the stage and the group of
@@ -28,7 +27,6 @@ fn last_id(path: str) -> str {
     p[p.len() - 1].clone()
 }
 
-/// The stage a stack is configured with, and the account and region it is for.
 fn config_of(it: It, r: u32) -> (str, str) {
     let props = it.res[r.to_u64()].props
     let .Obj(o) = get(it, props) else { return ("", "") }
@@ -87,7 +85,6 @@ fn stages_of(it: It) -> Stages {
         root_at.push(r)
         if r == i.to_u32() { roots.push(r) }
     }
-    // Per root: its stage name, and per group whether the copies are stages.
     let names: Map<u32, str> = []
     let members: Map<str, Vec<u32>> = []
     for r in roots { members.push_entry(group_of(it, r), r) }
@@ -157,7 +154,6 @@ fn about_stage(it: It, cond: str) -> bool {
     cond.starts_with("env=") || cond.starts_with("env!=")
 }
 
-/// A value as text for comparing the copies of a resource.
 fn setting_text(it: It, st: Stages, v: u32, depth: u32) -> str {
     if depth > 4 { return "?" }
     if known_str(it, v) is .Some(s) { return s }
@@ -186,7 +182,6 @@ fn setting_text(it: It, st: Stages, v: u32, depth: u32) -> str {
     }
 }
 
-/// What a copy is configured with: memory, time limit, whether it is on, its name and its environment.
 fn settings(it: It, st: Stages, r: u32) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     let i = r.to_u64()
@@ -230,7 +225,6 @@ fn differences(stages: str, values: [(str, str, str)]) -> str {
     std.text.join(out, ";")
 }
 
-/// The words of a stage's id, as positions: parts at `-`, `_`, `/`, `.`, and where the case changes.
 fn words(s: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let from: u64 = 0
@@ -293,7 +287,6 @@ fn all_same(ids: [str], all: [Vec<(u64, u64)>], i: u64, from_end: bool) -> bool 
     true
 }
 
-/// A path with each unknown piece shown as `?`.
 fn without_unknowns(s: str) -> str {
     let o = std.bytes.Bytes.new()
     let i: u64 = 0
@@ -311,14 +304,12 @@ fn without_unknowns(s: str) -> str {
     o.into_str_lossy()
 }
 
-/// The last `k` parts of a construct path.
 fn last_parts(path: str, k: u64) -> str {
     let p = path.split("/")
     if k >= p.len() { return path.clone() }
     std.text.join(p[p.len() - k..p.len()].to_vec(), "/")
 }
 
-/// The name at the end of an ARN or a queue URL; any other text as it is.
 fn arn_tail(s: str) -> str {
     if !s.starts_with("arn:") && !s.starts_with("https://") { return s.clone() }
     let p = s.split("/")

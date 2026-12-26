@@ -1,5 +1,4 @@
-/// CDK reader, part 4: members, calls, classes of the project, and the few built-ins of JavaScript that
-/// construction code uses.
+/// Members, calls and classes of the project, and the few JavaScript built-ins that construction code uses.
 namespace grafel.cdk
 
 fn dir_of(path: str) -> str {
@@ -55,7 +54,6 @@ fn lib_member(mut it: It, p: str, name: str) -> u32 {
     val(mut it, V.Lib("$p.$name"))
 }
 
-/// The heritage of a class as a value, or NONE when it extends nothing.
 fn base_of(mut it: It, c: u32) -> u32 {
     let n = it.classes[c.to_u64()].node
     let h = kid_of(it, n, 0)
@@ -64,7 +62,6 @@ fn base_of(mut it: It, c: u32) -> u32 {
     eval(mut it, h, s)
 }
 
-/// The member of the class chain with this name: the class that has it and its node. `static` picks which kind.
 fn find_member(mut it: It, c: u32, name: str, is_static: bool) -> Option<(u32, u32)> {
     let at = c
     for _ in 0..30 {
@@ -83,7 +80,6 @@ fn find_member(mut it: It, c: u32, name: str, is_static: bool) -> Option<(u32, u
     .None
 }
 
-/// A method as a value: its scope holds `this` and the class it was written in.
 fn method_value(mut it: It, c: u32, m: u32, this: u32) -> u32 {
     let parent = it.classes[c.to_u64()].scope
     let s = sub_scope(mut it, parent)
@@ -455,7 +451,6 @@ fn upper(s: str, up: bool) -> str {
     o.into_str_lossy()
 }
 
-/// Bytes `from..to` of a text, moved to character boundaries.
 fn cut_str(s: str, from: i64, to: i64) -> str {
     let n = s.len().to_i64()
     let a = if from < 0 { if from + n < 0 { 0 } else { from + n } } else if from > n { n } else { from }
@@ -564,7 +559,6 @@ fn pairs_of(mut it: It, o: u32) -> Vec<u32> {
     out
 }
 
-/// The object of a value that has keys: an object, an instance's fields, or an enum.
 fn as_obj(it: It, v: u32) -> Option<u32> {
     match get(it, v) {
         .Obj(o) => .Some(o),
@@ -682,7 +676,6 @@ fn lib_call(mut it: It, p: str, args: [u32], n: u32) -> u32 {
     aws_static(mut it, p, args, n)
 }
 
-/// A new instance of a class of the project.
 fn construct_project(mut it: It, c: u32, args: [u32], n: u32) -> u32 {
     if it.res.len() >= MAX_RES {
         report(mut it, "limit: too many instances")
@@ -741,7 +734,6 @@ fn init_fields(mut it: It, r: u32, c: u32) {
     }
 }
 
-/// Runs the constructor of class `c` on instance `r`; `n` is the node that asked for it.
 fn run_ctor(mut it: It, r: u32, c: u32, args: [u32], n: u32) {
     let ctor = ctor_of(it, c)
     let base = base_of(mut it, c)

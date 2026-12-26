@@ -1,18 +1,15 @@
-/// CDK reader, part 9: workflows (Step Functions, as constructs or as ASL), filters as text, and names that say
-/// which resource is meant without holding it (exports and ARNs written as text).
+/// Workflows (Step Functions, as constructs or as ASL), filters as text, and names that say which resource is meant
+/// without holding it (exports and ARNs written as text).
 namespace grafel.cdk
 
-/// One step from a state to another: `next`, `choice`, `default`, `catch`, `each` (of a Map), `branch`.
 struct SEdge { from: u32, to: u32, how: str }
 
-// ---- states written as constructs ----
 
 fn is_state(it: It, r: u32) -> bool {
     let lib = it.res[r.to_u64()].lib.clone()
     tstr(it, class_spec(it, lib), "state") != ""
 }
 
-/// The state a chain or state value starts at.
 fn state_of(it: It, v: u32) -> Option<u32> {
     match get(it, v) {
         .Res(r) => if is_state(it, r) { .Some(r) } else { .None },
@@ -47,7 +44,6 @@ fn has_edge(it: It, from: u32, how: str) -> bool {
     false
 }
 
-/// The states a chain that starts at `from` ends in: what `.next` is added to.
 fn chain_ends(mut it: It, from: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     let seen: Map<u32, bool> = []
@@ -89,7 +85,6 @@ fn link_next(mut it: It, from: u32, to: u32) {
     }
 }
 
-/// A method of a state or chain.
 fn state_method(mut it: It, r: u32, name: str, args: [u32]) -> u32 {
     let me = val(mut it, V.Res(r))
     let a0 = arg(args, 0)
@@ -114,7 +109,6 @@ fn state_method(mut it: It, r: u32, name: str, args: [u32]) -> u32 {
     me
 }
 
-// ---- machines ----
 
 fn state_name(it: It, r: u32) -> str {
     let f = it.res[r.to_u64()].fields
@@ -126,7 +120,6 @@ fn state_name(it: It, r: u32) -> str {
     parts[parts.len() - 1].clone()
 }
 
-/// `dynamodb:GetItem` from a service and an action written in the SDK's way.
 fn action_name(service: str, action: str) -> str {
     if action == "" { return "" }
     let head = upper(action[0..action.floor_char_boundary(1)].clone(), true)
@@ -135,7 +128,6 @@ fn action_name(service: str, action: str) -> str {
     "$s:$head$tail"
 }
 
-/// The link a machine has to a target of this kind.
 fn flow_kind(kind: str, action: str) -> str {
     if kind == "function" || kind == "state-machine" || kind == "task" { return "TRIGGERS" }
     if kind == "table" || kind == "bucket" {
@@ -197,7 +189,6 @@ fn walk_states(mut it: It, machine: u32, start: u32) {
     obj_put(mut it, f, "%states", v, 0, 0, "")
 }
 
-/// What a task state written as a construct runs.
 fn run_state(mut it: It, machine: u32, r: u32, name: str, pos: u64) {
     let i = r.to_u64()
     let lib = it.res[i].lib.clone()
@@ -237,9 +228,7 @@ fn run_state(mut it: It, machine: u32, r: u32, name: str, pos: u64) {
     }
 }
 
-// ---- machines written in the Amazon States Language ----
 
-/// A value of a definition: `${X}` stands for the substitution `X`.
 fn substituted(mut it: It, v: u32, subs: u32) -> u32 {
     let .Some(s) = known_str(it, v) else { return v }
     if !s.contains("$${") { return v }
@@ -262,7 +251,6 @@ fn substituted(mut it: It, v: u32, subs: u32) -> u32 {
 
 fn param(it: It, params: u32, key: str) -> u32 { field_of_val(it, params, key) }
 
-/// One state of a definition: what it runs.
 fn asl_state(mut it: It, machine: u32, state: u32, subs: u32, name: str, pos: u64, file: u32, line: u32) {
     let res = field_of_val(it, state, "Resource")
     if get(it, res) is .Undef { return }
@@ -271,7 +259,6 @@ fn asl_state(mut it: It, machine: u32, state: u32, subs: u32, name: str, pos: u6
     let written = substituted(mut it, res, subs)
     let text = show_str(it, written)
     if !text.starts_with("arn:aws:states:::") {
-        // The ARN of a function, or of an activity.
         flow_value(mut it, machine, written, "lambda:InvokeFunction", name, pos, file, line)
         return
     }
@@ -317,7 +304,6 @@ fn asl_state(mut it: It, machine: u32, state: u32, subs: u32, name: str, pos: u6
     flow_value(mut it, machine, v, action, name, pos, file, line)
 }
 
-/// The values inside a value, for calls whose target could be any of them.
 fn leaves(it: It, v: u32, d: u32, mut out: Vec<u32>) {
     if d > 6 || out.len() > 200 { return }
     match get(it, v) {
@@ -327,7 +313,6 @@ fn leaves(it: It, v: u32, d: u32, mut out: Vec<u32>) {
     }
 }
 
-/// A target given by a value of a definition: a resource it holds, or a name written as text.
 fn flow_value(mut it: It, machine: u32, v: u32, action: str, state: str, pos: u64, file: u32, line: u32) {
     if targets_of(mut it, v, 0).len() > 0 {
         machine_link(mut it, machine, v, action, state, pos, file, line)
@@ -341,7 +326,6 @@ fn flow_value(mut it: It, machine: u32, v: u32, action: str, state: str, pos: u6
     }
 }
 
-/// The states of a definition given as a value, from `StartAt` on.
 fn walk_asl(mut it: It, machine: u32, def: u32, subs: u32, file: u32, line: u32) {
     let todo: Vec<(u32, str)> = []
     let shape = ""
@@ -418,7 +402,6 @@ fn walk_asl(mut it: It, machine: u32, def: u32, subs: u32, file: u32, line: u32)
     obj_put(mut it, f, "%states", v, 0, 0, "")
 }
 
-/// A definition that is JSON text.
 fn parse_definition(mut it: It, text: [u8]) -> u32 {
     let top = std.json.Cursor.new(text)
     try {
@@ -432,7 +415,6 @@ fn parse_definition(mut it: It, text: [u8]) -> u32 {
     }
 }
 
-/// The definition of one machine, whichever way it was written. `l` reads definition files.
 fn read_machine(mut it: It, mut l: Load, r: u32) needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     let i = r.to_u64()
     let f = it.res[i].fields
@@ -467,7 +449,6 @@ fn read_machine(mut it: It, mut l: Load, r: u32) needs { std.sys.Fs , grafel.pla
             def = a0
         }
     }
-    // Text: what JSON.stringify was given, what Fn.sub filled in, or JSON itself.
     if it.subbed.get_cloned(def) is .Some(how) {
         let args = arr_items(it, how)
         def = arg(args, 0)
@@ -481,7 +462,6 @@ fn read_machine(mut it: It, mut l: Load, r: u32) needs { std.sys.Fs , grafel.pla
     walk_asl(mut it, r, def, subs, file, line)
 }
 
-// ---- filters and patterns, kept as text ----
 
 fn json_quote(mut out: std.bytes.Bytes, s: str) {
     out.push_byte('"')
@@ -551,17 +531,14 @@ fn render(mut it: It, v: u32, d: u32, mut out: std.bytes.Bytes) {
     }
 }
 
-/// A filter or event pattern as JSON text, or "" when there is none.
 fn filter_text(mut it: It, v: u32) -> str {
     if get(it, v) is .Undef { return "" }
-    // A pattern written as JSON text is that text.
     if get(it, v) is .Str(s) { return s.clone() }
     let out = std.bytes.Bytes.new()
     render(mut it, v, 0, mut out)
     out.into_str_lossy()
 }
 
-// ---- resources named by text ----
 
 fn kind_of_service(service: str) -> str {
     match service {
@@ -570,7 +547,6 @@ fn kind_of_service(service: str) -> str {
     }
 }
 
-/// `kind:name` for an ARN, a queue URL or a plain name that names one resource whole, else "".
 fn named_by_text(text: str, service: str) -> str {
     let kind = kind_of_service(service)
     if kind == "" || text == "" || text.contains("*") || text.contains("$${?}") || text.contains("$${loop") { return "" }

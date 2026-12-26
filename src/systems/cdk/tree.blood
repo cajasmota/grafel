@@ -1,8 +1,7 @@
-/// CDK reader, part 1b: the tree of a module out of the full syntax in its `Z` row (docs/formats.md, the calls
-/// tree). No TypeScript file is read or parsed here.
+/// The tree of a module out of the full syntax in its Z row (docs/formats.md, the calls tree).
+/// No TypeScript file is read or parsed here.
 namespace grafel.cdk
 
-/// The plain kinds a node without syntax kind is read from, and the marks of the full syntax.
 const Z_FILE: u8 = 1
 const Z_CALL: u8 = 9
 const Z_NEW: u8 = 11
@@ -20,10 +19,8 @@ const IMPORTED: u8 = 103
 const EXPORTED: u8 = 104
 const PART: u8 = 105
 
-/// Where a tree is being read.
 struct Rd { b: [u8], names: Vec<str>, at: u64, line: u32 }
 
-/// The head of one node of the stream.
 @derive(Copy)
 struct Head { syn: u8, flags: u8, stext: u64, k: u8, name: u64, aux: u64, line: u32, sline: u32, n: u64 }
 
@@ -47,7 +44,6 @@ fn name_number(mut r: Rd) -> u64 fails { grafel.wire.Corrupt } {
     x
 }
 
-/// The next node's head; `None` for "no receiver".
 fn head(mut r: Rd) -> Option<Head> fails { grafel.wire.Corrupt } {
     let h = next_byte(mut r)?
     if h == 0 { return .None }
@@ -73,7 +69,6 @@ fn head(mut r: Rd) -> Option<Head> fails { grafel.wire.Corrupt } {
     .Some(x)
 }
 
-/// Reads over `n` nodes and what is below them.
 fn pass(mut r: Rd, n: u64, depth: u32) fails { grafel.wire.Corrupt } {
     if depth > 4000 { fail grafel.wire.Corrupt { at: r.at } }
     for _ in 0..n {
@@ -205,7 +200,6 @@ fn swap_two(mut v: Vec<u32>) {
     v[1] = x
 }
 
-/// A call as written without syntax kind: `name(receiver)`, the name alone, or the value that is called.
 fn conv_call(mut a: Ast, lw: u32, mut r: Rd, x: Head, mut imports: Vec<Imp>, mut exports: Vec<Exp>, mut parts: Vec<u32>, depth: u32) -> u32
     fails { grafel.wire.Corrupt } {
     if x.n == 0 { fail grafel.wire.Corrupt { at: r.at } }
@@ -226,7 +220,6 @@ fn conv_call(mut a: Ast, lw: u32, mut r: Rd, x: Head, mut imports: Vec<Imp>, mut
     put(mut a, lw, CALL, 0, line, "", kids)
 }
 
-/// The escapes of a text read: `\n`, `\t`, else the character after `\`.
 fn escapes(s: str) -> str {
     let n = s.len()
     let out = std.bytes.Bytes.new()

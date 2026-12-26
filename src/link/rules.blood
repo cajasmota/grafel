@@ -5,17 +5,13 @@ namespace grafel.linkrules
 /// A link a rule makes, with node endpoints as numbers or PENDING + index in `ents`.
 @derive(Copy)
 pub struct ELink { from: u32, to: u32, kind: u8, bound: u8, line: u32 }
-/// A node a rule makes.
 pub struct ENode { kind: u8, shared: bool, name: str, rule: str, line: u32 }
-/// What the engine adds: nodes and links in the order they were made.
 pub struct Applied { links: Vec<ELink>, ents: Vec<ENode>, unresolved: u64 }
 
-/// Adds one match to a rule id.
 pub fn hit_rule(mut counts: Map<str, u64>, id: str) {
     if !counts.modify(id, { v => v += 1 }) { counts.insert(id.clone(), 1) }
 }
 
-/// Adds the matches of one language part to another.
 pub fn merge_rules(mut counts: Map<str, u64>, more: Map<str, u64>) {
     for k in more.keys_view() {
         let n = more.get_cloned(k.clone()) ?? 0
@@ -35,15 +31,12 @@ pub fn rule_lines(counts: Map<str, u64>) -> Vec<str> {
     }
     out
 }
-/// One argument of a call as the caller's language resolved it.
 pub struct CallArg { typ: str, strs: Vec<str>, name: str, node: u32 }
-/// Everything a call rule may ask about one call.
 pub struct CallData {
     args: Vec<CallArg>, kws: Vec<(str, CallArg)>,
     receiver_name: str, receiver_topic: str, from: u32, line: u32, method: str, libs: Vec<str>,
 }
 
-/// The node kind code of a rule's emitted entity.
 pub fn node_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
     match k {
         "http_endpoint_definition" => 7,
@@ -54,7 +47,6 @@ pub fn node_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
-/// The link kind code of a rule's emitted link.
 pub fn link_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
     match k {
         "CALLS" => 1,
@@ -82,7 +74,6 @@ pub fn link_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
-/// The simple name of a written type.
 pub fn simple_type_name(s: str) -> str {
     let x = s.trim().clone()
     if x.len() == 0 { return "" }
@@ -111,7 +102,6 @@ pub fn simple_type_name(s: str) -> str {
     seg
 }
 
-/// The simple name of a worked-out type; `project_name` gives a project type's name.
 pub fn type_name(t: grafel.types.Typ, project_name: (u32) -> str) -> str {
     if t.dim > 0 { return "" }
     if t.p != grafel.types.NONE { return simple_type_name(project_name(t.p)) }
@@ -123,7 +113,6 @@ pub fn type_name(t: grafel.types.Typ, project_name: (u32) -> str) -> str {
 }
 
 
-/// Writes the nodes and links of an applied rule straight into a lean facts stream.
 pub fn write_applied(mut f: grafel.lean.Facts, a: Applied, file_node: u32) fails { grafel.emit.BadEmit } {
     let nodes: Vec<u32> = []
     for i in 0..a.ents.len() {
@@ -416,7 +405,6 @@ fn emit_rule_link(emit: grafel.rules.Emit, rule_id: str, name: str, self_node: u
     }
 }
 
-/// Applies annotation rules to one note. Facts are made by `facts_for`.
 pub fn apply_annotation(rules: [grafel.rules.Rule], note: grafel.emit.Note, mine: [grafel.emit.Note],
     class_notes: [grafel.emit.Note], kind: str, me: u32, class_names: [str], class_name: str,
     const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, mut counts: Map<str, u64>)
@@ -469,7 +457,6 @@ pub fn apply_annotation(rules: [grafel.rules.Rule], note: grafel.emit.Note, mine
     out
 }
 
-/// Applies annotation-less method rules (class name endings, method names, supertypes).
 pub fn apply_method(rules: [grafel.rules.Rule], method_name: str, class_name: str,
     class_notes: [grafel.emit.Note], class_names: [str], param_type: (u64) -> str, me: u32, line: u32,
     const_of: ([u8], bool, str) -> Option<Vec<str>>, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
@@ -523,7 +510,6 @@ pub fn apply_method(rules: [grafel.rules.Rule], method_name: str, class_name: st
     out
 }
 
-/// Applies a call rule to a resolved call whose receiver is one of `libs`.
 pub fn apply_call(rules: [grafel.rules.Rule], method: str, libs: [str], arg_type: (u64) -> str,
     from: u32, line: u32, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -621,7 +607,6 @@ fn glob_match(pat: str, s: str) -> bool {
     p == pat.len()
 }
 
-/// Applies call rules to one call with all that the language resolved about its receiver and arguments.
 pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let out = Applied { links: [], ents: [], unresolved: 0 }
     for ri in 0..rules.len() {
@@ -805,7 +790,6 @@ fn emit_facts_of_rule(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, 
     matched
 }
 
-/// The facts the rules give a declaration (class or method) from its notes and its class's notes.
 pub fn facts_for(rules: [grafel.rules.Rule], kind: str, decl_notes: [grafel.emit.Note],
     class_notes: [grafel.emit.Note], class_names: [str], decl_name: str, class_name: str,
     const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, mut counts: Map<str, u64>) -> Vec<(str, str)> fails { grafel.wire.Corrupt }
@@ -837,7 +821,6 @@ pub fn facts_for(rules: [grafel.rules.Rule], kind: str, decl_notes: [grafel.emit
                 hit_rule(mut counts, rule.id.clone())
             }
         }
-        // Facts of a class rule that hold for its methods that have none of their own.
         for ri in 0..rules.len() {
             let rule = rules[ri]
             if rule.on != "class" || rule.inherit != "methods" { continue }
@@ -862,21 +845,18 @@ pub fn facts_for(rules: [grafel.rules.Rule], kind: str, decl_notes: [grafel.emit
     out
 }
 
-/// A table of a database model format: which owner holds sets, how tables are named and which calls write.
 pub struct ModelTable {
     id: str, owner_base: str, model_builder: str, set_type: str, query_types: Vec<str>,
     set_method: str, entity_method: str, table_method: str, table_attribute: str,
     config_interface: str, writes: Vec<str>, owner_writes: Vec<str>,
 }
 
-/// An empty model table, so that a language without one does nothing.
 pub fn model_table_default() -> ModelTable {
     ModelTable { id: "", owner_base: "", model_builder: "", set_type: "", query_types: [],
         set_method: "", entity_method: "", table_method: "", table_attribute: "",
         config_interface: "", writes: [], owner_writes: [] }
 }
 
-/// Reads one model table object. Unknown keys and missing words are refused.
 pub fn parse_model_table(file: str, text: [u8]) -> ModelTable fails { grafel.rules.BadRule } {
     try { model_table_doc(file, text)? } catch {
         grafel.rules.BadRule { file: f, why: w } => fail grafel.rules.BadRule { file: f, why: "$f: $w" },

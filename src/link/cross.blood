@@ -1,30 +1,23 @@
-/// What CDK said and what the calls found, as cross/lean.facts: nodes of other parts are named by part and number.
-/// The same records as bench/go-tuned/lean_cross.go.
+/// What CDK and the calls found, as cross/lean.facts. Nodes of other parts are named by part and number.
 namespace grafel.lean
 
-/// A node: the part it is in (0: this one) and its number there.
 @derive(Copy)
 priv struct Ref { part: u8, local: u32 }
 
 priv struct Cross {
     f: Facts
     folders: Map<str, u32>
-    /// The node of each old identity.
     at: Map<(u64, u64), Ref>
-    /// The nodes of the language parts by old identity.
     lang: Map<(u64, u64), Ref>
     /// The paths of the parts in a run, to count what is left out.
     missing: Map<str, u64>
-    /// The file of each node of cross, and the stages of its app.
     files: Map<(u64, u64), str>
     app_stages: Map<(u64, u64), str>
-    /// The facts already written at each node, key to values.
     seen: Map<str, Map<str, Vec<str>>>
 }
 
 priv fn key_of(id: [u8]) -> (u64, u64) { (id_key(id[0..8]), id_key(id[8..16])) }
 
-/// Whether `key = val` is a new fact at node `r`; keeps it when it is.
 priv fn fact_once(mut c: Cross, r: Ref, key: str, val: str) -> bool {
     let nk = "${r.part}:${r.local}"
     let m: Map<str, Vec<str>> = c.seen.get_cloned(nk.clone()) ?? []
@@ -61,7 +54,7 @@ priv fn cross_node(mut c: Cross, kind: u8, form: u8, owner: u32, file: u32, name
     n
 }
 
-/// The node of a path, with the folders above it, written the first time it is asked for.
+/// Writes the node of a path and its folders the first time it is asked for.
 priv fn cross_file(mut c: Cross, path: str, form: u8) -> u32 {
     let owner: u32 = 0
     let from: u64 = 0
@@ -89,7 +82,6 @@ priv fn cross_file(mut c: Cross, path: str, form: u8) -> u32 {
     owner
 }
 
-/// The kind and form of a resource by its sort.
 priv fn sort_of(sub: str) -> (u8, u8) fails { grafel.emit.BadEmit } {
     match sub {
         "queue" => (8, 16), "topic" => (8, 17), "stream" => (8, 18), "event-bus" => (8, 19), "delivery-stream" => (8, 20),
@@ -100,7 +92,6 @@ priv fn sort_of(sub: str) -> (u8, u8) fails { grafel.emit.BadEmit } {
     }
 }
 
-/// Whether a property has a place of its own in the lean form.
 priv fn placed(b: [u8]) -> bool {
     let k = std.text.from_utf8_slice(b) ?? ""
     k == "rule" || k == "bound" || k == "line" || k == "type"
@@ -216,7 +207,6 @@ priv fn resource(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
     }
 }
 
-/// Writes one link of CDK's file or of the calls, when both ends are known.
 priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let r = rec + 4
     let k = r + 32
@@ -289,8 +279,7 @@ priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
     }
 }
 
-/// Writes `dir/cross/lean.facts` from the old-form records of CDK and of the calls. The parts `dir/<lang>/lean.facts`
-/// of `langs` are read only when a link names code. Returns what to tell the user.
+/// The parts `dir/<lang>/lean.facts` are read only when a link names code.
 pub fn write_cross(dir: str, langs: [str], ents: [u8], links: [u8]) -> Vec<str>
     needs { std.sys.Clock, std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }

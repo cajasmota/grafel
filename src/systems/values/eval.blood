@@ -735,7 +735,6 @@ pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         if go_folder_of(ix, mod.clone()) is .Some(folder) {
             if ix.go_dirs.get_view(folder) is .Some(list) {
                 if imp != "*" && imp != "" {
-                    // rare: a named Go package import; the package itself is the module
                 }
                 if list.len() == 1 { return module(mut st.vs, list[0]) }
                 for i in 0..list.len() {
@@ -1061,7 +1060,6 @@ fn package_assigns(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str
     let path = ld.ms[ld.slot[fsi.to_u64()].to_u64()].path.clone()
     let lang = ld.ms[ld.slot[fsi.to_u64()].to_u64()].lang.clone()
     let folder = folder_of(path.clone())
-    // The same folder, same language.
     if ix.dir_lang.get_view((lang.clone(), folder.clone())) is .Some(list) {
         for i in 0..list.len() {
             let fid = list[i]
@@ -1088,7 +1086,6 @@ fn package_assigns(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str
         }
     }
     if lang == "go" {
-        // Files that import this Go package and assign `alias.Name = ...`.
         ensure_importers(mut st, ix)
         let users = st.go_importers.get_cloned(folder.clone()) ?? []
         for item in users {
@@ -1636,7 +1633,6 @@ fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
             go_walk(mut st, ix, mut ld, tails, s2, 0, 0, folder.clone(), tname.clone(), name.clone(), d, mut vals)
         }
     }
-    // A struct type's field with a tag or a default value.
     if vals.len() == 0 && tid != NONE {
         for s2 in ix.go_types.get_cloned((folder.clone(), tid)) ?? [] {
             if is_side_path(ix, ix.files[s2.to_u64()].path.clone()) { continue }

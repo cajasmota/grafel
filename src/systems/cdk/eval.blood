@@ -1,6 +1,5 @@
-/// CDK reader, part 3: statements and expressions, run on values that may be unknown.
-/// Nothing is guessed: what the code does not decide is `Unk`, a condition is run on both sides under its name,
-/// and every limit that is reached is reported.
+/// Statements and expressions, run on values that may be unknown.
+/// Nothing is guessed: what the code does not decide is Unk, and every limit reached is reported.
 namespace grafel.cdk
 
 /// How a statement ended. `Partly`: under the named condition the rest of the block does not run.
@@ -42,7 +41,6 @@ fn define(mut it: It, s: u32, name: str, v: u32) {
     if !it.scopes[i].names.modify(name, { x => x = v }) { it.scopes[i].names.insert(name.clone(), v) }
 }
 
-/// The scope that holds `name`, walking outwards, or NONE.
 fn holder_of(it: It, s: u32, name: str) -> u32 {
     let at = s
     while at != NONE {
@@ -179,11 +177,9 @@ fn run_module(mut it: It, m: u32) {
 }
 
 fn pop_rets(mut it: It) {
-    // Every pop follows a push, so the list is never empty here.
     if it.rets.len() > 0 { it.rets.truncate(it.rets.len() - 1) }
 }
 
-/// Declares functions, classes and enums before the statements run.
 fn hoist(mut it: It, list: [u32], s: u32) {
     for n in list {
         let k = kd(it, n)
@@ -243,7 +239,6 @@ fn step(mut it: It) -> bool {
     false
 }
 
-/// Whether a value says nothing the reader can tell apart: unknown, or partly so.
 fn vague(it: It, v: u32) -> bool {
     match it.vals[v.to_u64()] {
         .Unk(_) => true,
@@ -289,7 +284,6 @@ fn exec_block(mut it: It, n: u32, s: u32) -> Flow {
     exec_list(mut it, list, inner)
 }
 
-/// Runs a block under a condition.
 fn under(mut it: It, n: u32, s: u32, label: str) -> Flow {
     let before = it.cond.clone()
     it.cond = both(it.cond, label)
@@ -375,13 +369,11 @@ fn exec_if(mut it: It, n: u32, s: u32) -> Flow {
     }
 }
 
-/// The things a `for of` or a list method walks: .None when the value is not a list the code shows.
 fn items_of(it: It, v: u32) -> Option<Vec<u32>> {
     match get(it, v) {
         .Arr(a) => .Some(it.arrs[a.to_u64()].clone()),
         .Undef => .Some([]),
         .OneOf(a) => {
-            // Lists chosen by a condition: the elements of all of them.
             let out: Vec<u32> = []
             let any = false
             for x in it.arrs[a.to_u64()] {
@@ -481,7 +473,6 @@ fn exec_switch(mut it: It, n: u32, s: u32) -> Flow {
     let decided = true
     let run = false
     let dflt: u32 = NONE
-    // The default runs when none of the undecided cases is taken.
     let rest = ""
     for i in 0..cases.len() {
         let c = cases[i]
@@ -521,7 +512,6 @@ fn exec_switch(mut it: It, n: u32, s: u32) -> Flow {
     Flow.Go
 }
 
-/// Gives the names of a pattern the parts of a value.
 fn bind(mut it: It, p: u32, v: u32, s: u32) {
     let k = kd(it, p)
     if k == PID {
@@ -576,7 +566,6 @@ fn bind(mut it: It, p: u32, v: u32, s: u32) {
 
 const REST_AT: u8 = 65
 
-/// The object without the keys already taken.
 fn rest_of(mut it: It, v: u32, taken: [str]) -> u32 {
     let o = new_obj(mut it)
     match get(it, v) {
@@ -604,7 +593,6 @@ fn copy_entries(mut it: It, from: u32, to: u32, skip: [str]) {
     }
 }
 
-/// `a ?? b` for a value that may be missing.
 fn either(mut it: It, a: u32, b: u32) -> u32 {
     let kept: Vec<u32> = []
     let missing = false
@@ -623,7 +611,6 @@ fn either(mut it: It, a: u32, b: u32) -> u32 {
     one_of(mut it, kept)
 }
 
-/// The value of `x == y`: a boolean, or the name of the condition it depends on.
 fn compare(mut it: It, x: u32, y: u32, not: bool) -> u32 {
     let xs = alts(it, x)
     let ys = alts(it, y)
@@ -983,7 +970,6 @@ fn invoke(mut it: It, f: u32, args: [u32], this: u32) -> u32 {
     one_of(mut it, out)
 }
 
-/// Binds the parameters of a function; `inst` is the instance that parameter properties belong to.
 fn bind_params(mut it: It, params: u32, args: [u32], s: u32, inst: u32) {
     for i in 0..count_of(it, params) {
         let p = kid_of(it, params, i)

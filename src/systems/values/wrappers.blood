@@ -694,7 +694,7 @@ fn node_file_si(ix: Index, mut ld: Loaded, gid: i64) -> Option<u32> needs { bloo
         .None => { ld.node_files.insert(gid, NONE); .None },
     }
 }
-/// Whether the file has a call of this name, or, for a function outside of classes, of an import of it under another name.
+/// Whether the file calls this name, or imports it under another name for a function outside classes.
 fn may_call(ix: Index, fid: u32, name: str, plain: bool) -> bool {
     if ix_has_callname(ix, fid, name) { return true }
     if !plain { return false }
@@ -1279,7 +1279,6 @@ pub fn run_engine(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str
         }
     }
 }
-/// The facts after a run, sorted as run.py sorts them.
 pub fn print_engine(e: Engine) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let keys: Vec<FactKey> = []
     for k in e.facts.keys_view() { keys.push(k.clone()) }

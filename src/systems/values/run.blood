@@ -1,4 +1,4 @@
-/// The stage: which files start it and what it prints, as run.py.
+/// The stage: which files start it and what it prints.
 namespace grafel.values
 fn rev_add(mut rev: Map<u32, Vec<u32>>, target: u32, from: u32) {
     if !rev.modify(target, { list => if !list.contains(from) { list.push(from) } }) {
@@ -74,7 +74,6 @@ fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Ve
     }
     (out, offer_seed)
 }
-/// The facts of an index, sorted, plus the lost counts when asked, as run.py prints them.
 pub fn values_run(dir: str, lost_flag: bool) -> str
     needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let ix = open_index(dir)?

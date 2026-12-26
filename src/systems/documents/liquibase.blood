@@ -37,7 +37,6 @@ fn lq_ident(c: u8) -> bool {
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
 }
 
-/// Whether the bytes hold `databaseChangeLog` as a key near the start.
 fn lq_head_key(b: [u8]) -> bool {
     let limit = if b.len() < 4096 { b.len() } else { 4096 }
     let word = "databaseChangeLog"
@@ -123,7 +122,6 @@ fn lq_bool_attr(t: Tree, xml: bool, n: u32, key: str) -> bool {
     v == "true" || v == "True" || v == "TRUE" || v == "1" || v == "yes"
 }
 
-/// The node holding databaseChangeLog, and whether the file is XML's element form.
 fn lq_container(t: Tree) -> (u32, bool) {
     if t.kind.len() == 0 { return (NONE, false) }
     for doc in lq_children(t, 0) {
@@ -140,7 +138,6 @@ fn lq_container(t: Tree) -> (u32, bool) {
     (NONE, false)
 }
 
-/// Sections of a change log in file order: name and payload node.
 fn lq_entries(t: Tree, container: u32, xml: bool) -> Vec<(str, u32)> {
     let out: Vec<(str, u32)> = []
     if container == NONE { return out }
@@ -533,7 +530,6 @@ fn lq_op_create_index(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, li
     }
 }
 
-// ---- SQL change bodies ----
 
 fn lq_ascii_lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c - 'A' + 'a' } else { c } }
 
@@ -641,7 +637,6 @@ fn lq_sql_paren_names(toks: [str], start: u64) -> (Vec<str>, u64) {
             let u = lq_trim(x)
             let up = lq_ascii_lower(if u.len() > 0 { u.byte(0) } else { 0 })
             if mut_depth == 1 && !(u.len() > 0 && (up >= 'a' && up <= 'z')) {
-                // ignore
             }
             out.push(lq_unquote(u))
         }
@@ -1266,7 +1261,6 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
     let st = LqState {
         tables: [], props: [], open: [], all_rels: all.clone(), seen: [], inputs_seen: [], inputs: std.bytes.Bytes.new(),
     }
-    // First pass: what each file includes, to find the master files.
     let incs: Map<str, Vec<LqInc>> = []
     for rel in all.clone() {
         let abs = std.path.join(root.clone(), rel.clone())
@@ -1315,7 +1309,6 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
     for rel in all.clone() { if !included.contains(rel.clone()) { masters.push(rel.clone()) } }
     if masters.len() == 0 { for rel in all.clone() { masters.push(rel.clone()) } }
     masters.sort_by { a, b => a.cmp(b) }
-    // Second pass: apply change sets from masters, following includes in order.
     let mut_st = st
     for rel in masters {
         lq_apply_path(mut mut_st, root.clone(), rel)?

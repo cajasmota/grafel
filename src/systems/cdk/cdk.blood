@@ -1,14 +1,10 @@
-/// CDK reader, part 7: from the facts of the languages to the entities and links that CDK code describes.
-/// What it reads, what it writes and what it does not: docs/formats.md, CDK.
+/// Reads CDK code into the entities and links it describes (docs/formats.md, CDK).
 namespace grafel.cdk
 
-/// What one run gives the stage `cross`: the two files, the other inputs that were read, and what to say.
 pub struct Out { entities: Vec<u8>, links: Vec<u8>, inputs: Vec<u8>, said: Vec<str> }
 
-/// The rule table, read from the working directory as the other rule tables are.
 pub const TABLE: str = "rules/cdk/aws.json"
 
-/// The length of the frame that starts at `at`, checked.
 fn frame_end(b: [u8], at: u64) -> u64 fails { grafel.wire.Corrupt } {
     if at + 4 > b.len() { fail grafel.wire.Corrupt { at } }
     let len = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
@@ -17,8 +13,7 @@ fn frame_end(b: [u8], at: u64) -> u64 fails { grafel.wire.Corrupt } {
     end
 }
 
-/// The files of one fact file: the path of each, where its saved tree is, and which use CDK. Rows are read where
-/// they are; none is copied.
+/// Rows are read where they are; none is copied.
 fn survey(b: [u8], extra: bool, mut paths: Vec<str>, mut trees: Map<str, Saved>, mut cdk: Vec<str>, mut apps: Vec<str>)
     fails { grafel.wire.Corrupt }
 {
@@ -69,9 +64,8 @@ fn contains_bytes(b: [u8], what: [u8]) -> bool {
     false
 }
 
-/// Reads every CDK app of the repository at `root`, whose facts are in `dir/<lang>`. No source file is read: the
-/// trees are those the first pass saved. One app at a time, and its result is kept in `dir/cross/apps` with what it
-/// was made from.
+/// No source file is read: the trees are those the first pass saved. One app at a time,
+/// each result kept in dir/cross/apps.
 pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "") -> Out
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
@@ -84,7 +78,6 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     defer { let _ = try std.ReadMap.close(move facts_map) }
     let facts = facts_map.view_of()
     if !contains_bytes(facts, b"aws-cdk") { return none }
-    // The files git does not list, when the first pass found any.
     let extra: Vec<u8> = []
     let extra_path = "$dir/typescript/syntax.extra"
     if std.sys.Fs.exists(extra_path)? { extra = std.sys.Fs.read(extra_path)? }
@@ -159,7 +152,6 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     drop_others(kept, names)?
     finish_pool(mut it, mut pool, mut sink, mut links)
     take_reports(mut it, mut said)
-    // What was asked outside the apps, then by each app.
     let listed = input_list(l)
     let whole = std.text.from_utf8_slice(listed.view_of()) ?? ""
     for line in whole.split("\n") { if line != "" { inputs.insert("$line\n", true) } }
@@ -178,7 +170,6 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     out
 }
 
-/// Moves what was reported so far into `into`.
 fn take_reports(mut it: It, mut into: Map<str, u64>) {
     for k in it.reports.keys_view() {
         let n = it.reports.get_cloned(k) ?? 0
@@ -187,7 +178,6 @@ fn take_reports(mut it: It, mut into: Map<str, u64>) {
     it.reports.clear()
 }
 
-/// Loads, runs and reads out one app, keeps the result at `path`, and drops its trees.
 fn one_app(mut it: It, mut l: Load, w: World, a: App, number: u32, mark: (u64, u64, u64), facts: [u8], extra: [u8], path: str,
     key: [u8; 32], mut seen: Checks) -> AppOut
     needs { std.sys.Clock, std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
@@ -262,14 +252,12 @@ fn listed_names(mut it: It, root: str, files: str) -> Vec<str> needs { std.sys.E
     }
 }
 
-/// The apps, for a caller that has no saved trees to scan for classes (the discovery pass reads its own).
 fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt } {
     find_apps_with(mut it, mut l, cdk_files, app_files, names, b"", b"")?
 }
 
-/// The apps: one for each cdk.json above a CDK file, then every other file that makes an `App`. When the start
-/// file is missing, a worktree reads it from the main working folder; else the root classes of the folder are the
-/// app.
+/// One app for each cdk.json above a CDK file, then each other file that makes an App.
+/// A missing start file is read from the main working folder of a worktree; else the root classes are the app.
 fn find_apps_with(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str], facts: [u8], extra: [u8]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let out: Vec<App> = []
     let seen: Map<str, bool> = []

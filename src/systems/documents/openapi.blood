@@ -74,7 +74,6 @@ fn oa_skip_ws(s: str, at: u64) -> u64 {
     i
 }
 
-/// Whether one line holds `word` as a key, quoted or plain, with a colon after it.
 fn oa_has_key(line: str, word: str) -> bool {
     let n = line.len()
     let m = word.len()

@@ -1,4 +1,4 @@
-/// lean.facts to lean.graph (docs/formats.md, Lean graph). The same steps as bench/go-tuned/lean_build.go.
+/// Turns lean.facts into lean.graph (docs/formats.md).
 namespace grafel.lean
 
 priv fn num(b: [u8], mut at: u64) -> u32 fails { grafel.wire.Corrupt } {

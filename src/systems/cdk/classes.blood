@@ -1,8 +1,7 @@
-/// CDK reader, part 12: the classes of an app folder that extend Stack, NestedStack or Stage and that no other class
-/// creates. They are the app when the start file cdk.json names is not found.
+/// Classes of an app folder that extend Stack, NestedStack or Stage and that no other class creates.
+/// They are the app when the start file cdk.json names is not found.
 namespace grafel.cdk
 
-/// One class to run as the app: its name in its file, and whether it is a Stage (run before stacks).
 struct ClassRoot { name: str, file: str, stage: bool }
 
 struct ClassDef { name: str, base: str, creates: Vec<str> }
@@ -15,7 +14,6 @@ fn ast_kid(a: Ast, n: u32, i: u32) -> u32 {
     a.kids[(x.first + i).to_u64()]
 }
 
-/// The class named by an extends expression: a name, or a dotted name like `cdk.Stack`.
 fn base_text(a: Ast, n: u32, depth: u32) -> str {
     if n == NONE || depth > 20 { return "" }
     let x = a.nodes[n.to_u64()]
@@ -41,7 +39,6 @@ fn collect_new(a: Ast, n: u32, mut out: Vec<str>, depth: u32) {
     for i in 0..x.n { collect_new(a, a.kids[(x.first + i).to_u64()], mut out, depth + 1) }
 }
 
-/// Reads one file's saved tree into its classes, imports and exports, once.
 fn load_def(mut sc: Scan, l: Load, facts: [u8], extra: [u8], path: str) -> Option<u64>
     fails { grafel.wire.Corrupt }
 {
@@ -166,8 +163,6 @@ fn in_folder(dir: str, path: str) -> bool {
     path.starts_with("$dir/")
 }
 
-/// The root classes of `dir`: those that extend Stack, NestedStack or Stage (directly or through other classes) and
-/// that no other class of the folder creates with `new X(`. Stages come before stacks.
 fn class_roots(mut it: It, mut l: Load, dir: str, facts: [u8], extra: [u8]) -> Vec<ClassRoot>
     needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt }
 {
@@ -232,7 +227,6 @@ fn unknown_props(mut it: It) -> u32 {
     obj_val(mut it, o)
 }
 
-/// Runs each root class once under the app with unknown props, its class name for an id. Stages come first.
 fn run_classes(mut it: It, classes: [ClassRoot]) {
     let app_r = new_res(mut it, NONE, "core.App", 0, 1)
     let appv = val(mut it, V.Res(app_r))

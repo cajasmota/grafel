@@ -1,4 +1,4 @@
-/// CDK reader, part 2: the values of the small interpretation, and what is held while it runs.
+/// The values of the small interpretation of CDK code, and what is held while it runs.
 namespace grafel.cdk
 
 /// A value. Lists, objects, resources and the rest live in the heap of `It`; a value holds their number.
@@ -10,28 +10,19 @@ enum V {
     Bool(bool),
     Num(i64),
     Str(str),
-    /// A text with pieces that are not plain text: the number of a list of values in `arrs`.
     Tpl(u32),
-    /// An attribute of a resource, such as its queue URL.
     Attr(u32, str),
-    /// A CDK resource, a construct, or an instance of a class of the project.
     Res(u32),
     Obj(u32),
     Arr(u32),
-    /// A function: its node and the scope it sees.
     Fn(u32, u32),
     Cls(u32),
-    /// Something of a library, by its dotted name: `aws-sqs.Queue`, `core.Fn`, `path`, `global.Object`.
     Lib(str),
-    /// A value object of a library class, such as an event source: its number in `libs`.
     Libv(u32),
-    /// One of several, from a condition: the number of a list in `arrs`.
     OneOf(u32),
-    /// A whole module of the project.
     Mod(u32),
 }
 
-/// One key of an object, and where it was written.
 struct Entry { key: str, val: u32, file: u32, line: u32, cond: str }
 struct Obj { entries: Vec<Entry> }
 struct Scope { names: Map<str, u32>, parent: u32, mdl: u32 }
@@ -47,18 +38,14 @@ struct Res {
     line: u32
     cond: str
     imported: bool
-    /// The fields of a project instance, or what a library object was given.
     fields: u32
     parent: u32
     physical: str
     app: u32
-    /// The export name this resource is imported by, or stands for.
     imp: str
-    /// What the construct was given.
     props: u32
 }
 
-/// A library value object.
 struct LibV { key: str, args: Vec<u32>, file: u32, line: u32, cond: str }
 
 /// A link to be written. `text` is set instead of `to` for something outside the graph.
@@ -67,7 +54,6 @@ struct Link { from: u32, to: u32, kind: str, file: u32, line: u32, cond: str, no
 /// Something that is allowed to someone: resolved at the end, when roles and functions are all known.
 struct Grant { target: u32, who: u32, kind: str, file: u32, line: u32, cond: str, note: str, by_name: str, state: str, pos: str }
 
-/// Where the code of a function is.
 struct Code { res: u32, style: str, entry: u32, handler: u32, runtime: str, file: u32, line: u32, handler_line: u32, handler_file: u32, deffile: u32, id: str, cond: str }
 
 /// One file of the program, parsed. `state` is 0 before its statements ran, 1 while they run, 2 after.
@@ -90,13 +76,9 @@ struct It {
     links: Vec<Link>
     grants: Vec<Grant>
     codes: Vec<Code>
-    /// Role resource number to the functions that use it.
     roles: Map<u32, Vec<u32>>
-    /// What was found and is not understood, each once.
     reports: Map<str, u64>
-    /// The condition the statements are under, `&` between several.
     cond: str
-    /// The values returned by the functions being run, innermost last.
     rets: Vec<Vec<u32>>
     depth: u32
     /// Work done and memory taken for the app being read, and what they may reach (rules/cdk, `limits`).
@@ -106,36 +88,25 @@ struct It {
     max_bytes: u64
     /// A budget is used up: the rest of the app is not read.
     spent: bool
-    /// The functions and constructors being run, innermost last.
     active: Vec<Frame>
     /// What a module exports under a name, once it was looked for: `module|name`. NONE: it does not.
     exported: Map<str, u32>
-    /// The object a `JSON.stringify` text was made of.
     stringified: Map<u32, u32>
-    /// The entry file of the app.
     app_name: str
-    /// Steps between workflow states, the machines, and the exports of the app.
     sedges: Vec<SEdge>
     machines: Vec<u32>
     exports: Vec<(str, u32)>
-    /// The template and variables a `Fn.sub` text was made of.
     subbed: Map<u32, u32>
-    /// The call of the innermost function that is no method, as `file:line`.
     via: str
-    /// The app being read: its number and the folder its cdk.json is in.
     app: u32
     app_dir: str
-    /// The rule tables, as a value.
     table: u32
     /// Paths used so far in the app, to tell two constructs with one id apart.
     paths: Map<str, u32>
-    /// The environment entries of the functions: resource, variable, value.
     envs: Vec<(u32, str, u32)>
-    /// The fact put on every entity of an app that was read from its classes.
     start_fact: str
 }
 
-/// The values that are always there.
 const V_UNDEF: u32 = 0
 const V_NULL: u32 = 1
 const V_TRUE: u32 = 2
@@ -148,13 +119,10 @@ const MAX_ITER: u64 = 2000
 const MAX_TEXT: u64 = 4096
 const MAX_LIST: u64 = 20000
 const MAX_KEYS: u64 = 2000
-/// How often one function may be running inside itself.
 const MAX_AGAIN: u64 = 12
 
-/// One running function: its node, its `this` and its arguments.
 struct Frame { node: u32, this: u32, args: Vec<u32> }
 
-/// Adds work and memory that a single step does not count.
 fn charge(mut it: It, work: u64, memory: u64) {
     it.steps += work
     it.bytes += memory
@@ -255,7 +223,6 @@ fn obj_put(mut it: It, o: u32, key: str, v: u32, file: u32, line: u32, cond: str
 
 fn arr_items(it: It, a: u32) -> Vec<u32> { it.arrs[a.to_u64()].clone() }
 
-/// The values a value may be: itself, or the alternatives of a condition.
 fn alts(it: It, v: u32) -> Vec<u32> {
     match it.vals[v.to_u64()] {
         .OneOf(a) => it.arrs[a.to_u64()].clone(),
@@ -263,7 +230,6 @@ fn alts(it: It, v: u32) -> Vec<u32> {
     }
 }
 
-/// Whether two values are the same as far as this reading can tell.
 fn same_val(it: It, x: u32, y: u32) -> bool {
     if x == y { return true }
     match get(it, x) {
@@ -278,7 +244,6 @@ fn same_val(it: It, x: u32, y: u32) -> bool {
     }
 }
 
-/// One value out of several: the same ones once, a list of one as that one.
 fn one_of(mut it: It, vs: [u32]) -> u32 {
     let out: Vec<u32> = []
     for v in vs {
@@ -294,7 +259,6 @@ fn one_of(mut it: It, vs: [u32]) -> u32 {
     val(mut it, V.OneOf(a))
 }
 
-/// `a&b`, without repeating one.
 fn both(a: str, b: str) -> str {
     if a == "" { return b.clone() }
     if b == "" { return a.clone() }
@@ -344,7 +308,6 @@ fn truth(it: It, v: u32) -> (Option<bool>, str) {
     }
 }
 
-/// The text of a value when it is wholly known.
 fn known_str(it: It, v: u32) -> Option<str> {
     match get(it, v) {
         .Str(s) => .Some(s.clone()),
@@ -362,7 +325,6 @@ fn known_str(it: It, v: u32) -> Option<str> {
     }
 }
 
-/// The text of a value with `?` for what is not known: for construct ids and names.
 fn show_str(it: It, v: u32) -> str {
     match get(it, v) {
         .Tpl(a) => {
@@ -385,7 +347,6 @@ fn show_str(it: It, v: u32) -> str {
     }
 }
 
-/// The resources a value refers to, each with the attribute taken: what a text is made of.
 fn refs(it: It, v: u32, depth: u32, mut out: Vec<(u32, str)>) {
     if depth > 12 { return }
     match get(it, v) {
@@ -397,10 +358,8 @@ fn refs(it: It, v: u32, depth: u32, mut out: Vec<(u32, str)>) {
     }
 }
 
-/// Arithmetic stays within numbers that cannot overflow.
 fn small(n: i64) -> bool { n < 1000000000 && n > 0 - 1000000000 }
 
-/// Two values joined as text.
 fn joined(mut it: It, x: u32, y: u32) -> u32 {
     if get(it, x) is .Num(a) {
         if get(it, y) is .Num(b) { return if small(a) && small(b) { num_val(mut it, a + b) } else { unk(mut it, "number") } }

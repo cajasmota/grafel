@@ -1,7 +1,6 @@
-/// Building the lean graph of several languages from the parts' lean.facts (docs/formats.md, "Lean graph of
-/// several languages"), as bench/go-tuned/lean_all_build.go does. Each part is read twice: first its texts and nodes,
-/// then, with the texts sorted, its links. The links are sorted in pieces of a fixed size: when there are more, each
-/// piece goes to a file and the files are merged.
+/// Builds the lean graph of several languages from the parts' lean.facts (docs/formats.md).
+/// Each part is read twice: its texts and nodes first, then its links, with the texts sorted.
+/// Links are sorted in fixed-size pieces, each in a file when there are many, then merged.
 namespace grafel.lean
 
 /// One record of a lean.facts file. In the cross part a node is named by a part (0: its own) and a number there.
@@ -83,6 +82,4 @@ pub fn next_rec(b: [u8], mut at: u64, cross: bool, mut r: Rec) -> bool fails { g
     true
 }
 
-// ---- links ----
 
-// ---- writing ----

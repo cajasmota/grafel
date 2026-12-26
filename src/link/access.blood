@@ -1,5 +1,4 @@
-/// What the resolver asks the store of declarations (lean_store.blood). A text is put together only when the
-/// question needs it; names are compared as numbers.
+/// Names are compared as numbers; a text is put together only when a question needs it.
 namespace grafel.resolve.jlean
 
 fn t_at(r: R, t: u32) -> TRow { r.types[t.to_u64()] }
@@ -17,7 +16,6 @@ fn t_tparams(r: R, t: u32) -> Vec<str> {
     out
 }
 
-/// The written bound of type parameter `k` of `t`, or "".
 fn t_bound(r: R, t: u32, k: u64) -> str {
     let x = t_at(r, t)
     get(r.texts, r.lists[x.tp.to_u64() + x.ntp.to_u64() + k])
@@ -49,7 +47,6 @@ fn kid(r: R, t: u32, name: str) -> Option<u32> {
     r.kids.get_cloned(t.to_u64() * 4294967296 + id.to_u64())
 }
 
-/// The types of one qualified name.
 fn fq_ids(r: R, fq: str) -> Vec<u32> {
     let out: Vec<u32> = []
     let id = find_str(r.texts, fq)
@@ -84,7 +81,6 @@ fn top(r: R, fi: u32, name: str) -> Option<u32> {
     .None
 }
 
-/// The module paired with `name` in `n` pairs from `from`.
 priv fn paired(r: R, from: u32, n: u32, name: str) -> Option<str> {
     let id = find_str(r.texts, name)
     if id == grafel.types.NONE { return .None }

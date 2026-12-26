@@ -1,8 +1,6 @@
-/// CDK reader, part 5: what CDK classes and methods mean. The meaning is in rules/cdk/; only following values
-/// is code here.
+/// What CDK classes and methods mean: the meaning is in rules/cdk/, only following values is code here.
 namespace grafel.cdk
 
-/// Reads a rule table into the heap, as a value.
 fn json_value(mut it: It, c: std.json.Cursor) -> u32 fails { std.json.Bad, std.Malformed } {
     let k = c.kind()?
     if k == std.json.Kind.Object {
@@ -78,7 +76,6 @@ fn listed(it: It, key: str, name: str) -> bool {
     false
 }
 
-/// The module of an import specifier as the tables name it: `aws-sqs`, `core`, `constructs`, `path`.
 fn norm_lib(spec: str) -> str {
     if spec == "path" || spec == "node:path" { return "path" }
     if spec == "constructs" { return "constructs" }
@@ -116,14 +113,12 @@ fn add_link(mut it: It, from: u32, to: u32, kind: str, file: u32, line: u32, not
     it.links.push(Link { from, to, kind: real.clone(), file, line, cond: cond.clone(), note: note.clone(), env: env.clone(), state: "", pos: "", filter: "" })
 }
 
-/// A resource, or an export that may turn out to be one.
 fn is_end(it: It, r: u32) -> bool { it.res[r.to_u64()].kind != "" || it.res[r.to_u64()].imp != "" }
 
 fn auto_kind(target: str) -> str {
     if target == "function" || target == "state-machine" || target == "task" { "TRIGGERS" } else { "SENDS_TO" }
 }
 
-/// The resources a value stands for: a resource, an attribute of one, a text made of them.
 fn targets_of(mut it: It, v: u32, d: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     if d > 4 { return out }
@@ -132,7 +127,6 @@ fn targets_of(mut it: It, v: u32, d: u32) -> Vec<u32> {
             .Res(r) => {
                 if it.res[r.to_u64()].kind != "" || it.res[r.to_u64()].imp != "" || holds_role(it, r) { out.push(r) }
                 else {
-                    // A construct of the project that stands for the resource it holds.
                     let p = res_member(mut it, r, "grantPrincipal")
                     if get(it, p) is .Res(q) && q != r { out.push(q) }
                 }
@@ -156,10 +150,8 @@ fn targets_of(mut it: It, v: u32, d: u32) -> Vec<u32> {
     out
 }
 
-/// A value found at a path of the props: where it was written, and under which condition.
 struct At { v: u32, file: u32, line: u32, cond: str }
 
-/// Every value at a dotted path of an object, `*` standing for each element of a list.
 fn walk_path(mut it: It, v: u32, parts: [str], at: u64, file: u32, line: u32, cond: str, mut out: Vec<At>) {
     if at >= parts.len() {
         out.push(At { v, file, line, cond: cond.clone() })
@@ -189,7 +181,6 @@ fn walk_path(mut it: It, v: u32, parts: [str], at: u64, file: u32, line: u32, co
     }
 }
 
-/// Where a key of the props was written, or `n`'s place.
 fn at_entry(it: It, props: u32, key: str, n: u32) -> (u32, u32) {
     if get(it, props) is .Obj(o) {
         if entry_at(it, o, key) is .Some(k) {
@@ -199,7 +190,6 @@ fn at_entry(it: It, props: u32, key: str, n: u32) -> (u32, u32) {
     (file_at(it, n), line_at(it, n))
 }
 
-/// The environment of a function: every entry that holds a resource's name, URL or ARN.
 fn env_entries(mut it: It, r: u32, env: u32) {
     for x in alts(it, env) {
         let .Obj(o) = get(it, x) else {
@@ -246,7 +236,6 @@ fn add_grant(mut it: It, target: u32, who: u32, kind: str, file: u32, line: u32,
     }
 }
 
-/// The link kinds an action gives on a resource of this kind.
 fn action_kinds(action: str, kind: str, mut out: Vec<str>) {
     let service = match kind { "table" => "dynamodb", "bucket" => "s3", "queue" => "sqs", "topic" => "sns", "event-bus" => "events", "function" => "lambda", "stream" => "kinesis", "state-machine" => "states", _ => "" }
     if service == "" { return }
@@ -285,7 +274,6 @@ fn action_kinds(action: str, kind: str, mut out: Vec<str>) {
     if s && !out.contains("SENDS_TO") { out.push("SENDS_TO") }
 }
 
-/// `dynamodb:Query` and the like, from values that may be lists.
 fn action_texts(it: It, v: u32, mut out: Vec<str>) {
     match get(it, v) {
         .Str(s) => out.push(s.clone()),
@@ -295,14 +283,12 @@ fn action_texts(it: It, v: u32, mut out: Vec<str>) {
     }
 }
 
-/// A text the code builds around a resource, with the index it names: `.../index/x`.
 fn index_of(it: It, v: u32) -> str {
     let s = show_str(it, v)
     let parts = s.split("/index/")
     if parts.len() == 2 && parts[1] != "" && parts[1] != "*" { "index=${parts[1]}" } else { "" }
 }
 
-/// The props object of a value object, made when it has none.
 fn libv_props(mut it: It, l: u32) -> u32 {
     let i = l.to_u64()
     if it.libs[i].args.len() == 0 {
@@ -340,7 +326,6 @@ fn apply_policy(mut it: It, who: u32, stmt: u32, n: u32) {
                     for t in found {
                         let kinds: Vec<str> = []
                         let tk = it.res[t.to_u64()].kind.clone()
-                        // For an export the service of the action says what it must be.
                         for a in actions {
                             if tk != "" { action_kinds(a, tk, mut kinds) }
                             else { action_kinds(a, kind_of_service(a.split(":")[0]), mut kinds) }
@@ -376,7 +361,6 @@ fn policy_by_name(mut it: It, who: u32, one: u32, actions: [str], file: u32, lin
     if !named { report(mut it, "a policy on a wildcard or an ARN written as text: no link") }
 }
 
-/// Every statement of a Policy or a PolicyDocument, for one principal.
 fn apply_document(mut it: It, who: u32, doc: u32, n: u32) {
     for x in alts(it, doc) {
         match get(it, x) {
@@ -397,7 +381,6 @@ fn apply_document(mut it: It, who: u32, doc: u32, n: u32) {
     }
 }
 
-/// An event source: what it reads triggers the function.
 fn source_link(mut it: It, src: u32, to: u32, file: u32, line: u32) {
     for x in alts(it, src) {
         match get(it, x) {
@@ -412,7 +395,6 @@ fn source_link(mut it: It, src: u32, to: u32, file: u32, line: u32) {
                 let cond = both(it.cond, it.libs[l.to_u64()].cond)
                 let opts = arg(it.libs[l.to_u64()].args, 1)
                 let filters = field_of_val(it, opts, "filters")
-                // A list of one filter is that filter.
                 if get(it, filters) is .Arr(one) && it.arrs[one.to_u64()].len() == 1 { filters = it.arrs[one.to_u64()][0] }
                 let text = filter_text(mut it, filters)
                 for f in targets_of(mut it, a0, 0) {
@@ -427,8 +409,7 @@ fn source_link(mut it: It, src: u32, to: u32, file: u32, line: u32) {
     }
 }
 
-/// A value object that says where something is delivered (a target, a subscription, a destination): links `from`
-/// to it. `at_n`: take the line of the statement instead of the object's.
+/// A value object that says where something is delivered: links `from` to it.
 fn deliver(mut it: It, from: u32, what: u32, role: str, note: str) {
     for x in alts(it, what) {
         match get(it, x) {
@@ -462,7 +443,6 @@ fn deliver(mut it: It, from: u32, what: u32, role: str, note: str) {
     }
 }
 
-/// The function behind a route integration, with where the integration is written.
 fn integrate(mut it: It, route: u32, integ: u32, n: u32) {
     for x in alts(it, integ) {
         match get(it, x) {
@@ -488,7 +468,6 @@ fn integrate(mut it: It, route: u32, integ: u32, n: u32) {
     }
 }
 
-/// The filter of the link just made between the two.
 fn set_filter(mut it: It, from: u32, to: u32, text: str) {
     let n = it.links.len()
     if text != "" && n > 0 && it.links[n - 1].from == from && it.links[n - 1].to == to { it.links[n - 1].filter = text.clone() }
@@ -499,7 +478,6 @@ fn join_id(a: str, b: str) -> str {
     "$a/$b"
 }
 
-/// A resource the reader makes itself: a route, or a part of a REST API.
 fn child_res(mut it: It, parent: u32, lib: str, kind: str, id: str, n: u32) -> u32 {
     let r = new_res(mut it, NONE, lib, file_at(it, n), line_at(it, n))
     let base = it.res[parent.to_u64()].path.clone()
@@ -559,7 +537,6 @@ fn rest_method(mut it: It, at: u32, method: str, integ: u32, n: u32) -> u32 {
     val(mut it, V.Res(route))
 }
 
-/// The last word of `aws-apigatewayv2.HttpMethod.POST`.
 fn enum_word(it: It, v: u32) -> str {
     match get(it, v) {
         .Lib(p) => { let parts = p.split("."); parts[parts.len() - 1].clone() }
@@ -643,7 +620,6 @@ fn role_of(mut it: It, role: u32, f: u32) {
     }
 }
 
-/// What the props of a construct of a listed class do.
 fn effects(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
     let i = r.to_u64()
     let kind = it.res[i].kind.clone()
@@ -761,7 +737,6 @@ fn effects(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
     api_effects(mut it, r, spec, props, n)
 }
 
-/// The links a table writes as paths of the props.
 fn spec_links(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
     let links = field_of_val(it, spec, "links")
     let .Some(list) = items_of(it, links) else { return }
@@ -882,7 +857,6 @@ fn is_scope_value(it: It, v: u32) -> bool {
     }
 }
 
-/// `new` of a library class.
 fn aws_new(mut it: It, p: str, args: [u32], n: u32) -> u32 {
     let spec = class_spec(it, p)
     let looks = args.len() >= 2 && is_scope_value(it, args[0]) && known_str(it, args[1]) is .Some(_)
@@ -924,7 +898,6 @@ fn aws_new(mut it: It, p: str, args: [u32], n: u32) -> u32 {
     new_libv(mut it, p, a, n)
 }
 
-/// Gives instance `r` its place in the tree, and what its class means.
 fn lib_construct(mut it: It, r: u32, p: str, args: [u32], n: u32) {
     let i = r.to_u64()
     let spec = class_spec(it, p)
@@ -962,7 +935,6 @@ fn lib_construct(mut it: It, r: u32, p: str, args: [u32], n: u32) {
     effects(mut it, r, spec, arg(args, 2), n)
 }
 
-/// A call of a static function of a library class.
 fn aws_static(mut it: It, p: str, args: [u32], n: u32) -> u32 {
     if p == "core.Stack.of" { return arg(args, 0) }
     if p == "core.Fn.join" {
@@ -1036,7 +1008,6 @@ fn aws_static(mut it: It, p: str, args: [u32], n: u32) -> u32 {
     new_libv(mut it, p, a, n)
 }
 
-/// A member of a construct of a library class that its fields do not have.
 fn aws_member(mut it: It, r: u32, name: str) -> u32 {
     let i = r.to_u64()
     let lib = it.res[i].lib.clone()
@@ -1081,7 +1052,6 @@ fn aws_member(mut it: It, r: u32, name: str) -> u32 {
     unk(mut it, name)
 }
 
-/// The root of a REST API, made at the line of the API itself.
 fn rest_root_at(mut it: It, api: u32) -> u32 {
     let f = it.res[api.to_u64()].fields
     let have = obj_get(it, f, "%root")
@@ -1153,7 +1123,6 @@ fn method_spec(it: It, key: str, name: str) -> u32 {
     field_of_val(it, any, name)
 }
 
-/// A method of a construct of a library class.
 fn aws_method(mut it: It, r: u32, name: str, args: [u32], n: u32) -> u32 {
     let i = r.to_u64()
     let kind = it.res[i].kind.clone()

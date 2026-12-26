@@ -1,8 +1,6 @@
-/// CDK reader, part 1: the syntax tree the reader runs, of one TypeScript file. It comes out of the saved tree of
-/// the file (src/cdk_tree.blood; docs/formats.md, the calls tree and CDK).
+/// The syntax tree the CDK reader runs, of one TypeScript file, from its saved tree (docs/formats.md, CDK).
 namespace grafel.cdk
 
-// Statements.
 const BLOCK: u8 = 1
 const VAR: u8 = 2
 const EXPR: u8 = 3
@@ -22,7 +20,6 @@ const ENUM: u8 = 16
 const BREAK: u8 = 17
 const CONTINUE: u8 = 18
 const NOP: u8 = 19
-// Expressions.
 const NUM: u8 = 30
 const STR: u8 = 31
 const TPL: u8 = 32
@@ -48,7 +45,6 @@ const ASSIGN: u8 = 51
 const TERNARY: u8 = 52
 const OPAQUE: u8 = 53
 const UPDATE: u8 = 54
-// Patterns and parts.
 const PID: u8 = 60
 const POBJ: u8 = 61
 const PARR: u8 = 62
@@ -60,20 +56,16 @@ const FIELD: u8 = 68
 const MDEF: u8 = 69
 const HOLE: u8 = 70
 
-/// Flags of a node.
 const F_STATIC: u8 = 1
 const F_ARROW: u8 = 2
 const F_GET: u8 = 4
 const F_SET: u8 = 8
 const F_PROP: u8 = 16
 
-/// No node or value.
 const NONE: u32 = 4294967295
 
-/// One node: its kind, the line it starts on, its file, its children (`kids[first..first+n]`) and its text.
 struct Nd { k: u8, flag: u8, line: u32, file: u32, first: u32, n: u32, text: str }
 
-/// An imported name: the module written, and the name taken from it (`*` for the whole module, `default`).
 struct Imp { local: str, spec: str, name: str }
 
 /// What one file declares. `exports` pairs an exported name with a local one; a re-export has `from`.

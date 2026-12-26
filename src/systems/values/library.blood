@@ -846,7 +846,6 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     let inputs: Option<u32> = .None
     let op_i: Option<u32> = .None
     let cmd_node: u32 = NO_KID
-    // Spring framework templates, by the declared type of the receiver.
     if lang == "java" && recv != NO_KID {
         if expr_type_name(ix, mut ld, fsi, fi, recv) is .Some(ty) {
             for tpl in aws.templates {

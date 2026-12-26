@@ -30,7 +30,6 @@ struct CfnRes {
     node: u32,
 }
 
-/// What an expression can look up in a template.
 struct CfnCtx {
     res: Map<str, CfnRes>,
     order: Vec<str>,
@@ -96,7 +95,6 @@ fn cfn_has_key(b: [u8], word: str) -> bool {
     false
 }
 
-/// Whether the bytes look like a CloudFormation or SAM template.
 pub fn cfn_head_key(b: [u8]) -> bool {
     if cfn_has_key(b, "AWSTemplateFormatVersion") { return true }
     if cfn_has_key(b, "Resources") {
@@ -106,7 +104,6 @@ pub fn cfn_head_key(b: [u8]) -> bool {
     false
 }
 
-/// The rules of rules/documents/cloudformation.json, or none when it cannot be read.
 pub fn cfn_rules_load() -> CfnRules needs { std.sys.Fs } fails { std.sys.IoError } {
     let out = CfnRules { types: [], events: [] }
     let path = "rules/documents/cloudformation.json"
@@ -135,7 +132,6 @@ pub fn cfn_code_empty() -> CfnCode {
     CfnCode { ops: [], files: [], mains: [], funcs: [] }
 }
 
-/// The code nodes of every language, as the old form identities links name.
 pub fn cfn_code_load(dir: str) -> CfnCode
     needs { std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt }
@@ -604,7 +600,6 @@ fn cfn_parse_exports(t: Tree, root: u32, mut ctx: CfnCtx) {
     }
 }
 
-/// Evaluates a property of a resource, or the zero value when it is not there.
 fn cfn_prop(t: Tree, node: u32, key: str, ctx: CfnCtx) -> CfnVal {
     if node == NONE { return cfn_open_val() }
     let v = get(t, node, key)
@@ -655,7 +650,6 @@ fn cfn_env_extra(key: str) -> Vec<(str, str)> {
     v
 }
 
-/// The old-form entities and links of one CloudFormation or SAM template.
 pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
     mut ents: std.bytes.Bytes, mut links: std.bytes.Bytes, mut open: Vec<str>, mut unknown: Map<str, u64>) -> (u64, u64, u64)
     fails { grafel.wire.Corrupt }
@@ -707,7 +701,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                 ("path", logical.clone()),
             ]
             if mut_physical != "" { props.push(("physical", mut_physical.clone())) }
-            // Function environment also stays as a fact, like CDK's vars.
             let mut_vars: Vec<str> = []
             let is_function = r.kind == "function"
             if is_function && env_vars_node != NONE && cfn_kind(t, env_vars_node) == MAP {
@@ -730,7 +723,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                 mut_ent += 1
             }
         }
-        // Function code, environment, and SAM events.
         if r.kind == "function" {
             let handler_node = cfn_prop_node(t, r.props, "Handler")
             let handler = if handler_node != NONE { cfn_eval(t, handler_node, ctx, 0).text } else { "" }
@@ -760,7 +752,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                     }
                 }
             }
-            // SAM events.
             let events = cfn_prop_node(t, r.props, "Events")
             if events != NONE && cfn_kind(t, events) == MAP {
                 for ec in cfn_children(t, events) {
@@ -774,7 +765,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                     cfn_sam_event(t, rel.clone(), r.clone(), ename, espec.clone(), ep, ec, ctx, target.id, mut ents, mut links, mut seen_ent, mut unknown, mut n_links)
                 }
             }
-            // Dead-letter target.
             let dl = cfn_prop_node(t, r.props, "DeadLetterConfig")
             if dl != NONE && cfn_kind(t, dl) == MAP {
                 let arn = get(t, dl, "TargetArn")
@@ -788,7 +778,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                 }
             }
         }
-        // A CloudFormation rule's targets, and a rule written with a schedule expression.
         if (r.kind == "rule" || r.kind == "schedule") && r.props != NONE {
             let ts = get(t, r.props, "Targets")
             for tc in cfn_children(t, ts) {
@@ -804,7 +793,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                 n_links += 1
             }
         }
-        // A scheduler schedule's target.
         if r.kind == "schedule" && r.props != NONE {
             let target = get(t, r.props, "Target")
             if target != NONE && cfn_kind(t, target) == MAP {
@@ -820,7 +808,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                 }
             }
         }
-        // An event source mapping: source -> function.
         if r.kind == "event-source-mapping" && r.props != NONE {
             let sar = cfn_prop_node(t, r.props, "EventSourceArn")
             let fnm = cfn_prop_node(t, r.props, "FunctionName")
@@ -835,7 +822,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                 }
             }
         }
-        // An SNS subscription: topic -> endpoint.
         if r.kind == "subscription" && r.props != NONE {
             let ta = cfn_prop_node(t, r.props, "TopicArn")
             let epn = cfn_prop_node(t, r.props, "Endpoint")
@@ -851,7 +837,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                 }
             }
         }
-        // A queue's redrive target.
         if r.kind == "queue" && r.props != NONE {
             let rp = get(t, r.props, "RedrivePolicy")
             if rp != NONE && cfn_kind(t, rp) == MAP {
@@ -866,7 +851,6 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                 }
             }
         }
-        // Bucket notifications.
         if r.kind == "bucket" && r.props != NONE {
             let nc = get(t, r.props, "NotificationConfiguration")
             if nc != NONE && cfn_kind(t, nc) == MAP {
@@ -1043,7 +1027,6 @@ fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, 
             seen_ent.insert(key, true)
             docs_put_entity(mut ents, "http_endpoint_definition", en.clone(), rel.clone(), eq, "route", t.line[ec.to_u64()], move props)
         }
-        // IMPLEMENTS from the handler in code to the endpoint.
         if code_id != [0u8;16] {
             let ex: Vec<(str, str)> = []
             cfn_link(mut links, code_id, eid, "", "IMPLEMENTS", rel.clone(), t.line[ec.to_u64()], move ex)
