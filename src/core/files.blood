@@ -579,11 +579,11 @@ priv fn get_digest(b: [u8], mut at: u64) -> [u8; 32] fails { grafel.wire.Corrupt
 }
 
 /// Ends `b` with its own hash and puts it at `path`.
-pub fn seal(path: str, mut b: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn seal(path: str, mut b: std.bytes.Bytes) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let sum = std.crypto.sha256(b.view_of())
     b.push_bytes(sum)
     grafel.facts.write_new("$path.tmp", b.view_of())?
-    std.sys.Fs.rename("$path.tmp", path)?
+    grafel.places.replace("$path.tmp", path)?
 }
 
 /// The content of a sealed file without its hash.
@@ -598,7 +598,7 @@ pub fn unseal(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError
     b
 }
 
-priv fn save(path: str, root: str, taken: u64, tracked: str, untracked: Vec<str>, sc: Scan) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn save(path: str, root: str, taken: u64, tracked: str, untracked: Vec<str>, sc: Scan) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let b = std.bytes.Bytes.new()
     b.push_str("GPFL1")
     grafel.wire.put_str(mut b, std.bytes.of_str(root))
@@ -671,7 +671,7 @@ priv fn put_keys(mut b: std.bytes.Bytes, m: Map<str, bool>) {
 }
 
 /// Writes the list of a run, what git says of the sources (when it was asked) and whether it was asked.
-pub fn put(path: str, names: [str], gv: grafel.facts.GitView, asked: bool, at: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn put(path: str, names: [str], gv: grafel.facts.GitView, asked: bool, at: u64) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let b = std.bytes.Bytes.new()
     b.push_str("GPRN1")
     put_names(mut b, names)

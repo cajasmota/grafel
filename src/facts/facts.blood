@@ -45,7 +45,7 @@ priv fn endings(l: grafel.syntax.Lang) -> Vec<str> {
 /// Files whose content hash is in the previous index are copied from the previous facts, not parsed.
 /// `grammars` is the folder of the packs (`grammars/built`); the packs a language uses are found in it.
 pub fn write(root: str, dir: str, grammars: str, l: grafel.syntax.Lang, o: Options, files: Vec<str>, gv: GitView) -> Stats
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat }
     fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
         grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName } {
     std.sys.Fs.make_dir_all(dir)?
@@ -121,7 +121,7 @@ priv fn call_gates() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } 
     out
 }
 
-priv fn wants_calls(root: str, dir: str, l: grafel.syntax.Lang, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
+priv fn wants_calls(root: str, dir: str, l: grafel.syntax.Lang, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
     if l == .Blood { return false }
     let gates = call_gates()?
     if gates.len() == 0 { return true }
@@ -129,7 +129,7 @@ priv fn wants_calls(root: str, dir: str, l: grafel.syntax.Lang, files: Vec<str>,
 }
 
 /// Whether some TypeScript file names a CDK package.
-priv fn wants_cdk(root: str, dir: str, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
+priv fn wants_cdk(root: str, dir: str, files: Vec<str>, o: Options, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
     let gates: Vec<str> = ["aws-cdk"]
     names_one(root, dir, "$dir/gates.cdk.record", files, o, gates, log, gv.clone())?
 }
@@ -141,7 +141,7 @@ priv struct Passed { stamp: Stamp, racy: bool, content: [u8; 32] }
 /// Whether one of `files` (sources of one language) holds one of `gates`: the files are read one after another, symbolic
 /// links and files that are gone left out, and reading stops at the first that does. A file that passed before is not
 /// read again when its stamp is the one it had then, or when git vouches that it holds what the last record says it held.
-priv fn names_one(root: str, dir: str, cache: str, files: Vec<str>, o: Options, gates: Vec<str>, log: str, gv: GitView) -> bool needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
+priv fn names_one(root: str, dir: str, cache: str, files: Vec<str>, o: Options, gates: Vec<str>, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat } fails { std.sys.IoError } {
     let list = std.bytes.Bytes.new()
     for g in gates {
         list.push_str(g)
@@ -216,7 +216,7 @@ priv fn passed_of(cache: str, key: [u8; 32]) -> Map<str, Passed> needs { std.sys
     out
 }
 
-priv fn passed_save(cache: str, key: [u8; 32], passed: Map<str, Passed>) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn passed_save(cache: str, key: [u8; 32], passed: Map<str, Passed>) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let b = std.bytes.Bytes.new()
     b.push_str("GPGT1")
     b.push_bytes(key)
@@ -344,7 +344,7 @@ priv const RACY_NS: u64 = 2000000000
 priv fn none_kept() -> Kept { Kept { files: [], taken: 0, root: [0; 32], common: [0; 32] } }
 
 priv fn write_files(root: str, dir: str, packs: Vec<str>, l: grafel.syntax.Lang, o: Options, files: Vec<str>, lim: Limits, opens: str, gv: GitView) -> Stats
-    needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat }
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat }
     fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
         grafel.syntax.BadQuery, grafel.syntax.NoSuchName, grafel.wire.Corrupt } {
     std.sys.Fs.make_dir_all(dir)?
@@ -415,7 +415,7 @@ pub fn write_new(path: str, b: [u8]) needs { std.sys.Fs } fails { std.sys.IoErro
 }
 
 /// Writes `b` to `path` the way every output of `grafel index --lean` is written: to `path.tmp`, then published (below).
-pub fn write_publish(path: str, b: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn write_publish(path: str, b: [u8]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let tmp = "$path.tmp"
     write_new(tmp, b)?
     let _ = publish(tmp, path)?
@@ -425,12 +425,12 @@ pub fn write_publish(path: str, b: [u8]) needs { std.sys.Fs } fails { std.sys.Io
 /// `path` holds the same bytes, `tmp` is removed and `path` keeps its old stamp, so whatever names it in a record still
 /// holds, and nothing that reads it again is run (docs/formats.md, "Same bytes"). Otherwise `tmp` is renamed over
 /// `path`. True when `path` was replaced. A failure is an error, never a quiet skip.
-pub fn publish(tmp: str, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn publish(tmp: str, path: str) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     if same_bytes(tmp, path)? {
         std.sys.Fs.remove(tmp)?
         return false
     }
-    std.sys.Fs.rename(tmp, path)?
+    grafel.places.replace(tmp, path)?
     true
 }
 
@@ -1487,7 +1487,7 @@ pub fn db_up_to_date(dir: str, made_from: [u8], paths: [str]) -> bool needs { st
 }
 
 /// Writes the record of graph.db, after it was renamed into place. Writes nothing when one of `paths` is not there.
-pub fn db_record(dir: str, made_from: [u8], paths: [str]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn db_record(dir: str, made_from: [u8], paths: [str]) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     record_put(db_record_name(), dir, made_from, paths)?
 }
 
@@ -1561,7 +1561,7 @@ priv fn db_stamp_recorded_check(dir: str, path: str) -> bool needs { std.sys.Fs 
     }
 }
 
-priv fn record_put(name: str, dir: str, made_from: [u8], paths: [str]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn record_put(name: str, dir: str, made_from: [u8], paths: [str]) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let b = done_head(made_from)
     for path in paths {
         if !std.sys.Fs.exists(path)? { return false }
@@ -2263,14 +2263,14 @@ priv fn run_check(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool)
 /// those the record has is written with the stamp of the copy (the bytes were copied, so they are the same). Any other
 /// output keeps its old stamp, which then does not hold, and its step runs. The record gets a new hash. False when `from`
 /// has no record, or it is not one.
-pub fn take_over(from: str, to: str) -> bool needs { std.sys.Fs } {
+pub fn take_over(from: str, to: str) -> bool needs { std.sys.Clock, std.sys.Fs } {
     try { take_over_of(from, to)? } catch {
         std.sys.IoError { .. } => false,
         grafel.wire.Corrupt { .. } => false,
     }
 }
 
-priv fn take_over_of(from: str, to: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn take_over_of(from: str, to: str) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let src = std.path.join(from, record_name())
     if !std.sys.Fs.exists(src)? { return false }
     let b = std.sys.Fs.read(src)?
@@ -2334,12 +2334,12 @@ priv fn built_here(name: str) -> bool {
 /// Writes run.record for a run that has finished: `before` is what `before` saw when it began, and the outputs are
 /// read as they are now. Returns false and writes nothing when a source, a go.mod file or an output cannot be named
 /// (it is missing, or it could not be read or parsed): the next run then does everything.
-pub fn record(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
+pub fn record(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
     record_of(p, sources, before, true)?
 }
 
 /// `record` for the folder of one language of several.
-pub fn record_part(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
+pub fn record_part(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
     record_of(p, sources, before, false)?
 }
 
@@ -2357,7 +2357,7 @@ priv fn left_out_digest(path: str, name: str, then: Stamp) -> Option<[u8; 32]> n
     }
 }
 
-priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool needs { std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
+priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat } fails { std.sys.IoError, std.NotFound, grafel.syntax.CannotLoad } {
     let want = run_wanted(p, sources, graph)
     let inputs = want.len() - outputs(p.lang, graph, p.lean).len()
     if before.len() != inputs { return false }
@@ -2418,7 +2418,7 @@ priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool 
 }
 
 /// Ends a record with its own hash and puts it in place, after everything it names.
-priv fn put_record(dir: str, mut b: std.bytes.Bytes, name: str = "") needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn put_record(dir: str, mut b: std.bytes.Bytes, name: str = "") needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let sum = std.crypto.sha256(b.view_of())
     b.push_bytes(sum)
     let path = std.path.join(dir, if name == "" { record_name() } else { name.clone() })
@@ -2427,7 +2427,7 @@ priv fn put_record(dir: str, mut b: std.bytes.Bytes, name: str = "") needs { std
     grafel.places.sync_path(tmp)?
     // The renames that published the outputs come before the record's.
     grafel.places.sync_path(dir)?
-    std.sys.Fs.rename(tmp, path)?
+    grafel.places.replace(tmp, path)?
 }
 
 // ---- the record of a graph of several languages (docs/formats.md) ----
@@ -2548,7 +2548,7 @@ pub fn lines_hold(path_of_list: str) -> bool needs { std.sys.Fs } fails { std.sy
 
 /// Writes the record of a finished graph: the inputs as `before` saw them, the rest as it is now. Writes nothing when
 /// a file is not there.
-pub fn graph_record(dir: str, langs: [str], before: [Snap], no_calls: bool = false, lean: str = "") -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn graph_record(dir: str, langs: [str], before: [Snap], no_calls: bool = false, lean: str = "") -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let names = graph_names(langs, lean, no_calls)
     let b = graph_head(langs, no_calls, lean)
     for i in 0..names.len() {
@@ -2596,7 +2596,7 @@ pub fn unit_snap(names: [str]) -> std.bytes.Bytes needs { std.sys.Fs } fails { s
 
 /// Writes the record of a unit that finished: its head, the snapshot of its inputs taken before it read them, the
 /// snapshot of its outputs taken after it wrote them, and the sha256 of all before.
-pub fn unit_record(path: str, head: std.bytes.Bytes, snap: [u8], outs: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn unit_record(path: str, head: std.bytes.Bytes, snap: [u8], outs: [u8]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let b = std.bytes.Bytes.new()
     b.push_bytes(head.view_of())
     b.push_bytes(snap)
@@ -2605,7 +2605,7 @@ pub fn unit_record(path: str, head: std.bytes.Bytes, snap: [u8], outs: [u8]) nee
     b.push_bytes(sum)
     let tmp = "$path.tmp"
     write_new(tmp, b.view_of())?
-    std.sys.Fs.rename(tmp, path)?
+    grafel.places.replace(tmp, path)?
 }
 
 /// Removes the record of a unit, first thing when it runs: a unit that stops half way leaves none behind.

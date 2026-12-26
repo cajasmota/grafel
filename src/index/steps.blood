@@ -174,7 +174,7 @@ struct RunList { names: Vec<str>, gv: grafel.facts.GitView, asked: bool, at: u64
 struct Spent { steps: u64 = 0, list: u64 = 0, ids: u64 = 0, looked: u64 = 0, records: u64 = 0, graph: u64 = 0, step_list: Vec<grafel.metrics.Step> = [], cpu_ns: u64 = 0 }
 
 /// Writes the list of the run for the stages, unless it is there.
-priv fn put_list(o: Opts, list: RunList) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn put_list(o: Opts, list: RunList) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     if o.files != "" && !std.sys.Fs.exists(o.files)? { grafel.files.put(o.files, list.names, list.gv, list.asked, list.at)? }
 }
 
@@ -248,7 +248,7 @@ priv fn hundredths(v: u64) -> str {
 }
 
 /// Runs a stage: as a process of its own, or here with --one-process.
-priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat , grafel.places.PlacesWin }
+priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat , grafel.places.PlacesWin }
     fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError,
         grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy, StageFailed } {
@@ -776,7 +776,7 @@ priv fn left_out_of_copy(name: str, depth: u64) -> bool {
 }
 
 /// `stage-facts <lang> <root> <dir>`: extracts the facts of one language and writes its log lines.
-priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat , grafel.places.PlacesWin }
+priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat , grafel.places.PlacesWin }
     fails { Usage, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
         grafel.syntax.BadQuery, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.syntax.NoSuchName } {
     let l = lang_of(lang)?

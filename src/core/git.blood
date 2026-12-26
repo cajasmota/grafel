@@ -21,6 +21,7 @@ priv fn pinned() -> Vec<str> {
         "-c", "core.preloadIndex=true",
         "-c", "core.fileMode=false",
         "-c", "core.symlinks=true",
+        "-c", "core.longpaths=true",
         "-c", "submodule.recurse=false",
         "-c", "diff.relative=false",
         "-c", "diff.ignoreSubmodules=none",

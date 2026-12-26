@@ -967,7 +967,7 @@ priv fn lean_links_of(r: R, plan: LPlan, mut slot: LSlot, facts: str, rules: [gr
 /// `dir/syntax.facts` to `dir/lean.facts`, published when the file is closed (the same bytes keep the old one).
 /// `file_form` is the form of the file nodes: 0 in the graph of Java alone, the language (1) in that of several.
 pub fn lean_run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.LibType>, file_form: u8 = 0) -> grafel.resolve.java.Stats
-    needs { std.sys.Fs, std.tasks.Tasks }
+    needs { std.sys.Clock, std.sys.Fs, std.tasks.Tasks }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let s = lean_write(dir, rules, move lib, file_form)?

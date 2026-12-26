@@ -436,7 +436,7 @@ fn needs_lines(b: [u8]) -> Vec<str> {
     for l in text.split("\n") { if l != "" { out.push(l.clone()) } }
     out
 }
-fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
+fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let got = needs_http_facts(root, dir)?
     let needs = got.0
@@ -557,7 +557,7 @@ fn needs_said_lines(path: str) -> Vec<str> needs { std.sys.Fs } {
 }
 /// The `needs` unit: its links in `cross/needs/`, with what it read and what it said. True when it ran.
 pub fn needs_unit(root: str, dir: str, files: str = "", no_calls: bool = false) -> bool
-    needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let out = std.path.join(dir, "cross/needs")
     std.sys.Fs.make_dir_all(out)?

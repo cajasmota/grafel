@@ -7,6 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#ifdef _WIN32
+#define GRAFEL_WIN_STATIC
+#include "win.h"
+#endif
 #include "../../vendor/sqlite/sqlite3.h"
 
 #define DB_BAD_ARG 1001     // a null or too long argument, or a mode that does not exist
@@ -45,6 +49,25 @@ static char *cstring(const uint8_t *p, size_t n) {
   return s;
 }
 
+// SQLite's Win32 VFS uses the Win32 path limit unless the path itself carries the verbatim prefix.
+// The C helper adds it for long paths and turns `/` into `\`.
+static char *open_db_path(const char *p) {
+#ifdef _WIN32
+  wchar_t w[GRAFEL_PATH_MAX];
+  char u8[GRAFEL_PATH_MAX * 4];
+  char why[64];
+  if (grafel_win_wide(p, w, GRAFEL_PATH_MAX, 1, why, sizeof why) &&
+      grafel_from_wide(w, u8, sizeof u8)) {
+    size_t n = strlen(u8);
+    char *out = malloc(n + 1);
+    if (!out) return NULL;
+    memcpy(out, u8, n + 1);
+    return out;
+  }
+#endif
+  return cstring((const uint8_t *)p, strlen(p));
+}
+
 uint32_t db_version(uint8_t *out, size_t cap) {
   const char *v = sqlite3_libversion();
   return put(v, strlen(v), out, cap);
@@ -60,7 +83,10 @@ uint32_t db_last_text(uint8_t *out, size_t cap) { return put(last_text, strlen(l
 // Every mode reads the header at once, so a file that is not a database is refused here, not at the first query.
 uint64_t db_open(const uint8_t *path, size_t pn, uint32_t mode) {
   if (!path || pn == 0 || pn > 4000 || mode > 2) { fail_code(DB_BAD_ARG, "bad path or mode"); return 0; }
-  char *p = cstring(path, pn);
+  char *raw = cstring(path, pn);
+  if (!raw) { fail_code(SQLITE_NOMEM, "out of memory"); return 0; }
+  char *p = open_db_path(raw);
+  free(raw);
   if (!p) { fail_code(SQLITE_NOMEM, "out of memory"); return 0; }
   int flags = mode == 1 ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
   sqlite3 *db = NULL;
@@ -248,8 +274,6 @@ uint32_t db_insert_text(uint64_t h, const uint8_t *sql, size_t sn, const uint8_t
 // tests use it for the fallback). Returns 0 when the copy is a clone, 1 when it is a byte copy, else a code with the
 // text (the copy is removed again when it fails part way).
 #ifdef _WIN32
-#define GRAFEL_WIN_STATIC
-#include "win.h"
 static uint32_t copy_bytes(const char *from, const char *to) {
   wchar_t wf[GRAFEL_PATH_MAX], wt[GRAFEL_PATH_MAX];
   char why[256];

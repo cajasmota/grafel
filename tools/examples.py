@@ -10,9 +10,9 @@ examples/<name>/expected/graph.txt     nodes and links of the graph, sorted
 examples/<name>/expected/answers.txt   questions, each line `$ callers Orders.place` followed by the exact answer; optional
 examples/<name>/expected/open.txt      what is wrong or missing and not built yet; such an example is counted and not run
 Everything beside expected/ is the project. Each is copied into a folder of its own and is a git repository there."""
-import collections, concurrent.futures, difflib, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
+import collections, concurrent.futures, difflib, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROGRAM = os.path.abspath(os.environ.get("GRAFEL_PROGRAM") or f"{ROOT}/grafel")
+PROGRAM = os.path.abspath(os.environ.get("GRAFEL_PROGRAM") or (f"{ROOT}/grafel.exe" if os.path.exists(f"{ROOT}/grafel.exe") else f"{ROOT}/grafel"))
 GRAMMARS = os.path.abspath(os.environ.get("GRAFEL_GRAMMARS") or f"{ROOT}/grammars/built")
 KIND = {1: "folder", 2: "file", 3: "type", 4: "function", 6: "route", 7: "endpoint", 8: "topic", 9: "table", 10: "job", 11: "machine", 12: "schedule", 13: "gateway"}
 LINK = {1: "CALLS", 2: "IMPORTS", 3: "EXTENDS", 4: "IMPLEMENTS", 5: "CREATES", 6: "ROUTES_TO", 7: "SUBSCRIBES_TO", 8: "PUBLISHES_TO", 9: "MAPS_TO", 10: "MAY_CALL", 11: "RUNS", 12: "SENDS_TO", 13: "RECEIVES_FROM", 14: "READS", 15: "WRITES", 16: "MAY_READ", 17: "MAY_WRITE", 18: "TRIGGERS", 19: "PASSES_NAME", 22: "REQUESTS"}
@@ -21,7 +21,7 @@ OUTSIDE = 2147483648
 
 def dump(db):
     """The graph as sorted lines that a person can read. Outside names are written, not their numbers, which depend on the order of first use."""
-    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True); q = lambda s: c.execute(s).fetchall()
+    c = sqlite3.connect(pathlib.Path(os.path.abspath(db)).as_uri() + "?mode=ro", uri=True); q = lambda s: c.execute(s).fetchall()
     files = dict(q("select node,path from file")); N = {r[0]: r[1:] for r in q("select id,name,owner,kind,file,line,extra from node")}
     out = {i: n for i, n in q("select id,name from outside")}
     def name(i):
@@ -45,7 +45,7 @@ def sources(root):
     out = []
     for d, ds, fs in os.walk(root):
         ds[:] = [x for x in ds if x != ".git"]
-        out += [os.path.relpath(os.path.join(d, f), root) for f in fs if f.endswith(EDIT_EXT)]
+        out += [os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/") for f in fs if f.endswith(EDIT_EXT)]
     return sorted(out)
 
 
@@ -68,15 +68,30 @@ def differ_text(change, want, got):
     return change + "\n" + "".join(list(difflib.unified_diff(want.splitlines(True), got.splitlines(True), "fresh", "edited", n=0))[:20])
 
 
+def failed_text(cmd, r, index_dir):
+    """What is needed to understand a failed command: the command, its exit code, its output and the end of index.log."""
+    parts = [f"command: {subprocess.list2cmdline(cmd)}", f"exit: {r.returncode}"]
+    out = (r.stderr or "") + (r.stdout or "")
+    if out.strip(): parts.append("output:\n" + out[-1500:])
+    log = f"{index_dir}/index.log"
+    if os.path.exists(log):
+        with open(log, encoding="utf-8", errors="replace") as f: tail = f.readlines()[-25:]
+        parts.append("index.log (end):\n" + "".join(tail))
+    else:
+        parts.append("index.log: missing")
+    return "\n".join(parts)
+
+
 def edit_one(name):
     """Edits a copy of the project three times. After each edit the index that was edited must equal an index made fresh."""
     src = f"{ROOT}/examples/{name}"; tmp = tempfile.mkdtemp(prefix="grafel-edit-")
-    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
-    run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True)
+    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
+    run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     p = f"{tmp}/p"
     def index(folder):
-        r = run(PROGRAM, "index", p, folder)
-        if r.returncode: return False, "index failed: " + (r.stderr or r.stdout)[-600:]
+        cmd = [PROGRAM, "index", p, folder]
+        r = run(*cmd)
+        if r.returncode: return False, failed_text(cmd, r, folder)
         return True, dump(f"{folder}/graph.db")
     try:
         shutil.copytree(src, p, ignore=lambda d, fs: ["expected"] if d == src else []); git = ("git", "-c", "user.name=t", "-c", "user.email=t")
@@ -86,7 +101,9 @@ def edit_one(name):
         first, last = srcs[0], srcs[-1]; orig = open(f"{p}/{first}", "rb").read()
         ok, got = index(f"{tmp}/i")
         if not ok: return name, "failed", got + "\n"
-        def comment(): open(f"{p}/{first}", "w", encoding="utf-8", newline="").write(add_comment(open(f"{p}/{first}", encoding="utf-8", newline="").read(), first))
+        def comment():
+            # As before, the write opens and empties the file before the comment is written.
+            with open(f"{p}/{first}", "w", encoding="utf-8", newline="") as f: f.write(add_comment("", first))
         def delete(): os.remove(f"{p}/{first}")
         def back_and_function():
             open(f"{p}/{first}", "wb").write(orig)
@@ -112,13 +129,13 @@ def form(line):
 def cost_one(name):
     """Indexes the project once, timed, and returns what the example has: its seconds, its language, its lines and its forms."""
     src = f"{ROOT}/examples/{name}"; tmp = tempfile.mkdtemp(prefix="grafel-cost-")
-    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
-    run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True)
+    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
+    run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
         shutil.copytree(src, f"{tmp}/p", ignore=lambda d, fs: ["expected"] if d == src else []); git = ("git", "-c", "user.name=t", "-c", "user.email=t")
         run("git", "init", "-q", cwd=f"{tmp}/p"); run("git", "add", "-Af", cwd=f"{tmp}/p"); run(*git, "commit", "-qm", "x", cwd=f"{tmp}/p")
-        t = time.time(); p = run(PROGRAM, "index", f"{tmp}/p", f"{tmp}/i"); secs = time.time() - t
-        if p.returncode: return name, "failed", (p.stderr or p.stdout)[-600:]
+        t = time.time(); cmd = [PROGRAM, "index", f"{tmp}/p", f"{tmp}/i"]; p = run(*cmd); secs = time.time() - t
+        if p.returncode: return name, "failed", failed_text(cmd, p, f"{tmp}/i")
         graph = dump(f"{tmp}/i/graph.db")
     finally: shutil.rmtree(tmp, ignore_errors=True)
     files = sources(src); ends = collections.Counter(os.path.splitext(f)[1][1:] for f in files)
@@ -142,13 +159,14 @@ def cost(names):
 def one(name, write):
     src = f"{ROOT}/examples/{name}"; want = f"{src}/expected"
     if not write and os.path.exists(f"{want}/open.txt"): return name, "open", ""
-    tmp = tempfile.mkdtemp(prefix="grafel-example-"); env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
-    run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True)
+    tmp = tempfile.mkdtemp(prefix="grafel-example-"); env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
+    run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
         shutil.copytree(src, f"{tmp}/p", ignore=lambda d, fs: ["expected"] if d == src else []); git = ("git", "-c", "user.name=t", "-c", "user.email=t")
         run("git", "init", "-q", cwd=f"{tmp}/p"); run("git", "add", "-Af", cwd=f"{tmp}/p"); run(*git, "commit", "-qm", "x", cwd=f"{tmp}/p")
-        p = run(PROGRAM, "index", f"{tmp}/p", f"{tmp}/i")
-        if p.returncode: return name, "failed", (p.stderr or p.stdout)[-600:]
+        cmd = [PROGRAM, "index", f"{tmp}/p", f"{tmp}/i"]
+        p = run(*cmd)
+        if p.returncode: return name, "failed", failed_text(cmd, p, f"{tmp}/i")
         got = {"graph.txt": dump(f"{tmp}/i/graph.db")}
         if os.path.exists(f"{want}/answers.txt"):
             a = ""
@@ -157,9 +175,14 @@ def one(name, write):
             got["answers.txt"] = a
         diff = ""
         for f, g in got.items():
-            p = f"{want}/{f}"; old = open(p, encoding="utf-8").read() if os.path.exists(p) else ""
-            if write: os.makedirs(want, exist_ok=True); open(p, "w", encoding="utf-8").write(g)
-            if old != g: diff += "".join(list(difflib.unified_diff(old.splitlines(True), g.splitlines(True), f"{name}/{f} expected", "came", n=0))[:40])
+            p = f"{want}/{f}"
+            old = ""
+            if os.path.exists(p):
+                with open(p, encoding="utf-8", newline="") as fh: old = fh.read()
+            if write:
+                os.makedirs(want, exist_ok=True)
+                with open(p, "w", encoding="utf-8", newline="") as fh: fh.write(g)
+            if old != g: diff += "".join(list(difflib.unified_diff(old.splitlines(True), g.splitlines(True), f"{name}/{f} expected", "came", n=0))[:20])
         return name, ("written" if diff else "same") if write else ("differs" if diff else "same"), diff
     finally: shutil.rmtree(tmp, ignore_errors=True)
 
@@ -188,7 +211,7 @@ def rules_one(name):
     src = f"{ROOT}/examples/{name}"
     if os.path.exists(f"{src}/expected/open.txt"): return name, "open", {}
     tmp = tempfile.mkdtemp(prefix="grafel-rules-")
-    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
+    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True)
     try:
         shutil.copytree(src, f"{tmp}/p", ignore=lambda d, fs: ["expected"] if d == src else [])

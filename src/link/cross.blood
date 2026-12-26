@@ -292,7 +292,7 @@ priv fn put_link(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
 /// Writes `dir/cross/lean.facts` from the old-form records of CDK and of the calls. The parts `dir/<lang>/lean.facts`
 /// of `langs` are read only when a link names code. Returns what to tell the user.
 pub fn write_cross(dir: str, langs: [str], ents: [u8], links: [u8]) -> Vec<str>
-    needs { std.sys.Fs }
+    needs { std.sys.Clock, std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let c = Cross { f: facts_new(), folders: [], at: [], lang: [], missing: [], files: [], app_stages: [], seen: [] }

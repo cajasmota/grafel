@@ -141,9 +141,12 @@ pub fn locate(folder: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.
 }
 
 /// Writes the `root` file of an index folder: the real path of the repository it belongs to.
-pub fn mark(dir: str, root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn mark(dir: str, root: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
-    std.sys.Fs.write(join_path(dir, "root"), std.bytes.of_str(root))?
+    let path = join_path(dir, "root")
+    let tmp = "$path.tmp"
+    std.sys.Fs.write(tmp.clone(), std.bytes.of_str(root))?
+    grafel.places.replace(tmp, path)?
 }
 
 /// The path kept in the `root` file of an index folder, or None when it has none.
@@ -239,6 +242,25 @@ pub fn sync_path(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     w?
 }
 
+/// Renames `from` over `to`. A file that another program holds for a moment (a virus scanner, an open reader)
+/// is tried again for up to two seconds before the failure is passed on.
+pub fn replace(from: str, to: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let start = std.perf.now_ns()
+    loop {
+        try {
+            std.sys.Fs.rename(from.clone(), to.clone())?
+            return
+        } catch {
+            std.sys.IoError { path, kind } => {
+                if std.perf.now_ns() - start >= 2000000000 {
+                    fail std.sys.IoError { path, kind }
+                }
+                std.time.sleep(std.time.Duration { ns: 20000000 })
+            }
+        }
+    }
+}
+
 /// Takes the machine-wide index lock in $GRAFEL_HOME. One index runs at a time. With wait false it fails Busy at once.
 pub fn machine_lock(wait: bool) -> std.os.Fd needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { grafel.facts.Busy, std.sys.IoError } {
     let h = home()
@@ -298,17 +320,17 @@ priv fn remove_quiet(path: str) needs { std.sys.Fs } {
     let _ = try std.sys.Fs.remove(path)
 }
 
-priv fn put_status(status: str, token: str, result: str) needs { std.sys.Fs } {
+priv fn put_status(status: str, token: str, result: str) needs { std.sys.Clock, std.sys.Fs } {
     let tmp = "${status}.tmp"
     let text = "$token\n$result\n"
     let _ = try {
         std.sys.Fs.write(tmp.clone(), std.bytes.of_str(text))?
-        std.sys.Fs.rename(tmp, status)?
+        grafel.places.replace(tmp, status)?
     } catch { std.sys.IoError { .. } => {} }
 }
 
 /// Writes the status of a refresh process that ends now: ok when code is 0, failed otherwise.
-pub fn finish_refresh(argv: [str], code: u8) needs { std.sys.Fs } {
+pub fn finish_refresh(argv: [str], code: u8) needs { std.sys.Clock, std.sys.Fs } {
     if argv.len() < 5 || argv[0] != "refresh" { return }
     put_status(argv[3].clone(), argv[4].clone(), if code == 0 { "ok" } else { "failed" })
 }
@@ -357,7 +379,7 @@ priv fn reap_quiet(move c: std.sys.IoChild) needs { std.sys.Process } {
     let _ = try c.wait()
 }
 
-priv fn mark_quiet(dir: str, root: str) needs { std.sys.Fs } {
+priv fn mark_quiet(dir: str, root: str) needs { std.sys.Clock, std.sys.Fs } {
     let _ = try mark(dir, root)
 }
 

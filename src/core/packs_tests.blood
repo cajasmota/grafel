@@ -331,7 +331,7 @@ priv fn git(dir: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.
 
 /// How many of the files of a language were copied instead of parsed, after indexing it.
 priv fn reused(repo: str, out: str, root: str, l: grafel.syntax.Lang) -> str
-    needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat } {
+    needs { std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat } {
     try {
         let s = grafel.facts.write(repo, "$out/${grafel.syntax.lang_name(l)}", root, l, grafel.facts.Options {}, grafel.facts.of_lang(grafel.files.all(repo)?.view_of(), l), grafel.facts.no_git())?
         "${s.reused} of ${s.files}"

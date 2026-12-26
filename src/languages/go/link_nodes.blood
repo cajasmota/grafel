@@ -299,7 +299,7 @@ priv fn load_rules() -> Vec<grafel.rules.Rule> needs { std.sys.Fs } fails { std.
 /// Reads `dir/syntax.facts` and `dir/src.path`, and writes `dir/lean.facts`: the body writes `lean.facts.tmp`, which is
 /// published once the file is closed (the same bytes keep the old one).
 pub fn lean_run(dir: str) -> Stats
-    needs { std.sys.Fs, std.sys.Stdio }
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule }
 {
     let rules = load_rules()?

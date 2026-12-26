@@ -662,7 +662,7 @@ priv fn stale_in(db: grafel.db.Db, dir: str, want: str) -> bool needs { grafel.d
 
 /// Ends graph.db in `dir` after stage-db-search: the check and the rename (`Db.finish`). Refused when no part is there,
 /// so that an empty file is never renamed over the graph.
-pub fn finish_db(dir: str) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+pub fn finish_db(dir: str) needs { std.sys.Clock, grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
     if !std.sys.Fs.exists("$dir/graph.db.part")? {
         fail grafel.db.DbError { code: 1008, text: "graph.db.part is not there: the search step did not run" }
     }

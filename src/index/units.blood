@@ -15,7 +15,7 @@ priv fn all_lean(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoEr
 }
 
 /// Writes `lines` as a text file: one line each. Published like the other outputs of a unit.
-priv fn write_lines(path: str, lines: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn write_lines(path: str, lines: [str]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let b = std.bytes.Bytes.new()
     for l in lines { b.push_str("$l\n") }
     grafel.facts.write_publish(path, b.view_of())?
@@ -33,7 +33,7 @@ priv fn cdk_names(dir: str, langs: [str]) -> Vec<str> {
 /// (`inputs`) and what it said (`said.txt`). `cdk` is a folder with a result already (`--cdk`), else empty: CDK runs.
 /// With no result folder it is a unit: when its record holds (what it read is as it was, and so is its result), it does
 /// not run, and returns false; what it said is said again.
-pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio , grafel.places.PlacesWin }
+pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
 {
     let out = std.path.join(dir, "cross/cdk")
@@ -63,7 +63,7 @@ pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") ->
 }
 
 /// The outputs of the CDK unit, written as the unit writes them, and said.
-priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio , grafel.places.PlacesWin }
+priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
 {
     let ents = std.bytes.Bytes.new()
@@ -214,7 +214,7 @@ priv fn join_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.Io
 /// the calls of the languages in the order given. Removes the folders of languages the run does not have. A unit: when
 /// its record holds (what the units wrote is as they left it, and the languages are the same), it does not run and
 /// returns false; what it said (`cross/join.said`) is said again.
-pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys.Fs, std.sys.Stdio }
+pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let cross = std.path.join(dir, "cross")

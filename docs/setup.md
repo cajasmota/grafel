@@ -11,6 +11,18 @@ Windows x64 is built on a Mac or Linux with `tools/build-windows.sh`, which writ
 the C runtime dynamically, so a fresh Windows needs the Microsoft Visual C++ 2015–2022 Redistributable (x64)
 for `VCRUNTIME140.dll`: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 
+`python3 tools/check-windows.py` makes `dist/windows-check.zip` from `dist/windows-x64`: copy it to a Windows
+machine, unpack it into one folder, put the embeddable Python 3 for Windows in `python/` there, and run `check.cmd`
+with git on PATH. It runs all examples, `--edit` for all, three indexes of one folder while `callers` is asked in
+a loop, one example with CRLF in every source, one in a path longer than 260 characters and one in a path with
+spaces and `ü`. It prints one line for each and ends with `windows: N as expected, D differ, F failed`; failures
+add the command, exit code, end of `index.log` and the first 20 differing lines. `--only-zip` makes the zip without
+a Windows build for checking its layout on a Mac or Linux host.
+
+On Windows the C helpers and Blood's standard library add the `\\?\` prefix to long paths. SQLite keeps its own
+path limit, so `src/c/db_flat.c` gives it the prefixed path too. Renaming a finished file over an old one is tried
+again for up to two seconds, because a virus scanner or another program can hold the old file for a moment.
+
 At the end, `grafel check` prints `next: nothing to do` and exits 0. For that to be true:
 
 - `grafel` is on PATH and its grammar packs for java, typescript, python, go and csharp are installed.

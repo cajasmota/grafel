@@ -118,7 +118,7 @@ fn docs_classes_load(path: str) -> Option<Map<str, DocClass>> needs { std.sys.Fs
     got
 }
 
-fn docs_classes_save(path: str, m: Map<str, DocClass>) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn docs_classes_save(path: str, m: Map<str, DocClass>) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let keys: Vec<str> = []
     for k in m.keys_view() { keys.push(k.clone()) }
     keys.sort_by { a, b => a.cmp(b) }
@@ -325,7 +325,7 @@ pub fn docs_stale(root: str, dir: str, names: [str]) -> bool
 
 /// The `docs` unit: its result in `cross/docs/`, with what it read and what it said. True when it ran.
 pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     let out = std.path.join(dir, "cross/docs")
@@ -569,7 +569,7 @@ fn docs_lines_bytes(lines: [str]) -> Vec<u8> {
 }
 
 fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, sources: Vec<str>)
-    needs { std.sys.Fs, std.sys.Stdio }
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     let funcs: Map<str, Vec<[u8; 16]>> = []

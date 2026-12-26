@@ -148,7 +148,7 @@ priv fn get_slots(b: [u8], mut at: u64, mut into: Map<str, Vec<u64>>) fails { gr
 
 /// Writes the result of an app, under another name first. It ends in its own hash, so a cut or damaged one is not
 /// believed.
-fn save_app(path: str, key: [u8; 32], x: AppOut) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn save_app(path: str, key: [u8; 32], x: AppOut) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let o = std.bytes.Bytes.new()
     o.push_str("GPCA")
     o.push_bytes(key)
@@ -210,7 +210,7 @@ fn save_app(path: str, key: [u8; 32], x: AppOut) needs { std.sys.Fs } fails { st
     let sum = std.crypto.sha256(o.view_of())
     o.push_bytes(sum)
     grafel.facts.write_new("$path.tmp", o.view_of())?
-    std.sys.Fs.rename("$path.tmp", path)?
+    grafel.places.replace("$path.tmp", path)?
 }
 
 /// The kept result at `path`, when it is whole and was made with this `key`.

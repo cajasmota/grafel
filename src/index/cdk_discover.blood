@@ -8,7 +8,7 @@ struct Found { frames: std.bytes.Bytes, listed: Vec<u8> }
 
 /// Writes `dir/syntax.extra` and `dir/extra.inputs` for the TypeScript facts in `dir`, both empty when the
 /// repository has no CDK app. `pack` is the TypeScript grammar.
-pub fn discover(root: str, dir: str, pack: str, files: str = "") needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat , grafel.places.PlacesWin }
+pub fn discover(root: str, dir: str, pack: str, files: str = "") needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadGrammar,
         grafel.syntax.BadQuery }
 {

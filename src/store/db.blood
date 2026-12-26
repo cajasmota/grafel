@@ -241,7 +241,7 @@ pub fn Db.check_text(db: Db) -> str needs { DbFlat } {
 /// Ends a file made with `open_new`: closes it, checks what is on disk (`PRAGMA quick_check`, on a new read-only
 /// connection, so the check sees the file and not a schema the writer had in memory), and renames it over the final
 /// name. A file that fails the check is removed and the error says why. Other kinds of database are refused: close them.
-pub fn Db.finish(move db: Db) needs { DbFlat, std.sys.Fs } fails { DbError, std.sys.IoError } {
+pub fn Db.finish(move db: Db) needs { DbFlat, std.sys.Clock, std.sys.Fs } fails { DbError, std.sys.IoError } {
     let Db { handle, path, part } = move db
     if part == "" {
         let _ = DbFlat.close(handle)
@@ -262,7 +262,7 @@ pub fn Db.finish(move db: Db) needs { DbFlat, std.sys.Fs } fails { DbError, std.
             fail DbError { code, text }
         }
     }
-    std.sys.Fs.rename(part, path)?
+    grafel.places.replace(part, path)?
 }
 
 /// Whether the `meta` of this connection says the node ids were kept by an edit (`ids` = "kept"). False when it cannot
