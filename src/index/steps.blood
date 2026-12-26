@@ -98,9 +98,8 @@ priv fn program_mark() -> str needs { std.sys.Fs, std.sys.Process } fails { std.
     out.into_str_lossy()
 }
 
-/// Whether `name` in an index folder is ours and belongs to what a program read or made: the folders of the languages and
-/// of `cross`, the records, and the database. Only these are ever removed: somebody may have named a folder of their own
-/// as the place of the index.
+/// Whether `name` in an index folder is ours: the folders of the languages and of `cross`, the records, and the database.
+/// Only these are removed: somebody may have named a folder of their own as the place of the index.
 priv fn made_by_program(name: str, folder: bool) -> bool {
     if folder { return name == "cross" || grafel.lean.langs().contains(name) }
     name.ends_with(".record") || name == "graph.db" || name == "graph.db.part"
@@ -135,9 +134,8 @@ priv fn stage_env(measure: str) -> Vec<str> needs { std.sys.Env } {
     env
 }
 
-/// Runs `grafel <args>` as a process of its own, so that what one stage held is gone before the next starts and the peak of
-/// a run is that of its largest stage. Its output is ours. It starts in the program's own folder so that its rules and
-/// default grammar packs are found when the user ran grafel from another folder.
+/// Runs `grafel <args>` as a process of its own, so what one stage held is gone before the next starts: a run's peak is its largest stage.
+/// It starts in the program's folder, so its rules and default grammar packs are found when grafel runs from elsewhere.
 priv fn stage(log: str, move args: Vec<str>, measure: str) needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, StageFailed } {
     let me = std.sys.Process.self_path()?
     let root = tool_root()?
@@ -361,9 +359,8 @@ priv fn plan(lang: str, root: str, dir: str, no_calls: bool) -> grafel.facts.Pla
     grafel.facts.Plan { root: root.clone(), dir: dir.clone(), pack: pack_of(l)?, lang: l, no_calls }
 }
 
-/// One language into one folder. A folder whose run record (docs/formats.md) matches these inputs is left as it is;
-/// otherwise every stage runs. The folder's lock is held for the whole run.
-/// The wall clock in ns, for the record of the stamps (the time check of `grafel.facts`).
+/// One language into one folder. A folder whose run record (docs/formats.md) matches these inputs is left as it is; otherwise every stage runs.
+/// The folder's lock is held for the whole run. The wall clock in ns is the record's stamp time (the time check of `grafel.facts`).
 priv fn nonneg_ns() -> u64 needs { std.sys.Clock } { let t = std.time.wall_ns(); if t < 0 { 0 } else { t.to_u64() } }
 
 /// One language of several, as `index_all` holds it: its plan, its sources and what `look` saw of them.
@@ -511,9 +508,8 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
         }
     }
     ptime("grammar packs", t_packs)
-    // What the records and the stamps say, for all languages before git is asked anything: it is asked when another
-    // folder's record is read, when 50 or more sources of all languages have another stamp, or in a folder without any
-    // record.
+    // What the records and the stamps say is read for all languages before git is asked anything.
+    // Git is asked when another folder's record is read, when 50 or more sources have another stamp, or when a folder has no record.
     let t_look = std.perf.now_ns()
     let at = nonneg_ns()
     let parts: Vec<Part> = []
@@ -713,11 +709,8 @@ priv fn report_worktree(root: str, from: str, dir: str, parts: Vec<Part>, gv: gr
     log_text(dir, "worktree: $n files taken from $other, $m opened ($k changed, $f with a filter, $z of another size)\n")?
 }
 
-/// `--from <other>`: when `dir` has no run record and `other` has one, the files of `other` are copied into `dir`
-/// (copy_file: a clone on the file system that has them, else a copy), under the lock of `other` so that they are one state.
-/// Run records are not copied, and neither are the outputs that name a folder or a root by its path (their names are the
-/// paths of `other`): a stage that finds no record makes its output again, and the per-file frames of the facts stage are
-/// still reused where the content is the same. Nothing is copied when `dir` has a record, or `other` has none.
+/// `--from <other>`: when `dir` has no run record and `other` has one, the files of `other` are copied into `dir`, under `other`'s lock so they are one state.
+/// Run records and outputs that name a path are not copied; a stage with no record makes its output again. Nothing is copied when `dir` has a record.
 priv fn clone_from(other: str, dir: str, mark: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.facts.Busy } {
     if other == "" || other == dir || std.sys.Fs.exists("$dir/run.record")? || !std.sys.Fs.exists("$other/run.record")? { return }

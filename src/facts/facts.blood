@@ -1,10 +1,8 @@
 /// Turning files into facts on disk, a few files at a time.
 namespace grafel.facts
 
-/// `calls`: whether each file also gets its calls tree (docs/formats.md), decided by `write` for the whole
-/// repository from the gates of the SDK calls.
-/// `full`: whether the calls trees hold the full syntax, for CDK: TypeScript of a repository that names aws-cdk,
-/// with or without the SDK calls.
+/// `calls`: whether each file also gets its calls tree (docs/formats.md), decided by `write` for the whole repository.
+/// `full`: whether the calls trees hold the full syntax (CDK: TypeScript of a repository that names aws-cdk).
 pub struct Options { workers: u64 = 3, calls: bool = false, no_calls: bool = false, full: bool = false, who: [u8; 32] = [0; 32], now: u64 = 0 }
 /// A file that was left out of the output, and why.
 pub struct Problem { path: str, why: str }
@@ -28,10 +26,8 @@ pub fn of_lang(names: [str], l: grafel.syntax.Lang) -> Vec<str> {
     out
 }
 
-/// Writes `dir/syntax.facts` (one frame per file, in list order) and `dir/syntax.index` from `files`, the language's
-/// sources of the run. `gv` is what git says of them, when the run asked it (else `no_git()`).
-/// Files whose content hash is in the previous index are copied from the previous facts, not parsed.
-/// `grammars` is the folder of the packs (`grammars/built`); the packs a language uses are found in it.
+/// Writes `dir/syntax.facts` (one frame per file, in list order) and `dir/syntax.index` from `files`. Files whose content hash is in the previous index
+/// are copied from the previous facts, not parsed. `gv` is what git says of them (else `no_git()`); `grammars` is the folder of the packs.
 pub fn write(root: str, dir: str, grammars: str, l: grafel.syntax.Lang, o: Options, files: Vec<str>, gv: GitView) -> Stats
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat }
     fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
@@ -97,9 +93,8 @@ fn json_gates(raw: [u8]) -> Vec<str> {
     out
 }
 
-/// Whether some file of this language names one of the libraries the SDK calls look for. A repository that names
-/// none pays nothing for the calls trees. When that cannot be asked, the answer is yes. The files that did not name one
-/// are kept in `<dir>/gates.calls.record` (`names_one`), so that only new and changed files are read again.
+/// Whether some file of this language names one of the libraries the SDK calls look for. A repository that names none pays nothing for the calls trees.
+/// When that cannot be asked, the answer is yes. Files that named none are kept in `<dir>/gates.calls.record`, so only new files are read again.
 priv fn call_gates() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = []
     let a = json_gates(std.sys.Fs.read(CALL_TABLE)?.view_of())
@@ -126,9 +121,8 @@ priv fn wants_cdk(root: str, dir: str, files: Vec<str>, o: Options, log: str, gv
 @derive(Copy)
 priv struct Passed { stamp: Stamp, racy: bool, content: [u8; 32] }
 
-/// Whether one of `files` (sources of one language) holds one of `gates`: the files are read one after another, symbolic
-/// links and files that are gone left out, and reading stops at the first that does. A file that passed before is not
-/// read again when its stamp is the one it had then, or when git vouches that it holds what the last record says it held.
+/// Whether one of `files` holds one of `gates`. Files are read one after another, and reading stops at the first that does.
+/// Links and missing files are left out. A file that passed is not read again when its stamp or git's record vouches for it.
 priv fn names_one(root: str, dir: str, cache: str, files: Vec<str>, o: Options, gates: Vec<str>, log: str, gv: GitView) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError } {
     let list = std.bytes.Bytes.new()
     for g in gates {
@@ -409,10 +403,8 @@ pub fn write_publish(path: str, b: [u8]) needs { std.sys.Clock, std.sys.Fs } fai
     let _ = publish(tmp, path)?
 }
 
-/// Puts a finished file at `path`, unless it already has the same bytes. `tmp` is the file that was just written. When
-/// `path` holds the same bytes, `tmp` is removed and `path` keeps its old stamp, so whatever names it in a record still
-/// holds, and nothing that reads it again is run (docs/formats.md, "Same bytes"). Otherwise `tmp` is renamed over
-/// `path`. True when `path` was replaced. A failure is an error, never a quiet skip.
+/// Puts a finished file at `path`, unless it already has the same bytes: then `tmp` is removed and `path` keeps its old stamp, so records that name it still hold.
+/// Otherwise `tmp` is renamed over `path`. True when `path` was replaced. A failure is an error, never a quiet skip (docs/formats.md, "Same bytes").
 pub fn publish(tmp: str, path: str) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     if same_bytes(tmp, path)? {
         std.sys.Fs.remove(tmp)?
@@ -509,9 +501,8 @@ priv fn write_rounds(shared: Shared, files: Vec<str>, o: Options, lim: Limits, t
     let round = read_round(shared, files, 0, workers, lim)
     while round.count > 0 {
         let Round { count, jobs } = move round
-        // The next round is read while this one is parsed: the parsers never wait for the file system. The reading
-        // task spends its time waiting, so no more than `workers` tasks work at once. There are at most `workers`
-        // jobs, so no more than that many parse at once.
+        // The reader spends its time waiting, so at most `workers` tasks work at once: the parse jobs are limited to that number too.
+        // The next round is read while this one is parsed, so the parsers never wait for the file system.
         let (done, ahead) = all {
             std.tasks.par_map_dynamic(jobs, 1, { j => work(shared, j) }),
             read_round(shared, files, next + count, workers, lim),
@@ -647,10 +638,8 @@ priv fn library(pack: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoErr
     }
 }
 
-/// The sha256 of a pack's library (what `library` holds), kept beside it in `grammar.digest`: the stamp of the library, a
-/// line, then the 32 bytes of the digest. The identity of every run is made from it, and hashing the libraries
-/// of three languages was most of a run's fixed cost. The stamp is compared, not the bytes: a library that changed has
-/// another stamp and is hashed again. A pack folder that cannot take the file is hashed each time, as before.
+/// The sha256 of a pack's library, kept beside it in `grammar.digest` (a stamp line, then the 32 bytes). Hashing the libraries of three languages was most of a run's fixed cost.
+/// The stamp is compared, not the bytes: a library that changed has another stamp and is hashed again.
 priv fn library_digest(pack: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
     let path = "$pack/grammar${std.os.DLL_SUFFIX}"
     let cache = "$pack/grammar.digest"
@@ -786,10 +775,8 @@ priv fn read_index(all: [u8], grammar: [u8; 32], facts_len: u64, texts: Map<str,
     out
 }
 
-/// The old frame of a file whose content is unchanged, if it is still what the index says (its own hash only).
-/// The frame of `old` out of the old facts read whole (`buf`), checked against its hash. One read per run instead of one open
-/// per frame.
-/// The old frame, checked: from the old facts read whole when there is one, else read from the file.
+/// The old frame of a file whose content is unchanged, checked against its hash. Read from the old facts held whole (`buf`) when there is one: one read per run, not one open per frame.
+/// Otherwise it is read from the file.
 priv fn frame_of(shared: Shared, old: Old) -> Option<Vec<u8>> needs { std.sys.Fs } {
     if shared.old_bytes.len() > 0 { copied_in(shared.old_bytes.view_of(), old) } else { copied(shared.old_facts, old) }
 }
@@ -816,9 +803,8 @@ priv fn read_range(path: str, at: u64, len: u64, mut into: std.bytes.Bytes) need
 
 // ---- syntax.text: the signatures and comments that search takes, written by the first pass ----
 
-/// Layout of syntax.text. Raise it when a frame's layout changes, or when what a frame holds changes (search.blood's
-/// `signature` and `comment`, the words of a function body, and the rows that name a declaration: `decl_lines`). The
-/// grammar key of the index holds it.
+/// Layout of syntax.text. Raise it when a frame's layout changes, or when what a frame holds changes (search's `signature` and `comment`, the body words, `decl_lines`).
+/// The grammar key of the index holds it.
 priv const TEXT_FORMAT: u64 = 3
 
 /// One file's place in syntax.text, as its trailer says it: the content it was made from, where its frame is and how
@@ -865,9 +851,8 @@ priv fn text_places_of(path: str) -> Map<str, TextAt> needs { std.sys.Fs } fails
     out
 }
 
-/// The lines of one frame: for each line, the signature, the comment and the words of a function body that search takes
-/// for the declaration there. The frame holds a table of its distinct strings (index 0 is the empty one), and each line
-/// names its three strings.
+/// The lines of one frame: for each line, the signature, the comment and the body words that search takes for the declaration there.
+/// Strings are kept once per frame in a table (index 0 is the empty one); each line names its three strings.
 pub fn text_lines(frame: [u8]) -> Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)> fails { grafel.wire.Corrupt } {
     let out: Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)> = []
     let at: u64 = 0
@@ -886,10 +871,8 @@ pub fn text_lines(frame: [u8]) -> Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)> fails { 
     out
 }
 
-/// The lines that a node of the graph can begin on, from the rows of the file. The declarations (`T` types, `M` methods,
-/// `O` functions) always. The calls (`C`), `new` expressions (`N`) and fields or variables (`F`) only when `wide`: the file
-/// names a calls gate or `aws-cdk` (`Shared.gates`), since only such a file has a calls or CDK node.
-/// A node whose line is not here opens its source (counted, opens.blood).
+/// The lines a node can begin on: declarations (`T`, `M`, `O`) always; calls (`C`), `new` (`N`) and fields (`F`) only when `wide`.
+/// `wide` is set for a file that names a calls gate or `aws-cdk`, the only files with calls or CDK nodes. A node on another line opens its source.
 priv fn decl_lines(rows: [grafel.wire.Row], wide: bool) -> Vec<u64> {
     let seen: Map<u64, bool> = []
     let out: Vec<u64> = []
@@ -957,9 +940,8 @@ priv fn has_body(path: str, src: [u8], r: grafel.wire.Row) -> bool {
     false
 }
 
-/// The frame of one file's text: at each of `lines` (sorted), the signature, the comment and for a function the words
-/// of its body that search's own functions give on the file's bytes. Made only for a file that is parsed. Strings are
-/// kept once per frame.
+/// The frame of one file's text: at each of `lines` (sorted), the signature, the comment and, for a function, the words of its body.
+/// Made only for a parsed file. Strings are kept once per frame.
 priv fn text_frame(path: str, src: [u8], rows: [grafel.wire.Row], lines: [u64]) -> Vec<u8> {
     let strs: Vec<Vec<u8>> = []
     let empty: Vec<u8> = []
@@ -1160,12 +1142,8 @@ priv fn in_build_folder(path: str) -> bool {
     false
 }
 
-/// What makes a file left out, before it is parsed. JavaScript only: packed files and copies of libraries are checked in
-/// beside the code. A minified file by its name, one of more than 100,000 bytes (not a .jsx: a library is not published as
-/// one, and a large screen is code), one of over 200 bytes a line on average (a web bundle in pieces), or a line of more
-/// than 5,000 characters (UTF-8 characters, not bytes). Data inside of the code does not count: a run of more than 200
-/// letters, digits, `+`, `/` and `=` (a picture as text) says nothing about who wrote the file. In other languages such a
-/// file is code. "" when the file is kept.
+/// What makes a JavaScript file left out before it is parsed: a minified or packed file, found by its name, size, average line length or a very long line.
+/// Data inside the code does not count: a long run of letters, digits and `+/=` (a picture as text) says nothing about the file. Other languages keep every file.
 priv fn left_out_why(path: str, src: [u8]) -> str {
     let low = grafel.syntax.ascii_lower(path)
     if low.ends_with(".cs") {
@@ -1211,9 +1189,8 @@ priv fn data_char(c: u8) -> bool {
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '='
 }
 
-/// The record of the last run, read here once: what it says about each source, and when its stamps were taken. Trusted
-/// only when it is complete and checked as `run_check` checks it, it is of this program (`who`), and its syntax.facts
-/// and syntax.index still have the stamps it recorded, so it belongs to the outputs beside it. Otherwise nothing.
+/// The record of the last run, read once. Trusted only when it is complete, of this program (`who`), and its syntax.facts and syntax.index still have the stamps it recorded.
+/// Otherwise nothing is taken from it.
 priv fn kept_sources(dir: str, who: [u8; 32]) -> Kept needs { std.sys.Fs } {
     try { kept_check(dir, who)? } catch {
         std.sys.IoError { .. } => none_kept(),
@@ -1271,9 +1248,7 @@ priv fn holds_stamp(path: str, want: Option<Stamp>) -> bool needs { std.sys.Fs }
 }
 
 /// The frame of a source that the last run's record vouches for, taken from the old facts without opening the source.
-/// It needs the recorded stamp, unchanged; that stamp not taken within `RACY_NS` of a change; the content digest and
-/// the grammar key the old index has for it; and the frame's own hash (checked by `copied`). None otherwise: the source
-/// is read as before. A source the old index does not hold (left out by a rule) is never taken from it.
+/// It needs the recorded stamp unchanged, a stamp not taken within `RACY_NS` of a change, and the old index's digest and grammar key. Otherwise the source is read.
 priv fn reused_frame(shared: Shared, path: str, key: [u8; 32]) -> Option<Out> needs { std.sys.Fs } fails { std.sys.IoError } {
     let k = match shared.kept.files.get_cloned(path) {
         .Some(k) => k,
@@ -1496,10 +1471,8 @@ pub fn db_made_from(langs: [str], pack: str) -> Vec<u8> {
     std.bytes.of_str(what)
 }
 
-/// True when the graph.db record in `dir`, written from `made_from`, names `path` at place `at` (the places of
-/// `db_paths`, from 0) with the stamp the file has now, and that stamp is old enough to be trusted: neither its
-/// modification nor its status-change time is less than the racy window before the record. Any doubt is false.
-/// An edit uses it to leave a language's rows alone when its lean.facts did not change.
+/// True when the graph.db record in `dir` names `path` at place `at` with the stamp the file has now, and that stamp is old enough to be trusted.
+/// Any doubt is false. An edit uses it to leave a language's rows alone when its lean.facts did not change.
 pub fn db_unchanged_at(dir: str, made_from: [u8], at: u64, path: str) -> bool needs { std.sys.Fs } {
     try { db_unchanged_check(dir, made_from, at, path)? } catch {
         std.sys.IoError { .. } => false,
@@ -1524,9 +1497,8 @@ priv fn db_unchanged_check(dir: str, made_from: [u8], place: u64, path: str) -> 
     now.mtime + RACY_NS <= rec.mtime && now.changed + RACY_NS <= rec.mtime
 }
 
-/// Whether `path` (graph.db) has exactly the stamp that the graph.db record in `dir` gives its first entry. There
-/// is no racy window: the record is written after the file, so a change after the record shows in the stamp. The record's own
-/// hash is checked; its head is not (a question does not know what the graph was made from). Any doubt is false.
+/// Whether `path` (graph.db) has exactly the stamp that the graph.db record in `dir` gives its first entry. The record is written after the file, so no racy window is needed.
+/// Any doubt is false. The record's own hash is checked; its head is not.
 pub fn db_stamp_recorded(dir: str, path: str) -> bool needs { std.sys.Fs } {
     try { db_stamp_recorded_check(dir, path)? } catch {
         std.sys.IoError { .. } => false,
@@ -1561,9 +1533,8 @@ priv fn record_put(name: str, dir: str, made_from: [u8], paths: [str]) -> bool n
     true
 }
 
-/// The metadata that changes when a file's content does: size, times, inode and device. `changed` is the time of the
-/// last change of the file's status, which only the system sets: a file replaced by one of the same size and times
-/// still shows a new stamp.
+/// The metadata that changes when a file's content does: size, times, inode and device. `changed` is the time of the last status change, which only the system sets.
+/// It catches a file replaced by one of the same size and times.
 @derive(Copy)
 pub struct Stamp { len: u64, mtime: u64, changed: u64, inode: u64, dev: u64 }
 
@@ -1572,14 +1543,8 @@ pub struct Stamp { len: u64, mtime: u64, changed: u64, inode: u64, dev: u64 }
 @derive(Copy)
 pub struct Snap { stamp: Option<Stamp>, digest: Option<[u8; 32]>, at: u64, git: [u8; 32] }
 
-/// What git says about the tracked sources of one language, read at the start of a run and again by the stage that reads
-/// them. `ids`: for each plain source that git vouches for,
-/// `fingerprint` of its mode and blob id; `sizes`: its blob's size in bytes, as decimal text. A link, a submodule, a
-/// conflict, a file with a tag other than `H` (assume-unchanged, skip-worktree), and a file with a `filter`, `ident` or
-/// `working-tree-encoding` attribute has neither. `changed`: the sources that differ from the index (`git diff-files`).
-/// `filtered`: the sources with a filter attribute. A filter runs a program when git compares content, so those are left
-/// out of `diff-files` and are opened. `ok` is false when a git call failed: then nothing is vouched for.
-/// `taken`: the wall-clock time (ns) before git was asked; a file changed since then is not vouched for.
+/// What git says about the tracked sources of one language, read at the start of a run: `ids` (mode and blob id of each plain source git vouches for) and `sizes`.
+/// `changed` lists the sources that differ from the index; `filtered` those with a filter attribute, which git would run. `ok` is false when a git call failed; `taken` is when git was asked.
 pub struct GitView { ok: bool, taken: u64, ids: Map<str, [u8; 32]>, sizes: Map<str, str>, changed: Map<str, bool>, filtered: Map<str, bool> }
 
 pub fn no_git() -> GitView { GitView { ok: false, taken: 0, ids: [], sizes: [], changed: [], filtered: [] } }
@@ -1638,9 +1603,8 @@ priv fn git_view_of(root: str, langs: Vec<grafel.syntax.Lang>, at: u64) -> GitVi
             let _ = sizes.remove(tagged_path(rec))
         }
     }
-    // The attributes of the candidates. `check-attr` runs no program. A filter, ident or working-tree-encoding attribute
-    // on a file means its bytes on disk may differ from the blob, so it is not vouched for; a filter is also left out of
-    // `diff-files`, which would run it.
+    // The attributes of the candidates. A filter, ident or working-tree-encoding attribute means the bytes on disk may differ from the blob,
+    // so the file is not vouched for. `check-attr` runs no program; `diff-files` would run a filter.
     let filtered: Map<str, bool> = []
     let filt: Vec<str> = []
     if cands.len() > 0 {
@@ -1720,10 +1684,8 @@ priv fn vouched_now(g: GitView, path: str, s: Stamp) -> [u8; 32] {
     }
 }
 
-/// Whether git vouches for the content of `path` as the record names it: git's fingerprint now is `fp`, the file is not
-/// listed as changed, its blob has the length it has on disk now (`s.len`), and it has not changed since git was asked.
-/// Then the file need not be read: its content is the one the record was made from (`before` writes `fp` only for a
-/// source that is as the index has it, and `record_of` only when its stamp did not move during the run).
+/// Whether git vouches for the content of `path` as the record names it: its fingerprint now is `fp`, it is not listed as changed, and its blob has the length on disk now.
+/// The file need not be read then. `before` writes `fp` only for a source as the index has it, and `record_of` only when its stamp did not move during the run.
 priv fn vouched(g: GitView, path: str, fp: [u8; 32], s: Stamp) -> bool {
     if !g.ok || g.changed.contains(path) || after_asking(g, s) { return false }
     let now = match g.ids.get_cloned(path) {
@@ -1775,10 +1737,8 @@ priv struct Want { kind: u8, name: str }
 /// One entry of a run record, as read by `run_check`.
 priv struct Ent { kind: u8, name: str, present: bool, stamp: Stamp, digest: [u8; 32], git: [u8; 32] }
 
-/// Takes the lock of a folder for the whole run. A second run that asks while it is held waits for the release, for at
-/// most 60 s, then fails `Busy`; with `wait` false (`--no-wait`) it fails `Busy` at once. A run that was killed lets go of
-/// it, because the system releases a lock when its process ends. Blood 0.0.22 has a blocking lock but no timed one, so the
-/// wait asks again every 50 ms (`ExclusiveNonBlocking`, the lock the run holds).
+/// Takes the lock of a folder for the whole run. A second run waits up to 60 s for the release, then fails `Busy`; with `wait` false it fails at once.
+/// Blood has no timed lock, so the wait asks again every 50 ms. A killed run lets go of the lock, since the system releases it when its process ends.
 pub fn lock(dir: str, wait: bool) -> std.os.Fd needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Busy, std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
     let fd = std.sys.Fs.open("$dir/index.lock", .ReadWriteCreate)?
@@ -1884,9 +1844,8 @@ priv fn common_hash(root: str) -> [u8; 32] needs { std.sys.Fs } {
     try { common_of(root)? } catch { std.sys.IoError { .. } => [0; 32] }
 }
 
-/// The identity of git's common folder, read from the files and not asked of git (T40e part 2c: a spawn costs more than the
-/// run it would serve): the .git folder of a repository, or the gitdir line of a worktree's .git file and its commondir.
-/// Its device and inode are hashed, so that the same folder is the same identity from every worktree.
+/// The identity of git's common folder, read from the files and not asked of git: a spawn costs more than the run it would serve.
+/// Its device and inode are hashed, so the same folder has the same identity from every worktree.
 priv fn common_of(root: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
     let dotgit = std.path.join(root, ".git")
     let common = if std.sys.Fs.stat(dotgit.clone())?.kind is .Dir {
@@ -1907,9 +1866,8 @@ priv fn common_of(root: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.Io
     }
 }
 
-/// Which place a record was made in, against this folder: 0 the same root (up to date by stamps, and a
-/// frame by stamp or by git's id), 1 another root of the same git common folder (a frame by git's id only; no stamp of
-/// the other folder is compared), 2 neither (nothing is taken from the record).
+/// Where a record was made against this folder: 0 the same root, 1 another root of the same git common folder, 2 neither (nothing is taken from it).
+/// Place 1 takes frames by git's id only; no stamp of the other folder is compared.
 priv fn placed(rec_root: [u8; 32], rec_common: [u8; 32], root: str) -> u64 needs { std.sys.Fs } {
     if rec_root == root_hash(root) { return 0 }
     let mine = common_hash(root)
@@ -1924,9 +1882,8 @@ priv fn package_of(p: Plan) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoEr
     pkg
 }
 
-/// The key of a plan's run: its pack and, for TypeScript, the other grammars installed beside it (tsx, javascript).
-/// A pack that is added or changed makes the run different, so the run is done again; a pack that cannot be loaded
-/// is left out here and reported by the facts stage when a file needs it.
+/// The key of a plan's run: its pack and, for TypeScript, the other grammars beside it (tsx, javascript). A pack that is added or changed makes the run different.
+/// A pack that cannot be loaded is left out here and reported by the facts stage when a file needs it.
 priv fn grammar_of(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFlat }
     fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
     let pkg = package_of(p)?
@@ -1961,9 +1918,8 @@ priv fn index_key(p: Plan) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoEr
     lang_key(p.lang, package_of(p)?)
 }
 
-/// The identity of a run: everything the outputs depend on besides the sources and go.mod files. A change of any part
-/// (the language, the grammar, the options) gives another identity. A change of the program or the rules clears the
-/// index folder by its `program` mark.
+/// The identity of a run: everything the outputs depend on besides the sources and go.mod files (language, grammar, options). A change of any part gives another identity.
+/// A change of the program or the rules clears the index folder by its `program` mark.
 priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
     let g = grammar_of(p)?
     let b = std.bytes.Bytes.new()
@@ -2001,9 +1957,8 @@ priv fn run_wanted(p: Plan, sources: [str], graph: bool) -> Vec<Want> {
     out
 }
 
-/// What the last run's record and the sources' stamps say now (T40e part 2e: each source's stamp is taken once a run).
-/// `has`: the record is complete and of this plan; `place`: see `placed`; `moved`: the sources whose stamp is not the one
-/// recorded (all of them without a record); `nows`: the stamps of the sources, in their order.
+/// What the last run's record and the sources' stamps say now. `has`: the record is complete and of this plan; `moved`: the sources whose stamp is not the recorded one.
+/// `place`: see `placed`. `nows`: the stamps of the sources, in their order.
 pub struct Seen { has: bool, same_root: bool, place: u64, moved: u64, nows: Vec<Option<Stamp>>, kept: Kept, ents: Vec<Ent>, tail: Vec<u8> }
 
 pub fn look(p: Plan, sources: [str]) -> Seen needs { std.sys.Fs, bloody.treesitter.TsFlat } {
@@ -2070,10 +2025,8 @@ priv fn read_record(p: Plan, mut seen: Seen) needs { std.sys.Fs, bloody.treesitt
     seen.tail = b[at..end].to_vec()
 }
 
-/// The stamps (and digests of go.mod files) of the sources and go.mod files, taken before the run reads anything.
-/// Outputs are not here: the run writes them, and `record` stamps them.
-/// `at` is the wall-clock time (ns) the stamps are taken at: what the record's time check compares the stamps' times with
-/// (`reused_frame`). The caller reads the clock, so that a test can say what it is.
+/// The stamps (and digests of go.mod files) of the sources, taken before the run reads anything. Outputs are not here: `record` stamps them.
+/// `at` is the wall-clock time (ns) the stamps are taken at, compared with the stamps' times by `reused_frame`. The caller reads the clock, so a test can say what it is.
 pub fn before(p: Plan, sources: [str], at: u64) -> Vec<Snap> needs { std.sys.Env, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, bloody.treesitter.CannotLoad } {
     let seen = look(p, sources)
     let asked = !seen.has || seen.moved >= MOVED_FROM
@@ -2131,9 +2084,8 @@ priv fn get_hash_of(b: [u8], at: u64) -> [u8; 32] fails { grafel.wire.Corrupt } 
     out
 }
 
-/// Whether one recorded entry still holds, `now` being its stamp now. A source or go.mod: the same stamp, or git's word,
-/// or the same content when the stamp moved. An output: the same stamp, and for syntax.facts the same content when it
-/// moved.
+/// Whether one recorded entry still holds, `now` being its stamp now. A source or go.mod: the same stamp, or git's word, or the same content when the stamp moved.
+/// An output: the same stamp, and for syntax.facts the same content when it moved.
 priv fn entry_ok(p: Plan, e: Ent, now: Option<Stamp>, gv: GitView) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     if e.kind == 3 {
         let path = std.path.join(p.dir, e.name)
@@ -2182,11 +2134,8 @@ priv fn run_check(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool)
     at == body.len()
 }
 
-/// Takes the run record of the folder `from` over for the folder `to`. The record says where it
-/// was, so it is kept as it is, except for the stamps of its outputs: an output of `to` whose size and modification time are
-/// those the record has is written with the stamp of the copy (the bytes were copied, so they are the same). Any other
-/// output keeps its old stamp, which then does not hold, and its step runs. The record gets a new hash. False when `from`
-/// has no record, or it is not one.
+/// Takes the run record of folder `from` over for folder `to`. Its stamps are kept, except that an output whose size and time match the record gets the copy's stamp.
+/// Other outputs keep their old stamp, so their step runs. False when `from` has no record, or it is not one.
 pub fn take_over(from: str, to: str) -> bool needs { std.sys.Clock, std.sys.Fs } {
     try { take_over_of(from, to)? } catch {
         std.sys.IoError { .. } => false,
@@ -2255,9 +2204,8 @@ priv fn built_here(name: str) -> bool {
     old_graph_files().contains(name)
 }
 
-/// Writes run.record for a run that has finished: `before` is what `before` saw when it began, and the outputs are
-/// read as they are now. Returns false and writes nothing when a source, a go.mod file or an output cannot be named
-/// (it is missing, or it could not be read or parsed): the next run then does everything.
+/// Writes run.record for a finished run: `before` is what `before` saw when it began, and the outputs are read as they are now.
+/// Returns false and writes nothing when a source, go.mod file or output cannot be named; the next run then does everything.
 pub fn record(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
     record_of(p, sources, before, true)?
 }
@@ -2537,9 +2485,8 @@ pub fn unit_forget(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
 }
 
-/// True when the record at `path` was written by this unit (`head`), each input in `names` is still as it was, each
-/// output in `outs` is still as the unit left it, and the list of files the unit read (`lines`, if it is not empty)
-/// still holds. Any doubt is false.
+/// True when the record at `path` was written by this unit (`head`), and each input in `names` and output in `outs` is still as the unit left it.
+/// The list of files the unit read (`lines`, when not empty) must still hold. Any doubt is false.
 pub fn unit_holds(path: str, head: std.bytes.Bytes, names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Fs } {
     try { unit_check(path, head, names, lines, outs)? } catch {
         std.sys.IoError { .. } => false,

@@ -174,9 +174,8 @@ pub fn split(e: [u8]) -> Parts fails { Corrupt } {
 
 // ---- syntax.index ----
 
-/// Checks `dir/syntax.facts` against the frame hashes of `dir/syntax.index`, when that file exists:
-/// the index is whole, its frames cover the facts exactly, and each frame has its hash. Facts without an
-/// index, such as hand-made ones, are not checked. An index of another format cannot be read and is passed over.
+/// Checks `dir/syntax.facts` against the frame hashes of `dir/syntax.index`, when that exists: the index is whole and its frames cover the facts exactly.
+/// An index of another format is passed over; facts without an index are not checked.
 pub fn check_facts(dir: str) needs { std.sys.Fs } fails { std.sys.IoError, Corrupt } {
     let index = "$dir/syntax.index"
     if !std.sys.Fs.exists(index)? { return }

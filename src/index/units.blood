@@ -29,10 +29,8 @@ priv fn cdk_names(dir: str, langs: [str]) -> Vec<str> {
     out
 }
 
-/// The unit CDK: its result in `cross/cdk/` as the old form has it (`entities.facts`, `links.facts`), with what it read
-/// (`inputs`) and what it said (`said.txt`). `cdk` is a folder with a result already (`--cdk`), else empty: CDK runs.
-/// With no result folder it is a unit: when its record holds (what it read is as it was, and so is its result), it does
-/// not run, and returns false; what it said is said again.
+/// The unit CDK: its result in `cross/cdk/` (`entities.facts`, `links.facts`), with what it read (`inputs`) and what it said (`said.txt`).
+/// With no result folder (`cdk` is empty) it is a unit: when its record holds, it does not run and returns false; what it said is said again.
 pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
 {
@@ -210,10 +208,8 @@ priv fn join_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.Io
     out
 }
 
-/// The join: cross/lean.facts, cross/open.txt and cross/inputs from the units, as one run wrote them. CDK first, then
-/// the calls of the languages in the order given. Removes the folders of languages the run does not have. A unit: when
-/// its record holds (what the units wrote is as they left it, and the languages are the same), it does not run and
-/// returns false; what it said (`cross/join.said`) is said again.
+/// The join: cross/lean.facts, cross/open.txt and cross/inputs from the units, CDK first, then the calls of the languages in the order given.
+/// When its record holds, it does not run and returns false; what it said (`cross/join.said`) is said again.
 pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {

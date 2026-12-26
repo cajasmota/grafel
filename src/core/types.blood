@@ -104,8 +104,7 @@ priv fn put_bind(mut out: Vec<(str, Typ)>, name: str, val: Typ) {
     out.push((name.clone(), val.clone()))
 }
 
-/// Splits at `sep`, ignoring separators inside brackets or quotes. Pieces are trimmed.
-/// Quotes: a quote opens on ' or " and closes on the same character. A `>` right after `=` is an arrow, not a bracket.
+/// Splits at `sep`, ignoring separators inside brackets or quotes; pieces are trimmed. A `>` right after `=` is an arrow, not a bracket.
 /// Brackets are counted without a floor, so an unmatched closer stops later splits.
 pub fn split_top(s: str, sep: u8) -> Vec<str> {
     let out: Vec<str> = []

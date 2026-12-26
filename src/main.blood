@@ -206,17 +206,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         }
     }
     match a[0] {
-        // grafel rows <lang> <root> <file>...   facts of single files, unsorted
-        // grafel facts <lang> <root> <dir>      all files, with reuse
-        // grafel resolve <lang> <dir>           dir/syntax.facts to dir/lean.facts
-        // grafel algo <dir>                     the graph algorithms, as text
-        // grafel flows <dir>                    the process flows, as text (the reference's own text)
-        // grafel communities-in <dir> <folder> [min] [--members]   the communities of one folder, on its own links
-        // grafel partition <dir>                communities and rare links only, in the format of `grafel algo`
-        // grafel analyze <dir>                  computes and stores the analysis beside the graph
-        // gp communities|community|important <dir> ...   the analysis questions, from the stored files
-        // grafel flow <dir> <name|""> [limit]   the stored flows that start at <name>, or the longest ones with ""
-        // The stages `grafel index` runs as processes of their own.
+        // The stages are run by `grafel index`, one process each.
         "stage-facts" => run_stage(a, "")?,
         "stage-lean-resolve" => run_stage(a, "")?,
         "stage-lean-cdk" => run_stage(a, "")?,
@@ -234,9 +224,6 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
             if a.len() != 5 { fail Usage { why: usage_groups() } }
             let _ = index_all(a[1].clone(), a[2].clone(), Opts { refresh: true })?
         }
-        // grafel build <dir>                    the graph files
-        // grafel index [<folder>]                one folder, at its place; with two folders as before
-        // grafel index <root> <dir>             every language of the repository: one graph in <dir>, the facts of each in <dir>/<lang>
         "index" => index_cmd(a)?,
         // grafel list                            every index, with its path, size, age, and gone when its folder is gone
         "list" => {

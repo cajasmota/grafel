@@ -230,10 +230,8 @@ priv fn try_lock(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
 }
 
-/// Orders what was written to `path` (a file or a folder) before everything written afterwards. After a power cut a
-/// later write, the record, is then never there without it. Nothing waits for stable storage: the newest results may
-/// be lost, and are then made again. On Windows the renames give the order: it cannot flush a folder and wants write
-/// access to flush a file.
+/// Orders what was written to `path` before what is written afterwards, so a power cut cannot leave a later record without its files.
+/// Nothing waits for stable storage: the newest results may be lost and made again. On Windows the renames give the order.
 pub fn sync_path(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if std.os.target() is .Windows { return }
     let fd = std.sys.Fs.open(path, .Read)?

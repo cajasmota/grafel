@@ -78,10 +78,8 @@ priv fn say_lines(logdir: str, lines: [str]) needs { std.sys.Fs } fails { std.sy
     log_append(log_file(logdir), b.view_of())?
 }
 
-/// Links one language straight to the lean form. This is a unit (lean_units.blood): its record names what linking
-/// reads (syntax.facts, syntax.extra, the rule files, and for Go the go.mod files and src.path) and what it wrote
-/// (lean.facts and what it said). When those hold, linking does not run and what it said is said again. Returns false
-/// then.
+/// Links one language straight to the lean form, as a unit (lean_units.blood): its record names what linking reads and what it wrote.
+/// When that holds, linking does not run and what it said is said again. Returns false then.
 priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let names = resolve_inputs(lang, dir, files)?
@@ -113,14 +111,12 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
     true
 }
 
-/// The files graph.db is made from, by their place: graph.db itself, then for each language its lean.facts and its
-/// syntax.facts (places 1 + 2 * i and 2 + 2 * i), then cross/lean.facts. Its record names them, so that a change to any
-/// of them runs it again (grafel.facts.db_unchanged_at reads the places).
+/// The files graph.db is made from, by place: graph.db itself, then each language's lean.facts and syntax.facts (places 1 + 2 * i and 2 + 2 * i), then cross/lean.facts.
+/// The record names them, so a change to any of them runs it again (grafel.facts.db_unchanged_at reads the places).
 priv fn db_paths(dir: str, langs: [str]) -> Vec<str> {
     let paths: Vec<str> = [std.path.join(dir, "graph.db")]
-    // graph.db is also made from each language's syntax.facts (the saved trees' places, and the frames that
-    // file.frame hashes). syntax.index is not named: it holds each source's content hash, so it changes with every
-    // edit, a comment too. Its frame hashes are a function of syntax.facts, which is named.
+    // graph.db is also made from each language's syntax.facts. syntax.index is not named: its content hashes change with every edit,
+    // while its frame hashes follow syntax.facts, which is named.
     for l in langs {
         paths.push(std.path.join(dir, "$l/lean.facts"))
         paths.push(std.path.join(dir, "$l/syntax.facts"))
@@ -147,9 +143,8 @@ pub fn run_graph(dir: str) -> RunGraph needs { std.sys.Fs, bloody.sqlite.DbFlat 
     RunGraph { nodes, links, index_bytes: size }
 }
 
-/// The graph.db of all the languages under `dir`: the languages go in before CDK
-/// (stage-db-base), cross after the calls (stage-db-cross). Cross runs unless nothing changed. When the lean
-/// facts are unchanged and graph.db is not, only the database steps run. A graph.db that is current runs nothing.
+/// The graph.db of all languages under `dir`. Languages go in before CDK (stage-db-base), cross after the calls (stage-db-cross).
+/// When the lean facts are unchanged and graph.db is not, only the database steps run. A graph.db that is current runs nothing.
 priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut t: Spent) -> RunGraph needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
     fails { Usage, Unanswered, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
         bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError,

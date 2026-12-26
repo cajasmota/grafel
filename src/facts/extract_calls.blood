@@ -1,7 +1,5 @@
-/// The calls tree (docs/formats.md): the one row per file that holds what the SDK calls follow and the other
-/// rows do not: statements, assignments, literals with their fields, named arguments. It is lowered from the tree
-/// the facts stage has parsed, so no file is parsed twice. The kinds are those of `grafel.calls` (src/calls_tree.blood).
-///
+/// The calls tree (docs/formats.md): one row per file of what the SDK calls follow, plus the statements, assignments and literals they need.
+/// It is lowered from the tree the facts stage parsed, so no file is parsed twice. The kinds are those of `grafel.calls`.
 namespace grafel.extract.calls
 
 const NIL: u32 = 4294967295

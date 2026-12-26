@@ -1,10 +1,5 @@
-/// Which files a repository has: one question to git for a run (`ls-files`), new files noticed by the stamps
-/// of folders, and the answer handed to the stages in one file. docs/formats.md, "The list of files".
-///
-/// The list is what `git ls-files -c -o --exclude-per-directory=.gitignore` would say (the tracked files, and those git
-/// does not track that no `.gitignore` of the repository names), without the folders of nested repositories. Asking that
-/// of git walks every folder, so git is asked for the tracked files only. The rest is kept in `<dir>/files.record` and
-/// brought up to date from the folders whose stamp changed; git is then asked about the names not seen before.
+/// Which files a repository has, for one run: git is asked for the tracked files, and folders whose stamp changed are read again.
+/// Asking git for untracked files too walks every folder, so `<dir>/files.record` answers for the rest. docs/formats.md, "The list of files".
 namespace grafel.files
 
 /// A folder: 0 read, 1 ignored (not looked into), 2 a repository of its own (not looked into), 3 could not be read.

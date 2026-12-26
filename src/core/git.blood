@@ -1,11 +1,6 @@
-/// The one place that calls git. Every call of the indexer goes through `run`. A repository is not trusted:
-/// what git prints is read, but no program that a repository or the user names is run by us, and no setting or
-/// environment variable of the user changes what we read.
-///
-/// For each call: the environment is exactly PATH, HOME, `LC_ALL=C` and `GIT_OPTIONAL_LOCKS=0` (so GIT_DIR, GIT_INDEX_FILE,
-/// GIT_OBJECT_DIRECTORY, GIT_CONFIG*, ... of a hook or a shell are not seen); the settings of `pinned` come first on the
-/// command line (`-c` outranks every file). HOME stays: git reads the user's configuration from it, and `safe.directory`
-/// is a protection that stays in force. The table of what each setting guards: docs/formats.md, "Git, one module".
+/// The one place that calls git. A repository is not trusted: what git prints is read, but no program it or the user names is run.
+/// Each call gets a fixed environment (PATH, HOME, LC_ALL=C, GIT_OPTIONAL_LOCKS=0) and the `pinned` settings first, so `-c` outranks every file.
+/// HOME stays: git reads the user's configuration and `safe.directory` from it. docs/formats.md, "Git, one module", has the table.
 namespace grafel.git
 
 /// The settings we pin for every call, in the form `-c key=value`. Each one is named where it guards a result.
@@ -72,9 +67,7 @@ priv fn start_failure(kind: std.sys.IoKind, path: str) -> std.sys.IoError {
     }
 }
 
-/// Runs git in `root` with `args` (the pinned settings and the environment above): the exit code, the standard output and
-/// what it wrote to the error channel. A code of -1 is a program that ended by a signal. A git that is missing or cannot
-/// start is an error.
+/// Runs git in `root`: the exit code, standard output and error output. Code -1 means a signal; a git that cannot start is an error.
 pub fn run(root: str, args: [str]) -> (i32, str, str) needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     let o = try { std.sys.Process.run_status(command(root, args))? } catch {
         std.sys.IoError { kind, path } => { fail start_failure(kind, path) }
