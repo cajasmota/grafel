@@ -73,28 +73,118 @@ fn docs_in_cdk_out(rel: str) -> bool {
     false
 }
 
-fn docs_plan(root: str, dir: str, names: [str]) -> DocsPlan
+const DOC_API: u8 = 1
+const DOC_LQ: u8 = 2
+const DOC_CFN: u8 = 4
+
+/// What one candidate file was when its stamp was taken: 0 nothing, API, changelog or template.
+@derive(Copy)
+struct DocClass { present: bool, stamp: grafel.facts.Stamp, kind: u8 }
+
+struct DocsScan { classes: Map<str, DocClass>, opened: u64, changed_docs: bool, changed_record: bool }
+
+fn docs_classes_path(out: str) -> str { "$out/classes.record" }
+
+fn docs_classes_read(path: str) -> Map<str, DocClass>
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let raw = grafel.files.unseal(path)?
+    let b = raw.view_of()
+    if !b.starts_with(b"GPDC1") { fail grafel.wire.Corrupt { at: 0 } }
+    let at: u64 = 5
+    let n = grafel.wire.get_uvarint(b, mut at)?
+    let out: Map<str, DocClass> = []
+    for _ in 0..n {
+        let s = grafel.wire.get_str(b, mut at)?
+        let rel = std.text.from_utf8_slice(b[s.from..s.to]) ?? ""
+        if at >= b.len() { fail grafel.wire.Corrupt { at } }
+        let present = b[at] != 0
+        at += 1
+        let stamp = if present { grafel.facts.get_stamp(b, mut at)? } else { grafel.facts.no_stamp() }
+        if at >= b.len() { fail grafel.wire.Corrupt { at } }
+        let kind = b[at]
+        at += 1
+        out.insert(rel, DocClass { present, stamp, kind })
+    }
+    out
+}
+
+fn docs_classes_load(path: str) -> Option<Map<str, DocClass>> needs { std.sys.Fs } {
+    let got: Option<Map<str, DocClass>> = try { .Some(docs_classes_read(path)?) } catch {
+        std.sys.IoError { .. } => .None,
+        grafel.wire.Corrupt { .. } => .None,
+    }
+    got
+}
+
+fn docs_classes_save(path: str, m: Map<str, DocClass>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let keys: Vec<str> = []
+    for k in m.keys_view() { keys.push(k.clone()) }
+    keys.sort_by { a, b => a.cmp(b) }
+    let b = std.bytes.Bytes.new()
+    b.push_str("GPDC1")
+    grafel.wire.put_uvarint(mut b, keys.len())
+    for k in keys {
+        grafel.wire.put_str(mut b, std.bytes.of_str(k.clone()))
+        let c = m.get_cloned(k) ?? DocClass { present: false, stamp: grafel.facts.no_stamp(), kind: 0 }
+        b.push_byte(if c.present { 1 } else { 0 })
+        if c.present { grafel.facts.put_stamp(mut b, c.stamp) }
+        b.push_byte(c.kind)
+    }
+    grafel.files.seal(path, mut b)?
+}
+
+fn docs_candidate(rel: str) -> bool {
+    if docs_in_cdk_out(rel.clone()) { return false }
+    rel.ends_with(".json") || rel.ends_with(".yaml") || rel.ends_with(".yml") || rel.ends_with(".xml")
+        || rel.ends_with(".sql")
+}
+
+fn docs_kind_of(rel: str, b: [u8]) -> u8 {
+    let doc_ext = rel.ends_with(".json") || rel.ends_with(".yaml") || rel.ends_with(".yml")
+    let kind: u8 = 0
+    if doc_ext && docs_head_key(b) { kind += DOC_API }
+    else if doc_ext && cfn_head_key(b) { kind += DOC_CFN }
+    if lq_is_file(rel, b) { kind += DOC_LQ }
+    kind
+}
+
+fn docs_is_doc_kind(kind: u8) -> bool {
+    let k = kind.to_u64()
+    (k & DOC_API.to_u64()) != 0 || (k & DOC_CFN.to_u64()) != 0
+}
+
+fn docs_is_lq_kind(kind: u8) -> bool {
+    let k = kind.to_u64()
+    (k & DOC_LQ.to_u64()) != 0
+}
+
+fn docs_count_docs(m: Map<str, DocClass>) -> u64 {
+    let n: u64 = 0
+    for k in m.keys_view() {
+        let c = m.get_cloned(k) ?? DocClass { present: false, stamp: grafel.facts.no_stamp(), kind: 0 }
+        if c.kind != 0 { n += 1 }
+    }
+    n
+}
+
+fn docs_plan(root: str, dir: str, classes: Map<str, DocClass>) -> DocsPlan
     needs { std.sys.Fs }
     fails { std.sys.IoError }
 {
-    let all = names.to_vec()
-    all.sort_by { a, b => a.cmp(b) }
+    let keys: Vec<str> = []
+    for k in classes.keys_view() { keys.push(k.clone()) }
+    keys.sort_by { a, b => a.cmp(b) }
     let rels: Vec<str> = []
     let lqrels: Vec<str> = []
     let record: Vec<str> = []
-    for rel in all {
-        let doc_ext = rel.ends_with(".json") || rel.ends_with(".yaml") || rel.ends_with(".yml")
-        if !doc_ext && !rel.ends_with(".xml") && !rel.ends_with(".sql") { continue }
-        if docs_in_cdk_out(rel.clone()) { continue }
-        let abs = std.path.join(root, rel.clone())
-        let len = try { std.sys.Fs.stat(abs.clone())?.len } catch { std.sys.IoError { .. } => 0 }
-        if len == 0 || len > 2097152 { continue }
-        let bytes = try { std.sys.Fs.read(abs.clone())? } catch { std.sys.IoError { .. } => continue }
-        let is_doc = doc_ext && (docs_head_key(bytes.view_of()) || cfn_head_key(bytes.view_of()))
-        let is_lq = lq_is_file(rel.clone(), bytes.view_of())
-        if is_doc { rels.push(rel.clone()) }
-        if is_lq { lqrels.push(rel.clone()) }
-        if is_doc || is_lq { record.push(abs) }
+    for rel in keys {
+        let c = classes.get_cloned(rel.clone()) ?? DocClass { present: false, stamp: grafel.facts.no_stamp(), kind: 0 }
+        if c.kind == 0 { continue }
+        if docs_is_doc_kind(c.kind) { rels.push(rel.clone()) }
+        if docs_is_lq_kind(c.kind) { lqrels.push(rel.clone()) }
+        record.push(std.path.join(root.clone(), rel.clone()))
     }
     for p in docs_entity_files(dir)? { docs_add_name(mut record, p) }
     for p in docs_lean_files(dir)? { docs_add_name(mut record, p) }
@@ -118,14 +208,114 @@ fn docs_lines(b: [u8]) -> Vec<str> {
     out
 }
 
+fn docs_log(dir: str, opened: u64, documents: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let word = if opened == 1 { "file" } else { "files" }
+    grafel.log_text(dir, "docs: looked into $opened $word, $documents are documents\n")?
+}
+
+fn docs_same_classes(root: str, names: [str], old: Map<str, DocClass>) -> bool
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    let all = names.to_vec()
+    all.sort_by { a, b => a.cmp(b) }
+    let seen: Set<str> = Set.new()
+    for rel in all {
+        if !docs_candidate(rel.clone()) { continue }
+        let _ = seen.insert(rel.clone())
+        if !old.contains(rel.clone()) { return false }
+        let c = old.get_cloned(rel.clone()) ?? DocClass { present: false, stamp: grafel.facts.no_stamp(), kind: 0 }
+        match grafel.facts.stamp_at(std.path.join(root.clone(), rel.clone()))? {
+            .None => if c.present { return false },
+            .Some(st) => {
+                if !c.present || !grafel.facts.same_stamp(c.stamp, st) { return false }
+            }
+        }
+    }
+    for k in old.keys_view() {
+        if !seen.contains(k.clone()) { return false }
+    }
+    true
+}
+
+fn docs_scan(root: str, names: [str], old: Map<str, DocClass>) -> DocsScan
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    let all = names.to_vec()
+    all.sort_by { a, b => a.cmp(b) }
+    let classes: Map<str, DocClass> = []
+    let seen: Set<str> = Set.new()
+    let opened: u64 = 0
+    let changed_docs = false
+    let changed_record = false
+    let empty = DocClass { present: false, stamp: grafel.facts.no_stamp(), kind: 0 }
+    for rel in all {
+        if !docs_candidate(rel.clone()) { continue }
+        let _ = seen.insert(rel.clone())
+        let abs = std.path.join(root.clone(), rel.clone())
+        let have_old = old.contains(rel.clone())
+        let old_c = old.get_cloned(rel.clone()) ?? empty
+        match grafel.facts.stamp_or_none(abs.clone()) {
+            .None => {
+                if !have_old || old_c.present || old_c.kind != 0 {
+                    changed_record = true
+                    if old_c.kind != 0 { changed_docs = true }
+                }
+                classes.insert(rel.clone(), DocClass { present: false, stamp: grafel.facts.no_stamp(), kind: 0 })
+            }
+            .Some(st) => {
+                if have_old && old_c.present && grafel.facts.same_stamp(old_c.stamp, st) {
+                    classes.insert(rel.clone(), old_c)
+                    continue
+                }
+                let kind: u8 = 0
+                if st.len > 0 && st.len <= 2097152 {
+                    let got: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(abs)?) } catch {
+                        std.sys.IoError { .. } => .None,
+                    }
+                    match got {
+                        .Some(b) => {
+                            opened += 1
+                            kind = docs_kind_of(rel.clone(), b.view_of())
+                        }
+                        .None => {}
+                    }
+                }
+                changed_record = true
+                if old_c.kind != 0 || kind != 0 { changed_docs = true }
+                classes.insert(rel.clone(), DocClass { present: true, stamp: st, kind })
+            }
+        }
+    }
+    for k in old.keys_view() {
+        if !seen.contains(k.clone()) {
+            let old_c = old.get_cloned(k.clone()) ?? empty
+            changed_record = true
+            if old_c.kind != 0 { changed_docs = true }
+        }
+    }
+    DocsScan { classes, opened, changed_docs, changed_record }
+}
+
 /// True when the unit's record does not hold for these files of the run.
 pub fn docs_stale(root: str, dir: str, names: [str]) -> bool
     needs { std.sys.Fs, std.sys.Env, std.sys.Process }
     fails { std.sys.IoError }
 {
-    let plan = docs_plan(root, dir, names)?
     let out = std.path.join(dir, "cross/docs")
-    !grafel.facts.unit_holds("$out/unit.record", plan.head, plan.names, "$out/inputs", docs_outs(out))
+    let loaded = docs_classes_load(docs_classes_path(out.clone()))
+    let old = match loaded {
+        .Some(m) => m,
+        .None => return true,
+    }
+    if !docs_same_classes(root.clone(), names, old.clone())? { return true }
+    let plan = docs_plan(root, dir.clone(), old.clone())?
+    if !grafel.facts.unit_holds("$out/unit.record", plan.head, plan.names, "$out/inputs", docs_outs(out)) {
+        return true
+    }
+    docs_log(dir, 0, docs_count_docs(old))?
+    false
 }
 
 /// The `docs` unit: its result in `cross/docs/`, with what it read and what it said. True when it ran.
@@ -134,21 +324,36 @@ pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
     fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     let out = std.path.join(dir, "cross/docs")
-    std.sys.Fs.make_dir_all(out)?
-    let names = grafel.files.names(root, files)?
-    let plan = docs_plan(root, dir, names)?
+    std.sys.Fs.make_dir_all(out.clone())?
+    let names = grafel.files.names(root.clone(), files)?
+    let rec_path = docs_classes_path(out.clone())
+    let loaded = docs_classes_load(rec_path.clone())
+    let had_record = loaded is .Some(_)
+    let old = match loaded {
+        .Some(m) => m,
+        .None => [],
+    }
+    let scan = docs_scan(root.clone(), names.clone(), old)?
+    let plan = docs_plan(root.clone(), dir.clone(), scan.classes.clone())?
     let record = "$out/unit.record"
-    if grafel.facts.unit_holds(record.clone(), plan.head.clone(), plan.names.clone(), "$out/inputs", docs_outs(out)) {
+    let held = grafel.facts.unit_holds(record.clone(), plan.head.clone(), plan.names.clone(), "$out/inputs", docs_outs(out.clone()))
+    if held && !scan.changed_docs {
+        if scan.changed_record || !had_record { docs_classes_save(rec_path, scan.classes)? }
         for line in docs_lines(std.sys.Fs.read("$out/said.txt")?.view_of()) {
             std.sys.Stdio.eprintln("grafel: $line")
         }
+        let documents = docs_count_docs(scan.classes)
+        docs_log(dir, scan.opened, documents)?
         return false
     }
     grafel.facts.unit_forget(record.clone())?
     let snap = grafel.facts.unit_snap(plan.names.clone())?
-    docs_write(root, dir, out, plan.rels, plan.lq, names.clone())?
+    docs_write(root.clone(), dir.clone(), out.clone(), plan.rels, plan.lq, names)?
     let written = grafel.facts.unit_snap(docs_outs(out))?
     grafel.facts.unit_record(record, plan.head, snap.view_of(), written.view_of())?
+    if scan.changed_record || !had_record { docs_classes_save(rec_path, scan.classes)? }
+    let documents = docs_count_docs(scan.classes)
+    docs_log(dir, scan.opened, documents)?
     true
 }
 
