@@ -12,3 +12,15 @@ UserService.create  function  com/example/demo/service/UserService.java:26
 $ find User
 1 entity named User
 User  type  com/example/demo/model/User.java:7
+$ flow UserController.createUser
+UserController.createUser  com/example/demo/controller/UserController.java:33 (2 getters)
+  answers POST /users
+  UserService.create  com/example/demo/service/UserService.java:26 (2 getters)
+    creates User
+not in this repository: org.springframework (1)
+$ flow UserController.listUsers
+UserController.listUsers  com/example/demo/controller/UserController.java:23
+  answers GET /users
+  UserService.listAll  com/example/demo/service/UserService.java:18
+    calls nothing in this repository
+not in this repository: org.springframework (1)

@@ -10,9 +10,16 @@ $ callees handler --limit 5
 2 callees of handler
 Notifier.notify  function  ts/notifier.ts:8
 lookup  function  ts/send.ts:14
-$ flow-from handle
-flow	handle → Bus.Publish		0000000057,0000000056	8	1	false	false	{"entity_id":"0000000057","node_id":"0000000057","step_index":0,"name":"handle","file":"go/cmd/a/main.go","line":24,"branches":[{"entity_id":"0000000056","node_id":"0000000056","step_index":1,"name":"Bus.Publish","file":"go/cmd/a/main.go","line":22},{"entity_id":"0000000061","node_id":"0000000061","step_index":1,"name":"New","file":"go/publisher/publisher.go","line":15},{"entity_id":"0000000062","node_id":"0000000062","step_index":1,"name":"Publisher.Send","file":"go/publisher/publisher.go","line":20},{"entity_id":"0000000063","node_id":"0000000063","step_index":1,"name":"NewOrders","file":"go/repo/repo.go","line":16},{"entity_id":"0000000064","node_id":"0000000064","step_index":1,"name":"Orders.Put","file":"go/repo/repo.go","line":21},{"entity_id":"0000000065","node_id":"0000000065","step_index":1,"name":"Orders.PutAll","file":"go/repo/repo.go","line":26},{"entity_id":"0000000066","node_id":"0000000066","step_index":1,"name":"Orders.Partner","file":"go/repo/repo.go","line":31}]}
-flow	handle → New		0000000059,0000000061	3	1	false	false	{"entity_id":"0000000059","node_id":"0000000059","step_index":0,"name":"handle","file":"go/cmd/b/main.go","line":12,"branches":[{"entity_id":"0000000061","node_id":"0000000061","step_index":1,"name":"New","file":"go/publisher/publisher.go","line":15},{"entity_id":"0000000062","node_id":"0000000062","step_index":1,"name":"Publisher.Send","file":"go/publisher/publisher.go","line":20}]}
+$ flow OrderHandler.handleRequest
+OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
+  sends to queue Orders
+  writes table orders-archive
+not in this repository: software.amazon (7 calls), java.lang (2 calls), unknown: 10 calls
+$ flow legacy-queue
+legacy-queue  infra/app.ts:16
+  Listener.on  java/src/main/java/com/acme/Listener.java:16
+    sends to topic alerts
+not in this repository: io.awspring (1)
 $ search order total
 Orders  topic  infra/app.ts:14
 OrderHandler.OrderHandler  function  java/src/main/java/com/acme/OrderHandler.java:16

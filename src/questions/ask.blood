@@ -29,8 +29,8 @@ pub fn all() -> Vec<Question> {
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
-        name: "flow-from",
-        about: "The flows that start at entities of this name, as grafel flows prints them.",
+        name: "flow",
+        about: "What a function, endpoint or queue sets in motion, as an indented tree.",
         args: [name.clone()],
     })
     out.push(Question {
@@ -86,7 +86,7 @@ priv fn checked(q: Question, given: Map<str, str>) -> Option<grafel.answers.Text
         }
     }
     for k in given.keys_view() {
-        if !has_arg(q, k) && !(q.name == "flow-from" && k == "all") {
+        if !has_arg(q, k) {
             return .Some(grafel.answers.Text { text: "${q.name} has no argument $k", bad: true })
         }
     }
@@ -164,27 +164,12 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
         }
         return grafel.db_read.answer(dir, q.name.clone(), name, lim)?
     }
-    if q.name == "flow-from" {
+    if q.name == "flow" {
         let name = given.get_cloned("name") ?? ""
-        let whole = match given.get_view("all") {
-            .Some(v) => v == "true" || v == "1" || v == "yes",
-            .None => false,
+        if grafel.db_read.present(dir)? {
+            return grafel.flows.flow_db(dir, name)?
         }
-        let text = if grafel.db_read.present(dir)? {
-            if whole {
-                grafel.flows.from_db(dir, name, true)?
-            } else {
-                let first = grafel.flows.from_db(dir, name.clone(), false)?
-                if first.starts_with("no flow starts at ") {
-                    grafel.flows.from_db(dir, name, true)?
-                } else {
-                    first
-                }
-            }
-        } else {
-            grafel.flows.from_text(dir, name)?
-        }
-        return grafel.answers.Text { text: one_line(text), bad: false }
+        return grafel.answers.Text { text: "no entity named $name", bad: true }
     }
     if q.name == "search" {
         let words = given.get_cloned("words") ?? ""

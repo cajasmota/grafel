@@ -1,0 +1,240 @@
+/// `grafel flow NAME`: what a function, endpoint or queue sets in motion, as an indented tree.
+namespace grafel.flows
+
+priv fn flow_indent(depth: u32) -> str {
+    let b = std.bytes.Bytes.new()
+    for _ in 0..depth { b.push_str("  ") }
+    b.into_str_lossy()
+}
+
+priv fn flow_emit(mut st: FlowState, depth: u32, text: str) -> bool {
+    if st.lines.len() >= 80 {
+        st.more += 1
+        return false
+    }
+    st.lines.push("${flow_indent(depth)}$text")
+    true
+}
+
+priv fn flow_entity_line(db: grafel.db.Db, mut st: FlowState, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = flow_row(db, mut st, id)?
+    let name = if r.kind == 2 { flow_path(db, mut st, id)? } else { flow_shown(db, mut st, id)? }
+    let path = flow_node_path(db, mut st, id)?
+    if path == "" { name } else { "$name  $path:${r.line}" }
+}
+
+priv fn flow_answer_text(name: str) -> str {
+    let rest = if name.starts_with("http:") { name[5..name.len()].clone() } else { name.clone() }
+    let parts = rest.split(":")
+    if parts.len() >= 2 {
+        let path = std.text.join(parts.slice(1, parts.len()), ":")
+        "answers ${parts[0]} $path"
+    } else {
+        "answers $rest"
+    }
+}
+
+priv fn flow_getter_name(name: str) -> bool {
+    let b = std.bytes.of_str(name)
+    let plen: u64 = if name.starts_with("get") || name.starts_with("set") { 3 }
+        else if name.starts_with("is") { 2 } else { 0 }
+    if plen == 0 || b.len() <= plen { return false }
+    let c = b[plen]
+    c >= 65 && c <= 90
+}
+
+priv fn flow_is_getter(db: grafel.db.Db, mut st: FlowState, id: i64) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let r = flow_row(db, mut st, id)?
+    if r.kind != 4 || !flow_getter_name(r.name.clone()) { return false }
+    !flow_has_links(db, id)?
+}
+
+priv fn flow_getter_count(db: grafel.db.Db, mut st: FlowState, id: i64) -> u32 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let edges = flow_out(db, id, "1,10")?
+    let n: u32 = 0
+    for e in edges {
+        if e.dst > 0 && flow_is_getter(db, mut st, e.dst)? { n += 1 }
+    }
+    n
+}
+
+priv fn flow_constructor_called(db: grafel.db.Db, mut st: FlowState, caller: i64, type_id: i64) -> bool
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    for e in flow_out(db, caller, "1,10")? {
+        if e.dst > 0 {
+            let t = flow_row(db, mut st, e.dst)?
+            if t.kind == 4 && t.owner == type_id && (t.form == 7 || t.name == "constructor" || t.name == "__init__") {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn flow_library(s: str) -> str {
+    let parts = s.split(".")
+    if parts.len() == 0 { s.clone() }
+    else if parts.len() == 1 { parts[0].clone() }
+    else { "${parts[0]}.${parts[1]}" }
+}
+
+priv fn flow_add_external(db: grafel.db.Db, mut st: FlowState, dst: i64, n: u32)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if dst >= 0 { return }
+    let name = flow_outside(db, -dst)?
+    let count: u64 = if n == 0 { 1 } else { n.to_u64() }
+    if name.starts_with("?") { st.unknown += count; return }
+    if !name.starts_with("ext:") { st.unknown += count; return }
+    let rest = name[4..name.len()].clone()
+    if rest.starts_with("?") { st.unknown += count; return }
+    let lib = flow_library(rest)
+    let prev = st.ext.get_cloned(lib.clone()) ?? 0
+    st.ext.insert(lib, prev + count)
+}
+
+priv fn flow_render_answers(db: grafel.db.Db, mut st: FlowState, id: i64, depth: u32)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    for e in flow_out(db, id, "4")? {
+        if e.dst > 0 {
+            let r = flow_row(db, mut st, e.dst)?
+            if r.kind == 7 {
+                let text = flow_answer_text(r.name.clone())
+                let _ = flow_emit(mut st, depth, text)
+            }
+        }
+    }
+}
+
+priv fn flow_render_receivers(db: grafel.db.Db, mut st: FlowState, qid: i64, depth: u32)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    for rid in flow_receivers(db, mut st, qid)? {
+        flow_render_node(db, mut st, rid, depth, "")?
+    }
+}
+
+priv fn flow_render_function(db: grafel.db.Db, mut st: FlowState, id: i64, depth: u32, getters: u32)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    flow_render_answers(db, mut st, id, depth)?
+    let before = st.lines.len()
+    for e in flow_out(db, id, "1,5,8,10,11,12,14,15")? {
+        if e.kind == 1 || e.kind == 10 {
+            if e.dst < 0 {
+                flow_add_external(db, mut st, e.dst, e.n)?
+            } else if e.dst > 0 {
+                if !flow_is_getter(db, mut st, e.dst)? {
+                    let pre = if e.kind == 10 { "may call " } else { "" }
+                    flow_render_node(db, mut st, e.dst, depth, pre)?
+                }
+            }
+        } else if e.kind == 5 {
+            if e.dst > 0 && !flow_constructor_called(db, mut st, id, e.dst)? {
+                let nm = flow_shown(db, mut st, e.dst)?
+                let _ = flow_emit(mut st, depth, "creates $nm")
+            }
+        } else if e.kind == 8 || e.kind == 12 {
+            if e.dst > 0 {
+                let q = flow_shown(db, mut st, e.dst)?
+                let word = if flow_is_topic(db, mut st, e.dst)? { "topic" } else { "queue" }
+                let _ = flow_emit(mut st, depth, "sends to $word $q")
+                flow_render_receivers(db, mut st, e.dst, depth + 1)?
+            }
+        } else if e.kind == 14 {
+            if e.dst > 0 {
+                let nm = flow_shown(db, mut st, e.dst)?
+                let _ = flow_emit(mut st, depth, "reads table $nm")
+            }
+        } else if e.kind == 15 {
+            if e.dst > 0 {
+                let nm = flow_shown(db, mut st, e.dst)?
+                let _ = flow_emit(mut st, depth, "writes table $nm")
+            }
+        } else if e.kind == 11 {
+            if e.dst > 0 { flow_render_node(db, mut st, e.dst, depth, "")? }
+        }
+    }
+    if st.lines.len() == before && getters == 0 {
+        let _ = flow_emit(mut st, depth, "calls nothing in this repository")
+    }
+}
+
+priv fn flow_render_node(db: grafel.db.Db, mut st: FlowState, id: i64, depth: u32, prefix: str)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if id <= 0 { return }
+    let r = flow_row(db, mut st, id)?
+    let repeated = r.kind == 4 && st.seen.contains(id)
+    if repeated {
+        let base = flow_entity_line(db, mut st, id)?
+        let _ = flow_emit(mut st, depth, "${prefix}$base (above)")
+        return
+    }
+    if r.kind == 4 { st.seen.insert(id, true) }
+    let getters = if r.kind == 4 { flow_getter_count(db, mut st, id)? } else { 0u32 }
+    let base = flow_entity_line(db, mut st, id)?
+    let line = if getters > 0 { "${prefix}$base (${getters} getters)" } else { "${prefix}$base" }
+    let ok = flow_emit(mut st, depth, line)
+    if !ok { return }
+    if depth >= 12 { return }
+    if r.kind == 4 {
+        flow_render_function(db, mut st, id, depth + 1, getters)?
+    } else if r.kind == 7 {
+        for e in flow_in(db, id, "4")? {
+            if e.dst > 0 { flow_render_node(db, mut st, e.dst, depth + 1, "")? }
+        }
+    } else if r.kind == 8 {
+        flow_render_receivers(db, mut st, id, depth + 1)?
+    } else {
+        for e in flow_out(db, id, "11")? {
+            if e.dst > 0 { flow_render_node(db, mut st, e.dst, depth + 1, "")? }
+        }
+    }
+}
+
+priv fn flow_external_line(st: FlowState) -> str {
+    let items: Vec<(str, u64)> = []
+    for k in st.ext.keys_view() {
+        let c = st.ext.get_cloned(k.clone()) ?? 0
+        items.push((k.clone(), c))
+    }
+    items.sort_by { a, b => if a.1 != b.1 { if a.1 > b.1 { .Less } else { .Greater } } else { a.0.cmp(b.0) } }
+    let parts: Vec<str> = []
+    let n = if items.len() < 5 { items.len() } else { 5 }
+    for i in 0..n {
+        let name = items[i].0.clone()
+        let c = items[i].1
+        if c == 1 { parts.push("$name (1)") } else { parts.push("$name ($c calls)") }
+    }
+    if st.unknown > 0 {
+        if st.unknown == 1 { parts.push("unknown: 1 call") } else { parts.push("unknown: ${st.unknown} calls") }
+    }
+    if parts.len() == 0 { return "" }
+    let body = std.text.join(parts, ", ")
+    "not in this repository: $body"
+}
+
+/// `grafel flow NAME` from graph.db in `dir`: the first three trees named `name`, their external calls in one last line.
+pub fn flow_db(dir: str, name: str) -> grafel.answers.Text
+    needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let found = grafel.db_read.find(db, name)?
+    let ids: Vec<i64> = []
+    for e in found {
+        if !e.field { ids.push(e.id) }
+    }
+    if ids.len() == 0 { return grafel.answers.Text { text: "no entity named $name", bad: true } }
+    let st = flow_state()
+    let out: Vec<str> = []
+    let shown_n = if ids.len() < 3 { ids.len() } else { 3 }
+    for i in 0..shown_n {
+        st.seen = Map.new()
+        st.lines = []
+        st.more = 0
+        flow_render_node(db, mut st, ids[i], 0, "")?
+        for j in 0..st.lines.len() { out.push(st.lines[j].clone()) }
+        if st.more > 0 { out.push("... ${st.more} more calls") }
+    }
+    if ids.len() > 3 { out.push("${ids.len() - 3} more named $name") }
+    let ext = flow_external_line(st)
+    if ext != "" { out.push(ext) }
+    grafel.answers.Text { text: std.text.join(out, "\n"), bad: false }
+}
