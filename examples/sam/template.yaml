@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+Resources:
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'orders-${Stage}'
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      BillingMode: PAY_PER_REQUEST
+  OrdersQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub 'orders-${Stage}'
+  OrdersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/orders
+      Handler: app.handler
+      Runtime: python3.12
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+      Events:
+        PostOrder:
+          Type: Api
+          Properties:
+            Path: /orders
+            Method: post
+        ConsumeOrder:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt OrdersQueue.Arn
+  NotifyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/notify
+      Handler: index.handler
+      Runtime: nodejs20.x
+      Environment:
+        Variables:
+          ORDERS_QUEUE: !Ref OrdersQueue
+      Events:
+        EveryFiveMinutes:
+          Type: Schedule
+          Properties:
+            Schedule: rate(5 minutes)

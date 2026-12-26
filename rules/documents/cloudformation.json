@@ -1,0 +1,234 @@
+{
+  "types": {
+    "AWS::Lambda::Function": {
+      "kind": "function",
+      "name": "FunctionName"
+    },
+    "AWS::Serverless::Function": {
+      "kind": "function",
+      "name": "FunctionName"
+    },
+    "AWS::SQS::Queue": {
+      "kind": "queue",
+      "name": "QueueName"
+    },
+    "AWS::SNS::Topic": {
+      "kind": "topic",
+      "name": "TopicName"
+    },
+    "AWS::DynamoDB::Table": {
+      "kind": "table",
+      "name": "TableName"
+    },
+    "AWS::DynamoDB::GlobalTable": {
+      "kind": "table",
+      "name": "TableName"
+    },
+    "AWS::S3::Bucket": {
+      "kind": "bucket",
+      "name": "BucketName"
+    },
+    "AWS::Events::EventBus": {
+      "kind": "event-bus",
+      "name": "Name"
+    },
+    "AWS::Events::Rule": {
+      "kind": "rule",
+      "name": "Name"
+    },
+    "AWS::Scheduler::Schedule": {
+      "kind": "schedule",
+      "name": "Name"
+    },
+    "AWS::Kinesis::Stream": {
+      "kind": "stream",
+      "name": "Name"
+    },
+    "AWS::KinesisFirehose::DeliveryStream": {
+      "kind": "delivery-stream",
+      "name": "DeliveryStreamName"
+    },
+    "AWS::StepFunctions::StateMachine": {
+      "kind": "state-machine",
+      "name": "StateMachineName"
+    },
+    "AWS::Pipes::Pipe": {
+      "kind": "pipe",
+      "name": "Name"
+    },
+    "AWS::ApiGateway::RestApi": {
+      "kind": "api",
+      "name": "Name"
+    },
+    "AWS::ApiGatewayV2::Api": {
+      "kind": "api",
+      "name": "Name"
+    },
+    "AWS::Cognito::UserPool": {
+      "kind": "user-pool",
+      "name": "UserPoolName"
+    },
+    "AWS::ECS::TaskDefinition": {
+      "kind": "task",
+      "name": "Family"
+    },
+    "AWS::Serverless::Api": {
+      "kind": "api",
+      "name": "Name"
+    },
+    "AWS::Serverless::HttpApi": {
+      "kind": "api",
+      "name": "Name"
+    },
+    "AWS::Serverless::SimpleTable": {
+      "kind": "table",
+      "name": "TableName"
+    },
+    "AWS::Lambda::EventSourceMapping": {
+      "kind": "event-source-mapping",
+      "name": ""
+    },
+    "AWS::SNS::Subscription": {
+      "kind": "subscription",
+      "name": ""
+    },
+    "AWS::IAM::Role": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::IAM::Policy": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::IAM::ManagedPolicy": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::IAM::User": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::IAM::Group": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::Lambda::Permission": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::Lambda::Version": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::Lambda::Alias": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::Lambda::LayerVersion": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::Serverless::LayerVersion": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::ApiGateway::Deployment": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::ApiGateway::Stage": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::Logs::LogGroup": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::SSM::Parameter": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::SecretsManager::Secret": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::SQS::QueuePolicy": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::SNS::TopicPolicy": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::S3::BucketPolicy": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::CloudFormation::Stack": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::Serverless::Application": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::ApiGatewayV2::HttpApi": {
+      "kind": "api",
+      "name": "Name"
+    },
+    "AWS::ApiGatewayV2::WebSocketApi": {
+      "kind": "api",
+      "name": "Name"
+    },
+    "AWS::ApiGatewayV2::Stage": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::ApiGateway::Method": {
+      "kind": "",
+      "name": ""
+    },
+    "AWS::ApiGateway::Resource": {
+      "kind": "",
+      "name": ""
+    }
+  },
+  "events": {
+    "Api": {
+      "kind": "endpoint",
+      "prop": ""
+    },
+    "HttpApi": {
+      "kind": "endpoint",
+      "prop": ""
+    },
+    "SQS": {
+      "kind": "trigger",
+      "prop": "Queue"
+    },
+    "SNS": {
+      "kind": "trigger",
+      "prop": "Topic"
+    },
+    "DynamoDB": {
+      "kind": "trigger",
+      "prop": "Stream"
+    },
+    "Kinesis": {
+      "kind": "trigger",
+      "prop": "Stream"
+    },
+    "Schedule": {
+      "kind": "schedule",
+      "prop": ""
+    },
+    "EventBridgeRule": {
+      "kind": "rule",
+      "prop": ""
+    },
+    "CloudWatchEvent": {
+      "kind": "rule",
+      "prop": ""
+    }
+  }
+}
