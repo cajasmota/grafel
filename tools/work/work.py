@@ -359,7 +359,15 @@ def status():
             out.append(f"{m['key']} {m['title']}: " + (", ".join(f"{kin.count(s)} {s}" for s in STATES if s in kin) or "no tasks yet") + f"; {len(kin)} in all")
         for r in c.execute("select key,held_by,until from item where state='taken'"): out.append(f"  taken: {r['key']} by {r['held_by']}")
         for r in c.execute("select lane,count(*) n,sum(result='review') good,avg(minutes) m,sum(new) new,sum(cached) cached,sum(out) o from run group by lane"):
-            out.append(f"  {r['lane']}: {r['n']} runs, {r['good']} passed, {r['m']:.1f} min each, tokens new {r['new']:,} cached {r['cached']:,} out {r['o']:,}")
+            line = f"  {r['lane']}: {r['n']} runs, {r['good']} passed, {r['m']:.1f} min each, tokens new {r['new']:,} cached {r['cached']:,} out {r['o']:,}"
+            import cost
+            total, priced = 0.0, False
+            for q in c.execute("select model,started,new,cached,out from run where lane=?", (r["lane"],)):
+                if (q["model"] or "").split("/")[-1] == "deepseek-v4.1-flash":
+                    when = datetime.datetime.fromisoformat(q["started"]).astimezone(datetime.timezone.utc)
+                    total += cost.cost(q["new"] or 0, q["cached"] or 0, q["out"] or 0, when); priced = True
+            if priced: line += f", ${total:.2f}"
+            out.append(line)
     try:
         cf = config(); known = {r[0] for r in sqlite3.connect(HOME + "/backlog.db").execute("select commit_id from item where commit_id is not null")}
         lost = [l for l in git(cf["tree"], "log", "--format=%H %s", "--grep", "^[A-Z][A-Z0-9.-]*: ", f"origin/main..{cf['branch']}", ok=False).splitlines() if l.split()[0] not in known]
