@@ -1,0 +1,98 @@
+$ flow Controller.submit
+Controller.submit  java/src/main/java/com/acme/Controller.java:12
+  OrderServiceImpl.place  java/src/main/java/com/acme/OrderServiceImpl.java:10 (through OrderService.place)
+    Archive.write  java/src/main/java/com/acme/Archive.java:4
+  Notifier.notify  java/src/main/java/com/acme/Notifier.java:5
+    may run EmailNotifier.notify  java/src/main/java/com/acme/EmailNotifier.java:8
+    may run SmsNotifier.notify  java/src/main/java/com/acme/SmsNotifier.java:8
+$ flow Notifier.notify
+Notifier.notify  java/src/main/java/com/acme/Notifier.java:4
+  may run EmailNotifier.notify  java/src/main/java/com/acme/EmailNotifier.java:4
+    EmailNotifier.notify  java/src/main/java/com/acme/EmailNotifier.java:8
+  may run SmsNotifier.notify  java/src/main/java/com/acme/SmsNotifier.java:4
+    SmsNotifier.notify  java/src/main/java/com/acme/SmsNotifier.java:8
+Notifier.notify  java/src/main/java/com/acme/Notifier.java:5
+  may run EmailNotifier.notify  java/src/main/java/com/acme/EmailNotifier.java:8
+  may run SmsNotifier.notify  java/src/main/java/com/acme/SmsNotifier.java:8
+$ flow Fan.spread
+Fan.spread  java/src/main/java/com/acme/Fan.java:4
+  Fan.f1  java/src/main/java/com/acme/Fan.java:97
+  Fan.f2  java/src/main/java/com/acme/Fan.java:159
+  Fan.f3  java/src/main/java/com/acme/Fan.java:161
+  Fan.f4  java/src/main/java/com/acme/Fan.java:163
+  Fan.f5  java/src/main/java/com/acme/Fan.java:165
+  Fan.f6  java/src/main/java/com/acme/Fan.java:167
+  Fan.f7  java/src/main/java/com/acme/Fan.java:169
+  Fan.f8  java/src/main/java/com/acme/Fan.java:171
+  Fan.f9  java/src/main/java/com/acme/Fan.java:173
+  Fan.f10  java/src/main/java/com/acme/Fan.java:175
+  Fan.f11  java/src/main/java/com/acme/Fan.java:177
+  Fan.f12  java/src/main/java/com/acme/Fan.java:179
+  Fan.f13  java/src/main/java/com/acme/Fan.java:181
+  Fan.f14  java/src/main/java/com/acme/Fan.java:183
+  Fan.f15  java/src/main/java/com/acme/Fan.java:185
+  Fan.f16  java/src/main/java/com/acme/Fan.java:187
+  Fan.f17  java/src/main/java/com/acme/Fan.java:189
+  Fan.f18  java/src/main/java/com/acme/Fan.java:191
+  Fan.f19  java/src/main/java/com/acme/Fan.java:193
+  Fan.f20  java/src/main/java/com/acme/Fan.java:195
+  Fan.f21  java/src/main/java/com/acme/Fan.java:197
+  Fan.f22  java/src/main/java/com/acme/Fan.java:199
+  Fan.f23  java/src/main/java/com/acme/Fan.java:201
+  Fan.f24  java/src/main/java/com/acme/Fan.java:203
+  Fan.f25  java/src/main/java/com/acme/Fan.java:205
+  Fan.f26  java/src/main/java/com/acme/Fan.java:207
+  Fan.f27  java/src/main/java/com/acme/Fan.java:209
+  Fan.f28  java/src/main/java/com/acme/Fan.java:211
+  Fan.f29  java/src/main/java/com/acme/Fan.java:213
+  Fan.f30  java/src/main/java/com/acme/Fan.java:215
+  Fan.f31  java/src/main/java/com/acme/Fan.java:217
+  Fan.f32  java/src/main/java/com/acme/Fan.java:219
+  Fan.f33  java/src/main/java/com/acme/Fan.java:221
+  Fan.f34  java/src/main/java/com/acme/Fan.java:223
+  Fan.f35  java/src/main/java/com/acme/Fan.java:225
+  Fan.f36  java/src/main/java/com/acme/Fan.java:227
+  Fan.f37  java/src/main/java/com/acme/Fan.java:229
+  Fan.f38  java/src/main/java/com/acme/Fan.java:231
+  Fan.f39  java/src/main/java/com/acme/Fan.java:233
+  Fan.f40  java/src/main/java/com/acme/Fan.java:235
+  Fan.f41  java/src/main/java/com/acme/Fan.java:237
+  Fan.f42  java/src/main/java/com/acme/Fan.java:239
+  Fan.f43  java/src/main/java/com/acme/Fan.java:241
+  Fan.f44  java/src/main/java/com/acme/Fan.java:243
+  Fan.f45  java/src/main/java/com/acme/Fan.java:245
+  Fan.f46  java/src/main/java/com/acme/Fan.java:247
+  Fan.f47  java/src/main/java/com/acme/Fan.java:249
+  Fan.f48  java/src/main/java/com/acme/Fan.java:251
+  Fan.f49  java/src/main/java/com/acme/Fan.java:253
+  Fan.f50  java/src/main/java/com/acme/Fan.java:255
+  Fan.f51  java/src/main/java/com/acme/Fan.java:257
+  Fan.f52  java/src/main/java/com/acme/Fan.java:259
+  Fan.f53  java/src/main/java/com/acme/Fan.java:261
+  Fan.f54  java/src/main/java/com/acme/Fan.java:263
+  Fan.f55  java/src/main/java/com/acme/Fan.java:265
+  Fan.f56  java/src/main/java/com/acme/Fan.java:267
+  Fan.f57  java/src/main/java/com/acme/Fan.java:269
+  Fan.f58  java/src/main/java/com/acme/Fan.java:271
+  Fan.f59  java/src/main/java/com/acme/Fan.java:273
+  Fan.f60  java/src/main/java/com/acme/Fan.java:275
+  Fan.f61  java/src/main/java/com/acme/Fan.java:277
+  Fan.f62  java/src/main/java/com/acme/Fan.java:279
+  Fan.f63  java/src/main/java/com/acme/Fan.java:281
+  Fan.f64  java/src/main/java/com/acme/Fan.java:283
+  Fan.f65  java/src/main/java/com/acme/Fan.java:285
+  Fan.f66  java/src/main/java/com/acme/Fan.java:287
+  Fan.f67  java/src/main/java/com/acme/Fan.java:289
+  Fan.f68  java/src/main/java/com/acme/Fan.java:291
+  Fan.f69  java/src/main/java/com/acme/Fan.java:293
+  Fan.f70  java/src/main/java/com/acme/Fan.java:295
+  Fan.f71  java/src/main/java/com/acme/Fan.java:297
+  Fan.f72  java/src/main/java/com/acme/Fan.java:299
+  Fan.f73  java/src/main/java/com/acme/Fan.java:301
+  Fan.f74  java/src/main/java/com/acme/Fan.java:303
+  Fan.f75  java/src/main/java/com/acme/Fan.java:305
+  Fan.f76  java/src/main/java/com/acme/Fan.java:307
+  Fan.f77  java/src/main/java/com/acme/Fan.java:309
+  Fan.f78  java/src/main/java/com/acme/Fan.java:311
+  Fan.f79  java/src/main/java/com/acme/Fan.java:313
+  ... 11 more

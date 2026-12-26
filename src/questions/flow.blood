@@ -1,22 +1,7 @@
 /// `grafel flow NAME`: what a function, endpoint or queue sets in motion, as an indented tree.
 namespace grafel.flows
 
-priv fn flow_indent(depth: u32) -> str {
-    let b = std.bytes.Bytes.new()
-    for _ in 0..depth { b.push_str("  ") }
-    b.into_str_lossy()
-}
-
-priv fn flow_emit(mut st: FlowState, depth: u32, text: str) -> bool {
-    if st.lines.len() >= 80 {
-        st.more += 1
-        return false
-    }
-    st.lines.push("${flow_indent(depth)}$text")
-    true
-}
-
-priv fn flow_entity_line(db: grafel.db.Db, mut st: FlowState, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+priv fn flow_entity_base(db: grafel.db.Db, mut st: FlowState, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
     let r = flow_row(db, mut st, id)?
     let name = if r.kind == 2 { flow_path(db, mut st, id)? } else { flow_shown(db, mut st, id)? }
     let path = flow_node_path(db, mut st, id)?
@@ -92,100 +77,163 @@ priv fn flow_add_external(db: grafel.db.Db, mut st: FlowState, dst: i64, n: u32)
     st.ext.insert(lib, prev + count)
 }
 
-priv fn flow_render_answers(db: grafel.db.Db, mut st: FlowState, id: i64, depth: u32)
+priv fn flow_is_interface_method(db: grafel.db.Db, mut st: FlowState, id: i64) -> bool
     needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
-    for e in flow_out(db, id, "4")? {
-        if e.dst > 0 {
-            let r = flow_row(db, mut st, e.dst)?
-            if r.kind == 7 {
-                let text = flow_answer_text(r.name.clone())
-                let _ = flow_emit(mut st, depth, text)
+    let r = flow_row(db, mut st, id)?
+    if r.kind != 4 || r.owner <= 0 { return false }
+    let o = flow_row(db, mut st, r.owner)?
+    o.kind == 3 && o.form == 2
+}
+
+/// Adds the line of an entity; a repeat is a leaf that says where the first place was.
+priv fn flow_add_entity(db: grafel.db.Db, mut st: FlowState, mut t: FlowTree, parent: i64, depth: u32,
+    id: i64, prefix: str, suffix: str) -> bool needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let base = flow_entity_base(db, mut st, id)?
+    let r = flow_row(db, mut st, id)?
+    let getters = if r.kind == 4 { flow_getter_count(db, mut st, id)? } else { 0 }
+    let gets = if getters > 0 { " ($getters getters)" } else { "" }
+    let repeated = t.seen.contains(id)
+    let line = if repeated { "${prefix}$base$gets (above)$suffix" } else { "${prefix}$base$gets$suffix" }
+    if !flow_tree_add(mut t, line, parent, depth, if repeated { 0 } else { id }) { return false }
+    if !repeated { t.seen.insert(id, true) }
+    true
+}
+
+/// Adds an action line that stands for entity `id` (a queue, a machine) and expands it at its first place.
+priv fn flow_add_custom(mut t: FlowTree, parent: i64, depth: u32, id: i64, text: str) -> bool {
+    let repeated = t.seen.contains(id)
+    let line = if repeated { "$text (above)" } else { text }
+    if !flow_tree_add(mut t, line, parent, depth, if repeated { 0 } else { id }) { return false }
+    if !repeated { t.seen.insert(id, true) }
+    true
+}
+
+priv fn flow_expand_function(db: grafel.db.Db, mut st: FlowState, mut t: FlowTree, parent: i64, depth: u32, id: i64)
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let before = t.lines.len()
+    if flow_is_interface_method(db, mut st, id)? {
+        let impls = flow_impls(db, mut st, id)?
+        if impls.len() == 0 {
+            let _ = flow_tree_add(mut t, "an interface, no implementation here", parent, depth, 0)
+        } else {
+            let total = impls.len()
+            let n = if total > FLOW_SHOW_IMPLS { FLOW_SHOW_IMPLS } else { total }
+            for i in 0..n {
+                let _ = flow_add_entity(db, mut st, mut t, parent, depth, impls[i], "may run ", "")?
+            }
+            if total > FLOW_SHOW_IMPLS {
+                flow_tree_force(mut t, flow_tree_more(total - FLOW_SHOW_IMPLS), parent, depth)
             }
         }
     }
-}
-
-priv fn flow_render_receivers(db: grafel.db.Db, mut st: FlowState, qid: i64, depth: u32)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
-    for rid in flow_receivers(db, mut st, qid)? {
-        flow_render_node(db, mut st, rid, depth, "")?
+    for e in flow_out(db, id, "4")? {
+        if e.dst > 0 {
+            let a = flow_row(db, mut st, e.dst)?
+            if a.kind == 7 {
+                let text = flow_answer_text(a.name.clone())
+                let _ = flow_tree_add(mut t, text, parent, depth, 0)
+            }
+        }
     }
-}
-
-priv fn flow_render_function(db: grafel.db.Db, mut st: FlowState, id: i64, depth: u32, getters: u32)
-    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
-    flow_render_answers(db, mut st, id, depth)?
-    let before = st.lines.len()
-    for e in flow_out(db, id, "1,5,8,10,11,12,14,15")? {
+    let edges = flow_out(db, id, "1,5,8,10,11,12,14,15")?
+    let via: Map<i64, bool> = []
+    for e in edges {
+        if e.kind == 1 && e.dst > 0 && flow_is_interface_method(db, mut st, e.dst)? {
+            for x in flow_impls(db, mut st, e.dst)? { via.insert(x, true) }
+        }
+    }
+    for e in edges {
         if e.kind == 1 || e.kind == 10 {
             if e.dst < 0 {
                 flow_add_external(db, mut st, e.dst, e.n)?
             } else if e.dst > 0 {
-                if !flow_is_getter(db, mut st, e.dst)? {
-                    let pre = if e.kind == 10 { "may call " } else { "" }
-                    flow_render_node(db, mut st, e.dst, depth, pre)?
+                if e.kind == 10 && via.contains(e.dst) { continue }
+                if flow_is_getter(db, mut st, e.dst)? { continue }
+                let pre = if e.kind == 10 { "may call " } else { "" }
+                if flow_is_interface_method(db, mut st, e.dst)? {
+                    let impls = flow_impls(db, mut st, e.dst)?
+                    if impls.len() == 1 {
+                        let iface = flow_shown(db, mut st, e.dst)?
+                        let suffix = " (through $iface)"
+                        let _ = flow_add_entity(db, mut st, mut t, parent, depth, impls[0], pre, suffix)?
+                    } else {
+                        let _ = flow_add_entity(db, mut st, mut t, parent, depth, e.dst, pre, "")?
+                    }
+                } else {
+                    let _ = flow_add_entity(db, mut st, mut t, parent, depth, e.dst, pre, "")?
                 }
             }
         } else if e.kind == 5 {
             if e.dst > 0 && !flow_constructor_called(db, mut st, id, e.dst)? {
                 let nm = flow_shown(db, mut st, e.dst)?
-                let _ = flow_emit(mut st, depth, "creates $nm")
+                let _ = flow_tree_add(mut t, "creates $nm", parent, depth, 0)
             }
         } else if e.kind == 8 || e.kind == 12 {
             if e.dst > 0 {
                 let q = flow_shown(db, mut st, e.dst)?
-                let word = if flow_is_topic(db, mut st, e.dst)? { "topic" } else { "queue" }
-                let _ = flow_emit(mut st, depth, "sends to $word $q")
-                flow_render_receivers(db, mut st, e.dst, depth + 1)?
+                let sort = flow_sort(db, mut st, e.dst)?
+                let text = if sort == "machine" {
+                    "starts machine $q"
+                } else {
+                    let word = if sort == "" { "queue" } else { sort }
+                    "sends to $word $q"
+                }
+                let _ = flow_add_custom(mut t, parent, depth, e.dst, text)
             }
         } else if e.kind == 14 {
             if e.dst > 0 {
                 let nm = flow_shown(db, mut st, e.dst)?
-                let _ = flow_emit(mut st, depth, "reads table $nm")
+                let sort = flow_sort(db, mut st, e.dst)?
+                let word = if sort == "" { "table" } else { sort }
+                let _ = flow_tree_add(mut t, "reads $word $nm", parent, depth, 0)
             }
         } else if e.kind == 15 {
             if e.dst > 0 {
                 let nm = flow_shown(db, mut st, e.dst)?
-                let _ = flow_emit(mut st, depth, "writes table $nm")
+                let sort = flow_sort(db, mut st, e.dst)?
+                let word = if sort == "" { "table" } else { sort }
+                let _ = flow_tree_add(mut t, "writes $word $nm", parent, depth, 0)
             }
         } else if e.kind == 11 {
-            if e.dst > 0 { flow_render_node(db, mut st, e.dst, depth, "")? }
+            if e.dst > 0 {
+                let _ = flow_add_entity(db, mut st, mut t, parent, depth, e.dst, "", "")?
+            }
         }
     }
-    if st.lines.len() == before && getters == 0 {
-        let _ = flow_emit(mut st, depth, "calls nothing in this repository")
+    if t.lines.len() == before && parent == 0 {
+        let _ = flow_tree_add(mut t, "calls nothing in this repository", parent, depth, 0)
     }
+    flow_tree_done(mut t, parent, depth)
 }
 
-priv fn flow_render_node(db: grafel.db.Db, mut st: FlowState, id: i64, depth: u32, prefix: str)
+priv fn flow_expand_node(db: grafel.db.Db, mut st: FlowState, mut t: FlowTree, at: u64)
     needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let id = t.lines[at].id
     if id <= 0 { return }
+    let parent = at.to_i64()
+    let depth = t.lines[at].depth + 1
     let r = flow_row(db, mut st, id)?
-    let repeated = r.kind == 4 && st.seen.contains(id)
-    if repeated {
-        let base = flow_entity_line(db, mut st, id)?
-        let _ = flow_emit(mut st, depth, "${prefix}$base (above)")
-        return
-    }
-    if r.kind == 4 { st.seen.insert(id, true) }
-    let getters = if r.kind == 4 { flow_getter_count(db, mut st, id)? } else { 0u32 }
-    let base = flow_entity_line(db, mut st, id)?
-    let line = if getters > 0 { "${prefix}$base (${getters} getters)" } else { "${prefix}$base" }
-    let ok = flow_emit(mut st, depth, line)
-    if !ok { return }
-    if depth >= 12 { return }
     if r.kind == 4 {
-        flow_render_function(db, mut st, id, depth + 1, getters)?
+        flow_expand_function(db, mut st, mut t, parent, depth, id)?
     } else if r.kind == 7 {
         for e in flow_in(db, id, "4")? {
-            if e.dst > 0 { flow_render_node(db, mut st, e.dst, depth + 1, "")? }
+            if e.dst > 0 {
+                let _ = flow_add_entity(db, mut st, mut t, parent, depth, e.dst, "", "")?
+            }
         }
+        flow_tree_done(mut t, parent, depth)
     } else if r.kind == 8 {
-        flow_render_receivers(db, mut st, id, depth + 1)?
+        for rid in flow_receivers(db, mut st, id)? {
+            let _ = flow_add_entity(db, mut st, mut t, parent, depth, rid, "", "")?
+        }
+        flow_tree_done(mut t, parent, depth)
     } else {
         for e in flow_out(db, id, "11")? {
-            if e.dst > 0 { flow_render_node(db, mut st, e.dst, depth + 1, "")? }
+            if e.dst > 0 {
+                let _ = flow_add_entity(db, mut st, mut t, parent, depth, e.dst, "", "")?
+            }
         }
+        flow_tree_done(mut t, parent, depth)
     }
 }
 
@@ -226,12 +274,14 @@ pub fn flow_db(dir: str, name: str) -> grafel.answers.Text
     let out: Vec<str> = []
     let shown_n = if ids.len() < 3 { ids.len() } else { 3 }
     for i in 0..shown_n {
-        st.seen = Map.new()
-        st.lines = []
-        st.more = 0
-        flow_render_node(db, mut st, ids[i], 0, "")?
-        for j in 0..st.lines.len() { out.push(st.lines[j].clone()) }
-        if st.more > 0 { out.push("... ${st.more} more calls") }
+        let t = flow_tree_new()
+        let _ = flow_add_entity(db, mut st, mut t, -1, 0, ids[i], "", "")?
+        while t.head < t.queue.len() && t.lines.len() < FLOW_MAX {
+            let idx = t.queue[t.head]
+            t.head += 1
+            flow_expand_node(db, mut st, mut t, idx)?
+        }
+        for line in flow_tree_lines(t) { out.push(line.clone()) }
     }
     if ids.len() > 3 { out.push("${ids.len() - 3} more named $name") }
     let ext = flow_external_line(st)

@@ -1,0 +1,71 @@
+/// The lines of a flow tree: filled level by level through a queue of nodes to open, then printed in source order.
+namespace grafel.flows
+
+pub const FLOW_MAX: u64 = 80
+pub const FLOW_SHOW_IMPLS: u64 = 5
+
+pub struct TreeLine { text: str, parent: i64, depth: u32, id: i64 }
+
+pub struct FlowTree {
+    lines: Vec<TreeLine>,
+    queue: Vec<u64>,
+    head: u64,
+    seen: Map<i64, bool>,
+    omitted: u64,
+}
+
+pub fn flow_tree_new() -> FlowTree {
+    FlowTree { lines: [], queue: [], head: 0, seen: Map.new(), omitted: 0 }
+}
+
+/// Adds one line when there is room, else counts it as left out of its parent.
+pub fn flow_tree_add(mut t: FlowTree, text: str, parent: i64, depth: u32, id: i64) -> bool {
+    if t.lines.len() >= FLOW_MAX {
+        t.omitted += 1
+        return false
+    }
+    let idx = t.lines.len().to_i64()
+    t.lines.push(TreeLine { text: text.clone(), parent, depth, id })
+    if id > 0 { t.queue.push(idx.to_u64()) }
+    true
+}
+
+/// A marker line is printed even after the cap was reached.
+pub fn flow_tree_force(mut t: FlowTree, text: str, parent: i64, depth: u32) {
+    t.lines.push(TreeLine { text: text.clone(), parent, depth, id: 0 })
+}
+
+pub fn flow_tree_more(n: u64) -> str {
+    if n == 1 { "... 1 more" } else { "... $n more" }
+}
+
+pub fn flow_tree_done(mut t: FlowTree, parent: i64, depth: u32) {
+    if t.omitted > 0 {
+        let n = t.omitted
+        t.omitted = 0
+        let text = flow_tree_more(n)
+        flow_tree_force(mut t, text, parent, depth)
+    }
+}
+
+pub fn flow_indent(depth: u32) -> str {
+    let b = std.bytes.Bytes.new()
+    for _ in 0..depth { b.push_str("  ") }
+    b.into_str_lossy()
+}
+
+priv fn flow_tree_walk(t: FlowTree, parent: i64, mut out: Vec<str>) {
+    for i in 0..t.lines.len() {
+        if t.lines[i].parent == parent {
+            let line = "${flow_indent(t.lines[i].depth)}${t.lines[i].text}"
+            out.push(line)
+            flow_tree_walk(t, i.to_i64(), mut out)
+        }
+    }
+}
+
+pub fn flow_tree_lines(t: FlowTree) -> Vec<str> {
+    let out: Vec<str> = []
+    flow_tree_walk(t, -1, mut out)
+    out
+}

@@ -48,3 +48,23 @@ module	infra	ts	1	RUNS=1
 module	py	.	1	SENDS_TO=1
 $ stages
 app infra/app.ts: no stages
+$ flow handler
+handler  ts/send.ts:18
+  creates Notifier
+  Notifier.notify  ts/notifier.ts:8
+    sends to topic Events
+  sends to bus Bus
+  reads table Table
+  lookup  ts/send.ts:14
+  starts machine Flow
+not in this repository: @aws-sdk/client-sqs.SQSClient (2 calls), @aws-sdk/client-eventbridge.EventBridgeClient (1), @aws-sdk/client-sfn.SFNClient (1), @aws-sdk/client-sns.SNSClient (1), aws-sdk.DynamoDB (1), unknown: 3 calls
+$ flow PyWrite
+PyWrite  infra/app.ts:28
+  main  py/handler.py:13
+    OrderRepo.__init__  py/repo.py:8
+    OrderRepo.save  py/repo.py:12
+      writes table Table
+    writes bucket Files
+    sends to stream Clicks
+    sends to function report-fn
+not in this repository: boto3.client (1), os.environ (1), os.getenv (1), unknown: 7 calls

@@ -10,16 +10,16 @@ struct FlowState {
     rows: Map<i64, FlowRow>,
     paths: Map<i64, str>,
     shown: Map<i64, str>,
-    seen: Map<i64, bool>,
+    sorts: Map<i64, str>,
+    qnames: Map<i64, str>,
+    impls: Map<i64, Vec<i64>>,
     ext: Map<str, u64>,
     unknown: u64,
-    lines: Vec<str>,
-    more: u64,
 }
 
 fn flow_state() -> FlowState {
-    FlowState { rows: Map.new(), paths: Map.new(), shown: Map.new(), seen: Map.new(), ext: Map.new(), unknown: 0,
-        lines: [], more: 0 }
+    FlowState { rows: Map.new(), paths: Map.new(), shown: Map.new(), sorts: Map.new(), qnames: Map.new(),
+        impls: Map.new(), ext: Map.new(), unknown: 0 }
 }
 
 priv fn flow_nz(s: grafel.db.Stmt, c: u32) -> i64 needs { grafel.db.DbFlat } {
@@ -181,4 +181,117 @@ priv fn flow_is_topic(db: grafel.db.Db, mut st: FlowState, id: i64) -> bool need
         if flow_has_topic(s.column_text(1)?.clone()) { return true }
     }
     false
+}
+
+/// The `qname` fact of a node, empty when it has none.
+priv fn flow_qname(db: grafel.db.Db, mut st: FlowState, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if st.qnames.get_cloned(id) is .Some(q) { return q }
+    let q = std.bytes.Bytes.new()
+    let s = db.prepare("select value from fact where subject = ?1 and key = 'qname' order by seq limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if s.step()? { q.push_bytes(s.column_bytes(0)) }
+    let out = q.into_str_lossy()
+    st.qnames.insert(id, out.clone())
+    out
+}
+
+/// The short word for a resource's sort, from its qname or its form.
+priv fn flow_sort_word(sort: str, kind: u8) -> str {
+    if sort == "event-bus" || sort == "bus" { return "bus" }
+    if sort == "state-machine" || sort == "machine" { return "machine" }
+    if sort != "" { return sort.clone() }
+    if kind == 8 { return "topic" }
+    if kind == 9 { return "table" }
+    ""
+}
+
+priv fn flow_sort(db: grafel.db.Db, mut st: FlowState, id: i64) -> str needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if st.sorts.get_cloned(id) is .Some(s) { return s }
+    let r = flow_row(db, mut st, id)?
+    let q = flow_qname(db, mut st, id)?
+    let sort = if q.starts_with("cdk:name:") {
+        let rest = q[9..q.len()].clone()
+        let parts = rest.split(":")
+        if parts.len() >= 2 { parts[0].clone() } else { "" }
+    } else {
+        match r.form {
+            16 => "queue", 17 => "topic", 18 => "stream", 19 => "event-bus", 20 => "delivery-stream",
+            24 => "table", 25 => "bucket", 32 => "function", 33 => "task", 40 => "state-machine",
+            48 => "rule", 49 => "schedule", 50 => "pipe", 56 => "api", 57 => "user-pool",
+            _ => "",
+        }
+    }
+    let out = flow_sort_word(sort, r.kind)
+    st.sorts.insert(id, out.clone())
+    out
+}
+
+/// The function of `owner` named `name` whose parameters `extra` match, else all of that name.
+priv fn flow_methods_of(db: grafel.db.Db, owner: i64, name: str, extra: str) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select id, coalesce(extra, '') from node where owner = ?1 and kind = 4 and name = ?2 order by ord, id")?
+    defer s.finalize()?
+    s.bind_i64(1, owner)?
+    s.bind_text(2, name)?
+    let all: Vec<i64> = []
+    let same: Vec<i64> = []
+    while s.step()? {
+        let id = s.column_i64(0)
+        all.push(id)
+        if s.column_text(1)? == extra { same.push(id) }
+    }
+    if same.len() > 0 { same } else { all }
+}
+
+priv struct FlowPick { key: Vec<u8>, id: i64 }
+
+/// The functions that may run for interface method `id`: same-named functions in the types that implement or
+/// extend its interface, through any number of levels; MAY_CALL targets are included once.
+priv fn flow_impls(db: grafel.db.Db, mut st: FlowState, id: i64) -> Vec<i64> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if st.impls.get_cloned(id) is .Some(v) { return v }
+    let out: Vec<i64> = []
+    let r = flow_row(db, mut st, id)?
+    if r.kind != 4 || r.owner <= 0 { st.impls.insert(id, out.clone()); return out }
+    let owner = flow_row(db, mut st, r.owner)?
+    if owner.kind != 3 || owner.form != 2 { st.impls.insert(id, out.clone()); return out }
+    let seen: Map<i64, bool> = []
+    seen.insert(r.owner, true)
+    let queue: Vec<i64> = [r.owner]
+    let head: u64 = 0
+    let types: Vec<i64> = []
+    while head < queue.len() {
+        let cur = queue[head]
+        head += 1
+        for e in flow_in(db, cur, "3,4")? {
+            if e.dst <= 0 || seen.contains(e.dst) { continue }
+            let t = flow_row(db, mut st, e.dst)?
+            if t.kind != 3 { continue }
+            seen.insert(e.dst, true)
+            if t.form != 2 { types.push(e.dst) }
+            queue.push(e.dst)
+        }
+    }
+    let picks: Vec<FlowPick> = []
+    let once: Map<i64, bool> = []
+    for t in types {
+        for mid in flow_methods_of(db, t, r.name.clone(), r.extra.clone())? {
+            if !once.contains(mid) {
+                once.insert(mid, true)
+                picks.push(FlowPick { key: flow_place_key(db, mut st, mid)?, id: mid })
+            }
+        }
+    }
+    for e in flow_out(db, id, "10")? {
+        if e.dst > 0 && !once.contains(e.dst) {
+            let m = flow_row(db, mut st, e.dst)?
+            if m.kind == 4 {
+                once.insert(e.dst, true)
+                picks.push(FlowPick { key: flow_place_key(db, mut st, e.dst)?, id: e.dst })
+            }
+        }
+    }
+    picks.sort_by { a, b => std.slice.cmp(a.key.view_of(), b.key.view_of()) }
+    for p in picks { out.push(p.id) }
+    st.impls.insert(id, out.clone())
+    out
 }

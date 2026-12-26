@@ -1,0 +1,268 @@
+Controller.submit -CALLS-> Notifier.notify  :14
+Controller.submit -CALLS-> OrderService.place  :13
+EmailNotifier -IMPLEMENTS-> Notifier  :3
+EmailNotifier.notify -CALLS-> EmailNotifier.notify  :5
+Fan.deep1 -CALLS-> Fan.deep2  :101
+Fan.deep10 -CALLS-> Fan.deep11  :128
+Fan.deep11 -CALLS-> Fan.deep12  :131
+Fan.deep12 -CALLS-> Fan.deep13  :134
+Fan.deep13 -CALLS-> Fan.deep14  :137
+Fan.deep14 -CALLS-> Fan.deep15  :140
+Fan.deep15 -CALLS-> Fan.deep16  :143
+Fan.deep16 -CALLS-> Fan.deep17  :146
+Fan.deep17 -CALLS-> Fan.deep18  :149
+Fan.deep18 -CALLS-> Fan.deep19  :152
+Fan.deep19 -CALLS-> Fan.deep20  :155
+Fan.deep2 -CALLS-> Fan.deep3  :104
+Fan.deep3 -CALLS-> Fan.deep4  :107
+Fan.deep4 -CALLS-> Fan.deep5  :110
+Fan.deep5 -CALLS-> Fan.deep6  :113
+Fan.deep6 -CALLS-> Fan.deep7  :116
+Fan.deep7 -CALLS-> Fan.deep8  :119
+Fan.deep8 -CALLS-> Fan.deep9  :122
+Fan.deep9 -CALLS-> Fan.deep10  :125
+Fan.f1 -CALLS-> Fan.deep1  :98
+Fan.spread -CALLS-> Fan.f1  :5
+Fan.spread -CALLS-> Fan.f10  :14
+Fan.spread -CALLS-> Fan.f11  :15
+Fan.spread -CALLS-> Fan.f12  :16
+Fan.spread -CALLS-> Fan.f13  :17
+Fan.spread -CALLS-> Fan.f14  :18
+Fan.spread -CALLS-> Fan.f15  :19
+Fan.spread -CALLS-> Fan.f16  :20
+Fan.spread -CALLS-> Fan.f17  :21
+Fan.spread -CALLS-> Fan.f18  :22
+Fan.spread -CALLS-> Fan.f19  :23
+Fan.spread -CALLS-> Fan.f2  :6
+Fan.spread -CALLS-> Fan.f20  :24
+Fan.spread -CALLS-> Fan.f21  :25
+Fan.spread -CALLS-> Fan.f22  :26
+Fan.spread -CALLS-> Fan.f23  :27
+Fan.spread -CALLS-> Fan.f24  :28
+Fan.spread -CALLS-> Fan.f25  :29
+Fan.spread -CALLS-> Fan.f26  :30
+Fan.spread -CALLS-> Fan.f27  :31
+Fan.spread -CALLS-> Fan.f28  :32
+Fan.spread -CALLS-> Fan.f29  :33
+Fan.spread -CALLS-> Fan.f3  :7
+Fan.spread -CALLS-> Fan.f30  :34
+Fan.spread -CALLS-> Fan.f31  :35
+Fan.spread -CALLS-> Fan.f32  :36
+Fan.spread -CALLS-> Fan.f33  :37
+Fan.spread -CALLS-> Fan.f34  :38
+Fan.spread -CALLS-> Fan.f35  :39
+Fan.spread -CALLS-> Fan.f36  :40
+Fan.spread -CALLS-> Fan.f37  :41
+Fan.spread -CALLS-> Fan.f38  :42
+Fan.spread -CALLS-> Fan.f39  :43
+Fan.spread -CALLS-> Fan.f4  :8
+Fan.spread -CALLS-> Fan.f40  :44
+Fan.spread -CALLS-> Fan.f41  :45
+Fan.spread -CALLS-> Fan.f42  :46
+Fan.spread -CALLS-> Fan.f43  :47
+Fan.spread -CALLS-> Fan.f44  :48
+Fan.spread -CALLS-> Fan.f45  :49
+Fan.spread -CALLS-> Fan.f46  :50
+Fan.spread -CALLS-> Fan.f47  :51
+Fan.spread -CALLS-> Fan.f48  :52
+Fan.spread -CALLS-> Fan.f49  :53
+Fan.spread -CALLS-> Fan.f5  :9
+Fan.spread -CALLS-> Fan.f50  :54
+Fan.spread -CALLS-> Fan.f51  :55
+Fan.spread -CALLS-> Fan.f52  :56
+Fan.spread -CALLS-> Fan.f53  :57
+Fan.spread -CALLS-> Fan.f54  :58
+Fan.spread -CALLS-> Fan.f55  :59
+Fan.spread -CALLS-> Fan.f56  :60
+Fan.spread -CALLS-> Fan.f57  :61
+Fan.spread -CALLS-> Fan.f58  :62
+Fan.spread -CALLS-> Fan.f59  :63
+Fan.spread -CALLS-> Fan.f6  :10
+Fan.spread -CALLS-> Fan.f60  :64
+Fan.spread -CALLS-> Fan.f61  :65
+Fan.spread -CALLS-> Fan.f62  :66
+Fan.spread -CALLS-> Fan.f63  :67
+Fan.spread -CALLS-> Fan.f64  :68
+Fan.spread -CALLS-> Fan.f65  :69
+Fan.spread -CALLS-> Fan.f66  :70
+Fan.spread -CALLS-> Fan.f67  :71
+Fan.spread -CALLS-> Fan.f68  :72
+Fan.spread -CALLS-> Fan.f69  :73
+Fan.spread -CALLS-> Fan.f7  :11
+Fan.spread -CALLS-> Fan.f70  :74
+Fan.spread -CALLS-> Fan.f71  :75
+Fan.spread -CALLS-> Fan.f72  :76
+Fan.spread -CALLS-> Fan.f73  :77
+Fan.spread -CALLS-> Fan.f74  :78
+Fan.spread -CALLS-> Fan.f75  :79
+Fan.spread -CALLS-> Fan.f76  :80
+Fan.spread -CALLS-> Fan.f77  :81
+Fan.spread -CALLS-> Fan.f78  :82
+Fan.spread -CALLS-> Fan.f79  :83
+Fan.spread -CALLS-> Fan.f8  :12
+Fan.spread -CALLS-> Fan.f80  :84
+Fan.spread -CALLS-> Fan.f81  :85
+Fan.spread -CALLS-> Fan.f82  :86
+Fan.spread -CALLS-> Fan.f83  :87
+Fan.spread -CALLS-> Fan.f84  :88
+Fan.spread -CALLS-> Fan.f85  :89
+Fan.spread -CALLS-> Fan.f86  :90
+Fan.spread -CALLS-> Fan.f87  :91
+Fan.spread -CALLS-> Fan.f88  :92
+Fan.spread -CALLS-> Fan.f89  :93
+Fan.spread -CALLS-> Fan.f9  :13
+Fan.spread -CALLS-> Fan.f90  :94
+OrderServiceImpl -IMPLEMENTS-> OrderService  :3
+OrderServiceImpl.cancel -CALLS-> Archive.remove  :15
+OrderServiceImpl.place -CALLS-> Archive.write  :11
+SmsNotifier -IMPLEMENTS-> Notifier  :3
+SmsNotifier.notify -CALLS-> SmsNotifier.notify  :5
+field Controller.notifier: Notifier  :3
+field Controller.orders: OrderService  :3
+field Order.id: String  :3
+field OrderServiceImpl.archive: Archive  :3
+file Archive.java  -:0  [com.acme]
+file Controller.java  -:0  [com.acme]
+file EmailNotifier.java  -:0  [com.acme]
+file Fan.java  -:0  [com.acme]
+file Notifier.java  -:0  [com.acme]
+file Order.java  -:0  [com.acme]
+file OrderService.java  -:0  [com.acme]
+file OrderServiceImpl.java  -:0  [com.acme]
+file SmsNotifier.java  -:0  [com.acme]
+function Archive.remove  java/src/main/java/com/acme/Archive.java:7  [Order]
+function Archive.write  java/src/main/java/com/acme/Archive.java:4  [Order]
+function Controller.Controller  java/src/main/java/com/acme/Controller.java:7  [OrderService;Notifier]
+function Controller.submit  java/src/main/java/com/acme/Controller.java:12  [Order;String]
+function EmailNotifier.notify  java/src/main/java/com/acme/EmailNotifier.java:4  [String]
+function EmailNotifier.notify  java/src/main/java/com/acme/EmailNotifier.java:8  [String;String]
+function Fan.deep1  java/src/main/java/com/acme/Fan.java:100
+function Fan.deep10  java/src/main/java/com/acme/Fan.java:127
+function Fan.deep11  java/src/main/java/com/acme/Fan.java:130
+function Fan.deep12  java/src/main/java/com/acme/Fan.java:133
+function Fan.deep13  java/src/main/java/com/acme/Fan.java:136
+function Fan.deep14  java/src/main/java/com/acme/Fan.java:139
+function Fan.deep15  java/src/main/java/com/acme/Fan.java:142
+function Fan.deep16  java/src/main/java/com/acme/Fan.java:145
+function Fan.deep17  java/src/main/java/com/acme/Fan.java:148
+function Fan.deep18  java/src/main/java/com/acme/Fan.java:151
+function Fan.deep19  java/src/main/java/com/acme/Fan.java:154
+function Fan.deep2  java/src/main/java/com/acme/Fan.java:103
+function Fan.deep20  java/src/main/java/com/acme/Fan.java:157
+function Fan.deep3  java/src/main/java/com/acme/Fan.java:106
+function Fan.deep4  java/src/main/java/com/acme/Fan.java:109
+function Fan.deep5  java/src/main/java/com/acme/Fan.java:112
+function Fan.deep6  java/src/main/java/com/acme/Fan.java:115
+function Fan.deep7  java/src/main/java/com/acme/Fan.java:118
+function Fan.deep8  java/src/main/java/com/acme/Fan.java:121
+function Fan.deep9  java/src/main/java/com/acme/Fan.java:124
+function Fan.f1  java/src/main/java/com/acme/Fan.java:97
+function Fan.f10  java/src/main/java/com/acme/Fan.java:175
+function Fan.f11  java/src/main/java/com/acme/Fan.java:177
+function Fan.f12  java/src/main/java/com/acme/Fan.java:179
+function Fan.f13  java/src/main/java/com/acme/Fan.java:181
+function Fan.f14  java/src/main/java/com/acme/Fan.java:183
+function Fan.f15  java/src/main/java/com/acme/Fan.java:185
+function Fan.f16  java/src/main/java/com/acme/Fan.java:187
+function Fan.f17  java/src/main/java/com/acme/Fan.java:189
+function Fan.f18  java/src/main/java/com/acme/Fan.java:191
+function Fan.f19  java/src/main/java/com/acme/Fan.java:193
+function Fan.f2  java/src/main/java/com/acme/Fan.java:159
+function Fan.f20  java/src/main/java/com/acme/Fan.java:195
+function Fan.f21  java/src/main/java/com/acme/Fan.java:197
+function Fan.f22  java/src/main/java/com/acme/Fan.java:199
+function Fan.f23  java/src/main/java/com/acme/Fan.java:201
+function Fan.f24  java/src/main/java/com/acme/Fan.java:203
+function Fan.f25  java/src/main/java/com/acme/Fan.java:205
+function Fan.f26  java/src/main/java/com/acme/Fan.java:207
+function Fan.f27  java/src/main/java/com/acme/Fan.java:209
+function Fan.f28  java/src/main/java/com/acme/Fan.java:211
+function Fan.f29  java/src/main/java/com/acme/Fan.java:213
+function Fan.f3  java/src/main/java/com/acme/Fan.java:161
+function Fan.f30  java/src/main/java/com/acme/Fan.java:215
+function Fan.f31  java/src/main/java/com/acme/Fan.java:217
+function Fan.f32  java/src/main/java/com/acme/Fan.java:219
+function Fan.f33  java/src/main/java/com/acme/Fan.java:221
+function Fan.f34  java/src/main/java/com/acme/Fan.java:223
+function Fan.f35  java/src/main/java/com/acme/Fan.java:225
+function Fan.f36  java/src/main/java/com/acme/Fan.java:227
+function Fan.f37  java/src/main/java/com/acme/Fan.java:229
+function Fan.f38  java/src/main/java/com/acme/Fan.java:231
+function Fan.f39  java/src/main/java/com/acme/Fan.java:233
+function Fan.f4  java/src/main/java/com/acme/Fan.java:163
+function Fan.f40  java/src/main/java/com/acme/Fan.java:235
+function Fan.f41  java/src/main/java/com/acme/Fan.java:237
+function Fan.f42  java/src/main/java/com/acme/Fan.java:239
+function Fan.f43  java/src/main/java/com/acme/Fan.java:241
+function Fan.f44  java/src/main/java/com/acme/Fan.java:243
+function Fan.f45  java/src/main/java/com/acme/Fan.java:245
+function Fan.f46  java/src/main/java/com/acme/Fan.java:247
+function Fan.f47  java/src/main/java/com/acme/Fan.java:249
+function Fan.f48  java/src/main/java/com/acme/Fan.java:251
+function Fan.f49  java/src/main/java/com/acme/Fan.java:253
+function Fan.f5  java/src/main/java/com/acme/Fan.java:165
+function Fan.f50  java/src/main/java/com/acme/Fan.java:255
+function Fan.f51  java/src/main/java/com/acme/Fan.java:257
+function Fan.f52  java/src/main/java/com/acme/Fan.java:259
+function Fan.f53  java/src/main/java/com/acme/Fan.java:261
+function Fan.f54  java/src/main/java/com/acme/Fan.java:263
+function Fan.f55  java/src/main/java/com/acme/Fan.java:265
+function Fan.f56  java/src/main/java/com/acme/Fan.java:267
+function Fan.f57  java/src/main/java/com/acme/Fan.java:269
+function Fan.f58  java/src/main/java/com/acme/Fan.java:271
+function Fan.f59  java/src/main/java/com/acme/Fan.java:273
+function Fan.f6  java/src/main/java/com/acme/Fan.java:167
+function Fan.f60  java/src/main/java/com/acme/Fan.java:275
+function Fan.f61  java/src/main/java/com/acme/Fan.java:277
+function Fan.f62  java/src/main/java/com/acme/Fan.java:279
+function Fan.f63  java/src/main/java/com/acme/Fan.java:281
+function Fan.f64  java/src/main/java/com/acme/Fan.java:283
+function Fan.f65  java/src/main/java/com/acme/Fan.java:285
+function Fan.f66  java/src/main/java/com/acme/Fan.java:287
+function Fan.f67  java/src/main/java/com/acme/Fan.java:289
+function Fan.f68  java/src/main/java/com/acme/Fan.java:291
+function Fan.f69  java/src/main/java/com/acme/Fan.java:293
+function Fan.f7  java/src/main/java/com/acme/Fan.java:169
+function Fan.f70  java/src/main/java/com/acme/Fan.java:295
+function Fan.f71  java/src/main/java/com/acme/Fan.java:297
+function Fan.f72  java/src/main/java/com/acme/Fan.java:299
+function Fan.f73  java/src/main/java/com/acme/Fan.java:301
+function Fan.f74  java/src/main/java/com/acme/Fan.java:303
+function Fan.f75  java/src/main/java/com/acme/Fan.java:305
+function Fan.f76  java/src/main/java/com/acme/Fan.java:307
+function Fan.f77  java/src/main/java/com/acme/Fan.java:309
+function Fan.f78  java/src/main/java/com/acme/Fan.java:311
+function Fan.f79  java/src/main/java/com/acme/Fan.java:313
+function Fan.f8  java/src/main/java/com/acme/Fan.java:171
+function Fan.f80  java/src/main/java/com/acme/Fan.java:315
+function Fan.f81  java/src/main/java/com/acme/Fan.java:317
+function Fan.f82  java/src/main/java/com/acme/Fan.java:319
+function Fan.f83  java/src/main/java/com/acme/Fan.java:321
+function Fan.f84  java/src/main/java/com/acme/Fan.java:323
+function Fan.f85  java/src/main/java/com/acme/Fan.java:325
+function Fan.f86  java/src/main/java/com/acme/Fan.java:327
+function Fan.f87  java/src/main/java/com/acme/Fan.java:329
+function Fan.f88  java/src/main/java/com/acme/Fan.java:331
+function Fan.f89  java/src/main/java/com/acme/Fan.java:333
+function Fan.f9  java/src/main/java/com/acme/Fan.java:173
+function Fan.f90  java/src/main/java/com/acme/Fan.java:335
+function Fan.spread  java/src/main/java/com/acme/Fan.java:4
+function Notifier.notify  java/src/main/java/com/acme/Notifier.java:4  [String]
+function Notifier.notify  java/src/main/java/com/acme/Notifier.java:5  [String;String]
+function Order.Order  java/src/main/java/com/acme/Order.java:6  [String]
+function OrderService.cancel  java/src/main/java/com/acme/OrderService.java:5  [Order]
+function OrderService.place  java/src/main/java/com/acme/OrderService.java:4  [Order]
+function OrderServiceImpl.OrderServiceImpl  java/src/main/java/com/acme/OrderServiceImpl.java:6  [Archive]
+function OrderServiceImpl.cancel  java/src/main/java/com/acme/OrderServiceImpl.java:14  [Order]
+function OrderServiceImpl.place  java/src/main/java/com/acme/OrderServiceImpl.java:10  [Order]
+function SmsNotifier.notify  java/src/main/java/com/acme/SmsNotifier.java:4  [String]
+function SmsNotifier.notify  java/src/main/java/com/acme/SmsNotifier.java:8  [String;String]
+type Archive  java/src/main/java/com/acme/Archive.java:3
+type Controller  java/src/main/java/com/acme/Controller.java:3
+type EmailNotifier  java/src/main/java/com/acme/EmailNotifier.java:3
+type Fan  java/src/main/java/com/acme/Fan.java:3
+type Notifier  java/src/main/java/com/acme/Notifier.java:3
+type Order  java/src/main/java/com/acme/Order.java:3
+type OrderService  java/src/main/java/com/acme/OrderService.java:3
+type OrderServiceImpl  java/src/main/java/com/acme/OrderServiceImpl.java:3
+type SmsNotifier  java/src/main/java/com/acme/SmsNotifier.java:3
