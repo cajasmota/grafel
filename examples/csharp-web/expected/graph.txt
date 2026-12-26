@@ -19,6 +19,9 @@ OrderEndpoints.Patch -IMPLEMENTS-> http:PATCH:/orders/{id}  :18
 OrderEndpoints.Replace -IMPLEMENTS-> http:PUT:/orders/{id}  :15
 OrderEndpoints.cs -IMPORTS-> outside ext:Wolverine.Http  :1
 OrderHandler.Handle -SUBSCRIBES_TO-> CreateOrder  :4
+OrderPublisher.Invoke -CALLS-> outside ext:Wolverine.IMessageBus.InvokeAsync  :19
+OrderPublisher.Invoke -CREATES-> ReceiveAdr  :19
+OrderPublisher.Invoke -PUBLISHES_TO-> ReceiveAdr  :19
 OrderPublisher.Publish -CALLS-> outside ext:Wolverine.IMessageBus.InvokeAsync  :15
 OrderPublisher.Publish -CALLS-> outside ext:Wolverine.IMessageBus.PublishAsync  :13
 OrderPublisher.Publish -CALLS-> outside ext:Wolverine.IMessageBus.SendAsync  :14
@@ -43,6 +46,9 @@ Program.cs -CALLS-> outside ?MapGroup  :9
 Program.cs -CALLS-> outside ?MapPost  :8
 Program.cs -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder  :4
 Program.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
+ShipOrderSender.Send -CALLS-> outside ext:Wolverine.IMessageBus.SendAsync  :5
+ShipOrderSender.Send -CREATES-> ShipOrder  :5
+ShipOrderSender.Send -PUBLISHES_TO-> ShipOrder  :5
 endpoint http:DELETE:/orders/{id}  Endpoints/OrderEndpoints.cs:12  [wolverine-endpoint]
 endpoint http:GET:/api/orders  Controllers/OrdersController.cs:8  [aspnet-endpoint]
 endpoint http:GET:/api/orders/Ping  Controllers/OrdersController.cs:17  [aspnet-endpoint]
@@ -59,6 +65,7 @@ field CancelOrder.Id: string  :4
 field CreateOrder.Name: string  :3
 field OrderPlaced.Id: string  :5
 field OrderPublisher.bus: IMessageBus  :6
+field ReceiveAdr.Deadline: DateTime  :7
 field ShipOrder.Id: string  :6
 file Handlers.cs  -:0  [Web]
 file Messages.cs  -:0  [Web.Messaging]
@@ -68,6 +75,7 @@ file OrderHandler.cs  -:0  [Web.Messaging]
 file OrderPublisher.cs  -:0  [Web.Messaging]
 file OrdersController.cs  -:0  [Web.Controllers]
 file Program.cs  -:0
+file ShipOrderSender.cs  -:0  [Web.Messaging]
 function CancelOrder.CancelOrder  Messaging/Messages.cs:4  [string]
 function CreateOrder.CreateOrder  Messaging/Messages.cs:3  [string]
 function Handlers.Ping  Handlers.cs:4
@@ -80,6 +88,7 @@ function OrderEndpoints.Patch  Endpoints/OrderEndpoints.cs:18  [int]
 function OrderEndpoints.Replace  Endpoints/OrderEndpoints.cs:15  [int]
 function OrderHandler.Handle  Messaging/OrderHandler.cs:4  [CreateOrder]
 function OrderPlaced.OrderPlaced  Messaging/Messages.cs:5  [string]
+function OrderPublisher.Invoke  Messaging/OrderPublisher.cs:18  [ReceiveAdr]
 function OrderPublisher.OrderPublisher  Messaging/OrderPublisher.cs:8  [IMessageBus]
 function OrderPublisher.Publish  Messaging/OrderPublisher.cs:12  [string]
 function OrdersController.Create  Controllers/OrdersController.cs:14  [string]
@@ -87,7 +96,9 @@ function OrdersController.Get  Controllers/OrdersController.cs:11  [int]
 function OrdersController.Health  Controllers/OrdersController.cs:20
 function OrdersController.List  Controllers/OrdersController.cs:8
 function OrdersController.Ping  Controllers/OrdersController.cs:17
+function ReceiveAdr.ReceiveAdr  Messaging/Messages.cs:7  [DateTime]
 function ShipOrder.ShipOrder  Messaging/Messages.cs:6  [string]
+function ShipOrderSender.Send  Messaging/ShipOrderSender.cs:4  [IMessageBus]
 route /api/orders  Controllers/OrdersController.cs:8  [aspnet-endpoint]
 route /api/orders/Ping  Controllers/OrdersController.cs:17  [aspnet-endpoint]
 route /api/orders/{id}  Controllers/OrdersController.cs:11  [aspnet-endpoint]
@@ -98,6 +109,7 @@ route /ping  Program.cs:7  [aspnet-minimal-api]
 topic CancelOrder  -:4  [wolverine-handler]
 topic CreateOrder  -:4  [wolverine-handler]
 topic OrderPlaced  -:13  [wolverine-publish]
+topic ReceiveAdr  -:19  [wolverine-publish]
 topic ShipOrder  -:14  [wolverine-publish]
 type CancelOrder  Messaging/Messages.cs:4
 type CreateOrder  Messaging/Messages.cs:3
@@ -109,4 +121,6 @@ type OrderHandler  Messaging/OrderHandler.cs:3
 type OrderPlaced  Messaging/Messages.cs:5
 type OrderPublisher  Messaging/OrderPublisher.cs:5
 type OrdersController  Controllers/OrdersController.cs:5
+type ReceiveAdr  Messaging/Messages.cs:7
 type ShipOrder  Messaging/Messages.cs:6
+type ShipOrderSender  Messaging/ShipOrderSender.cs:3

@@ -233,6 +233,41 @@ priv fn load_library() -> Map<str, grafel.rules.LibType> needs { std.sys.Fs } fa
     grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/csharp/library.json")?)?
 }
 
+priv fn add_short(mut counts: Map<str, u32>, mut first: Map<str, str>, name: str) {
+    let short = last_segment(name.clone())
+    if short == "" { return }
+    if !counts.contains(short.clone()) {
+        counts.insert(short.clone(), 1)
+        first.insert(short, name.clone())
+    } else {
+        let prev = first.get_cloned(short.clone()) ?? ""
+        if prev != name { counts.insert(short, 2) }
+    }
+}
+
+/// One short name for each rule or library type that has it alone.
+priv fn build_short_types(mut r: R, rules: [grafel.rules.Rule]) {
+    let counts: Map<str, u32> = []
+    let first: Map<str, str> = []
+    let lib_shorts: Map<str, bool> = []
+    for k in r.lib.keys_view() {
+        let full = k.clone()
+        add_short(mut counts, mut first, full.clone())
+        lib_shorts.insert(last_segment(full), true)
+    }
+    for i in 0..rules.len() {
+        if rules[i].on == "call" && rules[i].call_type != "" {
+            add_short(mut counts, mut first, rules[i].call_type.clone())
+        }
+    }
+    r.lib_shorts = lib_shorts
+    for k in first.keys_view() {
+        let n = counts.get_cloned(k.clone()) ?? 0
+        let full = first.get_cloned(k.clone()) ?? ""
+        if n == 1 && full != "" { r.short_types.insert(k.clone(), full) }
+    }
+}
+
 priv fn link_node(mut f: grafel.lean.Facts, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
     grafel.lean.Facts.link(mut f, from, kind, bound, to.to_u64() * 2, line)
 }
@@ -265,13 +300,13 @@ priv fn emit_creation(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, m
     if t != NONE { link_node(mut f, from, r.tys[t.to_u64()].node, 5, 2, x.l) }
 }
 
-priv fn emit_method_groups(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, p: grafel.wire.Parts, from: u32, mut f: grafel.lean.Facts)
+priv fn emit_method_groups(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, from: u32, mut f: grafel.lean.Facts)
     fails { grafel.wire.Corrupt }
 {
     if p.len() <= 2 { return }
     for j in 2..p.len() {
         let a = p.at(j)
-        let arg = x.b[a.from..a.to]
+        let arg = e[a.from..a.to]
         if arg.len() == 0 { continue }
         let tag = arg[0]
         if tag != 'v' && tag != 'f' { continue }
@@ -288,10 +323,12 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let from = owner_node(r, plan, fi, x.s)
-    let p = grafel.wire.split(x.b)?
+    let (cs, _targs) = unwrap_call(x.b)?
+    let ce = x.b[cs.from..cs.to]
+    let p = grafel.wire.split(ce)?
     if p.len() < 2 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
     let name = text(x.a)
-    let c = resolve_call(r, mut w, x.b, p, x.s)?
+    let c = resolve_call(r, mut w, ce, p, x.s)?
     if c.deleg != NONE {
         if c.deleg != NONE && c.deleg < r.tys.len().to_u32() {
             link_node(mut f, from, r.tys[c.deleg.to_u64()].node, 1, 2, x.l)
@@ -301,7 +338,7 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
         let how: u8 = if h.ambiguous { 3 } else { 2 }
         link_node(mut f, from, to, 1, how, x.l)
         if r.tys[h.t.to_u64()].kind == "interface" {
-            let impls = implementations(r, mut w, x.b, p, h.t, x.s)?
+            let impls = implementations(r, mut w, ce, p, h.t, x.s)?
             if impls.len() > 0 && impls.len() <= 5 {
                 for k in 0..impls.len() {
                     let q = impls[k]
@@ -314,13 +351,16 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
         let l = c.libs[0].l.clone()
         if l != "" {
             link_outside(mut f, from, 1, 4, x.l, "ext:$l.$name")
+        } else if c.libs[0].v != "" {
+            let b = c.libs[0].v.clone()
+            link_outside(mut f, from, 1, 4, x.l, "ext:$b.$name")
         } else {
-            link_outside(mut f, from, 1, 5, x.l, "?$name")
+            link_outside(mut f, from, 1, 4, x.l, "ext:$name")
         }
     } else {
         link_outside(mut f, from, 1, 5, x.l, "?$name")
     }
-    emit_method_groups(r, mut w, plan, fi, x, p, from, mut f)?
+    emit_method_groups(r, mut w, plan, fi, x, ce, p, from, mut f)?
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
     let bad: Option<u64> = .None
@@ -328,12 +368,12 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
         let j = idx + 2
         if j >= p.len() { return "" }
         let sp = p.at(j)
-        let t = try { infer_expr(r, mut w, x.b[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
+        let t = try { infer_expr(r, mut w, ce[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
         grafel.linkrules.type_name(t, { id => r.tys[id.to_u64()].name.clone() })
     }, from, x.l)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     write_applied(mut f, mut seen, plan, fi, applied)?
-    emit_minimal_api(r, mut w, plan, fi, x, p, mut f, mut seen)?
+    emit_minimal_api(r, mut w, plan, fi, x, ce, p, mut f, mut seen)?
 }
 
 priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
@@ -428,6 +468,13 @@ priv fn consts_expr(e: [u8], d: u64) -> Option<Vec<str>> fails { grafel.wire.Cor
             let x = p.at(0)
             let out: Vec<str> = [text(e[x.from..x.to])]
             return .Some(out)
+        }
+        return .None
+    }
+    if tag == 'n' {
+        if p.len() >= 2 {
+            let x = p.at(1)
+            return consts_expr(e[x.from..x.to], d + 1)?
         }
         return .None
     }
@@ -735,7 +782,7 @@ priv fn receiver_is_app(r: R, w: W, fi: u32, e: [u8], pos: u32) -> bool fails { 
     false
 }
 
-priv fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
+priv fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let name = text(x.a)
@@ -750,9 +797,9 @@ priv fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row
     if verb == "" { return }
     if p.len() < 4 { return }
     let recv = p.at(0)
-    if !receiver_is_app(r, w, fi, x.b[recv.from..recv.to], x.s)? { return }
+    if !receiver_is_app(r, w, fi, e[recv.from..recv.to], x.s)? { return }
     let a0 = p.at(2)
-    let e0 = x.b[a0.from..a0.to]
+    let e0 = e[a0.from..a0.to]
     if e0.len() == 0 || e0[0] != 'S' { return }
     let .Some(vals) = consts_expr(e0, 0)? else { return }
     if vals.len() == 0 { return }
@@ -763,7 +810,7 @@ priv fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row
     let norm = if norm0 == "" { if path.trim() == "/" { "/" } else { "" } } else { norm0 }
     if norm == "" { return }
     let a1 = p.at(3)
-    let arg1 = x.b[a1.from..a1.to]
+    let arg1 = e[a1.from..a1.to]
     let ok_handler = arg1.len() > 0 && (arg1[0] == 'L' || arg1[0] == 'v' || arg1[0] == 'f' || (arg1.len() == 1 && arg1[0] == '?'))
     if !ok_handler { return }
     let file = plan.file_node[fi.to_u64()]
@@ -785,6 +832,7 @@ priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, g
     let lib = load_library()?
     let rules = load_rules()?
     let r = load(dir, move lib)?
+    build_short_types(mut r, rules)
     fill_supers(mut r)
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)

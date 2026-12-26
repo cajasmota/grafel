@@ -1,3 +1,7 @@
+Caller.Run -CALLS-> Caller.Build  :13
+Caller.Run -CALLS-> Caller.Payer  :15
+Caller.Run -CALLS-> Caller.Pick  :18
+Caller.Run -CALLS-> OrderService.Pending  :16
 EmailNotifier -IMPLEMENTS-> INotifier  :8
 Handler -EXTENDS-> BaseHandler  :10
 Handler.AwaitCall -CALLS-> Order.Check  :28
@@ -49,12 +53,46 @@ Handlers.cs -IMPORTS-> Util  :6
 Handlers.cs -IMPORTS-> outside ext:System.Collections.Generic  :1
 Handlers.cs -IMPORTS-> outside ext:System.Linq  :2
 Handlers.cs -IMPORTS-> outside ext:System.Threading.Tasks  :3
+Library.cs -IMPORTS-> outside ext:Marten  :3
+Library.cs -IMPORTS-> outside ext:Microsoft.EntityFrameworkCore  :4
+Library.cs -IMPORTS-> outside ext:System.Collections.Generic  :1
+Library.cs -IMPORTS-> outside ext:System.Threading.Tasks  :2
+Library.cs -IMPORTS-> outside ext:Xunit  :5
 Models.cs -IMPORTS-> outside ext:System.Threading.Tasks  :1
+NoUsing.Check -CALLS-> outside ext:Assert.Equal  :5
+OrderService.Pending -CREATES-> Order  :23
 Program.cs -CALLS-> Repo.Get  :3
 Program.cs -CREATES-> Repo  :3
+Reader.Find -CALLS-> Visit.Reject  :40
+Reader.Find -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.FindAsync  :39
+Reader.Find -CALLS-> outside ext:Microsoft.EntityFrameworkCore.DbSet.FirstOrDefaultAsync  :41
+Reader.Linq -CALLS-> Visit.Describe  :46
+Reader.Linq -CALLS-> outside ext:System.Collections.Generic.IEnumerable.ToList  :46
+Reader.Linq -CALLS-> outside ext:System.Collections.Generic.List.First  :45
+Reader.Linq -CALLS-> outside ext:System.Collections.Generic.List.OrderBy  :47
+Reader.Linq -CALLS-> outside ext:System.Collections.Generic.List.Select  :46
+Reader.Query -CALLS-> Visit.Active  :35
+Reader.Query -CALLS-> outside ext:Marten.IQuerySession.Query  :31
+Reader.Query -CALLS-> outside ext:System.Linq.IQueryable.FirstOrDefaultAsync  :32
+Reader.Query -CALLS-> outside ext:System.Linq.IQueryable.SingleAsync  :33
+Reader.Query -CALLS-> outside ext:System.Linq.IQueryable.ToList  :35
+Reader.Query -CALLS-> outside ext:System.Linq.IQueryable.ToListAsync  :34
+Reader.Query -CALLS-> outside ext:System.Linq.IQueryable.Where  :35
+Reader.Read -CALLS-> Visit.Reject  :19
+Reader.Read -CALLS-> outside ext:Marten.IDocumentSession.LoadAsync  :18
+Reader.ReadEvents -CALLS-> Visit.Reject  :24
+Reader.ReadEvents -CALLS-> outside ext:Marten.IEventStore.AggregateStreamAsync  :23
+Reader.ReadEvents -CALLS-> outside ext:Marten.IEventStore.FetchForWriting  :25
+Reader.StaticCalls -CALLS-> outside ext:System.Guid.NewGuid  :51
+Reader.StaticCalls -CALLS-> outside ext:System.String.IsNullOrWhiteSpace  :52
+Reader.StaticCalls -CALLS-> outside ext:Xunit.Assert.Equal  :54
 Repo.Get -CREATES-> Order  :28
 Repo.GetAsync -CALLS-> outside ext:System.Threading.Tasks.Task.FromResult  :29
 Repo.GetAsync -CREATES-> Order  :29
+Retry.All -CALLS-> Retry.Run  :61
+Retry.All -CALLS-> outside ?Go  :61
+Retry.All -CALLS-> outside ext:System.Threading.Tasks.Task.Delay  :61
+Retry.Run -CALLS-> outside ?work  :60
 Service.Load -CALLS-> Repo.Get  :6
 Service.Who -CALLS-> Customer.Greet  :7
 SmsNotifier -IMPLEMENTS-> INotifier  :9
@@ -62,10 +100,15 @@ field BaseHandler.count: int  :22
 field Customer.name: string  :11
 field Handler.orders: List<Order>  :12
 field Handler.repo: Repo  :11
+field Kind.First: -  :5
+field Kind.Second: -  :5
 field Service.customer: Customer  :5
 field Service.repo: Repo  :5
+file Calls.cs  -:0  [Shop.Calls]
 file Handlers.cs  -:0  [Shop.Handlers]
+file Library.cs  -:0  [Shop.Library]
 file Models.cs  -:0  [Shop.Models]
+file NoUsing.cs  -:0  [Shop.Library]
 file Program.cs  -:0
 file Service.cs  -:0  [Shop.Handlers]
 file Util.cs  -:0  [Shop.Util]
@@ -74,6 +117,11 @@ function BaseHandler.BaseValue  src/Models.cs:24
 function Calculator.Add  src/Models.cs:33  [int]
 function Calculator.Add  src/Models.cs:34  [int;int]
 function Calculator.Add  src/Models.cs:35  [string]
+function Caller.Build  src/Calls.cs:8  [decimal]
+function Caller.Payer  src/Calls.cs:9  [int;string;Kind[]]
+function Caller.Pick  src/Calls.cs:10  [int;int]
+function Caller.Pick  src/Calls.cs:11  [int]
+function Caller.Run  src/Calls.cs:12
 function Customer.Customer  src/Models.cs:11  [string]
 function Customer.Greet  src/Models.cs:12
 function EmailNotifier.Send  src/Models.cs:8  [string]
@@ -105,26 +153,47 @@ function Handler.UsingStaticCall  src/Handlers.cs:39
 function Handler.Value  src/Handlers.cs:19
 function Handler.VarCall  src/Handlers.cs:24
 function INotifier.Send  src/Models.cs:7  [string]
+function NoUsing.Check  src/NoUsing.cs:4
 function Order.Active  src/Models.cs:16
 function Order.Check  src/Models.cs:18
 function Order.Describe  src/Models.cs:17
+function OrderService.Pending  src/Calls.cs:23  [int;string?]
+function Reader.Find  src/Library.cs:38  [DbSet<Visit>;int;string]
+function Reader.Linq  src/Library.cs:44  [List<Visit>]
+function Reader.Query  src/Library.cs:30  [IQuerySession]
+function Reader.Read  src/Library.cs:17  [IDocumentSession;string;string]
+function Reader.ReadEvents  src/Library.cs:22  [IQuerySession;string;string]
+function Reader.StaticCalls  src/Library.cs:50  [string]
 function Repo.Get  src/Models.cs:28
 function Repo.GetAsync  src/Models.cs:29
+function Retry.All  src/Library.cs:61
+function Retry.Run  src/Library.cs:60  [Func<Item, Task<T>>]
 function Service.Load  src/Service.cs:6
 function Service.Service  src/Service.cs:5  [Repo;Customer]
 function Service.Who  src/Service.cs:7
 function SmsNotifier.Send  src/Models.cs:9  [string]
 function Util.Twice  src/Util.cs:6  [double]
 function Util.Wrap  src/Util.cs:7  [Order]
+function Visit.Active  src/Library.cs:11
+function Visit.Describe  src/Library.cs:12
+function Visit.Rank  src/Library.cs:10
+function Visit.Reject  src/Library.cs:13  [string]
 type BaseHandler  src/Models.cs:21
 type Calculator  src/Models.cs:32
+type Caller  src/Calls.cs:7
 type Customer  src/Models.cs:11
 type EmailNotifier  src/Models.cs:8
 type Handler  src/Handlers.cs:10
 type INotifier  src/Models.cs:7
+type Kind  src/Calls.cs:5
+type NoUsing  src/NoUsing.cs:3
 type Notify  src/Models.cs:5
 type Order  src/Models.cs:15
+type OrderService  src/Calls.cs:22
+type Reader  src/Library.cs:16
 type Repo  src/Models.cs:27
+type Retry  src/Library.cs:58
 type Service  src/Service.cs:5
 type SmsNotifier  src/Models.cs:9
 type Util  src/Util.cs:5
+type Visit  src/Library.cs:9

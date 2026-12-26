@@ -14,4 +14,8 @@ public class OrderPublisher {
         this.bus.SendAsync(new ShipOrder(id));
         bus.InvokeAsync(new CancelOrder(id));
     }
+
+    public async Task Invoke(ReceiveAdr request) {
+        var id = await bus.InvokeAsync<Guid>(new ReceiveAdr(request.Deadline));
+    }
 }

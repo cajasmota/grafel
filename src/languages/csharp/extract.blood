@@ -46,6 +46,7 @@ priv struct Kinds {
     primary_constructor_base_type: u32
     type_parameter_list: u32
     type_parameter: u32
+    type_argument_list: u32
     attribute_list: u32
     attribute: u32
     attribute_argument_list: u32
@@ -156,6 +157,7 @@ priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName
         primary_constructor_base_type: p.kind_id("primary_constructor_base_type")?,
         type_parameter_list: p.kind_id("type_parameter_list")?,
         type_parameter: p.kind_id("type_parameter")?,
+        type_argument_list: p.kind_id("type_argument_list")?,
         attribute_list: p.kind_id("attribute_list")?,
         attribute: p.kind_id("attribute")?,
         attribute_argument_list: p.kind_id("attribute_argument_list")?,
@@ -261,6 +263,27 @@ priv fn join_types(xs: [Vec<u8>]) -> Vec<u8> {
         out.push_bytes(xs[i])
     }
     out.into_vec()
+}
+
+priv struct ParamList { types: Vec<Vec<u8>>, names: Vec<Vec<u8>>, flags: Vec<Vec<u8>> }
+
+/// The member's parameters: types, names, and flags (d default, p params).
+priv fn write_params(mut cbytes: std.bytes.Bytes, p: ParamList) {
+    cbytes.push_bytes(join_types(p.types))
+    cbytes.push_byte('|')
+    let names = std.bytes.Bytes.new()
+    for i in 0..p.names.len() {
+        if i > 0 { names.push_byte(',') }
+        if p.names[i].len() == 0 { names.push_byte('-') } else { names.push_bytes(p.names[i]) }
+    }
+    cbytes.push_bytes(names.into_vec())
+    cbytes.push_byte('|')
+    let flags = std.bytes.Bytes.new()
+    for i in 0..p.flags.len() {
+        if i > 0 { flags.push_byte(',') }
+        if p.flags[i].len() == 0 { flags.push_byte('x') } else { flags.push_bytes(p.flags[i]) }
+    }
+    cbytes.push_bytes(flags.into_vec())
 }
 
 priv fn split_first(s: [u8], sep: u8) -> (Vec<u8>, Vec<u8>) {
@@ -445,19 +468,17 @@ priv fn handle_type(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, ns: st
     if kind != "delegate" {
         for c in t.named(n) {
             if t.kind(c) != ids.parameter_list { continue }
-            let types: Vec<Vec<u8>> = []
+            let plist = read_params(t, src, ids, c, t.end(c), false, mut out)
             for pa in t.named(c) {
                 if t.kind(pa) != ids.parameter { continue }
                 let pn = simple_node(t, ids, t.child(pa, ids.f_name))
                 let pnm = if pn == NONE { [] } else { t.text(pn, src) }
                 let pty = type_bytes(t, src, t.child(pa, ids.f_type))
-                types.push(pty.clone())
                 out.push(mk('F', t, pa, pnm, pty, []))
             }
-            let form = "constructor;"
             let cbytes = std.bytes.Bytes.new()
-            cbytes.push_str(form)
-            cbytes.push_bytes(join_types(types))
+            cbytes.push_str("constructor;")
+            write_params(mut cbytes, plist)
             out.push(mk('M', t, c, name.clone(), [], cbytes.into_vec()))
         }
     }
@@ -554,7 +575,7 @@ priv fn emit_member(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, form: 
         []
     }
     let params = t.child(n, ids.f_parameters)
-    let types = emit_params(t, src, ids, params, t.end(n), mut out)
+    let plist = emit_params(t, src, ids, params, t.end(n), mut out)
     let ret: Vec<u8> = if k == ids.constructor_declaration || k == ids.destructor_declaration { [] }
         else {
             let r = if k == ids.method_declaration { t.child(n, ids.f_returns) } else { t.child(n, ids.f_type) }
@@ -564,7 +585,7 @@ priv fn emit_member(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, form: 
     let cbytes = std.bytes.Bytes.new()
     cbytes.push_str(form_used)
     cbytes.push_byte(';')
-    cbytes.push_bytes(join_types(types))
+    write_params(mut cbytes, plist)
     out.push(mk('M', t, n, name, ret, cbytes.into_vec()))
     let body = t.child(n, ids.f_body)
     if body != NONE { walk_body(t, src, ids, body, t.end(n), mut out) }
@@ -643,20 +664,61 @@ priv fn dec(x: u64) -> Vec<u8> {
     out.into_vec()
 }
 
-/// Writes V rows for the parameters in `pl`, and returns their types.
-priv fn emit_params(t: grafel.syntax.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) -> Vec<Vec<u8>> {
+/// Reads the parameters in `pl`, writing V rows when `write_vars`; returns their types, names and flags.
+priv fn read_params(t: grafel.syntax.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, write_vars: bool, mut out: Vec<grafel.wire.Row>) -> ParamList {
     let types: Vec<Vec<u8>> = []
-    if pl == NONE { return types }
-    for c in t.named(pl) {
-        if t.kind(c) != ids.parameter { continue }
-        let nm = simple_node(t, ids, t.child(c, ids.f_name))
-        let ty = type_bytes(t, src, t.child(c, ids.f_type))
-        types.push(ty.clone())
-        if nm != NONE {
-            out.push(row_at('V', t.start(c), body_end, t.line(nm), t.end_line(nm), t.text(nm, src), ty, []))
+    let names: Vec<Vec<u8>> = []
+    let flags: Vec<Vec<u8>> = []
+    if pl == NONE { return ParamList { types, names, flags } }
+    let kids = t.named(pl)
+    let i: u64 = 0
+    while i < kids.len() {
+        let c = kids[i]
+        if t.kind(c) == ids.parameter {
+            let nnode = t.child(c, ids.f_name)
+            let tnode = t.child(c, ids.f_type)
+            let nm = simple_node(t, ids, nnode)
+            let ty = type_bytes(t, src, tnode)
+            types.push(ty.clone())
+            names.push(if nm == NONE { [] } else { t.text(nm, src) })
+            let defaulted = false
+            let variadic = false
+            for ch in t.named(c) {
+                if ch == nnode || ch == tnode || t.kind(ch) == ids.attribute_list { continue }
+                if t.kind(ch) == ids.modifier {
+                    if bytes_eq(t.text(ch, src), b"params") { variadic = true }
+                } else {
+                    defaulted = true
+                }
+            }
+            let fl = std.bytes.Bytes.new()
+            if defaulted { fl.push_byte('d') }
+            if variadic { fl.push_byte('p') }
+            flags.push(fl.into_vec())
+            if write_vars && nm != NONE {
+                out.push(row_at('V', t.start(c), body_end, t.line(nm), t.end_line(nm), t.text(nm, src), ty, []))
+            }
+            i += 1
+        } else if i + 1 < kids.len() && t.kind(c) == ids.array_type && t.kind(kids[i + 1]) == ids.identifier {
+            // A params parameter: the grammar keeps its hidden array node's children here.
+            let nnode = kids[i + 1]
+            let ty = type_bytes(t, src, c)
+            types.push(ty.clone())
+            names.push(t.text(nnode, src))
+            flags.push(b"p")
+            if write_vars {
+                out.push(row_at('V', t.start(c), body_end, t.line(nnode), t.end_line(nnode), t.text(nnode, src), ty, []))
+            }
+            i += 2
+        } else {
+            i += 1
         }
     }
-    types
+    ParamList { types, names, flags }
+}
+
+priv fn emit_params(t: grafel.syntax.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) -> ParamList {
+    read_params(t, src, ids, pl, body_end, true, mut out)
 }
 
 priv fn emit_local_function(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -664,10 +726,10 @@ priv fn emit_local_function(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32
     let nm = simple_node(t, ids, t.child(n, ids.f_name))
     let name = if nm == NONE { [] } else { t.text(nm, src) }
     let params = t.child(n, ids.f_parameters)
-    let types = emit_params(t, src, ids, params, t.end(n), mut out)
+    let plist = emit_params(t, src, ids, params, t.end(n), mut out)
     let cbytes = std.bytes.Bytes.new()
     cbytes.push_str("local;")
-    cbytes.push_bytes(join_types(types))
+    write_params(mut cbytes, plist)
     let ret = type_bytes(t, src, t.child(n, ids.f_type))
     out.push(mk('M', t, n, name, ret, cbytes.into_vec()))
     let body = t.child(n, ids.f_body)
@@ -860,6 +922,7 @@ priv fn emit_call(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, mut out:
     let fn_node = t.child(n, ids.f_function)
     let (name, at) = call_target(t, src, ids, fn_node)
     if at == NONE { return }
+    if bytes_eq(name, b"nameof") { return }
     out.push(row_at('C', t.start(at), t.end(n), t.line(at), t.end_line(n), name, expr(t, src, ids, n, 0), []))
 }
 
@@ -893,10 +956,29 @@ priv fn last_ident(t: grafel.syntax.Tree, ids: Kinds, n: u32) -> u32 {
     NONE
 }
 
+priv fn type_args_of(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+    if n == NONE { return [] }
+    let k = t.kind(n)
+    let gn = if k == ids.generic_name { n }
+        else if k == ids.member_access_expression || k == ids.member_binding_expression { t.child(n, ids.f_name) }
+        else { NONE }
+    if gn == NONE || t.kind(gn) != ids.generic_name { return [] }
+    for c in t.named(gn) {
+        if t.kind(c) != ids.type_argument_list { continue }
+        let raw = t.text(c, src)
+        if raw.len() >= 2 && raw[0] == '<' && raw[raw.len() - 1] == '>' {
+            return raw[1..raw.len() - 1].to_vec()
+        }
+        return raw.clone()
+    }
+    []
+}
+
 priv fn expr(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec<u8> {
     if n == NONE || d > 40 { return b"?" }
     let k = t.kind(n)
     if k == ids.identifier { return grafel.wire.op(118, [t.text(n, src)]) }
+    if k == ids.predefined_type { return grafel.wire.op(107, [t.text(n, src)]) }
     if k == ids.kw_this { return b"t" }
     if k == ids.kw_base { return b"s" }
     if k == ids.member_access_expression {
@@ -945,13 +1027,24 @@ priv fn expr(t: grafel.syntax.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Ve
             for a in t.named(args) {
                 if t.kind(a) == ids.argument {
                     let kids = t.named(a)
-                    if kids.len() > 0 { parts.push(expr(t, src, ids, kids[kids.len() - 1], d + 1)) } else { parts.push(b"?") }
+                    let ev: Vec<u8> = if kids.len() > 0 { expr(t, src, ids, kids[kids.len() - 1], d + 1) } else { b"?" }
+                    let an = t.child(a, ids.f_name)
+                    if an != NONE {
+                        parts.push(grafel.wire.op(110, [t.text(an, src), ev]))
+                    } else {
+                        parts.push(ev)
+                    }
                 } else {
                     parts.push(expr(t, src, ids, a, d + 1))
                 }
             }
         }
-        return grafel.wire.op(99, parts)
+        let inner = grafel.wire.op(99, parts)
+        let targs = type_args_of(t, src, ids, fn_node)
+        if targs.len() > 0 {
+            return grafel.wire.op(103, [targs, inner])
+        }
+        return inner
     }
     if k == ids.object_creation_expression || k == ids.implicit_object_creation_expression {
         let ty: Vec<u8> = if k == ids.object_creation_expression { type_bytes(t, src, t.child(n, ids.f_type)) } else { new_expected(t, src, ids, n) }

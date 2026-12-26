@@ -6,7 +6,7 @@ priv const NONE: u32 = 4294967295
 struct ImportRow { target: str, flags: str, alias: str, line: u32 }
 struct BaseRow { text: str, line: u32, file: u32 }
 struct FieldRow { name: str, typ: str, line: u32, file: u32 }
-struct MemberRow { form: str, name: str, ret: str, params: Vec<str>, file: u32, s: u32, e: u32, l: u32, el: u32, node: u32 = 4294967295 }
+struct MemberRow { form: str, name: str, ret: str, params: Vec<str>, pnames: Vec<str>, defaults: Vec<bool>, variadic: Vec<bool>, file: u32, s: u32, e: u32, l: u32, el: u32, node: u32 = 4294967295 }
 struct Ty {
     name: str
     ns: str
@@ -39,6 +39,8 @@ struct R {
     by_full: Map<str, Vec<u32>>
     global_usings: Vec<str>
     global_statics: Vec<str>
+    short_types: Map<str, str>
+    lib_shorts: Map<str, bool>
 }
 
 fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
@@ -121,7 +123,7 @@ priv fn count_arity(rows: [grafel.wire.Row], s: u32, e: u32) -> u32 {
 }
 
 pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], global_usings: [], global_statics: [] }
+    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [] }
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let buf = std.bytes.Bytes.new()
@@ -200,12 +202,31 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
                     let (form_b, rest_b) = split_first(x.c, ';')
                     let form = text(form_b)
                     let params: Vec<str> = []
-                    let rest = text(rest_b)
+                    let pnames: Vec<str> = []
+                    let defaults: Vec<bool> = []
+                    let variadic: Vec<bool> = []
+                    let rest_all = text(rest_b)
+                    let rest = rest_all.split("|")[0].clone()
                     if rest != "" {
                         for p in rest.split(";") { if p != "" { params.push(p.clone()) } }
                     }
+                    let segs = rest_all.split("|")
+                    if segs.len() >= 3 {
+                        if segs[1] != "" {
+                            for p in segs[1].split(",") { pnames.push(if p == "-" { "" } else { p.clone() }) }
+                        }
+                        if segs[2] != "" {
+                            for p in segs[2].split(",") {
+                                defaults.push(p.contains("d"))
+                                variadic.push(p.contains("p"))
+                            }
+                        }
+                    }
+                    while pnames.len() < params.len() { pnames.push("") }
+                    while defaults.len() < params.len() { defaults.push(false) }
+                    while variadic.len() < params.len() { variadic.push(false) }
                     let t = ty.to_u64()
-                    r.tys[t].members.push(MemberRow { form, name: text(x.a), ret: text(x.b), params, file: fi,
+                    r.tys[t].members.push(MemberRow { form, name: text(x.a), ret: text(x.b), params, pnames, defaults, variadic, file: fi,
                         s: x.s, e: x.e, l: x.l, el: x.el })
                 }
             }
@@ -229,7 +250,109 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
             }
         }
     }
+    for u in project_usings(dir) {
+        if !r.global_usings.contains(u.clone()) { r.global_usings.push(u.clone()) }
+    }
     r
+}
+
+priv fn try_sealed(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let present = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+    if !present { return .None }
+    try { .Some(grafel.files.unseal(path)?) } catch {
+        std.sys.IoError { .. } => .None,
+        grafel.wire.Corrupt { .. } => .None,
+    }
+}
+
+priv fn try_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    let present = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+    if !present { return .None }
+    try { .Some(text(std.sys.Fs.read(path)?.view_of())) } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The namespaces a project's .csproj adds with <Using Include="..."/>.
+fn project_usings(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let parent = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => "" }
+    if parent == "" { return out }
+    let root = ""
+    match try_sealed("$parent/files.record") {
+        .Some(raw) => {
+            let b = raw.view_of()
+            if b.len() >= 5 && b.starts_with(b"GPFL1") {
+                let at: u64 = 5
+                try {
+                    let s = grafel.wire.get_str(b, mut at)?
+                    root = text(b[s.from..s.to])
+                } catch { grafel.wire.Corrupt { .. } => { root = "" } }
+            }
+        }
+        .None => {}
+    }
+    if root == "" { return out }
+    let projects: Vec<str> = []
+    match try_sealed("$parent/files.run") {
+        .Some(raw) => {
+            let b = raw.view_of()
+            if b.len() >= 5 && b.starts_with(b"GPRN1") {
+                let at: u64 = 5
+                try {
+                    let n = grafel.wire.get_uvarint(b, mut at)?
+                    for _ in 0..n {
+                        let s = grafel.wire.get_str(b, mut at)?
+                        let nm = text(b[s.from..s.to])
+                        if nm.ends_with(".csproj") { projects.push(nm) }
+                    }
+                } catch { grafel.wire.Corrupt { .. } => {} }
+            }
+        }
+        .None => {}
+    }
+    projects.sort_by { a, b => a.cmp(b) }
+    for rel in projects {
+        match try_text("$root/$rel") {
+            .Some(content) => {
+                for u in csproj_usings(content) {
+                    if !out.contains(u.clone()) { out.push(u.clone()) }
+                }
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+priv fn find_text(s: str, p: str, from: u64) -> Option<u64> {
+    let n = p.len()
+    if n == 0 || from + n > s.len() { return .None }
+    let i = from
+    while i + n <= s.len() {
+        let ok = true
+        for j in 0..n {
+            if s.byte(i + j) != p.byte(j) { ok = false; break }
+        }
+        if ok { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv fn csproj_usings(content: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    loop {
+        let tag = match find_text(content, "<Using", i) { .Some(x) => x, .None => break }
+        let gt = match find_text(content, ">", tag) { .Some(x) => x, .None => break }
+        let seg = content[tag..gt].clone()
+        let inc = match find_text(seg, "Include=\"", 0) { .Some(x) => x, .None => { i = gt + 1; continue } }
+        let start = inc + 9
+        let q = match find_text(seg, "\"", start) { .Some(x) => x, .None => { i = gt + 1; continue } }
+        let v = seg[start..q].trim().clone()
+        if v != "" { out.push(v) }
+        i = gt + 1
+    }
+    out
 }
 
 priv fn split_first(s: [u8], sep: u8) -> (Vec<u8>, Vec<u8>) {
