@@ -25,7 +25,8 @@ priv fn schema(q: grafel.questions.Question) -> str {
     out.push_str("},\"required\":[")
     let first_req = true
     for a in q.args {
-        if !a.required { continue }
+        let must = a.required || (q.name == "search" && a.name == "query")
+        if !must { continue }
         if !first_req { out.push_str(",") }
         first_req = false
         out.push_str("\"")
@@ -45,7 +46,7 @@ priv fn server() -> grafel.mcp.protocol.Server {
     grafel.mcp.protocol.Server {
         name: "gp",
         version: "0",
-        instructions: "Read-only answers from graph.db: find, callers, callees, flow-from, search, cycles, modules and stages.",
+        instructions: "Grafel knows this repository's code, endpoints, queues, tables and infrastructure, and what connects them; the index is always up to date, so no setup is needed. Work in this order: 1. A question in words -> `search` with `query`, for example {\"query\":\"where orders are written\"}. 2. What happens after X, end to end -> `flow` with `name`, for example {\"name\":\"OrderHandler.handleRequest\"}. 3. Who uses X, what breaks -> `impact` with `name`, for example {\"name\":\"Table\"}. 4. Read the few files it names, at the lines given; do not guess names or connections. Use callers, callees, find, modules, cycles and stages for narrower questions.",
         tools,
     }
 }

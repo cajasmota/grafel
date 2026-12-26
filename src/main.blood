@@ -27,26 +27,26 @@ priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, g
     let what = a[0].clone()
     let out = ""
     if what == "group-add" {
-        if a.len() != 4 { fail Usage { why: usage() } }
+        if a.len() != 4 { fail Usage { why: usage_groups() } }
         out = grafel.group.add(a[1], a[2], a[3])?
     } else if what == "group-refresh" {
-        if a.len() != 2 { fail Usage { why: usage() } }
+        if a.len() != 2 { fail Usage { why: usage_groups() } }
         out = grafel.group.refresh(a[1])?
     } else if what == "group-remove" {
-        if a.len() != 3 { fail Usage { why: usage() } }
+        if a.len() != 3 { fail Usage { why: usage_groups() } }
         out = grafel.group.remove(a[1], a[2])?
     } else if what == "group-show" {
-        if a.len() != 2 { fail Usage { why: usage() } }
+        if a.len() != 2 { fail Usage { why: usage_groups() } }
         out = grafel.group.show(a[1])?
     } else if what == "group-missing" {
-        if a.len() != 2 && a.len() != 3 { fail Usage { why: usage() } }
+        if a.len() != 2 && a.len() != 3 { fail Usage { why: usage_groups() } }
         let only = if a.len() == 3 { a[2].clone() } else { "" }
         out = grafel.group.missing(a[1], only)?
     } else if what == "group-callers" {
-        if a.len() != 4 { fail Usage { why: usage() } }
+        if a.len() != 4 { fail Usage { why: usage_groups() } }
         out = grafel.group.callers(a[1], a[2], a[3])?
     } else {
-        if a.len() != 4 { fail Usage { why: usage() } }
+        if a.len() != 4 { fail Usage { why: usage_groups() } }
         out = grafel.group.from(a[1], a[2], a[3])?
     }
     std.sys.Stdio.write_out(std.bytes.of_str(out))?
@@ -55,10 +55,10 @@ priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, g
 /// `grafel check [--json]`: what is installed, whether this folder has an index, what is not read, and what comes next.
 priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.syntax.TsFlat, grafel.db.DbFlat }
     fails { Usage, NotReady, std.sys.IoError, grafel.db.DbError, grafel.files.BadEndings } {
-    if a.len() > 2 { fail Usage { why: usage() } }
+    if a.len() > 2 { fail Usage { why: usage_groups() } }
     let json = false
     if a.len() == 2 {
-        if a[1] != "--json" { fail Usage { why: usage() } }
+        if a[1] != "--json" { fail Usage { why: usage_groups() } }
         json = true
     }
     let root = grafel.places.root_of(grafel.places.cwd()?)?
@@ -73,13 +73,13 @@ priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 /// `grafel serve [<dir>] [--as-is]`: answers the MCP protocol on stdin and stdout until stdin closes. Without a folder it
 /// serves the index of the folder it was started in. `--as-is` answers without looking for changed files.
 priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, NotIndexed, std.sys.IoError } {
-    if a.len() > 3 { fail Usage { why: usage() } }
+    if a.len() > 3 { fail Usage { why: usage_groups() } }
     let as_is = false
     let folder = ""
     for i in 1..a.len() {
         if a[i] == "--as-is" { as_is = true }
         else if folder == "" { folder = a[i].clone() }
-        else { fail Usage { why: usage() } }
+        else { fail Usage { why: usage_groups() } }
     }
     let root = ""
     let dir = ""
@@ -106,7 +106,7 @@ priv fn grammars(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, st
     else if a[1] == "update" && a.len() <= 3 {
         let only: Option<grafel.syntax.Lang> = if a.len() == 3 { .Some(lang_of(a[2])?) } else { .None }
         update_grammars(only)?
-    } else { fail Usage { why: usage() } }
+    } else { fail Usage { why: usage_groups() } }
 }
 
 priv fn list_grammars() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, grafel.packs.BadIndex } {
@@ -145,13 +145,56 @@ priv fn update_grammars(only: Option<grafel.syntax.Lang>) needs { std.sys.Env, s
     }
 }
 
+/// The grouped usage: ask, index, more. Built from the questions so the list stays in one place.
+priv fn usage_groups() -> str {
+    let lines: Vec<str> = ["usage: grafel <command> [args]", "ask (about the repository of this folder; --in <folder> for another):"]
+    for q in grafel.questions.all() {
+        let line = std.bytes.Bytes.new()
+        line.push_str("  grafel ${q.name}")
+        for a in q.args {
+            let must = a.required || (q.name == "search" && a.name == "query")
+            if must {
+                line.push_str(" <${a.name}>")
+            } else if a.number {
+                line.push_str(" [--${a.name} <n>]")
+            } else {
+                line.push_str(" [--${a.name} <value>]")
+            }
+        }
+        lines.push(line.into_str_lossy())
+    }
+    lines.push("index:")
+    lines.push("  grafel index [<folder>] [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait] [--yes]")
+    lines.push("  grafel index <root> <dir> [same options]")
+    lines.push("  grafel list")
+    lines.push("  grafel forget [<folder>]")
+    lines.push("  grafel clean")
+    lines.push("more:")
+    lines.push("  grafel check [--json]")
+    lines.push("  grafel serve [<dir>]")
+    lines.push("  grafel document <file>")
+    lines.push("  grafel grammars list|update [lang]")
+    lines.push("  grafel group-add <group> <name> <index folder>")
+    lines.push("  grafel group-refresh <group>")
+    lines.push("  grafel group-remove <group> <name>")
+    lines.push("  grafel group-show <group>")
+    lines.push("  grafel group-missing <group> [name]")
+    lines.push("  grafel group-callers <group> <member> <name>")
+    lines.push("  grafel group-from <group> <member> <name>")
+    std.text.join(lines, "\n")
+}
+
 priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat, grafel.search.DbRank }
     fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
         grafel.files.BadEndings, NotReady } {
-    if a.len() < 2 && a[0] != "index" && a[0] != "list" && a[0] != "clean" && a[0] != "serve" && a[0] != "check" { fail Usage { why: usage() } }
+    if a.len() == 0 {
+        std.sys.Stdio.write_out("${usage_groups()}\n")?
+        return
+    }
+    if a.len() < 2 && a[0] != "index" && a[0] != "list" && a[0] != "clean" && a[0] != "serve" && a[0] != "check" { fail Usage { why: usage_groups() } }
     for q in grafel.questions.all() {
         if q.name == a[0] {
             grafel.questions.question_cmd(q, a.clone())?
@@ -183,7 +226,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "stage-db-finish" => run_stage(a)?,
         // grafel refresh <root> <dir> <status> <token>   the index in another process, for a question
         "refresh" => {
-            if a.len() != 5 { fail Usage { why: usage() } }
+            if a.len() != 5 { fail Usage { why: usage_groups() } }
             let _ = index_all(a[1].clone(), a[2].clone(), Opts {})?
         }
         // grafel build <dir>                    the graph files
@@ -192,7 +235,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "index" => index_cmd(a)?,
         // grafel list                            every index, with its path, size, age, and gone when its folder is gone
         "list" => {
-            if a.len() != 1 { fail Usage { why: usage() } }
+            if a.len() != 1 { fail Usage { why: usage_groups() } }
             for e in grafel.places.entries()? {
                 let suffix = if e.gone { "  gone" } else { "" }
                 std.sys.Stdio.write_out("${e.root}  ${e.size} B  ${e.age} s ago$suffix\n")?
@@ -200,7 +243,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         }
         // grafel forget [<folder>]               removes the index of a folder (default: here)
         "forget" => {
-            if a.len() > 2 { fail Usage { why: usage() } }
+            if a.len() > 2 { fail Usage { why: usage_groups() } }
             let folder = if a.len() == 2 { a[1].clone() } else { grafel.places.cwd()? }
             let root = grafel.places.root_of(folder)?
             let dir = grafel.places.index_dir(root.clone())?
@@ -209,7 +252,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         }
         // grafel clean                           removes indexes whose folder, or worktree, is gone
         "clean" => {
-            if a.len() != 1 { fail Usage { why: usage() } }
+            if a.len() != 1 { fail Usage { why: usage_groups() } }
             let _ = grafel.places.clean()?
         }
         // gp grammars list|update [lang]    installed packs and what the source offers
@@ -238,7 +281,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "values-eval" => values_eval_cmd(a)?,
         // grafel bench <dir> <count> <seed>     timings and memory on stdout
         // grafel db-probe <what> ...             grafel.db run by hand, for bench/db-check.py (not in the usage)
-        _ => fail Usage { why: "unknown command ${a[0]}\n${usage()}" },
+        _ => fail Usage { why: "unknown command ${a[0]}\n${usage_groups()}" },
     }
 }
 

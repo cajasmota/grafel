@@ -11,46 +11,46 @@ pub struct Question { name: str, about: str, args: Vec<Arg> }
 /// All questions, in the order the usage and the tool list show them.
 pub fn all() -> Vec<Question> {
     let limit = Arg { name: "limit", required: false, number: true, about: "how many to show: default 20, highest 200" }
-    let name = Arg { name: "name", required: true, number: false, about: "what it is" }
+    let name = Arg { name: "name", required: true, number: false, about: "an entity name, or file:line or path/file.ts" }
     let out: Vec<Question> = []
     out.push(Question {
         name: "find",
-        about: "Entities with this name: each one's name, kind and file:line. Default limit 20, highest 200.",
+        about: "Where is this thing? Entities with this name: name, kind and file:line. Use it when you know the name and need the place.",
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
         name: "callers",
-        about: "Who calls this entity: the CALLS links into it, best rank first. Default limit 20, highest 200.",
+        about: "Who calls or uses this directly? Callers and cross-system links into it (reads, writes, sends to, started by), best rank first.",
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
         name: "callees",
-        about: "What this entity calls: the CALLS links out of it, best rank first. Default limit 20, highest 200.",
+        about: "What does this call or use directly? Callees and cross-system links out of it (reads, writes, sends to, started by), best rank first.",
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
         name: "flow",
-        about: "What a function, endpoint or queue sets in motion, as an indented tree.",
+        about: "What happens when this runs? From an endpoint, function, queue or table, through queues, jobs and other services, as a tree with file:line. Use it for \"how does X get to Y\".",
         args: [name.clone()],
     })
     out.push(Question {
         name: "impact",
-        about: "What reaches this function, table, queue or type: the backwards tree of what depends on it.",
+        about: "Who uses this, directly or through others, up to endpoints, schedules and queues? Use it before changing something, or for \"where does this come from\".",
         args: [name.clone()],
     })
     out.push(Question {
         name: "search",
-        about: "A few entities for a question in words, what connects them, and what to ask next.",
-        args: [Arg { name: "words", required: true, number: false, about: "the words to search for" }],
+        about: "Which code or resources match this question in words? A few entities, what connects them, and what to ask next. Use it first when you do not know a name.",
+        args: [Arg { name: "query", required: false, number: false, about: "the question or words to search for" }],
     })
     out.push(Question {
         name: "cycles",
-        about: "Strongly connected groups of entities and of files.",
+        about: "What depends on itself in a loop? Strongly connected groups of entities and of files.",
         args: [],
     })
     out.push(Question {
         name: "modules",
-        about: "Links between folders: counts by kind for each pair of modules.",
+        about: "How do the folders depend on each other? Links between folders: counts by kind for each pair of modules.",
         args: [
             Arg { name: "depth", required: false, number: true, about: "how many folders deep: default 2" },
             Arg { name: "list", required: false, number: false, about: "a file of folders, one on each line" },
@@ -58,7 +58,7 @@ pub fn all() -> Vec<Question> {
     })
     out.push(Question {
         name: "stages",
-        about: "The stages of the infrastructure apps; what is in one stage and not in another, what differs, or all apps.",
+        about: "Which infrastructure resources are in one stage and not another, and what differs? The stages of the infrastructure apps, their differences, or all apps.",
         args: [
             Arg { name: "in", required: false, number: false, about: "the stage the resources are in" },
             Arg { name: "not-in", required: false, number: false, about: "the stage the resources are not in" },
@@ -83,16 +83,77 @@ priv fn has_arg(q: Question, name: str) -> bool {
     false
 }
 
-/// Checks the given arguments against the question: every required one is there, and no other one is.
-priv fn checked(q: Question, given: Map<str, str>) -> Option<grafel.answers.Text> {
-    for a in q.args {
-        if a.required && !given.contains(a.name) {
-            return .Some(grafel.answers.Text { text: "${q.name} needs ${a.name}: ${a.about}", bad: true })
+/// Whether argument `a` must be given. `query` is required by `search`; its table entry stays optional so the
+/// command line's positional words, which become `words` here, reach this check through their alias.
+priv fn arg_required(q: Question, a: Arg) -> bool {
+    a.required || (q.name == "search" && a.name == "query")
+}
+
+/// The argument name `k` means for question `q`, when known.
+priv fn canonical_key(q: Question, k: str) -> Option<str> {
+    if has_arg(q, k.clone()) { return .Some(k.clone()) }
+    if q.name == "search" && has_arg(q, "query") {
+        if k == "words" || k == "q" || k == "text" { return .Some("query") }
+    }
+    if has_arg(q, "name") && (k == "symbol" || k == "entity" || k == "function" || k == "id") {
+        return .Some("name")
+    }
+    .None
+}
+
+/// The given arguments with their accepted names replaced by the canonical ones. Unknown names stay, for checked.
+priv fn canonical_args(q: Question, given: Map<str, str>) -> Map<str, str> {
+    let out: Map<str, str> = []
+    for k in given.keys_view() {
+        let v = given.get_cloned(k.clone()) ?? ""
+        match canonical_key(q, k.clone()) {
+            .Some(c) => if !out.contains(c.clone()) { out.insert(c, v) },
+            .None => out.insert(k.clone(), v),
         }
     }
+    out
+}
+
+priv fn arg_names(q: Question) -> str {
+    let names: Vec<str> = []
+    for a in q.args { names.push(a.name.clone()) }
+    if names.len() == 0 { return "no arguments" }
+    std.text.join(names, ", ")
+}
+
+/// A minimal valid JSON call of `q`, for an error about an unknown argument.
+priv fn example_call(q: Question) -> str {
+    if q.args.len() == 0 { return "{\"name\":\"${q.name}\",\"arguments\":{}}" }
+    let a = q.args[0].clone()
+    for x in q.args {
+        if !x.number && (a.number || x.name == "query" || x.name == "name") { a = x.clone() }
+    }
+    let val = if a.name == "query" { "order total" }
+        else if a.name == "name" { "OrderHandler.handleRequest" }
+        else if a.name == "in" || a.name == "not-in" { "prod" }
+        else if a.name == "list" { "folders.txt" }
+        else if a.number { "2" }
+        else { "..." }
+    if a.number {
+        "{\"name\":\"${q.name}\",\"arguments\":{\"${a.name}\":$val}}"
+    } else {
+        "{\"name\":\"${q.name}\",\"arguments\":{\"${a.name}\":\"$val\"}}"
+    }
+}
+
+/// Checks the given arguments against the question: every required one is there, and no other one is.
+priv fn checked(q: Question, given: Map<str, str>) -> Option<grafel.answers.Text> {
     for k in given.keys_view() {
-        if !has_arg(q, k) {
-            return .Some(grafel.answers.Text { text: "${q.name} has no argument $k", bad: true })
+        if !has_arg(q, k.clone()) {
+            return .Some(grafel.answers.Text {
+                text: "${q.name} has no argument $k; ${q.name} takes ${arg_names(q)}, example: ${example_call(q)}",
+                bad: true,
+            })
+        }
+    }
+    for a in q.args {
+        if arg_required(q, a.clone()) && !given.contains(a.name) {
+            return .Some(grafel.answers.Text { text: "${q.name} needs ${a.name}: ${a.about}", bad: true })
         }
     }
     .None
@@ -162,6 +223,183 @@ priv fn open_graph(dir: str) -> grafel.graph.Graph needs { std.sys.Fs, grafel.db
     grafel.graph.Graph.from_mem(dir, move m)?
 }
 
+/// Remove spaces around an entity name, a leading `?`, and `(` and `)`.
+priv fn clean_name(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let a: u64 = 0
+    let e = b.len()
+    while a < e && (b[a] == ' ' || b[a] == '\t' || b[a] == '\n' || b[a] == '\r') { a += 1 }
+    while e > a && (b[e - 1] == ' ' || b[e - 1] == '\t' || b[e - 1] == '\n' || b[e - 1] == '\r') { e -= 1 }
+    let out = std.bytes.Bytes.new()
+    let started = false
+    for i in a..e {
+        let c = b[i]
+        if !started && c == '?' { continue }
+        if c == '(' || c == ')' { continue }
+        out.push_byte(c)
+        started = true
+    }
+    let r = out.into_str_lossy()
+    if r.starts_with("./") { r[2..r.len()].clone() } else { r }
+}
+
+/// A name ending in `:line`, as a file and a line number.
+priv fn parse_file_line(s: str) -> Option<(str, u32)> {
+    let b = std.bytes.of_str(s)
+    if b.len() == 0 { return .None }
+    let j = b.len()
+    while j > 0 && b[j - 1] >= '0' && b[j - 1] <= '9' { j -= 1 }
+    if j == b.len() || j < 2 || b[j - 1] != ':' { return .None }
+    let file = std.text.from_utf8_slice(b[0..j - 1]) ?? ""
+    if !file.contains("/") && !file.contains(".") { return .None }
+    let digits = std.text.from_utf8_slice(b[j..b.len()]) ?? ""
+    let n = try { std.text.parse_u64(digits)? } catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    if n > 4294967295 { return .None }
+    .Some((file, n.to_u32()))
+}
+
+/// The node at `line` of `file`: an exact line wins, else the innermost entity whose span holds the line.
+priv fn node_at_line(db: grafel.db.Db, file: str, line: u32) -> Option<i64>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select n.id from node n join file f on f.node = coalesce(n.file, n.id) where (f.path = ?1 or f.path like '%/' || ?1) and n.kind >= 3 and (n.line = ?2 or (n.len > 0 and n.line <= ?2 and ?2 < n.line + n.len)) order by case when n.line = ?2 then 0 else 1 end, n.len, n.kind desc, n.id limit 1")?
+    defer s.finalize()?
+    s.bind_text(1, file)?
+    s.bind_i64(2, line.to_i64())?
+    if s.step()? { return .Some(s.column_i64(0)) }
+    .None
+}
+
+/// The name `find` uses for node `id`: its shown name, with owner types in front.
+priv fn node_find_name(db: grafel.db.Db, id: i64) -> Option<str>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare("select n.kind, n.name, coalesce(o.kind, 0), coalesce(o.name, ''), coalesce(o2.kind, 0), coalesce(o2.name, '') from node n left join node o on o.id = n.owner left join node o2 on o2.id = o.owner where n.id = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if !s.step()? { return .None }
+    let k = s.column_i64(0).to_u8()
+    let nm = s.column_text(1)?.clone()
+    let ok = s.column_i64(2).to_u8()
+    let onm = s.column_text(3)?.clone()
+    let o2k = s.column_i64(4).to_u8()
+    let o2nm = s.column_text(5)?.clone()
+    if (k == 3 || k == 4) && ok == 3 {
+        if o2k == 3 { return .Some("${o2nm}.${onm}.${nm}") }
+        return .Some("${onm}.${nm}")
+    }
+    .Some(nm)
+}
+
+/// The entity `raw` names: a plain name, a path, or a file:line place.
+priv fn resolved_name(dir: str, raw: str) -> str
+    needs { std.sys.Fs, grafel.db.DbFlat } fails { grafel.db.DbError, std.sys.IoError } {
+    let s = clean_name(raw)
+    if s == "" || s.starts_with("/") { return s }
+    match parse_file_line(s.clone()) {
+        .None => s,
+        .Some(place) => {
+            let db = grafel.db_read.open(dir)?
+            defer grafel.db_read.close(move db)?
+            match node_at_line(db, place.0, place.1)? {
+                .Some(id) => match node_find_name(db, id)? {
+                    .Some(nm) => nm,
+                    .None => s,
+                },
+                .None => s,
+            }
+        },
+    }
+}
+
+/// One cross-system link, worded for an answer.
+struct XLink { phrase: str, label: str, path: str, line: u32 }
+
+priv fn xlink_label(kind: u8, name: str, path: str, okind: u8, oname: str, o2kind: u8, o2name: str) -> str {
+    if kind == 2 { return path.clone() }
+    if (kind == 3 || kind == 4) && okind == 3 {
+        if o2kind == 3 { return "${o2name}.${oname}.${name}" }
+        return "${oname}.${name}"
+    }
+    name.clone()
+}
+
+/// The cross-system links into (`callers`) or out of (`callees`) one node.
+priv fn cross_one_side(db: grafel.db.Db, id: i64, e_kind: u8, move question: str) -> Vec<XLink>
+    needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let out: Vec<XLink> = []
+    let sql = if question == "callers" {
+        "select l.kind, n.kind, n.form, n.name, coalesce(f.path, ''), n.line, coalesce(o.kind, 0), coalesce(o.name, ''), coalesce(o2.kind, 0), coalesce(o2.name, '') from link l join node n on n.id = l.src left join node o on o.id = n.owner left join node o2 on o2.id = o.owner left join file f on f.node = coalesce(n.file, n.id) where l.dst = ?1 and l.src > 0 and l.kind in (7,8,11,12,13,14,15,16,17,18)"
+    } else {
+        "select l.kind, n.kind, n.form, n.name, coalesce(f.path, ''), n.line, coalesce(o.kind, 0), coalesce(o.name, ''), coalesce(o2.kind, 0), coalesce(o2.name, '') from link l join node n on n.id = l.dst left join node o on o.id = n.owner left join node o2 on o2.id = o.owner left join file f on f.node = coalesce(n.file, n.id) where l.src = ?1 and l.dst > 0 and l.kind in (7,8,11,12,13,14,15,16,17,18)"
+    }
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    while s.step()? {
+        let lk = s.column_i64(0).to_u8()
+        let nk = s.column_i64(1).to_u8()
+        let nf = s.column_i64(2).to_u8()
+        let own = s.column_text(3)?.clone()
+        let pth = s.column_text(4)?.clone()
+        let ln = s.column_i64(5).to_u32()
+        let ok = s.column_i64(6).to_u8()
+        let onm = s.column_text(7)?.clone()
+        let o2k = s.column_i64(8).to_u8()
+        let o2nm = s.column_text(9)?.clone()
+        if nk < 2 { continue }
+        if question == "callers" && e_kind == 8 && (lk == 8 || lk == 12) { continue }
+        let sort = sort_word(nk, nf)
+        let phrase = if question == "callers" { backward_word(lk, nk, sort) } else { forward_word(lk, nk, sort) }
+        if phrase == "" { continue }
+        let label = xlink_label(nk, own, pth.clone(), ok, onm, o2k, o2nm)
+        out.push(XLink { phrase, label, path: pth, line: ln })
+    }
+    out
+}
+
+/// Extra lines for `callers` and `callees`: the links that cross systems, in the same words as search and impact.
+priv fn cross_link_lines(dir: str, question: str, name: str, lim: Option<u64>) -> Vec<str>
+    needs { std.sys.Fs, grafel.db.DbFlat } fails { grafel.db.DbError, std.sys.IoError } {
+    let n: u64 = match lim {
+        .None => 20,
+        .Some(v) => v,
+    }
+    if n < 1 || n > 200 { return [] }
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let found = grafel.db_read.find(db, name)?
+    let all: Vec<XLink> = []
+    for e in found {
+        if e.field { continue }
+        let ekind: u8 = if e.kind == "topic" { 8 } else { 0 }
+        for x in cross_one_side(db, e.id, ekind, move question.clone())? { all.push(x.clone()) }
+    }
+    let seen: Map<str, bool> = []
+    let keyed: Vec<(Vec<u8>, str)> = []
+    for x in all {
+        let line = if x.path == "" { "${x.phrase}${x.label}" } else { "${x.phrase}${x.label}  ${x.path}:${x.line}" }
+        if seen.contains(line.clone()) { continue }
+        seen.insert(line.clone(), true)
+        let b = std.bytes.Bytes.new()
+        b.push_bytes(std.bytes.of_str(x.phrase))
+        b.push_byte(0)
+        b.push_bytes(std.bytes.of_str(x.label))
+        b.push_byte(0)
+        b.push_bytes(std.bytes.of_str(x.path))
+        b.push_byte(0)
+        b.push_u32_be(x.line)
+        keyed.push((b.into_vec(), line))
+    }
+    keyed.sort_by { u, v => std.slice.cmp(u.0.view_of(), v.0.view_of()) }
+    let out: Vec<str> = []
+    let show = if keyed.len() < n { keyed.len() } else { n }
+    for i in 0..show { out.push(keyed[i].1.clone()) }
+    if keyed.len() > show { out.push("... and ${keyed.len() - show} more cross-system links") }
+    out
+}
+
 /// The questions one by one. A failure of SQLite or a file is caught by `ask` and made into a bad Text.
 priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
     needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank }
@@ -170,36 +408,46 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
         .Some(x) => x,
         .None => return grafel.answers.Text { text: "unknown question $question", bad: true },
     }
-    match checked(q, given) {
+    let args = canonical_args(q.clone(), given)
+    match checked(q.clone(), args.clone()) {
         .Some(t) => return t,
         .None => {},
     }
     if q.name == "find" || q.name == "callers" || q.name == "callees" {
-        let name = given.get_cloned("name") ?? ""
-        let lim: Option<u64> = try { number_arg(q, given, "limit")? } catch {
+        let raw = args.get_cloned("name") ?? ""
+        let lim: Option<u64> = try { number_arg(q.clone(), args.clone(), "limit")? } catch {
             BadNumber { text } => return grafel.answers.Text { text, bad: true },
         }
-        if q.name == "find" && name.starts_with("/") {
-            return find_path(dir, name, lim)?
+        if q.name == "find" && raw.starts_with("/") {
+            return find_path(dir, raw, lim)?
         }
-        return grafel.db_read.answer(dir, q.name.clone(), name, lim)?
+        let name = resolved_name(dir, raw)?
+        if q.name == "find" {
+            return grafel.db_read.answer(dir, q.name.clone(), name, lim)?
+        }
+        let base = grafel.db_read.answer(dir, q.name.clone(), name.clone(), lim)?
+        if base.bad { return base }
+        let extra = cross_link_lines(dir, q.name.clone(), name, lim)?
+        if extra.len() == 0 { return base }
+        let more = std.text.join(extra, "\n")
+        return grafel.answers.Text { text: "${base.text}\ncross-system links:\n$more", bad: false }
     }
     if q.name == "flow" {
-        let name = given.get_cloned("name") ?? ""
+        let name = resolved_name(dir, args.get_cloned("name") ?? "")?
         if grafel.db_read.present(dir)? {
             return grafel.flows.flow_db(dir, name)?
         }
         return grafel.answers.Text { text: "no entity named $name", bad: true }
     }
     if q.name == "impact" {
-        let name = given.get_cloned("name") ?? ""
+        let name = resolved_name(dir, args.get_cloned("name") ?? "")?
         if grafel.db_read.present(dir)? {
             return grafel.flows.impact_db(dir, name)?
         }
         return grafel.answers.Text { text: "no entity named $name", bad: true }
     }
     if q.name == "search" {
-        let words = given.get_cloned("words") ?? ""
+        let words = args.get_cloned("query") ?? ""
         grafel.dbgraph.question_check(dir)?
         if grafel.search.has_tables(dir)? {
             let s = try { grafel.search.DbSearcher.open(dir, vector_pack())? } catch {
@@ -220,23 +468,23 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
         return grafel.answers.Text { text: one_line(b.into_str_lossy()), bad: false }
     }
     if q.name == "modules" {
-        let depth_arg: Option<u64> = try { number_arg(q, given, "depth")? } catch {
+        let depth_arg: Option<u64> = try { number_arg(q.clone(), args.clone(), "depth")? } catch {
             BadNumber { text } => return grafel.answers.Text { text, bad: true },
         }
         let depth: u64 = match depth_arg {
             .Some(n) => n,
             .None => 2,
         }
-        let list = given.get_cloned("list") ?? ""
+        let list = args.get_cloned("list") ?? ""
         let r = grafel.modules.rule(depth, list)?
         let b = grafel.modules.text_db(dir, r)?
         return grafel.answers.Text { text: one_line(b.into_str_lossy()), bad: false }
     }
-    let into = given.get_cloned("in") ?? ""
-    let not_in = given.get_cloned("not-in") ?? ""
-    let kind = given.get_cloned("kind") ?? ""
+    let into = args.get_cloned("in") ?? ""
+    let not_in = args.get_cloned("not-in") ?? ""
+    let kind = args.get_cloned("kind") ?? ""
     let differ = false
-    match given.get_view("differ") {
+    match args.get_view("differ") {
         .Some(v) => {
             if v == "true" || v == "1" || v == "yes" { differ = true }
             else if v == "false" || v == "0" || v == "no" || v == "" { differ = false }

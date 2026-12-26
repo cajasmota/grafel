@@ -10,6 +10,10 @@ $ callees handler --limit 5
 2 callees of handler
 Notifier.notify  function  ts/notifier.ts:8
 lookup  function  ts/send.ts:14
+cross-system links:
+reads table Table  infra/app.ts:18
+sends to bus Bus  infra/app.ts:19
+starts machine Flow  infra/app.ts:22
 $ flow OrderHandler.handleRequest
 OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
   sends to queue Orders
@@ -128,3 +132,23 @@ NewOrders  function  go/repo/repo.go:16
 OrderRepo.__init__  function  py/repo.py:8
   called by main  py/handler.py:13
 more: grafel flow PyWrite, grafel impact OrderRepo.__init__
+$ callers Table
+0 callers of Table
+cross-system links:
+read by handler  ts/send.ts:18
+written by OrderRepo.save  py/repo.py:12
+written by Orders.Put  go/repo/repo.go:21
+written by Orders.PutAll  go/repo/repo.go:26
+$ callees PyWrite
+0 callees of PyWrite
+cross-system links:
+runs main  py/handler.py:13
+$ find infra/app.ts:18
+1 entity named Table
+Table  table  infra/app.ts:18
+$ find Table()
+1 entity named Table
+Table  table  infra/app.ts:18
+$ find ?Table
+1 entity named Table
+Table  table  infra/app.ts:18
