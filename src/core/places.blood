@@ -526,3 +526,145 @@ pub fn clean() -> u64 needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { g
     }
     n
 }
+
+// ---- the settings files that linkers and the value follower read (rules/inputs.json) ----
+
+priv struct InputSpec { lang: str, names: Vec<str>, endings: Vec<str> }
+
+/// The table of input file names and endings, by language. It lies beside the program, wherever that is started from; without it
+/// a change of a settings file would go unseen, so a missing or unreadable table is a failure.
+priv fn input_specs() -> Vec<InputSpec> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let me = std.sys.Process.self_path()?
+    let root = try { std.path.parent(me)? } catch { std.NotFound { .. } => "" }
+    let path = std.path.join(root, "rules/inputs.json")
+    let raw = std.sys.Fs.read(path.clone())?
+    let tree = try { std.json.decode_bytes<std.json.Value>(raw)? } catch {
+        std.json.Bad { .. } => fail std.sys.IoError { path, kind: .Invalid },
+    }
+    let .List { items } = tree else { fail std.sys.IoError { path, kind: .Invalid } }
+    let out: Vec<InputSpec> = []
+    for i in 0..items.len() {
+        let v = items[i].clone()
+        let .Object { keys, values } = v else { continue }
+        let lang = ""
+        let names: Vec<str> = []
+        let endings: Vec<str> = []
+        for j in 0..keys.len() {
+            let key = keys[j].clone()
+            let field = values[j].clone()
+            if key == "language" {
+                match field { .Str { value } => { lang = value.clone() }, _ => {} }
+            } else if key == "names" {
+                match field {
+                    .List { items: xs } => {
+                        for k in 0..xs.len() {
+                            match xs[k].clone() {
+                                .Str { value } => names.push(value.clone()),
+                                _ => {}
+                            }
+                        }
+                    },
+                    _ => {}
+                }
+            } else if key == "endings" {
+                match field {
+                    .List { items: xs } => {
+                        for k in 0..xs.len() {
+                            match xs[k].clone() {
+                                .Str { value } => endings.push(value.clone()),
+                                _ => {}
+                            }
+                        }
+                    },
+                    _ => {}
+                }
+            }
+        }
+        if lang != "" { out.push(InputSpec { lang, names, endings }) }
+    }
+    out
+}
+
+/// Whether `s` fits `pat`, where `*` stands for any text.
+priv fn star_match(pat: str, s: str) -> bool {
+    let pi: u64 = 0
+    let si: u64 = 0
+    let star: u64 = 0
+    let mark: u64 = 0
+    let has_star = false
+    while si < s.len() {
+        if pi < pat.len() && pat.byte(pi) == '*' {
+            has_star = true
+            star = pi
+            pi += 1
+            mark = si
+        } else if pi < pat.len() && pat.byte(pi) == s.byte(si) {
+            pi += 1
+            si += 1
+        } else if has_star {
+            pi = star + 1
+            mark += 1
+            si = mark
+        } else {
+            return false
+        }
+    }
+    while pi < pat.len() && pat.byte(pi) == '*' { pi += 1 }
+    pi == pat.len()
+}
+
+/// The last part of a path.
+priv fn base_name(p: str) -> str {
+    let i = p.len()
+    while i > 0 {
+        i -= 1
+        if p.byte(i) == '/' { return p[i + 1..p.len()].clone() }
+    }
+    p.clone()
+}
+
+/// The files of `names` that the table names for each language, sorted by path. Files under node_modules or vendor
+/// are left out (ignored files are not in the list of the repository).
+pub fn inputs_all(names: [str]) -> Map<str, Vec<str>> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let specs = input_specs()?
+    let out: Map<str, Vec<str>> = []
+    for n in names {
+        let low = grafel.syntax.ascii_lower(n.clone())
+        if low.starts_with("node_modules/") || low.starts_with("vendor/") || low.contains("/node_modules/") || low.contains("/vendor/") { continue }
+        let base = base_name(low)
+        let used: Vec<str> = []
+        for spec in specs {
+            if used.contains(spec.lang.clone()) { continue }
+            let hit = false
+            for e in spec.endings.clone() {
+                if low.ends_with(grafel.syntax.ascii_lower(e)) { hit = true; break }
+            }
+            if !hit {
+                for pat in spec.names.clone() {
+                    if star_match(grafel.syntax.ascii_lower(pat), base.clone()) { hit = true; break }
+                }
+            }
+            if hit {
+                let lang = spec.lang.clone()
+                used.push(lang.clone())
+                let cur = out.get_cloned(lang.clone()) ?? []
+                cur.push(n.clone())
+                out.insert(lang, cur)
+            }
+        }
+    }
+    let ks: Vec<str> = []
+    for k in out.keys_view() { ks.push(k.clone()) }
+    for k in ks {
+        let v = out.get_cloned(k.clone()) ?? []
+        v.sort()
+        out.insert(k.clone(), v.clone())
+    }
+    out
+}
+
+/// The files of `names` that the table names for `language`, sorted by path.
+pub fn inputs(names: [str], language: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let all = inputs_all(names)?
+    all.get_cloned(language) ?? []
+}

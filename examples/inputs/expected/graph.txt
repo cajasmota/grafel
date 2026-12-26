@@ -1,0 +1,6 @@
+file a.ts  -:0
+file main.ts  -:0
+function hello  src/lib/a.ts:1
+function run  src/main.ts:2
+main.ts -IMPORTS-> a.ts  :1
+run -CALLS-> hello  :2

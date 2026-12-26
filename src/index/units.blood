@@ -278,3 +278,54 @@ pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys
     say_lines(dir.clone(), lines)?
     true
 }
+
+// ---- the settings files of the table that the value follower reads (rules/inputs.json) ----
+
+/// The input files of the table for the languages the run has, as paths.
+priv fn needs_table_paths(names: [str], root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let all = grafel.places.inputs_all(names)?
+    let out: Vec<str> = []
+    for l in languages() {
+        if grafel.facts.of_lang(names, l).len() == 0 { continue }
+        let lang = grafel.syntax.lang_name(l)
+        for p in all.get_cloned(lang) ?? [] { out.push(std.path.join(root.clone(), p)) }
+    }
+    out.sort()
+    out
+}
+
+priv fn needs_table_head(paths: [str]) -> std.bytes.Bytes {
+    let unit = "needs table inputs"
+    for p in paths { unit = "$unit\n$p" }
+    grafel.facts.unit_head(unit)
+}
+
+priv fn needs_table_name(dir: str) -> str { std.path.join(dir, "cross/needs.table.record") }
+
+/// True when `names`' table inputs are not the ones the value follower last read.
+priv fn needs_table_stale_names(root: str, dir: str, names: [str]) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let paths = needs_table_paths(names, root)?
+    let head = needs_table_head(paths.clone())
+    let none: Vec<str> = []
+    !grafel.facts.unit_holds(needs_table_name(dir), head, paths, "", none)
+}
+
+/// True when the table inputs of the run list `files` are not the ones the value follower last read.
+priv fn needs_table_stale(root: str, dir: str, files: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let names = grafel.files.names(root.clone(), files)?
+    needs_table_stale_names(root, dir, names.view_of())?
+}
+
+/// Records the table inputs of the run list `files` that the value follower just read.
+priv fn needs_table_record(root: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let names = grafel.files.names(root.clone(), files)?
+    let paths = needs_table_paths(names.view_of(), root)?
+    let head = needs_table_head(paths.clone())
+    let snap = grafel.facts.unit_snap(paths)?
+    let none: Vec<str> = []
+    let outs = grafel.facts.unit_snap(none)?
+    let path = needs_table_name(dir)
+    grafel.facts.unit_forget(path.clone())?
+    grafel.facts.unit_record(path, head, snap.view_of(), outs.view_of())?
+    true
+}

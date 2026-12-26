@@ -7,20 +7,17 @@ namespace grafel
 priv fn lean_results() -> Vec<str> { ["communities", "flows", "cycles", "modules"] }
 
 
-/// What the linking of one language reads besides its own run: syntax.facts and syntax.extra, and for Go the go.mod
-/// files of the repository (the same list the run record names) and src.path, which gives the repository.
+/// What the linking of one language reads besides its own run: syntax.facts and syntax.extra, src.path, which gives
+/// the repository, and the input files of its language from the table (rules/inputs.json).
 priv fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let out: Vec<str> = [std.path.join(dir, "syntax.facts"), std.path.join(dir, "syntax.extra")]
     let at = std.path.join(dir, "src.path")
-    if (lang == "go" || lang == "typescript") && std.sys.Fs.exists(at)? {
+    if std.sys.Fs.exists(at)? {
         out.push(at.clone())
         let raw = std.sys.Fs.read(at)?
         let root = (std.text.from_utf8_slice(raw.view_of()) ?? "").trim().clone()
-        if lang == "go" {
-            for m in grafel.facts.go_mod_list(grafel.files.names(root, files)?.view_of()) { out.push(std.path.join(root, m)) }
-        } else {
-            for t in grafel.facts.tsconfig_list(grafel.files.names(root, files)?.view_of()) { out.push(std.path.join(root, t)) }
-        }
+        let names = grafel.files.names(root.clone(), files)?
+        for t in grafel.places.inputs(names.view_of(), lang)? { out.push(std.path.join(root, t)) }
     }
     out
 }
@@ -163,6 +160,7 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
     let lean_ok = grafel.facts.graph_up_to_date(dir, langs, true, how)
     if lean_ok && grafel.documents.docs_stale(root, dir, list.names.view_of())? { lean_ok = false }
     if lean_ok && grafel.values.needs_stale(dir)? { lean_ok = false }
+    if lean_ok && needs_table_stale_names(root.clone(), dir.clone(), list.names.view_of())? { lean_ok = false }
     ptime("graph_up_to_date (stamps of the lean facts)", t_lean)
     // The search tables depend on the word-vector pack too: another pack makes another graph.db.
     let made = grafel.facts.db_made_from(langs, std.sys.Env.var("GRAFEL_VECTORS") ?? "")

@@ -1448,7 +1448,7 @@ priv fn record_name() -> str { "run.record" }
 pub struct Busy { dir: str }
 
 /// The inputs of one run: the root (as given), the output folder, the grammar pack, the language and the options.
-pub struct Plan { root: str, dir: str, pack: str, lang: grafel.syntax.Lang, no_calls: bool = false, lean: bool = false }
+pub struct Plan { root: str, dir: str, pack: str, lang: grafel.syntax.Lang, no_calls: bool = false, lean: bool = false, inputs: Vec<str> = [] }
 
 // ---- the record of a complete index (docs/formats.md): the analysis and the search files of a graph ----
 
@@ -1989,66 +1989,6 @@ priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, grafel.syntax.TsFlat }
     std.crypto.sha256(b.view_of())
 }
 
-/// The go.mod files a Go resolver may read, as the run record names them (the same list), from the files of the run.
-pub fn go_mod_list(names: [str]) -> Vec<str> {
-    go_mods(of_lang(names, .Go))
-}
-
-/// The tsconfig.json files a TypeScript resolver may read, as the run record names them, from the files of the run.
-pub fn tsconfig_list(names: [str]) -> Vec<str> {
-    tsconfigs(of_lang(names, .TypeScript))
-}
-
-/// The tsconfig.json files a TypeScript resolver may read: in each folder of a source and each folder above it.
-priv fn tsconfigs(sources: [str]) -> Vec<str> {
-    let seen: Map<str, bool> = []
-    let out: Vec<str> = []
-    for s in sources {
-        let d = parent_of(s)
-        loop {
-            let at = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
-            if !seen.contains(at) {
-                seen.insert(at.clone(), true)
-                out.push(at.clone())
-            }
-            if d == "" { break }
-            d = parent_of(d)
-        }
-    }
-    out.sort()
-    out
-}
-
-/// The go.mod files a Go resolver may read: in each folder of a source and each folder above it, up to the root.
-priv fn go_mods(sources: [str]) -> Vec<str> {
-    let seen: Map<str, bool> = []
-    let out: Vec<str> = []
-    for s in sources {
-        let d = parent_of(s)
-        loop {
-            let at = if d == "" { "go.mod" } else { "$d/go.mod" }
-            if !seen.contains(at) {
-                seen.insert(at.clone(), true)
-                out.push(at)
-            }
-            if d == "" { break }
-            d = parent_of(d)
-        }
-    }
-    out.sort()
-    out
-}
-
-/// The folder of a relative path: "" at the root.
-priv fn parent_of(p: str) -> str {
-    let i = p.len()
-    while i > 0 {
-        i -= 1
-        if p.byte(i) == '/' { return p[0..i].clone() }
-    }
-    ""
-}
-
 /// The files of a graph folder that a build writes.
 priv fn graph_outputs() -> Vec<str> {
     let out: Vec<str> = []
@@ -2063,16 +2003,15 @@ priv fn outputs(l: grafel.syntax.Lang, graph: bool = true, lean: bool = false) -
     let out: Vec<str> = ["syntax.facts", "syntax.index", "syntax.text"]
     if lean { out.push("lean.facts") }
     if graph { for f in graph_outputs() { out.push(f.clone()) } }
-    if l == .Go || l == .TypeScript { out.push("src.path") }
+    out.push("src.path")
     out
 }
 
-/// The entries of a record for this plan and these sources, in record order: sources, go.mod files, outputs.
+/// The entries of a record for this plan and these sources, in record order: sources, input files, outputs.
 priv fn run_wanted(p: Plan, sources: [str], graph: bool) -> Vec<Want> {
     let out: Vec<Want> = []
     for s in sources { out.push(Want { kind: 1, name: s.clone() }) }
-    if p.lang == .Go { for m in go_mods(sources) { out.push(Want { kind: 2, name: m.clone() }) } }
-    if p.lang == .TypeScript { for t in tsconfigs(sources) { out.push(Want { kind: 2, name: t.clone() }) } }
+    for t in p.inputs { out.push(Want { kind: 2, name: t.clone() }) }
     for o in outputs(p.lang, graph, p.lean) { out.push(Want { kind: 3, name: o.clone() }) }
     out
 }

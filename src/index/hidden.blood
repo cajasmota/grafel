@@ -77,7 +77,12 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
         let held = stage_lock(v[2])?
         defer std.sys.Fs.close_quiet(move held)
         label = "needs"
+        let table_stale = needs_table_stale(v[1], v[2], o.files)?
+        if table_stale {
+            grafel.facts.unit_forget(std.path.join(v[2], "cross/needs/unit.record"))?
+        }
         ran = grafel.values.needs_unit(v[1], v[2], o.files, o.no_calls)?
+        if table_stale { let _ = needs_table_record(v[1], v[2], o.files)? }
     } else if what == "stage-lean-join" {
         if v.len() < 2 { fail Usage { why: usage() } }
         let held = stage_lock(v[1])?

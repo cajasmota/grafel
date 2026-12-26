@@ -474,6 +474,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     // The list of the files, once a run; the languages are those that are in it now.
     let t_list = std.perf.now_ns()
     let names = grafel.files.list(root, dir)?
+    let table_inputs = grafel.places.inputs_all(names.view_of())?
     m.files = names.len()
     if metrics_on { m.bytes = grafel.metrics.names_bytes(root.clone(), names.view_of()) }
     let found: Vec<grafel.syntax.Lang> = []
@@ -529,6 +530,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
         let lang = grafel.syntax.lang_name(l)
         let p = plan(lang, root, "$dir/$lang", o.no_calls)?
         p.lean = true
+        p.inputs = table_inputs.get_cloned(lang.clone()) ?? []
         let sources = grafel.facts.of_lang(names.view_of(), l)
         std.sys.Fs.make_dir_all("$dir/$lang")?
         let seen = grafel.facts.look(p, sources)
@@ -806,8 +808,8 @@ priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files:
     let s = grafel.facts.write(root, dir, grammar_root()?, l, grafel.facts.Options { no_calls, who, now }, sources, gv)?
     // The trees of the files CDK needs that have no facts, when there is CDK (docs/formats.md, the calls tree).
     if l == .TypeScript { grafel.cdk.discover(root, dir, pack_of(l)?, files)? }
-    // The Go resolver reads go.mod files, which are not source and so not in the facts.
-    if l == .Go || l == .TypeScript { grafel.facts.write_publish("$dir/src.path", std.bytes.of_str(root))? }
+    // Resolve reads the repository root from src.path to find the input files of the table.
+    grafel.facts.write_publish("$dir/src.path", std.bytes.of_str(root))?
     let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
     let b = std.bytes.Bytes.new()
     b.push_str("files ${s.files}, with errors ${s.with_errors}, reused ${s.reused}\n")
