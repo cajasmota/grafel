@@ -21,35 +21,16 @@
   "lines": 314
  },
  "src/core/files.blood": {
-  "lines": 808,
-  "long comments": 4
- },
- "src/core/git.blood": {
-  "long comments": 6
- },
- "src/core/languages.blood": {
-  "long comments": 1
+  "lines": 803
  },
  "src/core/packs.blood": {
   "languages named": 5
- },
- "src/core/places.blood": {
-  "long comments": 2
- },
- "src/core/types.blood": {
-  "long comments": 1
- },
- "src/core/wire.blood": {
-  "long comments": 1
  },
  "src/documents/xml.blood": {
   "repeated functions": 1
  },
  "src/documents/yaml.blood": {
-  "lines": 984
- },
- "src/facts/extract_calls.blood": {
-  "long comments": 1
+  "lines": 978
  },
  "src/facts/extract_syntax.blood": {
   "lines": 901,
@@ -57,17 +38,14 @@
  },
  "src/facts/facts.blood": {
   "languages named": 14,
-  "lines": 2586,
-  "long comments": 53,
-  "repeated functions": 2,
-  "tasks named": 2
+  "lines": 2533,
+  "repeated functions": 2
  },
  "src/index/hidden.blood": {
   "languages named": 1
  },
  "src/index/index.blood": {
   "languages named": 4,
-  "long comments": 5,
   "tasks named": 1
  },
  "src/index/log.blood": {
@@ -75,18 +53,13 @@
  },
  "src/index/steps.blood": {
   "languages named": 1,
-  "lines": 859,
-  "long comments": 7
- },
- "src/index/units.blood": {
-  "long comments": 4
+  "lines": 852
  },
  "src/languages/blood/extract.blood": {
-  "lines": 1268,
-  "long comments": 2
+  "lines": 1197
  },
  "src/languages/csharp/extract.blood": {
-  "lines": 1106,
+  "lines": 1100,
   "repeated functions": 1
  },
  "src/languages/csharp/link_nodes.blood": {
@@ -94,16 +67,11 @@
   "repeated functions": 1
  },
  "src/languages/csharp/types.blood": {
-  "lines": 1303
+  "lines": 1281
  },
  "src/languages/go/extract.blood": {
-  "lines": 953,
-  "long comments": 2,
+  "lines": 887,
   "repeated functions": 1
- },
- "src/languages/go/link_load.blood": {
-  "lines": 870,
-  "long comments": 3
  },
  "src/languages/java/extract.blood": {
   "repeated functions": 1
@@ -115,11 +83,11 @@
   "repeated functions": 2
  },
  "src/languages/java/link_nodes.blood": {
-  "lines": 1007,
+  "lines": 985,
   "repeated functions": 1
  },
  "src/languages/java/types.blood": {
-  "lines": 919,
+  "lines": 877,
   "repeated functions": 1
  },
  "src/languages/python/link.blood": {
@@ -132,50 +100,35 @@
   "repeated functions": 1
  },
  "src/languages/python/link_nodes.blood": {
-  "lines": 2868,
+  "lines": 2850,
   "repeated functions": 1
  },
  "src/languages/typescript/extract.blood": {
-  "lines": 1087,
-  "long comments": 1
+  "lines": 1047
  },
  "src/languages/typescript/extract_expr.blood": {
-  "long comments": 1,
   "repeated functions": 3
  },
  "src/languages/typescript/link.blood": {
   "repeated functions": 1
  },
  "src/languages/typescript/link_infer.blood": {
-  "lines": 1026,
+  "lines": 987,
   "repeated functions": 4
  },
  "src/languages/typescript/link_load.blood": {
-  "lines": 845,
   "repeated functions": 1
  },
  "src/languages/typescript/link_nodes.blood": {
-  "lines": 939,
+  "lines": 918,
   "repeated functions": 5
- },
- "src/link/all.blood": {
-  "long comments": 1
  },
  "src/link/facts.blood": {
   "repeated functions": 1
  },
- "src/link/part.blood": {
-  "long comments": 1
- },
  "src/link/rules.blood": {
-  "lines": 970,
+  "lines": 950,
   "repeated functions": 1
- },
- "src/main.blood": {
-  "long comments": 10
- },
- "src/questions/answers.blood": {
-  "long comments": 1
  },
  "src/questions/ask.blood": {
   "repeated functions": 1
@@ -183,90 +136,59 @@
  "src/questions/check.blood": {
   "repeated functions": 2
  },
- "src/questions/command.blood": {
-  "long comments": 1
- },
- "src/questions/cycles.blood": {
-  "long comments": 3
- },
- "src/questions/flow_from.blood": {
-  "long comments": 1
- },
  "src/questions/group.blood": {
-  "lines": 874,
-  "long comments": 2,
-  "tasks named": 1
+  "lines": 847
  },
  "src/questions/impact.blood": {
   "repeated functions": 2
  },
- "src/questions/modules.blood": {
-  "long comments": 1
- },
  "src/questions/search_answer.blood": {
-  "lines": 871
+  "lines": 866
  },
  "src/questions/show.blood": {
-  "lines": 955
+  "lines": 953
  },
  "src/store/ask_graph.blood": {
-  "long comments": 9,
-  "repeated functions": 1,
-  "tasks named": 2
+  "repeated functions": 1
  },
  "src/store/db_graph.blood": {
   "languages named": 2,
-  "lines": 2505,
-  "long comments": 41,
-  "tasks named": 3
+  "lines": 2462
  },
  "src/store/db_read.blood": {
-  "lines": 856,
-  "long comments": 7,
+  "lines": 813,
   "repeated functions": 3
  },
  "src/store/db_search.blood": {
-  "lines": 1095,
-  "long comments": 17,
-  "tasks named": 1
- },
- "src/store/mem_graph.blood": {
-  "long comments": 4
+  "lines": 1039
  },
  "src/store/search.blood": {
   "repeated functions": 1
  },
- "src/store/search_build.blood": {
-  "tasks named": 1
- },
  "src/systems/cdk/aws.blood": {
   "languages named": 1,
-  "lines": 1250
+  "lines": 1219
  },
  "src/systems/cdk/call.blood": {
-  "lines": 828,
+  "lines": 820,
   "repeated functions": 1
  },
  "src/systems/cdk/cdk.blood": {
-  "languages named": 2,
-  "long comments": 2
+  "languages named": 2
  },
  "src/systems/cdk/emit.blood": {
   "languages named": 6
  },
  "src/systems/cdk/eval.blood": {
   "languages named": 3,
-  "lines": 1013
- },
- "src/systems/cdk/stages.blood": {
-  "long comments": 1
+  "lines": 999
  },
  "src/systems/documents/cloudformation.blood": {
   "languages named": 6,
-  "lines": 1083
+  "lines": 1066
  },
  "src/systems/documents/liquibase.blood": {
-  "lines": 1345,
+  "lines": 1338,
   "repeated functions": 1
  },
  "src/systems/documents/openapi.blood": {
@@ -284,26 +206,23 @@
  },
  "src/systems/values/eval.blood": {
   "languages named": 21,
-  "lines": 2135
+  "lines": 2131
  },
  "src/systems/values/files.blood": {
   "languages named": 2
  },
  "src/systems/values/library.blood": {
   "languages named": 12,
-  "lines": 1242
+  "lines": 1241
  },
  "src/systems/values/model.blood": {
   "languages named": 16,
-  "lines": 1568,
+  "lines": 1564,
   "repeated functions": 1
  },
  "src/systems/values/needs.blood": {
   "long comments": 1,
   "repeated functions": 2
- },
- "src/systems/values/offers.blood": {
-  "long comments": 1
  },
  "src/systems/values/run.blood": {
   "languages named": 4
@@ -312,10 +231,10 @@
   "repeated functions": 1
  },
  "src/systems/values/value.blood": {
-  "lines": 887
+  "lines": 883
  },
  "src/systems/values/wrappers.blood": {
   "languages named": 4,
-  "lines": 1338
+  "lines": 1337
  }
 }
