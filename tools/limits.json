@@ -72,15 +72,10 @@
   "lines": 1197
  },
  "src/languages/csharp/extract.blood": {
-  "lines": 1100,
   "repeated functions": 1
  },
- "src/languages/csharp/link_nodes.blood": {
-  "lines": 932,
+ "src/languages/csharp/link_rules.blood": {
   "repeated functions": 1
- },
- "src/languages/csharp/types.blood": {
-  "lines": 1281
  },
  "src/languages/go/extract.blood": {
   "lines": 887,

@@ -1,0 +1,436 @@
+// ---- framework rule glue ----
+namespace grafel.resolve.csharp
+
+fn rule_node(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, kind: u8, shared: bool, name: str, extra: str, file: u32, line: u32) -> u32 {
+    let owner = if shared { grafel.lean.NONE_NODE } else { file }
+    let name_id = grafel.lean.Facts.str(mut f, name)
+    let key = (kind.to_u64() * 4294967296 + owner.to_u64(), name_id.to_u64())
+    match seen.get_cloned(key) {
+        .Some(n) => n,
+        .None => {
+            let ex = grafel.lean.Facts.str(mut f, extra)
+            let n = grafel.lean.Facts.node(mut f, kind, 0, owner, owner, name_id, ex, line, 0)
+            seen.insert(key, n)
+            n
+        }
+    }
+}
+
+fn write_applied(mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, plan: Plan, fi: u32,
+    a: grafel.linkrules.Applied) fails { grafel.emit.BadEmit }
+{
+    let nodes: Vec<u32> = []
+    let file = plan.file_node[fi.to_u64()]
+    for i in 0..a.ents.len() {
+        let e = a.ents[i]
+        nodes.push(rule_node(mut f, mut seen, e.kind, e.shared, e.name.clone(), e.rule.clone(), file, e.line))
+    }
+    for i in 0..a.links.len() {
+        let l = a.links[i]
+        let from = l.from
+        let to = l.to
+        let rid = ""
+        if from >= 2147483648 {
+            let k = (from - 2147483648).to_u64()
+            from = nodes[k]
+            rid = a.ents[k].rule.clone()
+        } else if to >= 2147483648 {
+            let k = (to - 2147483648).to_u64()
+            to = nodes[k]
+            rid = a.ents[k].rule.clone()
+        }
+        let bound = grafel.lean.Facts.rule(mut f, rid)?
+        grafel.lean.Facts.link(mut f, from, l.kind, bound, to.to_u64() * 2, l.line)
+    }
+}
+
+fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let notes = r.files[fi.to_u64()].notes.clone()
+    for ni in 0..notes.len() {
+        let note = notes[ni].clone()
+        let kind = ""
+        let t_id: u32 = NONE
+        let m_id: u32 = NONE
+        let handler: u32 = NONE
+        for i in 0..r.tys.len() {
+            if r.tys[i].file != fi { continue }
+            if r.tys[i].s == note.s && r.tys[i].e == note.e {
+                kind = "class"
+                t_id = i.to_u32()
+                m_id = NONE
+                handler = r.tys[i].node
+                break
+            }
+        }
+        if kind == "" {
+            for i in 0..r.tys.len() {
+                if r.tys[i].file != fi { continue }
+                if !(r.tys[i].s <= note.s && note.e <= r.tys[i].e) { continue }
+                for mi in 0..r.tys[i].members.len() {
+                    let mem = r.tys[i].members[mi]
+                    if mem.file == fi && mem.s == note.s && mem.e == note.e {
+                        kind = "method"
+                        t_id = i.to_u32()
+                        m_id = mi.to_u32()
+                        handler = mem.node
+                        break
+                    }
+                }
+                if kind != "" { break }
+            }
+        }
+        if kind == "" || t_id == NONE { continue }
+        let my = notes_of(notes, note.s, note.e)
+        let tn = r.tys[t_id.to_u64()]
+        let class_notes = if kind == "class" { my.clone() } else { notes_of(notes, tn.s, tn.e) }
+        let controller = controller_token(tn.name.clone())
+        let action = if m_id != NONE { tn.members[m_id.to_u64()].name.clone() } else { "" }
+        let abs = false
+        if kind == "method" {
+            for ai in 0..my.len() {
+                for aj in 0..my[ai].args.len() {
+                    let got = consts_expr(my[ai].args[aj].1.clone(), 0)?
+                    if got is .Some(vals) {
+                        for v in vals {
+                            let t = route_text(v.clone(), controller.clone(), action.clone()).trim().clone()
+                            if t.starts_with("/") || t.starts_with("~/") { abs = true }
+                        }
+                    }
+                }
+            }
+        }
+        let skip_exprs: Vec<Vec<u8>> = []
+        if abs {
+            for ci in 0..class_notes.len() {
+                if class_notes[ci].name != "Route" { continue }
+                for ai in 0..class_notes[ci].args.len() { skip_exprs.push(class_notes[ci].args[ai].1.clone()) }
+            }
+        }
+        let names = class_super_names(r, t_id)
+        let class_name = tn.name.clone()
+        let bad: Option<u64> = .None
+        let applied = grafel.linkrules.apply_annotation(rules, note, my, class_notes, kind, handler, names, class_name,
+            { e, en, take =>
+                if abs {
+                    for se in skip_exprs {
+                        if same_bytes(e, se) {
+                            let empty: Vec<str> = []
+                            return .Some(empty)
+                        }
+                    }
+                }
+                try { route_consts(e, controller.clone(), action.clone())? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
+            },
+            { j => if kind == "method" && m_id != NONE {
+                let mem = r.tys[t_id.to_u64()].members[m_id.to_u64()]
+                if j < mem.params.len() { grafel.linkrules.simple_type_name(mem.params[j].clone()) } else { "" }
+            } else { "" } }, mut counts)?;
+        if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        write_applied(mut f, mut seen, plan, fi, applied)?
+    }
+}
+
+fn apply_method_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let notes = r.files[fi.to_u64()].notes.clone()
+    for i in 0..r.tys.len() {
+        if r.tys[i].file != fi { continue }
+        let class_notes = notes_of(notes, r.tys[i].s, r.tys[i].e)
+        let names = class_super_names(r, i.to_u32())
+        let class_name = r.tys[i].name.clone()
+        for mi in 0..r.tys[i].members.len() {
+            let mem = r.tys[i].members[mi]
+            if mem.form != "method" && mem.form != "extension" { continue }
+            let applied = grafel.linkrules.apply_method(rules, mem.name.clone(), class_name.clone(),
+                class_notes.clone(), names.clone(),
+                { j => if j < mem.params.len() { grafel.linkrules.simple_type_name(mem.params[j].clone()) } else { "" } },
+                mem.node, mem.l, { e, en, take => { let _ = e; let _ = en; let _ = take; .None } }, mut counts)?;
+            write_applied(mut f, mut seen, plan, fi, applied)?
+        }
+    }
+}
+
+fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let name = text(x.a)
+    let verb = match name {
+        "MapGet" => "GET",
+        "MapPost" => "POST",
+        "MapPut" => "PUT",
+        "MapDelete" => "DELETE",
+        "MapPatch" => "PATCH",
+        _ => "",
+    }
+    if verb == "" { return }
+    if p.len() < 4 { return }
+    let recv = p.at(0)
+    if !receiver_is_app(r, w, fi, e[recv.from..recv.to], x.s)? { return }
+    let a0 = p.at(2)
+    let e0 = e[a0.from..a0.to]
+    if e0.len() == 0 || e0[0] != 'S' { return }
+    let .Some(vals) = consts_expr(e0, 0)? else { return }
+    if vals.len() == 0 { return }
+    let raw_path = vals[0].clone()
+    if raw_path == "" { return }
+    let path = route_text(raw_path.clone(), "", "")
+    let norm0 = path_piece(path.clone())
+    let norm = if norm0 == "" { if path.trim() == "/" { "/" } else { "" } } else { norm0 }
+    if norm == "" { return }
+    let a1 = p.at(3)
+    let arg1 = e[a1.from..a1.to]
+    let ok_handler = arg1.len() > 0 && (arg1[0] == 'L' || arg1[0] == 'v' || arg1[0] == 'f' || (arg1.len() == 1 && arg1[0] == '?'))
+    if !ok_handler { return }
+    let file = plan.file_node[fi.to_u64()]
+    let rule_id = "aspnet-minimal-api"
+    let ep_name = "http:$verb:$norm"
+    let ep = rule_node(mut f, mut seen, 7, false, ep_name, rule_id, file, x.l)
+    let bound = grafel.lean.Facts.rule(mut f, rule_id)?
+    let mg = method_group(r, mut w, arg1, x.s)?
+    if mg is .Some(h) {
+        let target = r.tys[h.t.to_u64()].members[h.m.to_u64()].node
+        grafel.lean.Facts.link(mut f, target, 4, bound, ep.to_u64() * 2, x.l)
+    }
+}
+
+fn emit_ef_tables(r: R, plan: Plan, cfg: grafel.linkrules.ModelTable, model: EfModel,
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut counts: Map<str, u64>)
+    fails { grafel.emit.BadEmit }
+{
+    if cfg.id == "" { return }
+    let ids: Vec<u32> = []
+    for k in model.tables.keys_view() { ids.push(k.clone()) }
+    ids.sort_by { a, b => a.cmp(b) }
+    for id in ids {
+        if model.tables.get_view(id) is .Some(t) {
+            let tn = rule_node(mut f, mut seen, 9, true, t.name.clone(), cfg.id.clone(), grafel.lean.NONE_NODE, t.line)
+            let bound = grafel.lean.Facts.rule(mut f, cfg.id.clone())?
+            let en = r.tys[id.to_u64()].node
+            grafel.lean.Facts.link(mut f, en, 9, bound, tn.to_u64() * 2, t.line)
+            grafel.linkrules.hit_rule(mut counts, cfg.id.clone())
+        }
+    }
+}
+
+priv fn notes_of(notes: [grafel.emit.Note], s: u32, e: u32) -> Vec<grafel.emit.Note> {
+    let out: Vec<grafel.emit.Note> = []
+    for i in 0..notes.len() {
+        if notes[i].s == s && notes[i].e == e { out.push(notes[i].clone()) }
+    }
+    out
+}
+
+priv fn same_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+priv fn consts_expr(e: [u8], d: u64) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'S' {
+        let out: Vec<str> = []
+        let first = if p.len() == 0 { grafel.wire.Span { from: 0, to: 0 } } else { p.at(0) }
+        out.push(text(e[first.from..first.to]))
+        return .Some(out)
+    }
+    if tag == '[' {
+        let out: Vec<str> = []
+        for i in 0..p.len() {
+            let x = p.at(i)
+            let .Some(v) = consts_expr(e[x.from..x.to], d + 1)? else { return .None }
+            for k in 0..v.len() { out.push(v[k].clone()) }
+        }
+        return .Some(out)
+    }
+    if tag == '+' {
+        if p.len() < 2 { return .None }
+        let l = p.at(0)
+        let g = p.at(1)
+        let a = consts_expr(e[l.from..l.to], d + 1)?
+        let b = consts_expr(e[g.from..g.to], d + 1)?
+        if a is .Some(x) {
+            if b is .Some(y) {
+                if x.len() == 1 && y.len() == 1 {
+                    let left = x[0].clone()
+                    let right = y[0].clone()
+                    let out: Vec<str> = ["$left$right"]
+                    return .Some(out)
+                }
+            }
+        }
+        return .None
+    }
+    if tag == 'k' {
+        if p.len() > 0 {
+            let x = p.at(0)
+            let out: Vec<str> = [text(e[x.from..x.to])]
+            return .Some(out)
+        }
+        return .None
+    }
+    if tag == 'n' {
+        if p.len() >= 2 {
+            let x = p.at(1)
+            return consts_expr(e[x.from..x.to], d + 1)?
+        }
+        return .None
+    }
+    .None
+}
+
+priv fn lower_ascii(s: str) -> str {
+    let o = std.bytes.Bytes.new()
+    for c in std.bytes.of_str(s) {
+        if c >= 'A' && c <= 'Z' { o.push_byte((c.to_u32() + 32).to_u8()) } else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+priv fn controller_token(name: str) -> str {
+    let n = name.clone()
+    if n.len() > 10 && n.ends_with("Controller") { n = n[0..n.len() - 10].clone() }
+    lower_ascii(n)
+}
+
+priv fn find_byte_between(s: str, c: u8, from: u64, to: u64) -> Option<u64> {
+    let i = from
+    while i < to {
+        if s.byte(i) == c { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv fn route_text(s: str, controller: str, action: str) -> str {
+    let t = s.replace("[controller]", controller)
+    t = t.replace("[action]", action)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < t.len() {
+        if t.byte(i) == '{' {
+            let close = find_byte_between(t.clone(), '}', i + 1, t.len())
+            if close is .Some(end) {
+                let col = find_byte_between(t.clone(), ':', i + 1, end)
+                let cut = if col is .Some(c) { c } else { end }
+                out.push_byte('{')
+                out.push_str(t[i + 1..cut].clone())
+                out.push_byte('}')
+                i = end + 1
+            } else {
+                out.push_byte(t.byte(i))
+                i += 1
+            }
+        } else {
+            out.push_byte(t.byte(i))
+            i += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn route_consts(e: [u8], controller: str, action: str) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let .Some(vals) = consts_expr(e, 0)? else { return .None }
+    let out: Vec<str> = []
+    for i in 0..vals.len() { out.push(route_text(vals[i].clone(), controller.clone(), action.clone())) }
+    .Some(out)
+}
+
+priv fn path_piece(y: str) -> str {
+    let t = y.trim().clone()
+    if t.starts_with("~/") { t = t[1..t.len()].clone() }
+    let from: u64 = 0
+    let to = t.len()
+    while from < to && t.byte(from) == 47 { from += 1 }
+    while to > from && t.byte(to - 1) == 47 { to -= 1 }
+    if from == to { return "" }
+    let mid = t[from..to].clone()
+    "/$mid"
+}
+
+priv fn class_super_names(r: R, t: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    let nb = r.tys[t.to_u64()].bases.len()
+    for bi in 0..nb {
+        let b = r.tys[t.to_u64()].bases[bi]
+        let raw = b.text.trim().clone()
+        if raw != "" { out.push(raw.clone()) }
+        let short = base_name(raw.clone())
+        if short != "" && short != raw { out.push(short) }
+        let target = find_type(r, raw.clone(), r.tys[t.to_u64()].ns.clone(), r.tys[t.to_u64()].file, t)
+        if target != NONE { out.push(r.tys[target.to_u64()].full.clone()) }
+    }
+    out
+}
+
+priv fn field_type_text(r: R, t: u32, name: str) -> str {
+    let cur = t
+    while cur != NONE {
+        let ti = cur.to_u64()
+        for f in 0..r.tys[ti].fields.len() {
+            if r.tys[ti].fields[f].name == name { return r.tys[ti].fields[f].typ.clone() }
+        }
+        for mi in 0..r.tys[ti].members.len() {
+            let mem = r.tys[ti].members[mi]
+            if mem.form == "property" && mem.name == name { return mem.ret.clone() }
+        }
+        cur = r.tys[ti].parent
+    }
+    ""
+}
+
+priv fn bytes_has(x: [u8], p: [u8]) -> bool {
+    if p.len() == 0 { return true }
+    if x.len() < p.len() { return false }
+    for i in 0..x.len() - p.len() + 1 {
+        let ok = true
+        for j in 0..p.len() { if x[i + j] != p[j] { ok = false; break } }
+        if ok { return true }
+    }
+    false
+}
+
+priv fn expr_call_name(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'c' { return "" }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return "" }
+    let n = p.at(1)
+    text(e[n.from..n.to])
+}
+
+priv fn expr_is_webapp(e: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    let nm = expr_call_name(e)?
+    if nm == "Build" { return true }
+    if nm == "Create" && bytes_has(e, b"WebApplication") { return true }
+    false
+}
+
+priv fn receiver_is_app(r: R, w: W, fi: u32, e: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return false }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'v' {
+        if p.len() < 1 { return false }
+        let a = p.at(0)
+        let name = text(e[a.from..a.to])
+        if visible(r, w, name.clone(), pos) is .Some(row) {
+            if grafel.linkrules.simple_type_name(text(row.b)) == "WebApplication" { return true }
+            if row.c.len() > 0 {
+                if expr_is_webapp(row.c.clone())? { return true }
+            }
+            return false
+        }
+        let at = type_at(r, w.fi, pos)
+        if at != NONE {
+            if grafel.linkrules.simple_type_name(field_type_text(r, at, name.clone())) == "WebApplication" { return true }
+        }
+        return false
+    }
+    if tag == 'c' { return expr_is_webapp(e)? }
+    false
+}

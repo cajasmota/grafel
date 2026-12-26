@@ -1,0 +1,387 @@
+namespace grafel.extract.csharp
+
+fn emit_local_function(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+    emit_attrs(t, src, ids, n, mut out)
+    let nm = simple_node(t, ids, t.child(n, ids.f_name))
+    let name = if nm == NONE { [] } else { t.text(nm, src) }
+    let params = t.child(n, ids.f_parameters)
+    let plist = emit_params(t, src, ids, params, t.end(n), mut out)
+    let cbytes = std.bytes.Bytes.new()
+    cbytes.push_str("local;")
+    write_params(mut cbytes, plist)
+    let ret = type_bytes(t, src, t.child(n, ids.f_type))
+    out.push(mk('M', t, n, name, ret, cbytes.into_vec()))
+    let body = t.child(n, ids.f_body)
+    if body != NONE { walk_body(t, src, ids, body, t.end(n), mut out) }
+}
+
+fn walk_body(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
+    if n == NONE { return }
+    let k = t.kind(n)
+    if k == ids.local_declaration_statement {
+        for c in t.named(n) { if t.kind(c) == ids.variable_declaration { emit_locals(t, src, ids, c, body_end, mut out) } }
+        return
+    }
+    if k == ids.variable_declaration {
+        emit_locals(t, src, ids, n, body_end, mut out)
+        return
+    }
+    if k == ids.foreach_statement {
+        let ty = type_bytes(t, src, t.child(n, ids.f_type))
+        let left = t.child(n, ids.f_left)
+        let right = t.child(n, ids.f_right)
+        let rinit: Vec<u8> = if right == NONE { [] } else { expr(t, src, ids, right, 0) }
+        if left != NONE && t.kind(left) == ids.identifier {
+            out.push(row_at('W', t.start(left), body_end, t.line(left), t.end_line(left), t.text(left, src), ty, rinit))
+        } else if left != NONE {
+            for c in t.named(left) { if t.kind(c) == ids.identifier { out.push(row_at('W', t.start(c), body_end, t.line(c), t.end_line(c), t.text(c, src), ty.clone(), rinit.clone())) } }
+        }
+        if right != NONE { walk_body(t, src, ids, right, body_end, mut out) }
+        let body = t.child(n, ids.f_body)
+        if body != NONE { walk_body(t, src, ids, body, body_end, mut out) }
+        return
+    }
+    if k == ids.catch_declaration {
+        let nm = simple_node(t, ids, t.child(n, ids.f_name))
+        let ty = type_bytes(t, src, t.child(n, ids.f_type))
+        if nm != NONE { out.push(row_at('V', t.start(n), body_end, t.line(nm), t.end_line(nm), t.text(nm, src), ty, [])) }
+        return
+    }
+    if k == ids.local_function_statement {
+        emit_local_function(t, src, ids, n, mut out)
+        return
+    }
+    if k == ids.invocation_expression {
+        emit_call(t, src, ids, n, mut out)
+        for c in t.named(n) { walk_body(t, src, ids, c, body_end, mut out) }
+        return
+    }
+    if k == ids.object_creation_expression {
+        out.push(mk('N', t, n, type_bytes(t, src, t.child(n, ids.f_type)), [], []))
+        for c in t.named(n) { if t.kind(c) != ids.identifier { walk_body(t, src, ids, c, body_end, mut out) } }
+        return
+    }
+    if k == ids.implicit_object_creation_expression {
+        let expected = new_expected(t, src, ids, n)
+        if expected.len() > 0 { out.push(mk('N', t, n, expected, [], [])) }
+        for c in t.named(n) { walk_body(t, src, ids, c, body_end, mut out) }
+        return
+    }
+    if k == ids.lambda_expression {
+        emit_lambda_params(t, src, ids, n, body_end, mut out)
+        let body = t.child(n, ids.f_body)
+        if body != NONE { walk_body(t, src, ids, body, body_end, mut out) }
+        return
+    }
+    if k == ids.query_expression {
+        emit_query_vars(t, src, ids, n, mut out)
+        for c in t.named(n) { walk_body(t, src, ids, c, body_end, mut out) }
+        return
+    }
+    for c in t.named(n) { walk_body(t, src, ids, c, body_end, mut out) }
+}
+
+fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec<u8> {
+    if n == NONE || d > 40 { return b"?" }
+    let k = t.kind(n)
+    if k == ids.identifier { return grafel.wire.op(118, [t.text(n, src)]) }
+    if k == ids.predefined_type { return grafel.wire.op(107, [t.text(n, src)]) }
+    if k == ids.kw_this { return b"t" }
+    if k == ids.kw_base { return b"s" }
+    if k == ids.member_access_expression {
+        let obj = expr(t, src, ids, t.child(n, ids.f_expression), d + 1)
+        let nmn = simple_node(t, ids, t.child(n, ids.f_name))
+        let nm = if nmn == NONE { [] } else { t.text(nmn, src) }
+        return grafel.wire.op(102, [obj, nm])
+    }
+    if k == ids.member_binding_expression {
+        let nmn = simple_node(t, ids, t.child(n, ids.f_name))
+        let nm = if nmn == NONE { [] } else { t.text(nmn, src) }
+        return grafel.wire.op(102, [b"?", nm])
+    }
+    if k == ids.conditional_access_expression {
+        let cond = t.child(n, ids.f_condition)
+        let base = expr(t, src, ids, cond, d + 1)
+        let found = false
+        let out = base.clone()
+        for c in t.named(n) {
+            let ck = t.kind(c)
+            if ck == ids.member_binding_expression {
+                let nmn = simple_node(t, ids, t.child(c, ids.f_name))
+                let nm = if nmn == NONE { [] } else { t.text(nmn, src) }
+                out = grafel.wire.op(102, [base.clone(), nm])
+                found = true
+            }
+        }
+        let _ = found
+        return out
+    }
+    if k == ids.element_access_expression {
+        return grafel.wire.op(97, [expr(t, src, ids, t.child(n, ids.f_expression), d + 1)])
+    }
+    if k == ids.invocation_expression {
+        let fn_node = t.child(n, ids.f_function)
+        let recv: Vec<u8> = if fn_node != NONE && t.kind(fn_node) == ids.member_access_expression {
+            expr(t, src, ids, t.child(fn_node, ids.f_expression), d + 1)
+        } else if fn_node != NONE && t.kind(fn_node) == ids.conditional_access_expression {
+            let cond = t.child(fn_node, ids.f_condition)
+            if cond != NONE { expr(t, src, ids, cond, d + 1) } else { [] }
+        } else { [] }
+        let (name, _) = call_target(t, src, ids, fn_node)
+        let parts: Vec<Vec<u8>> = [recv, name]
+        let args = t.child(n, ids.f_arguments)
+        if args != NONE {
+            for a in t.named(args) {
+                if t.kind(a) == ids.argument {
+                    let kids = t.named(a)
+                    let ev: Vec<u8> = if kids.len() > 0 { expr(t, src, ids, kids[kids.len() - 1], d + 1) } else { b"?" }
+                    let an = t.child(a, ids.f_name)
+                    if an != NONE {
+                        parts.push(grafel.wire.op(110, [t.text(an, src), ev]))
+                    } else {
+                        parts.push(ev)
+                    }
+                } else {
+                    parts.push(expr(t, src, ids, a, d + 1))
+                }
+            }
+        }
+        let inner = grafel.wire.op(99, parts)
+        let targs = type_args_of(t, src, ids, fn_node)
+        if targs.len() > 0 {
+            return grafel.wire.op(103, [targs, inner])
+        }
+        return inner
+    }
+    if k == ids.object_creation_expression || k == ids.implicit_object_creation_expression {
+        let ty: Vec<u8> = if k == ids.object_creation_expression { type_bytes(t, src, t.child(n, ids.f_type)) } else { new_expected(t, src, ids, n) }
+        if ty.len() == 0 { return b"?" }
+        return grafel.wire.op(107, [ty])
+    }
+    if k == ids.lambda_expression {
+        let body = t.child(n, ids.f_body)
+        if body != NONE && t.kind(body) != ids.block {
+            return grafel.wire.op(76, [dec(t.start(body).to_u64()), expr(t, src, ids, body, d + 1)])
+        }
+        return b"?"
+    }
+    if k == ids.string_literal || k == ids.raw_string_literal || k == ids.interpolated_string_expression {
+        return grafel.wire.op(83, [trim_quotes(t.text(n, src))])
+    }
+    if k == ids.integer_literal { return grafel.wire.op(107, [b"int"]) }
+    if k == ids.real_literal { return grafel.wire.op(107, [b"double"]) }
+    if k == ids.boolean_literal { return grafel.wire.op(107, [b"bool"]) }
+    if k == ids.character_literal { return grafel.wire.op(107, [b"char"]) }
+    if k == ids.null_literal { return b"?" }
+    if k == ids.parenthesized_expression {
+        for c in t.named(n) { return expr(t, src, ids, c, d + 1) }
+        return b"?"
+    }
+    if k == ids.cast_expression {
+        return grafel.wire.op(107, [type_bytes(t, src, t.child(n, ids.f_type))])
+    }
+    if k == ids.binary_expression {
+        let opn = t.child(n, ids.f_operator)
+        if opn != NONE && grafel.extract.common.bytes_eq(t.text(opn, src), b"+") {
+            return grafel.wire.op(43, [expr(t, src, ids, t.child(n, ids.f_left), d + 1), expr(t, src, ids, t.child(n, ids.f_right), d + 1)])
+        }
+        return b"?"
+    }
+    if k == ids.assignment_expression {
+        return expr(t, src, ids, t.child(n, ids.f_right), d + 1)
+    }
+    if k == ids.await_expression {
+        for c in t.named(n) { return grafel.wire.op(65, [expr(t, src, ids, c, d + 1)]) }
+        return b"?"
+    }
+    if k == ids.prefix_unary_expression || k == ids.postfix_unary_expression || k == ids.throw_expression {
+        for c in t.named(n) { return expr(t, src, ids, c, d + 1) }
+        return b"?"
+    }
+    if k == ids.array_creation_expression || k == ids.implicit_array_creation_expression || k == ids.initializer_expression {
+        let parts: Vec<Vec<u8>> = []
+        for c in t.named(n) {
+            if k == ids.array_creation_expression && (t.kind(c) == ids.array_type || t.kind(c) == ids.predefined_type || t.kind(c) == ids.identifier) { continue }
+            parts.push(expr(t, src, ids, c, d + 1))
+        }
+        return grafel.wire.op(91, parts)
+    }
+    b"?"
+}
+
+priv fn emit_locals(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, vd: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
+    let ty = type_bytes(t, src, t.child(vd, ids.f_type))
+    for c in t.named(vd) {
+        if t.kind(c) != ids.variable_declarator { continue }
+        let nm = simple_node(t, ids, t.child(c, ids.f_name))
+        if nm != NONE {
+            let init = init_of(t, src, ids, c, nm)
+            out.push(row_at('V', t.start(c), body_end, t.line(nm), t.end_line(nm), t.text(nm, src), ty.clone(), init))
+        }
+        for d in t.named(c) {
+            if d != nm && t.kind(d) != ids.identifier { walk_body(t, src, ids, d, body_end, mut out) }
+        }
+    }
+}
+
+priv fn new_expected(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+    let p = t.parent(n)
+    if p == NONE { return [] }
+    let k = t.kind(p)
+    if k == ids.variable_declarator {
+        let q = t.parent(p)
+        if q != NONE && t.kind(q) == ids.variable_declaration { return type_bytes(t, src, t.child(q, ids.f_type)) }
+    }
+    if k == ids.assignment_expression {
+        let left = t.child(p, ids.f_left)
+        if left != NONE && t.kind(left) == ids.identifier {
+            let o = std.bytes.Bytes.new()
+            o.push_byte('@')
+            o.push_bytes(t.text(left, src))
+            return o.into_vec()
+        }
+    }
+    []
+}
+
+priv fn emit_lambda_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
+    let pn = t.child(n, ids.f_parameters)
+    if pn == NONE { return }
+    let call = enclosing_call_expr(t, src, ids, n)
+    let idx: u64 = 0
+    if t.kind(pn) == ids.implicit_parameter {
+        out.push(row_at('H', t.start(n), t.end(n), t.line(n), t.end_line(n), t.text(pn, src), call, dec(0)))
+        return
+    }
+    for c in t.named(pn) {
+        let k = t.kind(c)
+        if k == ids.implicit_parameter {
+            out.push(row_at('H', t.start(n), t.end(n), t.line(c), t.end_line(c), t.text(c, src), call.clone(), dec(idx)))
+            idx += 1
+        } else if k == ids.parameter {
+            let nm = simple_node(t, ids, t.child(c, ids.f_name))
+            if nm == NONE { continue }
+            let tyn = t.child(c, ids.f_type)
+            if tyn == NONE || t.kind(tyn) == ids.implicit_type {
+                out.push(row_at('H', t.start(n), t.end(n), t.line(c), t.end_line(c), t.text(nm, src), call.clone(), dec(idx)))
+            } else {
+                let ty = type_bytes(t, src, tyn)
+                out.push(row_at('V', t.start(c), body_end, t.line(c), t.end_line(c), t.text(nm, src), ty, []))
+            }
+            idx += 1
+        }
+    }
+}
+
+priv fn enclosing_call_expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+    let p = t.parent(n)
+    while p != NONE {
+        let k = t.kind(p)
+        if k == ids.argument_list {
+            let q = t.parent(p)
+            if q != NONE && t.kind(q) == ids.invocation_expression { return expr(t, src, ids, q, 0) }
+            return []
+        }
+        if k == ids.local_declaration_statement || k == ids.expression_statement || k == ids.block || k == ids.method_declaration { return [] }
+        p = t.parent(p)
+    }
+    []
+}
+
+priv fn emit_query_vars(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+    let end = t.end(n)
+    for c in t.named(n) {
+        let k = t.kind(c)
+        if k == ids.from_clause {
+            let nm = t.child(c, ids.f_name)
+            if nm == NONE { continue }
+            let tyn = t.child(c, ids.f_type)
+            let ty: Vec<u8> = if tyn != NONE && t.kind(tyn) != ids.implicit_type { type_bytes(t, src, tyn) } else { b"var" }
+            let srcn = query_expr_child(t, ids, c, nm, tyn)
+            let init: Vec<u8> = if srcn == NONE { [] } else { expr(t, src, ids, srcn, 0) }
+            out.push(row_at('W', t.start(nm), end, t.line(nm), t.end_line(nm), t.text(nm, src), ty, init))
+        } else if k == ids.let_clause {
+            let nm = first_kind(t, ids, c, ids.identifier)
+            if nm == NONE { continue }
+            let srcn = query_expr_child(t, ids, c, nm, NONE)
+            let init: Vec<u8> = if srcn == NONE { [] } else { expr(t, src, ids, srcn, 0) }
+            out.push(row_at('V', t.start(nm), end, t.line(nm), t.end_line(nm), t.text(nm, src), b"var", init))
+        }
+    }
+}
+
+priv fn first_kind(t: bloody.treesitter.Tree, ids: Kinds, n: u32, k: u32) -> u32 {
+    for c in t.named(n) { if t.kind(c) == k { return c } }
+    NONE
+}
+
+priv fn query_expr_child(t: bloody.treesitter.Tree, ids: Kinds, n: u32, skip: u32, skip2: u32) -> u32 {
+    for c in t.named(n) {
+        let k = t.kind(c)
+        if c == skip || c == skip2 { continue }
+        if k == ids.implicit_type { continue }
+        return c
+    }
+    NONE
+}
+
+priv fn emit_call(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+    let fn_node = t.child(n, ids.f_function)
+    let (name, at) = call_target(t, src, ids, fn_node)
+    if at == NONE { return }
+    if grafel.extract.common.bytes_eq(name, b"nameof") { return }
+    out.push(row_at('C', t.start(at), t.end(n), t.line(at), t.end_line(n), name, expr(t, src, ids, n, 0), []))
+}
+
+priv fn call_target(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> (Vec<u8>, u32) {
+    if n == NONE { return ([], NONE) }
+    let k = t.kind(n)
+    if k == ids.identifier { return (t.text(n, src), n) }
+    if k == ids.generic_name {
+        let nm = simple_node(t, ids, n)
+        if nm != NONE { return (t.text(nm, src), nm) }
+        return (t.text(n, src), n)
+    }
+    if k == ids.member_access_expression || k == ids.member_binding_expression {
+        let nm = simple_node(t, ids, t.child(n, ids.f_name))
+        if nm != NONE { return (t.text(nm, src), nm) }
+    }
+    let nm = last_ident(t, ids, n)
+    if nm != NONE { return (t.text(nm, src), nm) }
+    ([], n)
+}
+
+priv fn last_ident(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
+    if t.kind(n) == ids.identifier { return n }
+    let kids = t.named(n)
+    let i = kids.len()
+    while i > 0 {
+        i -= 1
+        let got = last_ident(t, ids, kids[i])
+        if got != NONE { return got }
+    }
+    NONE
+}
+
+priv fn type_args_of(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+    if n == NONE { return [] }
+    let k = t.kind(n)
+    let gn = if k == ids.generic_name { n }
+        else if k == ids.member_access_expression || k == ids.member_binding_expression { t.child(n, ids.f_name) }
+        else { NONE }
+    if gn == NONE || t.kind(gn) != ids.generic_name { return [] }
+    for c in t.named(gn) {
+        if t.kind(c) != ids.type_argument_list { continue }
+        let raw = t.text(c, src)
+        if raw.len() >= 2 && raw[0] == '<' && raw[raw.len() - 1] == '>' {
+            return raw[1..raw.len() - 1].to_vec()
+        }
+        return raw.clone()
+    }
+    []
+}
+
+priv fn trim_quotes(s: [u8]) -> Vec<u8> {
+    if s.len() >= 2 && s[0] == 34 && s[s.len() - 1] == 34 { return s[1..s.len() - 1].to_vec() }
+    s.to_vec()
+}

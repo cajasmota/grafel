@@ -8,12 +8,234 @@ struct W {
 }
 
 struct Found { t: u32, m: u32, bind: Vec<(str, grafel.types.Typ)>, ambiguous: bool }
+
 struct Called { hit: Option<Found>, libs: Vec<grafel.types.Typ>, deleg: u32 = 4294967295 }
 
 pub fn empty_w() -> W { W { fi: 0, locals: [], memo: [], depth: 0 } }
 
 pub fn add_local(mut w: W, x: grafel.wire.Row) {
     w.locals.push_entry(text(x.a), x.clone())
+}
+
+fn spec_typ(s: str) -> grafel.types.Typ {
+    let raw = strip_global(s)
+    let dim: u32 = 0
+    let cur = raw.clone()
+    loop {
+        if ends_with(cur, "[]") {
+            dim += 1
+            cur = cur[0..cur.len() - 2].trim().clone()
+        } else if ends_with(cur, "?") {
+            cur = cur[0..cur.len() - 1].trim().clone()
+        } else { break }
+    }
+    let head = cur.clone()
+    let args: Vec<grafel.types.Typ> = []
+    if grafel.extract.common.last_byte(cur, '>') is .Some(j) {
+        if has_byte(cur, '<') {
+            let i = index_of(cur, '<')
+            let inner = cur[i + 1..j].clone()
+            for a in grafel.types.split_top(inner, ',') {
+                if a != "" { args.push(spec_typ(a)) }
+            }
+            head = cur[0..i].trim().clone()
+        }
+    }
+    if head == "?" { return grafel.types.unknown() }
+    if head == "void" { return grafel.types.unknown() }
+    let p = prims(head)
+    let full = if p != "" { p.clone() } else { head.clone() }
+    let t = if has_byte(full, '.') { grafel.types.library(full, args) } else { grafel.types.Typ { v: full.clone() } }
+    t.dim = dim
+    t
+}
+
+fn nested_id(r: R, t: u32, name: str) -> u32 {
+    for i in 0..r.tys.len() {
+        if r.tys[i].parent == t && r.tys[i].name == name { return i.to_u32() }
+    }
+    4294967295
+}
+
+fn self_typ(r: R, t: u32) -> grafel.types.Typ {
+    let a: Vec<grafel.types.Typ> = []
+    let n = r.tys[t.to_u64()].tparams.len()
+    for i in 0..n { a.push(grafel.types.Typ { v: r.tys[t.to_u64()].tparams[i].clone() }) }
+    grafel.types.project(t, a)
+}
+
+fn static_imports(r: R, fi: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = r.files[fi.to_u64()].imports.len()
+    for i in 0..n {
+        let imp = r.files[fi.to_u64()].imports[i]
+        if imp.flags.contains("static") && imp.target != "" { out.push(imp.target.clone()) }
+    }
+    let ng = r.global_statics.len()
+    for i in 0..ng { out.push(r.global_statics[i].clone()) }
+    out
+}
+
+fn ns_imports(r: R, fi: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = r.files[fi.to_u64()].imports.len()
+    for i in 0..n {
+        let imp = r.files[fi.to_u64()].imports[i]
+        if imp.alias == "" && !imp.flags.contains("static") && imp.target != "" { out.push(imp.target.clone()) }
+    }
+    let path = r.files[fi.to_u64()].path.clone()
+    let ng = r.global_usings.len()
+    for i in 0..ng {
+        let scope = r.global_usings[i].1.clone()
+        if scope == "" || path.starts_with(scope.clone()) { out.push(r.global_usings[i].0.clone()) }
+    }
+    out
+}
+
+fn parse_type(r: R, raw: str, fi: u32, at: u32) -> grafel.types.Typ {
+    parse_type_impl(r, raw, fi, at, true)
+}
+
+fn parse_type_expr(r: R, raw: str, fi: u32, at: u32) -> grafel.types.Typ {
+    parse_type_impl(r, raw, fi, at, false)
+}
+
+/// Works out all supertypes once, after all files are loaded.
+fn fill_supers(mut r: R) {
+    for t in 0..r.tys.len() {
+        let supers: Vec<grafel.types.Typ> = []
+        let n = r.tys[t].bases.len()
+        for i in 0..n {
+            let b = r.tys[t].bases[i]
+            supers.push(parse_type(r, b.text.clone(), b.file, t.to_u32()))
+        }
+        r.tys[t].supers = supers
+    }
+}
+
+fn chain(r: R, t: grafel.types.Typ) -> grafel.types.Chain {
+    let levels: Vec<grafel.types.Level> = []
+    let libs: Vec<grafel.types.Typ> = []
+    let seen: Vec<u32> = []
+    let q: Vec<grafel.types.Typ> = [t.clone()]
+    let at: u64 = 0
+    while at < q.len() {
+        let p = q[at].p
+        if p == 4294967295 {
+            if q[at].l != "" { libs.push(q[at].clone()) }
+            at += 1
+            continue
+        }
+        if seen.contains(p) {
+            at += 1
+            continue
+        }
+        seen.push(p)
+        let b = grafel.resolve.java.bind(r.tys[p.to_u64()].tparams, q[at].a)
+        let ns = r.tys[p.to_u64()].supers.len()
+        for i in 0..ns {
+            let up = r.tys[p.to_u64()].supers[i]
+            q.push(grafel.types.subst(up, b.clone()))
+        }
+        levels.push(grafel.types.Level { t: p, bind: b })
+        at += 1
+    }
+    grafel.types.Chain { levels, libs }
+}
+
+fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.types.LibHit> {
+    if d > 6 { return .None }
+    match r.lib.get_view(t.l) {
+        .None => .None,
+        .Some(l) => {
+            let b = grafel.resolve.java.bind(l.params.clone(), t.a.clone())
+            if l.methods.get_view(name) is .Some(s) {
+                return .Some(grafel.types.LibHit { spec: s.to_owned(), bind: b.clone() })
+            }
+            for i in 0..l.extends.len() {
+                if lib_method(r, grafel.types.subst(spec_typ(l.extends[i].clone()), b.clone()), name, d + 1) is .Some(h) {
+                    return .Some(h)
+                }
+            }
+            .None
+        }
+    }
+}
+
+fn type_at(r: R, fi: u32, p: u32) -> u32 {
+    let found = false
+    let best_s: u32 = 0
+    let best_e: u32 = 4294967295
+    let ty = 4294967295
+    let n = r.files[fi.to_u64()].locals.len()
+    for i in 0..n {
+        let l = r.files[fi.to_u64()].locals[i]
+        if l.s <= p && p < l.e {
+            if !found || l.s > best_s || (l.s == best_s && l.e < best_e) {
+                found = true
+                best_s = l.s
+                best_e = l.e
+                ty = l.ty
+            }
+        }
+    }
+    ty
+}
+
+fn method_at(r: R, fi: u32, p: u32) -> (u32, u32) {
+    let t = type_at(r, fi, p)
+    let cur = t
+    while cur != 4294967295 {
+        let m = method_in(r, cur, fi, p)
+        if m != 4294967295 { return (cur, m) }
+        cur = r.tys[cur.to_u64()].parent
+    }
+    (t, 4294967295)
+}
+
+fn field_typ(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<grafel.types.Typ> {
+    let c = chain(r, t)
+    for i in 0..c.levels.len() {
+        let owner = c.levels[i].t
+        let oi = owner.to_u64()
+        let nf = r.tys[oi].fields.len()
+        for f in 0..nf {
+            if r.tys[oi].fields[f].name == name {
+                let typ = r.tys[oi].fields[f].typ.clone()
+                let file = r.tys[oi].fields[f].file
+                if typ == "" {
+                    if r.tys[oi].kind == "enum" { return .Some(grafel.types.project(owner, [])) }
+                    return .Some(grafel.types.unknown())
+                }
+                let found = parse_type(r, typ, file, owner)
+                return .Some(grafel.types.subst(found, c.levels[i].bind.clone()))
+            }
+        }
+        let nm = r.tys[oi].members.len()
+        for m in 0..nm {
+            if r.tys[oi].members[m].form == "property" && r.tys[oi].members[m].name == name {
+                let ret = r.tys[oi].members[m].ret.clone()
+                let file = r.tys[oi].members[m].file
+                let found = parse_type(r, ret, file, owner)
+                return .Some(grafel.types.subst(found, c.levels[i].bind.clone()))
+            }
+        }
+    }
+    .None
+}
+
+fn visible(r: R, w: W, name: str, pos: u32) -> Option<grafel.wire.Row> {
+    match w.locals.get_view(name) {
+        .None => .None,
+        .Some(ls) => {
+            let i = ls.len()
+            while i > 0 {
+                i -= 1
+                if ls[i].s <= pos && pos < ls[i].e { return .Some(ls[i].clone()) }
+            }
+            .None
+        }
+    }
 }
 
 fn has_byte(s: str, c: u8) -> bool {
@@ -65,39 +287,6 @@ fn prims(s: str) -> str {
     }
 }
 
-fn spec_typ(s: str) -> grafel.types.Typ {
-    let raw = strip_global(s)
-    let dim: u32 = 0
-    let cur = raw.clone()
-    loop {
-        if ends_with(cur, "[]") {
-            dim += 1
-            cur = cur[0..cur.len() - 2].trim().clone()
-        } else if ends_with(cur, "?") {
-            cur = cur[0..cur.len() - 1].trim().clone()
-        } else { break }
-    }
-    let head = cur.clone()
-    let args: Vec<grafel.types.Typ> = []
-    if grafel.extract.common.last_byte(cur, '>') is .Some(j) {
-        if has_byte(cur, '<') {
-            let i = index_of(cur, '<')
-            let inner = cur[i + 1..j].clone()
-            for a in grafel.types.split_top(inner, ',') {
-                if a != "" { args.push(spec_typ(a)) }
-            }
-            head = cur[0..i].trim().clone()
-        }
-    }
-    if head == "?" { return grafel.types.unknown() }
-    if head == "void" { return grafel.types.unknown() }
-    let p = prims(head)
-    let full = if p != "" { p.clone() } else { head.clone() }
-    let t = if has_byte(full, '.') { grafel.types.library(full, args) } else { grafel.types.Typ { v: full.clone() } }
-    t.dim = dim
-    t
-}
-
 fn index_of(s: str, c: u8) -> u64 {
     let i: u64 = 0
     while i < s.len() {
@@ -112,20 +301,6 @@ fn lookup_id(r: R, full: str) -> u32 {
         .Some(ids) => if ids.len() > 0 { ids[0] } else { 4294967295 },
         .None => 4294967295,
     }
-}
-
-fn nested_id(r: R, t: u32, name: str) -> u32 {
-    for i in 0..r.tys.len() {
-        if r.tys[i].parent == t && r.tys[i].name == name { return i.to_u32() }
-    }
-    4294967295
-}
-
-fn self_typ(r: R, t: u32) -> grafel.types.Typ {
-    let a: Vec<grafel.types.Typ> = []
-    let n = r.tys[t.to_u64()].tparams.len()
-    for i in 0..n { a.push(grafel.types.Typ { v: r.tys[t.to_u64()].tparams[i].clone() }) }
-    grafel.types.project(t, a)
 }
 
 fn type_has_tparam(r: R, t: u32, name: str) -> bool {
@@ -146,34 +321,6 @@ fn alias_target(r: R, fi: u32, first: str) -> Option<str> {
         }
     }
     .None
-}
-
-fn static_imports(r: R, fi: u32) -> Vec<str> {
-    let out: Vec<str> = []
-    let n = r.files[fi.to_u64()].imports.len()
-    for i in 0..n {
-        let imp = r.files[fi.to_u64()].imports[i]
-        if imp.flags.contains("static") && imp.target != "" { out.push(imp.target.clone()) }
-    }
-    let ng = r.global_statics.len()
-    for i in 0..ng { out.push(r.global_statics[i].clone()) }
-    out
-}
-
-fn ns_imports(r: R, fi: u32) -> Vec<str> {
-    let out: Vec<str> = []
-    let n = r.files[fi.to_u64()].imports.len()
-    for i in 0..n {
-        let imp = r.files[fi.to_u64()].imports[i]
-        if imp.alias == "" && !imp.flags.contains("static") && imp.target != "" { out.push(imp.target.clone()) }
-    }
-    let path = r.files[fi.to_u64()].path.clone()
-    let ng = r.global_usings.len()
-    for i in 0..ng {
-        let scope = r.global_usings[i].1.clone()
-        if scope == "" || path.starts_with(scope.clone()) { out.push(r.global_usings[i].0.clone()) }
-    }
-    out
 }
 
 fn named(r: R, s: str, fi: u32, at: u32) -> grafel.types.Typ {
@@ -308,14 +455,6 @@ fn walk_nested(r: R, id: u32, segs: [str], from: u64) -> u32 {
     cur
 }
 
-fn parse_type(r: R, raw: str, fi: u32, at: u32) -> grafel.types.Typ {
-    parse_type_impl(r, raw, fi, at, true)
-}
-
-fn parse_type_expr(r: R, raw: str, fi: u32, at: u32) -> grafel.types.Typ {
-    parse_type_impl(r, raw, fi, at, false)
-}
-
 fn parse_type_impl(r: R, raw: str, fi: u32, at: u32, written: bool) -> grafel.types.Typ {
     let cur = strip_global(raw)
     let dim: u32 = 0
@@ -345,88 +484,6 @@ fn parse_type_impl(r: R, raw: str, fi: u32, at: u32, written: bool) -> grafel.ty
     t
 }
 
-/// Works out all supertypes once, after all files are loaded.
-fn fill_supers(mut r: R) {
-    for t in 0..r.tys.len() {
-        let supers: Vec<grafel.types.Typ> = []
-        let n = r.tys[t].bases.len()
-        for i in 0..n {
-            let b = r.tys[t].bases[i]
-            supers.push(parse_type(r, b.text.clone(), b.file, t.to_u32()))
-        }
-        r.tys[t].supers = supers
-    }
-}
-
-fn chain(r: R, t: grafel.types.Typ) -> grafel.types.Chain {
-    let levels: Vec<grafel.types.Level> = []
-    let libs: Vec<grafel.types.Typ> = []
-    let seen: Vec<u32> = []
-    let q: Vec<grafel.types.Typ> = [t.clone()]
-    let at: u64 = 0
-    while at < q.len() {
-        let p = q[at].p
-        if p == 4294967295 {
-            if q[at].l != "" { libs.push(q[at].clone()) }
-            at += 1
-            continue
-        }
-        if seen.contains(p) {
-            at += 1
-            continue
-        }
-        seen.push(p)
-        let b = grafel.resolve.java.bind(r.tys[p.to_u64()].tparams, q[at].a)
-        let ns = r.tys[p.to_u64()].supers.len()
-        for i in 0..ns {
-            let up = r.tys[p.to_u64()].supers[i]
-            q.push(grafel.types.subst(up, b.clone()))
-        }
-        levels.push(grafel.types.Level { t: p, bind: b })
-        at += 1
-    }
-    grafel.types.Chain { levels, libs }
-}
-
-fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.types.LibHit> {
-    if d > 6 { return .None }
-    match r.lib.get_view(t.l) {
-        .None => .None,
-        .Some(l) => {
-            let b = grafel.resolve.java.bind(l.params.clone(), t.a.clone())
-            if l.methods.get_view(name) is .Some(s) {
-                return .Some(grafel.types.LibHit { spec: s.to_owned(), bind: b.clone() })
-            }
-            for i in 0..l.extends.len() {
-                if lib_method(r, grafel.types.subst(spec_typ(l.extends[i].clone()), b.clone()), name, d + 1) is .Some(h) {
-                    return .Some(h)
-                }
-            }
-            .None
-        }
-    }
-}
-
-fn type_at(r: R, fi: u32, p: u32) -> u32 {
-    let found = false
-    let best_s: u32 = 0
-    let best_e: u32 = 4294967295
-    let ty = 4294967295
-    let n = r.files[fi.to_u64()].locals.len()
-    for i in 0..n {
-        let l = r.files[fi.to_u64()].locals[i]
-        if l.s <= p && p < l.e {
-            if !found || l.s > best_s || (l.s == best_s && l.e < best_e) {
-                found = true
-                best_s = l.s
-                best_e = l.e
-                ty = l.ty
-            }
-        }
-    }
-    ty
-}
-
 fn method_in(r: R, t: u32, fi: u32, p: u32) -> u32 {
     let found = false
     let best_s: u32 = 0
@@ -446,835 +503,4 @@ fn method_in(r: R, t: u32, fi: u32, p: u32) -> u32 {
         }
     }
     m1
-}
-
-fn method_at(r: R, fi: u32, p: u32) -> (u32, u32) {
-    let t = type_at(r, fi, p)
-    let cur = t
-    while cur != 4294967295 {
-        let m = method_in(r, cur, fi, p)
-        if m != 4294967295 { return (cur, m) }
-        cur = r.tys[cur.to_u64()].parent
-    }
-    (t, 4294967295)
-}
-
-fn field_typ(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<grafel.types.Typ> {
-    let c = chain(r, t)
-    for i in 0..c.levels.len() {
-        let owner = c.levels[i].t
-        let oi = owner.to_u64()
-        let nf = r.tys[oi].fields.len()
-        for f in 0..nf {
-            if r.tys[oi].fields[f].name == name {
-                let typ = r.tys[oi].fields[f].typ.clone()
-                let file = r.tys[oi].fields[f].file
-                if typ == "" {
-                    if r.tys[oi].kind == "enum" { return .Some(grafel.types.project(owner, [])) }
-                    return .Some(grafel.types.unknown())
-                }
-                let found = parse_type(r, typ, file, owner)
-                return .Some(grafel.types.subst(found, c.levels[i].bind.clone()))
-            }
-        }
-        let nm = r.tys[oi].members.len()
-        for m in 0..nm {
-            if r.tys[oi].members[m].form == "property" && r.tys[oi].members[m].name == name {
-                let ret = r.tys[oi].members[m].ret.clone()
-                let file = r.tys[oi].members[m].file
-                let found = parse_type(r, ret, file, owner)
-                return .Some(grafel.types.subst(found, c.levels[i].bind.clone()))
-            }
-        }
-    }
-    .None
-}
-
-fn visible(r: R, w: W, name: str, pos: u32) -> Option<grafel.wire.Row> {
-    match w.locals.get_view(name) {
-        .None => .None,
-        .Some(ls) => {
-            let i = ls.len()
-            while i > 0 {
-                i -= 1
-                if ls[i].s <= pos && pos < ls[i].e { return .Some(ls[i].clone()) }
-            }
-            .None
-        }
-    }
-}
-
-fn dotted(e: [u8]) -> str fails { grafel.wire.Corrupt } {
-    if e.len() == 0 { return "" }
-    if e[0] == 'v' {
-        let p = grafel.wire.split(e)?
-        let a = p.at(0)
-        return text(e[a.from..a.to])
-    }
-    if e[0] == 'f' {
-        let p = grafel.wire.split(e)?
-        let a = p.at(0)
-        let q = dotted(e[a.from..a.to])?
-        if q != "" {
-            let n = p.at(1)
-            return "$q.${text(e[n.from..n.to])}"
-        }
-    }
-    ""
-}
-
-fn args_of(p: grafel.wire.Parts) -> u64 { if p.len() > 2 { p.len() - 2 } else { 0 } }
-
-fn arg_name(e: [u8], a: grafel.wire.Span) -> str fails { grafel.wire.Corrupt } {
-    if a.to > a.from && e[a.from] == 110 {
-        let p = grafel.wire.split(e[a.from..a.to])?
-        if p.len() >= 1 {
-            let s = p.at(0)
-            return text(e[a.from + s.from..a.from + s.to])
-        }
-    }
-    ""
-}
-
-fn arg_span(e: [u8], a: grafel.wire.Span) -> grafel.wire.Span fails { grafel.wire.Corrupt } {
-    if a.to > a.from && e[a.from] == 110 {
-        let p = grafel.wire.split(e[a.from..a.to])?
-        if p.len() >= 2 {
-            let s = p.at(1)
-            return grafel.wire.Span { from: a.from + s.from, to: a.from + s.to }
-        }
-    }
-    a
-}
-
-fn unwrap_call(e: [u8]) -> (grafel.wire.Span, str) fails { grafel.wire.Corrupt } {
-    if e.len() > 0 && e[0] == 103 {
-        let p = grafel.wire.split(e)?
-        if p.len() >= 2 {
-            let t = p.at(0)
-            let c = p.at(1)
-            return (c, text(e[t.from..t.to]))
-        }
-    }
-    (grafel.wire.Span { from: 0, to: e.len() }, "")
-}
-
-fn parse_targs(r: R, s: str, fi: u32, at: u32) -> Vec<grafel.types.Typ> {
-    let out: Vec<grafel.types.Typ> = []
-    if s == "" { return out }
-    for a in grafel.types.split_top(s, ',') {
-        if a != "" { out.push(parse_type(r, a, fi, at)) }
-    }
-    out
-}
-
-fn unknown_call() -> Called { Called { hit: .None, libs: [], deleg: 4294967295 } }
-
-fn param_type(r: R, t: u32, m: u32, j: u64) -> grafel.types.Typ {
-    let ti = t.to_u64()
-    let mi = m.to_u64()
-    if j >= r.tys[ti].members[mi].params.len() { return grafel.types.unknown() }
-    let p = r.tys[ti].members[mi].params[j].clone()
-    let file = r.tys[ti].members[mi].file
-    parse_type(r, p, file, t)
-}
-
-fn returned_type(r: R, t: u32, m: u32) -> grafel.types.Typ {
-    let ti = t.to_u64()
-    let mi = m.to_u64()
-    let ret = r.tys[ti].members[mi].ret.clone()
-    let file = r.tys[ti].members[mi].file
-    parse_type(r, ret, file, t)
-}
-
-fn returned(r: R, h: Found) -> grafel.types.Typ {
-    grafel.types.subst(returned_type(r, h.t, h.m), h.bind.clone())
-}
-
-fn result_expr(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
-    if e.len() == 0 { return grafel.types.unknown() }
-    if e[0] == 'L' {
-        let p = grafel.wire.split(e)?
-        let a = p.at(0)
-        let b = p.at(1)
-        return infer_expr(r, mut w, e[b.from..b.to], grafel.extract.common.number(e[a.from..a.to]))?
-    }
-    if e[0] == 'v' || e[0] == 'f' {
-        let mg = method_group(r, mut w, e, pos)?
-        if mg is .Some(h) { return returned(r, h) }
-    }
-    grafel.types.unknown()
-}
-
-fn elem(r: R, t: grafel.types.Typ) -> grafel.types.Typ {
-    if t.dim > 0 {
-        let x = t.clone()
-        x.dim -= 1
-        return x
-    }
-    let c = chain(r, t)
-    for i in 0..c.libs.len() {
-        if lib_method(r, c.libs[i].clone(), "GetEnumerator", 0) is .Some(h) {
-            let x = grafel.types.subst(spec_typ(h.spec.clone()), h.bind.clone())
-            if x.a.len() >= 1 { return x.a[0].clone() }
-        }
-    }
-    grafel.types.unknown()
-}
-
-fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
-    // A call with written type arguments has the call itself as its second part.
-    if x.b.len() > 0 && x.b[0] == 'g' {
-        let g = grafel.wire.split(x.b)?
-        if g.len() < 2 { return grafel.types.unknown() }
-        let y = x
-        let inner = g.at(1)
-        y.b = x.b[inner.from..inner.to].to_vec()
-        return lambda_param(r, mut w, y)?
-    }
-    let p = grafel.wire.split(x.b)?
-    if p.len() < 2 || p.at(0).from == p.at(0).to { return grafel.types.unknown() }
-    let n = grafel.extract.common.number(x.c).to_u64()
-    let v = p.at(0)
-    let recv = infer_expr(r, mut w, x.b[v.from..v.to], x.s)?
-    let c = chain(r, recv)
-    let m = p.at(1)
-    let name = text(x.b[m.from..m.to])
-    for i in 0..c.libs.len() {
-        if lib_method(r, c.libs[i].clone(), name, 0) is .Some(h) {
-            let halves = h.spec.split("|")
-            if halves.len() > 1 {
-                let bar = match grafel.extract.common.last_byte(h.spec, '|') { .Some(b) => b, .None => 0 }
-                let tail = h.spec[bar + 1..h.spec.len()].clone()
-                let q = tail.split(",")
-                if n < q.len() {
-                    return grafel.types.subst(spec_typ(q[n].clone()), h.bind.clone())
-                }
-            }
-        }
-    }
-    grafel.types.unknown()
-}
-
-fn local_typ(r: R, mut w: W, name: str, pos: u32, at: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
-    let .Some(x) = visible(r, w, name, pos) else { return .None }
-    if x.k == 'H' { return .Some(lambda_param(r, mut w, x)?) }
-    let written = text(x.b)
-    if x.k == 'W' {
-        if written == "var" || written == "" {
-            let found = infer_expr(r, mut w, x.c.clone(), x.s)?
-            return .Some(elem(r, found))
-        }
-    }
-    if written == "var" || written == "" {
-        if x.c.len() == 0 { return .Some(grafel.types.unknown()) }
-        return .Some(infer_expr(r, mut w, x.c.clone(), x.s)?)
-    }
-    .Some(parse_type(r, written.clone(), w.fi, at))
-}
-
-fn infer_name(r: R, mut w: W, name: str, pos: u32, at: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
-    if local_typ(r, mut w, name, pos, at)? is .Some(t) { return t }
-    let t = at
-    while t != 4294967295 {
-        if field_typ(r, mut w, self_typ(r, t), name) is .Some(f) { return f.clone() }
-        t = r.tys[t.to_u64()].parent
-    }
-    for target in static_imports(r, w.fi) {
-        let x = parse_type(r, target.clone(), w.fi, at)
-        if x.p != 4294967295 {
-            if field_typ(r, mut w, x, name) is .Some(f) { return f.clone() }
-        }
-    }
-    parse_type_expr(r, name, w.fi, at)
-}
-
-fn infer_member(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
-    let o = p.at(0)
-    let n = p.at(1)
-    let obj = e[o.from..o.to]
-    let name = text(e[n.from..n.to])
-    let t = infer_expr(r, mut w, obj, pos)?
-    if t.known() {
-        if field_typ(r, mut w, t.clone(), name) is .Some(f) { return f.clone() }
-        if t.p != 4294967295 {
-            let id = nested_id(r, t.p, name)
-            if id != 4294967295 { return grafel.types.project(id, []) }
-        }
-        if t.l != "" {
-            if lib_method(r, t.clone(), name, 0) is .Some(h) {
-                let ret = h.spec.split("|")[0].clone()
-                if ret != "" && ret != "void" { return grafel.types.subst(spec_typ(ret), h.bind.clone()) }
-            }
-        }
-    }
-    let q = dotted(e)?
-    if q != "" {
-        let x = parse_type(r, q, w.fi, type_at(r, w.fi, pos))
-        if x.known() { return x }
-    }
-    grafel.types.unknown()
-}
-
-fn infer_expr(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || w.depth > 60 { return grafel.types.unknown() }
-    let key = grafel.extract.common.memo_key(e, pos)
-    if w.memo.get_cloned(key) is .Some(t) { return t }
-    remember(mut w, grafel.extract.common.memo_key(e, pos), grafel.types.unknown())
-    w.depth += 1
-    let t = infer1(r, mut w, e, pos)?
-    w.depth -= 1
-    remember(mut w, grafel.extract.common.memo_key(e, pos), t.clone())
-    t
-}
-
-fn remember(mut w: W, key: Vec<u8>, t: grafel.types.Typ) {
-    if !w.memo.modify(key.clone(), { v => v = t.clone() }) { w.memo.insert(key.clone(), move t.clone()) }
-}
-
-fn method_group(r: R, mut w: W, arg: [u8], pos: u32) -> Option<Found> fails { grafel.wire.Corrupt } {
-    if arg.len() == 0 { return .None }
-    let tag = arg[0]
-    if tag != 'v' && tag != 'f' { return .None }
-    let ap = grafel.wire.split(arg)?
-    if ap.len() < 1 { return .None }
-    let at = type_at(r, w.fi, pos)
-    if tag == 'v' {
-        let x = ap.at(0)
-        let name = text(arg[x.from..x.to])
-        if local_typ(r, mut w, name, pos, at)? is .Some(_) { return .None }
-        let t = at
-        while t != 4294967295 {
-            let c = chain(r, self_typ(r, t))
-            if find(r, mut w, c.levels, name, arg, grafel.extract.common.no_parts(), .None, pos, false)? is .Some(h) { return .Some(h) }
-            t = r.tys[t.to_u64()].parent
-        }
-        for target in static_imports(r, w.fi) {
-            let x2 = parse_type(r, target.clone(), w.fi, at)
-            if x2.p != 4294967295 {
-                let c = chain(r, x2)
-                if find(r, mut w, c.levels, name, arg, grafel.extract.common.no_parts(), .None, pos, false)? is .Some(h) { return .Some(h) }
-            }
-        }
-        return .None
-    }
-    if ap.len() < 2 { return .None }
-    let recv = ap.at(0)
-    let n = ap.at(1)
-    let name = text(arg[n.from..n.to])
-    let t = infer_expr(r, mut w, arg[recv.from..recv.to], pos)?
-    if !t.known() || t.dim > 0 { return .None }
-    let c = chain(r, t)
-    find(r, mut w, c.levels, name, arg, grafel.extract.common.no_parts(), .None, pos, false)?
-}
-
-fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32, targs: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
-    let c = resolve_call(r, mut w, e, p, pos)?
-    if c.hit is .Some(h) {
-        let t = returned(r, h)
-        if t.v != "" { return grafel.types.unknown() }
-        return t
-    }
-    if c.deleg != 4294967295 { return grafel.types.unknown() }
-    let v = p.at(0)
-    let n = p.at(1)
-    let recv = e[v.from..v.to]
-    let name = text(e[n.from..n.to])
-    let ts = parse_targs(r, targs, w.fi, type_at(r, w.fi, pos))
-    for i in 0..c.libs.len() {
-        if lib_method(r, c.libs[i].clone(), name, 0) is .Some(h) {
-            let ret = h.spec.split("|")[0].clone()
-            let b = h.bind.clone()
-            if ts.len() > 0 {
-                let has_t = false
-                for bi in 0..b.len() { if b[bi].0 == "T" { has_t = true } }
-                if !has_t { grafel.resolve.java.put_bind(mut b, "T", ts[0].clone()) }
-            }
-            if ret.contains("$$R") {
-                let out = grafel.types.unknown()
-                if p.len() > 2 {
-                    let a = p.at(2)
-                    let aspan = arg_span(e, a)?
-                    out = result_expr(r, mut w, e[aspan.from..aspan.to], pos)?
-                }
-                grafel.resolve.java.put_bind(mut b, "$$R", out)
-            }
-            return grafel.types.subst(spec_typ(ret), b)
-        }
-    }
-    if recv.len() > 0 && p.len() == 2 {
-        let t = infer_expr(r, mut w, recv, pos)?
-        if t.p != 4294967295 && r.tys[t.p.to_u64()].kind == "record" {
-            if field_typ(r, mut w, t, name) is .Some(f) { return f.clone() }
-        }
-        if t.p != 4294967295 && r.tys[t.p.to_u64()].kind == "delegate" { return grafel.types.unknown() }
-    }
-    grafel.types.unknown()
-}
-
-fn infer1(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
-    let at = type_at(r, w.fi, pos)
-    let p = grafel.wire.split(e)?
-    let tag = e[0]
-    if tag == 't' {
-        if at != 4294967295 { return self_typ(r, at) }
-    } else if tag == 's' {
-        if at != 4294967295 {
-            let ns = r.tys[at.to_u64()].supers.len()
-            for i in 0..ns {
-                let up = r.tys[at.to_u64()].supers[i]
-                if up.p == 4294967295 || r.tys[up.p.to_u64()].kind != "interface" { return up.clone() }
-            }
-            if r.tys[at.to_u64()].supers.len() > 0 { return r.tys[at.to_u64()].supers[0].clone() }
-        }
-    } else if tag == 'S' {
-        return grafel.types.library("System.String", [])
-    } else if tag == '+' {
-        for i in 0..p.len() {
-            let x = p.at(i)
-            let t = infer_expr(r, mut w, e[x.from..x.to], pos)?
-            if t.l == "System.String" { return t }
-        }
-    } else if tag == 'k' {
-        let x = p.at(0)
-        let raw = text(e[x.from..x.to])
-        if raw.len() > 0 && raw.byte(0) == '@' {
-            let name = raw[1..raw.len()].clone()
-            if local_typ(r, mut w, name.clone(), pos, at)? is .Some(t) { return t }
-            return grafel.types.unknown()
-        }
-        return parse_type(r, raw, w.fi, at)
-    } else if tag == 'a' {
-        let x = p.at(0)
-        let t = infer_expr(r, mut w, e[x.from..x.to], pos)?
-        if t.dim > 0 {
-            let y = t.clone()
-            y.dim -= 1
-            return y
-        }
-        if t.l == "System.Collections.Generic.Dictionary" && t.a.len() >= 2 { return t.a[1].clone() }
-        if t.a.len() >= 1 { return t.a[0].clone() }
-    } else if tag == 'v' {
-        let x = p.at(0)
-        return infer_name(r, mut w, text(e[x.from..x.to]), pos, at)?
-    } else if tag == 'f' {
-        return infer_member(r, mut w, e, p, pos)?
-    } else if tag == 'c' {
-        return infer_call(r, mut w, e, p, pos, "")?
-    } else if tag == 'n' {
-        if p.len() >= 2 {
-            let x = p.at(1)
-            return infer_expr(r, mut w, e[x.from..x.to], pos)?
-        }
-    } else if tag == 'g' {
-        if p.len() >= 2 {
-            let x = p.at(0)
-            let y = p.at(1)
-            let targs = text(e[x.from..x.to])
-            let inner = e[y.from..y.to]
-            let ip = grafel.wire.split(inner)?
-            return infer_call(r, mut w, inner, ip, pos, targs)?
-        }
-    } else if tag == 'A' {
-        let x = p.at(0)
-        let t = infer_expr(r, mut w, e[x.from..x.to], pos)?
-        if t.l == "System.Threading.Tasks.Task" && t.a.len() >= 1 { return t.a[0].clone() }
-        if t.l == "System.Threading.Tasks.ValueTask" && t.a.len() >= 1 { return t.a[0].clone() }
-    }
-    grafel.types.unknown()
-}
-
-@derive(Copy)
-struct Cand { t: u32, m: u32, level: u64, omitted: u32 }
-struct Shape { idx: Vec<u64>, omitted: u32 }
-
-fn seen_params(r: R, c: [Cand], x: MemberRow) -> bool {
-    for i in 0..c.len() {
-        let yt = c[i].t.to_u64()
-        let ym = c[i].m.to_u64()
-        if r.tys[yt].members[ym].params.len() == x.params.len() {
-            let ok = true
-            for j in 0..x.params.len() {
-                if r.tys[yt].members[ym].params[j] != x.params[j] { ok = false; break }
-            }
-            if ok { return true }
-        }
-    }
-    false
-}
-
-fn shape_of(x: MemberRow, e: [u8], p: grafel.wire.Parts) -> Option<Shape> fails { grafel.wire.Corrupt } {
-    let np = x.params.len()
-    let assigned: Vec<bool> = []
-    for i in 0..np { assigned.push(false) }
-    let idx: Vec<u64> = []
-    let variadic = np > 0 && x.variadic.len() >= np && x.variadic[np - 1]
-    let next: u64 = 0
-    for j in 0..args_of(p) {
-        let a = p.at(j + 2)
-        let nm = arg_name(e, a)?
-        if nm != "" {
-            let found: u64 = 4294967295
-            for k in 0..np {
-                if k < x.pnames.len() && x.pnames[k] == nm { found = k }
-            }
-            if found == 4294967295 || assigned[found] { return .None }
-            assigned[found] = true
-            idx.push(found)
-        } else {
-            while next < np && assigned[next] { next += 1 }
-            if variadic && next >= np - 1 {
-                assigned[np - 1] = true
-                idx.push(np - 1)
-            } else {
-                if next >= np { return .None }
-                assigned[next] = true
-                idx.push(next)
-                next += 1
-            }
-        }
-    }
-    let omitted: u32 = 0
-    for i in 0..np {
-        if assigned[i] { continue }
-        let has_def = i < x.defaults.len() && x.defaults[i]
-        let is_var = i < x.variadic.len() && x.variadic[i]
-        if !has_def && !is_var { return .None }
-        omitted += 1
-    }
-    .Some(Shape { idx, omitted })
-}
-
-fn candidates(r: R, ls: [grafel.types.Level], name: str, e: [u8], p: grafel.wire.Parts, argc: Option<u64>) -> Vec<Cand> fails { grafel.wire.Corrupt } {
-    let c: Vec<Cand> = []
-    for l in 0..ls.len() {
-        let t = ls[l].t.to_u64()
-        let ms = r.tys[t].members.len()
-        for i in 0..ms {
-            if r.tys[t].members[i].name != name || r.tys[t].members[i].ret == "" || r.tys[t].members[i].form == "property" || r.tys[t].members[i].form == "constructor" { continue }
-            if seen_params(r, c, r.tys[t].members[i]) { continue }
-            let omitted: u32 = 0
-            if argc is .Some(_) {
-                let osh = shape_of(r.tys[t].members[i], e, p)?
-                let sh = match osh {
-                    .Some(s) => s,
-                    .None => continue,
-                }
-                omitted = sh.omitted
-            }
-            c.push(Cand { t: ls[l].t, m: i.to_u32(), level: l, omitted })
-        }
-    }
-    c
-}
-
-fn fit(r: R, a: grafel.types.Typ, want: grafel.types.Typ) -> i64 {
-    if !a.known() || !want.known() { return 0 }
-    if a.p == want.p && a.l == want.l && a.dim == want.dim { return 4 }
-    if want.l == "System.Object" { return 1 }
-    if a.p != 4294967295 {
-        let c = chain(r, a)
-        let ok = false
-        for i in 0..c.levels.len() { ok = ok || (c.levels[i].t == want.p && want.p != 4294967295) }
-        for i in 0..c.libs.len() { ok = ok || (c.libs[i].l == want.l && want.l != "") }
-        if ok { return 2 }
-        return 0 - 6
-    }
-    if a.l != "" && want.l != "" { return 0 - 3 }
-    0
-}
-
-fn param_want(r: R, h: Cand, j: u64) -> grafel.types.Typ {
-    let t = param_type(r, h.t, h.m, j)
-    let ti = h.t.to_u64()
-    let mi = h.m.to_u64()
-    if j < r.tys[ti].members[mi].variadic.len() && r.tys[ti].members[mi].variadic[j] && t.dim > 0 {
-        let y = t.clone()
-        y.dim -= 1
-        return y
-    }
-    t
-}
-
-fn score(r: R, mut w: W, h: Cand, b: [(str, grafel.types.Typ)], e: [u8], p: grafel.wire.Parts, pos: u32) -> i64
-    fails { grafel.wire.Corrupt }
-{
-    let osh = shape_of(r.tys[h.t.to_u64()].members[h.m.to_u64()], e, p)?
-    let sh = match osh {
-        .Some(s) => s,
-        .None => return 0 - 1073741824,
-    }
-    let s: i64 = 0
-    for j in 0..args_of(p) {
-        if j >= sh.idx.len() { break }
-        let k = sh.idx[j]
-        let a = p.at(j + 2)
-        let asp = arg_span(e, a)?
-        let at = infer_expr(r, mut w, e[asp.from..asp.to], pos)?
-        let written = param_want(r, h, k)
-        let want = grafel.types.subst(written, b)
-        s += fit(r, at, want)
-    }
-    s
-}
-
-fn find(r: R, mut w: W, ls: [grafel.types.Level], name: str, e: [u8], p: grafel.wire.Parts, argc: Option<u64>, pos: u32, allow_ctor: bool) -> Option<Found> fails { grafel.wire.Corrupt } {
-    let c = candidates(r, ls, name, e, p, argc)?
-    if c.len() == 0 { return .None }
-    let best: u64 = 0
-    let tie = false
-    if c.len() > 1 {
-        let bs: i64 = 0 - 1073741824
-        let bom = c[0].omitted
-        bs = score(r, mut w, c[0], ls[c[0].level].bind.clone(), e, p, pos)?
-        for i in 1..c.len() {
-            let s = score(r, mut w, c[i], ls[c[i].level].bind.clone(), e, p, pos)?
-            let om = c[i].omitted
-            if om < bom || (om == bom && s > bs) {
-                best = i
-                bs = s
-                bom = om
-                tie = false
-            } else if om == bom && s == bs {
-                tie = true
-            }
-        }
-    }
-    .Some(Found { t: c[best].t, m: c[best].m, bind: ls[c[best].level].bind.clone(), ambiguous: tie })
-}
-
-fn extension_allowed(r: R, fi: u32, ty: u32) -> bool {
-    let ns = r.tys[ty.to_u64()].ns.clone()
-    if ns == "" { return false }
-    let fns = r.files[fi.to_u64()].ns.clone()
-    if fns == ns { return true }
-    for u in ns_imports(r, fi) { if u == ns { return true } }
-    let full = r.tys[ty.to_u64()].full.clone()
-    for s in static_imports(r, fi) { if s == full { return true } }
-    false
-}
-
-fn find_extension(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, recv: grafel.types.Typ, name: str, pos: u32) -> Option<Found> fails { grafel.wire.Corrupt } {
-    let argc = args_of(p)
-    let best: u64 = 0
-    let found = false
-    let tie = false
-    let bs: i64 = 0 - 1073741824
-    for t in 0..r.tys.len() {
-        if r.tys[t].kind != "class" { continue }
-        if !extension_allowed(r, w.fi, t.to_u32()) { continue }
-        let ms = r.tys[t].members.len()
-        for m in 0..ms {
-            if r.tys[t].members[m].form != "extension" || r.tys[t].members[m].name != name { continue }
-            if r.tys[t].members[m].params.len() != argc + 1 { continue }
-            let xf = r.tys[t].members[m].file
-            let first = parse_type(r, r.tys[t].members[m].params[0].clone(), xf, t.to_u32())
-            let s0 = score_ext_first(r, recv.clone(), first)
-            if s0 < 0 { continue }
-            let s = s0
-            for j in 0..argc {
-                let a = p.at(j + 2)
-                let at = infer_expr(r, mut w, e[a.from..a.to], pos)?
-                let want = parse_type(r, r.tys[t].members[m].params[j + 1].clone(), xf, t.to_u32())
-                s += fit(r, at, want)
-            }
-            if !found || s > bs {
-                best = t * 4294967296 + m
-                bs = s
-                found = true
-                tie = false
-            } else if s == bs { tie = true }
-        }
-    }
-    if !found { return .None }
-    .Some(Found { t: (best / 4294967296).to_u32(), m: (best % 4294967296).to_u32(), bind: [], ambiguous: tie })
-}
-
-fn score_ext_first(r: R, recv: grafel.types.Typ, first: grafel.types.Typ) -> i64 {
-    let f = fit(r, recv, first)
-    if f < 0 { return 0 - 100 }
-    f
-}
-
-fn static_owner(r: R, target: str, fi: u32, at: u32) -> grafel.types.Typ {
-    let x = parse_type(r, target.clone(), fi, at)
-    x
-}
-
-fn call_ctor(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32, base: bool) -> Called fails { grafel.wire.Corrupt } {
-    let at = type_at(r, w.fi, pos)
-    if at == 4294967295 { return unknown_call() }
-    let target = if base {
-        let found: u32 = 4294967295
-        let ns = r.tys[at.to_u64()].supers.len()
-        for i in 0..ns {
-            let up = r.tys[at.to_u64()].supers[i]
-            if up.p != 4294967295 && r.tys[up.p.to_u64()].kind != "interface" { found = up.p; break }
-            if up.l != "" { return Called { hit: .None, libs: [up.clone()], deleg: 4294967295 } }
-        }
-        found
-    } else { at }
-    if target == 4294967295 { return unknown_call() }
-    let argc = args_of(p)
-    let best: u32 = 4294967295
-    let ts: i64 = 0 - 1073741824
-    let tie = false
-    let found = false
-    let ms = r.tys[target.to_u64()].members.len()
-    for m in 0..ms {
-        if r.tys[target.to_u64()].members[m].form != "constructor" || r.tys[target.to_u64()].members[m].ret != "" { continue }
-        if r.tys[target.to_u64()].members[m].params.len() != argc { continue }
-        let xf = r.tys[target.to_u64()].members[m].file
-        let s: i64 = 0
-        for j in 0..argc {
-            let a = p.at(j + 2)
-            let atp = infer_expr(r, mut w, e[a.from..a.to], pos)?
-            let want = parse_type(r, r.tys[target.to_u64()].members[m].params[j].clone(), xf, target)
-            s += fit(r, atp, want)
-        }
-        if !found || s > ts {
-            best = m.to_u32()
-            ts = s
-            found = true
-            tie = false
-        } else if s == ts { tie = true }
-    }
-    if !found { return unknown_call() }
-    Called { hit: .Some(Found { t: target, m: best, bind: [], ambiguous: tie }), libs: [], deleg: 4294967295 }
-}
-
-fn is_capital(s: str) -> bool {
-    s.len() > 0 && s.byte(0) >= 'A' && s.byte(0) <= 'Z'
-}
-
-fn has_var_or_field(r: R, mut w: W, name: str, pos: u32, at: u32) -> bool fails { grafel.wire.Corrupt } {
-    if local_typ(r, mut w, name, pos, at)? is .Some(_) { return true }
-    let t = at
-    while t != 4294967295 {
-        if field_typ(r, mut w, self_typ(r, t), name.clone()) is .Some(_) { return true }
-        t = r.tys[t.to_u64()].parent
-    }
-    false
-}
-
-fn bare_call(name: str) -> Called {
-    let libs: Vec<grafel.types.Typ> = [grafel.types.Typ { v: name.clone() }]
-    Called { hit: .None, libs, deleg: 4294967295 }
-}
-
-fn resolve_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
-    if p.len() < 2 { return unknown_call() }
-    let v = p.at(0)
-    let n = p.at(1)
-    let recv = e[v.from..v.to]
-    let name = text(e[n.from..n.to])
-    if recv.len() > 0 && (name == "this" || name == "base") {
-        return call_ctor(r, mut w, e, p, pos, name == "base")?
-    }
-    let at = type_at(r, w.fi, pos)
-    let argc: Option<u64> = .Some(args_of(p))
-    let libs: Vec<grafel.types.Typ> = []
-    if recv.len() == 0 {
-        if local_typ(r, mut w, name, pos, at)? is .Some(t) {
-            if t.p != 4294967295 && r.tys[t.p.to_u64()].kind == "delegate" {
-                return Called { hit: .None, libs: [], deleg: t.p }
-            }
-        }
-        let t = at
-        while t != 4294967295 {
-            let c = chain(r, self_typ(r, t))
-            if find(r, mut w, c.levels.clone(), name, e, p, argc, pos, false)? is .Some(h) {
-                return Called { hit: .Some(h), libs: [], deleg: 4294967295 }
-            }
-            for i in 0..c.libs.len() { libs.push(c.libs[i].clone()) }
-            t = r.tys[t.to_u64()].parent
-        }
-        for target in static_imports(r, w.fi) {
-            let x = static_owner(r, target.clone(), w.fi, at)
-            if x.p != 4294967295 {
-                let c = chain(r, x)
-                if find(r, mut w, c.levels.clone(), name, e, p, argc, pos, false)? is .Some(h) {
-                    return Called { hit: .Some(h), libs: [], deleg: 4294967295 }
-                }
-                for i in 0..c.libs.len() { libs.push(c.libs[i].clone()) }
-            } else if x.l != "" {
-                libs.push(x)
-            }
-        }
-        return Called { hit: .None, libs, deleg: 4294967295 }
-    }
-    let t = infer_expr(r, mut w, recv, pos)?
-    if !t.known() || t.dim > 0 {
-        if t.dim == 0 && recv.len() > 0 && recv[0] == 118 {
-            let rp = grafel.wire.split(recv)?
-            if rp.len() >= 1 {
-                let rs = rp.at(0)
-                let nm = text(recv[rs.from..rs.to])
-                if is_capital(nm.clone()) && !has_var_or_field(r, mut w, nm, pos, at)? {
-                    return bare_call(nm.clone())
-                }
-            }
-        }
-        return unknown_call()
-    }
-    let c = chain(r, t.clone())
-    if t.p != 4294967295 {
-        if find(r, mut w, c.levels.clone(), name, e, p, argc, pos, false)? is .Some(h) {
-            return Called { hit: .Some(h), libs: [], deleg: 4294967295 }
-        }
-        if find_extension(r, mut w, e, p, t.clone(), name, pos)? is .Some(h) {
-            return Called { hit: .Some(h), libs: [], deleg: 4294967295 }
-        }
-    }
-    Called { hit: .None, libs: c.libs.clone(), deleg: 4294967295 }
-}
-
-fn creation_type(r: R, fi: u32, at: u32, raw: str, pos: u32) -> u32 {
-    let s = raw.trim().clone()
-    if s == "" || s == "?" { return 4294967295 }
-    if s.len() > 0 && s.byte(0) == '@' {
-        return 4294967295
-    }
-    let t = parse_type(r, s, fi, at)
-    t.p
-}
-
-fn creation_from_var(r: R, mut w: W, raw: str, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
-    let s = raw.trim().clone()
-    if s.len() > 0 && s.byte(0) == '@' {
-        let name = s[1..s.len()].clone()
-        let at = type_at(r, w.fi, pos)
-        if local_typ(r, mut w, name.clone(), pos, at)? is .Some(t) { return t }
-        let t2 = at
-        while t2 != 4294967295 {
-            if field_typ(r, mut w, self_typ(r, t2), name.clone()) is .Some(f) { return f.clone() }
-            t2 = r.tys[t2.to_u64()].parent
-        }
-    }
-    grafel.types.unknown()
-}
-
-fn chain_has(r: R, c: grafel.types.Chain, iface: u32) -> bool {
-    for i in 0..c.levels.len() { if c.levels[i].t == iface { return true } }
-    false
-}
-
-fn implementations(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, iface: u32, pos: u32) -> Vec<Found> fails { grafel.wire.Corrupt } {
-    let out: Vec<Found> = []
-    let n = p.at(1)
-    let mname = text(e[n.from..n.to])
-    let argc: Option<u64> = .Some(args_of(p))
-    for t in 0..r.tys.len() {
-        let ti = t.to_u32()
-        if ti == iface || r.tys[t].kind == "interface" { continue }
-        let c = chain(r, self_typ(r, ti))
-        if !chain_has(r, c, iface) { continue }
-        if find(r, mut w, c.levels, mname.clone(), e, p, argc, pos, false)? is .Some(h) {
-            let dup = false
-            for k in 0..out.len() { if out[k].t == h.t && out[k].m == h.m { dup = true; break } }
-            if !dup { out.push(h) }
-        }
-        if out.len() > 5 { return out }
-    }
-    out
 }
