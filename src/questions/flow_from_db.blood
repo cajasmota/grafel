@@ -215,36 +215,6 @@ priv fn flow_receivers(db: bloody.sqlite.Db, mut st: FlowState, qid: i64) -> Vec
     out
 }
 
-priv fn flow_lower_byte(c: u8) -> u8 {
-    if c >= 65 && c <= 90 { c + 32 } else { c }
-}
-
-priv fn flow_has_topic(s: str) -> bool {
-    let b = std.bytes.of_str(s)
-    if b.len() < 5 { return false }
-    let i: u64 = 0
-    while i + 5 <= b.len() {
-        if flow_lower_byte(b[i]) == 116 && flow_lower_byte(b[i + 1]) == 111 && flow_lower_byte(b[i + 2]) == 112
-            && flow_lower_byte(b[i + 3]) == 105 && flow_lower_byte(b[i + 4]) == 99 { return true }
-        i += 1
-    }
-    false
-}
-
-/// Whether queue-like node `id` is a topic: a topic form, or its own name, extra or a fact says topic.
-priv fn flow_is_topic(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let r = flow_row(db, mut st, id)?
-    if r.form == 17 { return true }
-    if flow_has_topic(r.name.clone()) || flow_has_topic(r.extra.clone()) { return true }
-    let s = db.prepare("select key, value from fact where subject = ?1")?
-    defer s.finalize()?
-    s.bind_i64(1, id)?
-    while s.step()? {
-        if flow_has_topic(s.column_text(1)?.clone()) { return true }
-    }
-    false
-}
-
 /// The `qname` fact of a node, made from `app` and `path` when it is missing.
 priv fn flow_qname(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.qnames.get_cloned(id) is .Some(q) { return q }

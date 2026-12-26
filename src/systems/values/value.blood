@@ -859,15 +859,6 @@ pub fn path_of(toks: [Tok]) -> (str, bool) {
     let text = std.text.from_utf8(out) ?? ""
     if text.len() == 0 { ("/", tail) } else { (text, tail) }
 }
-pub fn has_literal(mut vs: Values, v: u32) -> bool {
-    let es = expand(mut vs, v)
-    for toks in move es {
-        let (path, _) = path_of(toks)
-        let bare = path.replace("{}", "")
-        if !has_alnum(bare) { return false }
-    }
-    true
-}
 /// Views of a value for the evaluator and its dump.
 pub fn val_kind(vs: Values, v: u32) -> u8 { vs.vals[v.to_u64()].kind }
 pub fn val_a(vs: Values, v: u32) -> u32 { vs.vals[v.to_u64()].a }
@@ -876,7 +867,6 @@ pub fn val_len(vs: Values, v: u32) -> u32 { vs.vals[v.to_u64()].len.to_u32() }
 pub fn val_child(vs: Values, v: u32, i: u32) -> u32 { vs.kids[vs.vals[v.to_u64()].start + i.to_u64()] }
 pub fn fn_at(vs: Values, id: u32) -> (u32, u32) { vs.funcs[id.to_u64()] }
 pub fn text_at(vs: Values, id: u32) -> str { vs.texts[id.to_u64()].clone() }
-pub fn text_val(vs: Values, v: u32) -> str { text_of(vs, v) }
 /// Joins a key and its value to an object value.
 pub fn obj_append(mut vs: Values, v: u32, name: str, val: u32) -> u32 {
     let at = vs.vals[v.to_u64()].start
@@ -887,7 +877,6 @@ pub fn obj_append(mut vs: Values, v: u32, name: str, val: u32) -> u32 {
     ks.push(val)
     make(mut vs, K_O, 0, 0, ks.view_of())
 }
-pub fn value_kind(v: u8) -> str { kind_name(v) }
 fn has_alnum(s: str) -> bool {
     for i in 0..s.len() {
         let b = s.byte(i)

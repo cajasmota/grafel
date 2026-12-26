@@ -473,7 +473,7 @@ priv fn leftover(name: str) -> bool {
         "analysis.ent.tmp", "analysis.com.tmp", "analysis.flw.tmp", "search.idx.tmp", "search.vec.tmp", "all.record.tmp",
         "lean.graph.tmp", "links.tmp", "communities.txt.tmp", "flows.txt.tmp", "cycles.txt.tmp", "modules.txt.tmp",
         "syntax.extra.tmp", "extra.inputs.tmp", "lean.facts.tmp", "files.record.tmp", "files.run.tmp", "files.run"]
-    for f in grafel.build.graph_files() { ours.push("$f.tmp") }
+    for f in old_graph_files() { ours.push("$f.tmp") }
     if ours.contains(name) { return true }
     // Earlier versions wrote through std.sys.Fs.write, which leaves `.<name>.blood-tmp-...` when killed.
     for f in ours { if name.starts_with(".$f.blood-tmp-") { return true } }
@@ -1989,20 +1989,17 @@ priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFl
     std.crypto.sha256(b.view_of())
 }
 
-/// The files of a graph folder that a build writes.
-priv fn graph_outputs() -> Vec<str> {
-    let out: Vec<str> = []
-    for f in grafel.build.graph_files() { out.push(f.clone()) }
-    out.push(grafel.build.suffix_name())
-    out.push(grafel.build.stamp_name())
-    out
+/// Files that an earlier version wrote beside a graph. graph.db replaces them: they are only removed, never read.
+pub fn old_graph_files() -> Vec<str> {
+    ["entities.dat", "entities.off", "names.idx", "links.dat", "external.dat", "out.off", "out.to", "out.kind", "in.off", "in.from",
+        "rank.dat", "kinds.dat", "names.sfx", "graph.stamp"]
 }
 
 /// Every output a run leaves in its folder. Without `graph` the folder holds one language of several, and no graph.
 priv fn outputs(l: grafel.syntax.Lang, graph: bool = true, lean: bool = false) -> Vec<str> {
     let out: Vec<str> = ["syntax.facts", "syntax.index", "syntax.text"]
     if lean { out.push("lean.facts") }
-    if graph { for f in graph_outputs() { out.push(f.clone()) } }
+    if graph { for f in old_graph_files() { out.push(f.clone()) } }
     out.push("src.path")
     out
 }
@@ -2267,7 +2264,7 @@ priv fn extra_digest(dir: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.
 
 /// Whether the build made an output durable itself (the graph files and names.sfx).
 priv fn built_here(name: str) -> bool {
-    graph_outputs().contains(name)
+    old_graph_files().contains(name)
 }
 
 /// Writes run.record for a run that has finished: `before` is what `before` saw when it began, and the outputs are
@@ -2401,7 +2398,7 @@ priv fn graph_names(langs: [str], lean: str = "", no_calls: bool = false) -> Vec
     out.push("cross/entities.facts")
     out.push("cross/links.facts")
     out.push("cross/inputs")
-    for f in graph_outputs() { out.push(f.clone()) }
+    for f in old_graph_files() { out.push(f.clone()) }
     out
 }
 

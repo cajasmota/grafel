@@ -797,14 +797,6 @@ pub fn not_read(path: str, names: [str], limit: u64) -> Vec<NotRead> needs { std
     if found.len() > limit { found.slice(0, limit) } else { found }
 }
 
-/// `212 .rs, 14 .kt`: the files of each such ending, the most first; "" when there is none.
-pub fn unsupported(path: str, names: [str]) -> str needs { std.sys.Fs } fails { BadEndings } {
-    let found = counted(path, names)?
-    let parts: Vec<str> = []
-    for f in found { parts.push("${f.files} ${f.ending}") }
-    std.text.join(parts, ", ")
-}
-
 /// Whether a path is test code: by a folder or by the name of the file, in the manner of each language.
 pub fn is_test(p: str) -> bool {
     for w in ["_test.", ".test.", ".spec.", "/test/", "/tests/", "/__tests__/", "/e2e/", "/testdata/", ".Tests/", "Test.java", "Tests.java", "IT.java", "Tests.cs", "Test.cs"] {

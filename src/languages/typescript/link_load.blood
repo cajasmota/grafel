@@ -257,15 +257,6 @@ fn meta_static(r: R, fi: u32, owner: str, prop: str) -> Option<Vec<u8>> {
     .None
 }
 
-fn meta_lazy(r: R, fi: u32, owner: str) -> Option<str> {
-    if fi >= r.meta.len().to_u32() { return .None }
-    let fm = r.meta[fi.to_u64()]
-    for i in 0..fm.lazies.len() {
-        if fm.lazies[i].0 == owner { return .Some(fm.lazies[i].1.clone()) }
-    }
-    .None
-}
-
 fn put_ref(mut m: Map<str, grafel.types.Ref>, name: str, module: str, orig: str) {
     if !m.modify(name, { v => { v.module = module.clone(); v.name = orig.clone() } }) {
         m.insert(name.clone(), grafel.types.Ref { module: module.clone(), name: orig.clone() })

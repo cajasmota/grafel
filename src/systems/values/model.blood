@@ -231,9 +231,6 @@ fn release_index(move ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let Index { db, .. } = move ix
     let _ = try db.close_keep()
 }
-fn release_db(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let _ = try db.close_keep()
-}
 fn read_langs(db: bloody.sqlite.Db) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Vec<str> = []
     let s = db.prepare("select value from meta where key = 'langs'")?
@@ -496,10 +493,6 @@ fn build_file_maps(mut ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
 pub fn open_index(dir: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     open_index_at(dir, "$dir/graph.db")?
-}
-pub fn open_index_part(dir: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
-    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
-    open_index_at(dir, "$dir/graph.db.part")?
 }
 pub fn open_index_part_root(dir: str, root: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {

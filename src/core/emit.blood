@@ -97,10 +97,6 @@ pub fn Sink.stats(s: Sink) -> Vec<(str, u64)> {
     out
 }
 
-priv fn count(mut s: Sink, what: str) {
-    if !s.counts.modify(what, { v => v += 1 }) { s.counts.insert(what.clone(), 1) }
-}
-
 priv fn put_text(mut out: std.bytes.Bytes, s: str) {
     grafel.wire.put_uvarint(mut out, s.len())
     out.push_str(s)
@@ -161,6 +157,3 @@ priv fn put_link(mut s: Sink, from: Id, kind: str, to: Id, text: str, how: str, 
 
 /// An annotation found on a class, method or field, with its arguments as encoded expressions.
 pub struct Note { name: str, args: Vec<(str, Vec<u8>)>, s: u32, e: u32, line: u32 }
-/// Where a note sits. `class_notes` are those of the class around it.
-pub struct Place { on: str, self_id: Id, file: str }
-

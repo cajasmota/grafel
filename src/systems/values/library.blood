@@ -203,9 +203,6 @@ pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, bloody.sqlite.DbFlat 
         std.Malformed { .. } => AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] },
     }
 }
-pub fn no_aws() -> AwsRules {
-    AwsRules { gates: [], ops: [], op_at: [], aliases: [], document: [], handles: [], handle_ops: [], files: [], templates: [], listeners: [], side: [] }
-}
 fn lib_kind(r: HttpRules, i: u64) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if i < r.kinds.len() { r.kinds[i].clone() } else { "" }
 }
@@ -246,13 +243,6 @@ pub fn lib_is_http_file(ix: Index, fid: u32, hr: HttpRules, tails: Map<(str, str
             .Some(t) => if t != fid && lib_import_has_http(ix, t, hr) { return true },
             .None => {}
         }
-    }
-    false
-}
-fn lib_is_imported_module(m: FileModel, mod: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    for k in m.imports.keys_view() {
-        let (modn, _) = m.imports.get_cloned(k) ?? ("", "")
-        if modn == mod { return true }
     }
     false
 }

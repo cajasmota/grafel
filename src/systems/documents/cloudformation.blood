@@ -183,15 +183,6 @@ fn cfn_dir(path: str) -> str {
     ""
 }
 
-fn cfn_last_word(s: str) -> str {
-    let i = s.len()
-    while i > 0 {
-        if s.byte(i - 1) == '.' || s.byte(i - 1) == '/' { return s[i..s.len()].clone() }
-        i -= 1
-    }
-    s.clone()
-}
-
 fn cfn_norm_path(p: str) -> str {
     let out: Vec<str> = []
     for part in p.split("/") {
@@ -257,10 +248,6 @@ fn cfn_canon(k: str) -> str {
 
 fn cfn_text_val(s: str) -> CfnVal { CfnVal { text: s.clone(), res: "" } }
 fn cfn_open_val() -> CfnVal { CfnVal { text: "{}", res: "" } }
-
-fn cfn_join_res(a: str, b: str) -> str {
-    if a != "" { a.clone() } else { b.clone() }
-}
 
 fn cfn_list_parts(t: Tree, n: u32) -> Vec<u32> {
     if n == NONE || cfn_kind(t, n) != LIST { return [] }

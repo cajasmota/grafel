@@ -50,14 +50,6 @@ fn line_indent(p: Yp, i: u64) -> u64 fails { Bad } {
     j - s
 }
 
-fn is_blank_line(p: Yp, i: u64) -> bool fails { Bad } {
-    let ind = line_indent(p, i)?
-    let j = lstart(p, i) + ind
-    let e = lend(p, i)
-    if j >= e { return true }
-    p.b[j] == '#'
-}
-
 /// Skips blank and comment lines, then points at the first content byte.
 fn next_content(mut p: Yp) -> Option<u64> fails { Bad } {
     while p.li < p.lines.len() {

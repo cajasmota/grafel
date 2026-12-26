@@ -298,13 +298,6 @@ priv fn write_params(mut cbytes: std.bytes.Bytes, p: ParamList) {
     cbytes.push_bytes(flags.into_vec())
 }
 
-priv fn split_first(s: [u8], sep: u8) -> (Vec<u8>, Vec<u8>) {
-    for i in 0..s.len() {
-        if s[i] == sep { return (s[0..i].to_vec(), s[i + 1..s.len()].to_vec()) }
-    }
-    (s.to_vec(), [])
-}
-
 priv fn mk(k: u8, t: bloody.treesitter.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
@@ -1124,4 +1117,3 @@ priv fn bytes_eq(x: [u8], y: [u8]) -> bool {
     for i in 0..x.len() { if x[i] != y[i] { return false } }
     true
 }
-

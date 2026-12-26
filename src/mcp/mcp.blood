@@ -107,11 +107,6 @@ priv fn look(root: str, dir: str) -> grafel.places.Fresh needs { std.sys.Clock, 
     }
 }
 
-/// Reads lines from stdin until it closes, and answers on stdout.
-pub fn serve(dir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { std.sys.IoError } {
-    serve_at("", dir, false, false)?
-}
-
 /// The MCP session. At its start, and before a question when the last look was over 5 seconds ago, an index found by
 /// places is looked at and refreshed in another process.
 pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, grafel.search.DbRank , grafel.places.PlacesWin } fails { std.sys.IoError } {

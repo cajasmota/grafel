@@ -145,14 +145,6 @@ fn needs_identity_as(db: bloody.sqlite.Db, id: i64, named: str) -> Option<[u8; 1
     }
     .Some(needs_entity_id(needs_kind_word(r.kind), name, path, qname))
 }
-fn needs_lower(s: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'A' && c <= 'Z' { out.push_byte((c.to_u32() + 32).to_u8()) } else { out.push_byte(c) }
-    }
-    out.into_str_lossy()
-}
 fn needs_upper(s: str) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0..s.len() {
@@ -334,15 +326,6 @@ fn needs_sort_offers(move v: Vec<Offer>) -> Vec<Offer> {
     }
     v
 }
-fn needs_span(b: [u8], s: grafel.wire.Span) -> str {
-    try { std.text.from_utf8_slice(b[s.from..s.to])? } catch {
-        std.Malformed { .. } => {
-            let o = std.bytes.Bytes.new()
-            o.push_bytes(b[s.from..s.to])
-            o.into_str_lossy()
-        }
-    }
-}
 fn needs_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
 fn needs_entity_frame(mut out: std.bytes.Bytes, name: str, line: u32) {
     let body = std.bytes.Bytes.new()
@@ -506,12 +489,6 @@ fn needs_client_needs(db: bloody.sqlite.Db) -> Vec<Need> needs { bloody.sqlite.D
             out.push(Need { file: file.clone(), fname: name.clone(), line, verb, path: needs_norm_path(p0), base: "", gid: nid })
         }
     }
-    out
-}
-fn needs_lines(b: [u8]) -> Vec<str> {
-    let out: Vec<str> = []
-    let text = std.text.from_utf8_slice(b) ?? ""
-    for l in text.split("\n") { if l != "" { out.push(l.clone()) } }
     out
 }
 fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }

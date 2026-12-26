@@ -188,13 +188,6 @@ fn ns_imports(r: R, fi: u32) -> Vec<str> {
     out
 }
 
-fn names_match(r: R, a: grafel.types.Typ, b: grafel.types.Typ) -> bool {
-    if a.p != 4294967295 || b.p != 4294967295 { return a.p == b.p }
-    if a.l != "" || b.l != "" { return a.l == b.l && a.dim == b.dim }
-    if a.v != "" || b.v != "" { return a.v == b.v }
-    false
-}
-
 /// What a name without arguments or brackets means, seen from type `at` of file `fi`.
 fn named(r: R, s: str, fi: u32, at: u32) -> grafel.types.Typ {
     named_impl(r, s, fi, at, true)

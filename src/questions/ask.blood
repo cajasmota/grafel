@@ -217,10 +217,10 @@ priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
     grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
 }
 
-/// The graph a walk reads: from graph.db when the folder has one (the lean form), else the graph files.
+/// The graph a walk reads: from graph.db.
 priv fn open_graph(dir: str) -> grafel.graph.Graph needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let m = grafel.db_read.snapshot_of(dir)?
-    grafel.graph.Graph.from_mem(dir, move m)?
+    grafel.graph.Graph.from_mem(move m)
 }
 
 /// Remove spaces around an entity name, a leading `?`, and `(` and `)`.
@@ -599,11 +599,7 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
         return grafel.answers.Text { text: "grafel: $dir has no search tables; run gp index again", bad: true }
     }
     if q.name == "cycles" {
-        let b = if grafel.db_read.present(dir)? {
-            grafel.cycles.text_db(dir)?
-        } else {
-            grafel.cycles.text(dir)?
-        }
+        let b = grafel.cycles.text_db(dir)?
         return grafel.answers.Text { text: one_line(b.into_str_lossy()), bad: false }
     }
     if q.name == "modules" {

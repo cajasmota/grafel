@@ -196,12 +196,6 @@ fn fv_callers(db: bloody.sqlite.Db, id: i64) -> u64 needs { bloody.sqlite.DbFlat
     s.bind_i64(1, id)?
     if s.step()? { s.column_i64(0).to_u64() } else { 0 }
 }
-fn fv_add_rev(mut rev: Map<u32, Vec<u32>>, target: u32, from: u32) {
-    if !rev.modify(target, { list => if !list.contains(from) { list.push(from) } }) {
-        let one: Vec<u32> = [from]
-        rev.insert(target, move one)
-    }
-}
 pub fn files_dump(dir: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let ix = open_index(dir)?
     defer close_index(move ix)?

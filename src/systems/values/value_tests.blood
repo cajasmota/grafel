@@ -211,12 +211,3 @@ test "path_of example query and tail" {
     let (p4, t4) = path_of(expand(mut vs, v3)[0].view_of())
     assert p4 == "/api/{}/z" && !t4
 }
-test "has literal alnum" {
-    let vs = new()
-    let q = p(mut vs, 1, 0, 0, [])
-    assert has_literal(mut vs, s(mut vs, "/orders"))
-    assert !has_literal(mut vs, cat(mut vs, [s(mut vs, "/"), q]))
-    assert has_literal(mut vs, alt(mut vs, [s(mut vs, "/a"), s(mut vs, "/b")]))
-    assert !has_literal(mut vs, alt(mut vs, [s(mut vs, "/a"), cat(mut vs, [s(mut vs, "/"), q])]))
-    assert !has_literal(mut vs, cat(mut vs, [s(mut vs, "https://host.example/"), q]))
-}

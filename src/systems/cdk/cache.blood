@@ -2,6 +2,9 @@
 /// (docs/formats.md, CDK).
 namespace grafel.cdk
 
+/// The key of the kept result of a CDK app, which `program` clears when it changes.
+pub const CROSS_FORMAT: u64 = 4
+
 /// What one app gave, and what it was made from: the saved trees of its files, the other files asked about, and the
 /// questions about the functions of the other languages.
 struct AppOut { pool: Pool, total: u64, reports: Vec<(str, u64)>, files: Vec<(str, str)>, inputs: Vec<str>, asked: Vec<Query> }
@@ -30,7 +33,7 @@ fn whole_key(table: str, l: Load, facts: [u8]) -> [u8; 32] {
     }
     extra.sort()
     let b = std.bytes.Bytes.new()
-    grafel.wire.put_uvarint(mut b, grafel.build.CROSS_FORMAT)
+    grafel.wire.put_uvarint(mut b, CROSS_FORMAT)
     put_text(mut b, table)
     for p in tracked { put_text(mut b, p) }
     put_text(mut b, "")

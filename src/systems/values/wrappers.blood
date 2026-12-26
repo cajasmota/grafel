@@ -376,7 +376,6 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
         }
     }
 }
-fn value_has_letter(vs: Values, v: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } { false }
 fn has_letter_text(s: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     for i in 0..s.len() {
         let b = s.byte(i)

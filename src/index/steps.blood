@@ -251,7 +251,7 @@ priv fn hundredths(v: u64) -> str {
 priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
     fails { Usage, Unanswered, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
         bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError,
-        grafel.build.Dangling, bloody.treesitter.NoSuchName, grafel.facts.Busy, StageFailed } {
+        bloody.treesitter.NoSuchName, grafel.facts.Busy, StageFailed } {
     let args = stage_args(o, move a)
     let name = args[0].clone()
     let t0 = std.perf.now_ns()
@@ -378,7 +378,7 @@ priv fn index_part(root: str, part: Part, at: u64, o: Opts, list: RunList, mut t
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
     fails { Usage, Unanswered, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
         bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName,
-        grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, grafel.facts.Busy, StageFailed } {
+        grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.facts.Busy, StageFailed } {
     let lang = part.lang.clone()
     let dir = part.plan.dir.clone()
     let t_look = std.perf.now_ns()
@@ -401,10 +401,7 @@ priv fn index_part(root: str, part: Part, at: u64, o: Opts, list: RunList, mut t
 
 /// Removes a graph from the folder of one language (an earlier version left one there): nothing keeps it current.
 priv fn drop_graph(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let names = grafel.build.graph_files()
-    names.push(grafel.build.suffix_name())
-    names.push(grafel.build.stamp_name())
-    for f in names {
+    for f in grafel.facts.old_graph_files() {
         let path = std.path.join(dir, f)
         if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
     }
@@ -425,7 +422,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
     fails { Usage, Unanswered, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
         bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName,
-        grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource,
+        grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource,
         grafel.packs.Unfit, grafel.facts.Busy, StageFailed, grafel.files.BadEndings } {
     // `grafel index java <root>` with the folder forgotten must not be read as a repository named "java".
     if root == "java" || root == "typescript" || root == "python" || root == "csharp" {
@@ -663,10 +660,6 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
             write_failure(mut m, t, 1, "index: db error")
             fail bloody.sqlite.DbError { code, text }
         }
-        grafel.build.Dangling { at } => {
-            write_failure(mut m, t, 1, "index: dangling link")
-            fail grafel.build.Dangling { at }
-        }
         grafel.packs.BadIndex { why } => {
             write_failure(mut m, t, 1, "index: bad pack index")
             fail grafel.packs.BadIndex { why }
@@ -821,7 +814,7 @@ priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files:
 pub fn index_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat, grafel.places.PlacesWin }
     fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
         bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed,
-        grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.build.Dangling, bloody.treesitter.NoSuchName,
+        grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, bloody.treesitter.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
         grafel.files.BadEndings, NotReady } {
             let (o, v) = options(a)?

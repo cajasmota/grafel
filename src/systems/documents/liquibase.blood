@@ -80,8 +80,6 @@ pub fn lq_is_file(rel: str, bytes: [u8]) -> bool {
     false
 }
 
-fn lq_is_xml(rel: str) -> bool { rel.ends_with(".xml") }
-
 fn lq_text_of(t: Tree, n: u32) -> str {
     if n == NONE || n.to_u64() >= t.kind.len() { return "" }
     let k = t.kind[n.to_u64()]

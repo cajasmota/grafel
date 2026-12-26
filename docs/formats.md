@@ -310,20 +310,8 @@ The old form, kept by `cross` for CDK and the needs. One frame per link: 16 byte
 
 Identity: `h128([kind, name, file, qname])`.
 
-## Graph files (all little-endian unless noted)
-| File | Content |
-|---|---|
-| `entities.dat` | entity records, without frames, in identity order. The position is the entity's number |
-| `entities.off` | u64 start of each record, plus the end |
-| `names.idx` | per entity: u64 `h64(["n", name])`, u32 number; sorted by both |
-| `links.dat` | per link, sorted: the first 15 bytes of `link_id` (big-endian), then its properties as a string |
-| `external.dat` | per distinct text, sorted: 8 bytes big-endian `h64(["x", text])`, then the text as a string |
-| `out.off` `out.to` `out.kind` | links between entities: u32 starts plus the end; u32 targets; u16 kinds |
-| `in.off` `in.from` | the same links backwards: u32 starts plus the end; u32 sources in the order of `links.dat` |
-| `kinds.dat` | link kind names as strings; the number is the order of first appearance in `links.facts` |
-| `rank.dat` | f64 rank per entity |
-
-Class in a link id: 0 project (`to` is the entity number), 1 library, 2 unknown (`to` is `h64(["x", text])`).
+## Graph files (removed)
+An earlier version wrote `entities.dat`, `entities.off`, `names.idx`, `links.dat`, `external.dat`, `out.off`, `out.to`, `out.kind`, `in.off`, `in.from`, `kinds.dat`, `rank.dat`, `names.sfx` and `graph.stamp` beside `graph.db`. Nothing writes or reads them now: `graph.db` holds the graph. `grafel index` removes these names from a folder (`grafel.facts.old_graph_files`).
 
 
 
