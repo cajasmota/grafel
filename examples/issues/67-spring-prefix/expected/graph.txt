@@ -1,7 +1,5 @@
-/api/orders -ROUTES_TO-> OrderController.list  :6
 OrderController.list -IMPLEMENTS-> http:GET:/api/orders  :6
 endpoint http:GET:/api/orders  OrderController.java:6  [spring-mvc-endpoint]
 file OrderController.java  -:0
 function OrderController.list  OrderController.java:6
-route /api/orders  OrderController.java:6  [spring-mvc-endpoint]
 type OrderController  OrderController.java:3

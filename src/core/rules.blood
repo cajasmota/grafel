@@ -42,7 +42,7 @@ pub fn parse_library(file: str, text: [u8]) -> Map<str, LibType> fails { BadRule
 
 /// The entity kinds the Go loader accepts (reference/go-java/emit.go line 15).
 pub fn is_entity_kind(k: str) -> bool {
-    k == "SCOPE.Component" || k == "SCOPE.Operation" || k == "SCOPE.Schema" || k == "Route" || k == "http_endpoint_definition" || k == "SCOPE.MessageTopic" || k == "SCOPE.Datastore" || k == "Schedule"
+    k == "SCOPE.Component" || k == "SCOPE.Operation" || k == "SCOPE.Schema" || k == "http_endpoint_definition" || k == "SCOPE.MessageTopic" || k == "SCOPE.Datastore" || k == "Schedule"
 }
 
 /// The link kinds the Go loader accepts (reference/go-java/emit.go line 16), then those of CDK (docs/formats.md).

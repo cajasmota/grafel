@@ -1,4 +1,3 @@
-/transfers -ROUTES_TO-> Transfers.go  :13
 Transfers.go -CALLS-> Roles.check  :14
 Transfers.go -CALLS-> Tokens.issue  :14
 Transfers.go -CALLS-> Users.find  :14
@@ -17,7 +16,6 @@ function Roles.check  Roles.java:1
 function Tokens.issue  Tokens.java:1
 function Transfers.go  Transfers.java:13
 function Users.find  Users.java:1
-route /transfers  Transfers.java:13  [jaxrs-endpoint]
 type Roles  Roles.java:1
 type Tokens  Tokens.java:1
 type Transfers  Transfers.java:5

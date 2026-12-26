@@ -13,7 +13,6 @@ pub struct Applied { links: Vec<ELink>, ents: Vec<ENode> }
 /// The node kind code of a rule's emitted entity.
 pub fn node_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
     match k {
-        "Route" => 6,
         "http_endpoint_definition" => 7,
         "SCOPE.MessageTopic" => 8,
         "SCOPE.Datastore" => 9,

@@ -5,7 +5,6 @@
       {"on": "class", "annotation": "Controller", "args": ["value", "path"]},
       {"args": ["value"]}]}},
   "emit": [
-    {"kind": "Route", "name": "{path}", "out": "ROUTES_TO"},
     {"kind": "http_endpoint_definition", "name": "http:{verb}:{path}", "in": "IMPLEMENTS"}]},
  {"id": "typeorm-table", "on": "class", "annotations": {"Entity": {}}, "vars": {"table": {"args": ["value", "name"]}},
   "emit": [{"kind": "SCOPE.Datastore", "name": "table:{table}", "shared": true, "in": "MAPS_TO"}]},

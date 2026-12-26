@@ -1,7 +1,3 @@
-/health -ROUTES_TO-> HealthController.health  :8
-/users -ROUTES_TO-> UserController.createUser  :33
-/users -ROUTES_TO-> UserController.listUsers  :23
-/users/{email} -ROUTES_TO-> UserController.getByEmail  :28
 DemoApplication.java -IMPORTS-> outside ext:org.springframework.boot.SpringApplication  :1
 DemoApplication.java -IMPORTS-> outside ext:org.springframework.boot.autoconfigure.SpringBootApplication  :1
 DemoApplication.main -CALLS-> outside ext:org.springframework.boot.SpringApplication.run  :9
@@ -80,9 +76,6 @@ function UserService.UserService  com/example/demo/service/UserService.java:14  
 function UserService.create  com/example/demo/service/UserService.java:26  [String;String]
 function UserService.findByEmail  com/example/demo/service/UserService.java:22  [String]
 function UserService.listAll  com/example/demo/service/UserService.java:18
-route /health  com/example/demo/controller/HealthController.java:8  [spring-mvc-endpoint]
-route /users  com/example/demo/controller/UserController.java:23  [spring-mvc-endpoint]
-route /users/{email}  com/example/demo/controller/UserController.java:28  [spring-mvc-endpoint]
 table table:user  -:7  [jpa-entity-table]
 type DemoApplication  com/example/demo/DemoApplication.java:6
 type HealthController  com/example/demo/controller/HealthController.java:6

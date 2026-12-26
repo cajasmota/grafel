@@ -1,6 +1,3 @@
-/users -ROUTES_TO-> UsersController.create  :11
-/users -ROUTES_TO-> UsersController.list  :14
-/users/:id -ROUTES_TO-> UsersController.one  :10
 Money.add -CREATES-> Money  :1
 User -EXTENDS-> Named  :4
 User -MAPS_TO-> table:users  :4
@@ -96,8 +93,6 @@ function rates.eur  src/common/money.ts:2
 function rates.usd  src/common/money.ts:2
 function run  src/query/builder.ts:10
 query -CREATES-> Builder  :9
-route /users  src/users/users.controller.ts:11  [nest-endpoint]
-route /users/:id  src/users/users.controller.ts:10  [nest-endpoint]
 table table:users  -:4  [typeorm-table]
 type Builder  src/query/builder.ts:3
 type FacetSpec  src/query/builder.ts:2

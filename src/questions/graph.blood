@@ -280,9 +280,26 @@ pub fn Graph.language(g: Graph, id: u32) -> str fails { grafel.wire.Corrupt } {
     read_s(rec, mut at)?
 }
 
+/// The path of an endpoint `http:<verb>:<path>`; empty for any other name.
+priv fn endpoint_path(name: str) -> str {
+    if !name.starts_with("http:") { return "" }
+    let i: u64 = 5
+    while i < name.len() && name.byte(i) != ':' { i += 1 }
+    if i >= name.len() { return "" }
+    name[i + 1..name.len()].clone()
+}
+
 /// Entities with exactly this name. With no exact match, a last part: `find` matches `Repo.find`.
 pub fn Graph.find(g: Graph, name: str) -> Vec<u32> fails { grafel.wire.Corrupt } {
     if name.is_empty() { return [] }
+    if name.starts_with("/") {
+        let out: Vec<u32> = []
+        for i in 0..Graph.count(g) {
+            let e = Graph.entity(g, i.to_u32())?
+            if endpoint_path(e.name) == name { out.push(e.id) }
+        }
+        if out.len() > 0 { return out }
+    }
     if g.mem is .Some(m) { return Mem.find(m, name) }
     let found = exact(g, name)?
     if found.len() > 0 { return found }

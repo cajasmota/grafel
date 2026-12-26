@@ -817,13 +817,11 @@ priv fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row
     let rule_id = "aspnet-minimal-api"
     let ep_name = "http:$verb:$norm"
     let ep = rule_node(mut f, mut seen, 7, false, ep_name, rule_id, file, x.l)
-    let route = rule_node(mut f, mut seen, 6, false, norm.clone(), rule_id, file, x.l)
     let bound = grafel.lean.Facts.rule(mut f, rule_id)?
     let mg = method_group(r, mut w, arg1, x.s)?
     if mg is .Some(h) {
         let target = r.tys[h.t.to_u64()].members[h.m.to_u64()].node
         grafel.lean.Facts.link(mut f, target, 4, bound, ep.to_u64() * 2, x.l)
-        grafel.lean.Facts.link(mut f, route, 6, bound, target.to_u64() * 2, x.l)
     }
 }
 

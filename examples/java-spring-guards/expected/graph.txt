@@ -1,5 +1,3 @@
-/orders -ROUTES_TO-> OrderController.all  :21
-/orders/{id} -ROUTES_TO-> OrderController.one  :15
 GlobalErrors.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.ExceptionHandler  :1
 GlobalErrors.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestControllerAdvice  :1
 Lifecycle.java -IMPORTS-> outside ext:javax.annotation.PostConstruct  :1
@@ -64,8 +62,6 @@ function OrderService.find  com/example/guards/OrderService.java:13  [String]
 function OrderService.notify  com/example/guards/OrderService.java:27  [String]
 function OrderService.save  com/example/guards/OrderService.java:22  [String]
 function Runner.run  com/example/guards/Runner.java:7  [String...]
-route /orders  com/example/guards/OrderController.java:21  [spring-mvc-endpoint]
-route /orders/{id}  com/example/guards/OrderController.java:15  [spring-mvc-endpoint]
 type GlobalErrors  com/example/guards/GlobalErrors.java:6
 type Lifecycle  com/example/guards/Lifecycle.java:8
 type OrderController  com/example/guards/OrderController.java:7

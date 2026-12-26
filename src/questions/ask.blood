@@ -132,6 +132,30 @@ priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
     if p.is_empty() { .None } else { .Some(p.clone()) }
 }
 
+/// `find` for a path: the endpoints whose path it is.
+priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
+    needs { std.sys.Fs, grafel.db.DbFlat } fails { grafel.db.DbError, std.sys.IoError } {
+    let n: u64 = match lim {
+        .None => 20,
+        .Some(v) => v,
+    }
+    if n < 1 || n > 200 { return grafel.answers.Text { text: "limit must be an integer from 1 to 200", bad: true } }
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let found = grafel.flows.find_name(db, want.clone())?
+    if found.len() == 0 { return grafel.answers.Text { text: "no entity named $want", bad: true } }
+    let total = found.len()
+    let shown_n = if total < n { total } else { n }
+    let word = if total == 1 { "entity" } else { "entities" }
+    let head = if total > shown_n { "$total $word named $want, showing $shown_n" } else { "$total $word named $want" }
+    let lines: Vec<str> = [head]
+    for i in 0..shown_n {
+        let e = found[i].clone()
+        lines.push("${e.name}  ${e.kind}  ${e.file}:${e.line}")
+    }
+    grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
+}
+
 /// The graph a walk reads: from graph.db when the folder has one (the lean form), else the graph files.
 priv fn open_graph(dir: str) -> grafel.graph.Graph needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
     let m = grafel.db_read.snapshot_of(dir)?
@@ -166,6 +190,9 @@ priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.
         let name = given.get_cloned("name") ?? ""
         let lim: Option<u64> = try { number_arg(q, given, "limit")? } catch {
             BadNumber { text } => return grafel.answers.Text { text, bad: true },
+        }
+        if q.name == "find" && name.starts_with("/") {
+            return find_path(dir, name, lim)?
         }
         return grafel.db_read.answer(dir, q.name.clone(), name, lim)?
     }

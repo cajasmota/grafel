@@ -1,4 +1,3 @@
-/orders -ROUTES_TO-> OrderController.create  :7
 OrderController.create -CALLS-> OrderService.create  :8
 OrderController.create -IMPLEMENTS-> http:POST:/orders  :7
 endpoint http:POST:/orders  OrderController.java:7  [spring-mvc-endpoint]
@@ -8,6 +7,5 @@ file OrderService.java  -:0
 function OrderController.OrderController  OrderController.java:6  [OrderService]
 function OrderController.create  OrderController.java:7
 function OrderService.create  OrderService.java:1
-route /orders  OrderController.java:7  [spring-mvc-endpoint]
 type OrderController  OrderController.java:3
 type OrderService  OrderService.java:1

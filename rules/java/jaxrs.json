@@ -5,7 +5,6 @@
       {"on": "class", "annotation": "Path", "args": ["value"]},
       {"annotation": "Path", "args": ["value"]}]}},
   "emit": [
-    {"kind": "Route", "name": "{path}", "out": "ROUTES_TO"},
     {"kind": "http_endpoint_definition", "name": "http:{verb}:{path}", "in": "IMPLEMENTS"}]},
  {"id": "reactive-messaging-consumer", "on": "method", "annotations": {"Incoming": {}}, "vars": {"topic": {"args": ["value"]}},
   "emit": [{"kind": "SCOPE.MessageTopic", "name": "{topic}", "shared": true, "in": "SUBSCRIBES_TO"}]},

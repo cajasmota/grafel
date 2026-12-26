@@ -22,6 +22,59 @@ fn flow_state() -> FlowState {
         impls: Map.new(), ext: Map.new(), unknown: 0 }
 }
 
+/// The path of an endpoint `http:<verb>:<path>`; empty for any other name.
+priv fn endpoint_path(name: str) -> str {
+    if !name.starts_with("http:") { return "" }
+    let i: u64 = 5
+    while i < name.len() && name.byte(i) != ':' { i += 1 }
+    if i >= name.len() { return "" }
+    name[i + 1..name.len()].clone()
+}
+
+priv fn ent_key(e: grafel.db_read.Ent) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_be(if e.file == "" { 1 } else { 0 })
+    b.push_bytes(std.bytes.of_str(e.file.clone()))
+    b.push_u32_be(0)
+    b.push_u32_be(e.ord)
+    b.push_u32_be(if e.field { 1 } else { 0 })
+    b.push_bytes(std.bytes.of_str(e.kind.clone()))
+    b.push_u32_be(0)
+    b.push_bytes(std.bytes.of_str(e.name.clone()))
+    b.push_u32_be(0)
+    b.push_u64_be(e.id.to_u64())
+    b.into_vec()
+}
+
+priv fn sorted_ents(ents: Vec<grafel.db_read.Ent>) -> Vec<grafel.db_read.Ent> {
+    let keys: Vec<(Vec<u8>, u64)> = []
+    for i in 0..ents.len() { keys.push((ent_key(ents[i].clone()), i)) }
+    keys.sort_by { x, y => std.slice.cmp(x.0.view_of(), y.0.view_of()) }
+    let out: Vec<grafel.db_read.Ent> = []
+    for k in keys { out.push(ents[k.1].clone()) }
+    out
+}
+
+/// Entities with this name, or endpoints whose path is this name.
+pub fn find_name(db: grafel.db.Db, want: str) -> Vec<grafel.db_read.Ent> needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    if want.starts_with("/") {
+        let s = db.prepare("select name from node where kind = 7 order by id")?
+        defer s.finalize()?
+        let seen: Map<str, bool> = []
+        let out: Vec<grafel.db_read.Ent> = []
+        while s.step()? {
+            let nm = s.column_text(0)?.clone()
+            if endpoint_path(nm.clone()) != want || seen.contains(nm.clone()) { continue }
+            seen.insert(nm.clone(), true)
+            let key = nm.clone()
+            let got = grafel.db_read.find(db, key)?
+            for e in got { out.push(e.clone()) }
+        }
+        if out.len() > 0 { return sorted_ents(out) }
+    }
+    grafel.db_read.find(db, want)?
+}
+
 priv fn flow_nz(s: grafel.db.Stmt, c: u32) -> i64 needs { grafel.db.DbFlat } {
     if s.column_is_null(c) { 0 } else { s.column_i64(c) }
 }

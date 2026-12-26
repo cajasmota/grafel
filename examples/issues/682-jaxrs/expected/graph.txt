@@ -1,5 +1,3 @@
-/items -ROUTES_TO-> Items.add  :9
-/items/{id} -ROUTES_TO-> Items.one  :5
 Items.add -IMPLEMENTS-> http:POST:/items  :9
 Items.one -IMPLEMENTS-> http:GET:/items/{id}  :5
 endpoint http:GET:/items/{id}  Items.java:5  [jaxrs-endpoint]
@@ -7,6 +5,4 @@ endpoint http:POST:/items  Items.java:9  [jaxrs-endpoint]
 file Items.java  -:0
 function Items.add  Items.java:9  [String]
 function Items.one  Items.java:5  [String]
-route /items  Items.java:9  [jaxrs-endpoint]
-route /items/{id}  Items.java:5  [jaxrs-endpoint]
 type Items  Items.java:3
