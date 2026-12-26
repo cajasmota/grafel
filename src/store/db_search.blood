@@ -10,7 +10,7 @@ namespace grafel.search
 /// The format of these tables and of the words of a node. The `search` row of `meta` says which format and which pack
 /// the tables were made with; another one is written whole. Raise it when the words or the vectors change for one graph,
 /// or when a table gets a column (2: `searched` has the rows and tokens of each group, for grafel_rank).
-pub const SEARCH_FORMAT: u64 = 2
+pub const SEARCH_FORMAT: u64 = 3
 
 /// The start of a group's digest (FNV-1a's basis, as db_graph.blood's).
 priv const SIG_BASIS: u64 = 14695981039346656037
@@ -28,18 +28,18 @@ struct Cur { id: i64, path: str, src: Source, hash: Vec<u8>, sig: i64, nodes: st
     /// The rows of the group (its nodes) and the tokens of its words: the totals grafel_rank takes.
     rows: i64, tokens: i64
     /// The root, the GRAFEL_OPENS file (opens.blood), and the file whose source the nodes' lines are read from (`src_path`:
-    /// "" for none). `lines` holds the signature and comment of each line of that file from syntax.text (`has_text` says
-    /// whether the file has a text at all); `have_src` says whether `src` is read yet.
-    root: str, opens: str, src_path: str, lines: Map<u64, (Vec<u8>, Vec<u8>)>, has_text: bool, have_src: bool,
-    sig_buf: std.bytes.Bytes, com_buf: std.bytes.Bytes }
+    /// "" for none). `lines` holds the signature, comment and function body words of each line of that file from
+    /// syntax.text (`has_text` says whether the file has a text at all); `have_src` says whether `src` is read yet.
+    root: str, opens: str, src_path: str, lines: Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)>, has_text: bool, have_src: bool,
+    sig_buf: std.bytes.Bytes, com_buf: std.bytes.Bytes, body_buf: std.bytes.Bytes }
 
 fn Cur.empty() -> Cur {
     let none: Vec<u8> = []
     let nohash: Vec<u8> = []
-    let no_lines: Map<u64, (Vec<u8>, Vec<u8>)> = []
+    let no_lines: Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)> = []
     Cur { id: 0, path: "", src: source_of(none), hash: nohash, sig: 0, nodes: std.bytes.Bytes.new(), norms: std.bytes.Bytes.new(), values: std.bytes.Bytes.new(),
         rows: 0, tokens: 0, root: "", opens: "", src_path: "", lines: no_lines, has_text: false, have_src: true,
-        sig_buf: std.bytes.Bytes.new(), com_buf: std.bytes.Bytes.new() }
+        sig_buf: std.bytes.Bytes.new(), com_buf: std.bytes.Bytes.new(), body_buf: std.bytes.Bytes.new() }
 }
 
 /// Every file, in the order of its path, with each of its nodes that is searched (line above 0, and not `cross`'s: those are
@@ -500,7 +500,7 @@ priv fn same_hash(h: [u8], want: [u8; 32]) -> bool {
 
 /// The signature and comment lines of the file `path`, from its syntax.text, when that text is for this content (the
 /// hash in syntax.index) and its frame is as written. None otherwise: the source is then read.
-priv fn text_lines_of(texts: Map<str, (str, grafel.facts.TextAt)>, blobs: Map<str, Vec<u8>>, hashes: Map<str, Vec<u8>>, path: str) -> Option<Map<u64, (Vec<u8>, Vec<u8>)>> needs { std.sys.Fs } {
+priv fn text_lines_of(texts: Map<str, (str, grafel.facts.TextAt)>, blobs: Map<str, Vec<u8>>, hashes: Map<str, Vec<u8>>, path: str) -> Option<Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)>> needs { std.sys.Fs } {
     if path == "" { return .None }
     let e = match texts.get_view(path) {
         .Some(e) => e,
@@ -536,7 +536,7 @@ priv fn start_group(mut cur: Cur, texts: Map<str, (str, grafel.facts.TextAt)>, b
             cur.has_text = true
         }
         .None => {
-            let none: Map<u64, (Vec<u8>, Vec<u8>)> = []
+            let none: Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)> = []
             cur.lines = none
             cur.has_text = false
         }
@@ -549,10 +549,12 @@ priv fn node_text(mut cur: Cur, line: i64) needs { std.sys.Fs } fails { std.sys.
     let want = line.to_u64()
     cur.sig_buf.clear()
     cur.com_buf.clear()
+    cur.body_buf.clear()
     match cur.lines.get_view(want) {
         .Some(p) => {
             cur.sig_buf.push_bytes(p.0.view_of())
             cur.com_buf.push_bytes(p.1.view_of())
+            cur.body_buf.push_bytes(p.2.view_of())
             return
         }
         .None => {},
@@ -575,7 +577,7 @@ priv fn node_text(mut cur: Cur, line: i64) needs { std.sys.Fs } fails { std.sys.
 priv fn node_row(mut ix: Index, mut words: std.bytes.Bytes, mut emb: Embedder, pk: Option<Pack>, mut cur: Cur,
     ins_word: grafel.db.Stmt, id: i64, name: str, line: i64, blind: bool) needs { grafel.db.DbFlat, std.sys.Fs } fails { grafel.db.DbError, std.sys.IoError } {
     node_text(mut cur, line)?
-    entity_text_of(mut ix, name, cur.path, cur.sig_buf.view_of(), cur.com_buf.view_of(), blind, mut emb, pk)
+    entity_text_of(mut ix, name, cur.path, cur.sig_buf.view_of(), cur.com_buf.view_of(), cur.body_buf.view_of(), blind, mut emb, pk)
     let tokens = Index.drain_text(mut ix, mut words)
     ins_word.bind_i64(1, id)?
     ins_word.bind_text(2, std.text.from_utf8_slice(words.view_of()) ?? "")?

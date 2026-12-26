@@ -829,8 +829,9 @@ priv fn read_range(path: str, at: u64, len: u64, mut into: std.bytes.Bytes) need
 // ---- syntax.text: the signatures and comments that search takes, written by the first pass ----
 
 /// Layout of syntax.text. Raise it when a frame's layout changes, or when what a frame holds changes (search.blood's
-/// `signature` and `comment`, and the rows that name a declaration: `decl_lines`). The grammar key of the index holds it.
-priv const TEXT_FORMAT: u64 = 2
+/// `signature` and `comment`, the words of a function body, and the rows that name a declaration: `decl_lines`). The
+/// grammar key of the index holds it.
+priv const TEXT_FORMAT: u64 = 3
 
 /// One file's place in syntax.text, as its trailer says it: the content it was made from, where its frame is and how
 /// long, and the sha256 of the frame.
@@ -876,10 +877,11 @@ priv fn text_places_of(path: str) -> Map<str, TextAt> needs { std.sys.Fs } fails
     out
 }
 
-/// The lines of one frame: for each line, the signature and the comment that search takes for the declaration there. The
-/// frame holds a table of its distinct strings (index 0 is the empty one), and each line names its two strings.
-pub fn text_lines(frame: [u8]) -> Map<u64, (Vec<u8>, Vec<u8>)> fails { grafel.wire.Corrupt } {
-    let out: Map<u64, (Vec<u8>, Vec<u8>)> = []
+/// The lines of one frame: for each line, the signature, the comment and the words of a function body that search takes
+/// for the declaration there. The frame holds a table of its distinct strings (index 0 is the empty one), and each line
+/// names its three strings.
+pub fn text_lines(frame: [u8]) -> Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)> fails { grafel.wire.Corrupt } {
+    let out: Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)> = []
     let at: u64 = 0
     let ns = grafel.wire.get_uvarint(frame, mut at)?
     let strs: Vec<grafel.wire.Span> = []
@@ -889,8 +891,9 @@ pub fn text_lines(frame: [u8]) -> Map<u64, (Vec<u8>, Vec<u8>)> fails { grafel.wi
         let line = grafel.wire.get_uvarint(frame, mut at)?
         let a = grafel.wire.get_uvarint(frame, mut at)?
         let b = grafel.wire.get_uvarint(frame, mut at)?
-        if a >= ns || b >= ns { fail grafel.wire.Corrupt { at } }
-        out.insert(line, (grafel.wire.own(frame, strs[a]), grafel.wire.own(frame, strs[b])))
+        let c = grafel.wire.get_uvarint(frame, mut at)?
+        if a >= ns || b >= ns || c >= ns { fail grafel.wire.Corrupt { at } }
+        out.insert(line, (grafel.wire.own(frame, strs[a]), grafel.wire.own(frame, strs[b]), grafel.wire.own(frame, strs[c])))
     }
     out
 }
@@ -917,19 +920,90 @@ priv fn decl_lines(rows: [grafel.wire.Row], wide: bool) -> Vec<u64> {
     out
 }
 
-/// The frame of one file's text: at each of `lines` (sorted), the signature and the comment that search's own functions
-/// give on the file's bytes. Made only for a file that is parsed. Strings are kept once per frame.
-priv fn text_frame(path: str, src: [u8], lines: [u64]) -> Vec<u8> {
+/// The starts of the lines of `src`, counted from 0; a trailing newline starts an empty line.
+priv fn line_starts(src: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    for i in 0..src.len() { if src[i] == '\n' { out.push(i + 1) } }
+    out
+}
+
+/// The byte range of lines 2 to 120 of a function that starts at `line` and ends at `end` (1-based, inclusive).
+priv fn body_range(src_len: u64, starts: [u64], line: u64, end: u64) -> (u64, u64) {
+    let first = line + 1
+    let last = if end < line + 119 { end } else { line + 119 }
+    if first > last || first > starts.len() { return (0, 0) }
+    let n = starts.len()
+    let stop_line = if last < n { last } else { n }
+    let from = starts[first - 1]
+    let to = if stop_line < n { starts[stop_line] - 1 } else { src_len }
+    if to < from { (from, from) } else { (from, to) }
+}
+
+/// Whether `b` has `=>` in it.
+priv fn has_arrow(b: [u8]) -> bool {
+    if b.len() < 2 { return false }
+    for i in 0..b.len() - 1 { if b[i] == '=' && b[i + 1] == '>' { return true } }
+    false
+}
+
+/// Whether the row `r` names a function with a body, by the language's form for one.
+priv fn has_body(path: str, src: [u8], r: grafel.wire.Row) -> bool {
+    let low = grafel.syntax.ascii_lower(path)
+    if low.ends_with(".py") || low.ends_with(".blood") { return true }
+    let s = r.s.to_u64()
+    let e = r.e.to_u64()
+    if s >= src.len() || e > src.len() || e <= s { return false }
+    let b = src[s..e]
+    let end = b.len()
+    while end > 0 {
+        let c = b[end - 1]
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { end -= 1 } else { break }
+    }
+    if end == 0 { return false }
+    let t = b[0..end]
+    if t[end - 1] == '}' { return true }
+    let arrow = has_arrow(t)
+    if low.ends_with(".cs") { return arrow }
+    if low.ends_with(".ts") || low.ends_with(".tsx") || low.ends_with(".js") || low.ends_with(".jsx") ||
+        low.ends_with(".mjs") || low.ends_with(".cjs") { return arrow && t[end - 1] != ';' }
+    false
+}
+
+/// The frame of one file's text: at each of `lines` (sorted), the signature, the comment and for a function the words
+/// of its body that search's own functions give on the file's bytes. Made only for a file that is parsed. Strings are
+/// kept once per frame.
+priv fn text_frame(path: str, src: [u8], rows: [grafel.wire.Row], lines: [u64]) -> Vec<u8> {
     let strs: Vec<Vec<u8>> = []
     let empty: Vec<u8> = []
     strs.push(empty)
     let seen: Map<u64, Vec<u64>> = []
     let zero: Vec<u64> = [0]
     seen.insert(fnv_of(b""), zero)
-    let ids: Vec<(u64, u64, u64)> = []
+    let ids: Vec<(u64, u64, u64, u64)> = []
     if lines.len() > 0 {
         let f = grafel.search.source_of(src.to_vec())
-        let py = grafel.syntax.ascii_lower(path).ends_with(".py")
+        let py = grafel.syntax.ascii_lower(path.clone()).ends_with(".py")
+        let starts = line_starts(src)
+        let path_b = std.bytes.of_str(path.clone())
+        let fn_rows: Map<u64, Vec<u32>> = []
+        if !grafel.files.is_test(path.clone()) {
+            for i in 0..rows.len() {
+                let r = rows[i]
+                if r.k == 'M' && has_body(path.clone(), src, r) {
+                    let l = r.l.to_u64()
+                    match fn_rows.get_cloned(l) {
+                        .Some(list) => {
+                            list.push(i.to_u32())
+                            fn_rows.insert(l, list)
+                        }
+                        .None => {
+                            let first: Vec<u32> = [i.to_u32()]
+                            fn_rows.insert(l, first)
+                        }
+                    }
+                }
+            }
+        }
         for l in lines {
             let sig = std.bytes.Bytes.new()
             grafel.search.signature(f, l, py, mut sig)
@@ -937,7 +1011,19 @@ priv fn text_frame(path: str, src: [u8], lines: [u64]) -> Vec<u8> {
             grafel.search.comment(f, l, py, mut com)
             let a = intern(mut strs, mut seen, sig.view_of())
             let b = intern(mut strs, mut seen, com.view_of())
-            ids.push((l, a, b))
+            let body = std.bytes.Bytes.new()
+            match fn_rows.get_view(l) {
+                .Some(list) => {
+                    for i in 0..list.len() {
+                        let r = rows[list[i].to_u64()]
+                        let (from, to) = body_range(src.len(), starts.view_of(), r.l.to_u64(), r.el.to_u64())
+                        grafel.search.body_words(src[from..to], r.a.view_of(), path_b.view_of(), sig.view_of(), com.view_of(), mut body)
+                    }
+                }
+                .None => {}
+            }
+            let c = intern(mut strs, mut seen, body.view_of())
+            ids.push((l, a, b, c))
         }
     }
     let out = std.bytes.Bytes.new()
@@ -948,6 +1034,7 @@ priv fn text_frame(path: str, src: [u8], lines: [u64]) -> Vec<u8> {
         grafel.wire.put_uvarint(mut out, x.0)
         grafel.wire.put_uvarint(mut out, x.1)
         grafel.wire.put_uvarint(mut out, x.2)
+        grafel.wire.put_uvarint(mut out, x.3)
     }
     out.into_vec()
 }
@@ -1320,7 +1407,7 @@ priv fn parsed(p: grafel.syntax.Parser, shared: Shared, path: str, src: [u8], co
             .CSharp => grafel.extract.csharp.rows(p, t, src)?,
         }
         let wide = shared.gate_all || (shared.gates.len() > 0 && grafel.syntax.TsFlat.names(src, shared.gates.view_of()) > 0)
-        let text = text_frame(path, src, decl_lines(rows.view_of(), wide).view_of())
+        let text = text_frame(path, src, rows.view_of(), decl_lines(rows.view_of(), wide).view_of())
         let record = std.bytes.Bytes.new()
         grafel.wire.put_str(mut record, std.bytes.of_str(path))
         for r in rows { grafel.wire.put_row(mut record, r) }

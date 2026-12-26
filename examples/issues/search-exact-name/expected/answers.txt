@@ -39,4 +39,14 @@ code:
 Owner.name  app.py:34
 34      def name(self):
 35          pass
+36          # amber ledger
+next: none
+$ search amber ledger
+Owner.name  function  app.py:34
+more: grafel flow Owner.name
+code:
+Owner.name  app.py:34
+34      def name(self):
+35          pass
+36          # amber ledger
 next: none

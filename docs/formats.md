@@ -7,7 +7,7 @@
 | Go | Go-specific fact details |
 | The calls tree (`Z` row) | statements and expressions saved for CDK and AWS calls |
 | syntax.index | reuse index over syntax.facts |
-| syntax.text | signatures and comments for search |
+| syntax.text | signatures, comments and function body words for search |
 | TypeScript grammars by ending | which grammar pack each ending uses |
 | Go resolver | Go names and interface calls |
 | entities.facts | entity rows of the old form, kept by `cross` (CDK and needs) |
@@ -247,18 +247,22 @@ Our own file, so the reference does not have it.
 
 ## syntax.text
 Our own file, written by `stage-facts` beside `syntax.index`. It holds, for
-each file of `syntax.facts`, the signature and the comment that search takes for the declarations of the file, so that
-`stage-db-search` does not open the sources again. A folder that has none (an index from before) is parsed again in full.
-- **Head:** `GPTX`; uvarint `TEXT_FORMAT` (2).
+each file of `syntax.facts`, the signature, the comment and the body words that search takes for the declarations of the
+file, so that `stage-db-search` does not open the sources again. A folder that has none (an index from before) is parsed
+again in full.
+- **Head:** `GPTX`; uvarint `TEXT_FORMAT` (3).
 - **Frames:** for each file of `syntax.facts`, in its order, one frame with no prefix: uvarint count of distinct strings, the
   strings (each a string: uvarint length, bytes; string 0 is the empty one, so an empty comment costs one byte); then uvarint
   count of lines and, for each line in increasing order, uvarint line (from 1), uvarint index of its signature, uvarint index
-  of its comment. Two lines with the same text share the string.
+  of its comment, uvarint index of its body words. Two lines with the same text share the string.
   The lines are those of the file's rows of kinds `T`, `M`, `O` (types, methods, functions), always; and `C`, `N` (calls and
   `new` expressions) and `F` (fields and variables) only in a file that names a calls gate or `aws-cdk` (`wide_names`,
   `Shared.gates`): only such a file has a calls or CDK node (`decl_lines`, `src/facts/facts.blood`). The signature and the comment
-  are `signature` and `comment` of `src/store/search.blood` on the file's bytes, with the Python rules for a `.py` file. Made only
-  for a file that is parsed now.
+  are `signature` and `comment` of `src/store/search.blood` on the file's bytes, with the Python rules for a `.py` file.
+  The body words are for a function with a body (`M` row, not in test code): the words of its lines 2 to 120, as `split_into`
+  writes them, each stemmed word once and kept as written for `take` to stem; one-letter words, numbers, the key words of the
+  languages, and the words of its name, path, signature and comment are left out. They are separated by spaces. Made only for a
+  file that is parsed now.
 - **Trailer:** for each file in the same order: the path (a string), 32-byte sha256 of its content, uvarint offset and length
   of its frame, and 32-byte sha256 of the frame.
 - **End:** u64 little-endian offset of the trailer, and nothing else. No hash is taken over the trailer or the file: a file
@@ -269,10 +273,11 @@ each file of `syntax.facts`, the signature and the comment that search takes for
   it is copied: `stage-db-search` checks it when it reads it (below), and a frame that is not as written is read from the
   source instead. A file with no old text in the trailer, or another content, is parsed again. The index keeps its own hash
   (checked when it is read).
-- **Use:** `stage-db-search` takes a node's signature and comment from the frame of its file when the frame's content is the
-  content in `syntax.index` and the frame's hash is right. Only a line that is not in the frame (a node whose line no row
-  starts, for example a CDK construct inside a method body) makes it read the source, once for the file; that read is
-  counted (`GRAFEL_OPENS`, below). The words of a node are the same either way.
+- **Use:** `stage-db-search` takes a node's signature, comment and body words from the frame of its file when the frame's
+  content is the content in `syntax.index` and the frame's hash is right. Only a line that is not in the frame (a node whose
+  line no row starts, for example a CDK construct inside a method body) makes it read the source, once for the file; that read
+  is counted (`GRAFEL_OPENS`, below). The words of a node are the same either way, except that a node read from the source
+  has no body words.
 - **`GRAFEL_OPENS=<file>`** (measuring only): every place that opens a source appends a line `<step> <path>` to that file:
   `facts` (the first pass reads a file), `gate` (the calls and CDK gates read a file to see whether a library is named),
   `db-search-fallback:no-line` and `db-search-fallback:no-text` (search reads a source). Nothing reads that file.
@@ -855,11 +860,12 @@ create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- 
   3. the changed files are read and written, in order of their path, then group 0.
   The `search` row is set and `optimize` runs only after a whole write. An edit is about the rows that changed: FTS5 merges its
   own index after that (default `automerge`).
-- **Where the texts come from.** Search takes the signature and the comment of a node from `syntax.text` (see
-  that section): the sources are not opened when every node's line is in it. The words are those of `entity_text`, put together
-  by `entity_text_of` (`src/store/search_build.blood`); the tables written from the texts are the same rows as those written from
-  the sources (`db-check.py --same`, in `tools/accept-moved.sh` and `tools/accept-edit.sh`). A file's text is used only when
-  its hash in `syntax.index` is the one the text was made from.
+- **Where the texts come from.** Search takes the signature, the comment and the body words of a node from `syntax.text`
+  (see that section): the sources are not opened when every node's line is in it. The words are those of `entity_text`, put
+  together by `entity_text_of` (`src/store/search_build.blood`), with the body words counted once each after the comment; the
+  tables written from the texts are the same rows as those written from the sources (`db-check.py --same`, in
+  `tools/accept-moved.sh` and `tools/accept-edit.sh`). A file's text is used only when its hash in `syntax.index` is the one
+  the text was made from.
 - **Ranking.** Words: `gp_rank(word)`, then the file's path and the node's `ord`; a larger score is better. `gp_rank` is
   `src/db_rank.c`: the `bm25()` of SQLite's FTS5 (the same term and length parts, k1 1.2, b 0.75), with the idf of
   `search_build.blood`, `ln(1 + (N - df + 0.5) / (df + 0.5))`, and no lower limit. **N and the average length are the totals

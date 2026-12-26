@@ -126,13 +126,14 @@ fn entity_text(mut ix: Index, name: str, file: str, line: u32, f: Source, blind:
     }
 }
 
-/// The words of an entity whose signature and comment are given (from syntax.text, T40d part 3): the same words as
-/// `entity_text` takes for them, in the same order.
-fn entity_text_of(mut ix: Index, name: str, file: str, sig: [u8], com: [u8], blind: bool, mut emb: Embedder, pk: Option<Pack>) {
+/// The words of an entity whose signature, comment and function body words are given (from syntax.text, T40d part 3):
+/// the same words as `entity_text` takes for them, in the same order, and the body words after the comment.
+fn entity_text_of(mut ix: Index, name: str, file: str, sig: [u8], com: [u8], body: [u8], blind: bool, mut emb: Embedder, pk: Option<Pack>) {
     take(mut ix, std.bytes.of_str(name), NAME_WEIGHT, mut emb, pk)
     take(mut ix, std.bytes.of_str(file), 1, mut emb, pk)
     take(mut ix, sig, 1, mut emb, pk)
     if !blind { take(mut ix, com, 1, mut emb, pk) }
+    take(mut ix, body, 1, mut emb, pk)
 }
 
 /// The entities that can be found, in number order, with their lengths.

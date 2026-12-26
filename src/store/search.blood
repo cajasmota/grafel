@@ -158,6 +158,65 @@ fn index_word(w: [u8], stop: Terms, mut out: std.bytes.Bytes) -> bool {
     true
 }
 
+/// Term `s` adds to `known`, stemmed as the word index holds it.
+priv fn add_known(s: [u8], stop: Terms, mut known: Set<str>) {
+    let words = Words.new()
+    split_into(s, mut words)
+    let stemmed = std.bytes.Bytes.new()
+    let from: u64 = 0
+    for k in 0..words.ends.len() {
+        let to = words.ends[k].to_u64()
+        let w = words.b.view_of()[from..to]
+        from = to
+        if !index_word(w, stop, mut stemmed) { continue }
+        let term = std.text.from_utf8_slice(stemmed.view_of()) ?? ""
+        let _ = known.insert(term)
+    }
+}
+
+/// Whether `w` is only digits.
+priv fn number_word(w: [u8]) -> bool {
+    if w.len() == 0 { return false }
+    for c in w { if c < '0' || c > '9' { return false } }
+    true
+}
+
+/// A key word of the languages, written as `split_into` has it.
+priv fn keyword_word(w: [u8]) -> bool {
+    let s = std.text.from_utf8_slice(w) ?? ""
+    s == "func" || s == "return" || s == "if" || s == "else" || s == "for" || s == "range" || s == "nil" ||
+        s == "var" || s == "const" || s == "let" || s == "async" || s == "await" || s == "this" || s == "self" ||
+        s == "public" || s == "private" || s == "static" || s == "final" || s == "void" || s == "class" || s == "def" ||
+        s == "try" || s == "catch" || s == "throw" || s == "import" || s == "from" || s == "new"
+}
+
+/// Appends to `out` the words of a function body `text`, each stemmed word once, as the word was written, leaving
+/// out one-letter words, numbers, key words, and the words of `name`, `file`, `sig` and `com`.
+pub fn body_words(text: [u8], name: [u8], file: [u8], sig: [u8], com: [u8], mut out: std.bytes.Bytes) {
+    let stop = stop_words()
+    let known: Set<str> = Set.new()
+    add_known(name, stop, mut known)
+    add_known(file, stop, mut known)
+    add_known(sig, stop, mut known)
+    add_known(com, stop, mut known)
+    let stemmed = std.bytes.Bytes.new()
+    let words = Words.new()
+    split_into(text, mut words)
+    let from: u64 = 0
+    for k in 0..words.ends.len() {
+        let to = words.ends[k].to_u64()
+        let w = words.b.view_of()[from..to]
+        from = to
+        if number_word(w) || keyword_word(w) { continue }
+        if !index_word(w, stop, mut stemmed) { continue }
+        let term = std.text.from_utf8_slice(stemmed.view_of()) ?? ""
+        if known.contains(term.clone()) { continue }
+        let _ = known.insert(term)
+        out.push_bytes(w)
+        out.push_byte(' ')
+    }
+}
+
 /// A common word left out of a question as well as the stop words the index already omits.
 priv fn extra_question_word(w: str) -> bool {
     let list = "how does did are was were what which who when where why this that these its into can could must before after has have had get one there each used use call today normally still only same own between such"
