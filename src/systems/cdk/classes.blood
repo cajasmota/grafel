@@ -1,0 +1,249 @@
+/// CDK reader, part 12: the classes of an app folder that extend Stack, NestedStack or Stage and that no other class
+/// creates. They are the app when the start file cdk.json names is not found.
+namespace grafel.cdk
+
+/// One class to run as the app: its name in its file, and whether it is a Stage (run before stacks).
+struct ClassRoot { name: str, file: str, stage: bool }
+
+struct ClassDef { name: str, base: str, creates: Vec<str> }
+struct ModDef { classes: Vec<ClassDef>, imports: Vec<Imp>, exports: Vec<Exp> }
+struct Scan { mods: Vec<ModDef>, at: Map<str, u64> }
+
+fn ast_kid(a: Ast, n: u32, i: u32) -> u32 {
+    let x = a.nodes[n.to_u64()]
+    if i >= x.n { return NONE }
+    a.kids[(x.first + i).to_u64()]
+}
+
+/// The class named by an extends expression: a name, or a dotted name like `cdk.Stack`.
+fn base_text(a: Ast, n: u32, depth: u32) -> str {
+    if n == NONE || depth > 20 { return "" }
+    let x = a.nodes[n.to_u64()]
+    if x.k == ID { return x.text.clone() }
+    if x.k == MEMBER {
+        let left = base_text(a, ast_kid(a, n, 0), depth + 1)
+        if left == "" { return x.text.clone() }
+        return "$left.${x.text}"
+    }
+    ""
+}
+
+fn collect_new(a: Ast, n: u32, mut out: Vec<str>, depth: u32) {
+    if n == NONE || depth > 4000 { return }
+    let x = a.nodes[n.to_u64()]
+    if x.k == NEW {
+        let made = if x.text != "" { x.text.clone() } else if x.n > 0 { base_text(a, a.kids[x.first.to_u64()], 0) } else { "" }
+        if made != "" {
+            let parts = made.split(".")
+            out.push(parts[parts.len() - 1].clone())
+        }
+    }
+    for i in 0..x.n { collect_new(a, a.kids[(x.first + i).to_u64()], mut out, depth + 1) }
+}
+
+/// Reads one file's saved tree into its classes, imports and exports, once.
+fn load_def(mut sc: Scan, l: Load, facts: [u8], extra: [u8], path: str) -> Option<u64>
+    fails { grafel.wire.Corrupt }
+{
+    if sc.at.get_cloned(path) is .Some(i) { return .Some(i) }
+    let .Some(saved) = l.trees.get_cloned(path) else { return .None }
+    let b = if saved.extra { extra } else { facts }
+    let a = Ast { nodes: [], kids: [] }
+    let imports: Vec<Imp> = []
+    let exports: Vec<Exp> = []
+    let _ = from_tree(mut a, 0, b[saved.names..saved.names + saved.names_len], b[saved.at..saved.at + saved.len], mut imports, mut exports)?
+    let classes: Vec<ClassDef> = []
+    for i in 0..a.nodes.len() {
+        if a.nodes[i].k != CLASS { continue }
+        let name = a.nodes[i].text.clone()
+        if name == "" { continue }
+        let base = if a.nodes[i].n > 0 { base_text(a, a.kids[a.nodes[i].first.to_u64()], 0) } else { "" }
+        let creates: Vec<str> = []
+        collect_new(a, i.to_u32(), mut creates, 0)
+        classes.push(ClassDef { name, base, creates })
+    }
+    let id = sc.mods.len()
+    sc.mods.push(ModDef { classes, imports, exports })
+    sc.at.insert(path.clone(), id)
+    .Some(id)
+}
+
+fn class_at(sc: Scan, m: u64, name: str) -> Option<u64> {
+    for i in 0..sc.mods[m].classes.len() {
+        if sc.mods[m].classes[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+fn kind_of_export(mut sc: Scan, mut it: It, mut l: Load, facts: [u8], extra: [u8], path: str, want: str, depth: u32) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    if depth > 40 { return "" }
+    let .Some(m) = load_def(mut sc, l, facts, extra, path)? else { return "" }
+    let found = false
+    let local = ""
+    let from = ""
+    for i in 0..sc.mods[m].exports.len() {
+        let e = sc.mods[m].exports[i]
+        if e.name == want {
+            found = true
+            local = e.local.clone()
+            from = e.from.clone()
+        }
+    }
+    if found {
+        if from != "" {
+            if resolve_spec(mut it, mut l, path, from)? is .Some(target) {
+                return kind_of_export(mut sc, mut it, mut l, facts, extra, target, local, depth + 1)?
+            }
+            return ""
+        }
+        if local == "" || local == "*" { return "" }
+        return kind_of_class(mut sc, mut it, mut l, facts, extra, path, local, depth + 1)?
+    }
+    if class_at(sc, m, want) is .Some(_) {
+        return kind_of_class(mut sc, mut it, mut l, facts, extra, path, want, depth + 1)?
+    }
+    for i in 0..sc.mods[m].exports.len() {
+        let e = sc.mods[m].exports[i]
+        if e.name == "*" && e.from != "" {
+            if resolve_spec(mut it, mut l, path, e.from)? is .Some(target) {
+                let k = kind_of_export(mut sc, mut it, mut l, facts, extra, target, want, depth + 1)?
+                if k != "" { return k }
+            }
+        }
+    }
+    ""
+}
+
+fn kind_of_class(mut sc: Scan, mut it: It, mut l: Load, facts: [u8], extra: [u8], path: str, name: str, depth: u32) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    if depth > 40 { return "" }
+    let .Some(m) = load_def(mut sc, l, facts, extra, path)? else { return "" }
+    let .Some(ci) = class_at(sc, m, name) else { return "" }
+    let base = sc.mods[m].classes[ci].base.clone()
+    if base == "" { return "" }
+    let parts = base.split(".")
+    let head = parts[0].clone()
+    let last = parts[parts.len() - 1].clone()
+    if parts.len() == 1 && class_at(sc, m, head) is .Some(_) {
+        return kind_of_class(mut sc, mut it, mut l, facts, extra, path, head, depth + 1)?
+    }
+    let found = false
+    let spec = ""
+    let impname = ""
+    for i in 0..sc.mods[m].imports.len() {
+        let im = sc.mods[m].imports[i]
+        if im.local == head {
+            found = true
+            spec = im.spec.clone()
+            impname = im.name.clone()
+        }
+    }
+    if found {
+        if norm_lib(spec) == "core" {
+            let want = if impname == "*" || parts.len() > 1 { last.clone() } else { impname.clone() }
+            if want == "Stage" { return "stage" }
+            if want == "Stack" || want == "NestedStack" { return "stack" }
+            return ""
+        }
+        if resolve_spec(mut it, mut l, path, spec)? is .Some(target) {
+            let want = if impname == "*" || parts.len() > 1 { last.clone() } else { impname.clone() }
+            return kind_of_export(mut sc, mut it, mut l, facts, extra, target, want, depth + 1)?
+        }
+        return ""
+    }
+    if parts.len() == 1 {
+        if last == "Stage" { return "stage" }
+        if last == "Stack" || last == "NestedStack" { return "stack" }
+    }
+    ""
+}
+
+fn in_folder(dir: str, path: str) -> bool {
+    if dir == "" { return true }
+    path.starts_with("$dir/")
+}
+
+/// The root classes of `dir`: those that extend Stack, NestedStack or Stage (directly or through other classes) and
+/// that no other class of the folder creates with `new X(`. Stages come before stacks.
+fn class_roots(mut it: It, mut l: Load, dir: str, facts: [u8], extra: [u8]) -> Vec<ClassRoot>
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let out: Vec<ClassRoot> = []
+    if facts.len() == 0 && extra.len() == 0 { return out }
+    let files: Vec<str> = []
+    let seen: Map<str, bool> = []
+    for p in l.paths {
+        if !in_folder(dir, p) { continue }
+        if !l.trees.contains(p) { continue }
+        seen.insert(p.clone(), true)
+        files.push(p.clone())
+    }
+    for p in l.trees.keys_view() {
+        if seen.contains(p) || !in_folder(dir, p) { continue }
+        if !p.ends_with(".ts") && !p.ends_with(".tsx") { continue }
+        if l.trees.get_cloned(p) is .Some(t) && t.extra {
+            seen.insert(p.clone(), true)
+            files.push(p.clone())
+        }
+    }
+    let sc = Scan { mods: [], at: [] }
+    for p in files {
+        let _ = load_def(mut sc, l, facts, extra, p)?
+    }
+    let created: Map<str, bool> = []
+    for mi in 0..sc.mods.len() {
+        for ci in 0..sc.mods[mi].classes.len() {
+            let owner = sc.mods[mi].classes[ci].name.clone()
+            for nm in sc.mods[mi].classes[ci].creates {
+                if nm != owner { created.insert(nm.clone(), true) }
+            }
+        }
+    }
+    let stages: Vec<ClassRoot> = []
+    let stacks: Vec<ClassRoot> = []
+    for mi in 0..sc.mods.len() {
+        let path = files[mi].clone()
+        for ci in 0..sc.mods[mi].classes.len() {
+            let name = sc.mods[mi].classes[ci].name.clone()
+            if created.contains(name) { continue }
+            let kind = kind_of_class(mut sc, mut it, mut l, facts, extra, path, name, 0)?
+            if kind == "stage" {
+                stages.push(ClassRoot { name: name.clone(), file: path.clone(), stage: true })
+            } else if kind == "stack" {
+                stacks.push(ClassRoot { name: name.clone(), file: path.clone(), stage: false })
+            }
+        }
+    }
+    stages.sort_by { a, b => "${a.file}:${a.name}".cmp("${b.file}:${b.name}") }
+    stacks.sort_by { a, b => "${a.file}:${a.name}".cmp("${b.file}:${b.name}") }
+    for c in stages { out.push(c.clone()) }
+    for c in stacks { out.push(c.clone()) }
+    out
+}
+
+/// Props whose every key is unknown, as a start file that reads them from the environment.
+fn unknown_props(mut it: It) -> u32 {
+    let o = new_obj(mut it)
+    let u = unk(mut it, "props")
+    obj_put(mut it, o, "%unknown", u, 0, 0, "")
+    obj_val(mut it, o)
+}
+
+/// Runs each root class once under the app with unknown props, its class name for an id. Stages come first.
+fn run_classes(mut it: It, classes: [ClassRoot]) {
+    let app_r = new_res(mut it, NONE, "core.App", 0, 1)
+    let appv = val(mut it, V.Res(app_r))
+    for c in classes {
+        let .Some(m) = it.mod_of_path.get_cloned(c.file) else { continue }
+        run_module(mut it, m)
+        let cv = lookup(mut it, c.name, it.mods[m].scope)
+        let .Cls(k) = get(it, cv) else { continue }
+        let props = unknown_props(mut it)
+        let args: Vec<u32> = [appv, str_val(mut it, c.name), props]
+        let node = it.classes[k].node
+        let _ = construct_project(mut it, k, args, node)
+    }
+}

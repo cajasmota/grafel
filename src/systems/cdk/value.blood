@@ -131,6 +131,8 @@ struct It {
     paths: Map<str, u32>
     /// The environment entries of the functions: resource, variable, value.
     envs: Vec<(u32, str, u32)>
+    /// The fact put on every entity of an app that was read from its classes.
+    start_fact: str
 }
 
 /// The values that are always there.
@@ -162,7 +164,7 @@ fn It.new() -> It {
     let it = It {
         a: Ast { nodes: [], kids: [] }, files: [], mods: [], mod_of_path: [], spec_of: [], vals: [], objs: [], arrs: [],
         scopes: [], classes: [], res: [], libs: [], links: [], grants: [], codes: [], roles: [], reports: [],
-        cond: "", rets: [], depth: 0, steps: 0, bytes: 0, max_steps: 2000000, max_bytes: 100000000, spent: false, active: [], exported: [], stringified: [], app_name: "", sedges: [], machines: [], exports: [], subbed: [], via: "", app: 0, app_dir: "", table: V_UNDEF, paths: [], envs: [],
+        cond: "", rets: [], depth: 0, steps: 0, bytes: 0, max_steps: 2000000, max_bytes: 100000000, spent: false, active: [], exported: [], stringified: [], app_name: "", sedges: [], machines: [], exports: [], subbed: [], via: "", app: 0, app_dir: "", table: V_UNDEF, paths: [], envs: [], start_fact: "",
     }
     it.vals.push(V.Undef)
     it.vals.push(V.Null)

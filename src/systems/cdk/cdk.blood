@@ -114,7 +114,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     if get(it, memory) is .Num(m) && m > 0 && small(m) { it.max_bytes = m.to_u64() * 1000000 }
     let mark = (it.vals.len(), it.objs.len(), it.arrs.len())
     let names = listed_names(mut it, root, files)?
-    let apps = find_apps(mut it, mut l, cdk_files, app_files, names.view_of())?
+    let apps = find_apps_with(mut it, mut l, cdk_files, app_files, names.view_of(), facts, extra.view_of())?
     say_unlisted(mut it, l, names.view_of())
     if apps.len() == 0 {
         let out = none
@@ -197,10 +197,19 @@ fn one_app(mut it: It, mut l: Load, w: World, a: App, number: u32, mark: (u64, u
     l.packages_told = false
     l.asked.truncate(0)
     let wanted: Vec<(u32, str)> = []
-    load(mut it, mut l, facts, extra, a.entry, mut wanted)?
+    if a.classes.len() > 0 {
+        for c in a.classes {
+            load(mut it, mut l, facts, extra, c.file, mut wanted)?
+        }
+    } else {
+        load(mut it, mut l, facts, extra, a.entry, mut wanted)?
+    }
     link_specs(mut it, mut l, wanted)?
     reset(mut it, number, a.dir, a.entry, mark)
-    if it.mod_of_path.get_cloned(a.entry) is .Some(m) { run_module(mut it, m) }
+    if a.classes.len() > 0 {
+        it.start_fact = "not found, read from its classes"
+        run_classes(mut it, a.classes)
+    } else if it.mod_of_path.get_cloned(a.entry) is .Some(m) { run_module(mut it, m) }
     let out = AppOut { pool: Pool { made: [], edges: [], exports: [], named: [] }, total: 0, reports: [], files: [], inputs: [], asked: [] }
     out.total = emit_app(mut it, mut l, w, a.entry, mut out.pool)?
     for k in it.reports.keys_view() { out.reports.push((k.clone(), it.reports.get_cloned(k) ?? 0)) }
@@ -253,8 +262,15 @@ fn listed_names(mut it: It, root: str, files: str) -> Vec<str> needs { std.sys.E
     }
 }
 
-/// The apps: one for each cdk.json above a CDK file, then every other file that makes an `App`.
-fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+/// The apps, for a caller that has no saved trees to scan for classes (the discovery pass reads its own).
+fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    find_apps_with(mut it, mut l, cdk_files, app_files, names, b"", b"")?
+}
+
+/// The apps: one for each cdk.json above a CDK file, then every other file that makes an `App`. When the start
+/// file is missing, a worktree reads it from the main working folder; else the root classes of the folder are the
+/// app.
+fn find_apps_with(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str], facts: [u8], extra: [u8]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let out: Vec<App> = []
     let seen: Map<str, bool> = []
     let dirs: Vec<str> = []
@@ -275,14 +291,29 @@ fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names:
     let taken: Map<str, bool> = []
     for d in dirs {
         let file = join_rel(d, "cdk.json")
-        let .Some(j) = read_json(mut it, mut l, file)? else { continue }
+        let .Some(j) = read_json(mut it, mut l, file.clone())? else { continue }
         let command = tstr(it, j, "app")
-        if entry_of(mut it, mut l, d, command)? is .Some(e) {
-            if !taken.contains(e) {
-                taken.insert(e.clone(), true)
-                covered.push(d.clone())
-                out.push(App { entry: e, dir: d.clone() })
+        match entry_of(mut it, mut l, d, command)? {
+            .Found(e) => {
+                if !taken.contains(e) {
+                    taken.insert(e.clone(), true)
+                    covered.push(d.clone())
+                    out.push(App { entry: e, dir: d.clone(), classes: [] })
+                }
             }
+            .Missing(w) => {
+                let roots = class_roots(mut it, mut l, d, facts, extra)?
+                let entry = join_rel(d, w)
+                if roots.len() > 0 && !taken.contains(entry) {
+                    taken.insert(entry.clone(), true)
+                    covered.push(d.clone())
+                    report(mut it, "a start file is not found, read from its classes")
+                    out.push(App { entry, dir: d.clone(), classes: roots })
+                } else if roots.len() == 0 {
+                    report(mut it, "the start file of $file is missing: $w")
+                }
+            }
+            .NoFile => {}
         }
     }
     for f in app_files {
@@ -297,7 +328,7 @@ fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names:
             let pj = join_rel(up[i], "package.json")
             if input(mut l, pj)? is .Some(_) { dir = up[i].clone(); break }
         }
-        out.push(App { entry: f.clone(), dir })
+        out.push(App { entry: f.clone(), dir, classes: [] })
     }
     out
 }
@@ -329,6 +360,7 @@ fn reset(mut it: It, app: u32, dir: str, name: str, mark: (u64, u64, u64)) {
     it.subbed.clear()
     it.stringified.clear()
     it.app_name = name.clone()
+    it.start_fact = ""
     it.cond = ""
     it.via = ""
     it.rets.truncate(0)

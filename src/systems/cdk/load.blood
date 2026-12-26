@@ -2,8 +2,9 @@
 /// name a CDK package.
 namespace grafel.cdk
 
-/// A CDK app: its entry file and the folder that relative paths start from.
-struct App { entry: str, dir: str }
+/// A CDK app: its entry file, the folder that relative paths start from, and the classes that are the app when the
+/// entry file is not found (empty otherwise).
+struct App { entry: str, dir: str, classes: Vec<ClassRoot> }
 
 /// Where the saved tree of a file is: in syntax.facts or in syntax.extra, the two parts of its `Z` row.
 @derive(Copy)
@@ -37,12 +38,15 @@ struct Load {
     asked: Vec<Query>
     /// The start files git does not list, to be asked about all at once.
     unlisted: Vec<str>
+    /// Whether the main working folder of a git worktree was looked for, and where it is (empty when none).
+    main_checked: bool
+    main_root: str
 }
 
 fn new_load(root: str, move paths: Vec<str>, disk: bool) -> Load {
     let l = Load {
         root: root.clone(), files: [], paths, packages: [], scanned: false, aliases: [], inputs: [], trees: [], disk, log: [],
-        package_log: [], packages_told: false, alias_log: [], asked: [], unlisted: [],
+        package_log: [], packages_told: false, alias_log: [], asked: [], unlisted: [], main_checked: false, main_root: "",
     }
     for i in 0..l.paths.len() {
         let p = l.paths[i].clone()
@@ -71,17 +75,78 @@ fn hex(b: [u8]) -> str {
     o.into_str_lossy()
 }
 
-/// A file of the repository that is no tracked source, read and remembered as an input.
+/// A path with `.` and `..` resolved, keeping its leading `/`.
+fn clean_path(p: str) -> str {
+    let out: Vec<str> = []
+    for s in p.split("/") {
+        if s == "" || s == "." { continue }
+        if s == ".." && out.len() > 0 && out[out.len() - 1] != ".." {
+            out.truncate(out.len() - 1)
+            continue
+        }
+        out.push(s.clone())
+    }
+    let body = std.text.join(out, "/")
+    if p.starts_with("/") { "/$body" } else { body }
+}
+
+/// The main working folder of a git worktree, read from `.git` and `commondir` without starting git; empty for a
+/// repository that is not a worktree.
+fn worktree_main(root: str) -> str needs { std.sys.Fs } {
+    let dotgit = std.path.join(root, ".git")
+    let there = try { std.sys.Fs.exists(dotgit.clone())? } catch { std.sys.IoError { .. } => false }
+    if !there { return "" }
+    let st = try { std.sys.Fs.stat(dotgit.clone())? } catch { std.sys.IoError { .. } => return "" }
+    if st.kind is .Dir { return "" }
+    let raw = try { std.sys.Fs.read(dotgit)? } catch { std.sys.IoError { .. } => return "" }
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    let line = text.trim()
+    if !line.starts_with("gitdir: ") { return "" }
+    let gd = line[8..line.len()].trim()
+    let gitdir = if gd.starts_with("/") { gd.clone() } else { std.path.join(root, gd) }
+    let cd_file = std.path.join(gitdir.clone(), "commondir")
+    let has_cd = try { std.sys.Fs.exists(cd_file.clone())? } catch { std.sys.IoError { .. } => false }
+    if !has_cd { return "" }
+    let cd = try { std.sys.Fs.read(cd_file)? } catch { std.sys.IoError { .. } => return "" }
+    let rel = (std.text.from_utf8_slice(cd.view_of()) ?? "").trim()
+    if rel == "" { return "" }
+    let common = clean_path(if rel.starts_with("/") { rel.clone() } else { std.path.join(gitdir, rel) })
+    let main = try { std.path.parent(common)? } catch { std.NotFound { .. } => return "" }
+    let mine = clean_path(root)
+    if main == mine { return "" }
+    main
+}
+
+fn main_of(mut l: Load) -> str needs { std.sys.Fs } {
+    if !l.main_checked {
+        l.main_checked = true
+        l.main_root = worktree_main(l.root)
+    }
+    l.main_root.clone()
+}
+
+/// A file of the repository that is no tracked source, read and remembered as an input. In a worktree a file
+/// that is missing in it is read from the main working folder when that has it.
 fn input(mut l: Load, path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
     let full = std.path.join(l.root, path)
-    if !std.sys.Fs.exists(full)? {
-        noted(mut l, full, "-")
-        return .None
+    if std.sys.Fs.exists(full.clone())? {
+        let data = std.sys.Fs.read(full.clone())?
+        let h = hex(std.crypto.sha256(data.view_of()))
+        noted(mut l, full, h)
+        return .Some(move data)
     }
-    let data = std.sys.Fs.read(full)?
-    let h = hex(std.crypto.sha256(data.view_of()))
-    noted(mut l, full, h)
-    .Some(data)
+    let main = main_of(mut l)
+    if main != "" {
+        let alt = std.path.join(main, path)
+        if std.sys.Fs.exists(alt.clone())? {
+            let data = std.sys.Fs.read(alt.clone())?
+            let h = hex(std.crypto.sha256(data.view_of()))
+            noted(mut l, alt, h)
+            return .Some(move data)
+        }
+    }
+    noted(mut l, full, "-")
+    .None
 }
 
 fn join_rel(dir: str, rest: str) -> str {
@@ -162,13 +227,13 @@ fn readable_path(p: str) -> bool {
     true
 }
 
-/// Whether the path below the root is a plain file reached without any symbolic link, which could lead outside.
-fn plain_file(l: Load, p: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
-    let at = l.root.clone()
+/// Whether the path below `root` is a plain file reached without any symbolic link, which could lead outside.
+fn plain_at(root: str, p: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = root.clone()
     let parts = p.split("/")
     for i in 0..parts.len() {
         at = std.path.join(at, parts[i])
-        if !std.sys.Fs.exists(at)? { return false }
+        if !std.sys.Fs.exists(at.clone())? { return false }
         let kind = std.sys.Fs.stat(at)?.kind
         if kind is .Symlink { return false }
         if i + 1 == parts.len() && !(kind is .File) { return false }
@@ -176,16 +241,22 @@ fn plain_file(l: Load, p: str) -> bool needs { std.sys.Fs } fails { std.sys.IoEr
     true
 }
 
+fn plain_file(mut l: Load, p: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if plain_at(l.root, p)? { return true }
+    let main = main_of(mut l)
+    main != "" && plain_at(main, p)?
+}
+
 /// The source a specifier means among the files on disk that git does not list, such as a start file under an
 /// ignored `bin/`.
-fn on_disk(l: Load, p: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn on_disk(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     if !readable_path(p) { return .None }
     let base = if p.ends_with(".js") { p[0..p.len() - 3].clone() } else { p.clone() }
     let tries: Vec<str> = if p.ends_with(".ts") { [p.clone()] } else { ["$base.ts", "$base/index.ts", "$base.tsx", "$base/index.tsx"] }
     for c in tries {
         if !l.disk {
             if l.trees.get_view(c) is .Some(t) && t.extra { return .Some(c.clone()) }
-        } else if plain_file(l, c)? { return .Some(c.clone()) }
+        } else if plain_file(mut l, c)? { return .Some(c.clone()) }
     }
     .None
 }
@@ -193,7 +264,7 @@ fn on_disk(l: Load, p: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.
 /// The tracked source a path means, else the one on disk. One that is nowhere is remembered as an input.
 fn find_source(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     if source_at(l, p) is .Some(f) { return .Some(f) }
-    if on_disk(l, p)? is .Some(f) { return .Some(f) }
+    if on_disk(mut l, p)? is .Some(f) { return .Some(f) }
     if readable_path(p) && p != "" {
         let base = if p.ends_with(".js") || p.ends_with(".ts") { p[0..p.len() - 3].clone() } else { p.clone() }
         let _ = probe(mut l, "$base.ts")?
@@ -422,8 +493,11 @@ fn link_specs(mut it: It, mut l: Load, wanted: [(u32, str)]) needs { std.sys.Fs 
     }
 }
 
+/// Where the entry file a cdk.json names is: found, missing (with its path in the command), or not nameable.
+enum StartFile { Found(str), Missing(str), NoFile }
+
 /// The entry file that the `app` command of a cdk.json names. What could not be read is said.
-fn entry_of(mut it: It, mut l: Load, dir: str, command: str) -> Option<str>
+fn entry_of(mut it: It, mut l: Load, dir: str, command: str) -> StartFile
     needs { std.sys.Fs } fails { std.sys.IoError }
 {
     let file = join_rel(dir, "cdk.json")
@@ -434,23 +508,24 @@ fn entry_of(mut it: It, mut l: Load, dir: str, command: str) -> Option<str>
         if w.starts_with("-") || w.contains("=") || w.contains("register") { continue }
         named = true
         let p = join_rel(dir, w)
-        if source_at(l, p) is .Some(f) { return .Some(f) }
-        if on_disk(l, p)? is .Some(f) {
+        if source_at(l, p) is .Some(f) { return .Found(f) }
+        if on_disk(mut l, p)? is .Some(f) {
             l.unlisted.push(f.clone())
-            return .Some(f)
+            return .Found(f)
         }
         if !readable_path(p) {
             report(mut it, "the start file of $file is outside the repository or in installed code: $w")
-        } else if p.ends_with(".js") && probe(mut l, p)? {
-            report(mut it, "the start file of $file is JavaScript, which is not read: $w")
-        } else {
-            let _ = probe(mut l, p)?
-            report(mut it, "the start file of $file is missing: $w")
+            return .NoFile
         }
-        return .None
+        if p.ends_with(".js") && probe(mut l, p)? {
+            report(mut it, "the start file of $file is JavaScript, which is not read: $w")
+            return .NoFile
+        }
+        let _ = probe(mut l, p)?
+        return .Missing(w.clone())
     }
     if !named { report(mut it, "the app command of $file names no TypeScript file") }
-    .None
+    .NoFile
 }
 
 /// Says which start files are not in the list of the files: a `.gitignore` names them, so they are read from disk. One in

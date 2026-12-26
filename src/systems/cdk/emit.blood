@@ -96,6 +96,7 @@ fn entity_of(it: It, st: Stages, r: u32, app: str) -> grafel.emit.Entity {
         qname = if path.contains("$${") { "cdk:$app:~${st.group[i]}:$path:${it.res[i].line}" } else { "cdk:$app:~${st.group[i]}:$path" }
     }
     let props: Vec<(str, str)> = [("app", app.clone())]
+    if it.start_fact != "" { props.push(("start", it.start_fact.clone())) }
     props.push(("origin", if it.res[i].imported { "imported" } else { "created" }))
     if it.res[i].physical != "" { props.push(("physical", it.res[i].physical.clone())) }
     props.push(("when", if it.res[i].cond == "" { "always" } else { it.res[i].cond.clone() }))
