@@ -50,19 +50,15 @@ fn take(mut ix: Index, text: [u8], weight: u32, mut emb: Embedder, pk: Option<Pa
     }
 }
 
-/// The word table of graph.db holds this text too (see db_search.blood).
-fn Index.drain_text(mut ix: Index, mut out: std.bytes.Bytes) -> u64 {
+/// The words of one node with how often each was counted, for the word table of graph.db (db_search.blood).
+fn Index.take_terms(mut ix: Index, mut out: Vec<(u32, u32)>) -> u64 {
     out.clear()
     let n: u64 = 0
     for id in ix.used {
         let i = id.to_u64()
-        let c = ix.tf[i].to_u64()
-        let w = Terms.word(ix.terms, i)
-        for _ in 0..c {
-            out.push_bytes(w)
-            out.push_byte(' ')
-        }
-        n += c
+        let c = ix.tf[i]
+        out.push((id, c))
+        n += c.to_u64()
         ix.tf[i] = 0
     }
     ix.used.clear()

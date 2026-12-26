@@ -70,7 +70,7 @@ priv fn leftover(name: str) -> bool {
     if ours.contains(name) { return true }
     // Earlier versions wrote through std.sys.Fs.write, which leaves `.<name>.blood-tmp-...` when killed.
     for f in ours { if name.starts_with(".$f.blood-tmp-") { return true } }
-    for tag in ["ent.run", "link.run", "ext.run", "links.run"] {
+    for tag in ["ent.run", "link.run", "ext.run", "links.run", "word.run"] {
         if name.starts_with(tag) && name.len() > tag.len() {
             let digits = true
             for i in tag.len()..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { digits = false } }

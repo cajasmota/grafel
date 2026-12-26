@@ -286,7 +286,7 @@ priv fn flow_external_line(st: FlowState) -> str {
 
 /// `grafel flow NAME` from graph.db in `dir`: the first three trees named `name`, their external calls in one last line.
 pub fn flow_db(dir: str, name: str) -> grafel.answers.Text
-    needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = find_name(db, name)?

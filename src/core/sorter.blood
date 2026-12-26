@@ -1,0 +1,331 @@
+/// External merge sort: a fixed memory buffer, sorted runs on disk, read back in byte-key order.
+namespace grafel.sorter
+
+pub struct Sorter {
+    priv dir: str
+    priv tag: str
+    priv buf: std.bytes.Bytes
+    priv recs: Vec<Rec>
+    priv runs: Vec<str>
+    priv max_bytes: u64
+}
+
+@derive(Copy)
+priv struct Rec { off: u32, klen: u32, plen: u32 }
+
+/// A run file is a sequence of records: u32 length, u32 key length, key and payload. A zero length ends it,
+/// then u64 count, so a cut-short run is an error and never a quiet end of data.
+priv struct Head {
+    path: str
+    at: u64
+    buf: std.bytes.Bytes
+    pos: u64
+    count: u64
+    live: bool
+    key_off: u32
+    key_len: u32
+    pay_off: u32
+    pay_len: u32
+}
+
+/// The records of all runs, in key byte order, with a min-heap of the live heads. `close` removes the run files.
+pub struct Reader {
+    priv heads: Vec<Head>
+    priv heap: Vec<u32>
+    priv heap_len: u64
+    priv current: i64
+}
+
+pub fn Sorter.new(dir: str, tag: str, max_bytes: u64) -> Sorter {
+    Sorter { dir: dir.clone(), tag: tag.clone(), buf: std.bytes.Bytes.with_capacity(max_bytes),
+        recs: Vec.with_capacity(max_bytes / 6), runs: [], max_bytes }
+}
+
+pub fn Sorter.add(mut s: Sorter, key: [u8], payload: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let need = key.len() + payload.len()
+    if s.recs.len() > 0 && s.buf.len() + need > s.max_bytes { spill(mut s)? }
+    s.recs.push(Rec { off: s.buf.len().to_u32(), klen: key.len().to_u32(), plen: payload.len().to_u32() })
+    s.buf.push_bytes(key)
+    s.buf.push_bytes(payload)
+}
+
+/// The order of the records in the buffer: key bytes, then payload bytes.
+@inline
+priv fn rec_order(a: Rec, b: Rec, buf: [u8]) -> std.Ordering {
+    let ao = a.off.to_u64()
+    let bo = b.off.to_u64()
+    let c = std.slice.cmp(buf[ao..ao + a.klen.to_u64()], buf[bo..bo + b.klen.to_u64()])
+    if c is .Equal {
+        let ap = ao + a.klen.to_u64()
+        let bp = bo + b.klen.to_u64()
+        std.slice.cmp(buf[ap..ap + a.plen.to_u64()], buf[bp..bp + b.plen.to_u64()])
+    } else { c }
+}
+
+/// Sorts what is held and writes it as one run file, then empties the buffer.
+priv fn spill(mut s: Sorter) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if s.recs.len() == 0 { return }
+    let all = s.buf.view_of()
+    s.recs.sort_by { a, b => rec_order(a, b, all) }
+    let path = std.path.join(s.dir, "${s.tag}.run${s.runs.len()}")
+    // Recorded before anything is written, so the merge deletes it even if the write fails.
+    s.runs.push(path.clone())
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    let written = try write_run(fd, s.recs, s.buf.view_of())
+    std.sys.Fs.close(move fd)?
+    written?
+    s.recs.clear()
+    s.buf.clear()
+}
+
+/// The records in order: length, key length, key, payload; then the end marker.
+priv fn write_run(fd: std.os.Fd, recs: [Rec], buf: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    for r in recs {
+        let from = r.off.to_u64()
+        let n = r.klen + r.plen
+        out.push_u32_le(n)
+        out.push_u32_le(r.klen)
+        out.push_bytes(buf[from..from + n.to_u64()])
+        if out.len() >= 65536 {
+            std.sys.Fs.write_all(fd, out.view_of())?
+            out.clear()
+        }
+    }
+    out.push_u32_le(0)
+    out.push_u64_le(recs.len())
+    std.sys.Fs.write_all(fd, out.view_of())?
+}
+
+const FANIN: u64 = 16
+
+/// Spills what is held, merges groups of runs while there are more than FANIN, and returns the reader.
+pub fn Sorter.reader(move s: Sorter) -> Reader needs { std.sys.Fs } fails { std.sys.IoError } {
+    let spilled = try spill(mut s)
+    let Sorter { dir, tag, runs, .. } = move s
+    spilled?
+    let runs = reduce_runs(dir, tag, move runs)?
+    reader_from(runs)?
+}
+
+/// Merges runs in groups of FANIN, so the final reader holds few buffers and few keys to compare.
+priv fn reduce_runs(dir: str, tag: str, move runs: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let next_num = runs.len()
+    while runs.len() > FANIN {
+        let next: Vec<str> = []
+        let i: u64 = 0
+        while i < runs.len() {
+            let end = if i + FANIN < runs.len() { i + FANIN } else { runs.len() }
+            let chunk: Vec<str> = []
+            for j in i..end { chunk.push(runs[j].clone()) }
+            if chunk.len() == 1 {
+                next.push(chunk[0].clone())
+            } else {
+                let out_path = std.path.join(dir, "${tag}.run${next_num}")
+                next_num += 1
+                let rd = reader_from(chunk)?
+                let fd = std.sys.Fs.open(out_path, .Truncate)?
+                let written = try merge_into(move rd, fd)
+                std.sys.Fs.close(move fd)?
+                written?
+                next.push(out_path)
+            }
+            i = end
+        }
+        runs = next
+    }
+    runs
+}
+
+/// Writes every record of the reader to `fd` as one run, then closes the reader and removes its input runs.
+priv fn merge_into(move rd: grafel.sorter.Reader, fd: std.os.Fd) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    let count: u64 = 0
+    let r = move rd
+    while r.next()? {
+        let k = r.key()
+        let p = r.payload()
+        out.push_u32_le((k.len() + p.len()).to_u32())
+        out.push_u32_le(k.len().to_u32())
+        out.push_bytes(k)
+        out.push_bytes(p)
+        count += 1
+        if out.len() >= 65536 {
+            std.sys.Fs.write_all(fd, out.view_of())?
+            out.clear()
+        }
+    }
+    out.push_u32_le(0)
+    out.push_u64_le(count)
+    std.sys.Fs.write_all(fd, out.view_of())?
+    r.close()?
+}
+
+priv fn reader_from(runs: Vec<str>) -> Reader needs { std.sys.Fs } fails { std.sys.IoError } {
+    let heads: Vec<Head> = []
+    for p in runs { heads.push(new_head(p)) }
+    let live: Vec<u32> = []
+    let i: u64 = 0
+    for h in mut heads {
+        advance(mut h)?
+        if h.live { live.push(i.to_u32()) }
+        i += 1
+    }
+    let nlive = live.len()
+    let rd = Reader { heads, heap: live, heap_len: nlive, current: -1 }
+    let j = nlive / 2
+    while j > 0 {
+        j -= 1
+        sift_down(mut rd, j)
+    }
+    rd
+}
+
+/// The record at the front, or false when every run is finished. The slices stay until the next `next`.
+pub fn Reader.next(mut r: Reader) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if r.current >= 0 {
+        let idx = r.current.to_u64()
+        let alive = advance_head(mut r, idx)?
+        if r.heap_len > 0 {
+            if alive {
+                sift_down(mut r, 0)
+            } else {
+                let last = r.heap_len - 1
+                r.heap[0] = r.heap[last]
+                r.heap_len = last
+                if r.heap_len > 1 { sift_down(mut r, 0) }
+            }
+        }
+        r.current = -1
+    }
+    if r.heap_len == 0 { return false }
+    r.current = r.heap[0].to_i64()
+    true
+}
+
+pub fn Reader.key(r: Reader) -> [u8] {
+    let idx = r.current.to_u64()
+    let at = r.heads[idx].key_off.to_u64()
+    let end = at + r.heads[idx].key_len.to_u64()
+    r.heads[idx].buf.view_of()[at..end]
+}
+
+pub fn Reader.payload(r: Reader) -> [u8] {
+    let idx = r.current.to_u64()
+    let at = r.heads[idx].pay_off.to_u64()
+    let end = at + r.heads[idx].pay_len.to_u64()
+    r.heads[idx].buf.view_of()[at..end]
+}
+
+/// Removes the run files. Call after the last `next`.
+pub fn Reader.close(move r: Reader) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for h in r.heads {
+        if std.sys.Fs.exists(h.path)? { std.sys.Fs.remove(h.path)? }
+    }
+}
+
+priv fn new_head(path: str) -> Head {
+    Head { path: path.clone(), at: 0, buf: std.bytes.Bytes.new(), pos: 0, count: 0, live: false,
+        key_off: 0, key_len: 0, pay_off: 0, pay_len: 0 }
+}
+
+priv fn head_cmp(a: Head, b: Head) -> std.Ordering {
+    let ab = a.buf.view_of()
+    let bb = b.buf.view_of()
+    let ao = a.key_off.to_u64()
+    let bo = b.key_off.to_u64()
+    std.slice.cmp(ab[ao..ao + a.key_len.to_u64()], bb[bo..bo + b.key_len.to_u64()])
+}
+
+priv fn sift_down(mut r: Reader, pos0: u64) {
+    let pos = pos0
+    let n = r.heap_len
+    loop {
+        let left = 2 * pos + 1
+        let right = left + 1
+        let best = pos
+        if left < n && (head_cmp(r.heads[r.heap[left].to_u64()], r.heads[r.heap[best].to_u64()]) is .Less) { best = left }
+        if right < n && (head_cmp(r.heads[r.heap[right].to_u64()], r.heads[r.heap[best].to_u64()]) is .Less) { best = right }
+        if best == pos { return }
+        let t = r.heap[pos]
+        r.heap[pos] = r.heap[best]
+        r.heap[best] = t
+        pos = best
+    }
+}
+
+priv fn advance_head(mut r: Reader, idx: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let alive = false
+    let i: u64 = 0
+    for h in mut r.heads {
+        if i == idx {
+            advance(mut h)?
+            alive = h.live
+        }
+        i += 1
+    }
+    alive
+}
+
+/// Reads the next record of the run into `h`, or marks the run finished after its end marker.
+priv fn advance(mut h: Head) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if fill(mut h, 4)? < 4 { fail std.sys.IoError { kind: std.sys.IoKind.UnexpectedEof, path: h.path.clone() } }
+    let n = le(h.buf.view_of(), h.pos, 4)
+    h.pos += 4
+    if n == 0 {
+        if fill(mut h, 8)? < 8 { fail std.sys.IoError { kind: std.sys.IoKind.UnexpectedEof, path: h.path.clone() } }
+        let count = le(h.buf.view_of(), h.pos, 8)
+        h.pos += 8
+        if count != h.count { fail std.sys.IoError { kind: std.sys.IoKind.UnexpectedEof, path: h.path.clone() } }
+        h.live = false
+        return
+    }
+    if fill(mut h, 4)? < 4 { fail std.sys.IoError { kind: std.sys.IoKind.UnexpectedEof, path: h.path.clone() } }
+    let klen = le(h.buf.view_of(), h.pos, 4)
+    h.pos += 4
+    if klen > n || n < 8 { fail std.sys.IoError { kind: std.sys.IoKind.Invalid, path: h.path.clone() } }
+    if fill(mut h, n)? < n { fail std.sys.IoError { kind: std.sys.IoKind.UnexpectedEof, path: h.path.clone() } }
+    let from = h.pos
+    let k = klen
+    let total = n
+    h.key_off = from.to_u32()
+    h.key_len = k.to_u32()
+    h.pay_off = (from + k).to_u32()
+    h.pay_len = (total - k).to_u32()
+    h.pos += total
+    h.count += 1
+    h.live = true
+}
+
+/// Makes at least `n` unread bytes available from the run, or as many as the file still has.
+priv fn fill(mut h: Head, n: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let unread = h.buf.len() - h.pos
+    if unread >= n { return unread }
+    let keep = std.bytes.Bytes.new()
+    keep.push_bytes(h.buf.view_of()[h.pos..])
+    while keep.len() < n {
+        let missing = n - keep.len()
+        let want = if missing > 16384 { missing } else { 16384 }
+        let got = read_part(h.path.clone(), h.at, want, mut keep)?
+        if got == 0 { break }
+        h.at += got
+    }
+    let total = keep.len()
+    h.buf = keep
+    h.pos = 0
+    total
+}
+
+/// Appends up to `len` bytes of the file at `at` to `into`. Opens the file for this one read only.
+priv fn read_part(path: str, at: u64, len: u64, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.read_at(fd, at, len, mut into)?
+}
+
+/// A little-endian number of `w` bytes at `at`.
+priv fn le(b: [u8], at: u64, w: u64) -> u64 {
+    let v: u64 = 0
+    for i in 0..w { v |= b[at + i].to_u64() << (8 * i) }
+    v
+}

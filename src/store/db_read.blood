@@ -63,7 +63,7 @@ priv fn near_queries(name: str) -> Vec<str> {
 
 /// The one answer for a name no entity has: its nearest search results, from the search tables of graph.db.
 pub fn missing(dir: str, name: str) -> grafel.answers.Text
-    needs { std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } {
     let lines: Vec<str> = []
     let searched = try {
         let s = grafel.search.DbSearcher.open(dir, .None)?
@@ -440,7 +440,7 @@ pub fn sorted(ents: Vec<Ent>) -> Vec<Ent> {
 }
 
 /// The limit is checked as grafel.answers checks it.
-pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.answers.Text needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.answers.Text needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let n: u64 = match limit {
         .None => 20,
         .Some(v) => v,
@@ -482,7 +482,7 @@ priv fn add_notes(mut lines: Vec<str>, db: bloody.sqlite.Db, files: Vec<str>) ne
     if shown.len() > 3 { lines.push("note: ${shown.len() - 3} more files with syntax errors") }
 }
 
-priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u64) -> grafel.answers.Text needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError } {
+priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u64) -> grafel.answers.Text needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let found = find(db, name)?
     if found.len() == 0 && question != "callees" && library_present(db, name)? {
         let users = library_users(db, name)?

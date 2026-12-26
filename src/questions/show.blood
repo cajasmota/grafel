@@ -685,7 +685,7 @@ priv fn show_hashes(db: bloody.sqlite.Db) -> Map<str, Vec<u8>> needs { bloody.sq
 }
 
 pub fn show_answer(dir: str, raw: str, budget: u64) -> grafel.answers.Text
-    needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let root = show_root(dir)

@@ -11,7 +11,7 @@ Package {
     ffi: Ffi {
         symbols: ["grafel_*"]
         common: Link {
-            c_sources: ["src/c/db_rank.c", "src/c/win.c"]
+            c_sources: ["src/c/win.c"]
             c_flags: ["-O3", "-w"]
         }
         windows: Link {

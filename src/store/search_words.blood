@@ -1,0 +1,466 @@
+/// The word table rows and the scoring over them, in a table of their own (docs/formats.md, "The search tables").
+namespace grafel.search
+
+const SORT_BYTES: u64 = 262144
+
+struct Postings { sorter: grafel.sorter.Sorter, key: std.bytes.Bytes, pay: std.bytes.Bytes }
+
+fn Postings.new(dir: str) -> Postings {
+    Postings { sorter: grafel.sorter.Sorter.new(dir, "word", SORT_BYTES), key: std.bytes.Bytes.new(), pay: std.bytes.Bytes.new() }
+}
+
+fn Postings.add(mut p: Postings, word: [u8], id: u32, count: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    p.key.clear()
+    p.key.push_bytes(word)
+    p.key.push_byte(0)
+    p.key.push_u32_be(id)
+    p.pay.clear()
+    p.pay.push_u32_le(count)
+    p.sorter.add(p.key.view_of(), p.pay.view_of())?
+}
+
+fn Postings.reader(move p: Postings) -> grafel.sorter.Reader needs { std.sys.Fs } fails { std.sys.IoError } {
+    let Postings { sorter, .. } = move p
+    grafel.sorter.Sorter.reader(move sorter)?
+}
+
+
+priv fn be32(b: [u8], at: u64) -> u32 {
+    ((b[at].to_u64() << 24) | (b[at + 1].to_u64() << 16) | (b[at + 2].to_u64() << 8) | b[at + 3].to_u64()).to_u32()
+}
+
+priv fn word_of(key: [u8]) -> str {
+    std.text.from_utf8_slice(key[0..key.len() - 5]) ?? ""
+}
+
+priv fn put_word_row(ins: bloody.sqlite.Stmt, word: [u8], hits: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    ins.bind_text_bytes(1, word)?
+    ins.bind_bytes(2, hits)?
+    let _ = ins.step()?
+    ins.reset()?
+}
+
+/// Writes all word rows of a whole write: the reader is in word byte order, then node id.
+priv fn write_word_rows(ins: bloody.sqlite.Stmt, move rd: grafel.sorter.Reader) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let word = std.bytes.Bytes.new()
+    let hits = std.bytes.Bytes.new()
+    let have = false
+    let prev: u64 = 0
+    let r = rd
+    while r.next()? {
+        let k = r.key()
+        let wlen = k.len() - 5
+        if !have || !same(word.view_of(), k[0..wlen]) {
+            if have { put_word_row(ins, word.view_of(), hits.view_of())? }
+            word.clear()
+            word.push_bytes(k[0..wlen])
+            hits.clear()
+            prev = 0
+            have = true
+        }
+        let id = be32(k, wlen + 1).to_u64()
+        let count = le(r.payload(), 0, 4)
+        grafel.wire.put_uvarint(mut hits, id - prev)
+        grafel.wire.put_uvarint(mut hits, count)
+        prev = id
+    }
+    if have { put_word_row(ins, word.view_of(), hits.view_of())? }
+    r.close()?
+}
+
+priv fn write_changed(ins: bloody.sqlite.Stmt, del: bloody.sqlite.Stmt, w: str, has_old: bool, hits: [u8], old: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if hits.len() == 0 {
+        if has_old {
+            del.bind_text(1, w)?
+            let _ = del.step()?
+            del.reset()?
+        }
+        return
+    }
+    if has_old && same(hits, old) { return }
+    ins.bind_text(1, w)?
+    ins.bind_bytes(2, hits)?
+    let _ = ins.step()?
+    ins.reset()?
+}
+
+/// Drops the hits of the removed nodes, adds the new hits, and writes the row only when it differs.
+priv fn apply_word(ins: bloody.sqlite.Stmt, del: bloody.sqlite.Stmt, w: str, old: [u8], has_old: bool,
+    new_ids: [u32], new_counts: [u32], removed: Set<u64>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    if !has_old && new_ids.len() == 0 { return }
+    if new_ids.len() == 0 {
+        let at: u64 = 0
+        let prev: u64 = 0
+        let any = false
+        while at < old.len() {
+            let d = grafel.wire.get_uvarint(old, mut at)?
+            let _c = grafel.wire.get_uvarint(old, mut at)?
+            let id = prev + d
+            if removed.contains(id) { any = true; break }
+            prev = id
+        }
+        if !any { return }
+        let out = std.bytes.Bytes.new()
+        let at2: u64 = 0
+        let p2: u64 = 0
+        let out_prev: u64 = 0
+        while at2 < old.len() {
+            let d = grafel.wire.get_uvarint(old, mut at2)?
+            let c = grafel.wire.get_uvarint(old, mut at2)?
+            let id = p2 + d
+            p2 = id
+            if !removed.contains(id) {
+                grafel.wire.put_uvarint(mut out, id - out_prev)
+                grafel.wire.put_uvarint(mut out, c)
+                out_prev = id
+            }
+        }
+        write_changed(ins, del, w, true, out.view_of(), old)?
+        return
+    }
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let prev_old: u64 = 0
+    let have_old_pair = false
+    let old_id: u64 = 0
+    let old_count: u64 = 0
+    let out_prev: u64 = 0
+    let j: u64 = 0
+    let total_new = new_ids.len()
+    loop {
+        if has_old && !have_old_pair {
+            while at < old.len() {
+                let d = grafel.wire.get_uvarint(old, mut at)?
+                let c = grafel.wire.get_uvarint(old, mut at)?
+                let id = prev_old + d
+                prev_old = id
+                if !removed.contains(id) {
+                    old_id = id
+                    old_count = c
+                    have_old_pair = true
+                    break
+                }
+            }
+        }
+        if !have_old_pair && j >= total_new { break }
+        let have_new_pair = j < total_new
+        let new_id = if have_new_pair { new_ids[j].to_u64() } else { 0 }
+        if have_old_pair && have_new_pair && new_id == old_id {
+            grafel.wire.put_uvarint(mut out, old_id - out_prev)
+            grafel.wire.put_uvarint(mut out, new_counts[j].to_u64())
+            out_prev = old_id
+            j += 1
+            have_old_pair = false
+        } else if have_new_pair && (!have_old_pair || new_id < old_id) {
+            grafel.wire.put_uvarint(mut out, new_id - out_prev)
+            grafel.wire.put_uvarint(mut out, new_counts[j].to_u64())
+            out_prev = new_id
+            j += 1
+        } else {
+            grafel.wire.put_uvarint(mut out, old_id - out_prev)
+            grafel.wire.put_uvarint(mut out, old_count)
+            out_prev = old_id
+            have_old_pair = false
+        }
+    }
+    write_changed(ins, del, w, has_old, out.view_of(), old)?
+}
+
+/// Reads every old word row once, merging the new postings and dropping the removed nodes.
+priv fn merge_word_rows(db: bloody.sqlite.Db, move posts: Postings, removed: Set<u64>, ins: bloody.sqlite.Stmt, del: bloody.sqlite.Stmt)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    let rd = Postings.reader(move posts)?
+    let oldq = db.prepare("select w, hits from word order by w")?
+    defer oldq.finalize()?
+    let have_old = oldq.step()?
+    let old_w = if have_old { oldq.column_text(0)? } else { "" }
+    let old_hits = if have_old { oldq.column_bytes(1) } else { let v: Vec<u8> = []; v }
+    let have_new = rd.next()?
+    let cur_new = if have_new { word_of(rd.key()) } else { "" }
+    let new_ids: Vec<u32> = []
+    let new_counts: Vec<u32> = []
+    let no_ids: Vec<u32> = []
+    let no_counts: Vec<u32> = []
+    let no_bytes: Vec<u8> = []
+    while have_old || have_new {
+        if !have_new || (have_old && (old_w.cmp(cur_new) is .Less)) {
+            apply_word(ins, del, old_w.clone(), old_hits.view_of(), true, no_ids, no_counts, removed)?
+            if oldq.step()? {
+                old_w = oldq.column_text(0)?
+                old_hits = oldq.column_bytes(1)
+                have_old = true
+            } else {
+                old_w = ""
+                old_hits = []
+                have_old = false
+            }
+            continue
+        }
+        let nw = cur_new.clone()
+        new_ids.clear()
+        new_counts.clear()
+        loop {
+            let k = rd.key()
+            let wlen = k.len() - 5
+            new_ids.push(be32(k, wlen + 1))
+            new_counts.push(le(rd.payload(), 0, 4).to_u32())
+            if !rd.next()? {
+                have_new = false
+                cur_new = ""
+                break
+            }
+            let w2 = word_of(rd.key())
+            if w2 != nw {
+                have_new = true
+                cur_new = w2
+                break
+            }
+        }
+        let same_old = have_old && old_w == nw
+        let old_bytes = if same_old { old_hits.view_of() } else { no_bytes.view_of() }
+        apply_word(ins, del, nw.clone(), old_bytes, same_old, new_ids, new_counts, removed)?
+        if same_old {
+            if oldq.step()? {
+                old_w = oldq.column_text(0)?
+                old_hits = oldq.column_bytes(1)
+                have_old = true
+            } else {
+                old_w = ""
+                old_hits = []
+                have_old = false
+            }
+        }
+    }
+    rd.close()?
+}
+
+
+priv fn match_terms(query: str) -> Vec<str> {
+    let stop = stop_words()
+    let seen = Terms.new()
+    let words = Words.new()
+    let stemmed = std.bytes.Bytes.new()
+    let out: Vec<str> = []
+    split_into(std.bytes.of_str(query), mut words)
+    let from: u64 = 0
+    for k in 0..words.ends.len() {
+        let to = words.ends[k].to_u64()
+        let w = words.b.view_of()[from..to]
+        from = to
+        if !index_word(w, stop, mut stemmed) { continue }
+        let (_, new) = Terms.add(mut seen, stemmed.view_of())
+        if new { out.push(std.text.from_utf8_slice(stemmed.view_of()) ?? "") }
+    }
+    out
+}
+
+priv const BM25_K1: f64 = 1.2
+priv const BM25_B: f64 = 0.75
+
+/// Reads a varint from `b` at `at`, moving `at`; stops at the end or a bad byte.
+priv fn take_varint(b: [u8], mut at: u64) -> u64 {
+    let v: u64 = 0
+    let shift: u64 = 0
+    while at < b.len() && shift < 64 {
+        let x = b[at].to_u64()
+        at += 1
+        v |= (x % 128) << shift
+        if x < 128 { return v }
+        shift += 7
+    }
+    v
+}
+
+/// The place of node `id` in `s.lens`, or its length when the node has no words.
+priv fn place_in_lens(s: DbSearcher, id: u32) -> u64 {
+    let lo: u64 = 0
+    let hi = s.lens.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if s.lens[mid].0 < id { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < s.lens.len() && s.lens[lo].0 == id { lo } else { s.lens.len() }
+}
+
+/// By place in `lens`: the BM25 sum over the words of the question, and how many of them the node has.
+priv struct Sums { sum: Vec<f64>, has: Vec<u32> }
+
+priv fn sums_of(s: DbSearcher, terms: Vec<str>) -> Sums needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out = Sums { sum: std.Vec.filled<f64>(s.lens.len(), 0.0), has: std.Vec.filled<u32>(s.lens.len(), 0) }
+    let q = s.db.prepare("select hits from word where w = ?1")?
+    defer q.finalize()?
+    let n = s.nrow.to_f64()
+    let avgdl = if s.nrow > 0 { s.ntok.to_f64() / n } else { 0.0 }
+    for t in terms {
+        q.bind_text(1, t)?
+        let have = q.step()?
+        let hits: Vec<u8> = if have { q.column_bytes(0) } else { let v: Vec<u8> = []; v }
+        q.reset()?
+        if !have { continue }
+        let at: u64 = 0
+        let df: u64 = 0
+        while at < hits.len() {
+            let _d = take_varint(hits.view_of(), mut at)
+            let _c = take_varint(hits.view_of(), mut at)
+            df += 1
+        }
+        if df == 0 { continue }
+        let dff = df.to_f64()
+        let idf = std.f64.ln(1.0 + (n - dff + 0.5) / (dff + 0.5))
+        let at2: u64 = 0
+        let prev: u64 = 0
+        while at2 < hits.len() {
+            let delta = take_varint(hits.view_of(), mut at2)
+            let count = take_varint(hits.view_of(), mut at2)
+            let id64 = prev + delta
+            prev = id64
+            let id = id64.to_u32()
+            let f = count.to_f64()
+            if f <= 0.0 { continue }
+            let place = place_in_lens(s, id)
+            if place == s.lens.len() { continue }
+            let d = s.lens[place].1.to_f64()
+            out.sum[place] += idf * ((f * (BM25_K1 + 1.0)) / (f + BM25_K1 * (1.0 - BM25_B + BM25_B * d / avgdl)))
+            out.has[place] += 1
+        }
+    }
+    out
+}
+
+/// Best first; the smaller id first where two are equal.
+priv fn best_first(mut xs: Vec<Scored>) {
+    xs.sort_by { u, v => if u.score > v.score { .Less } else if u.score < v.score { .Greater } else { u.id.cmp(v.id) } }
+}
+
+priv struct RankedW { id: i64, score: f64, path: str, ord: i64 }
+
+/// The entities that have one of the words of the question, best first by BM25, then path and order. The words
+/// are split, stemmed and cut as in `index_word`; each word once.
+priv fn db_words(s: DbSearcher, query: str) -> Vec<Found> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let terms = match_terms(query)
+    let out: Vec<Found> = []
+    if terms.len() == 0 { return out }
+    let sums = sums_of(s, terms)?
+    let raw: Vec<Scored> = []
+    for i in 0..s.lens.len() { if sums.has[i] > 0 { raw.push(Scored { id: s.lens[i].0.to_i64(), score: sums.sum[i] }) } }
+    best_first(mut raw)
+    let meta = s.db.prepare("select coalesce(f.path, ''), coalesce(n.ord, 0) from node n left join file f on f.node = n.file where n.id = ?1")?
+    defer meta.finalize()?
+    let all: Vec<RankedW> = []
+    for e in raw {
+        // The path decides between equal scores, so all that equal the hundredth are read.
+        if all.len() >= 100 && e.score < all[99].score { break }
+        meta.reset()?
+        meta.bind_i64(1, e.id)?
+        if meta.step()? { all.push(RankedW { id: e.id, score: e.score, path: meta.column_text(0)?, ord: meta.column_i64(1) }) }
+    }
+    all.sort_by { a, b => if a.score > b.score { .Less } else if a.score < b.score { .Greater } else { a.path.cmp(b.path).then(a.ord.cmp(b.ord)).then(a.id.cmp(b.id)) } }
+    let n = if all.len() < 100 { all.len() } else { 100 }
+    for i in 0..n { out.push(Found { score: 0.0, doc: all[i].id.to_u32() }) }
+    out
+}
+
+
+/// The nodes read so far: what each scores after its deductions, and its path.
+priv struct Read { score: Map<i64, f64>, path: Map<i64, str> }
+
+/// Reads node `id`: tests and getters count 0.3 of `raw`. Never more than `raw`, so the order of `raw` bounds what is not read yet.
+priv fn read_node(q: bloody.sqlite.Stmt, id: i64, raw: f64, wants_test: bool, mut r: Read) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if r.score.contains(id) { return }
+    q.reset()?
+    q.bind_i64(1, id)?
+    if !q.step()? { return }
+    let kind = q.column_i64(0)
+    let len = q.column_i64(1)
+    let path = q.column_text(2)?
+    let score = raw
+    if !wants_test && is_test_path(path.clone()) { score *= 0.3 }
+    if kind == 4 && len > 0 && len <= 4 && q.column_i64(3) == 0 { score *= 0.3 }
+    r.score.insert(id, score)
+    r.path.insert(id, path)
+}
+
+/// What the nodes in `best` give to those that link to them, by the id of the one that links.
+priv fn lifts_of(db: bloody.sqlite.Db, best: [Scored], wants_test: bool, mut r: Read) -> Map<i64, f64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let parts: Map<i64, Vec<f64>> = []
+    let inq = db.prepare("select l.src, coalesce(f.path, '') from link l join node n on n.id = l.src left join file f on f.node = n.file where l.dst = ?1 and l.src > 0 and l.kind in (1, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 22) group by l.src order by l.src limit 40")?
+    defer inq.finalize()?
+    let cntq = db.prepare("select count(*) from link where dst = ?1 and src > 0 and kind in (1, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 22)")?
+    defer cntq.finalize()?
+    for e in best {
+        cntq.reset()?
+        cntq.bind_i64(1, e.id)?
+        let nlinks: i64 = 0
+        if cntq.step()? { nlinks = cntq.column_i64(0) }
+        let denom = 1.0 + std.f64.ln(1.0 + nlinks.to_f64())
+        inq.reset()?
+        inq.bind_i64(1, e.id)?
+        while inq.step()? {
+            let path = inq.column_text(1)?
+            if !wants_test && is_test_path(path.clone()) { continue }
+            r.path.insert(inq.column_i64(0), path)
+            add_lift(mut parts, inq.column_i64(0), e.score / denom)
+        }
+    }
+    let out: Map<i64, f64> = []
+    for j in parts.keys_view() { out.insert(j.clone(), 0.5 * top3_sum(parts.get_cloned(j.clone()) ?? [])) }
+    out
+}
+
+/// The nodes that answer a question in words best: BM25 times the share of the words the node has, less for tests and getters.
+/// The 400 best lift the nodes that link to them; then the best node of each file, in order, at most `most`.
+pub fn DbSearcher.file_nodes(s: DbSearcher, query: str, wants_test: bool, most: u64) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let terms = question_terms(query)
+    if terms.len() > 60 { terms.truncate(60) }
+    let nt = terms.len()
+    if nt == 0 { return [] }
+    let sums = sums_of(s, terms)?
+    let raw: Vec<Scored> = []
+    for i in 0..s.lens.len() {
+        if sums.has[i] > 0 { raw.push(Scored { id: s.lens[i].0.to_i64(), score: sums.sum[i] * (sums.has[i].to_f64() / nt.to_f64()) }) }
+    }
+    best_first(mut raw)
+    let q = s.db.prepare("select coalesce(n.kind, 0), coalesce(n.len, 0), coalesce(f.path, ''), case when n.kind = 4 and n.len > 0 and n.len <= 4 then (select count(*) from link where link.src = n.id) else 0 end from node n left join file f on f.node = n.file where n.id = ?1")?
+    defer q.finalize()?
+    let r = Read { score: [], path: [] }
+    let next: u64 = 0
+    let best: Vec<Scored> = []
+    while next < raw.len() && (best.len() < 400 || raw[next].score >= best[399].score) {
+        let to = if next + 400 < raw.len() { next + 400 } else { raw.len() }
+        for i in next..to {
+            read_node(q, raw[i].id, raw[i].score, wants_test, mut r)?
+            if r.score.get_cloned(raw[i].id) is .Some(v) { best.push(Scored { id: raw[i].id, score: v }) }
+        }
+        next = to
+        best_first(mut best)
+    }
+    if best.len() > 400 { best.truncate(400) }
+    let lifts = lifts_of(s.db, best.view_of(), wants_test, mut r)?
+    for j in lifts.keys_view() {
+        let place = place_in_lens(s, j.to_u32())
+        if place < s.lens.len() && sums.has[place] > 0 { read_node(q, j.clone(), sums.sum[place] * (sums.has[place].to_f64() / nt.to_f64()), wants_test, mut r)? }
+    }
+    loop {
+        let all: Vec<Scored> = []
+        for id in r.path.keys_view() { all.push(Scored { id: id.clone(), score: (r.score.get_cloned(id.clone()) ?? 0.0) + (lifts.get_cloned(id.clone()) ?? 0.0) }) }
+        best_first(mut all)
+        let seen: Set<str> = Set.new()
+        let out: Vec<i64> = []
+        let sure = true
+        for e in all {
+            if out.len() >= most { break }
+            if next < raw.len() && e.score <= raw[next].score { sure = false; break }
+            let p = r.path.get_cloned(e.id) ?? ""
+            let key = if p == "" { "n:${e.id}" } else { "f:$p" }
+            if !seen.contains(key.clone()) {
+                let _ = seen.insert(key)
+                out.push(e.id)
+            }
+        }
+        if next >= raw.len() || sure && out.len() >= most { return out }
+        let to = if next + 400 < raw.len() { next + 400 } else { raw.len() }
+        for i in next..to { read_node(q, raw[i].id, raw[i].score, wants_test, mut r)? }
+        next = to
+    }
+}

@@ -189,7 +189,7 @@ priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
 }
 
 priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
-    needs { std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let n: u64 = match lim {
         .None => 20,
         .Some(v) => v,
@@ -446,7 +446,7 @@ priv fn callee_notes(mut lines: Vec<str>, db: bloody.sqlite.Db, files: Vec<str>)
 }
 
 priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
-    needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = grafel.db_read.find(db, name)?
@@ -505,7 +505,7 @@ priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
 
 /// The questions one by one. A failure of SQLite or a file is caught by `ask` and made into a bad Text.
 priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answers.Text
-    needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank }
+    needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat }
     fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     if q.name == "find" || q.name == "callers" || q.name == "callees" {
         let raw = args.get_cloned("name") ?? ""
@@ -624,7 +624,7 @@ priv fn ask_question(dir: str, q: Question, args: Map<str, str>) -> grafel.answe
 }
 
 priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
-    needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank }
+    needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat }
     fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let q = match question_of(question) {
         .Some(x) => x,
@@ -655,7 +655,7 @@ priv fn index_for(dir: str) -> (str, bool) needs { std.sys.Env, std.sys.Fs } fai
 /// Answers `question` for `dir` with the arguments `given`. `dir` is an index folder or a folder in a repository. A
 /// failure of SQLite or a file is a bad Text whose message is the one the command line gave for it.
 pub fn ask(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat } {
     let t0 = std.perf.now_ns()
     let r = ask_quiet(dir.clone(), question.clone(), given)
     let ms = grafel.metrics.millis(std.perf.now_ns() - t0)
@@ -672,7 +672,7 @@ pub fn ask(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
 
 /// `ask` without the metrics line: the command line writes it with its refresh time.
 pub fn ask_quiet(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
-    needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat, grafel.search.DbRank } {
+    needs { std.sys.Env, std.sys.Fs, bloody.sqlite.DbFlat } {
     try {
         let (at, ok) = index_for(dir)?
         if !ok { return grafel.answers.Text { text: "no index for $at yet: run grafel index", bad: true } }

@@ -561,7 +561,7 @@ priv fn impact_tests_line(db: bloody.sqlite.Db, mut st: ImpactState) -> str
 
 /// `grafel impact NAME` from graph.db in `dir`: the backwards tree of what reaches each entity named `name`.
 pub fn impact_db(dir: str, name: str) -> grafel.answers.Text
-    needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
     let found = find_name(db, name)?

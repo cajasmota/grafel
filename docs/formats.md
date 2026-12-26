@@ -822,20 +822,21 @@ whole. Three rules, all in `src/store/db_graph.blood` (`question_check`, `old_da
 **The search tables.** Beside the
 search files, which only `grafel search-index` writes now (`search.vec`; `grafel index` does not write them):
 ```sql
-create virtual table word using fts5(t, content='', contentless_delete=1, columnsize=1, detail=full, tokenize='ascii');
-create table searched(file int primary key, path text, content blob, nodes blob, sig int, rows int, tokens int);
+create table word(w text primary key, hits blob) without rowid;
+create table searched(file int primary key, path text, content blob, nodes blob, toks blob, sig int, rows int, tokens int);
 create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- only with a word-vector pack
 ```
-- **`word`**: the rowid is the node id; the text is the words of the node after the same splitting, stop words and stemming
-  (name counted 3 times), each written as many times as the search counts it, separated by spaces. The words
-  are ASCII letters and digits, so the tokenizer cuts nowhere else, and no `tokenchars` is needed. `detail=full` is needed:
-  with `column` or `none` the instances are not there, and `gp_rank` scores every row 0. Every searched node has a row,
-  also one with no words. `optimize` runs once, after a whole write only.
+- **`word`**: one row for each stemmed word that is in at least one searched node. `hits` is, for each node with the word,
+  in the order of node id, the difference to the node id before (the first from 0) and how often the search counts the word in
+  that node, both as uvarint. A word that is in no node has no row. The number of pairs is the word's df; the count is its term
+  frequency in that node (the name counts 3 times, as the words of a node are counted by `index_word`).
 - **Groups.** A row group is one file (its `searched` row has the file's id), or group 0: the nodes with no file of their own
   and all of `cross`'s nodes (`searched.file` 0, `path` ""). Each `searched` row has the file's path, the sha256 of its
   content as `syntax.index` has it (empty for a file with no index entry, such as a manifest), `nodes` (the node ids of the
-  group, u32 each: what the next run deletes), `sig` (a digest of the nodes' shown names and lines; the ids are compared
-  as they are, not in the digest), and `rows` and `tokens` (the group's nodes and the words of them: the totals below).
+  group, u32 each, little-endian: what the next run deletes), `toks` (the number of words of each node, u32 each, in the same
+  order as `nodes`), `sig` (a digest of the nodes' shown names and lines; the ids are compared as they are, not in the digest),
+  and `rows` and `tokens` (the group's nodes and the words of them: the totals below). A node with no words has its row, with 0
+  tokens; it counts in `rows` and gives no hit to any word.
 - **`searched`**: one row for each file of the `file` table, and the group 0 row. A row of a file that a run did not write
   again is kept from the run before.
 - **`vec`** (only with a pack): one row for each group (file 0 for group 0), with the vectors of its nodes: `nodes` the node
@@ -845,28 +846,31 @@ create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- 
   left (`graph.db.part`), or, when there is none, a copy of `graph.db` (`Db.open_part_copy`), which lean_index.blood makes
   when only the sources changed (see below). It writes the whole tables when the part's `meta` says its ids are new (`ids` =
   `new`, written by `stage-db-base`; `stage-db-edit` writes `kept`), when the `search` row of `meta` (the format and the pack:
-  `2 <pack>`) differs, when a table lacks a column, or for a blind run. Otherwise, in three passes, in one transaction:
+  `4 <pack>`) differs, when a table lacks a column, or for a blind run. An old graph.db with the earlier search tables has
+  another format and is written whole, its old table dropped. Otherwise, in three passes, in one transaction:
   1. every file, in the order of its path, is compared with its `searched` row: the same path, content hash and node ids
      (`nodes`) and the same `sig` mean unchanged. Its id is kept;
   2. the rows of every group that is not kept are deleted, before any row is written (a node id one group had may be the
-     id of a node of another): `delete from word where rowid = ?` for each id in its `nodes`, its `vec` row, its `searched` row;
-     group 0 is always among them, which is how `cross`'s rows (new ids at each run) are replaced;
-  3. the changed files are read and written, in order of their path, then group 0.
-  The `search` row is set and `optimize` runs only after a whole write. An edit is about the rows that changed: FTS5 merges its
-  own index after that (default `automerge`).
+     id of a node of another): its `vec` row and its `searched` row; the node ids in its `nodes` are the removed nodes,
+     and group 0 is always among them, which is how `cross`'s rows (new ids at each run) are replaced;
+  3. the changed files are read and written, in order of their path, then group 0. Their word postings go into a sorter
+     with a fixed buffer (`grafel.sorter`); the runs it writes are merged into the `word` table after all groups are
+     written. For an edit the old `word` rows are read once in key order and merged with the new postings: the hits of the
+     removed nodes go, the new hits enter, and only a row that differs is written; a row without hits is deleted. The
+     whole tables write each word row from the merged postings; there is no second file and no generation. A run stopped
+     part way leaves the one transaction uncommitted, as before.
 - **Where the texts come from.** Search takes the signature, the comment and the body words of a node from `syntax.text`
   (see that section): the sources are not opened when every node's line is in it. The words are those of `entity_text`, put
   together by `entity_text_of` (`src/store/search_build.blood`), with the body words counted once each after the comment; the
   tables written from the texts are the same rows as those written from the sources (`db-check.py --same`, in
   `tools/accept-moved.sh` and `tools/accept-edit.sh`). A file's text is used only when its hash in `syntax.index` is the one
   the text was made from.
-- **Ranking.** Words: `gp_rank(word)`, then the file's path and the node's `ord`; a larger score is better. `gp_rank` is
-  `src/db_rank.c`: the `bm25()` of SQLite's FTS5 (the same term and length parts, k1 1.2, b 0.75), with the idf of
-  `search_build.blood`, `ln(1 + (N - df + 0.5) / (df + 0.5))`, and no lower limit. **N and the average length are the totals
-  of `searched` (the sums of `rows` and `tokens`), read when the connection registers the function**, not FTS5's own: FTS5
-  keeps the rows that `contentless_delete` removed in its averages, and its scores then differed from a fresh index's. The per-row
-  length is FTS5's own (`xColumnSize`), which is right. Meaning: the same dot products as `search.vec`, ties to the smaller id.
-  `grafel search` scores nodes: `gp_rank(word)` over the question's words (each once, stop words out, joined with OR),
+- **Ranking.** Words: BM25, then the file's path and the node's `ord`; a larger score is better. The score is worked out in
+  Blood (`src/store/db_search.blood`): the term and length parts of `bm25()` with k1 1.2, b 0.75, and the idf
+  `ln(1 + (N - df + 0.5) / (df + 0.5))` with no lower limit. **N and the average length are the totals of `searched` (the sums
+  of `rows` and `tokens`).** `df` is the number of hits in the word's row; the term frequency of a node is its count there; the
+  length of a node is its entry in `toks`. Meaning: the same dot products as `search.vec`, ties to the smaller id.
+  `grafel search` scores nodes: the BM25 score over the question's words (each once, stop words out),
   times the part of the question's words the node has; 0.3 when the node is in a test, mock, fixture or test harness
   (unless the question asks for tests); 0.3 for a function of at most four lines with no outgoing link (a getter or
   setter). The 400 best lift the nodes that link to them (calls 1, 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 22, at most
@@ -887,7 +891,7 @@ create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- 
   graph's numbers, and not after an edit: read them with that in mind.
 - **The finish.** `stage-db-finish` checks the whole file (`PRAGMA quick_check`, on a new connection) before the
   rename. The whole check is the only one that finds the page accounting of the file; the per-table checks do not see it,
-  and the FTS5 check sees the index structure but not the rows. So it stays whole.
+  and a read of the tables sees their rows but not the accounting of the file. So it stays whole.
 - `GRAFEL_SEARCH_FILES=1` answers from `search.vec` instead (for the comparison; it exists only after
   `grafel search-index`). The blind file of the question sets is the hidden argument above, not an environment variable.
 - The `graph.db` record also names the search format and the word-vector pack (`GRAFEL_VECTORS`), so that another pack or
