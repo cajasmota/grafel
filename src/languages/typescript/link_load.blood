@@ -44,6 +44,10 @@ linear struct R {
     cur: u32
     rets: Map<u64, grafel.types.Typ>
     depth: u32
+    /// Repository root, from `src.path`.
+    root: str
+    /// The tsconfig.json files above the sources: path from the root -> what it says.
+    tsconfigs: Map<str, TsConfig>
 }
 
 fn close_r(move r: R) {
@@ -75,18 +79,40 @@ fn frame_rows(b: [u8], mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: V
 
 /// Keeps the declarations of every file of `dir/syntax.facts`.
 fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let raw_root = std.sys.Fs.read("$dir/src.path")?
+    let root = text(raw_root.view_of()).trim().clone()
     let facts = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/syntax.facts"))?
     let r = R {
         p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
         facts, state: [], chains: [], type_ids: [], op_ids: [], arena: [], slot_of: [], free: [], clock: 0,
-        fi: 0, cur: grafel.types.NONE, rets: [], depth: 0,
+        fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [],
     }
     errdefer close_r(move r)
     let at: u64 = 0
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     while at < r.facts.len() { load_frame(mut r, mut at, mut rows, mut spare)? }
+    load_tsconfigs(mut r)
     r
+}
+
+/// Reads the tsconfig.json above each source (and its parents) once, keyed by path from the root.
+fn load_tsconfigs(mut r: R) needs { std.sys.Fs } {
+    let seen: Map<str, bool> = []
+    for i in 0..r.p.files.len() {
+        let d = folder_of(r.p.files[i].path.clone())
+        loop {
+            if seen.contains(d) { break }
+            seen.insert(d.clone(), true)
+            let key = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
+            match read_config(r.root.clone(), key.clone(), 0) {
+                .Some(cfg) => r.tsconfigs.insert(key.clone(), cfg),
+                .None => {}
+            }
+            if d == "" { break }
+            d = folder_of(d)
+        }
+    }
 }
 
 fn load_frame(mut r: R, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) fails { grafel.wire.Corrupt } {
@@ -264,11 +290,9 @@ fn without_js_ending(p: str) -> str {
     p.clone()
 }
 
-/// Turns an import path into a project file, or NONE for a library. The files tried, in order: `a.ts`, `a.tsx`,
-/// `a.js`, `a.jsx`, then `a/index` with the same endings; the path as it is last. A file of any ending is one module.
-fn module_file(r: R, from: u32, spec: str) -> u32 {
-    let p = spec.clone()
-    if spec.starts_with(".") { p = join_path(dir_of(r.p.files[from.to_u64()].path), spec) }
+/// The file a project path names, or NONE. The files tried, in order: `a.ts`, `a.tsx`, `a.js`, `a.jsx`, then
+/// `a/index` with the same endings; the path as it is last. A file of any ending is one module.
+fn file_at(r: R, p: str) -> u32 {
     let base = without_js_ending(p)
     for ext in [".ts", ".tsx", ".js", ".jsx"] {
         if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
@@ -277,6 +301,66 @@ fn module_file(r: R, from: u32, spec: str) -> u32 {
         if r.p.by_path.get_cloned("$base/index$ext") is .Some(f) { return f }
     }
     r.p.by_path.get_cloned(p) ?? grafel.types.NONE
+}
+
+/// The part of `spec` that a `*` in `pat` stands for, or .None when the pattern does not match.
+fn pattern_rest(pat: str, spec: str) -> Option<str> {
+    match byte_at(pat, '*') {
+        .None => if pat == spec { .Some("") } else { .None },
+        .Some(i) => {
+            let pre = pat[0..i].clone()
+            let suf = pat[i + 1..pat.len()].clone()
+            if spec.len() >= pre.len() + suf.len() && spec.starts_with(pre) && spec.ends_with(suf) {
+                .Some(spec[pre.len()..spec.len() - suf.len()].clone())
+            } else { .None }
+        }
+    }
+}
+
+/// The first file that a paths entry of `cfg` names for `spec`, or NONE.
+fn through_paths(r: R, cfg: TsConfig, spec: str) -> u32 {
+    for i in 0..cfg.paths.len() {
+        let pat = cfg.paths[i].pattern.clone()
+        match pattern_rest(pat, spec.clone()) {
+            .Some(rest) => {
+                for k in 0..cfg.paths[i].targets.len() {
+                    let target = cfg.paths[i].targets[k].clone()
+                    let f = file_at(r, target.replace("*", rest.clone()))
+                    if f != grafel.types.NONE { return f }
+                }
+            }
+            .None => {}
+        }
+    }
+    grafel.types.NONE
+}
+
+/// Turns an import path into a project file, or NONE for a library. A relative import is relative to the importing
+/// file; another is tried through the paths, then the baseUrl, of the nearest tsconfig.json above it, then as it is.
+fn module_file(r: R, from: u32, spec: str) -> u32 {
+    let path = r.p.files[from.to_u64()].path.clone()
+    if spec.starts_with(".") {
+        return file_at(r, join_path(dir_of(path), spec))
+    }
+    let d = folder_of(path)
+    loop {
+        let key = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
+        if r.tsconfigs.get_cloned(key) is .Some(cfg) {
+            let hit = through_paths(r, cfg, spec.clone())
+            if hit != grafel.types.NONE { return hit }
+            match cfg.base.clone() {
+                .Some(b) => {
+                    let f = file_at(r, join_path(b, spec.clone()))
+                    if f != grafel.types.NONE { return f }
+                }
+                .None => {}
+            }
+            break
+        }
+        if d == "" { break }
+        d = folder_of(d)
+    }
+    file_at(r, spec)
 }
 
 fn ref_of(m: Map<str, grafel.types.Ref>, name: str) -> Option<(str, str)> {

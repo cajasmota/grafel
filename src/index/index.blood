@@ -27,11 +27,15 @@ priv fn rules_digest(lang: str) -> str needs { std.sys.Fs } fails { std.sys.IoEr
 priv fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let out: Vec<str> = [std.path.join(dir, "syntax.facts"), std.path.join(dir, "syntax.extra")]
     let at = std.path.join(dir, "src.path")
-    if lang == "go" && std.sys.Fs.exists(at)? {
+    if (lang == "go" || lang == "typescript") && std.sys.Fs.exists(at)? {
         out.push(at.clone())
         let raw = std.sys.Fs.read(at)?
         let root = (std.text.from_utf8_slice(raw.view_of()) ?? "").trim().clone()
-        for m in grafel.facts.go_mod_list(grafel.files.names(root, files)?.view_of()) { out.push(std.path.join(root, m)) }
+        if lang == "go" {
+            for m in grafel.facts.go_mod_list(grafel.files.names(root, files)?.view_of()) { out.push(std.path.join(root, m)) }
+        } else {
+            for t in grafel.facts.tsconfig_list(grafel.files.names(root, files)?.view_of()) { out.push(std.path.join(root, t)) }
+        }
     }
     out
 }

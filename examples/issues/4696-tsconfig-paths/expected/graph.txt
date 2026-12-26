@@ -1,0 +1,21 @@
+Page.open -CALLS-> Tool.go  :1
+field Page.tool: -  :1
+file log.ts  -:0
+file main.ts  -:0
+file page.ts  -:0
+file tool.ts  -:0
+file users.service.ts  -:0
+function Page.constructor  app/src/pages/page.ts:1
+function Page.open  app/src/pages/page.ts:1
+function Tool.go  app/src/providers/tool.ts:1
+function UsersService.find  src/modules/users/users.service.ts:1
+function log  libs/core/log.ts:1
+function main  src/main.ts:3
+main -CALLS-> UsersService.find  :3
+main -CALLS-> log  :3
+main.ts -IMPORTS-> log.ts  :1
+main.ts -IMPORTS-> users.service.ts  :1
+page.ts -IMPORTS-> tool.ts  :1
+type Page  app/src/pages/page.ts:1
+type Tool  app/src/providers/tool.ts:1
+type UsersService  src/modules/users/users.service.ts:1

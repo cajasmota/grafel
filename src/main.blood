@@ -845,7 +845,7 @@ priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files:
     // The trees of the files CDK needs that have no facts, when there is CDK (docs/formats.md, the calls tree).
     if l == .TypeScript { grafel.cdk.discover(root, dir, pack_of(l)?, files)? }
     // The Go resolver reads go.mod files, which are not source and so not in the facts.
-    if l == .Go { grafel.facts.write_publish("$dir/src.path", std.bytes.of_str(root))? }
+    if l == .Go || l == .TypeScript { grafel.facts.write_publish("$dir/src.path", std.bytes.of_str(root))? }
     std.sys.Stdio.write_out("files ${s.files}, with errors ${s.with_errors}, reused ${s.reused}\n")?
     for p in s.problems { std.sys.Stdio.eprintln("grafel: left out ${p.path}: ${p.why}") }
 }

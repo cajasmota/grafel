@@ -1880,6 +1880,31 @@ pub fn go_mod_list(names: [str]) -> Vec<str> {
     go_mods(of_lang(names, .Go))
 }
 
+/// The tsconfig.json files a TypeScript resolver may read, as the run record names them, from the files of the run.
+pub fn tsconfig_list(names: [str]) -> Vec<str> {
+    tsconfigs(of_lang(names, .TypeScript))
+}
+
+/// The tsconfig.json files a TypeScript resolver may read: in each folder of a source and each folder above it.
+priv fn tsconfigs(sources: [str]) -> Vec<str> {
+    let seen: Map<str, bool> = []
+    let out: Vec<str> = []
+    for s in sources {
+        let d = parent_of(s)
+        loop {
+            let at = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
+            if !seen.contains(at) {
+                seen.insert(at.clone(), true)
+                out.push(at.clone())
+            }
+            if d == "" { break }
+            d = parent_of(d)
+        }
+    }
+    out.sort()
+    out
+}
+
 /// The go.mod files a Go resolver may read: in each folder of a source and each folder above it, up to the root.
 priv fn go_mods(sources: [str]) -> Vec<str> {
     let seen: Map<str, bool> = []
@@ -1928,7 +1953,7 @@ priv fn outputs(l: grafel.syntax.Lang, graph: bool = true, lean: bool = false) -
         out.push("lean.facts")
     }
     if graph { for f in graph_outputs() { out.push(f.clone()) } }
-    if l == .Go { out.push("src.path") }
+    if l == .Go || l == .TypeScript { out.push("src.path") }
     out
 }
 
@@ -1937,6 +1962,7 @@ priv fn run_wanted(p: Plan, sources: [str], graph: bool) -> Vec<Want> {
     let out: Vec<Want> = []
     for s in sources { out.push(Want { kind: 1, name: s.clone() }) }
     if p.lang == .Go { for m in go_mods(sources) { out.push(Want { kind: 2, name: m.clone() }) } }
+    if p.lang == .TypeScript { for t in tsconfigs(sources) { out.push(Want { kind: 2, name: t.clone() }) } }
     for o in outputs(p.lang, graph, p.lean) { out.push(Want { kind: 3, name: o.clone() }) }
     out
 }

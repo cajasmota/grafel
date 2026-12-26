@@ -1,0 +1,197 @@
+/// Reads tsconfig.json files for import paths: compilerOptions.baseUrl and paths, and extends.
+namespace grafel.resolve.typescript
+
+/// One paths entry: a pattern and the targets it maps to, from the repository root.
+struct TsRule { pattern: str, targets: Vec<str> }
+
+/// What a tsconfig.json says about imports, its baseUrl and paths resolved to paths from the repository root.
+struct TsConfig {
+    base: Option<str>
+    paths: Vec<TsRule>
+}
+
+struct RawRule { pattern: str, targets: Vec<str> }
+
+struct Own {
+    base: Option<str>
+    paths: Vec<RawRule>
+    has_paths: bool
+    ext: str
+}
+
+fn empty_config() -> TsConfig { TsConfig { base: .None, paths: [] } }
+
+/// The folder of a path: "" at the root.
+fn folder_of(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return path[0..i].clone() }
+    }
+    ""
+}
+
+/// A path from the repository root: "." is the root.
+fn norm(p: str) -> str {
+    if p == "." { "" } else { p.clone() }
+}
+
+fn join_from(dir: str, p: str) -> str { norm(grafel.types.join_path(dir, p)) }
+
+/// JSON with the comments and trailing commas that tsconfig files have, made strict.
+fn strip_json(b: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    let n = b.len()
+    let in_str = false
+    while i < n {
+        let c = b[i]
+        if in_str {
+            out.push(c)
+            if c == '\\' && i + 1 < n { out.push(b[i + 1]); i += 2; continue }
+            if c == '"' { in_str = false }
+            i += 1
+            continue
+        }
+        if c == '"' { in_str = true; out.push(c); i += 1; continue }
+        if c == '/' && i + 1 < n && b[i + 1] == '/' {
+            while i < n && b[i] != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < n && b[i + 1] == '*' {
+            i += 2
+            while i + 1 < n && !(b[i] == '*' && b[i + 1] == '/') { i += 1 }
+            if i + 1 < n { i += 2 }
+            continue
+        }
+        if c == '}' || c == ']' {
+            let k = out.len()
+            while k > 0 && (out[k - 1] == ' ' || out[k - 1] == '\n' || out[k - 1] == '\t' || out[k - 1] == '\r') {
+                k -= 1
+            }
+            if k > 0 && out[k - 1] == ',' { out[k - 1] = ' ' }
+        }
+        out.push(c)
+        i += 1
+    }
+    out
+}
+
+fn key_text(raw: [u8]) -> str {
+    try { std.text.from_utf8_slice(raw)? } catch { std.Malformed { .. } => "" }
+}
+
+/// The compilerOptions fields of a JSON object text.
+fn read_options(co: std.json.Cursor, mut own: Own) fails { std.json.Bad, std.Malformed } {
+    let it = co
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = key_text(f.key_raw)
+                if k == "baseUrl" {
+                    if f.value.kind()? == std.json.Kind.Str { own.base = .Some(f.value.as_str()?) }
+                } else if k == "paths" {
+                    if f.value.kind()? == std.json.Kind.Object {
+                        own.has_paths = true
+                        let ob = f.value
+                        loop {
+                            match ob.next_field()? {
+                                .None => break,
+                                .Some(p) => {
+                                    let pattern = key_text(p.key_raw)
+                                    let targets: Vec<str> = []
+                                    if p.value.kind()? == std.json.Kind.Array {
+                                        let ai = p.value
+                                        loop {
+                                            match ai.next_elem()? {
+                                                .None => break,
+                                                .Some(e) => {
+                                                    if e.kind()? == std.json.Kind.Str { targets.push(e.as_str()?) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    own.paths.push(RawRule { pattern: pattern, targets: targets })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The top-level fields of a tsconfig.json.
+fn parse_own(clean: [u8]) -> Option<Own> fails { std.json.Bad, std.Malformed } {
+    let top = std.json.Cursor.new(clean)
+    let whole = match top.next_doc()? {
+        .Some(d) => d,
+        .None => return .None,
+    }
+    if whole.kind()? != std.json.Kind.Object { return .None }
+    let own = Own { base: .None, paths: [], has_paths: false, ext: "" }
+    let it = whole
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = key_text(f.key_raw)
+                if k == "extends" {
+                    if f.value.kind()? == std.json.Kind.Str { own.ext = f.value.as_str()? }
+                } else if k == "compilerOptions" {
+                    if f.value.kind()? == std.json.Kind.Object { read_options(f.value, mut own)? }
+                }
+            }
+        }
+    }
+    .Some(own)
+}
+
+/// Reads one tsconfig.json under `root`, following its relative extends up to 5 steps.
+/// .None when the file is not there; a file that cannot be read as JSON has neither baseUrl nor paths.
+fn read_config(root: str, rel: str, depth: u32) -> Option<TsConfig> needs { std.sys.Fs } {
+    let data = try { std.sys.Fs.read("$root/$rel")? } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound { return .None }
+            return .Some(empty_config())
+        },
+    }
+    let clean = strip_json(data.view_of())
+    let parsed = try { parse_own(clean.view_of())? } catch {
+        std.json.Bad { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    let .Some(own) = parsed else { return .Some(empty_config()) }
+    let dir = folder_of(rel)
+    let base: Option<str> = match own.base.clone() {
+        .Some(b) => Option.Some(join_from(dir.clone(), b)),
+        .None => Option.None,
+    }
+    let base_dir = match base.clone() {
+        .Some(b) => b,
+        .None => dir.clone(),
+    }
+    let rules: Vec<TsRule> = []
+    for r in own.paths.clone() {
+        let targets: Vec<str> = []
+        for t in r.targets {
+            targets.push(join_from(base_dir.clone(), t))
+        }
+        rules.push(TsRule { pattern: r.pattern.clone(), targets: targets })
+    }
+    let cfg = TsConfig { base: base.clone(), paths: rules }
+    if own.ext != "" && own.ext.starts_with(".") && depth < 5 {
+        let next = join_from(dir.clone(), own.ext.clone())
+        if !next.ends_with(".json") { next = "$next.json" }
+        match read_config(root.clone(), next, depth + 1) {
+            .Some(parent) => {
+                if own.base is .None { cfg.base = parent.base }
+                if !own.has_paths { cfg.paths = parent.paths }
+            }
+            .None => {}
+        }
+    }
+    .Some(cfg)
+}
