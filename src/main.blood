@@ -213,18 +213,18 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         // gp communities|community|important <dir> ...   the analysis questions, from the stored files
         // grafel flow <dir> <name|""> [limit]   the stored flows that start at <name>, or the longest ones with ""
         // The stages `grafel index` runs as processes of their own.
-        "stage-facts" => run_stage(a)?,
-        "stage-lean-resolve" => run_stage(a)?,
-        "stage-lean-cdk" => run_stage(a)?,
-        "stage-lean-calls" => run_stage(a)?,
-        "stage-lean-docs" => run_stage(a)?,
-        "stage-lean-needs" => run_stage(a)?,
-        "stage-lean-join" => run_stage(a)?,
-        "stage-db-base" => run_stage(a)?,
-        "stage-db-cross" => run_stage(a)?,
-        "stage-db-edit" => run_stage(a)?,
-        "stage-db-search" => run_stage(a)?,
-        "stage-db-finish" => run_stage(a)?,
+        "stage-facts" => run_stage(a, "")?,
+        "stage-lean-resolve" => run_stage(a, "")?,
+        "stage-lean-cdk" => run_stage(a, "")?,
+        "stage-lean-calls" => run_stage(a, "")?,
+        "stage-lean-docs" => run_stage(a, "")?,
+        "stage-lean-needs" => run_stage(a, "")?,
+        "stage-lean-join" => run_stage(a, "")?,
+        "stage-db-base" => run_stage(a, "")?,
+        "stage-db-cross" => run_stage(a, "")?,
+        "stage-db-edit" => run_stage(a, "")?,
+        "stage-db-search" => run_stage(a, "")?,
+        "stage-db-finish" => run_stage(a, "")?,
         // grafel refresh <root> <dir> <status> <token>   the index in another process, for a question
         "refresh" => {
             if a.len() != 5 { fail Usage { why: usage_groups() } }

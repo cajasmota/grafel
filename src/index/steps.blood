@@ -125,16 +125,27 @@ priv fn prepare_program(dir: str, mark: str) -> bool needs { std.sys.Fs } fails 
     held
 }
 
+/// The environment of a stage: ours, and the measure path when the step has one.
+priv fn stage_env(measure: str) -> Vec<str> needs { std.sys.Env } {
+    let env: Vec<str> = []
+    for (k, v) in std.sys.Env.vars() {
+        if k != "GRAFEL_STAGE_MEASURE" { env.push("$k=$v") }
+    }
+    if measure != "" { env.push("GRAFEL_STAGE_MEASURE=$measure") }
+    env
+}
+
 /// Runs `grafel <args>` as a process of its own, so that what one stage held is gone before the next starts and the peak of
 /// a run is that of its largest stage. Its output is ours. It starts in the program's own folder so that its rules and
 /// default grammar packs are found when the user ran grafel from another folder.
-priv fn stage(log: str, move args: Vec<str>) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, StageFailed } {
+priv fn stage(log: str, move args: Vec<str>, measure: str) needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, StageFailed } {
     let me = std.sys.Process.self_path()?
     let root = tool_root()?
     let name = args[0].clone()
     let step_name = args[0].clone()
     let before = log_size(log.clone())
-    let o = std.sys.Process.run_status(std.sys.Command { args: move args, cwd: root, stdout: .File { path: log.clone(), append: true }, stderr: .File { path: log.clone(), append: true }, ..std.sys.command(me) })?
+    let env = stage_env(measure)
+    let o = std.sys.Process.run_status(std.sys.Command { args: move args, cwd: root, env: .Some(env), stdout: .File { path: log.clone(), append: true }, stderr: .File { path: log.clone(), append: true }, ..std.sys.command(me) })?
     match o.status {
         .Code { code } => if code != 0 {
             print_step_tail(log, before, name)
@@ -191,12 +202,6 @@ priv fn options(a: [str]) -> (Opts, Vec<str>) fails { Usage } {
             if i == a.len() { fail Usage { why: usage() } }
             o.files = a[i].clone()
         }
-        // Not in the usage: where a stage writes its measure for the metrics log.
-        else if w == "--measure" {
-            i += 1
-            if i == a.len() { fail Usage { why: usage() } }
-            o.measure = a[i].clone()
-        }
         else if w == "--cdk" {
             i += 1
             if i == a.len() { fail Usage { why: usage() } }
@@ -223,10 +228,6 @@ priv fn stage_args(o: Opts, move a: Vec<str>) -> Vec<str> {
     if o.files != "" {
         a.push("--files")
         a.push(o.files.clone())
-    }
-    if o.measure != "" {
-        a.push("--measure")
-        a.push(o.measure.clone())
     }
     a
 }
@@ -255,10 +256,10 @@ priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Env, std.s
     let name = args[0].clone()
     let t0 = std.perf.now_ns()
     let before = if o.times { log_size(o.log.clone()) } else { 0 }
-    if o.measure != "" { grafel.metrics.stage_clear(o.measure.clone()) }
-    if o.one_process { run_stage(args)? } else { stage(o.log.clone(), move args)? }
+    let measured = if o.measure != "" { grafel.metrics.stage_clear(o.measure.clone()) } else { false }
+    if o.one_process { run_stage(args, o.measure.clone())? } else { stage(o.log.clone(), move args, o.measure.clone())? }
     if o.times { forward_times(o.log.clone(), before)? }
-    if o.measure != "" {
+    if measured {
         match grafel.metrics.stage_read(o.measure.clone()) {
             .Some(s) => {
                 t.step_list.push(s.clone())
@@ -266,7 +267,7 @@ priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Env, std.s
             },
             .None => {},
         }
-        grafel.metrics.stage_clear(o.measure.clone())
+        let _ = grafel.metrics.stage_clear(o.measure.clone())
     }
     ptime("step $name", t0)
     let wall = std.perf.now_ns() - t0
@@ -436,7 +437,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     let m = grafel.metrics.IndexLine {
         dir: dir.clone(),
         started_ns: t_all,
-        program: "".clone(),
+        program: grafel.check.VERSION.clone(),
         reason: "changed".clone(),
         files: 0,
         bytes: 0,
@@ -548,7 +549,8 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     let with = o.clone()
     with.files = "$dir/${grafel.files.run_name()}"
     with.log = log_file(dir)
-    if metrics_on { with.measure = grafel.metrics.stage_path() }
+    with.measure = "".clone()
+    if metrics_on { with.measure = grafel.metrics.stage_path(dir.clone()) }
     let files = with.files.clone()
     defer { let _ = try std.sys.Fs.remove(files) }
     let langs: Vec<str> = []

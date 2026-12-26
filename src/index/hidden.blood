@@ -1,9 +1,27 @@
 /// Commands that only tests and measuring use: stage-*, values-*, document.
 namespace grafel
 
+/// The index folder of a stage's arguments, for checking its measure path.
+priv fn stage_dir(what: str, v: [str]) -> str {
+    if what == "stage-facts" {
+        if v.len() > 3 { return try { std.path.parent(v[3].clone())? } catch { std.NotFound { .. } => "" } }
+    } else if what == "stage-lean-resolve" {
+        if v.len() > 2 { return try { std.path.parent(v[2].clone())? } catch { std.NotFound { .. } => "" } }
+    } else if what == "stage-lean-cdk" || what == "stage-lean-calls" || what == "stage-lean-docs" || what == "stage-lean-needs" || what == "stage-db-search" {
+        if v.len() > 2 { return v[2].clone() }
+    } else if what == "stage-db-edit" {
+        if v.len() > 1 && v[1] == "--plan" {
+            if v.len() > 2 { return v[2].clone() }
+        } else if v.len() > 1 { return v[1].clone() }
+    } else if what == "stage-lean-join" || what == "stage-db-base" || what == "stage-db-cross" || what == "stage-db-finish" {
+        if v.len() > 1 { return v[1].clone() }
+    }
+    ""
+}
+
 /// One stage, `a[0]` = `stage-...`: what `grafel index` runs as a process of its own, or in its own with --one-process.
 /// With --times it ends with one line: seconds and CPU of the stage, and the peak resident size of its process.
-priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
+priv fn run_stage(a: [str], inherited: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat }
     fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError,
         grafel.build.Dangling, grafel.syntax.NoSuchName, grafel.facts.Busy } {
@@ -11,6 +29,10 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
     let t0 = std.perf.now_ns()
     let (cpu0, _) = usage_now()
     let what = v[0].clone()
+    let measure = if inherited != "" { inherited } else { std.sys.Env.var("GRAFEL_STAGE_MEASURE") ?? "" }
+    if measure != "" && measure != grafel.metrics.stage_path(stage_dir(what.clone(), v)) {
+        fail Usage { why: usage() }
+    }
     let label = what[6..what.len()].clone()
     // False when a unit found its inputs unchanged and did not run.
     let ran = true
@@ -104,7 +126,7 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
     } else {
         fail Usage { why: "unknown command $what\n${usage()}" }
     }
-    if o.times || o.measure != "" {
+    if o.times || measure != "" {
         if !ran {
             // What the decision cost: the stage's time up to here, which is its check and its process.
             let elapsed = std.perf.now_ns() - t0
@@ -112,9 +134,9 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
                 let secs = hundredths(elapsed / 10000000)
                 std.sys.Stdio.write_out("time $label: kept, nothing it read has changed ($secs s)\n")?
             }
-            if o.measure != "" {
+            if measure != "" {
                 let (cpu, peak) = usage_now()
-                grafel.metrics.stage_write(o.measure.clone(), label.clone(), elapsed, peak, cpu - cpu0, false)
+                grafel.metrics.stage_write(measure.clone(), label.clone(), elapsed, peak, cpu - cpu0, false)
             }
         } else {
             let (cpu, peak) = usage_now()
@@ -123,8 +145,8 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
             let used = hundredths((cpu - cpu0) / 10000000)
             let mb = peak / 1048576
             if o.times { std.sys.Stdio.write_out("time $label: $secs s, cpu $used s, peak rss $mb MB\n")? }
-            if o.measure != "" {
-                grafel.metrics.stage_write(o.measure.clone(), label.clone(), elapsed, peak, cpu - cpu0, true)
+            if measure != "" {
+                grafel.metrics.stage_write(measure.clone(), label.clone(), elapsed, peak, cpu - cpu0, true)
             }
         }
     }

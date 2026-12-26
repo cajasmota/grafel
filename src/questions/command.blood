@@ -145,7 +145,7 @@ pub fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.C
     let ask_ns = std.perf.now_ns() - t_ask
     grafel.metrics.refresh_clear(dir.clone())
     if std.sys.Fs.exists("$dir/graph.db")? {
-        grafel.metrics.question(dir.clone(), grafel.metrics.today_at(dir.clone()), q.name.clone(), grafel.metrics.millis(ask_ns), refresh_ns / 1000000, t.text.len(), !t.bad && t.text.len() > 0)
+        grafel.metrics.question(dir.clone(), grafel.metrics.today(), q.name.clone(), grafel.metrics.millis(ask_ns), refresh_ns / 1000000, t.text.len(), !t.bad && t.text.len() > 0)
     }
     let suffix = if fresh.note == "" { "" } else { fresh.note.clone() }
     if t.bad {

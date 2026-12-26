@@ -664,7 +664,7 @@ priv fn index_for(dir: str) -> (str, bool) needs { std.sys.Env, std.sys.Fs } fai
 /// Answers `question` for `dir` with the arguments `given`. `dir` is an index folder or a folder in a repository. A
 /// failure of SQLite or a file is a bad Text whose message is the one the command line gave for it.
 pub fn ask(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
-    needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     let t0 = std.perf.now_ns()
     let r = ask_quiet(dir.clone(), question.clone(), given)
     let ms = grafel.metrics.millis(std.perf.now_ns() - t0)
@@ -674,7 +674,7 @@ pub fn ask(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
     } catch { std.sys.IoError { .. } => "" }
     if at != "" {
         let refresh = grafel.metrics.refresh_take(at.clone())
-        grafel.metrics.question(at.clone(), grafel.metrics.today_at(at.clone()), question, ms, refresh, r.text.len(), !r.bad && r.text.len() > 0)
+        grafel.metrics.question(at.clone(), grafel.metrics.today(), question, ms, refresh, r.text.len(), !r.bad && r.text.len() > 0)
     }
     r
 }

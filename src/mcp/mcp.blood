@@ -69,12 +69,12 @@ priv fn index_of(dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
 }
 
 /// Answers one JSON-RPC line, or .None for a notification. Every tool reads only graph.db.
-pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     answer_with(dir, line, "", false)
 }
 
 /// Answers one line, with a note after the tool's text, or with the note alone as an error when the index is not ready.
-priv fn answer_with(dir: str, line: [u8], note: str, blocked: bool) -> Option<str> needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+priv fn answer_with(dir: str, line: [u8], note: str, blocked: bool) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     let at = index_of(dir)
     bloody.mcp.answer(server(), line, { name, args => {
         if blocked {
@@ -168,7 +168,7 @@ pub fn serve_at(root: str, dir: str, live: bool, as_is: bool) needs { std.sys.Cl
 
 /// Answers one line and writes the answer with its line break at once. The bool is false when stdout is closed,
 /// or when writing failed for another reason: either way the server stops.
-priv fn send_at(dir: str, line: [u8], note: str, blocked: bool) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } {
+priv fn send_at(dir: str, line: [u8], note: str, blocked: bool) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } {
     match answer_with(dir, line, note, blocked) {
         .None => true,
         .Some(s) => {
@@ -187,7 +187,7 @@ priv fn has_argument(tool: str, key: str) -> bool {
 }
 
 /// A question on a folder of graph.db. Its arguments come as a JSON object, and are handed to grafel.questions.ask.
-priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+priv fn db_call(dir: str, tool: str, args: [u8]) -> bloody.mcp.ToolOut needs { std.sys.Clock, std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     let given: Map<str, str> = []
     try {
         let c = std.json.Cursor.new(args)

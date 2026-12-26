@@ -35,28 +35,33 @@ pub fn short(s: str) -> str {
     if s.len() > 12 { s[0..12].clone() } else { s.clone() }
 }
 
-/// Where a stage writes its own measure, beside the index home so the log folder may be read only.
-pub fn stage_path() -> str needs { std.sys.Env } {
-    std.path.join(grafel.places.home(), "metrics.stage")
+/// Where a stage writes its own measure, inside the index folder.
+pub fn stage_path(dir: str) -> str {
+    std.path.join(dir, "metrics.stage")
 }
 
-pub fn stage_clear(path: str) needs { std.sys.Fs } {
-    let _ = try { std.sys.Fs.remove(path)?; true } catch { std.sys.IoError { .. } => false }
+pub fn stage_clear(path: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if !enabled() { return false }
+    let _ = try { std.sys.Fs.remove(path.clone())?; true } catch { std.sys.IoError { .. } => false }
+    try { !std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
 }
 
 /// Where the refresh command leaves how long it took, for the question line after it.
 priv fn refresh_path(dir: str) -> str { std.path.join(dir, "metrics.refresh") }
 
-pub fn refresh_clear(dir: str) needs { std.sys.Fs } {
+pub fn refresh_clear(dir: str) needs { std.sys.Env, std.sys.Fs } {
+    if !enabled() { return }
     let _ = try { std.sys.Fs.remove(refresh_path(dir))?; true } catch { std.sys.IoError { .. } => false }
 }
 
-pub fn refresh_write(dir: str, ms: u64) needs { std.sys.Fs } {
+pub fn refresh_write(dir: str, ms: u64) needs { std.sys.Env, std.sys.Fs } {
+    if !enabled() { return }
     let _ = try { std.sys.Fs.write(refresh_path(dir), std.bytes.of_str("$ms\n"))?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// The time of the refresh this question follows, and it is cleared.
-pub fn refresh_take(dir: str) -> u64 needs { std.sys.Fs } {
+pub fn refresh_take(dir: str) -> u64 needs { std.sys.Env, std.sys.Fs } {
+    if !enabled() { return 0 }
     let path = refresh_path(dir)
     let raw = try { std.sys.Fs.read(path.clone())? } catch { std.sys.IoError { .. } => return 0 }
     refresh_clear(dir)
@@ -68,7 +73,8 @@ pub fn refresh_take(dir: str) -> u64 needs { std.sys.Fs } {
 }
 
 /// Writes the one measure line of a stage. It never fails the stage.
-pub fn stage_write(path: str, label: str, elapsed_ns: u64, peak_bytes: u64, cpu_ns: u64, ran: bool) needs { std.sys.Fs } {
+pub fn stage_write(path: str, label: str, elapsed_ns: u64, peak_bytes: u64, cpu_ns: u64, ran: bool) needs { std.sys.Env, std.sys.Fs } {
+    if !enabled() { return }
     let tag = if ran { "R" } else { "K" }
     let text = "$tag\t$label\t$elapsed_ns\t$peak_bytes\t$cpu_ns\n"
     let _ = try {
@@ -80,7 +86,8 @@ pub fn stage_write(path: str, label: str, elapsed_ns: u64, peak_bytes: u64, cpu_
 }
 
 /// Reads the one measure line of a stage, if it wrote one.
-pub fn stage_read(path: str) -> Option<Step> needs { std.sys.Fs } {
+pub fn stage_read(path: str) -> Option<Step> needs { std.sys.Env, std.sys.Fs } {
+    if !enabled() { return .None }
     let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return .None }
     let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
     for line in text.split("\n") {
@@ -144,19 +151,6 @@ pub fn today() -> str needs { std.sys.Clock } {
     let d = try { std.time.local(t)? } catch { std.sys.IoError { .. } => std.time.at_offset(t, 0) }
     let s = std.time.format_datetime_utc(d)
     if s.len() >= 10 { s[0..10].clone() } else { s }
-}
-
-/// The local day `YYYY-MM-DD` from the database's clock, for questions (the MCP path holds no Clock).
-pub fn today_at(dir: str) -> str needs { grafel.db.DbFlat } {
-    try {
-        let db = grafel.db.Db.open_read("$dir/graph.db")?
-        defer grafel.db.Db.close_keep(move db)?
-        let s = db.prepare("select strftime('%Y-%m-%d', 'now', 'localtime')")?
-        defer s.finalize()?
-        if s.step()? { s.column_text(0)?.clone() } else { "" }
-    } catch {
-        grafel.db.DbError { .. } => "".clone(),
-    }
 }
 
 /// The mark of the program, from the index folder's `program` file.
@@ -263,7 +257,8 @@ priv fn log_counts(dir: str) -> (u64, u64, u64) needs { std.sys.Fs } {
 }
 
 /// Appends one line to `dir/metrics.jsonl`, trimming when it holds more than 600 lines.
-pub fn append(dir: str, line: str) needs { std.sys.Fs } {
+pub fn append(dir: str, line: str) needs { std.sys.Env, std.sys.Fs } {
+    if !enabled() { return }
     let path = std.path.join(dir, "metrics.jsonl")
     let ok = try { append_one(path.clone(), line)?; true } catch { std.sys.IoError { .. } => false }
     if ok {
@@ -310,6 +305,7 @@ priv fn trim(path: str) needs { std.sys.Fs } {
 
 /// Writes the one index line. A failure to write is quiet and never fails the run.
 pub fn write_index(m: IndexLine) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, grafel.db.DbFlat } {
+    if !enabled() { return }
     let whole = if std.perf.now_ns() > m.started_ns { std.perf.now_ns() - m.started_ns } else { 0 }
     if m.refresh { refresh_write(m.dir.clone(), millis(whole)) }
     let line = try { build_index(m)? } catch { std.sys.IoError { .. } => return }
