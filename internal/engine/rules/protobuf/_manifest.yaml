@@ -1,6 +1,0 @@
-detection: extras.yaml
-extraction_targets: extras.yaml
-toolchains: extras.yaml
-package_patterns: extras.yaml
-complexity_signals: complexity.yaml
-domain_roots: extras.yaml

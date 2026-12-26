@@ -1,1 +1,0 @@
-CREATE TABLE users (id BIGINT PRIMARY KEY, name TEXT);
