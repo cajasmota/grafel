@@ -278,6 +278,7 @@ priv fn lines_of(b: [u8]) -> Vec<str> {
 priv fn join_names(dir: str, calls: [str]) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = []
     for f in ["entities.facts", "links.facts", "inputs"] { out.push(std.path.join(dir, "cross/cdk/$f")) }
+    for f in ["entities.facts", "links.facts", "inputs", "open.txt", "said.txt"] { out.push(std.path.join(dir, "cross/docs/$f")) }
     for l in calls {
         for f in ["entities.facts", "links.facts", "open.txt", "inputs", "said.txt"] { out.push(std.path.join(dir, "cross/$l/$f")) }
     }
@@ -354,6 +355,12 @@ pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys
         for b in bodies.clone() { if b.0 == "go" { for x in b.1 { inputs.push_str("$x\n") } } }
         for b in bodies { if b.0 != "go" { for x in b.1 { inputs.push_str("$x\n") } } }
     }
+    let docs = std.path.join(dir, "cross/docs")
+    ents.push_bytes(std.sys.Fs.read("$docs/entities.facts")?.view_of())
+    links.push_bytes(std.sys.Fs.read("$docs/links.facts")?.view_of())
+    open.push_bytes(std.sys.Fs.read("$docs/open.txt")?.view_of())
+    for x in lines_of(std.sys.Fs.read("$docs/inputs")?.view_of()) { inputs.push_str("$x\n") }
+    for s in lines_of(std.sys.Fs.read("$docs/said.txt")?.view_of()) { said_all.push(s.clone()) }
     let said_lines = said_sum(said_all)
     let missing = grafel.lean.write_cross(dir, langs, ents.view_of(), links.view_of())?
     grafel.facts.write_publish("$cross/open.txt", open.view_of())?

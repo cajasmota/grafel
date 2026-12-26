@@ -1,0 +1,29 @@
+openapi: 3.0.0
+info:
+  title: Orders API
+  version: 1.0.0
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /orders/{id}:
+    get:
+      operationId: getOrder
+      responses:
+        '200':
+          description: one order
+  /orders:
+    post:
+      operationId: createOrder
+      responses:
+        '201':
+          description: created
+  /health:
+    get:
+      operationId: health
+      responses:
+        '200':
+          description: ok
+    options:
+      responses:
+        '204':
+          description: asked by browsers

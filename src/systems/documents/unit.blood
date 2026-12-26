@@ -1,0 +1,465 @@
+/// The `docs` unit of `cross`: OpenAPI and Swagger documents into <dir>/cross/docs/.
+namespace grafel.documents
+
+struct DocsPlan { rels: Vec<str>, names: Vec<str>, head: std.bytes.Bytes }
+
+struct LNode { kind: u8, owner: u32, file: u32, name: u32 }
+
+const L_NONE: u32 = 4294967295
+
+fn docs_add_name(mut out: Vec<str>, x: str) {
+    if x == "" { return }
+    for v in out { if v == x { return } }
+    out.push(x.clone())
+}
+
+fn docs_ident(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
+fn docs_word(b: [u8], at: u64, word: str) -> bool {
+    if at + word.len() > b.len() { return false }
+    for i in 0..word.len() {
+        if b[at + i] != word.byte(i) { return false }
+    }
+    true
+}
+
+/// Whether the first bytes hold `openapi` or `swagger` as a key.
+fn docs_head_key(b: [u8]) -> bool {
+    let limit = if b.len() < 4096 { b.len() } else { 4096 }
+    for word in ["openapi", "swagger"] {
+        let m = word.len()
+        let i: u64 = 0
+        while i + m <= limit {
+            if (i == 0 || !docs_ident(b[i - 1])) && docs_word(b, i, word) {
+                let mut_j = i + m
+                if mut_j < limit && (b[mut_j] == '"' || b[mut_j] == '\'') { mut_j += 1 }
+                while mut_j < limit && (b[mut_j] == ' ' || b[mut_j] == '\t' || b[mut_j] == '\r') { mut_j += 1 }
+                if mut_j < limit && b[mut_j] == ':' { return true }
+            }
+            i += 1
+        }
+    }
+    false
+}
+
+fn docs_lean_files(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for l in ["blood", "go", "java", "python", "typescript"] {
+        let p = std.path.join(dir, "$l/lean.facts")
+        if std.sys.Fs.exists(p)? { out.push(p) }
+    }
+    out
+}
+
+fn docs_entity_files(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    let cross = std.path.join(dir, "cross")
+    if !std.sys.Fs.exists(cross)? { return out }
+    for e in std.sys.Fs.list(cross)? {
+        if e.name == "docs" { continue }
+        let p = std.path.join(cross, "${e.name}/entities.facts")
+        if std.sys.Fs.exists(p)? { out.push(p) }
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+fn docs_plan(root: str, dir: str, names: [str]) -> DocsPlan
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    let all = names.to_vec()
+    all.sort_by { a, b => a.cmp(b) }
+    let rels: Vec<str> = []
+    let record: Vec<str> = []
+    for rel in all {
+        if !rel.ends_with(".json") && !rel.ends_with(".yaml") && !rel.ends_with(".yml") { continue }
+        let abs = std.path.join(root, rel.clone())
+        let len = try { std.sys.Fs.stat(abs.clone())?.len } catch { std.sys.IoError { .. } => 0 }
+        if len == 0 || len > 2097152 { continue }
+        let bytes = try { std.sys.Fs.read(abs.clone())? } catch { std.sys.IoError { .. } => continue }
+        if !docs_head_key(bytes.view_of()) { continue }
+        rels.push(rel.clone())
+        record.push(abs)
+    }
+    for p in docs_entity_files(dir)? { docs_add_name(mut record, p) }
+    for p in docs_lean_files(dir)? { docs_add_name(mut record, p) }
+    let uniq: Vec<str> = []
+    for p in record { docs_add_name(mut uniq, p) }
+    uniq.sort_by { a, b => a.cmp(b) }
+    let unit = "docs"
+    for p in uniq.clone() { unit = "$unit\n$p" }
+    DocsPlan { rels, names: uniq, head: grafel.facts.unit_head(unit) }
+}
+
+fn docs_outs(out: str) -> Vec<str> {
+    ["$out/entities.facts", "$out/links.facts", "$out/inputs", "$out/open.txt", "$out/said.txt"]
+}
+
+fn docs_lines(b: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let text = std.text.from_utf8_slice(b) ?? ""
+    for l in text.split("\n") { if l != "" { out.push(l.clone()) } }
+    out
+}
+
+/// True when the unit's record does not hold for these files of the run.
+pub fn docs_stale(root: str, dir: str, names: [str]) -> bool
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError }
+{
+    let plan = docs_plan(root, dir, names)?
+    let out = std.path.join(dir, "cross/docs")
+    !grafel.facts.unit_holds("$out/unit.record", plan.head, plan.names, "$out/inputs", docs_outs(out))
+}
+
+/// The `docs` unit: its result in `cross/docs/`, with what it read and what it said. True when it ran.
+pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let out = std.path.join(dir, "cross/docs")
+    std.sys.Fs.make_dir_all(out)?
+    let names = grafel.files.names(root, files)?
+    let plan = docs_plan(root, dir, names)?
+    let record = "$out/unit.record"
+    if grafel.facts.unit_holds(record.clone(), plan.head.clone(), plan.names.clone(), "$out/inputs", docs_outs(out)) {
+        for line in docs_lines(std.sys.Fs.read("$out/said.txt")?.view_of()) {
+            std.sys.Stdio.eprintln("grafel: $line")
+        }
+        return false
+    }
+    grafel.facts.unit_forget(record.clone())?
+    let snap = grafel.facts.unit_snap(plan.names.clone())?
+    docs_write(root, dir, out, plan.rels)?
+    let written = grafel.facts.unit_snap(docs_outs(out))?
+    grafel.facts.unit_record(record, plan.head, snap.view_of(), written.view_of())?
+    true
+}
+
+fn docs_span(b: [u8], s: grafel.wire.Span) -> str {
+    try { std.text.from_utf8_slice(b[s.from..s.to])? } catch {
+        std.Malformed { .. } => {
+            let o = std.bytes.Bytes.new()
+            o.push_bytes(b[s.from..s.to])
+            o.into_str_lossy()
+        }
+    }
+}
+
+fn docs_hex(b: [u8]) -> str {
+    let o = std.bytes.Bytes.new()
+    for x in b { o.push_hex(x.to_u64(), 2, .Lower) }
+    o.into_str_lossy()
+}
+
+fn docs_same(a: [u8; 16], b: [u8; 16]) -> bool {
+    for i in 0..16 { if a[i] != b[i] { return false } }
+    true
+}
+
+fn docs_entity_id(kind: str, name: str, file: str, qname: str) -> [u8; 16] {
+    let hb = std.bytes.Bytes.new()
+    for part in [kind.clone(), name.clone(), file.clone(), qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
+    grafel.key.h128_of(hb.view_of())
+}
+
+fn docs_add_id(mut m: Map<str, Vec<[u8; 16]>>, key: str, id: [u8; 16]) {
+    if key == "" { return }
+    let list: Vec<[u8; 16]> = match m.get_cloned(key.clone()) { .Some(v) => v, .None => [] }
+    for x in list.clone() { if docs_same(x, id) { return } }
+    list.push(id)
+    m.insert(key.clone(), list)
+}
+
+/// Functions of CDK (or CloudFormation) from the old-form entity files of the other units.
+fn docs_read_functions(path: str, mut funcs: Map<str, Vec<[u8; 16]>>)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let raw = std.sys.Fs.read(path)?
+    let b = raw.view_of()
+    let at: u64 = 0
+    while at < b.len() {
+        let end = grafel.lean.frame_end(b, at)?
+        let k = at + 4
+        let f: Vec<grafel.wire.Span> = []
+        for _ in 0..8 { f.push(grafel.wire.get_str(b, mut k)?) }
+        let _line = grafel.wire.get_uvarint(b, mut k)?
+        let _stop = grafel.wire.get_uvarint(b, mut k)?
+        let n = grafel.wire.get_uvarint(b, mut k)?
+        let physical = ""
+        for _ in 0..n {
+            let pk = grafel.wire.get_str(b, mut k)?
+            let pv = grafel.wire.get_str(b, mut k)?
+            if docs_span(b, pk) == "physical" { physical = docs_span(b, pv) }
+        }
+        let kind = docs_span(b, f[0])
+        let name = docs_span(b, f[1])
+        let sub = docs_span(b, f[4])
+        if kind == "SCOPE.Component" && sub == "function" {
+            let hb = std.bytes.Bytes.new()
+            for i in 0..4 { grafel.key.push_part(mut hb, b[f[i].from..f[i].to]) }
+            let id = grafel.key.h128_of(hb.view_of())
+            docs_add_id(mut funcs, name, id)
+            if physical != "" { docs_add_id(mut funcs, physical, id) }
+        }
+        at = end
+    }
+}
+
+fn docs_opt(v: u64) -> u32 {
+    if v == 0 { L_NONE } else { (v - 1).to_u32() }
+}
+
+fn docs_node_path(nodes: [LNode], strs: [grafel.wire.Span], b: [u8], v: u32) -> str {
+    let parts: Vec<str> = []
+    let mut_cur = v
+    let steps: u64 = 0
+    while mut_cur != L_NONE && steps < 10000 && mut_cur.to_u64() < nodes.len() {
+        let n = nodes[mut_cur.to_u64()]
+        if n.kind == 0 { break }
+        if n.name.to_u64() < strs.len() {
+            let nm = docs_span(b, strs[n.name.to_u64()])
+            if nm != "" { parts.push(nm) }
+        }
+        if n.owner == L_NONE { break }
+        mut_cur = n.owner
+    }
+    parts.reverse()
+    std.text.join(parts, "/")
+}
+
+fn docs_find_char(s: str, ch: u8) -> u64 {
+    for i in 0..s.len() { if s.byte(i) == ch { return i } }
+    return 0xFFFFFFFFFFFFFFFF
+}
+
+/// Endpoints of code, by `verb\naddress with {x} as {}` to their old identities.
+fn docs_read_lean(path: str, mut code: Map<str, Vec<[u8; 16]>>, mut seen: Map<str, bool>)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let raw = std.sys.Fs.read(path)?
+    let b = raw.view_of()
+    if b.len() < 8 || !b.starts_with(b"GPLF") { return }
+    let strs: Vec<grafel.wire.Span> = []
+    let nodes: Vec<LNode> = []
+    let at: u64 = 8
+    while at < b.len() {
+        let tag = b[at]
+        at += 1
+        if tag == 'S' {
+            strs.push(grafel.wire.get_str(b, mut at)?)
+        } else if tag == 'N' {
+            let kind = grafel.wire.get_uvarint(b, mut at)?.to_u8()
+            let _form = grafel.wire.get_uvarint(b, mut at)?
+            let own = grafel.wire.get_uvarint(b, mut at)?
+            let fi = grafel.wire.get_uvarint(b, mut at)?
+            let ni = grafel.wire.get_uvarint(b, mut at)?.to_u32()
+            let _ex = grafel.wire.get_uvarint(b, mut at)?
+            let _line = grafel.wire.get_uvarint(b, mut at)?
+            let _len = grafel.wire.get_uvarint(b, mut at)?
+            nodes.push(LNode { kind, owner: docs_opt(own), file: docs_opt(fi), name: ni })
+        } else if tag == 'L' || tag == 'P' {
+            let count: u64 = if tag == 'L' { 5 } else { 3 }
+            for _ in 0..count { let _ = grafel.wire.get_uvarint(b, mut at)? }
+        } else if tag == 'F' {
+            for _ in 0..4 { let _ = grafel.wire.get_uvarint(b, mut at)? }
+        } else if tag == 'R' {
+            let _ = grafel.wire.get_uvarint(b, mut at)?
+        } else {
+            fail grafel.wire.Corrupt { at: at - 1 }
+        }
+    }
+    for i in 0..nodes.len() {
+        let n = nodes[i]
+        if n.kind != 7 || n.name.to_u64() >= strs.len() { continue }
+        let name = docs_span(b, strs[n.name.to_u64()])
+        if !name.starts_with("http:") { continue }
+        let fnode = if n.file != L_NONE { n.file } else { n.owner }
+        if fnode == L_NONE { continue }
+        let path = docs_node_path(nodes, strs, b, fnode)
+        if path == "" { continue }
+        let rest = name[5..name.len()].clone()
+        let cut = docs_find_char(rest.clone(), ':')
+        if cut == 0xFFFFFFFFFFFFFFFF { continue }
+        let verb = rest[0..cut].clone()
+        let addr = rest[cut + 1..rest.len()].clone()
+        let norm = oa_norm_path(addr)
+        let id = docs_entity_id("http_endpoint_definition", name, path, "")
+        let hx = docs_hex(id)
+        if seen.contains(hx.clone()) { continue }
+        seen.insert(hx, true)
+        docs_add_id(mut code, "${verb}\n${norm}", id)
+    }
+}
+
+fn docs_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
+
+fn docs_put_entity(mut out: std.bytes.Bytes, kind: str, name: str, file: str, qname: str, sub: str, line: u32,
+    move props: Vec<(str, str)>)
+{
+    let sorted = props
+    if sorted.len() > 1 { sorted.sort_by { a, b => a.0.cmp(b.0) } }
+    let body = std.bytes.Bytes.new()
+    for s in [kind.clone(), name.clone(), file.clone(), qname.clone(), sub.clone(), "", "typescript", ""] { docs_text(mut body, s) }
+    grafel.wire.put_uvarint(mut body, line.to_u64())
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, sorted.len())
+    for p in sorted {
+        docs_text(mut body, p.0)
+        docs_text(mut body, p.1)
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+fn docs_put_link(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], kind: str, how: str, line: u32) {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(from)
+    body.push_bytes(to)
+    docs_text(mut body, kind)
+    docs_text(mut body, "")
+    grafel.wire.put_uvarint(mut body, 2)
+    docs_text(mut body, "bound")
+    docs_text(mut body, how)
+    docs_text(mut body, "line")
+    docs_text(mut body, "$line")
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+fn docs_lines_bytes(lines: [str]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for l in lines {
+        b.push_str(l)
+        b.push_byte('\n')
+    }
+    b.into_vec()
+}
+
+fn docs_write(root: str, dir: str, out: str, rels: Vec<str>)
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let funcs: Map<str, Vec<[u8; 16]>> = []
+    for p in docs_entity_files(dir)? { docs_read_functions(p, mut funcs)? }
+    let code: Map<str, Vec<[u8; 16]>> = []
+    let seen_code: Map<str, bool> = []
+    for p in docs_lean_files(dir)? { docs_read_lean(p, mut code, mut seen_code)? }
+
+    let ents = std.bytes.Bytes.new()
+    let links = std.bytes.Bytes.new()
+    let inputs = std.bytes.Bytes.new()
+    let open_lines: Vec<str> = []
+    let seen_ent: Map<str, bool> = []
+    let n_ents: u64 = 0
+    let n_links: u64 = 0
+    for rel in rels {
+        let abs = std.path.join(root, rel.clone())
+        let bytes = try { std.sys.Fs.read(abs.clone())? } catch {
+            std.sys.IoError { .. } => {
+                open_lines.push("${rel}:1\tcould not be read")
+                inputs.push_str("-\t$abs\n")
+                continue
+            }
+        }
+        let sum = docs_hex(std.crypto.sha256(bytes.view_of()))
+        inputs.push_str("$sum\t$abs\n")
+        let doc = oa_read(rel.clone(), bytes.view_of())
+        for x in doc.open { open_lines.push(x.clone()) }
+        for ei in 0..doc.endpoints.len() {
+            let ep = doc.endpoints[ei]
+            let id = docs_entity_id("http_endpoint_definition", ep.name.clone(), ep.file.clone(), "")
+            let props: Vec<(str, str)> = []
+            if ep.operation != "" { props.push(("operation", ep.operation.clone())) }
+            let runs: Option<[u8; 16]> = .None
+            if ep.uri != "" && oa_lambda_uri(ep.uri) {
+                let lname = oa_lambda_name(ep.uri.clone())
+                if lname != "" {
+                    if funcs.get_cloned(lname) is .Some(ids) {
+                        if ids.len() == 1 { runs = .Some(ids[0]) }
+                    }
+                }
+                if runs is .None { props.push(("runs", ep.uri.clone())) }
+            }
+            let hx = docs_hex(id)
+            if !seen_ent.contains(hx.clone()) {
+                seen_ent.insert(hx, true)
+                docs_put_entity(mut ents, "http_endpoint_definition", ep.name.clone(), ep.file.clone(), "", "route", ep.line, move props)
+                n_ents += 1
+            }
+            if runs is .Some(tid) {
+                docs_put_link(mut links, id, tid, "RUNS", "cdk", ep.line)
+                n_links += 1
+            }
+            if code.get_cloned("${ep.verb}\n${ep.norm}") is .Some(ids) {
+                if ids.len() == 1 {
+                    docs_put_link(mut links, id, ids[0], "ROUTES_TO", "cdk", ep.line)
+                    n_links += 1
+                }
+            }
+        }
+    }
+    open_lines.sort_by { a, b => a.cmp(b) }
+    let n_open = open_lines.len()
+    let said: Vec<str> = []
+    if rels.len() > 0 {
+        said.push("docs: ${rels.len()} files, $n_ents endpoints, $n_links links, $n_open open")
+    }
+    grafel.facts.write_publish("$out/entities.facts", ents.view_of())?
+    grafel.facts.write_publish("$out/links.facts", links.view_of())?
+    grafel.facts.write_publish("$out/inputs", inputs.view_of())?
+    grafel.facts.write_publish("$out/open.txt", docs_lines_bytes(open_lines).view_of())?
+    grafel.facts.write_publish("$out/said.txt", docs_lines_bytes(said.clone()).view_of())?
+    for line in said { std.sys.Stdio.eprintln("grafel: $line") }
+}
+
+/// The file table of graph.db knows the files of the languages. Cross nodes name a document file; this keeps its path
+/// so that a question and the dump can name the document an endpoint stands in.
+pub fn docs_fix_files(dir: str) needs { std.sys.Fs, grafel.db.DbFlat }
+    fails { std.sys.IoError, grafel.db.DbError, grafel.wire.Corrupt }
+{
+    let ep = std.path.join(dir, "cross/docs/entities.facts")
+    if !std.sys.Fs.exists(ep.clone())? { return }
+    let raw = std.sys.Fs.read(ep)?
+    let b = raw.view_of()
+    let wanted: Map<str, bool> = []
+    let at: u64 = 0
+    while at < b.len() {
+        let end = grafel.lean.frame_end(b, at)?
+        let k = at + 4
+        let f: Vec<grafel.wire.Span> = []
+        for _ in 0..8 { f.push(grafel.wire.get_str(b, mut k)?) }
+        let path = docs_span(b, f[2])
+        if path != "" { wanted.insert(path, true) }
+        at = end
+    }
+    if wanted.len() == 0 { return }
+    let db = grafel.db.Db.reopen_new("$dir/graph.db")?
+    defer db.close_keep()?
+    let q = db.prepare("with recursive up(root, id, parent, path) as (select id, id, owner, name from node where id >= 1000000000 and kind = 2 union all select p.root, n.id, n.owner, case when n.kind = 0 or n.name = '' then p.path when n.kind = 2 then p.path else n.name || '/' || p.path end from up p join node n on n.id = p.parent where n.kind in (0, 1, 2)) select root, path from up where parent is null")?
+    defer q.finalize()?
+    let ins = db.prepare("insert or replace into file(path, lang, node, names, names_len, tree, tree_len, tree_nodes, source, folder, stem, digest, frame) values (?1, 'docs', ?2, 0, 0, 0, 0, 0, 0, ?3, ?4, 0, 0)")?
+    defer ins.finalize()?
+    while q.step()? {
+        let id = q.column_i64(0)
+        let path = q.column_text(1)?
+        if !wanted.contains(path.clone()) { continue }
+        let slash = docs_find_char(path.clone(), '/')
+        let folder = if slash == 0xFFFFFFFFFFFFFFFF { "" } else { path[0..slash].clone() }
+        let base_at = if slash == 0xFFFFFFFFFFFFFFFF { 0 } else { slash + 1 }
+        let base = path[base_at..path.len()].clone()
+        let dot = docs_find_char(base.clone(), '.')
+        let stem = if dot == 0xFFFFFFFFFFFFFFFF { base } else { base[0..dot].clone() }
+        ins.bind_text(1, path)?
+        ins.bind_i64(2, id)?
+        ins.bind_text(3, folder)?
+        ins.bind_text(4, stem)?
+        let _ = ins.step()?
+        ins.reset()?
+    }
+}

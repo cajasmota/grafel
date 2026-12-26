@@ -1,0 +1,26 @@
+/v1/orders -ROUTES_TO-> OrderController.createOrder  :17
+/v1/orders/{id} -ROUTES_TO-> OrderController.getOrder  :12
+OrderController.createOrder -IMPLEMENTS-> http:POST:/v1/orders  :17
+OrderController.getOrder -IMPLEMENTS-> http:GET:/v1/orders/{id}  :12
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PathVariable  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+endpoint http:GET:/v1/health  openapi.yaml:21
+endpoint http:GET:/v1/orders/{id}  openapi.yaml:9
+endpoint http:GET:/v1/orders/{id}  src/main/java/com/example/orders/OrderController.java:12  [spring-mvc-endpoint]
+endpoint http:POST:/v1/orders  openapi.yaml:15
+endpoint http:POST:/v1/orders  src/main/java/com/example/orders/OrderController.java:17  [spring-mvc-endpoint]
+fact http:GET:/v1/health operation = health
+fact http:GET:/v1/orders/{id} operation = getOrder
+fact http:POST:/v1/orders operation = createOrder
+file OrderController.java  -:0  [com.example.orders]
+file openapi.yaml  -:0
+function OrderController.createOrder  src/main/java/com/example/orders/OrderController.java:17
+function OrderController.getOrder  src/main/java/com/example/orders/OrderController.java:12  [String]
+http:GET:/v1/orders/{id} -ROUTES_TO-> http:GET:/v1/orders/{id}  :9
+http:POST:/v1/orders -ROUTES_TO-> http:POST:/v1/orders  :15
+route /v1/orders  src/main/java/com/example/orders/OrderController.java:17  [spring-mvc-endpoint]
+route /v1/orders/{id}  src/main/java/com/example/orders/OrderController.java:12  [spring-mvc-endpoint]
+type OrderController  src/main/java/com/example/orders/OrderController.java:9

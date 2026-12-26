@@ -153,6 +153,7 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
     // lean.graph is built only when asked for (tools/db-check.py): otherwise one from before goes.
     let t_lean = std.perf.now_ns()
     let lean_ok = grafel.facts.graph_up_to_date(dir, langs, o.no_calls, how)
+    if lean_ok && grafel.documents.docs_stale(root, dir, list.names.view_of())? { lean_ok = false }
     ptime("graph_up_to_date (stamps of the lean facts)", t_lean)
     // The search tables depend on the word-vector pack too: another pack makes another graph.db.
     let made = grafel.facts.db_made_from(langs, std.sys.Env.var("GRAFEL_VECTORS") ?? "")
@@ -202,6 +203,7 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
                 if l != "blood" { step(o, ["stage-lean-calls", root.clone(), dir.clone(), l.clone()].to_vec(), mut t)? }
             }
         }
+        step(o, ["stage-lean-docs", root.clone(), dir.clone()].to_vec(), mut t)?
         let join: Vec<str> = ["stage-lean-join", dir.clone()]
         for l in langs { join.push(l.clone()) }
         step(o, move join, mut t)?

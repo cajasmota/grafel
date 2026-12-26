@@ -189,6 +189,12 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
         defer std.sys.Fs.close_quiet(move held)
         label = "calls ${v[3]}"
         ran = calls_unit(v[1], v[2], v[3])?
+    } else if what == "stage-lean-docs" {
+        if v.len() != 3 { fail Usage { why: usage() } }
+        let held = stage_lock(v[2])?
+        defer std.sys.Fs.close_quiet(move held)
+        label = "docs"
+        ran = grafel.documents.docs_unit(v[1], v[2], o.files)?
     } else if what == "stage-lean-join" {
         if v.len() < 2 { fail Usage { why: usage() } }
         let held = stage_lock(v[1])?
@@ -207,6 +213,7 @@ priv fn run_stage(a: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
         defer std.sys.Fs.close_quiet(move held)
         label = "graph.db cross"
         grafel.dbgraph.write_cross(v[1])?
+        grafel.documents.docs_fix_files(v[1])?
     } else if what == "stage-db-edit" {
         if v.len() < 3 { fail Usage { why: usage() } }
         let held = stage_lock(if v[1] == "--plan" { v[2] } else { v[1] })?
@@ -608,6 +615,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "stage-lean-resolve" => run_stage(a)?,
         "stage-lean-cdk" => run_stage(a)?,
         "stage-lean-calls" => run_stage(a)?,
+        "stage-lean-docs" => run_stage(a)?,
         "stage-lean-join" => run_stage(a)?,
         "stage-db-base" => run_stage(a)?,
         "stage-db-cross" => run_stage(a)?,

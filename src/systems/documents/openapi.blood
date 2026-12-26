@@ -1,0 +1,456 @@
+/// OpenAPI and Swagger documents read from the one tree of grafel.documents.
+namespace grafel.documents
+
+pub struct OaEndpoint {
+    name: str,
+    file: str,
+    line: u32,
+    operation: str,
+    uri: str,
+    verb: str,
+    norm: str,
+}
+
+pub struct OaDoc { endpoints: Vec<OaEndpoint>, open: Vec<str> }
+
+fn oa_kind(t: Tree, n: u32) -> u8 {
+    if n == NONE || n.to_u64() >= t.kind.len() { 0 } else { t.kind[n.to_u64()] }
+}
+
+fn oa_is_map(t: Tree, n: u32) -> bool { n != NONE && n.to_u64() < t.kind.len() && t.kind[n.to_u64()] == MAP }
+fn oa_is_list(t: Tree, n: u32) -> bool { n != NONE && n.to_u64() < t.kind.len() && t.kind[n.to_u64()] == LIST }
+fn oa_is_scalar(t: Tree, n: u32) -> bool {
+    let k = oa_kind(t, n)
+    n != NONE && (k == TEXT || k == NUMBER || k == BOOL || k == NULL)
+}
+
+fn oa_key_name(t: Tree, c: u32) -> str {
+    let ki = t.key[c.to_u64()]
+    if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
+}
+
+fn oa_children(t: Tree, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if n == NONE || n.to_u64() >= t.kind.len() { return out }
+    let c = t.first[n.to_u64()]
+    while c != NONE {
+        out.push(c)
+        c = t.next[c.to_u64()]
+    }
+    out
+}
+
+fn oa_text(t: Tree, n: u32) -> str {
+    if !oa_is_scalar(t, n) { return "" }
+    text(t, n)
+}
+
+fn oa_lines(bytes: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let s = std.text.from_utf8_slice(bytes) ?? ""
+    for l in s.split("\n") { out.push(l.clone()) }
+    out
+}
+
+fn oa_ident(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
+fn oa_match(s: str, at: u64, word: str) -> bool {
+    if at + word.len() > s.len() { return false }
+    for i in 0..word.len() {
+        if s.byte(at + i) != word.byte(i) { return false }
+    }
+    true
+}
+
+fn oa_skip_ws(s: str, at: u64) -> u64 {
+    let i = at
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == ' ' || c == '\t' || c == '\r' { i += 1 } else { break }
+    }
+    i
+}
+
+/// Whether one line holds `word` as a key, quoted or plain, with a colon after it.
+fn oa_has_key(line: str, word: str) -> bool {
+    let n = line.len()
+    let m = word.len()
+    let i: u64 = 0
+    while i + m <= n {
+        if i == 0 || !oa_ident(line.byte(i - 1)) {
+            let c = line.byte(i)
+            if c == '"' || c == '\'' {
+                if i + m + 1 < n && line.byte(i + 1 + m) == c && oa_match(line, i + 1, word) {
+                    let j = oa_skip_ws(line, i + m + 2)
+                    if j < n && line.byte(j) == ':' { return true }
+                }
+            } else if oa_match(line, i, word) {
+                let j = oa_skip_ws(line, i + m)
+                if j < n && line.byte(j) == ':' { return true }
+            }
+        }
+        i += 1
+    }
+    false
+}
+
+/// The line of the key of an operation, near the line the tree gives its map.
+fn oa_verb_line(lines: [str], verb: str, near: u32) -> u32 {
+    if lines.len() == 0 { return near }
+    let mut_n: u64 = if near == 0 { 0 } else { (near - 1).to_u64() }
+    if mut_n >= lines.len() { mut_n = lines.len() - 1 }
+    while true {
+        if oa_has_key(lines[mut_n], verb) { return (mut_n + 1).to_u32() }
+        if mut_n == 0 { break }
+        mut_n -= 1
+    }
+    near
+}
+
+fn oa_upper(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'a' && c <= 'z' { out.push_byte(c - 32) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+fn oa_unescape(seg: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < seg.len() {
+        if i + 1 < seg.len() && seg.byte(i) == '~' {
+            let c = seg.byte(i + 1)
+            if c == '1' { out.push_byte('/'); i += 2; continue }
+            if c == '0' { out.push_byte('~'); i += 2; continue }
+        }
+        out.push_byte(seg.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn oa_pointer(t: Tree, root: u32, ref: str) -> u32 {
+    if ref == "#" { return root }
+    if !ref.starts_with("#/") { return NONE }
+    let cur = root
+    let rest = ref[2..ref.len()].clone()
+    for part in rest.split("/") {
+        let seg = oa_unescape(part.clone())
+        if cur == NONE { return NONE }
+        let k = oa_kind(t, cur)
+        if k == MAP {
+            cur = get(t, cur, seg)
+        } else if k == LIST {
+            let n: u64 = 0
+            let ok = seg.len() > 0
+            for i in 0..seg.len() {
+                let c = seg.byte(i)
+                if c < '0' || c > '9' { ok = false } else { n = n * 10 + (c - '0').to_u64() }
+            }
+            if !ok { return NONE }
+            let kids = oa_children(t, cur)
+            if n >= kids.len() { return NONE }
+            cur = kids[n]
+        } else {
+            return NONE
+        }
+    }
+    cur
+}
+
+fn oa_path_item(t: Tree, root: u32, node: u32, rel: str, mut open: Vec<str>, depth: u32) -> u32 {
+    if node == NONE || depth > 16 || !oa_is_map(t, node) { return NONE }
+    let refn = get(t, node, "$$ref")
+    if refn == NONE { return node }
+    let r = oa_text(t, refn)
+    if r == "" { return node }
+    let ln = t.line[refn.to_u64()]
+    if !r.starts_with("#") {
+        open.push("${rel}:$ln\tpath item ref to another file: $r")
+        return NONE
+    }
+    let target = oa_pointer(t, root, r.clone())
+    if target == NONE {
+        open.push("${rel}:$ln\tpath item ref not found: $r")
+        return NONE
+    }
+    if target == node {
+        open.push("${rel}:$ln\tpath item ref loops: $r")
+        return NONE
+    }
+    oa_path_item(t, root, target, rel, mut open, depth + 1)
+}
+
+fn oa_clean_base(s: str) -> str {
+    let z = s.len()
+    let i: u64 = 0
+    while i < z {
+        let c = s.byte(i)
+        if c == '?' || c == '#' { break }
+        i += 1
+    }
+    let mut_e = i
+    while mut_e > 0 && s.byte(mut_e - 1) == '/' { mut_e -= 1 }
+    if mut_e == 0 { return "" }
+    let mid = s[0..mut_e].clone()
+    if mid.starts_with("/") { mid } else { "/$mid" }
+}
+
+fn oa_url_path(url: str) -> str {
+    let n = url.len()
+    let mut_i: u64 = 0
+    let mut_cut: u64 = 0
+    while mut_i + 2 < n {
+        if url.byte(mut_i) == ':' && url.byte(mut_i + 1) == '/' && url.byte(mut_i + 2) == '/' {
+            mut_cut = mut_i + 3
+            break
+        }
+        mut_i += 1
+    }
+    if mut_cut == 0 {
+        if url.starts_with("/") { return oa_clean_base(url) }
+        return ""
+    }
+    let mut_j = mut_cut
+    while mut_j < n && url.byte(mut_j) != '/' && url.byte(mut_j) != '?' && url.byte(mut_j) != '#' { mut_j += 1 }
+    if mut_j >= n || url.byte(mut_j) != '/' { return "" }
+    let mut_k = mut_j
+    while mut_k < n && url.byte(mut_k) != '?' && url.byte(mut_k) != '#' { mut_k += 1 }
+    oa_clean_base(url[mut_j..mut_k].clone())
+}
+
+fn oa_base(t: Tree, root: u32) -> str {
+    let bp = get(t, root, "basePath")
+    if bp != NONE {
+        let b = oa_text(t, bp)
+        if b != "" { return oa_clean_base(b) }
+    }
+    let servers = get(t, root, "servers")
+    if servers != NONE && oa_is_list(t, servers) {
+        let kids = oa_children(t, servers)
+        if kids.len() > 0 && oa_is_map(t, kids[0]) {
+            let url = get(t, kids[0], "url")
+            if url != NONE {
+                let u = oa_text(t, url)
+                if u != "" { return oa_url_path(u) }
+            }
+        }
+    }
+    ""
+}
+
+fn oa_join_path(base: str, path: str) -> str {
+    let p = if path.starts_with("/") { path.clone() } else { "/$path" }
+    if base == "" { return p }
+    if base.ends_with("/") { return "${base[0..base.len() - 1]}$p" }
+    "$base$p"
+}
+
+pub fn oa_norm_path(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '{' {
+            let j = i + 1
+            while j < s.len() && s.byte(j) != '}' { j += 1 }
+            if j < s.len() {
+                out.push_byte('{')
+                out.push_byte('}')
+                i = j + 1
+                continue
+            }
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn oa_substitute(t: Tree, tmpl: str, subs: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < tmpl.len() {
+        if tmpl.byte(i) == '$' && i + 1 < tmpl.len() && tmpl.byte(i + 1) == '{' {
+            let j = i + 2
+            while j < tmpl.len() && tmpl.byte(j) != '}' { j += 1 }
+            if j < tmpl.len() {
+                let name = tmpl[i + 2..j].clone()
+                let v = get(t, subs, name)
+                if v != NONE && oa_is_scalar(t, v) {
+                    out.push_str(oa_text(t, v))
+                    i = j + 1
+                    continue
+                }
+            }
+        }
+        out.push_byte(tmpl.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn oa_sub_text(t: Tree, n: u32) -> str {
+    if n == NONE { return "" }
+    if oa_is_map(t, n) {
+        let sub = get(t, n, "Fn::Sub")
+        if sub != NONE { return oa_sub_text(t, sub) }
+        return ""
+    }
+    if oa_is_list(t, n) {
+        let kids = oa_children(t, n)
+        if kids.len() == 0 { return "" }
+        let tmpl = oa_sub_text(t, kids[0])
+        if kids.len() > 1 && oa_is_map(t, kids[1]) { return oa_substitute(t, tmpl, kids[1]) }
+        return tmpl
+    }
+    oa_text(t, n)
+}
+
+fn oa_uri_text(t: Tree, integration: u32) -> str {
+    if integration == NONE || !oa_is_map(t, integration) { return "" }
+    let uri = get(t, integration, "uri")
+    if uri == NONE { return "" }
+    let tg = tag_of(t, uri)
+    if tg == "!Sub" {
+        if oa_is_list(t, uri) {
+            return oa_sub_text(t, uri)
+        }
+        if oa_is_map(t, uri) {
+            return oa_sub_text(t, uri)
+        }
+        return oa_text(t, uri)
+    }
+    if oa_is_map(t, uri) { return oa_sub_text(t, uri) }
+    oa_text(t, uri)
+}
+
+fn oa_first_doc(t: Tree) -> u32 {
+    if t.kind.len() == 0 { return NONE }
+    let c = t.first[0]
+    if c == NONE { return NONE }
+    c
+}
+
+pub fn oa_read(rel: str, bytes: [u8]) -> OaDoc {
+    let out = OaDoc { endpoints: [], open: [] }
+    let t = try { read(rel.clone(), bytes.clone())? } catch {
+        Bad { line, reason } => {
+            out.open.push("${rel}:$line\t$reason")
+            return out
+        }
+    }
+    let root = oa_first_doc(t)
+    if root == NONE || !oa_is_map(t, root) { return out }
+    if get(t, root, "openapi") == NONE && get(t, root, "swagger") == NONE { return out }
+    let paths = get(t, root, "paths")
+    if paths == NONE || !oa_is_map(t, paths) { return out }
+    let lines = oa_lines(bytes)
+    let base = oa_base(t, root)
+    // options, head and trace are left out: they answer browsers and tools, and no code stands behind them.
+    let verbs = ["get", "put", "post", "delete", "patch"]
+    for c in oa_children(t, paths) {
+        let pkey = oa_key_name(t, c)
+        if !pkey.starts_with("/") { continue }
+        let item = oa_path_item(t, root, c, rel.clone(), mut out.open, 0)
+        if item == NONE || !oa_is_map(t, item) { continue }
+        let addr = oa_join_path(base.clone(), pkey)
+        let norm = oa_norm_path(addr.clone())
+        for verb in verbs {
+            let op = get(t, item, verb)
+            if op == NONE || !oa_is_map(t, op) { continue }
+            let near = t.line[op.to_u64()]
+            let line = oa_verb_line(lines, verb, near)
+            let opid = oa_text(t, get(t, op, "operationId"))
+            let uri = oa_uri_text(t, get(t, op, "x-amazon-apigateway-integration"))
+            let v = oa_upper(verb)
+            out.endpoints.push(OaEndpoint {
+                name: "http:$v:$addr", file: rel.clone(), line, operation: opid, uri, verb: v, norm: norm.clone(),
+            })
+        }
+    }
+    out
+}
+
+fn oa_rfind(s: str, needle: str) -> Option<u64> {
+    if needle.len() == 0 || needle.len() > s.len() { return .None }
+    let i = s.len() - needle.len()
+    while true {
+        if oa_match(s, i, needle) { return .Some(i) }
+        if i == 0 { break }
+        i -= 1
+    }
+    .None
+}
+
+fn oa_pseudo(name: str) -> bool {
+    name.starts_with("AWS::") || name == "AWS" || name == "NoValue" || name == "NotificationARNs"
+}
+
+fn oa_var_in(s: str) -> str {
+    let n = s.len()
+    let i: u64 = 0
+    while i + 2 < n {
+        if s.byte(i) == '$' && s.byte(i + 1) == '{' {
+            let j = i + 2
+            while j < n && s.byte(j) != '}' { j += 1 }
+            if j < n {
+                let inside = s[i + 2..j].clone()
+                let mut_base = inside
+                let dot = oa_rfind(mut_base, ".")
+                if dot is .Some(d) { mut_base = mut_base[0..d].clone() }
+                let col = oa_rfind(mut_base, ":")
+                if col is .Some(c) { mut_base = mut_base[0..c].clone() }
+                if mut_base != "" && !oa_pseudo(mut_base) { return mut_base }
+            }
+        }
+        i += 1
+    }
+    ""
+}
+
+fn oa_cut_name(s: str) -> str {
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '/' || c == ':' || c == '?' || c == ',' || c == ')' || c == '"' || c == '\'' || c == ' ' || c == '\t'
+            || c == '\r' || c == '\n' || c == '}' { break }
+        i += 1
+    }
+    s[0..i].clone()
+}
+
+fn oa_name_from_rest(rest: str) -> str {
+    if rest.starts_with("arn:") { return oa_lambda_name(rest) }
+    if rest.contains("$${") {
+        let v = oa_var_in(rest)
+        if v != "" { return v }
+    }
+    oa_cut_name(rest)
+}
+
+pub fn oa_lambda_name(uri: str) -> str {
+    let s = uri.trim().clone()
+    if oa_rfind(s.clone(), ":function:") is .Some(pos) {
+        let rest = s[pos + 10..s.len()].clone()
+        return oa_name_from_rest(rest)
+    }
+    if oa_rfind(s.clone(), "/functions/") is .Some(pos) {
+        let rest = s[pos + 11..s.len()].clone()
+        let got = oa_name_from_rest(rest)
+        if got != "" { return got }
+    }
+    if s.contains("$${") {
+        let v = oa_var_in(s.clone())
+        if v != "" { return v }
+    }
+    if s.len() > 0 && !s.contains("/") && !s.contains(":") && !s.contains(" ") { return s }
+    ""
+}
+
+pub fn oa_lambda_uri(uri: str) -> bool {
+    uri.contains("lambda") || uri.contains("Lambda") || uri.contains("/functions/") || uri.contains(":function:")
+}
