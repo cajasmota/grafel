@@ -1,0 +1,38 @@
+check_all -CALLS-> invoice_total  :6
+check_all -CALLS-> store_invoice  :6
+close_invoice -CALLS-> invoice_total  :6
+close_invoice -CALLS-> store_invoice  :7
+fact InvoiceDto.invoice_total_text calls left out = 1
+fact round_invoice calls left out = 1
+fact round_invoice calls left out = 1
+field InvoiceDto._total: -  :1
+file dto.py  -:0
+file helper.py  -:0
+file round.py  -:0
+file round.py  -:0
+file service.py  -:0
+file store.py  -:0
+file test_flow.py  -:0
+file test_total.py  -:0
+file total.py  -:0
+function InvoiceDto.get_invoice_total  app/dto.py:2
+function InvoiceDto.invoice_total_text  app/dto.py:8
+function InvoiceDto.set_invoice_total  app/dto.py:5
+function check_all  tests/test_flow.py:5
+function close_invoice  app/service.py:5
+function invoice_total  app/total.py:1
+function invoice_total_fixture  app/fixtures/helper.py:1
+function round_invoice  app/a/round.py:1
+function round_invoice  app/b/round.py:1
+function store_invoice  app/store.py:1
+function test_invoice_total  tests/test_total.py:4
+function test_invoice_total_closed  tests/test_total.py:8
+service.py -IMPORTS-> store.py  :1
+service.py -IMPORTS-> total.py  :1
+store_invoice -CALLS-> outside ext:list.append  :3
+test_flow.py -IMPORTS-> store.py  :1
+test_flow.py -IMPORTS-> total.py  :1
+test_invoice_total -CALLS-> invoice_total  :5
+test_invoice_total_closed -CALLS-> invoice_total  :9
+test_total.py -IMPORTS-> total.py  :1
+type InvoiceDto  app/dto.py:1

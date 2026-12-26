@@ -1,0 +1,55 @@
+$ search how is an invoice total closed --code 0
+close_invoice  function  app/service.py:5
+  calls store_invoice  app/store.py:1, and 1 more
+invoice_total  function  app/total.py:1
+  called by close_invoice  app/service.py:5
+InvoiceDto.get_invoice_total  function  app/dto.py:2
+store_invoice  function  app/store.py:1
+  called by close_invoice  app/service.py:5
+round_invoice  function  app/a/round.py:1
+round_invoice  function  app/b/round.py:1
+more: grafel flow close_invoice, grafel impact round_invoice
+$ search ledger --code 0
+store_invoice  function  app/store.py:1
+  called by close_invoice  app/service.py:5
+close_invoice  function  app/service.py:5
+  calls store_invoice  app/store.py:1, and 1 more
+more: grafel flow store_invoice, grafel impact close_invoice
+$ search tests of invoice total --code 0
+invoice_total  function  app/total.py:1
+  called by close_invoice  app/service.py:5, and 3 more
+close_invoice  function  app/service.py:5
+  calls store_invoice  app/store.py:1, and 1 more
+InvoiceDto.get_invoice_total  function  app/dto.py:2
+store_invoice  function  app/store.py:1
+  called by close_invoice  app/service.py:5, and 1 more
+round_invoice  function  app/a/round.py:1
+round_invoice  function  app/b/round.py:1
+test_invoice_total  function  tests/test_total.py:4
+  calls invoice_total  app/total.py:1
+check_all  function  tests/test_flow.py:5
+  calls store_invoice  app/store.py:1, and 1 more
+invoice_total_fixture  function  app/fixtures/helper.py:1
+more: grafel flow invoice_total, grafel impact invoice_total_fixture
+$ search get_invoice_total --code 0
+InvoiceDto.get_invoice_total  function  app/dto.py:2
+invoice_total  function  app/total.py:1
+  called by close_invoice  app/service.py:5
+close_invoice  function  app/service.py:5
+  calls store_invoice  app/store.py:1, and 1 more
+store_invoice  function  app/store.py:1
+  called by close_invoice  app/service.py:5
+round_invoice  function  app/a/round.py:1
+round_invoice  function  app/b/round.py:1
+more: grafel flow InvoiceDto.get_invoice_total, grafel impact round_invoice
+$ search round invoice --code 0
+round_invoice  function  app/a/round.py:1
+round_invoice  function  app/b/round.py:1
+close_invoice  function  app/service.py:5
+  calls store_invoice  app/store.py:1, and 1 more
+InvoiceDto  type  app/dto.py:1
+store_invoice  function  app/store.py:1
+  called by close_invoice  app/service.py:5
+invoice_total  function  app/total.py:1
+  called by close_invoice  app/service.py:5
+more: grafel flow round_invoice, grafel impact invoice_total
