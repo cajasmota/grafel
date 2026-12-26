@@ -1,0 +1,45 @@
+P.all -CALLS-> P.publish  :4
+P.all -CALLS-> outside ext:java.util.List.forEach  :4
+P.java -IMPORTS-> outside ext:java.util.List  :1
+Pub -RUNS-> handler  :14
+S -EXTENDS-> outside ext:Stack  :9
+app.ts -CREATES-> S  :3
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> stack.ts  :1
+fact Pub app = cdk/app.ts
+fact Pub app_stages = -
+fact Pub note = handler=cdk/stack.ts:14
+fact Pub path = s/Pub
+fact Pub vars = QUEUE_URL=s/Jobs.queueUrl
+fact S.constructor calls left out = 1
+fact handler file = fn/pub.ts
+fact handler for = Pub
+fact jobs app = cdk/app.ts
+fact jobs app_stages = -
+fact jobs env = QUEUE_URL
+fact jobs path = s/Jobs
+field pub.ts.sqs: -  :0
+file P.java  -:0
+file app.ts  -:0
+file pub.ts  -:0
+file stack.ts  -:0
+function P.all  5806b-method-ref/P.java:4  [List<String>]
+function P.publish  5806b-method-ref/P.java:3  [String]
+function S.constructor  cdk/stack.ts:10
+function handler  fn/pub.ts:3
+handler -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :4
+handler -SENDS_TO-> jobs  :4
+job Pub  cdk/stack.ts:14
+jobs -PASSES_NAME-> Pub  :15
+pub.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-event-sources  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3-notifications  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sns  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+topic jobs  cdk/stack.ts:13
+type P  5806b-method-ref/P.java:2
+type S  cdk/stack.ts:9

@@ -1,0 +1,18 @@
+BuildingsController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :4
+BuildingsController.list -IMPLEMENTS-> http:GET:/buildings  :5
+api.js -IMPORTS-> outside ext:axios  :1
+buildings.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+buildings.js -IMPORTS-> api.js  :1
+callApi -CALLS-> outside ext:axios.default.axios  :5
+endpoint http:GET:/buildings  server/buildings.controller.ts:5  [nest-endpoint]
+fact getBuildings base = ${API_URL}
+field api.js.apiUrl: -  :0
+file api.js  -:0
+file buildings.controller.ts  -:0
+file buildings.js  -:0
+function BuildingsController.list  server/buildings.controller.ts:5
+function callApi  api.js:3
+function getBuildings  buildings.js:2
+getBuildings -CALLS-> callApi  :3
+getBuildings -REQUESTS-> http:GET:/buildings  :2
+type BuildingsController  server/buildings.controller.ts:3
