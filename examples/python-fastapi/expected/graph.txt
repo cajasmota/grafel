@@ -1,3 +1,4 @@
+endpoint http:GET:/api/things  app/routers/things.py:9  [fastapi-route]
 fact list_things calls left out = 1
 fact main.py calls left out = 1
 field main.py.app: -  :0
@@ -10,6 +11,7 @@ file things.py  -:0
 function get_db  app/deps.py:4
 function list_things  app/routers/things.py:9
 list_things -CALLS-> outside ext:fastapi.Depends.Depends  :9
+list_things -IMPLEMENTS-> http:GET:/api/things  :9
 main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :5
 main.py -IMPORTS-> outside ext:fastapi  :1
 main.py -IMPORTS-> things.py  :1

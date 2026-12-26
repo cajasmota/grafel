@@ -2,9 +2,13 @@ a.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :2
 a.py -IMPORTS-> outside ext:fastapi  :1
 b.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :2
 b.py -IMPORTS-> outside ext:fastapi  :1
+endpoint http:GET:/b  b.py:5  [fastapi-route]
+endpoint http:GET:/x/a  a.py:5  [fastapi-route]
+fa -IMPLEMENTS-> http:GET:/x/a  :5
 fact fa calls left out = 1
 fact fb calls left out = 1
 fact main.py calls left out = 1
+fb -IMPLEMENTS-> http:GET:/b  :5
 field a.py.router: -  :0
 field b.py.router: -  :0
 field main.py.app: -  :0

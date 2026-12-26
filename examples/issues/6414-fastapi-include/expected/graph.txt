@@ -1,0 +1,15 @@
+endpoint http:GET:/api/v1/items/{item_id}  app/routes.py:5  [fastapi-route]
+fact main.py calls left out = 1
+fact read_item calls left out = 1
+field main.py.app: -  :0
+field routes.py.router: -  :0
+file __init__.py  -:0
+file main.py  -:0
+file routes.py  -:0
+function read_item  app/routes.py:5
+main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :4
+main.py -IMPORTS-> outside ext:fastapi  :1
+main.py -IMPORTS-> routes.py  :1
+read_item -IMPLEMENTS-> http:GET:/api/v1/items/{item_id}  :5
+routes.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :2
+routes.py -IMPORTS-> outside ext:fastapi  :1

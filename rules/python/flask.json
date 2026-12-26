@@ -28,7 +28,7 @@
   "id": "flask-register-blueprint",
   "on": "call",
   "methods": ["register_blueprint"],
-  "emit": [{"fact": "route-call", "value": "register target=0:blueprint prefix=:url_prefix"}]
+  "emit": [{"fact": "route-call", "value": "register target=0:blueprint prefix=:url_prefix prefixes=replace"}]
  },
  {
   "id": "flask-add-url-rule",

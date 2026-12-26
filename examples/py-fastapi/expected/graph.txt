@@ -1,0 +1,128 @@
+api.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
+api.py -IMPORTS-> __init__.py  :1
+api.py -IMPORTS-> outside ext:fastapi  :1
+ca_one -IMPLEMENTS-> http:GET:/ca/one  :9
+cb_two -IMPLEMENTS-> http:GET:/ca/b/cb/two  :9
+common.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
+common.py -IMPORTS-> outside ext:fastapi  :1
+config.py -CREATES-> Settings  :5
+create_user -IMPLEMENTS-> http:POST:/api/v1/users  :14
+cycle_a.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
+cycle_a.py -IMPORTS-> __init__.py  :1
+cycle_a.py -IMPORTS-> outside ext:fastapi  :1
+cycle_b.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
+cycle_b.py -IMPORTS-> __init__.py  :1
+cycle_b.py -IMPORTS-> outside ext:fastapi  :1
+endpoint http:GET:/  app/main.py:11  [fastapi-route]
+endpoint http:GET:/api/v1/a/common/ping  app/api/routes/common.py:7  [fastapi-route]
+endpoint http:GET:/api/v1/b/common/ping  app/api/routes/common.py:7  [fastapi-route]
+endpoint http:GET:/api/v1/extra/one  app/api/routes/extra.py:7  [fastapi-route]
+endpoint http:GET:/api/v1/k/extra/one  app/api/routes/extra.py:7  [fastapi-route]
+endpoint http:GET:/api/v1/users/me  app/api/routes/users.py:9  [fastapi-route]
+endpoint http:GET:/api/v1/users/secure  app/api/routes/users.py:24  [fastapi-route]
+endpoint http:GET:/api/v1/users/x  app/api/routes/users.py:19  [fastapi-api-route]
+endpoint http:GET:/api/v1/v2/items/list  app/api/routes/items.py:7  [fastapi-route]
+endpoint http:GET:/ca/b/cb/two  app/api/routes/cycle_b.py:9  [fastapi-route]
+endpoint http:GET:/ca/one  app/api/routes/cycle_a.py:9  [fastapi-route]
+endpoint http:GET:/loop/zero  app/api/routes/selfcycle.py:7  [fastapi-route]
+endpoint http:GET:/maybe  app/api/routes/unresolved.py:9  [fastapi-route]
+endpoint http:GET:/orphan/only  app/api/routes/orphan.py:7  [fastapi-route]
+endpoint http:POST:/api/v1/users  app/api/routes/users.py:14  [fastapi-route]
+endpoint http:POST:/api/v1/users/x  app/api/routes/users.py:19  [fastapi-api-route]
+extra.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
+extra.py -IMPORTS-> outside ext:fastapi  :1
+extra_one -IMPLEMENTS-> http:GET:/api/v1/extra/one  :7
+extra_one -IMPLEMENTS-> http:GET:/api/v1/k/extra/one  :7
+fact api.py calls left out = 7
+fact ca_one calls left out = 1
+fact cb_two calls left out = 1
+fact create_user calls left out = 1
+fact cycle_a.py calls left out = 1
+fact cycle_b.py calls left out = 1
+fact extra_one calls left out = 1
+fact list_items calls left out = 1
+fact loop_zero calls left out = 1
+fact main.py calls left out = 1
+fact maybe calls left out = 1
+fact only calls left out = 1
+fact ping calls left out = 1
+fact read_user_me calls left out = 1
+fact root calls left out = 1
+fact secure_user calls left out = 1
+fact selfcycle.py calls left out = 1
+fact x_route calls left out = 1
+field Settings.API_V1_STR: -  :1
+field Settings.BROKEN_PREFIX: -  :1
+field api.py.api_router: -  :0
+field api.py.public_router: -  :0
+field common.py.router: -  :0
+field config.py.settings: -  :0
+field cycle_a.py.ca: -  :0
+field cycle_b.py.cb: -  :0
+field extra.py.router: -  :0
+field items.py.router: -  :0
+field main.py.app: -  :0
+field orphan.py.router: -  :0
+field selfcycle.py.loop: -  :0
+field unresolved.py.router: -  :0
+field users.py.router: -  :0
+file __init__.py  -:0
+file __init__.py  -:0
+file __init__.py  -:0
+file __init__.py  -:0
+file api.py  -:0
+file common.py  -:0
+file config.py  -:0
+file cycle_a.py  -:0
+file cycle_b.py  -:0
+file deps.py  -:0
+file extra.py  -:0
+file items.py  -:0
+file main.py  -:0
+file orphan.py  -:0
+file selfcycle.py  -:0
+file unresolved.py  -:0
+file users.py  -:0
+function ca_one  app/api/routes/cycle_a.py:9
+function cb_two  app/api/routes/cycle_b.py:9
+function create_user  app/api/routes/users.py:14
+function extra_one  app/api/routes/extra.py:7
+function get_db  app/api/deps.py:1
+function list_items  app/api/routes/items.py:7
+function loop_zero  app/api/routes/selfcycle.py:7
+function maybe  app/api/routes/unresolved.py:9
+function only  app/api/routes/orphan.py:7
+function ping  app/api/routes/common.py:7
+function read_user_me  app/api/routes/users.py:9
+function root  app/main.py:11
+function secure_user  app/api/routes/users.py:24
+function x_route  app/api/routes/users.py:19
+items.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
+items.py -IMPORTS-> outside ext:fastapi  :1
+list_items -IMPLEMENTS-> http:GET:/api/v1/v2/items/list  :7
+loop_zero -IMPLEMENTS-> http:GET:/loop/zero  :7
+main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :6
+main.py -IMPORTS-> api.py  :1
+main.py -IMPORTS-> config.py  :1
+main.py -IMPORTS-> outside ext:fastapi  :1
+maybe -IMPLEMENTS-> http:GET:/maybe  :9
+only -IMPLEMENTS-> http:GET:/orphan/only  :7
+orphan.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
+orphan.py -IMPORTS-> outside ext:fastapi  :1
+ping -IMPLEMENTS-> http:GET:/api/v1/a/common/ping  :7
+ping -IMPLEMENTS-> http:GET:/api/v1/b/common/ping  :7
+read_user_me -IMPLEMENTS-> http:GET:/api/v1/users/me  :9
+root -IMPLEMENTS-> http:GET:/  :11
+secure_user -CALLS-> outside ext:fastapi.Depends.Depends  :23
+secure_user -IMPLEMENTS-> http:GET:/api/v1/users/secure  :24
+selfcycle.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :3
+selfcycle.py -IMPORTS-> outside ext:fastapi  :1
+type Settings  app/core/config.py:1
+unresolved.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
+unresolved.py -IMPORTS-> config.py  :1
+unresolved.py -IMPORTS-> outside ext:fastapi  :1
+users.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :5
+users.py -IMPORTS-> deps.py  :1
+users.py -IMPORTS-> outside ext:fastapi  :1
+x_route -IMPLEMENTS-> http:GET:/api/v1/users/x  :19
+x_route -IMPLEMENTS-> http:POST:/api/v1/users/x  :19

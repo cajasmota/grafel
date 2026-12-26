@@ -1,0 +1,8 @@
+endpoint http:GET:/items  routes.py:5  [fastapi-route]
+fact list_items calls left out = 1
+field routes.py.router: -  :0
+file routes.py  -:0
+function list_items  routes.py:5
+list_items -IMPLEMENTS-> http:GET:/items  :5
+routes.py -CALLS-> outside ext:fastapi.APIRouter.APIRouter  :2
+routes.py -IMPORTS-> outside ext:fastapi  :1
