@@ -1,0 +1,13 @@
+A.run -CALLS-> A.other  :4
+A.run -CALLS-> top  :4
+B.deep -CALLS-> A.run  :6
+file a.ts  -:0
+function A.other  src/a.ts:3
+function A.run  src/a.ts:4
+function B.deep  src/a.ts:6
+function other  src/a.ts:9
+function outside  src/a.ts:10
+function top  src/a.ts:1
+outside -CALLS-> other  :10
+type A  src/a.ts:2
+type B  src/a.ts:5

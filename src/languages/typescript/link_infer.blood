@@ -648,6 +648,22 @@ fn is_local(r: R, name: str, pos: u32) -> bool {
     }
 }
 
+/// The namespaces of file `fi` that hold `pos`, the innermost first: a namespace inside another starts later.
+fn namespaces_at(r: R, fi: u32, pos: u32) -> Vec<u32> {
+    let found: Vec<(u32, u32)> = []
+    let types = r.p.files[fi.to_u64()].types
+    for i in 0..types.len() {
+        let t = types[i].to_u64()
+        if r.p.types[t].kind == "namespace" && r.p.types[t].s <= pos && pos < r.p.types[t].e {
+            found.push((r.p.types[t].s, types[i]))
+        }
+    }
+    found.sort_by { a, b => b.0.cmp(a.0) }
+    let out: Vec<u32> = []
+    for i in 0..found.len() { out.push(found[i].1) }
+    out
+}
+
 /// Resolves a call written as receiver, name, arguments to a project function.
 fn call_target(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     if recv.len() > 0 {
@@ -664,6 +680,12 @@ fn call_target(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { graf
         return c
     }
     if is_local(r, name, pos) { return Called { hit: .None, libs: [] } }
+    // A namespace's own functions come before the file's, the innermost namespace first.
+    let spaces = namespaces_at(r, r.fi, pos)
+    for i in 0..spaces.len() {
+        let c = find_method(mut r, grafel.types.project(spaces[i], []), name)?
+        if c.hit is .Some(_) { return c }
+    }
     let b = binding(r, r.fi, name)
     if b.lib != "" { return Called { hit: .None, libs: one(lib_of(b.lib, [])) } }
     if b.f == grafel.types.NONE { return Called { hit: .None, libs: [] } }
