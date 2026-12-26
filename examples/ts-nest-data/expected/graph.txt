@@ -1,0 +1,173 @@
+Customer -MAPS_TO-> collection:customers  :5
+CustomersService.all -CALLS-> outside ext:mongoose.Model.find  :10
+CustomersService.all -READS-> collection:customers  :10
+CustomersService.constructor -CALLS-> outside ext:@nestjs/mongoose.InjectModel.InjectModel  :8
+CustomersService.count -CALLS-> outside ext:mongoose.Model.countDocuments  :12
+CustomersService.count -READS-> collection:customers  :12
+CustomersService.createOne -CALLS-> outside ext:mongoose.Model.create  :15
+CustomersService.createOne -WRITES-> collection:customers  :15
+CustomersService.deleteMany -CALLS-> outside ext:mongoose.Model.deleteMany  :19
+CustomersService.deleteMany -WRITES-> collection:customers  :19
+CustomersService.findAndUpdate -CALLS-> outside ext:mongoose.Model.findOneAndUpdate  :18
+CustomersService.findAndUpdate -WRITES-> collection:customers  :18
+CustomersService.has -CALLS-> outside ext:mongoose.Model.exists  :14
+CustomersService.has -READS-> collection:customers  :14
+CustomersService.insertMany -CALLS-> outside ext:mongoose.Model.insertMany  :16
+CustomersService.insertMany -WRITES-> collection:customers  :16
+CustomersService.one -CALLS-> outside ext:mongoose.Model.findOne  :11
+CustomersService.one -READS-> collection:customers  :11
+CustomersService.report -CALLS-> outside ext:mongoose.Model.aggregate  :13
+CustomersService.report -READS-> collection:customers  :13
+CustomersService.saveNew -CALLS-> outside ext:mongoose.Model.save  :20
+CustomersService.saveNew -WRITES-> collection:customers  :20
+CustomersService.updateOne -CALLS-> outside ext:mongoose.Model.updateOne  :17
+CustomersService.updateOne -WRITES-> collection:customers  :17
+Invoice -MAPS_TO-> table:invoice  :10
+InvoiceRepository -EXTENDS-> outside ext:Repository<Invoice>  :46
+InvoiceRepository.close -CALLS-> outside ext:typeorm.Repository.delete  :48
+InvoiceRepository.close -WRITES-> table:invoice  :48
+InvoiceRepository.open -CALLS-> outside ext:typeorm.Repository.find  :47
+InvoiceRepository.open -READS-> table:invoice  :47
+Order -MAPS_TO-> table:orders  :4
+OrderJobs.configure -CALLS-> outside ext:pg-boss.default.schedule  :20
+OrderJobs.enqueue -CALLS-> outside ext:pg-boss.default.publish  :11
+OrderJobs.enqueue -CALLS-> outside ext:pg-boss.default.send  :10
+OrderJobs.start -CALLS-> OrderJobs.handle  :15
+OrderJobs.start -CALLS-> outside ext:pg-boss.default.work  :15
+OrdersService.all -CALLS-> outside ext:typeorm.Repository.find  :14
+OrdersService.all -READS-> table:orders  :14
+OrdersService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepository.InjectRepository  :9
+OrdersService.count -CALLS-> outside ext:typeorm.Repository.count  :18
+OrdersService.count -READS-> table:orders  :18
+OrdersService.deleteOne -CALLS-> outside ext:typeorm.Repository.delete  :30
+OrdersService.deleteOne -WRITES-> table:orders  :30
+OrdersService.fromDataSource -CALLS-> outside ext:typeorm.DataSource.getRepository  :22
+OrdersService.fromDataSource -CALLS-> outside ext:typeorm.Repository.find  :23
+OrdersService.fromDataSource -READS-> table:orders  :23
+OrdersService.fromManager -CALLS-> outside ext:typeorm.EntityManager.find  :25
+OrdersService.fromManager -READS-> table:orders  :25
+OrdersService.has -CALLS-> outside ext:typeorm.Repository.exists  :19
+OrdersService.has -READS-> table:orders  :19
+OrdersService.incrementOne -CALLS-> outside ext:typeorm.Repository.increment  :33
+OrdersService.incrementOne -WRITES-> table:orders  :33
+OrdersService.insertOne -CALLS-> outside ext:typeorm.Repository.insert  :27
+OrdersService.insertOne -CREATES-> Order  :27
+OrdersService.insertOne -WRITES-> table:orders  :27
+OrdersService.managerSave -CALLS-> outside ext:typeorm.EntityManager.save  :34
+OrdersService.managerSave -CREATES-> Order  :34
+OrdersService.managerSave -WRITES-> table:orders  :34
+OrdersService.one -CALLS-> outside ext:typeorm.Repository.findOne  :15
+OrdersService.one -READS-> table:orders  :15
+OrdersService.oneBy -CALLS-> outside ext:typeorm.Repository.findOneBy  :16
+OrdersService.oneBy -READS-> table:orders  :16
+OrdersService.page -CALLS-> outside ext:typeorm.Repository.findAndCount  :17
+OrdersService.page -READS-> table:orders  :17
+OrdersService.query -CALLS-> outside ext:typeorm.Repository.createQueryBuilder  :20
+OrdersService.query -CALLS-> outside ext:typeorm.SelectQueryBuilder.getMany  :20
+OrdersService.query -CALLS-> outside ext:typeorm.SelectQueryBuilder.where  :20
+OrdersService.query -READS-> table:orders  :20
+OrdersService.rawSql -CALLS-> outside ext:typeorm.Repository.query  :35
+OrdersService.removeOne -CALLS-> outside ext:typeorm.Repository.remove  :31
+OrdersService.removeOne -CREATES-> Order  :31
+OrdersService.removeOne -WRITES-> table:orders  :31
+OrdersService.saveOne -CALLS-> outside ext:typeorm.Repository.save  :26
+OrdersService.saveOne -CREATES-> Order  :26
+OrdersService.saveOne -WRITES-> table:orders  :26
+OrdersService.softDeleteOne -CALLS-> outside ext:typeorm.Repository.softDelete  :32
+OrdersService.softDeleteOne -WRITES-> table:orders  :32
+OrdersService.updateOne -CALLS-> outside ext:typeorm.Repository.update  :28
+OrdersService.updateOne -WRITES-> table:orders  :28
+OrdersService.upsertOne -CALLS-> outside ext:typeorm.Repository.upsert  :29
+OrdersService.upsertOne -CREATES-> Order  :29
+OrdersService.upsertOne -WRITES-> table:orders  :29
+SimpleOrdersService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepository.InjectRepository  :40
+SimpleOrdersService.first -CALLS-> outside ext:typeorm.Repository.find  :42
+SimpleOrdersService.first -READS-> table:orders  :42
+customer.schema.ts -CALLS-> outside ext:@nestjs/mongoose.SchemaFactory.createForClass  :10
+customer.schema.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
+customer.schema.ts -IMPORTS-> outside ext:mongoose  :1
+customers.service.ts -IMPORTS-> customer.schema.ts  :1
+customers.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
+customers.service.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
+customers.service.ts -IMPORTS-> outside ext:mongoose  :1
+field Customer.name: -  :5
+field CustomersService.model: -  :7
+field Invoice.id: -  :10
+field Order.id: -  :4
+field Order.total: -  :4
+field OrderJobs.boss: -  :6
+field OrdersService.dataSource: -  :7
+field OrdersService.manager: -  :7
+field OrdersService.orders: -  :7
+field SimpleOrdersService.repo: -  :39
+field customer.schema.ts.CustomerSchema: -  :0
+field queues.ts.AUDIT_QUEUE: -  :0
+field queues.ts.NIGHTLY_CRON: -  :0
+field queues.ts.ORDERS_QUEUE: -  :0
+file customer.schema.ts  -:0
+file customers.service.ts  -:0
+file order-jobs.ts  -:0
+file order.entity.ts  -:0
+file orders.service.ts  -:0
+file queues.ts  -:0
+function CustomersService.all  src/customers/customers.service.ts:10
+function CustomersService.constructor  src/customers/customers.service.ts:8
+function CustomersService.count  src/customers/customers.service.ts:12
+function CustomersService.createOne  src/customers/customers.service.ts:15
+function CustomersService.deleteMany  src/customers/customers.service.ts:19
+function CustomersService.findAndUpdate  src/customers/customers.service.ts:18
+function CustomersService.has  src/customers/customers.service.ts:14
+function CustomersService.insertMany  src/customers/customers.service.ts:16
+function CustomersService.one  src/customers/customers.service.ts:11
+function CustomersService.report  src/customers/customers.service.ts:13
+function CustomersService.saveNew  src/customers/customers.service.ts:20
+function CustomersService.updateOne  src/customers/customers.service.ts:17
+function InvoiceRepository.close  src/orders/orders.service.ts:48
+function InvoiceRepository.open  src/orders/orders.service.ts:47
+function OrderJobs.configure  src/jobs/order-jobs.ts:19
+function OrderJobs.constructor  src/jobs/order-jobs.ts:7
+function OrderJobs.enqueue  src/jobs/order-jobs.ts:9
+function OrderJobs.handle  src/jobs/order-jobs.ts:23
+function OrderJobs.start  src/jobs/order-jobs.ts:14
+function OrdersService.all  src/orders/orders.service.ts:14
+function OrdersService.constructor  src/orders/orders.service.ts:8
+function OrdersService.count  src/orders/orders.service.ts:18
+function OrdersService.deleteOne  src/orders/orders.service.ts:30
+function OrdersService.fromDataSource  src/orders/orders.service.ts:21
+function OrdersService.fromManager  src/orders/orders.service.ts:25
+function OrdersService.has  src/orders/orders.service.ts:19
+function OrdersService.incrementOne  src/orders/orders.service.ts:33
+function OrdersService.insertOne  src/orders/orders.service.ts:27
+function OrdersService.managerSave  src/orders/orders.service.ts:34
+function OrdersService.one  src/orders/orders.service.ts:15
+function OrdersService.oneBy  src/orders/orders.service.ts:16
+function OrdersService.page  src/orders/orders.service.ts:17
+function OrdersService.query  src/orders/orders.service.ts:20
+function OrdersService.rawSql  src/orders/orders.service.ts:35
+function OrdersService.removeOne  src/orders/orders.service.ts:31
+function OrdersService.saveOne  src/orders/orders.service.ts:26
+function OrdersService.softDeleteOne  src/orders/orders.service.ts:32
+function OrdersService.updateOne  src/orders/orders.service.ts:28
+function OrdersService.upsertOne  src/orders/orders.service.ts:29
+function SimpleOrdersService.constructor  src/orders/orders.service.ts:40
+function SimpleOrdersService.first  src/orders/orders.service.ts:42
+order-jobs.ts -IMPORTS-> outside ext:@nestjs/common  :1
+order-jobs.ts -IMPORTS-> outside ext:pg-boss  :1
+order-jobs.ts -IMPORTS-> queues.ts  :1
+order.entity.ts -IMPORTS-> outside ext:typeorm  :1
+orders.service.ts -IMPORTS-> order.entity.ts  :1
+orders.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
+orders.service.ts -IMPORTS-> outside ext:@nestjs/typeorm  :1
+orders.service.ts -IMPORTS-> outside ext:typeorm  :1
+table collection:customers  -:5  [mongoose-collection]
+table table:invoice  -:10  [typeorm-table]
+table table:orders  -:4  [typeorm-table]
+type Customer  src/customers/customer.schema.ts:5
+type CustomerDocument  src/customers/customer.schema.ts:9
+type CustomersService  src/customers/customers.service.ts:7
+type Invoice  src/orders/order.entity.ts:10
+type InvoiceRepository  src/orders/orders.service.ts:46
+type Order  src/orders/order.entity.ts:4
+type OrderJobs  src/jobs/order-jobs.ts:6
+type OrdersService  src/orders/orders.service.ts:7
+type SimpleOrdersService  src/orders/orders.service.ts:39

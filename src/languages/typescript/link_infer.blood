@@ -311,7 +311,12 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
     } else if tag == 'k' {
         let m = method_at(r, pos)
         let x0 = part(p, 0)?
-        return typ(mut r, text(e[x0.from..x0.to]), r.fi, at, m)?
+        let written = text(e[x0.from..x0.to])
+        if written.starts_with("this.") {
+            let f = field_of(mut r, self_typ(r, at), written[5..written.len()].clone())?
+            if f.typ.known() { return f.typ.clone() }
+        }
+        return typ(mut r, written, r.fi, at, m)?
     } else if tag == 'w' {
         let x0 = part(p, 0)?
         return grafel.types.awaited(infer(mut r, e[x0.from..x0.to], pos)?)
