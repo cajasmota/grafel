@@ -1,8 +1,6 @@
-/// Python resolver: types of expressions, members and constants.
-/// Ported from reference/go-python/resolve.go 520-992.
+/// Ported from reference/go-python/resolve.go.
 namespace grafel.resolve.python
 
-/// Part `i`, or Corrupt when the expression has too few.
 fn need(p: grafel.wire.Parts, n: u64) fails { grafel.wire.Corrupt } {
     if p.len() < n { fail grafel.wire.Corrupt { at: p.len() } }
 }
@@ -28,7 +26,6 @@ fn last_method(r: R, t: u32, name: str) -> u32 {
     grafel.types.NONE
 }
 
-/// A function's result type: declared, or worked out from its return statements.
 fn returns(mut r: R, h: grafel.types.Hit) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let i = h.t.to_u64()
     let m = h.m.to_u64()
@@ -51,7 +48,6 @@ fn returns(mut r: R, h: grafel.types.Hit) -> grafel.types.Typ fails { grafel.wir
     grafel.types.subst(t, h.bind)
 }
 
-/// Return `i` of the function: the expression and where it is written.
 fn return_at(r: R, key: str, i: u64) -> Option<(Vec<u8>, u32)> {
     match r.slots[r.cur.to_u64()].returns.get_view(key) {
         .Some(l) => if i < l.len() { .Some((l[i].b.clone(), l[i].s)) } else { .None },
@@ -89,7 +85,6 @@ fn lib_typ(s: str) -> grafel.types.Typ {
     grafel.types.library(head, args)
 }
 
-/// Looks a method up in the library table, following `extends`, to depth 6.
 fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.types.LibHit> {
     if d > 6 { return .None }
     match r.p.lib.get_view(t.l) {
@@ -105,7 +100,6 @@ fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.typ
     }
 }
 
-/// The type of the current file around byte `p`: innermost, else the module.
 fn type_at(r: R, p: u32) -> u32 {
     let fi = r.fi.to_u64()
     let i = r.p.files[fi].types.len()
@@ -117,7 +111,6 @@ fn type_at(r: R, p: u32) -> u32 {
     r.p.files[fi].types[0]
 }
 
-/// The type and method around byte `p`, or NONE twice.
 fn method_at(r: R, p: u32) -> (u32, u32) {
     let t = type_at(r, p)
     while t != grafel.types.NONE {
@@ -130,16 +123,12 @@ fn method_at(r: R, p: u32) -> (u32, u32) {
     (grafel.types.NONE, grafel.types.NONE)
 }
 
-/// A type seen from inside: its parameters stand for themselves.
 fn self_typ(r: R, t: u32) -> grafel.types.Typ {
     let a: Vec<grafel.types.Typ> = []
     for i in 0..r.p.types[t.to_u64()].tparams.len() { a.push(grafel.types.Typ { v: r.p.types[t.to_u64()].tparams[i].clone() }) }
     grafel.types.project(t, a)
 }
 
-// ---- fields ----
-
-/// A field's type, and the declaration: type `t`, field `f` (NONE when it is not a written field).
 struct FieldAt { typ: grafel.types.Typ, t: u32, f: u32 }
 
 fn field(mut r: R, t: grafel.types.Typ, name: str) -> Option<FieldAt> fails { grafel.wire.Corrupt } {
@@ -191,7 +180,6 @@ fn level_field(mut r: R, t: u32, name: str) -> Option<FieldAt> fails { grafel.wi
     .None
 }
 
-/// The written type of a field, or the type of its value, read where it is declared.
 fn declared(mut r: R, t: u32, f: u64) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let i = t.to_u64()
     let file = r.p.types[i].file
@@ -205,13 +193,10 @@ fn declared(mut r: R, t: u32, f: u64) -> grafel.types.Typ fails { grafel.wire.Co
     x
 }
 
-// ---- expressions ----
-
 fn remember(mut r: R, slot: u64, key: Vec<u8>, t: grafel.types.Typ) {
     if !r.slots[slot].memo.modify(key, { v => v = t.clone() }) { r.slots[slot].memo.insert(key.clone(), t.clone()) }
 }
 
-/// The type of an expression written at byte `pos` of the current file. A cycle sees "unknown".
 fn infer(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || r.depth > 60 { return grafel.types.unknown() }
     let key = grafel.extract.common.memo_key(e, pos)
@@ -227,7 +212,6 @@ fn infer(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Co
     t
 }
 
-/// A leftover type variable becomes its declared bound; the outermost declaration wins.
 fn bounded(mut r: R, v: str, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let x = grafel.types.unknown()
     let at = type_at(r, pos)
@@ -246,7 +230,6 @@ fn bound_of(mut r: R, t: u32, k: u64) -> grafel.types.Typ fails { grafel.wire.Co
     typ(mut r, text_of, r.fi, t)?
 }
 
-/// What iterating or indexing a value gives.
 fn element(mut r: R, t: grafel.types.Typ) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = chain(mut r, t)?
     for i in 0..c.libs.len() {
@@ -256,7 +239,6 @@ fn element(mut r: R, t: grafel.types.Typ) -> grafel.types.Typ fails { grafel.wir
     grafel.types.unknown()
 }
 
-/// A file-level name as a value.
 fn name_of(mut r: R, n: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let b = binding(r, r.fi, n)
     if b.lib != "" { return grafel.types.library(b.lib, []) }
@@ -283,7 +265,6 @@ fn is_module(r: R, t: grafel.types.Typ) -> bool {
     t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module"
 }
 
-/// What `x.name` means on a project module or class.
 fn member(mut r: R, t: grafel.types.Typ, name: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if is_module(r, t) {
         let file = r.p.types[t.p.to_u64()].file
@@ -413,7 +394,6 @@ fn item(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ f
     element(mut r, t)?
 }
 
-/// A list of the first item whose type is known.
 fn list_of(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let first = grafel.types.unknown()
     for i in 0..p.len() {
@@ -426,13 +406,11 @@ fn list_of(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Ty
     grafel.types.library("list", [move first])
 }
 
-/// The element type of argument `e`.
 fn element_of(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let t = infer(mut r, e, pos)?
     element(mut r, t)?
 }
 
-/// Built-in functions called by plain name; .None when this is not one of them.
 fn builtin(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
     let name = text(e[p.at(1).from..p.at(1).to])
     if name == "list" || name == "sorted" || name == "reversed" || name == "set" || name == "tuple" || name == "iter" {
@@ -459,7 +437,6 @@ fn builtin(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.t
     .None
 }
 
-/// The project class a call creates, when the name it calls means one.
 fn created_class(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
     need(p, 2)?
     let got = grafel.types.unknown()
@@ -475,7 +452,6 @@ fn created_class(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<u3
     .None
 }
 
-/// `p` is receiver, name, arguments.
 fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = call(mut r, e, p, pos)?
     if c.hit is .Some(h) { return returns(mut r, h)? }
@@ -485,7 +461,6 @@ fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.
     for i in 0..c.libs.len() {
         if library_call(mut r, c.libs[i], e, p, pos)? is .Some(t) { return t }
     }
-    // Calling a class gives an instance of it.
     let got = grafel.types.unknown()
     if e[p.at(0).from..p.at(0).to].len() == 0 {
         let n = text(e[p.at(1).from..p.at(1).to])
@@ -501,7 +476,6 @@ fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.
     grafel.types.unknown()
 }
 
-/// The last dot of `s`, or the length when there is none.
 fn last_dot(s: str) -> u64 {
     let i = s.len()
     while i > 0 {
@@ -511,7 +485,6 @@ fn last_dot(s: str) -> u64 {
     s.len()
 }
 
-/// The library type that owns `name`, following `extends`; empty when none says.
 fn owning_library(r: R, libs: [grafel.types.Typ], name: str) -> str {
     for i in 0..libs.len() {
         let got = lib_owner(r, libs[i].clone(), name, 0)
@@ -538,12 +511,10 @@ fn lib_owner(r: R, t: grafel.types.Typ, name: str, d: u32) -> str {
     }
 }
 
-/// The library table's answer for a call on library type `l`; .None when it says nothing.
 fn library_call(mut r: R, l: grafel.types.Typ, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
     let name = text(e[p.at(1).from..p.at(1).to])
     let recv = l.clone()
     if e[p.at(0).from..p.at(0).to].len() == 0 {
-        // from module import function
         let i = last_dot(l.l)
         if i == l.l.len() { return .None }
         recv = grafel.types.library(l.l[0..i].clone(), [])
@@ -569,7 +540,6 @@ fn library_call(mut r: R, l: grafel.types.Typ, e: [u8], p: grafel.wire.Parts, po
     .Some(grafel.types.subst(lib_typ(h.spec), b))
 }
 
-/// What `$$T` stands for: a type named in a string, or the type of the argument.
 fn type_argument(mut r: R, a: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if a.len() > 0 && a[0] == 'S' {
         let q = grafel.wire.split(a)?
@@ -580,9 +550,6 @@ fn type_argument(mut r: R, a: [u8], pos: u32) -> grafel.types.Typ fails { grafel
     infer(mut r, a, pos)?
 }
 
-// ---- locals and calls ----
-
-/// A visible declaration of a local: its scope end, start, and place in the list.
 @derive(Copy)
 struct Seen { e: u32, s: u32, i: u64 }
 
@@ -596,7 +563,6 @@ fn visible(r: R, name: str, pos: u32) -> Vec<Seen> {
     out
 }
 
-/// Written type, value and the position to read them at, of declaration `i` of `name`.
 fn local_row(r: R, name: str, i: u64) -> (str, Vec<u8>, u32) {
     match r.slots[r.cur.to_u64()].locals.get_view(name) {
         .Some(l) => (text(l[i].b), l[i].c.clone(), l[i].l),
@@ -604,7 +570,6 @@ fn local_row(r: R, name: str, i: u64) -> (str, Vec<u8>, u32) {
     }
 }
 
-/// A local variable or parameter; .None when `name` is neither here.
 fn local(mut r: R, name: str, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
     let c = visible(r, name, pos)
     if c.len() == 0 { return .None }
@@ -627,10 +592,8 @@ fn local_type(mut r: R, name: str, i: u64) -> grafel.types.Typ fails { grafel.wi
     infer(mut r, value, at)?
 }
 
-/// `libs` are library types that may own the method.
 struct Called { hit: Option<grafel.types.Hit>, libs: Vec<grafel.types.Typ> }
 
-/// Resolves a call written as receiver, name, arguments to a project function.
 fn call(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     need(p, 2)?
     let name = text(e[p.at(1).from..p.at(1).to])
@@ -657,7 +620,6 @@ fn method_call(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { graf
     Called { hit, libs }
 }
 
-/// super(): every ancestor, not only the first.
 fn super_call(mut r: R, name: str, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     let at = type_at(r, pos)
     super_of(mut r, at)?
@@ -671,9 +633,6 @@ fn super_call(mut r: R, name: str, pos: u32) -> Called fails { grafel.wire.Corru
     Called { hit: .None, libs }
 }
 
-// ---- constants ----
-
-/// Evaluates a compile-time string. .None when it is not a constant.
 fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
     let p = grafel.wire.split(e)?
@@ -723,7 +682,6 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>
     .None
 }
 
-/// The initialiser is read in the file that declares it.
 fn field_value(mut r: R, x: FieldAt, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if x.f == grafel.types.NONE { return .None }
     let t = x.t.to_u64()

@@ -1,10 +1,6 @@
-/// TypeScript syntax to facts.
-/// Port of reference/go-typescript/extract.go lines 317-599 (the file function: the captures loop, bindNames,
-/// callback, and every case of the capture switch), with grammars/typescript/query.scm.
-/// Node numbers come src_mod the expression file (`kinds`); capture numbers are looked up once in `caps_of`.
+/// Ported from reference/go-typescript/extract.go.
 namespace grafel.extract.typescript
 
-/// Capture numbers of query.scm. Each is the index of its name in the compiled query.
 priv struct Caps {
     c_import: u32
     c_export: u32
@@ -39,13 +35,11 @@ priv struct Caps {
     /// CommonJS, in javascript only: a declaration whose value is a call (`const x = require("m")`), and an assignment.
     c_cjs_decl: u32
     c_cjs_assign: u32
-    /// javascript only: a call through a computed callee, which stays open.
     c_open: u32
     /// Whether the grammar is javascript (a require binding is an import there, not a value).
     javascript: bool
 }
 
-/// Facts of one file, as rows. The order of rows does not matter.
 pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
     let ids = grafel.extract.typescript.kinds(p)?
     let caps = caps_of(p)?
@@ -146,8 +140,6 @@ priv fn jsx_element(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
     t.kind(n) == ids.jsx_self || t.kind(n) == ids.jsx_open
 }
 
-/// The expression of a JSX element as a call of its component, with no arguments (the attributes are not read):
-/// the same form as a call `name()` or `object.name()`, so the resolver follows it as it does a call.
 priv fn jsx_call(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], name: u32) -> Vec<u8> {
     if t.kind(name) == ids.member {
         let recv = expr(ids, t, src, fld(t, name, ids.f_object), 0)
@@ -156,40 +148,33 @@ priv fn jsx_call(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], name: u32) ->
     grafel.wire.op('c', [b"", key_text(t, src, name)])
 }
 
-/// The node of a capture of this match, or NONE.
 priv fn nd(slot: [u32], id: u32) -> u32 {
     slot[id.to_u64()]
 }
 
-/// The end byte of a node, or 0 for NONE (Go would panic on a nil node).
 priv fn end_of(t: bloody.treesitter.Tree, n: u32) -> u32 {
     if n == bloody.treesitter.NONE { return 0 }
     t.end(n)
 }
 
-/// The line of a node, or 0 for NONE.
 priv fn line_of(t: bloody.treesitter.Tree, n: u32) -> u32 {
     if n == bloody.treesitter.NONE { return 0 }
     t.line(n)
 }
 
-/// The end line of a node, or 0 for NONE.
 priv fn end_line_of(t: bloody.treesitter.Tree, n: u32) -> u32 {
     if n == bloody.treesitter.NONE { return 0 }
     t.end_line(n)
 }
 
-/// Go's `add`: a fact whose start is `start(n)`, and whose lines and end are those of `n`.
 priv fn add(ids: Kinds, t: bloody.treesitter.Tree, n: u32, k: u8, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k, s: start_of(ids, t, n), e: end_of(t, n), l: line_of(t, n), el: end_line_of(t, n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
 
-/// A local variable row with explicit positions: Go's `row{K: 'V', S, E, A, B, C}`.
 priv fn row_put(vis: u32, end: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k: 'V', s: vis, e: end, l: 0, el: 0, a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
 
-/// Emits the rows of one capture `kk` of one match. `n` is its node. Mirrors the Go switch on k.
 priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], kk: u32, n: u32, ns: u32, mut out: Vec<grafel.wire.Row>) {
     if kk == caps.c_import {
         emit_import(ids, t, src, n, mut out)
@@ -245,7 +230,6 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
             out.push(add(ids, t, n, 'R', dec(byte_start(t, f)), expr(ids, t, src, nd(slot, caps.c_value), 0), nothing()))
         }
     } else if kk == caps.c_call {
-        // Go first moves n through an await of its function and back to the call, which changes nothing.
         let callee = nd(slot, caps.c_callee)
         // A JSX element is a use of its component, a call of it; an HTML tag (a lower-case name) is not a use.
         // `require("m")` loads a module (its rows are the imports): it is not a call of a function.
@@ -269,7 +253,6 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
     }
 }
 
-/// Go's `import` capture: default, namespace and named imports of each import clause.
 priv fn emit_import(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let src_mod = key_text(t, src, fld(t, n, ids.f_source))
     for cl in named_of(t, n) {
@@ -375,7 +358,6 @@ priv fn emit_exports_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n:
     }
 }
 
-/// Go's `export` capture: re-exported names, a star export, and `export default`.
 priv fn emit_export(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let src_mod = key_text(t, src, fld(t, n, ids.f_source))
     let star = src_mod.len() > 0
@@ -402,7 +384,6 @@ priv fn emit_export(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
     }
 }
 
-/// Go's `extends` capture: the type text, with the type arguments that follow it as a named sibling.
 priv fn emit_extends(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let tt = type_of(t, src, n)
     let a = next_named(t, n)
@@ -412,7 +393,6 @@ priv fn emit_extends(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, m
     out.push(add(ids, t, n, 'X', tt, nothing(), nothing()))
 }
 
-/// Go's `fn` capture: a function, a method, or a local function (its value, for an arrow or expression).
 priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, ns: u32, mut out: Vec<grafel.wire.Row>) {
     let f = n
     let fv = nd(slot, caps.c_fn_value)
@@ -421,7 +401,6 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
     // A function at the top of a namespace is a member of it, not a local of the enclosing block.
     let top = home(ids, t, n) == HOME_LOCAL && in_namespace(ids, t, n, ns)
     if home(ids, t, n) != HOME_LOCAL || top {
-        // Go: async, a space, the start of the function, a space, then the parameter types.
         let cell = std.bytes.Bytes.new()
         cell.push_bytes(async_of(ids, t, f))
         cell.push_byte(32)
@@ -435,7 +414,6 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
     }
 }
 
-/// Whether `n` lies in a namespace, with no function, class or program between it and the namespace.
 priv fn in_namespace(ids: Kinds, t: bloody.treesitter.Tree, n: u32, ns: u32) -> bool {
     if ns == bloody.treesitter.NONE { return false }
     let p = par(t, n)
@@ -451,7 +429,6 @@ priv fn in_namespace(ids: Kinds, t: bloody.treesitter.Tree, n: u32, ns: u32) -> 
     false
 }
 
-/// Go's `field` capture: a class field, an interface property, an enum member, or an object literal pair.
 priv fn emit_field(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
     let v = fld(t, n, ids.f_value)
     if home(ids, t, n) == HOME_LOCAL || is_fn(ids, t, v) { return }
@@ -460,7 +437,6 @@ priv fn emit_field(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
     out.push(add(ids, t, n, 'F', key_text(t, src, nd(slot, caps.c_var_name)), type_of(t, src, fld(t, n, ids.f_type)), inp))
 }
 
-/// Go's `local` capture: a variable declarator, at the top of the file (a field) or inside a scope (locals).
 priv fn emit_local(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
     let v = fld(t, n, ids.f_value)
     let vn = nd(slot, caps.c_var_name)
@@ -477,7 +453,7 @@ priv fn emit_local(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
     bind_names(ids, t, src, vn, byte_start(t, n).to_u32(), byte_end(t, e).to_u32(), ty, inp, mut out)
 }
 
-/// Go's `param` capture: a parameter of a function. A parameter with an access modifier is also a field.
+/// A parameter with an access modifier is also a field.
 priv fn emit_param(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
     let fnode = up(t, n, ids.fn_kinds)
     if fnode == bloody.treesitter.NONE || t.kind(par(t, par(t, n))) == ids.function_type { return }
@@ -498,7 +474,6 @@ priv fn emit_param(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
     bind_names(ids, t, src, vn, byte_start(t, fnode).to_u32(), byte_end(t, fnode).to_u32(), ty, inp, mut out)
 }
 
-/// Go's `annotation` capture: a decorator. Its object arguments are kept as name and expression pairs.
 priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let tn = par(t, n)
     if tn != bloody.treesitter.NONE && (t.kind(tn) == ids.class_body || t.kind(tn) == ids.export_stmt) {
@@ -531,8 +506,6 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
     out.push(add(ids, t, tn, 'A', grafel.extract.common.short_name(name), args.into_vec(), nothing()))
 }
 
-/// bindNames: turns a name or a destructuring pattern into locals. `init` is the expression of the value;
-/// a pattern under a type takes the type as its value.
 priv fn bind_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vis: u32, end: u32, typ: [u8], init: [u8], mut out: Vec<grafel.wire.Row>) {
     let k = t.kind(n)
     let ini: Vec<u8> = init.to_vec()
@@ -570,8 +543,6 @@ priv fn bind_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vis
     }
 }
 
-/// Go's `callback`: which call receives this function, and where in its arguments. Keys of the object
-/// literals between the function and the call are kept, outermost first.
 priv fn callback(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fnode: u32, i: u32) -> Vec<u8> {
     let f = fnode
     let keys: Vec<Vec<u8>> = []
@@ -596,7 +567,6 @@ priv fn callback(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fnode: u32, i
     grafel.wire.op('h', parts)
 }
 
-/// The next named sibling of `n` (comments included), or NONE.
 priv fn next_named(t: bloody.treesitter.Tree, n: u32) -> u32 {
     let after = false
     for c in named_all(t, par(t, n)) {
@@ -606,7 +576,6 @@ priv fn next_named(t: bloody.treesitter.Tree, n: u32) -> u32 {
     bloody.treesitter.NONE
 }
 
-/// How many named siblings come before `n`, comments included: Go's chain of PrevNamedSibling.
 priv fn named_before(t: bloody.treesitter.Tree, n: u32) -> u32 {
     let i: u32 = 0
     for c in kids(t, par(t, n)) {
@@ -616,7 +585,6 @@ priv fn named_before(t: bloody.treesitter.Tree, n: u32) -> u32 {
     i
 }
 
-/// The parts of an encoded expression, each copied out. Expressions made here always parse.
 priv fn pieces(e: [u8]) -> Vec<Vec<u8>> {
     let spans: Vec<grafel.wire.Span> = try { grafel.wire.parts(e)? } catch { grafel.wire.Corrupt { .. } => [] }
     let out: Vec<Vec<u8>> = []
@@ -624,7 +592,6 @@ priv fn pieces(e: [u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Go's `strings.TrimPrefix`.
 priv fn trim_prefix(s: [u8], prefix: [u8]) -> Vec<u8> {
     if starts_with(s, prefix) { return s[prefix.len()..].to_vec() }
     s.to_vec()
@@ -634,8 +601,6 @@ priv fn starts_with(s: [u8], prefix: [u8]) -> bool {
     if prefix.len() > s.len() { return false }
     grafel.extract.common.bytes_eq(s[0..prefix.len()], prefix)
 }
-
-// ---- wrappers, aliases, static members and object functions ----
 
 struct ObjFn { member: Vec<u8>, span: u32, fn_node: u32 }
 struct Wrap {
@@ -802,13 +767,11 @@ priv fn lazy_spec_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fn_node: 
     import_spec_expr(ids, t, src, body)
 }
 
-/// `styled('button')({..})`: the call of what a call gave.
 priv fn call_of_call(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
     let f = fld(t, n, ids.f_function)
     f != bloody.treesitter.NONE && t.kind(f) == ids.call
 }
 
-/// The methods that take a function and give a value: `ITEMS.map(x => ..)` is no function.
 priv fn gives_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
     let f = fld(t, n, ids.f_function)
     if f == bloody.treesitter.NONE || t.kind(f) != ids.member { return false }
@@ -821,7 +784,6 @@ priv fn gives_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) ->
     }
 }
 
-/// A hook made by a call, `const useStyles = makeStyles(..)`, or a component made by two, `styled('button')({..})`.
 priv fn made_callable(ids: Kinds, t: bloody.treesitter.Tree, val: u32, name: [u8]) -> bool {
     if name.len() > 3 && name[0] == 'u' && name[1] == 's' && name[2] == 'e' && name[3] >= 65 && name[3] <= 90 { return true }
     pascal(name) && call_of_call(ids, t, val)
@@ -990,7 +952,6 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         if owner == bloody.treesitter.NONE || prop == bloody.treesitter.NONE || t.kind(owner) != ids.identifier { continue }
         statics.push(StaticDecl { at: n, owner: txt(t, src, owner), prop: key_text(t, src, prop), target: expr(ids, t, src, right, 0) })
     }
-    // Drop the field of a wrapper or alias (it is a function now) and the calls that build a wrapper.
     let kept: Vec<grafel.wire.Row> = []
     let old = std.mem.replace(mut out, [])
     for r in move old {
@@ -1035,7 +996,6 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let xs: Vec<Vec<u8>> = [s.prop.clone(), s.target.clone()]
         out.push(grafel.wire.Row { k: 'K', s: t.start(s.at), e: t.end(s.at), l: t.line(s.at), el: 0, a: b"static".to_vec(), b: s.owner.clone(), c: pack_strs(xs) })
     }
-    // A CommonJS export assigned a function is a named function of the file.
     for j in 0..total {
         let n = j.to_u32()
         if t.kind(n) != ids.assignment { continue }

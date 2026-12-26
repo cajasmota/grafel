@@ -1,26 +1,19 @@
-/// TypeScript linking straight to the lean form: the same records the old entities and links were turned into, with
-/// node numbers in place of identities.
 namespace grafel.resolve.typescript
 
 priv const NODE_NONE: u32 = 4294967295
-/// A rule node that has no number yet, at one end of a link.
 priv const PENDING: u32 = 2147483648
 
-/// The node of each file, type and function.
 priv struct Plan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<Vec<u32>> }
 
 @derive(Copy)
 priv struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32 }
 priv struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
-/// The links of one file, the rule nodes they name, and texts outside the project.
 priv struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
 
 struct TableRef { name: str, rule: str, line: u32 }
 struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str>, rule: str }
-/// The datastore nodes of the annotated classes and the repository call rules.
 struct DataMeta { tables: Map<u32, TableRef>, repos: Vec<RepoGroup> }
 
-/// Builds the datastore of each annotated class and collects repository call rules.
 fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> DataMeta fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let meta = DataMeta { tables: [], repos: [] }
     let ignored: Map<str, u64> = []
@@ -108,7 +101,6 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
     meta
 }
 
-/// A call rule that makes a queue or schedule node from an argument.
 fn is_topic_call_rule(ru: grafel.rules.Rule) -> bool {
     if ru.on != "call" || ru.call_method == "" { return false }
     for i in 0..ru.emit.len() {
@@ -122,7 +114,6 @@ fn lib_matches_name(l: str, want: str) -> bool {
     l == want || l.ends_with(".$want")
 }
 
-/// The datastore of a type, looking into type arguments and inherited classes.
 fn datastore_in_type(mut r: R, meta: DataMeta, t: grafel.types.Typ, d: u64) -> Option<TableRef> fails { grafel.wire.Corrupt } {
     if d > 10 { return .None }
     if t.p != grafel.types.NONE {
@@ -169,7 +160,6 @@ fn expr_datastore(mut r: R, meta: DataMeta, e: [u8], pos: u32) -> Option<TableRe
     .None
 }
 
-/// A call of a repository or model method: READS or WRITES the table of its entity.
 fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts,
     from: u32, rows: [grafel.wire.Row], mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
 {
@@ -274,7 +264,6 @@ fn call_expr_of(b: [u8]) -> [u8] fails { grafel.wire.Corrupt } {
     b[from..to]
 }
 
-/// The project function named by a handler argument, when it is written as one.
 fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
     let ex = e[sp.from..sp.to]
     if ex.len() == 0 || ex[0] == '?' || ex[0] == 'L' { return .None }
@@ -298,7 +287,6 @@ fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> O
     .None
 }
 
-/// A queue or schedule call: a node named by a constant argument, and its link.
 fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: grafel.wire.Row, e: [u8],
     bits: grafel.wire.Parts, from: u32, mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -397,7 +385,6 @@ priv fn func_form_of(sub: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
-/// The names of the project's functions in this language.
 priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
     let u = grafel.lean.unknowns_new()
     let seen: Map<u32, bool> = []
@@ -601,7 +588,6 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
         st.library += 1
         let l = c.libs[0].l.clone()
         let name = text(x.a)
-        // A namespace that is called itself (`const express = require("express"); express()`) is its module.
         let target = if l.ends_with(".*") { l[0..l.len() - 2].clone() } else { "$l.$name" }
         out_text(mut o, from, 1, 4, x.l, "ext:$target")
     } else {
@@ -623,8 +609,6 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?
     link_topic_call(mut r, p, rules, c, x, e, bits, from, mut o, mut st.rules)?
 }
-
-// ---- framework rules ----
 
 priv fn class_names(r: R, t: u32) -> Vec<str> {
     let out: Vec<str> = []
@@ -665,7 +649,6 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
     }
 }
 
-/// Where the annotated thing is: "class", "method" or "field", and the node the rules link to.
 priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str,
     mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -709,7 +692,6 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     let _ = path
 }
 
-/// The links of the current file, in the order the old files had them.
 priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta,
     mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut o: LOut, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
@@ -742,7 +724,6 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         if m.t != grafel.types.NONE {
             from = p.fun[m.t.to_u64()][m.i.to_u64()]
         } else if decorators[i] {
-            // A decorator on a type or field was dropped before, and stays so.
             continue
         } else {
             let t = type_at(r, rows[i].s)
@@ -787,7 +768,6 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         }
     }
     lean_framework(mut r, rules, p, rows, annotations, path, mut o, mut st.rules)?
-    // A class rule that finds no written name still has a table from its class name.
     let ftypes = r.p.files[fi.to_u64()].types.clone()
     for k in 0..ftypes.len() {
         let tid = ftypes[k]
@@ -863,7 +843,6 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         }
         ent_nodes.push(move nodes)
     }
-    // Fields, with no type, one for each old field entity and owner name.
     let empty = grafel.lean.Facts.str(mut f, "")
     let fields_seen: Map<u64, bool> = []
     let fields: Map<u64, bool> = []

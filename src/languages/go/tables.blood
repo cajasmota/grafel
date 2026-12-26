@@ -1,17 +1,13 @@
-/// Table models and their links, read from the Go rule table.
 namespace grafel.resolve.go
 
-/// The table rule's settings.
 struct TableCfg {
     rule: str = "", model_base: str = "", tag: str = "", table_format: str = "",
     table_method: str = "", model_method: str = "",
     writes: Vec<str> = [], reads: Vec<str> = [], chains: Vec<str> = [], db_types: Vec<str> = [],
 }
 
-/// A model type's table.
 struct TableInfo { table: str, rule: str, line: u32 }
 
-/// Model types, their tables, the table nodes, and the rule bound for links.
 struct TableData {
     cfg: TableCfg, models: Map<u32, TableInfo> = [], nodes: Map<str, u32> = [], rule_bound: u8 = 0,
 }
@@ -98,8 +94,7 @@ fn uncountable(w: str) -> bool {
     }
 }
 
-/// The plural of one word, by GORM's rules (github.com/jinzhu/inflection), in its order:
-/// the first rule that matches the end of the word decides.
+/// GORM's rules (github.com/jinzhu/inflection), in their order: the first rule that matches the end of the word decides.
 fn plural_word(w: str) -> str {
     if w == "" { return w.clone() }
     if irregular_known(w.clone()) { return irregular_plural(w.clone()) }
@@ -289,7 +284,6 @@ fn table_call(mut r: R, tables: TableData, x: grafel.wire.Lent, e: [u8], p: graf
             }
         }
     }
-    // Slice or map arguments keep their model in the last type argument.
     let picked = if p.len() > 2 {
         let at2 = infer(mut r, e[p.at(2).from..p.at(2).to], r.fi, x.s)?
         carried_model(at2)
@@ -300,7 +294,6 @@ fn table_call(mut r: R, tables: TableData, x: grafel.wire.Lent, e: [u8], p: graf
         }
         return
     }
-    // A concrete non-model type is not this model; an unknown type falls back to Model, else stays open.
     let concrete_other = p.len() > 2 && kind_no != 0
     let target: u32 = grafel.types.NONE
     if rt.a.len() > 0 && rt.a[0].p != grafel.types.NONE && tables.models.contains(rt.a[0].p) {

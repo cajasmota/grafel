@@ -1,8 +1,6 @@
-/// Go linking straight to the lean form: what `run` writes, with nodes as numbers in place of identities. The
-/// same steps as bench/go-tuned/lean_go.go.
+/// Go linking straight to the lean form. The same steps as bench/go-tuned/lean_go.go.
 namespace grafel.resolve.go
 
-/// The node of each file, type and function.
 priv struct LeanPlan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<u32> }
 
 priv fn form_of(kind: str) -> u8 fails { grafel.emit.BadEmit } {
@@ -15,7 +13,6 @@ priv fn form_of(kind: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
-/// One node for each kind, owner, file and name: the first.
 priv fn add_node(mut f: grafel.lean.Facts, mut seen: Map<(u64, u64), u32>, kind: u8, form: u8, owner: u32, file: u32, name: u32, line: u32, end: u32) -> u32 {
     let key = (owner.to_u64() * 4294967296 + name.to_u64(), file.to_u64() * 256 + kind.to_u64())
     if seen.get_cloned(key) is .Some(n) { return n }
@@ -24,8 +21,7 @@ priv fn add_node(mut f: grafel.lean.Facts, mut seen: Map<(u64, u64), u32>, kind:
     n
 }
 
-/// The repository, folders and files; then the types of all files with their interface methods and fields; then
-/// their functions, whose owners may be types of later files.
+/// Repository, folders and files, then types, then functions: a function's owner may be a type of a later file.
 priv fn lean_declare(r: R, mut f: grafel.lean.Facts, mut unk: grafel.lean.Unknowns) -> LeanPlan fails { grafel.emit.BadEmit } {
     let p = LeanPlan { file: [], typ: std.Vec.filled<u32>(r.types.len(), grafel.types.NONE), fun: std.Vec.filled<u32>(r.fns.len(), grafel.types.NONE) }
     let empty = grafel.lean.Facts.str(mut f, "")
@@ -117,7 +113,6 @@ priv fn warn(text: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(text.clone())
 }
 
-/// IMPLEMENTS links: each non-test type that has all methods of an interface of its module.
 priv fn lean_implements(mut r: R, p: LeanPlan, mut f: grafel.lean.Facts) needs { std.sys.Fs, std.sys.Stdio } {
     for k in 0..r.types.len() {
         let iface = k.to_u32()
@@ -144,7 +139,6 @@ priv fn lean_implements(mut r: R, p: LeanPlan, mut f: grafel.lean.Facts) needs {
     }
 }
 
-/// The code of the reason a Go call stays unresolved.
 priv fn reason(why: str) -> u8 fails { grafel.emit.BadEmit } {
     match why {
         "a function value" => 10,
@@ -169,7 +163,6 @@ priv fn lean_creation(r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean
 
 priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: TableData, x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let owner = fn_at(r, x.s)
-    // A call in the initialiser of a package variable belongs to no function.
     if owner == grafel.types.NONE || x.b.to == x.b.from { return }
     let whole = bytes_of(r, x.b)
     let parts = grafel.wire.split(whole)?
@@ -184,7 +177,6 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: Tab
         }
     }
     let e = whole[from_byte..to_byte]
-    // `new` and `make` are described as the value they give.
     if e[0] != 'c' { return }
     let tg = target(mut r, e, parts, r.fi, x.s)?
     let from = p.fun[owner.to_u64()]
@@ -245,7 +237,6 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: Tab
     table_call(mut r, tables, x, e, parts, from, mut f, mut st)?
 }
 
-/// The links of one file, whose frame is in `r.frame`: what types embed, the outside imports, then what the rows say.
 priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: TableData, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let _ = frame_rows(r.frame.view_of(), b"VWDLNC", mut r.rows)?
     open_file(mut r)

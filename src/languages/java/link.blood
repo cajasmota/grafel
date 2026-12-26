@@ -1,4 +1,3 @@
-/// Java facts to entities and links. Ported from reference/go-java/emit.go 119-270.
 namespace grafel.resolve.java
 
 pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, left_out: u64, rules: Map<str, u64> = [] }
@@ -21,7 +20,6 @@ fn op_entity(r: R, t: u32, m: u32) -> grafel.emit.Entity {
     grafel.emit.Entity { kind: "SCOPE.Operation", name: "$tn.$mn", file: r.p.files[f].path.clone(), qname: "$fq.$mn($params)", sub, line: r.p.types[i].methods[k].l, end: r.p.types[i].methods[k].el }
 }
 
-/// The id of `type_entity(r, t)`, hashed once per type: a call names it again and again.
 fn type_id(r: R, mut w: W, t: u32) -> grafel.emit.Id {
     if w.type_ids.get_cloned(t) is .Some(id) { return id }
     let id = type_entity(r, t).id()
@@ -29,7 +27,6 @@ fn type_id(r: R, mut w: W, t: u32) -> grafel.emit.Id {
     id
 }
 
-/// The id of `op_entity(r, t, m)`, hashed once per method.
 fn op_id(r: R, mut w: W, t: u32, m: u32) -> grafel.emit.Id {
     let key = t.to_u64() * 4294967296 + m.to_u64()
     if w.op_ids.get_cloned(key) is .Some(id) { return id }
@@ -54,15 +51,12 @@ fn imports(r: R, w: W, fid: grafel.emit.Id, mut s: grafel.emit.Sink) fails { gra
     }
 }
 
-/// The entity a statement at byte `p` belongs to; .None outside every type.
 fn owner(r: R, mut w: W, p: u32) -> Option<grafel.emit.Id> {
     let (t, m) = method_at(r, w, p, true)
     if t == grafel.types.NONE { return .None }
     if m == grafel.types.NONE { return .Some(type_id(r, mut w, t)) }
     .Some(op_id(r, mut w, t, m))
 }
-
-// ---- framework rules ----
 
 fn note_of(x: grafel.wire.Row) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
     let args: Vec<(str, Vec<u8>)> = []

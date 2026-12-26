@@ -1,7 +1,5 @@
-/// C# types of expressions, overloads, LINQ lambdas and extension methods.
 namespace grafel.resolve.csharp
 
-/// What one worker works with and changes: the current file, its locals and expression cache.
 struct W {
     fi: u32
     locals: Map<str, Vec<grafel.wire.Row>>
@@ -67,7 +65,6 @@ fn prims(s: str) -> str {
     }
 }
 
-/// A type from the library table, with arrays and nested generic arguments.
 fn spec_typ(s: str) -> grafel.types.Typ {
     let raw = strip_global(s)
     let dim: u32 = 0
@@ -179,7 +176,6 @@ fn ns_imports(r: R, fi: u32) -> Vec<str> {
     out
 }
 
-/// What a name without arguments or brackets means, seen from type `at` of file `fi`.
 fn named(r: R, s: str, fi: u32, at: u32) -> grafel.types.Typ {
     named_impl(r, s, fi, at, true)
 }
@@ -201,7 +197,6 @@ fn named_impl(r: R, s: str, fi: u32, at: u32, written: bool) -> grafel.types.Typ
     }
     let id: u32 = 4294967295
     let lib = ""
-    // Alias first.
     if alias_target(r, fi, first) is .Some(target) {
         if has_byte(target, '<') || prims(target) != "" || lookup_id(r, target) != 4294967295 {
             let t = parse_type(r, target, fi, at)
@@ -221,14 +216,12 @@ fn named_impl(r: R, s: str, fi: u32, at: u32, written: bool) -> grafel.types.Typ
             return grafel.types.library(full, [])
         }
     }
-    // Current type and enclosing types.
     let cur = at
     while cur != 4294967295 && id == 4294967295 {
         if r.tys[cur.to_u64()].name == first { id = cur }
         else { id = nested_id(r, cur, first) }
         cur = r.tys[cur.to_u64()].parent
     }
-    // Current namespace and its enclosing namespaces.
     let ns = if at != 4294967295 { r.tys[at.to_u64()].ns.clone() } else { r.files[fi.to_u64()].ns.clone() }
     if id == 4294967295 && ns != "" {
         let cur = ns.clone()
@@ -244,21 +237,18 @@ fn named_impl(r: R, s: str, fi: u32, at: u32, written: bool) -> grafel.types.Typ
             if !has || last == 0 { done = true } else { cur = cur[0..last].clone() }
         }
     }
-    // Using aliases for project types.
     if id == 4294967295 {
         if alias_target(r, fi, first) is .Some(target) {
             let x = lookup_id(r, target)
             if x != 4294967295 { id = x }
         }
     }
-    // Using namespaces.
     if id == 4294967295 {
         for u in ns_imports(r, fi) {
             let x = lookup_id(r, "$u.$first")
             if x != 4294967295 { id = x; break }
         }
     }
-    // Full qualified project name.
     if id == 4294967295 {
         let full = lookup_id(r, raw)
         if full != 4294967295 { return grafel.types.project(full, []) }
@@ -271,7 +261,6 @@ fn named_impl(r: R, s: str, fi: u32, at: u32, written: bool) -> grafel.types.Typ
         if x == 4294967295 { return grafel.types.unknown() }
         return grafel.types.project(x, [])
     }
-    // A library type: a using namespace or a full name tells it.
     if has_byte(raw, '.') {
         return grafel.types.library(raw, [])
     }
@@ -288,18 +277,15 @@ fn named_impl(r: R, s: str, fi: u32, at: u32, written: bool) -> grafel.types.Typ
             if r.lib.contains(full) { libname = full.clone(); matched = true; break }
         }
     }
-    // A short written name with no known namespace takes the only rule or library type with it.
     if !matched && written {
         if r.short_types.get_cloned(first.clone()) is .Some(full) {
             libname = full.clone()
             matched = true
         }
     }
-    // A library short name in an expression that no using offers stays bare.
     if !matched && !written && (r.lib_shorts.contains(first.clone()) || r.short_types.contains(first.clone())) {
         return grafel.types.unknown()
     }
-    // Before, one using outside the project gave the namespace to an unknown name.
     if !matched {
         let ext_count: u32 = 0
         let last_u = ""
@@ -462,7 +448,6 @@ fn method_in(r: R, t: u32, fi: u32, p: u32) -> u32 {
     m1
 }
 
-/// The type and member around byte `p` in file `fi`.
 fn method_at(r: R, fi: u32, p: u32) -> (u32, u32) {
     let t = type_at(r, fi, p)
     let cur = t
@@ -540,7 +525,6 @@ fn dotted(e: [u8]) -> str fails { grafel.wire.Corrupt } {
 
 fn args_of(p: grafel.wire.Parts) -> u64 { if p.len() > 2 { p.len() - 2 } else { 0 } }
 
-/// The name of a named argument, or "".
 fn arg_name(e: [u8], a: grafel.wire.Span) -> str fails { grafel.wire.Corrupt } {
     if a.to > a.from && e[a.from] == 110 {
         let p = grafel.wire.split(e[a.from..a.to])?
@@ -552,7 +536,6 @@ fn arg_name(e: [u8], a: grafel.wire.Span) -> str fails { grafel.wire.Corrupt } {
     ""
 }
 
-/// The expression of an argument, without a named wrapper.
 fn arg_span(e: [u8], a: grafel.wire.Span) -> grafel.wire.Span fails { grafel.wire.Corrupt } {
     if a.to > a.from && e[a.from] == 110 {
         let p = grafel.wire.split(e[a.from..a.to])?
@@ -920,7 +903,6 @@ fn seen_params(r: R, c: [Cand], x: MemberRow) -> bool {
     false
 }
 
-/// Pairs each argument with its parameter; none when the call cannot bind to this signature.
 fn shape_of(x: MemberRow, e: [u8], p: grafel.wire.Parts) -> Option<Shape> fails { grafel.wire.Corrupt } {
     let np = x.params.len()
     let assigned: Vec<bool> = []
@@ -1193,7 +1175,6 @@ fn resolve_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Call
     let argc: Option<u64> = .Some(args_of(p))
     let libs: Vec<grafel.types.Typ> = []
     if recv.len() == 0 {
-        // A delegate variable called by its name.
         if local_typ(r, mut w, name, pos, at)? is .Some(t) {
             if t.p != 4294967295 && r.tys[t.p.to_u64()].kind == "delegate" {
                 return Called { hit: .None, libs: [], deleg: t.p }
@@ -1248,7 +1229,6 @@ fn resolve_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Call
     Called { hit: .None, libs: c.libs.clone(), deleg: 4294967295 }
 }
 
-/// Resolves `new T` or `new()` to a project type id.
 fn creation_type(r: R, fi: u32, at: u32, raw: str, pos: u32) -> u32 {
     let s = raw.trim().clone()
     if s == "" || s == "?" { return 4294967295 }
@@ -1259,7 +1239,6 @@ fn creation_type(r: R, fi: u32, at: u32, raw: str, pos: u32) -> u32 {
     t.p
 }
 
-/// Resolves a target-typed new from the variable named in the marker.
 fn creation_from_var(r: R, mut w: W, raw: str, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let s = raw.trim().clone()
     if s.len() > 0 && s.byte(0) == '@' {
@@ -1280,7 +1259,6 @@ fn chain_has(r: R, c: grafel.types.Chain, iface: u32) -> bool {
     false
 }
 
-/// The implementations of an interface method in the project, at most 5.
 fn implementations(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, iface: u32, pos: u32) -> Vec<Found> fails { grafel.wire.Corrupt } {
     let out: Vec<Found> = []
     let n = p.at(1)

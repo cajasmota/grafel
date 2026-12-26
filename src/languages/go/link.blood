@@ -1,21 +1,17 @@
-/// Go facts to entities and links. The judge is go/types (reference/judge-go).
+/// The judge is go/types (reference/judge-go).
 namespace grafel.resolve.go
 
-/// `may`: MAY_CALL links written; `may_sites`: interface calls that have one; `may_most`: the most of one call.
 pub struct Stats { calls: u64 = 0, project: u64 = 0, library: u64 = 0, unresolved: u64 = 0, left_out: u64 = 0, may: u64 = 0, may_sites: u64 = 0, may_most: u64 = 0, rules: Map<str, u64> = [] }
 
-/// What the current file's links are written to.
 struct Out { s: grafel.emit.Sink, st: Stats }
 
 fn flush(ents: std.os.Fd, links: std.os.Fd, mut o: Out) needs { std.sys.Fs } fails { std.sys.IoError } {
     o.s.write_to(ents, links)?
 }
 
-/// A copy of a part of a row of the current file, for what takes the whole program as well.
 fn bytes_of(r: R, s: grafel.wire.Span) -> Vec<u8> { r.frame.view_of()[s.from..s.to].to_vec() }
 fn text_of(r: R, s: grafel.wire.Span) -> str { text(r.frame.view_of()[s.from..s.to]) }
 
-/// Chains the rows that inference needs and drops the previous file's.
 fn open_file(mut r: R) {
     r.locals.clear()
     r.local_types = []
@@ -49,8 +45,6 @@ fn open_file(mut r: R) {
     }
 }
 
-// ---- entities ----
-
 fn qualified(r: R, p: u32, name: str) -> str {
     let path = r.pkgs[p.to_u64()].path.clone()
     if path == "" { return name.clone() }
@@ -63,7 +57,6 @@ fn type_entity(r: R, t: u32) -> grafel.emit.Entity {
     grafel.emit.Entity { kind: "SCOPE.Component", name: r.types[i].name.clone(), file, qname: r.ty_qname[i].clone(), sub: r.types[i].kind.clone(), line: r.types[i].l, end: r.types[i].el }
 }
 
-/// `Name`, or `Type.Method`.
 fn fn_name(r: R, f: u32) -> str {
     let i = f.to_u64()
     let name = r.fns[i].name.clone()
@@ -79,7 +72,6 @@ fn fn_entity(r: R, f: u32) -> grafel.emit.Entity {
     grafel.emit.Entity { kind: "SCOPE.Operation", name: r.fn_full[i].clone(), file, qname: r.fn_qname[i].clone(), sub, line: r.fns[i].l, end: r.fns[i].el }
 }
 
-/// Embedding, as EXTENDS.
 fn embedded(r: R, t: u32, id: grafel.emit.Id, mut s: grafel.emit.Sink) fails { grafel.emit.BadEmit } {
     let i = t.to_u64()
     let texts: Vec<str> = r.types[i].embeds.clone()
@@ -96,10 +88,6 @@ fn embedded(r: R, t: u32, id: grafel.emit.Id, mut s: grafel.emit.Sink) fails { g
         }
     }
 }
-
-// ---- calls ----
-
-// ---- MAY_CALL: what an interface call may run ----
 
 /// A type as text that is equal for equal types, whatever file wrote them.
 fn canon(t: grafel.types.Typ) -> str {
@@ -146,7 +134,6 @@ fn signature_of(r: R, f: u32) -> str {
     "($a)($b)"
 }
 
-/// Adds the methods of interface `t` to `set`. False when a part of the set is not in the repository.
 fn method_set(mut r: R, t: u32, mut set: Vec<(str, str)>, d: u32) -> bool {
     let i = t.to_u64()
     if d > 8 || r.types[i].tparams.len() > 0 { return false }
@@ -169,7 +156,6 @@ fn method_set(mut r: R, t: u32, mut set: Vec<(str, str)>, d: u32) -> bool {
     all
 }
 
-/// True when a value of type `t`, or a pointer to it, has every method of `set`, those of interface `iface`.
 fn implements(mut r: R, t: u32, iface: u32, set: [(str, str)]) -> bool {
     let value = grafel.types.project(t, [])
     let want = r.types[iface.to_u64()].pkg
@@ -184,7 +170,6 @@ fn implements(mut r: R, t: u32, iface: u32, set: [(str, str)]) -> bool {
     true
 }
 
-/// The method of `set` that the fewest types declare.
 fn rarest(r: R, set: [(str, str)]) -> str {
     let best = set[0].0.clone()
     let least = match r.by_method.get_view(best) { .Some(v) => v.len(), .None => 0 }
@@ -198,7 +183,6 @@ fn rarest(r: R, set: [(str, str)]) -> str {
     best
 }
 
-/// The types that declare the rarest method of `set`, or embed another type: the possible implementers.
 fn candidates(r: R, iface: u32, set: [(str, str)]) -> Vec<u32> {
     let module = r.pkgs[r.types[iface.to_u64()].pkg.to_u64()].module.clone()
     let types: Vec<u32> = r.by_method.get_cloned(rarest(r, set)) ?? []
@@ -216,7 +200,6 @@ fn candidates(r: R, iface: u32, set: [(str, str)]) -> Vec<u32> {
     out
 }
 
-/// The module's types whose method set holds all of interface `iface`, whose set is `set`.
 fn implementers(mut r: R, iface: u32, set: [(str, str)]) -> Vec<u32> {
     if r.impls.get_cloned(iface) is .Some(x) { return x }
     let out: Vec<u32> = []
@@ -229,7 +212,6 @@ fn implementers(mut r: R, iface: u32, set: [(str, str)]) -> Vec<u32> {
     out
 }
 
-/// All methods of the module's types that the interface method `f` may stand for.
 fn implementations(mut r: R, f: u32) -> Vec<u32> {
     let i = f.to_u64()
     let iface = r.fns[i].recv

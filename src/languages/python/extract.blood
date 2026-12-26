@@ -1,14 +1,10 @@
-/// Python syntax to facts.
-/// Port of reference/go-python/extract.go lines 54-457 (typeText, expr, up, home, start, param, the captures loop).
-/// Kinds, fields and captures are looked up once in `rows`, and their numbers are compared from then on.
+/// Ported from reference/go-python/extract.go.
 namespace grafel.extract.python
 
-/// Where a declaration lives (Go `home`): not in a function, at the top of the file, or in a class body.
 priv const HOME_LOCAL: u8 = 0
 priv const HOME_TOP: u8 = 1
 priv const HOME_BODY: u8 = 2
 
-/// Node kinds, field names and scope kinds of the Python grammar, as numbers.
 priv struct Kinds {
     identifier: u32
     attribute: u32
@@ -81,7 +77,6 @@ priv struct Kinds {
     fn_scope: Vec<u32>
 }
 
-/// Capture numbers of query.scm. Each is the index of its name in the compiled query.
 priv struct Caps {
     c_import: u32
     c_import_from: u32
@@ -105,14 +100,12 @@ priv struct Caps {
     c_annotation: u32
 }
 
-/// What `param` in Go returns: name, type text, and the default value's node (NONE if none).
 priv struct Param {
     name: Vec<u8>
     typ: Vec<u8>
     dflt: u32
 }
 
-/// Facts of one file, as rows. The order of rows does not matter.
 pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
     let ids = kinds(p)?
     let caps = caps_of(p)?
@@ -266,31 +259,26 @@ priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.N
     }
 }
 
-/// The parent of `n`, or NONE.
 priv fn par(t: bloody.treesitter.Tree, n: u32) -> u32 {
     if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
     t.parent(n)
 }
 
-/// The child of `n` under field `f`, or NONE.
 priv fn fld(t: bloody.treesitter.Tree, n: u32, f: u32) -> u32 {
     if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
     t.child(n, f)
 }
 
-/// All children of `n`, anonymous ones included, as Go's Child(i) sees them.
 priv fn kids(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     if n == bloody.treesitter.NONE { return [] }
     t.children(n)
 }
 
-/// Named children of `n`, comments left out: Go's `named`.
 priv fn named_of(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     if n == bloody.treesitter.NONE { return [] }
     t.named(n)
 }
 
-/// Named children of `n`, comments included: Go's NamedChild(i).
 priv fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in kids(t, n) {
@@ -299,13 +287,11 @@ priv fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     out
 }
 
-/// The first of a list, or NONE.
 priv fn first_or(xs: Vec<u32>) -> u32 {
     if xs.len() == 0 { return bloody.treesitter.NONE }
     xs[0]
 }
 
-/// How many named siblings come before `n`: Go's PrevNamedSibling is nil exactly when this is 0.
 priv fn named_before(t: bloody.treesitter.Tree, n: u32) -> u64 {
     let i: u64 = 0
     for c in kids(t, par(t, n)) {
@@ -315,13 +301,11 @@ priv fn named_before(t: bloody.treesitter.Tree, n: u32) -> u64 {
     i
 }
 
-/// The text of a node, or empty for NONE. Go's `text`.
 priv fn txt(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == bloody.treesitter.NONE { return [] }
     t.text(n, src)
 }
 
-/// The nearest ancestor of `n` (n included) whose kind is in `want`, or NONE. Go's `up`.
 priv fn up(ids: Kinds, t: bloody.treesitter.Tree, n: u32, want: [u32]) -> u32 {
     let p = n
     while p != bloody.treesitter.NONE {
@@ -334,7 +318,6 @@ priv fn up(ids: Kinds, t: bloody.treesitter.Tree, n: u32, want: [u32]) -> u32 {
     bloody.treesitter.NONE
 }
 
-/// Go's `home`: what a declaration belongs to.
 priv fn home(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u8 {
     let p = up(ids, t, par(t, n), ids.class_or_fn)
     if p == bloody.treesitter.NONE { return HOME_TOP }
@@ -342,24 +325,20 @@ priv fn home(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u8 {
     HOME_LOCAL
 }
 
-/// Go's `start`: where a declaration begins, counting the decorators above it.
 priv fn start_of(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
     let p = par(t, n)
     if p != bloody.treesitter.NONE && t.kind(p) == ids.decorated_def { return t.start(p) }
     t.start(n)
 }
 
-/// Go's `add`: a fact whose start is `start_of(n)`, and whose lines are those of `n`.
 priv fn add(ids: Kinds, t: bloody.treesitter.Tree, n: u32, k: u8, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k, s: start_of(ids, t, n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
 
-/// Go's `put`: a local variable. `at` is a byte offset, and goes in the `l` column as Go does.
 priv fn row_local(vis: u32, end: u32, at: u32, name: [u8], typ: [u8], init: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k: 'V', s: vis, e: end, l: at, el: 0, a: name.to_vec(), b: typ.to_vec(), c: init.to_vec() }
 }
 
-/// Emits the rows of one capture `kk` of one match. `n` is its node. Mirrors the Go switch on k.
 priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], kk: u32, n: u32, mut out: Vec<grafel.wire.Row>) {
     if kk == caps.c_import {
         emit_import(ids, t, src, n, mut out)
@@ -402,12 +381,10 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
     }
 }
 
-/// The node of a capture of this match, or NONE.
 priv fn nd(slot: [u32], id: u32) -> u32 {
     slot[id.to_u64()]
 }
 
-/// Go's `import` capture: `import a.b, c as d`.
 priv fn emit_import(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     for y in named_of(t, n) {
         if t.kind(y) == ids.aliased_import {
@@ -419,7 +396,6 @@ priv fn emit_import(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
     }
 }
 
-/// Go's `import.from` capture: `from m import a as b, c`.
 priv fn emit_import_from(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let mn = fld(t, n, ids.f_module_name)
     let module = no_spaces(txt(t, src, mn))
@@ -438,7 +414,6 @@ priv fn emit_import_from(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u3
     }
 }
 
-/// Go's `fn` capture: a function, a method, or a local function.
 priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
     let nm = txt(t, src, nd(slot, caps.c_fn_name))
     let at = t.start(n)
@@ -468,7 +443,6 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
             }
         }
     }
-    // Go: fl + " " + fmt.Sprint(at)
     let cell = grafel.extract.common.concat(grafel.extract.common.concat(flag.into_vec(), b" "), dec(at.to_u64()))
     out.push(add(ids, t, n, 'M', nm, type_of(t, src, fld(t, n, ids.f_return_type)), cell))
     if h == HOME_BODY && !is_static {
@@ -479,7 +453,6 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
     }
 }
 
-/// Go's `param` capture: one parameter of a function or lambda.
 priv fn emit_param(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let fnode = up(ids, t, n, ids.fn_kinds)
     let pr = param_of(ids, t, src, n)
@@ -489,7 +462,6 @@ priv fn emit_param(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut
     out.push(row_local(t.start(fnode), t.end(fnode), t.start(fnode), pr.name, pr.typ, init))
 }
 
-/// Go's `param`: name, type text and default of one parameter node.
 priv fn param_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], p: u32) -> Param {
     let k = t.kind(p)
     let ty = type_of(t, src, fld(t, p, ids.f_type))
@@ -499,7 +471,6 @@ priv fn param_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], p: u32) -> Pa
     if k == ids.typed_parameter {
         let raw = txt(t, src, first_or(named_all(t, p)))
         let name = trim_left_star(raw)
-        // `*x: int` style: the name is not the first word, so Go drops the type.
         if raw.len() != name.len() { return Param { name, typ: nothing(), dflt: bloody.treesitter.NONE } }
         return Param { name, typ: ty, dflt: bloody.treesitter.NONE }
     }
@@ -516,7 +487,7 @@ priv fn raw_row(t: bloody.treesitter.Tree, src: [u8], n: u32, v: u32, name: [u8]
     grafel.wire.Row { k: 'Q', s: t.start(n), e: t.end(n), l: line, el: el, a: name.to_vec(), b: txt(t, src, v), c: [] }
 }
 
-/// Go's `assign` and `walrus` captures. A walrus's value is its `value` field, not `right`.
+/// A walrus's value is its `value` field, not `right`.
 priv fn emit_assign(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, walrus: bool, mut out: Vec<grafel.wire.Row>) {
     let v = if walrus { fld(t, n, ids.f_value) } else { fld(t, n, ids.f_right) }
     while v != bloody.treesitter.NONE && t.kind(v) == ids.assignment {
@@ -546,7 +517,6 @@ priv fn emit_assign(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8]
     bind_names(ids, t, src, l, t.end(n), t.end(e), at, ty, init, mut out)
 }
 
-/// Go's `bindNames`: the locals a target binds. Tuples pass their index down.
 priv fn bind_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vis: u32, end: u32, at: u32, typ: [u8], init: [u8], mut out: Vec<grafel.wire.Row>) {
     let k = t.kind(n)
     if k == ids.identifier {
@@ -559,7 +529,6 @@ priv fn bind_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vis
     }
 }
 
-/// Go's `as` capture: `with x as y` and `except E as y`.
 priv fn emit_as(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
     let e = up(ids, t, n, ids.fn_scope)
     let ex = expr(ids, t, src, nd(slot, caps.c_value), 0)
@@ -568,7 +537,6 @@ priv fn emit_as(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
     bind_names(ids, t, src, nd(slot, caps.c_var_name), t.end(n), t.end(e), t.start(n), b"", value, mut out)
 }
 
-/// Go's `call` capture: the called name, and the call expression.
 priv fn emit_call(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
     let callee = nd(slot, caps.c_callee)
     let f = if t.kind(callee) == ids.attribute { fld(t, callee, ids.f_attribute) } else { callee }
@@ -578,7 +546,6 @@ priv fn emit_call(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], 
     }
 }
 
-/// Go's `annotation` capture: a decorator. Its arguments are kept as name and expression pairs.
 priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let d = first_or(named_all(t, n))
     if d == bloody.treesitter.NONE { return }
@@ -607,8 +574,6 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
     out.push(add(ids, t, fld(t, par(t, n), ids.f_definition), 'A', grafel.extract.common.short_name(name), args.into_vec(), b""))
 }
 
-/// The Go `expr`: keeps just enough of an expression to work out its type or constant value later.
-/// `d` is the depth; past 40 the answer is "?".
 priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     if n == bloody.treesitter.NONE || d > 40 { return b"?".to_vec() }
     let k = t.kind(n)
@@ -688,7 +653,6 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     b"?".to_vec()
 }
 
-/// The `call` case of `expr`.
 priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let fnode = fld(t, n, ids.f_function)
     let args = fld(t, n, ids.f_arguments)
@@ -733,12 +697,10 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
     grafel.wire.op('C', parts)
 }
 
-/// `expr` of the child under field `f` of `n`, one level deeper.
 priv fn sub(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, f: u32, d: u64) -> Vec<u8> {
     expr(ids, t, src, fld(t, n, f), d + 1)
 }
 
-/// Go's `str`: the text of the string_content children.
 priv fn str_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     let o = std.bytes.Bytes.new()
     for c in named_of(t, n) {
@@ -747,26 +709,22 @@ priv fn str_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<
     o.into_vec()
 }
 
-/// Go's `typeText` of a node. NONE gives empty text.
 priv fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == bloody.treesitter.NONE { return [] }
     grafel.extract.common.type_text(t.text(n, src))
 }
 
-/// Go's `strings.TrimLeft(s, "*")`.
 priv fn trim_left_star(s: [u8]) -> Vec<u8> {
     let start: u64 = 0
     while start < s.len() && s[start] == 42 { start += 1 }
     s[start..].to_vec()
 }
 
-/// Go's `strings.TrimPrefix(s, "@")`.
 priv fn drop_at(s: [u8]) -> Vec<u8> {
     if s.len() > 0 && s[0] == 64 { return s[1..].to_vec() }
     s.to_vec()
 }
 
-/// Go's `strings.ReplaceAll(s, " ", "")`.
 priv fn no_spaces(s: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     for c in s {
@@ -775,7 +733,6 @@ priv fn no_spaces(s: [u8]) -> Vec<u8> {
     out.into_vec()
 }
 
-/// Go's `strings.Cut(s, ".")`, first part.
 priv fn before_dot(s: [u8]) -> Vec<u8> {
     let cut = s.len()
     for j in 0..s.len() {
@@ -787,12 +744,10 @@ priv fn before_dot(s: [u8]) -> Vec<u8> {
     s[0..cut].to_vec()
 }
 
-/// Decimal text of a number, as fmt.Sprint writes it.
 priv fn dec(x: u64) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     out.push_u64(x)
     out.into_vec()
 }
 
-/// An empty byte string, typed.
 priv fn nothing() -> Vec<u8> { [] }

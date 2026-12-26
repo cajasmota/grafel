@@ -1,4 +1,3 @@
-/// Java resolver: types of expressions, overloads and constants. Ported from reference/go-java/resolve.go 438-953.
 namespace grafel.resolve.java
 
 /// Pairs parameters with arguments only when their numbers agree. A repeated name keeps the last.
@@ -19,7 +18,6 @@ fn put_bind(mut out: Vec<(str, grafel.types.Typ)>, name: str, val: grafel.types.
     out.push((name.clone(), val.clone()))
 }
 
-/// Parses type text from the library table, where names are always full.
 fn lib_typ(s: str) -> grafel.types.Typ {
     let head = s.clone()
     let args: Vec<grafel.types.Typ> = []
@@ -46,8 +44,6 @@ fn method_in(r: R, t: u32, p: u32) -> u32 {
     grafel.types.NONE
 }
 
-/// The type and method around byte `p`. With `named_only`, anonymous classes are passed over,
-/// and the answer is the nearest named type even when no method of it holds `p`.
 fn method_at(r: R, w: W, p: u32, named_only: bool) -> (u32, u32) {
     let t = type_at(r, w, p)
     while t != grafel.types.NONE {
@@ -61,7 +57,6 @@ fn method_at(r: R, w: W, p: u32, named_only: bool) -> (u32, u32) {
     (grafel.types.NONE, grafel.types.NONE)
 }
 
-/// The dotted name an expression spells, or "".
 fn dotted(e: [u8]) -> str fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return "" }
     if e[0] == 'v' {
@@ -92,7 +87,4 @@ fn box(s: str) -> str {
     }
 }
 
-/// The number of arguments of a call: what follows the receiver and the name.
 fn args_of(p: grafel.wire.Parts) -> u64 { if p.len() > 2 { p.len() - 2 } else { 0 } }
-
-// ---- constants ----

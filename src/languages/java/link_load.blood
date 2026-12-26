@@ -1,11 +1,9 @@
-/// Java resolver, pass 1: declarations, imports and type names. Ported from reference/go-java/resolve.go 87-403.
 namespace grafel.resolve.java
 
 /// Everything the resolver keeps. The declarations stay for the whole run; `fi`, `locals`, `memo` and `depth`
 /// belong to the file being read.
 struct R {
     p: grafel.types.Program
-    /// Per file: the classes named by `import static x.*`.
     wild_static: Vec<Vec<str>>
     /// Per file: top-level types by simple name. The last one wins.
     tops: Vec<Map<str, u32>>
@@ -18,13 +16,9 @@ struct W {
     /// supers worked out. Both are empty afterwards, when the supers are in the program.
     state: Vec<u8>
     sup: Vec<Vec<grafel.types.Typ>>
-    /// Per type, once asked for: its chain when nothing is bound to its parameters. One per type at most.
     chains: Map<u32, grafel.types.Chain>
-    /// Entity ids already hashed: one per type and one per method at most.
     type_ids: Map<u32, grafel.emit.Id>
     op_ids: Map<u64, grafel.emit.Id>
-    /// Declared types once worked out, by `member_key`: the text of a return, field or parameter type
-    /// means the same at every use, so there is at most one per declaration.
     declared: Map<u64, grafel.types.Typ>
     fi: u32
     locals: Map<str, Vec<grafel.wire.Row>>
@@ -32,14 +26,12 @@ struct W {
     depth: u32
 }
 
-/// Bytes as text. Names in Java source are UTF-8.
 fn text(b: [u8]) -> str {
     let o = std.bytes.Bytes.new()
     o.push_bytes(b)
     o.into_str_lossy()
 }
 
-/// Reads the frame at `at` into `buf` and moves `at` past it. False at the end of the file.
 fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     buf.clear()
     let got = std.sys.Fs.read_at(fd, at, 4, mut buf)?
@@ -54,7 +46,6 @@ fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool need
     true
 }
 
-/// The path and the rows of one frame, in the order written.
 fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
     let at: u64 = 0
     let ps = grafel.wire.get_str(b, mut at)?
@@ -93,7 +84,6 @@ fn put_ref(mut m: Map<str, grafel.types.Ref>, name: str, module: str) {
     if !m.modify(name, { v => v.module = module.clone() }) { m.insert(name.clone(), grafel.types.Ref { module: module.clone(), name: "" }) }
 }
 
-/// The innermost of `types` (one file's) around byte `p`, or NONE.
 fn inner_at(r: R, types: [u32], p: u32) -> u32 {
     let i = types.len()
     while i > 0 {
@@ -104,9 +94,6 @@ fn inner_at(r: R, types: [u32], p: u32) -> u32 {
     grafel.types.NONE
 }
 
-// ---- type names ----
-
-/// How many leading path segments two paths share.
 fn shared_dirs(a: [str], path: str) -> u64 {
     let b = path.split("/")
     let n: u64 = 0
@@ -144,7 +131,6 @@ fn pick_fq(r: R, fq: str, from: u32) -> u32 {
     }
 }
 
-/// Splits type arguments at commas, knowing only `<` and `>`. Pieces are not trimmed.
 fn split_args(s: str) -> Vec<str> {
     let out: Vec<str> = []
     let d: i64 = 0
@@ -173,7 +159,6 @@ fn is_primitive(s: str) -> bool {
     }
 }
 
-/// Names of java.lang that are used without an import.
 fn is_lang_type(s: str) -> bool {
     match s {
         "String" | "Integer" | "Long" | "Object" | "Boolean" | "Double" | "Float" | "Short" | "Byte" | "Character" => true,
@@ -185,5 +170,3 @@ fn is_lang_type(s: str) -> bool {
         _ => false,
     }
 }
-
-// ---- supertypes ----

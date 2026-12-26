@@ -1,4 +1,3 @@
-/// C# resolver, pass 1: namespaces, using directives, types, bases, fields and members.
 namespace grafel.resolve.csharp
 
 priv const NONE: u32 = 4294967295
@@ -280,7 +279,6 @@ priv fn try_text(path: str) -> Option<str> needs { std.sys.Fs } {
     try { .Some(text(std.sys.Fs.read(path)?.view_of())) } catch { std.sys.IoError { .. } => .None }
 }
 
-/// The namespaces a project's .csproj adds with <Using Include="..."/>.
 fn project_usings(dir: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
     let parent = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => "" }

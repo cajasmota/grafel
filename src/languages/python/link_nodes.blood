@@ -1,18 +1,13 @@
-/// Python linking straight to the lean form: the same records as `grafel.lean.convert` makes from the old
-/// entities and links, with node numbers in place of identities.
 namespace grafel.resolve.python
 
 priv const NODE_NONE: u32 = 4294967295
-/// A rule node that has no number yet, at one end of a link.
 priv const PENDING: u32 = 2147483648
 
-/// The node of each file, type and function.
 priv struct Plan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<Vec<u32>> }
 
 @derive(Copy)
 priv struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32 }
 priv struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
-/// The links of one file, the rule nodes they name, and texts outside the project.
 priv struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
 
 priv fn form_of(kind: str) -> u8 fails { grafel.emit.BadEmit } {
@@ -22,7 +17,6 @@ priv fn form_of(kind: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
-/// The names of the project's functions in this language.
 priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
     let u = grafel.lean.unknowns_new()
     let seen: Map<u32, bool> = []
@@ -37,7 +31,6 @@ priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
     u
 }
 
-/// The repository, folders and files; then the types, with a node for each old identity; then the functions.
 priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel.emit.BadEmit } {
     let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), NODE_NONE), fun: [] }
     for t in 0..r.p.types.len() {
@@ -141,7 +134,6 @@ priv fn out_text(mut o: LOut, from: u32, kind: u8, bound: u8, line: u32, move te
     o.links.push(LLink { from, to: 0, line, kind, bound, text: at })
 }
 
-/// Moves to the next file of the main loop, letting go of the one before.
 priv fn step_to(mut r: R, fi: u32) fails { grafel.wire.Corrupt } {
     let old = enter(mut r, fi)?
     if old.cur != grafel.types.NONE {
@@ -305,7 +297,6 @@ priv fn known_base(mut r: R, e: [u8], pos: u32) -> bool fails { grafel.wire.Corr
     false
 }
 
-/// A name worked out from the source: a string, a declared or imported name, or an attribute of one.
 priv fn resolved_name(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
     let p = grafel.wire.split(e)?
@@ -338,7 +329,6 @@ priv fn resolved_name(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel
     .None
 }
 
-/// Annotation arguments: a value is worked out from constants, a name from resolved symbols.
 priv fn annotation_consts(mut r: R, e: [u8], pos: u32, is_enum: bool, take: str, mut st: Stats) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if take == "name" {
         if e.len() > 0 && (e[0] == '[' || e[0] == 'u') {
@@ -395,7 +385,6 @@ priv fn make_call_arg(mut r: R, p: Plan, e: [u8], pos: u32) -> grafel.linkrules.
     grafel.linkrules.CallArg { typ: typ_s, strs, name, node }
 }
 
-/// Raw Python literal scanning for module configuration values.
 priv fn is_ws(c: u8) -> bool { c == 32 || c == 9 || c == 10 || c == 13 }
 
 priv fn raw_trim_text(s: str) -> str {
@@ -729,7 +718,6 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
         p.fun[t.to_u64()][m.to_u64()]
     }
     if x.b.len() == 0 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
-    // An awaited call is wrapped once: `w` around it.
     let from_byte: u64 = 0
     let to_byte = x.b.len()
     if x.b[0] == 'w' {
@@ -809,8 +797,6 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
     orm_call_links(mut r, orm, x, e, from, mut o, mut st)?
 }
 
-// ---- framework rules ----
-
 priv fn class_names(r: R, t: u32) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..r.p.types[t.to_u64()].ext.len() { out.push(r.p.types[t.to_u64()].ext[i].clone()) }
@@ -851,7 +837,6 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
     }
 }
 
-/// Where the annotated thing is: "class", "method" or "field", and the node the rules link to.
 priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str, roots: [str],
     mut st: Stats, mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -911,8 +896,6 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     st.unresolved += apply_applied(mut o, applied)
     let _ = mi
 }
-
-// ---- URL routes ----
 
 priv struct RouteEnt { fi: u32, shared: bool, name: str, rule: str, line: u32, handler: u32, link_line: u32 }
 
@@ -2799,7 +2782,6 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         }
         ent_nodes.push(move nodes)
     }
-    // Fields, with no type, one for each owner and own name.
     let empty = grafel.lean.Facts.str(mut f, "")
     let fields: Map<u64, bool> = []
     for fi in 0..r.p.files.len() {

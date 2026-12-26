@@ -2,7 +2,6 @@
 /// Each one lives here once; a language calls it by its full name.
 namespace grafel.extract.common
 
-/// The spans of the language's loop syntax, so the follower tells a loop from a block by its grammar.
 pub fn add_loops(loops: Vec<u32>, t: bloody.treesitter.Tree, mut out: Vec<grafel.wire.Row>) {
     for n in 0..t.count() {
         if loops.contains(t.kind(n)) {
@@ -40,7 +39,6 @@ pub fn concat(x: [u8], y: [u8]) -> Vec<u8> {
     out.into_vec()
 }
 
-/// The folder of a path: "" at the root.
 pub fn dir_of(path: str) -> str {
     let i = path.len()
     while i > 0 {
@@ -60,7 +58,7 @@ pub fn ent_key(kind: str, name: str, file: str, qname: str) -> u64 {
     grafel.key.h64([std.bytes.of_str(kind), std.bytes.of_str(name), std.bytes.of_str(file), std.bytes.of_str(qname)])
 }
 
-/// Go's `strings.Fields`: the words of a text, split at any Unicode white space.
+/// Same split as Go's strings.Fields: any Unicode white space.
 pub fn fields(s: [u8]) -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = []
     let i: u64 = 0
@@ -77,7 +75,6 @@ pub fn fields(s: [u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Go's `strings.Join(xs, ";")`.
 pub fn join_semi(xs: [Vec<u8>]) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     for i in 0..xs.len() {
@@ -113,7 +110,6 @@ pub fn no_parts() -> grafel.wire.Parts {
     grafel.wire.Parts { n: 0, p0: none, p1: none, p2: none, p3: none, rest: [] }
 }
 
-/// The parts of an encoded expression.
 pub fn number(b: [u8]) -> u32 {
     let n: u32 = 0
     for i in 0..b.len() {
@@ -137,7 +133,6 @@ pub fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool 
     true
 }
 
-/// Go's `name[strings.LastIndex(name, ".")+1:]`.
 pub fn short_name(nm: [u8]) -> Vec<u8> {
     let cut: u64 = 0
     for j in 0..nm.len() {
@@ -167,7 +162,7 @@ pub fn snake_name(s: str) -> str {
     o.into_str_lossy()
 }
 
-/// The byte length of a Unicode white space character starting at `i`, or 0. Same set as Go's unicode.IsSpace.
+/// The byte length of a white space character at `i`, or 0. The set is Go's unicode.IsSpace.
 pub fn space_at(s: [u8], i: u64) -> u64 {
     let c = s[i]
     if c == 32 || (c >= 9 && c <= 13) { return 1 }
@@ -176,7 +171,6 @@ pub fn space_at(s: [u8], i: u64) -> u64 {
     0
 }
 
-/// The byte length of the white space character that ends at `hi` (inside `lo..hi`), or 0.
 pub fn space_before(s: [u8], lo: u64, hi: u64) -> u64 {
     let last = s[hi - 1]
     if last == 32 || (last >= 9 && last <= 13) { return 1 }
@@ -185,7 +179,6 @@ pub fn space_before(s: [u8], lo: u64, hi: u64) -> u64 {
     0
 }
 
-/// Go's `strings.TrimSpace`.
 pub fn trim_ws(s: [u8]) -> Vec<u8> {
     let start: u64 = 0
     while start < s.len() {
@@ -202,7 +195,7 @@ pub fn trim_ws(s: [u8]) -> Vec<u8> {
     s[start..end].to_vec()
 }
 
-/// Go's `typeText` of a text: the words joined by one space, one leading ':' dropped, then trimmed.
+/// As Go's typeText: the words joined by one space, one leading ':' dropped.
 pub fn type_text(s: [u8]) -> Vec<u8> {
     let joined = std.bytes.Bytes.new()
     let words = fields(s)
@@ -215,7 +208,6 @@ pub fn type_text(s: [u8]) -> Vec<u8> {
     trim_ws(body)
 }
 
-/// Three-byte white space: U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000.
 pub fn ws3(c: u8, d: u8, e: u8) -> bool {
     if c == 225 && d == 154 && e == 128 { return true }
     if c == 226 && d == 128 && e >= 128 && e <= 138 { return true }

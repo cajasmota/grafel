@@ -1,17 +1,11 @@
-/// The Java resolver over the flat store of declarations: resolve_java_infer.blood and the type names of
-/// resolve_java_load.blood, copied, with every read of a declaration changed.
 namespace grafel.resolve.jlean
 
-/// A chosen method: type, method index, and what the type's variables stand for.
 struct Found { t: u32, m: u32, bind: Vec<(str, grafel.types.Typ)>, ambiguous: bool }
 
-/// `libs` are library types that may own the method.
 struct Called { hit: Option<Found>, libs: Vec<grafel.types.Typ> }
 
-/// A field: its type here, the type that declares it, and its index there.
 struct FieldAt { typ: grafel.types.Typ, t: u32, f: u64 }
 
-/// The project type and its ancestors, nearest first and each once, then library ancestors.
 fn chain(r: R, mut w: W, t: grafel.types.Typ) -> grafel.types.Chain {
     if t.p == grafel.types.NONE {
         let libs: Vec<grafel.types.Typ> = []
@@ -52,7 +46,6 @@ fn walk(r: R, t: grafel.types.Typ) -> grafel.types.Chain {
     grafel.types.Chain { levels, libs }
 }
 
-/// Looks a method up in the library table, following `extends`, to depth 6.
 fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.types.LibHit> {
     if d > 6 { return .None }
     match r.lib.get_view(t.l) {
@@ -88,8 +81,6 @@ fn method_in(r: R, t: u32, p: u32) -> u32 {
     grafel.types.NONE
 }
 
-/// The type and method around byte `p`. With `named_only`, anonymous classes are passed over,
-/// and the answer is the nearest named type even when no method of it holds `p`.
 fn method_at(r: R, w: W, p: u32, named_only: bool) -> (u32, u32) {
     let t = type_at(r, w, p)
     while t != grafel.types.NONE {
@@ -103,14 +94,12 @@ fn method_at(r: R, w: W, p: u32, named_only: bool) -> (u32, u32) {
     (grafel.types.NONE, grafel.types.NONE)
 }
 
-/// The type variables of the method around `p`.
 fn tparams_at(r: R, w: W, p: u32) -> Vec<str> {
     let (t, m) = method_at(r, w, p, false)
     if m == grafel.types.NONE { return [] }
     m_tparams(r, m_row(r, t.to_u64(), m.to_u64()))
 }
 
-/// A type seen from inside: its parameters stand for themselves.
 fn self_typ(r: R, t: u32) -> grafel.types.Typ {
     let a: Vec<grafel.types.Typ> = []
     for x in t_tparams(r, t) { a.push(grafel.types.Typ { v: x.clone() }) }
@@ -149,7 +138,6 @@ fn param_type(r: R, mut w: W, t: u32, m: u32, j: u64) -> grafel.types.Typ {
     x
 }
 
-/// The written type of field `f` of `t`, which has one.
 fn field_type(r: R, mut w: W, t: u32, f: u64) -> grafel.types.Typ {
     let i = t.to_u64()
     let written = get(r.texts, f_row(r, i, f).typ)
@@ -158,7 +146,6 @@ fn field_type(r: R, mut w: W, t: u32, f: u64) -> grafel.types.Typ {
     x
 }
 
-/// The first field of that name along the chain.
 fn field(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<FieldAt> {
     let c = chain(r, mut w, t)
     for i in 0..c.levels.len() {
@@ -173,7 +160,6 @@ fn field(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<FieldAt> {
     .None
 }
 
-/// The declared upper bound of `name` on `x` or an enclosing type, with the type that declares it.
 fn bound_text(r: R, name: str, at: u32) -> Option<(str, u32)> {
     let x = at
     while x != grafel.types.NONE {
@@ -191,7 +177,6 @@ fn bound_text(r: R, name: str, at: u32) -> Option<(str, u32)> {
     .None
 }
 
-/// Turns a leftover type variable into its declared upper bound.
 fn bound(r: R, mut w: W, move t: grafel.types.Typ, at: u32) -> grafel.types.Typ {
     if t.v == "" { return t }
     match bound_text(r, t.v, at) {
@@ -207,7 +192,6 @@ fn remember(r: R, mut w: W, key: Vec<u8>, t: grafel.types.Typ) {
     if !w.memo.modify(key, { v => v = t.clone() }) { w.memo.insert(key.clone(), t.clone()) }
 }
 
-/// The type of an expression written at byte `pos`. A cycle sees "unknown".
 fn infer(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || w.depth > 60 { return grafel.types.unknown() }
     let key = grafel.extract.common.memo_key(e, pos)
@@ -222,7 +206,6 @@ fn infer(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.w
     t
 }
 
-/// What iterating over a value gives.
 fn elem(r: R, mut w: W, move t: grafel.types.Typ) -> grafel.types.Typ {
     if t.dim > 0 {
         t.dim -= 1
@@ -276,7 +259,6 @@ fn infer1(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.
     grafel.types.unknown()
 }
 
-/// A plain name: a local, a field of an enclosing type, a static import, or a type.
 fn infer_name(r: R, mut w: W, name: str, pos: u32, at: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if local(r, mut w, name, pos)? is .Some(t) { return t }
     let t = at
@@ -300,7 +282,6 @@ fn infer_name(r: R, mut w: W, name: str, pos: u32, at: u32) -> grafel.types.Typ 
     grafel.types.unknown()
 }
 
-/// `object.name`.
 fn infer_member(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let o = p.at(0)
     let n = p.at(1)
@@ -324,13 +305,11 @@ fn infer_member(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> graf
     grafel.types.unknown()
 }
 
-/// The text of a method's return type, seen through `h`.
 fn returned(r: R, mut w: W, h: Found) -> grafel.types.Typ {
     let t = returned_type(r, mut w, h.t, h.m)
     grafel.types.subst(t, h.bind)
 }
 
-/// `p` is receiver, name, arguments, as positions in `e`.
 fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = call(r, mut w, e, p, pos)?
     if c.hit is .Some(h) {
@@ -358,7 +337,6 @@ fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel
         }
     }
     if recv.len() > 0 && p.len() == 2 {
-        // Record accessors, and the methods every enum has.
         let t = infer(r, mut w, recv, pos)?
         if t.p != grafel.types.NONE {
             if t_kind_is(r, t.p, "record") {
@@ -378,7 +356,6 @@ fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel
     grafel.types.unknown()
 }
 
-/// The type produced by a lambda or method reference.
 fn result(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 { return grafel.types.unknown() }
     if e[0] == 'L' {
@@ -402,7 +379,6 @@ fn result(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.
     grafel.types.unknown()
 }
 
-/// The last declaration of `name` that is visible at `pos`.
 fn visible(r: R, w: W, name: str, pos: u32) -> Option<grafel.wire.Row> {
     match w.locals.get_view(name) {
         .None => .None,
@@ -417,7 +393,6 @@ fn visible(r: R, w: W, name: str, pos: u32) -> Option<grafel.wire.Row> {
     }
 }
 
-/// A local variable or lambda parameter; .None when `name` is neither here.
 fn local(r: R, mut w: W, name: str, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
     let .Some(x) = visible(r, w, name, pos) else { return .None }
     let at = type_at(r, w, x.s)
@@ -439,7 +414,6 @@ fn local(r: R, mut w: W, name: str, pos: u32) -> Option<grafel.types.Typ> fails 
     .Some(typ(r, mut w, written, w.fi, at, tparams))
 }
 
-/// A lambda parameter without a type: the library table says what the receiving method passes it.
 fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(x.b)?
     if p.len() < 2 || p.at(0).from == p.at(0).to { return grafel.types.unknown() }
@@ -453,7 +427,6 @@ fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { 
         if lib_method(r, c.libs[i], name, 0) is .Some(h) {
             let halves = h.spec.split("|")
             if halves.len() > 1 {
-                // Everything after the first bar, split at every comma.
                 let bar = grafel.extract.common.byte_at(h.spec, '|') ?? 0
                 let tail = h.spec[bar + 1..h.spec.len()].clone()
                 let q = tail.split(",")
@@ -467,7 +440,6 @@ fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { 
 @derive(Copy)
 struct Cand { t: u32, m: u32, level: u64 }
 
-/// Methods called `name` that could take `argc` arguments, nearest first, one per parameter list.
 fn candidates(r: R, ls: [grafel.types.Level], name: str, argc: Option<u64>) -> Vec<Cand> {
     let c: Vec<Cand> = []
     let id = find_str(r.texts, name)
@@ -488,7 +460,6 @@ fn candidates(r: R, ls: [grafel.types.Level], name: str, argc: Option<u64>) -> V
     c
 }
 
-/// How well one argument type fits one parameter type.
 fn fit(r: R, mut w: W, a: grafel.types.Typ, want: grafel.types.Typ) -> i64 {
     if !a.known() || !want.known() { return 0 }
     if a.p == want.p && a.l == want.l && a.dim == want.dim { return 4 }
@@ -506,7 +477,6 @@ fn fit(r: R, mut w: W, a: grafel.types.Typ, want: grafel.types.Typ) -> i64 {
     0 - 3
 }
 
-/// The arguments are the parts of `e` from the third on.
 fn score(r: R, mut w: W, h: Cand, b: [(str, grafel.types.Typ)], e: [u8], p: grafel.wire.Parts, argc: Option<u64>, pos: u32) -> i64 fails { grafel.wire.Corrupt } {
     let t = h.t.to_u64()
     let m = h.m.to_u64()
@@ -524,7 +494,6 @@ fn score(r: R, mut w: W, h: Cand, b: [(str, grafel.types.Typ)], e: [u8], p: graf
     s
 }
 
-/// Picks the method a call refers to. Without `argc` any number of parameters matches (method references).
 fn find(r: R, mut w: W, ls: [grafel.types.Level], name: str, e: [u8], p: grafel.wire.Parts, argc: Option<u64>, pos: u32) -> Option<Found> fails { grafel.wire.Corrupt } {
     let c = candidates(r, ls, name, argc)
     if c.len() == 0 { return .None }
@@ -546,7 +515,6 @@ fn find(r: R, mut w: W, ls: [grafel.types.Level], name: str, e: [u8], p: grafel.
     .Some(Found { t: c[best].t, m: c[best].m, bind: ls[c[best].level].bind.clone(), ambiguous: tie })
 }
 
-/// Resolves a method reference written as object, object text, method. The method is picked by name only.
 fn ref_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     let v = p.at(0)
     let n = p.at(2)
@@ -561,7 +529,6 @@ fn ref_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called f
     Called { hit, libs: c.libs.clone() }
 }
 
-/// Resolves a call written as receiver, name, arguments.
 fn call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     let v = p.at(0)
     let n = p.at(1)
@@ -600,7 +567,6 @@ fn call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails
     Called { hit: .None, libs }
 }
 
-/// Evaluates a compile-time string. With `is_enum`, X.NAME gives "NAME". .None when it is not a constant.
 fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
     let p = grafel.wire.split(e)?
@@ -664,7 +630,6 @@ fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Ve
     .None
 }
 
-/// The field a plain name means in a constant: an enclosing type's, else a static import's.
 fn constant_field(r: R, mut w: W, name: str, pos: u32) -> Option<FieldAt> {
     let t = type_at(r, w, pos)
     while t != grafel.types.NONE {
@@ -680,7 +645,6 @@ fn constant_field(r: R, mut w: W, name: str, pos: u32) -> Option<FieldAt> {
     .None
 }
 
-/// The initialiser is read in the file that declares it, with no locals and a cache of its own.
 fn field_value(r: R, mut w: W, f: FieldAt, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     let t = f.t.to_u64()
     let init = get_bytes(r.texts, f_row(r, t, f.f).init)
@@ -699,7 +663,6 @@ fn field_value(r: R, mut w: W, f: FieldAt, d: u32) -> Option<Vec<str>> fails { g
     v
 }
 
-/// Chooses between same-named types by the closest directory. A tie is refused.
 fn pick(r: R, ids: [u32], from: u32) -> u32 {
     if ids.len() == 1 { return ids[0] }
     if ids.len() == 0 { return grafel.types.NONE }
@@ -728,7 +691,6 @@ fn pick_fq(r: R, fq: str, from: u32) -> u32 {
     pick(r, ids.view_of(), from)
 }
 
-/// Resolves type text written in file `fi`, inside type `at` (or NONE), where `tparams` are a method's variables.
 fn typ(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types.Typ {
     let s0 = s.trim().clone()
     if s0.starts_with("?") {
@@ -763,7 +725,6 @@ fn typ(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types
     t
 }
 
-/// The nested type `name` of `t` or of one of its ancestors, or NONE.
 fn nested(r: R, mut w: W, t: u32, name: str, d: u32) -> u32 {
     let own = kid(r, t, name)
     if own is .Some(id) { return id }
@@ -790,7 +751,6 @@ fn is_tparam(r: R, t: u32, s: str) -> bool {
     t_has_tparam(r, t, s)
 }
 
-/// What a name without arguments or brackets means, seen from type `at` of file `fi`.
 fn named(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types.Typ {
     if s == "" || s == "var" { return grafel.types.unknown() }
     if grafel.resolve.java.is_primitive(s) { return grafel.types.library(s, []) }
@@ -863,7 +823,6 @@ fn named(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.typ
     grafel.types.library(lib, [])
 }
 
-/// The one type called `first` among the wildcard imports.
 fn wild_pick(r: R, first: str, fi: u32) -> u32 {
     let hit: Vec<u32> = []
     for star in f_stars(r, fi) {
@@ -872,7 +831,6 @@ fn wild_pick(r: R, first: str, fi: u32) -> u32 {
     pick(r, hit, fi)
 }
 
-/// The library table's name for `first` in java.lang or a wildcard import. The last match wins.
 fn lib_name(r: R, first: str, fi: u32) -> str {
     let lib = ""
     let std_name = "java.lang.$first"

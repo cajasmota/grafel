@@ -1,10 +1,7 @@
-/// Reads tsconfig.json files for import paths: compilerOptions.baseUrl and paths, and extends.
 namespace grafel.resolve.typescript
 
-/// One paths entry: a pattern and the targets it maps to, from the repository root.
 struct TsRule { pattern: str, targets: Vec<str> }
 
-/// What a tsconfig.json says about imports, its baseUrl and paths resolved to paths from the repository root.
 struct TsConfig {
     base: Option<str>
     paths: Vec<TsRule>
@@ -21,14 +18,12 @@ struct Own {
 
 fn empty_config() -> TsConfig { TsConfig { base: .None, paths: [] } }
 
-/// A path from the repository root: "." is the root.
 fn norm(p: str) -> str {
     if p == "." { "" } else { p.clone() }
 }
 
 fn join_from(dir: str, p: str) -> str { norm(grafel.types.join_path(dir, p)) }
 
-/// JSON with the comments and trailing commas that tsconfig files have, made strict.
 fn strip_json(b: [u8]) -> Vec<u8> {
     let out: Vec<u8> = []
     let i: u64 = 0
@@ -71,7 +66,6 @@ fn key_text(raw: [u8]) -> str {
     try { std.text.from_utf8_slice(raw)? } catch { std.Malformed { .. } => "" }
 }
 
-/// The compilerOptions fields of a JSON object text.
 fn read_options(co: std.json.Cursor, mut own: Own) fails { std.json.Bad, std.Malformed } {
     let it = co
     loop {
@@ -113,7 +107,6 @@ fn read_options(co: std.json.Cursor, mut own: Own) fails { std.json.Bad, std.Mal
     }
 }
 
-/// The top-level fields of a tsconfig.json.
 fn parse_own(clean: [u8]) -> Option<Own> fails { std.json.Bad, std.Malformed } {
     let top = std.json.Cursor.new(clean)
     let whole = match top.next_doc()? {

@@ -1,15 +1,10 @@
-/// TypeScript expressions, the node numbers they use, and the helpers of the facts.
-/// Port of reference/go-typescript/extract.go lines 54-316 (op, parts, text, typeText, named, keyText,
-/// isFn, async, expr, up, paramTypes, home, start).
-/// Node kinds and field names are looked up once, in `kinds`, and the numbers go to every function.
+/// Ported from reference/go-typescript/extract.go.
 namespace grafel.extract.typescript
 
-/// Where a declaration lives (Go `home`): inside a function (local), at the top of the file, or in a type's body.
 pub const HOME_LOCAL: u8 = 0
 pub const HOME_TOP: u8 = 1
 pub const HOME_BODY: u8 = 2
 
-/// Node kinds and field names of the TypeScript grammar, as numbers. `kinds` fills it in once.
 pub struct Kinds {
     identifier: u32
     /// JSX elements: `<X/>` and `<X>`. Only the tsx and javascript grammars have them.
@@ -98,15 +93,11 @@ pub struct Kinds {
     assignment: u32
     expr_stmt: u32
     return_stmt: u32
-    /// Go's fnKinds: the kinds that make a function, for `up`.
     fn_kinds: Vec<u32>
-    /// Go's scopes: the kinds that a local variable is visible in.
     scopes: Vec<u32>
-    /// Every kind whose name ends in `_parameter`. Go's HasSuffix test, done once, by name.
     param_like: Vec<u32>
 }
 
-/// Looks up every kind and field name once. A name the grammar lacks is an error at startup.
 pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoSuchName } {
     let fn_kinds: Vec<u32> = [p.kind_or_none("arrow_function")?, p.kind_or_none("function_expression")?, p.kind_or_none("function_declaration")?, p.kind_or_none("generator_function_declaration")?, p.kind_or_none("method_definition")?]
     let scopes: Vec<u32> = [p.kind_or_none("statement_block")?, p.kind_or_none("for_statement")?, p.kind_or_none("for_in_statement")?, p.kind_or_none("catch_clause")?, p.kind_or_none("switch_body")?, p.kind_or_none("program")?]
@@ -207,31 +198,26 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
     }
 }
 
-/// The parent of `n`, or NONE.
 pub fn par(t: bloody.treesitter.Tree, n: u32) -> u32 {
     if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
     t.parent(n)
 }
 
-/// The child of `n` under field `f`, or NONE.
 pub fn fld(t: bloody.treesitter.Tree, n: u32, f: u32) -> u32 {
     if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
     t.child(n, f)
 }
 
-/// All children of `n`, anonymous ones included, as Go's Child(i) sees them.
 pub fn kids(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     if n == bloody.treesitter.NONE { return [] }
     t.children(n)
 }
 
-/// Named children of `n`, comments left out: Go's `named`.
 pub fn named_of(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     if n == bloody.treesitter.NONE { return [] }
     t.named(n)
 }
 
-/// Named children of `n`, comments included: Go's NamedChild(i).
 pub fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in kids(t, n) {
@@ -240,19 +226,16 @@ pub fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     out
 }
 
-/// The first of a list, or NONE.
 pub fn first_or(xs: Vec<u32>) -> u32 {
     if xs.len() == 0 { return bloody.treesitter.NONE }
     xs[0]
 }
 
-/// The bytes of a node, or empty for NONE. Go's `text`.
 pub fn txt(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == bloody.treesitter.NONE { return [] }
     t.text(n, src)
 }
 
-/// Go's `keyText`: the text with quotes, backticks and `#` trimmed from both ends.
 pub fn key_text(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     trim_keys(txt(t, src, n))
 }
@@ -265,23 +248,19 @@ priv fn trim_keys(s: [u8]) -> Vec<u8> {
     s[start..end].to_vec()
 }
 
-/// The characters Go's cutset "'\"`#" holds: ' " ` #.
 priv fn is_key_char(c: u8) -> bool { c == 39 || c == 34 || c == 96 || c == 35 }
 
-/// Go's `typeText` of a node. NONE gives empty text.
 pub fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == bloody.treesitter.NONE { return [] }
     grafel.extract.common.type_text(t.text(n, src))
 }
 
-/// Go's isFn: an arrow function or a function expression.
 pub fn is_fn(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
     if n == bloody.treesitter.NONE { return false }
     let k = t.kind(n)
     k == ids.arrow || k == ids.fn_expr
 }
 
-/// Go's `async`: "async" when one of the first six children is the async keyword, else empty.
 pub fn async_of(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> Vec<u8> {
     let c = kids(t, n)
     let i: u64 = 0
@@ -292,7 +271,6 @@ pub fn async_of(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> Vec<u8> {
     []
 }
 
-/// Go's `paramTypes`: the type text of each named parameter, joined by byte 0x1f.
 pub fn param_types(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], f: u32) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     let first = true
@@ -304,7 +282,6 @@ pub fn param_types(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], f: u32) -> 
     out.into_vec()
 }
 
-/// Go's `up`: the nearest ancestor of `n` (n included) whose kind is in `want`, or NONE.
 pub fn up(t: bloody.treesitter.Tree, n: u32, want: [u32]) -> u32 {
     let p = n
     while p != bloody.treesitter.NONE {
@@ -317,7 +294,6 @@ pub fn up(t: bloody.treesitter.Tree, n: u32, want: [u32]) -> u32 {
     bloody.treesitter.NONE
 }
 
-/// Go's `home`: what a function or field belongs to. Local is the empty string in Go.
 pub fn home(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u8 {
     let p = par(t, n)
     if p == bloody.treesitter.NONE { return HOME_LOCAL }
@@ -338,13 +314,11 @@ pub fn home(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u8 {
     HOME_LOCAL
 }
 
-/// Go's `start`: where a declaration begins. Inside a class body, the decorators written above it count.
 pub fn start_of(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
     if n == bloody.treesitter.NONE { return 0 }
     let s = n
     let p = par(t, n)
     if p != bloody.treesitter.NONE && t.kind(p) == ids.class_body {
-        // The named siblings before n, nearest first, while they are decorators or comments.
         let before: Vec<u32> = []
         for c in named_all(t, p) {
             if c == n { break }
@@ -376,8 +350,6 @@ pub fn byte_end(t: bloody.treesitter.Tree, n: u32) -> u64 {
     t.end(n).to_u64()
 }
 
-/// The Go `expr`: keeps just enough of an expression to work out its type or constant value later.
-/// `d` is the depth; past 40 the answer is "?".
 pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     if n == bloody.treesitter.NONE || d > 40 { return b"?".to_vec() }
     let k = t.kind(n)
@@ -424,7 +396,6 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
         if grafel.extract.common.bytes_eq(o, b"+") {
             return grafel.wire.op('+', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
         }
-        // Any other operator falls out of Go's switch and gives "?" below.
     }
     if k == ids.string_lit { return grafel.wire.op('S', [key_text(t, src, n)]) }
     if k == ids.template { return template_expr(ids, t, src, n, d) }
@@ -457,7 +428,6 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
     b"?".to_vec()
 }
 
-/// The `template_string` case of `expr`: the pieces joined with '+'.
 priv fn template_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let e: Vec<u8> = []
     for c in named_of(t, n) {
@@ -477,14 +447,12 @@ priv fn template_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, 
     e
 }
 
-/// Go's `first`: the expression of the first named child, or "?".
 priv fn first_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let c = named_of(t, n)
     if c.len() > 0 { return expr(ids, t, src, c[0], d + 1) }
     b"?".to_vec()
 }
 
-/// The `call_expression` case of `expr`.
 priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let fnode = fld(t, n, ids.f_function)
     let args = fld(t, n, ids.f_arguments)
@@ -515,17 +483,14 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
     e
 }
 
-/// `expr` of the child under field `f` of `n`, one level deeper.
 priv fn sub(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, f: u32, d: u64) -> Vec<u8> {
     expr(ids, t, src, fld(t, n, f), d + 1)
 }
 
-/// Decimal text of a number, as fmt.Sprint writes it.
 pub fn dec(x: u64) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     out.push_u64(x)
     out.into_vec()
 }
 
-/// An empty byte string, typed.
 pub fn nothing() -> Vec<u8> { [] }

@@ -1,9 +1,6 @@
-/// Java syntax to facts.
-/// Port of reference/go-java/extract.go lines 55-326 (typeText, expr, scopeEnd, the captures loop).
-/// Kinds, fields and captures are looked up once in `rows`, and their numbers are compared from then on.
+/// Ported from reference/go-java/extract.go.
 namespace grafel.extract.java
 
-/// Node kinds, field names and scope kinds of the Java grammar.
 priv struct Kinds {
     identifier: u32
     kw_this: u32
@@ -49,7 +46,6 @@ priv struct Kinds {
     scopes: Vec<u32>
 }
 
-/// Capture numbers of query.scm. Each is the index of its name in the compiled query.
 priv struct Caps {
     c_package: u32
     c_import: u32
@@ -87,14 +83,12 @@ priv struct Caps {
     c_annotation_name: u32
 }
 
-/// Facts of one file, as rows. The order of rows does not matter.
 pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
     let ids = kinds(p)?
     let caps = caps_of(p)?
     let ncap = p.captures.len()
     let out: Vec<grafel.wire.Row> = []
     let all = t.captures()
-    // One list of captured nodes, cleared for every match.
     let slot: Vec<u32> = std.Vec.filled<u32>(ncap, bloody.treesitter.NONE)
     let i: u64 = 0
     // Captures of one match are consecutive and share `m`.
@@ -212,7 +206,6 @@ priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.N
     }
 }
 
-/// Emits the rows of one capture `kk` of one match. `n` is its node. Mirrors the Go switch on k.
 priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], kk: u32, n: u32, mut out: Vec<grafel.wire.Row>) {
     if kk == caps.c_package {
         out.push(mk('P', t, n, t.text(n, src), b"", b""))
@@ -239,7 +232,6 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         out.push(mk('T', t, n, b"", b"anonymous", b""))
         out.push(mk('X', t, n, type_of(t, src, nd(slot, caps.c_extends)), b"", b""))
     } else if kk == caps.c_extends {
-        // An anonymous class's extends is written by the type.anonymous case above.
         if nd(slot, caps.c_type_anonymous) == bloody.treesitter.NONE {
             out.push(mk('X', t, n, type_of(t, src, n), b"", b""))
         }
@@ -303,7 +295,6 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
             c: init,
         })
     } else if kk == caps.c_lambda {
-        // Which argument of which call is this lambda, and which parameter is this name?
         let arg = t.parent(n)
         let call: Vec<u8> = if arg != bloody.treesitter.NONE && t.kind(arg) == ids.argument_list
             && t.parent(arg) != bloody.treesitter.NONE && t.kind(t.parent(arg)) == ids.method_invocation {
@@ -364,8 +355,6 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
     }
 }
 
-/// The Go `expr`: keeps just enough of an expression to work out its type or constant value later.
-/// `d` is the depth; past 40 the answer is "?".
 priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     if n == bloody.treesitter.NONE || d > 40 { return b"?" }
     let k = t.kind(n)
@@ -446,7 +435,6 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     b"?"
 }
 
-/// The Go `scopeEnd`: where a variable declared at `n` stops being visible.
 priv fn scope_end(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
     let p = n
     while p != bloody.treesitter.NONE {
@@ -463,14 +451,11 @@ priv fn is_scope(ids: Kinds, k: u32) -> bool {
     false
 }
 
-/// The Go `typeText` of a node.
 priv fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == bloody.treesitter.NONE { return [] }
     type_text(t.text(n, src))
 }
 
-/// The Go `typeText` of a text: when it has a space, tab, CR, LF or @, the words are joined again,
-/// without the annotations, and with spaces around `extends` and `super`.
 priv fn type_text(s: [u8]) -> Vec<u8> {
     if !has_trigger(s) { return s.to_vec() }
     let out = std.bytes.Bytes.new()
@@ -495,7 +480,6 @@ priv fn has_trigger(s: [u8]) -> bool {
     false
 }
 
-/// Go's strings.Cut at " extends ", with each side trimmed.
 priv fn cut_extends(s: [u8]) -> (Vec<u8>, Vec<u8>) {
     let needle = b" extends "
     let i: u64 = 0
@@ -508,7 +492,6 @@ priv fn cut_extends(s: [u8]) -> (Vec<u8>, Vec<u8>) {
     (trim_ws(s), [])
 }
 
-/// Go's strings.Fields: the words of a text, split at white space.
 priv fn fields(s: [u8]) -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = []
     let i: u64 = 0
@@ -525,7 +508,6 @@ priv fn is_space(c: u8) -> bool {
     c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13
 }
 
-/// Go's strings.TrimSpace.
 priv fn trim_ws(s: [u8]) -> Vec<u8> {
     let start: u64 = 0
     let end = s.len()
@@ -534,13 +516,11 @@ priv fn trim_ws(s: [u8]) -> Vec<u8> {
     s[start..end].to_vec()
 }
 
-/// Go's strings.TrimSuffix(s, ";"): one semicolon at most.
 priv fn drop_semi(s: [u8]) -> Vec<u8> {
     if s.len() > 0 && s[s.len() - 1] == 59 { return s[0..s.len() - 1].to_vec() }
     s.to_vec()
 }
 
-/// Go's strings.Trim(s, `"`): every quote at either end.
 priv fn trim_quotes(s: [u8]) -> Vec<u8> {
     let start: u64 = 0
     let end = s.len()
@@ -549,14 +529,12 @@ priv fn trim_quotes(s: [u8]) -> Vec<u8> {
     s[start..end].to_vec()
 }
 
-/// Decimal text of a number, as fmt.Sprint writes it.
 priv fn dec(x: u64) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     out.push_u64(x)
     out.into_vec()
 }
 
-/// The named children of `n`, comments included, as Go's NamedChild(i) loop sees them.
 priv fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in t.children(n) {
@@ -565,7 +543,6 @@ priv fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     out
 }
 
-/// How many named siblings come before `pn`, the Go PrevNamedSibling chain.
 priv fn named_before(t: bloody.treesitter.Tree, pn: u32) -> u64 {
     let i: u64 = 0
     for c in t.children(t.parent(pn)) {
@@ -575,19 +552,16 @@ priv fn named_before(t: bloody.treesitter.Tree, pn: u32) -> u64 {
     i
 }
 
-/// The text of a capture of this match, or empty when the match does not have it.
 priv fn tx(t: bloody.treesitter.Tree, src: [u8], slot: [u32], id: u32) -> Vec<u8> {
     let n = slot[id.to_u64()]
     if n == bloody.treesitter.NONE { return [] }
     t.text(n, src)
 }
 
-/// The node of a capture of this match, or NONE.
 priv fn nd(slot: [u32], id: u32) -> u32 {
     slot[id.to_u64()]
 }
 
-/// One fact row. Its start, end and lines are those of node `n`.
 priv fn mk(k: u8, t: bloody.treesitter.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }

@@ -1,4 +1,3 @@
-/// C# syntax to facts.
 namespace grafel.extract.csharp
 
 priv const NONE: u32 = 4294967295
@@ -270,7 +269,7 @@ priv fn join_types(xs: [Vec<u8>]) -> Vec<u8> {
 
 priv struct ParamList { types: Vec<Vec<u8>>, names: Vec<Vec<u8>>, flags: Vec<Vec<u8>> }
 
-/// The member's parameters: types, names, and flags (d default, p params).
+/// Flags: d for a default value, p for `params`.
 priv fn write_params(mut cbytes: std.bytes.Bytes, p: ParamList) {
     cbytes.push_bytes(join_types(p.types))
     cbytes.push_byte('|')
@@ -382,7 +381,6 @@ priv fn walk_decls(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns:
         } else if k == ids.local_function_statement {
             emit_local_function(t, src, ids, c, mut out)
         } else {
-            // Preprocessor branches and other wrappers: look inside for declarations.
             let kids = t.named(c)
             if kids.len() > 0 && (k == ids.declaration_list) { walk_decls(t, src, ids, c, cur_ns.clone(), mut out) }
         }
@@ -450,7 +448,6 @@ priv fn handle_type(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns
     let local_name = text(name.clone())
     out.push(mk('T', t, n, name, std.bytes.of_str(kind), []))
     emit_attrs(t, src, ids, n, mut out)
-    // Generic type parameters, owned by the type span.
     for c in t.named(n) {
         if t.kind(c) != ids.type_parameter_list { continue }
         for tp in t.named(c) {
@@ -460,7 +457,6 @@ priv fn handle_type(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns
             out.push(row_at('G', t.start(n), t.end(n), t.line(tp), t.end_line(tp), pnm, [], []))
         }
     }
-    // Primary constructor / positional record parameters are fields and a constructor.
     if kind != "delegate" {
         for c in t.named(n) {
             if t.kind(c) != ids.parameter_list { continue }
@@ -660,7 +656,6 @@ priv fn dec(x: u64) -> Vec<u8> {
     out.into_vec()
 }
 
-/// Reads the parameters in `pl`, writing V rows when `write_vars`; returns their types, names and flags.
 priv fn read_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, write_vars: bool, mut out: Vec<grafel.wire.Row>) -> ParamList {
     let types: Vec<Vec<u8>> = []
     let names: Vec<Vec<u8>> = []
@@ -1102,4 +1097,3 @@ priv fn trim_quotes(s: [u8]) -> Vec<u8> {
     if s.len() >= 2 && s[0] == 34 && s[s.len() - 1] == 34 { return s[1..s.len() - 1].to_vec() }
     s.to_vec()
 }
-
