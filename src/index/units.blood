@@ -56,7 +56,9 @@ pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") ->
         let head = grafel.facts.unit_head(unit)
         let record = "$out/unit.record"
         if grafel.facts.unit_holds(record, head, names.clone(), "$out/inputs", outs.clone()) {
-            for line in lines_of(std.sys.Fs.read("$out/said.txt")?.view_of()) { std.sys.Stdio.eprintln("grafel: $line") }
+            let b = std.bytes.Bytes.new()
+            for line in lines_of(std.sys.Fs.read("$out/said.txt")?.view_of()) { b.push_str("grafel: $line\n") }
+            log_append(log_file(dir), b.view_of())?
             return false
         }
         grafel.facts.unit_forget(record)?
@@ -98,7 +100,9 @@ priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: 
     grafel.facts.write_publish("$out/links.facts", links.view_of())?
     grafel.facts.write_publish("$out/inputs", inputs.view_of())?
     write_lines("$out/said.txt", said.clone())?
-    for line in said { std.sys.Stdio.eprintln("grafel: $line") }
+    let b = std.bytes.Bytes.new()
+    for line in said { b.push_str("grafel: $line\n") }
+    log_append(log_file(dir), b.view_of())?
 }
 
 /// The unit of one language's SDK calls: `cross/<lang>/` holds its entities, links, inputs, open calls, what it said and
@@ -309,7 +313,7 @@ pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys
         let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
         let lines: Vec<str> = []
         for l in text.split("\n") { if l != "" { lines.push(l.clone()) } }
-        say_lines(lines)?
+        say_lines(dir.clone(), lines)?
         return false
     }
     grafel.facts.unit_forget(record)?
@@ -374,6 +378,6 @@ pub fn join_unit(dir: str, langs: [str], no_calls: bool) -> bool needs { std.sys
     grafel.facts.write_new(said.clone(), b.view_of())?
     let written = grafel.facts.unit_snap(outs)?
     grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
-    say_lines(lines)?
+    say_lines(dir.clone(), lines)?
     true
 }

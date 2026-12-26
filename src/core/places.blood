@@ -317,7 +317,9 @@ pub fn refresh(root: str, dir: str, has_index: bool) -> Fresh
         remove_quiet(status.clone())
         if result == "ok" {
             if !has_index { mark_quiet(dir.clone(), root.clone()) }
-            return Fresh { ready: true, first: false, running: false, note: empty_note(log.clone()) }
+            let note = empty_note(log.clone())
+            if note == "" { note = empty_note(std.path.join(dir.clone(), "index.log")) }
+            return Fresh { ready: true, first: false, running: false, note }
         }
         let reason = last_line(log.clone())
         let why = if reason == "" { "refresh failed" } else { reason }

@@ -86,10 +86,10 @@ priv fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs, std.tas
 }
 
 /// Says what a run said, in its order: stdout lines with "o" in front, stderr lines with "e".
-priv fn say_lines(lines: [str]) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    for l in lines {
-        if l.starts_with("e") { std.sys.Stdio.eprintln(l[1..l.len()].clone()) } else { std.sys.Stdio.write_out("${l[1..l.len()]}\n")? }
-    }
+priv fn say_lines(logdir: str, lines: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    for l in lines { b.push_str("${l[1..l.len()]}\n") }
+    log_append(log_file(logdir), b.view_of())?
 }
 
 /// Links one language straight to the lean form. This is a unit (lean_units.blood): its record names what linking
@@ -99,6 +99,7 @@ priv fn say_lines(lines: [str]) needs { std.sys.Stdio } fails { std.sys.IoError 
 priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let names = resolve_inputs(lang, dir, files)?
+    let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
     let said = std.path.join(dir, "resolve.said")
     let outs: Vec<str> = [std.path.join(dir, "lean.facts"), said.clone()]
     // The names are part of the identity, so a go.mod that comes or goes gives another record, not a shifted one.
@@ -111,7 +112,7 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
         let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
         let lines: Vec<str> = []
         for l in text.split("\n") { if l != "" { lines.push(l.clone()) } }
-        say_lines(lines)?
+        say_lines(logdir.clone(), lines)?
         return false
     }
     grafel.facts.unit_forget(record)?
@@ -122,7 +123,7 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
     grafel.facts.write_new(said.clone(), b.view_of())?
     let written = grafel.facts.unit_snap(outs)?
     grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
-    say_lines(lines)?
+    say_lines(logdir, lines)?
     true
 }
 
@@ -166,14 +167,14 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
         // The lean facts did not change, but a source may have (a comment changes no fact): then only the search tables are
         // renewed, on a copy of graph.db. Their rows are compared with the content hashes of syntax.index.
         if !grafel.search.search_stale(dir, std.sys.Env.var("GRAFEL_VECTORS") ?? "")? {
-            std.sys.Stdio.write_out("graph: up to date\n")?
+            log_text(dir.clone(), "graph: up to date\n")?
             return
         }
         put_list(o, list)?
         step(o, ["stage-db-search", root.clone(), dir.clone()].to_vec(), mut t)?
         step(o, ["stage-db-finish", dir.clone()].to_vec(), mut t)?
         let _ = grafel.facts.db_record(dir, made.view_of(), dbp)?
-        std.sys.Stdio.write_out("graph: search tables renewed (a source changed that no fact shows)\n")?
+        log_text(dir.clone(), "graph: search tables renewed (a source changed that no fact shows)\n")?
         return
     }
     // graph.db is edited from the rows that differ when it can be; otherwise it is written whole, and the
@@ -182,7 +183,7 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
     let why = grafel.dbgraph.edit_possible(dir, langs)?
     ptime("edit_possible", t_ep)
     let db_stage = if why == "" { "stage-db-edit" } else { "stage-db-base" }
-    if why != "" && why != "there is no graph.db" { std.sys.Stdio.write_out("grafel: graph.db: base, because $why\n")? }
+    if why != "" && why != "there is no graph.db" { log_text(dir.clone(), "grafel: graph.db: base, because $why\n")? }
     let base: Vec<str> = [db_stage, dir.clone()]
     for l in langs { base.push(l.clone()) }
     put_list(o, list)?
@@ -213,5 +214,5 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
     step(o, ["stage-db-search", root.clone(), dir.clone()].to_vec(), mut t)?
     step(o, ["stage-db-finish", dir.clone()].to_vec(), mut t)?
     let _ = grafel.facts.db_record(dir, made.view_of(), dbp)?
-    std.sys.Stdio.write_out("${grafel.db_read.counts(dir)?}\n")?
+    log_text(dir.clone(), "${grafel.db_read.counts(dir)?}\n")?
 }

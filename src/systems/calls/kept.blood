@@ -136,7 +136,7 @@ const SQL_FILES: str = "select path, frame, digest, node, tree_nodes, source, na
 const SQL_IMPORT_ROWS: str = "select i.name from import i join file f on f.id = i.file where f.path = ?1 and f.lang = ?2 order by i.seq"
 const SQL_MODULE_ROWS: str = "select m.name from module m join file f on f.id = m.file where f.path = ?1 and f.lang = ?2 order by m.name"
 const SQL_NODE_ROWS: str = "select n.key, n.form, n.name, coalesce(n.extra, ''), n.line, n.len, coalesce((select x.value from fact x where x.subject = n.id and x.seq = -1 and x.key = 'qname'), '') from node n where n.file = ?1 or n.id = ?1 order by n.key"
-const SQL_LINK_ROWS: str = "select s.key, t.key, l.kind, l.seq from link l join node s on s.id = l.src join node t on t.id = l.dst where l.kind in (1, 10) and (s.file = ?1 or t.file = ?1) order by s.key, t.key, l.kind, l.seq"
+const SQL_LINK_ROWS: str = "select s.key, t.key, l.kind, l.seq from node s join link l on l.src = s.id join node t on t.id = l.dst where s.file = ?1 and l.kind in (1, 10) union select s.key, t.key, l.kind, l.seq from node t join link l on l.dst = t.id join node s on s.id = l.src where t.file = ?1 and l.kind in (1, 10) order by 1, 2, 3, 4"
 const SQL_ROW_LIMITS: str = "select source, tree_nodes from file where path = ?1 and lang = ?2"
 
 fn file_row_of(s: grafel.db.Stmt) -> FileRow needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
