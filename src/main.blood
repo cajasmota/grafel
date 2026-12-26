@@ -10,6 +10,12 @@ struct Unanswered { text: str }
 /// A stage run as a process of its own that did not end well. It has said why; its exit code is passed on.
 struct StageFailed { code: u8 }
 
+/// A question or a server asked in a folder that has no index yet: exit 4.
+struct NotIndexed { root: str }
+
+/// `grafel forget` found no index to remove: exit 3.
+struct Missing { text: str }
+
 /// The lock of a running stage, `dir/stage.lock`. The folder's own lock goes with the process that started the run,
 /// so a stage that outlives a killed run holds this one, and the next run does not write beside it.
 priv fn stage_lock(dir: str) -> std.os.Fd needs { std.sys.Fs } fails { grafel.facts.Busy, std.sys.IoError } {
@@ -28,12 +34,20 @@ priv fn no_stage(dir: str) needs { std.sys.Fs } fails { grafel.facts.Busy, std.s
     std.sys.Fs.close_quiet(move fd)
 }
 
+/// The folder that holds the grafel program, and with it its rules and default grammar packs.
+priv fn tool_root() -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let me = std.sys.Process.self_path()?
+    try { std.path.parent(me)? } catch { std.NotFound { .. } => "" }
+}
+
 /// Runs `grafel <args>` as a process of its own, so that what one stage held is gone before the next starts and the peak of
-/// a run is that of its largest stage. Its output is ours.
+/// a run is that of its largest stage. Its output is ours. It starts in the program's own folder so that its rules and
+/// default grammar packs are found when the user ran grafel from another folder.
 priv fn stage(move args: Vec<str>) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, StageFailed } {
     let me = std.sys.Process.self_path()?
+    let root = tool_root()?
     let name = args[0].clone()
-    let o = std.sys.Process.run_status(std.sys.Command { args: move args, stdout: .Inherit, stderr: .Inherit, ..std.sys.command(me) })?
+    let o = std.sys.Process.run_status(std.sys.Command { args: move args, cwd: root, stdout: .Inherit, stderr: .Inherit, ..std.sys.command(me) })?
     match o.status {
         .Code { code } => if code != 0 { fail StageFailed { code } },
         .Signal { number } => {
@@ -48,7 +62,7 @@ priv fn stage(move args: Vec<str>) needs { std.sys.Process, std.sys.Stdio } fail
 }
 
 /// The options of `grafel index`, and of the stages it starts.
-struct Opts { langs: str = "", no_calls: bool = false, one_process: bool = false, times: bool = false, cdk: str = "", no_wait: bool = false, from: str = "", files: str = "" }
+struct Opts { langs: str = "", no_calls: bool = false, one_process: bool = false, times: bool = false, cdk: str = "", no_wait: bool = false, from: str = "", files: str = "", yes: bool = false }
 
 /// The list of the files of a run and what git says of them, held by `grafel index` until a stage needs it.
 struct RunList { names: Vec<str>, gv: grafel.facts.GitView, asked: bool, at: u64 }
@@ -72,6 +86,7 @@ priv fn options(a: [str]) -> (Opts, Vec<str>) fails { Usage } {
         else if w == "--no-wait" { o.no_wait = true }
         else if w == "--one-process" { o.one_process = true }
         else if w == "--times" { o.times = true }
+        else if w == "--yes" { o.yes = true }
         else if w == "--from" {
             i += 1
             if i == a.len() { fail Usage { why: usage() } }
@@ -274,9 +289,13 @@ priv fn usage() -> str {
         }
         lines.push(line.into_str_lossy())
     }
-    lines.push("grafel index <root> <dir> [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait]")
+    lines.push("grafel index [<folder>] [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait] [--yes]")
+    lines.push("grafel index <root> <dir> [same options]")
+    lines.push("grafel list")
+    lines.push("grafel forget [<folder>]")
+    lines.push("grafel clean")
     lines.push("grafel document <file>")
-    lines.push("grafel serve <dir>")
+    lines.push("grafel serve [<dir>]")
     lines.push("grafel grammars list|update [lang]")
     lines.push("grafel group-add <group> <name> <index folder>")
     lines.push("grafel group-refresh <group>")
@@ -326,15 +345,29 @@ priv fn q_has(q: grafel.questions.Question, name: str) -> bool {
     q.name == "flow-from" && name == "all"
 }
 
-/// `grafel QUESTION <dir> [first argument] [--name value ...]`: a question from grafel.questions, answered by it.
-priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, Unanswered, std.sys.IoError } {
+/// `grafel QUESTION [ARGS] [--in FOLDER]`: a question from grafel.questions on the index of this folder, of
+/// another folder, or of an index folder named first (a folder that has graph.db).
+priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, Unanswered, NotIndexed, std.sys.IoError } {
     if a.len() < 2 { fail Usage { why: usage() } }
     let given: Map<str, str> = []
     let positional: Vec<str> = []
-    let i: u64 = 2
+    let in_folder = ""
+    let explicit = false
+    let dir = ""
+    let i: u64 = 1
+    if std.sys.Fs.exists("${a[1]}/graph.db")? {
+        dir = a[1].clone()
+        explicit = true
+        i = 2
+    }
     while i < a.len() {
         let w = a[i].clone()
-        if w.starts_with("--") {
+        if w == "--in" && (!q_has(q, "in") || (i + 1 < a.len() && std.sys.Fs.exists(a[i + 1])?)) {
+            i += 1
+            if i >= a.len() { fail Usage { why: "${q.name} needs a value for --in" } }
+            in_folder = a[i].clone()
+            i += 1
+        } else if w.starts_with("--") {
             let opt = w[2..w.len()].clone()
             if !q_has(q, opt) { fail Usage { why: "${q.name} has no argument $opt" } }
             if opt == "differ" || (q.name == "flow-from" && opt == "all") {
@@ -355,6 +388,19 @@ priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.
             positional.push(w)
             i += 1
         }
+    }
+    if in_folder != "" {
+        let root = grafel.places.root_of(in_folder)?
+        let idx = grafel.places.index_dir(root.clone())?
+        if !std.sys.Fs.exists("$idx/graph.db")? { fail NotIndexed { root } }
+        dir = idx
+        explicit = true
+    }
+    if !explicit {
+        let root = grafel.places.root_of(grafel.places.cwd()?)?
+        let idx = grafel.places.index_dir(root.clone())?
+        if !std.sys.Fs.exists("$idx/graph.db")? { fail NotIndexed { root } }
+        dir = idx
     }
     if q.name == "search" {
         if positional.len() > 0 {
@@ -383,7 +429,7 @@ priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.
             fail Usage { why: "${q.name} needs ${arg.name}: ${arg.about}" }
         }
     }
-    let t = grafel.questions.ask(a[1].clone(), q.name.clone(), given)
+    let t = grafel.questions.ask(dir, q.name.clone(), given)
     if t.bad { fail Unanswered { text: t.text } }
     if t.text != "" { std.sys.Stdio.write_out("${t.text}\n")? }
 }
@@ -399,10 +445,19 @@ priv fn document_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Us
     std.sys.Stdio.write_out(std.bytes.of_str("${grafel.documents.render(t)}\n"))?
 }
 
-/// `grafel serve <dir>`: answers the MCP protocol on stdin and stdout until stdin closes.
-priv fn serve_cmd(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, std.sys.IoError } {
-    if a.len() != 2 { fail Usage { why: usage() } }
-    grafel.mcp.serve(a[1])?
+/// `grafel serve [<dir>]`: answers the MCP protocol on stdin and stdout until stdin closes. Without a folder it
+/// serves the index of the folder it was started in.
+priv fn serve_cmd(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, NotIndexed, std.sys.IoError } {
+    if a.len() > 2 { fail Usage { why: usage() } }
+    let dir = if a.len() == 2 {
+        a[1].clone()
+    } else {
+        let root = grafel.places.root_of(grafel.places.cwd()?)?
+        let idx = grafel.places.index_dir(root.clone())?
+        if !std.sys.Fs.exists("$idx/graph.db")? { fail NotIndexed { root } }
+        idx
+    }
+    grafel.mcp.serve(dir)?
 }
 
 /// The word-vector pack, from GRAFEL_VECTORS. Unset and empty are the same: there is none.
@@ -422,8 +477,13 @@ priv fn lang_of(s: str) -> grafel.syntax.Lang fails { Usage } {
     }
 }
 
-/// Where packs are installed.
-priv fn grammar_root() -> str needs { std.sys.Env } { std.sys.Env.var("GRAFEL_GRAMMARS") ?? "grammars/built" }
+/// Where packs are installed. Unset and empty mean the program's own grammars/built.
+priv fn grammar_root() -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let given = std.sys.Env.var("GRAFEL_GRAMMARS") ?? ""
+    if !given.is_empty() { return given }
+    let root = tool_root()?
+    if root == "" { "grammars/built" } else { std.path.join(root, "grammars/built") }
+}
 
 /// Where packs come from. Unset and empty are the same: there is no source.
 priv fn pack_source() -> Option<str> needs { std.sys.Env } {
@@ -434,17 +494,47 @@ priv fn pack_source() -> Option<str> needs { std.sys.Env } {
 priv fn languages() -> Vec<grafel.syntax.Lang> { [.Java, .TypeScript, .Python, .Go, .CSharp] }
 
 /// The folder of the pack of a language.
-priv fn pack_of(l: grafel.syntax.Lang) -> str needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat, grafel.db.DbFlat }
+priv fn pack_of(l: grafel.syntax.Lang) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat, grafel.db.DbFlat }
     fails { std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad } {
-    grafel.syntax.find_pack(grammar_root(), l)?
+    grafel.syntax.find_pack(grammar_root()?, l)?
+}
+
+priv fn query_count(db: grafel.db.Db, sql: str) -> u64 needs { grafel.db.DbFlat } fails { grafel.db.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
+}
+
+/// The one line after `grafel index <folder>`: name, files, functions, calls, languages and seconds.
+priv fn summary_line(root: str, dir: str, spent_ns: u64) -> str needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.db.DbError } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let files = query_count(db, "select count(*) from file")?
+    let funcs = query_count(db, "select count(*) from node where kind = 4")?
+    let calls = query_count(db, "select count(*) from link where kind = 1")?
+    let langs: Vec<str> = []
+    let s = db.prepare("select distinct lang from file order by lang")?
+    defer s.finalize()?
+    while s.step()? {
+        let l = s.column_text(0)?.clone()
+        if l != "" { langs.push(l) }
+    }
+    let name = try { std.path.file_name(root)? } catch { std.NotFound { .. } => root.clone() }
+    let fword = if files == 1 { "file" } else { "files" }
+    let uword = if funcs == 1 { "function" } else { "functions" }
+    let cword = if calls == 1 { "call" } else { "calls" }
+    let secs = spent_ns / 1000000000
+    let tenth = (spent_ns / 100000000) % 10
+    let joined = std.text.join(langs, ", ")
+    "$name: $files $fword, $funcs $uword, $calls $cword; $joined; $secs.$tenth s"
 }
 
 priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, grafel.syntax.TsFlat, grafel.db.DbFlat, grafel.search.DbRank }
-    fails { Usage, Unanswered, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
+    fails { Usage, Unanswered, NotIndexed, Missing, std.NotFound, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad, grafel.syntax.NoSymbol, grafel.syntax.BadQuery,
         grafel.syntax.BadGrammar, grafel.syntax.TooSlow, grafel.syntax.ParseFailed,
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed } {
-    if a.len() < 2 { fail Usage { why: usage() } }
+    if a.len() < 2 && a[0] != "index" && a[0] != "list" && a[0] != "clean" && a[0] != "serve" { fail Usage { why: usage() } }
     for q in grafel.questions.all() {
         if q.name == a[0] {
             question_cmd(q, a.clone())?
@@ -474,22 +564,65 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "stage-db-search" => run_stage(a)?,
         "stage-db-finish" => run_stage(a)?,
         // grafel build <dir>                    the graph files
+        // grafel index [<folder>]                one folder, at its place; with two folders as before
         // grafel index <root> <dir>             every language of the repository: one graph in <dir>, the facts of each in <dir>/<lang>
         "index" => {
             let (o, v) = options(a)?
-            let folder = if v.len() == 3 { v[2].clone() } else { "" }
+            let failure_name = if v.len() == 3 { v[2].clone() } else if v.len() == 2 { v[1].clone() } else { grafel.places.cwd()? }
             try {
-                if v.len() == 3 { index_all(v[1], v[2], o)? }
-                else { fail Usage { why: usage() } }
+                if v.len() == 3 {
+                    let real_root = grafel.places.real(v[1])?
+                    let real_dir = grafel.places.real(v[2])?
+                    index_all(real_root, real_dir, o)?
+                } else if v.len() == 1 || v.len() == 2 {
+                    let t0 = std.perf.now_ns()
+                    let folder = if v.len() == 2 { v[1].clone() } else { grafel.places.cwd()? }
+                    let root = grafel.places.root_of(folder)?
+                    let user = grafel.places.user_home()
+                    let is_home = if user == "" { false } else { root == grafel.places.real(user)? }
+                    if !o.yes && (root == "/" || is_home) {
+                        let what = if root == "/" { "the root folder /" } else { "your home folder $root" }
+                        fail Unanswered { text: "grafel: refusing to index $what: write --yes to index it anyway" }
+                    }
+                    let dir = grafel.places.index_dir(root.clone())?
+                    index_all(root.clone(), dir.clone(), o)?
+                    grafel.places.mark(dir.clone(), root.clone())?
+                    let line = summary_line(root.clone(), dir.clone(), std.perf.now_ns() - t0)?
+                    std.sys.Stdio.write_out("$line\n")?
+                } else {
+                    fail Usage { why: usage() }
+                }
             } catch {
                 // The writes of a run do not name their file (std's write_all keeps no path): the folder is named instead,
                 // so that the message says where it failed and why.
                 std.sys.IoError { path, kind } => {
-                    if path == "" { fail std.sys.IoError { path: folder.clone(), kind } }
+                    if path == "" { fail std.sys.IoError { path: failure_name.clone(), kind } }
                     fail std.sys.IoError { path, kind }
                 },
                 _ => ?,
             }
+        }
+        // grafel list                            every index, with its path, size, age, and gone when its folder is gone
+        "list" => {
+            if a.len() != 1 { fail Usage { why: usage() } }
+            for e in grafel.places.entries()? {
+                let suffix = if e.gone { "  gone" } else { "" }
+                std.sys.Stdio.write_out("${e.root}  ${e.size} B  ${e.age} s ago$suffix\n")?
+            }
+        }
+        // grafel forget [<folder>]               removes the index of a folder (default: here)
+        "forget" => {
+            if a.len() > 2 { fail Usage { why: usage() } }
+            let folder = if a.len() == 2 { a[1].clone() } else { grafel.places.cwd()? }
+            let root = grafel.places.root_of(folder)?
+            let dir = grafel.places.index_dir(root.clone())?
+            if !std.sys.Fs.exists(dir)? { fail Missing { text: "no index for $root yet: run grafel index" } }
+            grafel.places.remove(dir)?
+        }
+        // grafel clean                           removes indexes whose folder, or worktree, is gone
+        "clean" => {
+            if a.len() != 1 { fail Usage { why: usage() } }
+            let _ = grafel.places.clean()?
         }
         // gp grammars list|update [lang]    installed packs and what the source offers
         "grammars" => grammars(a)?,
@@ -525,7 +658,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
 priv const RESOLVE_FORMAT: u64 = 1
 
 /// What one language's run is made of.
-priv fn plan(lang: str, root: str, dir: str, no_calls: bool) -> grafel.facts.Plan needs { std.sys.Env, std.sys.Fs, grafel.syntax.TsFlat, grafel.db.DbFlat }
+priv fn plan(lang: str, root: str, dir: str, no_calls: bool) -> grafel.facts.Plan needs { std.sys.Env, std.sys.Fs, std.sys.Process, grafel.syntax.TsFlat, grafel.db.DbFlat }
     fails { Usage, std.sys.IoError, grafel.syntax.NotInstalled, grafel.syntax.CannotLoad } {
     let l = lang_of(lang)?
     grafel.facts.Plan { root: root.clone(), dir: dir.clone(), pack: pack_of(l)?, lang: l, rules: "rules/$lang", resolve: RESOLVE_FORMAT, no_calls }
@@ -617,7 +750,7 @@ priv fn index_all(root: str, dir: str, o: Opts)
     // Every pack first, so a missing one stops the run before any indexing.
     let t_packs = std.perf.now_ns()
     for l in found {
-        let ready = grafel.packs.ensure(grammar_root(), pack_source(), l)?
+        let ready = grafel.packs.ensure(grammar_root()?, pack_source(), l)?
         if ready.fetched is .Some(version) {
             std.sys.Stdio.write_out("fetched ${grafel.syntax.lang_name(l)} $version\n")?
         }
@@ -764,7 +897,7 @@ priv fn left_out_of_copy(name: str, depth: u64) -> bool {
     names.contains(name) || name.ends_with(".said")
 }
 
-priv fn grammars(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.syntax.TsFlat, grafel.db.DbFlat }
+priv fn grammars(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, grafel.syntax.TsFlat, grafel.db.DbFlat }
     fails { Usage, Unanswered, std.sys.IoError, grafel.syntax.CannotLoad, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.Unfit } {
     if a[1] == "list" && a.len() == 2 { list_grammars()? }
     else if a[1] == "update" && a.len() <= 3 {
@@ -773,9 +906,9 @@ priv fn grammars(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, gr
     } else { fail Usage { why: usage() } }
 }
 
-priv fn list_grammars() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, grafel.packs.BadIndex } {
+priv fn list_grammars() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, grafel.packs.BadIndex } {
     for l in languages() {
-        for line in grafel.packs.listing(grammar_root(), l)? { std.sys.Stdio.write_out("$line\n")? }
+        for line in grafel.packs.listing(grammar_root()?, l)? { std.sys.Stdio.write_out("$line\n")? }
     }
     let .Some(source) = pack_source() else {
         std.sys.Stdio.write_out("no source: GRAFEL_PACK_SOURCE is not set\n")?
@@ -787,9 +920,9 @@ priv fn list_grammars() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails {
 }
 
 /// Without a language, every installed one; with one, that one, installed or not.
-priv fn update_grammars(only: Option<grafel.syntax.Lang>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.syntax.TsFlat, grafel.db.DbFlat }
+priv fn update_grammars(only: Option<grafel.syntax.Lang>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, grafel.syntax.TsFlat, grafel.db.DbFlat }
     fails { Unanswered, std.sys.IoError, grafel.syntax.CannotLoad, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.Unfit } {
-    let root = grammar_root()
+    let root = grammar_root()?
     let wanted: Vec<grafel.syntax.Lang> = []
     match only {
         .Some(l) => wanted.push(l),
@@ -836,7 +969,7 @@ priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files:
         // Without a clock nothing changed since git was asked is assumed: the stamps are taken before.
         if grafel.facts.pays(seen) { gv = grafel.facts.git_view(root, l) }
     }
-    let s = grafel.facts.write(root, dir, grammar_root(), l, grafel.facts.Options { no_calls, who, now }, sources, gv)?
+    let s = grafel.facts.write(root, dir, grammar_root()?, l, grafel.facts.Options { no_calls, who, now }, sources, gv)?
     // The trees of the files CDK needs that have no facts, when there is CDK (docs/formats.md, the calls tree).
     if l == .TypeScript { grafel.cdk.discover(root, dir, pack_of(l)?, files)? }
     // The Go resolver reads go.mod files, which are not source and so not in the facts.
@@ -874,6 +1007,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
         } catch {
             Usage { why } => { std.sys.Stdio.eprintln("grafel: $why"); 2 }
             Unanswered { text } => { std.sys.Stdio.eprintln(text); 1 }
+            NotIndexed { root } => { std.sys.Stdio.eprintln("no index for $root yet: run grafel index"); 4 }
+            Missing { text } => { std.sys.Stdio.eprintln(text); 3 }
             StageFailed { code } => code,
             // A write whose error names no file (std's write_all keeps no path) is named by its command, so that the
             // message says where it failed: the stage (`grafel: stage-db-base: File too large`), or the folder of `index`.

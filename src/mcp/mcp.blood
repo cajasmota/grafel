@@ -50,9 +50,17 @@ priv fn server() -> grafel.mcp.protocol.Server {
     }
 }
 
+/// The index folder for `dir`: itself when it has graph.db, else the index of the folder's repository root.
+priv fn index_of(dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    try {
+        if std.sys.Fs.exists("$dir/graph.db")? { dir.clone() } else { grafel.places.locate(dir)? }
+    } catch { std.sys.IoError { .. } => dir.clone() }
+}
+
 /// Answers one JSON-RPC line, or .None for a notification. Every tool reads only graph.db.
 pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
-    grafel.mcp.protocol.answer(server(), line, { name, args => db_call(dir, name, args) })
+    let at = index_of(dir)
+    grafel.mcp.protocol.answer(server(), line, { name, args => db_call(at, name, args) })
 }
 
 /// Reads lines from stdin until it closes, and answers on stdout.
