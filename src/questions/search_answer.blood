@@ -96,14 +96,14 @@ priv fn sa_tokens(q: str) -> Vec<str> {
     out
 }
 
-/// A word written as a name: a capital inside, a separator, or a digit; or the whole question is one word.
+/// A word written as a name: a capital inside, a separator, or a digit in more than three letters; or the whole question is one word.
 priv fn sa_name_word(w: str, single: bool) -> bool {
     if single { return true }
     let b = std.bytes.of_str(w)
     for i in 0..b.len() {
         let c = b[i]
         if c == '_' || c == '-' || c == '.' || c == '/' { return true }
-        if c >= '0' && c <= '9' { return true }
+        if b.len() > 3 && c >= '0' && c <= '9' { return true }
         if i > 0 && c >= 'A' && c <= 'Z' { return true }
     }
     false

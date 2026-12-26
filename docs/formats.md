@@ -884,7 +884,7 @@ create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- 
   others one line each. Each entity is its name, kind and file:line, with at most three lines under it for the links that
   cross systems first and then its callers and callees in project code (the words are the one table in
   `src/questions/words.blood`); one hit may show up to ten lines. Exact names of question words written as names (a capital
-  inside, `_`, `-`, `.`, `/` or a digit; or a one-word question) come first, at most three. Tests come last and only appear
+  inside, `_`, `-`, `.`, `/` or a digit in a word of more than three letters; or a one-word question) come first, at most three. Tests come last and only appear
   when the question has the word `test`. Neighbours whose files share a folder at least three parts deep stand under a line
   with that folder, and their paths are written from there. The last line is `more: grafel flow NAME` and/or
   `grafel impact NAME`; no hit is `nothing found for ...; try one name with find`. The answer stays under 12,000 characters

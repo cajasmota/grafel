@@ -930,7 +930,7 @@ pub fn is_test_path(p: str) -> bool {
     if grafel.files.is_test(p) { return true }
     if p.contains("test-harness") { return true }
     for part in p.split("/") {
-        if part == "mocks" || part == "testdata" || part == "e2e" || part == "itutil" { return true }
+        if part == "fixture" || part == "fixtures" || part == "mock" || part == "mocks" || part == "__mocks__" || part == "__fixtures__" || part == "testdata" || part == "e2e" || part == "itutil" { return true }
     }
     false
 }
