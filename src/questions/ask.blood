@@ -1,0 +1,261 @@
+/// The questions the graph answers, and the one place where they are named and run.
+/// The command line and the MCP server take the list and the answers from here.
+namespace grafel.questions
+
+/// One argument of a question: its name, whether it must be given, whether it is a whole number, and what it is.
+pub struct Arg { name: str, required: bool, number: bool, about: str }
+
+/// One question: its name, what it answers, and the arguments it takes.
+pub struct Question { name: str, about: str, args: Vec<Arg> }
+
+/// All questions, in the order the usage and the tool list show them.
+pub fn all() -> Vec<Question> {
+    let limit = Arg { name: "limit", required: false, number: true, about: "how many to show: default 20, highest 200" }
+    let name = Arg { name: "name", required: true, number: false, about: "what it is" }
+    let out: Vec<Question> = []
+    out.push(Question {
+        name: "find",
+        about: "Entities with this name: each one's name, kind and file:line. Default limit 20, highest 200.",
+        args: [name.clone(), limit.clone()],
+    })
+    out.push(Question {
+        name: "callers",
+        about: "Who calls this entity: the CALLS links into it, best rank first. Default limit 20, highest 200.",
+        args: [name.clone(), limit.clone()],
+    })
+    out.push(Question {
+        name: "callees",
+        about: "What this entity calls: the CALLS links out of it, best rank first. Default limit 20, highest 200.",
+        args: [name.clone(), limit.clone()],
+    })
+    out.push(Question {
+        name: "flow-from",
+        about: "The flows that start at entities of this name, as grafel flows prints them.",
+        args: [name.clone()],
+    })
+    out.push(Question {
+        name: "search",
+        about: "The ten best entities for a question by words, as find prints them.",
+        args: [Arg { name: "words", required: true, number: false, about: "the words to search for" }],
+    })
+    out.push(Question {
+        name: "cycles",
+        about: "Strongly connected groups of entities and of files.",
+        args: [],
+    })
+    out.push(Question {
+        name: "modules",
+        about: "Links between folders: counts by kind for each pair of modules.",
+        args: [
+            Arg { name: "depth", required: false, number: true, about: "how many folders deep: default 2" },
+            Arg { name: "list", required: false, number: false, about: "a file of folders, one on each line" },
+        ],
+    })
+    out.push(Question {
+        name: "stages",
+        about: "The stages of the infrastructure apps; what is in one stage and not in another, what differs, or all apps.",
+        args: [
+            Arg { name: "in", required: false, number: false, about: "the stage the resources are in" },
+            Arg { name: "not-in", required: false, number: false, about: "the stage the resources are not in" },
+            Arg { name: "kind", required: false, number: false, about: "only resources of this kind" },
+            Arg { name: "differ", required: false, number: false, about: "true to list what differs between in and not-in" },
+        ],
+    })
+    out
+}
+
+priv fn question_of(name: str) -> Option<Question> {
+    for q in all() {
+        if q.name == name { return .Some(q.clone()) }
+    }
+    .None
+}
+
+priv fn has_arg(q: Question, name: str) -> bool {
+    for a in q.args {
+        if a.name == name { return true }
+    }
+    false
+}
+
+/// Checks the given arguments against the question: every required one is there, and no other one is.
+priv fn checked(q: Question, given: Map<str, str>) -> Option<grafel.answers.Text> {
+    for a in q.args {
+        if a.required && !given.contains(a.name) {
+            return .Some(grafel.answers.Text { text: "${q.name} needs ${a.name}: ${a.about}", bad: true })
+        }
+    }
+    for k in given.keys_view() {
+        if !has_arg(q, k) && !(q.name == "flow-from" && k == "all") {
+            return .Some(grafel.answers.Text { text: "${q.name} has no argument $k", bad: true })
+        }
+    }
+    .None
+}
+
+/// A whole decimal number, or .None when the text is not one.
+priv fn number(s: str) -> Option<u64> {
+    try { .Some(std.text.parse_u64(s)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+}
+
+/// The number argument `name`, or the answer that says it is not one. The limit keeps the words of its old message.
+priv fn number_arg(q: Question, given: Map<str, str>, name: str) -> Option<u64> fails { BadNumber } {
+    match given.get_view(name) {
+        .Some(v) => match number(v) {
+            .Some(n) => Option.Some(n),
+            .None => {
+                if name == "limit" {
+                    fail BadNumber { text: "limit must be an integer from 1 to 200" }
+                }
+                fail BadNumber { text: "${q.name} needs $name as a whole number, got \"$v\"" }
+            }
+        },
+        .None => .None,
+    }
+}
+
+priv struct BadNumber { text: str }
+
+/// The answer with its final line break taken off: the command line puts one after it.
+priv fn one_line(s: str) -> str {
+    if s.ends_with("\n") { s[0..s.len() - 1].clone() } else { s.clone() }
+}
+
+/// The word-vector pack, from GRAFEL_VECTORS. Unset and empty are the same: there is none.
+priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
+    let p = std.sys.Env.var("GRAFEL_VECTORS") ?? ""
+    if p.is_empty() { .None } else { .Some(p.clone()) }
+}
+
+/// The graph a walk reads: from graph.db when the folder has one (the lean form), else the graph files.
+priv fn open_graph(dir: str) -> grafel.graph.Graph needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
+    let m = grafel.db_read.snapshot_of(dir)?
+    grafel.graph.Graph.from_mem(dir, move m)?
+}
+
+/// A short name that is not in the word table (one-letter names are left out there) is still found by its exact name.
+priv fn name_lines(dir: str, words: str) -> Vec<str> needs { std.sys.Fs, grafel.db.DbFlat } fails { grafel.db.DbError, std.sys.IoError } {
+    let db = grafel.db_read.open(dir)?
+    defer grafel.db_read.close(move db)?
+    let out: Vec<str> = []
+    for e in grafel.db_read.find(db, words)? {
+        if out.len() >= 10 { break }
+        out.push("${e.name}  ${e.kind}  ${e.file}:${e.line}")
+    }
+    out
+}
+
+/// The questions one by one. A failure of SQLite or a file is caught by `ask` and made into a bad Text.
+priv fn ask_in(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
+    needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank }
+    fails { grafel.db.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    let q = match question_of(question) {
+        .Some(x) => x,
+        .None => return grafel.answers.Text { text: "unknown question $question", bad: true },
+    }
+    match checked(q, given) {
+        .Some(t) => return t,
+        .None => {},
+    }
+    if q.name == "find" || q.name == "callers" || q.name == "callees" {
+        let name = given.get_cloned("name") ?? ""
+        let lim: Option<u64> = try { number_arg(q, given, "limit")? } catch {
+            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+        }
+        return grafel.db_read.answer(dir, q.name.clone(), name, lim)?
+    }
+    if q.name == "flow-from" {
+        let name = given.get_cloned("name") ?? ""
+        let whole = match given.get_view("all") {
+            .Some(v) => v == "true" || v == "1" || v == "yes",
+            .None => false,
+        }
+        let text = if grafel.db_read.present(dir)? {
+            if whole {
+                grafel.flows.from_db(dir, name, true)?
+            } else {
+                let first = grafel.flows.from_db(dir, name.clone(), false)?
+                if first.starts_with("no flow starts at ") {
+                    grafel.flows.from_db(dir, name, true)?
+                } else {
+                    first
+                }
+            }
+        } else {
+            grafel.flows.from_text(dir, name)?
+        }
+        return grafel.answers.Text { text: one_line(text), bad: false }
+    }
+    if q.name == "search" {
+        let words = given.get_cloned("words") ?? ""
+        grafel.dbgraph.question_check(dir)?
+        if grafel.search.has_tables(dir)? {
+            let s = try { grafel.search.DbSearcher.open(dir, vector_pack())? } catch {
+                grafel.search.Bad { why } => return grafel.answers.Text { text: "grafel: $why", bad: true },
+                _ => ?,
+            }
+            defer grafel.search.DbSearcher.close(move s)?
+            let lines = grafel.search.DbSearcher.show(s, .Words, words.clone())?
+            let shown = if lines.len() == 0 && !words.contains(" ") {
+                name_lines(dir, words)?
+            } else {
+                lines
+            }
+            return grafel.answers.Text { text: std.text.join(shown, "\n"), bad: false }
+        }
+        return grafel.answers.Text { text: "grafel: $dir has no search tables; run gp index again", bad: true }
+    }
+    if q.name == "cycles" {
+        let b = if grafel.db_read.present(dir)? {
+            grafel.cycles.text_db(dir)?
+        } else {
+            grafel.cycles.text(dir)?
+        }
+        return grafel.answers.Text { text: one_line(b.into_str_lossy()), bad: false }
+    }
+    if q.name == "modules" {
+        let depth_arg: Option<u64> = try { number_arg(q, given, "depth")? } catch {
+            BadNumber { text } => return grafel.answers.Text { text, bad: true },
+        }
+        let depth: u64 = match depth_arg {
+            .Some(n) => n,
+            .None => 2,
+        }
+        let list = given.get_cloned("list") ?? ""
+        let r = grafel.modules.rule(depth, list)?
+        let b = grafel.modules.text_db(dir, r)?
+        return grafel.answers.Text { text: one_line(b.into_str_lossy()), bad: false }
+    }
+    let into = given.get_cloned("in") ?? ""
+    let not_in = given.get_cloned("not-in") ?? ""
+    let kind = given.get_cloned("kind") ?? ""
+    let differ = false
+    match given.get_view("differ") {
+        .Some(v) => {
+            if v == "true" || v == "1" || v == "yes" { differ = true }
+            else if v == "false" || v == "0" || v == "no" || v == "" { differ = false }
+            else { return grafel.answers.Text { text: "stages needs differ as true or false, got \"$v\"", bad: true } }
+        }
+        .None => {},
+    }
+    if into == "" && (not_in != "" || differ) || differ && not_in == "" {
+        return grafel.answers.Text { text: "stages: differ needs in and not-in, and not-in needs in", bad: true }
+    }
+    let g = open_graph(dir)?
+    defer grafel.graph.Graph.close(move g)
+    grafel.answers.stages(g, into, not_in, kind, differ)
+}
+
+/// Answers `question` for `dir` with the arguments `given`. A failure of SQLite or a file is a bad Text whose message
+/// is the one the command line gave for it.
+pub fn ask(dir: str, question: str, given: Map<str, str>) -> grafel.answers.Text
+    needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+    try { ask_in(dir, question, given)? } catch {
+        grafel.db.DbError { code, text } => grafel.answers.Text { text: "grafel: graph.db: SQLite error $code: $text", bad: true },
+        std.sys.IoError { path, kind } => {
+            let where_ = if path == "" { question.clone() } else { path }
+            grafel.answers.Text { text: "grafel: $where_: $kind", bad: true }
+        }
+        grafel.wire.Corrupt { at } => grafel.answers.Text { text: "grafel: corrupt data at byte $at", bad: true },
+    }
+}

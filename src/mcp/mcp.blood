@@ -5,39 +5,58 @@ namespace grafel.mcp
 /// Lines longer than this many bytes are refused with an error, not read.
 priv fn max_line() -> u64 { 1048576 }
 
-/// The server's identity and its three tools.
+/// The JSON schema of one question, made from its arguments.
+priv fn schema(q: grafel.questions.Question) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"type\":\"object\",\"properties\":{")
+    let first = true
+    for a in q.args {
+        if !first { out.push_str(",") }
+        first = false
+        out.push_str("\"")
+        out.push_str(a.name)
+        out.push_str("\":{\"type\":\"")
+        if a.number { out.push_str("integer") } else { out.push_str("string") }
+        out.push_str("\",\"description\":")
+        std.json.push_str_with(mut out, a.about, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+        if a.name == "limit" { out.push_str(",\"minimum\":1,\"maximum\":200") }
+        out.push_str("}")
+    }
+    out.push_str("},\"required\":[")
+    let first_req = true
+    for a in q.args {
+        if !a.required { continue }
+        if !first_req { out.push_str(",") }
+        first_req = false
+        out.push_str("\"")
+        out.push_str(a.name)
+        out.push_str("\"")
+    }
+    out.push_str("]}")
+    out.into_str_lossy()
+}
+
+/// The server's identity and its tools: one for each question in grafel.questions.
 priv fn server() -> grafel.mcp.protocol.Server {
     let tools: Vec<grafel.mcp.protocol.Tool> = []
-    tools.push(grafel.mcp.protocol.Tool {
-        name: "find",
-        description: "Entities with this name: each one's name, kind and file:line. Default limit 20, highest 200.",
-        schema: "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}},\"required\":[\"name\"]}",
-    })
-    tools.push(grafel.mcp.protocol.Tool {
-        name: "callers",
-        description: "Who calls this entity: the CALLS links into it, best rank first. Default limit 20, highest 200.",
-        schema: "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}},\"required\":[\"name\"]}",
-    })
-    tools.push(grafel.mcp.protocol.Tool {
-        name: "callees",
-        description: "What this entity calls: the CALLS links out of it, best rank first. Default limit 20, highest 200.",
-        schema: "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200}},\"required\":[\"name\"]}",
-    })
+    for q in grafel.questions.all() {
+        tools.push(grafel.mcp.protocol.Tool { name: q.name.clone(), description: q.about.clone(), schema: schema(q) })
+    }
     grafel.mcp.protocol.Server {
         name: "gp",
         version: "0",
-        instructions: "Read-only answers from graph.db: find entities by name, and their callers and callees.",
+        instructions: "Read-only answers from graph.db: find, callers, callees, flow-from, search, cycles, modules and stages.",
         tools,
     }
 }
 
 /// Answers one JSON-RPC line, or .None for a notification. Every tool reads only graph.db.
-pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Fs, grafel.db.DbFlat } {
+pub fn answer(dir: str, line: [u8]) -> Option<str> needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
     grafel.mcp.protocol.answer(server(), line, { name, args => db_call(dir, name, args) })
 }
 
 /// Reads lines from stdin until it closes, and answers on stdout.
-pub fn serve(dir: str) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { std.sys.IoError } {
+pub fn serve(dir: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { std.sys.IoError } {
     let pending = std.bytes.Bytes.new()
     let skipping = false
     let more = true
@@ -75,7 +94,7 @@ pub fn serve(dir: str) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fai
 
 /// Answers one line and writes the answer with its line break at once. The bool is false when stdout is closed,
 /// or when writing failed for another reason: either way the server stops.
-priv fn send(dir: str, line: [u8]) -> bool needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } {
+priv fn send(dir: str, line: [u8]) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } {
     match answer(dir, line) {
         .None => true,
         .Some(s) => {
@@ -85,26 +104,38 @@ priv fn send(dir: str, line: [u8]) -> bool needs { std.sys.Fs, std.sys.Stdio, gr
     }
 }
 
-/// A graph tool on a folder of graph.db: the database is opened for this question and closed after it (grafel.db_read, as
-/// the commands), so a file that a later index replaced is the one the next question reads.
-priv fn db_call(dir: str, tool: str, args: [u8]) -> grafel.mcp.protocol.ToolOut needs { std.sys.Fs, grafel.db.DbFlat } {
-    let c = std.json.Cursor.new(args)
-    let name = try { c.opt_str("name")? } catch { std.json.Bad { .. } => .None }
-    let entity = match name {
-        .Some(x) => x,
-        .None => return grafel.mcp.protocol.ToolOut { text: "the argument name must be a string", bad: true },
-    }
-    let lim = try { c.opt_u64("limit")? } catch { std.json.Bad { .. } => .Some(0) }
+/// A question on a folder of graph.db. Its arguments come as a JSON object, and are handed to grafel.questions.ask.
+priv fn db_call(dir: str, tool: str, args: [u8]) -> grafel.mcp.protocol.ToolOut needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } {
+    let given: Map<str, str> = []
     try {
-        if !grafel.db_read.present(dir)? {
-            fail std.sys.IoError { path: "$dir/graph.db", kind: .NotFound }
+        let c = std.json.Cursor.new(args)
+        let it = c
+        loop {
+            match it.next_field()? {
+                .None => break,
+                .Some(f) => {
+                    let key = std.text.from_utf8_slice(f.key_raw)?
+                    let k = f.value.kind()?
+                    if k == std.json.Kind.Str {
+                        given.insert(key, f.value.as_str()?)
+                    } else if k == std.json.Kind.Number {
+                        let n = f.value.as_i64()?
+                        given.insert(key, "$n")
+                    } else if k == std.json.Kind.Bool {
+                        let b = f.value.as_bool()?
+                        given.insert(key, if b { "true" } else { "false" })
+                    } else {
+                        return grafel.mcp.protocol.ToolOut { text: "the argument $key must be a string, a number or a boolean", bad: true }
+                    }
+                }
+            }
         }
-        let t = grafel.db_read.answer(dir, tool, entity, lim)?
-        grafel.mcp.protocol.ToolOut { text: t.text, bad: t.bad }
     } catch {
-        grafel.db.DbError { code, text } => grafel.mcp.protocol.ToolOut { text: "the graph cannot be read (SQLite error $code): $text", bad: true },
-        std.sys.IoError { path, kind } => grafel.mcp.protocol.ToolOut { text: "the graph cannot be read: $path: $kind", bad: true },
+        std.json.Bad { .. } => return grafel.mcp.protocol.ToolOut { text: "the arguments must be a JSON object of values", bad: true },
+        std.Malformed { .. } => return grafel.mcp.protocol.ToolOut { text: "the arguments are not valid UTF-8", bad: true },
     }
+    let t = grafel.questions.ask(dir, tool, given)
+    grafel.mcp.protocol.ToolOut { text: t.text, bad: t.bad }
 }
 
 /// Whether a line holds nothing but spaces, tabs and carriage returns. Such a line is skipped.

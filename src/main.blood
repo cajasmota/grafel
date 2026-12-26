@@ -252,23 +252,36 @@ pub fn ptime(label: str, t0: u64) needs { std.sys.Env, std.sys.Stdio } {
     let _ = std.sys.Stdio.eprintln("parent $label: $us us")
 }
 
-/// The commands, for the usage message.
+/// The commands, for the usage message: the questions from grafel.questions, and the commands that are not questions.
 priv fn usage() -> str {
-    "usage: grafel find <dir> <name> [limit]\n       grafel callers <dir> <name> [limit]\n       grafel callees <dir> <name> [limit]\n       grafel analyze <dir>\n       grafel communities <dir> [limit]\n       grafel community <dir> <name>\n       grafel important <dir> [limit]\n       grafel stages <dir> [--in stage [--not-in stage] [--differ] [--kind kind]]\n       grafel flows <dir>\n       grafel flow-from <dir> <name>\n       grafel communities-in <dir> <folder> [min] [--members]\n       grafel flow <dir> <name|\"\"> [limit]\n       grafel serve <dir>\n       grafel bench <dir> <count> <seed>\n       grafel index <lang> <root> <dir>\n       grafel index <root> <dir> [--lean [--cdk <folder>]] [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait]\n       grafel grammars list\n       grafel grammars update [lang]\n       grafel facts <lang> <root> <dir>\n       grafel resolve <lang> <dir>\n       grafel build <dir>\n       grafel group-add <group> <name> <index folder>\n       grafel group-refresh <group>\n       grafel group-remove <group> <name>\n       grafel group-show <group>\n       grafel group-missing <group> [name]\n       grafel group-callers <group> <member> <name>\n       grafel group-from <group> <member> <name>\n       grafel rows <lang> <root> <file>..."
+    let lines: Vec<str> = []
+    for q in grafel.questions.all() {
+        let line = std.bytes.Bytes.new()
+        line.push_str("grafel ${q.name} <dir>")
+        for a in q.args {
+            if a.required {
+                line.push_str(" <${a.name}>")
+            } else if a.number {
+                line.push_str(" [--${a.name} <n>]")
+            } else {
+                line.push_str(" [--${a.name} <value>]")
+            }
+        }
+        lines.push(line.into_str_lossy())
+    }
+    lines.push("grafel index <root> <dir> [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait]")
+    lines.push("grafel serve <dir>")
+    lines.push("grafel grammars list|update [lang]")
+    lines.push("grafel group-add <group> <name> <index folder>")
+    lines.push("grafel group-refresh <group>")
+    lines.push("grafel group-remove <group> <name>")
+    lines.push("grafel group-show <group>")
+    lines.push("grafel group-missing <group> [name]")
+    lines.push("grafel group-callers <group> <member> <name>")
+    lines.push("grafel group-from <group> <member> <name>")
+    "usage: ${std.text.join(lines, "\n       ")}"
 }
 
-/// A whole decimal number, or .None when the text is not one.
-priv fn number(s: str) -> Option<u64> {
-    try { .Some(std.text.parse_u64(s)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
-}
-
-/// The graph a walk reads: from graph.db when the folder has one (the lean form), else the graph files.
-priv fn open_graph(dir: str) -> grafel.graph.Graph needs { std.sys.Fs, grafel.db.DbFlat } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
-    let m = grafel.db_read.snapshot_of(dir)?
-    grafel.graph.Graph.from_mem(dir, move m)?
-}
-
-/// `grafel find|callers|callees <dir> <name> [limit]`: the text of grafel.answers on stdout, or an error on stderr.
 /// The groups of repositories: the answers of grafel.group, written as they are.
 priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, grafel.db.DbFlat } fails { Usage, Unanswered, std.sys.IoError, grafel.db.DbError } {
     let what = a[0].clone()
@@ -299,52 +312,78 @@ priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, g
     std.sys.Stdio.write_out(std.bytes.of_str(out))?
 }
 
-priv fn ask(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, Unanswered, std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
-    if a.len() != 3 && a.len() != 4 { fail Usage { why: usage() } }
-    let lim: Option<u64> = if a.len() == 4 {
-        match number(a[3]) {
-            .Some(v) => .Some(v),
-            .None => fail Unanswered { text: "limit must be an integer from 1 to 200" },
-        }
-    } else {
-        .None
+/// Whether question `q` takes an argument called `name`.
+priv fn q_has(q: grafel.questions.Question, name: str) -> bool {
+    for a in q.args {
+        if a.name == name { return true }
     }
-    let t = grafel.db_read.answer(a[1], a[0], a[2], lim)?
-    if t.bad { fail Unanswered { text: t.text } }
-    std.sys.Stdio.write_out("${t.text}\n")?
+    q.name == "flow-from" && name == "all"
 }
 
-/// `grafel stages <dir> ...`: the stages of the infrastructure apps.
-priv fn ask_stages(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, Unanswered, std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
+/// `grafel QUESTION <dir> [first argument] [--name value ...]`: a question from grafel.questions, answered by it.
+priv fn question_cmd(q: grafel.questions.Question, a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, Unanswered, std.sys.IoError } {
     if a.len() < 2 { fail Usage { why: usage() } }
-    let into = ""
-    let not_in = ""
-    let kind = ""
-    let differ = false
+    let given: Map<str, str> = []
+    let positional: Vec<str> = []
     let i: u64 = 2
     while i < a.len() {
-        if a[i] == "--differ" {
-            differ = true
+        let w = a[i].clone()
+        if w.starts_with("--") {
+            let opt = w[2..w.len()].clone()
+            if !q_has(q, opt) { fail Usage { why: "${q.name} has no argument $opt" } }
+            if opt == "differ" || (q.name == "flow-from" && opt == "all") {
+                if i + 1 < a.len() && !a[i + 1].starts_with("--") {
+                    given.insert(opt, a[i + 1].clone())
+                    i += 2
+                } else {
+                    given.insert(opt, "true")
+                    i += 1
+                }
+                continue
+            }
             i += 1
-            continue
+            if i >= a.len() { fail Usage { why: "${q.name} needs a value for --$opt" } }
+            given.insert(opt, a[i].clone())
+            i += 1
+        } else {
+            positional.push(w)
+            i += 1
         }
-        if i + 1 >= a.len() { fail Usage { why: usage() } }
-        if a[i] == "--in" { into = a[i + 1].clone() }
-        else if a[i] == "--not-in" { not_in = a[i + 1].clone() }
-        else if a[i] == "--kind" { kind = a[i + 1].clone() }
-        else { fail Usage { why: usage() } }
-        i += 2
     }
-    if into == "" && (not_in != "" || differ) || differ && not_in == "" { fail Usage { why: usage() } }
-    let g = open_graph(a[1])?
-    defer grafel.graph.Graph.close(move g)
-    let t = grafel.answers.stages(g, into, not_in, kind, differ)
+    if q.name == "search" {
+        if positional.len() > 0 {
+            let pos = std.text.join(positional, " ")
+            let words = match given.get_cloned("words") {
+                .Some(prev) => "$prev $pos",
+                .None => pos,
+            }
+            given.insert("words", words)
+        }
+    } else {
+        let pi: u64 = 0
+        for arg in q.args {
+            if pi >= positional.len() { break }
+            if !given.contains(arg.name) {
+                given.insert(arg.name.clone(), positional[pi].clone())
+                pi += 1
+            }
+        }
+        if pi < positional.len() {
+            fail Usage { why: "${q.name} has no argument ${positional[pi]}" }
+        }
+    }
+    for arg in q.args {
+        if arg.required && !given.contains(arg.name) {
+            fail Usage { why: "${q.name} needs ${arg.name}: ${arg.about}" }
+        }
+    }
+    let t = grafel.questions.ask(a[1].clone(), q.name.clone(), given)
     if t.bad { fail Unanswered { text: t.text } }
-    std.sys.Stdio.write_out("${t.text}\n")?
+    if t.text != "" { std.sys.Stdio.write_out("${t.text}\n")? }
 }
 
 /// `grafel serve <dir>`: answers the MCP protocol on stdin and stdout until stdin closes.
-priv fn serve_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError } {
+priv fn serve_cmd(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, std.sys.IoError } {
     if a.len() != 2 { fail Usage { why: usage() } }
     grafel.mcp.serve(a[1])?
 }
@@ -353,41 +392,6 @@ priv fn serve_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFl
 priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
     let p = std.sys.Env.var("GRAFEL_VECTORS") ?? ""
     if p.is_empty() { .None } else { .Some(p.clone()) }
-}
-
-priv fn search_mode(s: str) -> grafel.search.Mode fails { Usage } {
-    match grafel.search.mode_of(s) {
-        .Some(m) => m,
-        .None => fail Usage { why: "the mode is words, meaning or joined" },
-    }
-}
-
-/// `grafel search <dir> <mode> <question>`: the ten best entities, as `find` prints them.
-priv fn search_cmd(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat, grafel.search.DbRank } fails { Usage, Unanswered, std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
-    if a.len() != 4 { fail Usage { why: usage() } }
-    let mode = search_mode(a[2])?
-    // The tables of graph.db answer when it has them, and print from graph.db too: their ids are not the lean
-    // graph's numbers after an edit. GRAFEL_SEARCH_FILES=1 asks search.idx instead, and prints from the lean graph.
-    // A damaged graph.db gives no answer: the whole check runs before anything is read from it.
-    grafel.dbgraph.question_check(a[1])?
-    if grafel.search.has_tables(a[1])? {
-        let s = open_tables(a[1], mode)?
-        defer grafel.search.DbSearcher.close(move s)?
-        for line in grafel.search.DbSearcher.show(s, mode, a[3])? { std.sys.Stdio.write_out("$line\n")? }
-        return
-    }
-    fail Unanswered { text: "grafel: ${a[1]} has no search tables; run gp index again" }
-}
-
-/// The tables of graph.db in `dir`, for questions; a failure is said in the words of the command.
-priv fn open_tables(dir: str, mode: grafel.search.Mode) -> grafel.search.DbSearcher needs { std.sys.Env, std.sys.Fs, grafel.db.DbFlat, grafel.search.DbRank } fails { Unanswered, std.sys.IoError, grafel.db.DbError } {
-    if mode != .Words && vector_pack() is .None {
-        fail Unanswered { text: "grafel: a question by meaning needs a word-vector pack: set GRAFEL_VECTORS" }
-    }
-    try { grafel.search.DbSearcher.open(dir, vector_pack())? } catch {
-        grafel.search.Bad { why } => fail Unanswered { text: "grafel: $why" },
-        _ => ?,
-    }
 }
 
 priv fn lang_of(s: str) -> grafel.syntax.Lang fails { Usage } {
@@ -423,32 +427,20 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, grafel.db.DbError, grafel.build.Dangling, grafel.syntax.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed } {
     if a.len() < 2 { fail Usage { why: usage() } }
+    for q in grafel.questions.all() {
+        if q.name == a[0] {
+            question_cmd(q, a.clone())?
+            return
+        }
+    }
     match a[0] {
         // grafel rows <lang> <root> <file>...   facts of single files, unsorted
         // grafel facts <lang> <root> <dir>      all files, with reuse
         // grafel resolve <lang> <dir>           dir/syntax.facts to dir/entities.facts and links.facts
         // grafel algo <dir>                     the graph algorithms, as text
         // grafel flows <dir>                    the process flows, as text (the reference's own text)
-        // grafel flow-from <dir> <name>         the flows that start at <name>, walked when asked, as `grafel flows` prints them
-        "flow-from" => {
-            // A fourth word `--all` (not in the usage; folders of graph.db only) lifts the limits of the walk and of the
-            // chain's length, for tools/accept-questions.py.
-            let whole = a.len() == 4 && a[3] == "--all"
-            if a.len() != 3 && !whole { fail Usage { why: usage() } }
-            if grafel.db_read.present(a[1])? { std.sys.Stdio.write_out(grafel.flows.from_db(a[1], a[2], whole)?)?; return }
-            std.sys.Stdio.write_out(grafel.flows.from_text(a[1], a[2])?)?
-        }
         // grafel communities-in <dir> <folder> [min] [--members]   the communities of one folder, on its own links
         // grafel partition <dir>                communities and rare links only, in the format of `grafel algo`
-        // grafel cycles <dir>                   strongly connected groups of entities and of files
-        "cycles" => {
-            if a.len() != 2 { fail Usage { why: usage() } }
-            // A folder with graph.db is read from it; the old form keeps its graph files.
-            if grafel.db_read.present(a[1])? { std.sys.Stdio.write_out(grafel.cycles.text_db(a[1])?.view_of())?; return }
-            std.sys.Stdio.write_out(grafel.cycles.text(a[1])?.view_of())?
-        }
-        // grafel modules <dir> [--depth N | --list <file>]   links between folders
-        "modules" => modules_cmd(a)?,
         // grafel analyze <dir>                  computes and stores the analysis beside the graph
         // gp communities|community|important <dir> ...   the analysis questions, from the stored files
         // grafel flow <dir> <name|""> [limit]   the stored flows that start at <name>, or the longest ones with ""
@@ -483,10 +475,6 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         }
         // gp grammars list|update [lang]    installed packs and what the source offers
         "grammars" => grammars(a)?,
-        // gp find|callers|callees <dir> <name> [limit]   the answers of grafel.answers
-        "find" => ask(a)?,
-        "callers" => ask(a)?,
-        "callees" => ask(a)?,
         // gp group-add|refresh|remove|show|missing|callers|from ...   groups of repositories
         "group-add" => group_cmd(a)?,
         "group-refresh" => group_cmd(a)?,
@@ -495,35 +483,12 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "group-missing" => group_cmd(a)?,
         "group-callers" => group_cmd(a)?,
         "group-from" => group_cmd(a)?,
-        // grafel search-index <root> <graph dir> [out] [blind]   search.idx, and search.vec when GRAFEL_VECTORS names a pack
-        // grafel search <dir> <words|meaning|joined> <question>   the ten entities that match a question best
-        "search" => search_cmd(a)?,
-        // grafel search-batch <dir> <mode> <question file>   entity numbers for each line, for measuring
         // grafel serve <dir>                    the MCP server on stdin and stdout
-        "stages" => ask_stages(a)?,
         "serve" => serve_cmd(a)?,
         // grafel bench <dir> <count> <seed>     timings and memory on stdout
         // grafel db-probe <what> ...             grafel.db run by hand, for bench/db-check.py (not in the usage)
         _ => fail Usage { why: "unknown command ${a[0]}\n${usage()}" },
     }
-}
-
-/// `grafel modules <dir> [--depth N | --list <file>]`.
-priv fn modules_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, grafel.db.DbFlat } fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.db.DbError } {
-    if a.len() != 2 && a.len() != 4 { fail Usage { why: usage() } }
-    let depth: u64 = 2
-    let list = ""
-    if a.len() == 4 {
-        if a[2] == "--list" { list = a[3].clone() }
-        else if a[2] == "--depth" {
-            match number(a[3]) {
-                .Some(v) => depth = v,
-                .None => fail Usage { why: usage() },
-            }
-        } else { fail Usage { why: usage() } }
-    }
-    let r = grafel.modules.rule(depth, list)?
-    std.sys.Stdio.write_out(grafel.modules.text_db(a[1], r)?.view_of())?
 }
 
 /// What the resolver of this program does. Raise it when its links change for the same facts.

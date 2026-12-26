@@ -112,16 +112,7 @@ def one(name, write):
         if os.path.exists(f"{want}/answers.txt"):
             a = ""
             for l in open(f"{want}/answers.txt", encoding="utf-8"):
-                if l.startswith("$ "):
-                    w = l[2:].split()
-                    if w and w[0] == "search":
-                        known = len(w) >= 3 and w[1] in ("words", "meaning", "joined")
-                        mode = w[1] if known else "words"
-                        query = " ".join(w[2:] if known else w[1:])
-                        r = run("./grafel", "search", f"{tmp}/i", mode, query)
-                    else:
-                        r = run("./grafel", w[0], f"{tmp}/i", *w[1:])
-                    a += l + r.stdout + r.stderr
+                if l.startswith("$ "): w = l[2:].split(); r = run("./grafel", w[0], f"{tmp}/i", *w[1:]); a += l + r.stdout + r.stderr
             got["answers.txt"] = a
         diff = ""
         for f, g in got.items():
