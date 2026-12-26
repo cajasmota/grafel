@@ -2,7 +2,6 @@
 /// docs/formats.md. The Go version is bench/go-tuned/search.go; both write the same bytes.
 namespace grafel.search
 
-/// What the search files or the pack are not: the text says which.
 pub struct Bad { why: str }
 
 priv const MAX_WORD: u64 = 40
@@ -10,10 +9,8 @@ priv const MAX_WORD: u64 = 40
 priv const NAME_WEIGHT: u32 = 3
 /// The model reads at most this many words of one entity.
 priv const MAX_PIECES: u64 = 512
-/// Entity vectors are brought into -127..127.
 priv const TOP: i64 = 127
 
-// ---- words ----
 
 /// The parts of every name in one text, lower case, one after another in `b`; `ends` says where each stops.
 struct Words { b: std.bytes.Bytes, ends: Vec<u32> }
@@ -90,7 +87,6 @@ priv fn ends(w: [u8], tail: [u8]) -> bool {
     true
 }
 
-// ---- a table of distinct words, numbered in the order they came ----
 
 struct Terms { text: std.bytes.Bytes, starts: Vec<u32>, slots: Vec<u32> }
 
@@ -116,7 +112,6 @@ priv fn same(a: [u8], b: [u8]) -> bool {
     true
 }
 
-/// The slot that holds `w`, or the free one where it belongs.
 priv fn Terms.slot(t: Terms, w: [u8]) -> u64 {
     let mask = t.slots.len() - 1
     let i = fnv(w) & mask
@@ -124,7 +119,6 @@ priv fn Terms.slot(t: Terms, w: [u8]) -> u64 {
     i
 }
 
-/// The number of `w`, and whether it is new.
 fn Terms.add(mut t: Terms, w: [u8]) -> (u32, bool) {
     let i = Terms.slot(t, w)
     if t.slots[i] != 0 { return (t.slots[i] - 1, false) }
@@ -151,14 +145,12 @@ fn stop_words() -> Terms {
     t
 }
 
-/// The word as the word index holds it, in `out`; false when it is left out.
 fn index_word(w: [u8], stop: Terms, mut out: std.bytes.Bytes) -> bool {
     if w.len() < 2 || Terms.has(stop, w) { return false }
     stem_into(w, mut out)
     true
 }
 
-/// Term `s` adds to `known`, stemmed as the word index holds it.
 priv fn add_known(s: [u8], stop: Terms, mut known: Set<str>) {
     let words = Words.new()
     split_into(s, mut words)
@@ -174,14 +166,12 @@ priv fn add_known(s: [u8], stop: Terms, mut known: Set<str>) {
     }
 }
 
-/// Whether `w` is only digits.
 priv fn number_word(w: [u8]) -> bool {
     if w.len() == 0 { return false }
     for c in w { if c < '0' || c > '9' { return false } }
     true
 }
 
-/// A key word of the languages, written as `split_into` has it.
 priv fn keyword_word(w: [u8]) -> bool {
     let s = std.text.from_utf8_slice(w) ?? ""
     s == "func" || s == "return" || s == "if" || s == "else" || s == "for" || s == "range" || s == "nil" ||
@@ -217,14 +207,12 @@ pub fn body_words(text: [u8], name: [u8], file: [u8], sig: [u8], com: [u8], mut 
     }
 }
 
-/// A common word left out of a question as well as the stop words the index already omits.
 priv fn extra_question_word(w: str) -> bool {
     let list = "how does did are was were what which who when where why this that these its into can could must before after has have had get one there each used use call today normally still only same own between such"
     for x in list.split(" ") { if x == w { return true } }
     false
 }
 
-/// The stemmed words of a question, without stop words or the extra common words, each once in order.
 pub fn question_terms(query: str) -> Vec<str> {
     let stop = stop_words()
     let words = Words.new()
@@ -250,7 +238,6 @@ pub fn question_terms(query: str) -> Vec<str> {
     out
 }
 
-// ---- the text of an entity ----
 
 /// A source file and the start of each of its lines, plus the end + 1.
 struct Source { data: Vec<u8>, lines: Vec<u32> }
@@ -304,7 +291,6 @@ priv fn find_three(s: [u8], q: [u8]) -> u64 {
     n
 }
 
-/// Appends a part of the text, on a line of its own.
 priv fn put_part(mut out: std.bytes.Bytes, part: [u8]) {
     out.push_bytes(part)
     out.push_byte('\n')
@@ -341,7 +327,6 @@ fn signature(f: Source, line: u64, py: bool, mut out: std.bytes.Bytes) {
     }
 }
 
-/// The lines of the comment above the entity, and of its docstring.
 fn comment(f: Source, line: u64, py: bool, mut out: std.bytes.Bytes) {
     let above = line - 1
     if above > line_count(f) { return }

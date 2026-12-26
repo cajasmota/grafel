@@ -1,15 +1,10 @@
-/// The search tables of graph.db (T40d; docs/formats.md, "graph.db"). `word` is a contentless FTS5 table: its rowid is
-/// the node id, and its text is the words of the node, each as many times as the search counts it (`take`, with the same
-/// splitting, stop words and stemming as search.idx). `searched` has one row for each file, and one for the group of the
-/// nodes that have no file of their own (id 0): the file's path, its content hash (from syntax.index), the digest of its
-/// nodes, and the ids of its nodes. `vec` has one row for each group, with the vectors of its nodes, only with a word-vector
-/// pack. `stage-db-search` writes them into the part of graph.db that `stage-db-cross` or `stage-db-edit` left open, or into
-/// a copy of graph.db when there is no part (lean_index.blood, a change that no lean fact shows); `stage-db-finish` ends it.
+/// The search tables of graph.db (docs/formats.md, "graph.db"). `word` is a contentless FTS5 table: its rowid is the node id, and its
+/// text the words of the node, each as many times as the search counts it (same splitting, stop words and stemming as search.idx).
+/// `searched` has one row per file and per group.
 namespace grafel.search
 
-/// The format of these tables and of the words of a node. The `search` row of `meta` says which format and which pack
-/// the tables were made with; another one is written whole. Raise it when the words or the vectors change for one graph,
-/// or when a table gets a column (2: `searched` has the rows and tokens of each group, for grafel_rank).
+/// The format of these tables and of the words of a node. The `search` row of `meta` holds the format and the pack; another one is written whole.
+/// Raise it when the words or the vectors change for one graph, or when a table gets a column.
 pub const SEARCH_FORMAT: u64 = 3
 
 /// The start of a group's digest (FNV-1a's basis, as db_graph.blood's).
@@ -19,17 +14,10 @@ priv const SIG_BASIS: u64 = 14695981039346656037
 /// (u32 each, little-endian). The next run deletes these rows when it writes the group again.
 struct Stored { path: str, content: Vec<u8>, sig: i64, nodes: Vec<u8> }
 
-/// A file that this run writes again, with what it was read as.
 struct Dec { id: i64, path: str, node: i64, content: Vec<u8>, sig: i64 }
 
-/// The group being written: its id (0 for the nodes with no file), its path and source, its content hash, its digest, the
-/// ids written (u32 each; the vec entry's nodes are the same), and the vec entry's norms and values.
 struct Cur { id: i64, path: str, src: Source, hash: Vec<u8>, sig: i64, nodes: std.bytes.Bytes, norms: std.bytes.Bytes, values: std.bytes.Bytes,
-    /// The rows of the group (its nodes) and the tokens of its words: the totals grafel_rank takes.
     rows: i64, tokens: i64
-    /// The root, the GRAFEL_OPENS file (opens.blood), and the file whose source the nodes' lines are read from (`src_path`:
-    /// "" for none). `lines` holds the signature, comment and function body words of each line of that file from
-    /// syntax.text (`has_text` says whether the file has a text at all); `have_src` says whether `src` is read yet.
     root: str, opens: str, src_path: str, lines: Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)>, has_text: bool, have_src: bool,
     sig_buf: std.bytes.Bytes, com_buf: std.bytes.Bytes, body_buf: std.bytes.Bytes }
 
@@ -54,7 +42,6 @@ priv fn sql_rest() -> str {
     "select n.id, f.path, n.name, n.line, n.kind, n.owner from node n left join file f on f.node = n.file where n.line != 0 and (n.file is null or n.id >= 1000000000) and n.id not in (select node from file where node is not null) order by f.path, n.ord"
 }
 
-/// The nodes of one file, in the order of `ord` (the same order sql_files gives them in).
 priv fn sql_nodes_of() -> str {
     "select n.id, n.name, n.line, n.kind, n.owner from node n where n.file = ?1 and n.line != 0 and n.id < 1000000000 order by n.ord"
 }
@@ -62,13 +49,10 @@ priv fn sql_nodes_of() -> str {
 /// Every type, with its owner (0 for none) and name: a method is shown as `Type.name` (lean_graph.blood, shown_into).
 priv fn sql_types() -> str { "select id, owner, name from node where kind = 3" }
 
-/// The name a node is shown by: a method or other member (kind 3 or 4) of a type is `Outer.Type.name`, as the graph's
-/// own name is (lean_graph.blood, shown_into); the others are their own name.
 fn shown_name(types: Map<u64, (u64, str)>, kind: i64, owner: u64, name: str) -> str {
     if (kind == 3 || kind == 4) && owner != 0 && types.contains(owner) { "${type_shown(types, owner)}.$name" } else { name.clone() }
 }
 
-/// A type's shown name: its owner's, when that is a type too, then its own.
 fn type_shown(types: Map<u64, (u64, str)>, id: u64) -> str {
     match types.get_view(id) {
         .Some(t) => {
@@ -89,16 +73,12 @@ priv fn node_sig(h: u64, name: str, line: i64) -> u64 {
     (v ^ line.to_u64()) * 1099511628211
 }
 
-/// The digest as the table holds it: a number that is not negative (its top bit is cleared).
 priv fn sig_out(h: u64) -> i64 { (h & 9223372036854775807).to_i64() }
 
-/// The search format as the `search` row of `meta` holds it: this format, and the word-vector pack's path ("" for none).
 priv fn search_meta(pack: str) -> str { "$SEARCH_FORMAT $pack" }
 
-/// Writes the search tables into the part of graph.db in `dir`, in one transaction, and keeps the part open for
-/// `stage-db-finish`. With no part, graph.db is copied first (`Db.open_part_copy`): that is a change of the sources that
-/// no lean fact shows (lean_index.blood), and the tables are then renewed on the copy. A failure removes the part: the old
-/// graph.db stays as it was.
+/// Writes the search tables into the part of graph.db in `dir`, in one transaction, and keeps the part open for `stage-db-finish`.
+/// With no part, graph.db is copied first: a source change that no lean fact shows (lean_index.blood) renews the tables.
 pub fn stage_db_search(root: str, dir: str, pack: Option<str>, blind: str) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let in_part = std.sys.Fs.exists("$dir/graph.db.part")?
     let db = if in_part { bloody.sqlite.Db.reopen_new("$dir/graph.db")? } else { bloody.sqlite.Db.open_part_copy("$dir/graph.db", false)? }
@@ -152,10 +132,8 @@ priv fn blind_set(path: str) -> Set<u32> needs { std.sys.Fs } fails { std.sys.Io
     blind
 }
 
-/// Decides whether the tables are written whole or only where they differ. Whole: a blind set (for measuring), a part whose
-/// ids are not kept (`stage-db-base` numbers every node anew, and says so in `meta`), tables that lack these columns, or a
-/// different format or pack. Otherwise the last run's rows are kept where the group did not change (its path, content hash
-/// and digest are the same), and the rest is deleted, then written again.
+/// Decides whether the tables are written whole or only where they differ. Whole: a blind set (for measuring), a part whose ids are not kept
+/// (`stage-db-base` renumbers every node), tables without these columns, or another format or pack. Otherwise the last run's rows are kept.
 priv fn write_tables(db: bloody.sqlite.Db, root: str, dir: str, pack: Option<str>, blind: str, in_part: bool, opens: str)
     needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, Bad } {
     let pack_path = match pack {
@@ -190,7 +168,6 @@ priv fn write_tables(db: bloody.sqlite.Db, root: str, dir: str, pack: Option<str
     db.commit()?
 }
 
-/// The rows of the last run, by group id, and the ids of the groups (in the order they were read).
 priv fn load_stored(db: bloody.sqlite.Db, mut stored: Map<i64, Stored>, mut sids: Vec<i64>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select file, path, content, nodes, sig from searched")?
     defer q.finalize()?
@@ -238,7 +215,6 @@ priv fn index_hashes(path: str, mut out: Map<str, Vec<u8>>) needs { std.sys.Fs }
     }
 }
 
-/// The text of a `meta` row, "" when there is none.
 priv fn meta_text(db: bloody.sqlite.Db, key: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select value from meta where key = ?1")?
     defer q.finalize()?
@@ -256,7 +232,6 @@ priv fn put_meta(db: bloody.sqlite.Db, key: str, value: str) needs { bloody.sqli
     let _ = q.step()?
 }
 
-/// Whether the search tables of this part have the columns and the word table this format reads.
 priv fn tables_ok(db: bloody.sqlite.Db) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select (select count(*) from pragma_table_info('searched') where name in ('path', 'nodes', 'sig', 'rows', 'tokens')) + (select count(*) from sqlite_master where name = 'word')")?
     defer q.finalize()?
@@ -283,7 +258,6 @@ priv fn decide(mut decs: Vec<Dec>, mut keep: Set<i64>, stored: Map<i64, Stored>,
     }
 }
 
-/// Deletes what the last run wrote for one group: its rows of `word` (by node id), its vec entry, its searched row.
 priv fn drop_group(dw: bloody.sqlite.Stmt, dv: bloody.sqlite.Stmt, ds: bloody.sqlite.Stmt, id: i64, nodes: [u8], dim: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     for j in 0..(nodes.len() / 4) {
         dw.bind_i64(1, le(nodes, 4 * j, 4).to_i64())?
@@ -300,17 +274,14 @@ priv fn drop_group(dw: bloody.sqlite.Stmt, dv: bloody.sqlite.Stmt, ds: bloody.sq
     ds.reset()?
 }
 
-/// The source of a file of the repository, read whole; the empty source for "" (a node with no file).
 priv fn source_for(root: str, path: str) -> Source needs { std.sys.Fs } fails { std.sys.IoError } {
     let data: Vec<u8> = []
     if path != "" { data = std.sys.Fs.read(std.path.join(root, path))? }
     source_of(move data)
 }
 
-/// The rows of the search tables, in three passes. Pass one decides, file by file in the order of the path,
-/// which files are unchanged. Pass two deletes what the last run wrote for every group that is written again, before any
-/// row is written: a node id that one group had may be the id of a node of another. Pass three writes the changed files,
-/// and then the group of the nodes with no file, which is always written again.
+/// The rows of the search tables, in three passes. Pass one decides, file by file in path order, which files are unchanged.
+/// Pass two deletes what the last run wrote for each group written again, before any row is written: a node id may have been another group's.
 priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, blind: Set<u32>, usable: bool, stored: Map<i64, Stored>, sids: Vec<i64>, opens: str) -> (u64, u64)
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
     let dim: u64 = match pk {
@@ -356,7 +327,6 @@ priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, 
         }
         if cur_id >= 0 { decide(mut decs, mut keep, stored, hashes, cur_id, cur_path.clone(), cur_node, sig_out(sig), cur_ids.view_of()) }
     }
-    // Pass two: the rows of every group that is written again.
     let dw = db.prepare("delete from word where rowid = ?1")?
     defer dw.finalize()?
     let dv = db.prepare(if dim > 0 { "delete from vec where file = ?1" } else { "select 1" })?
@@ -372,7 +342,6 @@ priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, 
             }
         }
     }
-    // Pass three: the rows of the changed files, then the nodes with no file.
     let ins_word = db.prepare("insert into word(rowid, t) values (?, ?)")?
     defer ins_word.finalize()?
     let ins_searched = db.prepare("insert into searched(file, path, content, nodes, sig, rows, tokens) values (?, ?, ?, ?, ?, ?, ?)")?
@@ -404,7 +373,6 @@ priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, 
         }
         written = decs.len()
     } else {
-        // Whole write: every file, in the order of its path, with its digest taken as its nodes go in.
         let cur_id: i64 = -1
         let cur_path = ""
         let cur_node: i64 = 0
@@ -460,7 +428,6 @@ priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, 
     (written, keep.len())
 }
 
-/// The places of every file in syntax.text, by path, with the syntax.text it is in (one per language folder of graph.db).
 priv fn text_places_db(db: bloody.sqlite.Db, dir: str) -> Map<str, (str, grafel.facts.TextAt)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Map<str, (str, grafel.facts.TextAt)> = []
     let q = db.prepare("select distinct lang from file")?
@@ -477,8 +444,7 @@ priv fn text_places_db(db: bloody.sqlite.Db, dir: str) -> Map<str, (str, grafel.
     out
 }
 
-/// The syntax.text of each language, read whole once for the write. A frame is then cut from it in memory: before, each
-/// frame opened the file again (`grafel.facts.text_frame_of`), once for every source.
+/// Read whole once for the write, so a frame is cut from memory, not opened again for each source.
 priv fn text_blobs(db: bloody.sqlite.Db, dir: str) -> Map<str, Vec<u8>> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let out: Map<str, Vec<u8>> = []
     let q = db.prepare("select distinct lang from file")?
@@ -573,7 +539,6 @@ priv fn node_text(mut cur: Cur, line: i64) needs { std.sys.Fs } fails { std.sys.
     comment(cur.src, want, py, mut cur.com_buf)
 }
 
-/// One node: its words into the word table, its id into the group's list, and its vector into the group's entry.
 priv fn node_row(mut ix: Index, mut words: std.bytes.Bytes, mut emb: Embedder, pk: Option<Pack>, mut cur: Cur,
     ins_word: bloody.sqlite.Stmt, id: i64, name: str, line: i64, blind: bool) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     node_text(mut cur, line)?
@@ -593,8 +558,6 @@ priv fn node_row(mut ix: Index, mut words: std.bytes.Bytes, mut emb: Embedder, p
     }
 }
 
-/// Writes the rows of the current group: its searched row, and its vec entry when there are vectors; then empties the
-/// group's lists.
 priv fn end_file(mut cur: Cur, ins_searched: bloody.sqlite.Stmt, ins_vec: bloody.sqlite.Stmt, dim: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     ins_searched.bind_i64(1, cur.id)?
     ins_searched.bind_text(2, cur.path.clone())?
@@ -620,9 +583,8 @@ priv fn end_file(mut cur: Cur, ins_searched: bloody.sqlite.Stmt, ins_vec: bloody
     cur.values.clear()
 }
 
-/// Whether the search tables of graph.db in `dir` are not those of its sources now: a file is new or gone, or its path or
-/// content hash differs from the last run. The lean facts are not compared here: lean_index.blood asks this when they did
-/// not change, so that an edit of a comment, which changes no fact, renews the tables. `pack` is GRAFEL_VECTORS.
+/// Whether the search tables of graph.db in `dir` are not those of its sources now: a file is new or gone, or its path or content hash differs.
+/// The lean facts are not compared here; lean_index.blood asks this when they did not change.
 pub fn search_stale(dir: str, pack: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let path = "$dir/graph.db"
     if !std.sys.Fs.exists(path)? { return true }
@@ -690,9 +652,7 @@ pub fn has_tables(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs, st
 pub linear struct DbSearcher { priv db: bloody.sqlite.Db, priv pack: Option<Pack>, priv base: u64 }
 
 /// The number of a node in the search files: a language's node is its id less one; a `cross` node (id from 1,000,000,000)
-/// is the number after the languages' nodes, in the order of its id (lean_index.blood numbers `cross` last). That is the
-/// number of the lean graph only for a graph made from nothing: after an edit, ids are kept and have gaps (so `show` below
-/// prints from the ids, and `ask` keeps the numbers for search-batch).
+/// comes after the languages' nodes, in id order. That is the lean graph's number only for a graph made from nothing.
 fn entity_number(id: u64, base: u64) -> u32 {
     if id >= 1000000000 { (base + id - 1000000000).to_u32() } else { (id - 1).to_u32() }
 }
@@ -742,7 +702,6 @@ pub fn DbSearcher.close(move s: DbSearcher) needs { bloody.sqlite.DbFlat, std.sy
     db.close()?
 }
 
-/// The node ids of the best 100 entities for the question, in the mode of `Searcher.ask`.
 priv fn DbSearcher.ids(s: DbSearcher, mode: Mode, query: str) -> Vec<Found> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     match mode {
         .Words => db_words(s.db, query)?,
@@ -759,10 +718,8 @@ pub fn DbSearcher.ask(s: DbSearcher, mode: Mode, query: str) -> Vec<u32> needs {
     out
 }
 
-/// One node named exactly by the question, with the keys of its place in the answer.
 struct Exact { id: i64, grp: i64, path: str, line: i64 }
 
-/// Adds the nodes with own name `own` to `out`: when `need_shown`, only those whose shown name ends with `suffix`.
 priv fn exact_add(db: bloody.sqlite.Db, own: str, need_shown: bool, suffix: str, mut seen: Set<i64>, mut out: Vec<Exact>)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select n.id, n.kind, n.owner, n.name, n.line, coalesce(f.path, '') from node n left join file f on f.node = coalesce(n.file, n.id) where n.name = ?1 and n.kind >= 2")?
@@ -802,13 +759,11 @@ priv fn exact_ids(db: bloody.sqlite.Db, query: str) -> Vec<i64> needs { bloody.s
     out
 }
 
-/// The last part of a shown name, its ASCII capitals lowered.
 priv fn low_own(shown: str) -> str {
     let parts = std.text.trim(shown).split(".")
     grafel.syntax.ascii_lower(parts[parts.len() - 1])
 }
 
-/// One answer line for the node `doc`, or None when the node is not there.
 priv fn show_line(db: bloody.sqlite.Db, doc: u32) -> Option<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select n.name, n.kind, n.owner, n.line, f.path from node n left join file f on f.node = coalesce(n.file, n.id) where n.id = ?1")?
     defer q.finalize()?
@@ -822,14 +777,12 @@ priv fn show_line(db: bloody.sqlite.Db, doc: u32) -> Option<str> needs { bloody.
     out
 }
 
-/// The node ids named exactly by the query, in the order of `show` (today's search).
 pub fn DbSearcher.exact_nodes(s: DbSearcher, query: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     exact_ids(s.db, query)?
 }
 
-/// The best ten answers as `grafel search` prints them: "name  kind  file:line", read from graph.db alone. The
-/// names are those the search words are made from (`shown_name`), the kinds in plain words (`kind_name`). Nodes named
-/// exactly by the question come first, then the ranked ones not shown yet.
+/// The best ten answers as `grafel search` prints them: "name  kind  file:line", read from graph.db alone.
+/// Nodes named exactly by the question come first, then the ranked ones not shown yet.
 pub fn DbSearcher.show(s: DbSearcher, mode: Mode, query: str) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let found = DbSearcher.ids(s, mode, query)?
     let out: Vec<str> = []
@@ -865,7 +818,6 @@ pub fn DbSearcher.show(s: DbSearcher, mode: Mode, query: str) -> Vec<str> needs 
     out
 }
 
-/// The shown name of a node, from graph.db: a type's or member's name with the types around it (`shown_name`).
 priv fn shown_from(db: bloody.sqlite.Db, kind: i64, owner: i64, name: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if (kind == 3 || kind == 4) && owner != 0 {
         let up = type_shown_from(db, owner)?
@@ -874,7 +826,6 @@ priv fn shown_from(db: bloody.sqlite.Db, kind: i64, owner: i64, name: str) -> st
     name.clone()
 }
 
-/// The shown name of a type (kind 3) from graph.db; "" when the id is not a type.
 priv fn type_shown_from(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select owner, name from node where id = ?1 and kind = 3")?
     defer q.finalize()?
@@ -885,7 +836,6 @@ priv fn type_shown_from(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sql
     shown_from(db, 3, owner, name)?
 }
 
-/// The words of the question as `word match` sees them: split, stopped and stemmed, joined with OR in quotes.
 priv fn match_expr(query: str) -> str {
     let stop = stop_words()
     let seen = Terms.new()
@@ -935,11 +885,9 @@ pub fn is_test_path(p: str) -> bool {
     false
 }
 
-/// One node with its score while a search is ranked.
 @derive(Copy)
 priv struct Scored { id: i64, score: f64 }
 
-/// Records one of the parts that lift a caller.
 priv fn add_lift(mut parts: Map<i64, Vec<f64>>, j: i64, value: f64) {
     let list: Vec<f64> = match parts.get_cloned(j) {
         .Some(x) => x,
@@ -949,7 +897,6 @@ priv fn add_lift(mut parts: Map<i64, Vec<f64>>, j: i64, value: f64) {
     parts.insert(j, list)
 }
 
-/// The sum of the three largest of a node's parts.
 priv fn top3_sum(xs: Vec<f64>) -> f64 {
     let sorted = xs.clone()
     sorted.sort_by { a, b => if a > b { .Less } else if a < b { .Greater } else { .Equal } }
@@ -959,9 +906,8 @@ priv fn top3_sum(xs: Vec<f64>) -> f64 {
     total
 }
 
-/// The nodes that answer a question in words best: BM25 by `grafel_rank` over the question's words, times the part
-/// of them the node has; tests and getters count 0.3; the 400 best lift the nodes that link to them; then the best
-/// node of each file, in order, at most `most`.
+/// The nodes that answer a question in words best: BM25 by grafel_rank times the share of the words the node has; tests and getters count 0.3.
+/// The 400 best lift the nodes that link to them; then the best node of each file, in order, at most `most`.
 pub fn DbSearcher.file_nodes(s: DbSearcher, query: str, wants_test: bool, most: u64) -> Vec<i64>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let terms = question_terms(query)
@@ -998,7 +944,6 @@ pub fn DbSearcher.file_nodes(s: DbSearcher, query: str, wants_test: bool, most: 
         paths.insert(id, path)
         initial.push(Scored { id, score })
     }
-    // The 400 best lift the nodes that have a link to them.
     initial.sort_by { u, v => if u.score > v.score { .Less } else if u.score < v.score { .Greater } else { u.id.cmp(v.id) } }
     let top_n = if initial.len() < 400 { initial.len() } else { 400 }
     let parts: Map<i64, Vec<f64>> = []
@@ -1086,7 +1031,6 @@ priv fn meaning_rows(db: bloody.sqlite.Db, p: Pack, query: str) -> Vec<Found> ne
     best
 }
 
-/// A little-endian number of `n` bytes at `at`.
 priv fn le(b: [u8], at: u64, n: u64) -> u64 {
     let v: u64 = 0
     for k in 0..n { v = v | (b[at + k].to_u64() << (8 * k)) }

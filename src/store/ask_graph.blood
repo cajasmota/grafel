@@ -1,13 +1,8 @@
-/// The questions a source asks the graph of one language (docs/formats.md, "Ask the graph"). They read the database
-/// `graph.db.part` that `stage-db-base` writes before the calls, through one prepared statement for each kind of
-/// question. Every answer is limited to the files and the nodes of one language, as when each language had a graph of
-/// its own. The files of a language lie together in the file table, so a file of the language is a `file.id` between
-/// the first and the last one (`open` reads them). Numbers are database ids: a file's is its `file.id`, a node's its
-/// `node.id`; 0 is none. Every question and every bounded pass is counted., moved to the database by T40b
-/// part 3, and T40b part 3b (no question by position, no question twice).
+/// The questions a source asks the graph of one language (docs/formats.md, "Ask the graph"). They read `graph.db.part`,
+/// which `stage-db-base` writes before the calls. Numbers are database ids: a file's is its `file.id`, a node's its `node.id`; 0 is none.
+/// The files of a language lie together in the file table, so they are the ids between the first and the last (`open` reads them).
 namespace grafel.ask
 
-/// The kinds of question, the place of each count.
 pub const Q_FILE: u64 = 0
 pub const Q_IMPORTS: u64 = 1
 pub const Q_TREE: u64 = 2
@@ -96,7 +91,6 @@ pub linear struct Graph {
     q: Queries
     lang: str
     asked: Vec<u64>
-    /// Reasons of the bounded passes, with how often each was taken and how much it read.
     passes: Map<str, u64>
     node_id: u32
     node_last: NodeRow
@@ -108,13 +102,10 @@ pub linear struct Graph {
 @derive(Copy)
 pub struct Tree { names: u64, names_len: u64, at: u64, len: u64, nodes: u32, source: u32 }
 
-/// A row of the file table.
 struct FileRow { found: bool, path: str, lang: str, node: u32, names: u64, names_len: u64, tree: u64, tree_len: u64, nodes: u32, source: u32 }
 
-/// A row of the node table: what the identities and the questions read.
 struct NodeRow { found: bool, owner: u32, file: u32, kind: u8, form: u8, line: u32, len: u32, name: Vec<u8>, extra: Option<Vec<u8>>, key: u64 }
 
-/// The file a node is the node of, found by its node number.
 struct NodeFile { found: bool, id: u32, lang: str, path: str }
 
 /// Finalizes one statement. The first failure is kept and returned; a statement is released whatever happens.
@@ -217,7 +208,6 @@ pub fn open(path: str, lang: str) -> Graph needs { bloody.sqlite.DbFlat } fails 
     }
 }
 
-/// Finalizes every statement and closes the database. The first failure is reported after all of them are released.
 pub fn close(move g: Graph) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let Graph { db, q, .. } = move g
     let Queries { lang_count, max_file, file_row, file_at, imports, folder_files, under, stem_files, importing, module_names,
@@ -268,7 +258,6 @@ pub fn pass(mut g: Graph, why: str, read: u64) {
     if !g.passes.modify(why, { v => v += read }) { g.passes.insert(why.clone(), read) }
 }
 
-/// What was asked, for stderr.
 pub fn counts(g: Graph) -> Vec<str> {
     let out: Vec<str> = []
     let parts: Vec<str> = []
@@ -314,18 +303,15 @@ priv fn file_row(mut g: Graph, f: u32) -> FileRow needs { bloody.sqlite.DbFlat }
     out
 }
 
-/// The path of a file.
 pub fn file_path(mut g: Graph, f: u32) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_FILE)
     file_row(mut g, f)?.path
 }
 
-/// The node of a file in the graph; 0 when it has none.
 pub fn file_node(mut g: Graph, f: u32) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } { file_row(mut g, f)?.node }
 
 pub fn file_lang(mut g: Graph, f: u32) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } { file_row(mut g, f)?.lang }
 
-/// The file with this path in the language, or none.
 pub fn file_at(mut g: Graph, path: str) -> Option<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_PATH)
     g.q.file_at.bind_text(1, path)?
@@ -353,7 +339,6 @@ pub fn file_tree(mut g: Graph, f: u32) -> Tree needs { bloody.sqlite.DbFlat } fa
     Tree { names: r.names, names_len: r.names_len, at: r.tree, len: r.tree_len, nodes: r.nodes, source: r.source }
 }
 
-/// The numbers of a list of ids, in order.
 fn ids_of(s: bloody.sqlite.Stmt) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<u32> = []
     while s.step()? { out.push(num32(s, 0)) }
@@ -380,7 +365,6 @@ pub fn files_under(mut g: Graph, folder: str) -> Vec<u32> needs { bloody.sqlite.
     ids_of(g.q.under)?
 }
 
-/// Files by their name without the ending.
 pub fn stem_files(mut g: Graph, stem: str) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_STEM)
     g.q.stem_files.bind_text(1, stem)?
@@ -424,7 +408,6 @@ pub fn module_names(g: Graph) -> Vec<str> needs { bloody.sqlite.DbFlat } fails {
     out
 }
 
-/// The files of the language that import the module `name`, in the order of their paths.
 pub fn module_files(mut g: Graph, name: str) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_MODULE)
     g.q.module_files.bind_text(1, name)?
@@ -511,7 +494,6 @@ pub fn file_code(mut g: Graph, f: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat 
     out
 }
 
-/// The nodes of kind `kind` whose file is the file node `own`, by node number.
 fn members(g: Graph, own: u32, kind: u8) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     g.q.members.bind_i64(1, own.to_u64().to_i64())?
     g.q.members.bind_i64(2, kind.to_i64())?
@@ -534,7 +516,6 @@ pub fn callers(mut g: Graph, v: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat } 
     ids_of(g.q.callers)?
 }
 
-/// Where a declaration is looked for.
 pub enum Within { File(u32), Folder(str), Package(str), Everywhere }
 
 /// The nodes (types, functions and the others) whose own name is `name`, within `scope`. A package is the text a
@@ -581,12 +562,10 @@ pub fn outside_users(mut g: Graph, part: str) -> Vec<u32> needs { bloody.sqlite.
     ids_of(g.q.outside_users)?
 }
 
-/// Work buffers of the identities.
 struct Work { hb: std.bytes.Bytes, name: std.bytes.Bytes, path: std.bytes.Bytes, qname: std.bytes.Bytes }
 
 fn work() -> Work { Work { hb: std.bytes.Bytes.new(), name: std.bytes.Bytes.new(), path: std.bytes.Bytes.new(), qname: std.bytes.Bytes.new() } }
 
-/// The name of a type or function as the old form had it: its owner's names joined by dots, when the owner is a type.
 priv fn shown_into(mut g: Graph, v: u32, mut to: std.bytes.Bytes) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let n = node_of(mut g, v)?
     if (n.kind == 3 || n.kind == 4) && n.owner != 0 {
@@ -598,9 +577,7 @@ priv fn shown_into(mut g: Graph, v: u32, mut to: std.bytes.Bytes) needs { bloody
     to.push_bytes(n.name.view_of())
 }
 
-/// The identity the old form gave the file or function at node `v` (`grafel.graph.lean_code_identity`), put together from the
-/// owners and the file in the database: its kind word, its name, its path and its qualified name, as the old form
-/// had them. `w` holds the buffers, so that a pass over many nodes allocates nothing.
+/// The identity of the file or function at node `v`, from its owners and file in the database. `w` holds the buffers, so a pass allocates nothing.
 priv fn identity_in(mut g: Graph, v: u32, mut w: Work) -> [u8; 16] needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     w.name.clear()
     w.path.clear()
@@ -670,7 +647,6 @@ priv fn fact_qname(mut g: Graph, v: u32, name: [u8]) -> Option<Vec<u8>> needs { 
     .Some(out.into_vec())
 }
 
-/// The 16-byte identity the old form gave a file or function (`grafel.key`).
 pub fn identity(mut g: Graph, v: u32) -> [u8; 16] needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     count(mut g, Q_IDENTITY)
     let w = work()
@@ -685,12 +661,8 @@ priv fn keep(mut out: Map<u64, u32>, want: Map<u64, bool>, key: u64, node: u32) 
     out.insert(key, node)
 }
 
-/// The files and functions that have these identities, by the first eight bytes of each. There is no index from an
-/// identity to its node, so this is one pass over the files and the functions of the language, read row by row: each
-/// row is one statement's, with the owner and the file joined, so that one row is one identity. The pass reads every
-/// row (the first of two nodes with one key, in the order of their paths and `ord`, is the answer). A file's
-/// identity is its path; a function's is its owner's names, its file and its qualified name. The files and the
-/// functions never share a key (their kind words differ), so the two passes need no order between them.
+/// The files and functions with these identities, by the first eight bytes of each: a file's identity is its path, a function's its owner's
+/// names, its file and qualified name. One pass over the rows of the language; the first node with a key, in path order, is the answer.
 pub fn by_identity(mut g: Graph, want: Map<u64, bool>) -> Map<u64, u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<u64, u32> = []
     if want.len() == 0 { return out }

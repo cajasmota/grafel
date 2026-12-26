@@ -1,23 +1,18 @@
-/// Reading graph.db for the questions: `find`, `callers` and `callees` answered from the database alone.
-/// The order of an answer is the path of the entity's file, then its place in the file (`node.ord`, or the line of a
-/// field); an entity with no file comes last, by kind and name. Nothing here reads lean.graph.
-/// One read transaction is open for a question; statements are prepared where they are used (few per question).
+/// Reads graph.db for the questions, which are answered from the database alone.
+/// An answer is ordered by the path of the entity's file, then its place in the file (`node.ord`, or the line of a field);
+/// an entity with no file comes last, by kind and name. One read transaction is open per question.
 namespace grafel.db_read
 
-/// One entity an answer names: a node (`field` false, `id` its node id), or a field (`id` its row in the field table).
 pub struct Ent { pub field: bool, pub id: i64, pub kind: str, pub name: str, pub file: str, pub line: u32, pub ord: u32 }
 
-/// A node row as the questions read it. `owner`, `file` are 0 for none.
+/// `owner` and `file` are 0 for none.
 pub struct Row { kind: u8, owner: i64, file: i64, line: u32, ord: u32, name: str }
 
-/// What one question has read: the rows of the nodes it has met and the paths it has made. A row is read,
-/// and a path made, once for the question (before: each call prepared its own statement and walked its owners again).
+/// Read once per question: a node row, or a path made, is kept for the rest of it.
 pub struct Memo { rows: Map<i64, Row>, paths: Map<i64, str> }
 
-/// An empty memo, for one question.
 pub fn memo_new() -> Memo { Memo { rows: Map.new(), paths: Map.new() } }
 
-/// The row of node `id`, from the question's memo when it was read before.
 priv fn row_of(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> Row needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if m.rows.get_cloned(id) is .Some(r) { return r }
     let r = node_row(db, id)?
@@ -25,7 +20,6 @@ priv fn row_of(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> Row needs { bloody
     r
 }
 
-/// Whether the folder has a graph.db to read.
 pub fn present(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.exists("$dir/graph.db")?
 }
@@ -42,8 +36,7 @@ priv fn near_stem(name: str) -> str {
     base
 }
 
-/// The things searched for an unknown name: its last part with and without a folder or ending, a dot suffix, then
-/// the whole name.
+/// Names to try for an unknown name, most exact first: its last part with and without folder or ending, a dot suffix, the whole.
 priv fn near_queries(name: str) -> Vec<str> {
     let out: Vec<str> = []
     let parts = name.split("/")
@@ -102,7 +95,7 @@ pub fn missing(dir: str, name: str) -> grafel.answers.Text
     grafel.answers.Text { text: std.text.join(out, "\n"), bad: true, soft: true }
 }
 
-/// Opens graph.db read only, after the damage check, in one read transaction.
+/// Read only, after the damage check, in one read transaction.
 pub fn open(dir: str) -> bloody.sqlite.Db needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     grafel.dbgraph.question_check(dir)?
     let db = bloody.sqlite.Db.open_read("$dir/graph.db")?
@@ -112,7 +105,6 @@ pub fn open(dir: str) -> bloody.sqlite.Db needs { bloody.sqlite.DbFlat, std.sys.
     db
 }
 
-/// Ends the transaction and closes the file.
 pub fn close(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     db.close_keep()?
 }
@@ -140,8 +132,7 @@ priv fn node_row(db: bloody.sqlite.Db, id: i64) -> Row needs { bloody.sqlite.DbF
     out
 }
 
-/// The path of a folder or a file: the names from the repository down, joined by "/" (lean's path_into). The owner
-/// chain is walked, and `memo` keeps each node's path, so a question that asks for many paths walks each node once.
+/// The names from the repository down, joined by "/". `memo` keeps each node's path, so each node is walked once.
 pub fn path_into(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if m.paths.get_cloned(id) is .Some(p) { return p }
     let r = row_of(db, mut m, id)?
@@ -151,16 +142,14 @@ pub fn path_into(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> str needs { bloo
     p
 }
 
-/// The path of the file a node is in (of a file node, its own path), or "" for a node with no file; a folder or the
-/// repository has no path at all, and is told by its kind (below 2).
+/// "" for a node with no file; a folder or the repository has no path, which its kind says.
 priv fn node_path(db: bloody.sqlite.Db, mut m: Memo, id: i64, r: Row) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if r.kind == 2 { return path_into(db, mut m, id)? }
     if r.file > 0 { return path_into(db, mut m, r.file)? }
     ""
 }
 
-/// The shown name of a node: a type's or function's own name, with its owner's shown name and a dot in front of it
-/// while the owner is a type; the owner chain goes up as far as it has types.
+/// The shown name: a type's or function's own name, dotted after its owner's when the owner is a type.
 priv fn shown(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = row_of(db, mut m, id)?
     if (r.kind == 3 || r.kind == 4) && r.owner > 0 {
@@ -170,7 +159,6 @@ priv fn shown(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> str needs { bloody.
     r.name
 }
 
-/// The entity of a node, as the answers show it: a file by its path, a type or function by its shown name.
 priv fn node_ent(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> Ent needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = row_of(db, mut m, id)?
     let name = if r.kind == 2 { node_path(db, mut m, id, r.clone())? } else if r.kind == 3 || r.kind == 4 { shown(db, mut m, id)? } else { r.name.clone() }
@@ -178,7 +166,6 @@ priv fn node_ent(db: bloody.sqlite.Db, mut m: Memo, id: i64) -> Ent needs { bloo
     Ent { field: false, id, kind: kind_name(r.kind), name, file, line: r.line, ord: r.ord }
 }
 
-/// The entity of a field: its shown name is its owner's, a dot, and its own name (the owner is a type).
 priv fn field_ent(db: bloody.sqlite.Db, mut m: Memo, fid: i64) -> Ent needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select owner, name, line from field where id = ?1")?
     defer s.finalize()?
@@ -197,7 +184,6 @@ priv fn field_ent(db: bloody.sqlite.Db, mut m: Memo, fid: i64) -> Ent needs { bl
     Ent { field: true, id: fid, kind: "field", name, file, line, ord: line }
 }
 
-/// The entity of node `id` as the answers show it, or None when there is no such node.
 pub fn ent_of(db: bloody.sqlite.Db, id: i64) -> Option<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if id <= 0 { return .None }
     let s = db.prepare("select 1 from node where id = ?1")?
@@ -216,7 +202,6 @@ priv fn nodes_named(db: bloody.sqlite.Db, own: str) -> Vec<i64> needs { bloody.s
     ids_of(s)?
 }
 
-/// The fields with this own name.
 priv fn fields_named(db: bloody.sqlite.Db, own: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select id from field where name = ?1")?
     defer s.finalize()?
@@ -230,7 +215,6 @@ priv fn ids_of(s: bloody.sqlite.Stmt) -> Vec<i64> needs { bloody.sqlite.DbFlat }
     out
 }
 
-/// The own names a question can name: each of its dot suffixes, the whole name first.
 priv fn dot_suffixes(want: str) -> Vec<str> {
     let parts = want.split(".")
     let out: Vec<str> = []
@@ -238,15 +222,12 @@ priv fn dot_suffixes(want: str) -> Vec<str> {
     out
 }
 
-/// `want` with its path's last segment, when that is not all of it.
 priv fn after_slash(want: str) -> str {
     let parts = want.split("/")
     parts[parts.len() - 1].clone()
 }
 
-/// `find`: the entities named `want`. Exact first: a node or field whose shown name is `want`, found by the index on its
-/// own name, which is one of the dot suffixes of `want` (or the last path segment). With none, those whose shown name
-/// ends with ".want", found through the dot suffixes. Ordered as the module says.
+/// The entities named `want`: exact first (their shown name is `want`), else those whose shown name ends in ".want".
 pub fn find(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let m = memo_new()
     find_m(db, mut m, want)?
@@ -305,7 +286,6 @@ priv fn find_m(db: bloody.sqlite.Db, mut m: Memo, want: str) -> Vec<Ent> needs {
     sorted(out)
 }
 
-/// The sources of the links one SQL statement selects for node `id`, once.
 priv fn ids_linking(db: bloody.sqlite.Db, id: i64, sql: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare(sql)?
     defer s.finalize()?
@@ -313,7 +293,6 @@ priv fn ids_linking(db: bloody.sqlite.Db, id: i64, sql: str) -> Vec<i64> needs {
     ids_of(s)?
 }
 
-/// The entities of the nodes `ids`, in the order of the answers.
 priv fn ents_of(db: bloody.sqlite.Db, ids: Vec<i64>) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<Ent> = []
     let m = memo_new()
@@ -321,7 +300,6 @@ priv fn ents_of(db: bloody.sqlite.Db, ids: Vec<i64>) -> Vec<Ent> needs { bloody.
     sorted(out)
 }
 
-/// The senders of a queue or topic: each node with a PUBLISHES_TO or SENDS_TO link to it, once.
 priv fn senders(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let ids = ids_linking(db, id, "select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind in (8, 12)")?
     ents_of(db, ids)?
@@ -337,8 +315,7 @@ priv fn queues_for(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sql
     ents_of(db, ids)?
 }
 
-/// The callers of a node: each node with a CALLS link to it, once. For a queue or topic (kind 8), also its senders.
-/// For an endpoint (kind 7), also the functions that ask for it.
+/// Each node with a CALLS link to `id`; a queue or topic adds its senders, an endpoint the functions that ask for it.
 pub fn callers(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = node_row(db, id)?
     if r.kind == 8 {
@@ -353,7 +330,6 @@ pub fn callers(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.
     ents_of(db, ids)?
 }
 
-/// The endpoints a handler implements: its IMPLEMENTS links to kind 7.
 priv fn endpoints_for(db: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select distinct l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind = 4 and n.kind = 7 order by n.id")?
     defer s.finalize()?
@@ -361,7 +337,6 @@ priv fn endpoints_for(db: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.
     ids_of(s)?
 }
 
-/// The functions that ask for endpoint `id`: the sources of its REQUESTS links.
 pub fn askers_of(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and kind = 22")?
     ents_of(db, ids)?
@@ -379,7 +354,6 @@ pub fn endpoint_words(name: str) -> str {
     }
 }
 
-/// The word a node's kind is shown by, in plain words; "" for an unknown kind.
 pub fn kind_name(kind: u8) -> str {
     match kind {
         1 => "folder", 2 => "file", 3 => "type", 4 => "function",
@@ -389,7 +363,6 @@ pub fn kind_name(kind: u8) -> str {
     }
 }
 
-/// A node that uses a library, with the line of its first link to the library.
 priv fn user_ent(db: bloody.sqlite.Db, mut m: Memo, id: i64, line: u32) -> Ent needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = row_of(db, mut m, id)?
     let name = if r.kind == 2 { node_path(db, mut m, id, r.clone())? } else if r.kind == 3 || r.kind == 4 { shown(db, mut m, id)? } else { r.name.clone() }
@@ -410,7 +383,6 @@ priv fn library_present(db: bloody.sqlite.Db, want: str) -> bool needs { bloody.
     s.step()?
 }
 
-/// The places that link to a library called `want`. Each source node once, in the order of the answers.
 priv fn library_users(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let root = "ext:$want"
     let dot = "ext:$want."
@@ -432,7 +404,6 @@ priv fn library_users(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { blood
     sorted(out)
 }
 
-/// The callees of a node: each node it has a CALLS link to, once.
 pub fn callees(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let s = db.prepare("select distinct dst from link where src = ?1 and kind = 1 and dst > 0")?
     defer s.finalize()?
@@ -444,7 +415,6 @@ pub fn callees(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.
     sorted(out)
 }
 
-/// The order of the answers: the file's path, then the place in the file; no file last, by kind and name.
 pub fn key_of(e: Ent) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     b.push_u32_be(if e.file == "" { 1 } else { 0 })
@@ -469,7 +439,7 @@ pub fn sorted(ents: Vec<Ent>) -> Vec<Ent> {
     out
 }
 
-/// The answer to `question` for `name`, as grafel.answers writes it. The limit is checked as grafel.answers checks it.
+/// The limit is checked as grafel.answers checks it.
 pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.answers.Text needs { bloody.sqlite.DbFlat, grafel.search.DbRank, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let n: u64 = match limit {
         .None => 20,
@@ -484,7 +454,6 @@ pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.
     answer_in(dir, db, question, name, n)?
 }
 
-/// The source files that have syntax errors, by path: a file node with the fact `syntax = errors`.
 priv fn error_files(db: bloody.sqlite.Db) -> Map<str, bool> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<str, bool> = []
     let s = db.prepare("select distinct fi.path from fact f join file fi on fi.node = f.subject where f.key = 'syntax' and f.value = 'errors'")?
@@ -625,19 +594,12 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
     grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
 }
 
-/// The whole graph of graph.db as arrays, for the whole passes: one question for the nodes and one for
-/// the links, then the arrays are made in memory. A node's place is its rank in path order: its path (the owners' names
-/// from the repository down, as lean's path_into gives it), then its `ord`; a node with no path comes after, by kind,
-/// name and id. `off`, `to` and `kind` are the links by place (`kind` two bytes each, little-endian, as the old form had).
-/// `paths` holds each path once, in path order, and `file[p]` says which is the path of the node at place `p` (NONE_ROW
-/// for none). `number` is the number lean.graph gave the node (a language's node is its id less one; cross follows the
-/// languages). `lang_at[id]` and `cross_at[id - CROSS]` are the places of the nodes by id.
+/// The whole graph as arrays, for the walks: one question for the nodes, one for the links. A place is a node's rank in path order
+/// (its path, then `ord`; no path comes last, by kind, name and id). `number` is the id lean.graph gave the node; `lang_at`, `cross_at` map ids to places.
 pub struct Whole { pub n: u64, pub off: Vec<u32>, pub to: Vec<u32>, pub kind: Vec<u8>, pub paths: Vec<str>, pub file: Vec<u32>, pub node_kind: Vec<u8>, pub number: Vec<u32>, pub lang_at: Vec<u32>, pub cross_at: Vec<u32> }
 
-/// The first id of a node of `cross` (src/db_graph.blood).
 const CROSS: i64 = 1000000000
 
-/// The place of the node with this id, or NONE_ROW.
 priv fn at_id(lang_at: [u32], cross_at: [u32], id: i64) -> u32 {
     if id <= 0 { return NONE_ROW }
     if id < CROSS {
@@ -679,7 +641,6 @@ pub fn load(db: bloody.sqlite.Db) -> Whole needs { bloody.sqlite.DbFlat } fails 
         }
     }
     let n = ids.len()
-    // Paths of the containers, owners first (the repository is no part of a path).
     let ownrow: Vec<u32> = Vec.with_capacity(n)
     for i in 0..n {
         let o = at_id(lang_at.view_of(), cross_at.view_of(), owner[i])
@@ -710,7 +671,6 @@ pub fn load(db: bloody.sqlite.Db) -> Whole needs { bloody.sqlite.DbFlat } fails 
     files.sort_by { a, b => fp[a.to_u64()].cmp(fp[b.to_u64()]) }
     let rank: Vec<u32> = std.Vec.filled<u32>(n, NONE_ROW)
     for r in 0..files.len() { rank[files[r].to_u64()] = r.to_u32() }
-    // The file of each row, as the rank of its path: of a file itself; of any other node, of its file.
     let frank: Vec<u32> = Vec.with_capacity(n)
     let keyed: Vec<(u64, u32)> = []
     let loose: Vec<u32> = []
@@ -775,8 +735,8 @@ pub fn load(db: bloody.sqlite.Db) -> Whole needs { bloody.sqlite.DbFlat } fails 
     Whole { n: n, off, to, kind: kind2, paths, file: p_file, node_kind: p_kind, number, lang_at, cross_at }
 }
 
-/// Everything the walks (flows, flow-from, communities of a folder, stages) read, in place order: the arrays of `load`,
-/// then one question for the rest of each node, one for the fields' names and one for the facts beside nodes.
+/// The arrays the walks read, in place order: those of `load`, then one question for the rest of each node,
+/// the fields' names and the facts beside nodes.
 pub fn snapshot(db: bloody.sqlite.Db) -> grafel.graph.Mem needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let w = load(db)?
     let n = w.n
@@ -826,14 +786,12 @@ pub fn snapshot(db: bloody.sqlite.Db) -> grafel.graph.Mem needs { bloody.sqlite.
         in_off: [], in_from: [], in_kind: [] }
 }
 
-/// `snapshot` of the graph.db in `dir`, opened and closed for it.
 pub fn snapshot_of(dir: str) -> grafel.graph.Mem needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = open(dir)?
     defer close(move db)?
     snapshot(db)?
 }
 
-/// The line a run of `grafel index --lean` says about its graph, from one count each.
 pub fn counts(dir: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = open(dir)?
     defer close(move db)?
@@ -851,5 +809,4 @@ priv fn one(db: bloody.sqlite.Db, sql: str) -> i64 needs { bloody.sqlite.DbFlat 
     if s.step()? { s.column_i64(0) } else { 0 }
 }
 
-/// "No row" in the arrays of `load`.
 const NONE_ROW: u32 = 4294967295

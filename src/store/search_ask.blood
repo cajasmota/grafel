@@ -2,9 +2,7 @@
 ///
 namespace grafel.search
 
-/// How many of each list are kept, and joined.
 const KEEP: u64 = 100
-/// Reciprocal rank fusion: 1 / (60 + rank).
 priv const RRF: u64 = 60
 
 /// A word-vector pack (bench/search/make-pack.py).
@@ -36,12 +34,10 @@ fn Pack.close(move p: Pack) {
 
 /// Nothing can be done about a mapping that will not close, and the answer does not depend on it.
 priv fn shut(move m: std.ReadMap) {
-    // A mapping that will not close changes no answer, and there is nobody to tell.
     let closed = try std.ReadMap.close(move m)
     let _ = closed.is_ok()
 }
 
-/// The number of the token `w` in the pack.
 priv fn Pack.find(p: Pack, w: [u8]) -> Option<u64> {
     let all = p.map.view_of()
     let lo: u64 = 0
@@ -113,7 +109,6 @@ priv fn Embedder.new_row(mut e: Embedder, p: Pack, w: [u8]) -> u32 {
     (e.rows.len() / e.dim).to_u32()
 }
 
-/// `rows[from..from + d] += vector of token id`.
 priv fn add_token(mut rows: Vec<i32>, from: u64, vecs: [u8], id: u64, bits: u64, d: u64) {
     let s = rows.items.slice_mut(from, from + d)
     if bits == 8 {
@@ -128,8 +123,8 @@ priv fn add_token(mut rows: Vec<i32>, from: u64, vecs: [u8], id: u64, bits: u64,
     }
 }
 
-/// `sum += times * the vector of the word w`. The values are small: at most 512 words, each counted 3 times, so no
-/// lane of the four added at once can wrap.
+/// `sum += times * the vector of the word w`. Values stay small (at most 512 words, each counted 3 times),
+/// so no lane of the four can wrap.
 fn Embedder.add(mut e: Embedder, p: Pack, w: [u8], times: u32) {
     let (k, new) = Terms.add(mut e.words, w)
     if new {
@@ -152,8 +147,7 @@ fn Embedder.add(mut e: Embedder, p: Pack, w: [u8], times: u32) {
     }
 }
 
-/// Brings the sum into -127..127, the largest to the edge, as one signed byte each in `out`; returns the sum of squares
-/// of those bytes and clears the sum.
+/// Scales the sum into -127..127 as signed bytes in `out`, clears it, and returns the sum of squares.
 fn Embedder.quantize(mut e: Embedder, mut out: std.bytes.Bytes) -> u64 {
     let mx: i64 = 0
     for k in 0..e.dim {
@@ -178,7 +172,6 @@ fn Embedder.quantize(mut e: Embedder, mut out: std.bytes.Bytes) -> u64 {
     norm.to_u64()
 }
 
-/// An entity and how well it matches.
 @derive(Copy)
 struct Found { score: f64, doc: u32 }
 
@@ -197,10 +190,8 @@ fn keep(mut best: Vec<Found>, score: f64, doc: u32) {
     best[i] = Found { score, doc }
 }
 
-/// The open search files of one folder.
 pub linear struct Searcher { priv idx: std.ReadMap, priv vec: Option<std.ReadMap>, priv pack: Option<Pack>, nd: u64, nt: u64 }
 
-/// How a question is asked.
 @derive(Copy, Eq)
 pub enum Mode { Words, Meaning, Joined }
 

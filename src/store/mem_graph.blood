@@ -1,16 +1,12 @@
-/// The graph of graph.db held in memory, behind the same questions as the old graph files: the walks (flows,
-/// flow-from, communities of a folder, stages) run unchanged on it. Entity numbers are places in path order (the path of
-/// the file, then the place in the file; a node with no file comes last), so every tie the walks break by number is broken
-/// by path and place. `number` is what results print. grafel.db_read.snapshot fills it; nothing here asks the database.
+/// The graph of graph.db held in memory: the walks run unchanged on it. Entity numbers are places in path order
+/// (the path of the file, then the place in the file; a node with no file comes last), so every tie broken by number
+/// is broken by path and place. `number` is what results print. grafel.db_read.snapshot fills it; nothing here asks the database.
 namespace grafel.graph
 
 const M_NONE: u32 = 4294967295
 
-/// The arrays of the graph by place. `paths` holds each file's path once and `file` says which is a node's (M_NONE for
-/// none); `file_node` is the place of the file node of a path. `off`, `to`, `kind` are the links by source (kind two
-/// bytes each, little-endian); `in_off`, `in_from`, `in_kind` are the same links by target, made when the graph is opened.
-/// `field_owner` and `field_name` are the fields, of which only the shown names are asked (by `find`). `facts` are the
-/// facts beside the nodes that have any.
+/// `off`, `to`, `kind`: the links by source (kind is two bytes each, little-endian); `in_*`: the same by target, made when opened.
+/// `field_*` hold only the shown names, which `find` asks for.
 pub struct Mem {
     pub n: u64
     pub off: Vec<u32>
@@ -36,13 +32,12 @@ pub struct Mem {
     pub in_kind: Vec<u8>
 }
 
-/// A graph of these arrays, which the questions read.
 pub fn Graph.from_mem(move m: Mem) -> Graph {
     m.index_back()
     Graph { mem: m }
 }
 
-/// Fills in the links by target, in the order of their sources.
+/// Sources are walked in order, so the links of each target come in source order.
 fn Mem.index_back(mut m: Mem) {
     let n = m.n
     let off: Vec<u32> = std.Vec.filled<u32>(n + 1, 0)
@@ -70,13 +65,11 @@ fn Mem.check(m: Mem, i: u64) fails { grafel.wire.Corrupt } {
     if i >= m.n { fail grafel.wire.Corrupt { at: i } }
 }
 
-/// The path of the file a node is in (of a file, its own), or "" for a node with no file.
 fn Mem.path(m: Mem, v: u64) -> str {
     let f = m.file[v]
     if f == M_NONE { "" } else { m.paths[f.to_u64()].clone() }
 }
 
-/// The shown name of a type or function: the types around it, then its own.
 fn Mem.shown(m: Mem, v: u64, mut to: std.bytes.Bytes) {
     let o = m.owner[v]
     let k = m.node_kind[v]
@@ -87,7 +80,6 @@ fn Mem.shown(m: Mem, v: u64, mut to: std.bytes.Bytes) {
     to.push_bytes(std.bytes.of_str(m.name[v]))
 }
 
-/// The name of an entity as the old form had it: a file by its path, a type or function by its shown name.
 fn Mem.node_name(m: Mem, v: u64) -> str {
     let k = m.node_kind[v]
     if k == 2 { return Mem.path(m, v) }
