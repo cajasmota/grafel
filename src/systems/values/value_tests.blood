@@ -1,0 +1,240 @@
+namespace grafel.values
+
+test "cat joins adjacent texts" {
+    let vs = new()
+    let a = s(mut vs, "orders/")
+    let b = s(mut vs, "list")
+    let c = s(mut vs, "?x=1")
+    assert cat(mut vs, [a, b, c]) == s(mut vs, "orders/list?x=1")
+    assert cat(mut vs, []) == s(mut vs, "")
+}
+
+test "cat too long" {
+    let vs = new()
+    let parts: Vec<u32> = []
+    for i in 0..41 {
+        parts.push(p(mut vs, 1, i.to_u32(), 0, []))
+    }
+    assert cat(mut vs, parts.view_of()) == u(mut vs, "too long")
+}
+
+test "alt equal values" {
+    let vs = new()
+    let x = s(mut vs, "same")
+    let y = s(mut vs, "same")
+    assert alt(mut vs, [x, x, y]) == x
+    assert alt(mut vs, []) == undef(mut vs)
+}
+
+test "alt too many" {
+    let vs = new()
+    let parts: Vec<u32> = []
+    for i in 0..9 {
+        parts.push(s(mut vs, "v${i}"))
+    }
+    assert alt(mut vs, parts.view_of()) == u(mut vs, "too many")
+    let eight: Vec<u32> = []
+    for i in 0..8 {
+        eight.push(s(mut vs, "w${i}"))
+    }
+    assert alt(mut vs, eight.view_of()) != u(mut vs, "too many")
+}
+
+test "co choices" {
+    let vs = new()
+    let u0 = undef(mut vs)
+    let a = s(mut vs, "a")
+    let b = s(mut vs, "b")
+    let empty = s(mut vs, "")
+    assert co(mut vs, u0, b) == b
+    assert co(mut vs, empty, b) == b
+    assert co(mut vs, a, b) == a
+    assert co(mut vs, a, a) == a
+    let q = p(mut vs, 1, 0, 0, [])
+    let c = co(mut vs, q, b)
+    assert c == co(mut vs, q, b)
+    let why = u(mut vs, "why")
+    assert co(mut vs, why, a) == alt(mut vs, [why, a])
+    assert co(mut vs, why, q) == why
+    let maybe = ch(mut vs, 1, "c", empty, s(mut vs, "z"))
+    assert co(mut vs, maybe, a) == ch(mut vs, 1, "c", a, s(mut vs, "z"))
+}
+
+test "member parameter path and deep" {
+    let vs = new()
+    let q = p(mut vs, 2, 1, 3, ["a", "b"])
+    assert member(mut vs, q, "x") == p(mut vs, 2, 1, 3, ["a", "b", "x"])
+    let t = this(mut vs, 4, "Box", ["f"])
+    assert member(mut vs, t, "g") == this(mut vs, 4, "Box", ["f", "g"])
+    let long = p(mut vs, 2, 1, 0, ["a", "b", "c", "d"])
+    let m5 = member(mut vs, long, "e")
+    assert m5 == p(mut vs, 2, 1, 0, ["a", "b", "c", "d", "e"])
+    assert member(mut vs, m5, "f") == u(mut vs, "deep")
+}
+
+test "member object and spreads" {
+    let vs = new()
+    let inner = obj(mut vs, [key("a", s(mut vs, "inner")), key("b", s(mut vs, "bee"))])
+    let o = obj(mut vs, [key("a", s(mut vs, "outer")), spread(inner)])
+    assert member(mut vs, o, "a") == s(mut vs, "inner")
+    assert member(mut vs, o, "b") == s(mut vs, "bee")
+    let o2 = obj(mut vs, [spread(inner), key("a", s(mut vs, "outer"))])
+    assert member(mut vs, o2, "a") == s(mut vs, "outer")
+}
+
+test "member ch equal branches" {
+    let vs = new()
+    let left = obj(mut vs, [key("a", s(mut vs, "v"))])
+    let right = obj(mut vs, [key("a", s(mut vs, "v"))])
+    let same = ch(mut vs, 1, "pick", left, right)
+    assert member(mut vs, same, "a") == s(mut vs, "v")
+    let other = obj(mut vs, [key("a", s(mut vs, "w"))])
+    let diff = ch(mut vs, 1, "pick", left, other)
+    assert member(mut vs, diff, "a") == ch(mut vs, 1, "pick", s(mut vs, "v"), s(mut vs, "w"))
+}
+
+test "member other kinds" {
+    let vs = new()
+    let base = s(mut vs, "v")
+    let o = obj(mut vs, [key("a", base)])
+    let o2 = obj(mut vs, [key("a", s(mut vs, "w"))])
+    assert member(mut vs, alt(mut vs, [o, o2]), "a") == alt(mut vs, [base, s(mut vs, "w")])
+    let l = lib(mut vs, "axios", ["get"])
+    assert member(mut vs, l, "url") == lib(mut vs, "axios", ["get", "url"])
+    assert member(mut vs, set(mut vs, "API"), "KEY") == set(mut vs, "API.KEY")
+    assert member(mut vs, undef(mut vs), "x") == undef(mut vs)
+    let why = u(mut vs, "why")
+    assert member(mut vs, why, "x") == why
+    assert member(mut vs, s(mut vs, "x"), "a") == u(mut vs, "member of s")
+    let q = p(mut vs, 1, 0, 0, [])
+    let both = co(mut vs, q, o)
+    assert member(mut vs, both, "a") == co(mut vs, p(mut vs, 1, 0, 0, ["a"]), base)
+}
+
+test "pre absent base" {
+    let vs = new()
+    assert pre(mut vs, undef(mut vs)) == s(mut vs, "")
+    let a = s(mut vs, "api")
+    let pv = pre(mut vs, a)
+    assert pv == pre(mut vs, a)
+    let exps = expand(mut vs, pv)
+    assert exps.len() == 1
+    let (path, tail) = path_of(exps[0].view_of())
+    assert path == "/api" && !tail
+}
+
+test "places in order" {
+    let vs = new()
+    let q = p(mut vs, 2, 0, 0, [])
+    let t = this(mut vs, 3, "T", ["f"])
+    let inner = cat(mut vs, [alt(mut vs, [q, s(mut vs, "x")]), ch(mut vs, 1, "c", pre(mut vs, t), q)])
+    assert places(mut vs, inner) == [q, t, q]
+    let o = obj(mut vs, [key("a", q), spread(t)])
+    assert places(mut vs, o) == [q, t]
+}
+
+test "subst places" {
+    let vs = new()
+    let q = p(mut vs, 2, 0, 0, [])
+    let t = this(mut vs, 3, "T", ["f"])
+    let fm: Map<u32, u32> = []
+    fm.insert(q, s(mut vs, "id"))
+    fm.insert(t, s(mut vs, "obj"))
+    let v = cat(mut vs, [s(mut vs, "/orders/"), q, s(mut vs, "/lines")])
+    assert subst(mut vs, v, fm) == s(mut vs, "/orders/id/lines")
+    let keep = p(mut vs, 2, 1, 0, [])
+    assert subst(mut vs, keep, fm) == keep
+    assert subst(mut vs, ch(mut vs, 1, "c", q, t), fm) == ch(mut vs, 1, "c", s(mut vs, "id"), s(mut vs, "obj"))
+    assert subst(mut vs, obj(mut vs, [key("a", q), spread(t)]), fm) == obj(mut vs, [key("a", s(mut vs, "id")), spread(s(mut vs, "obj"))])
+    assert subst(mut vs, inst(mut vs, 7, q), fm) == inst(mut vs, 7, s(mut vs, "id"))
+    assert subst(mut vs, pre(mut vs, q), fm) == pre(mut vs, s(mut vs, "id"))
+}
+
+test "splits alternatives and spreads" {
+    let vs = new()
+    let a = alt(mut vs, [s(mut vs, "a"), s(mut vs, "b")])
+    assert splits(mut vs, a) == [s(mut vs, "a"), s(mut vs, "b")]
+    let o = obj(mut vs, [key("x", s(mut vs, "1")), spread(a), key("y", s(mut vs, "2"))])
+    let sp = splits(mut vs, o)
+    assert sp.len() == 2
+    assert sp[0] == obj(mut vs, [key("x", s(mut vs, "1")), spread(s(mut vs, "a")), key("y", s(mut vs, "2"))])
+    assert sp[1] == obj(mut vs, [key("x", s(mut vs, "1")), spread(s(mut vs, "b")), key("y", s(mut vs, "2"))])
+    let plain = s(mut vs, "z")
+    assert splits(mut vs, plain) == [plain]
+}
+
+test "expandc conditions" {
+    let vs = new()
+    let cv = ch(mut vs, 1, "pick", s(mut vs, "a"), s(mut vs, "b"))
+    let es = expandc(mut vs, cv)
+    assert es.len() == 2
+    for item in move es {
+        let (toks, cond) = item
+        assert toks.len() == 1 && toks[0].kind == TOK_TEXT
+        assert cond.len() == 1
+        for k in cond.keys_view() {
+            let br = cond.get_cloned(k) ?? 9
+            if toks[0].text == "a" { assert br == 0 } else { assert toks[0].text == "b" && br == 1 }
+        }
+    }
+    let inner = ch(mut vs, 1, "pick", s(mut vs, "x"), s(mut vs, "y"))
+    let outer = ch(mut vs, 1, "pick", inner, s(mut vs, "z"))
+    let es2 = expandc(mut vs, outer)
+    assert es2.len() == 2
+    let texts: Vec<str> = []
+    for item in move es2 {
+        let (toks, _) = item
+        texts.push(toks[0].text.clone())
+    }
+    assert texts == ["x", "z"]
+}
+
+test "expand alternatives and unknown" {
+    let vs = new()
+    let exps = expand(mut vs, alt(mut vs, [s(mut vs, "/a"), s(mut vs, "/b")]))
+    assert exps.len() == 2
+    assert path_of(exps[0].view_of()).0 == "/a"
+    assert path_of(exps[1].view_of()).0 == "/b"
+    let one = expand(mut vs, s(mut vs, "/c"))
+    assert one.len() == 1 && path_of(one[0].view_of()).0 == "/c"
+    let pv = expand(mut vs, p(mut vs, 1, 0, 0, []))
+    assert pv.len() == 1 && pv[0].len() == 1 && pv[0][0].kind == TOK_ANY
+}
+
+test "path_of url" {
+    let toks: [Tok; 1] = [Tok { kind: TOK_TEXT, text: "https://host.example/a/" }]
+    let (p, t) = path_of(toks)
+    assert p == "/a" && !t
+    let toks2: [Tok; 1] = [Tok { kind: TOK_TEXT, text: "http://host/x?y=1#z" }]
+    let (p2, t2) = path_of(toks2)
+    assert p2 == "/x" && !t2
+}
+
+test "path_of example query and tail" {
+    let vs = new()
+    let q = p(mut vs, 1, 0, 0, [])
+    let v = cat(mut vs, [s(mut vs, "/orders/"), q, s(mut vs, "/lines?x=1")])
+    let exps = expand(mut vs, v)
+    assert exps.len() == 1
+    let (path, tail) = path_of(exps[0].view_of())
+    assert path == "/orders/{}/lines" && !tail
+    let v2 = cat(mut vs, [q, s(mut vs, "/orders")])
+    let (p2, t2) = path_of(expand(mut vs, v2)[0].view_of())
+    assert p2 == "/orders" && t2
+    let toks: [Tok; 2] = [Tok { kind: TOK_TEXT, text: "" }, Tok { kind: TOK_TEXT, text: "/x" }]
+    let (p3, t3) = path_of(toks)
+    assert p3 == "/x" && !t3
+    let v3 = cat(mut vs, [s(mut vs, "/api/"), set(mut vs, "API"), s(mut vs, "/z")])
+    let (p4, t4) = path_of(expand(mut vs, v3)[0].view_of())
+    assert p4 == "/api/{}/z" && !t4
+}
+
+test "has literal alnum" {
+    let vs = new()
+    let q = p(mut vs, 1, 0, 0, [])
+    assert has_literal(mut vs, s(mut vs, "/orders"))
+    assert !has_literal(mut vs, cat(mut vs, [s(mut vs, "/"), q]))
+    assert has_literal(mut vs, alt(mut vs, [s(mut vs, "/a"), s(mut vs, "/b")]))
+    assert !has_literal(mut vs, alt(mut vs, [s(mut vs, "/a"), cat(mut vs, [s(mut vs, "/"), q])]))
+    assert !has_literal(mut vs, cat(mut vs, [s(mut vs, "https://host.example/"), q]))
+}
