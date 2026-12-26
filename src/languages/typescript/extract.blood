@@ -81,6 +81,7 @@ pub fn rows(p: grafel.syntax.Parser, t: grafel.syntax.Tree, src: [u8]) -> Vec<gr
             }
         }
     }
+    extra_rows(ids, t, src, mut out)
     out
 }
 
@@ -637,4 +638,406 @@ priv fn trim_prefix(s: [u8], prefix: [u8]) -> Vec<u8> {
 priv fn starts_with(s: [u8], prefix: [u8]) -> bool {
     if prefix.len() > s.len() { return false }
     bytes_eq(s[0..prefix.len()], prefix)
+}
+
+// ---- wrappers, aliases, static members and object functions ----
+
+struct ObjFn { member: Vec<u8>, span: u32, fn_node: u32 }
+struct Wrap {
+    decl: u32
+    name: Vec<u8>
+    value: u32
+    main_fn: u32
+    comp_args: Vec<u32>
+    obj_fns: Vec<ObjFn>
+    lazy_spec: Vec<u8>
+    has_lazy: bool
+}
+struct AliasDecl { decl: u32, name: Vec<u8>, target: Vec<u8> }
+struct StaticDecl { at: u32, owner: Vec<u8>, prop: Vec<u8>, target: Vec<u8> }
+struct Scan { main_fn: u32, comp_args: Vec<u32>, obj_fns: Vec<ObjFn> }
+
+priv fn as_str(b: [u8]) -> str {
+    let o = std.bytes.Bytes.new()
+    o.push_bytes(b)
+    o.into_str_lossy()
+}
+
+priv fn is_fn_node(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> bool {
+    let k = t.kind(n)
+    k == ids.arrow || k == ids.fn_expr || k == ids.fn_decl
+}
+
+/// `Button`, not `BUTTON_SIZE` and not `AWS`: a name all in capitals is a constant.
+priv fn pascal(b: [u8]) -> bool {
+    if b.len() == 0 || b[0] < 65 || b[0] > 90 { return false }
+    if b.len() == 1 { return true }
+    for c in b { if c >= 97 && c <= 122 { return true } }
+    false
+}
+
+priv fn is_component_ref(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> bool {
+    let k = t.kind(n)
+    if k == ids.identifier {
+        let b = txt(t, src, n)
+        return pascal(b)
+    }
+    if k == ids.member {
+        let p = fld(t, n, ids.f_property)
+        if p == grafel.syntax.NONE { return false }
+        let b = key_text(t, src, p)
+        return pascal(b)
+    }
+    false
+}
+
+priv fn unwrap_expr(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> u32 {
+    let cur = n
+    loop {
+        if cur == grafel.syntax.NONE { return cur }
+        let k = t.kind(cur)
+        if k == ids.parenthesized || k == ids.as_expr || k == ids.satisfies || k == ids.non_null || k == ids.await_expr {
+            let c = named_of(t, cur)
+            if c.len() > 0 { cur = c[0] } else { return cur }
+        } else {
+            return cur
+        }
+    }
+    cur
+}
+
+priv fn collect_object_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, mut out: Vec<ObjFn>) {
+    let cur = unwrap_expr(ids, t, n)
+    if cur == grafel.syntax.NONE || t.kind(cur) != ids.object { return }
+    for c in named_of(t, cur) {
+        let k = t.kind(c)
+        if k == ids.method_def {
+            let nn = fld(t, c, ids.f_name)
+            if nn != grafel.syntax.NONE {
+                out.push(ObjFn { member: key_text(t, src, nn), span: c, fn_node: c })
+            }
+        } else if k == ids.pair {
+            let val = fld(t, c, ids.f_value)
+            if val == grafel.syntax.NONE { continue }
+            let v2 = unwrap_expr(ids, t, val)
+            if v2 != grafel.syntax.NONE && is_fn_node(ids, t, v2) {
+                let kn = fld(t, c, ids.f_key)
+                if kn != grafel.syntax.NONE {
+                    out.push(ObjFn { member: key_text(t, src, kn), span: c, fn_node: v2 })
+                }
+            } else if v2 != grafel.syntax.NONE && t.kind(v2) == ids.object {
+                collect_object_expr(ids, t, src, v2, mut out)
+            }
+        }
+    }
+}
+
+priv fn collect_fn_objects(ids: Kinds, t: grafel.syntax.Tree, src: [u8], fn_node: u32, mut out: Vec<ObjFn>) {
+    let body = fld(t, fn_node, ids.f_body)
+    if body == grafel.syntax.NONE { return }
+    if t.kind(body) == ids.block {
+        for c in named_of(t, body) {
+            if t.kind(c) == ids.return_stmt {
+                let val = first_or(named_of(t, c))
+                if val != grafel.syntax.NONE { collect_object_expr(ids, t, src, val, mut out) }
+            }
+        }
+    } else {
+        collect_object_expr(ids, t, src, body, mut out)
+    }
+}
+
+priv fn scan_arg(ids: Kinds, t: grafel.syntax.Tree, src: [u8], a: u32, mut sc: Scan) {
+    let k = t.kind(a)
+    if is_fn_node(ids, t, a) {
+        if sc.main_fn == grafel.syntax.NONE { sc.main_fn = a }
+        collect_fn_objects(ids, t, src, a, mut sc.obj_fns)
+    } else if k == ids.call {
+        scan_call(ids, t, src, a, mut sc)
+    } else if k == ids.object {
+        collect_object_expr(ids, t, src, a, mut sc.obj_fns)
+    } else if k == ids.parenthesized || k == ids.as_expr || k == ids.satisfies || k == ids.non_null || k == ids.await_expr {
+        let inner = first_or(named_of(t, a))
+        if inner != grafel.syntax.NONE { scan_arg(ids, t, src, inner, mut sc) }
+    } else if k == ids.identifier || k == ids.member {
+        if is_component_ref(ids, t, src, a) { sc.comp_args.push(a) }
+    }
+}
+
+priv fn scan_call(ids: Kinds, t: grafel.syntax.Tree, src: [u8], call: u32, mut sc: Scan) {
+    let fn_node = fld(t, call, ids.f_function)
+    if fn_node != grafel.syntax.NONE && t.kind(fn_node) == ids.call {
+        scan_call(ids, t, src, fn_node, mut sc)
+    }
+    let args = fld(t, call, ids.f_arguments)
+    if args == grafel.syntax.NONE { return }
+    let ak = t.kind(args)
+    if ak == ids.arguments {
+        for a in named_of(t, args) { scan_arg(ids, t, src, a, mut sc) }
+    }
+}
+
+priv fn import_spec_expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> Option<Vec<u8>> {
+    let cur = unwrap_expr(ids, t, n)
+    if cur == grafel.syntax.NONE || t.kind(cur) != ids.call { return .None }
+    let f = fld(t, cur, ids.f_function)
+    if f == grafel.syntax.NONE || txt(t, src, f) != b"import".to_vec() { return .None }
+    let args = fld(t, cur, ids.f_arguments)
+    if args != grafel.syntax.NONE {
+        for a in named_of(t, args) {
+            if t.kind(a) == ids.string_lit { return .Some(key_text(t, src, a)) }
+        }
+    }
+    .None
+}
+
+priv fn lazy_spec_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], fn_node: u32) -> Option<Vec<u8>> {
+    if fn_node == grafel.syntax.NONE { return .None }
+    let body = fld(t, fn_node, ids.f_body)
+    if body == grafel.syntax.NONE { return .None }
+    if t.kind(body) == ids.block {
+        for c in named_of(t, body) {
+            if t.kind(c) == ids.return_stmt {
+                let val = first_or(named_of(t, c))
+                if val != grafel.syntax.NONE { return import_spec_expr(ids, t, src, val) }
+            }
+        }
+        return .None
+    }
+    import_spec_expr(ids, t, src, body)
+}
+
+/// `styled('button')({..})`: the call of what a call gave.
+priv fn call_of_call(ids: Kinds, t: grafel.syntax.Tree, n: u32) -> bool {
+    let f = fld(t, n, ids.f_function)
+    f != grafel.syntax.NONE && t.kind(f) == ids.call
+}
+
+/// The methods that take a function and give a value: `ITEMS.map(x => ..)` is no function.
+priv fn gives_value(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> bool {
+    let f = fld(t, n, ids.f_function)
+    if f == grafel.syntax.NONE || t.kind(f) != ids.member { return false }
+    let p = fld(t, f, ids.f_property)
+    if p == grafel.syntax.NONE { return false }
+    match as_str(key_text(t, src, p)) {
+        "map" | "filter" | "reduce" | "flatMap" | "find" | "findIndex" | "some" | "every" | "sort" | "forEach" | "then" | "catch"
+            | "finally" | "from" | "fromEntries" | "join" | "replace" => true,
+        _ => false,
+    }
+}
+
+/// A hook made by a call, `const useStyles = makeStyles(..)`, or a component made by two, `styled('button')({..})`.
+priv fn made_callable(ids: Kinds, t: grafel.syntax.Tree, val: u32, name: [u8]) -> bool {
+    if name.len() > 3 && name[0] == 'u' && name[1] == 's' && name[2] == 'e' && name[3] >= 65 && name[3] <= 90 { return true }
+    pascal(name) && call_of_call(ids, t, val)
+}
+
+/// Whether the file has a JSX element. Only there is `memo(Button)` a component: `createForClass(Customer)` in a file
+/// without one is a value.
+priv fn has_jsx(ids: Kinds, t: grafel.syntax.Tree) -> bool {
+    for j in 0..t.count().to_u64() { if jsx_element(ids, t, j.to_u32()) { return true } }
+    false
+}
+
+priv fn build_wrap(ids: Kinds, t: grafel.syntax.Tree, src: [u8], decl: u32, name: [u8], val: u32) -> Option<Wrap> {
+    if t.kind(val) != ids.call || gives_value(ids, t, src, val) { return .None }
+    let args = fld(t, val, ids.f_arguments)
+    let tagged = args != grafel.syntax.NONE && t.kind(args) == ids.template
+    let sc = Scan { main_fn: grafel.syntax.NONE, comp_args: [], obj_fns: [] }
+    scan_call(ids, t, src, val, mut sc)
+    let has_lazy = false
+    let lazy_spec: Vec<u8> = []
+    match lazy_spec_of(ids, t, src, sc.main_fn) {
+        .Some(s) => { has_lazy = true; lazy_spec = s }
+        .None => {}
+    }
+    let qualify = tagged || sc.main_fn != grafel.syntax.NONE || sc.obj_fns.len() > 0 ||
+        (sc.comp_args.len() > 0 && pascal(name) && has_jsx(ids, t)) || made_callable(ids, t, val, name)
+    if !qualify { return .None }
+    .Some(Wrap { decl, name: name.to_vec(), value: val, main_fn: sc.main_fn, comp_args: sc.comp_args, obj_fns: sc.obj_fns, lazy_spec, has_lazy })
+}
+
+priv fn root_ident(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let cur = n
+    loop {
+        let k = t.kind(cur)
+        if k == ids.identifier { return txt(t, src, cur) }
+        if k == ids.member {
+            let o = fld(t, cur, ids.f_object)
+            if o == grafel.syntax.NONE { return [] }
+            cur = o
+            continue
+        }
+        return []
+    }
+    []
+}
+
+priv fn fn_row(ids: Kinds, t: grafel.syntax.Tree, src: [u8], span: u32, fn_node: u32, name: Vec<u8>) -> grafel.wire.Row {
+    let cell = std.bytes.Bytes.new()
+    let ret: Vec<u8> = []
+    if fn_node != grafel.syntax.NONE {
+        cell.push_bytes(async_of(ids, t, fn_node))
+        cell.push_byte(32)
+        cell.push_bytes(dec(byte_start(t, fn_node)))
+        cell.push_byte(32)
+        cell.push_bytes(param_types(ids, t, src, fn_node))
+        ret = type_of(t, src, fld(t, fn_node, ids.f_return_type))
+    } else {
+        cell.push_byte(32)
+        cell.push_bytes(dec(0))
+        cell.push_byte(32)
+    }
+    add(ids, t, span, 'M', name, ret, cell.into_vec())
+}
+
+priv fn comp_call_row(ids: Kinds, t: grafel.syntax.Tree, src: [u8], arg: u32) -> grafel.wire.Row {
+    let name_node: u32 = if t.kind(arg) == ids.member { fld(t, arg, ids.f_property) } else { arg }
+    let empty: Vec<u8> = []
+    let b: Vec<u8> = if t.kind(arg) == ids.member {
+        grafel.wire.op('c', [expr(ids, t, src, fld(t, arg, ids.f_object), 0), key_text(t, src, name_node)])
+    } else {
+        grafel.wire.op('c', [empty, txt(t, src, name_node)])
+    }
+    grafel.wire.Row {
+        k: 'C',
+        s: byte_start(t, name_node).to_u32(),
+        e: byte_end(t, arg).to_u32(),
+        l: line_of(t, name_node),
+        el: 0,
+        a: key_text(t, src, name_node),
+        b,
+        c: nothing(),
+    }
+}
+
+priv fn pack_strs(xs: Vec<Vec<u8>>) -> Vec<u8> {
+    let o = std.bytes.Bytes.new()
+    for x in xs { grafel.wire.put_str(mut o, x) }
+    o.into_vec()
+}
+
+priv fn span_keeps(ids: Kinds, t: grafel.syntax.Tree, w: Wrap, row: grafel.wire.Row) -> bool {
+    let vs = t.start(w.value)
+    let ve = t.end(w.value)
+    if !(row.s >= vs && row.e <= ve) { return false }
+    if w.main_fn != grafel.syntax.NONE {
+        if row.s >= t.start(w.main_fn) && row.e <= t.end(w.main_fn) { return false }
+    }
+    for f in w.obj_fns {
+        if row.s >= t.start(f.span) && row.e <= t.end(f.span) { return false }
+        if row.s >= t.start(f.fn_node) && row.e <= t.end(f.fn_node) { return false }
+    }
+    true
+}
+
+priv fn extra_rows(ids: Kinds, t: grafel.syntax.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    let funcs: Map<str, bool> = []
+    let imported: Map<str, bool> = []
+    for i in 0..out.len() {
+        if out[i].k == 'I' { imported.insert(as_str(out[i].a.clone()), true) }
+        else if out[i].k == 'M' { funcs.insert(as_str(out[i].a.clone()), true) }
+    }
+    let wraps: Vec<Wrap> = []
+    let total = t.count().to_u64()
+    for j in 0..total {
+        let n = j.to_u32()
+        if t.kind(n) != ids.var_decl { continue }
+        if home(ids, t, n) != HOME_TOP { continue }
+        let nm = fld(t, n, ids.f_name)
+        if nm == grafel.syntax.NONE || t.kind(nm) != ids.identifier { continue }
+        let val = fld(t, n, ids.f_value)
+        if val == grafel.syntax.NONE { continue }
+        let name = txt(t, src, nm)
+        match build_wrap(ids, t, src, n, name, val) {
+            .Some(w) => {
+                funcs.insert(as_str(w.name.clone()), true)
+                wraps.push(move w)
+            }
+            .None => {}
+        }
+    }
+    let aliases: Vec<AliasDecl> = []
+    for j in 0..total {
+        let n = j.to_u32()
+        if t.kind(n) != ids.var_decl { continue }
+        if home(ids, t, n) != HOME_TOP { continue }
+        let nm = fld(t, n, ids.f_name)
+        if nm == grafel.syntax.NONE || t.kind(nm) != ids.identifier { continue }
+        let val = fld(t, n, ids.f_value)
+        if val == grafel.syntax.NONE { continue }
+        let k = t.kind(val)
+        if k != ids.identifier && k != ids.member { continue }
+        let root = root_ident(ids, t, src, val)
+        if root.len() == 0 { continue }
+        let rs = as_str(root)
+        if !imported.contains(rs.clone()) && !funcs.contains(rs.clone()) { continue }
+        let name = txt(t, src, nm)
+        funcs.insert(as_str(name.clone()), true)
+        aliases.push(AliasDecl { decl: n, name, target: expr(ids, t, src, val, 0) })
+    }
+    let statics: Vec<StaticDecl> = []
+    for j in 0..total {
+        let n = j.to_u32()
+        if t.kind(n) != ids.assignment { continue }
+        let p = par(t, n)
+        if p == grafel.syntax.NONE || t.kind(p) != ids.expr_stmt { continue }
+        let gp = par(t, p)
+        if gp == grafel.syntax.NONE || t.kind(gp) != ids.program { continue }
+        let left = fld(t, n, ids.f_left)
+        let right = fld(t, n, ids.f_right)
+        if left == grafel.syntax.NONE || right == grafel.syntax.NONE { continue }
+        if t.kind(left) != ids.member { continue }
+        let rk = t.kind(right)
+        if rk != ids.identifier && rk != ids.member { continue }
+        let owner = fld(t, left, ids.f_object)
+        let prop = fld(t, left, ids.f_property)
+        if owner == grafel.syntax.NONE || prop == grafel.syntax.NONE || t.kind(owner) != ids.identifier { continue }
+        statics.push(StaticDecl { at: n, owner: txt(t, src, owner), prop: key_text(t, src, prop), target: expr(ids, t, src, right, 0) })
+    }
+    // Drop the field of a wrapper or alias (it is a function now) and the calls that build a wrapper.
+    let kept: Vec<grafel.wire.Row> = []
+    let old = std.mem.replace(mut out, [])
+    for r in move old {
+        let drop = false
+        if r.k == 'F' {
+            for w in wraps {
+                if r.s == t.start(w.decl) && r.e == t.end(w.decl) && bytes_eq(r.a, w.name) { drop = true }
+            }
+            for a in aliases {
+                if r.s == t.start(a.decl) && r.e == t.end(a.decl) && bytes_eq(r.a, a.name) { drop = true }
+            }
+        } else if r.k == 'C' {
+            for w in wraps {
+                if span_keeps(ids, t, w, r) { drop = true }
+            }
+        }
+        if !drop { kept.push(r) }
+    }
+    out = kept
+    for w in wraps {
+        out.push(fn_row(ids, t, src, w.decl, w.main_fn, w.name.clone()))
+        if w.has_lazy {
+            out.push(grafel.wire.Row { k: 'K', s: t.start(w.decl), e: t.end(w.decl), l: t.line(w.decl), el: 0, a: b"lazy".to_vec(), b: w.name.clone(), c: w.lazy_spec.clone() })
+        }
+        for f in w.obj_fns {
+            let full = std.bytes.Bytes.new()
+            full.push_bytes(w.name.clone())
+            full.push_byte(46)
+            full.push_bytes(f.member.clone())
+            let fullv = full.into_vec()
+            out.push(fn_row(ids, t, src, f.span, f.fn_node, fullv))
+            out.push(grafel.wire.Row { k: 'K', s: t.start(f.span), e: t.end(f.span), l: t.line(f.span), el: 0, a: b"member".to_vec(), b: w.name.clone(), c: f.member.clone() })
+        }
+        for a in w.comp_args {
+            out.push(comp_call_row(ids, t, src, a))
+        }
+    }
+    for a in aliases {
+        out.push(grafel.wire.Row { k: 'K', s: t.start(a.decl), e: t.end(a.decl), l: t.line(a.decl), el: 0, a: b"alias".to_vec(), b: a.name.clone(), c: a.target.clone() })
+    }
+    for s in statics {
+        let xs: Vec<Vec<u8>> = [s.prop.clone(), s.target.clone()]
+        out.push(grafel.wire.Row { k: 'K', s: t.start(s.at), e: t.end(s.at), l: t.line(s.at), el: 0, a: b"static".to_vec(), b: s.owner.clone(), c: pack_strs(xs) })
+    }
 }

@@ -95,6 +95,9 @@ pub struct Kinds {
     f_declaration: u32
     f_source: u32
     f_constraint: u32
+    assignment: u32
+    expr_stmt: u32
+    return_stmt: u32
     /// Go's fnKinds: the kinds that make a function, for `up`.
     fn_kinds: Vec<u32>
     /// Go's scopes: the kinds that a local variable is visible in.
@@ -195,6 +198,9 @@ pub fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName 
         f_declaration: p.field_or_none("declaration")?,
         f_source: p.field_or_none("source")?,
         f_constraint: p.field_or_none("constraint")?,
+        assignment: p.kind_or_none("assignment_expression")?,
+        expr_stmt: p.kind_or_none("expression_statement")?,
+        return_stmt: p.kind_or_none("return_statement")?,
         fn_kinds,
         scopes,
         param_like,

@@ -592,6 +592,9 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     if c.hit is .Some(h) {
         st.project += 1
         out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
+    } else if c.ext != "" {
+        st.library += 1
+        out_text(mut o, from, 1, 4, x.l, "ext:${c.ext}")
     } else if c.libs.len() > 0 {
         st.library += 1
         let l = c.libs[0].l.clone()
@@ -767,6 +770,36 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
             creation_link(mut r, p, rows[i], from, mut o)?
         } else {
             call_link(mut r, p, rules, plain, meta, rows, rows[i], from, mut o, mut st)?
+        }
+    }
+    for i in 0..rows.len() {
+        if rows[i].k != 'K' { continue }
+        if text(rows[i].a) != "lazy" { continue }
+        let owner = text(rows[i].b)
+        let spec = text(rows[i].c)
+        match mod_hit(r, fi, owner) {
+            .Some(h) => {
+                let from = p.fun[h.t.to_u64()][h.m.to_u64()]
+                let line = r.p.types[h.t.to_u64()].methods[h.m.to_u64()].l
+                let m = module_file(r, fi, spec)
+                if m != grafel.types.NONE {
+                    if export_of(r, m, "default", 0) is .Some(x) {
+                        let (tf, tn) = x
+                        let target = if has_alias(r, tf, tn) {
+                            resolve_alias(mut r, tf, tn, 0, 0)?
+                        } else {
+                            match mod_hit(r, tf, tn) {
+                                .Some(th) => hit_called(th),
+                                .None => empty_called(),
+                            }
+                        }
+                        if target.hit is .Some(th) {
+                            out_link(mut o, from, p.fun[th.t.to_u64()][th.m.to_u64()], 1, 2, line)
+                        }
+                    }
+                }
+            }
+            .None => {}
         }
     }
     lean_framework(mut r, rules, p, rows, annotations, path, mut o)?

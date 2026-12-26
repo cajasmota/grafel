@@ -3,9 +3,11 @@
 namespace grafel.resolve.typescript
 
 /// A method found, or none; `libs` are library types that may own it.
-struct Called { hit: Option<grafel.types.Hit>, libs: Vec<grafel.types.Typ> }
+struct Called { hit: Option<grafel.types.Hit>, libs: Vec<grafel.types.Typ>, ext: str }
 /// A member's type, and where it is declared. `t` is NONE for a member of an object shape or none at all.
 struct FieldAt { typ: grafel.types.Typ, t: u32, f: u64 }
+
+fn empty_called() -> Called { Called { hit: .None, libs: [], ext: "" } }
 
 /// The parts of an encoded expression.
 /// Where the inside of a wrapper is: the call under `w` (awaited), then under `g` (explicit type argument).
@@ -90,10 +92,10 @@ fn find_method(mut r: R, t: grafel.types.Typ, name: str) -> Called fails { grafe
     let c = chain(mut r, t)?
     for i in 0..c.levels.len() {
         if method_index(r, c.levels[i].t, name) is .Some(m) {
-            return Called { hit: .Some(grafel.types.Hit { t: c.levels[i].t, m: m.to_u32(), bind: c.levels[i].bind.clone() }), libs: c.libs.clone() }
+            return Called { hit: .Some(grafel.types.Hit { t: c.levels[i].t, m: m.to_u32(), bind: c.levels[i].bind.clone() }), libs: c.libs.clone(), ext: "" }
         }
     }
-    Called { hit: .None, libs: c.libs.clone() }
+    Called { hit: .None, libs: c.libs.clone(), ext: "" }
 }
 
 /// A function's result type: declared, or worked out from its return statements.
@@ -155,10 +157,18 @@ fn type_at(r: R, p: u32) -> u32 {
 
 fn method_in(r: R, t: u32, p: u32) -> u32 {
     let i = t.to_u64()
+    let best = grafel.types.NONE
+    let size: u32 = 4294967295
     for m in 0..r.p.types[i].methods.len() {
-        if r.p.types[i].methods[m].s <= p && p < r.p.types[i].methods[m].e { return m.to_u32() }
+        if r.p.types[i].methods[m].s <= p && p < r.p.types[i].methods[m].e {
+            let sz = r.p.types[i].methods[m].e - r.p.types[i].methods[m].s
+            if sz <= size {
+                size = sz
+                best = m.to_u32()
+            }
+        }
     }
-    grafel.types.NONE
+    best
 }
 
 /// The method around byte `p` of the current file.
@@ -669,9 +679,258 @@ fn namespaces_at(r: R, fi: u32, pos: u32) -> Vec<u32> {
     out
 }
 
+/// A module function or synthetic method of a file, by its full name.
+fn mod_hit(r: R, f: u32, full: str) -> Option<grafel.types.Hit> {
+    let mo = mod_of(r, f)
+    let i = mo.to_u64()
+    for m in 0..r.p.types[i].methods.len() {
+        if r.p.types[i].methods[m].name == full {
+            return .Some(grafel.types.Hit { t: mo, m: m.to_u32(), bind: [] })
+        }
+    }
+    .None
+}
+
+fn hit_called(h: grafel.types.Hit) -> Called {
+    Called { hit: .Some(h.clone()), libs: [], ext: "" }
+}
+
+/// The property of a selector callback `s => s.load`: the member name of its simple body, else empty.
+fn member_prop(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'f' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return .None }
+    let n = part(p, 1)?
+    .Some(text(e[n.from..n.to]))
+}
+
+fn selector_member_prop(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'L' {
+        if p.len() < 2 { return .None }
+        let b = part(p, 1)?
+        if b.from == b.to { return .None }
+        return member_prop(e[b.from..b.to])?
+    }
+    if tag == 'w' {
+        let x = part(p, 0)?
+        return selector_member_prop(e[x.from..x.to])?
+    }
+    .None
+}
+
+/// The wrapper const whose state object this expression is: a call of the hook, or `.getState()` of it.
+fn state_owner(r: R, e: [u8], pos: u32) -> Option<(u32, str)> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let p = grafel.wire.split(e)?
+    if e[0] == 'w' {
+        let x = part(p, 0)?
+        return state_owner(r, e[x.from..x.to], pos)?
+    }
+    if e[0] != 'c' || p.len() < 2 { return .None }
+    let recv = part(p, 0)?
+    let ns = part(p, 1)?
+    let name = text(e[ns.from..ns.to])
+    if recv.from == recv.to {
+        let b = binding(r, r.fi, name)
+        if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" && meta_has_owner(r, b.f, b.name) {
+            return .Some((b.f, b.name.clone()))
+        }
+    } else if name == "getState" {
+        let rb = e[recv.from..recv.to]
+        if rb.len() > 0 && rb[0] == 'v' {
+            let rp = grafel.wire.split(rb)?
+            let ns2 = part(rp, 0)?
+            let on = text(rb[ns2.from..ns2.to])
+            let b = binding(r, r.fi, on)
+            if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" && meta_has_owner(r, b.f, b.name) {
+                return .Some((b.f, b.name.clone()))
+            }
+        }
+    }
+    .None
+}
+
+fn selector_call_target(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails { grafel.wire.Corrupt } {
+    if depth > 16 { return empty_called() }
+    let p = grafel.wire.split(e)?
+    if p.len() < 3 { return empty_called() }
+    let recv = part(p, 0)?
+    if recv.from != recv.to { return empty_called() }
+    let ns = part(p, 1)?
+    let nm = text(e[ns.from..ns.to])
+    let b = binding(r, r.fi, nm)
+    if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" || !meta_has_owner(r, b.f, b.name) { return empty_called() }
+    for i in 2..p.len() {
+        let s = part(p, i)?
+        let arg = e[s.from..s.to]
+        match selector_member_prop(arg)? {
+            .Some(prop) => {
+                if meta_has_member(r, b.f, b.name, prop) {
+                    let full = std.bytes.Bytes.new()
+                    full.push_str(b.name.clone())
+                    full.push_byte(46)
+                    full.push_str(prop.clone())
+                    let fv = full.into_str_lossy()
+                    match mod_hit(r, b.f, fv) {
+                        .Some(h) => return hit_called(h),
+                        .None => {}
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    empty_called()
+}
+
+fn local_target(mut r: R, name: str, pos: u32, depth: u32) -> Called fails { grafel.wire.Corrupt } {
+    if depth > 16 { return empty_called() }
+    let .Some(x) = visible(r, name, pos) else { return empty_called() }
+    let (s, written, value) = x
+    if written != "" { return empty_called() }
+    if dotted_name(value)? == name { return empty_called() }
+    resolve_target_expr(mut r, value, s, depth + 1)?
+}
+
+fn resolve_alias(mut r: R, fi: u32, name: str, pos: u32, depth: u32) -> Called fails { grafel.wire.Corrupt } {
+    if depth > 16 { return empty_called() }
+    let .Some(target) = alias_target(r, fi, name) else { return empty_called() }
+    if fi == r.fi { return resolve_target_expr(mut r, target, pos, depth + 1)? }
+    let mark = enter(mut r, fi)?
+    let res = resolve_target_expr(mut r, target, 0, depth + 1)?
+    leave(mut r, mark)
+    res
+}
+
+/// What a function-valued expression names: an alias target, a project function, a library function, or an object member.
+fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails { grafel.wire.Corrupt } {
+    if depth > 16 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return empty_called() }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'v' {
+        let x = part(p, 0)?
+        let name = text(e[x.from..x.to])
+        if is_local(r, name, pos) {
+            let c = local_target(mut r, name, pos, depth + 1)?
+            if c.hit is .Some(_) || c.libs.len() > 0 || c.ext != "" { return c }
+        }
+        let b = binding(r, r.fi, name)
+        if b.lib != "" {
+            let libs: Vec<grafel.types.Typ> = one(lib_of(b.lib.clone(), []))
+            return Called { hit: .None, libs, ext: b.lib.clone() }
+        }
+        if b.f == grafel.types.NONE { return empty_called() }
+        if has_alias(r, b.f, b.name) { return resolve_alias(mut r, b.f, b.name, pos, depth + 1)? }
+        match mod_hit(r, b.f, b.name) {
+            .Some(h) => return hit_called(h),
+            .None => {}
+        }
+        return empty_called()
+    }
+    if tag == 'f' {
+        let o = part(p, 0)?
+        let m = part(p, 1)?
+        let obj = e[o.from..o.to]
+        let member = text(e[m.from..m.to])
+        match state_owner(r, obj, pos)? {
+            .Some(x) => {
+                let (f, owner) = x
+                if meta_has_member(r, f, owner, member) {
+                    let full = std.bytes.Bytes.new()
+                    full.push_str(owner)
+                    full.push_byte(46)
+                    full.push_str(member.clone())
+                    let fv = full.into_str_lossy()
+                    match mod_hit(r, f, fv) {
+                        .Some(h) => return hit_called(h),
+                        .None => {}
+                    }
+                }
+            }
+            .None => {}
+        }
+        if obj.len() > 0 && obj[0] == 'v' {
+            let op = grafel.wire.split(obj)?
+            let ons = part(op, 0)?
+            let on = text(obj[ons.from..ons.to])
+            match meta_static(r, r.fi, on, member) {
+                .Some(t) => return resolve_target_expr(mut r, t, pos, depth + 1)?,
+                .None => {}
+            }
+            let b = binding(r, r.fi, on)
+            if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" {
+                match meta_static(r, b.f, b.name, member) {
+                    .Some(t) => {
+                        if b.f == r.fi { return resolve_target_expr(mut r, t, pos, depth + 1)? }
+                        let mark = enter(mut r, b.f)?
+                        let res = resolve_target_expr(mut r, t, 0, depth + 1)?
+                        leave(mut r, mark)
+                        return res
+                    }
+                    .None => {}
+                }
+            } else if b.lib != "" {
+                let base = if b.lib.ends_with(".*") { b.lib[0..b.lib.len() - 2].clone() } else { b.lib.clone() }
+                let ext = "$base.$member"
+                let libs: Vec<grafel.types.Typ> = one(lib_of(b.lib.clone(), []))
+                return Called { hit: .None, libs, ext }
+            }
+        }
+        return call_target(mut r, obj, member, pos)?
+    }
+    if tag == 'c' {
+        let c = selector_call_target(mut r, e, pos, depth + 1)?
+        if c.hit is .Some(_) || c.libs.len() > 0 || c.ext != "" { return c }
+        return empty_called()
+    }
+    empty_called()
+}
+
 /// Resolves a call written as receiver, name, arguments to a project function.
 fn call_target(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     if recv.len() > 0 {
+        match state_owner(r, recv, pos)? {
+            .Some(x) => {
+                let (f, owner) = x
+                if meta_has_member(r, f, owner, name) {
+                    let full = std.bytes.Bytes.new()
+                    full.push_str(owner)
+                    full.push_byte(46)
+                    full.push_str(name.clone())
+                    let fv = full.into_str_lossy()
+                    match mod_hit(r, f, fv) {
+                        .Some(h) => return hit_called(h),
+                        .None => {}
+                    }
+                }
+            }
+            .None => {}
+        }
+        if recv.len() > 0 && recv[0] == 'v' {
+            let op = grafel.wire.split(recv)?
+            let ons = part(op, 0)?
+            let on = text(recv[ons.from..ons.to])
+            match meta_static(r, r.fi, on, name) {
+                .Some(t) => return resolve_target_expr(mut r, t, pos, 0)?,
+                .None => {}
+            }
+            let b = binding(r, r.fi, on)
+            if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" {
+                match meta_static(r, b.f, b.name, name) {
+                    .Some(t) => {
+                        if b.f == r.fi { return resolve_target_expr(mut r, t, pos, 0)? }
+                        let mark = enter(mut r, b.f)?
+                        let res = resolve_target_expr(mut r, t, 0, 0)?
+                        leave(mut r, mark)
+                        return res
+                    }
+                    .None => {}
+                }
+            }
+        }
         let t = infer(mut r, recv, pos)?
         let c = find_method(mut r, t, name)?
         if c.hit is .None && t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module" {
@@ -679,12 +938,16 @@ fn call_target(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { graf
             if export_of(r, file, name, 0) is .Some(h) {
                 let mo = mod_of(r, h.0)
                 let d = find_method(mut r, grafel.types.project(mo, []), h.1)?
-                return Called { hit: d.hit.clone(), libs: c.libs.clone() }
+                return Called { hit: d.hit.clone(), libs: c.libs.clone(), ext: "" }
             }
         }
         return c
     }
-    if is_local(r, name, pos) { return Called { hit: .None, libs: [] } }
+    if is_local(r, name, pos) {
+        let c = local_target(mut r, name, pos, 0)?
+        if c.hit is .Some(_) || c.libs.len() > 0 || c.ext != "" { return c }
+        return empty_called()
+    }
     // A namespace's own functions come before the file's, the innermost namespace first.
     let spaces = namespaces_at(r, r.fi, pos)
     for i in 0..spaces.len() {
@@ -692,8 +955,9 @@ fn call_target(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { graf
         if c.hit is .Some(_) { return c }
     }
     let b = binding(r, r.fi, name)
-    if b.lib != "" { return Called { hit: .None, libs: one(lib_of(b.lib, [])) } }
-    if b.f == grafel.types.NONE { return Called { hit: .None, libs: [] } }
+    if b.lib != "" { return Called { hit: .None, libs: one(lib_of(b.lib, [])), ext: "" } }
+    if b.f == grafel.types.NONE { return empty_called() }
+    if has_alias(r, b.f, b.name) { return resolve_alias(mut r, b.f, b.name, pos, 0)? }
     let mo = mod_of(r, b.f)
     find_method(mut r, grafel.types.project(mo, []), b.name)?
 }

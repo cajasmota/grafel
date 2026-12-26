@@ -21,6 +21,14 @@ struct Mref { t: u32, i: u32 }
 /// What a file-level name means: a declaration `name` in file `f` (NONE: unknown), or the library name `lib`.
 struct Bound { f: u32, name: str, lib: str }
 
+/// Facts of the extra TypeScript shapes: aliases, object functions and static members.
+struct FileMeta {
+    aliases: Vec<(str, Vec<u8>)>
+    members: Vec<(str, str)>
+    statics: Vec<(str, str, Vec<u8>)>
+    lazies: Vec<(str, str)>
+}
+
 /// Everything the resolver keeps. The declarations stay for the whole run. Which file is being looked at
 /// (`fi`, `cur`) is changed only by `enter`, `leave` and the per-file loop.
 linear struct R {
@@ -45,6 +53,8 @@ linear struct R {
     root: str
     /// The tsconfig.json files above the sources: path from the root -> what it says.
     tsconfigs: Map<str, TsConfig>
+    /// The extra declarations of each file, in file order.
+    meta: Vec<FileMeta>
 }
 
 fn close_r(move r: R) {
@@ -82,7 +92,7 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
     let r = R {
         p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
         facts, state: [], chains: [], arena: [], slot_of: [], free: [], clock: 0,
-        fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [],
+        fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [], meta: [],
     }
     errdefer close_r(move r)
     let at: u64 = 0
@@ -116,6 +126,12 @@ fn load_frame(mut r: R, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: 
     let off = at
     let path = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
+    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [] }
+    for i in 0..rows.len() {
+        if rows[i].k == 'K' {
+            parse_meta(mut fm, rows[i].a, rows[i].b, rows[i].c)?
+        }
+    }
     let fi = r.p.files.len().to_u32()
     let file = grafel.types.File { path: path.clone(), off, pkg: "", imports: [], statics: [], exports: [], stars: [], types: [] }
     let mo = r.p.types.len().to_u32()
@@ -128,6 +144,7 @@ fn load_frame(mut r: R, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: 
     for i in 0..rows.len() {
         if rows[i].k == 'G' { add_tparam(mut r, file.types, rows[i]) }
     }
+    r.meta.push(move fm)
     r.p.by_path.insert(path.clone(), fi)
     // A file App.TS is also found as App.ts, unless there is one.
     let bytes = std.bytes.of_str(path)
@@ -136,6 +153,76 @@ fn load_frame(mut r: R, mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: 
     let usual = "${path[0..dot]}${grafel.syntax.ascii_lower(path[dot..path.len()])}"
     if usual != path && r.p.by_path.get_cloned(usual) is .None { r.p.by_path.insert(usual, fi) }
     r.p.files.push(move file)
+}
+
+fn parse_meta(mut fm: FileMeta, action: [u8], b: [u8], c: [u8]) fails { grafel.wire.Corrupt } {
+    let a = text(action)
+    if a == "alias" {
+        fm.aliases.push((text(b), c.to_vec()))
+    } else if a == "member" {
+        fm.members.push((text(b), text(c)))
+    } else if a == "lazy" {
+        fm.lazies.push((text(b), text(c)))
+    } else if a == "static" {
+        let at: u64 = 0
+        let p = grafel.wire.get_str(c, mut at)?
+        let t = grafel.wire.get_str(c, mut at)?
+        fm.statics.push((text(b), text(c[p.from..p.to]), c[t.from..t.to].to_vec()))
+    }
+}
+
+fn has_alias(r: R, fi: u32, name: str) -> bool {
+    if fi >= r.meta.len().to_u32() { return false }
+    let fm = r.meta[fi.to_u64()]
+    for i in 0..fm.aliases.len() {
+        if fm.aliases[i].0 == name { return true }
+    }
+    false
+}
+
+fn alias_target(r: R, fi: u32, name: str) -> Option<Vec<u8>> {
+    if fi >= r.meta.len().to_u32() { return .None }
+    let fm = r.meta[fi.to_u64()]
+    for i in 0..fm.aliases.len() {
+        if fm.aliases[i].0 == name { return .Some(fm.aliases[i].1.clone()) }
+    }
+    .None
+}
+
+fn meta_has_owner(r: R, fi: u32, owner: str) -> bool {
+    if fi >= r.meta.len().to_u32() { return false }
+    let fm = r.meta[fi.to_u64()]
+    for i in 0..fm.members.len() {
+        if fm.members[i].0 == owner { return true }
+    }
+    false
+}
+
+fn meta_has_member(r: R, fi: u32, owner: str, member: str) -> bool {
+    if fi >= r.meta.len().to_u32() { return false }
+    let fm = r.meta[fi.to_u64()]
+    for i in 0..fm.members.len() {
+        if fm.members[i].0 == owner && fm.members[i].1 == member { return true }
+    }
+    false
+}
+
+fn meta_static(r: R, fi: u32, owner: str, prop: str) -> Option<Vec<u8>> {
+    if fi >= r.meta.len().to_u32() { return .None }
+    let fm = r.meta[fi.to_u64()]
+    for i in 0..fm.statics.len() {
+        if fm.statics[i].0 == owner && fm.statics[i].1 == prop { return .Some(fm.statics[i].2.clone()) }
+    }
+    .None
+}
+
+fn meta_lazy(r: R, fi: u32, owner: str) -> Option<str> {
+    if fi >= r.meta.len().to_u32() { return .None }
+    let fm = r.meta[fi.to_u64()]
+    for i in 0..fm.lazies.len() {
+        if fm.lazies[i].0 == owner { return .Some(fm.lazies[i].1.clone()) }
+    }
+    .None
 }
 
 fn put_ref(mut m: Map<str, grafel.types.Ref>, name: str, module: str, orig: str) {
@@ -291,10 +378,16 @@ fn without_js_ending(p: str) -> str {
 /// `a/index` with the same endings; the path as it is last. A file of any ending is one module.
 fn file_at(r: R, p: str) -> u32 {
     let base = without_js_ending(p)
-    for ext in [".ts", ".tsx", ".js", ".jsx"] {
+    for ext in [".ts", ".tsx"] {
         if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
     }
-    for ext in [".ts", ".tsx", ".js", ".jsx"] {
+    for ext in [".web.tsx", ".native.tsx", ".ios.tsx", ".android.tsx"] {
+        if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
+    }
+    for ext in [".js", ".jsx"] {
+        if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
+    }
+    for ext in [".ts", ".tsx", ".web.tsx", ".native.tsx", ".ios.tsx", ".android.tsx", ".js", ".jsx"] {
         if r.p.by_path.get_cloned("$base/index$ext") is .Some(f) { return f }
     }
     r.p.by_path.get_cloned(p) ?? grafel.types.NONE
@@ -375,6 +468,7 @@ fn declares(r: R, t: u32, name: str) -> bool {
     for f in 0..r.p.types[i].fields.len() {
         if r.p.types[i].fields[f].name == name { return true }
     }
+    if r.p.types[i].kind == "module" && has_alias(r, r.p.types[i].file, name) { return true }
     false
 }
 
