@@ -56,8 +56,8 @@
   "tasks named": 1
  },
  "src/facts/facts.blood": {
-  "languages named": 19,
-  "lines": 2598,
+  "languages named": 14,
+  "lines": 2586,
   "long comments": 53,
   "repeated functions": 2,
   "tasks named": 2
@@ -74,8 +74,8 @@
   "repeated functions": 1
  },
  "src/index/steps.blood": {
-  "languages named": 8,
-  "lines": 862,
+  "languages named": 1,
+  "lines": 859,
   "long comments": 7
  },
  "src/index/units.blood": {
@@ -181,7 +181,6 @@
   "repeated functions": 1
  },
  "src/link/part.blood": {
-  "languages named": 3,
   "long comments": 1
  },
  "src/link/rules.blood": {
@@ -198,7 +197,6 @@
   "repeated functions": 1
  },
  "src/questions/check.blood": {
-  "languages named": 1,
   "repeated functions": 2
  },
  "src/questions/command.blood": {
@@ -291,7 +289,7 @@
   "repeated functions": 2
  },
  "src/systems/documents/unit.blood": {
-  "languages named": 2,
+  "languages named": 1,
   "repeated functions": 5
  },
  "src/systems/values/aws.blood": {
