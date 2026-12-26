@@ -20,7 +20,8 @@ You build one task. The task text is complete: do what it says and nothing else.
 - An error says what was expected, what came, and where.
 - What is not known is said, never guessed: "not known" is a right answer of this program.
 - Results are the same for the same input: sort what has no order.
-- Comments say why, not what. Simple English.
+- Comments say why, never what the code shows. At most two lines in a row, three at the top of a file. No history, no task names; longer explanations go into docs/, once. Simple English.
+- A source file has at most 800 lines, a rules file 200. No language is named in shared code: it asks what the language gives. `python3 tools/limits.py` checks this; never run it with `--accept`.
 
 ## Tests
 - One example for a feature: this input, this answer. A mistake that is repaired adds a line to an example that exists.
