@@ -22,6 +22,7 @@ priv struct Kinds {
     binary_op: u32
     string_lit: u32
     string_content: u32
+    interpolation: u32
     concat_string: u32
     list_lit: u32
     set_lit: u32
@@ -164,6 +165,7 @@ priv fn kinds(p: grafel.syntax.Parser) -> Kinds fails { grafel.syntax.NoSuchName
         binary_op: p.kind_id("binary_operator")?,
         string_lit: p.kind_id("string")?,
         string_content: p.kind_id("string_content")?,
+        interpolation: p.kind_id("interpolation")?,
         concat_string: p.kind_id("concatenated_string")?,
         list_lit: p.kind_id("list")?,
         set_lit: p.kind_id("set")?,
@@ -493,6 +495,13 @@ priv fn param_of(ids: Kinds, t: grafel.syntax.Tree, src: [u8], p: u32) -> Param 
     Param { name: trim_left_star(txt(t, src, p)), typ: ty, dflt: grafel.syntax.NONE }
 }
 
+/// The raw source text of the value of a field assignment, so config readers can keep it as written.
+priv fn raw_row(t: grafel.syntax.Tree, src: [u8], n: u32, v: u32, name: [u8]) -> grafel.wire.Row {
+    let line = if v == grafel.syntax.NONE { t.line(n) } else { t.line(v) }
+    let el = if v == grafel.syntax.NONE { t.end_line(n) } else { t.end_line(v) }
+    grafel.wire.Row { k: 'Q', s: t.start(n), e: t.end(n), l: line, el: el, a: name.to_vec(), b: txt(t, src, v), c: [] }
+}
+
 /// Go's `assign` and `walrus` captures. A walrus's value is its `value` field, not `right`.
 priv fn emit_assign(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], slot: [u32], n: u32, walrus: bool, mut out: Vec<grafel.wire.Row>) {
     let v = if walrus { fld(t, n, ids.f_value) } else { fld(t, n, ids.f_right) }
@@ -507,11 +516,17 @@ priv fn emit_assign(ids: Kinds, caps: Caps, t: grafel.syntax.Tree, src: [u8], sl
         let o = txt(t, src, fld(t, l, ids.f_object))
         if (bytes_eq(o, b"self") || bytes_eq(o, b"cls")) && !bytes_eq(init, b"?") {
             out.push(add(ids, t, n, 'F', txt(t, src, fld(t, l, ids.f_attribute)), ty, init))
+        } else if home(ids, t, n) != HOME_LOCAL {
+            let nm = txt(t, src, l)
+            out.push(add(ids, t, n, 'F', nm, ty, init))
+            out.push(raw_row(t, src, n, v, nm))
         }
         return
     }
     if home(ids, t, n) != HOME_LOCAL && t.kind(l) == ids.identifier {
-        out.push(add(ids, t, n, 'F', txt(t, src, l), ty, init))
+        let nm = txt(t, src, l)
+        out.push(add(ids, t, n, 'F', nm, ty, init))
+        out.push(raw_row(t, src, n, v, nm))
         return
     }
     let e = up(ids, t, n, ids.fn_scope)
@@ -611,7 +626,12 @@ priv fn expr(ids: Kinds, t: grafel.syntax.Tree, src: [u8], n: u32, d: u64) -> Ve
     if k == ids.binary_op && bytes_eq(txt(t, src, fld(t, n, ids.f_operator)), b"+") {
         return grafel.wire.op('+', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
     }
-    if k == ids.string_lit { return grafel.wire.op('S', [str_of(ids, t, src, n)]) }
+    if k == ids.string_lit {
+        for c in named_of(t, n) {
+            if t.kind(c) == ids.interpolation { return b"?".to_vec() }
+        }
+        return grafel.wire.op('S', [str_of(ids, t, src, n)])
+    }
     if k == ids.concat_string {
         let o = std.bytes.Bytes.new()
         for c in named_of(t, n) { o.push_bytes(str_of(ids, t, src, c)) }

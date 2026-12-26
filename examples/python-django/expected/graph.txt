@@ -79,6 +79,7 @@ signals.py -IMPORTS-> models.py  :1
 signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
 signals.py -IMPORTS-> outside ext:django.dispatch  :1
 table table:users_user  -:15  [django-model]
+topic signal post_save User  -:9  [django-receiver]
 type ActiveUserManager  users/models.py:5
 type User  users/models.py:15
 type User.Meta  users/models.py:23
@@ -96,6 +97,7 @@ urls.py -IMPORTS-> outside ext:django.urls  :1
 urls.py -IMPORTS-> outside ext:django.urls  :1
 user_post_save -CALLS-> outside ?full_label  :12
 user_post_save -CALLS-> outside ext:django.dispatch.receiver.receiver  :8
+user_post_save -SUBSCRIBES_TO-> signal post_save User  :9
 views.py -IMPORTS-> models.py  :1
 views.py -IMPORTS-> outside ext:django.http  :1
 views.py -IMPORTS-> outside ext:django.views  :1

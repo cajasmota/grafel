@@ -63,7 +63,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule]) -> DataMeta fails { grafel.w
                 let bad: Option<u64> = .None
                 let applied = grafel.linkrules.apply_annotation(rules, note.clone(), notes.clone(), notes.clone(),
                     "class", 1, names.clone(), tname.clone(),
-                    { e, en => try { consts(mut r, e, note.s, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+                    { e, en, take => try { consts(mut r, e, note.s, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
                     { _ => "" })?;
                 if bad is .Some(x) { fail grafel.wire.Corrupt { at: x } }
                 for ai in 0..applied.ents.len() {
@@ -718,7 +718,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     let ps: Vec<str> = []
     if kind == "method" && mi != grafel.types.NONE { ps = r.p.types[i].methods[mi.to_u64()].params.clone() }
     let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, names, r.p.types[i].name.clone(),
-        { e, en => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+        { e, en, take => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
         { j => if j < ps.len() { grafel.linkrules.simple_type_name(ps[j].clone()) } else { "" } })?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     apply_applied(mut o, applied)

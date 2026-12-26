@@ -141,5 +141,96 @@
     "in": "MAPS_TO"
    }
   ]
+ },
+ {
+  "id": "django-receiver",
+  "on": "method",
+  "annotations": {
+   "receiver": {}
+  },
+  "vars": {
+   "signal": {
+    "args": [
+     "signal",
+     "value"
+    ],
+    "take": "name"
+   },
+   "sender": {
+    "args": [
+     "sender"
+    ],
+    "optional": true,
+    "take": "name"
+   }
+  },
+  "emit": [
+   {
+    "kind": "SCOPE.MessageTopic",
+    "name": "signal {signal} {sender}",
+    "shared": true,
+    "in": "SUBSCRIBES_TO"
+   }
+  ]
+ },
+ {
+  "id": "django-connect",
+  "on": "call",
+  "methods": [
+   "connect"
+  ],
+  "receiver_types": [
+   "Signal",
+   "django.db.models.signals.*",
+   "django.core.signals.*",
+   "django.test.signals.*",
+   "django.contrib.*.signals.*"
+  ],
+  "handler_arg": 0,
+  "vars": {
+   "signal": {
+    "receiver": true,
+    "take": "name"
+   },
+   "sender": {
+    "arg": 1,
+    "keyword": "sender",
+    "take": "name",
+    "optional": true
+   }
+  },
+  "emit": [
+   {
+    "kind": "SCOPE.MessageTopic",
+    "name": "signal {signal} {sender}",
+    "shared": true,
+    "in": "SUBSCRIBES_TO"
+   }
+  ]
+ },
+ {
+  "id": "django-signal-send",
+  "on": "call",
+  "type": "Signal",
+  "method": "send",
+  "vars": {
+   "signal": {
+    "receiver": true,
+    "take": "name"
+   },
+   "sender": {
+    "keyword": "sender",
+    "take": "name",
+    "optional": true
+   }
+  },
+  "emit": [
+   {
+    "kind": "SCOPE.MessageTopic",
+    "name": "signal {signal} {sender}",
+    "shared": true,
+    "in": "PUBLISHES_TO"
+   }
+  ]
  }
 ]

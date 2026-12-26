@@ -681,7 +681,7 @@ priv fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], 
         let class_name = tn.name.clone()
         let bad: Option<u64> = .None
         let applied = grafel.linkrules.apply_annotation(rules, note, my, class_notes, kind, handler, names, class_name,
-            { e, en =>
+            { e, en, take =>
                 if abs {
                     for se in skip_exprs {
                         if same_bytes(e, se) {
@@ -716,7 +716,7 @@ priv fn apply_method_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule]
             let applied = grafel.linkrules.apply_method(rules, mem.name.clone(), class_name.clone(),
                 class_notes.clone(), names.clone(),
                 { j => if j < mem.params.len() { grafel.linkrules.simple_type_name(mem.params[j].clone()) } else { "" } },
-                mem.node, mem.l, { e, en => { let _ = e; let _ = en; .None } })?;
+                mem.node, mem.l, { e, en, take => { let _ = e; let _ = en; let _ = take; .None } })?;
             write_applied(mut f, mut seen, plan, fi, applied)?
         }
     }

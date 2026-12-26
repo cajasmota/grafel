@@ -8,6 +8,7 @@ pub struct Var {
     name: str, enum_value: bool, fallback: str, path: bool, parts: Vec<Part>,
     arg: u64, has_arg: bool, param: u64, has_param: bool, take: str, self_mode: str,
     join: str, lower: bool, flag_arg: str, flag_value: str, flag_text: str,
+    optional: bool, keyword: str, receiver: bool,
 }
 pub struct Emit { kind: str, name: str, link: str, handler_first: bool, shared: bool, fact: str, value: str }
 /// `fixed` holds, per annotation name, values set by the table itself.
@@ -22,6 +23,8 @@ pub struct Rule {
     manager_name: str, manager_base: str, queryset_base: str, related_key: str,
     view_read_bases: Vec<str>, view_write_bases: Vec<str>,
     serializer_key: str, queryset_key: str, model_key: str,
+    methods: Vec<str>, receiver_topic: bool, receiver_types: Vec<str>, config_names: Vec<str>, task_key: str, schedule_key: str,
+    topic: str, handler_arg: u32, has_handler_arg: bool,
 }
 
 /// One library type: its type parameters, its parents, and what each method gives back.
@@ -86,7 +89,8 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         repositories: [], writes: [], implements: [], method_name: [], class_ends: [], inherit: "",
         model_base: "", table_format: "", meta_class: "", table_key: "", abstract_key: "",
         manager_name: "", manager_base: "", queryset_base: "", related_key: "",
-        view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "" }
+        view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "",
+        methods: [], receiver_topic: false, receiver_types: [], config_names: [], task_key: "", schedule_key: "", topic: "", handler_arg: 0, has_handler_arg: false }
     let seen: Vec<str> = []
     let it = obj
     loop {
@@ -104,6 +108,14 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 else if k == "emit" { r.emit = emits_of(file, who, f.value)? }
                 else if k == "type" { r.call_type = want_str(file, "$who: 'type'", f.value)? }
                 else if k == "method" { r.call_method = want_str(file, "$who: 'method'", f.value)? }
+                else if k == "methods" { r.methods = want_strs(file, "$who: 'methods'", f.value)? }
+                else if k == "receiver_topic" { r.receiver_topic = want_bool(file, "$who: 'receiver_topic'", f.value)? }
+                else if k == "receiver_types" { r.receiver_types = want_strs(file, "$who: 'receiver_types'", f.value)? }
+                else if k == "names" { r.config_names = want_strs(file, "$who: 'names'", f.value)? }
+                else if k == "task_key" { r.task_key = want_str(file, "$who: 'task_key'", f.value)? }
+                else if k == "schedule_key" { r.schedule_key = want_str(file, "$who: 'schedule_key'", f.value)? }
+                else if k == "topic" { r.topic = want_str(file, "$who: 'topic'", f.value)? }
+                else if k == "handler_arg" { r.handler_arg = want_u64(file, "$who: 'handler_arg'", f.value)?.to_u32(); r.has_handler_arg = true }
                 else if k == "repositories" { r.repositories = repos_of(file, who, f.value)? }
                 else if k == "writes" { r.writes = want_strs(file, "$who: 'writes'", f.value)? }
                 else if k == "implements" { r.implements = want_strs(file, "$who: 'implements'", f.value)? }
@@ -140,26 +152,37 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
     }
     if r.id == "" { fail BadRule { file: file.clone(), why: "$who: id is missing or empty" } }
     if r.on == "call" {
-        let by_type = r.call_type != "" || r.call_method != ""
-        if by_type {
-            if r.call_type == "" { fail BadRule { file: file.clone(), why: "$who: a call rule needs 'type'" } }
-            if r.call_method == "" { fail BadRule { file: file.clone(), why: "$who: a call rule needs 'method'" } }
-            if r.repositories.len() > 0 || r.writes.len() > 0 {
+        let has_method = r.call_method != "" || r.methods.len() > 0
+        if r.repositories.len() > 0 {
+            if r.call_type != "" || r.methods.len() > 0 {
                 fail BadRule { file: file.clone(), why: "$who: 'repositories' and 'writes' cannot mix with 'type' and 'method'" }
             }
-        } else if r.repositories.len() == 0 {
-            fail BadRule { file: file.clone(), why: "$who: a call rule needs 'type' and 'method' or 'repositories'" }
+        } else {
+            if r.call_type == "" {
+                if !has_method { fail BadRule { file: file.clone(), why: "$who: a call rule needs 'type' and 'method' or 'repositories'" } }
+            } else if !has_method {
+                fail BadRule { file: file.clone(), why: "$who: a call rule needs 'method' or 'methods'" }
+            }
+            if r.writes.len() > 0 {
+                fail BadRule { file: file.clone(), why: "$who: 'repositories' and 'writes' cannot mix with 'type' and 'method'" }
+            }
         }
         if r.repositories.len() == 0 && r.triggers.len() > 0 {
             fail BadRule { file: file.clone(), why: "$who: a call rule cannot have annotations" }
         }
-        if by_type && r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
+        if r.repositories.len() == 0 && r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
+    } else if r.on == "config" {
+        if r.config_names.len() == 0 { fail BadRule { file: file.clone(), why: "$who: a config rule needs 'names'" } }
+        if r.task_key == "" || r.schedule_key == "" || r.topic == "" {
+            fail BadRule { file: file.clone(), why: "$who: a config rule needs 'task_key', 'schedule_key' and 'topic'" }
+        }
+        if r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
     } else {
         if r.on != "method" && r.on != "class" && r.on != "field" {
-            fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field or call" }
+            fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field, call or config" }
         }
-        if r.call_type != "" || r.call_method != "" || r.repositories.len() > 0 || (r.writes.len() > 0 && r.model_base == "") {
-            fail BadRule { file: file.clone(), why: "$who: 'type', 'method', 'repositories' and 'writes' are only for a rule on call or a model" }
+        if r.call_type != "" || r.call_method != "" || r.methods.len() > 0 || r.receiver_types.len() > 0 || r.repositories.len() > 0 || (r.writes.len() > 0 && r.model_base == "") {
+            fail BadRule { file: file.clone(), why: "$who: 'type', 'method', 'methods', 'receiver_types', 'repositories' and 'writes' are only for a rule on call or a model" }
         }
         if r.triggers.len() == 0 && r.implements.len() == 0 && r.class_ends.len() == 0 && r.method_name.len() == 0 {
             fail BadRule { file: file.clone(), why: "$who: no annotations, so it can never match" }
@@ -261,6 +284,9 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
     let flag_arg = ""
     let flag_value = "true"
     let flag_text = ""
+    let optional = false
+    let keyword = ""
+    let receiver = false
     let seen: Vec<str> = []
     let it = c
     loop {
@@ -291,6 +317,9 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
                 else if k == "flag_value" { flag_value = want_str(file, "$vw: 'flag_value'", f.value)? }
                 else if k == "flag_text" { flag_text = want_str(file, "$vw: 'flag_text'", f.value)? }
                 else if k == "parts" { parts = parts_of(file, vw, f.value)? }
+                else if k == "optional" { optional = want_bool(file, "$vw: 'optional'", f.value)? }
+                else if k == "keyword" { keyword = want_str(file, "$vw: 'keyword'", f.value)? }
+                else if k == "receiver" { receiver = want_bool(file, "$vw: 'receiver'", f.value)? }
                 else if k == "arg" { arg = want_u64(file, "$vw: 'arg'", f.value)?; has_arg = true }
                 else if k == "param" { param = want_u64(file, "$vw: 'param'", f.value)?; has_param = true }
                 else if k == "take" { take = want_str(file, "$vw: 'take'", f.value)? }
@@ -315,13 +344,19 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
         parts.push(Part { on_class: false, annotation: "", args: args })
     }
     if has_arg && has_param { fail BadRule { file: file.clone(), why: "$vw: has both 'arg' and 'param'; give one" } }
-    if take != "" && take != "type" { fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the only take is 'type'" } }
-    if take != "" && !has_arg && !has_param { fail BadRule { file: file.clone(), why: "$vw: 'take' needs 'arg' or 'param'" } }
+    if take != "" && take != "type" && take != "string" && take != "name" && take != "receiver_topic" {
+        fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the takes are type, string, name and receiver_topic" }
+    }
+    if take != "" && !has_arg && !has_param && keyword == "" && !receiver && parts.len() == 0 {
+        fail BadRule { file: file.clone(), why: "$vw: 'take' needs an argument source" }
+    }
     if (has_arg || has_param) && take == "" { fail BadRule { file: file.clone(), why: "$vw: 'arg' and 'param' need 'take'" } }
+    if (keyword != "" || receiver) && take == "" && !receiver { fail BadRule { file: file.clone(), why: "$vw: 'keyword' needs 'take'" } }
     if flag_arg != "" && flag_text == "" { fail BadRule { file: file.clone(), why: "$vw: a flag needs a text to add" } }
     Var { name: name.clone(), enum_value: enum_value, fallback: fallback, path: path, parts: parts,
         arg: arg, has_arg: has_arg, param: param, has_param: has_param, take: take, self_mode: self_mode,
-        join: join, lower: lower, flag_arg: flag_arg, flag_value: flag_value, flag_text: flag_text }
+        join: join, lower: lower, flag_arg: flag_arg, flag_value: flag_value, flag_text: flag_text,
+        optional: optional, keyword: keyword, receiver: receiver }
 }
 
 /// A flag added to a var's value when an annotation argument holds a value: arg, value, text.

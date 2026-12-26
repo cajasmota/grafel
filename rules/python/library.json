@@ -104,5 +104,10 @@
    "count": "u64",
    "exists": "bool"
   }
+ } ,
+ "django.dispatch": {
+  "methods": {
+   "Signal": "Signal"
+  }
  }
 }

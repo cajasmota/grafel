@@ -677,7 +677,7 @@ priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str,
     let pos = ds
     let bad: Option<u64> = .None
     let out = grafel.linkrules.facts_for(rules, kind, decl_notes, class_notes, class_names, decl_name, class_name,
-        { e, en =>
+        { e, en, take =>
             try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
         },
         { j => if kind == "method" && m != grafel.types.NONE { param_type_name(r, t, m, j) } else { "" } })?;
@@ -776,7 +776,7 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     let class_name = get(r.texts, r.types[i].simple)
     let bad: Option<u64> = .None
     let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, class_names, class_name,
-        { e, en => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+        { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
         { j => if kind == "method" && mi != grafel.types.NONE { param_type_name(r, t, mi, j) } else { "" } })?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     apply_applied(mut o, applied)

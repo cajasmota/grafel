@@ -1,0 +1,92 @@
+1+2 -TRIGGERS-> notify  :10
+celery.py -CALLS-> outside ext:celery.Celery.Celery  :3
+celery.py -IMPORTS-> outside ext:celery  :1
+charge -SUBSCRIBES_TO-> task orders.tasks.charge  :18
+crontab(hour=2) -TRIGGERS-> send_mail  :7
+every -5 s -TRIGGERS-> charge  :11
+every 300.0 s -TRIGGERS-> notify  :9
+every 60.0 s -TRIGGERS-> charge  :6
+extra.py -CREATES-> Router  :13
+extra.py -IMPORTS-> celery.py  :1
+extra.py -IMPORTS-> models.py  :1
+extra.py -IMPORTS-> outside ext:socket  :1
+extra.py -IMPORTS-> outside ext:sqlite3  :1
+fact charge calls left out = 1
+fact imported_name calls left out = 1
+fact notify calls left out = 1
+fact place_order calls left out = 7
+fact run_checks calls left out = 1
+fact unknown_name calls left out = 1
+field celery.py.app.conf.beat_schedule: -  :0
+field celery.py.app: -  :0
+field extra.py.router: -  :0
+field settings.py.CELERY_BEAT_SCHEDULE: -  :0
+field signals.py.order_paid: -  :0
+file __init__.py  -:0
+file __init__.py  -:0
+file celery.py  -:0
+file extra.py  -:0
+file models.py  -:0
+file settings.py  -:0
+file signals.py  -:0
+file tasks.py  -:0
+file views.py  -:0
+function Router.connect  src/orders/extra.py:9
+function charge  src/orders/tasks.py:18
+function imported_name  src/orders/tasks.py:24
+function notify  src/orders/tasks.py:13
+function on_order_paid  src/orders/signals.py:21
+function on_order_saved  src/orders/signals.py:14
+function order_saved  src/orders/signals.py:10
+function place_order  src/orders/views.py:6
+function plain_handler  src/orders/extra.py:21
+function run_checks  src/orders/extra.py:25
+function send_mail  src/orders/tasks.py:8
+function sync_orders  src/orders/extra.py:17
+function unknown_name  src/orders/tasks.py:29
+notify -SUBSCRIBES_TO-> task orders.tasks.notify_customer  :13
+on_order_paid -SUBSCRIBES_TO-> signal order_paid  :25
+on_order_saved -SUBSCRIBES_TO-> signal post_save Order  :18
+order_saved -CALLS-> outside ext:django.dispatch.receiver.receiver  :9
+order_saved -SUBSCRIBES_TO-> signal post_save Order  :10
+place_order -CALLS-> outside ext:Signal.send  :14
+place_order -CALLS-> send_mail  :15
+place_order -PUBLISHES_TO-> signal order_paid  :14
+place_order -PUBLISHES_TO-> task orders.tasks.notify_customer  :9
+place_order -PUBLISHES_TO-> task orders.tasks.send_mail  :7
+place_order -PUBLISHES_TO-> task reports.daily  :13
+run_checks -CALLS-> Router.connect  :26
+run_checks -CALLS-> outside ?connect  :29
+run_checks -CALLS-> outside ext:socket.socket  :28
+run_checks -CALLS-> outside ext:sqlite3.connect  :27
+run_checks -PUBLISHES_TO-> task orders.extra.sync_orders  :30
+schedule 1+2  src/shop/settings.py:10  [celery-beat]
+schedule crontab(hour=2)  src/shop/settings.py:7  [celery-beat]
+schedule every -5 s  src/shop/settings.py:11  [celery-beat]
+schedule every 300.0 s  src/shop/settings.py:9  [celery-beat]
+schedule every 60.0 s  src/shop/celery.py:6  [celery-beat]
+send_mail -SUBSCRIBES_TO-> task orders.tasks.send_mail  :8
+settings.py -CALLS-> outside ext:celery.schedules.crontab.crontab  :7
+settings.py -IMPORTS-> outside ext:celery.schedules  :1
+signals.py -CALLS-> outside ext:Signal.connect  :25
+signals.py -CALLS-> outside ext:django.db.models.signals.post_save.connect  :18
+signals.py -CALLS-> outside ext:django.dispatch.Signal.Signal  :6
+signals.py -IMPORTS-> models.py  :1
+signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
+signals.py -IMPORTS-> outside ext:django.dispatch  :1
+sync_orders -SUBSCRIBES_TO-> task orders.extra.sync_orders  :17
+tasks.py -IMPORTS-> celery.py  :1
+tasks.py -IMPORTS-> outside ext:celery  :1
+tasks.py -IMPORTS-> outside ext:config  :1
+topic signal order_paid  -:25  [django-connect]
+topic signal post_save Order  -:18  [django-connect]
+topic task orders.extra.sync_orders  -:30  [celery-send-task]
+topic task orders.tasks.charge  -:18  [celery-task]
+topic task orders.tasks.notify_customer  -:13  [celery-task]
+topic task orders.tasks.send_mail  -:8  [celery-task]
+topic task reports.daily  -:13  [celery-send-task]
+type Order  src/orders/models.py:1
+type Router  src/orders/extra.py:8
+views.py -IMPORTS-> celery.py  :1
+views.py -IMPORTS-> signals.py  :1
+views.py -IMPORTS-> tasks.py  :1
