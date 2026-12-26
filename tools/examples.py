@@ -34,7 +34,7 @@ def dump(db):
     c.close(); return "".join(x + "\n" for x in sorted(L))
 
 
-EDIT_EXT = (".java", ".ts", ".tsx", ".js", ".py", ".go")
+EDIT_EXT = (".java", ".ts", ".tsx", ".js", ".py", ".go", ".cs")
 
 
 def sources(root):
@@ -55,6 +55,7 @@ def add_function(text, rel):
         fn, i = "    public static int grafelEdit() { return 1; }\n", text.rfind("}")  # the last brace closes the class
         return text + fn if i < 0 else text[:i] + fn + text[i:]
     if rel.endswith(".py"): return text + "\n\ndef grafel_edit():\n    return 1\n"
+    if rel.endswith(".cs"): return text + "\nclass GrafelEdit { int One() { return 1; } }\n"
     if rel.endswith(".go"): return text + "\nfunc grafelEdit() int {\n\treturn 1\n}\n"
     return text + "\nexport function grafelEdit() {\n  return 1;\n}\n"
 

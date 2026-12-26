@@ -214,19 +214,151 @@ priv fn emit_links(r: R, plan: Plan, mut f: grafel.lean.Facts) -> u64 {
     links
 }
 
-priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn load_library() -> Map<str, grafel.rules.LibType> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    if !std.sys.Fs.exists("rules/csharp/library.json")? {
+        let empty: Map<str, grafel.rules.LibType> = []
+        return empty
+    }
+    grafel.rules.parse_library("library.json", std.sys.Fs.read("rules/csharp/library.json")?)?
+}
+
+priv fn link_node(mut f: grafel.lean.Facts, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
+    grafel.lean.Facts.link(mut f, from, kind, bound, to.to_u64() * 2, line)
+}
+
+priv fn link_outside(mut f: grafel.lean.Facts, from: u32, kind: u8, bound: u8, line: u32, text: str) {
+    let s = grafel.lean.Facts.str(mut f, text)
+    grafel.lean.Facts.link(mut f, from, kind, bound, s.to_u64() * 2 + 1, line)
+}
+
+priv fn owner_node(r: R, plan: Plan, fi: u32, pos: u32) -> u32 {
+    let (t, m) = method_at(r, fi, pos)
+    if t == NONE { return plan.file_node[fi.to_u64()] }
+    if m == NONE { return r.tys[t.to_u64()].node }
+    r.tys[t.to_u64()].members[m.to_u64()].node
+}
+
+priv fn emit_creation(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, mut f: grafel.lean.Facts)
+    fails { grafel.wire.Corrupt }
+{
+    let from = owner_node(r, plan, fi, x.s)
+    let raw = text(x.a).trim().clone()
+    if raw == "" || raw == "?" { return }
+    if raw.len() > 0 && raw.byte(0) == '@' {
+        let t = creation_from_var(r, mut w, raw, x.s)?
+        if t.p != NONE { link_node(mut f, from, r.tys[t.p.to_u64()].node, 5, 2, x.l) }
+        return
+    }
+    let at = type_at(r, fi, x.s)
+    let t = creation_type(r, fi, at, raw, x.s)
+    if t != NONE { link_node(mut f, from, r.tys[t.to_u64()].node, 5, 2, x.l) }
+}
+
+priv fn emit_method_groups(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, p: grafel.wire.Parts, from: u32, mut f: grafel.lean.Facts)
+    fails { grafel.wire.Corrupt }
+{
+    if p.len() <= 2 { return }
+    for j in 2..p.len() {
+        let a = p.at(j)
+        let arg = x.b[a.from..a.to]
+        if arg.len() == 0 { continue }
+        let tag = arg[0]
+        if tag != 'v' && tag != 'f' { continue }
+        let mg = method_group(r, mut w, arg, x.s)?
+        if mg is .Some(h) {
+            let to = r.tys[h.t.to_u64()].members[h.m.to_u64()].node
+            let how: u8 = if h.ambiguous { 3 } else { 2 }
+            link_node(mut f, from, to, 1, how, x.l)
+        }
+    }
+}
+
+priv fn emit_call_row(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, mut f: grafel.lean.Facts)
+    fails { grafel.wire.Corrupt }
+{
+    let from = owner_node(r, plan, fi, x.s)
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
+    let name = text(x.a)
+    let c = resolve_call(r, mut w, x.b, p, x.s)?
+    if c.deleg != NONE {
+        if c.deleg != NONE && c.deleg < r.tys.len().to_u32() {
+            link_node(mut f, from, r.tys[c.deleg.to_u64()].node, 1, 2, x.l)
+        }
+    } else if c.hit is .Some(h) {
+        let to = r.tys[h.t.to_u64()].members[h.m.to_u64()].node
+        let how: u8 = if h.ambiguous { 3 } else { 2 }
+        link_node(mut f, from, to, 1, how, x.l)
+        if r.tys[h.t.to_u64()].kind == "interface" {
+            let impls = implementations(r, mut w, x.b, p, h.t, x.s)?
+            if impls.len() > 0 && impls.len() <= 5 {
+                for k in 0..impls.len() {
+                    let q = impls[k]
+                    let target = r.tys[q.t.to_u64()].members[q.m.to_u64()].node
+                    if target != to { link_node(mut f, from, target, 10, 9, x.l) }
+                }
+            }
+        }
+    } else if c.libs.len() > 0 {
+        let l = c.libs[0].l.clone()
+        if l != "" {
+            link_outside(mut f, from, 1, 4, x.l, "ext:$l.$name")
+        } else {
+            link_outside(mut f, from, 1, 5, x.l, "?$name")
+        }
+    } else {
+        link_outside(mut f, from, 1, 5, x.l, "?$name")
+    }
+    emit_method_groups(r, mut w, plan, fi, x, p, from, mut f)?
+}
+
+priv fn emit_rows(dir: str, mut r: R, plan: Plan, mut f: grafel.lean.Facts) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.new()
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let at: u64 = 0
+    let fi: u32 = 0
+    let w = empty_w()
+    loop {
+        if !read_frame(fd, mut at, mut buf)? { break }
+        let path = frame_rows(buf.view_of(), mut rows, mut spare)?
+        let _ = path
+        rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
+        w.fi = fi
+        w.locals.clear()
+        w.memo.clear()
+        w.depth = 0
+        for i in 0..rows.len() {
+            let k = rows[i].k
+            if k == 'V' || k == 'W' || k == 'H' { add_local(mut w, rows[i]) }
+        }
+        for i in 0..rows.len() {
+            let k = rows[i].k
+            if k == 'N' { emit_creation(r, mut w, plan, fi, rows[i], mut f)? }
+            else if k == 'C' { emit_call_row(r, mut w, plan, fi, rows[i], mut f)? }
+        }
+        fi += 1
+    }
+}
+
+priv fn write(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule } {
     grafel.wire.check_facts(dir)?
-    let r = load(dir)?
+    let lib = load_library()?
+    let r = load(dir, move lib)?
+    fill_supers(mut r)
     let out = std.sys.Fs.open("$dir/lean.facts.tmp", .Truncate)?
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
     let (plan, types) = declare(mut r, mut f)?
     let links = emit_links(r, plan, mut f)
+    emit_rows(dir, mut r, plan, mut f)?
     grafel.lean.Facts.flush(mut f, out, 1)?
     Stats { types, links }
 }
 
-pub fn run(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+pub fn run(dir: str) -> Stats needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule } {
     let s = write(dir)?
     let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
     s

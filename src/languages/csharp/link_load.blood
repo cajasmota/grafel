@@ -4,8 +4,8 @@ namespace grafel.resolve.csharp
 priv const NONE: u32 = 4294967295
 
 struct ImportRow { target: str, flags: str, alias: str, line: u32 }
-struct BaseRow { text: str, line: u32 }
-struct FieldRow { name: str, typ: str, line: u32 }
+struct BaseRow { text: str, line: u32, file: u32 }
+struct FieldRow { name: str, typ: str, line: u32, file: u32 }
 struct MemberRow { form: str, name: str, ret: str, params: Vec<str>, file: u32, s: u32, e: u32, l: u32, el: u32, node: u32 = 4294967295 }
 struct Ty {
     name: str
@@ -22,6 +22,8 @@ struct Ty {
     bases: Vec<BaseRow>
     fields: Vec<FieldRow>
     members: Vec<MemberRow>
+    tparams: Vec<str>
+    supers: Vec<grafel.types.Typ>
     node: u32 = 4294967295
 }
 struct LocalType { ty: u32, s: u32, e: u32 }
@@ -29,16 +31,19 @@ struct FRow { path: str, off: u64, ns: str, imports: Vec<ImportRow>, locals: Vec
 struct Pspan { s: u32, e: u32, name: str }
 
 struct R {
+    lib: Map<str, grafel.rules.LibType>
     files: Vec<FRow>
     tys: Vec<Ty>
     namespaces: Map<str, bool>
     by_key: Map<str, u32>
     by_full: Map<str, Vec<u32>>
+    global_usings: Vec<str>
+    global_statics: Vec<str>
 }
 
-priv fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
+fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
 
-priv fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     buf.clear()
     let got = std.sys.Fs.read_at(fd, at, 4, mut buf)?
     if got == 0 { return false }
@@ -52,7 +57,7 @@ priv fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool
     true
 }
 
-priv fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
+fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
     let at: u64 = 0
     let ps = grafel.wire.get_str(b, mut at)?
     let path = text(b[ps.from..ps.to])
@@ -104,8 +109,8 @@ priv fn count_arity(rows: [grafel.wire.Row], s: u32, e: u32) -> u32 {
     n
 }
 
-pub fn load(dir: str) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let r = R { files: [], tys: [], namespaces: [], by_key: [], by_full: [] }
+pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], global_usings: [], global_statics: [] }
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let buf = std.bytes.Bytes.new()
@@ -144,7 +149,7 @@ pub fn load(dir: str) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.
                     .None => {
                         let id = r.tys.len().to_u32()
                         r.tys.push(Ty { name: simple.clone(), ns: ns.clone(), full: full.clone(), arity, kind: text(x.b), file: fi,
-                            s: x.s, e: x.e, l: x.l, el: x.el, parent, bases: [], fields: [], members: [] })
+                            s: x.s, e: x.e, l: x.l, el: x.el, parent, bases: [], fields: [], members: [], tparams: [], supers: [] })
                         r.by_key.insert(key, id)
                         r.by_full.push_entry(full.clone(), id)
                         if ns != "" { r.namespaces.insert(ns.clone(), true) }
@@ -156,17 +161,24 @@ pub fn load(dir: str) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.
         }
         // Bases, fields and members after every type of the file is known.
         for x in rows {
-            if x.k == 'X' {
+            if x.k == 'G' {
+                for l in locals {
+                    if l.s == x.s && l.e == x.e {
+                        r.tys[l.ty.to_u64()].tparams.push(text(x.a))
+                        break
+                    }
+                }
+            } else if x.k == 'X' {
                 let ty = owner_local(locals, x.s, x.e)
                 if ty != NONE {
                     let t = ty.to_u64()
-                    r.tys[t].bases.push(BaseRow { text: text(x.a), line: x.l })
+                    r.tys[t].bases.push(BaseRow { text: text(x.a), line: x.l, file: fi })
                 }
             } else if x.k == 'F' {
                 let ty = owner_local(locals, x.s, x.e)
                 if ty != NONE {
                     let t = ty.to_u64()
-                    r.tys[t].fields.push(FieldRow { name: text(x.a), typ: text(x.b), line: x.l })
+                    r.tys[t].fields.push(FieldRow { name: text(x.a), typ: text(x.b), line: x.l, file: fi })
                 }
             } else if x.k == 'M' {
                 let ty = owner_local(locals, x.s, x.e)
@@ -191,6 +203,17 @@ pub fn load(dir: str) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.
             fns = spans[0].name.clone()
         }
         r.files.push(FRow { path, off, ns: fns, imports, locals })
+    }
+    for fi in 0..r.files.len() {
+        for imp in r.files[fi].imports.clone() {
+            if imp.flags.contains("global") {
+                if imp.flags.contains("static") {
+                    if !r.global_statics.contains(imp.target) { r.global_statics.push(imp.target.clone()) }
+                } else if imp.alias == "" && !r.global_usings.contains(imp.target) {
+                    r.global_usings.push(imp.target.clone())
+                }
+            }
+        }
     }
     r
 }

@@ -1,0 +1,130 @@
+EmailNotifier -IMPLEMENTS-> INotifier  :8
+Handler -EXTENDS-> BaseHandler  :10
+Handler.AwaitCall -CALLS-> Order.Check  :28
+Handler.AwaitCall -CALLS-> Repo.GetAsync  :27
+Handler.BangCall -CALLS-> Repo.Get  :37
+Handler.ConditionalCall -CALLS-> Order.Check  :36
+Handler.DelegateCall -CALLS-> Notify  :82
+Handler.ExtensionCall -CALLS-> Util.Wrap  :40
+Handler.FieldCall -CALLS-> Repo.Get  :20
+Handler.ForeachCall -CALLS-> Order.Check  :32
+Handler.Handler -CALLS-> BaseHandler.BaseHandler  :15
+Handler.Handler -CALLS-> Handler.Handler  :16
+Handler.Handler -CREATES-> Repo  :16
+Handler.InterfaceCall -CALLS-> INotifier.Send  :47
+Handler.InterfaceCall -MAY_CALL-> EmailNotifier.Send  :47
+Handler.InterfaceCall -MAY_CALL-> SmsNotifier.Send  :47
+Handler.LibraryCalls -CALLS-> Order.Active  :71
+Handler.LibraryCalls -CALLS-> Order.Check  :70
+Handler.LibraryCalls -CALLS-> Order.Describe  :71
+Handler.LibraryCalls -CALLS-> outside ext:System.Collections.Generic.Dictionary.GetValueOrDefault  :72
+Handler.LibraryCalls -CALLS-> outside ext:System.Collections.Generic.IEnumerable.First  :71
+Handler.LibraryCalls -CALLS-> outside ext:System.Collections.Generic.List.First  :70
+Handler.LibraryCalls -CALLS-> outside ext:System.Collections.Generic.List.Where  :71
+Handler.LibraryCalls -CALLS-> outside ext:System.String.ToUpper  :73
+Handler.LibraryCalls -CALLS-> outside ext:System.String.Trim  :73
+Handler.LocalCall -CALLS-> Repo.Get  :23
+Handler.Map -CALLS-> Order.Check  :54
+Handler.MethodGroupCall -CALLS-> Handler.Map  :50
+Handler.MethodGroupCall -CALLS-> outside ext:System.Collections.Generic.IEnumerable.ToList  :50
+Handler.MethodGroupCall -CALLS-> outside ext:System.Collections.Generic.List.Select  :50
+Handler.OverloadCall -CALLS-> Calculator.Add  :77
+Handler.OverloadCall -CALLS-> Calculator.Add  :78
+Handler.OverloadCall -CALLS-> Calculator.Add  :79
+Handler.ParamCall -CALLS-> Repo.Get  :22
+Handler.PropertyCall -CALLS-> Repo.Get  :21
+Handler.QueryCall -CALLS-> Order.Active  :60
+Handler.QueryCall -CALLS-> Order.Describe  :61
+Handler.StaticCall -CALLS-> Util.Twice  :38
+Handler.TargetCall -CALLS-> Repo.Get  :44
+Handler.TargetCall -CREATES-> Repo  :43
+Handler.ThisCall -CALLS-> Handler.Handle  :35
+Handler.UnknownCall -CALLS-> outside ?Do  :66
+Handler.UnknownCall -CALLS-> outside ?Unclear  :65
+Handler.UsingStaticCall -CALLS-> Util.Twice  :39
+Handler.Value -CALLS-> BaseHandler.BaseValue  :19
+Handler.VarCall -CALLS-> Order.Check  :24
+Handler.VarCall -CALLS-> Repo.Get  :24
+Handlers.cs -IMPORTS-> Util  :6
+Handlers.cs -IMPORTS-> outside ext:System.Collections.Generic  :1
+Handlers.cs -IMPORTS-> outside ext:System.Linq  :2
+Handlers.cs -IMPORTS-> outside ext:System.Threading.Tasks  :3
+Models.cs -IMPORTS-> outside ext:System.Threading.Tasks  :1
+Program.cs -CALLS-> Repo.Get  :3
+Program.cs -CREATES-> Repo  :3
+Repo.Get -CREATES-> Order  :28
+Repo.GetAsync -CALLS-> outside ext:System.Threading.Tasks.Task.FromResult  :29
+Repo.GetAsync -CREATES-> Order  :29
+Service.Load -CALLS-> Repo.Get  :6
+Service.Who -CALLS-> Customer.Greet  :7
+SmsNotifier -IMPLEMENTS-> INotifier  :9
+field BaseHandler.count: int  :22
+field Customer.name: string  :11
+field Handler.orders: List<Order>  :12
+field Handler.repo: Repo  :11
+field Service.customer: Customer  :5
+field Service.repo: Repo  :5
+file Handlers.cs  -:0  [Shop.Handlers]
+file Models.cs  -:0  [Shop.Models]
+file Program.cs  -:0
+file Service.cs  -:0  [Shop.Handlers]
+file Util.cs  -:0  [Shop.Util]
+function BaseHandler.BaseHandler  src/Models.cs:23  [int]
+function BaseHandler.BaseValue  src/Models.cs:24
+function Calculator.Add  src/Models.cs:33  [int]
+function Calculator.Add  src/Models.cs:34  [int;int]
+function Calculator.Add  src/Models.cs:35  [string]
+function Customer.Customer  src/Models.cs:11  [string]
+function Customer.Greet  src/Models.cs:12
+function EmailNotifier.Send  src/Models.cs:8  [string]
+function Handler.AwaitCall  src/Handlers.cs:26
+function Handler.BangCall  src/Handlers.cs:37
+function Handler.ConditionalCall  src/Handlers.cs:36  [Order?]
+function Handler.DelegateCall  src/Handlers.cs:82  [Notify]
+function Handler.ExtensionCall  src/Handlers.cs:40  [Order]
+function Handler.FieldCall  src/Handlers.cs:20
+function Handler.ForeachCall  src/Handlers.cs:31
+function Handler.Handle  src/Handlers.cs:18
+function Handler.Handler  src/Handlers.cs:15  [Repo]
+function Handler.Handler  src/Handlers.cs:16
+function Handler.InterfaceCall  src/Handlers.cs:47  [INotifier]
+function Handler.LibraryCalls  src/Handlers.cs:69  [List<Order>;Dictionary<string, Order>;string]
+function Handler.LocalCall  src/Handlers.cs:23
+function Handler.Map  src/Handlers.cs:53  [Order]
+function Handler.MethodGroupCall  src/Handlers.cs:49
+function Handler.OverloadCall  src/Handlers.cs:76  [Calculator]
+function Handler.ParamCall  src/Handlers.cs:22  [Repo]
+function Handler.PropertyCall  src/Handlers.cs:21
+function Handler.QueryCall  src/Handlers.cs:58
+function Handler.Repo  src/Handlers.cs:13
+function Handler.StaticCall  src/Handlers.cs:38
+function Handler.TargetCall  src/Handlers.cs:42
+function Handler.ThisCall  src/Handlers.cs:35
+function Handler.UnknownCall  src/Handlers.cs:64
+function Handler.UsingStaticCall  src/Handlers.cs:39
+function Handler.Value  src/Handlers.cs:19
+function Handler.VarCall  src/Handlers.cs:24
+function INotifier.Send  src/Models.cs:7  [string]
+function Order.Active  src/Models.cs:16
+function Order.Check  src/Models.cs:18
+function Order.Describe  src/Models.cs:17
+function Repo.Get  src/Models.cs:28
+function Repo.GetAsync  src/Models.cs:29
+function Service.Load  src/Service.cs:6
+function Service.Service  src/Service.cs:5  [Repo;Customer]
+function Service.Who  src/Service.cs:7
+function SmsNotifier.Send  src/Models.cs:9  [string]
+function Util.Twice  src/Util.cs:6  [double]
+function Util.Wrap  src/Util.cs:7  [Order]
+type BaseHandler  src/Models.cs:21
+type Calculator  src/Models.cs:32
+type Customer  src/Models.cs:11
+type EmailNotifier  src/Models.cs:8
+type Handler  src/Handlers.cs:10
+type INotifier  src/Models.cs:7
+type Notify  src/Models.cs:5
+type Order  src/Models.cs:15
+type Repo  src/Models.cs:27
+type Service  src/Service.cs:5
+type SmsNotifier  src/Models.cs:9
+type Util  src/Util.cs:5

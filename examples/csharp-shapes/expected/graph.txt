@@ -1,9 +1,21 @@
 Circle -EXTENDS-> Base  :28
 Circle -IMPLEMENTS-> IShape  :28
 Circle -IMPLEMENTS-> ITask  :7
+Circle.Area -CALLS-> Util.Twice  :31
+Circle.Circle -CALLS-> Base.Base  :30
+Circle.Do -CALLS-> outside ext:System.Collections.Generic.List.Add  :10
+Circle.Grow -CREATES-> Circle  :4
+Circle.Run -CALLS-> Circle.Area  :35
+Circle.Run -CALLS-> Circle.Helper  :39
+Circle.Run -CREATES-> Circle  :36
+Circle.operator+ -CREATES-> Circle  :32
 Global.cs -IMPORTS-> outside ext:System.Linq  :1
+Holder -CREATES-> Circle  :43
+Holder -CREATES-> Pair  :43
 Holder -EXTENDS-> Base  :42
 Holder -IMPLEMENTS-> IShape  :42
+Holder.Area -CALLS-> Circle.Area  :45
+Holder.Holder -CALLS-> Base.Base  :44
 Shapes.cs -IMPORTS-> Util  :5
 Shapes.cs -IMPORTS-> outside ext:System  :2
 Shapes.cs -IMPORTS-> outside ext:System.Collections.Generic  :3
