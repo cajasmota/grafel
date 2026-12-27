@@ -259,7 +259,7 @@ priv fn dict_value_at(mut r: R, e: [u8], pos: u32, key: str) -> Option<Vec<u8>> 
     out
 }
 
-priv fn config_schedules(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], topic_fns: Map<str, Vec<u32>>, mut st: Stats, mut o: LOut) fails { grafel.wire.Corrupt } {
+priv fn config_schedules(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], topic_fns: Map<str, Vec<u32>>, mut st: Stats, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     for i in 0..rows.len() {
         if rows[i].k != 'Q' { continue }
         let fname = text(rows[i].a)
@@ -318,8 +318,8 @@ priv fn config_schedules(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wir
                 let line = if line64 <= 4294967295 { line64.to_u32() } else { rows[i].l }
                 for fi in 0..fns.len() {
                     let local = o.ents.len().to_u32()
-                    o.ents.push(LEnt { kind: 12, shared: false, name: sched.clone(), rule: rule.id.clone(), line })
-                    o.links.push(LLink { from: PENDING + local, to: fns[fi], line, kind: 18, bound: 16, text: NODE_NONE })
+                    o.ents.push(grafel.linkout.LEnt { kind: 12, shared: false, name: sched.clone(), rule: rule.id.clone(), line })
+                    o.links.push(grafel.linkout.LLink { from: grafel.linkout.PENDING + local, to: fns[fi], line, kind: 18, bound: 16, text: grafel.linkout.NODE_NONE })
                 }
             }
         }

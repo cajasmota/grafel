@@ -213,7 +213,7 @@ priv fn rt_call_callee(r: R, fi: u32, e: [u8]) -> Option<(str, grafel.wire.Parts
 }
 
 priv fn rt_root_urls(mut r: R) -> Vec<u32> fails { grafel.wire.Corrupt } {
-    let root = NODE_NONE
+    let root = grafel.linkout.NODE_NONE
     for fi in 0..r.p.files.len() {
         let ufi = fi.to_u32()
         let md = module_of(r, ufi).to_u64()
@@ -227,11 +227,11 @@ priv fn rt_root_urls(mut r: R) -> Vec<u32> fails { grafel.wire.Corrupt } {
             leave(mut r, old)
             if got is .Some(spec) {
                 let target = module_file(r, ufi, spec)
-                if target != NODE_NONE { root = target }
+                if target != grafel.linkout.NODE_NONE { root = target }
             }
         }
     }
-    if root != NODE_NONE { return [root] }
+    if root != grafel.linkout.NODE_NONE { return [root] }
     let candidates: Vec<u32> = []
     for fi in 0..r.p.files.len() {
         let ufi = fi.to_u32()
@@ -260,7 +260,7 @@ priv fn rt_root_urls(mut r: R) -> Vec<u32> fails { grafel.wire.Corrupt } {
             let got = rt_const_string(mut r, target, 0)?
             if got is .Some(spec) {
                 let tf = module_file(r, fi, spec)
-                if tf != NODE_NONE { inc[tf.to_u64()] = true }
+                if tf != grafel.linkout.NODE_NONE { inc[tf.to_u64()] = true }
             }
         }
         leave(mut r, old)

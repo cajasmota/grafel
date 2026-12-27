@@ -2,7 +2,7 @@ namespace grafel.resolve.python
 
 // Python lean linker: runs over the files and joins the mechanisms for each file.
 
-priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, fn_topic: Map<u32, str>, x: grafel.wire.Row, mut o: LOut, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, fn_topic: Map<u32, str>, x: grafel.wire.Row, mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let (t, m) = method_at(r, x.s)
     let from = if m == grafel.types.NONE {
         let md = r.p.files[r.fi.to_u64()].types[0].to_u64()
@@ -25,24 +25,24 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
     let parts = grafel.wire.split(e)?
     if created_class(mut r, e, parts, x.s)? is .Some(cls) {
         st.project += 1
-        out_link(mut o, from, p.typ[cls.to_u64()], 5, 2, x.l)
+        grafel.linkout.out_link(mut o, from, p.typ[cls.to_u64()], 5, 2, x.l)
         let (hit, _) = find(mut r, grafel.types.project(cls, []), "__init__")?
-        if hit is .Some(h) { out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l) }
+        if hit is .Some(h) { grafel.linkout.out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l) }
         return
     }
     let c = call(mut r, e, parts, x.s)?
     if c.hit is .Some(h) {
         st.project += 1
-        out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
+        grafel.linkout.out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
     } else if c.libs.len() > 0 {
         st.library += 1
         let name = text(x.a)
         let own = owning_library(r, c.libs, name.clone())
         let l = if own != "" { own } else { c.libs[0].l.clone() }
-        out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
+        grafel.linkout.out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
     } else {
         let name = text(x.a)
-        out_text(mut o, from, 1, 5, x.l, "?$name")
+        grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
     }
     let libs: Vec<str> = []
     for k in 0..c.libs.len() { libs.push(c.libs[k].l.clone()) }
@@ -86,27 +86,12 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
     }
     let data = grafel.linkrules.CallData { args, kws, receiver_name, receiver_topic, from, line: x.l, method: text(x.a), libs }
     let applied = grafel.linkrules.apply_call_data(rules, data, mut st.rules)?
-    st.unresolved += apply_applied(mut o, applied)
+    st.unresolved += grafel.linkout.apply_applied(mut o, applied)
     orm_call_links(mut r, orm, x, e, from, mut o, mut st)?
 }
 
-priv fn apply_applied(mut o: LOut, a: grafel.linkrules.Applied) -> u64 {
-    let base = o.ents.len().to_u32()
-    for i in 0..a.ents.len() {
-        let e = a.ents[i]
-        o.ents.push(LEnt { kind: e.kind, shared: e.shared, name: e.name.clone(), rule: e.rule.clone(), line: e.line })
-    }
-    for i in 0..a.links.len() {
-        let l = a.links[i]
-        let from = if l.from >= PENDING { l.from + base } else { l.from }
-        let to = if l.to >= PENDING { l.to + base } else { l.to }
-        out_link(mut o, from, to, l.kind, l.bound, l.line)
-    }
-    a.unresolved
-}
-
 priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [grafel.wire.Row], annotations: [u64], path: str, roots: [str],
-    mut st: Stats, mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    mut st: Stats, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     for i in 0..annotations.len() {
@@ -120,7 +105,7 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
 }
 
 priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str, roots: [str],
-    mut st: Stats, mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    mut st: Stats, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let t = type_at(r, note.s)
     let i = t.to_u64()
@@ -175,13 +160,13 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
         { j => "" }, mut hit)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     grafel.linkrules.merge_rules(mut st.rules, hit)
-    st.unresolved += apply_applied(mut o, applied)
+    st.unresolved += grafel.linkout.apply_applied(mut o, applied)
     let _ = mi
 }
 
 /// The links of the current file, in the order the old files had them.
 priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, fn_topic: Map<u32, str>, topic_fns: Map<str, Vec<u32>>, roots: [str],
-    mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut ctx: RtCtx, mut o: LOut, mut st: Stats)
+    mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut ctx: RtCtx, mut o: grafel.linkout.LOut, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let fi = r.fi.to_u64()
@@ -255,14 +240,14 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         probe_rows.sort_by { a, b => a.s.cmp(b.s) }
         let annotations: Vec<u64> = []
         for i in 0..probe_rows.len() { if probe_rows[i].k == 'A' { annotations.push(i) } }
-        let probe = LOut { links: [], ents: [], texts: [] }
+        let probe = grafel.linkout.LOut { links: [], ents: [], texts: [] }
         let pst = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
         lean_framework(mut r, rules, p, probe_rows, annotations, path, roots, mut pst, mut probe)?
         rt_collect_file(mut r, p, rules, fi.to_u32(), probe_rows, mut ctx, mut st)?
         for j in 0..probe.links.len() {
             let l = probe.links[j]
-            if l.kind == 7 && l.to >= PENDING {
-                let idx = (l.to - PENDING).to_u64()
+            if l.kind == 7 && l.to >= grafel.linkout.PENDING {
+                let idx = (l.to - grafel.linkout.PENDING).to_u64()
                 if idx < probe.ents.len() {
                     let topic = probe.ents[idx].name.clone()
                     if !fn_topic.contains(l.from) { fn_topic.insert(l.from, topic.clone()) }
@@ -274,10 +259,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     }
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
-    let outs: Vec<LOut> = []
+    let outs: Vec<grafel.linkout.LOut> = []
     for fi in 0..r.p.files.len() {
         step_to(mut r, fi.to_u32())?
-        let o = LOut { links: [], ents: [], texts: [] }
+        let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
         lean_file(mut r, p, rules, orm, fn_topic, topic_fns, roots, mut rows, mut spare, mut ctx, mut o, mut st)?
         outs.push(move o)
     }
@@ -286,36 +271,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     for e in routes {
         let fi = e.fi.to_u64()
         let local = outs[fi].ents.len().to_u32()
-        outs[fi].ents.push(LEnt { kind: 7, shared: e.shared, name: e.name, rule: e.rule, line: e.line })
-        outs[fi].links.push(LLink { from: e.handler, to: PENDING + local, line: e.link_line, kind: 4, bound: 16, text: NODE_NONE })
+        outs[fi].ents.push(grafel.linkout.LEnt { kind: 7, shared: e.shared, name: e.name, rule: e.rule, line: e.line })
+        outs[fi].links.push(grafel.linkout.LLink { from: e.handler, to: grafel.linkout.PENDING + local, line: e.link_line, kind: 4, bound: 16, text: grafel.linkout.NODE_NONE })
     }
-    // Rule nodes, in the order their entities first appeared.
-    let rule_seen: Map<(u64, u64), u32> = []
-    let ent_nodes: Vec<Vec<u32>> = []
-    for fi in 0..outs.len() {
-        let nodes: Vec<u32> = []
-        for j in 0..outs[fi].ents.len() {
-            let kind = outs[fi].ents[j].kind
-            let shared = outs[fi].ents[j].shared
-            let name = outs[fi].ents[j].name.clone()
-            let rule = outs[fi].ents[j].rule.clone()
-            let line = outs[fi].ents[j].line
-            let owner = if shared { NODE_NONE } else { p.file[fi] }
-            let name_id = grafel.lean.Facts.str(mut f, name)
-            let key = (kind.to_u64() * 4294967296 + owner.to_u64(), name_id.to_u64())
-            let n = match rule_seen.get_cloned(key) {
-                .Some(n) => n,
-                .None => {
-                    let rule_id = grafel.lean.Facts.str(mut f, rule)
-                    let n = grafel.lean.Facts.node(mut f, kind, 0, owner, owner, name_id, rule_id, line, 0)
-                    rule_seen.insert(key, n)
-                    n
-                }
-            }
-            nodes.push(n)
-        }
-        ent_nodes.push(move nodes)
-    }
+    let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
     let empty = grafel.lean.Facts.str(mut f, "")
     let fields: Map<u64, bool> = []
     for fi in 0..r.p.files.len() {
@@ -338,45 +297,9 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             }
         }
     }
-    for fi in 0..outs.len() {
-        for j in 0..outs[fi].links.len() {
-            let l = outs[fi].links[j]
-            let from = l.from
-            let to = l.to
-            let bound = l.bound
-            if l.text != NODE_NONE {
-                let text_s = outs[fi].texts[l.text.to_u64()].clone()
-                if l.kind == 1 && text_s.starts_with("?") {
-                    let name = text_s[1..text_s.len()].clone()
-                    if grafel.lean.Unknowns.take(mut unk, from, name) {
-                        st.unresolved += 1
-                    } else {
-                        st.left_out += 1
-                        continue
-                    }
-                }
-            }
-            if bound >= 16 {
-                let at: u64 = 0
-                if from >= PENDING {
-                    at = (from - PENDING).to_u64()
-                    from = ent_nodes[fi][at]
-                } else {
-                    at = (to - PENDING).to_u64()
-                    to = ent_nodes[fi][at]
-                }
-                let rule = outs[fi].ents[at].rule.clone()
-                bound = grafel.lean.Facts.rule(mut f, rule)?
-            }
-            let target: u64 = if l.text != NODE_NONE {
-                let text_s = outs[fi].texts[l.text.to_u64()].clone()
-                grafel.lean.Facts.str(mut f, text_s).to_u64() * 2 + 1
-            } else {
-                to.to_u64() * 2
-            }
-            grafel.lean.Facts.link(mut f, from, l.kind, bound, target, l.line)
-        }
-    }
+    let (unresolved, left_out) = grafel.linkout.write_links(mut f, mut unk, outs, ent_nodes)?
+    st.unresolved += unresolved
+    st.left_out += left_out
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
     st

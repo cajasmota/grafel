@@ -213,7 +213,7 @@ priv fn rt_viewset_routes(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: u3
             let aname = rule.method_name[k].clone()
             if seen.contains(aname) { continue }
             let (hit, _) = find(mut r, grafel.types.project(cls, []), aname.clone())?
-            let handler = NODE_NONE
+            let handler = grafel.linkout.NODE_NONE
             if hit is .Some(h) {
                 handler = p.fun[h.t.to_u64()][h.m.to_u64()]
             } else if rt_rule_matches(rule, names) {

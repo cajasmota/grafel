@@ -1,9 +1,5 @@
 namespace grafel.resolve.typescript
 
-pub fn out_link(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
-    o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE })
-}
-
 /// The line where a file exports `name`: its declaration or export statement.
 priv fn exported_line(r: R, fi: u32, name: str) -> Option<u32> {
     if fi >= r.meta.len().to_u32() { return .None }
@@ -33,7 +29,7 @@ priv fn export_handler(mut r: R, p: Plan, fi: u32, name: str, depth: u32) -> Opt
 
 /// Routes that stand in a file's path: an endpoint for each exported handler of a route file.
 priv fn route_links(mut r: R, p: Plan, fi: u32, tables: [grafel.linkrules.RouteTable], path: str,
-    mut cache: grafel.linkrules.RouteCache, mut o: LOut, mut counts: Map<str, u64>) needs { std.sys.Fs } fails { grafel.wire.Corrupt }
+    mut cache: grafel.linkrules.RouteCache, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) needs { std.sys.Fs } fails { grafel.wire.Corrupt }
 {
     for ti in 0..tables.len() {
         let t = tables[ti]
@@ -52,16 +48,16 @@ priv fn route_links(mut r: R, p: Plan, fi: u32, tables: [grafel.linkrules.RouteT
                 seen.insert(nm.clone(), true)
                 let .Some(handler) = export_handler(mut r, p, fi, nm.clone(), 0)? else { continue }
                 let at = o.ents.len().to_u32()
-                o.ents.push(LEnt { kind: 7, shared: false, name: "http:${nm}:${rf.address}", rule: rf.rule.clone(), line: names[i].1 })
-                out_link(mut o, handler, PENDING + at, 4, 16, names[i].1)
+                o.ents.push(grafel.linkout.LEnt { kind: 7, shared: false, name: "http:${nm}:${rf.address}", rule: rf.rule.clone(), line: names[i].1 })
+                grafel.linkout.out_link(mut o, handler, grafel.linkout.PENDING + at, 4, 16, names[i].1)
                 grafel.linkrules.hit_rule(mut counts, rf.rule.clone())
             }
         } else if rf.default_export != "" {
             let .Some(line) = exported_line(r, fi, rf.default_export.clone()) else { continue }
             let .Some(handler) = export_handler(mut r, p, fi, rf.default_export.clone(), 0)? else { continue }
             let at = o.ents.len().to_u32()
-            o.ents.push(LEnt { kind: 7, shared: false, name: "http:${rf.verb}:${rf.address}", rule: rf.rule.clone(), line })
-            out_link(mut o, handler, PENDING + at, 4, 16, line)
+            o.ents.push(grafel.linkout.LEnt { kind: 7, shared: false, name: "http:${rf.verb}:${rf.address}", rule: rf.rule.clone(), line })
+            grafel.linkout.out_link(mut o, handler, grafel.linkout.PENDING + at, 4, 16, line)
             grafel.linkrules.hit_rule(mut counts, rf.rule.clone())
         }
     }

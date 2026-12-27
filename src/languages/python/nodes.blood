@@ -2,18 +2,7 @@ namespace grafel.resolve.python
 
 // Python links: the declared types and functions, the imports, and the rows they write.
 
-priv const NODE_NONE: u32 = 4294967295
-
-priv const PENDING: u32 = 2147483648
-
 priv struct Plan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<Vec<u32>> }
-
-@derive(Copy)
-priv struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32 }
-
-priv struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
-
-priv struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
 
 priv fn form_of(kind: str) -> u8 fails { grafel.emit.BadEmit } {
     match kind {
@@ -28,7 +17,7 @@ priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
     for t in 0..r.p.types.len() {
         for m in 0..r.p.types[t].methods.len() {
             let node = p.fun[t][m]
-            if node == NODE_NONE || seen.contains(node) { continue }
+            if node == grafel.linkout.NODE_NONE || seen.contains(node) { continue }
             seen.insert(node, true)
             grafel.lean.Unknowns.add(mut u, r.p.types[t].methods[m].name.clone())
         }
@@ -37,12 +26,12 @@ priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
 }
 
 priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel.emit.BadEmit } {
-    let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), NODE_NONE), fun: [] }
+    let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), grafel.linkout.NODE_NONE), fun: [] }
     for t in 0..r.p.types.len() {
-        p.fun.push(std.Vec.filled<u32>(r.p.types[t].methods.len(), NODE_NONE))
+        p.fun.push(std.Vec.filled<u32>(r.p.types[t].methods.len(), grafel.linkout.NODE_NONE))
     }
     let empty = grafel.lean.Facts.str(mut f, "")
-    let repo = grafel.lean.Facts.node(mut f, 0, 0, NODE_NONE, NODE_NONE, empty, NODE_NONE, 0, 0)
+    let repo = grafel.lean.Facts.node(mut f, 0, 0, grafel.linkout.NODE_NONE, grafel.linkout.NODE_NONE, empty, grafel.linkout.NODE_NONE, 0, 0)
     let folders: Map<str, u32> = []
     for fi in 0..r.p.files.len() {
         let path = r.p.files[fi].path.clone()
@@ -55,7 +44,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
                 .Some(n) => n,
                 .None => {
                     let own = grafel.lean.Facts.str(mut f, path[from..i])
-                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, NODE_NONE, own, NODE_NONE, 0, 0)
+                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, grafel.linkout.NODE_NONE, own, grafel.linkout.NODE_NONE, 0, 0)
                     folders.insert(dir, n)
                     n
                 }
@@ -65,7 +54,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
         }
         let base = path[from..path.len()].clone()
         let name = grafel.lean.Facts.str(mut f, base)
-        let n = grafel.lean.Facts.node(mut f, 2, 3, owner, NODE_NONE, name, empty, 0, 0)
+        let n = grafel.lean.Facts.node(mut f, 2, 3, owner, grafel.linkout.NODE_NONE, name, empty, 0, 0)
         p.file.push(n)
         let md = r.p.files[fi].types[0].to_u64()
         p.typ[md] = n
@@ -88,7 +77,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
                     let line = r.p.types[t].l
                     let end = r.p.types[t].el
                     let length = if end == 0 { 0 } else { end - line + 1 }
-                    let n = grafel.lean.Facts.node(mut f, 3, form_of(kind)?, file, file, id, NODE_NONE, line, length)
+                    let n = grafel.lean.Facts.node(mut f, 3, form_of(kind)?, file, file, id, grafel.linkout.NODE_NONE, line, length)
                     seen.insert(key, n)
                     n
                 }
@@ -117,7 +106,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
                         let line = r.p.types[t].methods[m].l
                         let end = r.p.types[t].methods[m].el
                         let length = if end == 0 { 0 } else { end - line + 1 }
-                        let n = grafel.lean.Facts.node(mut f, 4, form, owner, file, id, NODE_NONE, line, length)
+                        let n = grafel.lean.Facts.node(mut f, 4, form, owner, file, id, grafel.linkout.NODE_NONE, line, length)
                         ops.insert(key, n)
                         n
                     }
@@ -129,16 +118,6 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
     p
 }
 
-priv fn out_link(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
-    o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE })
-}
-
-priv fn out_text(mut o: LOut, from: u32, kind: u8, bound: u8, line: u32, move text: str) {
-    let at = o.texts.len().to_u32()
-    o.texts.push(text)
-    o.links.push(LLink { from, to: 0, line, kind, bound, text: at })
-}
-
 priv fn step_to(mut r: R, fi: u32) fails { grafel.wire.Corrupt } {
     let old = enter(mut r, fi)?
     if old.cur != grafel.types.NONE {
@@ -147,7 +126,7 @@ priv fn step_to(mut r: R, fi: u32) fails { grafel.wire.Corrupt } {
     }
 }
 
-priv fn declaration_links(mut r: R, p: Plan, t: u32, mut o: LOut) fails { grafel.wire.Corrupt } {
+priv fn declaration_links(mut r: R, p: Plan, t: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     let i = t.to_u64()
     let line = r.p.types[i].l
     let id = p.typ[i]
@@ -156,24 +135,24 @@ priv fn declaration_links(mut r: R, p: Plan, t: u32, mut o: LOut) fails { grafel
         let kind: u8 = if k < r.p.types[i].next.to_u64() { 3 } else { 4 }
         let up = r.p.types[i].supers[k].p
         if up != grafel.types.NONE {
-            out_link(mut o, id, p.typ[up.to_u64()], kind, 2, line)
+            grafel.linkout.out_link(mut o, id, p.typ[up.to_u64()], kind, 2, line)
         } else {
             let written = r.p.types[i].ext[k].clone()
-            out_text(mut o, id, kind, 4, line, "ext:$written")
+            grafel.linkout.out_text(mut o, id, kind, 4, line, "ext:$written")
         }
     }
 }
 
-priv fn imports(r: R, p: Plan, fid: u32, mut o: LOut) fails { grafel.emit.BadEmit } {
+priv fn imports(r: R, p: Plan, fid: u32, mut o: grafel.linkout.LOut) fails { grafel.emit.BadEmit } {
     let fi = r.fi.to_u64()
     for name in r.p.files[fi].imports.keys_view() {
         if r.p.files[fi].imports.get_view(name) is .Some(x) {
             let m = module_file(r, r.fi, x.module)
             if m != grafel.types.NONE {
-                out_link(mut o, fid, p.typ[module_of(r, m).to_u64()], 2, 7, 1)
+                grafel.linkout.out_link(mut o, fid, p.typ[module_of(r, m).to_u64()], 2, 7, 1)
             } else {
                 let spec = x.module.clone()
-                out_text(mut o, fid, 2, 4, 1, "ext:$spec")
+                grafel.linkout.out_text(mut o, fid, 2, 4, 1, "ext:$spec")
             }
         }
     }

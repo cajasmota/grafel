@@ -108,7 +108,7 @@ priv fn make_call_arg(mut r: R, p: Plan, e: [u8], pos: u32) -> grafel.linkrules.
     }
     let name = ""
     if resolved_name(mut r, e, pos)? is .Some(v) { name = v }
-    let node = NODE_NONE
+    let node = grafel.linkout.NODE_NONE
     if e.len() > 0 && (e[0] == 'v' || e[0] == 'f') {
         if rt_resolve_function(mut r, r.fi, e, pos)? is .Some(h) {
             node = p.fun[h.0.to_u64()][h.1.to_u64()]

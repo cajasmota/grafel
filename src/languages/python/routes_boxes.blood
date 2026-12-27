@@ -289,7 +289,7 @@ priv fn rt_note_method_handler(r: R, p: Plan, s: u32, e: u32) -> u32 {
             return p.fun[t][m]
         }
     }
-    NODE_NONE
+    grafel.linkout.NODE_NONE
 }
 
 priv fn rt_add_candidate(r: R, pos: u32, mut ctx: RtCtx) {
@@ -621,7 +621,7 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: R
             let want = ctx.decorators[di].tag.clone()
             let have = ctx.boxes[bi].tag.clone()
             if want != "" && have != "" && want != have {
-            } else if handler == NODE_NONE {
+            } else if handler == grafel.linkout.NODE_NONE {
                 st.unresolved += 1
             } else {
                 match rt_const_string(mut r, path_expr, pos)? {

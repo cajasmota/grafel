@@ -285,59 +285,6 @@ fn escapes_project(p: str) -> bool {
     p.starts_with("/") || p == ".." || p.starts_with("../")
 }
 
-fn handler_dirs(it: It, c: Code, entry: Option<str>, env_handler: bool) -> Vec<str> {
-    let out: Vec<str> = []
-    if entry is .Some(e) {
-        let d = if c.style == "nodejs" { dir_of(e.clone()) } else { e.clone() }
-        out.push(d.clone())
-        if env_handler && escapes_project(d.clone()) && d != it.app_dir { out.push(it.app_dir.clone()) }
-    }
-    if env_handler && out.len() == 0 { out.push(it.app_dir.clone()) }
-    out
-}
-
-fn handler_candidates(it: It, c: Code, entry: Option<str>, dirs: [str], handler: str) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
-    if c.style == "nodejs" {
-        let name = if handler == "" { "handler" } else { last_part(handler) }
-        let .Some(e) = entry.clone() else {
-            let def = it.files[c.deffile.to_u64()].clone()
-            let base = if def.ends_with(".ts") { def[0..def.len() - 3].clone() } else { def }
-            for ext in ["ts", "js", "mjs"] { out.push(("$base.${c.id}.$ext", name.clone())) }
-            return out
-        }
-        if handler.contains(".") {
-            let parts = handler.split(".")
-            let modname = handler[0..handler.len() - parts[parts.len() - 1].len() - 1].clone()
-            let all: Vec<str> = [dir_of(e.clone())]
-            for d in dirs { if !all.contains(d.clone()) { all.push(d.clone()) } }
-            for d in all {
-                let base = join_rel(d, modname.clone())
-                for ext in ["ts", "js", "mjs"] { out.push(("$base.$ext", name.clone())) }
-            }
-        }
-        out.push((e, name))
-        return out
-    }
-    if c.runtime.ends_with(".py") {
-        let name = if handler == "" { "handler" } else { handler }
-        for d in dirs { out.push((join_rel(d, c.runtime.clone()), name.clone())) }
-        return out
-    }
-    let parts = handler.split(".")
-    if parts.len() < 2 { return out }
-    let name = parts[parts.len() - 1].clone()
-    let module = handler[0..handler.len() - name.len() - 1].clone()
-    let python = c.runtime.starts_with("PYTHON")
-    let modpath = if python { module.replace(".", "/") } else { module }
-    let exts: Vec<str> = if python { ["py"] } else if c.runtime.starts_with("NODEJS") { ["ts", "js", "mjs"] } else { ["py", "ts", "js", "go"] }
-    for d in dirs {
-        let base = join_rel(d, modpath.clone())
-        for ext in exts.clone() { out.push(("$base.$ext", name.clone())) }
-    }
-    out
-}
-
 fn handler_file_in(w: World, it: It, c: Code, entry: Option<str>, dirs: [str], handler: str) -> bool {
     if handler == "" { return false }
     if c.runtime.starts_with("JAVA") {

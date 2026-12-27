@@ -6,7 +6,7 @@
   "long comments": 1
  },
  "rules/cdk/aws.json": {
-  "lines": 1265
+  "lines": 1264
  },
  "rules/documents/cloudformation.json": {
   "lines": 235
@@ -88,7 +88,7 @@
   "repeated functions": 2
  },
  "src/languages/java/link_nodes.blood": {
-  "lines": 985,
+  "lines": 953,
   "repeated functions": 1
  },
  "src/languages/java/types.blood": {
@@ -102,9 +102,6 @@
   "repeated functions": 1
  },
  "src/languages/python/link_load.blood": {
-  "repeated functions": 1
- },
- "src/languages/python/nodes.blood": {
   "repeated functions": 1
  },
  "src/languages/typescript/extract.blood": {
@@ -124,8 +121,8 @@
   "repeated functions": 1
  },
  "src/languages/typescript/link_nodes.blood": {
-  "lines": 918,
-  "repeated functions": 5
+  "lines": 824,
+  "repeated functions": 3
  },
  "src/link/facts.blood": {
   "repeated functions": 1
@@ -175,11 +172,14 @@
   "languages named": 2
  },
  "src/systems/cdk/emit.blood": {
-  "languages named": 6
+  "languages named": 5
  },
  "src/systems/cdk/eval.blood": {
   "languages named": 3,
   "lines": 999
+ },
+ "src/systems/cdk/wrappers.blood": {
+  "languages named": 1
  },
  "src/systems/documents/cloudformation.blood": {
   "languages named": 1

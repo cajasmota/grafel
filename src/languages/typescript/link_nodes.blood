@@ -1,14 +1,6 @@
 namespace grafel.resolve.typescript
 
-priv const NODE_NONE: u32 = 4294967295
-pub const PENDING: u32 = 2147483648
-
 pub struct Plan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<Vec<u32>> }
-
-@derive(Copy)
-pub struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32 }
-pub struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
-pub struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
 
 struct TableRef { name: str, rule: str, line: u32 }
 struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str>, rule: str }
@@ -161,7 +153,7 @@ fn expr_datastore(mut r: R, meta: DataMeta, e: [u8], pos: u32) -> Option<TableRe
 }
 
 fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts,
-    from: u32, rows: [grafel.wire.Row], mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+    from: u32, rows: [grafel.wire.Row], mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
 {
     if meta.repos.len() == 0 { return }
     let method = text(x.a)
@@ -247,8 +239,8 @@ fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [
     }
     let kind: u8 = if write { 15 } else { 14 }
     let idx = o.ents.len().to_u32()
-    o.ents.push(LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
-    out_link(mut o, from, PENDING + idx, kind, 16, x.l)
+    o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
+    grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + idx, kind, 16, x.l)
     grafel.linkrules.hit_rule(mut counts, meta.repos[gi].rule.clone())
 }
 
@@ -288,7 +280,7 @@ fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> O
 }
 
 fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: grafel.wire.Row, e: [u8],
-    bits: grafel.wire.Parts, from: u32, mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    bits: grafel.wire.Parts, from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let method = text(x.a)
     let libs: Vec<str> = []
@@ -343,8 +335,8 @@ fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: 
                 lk = grafel.linkrules.link_kind("RECEIVES_FROM".clone())?
             }
             let idx = o.ents.len().to_u32()
-            o.ents.push(LEnt { kind: kindn, shared: em.shared, name: name.clone(), rule: ru.id.clone(), line: x.l })
-            let pending = PENDING + idx
+            o.ents.push(grafel.linkout.LEnt { kind: kindn, shared: em.shared, name: name.clone(), rule: ru.id.clone(), line: x.l })
+            let pending = grafel.linkout.PENDING + idx
             if em.kind == "SCOPE.MessageTopic" {
                 msg_pending = pending
                 if !has_sched {
@@ -355,16 +347,16 @@ fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: 
                             .None => {}
                         }
                     }
-                    if em.handler_first { out_link(mut o, src, pending, lk, 16, x.l) }
-                    else { out_link(mut o, pending, src, lk, 16, x.l) }
+                    if em.handler_first { grafel.linkout.out_link(mut o, src, pending, lk, 16, x.l) }
+                    else { grafel.linkout.out_link(mut o, pending, src, lk, 16, x.l) }
                 }
             } else if em.kind == "Schedule" {
                 sched_pending = pending
-                if !has_msg { out_link(mut o, pending, from, lk, 16, x.l) }
+                if !has_msg { grafel.linkout.out_link(mut o, pending, from, lk, 16, x.l) }
             }
         }
         if has_msg && has_sched && msg_pending != 0 && sched_pending != 0 {
-            out_link(mut o, sched_pending, msg_pending, 18, 16, x.l)
+            grafel.linkout.out_link(mut o, sched_pending, msg_pending, 18, 16, x.l)
         }
         if matched { grafel.linkrules.hit_rule(mut counts, ru.id.clone()) }
     }
@@ -391,7 +383,7 @@ priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
     for t in 0..r.p.types.len() {
         for m in 0..r.p.types[t].methods.len() {
             let node = p.fun[t][m]
-            if node == NODE_NONE || seen.contains(node) { continue }
+            if node == grafel.linkout.NODE_NONE || seen.contains(node) { continue }
             seen.insert(node, true)
             grafel.lean.Unknowns.add(mut u, r.p.types[t].methods[m].name.clone())
         }
@@ -401,12 +393,12 @@ priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
 
 /// The repository, folders and files; then the types, with a node for each old identity; then the functions.
 priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel.emit.BadEmit } {
-    let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), NODE_NONE), fun: [] }
+    let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), grafel.linkout.NODE_NONE), fun: [] }
     for t in 0..r.p.types.len() {
-        p.fun.push(std.Vec.filled<u32>(r.p.types[t].methods.len(), NODE_NONE))
+        p.fun.push(std.Vec.filled<u32>(r.p.types[t].methods.len(), grafel.linkout.NODE_NONE))
     }
     let empty = grafel.lean.Facts.str(mut f, "")
-    let repo = grafel.lean.Facts.node(mut f, 0, 0, NODE_NONE, NODE_NONE, empty, NODE_NONE, 0, 0)
+    let repo = grafel.lean.Facts.node(mut f, 0, 0, grafel.linkout.NODE_NONE, grafel.linkout.NODE_NONE, empty, grafel.linkout.NODE_NONE, 0, 0)
     let folders: Map<str, u32> = []
     for fi in 0..r.p.files.len() {
         let path = r.p.files[fi].path.clone()
@@ -419,7 +411,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
                 .Some(n) => n,
                 .None => {
                     let own = grafel.lean.Facts.str(mut f, path[from..i])
-                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, NODE_NONE, own, NODE_NONE, 0, 0)
+                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, grafel.linkout.NODE_NONE, own, grafel.linkout.NODE_NONE, 0, 0)
                     folders.insert(dir, n)
                     n
                 }
@@ -429,7 +421,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
         }
         let base = path[from..path.len()].clone()
         let name = grafel.lean.Facts.str(mut f, base)
-        let n = grafel.lean.Facts.node(mut f, 2, 2, owner, NODE_NONE, name, empty, 0, 0)
+        let n = grafel.lean.Facts.node(mut f, 2, 2, owner, grafel.linkout.NODE_NONE, name, empty, 0, 0)
         p.file.push(n)
         let md = r.p.files[fi].types[0].to_u64()
         p.typ[md] = n
@@ -453,7 +445,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
                     let own = grafel.lean.Facts.str(mut f, name.clone())
                     let want = std.bytes.Bytes.new()
                     grafel.lean.derived_qname(mut want, 2, 3, form, std.bytes.of_str(path.clone()), std.bytes.of_str(""), std.bytes.of_str(name.clone()))
-                    let extra: u32 = NODE_NONE
+                    let extra: u32 = grafel.linkout.NODE_NONE
                     if !(std.slice.cmp(want.view_of(), std.bytes.of_str(oldq.clone())) is .Equal) {
                         extra = grafel.lean.Facts.raw(mut f, std.bytes.of_str(oldq.clone()))
                     }
@@ -492,7 +484,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
                         let own = grafel.lean.Facts.str(mut f, own_s)
                         let want = std.bytes.Bytes.new()
                         grafel.lean.derived_qname(mut want, 2, 4, form, std.bytes.of_str(path.clone()), std.bytes.of_str(""), std.bytes.of_str(full.clone()))
-                        let extra: u32 = NODE_NONE
+                        let extra: u32 = grafel.linkout.NODE_NONE
                         if !(std.slice.cmp(want.view_of(), std.bytes.of_str(qname.clone())) is .Equal) {
                             extra = grafel.lean.Facts.raw(mut f, std.bytes.of_str(qname.clone()))
                         }
@@ -511,13 +503,7 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
     p
 }
 
-priv fn out_text(mut o: LOut, from: u32, kind: u8, bound: u8, line: u32, move text: str) {
-    let at = o.texts.len().to_u32()
-    o.texts.push(text)
-    o.links.push(LLink { from, to: 0, line, kind, bound, text: at })
-}
-
-priv fn declaration_links(mut r: R, p: Plan, t: u32, mut o: LOut) fails { grafel.wire.Corrupt } {
+priv fn declaration_links(mut r: R, p: Plan, t: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     let i = t.to_u64()
     let line = r.p.types[i].l
     let id = p.typ[i]
@@ -526,36 +512,36 @@ priv fn declaration_links(mut r: R, p: Plan, t: u32, mut o: LOut) fails { grafel
         let kind: u8 = if k < r.p.types[i].next.to_u64() { 3 } else { 4 }
         let up = r.p.types[i].supers[k].p
         if up != grafel.types.NONE {
-            out_link(mut o, id, p.typ[up.to_u64()], kind, 2, line)
+            grafel.linkout.out_link(mut o, id, p.typ[up.to_u64()], kind, 2, line)
         } else {
             let written = r.p.types[i].ext[k].clone()
-            out_text(mut o, id, kind, 4, line, "ext:$written")
+            grafel.linkout.out_text(mut o, id, kind, 4, line, "ext:$written")
         }
     }
 }
 
-priv fn imports(r: R, p: Plan, fid: u32, mut o: LOut) fails { grafel.emit.BadEmit } {
+priv fn imports(r: R, p: Plan, fid: u32, mut o: grafel.linkout.LOut) fails { grafel.emit.BadEmit } {
     let fi = r.fi.to_u64()
     for name in r.p.files[fi].imports.keys_view() {
         if r.p.files[fi].imports.get_view(name) is .Some(x) {
             let m = module_file(r, r.fi, x.module)
             if m != grafel.types.NONE {
-                out_link(mut o, fid, p.typ[mod_of(r, m).to_u64()], 2, 7, 1)
+                grafel.linkout.out_link(mut o, fid, p.typ[mod_of(r, m).to_u64()], 2, 7, 1)
             } else {
                 let spec = x.module.clone()
-                out_text(mut o, fid, 2, 4, 1, "ext:$spec")
+                grafel.linkout.out_text(mut o, fid, 2, 4, 1, "ext:$spec")
             }
         }
     }
 }
 
-priv fn creation_link(mut r: R, p: Plan, x: grafel.wire.Row, from: u32, mut o: LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+priv fn creation_link(mut r: R, p: Plan, x: grafel.wire.Row, from: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let t = typ(mut r, text(x.a), r.fi, grafel.types.NONE, no_method())?
-    if t.p != grafel.types.NONE { out_link(mut o, from, p.typ[t.p.to_u64()], 5, 2, x.l) }
+    if t.p != grafel.types.NONE { grafel.linkout.out_link(mut o, from, p.typ[t.p.to_u64()], 5, 2, x.l) }
 }
 
 priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta,
-    rows: [grafel.wire.Row], x: grafel.wire.Row, from: u32, mut o: LOut, mut st: Stats)
+    rows: [grafel.wire.Row], x: grafel.wire.Row, from: u32, mut o: grafel.linkout.LOut, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let inner = unwrapped(x.b)?
@@ -576,19 +562,19 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     let c = call_target(mut r, e[v.from..v.to], text(e[n.from..n.to]), x.s)?
     if c.hit is .Some(h) {
         st.project += 1
-        out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
+        grafel.linkout.out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
     } else if c.ext != "" {
         st.library += 1
-        out_text(mut o, from, 1, 4, x.l, "ext:${c.ext}")
+        grafel.linkout.out_text(mut o, from, 1, 4, x.l, "ext:${c.ext}")
     } else if c.libs.len() > 0 {
         st.library += 1
         let l = c.libs[0].l.clone()
         let name = text(x.a)
         let target = if l.ends_with(".*") { l[0..l.len() - 2].clone() } else { "$l.$name" }
-        out_text(mut o, from, 1, 4, x.l, "ext:$target")
+        grafel.linkout.out_text(mut o, from, 1, 4, x.l, "ext:$target")
     } else {
         let name = text(x.a)
-        out_text(mut o, from, 1, 5, x.l, "?$name")
+        grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
     }
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
@@ -601,7 +587,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
         grafel.linkrules.type_name(t, { id => r.p.types[id.to_u64()].name.clone() })
     }, from, x.l, mut st.rules)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-    apply_applied(mut o, applied)
+    grafel.linkout.apply_applied(mut o, applied)
     link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?
     link_topic_call(mut r, p, rules, c, x, e, bits, from, mut o, mut st.rules)?
 }
@@ -617,22 +603,8 @@ priv fn class_names(r: R, t: u32) -> Vec<str> {
     out
 }
 
-priv fn apply_applied(mut o: LOut, a: grafel.linkrules.Applied) {
-    let base = o.ents.len().to_u32()
-    for i in 0..a.ents.len() {
-        let e = a.ents[i]
-        o.ents.push(LEnt { kind: e.kind, shared: e.shared, name: e.name.clone(), rule: e.rule.clone(), line: e.line })
-    }
-    for i in 0..a.links.len() {
-        let l = a.links[i]
-        let from = if l.from >= PENDING { l.from + base } else { l.from }
-        let to = if l.to >= PENDING { l.to + base } else { l.to }
-        out_link(mut o, from, to, l.kind, l.bound, l.line)
-    }
-}
-
 priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [grafel.wire.Row], annotations: [u64], path: str,
-    mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     for i in 0..annotations.len() {
@@ -646,7 +618,7 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
 }
 
 priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str,
-    mut o: LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let t = type_at(r, note.s)
     let i = t.to_u64()
@@ -684,12 +656,12 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
         { e, en, take => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
         { j => if j < ps.len() { grafel.linkrules.simple_type_name(ps[j].clone()) } else { "" } }, mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-    apply_applied(mut o, applied)
+    grafel.linkout.apply_applied(mut o, applied)
     let _ = path
 }
 
 priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta,
-    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut o: LOut, mut st: Stats)
+    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut o: grafel.linkout.LOut, mut st: Stats)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     r.fi = fi
@@ -755,7 +727,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
                             }
                         }
                         if target.hit is .Some(th) {
-                            out_link(mut o, from, p.fun[th.t.to_u64()][th.m.to_u64()], 1, 2, line)
+                            grafel.linkout.out_link(mut o, from, p.fun[th.t.to_u64()][th.m.to_u64()], 1, 2, line)
                         }
                     }
                 }
@@ -770,8 +742,8 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         let tid = ftypes[k]
         if meta.tables.get_cloned(tid) is .Some(tr) {
             let idx = o.ents.len().to_u32()
-            o.ents.push(LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
-            out_link(mut o, p.typ[tid.to_u64()], PENDING + idx, 9, 16, tr.line)
+            o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
+            grafel.linkout.out_link(mut o, p.typ[tid.to_u64()], grafel.linkout.PENDING + idx, 9, 16, tr.line)
         }
     }
 }
@@ -807,41 +779,15 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let unk = function_names(r, p)
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
+    let outs: Vec<grafel.linkout.LOut> = []
     let route_tables = grafel.linkrules.read_route_tables("rules/typescript")?
     let route_cache = grafel.linkrules.new_route_cache()
-    let outs: Vec<LOut> = []
     for fi in 0..r.p.files.len() {
-        let o = LOut { links: [], ents: [], texts: [] }
+        let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
         resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, route_tables, mut route_cache, mut rows, mut spare, mut o, mut st)?
         outs.push(move o)
     }
-    // Rule nodes, in the order their entities first appeared.
-    let rule_seen: Map<(u64, u64), u32> = []
-    let ent_nodes: Vec<Vec<u32>> = []
-    for fi in 0..outs.len() {
-        let nodes: Vec<u32> = []
-        for j in 0..outs[fi].ents.len() {
-            let kind = outs[fi].ents[j].kind
-            let shared = outs[fi].ents[j].shared
-            let name = outs[fi].ents[j].name.clone()
-            let rule = outs[fi].ents[j].rule.clone()
-            let line = outs[fi].ents[j].line
-            let owner = if shared { NODE_NONE } else { p.file[fi] }
-            let name_id = grafel.lean.Facts.str(mut f, name)
-            let key = (kind.to_u64() * 4294967296 + owner.to_u64(), name_id.to_u64())
-            let n = match rule_seen.get_cloned(key) {
-                .Some(n) => n,
-                .None => {
-                    let rule_id = grafel.lean.Facts.str(mut f, rule)
-                    let n = grafel.lean.Facts.node(mut f, kind, 0, owner, owner, name_id, rule_id, line, 0)
-                    rule_seen.insert(key, n)
-                    n
-                }
-            }
-            nodes.push(n)
-        }
-        ent_nodes.push(move nodes)
-    }
+    let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
     let empty = grafel.lean.Facts.str(mut f, "")
     let fields_seen: Map<u64, bool> = []
     let fields: Map<u64, bool> = []
@@ -868,48 +814,9 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
             }
         }
     }
-    for fi in 0..outs.len() {
-        for j in 0..outs[fi].links.len() {
-            let l = outs[fi].links[j]
-            let from = l.from
-            let to = l.to
-            let bound = l.bound
-            if l.text != NODE_NONE {
-                let text_s = outs[fi].texts[l.text.to_u64()].clone()
-                if l.kind == 1 && text_s.starts_with("?") {
-                    let name = text_s[1..text_s.len()].clone()
-                    if grafel.lean.Unknowns.take(mut unk, from, name) {
-                        st.unresolved += 1
-                    } else {
-                        st.left_out += 1
-                        continue
-                    }
-                }
-            }
-            if bound >= 16 {
-                let at: u64 = 0
-                let pick_from = from >= PENDING
-                if from >= PENDING {
-                    at = (from - PENDING).to_u64()
-                    from = ent_nodes[fi][at]
-                }
-                if to >= PENDING {
-                    let at2 = (to - PENDING).to_u64()
-                    to = ent_nodes[fi][at2]
-                    if !pick_from { at = at2 }
-                }
-                let rule = outs[fi].ents[at].rule.clone()
-                bound = grafel.lean.Facts.rule(mut f, rule)?
-            }
-            let target: u64 = if l.text != NODE_NONE {
-                let text_s = outs[fi].texts[l.text.to_u64()].clone()
-                grafel.lean.Facts.str(mut f, text_s).to_u64() * 2 + 1
-            } else {
-                to.to_u64() * 2
-            }
-            grafel.lean.Facts.link(mut f, from, l.kind, bound, target, l.line)
-        }
-    }
+    let (unresolved, left_out) = grafel.linkout.write_links(mut f, mut unk, outs, ent_nodes)?
+    st.unresolved += unresolved
+    st.left_out += left_out
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
     st

@@ -294,34 +294,34 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
     data
 }
 
-priv fn orm_table_pending(mut o: LOut, table: str, rule: str, line: u32) -> u32 {
+priv fn orm_table_pending(mut o: grafel.linkout.LOut, table: str, rule: str, line: u32) -> u32 {
     for i in 0..o.ents.len() {
         if o.ents[i].kind == 9 && o.ents[i].shared && o.ents[i].name == table && o.ents[i].rule == rule {
-            return PENDING + i.to_u32()
+            return grafel.linkout.PENDING + i.to_u32()
         }
     }
     let at = o.ents.len().to_u32()
-    o.ents.push(LEnt { kind: 9, shared: true, name: table.clone(), rule: rule.clone(), line })
-    PENDING + at
+    o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: table.clone(), rule: rule.clone(), line })
+    grafel.linkout.PENDING + at
 }
 
-priv fn add_table_link(mut o: LOut, from: u32, table: str, rule: str, tline: u32, kind: u8, line: u32) {
+priv fn add_table_link(mut o: grafel.linkout.LOut, from: u32, table: str, rule: str, tline: u32, kind: u8, line: u32) {
     let to = orm_table_pending(mut o, table, rule, tline)
     for i in 0..o.links.len() {
         let l = o.links[i]
         if l.from == from && l.to == to && l.kind == kind && l.bound == 16 { return }
     }
-    out_link(mut o, from, to, kind, 16, line)
+    grafel.linkout.out_link(mut o, from, to, kind, 16, line)
 }
 
-priv fn orm_decl_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: LOut) fails { grafel.wire.Corrupt } {
+priv fn orm_decl_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     if orm.cfgs.len() == 0 { return }
     for k in 0..r.p.files[fi.to_u64()].types.len() {
         let t = r.p.files[fi.to_u64()].types[k]
         if r.p.types[t.to_u64()].kind == "module" { continue }
         if orm.models.get_view(t) is .Some(mi) {
             let to = orm_table_pending(mut o, mi.table.clone(), mi.rule.clone(), mi.line)
-            out_link(mut o, p.typ[t.to_u64()], to, 9, 16, mi.line)
+            grafel.linkout.out_link(mut o, p.typ[t.to_u64()], to, 9, 16, mi.line)
         }
     }
 }
@@ -375,7 +375,7 @@ priv fn call_args(e: [u8], p: grafel.wire.Parts) -> Vec<Vec<u8>> fails { grafel.
     out
 }
 
-priv fn orm_link_typ(mut o: LOut, orm: OrmData, t: grafel.types.Typ, name: str, from: u32, line: u32) -> bool {
+priv fn orm_link_typ(mut o: grafel.linkout.LOut, orm: OrmData, t: grafel.types.Typ, name: str, from: u32, line: u32) -> bool {
     let mods: Vec<u32> = []
     orm_models_of_type(orm, t.clone(), mut mods)
     let any = mods.len() > 0
@@ -405,7 +405,7 @@ fn orm_wrapper_known(orm: OrmData, t: grafel.types.Typ) -> bool {
     false
 }
 
-priv fn orm_call_links(mut r: R, orm: OrmData, x: grafel.wire.Row, e: [u8], from: u32, mut o: LOut, mut st: Stats) fails { grafel.wire.Corrupt } {
+priv fn orm_call_links(mut r: R, orm: OrmData, x: grafel.wire.Row, e: [u8], from: u32, mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt } {
     if orm.cfgs.len() == 0 || x.a.len() == 0 { return }
     let name = text(x.a)
     let p = grafel.wire.split(e)?
@@ -515,7 +515,7 @@ fn orm_has_base(mut r: R, t: u32, bases: [str]) -> bool fails { grafel.wire.Corr
     false
 }
 
-priv fn orm_view_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: LOut) fails { grafel.wire.Corrupt } {
+priv fn orm_view_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     if orm.cfgs.len() == 0 { return }
     for k in 0..r.p.files[fi.to_u64()].types.len() {
         let t = r.p.files[fi.to_u64()].types[k]

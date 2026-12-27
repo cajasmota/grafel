@@ -1,0 +1,126 @@
+namespace grafel.linkout
+
+// The one writer of a language's links: each file collects its links, entities and texts in an LOut,
+// and the writer turns them into nodes and links of grafel.lean.Facts.
+
+// An entity made by a file has the number PENDING + its place in that file's LOut until the writer numbers it.
+pub const NODE_NONE: u32 = 4294967295
+pub const PENDING: u32 = 2147483648
+
+@derive(Copy)
+pub struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32 }
+
+pub struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
+
+pub struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
+
+pub fn out_link(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
+    o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE })
+}
+
+pub fn out_text(mut o: LOut, from: u32, kind: u8, bound: u8, line: u32, move text: str) {
+    let at = o.texts.len().to_u32()
+    o.texts.push(text)
+    o.links.push(LLink { from, to: 0, line, kind, bound, text: at })
+}
+
+// Adds what a rule call made: its entities after the ones in o, and its links with the pending ends moved there.
+// Returns how many calls the rules could not resolve.
+pub fn apply_applied(mut o: LOut, a: grafel.linkrules.Applied) -> u64 {
+    let base = o.ents.len().to_u32()
+    for i in 0..a.ents.len() {
+        let e = a.ents[i]
+        o.ents.push(LEnt { kind: e.kind, shared: e.shared, name: e.name.clone(), rule: e.rule.clone(), line: e.line })
+    }
+    for i in 0..a.links.len() {
+        let l = a.links[i]
+        let from = if l.from >= PENDING { l.from + base } else { l.from }
+        let to = if l.to >= PENDING { l.to + base } else { l.to }
+        out_link(mut o, from, to, l.kind, l.bound, l.line)
+    }
+    a.unresolved
+}
+
+// Numbers the entities of every file as nodes, one per kind, owner and name, in the order they first appear.
+// files[fi] is the file node that owns the entities of file fi.
+pub fn ent_nodes(mut f: grafel.lean.Facts, outs: [LOut], files: [u32]) -> Vec<Vec<u32>> {
+    let rule_seen: Map<(u64, u64), u32> = []
+    let all: Vec<Vec<u32>> = []
+    for fi in 0..outs.len() {
+        let nodes: Vec<u32> = []
+        for j in 0..outs[fi].ents.len() {
+            let kind = outs[fi].ents[j].kind
+            let shared = outs[fi].ents[j].shared
+            let name = outs[fi].ents[j].name.clone()
+            let rule = outs[fi].ents[j].rule.clone()
+            let line = outs[fi].ents[j].line
+            let owner = if shared { NODE_NONE } else { files[fi] }
+            let name_id = grafel.lean.Facts.str(mut f, name)
+            let key = (kind.to_u64() * 4294967296 + owner.to_u64(), name_id.to_u64())
+            let n = match rule_seen.get_cloned(key) {
+                .Some(n) => n,
+                .None => {
+                    let rule_id = grafel.lean.Facts.str(mut f, rule)
+                    let n = grafel.lean.Facts.node(mut f, kind, 0, owner, owner, name_id, rule_id, line, 0)
+                    rule_seen.insert(key, n)
+                    n
+                }
+            }
+            nodes.push(n)
+        }
+        all.push(move nodes)
+    }
+    all
+}
+
+// Writes the links of every file. Returns (calls not resolved, links left out).
+// A name that is not known is written only when it was asked for in `unk`.
+pub fn write_links(mut f: grafel.lean.Facts, mut unk: grafel.lean.Unknowns, outs: [LOut], ent_nodes: [Vec<u32>])
+    -> (u64, u64) fails { grafel.emit.BadEmit }
+{
+    let unresolved: u64 = 0
+    let left_out: u64 = 0
+    for fi in 0..outs.len() {
+        for j in 0..outs[fi].links.len() {
+            let l = outs[fi].links[j]
+            let from = l.from
+            let to = l.to
+            let bound = l.bound
+            if l.text != NODE_NONE {
+                let text_s = outs[fi].texts[l.text.to_u64()].clone()
+                if l.kind == 1 && text_s.starts_with("?") {
+                    let name = text_s[1..text_s.len()].clone()
+                    if grafel.lean.Unknowns.take(mut unk, from, name) {
+                        unresolved += 1
+                    } else {
+                        left_out += 1
+                        continue
+                    }
+                }
+            }
+            if bound >= 16 {
+                let at: u64 = 0
+                let pick_from = from >= PENDING
+                if from >= PENDING {
+                    at = (from - PENDING).to_u64()
+                    from = ent_nodes[fi][at]
+                }
+                if to >= PENDING {
+                    let at2 = (to - PENDING).to_u64()
+                    to = ent_nodes[fi][at2]
+                    if !pick_from { at = at2 }
+                }
+                let rule = outs[fi].ents[at].rule.clone()
+                bound = grafel.lean.Facts.rule(mut f, rule)?
+            }
+            let target: u64 = if l.text != NODE_NONE {
+                let text_s = outs[fi].texts[l.text.to_u64()].clone()
+                grafel.lean.Facts.str(mut f, text_s).to_u64() * 2 + 1
+            } else {
+                to.to_u64() * 2
+            }
+            grafel.lean.Facts.link(mut f, from, l.kind, bound, target, l.line)
+        }
+    }
+    (unresolved, left_out)
+}
