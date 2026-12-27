@@ -249,25 +249,97 @@ fn docs_same_classes(root: str, names: [str], old: Map<str, DocClass>) -> bool
     true
 }
 
+/// The files read at once to find their kinds: a read holds a file of up to 2 MB, so three bound the memory.
+const DOC_READS: u64 = 3
+
+/// A candidate that is to be read: its path and its stamp, for the task that reads it.
+struct DocRead { rel: str, st: grafel.facts.Stamp }
+
+/// The kind of one file read, and whether the read happened (`opened`).
+struct DocKind { kind: u8, opened: bool }
+
+/// Reads one file to find its kind; a file that cannot be read has no kind, as it always had.
+fn docs_read_kind(root: str, move job: DocRead) -> DocKind needs { std.sys.Fs } {
+    let kind: u8 = 0
+    let opened = false
+    if job.st.len > 0 && job.st.len <= 2097152 {
+        let got: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(std.path.join(root, job.rel.clone()))?) } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        match got {
+            .Some(b) => {
+                opened = true
+                kind = docs_kind_of(job.rel.clone(), b.view_of())
+            }
+            .None => {}
+        }
+    }
+    DocKind { kind, opened }
+}
+
 fn docs_scan(root: str, names: [str], old: Map<str, DocClass>) -> DocsScan
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.tasks.Tasks }
     fails { std.sys.IoError }
 {
     let all = names.to_vec()
     all.sort_by { a, b => a.cmp(b) }
+    let cands: Vec<str> = []
+    for rel in all { if docs_candidate(rel.clone()) { cands.push(rel.clone()) } }
+    let empty = DocClass { present: false, stamp: grafel.facts.no_stamp(), kind: 0 }
+    // A stamp is a stat, so it is taken here: only a file whose stamp moved is read, and a round of one file runs alone.
+    let stamps: Vec<Option<grafel.facts.Stamp>> = []
+    let reads: Vec<DocRead> = []
+    let reads_at: Vec<bool> = []
+    for rel in cands.clone() {
+        let abs = std.path.join(root.clone(), rel.clone())
+        let st = grafel.facts.stamp_or_none(abs)
+        let old_c = old.get_cloned(rel.clone()) ?? empty
+        let same = match st {
+            .None => false,
+            .Some(s) => old.contains(rel.clone()) && old_c.present && grafel.facts.same_stamp(old_c.stamp, s),
+        }
+        let wanted = match st {
+            .None => false,
+            .Some(s) => !same && s.len > 0 && s.len <= 2097152,
+        }
+        if wanted {
+            reads.push(DocRead { rel: rel.clone(), st: st ?? grafel.facts.no_stamp() })
+        }
+        reads_at.push(wanted)
+        stamps.push(st)
+    }
+    // Each task reads its share, one file after another; the order stays. One file is read here and starts no task.
+    let found: Vec<DocKind> = []
+    if reads.len() < 2 {
+        for r in reads { found.push(docs_read_kind(root.clone(), r.clone())) }
+    } else {
+        let shares: Vec<Vec<DocRead>> = []
+        let each = (reads.len() + DOC_READS - 1) / DOC_READS
+        let k: u64 = 0
+        while k < reads.len() {
+            let share: Vec<DocRead> = []
+            while share.len() < each && k < reads.len() { share.push(reads[k].clone()); k += 1 }
+            shares.push(share)
+        }
+        let got = std.tasks.par_map_dynamic(shares, 1, { share =>
+            let kinds: Vec<DocKind> = []
+            for d in share { kinds.push(docs_read_kind(root.clone(), d.clone())) }
+            kinds
+        })
+        for g in got { for x in g { found.push(x.clone()) } }
+    }
     let classes: Map<str, DocClass> = []
     let seen: Set<str> = Set.new()
     let opened: u64 = 0
     let changed_docs = false
     let changed_record = false
-    let empty = DocClass { present: false, stamp: grafel.facts.no_stamp(), kind: 0 }
-    for rel in all {
-        if !docs_candidate(rel.clone()) { continue }
+    let r: u64 = 0
+    for i in 0..cands.len() {
+        let rel = cands[i].clone()
         let _ = seen.insert(rel.clone())
-        let abs = std.path.join(root.clone(), rel.clone())
         let have_old = old.contains(rel.clone())
         let old_c = old.get_cloned(rel.clone()) ?? empty
-        match grafel.facts.stamp_or_none(abs.clone()) {
+        match stamps[i] {
             .None => {
                 if !have_old || old_c.present || old_c.kind != 0 {
                     changed_record = true
@@ -276,22 +348,16 @@ fn docs_scan(root: str, names: [str], old: Map<str, DocClass>) -> DocsScan
                 classes.insert(rel.clone(), DocClass { present: false, stamp: grafel.facts.no_stamp(), kind: 0 })
             }
             .Some(st) => {
-                if have_old && old_c.present && grafel.facts.same_stamp(old_c.stamp, st) {
+                if !reads_at[i] && have_old && old_c.present && grafel.facts.same_stamp(old_c.stamp, st) {
                     classes.insert(rel.clone(), old_c)
                     continue
                 }
                 let kind: u8 = 0
-                if st.len > 0 && st.len <= 2097152 {
-                    let got: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(abs)?) } catch {
-                        std.sys.IoError { .. } => .None,
-                    }
-                    match got {
-                        .Some(b) => {
-                            opened += 1
-                            kind = docs_kind_of(rel.clone(), b.view_of())
-                        }
-                        .None => {}
-                    }
+                if reads_at[i] {
+                    let got = found[r].clone()
+                    r += 1
+                    if got.opened { opened += 1 }
+                    kind = got.kind
                 }
                 changed_record = true
                 if old_c.kind != 0 || kind != 0 { changed_docs = true }
@@ -326,7 +392,7 @@ pub fn docs_stale(root: str, dir: str, names: [str]) -> bool
 }
 
 pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError }
 {
     let out = std.path.join(dir, "cross/docs")
