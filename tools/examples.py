@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the examples: small projects in examples/<name>/, indexed by grafel, against what must come out.
 
-  tools/examples.py [NAME...]          all, or those whose name contains one of the words
+  tools/examples.py [NAME...]          all, or those whose name contains one of the words (an example of a technology is support/<path>/example, named by <path>)
   tools/examples.py --write NAME...    writes what comes out as the expected result; read the change before you keep it
   tools/examples.py --edit [NAME...]   edits each project three times and checks that the edited index is the index of the edited files
   tools/examples.py --cost [NAME...]   time of each example and how many of its link and node forms no other example has
@@ -84,7 +84,7 @@ def failed_text(cmd, r, index_dir):
 
 def edit_one(name):
     """Edits a copy of the project three times. After each edit the index that was edited must equal an index made fresh."""
-    src = f"{ROOT}/examples/{name}"; tmp = tempfile.mkdtemp(prefix="grafel-edit-")
+    src = project(name); tmp = tempfile.mkdtemp(prefix="grafel-edit-")
     env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     p = f"{tmp}/p"
@@ -128,7 +128,7 @@ def form(line):
 
 def cost_one(name):
     """Indexes the project once, timed, and returns what the example has: its seconds, its language, its lines and its forms."""
-    src = f"{ROOT}/examples/{name}"; tmp = tempfile.mkdtemp(prefix="grafel-cost-")
+    src = project(name); tmp = tempfile.mkdtemp(prefix="grafel-cost-")
     env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
@@ -156,8 +156,20 @@ def cost(names):
     print(f"{len(R)} examples, {sum(r[0] == 0 for r in rows)} with nothing of their own")
 
 
+def project(name):
+    """An example's folder: examples/<name>, or support/<name>/example for an example of a technology."""
+    return f"{ROOT}/support/{name}/example" if os.path.isdir(f"{ROOT}/support/{name}/example") else f"{ROOT}/examples/{name}"
+
+
+def all_names():
+    """Every example by its name: the folders of examples/, and the example folders of support/ named by their path without support/ and /example."""
+    names = [os.path.relpath(d, f"{ROOT}/examples") for d, ds, _ in os.walk(f"{ROOT}/examples") if "expected" in ds]
+    names += [os.path.relpath(os.path.dirname(d), f"{ROOT}/support") for d, ds, _ in os.walk(f"{ROOT}/support") if "expected" in ds and os.path.basename(d) == "example"]
+    return sorted(names)
+
+
 def one(name, write):
-    src = f"{ROOT}/examples/{name}"; want = f"{src}/expected"
+    src = project(name); want = f"{src}/expected"
     if not write and os.path.exists(f"{want}/open.txt"): return name, "open", ""
     tmp = tempfile.mkdtemp(prefix="grafel-example-"); env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -208,7 +220,7 @@ def rule_tables():
 
 def rules_one(name):
     """Indexes one example and returns the rule counts written to index.log."""
-    src = f"{ROOT}/examples/{name}"
+    src = project(name)
     if os.path.exists(f"{src}/expected/open.txt"): return name, "open", {}
     tmp = tempfile.mkdtemp(prefix="grafel-rules-")
     env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
@@ -238,7 +250,7 @@ def main(a):
     words = [x for x in a if x not in ("--write", "--edit", "--cost", "--rules")]; t0 = time.time()
     if write and not words: print("--write needs a name"); return 2
     if write and edit: print("--write and --edit do not go together"); return 2
-    names = sorted(os.path.relpath(d, f"{ROOT}/examples") for d, ds, _ in os.walk(f"{ROOT}/examples") if "expected" in ds); names = [n for n in names if not words or any(w in n for w in words)]
+    names = all_names(); names = [n for n in names if not words or any(w in n for w in words)]
     if not names: print("no such example"); return 1
     if rules:
         tables = rule_tables()
@@ -250,7 +262,7 @@ def main(a):
         print(f"{len(tables)} rules, {len(missing)} never used")
         return 0
     if cst:
-        cost([n for n in names if os.path.exists(f"{ROOT}/examples/{n}/expected/graph.txt")]); return 0
+        cost([n for n in names if os.path.exists(f"{project(n)}/expected/graph.txt")]); return 0
     if edit:
         with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("EXAMPLES_JOBS", "6"))) as e: R = list(e.map(edit_one, names))
         for n, r, d in R:

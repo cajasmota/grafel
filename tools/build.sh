@@ -87,6 +87,7 @@ if [ "${1:-}" = "--universal" ]; then
     fi
   done
 
+  "$work/grafel-$(uname -m)" support . rules
   mkdir -p "$stage/rules"
   cp -R rules/. "$stage/rules/"
   cp LICENSE "$stage/LICENSE"
@@ -101,3 +102,5 @@ tools/build-grammars.sh > /dev/null
 rm -f ./grafel.new
 if ! $BLOOD build grafel.main -o ./grafel.new > /tmp/build.$$ 2>&1; then grep -v '^warning: ignoring "' /tmp/build.$$; rm -f /tmp/build.$$ ./grafel; echo "the build failed: there is no ./grafel now"; exit 1; fi
 grep -vE '^warning: ignoring "|^ok:' /tmp/build.$$ || true; rm -f /tmp/build.$$; mv ./grafel.new ./grafel
+# The tables of support/ go to rules/, where the program reads them.
+./grafel support . rules

@@ -129,6 +129,32 @@ pub fn path(t: Tree, node: u32) -> str {
     std.text.join(parts, ".")
 }
 
+/// The top node of a document: a map or a list, or NONE for an empty file.
+pub fn root(t: Tree) -> u32 {
+    if t.first.len() == 0 { NONE } else { t.first[0] }
+}
+
+/// The children of a node in order: a list's items, or a map's values.
+pub fn children(t: Tree, node: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if node == NONE || node.to_u64() >= t.kind.len() { return out }
+    let c = t.first[node.to_u64()]
+    while c != NONE {
+        out.push(c)
+        c = t.next[c.to_u64()]
+    }
+    out
+}
+
+pub fn child_key(t: Tree, node: u32) -> str {
+    let k = t.key[node.to_u64()]
+    if k == 0 { "" } else { t.strs[k.to_u64()].clone() }
+}
+
+pub fn kind_at(t: Tree, node: u32) -> u8 { t.kind[node.to_u64()] }
+
+pub fn line_at(t: Tree, node: u32) -> u32 { t.line[node.to_u64()] }
+
 pub fn copy_subtree(mut t: Tree, src: u32, alias_line: u32) -> u32 fails { Bad } {
     copy_node(mut t, src, true, alias_line)?
 }

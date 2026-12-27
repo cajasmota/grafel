@@ -1,0 +1,5 @@
+name: FastAPI
+language: python
+type: web
+packages: [fastapi]
+uses: []

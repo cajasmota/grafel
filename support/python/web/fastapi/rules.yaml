@@ -1,0 +1,35 @@
+- id: fastapi-route
+  on: method
+  annotations:
+    get: {verb: GET, path: value}
+    post: {verb: POST, path: value}
+    put: {verb: PUT, path: value}
+    patch: {verb: PATCH, path: value}
+    delete: {verb: DELETE, path: value}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: fastapi-api-route
+  on: method
+  annotations:
+    api_route: {verb: GET, methods: methods, path: value}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: fastapi-router
+  on: call
+  methods: [APIRouter, FastAPI]
+  emit:
+    - fact: route-container
+      do: group
+      prefix: {name: prefix}
+
+- id: fastapi-include
+  on: call
+  methods: [include_router]
+  emit:
+    - fact: route-call
+      do: register
+      target: {place: 0, name: router}
+      prefix: {name: prefix}
+      prefixes: join

@@ -1,0 +1,90 @@
+# A route decorator on an app or a blueprint. Without `methods` it answers GET.
+- id: flask-route
+  on: method
+  annotations:
+    route: {verb: GET, methods: methods, path: value}
+    get: {verb: GET, path: value}
+    post: {verb: POST, path: value}
+    put: {verb: PUT, path: value}
+    patch: {verb: PATCH, path: value}
+    delete: {verb: DELETE, path: value}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
+
+- id: flask-blueprint
+  on: call
+  methods: [Blueprint]
+  emit:
+    - fact: route-container
+      do: group
+      prefix: {name: url_prefix}
+
+- id: flask-app
+  on: call
+  methods: [Flask]
+  emit:
+    - fact: route-container
+      do: root
+
+# The prefix given here replaces the one of the blueprint.
+- id: flask-register-blueprint
+  on: call
+  methods: [register_blueprint]
+  emit:
+    - fact: route-call
+      do: register
+      target: {place: 0, name: blueprint}
+      prefix: {name: url_prefix}
+      prefixes: replace
+
+- id: flask-add-url-rule
+  on: call
+  methods: [add_url_rule]
+  emit:
+    - fact: route-call
+      do: add
+      path: {place: 0, name: rule}
+      view: {place: 2, name: view_func}
+      methods: {name: methods}
+
+- id: flask-as-view
+  on: call
+  methods: [as_view]
+  emit:
+    - fact: route-call
+      do: view
+
+- id: flask-view-get
+  on: method
+  implements: [MethodView]
+  method_name: get
+  emit:
+    - {fact: http, value: GET item}
+
+- id: flask-view-post
+  on: method
+  implements: [MethodView]
+  method_name: post
+  emit:
+    - {fact: http, value: POST item}
+
+- id: flask-view-put
+  on: method
+  implements: [MethodView]
+  method_name: put
+  emit:
+    - {fact: http, value: PUT item}
+
+- id: flask-view-patch
+  on: method
+  implements: [MethodView]
+  method_name: patch
+  emit:
+    - {fact: http, value: PATCH item}
+
+- id: flask-view-delete
+  on: method
+  implements: [MethodView]
+  method_name: delete
+  emit:
+    - {fact: http, value: DELETE item}

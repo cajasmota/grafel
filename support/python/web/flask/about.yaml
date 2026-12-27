@@ -1,0 +1,5 @@
+name: Flask
+language: python
+type: web
+packages: [flask]
+uses: []

@@ -1,80 +1,13 @@
 [
- {
-  "id": "flask-route",
-  "on": "method",
-  "annotations": {
-   "route": {"verb": "GET", "methods": "methods", "path": "value"},
-   "get": {"verb": "GET", "path": "value"},
-   "post": {"verb": "POST", "path": "value"},
-   "put": {"verb": "PUT", "path": "value"},
-   "patch": {"verb": "PATCH", "path": "value"},
-   "delete": {"verb": "DELETE", "path": "value"}
-  },
-  "emit": [{"fact": "http", "value": "{verb} {path}"}]
- },
- {
-  "id": "flask-blueprint",
-  "on": "call",
-  "methods": ["Blueprint"],
-  "emit": [{"fact": "route-container", "value": "group prefix=:url_prefix"}]
- },
- {
-  "id": "flask-app",
-  "on": "call",
-  "methods": ["Flask"],
-  "emit": [{"fact": "route-container", "value": "root"}]
- },
- {
-  "id": "flask-register-blueprint",
-  "on": "call",
-  "methods": ["register_blueprint"],
-  "emit": [{"fact": "route-call", "value": "register target=0:blueprint prefix=:url_prefix prefixes=replace"}]
- },
- {
-  "id": "flask-add-url-rule",
-  "on": "call",
-  "methods": ["add_url_rule"],
-  "emit": [{"fact": "route-call", "value": "add path=0:rule view=2:view_func methods=:methods"}]
- },
- {
-  "id": "flask-as-view",
-  "on": "call",
-  "methods": ["as_view"],
-  "emit": [{"fact": "route-call", "value": "view"}]
- },
- {
-  "id": "flask-view-get",
-  "on": "method",
-  "implements": ["MethodView"],
-  "method_name": "get",
-  "emit": [{"fact": "http", "value": "GET item"}]
- },
- {
-  "id": "flask-view-post",
-  "on": "method",
-  "implements": ["MethodView"],
-  "method_name": "post",
-  "emit": [{"fact": "http", "value": "POST item"}]
- },
- {
-  "id": "flask-view-put",
-  "on": "method",
-  "implements": ["MethodView"],
-  "method_name": "put",
-  "emit": [{"fact": "http", "value": "PUT item"}]
- },
- {
-  "id": "flask-view-patch",
-  "on": "method",
-  "implements": ["MethodView"],
-  "method_name": "patch",
-  "emit": [{"fact": "http", "value": "PATCH item"}]
- },
- {
-  "id": "flask-view-delete",
-  "on": "method",
-  "implements": ["MethodView"],
-  "method_name": "delete",
-  "emit": [{"fact": "http", "value": "DELETE item"}]
- }
+ {"id": "flask-route", "on": "method", "annotations": {"route": {"verb": "GET", "methods": "methods", "path": "value"}, "get": {"verb": "GET", "path": "value"}, "post": {"verb": "POST", "path": "value"}, "put": {"verb": "PUT", "path": "value"}, "patch": {"verb": "PATCH", "path": "value"}, "delete": {"verb": "DELETE", "path": "value"}}, "emit": [{"fact": "http", "value": "{verb} {path}"}]},
+ {"id": "flask-blueprint", "on": "call", "methods": ["Blueprint"], "emit": [{"fact": "route-container", "value": "group prefix=:url_prefix"}]},
+ {"id": "flask-app", "on": "call", "methods": ["Flask"], "emit": [{"fact": "route-container", "value": "root"}]},
+ {"id": "flask-register-blueprint", "on": "call", "methods": ["register_blueprint"], "emit": [{"fact": "route-call", "value": "register target=0:blueprint prefix=:url_prefix prefixes=replace"}]},
+ {"id": "flask-add-url-rule", "on": "call", "methods": ["add_url_rule"], "emit": [{"fact": "route-call", "value": "add path=0:rule view=2:view_func methods=:methods"}]},
+ {"id": "flask-as-view", "on": "call", "methods": ["as_view"], "emit": [{"fact": "route-call", "value": "view"}]},
+ {"id": "flask-view-get", "on": "method", "implements": ["MethodView"], "method_name": "get", "emit": [{"fact": "http", "value": "GET item"}]},
+ {"id": "flask-view-post", "on": "method", "implements": ["MethodView"], "method_name": "post", "emit": [{"fact": "http", "value": "POST item"}]},
+ {"id": "flask-view-put", "on": "method", "implements": ["MethodView"], "method_name": "put", "emit": [{"fact": "http", "value": "PUT item"}]},
+ {"id": "flask-view-patch", "on": "method", "implements": ["MethodView"], "method_name": "patch", "emit": [{"fact": "http", "value": "PATCH item"}]},
+ {"id": "flask-view-delete", "on": "method", "implements": ["MethodView"], "method_name": "delete", "emit": [{"fact": "http", "value": "DELETE item"}]}
 ]

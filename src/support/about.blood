@@ -1,0 +1,17 @@
+/// about.yaml of a folder of support/: its name, language, type, the packages it is recognized by, and its uses.
+namespace grafel.support
+
+pub struct About { name: str, language: str, kind: str, packages: Vec<str>, uses: Vec<str> }
+
+pub fn parse_about(file: str, bytes: [u8]) -> About fails { BadSupport } {
+    let t = read_doc(file, bytes)?
+    let top = top_map(file, t)?
+    known_keys(file, t, top, ["name", "language", "type", "packages", "uses"])?
+    About {
+        name: text_field(file, t, top, "name")?,
+        language: text_field(file, t, top, "language")?,
+        kind: text_field(file, t, top, "type")?,
+        packages: texts_field(file, t, top, "packages")?,
+        uses: texts_field(file, t, top, "uses")?,
+    }
+}

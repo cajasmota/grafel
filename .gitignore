@@ -11,3 +11,6 @@ vendor/built-x86_64/
 /*.prof.dSYM/
 /dist/
 libs/*/vendor/built*/
+# written by the build from support/ (grafel support)
+/rules/python/flask.json
+/rules/python/fastapi.json

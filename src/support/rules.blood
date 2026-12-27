@@ -1,0 +1,174 @@
+/// rules.yaml of a folder of support/: each rule as the JSON that grafel.rules reads.
+namespace grafel.support
+
+/// A rule: its id, where its id is written for a message, and its JSON.
+pub struct Rule { id: str, place: str, json: str }
+
+pub fn parse_rules(file: str, bytes: [u8]) -> Vec<Rule> fails { BadSupport } {
+    let t = read_doc(file, bytes)?
+    let out: Vec<Rule> = []
+    let top = grafel.documents.root(t)
+    if top == grafel.documents.NONE { return out }
+    if grafel.documents.kind_at(t, top) != grafel.documents.LIST {
+        fail BadSupport { why: "$file:1: the top of this file is a list of rules" }
+    }
+    for n in grafel.documents.children(t, top) { out.push(rule_of(file, t, n)?) }
+    out
+}
+
+fn rule_of(file: str, t: grafel.documents.Tree, n: u32) -> Rule fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: a rule is a map of keys: id, on, emit" }
+    }
+    known_keys(file, t, n, ["id", "on", "methods", "implements", "method_name", "annotations", "emit"])?
+    let id = text_field(file, t, n, "id")?
+    let parts: Vec<str> = []
+    parts.push(pair("id", jstr(id.clone())))
+    parts.push(pair("on", jstr(text_field(file, t, n, "on")?)))
+    for k in ["implements", "methods", "method_name"] {
+        let v = grafel.documents.get(t, n, k)
+        if v != grafel.documents.NONE { parts.push(pair(k, value_json(file, t, v, k)?)) }
+    }
+    let a = grafel.documents.get(t, n, "annotations")
+    if a != grafel.documents.NONE { parts.push(pair("annotations", annotations_json(file, t, a)?)) }
+    parts.push(pair("emit", emits_json(file, t, field(file, t, n, "emit")?)?))
+    let body = std.text.join(parts, ", ")
+    let line = grafel.documents.line_at(t, n)
+    Rule { id: id.clone(), place: "$file:$line", json: "{$body}" }
+}
+
+fn pair(k: str, v: str) -> str { "\"$k\": $v" }
+
+/// A JSON string: quotes, backslashes and the line and tab breaks escaped.
+fn jstr(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('"')
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '"' || c == '\\' {
+            out.push_byte('\\')
+            out.push_byte(c)
+        } else if c == 10 {
+            out.push_byte('\\')
+            out.push_byte('n')
+        } else if c == 9 {
+            out.push_byte('\\')
+            out.push_byte('t')
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+    out.into_str_lossy()
+}
+
+/// A text, or a list of texts, as JSON.
+fn value_json(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) == grafel.documents.LIST {
+        let items: Vec<str> = []
+        for c in grafel.documents.children(t, n) { items.push(jstr(text_at(file, t, c, what)?)) }
+        let body = std.text.join(items, ", ")
+        return "[$body]"
+    }
+    jstr(text_at(file, t, n, what)?)
+}
+
+fn annotations_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: annotations is a map from the name of an annotation to its values" }
+    }
+    let items: Vec<str> = []
+    for a in grafel.documents.children(t, n) {
+        let name = grafel.documents.child_key(t, a)
+        if grafel.documents.kind_at(t, a) != grafel.documents.MAP {
+            let line = grafel.documents.line_at(t, a)
+            fail BadSupport { why: "$file:$line: the annotation '$name' is a map of texts" }
+        }
+        let vals: Vec<str> = []
+        for v in grafel.documents.children(t, a) {
+            vals.push(pair(grafel.documents.child_key(t, v), jstr(text_at(file, t, v, "an annotation value")?)))
+        }
+        let body = std.text.join(vals, ", ")
+        items.push(pair(name.clone(), "{$body}"))
+    }
+    let body = std.text.join(items, ", ")
+    "{$body}"
+}
+
+fn emits_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: emit is a list of facts" }
+    }
+    let items: Vec<str> = []
+    for c in grafel.documents.children(t, n) { items.push(emit_json(file, t, c)?) }
+    let body = std.text.join(items, ", ")
+    "[$body]"
+}
+
+/// One fact: its `fact` and either its `value` text, or the named fields that `do` builds the text from.
+fn emit_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: a fact is a map of keys: fact, value or do" }
+    }
+    known_keys(file, t, n, ["fact", "value", "do", "target", "path", "view", "methods", "prefix", "prefixes"])?
+    let fact = text_field(file, t, n, "fact")?
+    let v = grafel.documents.get(t, n, "value")
+    let value = if v != grafel.documents.NONE {
+        if grafel.documents.get(t, n, "do") != grafel.documents.NONE {
+            let line = grafel.documents.line_at(t, n)
+            fail BadSupport { why: "$file:$line: a fact has a value or a do, not both" }
+        }
+        text_at(file, t, v, "value")?
+    } else {
+        compose(file, t, n)?
+    }
+    let body = std.text.join([pair("fact", jstr(fact)), pair("value", jstr(value))], ", ")
+    "{$body}"
+}
+
+/// The text that `do` and the named fields make, in the order the tables have: `register target=0:blueprint`.
+fn compose(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    let d = text_field(file, t, n, "do")?
+    if !has_text(["group", "root", "view", "register", "add"], d.clone()) {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: do is '$d'; it is one of group, root, view, register, add" }
+    }
+    let parts: Vec<str> = []
+    parts.push(d.clone())
+    for k in ["target", "path", "view", "methods", "prefix"] {
+        let m = grafel.documents.get(t, n, k)
+        if m != grafel.documents.NONE {
+            let v = named_at(file, t, m, k)?
+            parts.push("$k=$v")
+        }
+    }
+    let p = grafel.documents.get(t, n, "prefixes")
+    if p != grafel.documents.NONE {
+        let v = text_at(file, t, p, "prefixes")?
+        parts.push("prefixes=$v")
+    }
+    std.text.join(parts, " ")
+}
+
+/// `{place: 0, name: blueprint}` is `0:blueprint`; a place alone is `0`, a name alone is `:blueprint`.
+fn named_at(file: str, t: grafel.documents.Tree, m: u32, key: str) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, m) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, m)
+        fail BadSupport { why: "$file:$line: $key is a map of place and name" }
+    }
+    known_keys(file, t, m, ["place", "name"])?
+    let p = grafel.documents.get(t, m, "place")
+    let nm = grafel.documents.get(t, m, "name")
+    if p == grafel.documents.NONE && nm == grafel.documents.NONE {
+        let line = grafel.documents.line_at(t, m)
+        fail BadSupport { why: "$file:$line: $key needs a place, a name or both" }
+    }
+    let place = if p == grafel.documents.NONE { "" } else { text_at(file, t, p, "place")? }
+    if nm == grafel.documents.NONE { return place }
+    let name = text_at(file, t, nm, "name")?
+    "$place:$name"
+}

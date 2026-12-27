@@ -1,0 +1,71 @@
+namespace grafel.support
+
+fn about_error(text: str) -> str {
+    try {
+        let _ = parse_about("support/a/about.yaml", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+fn rules_error(text: str) -> str {
+    try {
+        let _ = parse_rules("support/a/rules.yaml", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+fn about_text(pkg: str) -> Vec<u8> {
+    std.bytes.of_str("name: A\nlanguage: lang-x\ntype: web\npackages: [$pkg]\nuses: []\n")
+}
+
+fn tables_error(folders: Vec<Folder>) -> str {
+    try {
+        let _ = tables(folders)?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+fn folder_error(has_rules: bool, example: bool) -> str {
+    try {
+        let _ = folder_of("a", "a", about_text("acme"), has_rules, std.bytes.of_str("- id: x\n  on: method\n  emit:\n    - {fact: http, value: y}\n"), example)?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "an unknown key in about.yaml is refused, with its line and the known keys" {
+    assert about_error("name: A\nlanguage: x\ntype: web\npackages: [a]\nuses: []\nnme: q\n") == "support/a/about.yaml:6: unknown key 'nme'; the known keys are name, language, type, packages, uses"
+}
+
+test "an unknown key in a rule is refused, with its line and the known keys" {
+    assert rules_error("- id: a\n  on: method\n  emit:\n    - {fact: http, value: x}\n  extra: 1\n") == "support/a/rules.yaml:5: unknown key 'extra'; the known keys are id, on, methods, implements, method_name, annotations, emit"
+}
+
+test "an anchor is refused, with its line" {
+    assert rules_error("- id: &x a\n  on: method\n") == "support/a/rules.yaml:1: an anchor, an alias or a tag is not allowed; write the value itself"
+}
+
+test "a folder with rules.yaml and no example is refused, and says so" {
+    assert folder_error(true, false) == "support/a: rules.yaml has no example: an example/expected folder beside it holds each of its rules"
+}
+
+test "one package in two folders is refused, with both places" {
+    let fs: Vec<Folder> = []
+    fs.push(folder_of("a", "a", about_text("acme"), false, std.bytes.of_str(""), false)?)
+    fs.push(folder_of("b", "b", about_text("acme"), false, std.bytes.of_str(""), false)?)
+    assert tables_error(fs) == "package 'acme' of lang-x is in both support/a and support/b"
+}
+
+test "one rule id twice is refused, with both places" {
+    let fs: Vec<Folder> = []
+    fs.push(folder_of("a", "a", about_text("p1"), true, std.bytes.of_str("- id: dup\n  on: method\n  emit:\n    - {fact: http, value: x}\n"), true)?)
+    fs.push(folder_of("b", "b", about_text("p2"), true, std.bytes.of_str("- id: dup\n  on: method\n  emit:\n    - {fact: http, value: x}\n"), true)?)
+    assert tables_error(fs) == "rule id 'dup' is in both support/a/rules.yaml:1 and support/b/rules.yaml:1"
+}

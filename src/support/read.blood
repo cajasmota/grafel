@@ -1,0 +1,108 @@
+/// Strict YAML for support/: grafel.documents reads it, and an anchor, an alias or a tag is refused first.
+namespace grafel.support
+
+/// A file of support/ that is refused. `why` names the file and the line, and what is wrong.
+pub struct BadSupport { why: str }
+
+pub fn read_doc(file: str, bytes: [u8]) -> grafel.documents.Tree fails { BadSupport } {
+    scan_marks(file, bytes)?
+    try { grafel.documents.read(file.clone(), bytes)? } catch {
+        grafel.documents.Bad { line, reason } => fail BadSupport { why: "$file:$line: $reason" },
+    }
+}
+
+/// An anchor, an alias or a tag starts after a line start, a space, a dash, a colon, a bracket or a comma.
+fn scan_marks(file: str, bytes: [u8]) fails { BadSupport } {
+    let line: u32 = 1
+    let prev: u8 = 10
+    let comment = false
+    let i: u64 = 0
+    while i < bytes.len() {
+        let c = bytes[i]
+        let next: u8 = if i + 1 < bytes.len() { bytes[i + 1] } else { 10 }
+        if c == 10 {
+            line += 1
+            comment = false
+        } else if !comment {
+            if c == '#' && (prev == 10 || prev == ' ') {
+                comment = true
+            } else if (c == '&' || c == '*' || c == '!') && starts_token(prev) && next != ' ' && next != 10 && next != 9 {
+                fail BadSupport { why: "$file:$line: an anchor, an alias or a tag is not allowed; write the value itself" }
+            }
+        }
+        prev = c
+        i += 1
+    }
+}
+
+fn starts_token(p: u8) -> bool {
+    p == 10 || p == ' ' || p == '-' || p == ':' || p == '[' || p == '{' || p == ','
+}
+
+pub fn has_text(xs: [str], x: str) -> bool {
+    for y in xs {
+        if y == x { return true }
+    }
+    false
+}
+
+/// The top node of a file that is a map; an empty file has none.
+pub fn top_map(file: str, t: grafel.documents.Tree) -> u32 fails { BadSupport } {
+    let top = grafel.documents.root(t)
+    if top == grafel.documents.NONE || grafel.documents.kind_at(t, top) != grafel.documents.MAP {
+        fail BadSupport { why: "$file:1: the top of this file is a map of keys" }
+    }
+    top
+}
+
+/// Each key of the map is one of `known`; another one is refused, with the known keys.
+pub fn known_keys(file: str, t: grafel.documents.Tree, map: u32, known: [str]) fails { BadSupport } {
+    for c in grafel.documents.children(t, map) {
+        let k = grafel.documents.child_key(t, c)
+        if !has_text(known, k.clone()) {
+            let shown: Vec<str> = []
+            for x in known { shown.push(x.clone()) }
+            let line = grafel.documents.line_at(t, c)
+            fail BadSupport { why: "$file:$line: unknown key '$k'; the known keys are ${std.text.join(shown, ", ")}" }
+        }
+    }
+}
+
+/// The node of a key that the map must have.
+pub fn field(file: str, t: grafel.documents.Tree, map: u32, key: str) -> u32 fails { BadSupport } {
+    let n = grafel.documents.get(t, map, key)
+    if n == grafel.documents.NONE {
+        let line = grafel.documents.line_at(t, map)
+        fail BadSupport { why: "$file:$line: the key '$key' is missing" }
+    }
+    n
+}
+
+/// A scalar as the text written in the file, `as written`: `on: no` and `1.10` are texts.
+pub fn text_at(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails { BadSupport } {
+    let k = grafel.documents.kind_at(t, n)
+    if k == grafel.documents.MAP || k == grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $what must be text" }
+    }
+    grafel.documents.text(t, n)
+}
+
+pub fn text_field(file: str, t: grafel.documents.Tree, map: u32, key: str) -> str fails { BadSupport } {
+    text_at(file, t, field(file, t, map, key)?, key)?
+}
+
+/// A list of texts; one text stands for a list of one.
+pub fn texts_at(file: str, t: grafel.documents.Tree, n: u32, what: str) -> Vec<str> fails { BadSupport } {
+    let out: Vec<str> = []
+    if grafel.documents.kind_at(t, n) == grafel.documents.LIST {
+        for c in grafel.documents.children(t, n) { out.push(text_at(file, t, c, what)?) }
+    } else {
+        out.push(text_at(file, t, n, what)?)
+    }
+    out
+}
+
+pub fn texts_field(file: str, t: grafel.documents.Tree, map: u32, key: str) -> Vec<str> fails { BadSupport } {
+    texts_at(file, t, field(file, t, map, key)?, key)?
+}
