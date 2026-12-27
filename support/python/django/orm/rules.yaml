@@ -1,0 +1,24 @@
+# A model class: its table is app_model, unless Meta sets db_table.
+- id: django-model
+  on: class
+  implements: [Model]
+  model_base: django.db.models.Model
+  table_format: "table:{app}_{model}"
+  meta_class: Meta
+  table_key: db_table
+  abstract_key: abstract
+  manager_name: objects
+  manager_base: django.db.models.Manager
+  queryset_base: django.db.models.QuerySet
+  related_key: related_name
+  writes: [create, bulk_create, update_or_create, get_or_create, bulk_update, update, delete, save]
+  view_read_bases: [ViewSet, ModelViewSet, ReadOnlyModelViewSet, GenericViewSet, ListModelMixin, RetrieveModelMixin, CreateModelMixin, UpdateModelMixin, DestroyModelMixin]
+  view_write_bases: [ModelViewSet]
+  serializer_key: serializer_class
+  queryset_key: queryset
+  model_key: model
+  emit:
+    - kind: SCOPE.Datastore
+      name: "table:model"
+      shared: true
+      in: MAPS_TO

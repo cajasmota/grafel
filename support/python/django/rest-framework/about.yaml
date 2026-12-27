@@ -1,0 +1,5 @@
+name: Django REST framework
+language: python
+type: web
+packages: [rest_framework]
+uses: []

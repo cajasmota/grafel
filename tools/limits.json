@@ -11,9 +11,6 @@
  "rules/needs/queues.json": {
   "lines": 226
  },
- "rules/python/django.json": {
-  "lines": 237
- },
  "src/core/files.blood": {
   "lines": 803
  },

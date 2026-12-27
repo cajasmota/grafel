@@ -1,0 +1,5 @@
+name: Django signals
+language: python
+type: framework
+packages: [django.dispatch]
+uses: []

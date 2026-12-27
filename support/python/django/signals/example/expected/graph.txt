@@ -1,0 +1,25 @@
+Order -EXTENDS-> outside ext:models.Model  :4
+Order -MAPS_TO-> table:shop_order  :4
+field Order.total: -  :4
+field signals.py.order_paid: -  :0
+file __init__.py  -:0
+file models.py  -:0
+file signals.py  -:0
+function on_order_saved  shop/signals.py:10
+function on_paid  shop/signals.py:14
+models.py -CALLS-> outside ext:django.db.models.IntegerField  :5
+models.py -IMPORTS-> outside ext:django.db  :1
+on_order_saved -CALLS-> outside ext:Signal.send  :11
+on_order_saved -CALLS-> outside ext:django.dispatch.receiver.receiver  :9
+on_order_saved -PUBLISHES_TO-> signal order_paid Order  :11
+on_order_saved -SUBSCRIBES_TO-> signal post_save Order  :10
+on_paid -SUBSCRIBES_TO-> signal order_paid Order  :18
+signals.py -CALLS-> outside ext:Signal.connect  :18
+signals.py -CALLS-> outside ext:django.dispatch.Signal.Signal  :6
+signals.py -IMPORTS-> models.py  :1
+signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
+signals.py -IMPORTS-> outside ext:django.dispatch  :1
+table table:shop_order  -:4  [django-model]
+topic signal order_paid Order  -:11  [django-signal-send]
+topic signal post_save Order  -:10  [django-receiver]
+type Order  shop/models.py:4
