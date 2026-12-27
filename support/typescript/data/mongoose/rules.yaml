@@ -1,0 +1,16 @@
+# A class with the Schema decorator is a collection; its name is the argument of the decorator.
+- id: mongoose-collection
+  on: class
+  annotations: {Schema: {}}
+  vars:
+    c: {args: [collection]}
+  emit:
+    - kind: SCOPE.Datastore
+      name: "collection:{c}"
+      shared: true
+      in: MAPS_TO
+
+- id: mongoose-model
+  on: call
+  repositories: {Model: 0}
+  writes: [create, insertMany, update, findOneAndUpdate, findOneAndReplace, findOneAndDelete, findOneAndRemove, findByIdAndUpdate, findByIdAndDelete, replaceOne, delete, save, bulkWrite]

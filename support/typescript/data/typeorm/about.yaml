@@ -1,0 +1,5 @@
+name: TypeORM
+language: typescript
+type: data
+packages: [typeorm]
+uses: []

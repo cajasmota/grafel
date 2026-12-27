@@ -1,0 +1,22 @@
+# A route decorator on a method of a controller class. The path joins the one of the class and the one of the method.
+- id: nest-endpoint
+  on: method
+  class_any: [Controller]
+  annotations:
+    Get: {verb: GET}
+    Post: {verb: POST}
+    Put: {verb: PUT}
+    Patch: {verb: PATCH}
+    Delete: {verb: DELETE}
+    All: {verb: ANY}
+  vars:
+    verb: {}
+    path:
+      join: path
+      parts:
+        - {on: class, annotation: Controller, args: [value, path]}
+        - {args: [value]}
+  emit:
+    - kind: http_endpoint_definition
+      name: "http:{verb}:{path}"
+      in: IMPLEMENTS

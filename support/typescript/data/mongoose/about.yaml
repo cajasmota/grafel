@@ -1,0 +1,5 @@
+name: Mongoose
+language: typescript
+type: data
+packages: [mongoose]
+uses: []

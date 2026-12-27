@@ -1,0 +1,5 @@
+name: NestJS
+language: typescript
+type: web
+packages: [@nestjs/common]
+uses: []

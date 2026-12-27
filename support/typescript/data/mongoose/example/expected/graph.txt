@@ -1,0 +1,23 @@
+Cat -MAPS_TO-> collection:cats  :6
+CatsService.add -CALLS-> outside ext:mongoose.Model.create  :17
+CatsService.add -WRITES-> collection:cats  :17
+CatsService.constructor -CALLS-> outside ext:@nestjs/mongoose.InjectModel.InjectModel  :14
+CatsService.count -CALLS-> outside ext:mongoose.Model.countDocuments  :25
+CatsService.count -READS-> collection:cats  :25
+CatsService.rename -CALLS-> outside ext:mongoose.Model.findByIdAndUpdate  :21
+CatsService.rename -WRITES-> collection:cats  :21
+cats.ts -CALLS-> outside ext:@nestjs/mongoose.SchemaFactory.createForClass  :10
+cats.ts -IMPORTS-> outside ext:@nestjs/common  :1
+cats.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
+cats.ts -IMPORTS-> outside ext:mongoose  :1
+field Cat.name: -  :6
+field CatsService.catModel: -  :13
+field cats.ts.CatSchema: -  :0
+file cats.ts  -:0
+function CatsService.add  src/cats.ts:16
+function CatsService.constructor  src/cats.ts:14
+function CatsService.count  src/cats.ts:24
+function CatsService.rename  src/cats.ts:20
+table collection:cats  -:6  [mongoose-collection]
+type Cat  src/cats.ts:6
+type CatsService  src/cats.ts:13

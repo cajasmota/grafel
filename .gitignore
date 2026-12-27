@@ -27,3 +27,6 @@ libs/*/vendor/built*/
 /rules/java/spring-transaction.json
 /rules/java/spring-context.json
 /rules/java/spring-data.json
+/rules/typescript/nest-web.json
+/rules/typescript/data-typeorm.json
+/rules/typescript/data-mongoose.json
