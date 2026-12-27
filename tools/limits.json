@@ -163,6 +163,9 @@
  "src/systems/cdk/emit.blood": {
   "languages named": 5
  },
+ "src/systems/cdk/load.blood": {
+  "repeated functions": 1
+ },
  "src/systems/cdk/wrappers.blood": {
   "languages named": 1
  },
@@ -183,7 +186,7 @@
   "repeated functions": 5
  },
  "src/systems/values/aws.blood": {
-  "repeated functions": 1
+  "repeated functions": 2
  },
  "src/systems/values/aws_calls.blood": {
   "languages named": 9
@@ -227,7 +230,7 @@
  },
  "src/systems/values/needs.blood": {
   "long comments": 1,
-  "repeated functions": 2
+  "repeated functions": 1
  },
  "src/systems/values/output.blood": {
   "languages named": 1

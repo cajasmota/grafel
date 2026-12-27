@@ -20,7 +20,6 @@ priv fn graph_names(langs: [str], lean: str = "", no_calls: bool = false) -> Vec
         out.push("cross/lean.facts")
         out.push("cross/inputs")
         out.push("cross/open.txt")
-        for f in ["entities.facts", "links.facts", "inputs", "said.txt"] { out.push("cross/cdk/$f") }
         if !no_calls {
             for l in langs {
                 if l == "blood" { continue }

@@ -61,7 +61,7 @@ fn find_type(r: R, raw: str, ns: str, file: u32, owner: u32) -> u32 {
 
 pub fn run(dir: str) -> Stats needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule } {
     let s = write(dir)?
-    grafel.lean.publish_lean(dir, "csharp")?
+    let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
     s
 }
 

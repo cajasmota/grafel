@@ -755,7 +755,7 @@ pub fn lean_run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule }
 {
     let s = lean_write(dir, rules, move lib)?
-    grafel.lean.publish_lean(dir, "typescript")?
+    let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
     s
 }
 

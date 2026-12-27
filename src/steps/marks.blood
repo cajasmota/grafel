@@ -1,0 +1,84 @@
+/// What of a file a step can depend on, as two digests: so that a comment, or a change that no other file sees, is told apart.
+namespace grafel.steps
+
+/// Two digests of a file's frame: of what the index keeps of every file, and of all but the size of the source.
+struct Mark { path: str, rows: str, whole: str }
+
+priv fn add(mut h: std.hash.Blake3, b: [u8]) {
+    let n = std.bytes.Bytes.new()
+    n.push_u32_le(b.len().to_u32())
+    h.update(n.view_of())
+    h.update(b)
+}
+
+priv fn short(h: std.hash.Blake3) -> str { hex(h.finish()[0..16]) }
+
+priv fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
+    let k: u64 = 0
+    let ps = grafel.wire.get_str(d, mut k)?
+    let rows = std.hash.Blake3.new()
+    let whole = std.hash.Blake3.new()
+    while k < d.len() {
+        let from = k
+        let kind = d[k]
+        k += 1
+        let _ = grafel.wire.get_uvarint(d, mut k)?
+        let size_at = k
+        let _ = grafel.wire.get_uvarint(d, mut k)?
+        let size_end = k
+        let _ = grafel.wire.get_uvarint(d, mut k)?
+        let _ = grafel.wire.get_uvarint(d, mut k)?
+        let a = grafel.wire.get_str(d, mut k)?
+        let b = grafel.wire.get_str(d, mut k)?
+        let c = grafel.wire.get_str(d, mut k)?
+        if kind == 'Z' {
+            // Its second number is the size of the source, which a comment changes.
+            add(mut whole, d[from..size_at])
+            add(mut whole, d[size_end..k])
+            continue
+        }
+        add(mut whole, d[from..k])
+        // The index keeps no more than this of a file that is not loaded (scan_frame).
+        let full = kind == 'I' || kind == 'E'
+        if !full && kind != 'C' && kind != 'N' && kind != 'T' && kind != 'P' { continue }
+        rows.update(d[from..from + 1])
+        add(mut rows, d[a.from..a.to])
+        if !full { continue }
+        add(mut rows, d[b.from..b.to])
+        add(mut rows, d[c.from..c.to])
+    }
+    Mark { path: std.text.from_utf8_lossy(d[ps.from..ps.to]), rows: short(rows), whole: short(whole) }
+}
+
+/// Calls `each` with the mark of every file of one language, or of those in `only`. One frame is held at a time.
+fn marks(dir: str, lang: str, only: Option<Set<str>>, each: Mark -> ()) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let path = "$dir/$lang/syntax.facts"
+    if !std.sys.Fs.exists(path)? { return }
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let len = std.sys.Fs.size(fd)?
+    let head = std.bytes.Bytes.new()
+    let rec = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at + 4 <= len {
+        head.clear()
+        let got = std.sys.Fs.read_at(fd, at, 4096, mut head)?
+        if got < 4 { fail grafel.wire.Corrupt { at } }
+        let n = frame_len(head.view_of(), 0)
+        if at + 4 + n > len { fail grafel.wire.Corrupt { at } }
+        let base = at + 4
+        at = base + n
+        if only is .Some(names) {
+            let k: u64 = 4
+            let ps = grafel.wire.get_str(head.view_of(), mut k)?
+            if !names.contains(std.text.from_utf8_lossy(head.view_of()[ps.from..ps.to])) { continue }
+        }
+        rec.clear()
+        if std.sys.Fs.read_at(fd, base, n, mut rec)? != n { fail grafel.wire.Corrupt { at: base } }
+        each(mark_of(rec.view_of())?)
+    }
+}
+
+priv fn frame_len(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+}

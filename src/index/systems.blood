@@ -1,0 +1,42 @@
+/// The steps of `cross`: this list is the only place that knows their names. A new technology adds its line here and in
+/// `run_system` and `system_stale`; the index, the join and the records go through the list.
+namespace grafel
+
+/// In the order they run: a step may read the results of the ones before it.
+pub fn systems() -> Vec<str> { ["cdk", "needs", "docs"] }
+
+/// The order in which their results are joined: of an entity that two give, the first is kept.
+priv fn join_order() -> Vec<str> {
+    let out = systems()
+    out.sort()
+    out
+}
+
+/// Runs one step; false when its last result is kept. `given` is a folder with a result of CDK, or "".
+priv fn run_system(name: str, root: str, dir: str, given: str, langs: [str], o: Opts) -> bool
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, std.tasks.Tasks, grafel.places.PlacesWin }
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError } {
+    match name {
+        "cdk" => cdk_unit(root, dir, given, langs, o.files)?,
+        "docs" => grafel.documents.docs_unit(root, dir, o.files)?,
+        "needs" => {
+            let table_stale = needs_table_stale(root, dir, o.files)?
+            if table_stale { grafel.facts.unit_forget("${grafel.steps.out_of(dir, "needs")}/unit.record")? }
+            let ran = grafel.values.needs_unit(root, dir, o.files, o.no_calls)?
+            if table_stale { let _ = needs_table_record(root, dir, o.files)? }
+            ran
+        },
+        _ => fail Usage { why: usage() },
+    }
+}
+
+/// Whether a step would run, when no fact of a language changed.
+priv fn system_stale(name: str, root: str, dir: str, given: str, langs: [str], names: [str]) -> bool
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.rules.BadRule, grafel.wire.Corrupt } {
+    match name {
+        "cdk" => !grafel.steps.holds(cdk_plan(dir, given, langs)?),
+        "docs" => grafel.documents.docs_stale(root, dir, names)?,
+        "needs" => grafel.values.needs_stale(dir)? || needs_table_stale_names(root, dir, names)?,
+        _ => true,
+    }
+}

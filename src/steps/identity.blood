@@ -1,0 +1,117 @@
+/// The identity of a node, by which the results of a step name it: a hash of its kind, name, file and qualified name.
+namespace grafel.steps
+
+fn int_or_0(s: bloody.sqlite.Stmt, c: u32) -> i64 needs { bloody.sqlite.DbFlat } {
+    if s.column_is_null(c) { 0 } else { s.column_i64(c) }
+}
+pub struct NodeRow {
+    pub kind: u8,
+    pub form: u8,
+    pub owner: i64,
+    pub file: i64,
+    pub line: u32,
+    pub name: str,
+    pub extra: Option<str>,
+}
+pub fn node_row(db: bloody.sqlite.Db, id: i64) -> Option<NodeRow> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select kind, form, owner, file, line, name, extra from node where id = ?1")?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    if !s.step()? { return .None }
+    let extra: Option<str> = if s.column_is_null(6) { .None } else { .Some(s.column_text(6)?.clone()) }
+    .Some(NodeRow { kind: s.column_i64(0).to_u8(), form: s.column_i64(1).to_u8(), owner: int_or_0(s, 2),
+        file: int_or_0(s, 3), line: s.column_i64(4).to_u32(), name: s.column_text(5)?.clone(), extra })
+}
+pub fn file_path(db: bloody.sqlite.Db, file_id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if file_id <= 0 { return "" }
+    let s = db.prepare("select path from file where node = ?1 limit 1")?
+    defer s.finalize()?
+    s.bind_i64(1, file_id)?
+    if s.step()? { s.column_text(0)?.clone() } else { "" }
+}
+fn kind_word(kind: u8) -> str {
+    match kind {
+        2 | 3 => "SCOPE.Component", 4 => "SCOPE.Operation", 6 => "Route", 7 => "http_endpoint_definition",
+        8 => "SCOPE.MessageTopic", 9 => "SCOPE.Datastore", _ => "",
+    }
+}
+fn form_word(kind: u8, form: u8) -> str {
+    match form {
+        1 => "class", 2 => "interface", 3 => "enum", 4 => "record", 5 => "annotation", 6 => "method", 7 => "constructor",
+        8 => "struct", 9 => "alias", 10 => "object", 11 => "type", 12 => "function", 13 => "service", 14 => "test",
+        _ => if kind == 7 { "route" } else { "" },
+    }
+}
+fn shown_name(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let parts: Vec<str> = []
+    let cur = id
+    let steps: u64 = 0
+    while cur > 0 && steps < 20 {
+        steps += 1
+        let r = match node_row(db, cur)? {
+            .Some(x) => x,
+            .None => break,
+        }
+        parts.push(r.name.clone())
+        if r.owner > 0 {
+            match node_row(db, r.owner)? {
+                .Some(o) => if o.kind == 3 { cur = r.owner; continue } else { break },
+                .None => break,
+            }
+        } else {
+            break
+        }
+    }
+    parts.reverse()
+    std.text.join(parts, ".")
+}
+pub fn entity_id(kind: str, name: str, file: str, qname: str) -> [u8; 16] {
+    let hb = std.bytes.Bytes.new()
+    for part in [kind.clone(), name.clone(), file.clone(), qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
+    grafel.key.h128_of(hb.view_of())
+}
+pub fn identity(db: bloody.sqlite.Db, id: i64) -> Option<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    identity_as(db, id, "")?
+}
+pub fn identity_as(db: bloody.sqlite.Db, id: i64, named: str) -> Option<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if id <= 0 { return .None }
+    let r = match node_row(db, id)? {
+        .Some(x) => x,
+        .None => return .None,
+    }
+    if r.kind < 2 || r.kind == 5 || r.kind > 9 { return .None }
+    let path = if r.kind == 2 { file_path(db, id)? } else { file_path(db, r.file)? }
+    let name = if r.kind == 2 { path.clone() } else if r.kind == 3 || r.kind == 4 {
+        if named != "" { named.clone() } else { shown_name(db, id)? }
+    } else { r.name.clone() }
+    let qname = if r.kind == 3 || r.kind == 4 {
+        let file_row = match node_row(db, r.file)? {
+            .Some(x) => x,
+            .None => NodeRow { kind: 2, form: 0, owner: 0, file: 0, line: 0, name: "", extra: .None },
+        }
+        let lang = file_row.form
+        let file_extra = match file_row.extra {
+            .Some(x) => x.clone(),
+            .None => "".clone(),
+        }
+        let q = ""
+        if lang == 1 || lang == 4 {
+            if lang == 1 || file_extra.len() > 0 { q = "${file_extra}.${name}" } else { q = name.clone() }
+            if r.kind == 4 && lang == 1 {
+                let ex = match r.extra { .Some(x) => x.clone(), .None => "".clone() }
+                q = "$q($ex)"
+            }
+            q
+        } else if r.extra is .Some(x) {
+            x.clone()
+        } else if lang == 5 {
+            "${file_extra}.${name}"
+        } else {
+            let base = "${path}#${name}"
+            if r.kind == 3 { "$base:${form_word(r.kind, r.form)}" } else { base }
+        }
+    } else {
+        "".clone()
+    }
+    .Some(entity_id(kind_word(r.kind), name, path, qname))
+}

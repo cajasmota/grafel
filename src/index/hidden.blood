@@ -7,8 +7,10 @@ priv fn stage_dir(what: str, v: [str]) -> str {
         if v.len() > 3 { return try { std.path.parent(v[3].clone())? } catch { std.NotFound { .. } => "" } }
     } else if what == "stage-lean-resolve" {
         if v.len() > 2 { return try { std.path.parent(v[2].clone())? } catch { std.NotFound { .. } => "" } }
-    } else if what == "stage-lean-cdk" || what == "stage-lean-calls" || what == "stage-lean-docs" || what == "stage-lean-needs" || what == "stage-db-search" {
+    } else if what == "stage-db-search" {
         if v.len() > 2 { return v[2].clone() }
+    } else if what == "stage-step" {
+        if v.len() > 3 { return v[3].clone() }
     } else if what == "stage-db-edit" {
         if v.len() > 1 && v[1] == "--plan" {
             if v.len() > 2 { return v[2].clone() }
@@ -59,30 +61,12 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
         } else {
             ran = lean_resolve_lang(v[1], v[2], o.files)?
         }
-    } else if what == "stage-lean-cdk" {
-        if v.len() < 4 { fail Usage { why: usage() } }
-        let held = stage_lock(v[2])?
+    } else if what == "stage-step" {
+        if v.len() < 5 { fail Usage { why: usage() } }
+        let held = stage_lock(v[3])?
         defer std.sys.Fs.close_quiet(move held)
-        label = "cdk"
-        let cdk = if v[3] == "-" { "" } else { v[3].clone() }
-        ran = cdk_unit(v[1], v[2], cdk, v[4..], o.files)?
-    } else if what == "stage-lean-docs" {
-        if v.len() != 3 { fail Usage { why: usage() } }
-        let held = stage_lock(v[2])?
-        defer std.sys.Fs.close_quiet(move held)
-        label = "docs"
-        ran = grafel.documents.docs_unit(v[1], v[2], o.files)?
-    } else if what == "stage-lean-needs" {
-        if v.len() != 3 { fail Usage { why: usage() } }
-        let held = stage_lock(v[2])?
-        defer std.sys.Fs.close_quiet(move held)
-        label = "needs"
-        let table_stale = needs_table_stale(v[1], v[2], o.files)?
-        if table_stale {
-            grafel.facts.unit_forget(std.path.join(v[2], "cross/needs/unit.record"))?
-        }
-        ran = grafel.values.needs_unit(v[1], v[2], o.files, o.no_calls)?
-        if table_stale { let _ = needs_table_record(v[1], v[2], o.files)? }
+        label = v[1].clone()
+        ran = run_system(v[1], v[2], v[3], if v[4] == "-" { "" } else { v[4].clone() }, v[5..], o)?
     } else if what == "stage-lean-join" {
         if v.len() < 2 { fail Usage { why: usage() } }
         let held = stage_lock(v[1])?
