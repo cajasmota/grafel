@@ -1,0 +1,33 @@
+namespace grafel.extract.typescript
+
+priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let tn = par(t, n)
+    if tn != bloody.treesitter.NONE && (t.kind(tn) == ids.class_body || t.kind(tn) == ids.export_stmt) {
+        tn = next_named(t, n)
+        while tn != bloody.treesitter.NONE && t.kind(tn) == ids.decorator { tn = next_named(t, tn) }
+    }
+    let d = first_or(named_all(t, n))
+    if tn == bloody.treesitter.NONE || d == bloody.treesitter.NONE || ids.param_like.contains(t.kind(tn)) { return }
+    let name = txt(t, src, d)
+    let args = std.bytes.Bytes.new()
+    if t.kind(d) == ids.call {
+        name = txt(t, src, fld(t, d, ids.f_function))
+        let ar = named_of(t, fld(t, d, ids.f_arguments))
+        for i in 0..ar.len() {
+            let a = ar[i]
+            if t.kind(a) == ids.object {
+                let ps = pieces(expr(ids, t, src, a, 0))
+                let j: u64 = 0
+                while j + 1 < ps.len() {
+                    grafel.wire.put_str(mut args, ps[j])
+                    grafel.wire.put_str(mut args, ps[j + 1])
+                    j += 2
+                }
+            } else if i == 0 {
+                grafel.wire.put_str(mut args, b"value")
+                grafel.wire.put_str(mut args, expr(ids, t, src, a, 0))
+            }
+        }
+    }
+    out.push(add(ids, t, tn, 'A', grafel.extract.common.short_name(name), args.into_vec(), nothing()))
+}

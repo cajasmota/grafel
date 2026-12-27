@@ -1,0 +1,51 @@
+namespace grafel.extract.typescript
+
+/// Whether `n` is a JSX element named by a plain lower-case word (`<div>`): HTML, which makes no call. A member name
+/// (`<ui.Table>`) and a capital name (`<OrderList>`) are components.
+priv fn html_tag(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, f: u32) -> bool {
+    if !jsx_element(ids, t, n) || t.kind(f) != ids.identifier { return false }
+    let c = src[t.start(f).to_u64()]
+    !(c >= 65 && c <= 90)
+}
+
+priv fn jsx_element(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    t.kind(n) == ids.jsx_self || t.kind(n) == ids.jsx_open
+}
+
+priv fn jsx_call(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], name: u32) -> Vec<u8> {
+    if t.kind(name) == ids.member {
+        let recv = expr(ids, t, src, fld(t, name, ids.f_object), 0)
+        return grafel.wire.op('c', [recv, key_text(t, src, fld(t, name, ids.f_property))])
+    }
+    grafel.wire.op('c', [b"", key_text(t, src, name)])
+}
+
+/// `Button`, not `BUTTON_SIZE` and not `AWS`: a name all in capitals is a constant.
+priv fn pascal(b: [u8]) -> bool {
+    if b.len() == 0 || b[0] < 65 || b[0] > 90 { return false }
+    if b.len() == 1 { return true }
+    for c in b { if c >= 97 && c <= 122 { return true } }
+    false
+}
+
+priv fn is_component_ref(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
+    let k = t.kind(n)
+    if k == ids.identifier {
+        let b = txt(t, src, n)
+        return pascal(b)
+    }
+    if k == ids.member {
+        let p = fld(t, n, ids.f_property)
+        if p == bloody.treesitter.NONE { return false }
+        let b = key_text(t, src, p)
+        return pascal(b)
+    }
+    false
+}
+
+/// Whether the file has a JSX element. Only there is `memo(Button)` a component: `createForClass(Customer)` in a file
+/// without one is a value.
+priv fn has_jsx(ids: Kinds, t: bloody.treesitter.Tree) -> bool {
+    for j in 0..t.count().to_u64() { if jsx_element(ids, t, j.to_u32()) { return true } }
+    false
+}

@@ -1,0 +1,24 @@
+namespace grafel.extract.typescript
+
+priv fn pieces(e: [u8]) -> Vec<Vec<u8>> {
+    let spans: Vec<grafel.wire.Span> = try { grafel.wire.parts(e)? } catch { grafel.wire.Corrupt { .. } => [] }
+    let out: Vec<Vec<u8>> = []
+    for s in spans { out.push(grafel.wire.own(e, s)) }
+    out
+}
+
+priv fn trim_prefix(s: [u8], prefix: [u8]) -> Vec<u8> {
+    if starts_with(s, prefix) { return s[prefix.len()..].to_vec() }
+    s.to_vec()
+}
+
+pub fn starts_with(s: [u8], prefix: [u8]) -> bool {
+    if prefix.len() > s.len() { return false }
+    grafel.extract.common.bytes_eq(s[0..prefix.len()], prefix)
+}
+
+priv fn as_str(b: [u8]) -> str {
+    let o = std.bytes.Bytes.new()
+    o.push_bytes(b)
+    o.into_str_lossy()
+}

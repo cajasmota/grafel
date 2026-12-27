@@ -1,0 +1,70 @@
+namespace grafel.extract.typescript
+
+priv fn nd(slot: [u32], id: u32) -> u32 {
+    slot[id.to_u64()]
+}
+
+priv fn end_of(t: bloody.treesitter.Tree, n: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return 0 }
+    t.end(n)
+}
+
+priv fn line_of(t: bloody.treesitter.Tree, n: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return 0 }
+    t.line(n)
+}
+
+priv fn end_line_of(t: bloody.treesitter.Tree, n: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return 0 }
+    t.end_line(n)
+}
+
+pub fn add(ids: Kinds, t: bloody.treesitter.Tree, n: u32, k: u8, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+    grafel.wire.Row { k, s: start_of(ids, t, n), e: end_of(t, n), l: line_of(t, n), el: end_line_of(t, n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
+}
+
+priv fn row_put(vis: u32, end: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+    grafel.wire.Row { k: 'V', s: vis, e: end, l: 0, el: 0, a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
+}
+
+priv fn next_named(t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let after = false
+    for c in named_all(t, par(t, n)) {
+        if after { return c }
+        if c == n { after = true }
+    }
+    bloody.treesitter.NONE
+}
+
+priv fn named_before(t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let i: u32 = 0
+    for c in kids(t, par(t, n)) {
+        if c == n { break }
+        if t.is_named(c) { i += 1 }
+    }
+    i
+}
+
+priv fn fn_row(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], span: u32, fn_node: u32, name: Vec<u8>) -> grafel.wire.Row {
+    let cell = std.bytes.Bytes.new()
+    let ret: Vec<u8> = []
+    if fn_node != bloody.treesitter.NONE {
+        cell.push_bytes(async_of(ids, t, fn_node))
+        cell.push_byte(32)
+        cell.push_bytes(dec(byte_start(t, fn_node)))
+        cell.push_byte(32)
+        cell.push_bytes(param_types(ids, t, src, fn_node))
+        ret = type_of(t, src, fld(t, fn_node, ids.f_return_type))
+    } else {
+        cell.push_byte(32)
+        cell.push_bytes(dec(0))
+        cell.push_byte(32)
+    }
+    add(ids, t, span, 'M', name, ret, cell.into_vec())
+}
+
+priv fn pack_strs(xs: Vec<Vec<u8>>) -> Vec<u8> {
+    let o = std.bytes.Bytes.new()
+    for x in xs { grafel.wire.put_str(mut o, x) }
+    o.into_vec()
+}

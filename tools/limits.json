@@ -98,9 +98,6 @@
  "src/languages/python/link_load.blood": {
   "repeated functions": 1
  },
- "src/languages/typescript/extract.blood": {
-  "lines": 1047
- },
  "src/languages/typescript/extract_expr.blood": {
   "repeated functions": 3
  },

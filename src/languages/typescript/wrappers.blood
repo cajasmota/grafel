@@ -1,0 +1,95 @@
+namespace grafel.extract.typescript
+
+struct Wrap {
+    decl: u32
+    name: Vec<u8>
+    value: u32
+    main_fn: u32
+    comp_args: Vec<u32>
+    obj_fns: Vec<ObjFn>
+    lazy_spec: Vec<u8>
+    has_lazy: bool
+}
+
+priv fn unwrap_expr(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let cur = n
+    loop {
+        if cur == bloody.treesitter.NONE { return cur }
+        let k = t.kind(cur)
+        if k == ids.parenthesized || k == ids.as_expr || k == ids.satisfies || k == ids.non_null || k == ids.await_expr {
+            let c = named_of(t, cur)
+            if c.len() > 0 { cur = c[0] } else { return cur }
+        } else {
+            return cur
+        }
+    }
+    cur
+}
+
+priv fn build_wrap(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], decl: u32, name: [u8], val: u32) -> Option<Wrap> {
+    if t.kind(val) != ids.call || gives_value(ids, t, src, val) { return .None }
+    let args = fld(t, val, ids.f_arguments)
+    let tagged = args != bloody.treesitter.NONE && t.kind(args) == ids.template
+    let sc = Scan { main_fn: bloody.treesitter.NONE, comp_args: [], obj_fns: [] }
+    scan_call(ids, t, src, val, mut sc)
+    let has_lazy = false
+    let lazy_spec: Vec<u8> = []
+    match lazy_spec_of(ids, t, src, sc.main_fn) {
+        .Some(s) => { has_lazy = true; lazy_spec = s }
+        .None => {}
+    }
+    let qualify = tagged || sc.main_fn != bloody.treesitter.NONE || sc.obj_fns.len() > 0 ||
+        (sc.comp_args.len() > 0 && pascal(name) && has_jsx(ids, t)) || made_callable(ids, t, val, name)
+    if !qualify { return .None }
+    .Some(Wrap { decl, name: name.to_vec(), value: val, main_fn: sc.main_fn, comp_args: sc.comp_args, obj_fns: sc.obj_fns, lazy_spec, has_lazy })
+}
+
+priv fn root_ident(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let cur = n
+    loop {
+        let k = t.kind(cur)
+        if k == ids.identifier { return txt(t, src, cur) }
+        if k == ids.member {
+            let o = fld(t, cur, ids.f_object)
+            if o == bloody.treesitter.NONE { return [] }
+            cur = o
+            continue
+        }
+        return []
+    }
+    []
+}
+
+priv fn comp_call_row(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], arg: u32) -> grafel.wire.Row {
+    let name_node: u32 = if t.kind(arg) == ids.member { fld(t, arg, ids.f_property) } else { arg }
+    let empty: Vec<u8> = []
+    let b: Vec<u8> = if t.kind(arg) == ids.member {
+        grafel.wire.op('c', [expr(ids, t, src, fld(t, arg, ids.f_object), 0), key_text(t, src, name_node)])
+    } else {
+        grafel.wire.op('c', [empty, txt(t, src, name_node)])
+    }
+    grafel.wire.Row {
+        k: 'C',
+        s: byte_start(t, name_node).to_u32(),
+        e: byte_end(t, arg).to_u32(),
+        l: line_of(t, name_node),
+        el: 0,
+        a: key_text(t, src, name_node),
+        b,
+        c: nothing(),
+    }
+}
+
+priv fn span_keeps(ids: Kinds, t: bloody.treesitter.Tree, w: Wrap, row: grafel.wire.Row) -> bool {
+    let vs = t.start(w.value)
+    let ve = t.end(w.value)
+    if !(row.s >= vs && row.e <= ve) { return false }
+    if w.main_fn != bloody.treesitter.NONE {
+        if row.s >= t.start(w.main_fn) && row.e <= t.end(w.main_fn) { return false }
+    }
+    for f in w.obj_fns {
+        if row.s >= t.start(f.span) && row.e <= t.end(f.span) { return false }
+        if row.s >= t.start(f.fn_node) && row.e <= t.end(f.fn_node) { return false }
+    }
+    true
+}

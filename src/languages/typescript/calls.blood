@@ -1,0 +1,165 @@
+namespace grafel.extract.typescript
+
+/// A call through a computed callee (`handlers[key]()`): no target can be known from the file. It stays open: a
+/// call row whose receiver is "?" (unknown), so the resolver leaves it as an unresolved link named by its text.
+priv fn emit_open_call(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let callee = fld(t, n, ids.f_function)
+    if callee == bloody.treesitter.NONE { return }
+    out.push(grafel.wire.Row { k: 'C', s: byte_start(t, callee).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, callee), el: 0, a: key_text(t, src, callee), b: grafel.wire.op('c', [b"?", key_text(t, src, callee)]), c: nothing() })
+}
+
+priv fn callback(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fnode: u32, i: u32) -> Vec<u8> {
+    let f = fnode
+    let keys: Vec<Vec<u8>> = []
+    let a = par(t, f)
+    while a != bloody.treesitter.NONE && t.kind(a) == ids.pair {
+        keys.push(key_text(t, src, fld(t, a, ids.f_key)))
+        f = par(t, a)
+        a = par(t, f)
+    }
+    if a == bloody.treesitter.NONE || t.kind(a) != ids.arguments || t.kind(par(t, a)) != ids.call { return b"?".to_vec() }
+    let at: u64 = 0
+    let args = named_of(t, a)
+    for j in 0..args.len() {
+        if byte_start(t, args[j]) == byte_start(t, f) { at = j }
+    }
+    let parts: Vec<Vec<u8>> = [expr(ids, t, src, par(t, a), 0), dec(i.to_u64()), dec(at)]
+    let j: u64 = keys.len()
+    while j > 0 {
+        j -= 1
+        parts.push(keys[j].clone())
+    }
+    grafel.wire.op('h', parts)
+}
+
+struct ObjFn { member: Vec<u8>, span: u32, fn_node: u32 }
+
+struct Scan { main_fn: u32, comp_args: Vec<u32>, obj_fns: Vec<ObjFn> }
+
+priv fn is_fn_node(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    let k = t.kind(n)
+    k == ids.arrow || k == ids.fn_expr || k == ids.fn_decl
+}
+
+priv fn collect_object_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<ObjFn>) {
+    let cur = unwrap_expr(ids, t, n)
+    if cur == bloody.treesitter.NONE || t.kind(cur) != ids.object { return }
+    for c in named_of(t, cur) {
+        let k = t.kind(c)
+        if k == ids.method_def {
+            let nn = fld(t, c, ids.f_name)
+            if nn != bloody.treesitter.NONE {
+                out.push(ObjFn { member: key_text(t, src, nn), span: c, fn_node: c })
+            }
+        } else if k == ids.pair {
+            let val = fld(t, c, ids.f_value)
+            if val == bloody.treesitter.NONE { continue }
+            let v2 = unwrap_expr(ids, t, val)
+            if v2 != bloody.treesitter.NONE && is_fn_node(ids, t, v2) {
+                let kn = fld(t, c, ids.f_key)
+                if kn != bloody.treesitter.NONE {
+                    out.push(ObjFn { member: key_text(t, src, kn), span: c, fn_node: v2 })
+                }
+            } else if v2 != bloody.treesitter.NONE && t.kind(v2) == ids.object {
+                collect_object_expr(ids, t, src, v2, mut out)
+            }
+        }
+    }
+}
+
+priv fn collect_fn_objects(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fn_node: u32, mut out: Vec<ObjFn>) {
+    let body = fld(t, fn_node, ids.f_body)
+    if body == bloody.treesitter.NONE { return }
+    if t.kind(body) == ids.block {
+        for c in named_of(t, body) {
+            if t.kind(c) == ids.return_stmt {
+                let val = first_or(named_of(t, c))
+                if val != bloody.treesitter.NONE { collect_object_expr(ids, t, src, val, mut out) }
+            }
+        }
+    } else {
+        collect_object_expr(ids, t, src, body, mut out)
+    }
+}
+
+priv fn scan_arg(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], a: u32, mut sc: Scan) {
+    let k = t.kind(a)
+    if is_fn_node(ids, t, a) {
+        if sc.main_fn == bloody.treesitter.NONE { sc.main_fn = a }
+        collect_fn_objects(ids, t, src, a, mut sc.obj_fns)
+    } else if k == ids.call {
+        scan_call(ids, t, src, a, mut sc)
+    } else if k == ids.object {
+        collect_object_expr(ids, t, src, a, mut sc.obj_fns)
+    } else if k == ids.parenthesized || k == ids.as_expr || k == ids.satisfies || k == ids.non_null || k == ids.await_expr {
+        let inner = first_or(named_of(t, a))
+        if inner != bloody.treesitter.NONE { scan_arg(ids, t, src, inner, mut sc) }
+    } else if k == ids.identifier || k == ids.member {
+        if is_component_ref(ids, t, src, a) { sc.comp_args.push(a) }
+    }
+}
+
+priv fn scan_call(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], call: u32, mut sc: Scan) {
+    let fn_node = fld(t, call, ids.f_function)
+    if fn_node != bloody.treesitter.NONE && t.kind(fn_node) == ids.call {
+        scan_call(ids, t, src, fn_node, mut sc)
+    }
+    let args = fld(t, call, ids.f_arguments)
+    if args == bloody.treesitter.NONE { return }
+    let ak = t.kind(args)
+    if ak == ids.arguments {
+        for a in named_of(t, args) { scan_arg(ids, t, src, a, mut sc) }
+    }
+}
+
+priv fn import_spec_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Option<Vec<u8>> {
+    let cur = unwrap_expr(ids, t, n)
+    if cur == bloody.treesitter.NONE || t.kind(cur) != ids.call { return .None }
+    let f = fld(t, cur, ids.f_function)
+    if f == bloody.treesitter.NONE || txt(t, src, f) != b"import".to_vec() { return .None }
+    let args = fld(t, cur, ids.f_arguments)
+    if args != bloody.treesitter.NONE {
+        for a in named_of(t, args) {
+            if t.kind(a) == ids.string_lit { return .Some(key_text(t, src, a)) }
+        }
+    }
+    .None
+}
+
+priv fn lazy_spec_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fn_node: u32) -> Option<Vec<u8>> {
+    if fn_node == bloody.treesitter.NONE { return .None }
+    let body = fld(t, fn_node, ids.f_body)
+    if body == bloody.treesitter.NONE { return .None }
+    if t.kind(body) == ids.block {
+        for c in named_of(t, body) {
+            if t.kind(c) == ids.return_stmt {
+                let val = first_or(named_of(t, c))
+                if val != bloody.treesitter.NONE { return import_spec_expr(ids, t, src, val) }
+            }
+        }
+        return .None
+    }
+    import_spec_expr(ids, t, src, body)
+}
+
+priv fn call_of_call(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    let f = fld(t, n, ids.f_function)
+    f != bloody.treesitter.NONE && t.kind(f) == ids.call
+}
+
+priv fn gives_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
+    let f = fld(t, n, ids.f_function)
+    if f == bloody.treesitter.NONE || t.kind(f) != ids.member { return false }
+    let p = fld(t, f, ids.f_property)
+    if p == bloody.treesitter.NONE { return false }
+    match as_str(key_text(t, src, p)) {
+        "map" | "filter" | "reduce" | "flatMap" | "find" | "findIndex" | "some" | "every" | "sort" | "forEach" | "then" | "catch"
+            | "finally" | "from" | "fromEntries" | "join" | "replace" => true,
+        _ => false,
+    }
+}
+
+priv fn made_callable(ids: Kinds, t: bloody.treesitter.Tree, val: u32, name: [u8]) -> bool {
+    if name.len() > 3 && name[0] == 'u' && name[1] == 's' && name[2] == 'e' && name[3] >= 65 && name[3] <= 90 { return true }
+    pascal(name) && call_of_call(ids, t, val)
+}
