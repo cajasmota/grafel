@@ -6,9 +6,8 @@ priv fn cross_digest(dir: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.
     grafel.facts.digest_of("$dir/cross/lean.facts")?
 }
 
-/// Whether the rows of `cross` in an edited graph.db are kept: the file is the one they were written from, graph.changed
-/// (written by the edit, so not for a graph.db written whole) has no node that came or went and none that moved away from a
-/// link with a line of another file (meta `cross.fixed`), and nothing is read yet.
+/// Whether the rows of `cross` in an edited graph.db are kept: the file is the one they came from, and graph.changed
+/// (written by the edit only) shows no node that came or went and no link moved off its line (meta `cross.fixed`).
 priv fn cross_kept(db: bloody.sqlite.Db, dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     if !std.sys.Fs.exists(std.path.join(dir, "graph.changed"))? { return false }
     if !std.sys.Fs.exists("$dir/cross/lean.facts")? { return false }
@@ -29,9 +28,8 @@ priv fn cross_kept(db: bloody.sqlite.Db, dir: str) -> bool needs { bloody.sqlite
     true
 }
 
-/// The last step of `grafel index --lean --db`: `cross` added to the part that `write_base` left, then the state, then the
-/// finish (a check, then the rename over `graph.db`). The indexes were made by `write_base` and are not made again.
-/// When the rows of `cross` are kept by an edit (`cross_kept`), nothing is written and this returns true.
+/// The last step of `grafel index --lean --db`: `cross` is added to what `write_base` left, then the state, then the check
+/// and the rename over `graph.db`. When an edit keeps the rows of `cross` (`cross_kept`), nothing is written and this returns true.
 pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
     let kept = false

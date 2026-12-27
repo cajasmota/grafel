@@ -48,9 +48,9 @@ fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, 
         let path_norm = oa_norm_path(raw)
         let en = "http:${m}:${path_norm}"
         let eq = "cdk:${rel}:${en}"
-        let eid = docs_entity_id("http_endpoint_definition", en.clone(), rel.clone(), eq.clone())
+        let eid = grafel.steps.entity_id("http_endpoint_definition", en.clone(), rel.clone(), eq.clone())
         let props: Vec<(str, str)> = [("app", rel.clone()), ("origin", "created"), ("when", "always"), ("stages", "-"), ("app_stages", "?"), ("path", en.clone())]
-        let key = docs_hex(eid)
+        let key = grafel.steps.hex(eid)
         if !seen_ent.contains(key.clone()) {
             seen_ent.insert(key, true)
             docs_put_entity(mut ents, "http_endpoint_definition", en.clone(), rel.clone(), eq, "route", t.line[ec.to_u64()], move props)
@@ -79,9 +79,9 @@ fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, 
         let path = "${fnres.logical}/${ename}"
         let qname = "cdk:${rel}:${path}"
         let gk = cfn_graph_kind(kind.clone())
-        let id = docs_entity_id(gk, ename.clone(), rel.clone(), qname.clone())
+        let id = grafel.steps.entity_id(gk, ename.clone(), rel.clone(), qname.clone())
         let props: Vec<(str, str)> = [("app", rel.clone()), ("origin", "created"), ("when", "always"), ("stages", "-"), ("app_stages", "?"), ("path", path.clone())]
-        let key = docs_hex(id)
+        let key = grafel.steps.hex(id)
         if !seen_ent.contains(key.clone()) {
             seen_ent.insert(key, true)
             docs_put_entity(mut ents, gk, ename.clone(), rel.clone(), qname, kind.clone(), t.line[ec.to_u64()], move props)

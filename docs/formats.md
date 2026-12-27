@@ -91,7 +91,7 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 `seen.quiet` (beside `seen`) holds `<rows> <path>` (tab-separated) for each unread file whose `rows` changed without concern; its lines replace the `rows` of `seen` for the same paths, and a run that starts removes it.
 
 `lines` says whether the result holds absolute lines (`lines true`, the default; CDK and documents). `moved` is `whole` without its places
-(line and offset numbers, and the line steps of a calls tree), so a comment above a function moves none of it. A step that
+(line and offset numbers, also the place of a function that some languages write between its flags and its parameters, ` 167 string`, and the line steps of a calls tree), so a comment above a function moves none of it. A step that
 holds no absolute line says `lines false`, and then only `moved` decides for a read file, and a `linkline` row never does.
 `placed <path>` names the files that hold an absolute line of the result (the endpoints and handlers of `needs`); they count
 whole even with `lines false`. A link a step writes holds its line relative to its source: `line - source line + 1073741824`

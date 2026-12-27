@@ -182,7 +182,7 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
             }
             let gk = cfn_graph_kind(r.kind.clone())
             let text_props = props
-            let ekey = docs_hex(r.entity)
+            let ekey = grafel.steps.hex(r.entity)
             if !seen_ent.contains(ekey.clone()) {
                 seen_ent.insert(ekey, true)
                 docs_put_entity(mut ents, gk, logical.clone(), rel.clone(), r.qname.clone(), r.kind.clone(), r.line, move text_props)
@@ -371,8 +371,8 @@ fn cfn_has_key(b: [u8], word: str) -> bool {
     let m = word.len()
     let i: u64 = 0
     while i + m <= limit {
-        let left = i == 0 || !docs_ident(b[i - 1])
-        if left && docs_word(b, i, word) {
+        let left = i == 0 || !grafel.documents.lq_ident(b[i - 1])
+        if left && grafel.documents.lq_word(b, i, word) {
             let j = i + m
             if j < limit && (b[j] == '"' || b[j] == '\'') { j += 1 }
             while j < limit && (b[j] == ' ' || b[j] == '\t' || b[j] == '\r') { j += 1 }
@@ -498,7 +498,7 @@ fn cfn_parse_resources(t: Tree, rel: str, root: u32, rules: CfnRules, mut ctx: C
         if kind == "rule" && pnode != NONE && get(t, pnode, "ScheduleExpression") != NONE { mut_kind = "schedule" }
         let qname = "cdk:${rel}:${logical}"
         let gk = cfn_graph_kind(mut_kind.clone())
-        let entity = docs_entity_id(gk, logical.clone(), rel.clone(), qname.clone())
+        let entity = grafel.steps.entity_id(gk, logical.clone(), rel.clone(), qname.clone())
         ctx.res.insert(logical.clone(), CfnRes {
             logical: logical.clone(), file: rel.clone(), kind: mut_kind, name_prop: spec.name.clone(),
             entity, qname, line: t.line[c.to_u64()], props: pnode, node: c,

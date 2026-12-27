@@ -125,7 +125,7 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
     LqOut { ents, links, inputs: mut_st.inputs, open: uniq, tables: n }
 }
 
-fn lq_word(b: [u8], at: u64, word: str) -> bool {
+pub fn lq_word(b: [u8], at: u64, word: str) -> bool {
     if at + word.len() > b.len() { return false }
     for i in 0..word.len() {
         if b[at + i] != word.byte(i) { return false }
@@ -133,7 +133,7 @@ fn lq_word(b: [u8], at: u64, word: str) -> bool {
     true
 }
 
-fn lq_ident(c: u8) -> bool {
+pub fn lq_ident(c: u8) -> bool {
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
 }
 

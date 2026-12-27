@@ -13,25 +13,13 @@ fn docs_add_name(mut out: Vec<str>, x: str) {
     out.push(x.clone())
 }
 
-fn docs_ident(c: u8) -> bool {
-    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
-}
-
-fn docs_word(b: [u8], at: u64, word: str) -> bool {
-    if at + word.len() > b.len() { return false }
-    for i in 0..word.len() {
-        if b[at + i] != word.byte(i) { return false }
-    }
-    true
-}
-
 fn docs_head_key(b: [u8]) -> bool {
     let limit = if b.len() < 4096 { b.len() } else { 4096 }
     for word in ["openapi", "swagger"] {
         let m = word.len()
         let i: u64 = 0
         while i + m <= limit {
-            if (i == 0 || !docs_ident(b[i - 1])) && docs_word(b, i, word) {
+            if (i == 0 || !grafel.documents.lq_ident(b[i - 1])) && grafel.documents.lq_word(b, i, word) {
                 let mut_j = i + m
                 if mut_j < limit && (b[mut_j] == '"' || b[mut_j] == '\'') { mut_j += 1 }
                 while mut_j < limit && (b[mut_j] == ' ' || b[mut_j] == '\t' || b[mut_j] == '\r') { mut_j += 1 }
@@ -428,21 +416,9 @@ fn docs_span(b: [u8], s: grafel.wire.Span) -> str {
     }
 }
 
-fn docs_hex(b: [u8]) -> str {
-    let o = std.bytes.Bytes.new()
-    for x in b { o.push_hex(x.to_u64(), 2, .Lower) }
-    o.into_str_lossy()
-}
-
 fn docs_same(a: [u8; 16], b: [u8; 16]) -> bool {
     for i in 0..16 { if a[i] != b[i] { return false } }
     true
-}
-
-fn docs_entity_id(kind: str, name: str, file: str, qname: str) -> [u8; 16] {
-    let hb = std.bytes.Bytes.new()
-    for part in [kind.clone(), name.clone(), file.clone(), qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
-    grafel.key.h128_of(hb.view_of())
 }
 
 fn docs_add_id(mut m: Map<str, Vec<[u8; 16]>>, key: str, id: [u8; 16]) {
@@ -571,8 +547,8 @@ fn docs_read_lean(path: str, mut code: Map<str, Vec<[u8; 16]>>, mut seen: Map<st
         let verb = rest[0..cut].clone()
         let addr = rest[cut + 1..rest.len()].clone()
         let norm = oa_norm_path(addr)
-        let id = docs_entity_id("http_endpoint_definition", name, path, "")
-        let hx = docs_hex(id)
+        let id = grafel.steps.entity_id("http_endpoint_definition", name, path, "")
+        let hx = grafel.steps.hex(id)
         if seen.contains(hx.clone()) { continue }
         seen.insert(hx, true)
         docs_add_id(mut code, "${verb}\n${norm}", id)
@@ -587,7 +563,7 @@ fn docs_put_entity(mut out: std.bytes.Bytes, kind: str, name: str, file: str, qn
     let sorted = props
     if sorted.len() > 1 { sorted.sort_by { a, b => a.0.cmp(b.0) } }
     let body = std.bytes.Bytes.new()
-    for s in [kind.clone(), name.clone(), file.clone(), qname.clone(), sub.clone(), "", "typescript", ""] { docs_text(mut body, s) }
+    for s in [kind.clone(), name.clone(), file.clone(), qname.clone(), sub.clone(), "", grafel.languages.docs_slot_lang(), ""] { docs_text(mut body, s) }
     grafel.wire.put_uvarint(mut body, line.to_u64())
     grafel.wire.put_uvarint(mut body, 0)
     grafel.wire.put_uvarint(mut body, sorted.len())
@@ -677,14 +653,14 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
                 continue
             }
         }
-        let sum = docs_hex(std.crypto.sha256(bytes.view_of()))
+        let sum = grafel.steps.hex(std.crypto.sha256(bytes.view_of()))
         inputs.push_str("$sum\t$abs\n")
         if docs_head_key(bytes.view_of()) {
             let doc = oa_read(rel.clone(), bytes.view_of())
             for x in doc.open { open_lines.push(x.clone()) }
             for ei in 0..doc.endpoints.len() {
                 let ep = doc.endpoints[ei]
-                let id = docs_entity_id("http_endpoint_definition", ep.name.clone(), ep.file.clone(), "")
+                let id = grafel.steps.entity_id("http_endpoint_definition", ep.name.clone(), ep.file.clone(), "")
                 let props: Vec<(str, str)> = []
                 if ep.operation != "" { props.push(("operation", ep.operation.clone())) }
                 let runs: Option<[u8; 16]> = .None
@@ -697,7 +673,7 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
                     }
                     if runs is .None { props.push(("runs", ep.uri.clone())) }
                 }
-                let hx = docs_hex(id)
+                let hx = grafel.steps.hex(id)
                 if !seen_ent.contains(hx.clone()) {
                     seen_ent.insert(hx, true)
                     docs_put_entity(mut ents, "http_endpoint_definition", ep.name.clone(), ep.file.clone(), "", "route", ep.line, move props)

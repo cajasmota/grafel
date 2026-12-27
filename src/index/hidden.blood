@@ -179,14 +179,14 @@ priv fn values_eval_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.s
 /// It is called by grafel.world.small, so it does not go through the small world itself.
 pub fn world_link(lang: str, wdir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
-    if grafel.languages.world_own(lang) { csharp_linker(wdir)? } else { let _ = resolve_run(lang, wdir)? }
+    if grafel.languages.world_own(lang) { csharp_linker(wdir, lang)? } else { let _ = resolve_run(lang, wdir)? }
 }
 
 /// The C# linker on a folder: its names, and the lines it says.
-priv fn csharp_linker(dir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+priv fn csharp_linker(dir: str, lang: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let s = grafel.resolve.csharp.run(dir.clone())?
-    grafel.lean.names_write(dir.clone(), "csharp")?
+    grafel.lean.names_write(dir.clone(), lang)?
     let lines = grafel.linkrules.rule_lines(s.rules)
     if lines.len() > 0 {
         let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
@@ -197,7 +197,7 @@ priv fn csharp_linker(dir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
 /// Links one language. False when nothing it read has changed.
 priv fn link_one(lang: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.sqlite.DbFlat }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
-    if lang == "csharp" {
+    if grafel.languages.world_own(lang) {
         let why = grafel.world.small(dir.clone(), lang)
         if why == "" {
             grafel.lean.names_write(dir.clone(), lang)?
@@ -210,7 +210,7 @@ priv fn link_one(lang: str, dir: str, files: str) -> bool needs { std.sys.Clock,
         let others: Vec<str> = []
         for i in 1..all.len() { others.push(all[i].clone()) }
         let osnap = grafel.facts.unit_snap(others.clone())?
-        csharp_linker(dir.clone())?
+        csharp_linker(dir.clone(), lang)?
         grafel.world.others_done(dir, lang, others, osnap.view_of())?
         true
     } else {

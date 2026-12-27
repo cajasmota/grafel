@@ -14,9 +14,6 @@
  "src/core/packs.blood": {
   "languages named": 5
  },
- "src/core/wire.blood": {
-  "long comments": 1
- },
  "src/documents/xml.blood": {
   "repeated functions": 1
  },
@@ -40,9 +37,6 @@
  },
  "src/facts/write.blood": {
   "languages named": 1
- },
- "src/index/hidden.blood": {
-  "languages named": 2
  },
  "src/index/index.blood": {
   "languages named": 4,
@@ -117,9 +111,6 @@
  "src/questions/impact.blood": {
   "repeated functions": 2
  },
- "src/store/db_cross.blood": {
-  "long comments": 2
- },
  "src/store/db_edit_files.blood": {
   "languages named": 1
  },
@@ -144,9 +135,6 @@
  "src/systems/cdk/emit.blood": {
   "languages named": 5
  },
- "src/systems/cdk/load.blood": {
-  "repeated functions": 1
- },
  "src/systems/cdk/wrappers.blood": {
   "languages named": 1
  },
@@ -163,12 +151,7 @@
   "repeated functions": 2
  },
  "src/systems/documents/unit.blood": {
-  "languages named": 1,
-  "lines": 803,
-  "repeated functions": 5
- },
- "src/systems/values/aws.blood": {
-  "repeated functions": 2
+  "repeated functions": 1
  },
  "src/systems/values/aws_calls.blood": {
   "languages named": 9

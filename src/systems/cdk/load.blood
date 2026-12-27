@@ -60,11 +60,8 @@ fn probe(mut l: Load, path: str) -> bool needs { std.sys.Fs } fails { std.sys.Io
     there
 }
 
-fn hex(b: [u8]) -> str {
-    let o = std.bytes.Bytes.new()
-    for x in b { o.push_hex(x.to_u64(), 2, .Lower) }
-    o.into_str_lossy()
-}
+// The body is in grafel.steps; the name stays for the callers of this namespace.
+fn hex(b: [u8]) -> str { grafel.steps.hex(b) }
 
 fn clean_path(p: str) -> str {
     let out: Vec<str> = []
@@ -123,7 +120,7 @@ fn input(mut l: Load, path: str) -> Option<Vec<u8>> needs { std.sys.Fs, grafel.p
     let full = std.path.join(l.root, path)
     if std.sys.Fs.exists(full.clone())? {
         let data = std.sys.Fs.read(full.clone())?
-        let h = hex(std.crypto.sha256(data.view_of()))
+        let h = grafel.steps.hex(std.crypto.sha256(data.view_of()))
         noted(mut l, full, h)
         return .Some(move data)
     }
@@ -132,7 +129,7 @@ fn input(mut l: Load, path: str) -> Option<Vec<u8>> needs { std.sys.Fs, grafel.p
         let alt = std.path.join(main, path)
         if std.sys.Fs.exists(alt.clone())? {
             let data = std.sys.Fs.read(alt.clone())?
-            let h = hex(std.crypto.sha256(data.view_of()))
+            let h = grafel.steps.hex(std.crypto.sha256(data.view_of()))
             noted(mut l, alt, h)
             return .Some(move data)
         }

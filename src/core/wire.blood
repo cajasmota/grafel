@@ -228,9 +228,8 @@ priv fn same_hash(a: [u8; 32], b: [u8]) -> bool {
 
 priv fn is_figure(c: u8) -> bool { c >= '0' && c <= '9' }
 
-/// A text of a row without the places in it, for a digest that a moved line does not change. A function without a name
-/// is named by its place in an expression: figures with their length before them, three or more; a text of figures
-/// (`S`) is none. Some languages write the place of a function between its flags and its parameters (` 167 string`).
+/// A text of a row without its places, so that a moved line does not change a digest. An unnamed function keeps its
+/// place as figures with their length before them (three or more); a text of figures (`S`) is none.
 pub fn without_places(d: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(d.len())
     let i: u64 = 0
