@@ -350,8 +350,8 @@ pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
     let begun = grafel.steps.begin(docs_step(dir, plan, scan.changed_docs)?)?
     let ran = begun is .Some(_)
     if begun is .Some(running) {
-        docs_write(root.clone(), dir.clone(), out, plan.rels, plan.lq, names)?
-        grafel.steps.end(running.clone(), .None)?
+        let seen = docs_write(root.clone(), dir.clone(), out, plan.rels, plan.lq, names)?
+        grafel.steps.end(running.clone(), .Some(seen))?
     }
     if ran || scan.changed_record || !had_record { docs_classes_save(rec_path, scan.classes)? }
     docs_log(dir, scan.opened, docs_count_docs(scan.classes))?
@@ -563,10 +563,14 @@ fn docs_lines_bytes(lines: [str]) -> Vec<u8> {
     b.into_vec()
 }
 
-fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, sources: Vec<str>)
+/// What the step looked at, for `end`: the endpoints, and every file a handler was looked up in.
+fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, sources: Vec<str>) -> grafel.steps.Seen
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt }
 {
+    let seen = grafel.steps.new_seen()
+    // Every endpoint is read, so a node of kind 7 that changes runs the step.
+    seen.kinds.push(7)
     let funcs: Map<str, Vec<[u8; 16]>> = []
     for p in docs_entity_files(dir)? { docs_read_functions(p, mut funcs)? }
     let code: Map<str, Vec<[u8; 16]>> = []
@@ -655,7 +659,7 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
                 cfn_code = cfn_code_load(dir)?
                 cfn_ready = true
             }
-            let got = cfn_file(rel.clone(), bytes.view_of(), cfn_rules, cfn_code, mut ents, mut links, mut open_lines, mut unknown)?
+            let got = cfn_file(rel.clone(), bytes.view_of(), cfn_rules, cfn_code, mut ents, mut links, mut open_lines, mut unknown, mut seen)?
             if got.0 != 0 { cfn_files += 1 }
             cfn_res += got.1
             cfn_links += got.2
@@ -689,6 +693,7 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
     grafel.facts.write_publish("$out/open.txt", docs_lines_bytes(open_lines).view_of())?
     grafel.facts.write_publish("$out/said.txt", docs_lines_bytes(said.clone()).view_of())?
     for line in said { std.sys.Stdio.eprintln("grafel: $line") }
+    seen
 }
 
 /// Cross nodes name a document file; the file table keeps its path so that a question can name it.

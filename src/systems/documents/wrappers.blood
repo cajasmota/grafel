@@ -37,26 +37,27 @@ fn cfn_root_fallback(rel: str, code_uri: str) -> bool {
     grafel.cdk.escapes_project(grafel.cdk.path_norm(joined))
 }
 
-fn cfn_wrapper_resolve(rules: CfnRules, t: Tree, env: u32, ctx: CfnCtx, rel: str, code_uri: str, runtime: str, code: CfnCode) -> Option<(u32, CfnTarget)> {
+fn cfn_wrapper_resolve(rules: CfnRules, t: Tree, env: u32, ctx: CfnCtx, rel: str, code_uri: str, runtime: str, code: CfnCode,
+    mut seen: grafel.steps.Seen) -> Option<(u32, CfnTarget)> {
     let .Some((value, line)) = cfn_wrapper_pick(rules, t, env, ctx) else { return .None }
     if value == "" || value.contains("{}") { return .None }
-    let target = cfn_resolve_code(rel.clone(), value.clone(), code_uri.clone(), runtime.clone(), code)
+    let target = cfn_resolve_code(rel.clone(), value.clone(), code_uri.clone(), runtime.clone(), code, mut seen)
     if target.id != [0u8; 16] { return .Some((line, target)) }
     if cfn_root_fallback(rel.clone(), code_uri) {
-        let alt = cfn_resolve_code(rel, value, "", runtime, code)
+        let alt = cfn_resolve_code(rel, value, "", runtime, code, mut seen)
         if alt.id != [0u8; 16] { return .Some((line, alt)) }
     }
     .None
 }
 
 fn cfn_handler_run(rules: CfnRules, t: Tree, env: u32, ctx: CfnCtx, rel: str, handler: str, code_uri: str,
-    runtime: str, code: CfnCode, handler_node: u32, fallback_line: u32) -> (CfnTarget, u32)
+    runtime: str, code: CfnCode, handler_node: u32, fallback_line: u32, mut seen: grafel.steps.Seen) -> (CfnTarget, u32)
 {
-    let target = cfn_resolve_code(rel.clone(), handler.clone(), code_uri.clone(), runtime.clone(), code)
+    let target = cfn_resolve_code(rel.clone(), handler.clone(), code_uri.clone(), runtime.clone(), code, mut seen)
     let line = if handler_node != NONE { t.line[handler_node.to_u64()] } else { fallback_line }
     let wrapper = handler != "" && (handler.contains("node_modules/") || handler.starts_with("/opt/") || target.id == [0u8; 16])
     if wrapper && env != NONE && cfn_kind(t, env) == MAP {
-        let got = cfn_wrapper_resolve(rules, t, env, ctx, rel, code_uri, runtime, code)
+        let got = cfn_wrapper_resolve(rules, t, env, ctx, rel, code_uri, runtime, code, mut seen)
         if got is .Some(x) {
             let (hl, ht) = x
             return (ht, hl)

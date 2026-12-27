@@ -64,6 +64,8 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 
 It also runs again for a new or a gone file, for another parent or child of a type, and whenever one of the files is missing.
 
+**`docs`** gives `kind 7` (its endpoints are read whole), and every file that a handler was looked up in, found or not, as `read` lines. A change in such a file runs it, except a comment at its end, so a handler that moves gets its new line. A Go handler gives a root: the folder of its `main`. A TypeScript handler gives each of its four endings; a Java handler gives every file named like its class.
+
 ## syntax.facts
 **A query that only lists kinds** (every pattern `(kind) @name`, one named node, each kind once: Go and Blood) is not run as a query: the walk that flattens the tree notes the listed nodes, which gives the same captures in the same order (`node_list` in `src/ts_flat.c`). Any other query goes to tree-sitter. The names stay in `query.scm`.
 

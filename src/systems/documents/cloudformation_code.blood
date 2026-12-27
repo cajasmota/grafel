@@ -3,29 +3,37 @@ namespace grafel.documents
 
 struct CfnTarget { id: [u8; 16], text: str, file: str, line: u32 }
 
-fn cfn_resolve_code(rel: str, handler: str, code_uri: str, runtime: str, code: CfnCode) -> CfnTarget {
+/// What a target looked at is given to `seen` whether it was found or not (docs/formats.md, "Steps").
+fn cfn_resolve_code(rel: str, handler: str, code_uri: str, runtime: str, code: CfnCode, mut seen: grafel.steps.Seen) -> CfnTarget {
     let dir = cfn_join_rel(cfn_dir(rel.clone()), code_uri.clone())
     let rt = cfn_lower(runtime.clone())
     if rt.starts_with("python") {
-        return cfn_py_target(dir, handler, code)
+        return cfn_py_target(dir, handler, code, mut seen)
     }
     if rt.starts_with("node") {
-        return cfn_ts_target(dir, handler, code)
+        return cfn_ts_target(dir, handler, code, mut seen)
     }
     if rt.starts_with("go") || rt.starts_with("provided") {
+        cfn_go_root(dir.clone(), mut seen)
         if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: dir.clone(), line: 0 } }
         return CfnTarget { id: [0u8;16], text: "?${dir}", file: dir.clone(), line: 0 }
     }
     if rt.starts_with("java") {
-        return cfn_java_target(handler, code)
+        return cfn_java_target(handler, code, mut seen)
     }
     // Unknown runtime: try Python, then TypeScript/JS, then Go main.
-    let p = cfn_py_target(dir.clone(), handler.clone(), code)
+    let p = cfn_py_target(dir.clone(), handler.clone(), code, mut seen)
     if p.id != [0u8;16] { return p }
-    let ts = cfn_ts_target(dir.clone(), handler.clone(), code)
+    let ts = cfn_ts_target(dir.clone(), handler.clone(), code, mut seen)
     if ts.id != [0u8;16] { return ts }
+    cfn_go_root(dir.clone(), mut seen)
     if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: dir.clone(), line: 0 } }
     CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 }
+}
+
+/// A Go handler is the `main` of its folder, so a function that comes or goes in that folder can change it.
+fn cfn_go_root(dir: str, mut seen: grafel.steps.Seen) {
+    seen.roots.push(if dir == "" { "" } else { "${dir}/" })
 }
 
 fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, ep: u32, ec: u32,
@@ -84,7 +92,7 @@ fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, 
     }
 }
 
-fn cfn_py_target(dir: str, handler: str, code: CfnCode) -> CfnTarget {
+fn cfn_py_target(dir: str, handler: str, code: CfnCode, mut seen: grafel.steps.Seen) -> CfnTarget {
     let cut = cfn_last_dot(handler.clone())
     if cut is .None { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
     let .Some(i) = cut else { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
@@ -92,6 +100,7 @@ fn cfn_py_target(dir: str, handler: str, code: CfnCode) -> CfnTarget {
     let name = handler[i+1..handler.len()].clone()
     let base = if modname.contains("/") { "${dir}/${modname}" } else if modname.contains(".") { "${dir}/${modname.replace(".", "/")}" } else if dir == "" { modname.clone() } else { "${dir}/${modname}" }
     let file = "${base}.py"
+    seen.files.insert(file.clone())
     if code.ops.get_cloned("${file}#${name}") is .Some(id) {
         let line = cfn_func_line(code, file.clone(), name)
         return CfnTarget { id, text: "", file, line }
@@ -100,15 +109,17 @@ fn cfn_py_target(dir: str, handler: str, code: CfnCode) -> CfnTarget {
     CfnTarget { id: [0u8;16], text: "?${file}#${name}", file, line: 0 }
 }
 
-fn cfn_ts_target(dir: str, handler: str, code: CfnCode) -> CfnTarget {
+fn cfn_ts_target(dir: str, handler: str, code: CfnCode, mut seen: grafel.steps.Seen) -> CfnTarget {
     let cut = cfn_last_dot(handler.clone())
     if cut is .None { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
     let .Some(i) = cut else { return CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 } }
     let modname = handler[0..i].clone()
     let name = handler[i+1..handler.len()].clone()
     let base = if dir == "" { modname.clone() } else { "${dir}/${modname}" }
+    // Each ending is looked at in turn until one matches, so a later one is seen only when the earlier ones fail.
     for ext in ["ts", "tsx", "js", "mjs"] {
         let file = "${base}.${ext}"
+        seen.files.insert(file.clone())
         if code.ops.get_cloned("${file}#${name}") is .Some(id) {
             let line = cfn_func_line(code, file.clone(), name)
             return CfnTarget { id, text: "", file, line }
@@ -121,12 +132,16 @@ fn cfn_ts_target(dir: str, handler: str, code: CfnCode) -> CfnTarget {
     CfnTarget { id: [0u8;16], text: "?${base}#${name}", file: base, line: 0 }
 }
 
-fn cfn_java_target(handler: str, code: CfnCode) -> CfnTarget {
+fn cfn_java_target(handler: str, code: CfnCode, mut seen: grafel.steps.Seen) -> CfnTarget {
     let parts: Vec<str> = []
     for p in handler.split("::") { parts.push(p.clone()) }
     let cls = if parts.len() > 0 { parts[0].clone() } else { "" }
     let method = if parts.len() > 1 { parts[1].clone() } else { "handleRequest" }
     let want = cls.replace(".", "/")
+    // Every file of that class name is looked at, not only the first that has the method.
+    for k in code.files.keys_view() {
+        if k == "${want}.java" || k.ends_with("/${want}.java") { seen.files.insert(k.clone()) }
+    }
     for f in code.funcs {
         if f.name != method { continue }
         if f.file == "${want}.java" || f.file.ends_with("/${want}.java") {

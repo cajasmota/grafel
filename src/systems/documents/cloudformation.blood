@@ -116,7 +116,8 @@ pub fn cfn_code_load(dir: str) -> CfnCode
 }
 
 pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
-    mut ents: std.bytes.Bytes, mut links: std.bytes.Bytes, mut open: Vec<str>, mut unknown: Map<str, u64>) -> (u64, u64, u64)
+    mut ents: std.bytes.Bytes, mut links: std.bytes.Bytes, mut open: Vec<str>, mut unknown: Map<str, u64>,
+    mut seen: grafel.steps.Seen) -> (u64, u64, u64)
     fails { grafel.wire.Corrupt }
 {
     let tline = cfn_template_line(bytes)
@@ -200,7 +201,7 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
             } else {
                 code_val
             }
-            let (target, handler_line) = cfn_handler_run(rules, t, env_vars_node, ctx, rel.clone(), handler.clone(), code_uri.clone(), runtime.clone(), code, handler_node, r.line)
+            let (target, handler_line) = cfn_handler_run(rules, t, env_vars_node, ctx, rel.clone(), handler.clone(), code_uri.clone(), runtime.clone(), code, handler_node, r.line, mut seen)
             let run_extra = cfn_note(rel.clone(), handler_line)
             cfn_link(mut links, r.entity, target.id, target.text.clone(), "RUNS", rel.clone(), r.line, move run_extra)
             n_links += 1
