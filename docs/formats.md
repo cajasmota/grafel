@@ -86,7 +86,7 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 | `root <path>` | a function in this file or folder came or went |
 | `wanted <identity>` | a function with this identity is there now |
 | `kind <n>`, `fact <key>` | a node of this kind, or a fact of this name, changed |
-| `names <languages>` | a file of one of these languages that the step did not read has other imports, exports, types, package or called names (`names *`: every language; `names` with nothing after it: none) |
+| `names <languages>` | a file of one of these languages that the step did not read has other imports, exports, types, package or called names (`names *`: every language; `names` with nothing after it: none). `lang=KINDS` names only some rows of that language: `P`, `T`, `I`, `E` (in order), `e` (the E rows that pass on a module, and whether there is any E row), `C` and `N` (a name that came); a plain language is every kind |
 
 `lines` says whether the result holds absolute lines (`lines true`, the default; CDK and documents). `moved` is `whole` without its places
 (line and offset numbers, and the line steps of a calls tree), so a comment above a function moves none of it. A step that

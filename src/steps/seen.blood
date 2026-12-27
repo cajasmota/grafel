@@ -29,10 +29,22 @@ pub fn new_seen() -> Seen {
     Seen { files: Set.new(), asked: Set.new(), followed: Set.new(), roots: [], wanted: Set.new(), kinds: [], facts: [], lines: true, placed: Set.new(), names: ["*"] }
 }
 
+/// The kinds of rows of `lang` that a `names` entry names, as `lang=KINDS` gives them. A plain entry (or `*`) is every kind,
+/// as "". None when no entry concerns `lang`.
+pub fn names_kinds(names: [str], lang: str) -> Option<str> {
+    for n in names {
+        if n == "*" || n == lang { return .Some("") }
+        if n.starts_with("${lang}=") { return .Some(n[lang.len() + 1..n.len()].clone()) }
+    }
+    .None
+}
+
 /// Whether the names of a file of `lang`, which the step did not read, concern a step whose `names` are these.
 pub fn names_hold(names: [str], lang: str) -> bool {
-    for n in names { if n == "*" || n == lang { return true } }
-    false
+    match names_kinds(names, lang) {
+        .Some(_) => true,
+        .None => false,
+    }
 }
 
 /// The languages of a `names` line; none when the line is empty.
@@ -192,19 +204,26 @@ priv fn files_touch(dir: str, base: str, was: Before, files: Set<str>) -> Concer
             if kept != now { merge(mut c, part_because("${m.path} was read", "read ${m.path}")) }
         } else if was.files.get_cloned(m.path.clone()) is .Some(rows) {
             if rows != m.rows {
-                if !names_hold(was.names.clone(), x.0.clone()) { continue }
-                if !only_calls_went(pairs.clone(), m.path.clone(), rows)? { return all_because("${m.path} has other imports, names or types") }
+                match names_kinds(was.names.clone(), x.0.clone()) {
+                    .None => continue,
+                    .Some(kinds) => {
+                        if !unread_quiet(pairs.clone(), m.path.clone(), rows, kinds)? { return all_because("${m.path} has other imports, names or types") }
+                    },
+                }
             }
         } else { return all_because("${m.path} is new") }
     }
     c
 }
 
-/// Whether a file that was not read changed only by calls or creations that went: its old frame, from `facts.before`, must
-/// be the one the record of the last run has (its `rows` digest).
-priv fn only_calls_went(pairs: Map<str, FramePair>, path: str, rows: str) -> bool fails { grafel.wire.Corrupt } {
+/// Whether a file that was not read, and whose rows changed, concerns nobody: its old frame, from `facts.before`, must be the
+/// one the record of the last run has (its `rows` digest). `kinds` is "" for every kind, else the kinds its language names.
+priv fn unread_quiet(pairs: Map<str, FramePair>, path: str, rows: str, kinds: str) -> bool fails { grafel.wire.Corrupt } {
     match pairs.get_cloned(path.clone()) {
-        .Some(p) => mark_of(p.before.view_of())?.rows == rows && names_only_went(p.before.view_of(), p.after.view_of())?,
+        .Some(p) => {
+            if mark_of(p.before.view_of())?.rows != rows { return false }
+            if kinds == "" { names_only_went(p.before.view_of(), p.after.view_of())? } else { kinds_same(p.before.view_of(), p.after.view_of(), kinds)? }
+        },
         .None => false,
     }
 }
@@ -241,6 +260,47 @@ pub fn names_only_went(old: [u8], new: [u8]) -> bool fails { grafel.wire.Corrupt
     true
 }
 
+/// Whether `new` keeps what `kinds` names of `old`: the rows of each letter P, T, I or E in order; `e` the E rows that pass on
+/// a module, and whether there is any E row; C and N the names, where only a name that came counts.
+pub fn kinds_same(old: [u8], new: [u8], kinds: str) -> bool fails { grafel.wire.Corrupt } {
+    let (orows, onames) = kept_rows(old)?
+    let (nrows, nnames) = kept_rows(new)?
+    for k in ["P", "T", "I", "E"] {
+        let before = rows_of(orows.clone(), k)
+        let after = rows_of(nrows.clone(), k)
+        if kinds.contains(k) && before != after { return false }
+    }
+    if kinds.contains("e") {
+        let before = modules_of(orows.clone())
+        let after = modules_of(nrows.clone())
+        if before != after { return false }
+        let had = rows_of(orows.clone(), "E").len() > 0
+        let has = rows_of(nrows.clone(), "E").len() > 0
+        if had != has { return false }
+    }
+    for k in ["C", "N"] {
+        if !kinds.contains(k) { continue }
+        for n in nnames.items_view() {
+            if n.starts_with("${k} ") && !onames.contains(n.clone()) { return false }
+        }
+    }
+    true
+}
+
+/// The rows of one kind, by its letter, in order.
+priv fn rows_of(rows: [str], kind: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in rows { if r.starts_with("${kind} ") { out.push(r.clone()) } }
+    out
+}
+
+/// The E rows that pass on a module: the third field of a kept row is `b`, and it is not empty.
+priv fn modules_of(rows: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in rows_of(rows, "E") { if r.split(" ")[2] != "" { out.push(r.clone()) } }
+    out
+}
+
 /// The rows the index keeps of a frame, as text (hex of each string, so that no two differ alike): the P, T, I and E rows in
 /// order, and the set of the C and N rows, each with its kind and name.
 priv fn kept_rows(d: [u8]) -> (Vec<str>, Set<str>) fails { grafel.wire.Corrupt } {
@@ -251,6 +311,7 @@ priv fn kept_rows(d: [u8]) -> (Vec<str>, Set<str>) fails { grafel.wire.Corrupt }
     while k < d.len() {
         let kind = d[k]
         k += 1
+        let tag = std.text.from_utf8_lossy(d[k - 1..k])
         let _ = grafel.wire.get_uvarint(d, mut k)?
         let _ = grafel.wire.get_uvarint(d, mut k)?
         let _ = grafel.wire.get_uvarint(d, mut k)?
@@ -258,9 +319,9 @@ priv fn kept_rows(d: [u8]) -> (Vec<str>, Set<str>) fails { grafel.wire.Corrupt }
         let a = grafel.wire.get_str(d, mut k)?
         let b = grafel.wire.get_str(d, mut k)?
         let c = grafel.wire.get_str(d, mut k)?
-        if kind == 'C' || kind == 'N' { let _ = names.insert("$kind ${hex(d[a.from..a.to])}") }
+        if kind == 'C' || kind == 'N' { let _ = names.insert("$tag ${hex(d[a.from..a.to])}") }
         if kind == 'P' || kind == 'T' || kind == 'I' || kind == 'E' {
-            rows.push("$kind ${hex(d[a.from..a.to])} ${hex(d[b.from..b.to])} ${hex(d[c.from..c.to])}")
+            rows.push("$tag ${hex(d[a.from..a.to])} ${hex(d[b.from..b.to])} ${hex(d[c.from..c.to])}")
         }
     }
     (rows, names)

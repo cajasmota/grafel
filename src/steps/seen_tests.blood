@@ -40,4 +40,39 @@ test "TypeScript names concern no unread Java file, every name concerns every la
     assert !names_hold(["typescript"], "java")
     assert !names_hold([], "typescript")
     assert names_hold(["*"], "java")
+    assert names_hold(["csharp=I"], "csharp") && !names_hold(["csharp=I"], "java")
+}
+
+/// One file, its rows as `K:a:b:c` (a, b and c without `:`); a kind letter is the first byte.
+priv fn kinds_frame(rows: [str]) -> std.bytes.Bytes {
+    let o = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut o, std.bytes.of_str("a.ts"))
+    for r in rows {
+        let p = r.split(":")
+        o.push_byte(p[0].byte(0))
+        for _ in 0..4 { grafel.wire.put_uvarint(mut o, 0) }
+        grafel.wire.put_str(mut o, std.bytes.of_str(p[1]))
+        grafel.wire.put_str(mut o, std.bytes.of_str(p[2]))
+        grafel.wire.put_str(mut o, std.bytes.of_str(p[3]))
+    }
+    o
+}
+
+test "kinds I: another T row is the same, another I row is not" {
+    let old = kinds_frame(["I:x::", "T:A::"])
+    assert kinds_same(old.view_of(), kinds_frame(["I:x::", "T:A::", "T:B::"]).view_of(), "I")?
+    assert !kinds_same(old.view_of(), kinds_frame(["I:y::", "T:A::"]).view_of(), "I")?
+}
+
+test "kinds e: an E row without a module is the same; one with a module, or the first E row, is not" {
+    let old = kinds_frame(["E:a::"])
+    assert kinds_same(old.view_of(), kinds_frame(["E:a::", "E:b::"]).view_of(), "e")?
+    assert !kinds_same(old.view_of(), kinds_frame(["E:a::", "E:b:m:"]).view_of(), "e")?
+    assert !kinds_same(kinds_frame([]).view_of(), old.view_of(), "e")?
+}
+
+test "kinds C: a call that went is the same, one that came is not" {
+    let old = kinds_frame(["C:f::", "C:g::"])
+    assert kinds_same(old.view_of(), kinds_frame(["C:f::"]).view_of(), "C")?
+    assert !kinds_same(old.view_of(), kinds_frame(["C:f::", "C:h::"]).view_of(), "C")?
 }
