@@ -20,6 +20,9 @@
  "src/core/packs.blood": {
   "languages named": 5
  },
+ "src/core/wire.blood": {
+  "long comments": 1
+ },
  "src/documents/xml.blood": {
   "repeated functions": 1
  },

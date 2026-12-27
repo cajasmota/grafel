@@ -2,8 +2,8 @@
 /// Every step begins and ends here, whatever technology it knows: when nothing it looked at changed, its result is kept.
 namespace grafel.steps
 
-/// `inputs` are the files that decide; `outs` the names of its files besides the ones every step writes.
-pub struct Plan { pub name: str, pub dir: str, pub inputs: Vec<str>, pub outs: Vec<str>, pub fresh: bool }
+/// `checked`: the files listed in its `inputs` are known to be the same. `inputs` are the files that decide; `outs` the names of its files besides the ones every step writes.
+pub struct Plan { pub name: str, pub dir: str, pub inputs: Vec<str>, pub outs: Vec<str>, pub fresh: bool, pub checked: bool }
 
 /// A step that runs: what its inputs were when it began.
 pub struct Running { pub out: str, plan: Plan, snap: std.bytes.Bytes }
@@ -32,7 +32,14 @@ priv fn record_of(p: Plan) -> str { "${out_of(p.dir, p.name)}/unit.record" }
 
 /// Whether its inputs are the ones of its last run. `fresh` is false when the step knows better.
 pub fn holds(p: Plan) -> bool needs { std.sys.Fs } {
-    p.fresh && grafel.facts.unit_holds(record_of(p), head_of(p), p.inputs, "${out_of(p.dir, p.name)}/inputs", all_outs(p))
+    if !p.fresh { return false }
+    let snap = try { grafel.facts.unit_snap_from(record_of(p), head_of(p), p.inputs)? } catch { std.sys.IoError { .. } => return false }
+    holds_with(p, snap.view_of())
+}
+
+priv fn holds_with(p: Plan, snap: [u8]) -> bool needs { std.sys.Fs } {
+    let lines = if p.checked { "" } else { "${out_of(p.dir, p.name)}/inputs" }
+    p.fresh && grafel.facts.unit_same(record_of(p), head_of(p), snap, p.inputs, lines, all_outs(p))
 }
 
 /// What the step said when it ran is said again when its result is kept.
@@ -46,13 +53,13 @@ pub fn begin(move p: Plan) -> Option<Running> needs { std.sys.Clock, std.sys.Fs,
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let out = out_of(p.dir, p.name)
     std.sys.Fs.make_dir_all(out)?
-    if holds(p) {
+    let record = record_of(p)
+    let snap = grafel.facts.unit_snap_from(record, head_of(p), p.inputs)?
+    if holds_with(p, snap.view_of()) {
         say_again(p)?
         return .None
     }
-    let record = record_of(p)
-    let why = if p.fresh && std.sys.Fs.exists(record)? { touched(p.dir, out)? } else { "no record" }
-    let snap = grafel.facts.unit_snap(p.inputs)?
+    let why = if p.fresh && std.sys.Fs.exists(record)? { touched(p.dir, out, p.checked)? } else { "no record" }
     grafel.facts.unit_forget(record)?
     if why == "" {
         grafel.facts.unit_record(record, head_of(p), snap.view_of(), grafel.facts.unit_snap(all_outs(p))?.view_of())?

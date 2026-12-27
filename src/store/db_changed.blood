@@ -54,7 +54,7 @@ fn shared_rows(db: bloody.sqlite.Db) -> Set<str> needs { bloody.sqlite.DbFlat } 
 }
 
 priv fn links_near(db: bloody.sqlite.Db, ids: [i64], mut out: Set<str>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let from = db.prepare("select kind, dst, line + coalesce((select line from node where id = ?1), 0), n, bound from link where src = ?1 and seq < 1000000")?
+    let from = db.prepare("select kind, dst, line, n, bound from link where src = ?1 and seq < 1000000")?
     defer from.finalize()?
     let into = db.prepare("select src, kind from link where dst = ?1 and seq < 1000000")?
     defer into.finalize()?

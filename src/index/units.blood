@@ -33,7 +33,7 @@ priv fn cdk_plan(dir: str, cdk: str, langs: [str]) -> grafel.steps.Plan needs { 
     let inputs = cdk_names(dir, langs)
     // A result that was made elsewhere takes the place of the run.
     if cdk != "" { for f in ["entities.facts", "links.facts"] { inputs.push("$cdk/$f") } }
-    grafel.steps.Plan { name: "cdk", dir: dir.clone(), inputs, outs: ["open.txt"], fresh: !grafel.lean.names_missing(dir, langs)? }
+    grafel.steps.Plan { name: "cdk", dir: dir.clone(), inputs, outs: ["open.txt"], checked: false, fresh: !grafel.lean.names_missing(dir, langs)? }
 }
 
 /// CDK, or the folder `cdk` with its result.

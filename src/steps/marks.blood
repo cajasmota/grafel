@@ -6,9 +6,8 @@ namespace grafel.steps
 struct Mark { path: str, rows: str, whole: str, moved: str }
 
 priv fn add(mut h: std.hash.Blake3, b: [u8]) {
-    let n = std.bytes.Bytes.new()
-    n.push_u32_le(b.len().to_u32())
-    h.update(n.view_of())
+    let n = b.len().to_u32()
+    h.update([(n & 255).to_u8(), ((n >> 8) & 255).to_u8(), ((n >> 16) & 255).to_u8(), (n >> 24).to_u8()])
     h.update(b)
 }
 
@@ -16,7 +15,7 @@ priv fn short(h: std.hash.Blake3) -> str { hex(h.finish()[0..16]) }
 
 /// The nodes of a calls tree without their line steps (docs/formats.md, "The calls tree"): a byte 0 is a bare call's
 /// no receiver and nothing follows it.
-priv fn tree_moved(mut h: std.hash.Blake3, d: [u8]) fails { grafel.wire.Corrupt } {
+priv fn tree_moved(mut o: std.bytes.Bytes, d: [u8]) fails { grafel.wire.Corrupt } {
     let k: u64 = 0
     while k < d.len() {
         if d[k] == 31 {
@@ -30,25 +29,25 @@ priv fn tree_moved(mut h: std.hash.Blake3, d: [u8]) fails { grafel.wire.Corrupt 
             if m & 16 != 0 { k += 1 }
             if m & 32 != 0 { let _ = grafel.wire.get_uvarint(d, mut k)? }
             if k >= d.len() { fail grafel.wire.Corrupt { at: k } }
-            add(mut h, d[from..k])
+            o.push_bytes(d[from..k])
         }
         let x = d[k]
-        add(mut h, d[k..k + 1])
+        o.push_bytes(d[k..k + 1])
         k += 1
         if x == 0 { continue }
-        if x & 32 != 0 { copy_uvarint(mut h, d, mut k)? }
-        if x & 64 != 0 { copy_uvarint(mut h, d, mut k)? }
+        if x & 32 != 0 { copy_uvarint(mut o, d, mut k)? }
+        if x & 64 != 0 { copy_uvarint(mut o, d, mut k)? }
         // The step to a file, import, class, field or function goes with what stands above it; every other one is inside of something.
         let kind = x & 31
-        if kind >= 1 && kind <= 5 { let _ = grafel.wire.get_uvarint(d, mut k)? } else { copy_uvarint(mut h, d, mut k)? }
-        if x & 128 != 0 { copy_uvarint(mut h, d, mut k)? }
+        if kind >= 1 && kind <= 5 { let _ = grafel.wire.get_uvarint(d, mut k)? } else { copy_uvarint(mut o, d, mut k)? }
+        if x & 128 != 0 { copy_uvarint(mut o, d, mut k)? }
     }
 }
 
-priv fn copy_uvarint(mut h: std.hash.Blake3, d: [u8], mut k: u64) fails { grafel.wire.Corrupt } {
+priv fn copy_uvarint(mut o: std.bytes.Bytes, d: [u8], mut k: u64) fails { grafel.wire.Corrupt } {
     let s = k
     let _ = grafel.wire.get_uvarint(d, mut k)?
-    add(mut h, d[s..k])
+    o.push_bytes(d[s..k])
 }
 
 priv fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
@@ -76,13 +75,16 @@ priv fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
             add(mut whole, d[from..size_at])
             add(mut whole, d[size_end..k])
             add(mut moved, d[a.from..a.to])
-            tree_moved(mut moved, d[b.from..b.to])?
+            let tree = std.bytes.Bytes.new()
+            tree_moved(mut tree, d[b.from..b.to])?
+            add(mut moved, tree.view_of())
             continue
         }
         add(mut whole, d[from..k])
-        add(mut moved, d[a.from..a.to])
-        add(mut moved, d[b.from..b.to])
-        add(mut moved, d[c.from..c.to])
+        // A returned value names its function by its place.
+        if kind != 'R' { add(mut moved, d[a.from..a.to]) }
+        add(mut moved, grafel.wire.without_places(d[b.from..b.to]).view_of())
+        add(mut moved, grafel.wire.without_places(d[c.from..c.to]).view_of())
         // The index keeps no more than this of a file that is not loaded (scan_frame).
         let full = kind == 'I' || kind == 'E'
         if !full && kind != 'C' && kind != 'N' && kind != 'T' && kind != 'P' { continue }

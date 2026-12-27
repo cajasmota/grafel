@@ -91,7 +91,8 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
     for n in names.clone() { unit = "$unit\n$n" }
     let head = grafel.facts.unit_head(unit)
     let record = std.path.join(dir, "resolve.record")
-    if grafel.facts.unit_holds(record, head, names.clone(), "", outs.clone()) {
+    let snap = grafel.facts.unit_snap_from(record, head, names)?
+    if grafel.facts.unit_same(record, head, snap.view_of(), names, "", outs) {
         let raw = std.sys.Fs.read(said)?
         let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
         let lines: Vec<str> = []
@@ -100,7 +101,6 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
         return false
     }
     grafel.facts.unit_forget(record)?
-    let snap = grafel.facts.unit_snap(names)?
     let lines = resolve_run(lang, dir)?
     // After the linker has given its memory back.
     grafel.lean.names_write(dir, lang)?

@@ -161,6 +161,78 @@ pub fn unit_snap(names: [str]) -> std.bytes.Bytes needs { std.sys.Fs } fails { s
     b
 }
 
+/// `unit_snap`, with the digest of the last record for an input that still has its stamp: only a changed one is hashed.
+pub fn unit_snap_from(path: str, head: std.bytes.Bytes, names: [str]) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError } {
+    let old = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+    let body = old.view_of()
+    let known = body.len() >= head.len() + 32 && body.starts_with(head.view_of())
+        && std.crypto.sha256(body[0..body.len() - 32]) == digest_at(body, body.len() - 32)
+    let at = head.len()
+    let b = std.bytes.Bytes.new()
+    for n in names {
+        let was: Option<(Stamp, [u8; 32])> = .None
+        if known {
+            try {
+                let (w, next) = snap_entry(body, at)?
+                was = w
+                at = next
+            } catch { grafel.wire.Corrupt { .. } => { known = false } }
+        }
+        match stamp_at(n)? {
+            .None => b.push_byte(0),
+            .Some(now) => {
+                b.push_byte(1)
+                put_stamp(mut b, now)
+                let kept: Option<[u8; 32]> = if was is .Some(w) { if same(now, w.0) { .Some(w.1) } else { .None } } else { .None }
+                if kept is .Some(d) { b.push_bytes(d) } else { b.push_bytes(digest_of(n)?) }
+            }
+        }
+    }
+    b
+}
+
+priv fn digest_at(b: [u8], at: u64) -> [u8; 32] { try { get_hash_of(b, at)? } catch { grafel.wire.Corrupt { .. } => [0u8; 32] } }
+
+/// One entry of a snapshot, and where the next one begins.
+priv fn snap_entry(body: [u8], start: u64) -> (Option<(Stamp, [u8; 32])>, u64) fails { grafel.wire.Corrupt } {
+    let at = start
+    if at >= body.len() { fail grafel.wire.Corrupt { at } }
+    let present = body[at]
+    at += 1
+    if present == 0 { return (.None, at) }
+    let stamp = get_stamp(body, mut at)?
+    let digest = get_hash_of(body, at)?
+    (.Some((stamp, digest)), at + 32)
+}
+
+/// `unit_holds` for inputs whose snapshot is taken already: they are compared by their digests.
+pub fn unit_same(path: str, head: std.bytes.Bytes, snap: [u8], names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Fs } {
+    try {
+        let b = std.sys.Fs.read(path)?
+        if b.len() < head.len() + 32 || !b.view_of().starts_with(head.view_of()) { return false }
+        let body = b[0..b.len() - 32]
+        let at = head.len()
+        let k: u64 = 0
+        for _ in names {
+            let (was, next) = snap_entry(body, at)?
+            let (now, after) = snap_entry(snap, k)?
+            at = next
+            k = after
+            let equal = match was {
+                .Some(w) => match now { .Some(x) => w.1 == x.1, .None => false },
+                .None => now is .None,
+            }
+            if !equal { return false }
+        }
+        if std.crypto.sha256(body) != get_hash_of(b.view_of(), b.len() - 32)? { return false }
+        let (ok, end) = snap_holds(body, at, outs)?
+        ok && end == body.len() && (lines == "" || lines_hold(lines)?)
+    } catch {
+        std.sys.IoError { .. } => false,
+        grafel.wire.Corrupt { .. } => false,
+    }
+}
+
 /// Writes the record of a unit that finished: its head, the snapshot of its inputs taken before it read them, the
 /// snapshot of its outputs taken after it wrote them, and the sha256 of all before.
 pub fn unit_record(path: str, head: std.bytes.Bytes, snap: [u8], outs: [u8]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {

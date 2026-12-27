@@ -225,3 +225,34 @@ priv fn same_hash(a: [u8; 32], b: [u8]) -> bool {
     }
     true
 }
+
+priv fn is_figure(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// A text of a row without the places in it, for a digest that a moved line does not change. A function without a name
+/// is named by its place in an expression: figures with their length before them, three or more; a text of figures
+/// (`S`) is none. Some languages write the place of a function between its flags and its parameters (` 167 string`).
+pub fn without_places(d: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(d.len())
+    let i: u64 = 0
+    while i < d.len() {
+        let c = d[i]
+        let n = c.to_u64()
+        if n >= 3 && n <= 9 && i + n < d.len() && (i == 0 || d[i - 1] != 'S') && figures(d, i + 1) >= n {
+            i += 1 + n
+            continue
+        }
+        out.push_byte(c)
+        i += 1
+        if c != ' ' { continue }
+        let k = figures(d, i)
+        if k > 0 && (i + k == d.len() || d[i + k] == ' ') { i += k }
+    }
+    out.into_vec()
+}
+
+/// How many figures follow at `at`.
+priv fn figures(d: [u8], at: u64) -> u64 {
+    let k = at
+    while k < d.len() && is_figure(d[k]) { k += 1 }
+    k - at
+}
