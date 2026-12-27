@@ -1,0 +1,280 @@
+/// The steps of an index run in their order: each part, then the graph of all of them.
+namespace grafel
+
+/// Finds the languages of a repository, fetches the packs it lacks, then indexes each language into `dir/<lang>`,
+/// one at a time, and builds one graph of them all in `dir`.
+priv fn index_all(root: str, dir: str, o: Opts) -> bool
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
+    fails { Usage, Unanswered, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName,
+        grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource,
+        grafel.packs.Unfit, grafel.facts.Busy, StageFailed, grafel.files.BadEndings } {
+    // `grafel index java <root>` with the folder forgotten must not be read as a repository named "java".
+    if grafel.syntax.is_user(root) {
+        fail Usage { why: "grafel index $root needs <root> and <dir>; for a folder named $root, write ./$root\n${usage()}" }
+    }
+    let t_all = std.perf.now_ns()
+    let t = Spent {}
+    let metrics_on = grafel.metrics.enabled()
+    let m = grafel.metrics.IndexLine {
+        dir: dir.clone(),
+        started_ns: t_all,
+        program: grafel.check.VERSION.clone(),
+        reason: "changed".clone(),
+        files: 0,
+        bytes: 0,
+        changed: 0,
+        languages: [],
+        unsupported: [],
+        steps: [],
+        cpu_ns: 0,
+        nodes: 0,
+        links: 0,
+        index_bytes: 0,
+        refresh: o.refresh,
+        exit_code: 0,
+        error: "".clone(),
+    }
+    let new_program = false
+    try {
+    let first = !std.sys.Fs.exists("$dir/graph.db")? && !std.sys.Fs.exists("$dir/run.record")?
+    if first { m.reason = "first".clone() }
+    let machine = grafel.places.machine_lock(!o.no_wait)?
+    defer std.sys.Fs.close_quiet(move machine)
+    let lock = grafel.facts.lock(dir, !o.no_wait)?
+    defer std.sys.Fs.close_quiet(move lock)
+    no_stage(dir)?
+    grafel.facts.write_new(log_file(dir), b"")?
+    let mark = program_mark()?
+    m.program = mark.clone()
+    new_program = prepare_program(dir.clone(), mark.clone())?
+    if new_program { m.reason = "new program".clone() }
+    clone_from(o.from, dir.clone(), mark)?
+    let t_sweep = std.perf.now_ns()
+    grafel.facts.sweep(dir)?
+    ptime("sweep of the folder", t_sweep)
+    // The list of the files, once a run; the languages are those that are in it now.
+    let t_list = std.perf.now_ns()
+    let names = grafel.files.list(root, dir)?
+    let table_inputs = grafel.places.inputs_all(names.view_of())?
+    m.files = names.len()
+    // The sources of each language, read once here: every later step takes its list from this.
+    let by_lang: Map<str, Vec<str>> = []
+    for l in languages() { by_lang.insert(grafel.syntax.lang_name(l), grafel.facts.of_lang(names.view_of(), l)) }
+    let found: Vec<grafel.syntax.Lang> = []
+    let wanted = o.langs.split(",")
+    for l in languages() {
+        if o.langs != "" && !wanted.any({ w => w == grafel.syntax.lang_name(l) }) { continue }
+        if (by_lang.get_cloned(grafel.syntax.lang_name(l)) ?? []).len() > 0 { found.push(l) }
+    }
+    t.list = std.perf.now_ns() - t_list
+    ptime("the list of the files", t_list)
+    let endings = std.path.join(tool_root()?, "rules/endings.json")
+    let ending_rows = grafel.files.not_read(endings.clone(), names.view_of(), 1000000000)?
+    let nr_parts: Vec<str> = []
+    for r in ending_rows.clone() { nr_parts.push("${r.files} ${r.ending}") }
+    let not_read = std.text.join(nr_parts, ", ")
+    if metrics_on {
+        let lc: Vec<(str, u64)> = []
+        for l in found.clone() { lc.push((grafel.syntax.lang_name(l), (by_lang.get_cloned(grafel.syntax.lang_name(l)) ?? []).len())) }
+        m.languages = lc
+        m.unsupported = grafel.metrics.unsupported_of(names.view_of(), by_lang.clone(), ending_rows)
+    }
+    if found.len() == 0 {
+        log_text(dir.clone(), "grafel: no Java, TypeScript, Python, Go or C# files in $root: the index is empty\n")?
+    }
+    // Every pack first, so a missing one stops the run before any indexing.
+    let t_packs = std.perf.now_ns()
+    for l in found {
+        let ready = grafel.packs.ensure(grammar_root()?, pack_source(), l)?
+        if ready.fetched is .Some(version) {
+            log_text(dir.clone(), "fetched ${grafel.syntax.lang_name(l)} $version\n")?
+        }
+    }
+    ptime("grammar packs", t_packs)
+    // What the records and the stamps say is read for all languages before git is asked anything.
+    // Git is asked when another folder's record is read, when 50 or more sources have another stamp, or when a folder has no record.
+    let t_look = std.perf.now_ns()
+    let at = nonneg_ns()
+    let parts: Vec<Part> = []
+    let moved: u64 = 0
+    let elsewhere = false
+    let any = false
+    for l in found {
+        let lang = grafel.syntax.lang_name(l)
+        let p = plan(lang, root, "$dir/$lang", o.no_calls)?
+        p.lean = true
+        p.inputs = table_inputs.get_cloned(lang.clone()) ?? []
+        let sources = by_lang.get_cloned(lang.clone()) ?? []
+        std.sys.Fs.make_dir_all("$dir/$lang")?
+        let seen = grafel.facts.look(p, sources)
+        moved += seen.moved
+        if seen.has { any = true }
+        if seen.place == 1 { elsewhere = true }
+        parts.push(Part { lang: lang.clone(), plan: move p, sources, seen: move seen, lock: "$dir/$lang" })
+    }
+    t.looked += std.perf.now_ns() - t_look
+    m.changed = moved
+    if metrics_on {
+        let sized: Map<str, u64> = []
+        for i in 0..parts.len() {
+            for j in 0..parts[i].sources.len() { match parts[i].seen.nows[j] { .Some(s) => { sized.insert(parts[i].sources[j].clone(), s.len) }, .None => {} } }
+        }
+        m.bytes = grafel.metrics.run_bytes(root.clone(), names.view_of(), sized)
+    }
+    let asked = elsewhere || !any || moved >= grafel.facts.MOVED_FROM
+    let t_ids = std.perf.now_ns()
+    let gv = if asked { grafel.facts.git_view_for(root, found.clone(), nonneg_ns()) } else { grafel.facts.no_git() }
+    t.ids = std.perf.now_ns() - t_ids
+    if asked && !gv.ok { log_text(dir.clone(), "worktree: git's answers are not used (a call failed, or git is older than 2.38): every source is opened\n")? }
+    if elsewhere && gv.ok { report_worktree(root, o.from, dir.clone(), parts, gv)? }
+    let list = RunList { names, gv, asked, at }
+    let with = o.clone()
+    with.files = "$dir/${grafel.files.run_name()}"
+    with.log = log_file(dir)
+    with.measure = "".clone()
+    if metrics_on { with.measure = grafel.metrics.stage_path(dir.clone()) }
+    let files = with.files.clone()
+    defer { let _ = try std.sys.Fs.remove(files) }
+    let langs: Vec<str> = []
+    for part in parts {
+        let lang = part.lang.clone()
+        log_text(dir.clone(), "$lang: ")?
+        let t_part = std.perf.now_ns()
+        let held = grafel.facts.lock(part.lock, !o.no_wait)?
+        defer std.sys.Fs.close_quiet(move held)
+        no_stage(part.lock)?
+        grafel.facts.sweep(part.lock)?
+        drop_graph(part.lock)?
+        index_part(root, part, at, with, list, mut t)?
+        ptime("index_part $lang (its steps are above)", t_part)
+        langs.push(lang.clone())
+    }
+    let t_graph = std.perf.now_ns()
+    let steps_before = t.steps
+    let t_join = std.perf.now_ns()
+    let info = lean_join(root, dir, langs, with, list, mut t)?
+    m.nodes = info.nodes
+    m.links = info.links
+    m.index_bytes = info.index_bytes
+    ptime("lean_join (its steps are above)", t_join)
+    t.graph = std.perf.now_ns() - t_graph - (t.steps - steps_before)
+    // Said when an index was made: a run in which no step started made none.
+    if t.steps > 0 && not_read != "" { log_text(dir.clone(), "not supported: $not_read\n")? }
+    if o.times {
+        let whole = std.perf.now_ns() - t_all
+        let main_ns = if whole > t.steps { whole - t.steps } else { 0 }
+        let named = t.list + t.looked + t.ids + t.records + t.graph
+        let other = if main_ns > named { main_ns - named } else { 0 }
+        std.sys.Stdio.write_out("time main list of files: ${seconds(t.list)} s\n")?
+        std.sys.Stdio.write_out("time main stamps and records: ${seconds(t.looked + t.records)} s\n")?
+        std.sys.Stdio.write_out("time main git ids: ${seconds(t.ids)} s\n")?
+        std.sys.Stdio.write_out("time main graph checks and records: ${seconds(t.graph)} s\n")?
+        std.sys.Stdio.write_out("time main other (locks, packs): ${seconds(other)} s\n")?
+        std.sys.Stdio.write_out("time all: ${seconds(whole)} s, main ${seconds(main_ns)} s, steps ${seconds(t.steps)} s\n")?
+    }
+    if !new_program && !first {
+        if t.steps == 0 { m.reason = "nothing".clone() } else { m.reason = "changed".clone() }
+    }
+    m.steps = t.step_list.clone()
+    m.cpu_ns = t.cpu_ns
+    m.exit_code = 0
+    m.error = "".clone()
+    if metrics_on { grafel.metrics.write_index(m) }
+    t.steps > 0
+    } catch {
+        StageFailed { code, error } => {
+            if !new_program && m.reason != "first" { m.reason = "changed".clone() }
+            write_failure(mut m, t, code, error.clone())
+            fail StageFailed { code, error }
+        }
+        std.sys.IoError { path, kind } => {
+            write_failure(mut m, t, 1, "index: $kind")
+            fail std.sys.IoError { path, kind }
+        }
+        std.NotFound { .. } => {
+            write_failure(mut m, t, 1, "index: not found")
+            fail std.NotFound {}
+        }
+        bloody.treesitter.NotInstalled { lang, folder } => {
+            write_failure(mut m, t, 1, "index: not installed")
+            fail bloody.treesitter.NotInstalled { lang, folder }
+        }
+        bloody.treesitter.CannotLoad { lang, folder, why } => {
+            write_failure(mut m, t, 1, "index: cannot load")
+            fail bloody.treesitter.CannotLoad { lang, folder, why }
+        }
+        bloody.treesitter.NoSymbol { lang, folder, symbol } => {
+            write_failure(mut m, t, 1, "index: no symbol")
+            fail bloody.treesitter.NoSymbol { lang, folder, symbol }
+        }
+        bloody.treesitter.BadGrammar { lang, folder, version } => {
+            write_failure(mut m, t, 1, "index: bad grammar")
+            fail bloody.treesitter.BadGrammar { lang, folder, version }
+        }
+        bloody.treesitter.BadQuery { code, at } => {
+            write_failure(mut m, t, 1, "index: bad query")
+            fail bloody.treesitter.BadQuery { code, at }
+        }
+        bloody.treesitter.TooSlow { limit_ms } => {
+            write_failure(mut m, t, 1, "index: too slow")
+            fail bloody.treesitter.TooSlow { limit_ms }
+        }
+        bloody.treesitter.ParseFailed { code } => {
+            write_failure(mut m, t, 1, "index: parse failed")
+            fail bloody.treesitter.ParseFailed { code }
+        }
+        bloody.treesitter.NoSuchName { name } => {
+            write_failure(mut m, t, 1, "index: no such name")
+            fail bloody.treesitter.NoSuchName { name }
+        }
+        grafel.wire.Corrupt { at } => {
+            write_failure(mut m, t, 1, "index: corrupt")
+            fail grafel.wire.Corrupt { at }
+        }
+        grafel.rules.BadRule { file, why } => {
+            write_failure(mut m, t, 1, "index: bad rule")
+            fail grafel.rules.BadRule { file, why }
+        }
+        grafel.emit.BadEmit { why } => {
+            write_failure(mut m, t, 1, "index: bad emit")
+            fail grafel.emit.BadEmit { why }
+        }
+        bloody.sqlite.DbError { code, text } => {
+            write_failure(mut m, t, 1, "index: db error")
+            fail bloody.sqlite.DbError { code, text }
+        }
+        grafel.packs.BadIndex { why } => {
+            write_failure(mut m, t, 1, "index: bad pack index")
+            fail grafel.packs.BadIndex { why }
+        }
+        grafel.packs.BadPack { file, why } => {
+            write_failure(mut m, t, 1, "index: bad pack")
+            fail grafel.packs.BadPack { file, why }
+        }
+        grafel.packs.NoSource { lang, root } => {
+            write_failure(mut m, t, 1, "index: no pack source")
+            fail grafel.packs.NoSource { lang, root }
+        }
+        grafel.packs.Unfit { lang, why } => {
+            write_failure(mut m, t, 1, "index: unfit pack")
+            fail grafel.packs.Unfit { lang, why }
+        }
+        grafel.files.BadEndings { file, why } => {
+            write_failure(mut m, t, 1, "index: bad endings")
+            fail grafel.files.BadEndings { file, why }
+        }
+        grafel.facts.Busy { dir } => {
+            write_failure(mut m, t, 1, "index: busy")
+            fail grafel.facts.Busy { dir }
+        }
+        Unanswered { text } => {
+            write_failure(mut m, t, 1, "index: unanswered")
+            fail Unanswered { text }
+        }
+        Usage { why } => {
+            write_failure(mut m, t, 2, "index: usage")
+            fail Usage { why }
+        }
+    }
+}

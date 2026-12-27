@@ -1,0 +1,267 @@
+/// Makes the values of an expression: names, paths, objects, calls and alternatives.
+namespace grafel.values
+
+fn fn_id(mut vs: Values, fid: u32, idx: u32) -> u32 {
+    let key = (fid, idx)
+    if vs.func_at.contains(key) { return vs.func_at.get_cloned(key) ?? 0 }
+    let id = vs.funcs.len().to_u32()
+    vs.funcs.push(key)
+    vs.func_at.insert(key, id)
+    id
+}
+
+pub fn s(mut vs: Values, text: str) -> u32 {
+    let id = text_id(mut vs, text)
+    make(mut vs, K_S, id, 0, [])
+}
+
+pub fn u(mut vs: Values, why: str) -> u32 {
+    let id = text_id(mut vs, why)
+    make(mut vs, K_U, id, 0, [])
+}
+
+pub fn undef(mut vs: Values) -> u32 { make(mut vs, K_UNDEF, 0, 0, []) }
+
+pub fn fnv(mut vs: Values, fid: u32, idx: u32) -> u32 {
+    let id = fn_id(mut vs, fid, idx)
+    make(mut vs, K_FN, id, 0, [])
+}
+
+pub fn cls(mut vs: Values, fid: u32, name: str) -> u32 {
+    let n = text_id(mut vs, name)
+    make(mut vs, K_CLS, fid, n, [])
+}
+
+pub fn selfv(mut vs: Values, fid: u32, name: str) -> u32 {
+    let n = text_id(mut vs, name)
+    make(mut vs, K_SELF, fid, n, [])
+}
+
+pub fn obj_of(mut vs: Values, fid: u32, name: str) -> u32 {
+    let n = text_id(mut vs, name)
+    make(mut vs, K_OBJ_OF, fid, n, [])
+}
+
+fn path_ids(mut vs: Values, path: [str]) -> Vec<u32> {
+    let ks: Vec<u32> = []
+    for x in path { ks.push(text_id(mut vs, x)) }
+    ks
+}
+
+pub fn p(mut vs: Values, fid: u32, idx: u32, pos: u32, path: [str]) -> u32 {
+    let f = fn_id(mut vs, fid, idx)
+    let ks = path_ids(mut vs, path)
+    make(mut vs, K_P, f, pos, ks.view_of())
+}
+
+pub fn this(mut vs: Values, fid: u32, name: str, path: [str]) -> u32 {
+    let n = text_id(mut vs, name)
+    let ks = path_ids(mut vs, path)
+    make(mut vs, K_THIS, fid, n, ks.view_of())
+}
+
+pub fn ch(mut vs: Values, fid: u32, cond: str, then_v: u32, else_v: u32) -> u32 {
+    let n = text_id(mut vs, cond)
+    let ks: [u32; 2] = [then_v, else_v]
+    make(mut vs, K_CH, fid, n, ks)
+}
+
+pub fn key(name: str, value: u32) -> Field {
+    Field { name: name.clone(), value: value, spread: false }
+}
+
+pub fn spread(value: u32) -> Field {
+    Field { name: "", value: value, spread: true }
+}
+
+pub fn obj(mut vs: Values, entries: [Field]) -> u32 {
+    let ks: Vec<u32> = []
+    for e in entries {
+        if e.spread {
+            ks.push(undef(mut vs))
+        } else {
+            ks.push(s(mut vs, e.name))
+        }
+        ks.push(e.value)
+    }
+    make(mut vs, K_O, 0, 0, ks.view_of())
+}
+
+pub fn inst(mut vs: Values, tag: u32, body: u32) -> u32 {
+    let ks: [u32; 2] = [tag, body]
+    make(mut vs, K_INST, 0, 0, ks)
+}
+
+pub fn bound(mut vs: Values, fid: u32, idx: u32, recv: u32) -> u32 {
+    let f = fn_id(mut vs, fid, idx)
+    let ks: [u32; 1] = [recv]
+    make(mut vs, K_BOUND, f, 0, ks)
+}
+
+pub fn meth(mut vs: Values, recv: u32, name: str) -> u32 {
+    let n = text_id(mut vs, name)
+    make(mut vs, K_METH, recv, n, [])
+}
+
+pub fn module(mut vs: Values, fid: u32) -> u32 { make(mut vs, K_MOD, fid, 0, []) }
+
+pub fn ext(mut vs: Values, name: str) -> u32 {
+    let n = text_id(mut vs, name)
+    make(mut vs, K_EXT, n, 0, [])
+}
+
+pub fn lib(mut vs: Values, mod_name: str, path: [str]) -> u32 {
+    let n = text_id(mut vs, mod_name)
+    let ks = path_ids(mut vs, path)
+    make(mut vs, K_LIB, n, 0, ks.view_of())
+}
+
+pub fn set(mut vs: Values, name: str) -> u32 {
+    let n = text_id(mut vs, name)
+    make(mut vs, K_SET, n, 0, [])
+}
+
+pub fn prof(mut vs: Values, name: str, inner: u32) -> u32 {
+    let id = text_id(mut vs, name)
+    let ks: [u32; 1] = [inner]
+    make(mut vs, K_PROF, id, 0, ks)
+}
+
+pub fn gorecv(mut vs: Values, folder: str, typ: str) -> u32 {
+    let a = text_id(mut vs, folder)
+    let b = text_id(mut vs, typ)
+    make(mut vs, K_GORECV, a, b, [])
+}
+
+pub fn cat(mut vs: Values, parts: [u32]) -> u32 {
+    let out: Vec<u32> = []
+    for p in parts {
+        let k = vs.vals[p.to_u64()].kind
+        if k == K_CAT {
+            let at = vs.vals[p.to_u64()].start
+            let n = vs.vals[p.to_u64()].len
+            for i in 0..n {
+                let w = vs.kids[(at + i)]
+                cat_add(mut vs, mut out, w)
+            }
+        } else {
+            cat_add(mut vs, mut out, p)
+        }
+    }
+    if out.len() == 1 { return out[0] }
+    if out.len() == 0 { return s(mut vs, "") }
+    if out.len() > 40 { return u(mut vs, "too long") }
+    make(mut vs, K_CAT, 0, 0, out.view_of())
+}
+
+fn cat_add(mut vs: Values, mut out: Vec<u32>, w: u32) {
+    if vs.vals[w.to_u64()].kind == K_S && out.len() > 0 {
+        let last = out[out.len() - 1]
+        if vs.vals[last.to_u64()].kind == K_S {
+            let a = vs.vals[last.to_u64()].a
+            let b = vs.vals[w.to_u64()].a
+            let left = vs.texts[a.to_u64()].clone()
+            let right = vs.texts[b.to_u64()].clone()
+            let joined = left
+            joined.push(right)
+            let nv = s(mut vs, joined)
+            out[out.len() - 1] = nv
+            return
+        }
+    }
+    out.push(w)
+}
+
+pub fn alt(mut vs: Values, parts: [u32]) -> u32 {
+    let out: Vec<u32> = []
+    let tag: u32 = 0
+    let same = true
+    for p in parts {
+        if vs.vals[p.to_u64()].kind == K_ALT {
+            let pa = vs.vals[p.to_u64()].a
+            if pa == 0 || (tag != 0 && tag != pa) { same = false }
+            if tag == 0 && pa != 0 { tag = pa }
+            let at = vs.vals[p.to_u64()].start
+            let n = vs.vals[p.to_u64()].len
+            for i in 0..n {
+                let w = vs.kids[(at + i)]
+                if !out.contains(w) { out.push(w) }
+            }
+        } else {
+            same = false
+            if !out.contains(p) { out.push(p) }
+        }
+    }
+    if out.len() == 0 { return undef(mut vs) }
+    if out.len() == 1 { return out[0] }
+    if out.len() > MAX_ALT { return u(mut vs, "too many") }
+    if same && tag != 0 { return make(mut vs, K_ALT, tag, 0, out.view_of()) }
+    make(mut vs, K_ALT, 0, 0, out.view_of())
+}
+
+pub fn alt_tag(vs: Values, v: u32) -> u32 {
+    if vs.vals[v.to_u64()].kind == K_ALT { vs.vals[v.to_u64()].a } else { 0 }
+}
+
+pub fn alt_keep(mut vs: Values, tag: u32, parts: [u32]) -> u32 {
+    if parts.len() == 0 { return undef(mut vs) }
+    if parts.len() == 1 { return parts[0] }
+    if parts.len() > MAX_ALT { return u(mut vs, "too many") }
+    make(mut vs, K_ALT, tag, 0, parts)
+}
+
+pub fn list_alt(mut vs: Values, parts: [u32]) -> u32 {
+    let base = alt(mut vs, parts)
+    if vs.vals[base.to_u64()].kind != K_ALT { return base }
+    let tag = base + 1
+    let at = vs.vals[base.to_u64()].start
+    let n = vs.vals[base.to_u64()].len
+    let ks: Vec<u32> = []
+    for i in 0..n { ks.push(vs.kids[(at + i)]) }
+    make(mut vs, K_ALT, tag, 0, ks.view_of())
+}
+
+pub fn co(mut vs: Values, a: u32, b: u32) -> u32 {
+    if a == undef(mut vs) { return b }
+    let ka = vs.vals[a.to_u64()].kind
+    if ka == K_S {
+        let t = vs.vals[a.to_u64()].a
+        if vs.texts[t.to_u64()].len() == 0 { return b }
+        return a
+    }
+    if a == b { return a }
+    if ka == K_CH {
+        let fid = vs.vals[a.to_u64()].a
+        let cond = vs.vals[a.to_u64()].b
+        let at = vs.vals[a.to_u64()].start
+        let ta = vs.kids[at]
+        let ea = vs.kids[(at + 1)]
+        let nt = co(mut vs, ta, b)
+        let ne = co(mut vs, ea, b)
+        let ks: [u32; 2] = [nt, ne]
+        return make(mut vs, K_CH, fid, cond, ks)
+    }
+    if ka == K_P || ka == K_THIS || ka == K_CO {
+        let ks: [u32; 2] = [a, b]
+        return make(mut vs, K_CO, 0, 0, ks)
+    }
+    if ka == K_ALT {
+        let at = vs.vals[a.to_u64()].start
+        let n = vs.vals[a.to_u64()].len
+        let parts: Vec<u32> = []
+        for i in 0..n {
+            let x = vs.kids[(at + i)]
+            parts.push(co(mut vs, x, b))
+        }
+        return alt(mut vs, parts.view_of())
+    }
+    if ka == K_U {
+        if vs.vals[b.to_u64()].kind == K_S {
+            let ks: [u32; 2] = [a, b]
+            return alt(mut vs, ks)
+        }
+        return a
+    }
+    let ks: [u32; 2] = [a, b]
+    alt(mut vs, ks)
+}

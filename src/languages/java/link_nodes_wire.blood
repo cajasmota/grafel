@@ -1,0 +1,83 @@
+/// Reads the notes, strings and numbers of a lean record from its bytes.
+namespace grafel.resolve.jlean
+
+fn parse_note_args(b: [u8]) -> Vec<(str, Vec<u8>)> fails { grafel.wire.Corrupt } {
+    let out: Vec<(str, Vec<u8>)> = []
+    let at: u64 = 0
+    while at < b.len() {
+        let k = grafel.wire.get_str(b, mut at)?
+        let v = grafel.wire.get_str(b, mut at)?
+        out.push((text(b[k.from..k.to]), b[v.from..v.to].to_vec()))
+    }
+    out
+}
+
+fn note_of_row(row: NoteRow) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
+    grafel.emit.Note { name: row.name.clone(), args: parse_note_args(row.args)?, s: row.s, e: row.e, line: row.line }
+}
+
+fn notes_at(r: R, fi: u32, s: u32, e: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
+    let out: Vec<grafel.emit.Note> = []
+    if fi.to_u64() >= r.notes.len() { return out }
+    let list = r.notes[fi.to_u64()]
+    for i in 0..list.len() {
+        if list[i].s == s && list[i].e == e {
+            out.push(note_of_row(list[i].clone())?)
+        }
+    }
+    out
+}
+
+fn param_type_name(r: R, t: u32, m: u32, j: u64) -> str {
+    if t == grafel.types.NONE || m == grafel.types.NONE { return "" }
+    let x = m_row(r, t.to_u64(), m.to_u64())
+    if j >= x.npar.to_u64() { return "" }
+    grafel.linkrules.simple_type_name(get(r.texts, m_param(r, x, j)))
+}
+
+priv fn lw_str_in(mut t: Texts, mut w: LW, s: str, mut out: std.bytes.Bytes) -> u32 {
+    let id = put_str(mut t, s)
+    while w.num.len() <= id.to_u64() { w.num.push(0) }
+    if w.num[id.to_u64()] != 0 { return w.num[id.to_u64()] - 1 }
+    let n = w.strings
+    w.strings += 1
+    w.num[id.to_u64()] = n + 1
+    let from = t.from[id.to_u64()].to_u64()
+    let to = t.from[id.to_u64() + 1].to_u64()
+    out.push_byte('S')
+    grafel.wire.put_uvarint(mut out, to - from)
+    out.push_bytes(t.bytes.view_of()[from..to])
+    n
+}
+
+priv fn lw_read_var(b: [u8], mut at: u64) -> (u64, u64) {
+    let v: u64 = 0
+    let shift: u64 = 0
+    loop {
+        let c = b[at].to_u64()
+        at += 1
+        v = v | ((c & 127) << shift)
+        if c < 128 { break }
+        shift += 7
+    }
+    (v, at)
+}
+
+priv fn lw_skip_var(b: [u8], at: u64) -> u64 { let p = at
+    lw_read_var(b, mut p).1 }
+
+priv fn lw_record_end(b: [u8], at: u64) -> u64 {
+    let tag = b[at]
+    let p = at + 1
+    if tag == 'S' {
+        let (n, q) = lw_read_var(b, mut p)
+        return q + n
+    }
+    if tag == 'R' { return lw_skip_var(b, p) }
+    if tag == 'F' { return lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, p)))) }
+    if tag == 'N' { return lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, p + 2)))))) }
+    if tag == 'L' { return lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, p) + 1))) }
+    if tag == 'P' { return lw_skip_var(b, lw_skip_var(b, p + 1)) }
+    if tag == 'X' { return lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, lw_skip_var(b, p)))) }
+    b.len()
+}

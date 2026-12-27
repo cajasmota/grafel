@@ -1,0 +1,238 @@
+/// Reads the member of a value, and substitutes the values of parameters into it.
+namespace grafel.values
+
+pub fn member(mut vs: Values, v: u32, name: str) -> u32 { member_at(mut vs, v, name, 0) }
+
+pub fn member_at(mut vs: Values, v: u32, name: str, d: u32) -> u32 {
+    let t = vs.vals[v.to_u64()].kind
+    if d > MAX_DEPTH { return u(mut vs, "deep") }
+    if t == K_P || t == K_THIS {
+        let at = vs.vals[v.to_u64()].start
+        let n = vs.vals[v.to_u64()].len
+        if n > 4 { return u(mut vs, "deep") }
+        let a = vs.vals[v.to_u64()].a
+        let b = vs.vals[v.to_u64()].b
+        let ks: Vec<u32> = []
+        for i in 0..n { ks.push(vs.kids[(at + i)]) }
+        ks.push(text_id(mut vs, name))
+        return make(mut vs, t, a, b, ks.view_of())
+    }
+    if t == K_O {
+        let at = vs.vals[v.to_u64()].start
+        let n = vs.vals[v.to_u64()].len
+        let entries = n / 2
+        let want = text_id(mut vs, name)
+        let i = entries
+        while i > 0 {
+            i -= 1
+            let k = vs.kids[(at + i * 2)]
+            let val = vs.kids[(at + i * 2 + 1)]
+            if vs.vals[k.to_u64()].kind == K_S && vs.vals[k.to_u64()].a == want {
+                return val
+            }
+            if vs.vals[k.to_u64()].kind == K_UNDEF {
+                let r = member_at(mut vs, val, name, d + 1)
+                if r != undef(mut vs) {
+                    if vs.vals[r.to_u64()].kind == K_CH {
+                        let ck = vs.vals[r.to_u64()].a
+                        let cb = vs.vals[r.to_u64()].b
+                        let rat = vs.vals[r.to_u64()].start
+                        let rt = vs.kids[rat]
+                        let re = vs.kids[(rat + 1)]
+                        if rt == undef(mut vs) || re == undef(mut vs) {
+                            let earlier = obj_before(mut vs, v, i)
+                            let e = member_at(mut vs, earlier, name, d + 1)
+                            let nrt = if rt == undef(mut vs) { e } else { rt }
+                            let nre = if re == undef(mut vs) { e } else { re }
+                            let ks: [u32; 2] = [nrt, nre]
+                            return make(mut vs, K_CH, ck, cb, ks)
+                        }
+                    }
+                    if vs.vals[r.to_u64()].kind == K_P || vs.vals[r.to_u64()].kind == K_THIS {
+                        let earlier = obj_before(mut vs, v, i)
+                        let e = member_at(mut vs, earlier, name, d + 1)
+                        if e != undef(mut vs) { return co(mut vs, r, e) }
+                    }
+                    return r
+                }
+            }
+        }
+        return undef(mut vs)
+    }
+    if t == K_ALT {
+        let at = vs.vals[v.to_u64()].start
+        let n = vs.vals[v.to_u64()].len
+        let tag = vs.vals[v.to_u64()].a
+        let parts: Vec<u32> = []
+        for i in 0..n {
+            let x = vs.kids[(at + i)]
+            parts.push(member_at(mut vs, x, name, d + 1))
+        }
+        if tag != 0 { return alt_keep(mut vs, tag, parts.view_of()) }
+        return alt(mut vs, parts.view_of())
+    }
+    if t == K_CO {
+        let at = vs.vals[v.to_u64()].start
+        let a = vs.kids[at]
+        let b = vs.kids[(at + 1)]
+        return co(mut vs, member_at(mut vs, a, name, d + 1), member_at(mut vs, b, name, d + 1))
+    }
+    if t == K_CH {
+        let at = vs.vals[v.to_u64()].start
+        let f = vs.vals[v.to_u64()].a
+        let cb = vs.vals[v.to_u64()].b
+        let ta = vs.kids[at]
+        let ea = vs.kids[(at + 1)]
+        let x = member_at(mut vs, ta, name, d + 1)
+        let y = member_at(mut vs, ea, name, d + 1)
+        if x == y { return x }
+        let ks: [u32; 2] = [x, y]
+        return make(mut vs, K_CH, f, cb, ks)
+    }
+    if t == K_LIB {
+        let modn = vs.vals[v.to_u64()].a
+        let at = vs.vals[v.to_u64()].start
+        let n = vs.vals[v.to_u64()].len
+        let ks: Vec<u32> = []
+        for i in 0..n { ks.push(vs.kids[(at + i)]) }
+        ks.push(text_id(mut vs, name))
+        return make(mut vs, K_LIB, modn, 0, ks.view_of())
+    }
+    if t == K_PROF {
+        let inner = vs.kids[vs.vals[v.to_u64()].start]
+        return member_at(mut vs, inner, name, d + 1)
+    }
+    if t == K_SET {
+        let name0 = text_of(vs, v)
+        let joined = name0
+        joined.push(".")
+        joined.push(name)
+        return set(mut vs, joined)
+    }
+    if t == K_UNDEF { return undef(mut vs) }
+    if t == K_U { return v }
+    u(mut vs, "member of ${kind_name(t)}")
+}
+
+fn obj_before(mut vs: Values, v: u32, entry: u64) -> u32 {
+    let at = vs.vals[v.to_u64()].start
+    let ks: Vec<u32> = []
+    for i in 0..entry * 2 { ks.push(vs.kids[(at + i)]) }
+    make(mut vs, K_O, 0, 0, ks.view_of())
+}
+
+pub fn pre(mut vs: Values, base: u32) -> u32 {
+    if base == undef(mut vs) { return s(mut vs, "") }
+    let ks: [u32; 1] = [base]
+    make(mut vs, K_PRE, 0, 0, ks)
+}
+
+pub fn places(mut vs: Values, v: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    places_into(mut vs, v, mut out)
+    out
+}
+
+fn places_into(mut vs: Values, v: u32, mut out: Vec<u32>) {
+    let t = vs.vals[v.to_u64()].kind
+    let at = vs.vals[v.to_u64()].start
+    let n = vs.vals[v.to_u64()].len
+    if t == K_P || t == K_THIS {
+        out.push(v)
+    } else if t == K_CAT || t == K_ALT {
+        for i in 0..n {
+            let x = vs.kids[(at + i)]
+            places_into(mut vs, x, mut out)
+        }
+    } else if t == K_CO {
+        places_into(mut vs, vs.kids[at], mut out)
+        places_into(mut vs, vs.kids[(at + 1)], mut out)
+    } else if t == K_PRE {
+        places_into(mut vs, vs.kids[at], mut out)
+    } else if t == K_CH {
+        places_into(mut vs, vs.kids[at], mut out)
+        places_into(mut vs, vs.kids[(at + 1)], mut out)
+    } else if t == K_O {
+        let entries = n / 2
+        for i in 0..entries {
+            let val = vs.kids[(at + i * 2 + 1)]
+            places_into(mut vs, val, mut out)
+        }
+    } else if t == K_INST {
+        places_into(mut vs, vs.kids[(at + 1)], mut out)
+    } else if t == K_PROF {
+        places_into(mut vs, vs.kids[at], mut out)
+    }
+}
+
+pub fn subst(mut vs: Values, v: u32, fm: Map<u32, u32>) -> u32 {
+    let t = vs.vals[v.to_u64()].kind
+    if t == K_P || t == K_THIS {
+        if fm.contains(v) { return fm.get_cloned(v) ?? v }
+        return v
+    }
+    let at = vs.vals[v.to_u64()].start
+    let n = vs.vals[v.to_u64()].len
+    if t == K_CAT {
+        let parts: Vec<u32> = []
+        for i in 0..n {
+            let x = vs.kids[(at + i)]
+            parts.push(subst(mut vs, x, fm))
+        }
+        return cat(mut vs, parts.view_of())
+    }
+    if t == K_ALT {
+        let tag = vs.vals[v.to_u64()].a
+        let parts: Vec<u32> = []
+        for i in 0..n {
+            let x = vs.kids[(at + i)]
+            parts.push(subst(mut vs, x, fm))
+        }
+        if tag != 0 { return alt_keep(mut vs, tag, parts.view_of()) }
+        return alt(mut vs, parts.view_of())
+    }
+    if t == K_CO {
+        let a = vs.kids[at]
+        let b = vs.kids[(at + 1)]
+        return co(mut vs, subst(mut vs, a, fm), subst(mut vs, b, fm))
+    }
+    if t == K_PRE {
+        let base = vs.kids[at]
+        return pre(mut vs, subst(mut vs, base, fm))
+    }
+    if t == K_CH {
+        let f = vs.vals[v.to_u64()].a
+        let c = vs.vals[v.to_u64()].b
+        let ta = vs.kids[at]
+        let ea = vs.kids[(at + 1)]
+        let nt = subst(mut vs, ta, fm)
+        let ne = subst(mut vs, ea, fm)
+        let ks: [u32; 2] = [nt, ne]
+        return make(mut vs, K_CH, f, c, ks)
+    }
+    if t == K_O {
+        let ks: Vec<u32> = []
+        let entries = n / 2
+        for i in 0..entries {
+            let k = vs.kids[(at + i * 2)]
+            let val = vs.kids[(at + i * 2 + 1)]
+            ks.push(k)
+            ks.push(subst(mut vs, val, fm))
+        }
+        return make(mut vs, K_O, 0, 0, ks.view_of())
+    }
+    if t == K_INST {
+        let tag = vs.kids[at]
+        let body = vs.kids[(at + 1)]
+        let nb = subst(mut vs, body, fm)
+        let ks: [u32; 2] = [tag, nb]
+        return make(mut vs, K_INST, 0, 0, ks)
+    }
+    if t == K_PROF {
+        let inner = vs.kids[at]
+        let ni = subst(mut vs, inner, fm)
+        let ks: [u32; 1] = [ni]
+        return make(mut vs, K_PROF, vs.vals[v.to_u64()].a, 0, ks)
+    }
+    v
+}

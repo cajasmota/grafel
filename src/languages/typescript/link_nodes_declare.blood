@@ -1,0 +1,191 @@
+/// Declares the nodes of a file: its types, functions, classes and imports.
+namespace grafel.resolve.typescript
+
+priv fn type_form_of(sub: str) -> u8 fails { grafel.emit.BadEmit } {
+    match sub {
+        "class" => 1, "interface" => 2, "enum" => 3, "record" => 4, "annotation" => 5, "struct" => 8, "alias" => 9,
+        "object" => 10, "type" => 11, "function" => 12, "service" => 13,
+        other => fail grafel.emit.BadEmit { why: "a type of a sort the lean form does not list: $other" },
+    }
+}
+
+priv fn func_form_of(sub: str) -> u8 fails { grafel.emit.BadEmit } {
+    match sub {
+        "method" => 6, "constructor" => 7, "function" => 12, "test" => 14,
+        other => fail grafel.emit.BadEmit { why: "a function of a sort the lean form does not list: $other" },
+    }
+}
+
+priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
+    let u = grafel.lean.unknowns_new()
+    let seen: Map<u32, bool> = []
+    for t in 0..r.p.types.len() {
+        for m in 0..r.p.types[t].methods.len() {
+            let node = p.fun[t][m]
+            if node == grafel.linkout.NODE_NONE || seen.contains(node) { continue }
+            seen.insert(node, true)
+            grafel.lean.Unknowns.add(mut u, r.p.types[t].methods[m].name.clone())
+        }
+    }
+    u
+}
+
+/// The repository, folders and files; then the types, with a node for each old identity; then the functions.
+priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel.emit.BadEmit } {
+    let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), grafel.linkout.NODE_NONE), fun: [] }
+    for t in 0..r.p.types.len() {
+        p.fun.push(std.Vec.filled<u32>(r.p.types[t].methods.len(), grafel.linkout.NODE_NONE))
+    }
+    let empty = grafel.lean.Facts.str(mut f, "")
+    let repo = grafel.lean.Facts.node(mut f, 0, 0, grafel.linkout.NODE_NONE, grafel.linkout.NODE_NONE, empty, grafel.linkout.NODE_NONE, 0, 0)
+    let folders: Map<str, u32> = []
+    for fi in 0..r.p.files.len() {
+        let path = r.p.files[fi].path.clone()
+        let owner = repo
+        let from: u64 = 0
+        for i in 0..path.len() {
+            if path.byte(i) != '/' { continue }
+            let dir = path[0..i].clone()
+            let n = match folders.get_cloned(dir) {
+                .Some(n) => n,
+                .None => {
+                    let own = grafel.lean.Facts.str(mut f, path[from..i])
+                    let n = grafel.lean.Facts.node(mut f, 1, 0, owner, grafel.linkout.NODE_NONE, own, grafel.linkout.NODE_NONE, 0, 0)
+                    folders.insert(dir, n)
+                    n
+                }
+            }
+            owner = n
+            from = i + 1
+        }
+        let base = path[from..path.len()].clone()
+        let name = grafel.lean.Facts.str(mut f, base)
+        let n = grafel.lean.Facts.node(mut f, 2, 2, owner, grafel.linkout.NODE_NONE, name, empty, 0, 0)
+        p.file.push(n)
+        let md = r.p.files[fi].types[0].to_u64()
+        p.typ[md] = n
+    }
+    let types_seen: Map<u64, u32> = []
+    for fi in 0..r.p.files.len() {
+        let path = r.p.files[fi].path.clone()
+        let file = p.file[fi]
+        for k in 0..r.p.files[fi].types.len() {
+            let t = r.p.files[fi].types[k].to_u64()
+            let kind = r.p.types[t].kind.clone()
+            if kind == "module" { continue }
+            let name = r.p.types[t].name.clone()
+            let sub = if kind == "namespace" { "type" } else { kind.clone() }
+            let oldq = "${r.p.types[t].fq.clone()}:$sub"
+            let key = grafel.extract.common.ent_key("SCOPE.Component", name.clone(), path.clone(), oldq.clone())
+            let n = match types_seen.get_cloned(key) {
+                .Some(n) => n,
+                .None => {
+                    let form = type_form_of(sub)?
+                    let own = grafel.lean.Facts.str(mut f, name.clone())
+                    let want = std.bytes.Bytes.new()
+                    grafel.lean.derived_qname(mut want, 2, 3, form, std.bytes.of_str(path.clone()), std.bytes.of_str(""), std.bytes.of_str(name.clone()))
+                    let extra: u32 = grafel.linkout.NODE_NONE
+                    if !(std.slice.cmp(want.view_of(), std.bytes.of_str(oldq.clone())) is .Equal) {
+                        extra = grafel.lean.Facts.raw(mut f, std.bytes.of_str(oldq.clone()))
+                    }
+                    let line = r.p.types[t].l
+                    let end = r.p.types[t].el
+                    let length = if end == 0 { 0 } else { end - line + 1 }
+                    let n = grafel.lean.Facts.node(mut f, 3, form, file, file, own, extra, line, length)
+                    types_seen.insert(key, n)
+                    n
+                }
+            }
+            p.typ[t] = n
+        }
+    }
+    let ops_seen: Map<u64, u32> = []
+    for fi in 0..r.p.files.len() {
+        let path = r.p.files[fi].path.clone()
+        let file = p.file[fi]
+        for k in 0..r.p.files[fi].types.len() {
+            let t = r.p.files[fi].types[k].to_u64()
+            let is_mod = r.p.types[t].kind == "module"
+            let tn = r.p.types[t].name.clone()
+            for m in 0..r.p.types[t].methods.len() {
+                let mn = r.p.types[t].methods[m].name.clone()
+                let full = if is_mod { mn.clone() } else { "$tn.$mn" }
+                let qname = "$path#$full"
+                let key = grafel.extract.common.ent_key("SCOPE.Operation", full.clone(), path.clone(), qname.clone())
+                let n = match ops_seen.get_cloned(key) {
+                    .Some(n) => n,
+                    .None => {
+                        let sub = if is_mod { "function" } else { "method" }
+                        let form = func_form_of(sub)?
+                        let owner = if is_mod { file } else { p.typ[t] }
+                        let from: u64 = if is_mod { 0 } else { tn.len() + 1 }
+                        let own_s = full[from..full.len()].clone()
+                        let own = grafel.lean.Facts.str(mut f, own_s)
+                        let want = std.bytes.Bytes.new()
+                        grafel.lean.derived_qname(mut want, 2, 4, form, std.bytes.of_str(path.clone()), std.bytes.of_str(""), std.bytes.of_str(full.clone()))
+                        let extra: u32 = grafel.linkout.NODE_NONE
+                        if !(std.slice.cmp(want.view_of(), std.bytes.of_str(qname.clone())) is .Equal) {
+                            extra = grafel.lean.Facts.raw(mut f, std.bytes.of_str(qname.clone()))
+                        }
+                        let line = r.p.types[t].methods[m].l
+                        let end = r.p.types[t].methods[m].el
+                        let length = if end == 0 { 0 } else { end - line + 1 }
+                        let n = grafel.lean.Facts.node(mut f, 4, form, owner, file, own, extra, line, length)
+                        ops_seen.insert(key, n)
+                        n
+                    }
+                }
+                p.fun[t][m] = n
+            }
+        }
+    }
+    p
+}
+
+priv fn declaration_links(mut r: R, p: Plan, t: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    let i = t.to_u64()
+    let line = r.p.types[i].l
+    let id = p.typ[i]
+    super_of(mut r, t)?
+    for k in 0..r.p.types[i].supers.len() {
+        let kind: u8 = if k < r.p.types[i].next.to_u64() { 3 } else { 4 }
+        let up = r.p.types[i].supers[k].p
+        if up != grafel.types.NONE {
+            grafel.linkout.out_link(mut o, id, p.typ[up.to_u64()], kind, 2, line)
+        } else {
+            let written = r.p.types[i].ext[k].clone()
+            grafel.linkout.out_text(mut o, id, kind, 4, line, "ext:$written")
+        }
+    }
+}
+
+priv fn imports(r: R, p: Plan, fid: u32, mut o: grafel.linkout.LOut) fails { grafel.emit.BadEmit } {
+    let fi = r.fi.to_u64()
+    for name in r.p.files[fi].imports.keys_view() {
+        if r.p.files[fi].imports.get_view(name) is .Some(x) {
+            let m = module_file(r, r.fi, x.module)
+            if m != grafel.types.NONE {
+                grafel.linkout.out_link(mut o, fid, p.typ[mod_of(r, m).to_u64()], 2, 7, 1)
+            } else {
+                let spec = x.module.clone()
+                grafel.linkout.out_text(mut o, fid, 2, 4, 1, "ext:$spec")
+            }
+        }
+    }
+}
+
+priv fn creation_link(mut r: R, p: Plan, x: grafel.wire.Row, from: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let t = typ(mut r, text(x.a), r.fi, grafel.types.NONE, no_method())?
+    if t.p != grafel.types.NONE { grafel.linkout.out_link(mut o, from, p.typ[t.p.to_u64()], 5, 2, x.l) }
+}
+
+priv fn class_names(r: R, t: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..r.p.types[t.to_u64()].ext.len() { out.push(r.p.types[t.to_u64()].ext[i].clone()) }
+    for i in 0..r.p.types[t.to_u64()].supers.len() {
+        let x = r.p.types[t.to_u64()].supers[i].clone()
+        if x.p != grafel.types.NONE { out.push(r.p.types[x.p.to_u64()].name.clone()) }
+        if x.l != "" { out.push(x.l.clone()) }
+    }
+    out
+}

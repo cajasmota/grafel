@@ -1,0 +1,169 @@
+/// What the data tables and repositories of a run are, and which rules write to them.
+namespace grafel.resolve.jlean
+
+priv fn build_meta(r: R, rules: [grafel.rules.Rule]) -> Meta fails { grafel.wire.Corrupt } {
+    let meta = Meta { tables: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", fallback_rule: "", fallback_mode: "" }
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if ru.on == "call" {
+            for j in 0..ru.repositories.len() {
+                meta.repos.push((ru.repositories[j].name.clone(), ru.repositories[j].entity))
+                meta.repo_ids.push(ru.id.clone())
+            }
+            for j in 0..ru.writes.len() { meta.writes.push(ru.writes[j].clone()) }
+            for j in 0..ru.triggers.len() { meta.mod_anns.push(ru.triggers[j].annotation.clone()) }
+        } else if ru.on == "class" {
+            if meta.table_rule == "" {
+                for j in 0..ru.triggers.len() {
+                    if ru.triggers[j].annotation == "Table" { meta.table_rule = ru.id.clone() }
+                }
+            }
+            if meta.fallback_rule == "" {
+                for j in 0..ru.vars.len() {
+                    if ru.vars[j].self_mode != "" {
+                        meta.fallback_rule = ru.id.clone()
+                        meta.fallback_mode = ru.vars[j].self_mode.clone()
+                    }
+                }
+            }
+        }
+    }
+    for fi in 0..r.files.len() {
+        let f = r.files[fi]
+        let nty = f.nty.to_u64()
+        let has_e: Vec<bool> = []
+        let has_t: Vec<bool> = []
+        let tnames: Vec<str> = []
+        for _ in 0..nty { has_e.push(false); has_t.push(false); tnames.push("") }
+        let notes = r.notes[fi]
+        for ni in 0..notes.len() {
+            let row = notes[ni].clone()
+            let ann = row.name.clone()
+            let class_at: Option<u64> = .None
+            for j in 0..nty {
+                let t = (f.ty.to_u64() + j).to_u32()
+                let x = t_at(r, t)
+                if x.s == row.s && x.e == row.e { class_at = .Some(j) }
+            }
+            if class_at is .Some(j) {
+                if ann == "Entity" {
+                    has_e[j] = true
+                } else if ann == "Table" {
+                    has_t[j] = true
+                    let n = note_of_row(row.clone())?
+                    for a in 0..n.args.len() {
+                        if n.args[a].0 == "name" {
+                            let wt = empty_w()
+                            wt.fi = fi.to_u32()
+                            let got = consts(r, mut wt, n.args[a].1, row.s, false, 0)?
+                            if got is .Some(v) { if v.len() > 0 { tnames[j] = v[0].clone() } }
+                        }
+                    }
+                }
+            } else {
+                for k in 0..meta.mod_anns.len() {
+                    if meta.mod_anns[k] != ann { continue }
+                    for j in 0..nty {
+                        let t = (f.ty.to_u64() + j).to_u32()
+                        let tt = t.to_u64()
+                        for m in 0..m_count(r, tt) {
+                            let mx = m_row(r, tt, m)
+                            if mx.s == row.s && mx.e == row.e {
+                                meta.modifying.insert(t.to_u64() * 4294967296 + m, true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for j in 0..nty {
+            if !has_e[j] { continue }
+            let t = (f.ty.to_u64() + j).to_u32()
+            let line = r.types[t.to_u64()].l
+            if has_t[j] {
+                if meta.table_rule != "" && tnames[j] != "" {
+                    meta.tables.insert(t, TableRef { name: "table:${tnames[j]}", rule: meta.table_rule.clone(), line })
+                }
+            } else if meta.fallback_rule != "" {
+                let simple = get(r.texts, r.types[t.to_u64()].simple)
+                let name = if meta.fallback_mode == "snake" { grafel.extract.common.snake_name(simple) } else { simple }
+                meta.tables.insert(t, TableRef { name: "table:$name", rule: meta.fallback_rule.clone(), line })
+            }
+        }
+    }
+    meta
+}
+
+priv fn repo_is_write(name: str, hit: Option<Found>, meta: Meta) -> bool {
+    for i in 0..meta.writes.len() {
+        if name.starts_with(meta.writes[i]) { return true }
+    }
+    if hit is .Some(h) {
+        let key = h.t.to_u64() * 4294967296 + h.m.to_u64()
+        if meta.modifying.get_cloned(key) is .Some(v) { if v { return true } }
+    }
+    false
+}
+
+priv fn lean_repo_link(r: R, mut w: W, x: grafel.wire.Row, from: u32, hit: Option<Found>, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt } {
+    if meta.repos.len() == 0 || x.b.len() == 0 { return }
+    let e = x.b
+    let p = grafel.wire.split(e)?
+    if e[0] == 'r' {
+        if p.len() < 3 { return }
+    } else {
+        if e[0] != 'c' || p.len() < 2 { return }
+    }
+    let v = p.at(0)
+    let recv = e[v.from..v.to]
+    let name = if e[0] == 'r' {
+        text(x.a)
+    } else {
+        let n = p.at(1)
+        text(e[n.from..n.to])
+    }
+    let libs: Vec<grafel.types.Typ> = []
+    if recv.len() > 0 {
+        let t = infer(r, mut w, recv, x.s)?
+        if t.known() && t.dim == 0 {
+            let c = chain(r, mut w, t)
+            for i in 0..c.libs.len() { libs.push(c.libs[i].clone()) }
+        }
+    } else {
+        let t = type_at(r, w, x.s)
+        let cur = t
+        while cur != grafel.types.NONE {
+            let c = chain(r, mut w, self_typ(r, cur))
+            for i in 0..c.libs.len() { libs.push(c.libs[i].clone()) }
+            cur = t_at(r, cur).parent
+        }
+    }
+    let found: Option<TableRef> = .None
+    let found_rule = ""
+    for i in 0..libs.len() {
+        if found is .Some(_) { break }
+        for j in 0..meta.repos.len() {
+            if found is .Some(_) { break }
+            let rn = meta.repos[j].0.clone()
+            if libs[i].l == rn || libs[i].l.ends_with(".$rn") {
+                let idx = meta.repos[j].1
+                if idx < libs[i].a.len() {
+                    let ent = libs[i].a[idx].clone()
+                    if ent.p != grafel.types.NONE {
+                        if meta.tables.get_cloned(ent.p) is .Some(tr) {
+                            found = .Some(tr)
+                            found_rule = meta.repo_ids[j].clone()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let .Some(tr) = found else { return }
+    let write = repo_is_write(name, hit, meta)
+    let pending = grafel.linkout.PENDING + o.ents.len().to_u32()
+    o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
+    let kind: u8 = if write { 15 } else { 14 }
+    grafel.linkout.out_link(mut o, from, pending, kind, 16, x.l)
+    if found_rule != "" { grafel.linkrules.hit_rule(mut counts, found_rule) }
+}

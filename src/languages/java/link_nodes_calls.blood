@@ -1,0 +1,218 @@
+/// Links the calls, references, imports and supertypes of a file to the nodes they name.
+namespace grafel.resolve.jlean
+
+priv fn lean_supers(r: R, plan: LPlan, t: u64, mut o: grafel.linkout.LOut) {
+    let line = r.types[t].l
+    let id = plan.typ[t]
+    for k in 0..r.types[t].next_all.to_u64() {
+        let at = r.types[t].sup.to_u64() + k
+        let kind: u8 = if k < r.types[t].next.to_u64() { 3 } else { 4 }
+        let up = r.sup[at].p
+        if up != grafel.types.NONE {
+            grafel.linkout.out_link(mut o, id, plan.typ[up.to_u64()], kind, 2, line)
+        } else {
+            let l = r.sup[at].l.clone()
+            let v = r.sup[at].v.clone()
+            grafel.linkout.out_text(mut o, id, kind, 4, line, "ext:$l$v")
+        }
+    }
+}
+
+/// Imports sorted by their full text.
+priv fn lean_imports(r: R, w: W, plan: LPlan, fid: u32, mut o: grafel.linkout.LOut) {
+    let all = f_imports(r, w.fi)
+    all.sort_by { a, b => std.slice.cmp(std.bytes.of_str(a), std.bytes.of_str(b)) }
+    for q in all {
+        let id = pick_fq(r, q, w.fi)
+        if id != grafel.types.NONE {
+            grafel.linkout.out_link(mut o, fid, plan.typ[id.to_u64()], 2, 2, 1)
+        } else {
+            grafel.linkout.out_text(mut o, fid, 2, 4, 1, "ext:$q")
+        }
+    }
+}
+
+priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut, mut st: grafel.resolve.java.Stats) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let .Some(from) = lean_owner(r, w, plan, x.s) else { return }
+    if x.b.len() > 0 && x.b[0] == 'r' {
+        lean_ref(r, mut w, plan, x, from, mut o, mut st)?
+        return
+    }
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 2 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
+    st.calls += 1
+    let c = call(r, mut w, x.b, p, x.s)?
+    if c.hit is .Some(h) {
+        if anonymous(r, h.t) { return }
+        let how: u8 = if h.ambiguous { 3 } else { 2 }
+        st.project += 1
+        grafel.linkout.out_link(mut o, from, plan.method[h.t.to_u64()][h.m.to_u64()], 1, how, x.l)
+    } else if c.libs.len() > 0 {
+        st.library += 1
+        let l = c.libs[0].l.clone()
+        let name = text(x.a)
+        grafel.linkout.out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
+    } else {
+        let name = text(x.a)
+        grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
+    }
+    lean_apply_call(r, mut w, rules, x, p, c, from, mut o, mut st.rules)?
+    lean_repo_link(r, mut w, x, from, c.hit, meta, mut o, mut st.rules)?
+}
+
+priv fn lean_ref(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, from: u32, mut o: grafel.linkout.LOut, mut st: grafel.resolve.java.Stats) fails { grafel.wire.Corrupt } {
+    let p = grafel.wire.split(x.b)?
+    if p.len() < 3 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
+    st.calls += 1
+    let name = text(x.a)
+    if name == "new" {
+        let a = p.at(0)
+        let t = infer(r, mut w, x.b[a.from..a.to], x.s)?
+        if t.p != grafel.types.NONE {
+            if anonymous(r, t.p) { return }
+            st.project += 1
+            grafel.linkout.out_link(mut o, from, plan.typ[t.p.to_u64()], 5, 2, x.l)
+        }
+        return
+    }
+    let c = ref_call(r, mut w, x.b, p, x.s)?
+    if c.hit is .Some(h) {
+        if anonymous(r, h.t) { return }
+        let how: u8 = if h.ambiguous { 3 } else { 2 }
+        st.project += 1
+        grafel.linkout.out_link(mut o, from, plan.method[h.t.to_u64()][h.m.to_u64()], 1, how, x.l)
+    } else if c.libs.len() > 0 {
+        st.library += 1
+        let l = c.libs[0].l.clone()
+        grafel.linkout.out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
+    } else {
+        grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
+    }
+}
+
+priv fn super_names(r: R, t: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    let row = r.types[t.to_u64()]
+    for k in 0..row.next_all.to_u64() {
+        let x = r.sup[row.sup.to_u64() + k].clone()
+        if x.p != grafel.types.NONE {
+            out.push(get(r.texts, r.types[x.p.to_u64()].fq))
+        } else if x.l != "" {
+            out.push(x.l.clone())
+        } else if x.v != "" {
+            out.push(x.v.clone())
+        }
+    }
+    out
+}
+
+priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str, t: u32, m: u32, decl_name: str, mut counts: Map<str, u64>)
+    -> Vec<(str, str)> fails { grafel.wire.Corrupt }
+{
+    let ds: u32 = 0
+    let de: u32 = 0
+    let ti: u64 = 0
+    if kind == "class" {
+        ds = t_at(r, t).s
+        de = t_at(r, t).e
+    } else if m != grafel.types.NONE {
+        ti = t.to_u64()
+        let mr = m_row(r, ti, m.to_u64())
+        ds = mr.s
+        de = mr.e
+    }
+    let decl_notes = notes_at(r, fi, ds, de)?
+    let class_notes = notes_at(r, fi, t_at(r, t).s, t_at(r, t).e)?
+    let class_names = super_names(r, t)
+    let class_name = get(r.texts, r.types[t.to_u64()].simple)
+    let pos = ds
+    let bad: Option<u64> = .None
+    let out = grafel.linkrules.facts_for(rules, kind, decl_notes, class_notes, class_names, decl_name, class_name,
+        { e, en, take =>
+            try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
+        },
+        { j => if kind == "method" && m != grafel.types.NONE { param_type_name(r, t, m, j) } else { "" } }, mut counts)?;
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    out
+}
+
+priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wire.Row, p: grafel.wire.Parts, c: Called,
+    from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let name = text(x.a)
+    let libs: Vec<str> = []
+    for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
+    let bad: Option<u64> = .None
+    let applied = grafel.linkrules.apply_call(rules, name, libs, { idx =>
+        let j = idx + 2
+        if j >= p.len() { return "" }
+        let sp = p.at(j)
+        let t = try { infer(r, mut w, x.b[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
+        grafel.linkrules.type_name(t, { id => get(r.texts, r.types[id.to_u64()].simple) })
+    }, from, x.l, mut counts)?;
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    let _ = grafel.linkout.apply_applied(mut o, applied)
+}
+
+priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], annotations: [u64], path: str,
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let on: Map<u64, Vec<grafel.emit.Note>> = []
+    for i in 0..annotations.len() {
+        let n = grafel.resolve.java.note_of(rows[annotations[i]])?
+        on.push_entry(grafel.resolve.java.range_key(n.s, n.e), move n)
+    }
+    for i in 0..annotations.len() {
+        let note = grafel.resolve.java.note_of(rows[annotations[i]])?
+        lean_annotated(r, mut w, plan, rules, note, on, path, mut o, mut counts)?
+    }
+}
+
+priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], note: grafel.emit.Note,
+    on: Map<u64, Vec<grafel.emit.Note>>, path: str, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let t = type_at(r, w, note.s)
+    if t == grafel.types.NONE { return }
+    let i = t.to_u64()
+    let kind = "field"
+    let me = plan.typ[i]
+    let mi: u32 = grafel.types.NONE
+    if r.types[i].s == note.s && r.types[i].e == note.e {
+        kind = "class"
+    } else {
+        for m in 0..m_count(r, i) {
+            let x = m_row(r, i, m)
+            if x.s == note.s && x.e == note.e && r.types[i].simple != 0 {
+                kind = "method"
+                me = plan.method[i][m]
+                mi = m.to_u32()
+            }
+        }
+    }
+    let class_key = grafel.resolve.java.range_key(r.types[i].s, r.types[i].e)
+    let class_notes: Vec<grafel.emit.Note> = on.get_cloned(class_key) ?? []
+    let mine: Vec<grafel.emit.Note> = on.get_cloned(grafel.resolve.java.range_key(note.s, note.e)) ?? []
+    let pos = note.s
+    let self_name = ""
+    if kind == "class" { self_name = get(r.texts, r.types[i].simple) }
+    else if kind == "method" {
+        for m in 0..m_count(r, i) {
+            let x = m_row(r, i, m)
+            if x.s == note.s && x.e == note.e { self_name = get(r.texts, x.name) }
+        }
+    }
+    let ready = grafel.emit.Note { name: note.name.clone(), args: note.args.clone(), s: note.s, e: note.e, line: note.line }
+    if self_name != "" {
+        ready.args.push(("$$self", grafel.wire.op(83, [std.bytes.of_str(self_name.clone())])))
+        ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(self_name.clone()))])))
+    }
+    let class_names = super_names(r, t)
+    let class_name = get(r.texts, r.types[i].simple)
+    let bad: Option<u64> = .None
+    let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, class_names, class_name,
+        { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+        { j => if kind == "method" && mi != grafel.types.NONE { param_type_name(r, t, mi, j) } else { "" } }, mut counts)?;
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    let _ = grafel.linkout.apply_applied(mut o, applied)
+    let _ = path
+}

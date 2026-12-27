@@ -1,0 +1,240 @@
+/// Finds the data stores and tables that the calls of a file name, and what writes to them.
+namespace grafel.resolve.typescript
+
+fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> DataMeta fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let meta = DataMeta { tables: [], repos: [] }
+    let ignored: Map<str, u64> = []
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if ru.on == "call" && ru.repositories.len() > 0 {
+            let repos: Vec<(str, u64)> = []
+            for j in 0..ru.repositories.len() {
+                repos.push((ru.repositories[j].name.clone(), ru.repositories[j].entity))
+            }
+            meta.repos.push(RepoGroup { repos, writes: ru.writes.clone(), rule: ru.id.clone() })
+        }
+    }
+    for fi in 0..r.p.files.len() {
+        let off = r.p.files[fi].off
+        let rows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        let at = off
+        let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+        let mark = enter(mut r, fi.to_u32())?
+        let on: Map<u64, Vec<grafel.emit.Note>> = []
+        for i in 0..rows.len() {
+            if rows[i].k != 'A' { continue }
+            let n = note_of(rows[i].clone())?
+            on.push_entry(range_key(n.s, n.e), move n)
+        }
+        let types = r.p.files[fi].types.clone()
+        for k in 0..types.len() {
+            let tid = types[k]
+            let ti = tid.to_u64()
+            let kind = r.p.types[ti].kind.clone()
+            if kind == "module" || kind == "namespace" { continue }
+            let ts = r.p.types[ti].s
+            let te = r.p.types[ti].e
+            let tname = r.p.types[ti].name.clone()
+            let notes: Vec<grafel.emit.Note> = on.get_cloned(range_key(ts, te)) ?? []
+            if notes.len() == 0 { continue }
+            let names = class_names(r, tid)
+            for ni in 0..notes.len() {
+                let note = notes[ni].clone()
+                let bad: Option<u64> = .None
+                let applied = grafel.linkrules.apply_annotation(rules, note.clone(), notes.clone(), notes.clone(),
+                    "class", 1, names.clone(), tname.clone(),
+                    { e, en, take => try { consts(mut r, e, note.s, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+                    { _ => "" }, mut ignored)?;
+                if bad is .Some(x) { fail grafel.wire.Corrupt { at: x } }
+                for ai in 0..applied.ents.len() {
+                    let e = applied.ents[ai]
+                    if e.kind == 9 && !meta.tables.contains(tid) {
+                        meta.tables.insert(tid, TableRef { name: e.name.clone(), rule: e.rule.clone(), line: e.line })
+                    }
+                }
+            }
+            if !meta.tables.contains(tid) {
+                let done = false
+                for ri in 0..rules.len() {
+                    if done { break }
+                    let ru = rules[ri]
+                    if ru.on != "class" { continue }
+                    for ni in 0..notes.len() {
+                        if done { break }
+                        if grafel.linkrules.trigger_index(ru, notes[ni].name.clone()) is .None { continue }
+                        if !grafel.linkrules.class_ok(ru, notes.clone(), names.clone(), tname.clone()) { continue }
+                        for ei in 0..ru.emit.len() {
+                            let em = ru.emit[ei]
+                            if em.fact != "" || em.kind != "SCOPE.Datastore" { continue }
+                            let sets: Vec<(str, str)> = []
+                            for vi in 0..ru.vars.len() {
+                                sets.push((ru.vars[vi].name.clone(), grafel.extract.common.snake_name(tname.clone())))
+                            }
+                            let name = grafel.linkrules.template(em.name.clone(), sets)
+                            if name != "" {
+                                meta.tables.insert(tid, TableRef { name: name.clone(), rule: ru.id.clone(), line: notes[ni].line })
+                                grafel.linkrules.hit_rule(mut counts, ru.id.clone())
+                                done = true
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        leave(mut r, mark)
+    }
+    meta
+}
+
+fn is_topic_call_rule(ru: grafel.rules.Rule) -> bool {
+    if ru.on != "call" || ru.call_method == "" { return false }
+    for i in 0..ru.emit.len() {
+        let k = ru.emit[i].kind.clone()
+        if k == "SCOPE.MessageTopic" || k == "Schedule" { return true }
+    }
+    false
+}
+
+fn lib_matches_name(l: str, want: str) -> bool {
+    l == want || l.ends_with(".$want")
+}
+
+fn datastore_in_type(mut r: R, meta: DataMeta, t: grafel.types.Typ, d: u64) -> Option<TableRef> fails { grafel.wire.Corrupt } {
+    if d > 10 { return .None }
+    if t.p != grafel.types.NONE {
+        if meta.tables.get_cloned(t.p) is .Some(tr) { return .Some(tr) }
+        super_of(mut r, t.p)?
+        let sups = r.p.types[t.p.to_u64()].supers.clone()
+        let params = r.p.types[t.p.to_u64()].tparams.clone()
+        let b = grafel.types.bind(params, t.a.clone())
+        for i in 0..sups.len() {
+            let sub = grafel.types.subst(sups[i].clone(), b.clone())
+            match datastore_in_type(mut r, meta, sub, d + 1)? {
+                .Some(tr) => return .Some(tr),
+                .None => {}
+            }
+        }
+    }
+    for i in 0..t.a.len() {
+        match datastore_in_type(mut r, meta, t.a[i].clone(), d + 1)? {
+            .Some(tr) => return .Some(tr),
+            .None => {}
+        }
+    }
+    .None
+}
+
+fn expr_datastore(mut r: R, meta: DataMeta, e: [u8], pos: u32) -> Option<TableRef> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let t = infer(mut r, e, pos)?
+    match datastore_in_type(mut r, meta, t, 0)? {
+        .Some(tr) => return .Some(tr),
+        .None => {}
+    }
+    if e[0] == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 1 {
+            let x0 = part(p, 0)?
+            let t2 = infer(mut r, e[x0.from..x0.to], pos)?
+            match datastore_in_type(mut r, meta, t2, 0)? {
+                .Some(tr) => return .Some(tr),
+                .None => {}
+            }
+        }
+    }
+    .None
+}
+
+fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts,
+    from: u32, rows: [grafel.wire.Row], mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    if meta.repos.len() == 0 { return }
+    let method = text(x.a)
+    let gi: u64 = 999999
+    let li: u64 = 0
+    for g in 0..meta.repos.len() {
+        if gi != 999999 { break }
+        for rp in 0..meta.repos[g].repos.len() {
+            if gi != 999999 { break }
+            let rn = meta.repos[g].repos[rp].0.clone()
+            for k in 0..c.libs.len() {
+                if lib_matches_name(c.libs[k].l.clone(), rn.clone()) {
+                    gi = g
+                    li = k
+                    break
+                }
+            }
+        }
+    }
+    if gi == 999999 { return }
+    let lib = c.libs[li].clone()
+    let tref: Option<TableRef> = .None
+    match datastore_in_type(mut r, meta, lib.clone(), 0)? {
+        .Some(tr) => tref = .Some(tr),
+        .None => {}
+    }
+    if tref is .None && bits.len() >= 2 {
+        let rv = bits.at(0)
+        let re = e[rv.from..rv.to]
+        if re.len() > 0 && re[0] == 'f' {
+            let rp = grafel.wire.split(re)?
+            if rp.len() >= 2 {
+                let ob = rp.at(0)
+                let pr = rp.at(1)
+                let oe = re[ob.from..ob.to]
+                if oe.len() == 1 && oe[0] == 't' {
+                    let fname = text(re[pr.from..pr.to])
+                    let at = type_at(r, x.s)
+                    let ft = field_of(mut r, self_typ(r, at), fname.clone())?
+                    if ft.t != grafel.types.NONE && ft.f < r.p.types[ft.t.to_u64()].fields.len() {
+                        let fs = r.p.types[ft.t.to_u64()].fields[ft.f].s
+                        for j in 0..rows.len() {
+                            let fr = rows[j]
+                            if fr.k != 'F' || fr.s != fs || text(fr.a) != fname { continue }
+                            for q in 0..rows.len() {
+                                let c2 = rows[q]
+                                if c2.k != 'C' || c2.s < fr.s || c2.e > fr.e { continue }
+                                let ce = call_expr_of(c2.b)?
+                                let cb = grafel.wire.split(ce)?
+                                if cb.len() < 3 { continue }
+                                for ai in 2..cb.len() {
+                                    let sp = cb.at(ai)
+                                    let arg = ce[sp.from..sp.to]
+                                    match expr_datastore(mut r, meta, arg, c2.s)? {
+                                        .Some(tr) => { tref = .Some(tr); break },
+                                        .None => {}
+                                    }
+                                    if tref is .Some(_) { break }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if tref is .None {
+        for ai in 2..bits.len() {
+            let sp = bits.at(ai)
+            let arg = e[sp.from..sp.to]
+            match expr_datastore(mut r, meta, arg.clone(), x.s)? {
+                .Some(tr) => { tref = .Some(tr); break },
+                .None => {}
+            }
+        }
+    }
+    let .Some(tr) = tref else { return }
+    // Raw SQL is not a read or a write until its text is read.
+    if method == "query" { return }
+    let write = false
+    for wi in 0..meta.repos[gi].writes.len() {
+        if method.starts_with(meta.repos[gi].writes[wi].clone()) { write = true }
+    }
+    let kind: u8 = if write { 15 } else { 14 }
+    let idx = o.ents.len().to_u32()
+    o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
+    grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + idx, kind, 16, x.l)
+    grafel.linkrules.hit_rule(mut counts, meta.repos[gi].rule.clone())
+}

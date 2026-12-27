@@ -51,9 +51,8 @@
  "src/index/log.blood": {
   "repeated functions": 1
  },
- "src/index/steps.blood": {
-  "languages named": 1,
-  "lines": 852
+ "src/index/steps_parts.blood": {
+  "languages named": 1
  },
  "src/languages/csharp/extract.blood": {
   "repeated functions": 1
@@ -73,8 +72,7 @@
  "src/languages/java/link_load.blood": {
   "repeated functions": 2
  },
- "src/languages/java/link_nodes.blood": {
-  "lines": 953,
+ "src/languages/java/link_nodes_wire.blood": {
   "repeated functions": 1
  },
  "src/languages/java/types.blood": {
@@ -101,8 +99,7 @@
  "src/languages/typescript/link_load.blood": {
   "repeated functions": 1
  },
- "src/languages/typescript/link_nodes.blood": {
-  "lines": 824,
+ "src/languages/typescript/link_nodes_declare.blood": {
   "repeated functions": 3
  },
  "src/link/facts.blood": {
@@ -227,9 +224,6 @@
  },
  "src/systems/values/tree.blood": {
   "repeated functions": 1
- },
- "src/systems/values/value.blood": {
-  "lines": 883
  },
  "src/systems/values/wrappers.blood": {
   "languages named": 2

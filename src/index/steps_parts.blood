@@ -1,0 +1,161 @@
+/// The parts of an index run: one per language, with its files, its graph and its copies.
+namespace grafel
+
+/// One language of several, as `index_all` holds it: its plan, its sources and what `look` saw of them.
+struct Part { lang: str, plan: grafel.facts.Plan, sources: Vec<str>, seen: grafel.facts.Seen, lock: str }
+
+/// One language of several: facts, entities and links into its own folder, and no graph. Each stage takes the
+/// folder's stage lock. `at` is when the stamps were taken. Returns whether a stage ran.
+priv fn index_part(root: str, part: Part, at: u64, o: Opts, list: RunList, mut t: Spent)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
+    fails { Usage, Unanswered, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName,
+        grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, grafel.facts.Busy, StageFailed } {
+    let lang = part.lang.clone()
+    let dir = part.plan.dir.clone()
+    let t_look = std.perf.now_ns()
+    let ok = grafel.facts.holds(part.plan, part.sources, part.seen, list.gv, false)
+    t.looked += std.perf.now_ns() - t_look
+    if ok {
+        log_append(o.log.clone(), std.bytes.of_str("up to date: nothing changed\n"))?
+        return
+    }
+    let t_rec = std.perf.now_ns()
+    let before = grafel.facts.before_of(part.plan, part.sources, at, part.seen, list.gv, list.asked)?
+    put_list(o, list)?
+    t.records += std.perf.now_ns() - t_rec
+    step(o, ["stage-facts", lang.clone(), root.clone(), dir.clone()], mut t)?
+    step(o, ["stage-lean-resolve", lang.clone(), dir.clone()], mut t)?
+    let t_end = std.perf.now_ns()
+    let _ = grafel.facts.record_part(part.plan, part.sources, before)?
+    t.records += std.perf.now_ns() - t_end
+}
+
+/// Removes a graph from the folder of one language (an earlier version left one there): nothing keeps it current.
+priv fn drop_graph(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for f in grafel.facts.old_graph_files() {
+        let path = std.path.join(dir, f)
+        if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+    }
+}
+
+priv fn write_failure(mut m: grafel.metrics.IndexLine, t: Spent, code: u8, error: str)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, bloody.sqlite.DbFlat } {
+    m.steps = t.step_list.clone()
+    m.cpu_ns = t.cpu_ns
+    m.exit_code = code
+    m.error = error.clone()
+    if grafel.metrics.enabled() { grafel.metrics.write_index(m) }
+}
+
+/// The one line of a run that took files over from another folder: the sources of the languages
+/// whose record was made elsewhere that git vouches for (taken) or not (opened).
+priv fn report_worktree(root: str, from: str, dir: str, parts: Vec<Part>, gv: grafel.facts.GitView) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let n: u64 = 0
+    let m: u64 = 0
+    let k: u64 = 0
+    let f: u64 = 0
+    let z: u64 = 0
+    for part in parts {
+        let (a, b, c, d, e) = grafel.facts.worktree_counts(gv, root, part.sources.clone())?
+        n += a
+        m += b
+        k += c
+        f += d
+        z += e
+    }
+    if n == 0 { return }
+    let other = if from == "" { "another folder" } else { from.clone() }
+    log_text(dir, "worktree: $n files taken from $other, $m opened ($k changed, $f with a filter, $z of another size)\n")?
+}
+
+/// `--from <other>`: when `dir` has no run record and `other` has one, the files of `other` are copied into `dir`, under `other`'s lock so they are one state.
+/// Run records and outputs that name a path are not copied; a stage with no record makes its output again. Nothing is copied when `dir` has a record.
+priv fn clone_from(other: str, dir: str, mark: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, bloody.sqlite.DbError, grafel.facts.Busy } {
+    if other == "" || other == dir || std.sys.Fs.exists("$dir/run.record")? || !std.sys.Fs.exists("$other/run.record")? { return }
+    let theirs = try { std.sys.Fs.read(std.path.join(other.clone(), "program"))? } catch { std.sys.IoError { .. } => return }
+    if (std.text.from_utf8_slice(theirs.view_of()) ?? "") != mark { return }
+    let src_lock = grafel.facts.lock(other, true)?
+    defer std.sys.Fs.close_quiet(move src_lock)
+    let n = copy_tree(other, dir, 0)?
+    // The run record of each language folder says where it was; it is taken over for this folder.
+    for e in std.sys.Fs.list(dir)? {
+        if std.sys.Fs.stat("$dir/${e.name}")?.kind is .Dir { let _ = grafel.facts.take_over("$other/${e.name}", "$dir/${e.name}") }
+    }
+    log_text(dir, "from $other: $n files copied\n")?
+}
+
+/// Copies every file of the folder `from` into `to`, the folders under it too, except what `clone_from` leaves out.
+priv fn copy_tree(from: str, to: str, depth: u64) -> u64 needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError } {
+    std.sys.Fs.make_dir_all(to)?
+    let n: u64 = 0
+    for e in std.sys.Fs.list(from)? {
+        let a = "$from/${e.name}"
+        let b = "$to/${e.name}"
+        if std.sys.Fs.stat(a)?.kind is .Dir {
+            n += copy_tree(a, b, depth + 1)?
+        } else if left_out_of_copy(e.name, depth) {
+            continue
+        } else {
+            if std.sys.Fs.exists(b)? { std.sys.Fs.remove(b)? }
+            let _ = bloody.sqlite.copy_file(a, b, false)?
+            n += 1
+        }
+    }
+    n
+}
+
+/// The files `clone_from` leaves out: locks and temporary files, the run records (identity-bound), and the outputs that
+/// name paths (a folder or a root by its absolute path, the sources CDK read, what was said about them).
+priv fn left_out_of_copy(name: str, depth: u64) -> bool {
+    // The run record of a language folder is taken over (take_over); the other records are made again.
+    if name == "run.record" && depth > 0 { return false }
+    // The files the gates passed over: entries of another folder are believed only through git's word (facts.blood).
+    if name.starts_with("gates.") && name.ends_with(".record") { return false }
+    if name == "program" || name == "index.log" { return true }
+    if name == grafel.files.run_name() { return true }
+    if name.ends_with(".record") || name.ends_with(".lock") || name.ends_with(".tmp") || name.ends_with(".part") { return true }
+    let names: Vec<str> = ["inputs", "extra.inputs", "src.path", "open.txt", "said.txt", "join.said", "resolve.said", "stage.said"]
+    names.contains(name) || name.ends_with(".said")
+}
+
+/// `stage-facts <lang> <root> <dir>`: extracts the facts of one language and writes its log lines.
+priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
+    fails { Usage, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
+        bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName } {
+    let l = lang_of(lang)?
+    // The record of the folder is trusted only for the plan it was made from (`who`): the same as the run's record.
+    let p = plan(lang, root, dir, no_calls)?
+    p.lean = lean
+    let who = grafel.facts.identity_of(p)?
+    // When the run began, by the list it wrote; 0 by hand.
+    let now: u64 = 0
+    let names: Vec<str> = []
+    let gv = grafel.facts.no_git()
+    if files != "" {
+        let (n, g, _, began) = grafel.files.get(files)?
+        names = n
+        gv = g
+        now = began
+    } else {
+        // Started by hand: the list is asked of git, and git's ids when they pay.
+        names = grafel.files.all(root)?
+    }
+    let sources = grafel.facts.of_lang(names.view_of(), l)
+    if files == "" {
+        let seen = grafel.facts.look(p, sources)
+        // Without a clock nothing changed since git was asked is assumed: the stamps are taken before.
+        if grafel.facts.pays(seen) { gv = grafel.facts.git_view(root, l) }
+    }
+    let s = grafel.facts.write(root, dir, grammar_root()?, l, grafel.facts.Options { no_calls, who, now }, sources, gv)?
+    // The trees of the files CDK needs that have no facts, when there is CDK (docs/formats.md, the calls tree).
+    if l == .TypeScript { grafel.cdk.discover(root, dir, pack_of(l)?, files)? }
+    // Resolve reads the repository root from src.path to find the input files of the table.
+    grafel.facts.write_publish("$dir/src.path", std.bytes.of_str(root))?
+    let logdir = grafel.facts.list_into(dir.clone(), lang.clone(), s.anew.clone(), s.before.view_of())?
+    let b = std.bytes.Bytes.new()
+    b.push_str("files ${s.files}, with errors ${s.with_errors}, reused ${s.reused}\n")
+    for p in s.problems { b.push_str("grafel: left out ${p.path}: ${p.why}\n") }
+    log_append(log_file(logdir), b.view_of())?
+}

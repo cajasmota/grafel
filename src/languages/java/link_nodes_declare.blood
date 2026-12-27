@@ -1,0 +1,289 @@
+/// Declares the nodes and types of a file in the lean form, and merges what the linkouts add.
+namespace grafel.resolve.jlean
+
+priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>) -> LPlan fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let p = LPlan { file: [], typ: [], method: [] }
+    for _ in 0..r.types.len() {
+        p.typ.push(NONE)
+        p.method.push([])
+    }
+    let empty = lw_str(mut r.texts, mut w, "")
+    let repo = lw_node(mut w, 0, 0, NONE, NONE, empty, NONE, 0, 0)
+    let folders: Map<str, u32> = []
+    for fi in 0..r.files.len() {
+        let path = f_path(r, fi.to_u32())
+        let owner = repo
+        let from: u64 = 0
+        let i: u64 = 0
+        while i < path.len() {
+            if path.byte(i) == '/' {
+                let dir: str = path[0..i].clone()
+                if folders.get_cloned(dir) is .Some(n) {
+                    owner = n
+                } else {
+                    let part: str = path[from..i].clone()
+                    let name = lw_str(mut r.texts, mut w, part)
+                    owner = lw_node(mut w, 1, 0, owner, NONE, name, NONE, 0, 0)
+                    folders.insert(dir, owner)
+                }
+                from = i + 1
+            }
+            i += 1
+        }
+        let base: str = path[from..path.len()].clone()
+        let name = lw_str(mut r.texts, mut w, base)
+        let package = f_pkg(r, fi.to_u32())
+        let pkg = lw_str(mut r.texts, mut w, package)
+        p.file.push(lw_node(mut w, 2, file_form, owner, NONE, name, pkg, 0, 0))
+    }
+    let seen: Map<(u64, u64), u32> = []
+    let fields: Map<u64, bool> = []
+    for fi in 0..r.files.len() {
+        let first = r.files[fi].ty.to_u64()
+        for t in first..first + r.files[fi].nty.to_u64() {
+            if r.types[t].simple == 0 { continue }
+            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, rules, mut sw, mut unk, mut counts)?
+        }
+    }
+    p
+}
+
+priv fn lean_declare_type(mut r: R, mut w: LW, mut p: LPlan, fi: u64, t: u64, mut seen: Map<(u64, u64), u32>, mut fields: Map<u64, bool>,
+    rules: [grafel.rules.Rule], mut sw: W, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    sw.fi = fi.to_u32()
+    sw.locals.clear()
+    sw.memo.clear()
+    let owner = p.file[fi]
+    let dots = std.bytes.Bytes.new()
+    let o = r.types[t].parent
+    while o != grafel.types.NONE {
+        let oi = o.to_u64()
+        if r.types[oi].simple != 0 {
+            owner = p.typ[oi]
+            break
+        }
+        dots.push_byte('.')
+        o = r.types[oi].parent
+    }
+    let simple = get(r.texts, r.types[t].simple)
+    dots.push_str(simple)
+    let own = dots.into_str_lossy()
+    let kind = get(r.texts, r.types[t].kind)
+    let form = lean_form(kind)?
+    let name = lw_str(mut r.texts, mut w, own)
+    let key = key_text(3, owner, name, 0)
+    let n: u32 = 0
+    let made_type = false
+    if seen.get_cloned(key) is .Some(have) {
+        n = have
+    } else {
+        let length = r.types[t].el - r.types[t].l + 1
+        n = lw_node(mut w, 3, form, owner, p.file[fi], name, NONE, r.types[t].l, length)
+        seen.insert(key, n)
+        made_type = true
+    }
+    p.typ[t] = n
+    if made_type {
+        let fs = facts_of(r, mut sw, rules, fi.to_u32(), "class", t.to_u32(), grafel.types.NONE, "", mut counts)?
+        for f in fs {
+            let k = lw_str(mut r.texts, mut w, f.0)
+            let v = lw_str(mut r.texts, mut w, f.1)
+            w.buf.push_byte('P')
+            w.buf.push_byte(0)
+            grafel.wire.put_uvarint(mut w.buf, k.to_u64())
+            grafel.wire.put_uvarint(mut w.buf, v.to_u64())
+        }
+    }
+    let ids: Vec<u32> = Vec.with_capacity(m_count(r, t))
+    for m in 0..m_count(r, t) {
+        let x = m_row(r, t, m)
+        let form: u8 = if x.ret == 0 { 7 } else { 6 }
+        let name = lw_id(r.texts, mut w, x.name)
+        let all = std.bytes.Bytes.new()
+        for j in 0..x.npar.to_u64() {
+            if j > 0 { all.push_byte(';') }
+            let part = get(r.texts, m_param(r, x, j))
+            all.push_str(part)
+        }
+        let params = all.into_str_lossy()
+        let more = lw_str(mut r.texts, mut w, params)
+        let key = key_text(4, n, name, more)
+        let made_method = false
+        if seen.get_cloned(key) is .Some(have) {
+            ids.push(have)
+        } else {
+            let id = lw_node(mut w, 4, form, n, p.file[fi], name, more, x.l, x.el - x.l + 1)
+            seen.insert(key, id)
+            ids.push(id)
+            made_method = true
+        }
+        if made_method {
+            grafel.lean.Unknowns.add(mut unk, get(r.texts, x.name))
+            let fs = facts_of(r, mut sw, rules, fi.to_u32(), "method", t.to_u32(), m.to_u32(), get(r.texts, x.name), mut counts)?
+            for f in fs {
+                let k = lw_str(mut r.texts, mut w, f.0)
+                let v = lw_str(mut r.texts, mut w, f.1)
+                w.buf.push_byte('P')
+                w.buf.push_byte(0)
+                grafel.wire.put_uvarint(mut w.buf, k.to_u64())
+                grafel.wire.put_uvarint(mut w.buf, v.to_u64())
+            }
+        }
+    }
+    p.method[t] = ids
+    for f in 0..f_count(r, t) {
+        let x = f_row(r, t, f)
+        let name = lw_id(r.texts, mut w, x.name)
+        let typ = lw_id(r.texts, mut w, x.typ)
+        let key = n.to_u64() * 4294967296 + name.to_u64()
+        if !fields.contains(key) {
+            fields.insert(key, true)
+            w.buf.push_byte('F')
+            grafel.wire.put_uvarint(mut w.buf, n.to_u64())
+            grafel.wire.put_uvarint(mut w.buf, name.to_u64())
+            grafel.wire.put_uvarint(mut w.buf, typ.to_u64())
+            grafel.wire.put_uvarint(mut w.buf, r.types[t].l.to_u64())
+        }
+    }
+}
+
+priv fn lean_owner(r: R, w: W, plan: LPlan, p: u32) -> Option<u32> {
+    let (t, m) = method_at(r, w, p, true)
+    if t == grafel.types.NONE { return .None }
+    if m == grafel.types.NONE { return .Some(plan.typ[t.to_u64()]) }
+    .Some(plan.method[t.to_u64()][m.to_u64()])
+}
+
+priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, rules: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut,
+    mut st: grafel.resolve.java.Stats)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let path = grafel.resolve.java.frame_rows(body, mut rows, mut spare)?
+    rows.sort_by { a, b => a.s.cmp(b.s) }
+    w.locals.clear()
+    w.memo.clear()
+    for i in 0..rows.len() {
+        let k = rows[i].k
+        if k == 'V' || k == 'W' || k == 'H' { add_local(mut w, rows[i]) }
+    }
+    let fi = w.fi.to_u64()
+    let fid = plan.file[fi]
+    let first = r.files[fi].ty.to_u64()
+    for t in first..first + r.files[fi].nty.to_u64() {
+        if r.types[t].simple != 0 { lean_supers(r, plan, t, mut o) }
+    }
+    lean_imports(r, w, plan, fid, mut o)
+    let annotations: Vec<u64> = []
+    for i in 0..rows.len() {
+        let k = rows[i].k
+        if k == 'A' {
+            annotations.push(i)
+        } else if k == 'N' {
+            if lean_owner(r, w, plan, rows[i].s) is .Some(from) {
+                let at = type_at(r, w, rows[i].s)
+                let t = typ(r, mut w, text(rows[i].a), w.fi, at, [])
+                if t.p != grafel.types.NONE { grafel.linkout.out_link(mut o, from, plan.typ[t.p.to_u64()], 5, 2, rows[i].l) }
+            }
+        } else if k == 'C' {
+            lean_call(r, mut w, plan, rows[i], rules, meta, mut o, mut st)?
+        }
+    }
+    lean_framework(r, mut w, plan, rules, rows, annotations, path, mut o, mut st.rules)?
+}
+
+priv fn lean_entity(mut t: Texts, mut w: LW, e: grafel.linkout.LEnt, file: u32, mut seen: Map<(u64, u64), u32>) -> u32 {
+    let name = lw_str(mut t, mut w, e.name)
+    let rule = lw_str(mut t, mut w, e.rule)
+    let owner = if e.shared { NONE } else { file }
+    let key = key_text(e.kind, owner, name, 0)
+    if seen.get_cloned(key) is .Some(n) { return n }
+    let n = lw_node(mut w, e.kind, 0, owner, owner, name, rule, e.line, 0)
+    seen.insert(key, n)
+    n
+}
+
+priv fn lean_merge(mut t: Texts, mut w: LW, o: grafel.linkout.LOut, file: u32, mut seen: Map<(u64, u64), u32>, mut unk: grafel.lean.Unknowns, mut st: grafel.resolve.java.Stats) fails { grafel.emit.BadEmit } {
+    for i in 0..o.links.len() {
+        let l = o.links[i]
+        let from = l.from
+        let to = l.to.to_u64() * 2
+        let bound = l.bound
+        if l.text != NONE {
+            let text_s = o.texts[l.text.to_u64()].clone()
+            if l.kind == 1 && text_s.starts_with("?") {
+                let name = text_s[1..text_s.len()].clone()
+                if grafel.lean.Unknowns.take(mut unk, from, name) {
+                    st.unresolved += 1
+                } else {
+                    st.left_out += 1
+                    continue
+                }
+            }
+        }
+        if bound >= 16 {
+            let e: u64 = 0
+            if from >= grafel.linkout.PENDING {
+                e = (from - grafel.linkout.PENDING).to_u64()
+                from = lean_entity(mut t, mut w, o.ents[e], file, mut seen)
+            } else {
+                e = (l.to - grafel.linkout.PENDING).to_u64()
+                to = lean_entity(mut t, mut w, o.ents[e], file, mut seen).to_u64() * 2
+            }
+            bound = 16 + lw_rule(mut t, mut w, o.ents[e].rule)?
+        } else if l.text != NONE {
+            to = lw_str(mut t, mut w, o.texts[l.text.to_u64()]).to_u64() * 2 + 1
+        }
+        w.buf.push_byte('L')
+        grafel.wire.put_uvarint(mut w.buf, from.to_u64())
+        grafel.wire.put_uvarint(mut w.buf, l.kind.to_u64())
+        grafel.wire.put_uvarint(mut w.buf, bound.to_u64())
+        grafel.wire.put_uvarint(mut w.buf, to)
+        grafel.wire.put_uvarint(mut w.buf, l.line.to_u64())
+    }
+}
+
+priv fn lw_insert_facts(mut t: Texts, mut w: LW, u: grafel.lean.Unknowns) {
+    let items = grafel.lean.Unknowns.left_items(u)
+    if items.len() == 0 { return }
+    let new_strs = std.bytes.Bytes.new()
+    let blocks: Map<u32, std.bytes.Bytes> = []
+    for it in items {
+        let block = std.bytes.Bytes.new()
+        let k = lw_str_in(mut t, mut w, "calls left out", mut new_strs)
+        let v = lw_str_in(mut t, mut w, "${it.1}", mut new_strs)
+        block.push_byte('P')
+        block.push_byte(0)
+        grafel.wire.put_uvarint(mut block, k.to_u64())
+        grafel.wire.put_uvarint(mut block, v.to_u64())
+        blocks.insert(it.0, block)
+    }
+    let old = w.buf.view_of().to_vec()
+    let old_strs = std.bytes.Bytes.new()
+    let at: u64 = 8
+    while at < old.len() {
+        let end = lw_record_end(old, at)
+        if old[at] == 'S' { old_strs.push_bytes(old[at..end]) }
+        at = end
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(old[0..8])
+    out.push_bytes(old_strs.view_of())
+    out.push_bytes(new_strs.view_of())
+    at = 8
+    let node: u32 = 0
+    while at < old.len() {
+        let end = lw_record_end(old, at)
+        let tag = old[at]
+        if tag != 'S' {
+            out.push_bytes(old[at..end])
+            if tag == 'N' {
+                if blocks.get_cloned(node) is .Some(block) { out.push_bytes(block.view_of()) }
+                node += 1
+            }
+        }
+        at = end
+    }
+    w.buf = out
+}

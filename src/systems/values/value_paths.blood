@@ -1,0 +1,297 @@
+/// Splits a value into the paths it can stand for, and reads the path of a text.
+namespace grafel.values
+
+pub fn splits(mut vs: Values, v: u32) -> Vec<u32> {
+    let t = vs.vals[v.to_u64()].kind
+    let at = vs.vals[v.to_u64()].start
+    let n = vs.vals[v.to_u64()].len
+    if t == K_ALT {
+        let out: Vec<u32> = []
+        for i in 0..n { out.push(vs.kids[(at + i)]) }
+        return out
+    }
+    if t == K_O {
+        let entries = n / 2
+        for i in 0..entries {
+            let k = vs.kids[(at + i * 2)]
+            let val = vs.kids[(at + i * 2 + 1)]
+            if vs.vals[k.to_u64()].kind == K_UNDEF && vs.vals[val.to_u64()].kind == K_ALT {
+                let aat = vs.vals[val.to_u64()].start
+                let an = vs.vals[val.to_u64()].len
+                let out: Vec<u32> = []
+                for j in 0..an {
+                    let x = vs.kids[(aat + j)]
+                    let ks: Vec<u32> = []
+                    for q in 0..i * 2 { ks.push(vs.kids[(at + q)]) }
+                    ks.push(k)
+                    ks.push(x)
+                    for q in i * 2 + 2..n { ks.push(vs.kids[(at + q)]) }
+                    out.push(make(mut vs, K_O, 0, 0, ks.view_of()))
+                }
+                return out
+            }
+        }
+    }
+    let one: Vec<u32> = [v]
+    one
+}
+
+fn join(left: Vec<(Vec<Tok>, Map<u64, u8>)>, right: Vec<(Vec<Tok>, Map<u64, u8>)>) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
+    let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
+    for x in left {
+        for y in right {
+            if compatible(x.1, y.1) {
+                let toks: Vec<Tok> = []
+                for t in x.0 { toks.push(t.clone()) }
+                for t in y.0 { toks.push(t.clone()) }
+                let cond: Map<u64, u8> = x.1.clone()
+                for k in y.1.keys_view() { cond.insert(k, y.1.get_cloned(k) ?? 0) }
+                out.push((toks, cond))
+            }
+        }
+    }
+    if out.len() > MAX_ALT * 2 { out.truncate(MAX_ALT * 2) }
+    out
+}
+
+fn compatible(c: Map<u64, u8>, d: Map<u64, u8>) -> bool {
+    for k in d.keys_view() {
+        let dv = d.get_cloned(k) ?? 0
+        let cv = c.get_cloned(k) ?? dv
+        if cv != dv { return false }
+    }
+    true
+}
+
+fn cond_key(fid: u32, cond: u32) -> u64 {
+    fid.to_u64() * 4294967296 + cond.to_u64()
+}
+
+pub fn expandc(mut vs: Values, v: u32) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
+    let t = vs.vals[v.to_u64()].kind
+    if t == K_S {
+        let toks: Vec<Tok> = [Tok { kind: TOK_TEXT, text: text_of(vs, v), prof: "" }]
+        let cond: Map<u64, u8> = []
+        let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
+        out.push((toks, cond))
+        return out
+    }
+    if t == K_SET {
+        let toks: Vec<Tok> = [Tok { kind: TOK_SET, text: text_of(vs, v), prof: "" }]
+        let cond: Map<u64, u8> = []
+        let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
+        out.push((toks, cond))
+        return out
+    }
+    if t == K_PROF {
+        let inner = vs.kids[vs.vals[v.to_u64()].start]
+        let p = vs.texts[vs.vals[v.to_u64()].a.to_u64()].clone()
+        let sub = expandc(mut vs, inner)
+        let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
+        for item in move sub {
+            let (toks, cond) = item
+            let ntoks: Vec<Tok> = []
+            for tk in toks {
+                ntoks.push(Tok { kind: tk.kind, text: tk.text.clone(), prof: p.clone() })
+            }
+            out.push((ntoks, cond))
+        }
+        return out
+    }
+    if t == K_CAT {
+        let at = vs.vals[v.to_u64()].start
+        let n = vs.vals[v.to_u64()].len
+        let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
+        let toks: Vec<Tok> = []
+        let cond: Map<u64, u8> = []
+        out.push((toks, cond))
+        for i in 0..n {
+            let x = vs.kids[(at + i)]
+            let right = expandc(mut vs, x)
+            out = join(out, right)
+        }
+        return out
+    }
+    if t == K_ALT {
+        let at = vs.vals[v.to_u64()].start
+        let n = vs.vals[v.to_u64()].len
+        let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
+        for i in 0..n {
+            let x = vs.kids[(at + i)]
+            let sub = expandc(mut vs, x)
+            for item in move sub { out.push(item) }
+        }
+        if out.len() > MAX_ALT * 2 { out.truncate(MAX_ALT * 2) }
+        return out
+    }
+    if t == K_CH {
+        let at = vs.vals[v.to_u64()].start
+        let f = vs.vals[v.to_u64()].a
+        let cb = vs.vals[v.to_u64()].b
+        let ta = vs.kids[at]
+        let ea = vs.kids[(at + 1)]
+        let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
+        let ck = cond_key(f, cb)
+        for br in 0..2u64 {
+            let branch = if br == 0 { ta } else { ea }
+            let sub = expandc(mut vs, branch)
+            for item in move sub {
+                let (toks, cond) = item
+                let bv = br.to_u8()
+                let have = cond.get_cloned(ck) ?? bv
+                if have == bv {
+                    cond.insert(ck, bv)
+                    out.push((toks, cond))
+                }
+            }
+        }
+        return out
+    }
+    if t == K_PRE {
+        let at = vs.vals[v.to_u64()].start
+        let base = vs.kids[at]
+        let left = expandc(mut vs, base)
+        let slash: Vec<Tok> = [Tok { kind: TOK_TEXT, text: "/", prof: "" }]
+        let cond: Map<u64, u8> = []
+        let right: Vec<(Vec<Tok>, Map<u64, u8>)> = [(slash, cond)]
+        return join(left, right)
+    }
+    if t == K_CO {
+        let at = vs.vals[v.to_u64()].start
+        let b = vs.kids[(at + 1)]
+        let r = expandc(mut vs, b)
+        if r.len() == 1 && r[0].0.len() == 1 && r[0].0[0].kind == TOK_ANY {
+            let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "", prof: "" }]
+            let cond: Map<u64, u8> = []
+            let out: Vec<(Vec<Tok>, Map<u64, u8>)> = [(toks, cond)]
+            return out
+        }
+        return r
+    }
+    let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "", prof: "" }]
+    let cond: Map<u64, u8> = []
+    let out: Vec<(Vec<Tok>, Map<u64, u8>)> = [(toks, cond)]
+    out
+}
+
+pub fn tok_profile(toks: [Tok]) -> str {
+    for t in toks { if t.prof != "" { return t.prof.clone() } }
+    "".clone()
+}
+
+pub fn expand(mut vs: Values, v: u32) -> Vec<Vec<Tok>> {
+    let es = expandc(mut vs, v)
+    let out: Vec<Vec<Tok>> = []
+    for item in move es {
+        let (toks, _) = item
+        out.push(toks)
+    }
+    out
+}
+
+fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+fn is_word(b: u8) -> bool { is_letter(b) || is_digit(b) || b == '_' || b >= 128 }
+
+fn is_scheme(b: u8) -> bool { is_word(b) || b == '+' || b == '.' || b == '-' }
+
+fn is_before_glue(b: u8) -> bool { is_word(b) || b == '.' || b == '=' || b == '-' }
+
+pub fn path_of(toks: [Tok]) -> (str, bool) {
+    let i: u64 = 0
+    let tail = false
+    while i < toks.len() {
+        let k = toks[i].kind
+        let empty = toks[i].text.len() == 0
+        if k == TOK_TEXT && !empty { break }
+        if k != TOK_TEXT { tail = true }
+        i += 1
+    }
+    let bytes: Vec<u8> = []
+    for j in i..toks.len() {
+        let t = toks[j]
+        if t.kind == TOK_TEXT {
+            let piece = std.bytes.of_str(t.text)
+            for b in piece { bytes.push(b) }
+        } else {
+            bytes.push(1)
+        }
+    }
+    let s: Vec<u8> = []
+    let matched = false
+    if bytes.len() > 0 && is_letter(bytes[0]) {
+        let j: u64 = 1
+        while j < bytes.len() && is_scheme(bytes[j]) { j += 1 }
+        if j + 3 <= bytes.len() && bytes[j] == ':' && bytes[j + 1] == '/' && bytes[j + 2] == '/' {
+            let e = j + 3
+            while e < bytes.len() && bytes[e] != '/' && bytes[e] != '?' && bytes[e] != '#' { e += 1 }
+            for k in e..bytes.len() { s.push(bytes[k]) }
+            tail = false
+            matched = true
+        }
+    }
+    if !matched && bytes.len() >= 4 && bytes[0] == 1 && bytes[1] == ':' && bytes[2] == '/' && bytes[3] == '/' {
+        let j: u64 = 4
+        while j < bytes.len() && bytes[j] != '/' { j += 1 }
+        if j < bytes.len() { for k in j..bytes.len() { s.push(bytes[k]) } }
+        matched = true
+    }
+    if !matched {
+        for k in 0..bytes.len() { s.push(bytes[k]) }
+    }
+    let q: Vec<u8> = []
+    for k in 0..s.len() {
+        if s[k] == '?' || s[k] == '#' { break }
+        q.push(s[k])
+    }
+    let r: Vec<u8> = []
+    for k in 0..q.len() {
+        if q[k] == 1 {
+            r.push('{')
+            r.push('}')
+        } else {
+            r.push(q[k])
+        }
+    }
+    let c: Vec<u8> = ['/']
+    for k in 0..r.len() {
+        let b = r[k]
+        if b == '/' {
+            if c[c.len() - 1] != '/' { c.push(b) }
+        } else {
+            c.push(b)
+        }
+    }
+    let cut = c.len()
+    let k = cut
+    while k >= 2 && c[k - 2] == '{' && c[k - 1] == '}' { k -= 2 }
+    if k < cut && k > 0 && is_before_glue(c[k - 1]) { cut = k }
+    let h: Vec<u8> = []
+    let j: u64 = 0
+    while j < cut {
+        if j + 1 < cut && c[j] == '{' && c[j + 1] == '}' {
+            let already = h.len() >= 2 && h[h.len() - 2] == '{' && h[h.len() - 1] == '}'
+            if !already { h.push('{'); h.push('}') }
+            j += 2
+        } else {
+            h.push(c[j])
+            j += 1
+        }
+    }
+    let end = h.len()
+    while end > 0 && h[end - 1] == '/' { end -= 1 }
+    let out: Vec<u8> = []
+    for k in 0..end { out.push(h[k]) }
+    let text = std.text.from_utf8(out) ?? ""
+    if text.len() == 0 { ("/", tail) } else { (text, tail) }
+}
+
+fn has_alnum(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if is_letter(b) || is_digit(b) { return true }
+    }
+    false
+}

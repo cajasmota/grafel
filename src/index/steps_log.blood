@@ -1,0 +1,71 @@
+/// The log of an index run, the times of its steps and the summary of its usage.
+namespace grafel
+
+/// The size of a log, or 0 when it cannot be read.
+priv fn log_size(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+}
+
+/// The lines added to the log since `from`, last `n` of them.
+priv fn log_tail(log: str, from: u64, n: u64) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let raw = try { std.sys.Fs.read(log)? } catch { std.sys.IoError { .. } => return out }
+    if raw.len() <= from { return out }
+    let text = std.text.from_utf8_slice(raw.view_of()[from..raw.len()]) ?? ""
+    let lines: Vec<str> = []
+    for l in text.split("\n") { if l != "" { lines.push(l.clone()) } }
+    let start = if lines.len() > n { lines.len() - n } else { 0 }
+    for i in start..lines.len() { out.push(lines[i].clone()) }
+    out
+}
+
+/// Prints the last five lines of a failed step, with its name.
+priv fn print_step_tail(log: str, from: u64, name: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let lines = log_tail(log, from, 5)
+    if lines.len() == 0 {
+        std.sys.Stdio.eprintln("grafel: $name failed")
+        return
+    }
+    std.sys.Stdio.eprintln("grafel: $name failed; its last ${lines.len()} lines:")
+    for l in lines { std.sys.Stdio.eprintln("  $l") }
+}
+
+/// Prints the time lines a step wrote into the log, when --times asks for them on stdout.
+priv fn forward_times(log: str, from: u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let raw = try { std.sys.Fs.read(log)? } catch { std.sys.IoError { .. } => return }
+    if raw.len() <= from { return }
+    let text = std.text.from_utf8_slice(raw.view_of()[from..raw.len()]) ?? ""
+    for l in text.split("\n") {
+        if l.starts_with("time ") { std.sys.Stdio.write_out("$l\n")? }
+    }
+}
+
+/// The CPU time and peak resident size used so far.
+priv fn usage_now() -> (u64, u64) needs { bloody.treesitter.TsFlat, bloody.sqlite.DbFlat } {
+    let u: [u64; 2] = [0, 0]
+    bloody.treesitter.TsFlat.usage(mut u)
+    (u[0], u[1])
+}
+
+/// Two places after the point.
+priv fn hundredths(v: u64) -> str {
+    let h = v % 100
+    let tens = h / 10
+    let ones = h % 10
+    "${v / 100}.$tens$ones"
+}
+
+/// Nanoseconds as seconds with two places after the point.
+priv fn seconds(ns: u64) -> str { hundredths(ns / 10000000) }
+
+/// Where the parent's time goes: one line on stderr for each measured part, with GRAFEL_PARENT_TIMES set. A
+/// measurement only: no normal run sets it, and nothing else depends on it.
+pub fn ptime(label: str, t0: u64) needs { std.sys.Env, std.sys.Stdio } {
+    if (std.sys.Env.var("GRAFEL_PARENT_TIMES") ?? "") == "" { return }
+    let us = (std.perf.now_ns() - t0) / 1000
+    let _ = std.sys.Stdio.eprintln("parent $label: $us us")
+}
+
+/// One language into one folder. A folder whose run record (docs/formats.md) matches these inputs is left as it is; otherwise every stage runs.
+/// The folder's lock is held for the whole run. The wall clock in ns is the record's stamp time (the time check of `grafel.facts`).
+priv fn nonneg_ns() -> u64 needs { std.sys.Clock } { let t = std.time.wall_ns(); if t < 0 { 0 } else { t.to_u64() } }
