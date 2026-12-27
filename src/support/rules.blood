@@ -37,7 +37,7 @@ fn rule_of(file: str, t: grafel.documents.Tree, n: u32) -> Rule fails { BadSuppo
 fn pair(k: str, v: str) -> str { "${jstr(k)}: $v" }
 
 /// A JSON string: quotes, backslashes and the line and tab breaks escaped.
-fn jstr(s: str) -> str {
+pub fn jstr(s: str) -> str {
     let out = std.bytes.Bytes.new()
     out.push_byte('"')
     for i in 0..s.len() {

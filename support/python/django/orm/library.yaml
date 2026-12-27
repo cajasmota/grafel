@@ -1,0 +1,47 @@
+"django.db.models":
+  methods:
+    "ForeignKey": "$T"
+    "OneToOneField": "$T"
+"django.db.models.Model":
+  methods:
+    ".objects": "django.db.models.Manager<$S>"
+    ".DoesNotExist": "Exception"
+    "save": "None"
+    "delete": "None"
+"django.db.models.Manager":
+  params:
+    - "E"
+  extends:
+    - "django.db.models.QuerySet<E>"
+  methods:
+    "get_queryset": "django.db.models.QuerySet<E>"
+"django.db.models.QuerySet":
+  params:
+    - "E"
+  methods:
+    "[]": "E"
+    "[x]": "E"
+    "all": "django.db.models.QuerySet<E>"
+    "filter": "django.db.models.QuerySet<E>"
+    "exclude": "django.db.models.QuerySet<E>"
+    "order_by": "django.db.models.QuerySet<E>"
+    "distinct": "django.db.models.QuerySet<E>"
+    "select_related": "django.db.models.QuerySet<E>"
+    "prefetch_related": "django.db.models.QuerySet<E>"
+    "using": "django.db.models.QuerySet<E>"
+    "only": "django.db.models.QuerySet<E>"
+    "annotate": "django.db.models.QuerySet<E>"
+    "select_for_update": "django.db.models.QuerySet<E>"
+    "first": "E"
+    "last": "E"
+    "get": "E"
+    "create": "E"
+    "bulk_create": "list<E>"
+    "bulk_update": "list<E>"
+    "update": "u64"
+    "delete": "tuple<u64,dict<str,u64>>"
+    "latest": "E"
+    "get_or_create": "tuple<E,bool>"
+    "update_or_create": "tuple<E,bool>"
+    "count": "u64"
+    "exists": "bool"

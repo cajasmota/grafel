@@ -10,7 +10,7 @@ pub struct Folder { rel: str, name: str, language: str, packages: Vec<str>, has_
 /// The JSON table of a folder: `<language>/<name>.json`.
 pub struct Table { language: str, name: str, text: str }
 
-struct Seen { key: str, place: str }
+pub struct Seen { key: str, place: str }
 
 pub fn folder_of(rel: str, name: str, about: [u8], has_rules: bool, rules: [u8], example: bool) -> Folder fails { BadSupport } {
     let ab = parse_about("support/$rel/about.yaml", about)?
@@ -53,7 +53,7 @@ pub fn tables(folders: Vec<Folder>) -> Vec<Table> fails { BadSupport } {
     out
 }
 
-fn seen_once(mut seen: Vec<Seen>, key: str, what: str, place: str) fails { BadSupport } {
+pub fn seen_once(mut seen: Vec<Seen>, key: str, what: str, place: str) fails { BadSupport } {
     let i: u64 = 0
     while i < seen.len() {
         if seen[i].key == key {
@@ -83,23 +83,36 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     let places: Vec<Place> = []
     folders_below(base.clone(), "", "", mut places)?
     let folders: Vec<Folder> = []
+    let libs: Vec<Lib> = []
     for p in places {
         let dir = std.path.join(base.clone(), p.rel.clone())
         let has_about = std.sys.Fs.exists(std.path.join(dir.clone(), "about.yaml"))?
         let has_rules = std.sys.Fs.exists(std.path.join(dir.clone(), "rules.yaml"))?
+        let lib_names = library_files(dir.clone())?
         if p.name == "" && has_about {
             fail BadSupport { why: "support/${p.rel}: a folder of a technology is below its first part, e.g. support/jvm/spring/data" }
         }
         if !has_about {
             if has_rules { fail BadSupport { why: "support/${p.rel}: rules.yaml needs about.yaml beside it, which names the language" } }
+            if lib_names.len() > 0 { fail BadSupport { why: "support/${p.rel}: library.yaml needs about.yaml beside it, which names the language" } }
             continue
         }
         let about = std.sys.Fs.read(std.path.join(dir.clone(), "about.yaml"))?
         let rules = if has_rules { std.sys.Fs.read(std.path.join(dir.clone(), "rules.yaml"))? } else { std.bytes.of_str("") }
         let example = std.sys.Fs.exists(std.path.join(dir.clone(), "example/expected"))?
-        folders.push(folder_of(p.rel.clone(), p.name.clone(), about, has_rules, rules, example)?)
+        let folder = folder_of(p.rel.clone(), p.name.clone(), about, has_rules, rules, example)?
+        for n in lib_names {
+            let file = "support/${p.rel}/$n"
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), n.clone()))?
+            let got = parse_library(file.clone(), folder.language.clone(), bytes)?
+            for l in got { libs.push(l.clone()) }
+        }
+        folders.push(folder)
     }
-    for t in tables(folders)? {
+    let all = tables(folders)?
+    let libt = library_tables(by_file(libs))?
+    for t in libt { all.push(t.clone()) }
+    for t in all {
         let dir = std.path.join(tables_dir.clone(), t.language.clone())
         std.sys.Fs.make_dir_all(dir.clone())?
         std.sys.Fs.write(std.path.join(dir, "${t.name}.json"), std.bytes.of_str(t.text))?

@@ -1,0 +1,5 @@
+name: SQLAlchemy
+language: python
+type: data
+packages: [sqlalchemy]
+uses: []

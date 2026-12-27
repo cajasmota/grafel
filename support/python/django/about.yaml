@@ -1,0 +1,5 @@
+name: Django
+language: python
+type: web
+packages: [django]
+uses: []

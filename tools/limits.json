@@ -17,9 +17,6 @@
  "rules/python/django.json": {
   "lines": 237
  },
- "rules/python/library.json": {
-  "lines": 314
- },
  "src/core/files.blood": {
   "lines": 803
  },

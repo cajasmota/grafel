@@ -1,0 +1,50 @@
+"sqlmodel":
+  methods:
+    "Session": "sqlmodel.Session"
+    "select": "sqlmodel.Select<$T>"
+    "insert": "sqlmodel.Insert<$T>"
+    "update": "sqlmodel.Update<$T>"
+    "delete": "sqlmodel.Delete<$T>"
+"sqlmodel.SQLModel":
+  methods:
+    "model_validate": "$S"
+    "model_dump": "any"
+    "sqlmodel_update": "any"
+"sqlmodel.Session":
+  extends:
+    - "sqlalchemy.orm.Session"
+"sqlmodel.Select":
+  params:
+    - "E"
+  methods:
+    "where": "sqlmodel.Select<E>"
+    "filter": "sqlmodel.Select<E>"
+    "order_by": "sqlmodel.Select<E>"
+    "join": "sqlmodel.Select<E>"
+    "offset": "sqlmodel.Select<E>"
+    "limit": "sqlmodel.Select<E>"
+    "distinct": "sqlmodel.Select<E>"
+    "select_from": "sqlmodel.Select<$T>"
+    "first": "E"
+    "one": "E"
+    "one_or_none": "E"
+    "all": "list<E>"
+"sqlmodel.Delete":
+  params:
+    - "E"
+  methods:
+    "where": "sqlmodel.Delete<E>"
+    "returning": "sqlmodel.Delete<E>"
+"sqlmodel.Insert":
+  params:
+    - "E"
+  methods:
+    "values": "sqlmodel.Insert<E>"
+    "returning": "sqlmodel.Insert<E>"
+"sqlmodel.Update":
+  params:
+    - "E"
+  methods:
+    "where": "sqlmodel.Update<E>"
+    "values": "sqlmodel.Update<E>"
+    "returning": "sqlmodel.Update<E>"

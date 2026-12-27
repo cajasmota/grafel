@@ -1,0 +1,88 @@
+"sqlalchemy":
+  methods:
+    "select": "sqlalchemy.Select<$T>"
+    "insert": "sqlalchemy.Insert<$T>"
+    "update": "sqlalchemy.Update<$T>"
+    "delete": "sqlalchemy.Delete<$T>"
+"sqlalchemy.orm":
+  methods:
+    "Session": "sqlalchemy.orm.Session"
+    "Query": "sqlalchemy.orm.Query"
+    "DeclarativeBase": "sqlalchemy.orm.DeclarativeBase"
+    "declarative_base": "sqlalchemy.orm.DeclarativeBase"
+"sqlalchemy.orm.DeclarativeBase":
+  methods:
+    ".query": "sqlalchemy.orm.Query<$S>"
+"sqlalchemy.orm.Session":
+  methods:
+    "get": "$T"
+    "query": "sqlalchemy.orm.Query<$T>"
+    "exec": "$T"
+    "execute": "$T"
+    "scalars": "$T"
+    "refresh": "$T"
+    "add": "any"
+    "add_all": "any"
+    "delete": "any"
+    "merge": "any"
+    "commit": "any"
+    "rollback": "any"
+    "close": "any"
+"sqlalchemy.orm.Query":
+  params:
+    - "E"
+  methods:
+    "[]": "E"
+    "[x]": "E"
+    "all": "list<E>"
+    "first": "E"
+    "one": "E"
+    "one_or_none": "E"
+    "get": "E"
+    "filter": "sqlalchemy.orm.Query<E>"
+    "filter_by": "sqlalchemy.orm.Query<E>"
+    "exclude": "sqlalchemy.orm.Query<E>"
+    "order_by": "sqlalchemy.orm.Query<E>"
+    "join": "sqlalchemy.orm.Query<E>"
+    "offset": "sqlalchemy.orm.Query<E>"
+    "limit": "sqlalchemy.orm.Query<E>"
+    "distinct": "sqlalchemy.orm.Query<E>"
+    "with_entities": "sqlalchemy.orm.Query<E>"
+    "count": "u64"
+    "delete": "u64"
+    "update": "u64"
+"sqlalchemy.Select":
+  params:
+    - "E"
+  methods:
+    "where": "sqlalchemy.Select<E>"
+    "filter": "sqlalchemy.Select<E>"
+    "order_by": "sqlalchemy.Select<E>"
+    "join": "sqlalchemy.Select<E>"
+    "offset": "sqlalchemy.Select<E>"
+    "limit": "sqlalchemy.Select<E>"
+    "distinct": "sqlalchemy.Select<E>"
+    "select_from": "sqlalchemy.Select<$T>"
+    "first": "E"
+    "one": "E"
+    "one_or_none": "E"
+    "all": "list<E>"
+"sqlalchemy.Delete":
+  params:
+    - "E"
+  methods:
+    "where": "sqlalchemy.Delete<E>"
+    "returning": "sqlalchemy.Delete<E>"
+"sqlalchemy.Insert":
+  params:
+    - "E"
+  methods:
+    "values": "sqlalchemy.Insert<E>"
+    "returning": "sqlalchemy.Insert<E>"
+"sqlalchemy.Update":
+  params:
+    - "E"
+  methods:
+    "where": "sqlalchemy.Update<E>"
+    "values": "sqlalchemy.Update<E>"
+    "returning": "sqlalchemy.Update<E>"

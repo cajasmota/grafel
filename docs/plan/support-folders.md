@@ -1,6 +1,6 @@
 # One folder for each technology (owner, 2026-12-26)
 
-Decided with the owner; it replaces rules/ and the flat examples/, and splits code that has grown too large. Built so far: the command `grafel support` and Flask and FastAPI. Next: the rest of Python (T731), Java (T766), TypeScript (T767), C# and Go (T768); then AWS by service.
+Decided with the owner; it replaces rules/ and the flat examples/, and splits code that has grown too large. Built so far: the command `grafel support`, Flask and FastAPI, and the library table of Python. Next: the rest of Python (T731), Java (T766), TypeScript (T767), C# and Go (T768); then AWS by service.
 
 ## Why
 - rules/cdk/aws.json has 1,264 lines, rules/python/library.json 313. One service, SQS, stands in four files: the CDK, the SDK, CloudFormation and queues.
@@ -35,6 +35,7 @@ support/
   api/                        openapi/  graphql/
 ```
 A folder of a technology: about.yaml (type, packages it is recognized by, uses), rules.yaml, example/, and code if it needs its own.
+library.yaml (or library-<subject>.yaml when it grows over 200 lines) gives the library types of its language: a name and its params, extends and methods. All such files of one language make rules/<language>/library.json; a name that two files give stops the build, with both places.
 
 ## Where does it go? Follow the import
 The folder of a technology is the owner of the names that the code writes: `jakarta.persistence.Entity` is jvm/jakarta/persistence, `io.quarkus.*.panache` is jvm/quarkus/panache, `org.springframework.data` is jvm/spring/data, `net/http` is go/std/http.

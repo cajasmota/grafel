@@ -1,0 +1,10 @@
+"flask_sqlalchemy":
+  methods:
+    "SQLAlchemy": "flask_sqlalchemy.SQLAlchemy"
+"flask_sqlalchemy.SQLAlchemy":
+  methods:
+    ".session": "sqlalchemy.orm.Session"
+    "query": "sqlalchemy.orm.Query<$T>"
+"flask_sqlalchemy.SQLAlchemy.Model":
+  methods:
+    ".query": "sqlalchemy.orm.Query<$S>"

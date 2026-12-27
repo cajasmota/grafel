@@ -1,0 +1,101 @@
+/// library.yaml of a folder of support/: the library types of one language, as the JSON that grafel.rules reads.
+/// Every file of one language is one table, rules/<language>/library.json.
+namespace grafel.support
+
+/// One library type: the file and language it comes from, its name, where it is written for a message, and its JSON.
+pub struct Lib { file: str, language: str, name: str, place: str, json: str }
+
+/// The library types of one file, in the order they are written.
+pub fn parse_library(file: str, language: str, bytes: [u8]) -> Vec<Lib> fails { BadSupport } {
+    let t = read_doc(file, bytes)?
+    let out: Vec<Lib> = []
+    if grafel.documents.root(t) == grafel.documents.NONE { return out }
+    let top = top_map(file, t)?
+    for n in grafel.documents.children(t, top) { out.push(lib_of(file, language.clone(), t, n)?) }
+    out
+}
+
+fn lib_of(file: str, language: str, t: grafel.documents.Tree, n: u32) -> Lib fails { BadSupport } {
+    let name = grafel.documents.child_key(t, n)
+    let line = grafel.documents.line_at(t, n)
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        fail BadSupport { why: "$file:$line: library type '$name' is a map of keys: params, extends, methods" }
+    }
+    known_keys(file, t, n, ["params", "extends", "methods"])?
+    let parts: Vec<str> = []
+    if grafel.documents.get(t, n, "params") != grafel.documents.NONE {
+        parts.push("\"params\": ${list_json(texts_field(file, t, n, "params")?)}")
+    }
+    if grafel.documents.get(t, n, "extends") != grafel.documents.NONE {
+        parts.push("\"extends\": ${list_json(texts_field(file, t, n, "extends")?)}")
+    }
+    if grafel.documents.get(t, n, "methods") != grafel.documents.NONE {
+        let m = field(file, t, n, "methods")?
+        if grafel.documents.kind_at(t, m) != grafel.documents.MAP {
+            let mline = grafel.documents.line_at(t, m)
+            fail BadSupport { why: "$file:$mline: methods must be a map of texts" }
+        }
+        let ms: Vec<str> = []
+        for c in grafel.documents.children(t, m) {
+            let k = grafel.documents.child_key(t, c)
+            let v = text_at(file, t, c, "method '$k'")?
+            ms.push("${jstr(k.clone())}: ${jstr(v)}")
+        }
+        parts.push("\"methods\": {${std.text.join(ms, ", ")}}")
+    }
+    let body = std.text.join(parts, ", ")
+    Lib { file: file.clone(), language: language.clone(), name: name.clone(), place: "$file:$line", json: "${jstr(name.clone())}: {$body}" }
+}
+
+fn list_json(xs: Vec<str>) -> str {
+    let items: Vec<str> = []
+    for x in xs { items.push(jstr(x.clone())) }
+    "[${std.text.join(items, ", ")}]"
+}
+
+/// The library files of a folder: library.yaml, and library-<subject>.yaml for a file that grows over 200 lines.
+pub fn library_files(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(dir)? {
+        if e.name == "library.yaml" || (e.name.starts_with("library-") && e.name.ends_with(".yaml")) { out.push(e.name.clone()) }
+    }
+    out
+}
+
+/// The files in path order; the entries of one file keep the order they are written in.
+pub fn by_file(libs: Vec<Lib>) -> Vec<Lib> {
+    let out: Vec<Lib> = []
+    for l in libs {
+        let placed: Vec<Lib> = []
+        let done = false
+        for o in out {
+            if !done && l.file < o.file {
+                placed.push(l.clone())
+                done = true
+            }
+            placed.push(o.clone())
+        }
+        if !done { placed.push(l.clone()) }
+        out = placed
+    }
+    out
+}
+
+/// One table per language: `library.json`. A name that two files give is refused, with both places.
+pub fn library_tables(libs: Vec<Lib>) -> Vec<Table> fails { BadSupport } {
+    let seen: Vec<Seen> = []
+    let langs: Vec<str> = []
+    for l in libs.clone() {
+        seen_once(mut seen, "${l.language}/${l.name}", "library type '${l.name}' of ${l.language}", l.place.clone())?
+        if !has_text(langs.clone(), l.language.clone()) { langs.push(l.language.clone()) }
+    }
+    let out: Vec<Table> = []
+    for lang in langs {
+        let items: Vec<str> = []
+        for l in libs.clone() {
+            if l.language == lang { items.push(l.json.clone()) }
+        }
+        out.push(Table { language: lang.clone(), name: "library", text: "{\n ${std.text.join(items, ",\n ")}\n}\n" })
+    }
+    out
+}

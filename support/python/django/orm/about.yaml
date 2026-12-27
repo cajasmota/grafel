@@ -1,0 +1,5 @@
+name: Django ORM
+language: python
+type: data
+packages: [django.db]
+uses: []

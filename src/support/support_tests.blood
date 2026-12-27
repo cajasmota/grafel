@@ -85,3 +85,21 @@ test "one rule id twice is refused, with both places" {
     fs.push(folder_of("b", "b", about_text("p2"), true, std.bytes.of_str("- id: dup\n  on: method\n  emit:\n    - {fact: http, value: x}\n"), true)?)
     assert tables_error(fs) == "rule id 'dup' is in both support/a/rules.yaml:1 and support/b/rules.yaml:1"
 }
+
+fn library_error(libs: Vec<Lib>) -> str {
+    try {
+        let _ = library_tables(libs)?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "one library type in two files is refused, with both places" {
+    let ls: Vec<Lib> = []
+    let a = parse_library("support/a/library.yaml", "lang-x", std.bytes.of_str("list:\n  params:\n    - E\n"))?
+    let b = parse_library("support/b/library-x.yaml", "lang-x", std.bytes.of_str("list:\n  params:\n    - E\n"))?
+    for l in a { ls.push(l.clone()) }
+    for l in b { ls.push(l.clone()) }
+    assert library_error(ls) == "library type 'list' of lang-x is in both support/a/library.yaml:2 and support/b/library-x.yaml:2"
+}

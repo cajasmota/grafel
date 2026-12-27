@@ -1,0 +1,6 @@
+"django.shortcuts":
+  methods:
+    "get_object_or_404": "$T"
+"django.dispatch":
+  methods:
+    "Signal": "Signal"

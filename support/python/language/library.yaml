@@ -1,0 +1,35 @@
+"list":
+  params:
+    - "E"
+  methods:
+    "[]": "E"
+    "[x]": "E"
+    "pop": "E"
+    "copy": "list<E>"
+"set":
+  params:
+    - "E"
+  methods:
+    "[]": "E"
+    "pop": "E"
+"dict":
+  params:
+    - "K"
+    - "V"
+  methods:
+    "[]": "K"
+    "[x]": "V"
+    "get": "V"
+    "pop": "V"
+    "values": "list<V>"
+    "keys": "list<K>"
+    "items": "list<tuple<K,V>>"
+    "setdefault": "V"
+"asyncio":
+  methods:
+    "run": "$W"
+    "wait_for": "Promise<$W>"
+    "create_task": "Promise<$W>"
+"typing.Annotated":
+  methods:
+    "[x]": "$X"
