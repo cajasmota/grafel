@@ -1,0 +1,90 @@
+/// Which endings and which names count as files that are read, and which files are tests.
+namespace grafel.files
+
+// ---- code we do not read ----
+
+/// One ending of code that no language of ours takes, and the number of files.
+pub struct NotRead { pub ending: str, pub language: str, pub files: u64 }
+
+/// The table in rules/endings.json cannot be read or does not have the shape ending -> language.
+pub struct BadEndings { file: str, why: str }
+
+priv fn ending_table(path: str) -> Map<str, str> needs { std.sys.Fs } fails { BadEndings } {
+    let raw = try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { kind, .. } => fail BadEndings { file: path.clone(), why: "$kind" },
+    }
+    let tree = try { std.json.decode_bytes<std.json.Value>(raw)? } catch {
+        std.json.Bad { at, .. } => fail BadEndings { file: path.clone(), why: "not valid JSON at byte $at" },
+    }
+    let .Object { keys, values } = tree else {
+        fail BadEndings { file: path.clone(), why: "the top level is not an object" }
+    }
+    let out: Map<str, str> = []
+    for i in 0..keys.len() {
+        let ending = keys[i].clone()
+        let language = match values[i] {
+            .Str { value } => value.clone(),
+            _ => fail BadEndings { file: path.clone(), why: "\"$ending\" is not a string" },
+        }
+        if !ending.starts_with(".") || ending.len() < 2 {
+            fail BadEndings { file: path.clone(), why: "\"$ending\" is not an ending" }
+        }
+        if language.is_empty() {
+            fail BadEndings { file: path.clone(), why: "\"$ending\" has no language" }
+        }
+        if out.contains(ending.clone()) {
+            fail BadEndings { file: path.clone(), why: "\"$ending\" is there twice" }
+        }
+        out.insert(ending, language)
+    }
+    out
+}
+
+/// All unsupported endings with files, the most first; equal counts by ending.
+priv fn counted(path: str, names: [str]) -> Vec<NotRead> needs { std.sys.Fs } fails { BadEndings } {
+    let table = ending_table(path)?
+    let endings: Vec<str> = []
+    let languages: Vec<str> = []
+    for k in table.keys_view() {
+        endings.push(k.clone())
+        languages.push(table.get_cloned(k) ?? "")
+    }
+    let count: Vec<u64> = []
+    for _ in 0..endings.len() { count.push(0) }
+    for name in names {
+        let low = grafel.syntax.ascii_lower(name)
+        let best: i64 = -1
+        let best_len: u64 = 0
+        for i in 0..endings.len() {
+            let e = endings[i].clone()
+            if low.ends_with(e.clone()) && (best < 0 || e.len() > best_len) {
+                best = i.to_i64()
+                best_len = e.len()
+            }
+        }
+        if best >= 0 { count[best.to_u64()] += 1 }
+    }
+    let found: Vec<NotRead> = []
+    for i in 0..endings.len() {
+        if count[i] > 0 {
+            found.push(NotRead { ending: endings[i].clone(), language: languages[i].clone(), files: count[i] })
+        }
+    }
+    found.sort_by { a, b => if a.files == b.files { a.ending.cmp(b.ending) } else { b.files.cmp(a.files) } }
+    found
+}
+
+/// The most frequent unsupported endings, at most `limit`, the most first.
+pub fn not_read(path: str, names: [str], limit: u64) -> Vec<NotRead> needs { std.sys.Fs } fails { BadEndings } {
+    let found = counted(path, names)?
+    if found.len() > limit { found.slice(0, limit) } else { found }
+}
+
+/// Whether a path is test code: by a folder or by the name of the file, in the manner of each language.
+pub fn is_test(p: str) -> bool {
+    for w in ["_test.", ".test.", ".spec.", "/test/", "/tests/", "/__tests__/", "/e2e/", "/testdata/", ".Tests/", "Test.java", "Tests.java", "IT.java", "Tests.cs", "Test.cs"] {
+        if p.contains(w) { return true }
+    }
+    for w in ["test/", "tests/", "e2e/", "test_"] { if p.starts_with(w) { return true } }
+    p.contains("/test_") && p.ends_with(".py")
+}

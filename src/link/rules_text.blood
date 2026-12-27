@@ -1,0 +1,170 @@
+/// Names, text, paths and globs that the rule engine matches and writes.
+namespace grafel.linkrules
+
+pub fn simple_type_name(s: str) -> str {
+    let x = s.trim().clone()
+    if x.len() == 0 { return "" }
+    let end = x.len()
+    let done = false
+    while !done {
+        if end >= 2 && x.byte(end - 2) == 91 && x.byte(end - 1) == 93 {
+            end -= 2
+        } else if end >= 3 && x.byte(end - 3) == 46 && x.byte(end - 2) == 46 && x.byte(end - 1) == 46 {
+            end -= 3
+        } else {
+            done = true
+        }
+    }
+    let stop: u64 = end
+    for i in 0..end {
+        if x.byte(i) == 60 { stop = i; break }
+    }
+    if stop == 0 { return "" }
+    let last: u64 = 0
+    for i in 0..stop {
+        if x.byte(i) == 46 { last = i + 1 }
+    }
+    let seg = x[last..stop].trim().clone()
+    if seg.starts_with("?") { return "" }
+    seg
+}
+
+pub fn type_name(t: grafel.types.Typ, project_name: (u32) -> str) -> str {
+    if t.dim > 0 { return "" }
+    if t.p != grafel.types.NONE { return simple_type_name(project_name(t.p)) }
+    if t.l != "" {
+        if t.l.starts_with("?") { return "" }
+        return simple_type_name(t.l)
+    }
+    ""
+}
+
+pub fn template(s: str, sets: [(str, str)]) -> str {
+    let name = s.clone()
+    for i in 0..sets.len() { name = name.replace("{${sets[i].0}}", sets[i].1) }
+    name
+}
+
+fn joined(vals: [str], got: [str], path: bool) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    for x in 0..vals.len() {
+        for y in 0..got.len() {
+            if path {
+                let .Some(piece) = segment(got[y].clone()) else { return .None }
+                out.push("${vals[x]}$piece")
+            } else {
+                out.push("${vals[x]}${got[y]}")
+            }
+        }
+    }
+    .Some(out)
+}
+
+fn word_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128
+}
+
+/// One path part; `:name` (with a regex or modifier) becomes `{name}`.
+fn path_part(part: str) -> Option<str> {
+    let n = part.len()
+    if n == 0 || part.byte(0) != ':' { return .Some(part.clone()) }
+    let end: u64 = 1
+    while end < n && word_byte(part.byte(end)) { end += 1 }
+    if end == 1 { return .None }
+    let name = part[1..end].clone()
+    let i = end
+    if i < n && part.byte(i) == '(' {
+        let depth: u64 = 1
+        i += 1
+        let closed = false
+        while i < n && !closed {
+            let c = part.byte(i)
+            if c == '\\' && i + 1 < n {
+                i += 2
+                continue
+            }
+            if c == '(' { depth += 1 }
+            else if c == ')' {
+                depth -= 1
+                if depth == 0 {
+                    i += 1
+                    closed = true
+                    break
+                }
+            }
+            i += 1
+        }
+        if !closed { return .None }
+    }
+    while i < n && (part.byte(i) == '?' || part.byte(i) == '+' || part.byte(i) == '*') { i += 1 }
+    if i != n { return .None }
+    .Some("{${name}}")
+}
+
+fn segment(y: str) -> Option<str> {
+    let from: u64 = 0
+    let to = y.len()
+    while from < to && y.byte(from) == 47 { from += 1 }
+    while to > from && y.byte(to - 1) == 47 { to -= 1 }
+    if from == to { return .Some("") }
+    let mid = y[from..to].clone()
+    let parts: Vec<str> = []
+    for raw in mid.split("/") {
+        let .Some(p) = path_part(raw.clone()) else { return .None }
+        parts.push(p)
+    }
+    .Some("/${std.text.join(parts, "/")}")
+}
+
+fn join_piece(vals: [str], got: [str], sep: str) -> Vec<str> {
+    let piece = std.text.join(got.to_vec(), sep)
+    let out: Vec<str> = []
+    for i in 0..vals.len() {
+        if vals[i] == "" { out.push(piece.clone()) } else { out.push("${vals[i]}$sep$piece") }
+    }
+    out
+}
+
+fn glob_match(pat: str, s: str) -> bool {
+    let p: u64 = 0
+    let i: u64 = 0
+    let has_star = false
+    let star: u64 = 0
+    let mark: u64 = 0
+    loop {
+        if i >= s.len() { break }
+        if p < pat.len() && pat.byte(p) == s.byte(i) {
+            p += 1
+            i += 1
+        } else if p < pat.len() && pat.byte(p) == 42 {
+            star = p
+            has_star = true
+            mark = i
+            p += 1
+        } else if has_star {
+            p = star + 1
+            mark += 1
+            i = mark
+        } else {
+            return false
+        }
+    }
+    while p < pat.len() && pat.byte(p) == 42 { p += 1 }
+    p == pat.len()
+}
+
+fn in_list(xs: [str], x: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == x { return true }
+    }
+    false
+}
+
+fn ends_with(s: str, tail: str) -> bool {
+    if tail.len() > s.len() { return false }
+    let off = s.len() - tail.len()
+    for i in 0..tail.len() {
+        if s.byte(off + i) != tail.byte(i) { return false }
+    }
+    true
+}

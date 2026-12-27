@@ -1,0 +1,178 @@
+/// The searcher's side: the exact names, the words and the meaning that answer a query.
+namespace grafel.search
+
+/// The totals of `searched`, and the token count of each node, in node id order.
+priv fn load_lens(db: bloody.sqlite.Db) -> (u64, u64, Vec<(u32, u32)>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select coalesce(sum(rows), 0), coalesce(sum(tokens), 0) from searched")?
+    defer q.finalize()?
+    let nrow: u64 = 0
+    let ntok: u64 = 0
+    if q.step()? {
+        nrow = q.column_i64(0).to_u64()
+        ntok = q.column_i64(1).to_u64()
+    }
+    let lens: Vec<(u32, u32)> = []
+    let q2 = db.prepare("select nodes, toks from searched")?
+    defer q2.finalize()?
+    while q2.step()? {
+        let nodes = q2.column_bytes(0)
+        let toks = q2.column_bytes(1)
+        let n = nodes.len() / 4
+        let m = toks.len() / 4
+        let lim = if n < m { n } else { m }
+        for j in 0..lim { lens.push((le(nodes, 4 * j, 4).to_u32(), le(toks, 4 * j, 4).to_u32())) }
+    }
+    lens.sort_by { a, b => a.0.cmp(b.0) }
+    (nrow, ntok, lens)
+}
+
+/// The nodes that are not `cross`'s: their ids run 1 to this count. None when the table cannot be read.
+priv fn count_languages(db: bloody.sqlite.Db) -> Option<u64> needs { bloody.sqlite.DbFlat } {
+    try {
+        let q = db.prepare("select count(*) from node where id < 1000000000")?
+        defer q.finalize()?
+        let n: i64 = 0
+        if q.step()? { n = q.column_i64(0) }
+        .Some(n.to_u64())
+    } catch {
+        bloody.sqlite.DbError { .. } => .None,
+    }
+}
+
+struct Exact { id: i64, grp: i64, path: str, line: i64 }
+
+priv fn exact_add(db: bloody.sqlite.Db, own: str, need_shown: bool, suffix: str, mut seen: Set<i64>, mut out: Vec<Exact>)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select n.id, n.kind, n.owner, n.name, n.line, coalesce(f.path, '') from node n left join file f on f.node = coalesce(n.file, n.id) where n.name = ?1 and n.kind >= 2")?
+    defer q.finalize()?
+    q.bind_text(1, own)?
+    while q.step()? {
+        let id = q.column_i64(0)
+        if seen.contains(id) { continue }
+        let kind = q.column_i64(1)
+        let owner = q.column_i64(2)
+        let name = q.column_text(3)?
+        if need_shown {
+            let shown = shown_from(db, kind, owner, name)?
+            if !shown.ends_with(suffix) { continue }
+        }
+        let _ = seen.insert(id)
+        out.push(Exact { id, grp: if kind == 3 || kind == 4 { 0 } else { 1 }, path: q.column_text(5)?, line: q.column_i64(4) })
+    }
+}
+
+/// The node ids named exactly by `query`, in answer order: types and functions before the rest, then path and line.
+/// A query with a dot also finds nodes named by its last part whose shown name ends with the query.
+priv fn exact_ids(db: bloody.sqlite.Db, query: str) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = std.text.trim(query)
+    let out: Vec<i64> = []
+    if q.is_empty() { return out }
+    let seen: Set<i64> = Set.new()
+    let all: Vec<Exact> = []
+    exact_add(db, q, false, "", mut seen, mut all)?
+    let parts = q.split(".")
+    if parts.len() > 1 {
+        let last = parts[parts.len() - 1]
+        if !last.is_empty() { exact_add(db, last, true, q, mut seen, mut all)? }
+    }
+    all.sort_by { a, b => a.grp.cmp(b.grp).then(a.path.cmp(b.path)).then(a.line.cmp(b.line)).then(a.id.cmp(b.id)) }
+    for e in all { out.push(e.id) }
+    out
+}
+
+priv fn low_own(shown: str) -> str {
+    let parts = std.text.trim(shown).split(".")
+    grafel.syntax.ascii_lower(parts[parts.len() - 1])
+}
+
+priv fn show_line(db: bloody.sqlite.Db, doc: u32) -> Option<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select n.name, n.kind, n.owner, n.line, f.path from node n left join file f on f.node = coalesce(n.file, n.id) where n.id = ?1")?
+    defer q.finalize()?
+    q.bind_i64(1, doc.to_i64())?
+    let out: Option<str> = .None
+    if q.step()? {
+        let name = shown_from(db, q.column_i64(1), q.column_i64(2), q.column_text(0)?)?
+        let path = if q.column_is_null(4) { "" } else { q.column_text(4)? }
+        out = .Some("$name  ${grafel.db_read.kind_name(q.column_i64(1).to_u8())}  $path:${q.column_i64(3)}")
+    }
+    out
+}
+
+priv fn shown_from(db: bloody.sqlite.Db, kind: i64, owner: i64, name: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if (kind == 3 || kind == 4) && owner != 0 {
+        let up = type_shown_from(db, owner)?
+        if up != "" { return "$up.$name" }
+    }
+    name.clone()
+}
+
+priv fn type_shown_from(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select owner, name from node where id = ?1 and kind = 3")?
+    defer q.finalize()?
+    q.bind_i64(1, id)?
+    if !q.step()? { return "" }
+    let owner = q.column_i64(0)
+    let name = q.column_text(1)?
+    shown_from(db, 3, owner, name)?
+}
+
+@derive(Copy)
+priv struct Scored { id: i64, score: f64 }
+
+priv fn add_lift(mut parts: Map<i64, Vec<f64>>, j: i64, value: f64) {
+    let list: Vec<f64> = match parts.get_cloned(j) {
+        .Some(x) => x,
+        .None => [],
+    }
+    list.push(value)
+    parts.insert(j, list)
+}
+
+priv fn top3_sum(xs: Vec<f64>) -> f64 {
+    let sorted = xs.clone()
+    sorted.sort_by { a, b => if a > b { .Less } else if a < b { .Greater } else { .Equal } }
+    let n = if sorted.len() < 3 { sorted.len() } else { 3 }
+    let total: f64 = 0.0
+    for i in 0..n { total += sorted[i] }
+    total
+}
+
+/// Every vector of the tables against the question's, as `nearest`: the best 100, ties to the smaller number.
+priv fn db_meaning(s: DbSearcher, query: str) -> Vec<Found> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    match s.pack {
+        .Some(p) => meaning_rows(s.db, p, query)?,
+        .None => [],
+    }
+}
+
+priv fn meaning_rows(db: bloody.sqlite.Db, p: Pack, query: str) -> Vec<Found> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let best: Vec<Found> = Vec.with_capacity(KEEP)
+    let q = std.bytes.Bytes.new()
+    if question_vector(p, query, mut q) == 0 { return best }
+    let all: Vec<Found> = []
+    let st = db.prepare("select nodes, sizes, vals from vec")?
+    defer st.finalize()?
+    let dim = p.dim
+    while st.step()? {
+        let nodes = st.column_bytes(0)
+        let sizes = st.column_bytes(1)
+        let vals = st.column_bytes(2)
+        for j in 0..(nodes.len() / 4) {
+            let norm = le(sizes.view_of(), 8 * j, 8)
+            if norm == 0 { continue }
+            let at = dim * j
+            let score = dot(vals.view_of()[at..at + dim], q.view_of()).to_f64() / std.f64.sqrt(norm.to_f64())
+            all.push(Found { score, doc: le(nodes.view_of(), 4 * j, 4).to_u32() })
+        }
+    }
+    // keep() wants the entities in order of their ids: the same order as the numbers, for a graph made from nothing.
+    all.sort_by { a, b => a.doc.cmp(b.doc) }
+    for f in all { keep(mut best, f.score, f.doc) }
+    best
+}
+
+priv fn le(b: [u8], at: u64, n: u64) -> u64 {
+    let v: u64 = 0
+    for k in 0..n { v = v | (b[at + k].to_u64() << (8 * k)) }
+    v
+}

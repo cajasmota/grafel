@@ -1,0 +1,329 @@
+/// Walks the folders that changed since the last run and reads their listings again.
+namespace grafel.files
+
+/// What `lstat` says of a folder: its stamp, or .None when no folder stands there. Any other failure fails.
+priv fn folder_at(path: str) -> Option<grafel.facts.Stamp> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let s = std.sys.Fs.stat(path)?
+        if s.kind is .Dir { .Some(grafel.facts.stamp_of(s)) } else { .None }
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound || kind is .NotDir { .None } else { fail std.sys.IoError { path: path.clone(), kind } }
+        }
+    }
+}
+
+/// Whether the folder `name` still is as `f` says, and its stamp was old enough when it was taken.
+priv fn still(root: str, name: str, f: Folder, taken: u64) -> bool needs { std.sys.Fs } {
+    if f.kind == 1 { return true }
+    if f.stamp.mtime + RACY_NS >= taken || f.stamp.changed + RACY_NS >= taken { return false }
+    try {
+        match folder_at(full_of(root, name))? {
+            .Some(now) => grafel.facts.same_stamp(now, f.stamp),
+            .None => false,
+        }
+    } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn unread(root: str, name: str, why: str, logdir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = full_of(root, name)
+    grafel.log_text(logdir, "grafel: cannot read the folder $at: $why\n")?
+}
+
+/// The list, when git's listing and every folder are as the last run left them: nothing is read and nothing is written.
+priv fn unchanged(root: str, s: State, listing: str, logdir: str) -> Option<Vec<str>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if s.tracked != listing { return .None }
+    for name in s.folders.keys_view() {
+        let .Some(f) = s.folders.get_cloned(name) else { continue }
+        if !still(root, name, f, s.taken) { return .None }
+        if f.kind == 3 { unread(root, name, "not permitted", logdir.clone())? }
+    }
+    .Some(merged(split_names(listing), s.untracked.clone()))
+}
+
+/// Reads the folders that may have changed (all of them without a state), and collects the names not known.
+priv fn scan(root: str, skip: str, listing: str, old: Option<State>, taken: u64, logdir: str, bare: str) -> Scan
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError }
+{
+    let sc = Scan { tracked: Set.new(), held: Set.new(), untracked: [], ignored: [], folders: [], inside: [], cand: [], rules: [], again: false }
+    let tracked = split_names(listing.clone())
+    for t in tracked {
+        let _ = sc.tracked.insert(t.clone())
+        let d = parent(t)
+        while d != "" && sc.held.insert(d.clone()) { d = parent(d) }
+    }
+    let queue: Vec<str> = []
+    let known = false
+    if old is .Some(s) {
+        known = true
+        for r in s.rules { sc.rules.insert(r.0.clone(), r.1) }
+        for name in s.folders.keys_view() {
+            let .Some(f) = s.folders.get_cloned(name) else { continue }
+            sc.folders.insert(name.clone(), f)
+            if name != "" { sc.inside.push_entry(parent(name), name.clone()) }
+        }
+        for n in s.untracked {
+            sc.untracked.insert(n.clone(), true)
+            sc.inside.push_entry(parent(n), n.clone())
+        }
+        for n in s.ignored {
+            sc.ignored.insert(n.clone(), true)
+            sc.inside.push_entry(parent(n), n.clone())
+        }
+        for name in s.folders.keys_view() {
+            let .Some(f) = s.folders.get_cloned(name) else { continue }
+            if !still(root, name, f, s.taken) { queue.push(name.clone()) }
+            else if f.kind == 3 { unread(root, name, "not permitted", logdir.clone())? }
+        }
+        // A file git no longer tracks, but that is there, is judged like a new one.
+        if s.tracked != listing {
+            for n in split_names(s.tracked.clone()) {
+                if !sc.tracked.contains(n) && std.sys.Fs.exists(full_of(root, n))? { sc.cand.push(n.clone()) }
+            }
+        }
+        for h in sc.held.items_view() {
+            match sc.folders.get_cloned(h) {
+                .Some(f) => { if f.kind == 1 || f.kind == 2 { queue.push(h.clone()) } }
+                .None => queue.push(h.clone()),
+            }
+        }
+    } else {
+        queue.push("")
+        sc.rules = rules_above(root)
+    }
+    let at_once: Set<str> = Set.new()
+    loop {
+        if queue.len() == 0 { break }
+        let next: Vec<str> = []
+        let ask: Vec<str> = []
+        let level: Vec<str> = []
+        for d in queue { if at_once.insert(d.clone()) { level.push(d.clone()) } }
+        let seen = look_at(root, level.clone())
+        for i in 0..level.len() { read_folder(root, skip.clone(), level[i].clone(), seen[i].clone(), known, mut sc, mut next, mut ask, logdir.clone())? }
+        if ask.len() > 0 {
+            let out = ignored_among(root, ask.clone(), bare.clone())?
+            for d in ask {
+                if out.contains(d) {
+                    sc.folders.insert(d.clone(), Folder { kind: 1, stamp: grafel.facts.no_stamp() })
+                    sc.inside.push_entry(parent(d), d.clone())
+                } else {
+                    next.push(d.clone())
+                }
+            }
+        }
+        queue = next
+    }
+    drop_orphans(mut sc)
+    sc
+}
+
+/// What the file system says of one folder: its stamp, taken before its entries are read (a change between the two is
+/// seen by the next run), and its entries. `gone`: no folder stands there. `failed`: why it could not be read, else "".
+priv struct Seen { stamp: grafel.facts.Stamp, got: Vec<std.sys.DirEntry>, gone: bool, failed: str }
+
+priv fn look_one(root: str, d: str) -> Seen needs { std.sys.Fs } {
+    let full = full_of(root, d)
+    let stamp: grafel.facts.Stamp = grafel.facts.no_stamp()
+    try {
+        if d == "" {
+            stamp = grafel.facts.stamp_of(std.sys.Fs.stat(full.clone())?)
+        } else {
+            match folder_at(full.clone())? {
+                .Some(s) => stamp = s,
+                .None => return Seen { stamp, got: [], gone: true, failed: "" },
+            }
+        }
+        Seen { stamp, got: std.sys.Fs.list(full.clone())?, gone: false, failed: "" }
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            let gone = kind is .NotFound || kind is .NotDir
+            Seen { stamp, got: [], gone, failed: if gone { "" } else { "$kind" } }
+        }
+    }
+}
+
+/// Folders are read on this many tasks when there are many of them: reading a folder costs about 0.1 ms, and three
+/// read three times as many. Not more: the machine stays usable.
+priv const READERS: u64 = 3
+
+/// `look_one` of each folder, in their order.
+priv fn look_at(root: str, dirs: Vec<str>) -> Vec<Seen> needs { std.sys.Fs, std.tasks.Tasks } {
+    let out: Vec<Seen> = []
+    if dirs.len() < 64 {
+        for d in dirs { out.push(look_one(root, d)) }
+        return out
+    }
+    let parts: Vec<Vec<str>> = []
+    let size = dirs.len() / READERS + 1
+    let part: Vec<str> = []
+    for d in dirs {
+        part.push(d.clone())
+        if part.len() == size {
+            parts.push(move part)
+            part = []
+        }
+    }
+    parts.push(move part)
+    let got = std.tasks.par_map_dynamic(parts, 1, { p =>
+        let some: Vec<Seen> = []
+        for d in p { some.push(look_one(root, d)) }
+        some
+    })
+    for g in got { for s in g { out.push(s.clone()) } }
+    out
+}
+
+/// Takes in what one folder holds: what is new in it goes to `next` (folders that hold tracked files), `ask` (other
+/// folders, to be asked whether a `.gitignore` names them) or `sc.cand` (files), and what is gone from it is forgotten.
+priv fn read_folder(root: str, skip: str, d: str, seen: Seen, known: bool, mut sc: Scan, mut next: Vec<str>, mut ask: Vec<str>, logdir: str)
+    needs { std.sys.Fs } fails { std.sys.IoError }
+{
+    let stamp = seen.stamp
+    if seen.gone {
+        let _ = sc.folders.remove(d.clone())
+        return
+    }
+    if seen.failed != "" {
+        unread(root, d, seen.failed, logdir)?
+        sc.folders.insert(d.clone(), Folder { kind: 3, stamp })
+        forget(d, Set.new(), mut sc)
+        return
+    }
+    let got = seen.got.clone()
+    let own = d != "" && got.any({ e => e.name == ".git" })
+    if (own && !sc.held.contains(d)) || sc.tracked.contains(d) {
+        sc.folders.insert(d.clone(), Folder { kind: 2, stamp })
+        forget(d, Set.new(), mut sc)
+        return
+    }
+    sc.folders.insert(d.clone(), Folder { kind: 0, stamp })
+    let here: Set<str> = Set.new()
+    for e in got {
+        if e.name == ".git" { continue }
+        let name = rel(d, e.name)
+        let _ = here.insert(name.clone())
+        if e.kind is .Dir {
+            if name == skip { continue }
+            if sc.folders.contains(name) { continue }
+            sc.inside.push_entry(d.clone(), name.clone())
+            if sc.tracked.contains(name) || sc.held.contains(name) {
+                next.push(name.clone())
+            } else {
+                ask.push(name.clone())
+            }
+        } else {
+            if e.name == ".gitignore" && !sc.rules.contains(name) {
+                if known { sc.again = true }
+                sc.rules.insert(name.clone(), digest_or_none(full_of(root, name)))
+            }
+            if !sc.tracked.contains(name) && !sc.untracked.contains(name) && !sc.ignored.contains(name) {
+                sc.cand.push(name.clone())
+                sc.inside.push_entry(d.clone(), name.clone())
+            }
+        }
+    }
+    forget(d, here, mut sc)
+}
+
+/// Forgets what was kept inside of `d` and is not in `here`. (What a folder that goes held is dropped by `drop_orphans`.)
+priv fn forget(d: str, here: Set<str>, mut sc: Scan) {
+    let had = sc.inside.get_cloned(d) ?? []
+    for n in had {
+        if here.contains(n) { continue }
+        let _ = sc.untracked.remove(n.clone())
+        let _ = sc.ignored.remove(n.clone())
+        let _ = sc.folders.remove(n.clone())
+    }
+}
+
+/// Folders and files whose folder is not one that is read are dropped.
+priv fn drop_orphans(mut sc: Scan) {
+    let names: Vec<str> = []
+    for k in sc.folders.keys_view() { names.push(k.clone()) }
+    // A folder sorts before what is in it, so one pass is enough.
+    names.sort()
+    for n in names {
+        if n != "" && !under_read(sc, n) { let _ = sc.folders.remove(n.clone()) }
+    }
+    let gone: Vec<str> = []
+    for k in sc.untracked.keys_view() { if !under_read(sc, k) { gone.push(k.clone()) } }
+    for k in sc.ignored.keys_view() { if !under_read(sc, k) { gone.push(k.clone()) } }
+    for n in gone {
+        let _ = sc.untracked.remove(n.clone())
+        let _ = sc.ignored.remove(n.clone())
+    }
+}
+
+priv fn under_read(sc: Scan, n: str) -> bool {
+    match sc.folders.get_cloned(parent(n)) {
+        .Some(f) => f.kind == 0,
+        .None => false,
+    }
+}
+
+/// The folders of `dirs` that a `.gitignore` of the repository names. Another file that could name one (the user's, or
+/// `info/exclude`) does not count.
+priv fn ignored_among(root: str, dirs: Vec<str>, bare: str) -> Set<str> needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    for d in dirs {
+        input.push_str("./$d")
+        input.push_byte(0)
+    }
+    let base: Vec<str> = ["check-ignore", "--no-index", "-z", "-v", "-n", "--stdin"]
+    let args = if bare == "" { base } else { plain_args(bare.clone(), root.clone(), base) }
+    let (code, out, said) = grafel.git.run_in(root, args, input.view_of())?
+    // 1: none of them is ignored.
+    if code != 0 && code != 1 { fail grafel.git.failure(root, "check-ignore", code, said) }
+    let found: Set<str> = Set.new()
+    let slot: u64 = 0
+    let source = ""
+    let pattern = ""
+    for f in out.split("\0") {
+        if slot == 0 { source = f.clone() }
+        else if slot == 2 { pattern = f.clone() }
+        else if slot == 3 {
+            if (source == ".gitignore" || source.ends_with("/.gitignore")) && !pattern.starts_with("!") && f.len() > 2 {
+                let _ = found.insert(f[2..f.len()].clone())
+            }
+        }
+        slot = (slot + 1) % 4
+    }
+    found
+}
+
+/// Asks git which of the new names it does not track and no `.gitignore` names: those are listed, the others left out.
+priv fn judge(root: str, mut sc: Scan, bare: str) needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let cand: Vec<str> = []
+    for c in sc.cand { if !sc.tracked.contains(c) && !sc.untracked.contains(c) && !sc.ignored.contains(c) { cand.push(c.clone()) } }
+    if cand.len() == 0 { return }
+    let args: Vec<str> = ["ls-files", "-o", "-z", "--exclude-per-directory=.gitignore", "--"]
+    if cand.len() <= ASK_ALL { for c in cand { args.push(":(literal)$c") } }
+    let out = if bare == "" { git_names(root, args)? } else { plain_git(root, bare.clone(), args)? }
+    let listed: Set<str> = Set.new()
+    for f in out.split("\0") {
+        if !f.is_empty() { let _ = listed.insert("$f") }
+    }
+    for c in cand {
+        if listed.contains(c) { sc.untracked.insert(c.clone(), true) } else { sc.ignored.insert(c.clone(), true) }
+    }
+}
+
+priv fn digest_or_none(path: str) -> [u8; 32] needs { std.sys.Fs } {
+    try { std.crypto.sha256(std.sys.Fs.read(path)?.view_of()) } catch { std.sys.IoError { .. } => [0; 32] }
+}
+
+/// The `.gitignore` files above the root that apply to it: of each folder up to the one that holds `.git`, present or not.
+priv fn rules_above(root: str) -> Map<str, [u8; 32]> needs { std.sys.Fs } {
+    let out: Map<str, [u8; 32]> = []
+    try {
+        let at = std.sys.Fs.resolve(root)?
+        while !std.sys.Fs.exists("$at/.git")? {
+            at = std.path.parent(at)?
+            out.insert("$at/.gitignore", digest_or_none("$at/.gitignore"))
+        }
+    } catch {
+        std.sys.IoError { .. } => {}
+        std.NotFound { .. } => {}
+    }
+    out
+}

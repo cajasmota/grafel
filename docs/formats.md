@@ -477,7 +477,7 @@ So an unchanged run and an ordinary edit make one call, and a run in a new workt
 
 **`<dir>/<lang>/gates.calls.record`, `gates.cdk.record`:** the sources read that named no SDK library (or `aws-cdk`), so that only new and changed ones are read again, in place of `git grep`: `GPGT1`; sha256 of the gate names; count; per file: name, stamp, byte "the stamp was too fresh", sha256 of the content; sha256. A file is passed over when its stamp is the recorded one, or git vouches that it holds what the run record says it held and that digest is the recorded one. `--from` copies them.
 
-**Code we do not read:** a run in which a step ran prints one line, `not supported: 212 .rs, 14 .kt` (the endings that `rules/endings.json` does not map to a language; that file maps each ending to its language and is read by `src/core/files.blood`; the most files first).
+**Code we do not read:** a run in which a step ran prints one line, `not supported: 212 .rs, 14 .kt` (the endings that `rules/endings.json` does not map to a language; that file maps each ending to its language and is read by `src/core/files_ending.blood`; the most files first).
 
 **`--times`** adds, for the main process: `time step <stage> with its process: S s` for each step, `time main list of files`, `stamps and records`, `git ids`, `graph checks and records`, `other (locks, packs)`, and `time all: W s, main M s, steps S s`.
 

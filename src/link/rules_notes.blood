@@ -1,0 +1,164 @@
+/// Which rule a node meets: its notes, its classes and supertypes, and the values of its variables.
+namespace grafel.linkrules
+
+pub fn find_note(notes: [grafel.emit.Note], name: str) -> Option<u64> {
+    for i in 0..notes.len() {
+        if notes[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+pub fn has_note(notes: [grafel.emit.Note], name: str) -> bool {
+    find_note(notes, name).is_some()
+}
+
+pub fn arg_of_note(note: grafel.emit.Note, key: str) -> Option<Vec<u8>> {
+    let out: Option<Vec<u8>> = .None
+    for i in 0..note.args.len() {
+        if note.args[i].0 == key { out = .Some(note.args[i].1.clone()) }
+    }
+    out
+}
+
+pub fn arg_in_notes(notes: [grafel.emit.Note], annotation: str, key: str) -> Option<Vec<u8>> {
+    let .Some(i) = find_note(notes, annotation) else { return .None }
+    arg_of_note(notes[i], key)
+}
+
+pub fn trigger_index(rule: grafel.rules.Rule, name: str) -> Option<u64> {
+    for i in 0..rule.triggers.len() {
+        if rule.triggers[i].annotation == name { return .Some(i) }
+    }
+    .None
+}
+
+fn fixed_value_of(rule: grafel.rules.Rule, ti: u64, name: str) -> Option<str> {
+    if ti >= rule.triggers.len() { return .None }
+    let fixed = rule.triggers[ti].fixed
+    for i in 0..fixed.len() {
+        if fixed[i].0 == name { return .Some(fixed[i].1.clone()) }
+    }
+    .None
+}
+
+fn same_super(want: str, got: str) -> bool {
+    if want == got { return true }
+    if want.ends_with(".$got") { return true }
+    if got.ends_with(".$want") { return true }
+    false
+}
+
+fn supers_ok(rule: grafel.rules.Rule, class_names: [str]) -> bool {
+    if rule.implements.len() == 0 { return true }
+    for i in 0..rule.implements.len() {
+        for j in 0..class_names.len() {
+            if same_super(rule.implements[i], class_names[j]) { return true }
+        }
+    }
+    false
+}
+
+fn class_ends_ok(rule: grafel.rules.Rule, class_name: str) -> bool {
+    if rule.class_ends.len() == 0 { return true }
+    for i in 0..rule.class_ends.len() {
+        if ends_with(class_name, rule.class_ends[i]) { return true }
+    }
+    false
+}
+
+fn method_name_ok(rule: grafel.rules.Rule, method_name: str) -> bool {
+    if rule.method_name.len() == 0 { return true }
+    in_list(rule.method_name, method_name)
+}
+
+pub fn class_ok(rule: grafel.rules.Rule, class_notes: [grafel.emit.Note], class_names: [str], class_name: str) -> bool {
+    let ok = rule.class_any.len() == 0
+    for i in 0..rule.class_any.len() {
+        if has_note(class_notes, rule.class_any[i]) { ok = true }
+    }
+    for i in 0..rule.class_none.len() {
+        if has_note(class_notes, rule.class_none[i]) { ok = false }
+    }
+    ok && supers_ok(rule, class_names) && class_ends_ok(rule, class_name)
+}
+
+fn flag_is_true(note: grafel.emit.Note, v: grafel.rules.Var, const_of: ([u8], bool, str) -> Option<Vec<str>>) -> bool {
+    let .Some(e) = arg_of_note(note, v.flag_arg) else { return false }
+    match const_of(e, false, "") {
+        .Some(vals) => {
+            for i in 0..vals.len() {
+                if vals[i] == v.flag_value { return true }
+            }
+            false
+        }
+        .None => false,
+    }
+}
+
+fn resolve_var(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [grafel.emit.Note],
+    class_notes: [grafel.emit.Note], v: grafel.rules.Var,
+    const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str) -> Option<Vec<str>> fails { grafel.wire.Corrupt }
+{
+    let vals: Vec<str> = []
+    match fixed_value_of(rule, ti, v.name) {
+        .Some(x) => vals.push(x),
+        .None => {
+            vals.push("")
+            let refused = false
+            for p in 0..v.parts.len() {
+                let ann = v.parts[p].annotation.clone()
+                let on_class = v.parts[p].on_class
+                let got: Vec<str> = [""]
+                for k in 0..v.parts[p].args.len() {
+                    let key = v.parts[p].args[k].clone()
+                    let expr: Option<Vec<u8>> = if ann == "" { arg_of_note(note, key) }
+                        else if on_class { arg_in_notes(class_notes, ann, key) }
+                        else { arg_in_notes(mine, ann, key) }
+                    let .Some(e) = expr else { continue }
+                    let .Some(c) = const_of(e, v.enum_value, v.take.clone()) else { refused = true; break }
+                    if c.len() > 0 { got = c.clone() }
+                }
+                if refused { break }
+                if v.join != "" { vals = join_piece(vals, got, v.join.clone()) }
+                else {
+                    let .Some(x) = joined(vals, got, v.path) else { refused = true; break }
+                    vals = x
+                }
+            }
+            if refused { return .None }
+            let pname = if v.take != "" && v.has_param && v.take == "type" { param_type(v.param) } else { "" }
+            let add_flag = v.flag_arg != "" && flag_is_true(note, v, const_of)
+            for i in 0..vals.len() {
+                if vals[i] == "" {
+                    if pname != "" {
+                        vals[i] = pname.clone()
+                    } else if v.fallback != "" {
+                        vals[i] = v.fallback.clone()
+                    } else if v.path {
+                        vals[i] = "/"
+                    }
+                }
+                if v.lower { vals[i] = grafel.syntax.ascii_lower(vals[i].clone()) }
+                if add_flag {
+                    if v.join != "" { vals[i] = "${vals[i]}${v.join}${v.flag_text}" }
+                    else { vals[i] = "${vals[i]}${v.flag_text}" }
+                }
+            }
+        }
+    }
+    .Some(vals)
+}
+
+fn emit_rule_link(emit: grafel.rules.Emit, rule_id: str, name: str, self_node: u32, line: u32, mut out: Applied) fails { grafel.emit.BadEmit } {
+    let ek = node_kind(emit.kind)?
+    let lk = link_kind(emit.link)?
+    let pending = 2147483648 + out.ents.len().to_u32()
+    out.ents.push(ENode { kind: ek, shared: emit.shared, name: name.clone(), rule: rule_id.clone(), line })
+    if emit.kind == "Schedule" {
+        out.links.push(ELink { from: pending, to: self_node, kind: lk, bound: 16, line })
+    } else if emit.handler_first {
+        out.links.push(ELink { from: self_node, to: pending, kind: lk, bound: 16, line })
+    } else {
+        out.links.push(ELink { from: pending, to: self_node, kind: lk, bound: 16, line })
+    }
+}

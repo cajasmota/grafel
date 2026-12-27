@@ -1,0 +1,210 @@
+/// Writes the search tables of a run: which groups changed, and whether the tables are stale.
+namespace grafel.search
+
+/// The entities whose comment is left out of the words, from the file `path` names (one number a line, as
+/// `grafel search-index` takes them). It is the hidden fourth argument of stage-db-search, for measuring: "" is none.
+priv fn blind_set(path: str) -> Set<u32> needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let blind: Set<u32> = Set.new()
+    if path == "" { return blind }
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.Malformed { .. } => fail Bad { why: "$path is not text" },
+        _ => ?,
+    }
+    for line in text.lines() {
+        let v: u64 = 0
+        let any = false
+        let b = std.bytes.of_str(line)
+        for k in 0..b.len() {
+            let c = b[k]
+            if c >= '0' && c <= '9' { v = v * 10 + (c - '0').to_u64(); any = true }
+        }
+        if any { let _ = blind.insert(v.to_u32()) }
+    }
+    blind
+}
+
+/// Decides whether the tables are written whole or only where they differ. Whole: a blind set (for measuring), a part whose ids are not kept
+/// (`stage-db-base` renumbers every node), tables without these columns, or another format or pack. Otherwise the last run's rows are kept.
+priv fn write_tables(db: bloody.sqlite.Db, root: str, dir: str, pack: Option<str>, blind: str, in_part: bool, opens: str)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, Bad } {
+    let pack_path = match pack {
+        .Some(p) => p.clone(),
+        .None => "",
+    }
+    let want = search_meta(pack_path)
+    let pk: Option<Pack> = match pack {
+        .Some(p) => .Some(Pack.open(p)?),
+        .None => .None,
+    }
+    defer close_pack(move pk)
+    db.begin()?
+    let same_format = meta_text(db, "search")? == want && tables_ok(db)?
+    let kept = !in_part || meta_text(db, "ids")? == "kept"
+    let usable = blind == "" && same_format && kept
+    // A list of the sources read anew since this graph.db decides which files are compared (files.changed).
+    let only: Option<Set<str>> = if usable { grafel.facts.listed_for_search(dir.clone(), in_part) } else { .None }
+    let stored: Map<i64, Stored> = []
+    let sids: Vec<i64> = []
+    if usable && only.is_none() {
+        load_stored(db, mut stored, mut sids)?
+    } else if !usable {
+        for t in ["word", "searched", "vec"] { db.exec("drop table if exists $t")? }
+        db.exec("create table word(w text primary key, hits blob) without rowid")?
+        db.exec("create table searched(file int primary key, path text, content blob, nodes blob, toks blob, sig int, rows int, tokens int)")?
+        if pk is .Some(_) { db.exec("create table vec(file int primary key, nodes blob, sizes blob, vals blob)")? }
+    }
+    let (written, kept) = write_rows(db, root, dir, pk, blind_set(blind)?, usable, stored, sids, opens, only)?
+    std.sys.Stdio.eprintln("grafel: graph.db search: $written files written, $kept kept${if usable { "" } else { ", whole" }}")
+    put_meta(db, "search", want)?
+    db.commit()?
+}
+
+priv fn load_stored(db: bloody.sqlite.Db, mut stored: Map<i64, Stored>, mut sids: Vec<i64>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select file, path, content, nodes, sig from searched")?
+    defer q.finalize()?
+    while q.step()? {
+        let id = q.column_i64(0)
+        stored.insert(id, Stored { path: q.column_text(1)?, content: q.column_bytes(2), sig: q.column_i64(4), nodes: q.column_bytes(3) })
+        sids.push(id)
+    }
+}
+
+priv fn meta_text(db: bloody.sqlite.Db, key: str) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select value from meta where key = ?1")?
+    defer q.finalize()?
+    q.bind_text(1, key)?
+    let out = ""
+    if q.step()? { out = std.text.from_utf8_slice(q.column_bytes(0).view_of()) ?? "" }
+    out
+}
+
+priv fn put_meta(db: bloody.sqlite.Db, key: str, value: str) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("insert or replace into meta(key, value) values (?1, ?2)")?
+    defer q.finalize()?
+    q.bind_text(1, key)?
+    q.bind_text(2, value)?
+    let _ = q.step()?
+}
+
+priv fn tables_ok(db: bloody.sqlite.Db) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select (select count(*) from pragma_table_info('searched') where name in ('path', 'nodes', 'toks', 'sig', 'rows', 'tokens')) + (select count(*) from pragma_table_info('word') where name in ('w', 'hits'))")?
+    defer q.finalize()?
+    let n: i64 = 0
+    if q.step()? { n = q.column_i64(0) }
+    n == 8
+}
+
+/// Pass one, for one file: unchanged when the last run wrote the same path, content and nodes (its id goes in `keep`);
+/// otherwise it is listed in `decs` to be written again.
+priv fn decide(mut decs: Vec<Dec>, mut keep: Set<i64>, stored: Map<i64, Stored>, hashes: Map<str, Vec<u8>>, id: i64, path: str, node: i64, sig: i64, ids: [u8]) {
+    let content: Vec<u8> = match hashes.get_cloned(path.clone()) {
+        .Some(h) => h,
+        .None => [],
+    }
+    let same = match stored.get_view(id) {
+        .Some(s) => id > 0 && s.path == path && s.sig == sig && s.content == content && s.nodes.view_of() == ids,
+        .None => false,
+    }
+    if same {
+        let _ = keep.insert(id)
+    } else {
+        decs.push(Dec { id: id, path: path.clone(), node: node, content: content, sig: sig })
+    }
+}
+
+priv fn drop_group(dv: bloody.sqlite.Stmt, ds: bloody.sqlite.Stmt, id: i64, dim: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if dim > 0 {
+        dv.bind_i64(1, id)?
+        let _ = dv.step()?
+        dv.reset()?
+    }
+    ds.bind_i64(1, id)?
+    let _ = ds.step()?
+    ds.reset()?
+}
+
+priv fn source_for(root: str, path: str) -> Source needs { std.sys.Fs } fails { std.sys.IoError } {
+    let data: Vec<u8> = []
+    if path != "" { data = std.sys.Fs.read(std.path.join(root, path))? }
+    source_of(move data)
+}
+
+/// Whether the search tables of graph.db in `dir` are not those of its sources now: a file is new or gone, or its path or content hash differs.
+/// The lean facts are not compared here; lean_index.blood asks this when they did not change.
+pub fn search_stale(dir: str, pack: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let path = "$dir/graph.db"
+    if !std.sys.Fs.exists(path)? { return true }
+    let db = bloody.sqlite.Db.open_read(path)?
+    let res = try { stale_in(db, dir, search_meta(pack))? } catch {
+        _ => true,
+    }
+    db.close()?
+    res
+}
+
+priv fn stale_in(db: bloody.sqlite.Db, dir: str, want: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    if meta_text(db, "search")? != want || !tables_ok(db)? { return true }
+    match grafel.facts.list_changed(dir.clone()) {
+        .Some(changed) => return changed,
+        .None => {},
+    }
+    let hashes = content_hashes(db, dir, false, Set.new())?
+    let stored: Map<i64, Stored> = []
+    let sids: Vec<i64> = []
+    load_stored(db, mut stored, mut sids)?
+    let q = db.prepare("select id, path from file")?
+    defer q.finalize()?
+    let files: u64 = 0
+    while q.step()? {
+        files += 1
+        let id = q.column_i64(0)
+        let path = q.column_text(1)?
+        let content: Vec<u8> = match hashes.get_cloned(path.clone()) {
+            .Some(h) => h,
+            .None => [],
+        }
+        let same = match stored.get_view(id) {
+            .Some(s) => s.path == path && s.content == content,
+            .None => false,
+        }
+        if !same { return true }
+    }
+    sids.len() != files + 1
+}
+
+/// Ends graph.db in `dir` after stage-db-search: the check and the rename (`Db.finish`). Refused when no part is there,
+/// so that an empty file is never renamed over the graph.
+pub fn finish_db(dir: str) needs { std.sys.Clock, bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    if !std.sys.Fs.exists("$dir/graph.db.part")? {
+        fail bloody.sqlite.DbError { code: 1008, text: "graph.db.part is not there: the search step did not run" }
+    }
+    let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
+    db.finish()?
+}
+
+/// Whether the tables of graph.db in `dir` answer the questions: there is a word table, and GRAFEL_SEARCH_FILES is not set
+/// (it forces search.idx and search.vec, for the comparison).
+pub fn has_tables(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Env } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    if (std.sys.Env.var("GRAFEL_SEARCH_FILES") ?? "") != "" { return false }
+    let path = "$dir/graph.db"
+    if !std.sys.Fs.exists(path)? { return false }
+    let db = bloody.sqlite.Db.open_read(path)?
+    defer db.close()?
+    let q = db.prepare("select count(*) from sqlite_master where type = 'table' and name = 'word'")?
+    defer q.finalize()?
+    let n: i64 = 0
+    if q.step()? { n = q.column_i64(0) }
+    n == 1
+}
+
+/// The tables of graph.db open for questions: the same answers as search.idx and search.vec, with the
+/// numbers they have (a node's id less one). One read connection; each question is one statement.
+pub linear struct DbSearcher { priv db: bloody.sqlite.Db, priv pack: Option<Pack>, priv base: u64,
+    priv nrow: u64, priv ntok: u64, priv lens: Vec<(u32, u32)> }
+
+priv fn release_db(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let _ = try { db.close()?; true } catch {
+        bloody.sqlite.DbError { .. } => false,
+        std.sys.IoError { .. } => false,
+    }
+}

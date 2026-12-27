@@ -1,0 +1,97 @@
+/// Asks git and the folders for the names of a repository's files.
+namespace grafel.files
+
+/// The non-empty names of a NUL-ended listing, each once (a conflict is listed once per stage).
+priv fn split_names(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let prev = ""
+    for f in s.split("\0") {
+        if f.is_empty() { continue }
+        if f == prev { continue }
+        prev = f.clone()
+        out.push(grafel.places.slash_path(f.clone()))
+    }
+    out
+}
+
+priv fn git_names(root: str, args: [str]) -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    grafel.git.output(root, args)?
+}
+
+/// Whether a `.git` stands at `root` or in a folder above it.
+priv fn is_repo(root: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = root.clone()
+    loop {
+        if std.sys.Fs.exists(full_of(at.clone(), ".git"))? { return true }
+        let up: Option<str> = try { Option.Some(std.path.parent(at.clone())?) } catch { std.NotFound { .. } => Option.None }
+        let .Some(next) = up else { return false }
+        at = next
+    }
+}
+
+/// The empty repository a folder without git is listed through, made once in the index folder.
+priv fn plain_bare(root: str, dir: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let bare = "$dir/none.git"
+    if !std.sys.Fs.exists("$bare/HEAD")? {
+        std.sys.Fs.make_dir_all(dir.clone())?
+        let _ = grafel.git.output(root, ["init", "-q", "--bare", bare.clone()])?
+    }
+    bare
+}
+
+priv fn plain_args(bare: str, root: str, args: [str]) -> Vec<str> {
+    let out: Vec<str> = ["--git-dir=$bare", "--work-tree=$root"]
+    for i in 0..args.len() { out.push(args[i].clone()) }
+    out
+}
+
+priv fn plain_git(root: str, bare: str, args: [str]) -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    git_names(root, plain_args(bare.clone(), root.clone(), args))?
+}
+
+/// Keeps the files of a plain folder's listing and names the repositories inside that git left out.
+priv fn plain_listing(raw: str, logdir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    for f in raw.split("\0") {
+        if f.is_empty() { continue }
+        let name = grafel.places.slash_path(f.clone())
+        if name.ends_with("/") {
+            let dir = name[0..name.len() - 1].clone()
+            grafel.log_text(logdir, "grafel: left out $dir: it is a repository of its own\n")?
+            continue
+        }
+        b.push_str(name)
+        b.push_byte(0)
+    }
+    b.into_str_lossy()
+}
+
+/// The name of `dir` under `root` when it lies inside of it, else "".
+priv fn inside_of(root: str, dir: str) -> str needs { std.sys.Fs } {
+    try {
+        let r0 = grafel.places.slash_path(std.sys.Fs.resolve(root)?)
+        let d = grafel.places.slash_path(std.sys.Fs.resolve(dir)?)
+        let r = if r0.len() > 1 && r0.ends_with("/") { r0[0..r0.len() - 1].clone() } else { r0 }
+        let prefix = "$r/"
+        if d.starts_with(prefix) { d[prefix.len()..d.len()].clone() } else { "" }
+    } catch { std.sys.IoError { .. } => "" }
+}
+
+/// Two sorted lists without a common name, in one.
+priv fn merged(a: Vec<str>, b: Vec<str>) -> Vec<str> {
+    if b.len() == 0 { return a.clone() }
+    let out: Vec<str> = []
+    let j: u64 = 0
+    for x in a {
+        while j < b.len() && b[j].cmp(x) is .Less {
+            out.push(b[j].clone())
+            j += 1
+        }
+        out.push(x.clone())
+    }
+    while j < b.len() {
+        out.push(b[j].clone())
+        j += 1
+    }
+    out
+}

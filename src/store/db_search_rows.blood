@@ -1,0 +1,337 @@
+/// Writes the rows of the words and vectors of each file into the search tables.
+namespace grafel.search
+
+/// The rows of the search tables, in three passes. Pass one decides, file by file in path order, which files are unchanged.
+/// Pass two deletes what the last run wrote for each group written again, before any row is written: a node id may have been another group's.
+priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, blind: Set<u32>, usable: bool, stored: Map<i64, Stored>, sids: Vec<i64>, opens: str, only: Option<Set<str>>) -> (u64, u64)
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    let dim: u64 = match pk {
+        .Some(p) => p.dim,
+        .None => 0,
+    }
+    // With a trusted list, the files are looked up one by one and the types are not read: a name's owner is looked up too.
+    let restrict = only.is_some()
+    let types: Map<u64, (u64, str)> = []
+    if !restrict {
+        let kinds = db.prepare(sql_types())?
+        defer kinds.finalize()?
+        while kinds.step()? {
+            types.insert(kinds.column_i64(0).to_u64(), (kinds.column_i64(1).to_u64(), kinds.column_text(2)?))
+        }
+    }
+    let todo: Vec<(i64, str, i64)> = match only {
+        .Some(p) => decided_files(db, p)?,
+        .None => [],
+    }
+    // The group of the nodes without a file is written again only when a node of it may have changed.
+    let rest_sum = lean_digest(dir.clone())?
+    let rest = !restrict || grafel.facts.rest_moved(dir.clone())? || rest_sum.clone() != meta_text(db, "search.rest")?
+    let paths: Set<str> = Set.new()
+    for t in todo.clone() {
+        let (_, p, _) = t
+        let _ = paths.insert(p.clone())
+    }
+    let hashes = content_hashes(db, dir, restrict && !rest, paths)?
+    let texts = text_places_db(db, dir)?
+    let blobs = text_blobs(db, dir)?
+    let keep: Set<i64> = Set.new()
+    let decs: Vec<Dec> = []
+    let files = db.prepare(sql_files())?
+    defer files.finalize()?
+    // Pass one: only when the last run's rows can be kept. A whole write writes every file anyway, and takes its
+    // digest while it writes.
+    if usable && !restrict {
+        let cur_id: i64 = -1
+        let cur_path = ""
+        let cur_node: i64 = 0
+        let sig = SIG_BASIS
+        let cur_ids = std.bytes.Bytes.new()
+        while files.step()? {
+            let fid = files.column_i64(0)
+            if fid != cur_id {
+                if cur_id >= 0 { decide(mut decs, mut keep, stored, hashes, cur_id, cur_path.clone(), cur_node, sig_out(sig), cur_ids.view_of()) }
+                cur_id = fid
+                cur_path = files.column_text(1)?
+                cur_node = files.column_i64(2)
+                sig = SIG_BASIS
+                cur_ids.clear()
+            }
+            if !files.column_is_null(3) {
+                let shown = shown_name(types, files.column_i64(6), files.column_i64(7).to_u64(), files.column_text(4)?)
+                sig = node_sig(sig, shown, files.column_i64(5))
+                cur_ids.push_u32_le(files.column_i64(3).to_u32())
+            }
+        }
+        if cur_id >= 0 { decide(mut decs, mut keep, stored, hashes, cur_id, cur_path.clone(), cur_node, sig_out(sig), cur_ids.view_of()) }
+    }
+    let dv = db.prepare(if dim > 0 { "delete from vec where file = ?1" } else { "select 1" })?
+    defer dv.finalize()?
+    let ds = db.prepare("delete from searched where file = ?1")?
+    defer ds.finalize()?
+    let removed: Set<u64> = Set.new()
+    if usable && restrict {
+        write_listed(db, todo, rest, hashes, mut decs, mut keep, dv, ds, dim, mut removed)?
+    } else if usable {
+        for id in sids {
+            if id != 0 && keep.contains(id) { continue }
+            match stored.get_view(id) {
+                .Some(s) => {
+                    let nodes = s.nodes.view_of()
+                    for j in 0..(nodes.len() / 4) { let _ = removed.insert(le(nodes, 4 * j, 4)) }
+                    drop_group(dv, ds, id, dim)?
+                }
+                .None => {},
+            }
+        }
+    }
+    let ins_word = db.prepare("insert or replace into word(w, hits) values (?1, ?2)")?
+    defer ins_word.finalize()?
+    let del_word = db.prepare("delete from word where w = ?1")?
+    defer del_word.finalize()?
+    let ins_searched = db.prepare("insert into searched(file, path, content, nodes, toks, sig, rows, tokens) values (?, ?, ?, ?, ?, ?, ?, ?)")?
+    defer ins_searched.finalize()?
+    let ins_vec = db.prepare(if dim > 0 { "insert into vec(file, nodes, sizes, vals) values (?, ?, ?, ?)" } else { "select 1" })?
+    defer ins_vec.finalize()?
+    let ix = Index.new()
+    let posts = Postings.new(dir)
+    let pairs: Vec<(u32, u32)> = []
+    let emb = Embedder.new(dim)
+    let cur = Cur.empty()
+    cur.root = root.clone()
+    cur.opens = opens.clone()
+    let written: u64 = 0
+    if usable {
+        let nq = db.prepare(sql_nodes_of())?
+        defer nq.finalize()?
+        for d in decs {
+            start_group(mut cur, texts, blobs, hashes,d.path.clone(), if d.node == 0 { "" } else { d.path.clone() })
+            cur.id = d.id
+            cur.hash = d.content.clone()
+            cur.sig = d.sig
+            nq.bind_i64(1, d.node)?
+            while nq.step()? {
+                let name = shown_from(db, nq.column_i64(3), nq.column_i64(4), nq.column_text(1)?)?
+                node_row(mut ix, mut posts, mut pairs, mut emb, pk, mut cur, nq.column_i64(0), name, nq.column_i64(2), blind.contains((nq.column_i64(0) - 1).to_u32()))?
+            }
+            nq.reset()?
+            end_file(mut cur, ins_searched, ins_vec, dim)?
+        }
+        written = decs.len()
+    } else {
+        let cur_id: i64 = -1
+        let cur_path = ""
+        let cur_node: i64 = 0
+        let sig = SIG_BASIS
+        while files.step()? {
+            let fid = files.column_i64(0)
+            if fid != cur_id {
+                if cur_id >= 0 {
+                    cur.sig = sig_out(sig)
+                    end_file(mut cur, ins_searched, ins_vec, dim)?
+                }
+                cur_id = fid
+                cur_path = files.column_text(1)?
+                cur_node = files.column_i64(2)
+                sig = SIG_BASIS
+                start_group(mut cur, texts, blobs, hashes, cur_path.clone(), if cur_node == 0 { "" } else { cur_path.clone() })
+                cur.id = cur_id
+                cur.hash = match hashes.get_cloned(cur_path.clone()) {
+                    .Some(h) => h,
+                    .None => [],
+                }
+                cur.sig = 0
+                written += 1
+            }
+            if !files.column_is_null(3) {
+                let name = shown_name(types, files.column_i64(6), files.column_i64(7).to_u64(), files.column_text(4)?)
+                sig = node_sig(sig, name, files.column_i64(5))
+                node_row(mut ix, mut posts, mut pairs, mut emb, pk, mut cur, files.column_i64(3), name, files.column_i64(5), blind.contains((files.column_i64(3) - 1).to_u32()))?
+            }
+        }
+        if cur_id >= 0 {
+            cur.sig = sig_out(sig)
+            end_file(mut cur, ins_searched, ins_vec, dim)?
+        }
+    }
+    if rest {
+        let rq = db.prepare(sql_rest())?
+        defer rq.finalize()?
+        cur.id = 0
+        cur.path = ""
+        cur.hash = []
+        cur.sig = 0
+        start_group(mut cur, texts, blobs, hashes,"", "")
+        while rq.step()? {
+            let path = if rq.column_is_null(1) { "" } else { rq.column_text(1)? }
+            if path != cur.path {
+                start_group(mut cur, texts, blobs, hashes,path.clone(), path.clone())
+            }
+            let name = shown_from(db, rq.column_i64(4), rq.column_i64(5), rq.column_text(2)?)?
+            node_row(mut ix, mut posts, mut pairs, mut emb, pk, mut cur, rq.column_i64(0), name, rq.column_i64(3), blind.contains((rq.column_i64(0) - 1).to_u32()))?
+        }
+        cur.path = ""
+        end_file(mut cur, ins_searched, ins_vec, dim)?
+        put_meta(db, "search.rest", rest_sum.clone())?
+    }
+    if usable {
+        merge_word_rows(db, move posts, removed, ins_word, del_word)?
+    } else {
+        let rd = Postings.reader(move posts)?
+        write_word_rows(ins_word, move rd)?
+    }
+    (written, keep.len())
+}
+
+priv fn text_places_db(db: bloody.sqlite.Db, dir: str) -> Map<str, (str, grafel.facts.TextAt)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Map<str, (str, grafel.facts.TextAt)> = []
+    let q = db.prepare("select distinct lang from file")?
+    defer q.finalize()?
+    let langs: Vec<str> = []
+    while q.step()? { langs.push(q.column_text(0)?) }
+    for l in langs {
+        let file = "$dir/$l/syntax.text"
+        let places = grafel.facts.text_places(file.clone())
+        for k in places.keys_view() {
+            if places.get_cloned(k.clone()) is .Some(t) { out.insert(k.clone(), (file.clone(), t)) }
+        }
+    }
+    out
+}
+
+/// Read whole once for the write, so a frame is cut from memory, not opened again for each source.
+priv fn text_blobs(db: bloody.sqlite.Db, dir: str) -> Map<str, Vec<u8>> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Map<str, Vec<u8>> = []
+    let q = db.prepare("select distinct lang from file")?
+    defer q.finalize()?
+    let langs: Vec<str> = []
+    while q.step()? { langs.push(q.column_text(0)?) }
+    for l in langs {
+        let file = "$dir/$l/syntax.text"
+        let _ = try { out.insert(file.clone(), std.sys.Fs.read(file.clone())?); true } catch { std.sys.IoError { .. } => false }
+    }
+    out
+}
+
+priv fn same_hash(h: [u8], want: [u8; 32]) -> bool {
+    if h.len() != 32 { return false }
+    for i in 0..32 { if h[i] != want[i] { return false } }
+    true
+}
+
+/// The signature and comment lines of the file `path`, from its syntax.text, when that text is for this content (the
+/// hash in syntax.index) and its frame is as written. None otherwise: the source is then read.
+priv fn text_lines_of(texts: Map<str, (str, grafel.facts.TextAt)>, blobs: Map<str, Vec<u8>>, hashes: Map<str, Vec<u8>>, path: str) -> Option<Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)>> needs { std.sys.Fs } {
+    if path == "" { return .None }
+    let e = match texts.get_view(path) {
+        .Some(e) => e,
+        .None => return .None,
+    }
+    let file = e.0.clone()
+    let t = e.1
+    let h = match hashes.get_view(path) {
+        .Some(h) => h,
+        .None => return .None,
+    }
+    if !same_hash(h.view_of(), t.content) { return .None }
+    let blob = match blobs.get_view(file) {
+        .Some(b) => b,
+        .None => return .None,
+    }
+    let end = t.at + t.len
+    if end > blob.len() { return .None }
+    let part = blob.view_of()[t.at..end]
+    if std.crypto.sha256(part) != t.frame { return .None }
+    try { .Some(grafel.facts.text_lines(part)?) } catch { grafel.wire.Corrupt { .. } => .None }
+}
+
+/// Starts a group: `path` is the file its words name, and `src_path` the file its nodes' lines are read from ("" for
+/// none). Its lines come from syntax.text when they are as written; the source is read only when a line is not there.
+priv fn start_group(mut cur: Cur, texts: Map<str, (str, grafel.facts.TextAt)>, blobs: Map<str, Vec<u8>>, hashes: Map<str, Vec<u8>>, path: str, src_path: str) needs { std.sys.Fs } {
+    cur.path = path.clone()
+    cur.src_path = src_path.clone()
+    cur.have_src = false
+    match text_lines_of(texts, blobs, hashes, src_path.clone()) {
+        .Some(m) => {
+            cur.lines = m
+            cur.has_text = true
+        }
+        .None => {
+            let none: Map<u64, (Vec<u8>, Vec<u8>, Vec<u8>)> = []
+            cur.lines = none
+            cur.has_text = false
+        }
+    }
+}
+
+/// The signature and the comment of the declaration at `line` of the group's source: from its syntax.text line when there
+/// is one, else from the source, which is then read and the read is counted (opens.blood, step db-search-fallback).
+priv fn node_text(mut cur: Cur, line: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let want = line.to_u64()
+    cur.sig_buf.clear()
+    cur.com_buf.clear()
+    cur.body_buf.clear()
+    match cur.lines.get_view(want) {
+        .Some(p) => {
+            cur.sig_buf.push_bytes(p.0.view_of())
+            cur.com_buf.push_bytes(p.1.view_of())
+            cur.body_buf.push_bytes(p.2.view_of())
+            return
+        }
+        .None => {},
+    }
+    if !cur.have_src {
+        // Counted once per file: the source is read once for the whole group (opens.blood).
+        if cur.src_path != "" {
+            let why = if cur.has_text { "db-search-fallback:no-line" } else { "db-search-fallback:no-text" }
+            grafel.opens.note(cur.opens.clone(), why, cur.src_path.clone())
+        }
+        cur.src = source_for(cur.root.clone(), cur.src_path.clone())?
+        cur.have_src = true
+    }
+    let py = cur.path.ends_with(".py")
+    signature(cur.src, want, py, mut cur.sig_buf)
+    comment(cur.src, want, py, mut cur.com_buf)
+}
+
+priv fn node_row(mut ix: Index, mut posts: Postings, mut pairs: Vec<(u32, u32)>, mut emb: Embedder, pk: Option<Pack>, mut cur: Cur,
+    id: i64, name: str, line: i64, blind: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    node_text(mut cur, line)?
+    entity_text_of(mut ix, name, cur.path, cur.sig_buf.view_of(), cur.com_buf.view_of(), cur.body_buf.view_of(), blind, mut emb, pk)
+    let tokens = Index.take_terms(mut ix, mut pairs)
+    for p in pairs { posts.add(Terms.word(ix.terms, p.0.to_u64()), id.to_u32(), p.1)? }
+    cur.nodes.push_u32_le(id.to_u32())
+    cur.toks.push_u32_le(tokens.to_u32())
+    cur.rows += 1
+    cur.tokens += tokens.to_i64()
+    if pk is .Some(_) {
+        let norm = Embedder.quantize(mut emb, mut cur.values)
+        cur.norms.push_u64_le(norm)
+    }
+}
+
+priv fn end_file(mut cur: Cur, ins_searched: bloody.sqlite.Stmt, ins_vec: bloody.sqlite.Stmt, dim: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    ins_searched.bind_i64(1, cur.id)?
+    ins_searched.bind_text(2, cur.path.clone())?
+    ins_searched.bind_bytes(3, cur.hash.view_of())?
+    ins_searched.bind_bytes(4, cur.nodes.view_of())?
+    ins_searched.bind_bytes(5, cur.toks.view_of())?
+    ins_searched.bind_i64(6, cur.sig)?
+    ins_searched.bind_i64(7, cur.rows)?
+    ins_searched.bind_i64(8, cur.tokens)?
+    let _ = ins_searched.step()?
+    ins_searched.reset()?
+    cur.rows = 0
+    cur.tokens = 0
+    if dim > 0 && cur.nodes.len() > 0 {
+        ins_vec.bind_i64(1, cur.id)?
+        ins_vec.bind_bytes(2, cur.nodes.view_of())?
+        ins_vec.bind_bytes(3, cur.norms.view_of())?
+        ins_vec.bind_bytes(4, cur.values.view_of())?
+        let _ = ins_vec.step()?
+        ins_vec.reset()?
+    }
+    cur.nodes.clear()
+    cur.toks.clear()
+    cur.norms.clear()
+    cur.values.clear()
+}

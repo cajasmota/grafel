@@ -1,0 +1,281 @@
+/// Chooses and prints the code of an answer: which functions, in what order, within what budget.
+namespace grafel.questions
+
+struct SACodeEnt { func: i64, ent: grafel.db_read.Ent, key: str, copies: Vec<grafel.db_read.Ent>, score: u64 }
+
+struct SACodePart { copy: str, content: Vec<str> }
+
+struct SACodePlan { rooms: Vec<u64>, parts: Vec<SACodePart> }
+
+priv fn sa_code_candidates(db: bloody.sqlite.Db, mut st: SAState, selected: [i64], terms: [str]) -> Vec<SACand>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<SACand> = []
+    let r = 0
+    for id in selected {
+        let n = sa_node(db, mut st, id)?
+        let sc = sa_name_score(n.shown.clone(), terms)
+        if n.kind == 4 {
+            out.push(SACand { func: id, rscore: sc, rorder: r, forder: 0 })
+        } else if n.kind == 3 {
+            let f = sa_pick_best(db, mut st, sa_func_ids(show_owned_functions(db, id)?), terms)?
+            if f > 0 { out.push(SACand { func: f, rscore: sc, rorder: r, forder: 0 }) }
+        } else if n.kind == 7 {
+            let f = sa_pick_best(db, mut st, sa_src_funcs(db, id, "4")?, terms)?
+            if f > 0 { out.push(SACand { func: f, rscore: sc, rorder: r, forder: 0 }) }
+        } else if n.kind == 8 {
+            let f = sa_pick_best(db, mut st, sa_src_funcs(db, id, "8,12")?, terms)?
+            if f > 0 { out.push(SACand { func: f, rscore: sc, rorder: r, forder: 0 }) }
+        } else if n.kind == 9 {
+            let f = sa_pick_best(db, mut st, sa_src_funcs(db, id, "15,17")?, terms)?
+            if f > 0 { out.push(SACand { func: f, rscore: sc, rorder: r, forder: 0 }) }
+        } else if n.kind == 2 {
+            let ids = sa_func_ids(show_file_functions(db, id)?)
+            let j = 0
+            for f in ids {
+                out.push(SACand { func: f, rscore: sc, rorder: r, forder: j })
+                j += 1
+            }
+        } else if n.kind == 10 {
+            let f = sa_pick_best(db, mut st, sa_dst_funcs(db, id, "11")?, terms)?
+            if f > 0 { out.push(SACand { func: f, rscore: sc, rorder: r, forder: 0 }) }
+        }
+        r += 1
+    }
+    out
+}
+
+priv fn sa_copy_key(e: grafel.db_read.Ent) -> str {
+    "${e.name}|${sa_base(e.file.clone())}"
+}
+
+priv fn sa_ensure_hash(db: bloody.sqlite.Db, mut c: ShowCtx, path: str)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if path == "" || c.hashes.contains(path.clone()) { return }
+    let q = db.prepare("select s.content from searched s join file f on f.id = s.file where f.path = ?1 limit 1")?
+    defer q.finalize()?
+    q.bind_text(1, path)?
+    if q.step()? {
+        let h = q.column_bytes(0)
+        if h.len() == 32 { c.hashes.insert(path.clone(), h) }
+    }
+}
+
+priv fn sa_entry_add(mut entries: Vec<SACodeEnt>, mut pos: Map<str, u64>, func: i64,
+    e: grafel.db_read.Ent, key: str, score: u64) {
+    match pos.get_cloned(key.clone()) {
+        .Some(idx) => {
+            let i = idx
+            if entries[i].func != func {
+                let x = entries[i].clone()
+                x.copies.push(e.clone())
+                entries[i] = x
+            }
+        },
+        .None => {
+            pos.insert(key.clone(), entries.len())
+            entries.push(SACodeEnt { func, ent: e.clone(), key: key.clone(), copies: [], score })
+        },
+    }
+}
+
+priv fn sa_choose_code(db: bloody.sqlite.Db, mut c: ShowCtx, mut st: SAState, cands: Vec<SACand>, terms: [str]) -> Vec<SACodeEnt>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let sorted = sa_sort_cands(cands)
+    let clean: Vec<SACodeEnt> = []
+    let fallback: Vec<SACodeEnt> = []
+    let clean_pos: Map<str, u64> = []
+    let fallback_pos: Map<str, u64> = []
+    for cand in sorted {
+        if clean.len() >= 3 {
+            match grafel.db_read.ent_of(db, cand.func)? {
+                .Some(e) => {
+                    let key = sa_copy_key(e.clone())
+                    match clean_pos.get_cloned(key.clone()) {
+                        .Some(idx) => {
+                            let i = idx
+                            if clean[i].func != cand.func {
+                                let x = clean[i].clone()
+                                x.copies.push(e)
+                                clean[i] = x
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+            continue
+        }
+        let e = match grafel.db_read.ent_of(db, cand.func)? {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let key = sa_copy_key(e.clone())
+        match clean_pos.get_cloned(key.clone()) {
+            .Some(idx) => {
+                let i = idx
+                if clean[i].func != cand.func {
+                    let x = clean[i].clone()
+                    x.copies.push(e)
+                    clean[i] = x
+                }
+                continue
+            },
+            .None => {},
+        }
+        if grafel.search.is_test_path(e.file.clone()) {
+            sa_entry_add(mut fallback, mut fallback_pos, cand.func, e, key, cand.rscore)
+            continue
+        }
+        sa_ensure_hash(db, mut c, e.file.clone())?
+        let src = show_get_source(mut c, e.file.clone())
+        if src.state == 2 {
+            sa_entry_add(mut fallback, mut fallback_pos, cand.func, e, key, cand.rscore)
+            continue
+        }
+        sa_entry_add(mut clean, mut clean_pos, cand.func, e, key, cand.rscore)
+    }
+    if clean.len() > 0 { clean } else { fallback }
+}
+
+priv fn sa_copies_line(copies: Vec<grafel.db_read.Ent>, first: grafel.db_read.Ent) -> str {
+    let parts: Vec<str> = []
+    for c in copies {
+        if c.file == first.file && c.line == first.line { continue }
+        parts.push("${c.name}  ${c.file}:${c.line}")
+    }
+    if parts.len() == 0 { return "" }
+    "also: ${std.text.join(parts, ", ")}"
+}
+
+priv fn sa_next_line(db: bloody.sqlite.Db, e: grafel.db_read.Ent, shown: Map<i64, bool>) -> str
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let cals = show_callees(db, e.id)?
+    let parts: Vec<str> = []
+    let total: u64 = 0
+    for cal in cals {
+        if shown.contains(cal.ent.id) { continue }
+        total += 1
+        if parts.len() < 5 { parts.push(show_place(cal.ent.clone())) }
+    }
+    if parts.len() == 0 { return "next: none".clone() }
+    let tail = if total > parts.len() { ", and ${total - parts.len()} more" } else { "" }
+    "next: ${std.text.join(parts, ", ")}$tail"
+}
+
+priv fn sa_code_content(db: bloody.sqlite.Db, mut c: ShowCtx, ent: grafel.db_read.Ent, half: u64) -> Vec<str>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let content: Vec<str> = []
+    sa_ensure_hash(db, mut c, ent.file.clone())?
+    let src = show_get_source(mut c, ent.file.clone())
+    if src.state != 0 {
+        content.push(show_problem_text(src.clone(), ent.file.clone()))
+    } else {
+        let len = show_len(db, ent.id)?
+        let end = if len > 0 { ent.line + len - 1 } else { ent.line }
+        if len == 0 && ent.line == 0 {
+            content.push("the file has changed since the index".clone())
+        } else if ent.line == 0 || ent.line > src.lines.len() || end < ent.line {
+            content.push("the file has changed since the index".clone())
+        } else {
+            let calls = show_call_lines(db, ent.id)?
+            let sn = show_snippet(src.clone(), ent.line, end, half, calls)
+            if sn.changed { content.push("the file has changed since the index".clone()) }
+            for l in sn.lines { content.push(l.clone()) }
+        }
+    }
+    content
+}
+
+priv fn sa_code_order(db: bloody.sqlite.Db, chosen: [SACodeEnt]) -> Vec<u64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let ids: Map<i64, bool> = []
+    for ch in chosen { ids.insert(ch.func, true) }
+    let callers: Vec<u64> = []
+    for ch in chosen {
+        let hit: u64 = 0
+        for cal in show_callees(db, ch.func)? {
+            if ids.contains(cal.ent.id) { hit = 1 }
+        }
+        callers.push(hit)
+    }
+    let keys: Vec<(u64, u64, u64)> = []
+    for i in 0..chosen.len() {
+        keys.push((chosen[i].score, callers[i], i))
+    }
+    keys.sort_by { a, b =>
+        if a.0 != b.0 { b.0.cmp(a.0) }
+        else if a.1 != b.1 { b.1.cmp(a.1) }
+        else { a.2.cmp(b.2) }
+    }
+    let order: Vec<u64> = []
+    for k in keys { order.push(k.2) }
+    order
+}
+
+priv fn sa_plan_code(db: bloody.sqlite.Db, mut c: ShowCtx, chosen: [SACodeEnt], order: [u64], pool: u64) -> SACodePlan
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let rooms: Vec<u64> = []
+    let parts: Vec<SACodePart> = []
+    for _ in 0..chosen.len() {
+        rooms.push(0)
+        parts.push(SACodePart { copy: "", content: [] })
+    }
+    let left = pool
+    for oi in order {
+        let i = oi
+        let ch = chosen[i]
+        let copy = sa_copies_line(ch.copies.clone(), ch.ent.clone())
+        let copy_n: u64 = if copy == "" { 0 } else { 1 }
+        let fixed: u64 = 1 + copy_n + 1
+        if left <= fixed { continue }
+        let half = if left > 2 { left / 2 } else { 1 }
+        let content = sa_code_content(db, mut c, ch.ent.clone(), half)?
+        if content.len() == 0 { continue }
+        let need = fixed + content.len()
+        let room = if need <= left { need } else { left }
+        rooms[i] = room
+        parts[i] = SACodePart { copy, content }
+        left -= room
+    }
+    SACodePlan { rooms, parts }
+}
+
+priv fn sa_code_lines(db: bloody.sqlite.Db, mut c: ShowCtx, chosen: Vec<SACodeEnt>, budget: u64) -> Vec<str>
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = ["code:".clone()]
+    let cap = if budget > 120 { 120 } else { budget }
+    let left_lines: u64 = if cap > 1 { cap - 1 } else { 0 }
+    if left_lines == 0 || chosen.len() == 0 { return [] }
+    let order = sa_code_order(db, chosen.view_of())?
+    let first = sa_plan_code(db, mut c, chosen.view_of(), order.view_of(), left_lines)?
+    let omitted = false
+    for i in 0..chosen.len() {
+        if first.rooms[i] == 0 { omitted = true }
+    }
+    let plan = if omitted { sa_plan_code(db, mut c, chosen.view_of(), order.view_of(), left_lines - 1)? } else { first }
+    let shown: Map<i64, bool> = []
+    for i in 0..chosen.len() {
+        if plan.rooms[i] > 0 { shown.insert(chosen[i].func, true) }
+    }
+    let no_room: Vec<str> = []
+    for i in 0..chosen.len() {
+        let ch = chosen[i]
+        let room = plan.rooms[i]
+        if room == 0 {
+            no_room.push(show_place(ch.ent.clone()))
+            continue
+        }
+        let part = plan.parts[i]
+        let copy_n: u64 = if part.copy == "" { 0 } else { 1 }
+        let content_room = room - (1 + copy_n + 1)
+        out.push(show_place(ch.ent.clone()))
+        if part.copy != "" { out.push(part.copy.clone()) }
+        for l in show_take_lines(part.content.clone(), content_room) { out.push(l.clone()) }
+        out.push(sa_next_line(db, ch.ent.clone(), shown.clone())?)
+    }
+    if no_room.len() > 0 {
+        out.push("no room: ${std.text.join(no_room, ", ")}")
+    }
+    if out.len() == 1 { [] } else { out }
+}

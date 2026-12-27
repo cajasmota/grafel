@@ -1,0 +1,191 @@
+/// Finds the entities that the words of a question name, and sorts the candidates.
+namespace grafel.questions
+
+priv fn sa_tokens(q: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b = std.bytes.of_str(q)
+    let cur = std.bytes.Bytes.new()
+    for i in 0..b.len() {
+        let c = b[i]
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+            cur.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+        } else if cur.len() > 0 {
+            out.push(std.text.from_utf8_slice(cur.view_of()) ?? "")
+            cur.clear()
+        }
+    }
+    if cur.len() > 0 { out.push(std.text.from_utf8_slice(cur.view_of()) ?? "") }
+    out
+}
+
+priv fn sa_name_word(w: str, single: bool) -> bool {
+    if single { return true }
+    let b = std.bytes.of_str(w)
+    for i in 0..b.len() {
+        let c = b[i]
+        if c == '_' || c == '-' || c == '.' || c == '/' { return true }
+        if b.len() > 3 && c >= '0' && c <= '9' { return true }
+        if i > 0 && c >= 'A' && c <= 'Z' { return true }
+    }
+    false
+}
+
+priv fn sa_name_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        || c == '_' || c == '-' || c == '.' || c == '/'
+}
+
+priv fn sa_name_words(query: str) -> Vec<str> {
+    let b = std.bytes.of_str(query)
+    let chunks: Vec<str> = []
+    let i = 0
+    while i < b.len() {
+        while i < b.len() && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') { i += 1 }
+        if i >= b.len() { break }
+        let start = i
+        while i < b.len() && b[i] != ' ' && b[i] != '\t' && b[i] != '\n' && b[i] != '\r' { i += 1 }
+        let a = start
+        let e = i
+        while a < e && !sa_name_char(b[a]) { a += 1 }
+        while e > a && !sa_name_char(b[e - 1]) { e -= 1 }
+        if e > a { chunks.push(std.text.from_utf8_slice(b[a..e]) ?? "") }
+    }
+    let single = chunks.len() == 1
+    let out: Vec<str> = []
+    for w in chunks {
+        if sa_name_word(w.clone(), single) { out.push(w.clone()) }
+    }
+    out
+}
+
+priv fn sa_wants_test(tokens: [str]) -> bool {
+    for t in tokens {
+        if t == "test" || t == "tests" || t == "testing" || t == "tested" { return true }
+    }
+    false
+}
+
+priv fn sa_candidates(db: bloody.sqlite.Db, mut st: SAState, s: grafel.search.DbSearcher, query: str, tokens: [str]) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let wants = sa_wants_test(tokens)
+    let all: Vec<i64> = []
+    let seen: Set<i64> = Set.new()
+    let left: u64 = 3
+    for w in sa_name_words(query.clone()) {
+        if left == 0 { break }
+        for id in grafel.search.DbSearcher.exact_nodes(s, w.clone())? {
+            if left == 0 { break }
+            let n = sa_node(db, mut st, id)?
+            if n.is_test && !wants { continue }
+            if !seen.contains(id) {
+                let _ = seen.insert(id)
+                all.push(id)
+                left -= 1
+            }
+        }
+    }
+    for id in grafel.search.DbSearcher.file_nodes(s, query.clone(), wants, 20)? {
+        if !seen.contains(id) {
+            let _ = seen.insert(id)
+            all.push(id)
+        }
+    }
+    let out: Vec<i64> = []
+    let tests: Vec<i64> = []
+    for id in all {
+        let n = sa_node(db, mut st, id)?
+        if n.is_test {
+            if wants { tests.push(id) }
+        } else {
+            out.push(id)
+        }
+    }
+    if wants {
+        for id in tests { out.push(id) }
+    }
+    out
+}
+
+priv fn sa_base(p: str) -> str {
+    let parts = p.split("/")
+    if parts.len() == 0 { return p.clone() }
+    parts[parts.len() - 1].clone()
+}
+
+priv fn sa_name_score(name: str, terms: [str]) -> u64 {
+    if terms.len() == 0 { return 0 }
+    let nt = grafel.search.question_terms(name.clone())
+    let seen: Map<str, bool> = []
+    for t in nt { seen.insert(t.clone(), true) }
+    let n: u64 = 0
+    for t in terms { if seen.contains(t.clone()) { n += 1 } }
+    n
+}
+
+priv fn sa_sort_cands(cands: Vec<SACand>) -> Vec<SACand> {
+    let out = cands.clone()
+    out.sort_by { a, b =>
+        if a.rscore != b.rscore { b.rscore.cmp(a.rscore) }
+        else if a.rorder != b.rorder { a.rorder.cmp(b.rorder) }
+        else { a.forder.cmp(b.forder) }
+    }
+    out
+}
+
+priv fn sa_query_ids(db: bloody.sqlite.Db, sql: str, id: i64) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    s.bind_i64(1, id)?
+    let out: Vec<i64> = []
+    while s.step()? { out.push(s.column_i64(0)) }
+    out
+}
+
+priv fn sa_func_ids(fs: Vec<ShowCal>) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for f in fs { out.push(f.ent.id) }
+    out
+}
+
+priv fn sa_src_funcs(db: bloody.sqlite.Db, id: i64, kinds: str) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let sql = "select distinct l.src from link l join node n on n.id = l.src where l.dst = ?1 and l.kind in ($kinds) and n.kind = 4 order by n.line, n.ord, n.id"
+    sa_query_ids(db, sql, id)?
+}
+
+priv fn sa_dst_funcs(db: bloody.sqlite.Db, id: i64, kinds: str) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let sql = "select distinct l.dst from link l join node n on n.id = l.dst where l.src = ?1 and l.kind in ($kinds) and n.kind = 4 order by n.line, n.ord, n.id"
+    sa_query_ids(db, sql, id)?
+}
+
+priv fn sa_pick_best(db: bloody.sqlite.Db, mut st: SAState, ids: Vec<i64>, terms: [str]) -> i64
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let best: i64 = 0
+    let best_sc: u64 = 0
+    let best_path = ""
+    let best_line: u32 = 0
+    let best_ord: u32 = 0
+    for id in ids {
+        let n = sa_node(db, mut st, id)?
+        let sc = sa_name_score(n.shown.clone(), terms)
+        let take = if best == 0 { true }
+            else if sc != best_sc { sc > best_sc }
+            else {
+                let c = n.path.cmp(best_path.clone())
+                if !(c is .Equal) { c is .Less }
+                else if n.line != best_line { n.line < best_line }
+                else if n.ord != best_ord { n.ord < best_ord }
+                else { id < best }
+            }
+        if take {
+            best = id
+            best_sc = sc
+            best_path = n.path.clone()
+            best_line = n.line
+            best_ord = n.ord
+        }
+    }
+    best
+}
