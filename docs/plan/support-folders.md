@@ -46,6 +46,8 @@ The folder of a technology is the owner of the names that the code writes: `jaka
 6. Code that one technology needs stays in its folder. When a second one needs it, it moves to src/, named by what it does.
 The type stands in about.yaml in every case, so "all that grafel supports for data access" is still one question.
 
+Does it run on its own (Kafka, RabbitMQ, NATS, PostgreSQL, Redis)? Then it stands at the top. Is it only code inside of a program (Spring Data, Celery, SQLAlchemy)? Then with its language, and `uses:` names what it talks to. A client library of NATS for Go is go/messaging/nats with `uses: [messaging/nats]`, so that all languages meet at one node.
+
 One service is one folder, whatever names it: cloud/aws/sqs holds what SQS is called in the SDKs, the CDK, CloudFormation and Terraform. The folders cdk/, cloudformation/ and terraform/ hold only how such a description is read.
 
 ## Rules
