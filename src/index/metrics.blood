@@ -119,6 +119,33 @@ pub fn names_bytes(root: str, names: [str]) -> u64 needs { std.sys.Fs } {
     total
 }
 
+/// The bytes of a run: a name's size is the one `look` took (`sized`); a name that no language reads is statted.
+pub fn run_bytes(root: str, names: [str], sized: Map<str, u64>) -> u64 needs { std.sys.Fs } {
+    let total: u64 = 0
+    let rest: Vec<str> = []
+    for n in names {
+        match sized.get_cloned(n.clone()) {
+            .Some(s) => { total += s },
+            .None => { rest.push(n.clone()) },
+        }
+    }
+    total + names_bytes(root, rest.view_of())
+}
+
+/// The files that no language reads, by ending: those of `rows` as they are counted, the rest under `other`.
+pub fn unsupported_of(names: [str], by_lang: Map<str, Vec<str>>, rows: Vec<grafel.files.NotRead>) -> Vec<(str, u64)> {
+    let supported: Map<str, bool> = []
+    for k in by_lang.keys_view() {
+        for f in (by_lang.get_cloned(k.clone()) ?? []) { supported.insert(f.clone(), true) }
+    }
+    let total: u64 = 0
+    for n in names { if !supported.contains(n.clone()) { total += 1 } }
+    let known: u64 = 0
+    for r in rows.clone() { known += r.files }
+    let other = if total > known { total - known } else { 0 }
+    unsupported_rows(rows, other)
+}
+
 /// Unsupported files by ending, straight from what `grafel.files.counted` counted; the rest under `other`.
 pub fn unsupported_rows(rows: Vec<grafel.files.NotRead>, other: u64) -> Vec<(str, u64)> {
     let counts: Vec<(str, u64)> = []

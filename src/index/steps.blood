@@ -467,12 +467,14 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     let names = grafel.files.list(root, dir)?
     let table_inputs = grafel.places.inputs_all(names.view_of())?
     m.files = names.len()
-    if metrics_on { m.bytes = grafel.metrics.names_bytes(root.clone(), names.view_of()) }
+    // The sources of each language, read once here: every later step takes its list from this.
+    let by_lang: Map<str, Vec<str>> = []
+    for l in languages() { by_lang.insert(grafel.syntax.lang_name(l), grafel.facts.of_lang(names.view_of(), l)) }
     let found: Vec<grafel.syntax.Lang> = []
     let wanted = o.langs.split(",")
     for l in languages() {
         if o.langs != "" && !wanted.any({ w => w == grafel.syntax.lang_name(l) }) { continue }
-        if grafel.facts.of_lang(names.view_of(), l).len() > 0 { found.push(l) }
+        if (by_lang.get_cloned(grafel.syntax.lang_name(l)) ?? []).len() > 0 { found.push(l) }
     }
     t.list = std.perf.now_ns() - t_list
     ptime("the list of the files", t_list)
@@ -483,18 +485,9 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     let not_read = std.text.join(nr_parts, ", ")
     if metrics_on {
         let lc: Vec<(str, u64)> = []
-        for l in found.clone() { lc.push((grafel.syntax.lang_name(l), grafel.facts.of_lang(names.view_of(), l).len())) }
+        for l in found.clone() { lc.push((grafel.syntax.lang_name(l), (by_lang.get_cloned(grafel.syntax.lang_name(l)) ?? []).len())) }
         m.languages = lc
-        let supported: Map<str, bool> = []
-        for l in languages() {
-            for f in grafel.facts.of_lang(names.view_of(), l) { supported.insert(f.clone(), true) }
-        }
-        let total_unsupported: u64 = 0
-        for n in names.clone() { if !supported.contains(n.clone()) { total_unsupported += 1 } }
-        let known: u64 = 0
-        for r in ending_rows.clone() { known += r.files }
-        let other = if total_unsupported > known { total_unsupported - known } else { 0 }
-        m.unsupported = grafel.metrics.unsupported_rows(ending_rows, other)
+        m.unsupported = grafel.metrics.unsupported_of(names.view_of(), by_lang.clone(), ending_rows)
     }
     if found.len() == 0 {
         log_text(dir.clone(), "grafel: no Java, TypeScript, Python, Go or C# files in $root: the index is empty\n")?
@@ -521,7 +514,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
         let p = plan(lang, root, "$dir/$lang", o.no_calls)?
         p.lean = true
         p.inputs = table_inputs.get_cloned(lang.clone()) ?? []
-        let sources = grafel.facts.of_lang(names.view_of(), l)
+        let sources = by_lang.get_cloned(lang.clone()) ?? []
         std.sys.Fs.make_dir_all("$dir/$lang")?
         let seen = grafel.facts.look(p, sources)
         moved += seen.moved
@@ -531,6 +524,13 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
     }
     t.looked += std.perf.now_ns() - t_look
     m.changed = moved
+    if metrics_on {
+        let sized: Map<str, u64> = []
+        for i in 0..parts.len() {
+            for j in 0..parts[i].sources.len() { match parts[i].seen.nows[j] { .Some(s) => { sized.insert(parts[i].sources[j].clone(), s.len) }, .None => {} } }
+        }
+        m.bytes = grafel.metrics.run_bytes(root.clone(), names.view_of(), sized)
+    }
     let asked = elsewhere || !any || moved >= grafel.facts.MOVED_FROM
     let t_ids = std.perf.now_ns()
     let gv = if asked { grafel.facts.git_view_for(root, found.clone(), nonneg_ns()) } else { grafel.facts.no_git() }
