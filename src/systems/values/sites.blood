@@ -189,6 +189,8 @@ fn resolve_class_method(mut ld: Loaded, ix: Index, fsi: u32, ci: u32, name: str,
     let cname = class_name_of(mut ld, ix, fsi, ci)
     match class_gid(ix, fsi, cname)? {
         .Some(g) => {
+            // Another child of this type concerns what is followed here, as another caller of a function does.
+            let _ = ld.asked.insert(g)
             for sg in class_impls(ix, g)? {
                 if sg <= 0 { continue }
                 match node_class(ix, sg)? {

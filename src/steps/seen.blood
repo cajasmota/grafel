@@ -271,7 +271,10 @@ priv fn kept_rows(d: [u8]) -> (Vec<str>, Set<str>) fails { grafel.wire.Corrupt }
 priv fn line_touches(db: bloody.sqlite.Db, was: Before, p: [str]) -> Concern needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     match p[0] {
         "link" | "linkline" => {
-            if p[3] == "3" || p[3] == "4" { return if p[0] == "link" { all_because("a type has another parent or child") } else { no_concern() } }
+            if p[3] == "3" || p[3] == "4" {
+                if p[0] == "link" && was.asked.contains(p[2]) { return part_because("another child of a type whose children were asked for", "asked ${p[2]}") }
+                return no_concern()
+            }
             if p[3] != "1" && p[3] != "10" { return no_concern() }
             if was.followed.contains(p[1]) { return part_because("a function that was followed calls something else", "followed ${p[1]}") }
             if was.asked.contains(p[2]) { part_because("another call of a function whose callers were asked for", "asked ${p[2]}") } else { no_concern() }

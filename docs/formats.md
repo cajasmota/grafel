@@ -81,7 +81,7 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 | `input <sha256> <path>` | an input that is no facts of a language differs |
 | `read <rows> <whole> <moved> <path>` | the file's facts differ, but for the size of its source; with `lines false`, only `moved` counts |
 | `file <rows> <whole> <moved> <path>` | its imports, exports, types, package or called names differ, and not only calls or creations went (below) |
-| `asked <id>` | a call of this function came, went or moved |
+| `asked <id>` | a call of this function came, went or moved, or this type has another child |
 | `followed <id>` | this function, or a call in it, changed |
 | `root <path>` | a function in this file or folder came or went |
 | `wanted <identity>` | a function with this identity is there now |
@@ -96,11 +96,11 @@ whole even with `lines false`. A link a step writes holds its line relative to i
 (`src/link/rel.blood`), and the line itself when the source has no line.
 
 `begin` says what an edit concerns (`Running.concern`): `why` is the first reason, or "" when none; `all` is true when the whole
-step must run (no record, another graph, an input or another form of the record, a type with another parent or child, a read
+step must run (no record, another graph, an input or another form of the record, a read
 file's other imports, names or types, a new file, an unknown line); else `keys` are the table keys above that changed, each once.
 A caller keeps its own notes per key and recomputes only what has a key it did not note. Nothing concerned means "", false, no keys.
 
-It also runs again for a new or a gone file, for another parent or child of a type, and whenever one of the files is missing.
+It also runs again for a new or a gone file, and whenever one of the files is missing.
 
 **`docs`** gives `kind 7` (its endpoints are read whole), and every file that a handler was looked up in, found or not, as `read` lines. A change in such a file runs it, except a comment at its end, so a handler that moves gets its new line. A Go handler gives a root: the folder of its `main`. A TypeScript handler gives each of its four endings; a Java handler gives every file named like its class.
 
