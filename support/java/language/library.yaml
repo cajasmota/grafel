@@ -1,0 +1,113 @@
+"java.lang.Iterable":
+  params:
+    - "E"
+  methods:
+    "forEach": "void|E"
+    "iterator": "java.util.Iterator<E>"
+"java.util.Iterator":
+  params:
+    - "E"
+  methods:
+    "next": "E"
+"java.util.Collection":
+  params:
+    - "E"
+  extends:
+    - "java.lang.Iterable<E>"
+  methods:
+    "stream": "java.util.stream.Stream<E>"
+    "parallelStream": "java.util.stream.Stream<E>"
+    "removeIf": "boolean|E"
+"java.util.List":
+  params:
+    - "E"
+  extends:
+    - "java.util.Collection<E>"
+  methods:
+    "get": "E"
+    "remove": "E"
+    "getFirst": "E"
+    "getLast": "E"
+    "subList": "java.util.List<E>"
+"java.util.ArrayList":
+  params:
+    - "E"
+  extends:
+    - "java.util.List<E>"
+"java.util.LinkedList":
+  params:
+    - "E"
+  extends:
+    - "java.util.List<E>"
+"java.util.Set":
+  params:
+    - "E"
+  extends:
+    - "java.util.Collection<E>"
+"java.util.HashSet":
+  params:
+    - "E"
+  extends:
+    - "java.util.Set<E>"
+"java.util.Map":
+  params:
+    - "K"
+    - "V"
+  methods:
+    "get": "V"
+    "getOrDefault": "V"
+    "remove": "V"
+    "put": "V"
+    "values": "java.util.Collection<V>"
+    "keySet": "java.util.Set<K>"
+    "entrySet": "java.util.Set<java.util.Map.Entry<K,V>>"
+    "forEach": "void|K,V"
+    "computeIfAbsent": "V|K"
+"java.util.HashMap":
+  params:
+    - "K"
+    - "V"
+  extends:
+    - "java.util.Map<K,V>"
+"java.util.Map.Entry":
+  params:
+    - "K"
+    - "V"
+  methods:
+    "getKey": "K"
+    "getValue": "V"
+"java.util.Optional":
+  params:
+    - "E"
+  methods:
+    "get": "E"
+    "orElse": "E"
+    "orElseThrow": "E"
+    "orElseGet": "E"
+    "ifPresent": "void|E"
+    "ifPresentOrElse": "void|E"
+    "filter": "java.util.Optional<E>|E"
+    "map": "java.util.Optional<$R>|E"
+    "flatMap": "$R|E"
+"java.util.stream.Stream":
+  params:
+    - "E"
+  methods:
+    "filter": "java.util.stream.Stream<E>|E"
+    "sorted": "java.util.stream.Stream<E>|E,E"
+    "distinct": "java.util.stream.Stream<E>"
+    "limit": "java.util.stream.Stream<E>"
+    "skip": "java.util.stream.Stream<E>"
+    "peek": "java.util.stream.Stream<E>|E"
+    "map": "java.util.stream.Stream<$R>|E"
+    "flatMap": "$R|E"
+    "forEach": "void|E"
+    "anyMatch": "boolean|E"
+    "allMatch": "boolean|E"
+    "noneMatch": "boolean|E"
+    "mapToInt": "?|E"
+    "mapToLong": "?|E"
+    "mapToDouble": "?|E"
+    "findFirst": "java.util.Optional<E>"
+    "findAny": "java.util.Optional<E>"
+    "toList": "java.util.List<E>"

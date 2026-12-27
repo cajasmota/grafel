@@ -1,0 +1,61 @@
+"System.Linq.IQueryable":
+  params:
+    - "T"
+  extends:
+    - "System.Collections.Generic.IEnumerable<T>"
+  methods:
+    "Where": "System.Linq.IQueryable<T>|T"
+    "Select": "System.Linq.IQueryable<$R>|T"
+    "OrderBy": "System.Linq.IQueryable<T>|T"
+    "OrderByDescending": "System.Linq.IQueryable<T>|T"
+    "ThenBy": "System.Linq.IQueryable<T>|T"
+    "First": "T|T"
+    "FirstOrDefault": "T|T"
+    "Single": "T|T"
+    "SingleOrDefault": "T|T"
+    "Last": "T|T"
+    "ToList": "System.Collections.Generic.List<T>"
+    "ToArray": "System.Collections.Generic.List<T>"
+    "FirstAsync": "System.Threading.Tasks.Task<T>|T"
+    "FirstOrDefaultAsync": "System.Threading.Tasks.Task<T>|T"
+    "SingleAsync": "System.Threading.Tasks.Task<T>|T"
+    "SingleOrDefaultAsync": "System.Threading.Tasks.Task<T>|T"
+    "LastAsync": "System.Threading.Tasks.Task<T>|T"
+    "LastOrDefaultAsync": "System.Threading.Tasks.Task<T>|T"
+    "ToListAsync": "System.Threading.Tasks.Task<System.Collections.Generic.List<T>>"
+    "ToArrayAsync": "System.Threading.Tasks.Task<T[]>"
+    "CountAsync": "System.Threading.Tasks.Task<System.Int32>"
+    "LongCountAsync": "System.Threading.Tasks.Task<System.Int64>"
+    "AnyAsync": "System.Threading.Tasks.Task<System.Boolean>"
+    "AllAsync": "System.Threading.Tasks.Task<System.Boolean>"
+    "Skip": "System.Linq.IQueryable<T>"
+    "Take": "System.Linq.IQueryable<T>"
+    "ExecuteUpdateAsync": "System.Threading.Tasks.Task<System.Int32>"
+    "ExecuteDeleteAsync": "System.Threading.Tasks.Task<System.Int32>"
+"System.IO.Path":
+  params: []
+  methods:
+    "Combine": "System.String"
+    "GetFileName": "System.String"
+    "GetExtension": "System.String"
+    "GetTempPath": "System.String"
+"System.IO.File":
+  params: []
+  methods:
+    "ReadAllText": "System.String"
+    "Exists": "System.Boolean"
+"System.IO.Directory":
+  params: []
+  methods: {}
+"System.IO.MemoryStream":
+  params: []
+  methods: {}
+"System.Linq.Enumerable":
+  params: []
+  methods: {}
+"System.Security.Cryptography.SHA256":
+  params: []
+  methods: {}
+"System.Net.Http.HttpClient":
+  params: []
+  methods: {}

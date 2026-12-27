@@ -1,0 +1,30 @@
+"Microsoft.EntityFrameworkCore.DbSet":
+  params:
+    - "T"
+  extends:
+    - "System.Linq.IQueryable<T>"
+  methods:
+    "FindAsync": "System.Threading.Tasks.Task<T>"
+    "Find": "T"
+    "Add": "void"
+    "AddAsync": "System.Threading.Tasks.Task<T>"
+    "AddRange": "void"
+    "Remove": "void"
+    "RemoveRange": "void"
+    "Update": "void"
+    "Include": "Microsoft.EntityFrameworkCore.DbSet<T>"
+    "AddRangeAsync": "System.Threading.Tasks.Task"
+    "UpdateRange": "void"
+"Microsoft.EntityFrameworkCore.DbContext":
+  params: []
+  methods:
+    "Set": "Microsoft.EntityFrameworkCore.DbSet<T>"
+    "Add": "void"
+    "AddAsync": "System.Threading.Tasks.Task"
+    "AddRange": "void"
+    "AddRangeAsync": "System.Threading.Tasks.Task"
+    "Update": "void"
+    "Remove": "void"
+    "RemoveRange": "void"
+    "SaveChanges": "System.Int32"
+    "SaveChangesAsync": "System.Threading.Tasks.Task<System.Int32>"

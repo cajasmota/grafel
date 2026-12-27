@@ -1,0 +1,5 @@
+name: Entity Framework Core
+language: csharp
+type: data
+packages: [Microsoft.EntityFrameworkCore]
+uses: []

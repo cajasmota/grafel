@@ -1,0 +1,5 @@
+name: Java
+language: java
+type: language
+packages: [java.lang, java.util]
+uses: []

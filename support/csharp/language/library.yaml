@@ -1,0 +1,166 @@
+"System.Object":
+  params: []
+  methods:
+    "ToString": "System.String"
+    "GetHashCode": "System.Int32"
+    "Equals": "System.Boolean"
+"System.String":
+  params: []
+  methods:
+    "ToUpper": "System.String"
+    "ToLower": "System.String"
+    "Trim": "System.String"
+    "TrimStart": "System.String"
+    "TrimEnd": "System.String"
+    "Substring": "System.String"
+    "Replace": "System.String"
+    "Split": "System.String"
+    "Contains": "System.Boolean"
+    "StartsWith": "System.Boolean"
+    "EndsWith": "System.Boolean"
+    "Equals": "System.Boolean"
+    "IsNullOrEmpty": "System.Boolean"
+    "IsNullOrWhiteSpace": "System.Boolean"
+    "IndexOf": "System.Int32"
+    "Join": "System.String"
+    "Concat": "System.String"
+    "Format": "System.String"
+    "PadLeft": "System.String"
+    "PadRight": "System.String"
+    "ToCharArray": "System.Char"
+    "Compare": "System.Int32"
+"System.Int32":
+  params: []
+  methods:
+    "ToString": "System.String"
+    "CompareTo": "System.Int32"
+    "Parse": "System.Int32"
+"System.Boolean":
+  params: []
+  methods:
+    "ToString": "System.String"
+"System.Double":
+  params: []
+  methods:
+    "ToString": "System.String"
+"System.Guid":
+  params: []
+  methods:
+    "NewGuid": "System.Guid"
+    "Parse": "System.Guid"
+    "ToString": "System.String"
+    "Empty": "System.Guid"
+"System.Char":
+  params: []
+  methods:
+    "IsWhiteSpace": "System.Boolean"
+    "IsLetter": "System.Boolean"
+    "IsDigit": "System.Boolean"
+    "IsUpper": "System.Boolean"
+    "IsLower": "System.Boolean"
+    "ToString": "System.String"
+"System.Math":
+  params: []
+  methods:
+    "Round": "System.Double"
+    "Min": "System.Double"
+    "Max": "System.Double"
+    "Abs": "System.Double"
+    "Floor": "System.Double"
+    "Ceiling": "System.Double"
+"System.DateOnly":
+  params: []
+  methods:
+    "FromDateTime": "System.DateOnly"
+    "AddDays": "System.DateOnly"
+    "AddMonths": "System.DateOnly"
+    "AddYears": "System.DateOnly"
+    "ToString": "System.String"
+    "ToDateTime": "System.DateTime"
+    "Parse": "System.DateOnly"
+    "ParseExact": "System.DateOnly"
+"System.DateTime":
+  params: []
+  methods:
+    "AddDays": "System.DateTime"
+    "AddMonths": "System.DateTime"
+    "AddYears": "System.DateTime"
+    "AddHours": "System.DateTime"
+    "AddMinutes": "System.DateTime"
+    "AddSeconds": "System.DateTime"
+    "ToString": "System.String"
+    "Parse": "System.DateTime"
+    "ToUniversalTime": "System.DateTime"
+    "Subtract": "System.TimeSpan"
+"System.DateTimeOffset":
+  params: []
+  methods:
+    "AddDays": "System.DateTimeOffset"
+    "AddMonths": "System.DateTimeOffset"
+    "AddHours": "System.DateTimeOffset"
+    "AddMinutes": "System.DateTimeOffset"
+    "AddSeconds": "System.DateTimeOffset"
+    "AddTicks": "System.DateTimeOffset"
+    "ToString": "System.String"
+    "Parse": "System.DateTimeOffset"
+    "FromUnixTimeSeconds": "System.DateTimeOffset"
+"System.TimeSpan":
+  params: []
+  methods:
+    "FromSeconds": "System.TimeSpan"
+    "FromMinutes": "System.TimeSpan"
+    "FromHours": "System.TimeSpan"
+    "FromDays": "System.TimeSpan"
+    "FromMilliseconds": "System.TimeSpan"
+    "ToString": "System.String"
+"System.TimeOnly":
+  params: []
+  methods: {}
+"System.Array":
+  params: []
+  methods: {}
+"System.Enum":
+  params: []
+  methods:
+    "IsDefined": "System.Boolean"
+    "ToString": "System.String"
+"System.Exception":
+  params: []
+  methods: {}
+"System.ArgumentException":
+  params: []
+  methods: {}
+"System.InvalidOperationException":
+  params: []
+  methods: {}
+"System.Convert":
+  params: []
+  methods:
+    "ToInt32": "System.Int32"
+    "ToString": "System.String"
+    "ToBase64String": "System.String"
+"System.Environment":
+  params: []
+  methods:
+    "GetEnvironmentVariable": "System.String"
+"System.Console":
+  params: []
+  methods: {}
+"System.Activator":
+  params: []
+  methods: {}
+"System.Type":
+  params: []
+  methods: {}
+"System.Uri":
+  params: []
+  methods: {}
+"System.BitConverter":
+  params: []
+  methods: {}
+"System.Random":
+  params: []
+  methods: {}
+"System.GC":
+  params: []
+  methods: {}

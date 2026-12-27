@@ -1,0 +1,27 @@
+"org.springframework.data.repository.CrudRepository":
+  params:
+    - "T"
+    - "ID"
+  methods:
+    "save": "T"
+    "findById": "java.util.Optional<T>"
+    "findAll": "java.util.List<T>"
+    "findAllById": "java.util.List<T>"
+    "saveAll": "java.util.List<T>"
+"org.springframework.data.repository.PagingAndSortingRepository":
+  params:
+    - "T"
+    - "ID"
+  extends:
+    - "org.springframework.data.repository.CrudRepository<T,ID>"
+"org.springframework.data.jpa.repository.JpaRepository":
+  params:
+    - "T"
+    - "ID"
+  extends:
+    - "org.springframework.data.repository.CrudRepository<T,ID>"
+  methods:
+    "getOne": "T"
+    "getById": "T"
+    "getReferenceById": "T"
+    "saveAndFlush": "T"

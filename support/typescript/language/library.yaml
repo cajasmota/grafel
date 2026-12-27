@@ -1,0 +1,55 @@
+"Array":
+  params:
+    - "E"
+  methods:
+    "[]": "E"
+    "map": "Array<$R>|E"
+    "flatMap": "$R|E"
+    "filter": "Array<E>|E"
+    "find": "E|E"
+    "findLast": "E|E"
+    "forEach": "void|E"
+    "some": "boolean|E"
+    "every": "boolean|E"
+    "findIndex": "number|E"
+    "sort": "Array<E>|E,E"
+    "toSorted": "Array<E>|E,E"
+    "slice": "Array<E>"
+    "concat": "Array<E>"
+    "reverse": "Array<E>"
+    "at": "E"
+    "pop": "E"
+    "shift": "E"
+    "reduce": "$1|$1,E"
+    "join": "string"
+    "values": "Array<E>"
+"ReadonlyArray":
+  params:
+    - "E"
+  extends:
+    - "Array<E>"
+"Set":
+  params:
+    - "E"
+  methods:
+    "[]": "E"
+    "forEach": "void|E"
+    "values": "Array<E>"
+"Map":
+  params:
+    - "K"
+    - "V"
+  methods:
+    "[]": "tuple<K,V>"
+    "get": "V"
+    "values": "Array<V>"
+    "keys": "Array<K>"
+    "entries": "Array<tuple<K,V>>"
+    "forEach": "void|V,K"
+"Promise":
+  params:
+    - "T"
+  methods:
+    "then": "Promise<$R>|T"
+    "catch": "Promise<T>"
+    "finally": "Promise<T>"

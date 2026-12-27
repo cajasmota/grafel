@@ -1,0 +1,5 @@
+name: xUnit
+language: csharp
+type: test
+packages: [Xunit]
+uses: []

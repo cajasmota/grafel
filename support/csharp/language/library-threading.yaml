@@ -1,0 +1,23 @@
+"System.Threading.Tasks.Task":
+  params:
+    - "T"
+  methods:
+    "Wait": "void"
+    "ConfigureAwait": "System.Threading.Tasks.Task"
+"System.Threading.Tasks.ValueTask":
+  params:
+    - "T"
+  methods:
+    "AsTask": "System.Threading.Tasks.Task<T>"
+"System.Diagnostics.Stopwatch":
+  params: []
+  methods: {}
+"System.Threading.CancellationToken":
+  params: []
+  methods: {}
+"System.Threading.CancellationTokenSource":
+  params: []
+  methods: {}
+"System.Threading.Interlocked":
+  params: []
+  methods: {}

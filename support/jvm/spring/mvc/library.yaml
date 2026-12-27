@@ -1,0 +1,5 @@
+"org.springframework.http.ResponseEntity":
+  params:
+    - "T"
+  methods:
+    "getBody": "T"

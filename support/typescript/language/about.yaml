@@ -1,0 +1,5 @@
+name: TypeScript
+language: typescript
+type: language
+packages: []
+uses: []

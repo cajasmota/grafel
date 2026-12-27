@@ -1,0 +1,22 @@
+"System.Text.StringBuilder":
+  params: []
+  methods:
+    "Append": "System.Text.StringBuilder"
+    "AppendLine": "System.Text.StringBuilder"
+    "ToString": "System.String"
+"System.Text.Encoding":
+  params: []
+  methods:
+    "GetString": "System.String"
+"System.Text.Json.JsonSerializer":
+  params: []
+  methods:
+    "Serialize": "System.String"
+"System.Text.RegularExpressions.Regex":
+  params: []
+  methods:
+    "IsMatch": "System.Boolean"
+    "Replace": "System.String"
+"System.Globalization.CultureInfo":
+  params: []
+  methods: {}

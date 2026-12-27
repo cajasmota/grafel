@@ -1,0 +1,18 @@
+"Xunit.Assert":
+  params: []
+  methods:
+    "Equal": "void"
+    "NotEqual": "void"
+    "StrictEqual": "void"
+    "True": "void"
+    "False": "void"
+    "Null": "void"
+    "NotNull": "void"
+    "Empty": "void"
+    "NotEmpty": "void"
+    "Contains": "void"
+    "DoesNotContain": "void"
+    "Throws": "void"
+    "ThrowsAsync": "void"
+    "Single": "void"
+    "Matches": "void"

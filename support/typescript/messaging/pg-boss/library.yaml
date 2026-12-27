@@ -1,0 +1,22 @@
+"pg-boss.default":
+  methods:
+    "send": "Promise<string>"
+    "publish": "Promise<string>"
+    "schedule": "Promise<any>"
+    "unschedule": "Promise<any>"
+    "work": "Promise<any>"
+    "subscribe": "Promise<any>"
+    "fetch": "Promise<any>"
+    "cancel": "Promise<any>"
+    "getQueue": "Promise<any>"
+"pg-boss.PgBoss":
+  methods:
+    "send": "Promise<string>"
+    "publish": "Promise<string>"
+    "schedule": "Promise<any>"
+    "unschedule": "Promise<any>"
+    "work": "Promise<any>"
+    "subscribe": "Promise<any>"
+    "fetch": "Promise<any>"
+    "cancel": "Promise<any>"
+    "getQueue": "Promise<any>"

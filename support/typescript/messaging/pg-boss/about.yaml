@@ -1,0 +1,5 @@
+name: pg-boss
+language: typescript
+type: messaging
+packages: [pg-boss]
+uses: []
