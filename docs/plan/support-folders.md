@@ -1,6 +1,6 @@
 # One folder for each technology (owner, 2026-12-26)
 
-Not built yet. Decided with the owner; it replaces rules/ and the flat examples/, and splits code that has grown too large.
+Decided with the owner; it replaces rules/ and the flat examples/, and splits code that has grown too large. Built so far: the command `grafel support` and Flask and FastAPI. Next: the rest of Python (T731), Java (T766), TypeScript (T767), C# and Go (T768); then AWS by service.
 
 ## Why
 - rules/cdk/aws.json has 1,264 lines, rules/python/library.json 313. One service, SQS, stands in four files: the CDK, the SDK, CloudFormation and queues.
@@ -13,7 +13,7 @@ Not built yet. Decided with the owner; it replaces rules/ and the flat examples/
 support/
   jvm/                        for Java, Kotlin, Scala
     spring/                   framework.yaml, then what works only with Spring:
-      mvc/  data/  security/  kafka/  events/
+      mvc/  data/  security/  kafka/  events/  scheduling/  openfeign/
     quarkus/
       panache/  scheduler/
     jakarta/                  specifications: persistence/  rest/  cdi/  validation/  servlet/  messaging/
@@ -22,6 +22,9 @@ support/
     build/gradle/  build/maven/
   java/language/  kotlin/language/  kotlin/web/ktor/
   go/language/  go/std/        http/  sql/
+  go/data/gorm/
+  typescript/nest/web/  typescript/data/typeorm/  typescript/data/mongoose/
+  csharp/web/aspnet/  csharp/web/wolverine/
   python/language/
     django/                   orm/  rest-framework/
     web/flask/  data/sqlalchemy/
