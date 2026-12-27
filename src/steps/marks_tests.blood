@@ -1,0 +1,45 @@
+namespace grafel.steps
+
+/// A file with one row of kind T whose first word is `w`, as the facts of a file hold it.
+priv fn frame_of(path: str, w: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut b, std.bytes.of_str(path))
+    b.push_bytes([84])
+    grafel.wire.put_uvarint(mut b, 1)
+    grafel.wire.put_uvarint(mut b, 1)
+    grafel.wire.put_uvarint(mut b, 1)
+    grafel.wire.put_uvarint(mut b, 1)
+    grafel.wire.put_str(mut b, std.bytes.of_str(w))
+    grafel.wire.put_str(mut b, std.bytes.of_str("x"))
+    grafel.wire.put_str(mut b, std.bytes.of_str("y"))
+    b.into_vec()
+}
+
+priv fn stored_of(frame: [u8], h: Vec<u8>) -> Stored fails { grafel.wire.Corrupt } {
+    let m = mark_of(frame)?
+    Stored { path: m.path.clone(), frame: h.clone(), rows: unhex(m.rows), whole: unhex(m.whole), moved: unhex(m.moved) }
+}
+
+test "marks read back from syntax.marks are the marks of the frames, and one changed frame is the only new one" {
+    let a = frame_of("a.ts", "alpha")
+    let b = frame_of("b.ts", "beta")
+    let ha = std.crypto.sha256(a.view_of())[0..32].to_vec()
+    let hb = std.crypto.sha256(b.view_of())[0..32].to_vec()
+    let sum = std.crypto.sha256(b"abc")[0..32].to_vec()
+    let list: Vec<Stored> = []
+    list.push(stored_of(a.view_of(), ha)?)
+    list.push(stored_of(b.view_of(), hb)?)
+    let (_, back) = decode_marks(encode_marks(sum, list.clone()).view_of()) ?? (sum, [])
+    assert back.len() == 2 && back[1].path == "b.ts"
+    assert hex(back[0].rows[0..16]) == hex(stored_of(a.view_of(), ha)?.rows[0..16])
+    assert hex(back[1].moved[0..16]) == hex(stored_of(b.view_of(), hb)?.moved[0..16])
+    let old: Map<str, Stored> = []
+    for s in move list { old.insert(s.path.clone(), move s) }
+    let changed = frame_of("b.ts", "gamma")
+    let hc = std.crypto.sha256(changed.view_of())[0..32].to_vec()
+    let frames: Vec<IndexFrame> = []
+    frames.push(IndexFrame { path: "a.ts", at: 0, len: 0, frame: ha })
+    frames.push(IndexFrame { path: "b.ts", at: 0, len: 0, frame: hc })
+    let p = pending(old, frames)
+    assert !p[0] && p[1]
+}

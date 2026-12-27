@@ -179,6 +179,8 @@ priv fn write_files(root: str, dir: str, packs: Vec<str>, l: grafel.syntax.Lang,
     let _ = publish(facts_tmp, facts)?
     let _ = publish(text_tmp, text)?
     let _ = publish(index_tmp, index)?
+    // The digests of the files, for the steps (src/steps/marks.blood); when they are not written, the steps read the frames.
+    let _ = grafel.steps.write_marks(dir.clone(), head.view_of())
     stats
 }
 

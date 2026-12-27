@@ -333,6 +333,19 @@ Our own file, so the reference does not have it.
 
 `grafel facts <lang>` also writes `src.path` beside the facts: the root as it was given. `grafel resolve <lang>` reads the repository's input files from the table through it, every run, so they are no part of the reuse key.
 
+## syntax.marks
+Our own file, written by `stage-facts` beside `syntax.index` in each language folder (after it). It holds the three digests
+of each file that the steps compare (`mark_of`, `src/steps/marks.blood`), so that they are not made again from the frames.
+- **Head:** `GPMK`; one byte, `MARK_FORM`, raised with every change of how the digests are made; 32-byte sha256 of the whole `syntax.index` as it is written.
+- **Per file**, in the order of `syntax.facts`: path as a string; 32-byte frame hash (as `syntax.index` has it); then
+  `rows`, `whole` and `moved`, 16 bytes each (the first 16 bytes of each digest).
+- **End:** the sealed form of `grafel.files` (`seal`): 32-byte sha256 of everything before it.
+- **Use:** `marks` reads it when it is sealed and its index hash is the sha256 of the `syntax.index` now in the folder;
+  otherwise (missing, damaged, or of another index, for example after a stop before it is written) the frames are read.
+- **Writing:** a file whose frame hash is in the old `syntax.marks` keeps its digests; the others are read and hashed. More
+  than 200 of them are split in three tasks, each reading its share in order with its own piece buffer. An up to date
+  run writes nothing. Not in the list of outputs of the stage: a folder without it works as before.
+
 ## syntax.text
 Our own file, written by `stage-facts` beside `syntax.index`. It holds, for
 each file of `syntax.facts`, the signature, the comment and the body words that search takes for the declarations of the

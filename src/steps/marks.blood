@@ -63,6 +63,9 @@ priv fn copy_uvarint(mut o: std.bytes.Bytes, d: [u8], mut k: u64) fails { grafel
     o.push_bytes(d[s..k])
 }
 
+/// The version of these digests. Raise it with every change of `mark_of` or `tree_moved`: kept ones are then made again.
+const MARK_FORM: u8 = 1
+
 priv fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
     let k: u64 = 0
     let ps = grafel.wire.get_str(d, mut k)?
@@ -112,6 +115,16 @@ priv fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
 
 /// Calls `each` with the mark of every file of one language, or of those in `only`. One frame is held at a time.
 fn marks(dir: str, lang: str, only: Option<Set<str>>, each: Mark -> ()) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    match stored_now("$dir/$lang") {
+        .Some(list) => {
+            for s in list {
+                if only is .Some(names) { if !names.contains(s.path.clone()) { continue } }
+                each(as_mark(s))
+            }
+            return
+        }
+        .None => {}
+    }
     let path = "$dir/$lang/syntax.facts"
     if !std.sys.Fs.exists(path)? { return }
     let fd = std.sys.Fs.open(path, .Read)?
@@ -145,4 +158,234 @@ pub fn whole_of(dir: str, only: Set<str>) -> Map<str, str> needs { std.sys.Fs } 
         })?
     }
     out
+}
+
+/// What syntax.marks keeps of a file: its frame's hash (as syntax.index has it) and the three digests as bytes.
+pub struct Stored { path: str, frame: Vec<u8>, rows: Vec<u8>, whole: Vec<u8>, moved: Vec<u8> }
+
+/// A frame of syntax.index: where it is in syntax.facts, and its hash.
+pub struct IndexFrame { path: str, at: u64, len: u64, frame: Vec<u8> }
+
+/// The files whose digests are hashed in one task at a time, and the tasks that share them when there are more.
+const HASH_ALONE: u64 = 200
+const HASH_TASKS: u64 = 3
+
+priv fn take(b: [u8], mut at: u64, n: u64) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    if b.len() - at < n { fail grafel.wire.Corrupt { at } }
+    let out = b[at..at + n].to_vec()
+    at += n
+    out
+}
+
+/// The bytes of a hex digest from `hex`.
+priv fn unhex(s: str) -> Vec<u8> {
+    let h = std.bytes.of_str(s)
+    let out: Vec<u8> = []
+    for i in 0..16 { out.push(nibble(h[2 * i]) * 16 + nibble(h[2 * i + 1])) }
+    out
+}
+
+priv fn nibble(c: u8) -> u8 { if c <= 57 { c - 48 } else { c - 87 } }
+
+/// The frames of an index (`GPIX`, see docs/formats.md), in their order. None when it does not parse.
+priv fn index_frames(b: [u8]) -> Option<Vec<IndexFrame>> {
+    try {
+        if b.len() < 36 || !b.starts_with(b"GPIX") { fail grafel.wire.Corrupt { at: 0 } }
+        let end = b.len() - 32
+        let at: u64 = 4
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        let _ = take(b, mut at, 32)?
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        let out: Vec<IndexFrame> = []
+        while at < end {
+            let name = grafel.wire.get_str(b, mut at)?
+            at += 32
+            let start = grafel.wire.get_uvarint(b, mut at)?
+            let len = grafel.wire.get_uvarint(b, mut at)?
+            if len < 4 || at >= end { fail grafel.wire.Corrupt { at } }
+            at += 1
+            let frame = take(b, mut at, 32)?
+            at += 32
+            out.push(IndexFrame { path: std.text.from_utf8_lossy(b[name.from..name.to]), at: start, len, frame })
+        }
+        .Some(out)
+    } catch {
+        grafel.wire.Corrupt { .. } => .None,
+    }
+}
+
+/// The sha256 of the index of a language folder, or None when there is none.
+priv fn index_sum(folder: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try {
+        let b = std.sys.Fs.read("$folder/syntax.index")?
+        .Some(std.crypto.sha256(b.view_of())[0..32].to_vec())
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+/// The sha256 of the index `syntax.marks` was made for, and its files; None when the bytes are not `syntax.marks`.
+priv fn decode_marks(b: [u8]) -> Option<(Vec<u8>, Vec<Stored>)> {
+    try {
+        if b.len() < 37 || !b.starts_with(b"GPMK") || b[4] != MARK_FORM { fail grafel.wire.Corrupt { at: 0 } }
+        let at: u64 = 5
+        let sum = take(b, mut at, 32)?
+        let out: Vec<Stored> = []
+        while at < b.len() {
+            let p = grafel.wire.get_str(b, mut at)?
+            let frame = take(b, mut at, 32)?
+            let rows = take(b, mut at, 16)?
+            let whole = take(b, mut at, 16)?
+            let moved = take(b, mut at, 16)?
+            out.push(Stored { path: std.text.from_utf8_lossy(b[p.from..p.to]), frame, rows, whole, moved })
+        }
+        .Some((sum, out))
+    } catch {
+        grafel.wire.Corrupt { .. } => .None,
+    }
+}
+
+/// The sha256 of the index `syntax.marks` was made for, and its files; None when the file is missing or damaged.
+priv fn stored_at(folder: str) -> Option<(Vec<u8>, Vec<Stored>)> needs { std.sys.Fs } {
+    try {
+        let b = grafel.files.unseal("$folder/syntax.marks")?
+        decode_marks(b.view_of())
+    } catch {
+        std.sys.IoError { .. } => .None,
+        grafel.wire.Corrupt { .. } => .None,
+    }
+}
+
+/// The marks of a folder's files when `syntax.marks` is made for its current `syntax.index`; None otherwise.
+priv fn stored_now(folder: str) -> Option<Vec<Stored>> needs { std.sys.Fs } {
+    let sum = match index_sum(folder.clone()) {
+        .Some(s) => s,
+        .None => return .None,
+    }
+    match stored_at(folder) {
+        .Some(got) => if got.0 == sum { .Some(got.1) } else { .None },
+        .None => .None,
+    }
+}
+
+/// The marks as `mark_of` gives them: the hex text of each digest.
+priv fn as_mark(s: Stored) -> Mark {
+    Mark { path: s.path.clone(), rows: hex(s.rows.view_of()), whole: hex(s.whole.view_of()), moved: hex(s.moved.view_of()) }
+}
+
+/// Writes `syntax.marks` for the index `index` just written. Digests are kept for files whose frame hash is in the
+/// old file. False when nothing was written: the steps then read the frames as before.
+pub fn write_marks(folder: str, index: [u8]) -> bool needs { std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    let sum = std.crypto.sha256(index)[0..32].to_vec()
+    let old: Map<str, Stored> = []
+    match stored_at(folder.clone()) {
+        .Some(got) => {
+            if got.0 == sum { return true }
+            for s in got.1 { old.insert(s.path.clone(), s.clone()) }
+        }
+        .None => {}
+    }
+    let frames = match index_frames(index) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let pend = pending(old.clone(), frames.clone())
+    let todo: Vec<IndexFrame> = []
+    for i in 0..frames.len() { if pend[i] { todo.push(frames[i].clone()) } }
+    let hashed = match hash_all(folder.clone(), todo) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let list: Vec<Stored> = []
+    let k: u64 = 0
+    for i in 0..frames.len() {
+        if pend[i] {
+            list.push(hashed[k].clone())
+            k += 1
+        } else {
+            match old.get_cloned(frames[i].path.clone()) {
+                .Some(o) => list.push(o),
+                .None => return false,
+            }
+        }
+    }
+    let b = encode_marks(sum, list)
+    try {
+        grafel.files.seal("$folder/syntax.marks", mut b)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+/// Whether each file of `frames` needs its digests read: it is not in `old`, or its frame hash has changed.
+priv fn pending(old: Map<str, Stored>, frames: Vec<IndexFrame>) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for f in frames {
+        out.push(match old.get_cloned(f.path.clone()) {
+            .Some(o) => o.frame != f.frame,
+            .None => true,
+        })
+    }
+    out
+}
+
+priv fn encode_marks(sum: Vec<u8>, list: Vec<Stored>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str("GPMK")
+    b.push_byte(MARK_FORM)
+    b.push_bytes(sum.view_of())
+    for s in list {
+        grafel.wire.put_str(mut b, std.bytes.of_str(s.path))
+        b.push_bytes(s.frame.view_of())
+        b.push_bytes(s.rows.view_of())
+        b.push_bytes(s.whole.view_of())
+        b.push_bytes(s.moved.view_of())
+    }
+    b
+}
+
+/// The digests of `todo`, in order. One task reads one share at a time, each with its own piece buffer.
+priv fn hash_all(folder: str, todo: Vec<IndexFrame>) -> Option<Vec<Stored>> needs { std.sys.Fs, std.tasks.Tasks } {
+    let path = "$folder/syntax.facts"
+    if todo.len() <= HASH_ALONE { return hash_share(path, todo) }
+    let shares: Vec<Vec<IndexFrame>> = []
+    let each = (todo.len() + HASH_TASKS - 1) / HASH_TASKS
+    let k: u64 = 0
+    while k < todo.len() {
+        let share: Vec<IndexFrame> = []
+        while share.len() < each && k < todo.len() { share.push(todo[k].clone()); k += 1 }
+        shares.push(share)
+    }
+    let got = std.tasks.par_map_dynamic(shares, 1, { share => hash_share(path.clone(), share) })
+    let out: Vec<Stored> = []
+    let failed = false
+    for g in got.clone() { if g is .None { failed = true } }
+    if failed { return .None }
+    for g in got {
+        for x in g ?? [] { out.push(x.clone()) }
+    }
+    .Some(out)
+}
+
+/// The digests of the frames of `items` (in file order) read from `path`. None when one cannot be read.
+priv fn hash_share(path: str, items: Vec<IndexFrame>) -> Option<Vec<Stored>> needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let size = std.sys.Fs.size(fd)?
+        let f = frames_new()
+        let out: Vec<Stored> = []
+        for it in items {
+            frames_hold(mut f, fd, size, it.at, it.len)?
+            let p = it.at - f.at
+            let m = mark_of(f.buf.view_of()[p + 4..p + it.len])?
+            out.push(Stored { path: m.path.clone(), frame: it.frame, rows: unhex(m.rows), whole: unhex(m.whole), moved: unhex(m.moved) })
+        }
+        .Some(out)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        grafel.wire.Corrupt { .. } => .None,
+    }
 }
