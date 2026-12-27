@@ -92,8 +92,32 @@ def failed_text(cmd, r, index_dir):
     return "\n".join(parts)
 
 
+FILL = "grafel_fill"
+
+
+def fillers(sources_n):
+    """How many small files go beside a project: 12, or 5 for each of its source files when that is more (at most 60)."""
+    return max(12, min(60, 5 * sources_n))
+
+
+def filler(i, ext):
+    """One small file with one function or class of its own, in the language of ext."""
+    if ext == ".py": return f"def fill{i}():\n    return {i}\n"
+    if ext == ".go": return f"package fill\n\nfunc Fill{i}() int {{\n\treturn {i}\n}}\n"
+    if ext == ".java": return f"class Fill{i} {{\n    static int one() {{ return {i}; }}\n}}\n"
+    if ext == ".cs": return f"class Fill{i} {{\n    int One() {{ return {i}; }}\n}}\n"
+    return f"export function fill{i}() {{\n  return {i};\n}}\n"
+
+
+def whole_line(folder):
+    """The line of index.log that says graph.db was made whole again, or '' when the run kept it."""
+    log = f"{folder}/index.log"
+    if not os.path.exists(log): return ""
+    with open(log, encoding="utf-8", errors="replace") as f: return next((l.strip() for l in f if "graph.db: whole, not edited" in l), "")
+
+
 def edit_one(name):
-    """Edits a copy of the project three times. After each edit the index that was edited must equal an index made fresh: the graph and the search rows by path."""
+    """Edits a copy of the project several times. After each edit the index that was edited must equal an index made fresh: the graph and the search rows by path."""
     src = project(name); tmp = tempfile.mkdtemp(prefix="grafel-edit-")
     env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -105,10 +129,15 @@ def edit_one(name):
         return True, dump(f"{folder}/graph.db") + searched(f"{folder}/graph.db")
     try:
         shutil.copytree(src, p, ignore=lambda d, fs: ["expected"] if d == src else []); git = ("git", "-c", "user.name=t", "-c", "user.email=t")
-        run("git", "init", "-q", cwd=p); run("git", "add", "-Af", cwd=p); run(*git, "commit", "-qm", "x", cwd=p)
-        srcs = sources(p)
+        run("git", "init", "-q", cwd=p); srcs = sources(p)
         if not srcs: return name, "failed", "no source file to edit\n"
         first, last = srcs[0], srcs[-1]; orig = open(f"{p}/{first}", "rb").read()
+        # Fillers are written before the first index and after the list of sources, so the edits never pick them.
+        ext = os.path.splitext(last)[1]; os.makedirs(f"{p}/{FILL}", exist_ok=True)
+        for i in range(fillers(len(srcs))):
+            stem = f"Fill{i}" if ext in (".java", ".cs") else f"fill{i}"
+            with open(f"{p}/{FILL}/{stem}{ext}", "w", encoding="utf-8", newline="") as f: f.write(filler(i, ext))
+        run("git", "add", "-Af", cwd=p); run(*git, "commit", "-qm", "x", cwd=p)
         ok, got = index(f"{tmp}/i")
         if not ok: return name, "failed", got + "\n"
         def comment():
@@ -117,19 +146,30 @@ def edit_one(name):
         def delete(): os.remove(f"{p}/{first}")
         def back_and_function():
             open(f"{p}/{first}", "wb").write(orig)
-            open(f"{p}/{last}", "w", encoding="utf-8", newline="").write(add_function(open(f"{p}/{last}", encoding="utf-8", newline="").read(), last))
+            # Read before it is opened for writing: that empties the file.
+            with open(f"{p}/{last}", encoding="utf-8", newline="") as f: text = f.read()
+            with open(f"{p}/{last}", "w", encoding="utf-8", newline="") as f: f.write(add_function(text, last))
         def top_comment():
             # A comment above the first line moves every line of the file: the steps must still give the fresh graph.
             text = open(f"{p}/{last}", encoding="utf-8", newline="").read()
             with open(f"{p}/{last}", "w", encoding="utf-8", newline="") as f: f.write(add_comment("", last).lstrip("\n") + text)
-        steps = [(f"comment added to {first}", comment), (f"{first} deleted", delete), (f"{first} back as it was, {last} got a function", back_and_function),
-                 (f"comment added at the top of {last}", top_comment)]
-        for k, (label, step) in enumerate(steps, 1):
-            step(); run("git", "add", "-A", cwd=p)
+        def middle_comment():
+            # A comment above the first class or function: all below moves with it, also a call that stands outside of both.
+            with open(f"{p}/{last}", encoding="utf-8", newline="") as f: lines = f.read().splitlines(True)
+            at = next((i for i, l in enumerate(lines) if i and re.match(r"(?:(?:export|default|public|internal|final|abstract|sealed|static|async) )*(?:class|def|function|func|interface|enum|record)\b", l)), None)
+            if at is None: return False
+            lines.insert(at, ("# grafel edit" if last.endswith(".py") else "// grafel edit") + "\n")
+            with open(f"{p}/{last}", "w", encoding="utf-8", newline="") as f: f.write("".join(lines))
+        steps = [(f"comment added to {first}", comment, True), (f"{first} deleted", delete, False), (f"{first} back as it was, {last} got a function", back_and_function, True),
+                 (f"comment added at the top of {last}", top_comment, True), (f"comment added above the first class or function of {last}", middle_comment, True)]
+        for k, (label, step, edit_step) in enumerate(steps, 1):
+            if step() is False: continue
+            run("git", "add", "-A", cwd=p)
             ok_fresh, want = index(f"{tmp}/j{k}")
             ok, got = index(f"{tmp}/i")
             if not ok_fresh and not ok: continue  # both fail, e.g. no source left: the same
             if want != got: return name, "differs", differ_text(f"change {k}: {label}", want, got)
+            if edit_step and ok and whole_line(f"{tmp}/i"): return name, "differs", f"{label}: {whole_line(f'{tmp}/i')}\n"
             if k == len(steps) and name == "calls-values" and ok:
                 # Lines that move with a comment above a function must not make following values run again.
                 log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read()
@@ -137,6 +177,7 @@ def edit_one(name):
         # A comment at the end moves nothing: no step of src/steps/ may run for it.
         with open(f"{p}/{last}", "a", encoding="utf-8", newline="") as f: f.write("\n" + add_comment("", last))
         run("git", "add", "-A", cwd=p); ok, got = index(f"{tmp}/i")
+        if ok and whole_line(f"{tmp}/i"): return name, "differs", f"a comment at the end of {last}: {whole_line(f'{tmp}/i')}\n"
         if ok:
             log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read(); ran = sorted(set(re.findall(r"^grafel: (\w+): run: (.*)$", log, re.M)))
             if ran: return name, "differs", f"a comment at the end of {last} made these steps run: {ran}\n"

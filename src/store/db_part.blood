@@ -135,6 +135,8 @@ fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bo
     defer sel_key.finalize()?
     let sel_line = db.prepare(SQL_NODE_LINE)?
     defer sel_line.finalize()?
+    // The sources whose link names a line of another file (a template): it does not move with them.
+    let fixed: Set<u64> = Set.new()
     let sel_ord = db.prepare(SQL_ORD_NEXT)?
     defer sel_ord.finalize()?
     let sel_id = db.prepare("select id from node where key = ?1")?
@@ -247,6 +249,7 @@ fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bo
             skey = if cross { 0 } else { okey[r.a.to_u64()] }
             kind = r.kind
             line = if cross { grafel.lean.link_line_abs(r.d, sline) } else { r.d }
+            if cross && r.d > 0 && r.d < grafel.lean.REL_FROM && sline > 0 { let _ = fixed.insert(src) }
             if r.to % 2 != 0 {
                 let oname = local(b, strs, (r.to / 2).to_u32())?
                 dst = -(outside_id(mut c, ins_out, sel_out, oname)?.to_i64())
@@ -289,6 +292,11 @@ fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bo
         put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, sline, dk, ext, st, mut facts)?
     }
     flush(ins_link, ins_fact, mut c, mut p)?
+    if cross {
+        let ids = ""
+        for x in fixed.items_view() { ids = if ids == "" { "$x" } else { "$ids $x" } }
+        meta_put(db, "cross.fixed", std.bytes.of_str(ids).view_of())?
+    }
     db.commit()?
     if !cross {
         for i in 0..dg.ids.len() {

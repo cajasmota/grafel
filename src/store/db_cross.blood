@@ -7,14 +7,18 @@ priv fn cross_digest(dir: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.
 }
 
 /// Whether the rows of `cross` in an edited graph.db are kept: the file is the one they were written from, graph.changed
-/// (written by the edit, so not for a graph.db written whole) has no node that came or went, and nothing is read yet.
+/// (written by the edit, so not for a graph.db written whole) has no node that came or went and none that moved away from a
+/// link with a line of another file (meta `cross.fixed`), and nothing is read yet.
 priv fn cross_kept(db: bloody.sqlite.Db, dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     if !std.sys.Fs.exists(std.path.join(dir, "graph.changed"))? { return false }
     if !std.sys.Fs.exists("$dir/cross/lean.facts")? { return false }
     let raw = std.sys.Fs.read(std.path.join(dir, "graph.changed"))?
     let text = std.text.from_utf8_lossy(raw.view_of())
+    let fixed: Set<str> = Set.new()
+    for x in std.text.from_utf8_lossy(meta_get(db, "cross.fixed")?.view_of()).split(" ") { let _ = fixed.insert(x.clone()) }
     for l in text.split("\n") {
-        if l.split("\t")[0] == "node" { return false }
+        let p = l.split("\t")
+        if p[0] == "node" || (p[0] == "line" && fixed.contains(p[1])) { return false }
     }
     let want = meta_get(db, "cross")?
     let have = cross_digest(dir)?

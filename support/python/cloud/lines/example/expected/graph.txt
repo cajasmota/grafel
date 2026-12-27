@@ -1,0 +1,25 @@
+a_twice.py -CALLS-> outside ext:boto3.client  :3
+a_twice.py -IMPORTS-> outside ext:boto3  :1
+fact bucket-top origin = named
+fact bucket-top qname = cdk:name:bucket:bucket-top
+fact job.py calls left out = 1
+fact job.py file = py/job.py
+fact queue-one origin = named
+fact queue-one qname = cdk:name:queue:queue-one
+fact send also = py/a_twice.py:8
+fact send calls left out = 3
+fact send file = py/a_twice.py
+field a_twice.py.sqs: -  :0
+field job.py.s3: -  :0
+field job.py.sqs: -  :0
+file a_twice.py  -:0
+file job.py  -:0
+function Tools.one  py/job.py:7
+function send  py/a_twice.py:5
+job.py -CALLS-> outside ext:boto3.client  :3
+job.py -IMPORTS-> outside ext:boto3  :1
+job.py -WRITES-> bucket-top  :10
+send -SENDS_TO-> queue-one  :6
+table bucket-top  -:0
+topic queue-one  -:0
+type Tools  py/job.py:6
