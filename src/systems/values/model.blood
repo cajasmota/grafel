@@ -188,8 +188,9 @@ pub struct Loaded {
     pub err_io: Option<std.sys.IoKind>,
     pub node_files: Map<i64, u32>,
     pub where_cache: Map<(u32, u32), (str, str, u32)>,
-    /// The functions whose callers were asked for.
+    /// The functions whose callers were asked for, and the files used, by the present part.
     pub asked: Set<i64>,
+    pub used: Set<u32>,
 }
 
 fn empty_model(fid: u32) -> FileModel {
@@ -203,7 +204,7 @@ pub fn new_loaded(ix: Index) -> Loaded {
     let ld = Loaded {
         ms: [empty_model(0)], msfid: [0], slot: Vec.with_capacity(ix.files.len()),
         last: Vec.with_capacity(ix.files.len()), sizes: Vec.with_capacity(ix.files.len()),
-        clock: 0, bytes: 0, err_kind: 0, err_code: 0, err_text: "", err_at: 0, err_io: .None, node_files: [], where_cache: [], asked: Set.new(),
+        clock: 0, bytes: 0, err_kind: 0, err_code: 0, err_text: "", err_at: 0, err_io: .None, node_files: [], where_cache: [], asked: Set.new(), used: Set.new(),
     }
     for _ in 0..ix.files.len() {
         ld.slot.push(0)
@@ -225,6 +226,7 @@ fn model_bytes(m: FileModel) -> u64 {
 pub fn need(mut ld: Loaded, ix: Index, fid: u32) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let f = fid.to_u64()
     ld.clock += 1
+    let _ = ld.used.insert(fid)
     if ld.slot[f] != 0 { ld.last[f] = ld.clock; return }
     if ld.err_kind != 0 { return }
     if ld.bytes >= MODEL_BYTES { trim(mut ld) }

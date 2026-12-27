@@ -349,30 +349,12 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
             let fk = FactKey { file: intern(mut e, w.0.clone()), fname: intern(mut e, w.1.clone()), line: w.2,
                 gives: intern(mut e, row.gives.clone()), verb: intern(mut e, v.clone()), path: intern(mut e, path.clone()),
                 when: intern(mut e, when_txt.clone()) }
-            let set = true
-            if e.facts.contains(fk.clone()) {
-                let old = e.facts.get_cloned(fk.clone()) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "", when: "" }
-                if row.depth >= old.depth {
-                    set = false
-                    if row.gives != "http" && row.call_line > 0 {
-                        let line_txt = "${w.0}:${row.call_line}"
-                        let already = old.call_line == row.call_line || old.also.contains(line_txt.clone())
-                        if !already {
-                            let na = if old.also == "" { line_txt.clone() } else { "${old.also},$line_txt" }
-                            let nf = Fact { depth: old.depth, how: old.how.clone(), origin: old.origin, gid: old.gid, moved: old.moved, base: old.base.clone(),
-                                call_line: old.call_line, profile: old.profile.clone(), event: old.event.clone(), code: old.code.clone(), also: na, when: old.when.clone() }
-                            e.facts.insert(fk, nf)
-                        }
-                    }
-                }
-            }
-            if set {
-                let how = if tail { "tail" } else { "seen" }
-                let fg = gid_of(mut ld, ix, hsi, hfi)
-                let cd = side_code(e, w.0.clone())
-                e.facts.insert(fk, Fact { depth: row.depth, how: how.clone(), origin: row.origin, gid: fg, moved: fg != row.origin,
-                    base: base.clone(), call_line: row.call_line, profile: prof.clone(), event: row.event.clone(), code: cd, also: "", when: when_txt.clone() })
-            }
+            let how = if tail { "tail" } else { "seen" }
+            let fg = gid_of(mut ld, ix, hsi, hfi)
+            let cd = side_code(e, w.0.clone())
+            let cand = Fact { depth: row.depth, how: how.clone(), origin: row.origin, gid: fg, moved: fg != row.origin,
+                base: base.clone(), call_line: row.call_line, profile: prof.clone(), event: row.event.clone(), code: cd, also: "", when: when_txt.clone() }
+            keep_fact(mut e, move fk, move cand, row.gives.clone(), w.0.clone())
         }
     }
 }

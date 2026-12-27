@@ -1,0 +1,121 @@
+/// What one starting file found, and the join of all parts into one engine. Each part has its own engine but
+/// shares the loaded models, so a file is read once; the join gives what one engine over all of them gave.
+namespace grafel.values
+pub struct PartFact { pub file: str, pub fname: str, pub line: u32, pub gives: str, pub verb: str, pub path: str,
+    pub when: str, pub info: Fact }
+pub struct Part {
+    pub start: str,
+    pub facts: Vec<PartFact>,
+    pub lost_order: Vec<str>,
+    pub lost_direct: Vec<(str, u32)>,
+    pub lost_keys: Vec<(u32, u32, str, i64)>,
+    pub files: Set<u32>,
+    pub asked: Set<i64>,
+}
+/// One line of the call lines of a fact; a line already in the list is not added twice.
+fn keep_line(also: str, line: str) -> str {
+    if also.contains(line.clone()) { return also.clone() }
+    if also == "" { return line.clone() }
+    "${also},$line"
+}
+/// The first fact stays. A fact that comes later and is deeper is dropped, but its call lines go to `also`
+/// when it is one of aws or queue (not http). A shallower fact replaces the one there.
+fn keep_fact(mut e: Engine, move fk: FactKey, move cand: Fact, gives: str, file: str) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if !e.facts.contains(fk.clone()) {
+        e.facts.insert(fk, cand)
+        return
+    }
+    let old = e.facts.get_cloned(fk.clone()) ?? cand.clone()
+    if cand.depth < old.depth {
+        e.facts.insert(fk, cand)
+        return
+    }
+    let also = old.also.clone()
+    if gives != "http" && cand.call_line > 0 && old.call_line != cand.call_line {
+        also = keep_line(also, "${file}:${cand.call_line}")
+    }
+    if cand.also != "" {
+        for piece in cand.also.split(",") { also = keep_line(also, piece.clone()) }
+    }
+    if also != old.also {
+        let nf = old
+        nf.also = also
+        e.facts.insert(fk, nf)
+    }
+}
+fn parts_add_lost(mut e: Engine, reason: str, n: u32) {
+    if !e.lost.contains(reason.clone()) {
+        e.lost.insert(reason.clone(), 0)
+        e.lost_order.push(reason.clone())
+    }
+    let _ = e.lost.modify(reason.clone(), { v => v += n })
+}
+/// What the engine of one starting file holds, with its files and asked functions.
+pub fn part_of(move start: str, e: Engine, move files: Set<u32>, move asked: Set<i64>) -> Part needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let keys: Vec<FactKey> = []
+    for k in e.facts.keys_view() { keys.push(k.clone()) }
+    let facts: Vec<PartFact> = []
+    for k in keys {
+        let info = e.facts.get_cloned(k.clone()) ?? Fact { depth: 0, how: "", origin: 0, gid: 0, moved: false, base: "", call_line: 0, profile: "", event: "", code: "", also: "", when: "" }
+        facts.push(PartFact { file: e.strs[k.file.to_u64()].clone(), fname: e.strs[k.fname.to_u64()].clone(), line: k.line,
+            gives: e.strs[k.gives.to_u64()].clone(), verb: e.strs[k.verb.to_u64()].clone(), path: e.strs[k.path.to_u64()].clone(),
+            when: e.strs[k.when.to_u64()].clone(), info: info })
+    }
+    facts.sort_by { a, b =>
+        a.file.cmp(b.file).then(a.fname.cmp(b.fname)).then(a.line.cmp(b.line)).then(a.gives.cmp(b.gives))
+            .then(a.verb.cmp(b.verb)).then(a.path.cmp(b.path)).then(a.when.cmp(b.when))
+    }
+    // A place counted by note_lost is one event per (file, function, reason, origin); the rest are counted here as they came.
+    let lost_keys: Vec<(u32, u32, str, i64)> = []
+    let keyed: Map<str, u32> = []
+    for k in e.lostseen.keys_view() {
+        lost_keys.push((k.0, k.1, k.2.clone(), k.3))
+        if !keyed.modify(k.2.clone(), { v => v += 1 }) { keyed.insert(k.2.clone(), 1) }
+    }
+    let direct: Vec<(str, u32)> = []
+    for reason in e.lost_order.clone() {
+        let total = e.lost.get_cloned(reason.clone()) ?? 0
+        let n = keyed.get_cloned(reason.clone()) ?? 0
+        if total > n { direct.push((reason.clone(), total - n)) }
+    }
+    Part { start: start, facts: facts, lost_order: e.lost_order.clone(), lost_direct: direct, lost_keys: lost_keys,
+        files: files, asked: asked }
+}
+/// All parts in one engine. Facts go in by depth, then by the start of their part, then by their order in it,
+/// so the shallowest call stays and the others add their call lines.
+pub fn parts_join(parts: Vec<Part>) -> Engine needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out = new_engine()
+    let order: Vec<(u32, u32, u32)> = []
+    for pi in 0..parts.len() {
+        for fi in 0..parts[pi].facts.len() {
+            order.push((parts[pi].facts[fi].info.depth, pi.to_u32(), fi.to_u32()))
+        }
+    }
+    order.sort_by { a, b =>
+        a.0.cmp(b.0).then(parts[a.1.to_u64()].start.cmp(parts[b.1.to_u64()].start)).then(a.2.cmp(b.2))
+    }
+    for item in order {
+        let pf = parts[item.1.to_u64()].facts[item.2.to_u64()].clone()
+        let fk = FactKey { file: intern(mut out, pf.file.clone()), fname: intern(mut out, pf.fname.clone()), line: pf.line,
+            gives: intern(mut out, pf.gives.clone()), verb: intern(mut out, pf.verb.clone()), path: intern(mut out, pf.path.clone()),
+            when: intern(mut out, pf.when.clone()) }
+        keep_fact(mut out, move fk, pf.info.clone(), pf.gives.clone(), pf.file.clone())
+    }
+    for p in parts {
+        for r in p.lost_order {
+            if !out.lost.contains(r.clone()) {
+                out.lost.insert(r.clone(), 0)
+                out.lost_order.push(r.clone())
+            }
+        }
+        for d in p.lost_direct { parts_add_lost(mut out, d.0.clone(), d.1) }
+        for k in p.lost_keys {
+            let key = (k.0, k.1, k.2.clone(), k.3)
+            if !out.lostseen.contains(key.clone()) {
+                out.lostseen.insert(key, true)
+                parts_add_lost(mut out, k.2.clone(), 1)
+            }
+        }
+    }
+    out
+}
