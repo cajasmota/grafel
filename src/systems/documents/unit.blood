@@ -398,7 +398,7 @@ pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
     let begun = grafel.steps.begin(docs_step(dir, plan, scan.changed_docs)?)?
     let ran = begun is .Some(_)
     if begun is .Some(running) {
-        let seen = docs_write(root.clone(), dir.clone(), out, plan.rels, plan.lq, names)?
+        let seen = docs_write(root.clone(), dir.clone(), out, plan.rels, plan.lq, names, scan.classes.clone())?
         grafel.steps.end(running.clone(), .Some(seen))?
     }
     if ran || scan.changed_record || !had_record { docs_classes_save(rec_path, scan.classes)? }
@@ -600,7 +600,7 @@ fn docs_lines_bytes(lines: [str]) -> Vec<u8> {
 }
 
 /// What the step looked at, for `end`: the endpoints, and every file a handler was looked up in.
-fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, sources: Vec<str>) -> grafel.steps.Seen
+fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, sources: Vec<str>, classes: Map<str, DocClass>) -> grafel.steps.Seen
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, grafel.wire.Corrupt }
 {
@@ -701,7 +701,7 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
             cfn_links += got.2
         }
     }
-    let lq = lq_write(root.clone(), lq_rels.clone())?
+    let lq = lq_kept(out.clone(), root.clone(), lq_rels.clone(), classes)?
     ents.push_bytes(lq.ents.view_of())
     links.push_bytes(lq.links.view_of())
     inputs.push_bytes(lq.inputs.view_of())

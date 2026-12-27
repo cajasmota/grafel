@@ -1,0 +1,28 @@
+namespace grafel.documents
+
+fn kept_sample() -> LqOut {
+    let ents = std.bytes.Bytes.new()
+    ents.push_str("e")
+    let links = std.bytes.Bytes.new()
+    links.push_str("l")
+    let inputs = std.bytes.Bytes.new()
+    inputs.push_str("i")
+    LqOut { ents, links, inputs, open: ["a.xml:1\tbad"], tables: 3 }
+}
+
+test "a kept output is read back the same, and another key gives nothing" {
+    provide { std.sys.MemFs, std.sys.Clock = std.sys.Clock.Live } {
+        std.sys.Fs.make_dir_all("/o")?
+        let key: [u8; 32] = [7; 32]
+        lq_kept_put("/o/liquibase.kept", key, kept_sample())?
+        let back = match lq_kept_get("/o/liquibase.kept", key) {
+            .Some(v) => v,
+            .None => fail grafel.wire.Corrupt { at: 0 },
+        }
+        assert back.ents.view_of().to_vec() == b"e" && back.links.view_of().to_vec() == b"l"
+        assert back.inputs.view_of().to_vec() == b"i" && back.tables == 3
+        assert back.open.len() == 1 && back.open[0] == "a.xml:1\tbad"
+        let other: [u8; 32] = [8; 32]
+        assert lq_kept_get("/o/liquibase.kept", other) is .None
+    }
+}
