@@ -1,0 +1,243 @@
+namespace grafel.values
+
+/// One group of starting files as it was found: `starts` are its starting files, `reads` each file it used with the
+/// `whole` digest the caller gave. Its part's files and lost places name file numbers of one run; here they are paths.
+pub struct Stored { pub part: Part, pub starts: Vec<str>, pub reads: Vec<(str, str)> }
+
+/// Writes the groups to `path`. A reader sees the old file or the new one whole: the file is written as `path.tmp`
+/// and renamed over `path`. `paths[n]` is the path of file number `n` of this run.
+pub fn found_write(path: str, all: [Stored], paths: [str]) needs { bloody.sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let tmp = "$path.tmp"
+    let db = bloody.sqlite.Db.open_new(tmp.clone())?
+    let err = try { wr_fill(db, all, paths)?; "" } catch { bloody.sqlite.DbError { text, .. } => text.clone() }
+    if err != "" {
+        db.close()?
+        fail bloody.sqlite.DbError { code: 1007, text: "$tmp is not written: $err" }
+    }
+    db.finish()?
+    grafel.places.replace(tmp.clone(), path)?
+}
+
+/// Reads the groups of `path`. Nothing when there is no such file, it is damaged, or its form is not 1. A group that
+/// names a file that is not in `bypath` any more is left out: the caller finds it again.
+pub fn found_read(path: str, bypath: Map<str, u32>) -> Option<Vec<Stored>> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    (try rd_all(path, bypath)).ok()
+}
+
+// The tables and the rows, in one transaction. The meta table says which form the file is.
+priv fn wr_fill(db: bloody.sqlite.Db, all: [Stored], paths: [str]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    db.exec("CREATE TABLE meta(key text primary key, value text)")?
+    db.exec("CREATE TABLE found(start text primary key, data blob)")?
+    db.begin()?
+    db.exec("INSERT INTO meta VALUES ('form', '1')")?
+    let ins = db.prepare("INSERT INTO found VALUES (?1, ?2)")?
+    defer ins.finalize()?
+    for s in all {
+        let b = std.bytes.Bytes.new()
+        wr_stored(mut b, s, paths)
+        ins.bind_text(1, s.part.start)?
+        ins.bind_bytes(2, b.view_of())?
+        let _ = ins.step()?
+        ins.reset()?
+    }
+    db.commit()?
+}
+
+// Lists are written as a count and then the items. The sets are written sorted by path or number, so the same
+// groups give the same bytes.
+priv fn wr_stored(mut b: std.bytes.Bytes, s: Stored, paths: [str]) {
+    wr_text(mut b, s.part.start)
+    grafel.wire.put_uvarint(mut b, s.part.facts.len())
+    for f in s.part.facts {
+        wr_text(mut b, f.file)
+        wr_text(mut b, f.fname)
+        grafel.wire.put_uvarint(mut b, f.line.to_u64())
+        wr_text(mut b, f.gives)
+        wr_text(mut b, f.verb)
+        wr_text(mut b, f.path)
+        wr_text(mut b, f.when)
+        wr_fact(mut b, f.info)
+    }
+    grafel.wire.put_uvarint(mut b, s.part.lost_order.len())
+    for r in s.part.lost_order { wr_text(mut b, r) }
+    grafel.wire.put_uvarint(mut b, s.part.lost_direct.len())
+    for d in s.part.lost_direct {
+        wr_text(mut b, d.0)
+        grafel.wire.put_uvarint(mut b, d.1.to_u64())
+    }
+    grafel.wire.put_uvarint(mut b, s.part.lost_keys.len())
+    for k in s.part.lost_keys {
+        wr_text(mut b, paths[k.0.to_u64()])
+        grafel.wire.put_uvarint(mut b, k.1.to_u64())
+        wr_text(mut b, k.2)
+        wr_text(mut b, "${k.3}")
+    }
+    let names: Vec<str> = []
+    for n in s.part.files.items_view() { names.push(paths[n.to_u64()].clone()) }
+    names.sort_by { a, b => a.cmp(b) }
+    grafel.wire.put_uvarint(mut b, names.len())
+    for n in names { wr_text(mut b, n) }
+    let ids: Vec<i64> = []
+    for k in s.part.asked.items_view() { ids.push(k) }
+    ids.sort_by { a, b => a.cmp(b) }
+    grafel.wire.put_uvarint(mut b, ids.len())
+    for k in ids { wr_text(mut b, "$k") }
+    grafel.wire.put_uvarint(mut b, s.starts.len())
+    for x in s.starts { wr_text(mut b, x) }
+    grafel.wire.put_uvarint(mut b, s.reads.len())
+    for r in s.reads {
+        wr_text(mut b, r.0)
+        wr_text(mut b, r.1)
+    }
+}
+
+priv fn wr_fact(mut b: std.bytes.Bytes, f: Fact) {
+    grafel.wire.put_uvarint(mut b, f.depth.to_u64())
+    wr_text(mut b, f.how)
+    wr_text(mut b, "${f.origin}")
+    wr_text(mut b, "${f.gid}")
+    b.push_byte(if f.moved { 1 } else { 0 })
+    wr_text(mut b, f.base)
+    grafel.wire.put_uvarint(mut b, f.call_line.to_u64())
+    wr_text(mut b, f.profile)
+    wr_text(mut b, f.event)
+    wr_text(mut b, f.code)
+    wr_text(mut b, f.also)
+    wr_text(mut b, f.when)
+}
+
+priv fn wr_text(mut b: std.bytes.Bytes, s: str) {
+    grafel.wire.put_str(mut b, std.bytes.of_str(s))
+}
+
+// Reads every row of the file. A file that cannot be read at all fails as a whole.
+priv fn rd_all(path: str, bypath: Map<str, u32>) -> Vec<Stored> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    let db = bloody.sqlite.Db.open_read(path)?
+    defer db.close()?
+    let m = db.prepare("SELECT value FROM meta WHERE key = 'form'")?
+    defer m.finalize()?
+    if !m.step()? || m.column_text(0)? != "1" { fail grafel.wire.Corrupt { at: 0 } }
+    let s = db.prepare("SELECT data FROM found ORDER BY start")?
+    defer s.finalize()?
+    let out: Vec<Stored> = []
+    while s.step()? {
+        let data = s.column_bytes(0)
+        let at: u64 = 0
+        match rd_stored(data.view_of(), mut at, bypath)? {
+            .Some(g) => { out.push(g) },
+            .None => {},
+        }
+    }
+    out
+}
+
+// .None when a file of the group is not in `bypath`. Every field is read first, so the next row still starts right.
+priv fn rd_stored(b: [u8], mut at: u64, bypath: Map<str, u32>) -> Option<Stored> fails { grafel.wire.Corrupt } {
+    let start = rd_text(b, mut at)?
+    let nf = rd_count(b, mut at)?
+    let facts: Vec<PartFact> = []
+    for _ in 0..nf { facts.push(rd_part_fact(b, mut at)?) }
+    let lost_order: Vec<str> = []
+    let nr = rd_count(b, mut at)?
+    for _ in 0..nr { lost_order.push(rd_text(b, mut at)?) }
+    let lost_direct: Vec<(str, u32)> = []
+    let nd = rd_count(b, mut at)?
+    for _ in 0..nd {
+        let r = rd_text(b, mut at)?
+        let c = grafel.wire.get_uvarint(b, mut at)?.to_u32()
+        lost_direct.push((r, c))
+    }
+    let gone = false
+    let lost_keys: Vec<(u32, u32, str, i64)> = []
+    let nk = rd_count(b, mut at)?
+    for _ in 0..nk {
+        let p = rd_text(b, mut at)?
+        let fnum = grafel.wire.get_uvarint(b, mut at)?.to_u32()
+        let reason = rd_text(b, mut at)?
+        let origin = rd_i64(b, mut at)?
+        match bypath.get_cloned(p) {
+            .Some(f) => { lost_keys.push((f, fnum, reason, origin)) },
+            .None => { gone = true },
+        }
+    }
+    let files: Set<u32> = Set.new()
+    let nf2 = rd_count(b, mut at)?
+    for _ in 0..nf2 {
+        let p = rd_text(b, mut at)?
+        match bypath.get_cloned(p) {
+            .Some(f) => { let _ = files.insert(f) },
+            .None => { gone = true },
+        }
+    }
+    let asked: Set<i64> = Set.new()
+    let na = rd_count(b, mut at)?
+    for _ in 0..na {
+        let _ = asked.insert(rd_i64(b, mut at)?)
+    }
+    let starts: Vec<str> = []
+    let ns = rd_count(b, mut at)?
+    for _ in 0..ns { starts.push(rd_text(b, mut at)?) }
+    let reads: Vec<(str, str)> = []
+    let nw = rd_count(b, mut at)?
+    for _ in 0..nw {
+        let p = rd_text(b, mut at)?
+        let w = rd_text(b, mut at)?
+        reads.push((p, w))
+    }
+    if gone { return .None }
+    .Some(Stored { part: Part { start: start, facts: facts, lost_order: lost_order, lost_direct: lost_direct,
+        lost_keys: lost_keys, files: files, asked: asked }, starts: starts, reads: reads })
+}
+
+priv fn rd_part_fact(b: [u8], mut at: u64) -> PartFact fails { grafel.wire.Corrupt } {
+    let file = rd_text(b, mut at)?
+    let fname = rd_text(b, mut at)?
+    let line = grafel.wire.get_uvarint(b, mut at)?.to_u32()
+    let gives = rd_text(b, mut at)?
+    let verb = rd_text(b, mut at)?
+    let path = rd_text(b, mut at)?
+    let when = rd_text(b, mut at)?
+    let info = rd_fact(b, mut at)?
+    PartFact { file: file, fname: fname, line: line, gives: gives, verb: verb, path: path, when: when, info: info }
+}
+
+priv fn rd_fact(b: [u8], mut at: u64) -> Fact fails { grafel.wire.Corrupt } {
+    let depth = grafel.wire.get_uvarint(b, mut at)?.to_u32()
+    let how = rd_text(b, mut at)?
+    let origin = rd_i64(b, mut at)?
+    let gid = rd_i64(b, mut at)?
+    if at >= b.len() { fail grafel.wire.Corrupt { at } }
+    let moved = b[at] != 0
+    at += 1
+    let base = rd_text(b, mut at)?
+    let call_line = grafel.wire.get_uvarint(b, mut at)?.to_u32()
+    let profile = rd_text(b, mut at)?
+    let event = rd_text(b, mut at)?
+    let code = rd_text(b, mut at)?
+    let also = rd_text(b, mut at)?
+    let when = rd_text(b, mut at)?
+    Fact { depth: depth, how: how, origin: origin, gid: gid, moved: moved, base: base, call_line: call_line,
+        profile: profile, event: event, code: code, also: also, when: when }
+}
+
+// A count of items: each item takes at least one of the bytes left, so a larger count is damage.
+priv fn rd_count(b: [u8], mut at: u64) -> u64 fails { grafel.wire.Corrupt } {
+    let n = grafel.wire.get_uvarint(b, mut at)?
+    if n > b.len() - at { fail grafel.wire.Corrupt { at } }
+    n
+}
+
+priv fn rd_text(b: [u8], mut at: u64) -> str fails { grafel.wire.Corrupt } {
+    let s = grafel.wire.get_str(b, mut at)?
+    try { std.text.from_utf8_slice(b[s.from..s.to])? } catch {
+        std.Malformed { .. } => fail grafel.wire.Corrupt { at: s.from },
+    }
+}
+
+priv fn rd_i64(b: [u8], mut at: u64) -> i64 fails { grafel.wire.Corrupt } {
+    let t = rd_text(b, mut at)?
+    try { std.text.parse_i64(t)? } catch {
+        std.Malformed { .. } => fail grafel.wire.Corrupt { at: at },
+        std.Overflow { .. } => fail grafel.wire.Corrupt { at: at },
+    }
+}

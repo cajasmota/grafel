@@ -591,6 +591,8 @@ The value follower follows HTTP needs in Go, Java, TypeScript, Python and Blood,
 
 **Open calls** are in `<dir>/cross/open.txt` (`file:line`, operation, reason) and counted by reason on stderr.
 
+**Found groups (`found.db`).** `grafel.values.found_write` writes what each group of starting files found, as `found.db` in the `cross/needs` folder: a SQLite file, written as `found.db.tmp` and renamed over `found.db`, all rows in one transaction. Its tables are `meta(key, value)` with `form` = `1`, and `found(start, data)`, one row for each group: `start` is the group's name (`Part.start`), and `data` is these fields in this order, as `grafel.wire` writes them: the start, the facts (each: file, function name, line, `gives`, `verb`, `path`, `when`, then depth, how, origin, gid, moved, base, call line, profile, event, code, also, when), the lost reasons in order, the reason counts that are not places (`lost_direct`), the lost places (file path, function number, reason, origin), the files (paths, sorted), the asked functions (node ids, sorted), the starting files and the reads (path and whole digest). Numbers that are node ids are written as text in decimal. A file number of one run is written as its path; `found_read` gives it back through the index's path map. A group that names a path that is not there any more is left out. `found_read` gives nothing when the file is missing, damaged, or its form is not `1`.
+
 ## Graph facts (Java only)
 `grafel index java <root> <dir>` writes `<dir>/syntax.facts` (as always) and `<dir>/lean.facts` (what linking hands to building). Go and Blood write the same bytes. All fixed-width numbers are unsigned little-endian; `uvarint` is as above. `NONE` is `0xFFFFFFFF`. No section is padded.
 

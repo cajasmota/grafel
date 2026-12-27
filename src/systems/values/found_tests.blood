@@ -1,0 +1,102 @@
+namespace grafel.values
+
+priv fn tst_fact(origin: i64) -> Fact {
+    Fact { depth: 2, how: "by call", origin: origin, gid: 9007199254740993, moved: true, base: "setting NAME",
+        call_line: 12, profile: "p", event: "e", code: "c", also: "x.ts:3", when: "w" }
+}
+
+priv fn tst_empty() -> Stored {
+    let facts: Vec<PartFact> = []
+    let lost_order: Vec<str> = []
+    let lost_direct: Vec<(str, u32)> = []
+    let lost_keys: Vec<(u32, u32, str, i64)> = []
+    let files: Set<u32> = Set.new()
+    let asked: Set<i64> = Set.new()
+    let starts: Vec<str> = []
+    let reads: Vec<(str, str)> = []
+    Stored { part: Part { start: "src/a/*", facts: facts, lost_order: lost_order, lost_direct: lost_direct,
+        lost_keys: lost_keys, files: files, asked: asked }, starts: starts, reads: reads }
+}
+
+priv fn tst_full() -> Stored {
+    let facts: Vec<PartFact> = []
+    facts.push(PartFact { file: "src/b/x.ts", fname: "handler", line: 7, gives: "http", verb: "GET", path: "/a",
+        when: "", info: tst_fact(-4) })
+    facts.push(PartFact { file: "src/b/y.ts", fname: "send", line: 3, gives: "queue", verb: "", path: "orders",
+        when: "always", info: tst_fact(12) })
+    let lost_order: Vec<str> = ["queue: handler unknown"]
+    let lost_direct: Vec<(str, u32)> = [("queue: handler unknown", 2)]
+    let lost_keys: Vec<(u32, u32, str, i64)> = [(0, 3, "queue: handler unknown", -7)]
+    let files: Set<u32> = Set.new()
+    let _ = files.insert(0)
+    let _ = files.insert(1)
+    let asked: Set<i64> = Set.new()
+    let _ = asked.insert(5)
+    let _ = asked.insert(9)
+    let starts: Vec<str> = ["src/b/x.ts", "src/b/y.ts"]
+    let reads: Vec<(str, str)> = [("src/b/x.ts", "d1"), ("src/b/y.ts", "d2")]
+    Stored { part: Part { start: "src/b/x.ts", facts: facts, lost_order: lost_order, lost_direct: lost_direct,
+        lost_keys: lost_keys, files: files, asked: asked }, starts: starts, reads: reads }
+}
+
+// Every field of a group, as text, so that a field lost on the way shows up.
+priv fn tst_lines(s: Stored) -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("start ${s.part.start}")
+    for f in s.part.facts {
+        out.push("fact ${f.file} ${f.fname} ${f.line} ${f.gives} ${f.verb} ${f.path} ${f.when}")
+        out.push("info ${f.info.depth} ${f.info.how} ${f.info.origin} ${f.info.gid} ${f.info.moved} ${f.info.base}")
+        out.push("info ${f.info.call_line} ${f.info.profile} ${f.info.event} ${f.info.code} ${f.info.also} ${f.info.when}")
+    }
+    for r in s.part.lost_order { out.push("order $r") }
+    for d in s.part.lost_direct { out.push("direct ${d.0} ${d.1}") }
+    for k in s.part.lost_keys { out.push("key ${k.0} ${k.1} ${k.2} ${k.3}") }
+    let fs: Vec<u32> = []
+    for f in s.part.files.items_view() { fs.push(f) }
+    std.slice.sort_u32(mut fs)
+    for f in fs { out.push("file $f") }
+    let ids: Vec<i64> = []
+    for k in s.part.asked.items_view() { ids.push(k) }
+    ids.sort_by { a, b => a.cmp(b) }
+    for k in ids { out.push("asked $k") }
+    for x in s.starts { out.push("starts $x") }
+    for r in s.reads { out.push("reads ${r.0} ${r.1}") }
+    out
+}
+
+test "groups written and read back are equal, and the file numbers come from the index read" {
+    provide { bloody.sqlite.DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("found")?
+        defer std.test.TempDir.close(move t)?
+        let dir = std.test.TempDir.path(t)
+        let path = "$dir/found.db"
+        let paths = ["src/b/x.ts", "src/b/y.ts"]
+        let all: Vec<Stored> = []
+        all.push(tst_empty())
+        all.push(tst_full())
+        found_write(path.clone(), all, paths)?
+        let bp: Map<str, u32> = []
+        bp.insert("src/b/x.ts", 0)
+        bp.insert("src/b/y.ts", 1)
+        let .Some(got) = found_read(path.clone(), bp) else { assert false; return }
+        assert got.len() == 2
+        let want: Vec<Vec<str>> = []
+        for s in all { want.push(tst_lines(s)) }
+        let have: Vec<Vec<str>> = []
+        for g in got { have.push(tst_lines(g)) }
+        assert have == want
+        assert want[1][0] == "start src/b/x.ts"
+        let moved: Map<str, u32> = []
+        moved.insert("src/b/y.ts", 0)
+        moved.insert("src/b/x.ts", 1)
+        let .Some(again) = found_read(path.clone(), moved) else { assert false; return }
+        assert again[1].part.lost_keys[0].0 == 1
+        assert again[1].part.files.contains(0) && again[1].part.files.contains(1)
+        let gone: Map<str, u32> = []
+        gone.insert("src/b/x.ts", 0)
+        let .Some(left) = found_read(path.clone(), gone) else { assert false; return }
+        assert left.len() == 1
+        let none: Map<str, u32> = []
+        assert found_read("$dir/none.db", none) is .None
+    }
+}
