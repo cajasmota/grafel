@@ -381,7 +381,7 @@ priv fn hash_share(path: str, items: Vec<IndexFrame>) -> Option<Vec<Stored>> nee
             frames_hold(mut f, fd, size, it.at, it.len)?
             let p = it.at - f.at
             let m = mark_of(f.buf.view_of()[p + 4..p + it.len])?
-            out.push(Stored { path: m.path.clone(), frame: it.frame, rows: unhex(m.rows), whole: unhex(m.whole), moved: unhex(m.moved) })
+            out.push(Stored { path: m.path.clone(), frame: it.frame.clone(), rows: unhex(m.rows), whole: unhex(m.whole), moved: unhex(m.moved) })
         }
         .Some(out)
     } catch {

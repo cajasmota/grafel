@@ -273,7 +273,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     for e in routes {
         let fi = e.fi.to_u64()
         let local = outs[fi].ents.len().to_u32()
-        outs[fi].ents.push(grafel.linkout.LEnt { kind: 7, shared: e.shared, name: e.name, rule: e.rule, line: e.line })
+        outs[fi].ents.push(grafel.linkout.LEnt { kind: 7, shared: e.shared, name: e.name.clone(), rule: e.rule.clone(), line: e.line })
         outs[fi].links.push(grafel.linkout.LLink { from: e.handler, to: grafel.linkout.PENDING + local, line: e.link_line, kind: 4, bound: 16, text: grafel.linkout.NODE_NONE })
     }
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)

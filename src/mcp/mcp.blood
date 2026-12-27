@@ -160,7 +160,7 @@ priv fn Serve.line(mut s: Serve, line: [u8]) -> bool needs { std.sys.Clock, std.
         .None => {}
     }
     for o in s.session.take_outbound() {
-        let bytes = o.bytes
+        let bytes = o.bytes.clone()
         bytes.push_byte(10)
         if !std.sys.Stdio.write_out_or_broken_pipe(bytes.view_of())? { return false }
     }

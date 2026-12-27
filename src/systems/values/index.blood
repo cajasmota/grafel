@@ -173,7 +173,7 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
                 if ln < best_len { best_len = ln; owner = tr.name.clone(); oline = tr.line }
             }
         }
-        scoped_fields[idx].push(FieldFact { owner: owner, line: oline, name: fr.1, ty: fr.2 })
+        scoped_fields[idx].push(FieldFact { owner: owner, line: oline, name: fr.1.clone(), ty: fr.2.clone() })
     }
     for vr in v_rows {
         let fline: u32 = 0
@@ -185,7 +185,7 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
                 if ln < best_len { best_len = ln; fline = mr.line; fname = mr.name.clone() }
             }
         }
-        scoped_vars[idx].push(FnFact { line: fline, fname: fname, name: vr.2, ty: vr.3 })
+        scoped_vars[idx].push(FnFact { line: fline, fname: fname, name: vr.2.clone(), ty: vr.3.clone() })
     }
 }
 

@@ -402,7 +402,7 @@ fn needs_http_facts(root: str, dir: str, out: str, c: grafel.steps.Concern, mut 
     let fresh_now: Map<str, str> = []
     if ran.len() > 0 { fresh_now = grafel.steps.whole_of(dir.clone(), used)? }
     let found: Vec<Stored> = kept_all
-    for r in ran {
+    for r in move ran {
         let reads: Vec<(str, str)> = []
         for p in r.read.clone() { reads.push((p.clone(), fresh_now.get_cloned(p.clone()) ?? "")) }
         parts.push(r.part.clone())
