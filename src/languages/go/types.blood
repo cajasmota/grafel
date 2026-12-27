@@ -1,0 +1,30 @@
+namespace grafel.extract.go
+
+/// A user type named like a predeclared one is taken for the predeclared one.
+priv fn is_type_index(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], idx: u32) -> bool {
+    if idx == bloody.treesitter.NONE { return false }
+    if is_in(t.kind(idx), ids.types) { return true }
+    if t.kind(idx) != ids.identifier { return false }
+    let name = txt(t, src, idx)
+    is_predeclared(name)
+}
+
+priv fn is_predeclared(name: [u8]) -> bool {
+    let names: Vec<Vec<u8>> = [b"bool".to_vec(), b"byte".to_vec(), b"rune".to_vec(), b"string".to_vec(), b"error".to_vec(),
+        b"any".to_vec(), b"comparable".to_vec(), b"int".to_vec(), b"int8".to_vec(), b"int16".to_vec(), b"int32".to_vec(),
+        b"int64".to_vec(), b"uint".to_vec(), b"uint8".to_vec(), b"uint16".to_vec(), b"uint32".to_vec(), b"uint64".to_vec(),
+        b"uintptr".to_vec(), b"float32".to_vec(), b"float64".to_vec(), b"complex64".to_vec(), b"complex128".to_vec()]
+    for w in names {
+        if grafel.extract.common.bytes_eq(name, w) { return true }
+    }
+    false
+}
+
+priv fn is_generic_conversion(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    let ty = fch(t, n, ids.f_type)
+    ty != bloody.treesitter.NONE && t.kind(ty) == ids.generic_type
+}
+
+priv fn is_name_index(ids: Kinds, t: bloody.treesitter.Tree, idx: u32) -> bool {
+    idx != bloody.treesitter.NONE && (t.kind(idx) == ids.identifier || t.kind(idx) == ids.selector_expression)
+}

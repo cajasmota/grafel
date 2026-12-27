@@ -1,0 +1,98 @@
+namespace grafel.extract.go
+
+/// A constant spec with no values repeats the values and type of the spec before it in its group.
+priv fn var_spec(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let spec = n
+    if t.kind(n) == ids.const_spec && fch(t, n, ids.f_value) == bloody.treesitter.NONE {
+        let prev = previous_with_value(ids, t, n)
+        if prev != bloody.treesitter.NONE { spec = prev }
+    }
+    let rhs = items(ids, t, fch(t, spec, ids.f_value))
+    let local = in_function(ids, t, n)
+    let names = fchs(t, n, ids.f_name)
+    for i in 0..names.len() {
+        let nm = names[i]
+        let name = txt(t, src, nm)
+        if grafel.extract.common.bytes_eq(name, b"_") { continue }
+        let ty = type_text(t, src, fch(t, spec, ids.f_type))
+        let init = init_of(ids, t, src, rhs, names.len(), i)
+        if local {
+            // `l` of a V row is where the declaration ends: the name means the new variable only after it.
+            out.push(grafel.wire.Row { k: 'V', s: t.start(nm), e: scope_end(ids, t, n), l: t.end(n), el: 0, a: name, b: ty, c: init })
+        } else {
+            out.push(mk('F', t, n, name, ty, init))
+        }
+    }
+}
+
+priv fn previous_with_value(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let prev = bloody.treesitter.NONE
+    for c in t.named(t.parent(n)) {
+        if c == n { break }
+        if t.kind(c) == ids.const_spec && fch(t, c, ids.f_value) != bloody.treesitter.NONE { prev = c }
+    }
+    prev
+}
+
+/// One expression for several names is a tuple: name i takes item i of it.
+priv fn init_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], rhs: [u32], count: u64, i: u64) -> Vec<u8> {
+    if rhs.len() == count { return expr(ids, t, src, rhs[i], 0) }
+    if rhs.len() == 1 { return grafel.wire.op('i', [expr(ids, t, src, rhs[0], 0), dec(i)]) }
+    nothing()
+}
+
+priv fn define(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, left: u32, rhs: [u32], mut out: Vec<grafel.wire.Row>) {
+    let names = items(ids, t, left)
+    let scope = scope_end(ids, t, n)
+    for i in 0..names.len() {
+        let nm = names[i]
+        if t.kind(nm) != ids.identifier { continue }
+        let name = txt(t, src, nm)
+        if grafel.extract.common.bytes_eq(name, b"_") { continue }
+        let init = init_of(ids, t, src, rhs, names.len(), i)
+        out.push(grafel.wire.Row { k: 'V', s: t.start(nm), e: scope, l: t.end(n), el: 0, a: name, b: nothing(), c: init })
+    }
+}
+
+priv fn range_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    if !has_define(t, src, n) { return }
+    let names = items(ids, t, fch(t, n, ids.f_left))
+    let right = fch(t, n, ids.f_right)
+    let scope = scope_end(ids, t, n)
+    for i in 0..names.len() {
+        let nm = names[i]
+        if t.kind(nm) != ids.identifier { continue }
+        let name = txt(t, src, nm)
+        if grafel.extract.common.bytes_eq(name, b"_") { continue }
+        let init = if names.len() == 2 && i == 1 { grafel.wire.op('a', [expr(ids, t, src, right, 0)]) } else { b"?".to_vec() }
+        let over: Vec<u8> = if names.len() == 2 && i == 1 { nothing() } else { expr(ids, t, src, right, 0) }
+        out.push(grafel.wire.Row { k: 'W', s: t.start(nm), e: scope, l: t.end(right), el: 0, a: name, b: over, c: init })
+    }
+}
+
+priv fn has_define(t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
+    for c in t.children(n) {
+        if grafel.extract.common.bytes_eq(t.text(c, src), b":=") { return true }
+    }
+    false
+}
+
+priv fn switch_alias(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let alias = fch(t, n, ids.f_alias)
+    if alias == bloody.treesitter.NONE { return }
+    let names = items(ids, t, alias)
+    if names.len() == 0 { return }
+    let nm = names[0]
+    let value = fch(t, n, ids.f_value)
+    let whole = if value == bloody.treesitter.NONE { nothing() } else { expr(ids, t, src, value, 0) }
+    for c in t.named(n) {
+        if t.kind(c) == ids.type_case {
+            let tys = fchs(t, c, ids.f_type)
+            let ty = if tys.len() == 1 { type_text(t, src, tys[0]) } else { nothing() }
+            let init = if tys.len() == 1 { nothing() } else { whole.clone() }
+            out.push(grafel.wire.Row { k: 'V', s: t.start(nm), e: t.end(c), l: 0, el: 0, a: txt(t, src, nm), b: ty, c: init })
+        } else if t.kind(c) == ids.default_case {
+            out.push(grafel.wire.Row { k: 'V', s: t.start(nm), e: t.end(c), l: 0, el: 0, a: txt(t, src, nm), b: nothing(), c: whole.clone() })
+        }
+    }
+}

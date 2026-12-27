@@ -1,0 +1,62 @@
+namespace grafel.extract.go
+
+priv fn literal_results(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let body = fch(t, n, ids.f_body)
+    let ret = result_types(ids, t, src, fch(t, n, ids.f_result))
+    if body != bloody.treesitter.NONE && ret.len() > 0 { out.push(mk('L', t, body, b"", ret, b"")) }
+}
+
+priv fn returns(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let f = enclosing_fn(ids, t, n)
+    if f == bloody.treesitter.NONE { return }
+    let at = dec(t.start(f).to_u64())
+    for list in t.named(n) {
+        for e in items(ids, t, list) {
+            out.push(mk('R', t, n, at, expr(ids, t, src, e, 0), b""))
+        }
+    }
+}
+
+priv fn signature_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fnode: u32, mut out: Vec<grafel.wire.Row>) {
+    let recv = fch(t, fnode, ids.f_receiver)
+    if recv != bloody.treesitter.NONE { vars_of(ids, t, src, recv, t.start(fnode), t.end(fnode), mut out) }
+    let ps = fch(t, fnode, ids.f_parameters)
+    if ps != bloody.treesitter.NONE { vars_of(ids, t, src, ps, t.start(fnode), t.end(fnode), mut out) }
+    let res = fch(t, fnode, ids.f_result)
+    if res != bloody.treesitter.NONE && t.kind(res) == ids.parameter_list {
+        vars_of(ids, t, src, res, t.start(fnode), t.end(fnode), mut out)
+    }
+}
+
+priv fn vars_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], list: u32, s: u32, e: u32, mut out: Vec<grafel.wire.Row>) {
+    for pd in t.named(list) {
+        for nm in fchs(t, pd, ids.f_name) {
+            let name = txt(t, src, nm)
+            if grafel.extract.common.bytes_eq(name, b"_") { continue }
+            out.push(grafel.wire.Row { k: 'V', s, e, l: 0, el: 0, a: name, b: shown_type(ids, t, src, pd, false), c: nothing() })
+        }
+    }
+}
+
+priv fn shown_type(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], pd: u32, signature: bool) -> Vec<u8> {
+    let ty = type_text(t, src, fch(t, pd, ids.f_type))
+    if t.kind(pd) != ids.variadic_parameter_declaration { return ty }
+    if signature { grafel.extract.common.concat(b"...", ty) } else { grafel.extract.common.concat(b"[]", ty) }
+}
+
+priv fn param_types(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], list: u32) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    if list == bloody.treesitter.NONE { return out }
+    for pd in t.named(list) {
+        let names = fchs(t, pd, ids.f_name).len()
+        let times = if names == 0 { 1 } else { names }
+        for _ in 0..times { out.push(shown_type(ids, t, src, pd, true)) }
+    }
+    out
+}
+
+priv fn result_types(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], res: u32) -> Vec<u8> {
+    if res == bloody.treesitter.NONE { return nothing() }
+    if t.kind(res) != ids.parameter_list { return type_text(t, src, res) }
+    grafel.extract.common.join_semi(param_types(ids, t, src, res))
+}

@@ -1,0 +1,106 @@
+namespace grafel.extract.go
+
+priv fn package_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    for c in t.named(n) {
+        if t.kind(c) == ids.package_identifier {
+            out.push(mk('P', t, n, txt(t, src, c), [], []))
+        }
+    }
+}
+
+priv fn import_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let name = txt(t, src, fch(t, n, ids.f_name))
+    let path = unquote(txt(t, src, fch(t, n, ids.f_path)))
+    out.push(mk('I', t, n, name, path, []))
+}
+
+priv fn type_decl(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let name = txt(t, src, fch(t, n, ids.f_name))
+    let ty = fch(t, n, ids.f_type)
+    if in_function(ids, t, n) {
+        out.push(grafel.wire.Row { k: 'D', s: t.start(n), e: scope_end(ids, t, n), l: 0, el: 0, a: name, b: type_text(t, src, ty), c: nothing() })
+        return
+    }
+    let is_alias = t.kind(n) == ids.type_alias
+    let kind_name: Vec<u8> = if is_alias {
+        b"alias".to_vec()
+    } else if ty != bloody.treesitter.NONE && t.kind(ty) == ids.struct_type {
+        b"struct".to_vec()
+    } else if ty != bloody.treesitter.NONE && t.kind(ty) == ids.interface_type {
+        b"interface".to_vec()
+    } else {
+        b"type".to_vec()
+    }
+    let other: Vec<u8> = if is_alias || kind_name == b"type".to_vec() { type_text(t, src, ty) } else { [] }
+    out.push(mk('T', t, n, name, kind_name, other))
+    type_params(ids, t, src, n, fch(t, n, ids.f_type_parameters), mut out)
+}
+
+priv fn type_params(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], owner: u32, list: u32, mut out: Vec<grafel.wire.Row>) {
+    if list == bloody.treesitter.NONE { return }
+    for decl in t.named(list) {
+        let bound = type_text(t, src, fch(t, decl, ids.f_type))
+        for nm in fchs(t, decl, ids.f_name) {
+            out.push(mk('G', t, owner, txt(t, src, nm), bound, b""))
+        }
+    }
+}
+
+priv fn function_decl(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    let name = txt(t, src, fch(t, n, ids.f_name))
+    let recv = fch(t, n, ids.f_receiver)
+    let flags: Vec<u8> = []
+    let full = name.clone()
+    let rargs: Vec<u32> = []
+    if t.kind(n) == ids.method_declaration && recv != bloody.treesitter.NONE {
+        let rps = t.named(recv)
+        if rps.len() > 0 {
+            let rty = fch(t, rps[0], ids.f_type)
+            let dotted = receiver_base(ids, t, src, rty)
+            dotted.push(46)
+            full = grafel.extract.common.concat(dotted, name)
+            if t.kind(rty) == ids.pointer_type { flags = join_flag(flags, b"pointer") }
+            rargs = receiver_args(ids, t, rty)
+            if rargs.len() > 0 { flags = join_flag(flags, b"generic") }
+        }
+    }
+    if fch(t, n, ids.f_type_parameters) != bloody.treesitter.NONE { flags = join_flag(flags, b"generic") }
+    let ret = result_types(ids, t, src, fch(t, n, ids.f_result))
+    let params = param_types(ids, t, src, fch(t, n, ids.f_parameters))
+    let cell = grafel.extract.common.concat(grafel.extract.common.concat(flags, b" "), grafel.extract.common.concat(dec(t.start(n).to_u64()), grafel.extract.common.concat(b" ", grafel.extract.common.join_semi(params))))
+    out.push(mk('M', t, n, full, ret, cell))
+    type_params(ids, t, src, n, fch(t, n, ids.f_type_parameters), mut out)
+    for a in rargs { out.push(mk('G', t, n, txt(t, src, a), b"", b"")) }
+    signature_vars(ids, t, src, n, mut out)
+}
+
+/// The base type name of a receiver: `List` for `*List[T]`, `(List)`, `List`. "?" for anything else, as the judge does.
+priv fn receiver_base(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], ty: u32) -> Vec<u8> {
+    if ty == bloody.treesitter.NONE { return b"?".to_vec() }
+    let k = t.kind(ty)
+    if k == ids.pointer_type || k == ids.parenthesized_type {
+        let inner = t.named(ty)
+        if inner.len() == 0 { return b"?".to_vec() }
+        return receiver_base(ids, t, src, inner[0])
+    }
+    if k == ids.generic_type { return receiver_base(ids, t, src, fch(t, ty, ids.f_type)) }
+    if k == ids.type_identifier { return txt(t, src, ty) }
+    b"?".to_vec()
+}
+
+priv fn receiver_args(ids: Kinds, t: bloody.treesitter.Tree, ty: u32) -> Vec<u32> {
+    if ty == bloody.treesitter.NONE { return [] }
+    let k = t.kind(ty)
+    if k == ids.pointer_type || k == ids.parenthesized_type {
+        let inner = t.named(ty)
+        if inner.len() == 0 { return [] }
+        return receiver_args(ids, t, inner[0])
+    }
+    if k == ids.generic_type { return t.named(fch(t, ty, ids.f_type_arguments)) }
+    []
+}
+
+priv fn join_flag(flags: [u8], word: [u8]) -> Vec<u8> {
+    if flags.len() == 0 { return word.to_vec() }
+    grafel.extract.common.concat(grafel.extract.common.concat(flags, b","), word)
+}

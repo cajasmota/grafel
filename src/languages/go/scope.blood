@@ -1,0 +1,23 @@
+namespace grafel.extract.go
+
+priv fn enclosing_fn(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let p = t.parent(n)
+    while p != bloody.treesitter.NONE {
+        if is_in(t.kind(p), ids.functions) { return p }
+        p = t.parent(p)
+    }
+    bloody.treesitter.NONE
+}
+
+priv fn in_function(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    enclosing_fn(ids, t, n) != bloody.treesitter.NONE
+}
+
+priv fn scope_end(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let p = n
+    while p != bloody.treesitter.NONE {
+        if is_in(t.kind(p), ids.scopes) { return t.end(p) }
+        p = t.parent(p)
+    }
+    bloody.treesitter.NONE
+}

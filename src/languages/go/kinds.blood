@@ -1,0 +1,185 @@
+namespace grafel.extract.go
+
+priv struct Kinds {
+    package_clause: u32
+    package_identifier: u32
+    import_spec: u32
+    type_spec: u32
+    type_alias: u32
+    function_declaration: u32
+    method_declaration: u32
+    func_literal: u32
+    var_spec: u32
+    const_spec: u32
+    const_declaration: u32
+    short_var_declaration: u32
+    range_clause: u32
+    receive_statement: u32
+    type_switch_statement: u32
+    type_case: u32
+    default_case: u32
+    field_declaration: u32
+    method_elem: u32
+    type_elem: u32
+    interface_type: u32
+    struct_type: u32
+    return_statement: u32
+    call_expression: u32
+    composite_literal: u32
+    type_conversion_expression: u32
+    type_assertion_expression: u32
+    identifier: u32
+    selector_expression: u32
+    index_expression: u32
+    slice_expression: u32
+    unary_expression: u32
+    binary_expression: u32
+    parenthesized_expression: u32
+    parenthesized_type: u32
+    pointer_type: u32
+    generic_type: u32
+    qualified_type: u32
+    type_identifier: u32
+    expression_list: u32
+    parameter_list: u32
+    parameter_declaration: u32
+    variadic_parameter_declaration: u32
+    variadic_argument: u32
+    argument_list: u32
+    interpreted_string_literal: u32
+    raw_string_literal: u32
+    int_literal: u32
+    float_literal: u32
+    imaginary_literal: u32
+    rune_literal: u32
+    kw_true: u32
+    kw_false: u32
+    kw_iota: u32
+    kw_nil: u32
+    go_statement: u32
+    defer_statement: u32
+    f_name: u32
+    f_package: u32
+    f_type: u32
+    f_value: u32
+    f_left: u32
+    f_right: u32
+    f_operand: u32
+    f_operator: u32
+    f_function: u32
+    f_arguments: u32
+    f_field: u32
+    f_index: u32
+    f_body: u32
+    f_parameters: u32
+    f_result: u32
+    f_receiver: u32
+    f_tag: u32
+    f_type_parameters: u32
+    f_alias: u32
+    f_path: u32
+    f_type_arguments: u32
+    /// Kinds that are types when they stand where an index is: `F[int]` is an instantiation.
+    types: Vec<u32>
+    scopes: Vec<u32>
+    functions: Vec<u32>
+}
+
+priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoSuchName } {
+    let types: Vec<u32> = [
+        p.kind_id("type_identifier")?, p.kind_id("generic_type")?, p.kind_id("qualified_type")?,
+        p.kind_id("pointer_type")?, p.kind_id("slice_type")?, p.kind_id("array_type")?, p.kind_id("map_type")?,
+        p.kind_id("channel_type")?, p.kind_id("function_type")?, p.kind_id("struct_type")?,
+        p.kind_id("interface_type")?, p.kind_id("parenthesized_type")?, p.kind_id("negated_type")?,
+    ]
+    let scopes: Vec<u32> = [
+        p.kind_id("block")?, p.kind_id("expression_case")?, p.kind_id("type_case")?, p.kind_id("default_case")?,
+        p.kind_id("communication_case")?, p.kind_id("if_statement")?, p.kind_id("for_statement")?,
+        p.kind_id("expression_switch_statement")?, p.kind_id("type_switch_statement")?,
+        p.kind_id("function_declaration")?, p.kind_id("method_declaration")?, p.kind_id("func_literal")?,
+    ]
+    let functions: Vec<u32> = [p.kind_id("function_declaration")?, p.kind_id("method_declaration")?, p.kind_id("func_literal")?]
+    Kinds {
+        package_clause: p.kind_id("package_clause")?,
+        package_identifier: p.kind_id("package_identifier")?,
+        import_spec: p.kind_id("import_spec")?,
+        type_spec: p.kind_id("type_spec")?,
+        type_alias: p.kind_id("type_alias")?,
+        function_declaration: p.kind_id("function_declaration")?,
+        method_declaration: p.kind_id("method_declaration")?,
+        func_literal: p.kind_id("func_literal")?,
+        var_spec: p.kind_id("var_spec")?,
+        const_spec: p.kind_id("const_spec")?,
+        const_declaration: p.kind_id("const_declaration")?,
+        short_var_declaration: p.kind_id("short_var_declaration")?,
+        range_clause: p.kind_id("range_clause")?,
+        receive_statement: p.kind_id("receive_statement")?,
+        type_switch_statement: p.kind_id("type_switch_statement")?,
+        type_case: p.kind_id("type_case")?,
+        default_case: p.kind_id("default_case")?,
+        field_declaration: p.kind_id("field_declaration")?,
+        method_elem: p.kind_id("method_elem")?,
+        type_elem: p.kind_id("type_elem")?,
+        interface_type: p.kind_id("interface_type")?,
+        struct_type: p.kind_id("struct_type")?,
+        return_statement: p.kind_id("return_statement")?,
+        call_expression: p.kind_id("call_expression")?,
+        composite_literal: p.kind_id("composite_literal")?,
+        type_conversion_expression: p.kind_id("type_conversion_expression")?,
+        type_assertion_expression: p.kind_id("type_assertion_expression")?,
+        identifier: p.kind_id("identifier")?,
+        selector_expression: p.kind_id("selector_expression")?,
+        index_expression: p.kind_id("index_expression")?,
+        slice_expression: p.kind_id("slice_expression")?,
+        unary_expression: p.kind_id("unary_expression")?,
+        binary_expression: p.kind_id("binary_expression")?,
+        parenthesized_expression: p.kind_id("parenthesized_expression")?,
+        parenthesized_type: p.kind_id("parenthesized_type")?,
+        pointer_type: p.kind_id("pointer_type")?,
+        generic_type: p.kind_id("generic_type")?,
+        qualified_type: p.kind_id("qualified_type")?,
+        type_identifier: p.kind_id("type_identifier")?,
+        expression_list: p.kind_id("expression_list")?,
+        parameter_list: p.kind_id("parameter_list")?,
+        parameter_declaration: p.kind_id("parameter_declaration")?,
+        variadic_parameter_declaration: p.kind_id("variadic_parameter_declaration")?,
+        variadic_argument: p.kind_id("variadic_argument")?,
+        argument_list: p.kind_id("argument_list")?,
+        interpreted_string_literal: p.kind_id("interpreted_string_literal")?,
+        raw_string_literal: p.kind_id("raw_string_literal")?,
+        int_literal: p.kind_id("int_literal")?,
+        float_literal: p.kind_id("float_literal")?,
+        imaginary_literal: p.kind_id("imaginary_literal")?,
+        rune_literal: p.kind_id("rune_literal")?,
+        kw_true: p.kind_id("true")?,
+        kw_false: p.kind_id("false")?,
+        kw_iota: p.kind_id("iota")?,
+        kw_nil: p.kind_id("nil")?,
+        go_statement: p.kind_id("go_statement")?,
+        defer_statement: p.kind_id("defer_statement")?,
+        f_name: p.field_id("name")?,
+        f_package: p.field_id("package")?,
+        f_type: p.field_id("type")?,
+        f_value: p.field_id("value")?,
+        f_left: p.field_id("left")?,
+        f_right: p.field_id("right")?,
+        f_operand: p.field_id("operand")?,
+        f_operator: p.field_id("operator")?,
+        f_function: p.field_id("function")?,
+        f_arguments: p.field_id("arguments")?,
+        f_field: p.field_id("field")?,
+        f_index: p.field_id("index")?,
+        f_body: p.field_id("body")?,
+        f_parameters: p.field_id("parameters")?,
+        f_result: p.field_id("result")?,
+        f_receiver: p.field_id("receiver")?,
+        f_tag: p.field_id("tag")?,
+        f_type_parameters: p.field_id("type_parameters")?,
+        f_alias: p.field_id("alias")?,
+        f_path: p.field_id("path")?,
+        f_type_arguments: p.field_id("type_arguments")?,
+        types,
+        scopes,
+        functions,
+    }
+}
