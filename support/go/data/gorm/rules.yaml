@@ -1,0 +1,16 @@
+- id: gorm-model
+  on: class
+  model_base: gorm.Model
+  table_format: "{plural}"
+  implements: [gorm.Model]
+  method_name: TableName
+  writes: [Create, Save, Delete, Update, Updates]
+  vars:
+    tag: {default: gorm}
+    table_method: {default: TableName}
+    model_method: {default: Model}
+    reads: {default: "First,Find,Take,Last,Count,Scan"}
+    chains: {default: "Begin,Session,WithContext,Debug,Model,Where,Or,Not,Select,Omit,Joins,InnerJoins,LeftJoins,Preload,Attrs,Assign,Unscoped,Limit,Offset,Order,Group,Having,Distinct,Table,Clauses,Scopes,Association"}
+    db_types: {default: "ext:gorm.io/gorm.DB,ext:github.com/jinzhu/gorm.DB"}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{plural}", shared: true, in: MAPS_TO}

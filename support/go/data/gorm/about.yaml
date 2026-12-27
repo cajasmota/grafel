@@ -1,0 +1,5 @@
+name: GORM
+language: go
+type: data
+packages: [gorm.io/gorm, github.com/jinzhu/gorm]
+uses: []
