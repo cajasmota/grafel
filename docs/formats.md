@@ -78,7 +78,7 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 
 | Line | The step runs again when |
 |---|---|
-| `input <sha256> <path>` | an input that is no facts of a language differs |
+| `input <sha256> <path>` | an input that is no facts of a language differs. The sha256 is the input's digest as the step began (taken with the snapshot of `begin`, never read again); an input that was not there then has no line |
 | `read <rows> <whole> <moved> <path>` | the file's facts differ, but for the size of its source; with `lines false`, only `moved` counts |
 | `file <rows> <whole> <moved> <path>` | its imports, exports, types, package or called names differ, and not only calls or creations went (below) |
 | `asked <id>` | a call of this function came, went or moved, or this type has another child |

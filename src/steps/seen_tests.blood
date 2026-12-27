@@ -92,3 +92,16 @@ test "kinds C: a call that went is the same, one that came is not" {
     assert kinds_same(old.view_of(), kinds_frame(["C:f::"]).view_of(), "C")?
     assert !kinds_same(old.view_of(), kinds_frame(["C:f::", "C:h::"]).view_of(), "C")?
 }
+
+test "a snapshot gives the digest of each file it has, and none for a missing one" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/a.ts", b"one".to_vec())?
+        std.sys.Fs.write("/s/b.ts", b"two".to_vec())?
+        let names = ["/s/a.ts", "/s/gone.ts", "/s/b.ts"]
+        let got = grafel.facts.snap_digests(names, grafel.facts.unit_snap(names)?.view_of())?
+        assert got.len() == 2
+        if got.get_cloned("/s/a.ts".clone()) is .Some(d) { assert d == grafel.facts.digest_of("/s/a.ts")?.to_vec() } else { assert false }
+        if got.get_cloned("/s/b.ts".clone()) is .Some(d) { assert d == grafel.facts.digest_of("/s/b.ts")?.to_vec() } else { assert false }
+    }
+}

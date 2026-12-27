@@ -59,7 +59,7 @@ pub fn begin(move p: Plan) -> Option<Running> needs { std.sys.Clock, std.sys.Fs,
         say_again(p)?
         return .None
     }
-    let concern = if p.fresh && std.sys.Fs.exists(record)? { touched(p.dir, out, p.checked)? } else { all_because("no record") }
+    let concern = if p.fresh && std.sys.Fs.exists(record)? { touched(p.dir, out, p.checked, p.inputs, grafel.facts.snap_digests(p.inputs, snap.view_of())?)? } else { all_because("no record") }
     grafel.facts.unit_forget(record)?
     if concern.why == "" {
         grafel.facts.unit_record(record, head_of(p), snap.view_of(), grafel.facts.unit_snap(all_outs(p))?.view_of())?
@@ -73,7 +73,7 @@ pub fn begin(move p: Plan) -> Option<Running> needs { std.sys.Clock, std.sys.Fs,
 
 /// The step is done. `seen` is None when it cannot say what it looked at: then any change of an input runs it again.
 pub fn end(move r: Running, seen: Option<Seen>) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    if seen is .Some(s) { seen_write(r.plan.dir, r.out, r.plan.inputs, s)? }
+    if seen is .Some(s) { seen_write(r.plan.dir, r.out, r.plan.inputs, grafel.facts.snap_digests(r.plan.inputs, r.snap.view_of())?, s)? }
     let written = grafel.facts.unit_snap(all_outs(r.plan))?
     grafel.facts.unit_record(record_of(r.plan), head_of(r.plan), r.snap.view_of(), written.view_of())?
 }

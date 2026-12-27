@@ -191,6 +191,19 @@ pub fn unit_snap_from(path: str, head: std.bytes.Bytes, names: [str]) -> std.byt
     b
 }
 
+/// The digest of each input of a snapshot that has one, by name. `names` must be those the snapshot was taken with.
+/// A name listed twice keeps the later digest: both are the same file.
+pub fn snap_digests(names: [str], snap: [u8]) -> Map<str, Vec<u8>> fails { grafel.wire.Corrupt } {
+    let out: Map<str, Vec<u8>> = []
+    let at: u64 = 0
+    for n in names {
+        let (was, next) = snap_entry(snap, at)?
+        at = next
+        if was is .Some(w) { out.insert(n.clone(), w.1.to_vec()) }
+    }
+    out
+}
+
 priv fn digest_at(b: [u8], at: u64) -> [u8; 32] { try { get_hash_of(b, at)? } catch { grafel.wire.Corrupt { .. } => [0u8; 32] } }
 
 /// One entry of a snapshot, and where the next one begins.
