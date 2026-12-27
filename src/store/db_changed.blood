@@ -7,15 +7,15 @@ struct Changes { lines: Set<str> }
 /// Parts a row of `rows_near` into the line that is written and the value that is only compared.
 const VALUE: str = "\u{1}"
 
-priv fn node_rows(q: bloody.sqlite.Stmt, mut out: Set<str>, mut ids: Vec<i64>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn node_rows(q: bloody.sqlite.Stmt, path: str, mut out: Set<str>, mut ids: Vec<i64>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     while q.step()? {
         let id = q.column_i64(0)
         ids.push(id)
         let kind = q.column_i64(3)
         let extra = if q.column_is_null(6) { "" } else { std.text.from_utf8_lossy(q.column_bytes(6).view_of()) }
         let name = std.text.from_utf8_lossy(q.column_bytes(5).view_of())
-        out.insert("node\t$id\t$kind$VALUE${q.column_i64(1)} ${q.column_i64(2)} ${q.column_i64(4)} $name $extra")
-        out.insert("line\t$id\t$kind$VALUE${q.column_i64(7)} ${q.column_i64(8)}")
+        out.insert("node\t$id\t$kind\t$path$VALUE${q.column_i64(1)} ${q.column_i64(2)} ${q.column_i64(4)} $name $extra")
+        out.insert("line\t$id\t$kind\t$path$VALUE${q.column_i64(7)} ${q.column_i64(8)}")
     }
     q.reset()?
 }
@@ -28,11 +28,16 @@ fn rows_near(db: bloody.sqlite.Db, files: [u64]) -> Set<str> needs { bloody.sqli
     defer one.finalize()?
     let inside = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where file = ?1")?
     defer inside.finalize()?
+    let paths = db.prepare("select path from file where node = ?1")?
+    defer paths.finalize()?
     for f in files {
+        paths.bind_i64(1, f.to_i64())?
+        let path = if paths.step()? { paths.column_text(0)? } else { "" }
+        paths.reset()?
         one.bind_i64(1, f.to_i64())?
-        node_rows(one, mut out, mut ids)?
+        node_rows(one, path, mut out, mut ids)?
         inside.bind_i64(1, f.to_i64())?
-        node_rows(inside, mut out, mut ids)?
+        node_rows(inside, path, mut out, mut ids)?
     }
     links_near(db, ids, mut out)?
     out
@@ -44,7 +49,7 @@ fn shared_rows(db: bloody.sqlite.Db) -> Set<str> needs { bloody.sqlite.DbFlat } 
     let ids: Vec<i64> = []
     let q = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where owner is null and +file is null and kind between 6 and 9")?
     defer q.finalize()?
-    node_rows(q, mut out, mut ids)?
+    node_rows(q, "", mut out, mut ids)?
     out
 }
 

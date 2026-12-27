@@ -1,7 +1,7 @@
 /// Reads CDK code into the entities and links it describes (docs/formats.md, CDK).
 namespace grafel.cdk
 
-pub struct Out { entities: Vec<u8>, links: Vec<u8>, inputs: Vec<u8>, said: Vec<str> }
+pub struct Out { entities: Vec<u8>, links: Vec<u8>, inputs: Vec<u8>, said: Vec<str>, seen: grafel.steps.Seen }
 
 pub const TABLE: str = "rules/cdk/aws.json"
 
@@ -70,7 +70,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
 {
-    let none = Out { entities: [], links: [], inputs: [], said: [] }
+    let none = Out { entities: [], links: [], inputs: [], said: [], seen: grafel.steps.new_seen() }
     let typescript = false
     for x in langs { if x == "typescript" { typescript = true } }
     if !typescript { return none }
@@ -135,6 +135,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     take_reports(mut it, mut said)
     let inputs: Map<str, bool> = []
     let names: Map<str, bool> = []
+    let looked = grafel.steps.new_seen()
     for a in 0..apps.len() {
         let name = app_file(apps[a])
         names.insert(name.clone(), true)
@@ -148,6 +149,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
         total_res += done.total
         for r in done.reports { said.insert(r.0.clone(), (said.get_cloned(r.0) ?? 0) + r.1) }
         for x in done.inputs { if !inputs.contains(x) { inputs.insert(x.clone(), true) } }
+        see(mut looked, world, done)
         merge(mut pool, move done)
     }
     drop_others(kept, names)?
@@ -158,7 +160,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     for line in whole.split("\n") { if line != "" { inputs.insert("$line\n", true) } }
     let ins = std.bytes.Bytes.new()
     for x in inputs.keys_view() { ins.push_str(x) }
-    let out = Out { entities: [], links: links.into_vec(), inputs: ins.into_vec(), said: [] }
+    let out = Out { entities: [], links: links.into_vec(), inputs: ins.into_vec(), said: [], seen: looked }
     out.entities = sink_bytes(mut sink, dir)?
     // The sink's files are no part of the lean form; left there, they would outlive the apps they came from.
     if lean { for f in ["entities.facts", "links.facts"] { std.sys.Fs.remove("$dir/cross/$f")? } }
@@ -169,6 +171,16 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
         out.said.push("cdk: $k ($times)")
     }
     out
+}
+
+/// The files of an app, and those in which it asked for a handler.
+fn see(mut s: grafel.steps.Seen, w: World, x: AppOut) {
+    for f in x.files { s.files.insert(f.0.clone()) }
+    for q in x.asked {
+        if q.kind == 2 { s.roots.push(if q.a == "" { "" } else { "${q.a}/" }); continue }
+        if q.kind == 1 { s.files.insert(q.a.clone()); continue }
+        if w.java.get_cloned(q.a) is .Some(file) { s.files.insert(file) }
+    }
 }
 
 fn take_reports(mut it: It, mut into: Map<str, u64>) {

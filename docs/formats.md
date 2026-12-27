@@ -36,8 +36,8 @@ Written by `stage-db-edit` beside `graph.db`, for the steps after it; a graph.db
 | Line | Meaning |
 |---|---|
 | `file`, `+file`, `-file` and a path | the file's facts differ (a comment is enough), it is new, or it is gone |
-| `node <id> <kind>` | a node came, went, or has another owner, name, form or extra |
-| `line <id> <kind>` | a node has another line or length only |
+| `node <id> <kind> <path>` | a node came, went, or has another owner, name, form or extra |
+| `line <id> <kind> <path>` | a node has another line or length only |
 | `link <src> <dst> <kind>` | a link came or went |
 | `linkline <src> <dst> <kind>` | a link has another line, count or reason |
 | `fact <id> <key>` | a fact beside a node or one of its links differs |

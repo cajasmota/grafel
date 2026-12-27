@@ -41,19 +41,20 @@ priv fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str) -> boo
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, bloody.sqlite.DbError }
 {
     let .Some(running) = grafel.steps.begin(cdk_plan(dir, cdk, langs)?)? else { return false }
-    cdk_write(root, dir, cdk, langs, running.out.clone(), files)?
-    grafel.steps.end(move running, .None)?
+    let seen = cdk_write(root, dir, cdk, langs, running.out.clone(), files)?
+    grafel.steps.end(move running, seen)?
     true
 }
 
 /// The outputs of the CDK unit, written as the unit writes them, and said.
-priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio , grafel.places.PlacesWin }
+priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: str) -> Option<grafel.steps.Seen> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
 {
     let ents = std.bytes.Bytes.new()
     let links = std.bytes.Bytes.new()
     let inputs = std.bytes.Bytes.new()
     let said: Vec<str> = []
+    let seen: Option<grafel.steps.Seen> = .None
     if cdk != "" {
         let e = std.sys.Fs.read("$cdk/entities.facts")?
         let l = std.sys.Fs.read("$cdk/links.facts")?
@@ -69,6 +70,7 @@ priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: 
         links.push_bytes(got.links.view_of())
         inputs.push_bytes(got.inputs.view_of())
         for line in got.said { said.push(line.clone()) }
+        seen = .Some(got.seen)
     }
     grafel.facts.write_publish("$out/entities.facts", ents.view_of())?
     grafel.facts.write_publish("$out/links.facts", links.view_of())?
@@ -76,6 +78,7 @@ priv fn cdk_write(root: str, dir: str, cdk: str, langs: [str], out: str, files: 
     write_lines("$out/said.txt", said.clone())?
     grafel.facts.write_publish("$out/open.txt", [])?
     for line in said { std.sys.Stdio.eprintln("grafel: $line") }
+    seen
 }
 
 /// What the join reads: the files of every step, and the lean form of every language, whose numbers cross/lean.facts holds.

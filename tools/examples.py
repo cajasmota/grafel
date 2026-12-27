@@ -115,6 +115,12 @@ def edit_one(name):
             ok, got = index(f"{tmp}/i")
             if not ok_fresh and not ok: continue  # both fail, e.g. no source left: the same
             if want != got: return name, "differs", differ_text(f"change {k}: {label}", want, got)
+        # A comment at the end moves nothing: no step of src/steps/ may run for it.
+        with open(f"{p}/{last}", "a", encoding="utf-8", newline="") as f: f.write("\n" + add_comment("", last))
+        run("git", "add", "-A", cwd=p); ok, got = index(f"{tmp}/i")
+        if ok:
+            log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read(); ran = sorted(set(re.findall(r"^grafel: (\w+): run: (.*)$", log, re.M)))
+            if ran: return name, "differs", f"a comment at the end of {last} made these steps run: {ran}\n"
         return name, "same", ""
     finally: shutil.rmtree(tmp, ignore_errors=True)
 

@@ -52,6 +52,7 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
         label = "resolve ${v[1]}"
         if v[1] == "csharp" {
             let s = grafel.resolve.csharp.run(v[2])?
+            grafel.lean.names_write(v[2], "csharp")?
             let lines = grafel.linkrules.rule_lines(s.rules)
             if lines.len() > 0 {
                 let logdir = try { std.path.parent(v[2].clone())? } catch { std.NotFound { .. } => v[2].clone() }
