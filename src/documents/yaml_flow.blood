@@ -1,0 +1,119 @@
+/// Flow collections of YAML: `[...]` and `{...}`.
+namespace grafel.documents
+
+fn parse_flow_collection(mut p: Yp) -> u32 fails { Bad } {
+    let ln = (p.li + 1).to_u32()
+    let open = p.b[p.at]
+    if open == '[' {
+        let list = add_node(mut p.t, LIST, ln)
+        p.at += 1
+        while true {
+            fskip(mut p)?
+            if p.at >= lend(p, p.li) && p.li + 1 >= p.lines.len() { fail ybad((p.li + 1).to_u32(), "unterminated list") }
+            if p.at < lend(p, p.li) && p.b[p.at] == ']' { p.at += 1; return list }
+            let v = parse_flow_value(mut p)?
+            append_child(mut p.t, list, v)
+            fskip(mut p)?
+            if p.at >= lend(p, p.li) && p.li + 1 >= p.lines.len() { fail ybad((p.li + 1).to_u32(), "unterminated list") }
+            if p.at >= lend(p, p.li) { continue }
+            let c = p.b[p.at]
+            if c == ',' { p.at += 1; continue }
+            if c == ']' { p.at += 1; return list }
+            fail ybad((p.li + 1).to_u32(), "expected , or ]")
+        }
+    }
+    let map = add_node(mut p.t, MAP, ln)
+    p.at += 1
+    while true {
+        fskip(mut p)?
+        if p.at >= lend(p, p.li) && p.li + 1 >= p.lines.len() { fail ybad((p.li + 1).to_u32(), "unterminated map") }
+        if p.at < lend(p, p.li) && p.b[p.at] == '}' { p.at += 1; return map }
+        let kln = (p.li + 1).to_u32()
+        let key = flow_key(mut p)?
+        fskip(mut p)?
+        if p.at >= lend(p, p.li) || p.b[p.at] != ':' { fail ybad((p.li + 1).to_u32(), "expected :") }
+        p.at += 1
+        fskip(mut p)?
+        let v: u32 = if p.at < lend(p, p.li) && (p.b[p.at] == ',' || p.b[p.at] == '}') {
+            scalar_node(mut p, NULL, "", kln)
+        } else if p.at >= lend(p, p.li) && p.li + 1 >= p.lines.len() {
+            scalar_node(mut p, NULL, "", kln)
+        } else if p.at >= lend(p, p.li) {
+            scalar_node(mut p, NULL, "", kln)
+        } else {
+            parse_flow_value(mut p)?
+        }
+        let ki = intern(mut p.t, key)
+        map_put(mut p.t, map, ki, v)
+        fskip(mut p)?
+        if p.at >= lend(p, p.li) && p.li + 1 >= p.lines.len() { fail ybad((p.li + 1).to_u32(), "unterminated map") }
+        if p.at >= lend(p, p.li) { continue }
+        let c = p.b[p.at]
+        if c == ',' { p.at += 1; continue }
+        if c == '}' { p.at += 1; return map }
+        fail ybad((p.li + 1).to_u32(), "expected , or }")
+    }
+    fail ybad(ln, "unterminated map")
+}
+
+fn flow_key(mut p: Yp) -> str fails { Bad } {
+    fskip(mut p)?
+    let ln = (p.li + 1).to_u32()
+    if p.at >= lend(p, p.li) { fail ybad(ln, "key expected") }
+    let c = p.b[p.at]
+    if c == '"' || c == '\'' { return quote_string(mut p)? }
+    let start = p.at
+    let e = lend(p, p.li)
+    let i = p.at
+    while i < e {
+        let x = p.b[i]
+        if x == ':' || x == ',' || x == '}' { break }
+        if x == '#' && (i == start || p.b[i - 1] == ' ' || p.b[i - 1] == '\t') { break }
+        i += 1
+    }
+    p.at = i
+    let s = plain_text(p, start, i, ln)?
+    if s == "" { fail ybad(ln, "key expected") }
+    s
+}
+
+fn parse_flow_value(mut p: Yp) -> u32 fails { Bad } {
+    let ln = (p.li + 1).to_u32()
+    let tag = ""
+    let anchor = ""
+    while true {
+        fskip(mut p)?
+        if p.at >= lend(p, p.li) { fail ybad(ln, "value expected") }
+        let c = p.b[p.at]
+        if c == '&' { anchor = ytoken(mut p, '&')?; continue }
+        if c == '!' { tag = ytoken(mut p, '!')?; continue }
+        break
+    }
+    if p.at >= lend(p, p.li) { fail ybad(ln, "value expected") }
+    let c = p.b[p.at]
+    if c == '*' {
+        let name = ytoken(mut p, '*')?
+        let src = match p.anchors.get_cloned(name) {
+            .Some(x) => x,
+            .None => fail ybad(ln, "unknown anchor $name"),
+        }
+        let n = copy_subtree(mut p.t, src, ln)?
+        apply_mods(mut p, n, tag, anchor)?
+        return n
+    }
+    if c == '[' || c == '{' {
+        let n = parse_flow_collection(mut p)?
+        apply_mods(mut p, n, tag, anchor)?
+        return n
+    }
+    if c == '"' || c == '\'' {
+        let s = quote_string(mut p)?
+        let n = scalar_node(mut p, TEXT, s, ln)
+        apply_mods(mut p, n, tag, anchor)?
+        return n
+    }
+    let s = flow_plain(mut p)?
+    let n = scalar_node(mut p, kind_of_plain(s), s, ln)
+    apply_mods(mut p, n, tag, anchor)?
+    n
+}

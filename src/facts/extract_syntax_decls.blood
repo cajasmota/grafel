@@ -1,0 +1,184 @@
+/// Declarations of the full syntax: variables, functions, classes, enums, parameters.
+namespace grafel.extract.calls
+
+priv fn decl(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
+    let nm = by_field(g, t, n, ["name"])
+    let name = text_of(t, src, nm)
+    let val = by_field(g, t, n, ["value"])
+    let p = pat(mut ir, g, t, src, nm)
+    let _ = hide(mut ir, p)
+    let v = if val == NIL { NIL } else { ex(mut ir, g, t, src, val) }
+    let tn = by_field(g, t, n, ["type"])
+    let up = t.parent(n)
+    let ty = if tn != NIL { bare_type(text_of(t, src, tn)) } else { bare_type(text_of(t, src, by_field(g, t, up, ["type"]))) }
+    let id = mk(mut ir, g, VAR, name, ty, t.line(n), [p, v])
+    mark(mut ir, id, 2)
+}
+
+priv fn has_word(g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32, word: str) -> bool {
+    for c in t.children(n) {
+        if text_of(t, src, c) == word { return true }
+    }
+    false
+}
+
+priv fn member(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
+    let k = kind_of(g, t, n)
+    if k == "public_field_definition" {
+        let v = by_field(g, t, n, ["value"])
+        let e = if v == NIL { NIL } else { ex(mut ir, g, t, src, v) }
+        let ty = bare_type(text_of(t, src, by_field(g, t, n, ["type"])))
+        let id = mk(mut ir, g, FIELD, text_of(t, src, by_field(g, t, n, ["name"])), ty, t.line(n), [e])
+        if has_word(g, t, src, n, "static") { ir.nodes[id.to_u64()].flags = 1 }
+        return mark(mut ir, id, 68)
+    }
+    if k == "method_definition" {
+        let name = text_of(t, src, by_field(g, t, n, ["name"]))
+        let f = fun(mut ir, g, t, src, n)
+        let id = wrap(mut ir, g, 69, t.line(n), name, [f])
+        let flags: u8 = 0
+        if has_word(g, t, src, n, "static") { flags += 1 }
+        if has_word(g, t, src, n, "get") { flags += 4 }
+        if has_word(g, t, src, n, "set") { flags += 8 }
+        ir.nodes[id.to_u64()].flags = flags
+        return id
+    }
+    skip(mut ir, g, t, src, n)
+}
+
+/// A class. The class it extends is written first, hidden: the plain view has it as a part of the heritage, or not.
+priv fn cls(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
+    let name = text_of(t, src, by_field(g, t, n, ["name"]))
+    let line = t.line(n)
+    let base: u32 = NIL
+    for h in named_of(g, t, n) {
+        if kind_of(g, t, h) != "class_heritage" { continue }
+        for e in named_of(g, t, h) {
+            if kind_of(g, t, e) == "extends_clause" {
+                base = ex(mut ir, g, t, src, by_field(g, t, e, ["value"]))
+                let _ = hide(mut ir, base)
+            }
+        }
+    }
+    if base == NIL { base = ghost(mut ir, g, 19, line, "", []) }
+    let body = by_field(g, t, n, ["body"])
+    let ks: Vec<u32> = [base]
+    if kind_of(g, t, n) == "class_declaration" {
+        for m in named_of(g, t, body) { ks.push(member(mut ir, g, t, src, m)) }
+        let id = mk(mut ir, g, CLASS, name, "", line, ks)
+        return mark(mut ir, id, 15)
+    }
+    for c in named_of(g, t, n) {
+        if c == body {
+            let parts: Vec<u32> = []
+            for m in named_of(g, t, c) { parts.push(member(mut ir, g, t, src, m)) }
+            ks.push(other(mut ir, g, THROUGH, t.line(c), "", parts))
+        } else { ks.push(skip(mut ir, g, t, src, c)) }
+    }
+    other(mut ir, g, 15, line, name, ks)
+}
+
+priv fn enum_(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
+    let body = by_field(g, t, n, ["body"])
+    let ks: Vec<u32> = []
+    // A comment counts as a member too.
+    for m in named_all(t, body) {
+        let k = kind_of(g, t, m)
+        if k == "enum_assignment" {
+            let nm = by_field(g, t, m, ["name"])
+            let val = by_field(g, t, m, ["value"])
+            let parts: Vec<u32> = []
+            for c in named_of(g, t, m) {
+                if c == val { parts.push(ex(mut ir, g, t, src, c)) } else { parts.push(skip(mut ir, g, t, src, c)) }
+            }
+            ks.push(other(mut ir, g, 45, t.line(m), text_of(t, src, nm), parts))
+        } else if k == "comment" {
+            ks.push(ghost(mut ir, g, 45, t.line(m), text_of(t, src, m), []))
+        } else {
+            let id = lower(mut ir, g, t, src, m)
+            say(mut ir, id, text_of(t, src, m))
+            ks.push(mark(mut ir, id, 45))
+        }
+    }
+    let id = mk(mut ir, g, CLASS, text_of(t, src, by_field(g, t, n, ["name"])), "", t.line(n), ks)
+    mark(mut ir, id, 16)
+}
+
+/// A function of any kind: the plain function node, with its parameters and its body.
+priv fn fun(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
+    let line = t.line(n)
+    let kd = kind_of(g, t, n)
+    let name = if kd == "arrow_function" || kd == "function_expression" { "" } else { text_of(t, src, by_field(g, t, n, ["name"])) }
+    let ks: Vec<u32> = []
+    let ps = by_field(g, t, n, ["parameters", "parameter"])
+    if kind_of(g, t, ps) == "identifier" {
+        let p = pat(mut ir, g, t, src, ps)
+        let _ = hide(mut ir, p)
+        let id = mk(mut ir, g, PARAM, text_of(t, src, ps), "", t.line(ps), [p])
+        if t.line(ps) != line { ir.nodes[id.to_u64()].sline = line }
+        ks.push(mark(mut ir, id, 66))
+    } else {
+        for p in named_of(g, t, ps) { param(mut ir, g, t, src, p, mut ks) }
+    }
+    let body = by_field(g, t, n, ["body"])
+    if body == NIL {
+        ks.push(ghost(mut ir, g, 1, line, "", []))
+    } else if kind_of(g, t, body) == "statement_block" {
+        let inner = sts(mut ir, g, t, src, named_of(g, t, body))
+        let b = mk(mut ir, g, OTHER, "", "body", t.line(body), inner)
+        ks.push(mark(mut ir, b, 1))
+    } else {
+        let e = ex(mut ir, g, t, src, body)
+        let r = mk(mut ir, g, RET, "", "", t.line(body), [e])
+        let _ = mark(mut ir, r, 9)
+        let b = mk(mut ir, g, OTHER, "", "body", t.line(body), [r])
+        ks.push(mark(mut ir, b, 1))
+    }
+    let id = mk(mut ir, g, FUNC, name, "", line, ks)
+    if kd == "arrow_function" { ir.nodes[id.to_u64()].flags = 2 }
+    mark(mut ir, id, 48)
+}
+
+priv fn param(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], p: u32, mut ks: Vec<u32>) {
+    let pk = kind_of(g, t, p)
+    if pk == "identifier" {
+        let id = mk(mut ir, g, PARAM, text_of(t, src, p), "", t.line(p), [])
+        ks.push(mark(mut ir, id, SKIPPED))
+        return
+    }
+    let ty = bare_type(text_of(t, src, by_field(g, t, p, ["type"])))
+    if ty.starts_with(":") { ty = bare_type(ty[1..ty.len()].trim()) }
+    let pn = by_field(g, t, p, ["pattern"])
+    let real = (pk == "required_parameter" || pk == "optional_parameter") && kind_of(g, t, pn) != "this"
+    let names = all_by_field(g, t, p, "name")
+    if names.len() == 0 {
+        if pn != NIL { names.push(pn) } else {
+            let c = named_of(g, t, p)
+            if c.len() > 0 { names.push(c[0]) }
+        }
+    }
+    let flags: u8 = 0
+    for c in t.children(p) {
+        let ck = kind_of(g, t, c)
+        if ck == "accessibility_modifier" || ck == "readonly" { flags = 16 }
+    }
+    let stored = of_kind(g, t, p, "accessibility_modifier") != NIL || text_of(t, src, p).starts_with("readonly ")
+    let val = by_field(g, t, p, ["value"])
+    let first = true
+    for nm in names {
+        let pks: Vec<u32> = []
+        if real && first {
+            let pa = pat(mut ir, g, t, src, pn)
+            pks.push(hide(mut ir, pa))
+        }
+        if val != NIL { pks.push(if real && first { ex(mut ir, g, t, src, val) } else { skip(mut ir, g, t, src, val) }) }
+        if stored {
+            let o = mk(mut ir, g, OTHER, "", "stored", t.line(p), [])
+            pks.push(mark(mut ir, o, SKIPPED))
+        }
+        let id = mk(mut ir, g, PARAM, text_of(t, src, nm), ty, t.line(p), pks)
+        if real && first { ir.nodes[id.to_u64()].flags = flags }
+        ks.push(mark(mut ir, id, if real && first { 66 } else { SKIPPED }))
+        first = false
+    }
+}

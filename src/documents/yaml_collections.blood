@@ -1,0 +1,244 @@
+/// Block maps and sequences of YAML, and the keys of a map.
+namespace grafel.documents
+
+fn find_colon(p: Yp, start: u64, end: u64) -> Option<u64> {
+    if start >= end { return .None }
+    let i = start
+    let q = p.b[start]
+    if q == '"' || q == '\'' {
+        i += 1
+        while i < end {
+            if q == '"' && p.b[i] == '\\' { i += 2; continue }
+            if p.b[i] == q {
+                if q == '\'' && i + 1 < end && p.b[i + 1] == q { i += 2; continue }
+                break
+            }
+            i += 1
+        }
+        i += 1
+        while i < end && (p.b[i] == ' ' || p.b[i] == '\t') { i += 1 }
+        return if i < end && p.b[i] == ':' && ends_key(p, i, end) { Option.Some(i) } else { Option.None }
+    }
+    if q == '[' || q == '{' || q == '#' { return .None }
+    // In a plain text quotes and brackets are letters like others.
+    while i < end {
+        if p.b[i] == '#' && (p.b[i - 1] == ' ' || p.b[i - 1] == '\t') { return .None }
+        if p.b[i] == ':' && ends_key(p, i, end) { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+fn ends_key(p: Yp, i: u64, end: u64) -> bool { i + 1 >= end || p.b[i + 1] == ' ' || p.b[i + 1] == '\t' }
+
+fn key_text(mut p: Yp, start: u64, end: u64, ln: u32) -> str fails { Bad } {
+    let mut_s = start
+    let mut_e = end
+    while mut_e > mut_s && (p.b[mut_e - 1] == ' ' || p.b[mut_e - 1] == '\t') { mut_e -= 1 }
+    while mut_s < mut_e && (p.b[mut_s] == ' ' || p.b[mut_s] == '\t') { mut_s += 1 }
+    if mut_s >= mut_e { fail ybad(ln, "empty key") }
+    let c = p.b[mut_s]
+    if c == '"' || c == '\'' {
+        p.at = mut_s
+        let s = quote_string(mut p)?
+        if p.at != mut_e { fail ybad(ln, "bad key") }
+        return s
+    }
+    yslice(p.b.view_of(), mut_s, mut_e, ln)?
+}
+
+fn merge_children(mut p: Yp, map: u32, from: u32, ln: u32) fails { Bad } {
+    let fk = p.t.kind[from.to_u64()]
+    if fk == LIST {
+        let mut_c = p.t.first[from.to_u64()]
+        while mut_c != NONE {
+            merge_children(mut p, map, mut_c, ln)?
+            mut_c = p.t.next[mut_c.to_u64()]
+        }
+        return
+    }
+    if fk != MAP { return }
+    let mut_c = p.t.first[from.to_u64()]
+    while mut_c != NONE {
+        let nxt = p.t.next[mut_c.to_u64()]
+        let ki = p.t.key[mut_c.to_u64()]
+        if ki != 0 {
+            let ks = p.t.strs[ki.to_u64()].clone()
+            if get(p.t, map, ks) == NONE {
+                let cp = copy_subtree(mut p.t, mut_c, ln)?
+                append_child(mut p.t, map, cp)
+            }
+        }
+        mut_c = nxt
+    }
+}
+
+fn map_add(mut p: Yp, map: u32, key: str, value: u32, ln: u32) fails { Bad } {
+    if key == "<<" {
+        let k = p.t.kind[value.to_u64()]
+        if k == MAP || k == LIST {
+            merge_children(mut p, map, value, ln)?
+            return
+        }
+    }
+    let ki = intern(mut p.t, key)
+    map_put(mut p.t, map, ki, value)
+}
+
+fn parse_map_value(mut p: Yp, indent: u64, entry_line: u32) -> u32 fails { Bad } {
+    skip_sp(mut p)?
+    let e = lend(p, p.li)
+    if p.at >= e || p.b[p.at] == '#' {
+        p.li += 1
+        let indopt = next_content(mut p)?
+        if indopt is .Some(ind) {
+            if ind > indent { return parse_block(mut p, ind, false, indent, indent + 1)? }
+            if ind == indent && is_seq_line(p, p.li, indent) { return parse_block(mut p, ind, false, indent, indent + 1)? }
+        }
+        return scalar_node(mut p, NULL, "", entry_line)
+    }
+    let c = p.b[p.at]
+    if c == '|' || c == '>' { return block_scalar(mut p, indent)? }
+    parse_inline_block(mut p, indent, indent + 1)?
+}
+
+fn is_seq_line(p: Yp, i: u64, indent: u64) -> bool {
+    let s = lstart(p, i)
+    let e = lend(p, i)
+    if s + indent >= e || p.b[s + indent] != '-' { return false }
+    let n = s + indent + 1
+    n >= e || p.b[n] == ' ' || p.b[n] == '\t'
+}
+
+fn is_explicit_key(p: Yp, i: u64, indent: u64) -> bool {
+    let s = lstart(p, i)
+    let e = lend(p, i)
+    if s + indent >= e || p.b[s + indent] != '?' { return false }
+    let n = s + indent + 1
+    n >= e || p.b[n] == ' ' || p.b[n] == '\t'
+}
+
+fn parse_map(mut p: Yp, indent: u64, here: bool) -> u32 fails { Bad } {
+    let map = add_node(mut p.t, MAP, (p.li + 1).to_u32())
+    let first = here
+    while true {
+        if first {
+            first = false
+        } else {
+            let opt = next_content(mut p)?
+            if opt is .None { break }
+            let ind = line_indent(p, p.li)?
+            if ind < indent { break }
+            if indent == 0 && is_marker(p, p.li, "---") { break }
+            if indent == 0 && is_marker(p, p.li, "...") { break }
+            if ind > indent { fail ybad((p.li + 1).to_u32(), "bad indentation") }
+        }
+        let ln = (p.li + 1).to_u32()
+        let s = lstart(p, p.li)
+        let e = lend(p, p.li)
+        if is_explicit_key(p, p.li, indent) {
+            p.at = s + indent + 1
+            skip_sp(mut p)?
+            if p.at >= e || p.b[p.at] == '#' {
+                p.li += 1
+                let kopt = next_content(mut p)?
+                if kopt is .None { fail ybad(ln, "key expected") }
+                let ke = lend(p, p.li)
+                let key = key_text(mut p, p.at, ke, (p.li + 1).to_u32())?
+                p.li += 1
+                let vopt = next_content(mut p)?
+                let value: u32 = 0
+                if vopt is .Some(vi) && vi == indent && p.at < lend(p, p.li) && p.b[p.at] == ':' {
+                    p.at += 1
+                    value = parse_map_value(mut p, indent, ln)?
+                } else {
+                    value = scalar_node(mut p, NULL, "", ln)
+                }
+                map_add(mut p, map, key, value, ln)?
+            } else {
+                let colopt = find_colon(p, p.at, e)
+                if colopt is .Some(ci) {
+                    let key = key_text(mut p, p.at, ci, ln)?
+                    p.at = ci + 1
+                    let value = parse_map_value(mut p, indent, ln)?
+                    map_add(mut p, map, key, value, ln)?
+                } else {
+                    let key = key_text(mut p, p.at, e, ln)?
+                    p.li += 1
+                    let vopt = next_content(mut p)?
+                    let value: u32 = 0
+                    if vopt is .Some(vi) && vi == indent && p.at < lend(p, p.li) && p.b[p.at] == ':' {
+                        p.at += 1
+                        value = parse_map_value(mut p, indent, ln)?
+                    } else {
+                        value = scalar_node(mut p, NULL, "", ln)
+                    }
+                    map_add(mut p, map, key, value, ln)?
+                }
+            }
+            continue
+        }
+        let colopt = find_colon(p, s + indent, e)
+        if colopt is .None { fail ybad(ln, "expected :") }
+        let ci = match colopt { .Some(c) => c, .None => fail ybad(ln, "expected :") }
+        let key = key_text(mut p, s + indent, ci, ln)?
+        p.at = ci + 1
+        let value = parse_map_value(mut p, indent, ln)?
+        map_add(mut p, map, key, value, ln)?
+    }
+    map
+}
+
+fn parse_seq(mut p: Yp, indent: u64, here: bool) -> u32 fails { Bad } {
+    let list = add_node(mut p.t, LIST, (p.li + 1).to_u32())
+    let first = here
+    while true {
+        if first {
+            first = false
+        } else {
+            let opt = next_content(mut p)?
+            if opt is .None { break }
+            let ind = line_indent(p, p.li)?
+            if ind < indent { break }
+            if indent == 0 && is_marker(p, p.li, "---") { break }
+            if indent == 0 && is_marker(p, p.li, "...") { break }
+            if ind > indent { fail ybad((p.li + 1).to_u32(), "bad indentation") }
+            if !is_seq_line(p, p.li, indent) { break }
+        }
+        let ln = (p.li + 1).to_u32()
+        let s = lstart(p, p.li)
+        p.at = s + indent + 1
+        skip_sp(mut p)?
+        let e = lend(p, p.li)
+        if p.at >= e || p.b[p.at] == '#' {
+            p.li += 1
+            let indopt = next_content(mut p)?
+            let item: u32 = 0
+            if indopt is .Some(ni) && ni > indent {
+                item = parse_block(mut p, ni, false, indent, indent + 1)?
+            } else {
+                item = scalar_node(mut p, NULL, "", ln)
+            }
+            append_child(mut p.t, list, item)
+        } else {
+            let fc = p.at - s
+            let item: u32 = if is_seq_line(p, p.li, fc) || is_explicit_key(p, p.li, fc) || find_colon(p, p.at, e) is .Some(_) {
+                parse_block(mut p, fc, true, indent, indent + 1)?
+            } else {
+                parse_inline_block(mut p, indent, indent + 1)?
+            }
+            append_child(mut p.t, list, item)
+        }
+    }
+    list
+}
+
+fn parse_block(mut p: Yp, indent: u64, here: bool, parent_indent: u64, min_cont: u64) -> u32 fails { Bad } {
+    if is_seq_line(p, p.li, indent) { return parse_seq(mut p, indent, here)? }
+    if is_explicit_key(p, p.li, indent) { return parse_map(mut p, indent, here)? }
+    let s = lstart(p, p.li)
+    let e = lend(p, p.li)
+    if find_colon(p, s + indent, e) is .Some(_) { return parse_map(mut p, indent, here)? }
+    p.at = s + indent
+    parse_inline_block(mut p, parent_indent, min_cont)?
+}

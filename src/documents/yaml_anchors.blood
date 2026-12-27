@@ -1,0 +1,22 @@
+/// Anchors and tags of a YAML node.
+namespace grafel.documents
+
+fn ytoken(mut p: Yp, kind: u8) -> str fails { Bad } {
+    let ln = (p.li + 1).to_u32()
+    let start = p.at
+    p.at += 1
+    let e = lend(p, p.li)
+    while p.at < e {
+        let c = p.b[p.at]
+        if c == ' ' || c == '\t' || c == '\n' || c == ',' || c == '[' || c == ']' || c == '{' || c == '}' || c == '#' { break }
+        p.at += 1
+    }
+    if p.at == start + 1 { fail ybad(ln, if kind == '&' { "anchor name expected" } else if kind == '!' { "tag expected" } else { "alias name expected" }) }
+    if kind == '!' { return yslice(p.b.view_of(), start, p.at, ln)? }
+    yslice(p.b.view_of(), start + 1, p.at, ln)?
+}
+
+fn apply_mods(mut p: Yp, node: u32, tag: str, anchor: str) fails { Bad } {
+    if tag != "" { p.t.tag[node.to_u64()] = intern(mut p.t, tag) }
+    if anchor != "" { p.anchors.insert(anchor.clone(), node) }
+}

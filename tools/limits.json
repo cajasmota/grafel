@@ -29,11 +29,7 @@
  "src/documents/xml.blood": {
   "repeated functions": 1
  },
- "src/documents/yaml.blood": {
-  "lines": 978
- },
  "src/facts/extract_syntax.blood": {
-  "lines": 901,
   "tasks named": 1
  },
  "src/facts/grammar.blood": {

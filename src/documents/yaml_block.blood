@@ -1,0 +1,190 @@
+/// Block scalars (`|` and `>`) and the values that start on the line of a key or dash.
+namespace grafel.documents
+
+fn block_scalar(mut p: Yp, parent_indent: u64) -> u32 fails { Bad } {
+    let start_line = (p.li + 1).to_u32()
+    let fold = p.b[p.at] == '>'
+    p.at += 1
+    let e = lend(p, p.li)
+    let chomp: u8 = 0
+    let explicit: u64 = 0
+    while p.at < e {
+        let c = p.b[p.at]
+        if c == ' ' { p.at += 1; continue }
+        if c == '\t' { fail ybad(start_line, "tab") }
+        if c == '#' { break }
+        if c == '-' || c == '+' { chomp = c; p.at += 1; continue }
+        if c >= '1' && c <= '9' && explicit == 0 { explicit = (c - '0').to_u64(); p.at += 1; continue }
+        fail ybad(start_line, "bad block scalar")
+    }
+    skip_sp(mut p)?
+    if p.at < e && p.b[p.at] == '#' { p.at = e }
+    if p.at < e { fail ybad(start_line, "bad block scalar") }
+    p.li += 1
+    let content_indent: u64 = 0
+    let found = false
+    if explicit > 0 {
+        content_indent = parent_indent + explicit
+        found = true
+    } else {
+        let j = p.li
+        while j < p.lines.len() {
+            let s = lstart(p, j)
+            let ee = lend(p, j)
+            if s == ee && s == p.b.len() { break }
+            let k = s
+            while k < ee && p.b[k] == ' ' { k += 1 }
+            if k < ee {
+                if k - s > parent_indent {
+                    content_indent = k - s
+                    found = true
+                }
+                break
+            }
+            j += 1
+        }
+    }
+    let body: Vec<str> = []
+    let last_content_li: u64 = 0
+    if !found {
+        while p.li < p.lines.len() {
+            let s = lstart(p, p.li)
+            let ee = lend(p, p.li)
+            if s == ee && s == p.b.len() { break }
+            let k = s
+            while k < ee && p.b[k] == ' ' { k += 1 }
+            if k < ee { break }
+            body.push("")
+            p.li += 1
+        }
+    } else {
+        while p.li < p.lines.len() {
+            let s = lstart(p, p.li)
+            let ee = lend(p, p.li)
+            if s == ee && s == p.b.len() { break }
+            let k = s
+            while k < ee && p.b[k] == ' ' { k += 1 }
+            if k >= ee {
+                body.push("")
+                p.li += 1
+                continue
+            }
+            let ind = k - s
+            if ind < content_indent {
+                if ind <= parent_indent { break }
+                fail ybad((p.li + 1).to_u32(), "bad indentation in block scalar")
+            }
+            body.push(yslice(p.b.view_of(), s + content_indent, ee, start_line)?)
+            last_content_li = p.li
+            p.li += 1
+        }
+    }
+    let first: u64 = 0
+    while first < body.len() && body[first] == "" { first += 1 }
+    if first >= body.len() {
+        let out = std.bytes.Bytes.new()
+        if chomp == '+' {
+            for _ in 0..body.len() { out.push_byte(10) }
+        }
+        let text = try { out.to_str()? } catch { std.Malformed { .. } => fail ybad(start_line, "not UTF-8") }
+        return scalar_node(mut p, TEXT, text, start_line)
+    }
+    let last: u64 = body.len() - 1
+    while last > first && body[last] == "" { last -= 1 }
+    let trailing = body.len() - 1 - last
+    let out = std.bytes.Bytes.new()
+    for _ in 0..first { out.push_byte(10) }
+    out.push_str(body[first])
+    let prev = first
+    let i = first + 1
+    while i <= last {
+        if body[i] != "" {
+            let blanks = i - prev - 1
+            let prev_plain = body[prev].byte(0) != ' ' && body[prev].byte(0) != '\t'
+            let cur_plain = body[i].byte(0) != ' ' && body[i].byte(0) != '\t'
+            if fold && prev_plain && cur_plain {
+                if blanks == 0 { out.push_byte(' ') }
+                else { for _ in 0..blanks { out.push_byte(10) } }
+            } else {
+                out.push_byte(10)
+                for _ in 0..blanks { out.push_byte(10) }
+            }
+            out.push_str(body[i])
+            prev = i
+        }
+        i += 1
+    }
+    let line_break = lend(p, last_content_li) < p.b.len()
+    if chomp == '+' {
+        if line_break { out.push_byte(10) }
+        for _ in 0..trailing { out.push_byte(10) }
+    } else if chomp != '-' {
+        if line_break { out.push_byte(10) }
+    }
+    let text = try { out.to_str()? } catch { std.Malformed { .. } => fail ybad(start_line, "not UTF-8") }
+    scalar_node(mut p, TEXT, text, start_line)
+}
+
+fn parse_inline_block(mut p: Yp, parent_indent: u64, min_cont: u64) -> u32 fails { Bad } {
+    let ln = (p.li + 1).to_u32()
+    let tag = ""
+    let anchor = ""
+    skip_sp(mut p)?
+    while true {
+        skip_sp(mut p)?
+        let e = lend(p, p.li)
+        if p.at >= e { break }
+        let c = p.b[p.at]
+        if c == '&' { anchor = ytoken(mut p, '&')?; continue }
+        if c == '!' { tag = ytoken(mut p, '!')?; continue }
+        break
+    }
+    skip_sp(mut p)?
+    let e = lend(p, p.li)
+    if p.at < e && p.b[p.at] == '*' {
+        let name = ytoken(mut p, '*')?
+        let src = match p.anchors.get_cloned(name) {
+            .Some(x) => x,
+            .None => fail ybad(ln, "unknown anchor $name"),
+        }
+        let n = copy_subtree(mut p.t, src, ln)?
+        apply_mods(mut p, n, tag, anchor)?
+        finish_block_line(mut p)?
+        return n
+    }
+    if p.at >= e || p.b[p.at] == '#' {
+        p.li += 1
+        let indopt = next_content(mut p)?
+        let child: u32 = 0
+        if indopt is .Some(ind) && ind > parent_indent {
+            child = parse_block(mut p, ind, false, parent_indent, min_cont)?
+        } else {
+            child = scalar_node(mut p, NULL, "", ln)
+        }
+        apply_mods(mut p, child, tag, anchor)?
+        return child
+    }
+    let c = p.b[p.at]
+    if c == '[' || c == '{' {
+        let n = parse_flow_collection(mut p)?
+        apply_mods(mut p, n, tag, anchor)?
+        finish_block_line(mut p)?
+        return n
+    }
+    if c == '"' || c == '\'' {
+        let s = quote_string(mut p)?
+        let n = scalar_node(mut p, TEXT, s, ln)
+        apply_mods(mut p, n, tag, anchor)?
+        finish_block_line(mut p)?
+        return n
+    }
+    if c == '|' || c == '>' {
+        let n = block_scalar(mut p, parent_indent)?
+        apply_mods(mut p, n, tag, anchor)?
+        return n
+    }
+    let s = plain_block(mut p, min_cont)?
+    let n = scalar_node(mut p, kind_of_plain(s), s, ln)
+    apply_mods(mut p, n, tag, anchor)?
+    n
+}

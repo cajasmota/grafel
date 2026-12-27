@@ -1,0 +1,208 @@
+/// Quoted and plain scalars of YAML.
+namespace grafel.documents
+
+fn quote_string(mut p: Yp) -> str fails { Bad } {
+    let ln = (p.li + 1).to_u32()
+    let q = p.b[p.at]
+    let is_double = q == '"'
+    p.at += 1
+    let out = std.bytes.Bytes.new()
+    while true {
+        if p.li >= p.lines.len() { fail ybad(ln, "unterminated string") }
+        let e = lend(p, p.li)
+        if p.at >= e {
+            // A line break in a quoted text folds: one break is a space,
+            // each empty line after it adds a line break.
+            if p.li + 1 >= p.lines.len() { fail ybad(ln, "unterminated string") }
+            let breaks: u64 = 1
+            p.li += 1
+            p.at = lstart(p, p.li)
+            while true {
+                let ne = lend(p, p.li)
+                while p.at < ne && (p.b[p.at] == ' ' || p.b[p.at] == '\t') { p.at += 1 }
+                if p.at >= ne {
+                    if p.li + 1 >= p.lines.len() { fail ybad(ln, "unterminated string") }
+                    breaks += 1
+                    p.li += 1
+                    p.at = lstart(p, p.li)
+                    continue
+                }
+                break
+            }
+            if breaks == 1 { out.push_byte(' ') }
+            else { for _ in 0..(breaks - 1) { out.push_byte(10) } }
+            continue
+        }
+        let c = p.b[p.at]
+        if c == ' ' || c == '\t' {
+            let start = p.at
+            while p.at < e && (p.b[p.at] == ' ' || p.b[p.at] == '\t') { p.at += 1 }
+            if p.at < e { for k in start..p.at { out.push_byte(p.b[k]) } }
+            continue
+        }
+        if c == q {
+            if !is_double && p.at + 1 < e && p.b[p.at + 1] == '\'' {
+                out.push_byte('\'')
+                p.at += 2
+                continue
+            }
+            p.at += 1
+            return try { out.to_str()? } catch { std.Malformed { .. } => fail ybad(ln, "not UTF-8") }
+        }
+        if is_double && c == '\\' {
+            p.at += 1
+            if p.at >= e {
+                if p.li + 1 >= p.lines.len() { fail ybad(ln, "unterminated string") }
+                p.li += 1
+                p.at = lstart(p, p.li)
+                while true {
+                    let ne = lend(p, p.li)
+                    while p.at < ne && (p.b[p.at] == ' ' || p.b[p.at] == '\t') { p.at += 1 }
+                    if p.at >= ne {
+                        if p.li + 1 >= p.lines.len() { fail ybad(ln, "unterminated string") }
+                        out.push_byte(10)
+                        p.li += 1
+                        p.at = lstart(p, p.li)
+                        continue
+                    }
+                    break
+                }
+                continue
+            }
+            let x = p.b[p.at]
+            p.at += 1
+            if x == '"' || x == '\\' || x == '/' { out.push_byte(x) }
+            else if x == '0' { out.push_byte(0) }
+            else if x == 'a' { out.push_byte(7) }
+            else if x == 'b' { out.push_byte(8) }
+            else if x == 't' || x == '\t' { out.push_byte(9) }
+            else if x == 'n' { out.push_byte(10) }
+            else if x == 'v' { out.push_byte(11) }
+            else if x == 'f' { out.push_byte(12) }
+            else if x == 'r' { out.push_byte(13) }
+            else if x == 'e' { out.push_byte(27) }
+            else if x == ' ' { out.push_byte(32) }
+            else if x == 'x' {
+                if p.at + 2 > e { fail ybad(ln, "bad escape") }
+                let cp = yhex4(p, p.at, 2)?
+                out.push_byte(cp.to_u8())
+                p.at += 2
+            } else if x == 'u' {
+                if p.at + 4 > e { fail ybad(ln, "bad escape") }
+                let cp = yhex4(p, p.at, 4)?
+                p.at += 4
+                push_cp(mut out, cp)
+            } else if x == 'U' {
+                if p.at + 8 > e { fail ybad(ln, "bad escape") }
+                let cp = yhex4(p, p.at, 8)?
+                p.at += 8
+                push_cp(mut out, cp)
+            } else { fail ybad(ln, "bad escape") }
+            continue
+        }
+        out.push_byte(c)
+        p.at += 1
+    }
+    fail ybad(ln, "unterminated string")
+}
+
+fn yhex4(p: Yp, at: u64, n: u64) -> u32 fails { Bad } {
+    let v: u32 = 0
+    for k in 0..n {
+        let c = p.b[at + k]
+        let d: u32 = if c >= '0' && c <= '9' { (c - '0').to_u32() }
+            else if c >= 'a' && c <= 'f' { (c - 'a' + 10).to_u32() }
+            else if c >= 'A' && c <= 'F' { (c - 'A' + 10).to_u32() }
+            else { fail ybad((p.li + 1).to_u32(), "bad escape") }
+        v = v * 16 + d
+    }
+    v
+}
+
+fn scalar_node(mut p: Yp, k: u8, s: str, line: u32) -> u32 {
+    let n = add_node(mut p.t, k, line)
+    p.t.text[n.to_u64()] = intern(mut p.t, s)
+    n
+}
+
+fn plain_text(p: Yp, a: u64, z: u64, line: u32) -> str fails { Bad } {
+    let mut_s = a
+    let mut_e = z
+    while mut_e > mut_s && (p.b[mut_e - 1] == ' ' || p.b[mut_e - 1] == '\t') { mut_e -= 1 }
+    while mut_s < mut_e && (p.b[mut_s] == ' ' || p.b[mut_s] == '\t') { mut_s += 1 }
+    yslice(p.b.view_of(), mut_s, mut_e, line)?
+}
+
+fn plain_scan_line(p: Yp, li: u64, start: u64) -> u64 fails { Bad } {
+    let ln = (li + 1).to_u32()
+    let e = lend(p, li)
+    let i = start
+    while i < e {
+        let c = p.b[i]
+        if c == ':' && (i + 1 >= e || p.b[i + 1] == ' ' || p.b[i + 1] == '\t') {
+            fail ybad(ln, "mapping values are not allowed here")
+        }
+        if c == '#' && (i == start || p.b[i - 1] == ' ' || p.b[i - 1] == '\t') { break }
+        i += 1
+    }
+    i
+}
+
+fn plain_block(mut p: Yp, min_cont: u64) -> str fails { Bad } {
+    let ln = (p.li + 1).to_u32()
+    let start = p.at
+    let i = plain_scan_line(p, p.li, start)?
+    let first = plain_text(p, start, i, ln)?
+    let out = std.bytes.Bytes.new()
+    out.push_str(first)
+    let e = lend(p, p.li)
+    let has_comment = i < e && p.b[i] == '#'
+    let last_li = p.li
+    let prev_li = p.li
+    if !has_comment {
+        let k = p.li + 1
+        while k < p.lines.len() {
+            let ks = lstart(p, k)
+            let ke = lend(p, k)
+            let j = ks
+            while j < ke && p.b[j] == ' ' { j += 1 }
+            if j < ke && p.b[j] == '\t' { fail ybad((k + 1).to_u32(), "tab") }
+            if j >= ke {
+                k += 1
+                continue
+            }
+            if p.b[j] == '#' { break }
+            let ind = j - ks
+            if ind < min_cont { break }
+            if ind == 0 && (is_marker(p, k, "---") || is_marker(p, k, "...")) { break }
+            let blanks = k - prev_li - 1
+            if blanks == 0 { out.push_byte(' ') }
+            else { for _ in 0..blanks { out.push_byte(10) } }
+            let ci = plain_scan_line(p, k, j)?
+            let piece = plain_text(p, j, ci, (k + 1).to_u32())?
+            out.push_str(piece)
+            last_li = k
+            prev_li = k
+            if ci < ke && p.b[ci] == '#' { break }
+            k += 1
+        }
+    }
+    p.li = last_li + 1
+    if p.li < p.lines.len() { p.at = lstart(p, p.li) } else { p.at = p.b.len() }
+    try { out.to_str()? } catch { std.Malformed { .. } => fail ybad(ln, "not UTF-8") }
+}
+
+fn flow_plain(mut p: Yp) -> str fails { Bad } {
+    let ln = (p.li + 1).to_u32()
+    let start = p.at
+    let e = lend(p, p.li)
+    let i = p.at
+    while i < e {
+        let c = p.b[i]
+        if c == ',' || c == ']' || c == '}' { break }
+        if c == '#' && (i == start || p.b[i - 1] == ' ' || p.b[i - 1] == '\t') { break }
+        i += 1
+    }
+    p.at = i
+    plain_text(p, start, i, ln)?
+}

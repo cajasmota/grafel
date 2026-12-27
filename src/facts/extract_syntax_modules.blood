@@ -1,0 +1,74 @@
+/// The names a module imports and exports.
+namespace grafel.extract.calls
+
+// ---- the names a module imports and exports, hidden after its statements ----
+
+priv fn text_part(mut ir: Ir, g: bloody.treesitter.Parser, s: str, line: u32) -> u32 { ghost(mut ir, g, 105, line, s, []) }
+
+priv fn bound(mut ir: Ir, g: bloody.treesitter.Parser, syn: u8, line: u32, name: str, a: str, b: str, mut out: Vec<u32>) {
+    let x = text_part(mut ir, g, a, line)
+    let y = text_part(mut ir, g, b, line)
+    out.push(ghost(mut ir, g, syn, line, name, [x, y]))
+}
+
+/// The text of a module specifier, escapes read.
+priv fn spec_of(t: bloody.treesitter.Tree, src: [u8], s: u32) -> str {
+    if s == NIL { "" } else { unescaped_key(text_of(t, src, s)) }
+}
+
+priv fn import_names(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<u32>) {
+    let line = t.line(n)
+    let spec = spec_of(t, src, by_field(g, t, n, ["source"]))
+    for cl in named_all(t, n) {
+        let ck = kind_of(g, t, cl)
+        // `import x = require('m')`
+        if ck == "import_require_clause" {
+            let local = text_of(t, src, first_of(named_all(t, cl)))
+            let from = by_field(g, t, cl, ["source"])
+            bound(mut ir, g, 103, line, local, spec_of(t, src, from), "*", mut out)
+        }
+        if ck != "import_clause" { continue }
+        for y in named_all(t, cl) {
+            let yk = kind_of(g, t, y)
+            if yk == "identifier" {
+                bound(mut ir, g, 103, line, text_of(t, src, y), spec, "default", mut out)
+            } else if yk == "namespace_import" {
+                bound(mut ir, g, 103, line, text_of(t, src, first_of(named_all(t, y))), spec, "*", mut out)
+            } else if yk == "named_imports" {
+                for one in named_all(t, y) {
+                    let nm = text_of(t, src, by_field(g, t, one, ["name"]))
+                    let al = by_field(g, t, one, ["alias"])
+                    let local = if al == NIL { nm.clone() } else { text_of(t, src, al) }
+                    bound(mut ir, g, 103, line, local, spec, nm, mut out)
+                }
+            }
+        }
+    }
+}
+
+priv fn export_names(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<u32>) {
+    let line = t.line(n)
+    let from = spec_of(t, src, by_field(g, t, n, ["source"]))
+    let star = from != ""
+    for y in named_all(t, n) {
+        let yk = kind_of(g, t, y)
+        if yk == "export_clause" {
+            star = false
+            for one in named_all(t, y) {
+                let nm = text_of(t, src, by_field(g, t, one, ["name"]))
+                let al = by_field(g, t, one, ["alias"])
+                let as_ = if al == NIL { nm.clone() } else { text_of(t, src, al) }
+                bound(mut ir, g, 104, line, as_, nm, from, mut out)
+            }
+        } else if yk == "namespace_export" {
+            star = false
+            bound(mut ir, g, 104, line, text_of(t, src, first_of(named_all(t, y))), "*", from, mut out)
+        }
+    }
+    if star { bound(mut ir, g, 104, line, "*", "*", from, mut out) }
+    let d = by_field(g, t, n, ["declaration"])
+    if d != NIL && has_word(g, t, src, n, "default") {
+        bound(mut ir, g, 104, line, "default", text_of(t, src, by_field(g, t, d, ["name"])), "", mut out)
+    }
+    if by_field(g, t, n, ["value"]) != NIL { bound(mut ir, g, 104, line, "default", "default", "", mut out) }
+}

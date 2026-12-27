@@ -1,0 +1,98 @@
+/// Binding patterns of the full syntax: destructuring and defaults.
+namespace grafel.extract.calls
+
+priv fn pat(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], n: u32) -> u32 {
+    if n == NIL { return ghost(mut ir, g, 19, 0, "", []) }
+    let kd = kind_of(g, t, n)
+    let line = t.line(n)
+    match kd {
+        "identifier" | "shorthand_property_identifier_pattern" => {
+            let id = lower(mut ir, g, t, src, n)
+            mark(mut ir, id, 60)
+        }
+        "object_pattern" => {
+            let ks: Vec<u32> = []
+            for c in named_of(g, t, n) {
+                let ck = kind_of(g, t, c)
+                let cl = t.line(c)
+                if ck == "shorthand_property_identifier_pattern" {
+                    let nm = text_of(t, src, c)
+                    let p = lower(mut ir, g, t, src, c)
+                    let _ = mark(mut ir, p, 60)
+                    ks.push(wrap(mut ir, g, 63, cl, nm, [p]))
+                } else if ck == "object_assignment_pattern" {
+                    let l = by_field(g, t, c, ["left"])
+                    let nm = text_of(t, src, l)
+                    let right = by_field(g, t, c, ["right"])
+                    let parts: Vec<u32> = []
+                    for x in named_of(g, t, c) {
+                        if x == l {
+                            let p = lower(mut ir, g, t, src, x)
+                            say(mut ir, p, nm)
+                            parts.push(mark(mut ir, p, 60))
+                        } else if x == right { parts.push(ex(mut ir, g, t, src, x)) }
+                        else { parts.push(skip(mut ir, g, t, src, x)) }
+                    }
+                    let d = other(mut ir, g, 64, cl, "", parts)
+                    ks.push(wrap(mut ir, g, 63, cl, nm, [d]))
+                } else if ck == "pair_pattern" {
+                    let key = by_field(g, t, c, ["key"])
+                    let value = by_field(g, t, c, ["value"])
+                    let raw = text_of(t, src, key)
+                    let kt = if kind_of(g, t, key) == "string" { unescaped_key(raw) } else { raw }
+                    let parts: Vec<u32> = []
+                    for x in named_of(g, t, c) {
+                        if x == value { parts.push(pat(mut ir, g, t, src, x)) } else { parts.push(skip(mut ir, g, t, src, x)) }
+                    }
+                    ks.push(other(mut ir, g, 63, cl, kt, parts))
+                } else if ck == "rest_pattern" {
+                    ks.push(pat(mut ir, g, t, src, c))
+                } else {
+                    ks.push(skip(mut ir, g, t, src, c))
+                }
+            }
+            other(mut ir, g, 61, line, "", ks)
+        }
+        "array_pattern" => {
+            let ks: Vec<u32> = []
+            // Holes are commas with nothing between them.
+            let filled = false
+            for c in t.children(n) {
+                if kind_of(g, t, c) == "," {
+                    if !filled { ks.push(ghost(mut ir, g, 70, line, "", [])) }
+                    filled = false
+                } else if t.is_named(c) && !t.is_extra(c) {
+                    ks.push(pat(mut ir, g, t, src, c))
+                    filled = true
+                }
+            }
+            other(mut ir, g, 62, line, "", ks)
+        }
+        "assignment_pattern" => {
+            let left = by_field(g, t, n, ["left"])
+            let right = by_field(g, t, n, ["right"])
+            let ks: Vec<u32> = []
+            for c in named_of(g, t, n) {
+                if c == left { ks.push(pat(mut ir, g, t, src, c)) }
+                else if c == right { ks.push(ex(mut ir, g, t, src, c)) }
+                else { ks.push(skip(mut ir, g, t, src, c)) }
+            }
+            other(mut ir, g, 64, line, "", ks)
+        }
+        "rest_pattern" => {
+            let want = first_of(named_all(t, n))
+            let ks: Vec<u32> = []
+            for c in named_of(g, t, n) {
+                if c == want { ks.push(pat(mut ir, g, t, src, c)) } else { ks.push(skip(mut ir, g, t, src, c)) }
+            }
+            other(mut ir, g, 65, line, "", ks)
+        }
+        "lexical_declaration" | "variable_declaration" => {
+            let p = pat(mut ir, g, t, src, by_field(g, t, first_of(named_all(t, n)), ["name"]))
+            let _ = hide(mut ir, p)
+            let s = skip(mut ir, g, t, src, n)
+            wrap(mut ir, g, THROUGH, line, "", [s, p])
+        }
+        _ => ex(mut ir, g, t, src, n),
+    }
+}
