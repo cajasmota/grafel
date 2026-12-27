@@ -124,13 +124,6 @@ pub fn form_of(s: str) -> u8 {
     }
 }
 
-/// The name of the language with this lean form, or "" for a form that is no language.
-pub fn name_of_form(f: u8) -> str {
-    for l in ALL {
-        if form(l) == f { return lang_name(l) }
-    }
-    ""
-}
 
 /// The grammar of a TypeScript-family file by its ending: `typescript`, `tsx` or `javascript`; "" for any other file.
 /// ASCII capitals in the ending count as lower case.

@@ -190,7 +190,6 @@ fn keep(mut best: Vec<Found>, score: f64, doc: u32) {
     best[i] = Found { score, doc }
 }
 
-pub linear struct Searcher { priv idx: std.ReadMap, priv vec: Option<std.ReadMap>, priv pack: Option<Pack>, nd: u64, nt: u64 }
 
 @derive(Copy, Eq)
 pub enum Mode { Words, Meaning, Joined }

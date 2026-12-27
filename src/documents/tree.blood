@@ -117,17 +117,6 @@ pub fn tag_of(t: Tree, node: u32) -> str {
     if i == 0 { "" } else { t.strs[i.to_u64()].clone() }
 }
 
-pub fn path(t: Tree, node: u32) -> str {
-    let parts: Vec<str> = []
-    let c = node
-    while c != NONE && c != 0 {
-        let ki = t.key[c.to_u64()]
-        if ki != 0 { parts.push(t.strs[ki.to_u64()].clone()) }
-        c = t.parent[c.to_u64()]
-    }
-    parts.reverse()
-    std.text.join(parts, ".")
-}
 
 /// The top node of a document: a map or a list, or NONE for an empty file.
 pub fn root(t: Tree) -> u32 {

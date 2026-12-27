@@ -1,30 +1,6 @@
 namespace grafel.resolve.java
 
-/// Everything the resolver keeps. The declarations stay for the whole run; `fi`, `locals`, `memo` and `depth`
-/// belong to the file being read.
-struct R {
-    p: grafel.types.Program
-    wild_static: Vec<Vec<str>>
-    /// Per file: top-level types by simple name. The last one wins.
-    tops: Vec<Map<str, u32>>
-}
 
-/// What one worker works with and changes: its caches, and where it is. The program in `R` is read by all of them at
-/// once and changed by none.
-struct W {
-    /// While the program is loaded: per type, supers not asked for (0), being worked out (1), known (2), and the
-    /// supers worked out. Both are empty afterwards, when the supers are in the program.
-    state: Vec<u8>
-    sup: Vec<Vec<grafel.types.Typ>>
-    chains: Map<u32, grafel.types.Chain>
-    type_ids: Map<u32, grafel.emit.Id>
-    op_ids: Map<u64, grafel.emit.Id>
-    declared: Map<u64, grafel.types.Typ>
-    fi: u32
-    locals: Map<str, Vec<grafel.wire.Row>>
-    memo: Map<Vec<u8>, grafel.types.Typ>
-    depth: u32
-}
 
 fn text(b: [u8]) -> str {
     let o = std.bytes.Bytes.new()
@@ -84,15 +60,6 @@ fn put_ref(mut m: Map<str, grafel.types.Ref>, name: str, module: str) {
     if !m.modify(name, { v => v.module = module.clone() }) { m.insert(name.clone(), grafel.types.Ref { module: module.clone(), name: "" }) }
 }
 
-fn inner_at(r: R, types: [u32], p: u32) -> u32 {
-    let i = types.len()
-    while i > 0 {
-        i -= 1
-        let t = types[i].to_u64()
-        if r.p.types[t].s <= p && p < r.p.types[t].e { return types[i] }
-    }
-    grafel.types.NONE
-}
 
 fn shared_dirs(a: [str], path: str) -> u64 {
     let b = path.split("/")
@@ -101,35 +68,7 @@ fn shared_dirs(a: [str], path: str) -> u64 {
     n
 }
 
-/// Chooses between same-named types by the closest directory. A tie is refused.
-fn pick(r: R, ids: [u32], from: u32) -> u32 {
-    if ids.len() == 1 { return ids[0] }
-    if ids.len() == 0 { return grafel.types.NONE }
-    let a = r.p.files[from.to_u64()].path.split("/")
-    let best = grafel.types.NONE
-    let bn: u64 = 0
-    let tie = false
-    for i in 0..ids.len() {
-        let f = r.p.types[ids[i].to_u64()].file.to_u64()
-        let n = shared_dirs(a, r.p.files[f].path)
-        if best == grafel.types.NONE || n > bn {
-            best = ids[i]
-            bn = n
-            tie = false
-        } else if n == bn {
-            tie = true
-        }
-    }
-    if tie { return grafel.types.NONE }
-    best
-}
 
-fn pick_fq(r: R, fq: str, from: u32) -> u32 {
-    match r.p.by_fq.get_view(fq) {
-        .Some(ids) => pick(r, ids.view_of(), from),
-        .None => grafel.types.NONE,
-    }
-}
 
 fn split_args(s: str) -> Vec<str> {
     let out: Vec<str> = []

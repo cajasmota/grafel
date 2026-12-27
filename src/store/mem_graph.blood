@@ -105,11 +105,6 @@ fn Mem.sub(m: Mem, v: u64) -> str {
     grafel.lean.form_word(k, m.form[v])
 }
 
-fn Mem.fact(m: Mem, v: u64, key: str) -> Option<str> {
-    let .Some(list) = m.facts.get_cloned(v.to_u32()) else { return .None }
-    for p in list { if p.0 == key { return .Some(p.1.clone()) } }
-    .None
-}
 
 fn Mem.entity(m: Mem, id: u32) -> Entity fails { grafel.wire.Corrupt } {
     let v = id.to_u64()

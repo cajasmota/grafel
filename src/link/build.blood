@@ -1,6 +1,3 @@
 /// Turns lean.facts into lean.graph (docs/formats.md).
 namespace grafel.lean
 
-priv fn num(b: [u8], mut at: u64) -> u32 fails { grafel.wire.Corrupt } {
-    grafel.wire.get_uvarint(b, mut at)?.to_u32()
-}

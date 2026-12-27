@@ -3,11 +3,7 @@ namespace grafel.resolve.go
 
 pub struct Stats { calls: u64 = 0, project: u64 = 0, library: u64 = 0, unresolved: u64 = 0, left_out: u64 = 0, may: u64 = 0, may_sites: u64 = 0, may_most: u64 = 0, rules: Map<str, u64> = [] }
 
-struct Out { s: grafel.emit.Sink, st: Stats }
 
-fn flush(ents: std.os.Fd, links: std.os.Fd, mut o: Out) needs { std.sys.Fs } fails { std.sys.IoError } {
-    o.s.write_to(ents, links)?
-}
 
 fn bytes_of(r: R, s: grafel.wire.Span) -> Vec<u8> { r.frame.view_of()[s.from..s.to].to_vec() }
 fn text_of(r: R, s: grafel.wire.Span) -> str { text(r.frame.view_of()[s.from..s.to]) }
@@ -72,22 +68,6 @@ fn fn_entity(r: R, f: u32) -> grafel.emit.Entity {
     grafel.emit.Entity { kind: "SCOPE.Operation", name: r.fn_full[i].clone(), file, qname: r.fn_qname[i].clone(), sub, line: r.fns[i].l, end: r.fns[i].el }
 }
 
-fn embedded(r: R, t: u32, id: grafel.emit.Id, mut s: grafel.emit.Sink) fails { grafel.emit.BadEmit } {
-    let i = t.to_u64()
-    let texts: Vec<str> = r.types[i].embeds.clone()
-    for k in 0..r.types[i].fields.len() {
-        if r.types[i].fields[k].embedded { texts.push(r.types[i].fields[k].typ.clone()) }
-    }
-    let sc = Scope { names: r.types[i].tparams.clone() }
-    for k in 0..texts.len() {
-        let up = typ(r, texts[k], r.types[i].file, sc, 0)
-        if up.p != grafel.types.NONE {
-            s.link(id, "EXTENDS", r.ty_id[up.p.to_u64()], "type", r.types[i].l)?
-        } else if up.l.starts_with("ext:") {
-            s.link_text(id, "EXTENDS", up.l, "external", r.types[i].l)?
-        }
-    }
-}
 
 /// A type as text that is equal for equal types, whatever file wrote them.
 fn canon(t: grafel.types.Typ) -> str {

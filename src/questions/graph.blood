@@ -7,8 +7,6 @@ pub linear struct Graph {
 }
 pub struct Entity { id: u32, kind: str, name: str, file: str, sub: str, line: u32, end: u32 }
 
-/// The entities of a graph from graph.db stand together: they are in path order.
-pub fn Graph.files_together(g: Graph) -> bool { true }
 
 pub fn Graph.close(move g: Graph) {
     let Graph { mem } = move g

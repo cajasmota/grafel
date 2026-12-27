@@ -236,14 +236,13 @@ test "YAML plain text with a colon is refused" {
     assert bad_line("mj.yaml", "a: one\n  b: two\n") == 2
 }
 
-test "helpers get, text and path follow the example" {
+test "helpers get and text follow the example" {
     let t = parse("p.yaml", "paths:\n  /orders:\n    get: op\n")?
     let root = t.first[0]
     let paths = get(t, root, "paths")
     let orders = get(t, paths, "/orders")
     let getn = get(t, orders, "get")
     assert text(t, getn) == "op"
-    assert path(t, getn) == "paths./orders.get"
     assert get(t, orders, "post") == NONE
     assert text(t, NONE) == ""
 }
@@ -280,13 +279,13 @@ test "XML elements, attributes, text and lines" {
     assert get(t, root, "#text") == NONE
 }
 
-test "XML namespace prefixes and paths" {
+test "XML namespace prefixes" {
     let t = parse("n.xml", "<a:r xmlns:a='urn:x' xsi:type=\"T\"><a:item>1</a:item></a:r>")?
     let root = t.first[0]
     assert t.strs[t.key[root.to_u64()].to_u64()] == "r"
     assert text(t, get(t, root, "@type")) == "T"
     let item = get(t, root, "item")
-    assert item != NONE && path(t, item) == "r.item"
+    assert item != NONE
 }
 
 test "XML entities, CDATA, comments, processing instructions and DOCTYPE" {

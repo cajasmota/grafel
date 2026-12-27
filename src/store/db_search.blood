@@ -655,11 +655,6 @@ pub fn has_tables(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs, st
 pub linear struct DbSearcher { priv db: bloody.sqlite.Db, priv pack: Option<Pack>, priv base: u64,
     priv nrow: u64, priv ntok: u64, priv lens: Vec<(u32, u32)> }
 
-/// The number of a node in the search files: a language's node is its id less one; a `cross` node (id from 1,000,000,000)
-/// comes after the languages' nodes, in id order. That is the lean graph's number only for a graph made from nothing.
-fn entity_number(id: u64, base: u64) -> u32 {
-    if id >= 1000000000 { (base + id - 1000000000).to_u32() } else { (id - 1).to_u32() }
-}
 
 priv fn release_db(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let _ = try { db.close()?; true } catch {
@@ -737,13 +732,6 @@ priv fn DbSearcher.ids(s: DbSearcher, mode: Mode, query: str) -> Vec<Found> need
     }
 }
 
-/// The numbers of the best 100 entities for the question, in the mode of `Searcher.ask` (search-batch).
-pub fn DbSearcher.ask(s: DbSearcher, mode: Mode, query: str) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let found = DbSearcher.ids(s, mode, query)?
-    let out: Vec<u32> = Vec.with_capacity(found.len())
-    for f in found { out.push(entity_number(f.doc.to_u64(), s.base)) }
-    out
-}
 
 struct Exact { id: i64, grp: i64, path: str, line: i64 }
 

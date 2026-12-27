@@ -19,7 +19,6 @@
 | Several languages (`grafel index <root> <dir>`) | steps and records of one multi-language index |
 | CDK (`grafel.cdk`, run by `cross`) | AWS CDK reading and its entities and links |
 | Value follower (`grafel.values`, run by `cross` after CDK) | following HTTP need and AWS call addresses |
-| Ask the graph (`grafel.ask`) | questions answered from graph.db |
 | Graph facts (Java only) | lean.facts records and numbering |
 | Graph facts of several languages | parts, cross facts, and CDK/needs conversion |
 | Units of `cross` | the separate CDK, needs, documents and join processes |
@@ -540,35 +539,6 @@ The value follower follows HTTP needs in Go, Java, TypeScript, Python and Blood,
 **Queues.** `rules/needs/queues.json` names the modules (`pg-boss`, `bullmq`, `bull`, `amqplib`, `kafkajs`, `pika`, `kafka`, `confluent_kafka`, `github.com/segmentio/kafka-go`) with their kind, and for each kind the methods, the place of the queue name (`arg0`, `arg0.name`, `arg0.topic`, `arg0.topics`, a keyword, the instance the constructor made with `new`) and the action (`send`, `receive` or `none`). A constructor entry creates an instance with its name (`Queue(name)`) or receives itself (`Worker(name, handler)`). A handler that is a function or a method receives itself; a handler that only forwards to a parameter waits for its callers, as a wrapper does. A call links only when its receiver is a client of the library: its type, the import it names, or the value it was made from. Any other call with the same method name stays open and is counted by reason. A member of an element of a list is each of its values. Queue names with a varying part are written `{}-name`; a name that stays open gives no link and is counted by reason. A schedule carries `when = <cron>`.
 
 **Open calls** are in `<dir>/cross/open.txt` (`file:line`, operation, reason) and counted by reason on stderr.
-
-## Ask the graph (`grafel.ask`)
-A source (the value follower; later CDK, CloudFormation, Spring settings) does not load the graph. It asks it. The order of `grafel index <root> <dir>` is: `stage-db-base` (below, which makes `<dir>/graph.db.part`), facts, linking, then the units of `cross` (CDK, needs, documents, join), whose rows `stage-db-cross` adds to the part.
-
-The value follower asks `<dir>/graph.db.part` (read only, a cache of 4 MB), one prepared statement for each kind of question, kept until the follower ends. Every answer is limited to one language: a file by `file.lang`, a node by the file it is in, so that the answers are those of one graph for each language. Numbers are database ids: a file's `file.id`, a node's `node.id`; 0 is none. Answers come in the order of the paths and of `ord`: a file's by its `path`; a node's by the path of its file, then its `ord`; except `callees`, which comes in the order of `seq`. No question relies on ids: a file of a language is found by its `lang`, not by an id range.
-
-| Question (`grafel.ask`) | SQL (one statement each, `src/store/ask_graph.blood`) | Index |
-|---|---|---|
-| `file_path` `file_lang` `file_node` `file_tree` | `file` by `id` | primary key |
-| `file_at` | `file` by `path` and `lang` | `file_path` |
-| `file_imports` | `import` by `file`, in `seq` | primary key |
-| `folder_files` `files_under` | `file` by `folder`, or by `path` between `folder/` and `folder0`; the language; by `path` | `file_folder`, `file_path`, `file_lang` |
-| `stem_files` | `file` by `stem` and the language, by `path` | `file_stem` |
-| `file_code` `file_types` | `node` by `file` and `kind`, by `ord` | `node_file` (`file`, `ord`) |
-| `node_kind` `node_line` `node_end` `node_file` | `node` by `id`, then `file` by `node` | primary key, `file_of_node` |
-| `callees` | `link` by `src` and `kind` in (1, 10), in `seq`, target in the language | primary key |
-| `callers` | `link` by `dst` and `kind` in (1, 10), sources in the language, by the path of their file and `ord` | `link_back`, `file_of_node` |
-| `named` | `node` by `name` and kind of 3 or more, scope in the language, by path and `ord` | `node_name` |
-| `identity` | `node` by `id`, `file` by `node`, `fact` `qname` by subject | primary key, `file_of_node`, primary key |
-| `by_identity` | one statement joined over the language's functions (`file`, `node` by `file`, the owner, the owner's owner), read row by row in the order of path and `ord`, and the files by their path | `file_lang`, `node_file` |
-| `outside_users` | `link` with `dst` below 0, joined to `outside` and the file of the source, by path and `ord` | scan (allowed: a pass) |
-| `importing` `module_names` `folders_of` | `module` joined to `file` by `lang`; `folders_of` counts the folders of the language | scan (allowed: a pass, one question); `file_lang` |
-| `module_files` | `module` by name, joined to `file` by `lang`, by path | primary key |
-
-Every question is counted, and every bounded pass is printed with its reason (`ask:` lines on stderr). `grafel.ask.pass` is the one way to count a pass. `module_names` is one question for all the module names of the language, sorted; `module_files(name)` is one for the files that import one name. No question takes a number of a row by its position. `open` counts the files of the language; `node_of` and `file_row` keep the row they read last, so that the kind, line and end of one node, and the path, language and tree of one file, cost one read.
-
-**Identity.** `identity` and `by_identity` give the 16 bytes of `grafel.graph.lean_code_identity`, built from the owners and the file in the database: the kind word, the name (a type or function as `Owner.name`), the path of the file, and the qualified name (`grafel.lean.old_qname`, or the `qname` fact of a node that has no rule). There is no index from an identity to its node: `by_identity` reads the code nodes of the language in the order of their paths and `ord` until all are found; the first node with an identity is the one it returns.
-
-**Not in it:** which file declares a function, class or variable of a name. A saved tree lists every name it mentions, which is no index (in the made-up project every file mentions one that is asked for), and an exact one needs every tree decoded once.
 
 ## Graph facts (Java only)
 `grafel index java <root> <dir>` writes `<dir>/syntax.facts` (as always) and `<dir>/lean.facts` (what linking hands to building). Go and Blood write the same bytes. All fixed-width numbers are unsigned little-endian; `uvarint` is as above. `NONE` is `0xFFFFFFFF`. No section is padded.

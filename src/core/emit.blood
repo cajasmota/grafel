@@ -59,17 +59,6 @@ pub fn Sink.record(mut s: Sink, e: Entity) fails { BadEmit } {
     close_frame(mut s.ents, at)
     s.n_ents += 1
 }
-/// `how` records the reason for the link. It is stored with it.
-pub fn Sink.link(mut s: Sink, from: Id, kind: str, to: Id, how: str, line: u32) fails { BadEmit } {
-    put_link(mut s, from, kind, to, "", how, line)?
-}
-/// A link to something outside the project (`ext:...`) or not known (`?name`).
-pub fn Sink.link_text(mut s: Sink, from: Id, kind: str, text: str, how: str, line: u32) fails { BadEmit } {
-    if !text.starts_with("ext:") && !text.starts_with("?") {
-        fail BadEmit { why: "link text '$text' is neither 'ext:...' nor '?...'" }
-    }
-    put_link(mut s, from, kind, Id { raw: [0; 16] }, text, how, line)?
-}
 /// Appends what has gathered to `dir/entities.facts` and `dir/links.facts`, and empties the sink.
 pub fn Sink.flush(mut s: Sink, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let ents = std.sys.Fs.open("$dir/entities.facts", .Append)?
@@ -87,15 +76,6 @@ pub fn Sink.write_to(mut s: Sink, ents: std.os.Fd, links: std.os.Fd) needs { std
     s.links.clear()
 }
 
-/// What `apply` has counted so far, under the Go names, in order of first appearance. `flush` keeps them.
-pub fn Sink.stats(s: Sink) -> Vec<(str, u64)> {
-    let out: Vec<(str, u64)> = []
-    for k in s.counts.keys_view() {
-        let n = s.counts.get_cloned(k) ?? 0
-        out.push((k.clone(), n))
-    }
-    out
-}
 
 priv fn put_text(mut out: std.bytes.Bytes, s: str) {
     grafel.wire.put_uvarint(mut out, s.len())
@@ -127,33 +107,7 @@ priv fn close_frame(mut out: std.bytes.Bytes, at: u64) {
     head[3] = (n / 16777216).to_u8()
 }
 
-priv fn digits(n: u32) -> u64 {
-    let d: u64 = 1
-    let v = n
-    while v >= 10 {
-        v = v / 10
-        d += 1
-    }
-    d
-}
 
-priv fn put_link(mut s: Sink, from: Id, kind: str, to: Id, text: str, how: str, line: u32) fails { BadEmit } {
-    if !grafel.rules.is_link_kind(kind) { fail BadEmit { why: "unknown link kind '$kind'" } }
-    let at = open_frame(mut s.links)
-    s.links.push_bytes(from.raw)
-    s.links.push_bytes(to.raw)
-    put_text(mut s.links, kind)
-    put_text(mut s.links, text)
-    // Two properties, in key order: the reason and the line.
-    grafel.wire.put_uvarint(mut s.links, 2)
-    put_text(mut s.links, "bound")
-    put_text(mut s.links, how)
-    put_text(mut s.links, "line")
-    grafel.wire.put_uvarint(mut s.links, digits(line))
-    s.links.push_u64(line.to_u64())
-    close_frame(mut s.links, at)
-    s.n_links += 1
-}
 
 /// An annotation found on a class, method or field, with its arguments as encoded expressions.
 pub struct Note { name: str, args: Vec<(str, Vec<u8>)>, s: u32, e: u32, line: u32 }

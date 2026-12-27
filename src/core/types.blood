@@ -133,45 +133,7 @@ pub fn split_top(s: str, sep: u8) -> Vec<str> {
     out
 }
 
-/// The type and its project ancestors, nearest first and each once, then library ancestors.
-/// Breadth first. A type's supers are written in its own parameters, so each one is substituted with this level's binding.
-pub fn Program.chain(p: Program, t: Typ) -> Chain {
-    let levels: Vec<Level> = []
-    let libs: Vec<Typ> = []
-    let seen: Vec<u32> = []
-    let q: Vec<Typ> = [t.clone()]
-    let at: u64 = 0
-    while at < q.len() {
-        let x = q[at].clone()
-        at += 1
-        if x.p == NONE {
-            if x.l != "" { libs.push(x) }
-            continue
-        }
-        if seen.contains(x.p) { continue }
-        seen.push(x.p)
-        let b = bind(p.types[x.p.to_u64()].tparams, x.a)
-        for k in 0..p.types[x.p.to_u64()].supers.len() {
-            q.push(subst(p.types[x.p.to_u64()].supers[k].clone(), b))
-        }
-        levels.push(Level { t: x.p, bind: b })
-    }
-    Chain { levels, libs }
-}
 
-/// The first method with this name along the chain.
-pub fn Program.find(p: Program, t: Typ, name: str) -> Option<Hit> {
-    let c = p.chain(t)
-    for i in 0..c.levels.len() {
-        let tt = c.levels[i].t
-        for m in 0..p.types[tt.to_u64()].methods.len() {
-            if p.types[tt.to_u64()].methods[m].name == name {
-                return .Some(Hit { t: tt, m: m.to_u32(), bind: c.levels[i].bind.clone() })
-            }
-        }
-    }
-    .None
-}
 
 /// Looks a method up in the library table, following `extends`.
 pub fn Program.lib_method(p: Program, t: Typ, name: str) -> Option<LibHit> {
@@ -223,17 +185,6 @@ priv fn lt_at(s: str) -> u64 {
     s.len()
 }
 
-/// What iterating over a value gives: the library method named `[]`.
-/// A library tuple gives its first argument. Unknown when no library ancestor says.
-pub fn Program.element(p: Program, t: Typ) -> Typ {
-    let c = p.chain(t)
-    for i in 0..c.libs.len() {
-        let l = c.libs[i].clone()
-        if l.l == "tuple" && l.a.len() > 0 { return l.a[0].clone() }
-        if p.lib_method(l, "[]") is .Some(h) { return subst(lib_typ(h.spec), h.bind) }
-    }
-    unknown()
-}
 
 /// Removes `Promise<...>`, however deep. A `Promise` with no argument is unknown.
 pub fn awaited(t: Typ) -> Typ {

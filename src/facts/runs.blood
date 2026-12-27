@@ -184,14 +184,6 @@ priv fn read_record(p: Plan, mut seen: Seen) needs { std.sys.Fs, bloody.treesitt
     seen.tail = b[at..end].to_vec()
 }
 
-/// The stamps (and digests of go.mod files) of the sources, taken before the run reads anything. Outputs are not here: `record` stamps them.
-/// `at` is the wall-clock time (ns) the stamps are taken at, compared with the stamps' times by `reused_frame`. The caller reads the clock, so a test can say what it is.
-pub fn before(p: Plan, sources: [str], at: u64) -> Vec<Snap> needs { std.sys.Env, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, bloody.treesitter.CannotLoad } {
-    let seen = look(p, sources)
-    let asked = !seen.has || seen.moved >= MOVED_FROM
-    let g = if asked { git_view(p.root, p.lang) } else { no_git() }
-    before_of(p, sources, at, seen, g, asked)?
-}
 
 /// `before`, from what `look` saw and what the run asked git (`asked`; then `g`). The ids come from the last run's record
 /// for the sources that did not move; when git was asked, they are git's. A changed file gets none.
@@ -339,11 +331,6 @@ priv fn built_here(name: str) -> bool {
     old_graph_files().contains(name)
 }
 
-/// Writes run.record for a finished run: `before` is what `before` saw when it began, and the outputs are read as they are now.
-/// Returns false and writes nothing when a source, go.mod file or output cannot be named; the next run then does everything.
-pub fn record(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
-    record_of(p, sources, before, true)?
-}
 
 /// `record` for the folder of one language of several.
 pub fn record_part(p: Plan, sources: [str], before: [Snap]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bloody.treesitter.TsFlat } fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {

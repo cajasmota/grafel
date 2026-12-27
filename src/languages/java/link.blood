@@ -2,61 +2,11 @@ namespace grafel.resolve.java
 
 pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, left_out: u64, rules: Map<str, u64> = [] }
 
-fn type_entity(r: R, t: u32) -> grafel.emit.Entity {
-    let i = t.to_u64()
-    let f = r.p.types[i].file.to_u64()
-    grafel.emit.Entity { kind: "SCOPE.Component", name: r.p.types[i].name.clone(), file: r.p.files[f].path.clone(), qname: r.p.types[i].fq.clone(), sub: r.p.types[i].kind.clone(), line: r.p.types[i].l, end: r.p.types[i].el }
-}
 
-fn op_entity(r: R, t: u32, m: u32) -> grafel.emit.Entity {
-    let i = t.to_u64()
-    let k = m.to_u64()
-    let f = r.p.types[i].file.to_u64()
-    let sub = if r.p.types[i].methods[k].ret == "" { "constructor" } else { "method" }
-    let tn = r.p.types[i].name.clone()
-    let fq = r.p.types[i].fq.clone()
-    let mn = r.p.types[i].methods[k].name.clone()
-    let params = std.text.join(r.p.types[i].methods[k].params.clone(), ";")
-    grafel.emit.Entity { kind: "SCOPE.Operation", name: "$tn.$mn", file: r.p.files[f].path.clone(), qname: "$fq.$mn($params)", sub, line: r.p.types[i].methods[k].l, end: r.p.types[i].methods[k].el }
-}
 
-fn type_id(r: R, mut w: W, t: u32) -> grafel.emit.Id {
-    if w.type_ids.get_cloned(t) is .Some(id) { return id }
-    let id = type_entity(r, t).id()
-    w.type_ids.insert(t, id)
-    id
-}
 
-fn op_id(r: R, mut w: W, t: u32, m: u32) -> grafel.emit.Id {
-    let key = t.to_u64() * 4294967296 + m.to_u64()
-    if w.op_ids.get_cloned(key) is .Some(id) { return id }
-    let id = op_entity(r, t, m).id()
-    w.op_ids.insert(key, id)
-    id
-}
 
-/// Imports in the order they were written (Go takes them from a map, in no order).
-fn imports(r: R, w: W, fid: grafel.emit.Id, mut s: grafel.emit.Sink) fails { grafel.emit.BadEmit } {
-    let fi = w.fi.to_u64()
-    for name in r.p.files[fi].imports.keys_view() {
-        if r.p.files[fi].imports.get_view(name) is .Some(x) {
-            let id = pick_fq(r, x.module, w.fi)
-            if id != grafel.types.NONE {
-                s.link(fid, "IMPORTS", type_entity(r, id).id(), "type", 1)?
-            } else {
-                let p = x.module.clone()
-                s.link_text(fid, "IMPORTS", "ext:$p", "external", 1)?
-            }
-        }
-    }
-}
 
-fn owner(r: R, mut w: W, p: u32) -> Option<grafel.emit.Id> {
-    let (t, m) = method_at(r, w, p, true)
-    if t == grafel.types.NONE { return .None }
-    if m == grafel.types.NONE { return .Some(type_id(r, mut w, t)) }
-    .Some(op_id(r, mut w, t, m))
-}
 
 fn note_of(x: grafel.wire.Row) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
     let args: Vec<(str, Vec<u8>)> = []

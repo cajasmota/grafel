@@ -20,15 +20,6 @@ priv fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<s
     out
 }
 
-/// The library of a pack. A missing one counts as empty here: opening the pack names it.
-priv fn library(pack: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
-    try { std.sys.Fs.read("$pack/grammar${std.os.DLL_SUFFIX}")? } catch {
-        std.sys.IoError { path, kind } => {
-            if !(kind is .NotFound) { fail std.sys.IoError { path: path.clone(), kind } }
-            []
-        }
-    }
-}
 
 /// The sha256 of a pack's library, kept beside it in `grammar.digest` (a stamp line, then the 32 bytes). Hashing the libraries of three languages was most of a run's fixed cost.
 /// The stamp is compared, not the bytes: a library that changed has another stamp and is hashed again.

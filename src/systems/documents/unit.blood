@@ -218,12 +218,6 @@ fn docs_step(dir: str, plan: DocsPlan, changed: bool) -> grafel.steps.Plan needs
         fresh: !changed && !grafel.lean.names_missing(dir, grafel.syntax.names())? }
 }
 
-fn docs_lines(b: [u8]) -> Vec<str> {
-    let out: Vec<str> = []
-    let text = std.text.from_utf8_slice(b) ?? ""
-    for l in text.split("\n") { if l != "" { out.push(l.clone()) } }
-    out
-}
 
 fn docs_log(dir: str, opened: u64, documents: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let word = if opened == 1 { "file" } else { "files" }

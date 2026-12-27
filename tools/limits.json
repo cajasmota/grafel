@@ -133,9 +133,6 @@
  "src/questions/search_answer.blood": {
   "lines": 866
  },
- "src/store/ask_graph.blood": {
-  "repeated functions": 1
- },
  "src/store/db_edit.blood": {
   "languages named": 1,
   "lines": 826
@@ -149,7 +146,7 @@
   "repeated functions": 3
  },
  "src/store/db_search.blood": {
-  "lines": 936
+  "lines": 924
  },
  "src/store/search.blood": {
   "repeated functions": 1

@@ -1,7 +1,3 @@
 /// Children are taken in entity number order, as grafel.flows.compute does: the same graph gives the same lines.
 namespace grafel.flows
 
-priv fn has(list: [u32], x: u32) -> bool {
-    for y in list { if y == x { return true } }
-    false
-}
