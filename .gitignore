@@ -14,6 +14,8 @@ libs/*/vendor/built*/
 # written by the build from support/ (grafel support)
 /rules/python/web-flask.json
 /rules/python/web-fastapi.json
+/rules/csharp/web-aspnet.json
+/rules/csharp/web-wolverine.json
 /rules/java/jakarta-rest.json
 /rules/java/jakarta-persistence.json
 /rules/java/microprofile-rest-client.json

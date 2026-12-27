@@ -1,0 +1,5 @@
+name: Wolverine
+language: csharp
+type: web
+packages: [Wolverine]
+uses: []

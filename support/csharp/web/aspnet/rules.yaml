@@ -1,0 +1,21 @@
+# An attribute of a controller action: [HttpGet("{id}")]. The verb is the attribute's; the path joins the class's Route with the action's.
+- id: aspnet-endpoint
+  on: method
+  class_any: [Route]
+  annotations:
+    HttpGet: {verb: GET}
+    HttpPost: {verb: POST}
+    HttpPut: {verb: PUT}
+    HttpDelete: {verb: DELETE}
+    HttpPatch: {verb: PATCH}
+  vars:
+    verb: {}
+    path:
+      join: path
+      parts:
+        - on: class
+          annotation: Route
+          args: [value, Template, template]
+        - args: [value, Template, template]
+  emit:
+    - {kind: http_endpoint_definition, name: "http:{verb}:{path}", in: IMPLEMENTS}

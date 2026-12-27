@@ -1,0 +1,33 @@
+Handlers.Ping -IMPLEMENTS-> http:GET:/ping  :7
+NoRouteController -EXTENDS-> outside ext:ControllerBase  :25
+OrdersController -EXTENDS-> outside ext:ControllerBase  :7
+OrdersController.Create -IMPLEMENTS-> http:POST:/api/orders  :14
+OrdersController.Get -IMPLEMENTS-> http:GET:/api/orders/{id}  :11
+OrdersController.Health -IMPLEMENTS-> http:GET:/health  :20
+OrdersController.List -IMPLEMENTS-> http:GET:/api/orders  :8
+OrdersController.Ping -IMPLEMENTS-> http:GET:/api/orders/Ping  :17
+OrdersController.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Mvc  :1
+Program.cs -CALLS-> Handlers.Ping  :7
+Program.cs -CALLS-> outside ext:Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder  :4
+Program.cs -IMPORTS-> outside ext:Microsoft.AspNetCore.Builder  :1
+endpoint http:GET:/api/orders  Controllers/OrdersController.cs:8  [aspnet-endpoint]
+endpoint http:GET:/api/orders/Ping  Controllers/OrdersController.cs:17  [aspnet-endpoint]
+endpoint http:GET:/api/orders/{id}  Controllers/OrdersController.cs:11  [aspnet-endpoint]
+endpoint http:GET:/health  Controllers/OrdersController.cs:20  [aspnet-endpoint]
+endpoint http:GET:/ping  Program.cs:7  [aspnet-minimal-api]
+endpoint http:POST:/api/orders  Controllers/OrdersController.cs:14  [aspnet-endpoint]
+endpoint http:POST:/ping  Program.cs:8  [aspnet-minimal-api]
+fact Program.cs calls left out = 5
+file Handlers.cs  -:0  [Web]
+file OrdersController.cs  -:0  [Web.Controllers]
+file Program.cs  -:0
+function Handlers.Ping  Handlers.cs:4
+function NoRouteController.Orphan  Controllers/OrdersController.cs:26
+function OrdersController.Create  Controllers/OrdersController.cs:14  [string]
+function OrdersController.Get  Controllers/OrdersController.cs:11  [int]
+function OrdersController.Health  Controllers/OrdersController.cs:20
+function OrdersController.List  Controllers/OrdersController.cs:8
+function OrdersController.Ping  Controllers/OrdersController.cs:17
+type Handlers  Handlers.cs:3
+type NoRouteController  Controllers/OrdersController.cs:24
+type OrdersController  Controllers/OrdersController.cs:5

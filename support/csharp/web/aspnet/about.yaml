@@ -1,0 +1,5 @@
+name: ASP.NET Core
+language: csharp
+type: web
+packages: [Microsoft.AspNetCore]
+uses: []

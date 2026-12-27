@@ -1,0 +1,55 @@
+# Wolverine's endpoint attributes: [WolverineGet("/orders/{id}")] and the like.
+- id: wolverine-endpoint
+  on: method
+  annotations:
+    WolverineGet: {verb: GET}
+    WolverinePost: {verb: POST}
+    WolverinePut: {verb: PUT}
+    WolverineDelete: {verb: DELETE}
+    WolverinePatch: {verb: PATCH}
+  vars:
+    verb: {}
+    path:
+      join: path
+      parts:
+        - args: [value, Template, template]
+  emit:
+    - {kind: http_endpoint_definition, name: "http:{verb}:{path}", in: IMPLEMENTS}
+
+# A handler or consumer class: the message type it takes is the topic it subscribes to.
+- id: wolverine-handler
+  on: method
+  class_ends: [Handler, Consumer]
+  method_name: [Handle, HandleAsync, Consume, ConsumeAsync]
+  vars:
+    topic: {param: 0, take: type}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}
+
+# A send or publish on the message bus: the message type is the topic.
+- id: wolverine-publish
+  on: call
+  type: Wolverine.IMessageBus
+  method: PublishAsync
+  vars:
+    topic: {arg: 0, take: type}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}
+
+- id: wolverine-publish
+  on: call
+  type: Wolverine.IMessageBus
+  method: SendAsync
+  vars:
+    topic: {arg: 0, take: type}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}
+
+- id: wolverine-publish
+  on: call
+  type: Wolverine.IMessageBus
+  method: InvokeAsync
+  vars:
+    topic: {arg: 0, take: type}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}
