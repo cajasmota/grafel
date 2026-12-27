@@ -607,6 +607,14 @@ fn glob_match(pat: str, s: str) -> bool {
     p == pat.len()
 }
 
+/// Whether a rule for calls knows this name: only then are a call's arguments worth reading.
+pub fn call_rule_named(rules: [grafel.rules.Rule], name: str) -> bool {
+    for i in 0..rules.len() {
+        if rules[i].on == "call" && (rules[i].call_method == name || in_list(rules[i].methods, name)) { return true }
+    }
+    false
+}
+
 pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let out = Applied { links: [], ents: [], unresolved: 0 }
     for ri in 0..rules.len() {

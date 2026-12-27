@@ -44,6 +44,8 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
         let name = text(x.a)
         grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
     }
+    // The arguments are read for the rules only.
+    if !grafel.linkrules.call_rule_named(rules, text(x.a)) { return orm_call_links(mut r, orm, x, e, from, mut o, mut st)? }
     let libs: Vec<str> = []
     for k in 0..c.libs.len() { libs.push(c.libs[k].l.clone()) }
     let args: Vec<grafel.linkrules.CallArg> = []
