@@ -1,8 +1,9 @@
 /// What of a file a step can depend on, as two digests: so that a comment, or a change that no other file sees, is told apart.
 namespace grafel.steps
 
-/// Two digests of a file's frame: of what the index keeps of every file, and of all but the size of the source.
-struct Mark { path: str, rows: str, whole: str }
+/// Three digests of a file's frame: of what the index keeps of every file, of all but the size of the source, and of
+/// all of it without the places (lines and offsets), which a comment above a function moves.
+struct Mark { path: str, rows: str, whole: str, moved: str }
 
 priv fn add(mut h: std.hash.Blake3, b: [u8]) {
     let n = std.bytes.Bytes.new()
@@ -13,11 +14,47 @@ priv fn add(mut h: std.hash.Blake3, b: [u8]) {
 
 priv fn short(h: std.hash.Blake3) -> str { hex(h.finish()[0..16]) }
 
+/// The nodes of a calls tree without their line steps (docs/formats.md, "The calls tree"): a byte 0 is a bare call's
+/// no receiver and nothing follows it.
+priv fn tree_moved(mut h: std.hash.Blake3, d: [u8]) fails { grafel.wire.Corrupt } {
+    let k: u64 = 0
+    while k < d.len() {
+        if d[k] == 31 {
+            // The prefix of the full syntax: a byte that says which fields follow.
+            if k + 1 >= d.len() { fail grafel.wire.Corrupt { at: k } }
+            let from = k
+            let m = d[k + 1]
+            k += 2
+            if m & 4 != 0 { k += 1 }
+            if m & 8 != 0 { let _ = grafel.wire.get_uvarint(d, mut k)? }
+            if m & 16 != 0 { k += 1 }
+            if m & 32 != 0 { let _ = grafel.wire.get_uvarint(d, mut k)? }
+            if k >= d.len() { fail grafel.wire.Corrupt { at: k } }
+            add(mut h, d[from..k])
+        }
+        let x = d[k]
+        add(mut h, d[k..k + 1])
+        k += 1
+        if x == 0 { continue }
+        if x & 32 != 0 { copy_uvarint(mut h, d, mut k)? }
+        if x & 64 != 0 { copy_uvarint(mut h, d, mut k)? }
+        let _ = grafel.wire.get_uvarint(d, mut k)?
+        if x & 128 != 0 { copy_uvarint(mut h, d, mut k)? }
+    }
+}
+
+priv fn copy_uvarint(mut h: std.hash.Blake3, d: [u8], mut k: u64) fails { grafel.wire.Corrupt } {
+    let s = k
+    let _ = grafel.wire.get_uvarint(d, mut k)?
+    add(mut h, d[s..k])
+}
+
 priv fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
     let k: u64 = 0
     let ps = grafel.wire.get_str(d, mut k)?
     let rows = std.hash.Blake3.new()
     let whole = std.hash.Blake3.new()
+    let moved = std.hash.Blake3.new()
     while k < d.len() {
         let from = k
         let kind = d[k]
@@ -31,13 +68,19 @@ priv fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
         let a = grafel.wire.get_str(d, mut k)?
         let b = grafel.wire.get_str(d, mut k)?
         let c = grafel.wire.get_str(d, mut k)?
+        add(mut moved, d[from..from + 1])
         if kind == 'Z' {
             // Its second number is the size of the source, which a comment changes.
             add(mut whole, d[from..size_at])
             add(mut whole, d[size_end..k])
+            add(mut moved, d[a.from..a.to])
+            tree_moved(mut moved, d[b.from..b.to])?
             continue
         }
         add(mut whole, d[from..k])
+        add(mut moved, d[a.from..a.to])
+        add(mut moved, d[b.from..b.to])
+        add(mut moved, d[c.from..c.to])
         // The index keeps no more than this of a file that is not loaded (scan_frame).
         let full = kind == 'I' || kind == 'E'
         if !full && kind != 'C' && kind != 'N' && kind != 'T' && kind != 'P' { continue }
@@ -47,7 +90,7 @@ priv fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
         add(mut rows, d[b.from..b.to])
         add(mut rows, d[c.from..c.to])
     }
-    Mark { path: std.text.from_utf8_lossy(d[ps.from..ps.to]), rows: short(rows), whole: short(whole) }
+    Mark { path: std.text.from_utf8_lossy(d[ps.from..ps.to]), rows: short(rows), whole: short(whole), moved: short(moved) }
 }
 
 /// Calls `each` with the mark of every file of one language, or of those in `only`. One frame is held at a time.

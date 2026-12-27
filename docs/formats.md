@@ -53,13 +53,17 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 | Line | The step runs again when |
 |---|---|
 | `input <sha256> <path>` | an input that is no facts of a language differs |
-| `read <rows> <whole> <path>` | the file's facts differ, but for the size of its source |
-| `file <rows> <whole> <path>` | its imports, exports, types, package or called names differ |
+| `read <rows> <whole> <moved> <path>` | the file's facts differ, but for the size of its source; with `lines false`, only `moved` counts |
+| `file <rows> <whole> <moved> <path>` | its imports, exports, types, package or called names differ |
 | `asked <id>` | a call of this function came, went or moved |
 | `followed <id>` | this function, or a call in it, changed |
 | `root <path>` | a function in this file or folder came or went |
 | `wanted <identity>` | a function with this identity is there now |
 | `kind <n>`, `fact <key>` | a node of this kind, or a fact of this name, changed |
+
+`lines` says whether the result holds absolute lines (`lines true`, the default; CDK and documents). `moved` is `whole` without its places
+(line and offset numbers, and the line steps of a calls tree), so a comment above a function moves none of it. A step that
+holds no absolute line says `lines false`, and then only `moved` decides for a read file, and a `linkline` row never does.
 
 It also runs again for a new or a gone file, for another parent or child of a type, and whenever one of the files is missing.
 
