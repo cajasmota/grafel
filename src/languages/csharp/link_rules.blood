@@ -54,8 +54,7 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
         let t_id: u32 = NONE
         let m_id: u32 = NONE
         let handler: u32 = NONE
-        for i in 0..r.tys.len() {
-            if r.tys[i].file != fi { continue }
+        for i in r.files[fi.to_u64()].tys_from..r.files[fi.to_u64()].tys_to {
             if r.tys[i].s == note.s && r.tys[i].e == note.e {
                 kind = "class"
                 t_id = i.to_u32()
@@ -65,8 +64,7 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
             }
         }
         if kind == "" {
-            for i in 0..r.tys.len() {
-                if r.tys[i].file != fi { continue }
+            for i in r.files[fi.to_u64()].tys_from..r.files[fi.to_u64()].tys_to {
                 if !(r.tys[i].s <= note.s && note.e <= r.tys[i].e) { continue }
                 for mi in 0..r.tys[i].members.len() {
                     let mem = r.tys[i].members[mi]
@@ -136,8 +134,7 @@ fn apply_method_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let notes = r.files[fi.to_u64()].notes.clone()
-    for i in 0..r.tys.len() {
-        if r.tys[i].file != fi { continue }
+    for i in r.files[fi.to_u64()].tys_from..r.files[fi.to_u64()].tys_to {
         let class_notes = notes_of(notes, r.tys[i].s, r.tys[i].e)
         let names = class_super_names(r, i.to_u32())
         let class_name = r.tys[i].name.clone()

@@ -26,7 +26,8 @@ struct Ty {
     node: u32 = 4294967295
 }
 struct LocalType { ty: u32, s: u32, e: u32 }
-struct FRow { path: str, off: u64, ns: str, imports: Vec<ImportRow>, locals: Vec<LocalType>, notes: Vec<grafel.emit.Note> }
+/// The types of a file are `tys[tys_from..tys_to]`: a file adds its types in one run.
+struct FRow { path: str, off: u64, ns: str, imports: Vec<ImportRow>, locals: Vec<LocalType>, notes: Vec<grafel.emit.Note>, tys_from: u64, tys_to: u64 }
 struct Pspan { s: u32, e: u32, name: str }
 
 struct R {
@@ -36,6 +37,7 @@ struct R {
     namespaces: Map<str, bool>
     by_key: Map<str, u32>
     by_full: Map<str, Vec<u32>>
+    children: Map<str, u32>
     global_usings: Vec<(str, str)>
     global_statics: Vec<str>
     short_types: Map<str, str>
@@ -108,7 +110,7 @@ priv fn count_arity(rows: [grafel.wire.Row], s: u32, e: u32) -> u32 {
 }
 
 pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [] }
+    let r = R { lib, files: [], tys: [], namespaces: [], by_key: [], by_full: [], children: [], global_usings: [], global_statics: [], short_types: [], lib_shorts: [] }
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let buf = std.bytes.Bytes.new()
@@ -125,6 +127,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         let imports: Vec<ImportRow> = []
         let locals: Vec<LocalType> = []
         let notes: Vec<grafel.emit.Note> = []
+        let tys_from = r.tys.len()
         for x in rows {
             if x.k == 'P' {
                 spans.push(Pspan { s: x.s, e: x.e, name: text(x.a) })
@@ -153,6 +156,8 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
                             s: x.s, e: x.e, l: x.l, el: x.el, parent, bases: [], fields: [], members: [], tparams: [], supers: [] })
                         r.by_key.insert(key, id)
                         r.by_full.push_entry(full.clone(), id)
+                        let ck = "$parent|$simple"
+                        if !r.children.contains(ck.clone()) { r.children.insert(ck, id) }
                         if ns != "" { r.namespaces.insert(ns.clone(), true) }
                         id
                     }
@@ -160,6 +165,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
                 locals.push(LocalType { ty, s: x.s, e: x.e })
             }
         }
+        let tys_to = r.tys.len()
         // Bases, fields and members after every type of the file is known.
         for x in rows {
             if x.k == 'G' {
@@ -222,7 +228,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         } else if spans.len() > 0 {
             fns = spans[0].name.clone()
         }
-        r.files.push(FRow { path, off, ns: fns, imports, locals, notes })
+        r.files.push(FRow { path, off, ns: fns, imports, locals, notes, tys_from, tys_to })
     }
     for fi in 0..r.files.len() {
         let n = r.files[fi].imports.len()

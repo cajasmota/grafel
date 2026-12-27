@@ -51,10 +51,10 @@ fn spec_typ(s: str) -> grafel.types.Typ {
 }
 
 fn nested_id(r: R, t: u32, name: str) -> u32 {
-    for i in 0..r.tys.len() {
-        if r.tys[i].parent == t && r.tys[i].name == name { return i.to_u32() }
+    match r.children.get_cloned("$t|$name") {
+        .Some(id) => id,
+        .None => 4294967295,
     }
-    4294967295
 }
 
 fn self_typ(r: R, t: u32) -> grafel.types.Typ {
