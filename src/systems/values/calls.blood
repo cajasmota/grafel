@@ -52,7 +52,7 @@ fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         .Some(gid) => {
             if !gborrowed && gparent != NONE && gid != 0 {
                 let cs: Vec<(i64, i64, i64)> = try {
-                    graph_callers(ix, gid)?
+                    graph_callers(ix, mut ld.asked, gid)?
                 } catch {
                     bloody.sqlite.DbError { code, text } => {
                         db_err_in(mut ld, code, text.clone())

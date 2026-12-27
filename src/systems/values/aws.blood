@@ -19,6 +19,7 @@ pub struct AwsOut {
     pub ents: Vec<u8>,
     pub links: Vec<u8>,
     pub open: Vec<u8>,
+    pub walk: Walk,
 }
 struct Res { id: [u8; 16], sub: str, name: str }
 struct Bound { res: str, stages: str }
@@ -315,7 +316,7 @@ fn aws_unit_starts(db: bloody.sqlite.Db, c: Cloud) -> Map<str, i64> needs { bloo
     out
 }
 
-fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact]) -> Map<i64, Vec<u32>>
+fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact], mut walk: Walk) -> Map<i64, Vec<u32>>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<i64, Vec<u32>> = []
     let origins: Vec<i64> = []
@@ -328,6 +329,7 @@ fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact]) -> Map<i64, Vec<u
     }
     origins.sort()
     let starts = aws_unit_starts(db, c)?
+    for u in c.units { if u.code != "" && !starts.contains(u.code.clone()) { walk.wanted.insert(u.code.clone()) } }
     let groups: Map<str, Vec<u32>> = []
     for ui in 0..c.units.len() {
         let u = c.units[ui]
@@ -359,6 +361,7 @@ fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact]) -> Map<i64, Vec<u
         let q: Vec<i64> = []
         if u.code != "" {
             if starts.get_cloned(u.code.clone()) is .Some(id) {
+                walk.roots.push(aws_node_path(db, id)?)
                 by_file.bind_i64(1, id)?
                 let nf: u64 = 0
                 while by_file.step()? {
@@ -370,6 +373,7 @@ fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact]) -> Map<i64, Vec<u
                 if nf == 0 && !seen.contains(id) { seen.insert(id, true); q.push(id) }
             }
         } else if u.task && u.folder != "" {
+            walk.roots.push("${u.folder}/")
             by_folder.bind_text(1, "${u.folder}/%")?
             while by_folder.step()? {
                 let x = by_folder.column_i64(0)
@@ -381,6 +385,7 @@ fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact]) -> Map<i64, Vec<u
         while at < q.len() && q.len() < 20000 {
             let x = q[at]
             at += 1
+            walk.nodes.insert(x)
             next_q.bind_i64(1, x)?
             while next_q.step()? {
                 let y = next_q.column_i64(0)
@@ -488,10 +493,11 @@ fn selected_by(c: Cloud, event: str, to: Res, service: str, access: str) -> str 
 }
 pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
-    let out = AwsOut { ents: [], links: [], open: [] }
+    let out = AwsOut { ents: [], links: [], open: [], walk: new_walk() }
     if facts.len() == 0 { return out }
     let c = read_cloud(cdk_e, cdk_l)?
-    let reach = aws_reach(db, c, facts.view_of())?
+    let walk = new_walk()
+    let reach = aws_reach(db, c, facts.view_of(), mut walk)?
     let named: Map<str, ANamed> = []
     let links: Vec<Made> = []
     let at: Map<str, u64> = []
@@ -631,5 +637,5 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
         } else { c1 }
     }
     for m in links { put_made(mut lb, m) }
-    AwsOut { ents: eb.into_vec(), links: lb.into_vec(), open: [] }
+    AwsOut { ents: eb.into_vec(), links: lb.into_vec(), open: [], walk }
 }

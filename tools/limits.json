@@ -136,9 +136,13 @@
  "src/store/ask_graph.blood": {
   "repeated functions": 1
  },
+ "src/store/db_edit.blood": {
+  "languages named": 1,
+  "lines": 826
+ },
  "src/store/db_graph.blood": {
-  "languages named": 2,
-  "lines": 2462
+  "languages named": 1,
+  "lines": 1658
  },
  "src/store/db_read.blood": {
   "lines": 813,

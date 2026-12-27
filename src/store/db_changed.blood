@@ -1,0 +1,104 @@
+/// What an edit of graph.db changed, for the steps after it: `<dir>/graph.changed` (docs/formats.md).
+namespace grafel.dbgraph
+
+/// Lines without their value: what differs, once each.
+struct Changes { lines: Set<str> }
+
+/// Parts a row of `rows_near` into the line that is written and the value that is only compared.
+const VALUE: str = "\u{1}"
+
+priv fn node_rows(q: bloody.sqlite.Stmt, mut out: Set<str>, mut ids: Vec<i64>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    while q.step()? {
+        let id = q.column_i64(0)
+        ids.push(id)
+        let kind = q.column_i64(3)
+        let extra = if q.column_is_null(6) { "" } else { std.text.from_utf8_lossy(q.column_bytes(6).view_of()) }
+        let name = std.text.from_utf8_lossy(q.column_bytes(5).view_of())
+        out.insert("node\t$id\t$kind$VALUE${q.column_i64(1)} ${q.column_i64(2)} ${q.column_i64(4)} $name $extra")
+        out.insert("line\t$id\t$kind$VALUE${q.column_i64(7)} ${q.column_i64(8)}")
+    }
+    q.reset()?
+}
+
+/// The rows of the nodes of `files` (nodes of files), with the links at both ends and the facts beside them.
+fn rows_near(db: bloody.sqlite.Db, files: [u64]) -> Set<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Set<str> = Set.new()
+    let ids: Vec<i64> = []
+    let one = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where id = ?1")?
+    defer one.finalize()?
+    let inside = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where file = ?1")?
+    defer inside.finalize()?
+    for f in files {
+        one.bind_i64(1, f.to_i64())?
+        node_rows(one, mut out, mut ids)?
+        inside.bind_i64(1, f.to_i64())?
+        node_rows(inside, mut out, mut ids)?
+    }
+    links_near(db, ids, mut out)?
+    out
+}
+
+/// The nodes that belong to no file: what rules make, such as topics and tables.
+fn shared_rows(db: bloody.sqlite.Db) -> Set<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Set<str> = Set.new()
+    let ids: Vec<i64> = []
+    let q = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where owner is null and +file is null and kind between 6 and 9")?
+    defer q.finalize()?
+    node_rows(q, mut out, mut ids)?
+    out
+}
+
+priv fn links_near(db: bloody.sqlite.Db, ids: [i64], mut out: Set<str>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let from = db.prepare("select kind, dst, line, n, bound from link where src = ?1")?
+    defer from.finalize()?
+    let into = db.prepare("select src, kind from link where dst = ?1")?
+    defer into.finalize()?
+    let facts = db.prepare("select seq, key, value from fact where subject = ?1")?
+    defer facts.finalize()?
+    for id in ids {
+        from.bind_i64(1, id)?
+        while from.step()? {
+            let link = "$id\t${from.column_i64(1)}\t${from.column_i64(0)}"
+            out.insert("link\t$link")
+            out.insert("linkline\t$link$VALUE${from.column_i64(2)} ${from.column_i64(3)} ${from.column_i64(4)}")
+        }
+        from.reset()?
+        into.bind_i64(1, id)?
+        while into.step()? { out.insert("link\t${into.column_i64(0)}\t$id\t${into.column_i64(1)}") }
+        into.reset()?
+        facts.bind_i64(1, id)?
+        while facts.step()? {
+            let key = std.text.from_utf8_lossy(facts.column_bytes(1).view_of())
+            let value = std.text.from_utf8_lossy(facts.column_bytes(2).view_of())
+            out.insert("fact\t$id\t$key$VALUE${facts.column_i64(0)} $value")
+        }
+        facts.reset()?
+    }
+}
+
+/// Adds what is in one of the two only.
+fn add_changes(mut ch: Changes, before: Set<str>, after: Set<str>) {
+    for r in before.items_view() { if !after.contains(r.clone()) { ch.lines.insert(line_of(r)) } }
+    for r in after.items_view() { if !before.contains(r.clone()) { ch.lines.insert(line_of(r)) } }
+}
+
+priv fn line_of(row: str) -> str { row.split(VALUE)[0].clone() }
+
+priv fn changed_path(dir: str) -> str { std.path.join(dir, "graph.changed") }
+
+/// `base` says which finished graph.db the lines start from (grafel.facts.db_record_id).
+fn write_changes(dir: str, base: str, ch: Changes) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    if base == "" { return }
+    let lines: Vec<str> = []
+    for l in ch.lines.items_view() { lines.push(l.clone()) }
+    lines.sort_by { a, b => a.cmp(b) }
+    let b = std.bytes.Bytes.new()
+    b.push_str("edit\t$base\n")
+    for l in lines { b.push_str("$l\n") }
+    grafel.facts.write_publish(changed_path(dir), b.view_of())?
+}
+
+fn forget_changes(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let p = changed_path(dir)
+    if std.sys.Fs.exists(p)? { std.sys.Fs.remove(p)? }
+}

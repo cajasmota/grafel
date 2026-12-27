@@ -269,7 +269,7 @@ fn record_field_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, 
         .None => return .None,
     }
     let gtest = is_side_path(ix, at(mut ld, ix, fsi).path.clone())
-    let cs: Vec<(i64, i64, i64)> = try { graph_callers(ix, gid)? } catch { bloody.sqlite.DbError { .. } => return .None }
+    let cs: Vec<(i64, i64, i64)> = try { graph_callers(ix, mut ld.asked, gid)? } catch { bloody.sqlite.DbError { .. } => return .None }
     let vals: Vec<u32> = []
     for row in cs {
         let src = row.0

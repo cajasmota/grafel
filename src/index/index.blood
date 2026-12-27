@@ -175,6 +175,7 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
         step(o, ["stage-db-search", root.clone(), dir.clone()].to_vec(), mut t)?
         step(o, ["stage-db-finish", dir.clone()].to_vec(), mut t)?
         let _ = grafel.facts.db_record(dir, made.view_of(), dbp)?
+        grafel.values.looked_settled(dir)?
         log_text(dir.clone(), "graph: search tables renewed (a source changed that no fact shows)\n")?
         return run_graph(dir)?
     }
@@ -210,6 +211,7 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
     step(o, ["stage-db-search", root.clone(), dir.clone()].to_vec(), mut t)?
     step(o, ["stage-db-finish", dir.clone()].to_vec(), mut t)?
     let _ = grafel.facts.db_record(dir, made.view_of(), dbp)?
+    grafel.values.looked_settled(dir)?
     let counts_line = grafel.db_read.counts(dir.clone())?
     log_text(dir.clone(), "$counts_line\n")?
     run_graph(dir)?

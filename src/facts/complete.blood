@@ -41,6 +41,16 @@ pub fn db_record(dir: str, made_from: [u8], paths: [str]) -> bool needs { std.sy
     record_put(db_record_name(), dir, made_from, paths)?
 }
 
+/// Which finished graph.db this is: the sha256 of its record, or "" without one.
+pub fn db_record_id(dir: str) -> str needs { std.sys.Fs } {
+    try {
+        let b = std.sys.Fs.read(std.path.join(dir, db_record_name()))?
+        let o = std.bytes.Bytes.new()
+        for x in std.crypto.sha256(b.view_of()) { o.push_hex(x.to_u64(), 2, .Lower) }
+        o.into_str_lossy()
+    } catch { std.sys.IoError { .. } => "" }
+}
+
 /// Removes the record of graph.db, before a new one is written: the old file is still there, but no record says it is current.
 pub fn db_forget(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let path = std.path.join(dir, db_record_name())

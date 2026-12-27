@@ -30,6 +30,35 @@
 
 Numbers inside records are **uvarint**: 7 bits per byte, low bits first. A **string** is a uvarint length, then bytes. A **frame** is a 4-byte little-endian length, then a record. `grafel.wire` implements all of these.
 
+## What an edit changed (`graph.changed`)
+Written by `stage-db-edit` beside `graph.db`, for the steps after it; a graph.db that is written whole leaves none. Text, sorted, each line once. First `edit<TAB><id>`: the sha256 of the `graph.db.record` that the edit started from. Then:
+
+| Line | Meaning |
+|---|---|
+| `file`, `+file`, `-file` and a path | the file's facts differ (a comment is enough), it is new, or it is gone |
+| `node <id> <kind>` | a node came, went, or has another owner, name, form or extra |
+| `line <id> <kind>` | a node has another line or length only |
+| `link <src> <dst> <kind>` | a link came or went |
+| `linkline <src> <dst> <kind>` | a link has another line, count or reason |
+| `fact <id> <key>` | a fact beside a node or one of its links differs |
+
+The rows of changed files are compared before and after, with the links at both ends, and so are the nodes that belong to no file. The rows of `cross` are not in it: they are written again at each run.
+
+## What following values looked at (`cross/needs/looked`)
+Written after each run of `stage-lean-needs`. `looked.graph` holds the id of the finished graph.db that the result belongs to; it is written last, when an index ends. The next run keeps the result when `graph.changed` starts from that graph and touches none of this:
+
+| Line | The step runs again when |
+|---|---|
+| `input <sha256> <path>` | the file differs (rules, results of CDK) |
+| `read <rows> <whole> <path>` | the file's facts differ, but for the size of its source |
+| `file <rows> <whole> <path>` | its imports, exports, types, package or called names differ |
+| `asked <id>` | a call of this function came, went or moved |
+| `walked <id>` | this function, or a call in it, changed |
+| `root <path>` | a function in this file or folder came or went |
+| `wanted <identity>` | a function with this identity is there now |
+
+It also runs again for a new or a gone file, another parent or child of a type, a changed endpoint, a changed `http` fact, and whenever one of the files is missing. The line `needs: run: <why>` in `index.log` says which it was.
+
 ## syntax.facts
 **A query that only lists kinds** (every pattern `(kind) @name`, one named node, each kind once: Go and Blood) is not run as a query: the walk that flattens the tree notes the listed nodes, which gives the same captures in the same order (`node_list` in `src/ts_flat.c`). Any other query goes to tree-sitter. The names stay in `query.scm`.
 
