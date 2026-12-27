@@ -1,0 +1,48 @@
+namespace grafel.values
+
+/// A group of this run: its name, the paths of its starting files (sorted), their numbers, and whether it is offers.
+pub struct Want { pub name: str, pub starts: Vec<str>, pub ids: Vec<u32>, pub offers: bool }
+
+/// What an edit concerns for the groups (docs/formats.md, "Steps"): every group, or the files read and the functions
+/// asked. The other keys concern the matching after the groups, which always runs.
+pub struct Keys { pub all: bool, pub reads: Set<str>, pub asked: Set<str> }
+
+/// A group that ran: its part, its starting files, the files it read, and what the offers group found.
+pub struct Ran { pub part: Part, pub starts: Vec<str>, pub read: Vec<str>, pub offered: Vec<OfferFound> }
+
+pub fn keys_of(c: grafel.steps.Concern) -> Keys {
+    let reads: Set<str> = Set.new()
+    let asked: Set<str> = Set.new()
+    for k in c.keys.items_view() {
+        if k.starts_with("read ") { let _ = reads.insert(k[5..k.len()].clone()) }
+        if k.starts_with("asked ") { let _ = asked.insert(k[6..k.len()].clone()) }
+    }
+    Keys { all: c.all, reads: reads, asked: asked }
+}
+
+/// The files that the groups of the last run read.
+pub fn read_by(old: [Stored]) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for i in 0..old.len() {
+        for r in old[i].reads.clone() { let _ = out.insert(r.0.clone()) }
+    }
+    out
+}
+
+/// The group of the last run that this run keeps: the same name and starting files, no read file or asked function
+/// concerned, and every file it read still has its digest. None when the group must run again.
+pub fn kept(old: [Stored], name: str, starts: Vec<str>, k: Keys, now: Map<str, str>) -> Option<Stored> {
+    for i in 0..old.len() {
+        if old[i].part.start != name || old[i].starts != starts { continue }
+        let same = true
+        for r in old[i].reads.clone() {
+            if k.reads.contains(r.0.clone()) { same = false }
+            if (now.get_cloned(r.0.clone()) ?? "") != r.1 { same = false }
+        }
+        for a in old[i].part.asked.items_view() {
+            if k.asked.contains("$a") { same = false }
+        }
+        if same { return .Some(old[i].clone()) }
+    }
+    .None
+}

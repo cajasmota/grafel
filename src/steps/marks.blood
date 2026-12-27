@@ -135,3 +135,14 @@ fn marks(dir: str, lang: str, only: Option<Set<str>>, each: Mark -> ()) needs { 
         each(mark_of(d)?)
     }
 }
+
+/// The `whole` digest of each file of `only` that the index has, by path: what a group that read the file keeps.
+pub fn whole_of(dir: str, only: Set<str>) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let out: Map<str, str> = []
+    for lang in grafel.lean.langs() {
+        marks(dir.clone(), lang, .Some(only.clone()), { m =>
+            out.insert(m.path.clone(), m.whole.clone())
+        })?
+    }
+    out
+}

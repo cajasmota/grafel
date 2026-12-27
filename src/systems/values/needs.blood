@@ -314,7 +314,7 @@ fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
-fn needs_http_facts(root: str, dir: str, mut seen: grafel.steps.Seen) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>, Vec<QueueFact>, Vec<OfferFound>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+fn needs_http_facts(root: str, dir: str, out: str, c: grafel.steps.Concern, mut said: Vec<str>, mut seen: grafel.steps.Seen) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>, Vec<QueueFact>, Vec<OfferFound>) needs { std.sys.Clock, std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let ix = open_index_part_root(dir, root)?
     defer close_index(move ix)?
@@ -329,29 +329,86 @@ fn needs_http_facts(root: str, dir: str, mut seen: grafel.steps.Seen) -> (Vec<Ne
     let paths: Vec<(str, u32)> = []
     for f in seed { paths.push((ix.files[f.to_u64()].path.clone(), f)) }
     paths.sort_by { a, b => a.0.cmp(b.0) }
+    let wants: Vec<Want> = []
+    for g in start_groups(paths, GROUP_MOST) {
+        let starts: Vec<str> = []
+        for f in g.1.clone() { starts.push(ix.files[f.to_u64()].path.clone()) }
+        starts.sort_by { a, b => a.cmp(b) }
+        wants.push(Want { name: g.0.clone(), starts: starts, ids: g.1.clone(), offers: false })
+    }
+    let ostarts: Vec<str> = []
+    for f in offer_seed.clone() { ostarts.push(ix.files[f.to_u64()].path.clone()) }
+    ostarts.sort_by { a, b => a.cmp(b) }
+    wants.push(Want { name: "offers".clone(), starts: ostarts, ids: offer_seed.clone(), offers: true })
+    // The groups of the last run that this edit leaves alone; a group whose files moved is run again.
+    let keys = keys_of(c)
+    let old: Vec<Stored> = []
+    if !keys.all {
+        let bypath: Map<str, u32> = []
+        for f in 0..ix.files.len() { bypath.insert(ix.files[f].path.clone(), f.to_u32()) }
+        if found_read("$out/found.db", bypath) is .Some(got) { old = got }
+    }
+    let now: Map<str, str> = []
+    if old.len() > 0 { now = grafel.steps.whole_of(dir.clone(), read_by(old))? }
+    let total = wants.len()
     let near = queue_near(qr, ix, ix.rev)
     let parts: Vec<Part> = []
-    for g in start_groups(paths, GROUP_MOST) {
-        let e = new_engine()
-        e.st.offers = of.clone()
-        e.st.qnear = near.clone()
-        ld.used = Set.new()
-        ld.asked = Set.new()
-        run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, g.1.clone())?
-        for f in ld.used.items() { seen.files.insert(ix.files[f.to_u64()].path.clone()) }
-        for a in ld.asked.items() { seen.asked.insert(a) }
-        parts.push(part_of(g.0.clone(), e, ld.used.clone(), ld.asked.clone()))
+    let kept_all: Vec<Stored> = []
+    let ran: Vec<Ran> = []
+    let offered: Vec<OfferFound> = []
+    for w in wants {
+        match kept(old, w.name.clone(), w.starts.clone(), keys.clone(), now.clone()) {
+            .Some(s) => {
+                for r in s.reads.clone() { let _ = seen.files.insert(r.0.clone()) }
+                for a in s.part.asked.items_view() { let _ = seen.asked.insert(a) }
+                if w.offers { offered = s.offered.clone() }
+                parts.push(s.part.clone())
+                kept_all.push(s)
+            },
+            .None => {
+                let e = new_engine()
+                let read: Vec<str> = []
+                let fo: Vec<OfferFound> = []
+                e.st.offers = of.clone()
+                ld.used = Set.new()
+                ld.asked = Set.new()
+                if w.offers {
+                    fo = offers_scan(mut e, ix, mut ld, tails, of.clone(), w.ids.clone())?
+                } else {
+                    e.st.qnear = near.clone()
+                    run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, w.ids.clone())?
+                }
+                for f in ld.used.items() {
+                    let p = ix.files[f.to_u64()].path.clone()
+                    read.push(p.clone())
+                    let _ = seen.files.insert(p)
+                }
+                for a in ld.asked.items() { let _ = seen.asked.insert(a) }
+                read.sort_by { a, b => a.cmp(b) }
+                if w.offers { offered = fo.clone() }
+                ran.push(Ran { part: part_of(w.name.clone(), e, ld.used.clone(), ld.asked.clone()), starts: w.starts.clone(), read: read, offered: fo })
+            },
+        }
     }
-    let oe = new_engine()
-    oe.st.offers = of.clone()
-    ld.used = Set.new()
-    ld.asked = Set.new()
-    let offered = offers_scan(mut oe, ix, mut ld, tails, of, offer_seed)?
-    for f in ld.used.items() { seen.files.insert(ix.files[f.to_u64()].path.clone()) }
-    for a in ld.asked.items() { seen.asked.insert(a) }
-    parts.push(part_of("offers".clone(), oe, ld.used.clone(), ld.asked.clone()))
+    let n_ran = ran.len()
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
+    // What the groups that ran read, with its digest now, is what the next run compares with.
+    let used: Set<str> = Set.new()
+    for r in ran.clone() { for p in r.read.clone() { let _ = used.insert(p.clone()) } }
+    let fresh_now: Map<str, str> = []
+    if ran.len() > 0 { fresh_now = grafel.steps.whole_of(dir.clone(), used)? }
+    let found: Vec<Stored> = kept_all
+    for r in ran {
+        let reads: Vec<(str, str)> = []
+        for p in r.read.clone() { reads.push((p.clone(), fresh_now.get_cloned(p.clone()) ?? "")) }
+        parts.push(r.part.clone())
+        found.push(Stored { part: r.part, starts: r.starts, reads: reads, offered: r.offered })
+    }
+    let ix_paths: Vec<str> = []
+    for f in 0..ix.files.len() { ix_paths.push(ix.files[f].path.clone()) }
+    found_write("$out/found.db", found, ix_paths)?
+    said.push("needs: followed $n_ran of $total groups")
     let e = parts_join(parts)
     let needs: Vec<Need> = []
     let aws_facts: Vec<AwsFact> = []
@@ -422,14 +479,15 @@ fn needs_source_line(db: bloody.sqlite.Db, id: i64) -> u32 needs { bloody.sqlite
         .None => 0,
     }
 }
-fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Seen needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls: bool) -> grafel.steps.Seen needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     // Endpoints and the calls that clients declare are read as a whole.
     let seen = grafel.steps.new_seen()
+    let said: Vec<str> = []
     seen.kinds.push(7)
     seen.facts.push("http")
     seen.lines = false
-    let got = needs_http_facts(root, dir, mut seen)?
+    let got = needs_http_facts(root, dir, out.clone(), c, mut said, mut seen)?
     let needs = got.0
     let lost = got.1
     let aws_facts = got.2
@@ -555,7 +613,6 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Se
     let open_lines: Vec<str> = []
     let open_b = std.bytes.Bytes.new()
     open_b.push_bytes(open_extra.view_of())
-    let said: Vec<str> = []
     if lost.len() > 0 {
         for it in lost {
             let line = "needs: open: ${it.0} (${it.1})"
@@ -595,7 +652,7 @@ pub fn needs_unit(root: str, dir: str, files: str = "", no_calls: bool = false) 
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let .Some(running) = grafel.steps.begin(needs_plan(dir)?)? else { return false }
-    let seen = needs_write(root, dir, running.out.clone(), no_calls)?
+    let seen = needs_write(root, dir, running.out.clone(), running.concern.clone(), no_calls)?
     grafel.steps.end(move running, .Some(seen))?
     true
 }
