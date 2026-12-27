@@ -31,6 +31,9 @@ pub fn world_make(dir: str, lang: str, files: [str], instead: Map<str, Vec<u8>>)
     std.sys.Fs.write("$out/syntax.facts", body.into_vec())?
     let src = "$dir/$lang/src.path"
     if std.sys.Fs.exists(src.clone())? { std.sys.Fs.write("$out/src.path", std.sys.Fs.read(src)?)? }
+    // TypeScript reads the files of its CDK apps from here (syntax.extra), so a world without them links other things.
+    let extra = "$dir/$lang/syntax.extra"
+    if std.sys.Fs.exists(extra.clone())? { std.sys.Fs.write("$out/syntax.extra", std.sys.Fs.read(extra)?)? }
     for name in ["files.record", "files.run"] {
         let from = "$dir/$name"
         if std.sys.Fs.exists(from.clone())? { std.sys.Fs.write("$root/$name", std.sys.Fs.read(from)?)? }
@@ -238,6 +241,7 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     if why != "" { fail Stop { why } }
     if changed.len() == 0 { fail Stop { why: "no file changed" } }
     if changed.len() > 20 { fail Stop { why: "${changed.len()} files changed, more than 20" } }
+    let .Some(ways) = grafel.languages.world_ways(lang.clone()) else { fail Stop { why: "no small world for $lang" } }
     let olds = old_frames("$dir/facts.before")?
     let entries = places(index.clone(), lang.clone())?
     let at_of: Map<str, Place> = Map.new()
@@ -252,13 +256,19 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
         let .Some(place) = at_of.get_cloned(p.clone()) else { fail Stop { why: "$p is not in syntax.index" } }
         let new = read_frame(fd, place, p.clone())?
         if outside(old.view_of()) != outside(new.view_of()) { fail Stop { why: "what other files see of $p changed" } }
+        // graph.db has the imports of the last run only: a module that is new is not known to lead anywhere yet.
+        if ways.by_import {
+            let before = grafel.world.modules(old.view_of())?
+            for m in grafel.world.modules(new.view_of())?.items_view() {
+                if !before.contains(m.clone()) { fail Stop { why: "a new import" } }
+            }
+        }
         saids.push(said(old.view_of())?)
         saids.push(said(new.view_of())?)
         let _ = paths.insert(p.clone())
         instead.insert(p.clone(), old)
     }
     if !others_same(dir.clone(), lang.clone()) { fail Stop { why: "another input of the linker changed" } }
-    let .Some(ways) = grafel.languages.world_ways(lang.clone()) else { fail Stop { why: "no small world for $lang" } }
     let picked = pick(index.clone(), lang.clone(), saids, ways)
     if picked.why != "" { fail Stop { why: picked.why.clone() } }
     let m = picked.files.len()

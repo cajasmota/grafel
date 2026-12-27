@@ -109,7 +109,7 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
             grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
             return true
         }
-        grafel.log_text(logdir.clone(), "grafel: java: linked whole: $why\n")?
+        grafel.log_text(logdir.clone(), "grafel: $lang: linked whole: $why\n")?
         grafel.world.others_forget(dir.clone())?
         let others: Vec<str> = []
         for i in 1..names.len() { others.push(names[i].clone()) }

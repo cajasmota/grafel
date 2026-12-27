@@ -55,6 +55,32 @@ pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
     Said { path, package, names, signature, calls, types, funs, imports }
 }
 
+/// The modules the `I` and `E` rows of a frame name, each with its row kind ("I " or "E " then the module).
+pub fn modules(frame: [u8]) -> Set<str> fails { grafel.wire.Corrupt } {
+    let out: Set<str> = Set.new()
+    let at: u64 = 0
+    let _ = grafel.wire.get_str(frame, mut at)?
+    while at < frame.len() {
+        let r = grafel.wire.get_row(frame, mut at)?
+        if (r.k == 'I' || r.k == 'E') && r.b.len() > 0 {
+            let kind = if r.k == 'I' { "I " } else { "E " }
+            let _ = out.insert("$kind${std.text.from_utf8_lossy(r.b)}")
+        }
+    }
+    out
+}
+
+/// True when the frame has an `E` row with a module: the file passes names on.
+pub fn reexports(frame: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let _ = grafel.wire.get_str(frame, mut at)?
+    while at < frame.len() {
+        let r = grafel.wire.get_row(frame, mut at)?
+        if r.k == 'E' && r.b.len() > 0 { return true }
+    }
+    false
+}
+
 /// A digest of what other files can see: the rows in order, by kind, a, b and c, with no places. Two frames with
 /// the same digest look the same to every other file. A frame that does not read is hashed as bytes instead.
 pub fn outside(frame: [u8]) -> [u8; 32] {
