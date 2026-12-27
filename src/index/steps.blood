@@ -793,7 +793,7 @@ priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files:
     if l == .TypeScript { grafel.cdk.discover(root, dir, pack_of(l)?, files)? }
     // Resolve reads the repository root from src.path to find the input files of the table.
     grafel.facts.write_publish("$dir/src.path", std.bytes.of_str(root))?
-    let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
+    let logdir = grafel.facts.list_into(dir.clone(), lang.clone(), s.anew.clone(), s.before.view_of())?
     let b = std.bytes.Bytes.new()
     b.push_str("files ${s.files}, with errors ${s.with_errors}, reused ${s.reused}\n")
     for p in s.problems { b.push_str("grafel: left out ${p.path}: ${p.why}\n") }

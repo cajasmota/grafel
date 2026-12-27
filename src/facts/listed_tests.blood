@@ -1,0 +1,11 @@
+namespace grafel.facts
+
+test "a list from another graph is refused" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/lst")?
+        std.sys.Fs.write("/lst/files.changed", b"from aa\nfile python a.py\n-file python gone.py\n".to_vec())?
+        assert listed_paths("/lst", "aa").is_some()
+        assert listed_paths("/lst", "bb").is_none()
+        assert listed_paths("/lst", "").is_none()
+    }
+}

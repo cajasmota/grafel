@@ -43,6 +43,26 @@ Written by `stage-db-edit` beside `graph.db`, for the steps after it; a graph.db
 
 The rows of changed files are compared before and after, with the links at both ends, and so are the nodes that belong to no file. The rows of `cross` are not in it: they are written again at each run.
 
+## The files read anew (`files.changed`)
+
+`<dir>/files.changed` lists the sources that stage-facts read anew since the finished graph.db. Its first line is `from <id>`,
+the id of that graph.db (`grafel.facts.db_record_id`). Then one line per source: `+file <lang> <path>` for a new source,
+`file <lang> <path>` for one whose content changed, and `-file <lang> <path>` for one the old index had and this run does not
+list. A run that stops keeps its lines when the list starts from the same graph.db; another graph's list is written anew.
+graph.db written whole removes it, with the `facts.before` of each language it names.
+
+`<lang>/facts.before` holds the old frames of the changed files, for the linker (T780): frames as in `syntax.facts`, one after
+another, each with a 4-byte little-endian length before it. The first string of a frame is its path. A frame that the old facts
+cannot give (damaged, or not there) is not written. A list that goes on keeps the frame of a path it has already.
+
+The search (`stage-db-search`) reads the list only when it starts from the graph it searches. It decides the listed files
+(one lookup by path each), the files with no row of their own path in `searched`, and the files of the nodes that `graph.changed`
+names. It drops the rows of the gone files (a row of `searched` with no file). Every other file is kept without being named.
+Group 0 (the nodes without a file, `cross` included) is written again only when `graph.changed` is missing, names a node with no
+path or a node from 1000000000 on, or the digest of `cross/lean.facts` is not the one kept in meta `search.rest`.
+Any other list (missing, damaged, from another graph) makes the search compare every file, as before. `search_stale` is stale
+exactly when the list starts from this graph and has lines.
+
 ## Steps (`src/steps/`)
 A step reads the graph and some files, and writes entities and links that no single language can know: CDK, following values, documents. `src/index/systems.blood` is the only list of them, in the order they run. `src/steps/` knows no technology: a step begins with `grafel.steps.begin(plan)`, which keeps the last result or says why it runs (`<step>: run: <why>` in `index.log`), and ends with `grafel.steps.end(running, seen)`.
 

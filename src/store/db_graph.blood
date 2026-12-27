@@ -1162,7 +1162,7 @@ priv fn say(text: str) needs { std.sys.Stdio } {
 /// The first step of `grafel index --lean --db`: makes `<dir>/graph.db.part` with the schema, the rows of the lean.facts of `langs`,
 /// the state and all indexes, and keeps the part open for `write_cross`.
 pub fn write_base(dir: str, langs: [str]) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
-    grafel.facts.db_forget(dir)?
+    grafel.facts.forget_whole(dir)?
     let db = bloody.sqlite.Db.open_new("$dir/graph.db")?
     let ok = try {
         tune_new(db)?

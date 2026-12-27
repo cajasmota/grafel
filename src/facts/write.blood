@@ -9,7 +9,8 @@ pub struct Options { workers: u64 = 3, calls: bool = false, no_calls: bool = fal
 /// A file that was left out of the output, and why.
 pub struct Problem { path: str, why: str }
 
-pub struct Stats { files: u64, with_errors: u64, reused: u64, problems: Vec<Problem> }
+/// `anew`: the sources read anew, as (`+file` new, `file` changed) and the path; `files.changed` takes them (listed.blood).
+pub struct Stats { files: u64, with_errors: u64, reused: u64, problems: Vec<Problem>, anew: Vec<(str, str)>, before: std.bytes.Bytes }
 
 /// Writes `dir/syntax.facts` (one frame per file, in list order) and `dir/syntax.index` from `files`. Files whose content hash is in the previous index
 /// are copied from the previous facts, not parsed. `gv` is what git says of them (else `no_git()`); `grammars` is the folder of the packs.
@@ -150,7 +151,13 @@ priv fn write_files(root: str, dir: str, packs: Vec<str>, l: grafel.syntax.Lang,
     defer { let _ = discarded(index_tmp) }
     defer { let _ = discarded(text_tmp) }
 
-    let stats = Stats { files: 0, with_errors: 0, reused: 0, problems: [] }
+    let stats = Stats { files: 0, with_errors: 0, reused: 0, problems: [], anew: [], before: std.bytes.Bytes.new() }
+    // A source the old index had and this run does not list is gone.
+    let listed: Set<str> = Set.new()
+    for f in files.clone() { let _ = listed.insert(f.clone()) }
+    for p in grafel.facts.index_paths(index.clone()) {
+        if !listed.contains(p.clone()) { stats.anew.push(("-file", p.clone())) }
+    }
     let entries = std.bytes.Bytes.new()
     let text_entries = std.bytes.Bytes.new()
     let written = write_rounds(shared, files, o, lim, facts_tmp, text_tmp, mut entries, mut text_entries, mut stats)?
@@ -215,10 +222,24 @@ priv fn write_rounds(shared: Shared, files: Vec<str>, o: Options, lim: Limits, t
             check(b.fatal)?
             for out in b.outs {
                 match out {
-                    .Gone => {}
+                    .Gone => stats.anew.push(("-file", files[i].clone())),
                     .Failed { why } => stats.problems.push(Problem { path: files[i].clone(), why: why.clone() }),
                     .Left { why } => stats.problems.push(Problem { path: files[i].clone(), why: why.clone() }),
                     .Kept { frame, content, has_error, reused, key, text } => {
+                        match shared.old.get_view(files[i].clone()) {
+                            .Some(o) => {
+                                if o.content != content {
+                                    stats.anew.push(("file", files[i].clone()))
+                                    // The old frame goes to facts.before for the linker; none when the old facts cannot give it.
+                                    let old_frame = if shared.old_bytes.len() > 0 { copied_in(shared.old_bytes.view_of(), o) } else { copied(shared.old_facts.clone(), o) }
+                                    if old_frame is .Some(fr) {
+                                        stats.before.push_u32_le(fr.len().to_u32())
+                                        stats.before.push_bytes(fr.view_of())
+                                    }
+                                }
+                            }
+                            .None => stats.anew.push(("+file", files[i].clone())),
+                        }
                         pending.push_bytes(frame)
                         if pending.len() >= 262144 {
                             std.sys.Fs.write_all(fd, pending.view_of())?

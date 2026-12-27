@@ -37,6 +37,16 @@ def dump(db):
     c.close(); return "".join(x + "\n" for x in sorted(L))
 
 
+def searched(db):
+    """The search rows by path, without their ids: an edited index must hold the rows a fresh one holds, and no more."""
+    try:
+        c = sqlite3.connect(pathlib.Path(os.path.abspath(db)).as_uri() + "?mode=ro", uri=True)
+        rows = c.execute("select path, hex(content), sig, rows, tokens from searched order by path, sig, rows, tokens").fetchall(); c.close()
+    except sqlite3.Error as e:
+        return f"searched: not read ({e})\n"
+    return "".join(f"searched {p} {h} {sig} {n} {t}\n" for p, h, sig, n, t in rows)
+
+
 EDIT_EXT = (".java", ".ts", ".tsx", ".js", ".py", ".go", ".cs")
 
 
@@ -83,7 +93,7 @@ def failed_text(cmd, r, index_dir):
 
 
 def edit_one(name):
-    """Edits a copy of the project three times. After each edit the index that was edited must equal an index made fresh."""
+    """Edits a copy of the project three times. After each edit the index that was edited must equal an index made fresh: the graph and the search rows by path."""
     src = project(name); tmp = tempfile.mkdtemp(prefix="grafel-edit-")
     env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -92,7 +102,7 @@ def edit_one(name):
         cmd = [PROGRAM, "index", p, folder]
         r = run(*cmd)
         if r.returncode: return False, failed_text(cmd, r, folder)
-        return True, dump(f"{folder}/graph.db")
+        return True, dump(f"{folder}/graph.db") + searched(f"{folder}/graph.db")
     try:
         shutil.copytree(src, p, ignore=lambda d, fs: ["expected"] if d == src else []); git = ("git", "-c", "user.name=t", "-c", "user.email=t")
         run("git", "init", "-q", cwd=p); run("git", "add", "-Af", cwd=p); run(*git, "commit", "-qm", "x", cwd=p)
