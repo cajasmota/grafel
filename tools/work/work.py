@@ -282,7 +282,7 @@ def run(key, lane):
     try:
         wt = worktree(cf, L, key)
         if cf.get("prepare"): sh(host, cf["prepare"], wt, 5, ok=True)
-        proof = lambda: sh(host, d["proof"], wt, 3)
+        proof = lambda: sh(host, d["proof"], wt, 15)
         if not d.get("starts_green") and proof().returncode == 0: result = "bad ticket"; raise Refused("the proof passes before the change")
         text = prefix(cf, epic); s = warm(L, lane, epic, text); body = ticket(item, wt, minutes)
         p, session, steps, say = ask(L, wt, body if s else text + "\n\n" + body, minutes, s)
