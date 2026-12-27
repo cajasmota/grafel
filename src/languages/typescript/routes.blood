@@ -1,0 +1,69 @@
+namespace grafel.resolve.typescript
+
+pub fn out_link(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
+    o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE })
+}
+
+/// The line where a file exports `name`: its declaration or export statement.
+priv fn exported_line(r: R, fi: u32, name: str) -> Option<u32> {
+    if fi >= r.meta.len().to_u32() { return .None }
+    let fm = r.meta[fi.to_u64()]
+    for i in 0..fm.exported.len() {
+        if fm.exported[i].0 == name { return .Some(fm.exported[i].1) }
+    }
+    .None
+}
+
+/// The project function node an exported name means, following re-exports and aliases.
+priv fn export_handler(mut r: R, p: Plan, fi: u32, name: str, depth: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if depth > 12 { return .None }
+    let .Some(dst) = export_of(r, fi, name, 0) else { return .None }
+    let tf = dst.0
+    let tn = dst.1.clone()
+    if has_alias(r, tf, tn) {
+        let c = resolve_alias(mut r, tf, tn, 0, 0)?
+        if c.hit is .Some(h) { return .Some(p.fun[h.t.to_u64()][h.m.to_u64()]) }
+        return .None
+    }
+    match mod_hit(r, tf, tn) {
+        .Some(h) => .Some(p.fun[h.t.to_u64()][h.m.to_u64()]),
+        .None => .None,
+    }
+}
+
+/// Routes that stand in a file's path: an endpoint for each exported handler of a route file.
+priv fn route_links(mut r: R, p: Plan, fi: u32, tables: [grafel.linkrules.RouteTable], path: str,
+    mut cache: grafel.linkrules.RouteCache, mut o: LOut, mut counts: Map<str, u64>) needs { std.sys.Fs } fails { grafel.wire.Corrupt }
+{
+    for ti in 0..tables.len() {
+        let t = tables[ti]
+        let .Some(rf) = grafel.linkrules.route_of_path(t, r.root.clone(), path.clone(), mut cache) else { continue }
+        if !grafel.linkrules.route_in_project(t, r.root.clone(), grafel.extract.common.dir_of(path.clone()), mut cache) { continue }
+        if rf.methods.len() > 0 {
+            let names: Vec<(str, u32)> = r.meta[fi.to_u64()].exported.clone()
+            let seen: Map<str, bool> = []
+            for i in 0..names.len() {
+                let nm = names[i].0.clone()
+                let want = false
+                for k in 0..rf.methods.len() {
+                    if rf.methods[k] == nm { want = true }
+                }
+                if !want || seen.contains(nm.clone()) { continue }
+                seen.insert(nm.clone(), true)
+                let .Some(handler) = export_handler(mut r, p, fi, nm.clone(), 0)? else { continue }
+                let at = o.ents.len().to_u32()
+                o.ents.push(LEnt { kind: 7, shared: false, name: "http:${nm}:${rf.address}", rule: rf.rule.clone(), line: names[i].1 })
+                out_link(mut o, handler, PENDING + at, 4, 16, names[i].1)
+                grafel.linkrules.hit_rule(mut counts, rf.rule.clone())
+            }
+        } else if rf.default_export != "" {
+            let .Some(line) = exported_line(r, fi, rf.default_export.clone()) else { continue }
+            let .Some(handler) = export_handler(mut r, p, fi, rf.default_export.clone(), 0)? else { continue }
+            let at = o.ents.len().to_u32()
+            o.ents.push(LEnt { kind: 7, shared: false, name: "http:${rf.verb}:${rf.address}", rule: rf.rule.clone(), line })
+            out_link(mut o, handler, PENDING + at, 4, 16, line)
+            grafel.linkrules.hit_rule(mut counts, rf.rule.clone())
+        }
+    }
+}
+

@@ -1,5 +1,5 @@
 [
-  {"language": "typescript", "names": ["tsconfig.json", "package.json", "next.config.js", "next.config.mjs", "next.config.ts"], "endings": [".prisma"]},
+  {"language": "typescript", "names": ["tsconfig.json", "package.json", "next.config.*"], "endings": [".prisma"]},
   {"language": "java", "names": ["application.yml", "application.yaml", "application.properties", "application-*.yml", "application-*.properties"]},
   {"language": "python", "names": ["pyproject.toml", "setup.cfg"]},
   {"language": "go", "names": ["go.mod"]},

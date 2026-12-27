@@ -1,0 +1,400 @@
+/// Route tables: addresses that stand in file and folder names.
+namespace grafel.linkrules
+
+// ---- route tables: addresses from file and folder names ----
+
+/// One segment rule: a leading and trailing part, and what to write in its place (`*`, `{name}`, or empty to omit).
+pub struct RouteSeg { prefix: str, suffix: str, replace: str }
+/// One router: where its files lie and which exports are addresses.
+pub struct RouteKind {
+    id: str, root: str, under: str, file: str, extensions: Vec<str>,
+    methods: Vec<str>, default_export: str, verb: str,
+}
+/// A framework's route table, read from a `.routes` file under `rules/<language>/`.
+pub struct RouteTable {
+    package: str, config: str, index: str, segments: Vec<RouteSeg>, routers: Vec<RouteKind>,
+}
+/// The address a route file makes, and which exports answer it.
+pub struct RouteFile {
+    rule: str, address: str, methods: Vec<str>, default_export: str, verb: str,
+}
+
+fn route_segments_of(file: str, who: str, c: std.json.Cursor) -> Vec<RouteSeg> fails { grafel.rules.BadRule, std.json.Bad, std.Malformed } {
+    json_want_kind(file, "$who: 'segments'", c, std.json.Kind.Array, "an array of objects")?
+    let out: Vec<RouteSeg> = []
+    let it = c
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => {
+                json_want_kind(file, "$who: a segment", e, std.json.Kind.Object, "an object")?
+                let prefix = ""
+                let suffix = ""
+                let replace = ""
+                let has_replace = false
+                let seen: Vec<str> = []
+                let it2 = e
+                loop {
+                    match it2.next_field()? {
+                        .None => break,
+                        .Some(f) => {
+                            let k = json_key(f.key_raw)?
+                            if seen.contains(k.clone()) { fail grafel.rules.BadRule { file: file.clone(), why: "$who: segment key '$k' appears twice" } }
+                            seen.push(k.clone())
+                            if k == "prefix" { prefix = json_want_str(file, "$who: segment 'prefix'", f.value)? }
+                            else if k == "suffix" { suffix = json_want_str(file, "$who: segment 'suffix'", f.value)? }
+                            else if k == "replace" { replace = json_want_str(file, "$who: segment 'replace'", f.value)?; has_replace = true }
+                            else { fail grafel.rules.BadRule { file: file.clone(), why: "$who: unknown segment key '$k'" } }
+                        }
+                    }
+                }
+                if prefix == "" || !has_replace {
+                    fail grafel.rules.BadRule { file: file.clone(), why: "$who: a segment needs 'prefix' and 'replace'" }
+                }
+                if replace != "" && replace != "*" && replace != "{name}" {
+                    fail grafel.rules.BadRule { file: file.clone(), why: "$who: segment replace is '$replace'; it must be '*', '{name}' or empty" }
+                }
+                out.push(RouteSeg { prefix, suffix, replace })
+            }
+        }
+    }
+    out
+}
+
+fn route_kinds_of(file: str, who: str, c: std.json.Cursor) -> Vec<RouteKind> fails { grafel.rules.BadRule, std.json.Bad, std.Malformed } {
+    json_want_kind(file, "$who: 'routers'", c, std.json.Kind.Array, "an array of objects")?
+    let out: Vec<RouteKind> = []
+    let it = c
+    loop {
+        match it.next_elem()? {
+            .None => break,
+            .Some(e) => {
+                json_want_kind(file, "$who: a router", e, std.json.Kind.Object, "an object")?
+                let id = ""
+                let root = ""
+                let under = ""
+                let fname = ""
+                let extensions: Vec<str> = []
+                let methods: Vec<str> = []
+                let default_export = ""
+                let verb = ""
+                let seen: Vec<str> = []
+                let it2 = e
+                loop {
+                    match it2.next_field()? {
+                        .None => break,
+                        .Some(f) => {
+                            let k = json_key(f.key_raw)?
+                            if seen.contains(k.clone()) { fail grafel.rules.BadRule { file: file.clone(), why: "$who: router key '$k' appears twice" } }
+                            seen.push(k.clone())
+                            if k == "id" { id = json_want_str(file, "$who: router 'id'", f.value)? }
+                            else if k == "root" { root = json_want_str(file, "$who: router 'root'", f.value)? }
+                            else if k == "under" { under = json_want_str(file, "$who: router 'under'", f.value)? }
+                            else if k == "file" { fname = json_want_str(file, "$who: router 'file'", f.value)? }
+                            else if k == "extensions" { extensions = json_want_strs(file, "$who: router 'extensions'", f.value)? }
+                            else if k == "methods" { methods = json_want_strs(file, "$who: router 'methods'", f.value)? }
+                            else if k == "default_export" { default_export = json_want_str(file, "$who: router 'default_export'", f.value)? }
+                            else if k == "verb" { verb = json_want_str(file, "$who: router 'verb'", f.value)? }
+                            else { fail grafel.rules.BadRule { file: file.clone(), why: "$who: unknown router key '$k'" } }
+                        }
+                    }
+                }
+                if id == "" || root == "" || extensions.len() == 0 {
+                    fail grafel.rules.BadRule { file: file.clone(), why: "$who: a router needs 'id', 'root' and 'extensions'" }
+                }
+                if default_export == "" && methods.len() == 0 {
+                    fail grafel.rules.BadRule { file: file.clone(), why: "$who: a router needs 'methods' or 'default_export'" }
+                }
+                if default_export != "" && verb == "" {
+                    fail grafel.rules.BadRule { file: file.clone(), why: "$who: a default export needs 'verb'" }
+                }
+                out.push(RouteKind { id, root, under, file: fname, extensions, methods, default_export, verb })
+            }
+        }
+    }
+    out
+}
+
+fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.BadRule, std.json.Bad, std.Malformed } {
+    let top = std.json.Cursor.new(text)
+    let whole = match top.next_doc()? {
+        .Some(d) => d,
+        .None => fail grafel.rules.BadRule { file: file.clone(), why: "the top level is missing" },
+    }
+    json_want_kind(file, "the top level", whole, std.json.Kind.Object, "an object")?
+    let package = ""
+    let config = ""
+    let index = "index"
+    let segments: Vec<RouteSeg> = []
+    let routers: Vec<RouteKind> = []
+    let seen: Vec<str> = []
+    let it = whole
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = json_key(f.key_raw)?
+                if seen.contains(k.clone()) { fail grafel.rules.BadRule { file: file.clone(), why: "key '$k' appears twice" } }
+                seen.push(k.clone())
+                if k == "package" { package = json_want_str(file, "'package'", f.value)? }
+                else if k == "config" { config = json_want_str(file, "'config'", f.value)? }
+                else if k == "index" { index = json_want_str(file, "'index'", f.value)? }
+                else if k == "segments" { segments = route_segments_of(file, "the table", f.value)? }
+                else if k == "routers" { routers = route_kinds_of(file, "the table", f.value)? }
+                else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key '$k'" } }
+            }
+        }
+    }
+    if package == "" || config == "" || routers.len() == 0 {
+        fail grafel.rules.BadRule { file: file.clone(), why: "a route table needs 'package', 'config' and 'routers'" }
+    }
+    RouteTable { package, config, index, segments, routers }
+}
+
+/// Reads every `.routes` table of one language folder, sorted by file name.
+pub fn read_route_tables(dir: str) -> Vec<RouteTable> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir)? {
+        if e.name.ends_with(".routes") { names.push(e.name.clone()) }
+    }
+    names.sort_by { a, b => a.cmp(b) }
+    let out: Vec<RouteTable> = []
+    for n in names {
+        let raw = std.sys.Fs.read("$dir/$n")?
+        let t = try { route_table_doc(n.clone(), raw.view_of())? } catch {
+            grafel.rules.BadRule { file, why } => fail grafel.rules.BadRule { file, why },
+            std.json.Bad { at, .. } => fail grafel.rules.BadRule { file: n.clone(), why: "$n: not valid JSON at byte $at" },
+            std.Malformed { .. } => fail grafel.rules.BadRule { file: n.clone(), why: "$n: not valid UTF-8" },
+        }
+        out.push(t)
+    }
+    out
+}
+
+fn route_parent(d: str) -> str {
+    let i = d.len()
+    while i > 0 {
+        i -= 1
+        if d.byte(i) == '/' { return d[0..i].clone() }
+    }
+    ""
+}
+
+fn route_components(path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) == '/' {
+            if i > from { out.push(path[from..i].clone()) }
+            from = i + 1
+        }
+    }
+    if from < path.len() { out.push(path[from..path.len()].clone()) }
+    out
+}
+
+fn route_split_ext(name: str) -> (str, str) {
+    let dot = name.len()
+    let i = name.len()
+    while i > 0 {
+        i -= 1
+        if name.byte(i) == '.' { dot = i; break }
+    }
+    if dot == name.len() { return (name.clone(), "") }
+    (name[0..dot].clone(), name[dot..name.len()].clone())
+}
+
+fn route_in_list(xs: [str], x: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == x { return true }
+    }
+    false
+}
+
+fn route_apply_seg(s: RouteSeg, seg: str) -> Option<str> {
+    if seg.len() < s.prefix.len() + s.suffix.len() { return .None }
+    if !seg.starts_with(s.prefix.clone()) || !seg.ends_with(s.suffix.clone()) { return .None }
+    if s.replace == "*" { return .Some("*") }
+    let inner = seg[s.prefix.len()..seg.len() - s.suffix.len()].clone()
+    if s.replace == "{name}" { return .Some("{$inner}") }
+    .Some("")
+}
+
+fn route_addr(t: RouteTable, segs: [str]) -> str {
+    let parts: Vec<str> = []
+    for i in 0..segs.len() {
+        let matched = false
+        for si in 0..t.segments.len() {
+            match route_apply_seg(t.segments[si], segs[i].clone()) {
+                .Some(x) => {
+                    if x != "" { parts.push(x.clone()) }
+                    matched = true
+                    break
+                }
+                .None => {}
+            }
+        }
+        if !matched { parts.push(segs[i].clone()) }
+    }
+    if parts.len() == 0 { return "/" }
+    "/${std.text.join(parts, "/")}"
+}
+
+fn route_prefix(comps: [str], n: u64) -> str {
+    let out: Vec<str> = []
+    for i in 0..n { out.push(comps[i].clone()) }
+    std.text.join(out, "/")
+}
+
+/// Answers kept for the run: whether a folder is a project folder, and whether it has the framework.
+pub struct RouteCache { seen: Map<str, bool> }
+
+pub fn new_route_cache() -> RouteCache { RouteCache { seen: [] } }
+
+/// Whether `rel` is a project folder: it holds a package.json or a config file.
+fn route_is_project_dir(t: RouteTable, root: str, rel: str, mut cache: RouteCache) -> bool needs { std.sys.Fs } {
+    let base = if rel == "" { root.clone() } else { "$root/$rel" }
+    let key = "p\n${t.config}\n$base"
+    if cache.seen.get_cloned(key.clone()) is .Some(v) { return v }
+    let yes = route_check_project_dir(t, base.clone())
+    cache.seen.insert(key, yes)
+    yes
+}
+
+fn route_check_project_dir(t: RouteTable, base: str) -> bool needs { std.sys.Fs } {
+    if route_read_file("$base/package.json") is .Some(_) { return true }
+    for e in route_list_dir(base) {
+        if e.name.starts_with(t.config.clone()) { return true }
+    }
+    false
+}
+
+/// The router a file belongs to and the address its folders and file name make.
+pub fn route_of_path(t: RouteTable, root: str, path: str, mut cache: RouteCache) -> Option<RouteFile> needs { std.sys.Fs } {
+    let comps = route_components(path)
+    if comps.len() < 2 { return .None }
+    let fname = comps[comps.len() - 1].clone()
+    let (stem, ext) = route_split_ext(fname)
+    for ri in 0..t.routers.len() {
+        let r = t.routers[ri]
+        if !route_in_list(r.extensions, ext.clone()) { continue }
+        // A route root sits beside a project folder or its `src`; deeper folders of that name are not roots.
+        let at = comps.len()
+        let best: u64 = 0
+        let has = false
+        for i in 0..comps.len() - 1 {
+            if comps[i] != r.root { continue }
+            let rel = route_prefix(comps, i)
+            let dir = if i > 0 && comps[i - 1] == "src" { route_prefix(comps, i - 1) } else { rel.clone() }
+            if route_is_project_dir(t, root.clone(), dir.clone(), mut cache) {
+                if !has || dir.len() >= best {
+                    at = i
+                    best = dir.len()
+                    has = true
+                }
+            }
+        }
+        if !has { continue }
+        if at + 1 >= comps.len() { continue }
+        let dirs: Vec<str> = []
+        for j in at + 1..comps.len() - 1 { dirs.push(comps[j].clone()) }
+        if r.file != "" {
+            if stem != r.file { continue }
+            let address = route_addr(t, dirs.clone())
+            return .Some(RouteFile { rule: r.id.clone(), address, methods: r.methods.clone(), default_export: "", verb: "" })
+        }
+        if r.under != "" {
+            if dirs.len() == 0 || dirs[0] != r.under { continue }
+        }
+        let segs = dirs.clone()
+        segs.push(stem.clone())
+        if segs.len() > 0 && segs[segs.len() - 1] == t.index {
+            segs = segs[0..segs.len() - 1].to_vec()
+        }
+        let address = route_addr(t, segs)
+        return .Some(RouteFile { rule: r.id.clone(), address, methods: [], default_export: r.default_export.clone(), verb: r.verb.clone() })
+    }
+    .None
+}
+
+fn route_package_has(b: [u8], name: str) -> bool fails { std.json.Bad, std.Malformed } {
+    let top = std.json.Cursor.new(b)
+    let whole = match top.next_doc()? {
+        .Some(d) => d,
+        .None => return false,
+    }
+    if whole.kind()? != std.json.Kind.Object { return false }
+    let it = whole
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                if json_key(f.key_raw)? == "dependencies" {
+                    if f.value.kind()? == std.json.Kind.Object {
+                        let di = f.value
+                        loop {
+                            match di.next_field()? {
+                                .None => break,
+                                .Some(g) => {
+                                    if json_key(g.key_raw)? == name { return true }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn route_read_file(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+fn route_list_dir(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    let found: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(path)?) } catch { std.sys.IoError { .. } => .None }
+    match found {
+        .Some(v) => v,
+        .None => [],
+    }
+}
+
+fn route_dir_has(t: RouteTable, root: str, d: str, mut cache: RouteCache) -> bool needs { std.sys.Fs } {
+    let base = if d == "" { root.clone() } else { "$root/$d" }
+    let key = "d\n${t.package}\n${t.config}\n$base"
+    if cache.seen.get_cloned(key.clone()) is .Some(v) { return v }
+    let yes = route_check_dir_has(t, root.clone(), d.clone())
+    cache.seen.insert(key, yes)
+    yes
+}
+
+fn route_check_dir_has(t: RouteTable, root: str, d: str) -> bool needs { std.sys.Fs } {
+    let pj = if d == "" { "$root/package.json" } else { "$root/$d/package.json" }
+    match route_read_file(pj) {
+        .Some(raw) => {
+            let ok = try { route_package_has(raw.view_of(), t.package.clone())? } catch {
+                std.json.Bad { .. } => false,
+                std.Malformed { .. } => false,
+            }
+            if ok { return true }
+        }
+        .None => {}
+    }
+    let dir = if d == "" { root.clone() } else { "$root/$d" }
+    for e in route_list_dir(dir) {
+        if e.name.starts_with(t.config.clone()) { return true }
+    }
+    false
+}
+
+/// Whether the framework of `t` is present at or above `folder` (a package dependency or a config file).
+pub fn route_in_project(t: RouteTable, root: str, folder: str, mut cache: RouteCache) -> bool needs { std.sys.Fs } {
+    let d = folder.clone()
+    loop {
+        if route_dir_has(t, root.clone(), d.clone(), mut cache) { return true }
+        if d == "" { break }
+        d = route_parent(d)
+    }
+    false
+}

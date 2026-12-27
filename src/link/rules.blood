@@ -871,7 +871,7 @@ fn model_table_doc(file: str, text: [u8]) -> ModelTable fails { grafel.rules.Bad
         .Some(d) => d,
         .None => fail grafel.rules.BadRule { file: file.clone(), why: "the top level is missing" },
     }
-    mt_want_kind(file, "the top level", whole, std.json.Kind.Object, "an object")?
+    json_want_kind(file, "the top level", whole, std.json.Kind.Object, "an object")?
     let check = std.json.Cursor.new(text)
     let _ = check.next_doc()?
     if check.next_doc()?.is_some() {
@@ -884,21 +884,21 @@ fn model_table_doc(file: str, text: [u8]) -> ModelTable fails { grafel.rules.Bad
         match it.next_field()? {
             .None => break,
             .Some(f) => {
-                let k = mt_key(f.key_raw)?
+                let k = json_key(f.key_raw)?
                 if seen.contains(k) { fail grafel.rules.BadRule { file: file.clone(), why: "key '$k' appears twice" } }
                 seen.push(k.clone())
-                if k == "id" { r.id = mt_want_str(file, "id", f.value)? }
-                else if k == "owner_base" { r.owner_base = mt_want_str(file, "owner_base", f.value)? }
-                else if k == "model_builder" { r.model_builder = mt_want_str(file, "model_builder", f.value)? }
-                else if k == "set_type" { r.set_type = mt_want_str(file, "set_type", f.value)? }
-                else if k == "query_types" { r.query_types = mt_want_strs(file, "query_types", f.value)? }
-                else if k == "set_method" { r.set_method = mt_want_str(file, "set_method", f.value)? }
-                else if k == "entity_method" { r.entity_method = mt_want_str(file, "entity_method", f.value)? }
-                else if k == "table_method" { r.table_method = mt_want_str(file, "table_method", f.value)? }
-                else if k == "table_attribute" { r.table_attribute = mt_want_str(file, "table_attribute", f.value)? }
-                else if k == "config_interface" { r.config_interface = mt_want_str(file, "config_interface", f.value)? }
-                else if k == "writes" { r.writes = mt_want_strs(file, "writes", f.value)? }
-                else if k == "owner_writes" { r.owner_writes = mt_want_strs(file, "owner_writes", f.value)? }
+                if k == "id" { r.id = json_want_str(file, "id", f.value)? }
+                else if k == "owner_base" { r.owner_base = json_want_str(file, "owner_base", f.value)? }
+                else if k == "model_builder" { r.model_builder = json_want_str(file, "model_builder", f.value)? }
+                else if k == "set_type" { r.set_type = json_want_str(file, "set_type", f.value)? }
+                else if k == "query_types" { r.query_types = json_want_strs(file, "query_types", f.value)? }
+                else if k == "set_method" { r.set_method = json_want_str(file, "set_method", f.value)? }
+                else if k == "entity_method" { r.entity_method = json_want_str(file, "entity_method", f.value)? }
+                else if k == "table_method" { r.table_method = json_want_str(file, "table_method", f.value)? }
+                else if k == "table_attribute" { r.table_attribute = json_want_str(file, "table_attribute", f.value)? }
+                else if k == "config_interface" { r.config_interface = json_want_str(file, "config_interface", f.value)? }
+                else if k == "writes" { r.writes = json_want_strs(file, "writes", f.value)? }
+                else if k == "owner_writes" { r.owner_writes = json_want_strs(file, "owner_writes", f.value)? }
                 else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key '$k'" } }
             }
         }
@@ -917,21 +917,21 @@ fn model_table_doc(file: str, text: [u8]) -> ModelTable fails { grafel.rules.Bad
     r
 }
 
-fn mt_key(raw: [u8]) -> str fails { std.Malformed } {
+pub fn json_key(raw: [u8]) -> str fails { std.Malformed } {
     std.text.from_utf8_slice(raw)?
 }
 
-fn mt_want_kind(file: str, what: str, c: std.json.Cursor, want: std.json.Kind, expected: str) fails { grafel.rules.BadRule, std.json.Bad } {
+pub fn json_want_kind(file: str, what: str, c: std.json.Cursor, want: std.json.Kind, expected: str) fails { grafel.rules.BadRule, std.json.Bad } {
     if c.kind()? != want { fail grafel.rules.BadRule { file: file.clone(), why: "$what must be $expected" } }
 }
 
-fn mt_want_str(file: str, what: str, c: std.json.Cursor) -> str fails { grafel.rules.BadRule, std.json.Bad } {
-    mt_want_kind(file, what, c, std.json.Kind.Str, "a string")?
+pub fn json_want_str(file: str, what: str, c: std.json.Cursor) -> str fails { grafel.rules.BadRule, std.json.Bad } {
+    json_want_kind(file, what, c, std.json.Kind.Str, "a string")?
     c.as_str()?
 }
 
-fn mt_want_strs(file: str, what: str, c: std.json.Cursor) -> Vec<str> fails { grafel.rules.BadRule, std.json.Bad } {
-    mt_want_kind(file, what, c, std.json.Kind.Array, "an array of strings")?
+pub fn json_want_strs(file: str, what: str, c: std.json.Cursor) -> Vec<str> fails { grafel.rules.BadRule, std.json.Bad } {
+    json_want_kind(file, what, c, std.json.Kind.Array, "an array of strings")?
     let out: Vec<str> = []
     let it = c
     loop {

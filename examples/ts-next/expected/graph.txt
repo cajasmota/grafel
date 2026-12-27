@@ -1,0 +1,96 @@
+GET -CALLS-> log  :4
+GET -IMPLEMENTS-> http:GET:/api/links  :3
+GET -IMPLEMENTS-> http:GET:/api/links/{id}  :1
+GET -IMPLEMENTS-> http:GET:/api/optional/*  :1
+GET -IMPLEMENTS-> http:GET:/api/reexport  :1
+GET -IMPLEMENTS-> http:GET:/api/users  :1
+GET -IMPLEMENTS-> http:GET:/api/values  :3
+GET -IMPLEMENTS-> http:GET:/api/x  :1
+PATCH -IMPLEMENTS-> http:PATCH:/api/links/{id}  :5
+POST -CALLS-> save  :8
+POST -IMPLEMENTS-> http:POST:/api/links  :7
+POST -IMPLEMENTS-> http:POST:/api/reexport  :1
+POST -IMPLEMENTS-> http:POST:/api/widgets/*  :1
+POST -IMPLEMENTS-> http:PUT:/api/links  :11
+endpoint http:ANY:/api/app/route  pages/api/app/route.ts:5  [next-pages-api]
+endpoint http:ANY:/api/users  pages/api/users/index.ts:1  [next-pages-api]
+endpoint http:ANY:/api/users/{id}  pages/api/users/[id].ts:1  [next-pages-api]
+endpoint http:DELETE:/api/links  src/app/api/links/route.ts:17  [next-app-route]
+endpoint http:GET:/api/aliased  src/app/api/aliased/route.ts:1  [next-app-route]
+endpoint http:GET:/api/links  src/app/api/links/route.ts:3  [next-app-route]
+endpoint http:GET:/api/links/{id}  src/app/api/links/[id]/route.ts:1  [next-app-route]
+endpoint http:GET:/api/optional/*  src/app/@slot/api/optional/[[...rest]]/route.ts:1  [next-app-route]
+endpoint http:GET:/api/reexport  src/app/api/reexport/route.ts:1  [next-app-route]
+endpoint http:GET:/api/users  apps/web/app/api/users/route.ts:1  [next-app-route]
+endpoint http:GET:/api/values  src/app/api/values/route.ts:3  [next-app-route]
+endpoint http:GET:/api/x  apps/app/app/api/x/route.ts:1  [next-app-route]
+endpoint http:PATCH:/api/links/{id}  src/app/api/links/[id]/route.ts:5  [next-app-route]
+endpoint http:POST:/api/links  src/app/api/links/route.ts:7  [next-app-route]
+endpoint http:POST:/api/reexport  src/app/api/reexport/route.ts:1  [next-app-route]
+endpoint http:POST:/api/widgets/*  src/app/(group)/api/widgets/[...rest]/route.ts:1  [next-app-route]
+endpoint http:PUT:/api/links  src/app/api/links/route.ts:11  [next-app-route]
+field config.runtime: -  :1
+field plain.ts.value: -  :0
+field route.ts.POST: -  :0
+field route.ts.config: -  :0
+file [id].ts  -:0
+file about.tsx  -:0
+file handlers.ts  -:0
+file handlers.ts  -:0
+file handlers.ts  -:0
+file index.ts  -:0
+file page.tsx  -:0
+file page.tsx  -:0
+file plain.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file workspace.ts  -:0
+function About  pages/about.tsx:1
+function Docs  src/app/api/docs/page.tsx:1
+function GET  apps/app/app/api/x/route.ts:1
+function GET  apps/web/app/api/users/route.ts:1
+function GET  pages/api/app/route.ts:1
+function GET  src/app/@slot/api/optional/[[...rest]]/route.ts:1
+function GET  src/app/api/docs/page.tsx:5
+function GET  src/app/api/links/[id]/route.ts:1
+function GET  src/app/api/links/route.ts:3
+function GET  src/app/api/reexport/handlers.ts:1
+function GET  src/app/api/star/handlers.ts:1
+function GET  src/app/api/values/route.ts:3
+function GET  src/app/page.tsx:5
+function GET  src/lib/app/route.ts:1
+function PATCH  src/app/api/links/[id]/route.ts:5
+function POST  src/app/(group)/api/widgets/[...rest]/route.ts:1
+function POST  src/app/api/links/route.ts:7
+function POST  src/app/api/reexport/handlers.ts:5
+function Page  src/app/page.tsx:1
+function handle  src/app/api/aliased/handlers.ts:1
+function handler  pages/api/app/route.ts:5
+function handler  pages/api/users/[id].ts:1
+function handler  pages/api/users/index.ts:1
+function handler  src/app/api/links/route.ts:13
+function list  pages/api/users/index.ts:5
+function log  src/app/api/links/route.ts:19
+function one  pages/api/users/[id].ts:5
+function save  src/app/api/links/route.ts:23
+function withWorkspace  src/lib/workspace.ts:1
+handle -IMPLEMENTS-> http:GET:/api/aliased  :1
+handler -CALLS-> list  :2
+handler -CALLS-> log  :14
+handler -CALLS-> one  :2
+handler -IMPLEMENTS-> http:ANY:/api/app/route  :5
+handler -IMPLEMENTS-> http:ANY:/api/users  :1
+handler -IMPLEMENTS-> http:ANY:/api/users/{id}  :1
+handler -IMPLEMENTS-> http:DELETE:/api/links  :17
+route.ts -IMPORTS-> workspace.ts  :1
+type config  src/app/api/values/route.ts:1

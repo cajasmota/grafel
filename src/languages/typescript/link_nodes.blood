@@ -1,14 +1,14 @@
 namespace grafel.resolve.typescript
 
 priv const NODE_NONE: u32 = 4294967295
-priv const PENDING: u32 = 2147483648
+pub const PENDING: u32 = 2147483648
 
-priv struct Plan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<Vec<u32>> }
+pub struct Plan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<Vec<u32>> }
 
 @derive(Copy)
-priv struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32 }
-priv struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
-priv struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
+pub struct LLink { from: u32, to: u32, line: u32, kind: u8, bound: u8, text: u32 }
+pub struct LEnt { kind: u8, shared: bool, name: str, rule: str, line: u32 }
+pub struct LOut { links: Vec<LLink>, ents: Vec<LEnt>, texts: Vec<str> }
 
 struct TableRef { name: str, rule: str, line: u32 }
 struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str>, rule: str }
@@ -511,10 +511,6 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
     p
 }
 
-priv fn out_link(mut o: LOut, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
-    o.links.push(LLink { from, to, line, kind, bound, text: NODE_NONE })
-}
-
 priv fn out_text(mut o: LOut, from: u32, kind: u8, bound: u8, line: u32, move text: str) {
     let at = o.texts.len().to_u32()
     o.texts.push(text)
@@ -693,8 +689,8 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
 }
 
 priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta,
-    mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut o: LOut, mut st: Stats)
-    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut o: LOut, mut st: Stats)
+    needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     r.fi = fi
     // The previous file's body is still current here, so loading this one cannot evict it.
@@ -768,6 +764,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         }
     }
     lean_framework(mut r, rules, p, rows, annotations, path, mut o, mut st.rules)?
+    route_links(mut r, p, fi, tables, path.clone(), mut cache, mut o, mut st.rules)?
     let ftypes = r.p.files[fi.to_u64()].types.clone()
     for k in 0..ftypes.len() {
         let tid = ftypes[k]
@@ -783,7 +780,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
 /// the file is closed (the same bytes keep the old one).
 pub fn lean_run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.LibType>) -> Stats
     needs { std.sys.Clock, std.sys.Fs }
-    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule }
 {
     let s = lean_write(dir, rules, move lib)?
     let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
@@ -792,7 +789,7 @@ pub fn lean_run(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.
 
 priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, grafel.rules.LibType>) -> Stats
     needs { std.sys.Fs }
-    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, grafel.rules.BadRule }
 {
     grafel.wire.check_facts(dir)?
     let r = load(dir, move lib)?
@@ -810,10 +807,12 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let unk = function_names(r, p)
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
+    let route_tables = grafel.linkrules.read_route_tables("rules/typescript")?
+    let route_cache = grafel.linkrules.new_route_cache()
     let outs: Vec<LOut> = []
     for fi in 0..r.p.files.len() {
         let o = LOut { links: [], ents: [], texts: [] }
-        resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, mut rows, mut spare, mut o, mut st)?
+        resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, route_tables, mut route_cache, mut rows, mut spare, mut o, mut st)?
         outs.push(move o)
     }
     // Rule nodes, in the order their entities first appeared.

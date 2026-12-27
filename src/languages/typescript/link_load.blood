@@ -22,6 +22,8 @@ struct FileMeta {
     lazies: Vec<(str, str)>
     handlers: Vec<(u32, u32, str, str)>
     cjs: Vec<(str, str)>
+    /// Names the file exports, with the line of the export or declaration.
+    exported: Vec<(str, u32)>
 }
 
 /// Everything the resolver keeps. The declarations stay for the whole run. Which file is being looked at
@@ -120,12 +122,13 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
     let off = at
     let path = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
-    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [] }
+    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], exported: [] }
     for i in 0..rows.len() {
         if rows[i].k == 'K' {
-            parse_meta(mut fm, rows[i].s, rows[i].e, rows[i].a, rows[i].b, rows[i].c)?
+            parse_meta(mut fm, rows[i].s, rows[i].e, rows[i].a, rows[i].b, rows[i].c, rows[i].l)?
         }
     }
+    for i in 0..rows.len() { if rows[i].k == 'E' { fm.exported.push((text(rows[i].a), rows[i].l)) } }
     let has_offer = rows_import_offer(rows.view_of(), of)
     let kept: Vec<grafel.wire.Row> = []
     for i in 0..rows.len() {
@@ -173,7 +176,7 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
     r.p.files.push(move file)
 }
 
-fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8]) fails { grafel.wire.Corrupt } {
+fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8], line: u32) fails { grafel.wire.Corrupt } {
     let a = text(action)
     if a == "alias" {
         fm.aliases.push((text(b), c.to_vec()))
@@ -190,6 +193,8 @@ fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8]) 
         fm.handlers.push((s, e, text(b), text(c)))
     } else if a == "cjs" {
         fm.cjs.push((text(b), text(c)))
+    } else if a == "export" {
+        fm.exported.push((text(b), line))
     }
 }
 

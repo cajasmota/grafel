@@ -1,0 +1,5 @@
+GET -IMPLEMENTS-> http:GET:/api/configured  :1
+endpoint http:GET:/api/configured  src/app/api/configured/route.ts:1  [next-app-route]
+file next.config.ts  -:0
+file route.ts  -:0
+function GET  src/app/api/configured/route.ts:1

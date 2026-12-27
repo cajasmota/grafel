@@ -166,8 +166,7 @@ priv fn end_line_of(t: bloody.treesitter.Tree, n: u32) -> u32 {
     if n == bloody.treesitter.NONE { return 0 }
     t.end_line(n)
 }
-
-priv fn add(ids: Kinds, t: bloody.treesitter.Tree, n: u32, k: u8, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+pub fn add(ids: Kinds, t: bloody.treesitter.Tree, n: u32, k: u8, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k, s: start_of(ids, t, n), e: end_of(t, n), l: line_of(t, n), el: end_line_of(t, n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
 
@@ -597,7 +596,7 @@ priv fn trim_prefix(s: [u8], prefix: [u8]) -> Vec<u8> {
     s.to_vec()
 }
 
-priv fn starts_with(s: [u8], prefix: [u8]) -> bool {
+pub fn starts_with(s: [u8], prefix: [u8]) -> bool {
     if prefix.len() > s.len() { return false }
     grafel.extract.common.bytes_eq(s[0..prefix.len()], prefix)
 }
@@ -1043,4 +1042,5 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
             a: b"handler".to_vec(), b: key_text(t, src, prop), c: key_text(t, src, items[0]) })
         out.push(fn_row(ids, t, src, lv, lv, b"grafel:handler".to_vec()))
     }
+    extra_exports(ids, t, src, mut out)
 }
