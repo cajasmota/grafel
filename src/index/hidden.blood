@@ -210,6 +210,15 @@ priv fn world_clear(root: str) needs { std.sys.Fs } {
     try { if std.sys.Fs.exists(root.clone())? { std.sys.Fs.remove_tree(root.clone())? } } catch { _ => () }
 }
 
+/// "" when the world's links put into the old lean.facts leave what every file says as it was, else what is wrong.
+priv fn put_same(old: [u8], wlean: [u8], path: str) -> str fails { grafel.wire.Corrupt } {
+    let all = grafel.world.lean_paths(old)?
+    let one: Set<str> = Set.new()
+    let _ = one.insert(path.clone())
+    let put = try { grafel.world.world_put(old, wlean, one)? } catch { grafel.world.Stop { why } => return why }
+    if grafel.world.world_said(put.view_of(), all.clone())? == grafel.world.world_said(old, all)? { "" } else { "another file says something else" }
+}
+
 /// The lines for one path: `same`, or `other` with up to five lines that differ, or `none` with the reason.
 priv fn world_line(lang: str, dir: str, path: str, ways: grafel.world.Ways) -> str
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.sqlite.DbFlat }
@@ -235,7 +244,12 @@ priv fn world_line(lang: str, dir: str, path: str, ways: grafel.world.Ways) -> s
     if linked != "" { return "none $linked $path" }
     let known = world_texts("$dir/$lang/lean.facts", path.clone())?
     let world = world_texts("$wdir/lean.facts", path.clone())?
-    if known == world { return "same $n $path" }
+    if known == world {
+        let old = std.sys.Fs.read("$dir/$lang/lean.facts")?
+        let wlean = std.sys.Fs.read("$wdir/lean.facts")?
+        let why = put_same(old.view_of(), wlean.view_of(), path.clone())?
+        return if why == "" { "same $n $path" } else { "other put $path: $why" }
+    }
     let mine: Set<str> = Set.new()
     for t in known { let _ = mine.insert(t.clone()) }
     let theirs: Set<str> = Set.new()

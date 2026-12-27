@@ -1,0 +1,40 @@
+namespace grafel.world
+
+// The links (from, to) of a lean.facts, in order.
+fn links_of(b: [u8]) -> Vec<(u64, u64)> fails { grafel.wire.Corrupt } {
+    let out: Vec<(u64, u64)> = []
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    while grafel.lean.next_rec(b, mut at, false, mut r)? {
+        if r.tag == 'L' { out.push((r.a.to_u64(), r.to)) }
+    }
+    out
+}
+
+test "a changed call in one file: the other file's links and numbers stay, the new target is the old number" {
+    // Nodes: repo 0, a.blood 1, b.blood 2, f 3 (in a), g 4 (in b). A.f calls B.g; the world has B.g call A.f now.
+    let names = ["", "a.blood", "b.blood", "f", "g"]
+    let old = lean_of(names, [
+        ('N', [0, 0, 0, 0, 0, 0, 0, 0]),
+        ('N', [2, 5, 1, 0, 1, 0, 0, 0]),
+        ('N', [2, 5, 1, 0, 2, 0, 0, 0]),
+        ('N', [4, 12, 0, 2, 3, 0, 1, 3]),
+        ('N', [4, 12, 0, 3, 4, 0, 1, 3]),
+        ('L', [3, 1, 0, 8, 2]),
+    ])
+    let world = lean_of(names, [
+        ('N', [0, 0, 0, 0, 0, 0, 0, 0]),
+        ('N', [2, 5, 1, 0, 1, 0, 0, 0]),
+        ('N', [2, 5, 1, 0, 2, 0, 0, 0]),
+        ('N', [4, 12, 0, 2, 3, 0, 1, 3]),
+        ('N', [4, 12, 0, 3, 4, 0, 2, 4]),
+        ('L', [4, 1, 0, 6, 2]),
+        ('L', [3, 1, 0, 8, 2]),
+    ])
+    let paths: Set<str> = Set.new()
+    let _ = paths.insert("b.blood")
+    let out = world_put(old.view_of(), world.view_of(), paths)?
+    // A.f's link stays with its old target; B.g's new call goes to A.f, which is node 3.
+    let links = links_of(out.view_of())?
+    assert links.len() == 2 && links[0] == (3, 8) && links[1] == (4, 6)
+}

@@ -45,13 +45,13 @@ fn put_frame(mut out: std.bytes.Bytes, record: [u8]) {
 }
 
 /// A node of a lean.facts with its numbers as the record gives them.
-priv struct WNode { kind: u8, form: u8, owner: u32, file: u32, name: u32, line: u32, length: u32 }
+pub struct WNode { kind: u8, form: u8, owner: u32, file: u32, name: u32, line: u32, length: u32 }
 
 /// A link: its source node, kind, bound, target (2 * node, or 2 * string + 1 for an outside name) and line.
 priv struct WLink { src: u32, kind: u8, bound: u8, to: u64, line: u32 }
 
 /// A field of a node: its owner, name string, type string and line.
-priv struct WField { owner: u32, name: u32, typ: u32, line: u32 }
+pub struct WField { owner: u32, name: u32, typ: u32, line: u32 }
 
 /// A fact beside: its subject (a node, or with the top bit a link by its place), key and value strings.
 priv struct WFact { subject: u32, key: u32, value: u32 }
@@ -82,7 +82,14 @@ pub fn world_said(facts: [u8], paths: Set<str>) -> Vec<str> fails { grafel.wire.
         } else if t == 'R' {
             rules.push(r.a)
         } else if t == 'P' {
-            beside.push(WFact { subject: r.a, key: r.b, value: r.c })
+            // A fact beside follows its node (0) or its link (1), the last one written.
+            if r.a == 0 && nodes.len() > 0 {
+                beside.push(WFact { subject: (nodes.len() - 1).to_u32(), key: r.b, value: r.c })
+            } else if r.a == 1 && links.len() > 0 {
+                beside.push(WFact { subject: (links.len() - 1).to_u32() + 2147483648, key: r.b, value: r.c })
+            } else {
+                fail grafel.wire.Corrupt { at }
+            }
         }
     }
     let ws = nodes.view_of()
@@ -151,7 +158,7 @@ pub fn world_said(facts: [u8], paths: Set<str>) -> Vec<str> fails { grafel.wire.
 }
 
 /// The names from the repository down, joined by `/`, for a folder or a file.
-priv fn chain(nodes: [WNode], strs: [str], i: u32) -> str {
+pub fn chain(nodes: [WNode], strs: [str], i: u32) -> str {
     let n = nodes[i.to_u64()]
     let own = strs[n.name.to_u64()].clone()
     if n.owner == grafel.lean.NONE_NODE || nodes[n.owner.to_u64()].kind == 0 { return own }
@@ -159,7 +166,7 @@ priv fn chain(nodes: [WNode], strs: [str], i: u32) -> str {
 }
 
 /// The path of the file a node is in: a folder or a file is its own path.
-priv fn path_of(nodes: [WNode], strs: [str], i: u64) -> str {
+pub fn path_of(nodes: [WNode], strs: [str], i: u64) -> str {
     let n = nodes[i]
     if n.kind == 1 || n.kind == 2 { return chain(nodes, strs, i.to_u32()) }
     if n.file == grafel.lean.NONE_NODE { return "" }
@@ -167,7 +174,7 @@ priv fn path_of(nodes: [WNode], strs: [str], i: u64) -> str {
 }
 
 /// The shown name: a member of a type is the type's shown name and its own name, joined by `.`.
-priv fn shown(nodes: [WNode], strs: [str], i: u64) -> str {
+pub fn shown(nodes: [WNode], strs: [str], i: u64) -> str {
     let n = nodes[i]
     if n.kind == 1 || n.kind == 2 { return chain(nodes, strs, i.to_u32()) }
     let own = strs[n.name.to_u64()].clone()
