@@ -1,0 +1,18 @@
+- id: spring-start-bean
+  on: method
+  annotations: {Bean: {}, PostConstruct: {}}
+  emit:
+    - {fact: called by, value: "Spring, at the start"}
+
+- id: spring-start-runner
+  on: method
+  implements: [org.springframework.boot.CommandLineRunner, org.springframework.boot.ApplicationRunner]
+  method_name: run
+  emit:
+    - {fact: called by, value: "Spring, at the start"}
+
+- id: spring-end-predestroy
+  on: method
+  annotations: {PreDestroy: {}}
+  emit:
+    - {fact: called by, value: "Spring, at the end"}

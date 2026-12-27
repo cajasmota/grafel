@@ -1,0 +1,5 @@
+name: Spring Kafka
+language: java
+type: messaging
+packages: [org.springframework.kafka.annotation]
+uses: []

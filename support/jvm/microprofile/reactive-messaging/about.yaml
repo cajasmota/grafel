@@ -1,0 +1,5 @@
+name: MicroProfile Reactive Messaging
+language: java
+type: messaging
+packages: [org.eclipse.microprofile.reactive.messaging]
+uses: []

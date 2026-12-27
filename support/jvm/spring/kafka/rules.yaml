@@ -1,0 +1,6 @@
+- id: spring-kafka-listener
+  on: method
+  annotations: {KafkaListener: {}}
+  vars: {topic: {args: [topics, value]}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}

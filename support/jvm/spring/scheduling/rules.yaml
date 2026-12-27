@@ -1,0 +1,26 @@
+- id: spring-scheduled-cron
+  on: method
+  annotations: {Scheduled: {}}
+  vars: {when: {args: [cron]}}
+  emit:
+    - {kind: Schedule, name: "{when}", in: TRIGGERS}
+
+- id: spring-scheduled-fixed-rate
+  on: method
+  annotations: {Scheduled: {}}
+  vars: {when: {args: [fixedRate, fixedRateString]}}
+  emit:
+    - {kind: Schedule, name: "every {when} ms", in: TRIGGERS}
+
+- id: spring-scheduled-fixed-delay
+  on: method
+  annotations: {Scheduled: {}}
+  vars: {when: {args: [fixedDelay, fixedDelayString]}}
+  emit:
+    - {kind: Schedule, name: "every {when} ms after the end", in: TRIGGERS}
+
+- id: spring-async
+  on: method
+  annotations: {Async: {}}
+  emit:
+    - {fact: runs, value: beside}

@@ -1,0 +1,6 @@
+OrderListener.java -IMPORTS-> outside ext:org.springframework.kafka.annotation.KafkaListener  :1
+OrderListener.onOrder -SUBSCRIBES_TO-> orders.placed  :6
+file OrderListener.java  -:0  [com.example.orders]
+function OrderListener.onOrder  com/example/orders/OrderListener.java:6  [String]
+topic orders.placed  -:6  [spring-kafka-listener]
+type OrderListener  com/example/orders/OrderListener.java:5

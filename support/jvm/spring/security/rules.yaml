@@ -1,0 +1,29 @@
+- id: spring-preauthorize
+  on: method
+  annotations: {PreAuthorize: {}}
+  vars: {expr: {args: [value], join: ", "}}
+  emit:
+    - {fact: guard, value: "{expr}"}
+
+- id: spring-preauthorize
+  on: class
+  annotations: {PreAuthorize: {}}
+  inherit: methods
+  vars: {expr: {args: [value], join: ", "}}
+  emit:
+    - {fact: guard, value: "{expr}"}
+
+- id: spring-secured
+  on: method
+  annotations: {Secured: {}, RolesAllowed: {}}
+  vars: {role: {args: [value], join: ", "}}
+  emit:
+    - {fact: guard, value: "{role}"}
+
+- id: spring-secured
+  on: class
+  annotations: {Secured: {}, RolesAllowed: {}}
+  inherit: methods
+  vars: {role: {args: [value], join: ", "}}
+  emit:
+    - {fact: guard, value: "{role}"}

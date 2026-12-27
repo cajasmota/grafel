@@ -1,0 +1,7 @@
+- id: jaxrs-client
+  on: method
+  class_any: [RegisterRestClient]
+  annotations: {GET: {verb: GET}, POST: {verb: POST}, PUT: {verb: PUT}, DELETE: {verb: DELETE}, PATCH: {verb: PATCH}}
+  vars: {verb: {}, path: {join: path, parts: [{on: class, annotation: Path, args: [value]}, {annotation: Path, args: [value]}]}}
+  emit:
+    - {fact: http, value: "{verb} {path}"}

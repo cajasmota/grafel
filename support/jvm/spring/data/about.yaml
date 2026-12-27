@@ -1,0 +1,5 @@
+name: Spring Data
+language: java
+type: data
+packages: [org.springframework.data.repository, org.springframework.data.jpa.repository]
+uses: [jakarta/persistence]

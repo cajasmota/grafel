@@ -1,0 +1,16 @@
+Prices -PUBLISHES_TO-> audit  :10
+Prices.alert -PUBLISHES_TO-> price-alerts  :15
+Prices.java -IMPORTS-> outside ext:jakarta.inject.Inject  :1
+Prices.java -IMPORTS-> outside ext:org.eclipse.microprofile.reactive.messaging.Channel  :1
+Prices.java -IMPORTS-> outside ext:org.eclipse.microprofile.reactive.messaging.Emitter  :1
+Prices.java -IMPORTS-> outside ext:org.eclipse.microprofile.reactive.messaging.Incoming  :1
+Prices.java -IMPORTS-> outside ext:org.eclipse.microprofile.reactive.messaging.Outgoing  :1
+Prices.onPrice -SUBSCRIBES_TO-> price-updates  :12
+field Prices.audit: Emitter<String>  :9
+file Prices.java  -:0  [com.example.messaging]
+function Prices.alert  com/example/messaging/Prices.java:15
+function Prices.onPrice  com/example/messaging/Prices.java:12  [String]
+topic audit  -:10  [reactive-messaging-emitter]
+topic price-alerts  -:15  [reactive-messaging-producer]
+topic price-updates  -:12  [reactive-messaging-consumer]
+type Prices  com/example/messaging/Prices.java:9

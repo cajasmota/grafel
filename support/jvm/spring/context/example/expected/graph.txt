@@ -1,0 +1,16 @@
+Setup -IMPLEMENTS-> outside ext:org.springframework.boot.ApplicationRunner  :9
+Setup.java -IMPORTS-> outside ext:jakarta.annotation.PostConstruct  :1
+Setup.java -IMPORTS-> outside ext:jakarta.annotation.PreDestroy  :1
+Setup.java -IMPORTS-> outside ext:org.springframework.boot.ApplicationArguments  :1
+Setup.java -IMPORTS-> outside ext:org.springframework.boot.ApplicationRunner  :1
+Setup.java -IMPORTS-> outside ext:org.springframework.context.annotation.Bean  :1
+fact Setup.close called by = Spring, at the end
+fact Setup.init called by = Spring, at the start
+fact Setup.run called by = Spring, at the start
+fact Setup.setup called by = Spring, at the start
+file Setup.java  -:0  [com.example.boot]
+function Setup.close  com/example/boot/Setup.java:16
+function Setup.init  com/example/boot/Setup.java:13
+function Setup.run  com/example/boot/Setup.java:19  [ApplicationArguments]
+function Setup.setup  com/example/boot/Setup.java:10
+type Setup  com/example/boot/Setup.java:9

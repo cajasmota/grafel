@@ -1,0 +1,5 @@
+name: Spring events
+language: java
+type: framework
+packages: [org.springframework.context.event, org.springframework.transaction.event, org.springframework.context]
+uses: []

@@ -1,0 +1,7 @@
+StockClient.item -REQUESTS-> http:GET:/stock/items/{}  :8
+StockClient.java -IMPORTS-> outside ext:org.springframework.cloud.openfeign.FeignClient  :1
+endpoint http:GET:/stock/items/{}  -:0
+fact StockClient.item http = GET /stock/items/{id}
+file StockClient.java  -:0  [com.example.billing]
+function StockClient.item  com/example/billing/StockClient.java:8  [String]
+type StockClient  com/example/billing/StockClient.java:6

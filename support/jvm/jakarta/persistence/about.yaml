@@ -1,0 +1,5 @@
+name: JPA
+language: java
+type: data
+packages: [jakarta.persistence]
+uses: []

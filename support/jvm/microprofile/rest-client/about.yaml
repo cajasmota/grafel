@@ -1,0 +1,5 @@
+name: MicroProfile REST Client
+language: java
+type: web
+packages: [org.eclipse.microprofile.rest.client.inject]
+uses: []

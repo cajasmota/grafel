@@ -12,5 +12,18 @@ vendor/built-x86_64/
 /dist/
 libs/*/vendor/built*/
 # written by the build from support/ (grafel support)
-/rules/python/flask.json
-/rules/python/fastapi.json
+/rules/python/web-flask.json
+/rules/python/web-fastapi.json
+/rules/java/jakarta-rest.json
+/rules/java/jakarta-persistence.json
+/rules/java/microprofile-rest-client.json
+/rules/java/microprofile-reactive-messaging.json
+/rules/java/spring-mvc.json
+/rules/java/spring-openfeign.json
+/rules/java/spring-kafka.json
+/rules/java/spring-scheduling.json
+/rules/java/spring-events.json
+/rules/java/spring-security.json
+/rules/java/spring-transaction.json
+/rules/java/spring-context.json
+/rules/java/spring-data.json

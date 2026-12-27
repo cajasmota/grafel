@@ -1,0 +1,15 @@
+- id: jpa-table
+  on: class
+  annotations: {Table: {}}
+  class_any: [Entity]
+  vars: {table: {args: [name]}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "table:{table}", shared: true, in: MAPS_TO}
+
+- id: jpa-entity-table
+  on: class
+  annotations: {Entity: {}}
+  class_none: [Table]
+  vars: {table: {self: snake}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "table:{table}", shared: true, in: MAPS_TO}

@@ -1,0 +1,15 @@
+0 0 * * * * -TRIGGERS-> Jobs.hourly  :7
+Jobs.java -IMPORTS-> outside ext:org.springframework.scheduling.annotation.Async  :1
+Jobs.java -IMPORTS-> outside ext:org.springframework.scheduling.annotation.Scheduled  :1
+every 1000 ms after the end -TRIGGERS-> Jobs.drain  :13
+every 5000 ms -TRIGGERS-> Jobs.poll  :10
+fact Jobs.send runs = beside
+file Jobs.java  -:0  [com.example.jobs]
+function Jobs.drain  com/example/jobs/Jobs.java:13
+function Jobs.hourly  com/example/jobs/Jobs.java:7
+function Jobs.poll  com/example/jobs/Jobs.java:10
+function Jobs.send  com/example/jobs/Jobs.java:16
+schedule 0 0 * * * *  com/example/jobs/Jobs.java:7  [spring-scheduled-cron]
+schedule every 1000 ms after the end  com/example/jobs/Jobs.java:13  [spring-scheduled-fixed-delay]
+schedule every 5000 ms  com/example/jobs/Jobs.java:10  [spring-scheduled-fixed-rate]
+type Jobs  com/example/jobs/Jobs.java:6

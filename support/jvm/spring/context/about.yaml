@@ -1,0 +1,5 @@
+name: Spring beans
+language: java
+type: framework
+packages: [org.springframework.context.annotation, org.springframework.boot, jakarta.annotation]
+uses: []

@@ -1,0 +1,5 @@
+name: Spring Cloud OpenFeign
+language: java
+type: web
+packages: [org.springframework.cloud.openfeign]
+uses: []

@@ -1,0 +1,22 @@
+- id: spring-event-listener
+  on: method
+  annotations: {EventListener: {}, TransactionalEventListener: {}}
+  vars: {topic: {args: [classes, value], param: 0, take: type}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}
+
+- id: spring-publish
+  on: call
+  type: org.springframework.context.ApplicationEventPublisher
+  method: publishEvent
+  vars: {t: {arg: 0, take: type}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{t}", shared: true, in: PUBLISHES_TO}
+
+- id: spring-publish
+  on: call
+  type: org.springframework.context.ApplicationContext
+  method: publishEvent
+  vars: {t: {arg: 0, take: type}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{t}", shared: true, in: PUBLISHES_TO}

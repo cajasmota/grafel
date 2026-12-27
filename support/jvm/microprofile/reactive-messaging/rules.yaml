@@ -1,0 +1,20 @@
+- id: reactive-messaging-consumer
+  on: method
+  annotations: {Incoming: {}}
+  vars: {topic: {args: [value]}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}
+
+- id: reactive-messaging-producer
+  on: method
+  annotations: {Outgoing: {}}
+  vars: {topic: {args: [value]}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}
+
+- id: reactive-messaging-emitter
+  on: field
+  annotations: {Channel: {}}
+  vars: {topic: {args: [value]}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}

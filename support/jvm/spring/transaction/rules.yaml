@@ -1,0 +1,6 @@
+- id: spring-transactional
+  on: method
+  annotations: {Transactional: {}}
+  vars: {propagation: {args: [propagation], enum: true, default: REQUIRED, lower: true, join: ", ", when: {arg: readOnly, value: true, text: "read only"}}}
+  emit:
+    - {fact: transaction, value: "{propagation}"}

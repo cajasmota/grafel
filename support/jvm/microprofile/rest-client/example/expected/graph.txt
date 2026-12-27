@@ -1,0 +1,11 @@
+CatalogClient.add -REQUESTS-> http:POST:/catalog/items  :13
+CatalogClient.item -REQUESTS-> http:GET:/catalog/items/{}  :9
+CatalogClient.java -IMPORTS-> outside ext:org.eclipse.microprofile.rest.client.inject.RegisterRestClient  :1
+endpoint http:GET:/catalog/items/{}  -:0
+endpoint http:POST:/catalog/items  -:0
+fact CatalogClient.add http = POST /catalog/items
+fact CatalogClient.item http = GET /catalog/items/{id}
+file CatalogClient.java  -:0  [com.example.client]
+function CatalogClient.add  com/example/client/CatalogClient.java:13  [String]
+function CatalogClient.item  com/example/client/CatalogClient.java:9  [String]
+type CatalogClient  com/example/client/CatalogClient.java:6

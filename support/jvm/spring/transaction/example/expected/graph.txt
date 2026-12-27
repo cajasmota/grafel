@@ -1,0 +1,8 @@
+Ledger.java -IMPORTS-> outside ext:org.springframework.transaction.annotation.Propagation  :1
+Ledger.java -IMPORTS-> outside ext:org.springframework.transaction.annotation.Transactional  :1
+fact Ledger.post transaction = requires_new
+fact Ledger.total transaction = required, read only
+file Ledger.java  -:0  [com.example.billing]
+function Ledger.post  com/example/billing/Ledger.java:10
+function Ledger.total  com/example/billing/Ledger.java:7
+type Ledger  com/example/billing/Ledger.java:6

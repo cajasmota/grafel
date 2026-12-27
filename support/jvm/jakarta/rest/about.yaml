@@ -1,0 +1,5 @@
+name: JAX-RS
+language: java
+type: web
+packages: [jakarta.ws.rs]
+uses: []

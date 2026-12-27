@@ -1,0 +1,8 @@
+ItemResource.add -IMPLEMENTS-> http:POST:/items  :11
+ItemResource.get -IMPLEMENTS-> http:GET:/items/{id}  :7
+endpoint http:GET:/items/{id}  com/example/jaxrs/ItemResource.java:7  [jaxrs-endpoint]
+endpoint http:POST:/items  com/example/jaxrs/ItemResource.java:11  [jaxrs-endpoint]
+file ItemResource.java  -:0  [com.example.jaxrs]
+function ItemResource.add  com/example/jaxrs/ItemResource.java:11  [String]
+function ItemResource.get  com/example/jaxrs/ItemResource.java:7  [String]
+type ItemResource  com/example/jaxrs/ItemResource.java:5

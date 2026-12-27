@@ -1,7 +1,7 @@
 /// The folders of support/: each about.yaml and rules.yaml, checked together and written as one JSON table per folder.
 namespace grafel.support
 
-/// A folder below support/: its path under support/, and its name (the last part of the path).
+/// A folder below support/: its path under support/, and its table name: the path below its first part, joined by `-`.
 struct Place { rel: str, name: str }
 
 /// One folder with its about.yaml read, and its rules.yaml when it has one.
@@ -22,11 +22,12 @@ pub fn folder_of(rel: str, name: str, about: [u8], has_rules: bool, rules: [u8],
     Folder { rel: rel.clone(), name: name.clone(), language: ab.language.clone(), packages: ab.packages.clone(), has_rules: has_rules, rules: rs }
 }
 
-/// Every package is in one folder only, and every rule id in one folder only. A folder may repeat an id: one id is
+/// Every package is in one folder only, every table name in one language once, and every rule id in one folder only. A folder may repeat an id: one id is
 /// a family of rules, one per method. Then one table per folder with rules.
 pub fn tables(folders: Vec<Folder>) -> Vec<Table> fails { BadSupport } {
     let packages: Vec<Seen> = []
     let ids: Vec<Seen> = []
+    let tables_seen: Vec<Seen> = []
     let out: Vec<Table> = []
     for f in folders {
         let place = "support/${f.rel}"
@@ -44,6 +45,7 @@ pub fn tables(folders: Vec<Folder>) -> Vec<Table> fails { BadSupport } {
             jsons.push(r.json.clone())
         }
         if f.has_rules {
+            seen_once(mut tables_seen, "$language/${f.name}", "table $language/${f.name}", place.clone())?
             let body = std.text.join(jsons, ",\n ")
             out.push(Table { language: language.clone(), name: f.name.clone(), text: "[\n $body\n]\n" })
         }
@@ -63,13 +65,14 @@ fn seen_once(mut seen: Vec<Seen>, key: str, what: str, place: str) fails { BadSu
     seen.push(Seen { key: key.clone(), place: place.clone() })
 }
 
-/// Every folder below `rel` of `base`, by name, except the example folders.
-fn folders_below(base: str, rel: str, mut out: Vec<Place>) needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Every folder below `rel` of `base`, by path, except the example folders. `below` is the name so far, without the first part.
+fn folders_below(base: str, rel: str, below: str, mut out: Vec<Place>) needs { std.sys.Fs } fails { std.sys.IoError } {
     for e in std.sys.Fs.list(std.path.join(base.clone(), rel.clone()))? {
         if e.kind is .Dir && e.name != "example" {
             let sub = if rel == "" { e.name.clone() } else { "$rel/${e.name}" }
-            out.push(Place { rel: sub.clone(), name: e.name.clone() })
-            folders_below(base.clone(), sub, mut out)?
+            let name = if rel == "" { "" } else if below == "" { e.name.clone() } else { "$below-${e.name}" }
+            out.push(Place { rel: sub.clone(), name: name.clone() })
+            folders_below(base.clone(), sub, name, mut out)?
         }
     }
 }
@@ -78,12 +81,15 @@ fn folders_below(base: str, rel: str, mut out: Vec<Place>) needs { std.sys.Fs } 
 pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport, std.sys.IoError } {
     let base = std.path.join(root, "support")
     let places: Vec<Place> = []
-    folders_below(base.clone(), "", mut places)?
+    folders_below(base.clone(), "", "", mut places)?
     let folders: Vec<Folder> = []
     for p in places {
         let dir = std.path.join(base.clone(), p.rel.clone())
         let has_about = std.sys.Fs.exists(std.path.join(dir.clone(), "about.yaml"))?
         let has_rules = std.sys.Fs.exists(std.path.join(dir.clone(), "rules.yaml"))?
+        if p.name == "" && has_about {
+            fail BadSupport { why: "support/${p.rel}: a folder of a technology is below its first part, e.g. support/jvm/spring/data" }
+        }
         if !has_about {
             if has_rules { fail BadSupport { why: "support/${p.rel}: rules.yaml needs about.yaml beside it, which names the language" } }
             continue
