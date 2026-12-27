@@ -1,0 +1,75 @@
+namespace grafel.resolve.typescript
+
+/// A member's type, and where it is declared. `t` is NONE for a member of an object shape or none at all.
+struct FieldAt { typ: grafel.types.Typ, t: u32, f: u64 }
+
+fn method_index(r: R, t: u32, name: str) -> Option<u64> {
+    let i = t.to_u64()
+    for m in 0..r.p.types[i].methods.len() {
+        if r.p.types[i].methods[m].name == name { return .Some(m) }
+    }
+    .None
+}
+
+fn find_method(mut r: R, t: grafel.types.Typ, name: str) -> Called fails { grafel.wire.Corrupt } {
+    let c = chain(mut r, t)?
+    for i in 0..c.levels.len() {
+        if method_index(r, c.levels[i].t, name) is .Some(m) {
+            return Called { hit: .Some(grafel.types.Hit { t: c.levels[i].t, m: m.to_u32(), bind: c.levels[i].bind.clone() }), libs: c.libs.clone(), ext: "" }
+        }
+    }
+    Called { hit: .None, libs: c.libs.clone(), ext: "" }
+}
+
+fn no_field(move typ: grafel.types.Typ) -> FieldAt { FieldAt { typ: move typ, t: grafel.types.NONE, f: 0 } }
+
+fn shape_member(t: grafel.types.Typ, name: str) -> grafel.types.Typ {
+    for i in 0..t.o.len() {
+        if t.o[i].0 == name { return t.o[i].1.clone() }
+    }
+    grafel.types.unknown()
+}
+
+fn field_of(mut r: R, t: grafel.types.Typ, name: str) -> FieldAt fails { grafel.wire.Corrupt } {
+    if t.shape { return no_field(shape_member(t, name)) }
+    let c = chain(mut r, t)?
+    for i in 0..c.levels.len() {
+        let owner = c.levels[i].t
+        if field_index(r, owner, name) is .Some(f) {
+            let o = owner.to_u64()
+            if r.p.types[o].kind == "enum" { return FieldAt { typ: grafel.types.project(owner, []), t: owner, f } }
+            let written = r.p.types[o].fields[f].typ.clone()
+            let file = r.p.types[o].file
+            if written != "" {
+                let found = typ(mut r, written, file, owner, no_method())?
+                return FieldAt { typ: grafel.types.subst(found, c.levels[i].bind), t: owner, f }
+            }
+            let init = r.p.types[o].fields[f].init.clone()
+            let s = r.p.types[o].fields[f].s
+            let mark = enter(mut r, file)?
+            let found = infer(mut r, init, s)?
+            leave(mut r, mark)
+            return FieldAt { typ: grafel.types.subst(found, c.levels[i].bind), t: owner, f }
+        }
+    }
+    no_field(grafel.types.unknown())
+}
+
+fn infer_member(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let x0 = part(p, 0)?
+    let t = infer(mut r, e[x0.from..x0.to], pos)?
+    let x1 = part(p, 1)?
+    let name = text(e[x1.from..x1.to])
+    let x = field_of(mut r, t, name)?
+    if x.typ.known() { return x.typ.clone() }
+    if t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module" {
+        let file = r.p.types[t.p.to_u64()].file
+        if export_of(r, file, name, 0) is .Some(h) {
+            let mark = enter(mut r, h.0)?
+            let v = name_type(mut r, h.1)?
+            leave(mut r, mark)
+            return v
+        }
+    }
+    grafel.types.unknown()
+}

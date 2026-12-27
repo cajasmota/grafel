@@ -1,0 +1,89 @@
+namespace grafel.resolve.typescript
+
+fn method_in(r: R, t: u32, p: u32) -> u32 {
+    let i = t.to_u64()
+    let best = grafel.types.NONE
+    let size: u32 = 4294967295
+    for m in 0..r.p.types[i].methods.len() {
+        if r.p.types[i].methods[m].s <= p && p < r.p.types[i].methods[m].e {
+            let sz = r.p.types[i].methods[m].e - r.p.types[i].methods[m].s
+            if sz <= size {
+                size = sz
+                best = m.to_u32()
+            }
+        }
+    }
+    best
+}
+
+fn method_at(r: R, p: u32) -> Mref {
+    let t = type_at(r, p)
+    while t != grafel.types.NONE {
+        let m = method_in(r, t, p)
+        if m != grafel.types.NONE { return Mref { t, i: m } }
+        t = r.p.types[t.to_u64()].parent
+    }
+    no_method()
+}
+
+fn visible(r: R, name: str, pos: u32) -> Option<(u32, str, Vec<u8>)> {
+    match r.arena[r.cur.to_u64()].locals.get_view(name) {
+        .None => .None,
+        .Some(ls) => {
+            let best: Option<u64> = .None
+            for i in 0..ls.len() {
+                // The innermost visible scope wins; function declarations are visible before they appear.
+                if ls[i].s <= pos && pos < ls[i].e {
+                    let better = match best {
+                        .None => true,
+                        .Some(b) => ls[i].e - ls[i].s <= ls[b].e - ls[b].s || ls[i].e < ls[b].e,
+                    }
+                    if better { best = .Some(i) }
+                }
+            }
+            match best {
+                .Some(b) => .Some((ls[b].s, text(ls[b].b), ls[b].c.clone())),
+                .None => .None,
+            }
+        }
+    }
+}
+
+fn local_type(mut r: R, name: str, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
+    let .Some(x) = visible(r, name, pos) else { return .None }
+    let (s, written, value) = x
+    if written != "" {
+        let m = method_at(r, s)
+        let at = type_at(r, s)
+        return .Some(typ(mut r, written, r.fi, at, m)?)
+    }
+    if dotted_name(value)? == name { return .Some(grafel.types.unknown()) }
+    .Some(infer(mut r, value, s)?)
+}
+
+fn is_local(r: R, name: str, pos: u32) -> bool {
+    match r.arena[r.cur.to_u64()].locals.get_view(name) {
+        .None => false,
+        .Some(ls) => {
+            for i in 0..ls.len() {
+                if ls[i].s <= pos && pos < ls[i].e { return true }
+            }
+            false
+        }
+    }
+}
+
+fn namespaces_at(r: R, fi: u32, pos: u32) -> Vec<u32> {
+    let found: Vec<(u32, u32)> = []
+    let types = r.p.files[fi.to_u64()].types
+    for i in 0..types.len() {
+        let t = types[i].to_u64()
+        if r.p.types[t].kind == "namespace" && r.p.types[t].s <= pos && pos < r.p.types[t].e {
+            found.push((r.p.types[t].s, types[i]))
+        }
+    }
+    found.sort_by { a, b => b.0.cmp(a.0) }
+    let out: Vec<u32> = []
+    for i in 0..found.len() { out.push(found[i].1) }
+    out
+}

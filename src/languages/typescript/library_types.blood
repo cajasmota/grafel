@@ -1,0 +1,49 @@
+namespace grafel.resolve.typescript
+
+fn one(move t: grafel.types.Typ) -> Vec<grafel.types.Typ> {
+    let a: Vec<grafel.types.Typ> = []
+    a.push(move t)
+    a
+}
+
+fn promise_of(move t: grafel.types.Typ) -> grafel.types.Typ { lib_of("Promise", one(move t)) }
+
+fn element(mut r: R, t: grafel.types.Typ) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let c = chain(mut r, t)?
+    for i in 0..c.libs.len() {
+        if c.libs[i].l == "tuple" && c.libs[i].a.len() > 0 { return c.libs[i].a[0].clone() }
+        if r.p.lib_method(c.libs[i], "[]") is .Some(h) { return grafel.types.subst(grafel.types.lib_typ(h.spec), h.bind) }
+    }
+    grafel.types.unknown()
+}
+
+fn put_var(mut b: Vec<(str, grafel.types.Typ)>, name: str, val: grafel.types.Typ) {
+    put_member(mut b, name, val)
+}
+
+fn lib_result(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32, h: grafel.types.LibHit, explicit: Option<grafel.types.Typ>) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let (ret, _, _) = cut(h.spec, '|')
+    let b = h.bind.clone()
+    put_var(mut b, "$$R", grafel.types.unknown())
+    put_var(mut b, "$$T", grafel.types.unknown())
+    put_var(mut b, "$$1", grafel.types.unknown())
+    let given = false
+    if explicit is .Some(x) {
+        given = true
+        put_var(mut b, "$$T", x)
+        put_var(mut b, "$$1", x)
+    }
+    if !given && p.len() > 2 && ret.contains("$$T") {
+        let t = infer(mut r, e[p.at(2).from..p.at(2).to], pos)?
+        put_var(mut b, "$$T", t)
+    }
+    if p.len() > 2 && ret.contains("$$R") {
+        let t = result_of(mut r, e[p.at(2).from..p.at(2).to], pos)?
+        put_var(mut b, "$$R", grafel.types.awaited(t))
+    }
+    if p.len() > 3 && !given && ret.contains("$$1") {
+        let t = infer(mut r, e[p.at(3).from..p.at(3).to], pos)?
+        put_var(mut b, "$$1", t)
+    }
+    grafel.types.subst(grafel.types.lib_typ(ret), b)
+}

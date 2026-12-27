@@ -1,0 +1,19 @@
+namespace grafel.resolve.typescript
+
+/// Where the inside of a wrapper is: the call under `w` (awaited), then under `g` (explicit type argument).
+fn unwrapped(e: [u8]) -> grafel.wire.Span fails { grafel.wire.Corrupt } {
+    let at = grafel.wire.Span { from: 0, to: e.len() }
+    if e.len() > 0 && e[0] == 'w' { at = part(grafel.wire.split(e)?, 0)? }
+    at
+}
+
+fn part(p: grafel.wire.Parts, i: u64) -> grafel.wire.Span fails { grafel.wire.Corrupt } {
+    if i >= p.len() { fail grafel.wire.Corrupt { at: i } }
+    p.at(i)
+}
+
+fn dotted_name(e: [u8]) -> str fails { grafel.wire.Corrupt } {
+    if e.len() <= 1 || e[0] != 'v' { return "" }
+    let p = grafel.wire.split(e)?
+    text(e[p.at(0).from..p.at(0).to])
+}

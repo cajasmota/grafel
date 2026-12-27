@@ -1,0 +1,66 @@
+namespace grafel.resolve.typescript
+
+fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'S' {
+        let out: Vec<str> = []
+        let x0 = part(p, 0)?
+        out.push(text(e[x0.from..x0.to]))
+        return .Some(out)
+    }
+    if tag == '[' {
+        let out: Vec<str> = []
+        for i in 0..p.len() {
+            let .Some(v) = consts(mut r, e[p.at(i).from..p.at(i).to], pos, d + 1)? else { return .None }
+            for k in 0..v.len() { out.push(v[k].clone()) }
+        }
+        return .Some(out)
+    }
+    if tag == '+' {
+        let x0 = part(p, 0)?
+        let a = consts(mut r, e[x0.from..x0.to], pos, d + 1)?
+        let x1 = part(p, 1)?
+        let b = consts(mut r, e[x1.from..x1.to], pos, d + 1)?
+        if a is .Some(x) {
+            if b is .Some(y) {
+                if x.len() == 1 && y.len() == 1 {
+                    let left = x[0].clone()
+                    let right = y[0].clone()
+                    let out: Vec<str> = ["$left$right"]
+                    return .Some(out)
+                }
+            }
+        }
+        return .None
+    }
+    let found = no_field(grafel.types.unknown())
+    if tag == 'f' {
+        let x0 = part(p, 0)?
+        let recv = infer(mut r, e[x0.from..x0.to], pos)?
+        let x1 = part(p, 1)?
+        found = field_of(mut r, recv, text(e[x1.from..x1.to]))?
+    } else if tag == 'v' {
+        let x0 = part(p, 0)?
+        let b = binding(r, r.fi, text(e[x0.from..x0.to]))
+        if b.lib == "" && b.f != grafel.types.NONE {
+            let mo = mod_of(r, b.f)
+            found = field_of(mut r, grafel.types.project(mo, []), b.name)?
+        }
+    }
+    if found.t == grafel.types.NONE { return .None }
+    field_value(mut r, found.t, found.f, d)?
+}
+
+fn field_value(mut r: R, t: u32, f: u64, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let i = t.to_u64()
+    let init = r.p.types[i].fields[f].init.clone()
+    if init.len() == 0 { return .None }
+    let file = r.p.types[i].file
+    let s = r.p.types[i].fields[f].s
+    let mark = enter(mut r, file)?
+    let v = consts(mut r, init, s, d + 1)?
+    leave(mut r, mark)
+    v
+}
