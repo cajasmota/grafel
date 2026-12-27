@@ -1,0 +1,5 @@
+name: "CodeDeploy"
+language: any
+type: cloud
+packages: [aws-codedeploy]
+uses: []

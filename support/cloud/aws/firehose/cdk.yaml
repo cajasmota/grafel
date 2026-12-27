@@ -1,0 +1,32 @@
+classes:
+  "aws-kinesisfirehose.DeliveryStream":
+    "kind": "delivery-stream"
+    "physical": "deliveryStreamName"
+    "links":
+      - "from": "source"
+        "to": "self"
+        "link": "TRIGGERS"
+      - "from": "sourceStream"
+        "to": "self"
+        "link": "TRIGGERS"
+  "aws-kinesisfirehose.CfnDeliveryStream":
+    "kind": "delivery-stream"
+    "physical": "deliveryStreamName"
+    "links":
+      - "from": "kinesisStreamSourceConfiguration.kinesisStreamArn"
+        "to": "self"
+        "link": "TRIGGERS"
+      - "from": "self"
+        "to": "s3DestinationConfiguration.bucketArn"
+        "link": "MAY_WRITE"
+      - "from": "self"
+        "to": "extendedS3DestinationConfiguration.bucketArn"
+        "link": "MAY_WRITE"
+      - "from": "self"
+        "to": "extendedS3DestinationConfiguration.processingConfiguration.processors.*.parameters.*.parameterValue"
+        "link": "TRIGGERS"
+methods:
+  "delivery-stream":
+    "grantPutRecords":
+      - "SENDS_TO"
+    "grant": "actions"

@@ -1,0 +1,5 @@
+name: "Firehose"
+language: any
+type: cloud
+packages: [aws-kinesisfirehose]
+uses: []

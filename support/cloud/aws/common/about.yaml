@@ -1,0 +1,5 @@
+name: "Common CDK"
+language: any
+type: cloud
+packages: [core, constructs, custom-resources]
+uses: []

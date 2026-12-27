@@ -1,0 +1,114 @@
+classes:
+  "aws-stepfunctions.Pass":
+    "state": "Pass"
+  "aws-stepfunctions.Choice":
+    "state": "Choice"
+  "aws-stepfunctions.Succeed":
+    "state": "Succeed"
+  "aws-stepfunctions.Fail":
+    "state": "Fail"
+  "aws-stepfunctions.Wait":
+    "state": "Wait"
+  "aws-stepfunctions.Map":
+    "state": "Map"
+  "aws-stepfunctions.DistributedMap":
+    "state": "Map"
+  "aws-stepfunctions.Parallel":
+    "state": "Parallel"
+  "aws-stepfunctions-tasks.LambdaInvoke":
+    "state": "Task"
+    "target":
+      - "lambdaFunction"
+  "aws-stepfunctions-tasks.LambdaInvocation":
+    "state": "Task"
+    "target":
+      - "lambdaFunction"
+  "aws-stepfunctions-tasks.SqsSendMessage":
+    "state": "Task"
+    "target":
+      - "queue"
+    "action": "sqs:SendMessage"
+  "aws-stepfunctions-tasks.SnsPublish":
+    "state": "Task"
+    "target":
+      - "topic"
+    "action": "sns:Publish"
+  "aws-stepfunctions-tasks.DynamoGetItem":
+    "state": "Task"
+    "target":
+      - "table"
+    "action": "dynamodb:GetItem"
+  "aws-stepfunctions-tasks.DynamoPutItem":
+    "state": "Task"
+    "target":
+      - "table"
+    "action": "dynamodb:PutItem"
+  "aws-stepfunctions-tasks.DynamoUpdateItem":
+    "state": "Task"
+    "target":
+      - "table"
+    "action": "dynamodb:UpdateItem"
+  "aws-stepfunctions-tasks.DynamoDeleteItem":
+    "state": "Task"
+    "target":
+      - "table"
+    "action": "dynamodb:DeleteItem"
+  "aws-stepfunctions-tasks.EventBridgePutEvents":
+    "state": "Task"
+    "target":
+      - "entries.*.eventBus"
+    "action": "events:PutEvents"
+  "aws-stepfunctions-tasks.StepFunctionsStartExecution":
+    "state": "Task"
+    "target":
+      - "stateMachine"
+    "action": "states:StartExecution"
+  "aws-stepfunctions-tasks.EcsRunTask":
+    "state": "Task"
+    "target":
+      - "taskDefinition"
+  "aws-stepfunctions-tasks.GlueStartJobRun":
+    "state": "Task"
+  "aws-stepfunctions-tasks.BatchSubmitJob":
+    "state": "Task"
+  "aws-stepfunctions-tasks.CodeBuildStartBuild":
+    "state": "Task"
+  "aws-stepfunctions-tasks.EmrCreateCluster":
+    "state": "Task"
+  "aws-stepfunctions-tasks.AthenaStartQueryExecution":
+    "state": "Task"
+  "aws-stepfunctions-tasks.SageMakerCreateTrainingJob":
+    "state": "Task"
+  "aws-stepfunctions-tasks.HttpInvoke":
+    "state": "Task"
+  "aws-stepfunctions-tasks.BedrockInvokeModel":
+    "state": "Task"
+  "aws-stepfunctions-tasks.EvaluateExpression":
+    "state": "Task"
+  "aws-stepfunctions-tasks.GlueDataBrewStartJobRun":
+    "state": "Task"
+  "aws-stepfunctions-tasks.CallAwsService":
+    "state": "Task"
+    "call": "aws"
+  "aws-stepfunctions.CustomState":
+    "state": "Task"
+    "call": "custom"
+  "aws-stepfunctions.StateMachine":
+    "kind": "state-machine"
+    "physical": "stateMachineName"
+    "machine": "yes"
+  "aws-stepfunctions.CfnStateMachine":
+    "kind": "state-machine"
+    "physical": "stateMachineName"
+    "machine": "yes"
+  "aws-stepfunctions.Activity": {}
+  "aws-stepfunctions.LogLevel": {}
+methods:
+  "state-machine":
+    "grantStartExecution":
+      - "SENDS_TO"
+    "grantStartSyncExecution":
+      - "SENDS_TO"
+    "grantRead": []
+    "grantTaskResponse": []
+    "grant": "actions"

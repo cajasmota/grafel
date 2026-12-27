@@ -1,0 +1,5 @@
+name: "SNS"
+language: any
+type: cloud
+packages: [aws-sns, aws-sns-subscriptions]
+uses: []

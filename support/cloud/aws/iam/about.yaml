@@ -1,0 +1,5 @@
+name: "IAM"
+language: any
+type: cloud
+packages: [aws-iam]
+uses: []

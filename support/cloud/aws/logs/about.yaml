@@ -1,0 +1,5 @@
+name: "CloudWatch Logs"
+language: any
+type: cloud
+packages: [aws-logs]
+uses: []

@@ -1,0 +1,56 @@
+classes:
+  "aws-s3.BucketPolicy": {}
+  "aws-s3-deployment.BucketDeployment": {}
+  "aws-s3.Bucket":
+    "kind": "bucket"
+    "physical": "bucketName"
+  "aws-s3.CfnBucket":
+    "kind": "bucket"
+    "physical": "bucketName"
+    "links":
+      - "from": "self"
+        "to": "notificationConfiguration.lambdaConfigurations.*.function"
+        "link": "TRIGGERS"
+      - "from": "self"
+        "to": "notificationConfiguration.queueConfigurations.*.queue"
+        "link": "SENDS_TO"
+      - "from": "self"
+        "to": "notificationConfiguration.topicConfigurations.*.topic"
+        "link": "SENDS_TO"
+methods:
+  "bucket":
+    "grantRead":
+      - "MAY_READ"
+    "grantWrite":
+      - "MAY_WRITE"
+    "grantPut":
+      - "MAY_WRITE"
+    "grantPutAcl":
+      - "MAY_WRITE"
+    "grantDelete":
+      - "MAY_WRITE"
+    "grantReadWrite":
+      - "MAY_READ"
+      - "MAY_WRITE"
+    "grantPublicAccess": []
+    "grant": "actions"
+    "addEventNotification": "notify1"
+    "addObjectCreatedNotification": "notify0"
+    "addObjectRemovedNotification": "notify0"
+    "arnForObjects": "arn"
+    "urlForObject": "arn"
+    "virtualHostedUrlForObject": "arn"
+    "s3UrlForObject": "arn"
+values:
+  "aws-s3-notifications.LambdaDestination":
+    "role": "notification"
+    "arg": "0"
+    "link": "TRIGGERS"
+  "aws-s3-notifications.SqsDestination":
+    "role": "notification"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-s3-notifications.SnsDestination":
+    "role": "notification"
+    "arg": "0"
+    "link": "SENDS_TO"

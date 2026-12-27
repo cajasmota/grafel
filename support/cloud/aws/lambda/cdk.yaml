@@ -1,0 +1,161 @@
+classes:
+  "aws-lambda.Version":
+    "stands": "lambda"
+  "aws-lambda.LayerVersion": {}
+  "aws-lambda-python.PythonLayerVersion": {}
+  "aws-lambda.CfnPermission": {}
+  "aws-lambda.CfnVersion": {}
+  "aws-lambda.Function":
+    "kind": "function"
+    "code": "asset"
+    "env": "environment"
+    "physical": "functionName"
+    "links":
+      - "from": "self"
+        "to": "deadLetterQueue"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+      - "from": "self"
+        "to": "deadLetterTopic"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+  "aws-lambda.SingletonFunction":
+    "kind": "function"
+    "code": "asset"
+    "env": "environment"
+    "physical": "functionName"
+    "links":
+      - "from": "self"
+        "to": "deadLetterQueue"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+      - "from": "self"
+        "to": "deadLetterTopic"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+  "aws-lambda-nodejs.NodejsFunction":
+    "kind": "function"
+    "code": "nodejs"
+    "env": "environment"
+    "physical": "functionName"
+    "links":
+      - "from": "self"
+        "to": "deadLetterQueue"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+      - "from": "self"
+        "to": "deadLetterTopic"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+  "aws-lambda-go.GoFunction":
+    "kind": "function"
+    "code": "go"
+    "env": "environment"
+    "physical": "functionName"
+    "links":
+      - "from": "self"
+        "to": "deadLetterQueue"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+      - "from": "self"
+        "to": "deadLetterTopic"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+  "aws-lambda-python.PythonFunction":
+    "kind": "function"
+    "code": "python"
+    "env": "environment"
+    "physical": "functionName"
+    "links":
+      - "from": "self"
+        "to": "deadLetterQueue"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+      - "from": "self"
+        "to": "deadLetterTopic"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+  "aws-lambda.DockerImageFunction":
+    "kind": "function"
+    "code": "docker"
+    "env": "environment"
+    "physical": "functionName"
+    "links":
+      - "from": "self"
+        "to": "deadLetterQueue"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+      - "from": "self"
+        "to": "deadLetterTopic"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+  "aws-lambda.CfnFunction":
+    "kind": "function"
+    "code": "cfn"
+    "env": "environment.variables"
+    "physical": "functionName"
+    "links":
+      - "from": "self"
+        "to": "deadLetterConfig.targetArn"
+        "link": "SENDS_TO"
+        "note": "dead-letter"
+  "aws-lambda.EventSourceMapping":
+    "links":
+      - "from": "eventSourceArn"
+        "to": "target"
+        "link": "TRIGGERS"
+        "filter": "filters"
+  "aws-lambda.CfnEventSourceMapping":
+    "links":
+      - "from": "eventSourceArn"
+        "to": "functionName"
+        "link": "TRIGGERS"
+        "filter": "filterCriteria.filters.*.pattern"
+  "aws-lambda.Alias":
+    "stands": "version"
+methods:
+  "function":
+    "grantInvoke":
+      - "SENDS_TO"
+    "grantInvokeCompositePrincipal": []
+    "grantInvokeUrl": []
+    "addEnvironment": "env"
+    "addToRolePolicy": "policy"
+    "addEventSourceMapping": "mapping"
+    "addAlias": "self"
+    "addVersion": "self"
+values:
+  "aws-lambda-event-sources.SqsEventSource":
+    "role": "source"
+    "arg": "0"
+  "aws-lambda-event-sources.SnsEventSource":
+    "role": "source"
+    "arg": "0"
+  "aws-lambda-event-sources.DynamoEventSource":
+    "role": "source"
+    "arg": "0"
+  "aws-lambda-event-sources.S3EventSource":
+    "role": "source"
+    "arg": "0"
+  "aws-lambda-event-sources.S3EventSourceV2":
+    "role": "source"
+    "arg": "0"
+  "aws-lambda-event-sources.KinesisEventSource":
+    "role": "source"
+    "arg": "0"
+  "aws-lambda-destinations.SqsDestination":
+    "role": "destination"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-lambda-destinations.SnsDestination":
+    "role": "destination"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-lambda-destinations.EventBridgeDestination":
+    "role": "destination"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-lambda-destinations.LambdaDestination":
+    "role": "destination"
+    "arg": "0"
+    "link": "TRIGGERS"

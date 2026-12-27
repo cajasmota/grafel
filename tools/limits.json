@@ -5,9 +5,6 @@
  "libs/bloody-sqlite/db_tests.blood": {
   "long comments": 1
  },
- "rules/cdk/aws.json": {
-  "lines": 1264
- },
  "rules/documents/cloudformation.json": {
   "lines": 235
  },

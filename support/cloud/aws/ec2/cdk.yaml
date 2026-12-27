@@ -1,0 +1,3 @@
+classes:
+  "aws-ec2.Vpc": {}
+  "aws-ec2.SecurityGroup": {}

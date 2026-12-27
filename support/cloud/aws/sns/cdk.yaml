@@ -1,0 +1,53 @@
+classes:
+  "aws-sns.TopicPolicy": {}
+  "aws-sns.CfnTopicPolicy": {}
+  "aws-sns.Topic":
+    "kind": "topic"
+    "physical": "topicName"
+  "aws-sns.CfnTopic":
+    "kind": "topic"
+    "physical": "topicName"
+    "links":
+      - "from": "self"
+        "to": "subscription.*.endpoint"
+        "link": "auto"
+  "aws-sns.Subscription":
+    "links":
+      - "from": "topic"
+        "to": "endpoint"
+        "link": "auto"
+        "filter": "filterPolicy"
+  "aws-sns.CfnSubscription":
+    "links":
+      - "from": "topicArn"
+        "to": "endpoint"
+        "link": "auto"
+        "filter": "filterPolicy"
+methods:
+  "topic":
+    "grantPublish":
+      - "SENDS_TO"
+    "grantSubscribe": []
+    "addSubscription": "subscribe"
+    "grant": "actions"
+values:
+  "aws-sns-subscriptions.SqsSubscription":
+    "role": "subscription"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-sns-subscriptions.LambdaSubscription":
+    "role": "subscription"
+    "arg": "0"
+    "link": "TRIGGERS"
+  "aws-sns-subscriptions.EmailSubscription":
+    "role": "subscription"
+    "arg": "0"
+    "link": "none"
+  "aws-sns-subscriptions.UrlSubscription":
+    "role": "subscription"
+    "arg": "0"
+    "link": "none"
+  "aws-sns-subscriptions.SmsSubscription":
+    "role": "subscription"
+    "arg": "0"
+    "link": "none"

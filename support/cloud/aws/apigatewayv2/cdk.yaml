@@ -1,0 +1,31 @@
+classes:
+  "aws-apigatewayv2.HttpStage": {}
+  "aws-apigatewayv2.WebSocketStage": {}
+  "aws-apigatewayv2.DomainName": {}
+  "aws-apigatewayv2.HttpApi":
+    "kind": "api"
+    "physical": "apiName"
+    "api": "http"
+  "aws-apigatewayv2.WebSocketApi":
+    "kind": "api"
+    "physical": "apiName"
+    "api": "websocket"
+  "aws-apigatewayv2.HttpRoute":
+    "api": "httproute"
+  "aws-apigatewayv2.WebSocketRoute":
+    "api": "wsroute"
+values:
+  "aws-apigatewayv2-integrations.HttpLambdaIntegration":
+    "role": "integration"
+    "arg": "1"
+  "aws-apigatewayv2-integrations.WebSocketLambdaIntegration":
+    "role": "integration"
+    "arg": "1"
+  "aws-apigatewayv2-integrations.LambdaProxyIntegration":
+    "role": "integration"
+    "arg": "0"
+    "prop": "handler"
+  "aws-apigatewayv2-integrations.LambdaWebSocketIntegration":
+    "role": "integration"
+    "arg": "0"
+    "prop": "handler"

@@ -1,0 +1,33 @@
+classes:
+  "aws-cognito.UserPool":
+    "kind": "user-pool"
+    "physical": "userPoolName"
+    "links":
+      - "from": "self"
+        "to": "lambdaTriggers.*"
+        "link": "TRIGGERS"
+  "aws-cognito.CfnUserPool":
+    "kind": "user-pool"
+    "physical": "userPoolName"
+    "links":
+      - "from": "self"
+        "to": "lambdaConfig.*"
+        "link": "TRIGGERS"
+  "aws-cognito.UserPoolClient": {}
+  "aws-cognito.CfnUserPoolClient": {}
+  "aws-cognito.CfnUserPoolGroup": {}
+  "aws-cognito.CfnIdentityPool": {}
+  "aws-cognito.CfnIdentityPoolRoleAttachment": {}
+  "aws-cognito.UserPoolDomain": {}
+  "aws-cognito.CfnUserPoolUser": {}
+  "aws-cognito.UserPoolResourceServer": {}
+  "aws-cognito.CfnUserPoolUserToGroupAttachment": {}
+  "aws-cognito.UserPoolOperation": {}
+methods:
+  "user-pool":
+    "addTrigger": "trigger"
+    "addClient": "ignore"
+    "addDomain": "ignore"
+    "addResourceServer": "ignore"
+    "grant": "actions"
+    "registerIdentityProvider": "ignore"

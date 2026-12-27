@@ -1,0 +1,5 @@
+name: "Lambda"
+language: any
+type: cloud
+packages: [aws-lambda, aws-lambda-python, aws-lambda-nodejs, aws-lambda-go, aws-lambda-event-sources, aws-lambda-destinations]
+uses: []

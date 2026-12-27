@@ -1,0 +1,5 @@
+name: "EC2"
+language: any
+type: cloud
+packages: [aws-ec2]
+uses: []

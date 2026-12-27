@@ -1,0 +1,58 @@
+classes:
+  "aws-events.EventBus":
+    "kind": "event-bus"
+    "physical": "eventBusName"
+  "aws-events.CfnEventBus":
+    "kind": "event-bus"
+    "physical": "eventBusName"
+  "aws-events.Rule":
+    "kind": "rule"
+    "physical": "ruleName"
+    "targets": "targets"
+    "keep": "eventPattern"
+  "aws-events.CfnRule":
+    "kind": "rule"
+    "physical": "name"
+    "links":
+      - "from": "self"
+        "to": "targets.*.arn"
+        "link": "auto"
+    "keep": "eventPattern"
+methods:
+  "event-bus":
+    "grantPutEventsTo":
+      - "SENDS_TO"
+    "grantPutEvents":
+      - "SENDS_TO"
+    "grantAllPutEvents": []
+    "grant": "actions"
+    "archive": "ignore"
+  "rule":
+    "addTarget": "target"
+    "addEventPattern": "ignore"
+values:
+  "aws-events-targets.LambdaFunction":
+    "role": "target"
+    "arg": "0"
+    "link": "TRIGGERS"
+  "aws-events-targets.SqsQueue":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-events-targets.SnsTopic":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-events-targets.EventBus":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-events-targets.SfnStateMachine":
+    "role": "target"
+    "arg": "0"
+    "link": "TRIGGERS"
+  "aws-events-targets.EcsTask":
+    "role": "target"
+    "arg": "0"
+    "prop": "taskDefinition"
+    "link": "TRIGGERS"

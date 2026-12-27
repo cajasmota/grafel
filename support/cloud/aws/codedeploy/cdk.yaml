@@ -1,0 +1,3 @@
+classes:
+  "aws-codedeploy.LambdaDeploymentGroup": {}
+  "aws-codedeploy.LambdaApplication": {}

@@ -1,0 +1,5 @@
+name: "KMS"
+language: any
+type: cloud
+packages: [aws-kms]
+uses: []

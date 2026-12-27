@@ -1,0 +1,5 @@
+name: "SSM"
+language: any
+type: cloud
+packages: [aws-ssm]
+uses: []

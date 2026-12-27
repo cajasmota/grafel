@@ -1,0 +1,5 @@
+name: "Step Functions"
+language: any
+type: cloud
+packages: [aws-stepfunctions, aws-stepfunctions-tasks]
+uses: []

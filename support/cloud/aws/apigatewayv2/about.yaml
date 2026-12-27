@@ -1,0 +1,5 @@
+name: "API Gateway v2"
+language: any
+type: cloud
+packages: [aws-apigatewayv2, aws-apigatewayv2-integrations]
+uses: []

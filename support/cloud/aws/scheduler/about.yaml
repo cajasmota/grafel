@@ -1,0 +1,5 @@
+name: "EventBridge Scheduler"
+language: any
+type: cloud
+packages: [aws-scheduler, aws-scheduler-alpha, aws-scheduler-targets, aws-scheduler-targets-alpha]
+uses: []

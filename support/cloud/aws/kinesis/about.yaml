@@ -1,0 +1,5 @@
+name: "Kinesis"
+language: any
+type: cloud
+packages: [aws-kinesis]
+uses: []

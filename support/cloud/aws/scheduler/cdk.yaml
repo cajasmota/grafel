@@ -1,0 +1,52 @@
+classes:
+  "aws-scheduler.Schedule":
+    "kind": "schedule"
+    "physical": "scheduleName"
+    "targets": "target"
+  "aws-scheduler-alpha.Schedule":
+    "kind": "schedule"
+    "physical": "scheduleName"
+    "targets": "target"
+  "aws-scheduler.CfnSchedule":
+    "kind": "schedule"
+    "physical": "name"
+    "links":
+      - "from": "self"
+        "to": "target.arn"
+        "link": "auto"
+methods:
+  "schedule":
+    "addTarget": "target"
+values:
+  "aws-scheduler-targets.LambdaInvoke":
+    "role": "target"
+    "arg": "0"
+    "link": "TRIGGERS"
+  "aws-scheduler-targets-alpha.LambdaInvoke":
+    "role": "target"
+    "arg": "0"
+    "link": "TRIGGERS"
+  "aws-scheduler-targets.SqsSendMessage":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-scheduler-targets.SnsPublish":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-scheduler-targets.EventBridgePutEvents":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-scheduler-targets-alpha.SqsSendMessage":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-scheduler-targets-alpha.SnsPublish":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-scheduler-targets.StepFunctionsStartExecution":
+    "role": "target"
+    "arg": "0"
+    "link": "TRIGGERS"

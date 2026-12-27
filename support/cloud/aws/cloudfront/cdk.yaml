@@ -1,0 +1,11 @@
+classes:
+  "aws-cloudfront.Distribution": {}
+  "aws-cloudfront.CloudFrontWebDistribution": {}
+  "aws-cloudfront.OriginAccessIdentity": {}
+  "aws-cloudfront.CachePolicy": {}
+  "aws-cloudfront.OriginRequestPolicy": {}
+  "aws-cloudfront.ResponseHeadersPolicy": {}
+  "aws-cloudfront.Function": {}
+  "aws-cloudfront.CfnDistribution": {}
+  "aws-cloudfront.S3OriginAccessControl": {}
+  "aws-cloudfront.experimental": {}

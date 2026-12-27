@@ -35,6 +35,7 @@ support/
   api/                        openapi/  graphql/
 ```
 A folder of a technology: about.yaml (type, packages it is recognized by, uses), rules.yaml, example/, and code if it needs its own.
+A service of a cloud has cdk.yaml instead of rules: the sections of the CDK table (classes, methods, values, names, ignore, limits, wrapper_settings), which all services of one provider make into rules/cdk/<provider>.json. A key that two services give stops the build, with both places.
 library.yaml (or library-<subject>.yaml when it grows over 200 lines) gives the library types of its language: a name and its params, extends and methods. All such files of one language make rules/<language>/library.json; a name that two files give stops the build, with both places.
 
 ## Where does it go? Follow the import

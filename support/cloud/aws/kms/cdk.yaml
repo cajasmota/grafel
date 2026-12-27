@@ -1,0 +1,3 @@
+classes:
+  "aws-kms.Key": {}
+  "aws-kms.Alias": {}

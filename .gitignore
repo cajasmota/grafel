@@ -18,3 +18,4 @@ libs/*/vendor/built*/
 /rules/typescript/*.json
 /rules/csharp/*.json
 /rules/go/*.json
+/rules/cdk/*.json

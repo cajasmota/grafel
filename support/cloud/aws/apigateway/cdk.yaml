@@ -1,0 +1,53 @@
+classes:
+  "aws-apigateway.Deployment": {}
+  "aws-apigateway.Stage": {}
+  "aws-apigateway.ApiKey": {}
+  "aws-apigateway.UsagePlan": {}
+  "aws-apigateway.DomainName": {}
+  "aws-apigateway.RequestValidator": {}
+  "aws-apigateway.Model": {}
+  "aws-apigateway.TokenAuthorizer": {}
+  "aws-apigateway.RequestAuthorizer": {}
+  "aws-apigateway.CognitoUserPoolsAuthorizer": {}
+  "aws-apigateway.RestApi":
+    "kind": "api"
+    "physical": "restApiName"
+    "api": "rest"
+  "aws-apigateway.SpecRestApi":
+    "kind": "api"
+    "physical": "restApiName"
+    "api": "rest"
+  "aws-apigateway.StepFunctionsRestApi":
+    "kind": "api"
+    "physical": "restApiName"
+    "api": "rest"
+    "handler": "stateMachine"
+    "rootonly": "yes"
+  "aws-apigateway.LambdaRestApi":
+    "kind": "api"
+    "physical": "restApiName"
+    "api": "rest"
+    "handler": "handler"
+  "aws-apigateway.Resource":
+    "rest": "resource"
+  "aws-apigateway.Method":
+    "rest": "method"
+methods:
+  "api":
+    "addRoutes": "routes"
+    "arnForExecuteApi": "arn"
+    "urlForPath": "arn"
+    "addStage": "ignore"
+  "apiresource":
+    "addResource": "resource"
+    "addMethod": "method"
+    "addProxy": "proxy"
+    "getResource": "getresource"
+    "resourceForPath": "path"
+values:
+  "aws-apigateway.LambdaIntegration":
+    "role": "integration"
+    "arg": "0"
+  "aws-apigateway.StepFunctionsIntegration.startExecution":
+    "role": "integration"
+    "arg": "0"

@@ -1,0 +1,5 @@
+name: "CodePipeline"
+language: any
+type: cloud
+packages: [pipelines]
+uses: []

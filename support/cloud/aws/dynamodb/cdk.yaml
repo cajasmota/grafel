@@ -1,0 +1,33 @@
+classes:
+  "aws-dynamodb.Table":
+    "kind": "table"
+    "physical": "tableName"
+  "aws-dynamodb.TableV2":
+    "kind": "table"
+    "physical": "tableName"
+  "aws-dynamodb.CfnTable":
+    "kind": "table"
+    "physical": "tableName"
+  "aws-dynamodb.CfnGlobalTable":
+    "kind": "table"
+    "physical": "tableName"
+  "aws-dynamodb.GlobalTable":
+    "kind": "table"
+    "physical": "tableName"
+methods:
+  "table":
+    "grantReadData":
+      - "MAY_READ"
+    "grantWriteData":
+      - "MAY_WRITE"
+    "grantReadWriteData":
+      - "MAY_READ"
+      - "MAY_WRITE"
+    "grantFullAccess":
+      - "MAY_READ"
+      - "MAY_WRITE"
+    "grantStreamRead":
+      - "MAY_READ"
+    "grantTableListStreams": []
+    "grant": "actions"
+    "grantStream": "actions"

@@ -1,0 +1,3 @@
+classes:
+  "aws-route53.ARecord": {}
+  "aws-route53.HostedZone": {}

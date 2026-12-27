@@ -1,0 +1,17 @@
+classes:
+  "aws-kinesis.Stream":
+    "kind": "stream"
+    "physical": "streamName"
+  "aws-kinesis.CfnStream":
+    "kind": "stream"
+    "physical": "name"
+methods:
+  "stream":
+    "grantRead":
+      - "MAY_READ"
+    "grantWrite":
+      - "SENDS_TO"
+    "grantReadWrite":
+      - "MAY_READ"
+      - "SENDS_TO"
+    "grant": "actions"

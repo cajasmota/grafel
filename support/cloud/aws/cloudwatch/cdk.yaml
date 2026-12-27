@@ -1,0 +1,4 @@
+classes:
+  "aws-cloudwatch.Alarm": {}
+  "aws-cloudwatch.Dashboard": {}
+  "aws-cloudwatch.Metric": {}

@@ -1,0 +1,5 @@
+name: "CloudWatch"
+language: any
+type: cloud
+packages: [aws-cloudwatch]
+uses: []

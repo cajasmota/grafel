@@ -1,0 +1,5 @@
+name: "EventBridge"
+language: any
+type: cloud
+packages: [aws-events, aws-events-targets]
+uses: []

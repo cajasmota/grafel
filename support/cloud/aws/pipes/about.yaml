@@ -1,0 +1,5 @@
+name: "EventBridge Pipes"
+language: any
+type: cloud
+packages: [aws-pipes, aws-pipes-sources, aws-pipes-targets]
+uses: []

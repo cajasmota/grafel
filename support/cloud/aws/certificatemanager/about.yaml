@@ -1,0 +1,5 @@
+name: "Certificate Manager"
+language: any
+type: cloud
+packages: [aws-certificatemanager]
+uses: []

@@ -84,17 +84,20 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     folders_below(base.clone(), "", "", mut places)?
     let folders: Vec<Folder> = []
     let libs: Vec<Lib> = []
+    let cdk: Vec<CdkEntry> = []
     for p in places {
         let dir = std.path.join(base.clone(), p.rel.clone())
         let has_about = std.sys.Fs.exists(std.path.join(dir.clone(), "about.yaml"))?
         let has_rules = std.sys.Fs.exists(std.path.join(dir.clone(), "rules.yaml"))?
         let lib_names = library_files(dir.clone())?
+        let has_cdk = std.sys.Fs.exists(std.path.join(dir.clone(), "cdk.yaml"))?
         if p.name == "" && has_about {
             fail BadSupport { why: "support/${p.rel}: a folder of a technology is below its first part, e.g. support/jvm/spring/data" }
         }
         if !has_about {
             if has_rules { fail BadSupport { why: "support/${p.rel}: rules.yaml needs about.yaml beside it, which names the language" } }
             if lib_names.len() > 0 { fail BadSupport { why: "support/${p.rel}: library.yaml needs about.yaml beside it, which names the language" } }
+            if has_cdk { fail BadSupport { why: "support/${p.rel}: cdk.yaml needs about.yaml beside it, which names the language" } }
             continue
         }
         let about = std.sys.Fs.read(std.path.join(dir.clone(), "about.yaml"))?
@@ -107,11 +110,17 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
             let got = parse_library(file.clone(), folder.language.clone(), bytes)?
             for l in got { libs.push(l.clone()) }
         }
+        if has_cdk {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "cdk.yaml"))?
+            for e in parse_cdk(p.rel.clone(), bytes)? { cdk.push(e.clone()) }
+        }
         folders.push(folder)
     }
     let all = tables(folders)?
     let libt = library_tables(by_file(libs))?
     for t in libt { all.push(t.clone()) }
+    let cdkt = cdk_tables(cdk)?
+    for t in cdkt { all.push(t.clone()) }
     for t in all {
         let dir = std.path.join(tables_dir.clone(), t.language.clone())
         std.sys.Fs.make_dir_all(dir.clone())?

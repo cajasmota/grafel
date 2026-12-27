@@ -1,0 +1,5 @@
+name: "Route 53"
+language: any
+type: cloud
+packages: [aws-route53]
+uses: []

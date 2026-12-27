@@ -1,0 +1,26 @@
+classes:
+  "aws-sqs.QueuePolicy": {}
+  "aws-sqs.CfnQueuePolicy": {}
+  "aws-sqs.Queue":
+    "kind": "queue"
+    "physical": "queueName"
+    "links":
+      - "from": "self"
+        "to": "deadLetterQueue.queue"
+        "link": "SENDS_TO"
+        "note": "redrive"
+  "aws-sqs.CfnQueue":
+    "kind": "queue"
+    "physical": "queueName"
+    "links":
+      - "from": "self"
+        "to": "redrivePolicy.deadLetterTargetArn"
+        "link": "SENDS_TO"
+        "note": "redrive"
+methods:
+  "queue":
+    "grantSendMessages":
+      - "SENDS_TO"
+    "grantConsumeMessages": []
+    "grantPurge": []
+    "grant": "actions"

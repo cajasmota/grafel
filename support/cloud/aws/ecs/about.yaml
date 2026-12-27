@@ -1,0 +1,5 @@
+name: "ECS"
+language: any
+type: cloud
+packages: [aws-ecs]
+uses: []

@@ -1,0 +1,29 @@
+classes:
+  "aws-ecs.Cluster": {}
+  "aws-ecs.FargateService": {}
+  "aws-ecs.Ec2Service": {}
+  "aws-ecs.ContainerDefinition": {}
+  "aws-ecs.AwsLogDriver": {}
+  "aws-ecs.FargateTaskDefinition":
+    "kind": "task"
+    "physical": "family"
+  "aws-ecs.Ec2TaskDefinition":
+    "kind": "task"
+    "physical": "family"
+  "aws-ecs.TaskDefinition":
+    "kind": "task"
+    "physical": "family"
+  "aws-ecs.ExternalTaskDefinition":
+    "kind": "task"
+    "physical": "family"
+  "aws-ecs.CfnTaskDefinition":
+    "kind": "task"
+    "physical": "family"
+    "links": []
+methods:
+  "task":
+    "addContainer": "container"
+    "addToTaskRolePolicy": "policy"
+    "addToExecutionRolePolicy": "ignore"
+    "addVolume": "ignore"
+    "addFirelensLogRouter": "ignore"

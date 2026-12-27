@@ -1,0 +1,58 @@
+classes:
+  "aws-pipes.CfnPipe":
+    "kind": "pipe"
+    "physical": "name"
+    "keep": "sourceParameters.filterCriteria.filters.*.pattern"
+    "links":
+      - "from": "source"
+        "to": "self"
+        "link": "TRIGGERS"
+      - "from": "self"
+        "to": "target"
+        "link": "auto"
+      - "from": "self"
+        "to": "enrichment"
+        "link": "TRIGGERS"
+        "note": "enrichment"
+  "aws-pipes.Pipe":
+    "kind": "pipe"
+    "physical": "pipeName"
+    "targets": "target"
+    "keep": "filter"
+    "sources": "source"
+methods:
+  "pipe": {}
+values:
+  "aws-pipes-sources.SqsSource":
+    "role": "source"
+    "arg": "0"
+  "aws-pipes-sources.DynamoDBSource":
+    "role": "source"
+    "arg": "0"
+  "aws-pipes-sources.KinesisSource":
+    "role": "source"
+    "arg": "0"
+  "aws-pipes-targets.SfnStateMachine":
+    "role": "target"
+    "arg": "0"
+    "link": "TRIGGERS"
+  "aws-pipes-targets.LambdaFunction":
+    "role": "target"
+    "arg": "0"
+    "link": "TRIGGERS"
+  "aws-pipes-targets.SqsTarget":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-pipes-targets.SnsTarget":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-pipes-targets.EventBridgeTarget":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"
+  "aws-pipes-targets.KinesisTarget":
+    "role": "target"
+    "arg": "0"
+    "link": "SENDS_TO"

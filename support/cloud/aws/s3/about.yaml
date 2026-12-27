@@ -1,0 +1,5 @@
+name: "S3"
+language: any
+type: cloud
+packages: [aws-s3, aws-s3-deployment, aws-s3-notifications]
+uses: []

@@ -1,0 +1,5 @@
+name: "CloudFront"
+language: any
+type: cloud
+packages: [aws-cloudfront]
+uses: []

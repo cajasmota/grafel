@@ -103,3 +103,21 @@ test "one library type in two files is refused, with both places" {
     for l in b { ls.push(l.clone()) }
     assert library_error(ls) == "library type 'list' of lang-x is in both support/a/library.yaml:2 and support/b/library-x.yaml:2"
 }
+
+fn cdk_error(entries: Vec<CdkEntry>) -> str {
+    try {
+        let _ = cdk_tables(entries)?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "one cdk key in two folders is refused, with both places" {
+    let es: Vec<CdkEntry> = []
+    let a = parse_cdk("cloud/aws/sqs", std.bytes.of_str("classes:\n  \"aws-sqs.Queue\": {}\n"))?
+    let b = parse_cdk("cloud/aws/common", std.bytes.of_str("classes:\n  \"aws-sqs.Queue\": {}\n"))?
+    for e in a { es.push(e.clone()) }
+    for e in b { es.push(e.clone()) }
+    assert cdk_error(es) == "classes aws-sqs.Queue is in both support/cloud/aws/sqs/cdk.yaml:2 and support/cloud/aws/common/cdk.yaml:2"
+}

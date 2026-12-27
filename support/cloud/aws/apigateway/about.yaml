@@ -1,0 +1,5 @@
+name: "API Gateway"
+language: any
+type: cloud
+packages: [aws-apigateway]
+uses: []

@@ -1,0 +1,5 @@
+name: "Secrets Manager"
+language: any
+type: cloud
+packages: [aws-secretsmanager]
+uses: []

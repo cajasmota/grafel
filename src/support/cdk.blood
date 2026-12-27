@@ -1,0 +1,93 @@
+/// cdk.yaml of a service folder of support/cloud/<provider>/<service>: the tables the CDK reader needs. All of one
+/// provider make one JSON table, rules/cdk/<provider>.json, with its sections in the order the reader reads them.
+namespace grafel.support
+
+/// One entry of a cdk.yaml: its table, section and key (the text itself for a list section), the JSON of its value,
+/// and where it is written for a message.
+pub struct CdkEntry { table: str, section: str, key: str, json: str, place: str }
+
+fn cdk_sections() -> Vec<str> {
+    let xs: Vec<str> = ["stage_props", "classes", "methods", "values", "names", "ignore", "limits", "wrapper_settings"]
+    xs
+}
+
+fn cdk_lists() -> Vec<str> {
+    let xs: Vec<str> = ["stage_props", "names", "ignore", "wrapper_settings"]
+    xs
+}
+
+/// The table of a cdk.yaml: its provider, the folder under cloud/ above the service. cloud/aws/sqs is aws.
+pub fn cdk_provider(rel: str) -> str fails { BadSupport } {
+    let parts: Vec<str> = rel.split("/")
+    if parts.len() != 3 || parts[0] != "cloud" {
+        fail BadSupport { why: "support/$rel: cdk.yaml goes in support/cloud/<provider>/<service>/" }
+    }
+    parts[1].clone()
+}
+
+/// The entries of one cdk.yaml. An unknown section is refused, with the known ones.
+pub fn parse_cdk(rel: str, bytes: [u8]) -> Vec<CdkEntry> fails { BadSupport } {
+    let file = "support/$rel/cdk.yaml"
+    let table = cdk_provider(rel)?
+    let t = read_doc(file, bytes)?
+    let out: Vec<CdkEntry> = []
+    if grafel.documents.root(t) == grafel.documents.NONE { return out }
+    let top = top_map(file, t)?
+    known_keys(file, t, top, cdk_sections())?
+    for s in grafel.documents.children(t, top) {
+        let section = grafel.documents.child_key(t, s)
+        let line = grafel.documents.line_at(t, s)
+        if has_text(cdk_lists(), section.clone()) {
+            if grafel.documents.kind_at(t, s) != grafel.documents.LIST {
+                fail BadSupport { why: "$file:$line: $section must be a list of texts" }
+            }
+            for c in grafel.documents.children(t, s) {
+                let v = text_at(file, t, c, section.clone())?
+                let at = grafel.documents.line_at(t, c)
+                out.push(CdkEntry { table: table.clone(), section: section.clone(), key: v.clone(), json: jstr(v), place: "$file:$at" })
+            }
+        } else {
+            if grafel.documents.kind_at(t, s) != grafel.documents.MAP {
+                fail BadSupport { why: "$file:$line: $section must be a map" }
+            }
+            for c in grafel.documents.children(t, s) {
+                let key = grafel.documents.child_key(t, c)
+                let at = grafel.documents.line_at(t, c)
+                out.push(CdkEntry { table: table.clone(), section: section.clone(), key: key.clone(), json: kept_json(t, c), place: "$file:$at" })
+            }
+        }
+    }
+    out
+}
+
+/// One JSON table per provider. A key that two places give is refused with both places. A list keeps what it is given,
+/// repeats included: the table is read as it was written.
+pub fn cdk_tables(entries: Vec<CdkEntry>) -> Vec<Table> fails { BadSupport } {
+    let seen: Vec<Seen> = []
+    let tables_of: Vec<str> = []
+    for e in entries.clone() {
+        if !has_text(cdk_lists(), e.section.clone()) {
+            seen_once(mut seen, "${e.table}/${e.section}/${e.key}", "${e.section} ${e.key}", e.place.clone())?
+        }
+        if !has_text(tables_of.clone(), e.table.clone()) { tables_of.push(e.table.clone()) }
+    }
+    let out: Vec<Table> = []
+    for p in tables_of {
+        let parts: Vec<str> = []
+        for s in cdk_sections() {
+            let is_list = has_text(cdk_lists(), s.clone())
+            let items: Vec<str> = []
+            for e in entries.clone() {
+                if e.table == p && e.section == s {
+                    items.push(if is_list { e.json.clone() } else { pair(e.key.clone(), e.json.clone()) })
+                }
+            }
+            let body = std.text.join(items, ", ")
+            let value = if is_list { "[$body]" } else { "{$body}" }
+            parts.push(pair(s.clone(), value))
+        }
+        let body = std.text.join(parts, ",\n ")
+        out.push(Table { language: "cdk", name: p.clone(), text: "{\n $body\n}\n" })
+    }
+    out
+}

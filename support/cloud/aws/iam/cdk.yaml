@@ -1,0 +1,32 @@
+classes:
+  "aws-iam.Role":
+    "holds": "role"
+  "aws-iam.User":
+    "holds": "role"
+  "aws-iam.Group":
+    "holds": "role"
+  "aws-iam.Policy":
+    "holds": "policy"
+  "aws-iam.ManagedPolicy":
+    "holds": "policy"
+methods:
+  "aws-iam.Role":
+    "addToPolicy": "policy"
+    "addToPrincipalPolicy": "policy"
+    "attachInlinePolicy": "attach"
+  "aws-iam.User":
+    "addToPolicy": "policy"
+    "addToPrincipalPolicy": "policy"
+    "attachInlinePolicy": "attach"
+  "aws-iam.Policy":
+    "addStatements": "statements"
+    "attachToRole": "torole"
+    "attachToUser": "ignore"
+  "aws-iam.ManagedPolicy":
+    "addStatements": "statements"
+    "attachToRole": "torole"
+values:
+  "aws-iam.PolicyStatement":
+    "role": "statement"
+  "aws-iam.PolicyDocument":
+    "role": "document"
