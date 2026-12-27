@@ -149,7 +149,7 @@ priv fn line_touches(db: bloody.sqlite.Db, was: Before, p: [str]) -> str needs {
             if was.asked.contains(p[2]) { "another call of a function whose callers were asked for" } else { "" }
         },
         "node" | "line" => {
-            if was.kinds.contains(p[2]) { return "a node of kind ${p[2]} changed" }
+            if was.kinds.contains(p[2]) && (p[0] == "node" || was.lines) { return "a node of kind ${p[2]} changed" }
             if p[0] == "line" || p[2] != "4" { return "" }
             if was.followed.contains(p[1]) { return "a function that was followed changed" }
             let id = std.text.parse_i64(p[1]) ?? 0

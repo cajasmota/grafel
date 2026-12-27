@@ -546,10 +546,14 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
             },
         }
         let line = if f.call_line > 0 { f.call_line } else { f.line }
-        let src_line = match grafel.steps.node_row(db, f.origin)? {
-            .Some(r) => r.line,
-            .None => 0,
+        let src_line: u32 = 0
+        let in_function = false
+        if grafel.steps.node_row(db, f.origin)? is .Some(r) {
+            src_line = r.line
+            in_function = r.kind == 4
         }
+        if !in_function { let _ = placed.insert(origin_path.clone()) }
+        for x in f.also.split(",") { if x.contains(":") { let _ = placed.insert(x[0..x.len() - x.split(":")[x.split(":").len() - 1].len() - 1].clone()) } }
         let code = grafel.lean.link_line_code(line, src_line)
         let targets: Vec<(Res, str, str)> = []
         if aws_pure_env(f.path.clone()) is .Some(var) {

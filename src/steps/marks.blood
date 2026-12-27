@@ -13,11 +13,20 @@ priv fn add(mut h: std.hash.Blake3, b: [u8]) {
 
 priv fn short(h: std.hash.Blake3) -> str { hex(h.finish()[0..16]) }
 
-/// The nodes of a calls tree without their line steps (docs/formats.md, "The calls tree"): a byte 0 is a bare call's
-/// no receiver and nothing follows it.
+/// The tree without the line steps that a comment above moves. A step stays out for what stands directly in the file, and
+/// for an import, class, field or function that is not inside of a function: inside, a call has its line from there.
 priv fn tree_moved(mut o: std.bytes.Bytes, d: [u8]) fails { grafel.wire.Corrupt } {
+    // For each open node: the children still to come, and whether a function is around them.
+    let open: Vec<(u64, bool)> = []
     let k: u64 = 0
     while k < d.len() {
+        while open.len() > 0 && open[open.len() - 1].0 == 0 { open.truncate(open.len() - 1) }
+        let depth = open.len()
+        let inside = false
+        if depth > 0 {
+            inside = open[depth - 1].1
+            open[depth - 1] = (open[depth - 1].0 - 1, inside)
+        }
         if d[k] == 31 {
             // The prefix of the full syntax: a byte that says which fields follow.
             if k + 1 >= d.len() { fail grafel.wire.Corrupt { at: k } }
@@ -37,10 +46,14 @@ priv fn tree_moved(mut o: std.bytes.Bytes, d: [u8]) fails { grafel.wire.Corrupt 
         if x == 0 { continue }
         if x & 32 != 0 { copy_uvarint(mut o, d, mut k)? }
         if x & 64 != 0 { copy_uvarint(mut o, d, mut k)? }
-        // The step to a file, import, class, field or function goes with what stands above it; every other one is inside of something.
         let kind = x & 31
-        if kind >= 1 && kind <= 5 { let _ = grafel.wire.get_uvarint(d, mut k)? } else { copy_uvarint(mut o, d, mut k)? }
-        if x & 128 != 0 { copy_uvarint(mut o, d, mut k)? }
+        if depth <= 1 || (kind <= 5 && !inside) { let _ = grafel.wire.get_uvarint(d, mut k)? } else { copy_uvarint(mut o, d, mut k)? }
+        if x & 128 != 0 {
+            let at = k
+            let n = grafel.wire.get_uvarint(d, mut k)?
+            o.push_bytes(d[at..k])
+            open.push((n, inside || kind == 5))
+        }
     }
 }
 
