@@ -1,0 +1,314 @@
+/// The small world of changed files (docs/formats.md, "The small world"): the files whose names the linker must see
+/// for them. Reads graph.db and syntax.index of one language, read only; it links nothing itself.
+namespace grafel.world
+
+/// What `pick` gives: the files in the order of syntax.facts. `why` is not empty when it gives up, and then `files` is empty.
+pub struct Picked { files: Vec<str>, why: str }
+
+/// What the language gives to the walk: `by_package` takes a type only from its own package or an import that names it;
+/// `always` is the stem of the files that always belong to the world ("" for none).
+pub struct Ways { pub by_package: bool, pub always: str }
+
+/// Over this many files the world is not small: the whole language is linked.
+priv const MAX_FILES: u64 = 500
+
+/// The walk gives up with this reason.
+priv struct Stop { why: str }
+
+/// One frame of syntax.facts: its place, and the hash the index keeps of it.
+@derive(Copy)
+priv struct Place { start: u64, len: u64, frame: [u8; 32] }
+
+/// A frame in syntax.index, by its path.
+priv struct Entry { path: str, place: Place }
+
+/// A type found by its name: the node, the path of its file, and the package of that file ("" when none).
+priv struct Found { id: i64, path: str, pkg: str }
+
+/// What a file of the world says, for the walk: the names to find types by, its packages and its import paths.
+priv struct Todo { words: Vec<str>, pkgs: Vec<str>, imports: Vec<str> }
+
+/// The walk so far: the files of the world, in the order they came, how many of them are read, and the types found.
+priv struct Walk { files: Set<str>, order: Vec<str>, next: u64, types: Vec<i64>, typed: Set<i64> }
+
+const SQL_TYPES: str = "select n.id, f.path, n2.extra from node n join file f on f.node = n.file join node n2 on n2.id = f.node where n.name = ?1 and n.kind = 3 and f.lang = ?2 and +n.id < 1000000000"
+const SQL_FUNS: str = "select f.path from node n join file f on f.node = n.file where n.name = ?1 and n.kind = 4 and f.lang = ?2 and +n.id < 1000000000 order by f.source, f.path limit 2"
+const SQL_EXTENDING: str = "select f.path from link l join node n on n.id = l.src join file f on f.node = n.file where l.dst = ?1 and l.kind in (3, 4) and l.seq < 1000000"
+const SQL_COUNT: str = "select count(*) from file where path = ?1 and lang = ?2"
+const SQL_GLOBAL: str = "select path from file where lang = ?1 and stem = ?2 order by path"
+
+/// The statements of one walk, each prepared once; each is reset before its use. `finish_queries` ends them all.
+priv linear struct Queries { count: bloody.sqlite.Stmt, global: bloody.sqlite.Stmt, types: bloody.sqlite.Stmt, funs: bloody.sqlite.Stmt, extending: bloody.sqlite.Stmt }
+
+/// The files of the small world for the changed files (their `Said`s, old and new), in the order of syntax.facts.
+/// Gives up with `why` for a new file, for a world over 500 files, and for a frame or file that does not read.
+pub fn pick(dir: str, lang: str, changed: Vec<Said>, ways: Ways) -> Picked needs { std.sys.Fs, bloody.sqlite.DbFlat } {
+    try {
+        Picked { files: world_of(dir, lang, changed, ways)?, why: "" }
+    } catch {
+        Stop { why } => Picked { files: [], why },
+        bloody.sqlite.DbError { .. } => Picked { files: [], why: "graph.db does not read" },
+        std.sys.IoError { .. } => Picked { files: [], why: "a file of the world does not read" },
+        grafel.wire.Corrupt { .. } => Picked { files: [], why: "syntax.index does not read" },
+    }
+}
+
+priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> Vec<str> needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    let db = bloody.sqlite.Db.open_read("$dir/graph.db")?
+    defer db.close_keep()?
+    let q = open_queries(db)?
+    defer finish_queries(move q)?
+    for i in 0..changed.len() {
+        if count_of(q, changed[i].path.clone(), lang)? == 0 { fail Stop { why: "a new file" } }
+    }
+    let entries = places(dir, lang)?
+    let at_of: Map<str, Place> = Map.new()
+    for i in 0..entries.len() { at_of.insert(entries[i].path.clone(), entries[i].place) }
+    let fd = std.sys.Fs.open("$dir/$lang/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let w = Walk { files: Set.new(), order: Vec.new(), next: 0, types: Vec.new(), typed: Set.new() }
+    let seen: Map<str, Vec<Found>> = Map.new()
+    for i in 0..changed.len() { add(mut w, changed[i].path.clone())? }
+    if ways.always != "" {
+        for p in global_files(q, lang, ways.always.clone())? { add(mut w, p.clone())? }
+    }
+    close_world(q, lang, ways.by_package, fd, at_of, changed, mut w, mut seen)?
+    // The files that extend or implement a type of the world, and then their signatures.
+    let found_types = w.types.clone()
+    for id in found_types {
+        let subs = extending(q, id)?
+        for p in subs { add(mut w, p.clone())? }
+    }
+    close_world(q, lang, ways.by_package, fd, at_of, changed, mut w, mut seen)?
+    // At last, the two smallest files with a function of a name that the changed files call.
+    for i in 0..changed.len() {
+        for c in changed[i].calls.items_view() {
+            let homes = funs_named(q, c.clone(), lang)?
+            for p in homes { add(mut w, p.clone())? }
+        }
+    }
+    let out: Vec<str> = []
+    for i in 0..entries.len() {
+        if w.files.contains(entries[i].path.clone()) { out.push(entries[i].path.clone()) }
+    }
+    if out.len() != w.files.len() { fail Stop { why: "a file of the world is not in syntax.index" } }
+    out
+}
+
+/// Adds a file to the world, and to the files to read after the ones before it.
+priv fn add(mut w: Walk, move path: str) fails { Stop } {
+    if !w.files.contains(path.clone()) {
+        let _ = w.files.insert(path.clone())
+        w.order.push(path)
+        if w.files.len() > MAX_FILES { fail Stop { why: "the world has over 500 files" } }
+    }
+}
+
+/// Reads every file of the world that is not read yet: the changed ones by their names, the others by their signatures.
+priv fn close_world(q: Queries, lang: str, by_package: bool, fd: std.os.Fd, at_of: Map<str, Place>, changed: [Said], mut w: Walk,
+    mut seen: Map<str, Vec<Found>>) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { Stop, bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt } {
+    while w.next < w.order.len() {
+        let path = w.order[w.next].clone()
+        w.next += 1
+        let t = if is_changed(changed, path.clone()) {
+            changed_todo(changed, path.clone())
+        } else {
+            let got: Option<Place> = at_of.get_cloned(path.clone())
+            let .Some(p) = got else { fail Stop { why: "the frame of $path is not in syntax.index" } }
+            let frame = read_frame(fd, p, path.clone())?
+            let s = try { said(frame.view_of())? } catch {
+                grafel.wire.Corrupt { .. } => fail Stop { why: "a frame does not read: $path" },
+            }
+            todo_of(s)
+        }
+        expand(q, lang, by_package, mut w, mut seen, t)?
+    }
+}
+
+/// The names, packages and imports of the changed files with this path: old and new frame together.
+priv fn changed_todo(changed: [Said], path: str) -> Todo {
+    let t = Todo { words: Vec.new(), pkgs: Vec.new(), imports: Vec.new() }
+    for i in 0..changed.len() {
+        if changed[i].path == path {
+            for x in changed[i].names.items_view() { t.words.push(x.clone()) }
+            t.pkgs.push(changed[i].package.clone())
+            for j in 0..changed[i].imports.len() { t.imports.push(changed[i].imports[j].0.clone()) }
+        }
+    }
+    t
+}
+
+/// The signature words, package and imports of a file that is not changed.
+priv fn todo_of(s: Said) -> Todo {
+    let t = Todo { words: Vec.new(), pkgs: Vec.new(), imports: Vec.new() }
+    for x in s.signature.items_view() { t.words.push(x.clone()) }
+    t.pkgs.push(s.package.clone())
+    for j in 0..s.imports.len() { t.imports.push(s.imports[j].0.clone()) }
+    t
+}
+
+priv fn is_changed(changed: [Said], path: str) -> bool {
+    for i in 0..changed.len() {
+        if changed[i].path == path { return true }
+    }
+    false
+}
+
+/// For each word, the types of that name the file may see. `seen` keeps the types of each word, since many files
+/// name the same word; `takes` is still asked for each file.
+priv fn expand(q: Queries, lang: str, by_package: bool, mut w: Walk, mut seen: Map<str, Vec<Found>>, t: Todo)
+    needs { bloody.sqlite.DbFlat } fails { Stop, bloody.sqlite.DbError } {
+    for i in 0..t.words.len() {
+        let word = t.words[i].clone()
+        if !seen.contains(word.clone()) {
+            let found = types_named(q, word.clone(), lang)?
+            seen.insert(word.clone(), found)
+        }
+        let .Some(found) = seen.get_view(word.clone()) else { continue }
+        for j in 0..found.len() {
+            if takes(by_package, found[j].pkg.clone(), t.pkgs.view_of(), t.imports.view_of(), word.clone()) {
+                add(mut w, found[j].path.clone())?
+                if !w.typed.contains(found[j].id) {
+                    let _ = w.typed.insert(found[j].id)
+                    w.types.push(found[j].id)
+                }
+            }
+        }
+    }
+}
+
+/// With `by_package`, a type of package `pkg` named `name` is taken only when `pkg` is the file's own package, when an
+/// import is `pkg.*`, or when an import begins with `pkg.` and has `name` as one of its parts. Otherwise every type is taken.
+priv fn takes(by_package: bool, pkg: str, own: [str], imports: [str], name: str) -> bool {
+    if !by_package { return true }
+    for i in 0..own.len() {
+        if own[i] == pkg { return true }
+    }
+    let prefix = "$pkg."
+    for i in 0..imports.len() {
+        let a = imports[i].clone()
+        if a == "${prefix}*" { return true }
+        if a.starts_with(prefix.clone()) {
+            let parts = a.split(".")
+            for k in 0..parts.len() {
+                if parts[k] == name { return true }
+            }
+        }
+    }
+    false
+}
+
+/// The entries of syntax.index, in the order of syntax.facts.
+priv fn places(dir: str, lang: str) -> Vec<Entry> needs { std.sys.Fs } fails { Stop, std.sys.IoError, grafel.wire.Corrupt } {
+    let all = std.sys.Fs.read("$dir/$lang/syntax.index")?
+    if all.len() < 36 || !all.view_of().starts_with(b"GPIX") { fail Stop { why: "syntax.index is not an index" } }
+    let b = all[0..all.len() - 32]
+    let at: u64 = 4
+    let _ = grafel.wire.get_uvarint(b, mut at)?
+    let _ = grafel.wire.get_uvarint(b, mut at)?
+    at += 32
+    let _ = grafel.wire.get_uvarint(b, mut at)?
+    let out: Vec<Entry> = []
+    while at < b.len() {
+        let ps = grafel.wire.get_str(b, mut at)?
+        let path = std.text.from_utf8_lossy(b[ps.from..ps.to])
+        at += 32
+        let start = grafel.wire.get_uvarint(b, mut at)?
+        let len = grafel.wire.get_uvarint(b, mut at)?
+        // One byte for syntax errors, the frame's hash, then the grammar's key.
+        at += 1
+        if at + 64 > b.len() { fail Stop { why: "syntax.index is cut short at $path" } }
+        let frame = hash_at(b, at)
+        at += 64
+        out.push(Entry { path, place: Place { start, len, frame } })
+    }
+    out
+}
+
+priv fn hash_at(b: [u8], at: u64) -> [u8; 32] {
+    let out: [u8; 32] = [0; 32]
+    for i in 0..32 { out[i] = b[at + i] }
+    out
+}
+
+/// The bytes of one frame, checked against its hash in the index.
+priv fn read_frame(fd: std.os.Fd, p: Place, path: str) -> Vec<u8> needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    let into = std.bytes.Bytes.with_capacity(p.len)
+    let got = std.sys.Fs.read_at(fd, p.start, p.len, mut into)?
+    if got != p.len || std.crypto.sha256(into.view_of()) != p.frame { fail Stop { why: "a frame does not read: $path" } }
+    into.into_vec()
+}
+
+priv fn open_queries(db: bloody.sqlite.Db) -> Queries needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    Queries { count: db.prepare(SQL_COUNT)?, global: db.prepare(SQL_GLOBAL)?, types: db.prepare(SQL_TYPES)?,
+        funs: db.prepare(SQL_FUNS)?, extending: db.prepare(SQL_EXTENDING)? }
+}
+
+/// Finalizes every statement, also those after one that fails, and fails when one of them did not finalize.
+priv fn finish_queries(move q: Queries) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let Queries { count, global, types, funs, extending } = move q
+    let a = finish_one(count)
+    let b = finish_one(global)
+    let c = finish_one(types)
+    let d = finish_one(funs)
+    let e = finish_one(extending)
+    if a || b || c || d || e { fail bloody.sqlite.DbError { code: 0, text: "a statement of the small world did not finalize" } }
+}
+
+priv fn finish_one(move s: bloody.sqlite.Stmt) -> bool needs { bloody.sqlite.DbFlat } {
+    try { s.finalize()?; false } catch { bloody.sqlite.DbError { .. } => true }
+}
+
+priv fn count_of(q: Queries, path: str, lang: str) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    q.count.reset()?
+    q.count.bind_text(1, path)?
+    q.count.bind_text(2, lang)?
+    let n: u64 = 0
+    if q.count.step()? { n = q.count.column_i64(0).to_u64() }
+    n
+}
+
+priv fn global_files(q: Queries, lang: str, stem: str) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = []
+    q.global.reset()?
+    q.global.bind_text(1, lang)?
+    q.global.bind_text(2, stem)?
+    while q.global.step()? { out.push(q.global.column_text(0)?.clone()) }
+    out
+}
+
+/// The text of column `c`, or "" when it is NULL.
+priv fn text_or_empty(s: bloody.sqlite.Stmt, c: u32) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if s.column_is_null(c) { return "" }
+    s.column_text(c)?.clone()
+}
+
+priv fn types_named(q: Queries, name: str, lang: str) -> Vec<Found> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<Found> = []
+    q.types.reset()?
+    q.types.bind_text(1, name)?
+    q.types.bind_text(2, lang)?
+    while q.types.step()? {
+        out.push(Found { id: q.types.column_i64(0), path: q.types.column_text(1)?.clone(), pkg: text_or_empty(q.types, 2)? })
+    }
+    out
+}
+
+priv fn funs_named(q: Queries, name: str, lang: str) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = []
+    q.funs.reset()?
+    q.funs.bind_text(1, name)?
+    q.funs.bind_text(2, lang)?
+    while q.funs.step()? { out.push(q.funs.column_text(0)?.clone()) }
+    out
+}
+
+priv fn extending(q: Queries, id: i64) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = []
+    q.extending.reset()?
+    q.extending.bind_i64(1, id)?
+    while q.extending.step()? { out.push(q.extending.column_text(0)?.clone()) }
+    out
+}

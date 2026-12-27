@@ -1,0 +1,112 @@
+namespace grafel.world
+
+// A row of a frame, with its place; the line is only there to be changed by a test.
+fn pk_row(k: u8, a: str, b: str, c: str) -> grafel.wire.Row {
+    grafel.wire.Row { k: k, s: 0, e: 0, l: 1, el: 1, a: std.bytes.of_str(a), b: std.bytes.of_str(b), c: std.bytes.of_str(c) }
+}
+
+fn pk_frame(path: str, rows: Vec<grafel.wire.Row>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut out, std.bytes.of_str(path))
+    for r in rows { grafel.wire.put_row(mut out, r) }
+    out.into_vec()
+}
+
+// syntax.index of frames in the order of syntax.facts: a header, one entry per frame, and a trailer hash (not checked).
+fn pk_index(paths: [str], frames: [Vec<u8>]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("GPIX")
+    grafel.wire.put_uvarint(mut out, 3)
+    grafel.wire.put_uvarint(mut out, 1)
+    let zero: [u8; 32] = [0; 32]
+    out.push_bytes(zero)
+    let total: u64 = 0
+    for f in frames { total += f.len() }
+    grafel.wire.put_uvarint(mut out, total)
+    let start: u64 = 0
+    for i in 0..paths.len() {
+        grafel.wire.put_str(mut out, std.bytes.of_str(paths[i]))
+        out.push_bytes(zero)
+        grafel.wire.put_uvarint(mut out, start)
+        grafel.wire.put_uvarint(mut out, frames[i].len())
+        out.push_byte(0)
+        out.push_bytes(std.crypto.sha256(frames[i].view_of()))
+        out.push_bytes(zero)
+        start += frames[i].len()
+    }
+    out.push_bytes(zero)
+    out.into_vec()
+}
+
+const PK_SCHEMA: str = "create table node(id integer primary key, owner int, file int, kind int, form int, line int, len int, name text, extra text, key int, ord int);
+create table file(id integer primary key, path text, lang text, node int, names int, names_len int, tree int, tree_len int, tree_nodes int, source int, folder text, stem text, digest int, frame int);
+create table link(src int, kind int, dst int, seq int, line int, n int, bound int, primary key(src, kind, dst, seq)) without rowid;
+insert into node(id, file, kind, name, extra, key) values (2, 2, 2, 'Helper.java', 'app', 2), (3, 2, 3, 'Helper', NULL, 3),
+  (4, 4, 2, 'Main.java', 'app', 4), (5, 5, 2, 'Imp.java', 'lib', 5), (6, 5, 3, 'Imp', NULL, 6),
+  (7, 7, 2, 'Clash.java', 'other', 7), (8, 7, 3, 'Clash', NULL, 8), (9, 9, 2, 'GlobalUsings.java', 'g', 9);
+insert into file(id, path, lang, node, source, stem) values (1, 'src/app/Helper.java', 'java', 2, 10, 'Helper'),
+  (2, 'src/app/Main.java', 'java', 4, 20, 'Main'), (3, 'src/lib/Imp.java', 'java', 5, 10, 'Imp'),
+  (4, 'src/other/Clash.java', 'java', 7, 10, 'Clash'), (5, 'src/g/GlobalUsings.java', 'java', 9, 50, 'GlobalUsings');"
+
+fn pk_release(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } {
+    let _: Option<bloody.sqlite.DbError> = try { db.close_keep()?; Option.None } catch {
+        bloody.sqlite.DbError { code, text } => Option.Some(bloody.sqlite.DbError { code, text }),
+    }
+}
+
+// Main names Helper (its package), Imp (imported as lib.Imp) and Clash (package other, not imported).
+fn pk_main() -> Vec<u8> {
+    pk_frame("src/app/Main.java", [pk_row('P', "app", "", ""), pk_row('I', "lib.Imp", "", ""),
+        pk_row('M', "run", "Helper", "x"), pk_row('C', "Clash", "", "")])
+}
+
+// Writes the facts, the index and graph.db of a Java folder: Helper and Main in app, Imp in lib, Clash in other, and
+// GlobalUsings in g. Returns false when graph.db does not take the schema.
+fn pk_fixture(dir: str) -> bool needs { std.sys.Fs, std.sys.Clock, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$dir/java")?
+    let main_f = pk_main()
+    let helper = pk_frame("src/app/Helper.java", [pk_row('P', "app", "", ""), pk_row('T', "Helper", "class", "")])
+    let imp = pk_frame("src/lib/Imp.java", [pk_row('P', "lib", "", ""), pk_row('T', "Imp", "class", "")])
+    let clash = pk_frame("src/other/Clash.java", [pk_row('P', "other", "", ""), pk_row('T', "Clash", "class", "")])
+    let global = pk_frame("src/g/GlobalUsings.java", [pk_row('P', "g", "", "")])
+    let frames: Vec<Vec<u8>> = [helper.clone(), main_f.clone(), imp.clone(), clash.clone(), global.clone()]
+    let paths: Vec<str> = ["src/app/Helper.java", "src/app/Main.java", "src/lib/Imp.java", "src/other/Clash.java",
+        "src/g/GlobalUsings.java"]
+    let facts = std.bytes.Bytes.new()
+    for f in frames.view_of() { facts.push_bytes(f.view_of()) }
+    std.sys.Fs.write("$dir/java/syntax.facts", facts.into_vec())?
+    std.sys.Fs.write("$dir/java/syntax.index", pk_index(paths.view_of(), frames.view_of()))?
+    let db = bloody.sqlite.Db.open_new("$dir/graph.db")?
+    let made = try { db.exec(PK_SCHEMA)?; true } catch { bloody.sqlite.DbError { .. } => false }
+    if made { db.finish()? } else { pk_release(move db) }
+    made
+}
+
+test "the small world takes the own package's type and the imported one, not a same name elsewhere" {
+    provide { bloody.sqlite.DbFlat, std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("world")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = "${std.test.TempDir.path(tmp)}/g"
+        assert pk_fixture(dir)?
+        let main_f = pk_main()
+        let changed: Vec<Said> = [said(main_f.view_of())?, said(main_f.view_of())?]
+        let got = pick(dir, "java", changed, Ways { by_package: true, always: "" })
+        assert got.why == ""
+        assert got.files == ["src/app/Helper.java", "src/app/Main.java", "src/lib/Imp.java"]
+    }
+}
+
+test "without packages the same-name type is taken, and the always-file joins the world" {
+    provide { bloody.sqlite.DbFlat, std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("world")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = "${std.test.TempDir.path(tmp)}/g"
+        assert pk_fixture(dir)?
+        let main_f = pk_main()
+        let changed: Vec<Said> = [said(main_f.view_of())?, said(main_f.view_of())?]
+        let got = pick(dir, "java", changed, Ways { by_package: false, always: "GlobalUsings" })
+        assert got.why == ""
+        assert got.files == ["src/app/Helper.java", "src/app/Main.java", "src/lib/Imp.java", "src/other/Clash.java",
+            "src/g/GlobalUsings.java"]
+    }
+}

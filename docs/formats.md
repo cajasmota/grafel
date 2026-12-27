@@ -123,6 +123,15 @@ Python writes `Q` rows for the fields assigned at module or class level, so rule
 
 The linker reads a frame with `src/link/world_frame.blood`: `said` gives the words of the names, signatures, calls, types and functions, and `outside` a digest of the rows the other files can see (no `s`, `e`, `l`, `el`; no `C`, `N`, `V`, `W`, `H`, `B`, `Z`, `J`, `Q`). A frame that does not read is hashed as bytes.
 
+## The small world (`src/link/world_pick.blood`)
+`pick` says which files the linker of Java or C# must see for some changed files. It reads graph.db and `<lang>/syntax.index` (read only) and no linker runs. Its input is the `Said` of the old and the new frame of each changed file.
+- It starts with the changed files, and with the files whose stem is `Ways.always` (the caller's; "" for none).
+- A changed file is read by all its names, any other by its signature. Each name gives the types of that name (node kind 3). With `Ways.by_package` a type is taken only when its package is the file's own or an import names it (`pkg.*`, or `pkg.` and a part of it is the name); otherwise every type is taken. Their files join the world and are read in turn.
+- Then the files that extend or implement a type of the world (links of kind 3 and 4, `seq` below 1,000,000), read by their signatures.
+- At last, for each name the changed files call, the two files with the smallest `source` that have a function (kind 4) of that name.
+- The result is in the order of syntax.facts. It gives up with a `why` for a new file, for a world over 500 files, and for a frame that does not read.
+- `file.frame` is a hash, so the place of a frame is always taken from syntax.index.
+
 ## Expressions
 One tag byte, then strings. `grafel.wire.op` writes them, `grafel.wire.parts` reads them. `?` alone means "not worth describing".
 
