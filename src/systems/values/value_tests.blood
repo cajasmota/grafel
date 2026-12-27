@@ -217,7 +217,7 @@ fn join_fact(depth: u32, call_line: u32) -> PartFact {
             profile: "", event: "", code: "", also: "", when: "" } }
 }
 fn join_part(move start: str, move f: PartFact) -> Part {
-    Part { start: start, facts: [move f], lost_order: [], lost_direct: [], lost_keys: [], files: Set.new(), asked: Set.new() }
+    Part { start: start, facts: [move f], lost_order: [], lost_direct: [], lost_keys: [], files: Set.new(), asked: Set.new(), typed: Set.new() }
 }
 fn join_shown(e: Engine) -> str {
     let out = ""

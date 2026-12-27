@@ -18,7 +18,7 @@ pub fn found_write(path: str, all: [Stored], paths: [str]) needs { bloody.sqlite
     grafel.places.replace(tmp.clone(), path)?
 }
 
-/// Reads the groups of `path`. Nothing when there is no such file, it is damaged, or its form is not 2. A group that
+/// Reads the groups of `path`. Nothing when there is no such file, it is damaged, or its form is not 3. A group that
 /// names a file that is not in `bypath` any more is left out: the caller finds it again.
 pub fn found_read(path: str, bypath: Map<str, u32>) -> Option<Vec<Stored>> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     (try rd_all(path, bypath)).ok()
@@ -29,7 +29,7 @@ priv fn wr_fill(db: bloody.sqlite.Db, all: [Stored], paths: [str]) needs { blood
     db.exec("CREATE TABLE meta(key text primary key, value text)")?
     db.exec("CREATE TABLE found(start text primary key, data blob)")?
     db.begin()?
-    db.exec("INSERT INTO meta VALUES ('form', '2')")?
+    db.exec("INSERT INTO meta VALUES ('form', '3')")?
     let ins = db.prepare("INSERT INTO found VALUES (?1, ?2)")?
     defer ins.finalize()?
     for s in all {
@@ -82,6 +82,11 @@ priv fn wr_stored(mut b: std.bytes.Bytes, s: Stored, paths: [str]) {
     ids.sort_by { a, b => a.cmp(b) }
     grafel.wire.put_uvarint(mut b, ids.len())
     for k in ids { wr_text(mut b, "$k") }
+    let types: Vec<str> = []
+    for t in s.part.typed.items_view() { types.push(t.clone()) }
+    types.sort_by { a, b => a.cmp(b) }
+    grafel.wire.put_uvarint(mut b, types.len())
+    for t in types { wr_text(mut b, t) }
     grafel.wire.put_uvarint(mut b, s.starts.len())
     for x in s.starts { wr_text(mut b, x) }
     grafel.wire.put_uvarint(mut b, s.reads.len())
@@ -134,7 +139,7 @@ priv fn rd_all(path: str, bypath: Map<str, u32>) -> Vec<Stored> needs { bloody.s
     defer db.close()?
     let m = db.prepare("SELECT value FROM meta WHERE key = 'form'")?
     defer m.finalize()?
-    if !m.step()? || m.column_text(0)? != "2" { fail grafel.wire.Corrupt { at: 0 } }
+    if !m.step()? || m.column_text(0)? != "3" { fail grafel.wire.Corrupt { at: 0 } }
     let s = db.prepare("SELECT data FROM found ORDER BY start")?
     defer s.finalize()?
     let out: Vec<Stored> = []
@@ -192,6 +197,9 @@ priv fn rd_stored(b: [u8], mut at: u64, bypath: Map<str, u32>) -> Option<Stored>
     for _ in 0..na {
         let _ = asked.insert(rd_i64(b, mut at)?)
     }
+    let typed: Set<str> = Set.new()
+    let nt = rd_count(b, mut at)?
+    for _ in 0..nt { let _ = typed.insert(rd_text(b, mut at)?) }
     let starts: Vec<str> = []
     let ns = rd_count(b, mut at)?
     for _ in 0..ns { starts.push(rd_text(b, mut at)?) }
@@ -207,7 +215,7 @@ priv fn rd_stored(b: [u8], mut at: u64, bypath: Map<str, u32>) -> Option<Stored>
     for _ in 0..no { offered.push(rd_offer(b, mut at)?) }
     if gone { return .None }
     .Some(Stored { part: Part { start: start, facts: facts, lost_order: lost_order, lost_direct: lost_direct,
-        lost_keys: lost_keys, files: files, asked: asked }, starts: starts, reads: reads, offered: offered })
+        lost_keys: lost_keys, files: files, asked: asked, typed: typed }, starts: starts, reads: reads, offered: offered })
 }
 
 priv fn rd_offer(b: [u8], mut at: u64) -> OfferFound fails { grafel.wire.Corrupt } {

@@ -19,5 +19,5 @@ pub fn world_own(lang: str) -> bool { lang == "csharp" }
 pub fn docs_slot_lang() -> str { "typescript" }
 
 /// The kinds of rows of a file that following values has not read but looks at (`names` in docs/formats.md): imports only of
-/// C#; types by name of Java and Go, so every kind; no types of the others.
-pub fn unread_names() -> Vec<str> { ["csharp=I", "go", "java", "python=PIeCN", "typescript=PIeCN"] }
+/// C#; Java and Go by name of their types (`t`), with their calls and the rest; no types of the others.
+pub fn unread_names() -> Vec<str> { ["csharp=I", "go=PIeCt", "java=PIeCNt", "python=PIeCN", "typescript=PIeCN"] }

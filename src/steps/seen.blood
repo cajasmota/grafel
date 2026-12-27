@@ -23,10 +23,12 @@ pub struct Seen {
     /// Languages whose names (imports, exports, types, package, called names) concern the step in files it did not read;
     /// `*` is every language.
     pub names: Vec<str>,
+    /// Type names that were looked up: a file of an unread language whose `t` kind changes one of them concerns the step.
+    pub types: Set<str>,
 }
 
 pub fn new_seen() -> Seen {
-    Seen { files: Set.new(), asked: Set.new(), followed: Set.new(), roots: [], wanted: Set.new(), kinds: [], facts: [], lines: true, placed: Set.new(), names: ["*"] }
+    Seen { files: Set.new(), asked: Set.new(), followed: Set.new(), roots: [], wanted: Set.new(), kinds: [], facts: [], lines: true, placed: Set.new(), names: ["*"], types: Set.new() }
 }
 
 /// The kinds of rows of `lang` that a `names` entry names, as `lang=KINDS` gives them. A plain entry (or `*`) is every kind,
@@ -86,6 +88,10 @@ fn seen_write(dir: str, out: str, inputs: [str], s: Seen) needs { std.sys.Clock,
     for f in s.placed.items_view() { b.push_str("placed\t$f\n") }
     for n in s.asked.items_view() { b.push_str("asked\t$n\n") }
     for n in s.followed.items_view() { b.push_str("followed\t$n\n") }
+    let types: Vec<str> = []
+    for t in s.types.items_view() { types.push(t.clone()) }
+    types.sort_by { a, c => a.cmp(c) }
+    for t in types { b.push_str("type\t$t\n") }
     for lang in grafel.lean.langs() {
         marks(dir, lang, .None, { m =>
             let how = if s.files.contains(m.path) { "read" } else { "file" }
@@ -107,7 +113,7 @@ pub fn settled(dir: str, steps: [str]) needs { std.sys.Clock, std.sys.Fs } fails
 /// `seen` read back; numbers stay text, as `graph.changed` has them.
 struct Before {
     read: Map<str, str>, moved: Map<str, str>, lines: bool, placed: Set<str>, files: Map<str, str>, asked: Set<str>, followed: Set<str>, roots: Vec<str>, wanted: Set<str>, kinds: Set<str>, facts: Set<str>,
-    names: Vec<str>,
+    names: Vec<str>, types: Set<str>,
 }
 
 priv fn read_lines(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -144,7 +150,7 @@ fn touched(dir: str, out: str, checked: bool) -> Concern
     let lines = read_lines(changed)?
     if lines[0] != "edit\t${read_lines(made_for_path(out))?[0]}" { return all_because("the last run was for another graph") }
     if !checked && !grafel.facts.lines_hold("$out/inputs")? { return all_because("a file it read changed") }
-    let was = Before { read: [], moved: [], lines: true, placed: Set.new(), files: [], asked: Set.new(), followed: Set.new(), roots: [], wanted: Set.new(), kinds: Set.new(), facts: Set.new(), names: ["*"] }
+    let was = Before { read: [], moved: [], lines: true, placed: Set.new(), files: [], asked: Set.new(), followed: Set.new(), roots: [], wanted: Set.new(), kinds: Set.new(), facts: Set.new(), names: ["*"], types: Set.new() }
     for l in read_lines(seen_path(out))? {
         let p = l.split("\t")
         if (p[0] == "read" || p[0] == "file") && p.len() != 5 { return all_because("the record of the last run has another form") }
@@ -161,6 +167,7 @@ fn touched(dir: str, out: str, checked: bool) -> Concern
             "wanted" => { let _ = was.wanted.insert(p[1].clone()) },
             "kind" => { let _ = was.kinds.insert(p[1].clone()) },
             "fact" => { let _ = was.facts.insert(p[1].clone()) },
+            "type" => { let _ = was.types.insert(p[1].clone()) },
             _ => {},
         }
     }
@@ -239,7 +246,9 @@ priv fn files_touch(dir: str, base: str, was: Before, files: Set<str>, mut noted
                 match names_kinds(was.names.clone(), x.0.clone()) {
                     .None => { noted.insert(m.path.clone(), m.rows.clone()); continue },
                     .Some(kinds) => {
-                        if !unread_quiet(pairs.clone(), m.path.clone(), rows, kinds)? { return all_because("${m.path} has other imports, names or types") }
+                        let changed = unread_changes(pairs.clone(), m.path.clone(), rows, kinds)?
+                        if changed is .None { return all_because("${m.path} has other imports, names or types") }
+                        merge(mut c, type_concern(changed ?? [], was.types.clone()))
                         noted.insert(m.path.clone(), m.rows.clone())
                     },
                 }
@@ -249,15 +258,22 @@ priv fn files_touch(dir: str, base: str, was: Before, files: Set<str>, mut noted
     c
 }
 
-/// Whether a file that was not read, and whose rows changed, concerns nobody: its old frame, from `facts.before`, must be the
-/// one the record of the last run has (its `rows` digest). `kinds` is "" for every kind, else the kinds its language names.
-priv fn unread_quiet(pairs: Map<str, FramePair>, path: str, rows: str, kinds: str) -> bool fails { grafel.wire.Corrupt } {
+/// What an unread file whose rows changed concerns: None for the whole step, else the type names its `t` kind found changed.
+/// Its old frame (`facts.before`) must be the one the last run's record has (its `rows` digest). `kinds` is "" for every kind.
+priv fn unread_changes(pairs: Map<str, FramePair>, path: str, rows: str, kinds: str) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     match pairs.get_cloned(path.clone()) {
         .Some(p) => {
-            if mark_of(p.before.view_of())?.rows != rows { return false }
-            if kinds == "" { names_only_went(p.before.view_of(), p.after.view_of())? } else { kinds_same(p.before.view_of(), p.after.view_of(), kinds)? }
+            if mark_of(p.before.view_of())?.rows != rows { return .None }
+            if kinds == "" {
+                if !names_only_went(p.before.view_of(), p.after.view_of())? { return .None }
+                return .Some([])
+            }
+            if !kinds_same(p.before.view_of(), p.after.view_of(), kinds)? { return .None }
+            let names: Vec<str> = []
+            if kinds.contains("t") { names = type_changes(p.before.view_of(), p.after.view_of(), kinds)? }
+            .Some(names)
         },
-        .None => false,
+        .None => .None,
     }
 }
 
@@ -293,8 +309,8 @@ pub fn names_only_went(old: [u8], new: [u8]) -> bool fails { grafel.wire.Corrupt
     true
 }
 
-/// Whether `new` keeps what `kinds` names of `old`: the rows of each letter P, T, I or E in order; `e` the E rows that pass on
-/// a module, and whether there is any E row; C and N the names, where only a name that came counts.
+/// Whether `new` keeps what `kinds` names of `old`: the rows P, T, I, E in order; `e` the E rows that pass on a module;
+/// C and N the names, where only a name that came counts. `t` is judged by `type_changes`.
 pub fn kinds_same(old: [u8], new: [u8], kinds: str) -> bool fails { grafel.wire.Corrupt } {
     let (orows, onames) = kept_rows(old)?
     let (nrows, nnames) = kept_rows(new)?
@@ -320,6 +336,44 @@ pub fn kinds_same(old: [u8], new: [u8], kinds: str) -> bool fails { grafel.wire.
     true
 }
 
+/// What the type names that `t` found changed concern: each one that a group looked up gives `type <name>`.
+pub fn type_concern(changed: [str], typed: Set<str>) -> Concern {
+    let c = no_concern()
+    for t in changed {
+        if typed.contains(t.clone()) { merge(mut c, part_because("a type that was looked up changed", "type $t")) }
+    }
+    c
+}
+
+/// The type names that `t` finds changed between two frames: the T rows that only one has, and the N rows (by the last
+/// part after `.`) when `kinds` leaves N out. Sorted, no name twice.
+pub fn type_changes(old: [u8], new: [u8], kinds: str) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let with_n = !kinds.contains("N")
+    let o = type_rows(old, with_n)?
+    let n = type_rows(new, with_n)?
+    let out: Set<str> = Set.new()
+    for k in o.keys_view() { if !n.contains(k.clone()) { let _ = out.insert(o.get_cloned(k.clone()) ?? "") } }
+    for k in n.keys_view() { if !o.contains(k.clone()) { let _ = out.insert(n.get_cloned(k.clone()) ?? "") } }
+    let names: Vec<str> = []
+    for x in out.items_view() { names.push(x.clone()) }
+    names.sort_by { a, c => a.cmp(c) }
+    names
+}
+
+/// The T rows of a frame (and its N rows when `with_n`): each as a key that tells the rows apart, with the name it concerns.
+priv fn type_rows(d: [u8], with_n: bool) -> Map<str, str> fails { grafel.wire.Corrupt } {
+    let out: Map<str, str> = []
+    each_row(d, { tag, a, b, c =>
+        let name = std.text.from_utf8_lossy(a)
+        if tag == "T" { out.insert("T ${hex(a)} ${hex(b)} ${hex(c)}", name.clone()) }
+        if tag == "N" && with_n {
+            let parts = name.split(".")
+            out.insert("N ${hex(a)}", parts[parts.len() - 1].clone())
+        }
+    })?
+    out
+}
+
 /// The rows of one kind, by its letter, in order.
 priv fn rows_of(rows: [str], kind: str) -> Vec<str> {
     let out: Vec<str> = []
@@ -339,12 +393,20 @@ priv fn modules_of(rows: [str]) -> Vec<str> {
 priv fn kept_rows(d: [u8]) -> (Vec<str>, Set<str>) fails { grafel.wire.Corrupt } {
     let rows: Vec<str> = []
     let names: Set<str> = Set.new()
+    each_row(d, { tag, a, b, c =>
+        if tag == "C" || tag == "N" { let _ = names.insert("$tag ${hex(a)}") }
+        if tag == "P" || tag == "T" || tag == "I" || tag == "E" { rows.push("$tag ${hex(a)} ${hex(b)} ${hex(c)}") }
+    })?
+    (rows, names)
+}
+
+/// Calls `each` with the letter of each row of a frame (its kind), and its strings a, b and c, in order.
+priv fn each_row(d: [u8], each: (str, [u8], [u8], [u8]) -> ()) fails { grafel.wire.Corrupt } {
     let k: u64 = 0
     let _ = grafel.wire.get_str(d, mut k)?
     while k < d.len() {
-        let kind = d[k]
+        let tag = std.text.from_utf8_lossy(d[k..k + 1])
         k += 1
-        let tag = std.text.from_utf8_lossy(d[k - 1..k])
         let _ = grafel.wire.get_uvarint(d, mut k)?
         let _ = grafel.wire.get_uvarint(d, mut k)?
         let _ = grafel.wire.get_uvarint(d, mut k)?
@@ -352,12 +414,8 @@ priv fn kept_rows(d: [u8]) -> (Vec<str>, Set<str>) fails { grafel.wire.Corrupt }
         let a = grafel.wire.get_str(d, mut k)?
         let b = grafel.wire.get_str(d, mut k)?
         let c = grafel.wire.get_str(d, mut k)?
-        if kind == 'C' || kind == 'N' { let _ = names.insert("$tag ${hex(d[a.from..a.to])}") }
-        if kind == 'P' || kind == 'T' || kind == 'I' || kind == 'E' {
-            rows.push("$tag ${hex(d[a.from..a.to])} ${hex(d[b.from..b.to])} ${hex(d[c.from..c.to])}")
-        }
+        each(tag, d[a.from..a.to], d[b.from..b.to], d[c.from..c.to])
     }
-    (rows, names)
 }
 
 /// A line of graph.changed that is not about a file as a whole. A kind of node read as a whole concerns no part: the

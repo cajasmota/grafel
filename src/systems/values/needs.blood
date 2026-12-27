@@ -361,6 +361,7 @@ fn needs_http_facts(root: str, dir: str, out: str, c: grafel.steps.Concern, mut 
             .Some(s) => {
                 for r in s.reads.clone() { let _ = seen.files.insert(r.0.clone()) }
                 for a in s.part.asked.items_view() { let _ = seen.asked.insert(a) }
+                for t in s.part.typed.items_view() { let _ = seen.types.insert(t.clone()) }
                 if w.offers { offered = s.offered.clone() }
                 parts.push(s.part.clone())
                 kept_all.push(s)
@@ -372,6 +373,7 @@ fn needs_http_facts(root: str, dir: str, out: str, c: grafel.steps.Concern, mut 
                 e.st.offers = of.clone()
                 ld.used = Set.new()
                 ld.asked = Set.new()
+                ld.typed = Set.new()
                 if w.offers {
                     fo = offers_scan(mut e, ix, mut ld, tails, of.clone(), w.ids.clone())?
                 } else {
@@ -384,9 +386,10 @@ fn needs_http_facts(root: str, dir: str, out: str, c: grafel.steps.Concern, mut 
                     let _ = seen.files.insert(p)
                 }
                 for a in ld.asked.items() { let _ = seen.asked.insert(a) }
+                for t in ld.typed.items() { let _ = seen.types.insert(t.clone()) }
                 read.sort_by { a, b => a.cmp(b) }
                 if w.offers { offered = fo.clone() }
-                ran.push(Ran { part: part_of(w.name.clone(), e, ld.used.clone(), ld.asked.clone()), starts: w.starts.clone(), read: read, offered: fo })
+                ran.push(Ran { part: part_of(w.name.clone(), e, ld.used.clone(), ld.asked.clone(), ld.typed.clone()), starts: w.starts.clone(), read: read, offered: fo })
             },
         }
     }

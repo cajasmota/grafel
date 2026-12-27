@@ -71,6 +71,22 @@ test "kinds e: an E row without a module is the same; one with a module, or the 
     assert !kinds_same(kinds_frame([]).view_of(), old.view_of(), "e")?
 }
 
+test "kinds t: a type that came, or one with another b or c, is named; a type that did not change is not" {
+    let old = kinds_frame(["T:A::", "T:B::"])
+    let got = type_changes(old.view_of(), kinds_frame(["T:A::", "T:B::", "T:C::"]).view_of(), "PIeCt")?
+    assert got.len() == 1 && got[0] == "C"
+    let other = type_changes(old.view_of(), kinds_frame(["T:A:x:", "T:B::"]).view_of(), "PIeCt")?
+    assert other.len() == 1 && other[0] == "A"
+    assert kinds_same(old.view_of(), kinds_frame(["T:A::", "T:B::", "T:C::"]).view_of(), "PIeCt")?
+}
+
+test "a type that came concerns the step only when it was looked up" {
+    let typed: Set<str> = Set.new()
+    let _ = typed.insert("A")
+    assert type_concern(["B"], typed.clone()).why == ""
+    assert type_concern(["B", "A"], typed.clone()).keys.contains("type A")
+}
+
 test "kinds C: a call that went is the same, one that came is not" {
     let old = kinds_frame(["C:f::", "C:g::"])
     assert kinds_same(old.view_of(), kinds_frame(["C:f::"]).view_of(), "C")?

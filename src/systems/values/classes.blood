@@ -115,6 +115,7 @@ fn find_class_in(ix: Index, mut ld: Loaded, fsi: u32, name: str) -> Option<u32> 
 }
 
 fn find_java_named(ix: Index, mut ld: Loaded, pkg_id: u32, name: str) -> Option<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let _ = ld.typed.insert(name.clone())
     let id = match ix.name_at.get_view(name.clone()) { .Some(v) => v + 0, .None => return .None };
     match ix.java_types.get_view((pkg_id, id)) {
         .Some(list) => for i in 0..list.len() {

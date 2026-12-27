@@ -148,6 +148,7 @@ fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     if st.gofields.contains(key.clone()) { return st.gofields.get_cloned(key) ?? 0 }
     st.gofields.insert(key.clone(), u(mut st.vs, "field, in a circle"))
     let tname = go_type_tail(typ.clone())
+    let _ = ld.typed.insert(tname.clone())
     let tid = match ix.name_at.get_view(tname.clone()) { .Some(v) => v + 0, .None => NONE };
     let vals: Vec<u32> = []
     if tid != NONE {
