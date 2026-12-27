@@ -9,7 +9,7 @@ priv fn lean_results() -> Vec<str> { ["communities", "flows", "cycles", "modules
 
 /// What the linking of one language reads besides its own run: syntax.facts and syntax.extra, src.path, which gives
 /// the repository, and the input files of its language from the table (rules/inputs.json).
-priv fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+pub fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let out: Vec<str> = [std.path.join(dir, "syntax.facts"), std.path.join(dir, "syntax.extra")]
     let at = std.path.join(dir, "src.path")
     if std.sys.Fs.exists(at)? {
@@ -80,7 +80,7 @@ priv fn say_lines(logdir: str, lines: [str]) needs { std.sys.Fs } fails { std.sy
 
 /// Links one language straight to the lean form, as a unit (lean_units.blood): its record names what linking reads and what it wrote.
 /// When that holds, linking does not run and what it said is said again. Returns false then.
-priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.sqlite.DbFlat }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let names = resolve_inputs(lang, dir, files)?
     let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
@@ -101,6 +101,30 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
         return false
     }
     grafel.facts.unit_forget(record)?
+    if grafel.world.has_world(lang.clone()) {
+        let why = grafel.world.small(dir.clone(), lang.clone())
+        if why == "" {
+            grafel.lean.names_write(dir.clone(), lang.clone())?
+            let written = grafel.facts.unit_snap(outs)?
+            grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
+            return true
+        }
+        grafel.log_text(logdir.clone(), "grafel: java: linked whole: $why\n")?
+        grafel.world.others_forget(dir.clone())?
+        let others: Vec<str> = []
+        for i in 1..names.len() { others.push(names[i].clone()) }
+        let osnap = grafel.facts.unit_snap(others.clone())?
+        let lines = resolve_run(lang, dir.clone())?
+        grafel.world.others_done(dir.clone(), lang.clone(), others, osnap.view_of())?
+        grafel.lean.names_write(dir.clone(), lang.clone())?
+        let b = std.bytes.Bytes.new()
+        for l in lines.clone() { b.push_str("$l\n") }
+        grafel.facts.write_new(said.clone(), b.view_of())?
+        let written = grafel.facts.unit_snap(outs)?
+        grafel.facts.unit_record(record, head, snap.view_of(), written.view_of())?
+        say_lines(logdir, lines)?
+        return true
+    }
     let lines = resolve_run(lang, dir)?
     // After the linker has given its memory back.
     grafel.lean.names_write(dir, lang)?

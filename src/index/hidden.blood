@@ -176,22 +176,42 @@ priv fn values_eval_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.s
 }
 
 /// Links the folder of a small world. Its files are chosen already: no record is kept and git is not asked.
-priv fn world_link(lang: str, wdir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+/// It is called by grafel.world.small, so it does not go through the small world itself.
+pub fn world_link(lang: str, wdir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
-    if grafel.languages.world_own(lang) { let _ = link_one(lang, wdir, "")? } else { let _ = resolve_run(lang, wdir)? }
+    if grafel.languages.world_own(lang) { csharp_linker(wdir)? } else { let _ = resolve_run(lang, wdir)? }
+}
+
+/// The C# linker on a folder: its names, and the lines it says.
+priv fn csharp_linker(dir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
+    let s = grafel.resolve.csharp.run(dir.clone())?
+    grafel.lean.names_write(dir.clone(), "csharp")?
+    let lines = grafel.linkrules.rule_lines(s.rules)
+    if lines.len() > 0 {
+        let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
+        grafel.log_text(logdir, "${std.text.join(lines, "\n")}\n")?
+    }
 }
 
 /// Links one language. False when nothing it read has changed.
-priv fn link_one(lang: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+priv fn link_one(lang: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.sqlite.DbFlat }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     if lang == "csharp" {
-        let s = grafel.resolve.csharp.run(dir)?
-        grafel.lean.names_write(dir, "csharp")?
-        let lines = grafel.linkrules.rule_lines(s.rules)
-        if lines.len() > 0 {
-            let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
-            grafel.log_text(logdir, "${std.text.join(lines, "\n")}\n")?
+        let why = grafel.world.small(dir.clone(), lang)
+        if why == "" {
+            grafel.lean.names_write(dir.clone(), lang)?
+            return true
         }
+        let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
+        grafel.log_text(logdir, "grafel: csharp: linked whole: $why\n")?
+        grafel.world.others_forget(dir.clone())?
+        let all = grafel.resolve_inputs(lang, dir.clone(), files)?
+        let others: Vec<str> = []
+        for i in 1..all.len() { others.push(all[i].clone()) }
+        let osnap = grafel.facts.unit_snap(others.clone())?
+        csharp_linker(dir.clone())?
+        grafel.world.others_done(dir, lang, others, osnap.view_of())?
         true
     } else {
         lean_resolve_lang(lang, dir, files)?

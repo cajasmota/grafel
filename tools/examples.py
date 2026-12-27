@@ -116,15 +116,26 @@ def whole_line(folder):
     with open(log, encoding="utf-8", errors="replace") as f: return next((l.strip() for l in f if "graph.db: whole, not edited" in l), "")
 
 
+LINKED = []  # what the edits said about linking: "in a world" or "whole: <reason>", from index.log
+
+
+def linked_lines(folder):
+    """The lines of index.log that say what linking did to a language. Each run writes index.log anew, so this is read after each run."""
+    log = f"{folder}/index.log"
+    if not os.path.exists(log): return []
+    with open(log, encoding="utf-8", errors="replace") as f: return [l for l in f.read().splitlines() if " linked " in l]
+
+
 def edit_one(name):
     """Edits a copy of the project several times. After each edit the index that was edited must equal an index made fresh: the graph and the search rows by path."""
     src = project(name); tmp = tempfile.mkdtemp(prefix="grafel-edit-")
     env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     p = f"{tmp}/p"
-    def index(folder):
+    def index(folder, edit=False):
         cmd = [PROGRAM, "index", p, folder]
         r = run(*cmd)
+        if edit: LINKED.extend(linked_lines(folder))  # only the edits count: the fresh indexes are not linked as an edit
         if r.returncode: return False, failed_text(cmd, r, folder)
         return True, dump(f"{folder}/graph.db") + searched(f"{folder}/graph.db")
     try:
@@ -166,7 +177,7 @@ def edit_one(name):
             if step() is False: continue
             run("git", "add", "-A", cwd=p)
             ok_fresh, want = index(f"{tmp}/j{k}")
-            ok, got = index(f"{tmp}/i")
+            ok, got = index(f"{tmp}/i", edit=True)
             if not ok_fresh and not ok: continue  # both fail, e.g. no source left: the same
             if want != got: return name, "differs", differ_text(f"change {k}: {label}", want, got)
             if edit_step and ok and whole_line(f"{tmp}/i"): return name, "differs", f"{label}: {whole_line(f'{tmp}/i')}\n"
@@ -333,6 +344,10 @@ def main(a):
         with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("EXAMPLES_JOBS", "6"))) as e: R = list(e.map(edit_one, names))
         for n, r, d in R:
             if r != "same": print(f"{r}: {n}\n{d}")
+        world = [l for l in LINKED if " in a world of " in l]
+        whole = collections.Counter(l.split("linked whole: ", 1)[1] for l in LINKED if "linked whole: " in l)
+        print(f"{len(world)} edits linked in a world, {sum(whole.values())} whole")
+        for reason, c in whole.most_common(): print(f"  {c} whole: {reason}")
         count = lambda r: sum(x[1] == r for x in R); failed = count("failed")
         print(f"{len(R)} examples edited: {count('same')} the same, {count('differs')} differ" + f", {failed} failed; {time.time() - t0:.1f} s")
         return bool(count("differs") + failed)
