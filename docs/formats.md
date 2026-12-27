@@ -84,6 +84,9 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 `lines` says whether the result holds absolute lines (`lines true`, the default; CDK and documents). `moved` is `whole` without its places
 (line and offset numbers, and the line steps of a calls tree), so a comment above a function moves none of it. A step that
 holds no absolute line says `lines false`, and then only `moved` decides for a read file, and a `linkline` row never does.
+`placed <path>` names the files that hold an absolute line of the result (the endpoints and handlers of `needs`); they count
+whole even with `lines false`. A link a step writes holds its line relative to its source: `line - source line + 1073741824`
+(`src/link/rel.blood`), and the line itself when the source has no line.
 
 It also runs again for a new or a gone file, for another parent or child of a type, and whenever one of the files is missing.
 

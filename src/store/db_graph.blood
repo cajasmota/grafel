@@ -978,7 +978,7 @@ priv fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cros
             st = if cross { NO_ST } else { state_of(dg, r.a) }
             skey = if cross { 0 } else { okey[r.a.to_u64()] }
             kind = r.kind
-            line = r.d
+            line = if cross { grafel.lean.link_line_abs(r.d, sline) } else { r.d }
             if r.to % 2 != 0 {
                 let oname = local(b, strs, (r.to / 2).to_u32())?
                 dst = -(outside_id(mut c, ins_out, sel_out, oname)?.to_i64())

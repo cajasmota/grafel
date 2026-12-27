@@ -18,10 +18,12 @@ pub struct Seen {
     pub facts: Vec<str>,
     /// Whether the result holds absolute lines: then a file that was read counts whole, else only without its places.
     pub lines: bool,
+    /// Files that hold an absolute line of the result: these count whole even when `lines` is false.
+    pub placed: Set<str>,
 }
 
 pub fn new_seen() -> Seen {
-    Seen { files: Set.new(), asked: Set.new(), followed: Set.new(), roots: [], wanted: Set.new(), kinds: [], facts: [], lines: true }
+    Seen { files: Set.new(), asked: Set.new(), followed: Set.new(), roots: [], wanted: Set.new(), kinds: [], facts: [], lines: true, placed: Set.new() }
 }
 
 /// The text form of an identity.
@@ -49,6 +51,7 @@ fn seen_write(dir: str, out: str, inputs: [str], s: Seen) needs { std.sys.Clock,
     for r in s.roots { b.push_str("root\t$r\n") }
     for w in s.wanted.items_view() { b.push_str("wanted\t$w\n") }
     b.push_str("lines\t${s.lines}\n")
+    for f in s.placed.items_view() { b.push_str("placed\t$f\n") }
     for n in s.asked.items_view() { b.push_str("asked\t$n\n") }
     for n in s.followed.items_view() { b.push_str("followed\t$n\n") }
     for lang in grafel.lean.langs() {
@@ -71,7 +74,7 @@ pub fn settled(dir: str, steps: [str]) needs { std.sys.Clock, std.sys.Fs } fails
 
 /// `seen` read back; numbers stay text, as `graph.changed` has them.
 struct Before {
-    read: Map<str, str>, moved: Map<str, str>, lines: bool, files: Map<str, str>, asked: Set<str>, followed: Set<str>, roots: Vec<str>, wanted: Set<str>, kinds: Set<str>, facts: Set<str>,
+    read: Map<str, str>, moved: Map<str, str>, lines: bool, placed: Set<str>, files: Map<str, str>, asked: Set<str>, followed: Set<str>, roots: Vec<str>, wanted: Set<str>, kinds: Set<str>, facts: Set<str>,
 }
 
 priv fn read_lines(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -87,7 +90,7 @@ fn touched(dir: str, out: str) -> str
     let lines = read_lines(changed)?
     if lines[0] != "edit\t${read_lines(made_for_path(out))?[0]}" { return "the last run was for another graph" }
     if !grafel.facts.lines_hold("$out/inputs")? { return "a file it read changed" }
-    let was = Before { read: [], moved: [], lines: true, files: [], asked: Set.new(), followed: Set.new(), roots: [], wanted: Set.new(), kinds: Set.new(), facts: Set.new() }
+    let was = Before { read: [], moved: [], lines: true, placed: Set.new(), files: [], asked: Set.new(), followed: Set.new(), roots: [], wanted: Set.new(), kinds: Set.new(), facts: Set.new() }
     for l in read_lines(seen_path(out))? {
         let p = l.split("\t")
         if (p[0] == "read" || p[0] == "file") && p.len() != 5 { return "the record of the last run has another form" }
@@ -96,6 +99,7 @@ fn touched(dir: str, out: str) -> str
             "read" => { was.read.insert(p[4].clone(), p[2].clone()); was.moved.insert(p[4].clone(), p[3].clone()) },
             "file" => was.files.insert(p[4].clone(), p[1].clone()),
             "lines" => { was.lines = p[1] == "true" },
+            "placed" => { let _ = was.placed.insert(p[1].clone()) },
             "asked" => { let _ = was.asked.insert(p[1].clone()) },
             "followed" => { let _ = was.followed.insert(p[1].clone()) },
             "root" => was.roots.push(p[1].clone()),
@@ -124,8 +128,9 @@ priv fn files_touch(dir: str, was: Before, files: Set<str>) -> str needs { std.s
     if found.len() != files.len() { return "a changed file is not in the facts" }
     for m in found {
         if was.read.get_cloned(m.path.clone()) is .Some(whole) {
-            let kept = if was.lines { whole } else { was.moved.get_cloned(m.path.clone()) ?? "" }
-            let now = if was.lines { m.whole.clone() } else { m.moved.clone() }
+            let whole_lines = was.lines || was.placed.contains(m.path.clone())
+            let kept = if whole_lines { whole } else { was.moved.get_cloned(m.path.clone()) ?? "" }
+            let now = if whole_lines { m.whole.clone() } else { m.moved.clone() }
             if kept != now { return "${m.path} was read" }
         } else if was.files.get_cloned(m.path.clone()) is .Some(rows) {
             if rows != m.rows { return "${m.path} has other imports, names or types" }

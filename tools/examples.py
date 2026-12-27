@@ -118,13 +118,22 @@ def edit_one(name):
         def back_and_function():
             open(f"{p}/{first}", "wb").write(orig)
             open(f"{p}/{last}", "w", encoding="utf-8", newline="").write(add_function(open(f"{p}/{last}", encoding="utf-8", newline="").read(), last))
-        steps = [(f"comment added to {first}", comment), (f"{first} deleted", delete), (f"{first} back as it was, {last} got a function", back_and_function)]
+        def top_comment():
+            # A comment above the first line moves every line of the file: the steps must still give the fresh graph.
+            text = open(f"{p}/{last}", encoding="utf-8", newline="").read()
+            with open(f"{p}/{last}", "w", encoding="utf-8", newline="") as f: f.write(add_comment("", last).lstrip("\n") + text)
+        steps = [(f"comment added to {first}", comment), (f"{first} deleted", delete), (f"{first} back as it was, {last} got a function", back_and_function),
+                 (f"comment added at the top of {last}", top_comment)]
         for k, (label, step) in enumerate(steps, 1):
             step(); run("git", "add", "-A", cwd=p)
             ok_fresh, want = index(f"{tmp}/j{k}")
             ok, got = index(f"{tmp}/i")
             if not ok_fresh and not ok: continue  # both fail, e.g. no source left: the same
             if want != got: return name, "differs", differ_text(f"change {k}: {label}", want, got)
+            if k == len(steps) and name == "calls-values" and ok:
+                # Lines that move with a comment above a function must not make following values run again.
+                log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read()
+                if "needs: run" in log: return name, "differs", f"{label}: the log says needs: run\n"
         # A comment at the end moves nothing: no step of src/steps/ may run for it.
         with open(f"{p}/{last}", "a", encoding="utf-8", newline="") as f: f.write("\n" + add_comment("", last))
         run("git", "add", "-A", cwd=p); ok, got = index(f"{tmp}/i")

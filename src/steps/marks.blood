@@ -38,7 +38,9 @@ priv fn tree_moved(mut h: std.hash.Blake3, d: [u8]) fails { grafel.wire.Corrupt 
         if x == 0 { continue }
         if x & 32 != 0 { copy_uvarint(mut h, d, mut k)? }
         if x & 64 != 0 { copy_uvarint(mut h, d, mut k)? }
-        let _ = grafel.wire.get_uvarint(d, mut k)?
+        // The step to a file, import, class, field or function goes with what stands above it; every other one is inside of something.
+        let kind = x & 31
+        if kind >= 1 && kind <= 5 { let _ = grafel.wire.get_uvarint(d, mut k)? } else { copy_uvarint(mut h, d, mut k)? }
         if x & 128 != 0 { copy_uvarint(mut h, d, mut k)? }
     }
 }

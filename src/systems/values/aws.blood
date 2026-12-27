@@ -19,7 +19,7 @@ pub struct AwsOut {
     pub ents: Vec<u8>,
     pub links: Vec<u8>,
     pub open: Vec<u8>,
-    pub seen: grafel.steps.Seen,
+    pub seen: grafel.steps.Seen, pub placed: Set<str>,
 }
 struct Res { id: [u8; 16], sub: str, name: str }
 struct Bound { res: str, stages: str }
@@ -343,7 +343,7 @@ fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact], mut look: grafel.
     }
     let by_file = db.prepare("select id from node where file = ?1 and kind = 4")?
     defer by_file.finalize()?
-    let by_folder = db.prepare("select n.id from node n join file f on f.node = n.file where f.path like ?1 and n.id < 1000000000")?
+    let by_folder = db.prepare("select n.id from node n join file f on f.node = n.file where f.path like ?1 and +n.id < 1000000000")?
     defer by_folder.finalize()?
     let next_q = db.prepare("select dst from link where src = ?1 and kind in (1, 10) and dst > 0")?
     defer next_q.finalize()?
@@ -493,7 +493,9 @@ fn selected_by(c: Cloud, event: str, to: Res, service: str, access: str) -> str 
 }
 pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
-    let out = AwsOut { ents: [], links: [], open: [], seen: grafel.steps.new_seen() }
+    // Files whose absolute line stands in a link: `also` names places.
+    let placed: Set<str> = Set.new()
+    let out = AwsOut { ents: [], links: [], open: [], seen: grafel.steps.new_seen(), placed: Set.new() }
     if facts.len() == 0 { return out }
     let c = read_cloud(cdk_e, cdk_l)?
     let looked = grafel.steps.new_seen()
@@ -544,6 +546,11 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
             },
         }
         let line = if f.call_line > 0 { f.call_line } else { f.line }
+        let src_line = match grafel.steps.node_row(db, f.origin)? {
+            .Some(r) => r.line,
+            .None => 0,
+        }
+        let code = grafel.lean.link_line_code(line, src_line)
         let targets: Vec<(Res, str, str)> = []
         if aws_pure_env(f.path.clone()) is .Some(var) {
             let units = reach.get_cloned(f.origin) ?? []
@@ -601,9 +608,10 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
                     let sel = links[i].selected.clone()
                     if selected != "" { for x in selected.split(",") { list_add(mut sel, x.clone()) } }
                     links[i].selected = sel
-                    if links[i].file != origin_path || links[i].line != line {
+                    if links[i].file != origin_path || links[i].line != code {
                         let al = links[i].also.clone()
                         list_add(mut al, "${origin_path}:$line")
+                        let _ = placed.insert(origin_path.clone())
                         links[i].also = al
                     }
                 },
@@ -611,7 +619,7 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
                     at.insert(key, links.len())
                     let stages = ""
                     for x in t.1.split(",") { list_add(mut stages, x.clone()) }
-                    links.push(Made { from: from_id, to: tid, kind: kind.clone(), file: origin_path.clone(), line, holders: t.2.clone(),
+                    links.push(Made { from: from_id, to: tid, kind: kind.clone(), file: origin_path.clone(), line: code, holders: t.2.clone(),
                         stages, event: f.event.clone(), selected, also, code: f.code.clone(), profile: f.profile.clone() })
                 }
             }
@@ -637,5 +645,5 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
         } else { c1 }
     }
     for m in links { put_made(mut lb, m) }
-    AwsOut { ents: eb.into_vec(), links: lb.into_vec(), open: [], seen: looked }
+    AwsOut { ents: eb.into_vec(), links: lb.into_vec(), open: [], seen: looked, placed }
 }

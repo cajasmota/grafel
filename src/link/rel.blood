@@ -1,0 +1,18 @@
+namespace grafel.lean
+
+/// A link line of lean.facts from this on is relative to its source's line: the difference plus `REL_BASE`.
+/// Lines below it are absolute, as every link of every other step; a source without a line keeps its line absolute.
+pub const REL_FROM: u32 = 536870912
+pub const REL_BASE: u32 = 1073741824
+
+/// The line that a step writes for a link whose source is at `src_line` (0 when the source has no line).
+pub fn link_line_code(line: u32, src_line: u32) -> u32 {
+    if src_line == 0 { return line }
+    (line.to_i64() - src_line.to_i64() + REL_BASE.to_i64()).to_u32()
+}
+
+/// The absolute line of a link line read from lean.facts, given the source's line now.
+pub fn link_line_abs(v: u32, src_line: u32) -> u32 {
+    if v < REL_FROM { return v }
+    (v.to_i64() - REL_BASE.to_i64() + src_line.to_i64()).to_u32()
+}

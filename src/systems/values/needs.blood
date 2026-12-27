@@ -193,7 +193,7 @@ fn needs_match_offers(verb: str, need_path: str, offers: [Offer], by_count: [Vec
 }
 fn needs_offers(db: bloody.sqlite.Db) -> Vec<Offer> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<Offer> = []
-    let s = db.prepare("select id, name from node where kind = 7 and id < 1000000000 order by id")?
+    let s = db.prepare("select id, name from node where kind = 7 and +id < 1000000000 order by id")?
     defer s.finalize()?
     while s.step()? {
         let nid = s.column_i64(0)
@@ -395,12 +395,20 @@ fn needs_client_needs(db: bloody.sqlite.Db) -> Vec<Need> needs { bloody.sqlite.D
     }
     out
 }
+/// The line of a node, 0 when it has none: the source of a link line (`grafel.lean.link_line_code`).
+fn needs_source_line(db: bloody.sqlite.Db, id: i64) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    match grafel.steps.node_row(db, id)? {
+        .Some(r) => r.line,
+        .None => 0,
+    }
+}
 fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Seen needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     // Endpoints and the calls that clients declare are read as a whole.
     let seen = grafel.steps.new_seen()
     seen.kinds.push(7)
     seen.facts.push("http")
+    seen.lines = false
     let got = needs_http_facts(root, dir, mut seen)?
     let needs = got.0
     let lost = got.1
@@ -418,6 +426,7 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Se
     let ents = std.bytes.Bytes.new()
     let links = std.bytes.Bytes.new()
     let open_seen: Map<str, bool> = []
+    for o in offered.clone() { if o.file != "" { let _ = seen.placed.insert(o.file.clone()) } }
     for o in offered {
         let oid = grafel.steps.entity_id("http_endpoint_definition", o.name.clone(), o.file.clone(), "")
         needs_offer_entity_frame(mut ents, o.name.clone(), o.file.clone(), o.language.clone(), o.line)
@@ -447,6 +456,7 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Se
             .Some(x) => x,
             .None => continue,
         }
+        let code = grafel.lean.link_line_code(nd.line, needs_source_line(db, nd.gid)?)
         let m = needs_match_offers(nd.verb.clone(), nd.path.clone(), offers, by_count)
         if m.offers.len() > 0 {
             let matched = if m.prefix != "" { "without ${m.prefix}" } else { "" }
@@ -455,7 +465,7 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Se
             for o in chosen {
                 if needs_is_test(o.file.clone()) { continue }
                 if o.file != "" && o.file == nd.file { continue }
-                needs_link_frame(mut links, uid, o.id, nd.line, nd.base.clone(), matched.clone(), n)
+                needs_link_frame(mut links, uid, o.id, code, nd.base.clone(), matched.clone(), n)
             }
         } else {
             let name = "http:${nd.verb}:${nd.path}"
@@ -465,7 +475,7 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Se
                 needs_entity_frame(mut ents, name.clone(), 0)
             }
             let one: u32 = 1
-            needs_link_frame(mut links, uid, oid, nd.line, nd.base.clone(), "", one)
+            needs_link_frame(mut links, uid, oid, code, nd.base.clone(), "", one)
         }
     }
     let qseen: Map<str, bool> = []
@@ -485,7 +495,8 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Se
             qseen.insert(nd.name.clone(), true)
             needs_queue_entity_frame(mut ents, nd.name.clone(), qname)
         }
-        needs_queue_link_frame(mut links, uid, oid, nd.line, kind, nd.when.clone())
+        let code = grafel.lean.link_line_code(nd.line, needs_source_line(db, nd.gid)?)
+        needs_queue_link_frame(mut links, uid, oid, code, kind, nd.when.clone())
     }
     let open_extra = std.bytes.Bytes.new()
     if !no_calls {
@@ -499,6 +510,7 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Se
         seen.followed = got_aws.seen.followed
         seen.roots = got_aws.seen.roots
         seen.wanted = got_aws.seen.wanted
+        for f in got_aws.placed.items_view() { let _ = seen.placed.insert(f.clone()) }
     }
     grafel.facts.write_publish("$out/entities.facts", ents.view_of())?
     grafel.facts.write_publish("$out/links.facts", links.view_of())?
@@ -540,6 +552,7 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) -> grafel.steps.Se
     }
     grafel.facts.write_publish("$out/said.txt", sb.view_of())?
     let handlers = offer_handler_list(db, offered)?
+    for l in handlers.split("\n") { if l != "" { let _ = seen.placed.insert(l.split("\t")[0].clone()) } }
     grafel.facts.write_publish("$out/handlers", std.bytes.of_str(handlers))?
     seen
 }
