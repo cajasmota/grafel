@@ -2,4 +2,4 @@ name: SQLModel
 language: python
 type: data
 packages: [sqlmodel]
-uses: []
+uses: [data/sqlalchemy]

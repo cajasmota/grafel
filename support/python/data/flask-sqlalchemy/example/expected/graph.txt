@@ -1,0 +1,13 @@
+Order -EXTENDS-> outside ext:db.Model  :6
+Order -MAPS_TO-> order  :6
+field Order.id: -  :6
+field models.py.db: -  :0
+file models.py  -:0
+first_order -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :11
+first_order -CALLS-> outside ext:sqlalchemy.orm.Query.first  :11
+first_order -READS-> order  :11
+function first_order  app/models.py:10
+models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.SQLAlchemy  :3
+models.py -IMPORTS-> outside ext:flask_sqlalchemy  :1
+table order  -:6  [flask-sqlalchemy-model]
+type Order  app/models.py:6

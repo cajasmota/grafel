@@ -1,0 +1,5 @@
+name: Celery
+language: python
+type: messaging
+packages: [celery]
+uses: []

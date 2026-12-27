@@ -19,3 +19,7 @@ libs/*/vendor/built*/
 /rules/csharp/*.json
 /rules/go/*.json
 /rules/cdk/*.json
+/rules/python/messaging-celery.json
+/rules/python/data-sqlalchemy.json
+/rules/python/data-sqlmodel.json
+/rules/python/data-flask-sqlalchemy.json

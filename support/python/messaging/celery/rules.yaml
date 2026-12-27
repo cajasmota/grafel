@@ -1,0 +1,45 @@
+# A task: the function under @shared_task or @task, named by its task name.
+- id: celery-task
+  on: method
+  annotations:
+    shared_task: {}
+    task: {}
+  vars:
+    name:
+      args: [$path, name]
+      take: string
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "task {name}", shared: true, in: SUBSCRIBES_TO}
+
+# Calling a task publishes to it; the receiver names the task.
+- id: celery-task-call
+  on: call
+  methods: [delay, apply_async, s, si]
+  receiver_topic: true
+  vars:
+    topic:
+      receiver: true
+      take: receiver_topic
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}
+
+- id: celery-send-task
+  on: call
+  method: send_task
+  vars:
+    task:
+      arg: 0
+      keyword: name
+      take: string
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "task {task}", shared: true, in: PUBLISHES_TO}
+
+# The beat schedule is a setting: each entry names a task and how often it runs.
+- id: celery-beat
+  on: config
+  names: [CELERY_BEAT_SCHEDULE, beat_schedule]
+  topic: "task {task}"
+  task_key: task
+  schedule_key: schedule
+  emit:
+    - {kind: Schedule, name: "{schedule}", in: TRIGGERS}

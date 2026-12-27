@@ -1,0 +1,14 @@
+# A model: a subclass of SQLModel; only a class with table=True has a table.
+- id: sqlmodel-model
+  on: class
+  implements: [SQLModel]
+  model_base: sqlmodel.SQLModel
+  table_format: "{snake}"
+  table_key: __tablename__
+  abstract_key: table
+  manager_base: sqlmodel.Session
+  queryset_base: sqlalchemy.orm.Query
+  writes: [save, delete, update, add, add_all, merge, insert, sqlalchemy.Delete, sqlalchemy.Insert, sqlalchemy.Update, sqlmodel.Delete, sqlmodel.Insert, sqlmodel.Update]
+  emit:
+    - {kind: SCOPE.Datastore, name: "table:model", shared: true, in: MAPS_TO}
+  view_read_bases: [sqlalchemy.Select, sqlmodel.Select]

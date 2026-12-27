@@ -2,4 +2,4 @@ name: Flask-SQLAlchemy
 language: python
 type: data
 packages: [flask_sqlalchemy]
-uses: []
+uses: [data/sqlalchemy]

@@ -1,0 +1,13 @@
+# A model: db.Model of Flask-SQLAlchemy, with the table named after the class in snake case.
+- id: flask-sqlalchemy-model
+  on: class
+  implements: [Model]
+  model_base: flask_sqlalchemy.SQLAlchemy.Model
+  table_format: "{snake}"
+  table_key: __tablename__
+  manager_base: sqlalchemy.orm.Session
+  queryset_base: sqlalchemy.orm.Query
+  writes: [save, delete, update, add, add_all, merge, insert, sqlalchemy.Delete, sqlalchemy.Insert, sqlalchemy.Update, sqlmodel.Delete, sqlmodel.Insert, sqlmodel.Update]
+  emit:
+    - {kind: SCOPE.Datastore, name: "table:model", shared: true, in: MAPS_TO}
+  view_read_bases: [sqlalchemy.Select, sqlmodel.Select]
