@@ -1,0 +1,254 @@
+/// Edits the file rows of graph.db: the files that changed, their imports and their shared rows.
+namespace grafel.dbgraph
+
+const SQL_FILE_UPD: str = "update file set node = ?2, names = ?3, names_len = ?4, tree = ?5, tree_len = ?6, tree_nodes = ?7, source = ?8, digest = ?9, frame = ?10 where id = ?1"
+
+/// The file table of one language, after the nodes: a row for each file of syntax.facts, as `write_files` writes it,
+/// but only the rows that differ are written. A file's imports and modules are written again when its frame changed.
+fn edit_files(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut own: Vec<u64>, mut looked: Vec<u64>, chg: [u64], old: Map<str, Vec<i64>>, gone: [str], mut ch: Changes) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, EditRefused } {
+    let q_key = db.prepare("select id from node where key = ?1")?
+    defer q_key.finalize()?
+    let pidx: Map<str, u64> = []
+    for i in 0..p.paths.len() { pidx.insert(p.paths[i].clone(), i) }
+    let frames = frame_hashes(dir, lang)?
+    let ins_file = db.prepare(SQL_FILE)?
+    defer ins_file.finalize()?
+    let upd = db.prepare(SQL_FILE_UPD)?
+    defer upd.finalize()?
+    let ins_import = db.prepare(SQL_IMPORT)?
+    defer ins_import.finalize()?
+    let ins_module = db.prepare(SQL_MODULE)?
+    defer ins_module.finalize()?
+    let del_import = db.prepare("delete from import where file = ?1")?
+    defer del_import.finalize()?
+    let del_module = db.prepare("delete from module where file = ?1")?
+    defer del_module.finalize()?
+    let del_file = db.prepare("delete from file where id = ?1")?
+    defer del_file.finalize()?
+    let q_max = db.prepare("select coalesce(max(id), 0) + 1 from file")?
+    defer q_max.finalize()?
+    let _ = q_max.step()?
+    let next_id = q_max.column_i64(0).to_u64()
+    let ins_fact = db.prepare(SQL_FACT)?
+    defer ins_fact.finalize()?
+    let del_sfact = db.prepare("delete from fact where subject = ?1 and seq = -1 and key = 'syntax'")?
+    defer del_sfact.finalize()?
+    let seen: Set<str> = Set.new()
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/syntax.facts"))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    let at: u64 = 0
+    while at + 4 <= b.len() {
+        let end = at + 4 + frame(b, at)
+        if end > b.len() { fail grafel.wire.Corrupt { at: at } }
+        let base = at + 4
+        let rec = b[at + 4..end]
+        at = end
+        let k: u64 = 0
+        let ps = grafel.wire.get_str(rec, mut k)?
+        let path = std.text.from_utf8_slice(rec[ps.from..ps.to]) ?? ""
+        // A file with no node in lean.facts (its row has node NULL and digest 0, as `write_files` writes it).
+        let has_node = pidx.contains(path.clone())
+        let i = pidx.get_cloned(path.clone()) ?? 0
+        let node: i64 = 0
+        let digest: i64 = 0
+        let fhash: u64 = match frames.get_cloned(path.clone()) { .Some(x) => x.hash, .None => 0 }
+        let ferr: bool = match frames.get_cloned(path.clone()) { .Some(x) => x.has_error, .None => false }
+        let frame_h = fhash.to_i64()
+        let had = old.contains(path.clone())
+        let o: Vec<i64> = []
+        if had { o = old.get_cloned(path.clone()) ?? [] }
+        if has_node {
+            digest = p.digs[i].to_i64()
+            // A file that did not change keeps its node, so the id in its row is the node's id; a changed one is looked up.
+            let fnode = p.pnode[i].to_u64()
+            if had && !bit_get(chg, i) { node = o[1] } else { node = own_at(q_key, p.keys[fnode], fnode, mut own, mut looked)?.to_i64() }
+        }
+        let need = !had || o[9] != frame_h
+        let tree: [u64; 6] = [0, 0, 0, 0, 0, 0]
+        let imps: Vec<str> = []
+        let mods: Vec<str> = []
+        while k < rec.len() {
+            let kind = rec[k]
+            k += 1
+            let s = grafel.wire.get_uvarint(rec, mut k)?
+            let e = grafel.wire.get_uvarint(rec, mut k)?
+            let _ = grafel.wire.get_uvarint(rec, mut k)?
+            let _ = grafel.wire.get_uvarint(rec, mut k)?
+            let a = grafel.wire.get_str(rec, mut k)?
+            let bb = grafel.wire.get_str(rec, mut k)?
+            let _ = grafel.wire.get_str(rec, mut k)?
+            if kind == 'Z' {
+                tree = [base + a.from, a.to - a.from, base + bb.from, bb.to - bb.from, s, e]
+                continue
+            }
+            if !need || (kind != 'I' && kind != 'E') { continue }
+            let x = std.text.from_utf8_slice(rec[a.from..a.to]) ?? ""
+            let y = std.text.from_utf8_slice(rec[bb.from..bb.to]) ?? ""
+            if x != "" { mods.push(x.clone()) }
+            if y != "" { mods.push(y.clone()) }
+            let spec = if lang == "java" { x } else { y }
+            if spec != "" { imps.push(spec) }
+        }
+        let names = tree[0].to_i64()
+        let names_len = tree[1].to_i64()
+        let toff = tree[2].to_i64()
+        let tlen = tree[3].to_i64()
+        let tnodes = tree[4].to_i64()
+        let source = tree[5].to_i64()
+        seen.insert(path.clone())
+        if had {
+            let fid = o[0]
+            let same = o[1] == node && o[2] == names && o[3] == names_len && o[4] == toff && o[5] == tlen && o[6] == tnodes
+                && o[7] == source && o[8] == digest && o[9] == frame_h
+            if !same {
+                upd.bind_i64(1, fid)?
+                if node == 0 { upd.bind_null(2)? } else { upd.bind_i64(2, node)? }
+                upd.bind_i64(3, names)?
+                upd.bind_i64(4, names_len)?
+                upd.bind_i64(5, toff)?
+                upd.bind_i64(6, tlen)?
+                upd.bind_i64(7, tnodes)?
+                upd.bind_i64(8, source)?
+                upd.bind_i64(9, digest)?
+                upd.bind_i64(10, frame_h)?
+                let _ = upd.step()?
+                upd.reset()?
+            }
+            if o[9] != frame_h {
+                ch.lines.insert("file\t$path")
+                run1(del_import, fid)?
+                run1(del_module, fid)?
+                write_imports(ins_import, ins_module, fid.to_u64(), imps, mods)?
+            }
+        } else {
+            ch.lines.insert("+file\t$path")
+            let fid = next_id.to_i64()
+            next_id += 1
+            ins_file.bind_i64(1, fid)?
+            ins_file.bind_text(2, path.clone())?
+            ins_file.bind_text(3, lang)?
+            if node == 0 { ins_file.bind_null(4)? } else { ins_file.bind_i64(4, node)? }
+            ins_file.bind_i64(5, names)?
+            ins_file.bind_i64(6, names_len)?
+            ins_file.bind_i64(7, toff)?
+            ins_file.bind_i64(8, tlen)?
+            ins_file.bind_i64(9, tnodes)?
+            ins_file.bind_i64(10, source)?
+            ins_file.bind_text(11, folder_of(path.clone()))?
+            let stem = stem_of(path.clone())
+            if stem == "" { ins_file.bind_null(12)? } else { ins_file.bind_text(12, stem)? }
+            ins_file.bind_i64(13, digest)?
+            ins_file.bind_i64(14, frame_h)?
+            let _ = ins_file.step()?
+            ins_file.reset()?
+            write_imports(ins_import, ins_module, fid.to_u64(), imps, mods)?
+        }
+        if node != 0 {
+            run1(del_sfact, node)?
+            if ferr { put_fact(ins_fact, node, -1, b"syntax", b"errors")? }
+        }
+    }
+    for i in 0..p.paths.len() {
+        if !seen.contains(p.paths[i].clone()) { fail EditRefused { why: "${p.paths[i]} is in lean.facts but not in syntax.facts" } }
+    }
+    // The rows of the files that syntax.facts no longer has (with or without a node).
+    for k in old.keys_view() {
+        if !seen.contains(k.clone()) {
+            ch.lines.insert("-file\t$k")
+            let fid = (old.get_cloned(k.clone()) ?? [0])[0]
+            run1(del_import, fid)?
+            run1(del_module, fid)?
+            run1(del_file, fid)?
+        }
+    }
+}
+
+/// The import and module rows of one file (the file's id `fid`): its imports in order, and its module names.
+priv fn write_imports(ins_import: bloody.sqlite.Stmt, ins_module: bloody.sqlite.Stmt, fid: u64, imps: [str], mods: [str]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    for i in 0..imps.len() {
+        ins_import.bind_i64(1, fid.to_i64())?
+        ins_import.bind_i64(2, i.to_i64())?
+        ins_import.bind_text(3, imps[i])?
+        let _ = ins_import.step()?
+        ins_import.reset()?
+    }
+    for m in mods { put_module(ins_module, std.bytes.of_str(m), fid)? }
+}
+
+/// The shared rule nodes that no plan of this run gives any more: removed with their links and facts (none may be the target
+/// of a link that is left).
+fn gc_shared(db: bloody.sqlite.Db, keep: Set<i64>, has_unchanged: bool) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, EditRefused } {
+    let gone: Vec<u64> = []
+    let q = db.prepare("select id, key from node where owner is null and +file is null and kind between 6 and 9 and extra is not null and id < 1000000000")?
+    defer q.finalize()?
+    while q.step()? {
+        if !keep.contains(q.column_i64(1)) {
+            // A node no changed plan gives may still be linked from an unchanged language: then it is kept.
+            if has_unchanged && links_into(db, q.column_i64(0).to_u64())? != 0 { continue }
+            gone.push(q.column_i64(0).to_u64())
+        }
+    }
+    q.reset()?
+    for i in 0..gone.len() {
+        let id = gone[i]
+        if links_into(db, id)? != 0 { fail EditRefused { why: "a shared node that goes is still the target of a link" } }
+        let d1 = db.prepare("delete from fact where subject = ?1 and seq <> -2 and seq < 1000000")?
+        defer d1.finalize()?
+        run1(d1, id.to_i64())?
+        let d2 = db.prepare("delete from link where src = ?1 and seq < 1000000")?
+        defer d2.finalize()?
+        run1(d2, id.to_i64())?
+        let d3 = db.prepare("delete from node where id = ?1")?
+        defer d3.finalize()?
+        run1(d3, id.to_i64())?
+    }
+}
+
+/// The reasons the edit cannot be trusted with this graph.db, from its shape and its counts (empty when it can be used).
+fn edit_refusal(db: bloody.sqlite.Db, langs: [str], is_changed: [bool], plans: [Plan], c: Ctx, mut olds: Vec<Map<str, Vec<i64>>>) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select count(*) from pragma_table_info('file') where name = 'frame'")?
+    defer q.finalize()?
+    let _ = q.step()?
+    if q.column_i64(0) == 0 { return "graph.db has no frame column (it was made before T40c part 4)" }
+    let have = langs_of(db)?
+    if have.len() != langs.len() { return "graph.db holds ${have.len()} languages, not these ${langs.len()}" }
+    let total: u64 = 0
+    let changed: u64 = 0
+    let pk: u64 = 0
+    for i in 0..langs.len() {
+        let place = grafel.lean.place_of(langs[i])
+        let found = false
+        for k in 0..have.len() {
+            if have[k] == langs[i] { found = true }
+        }
+        if !found { return "${langs[i]} is not in graph.db" }
+        // An unchanged language has its files in the total, and none changed.
+        if !is_changed[i] {
+            let q = db.prepare("select count(*) from file where lang = '${langs[i]}'")?
+            defer q.finalize()?
+            let _ = q.step()?
+            total += q.column_i64(0).to_u64()
+            continue
+        }
+        let p = plans[pk]
+        pk += 1
+        if p.unfiled > 0 { return "${p.unfiled} links of ${langs[i]} have no file at either end" }
+        total += p.paths.len()
+        let old = file_rows(db, langs[i])?
+        let matched: u64 = 0
+        for j in 0..p.paths.len() {
+            if old.contains(p.paths[j].clone()) {
+                matched += 1
+                let o: Vec<i64> = old.get_cloned(p.paths[j].clone()) ?? []
+                if o.len() == 10 && o[8] == p.digs[j].to_i64() { continue }
+            }
+            changed += 1
+        }
+        changed += old.len() - matched
+        // Kept for the edit of this language, which reads no file rows of its own (one read, not two).
+        olds.push(old)
+    }
+    if changed * 4 > total { return "more than a quarter of the files changed ($changed of $total)" }
+    ""
+}

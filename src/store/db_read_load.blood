@@ -1,0 +1,219 @@
+/// Loads graph.db for the reads of the whole graph: the snapshot and the counts.
+namespace grafel.db_read
+
+/// The whole graph as arrays, for the walks: one question for the nodes, one for the links. A place is a node's rank in path order
+/// (its path, then `ord`; no path comes last, by kind, name and id). `number` is the id lean.graph gave the node; `lang_at`, `cross_at` map ids to places.
+pub struct Whole { pub n: u64, pub off: Vec<u32>, pub to: Vec<u32>, pub kind: Vec<u8>, pub paths: Vec<str>, pub file: Vec<u32>, pub node_kind: Vec<u8>, pub number: Vec<u32>, pub lang_at: Vec<u32>, pub cross_at: Vec<u32> }
+
+const CROSS: i64 = 1000000000
+
+priv fn at_id(lang_at: [u32], cross_at: [u32], id: i64) -> u32 {
+    if id <= 0 { return NONE_ROW }
+    if id < CROSS {
+        let i = id.to_u64()
+        if i < lang_at.len() { lang_at[i] } else { NONE_ROW }
+    } else {
+        let i = (id - CROSS).to_u64()
+        if i < cross_at.len() { cross_at[i] } else { NONE_ROW }
+    }
+}
+
+pub fn load(db: bloody.sqlite.Db) -> Whole needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let lang_at: Vec<u32> = []
+    let cross_at: Vec<u32> = []
+    let ids: Vec<i64> = []
+    let owner: Vec<i64> = []
+    let kind: Vec<u8> = []
+    let file: Vec<i64> = []
+    let name: Vec<str> = []
+    let ord: Vec<u32> = []
+    // Only the containers (folders, files) and the nodes with no file need their names here.
+    let s = db.prepare("select id, kind, owner, file, ord, case when kind <= 2 or file is null then name else '' end from node")?
+    defer s.finalize()?
+    while s.step()? {
+        let id = s.column_i64(0)
+        let row = ids.len().to_u32()
+        ids.push(id)
+        kind.push(s.column_i64(1).to_u8())
+        owner.push(nz(s, 2))
+        file.push(nz(s, 3))
+        ord.push(s.column_i64(4).to_u32())
+        name.push(s.column_text(5)?.clone())
+        if id < CROSS {
+            while lang_at.len() <= id.to_u64() { lang_at.push(NONE_ROW) }
+            lang_at[id.to_u64()] = row
+        } else {
+            while cross_at.len() <= (id - CROSS).to_u64() { cross_at.push(NONE_ROW) }
+            cross_at[(id - CROSS).to_u64()] = row
+        }
+    }
+    let n = ids.len()
+    let ownrow: Vec<u32> = Vec.with_capacity(n)
+    for i in 0..n {
+        let o = at_id(lang_at.view_of(), cross_at.view_of(), owner[i])
+        ownrow.push(if o != NONE_ROW && kind[o.to_u64()] == 0 { NONE_ROW } else { o })
+    }
+    let fp: Vec<str> = std.Vec.filled<str>(n, "")
+    let done: Vec<bool> = std.Vec.filled<bool>(n, false)
+    let files: Vec<u32> = []
+    for i in 0..n {
+        if kind[i] != 2 { continue }
+        files.push(i.to_u32())
+        if done[i] { continue }
+        let chain: Vec<u32> = []
+        let cur = i.to_u32()
+        while true {
+            chain.push(cur)
+            let o = ownrow[cur.to_u64()]
+            if o == NONE_ROW || done[o.to_u64()] { break }
+            cur = o
+        }
+        for k in 0..chain.len() {
+            let c = chain[chain.len() - 1 - k].to_u64()
+            let o = ownrow[c]
+            fp[c] = if o == NONE_ROW { name[c].clone() } else { "${fp[o.to_u64()]}/${name[c]}" }
+            done[c] = true
+        }
+    }
+    files.sort_by { a, b => fp[a.to_u64()].cmp(fp[b.to_u64()]) }
+    let rank: Vec<u32> = std.Vec.filled<u32>(n, NONE_ROW)
+    for r in 0..files.len() { rank[files[r].to_u64()] = r.to_u32() }
+    let frank: Vec<u32> = Vec.with_capacity(n)
+    let keyed: Vec<(u64, u32)> = []
+    let loose: Vec<u32> = []
+    for i in 0..n {
+        let f = if kind[i] == 2 { i.to_u32() } else { at_id(lang_at.view_of(), cross_at.view_of(), file[i]) }
+        let r = if f == NONE_ROW || kind[i] < 2 { NONE_ROW } else { rank[f.to_u64()] }
+        frank.push(r)
+        if r == NONE_ROW { loose.push(i.to_u32()) } else { keyed.push(((r.to_u64() << 32) | ord[i].to_u64(), i.to_u32())) }
+    }
+    keyed.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else { a.1.cmp(b.1) } }
+    loose.sort_by { a, b =>
+        let x = a.to_u64()
+        let y = b.to_u64()
+        let c1 = kind[x].cmp(kind[y])
+        if !(c1 is .Equal) { c1 } else {
+            let c2 = name[x].cmp(name[y])
+            if !(c2 is .Equal) { c2 } else { ids[x].cmp(ids[y]) }
+        }
+    }
+    let paths: Vec<str> = Vec.with_capacity(files.len())
+    for r in 0..files.len() { paths.push(fp[files[r].to_u64()].clone()) }
+    let p_file: Vec<u32> = Vec.with_capacity(n)
+    let p_kind: Vec<u8> = Vec.with_capacity(n)
+    let number: Vec<u32> = Vec.with_capacity(n)
+    let maxlang: i64 = if lang_at.len() == 0 { 0 } else { (lang_at.len() - 1).to_i64() }
+    for p in 0..n {
+        let i = if p < keyed.len() { keyed[p].1.to_u64() } else { loose[p - keyed.len()].to_u64() }
+        let id = ids[i]
+        if id < CROSS { lang_at[id.to_u64()] = p.to_u32() } else { cross_at[(id - CROSS).to_u64()] = p.to_u32() }
+        p_file.push(frank[i])
+        p_kind.push(kind[i])
+        number.push((if id < CROSS { id - 1 } else { maxlang + (id - CROSS) }).to_u32())
+    }
+    // The links: one question, equal links (same source, kind and target) added up, by place of their source.
+    let src_p: Vec<u32> = []
+    let dst_p: Vec<u32> = []
+    let kd: Vec<u8> = []
+    let lk = db.prepare("select src, kind, dst from link where dst > 0 group by src, kind, dst")?
+    defer lk.finalize()?
+    while lk.step()? {
+        let a = at_id(lang_at.view_of(), cross_at.view_of(), lk.column_i64(0))
+        let b = at_id(lang_at.view_of(), cross_at.view_of(), lk.column_i64(2))
+        if a == NONE_ROW || b == NONE_ROW { continue }
+        src_p.push(a)
+        dst_p.push(b)
+        kd.push(lk.column_i64(1).to_u8())
+    }
+    let off: Vec<u32> = std.Vec.filled<u32>(n + 1, 0)
+    for i in 0..src_p.len() { off[src_p[i].to_u64() + 1] += 1 }
+    for i in 0..n { off[i + 1] += off[i] }
+    let pos: Vec<u32> = std.Vec.filled<u32>(n, 0)
+    for i in 0..n { pos[i] = off[i] }
+    let to: Vec<u32> = std.Vec.filled<u32>(src_p.len(), 0)
+    let kind2: Vec<u8> = std.Vec.filled<u8>(2 * src_p.len(), 0)
+    for i in 0..src_p.len() {
+        let a = src_p[i].to_u64()
+        let q = pos[a].to_u64()
+        to[q] = dst_p[i]
+        kind2[2 * q] = kd[i]
+        pos[a] += 1
+    }
+    Whole { n: n, off, to, kind: kind2, paths, file: p_file, node_kind: p_kind, number, lang_at, cross_at }
+}
+
+/// The arrays the walks read, in place order: those of `load`, then one question for the rest of each node,
+/// the fields' names and the facts beside nodes.
+pub fn snapshot(db: bloody.sqlite.Db) -> grafel.graph.Mem needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let w = load(db)?
+    let n = w.n
+    let form: Vec<u8> = std.Vec.filled<u8>(n, 0)
+    let line: Vec<u32> = std.Vec.filled<u32>(n, 0)
+    let len: Vec<u32> = std.Vec.filled<u32>(n, 0)
+    let name: Vec<str> = std.Vec.filled<str>(n, "")
+    let extra: Vec<str> = std.Vec.filled<str>(n, "")
+    let has_extra: Vec<bool> = std.Vec.filled<bool>(n, false)
+    let owner: Vec<u32> = std.Vec.filled<u32>(n, NONE_ROW)
+    let file_node: Vec<u32> = std.Vec.filled<u32>(w.paths.len(), NONE_ROW)
+    let s = db.prepare("select id, form, line, len, name, extra, owner from node")?
+    defer s.finalize()?
+    while s.step()? {
+        let p = at_id(w.lang_at.view_of(), w.cross_at.view_of(), s.column_i64(0))
+        if p == NONE_ROW { continue }
+        let i = p.to_u64()
+        form[i] = s.column_i64(1).to_u8()
+        line[i] = s.column_i64(2).to_u32()
+        len[i] = s.column_i64(3).to_u32()
+        name[i] = s.column_text(4)?.clone()
+        if !s.column_is_null(5) {
+            has_extra[i] = true
+            extra[i] = s.column_text(5)?.clone()
+        }
+        owner[i] = at_id(w.lang_at.view_of(), w.cross_at.view_of(), nz(s, 6))
+        if w.node_kind[i] == 2 && w.file[i] != NONE_ROW { file_node[w.file[i].to_u64()] = p }
+    }
+    let field_owner: Vec<u32> = []
+    let field_name: Vec<str> = []
+    let f = db.prepare("select owner, name from field")?
+    defer f.finalize()?
+    while f.step()? {
+        field_owner.push(at_id(w.lang_at.view_of(), w.cross_at.view_of(), f.column_i64(0)))
+        field_name.push(f.column_text(1)?.clone())
+    }
+    let facts: Map<u32, Vec<(str, str)>> = Map.new()
+    let q = db.prepare("select subject, key, value from fact where seq < 0")?
+    defer q.finalize()?
+    while q.step()? {
+        let p = at_id(w.lang_at.view_of(), w.cross_at.view_of(), q.column_i64(0))
+        if p == NONE_ROW { continue }
+        facts.push_entry(p, (q.column_text(1)?.clone(), q.column_text(2)?.clone()))
+    }
+    grafel.graph.Mem { n: n, off: w.off, to: w.to, kind: w.kind, paths: w.paths, file: w.file, node_kind: w.node_kind, number: w.number,
+        form, line, len, name, extra, has_extra, owner, file_node, field_owner, field_name, facts,
+        in_off: [], in_from: [], in_kind: [] }
+}
+
+pub fn snapshot_of(dir: str) -> grafel.graph.Mem needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = open(dir)?
+    defer close(move db)?
+    snapshot(db)?
+}
+
+pub fn counts(dir: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = open(dir)?
+    defer close(move db)?
+    let nodes = one(db, "select count(*) from node")?
+    let fields = one(db, "select count(*) from field")?
+    let links = one(db, "select count(*) from link")?
+    let inner = one(db, "select count(*) from link where dst > 0")?
+    let facts = one(db, "select count(*) from fact")?
+    "graph: $nodes nodes, $fields fields, $links links, $inner between nodes, $facts facts beside"
+}
+
+priv fn one(db: bloody.sqlite.Db, sql: str) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    if s.step()? { s.column_i64(0) } else { 0 }
+}
+
+const NONE_ROW: u32 = 4294967295

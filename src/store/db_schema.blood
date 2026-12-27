@@ -1,0 +1,64 @@
+/// The tables, indexes, statements and SQLite settings of graph.db.
+namespace grafel.dbgraph
+
+const SQL_NODE: str = "insert into node(id, owner, file, kind, form, line, len, name, extra, key, ord) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+const SQL_FIELD: str = "insert into field(owner, line, name, type) values (?1, ?2, ?3, ?4)"
+const SQL_LINK: str = "insert into link(src, kind, dst, seq, line, n, bound) values (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+const SQL_FACT: str = "insert into fact(subject, seq, key, value) values (?1, ?2, ?3, ?4)"
+const SQL_OUTSIDE: str = "insert into outside(id, name) values (?1, ?2)"
+const SQL_SEQS: str = "select seq from link where src = ?1 and kind = ?2 and dst = ?3 and seq >= ?4 and seq < ?5"
+const SQL_FACTS_OF: str = "select key, value from fact where subject = ?1 and seq = ?2 order by key, value"
+const SQL_NEXT_SEQ: str = "select coalesce(max(seq), ?2 - 1) + 1 from link where src = ?1 and seq >= ?2 and seq < ?3"
+/// The line of a node, for the lines of links (`line_of_node`).
+const SQL_NODE_LINE: str = "select line from node where id = ?1"
+/// One more occurrence of a link, while its count is below the cap. It returns the row when it counted (a row at the cap
+/// returns none), so that the digest adds one more occurrence exactly when the count rose.
+const SQL_BUMP: str = "update link set n = n + 1 where src = ?1 and kind = ?2 and dst = ?3 and seq = ?4 and n < 65535 returning seq"
+const SQL_META_PUT: str = "insert or replace into meta(key, value) values (?1, ?2)"
+const SQL_META_GET: str = "select value from meta where key = ?1"
+const SQL_FILE: str = "insert into file(id, path, lang, node, names, names_len, tree, tree_len, tree_nodes, source, folder, stem, digest, frame) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+const SQL_IMPORT: str = "insert into import(file, seq, name) values (?1, ?2, ?3)"
+const SQL_MODULE: str = "insert or ignore into module(name, file) values (?1, ?2)"
+/// The key of a node that is already written (a node of a language, for `cross`).
+const SQL_NODE_KEY: str = "select key from node where id = ?1"
+/// The next `ord` of a file's group: the file's own is 0, so the first of the rest is 1.
+const SQL_ORD_NEXT: str = "select coalesce(max(ord), 0) + 1 from node where file = ?1"
+
+/// The unique index of `key` is made at the end (`make_indexes`), not here.
+fn make_schema(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    db.exec("create table node(id integer primary key, owner int, file int, kind int, form int, line int, len int, name text, extra text, key int, ord int);
+create table field(id integer primary key, owner int, line int, name text, type text);
+create table outside(id integer primary key, name text unique);
+create table link(src int, kind int, dst int, seq int, line int, n int, bound int, primary key(src, kind, dst, seq)) without rowid;
+create table fact(subject int, seq int, key text, value text, primary key(subject, seq, key)) without rowid;
+create table meta(key text primary key, value text) without rowid;
+create table file(id integer primary key, path text, lang text, node int, names int, names_len int, tree int, tree_len int, tree_nodes int, source int, folder text, stem text, digest int, frame int);
+create table import(file int, seq int, name text, primary key(file, seq)) without rowid;
+create table module(name text, file int, primary key(name, file)) without rowid;")?
+}
+
+/// The indexes, made at the end of the run by SQLite.
+fn make_indexes(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    db.exec("create unique index node_key on node(key); create index node_name on node(name); create index node_owner on node(owner); create index node_file on node(file, ord);
+create index field_owner on field(owner); create index link_back on link(dst, kind, src); create index link_cross on link(src) where seq >= 1000000;
+create unique index file_path on file(path); create index file_folder on file(folder); create index file_stem on file(stem);
+create index file_lang on file(lang); create index file_of_node on file(node);")?
+}
+
+/// Measured settings from the environment, for the measurements of docs/09 (none is set in a normal run).
+/// GRAFEL_DB_CACHE_MB: page cache of each connection (default 8 MB, as db_flat.c opens it); GRAFEL_DB_PAGE_KB: the page size.
+priv fn env_number(name: str) -> u64 needs { std.sys.Env } {
+    let s = std.sys.Env.var(name) ?? ""
+    try { std.text.parse_u64(s)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+}
+
+fn tune_cache(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat, std.sys.Env } fails { bloody.sqlite.DbError } {
+    let mb = env_number("GRAFEL_DB_CACHE_MB")
+    if mb > 0 { db.exec("PRAGMA cache_size=-${mb * 1024}")? }
+}
+
+fn tune_new(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat, std.sys.Env } fails { bloody.sqlite.DbError } {
+    let kb = env_number("GRAFEL_DB_PAGE_KB")
+    if kb > 0 { db.exec("PRAGMA page_size=${kb * 1024}")? }
+    tune_cache(db)?
+}

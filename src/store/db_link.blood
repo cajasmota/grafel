@@ -1,0 +1,246 @@
+/// Writes the rows of a file: nodes, fields, facts and links.
+namespace grafel.dbgraph
+
+/// One link of the source in memory: its kind, target, place, count, line, rule and facts beside. Its row is not in the
+/// file until the source changes or the part ends (`flush`).
+priv struct Row {
+    kind: u8
+    dst: i64
+    seq: i64
+    line: i64
+    n: u32
+    bound: u8
+    facts: Vec<(Vec<u8>, Vec<u8>)>
+}
+
+/// The source whose links are kept in memory, and its rows (none when `src` is 0).
+struct Pend {
+    src: u64
+    rows: Vec<Row>
+}
+
+/// A text as text when it is UTF-8, else as bytes, so that the bytes are kept whole.
+fn put_text(s: bloody.sqlite.Stmt, i: u32, b: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if std.bytes.is_valid_utf8(b) {
+        s.bind_text_bytes(i, b)?
+    } else {
+        s.bind_bytes(i, b)?
+    }
+}
+
+/// An id, or NULL for 0 (none).
+fn put_id(s: bloody.sqlite.Stmt, i: u32, v: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if v == 0 { s.bind_null(i)? } else { s.bind_i64(i, v.to_i64())? }
+}
+
+/// Binds the columns of one row of `node`.
+@inline
+priv fn bind_node(n: bloody.sqlite.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    n.bind_i64(1, id.to_i64())?
+    put_id(n, 2, owner)?
+    put_id(n, 3, file)?
+    n.bind_i64(4, kind.to_i64())?
+    n.bind_i64(5, form.to_i64())?
+    n.bind_i64(6, line.to_i64())?
+    n.bind_i64(7, length.to_i64())?
+    put_text(n, 8, name)?
+    if has_extra { put_text(n, 9, extra)? } else { n.bind_null(9)? }
+    n.bind_i64(10, key.to_i64())?
+    n.bind_i64(11, ord.to_i64())?
+}
+
+/// Inserts one node with the key `key`. False when a node with that key is there already (SQLite's code 19, which the
+/// unique index of `key` gives); the statement is reset in either case.
+fn try_node(n: bloody.sqlite.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    bind_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)?
+    let rc: u32 = 0
+    try { let _ = n.step()? } catch {
+        bloody.sqlite.DbError { code, .. } => { rc = code }
+    }
+    try { n.reset()? } catch {
+        bloody.sqlite.DbError { .. } => {}
+    }
+    if rc == 0 { return true }
+    if rc == 19 { return false }
+    fail bloody.sqlite.DbError { code: rc, text: "graph.db: a node could not be written" }
+}
+
+/// Inserts one node into a new file, whose keys are free (the set said so) and whose unique index is not made yet.
+priv fn write_node(n: bloody.sqlite.Stmt, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, key: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    bind_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)?
+    let _ = n.step()?
+    n.reset()?
+}
+
+/// Writes a node with the first key of its base that is free: the place among the nodes with that base. Returns the key.
+/// In a new file the keys are kept here and the unique index is made at the end; `cross` adds to a file whose index is there.
+fn put_node(n: bloody.sqlite.Stmt, mut c: Ctx, cross: bool, id: u64, owner: u64, file: u64, kind: u8, form: u8, name: [u8], extra: [u8], has_extra: bool,
+    line: u32, length: u32, ord: u64, base: u64) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, grafel.emit.BadEmit } {
+    let place: u64 = 0
+    while place < 1024 {
+        let key = key_at(base, place)
+        if cross {
+            if try_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)? { return key }
+        } else if c.nkeys.insert(key) {
+            write_node(n, id, owner, file, kind, form, name, extra, has_extra, line, length, ord, key)?
+            return key
+        }
+        place += 1
+    }
+    fail grafel.emit.BadEmit { why: "more than 1024 nodes with one key" }
+}
+
+fn put_field(f: bloody.sqlite.Stmt, owner: u64, line: u32, name: [u8], typ: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    f.bind_i64(1, owner.to_i64())?
+    f.bind_i64(2, line.to_i64())?
+    put_text(f, 3, name)?
+    put_text(f, 4, typ)?
+    let _ = f.step()?
+    f.reset()?
+}
+
+fn put_fact(f: bloody.sqlite.Stmt, subject: i64, seq: i64, key: [u8], value: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    f.bind_i64(1, subject)?
+    f.bind_i64(2, seq)?
+    put_text(f, 3, key)?
+    put_text(f, 4, value)?
+    let _ = f.step()?
+    f.reset()?
+}
+
+/// The order of two facts beside a link: by key, then by value.
+fn cmp_fact(x: (Vec<u8>, Vec<u8>), y: (Vec<u8>, Vec<u8>)) -> std.Ordering {
+    let o = std.slice.cmp(x.0.view_of(), y.0.view_of())
+    if o is .Equal { std.slice.cmp(x.1.view_of(), y.1.view_of()) } else { o }
+}
+
+/// Whether the facts beside link `src`, `seq` are exactly `want` (sorted the same way).
+priv fn facts_match(q: bloody.sqlite.Stmt, src: u64, seq: i64, want: [(Vec<u8>, Vec<u8>)]) -> bool needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    q.bind_i64(1, src.to_i64())?
+    q.bind_i64(2, seq)?
+    let got: Vec<(Vec<u8>, Vec<u8>)> = []
+    while q.step()? { got.push((q.column_bytes(0), q.column_bytes(1))) }
+    q.reset()?
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        if got[i].0 != want[i].0 || got[i].1 != want[i].1 { return false }
+    }
+    true
+}
+
+/// Whether two lists of facts beside a link are the same (both sorted).
+priv fn same_facts(a: [(Vec<u8>, Vec<u8>)], b: [(Vec<u8>, Vec<u8>)]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].0 != b[i].0 || a[i].1 != b[i].1 { return false }
+    }
+    true
+}
+
+/// Writes the rows of the source in memory into the file, with their facts beside. Then the source is none and the rows
+/// are empty. (Their digest was added when each row entered, see `put_link`.)
+fn flush(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, mut c: Ctx, mut p: Pend) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if p.src == 0 { return }
+    for i in 0..p.rows.len() {
+        ins.bind_i64(1, p.src.to_i64())?
+        ins.bind_i64(2, p.rows[i].kind.to_i64())?
+        ins.bind_i64(3, p.rows[i].dst)?
+        ins.bind_i64(4, p.rows[i].seq)?
+        ins.bind_i64(5, p.rows[i].line)?
+        ins.bind_i64(6, p.rows[i].n.to_i64())?
+        ins.bind_i64(7, p.rows[i].bound.to_i64())?
+        let _ = ins.step()?
+        ins.reset()?
+        for j in 0..p.rows[i].facts.len() {
+            put_fact(ins_fact, p.src.to_i64(), p.rows[i].seq, p.rows[i].facts[j].0.view_of(), p.rows[i].facts[j].1.view_of())?
+        }
+    }
+    if p.rows.len() > 0 { set_rows(mut c, p.src) }
+    p.rows.clear()
+    p.src = 0
+}
+
+/// One link of a part, with its facts beside. An equal link (same source, kind, target and facts) counts one more occurrence;
+/// any other gets the next place of its source, which is its `seq`. The row keeps `line - sline` (the digest keeps `line`).
+fn put_link(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs: bloody.sqlite.Stmt, facts_of: bloody.sqlite.Stmt, next: bloody.sqlite.Stmt, bump: bloody.sqlite.Stmt,
+    mut c: Ctx, mut p: Pend, mut dg: Dig, cross: bool, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, sline: u32, dk: u64, ext: bool, st: u32,
+    mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    facts.sort_by { x, y => cmp_fact(x, y) }
+    if src != p.src { flush(ins, ins_fact, mut c, mut p)? }
+    p.src = src
+    let rel = line.to_i64() - sline.to_i64()
+    if has_rows(c, src) {
+        let lo: i64 = 0
+        let hi: i64 = CROSS_SEQ
+        if cross {
+            lo = CROSS_SEQ
+            hi = 4611686018427387904
+        }
+        put_link_db(ins, ins_fact, seqs, facts_of, next, bump, c, mut dg, src, skey, kind, dst, bound, line, rel, dk, ext, st, lo, hi, mut facts)?
+        return
+    }
+    for i in 0..p.rows.len() {
+        if p.rows[i].kind == kind && p.rows[i].dst == dst && same_facts(p.rows[i].facts, facts) {
+            if p.rows[i].n < 65535 {
+                p.rows[i].n += 1
+                link_add(mut dg, st, occurrence(skey, p.rows[i].seq))
+            }
+            return
+        }
+    }
+    let base: i64 = 0
+    if cross { base = CROSS_SEQ }
+    let seq = base + p.rows.len().to_i64()
+    if st != NO_ST { link_add(mut dg, st, add_w(row_h(c, skey, seq, kind, dk, ext, line, bound, facts), occurrence(skey, seq))) }
+    p.rows.push(Row { kind: kind, dst: dst, seq: seq, line: rel, n: 1, bound: bound, facts: facts })
+    facts = []
+}
+
+/// `put_link` for a source with rows in the file: the questions go to SQLite. The place is the next one in the link's range
+/// (below CROSS_SEQ for a language, from it for `cross`).
+priv fn put_link_db(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs: bloody.sqlite.Stmt, facts_of: bloody.sqlite.Stmt, next: bloody.sqlite.Stmt, bump: bloody.sqlite.Stmt,
+    c: Ctx, mut dg: Dig, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, rel: i64, dk: u64, ext: bool, st: u32, lo: i64, hi: i64,
+    mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    seqs.bind_i64(1, src.to_i64())?
+    seqs.bind_i64(2, kind.to_i64())?
+    seqs.bind_i64(3, dst)?
+    seqs.bind_i64(4, lo)?
+    seqs.bind_i64(5, hi)?
+    let found: Vec<i64> = []
+    while seqs.step()? { found.push(seqs.column_i64(0)) }
+    seqs.reset()?
+    for i in 0..found.len() {
+        if facts_match(facts_of, src, found[i], facts)? {
+            bump.bind_i64(1, src.to_i64())?
+            bump.bind_i64(2, kind.to_i64())?
+            bump.bind_i64(3, dst)?
+            bump.bind_i64(4, found[i])?
+            let counted = bump.step()?
+            bump.reset()?
+            if counted { link_add(mut dg, st, occurrence(skey, found[i])) }
+            return
+        }
+    }
+    next.bind_i64(1, src.to_i64())?
+    next.bind_i64(2, lo)?
+    next.bind_i64(3, hi)?
+    let _ = next.step()?
+    let seq = next.column_i64(0)
+    next.reset()?
+    ins.bind_i64(1, src.to_i64())?
+    ins.bind_i64(2, kind.to_i64())?
+    ins.bind_i64(3, dst)?
+    ins.bind_i64(4, seq)?
+    ins.bind_i64(5, rel)?
+    ins.bind_i64(6, 1)?
+    ins.bind_i64(7, bound.to_i64())?
+    let _ = ins.step()?
+    ins.reset()?
+    for i in 0..facts.len() {
+        put_fact(ins_fact, src.to_i64(), seq, facts[i].0.view_of(), facts[i].1.view_of())?
+    }
+    if st != NO_ST { link_add(mut dg, st, add_w(row_h(c, skey, seq, kind, dk, ext, line, bound, facts), occurrence(skey, seq))) }
+}

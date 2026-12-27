@@ -1,0 +1,318 @@
+/// Edits the rows of one language in graph.db, and the folders and links it leaves behind.
+namespace grafel.dbgraph
+
+/// Removes the folders on the way up from `owners` that have nothing in them (the folders a file left).
+priv fn gc_folders(db: bloody.sqlite.Db, owners: [u64]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select kind, owner from node where id = ?1")?
+    defer q.finalize()?
+    let kids = db.prepare("select count(*) from node where owner = ?1 and id < 1000000000")?
+    defer kids.finalize()?
+    let del = db.prepare("delete from node where id = ?1")?
+    defer del.finalize()?
+    for o in owners {
+        let cur = o
+        while cur != 0 {
+            q.bind_i64(1, cur.to_i64())?
+            let found = q.step()?
+            let kind: i64 = 0
+            let parent: u64 = 0
+            if found {
+                kind = q.column_i64(0)
+                parent = q.column_i64(1).to_u64()
+            }
+            q.reset()?
+            if !found || kind != 1 { break }
+            kids.bind_i64(1, cur.to_i64())?
+            let _ = kids.step()?
+            let n = kids.column_i64(0)
+            kids.reset()?
+            if n != 0 { break }
+            run1(del, cur.to_i64())?
+            cur = parent
+        }
+    }
+}
+
+/// Whether node `id` has an incoming link (an error of the edit when it no longer exists).
+fn links_into(db: bloody.sqlite.Db, id: u64) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select count(*) from link where dst = ?1 and seq < 1000000")?
+    defer q.finalize()?
+    q.bind_i64(1, id.to_i64())?
+    let _ = q.step()?
+    q.column_i64(0)
+}
+
+/// The edit of one language: the rows of its changed and gone files go; then the nodes, fields and links of the changed files
+/// are written with their keys, their ids kept where the key is kept.
+fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx, old: Map<str, Vec<i64>>, mut ch: Changes) needs { bloody.sqlite.DbFlat, std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit, EditRefused } {
+    let place = grafel.lean.place_of(lang)
+    let pidx: Map<str, u64> = []
+    for i in 0..p.paths.len() { pidx.insert(p.paths[i].clone(), i) }
+    // Which files change: a new path, or a digest that differs. A file that is gone is changed too.
+    let chg: Vec<u64> = []
+    let changed: u64 = 0
+    for i in 0..p.paths.len() {
+        let differs = true
+        if old.contains(p.paths[i].clone()) {
+            let o = old.get_cloned(p.paths[i].clone()) ?? []
+            differs = o[8] != p.digs[i].to_i64()
+        }
+        if differs {
+            bit_set(mut chg, i)
+            changed += 1
+        }
+    }
+    // A file in syntax.facts but not in lean.facts (a manifest, such as Blood's package.blood) has a row with no node; those
+    // rows are the business of `edit_files`, which reads syntax.facts. Only a gone file with a node is listed here.
+    let gone: Vec<str> = []
+    for k in old.keys_view() {
+        if !pidx.contains(k.clone()) && (old.get_cloned(k.clone()) ?? [0])[1] != 0 { gone.push(k.clone()) }
+    }
+    // The ids of the language's nodes are looked up by key as they are needed and kept: none is read whole.
+    let own: Vec<u64> = []
+    let looked: Vec<u64> = []
+    for _ in 0..p.keys.len() { own.push(0) }
+    let q_key = db.prepare("select id from node where key = ?1 and id < 1000000000")?
+    defer q_key.finalize()?
+    let sel_out = db.prepare("select id from outside where name = ?1")?
+    defer sel_out.finalize()?
+    // Measurement stops (GRAFEL_EDIT_STAGE, docs/09): "keys" after the key merge, "nodes" after the node and link rows.
+    let stage = std.sys.Env.var("GRAFEL_EDIT_STAGE") ?? ""
+    if stage == "keys" { return }
+    db.begin()?
+    // The ids of the nodes of the changed files are read before any of them is removed: a node that is written again keeps
+    // its id only when it is looked up now.
+    for li in 0..p.keys.len() {
+        if p.sts[li] != NO_ST && bit_get(chg, p.sts[li].to_u64()) {
+            let _ = own_at(q_key, p.keys[li], li, mut own, mut looked)?
+        }
+    }
+    // The old nodes of the changed and gone files, and the owners of their files.
+    let dels: Vec<u64> = []
+    let owners: Vec<u64> = []
+    let q_nodes = db.prepare("select id from node where file = ?1 and id < 1000000000")?
+    defer q_nodes.finalize()?
+    let q_owner = db.prepare("select owner from node where id = ?1")?
+    defer q_owner.finalize()?
+    let fnodes: Vec<u64> = []
+    for k in old.keys_view() {
+        let keep_row = pidx.contains(k.clone())
+        if keep_row && !bit_get(chg, pidx.get_cloned(k.clone()) ?? 0) { continue }
+        let o = old.get_cloned(k.clone()) ?? []
+        if o[1] != 0 { fnodes.push(o[1].to_u64()) }
+    }
+    for f in fnodes {
+        q_nodes.bind_i64(1, f.to_i64())?
+        while q_nodes.step()? { dels.push(q_nodes.column_i64(0).to_u64()) }
+        q_nodes.reset()?
+        q_owner.bind_i64(1, f.to_i64())?
+        if q_owner.step()? {
+            let ow = q_owner.column_i64(0)
+            if !q_owner.column_is_null(0) { owners.push(ow.to_u64()) }
+        }
+        q_owner.reset()?
+        dels.push(f)
+    }
+    let before = rows_near(db, fnodes)?
+    // Links from shared rule nodes into a node that goes, and the facts beside them, are removed with it.
+    let q_in = db.prepare("select src, kind, seq from link where dst = ?1 and seq < 1000000")?
+    defer q_in.finalize()?
+    let q_shared = db.prepare("select owner is null and file is null from node where id = ?1")?
+    defer q_shared.finalize()?
+    let d_fact = db.prepare("delete from fact where subject = ?1 and seq = ?2")?
+    defer d_fact.finalize()?
+    let d_link = db.prepare("delete from link where src = ?1 and kind = ?2 and dst = ?3 and seq = ?4")?
+    defer d_link.finalize()?
+    let d_field = db.prepare("delete from field where owner = ?1")?
+    defer d_field.finalize()?
+    let d_facts = db.prepare("delete from fact where subject = ?1 and seq <> -2 and seq < 1000000")?
+    defer d_facts.finalize()?
+    let d_links = db.prepare("delete from link where src = ?1 and seq < 1000000")?
+    defer d_links.finalize()?
+    let d_node = db.prepare("delete from node where id = ?1")?
+    defer d_node.finalize()?
+    for di in 0..dels.len() {
+        let d = dels[di]
+        let rows: Vec<(i64, i64, i64)> = []
+        q_in.bind_i64(1, d.to_i64())?
+        while q_in.step()? { rows.push((q_in.column_i64(0), q_in.column_i64(1), q_in.column_i64(2))) }
+        q_in.reset()?
+        for r in rows {
+            q_shared.bind_i64(1, r.0)?
+            let _ = q_shared.step()?
+            let shared = q_shared.column_i64(0) == 1
+            q_shared.reset()?
+            if shared {
+                d_fact.bind_i64(1, r.0)?
+                d_fact.bind_i64(2, r.2)?
+                let _ = d_fact.step()?
+                d_fact.reset()?
+                d_link.bind_i64(1, r.0)?
+                d_link.bind_i64(2, r.1)?
+                d_link.bind_i64(3, d.to_i64())?
+                d_link.bind_i64(4, r.2)?
+                let _ = d_link.step()?
+                d_link.reset()?
+            }
+        }
+        run1(d_field, d.to_i64())?
+        run1(d_facts, d.to_i64())?
+        run1(d_links, d.to_i64())?
+        run1(d_node, d.to_i64())?
+    }
+    // The nodes, fields and links of the changed files, in the order of the records (as `write_part` writes them).
+    let ins_node = db.prepare(SQL_NODE)?
+    defer ins_node.finalize()?
+    let ins_field = db.prepare(SQL_FIELD)?
+    defer ins_field.finalize()?
+    let ins_link = db.prepare(SQL_LINK)?
+    defer ins_link.finalize()?
+    let ins_fact = db.prepare(SQL_FACT)?
+    defer ins_fact.finalize()?
+    let ins_out = db.prepare(SQL_OUTSIDE)?
+    defer ins_out.finalize()?
+    let seqs = db.prepare(SQL_SEQS)?
+    defer seqs.finalize()?
+    let facts_of = db.prepare(SQL_FACTS_OF)?
+    defer facts_of.finalize()?
+    let next = db.prepare(SQL_NEXT_SEQ)?
+    defer next.finalize()?
+    let bump = db.prepare(SQL_BUMP)?
+    defer bump.finalize()?
+    let sel_line = db.prepare(SQL_NODE_LINE)?
+    defer sel_line.finalize()?
+    let dg = Dig { starts: [], sts: [], ids: [], nodes: [], fields: [], links: [], fidx: [] }
+    let ordc: Map<u64, u64> = []
+    let newk: Map<i64, u64> = []
+    let strs: Vec<grafel.wire.Span> = []
+    let rules: Vec<u8> = []
+    let pn = Pend { src: 0, rows: [] }
+    let facts: Vec<(Vec<u8>, Vec<u8>)> = []
+    let pend_ok = false
+    let p_src: u64 = 0
+    let p_kind: u8 = 0
+    let p_dst: i64 = 0
+    let p_bound: u8 = 0
+    let p_line: u32 = 0
+    let p_sline: u32 = 0
+    let p_ext = false
+    let v: u64 = 0
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/lean.facts"))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    while grafel.lean.next_rec(b, mut at, false, mut r)? {
+        if r.tag == 'S' {
+            strs.push(r.text)
+        } else if r.tag == 'R' {
+            rules.push(rule_code(mut c, local(b, strs, r.a)?)?)
+        } else if r.tag == 'N' {
+            let n = r.node
+            let li = v
+            v += 1
+            let key = p.keys[li]
+            let fv = p.filev[li]
+            let shared_s = p.sts[li] != NO_ST && bit_get(chg, p.sts[li].to_u64())
+            // A node of a file that did not change is kept as it is: no id is looked up for it.
+            if !shared_s && p.sts[li] != NO_ST { continue }
+            let have = own_at(q_key, key, li, mut own, mut looked)?
+            if !shared_s && have != 0 { continue }
+            if !shared_s && newk.contains(key.to_i64()) {
+                own_set(mut own, mut looked, li, newk.get_cloned(key.to_i64()) ?? 0)
+                continue
+            }
+            let id = have
+            if id == 0 { id = take_id(mut c, false) }
+            let owner_id: u64 = 0
+            if n.owner != grafel.lean.NONE_NODE { owner_id = own_at(q_key, p.keys[n.owner.to_u64()], n.owner.to_u64(), mut own, mut looked)? }
+            let file_id: u64 = 0
+            if fv != grafel.lean.NONE_NODE { file_id = own_at(q_key, p.keys[fv.to_u64()], fv.to_u64(), mut own, mut looked)? }
+            let ord: u64 = 0
+            if n.kind == 2 {
+                ordc.insert(li, 1)
+            } else if fv != grafel.lean.NONE_NODE {
+                ord = ordc.get_cloned(fv.to_u64()) ?? 1
+                ordc.insert(fv.to_u64(), ord + 1)
+            }
+            let nm = local(b, strs, n.name)?
+            let has_extra = n.extra != grafel.lean.NONE_NODE
+            let extra = if has_extra { local(b, strs, n.extra)? } else { b[0..0] }
+            let ok = try_node(ins_node, id, owner_id, file_id, n.kind, n.form, nm, extra, has_extra, n.line, n.length, ord, key)?
+            if !ok { fail EditRefused { why: "a node of a changed file has the key of another node" } }
+            own_set(mut own, mut looked, li, id)
+            newk.insert(key.to_i64(), id)
+        } else if r.tag == 'F' {
+            let o = r.a.to_u64()
+            if p.sts[o] != NO_ST && bit_get(chg, p.sts[o].to_u64()) {
+                let oid = own_at(q_key, p.keys[o], o, mut own, mut looked)?
+                put_field(ins_field, oid, r.d, local(b, strs, r.b)?, local(b, strs, r.c)?)?
+            }
+        } else if r.tag == 'L' {
+            if pend_ok {
+                put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut pn, mut dg, false, p_src, 0, p_kind, p_dst, p_bound, p_line, p_sline, 0, p_ext, NO_ST, mut facts)?
+            }
+            facts = []
+            let src_l = r.a.to_u64()
+            let t = r.to / 2
+            let outside = r.to % 2 != 0
+            let lst = p.sts[src_l]
+            if lst == NO_ST && !outside { lst = p.sts[t] }
+            pend_ok = lst != NO_ST && bit_get(chg, lst.to_u64())
+            if pend_ok {
+                p_src = own_at(q_key, p.keys[src_l], src_l, mut own, mut looked)?
+                p_sline = line_of_node(sel_line, p_src)?
+                p_kind = r.kind
+                p_line = r.d
+                p_ext = outside
+                if outside {
+                    let oname = local(b, strs, t.to_u32())?
+                    p_dst = -(outside_id(mut c, ins_out, sel_out, oname)?.to_i64())
+                } else {
+                    p_dst = own_at(q_key, p.keys[t], t, mut own, mut looked)?.to_i64()
+                }
+                p_bound = r.bound
+                if r.bound >= 16 && r.bound.to_u64() <= 239 {
+                    let k = (r.bound - 16).to_u64()
+                    if k >= rules.len() { fail grafel.wire.Corrupt { at: k } }
+                    p_bound = rules[k]
+                }
+            }
+        } else if r.tag == 'P' {
+            if r.a != 0 {
+                facts.push((local(b, strs, r.b)?.to_vec(), local(b, strs, r.c)?.to_vec()))
+            } else if v > 0 && p.sts[v - 1] != NO_ST && bit_get(chg, p.sts[v - 1].to_u64()) {
+                // Beside a node that was written again: its facts went with the old row.
+                put_fact(ins_fact, own_at(q_key, p.keys[v - 1], v - 1, mut own, mut looked)?.to_i64(), -1, local(b, strs, r.b)?, local(b, strs, r.c)?)?
+            }
+        }
+    }
+    if pend_ok {
+        put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut pn, mut dg, false, p_src, 0, p_kind, p_dst, p_bound, p_line, p_sline, 0, p_ext, NO_ST, mut facts)?
+    }
+    flush(ins_link, ins_fact, mut c, mut pn)?
+    if stage == "nodes" {
+        db.commit()?
+        return
+    }
+    // A removed node must have no link left into it.
+    let q2 = db.prepare("select count(*) from node where id = ?1")?
+    defer q2.finalize()?
+    for di in 0..dels.len() {
+        let d = dels[di]
+        q2.bind_i64(1, d.to_i64())?
+        let _ = q2.step()?
+        let there = q2.column_i64(0)
+        q2.reset()?
+        if there == 0 && links_into(db, d)? != 0 { fail EditRefused { why: "a removed node of $lang is still the target of a link" } }
+    }
+    gc_folders(db, owners)?
+    edit_files(db, dir, lang, p, mut own, mut looked, chg, old, gone, mut ch)?
+    let now: Vec<u64> = []
+    for i in 0..p.paths.len() {
+        if bit_get(chg, i) { now.push(own_at(q_key, p.keys[p.pnode[i].to_u64()], p.pnode[i].to_u64(), mut own, mut looked)?) }
+    }
+    add_changes(mut ch, before, rows_near(db, now)?)
+    db.commit()?
+    say("grafel: graph.db: $lang: $changed files changed, ${gone.len()} gone, ${dels.len()} nodes removed and written again")
+}

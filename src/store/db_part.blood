@@ -1,0 +1,299 @@
+/// Writes one part of graph.db (a language or `cross`) from its lean.facts, record by record.
+namespace grafel.dbgraph
+
+/// The key of local node `v` of a language part (`part` is not 0), from the first pass of its lean.facts.
+priv fn pkey_of(c: Ctx, part: u8, v: u32) -> u64 fails { grafel.wire.Corrupt } {
+    for i in 0..c.pkeys.len() {
+        if c.pkeys[i].0 == part {
+            let keys = c.pkeys[i].1
+            if v.to_u64() >= keys.len() { fail grafel.wire.Corrupt { at: v.to_u64() } }
+            return keys[v.to_u64()]
+        }
+    }
+    fail grafel.wire.Corrupt { at: part.to_u64() }
+}
+
+/// The node id of a local node `v` of a part: `part` 0 is the part being read (`own`); another part's node is found by its
+/// key in graph.db (`q` looks up `node.key`), once: the id is kept for the next reference.
+priv fn node_of(mut c: Ctx, own: [u64], part: u8, v: u32, q: bloody.sqlite.Stmt) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    if v == grafel.lean.NONE_NODE { return 0 }
+    if part == 0 {
+        if v.to_u64() >= own.len() { fail grafel.wire.Corrupt { at: v.to_u64() } }
+        return own[v.to_u64()]
+    }
+    let key = pkey_of(c, part, v)?
+    if c.pids.contains(key) { return c.pids.get_cloned(key) ?? 0 }
+    q.bind_i64(1, key.to_i64())?
+    let id: u64 = 0
+    if q.step()? { id = q.column_i64(0).to_u64() }
+    q.reset()?
+    if id == 0 { fail grafel.wire.Corrupt { at: v.to_u64() } }
+    c.pids.insert(key, id)
+    id
+}
+
+/// The key of local node `v` of a part, or 0 for none. Part 0 is the part being read (its keys in `okey`).
+priv fn key_ref(c: Ctx, own: [u64], okey: [u64], part: u8, v: u32) -> u64 fails { grafel.wire.Corrupt } {
+    if v == grafel.lean.NONE_NODE { return 0 }
+    if part == 0 {
+        if v.to_u64() >= okey.len() { fail grafel.wire.Corrupt { at: v.to_u64() } }
+        return okey[v.to_u64()]
+    }
+    pkey_of(c, part, v)?
+}
+
+/// The `ord` of the next node of a file's group (the file's node id), and counts it.
+priv fn ord_next(mut c: Ctx, group: u64, q: bloody.sqlite.Stmt) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if c.ords.contains(group) {
+        let v = c.ords.get_cloned(group) ?? 1
+        c.ords.insert(group, v + 1)
+        return v
+    }
+    q.bind_i64(1, group.to_i64())?
+    let _ = q.step()?
+    let v = q.column_i64(0).to_u64()
+    q.reset()?
+    c.ords.insert(group, v + 1)
+    v
+}
+
+/// The span of a local string of the part.
+fn local(b: [u8], strs: [grafel.wire.Span], n: u32) -> [u8] fails { grafel.wire.Corrupt } {
+    if n.to_u64() >= strs.len() { fail grafel.wire.Corrupt { at: n.to_u64() } }
+    let s = strs[n.to_u64()]
+    b[s.from..s.to]
+}
+
+/// The code of a rule text: 16 + its place in the order of first use (lean.facts' R records, as lean_all.blood).
+fn rule_code(mut c: Ctx, text: [u8]) -> u8 fails { grafel.emit.BadEmit } {
+    let key = text.to_vec()
+    for i in 0..c.rules.len() {
+        if c.rules[i] == key { return (16 + i).to_u8() }
+    }
+    if 16 + c.rules.len() > 239 { fail grafel.emit.BadEmit { why: "too many rules for the lean graph" } }
+    let code = (16 + c.rules.len()).to_u8()
+    c.rules.push(key)
+    code
+}
+
+/// The id of an outside name, numbered from 1 in order of first use; a new one is written to `outside`.
+fn outside_id(mut c: Ctx, ins: bloody.sqlite.Stmt, sel: bloody.sqlite.Stmt, name: [u8]) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let key = name.to_vec()
+    if c.outside.lookup(key) is .Some(v) { return v }
+    // An edit does not load the outside names: the name is looked up, and kept when it is there.
+    if c.all_rows {
+        let txt = std.text.from_utf8_slice(name) ?? ""
+        sel.bind_text(1, txt)?
+        let found: u64 = 0
+        if sel.step()? { found = sel.column_i64(0).to_u64() }
+        sel.reset()?
+        if found != 0 {
+            c.outside.insert(key, found)
+            return found
+        }
+    }
+    let id = c.outs
+    c.outs += 1
+    ins.bind_i64(1, id.to_i64())?
+    put_text(ins, 2, name)?
+    let _ = ins.step()?
+    ins.reset()?
+    c.outside.insert(key, id)
+    id
+}
+
+/// Writes one lean.facts file (`<dir>/<name>/lean.facts`) into the open file as one transaction. `cross` reads the names of the
+/// other parts by place (docs/formats.md, "Lean graph of several languages").
+fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cross: bool, mut files: Map<str, u64>, mut digs: Map<u64, u64>) -> Ctx
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    // Mapped, not read: the records are taken one at a time from the file's pages.
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    if b.len() < 8 || !b.starts_with(b"GPLF") { fail grafel.wire.Corrupt { at: 0 } }
+    let place = grafel.lean.place_of(name)
+    let ins_node = db.prepare(SQL_NODE)?
+    defer ins_node.finalize()?
+    let ins_field = db.prepare(SQL_FIELD)?
+    defer ins_field.finalize()?
+    let ins_link = db.prepare(SQL_LINK)?
+    defer ins_link.finalize()?
+    let ins_fact = db.prepare(SQL_FACT)?
+    defer ins_fact.finalize()?
+    let ins_out = db.prepare(SQL_OUTSIDE)?
+    defer ins_out.finalize()?
+    let seqs = db.prepare(SQL_SEQS)?
+    defer seqs.finalize()?
+    let facts_of = db.prepare(SQL_FACTS_OF)?
+    defer facts_of.finalize()?
+    let next = db.prepare(SQL_NEXT_SEQ)?
+    defer next.finalize()?
+    let bump = db.prepare(SQL_BUMP)?
+    defer bump.finalize()?
+    let sel_key = db.prepare(SQL_NODE_KEY)?
+    defer sel_key.finalize()?
+    let sel_line = db.prepare(SQL_NODE_LINE)?
+    defer sel_line.finalize()?
+    let sel_ord = db.prepare(SQL_ORD_NEXT)?
+    defer sel_ord.finalize()?
+    let sel_id = db.prepare("select id from node where key = ?1")?
+    defer sel_id.finalize()?
+    let sel_out = db.prepare("select id from outside where name = ?1")?
+    defer sel_out.finalize()?
+    db.begin()?
+
+    let mut_c = c
+    let strs: Vec<grafel.wire.Span> = []
+    let own: Vec<u64> = []
+    let okey: Vec<u64> = []
+    let rules: Vec<u8> = []
+    let last: u64 = 0
+    let pending = false
+    let src: u64 = 0
+    let kind: u8 = 0
+    let dst: i64 = 0
+    let bound: u8 = 0
+    let line: u32 = 0
+    let sline: u32 = 0
+    let dk: u64 = 0
+    let ext = false
+    let st: u32 = NO_ST
+    let skey: u64 = 0
+    let facts: Vec<(Vec<u8>, Vec<u8>)> = []
+    let p = Pend { src: 0, rows: [] }
+    let dg = Dig { starts: [], sts: [], ids: [], nodes: [], fields: [], links: [], fidx: [] }
+    // The folders of this part by node id, for the paths of the files below them (`note_path`).
+    let fpath: Map<u64, Vec<u8>> = []
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    while grafel.lean.next_rec(b, mut at, cross, mut r)? {
+        if r.tag == 'S' {
+            strs.push(r.text)
+        } else if r.tag == 'R' {
+            rules.push(rule_code(mut c, local(b, strs, r.a)?)?)
+        } else if r.tag == 'N' {
+            let n = r.node
+            let li = own.len().to_u32()
+            // The first node of every part after the first is the repository, which is already there (and `cross`'s).
+            if own.len() == 0 && (cross || c.next > 1) {
+                own.push(1)
+                okey.push(repo_key())
+                last = 1
+                run_at(mut dg, li, NO_ST)
+                continue
+            }
+            let owner = node_of(mut c, own, r.owner_part, n.owner, sel_id)?
+            let file = node_of(mut c, own, r.file_part, n.file, sel_id)?
+            let owner_key = key_ref(c, own, okey, r.owner_part, n.owner)?
+            let file_key = key_ref(c, own, okey, r.file_part, n.file)?
+            let nm = local(b, strs, n.name)?
+            let has_extra = n.extra != grafel.lean.NONE_NODE
+            let extra = if has_extra { local(b, strs, n.extra)? } else { b[0..0] }
+            let shared = owner == 0 && file == 0 && has_extra && n.kind >= 6 && n.kind <= 9
+            let dedupe = n.kind == 1 || n.kind == 2 || shared
+            let dkey: Vec<u8> = []
+            if dedupe {
+                dkey = if shared { shared_key(n.kind, nm) } else { dir_key(n.kind, owner, nm) }
+                if c.dirs.lookup(dkey) is .Some((v, vk)) {
+                    own.push(v)
+                    okey.push(vk)
+                    last = v
+                    note_path(mut fpath, mut files, n.kind, owner, nm, v)
+                    run_at(mut dg, li, NO_ST)
+                    continue
+                }
+            }
+            let id = take_id(mut c, cross)
+            let ord: u64 = 0
+            if n.kind != 2 && file != 0 { ord = ord_next(mut c, file, sel_ord)? }
+            let base = base_key(owner_key, file_key, n.kind, n.form, nm)
+            let key = put_node(ins_node, mut c, cross, id, owner, file, n.kind, n.form, nm, extra, has_extra, n.line, n.length, ord, base)?
+            if dedupe { c.dirs.insert(dkey, (id, key)) }
+            let st_here = NO_ST
+            if !cross {
+                if n.kind == 2 {
+                    st_here = file_state(mut dg, id)
+                    c.ords.insert(id, 1)
+                } else if file != 0 {
+                    st_here = dg.fidx.get_cloned(file) ?? NO_ST
+                }
+                if st_here != NO_ST { dg.nodes[st_here.to_u64()] = node_item(dg.nodes[st_here.to_u64()], key, n.line, n.length, has_extra, extra) }
+            }
+            if n.kind == 2 && cross { c.ords.insert(id, 1) }
+            run_at(mut dg, li, st_here)
+            own.push(id)
+            okey.push(key)
+            last = id
+            note_path(mut fpath, mut files, n.kind, owner, nm, id)
+        } else if r.tag == 'F' {
+            let owner = node_of(mut c, own, 0, r.a, sel_id)?
+            let oy = okey[r.a.to_u64()]
+            let name_f = local(b, strs, r.b)?
+            let type_f = local(b, strs, r.c)?
+            if !cross {
+                let sf = state_of(dg, r.a)
+                if sf != NO_ST { dg.fields[sf.to_u64()] = field_item(dg.fields[sf.to_u64()], oy, r.d, name_f, type_f) }
+            }
+            put_field(ins_field, owner, r.d, name_f, type_f)?
+        } else if r.tag == 'L' {
+            if pending {
+                put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, sline, dk, ext, st, mut facts)?
+                facts = []
+            }
+            src = node_of(mut c, own, r.from_part, r.a, sel_id)?
+            if src != p.src || sline == 0 { sline = line_of_node(sel_line, src)? }
+            st = if cross { NO_ST } else { state_of(dg, r.a) }
+            skey = if cross { 0 } else { okey[r.a.to_u64()] }
+            kind = r.kind
+            line = if cross { grafel.lean.link_line_abs(r.d, sline) } else { r.d }
+            if r.to % 2 != 0 {
+                let oname = local(b, strs, (r.to / 2).to_u32())?
+                dst = -(outside_id(mut c, ins_out, sel_out, oname)?.to_i64())
+                ext = true
+                dk = if cross { 0 } else { mix_bytes(BASIS, oname) }
+            } else {
+                dst = node_of(mut c, own, r.to_part, (r.to / 2).to_u32(), sel_id)?.to_i64()
+                ext = false
+                dk = if cross { 0 } else { key_ref(c, own, okey, r.to_part, (r.to / 2).to_u32())? }
+                // A link whose source has no file (a shared rule node) is the file's of its target.
+                if st == NO_ST && !cross && r.to_part == 0 { st = state_of(dg, (r.to / 2).to_u32()) }
+            }
+            bound = r.bound
+            if r.bound >= 16 && r.bound.to_u64() <= 239 {
+                let k = (r.bound - 16).to_u64()
+                if k >= rules.len() { fail grafel.wire.Corrupt { at: k } }
+                bound = rules[k]
+            }
+            pending = true
+        } else if r.tag == 'X' {
+            let target = node_of(mut c, own, r.owner_part, r.a, sel_id)?
+            put_fact(ins_fact, target.to_i64(), -2, local(b, strs, r.b)?, local(b, strs, r.c)?)?
+        } else if r.tag == 'P' {
+            if r.a == 0 {
+                // A fact beside a node: `cross` puts those of a language's node at -2, its own at -1.
+                let subject = last.to_i64()
+                let fseq: i64 = -1
+                if cross && last < CROSS_BASE { fseq = -2 }
+                put_fact(ins_fact, subject, fseq, local(b, strs, r.b)?, local(b, strs, r.c)?)?
+                if !cross {
+                    let sn = state_of(dg, (okey.len() - 1).to_u32())
+                    if sn != NO_ST { fact_add(mut dg, sn, okey[okey.len() - 1], local(b, strs, r.b)?, local(b, strs, r.c)?) }
+                }
+            } else {
+                facts.push((local(b, strs, r.b)?.to_vec(), local(b, strs, r.c)?.to_vec()))
+            }
+        }
+    }
+    if pending {
+        put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, sline, dk, ext, st, mut facts)?
+    }
+    flush(ins_link, ins_fact, mut c, mut p)?
+    db.commit()?
+    if !cross {
+        for i in 0..dg.ids.len() {
+            digs.insert(dg.ids[i], file_digest(dg.nodes[i], dg.fields[i], dg.links[i]))
+        }
+    }
+    c
+}

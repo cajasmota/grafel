@@ -1,0 +1,149 @@
+/// The digests of a file's rows, so that an unchanged file is known without a compare of its rows.
+namespace grafel.dbgraph
+
+/// One state for each file of the part: its nodes, fields and links, mixed into the file's digest by key, not by id.
+struct Dig {
+    starts: Vec<u32>
+    sts: Vec<u32>
+    ids: Vec<u64>
+    nodes: Vec<u64>
+    fields: Vec<u64>
+    links: Vec<u64>
+    fidx: Map<u64, u32>
+}
+
+/// The key of a folder or file: its kind, its owner's id and its name.
+fn dir_key(kind: u8, owner: u64, name: [u8]) -> Vec<u8> {
+    let k = std.bytes.Bytes.new()
+    k.push_byte('D')
+    k.push_byte(kind)
+    k.push_u64_le(owner)
+    k.push_bytes(name)
+    k.view_of().to_vec()
+}
+
+/// The key of a shared rule node (no owner, no file): its kind and name.
+fn shared_key(kind: u8, name: [u8]) -> Vec<u8> {
+    let k = std.bytes.Bytes.new()
+    k.push_byte('S')
+    k.push_byte(kind)
+    k.push_bytes(name)
+    k.view_of().to_vec()
+}
+
+/// One step of the hash: a 64-bit word (wrapping, as all hashes here).
+@overflow(wrap)
+fn mix(h: u64, x: u64) -> u64 { (h ^ x) * 1099511628211 }
+
+/// A text: its length, then its bytes.
+@overflow(wrap)
+fn mix_bytes(h: u64, b: [u8]) -> u64 {
+    let v = mix(h, b.len())
+    for x in b { v = (v ^ x.to_u64()) * 1099511628211 }
+    v
+}
+
+@overflow(wrap)
+fn add_w(a: u64, b: u64) -> u64 { a + b }
+
+/// The base of a node's key: owner's key (0 for none), file's key (0 for none), kind, form and name.
+fn base_key(owner: u64, file: u64, kind: u8, form: u8, name: [u8]) -> u64 {
+    let h = mix(BASIS, owner)
+    h = mix(h, file)
+    h = mix(h, kind.to_u64())
+    h = mix(h, form.to_u64())
+    mix_bytes(h, name)
+}
+
+/// The key of a node: its base and its place among the nodes with that base (0 is the first).
+@overflow(wrap)
+fn key_at(base: u64, place: u64) -> u64 { mix(mix(BASIS, base), place) }
+
+/// The key of the repository: no owner, no file, kind 0, form 0 and no name.
+fn repo_key() -> u64 { key_at(base_key(0, 0, 0, 0, b""), 0) }
+
+/// A node's contribution to its file's node state.
+@overflow(wrap)
+fn node_item(h: u64, key: u64, line: u32, len: u32, has_extra: bool, extra: [u8]) -> u64 {
+    let v = mix(mix(mix(h, key), line.to_u64()), len.to_u64())
+    if has_extra { mix_bytes(mix(v, 1), extra) } else { mix(v, 0) }
+}
+
+/// A field's contribution to its file's field state: its owner's key, name, type and line.
+@overflow(wrap)
+fn field_item(h: u64, owner_key: u64, line: u32, name: [u8], typ: [u8]) -> u64 {
+    mix(mix_bytes(mix_bytes(mix(h, owner_key), name), typ), line.to_u64())
+}
+
+/// The second start of the hash that a link's occurrences add (another constant than BASIS).
+const BASIS2: u64 = 11400714819323198485
+
+/// The item of a link row in its file's link state: `h` of the row (source key, seq, kind, target, line, rule, facts), `n` times `occurrence`.
+@overflow(wrap)
+fn row_h(c: Ctx, skey: u64, seq: i64, kind: u8, dk: u64, ext: bool, line: u32, bound: u8, facts: [(Vec<u8>, Vec<u8>)]) -> u64 {
+    let v = mix(BASIS, skey)
+    v = mix(v, seq.to_u64())
+    v = mix(v, kind.to_u64())
+    v = mix(v, if ext { 2 } else { 1 })
+    v = mix(v, dk)
+    v = mix(v, line.to_u64())
+    if bound >= 16 && bound <= 239 {
+        v = mix_bytes(mix(v, 1), c.rules[(bound - 16).to_u64()])
+    } else {
+        v = mix(mix(v, 0), bound.to_u64())
+    }
+    v = mix(v, facts.len())
+    for f in facts { v = mix_bytes(mix_bytes(v, f.0.view_of()), f.1.view_of()) }
+    v
+}
+
+/// What one occurrence of a link adds to the link state (see `row_h`).
+@overflow(wrap)
+fn occurrence(skey: u64, seq: i64) -> u64 { mix(mix(BASIS2, skey), seq.to_u64()) }
+
+/// Adds `v` to the link state of the file in state `st` (nothing for a link that is not a language's).
+@overflow(wrap)
+fn link_add(mut dg: Dig, st: u32, v: u64) {
+    if st != NO_ST { dg.links[st.to_u64()] = add_w(dg.links[st.to_u64()], v) }
+}
+
+/// The digest of a file from its three states.
+@overflow(wrap)
+fn file_digest(nodes: u64, fields: u64, links: u64) -> u64 { mix(mix(mix(BASIS, nodes), fields), links) }
+
+/// A fact beside a language's node (such as `needs` of a Blood function) enters the link state of the node's file: a sum, so
+/// the order of the facts does not matter. Without it an edit that changes nothing else would not be seen.
+@overflow(wrap)
+fn fact_add(mut dg: Dig, st: u32, key: u64, name: [u8], value: [u8]) {
+    dg.links[st.to_u64()] += mix_bytes(mix_bytes(mix(mix(BASIS2, key), 7), name), value)
+}
+
+/// The state of local node `v` (NO_ST when it is no file's): the last run that starts at or before it.
+fn state_of(dg: Dig, v: u32) -> u32 {
+    let lo: u64 = 0
+    let hi = dg.starts.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if dg.starts[mid] <= v { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { NO_ST } else { dg.sts[lo - 1] }
+}
+
+/// Records that local node `v` is in state `st`: a new run, unless the last run has that state.
+fn run_at(mut dg: Dig, v: u32, st: u32) {
+    let n = dg.sts.len()
+    if n > 0 && dg.sts[n - 1] == st { return }
+    dg.starts.push(v)
+    dg.sts.push(st)
+}
+
+/// A new file's state, for the file node `id`.
+fn file_state(mut dg: Dig, id: u64) -> u32 {
+    let st = dg.ids.len().to_u32()
+    dg.ids.push(id)
+    dg.nodes.push(BASIS)
+    dg.fields.push(BASIS)
+    dg.links.push(0)
+    dg.fidx.insert(id, st)
+    st
+}

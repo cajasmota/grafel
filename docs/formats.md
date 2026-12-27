@@ -723,7 +723,7 @@ What the text above left open, or what would have lost something.
 ## graph.db (`grafel index <root> <dir>`)
 A SQLite file, the graph: every question reads it. It is written by every `grafel index`. It holds
 the same nodes, fields, links and facts, as rows, and the tables of the files, their imports and their modules that the
-value follower asks (see "Ask the graph"). Written by `src/store/db_graph.blood`; read with Python's
+value follower asks (see "Ask the graph"). Written by `src/store/db_*.blood`; read with Python's
 `sqlite3` or any SQLite reader.
 
 **Schema**:
@@ -858,7 +858,7 @@ them (the edit sets them again for each shared node of the plans).
 **Shared nodes and languages that are not planned**. A language whose lean.facts and syntax.facts the record holds is not planned. When a planned language gives a shared node that a skipped one uses too, the one that comes first in the order of the languages gives the values. Only when a planned language that came first does not give it any more is the edit started again, once, with every language planned (`grafel: graph.db: every language planned: ...`). It is no reason for a whole write.
 
 **Damage and the stamp.** A damaged graph.db must never answer, and the next index must write it
-whole. Three rules, all in `src/store/db_graph.blood` (`question_check`, `old_damage`, `release`) and `libs/bloody-sqlite/db.blood` (`Db.finish`):
+whole. Three rules, all in `src/store/db_*.blood` (`question_check`, `old_damage`, `release`) and `libs/bloody-sqlite/db.blood` (`Db.finish`):
 - **Is this file the one we wrote?** `graph.db.record` holds the stamp of graph.db, written right after the rename. A question
   (`grafel search`, `grafel search-batch`) and an edit compare that stamp with the file's now (`grafel.facts.db_stamp_recorded`, one `stat`, no
   racy window: a change after the record shows in the stamp). The same stamp: no check at all. Another stamp, or no record: then

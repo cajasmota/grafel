@@ -1,0 +1,167 @@
+/// The state a write carries from one record to the next: the ids, and the meta table of graph.db.
+namespace grafel.dbgraph
+
+/// What the parts share while they are written. Plain data: it is read from the file by a later process and saved to it.
+pub struct Ctx {
+    /// The next node id of the languages, and of `cross` (from CROSS_BASE), and the next outside id.
+    next: u64
+    cross_next: u64
+    outs: u64
+    /// Folders and files (see `dir_key`) and shared rule nodes (`shared_key`): their node id and key.
+    dirs: Map<Vec<u8>, (u64, u64)>
+    /// Outside names (the targets outside the project) and their ids.
+    outside: Map<Vec<u8>, u64>
+    /// The rule of each code: code 16 is `rules[0]`.
+    rules: Vec<Vec<u8>>
+    /// The keys of the local nodes of each language, by place: `write_cross` reads them from the languages' lean.facts
+    ///. Nothing keeps the node ids of a language: a node of another part is found by its key.
+    pkeys: Vec<(u8, Vec<u64>)>
+    /// The node id of each key looked up for `cross` (kept, so that each lookup is made once).
+    pids: Map<u64, u64>
+/// One bit per node id: set when the node has link rows in the file. A source without it has none yet, so its links stay in memory (`Pend`).
+    rows_lang: Vec<u64>
+    rows_cross: Vec<u64>
+    /// The keys of nodes of the languages, as `cross` reads them (a node of another part, by id).
+    keys: Map<u64, u64>
+    /// The next `ord` of each file's group, by the file's node id.
+    ords: Map<u64, u64>
+    /// Set by an edit (`edit_ctx`): nothing is loaded, so every source may have rows, and a name is looked up in graph.db.
+    all_rows: bool
+    /// The node keys of a new file, while its unique index is made at the end (`write_base`).
+    nkeys: Set<u64>
+}
+
+fn ctx_new() -> Ctx {
+    Ctx { next: 1, cross_next: CROSS_BASE, outs: 1, dirs: [], outside: [], rules: [], pkeys: [], pids: [], rows_lang: [],
+        rows_cross: [], keys: [], ords: [], all_rows: false, nkeys: Set.new() }
+}
+
+/// Whether node `v` is the source of link rows in the file (see `Ctx.rows_lang`).
+fn has_rows(c: Ctx, v: u64) -> bool {
+    if c.all_rows { return true }
+    let bit: u64 = 1
+    if v >= CROSS_BASE {
+        let x = v - CROSS_BASE
+        let w = x / 64
+        if w >= c.rows_cross.len() { return false }
+        return (c.rows_cross[w] & (bit << (x % 64))) != 0
+    }
+    let w = v / 64
+    if w >= c.rows_lang.len() { return false }
+    (c.rows_lang[w] & (bit << (v % 64))) != 0
+}
+
+/// Marks node `v` as the source of link rows in the file.
+fn set_rows(mut c: Ctx, v: u64) {
+    let bit: u64 = 1
+    if v >= CROSS_BASE {
+        let x = v - CROSS_BASE
+        let w = x / 64
+        while c.rows_cross.len() <= w { c.rows_cross.push(0) }
+        let y = c.rows_cross[w] | (bit << (x % 64))
+        c.rows_cross[w] = y
+    } else {
+        let w = v / 64
+        while c.rows_lang.len() <= w { c.rows_lang.push(0) }
+        let y = c.rows_lang[w] | (bit << (v % 64))
+        c.rows_lang[w] = y
+    }
+}
+
+/// The id of a new node: of the languages, or of `cross`.
+fn take_id(mut c: Ctx, cross: bool) -> u64 {
+    if cross {
+        let v = c.cross_next
+        c.cross_next += 1
+        v
+    } else {
+        let v = c.next
+        c.next += 1
+        v
+    }
+}
+
+/// Reads one meta value (empty when it is not there).
+fn meta_get(db: bloody.sqlite.Db, key: str) -> Vec<u8> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare(SQL_META_GET)?
+    defer q.finalize()?
+    q.bind_text(1, key)?
+    let out: Vec<u8> = []
+    if q.step()? { out = q.column_bytes(0) }
+    q.reset()?
+    out
+}
+
+fn meta_put(db: bloody.sqlite.Db, key: str, value: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare(SQL_META_PUT)?
+    defer q.finalize()?
+    q.bind_text(1, key)?
+    q.bind_bytes(2, value)?
+    let _ = q.step()?
+}
+
+/// The state of the parts, saved in the meta table: the rules (joined by newlines), and for each part its place and node ids (u32 each).
+/// The languages graph.db holds, in their order.
+fn langs_of(db: bloody.sqlite.Db) -> Vec<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let text = std.text.from_utf8(meta_get(db, "langs")?) ?? ""
+    let out: Vec<str> = []
+    if text != "" { for l in text.split(" ") { out.push(l.clone()) } }
+    out
+}
+
+fn save_meta(db: bloody.sqlite.Db, c: Ctx) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let rules = std.bytes.Bytes.new()
+    for i in 0..c.rules.len() {
+        if i > 0 { rules.push_byte(10) }
+        rules.push_bytes(c.rules[i].view_of())
+    }
+    meta_put(db, "rules", rules.view_of())?
+    meta_put(db, "format", std.bytes.of_str("graph.db 4"))?
+}
+
+/// The state that save_meta wrote, and the ids and names that the file holds already.
+fn load_ctx(db: bloody.sqlite.Db) -> Ctx needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let c = ctx_new()
+    let rules = meta_get(db, "rules")?
+    if rules.len() > 0 {
+        let at: u64 = 0
+        for i in 0..rules.len() + 1 {
+            if i == rules.len() || rules[i] == 10 {
+                c.rules.push(rules[at..i].to_vec())
+                at = i + 1
+            }
+        }
+    }
+    let q = db.prepare("select coalesce(max(id), 0) + 1 from node where id < 1000000000")?
+    defer release(move q)
+    let _ = q.step()?
+    c.next = q.column_i64(0).to_u64()
+    q.reset()?
+    let qc = db.prepare("select coalesce(max(id) + 1, 1000000000) from node where id >= 1000000000")?
+    defer release(move qc)
+    let _ = qc.step()?
+    c.cross_next = qc.column_i64(0).to_u64()
+    qc.reset()?
+    let d = db.prepare("select id, owner, name, kind, extra, key from node where kind in (1, 2) or (owner is null and file is null and extra is not null and kind between 6 and 9)")?
+    defer release(move d)
+    while d.step()? {
+        let kind = d.column_i64(3).to_u8()
+        let name = d.column_bytes(2)
+        let key = if kind == 1 || kind == 2 { dir_key(kind, d.column_i64(1).to_u64(), name.view_of()) } else { shared_key(kind, name.view_of()) }
+        c.dirs.insert(key, (d.column_i64(0).to_u64(), d.column_i64(5).to_u64()))
+    }
+    d.reset()?
+    let o = db.prepare("select id, name from outside")?
+    defer release(move o)
+    while o.step()? {
+        let id = o.column_i64(0).to_u64()
+        if id >= c.outs { c.outs = id + 1 }
+        c.outside.insert(o.column_bytes(1), id)
+    }
+    o.reset()?
+    let s = db.prepare("select distinct src from link")?
+    defer release(move s)
+    while s.step()? { set_rows(mut c, s.column_i64(0).to_u64()) }
+    s.reset()?
+    c
+}

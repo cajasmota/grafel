@@ -127,18 +127,20 @@
  "src/questions/search_answer.blood": {
   "lines": 866
  },
- "src/store/db_edit.blood": {
-  "languages named": 1,
-  "lines": 830
- },
- "src/store/db_graph.blood": {
-  "languages named": 1,
-  "lines": 1703,
+ "src/store/db_cross.blood": {
   "long comments": 1
  },
+ "src/store/db_edit_files.blood": {
+  "languages named": 1
+ },
+ "src/store/db_files.blood": {
+  "languages named": 1
+ },
  "src/store/db_read.blood": {
-  "lines": 813,
-  "repeated functions": 3
+  "repeated functions": 2
+ },
+ "src/store/db_read_find.blood": {
+  "repeated functions": 1
  },
  "src/store/db_search.blood": {
   "lines": 914

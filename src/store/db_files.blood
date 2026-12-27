@@ -1,0 +1,227 @@
+/// Writes the files of a language: their rows, imports and modules, and the hashes of their frames.
+namespace grafel.dbgraph
+
+/// Records the path of a folder (kind 1) or a file (kind 2), its owner's path then its name, as the file table reads
+/// it: the folder in `fpath` for the paths below it, the file in `files` (path to node id). Other kinds are not kept.
+fn note_path(mut fpath: Map<u64, Vec<u8>>, mut files: Map<str, u64>, kind: u8, owner: u64, name: [u8], id: u64) {
+    if kind != 1 && kind != 2 { return }
+    let full = std.bytes.Bytes.new()
+    if owner != 0 {
+        if fpath.get_view(owner) is .Some(p) {
+            full.push_bytes(p[0..p.len()])
+            full.push_byte('/')
+        }
+    }
+    full.push_bytes(name)
+    if kind == 1 {
+        fpath.insert(id, full.view_of().to_vec())
+    } else {
+        files.insert(std.text.from_utf8_slice(full.view_of()) ?? "", id)
+    }
+}
+
+/// The common one-byte case of `grafel.wire.get_uvarint`, with the same failure for damaged bytes.
+@inline
+priv fn next_varint(b: [u8], mut at: u64) -> u64 fails { grafel.wire.Corrupt } {
+    if at < b.len() && b[at] < 128 {
+        let v = b[at].to_u64()
+        at += 1
+        return v
+    }
+    grafel.wire.get_uvarint(b, mut at)?
+}
+
+/// The common one-byte-length case of `grafel.wire.get_str`, with the same failure for damaged bytes.
+@inline
+priv fn next_span(b: [u8], mut at: u64) -> grafel.wire.Span fails { grafel.wire.Corrupt } {
+    if at < b.len() && b[at] < 128 {
+        let n = b[at].to_u64()
+        at += 1
+        if n > b.len() - at { fail grafel.wire.Corrupt { at } }
+        let s = grafel.wire.Span { from: at, to: at + n }
+        at += n
+        return s
+    }
+    grafel.wire.get_str(b, mut at)?
+}
+
+/// The frame of a `syntax.facts` record, as ask_index.blood reads it (a copy: that file goes when the calls use this one).
+fn frame(b: [u8], at: u64) -> u64 { b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216 }
+
+/// The folder of a path, "" at the top; a copy of ask_index.blood's, for the same reason as `frame`.
+fn folder_of(p: str) -> str {
+    let i = p.len()
+    while i > 0 && p.byte(i - 1) != '/' { i -= 1 }
+    if i == 0 { "" } else { p[0..i - 1].clone() }
+}
+
+/// What `syntax.index` says of one file's frame: the first 8 bytes of its hash (`file.frame` keeps them as a number),
+/// and whether it had syntax errors.
+@derive(Copy)
+priv struct Frame { hash: u64, has_error: bool }
+
+/// The first 8 bytes of the hash of each frame of `<dir>/<lang>/syntax.facts`, by path, as `syntax.index` holds them,
+/// and whether the file had syntax errors.
+fn frame_hashes(dir: str, lang: str) -> Map<str, Frame> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let out: Map<str, Frame> = []
+    let path = "$dir/$lang/syntax.index"
+    if !std.sys.Fs.exists(path)? { return out }
+    let all = std.sys.Fs.read(path)?
+    let b = all.view_of()
+    if b.len() < 36 || !b.starts_with(b"GPIX") { fail grafel.wire.Corrupt { at: 0 } }
+    let end = b.len() - 32
+    let at: u64 = 4
+    let _ = grafel.wire.get_uvarint(b, mut at)?
+    let _ = grafel.wire.get_uvarint(b, mut at)?
+    at += 32
+    let _ = grafel.wire.get_uvarint(b, mut at)?
+    while at < end {
+        let ps = grafel.wire.get_str(b, mut at)?
+        let path_f = std.text.from_utf8_slice(b[ps.from..ps.to]) ?? ""
+        // The content's hash, the frame's start and length, one byte for syntax errors, then the frame's hash.
+        at += 32
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        let _ = grafel.wire.get_uvarint(b, mut at)?
+        let has_error = b[at] != 0
+        at += 1
+        if at + 32 > end { fail grafel.wire.Corrupt { at } }
+        let v: u64 = 0
+        let mul: u64 = 1
+        for i in 0..8 {
+            v += b[at + i].to_u64() * mul
+            if i < 7 { mul *= 256 }
+        }
+        out.insert(path_f, Frame { hash: v, has_error })
+        at += 64
+    }
+    out
+}
+
+/// The file name without its last ending, "" when it has none (a copy of ask_index.blood's).
+fn stem_of(p: str) -> str {
+    let i = p.len()
+    while i > 0 && p.byte(i - 1) != '/' { i -= 1 }
+    let dot = p.len()
+    while dot > i && p.byte(dot - 1) != '.' { dot -= 1 }
+    if dot > i + 1 { p[i..dot - 1].clone() } else { "" }
+}
+
+/// One `module` row: a non-empty UTF-8 name of a file (the same names as ask_index.blood's module index).
+fn put_module(s: bloody.sqlite.Stmt, name: [u8], file: u64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if name.len() == 0 { return }
+    s.bind_text_bytes(1, name)?
+    s.bind_i64(2, file.to_i64())?
+    let _ = s.step()?
+    s.reset()?
+}
+
+/// One `import` row: the module of a file, as written, at its place among the file's imports.
+priv fn put_import(s: bloody.sqlite.Stmt, file: u64, seq: u64, name: [u8]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    s.bind_i64(1, file.to_i64())?
+    s.bind_i64(2, seq.to_i64())?
+    s.bind_text_bytes(3, name)?
+    let _ = s.step()?
+    s.reset()?
+}
+
+/// The `file`, `import` and `module` rows of one language, read from its `syntax.facts` record by record, not kept (the file is mapped).
+/// Files, imports, modules and saved trees are as ask_index.blood makes them.
+fn write_files(db: bloody.sqlite.Db, dir: str, lang: str, move files: Map<str, u64>, move digs: Map<u64, u64>, first: u64) -> u64
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.wire.Corrupt }
+{
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/syntax.facts"))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    let frames = frame_hashes(dir, lang)?
+    let ins_file = db.prepare(SQL_FILE)?
+    defer ins_file.finalize()?
+    let ins_import = db.prepare(SQL_IMPORT)?
+    defer ins_import.finalize()?
+    let ins_module = db.prepare(SQL_MODULE)?
+    defer ins_module.finalize()?
+    let ins_fact = db.prepare(SQL_FACT)?
+    defer ins_fact.finalize()?
+    db.begin()?
+    let langb = std.bytes.of_str(lang)
+    let id = first
+    let at: u64 = 0
+    while at + 4 <= b.len() {
+        let end = at + 4 + frame(b, at)
+        if end > b.len() { fail grafel.wire.Corrupt { at } }
+        let base = at + 4
+        let rec = b[at + 4..end]
+        at = end
+        let k: u64 = 0
+        let ps = next_span(rec, mut k)?
+        let pb = rec[ps.from..ps.to]
+        let pok = std.bytes.is_valid_utf8(pb)
+        let tree: [u64; 6] = [0, 0, 0, 0, 0, 0]
+        let seq: u64 = 0
+        while k < rec.len() {
+            let kind = rec[k]
+            k += 1
+            let s = next_varint(rec, mut k)?
+            let e = next_varint(rec, mut k)?
+            let _ = next_varint(rec, mut k)?
+            let _ = next_varint(rec, mut k)?
+            let a = next_span(rec, mut k)?
+            let bb = next_span(rec, mut k)?
+            let _ = next_span(rec, mut k)?
+            if kind == 'Z' {
+                tree = [base + a.from, a.to - a.from, base + bb.from, bb.to - bb.from, s, e]
+                continue
+            }
+            if kind != 'I' && kind != 'E' { continue }
+            let xb = rec[a.from..a.to]
+            let yb = rec[bb.from..bb.to]
+            let xok = xb.len() > 0 && std.bytes.is_valid_utf8(xb)
+            let yok = yb.len() > 0 && std.bytes.is_valid_utf8(yb)
+            // Both columns are in the module index, so that a question about a library finds either.
+            let same = xok && yok && std.slice.cmp(xb, yb) is .Equal
+            if xok { put_module(ins_module, xb, id)? }
+            if yok && !same { put_module(ins_module, yb, id)? }
+            if lang == "java" {
+                if xok { put_import(ins_import, id, seq, xb)?; seq += 1 }
+            } else if yok {
+                put_import(ins_import, id, seq, yb)?
+                seq += 1
+            }
+        }
+        let pathb = if pok { pb } else { b[0..0] }
+        let node = files.lookup_bytes(pathb) ?? 0
+        let dig = digs.get_cloned(node) ?? 0
+        ins_file.bind_i64(1, id.to_i64())?
+        ins_file.bind_text_bytes(2, pathb)?
+        ins_file.bind_text_bytes(3, langb.view_of())?
+        put_id(ins_file, 4, node)?
+        ins_file.bind_i64(5, tree[0].to_i64())?
+        ins_file.bind_i64(6, tree[1].to_i64())?
+        ins_file.bind_i64(7, tree[2].to_i64())?
+        ins_file.bind_i64(8, tree[3].to_i64())?
+        ins_file.bind_i64(9, tree[4].to_i64())?
+        ins_file.bind_i64(10, tree[5].to_i64())?
+        let fi = pb.len()
+        while fi > 0 && pb[fi - 1] != '/' { fi -= 1 }
+        ins_file.bind_text_bytes(11, if fi == 0 || !pok { b[0..0] } else { pb[0..fi - 1] })?
+        let di = pb.len()
+        while di > fi && pb[di - 1] != '.' { di -= 1 }
+        if pok && di > fi + 1 {
+            ins_file.bind_text_bytes(12, pb[fi..di - 1])?
+        } else {
+            ins_file.bind_null(12)?
+        }
+        ins_file.bind_i64(13, dig.to_i64())?
+        let fhash: u64 = 0
+        let ferr = false
+        if frames.lookup_bytes(pathb) is .Some(x) { fhash = x.hash; ferr = x.has_error }
+        ins_file.bind_i64(14, fhash.to_i64())?
+        let _ = ins_file.step()?
+        ins_file.reset()?
+        if node != 0 && ferr {
+            put_fact(ins_fact, node.to_i64(), -1, b"syntax", b"errors")?
+        }
+        id += 1
+    }
+    db.commit()?
+    id
+}

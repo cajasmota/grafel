@@ -1,0 +1,303 @@
+/// Plans an edit: the rows of graph.db that the new lean facts of a language change.
+namespace grafel.dbgraph
+
+/// What the first pass of an edit computes for one language's lean.facts (`plan_lang`). Local node numbers are the order
+/// of the `N` records of the language, from 0. Nothing is written to make it.
+pub struct Plan {
+    /// The key of each local node: the key that `write_part` gives it.
+    keys: Vec<u64>
+    /// The local number of each node's file (`grafel.lean.NONE_NODE` when none); a file node has none.
+    filev: Vec<u32>
+    /// The file state of each node (NO_ST when none): an index into `paths`, `pnode` and `digs`. A link is in the state of its
+    /// source, or of its target when its source has none (a shared rule node).
+    sts: Vec<u32>
+    /// Each file, in the order of its state: its path, its local node number and its digest.
+    paths: Vec<str>
+    pnode: Vec<u32>
+    digs: Vec<u64>
+    /// The keys of the shared rule nodes (no owner, no file, kinds 6 to 9), and the line, length and extra of each one's
+    /// first record in this language: graph.db keeps the first record's values (the first language of the run that has it).
+    shared: Vec<i64>
+    shared_line: Vec<u32>
+    shared_len: Vec<u32>
+    shared_extra: Vec<Vec<u8>>
+    /// The links that have no file at either end: no digest covers them, so an edit cannot be trusted with them.
+    unfiled: u64
+}
+
+/// One group of equal links of a source: the hash of kind, target and facts, the link's `seq`, and its count.
+@derive(Copy)
+priv struct Grp { h: u64, seq: u64, n: u64 }
+
+/// The links of the source being read, and of the sources that come back (`ret`, by hash with the source; `gcount`: the
+/// number of groups of each of those sources).
+priv struct LinkState {
+    cur_src: u64
+    cur: Vec<Grp>
+    ret: Map<u64, Grp>
+    gcount: Map<u64, u64>
+}
+
+/// Sets bit `x` of a bit set (grown as needed).
+fn bit_set(mut v: Vec<u64>, x: u64) {
+    let w = x / 64
+    while v.len() <= w { v.push(0) }
+    let y = v[w] | (1 << (x % 64))
+    v[w] = y
+}
+
+fn bit_get(v: [u64], x: u64) -> bool {
+    let w = x / 64
+    if w >= v.len() { return false }
+    (v[w] & (1 << (x % 64))) != 0
+}
+
+/// The sources whose links come back after another source in lean.facts (the database keeps their rows, and `put_link`
+/// merges into them): their local numbers, as a bit set.
+priv fn returners(b: [u8]) -> Vec<u64> fails { grafel.wire.Corrupt } {
+    let seen: Vec<u64> = []
+    let flag: Vec<u64> = []
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    let last: u64 = 0
+    let have = false
+    while grafel.lean.next_rec(b, mut at, false, mut r)? {
+        if r.tag == 'L' && (!have || r.a.to_u64() != last) {
+            if have { bit_set(mut seen, last) }
+            if bit_get(seen, r.a.to_u64()) { bit_set(mut flag, r.a.to_u64()) }
+            last = r.a.to_u64()
+            have = true
+        }
+    }
+    flag
+}
+
+/// The hash that tells two links of one source apart: kind, target (its key, or the hash of an outside name) and the
+/// facts beside (sorted).
+@overflow(wrap)
+priv fn link_hash(kind: u8, dk: u64, facts: [(Vec<u8>, Vec<u8>)]) -> u64 {
+    let v = mix(mix(BASIS2, kind.to_u64()), dk)
+    for f in facts { v = mix_bytes(mix_bytes(v, f.0.view_of()), f.1.view_of()) }
+    v
+}
+
+/// The digest contributions of one link of the first pass (what `put_link` adds to the link state of its file).
+priv fn plan_link(c: Ctx, mut ls: LinkState, flagged: bool, src: u64, skey: u64, kind: u8, dk: u64, ext: bool, line: u32,
+    bound: u8, mut facts: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<u64> {
+    facts.sort_by { x, y => cmp_fact(x, y) }
+    let adds: Vec<u64> = []
+    let h = link_hash(kind, dk, facts)
+    if flagged {
+        let key = mix(h, src)
+        if ls.ret.get_cloned(key) is .Some(g) {
+            if g.n < 65535 {
+                ls.ret.insert(key, Grp { h: key, seq: g.seq, n: g.n + 1 })
+                adds.push(occurrence(skey, g.seq.to_i64()))
+            }
+            return adds
+        }
+        let sq = ls.gcount.get_cloned(src) ?? 0
+        ls.gcount.insert(src, sq + 1)
+        ls.ret.insert(key, Grp { h: key, seq: sq, n: 1 })
+        adds.push(add_w(row_h(c, skey, sq.to_i64(), kind, dk, ext, line, bound, facts), occurrence(skey, sq.to_i64())))
+        return adds
+    }
+    if src != ls.cur_src {
+        ls.cur.clear()
+        ls.cur_src = src
+    }
+    for i in 0..ls.cur.len() {
+        if ls.cur[i].h == h {
+            if ls.cur[i].n < 65535 {
+                ls.cur[i].n += 1
+                adds.push(occurrence(skey, ls.cur[i].seq.to_i64()))
+            }
+            return adds
+        }
+    }
+    let sq = ls.cur.len()
+    ls.cur.push(Grp { h: h, seq: sq, n: 1 })
+    adds.push(add_w(row_h(c, skey, sq.to_i64(), kind, dk, ext, line, bound, facts), occurrence(skey, sq.to_i64())))
+    adds
+}
+
+/// The first pass: one read of the records, with the keys and digests `write_part` gives, and no writing.
+priv fn plan_pass(b: [u8], flagged: [u64]) -> Plan fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let c = ctx_new()
+    let strs: Vec<grafel.wire.Span> = []
+    let rules: Vec<u8> = []
+    let keys: Vec<u64> = []
+    let filev: Vec<u32> = []
+    let sts: Vec<u32> = []
+    let places: Map<u64, u64> = []
+    let dirs: Map<Vec<u8>, u64> = []
+    let fpath: Map<u64, Vec<u8>> = []
+    let ordc: Map<u64, u64> = []
+    let dg = Dig { starts: [], sts: [], ids: [], nodes: [], fields: [], links: [], fidx: [] }
+    let paths: Vec<str> = []
+    let pnode: Vec<u32> = []
+    let shared: Vec<i64> = []
+    let shared_line: Vec<u32> = []
+    let shared_len: Vec<u32> = []
+    let shared_extra: Vec<Vec<u8>> = []
+    let unfiled: u64 = 0
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    let ls = LinkState { cur_src: 18446744073709551615, cur: [], ret: [], gcount: [] }
+    let pend = false
+    let src: u64 = 0
+    let kind: u8 = 0
+    let dst: i64 = 0
+    let bound: u8 = 0
+    let line: u32 = 0
+    let dk: u64 = 0
+    let ext = false
+    let skey: u64 = 0
+    let lst: u32 = NO_ST
+    let facts: Vec<(Vec<u8>, Vec<u8>)> = []
+    while grafel.lean.next_rec(b, mut at, false, mut r)? {
+        if r.tag == 'S' {
+            strs.push(r.text)
+        } else if r.tag == 'R' {
+            rules.push(rule_code(mut c, local(b, strs, r.a)?)?)
+        } else if r.tag == 'N' {
+            let n = r.node
+            let li = keys.len().to_u32()
+            let li64 = li.to_u64()
+            let owner_key = if n.owner == grafel.lean.NONE_NODE { 0 } else { keys[n.owner.to_u64()] }
+            let file_key = if n.file == grafel.lean.NONE_NODE { 0 } else { keys[n.file.to_u64()] }
+            let nm = local(b, strs, n.name)?
+            let has_extra = n.extra != grafel.lean.NONE_NODE
+            let extra = if has_extra { local(b, strs, n.extra)? } else { b[0..0] }
+            let is_shared = n.owner == grafel.lean.NONE_NODE && n.file == grafel.lean.NONE_NODE && has_extra && n.kind >= 6 && n.kind <= 9
+            let dedupe = n.kind == 1 || n.kind == 2 || is_shared
+            let base = base_key(owner_key, file_key, n.kind, n.form, nm)
+            let dkey: Vec<u8> = []
+            let key: u64 = 0
+            let found = false
+            if dedupe {
+                dkey = if is_shared { shared_key(n.kind, nm) } else { dir_key(n.kind, owner_key, nm) }
+                if dirs.get_cloned(dkey.clone()) is .Some(v) {
+                    key = keys[v]
+                    found = true
+                } else {
+                    dirs.insert(dkey, li64)
+                }
+            }
+            if !found {
+                let place = places.get_cloned(base) ?? 0
+                places.insert(base, place + 1)
+                key = key_at(base, place)
+            }
+            keys.push(key)
+            filev.push(n.file)
+            if found {
+                sts.push(NO_ST)
+                continue
+            }
+            if is_shared {
+                shared.push(key.to_i64())
+                shared_line.push(n.line)
+                shared_len.push(n.length)
+                shared_extra.push(extra.to_vec())
+            }
+            let st_here = NO_ST
+            if n.kind == 2 {
+                st_here = file_state(mut dg, li64)
+                ordc.insert(li64, 1)
+                let full = std.bytes.Bytes.new()
+                if n.owner != grafel.lean.NONE_NODE && fpath.get_view(n.owner.to_u64()) is .Some(p) {
+                    full.push_bytes(p[0..p.len()])
+                    full.push_byte('/')
+                }
+                full.push_bytes(nm)
+                paths.push(std.text.from_utf8_slice(full.view_of()) ?? "")
+                pnode.push(li)
+            } else if n.file != grafel.lean.NONE_NODE {
+                st_here = dg.fidx.get_cloned(n.file.to_u64()) ?? NO_ST
+                if st_here != NO_ST {
+                    let o = ordc.get_cloned(n.file.to_u64()) ?? 1
+                    ordc.insert(n.file.to_u64(), o + 1)
+                }
+            }
+            if n.kind == 1 {
+                let full = std.bytes.Bytes.new()
+                if n.owner != grafel.lean.NONE_NODE && fpath.get_view(n.owner.to_u64()) is .Some(p) {
+                    full.push_bytes(p[0..p.len()])
+                    full.push_byte('/')
+                }
+                full.push_bytes(nm)
+                fpath.insert(li64, full.view_of().to_vec())
+            }
+            sts.push(st_here)
+            if st_here != NO_ST {
+                dg.nodes[st_here.to_u64()] = node_item(dg.nodes[st_here.to_u64()], key, n.line, n.length, has_extra, extra)
+            }
+        } else if r.tag == 'F' {
+            let oy = keys[r.a.to_u64()]
+            let sf = sts[r.a.to_u64()]
+            if sf != NO_ST { dg.fields[sf.to_u64()] = field_item(dg.fields[sf.to_u64()], oy, r.d, local(b, strs, r.b)?, local(b, strs, r.c)?) }
+        } else if r.tag == 'L' {
+            if pend {
+                let adds = plan_link(c, mut ls, bit_get(flagged, src), src, skey, kind, dk, ext, line, bound, mut facts)
+                for a in adds { link_add(mut dg, lst, a) }
+                facts = []
+            }
+            pend = true
+            src = r.a.to_u64()
+            skey = keys[src]
+            kind = r.kind
+            line = r.d
+            bound = r.bound
+            lst = sts[src]
+            if r.to % 2 != 0 {
+                let oname = local(b, strs, (r.to / 2).to_u32())?
+                dst = -1
+                ext = true
+                dk = mix_bytes(BASIS, oname)
+            } else {
+                let t = r.to / 2
+                dst = t.to_i64()
+                ext = false
+                dk = keys[t]
+                if lst == NO_ST { lst = sts[t] }
+            }
+            if lst == NO_ST { unfiled += 1 }
+            if r.bound >= 16 && r.bound.to_u64() <= 239 {
+                let k = (r.bound - 16).to_u64()
+                if k >= rules.len() { fail grafel.wire.Corrupt { at: k } }
+                bound = rules[k]
+            }
+        } else if r.tag == 'X' {
+            // Cross facts on a language node are written again by write_cross after the edit.
+        } else if r.tag == 'P' {
+            if r.a != 0 {
+                facts.push((local(b, strs, r.b)?.to_vec(), local(b, strs, r.c)?.to_vec()))
+            } else {
+                // The node of the fact is the last one. One without a file is in no digest: counted, so that all is written.
+                let ln = sts.len() - 1
+                if sts[ln] == NO_ST { unfiled += 1 } else { fact_add(mut dg, sts[ln], keys[ln], local(b, strs, r.b)?, local(b, strs, r.c)?) }
+            }
+        }
+    }
+    if pend {
+        let adds = plan_link(c, mut ls, bit_get(flagged, src), src, skey, kind, dk, ext, line, bound, mut facts)
+        for a in adds { link_add(mut dg, lst, a) }
+    }
+    let digs: Vec<u64> = []
+    for i in 0..dg.ids.len() {
+        digs.push(file_digest(dg.nodes[i], dg.fields[i], dg.links[i]))
+    }
+    Plan { keys: keys, filev: filev, sts: sts, paths: paths, pnode: pnode, digs: digs, shared: shared, shared_line: shared_line,
+        shared_len: shared_len, shared_extra: shared_extra, unfiled: unfiled }
+}
+
+/// The first pass of one language: its lean.facts is mapped and read once; nothing is written.
+pub fn plan_lang(dir: str, lang: str) -> Plan needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/lean.facts"))?
+    defer { let _ = try std.ReadMap.close(move m) }
+    let b = m.view_of()
+    if b.len() < 8 || !b.starts_with(b"GPLF") { fail grafel.wire.Corrupt { at: 0 } }
+    let flagged = returners(b)?
+    plan_pass(b, flagged)?
+}
