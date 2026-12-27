@@ -1,0 +1,55 @@
+/// The keys a rules.yaml may use, and what each key's value must be. A rule and a fact have their own lists.
+namespace grafel.support
+
+/// What a value must be: text; a list of texts; text or a list of texts; a whole number; true or false;
+/// a map kept as written; the list of facts; a place and a name, which `do` makes text from.
+@derive(Copy)
+pub enum Want { Text, Texts, TextOrTexts, Whole, YesNo, Map, Facts, Place }
+
+/// A key and what its value must be.
+pub struct KeyDef { name: str, want: Want }
+
+/// The keys of a rule, in the order the tables write them.
+pub fn rule_keys() -> Vec<KeyDef> {
+    let out: Vec<KeyDef> = []
+    for k in ["id", "on", "method", "type", "inherit", "topic", "table_key", "table_format", "abstract_key", "model_base", "model_key", "manager_base", "manager_name", "meta_class", "queryset_base", "queryset_key", "related_key", "serializer_key", "schedule_key", "task_key"] {
+        out.push(KeyDef { name: k.clone(), want: .Text })
+    }
+    for k in ["implements", "methods", "names", "class_any", "class_ends", "class_none", "receiver_types", "view_read_bases", "view_write_bases", "writes"] {
+        out.push(KeyDef { name: k.clone(), want: .Texts })
+    }
+    out.push(KeyDef { name: "method_name", want: .TextOrTexts })
+    out.push(KeyDef { name: "handler_arg", want: .Whole })
+    out.push(KeyDef { name: "receiver_topic", want: .YesNo })
+    for k in ["annotations", "vars", "repositories"] {
+        out.push(KeyDef { name: k.clone(), want: .Map })
+    }
+    out.push(KeyDef { name: "emit", want: .Facts })
+    out
+}
+
+/// The keys of a fact: `fact` with `value` or `do`, or `kind`, `name` and `in` with `shared`.
+/// The places of `do` are named as the rule tables have them: `target: {place: 0, name: blueprint}`.
+pub fn emit_keys() -> Vec<KeyDef> {
+    let out: Vec<KeyDef> = []
+    for k in ["fact", "value", "do", "kind", "name", "in", "prefixes"] {
+        out.push(KeyDef { name: k.clone(), want: .Text })
+    }
+    out.push(KeyDef { name: "shared", want: .YesNo })
+    for k in ["target", "path", "view", "methods", "prefix"] {
+        out.push(KeyDef { name: k.clone(), want: .Place })
+    }
+    out
+}
+
+/// What the key `c` must be, by `defs`. A key that `defs` does not name is refused, with the known keys.
+pub fn want_of(file: str, t: grafel.documents.Tree, c: u32, defs: Vec<KeyDef>) -> Want fails { BadSupport } {
+    let k = grafel.documents.child_key(t, c)
+    let shown: Vec<str> = []
+    for i in 0..defs.len() {
+        if defs[i].name == k { return defs[i].want }
+        shown.push(defs[i].name.clone())
+    }
+    let line = grafel.documents.line_at(t, c)
+    fail BadSupport { why: "$file:$line: unknown key '$k'; the known keys are ${std.text.join(shown, ", ")}" }
+}

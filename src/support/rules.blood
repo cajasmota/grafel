@@ -21,24 +21,20 @@ fn rule_of(file: str, t: grafel.documents.Tree, n: u32) -> Rule fails { BadSuppo
         let line = grafel.documents.line_at(t, n)
         fail BadSupport { why: "$file:$line: a rule is a map of keys: id, on, emit" }
     }
-    known_keys(file, t, n, ["id", "on", "methods", "implements", "method_name", "annotations", "emit"])?
     let id = text_field(file, t, n, "id")?
+    let _ = field(file, t, n, "on")?
     let parts: Vec<str> = []
-    parts.push(pair("id", jstr(id.clone())))
-    parts.push(pair("on", jstr(text_field(file, t, n, "on")?)))
-    for k in ["implements", "methods", "method_name"] {
-        let v = grafel.documents.get(t, n, k)
-        if v != grafel.documents.NONE { parts.push(pair(k, value_json(file, t, v, k)?)) }
+    for c in grafel.documents.children(t, n) {
+        let k = grafel.documents.child_key(t, c)
+        let w = want_of(file, t, c, rule_keys())?
+        parts.push(pair(k.clone(), value_json(file, t, c, k, w)?))
     }
-    let a = grafel.documents.get(t, n, "annotations")
-    if a != grafel.documents.NONE { parts.push(pair("annotations", annotations_json(file, t, a)?)) }
-    parts.push(pair("emit", emits_json(file, t, field(file, t, n, "emit")?)?))
     let body = std.text.join(parts, ", ")
     let line = grafel.documents.line_at(t, n)
     Rule { id: id.clone(), place: "$file:$line", json: "{$body}" }
 }
 
-fn pair(k: str, v: str) -> str { "\"$k\": $v" }
+fn pair(k: str, v: str) -> str { "${jstr(k)}: $v" }
 
 /// A JSON string: quotes, backslashes and the line and tab breaks escaped.
 fn jstr(s: str) -> str {
@@ -63,38 +59,97 @@ fn jstr(s: str) -> str {
     out.into_str_lossy()
 }
 
-/// A text, or a list of texts, as JSON.
-fn value_json(file: str, t: grafel.documents.Tree, n: u32, what: str) -> str fails { BadSupport } {
-    if grafel.documents.kind_at(t, n) == grafel.documents.LIST {
+/// The JSON of one value, as its key says it must be.
+fn value_json(file: str, t: grafel.documents.Tree, n: u32, key: str, w: Want) -> str fails { BadSupport } {
+    match w {
+        .Text => jstr(text_at(file, t, n, key)?),
+        .Texts => texts_json(file, t, n, key)?,
+        .TextOrTexts => text_or_texts_json(file, t, n, key)?,
+        .Whole => whole_json(file, t, n, key)?,
+        .YesNo => yes_no_json(file, t, n, key)?,
+        .Map => map_json(file, t, n, key)?,
+        .Facts => emits_json(file, t, n)?,
+        .Place => jstr(named_at(file, t, n, key)?),
+    }
+}
+
+fn text_or_texts_json(file: str, t: grafel.documents.Tree, n: u32, key: str) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) == grafel.documents.LIST { return texts_json(file, t, n, key)? }
+    if grafel.documents.kind_at(t, n) == grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $key must be text or a list of texts" }
+    }
+    jstr(text_at(file, t, n, key)?)
+}
+
+fn texts_json(file: str, t: grafel.documents.Tree, n: u32, key: str) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $key must be a list of texts" }
+    }
+    let items: Vec<str> = []
+    for c in grafel.documents.children(t, n) { items.push(jstr(text_at(file, t, c, key)?)) }
+    let body = std.text.join(items, ", ")
+    "[$body]"
+}
+
+/// A whole number is written with digits only, and no zero in front of the digits.
+fn whole_json(file: str, t: grafel.documents.Tree, n: u32, key: str) -> str fails { BadSupport } {
+    let s = grafel.documents.text(t, n)
+    if grafel.documents.kind_at(t, n) != grafel.documents.NUMBER || !all_digits(s.clone()) {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $key must be a whole number: digits only, no zero in front" }
+    }
+    s
+}
+
+fn all_digits(s: str) -> bool {
+    if s.len() == 0 || (s.len() > 1 && s.byte(0) == '0') { return false }
+    for i in 0..s.len() {
+        if s.byte(i) < '0' || s.byte(i) > '9' { return false }
+    }
+    true
+}
+
+fn yes_no_json(file: str, t: grafel.documents.Tree, n: u32, key: str) -> str fails { BadSupport } {
+    let s = grafel.documents.text(t, n)
+    if grafel.documents.kind_at(t, n) != grafel.documents.BOOL || !(s == "true" || s == "false") {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $key must be true or false" }
+    }
+    s
+}
+
+/// A map is kept as it is written: its keys in order, its scalars as the file types them.
+fn map_json(file: str, t: grafel.documents.Tree, n: u32, key: str) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $key must be a map" }
+    }
+    kept_json(t, n)
+}
+
+fn kept_json(t: grafel.documents.Tree, n: u32) -> str {
+    let k = grafel.documents.kind_at(t, n)
+    if k == grafel.documents.MAP {
         let items: Vec<str> = []
-        for c in grafel.documents.children(t, n) { items.push(jstr(text_at(file, t, c, what)?)) }
+        for c in grafel.documents.children(t, n) {
+            items.push(pair(grafel.documents.child_key(t, c), kept_json(t, c)))
+        }
+        let body = std.text.join(items, ", ")
+        return "{$body}"
+    }
+    if k == grafel.documents.LIST {
+        let items: Vec<str> = []
+        for c in grafel.documents.children(t, n) { items.push(kept_json(t, c)) }
         let body = std.text.join(items, ", ")
         return "[$body]"
     }
-    jstr(text_at(file, t, n, what)?)
-}
-
-fn annotations_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
-    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
-        let line = grafel.documents.line_at(t, n)
-        fail BadSupport { why: "$file:$line: annotations is a map from the name of an annotation to its values" }
-    }
-    let items: Vec<str> = []
-    for a in grafel.documents.children(t, n) {
-        let name = grafel.documents.child_key(t, a)
-        if grafel.documents.kind_at(t, a) != grafel.documents.MAP {
-            let line = grafel.documents.line_at(t, a)
-            fail BadSupport { why: "$file:$line: the annotation '$name' is a map of texts" }
-        }
-        let vals: Vec<str> = []
-        for v in grafel.documents.children(t, a) {
-            vals.push(pair(grafel.documents.child_key(t, v), jstr(text_at(file, t, v, "an annotation value")?)))
-        }
-        let body = std.text.join(vals, ", ")
-        items.push(pair(name.clone(), "{$body}"))
-    }
-    let body = std.text.join(items, ", ")
-    "{$body}"
+    let s = grafel.documents.text(t, n)
+    if k == grafel.documents.NULL { return "null" }
+    if k == grafel.documents.BOOL && (s == "true" || s == "false") { return s }
+    if k == grafel.documents.NUMBER && all_digits(s.clone()) { return s }
+    jstr(s)
 }
 
 fn emits_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
@@ -108,13 +163,14 @@ fn emits_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSup
     "[$body]"
 }
 
-/// One fact: its `fact` and either its `value` text, or the named fields that `do` builds the text from.
+/// One fact: either `fact` with its `value` text, or `fact` with `do`, or `kind`, `name` and `in` with `shared`.
 fn emit_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
     if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
         let line = grafel.documents.line_at(t, n)
-        fail BadSupport { why: "$file:$line: a fact is a map of keys: fact, value or do" }
+        fail BadSupport { why: "$file:$line: a fact is a map of keys: fact, value or do, or kind, name and in" }
     }
-    known_keys(file, t, n, ["fact", "value", "do", "target", "path", "view", "methods", "prefix", "prefixes"])?
+    for c in grafel.documents.children(t, n) { let _ = want_of(file, t, c, emit_keys())? }
+    if grafel.documents.get(t, n, "kind") != grafel.documents.NONE { return topic_json(file, t, n)? }
     let fact = text_field(file, t, n, "fact")?
     let v = grafel.documents.get(t, n, "value")
     let value = if v != grafel.documents.NONE {
@@ -127,6 +183,24 @@ fn emit_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupp
         compose(file, t, n)?
     }
     let body = std.text.join([pair("fact", jstr(fact)), pair("value", jstr(value))], ", ")
+    "{$body}"
+}
+
+/// A fact that names a topic: `kind`, `name` and `in` are needed; `shared` is optional.
+fn topic_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    let _ = field(file, t, n, "name")?
+    let _ = field(file, t, n, "in")?
+    let items: Vec<str> = []
+    for c in grafel.documents.children(t, n) {
+        let k = grafel.documents.child_key(t, c)
+        if !has_text(["kind", "name", "in", "shared"], k.clone()) {
+            let line = grafel.documents.line_at(t, c)
+            fail BadSupport { why: "$file:$line: a fact with kind has kind, name, in and shared; '$k' is not one of them" }
+        }
+        let w = want_of(file, t, c, emit_keys())?
+        items.push(pair(k.clone(), value_json(file, t, c, k, w)?))
+    }
+    let body = std.text.join(items, ", ")
     "{$body}"
 }
 

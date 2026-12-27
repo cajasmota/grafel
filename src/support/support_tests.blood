@@ -45,7 +45,23 @@ test "an unknown key in about.yaml is refused, with its line and the known keys"
 }
 
 test "an unknown key in a rule is refused, with its line and the known keys" {
-    assert rules_error("- id: a\n  on: method\n  emit:\n    - {fact: http, value: x}\n  extra: 1\n") == "support/a/rules.yaml:5: unknown key 'extra'; the known keys are id, on, methods, implements, method_name, annotations, emit"
+    assert rules_error("- id: a\n  on: method\n  emit:\n    - {fact: http, value: x}\n  extra: 1\n") == "support/a/rules.yaml:5: unknown key 'extra'; the known keys are id, on, method, type, inherit, topic, table_key, table_format, abstract_key, model_base, model_key, manager_base, manager_name, meta_class, queryset_base, queryset_key, related_key, serializer_key, schedule_key, task_key, implements, methods, names, class_any, class_ends, class_none, receiver_types, view_read_bases, view_write_bases, writes, method_name, handler_arg, receiver_topic, annotations, vars, repositories, emit"
+}
+
+test "a rule with a key of each kind of value reads as its JSON" {
+    let text = "- id: a\n  on: method\n  implements: [X, Y]\n  method_name: get\n  handler_arg: 2\n  receiver_topic: true\n  vars:\n    path: {verb: GET, n: 3}\n  emit:\n    - {kind: topic, name: \"task {name}\", in: SENDS_TO, shared: true}\n"
+    let rs = parse_rules("support/a/rules.yaml", std.bytes.of_str(text))?
+    assert rs[0].json == "{\"id\": \"a\", \"on\": \"method\", \"implements\": [\"X\", \"Y\"], \"method_name\": \"get\", \"handler_arg\": 2, \"receiver_topic\": true, \"vars\": {\"path\": {\"verb\": \"GET\", \"n\": 3}}, \"emit\": [{\"kind\": \"topic\", \"name\": \"task {name}\", \"in\": \"SENDS_TO\", \"shared\": true}]}"
+}
+
+test "a key of the wrong kind of value is refused, with its line and what it wants" {
+    assert rules_error("- id: a\n  on: [x]\n") == "support/a/rules.yaml:2: on must be text"
+    assert rules_error("- id: a\n  on: m\n  implements: x\n") == "support/a/rules.yaml:3: implements must be a list of texts"
+    assert rules_error("- id: a\n  on: m\n  method_name: {a: b}\n") == "support/a/rules.yaml:3: method_name must be text or a list of texts"
+    assert rules_error("- id: a\n  on: m\n  handler_arg: yes\n") == "support/a/rules.yaml:3: handler_arg must be a whole number: digits only, no zero in front"
+    assert rules_error("- id: a\n  on: m\n  receiver_topic: yes\n") == "support/a/rules.yaml:3: receiver_topic must be true or false"
+    assert rules_error("- id: a\n  on: m\n  vars: 3\n") == "support/a/rules.yaml:3: vars must be a map"
+    assert rules_error("- id: a\n  on: m\n  emit: x\n") == "support/a/rules.yaml:3: emit is a list of facts"
 }
 
 test "an anchor is refused, with its line" {

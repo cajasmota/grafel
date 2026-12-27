@@ -22,7 +22,8 @@ pub fn folder_of(rel: str, name: str, about: [u8], has_rules: bool, rules: [u8],
     Folder { rel: rel.clone(), name: name.clone(), language: ab.language.clone(), packages: ab.packages.clone(), has_rules: has_rules, rules: rs }
 }
 
-/// Every package is in one folder only, and every rule id is in one place only; then one table per folder with rules.
+/// Every package is in one folder only, and every rule id in one folder only. A folder may repeat an id: one id is
+/// a family of rules, one per method. Then one table per folder with rules.
 pub fn tables(folders: Vec<Folder>) -> Vec<Table> fails { BadSupport } {
     let packages: Vec<Seen> = []
     let ids: Vec<Seen> = []
@@ -34,8 +35,12 @@ pub fn tables(folders: Vec<Folder>) -> Vec<Table> fails { BadSupport } {
             seen_once(mut packages, "$language/$p", "package '$p' of $language", place.clone())?
         }
         let jsons: Vec<str> = []
+        let own: Vec<str> = []
         for r in f.rules {
-            seen_once(mut ids, r.id.clone(), "rule id '${r.id}'", r.place.clone())?
+            if !has_text(own.clone(), r.id.clone()) {
+                seen_once(mut ids, r.id.clone(), "rule id '${r.id}'", r.place.clone())?
+                own.push(r.id.clone())
+            }
             jsons.push(r.json.clone())
         }
         if f.has_rules {
