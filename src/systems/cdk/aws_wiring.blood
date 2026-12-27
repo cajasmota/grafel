@@ -1,0 +1,186 @@
+/// AWS event sources, integrations and HTTP routes, as links between resources.
+namespace grafel.cdk
+
+fn source_link(mut it: It, src: u32, to: u32, file: u32, line: u32) {
+    for x in alts(it, src) {
+        match get(it, x) {
+            .Libv(l) => {
+                let key = it.libs[l.to_u64()].key.clone()
+                let spec = value_spec(it, key)
+                if tstr(it, spec, "role") != "source" {
+                    report(mut it, "unknown event source $key")
+                    continue
+                }
+                let a0 = arg(it.libs[l.to_u64()].args, 0)
+                let cond = both(it.cond, it.libs[l.to_u64()].cond)
+                let opts = arg(it.libs[l.to_u64()].args, 1)
+                let filters = field_of_val(it, opts, "filters")
+                if get(it, filters) is .Arr(one) && it.arrs[one.to_u64()].len() == 1 { filters = it.arrs[one.to_u64()][0] }
+                let text = filter_text(mut it, filters)
+                for f in targets_of(mut it, a0, 0) {
+                    add_link(mut it, f, to, "TRIGGERS", file, line, "", "", cond)
+                    set_filter(mut it, f, to, text)
+                }
+            }
+            .Arr(a) => { for y in arr_items(it, a) { source_link(mut it, y, to, file, line) } }
+            .Undef => {}
+            _ => report(mut it, "an event source that is not written in the code"),
+        }
+    }
+}
+
+/// A value object that says where something is delivered: links `from` to it.
+fn deliver(mut it: It, from: u32, what: u32, role: str, note: str) {
+    for x in alts(it, what) {
+        match get(it, x) {
+            .Libv(l) => {
+                let key = it.libs[l.to_u64()].key.clone()
+                let spec = value_spec(it, key)
+                if tstr(it, spec, "role") != role {
+                    report(mut it, "unknown $role $key")
+                    continue
+                }
+                let a0 = arg(it.libs[l.to_u64()].args, 0)
+                let prop = tstr(it, spec, "prop")
+                if prop != "" { a0 = field_of_val(it, a0, prop) }
+                let link = tstr(it, spec, "link")
+                let file = it.libs[l.to_u64()].file
+                let line = it.libs[l.to_u64()].line
+                let cond = both(it.cond, it.libs[l.to_u64()].cond)
+                let opts = arg(it.libs[l.to_u64()].args, 1)
+                let policy = field_of_val(it, opts, "filterPolicy")
+                if get(it, policy) is .Undef { policy = field_of_val(it, opts, "filterPolicyWithMessageBody") }
+                let text = filter_text(mut it, policy)
+                for t in targets_of(mut it, a0, 0) {
+                    add_link(mut it, from, t, link, file, line, note, "", cond)
+                    set_filter(mut it, from, t, text)
+                }
+            }
+            .Arr(a) => { for y in arr_items(it, a) { deliver(mut it, from, y, role, note) } }
+            .Undef => {}
+            _ => report(mut it, "a $role that is not written in the code"),
+        }
+    }
+}
+
+fn integrate(mut it: It, route: u32, integ: u32, n: u32) {
+    for x in alts(it, integ) {
+        match get(it, x) {
+            .Libv(l) => {
+                let key = it.libs[l.to_u64()].key.clone()
+                let spec = value_spec(it, key)
+                if tstr(it, spec, "role") != "integration" {
+                    report(mut it, "an integration without a function: $key")
+                    continue
+                }
+                let at = if tstr(it, spec, "arg") == "1" { 1 } else { 0 }
+                let prop = tstr(it, spec, "prop")
+                let a = arg(it.libs[l.to_u64()].args, at)
+                if prop != "" { a = field_of_val(it, a, prop) }
+                let file = it.libs[l.to_u64()].file
+                let line = it.libs[l.to_u64()].line
+                let cond = both(it.cond, it.libs[l.to_u64()].cond)
+                for t in targets_of(mut it, a, 0) { add_link(mut it, route, t, "TRIGGERS", file, line, "", "", cond) }
+            }
+            .Undef => {}
+            _ => report(mut it, "an integration that is not written in the code"),
+        }
+    }
+}
+
+fn set_filter(mut it: It, from: u32, to: u32, text: str) {
+    let n = it.links.len()
+    if text != "" && n > 0 && it.links[n - 1].from == from && it.links[n - 1].to == to { it.links[n - 1].filter = text.clone() }
+}
+
+fn join_id(a: str, b: str) -> str {
+    if a == "" { return b.clone() }
+    "$a/$b"
+}
+
+fn child_res(mut it: It, parent: u32, lib: str, kind: str, id: str, n: u32) -> u32 {
+    let r = new_res(mut it, NONE, lib, file_at(it, n), line_at(it, n))
+    let base = it.res[parent.to_u64()].path.clone()
+    it.res[r.to_u64()].path = join_id(base, id)
+    it.res[r.to_u64()].parent = parent
+    it.res[r.to_u64()].kind = kind.clone()
+    r
+}
+
+fn rest_root(mut it: It, api: u32, n: u32) -> u32 {
+    let f = it.res[api.to_u64()].fields
+    let have = obj_get(it, f, "%root")
+    if get(it, have) is .Res(r) { return r }
+    let root = child_res(mut it, api, "aws-apigateway.Resource", "", "Default", n)
+    let v = val(mut it, V.Res(root))
+    obj_put(mut it, f, "%root", v, 0, 0, "")
+    let rf = it.res[root.to_u64()].fields
+    let d = obj_get(it, f, "%default")
+    obj_put(mut it, rf, "%default", d, 0, 0, "")
+    root
+}
+
+fn rest_child(mut it: It, at: u32, part: str, opts: u32, n: u32) -> u32 {
+    let f = it.res[at.to_u64()].fields
+    let key = "%c:$part"
+    let have = obj_get(it, f, key)
+    if get(it, have) is .Res(r) { return r }
+    let c = child_res(mut it, at, "aws-apigateway.Resource", "", part, n)
+    let cf = it.res[c.to_u64()].fields
+    let d = field_of_val(it, opts, "defaultIntegration")
+    if get(it, d) is .Undef { d = obj_get(it, f, "%default") }
+    obj_put(mut it, cf, "%default", d, 0, 0, "")
+    let v = val(mut it, V.Res(c))
+    obj_put(mut it, f, key, v, 0, 0, "")
+    c
+}
+
+fn rest_path(mut it: It, at: u32, path: str, n: u32) -> u32 {
+    let r = at
+    for p in path.split("/") {
+        if p != "" {
+            let part = p.clone()
+            r = rest_child(mut it, r, part, V_UNDEF, n)
+        }
+    }
+    r
+}
+
+fn rest_method(mut it: It, at: u32, method: str, integ: u32, n: u32) -> u32 {
+    let route = child_res(mut it, at, "aws-apigateway.Method", "route", upper(method, true), n)
+    let i = integ
+    if get(it, i) is .Undef {
+        let f = it.res[at.to_u64()].fields
+        i = obj_get(it, f, "%default")
+    }
+    integrate(mut it, route, i, n)
+    val(mut it, V.Res(route))
+}
+
+fn enum_word(it: It, v: u32) -> str {
+    match get(it, v) {
+        .Lib(p) => { let parts = p.split("."); parts[parts.len() - 1].clone() }
+        _ => show_str(it, v),
+    }
+}
+
+fn http_route(mut it: It, api: u32, method: str, path: str, integ: u32, n: u32) {
+    let id = "$method${path.replace("/", "--")}"
+    let route = child_res(mut it, api, "aws-apigatewayv2.HttpRoute", "route", id, n)
+    integrate(mut it, route, integ, n)
+}
+
+fn add_routes(mut it: It, api: u32, opts: u32, n: u32) {
+    let p = field_of_val(it, opts, "path")
+    let path = show_str(it, p)
+    let ms = field_of_val(it, opts, "methods")
+    let methods: Vec<str> = []
+    if items_of(it, ms) is .Some(list) { for m in list { methods.push(enum_word(it, m)) } }
+    if methods.len() == 0 { methods.push("ANY") }
+    let integ = field_of_val(it, opts, "integration")
+    if get(it, integ) is .Undef {
+        let f = it.res[api.to_u64()].fields
+        integ = obj_get(it, f, "%default")
+    }
+    for m in methods { http_route(mut it, api, m, path, integ, n) }
+}

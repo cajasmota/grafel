@@ -1,0 +1,355 @@
+/// Statements, run on values that may be unknown: blocks, loops, switches and destructuring.
+namespace grafel.cdk
+
+fn exec_list(mut it: It, list: [u32], s: u32) -> Flow {
+    hoist(mut it, list, s)
+    let before = it.cond.clone()
+    let out = Flow.Go
+    for n in list {
+        match exec(mut it, n, s) {
+            Flow.Go => {}
+            .Partly(label) => it.cond = both(it.cond, label),
+            .Ret => { out = Flow.Ret; break }
+            .Brk => { out = Flow.Brk; break }
+            .Cont => { out = Flow.Cont; break }
+            .Stop => { out = Flow.Stop; break }
+        }
+    }
+    it.cond = before
+    out
+}
+
+fn step(mut it: It) -> bool {
+    it.steps += 1
+    if it.spent { return false }
+    if it.steps < it.max_steps && it.bytes < it.max_bytes { return true }
+    it.spent = true
+    let which = if it.steps >= it.max_steps { "steps" } else { "memory" }
+    report(mut it, "limit: the budget of $which of the app ${it.app_name} is used up, the rest of it is not read")
+    false
+}
+
+fn vague(it: It, v: u32) -> bool {
+    match it.vals[v.to_u64()] {
+        .Unk(_) => true,
+        .OneOf(a) | .Tpl(a) => {
+            for x in it.arrs[a.to_u64()] {
+                if it.vals[x.to_u64()] is .Unk(_) { return true }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn unchanged(it: It, a: u32, b: u32) -> bool {
+    if a == b { return true }
+    if a.to_u64() >= it.vals.len() || b.to_u64() >= it.vals.len() { return false }
+    if get(it, a) is .Obj(x) { return if get(it, b) is .Obj(y) { x == y } else { false } }
+    if get(it, a) is .Arr(x) { return if get(it, b) is .Arr(y) { x == y } else { false } }
+    same_val(it, a, b)
+}
+
+/// Whether running this function now would learn nothing: it already runs, and every argument is unknown or the
+/// same as then. A function inside itself too often counts as that too.
+fn goes_round(it: It, node: u32, this: u32, args: [u32]) -> bool {
+    let inside: u64 = 0
+    let any = false
+    for v in args { if vague(it, v) { any = true } }
+    for k in 0..it.active.len() {
+        if it.active[k].node != node { continue }
+        inside += 1
+        if it.active[k].args.len() != args.len() || !unchanged(it, it.active[k].this, this) { continue }
+        let same = for i in 0..args.len() {
+            if !vague(it, args[i]) && !unchanged(it, args[i], it.active[k].args[i]) { break false }
+        } else { true }
+        if same { return true }
+    }
+    inside >= MAX_AGAIN || (inside >= 2 && any)
+}
+
+fn exec_block(mut it: It, n: u32, s: u32) -> Flow {
+    let list = kids_from(it, n, 0)
+    let inner = sub_scope(mut it, s)
+    exec_list(mut it, list, inner)
+}
+
+fn under(mut it: It, n: u32, s: u32, label: str) -> Flow {
+    let before = it.cond.clone()
+    it.cond = both(it.cond, label)
+    let f = exec_block(mut it, n, s)
+    it.cond = before
+    f
+}
+
+fn exec(mut it: It, n: u32, s: u32) -> Flow {
+    if !step(mut it) { return Flow.Stop }
+    let k = kd(it, n)
+    if k == EXPR {
+        let _ = eval(mut it, kid_of(it, n, 0), s)
+        return Flow.Go
+    }
+    if k == VAR {
+        let v = if count_of(it, n) > 1 { eval(mut it, kid_of(it, n, 1), s) } else { V_UNDEF }
+        bind(mut it, kid_of(it, n, 0), v, s)
+        return Flow.Go
+    }
+    if k == RETURN {
+        let v = if count_of(it, n) > 0 { eval(mut it, kid_of(it, n, 0), s) } else { V_UNDEF }
+        let last = it.rets.len()
+        if last > 0 { it.rets[last - 1].push(v) }
+        return Flow.Ret
+    }
+    if k == IF { return exec_if(mut it, n, s) }
+    if k == BLOCK { return exec_block(mut it, n, s) }
+    if k == FOROF || k == FORIN { return exec_each(mut it, n, s, k == FORIN) }
+    if k == FORC { return exec_for(mut it, n, s) }
+    if k == WHILE {
+        let i: u64 = 0
+        loop {
+            let c = eval(mut it, kid_of(it, n, 0), s)
+            let (t, label) = truth(it, c)
+            match t {
+                .Some(b) => if !b { break },
+                .None => {
+                    report(mut it, "loop with an unknown condition: run once")
+                    let _ = under(mut it, kid_of(it, n, 1), s, label)
+                    break
+                }
+            }
+            let f = exec_block(mut it, kid_of(it, n, 1), s)
+            if f is .Ret { return f }
+            if f is .Brk { break }
+            i += 1
+            if i >= MAX_ITER || !step(mut it) { report(mut it, "limit: a loop ran too long"); break }
+        }
+        return Flow.Go
+    }
+    if k == SWITCH { return exec_switch(mut it, n, s) }
+    if k == CLASS || k == FUNC || k == ENUM || k == NOP { return Flow.Go }
+    if k == BREAK { return Flow.Brk }
+    if k == CONTINUE { return Flow.Cont }
+    if k == THROW { return Flow.Stop }
+    if k == TRY {
+        let f = exec_block(mut it, kid_of(it, n, 0), s)
+        if count_of(it, n) > 1 { let _ = exec_block(mut it, kid_of(it, n, 1), s) }
+        return if f is .Stop { Flow.Go } else { f }
+    }
+    Flow.Go
+}
+
+fn exec_if(mut it: It, n: u32, s: u32) -> Flow {
+    let c = eval(mut it, kid_of(it, n, 0), s)
+    let (t, label) = truth(it, c)
+    let has_else = count_of(it, n) > 2
+    match t {
+        .Some(b) => {
+            if b { return exec_block(mut it, kid_of(it, n, 1), s) }
+            if has_else { return exec_block(mut it, kid_of(it, n, 2), s) }
+            Flow.Go
+        }
+        .None => {
+            let other = negate(label)
+            let f1 = under(mut it, kid_of(it, n, 1), s, label)
+            let f2 = if has_else { under(mut it, kid_of(it, n, 2), s, other) } else { Flow.Go }
+            let r1 = f1 is .Ret
+            let r2 = f2 is .Ret
+            if r1 && r2 { Flow.Ret } else if r1 { Flow.Partly(other) } else if r2 { Flow.Partly(label.clone()) } else { Flow.Go }
+        }
+    }
+}
+
+fn items_of(it: It, v: u32) -> Option<Vec<u32>> {
+    match get(it, v) {
+        .Arr(a) => .Some(it.arrs[a.to_u64()].clone()),
+        .Undef => .Some([]),
+        .OneOf(a) => {
+            let out: Vec<u32> = []
+            let any = false
+            for x in it.arrs[a.to_u64()] {
+                if get(it, x) is .Arr(b) {
+                    any = true
+                    for y in it.arrs[b.to_u64()] {
+                        let seen = false
+                        for z in out { if same_val(it, y, z) { seen = true } }
+                        if !seen { out.push(y) }
+                    }
+                }
+            }
+            if any { .Some(out) } else { .None }
+        }
+        _ => .None,
+    }
+}
+
+fn exec_each(mut it: It, n: u32, s: u32, keys: bool) -> Flow {
+    let over = eval(mut it, kid_of(it, n, 1), s)
+    let items: Option<Vec<u32>> = if keys {
+        match get(it, over) {
+            .Obj(o) => .Some(keys_of(mut it, o)),
+            _ => .None,
+        }
+    } else {
+        items_of(it, over)
+    }
+    let pat = kid_of(it, n, 0)
+    let body = kid_of(it, n, 2)
+    match items {
+        .None => {
+            report(mut it, "loop over a list that is not in the code: run once, with unknown elements")
+            let inner = sub_scope(mut it, s)
+            let u = unk(mut it, "loop element")
+            bind(mut it, pat, u, inner)
+            let _ = exec_block(mut it, body, inner)
+        }
+        .Some(list) => {
+            let i: u64 = 0
+            charge(mut it, list.len(), 4 * list.len())
+            for x in list {
+                if it.spent { break }
+                let inner = sub_scope(mut it, s)
+                bind(mut it, pat, x, inner)
+                let f = exec_block(mut it, body, inner)
+                if f is .Ret { return f }
+                if f is .Brk { break }
+                i += 1
+                if i >= MAX_ITER { report(mut it, "limit: a loop ran too long"); break }
+            }
+        }
+    }
+    Flow.Go
+}
+
+fn keys_of(mut it: It, o: u32) -> Vec<u32> {
+    let names: Vec<str> = []
+    for e in it.objs[o.to_u64()].entries {
+        if !e.key.starts_with("%") { names.push(e.key.clone()) }
+    }
+    let out: Vec<u32> = []
+    for x in names { out.push(str_val(mut it, x)) }
+    out
+}
+
+fn exec_for(mut it: It, n: u32, s: u32) -> Flow {
+    let inner = sub_scope(mut it, s)
+    let init = kids_from(it, kid_of(it, n, 0), 0)
+    let _ = exec_list(mut it, init, inner)
+    let i: u64 = 0
+    loop {
+        let c = eval(mut it, kid_of(it, n, 1), inner)
+        let (t, _) = truth(it, c)
+        match t {
+            .Some(b) => if !b { break },
+            .None => {
+                report(mut it, "loop with an unknown end: run once")
+                let _ = exec_block(mut it, kid_of(it, n, 3), inner)
+                break
+            }
+        }
+        let f = exec_block(mut it, kid_of(it, n, 3), inner)
+        if f is .Ret { return f }
+        if f is .Brk { break }
+        let _ = eval(mut it, kid_of(it, n, 2), inner)
+        i += 1
+        if i >= MAX_ITER || !step(mut it) { report(mut it, "limit: a loop ran too long"); break }
+    }
+    Flow.Go
+}
+
+fn exec_switch(mut it: It, n: u32, s: u32) -> Flow {
+    let v = eval(mut it, kid_of(it, n, 0), s)
+    let cases = kids_from(it, n, 1)
+    // The case the code picks, if every test up to it is decided.
+    let decided = true
+    let run = false
+    let dflt: u32 = NONE
+    let rest = ""
+    for i in 0..cases.len() {
+        let c = cases[i]
+        if count_of(it, c) < 2 {
+            dflt = i.to_u32()
+            continue
+        }
+        let t = eval(mut it, kid_of(it, c, 1), s)
+        let eq = compare(mut it, v, t, false)
+        let (b, label) = truth(it, eq)
+        match b {
+            .Some(x) => {
+                if x || run {
+                    run = true
+                    if count_of(it, kid_of(it, c, 0)) == 0 { continue }
+                    let f = exec_block(mut it, kid_of(it, c, 0), s)
+                    if f is .Ret { return f }
+                    if f is .Brk { return Flow.Go }
+                }
+            }
+            .None => {
+                decided = false
+                rest = both(rest, negate(label))
+                let _ = under(mut it, kid_of(it, c, 0), s, label)
+            }
+        }
+    }
+    if dflt != NONE {
+        let c = cases[dflt.to_u64()]
+        if run || decided {
+            let f = exec_block(mut it, kid_of(it, c, 0), s)
+            if f is .Ret { return f }
+        } else {
+            let _ = under(mut it, kid_of(it, c, 0), s, rest)
+        }
+    }
+    Flow.Go
+}
+
+fn bind(mut it: It, p: u32, v: u32, s: u32) {
+    let k = kd(it, p)
+    if k == PID {
+        define(mut it, s, txt_of(it, p), v)
+    } else if k == PDEFAULT {
+        let x = v
+        if get(it, x) is .Undef {
+            x = eval(mut it, kid_of(it, p, 1), s)
+        } else if get(it, x) is .Unk(_) || get(it, x) is .OneOf(_) {
+            let d = eval(mut it, kid_of(it, p, 1), s)
+            x = either(mut it, x, d)
+        }
+        bind(mut it, kid_of(it, p, 0), x, s)
+    } else if k == POBJ {
+        let taken: Vec<str> = []
+        for i in 0..count_of(it, p) {
+            let e = kid_of(it, p, i)
+            if kd(it, e) == PREST {
+                let rest = rest_of(mut it, v, taken)
+                bind(mut it, kid_of(it, e, 0), rest, s)
+                continue
+            }
+            let key = txt_of(it, e)
+            taken.push(key.clone())
+            let part = member(mut it, v, key)
+            bind(mut it, kid_of(it, e, 0), part, s)
+        }
+    } else if k == PARR {
+        let items = items_of(it, v)
+        for i in 0..count_of(it, p) {
+            let e = kid_of(it, p, i)
+            if kd(it, e) == HOLE { continue }
+            if kd(it, e) == PREST {
+                let out: Vec<u32> = []
+                if items is .Some(list) { for j in i.to_u64()..list.len() { out.push(list[j]) } }
+                let a = arr_val(mut it, move out)
+                bind(mut it, kid_of(it, e, 0), a, s)
+                continue
+            }
+            let x = match items {
+                .Some(list) => if i.to_u64() < list.len() { list[i.to_u64()] } else { V_UNDEF },
+                .None => unk(mut it, "element"),
+            }
+            bind(mut it, e, x, s)
+        }
+    } else if k == REST_AT {
+        bind(mut it, kid_of(it, p, 0), v, s)
+    } else {
+        assign(mut it, p, v, s)
+    }
+}

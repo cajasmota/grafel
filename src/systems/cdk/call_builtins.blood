@@ -1,0 +1,270 @@
+/// The JavaScript built-in methods of arrays, strings and objects that construction code uses.
+namespace grafel.cdk
+
+fn each_call(mut it: It, f: u32, x: u32, i: u64, whole: u32) -> u32 {
+    let at = num_val(mut it, i.to_i64())
+    invoke(mut it, f, [x, at, whole], NONE)
+}
+
+fn array_method(mut it: It, a: u32, o: u32, name: str, args: [u32], n: u32) -> u32 {
+    let items = arr_items(it, a)
+    charge(mut it, items.len(), 4 * items.len())
+    let f = arg(args, 0)
+    match name {
+        "forEach" | "map" | "flatMap" => {
+            let out: Vec<u32> = []
+            for i in 0..items.len() {
+                if !step(mut it) { break }
+                let got = each_call(mut it, f, items[i], i, o)
+                if out.len() >= MAX_LIST { break }
+                if name == "flatMap" && get(it, got) is .Arr(inner) {
+                    for y in arr_items(it, inner) { out.push(y) }
+                } else {
+                    out.push(got)
+                }
+            }
+            if name == "forEach" { V_UNDEF } else { arr_val(mut it, move out) }
+        }
+        "filter" => {
+            let out: Vec<u32> = []
+            for i in 0..items.len() {
+                let got = each_call(mut it, f, items[i], i, o)
+                let (t, _) = truth(it, got)
+                if t ?? true { out.push(items[i]) }
+            }
+            arr_val(mut it, move out)
+        }
+        "find" | "findIndex" | "some" | "every" => {
+            let maybe: Vec<u32> = []
+            let label = ""
+            for i in 0..items.len() {
+                let got = each_call(mut it, f, items[i], i, o)
+                let (t, l) = truth(it, got)
+                match t {
+                    .Some(b) => {
+                        if name == "find" && b { maybe.push(items[i]); return one_of(mut it, maybe) }
+                        if name == "findIndex" && b { return num_val(mut it, i.to_i64()) }
+                        if name == "some" && b { return V_TRUE }
+                        if name == "every" && !b { return V_FALSE }
+                    }
+                    .None => {
+                        label = l
+                        maybe.push(items[i])
+                    }
+                }
+            }
+            if label != "" && name != "find" { return unk(mut it, label) }
+            if name == "find" { if maybe.len() == 0 { V_UNDEF } else { one_of(mut it, maybe) } }
+            else if name == "findIndex" { num_val(mut it, 0 - 1) }
+            else if name == "some" { V_FALSE }
+            else { V_TRUE }
+        }
+        "includes" | "indexOf" => {
+            let unknown = false
+            for i in 0..items.len() {
+                let c = compare(mut it, items[i], f, false)
+                let (t, _) = truth(it, c)
+                match t {
+                    .Some(b) => if b { return if name == "includes" { V_TRUE } else { num_val(mut it, i.to_i64()) } },
+                    .None => unknown = true,
+                }
+            }
+            if unknown { return unk(mut it, "includes") }
+            if name == "includes" { V_FALSE } else { num_val(mut it, 0 - 1) }
+        }
+        "push" | "unshift" => {
+            let x = a.to_u64()
+            for v in args {
+                if it.arrs[x].len() >= MAX_LIST { report(mut it, "limit: a list too long to follow"); break }
+                it.arrs[x].push(v)
+                it.bytes += 4
+            }
+            V_UNDEF
+        }
+        "reduce" => {
+            let acc = if args.len() > 1 { args[1] } else if items.len() > 0 { items[0] } else { V_UNDEF }
+            let from: u64 = if args.len() > 1 { 0 } else { 1 }
+            for i in from..items.len() {
+                let at = num_val(mut it, i.to_i64())
+                acc = invoke(mut it, f, [acc, items[i], at, o], NONE)
+            }
+            acc
+        }
+        "join" => {
+            let sep = if args.len() > 0 { f } else { str_val(mut it, ",") }
+            let out = str_val(mut it, "")
+            for i in 0..items.len() {
+                if i > 0 { out = joined(mut it, out, sep) }
+                out = joined(mut it, out, items[i])
+            }
+            out
+        }
+        "concat" => {
+            let out = items.clone()
+            for v in args {
+                match get(it, v) {
+                    .Arr(b) => {
+                        let more = arr_items(it, b)
+                        charge(mut it, more.len(), 4 * more.len())
+                        if out.len() + more.len() <= MAX_LIST { for y in more { out.push(y) } }
+                        else { report(mut it, "limit: a list too long to follow") }
+                    }
+                    _ => out.push(v),
+                }
+            }
+            arr_val(mut it, move out)
+        }
+        "slice" => {
+            let len = items.len().to_i64()
+            let from: i64 = if args.len() > 0 { if get(it, f) is .Num(v) { v } else { 0 } } else { 0 }
+            let to: i64 = if args.len() > 1 { if get(it, args[1]) is .Num(v) { v } else { len } } else { len }
+            if from < 0 { from += len }
+            if to < 0 { to += len }
+            let out: Vec<u32> = []
+            for i in 0..items.len() { if i.to_i64() >= from && i.to_i64() < to { out.push(items[i]) } }
+            arr_val(mut it, move out)
+        }
+        "sort" | "reverse" => o,
+        "entries" => {
+            let out: Vec<u32> = []
+            for i in 0..items.len() {
+                let at = num_val(mut it, i.to_i64())
+                out.push(arr_val(mut it, [at, items[i]]))
+            }
+            arr_val(mut it, move out)
+        }
+        "values" => o,
+        "at" => if get(it, f) is .Num(v) { let k = if v < 0 { v + items.len().to_i64() } else { v }; if k >= 0 && k.to_u64() < items.len() { items[k.to_u64()] } else { V_UNDEF } } else { unk(mut it, "at") },
+        "pop" | "shift" => unk(mut it, name),
+        "add" => { let x = a.to_u64(); if it.arrs[x].len() < MAX_LIST { it.arrs[x].push(f) }; o }
+        "has" => array_method(mut it, a, o, "includes", args, n),
+        _ => unk(mut it, name),
+    }
+}
+
+fn upper(s: str, up: bool) -> str {
+    let o = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if up && c >= 'a' && c <= 'z' { o.push_byte(c - 32) }
+        else if !up && c >= 'A' && c <= 'Z' { o.push_byte(c + 32) }
+        else { o.push_byte(c) }
+    }
+    o.into_str_lossy()
+}
+
+fn cut_str(s: str, from: i64, to: i64) -> str {
+    let n = s.len().to_i64()
+    let a = if from < 0 { if from + n < 0 { 0 } else { from + n } } else if from > n { n } else { from }
+    let b = if to < 0 { if to + n < 0 { 0 } else { to + n } } else if to > n { n } else { to }
+    if b <= a { return "" }
+    let x = s.floor_char_boundary(a.to_u64())
+    let y = s.floor_char_boundary(b.to_u64())
+    s[x..y].clone()
+}
+
+fn int_arg(it: It, args: [u32], i: u64, or: i64) -> i64 {
+    if i >= args.len() { return or }
+    match get(it, args[i]) { .Num(v) => if small(v) { v } else { or }, _ => or }
+}
+
+fn string_method(mut it: It, s: str, o: u32, name: str, args: [u32]) -> u32 {
+    let a0: Option<str> = if args.len() > 0 { known_str(it, args[0]) } else { .None }
+    let len = s.len().to_i64()
+    match name {
+        "toUpperCase" => str_val(mut it, upper(s, true)),
+        "toLowerCase" => str_val(mut it, upper(s, false)),
+        "toString" => o,
+        "trim" => str_val(mut it, s.trim()),
+        "charAt" => { let i = int_arg(it, args, 0, 0); str_val(mut it, cut_str(s, i, i + 1)) }
+        "slice" | "substring" => { let a = int_arg(it, args, 0, 0); let b = int_arg(it, args, 1, len); str_val(mut it, cut_str(s, a, b)) }
+        "substr" => { let a = int_arg(it, args, 0, 0); let b = int_arg(it, args, 1, len); str_val(mut it, cut_str(s, a, a + b)) }
+        "replace" | "replaceAll" => {
+            let .Some(from) = a0 else { return unk(mut it, "replace with a pattern") }
+            let .Some(to) = known_str(it, arg(args, 1)) else { return unk(mut it, "replace") }
+            if from == "" { return o }
+            if name == "replaceAll" { return str_val(mut it, s.replace(from, to)) }
+            let at = s.split(from)
+            if at.len() < 2 { return o }
+            let out = at[0].clone()
+            out.push(to)
+            for i in 1..at.len() {
+                if i > 1 { out.push(from) }
+                out.push(at[i])
+            }
+            str_val(mut it, out)
+        }
+        "split" => {
+            let .Some(sep) = a0 else { return unk(mut it, "split") }
+            if sep == "" { return unk(mut it, "split") }
+            let out: Vec<u32> = []
+            for p in s.split(sep) { out.push(str_val(mut it, p)) }
+            arr_val(mut it, move out)
+        }
+        "startsWith" => match a0 { .Some(x) => if s.starts_with(x) { V_TRUE } else { V_FALSE }, .None => unk(mut it, name) },
+        "endsWith" => match a0 { .Some(x) => if s.ends_with(x) { V_TRUE } else { V_FALSE }, .None => unk(mut it, name) },
+        "includes" => match a0 { .Some(x) => if s.contains(x) { V_TRUE } else { V_FALSE }, .None => unk(mut it, name) },
+        "concat" => { let out = o; for x in args { out = joined(mut it, out, x) }; out }
+        _ => unk(mut it, name),
+    }
+}
+
+fn object_method(mut it: It, x: u32, o: u32, name: str, args: [u32]) -> u32 {
+    if entry_at(it, x, name) is .Some(_) {
+        let f = obj_get(it, x, name)
+        if get(it, f) is .Fn(_, _) { return invoke(mut it, f, args, o) }
+    }
+    if entry_at(it, x, "%map") is .Some(_) {
+        let key = show_str(it, arg(args, 0))
+        match name {
+            "set" => { let v = arg(args, 1); obj_put(mut it, x, key, v, 0, 0, it.cond); return o }
+            "get" => {
+                if entry_at(it, x, key) is .Some(_) { return obj_get(it, x, key) }
+                if known_str(it, arg(args, 0)) is .None {
+                    let all = values_of(it, x)
+                    return one_of(mut it, all)
+                }
+                return V_UNDEF
+            }
+            "has" => return if entry_at(it, x, key) is .Some(_) { V_TRUE } else { V_FALSE },
+            "keys" => { let k = keys_of(mut it, x); return arr_val(mut it, move k) }
+            "values" => { let v = values_of(it, x); return arr_val(mut it, move v) }
+            "entries" => { let p = pairs_of(mut it, x); return arr_val(mut it, move p) }
+            "forEach" => {
+                for k in keys_of(mut it, x) {
+                    let v = obj_get(it, x, show_str(it, k))
+                    let _ = invoke(mut it, arg(args, 0), [v, k, o], NONE)
+                }
+                return V_UNDEF
+            }
+            _ => {}
+        }
+    }
+    if name == "toString" { return o }
+    unk(mut it, name)
+}
+
+fn values_of(it: It, o: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for e in it.objs[o.to_u64()].entries {
+        if !e.key.starts_with("%") { out.push(e.val) }
+    }
+    out
+}
+
+fn pairs_of(mut it: It, o: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for k in keys_of(mut it, o) {
+        let v = obj_get(it, o, show_str(it, k))
+        out.push(arr_val(mut it, [k, v]))
+    }
+    out
+}
+
+fn as_obj(it: It, v: u32) -> Option<u32> {
+    match get(it, v) {
+        .Obj(o) => .Some(o),
+        .Res(r) => .Some(it.res[r.to_u64()].fields),
+        _ => .None,
+    }
+}

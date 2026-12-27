@@ -1,0 +1,435 @@
+/// Expressions and calls, run on values that may be unknown: operators, objects, indexing and invoking.
+namespace grafel.cdk
+
+const REST_AT: u8 = 65
+
+fn rest_of(mut it: It, v: u32, taken: [str]) -> u32 {
+    let o = new_obj(mut it)
+    match get(it, v) {
+        .Obj(src) => copy_entries(mut it, src, o, taken),
+        .Undef => {}
+        _ => {
+            let u = unk(mut it, "rest")
+            obj_put(mut it, o, "%unknown", u, 0, 0, "")
+        }
+    }
+    obj_val(mut it, o)
+}
+
+fn copy_entries(mut it: It, from: u32, to: u32, skip: [str]) {
+    let i = from.to_u64()
+    let n = it.objs[i].entries.len()
+    charge(mut it, n, 0)
+    for k in 0..it.objs[i].entries.len() {
+        let key = it.objs[i].entries[k].key.clone()
+        let out = false
+        for x in skip { if x == key { out = true } }
+        if out { continue }
+        let e = it.objs[i].entries[k].clone()
+        obj_put(mut it, to, key, e.val, e.file, e.line, e.cond)
+    }
+}
+
+fn either(mut it: It, a: u32, b: u32) -> u32 {
+    let kept: Vec<u32> = []
+    let missing = false
+    for x in alts(it, a) {
+        match get(it, x) {
+            .Undef => missing = true,
+            .Null => missing = true,
+            .Unk(_) => {
+                kept.push(x)
+                missing = true
+            }
+            _ => kept.push(x),
+        }
+    }
+    if missing { kept.push(b) }
+    one_of(mut it, kept)
+}
+
+fn compare(mut it: It, x: u32, y: u32, not: bool) -> u32 {
+    let xs = alts(it, x)
+    let ys = alts(it, y)
+    let yes = false
+    let no = false
+    let label = ""
+    for a in xs {
+        for b in ys {
+            let va = get(it, a)
+            let vb = get(it, b)
+            if va is .Unk(why) {
+                let other = known_str(it, b)
+                label = if other is .Some(t) { "$why=$t" } else { why.clone() }
+                yes = true
+                no = true
+            } else if vb is .Unk(why2) {
+                let other = known_str(it, a)
+                label = if other is .Some(t) { "$why2=$t" } else { why2.clone() }
+                yes = true
+                no = true
+            } else {
+                let same = same_val(it, a, b) || (known_str(it, a) is .Some(p) && known_str(it, b) is .Some(q) && p == q) || (va is .Null && vb is .Undef) || (va is .Undef && vb is .Null) || (va is .Null && vb is .Null)
+                if same { yes = true } else { no = true }
+            }
+        }
+    }
+    if yes && no {
+        if label == "" { label = "condition" }
+        return unk(mut it, if not { negate(label) } else { label })
+    }
+    if yes != not { V_TRUE } else { V_FALSE }
+}
+
+fn assign(mut it: It, target: u32, v: u32, s: u32) {
+    let k = kd(it, target)
+    if k == ID || k == PID {
+        let name = txt_of(it, target)
+        let h = holder_of(it, s, name)
+        define(mut it, if h == NONE { s } else { h }, name, v)
+    } else if k == MEMBER {
+        let o = eval(mut it, kid_of(it, target, 0), s)
+        set_member(mut it, o, txt_of(it, target), v, target)
+    } else if k == INDEX {
+        let o = eval(mut it, kid_of(it, target, 0), s)
+        let i = eval(mut it, kid_of(it, target, 1), s)
+        if get(it, o) is .Arr(a) {
+            if get(it, i) is .Num(n) {
+                let at = n.to_u64()
+                let x = a.to_u64()
+                if at == it.arrs[x].len() { it.arrs[x].push(v) } else if at < it.arrs[x].len() { it.arrs[x][at] = v }
+                return
+            }
+        }
+        let key = show_str(it, i)
+        set_member(mut it, o, key, v, target)
+    }
+}
+
+fn set_member(mut it: It, o: u32, name: str, v: u32, at: u32) {
+    match get(it, o) {
+        .Obj(x) => obj_put(mut it, x, name, v, file_at(it, at), line_at(it, at), it.cond),
+        .Res(r) => {
+            let f = it.res[r.to_u64()].fields
+            obj_put(mut it, f, name, v, file_at(it, at), line_at(it, at), it.cond)
+        }
+        _ => {}
+    }
+}
+
+fn eval(mut it: It, n: u32, s: u32) -> u32 {
+    if !step(mut it) { return V_UNDEF }
+    let k = kd(it, n)
+    if k == STR { return str_val(mut it, txt_of(it, n)) }
+    if k == ID { return lookup(mut it, txt_of(it, n), s) }
+    if k == MEMBER {
+        if kd(it, kid_of(it, n, 0)) == SUPER { return super_member(mut it, txt_of(it, n), s) }
+        let o = eval(mut it, kid_of(it, n, 0), s)
+        return member(mut it, o, txt_of(it, n))
+    }
+    if k == NUM {
+        let t = txt_of(it, n)
+        let v: Option<i64> = try { .Some(std.text.parse_i64(t.replace("_", ""))?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+        return match v { .Some(x) => num_val(mut it, x), .None => unk(mut it, "number") }
+    }
+    if k == BOOL { return if txt_of(it, n) == "true" { V_TRUE } else { V_FALSE } }
+    if k == NUL { return V_NULL }
+    if k == UNDEF { return V_UNDEF }
+    if k == THIS { return lookup_this(mut it, s) }
+    if k == CALL { return eval_call(mut it, n, s) }
+    if k == NEW { return eval_new(mut it, n, s) }
+    if k == OBJ { return eval_object(mut it, n, s) }
+    if k == ARR {
+        let items: Vec<u32> = []
+        for i in 0..count_of(it, n) {
+            let c = kid_of(it, n, i)
+            if kd(it, c) == SPREAD {
+                let v = eval(mut it, kid_of(it, c, 0), s)
+                match items_of(it, v) {
+                    .Some(list) => {
+                        charge(mut it, list.len(), 4 * list.len())
+                        if items.len() + list.len() <= MAX_LIST { for x in list { items.push(x) } }
+                        else { report(mut it, "limit: a list too long to follow") }
+                    }
+                    .None => items.push(unk(mut it, "spread")),
+                }
+            } else {
+                items.push(eval(mut it, c, s))
+            }
+        }
+        return arr_val(mut it, move items)
+    }
+    if k == TPL {
+        let out = str_val(mut it, "")
+        for i in 0..count_of(it, n) {
+            let x = eval(mut it, kid_of(it, n, i), s)
+            out = joined(mut it, out, x)
+        }
+        return out
+    }
+    if k == FN { return val(mut it, V.Fn(n, s)) }
+    if k == CLASS {
+        let inner = sub_scope(mut it, s)
+        declare_class(mut it, n, inner)
+        return lookup(mut it, txt_of(it, n), inner)
+    }
+    if k == INDEX {
+        let o = eval(mut it, kid_of(it, n, 0), s)
+        let i = eval(mut it, kid_of(it, n, 1), s)
+        return index(mut it, o, i)
+    }
+    if k == BINARY { return eval_binary(mut it, n, s) }
+    if k == UNARY {
+        let op = txt_of(it, n)
+        let x = eval(mut it, kid_of(it, n, 0), s)
+        if op == "!" {
+            let (t, label) = truth(it, x)
+            return match t { .Some(b) => if b { V_FALSE } else { V_TRUE }, .None => unk(mut it, negate(label)) }
+        }
+        if op == "-" { return match get(it, x) { .Num(v) => if small(v) { num_val(mut it, 0 - v) } else { unk(mut it, "number") }, _ => unk(mut it, "number") } }
+        if op == "typeof" { return unk(mut it, "typeof") }
+        if op == "+" { return x }
+        return unk(mut it, op)
+    }
+    if k == TERNARY {
+        let c = eval(mut it, kid_of(it, n, 0), s)
+        let (t, label) = truth(it, c)
+        return match t {
+            .Some(b) => eval(mut it, kid_of(it, n, if b { 1 } else { 2 }), s),
+            .None => {
+                let before = it.cond.clone()
+                it.cond = both(before, label)
+                let x = eval(mut it, kid_of(it, n, 1), s)
+                it.cond = both(before, negate(label))
+                let y = eval(mut it, kid_of(it, n, 2), s)
+                it.cond = before
+                one_of(mut it, [x, y])
+            }
+        }
+    }
+    if k == ASSIGN {
+        let op = txt_of(it, n)
+        let target = kid_of(it, n, 0)
+        if op == "=" {
+            let v = eval(mut it, kid_of(it, n, 1), s)
+            assign(mut it, target, v, s)
+            return v
+        }
+        let old = eval(mut it, target, s)
+        let v = eval(mut it, kid_of(it, n, 1), s)
+        let out = if op == "+=" { joined(mut it, old, v) } else if op == "||=" || op == "??=" { either(mut it, old, v) } else { unk(mut it, op) }
+        assign(mut it, target, out, s)
+        return out
+    }
+    if k == UPDATE {
+        let target = kid_of(it, n, 0)
+        let old = eval(mut it, target, s)
+        let up: i64 = if txt_of(it, n) == "++" { 1 } else { 0 - 1 }
+        let out = match get(it, old) { .Num(x) => if small(x) { num_val(mut it, x + up) } else { unk(mut it, "number") }, _ => unk(mut it, "number") }
+        assign(mut it, target, out, s)
+        return old
+    }
+    if k == SPREAD { return eval(mut it, kid_of(it, n, 0), s) }
+    unk(mut it, "expression")
+}
+
+fn eval_binary(mut it: It, n: u32, s: u32) -> u32 {
+    let op = txt_of(it, n)
+    let l = eval(mut it, kid_of(it, n, 0), s)
+    if op == "&&" || op == "||" {
+        let (t, label) = truth(it, l)
+        match t {
+            .Some(b) => {
+                if (op == "&&") != b { return l }
+                return eval(mut it, kid_of(it, n, 1), s)
+            }
+            .None => {
+                let before = it.cond.clone()
+                it.cond = both(before, if op == "&&" { label.clone() } else { negate(label) })
+                let r = eval(mut it, kid_of(it, n, 1), s)
+                it.cond = before
+                if op == "||" { return either(mut it, l, r) }
+                // `flag && x`: x or nothing.
+                return one_of(mut it, [r, V_UNDEF])
+            }
+        }
+    }
+    if op == "??" {
+        match get(it, l) {
+            .Undef => return eval(mut it, kid_of(it, n, 1), s),
+            .Null => return eval(mut it, kid_of(it, n, 1), s),
+            .Unk(_) => {
+                let r = eval(mut it, kid_of(it, n, 1), s)
+                return either(mut it, l, r)
+            }
+            .OneOf(_) => {
+                let r = eval(mut it, kid_of(it, n, 1), s)
+                return either(mut it, l, r)
+            }
+            _ => return l,
+        }
+    }
+    let r = eval(mut it, kid_of(it, n, 1), s)
+    if op == "===" || op == "==" { return compare(mut it, l, r, false) }
+    if op == "!==" || op == "!=" { return compare(mut it, l, r, true) }
+    if op == "+" { return joined(mut it, l, r) }
+    if op == "in" {
+        if known_str(it, l) is .Some(key) {
+            if get(it, r) is .Obj(o) { return if entry_at(it, o, key) is .Some(_) { V_TRUE } else { V_FALSE } }
+        }
+        return unk(mut it, "in")
+    }
+    if get(it, l) is .Num(a) {
+        if get(it, r) is .Num(b) {
+            if op == "-" && small(a) && small(b) { return num_val(mut it, a - b) }
+            if op == "*" && small(a) && small(b) { return num_val(mut it, a * b) }
+            if op == "/" && b != 0 { return num_val(mut it, a / b) }
+            if op == "%" && b != 0 { return num_val(mut it, a % b) }
+            if op == "<" { return if a < b { V_TRUE } else { V_FALSE } }
+            if op == "<=" { return if a <= b { V_TRUE } else { V_FALSE } }
+            if op == ">" { return if a > b { V_TRUE } else { V_FALSE } }
+            if op == ">=" { return if a >= b { V_TRUE } else { V_FALSE } }
+        }
+    }
+    if op == "instanceof" { return unk(mut it, "instanceof") }
+    unk(mut it, "comparison")
+}
+
+fn eval_object(mut it: It, n: u32, s: u32) -> u32 {
+    let o = new_obj(mut it)
+    for i in 0..count_of(it, n) {
+        let c = kid_of(it, n, i)
+        let k = kd(it, c)
+        let file = file_at(it, c)
+        let line = line_at(it, c)
+        if k == PROP {
+            let v = eval(mut it, kid_of(it, c, 0), s)
+            obj_put(mut it, o, txt_of(it, c), v, file, line, it.cond)
+        } else if k == CPROP {
+            let key = eval(mut it, kid_of(it, c, 0), s)
+            let v = eval(mut it, kid_of(it, c, 1), s)
+            obj_put(mut it, o, show_str(it, key), v, file, line, it.cond)
+        } else if k == SPREAD {
+            let v = eval(mut it, kid_of(it, c, 0), s)
+            spread_into(mut it, o, v, file, line)
+        }
+    }
+    obj_val(mut it, o)
+}
+
+fn spread_into(mut it: It, o: u32, v: u32, file: u32, line: u32) {
+    match get(it, v) {
+        .Obj(x) => copy_entries(mut it, x, o, []),
+        .Undef => {}
+        .Null => {}
+        .Bool(_) => {}
+        .OneOf(a) => {
+            for x in arr_items(it, a) {
+                if get(it, x) is .Obj(y) { copy_entries(mut it, y, o, []) }
+            }
+        }
+        .Res(r) => copy_entries(mut it, it.res[r.to_u64()].fields, o, []),
+        _ => {
+            let u = unk(mut it, "spread")
+            obj_put(mut it, o, "%unknown", u, file, line, "")
+        }
+    }
+}
+
+fn index(mut it: It, o: u32, i: u32) -> u32 {
+    if get(it, o) is .Arr(a) {
+        if get(it, i) is .Num(n) {
+            let x = a.to_u64()
+            if n >= 0 && n.to_u64() < it.arrs[x].len() { return it.arrs[x][n.to_u64()] }
+            return V_UNDEF
+        }
+    }
+    if known_str(it, i) is .Some(key) { return member(mut it, o, key) }
+    // An unknown key: any of the values.
+    match get(it, o) {
+        .Obj(x) => {
+            let all: Vec<u32> = []
+            for e in it.objs[x.to_u64()].entries { all.push(e.val) }
+            one_of(mut it, all)
+        }
+        .Arr(a) => {
+            let all = arr_items(it, a)
+            one_of(mut it, all)
+        }
+        _ => unk(mut it, "index"),
+    }
+}
+
+fn lookup_this(mut it: It, s: u32) -> u32 {
+    let h = holder_of(it, s, "this")
+    if h == NONE { return V_UNDEF }
+    it.scopes[h.to_u64()].names.get_cloned("this") ?? V_UNDEF
+}
+
+/// Calls a function value. `this` is NONE for a function that sees its own.
+fn invoke(mut it: It, f: u32, args: [u32], this: u32) -> u32 {
+    let .Fn(n, s) = get(it, f) else { return unk(mut it, "call") }
+    if it.spent { return unk(mut it, "call") }
+    if it.depth >= MAX_DEPTH {
+        report(mut it, "limit: calls nested too deeply")
+        return unk(mut it, "deep call")
+    }
+    let self_value = if this != NONE { this } else { lookup_this(mut it, s) }
+    if goes_round(it, n, self_value, args) {
+        report(mut it, "a function that calls itself with nothing new known: taken as unknown")
+        return unk(mut it, "recursion")
+    }
+    it.active.push(Frame { node: n, this: self_value, args: args.to_vec() })
+    let inner = sub_scope(mut it, s)
+    // The function's own file is where `__dirname` and imports are read.
+    it.scopes[inner.to_u64()].mdl = file_at(it, n)
+    if this != NONE { define(mut it, inner, "this", this) }
+    bind_params(mut it, kid_of(it, n, 0), args, inner, NONE)
+    it.depth += 1
+    it.rets.push([])
+    let cond = it.cond.clone()
+    let body = kid_of(it, n, 1)
+    let list = kids_from(it, body, 0)
+    let flow = exec_list(mut it, list, inner)
+    it.cond = cond
+    it.depth -= 1
+    it.active.truncate(it.active.len() - 1)
+    let last = it.rets.len() - 1
+    let got = it.rets[last].clone()
+    pop_rets(mut it)
+    if got.len() == 0 { return V_UNDEF }
+    if flow is Flow.Go { got.push(V_UNDEF) }
+    let out: Vec<u32> = []
+    for x in got {
+        if get(it, x) is .Undef && flow is Flow.Go { continue }
+        out.push(x)
+    }
+    one_of(mut it, out)
+}
+
+fn bind_params(mut it: It, params: u32, args: [u32], s: u32, inst: u32) {
+    for i in 0..count_of(it, params) {
+        let p = kid_of(it, params, i)
+        let pat = kid_of(it, p, 0)
+        let v = if i.to_u64() < args.len() { args[i.to_u64()] } else { V_UNDEF }
+        if kd(it, pat) == PREST {
+            let rest: Vec<u32> = []
+            for j in i.to_u64()..args.len() { rest.push(args[j]) }
+            let a = arr_val(mut it, move rest)
+            bind(mut it, kid_of(it, pat, 0), a, s)
+            continue
+        }
+        if count_of(it, p) > 1 {
+            if get(it, v) is .Undef { v = eval(mut it, kid_of(it, p, 1), s) }
+            else if get(it, v) is .Unk(_) {
+                let d = eval(mut it, kid_of(it, p, 1), s)
+                v = either(mut it, v, d)
+            }
+        }
+        bind(mut it, pat, v, s)
+        if flag_of(it, p, F_PROP) && inst != NONE && kd(it, pat) == PID {
+            let f = it.res[inst.to_u64()].fields
+            obj_put(mut it, f, txt_of(it, pat), v, file_at(it, p), line_at(it, p), it.cond)
+        }
+    }
+}

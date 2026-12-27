@@ -263,11 +263,11 @@ fn find_source(mut l: Load, p: str) -> Option<str> needs { std.sys.Fs , grafel.p
 
 fn folders(path: str) -> Vec<str> {
     let out: Vec<str> = []
-    let d = dir_of(path)
+    let d = grafel.extract.common.dir_of(path)
     loop {
         out.push(d.clone())
         if d == "" { break }
-        d = dir_of(d)
+        d = grafel.extract.common.dir_of(d)
     }
     out
 }
@@ -307,7 +307,7 @@ fn scan_packages(mut it: It, mut l: Load) needs { std.sys.Fs , grafel.places.Pla
 fn read_aliases(mut it: It, mut l: Load, file: str, depth: u32, mut out: Vec<(str, str)>) needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if depth > 4 { return }
     let .Some(j) = read_json(mut it, mut l, file)? else { return }
-    let dir = dir_of(file)
+    let dir = grafel.extract.common.dir_of(file)
     let co = field_of_val(it, j, "compilerOptions")
     let base = tstr(it, co, "baseUrl")
     let from = join_rel(dir, if base == "" { "." } else { base })
@@ -332,7 +332,7 @@ fn read_aliases(mut it: It, mut l: Load, file: str, depth: u32, mut out: Vec<(st
 }
 
 fn aliases_for(mut it: It, mut l: Load, path: str) -> Vec<(str, str)> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
-    let dir = dir_of(path)
+    let dir = grafel.extract.common.dir_of(path)
     if l.aliases.get_cloned(dir) is .Some(a) {
         for x in l.alias_log.get_cloned(dir) ?? [] { l.log.push(x.clone()) }
         return a
@@ -355,7 +355,7 @@ fn aliases_for(mut it: It, mut l: Load, path: str) -> Vec<(str, str)> needs { st
 
 fn resolve_spec(mut it: It, mut l: Load, from: str, spec: str) -> Option<str> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     if spec.starts_with(".") {
-        let p = join_rel(dir_of(from), spec)
+        let p = join_rel(grafel.extract.common.dir_of(from), spec)
         if p.ends_with(".json") {
             return if input(mut l, p)? is .Some(_) { .Some(p) } else { .None }
         }
@@ -526,7 +526,7 @@ fn say_unlisted(mut it: It, l: Load, names: [str]) {
 fn listed_apps(names: [str]) -> Vec<str> {
     let out: Vec<str> = []
     for f in names {
-        if (f == "cdk.json" || f.ends_with("/cdk.json")) && readable_path("$f") { out.push(dir_of("$f")) }
+        if (f == "cdk.json" || f.ends_with("/cdk.json")) && readable_path("$f") { out.push(grafel.extract.common.dir_of("$f")) }
     }
     out
 }

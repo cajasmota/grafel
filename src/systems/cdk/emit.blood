@@ -39,7 +39,7 @@ fn read_entities(mut w: World, path: str, lang: str) needs { std.sys.Fs } fails 
             let key = "$file#$name"
             if !w.ops.contains(key) { w.ops.insert(key, id) }
             if lang == "go" && "$name" == "main" {
-                let d = dir_of("$file")
+                let d = grafel.extract.common.dir_of("$file")
                 if !w.mains.contains(d) { w.mains.insert(d, id) }
             }
         }
@@ -67,7 +67,7 @@ fn read_part(mut w: World, dir: str, lang: str) needs { std.sys.Fs } fails { std
         let key = "$file#$n"
         if !w.ops.contains(key) { w.ops.insert(move key, x.id) }
         if lang == "go" && n == "main" {
-            let d = dir_of(file)
+            let d = grafel.extract.common.dir_of(file)
             if !w.mains.contains(d) { w.mains.insert(move d, x.id) }
         }
     }
@@ -265,7 +265,7 @@ fn handler_in(mut l: Load, w: World, file: str, name: str, note: str) -> Option<
 }
 
 fn go_main(mut l: Load, w: World, dir: str, note: str) -> Option<Runs> {
-    let d = if dir.ends_with(".go") { dir_of(dir) } else { dir.clone() }
+    let d = if dir.ends_with(".go") { grafel.extract.common.dir_of(dir) } else { dir.clone() }
     let got = ask_main(w, d)
     l.asked.push(Query { kind: 2, a: d, b: "", id: got })
     if got is .Some(id) { return .Some(found(id, note)) }

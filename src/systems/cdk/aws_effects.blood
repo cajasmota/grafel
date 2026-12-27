@@ -1,0 +1,231 @@
+/// What an AWS construct does: its code, its roles and its effects on other resources.
+namespace grafel.cdk
+
+fn role_of(mut it: It, role: u32, f: u32) {
+    for p in targets_of(mut it, role, 0) {
+        if !it.roles.modify(p, { l => l.push(f) }) { it.roles.insert(p, [f]) }
+    }
+}
+
+fn effects(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
+    let i = r.to_u64()
+    let kind = it.res[i].kind.clone()
+    let physical = tstr(it, spec, "physical")
+    if physical != "" {
+        let p = field_of_val(it, props, physical)
+        if !(get(it, p) is .Undef) {
+            // A name with a part that is not known is no name.
+            let text = show_str(it, p)
+            if !text.contains("$${") { it.res[i].physical = text }
+        }
+    }
+    if tstr(it, spec, "state") != "" || tstr(it, spec, "machine") != "" {
+        let f = it.res[i].fields
+        obj_put(mut it, f, "%props", props, 0, 0, "")
+        if tstr(it, spec, "machine") != "" { it.machines.push(r) }
+    }
+    let shown = tstr(it, spec, "keep")
+    if shown != "" {
+        let found: Vec<At> = []
+        walk_path(mut it, props, shown.split("."), 0, 0, 0, "", mut found)
+        if found.len() > 0 {
+            let v = if found.len() == 1 { found[0].v } else {
+                let all: Vec<u32> = []
+                for k in 0..found.len() { all.push(found[k].v) }
+                arr_val(mut it, move all)
+            }
+            let text = filter_text(mut it, v)
+            let f = it.res[i].fields
+            let tv = str_val(mut it, text)
+            let parts = shown.split(".")
+            let word = if parts[parts.len() - 1] == "eventPattern" { "%pattern" } else { "%filter" }
+            obj_put(mut it, f, word, tv, 0, 0, "")
+        }
+    }
+    if tstr(it, spec, "export") != "" {
+        let name = field_of_val(it, props, "exportName")
+        if !(get(it, name) is .Undef) {
+            let export = show_str(it, name)
+            let v = field_of_val(it, props, "value")
+            if !export.contains("$${?}") && !export.contains("$${loop") {
+                for t in targets_of(mut it, v, 0) { it.exports.push((export.clone(), t)) }
+            }
+        }
+    }
+    let holds = tstr(it, spec, "holds")
+    if holds == "policy" {
+        let f = it.res[i].fields
+        let st = field_of_val(it, props, "statements")
+        let list = items_of(it, st) ?? []
+        let sv = arr_val(mut it, move list)
+        obj_put(mut it, f, "%statements", sv, 0, 0, "")
+        let roles = arr_val(mut it, [])
+        obj_put(mut it, f, "%roles", roles, 0, 0, "")
+        let given = field_of_val(it, props, "roles")
+        if items_of(it, given) is .Some(rs) {
+            let me = val(mut it, V.Res(r))
+            for x in rs { apply_document(mut it, x, me, n) }
+        }
+        return
+    }
+    if holds == "role" {
+        let me = val(mut it, V.Res(r))
+        let inl = field_of_val(it, props, "inlinePolicies")
+        if get(it, inl) is .Obj(o) { for d in values_of(it, o) { apply_document(mut it, me, d, n) } }
+        return
+    }
+    let env = tstr(it, spec, "env")
+    if env != "" {
+        let found: Vec<At> = []
+        walk_path(mut it, props, env.split("."), 0, 0, 0, "", mut found)
+        for x in 0..found.len() {
+            let v = found[x].v
+            env_entries(mut it, r, v)
+        }
+    }
+    let style = tstr(it, spec, "code")
+    if style != "" {
+        code_of(mut it, r, style, props, n)
+        let me = val(mut it, V.Res(r))
+        let role = field_of_val(it, props, "role")
+        if !(get(it, role) is .Undef) {
+            role_of(mut it, role, r)
+            let f = it.res[i].fields
+            obj_put(mut it, f, "%role", role, 0, 0, "")
+        }
+        let ip = field_of_val(it, props, "initialPolicy")
+        if !(get(it, ip) is .Undef) { apply_policy(mut it, me, ip, n) }
+        let events = field_of_val(it, props, "events")
+        if !(get(it, events) is .Undef) { let (ef, el) = at_entry(it, props, "events", n); source_link(mut it, events, r, ef, el) }
+        for k in ["onSuccess", "onFailure"] {
+            let d = field_of_val(it, props, k)
+            if !(get(it, d) is .Undef) { deliver(mut it, r, d, "destination", "") }
+        }
+    }
+    spec_links(mut it, r, spec, props, n)
+    let sources = tstr(it, spec, "sources")
+    if sources != "" {
+        let v = field_of_val(it, props, sources)
+        if !(get(it, v) is .Undef) { let (sf, sl) = at_entry(it, props, sources, n); source_link(mut it, v, r, sf, sl) }
+    }
+    let targets = tstr(it, spec, "targets")
+    if targets != "" {
+        if kind == "rule" {
+            let sched = field_of_val(it, props, "schedule")
+            if !(get(it, sched) is .Undef) { it.res[i].kind = "schedule" }
+        }
+        let t = field_of_val(it, props, targets)
+        if !(get(it, t) is .Undef) { deliver(mut it, r, t, "target", "") }
+    }
+    if it.res[i].lib == "aws-events.CfnRule" {
+        let sched = field_of_val(it, props, "scheduleExpression")
+        if !(get(it, sched) is .Undef) { it.res[i].kind = "schedule" }
+    }
+    api_effects(mut it, r, spec, props, n)
+}
+
+fn spec_links(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
+    let links = field_of_val(it, spec, "links")
+    let .Some(list) = items_of(it, links) else { return }
+    for l in list {
+        let from = tstr(it, l, "from")
+        let to = tstr(it, l, "to")
+        let kind = tstr(it, l, "link")
+        let note = tstr(it, l, "note")
+        let froms: Vec<At> = []
+        let tos: Vec<At> = []
+        if from == "self" { let me = val(mut it, V.Res(r)); froms.push(At { v: me, file: 0, line: 0, cond: "" }) }
+        else { walk_path(mut it, props, from.split("."), 0, 0, 0, "", mut froms) }
+        if to == "self" { let me2 = val(mut it, V.Res(r)); tos.push(At { v: me2, file: 0, line: 0, cond: "" }) }
+        else { walk_path(mut it, props, to.split("."), 0, 0, 0, "", mut tos) }
+        for i in 0..froms.len() {
+            let av = froms[i].v
+            for j in 0..tos.len() {
+                let bv = tos[j].v
+                // The line is that of the property the table names, the far end first.
+                let file = if to != "self" { tos[j].file } else if from != "self" { froms[i].file } else { file_at(it, n) }
+                let line = if to != "self" { tos[j].line } else if from != "self" { froms[i].line } else { line_at(it, n) }
+                let cond = both(it.cond, both(froms[i].cond, tos[j].cond))
+                let filtered = tstr(it, l, "filter")
+                let text = ""
+                if filtered != "" {
+                    let got: Vec<At> = []
+                    walk_path(mut it, props, filtered.split("."), 0, 0, 0, "", mut got)
+                    if got.len() > 0 { let gv = got[0].v; text = filter_text(mut it, gv) }
+                }
+                for x in targets_of(mut it, av, 0) {
+                    for y in targets_of(mut it, bv, 0) {
+                        add_link(mut it, x, y, kind, file, line, note, "", cond)
+                        set_filter(mut it, x, y, text)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn api_effects(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
+    let api = tstr(it, spec, "api")
+    if api == "" { return }
+    let f = it.res[r.to_u64()].fields
+    let d = field_of_val(it, props, "defaultIntegration")
+    if !(get(it, d) is .Undef) { obj_put(mut it, f, "%default", d, 0, 0, "") }
+    if api == "rest" {
+        let handler = tstr(it, spec, "handler")
+        if handler != "" {
+            let h = field_of_val(it, props, handler)
+            let k = new_arr(mut it, [h])
+            let lv = new_libv(mut it, "aws-apigateway.LambdaIntegration", k, n)
+            let (hf, hl) = at_entry(it, props, handler, n)
+            if get(it, lv) is .Libv(l) {
+                it.libs[l.to_u64()].file = hf
+                it.libs[l.to_u64()].line = hl
+            }
+            let root = rest_root(mut it, r, n)
+            let proxy = field_of_val(it, props, "proxy")
+            if tstr(it, spec, "rootonly") != "" {
+                let _ = rest_method(mut it, root, "ANY", lv, n)
+            } else if !(get(it, proxy) is .Bool(false)) {
+                let _ = rest_method(mut it, root, "ANY", lv, n)
+                let p = rest_child(mut it, root, "{proxy+}", V_UNDEF, n)
+                let _ = rest_method(mut it, p, "ANY", lv, n)
+            } else {
+                let rf = it.res[root.to_u64()].fields
+                obj_put(mut it, rf, "%default", lv, 0, 0, "")
+            }
+        }
+    } else if api == "http" {
+        if !(get(it, d) is .Undef) {
+            let route = child_res(mut it, r, "aws-apigatewayv2.HttpRoute", "route", "$$default", n)
+            integrate(mut it, route, d, n)
+        }
+    } else if api == "websocket" {
+        for k in ["connect", "disconnect", "default"] {
+            let o = field_of_val(it, props, "${k}RouteOptions")
+            if get(it, o) is .Undef { continue }
+            let integ = field_of_val(it, o, "integration")
+            let route = child_res(mut it, r, "aws-apigatewayv2.WebSocketRoute", "route", "$$$k", n)
+            integrate(mut it, route, integ, n)
+        }
+    } else if api == "httproute" {
+        let a = field_of_val(it, props, "httpApi")
+        let integ = field_of_val(it, props, "integration")
+        let key = field_of_val(it, props, "routeKey")
+        let path = "/?"
+        let method = "ANY"
+        if get(it, key) is .Libv(l) {
+            let args = it.libs[l.to_u64()].args.clone()
+            path = show_str(it, arg(args, 0))
+            if args.len() > 1 { method = enum_word(it, args[1]) }
+        }
+        if get(it, a) is .Res(ar) { http_route(mut it, ar, method, path, integ, n) }
+    } else if api == "wsroute" {
+        let a = field_of_val(it, props, "webSocketApi")
+        let integ = field_of_val(it, props, "integration")
+        let key = field_of_val(it, props, "routeKey")
+        if get(it, a) is .Res(ar) {
+            let route = child_res(mut it, ar, "aws-apigatewayv2.WebSocketRoute", "route", show_str(it, key), n)
+            integrate(mut it, route, integ, n)
+        }
+    }
+}

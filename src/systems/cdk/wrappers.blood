@@ -22,7 +22,7 @@ fn wrapper_pick(it: It, f: u32) -> Option<(u32, u32, u32)> {
 fn handler_dirs(it: It, c: Code, entry: Option<str>, env_handler: bool) -> Vec<str> {
     let out: Vec<str> = []
     if entry is .Some(e) {
-        let d = if c.style == "nodejs" { dir_of(e.clone()) } else { e.clone() }
+        let d = if c.style == "nodejs" { grafel.extract.common.dir_of(e.clone()) } else { e.clone() }
         out.push(d.clone())
         if env_handler && escapes_project(d.clone()) && d != it.app_dir { out.push(it.app_dir.clone()) }
     }
@@ -43,7 +43,7 @@ fn handler_candidates(it: It, c: Code, entry: Option<str>, dirs: [str], handler:
         if handler.contains(".") {
             let parts = handler.split(".")
             let modname = handler[0..handler.len() - parts[parts.len() - 1].len() - 1].clone()
-            let all: Vec<str> = [dir_of(e.clone())]
+            let all: Vec<str> = [grafel.extract.common.dir_of(e.clone())]
             for d in dirs { if !all.contains(d.clone()) { all.push(d.clone()) } }
             for d in all {
                 let base = join_rel(d, modname.clone())
