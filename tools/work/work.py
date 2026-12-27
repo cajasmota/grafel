@@ -15,6 +15,8 @@
   work mcp                  the same over stdio, for the coordinator. Agents reach a smaller one while `run` and `go` work.
 """
 import contextlib, datetime, hashlib, http.server, json, os, re, shlex, shutil, sqlite3, subprocess, sys, threading, time
+# Some examples hold files that a .gitignore of theirs names; `git add -A` leaves those out without a word.
+EXAMPLES_TOO = "for d in examples support; do [ ! -d $d ] || git add -f -- $d; done"
 
 HOME = os.environ.get("GRAFEL_DEV", os.path.expanduser("~/.grafel-dev"))
 SCHEMA = """
@@ -298,7 +300,7 @@ def run(key, lane):
         q = proof()
         if q.returncode: raise Refused(f"the proof fails: {(q.stdout + q.stderr).strip()[-400:]}")
         who = " ".join(f"-c user.{k}={shlex.quote(v)}" for k, v in cf["author"].items())
-        sh(host, f"git add -A && git {who} commit -q -m {shlex.quote(key + ': ' + item['title'])}", wt, ok=True)
+        sh(host, f"git add -A && {EXAMPLES_TOO} && git {who} commit -q -m {shlex.quote(key + ': ' + item['title'])}", wt, ok=True)
         if host: git(cf["tree"], "fetch", "-q", f"ssh://{host}{os.path.dirname(os.path.dirname(wt))}/repo.git", f"+task/{key}:refs/task/{key}")
         else: git(cf["tree"], "update-ref", f"refs/task/{key}", f"task/{key}")
         result, note = "review", say[-600:]
@@ -313,7 +315,7 @@ def run(key, lane):
                       ("blocked" if bad >= 2 or result == "bad ticket" else "ready", json.dumps(d | ({"tried": d.get("tried", []) + [note[:400]]} if result == "failed" else {}), ensure_ascii=False), now(), key))
         if result == "failed":
             os.makedirs(HOME + "/patches", exist_ok=True)
-            with contextlib.suppress(Exception): open(f"{HOME}/patches/{key}-{int(t0)}.patch", "w").write(sh(host, "git add -A -N; git diff", wt).stdout)
+            with contextlib.suppress(Exception): open(f"{HOME}/patches/{key}-{int(t0)}.patch", "w").write(sh(host, f"git add -A -N; {EXAMPLES_TOO}; git diff HEAD", wt).stdout)
     finally:
         alive.set(); forget(L, session)
         with contextlib.suppress(Exception): drop(cf, L, key)
@@ -450,7 +452,7 @@ def save(message, allowed=("docs/", "tools/")):
     if big: raise Refused(f"large new files: {', '.join(big[:5])}")
     p = sh(None, cf["check"], T, 10)
     if p.returncode: raise Refused(f"the check fails: {(p.stdout + p.stderr).strip()[-300:]}")
-    git(T, "add", "-A"); git(T, *[x for k, v in cf["author"].items() for x in ("-c", f"user.{k}={v}")], "commit", "-q", "-m", message); return git(T, "log", "-1", "--format=%h %s")
+    git(T, "add", "-A"); sh(None, EXAMPLES_TOO, T); git(T, *[x for k, v in cf["author"].items() for x in ("-c", f"user.{k}={v}")], "commit", "-q", "-m", message); return git(T, "log", "-1", "--format=%h %s")
 
 
 def push():
