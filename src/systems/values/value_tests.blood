@@ -211,27 +211,3 @@ test "path_of example query and tail" {
     let (p4, t4) = path_of(expand(mut vs, v3)[0].view_of())
     assert p4 == "/api/{}/z" && !t4
 }
-fn join_fact(depth: u32, call_line: u32) -> PartFact {
-    PartFact { file: "a.go", fname: "f", line: 3, gives: "aws", verb: "PUT", path: "bucket", when: "",
-        info: Fact { depth: depth, how: "seen", origin: 1, gid: 1, moved: false, base: "", call_line: call_line,
-            profile: "", event: "", code: "", also: "", when: "" } }
-}
-fn join_part(move start: str, move f: PartFact) -> Part {
-    Part { start: start, facts: [move f], lost_order: [], lost_direct: [], lost_keys: [], files: Set.new(), asked: Set.new() }
-}
-fn join_shown(e: Engine) -> str {
-    let out = ""
-    for k in e.facts.keys_view() {
-        let f = e.facts.get_cloned(k.clone()) ?? join_fact(0, 0).info
-        out = "${f.depth} ${f.call_line} ${f.also}"
-    }
-    out
-}
-test "parts join keeps the shallow call and adds the other line" {
-    provide { bloody.sqlite.DbFlat, std.sys.Host } {
-        let one = parts_join([join_part("a.go", join_fact(1, 10)), join_part("b.go", join_fact(3, 20))])
-        let two = parts_join([join_part("b.go", join_fact(3, 20)), join_part("a.go", join_fact(1, 10))])
-        assert join_shown(one) == "1 10 a.go:20"
-        assert join_shown(two) == "1 10 a.go:20"
-    }
-}

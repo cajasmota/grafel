@@ -324,32 +324,15 @@ fn needs_http_facts(root: str, dir: str, mut seen: grafel.steps.Seen) -> (Vec<Ne
     let qr = load_queues("rules/needs/queues.json")?
     let of = load_offers("rules/needs/offers.json")?
     let ld = new_loaded(ix)
-    let (seed, offer_seed) = seed_files(ix, aws, hr, tails, qr.clone(), of.clone())
-    // One part per starting file, in the order of their paths; the models they read stay for the next part.
-    let starts: Vec<u32> = seed
-    starts.sort_by { a, b => ix.files[a.to_u64()].path.cmp(ix.files[b.to_u64()].path) }
-    let parts: Vec<Part> = []
-    for fid in starts {
-        let e = new_engine()
-        e.st.offers = of.clone()
-        ld.used = Set.new()
-        ld.asked = Set.new()
-        run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, [fid])?
-        for f in ld.used.items() { seen.files.insert(ix.files[f.to_u64()].path.clone()) }
-        for a in ld.asked.items() { seen.asked.insert(a) }
-        parts.push(part_of(ix.files[fid.to_u64()].path.clone(), e, ld.used.clone(), ld.asked.clone()))
-    }
-    let oe = new_engine()
-    oe.st.offers = of.clone()
-    ld.used = Set.new()
-    ld.asked = Set.new()
-    let offered = offers_scan(mut oe, ix, mut ld, tails, of, offer_seed)?
-    for f in ld.used.items() { seen.files.insert(ix.files[f.to_u64()].path.clone()) }
-    for a in ld.asked.items() { seen.asked.insert(a) }
-    parts.push(part_of("offers".clone(), oe, ld.used.clone(), ld.asked.clone()))
+    let e = new_engine()
+    e.st.offers = of.clone()
+    let (seed, offer_seed) = seed_files(ix, aws, hr, tails, qr.clone(), of)
+    run_engine(mut e, ix, mut ld, tails, aws, hr, qr, ix.rev, seed)?
+    let offered = offers_scan(mut e, ix, mut ld, tails, of, offer_seed)?
     if ld.err_kind == 1 { fail grafel.wire.Corrupt { at: ld.err_at } }
     if ld.err_kind == 2 { fail bloody.sqlite.DbError { code: ld.err_code, text: ld.err_text.clone() } }
-    let e = parts_join(parts)
+    for i in 0..ld.last.len() { if ld.last[i] != 0 { seen.files.insert(ix.files[i].path.clone()) } }
+    seen.asked = ld.asked.clone()
     let needs: Vec<Need> = []
     let aws_facts: Vec<AwsFact> = []
     let queue_facts: Vec<QueueFact> = []
