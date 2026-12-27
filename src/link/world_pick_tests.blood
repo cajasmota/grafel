@@ -12,6 +12,13 @@ fn pk_frame(path: str, rows: Vec<grafel.wire.Row>) -> Vec<u8> {
     out.into_vec()
 }
 
+// A frame as syntax.facts has it, with its length before it: the index counts and hashes both.
+fn pk_stored(record: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    put_frame(mut out, record)
+    out.into_vec()
+}
+
 // syntax.index of frames in the order of syntax.facts: a header, one entry per frame, and a trailer hash (not checked).
 fn pk_index(paths: [str], frames: [Vec<u8>]) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
@@ -21,18 +28,18 @@ fn pk_index(paths: [str], frames: [Vec<u8>]) -> Vec<u8> {
     let zero: [u8; 32] = [0; 32]
     out.push_bytes(zero)
     let total: u64 = 0
-    for f in frames { total += f.len() }
+    for f in frames { total += f.len() + 4 }
     grafel.wire.put_uvarint(mut out, total)
     let start: u64 = 0
     for i in 0..paths.len() {
         grafel.wire.put_str(mut out, std.bytes.of_str(paths[i]))
         out.push_bytes(zero)
         grafel.wire.put_uvarint(mut out, start)
-        grafel.wire.put_uvarint(mut out, frames[i].len())
+        grafel.wire.put_uvarint(mut out, frames[i].len() + 4)
         out.push_byte(0)
-        out.push_bytes(std.crypto.sha256(frames[i].view_of()))
+        out.push_bytes(std.crypto.sha256(pk_stored(frames[i].view_of()).view_of()))
         out.push_bytes(zero)
-        start += frames[i].len()
+        start += frames[i].len() + 4
     }
     out.push_bytes(zero)
     out.into_vec()
@@ -73,7 +80,7 @@ fn pk_fixture(dir: str) -> bool needs { std.sys.Fs, std.sys.Clock, bloody.sqlite
     let paths: Vec<str> = ["src/app/Helper.java", "src/app/Main.java", "src/lib/Imp.java", "src/other/Clash.java",
         "src/g/GlobalUsings.java"]
     let facts = std.bytes.Bytes.new()
-    for f in frames.view_of() { facts.push_bytes(f.view_of()) }
+    for f in frames.view_of() { facts.push_bytes(pk_stored(f.view_of()).view_of()) }
     std.sys.Fs.write("$dir/java/syntax.facts", facts.into_vec())?
     std.sys.Fs.write("$dir/java/syntax.index", pk_index(paths.view_of(), frames.view_of()))?
     let db = bloody.sqlite.Db.open_new("$dir/graph.db")?

@@ -1,0 +1,63 @@
+namespace grafel.world
+
+// The same file, twice: the strings and the nodes are numbered in another order.
+fn str_rec(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte('S')
+    grafel.wire.put_str(mut out, std.bytes.of_str(s))
+}
+
+fn num_rec(mut out: std.bytes.Bytes, tag: u8, vals: [u64]) {
+    out.push_byte(tag)
+    for v in vals { grafel.wire.put_uvarint(mut out, v) }
+}
+
+fn lean_of(strs: [str], recs: [(u8, [u64])]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("GPLF")
+    out.push_byte(1)
+    out.push_byte(0)
+    out.push_byte(0)
+    out.push_byte(0)
+    for s in strs { str_rec(mut out, s) }
+    for r in recs { num_rec(mut out, r.0, r.1) }
+    out.into_vec()
+}
+
+fn one_path() -> Set<str> {
+    let paths: Set<str> = Set.new()
+    let _ = paths.insert("src/A.java")
+    paths
+}
+
+test "two lean.facts that number the same nodes in another way give the same texts" {
+    // Node numbers: repo 0, folder 1, file 2, then Foo 3 and m 4 (A); Bar 3, Foo 4, m 5 (B).
+    // N: kind, form, owner+1, file+1, name, extra+1 (0), line, length. L: source, kind, bound, target, line.
+    let a = lean_of(["", "src", "A.java", "Foo", "m", "Bar", "Ext", "needs", "yes"], [
+        ('N', [0, 0, 0, 0, 0, 0, 0, 0]),
+        ('N', [1, 0, 1, 0, 1, 0, 0, 0]),
+        ('N', [2, 1, 2, 0, 2, 0, 0, 0]),
+        ('N', [3, 1, 3, 3, 3, 0, 1, 10]),
+        ('N', [4, 6, 4, 3, 4, 0, 2, 5]),
+        ('N', [3, 1, 3, 3, 5, 0, 6, 4]),
+        ('L', [4, 1, 2, 10, 3]),
+        ('L', [4, 1, 5, 13, 4]),
+        ('F', [3, 4, 5, 1]),
+        ('P', [4, 7, 8]),
+    ])
+    let b = lean_of(["yes", "needs", "Bar", "Ext", "m", "Foo", "A.java", "src"], [
+        ('N', [0, 0, 0, 0, 0, 0, 0, 0]),
+        ('N', [1, 0, 1, 0, 7, 0, 0, 0]),
+        ('N', [2, 1, 2, 0, 6, 0, 0, 0]),
+        ('N', [3, 1, 3, 3, 2, 0, 6, 4]),
+        ('N', [3, 1, 3, 3, 5, 0, 1, 10]),
+        ('N', [4, 6, 5, 3, 4, 0, 2, 5]),
+        ('L', [5, 1, 2, 6, 3]),
+        ('L', [5, 1, 5, 7, 4]),
+        ('F', [4, 4, 2, 1]),
+        ('P', [5, 1, 0]),
+    ])
+    let got_a = world_said(a.view_of(), one_path())?
+    let got_b = world_said(b.view_of(), one_path())?
+    assert got_a == got_b
+    assert got_a.len() == 8
+}

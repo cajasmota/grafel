@@ -137,6 +137,12 @@ The linker reads a frame with `src/link/world_frame.blood`: `said` gives the wor
 - The result is in the order of syntax.facts. It gives up with a `why` for a new file, for a world over 500 files, and for a frame that does not read.
 - `file.frame` is a hash, so the place of a frame is always taken from syntax.index.
 
+**The world folder (`grafel.world.world_make`).** `<dir>/world/<lang>/syntax.facts` holds the frames of the chosen files in syntax.facts order, each with its length before it; `src.path` is copied, and `files.record` and `files.run` of `<dir>` go to `<dir>/world/`, so a linker that reads the folder above finds them. Nothing else is copied.
+
+**Text of a world (`grafel.world.world_said`).** For the nodes of some paths, one sorted line each, with no node numbers. A node: `path|kind|form|shown name|which|line|length`, where `which` counts the nodes with the same path, kind, form and shown name, by line then length. A link under its node: `link kind|target|line|bound`, its target being the target's node text without line and length, or the name of an outside target. A field: `field name type line`. A fact beside: `fact key value`; its subject is a node, or a link when its top bit is set (the link's place among the L records). Records: S a string, N a node, L a link, F a field, P a fact beside; R (rule numbers) and X (cross records) are not needed and are skipped.
+
+**`grafel stage-world <lang> <dir> <path>...`** (hidden, `src/index/hidden.blood`) prints one line per path: `same <files> <path>` when the world's links are the known ones, `other <files> <path>` with up to five lines `- known` or `+ world` after it, or `none <reason> <path>` (not in the index, a new file, more than 500 files, or the linker failed). `<files>` is the number of files in the world. The folder `<dir>/world` is removed at the end.
+
 ## Expressions
 One tag byte, then strings. `grafel.wire.op` writes them, `grafel.wire.parts` reads them. `?` alone means "not worth describing".
 

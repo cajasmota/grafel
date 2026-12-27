@@ -222,6 +222,8 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "stage-db-edit" => run_stage(a, "")?,
         "stage-db-search" => run_stage(a, "")?,
         "stage-db-finish" => run_stage(a, "")?,
+        // grafel stage-world <lang> <dir> <path>...   does a small world give the known links; for checking, no index runs it
+        "stage-world" => world_cmd(a)?,
         // grafel refresh <root> <dir> <status> <token>   the index in another process, for a question
         "refresh" => {
             if a.len() != 5 { fail Usage { why: usage_groups() } }

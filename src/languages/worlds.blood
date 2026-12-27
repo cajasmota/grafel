@@ -1,0 +1,14 @@
+/// What each language says about its small world (docs/formats.md, "The small world").
+namespace grafel.languages
+
+/// The languages that link a changed file in a small world, and which files belong to it.
+pub fn world_ways(lang: str) -> Option<grafel.world.Ways> {
+    match lang {
+        "java" => .Some(grafel.world.Ways { by_package: true, always: "" }),
+        "csharp" => .Some(grafel.world.Ways { by_package: false, always: "GlobalUsings" }),
+        _ => .None,
+    }
+}
+
+/// Whether the linker of a language is started by its own branch and not by `resolve_run`.
+pub fn world_own(lang: str) -> bool { lang == "csharp" }

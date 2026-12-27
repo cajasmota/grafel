@@ -50,18 +50,7 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
         let held = stage_lock(v[2])?
         defer std.sys.Fs.close_quiet(move held)
         label = "resolve ${v[1]}"
-        if v[1] == "csharp" {
-            let s = grafel.resolve.csharp.run(v[2])?
-            grafel.lean.names_write(v[2], "csharp")?
-            let lines = grafel.linkrules.rule_lines(s.rules)
-            if lines.len() > 0 {
-                let logdir = try { std.path.parent(v[2].clone())? } catch { std.NotFound { .. } => v[2].clone() }
-                grafel.log_text(logdir, "${std.text.join(lines, "\n")}\n")?
-            }
-            ran = true
-        } else {
-            ran = lean_resolve_lang(v[1], v[2], o.files)?
-        }
+        ran = link_one(v[1], v[2], o.files)?
     } else if what == "stage-step" {
         if v.len() < 5 { fail Usage { why: usage() } }
         let held = stage_lock(v[3])?
@@ -184,4 +173,92 @@ priv fn values_eval_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.s
     let langs: Vec<str> = []
     for i in 2..a.len() { langs.push(a[i].clone()) }
     grafel.values.print_eval(a[1], langs.view_of())?
+}
+
+/// Links the folder of a small world. Its files are chosen already: no record is kept and git is not asked.
+priv fn world_link(lang: str, wdir: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
+    if grafel.languages.world_own(lang) { let _ = link_one(lang, wdir, "")? } else { let _ = resolve_run(lang, wdir)? }
+}
+
+/// Links one language. False when nothing it read has changed.
+priv fn link_one(lang: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
+    if lang == "csharp" {
+        let s = grafel.resolve.csharp.run(dir)?
+        grafel.lean.names_write(dir, "csharp")?
+        let lines = grafel.linkrules.rule_lines(s.rules)
+        if lines.len() > 0 {
+            let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
+            grafel.log_text(logdir, "${std.text.join(lines, "\n")}\n")?
+        }
+        true
+    } else {
+        lean_resolve_lang(lang, dir, files)?
+    }
+}
+
+/// The texts of one path in a lean.facts file (grafel.world.world_said).
+priv fn world_texts(file: str, path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let paths: Set<str> = Set.new()
+    let _ = paths.insert(path.clone())
+    grafel.world.world_said(std.sys.Fs.read(file)?.view_of(), paths)?
+}
+
+/// Removes the world folder; the command defers it, so it goes also after an error.
+priv fn world_clear(root: str) needs { std.sys.Fs } {
+    try { if std.sys.Fs.exists(root.clone())? { std.sys.Fs.remove_tree(root.clone())? } } catch { _ => () }
+}
+
+/// The lines for one path: `same`, or `other` with up to five lines that differ, or `none` with the reason.
+priv fn world_line(lang: str, dir: str, path: str, ways: grafel.world.Ways) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.sqlite.DbFlat }
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError, grafel.world.Stop, grafel.rules.BadRule, grafel.emit.BadEmit } {
+    let entries = grafel.world.places(dir.clone(), lang.clone())?
+    let place: Option<grafel.world.Place> = .None
+    for e in entries { if e.path == path { place = .Some(e.place) } }
+    let .Some(p) = place else { return "none not in the index $path" }
+    let fd = std.sys.Fs.open("$dir/$lang/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let s = grafel.world.said(grafel.world.read_frame(fd, p, path.clone())?.view_of())?
+    let picked = grafel.world.pick(dir.clone(), lang.clone(), [s], ways)
+    if picked.why != "" { return "none ${picked.why} $path" }
+    let n = picked.files.len()
+    let wdir = grafel.world.world_make(dir.clone(), lang.clone(), picked.files, Map.new())?
+    let linked = try { world_link(lang.clone(), wdir.clone())?; "" } catch {
+        grafel.emit.BadEmit { why } => "the linker failed: $why",
+        grafel.rules.BadRule { file, why } => "the linker failed: $file: $why",
+        grafel.wire.Corrupt { at } => "the linker failed: a file does not read at $at",
+        std.sys.IoError { .. } => "the linker failed: a file does not read",
+        Usage { why } => "the linker failed: $why",
+    }
+    if linked != "" { return "none $linked $path" }
+    let known = world_texts("$dir/$lang/lean.facts", path.clone())?
+    let world = world_texts("$wdir/lean.facts", path.clone())?
+    if known == world { return "same $n $path" }
+    let mine: Set<str> = Set.new()
+    for t in known { let _ = mine.insert(t.clone()) }
+    let theirs: Set<str> = Set.new()
+    for t in world { let _ = theirs.insert(t.clone()) }
+    let lines: Vec<str> = []
+    for t in known { if !theirs.contains(t.clone()) && lines.len() < 5 { lines.push("- $t") } }
+    for t in world { if !mine.contains(t.clone()) && lines.len() < 5 { lines.push("+ $t") } }
+    let text = "other $n $path"
+    for l in lines { text = "$text\n$l" }
+    text
+}
+
+/// `grafel stage-world <lang> <dir> <path>...`: for each path, the small world of its file linked by the language's
+/// linker, and whether its links are the known ones. <dir> is the folder of the whole index.
+priv fn world_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.sqlite.DbFlat }
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError, grafel.rules.BadRule, grafel.emit.BadEmit } {
+    if a.len() < 4 { fail Usage { why: usage() } }
+    let lang = a[1].clone()
+    let dir = a[2].clone()
+    let .Some(ways) = grafel.languages.world_ways(lang.clone()) else { fail Usage { why: "stage-world: no small world for $lang\n${usage()}" } }
+    defer world_clear("$dir/world")
+    for i in 3..a.len() {
+        let line = try { world_line(lang.clone(), dir.clone(), a[i].clone(), ways.clone())? } catch { grafel.world.Stop { why } => "none $why ${a[i]}", _ => ?, }
+        std.sys.Stdio.write_out("$line\n")?
+    }
 }

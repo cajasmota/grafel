@@ -1,0 +1,178 @@
+/// The small world as a folder the linkers read, and what a lean.facts says about the nodes of some files.
+/// Nothing here runs a linker; the caller does that on the folder (docs/formats.md, "The small world").
+namespace grafel.world
+
+/// Writes `<dir>/world/<lang>` with the frames of `files` in syntax.facts order; a record of `instead` takes its path's place.
+/// The linkers read files.record and files.run from the folder above it (docs/formats.md, "The small world").
+pub fn world_make(dir: str, lang: str, files: [str], instead: Map<str, [u8]>) -> str needs { std.sys.Fs }
+    fails { Stop, std.sys.IoError, grafel.wire.Corrupt } {
+    let root = "$dir/world"
+    let out = "$root/$lang"
+    if std.sys.Fs.exists(root.clone())? { std.sys.Fs.remove_tree(root.clone())? }
+    std.sys.Fs.make_dir_all(out.clone())?
+    let entries = places(dir, lang)?
+    let want: Set<str> = Set.new()
+    for f in files { let _ = want.insert(f.clone()) }
+    let fd = std.sys.Fs.open("$dir/$lang/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let body = std.bytes.Bytes.new()
+    let found: u64 = 0
+    for e in entries {
+        if !want.contains(e.path.clone()) { continue }
+        found += 1
+        let got = instead.get_view(e.path.clone())
+        if got is .Some(frame) {
+            put_frame(mut body, frame)
+        } else {
+            put_frame(mut body, read_frame(fd, e.place, e.path.clone())?.view_of())
+        }
+    }
+    if found != want.len() { fail Stop { why: "a file of the world is not in syntax.index" } }
+    std.sys.Fs.write("$out/syntax.facts", body.into_vec())?
+    let src = "$dir/$lang/src.path"
+    if std.sys.Fs.exists(src.clone())? { std.sys.Fs.write("$out/src.path", std.sys.Fs.read(src)?)? }
+    for name in ["files.record", "files.run"] {
+        let from = "$dir/$name"
+        if std.sys.Fs.exists(from.clone())? { std.sys.Fs.write("$root/$name", std.sys.Fs.read(from)?)? }
+    }
+    out
+}
+
+/// A frame as syntax.facts has it: four bytes of length, the least significant first, then the record.
+fn put_frame(mut out: std.bytes.Bytes, record: [u8]) {
+    out.push_u32_le(record.len().to_u32())
+    out.push_bytes(record)
+}
+
+/// A node of a lean.facts with its numbers as the record gives them.
+priv struct WNode { kind: u8, form: u8, owner: u32, file: u32, name: u32, line: u32, length: u32 }
+
+/// A link: its source node, kind, bound, target (2 * node, or 2 * string + 1 for an outside name) and line.
+priv struct WLink { src: u32, kind: u8, bound: u8, to: u64, line: u32 }
+
+/// A field of a node: its owner, name string, type string and line.
+priv struct WField { owner: u32, name: u32, typ: u32, line: u32 }
+
+/// A fact beside: its subject (a node, or with the top bit a link by its place), key and value strings.
+priv struct WFact { subject: u32, key: u32, value: u32 }
+
+/// The texts of what a lean.facts says about the nodes of `paths`, sorted and without node numbers (docs/formats.md, "The small world").
+/// S string, N node, L link, F field, P fact beside (a top-bit subject is a link by its place), R the text of a rule; X is skipped.
+pub fn world_said(facts: [u8], paths: Set<str>) -> Vec<str> fails { grafel.wire.Corrupt } {
+    if facts.len() < 8 || !facts.starts_with(b"GPLF") { fail grafel.wire.Corrupt { at: 0 } }
+    let strs: Vec<str> = []
+    let nodes: Vec<WNode> = []
+    let links: Vec<WLink> = []
+    let fields: Vec<WField> = []
+    let beside: Vec<WFact> = []
+    let rules: Vec<u32> = []
+    let at: u64 = 8
+    let r = grafel.lean.empty_rec()
+    while grafel.lean.next_rec(facts, mut at, false, mut r)? {
+        let t = r.tag
+        if t == 'S' {
+            strs.push(std.text.from_utf8_lossy(facts[r.text.from..r.text.to]))
+        } else if t == 'N' {
+            nodes.push(WNode { kind: r.node.kind, form: r.node.form, owner: r.node.owner, file: r.node.file,
+                name: r.node.name, line: r.node.line, length: r.node.length })
+        } else if t == 'L' {
+            links.push(WLink { src: r.a, kind: r.kind, bound: r.bound, to: r.to, line: r.d })
+        } else if t == 'F' {
+            fields.push(WField { owner: r.a, name: r.b, typ: r.c, line: r.d })
+        } else if t == 'R' {
+            rules.push(r.a)
+        } else if t == 'P' {
+            beside.push(WFact { subject: r.a, key: r.b, value: r.c })
+        }
+    }
+    let ws = nodes.view_of()
+    let paths_of: Vec<str> = []
+    let ids: Vec<str> = []
+    // The order is the key, then line and length, so the same nodes give the same `which` whatever their numbers.
+    let keyed: Vec<(str, u32, u32, u64)> = []
+    for i in 0..nodes.len() {
+        let p = path_of(ws, strs.view_of(), i)
+        let s = shown(ws, strs.view_of(), i)
+        keyed.push(("$p|${nodes[i].kind}|${nodes[i].form}|$s", nodes[i].line, nodes[i].length, i))
+        paths_of.push(p)
+        ids.push(s)
+    }
+    keyed.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)).then(a.2.cmp(b.2)) }
+    let which: Vec<u32> = []
+    for i in 0..nodes.len() { which.push(0) }
+    let k: u32 = 0
+    for i in 0..keyed.len() {
+        if i > 0 && keyed[i].0 != keyed[i - 1].0 { k = 0 } else if i > 0 { k += 1 }
+        which[keyed[i].3] = k
+    }
+    let idents: Vec<str> = []
+    for i in 0..nodes.len() {
+        idents.push("${paths_of[i]}|${nodes[i].kind}|${nodes[i].form}|${ids[i]}|${which[i]}")
+    }
+    let out: Vec<str> = []
+    let link_lines: Vec<str> = []
+    for l in links.view_of() {
+        let target = if l.to % 2 == 0 { idents[l.to / 2].clone() } else { strs[(l.to - 1) / 2].clone() }
+        let node = l.src.to_u64()
+        // From 16 to 239 a link names its rule by the place in this file's list of rules.
+        let k = l.bound.to_u64()
+        let bound = if k >= 16 && k <= 239 && k - 16 < rules.len() { strs[rules[k - 16].to_u64()].clone() } else { "$k" }
+        link_lines.push("${idents[node]}|${nodes[node].line}|${nodes[node].length} link ${l.kind}|$target|${l.line}|$bound")
+    }
+    for i in 0..nodes.len() {
+        if !paths.contains(paths_of[i].clone()) { continue }
+        let text = "${idents[i]}|${nodes[i].line}|${nodes[i].length}"
+        out.push(text.clone())
+    }
+    for f in fields.view_of() {
+        let owner = f.owner.to_u64()
+        if paths.contains(paths_of[owner].clone()) {
+            out.push("${idents[owner]}|${nodes[owner].line}|${nodes[owner].length} field ${strs[f.name.to_u64()]} ${strs[f.typ.to_u64()]} ${f.line}")
+        }
+    }
+    for k in 0..links.len() {
+        let node = links[k].src.to_u64()
+        if paths.contains(paths_of[node].clone()) { out.push(link_lines[k].clone()) }
+    }
+    for x in beside.view_of() {
+        let key = strs[x.key.to_u64()].clone()
+        let value = strs[x.value.to_u64()].clone()
+        if x.subject & 2147483648 != 0 {
+            let k = (x.subject & 2147483647).to_u64()
+            if k < link_lines.len() && paths.contains(paths_of[links[k].src.to_u64()].clone()) {
+                out.push("${link_lines[k]} fact $key $value")
+            }
+        } else if paths.contains(paths_of[x.subject.to_u64()].clone()) {
+            out.push("${idents[x.subject.to_u64()]}|${nodes[x.subject.to_u64()].line}|${nodes[x.subject.to_u64()].length} fact $key $value")
+        }
+    }
+    out.sort()
+    out
+}
+
+/// The names from the repository down, joined by `/`, for a folder or a file.
+priv fn chain(nodes: [WNode], strs: [str], i: u32) -> str {
+    let n = nodes[i.to_u64()]
+    let own = strs[n.name.to_u64()].clone()
+    if n.owner == grafel.lean.NONE_NODE || nodes[n.owner.to_u64()].kind == 0 { return own }
+    "${chain(nodes, strs, n.owner)}/$own"
+}
+
+/// The path of the file a node is in: a folder or a file is its own path.
+priv fn path_of(nodes: [WNode], strs: [str], i: u64) -> str {
+    let n = nodes[i]
+    if n.kind == 1 || n.kind == 2 { return chain(nodes, strs, i.to_u32()) }
+    if n.file == grafel.lean.NONE_NODE { return "" }
+    chain(nodes, strs, n.file)
+}
+
+/// The shown name: a member of a type is the type's shown name and its own name, joined by `.`.
+priv fn shown(nodes: [WNode], strs: [str], i: u64) -> str {
+    let n = nodes[i]
+    if n.kind == 1 || n.kind == 2 { return chain(nodes, strs, i.to_u32()) }
+    let own = strs[n.name.to_u64()].clone()
+    if n.owner != grafel.lean.NONE_NODE && nodes[n.owner.to_u64()].kind == 3 {
+        return "${shown(nodes, strs, n.owner.to_u64())}.$own"
+    }
+    own
+}
