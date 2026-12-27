@@ -186,9 +186,14 @@ def edit_one(name):
         def without_call():
             # A call that goes from a file no following of values reads: the graph must not change, and no step may run.
             with open(fill0, "w", encoding="utf-8", newline="") as f: f.write(filler(0, ext))
+        def comment_fill0():
+            # The same file again: the step must judge this edit from the state the last quiet edit left, not the old one.
+            with open(fill0, encoding="utf-8", newline="") as f: text = f.read()
+            with open(fill0, "w", encoding="utf-8", newline="") as f: f.write(text + add_comment("", fill0))
         steps = [(f"comment added to {first}", comment, True, False), (f"{first} deleted", delete, False, False), (f"{first} back as it was, {last} got a function", back_and_function, True, False),
                  (f"comment added at the top of {last}", top_comment, True, False), (f"comment added above the first class or function of {last}", middle_comment, True, True),
-                 (f"{FILL}/fill0 no longer calls fill1", without_call, True, True)]
+                 (f"{FILL}/fill0 no longer calls fill1", without_call, True, True),
+                 (f"a comment at the end of {FILL}/fill0 after that", comment_fill0, True, True)]
         for k, (label, step, edit_step, quiet) in enumerate(steps, 1):
             if step() is False: continue
             run("git", "add", "-A", cwd=p)

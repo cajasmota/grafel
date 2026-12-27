@@ -62,12 +62,14 @@ pub fn hex(b: [u8]) -> str {
 
 priv fn seen_path(out: str) -> str { "$out/seen" }
 priv fn made_for_path(out: str) -> str { "$out/seen.graph" }
+/// The rows of unread files whose edits concerned nobody since the last run: they stand for `files` of `seen`.
+priv fn quiet_path(out: str) -> str { "$out/seen.quiet" }
 
 /// Inputs that `graph.changed` speaks about.
 priv fn is_facts(name: str) -> bool { name.ends_with("/syntax.facts") || name.ends_with("/lean.facts") || name.ends_with("/lean.names") }
 
 fn seen_forget(out: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    for p in [seen_path(out), made_for_path(out)] { if std.sys.Fs.exists(p)? { std.sys.Fs.remove(p)? } }
+    for p in [seen_path(out), made_for_path(out), quiet_path(out)] { if std.sys.Fs.exists(p)? { std.sys.Fs.remove(p)? } }
 }
 
 fn seen_write(dir: str, out: str, inputs: [str], s: Seen) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
@@ -136,7 +138,7 @@ pub fn merge(mut c: Concern, r: Concern) {
 
 /// Why the step must run after this edit, and what in it is concerned.
 fn touched(dir: str, out: str, checked: bool) -> Concern
-    needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    needs { std.sys.Clock, std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let changed = std.path.join(dir, "graph.changed")
     for p in [changed.clone(), seen_path(out), made_for_path(out)] { if !std.sys.Fs.exists(p)? { return all_because("no record of the last run") } }
     let lines = read_lines(changed)?
@@ -162,6 +164,14 @@ fn touched(dir: str, out: str, checked: bool) -> Concern
             _ => {},
         }
     }
+    if std.sys.Fs.exists(quiet_path(out))? {
+        for l in read_lines(quiet_path(out))? {
+            if l == "" { continue }
+            let p = l.split("\t")
+            if p.len() != 2 { return all_because("the record of the last run has another form") }
+            if was.files.get_cloned(p[1].clone()) is .Some(_) { was.files.insert(p[1].clone(), p[0].clone()) }
+        }
+    }
     let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
     defer db.close_keep()?
     let files: Set<str> = Set.new()
@@ -173,15 +183,37 @@ fn touched(dir: str, out: str, checked: bool) -> Concern
         merge(mut c, line_touches(db, was, p)?)
     }
     let base = read_lines(made_for_path(out))?[0].clone()
-    let f = files_touch(dir, base, was, files)?
+    let noted: Map<str, str> = []
+    let f = files_touch(dir, base, was, files, mut noted)?
     merge(mut c, f)
+    if c.why == "" && noted.len() > 0 { write_quiet(out, noted)? }
     c
+}
+
+/// Writes seen.quiet: the lines it has for other paths, then `noted` (path to rows), sorted by path.
+priv fn write_quiet(out: str, noted: Map<str, str>) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    if std.sys.Fs.exists(quiet_path(out))? {
+        for l in read_lines(quiet_path(out))? {
+            if l == "" { continue }
+            let p = l.split("\t")
+            if noted.get_cloned(p[1].clone()) is .Some(_) { continue }
+            b.push_str("$l\n")
+        }
+    }
+    let ps: Vec<str> = []
+    for k in noted.keys_view() { ps.push(k.clone()) }
+    ps.sort_by { a, c => a.cmp(c) }
+    for p in ps {
+        if noted.get_cloned(p.clone()) is .Some(rows) { b.push_str("$rows\t$p\n") }
+    }
+    grafel.facts.write_publish(quiet_path(out), b.view_of())?
 }
 
 /// The old and the new frame of a file that was not read.
 priv struct FramePair { before: Vec<u8>, after: Vec<u8> }
 
-priv fn files_touch(dir: str, base: str, was: Before, files: Set<str>) -> Concern needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn files_touch(dir: str, base: str, was: Before, files: Set<str>, mut noted: Map<str, str>) -> Concern needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let found: Vec<(str, Mark)> = []
     for lang in grafel.lean.langs() {
         let l = lang.clone()
@@ -205,9 +237,10 @@ priv fn files_touch(dir: str, base: str, was: Before, files: Set<str>) -> Concer
         } else if was.files.get_cloned(m.path.clone()) is .Some(rows) {
             if rows != m.rows {
                 match names_kinds(was.names.clone(), x.0.clone()) {
-                    .None => continue,
+                    .None => { noted.insert(m.path.clone(), m.rows.clone()); continue },
                     .Some(kinds) => {
                         if !unread_quiet(pairs.clone(), m.path.clone(), rows, kinds)? { return all_because("${m.path} has other imports, names or types") }
+                        noted.insert(m.path.clone(), m.rows.clone())
                     },
                 }
             }

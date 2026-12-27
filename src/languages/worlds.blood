@@ -14,3 +14,7 @@ pub fn world_ways(lang: str) -> Option<grafel.world.Ways> {
 
 /// Whether the linker of a language is started by its own branch and not by `resolve_run`.
 pub fn world_own(lang: str) -> bool { lang == "csharp" }
+
+/// The kinds of rows of a file that following values has not read but looks at (`names` in docs/formats.md): imports only of
+/// C#; types by name of Java and Go, so every kind; no types of the others.
+pub fn unread_names() -> Vec<str> { ["csharp=I", "go", "java", "python=PIeCN", "typescript=PIeCN"] }

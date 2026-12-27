@@ -88,6 +88,8 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 | `kind <n>`, `fact <key>` | a node of this kind, or a fact of this name, changed |
 | `names <languages>` | a file of one of these languages that the step did not read has other imports, exports, types, package or called names (`names *`: every language; `names` with nothing after it: none). `lang=KINDS` names only some rows of that language: `P`, `T`, `I`, `E` (in order), `e` (the E rows that pass on a module, and whether there is any E row), `C` and `N` (a name that came); a plain language is every kind |
 
+`seen.quiet` (beside `seen`) holds `<rows> <path>` (tab-separated) for each unread file whose `rows` changed without concern; its lines replace the `rows` of `seen` for the same paths, and a run that starts removes it.
+
 `lines` says whether the result holds absolute lines (`lines true`, the default; CDK and documents). `moved` is `whole` without its places
 (line and offset numbers, and the line steps of a calls tree), so a comment above a function moves none of it. A step that
 holds no absolute line says `lines false`, and then only `moved` decides for a read file, and a `linkline` row never does.

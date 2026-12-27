@@ -487,8 +487,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     seen.kinds.push(7)
     seen.facts.push("http")
     seen.lines = false
-    // Only imports of C# are read from an unread file; TypeScript and Python also read their exports with a module and their calls.
-    seen.names = ["csharp=I", "go", "java", "python=PIeCN", "typescript=PIeCN"]
+    seen.names = grafel.languages.unread_names()
     let got = needs_http_facts(root, dir, out.clone(), c, mut said, mut seen)?
     let needs = got.0
     let lost = got.1
