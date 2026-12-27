@@ -54,6 +54,17 @@ fn docs_lean_files(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.Io
     out
 }
 
+/// The `lean.names` of each language whose `lean.facts` is there: what the plan decides on, not the bodies (see docs_read_lean).
+fn docs_lean_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    let names = grafel.syntax.names()
+    names.sort_by { a, b => a.cmp(b) }
+    for l in names {
+        if std.sys.Fs.exists(std.path.join(dir, "$l/lean.facts"))? { out.push(std.path.join(dir, "$l/lean.names")) }
+    }
+    out
+}
+
 fn docs_entity_files(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = []
     let cross = std.path.join(dir, "cross")
@@ -188,7 +199,7 @@ fn docs_plan(root: str, dir: str, classes: Map<str, DocClass>) -> DocsPlan
         record.push(std.path.join(root.clone(), rel.clone()))
     }
     for p in docs_entity_files(dir)? { docs_add_name(mut record, p) }
-    for p in docs_lean_files(dir)? { docs_add_name(mut record, p) }
+    for p in docs_lean_names(dir)? { docs_add_name(mut record, p) }
     docs_add_name(mut record, "rules/documents/cloudformation.json")
     docs_add_name(mut record, "rules/cdk/aws.json")
     let uniq: Vec<str> = []
@@ -316,6 +327,7 @@ pub fn docs_stale(root: str, dir: str, names: [str]) -> bool
         .None => return true,
     }
     if !docs_same_classes(root.clone(), names, old.clone())? { return true }
+    if grafel.lean.names_missing(dir.clone(), grafel.syntax.names())? { return true }
     let plan = docs_plan(root, dir.clone(), old.clone())?
     if !grafel.facts.unit_holds("$out/unit.record", plan.head, plan.names, "$out/inputs", docs_outs(out)) {
         return true
@@ -342,6 +354,7 @@ pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
     let plan = docs_plan(root.clone(), dir.clone(), scan.classes.clone())?
     let record = "$out/unit.record"
     let held = grafel.facts.unit_holds(record.clone(), plan.head.clone(), plan.names.clone(), "$out/inputs", docs_outs(out.clone()))
+        && !grafel.lean.names_missing(dir.clone(), grafel.syntax.names())?
     if held && !scan.changed_docs {
         if scan.changed_record || !had_record { docs_classes_save(rec_path, scan.classes)? }
         for line in docs_lines(std.sys.Fs.read("$out/said.txt")?.view_of()) {

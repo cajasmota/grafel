@@ -85,7 +85,7 @@ priv fn lean_resolve_lang(lang: str, dir: str, files: str) -> bool needs { std.s
     let names = resolve_inputs(lang, dir, files)?
     let logdir = try { std.path.parent(dir.clone())? } catch { std.NotFound { .. } => dir.clone() }
     let said = std.path.join(dir, "resolve.said")
-    let outs: Vec<str> = [std.path.join(dir, "lean.facts"), said.clone()]
+    let outs: Vec<str> = [std.path.join(dir, "lean.facts"), std.path.join(dir, "lean.names"), said.clone()]
     // The names are part of the identity, so a go.mod that comes or goes gives another record, not a shifted one.
     let unit = "resolve $lang"
     for n in names.clone() { unit = "$unit\n$n" }

@@ -301,7 +301,7 @@ pub fn lean_run(dir: str) -> Stats
 {
     let rules = load_rules()?
     let s = lean_write(dir, rules)?
-    let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
+    grafel.lean.publish_lean(dir, "go")?
     s
 }
 

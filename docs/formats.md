@@ -588,6 +588,8 @@ Line numbers of a rule node are those of its annotation. A node's `file` for a r
 
 Within a file, imports are written sorted by their full text.
 
+**`lean.names`** (beside `lean.facts`, written by the same step): 32 bytes, the sha256 of one entry per node, in node order, for the nodes of kind 1 (folder), 2 (file), 3 (type), 4 (function) and 7 (endpoint). An entry holds the kind, form and owner's kind (255 for none), the shown name, the path, and the identity when the node has one. These are the columns the documents and CDK read; a line number is not one of them. An edit inside a function leaves it as it was; a rename, a move or another order changes it. The documents and CDK decide on it, and read `lean.facts` when they run. A language with a `lean.facts` and no `lean.names` is an index of an older program: they run.
+
 ## Graph facts of several languages
 Extends "Graph facts" above; what is not said here is as there. `<dir>/<lang>/lean.facts` for each language and `<dir>/cross/lean.facts`.
 

@@ -1,0 +1,62 @@
+/// `lean.names` of a language: the sha256 of the columns that the documents and CDK take from its folders, files, types,
+/// functions and endpoints, in node order. They read those columns and not the bodies, so an edit inside a function
+/// leaves it as it was. The order is in the hash: the same functions in another order is another value.
+namespace grafel.lean
+
+/// The kinds whose columns are taken: folders, files, types, functions and endpoints (docs/formats.md).
+fn names_kind(kind: u8) -> bool { kind == 1 || kind == 2 || kind == 3 || kind == 4 || kind == 7 }
+
+/// The columns of one node: its kind, form and owner's kind, its shown name, its path and its identity (when it has one).
+fn names_line(p: Part, v: u32, mut hb: std.bytes.Bytes, mut out: std.bytes.Bytes) {
+    let n = p.nodes[v.to_u64()]
+    if !names_kind(n.kind) { return }
+    let owner_kind: u8 = if n.owner == NONE_NODE { 255 } else { p.nodes[n.owner.to_u64()].kind }
+    out.push_byte(n.kind)
+    out.push_byte(n.form)
+    out.push_byte(owner_kind)
+    let shown = std.bytes.Bytes.new()
+    Part.shown(p, v, mut shown)
+    grafel.wire.put_str(mut out, shown.view_of())
+    let path = std.bytes.Bytes.new()
+    Part.path(p, v, mut path)
+    grafel.wire.put_str(mut out, path.view_of())
+    if Part.identity(p, v, mut hb) {
+        out.push_byte(1)
+        grafel.wire.put_str(mut out, hb.view_of())
+    } else {
+        out.push_byte(0)
+    }
+}
+
+/// The 32 bytes of `lean.names` for the `lean.facts` bytes of `lang`.
+fn names_of(lang: str, file: [u8]) -> std.bytes.Bytes fails { grafel.wire.Corrupt } {
+    let p = part_parse(lang, file)?
+    let cols = std.bytes.Bytes.new()
+    let hb = std.bytes.Bytes.new()
+    for v in 0..p.nodes.len() { names_line(p, v.to_u32(), mut hb, mut cols) }
+    let sum = std.bytes.Bytes.new()
+    sum.push_bytes(std.crypto.sha256(cols.view_of()))
+    sum
+}
+
+/// Writes `<dir>/lean.names` from `<dir>/lean.facts`, which the language has just published. `dir` is the language's folder.
+pub fn names_write(dir: str, lang: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let file = std.sys.Fs.read("$dir/lean.facts")?
+    let sum = names_of(lang, file.view_of())?
+    grafel.facts.write_publish("$dir/lean.names", sum.view_of())?
+}
+
+/// Publishes `<dir>/lean.facts` from its tmp file (the same bytes keep the old one), then writes its `lean.names`.
+pub fn publish_lean(dir: str, lang: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let _ = grafel.facts.publish("$dir/lean.facts.tmp", "$dir/lean.facts")?
+    names_write(dir, lang)?
+}
+
+/// True when a language has a `lean.facts` in `dir` and no `lean.names` beside it: an index of an older program. Its
+/// readers run again then, and the next write of `lean.facts` brings the names.
+pub fn names_missing(dir: str, langs: [str]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    for l in langs {
+        if std.sys.Fs.exists("$dir/$l/lean.facts")? && !std.sys.Fs.exists("$dir/$l/lean.names")? { return true }
+    }
+    false
+}

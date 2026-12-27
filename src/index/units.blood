@@ -22,10 +22,10 @@ priv fn write_lines(path: str, lines: [str]) needs { std.sys.Clock, std.sys.Fs }
 }
 
 /// What CDK reads besides the rule table and the files it lists in `cross/cdk/inputs`: the TypeScript facts and the first
-/// pass's trees (a CDK file, a new or a removed one, changes these), and the lean form of every language (its entities).
+/// pass's trees, and the `lean.names` of every language (its files and functions, not their bodies).
 priv fn cdk_names(dir: str, langs: [str]) -> Vec<str> {
     let out: Vec<str> = [std.path.join(dir, "typescript/syntax.facts"), std.path.join(dir, "typescript/syntax.extra")]
-    for l in langs { out.push(std.path.join(dir, "$l/lean.facts")) }
+    for l in langs { out.push(std.path.join(dir, "$l/lean.names")) }
     out
 }
 
@@ -43,7 +43,7 @@ pub fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str = "") ->
         for n in names.clone() { unit = "$unit\n$n" }
         let head = grafel.facts.unit_head(unit)
         let record = "$out/unit.record"
-        if grafel.facts.unit_holds(record, head, names.clone(), "$out/inputs", outs.clone()) {
+        if grafel.facts.unit_holds(record, head, names.clone(), "$out/inputs", outs.clone()) && !grafel.lean.names_missing(dir, langs.clone())? {
             let b = std.bytes.Bytes.new()
             for line in lines_of(std.sys.Fs.read("$out/said.txt")?.view_of()) { b.push_str("grafel: $line\n") }
             log_append(log_file(dir), b.view_of())?

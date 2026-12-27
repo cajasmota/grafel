@@ -1,0 +1,29 @@
+namespace grafel.lean
+
+// A lean.facts with a file and a function; `call` adds a call inside the function, a change of its body only.
+fn names_sample(fname: str, call: bool) -> Vec<u8> {
+    let f = facts_new()
+    let root = Facts.str(mut f, "")
+    let repo = Facts.node(mut f, 0, 0, NONE_NODE, NONE_NODE, root, NONE_NODE, 0, 0)
+    let empty = Facts.str(mut f, "")
+    let file_name = Facts.str(mut f, "a.go")
+    let file = Facts.node(mut f, 2, 4, repo, NONE_NODE, file_name, empty, 1, 9)
+    let func_name = Facts.str(mut f, fname)
+    let func = Facts.node(mut f, 4, 12, file, file, func_name, NONE_NODE, 2, 3)
+    if call { Facts.link(mut f, func, 1, 1, 0, 3) }
+    f.buf.into_vec()
+}
+
+fn names_hex(x: std.bytes.Bytes) -> str {
+    let o = std.bytes.Bytes.new()
+    for b in x.view_of() { o.push_hex(b.to_u64(), 2, .Lower) }
+    o.into_str_lossy()
+}
+
+test "a changed body leaves lean.names the same, a renamed function does not" {
+    let before = names_hex(names_of("go", names_sample("run", false).view_of())?)
+    let body = names_hex(names_of("go", names_sample("run", true).view_of())?)
+    let renamed = names_hex(names_of("go", names_sample("start", false).view_of())?)
+    assert before == body
+    assert before != renamed
+}
