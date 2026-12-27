@@ -1,0 +1,114 @@
+MissingFn -RUNS-> outside ?../node_modules/some-wrapper/handler#handler  :22
+NoVarFn -RUNS-> outside ?../node_modules/some-wrapper/handler#handler  :16
+NodeRootFn -RUNS-> handler  :48
+NodeWrapFn -RUNS-> ddHandler  :53
+NormalFn -RUNS-> handler  :37
+OrderFn -RUNS-> handler  :10
+OrderStack -EXTENDS-> outside ext:Stack  :5
+RootFn -RUNS-> outside ?functions/node_modules/some-wrapper/handler#handler  :43
+SamMissingFn -RUNS-> outside ?functions/node_modules/some-wrapper/handler#handler  :42
+SamNormalFn -RUNS-> handler  :23
+SamOrderFn -RUNS-> ddHandler  :32
+SamOrigFn -RUNS-> origHandler  :14
+SamRootFn -RUNS-> outside ?functions/node_modules/some-wrapper/handler#handler  :51
+SamWrapFn -RUNS-> samHandler  :5
+TwoNamesFn -RUNS-> ddHandler  :28
+app.ts -CREATES-> OrderStack  :4
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> stack.ts  :1
+fact MissingFn app = cdk/app.ts
+fact MissingFn app_stages = -
+fact MissingFn note = handler=cdk/stack.ts:23
+fact MissingFn path = orders/MissingFn
+fact MissingFn vars = DD_LAMBDA_HANDLER=functions/no-such-handler.handler
+fact NoVarFn app = cdk/app.ts
+fact NoVarFn app_stages = -
+fact NoVarFn note = handler=cdk/stack.ts:17
+fact NoVarFn path = orders/NoVarFn
+fact NoVarFn vars = OTHER=x
+fact NodeRootFn app = cdk/app.ts
+fact NodeRootFn app_stages = -
+fact NodeRootFn note = handler=cdk/stack.ts:49
+fact NodeRootFn path = orders/NodeRootFn
+fact NodeRootFn vars = DD_LAMBDA_HANDLER=root-handler.rootHandler
+fact NodeWrapFn app = cdk/app.ts
+fact NodeWrapFn app_stages = -
+fact NodeWrapFn note = handler=cdk/stack.ts:55
+fact NodeWrapFn path = orders/NodeWrapFn
+fact NodeWrapFn vars = DD_LAMBDA_HANDLER=dd-handler.ddHandler
+fact NormalFn app = cdk/app.ts
+fact NormalFn app_stages = -
+fact NormalFn note = handler=cdk/stack.ts:38
+fact NormalFn path = orders/NormalFn
+fact NormalFn vars = DD_LAMBDA_HANDLER=functions/dd-handler.ddHandler
+fact OrderFn app = cdk/app.ts
+fact OrderFn app_stages = -
+fact OrderFn note = handler=cdk/stack.ts:12
+fact OrderFn path = orders/OrderFn
+fact OrderFn vars = SOME_VENDOR_LAMBDA_HANDLER=functions/order-handler.handler
+fact OrderStack.constructor calls left out = 6
+fact RootFn app = cdk/app.ts
+fact RootFn app_stages = -
+fact RootFn note = handler=cdk/stack.ts:44
+fact RootFn path = orders/RootFn
+fact RootFn vars = DD_LAMBDA_HANDLER=root-handler.rootHandler
+fact SamMissingFn app = template.yaml
+fact SamMissingFn note = handler=template.yaml:45
+fact SamMissingFn vars = DD_LAMBDA_HANDLER=no-such-handler.noSuch
+fact SamNormalFn app = template.yaml
+fact SamNormalFn note = handler=template.yaml:26
+fact SamNormalFn vars = DD_LAMBDA_HANDLER=orig-handler.origHandler
+fact SamOrderFn app = template.yaml
+fact SamOrderFn note = handler=template.yaml:40
+fact SamOrderFn vars = NEW_RELIC_LAMBDA_HANDLER=new-relic-handler.newRelicHandler
+DD_LAMBDA_HANDLER=dd-handler.ddHandler
+fact SamOrigFn app = template.yaml
+fact SamOrigFn note = handler=template.yaml:21
+fact SamOrigFn vars = ORIG_HANDLER=orig-handler.origHandler
+fact SamRootFn app = template.yaml
+fact SamRootFn note = handler=template.yaml:54
+fact SamRootFn vars = DD_LAMBDA_HANDLER=root-handler.rootHandler
+fact SamWrapFn app = template.yaml
+fact SamWrapFn note = handler=template.yaml:12
+fact SamWrapFn vars = SOME_VENDOR_LAMBDA_HANDLER=sam-handler.samHandler
+fact TwoNamesFn app = cdk/app.ts
+fact TwoNamesFn app_stages = -
+fact TwoNamesFn note = handler=cdk/stack.ts:32
+fact TwoNamesFn path = orders/TwoNamesFn
+fact TwoNamesFn vars = NEW_RELIC_LAMBDA_HANDLER=functions/new-relic-handler.newRelicHandler
+DD_LAMBDA_HANDLER=functions/dd-handler.ddHandler
+field app.ts.app: -  :0
+file app.ts  -:0
+file dd-handler.ts  -:0
+file new-relic-handler.ts  -:0
+file order-handler.ts  -:0
+file orig-handler.ts  -:0
+file root-handler.ts  -:0
+file sam-handler.ts  -:0
+file stack.ts  -:0
+file template.yaml  -:0
+function OrderStack.constructor  cdk/stack.ts:6
+function ddHandler  functions/dd-handler.ts:1
+function handler  functions/order-handler.ts:1
+function newRelicHandler  functions/new-relic-handler.ts:1
+function origHandler  functions/orig-handler.ts:1
+function rootHandler  root-handler.ts:1
+function samHandler  functions/sam-handler.ts:1
+job MissingFn  cdk/stack.ts:20
+job NoVarFn  cdk/stack.ts:14
+job NodeRootFn  cdk/stack.ts:47
+job NodeWrapFn  cdk/stack.ts:52
+job NormalFn  cdk/stack.ts:35
+job OrderFn  cdk/stack.ts:8
+job RootFn  cdk/stack.ts:41
+job SamMissingFn  template.yaml:42
+job SamNormalFn  template.yaml:23
+job SamOrderFn  template.yaml:32
+job SamOrigFn  template.yaml:14
+job SamRootFn  template.yaml:51
+job SamWrapFn  template.yaml:5
+job TwoNamesFn  cdk/stack.ts:26
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+type OrderStack  cdk/stack.ts:5

@@ -4,8 +4,7 @@ namespace grafel.documents
 struct CfnType { kind: str, name: str }
 
 struct CfnEvent { kind: str, prop: str }
-
-pub struct CfnRules { types: Map<str, CfnType>, events: Map<str, CfnEvent> }
+pub struct CfnRules { types: Map<str, CfnType>, events: Map<str, CfnEvent>, wrappers: Vec<str> }
 
 struct CfnFn { id: [u8; 16], file: str, name: str, line: u32 }
 
@@ -51,7 +50,7 @@ pub fn cfn_head_key(b: [u8]) -> bool {
 }
 
 pub fn cfn_rules_load() -> CfnRules needs { std.sys.Fs } fails { std.sys.IoError } {
-    let out = CfnRules { types: [], events: [] }
+    let out = CfnRules { types: [], events: [], wrappers: [] }
     let path = "rules/documents/cloudformation.json"
     if !std.sys.Fs.exists(path)? { return out }
     let raw = std.sys.Fs.read(path)?
@@ -201,8 +200,7 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
             } else {
                 code_val
             }
-            let target = cfn_resolve_code(rel.clone(), handler.clone(), code_uri.clone(), runtime.clone(), code)
-            let handler_line = if handler_node != NONE { t.line[handler_node.to_u64()] } else { r.line }
+            let (target, handler_line) = cfn_handler_run(rules, t, env_vars_node, ctx, rel.clone(), handler.clone(), code_uri.clone(), runtime.clone(), code, handler_node, r.line)
             let run_extra = cfn_note(rel.clone(), handler_line)
             cfn_link(mut links, r.entity, target.id, target.text.clone(), "RUNS", rel.clone(), r.line, move run_extra)
             n_links += 1

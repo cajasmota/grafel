@@ -1,0 +1,66 @@
+/// Environment variables that name the handler behind a wrapper.
+namespace grafel.documents
+
+fn cfn_wrappers_load() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    let path = "rules/cdk/aws.json"
+    if !std.sys.Fs.exists(path)? { return out }
+    let raw = std.sys.Fs.read(path)?
+    let t = try { read("aws.json", raw.view_of())? } catch { Bad { .. } => return out }
+    if t.kind.len() == 0 { return out }
+    let root = t.first[0]
+    if root == NONE || cfn_kind(t, root) != MAP { return out }
+    for c in cfn_children(t, get(t, root, "wrapper_settings")) {
+        if cfn_kind(t, c) == MAP || cfn_kind(t, c) == LIST { continue }
+        out.push(text(t, c))
+    }
+    out
+}
+
+fn cfn_wrapper_pick(rules: CfnRules, t: Tree, env: u32, ctx: CfnCtx) -> Option<(str, u32)> {
+    for i in 0..rules.wrappers.len() {
+        let pat = rules.wrappers[i].clone()
+        for vc in cfn_children(t, env) {
+            let key = cfn_key_name(t, vc)
+            if key == "" || !grafel.cdk.matches_setting(pat.clone(), key) { continue }
+            let v = cfn_eval(t, vc, ctx, 0)
+            return .Some((v.text.clone(), t.line[vc.to_u64()]))
+        }
+    }
+    .None
+}
+
+fn cfn_root_fallback(rel: str, code_uri: str) -> bool {
+    if code_uri == "" || code_uri == "{unknown-code}" || code_uri.starts_with("/") { return true }
+    let dir = cfn_dir(rel)
+    let joined = if dir == "" { code_uri.clone() } else { "$dir/$code_uri" }
+    grafel.cdk.escapes_project(grafel.cdk.path_norm(joined))
+}
+
+fn cfn_wrapper_resolve(rules: CfnRules, t: Tree, env: u32, ctx: CfnCtx, rel: str, code_uri: str, runtime: str, code: CfnCode) -> Option<(u32, CfnTarget)> {
+    let .Some((value, line)) = cfn_wrapper_pick(rules, t, env, ctx) else { return .None }
+    if value == "" || value.contains("{}") { return .None }
+    let target = cfn_resolve_code(rel.clone(), value.clone(), code_uri.clone(), runtime.clone(), code)
+    if target.id != [0u8; 16] { return .Some((line, target)) }
+    if cfn_root_fallback(rel.clone(), code_uri) {
+        let alt = cfn_resolve_code(rel, value, "", runtime, code)
+        if alt.id != [0u8; 16] { return .Some((line, alt)) }
+    }
+    .None
+}
+
+fn cfn_handler_run(rules: CfnRules, t: Tree, env: u32, ctx: CfnCtx, rel: str, handler: str, code_uri: str,
+    runtime: str, code: CfnCode, handler_node: u32, fallback_line: u32) -> (CfnTarget, u32)
+{
+    let target = cfn_resolve_code(rel.clone(), handler.clone(), code_uri.clone(), runtime.clone(), code)
+    let line = if handler_node != NONE { t.line[handler_node.to_u64()] } else { fallback_line }
+    let wrapper = handler != "" && (handler.contains("node_modules/") || handler.starts_with("/opt/") || target.id == [0u8; 16])
+    if wrapper && env != NONE && cfn_kind(t, env) == MAP {
+        let got = cfn_wrapper_resolve(rules, t, env, ctx, rel, code_uri, runtime, code)
+        if got is .Some(x) {
+            let (hl, ht) = x
+            return (ht, hl)
+        }
+    }
+    (target, line)
+}

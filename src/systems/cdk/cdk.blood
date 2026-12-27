@@ -116,10 +116,11 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
         return out
     }
 
-    let world = World { ops: [], files: [], mains: [] }
+    let world = World { ops: [], files: [], mains: [], java: [] }
     for lang in langs {
         if lean { read_part(mut world, "$dir/$lang", lang)? } else { read_entities(mut world, "$dir/$lang/entities.facts", lang)? }
     }
+    index_java(mut world)
 
     // What every app depends on: the version of this stage, the rule table and which files there are.
     let key = whole_key(th, l, facts)

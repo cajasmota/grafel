@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  SamWrapFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions
+      Handler: node_modules/some-wrapper/handler.handler
+      Runtime: nodejs20.x
+      Environment:
+        Variables:
+          SOME_VENDOR_LAMBDA_HANDLER: sam-handler.samHandler
+  SamOrigFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions
+      Handler: node_modules/some-wrapper/handler.handler
+      Runtime: nodejs20.x
+      Environment:
+        Variables:
+          ORIG_HANDLER: orig-handler.origHandler
+  SamNormalFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions
+      Handler: order-handler.handler
+      Runtime: nodejs20.x
+      Environment:
+        Variables:
+          DD_LAMBDA_HANDLER: orig-handler.origHandler
+  SamOrderFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions
+      Handler: node_modules/some-wrapper/handler.handler
+      Runtime: nodejs20.x
+      Environment:
+        Variables:
+          NEW_RELIC_LAMBDA_HANDLER: new-relic-handler.newRelicHandler
+          DD_LAMBDA_HANDLER: dd-handler.ddHandler
+  SamMissingFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions
+      Handler: node_modules/some-wrapper/handler.handler
+      Runtime: nodejs20.x
+      Environment:
+        Variables:
+          DD_LAMBDA_HANDLER: no-such-handler.noSuch
+  SamRootFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions
+      Handler: node_modules/some-wrapper/handler.handler
+      Runtime: nodejs20.x
+      Environment:
+        Variables:
+          DD_LAMBDA_HANDLER: root-handler.rootHandler

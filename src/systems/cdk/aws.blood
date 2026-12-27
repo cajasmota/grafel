@@ -71,7 +71,7 @@ fn listed(it: It, key: str, name: str) -> bool {
     let l = field_of_val(it, it.table, key)
     let .Some(items) = items_of(it, l) else { return false }
     for x in items {
-        if get(it, x) is .Str(s) && s == name { return true }
+        if get(it, x) is .Str(s) && matches_setting(s.clone(), name.clone()) { return true }
     }
     false
 }
@@ -209,9 +209,9 @@ fn env_entries(mut it: It, r: u32, env: u32) {
 
 fn env_one(mut it: It, r: u32, key: str, v: u32, file: u32, line: u32, cond: str) {
     // A monitoring wrapper is the handler; the real one is in a variable of its own.
-    if listed(it, "handler_variables", key) {
+    if listed(it, "wrapper_settings", key) {
         let f = it.res[r.to_u64()].fields
-        obj_put(mut it, f, "%wrapped", v, file, line, "")
+        obj_put(mut it, f, "%wrapped:$key", v, file, line, "")
     }
     if it.envs.len() < 20000 { it.envs.push((r, key.clone(), v)) }
     let found: Vec<(u32, str)> = []

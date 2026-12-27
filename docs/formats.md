@@ -467,7 +467,7 @@ Reads AWS CDK apps (v1 `@aws-cdk/*` and v2 `aws-cdk-lib`) written in TypeScript.
 
 **Names instead of objects.** `Fn.importValue(name)` of a name that an app of the repository exports (`CfnOutput` with `exportName`) is the exported resource; an imported resource made from it is that resource and is not listed again. An ARN or queue URL written as text in a policy or a workflow definition is a link when it names one resource whole by the physical name the code gives it (no `*`). Both are joined after all apps are read; a name that two resources carry joins nothing.
 
-**Handler wrappers.** When a function's environment has `DD_LAMBDA_HANDLER`, `NEW_RELIC_LAMBDA_HANDLER` or `LUMIGO_ORIGINAL_HANDLER` (`handler_variables` in the table), that is the handler.
+**Handler wrappers.** When a function's handler is a wrapper (its path has `node_modules/`, begins with `/opt/`, or names no file of the project), a variable of its environment named by `wrapper_settings` in `rules/cdk/aws.json` (`DD_LAMBDA_HANDLER`, `NEW_RELIC_LAMBDA_HANDLER`, `*_LAMBDA_HANDLER`, `ORIG_HANDLER`, where a leading `*` matches any prefix) names the handler. When its value names a file of the project, it takes the place of the handler; when it names none, the wrapper stays. The value is looked up in the function's code directory; the app or template root is tried only when that directory is unknown or escapes the project. When several names match, the first in the table's order is used. The same applies to `Environment: Variables` of CloudFormation and SAM templates.
 
 | Kind | From → to |
 |---|---|

@@ -2,7 +2,7 @@
 namespace grafel.cdk
 
 /// A function of a language that code can be run from: its id, by `file#name`, by file, and Go's `main` by folder.
-struct World { ops: Map<str, [u8; 16]>, files: Map<str, [u8; 16]>, mains: Map<str, [u8; 16]> }
+struct World { ops: Map<str, [u8; 16]>, files: Map<str, [u8; 16]>, mains: Map<str, [u8; 16]>, java: Map<str, str> }
 
 fn read_entities(mut w: World, path: str, lang: str) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let b = std.sys.Fs.read(path)?
@@ -228,15 +228,24 @@ fn ask_handler(w: World, file: str, name: str) -> Option<[u8; 16]> {
 
 fn ask_main(w: World, dir: str) -> Option<[u8; 16]> { w.mains.get_cloned(dir) }
 
-fn ask_java(w: World, want: str, name: str) -> Option<[u8; 16]> {
-    // Made once: a project has many files and many functions.
-    let exact = "$want.java"
-    let below = "/$exact"
+fn index_java(mut w: World) {
+    // Each class path suffix, so a handler lookup is not a scan of every project file.
     for f in w.files.keys_view() {
-        if f != exact && !f.ends_with(below) { continue }
-        if ask_handler(w, "$f", name) is .Some(id) { return .Some(id) }
+        if !f.ends_with(".java") { continue }
+        let stem = f[0..f.len() - 5].clone()
+        let parts = stem.split("/")
+        let want = ""
+        for i in 1..=parts.len() {
+            let part = parts[parts.len() - i].clone()
+            want = if want == "" { part } else { "$part/$want" }
+            if !w.java.contains(want.clone()) { w.java.insert(want.clone(), f.clone()) }
+        }
     }
-    .None
+}
+
+fn ask_java(w: World, want: str, name: str) -> Option<[u8; 16]> {
+    let .Some(file) = w.java.get_cloned(want) else { return .None }
+    ask_handler(w, file, name)
 }
 
 fn answer(w: World, q: Query) -> Option<[u8; 16]> {
@@ -272,6 +281,91 @@ fn last_part(s: str) -> str {
     p[p.len() - 1].clone()
 }
 
+fn escapes_project(p: str) -> bool {
+    p.starts_with("/") || p == ".." || p.starts_with("../")
+}
+
+fn handler_dirs(it: It, c: Code, entry: Option<str>, env_handler: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if entry is .Some(e) {
+        let d = if c.style == "nodejs" { dir_of(e.clone()) } else { e.clone() }
+        out.push(d.clone())
+        if env_handler && escapes_project(d.clone()) && d != it.app_dir { out.push(it.app_dir.clone()) }
+    }
+    if env_handler && out.len() == 0 { out.push(it.app_dir.clone()) }
+    out
+}
+
+fn handler_candidates(it: It, c: Code, entry: Option<str>, dirs: [str], handler: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if c.style == "nodejs" {
+        let name = if handler == "" { "handler" } else { last_part(handler) }
+        let .Some(e) = entry.clone() else {
+            let def = it.files[c.deffile.to_u64()].clone()
+            let base = if def.ends_with(".ts") { def[0..def.len() - 3].clone() } else { def }
+            for ext in ["ts", "js", "mjs"] { out.push(("$base.${c.id}.$ext", name.clone())) }
+            return out
+        }
+        if handler.contains(".") {
+            let parts = handler.split(".")
+            let modname = handler[0..handler.len() - parts[parts.len() - 1].len() - 1].clone()
+            let all: Vec<str> = [dir_of(e.clone())]
+            for d in dirs { if !all.contains(d.clone()) { all.push(d.clone()) } }
+            for d in all {
+                let base = join_rel(d, modname.clone())
+                for ext in ["ts", "js", "mjs"] { out.push(("$base.$ext", name.clone())) }
+            }
+        }
+        out.push((e, name))
+        return out
+    }
+    if c.runtime.ends_with(".py") {
+        let name = if handler == "" { "handler" } else { handler }
+        for d in dirs { out.push((join_rel(d, c.runtime.clone()), name.clone())) }
+        return out
+    }
+    let parts = handler.split(".")
+    if parts.len() < 2 { return out }
+    let name = parts[parts.len() - 1].clone()
+    let module = handler[0..handler.len() - name.len() - 1].clone()
+    let python = c.runtime.starts_with("PYTHON")
+    let modpath = if python { module.replace(".", "/") } else { module }
+    let exts: Vec<str> = if python { ["py"] } else if c.runtime.starts_with("NODEJS") { ["ts", "js", "mjs"] } else { ["py", "ts", "js", "go"] }
+    for d in dirs {
+        let base = join_rel(d, modpath.clone())
+        for ext in exts.clone() { out.push(("$base.$ext", name.clone())) }
+    }
+    out
+}
+
+fn handler_file_in(w: World, it: It, c: Code, entry: Option<str>, dirs: [str], handler: str) -> bool {
+    if handler == "" { return false }
+    if c.runtime.starts_with("JAVA") {
+        let parts = handler.split("::")
+        let method = if parts.len() > 1 { parts[1].clone() } else { "handleRequest" }
+        let want = parts[0].replace(".", "/")
+        let class = last_part(parts[0])
+        return ask_java(w, want, "$class.$method") is .Some(_)
+    }
+    let cands = handler_candidates(it, c, entry.clone(), dirs, handler.clone())
+    if c.style == "nodejs" {
+        let .Some(e) = entry else {
+            for p in cands { if w.files.contains(p.0) { return true } }
+            return false
+        }
+        if !w.files.contains(e) { return false }
+        if !handler.contains(".") { return true }
+        for i in 0..cands.len() - 1 {
+            if w.files.contains(cands[i].0.clone()) { return true }
+        }
+        return false
+    }
+    for p in cands {
+        if w.files.contains(p.0) { return true }
+    }
+    false
+}
+
 fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } fails { std.sys.IoError } {
     let note = ""
     if c.handler_line != 0 && c.style != "go" {
@@ -280,29 +374,46 @@ fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } 
     let handler = known_str(it, c.handler) ?? ""
     let has_handler = !(get(it, c.handler) is .Undef)
     let f = it.res[c.res.to_u64()].fields
-    if entry_at(it, f, "%wrapped") is .Some(k) {
-        let e = it.objs[f.to_u64()].entries[k].clone()
-        handler = known_str(it, e.val) ?? ""
-        has_handler = true
-        note = "handler=${it.files[e.file.to_u64()]}:${e.line}"
-    }
     if c.style == "inline" { return lost("inline code", note) }
     let entry: Option<str> = if get(it, c.entry) is .Undef { .None } else { code_path(it, c.entry) }
+    let env_handler = false
+    let original_dirs = handler_dirs(it, c, entry.clone(), false)
+    if handler != "" {
+        let wrapper = handler.contains("node_modules/") || handler.starts_with("/opt/")
+            || !handler_file_in(w, it, c, entry.clone(), original_dirs, handler.clone())
+        if wrapper {
+            if wrapper_pick(it, f) is .Some(p) {
+                let (v, ef, el) = p
+                if known_str(it, v) is .Some(hv) {
+                    let dirs = handler_dirs(it, c, entry.clone(), true)
+                    if hv != "" && handler_file_in(w, it, c, entry.clone(), dirs, hv.clone()) {
+                        handler = hv
+                        has_handler = true
+                        env_handler = true
+                        note = "handler=${it.files[ef.to_u64()]}:${el}"
+                    }
+                }
+            }
+        }
+    }
+    let dirs = handler_dirs(it, c, entry.clone(), env_handler)
     if c.style == "nodejs" {
         let name = if handler == "" { "handler" } else { last_part(handler) }
+        let cands = handler_candidates(it, c, entry.clone(), dirs.clone(), handler.clone())
         if get(it, c.entry) is .Undef {
             note = "default-entry"
             let def = it.files[c.deffile.to_u64()].clone()
             let base = if def.ends_with(".ts") { def[0..def.len() - 3].clone() } else { def }
-            for ext in ["ts", "js", "mjs"] {
-                let f = "$base.${c.id}.$ext"
-                if handler_in(mut l, w, f, name, note) is .Some(x) { return x }
-                if there(mut l, f)? { return lost("$f#$name", note) }
+            for p in cands {
+                if handler_in(mut l, w, p.0.clone(), p.1.clone(), note) is .Some(x) { return x }
+                if there(mut l, p.0.clone())? { return lost("${p.0}#${p.1}", note) }
             }
             return lost("$base.${c.id}.ts#$name", note)
         }
         let .Some(f) = entry else { return lost("unknown entry", note) }
-        if handler_in(mut l, w, f, name, note) is .Some(x) { return x }
+        for p in cands {
+            if handler_in(mut l, w, p.0, p.1, note) is .Some(x) { return x }
+        }
         return lost("$f#$name", note)
     }
     let .Some(dir) = entry else { return lost("unknown code", note) }
@@ -312,8 +423,11 @@ fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } 
     }
     if c.style == "python" {
         let name = if handler == "" { "handler" } else { handler }
+        let cands = handler_candidates(it, c, entry.clone(), dirs.clone(), handler.clone())
+        for p in cands {
+            if handler_in(mut l, w, p.0, p.1, note) is .Some(x) { return x }
+        }
         let f = join_rel(dir, c.runtime)
-        if handler_in(mut l, w, f, name, note) is .Some(x) { return x }
         return lost("$f#$name", note)
     }
     if c.style == "docker" {
@@ -346,15 +460,14 @@ fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } 
     let name = parts[parts.len() - 1].clone()
     let module = handler[0..handler.len() - name.len() - 1].clone()
     let python = c.runtime.starts_with("PYTHON")
-    let base = join_rel(dir, if python { module.replace(".", "/") } else { module })
-    let exts: Vec<str> = if python { ["py"] } else if c.runtime.starts_with("NODEJS") { ["ts", "js", "mjs"] } else { ["py", "ts", "js", "go"] }
-    for ext in exts {
-        let f = "$base.$ext"
-        if handler_in(mut l, w, f, name, note) is .Some(x) { return x }
+    let modpath = if python { module.replace(".", "/") } else { module }
+    let base = join_rel(dir, modpath.clone())
+    let cands = handler_candidates(it, c, entry.clone(), dirs.clone(), handler.clone())
+    for p in cands.clone() {
+        if handler_in(mut l, w, p.0, p.1, note) is .Some(x) { return x }
     }
-    for ext in exts {
-        let f = "$base.$ext"
-        if there(mut l, f)? { return lost("$f#$name", note) }
+    for p in cands {
+        if there(mut l, p.0.clone())? { return lost("${p.0}#${p.1}", note) }
     }
     if go_main(mut l, w, dir, note) is .Some(x) { return x }
     lost("$base#$name", note)

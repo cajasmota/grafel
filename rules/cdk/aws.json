@@ -1257,9 +1257,8 @@
   "steps": 2000000,
   "megabytes": 100
  },
- "handler_variables": [
-  "DD_LAMBDA_HANDLER",
-  "NEW_RELIC_LAMBDA_HANDLER",
-  "LUMIGO_ORIGINAL_HANDLER"
+ "wrapper_settings": [
+  "DD_LAMBDA_HANDLER", "NEW_RELIC_LAMBDA_HANDLER",
+  "*_LAMBDA_HANDLER", "ORIG_HANDLER"
  ]
 }

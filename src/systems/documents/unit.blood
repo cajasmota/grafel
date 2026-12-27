@@ -190,6 +190,7 @@ fn docs_plan(root: str, dir: str, classes: Map<str, DocClass>) -> DocsPlan
     for p in docs_entity_files(dir)? { docs_add_name(mut record, p) }
     for p in docs_lean_files(dir)? { docs_add_name(mut record, p) }
     docs_add_name(mut record, "rules/documents/cloudformation.json")
+    docs_add_name(mut record, "rules/cdk/aws.json")
     let uniq: Vec<str> = []
     let seen: Set<str> = Set.new()
     for p in record {
@@ -576,6 +577,7 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
     let seen_code: Map<str, bool> = []
     for p in docs_lean_files(dir)? { docs_read_lean(p, mut code, mut seen_code)? }
     let cfn_rules = cfn_rules_load()?
+    cfn_rules.wrappers = cfn_wrappers_load()?
     let cfn_code = cfn_code_empty()
     let cfn_ready = false
     let cfn_files: u64 = 0
@@ -593,6 +595,14 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
         inputs.push_str("\t$rule_path\n")
     } else {
         inputs.push_str("-\t$rule_path\n")
+    }
+    let wrap_path = "rules/cdk/aws.json"
+    if std.sys.Fs.exists(wrap_path)? {
+        let rb = std.sys.Fs.read(wrap_path)?
+        for b in std.crypto.sha256(rb.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
+        inputs.push_str("\t$wrap_path\n")
+    } else {
+        inputs.push_str("-\t$wrap_path\n")
     }
     let open_lines: Vec<str> = []
     let seen_ent: Map<str, bool> = []

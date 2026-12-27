@@ -1,0 +1,20 @@
+/// Matching environment variable names that hold a wrapped handler.
+namespace grafel.cdk
+
+pub fn matches_setting(pattern: str, name: str) -> bool {
+    if pattern.starts_with("*") { return name.ends_with(pattern[1..pattern.len()].clone()) }
+    pattern == name
+}
+
+fn wrapper_pick(it: It, f: u32) -> Option<(u32, u32, u32)> {
+    let settings = field_of_val(it, it.table, "wrapper_settings")
+    let .Some(patterns) = items_of(it, settings) else { return .None }
+    for p in patterns {
+        let .Str(pat) = get(it, p) else { continue }
+        for e in it.objs[f.to_u64()].entries {
+            if !e.key.starts_with("%wrapped:") { continue }
+            if matches_setting(pat.clone(), e.key[9..e.key.len()].clone()) { return .Some((e.val, e.file, e.line)) }
+        }
+    }
+    .None
+}
