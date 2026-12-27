@@ -132,11 +132,12 @@
  },
  "src/store/db_edit.blood": {
   "languages named": 1,
-  "lines": 831
+  "lines": 830
  },
  "src/store/db_graph.blood": {
   "languages named": 1,
-  "lines": 1665
+  "lines": 1703,
+  "long comments": 1
  },
  "src/store/db_read.blood": {
   "lines": 813,

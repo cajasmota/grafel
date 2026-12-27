@@ -26,7 +26,7 @@ fn rows_near(db: bloody.sqlite.Db, files: [u64]) -> Set<str> needs { bloody.sqli
     let ids: Vec<i64> = []
     let one = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where id = ?1")?
     defer one.finalize()?
-    let inside = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where file = ?1")?
+    let inside = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where file = ?1 and id < 1000000000")?
     defer inside.finalize()?
     let paths = db.prepare("select path from file where node = ?1")?
     defer paths.finalize()?
@@ -47,18 +47,18 @@ fn rows_near(db: bloody.sqlite.Db, files: [u64]) -> Set<str> needs { bloody.sqli
 fn shared_rows(db: bloody.sqlite.Db) -> Set<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Set<str> = Set.new()
     let ids: Vec<i64> = []
-    let q = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where owner is null and +file is null and kind between 6 and 9")?
+    let q = db.prepare("select id, owner, file, kind, form, name, extra, line, len from node where owner is null and +file is null and kind between 6 and 9 and id < 1000000000")?
     defer q.finalize()?
     node_rows(q, "", mut out, mut ids)?
     out
 }
 
 priv fn links_near(db: bloody.sqlite.Db, ids: [i64], mut out: Set<str>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let from = db.prepare("select kind, dst, line + coalesce((select line from node where id = ?1), 0), n, bound from link where src = ?1")?
+    let from = db.prepare("select kind, dst, line + coalesce((select line from node where id = ?1), 0), n, bound from link where src = ?1 and seq < 1000000")?
     defer from.finalize()?
-    let into = db.prepare("select src, kind from link where dst = ?1")?
+    let into = db.prepare("select src, kind from link where dst = ?1 and seq < 1000000")?
     defer into.finalize()?
-    let facts = db.prepare("select seq, key, value from fact where subject = ?1")?
+    let facts = db.prepare("select seq, key, value from fact where subject = ?1 and seq <> -2 and seq < 1000000")?
     defer facts.finalize()?
     for id in ids {
         from.bind_i64(1, id)?

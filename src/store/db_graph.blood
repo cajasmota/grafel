@@ -1202,23 +1202,59 @@ pub fn write_base(dir: str, langs: [str]) needs { bloody.sqlite.DbFlat, std.sys.
     db.close_keep()?
 }
 
+/// The sha256 of cross/lean.facts: the meta `cross` of the rows that were written from that file.
+priv fn cross_digest(dir: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
+    grafel.facts.digest_of("$dir/cross/lean.facts")?
+}
+
+/// Whether the rows of `cross` in an edited graph.db are kept: the file is the one they were written from, graph.changed
+/// (written by the edit, so not for a graph.db written whole) has no node that came or went, and nothing is read yet.
+priv fn cross_kept(db: bloody.sqlite.Db, dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    if !std.sys.Fs.exists(std.path.join(dir, "graph.changed"))? { return false }
+    if !std.sys.Fs.exists("$dir/cross/lean.facts")? { return false }
+    let raw = std.sys.Fs.read(std.path.join(dir, "graph.changed"))?
+    let text = std.text.from_utf8_lossy(raw.view_of())
+    for l in text.split("\n") {
+        if l.split("\t")[0] == "node" { return false }
+    }
+    let want = meta_get(db, "cross")?
+    let have = cross_digest(dir)?
+    if want.len() != 32 { return false }
+    for i in 0..32 {
+        if want[i] != have[i] { return false }
+    }
+    true
+}
+
 /// The last step of `grafel index --lean --db`: `cross` added to the part that `write_base` left, then the state, then the
 /// finish (a check, then the rename over `graph.db`). The indexes were made by `write_base` and are not made again.
-pub fn write_cross(dir: str) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
+/// When the rows of `cross` are kept by an edit (`cross_kept`), nothing is written and this returns true.
+pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
+    let kept = false
     let ok = try {
         tune_cache(db)?
-        let c = load_ctx(db)?
-        // The keys of each language's local nodes, from the first pass of its lean.facts (no writing); `cross` finds the
-        // ids of the keys it refers to in graph.db.
-        for l in langs_of(db)? {
-            let p = plan_lang(dir, l.clone())?
-            c.pkeys.push((grafel.lean.place_of(l), p.keys.clone()))
+        if cross_kept(db, dir)? {
+            kept = true
+        } else {
+            // The rows of the last run go before the state is read: its next id is then that of `cross` alone.
+            delete_cross(db)?
+            let c = load_ctx(db)?
+            // The keys of each language's local nodes, from the first pass of its lean.facts (no writing); `cross` finds the
+            // ids of the keys it refers to in graph.db.
+            for l in langs_of(db)? {
+                let p = plan_lang(dir, l.clone())?
+                c.pkeys.push((grafel.lean.place_of(l), p.keys.clone()))
+            }
+            let dummy: Map<str, u64> = []
+            let dummy_d: Map<u64, u64> = []
+            let c2 = write_part(db, move c, "$dir/cross/lean.facts", "cross", true, mut dummy, mut dummy_d)?
+            save_meta(db, c2)?
+            let have = cross_digest(dir)?
+            let b = std.bytes.Bytes.new()
+            for x in have { b.push_byte(x) }
+            meta_put(db, "cross", b.view_of())?
         }
-        let dummy: Map<str, u64> = []
-        let dummy_d: Map<u64, u64> = []
-        let c2 = write_part(db, move c, "$dir/cross/lean.facts", "cross", true, mut dummy, mut dummy_d)?
-        save_meta(db, c2)?
         true
     } catch {
         bloody.sqlite.DbError { text, .. } => { say("grafel: graph.db: $text"); false }
@@ -1230,8 +1266,10 @@ pub fn write_cross(dir: str) needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.
         db.close()?
         fail bloody.sqlite.DbError { code: 1006, text: "graph.db is not written" }
     }
+    if kept { say("grafel: cross: kept, nothing it read has changed") }
     // The part stays open: stage-db-search adds the search tables, then stage-db-finish checks and renames it.
     db.close_keep()?
+    kept
 }
 
 // ---- The edit: the first pass, which finds the changed files, and the writer of their rows ----
@@ -1561,7 +1599,7 @@ priv fn edit_report(db: bloody.sqlite.Db, dir: str, langs: [str]) needs { bloody
         // A node is in graph.db when its key is there: the keys are the only thing that names a node now.
         let same: u64 = 0
         let first_bad = ""
-        let q = db.prepare("select count(*) from node where key = ?1")?
+        let q = db.prepare("select count(*) from node where key = ?1 and id < 1000000000")?
         defer q.finalize()?
         for v in 0..p.keys.len() {
             q.bind_i64(1, p.keys[v].to_i64())?

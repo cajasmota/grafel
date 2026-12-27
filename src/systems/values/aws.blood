@@ -259,7 +259,7 @@ fn aws_unit_starts(db: bloody.sqlite.Db, c: Cloud) -> Map<str, i64> needs { bloo
     for ui in 0..c.units.len() { if c.units[ui].code != "" { want.insert(c.units[ui].code.clone(), true) } }
     if want.len() == 0 { return out }
     // Files by their identity (name and qualified name are the path).
-    let sf = db.prepare("select fn.id, f.path from file f join node fn on fn.id = f.node")?
+    let sf = db.prepare("select fn.id, f.path from file f join node fn on fn.id = f.node where fn.id < 1000000000")?
     defer sf.finalize()?
     while sf.step()? {
         let id = sf.column_i64(0)
@@ -343,7 +343,7 @@ fn aws_reach(db: bloody.sqlite.Db, c: Cloud, facts: [AwsFact], mut look: grafel.
     }
     let by_file = db.prepare("select id from node where file = ?1 and kind = 4")?
     defer by_file.finalize()?
-    let by_folder = db.prepare("select n.id from node n join file f on f.node = n.file where f.path like ?1")?
+    let by_folder = db.prepare("select n.id from node n join file f on f.node = n.file where f.path like ?1 and n.id < 1000000000")?
     defer by_folder.finalize()?
     let next_q = db.prepare("select dst from link where src = ?1 and kind in (1, 10) and dst > 0")?
     defer next_q.finalize()?

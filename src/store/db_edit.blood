@@ -3,7 +3,7 @@ namespace grafel.dbgraph
 
 /// Removes the cross rows: their nodes from CROSS_BASE, their fields, their links from CROSS_SEQ and the facts
 /// of both, and the cross facts beside language nodes (seq -2). `write_cross` writes them again.
-priv fn delete_cross(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+fn delete_cross(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     db.exec("delete from fact where seq = -2 or seq >= 1000000 or subject >= 1000000000;
 delete from link where seq >= 1000000;
 delete from field where owner >= 1000000000;
@@ -14,7 +14,7 @@ delete from node where id >= 1000000000;")?
 priv fn gc_folders(db: bloody.sqlite.Db, owners: [u64]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select kind, owner from node where id = ?1")?
     defer q.finalize()?
-    let kids = db.prepare("select count(*) from node where owner = ?1")?
+    let kids = db.prepare("select count(*) from node where owner = ?1 and id < 1000000000")?
     defer kids.finalize()?
     let del = db.prepare("delete from node where id = ?1")?
     defer del.finalize()?
@@ -44,7 +44,7 @@ priv fn gc_folders(db: bloody.sqlite.Db, owners: [u64]) needs { bloody.sqlite.Db
 
 /// Whether node `id` has an incoming link (an error of the edit when it no longer exists).
 priv fn links_into(db: bloody.sqlite.Db, id: u64) -> i64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let q = db.prepare("select count(*) from link where dst = ?1")?
+    let q = db.prepare("select count(*) from link where dst = ?1 and seq < 1000000")?
     defer q.finalize()?
     q.bind_i64(1, id.to_i64())?
     let _ = q.step()?
@@ -81,7 +81,7 @@ priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx
     let own: Vec<u64> = []
     let looked: Vec<u64> = []
     for _ in 0..p.keys.len() { own.push(0) }
-    let q_key = db.prepare("select id from node where key = ?1")?
+    let q_key = db.prepare("select id from node where key = ?1 and id < 1000000000")?
     defer q_key.finalize()?
     let sel_out = db.prepare("select id from outside where name = ?1")?
     defer sel_out.finalize()?
@@ -99,7 +99,7 @@ priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx
     // The old nodes of the changed and gone files, and the owners of their files.
     let dels: Vec<u64> = []
     let owners: Vec<u64> = []
-    let q_nodes = db.prepare("select id from node where file = ?1")?
+    let q_nodes = db.prepare("select id from node where file = ?1 and id < 1000000000")?
     defer q_nodes.finalize()?
     let q_owner = db.prepare("select owner from node where id = ?1")?
     defer q_owner.finalize()?
@@ -124,7 +124,7 @@ priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx
     }
     let before = rows_near(db, fnodes)?
     // Links from shared rule nodes into a node that goes, and the facts beside them, are removed with it.
-    let q_in = db.prepare("select src, kind, seq from link where dst = ?1")?
+    let q_in = db.prepare("select src, kind, seq from link where dst = ?1 and seq < 1000000")?
     defer q_in.finalize()?
     let q_shared = db.prepare("select owner is null and file is null from node where id = ?1")?
     defer q_shared.finalize()?
@@ -134,9 +134,9 @@ priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx
     defer d_link.finalize()?
     let d_field = db.prepare("delete from field where owner = ?1")?
     defer d_field.finalize()?
-    let d_facts = db.prepare("delete from fact where subject = ?1")?
+    let d_facts = db.prepare("delete from fact where subject = ?1 and seq <> -2 and seq < 1000000")?
     defer d_facts.finalize()?
-    let d_links = db.prepare("delete from link where src = ?1")?
+    let d_links = db.prepare("delete from link where src = ?1 and seq < 1000000")?
     defer d_links.finalize()?
     let d_node = db.prepare("delete from node where id = ?1")?
     defer d_node.finalize()?
@@ -505,7 +505,7 @@ priv fn write_imports(ins_import: bloody.sqlite.Stmt, ins_module: bloody.sqlite.
 /// of a link that is left).
 priv fn gc_shared(db: bloody.sqlite.Db, keep: Set<i64>, has_unchanged: bool) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, EditRefused } {
     let gone: Vec<u64> = []
-    let q = db.prepare("select id, key from node where owner is null and +file is null and kind between 6 and 9 and extra is not null")?
+    let q = db.prepare("select id, key from node where owner is null and +file is null and kind between 6 and 9 and extra is not null and id < 1000000000")?
     defer q.finalize()?
     while q.step()? {
         if !keep.contains(q.column_i64(1)) {
@@ -518,10 +518,10 @@ priv fn gc_shared(db: bloody.sqlite.Db, keep: Set<i64>, has_unchanged: bool) nee
     for i in 0..gone.len() {
         let id = gone[i]
         if links_into(db, id)? != 0 { fail EditRefused { why: "a shared node that goes is still the target of a link" } }
-        let d1 = db.prepare("delete from fact where subject = ?1")?
+        let d1 = db.prepare("delete from fact where subject = ?1 and seq <> -2 and seq < 1000000")?
         defer d1.finalize()?
         run1(d1, id.to_i64())?
-        let d2 = db.prepare("delete from link where src = ?1")?
+        let d2 = db.prepare("delete from link where src = ?1 and seq < 1000000")?
         defer d2.finalize()?
         run1(d2, id.to_i64())?
         let d3 = db.prepare("delete from node where id = ?1")?
@@ -586,7 +586,6 @@ priv fn edit_all(db: bloody.sqlite.Db, dir: str, langs: [str], changed: [bool], 
     let why = edit_refusal(db, langs, changed, plans, c, mut olds)?
     if why != "" { fail EditRefused { why: why } }
     db.exec("create index if not exists module_file on module(file)")?
-    delete_cross(db)?
     let shared = shared_rows(db)?
     let skipped = changed.any({ x => !x })
     // Read before any link goes.
@@ -656,9 +655,9 @@ priv fn plan_all(dir: str, langs: [str], changed: [bool], mut plans: Vec<Plan>) 
 /// Before an edit: of each shared node that a skipped language links to, the place of the first such language (in `first_skipped`);
 /// in `had`, the keys that a changed language before it links to as well.
 priv fn shared_held(db: bloody.sqlite.Db, langs: [str], changed: [bool], mut first_skipped: Map<i64, u64>, mut had: Vec<i64>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let q = db.prepare("select id, key from node where owner is null and +file is null and kind between 6 and 9 and extra is not null")?
+    let q = db.prepare("select id, key from node where owner is null and +file is null and kind between 6 and 9 and extra is not null and id < 1000000000")?
     defer q.finalize()?
-    let users = db.prepare("select distinct file.lang from link join node on node.id = link.src join file on file.node = coalesce(node.file, node.id) where link.dst = ?1")?
+    let users = db.prepare("select distinct file.lang from link join node on node.id = link.src join file on file.node = coalesce(node.file, node.id) where link.dst = ?1 and link.seq < 1000000")?
     defer users.finalize()?
     while q.step()? {
         let key = q.column_i64(1)
