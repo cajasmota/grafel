@@ -337,6 +337,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             bloody.sqlite.DbError { code, text } => { std.sys.Stdio.eprintln("grafel: graph.db: SQLite error $code: $text"); 1 }
         }
         grafel.places.finish_refresh(argv.clone(), code)
+        // A stage's files are written and closed when run returns; ending here skips freeing its memory piece by piece.
+        // Stdout and stderr are unbuffered, so nothing is left to flush.
+        if argv.len() > 0 && argv[0].starts_with("stage-") {
+            std.sys.Process.exit(code)
+        }
         code
     }
 }
