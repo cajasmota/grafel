@@ -629,7 +629,8 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
     fails { std.sys.IoError, grafel.wire.Corrupt }
 {
     let seen = grafel.steps.new_seen()
-    // Every endpoint is read, so a node of kind 7 that changes runs the step.
+    // Every endpoint is read, so a node of kind 7 that changes runs the step; other code is read by its handlers (`read`, `root`).
+    seen.names = []
     seen.kinds.push(7)
     let funcs: Map<str, Vec<[u8; 16]>> = []
     for p in docs_entity_files(dir)? { docs_read_functions(p, mut funcs)? }
@@ -644,7 +645,6 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
     let cfn_res: u64 = 0
     let cfn_links: u64 = 0
     let unknown: Map<str, u64> = []
-
     let ents = std.bytes.Bytes.new()
     let links = std.bytes.Bytes.new()
     let inputs = std.bytes.Bytes.new()

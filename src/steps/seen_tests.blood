@@ -34,3 +34,10 @@ test "a call that went concerns nobody; a call that came, or another import, doe
     assert !names_only_went(old.view_of(), pair_frame("x", ["f", "h"]).view_of())?
     assert !names_only_went(old.view_of(), pair_frame("y", ["f", "g"]).view_of())?
 }
+
+test "TypeScript names concern no unread Java file, every name concerns every language with *" {
+    assert names_hold(["typescript"], "typescript")
+    assert !names_hold(["typescript"], "java")
+    assert !names_hold([], "typescript")
+    assert names_hold(["*"], "java")
+}

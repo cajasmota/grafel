@@ -4,6 +4,7 @@ namespace grafel.cdk
 pub struct Out { entities: Vec<u8>, links: Vec<u8>, inputs: Vec<u8>, said: Vec<str>, seen: grafel.steps.Seen }
 
 pub const TABLE: str = "rules/cdk/aws.json"
+const TYPESCRIPT: str = "typescript"
 
 fn frame_end(b: [u8], at: u64) -> u64 fails { grafel.wire.Corrupt } {
     if at + 4 > b.len() { fail grafel.wire.Corrupt { at } }
@@ -70,9 +71,9 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
 {
-    let none = Out { entities: [], links: [], inputs: [], said: [], seen: grafel.steps.new_seen() }
+    let none = Out { entities: [], links: [], inputs: [], said: [], seen: cdk_seen() }
     let typescript = false
-    for x in langs { if x == "typescript" { typescript = true } }
+    for x in langs { if x == TYPESCRIPT { typescript = true } }
     if !typescript { return none }
     let facts_map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/typescript/syntax.facts"))?
     defer { let _ = try std.ReadMap.close(move facts_map) }
@@ -127,7 +128,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     let kept = "$dir/cross/apps"
     std.sys.Fs.make_dir_all(kept)?
     let seen = Checks { trees: [], files: [] }
-    let sink = grafel.emit.Sink.new("typescript")
+    let sink = grafel.emit.Sink.new(TYPESCRIPT)
     let links = std.bytes.Bytes.new()
     let total_res: u64 = 0
     let pool = Pool { made: [], edges: [], exports: [], named: [] }
@@ -135,7 +136,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     take_reports(mut it, mut said)
     let inputs: Map<str, bool> = []
     let names: Map<str, bool> = []
-    let looked = grafel.steps.new_seen()
+    let looked = cdk_seen()
     for a in 0..apps.len() {
         let name = app_file(apps[a])
         names.insert(name.clone(), true)
@@ -171,6 +172,13 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
         out.said.push("cdk: $k ($times)")
     }
     out
+}
+
+/// Only the TypeScript trees are read whole; the other languages are looked into by the handlers asked for (`see`).
+fn cdk_seen() -> grafel.steps.Seen {
+    let s = grafel.steps.new_seen()
+    s.names = ["typescript"]
+    s
 }
 
 /// The files of an app, and those in which it asked for a handler.

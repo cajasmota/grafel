@@ -55,7 +55,8 @@ graph.db written whole removes it, with the `facts.before` of each language it n
 another, each with a 4-byte little-endian length before it. The first string of a frame is its path. A frame that the old facts
 cannot give (damaged, or not there) is not written. A list that goes on keeps the frame of a path it has already.
 
-A file that was not read, whose `rows` digest differs, concerns no step when its old frame (from `facts.before`, and only when
+A file that was not read, of a language that the `names` line does not hold, concerns no step whatever its `rows` (a step that reads
+TypeScript trees only says `names typescript`; a record without the line is `names *`). A file that was not read, whose `rows` digest differs, concerns no step when its old frame (from `facts.before`, and only when
 `files.changed` starts from the graph of `graph.changed`) and its new frame have the same rows P, T, I and E in order and content,
 and each name of the C and N rows of the new frame is a name of a C or N row of the old one (kind and name). A call that went is
 then not a reason to run; a call that came, or any other import, is.
@@ -85,6 +86,7 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 | `root <path>` | a function in this file or folder came or went |
 | `wanted <identity>` | a function with this identity is there now |
 | `kind <n>`, `fact <key>` | a node of this kind, or a fact of this name, changed |
+| `names <languages>` | a file of one of these languages that the step did not read has other imports, exports, types, package or called names (`names *`: every language; `names` with nothing after it: none) |
 
 `lines` says whether the result holds absolute lines (`lines true`, the default; CDK and documents). `moved` is `whole` without its places
 (line and offset numbers, and the line steps of a calls tree), so a comment above a function moves none of it. A step that
