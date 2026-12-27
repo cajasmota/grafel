@@ -138,7 +138,7 @@ def linked_lines(folder):
 def edit_one(name):
     """Edits a copy of the project several times. After each edit the index that was edited must equal an index made fresh: the graph and the search rows by path."""
     src = project(name); tmp = tempfile.mkdtemp(prefix="grafel-edit-")
-    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
+    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_WORLD_FROM": "0", "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     p = f"{tmp}/p"
     def index(folder, edit=False):
@@ -222,7 +222,7 @@ def form(line):
 def cost_one(name):
     """Indexes the project once, timed, and returns what the example has: its seconds, its language, its lines and its forms."""
     src = project(name); tmp = tempfile.mkdtemp(prefix="grafel-cost-")
-    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
+    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_WORLD_FROM": "0", "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
         shutil.copytree(src, f"{tmp}/p", ignore=lambda d, fs: ["expected"] if d == src else []); git = ("git", "-c", "user.name=t", "-c", "user.email=t")
@@ -264,7 +264,7 @@ def all_names():
 def one(name, write):
     src = project(name); want = f"{src}/expected"
     if not write and os.path.exists(f"{want}/open.txt"): return name, "open", ""
-    tmp = tempfile.mkdtemp(prefix="grafel-example-"); env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
+    tmp = tempfile.mkdtemp(prefix="grafel-example-"); env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_WORLD_FROM": "0", "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
         shutil.copytree(src, f"{tmp}/p", ignore=lambda d, fs: ["expected"] if d == src else []); git = ("git", "-c", "user.name=t", "-c", "user.email=t")
@@ -316,7 +316,7 @@ def rules_one(name):
     src = project(name)
     if os.path.exists(f"{src}/expected/open.txt"): return name, "open", {}
     tmp = tempfile.mkdtemp(prefix="grafel-rules-")
-    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
+    env = {**os.environ, "GRAFEL_GRAMMARS": GRAMMARS, "GRAFEL_WORLD_FROM": "0", "GRAFEL_HOME": tmp, "HOME": tmp, "GIT_CONFIG_GLOBAL": "/dev/null"}
     run = lambda *a, cwd=ROOT: subprocess.run(a, cwd=cwd, env=env, capture_output=True, text=True)
     try:
         shutil.copytree(src, f"{tmp}/p", ignore=lambda d, fs: ["expected"] if d == src else [])

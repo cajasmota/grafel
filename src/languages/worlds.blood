@@ -4,10 +4,10 @@ namespace grafel.languages
 /// The languages that link a changed file in a small world, and which files belong to it.
 pub fn world_ways(lang: str) -> Option<grafel.world.Ways> {
     match lang {
-        "java" => .Some(grafel.world.Ways { by_package: true, by_import: false, always: "" }),
-        "csharp" => .Some(grafel.world.Ways { by_package: false, by_import: false, always: "GlobalUsings" }),
-        "python" => .Some(grafel.world.Ways { by_package: false, by_import: true, always: "" }),
-        "typescript" => .Some(grafel.world.Ways { by_package: false, by_import: true, always: "" }),
+        "java" => .Some(grafel.world.Ways { by_package: true, by_import: false, always: "", from_bytes: 14000000 }),
+        "csharp" => .Some(grafel.world.Ways { by_package: false, by_import: false, always: "GlobalUsings", from_bytes: 2000000 }),
+        "python" => .Some(grafel.world.Ways { by_package: false, by_import: true, always: "", from_bytes: 4500000 }),
+        "typescript" => .Some(grafel.world.Ways { by_package: false, by_import: true, always: "", from_bytes: 10000000 }),
         _ => .None,
     }
 }

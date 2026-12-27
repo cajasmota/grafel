@@ -7,7 +7,7 @@ pub struct Picked { files: Vec<str>, why: str }
 
 /// What the language gives to the walk: `by_package` takes a type only from its own package or an import that names it;
 /// `by_import` takes neighbours by import links, not by type names; `always` is the stem of the files always in the world.
-pub struct Ways { pub by_package: bool, pub by_import: bool, pub always: str }
+pub struct Ways { pub by_package: bool, pub by_import: bool, pub always: str, pub from_bytes: u64 }
 
 /// Over this many files the world is not small: the whole language is linked.
 priv const MAX_FILES: u64 = 500

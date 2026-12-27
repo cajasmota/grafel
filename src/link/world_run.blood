@@ -242,6 +242,9 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     if changed.len() == 0 { fail Stop { why: "no file changed" } }
     if changed.len() > 20 { fail Stop { why: "${changed.len()} files changed, more than 20" } }
     let .Some(ways) = grafel.languages.world_ways(lang.clone()) else { fail Stop { why: "no small world for $lang" } }
+    // A language this small is linked whole: the world would cost more than the whole link. GRAFEL_WORLD_FROM sets the size (tests use 0).
+    let from = try { std.num.parse_u64(std.sys.Env.var("GRAFEL_WORLD_FROM") ?? "")? } catch { _ => ways.from_bytes }
+    if small_size(dir.clone())? < from { fail Stop { why: "the language is small" } }
     let olds = old_frames("$dir/facts.before")?
     let entries = places(index.clone(), lang.clone())?
     let at_of: Map<str, Place> = Map.new()
@@ -291,6 +294,13 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     let put = world_put(present.view_of(), new_lean.view_of(), paths)?
     grafel.facts.write_publish("$dir/lean.facts", put.view_of())?
     (changed.len(), m)
+}
+
+/// The size of `<dir>/syntax.facts`, read from the file's length and not its bytes.
+priv fn small_size(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.size(fd)?
 }
 
 /// The paths of the changed files of `lang` (`file <lang> <path>` lines after `from <record of graph.db>`). Lines of other

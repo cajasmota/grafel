@@ -143,6 +143,7 @@ The linker reads a frame with `src/link/world_frame.blood`: `said` gives the wor
 - A changed file that names a module its old frame did not name (an `I` or `E` row) gives up with `a new import`: graph.db does not know yet where it leads.
 - The result is in the order of syntax.facts. It gives up with a `why` for a new file, for a world over 500 files, and for a frame that does not read.
 - `file.frame` is a hash, so the place of a frame is always taken from syntax.index.
+- A language whose `<lang>/syntax.facts` is under `Ways.from_bytes` is linked whole, not in a world (`GRAFEL_WORLD_FROM`, when a number, replaces `from_bytes`; the examples set it to 0 so they test the world).
 
 **The world folder (`grafel.world.world_make`).** `<dir>/world/<lang>/syntax.facts` holds the frames of the chosen files in syntax.facts order, each with its length before it; `src.path` is copied, and `<lang>/syntax.extra` (TypeScript's CDK files) when it is there, `files.record` and `files.run` of `<dir>` go to `<dir>/world/`, so a linker that reads the folder above finds them. Nothing else is copied.
 

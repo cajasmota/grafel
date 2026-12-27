@@ -97,7 +97,7 @@ test "the small world takes the own package's type and the imported one, not a s
         assert pk_fixture(dir)?
         let main_f = pk_main()
         let changed: Vec<Said> = [said(main_f.view_of())?, said(main_f.view_of())?]
-        let got = pick(dir, "java", changed, Ways { by_package: true, by_import: false, always: "" })
+        let got = pick(dir, "java", changed, Ways { by_package: true, by_import: false, always: "", from_bytes: 0 })
         assert got.why == ""
         assert got.files == ["src/app/Helper.java", "src/app/Main.java", "src/lib/Imp.java"]
     }
@@ -111,7 +111,7 @@ test "without packages the same-name type is taken, and the always-file joins th
         assert pk_fixture(dir)?
         let main_f = pk_main()
         let changed: Vec<Said> = [said(main_f.view_of())?, said(main_f.view_of())?]
-        let got = pick(dir, "java", changed, Ways { by_package: false, by_import: false, always: "GlobalUsings" })
+        let got = pick(dir, "java", changed, Ways { by_package: false, by_import: false, always: "GlobalUsings", from_bytes: 0 })
         assert got.why == ""
         assert got.files == ["src/app/Helper.java", "src/app/Main.java", "src/lib/Imp.java", "src/other/Clash.java",
             "src/g/GlobalUsings.java"]
