@@ -1,0 +1,49 @@
+namespace grafel.resolve.jlean
+
+fn nested(r: R, mut w: W, t: u32, name: str, d: u32) -> u32 {
+    let own = kid(r, t, name)
+    if own is .Some(id) { return id }
+    if d < 6 {
+        // While the program is loaded the supers are worked out on demand; afterwards they are in the program.
+        let loading = w.state.len() > 0
+        if loading { super_of(r, mut w, t) }
+        let i = t.to_u64()
+        let n = if loading { w.sup[i].len() } else { r.types[i].next_all.to_u64() }
+        let ups: Vec<u32> = []
+        for k in 0..n {
+            let p = if loading { w.sup[i][k].p } else { r.sup[r.types[i].sup.to_u64() + k].p }
+            if p != grafel.types.NONE { ups.push(p) }
+        }
+        for up in ups {
+            let id = nested(r, mut w, up, name, d + 1)
+            if id != grafel.types.NONE { return id }
+        }
+    }
+    grafel.types.NONE
+}
+
+/// Works out the supers of `t` once. While that runs, `t` has none, which also stops cycles.
+fn super_of(r: R, mut w: W, t: u32) {
+    let i = t.to_u64()
+    if w.state[i] != 0 { return }
+    w.state[i] = 1
+    let ext = t_parents(r, t)
+    let tparams = t_tparams(r, t)
+    let file = r.types[i].file
+    let parent = r.types[i].parent
+    let out: Vec<grafel.types.Typ> = []
+    for e in ext { out.push(typ(r, mut w, e, file, parent, tparams)) }
+    w.sup[i] = out
+    w.state[i] = 2
+}
+
+/// Go works these out on demand; its first demands come in this same order.
+fn fill_supers(mut r: R) {
+    let w = empty_w()
+    for _ in 0..r.types.len() { w.state.push(0); w.sup.push([]) }
+    for t in 0..r.types.len() { super_of(r, mut w, t.to_u32()) }
+    for t in 0..r.types.len() {
+        r.types[t].sup = r.sup.len().to_u32()
+        for x in w.sup[t] { r.sup.push(x.clone()) }
+    }
+}

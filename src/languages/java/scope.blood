@@ -1,0 +1,40 @@
+namespace grafel.resolve.jlean
+
+fn type_at(r: R, w: W, p: u32) -> u32 {
+    let f = f_at(r, w.fi)
+    let i = f.ty + f.nty
+    while i > f.ty {
+        i -= 1
+        let t = t_at(r, i)
+        if t.s <= p && p < t.e { return i }
+    }
+    grafel.types.NONE
+}
+
+fn method_in(r: R, t: u32, p: u32) -> u32 {
+    let i = t.to_u64()
+    for m in 0..m_count(r, i) {
+        let x = m_row(r, i, m)
+        if x.s <= p && p < x.e { return m.to_u32() }
+    }
+    grafel.types.NONE
+}
+
+fn method_at(r: R, w: W, p: u32, named_only: bool) -> (u32, u32) {
+    let t = type_at(r, w, p)
+    while t != grafel.types.NONE {
+        if !(named_only && anonymous(r, t)) {
+            let m = method_in(r, t, p)
+            if m != grafel.types.NONE { return (t, m) }
+            if named_only { return (t, grafel.types.NONE) }
+        }
+        t = t_at(r, t).parent
+    }
+    (grafel.types.NONE, grafel.types.NONE)
+}
+
+fn tparams_at(r: R, w: W, p: u32) -> Vec<str> {
+    let (t, m) = method_at(r, w, p, false)
+    if m == grafel.types.NONE { return [] }
+    m_tparams(r, m_row(r, t.to_u64(), m.to_u64()))
+}

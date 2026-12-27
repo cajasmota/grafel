@@ -1,0 +1,158 @@
+namespace grafel.resolve.jlean
+
+fn pick(r: R, ids: [u32], from: u32) -> u32 {
+    if ids.len() == 1 { return ids[0] }
+    if ids.len() == 0 { return grafel.types.NONE }
+    let own = f_path(r, from)
+    let a = own.split("/")
+    let best = grafel.types.NONE
+    let bn: u64 = 0
+    let tie = false
+    for i in 0..ids.len() {
+        let other = f_path(r, t_at(r, ids[i]).file)
+        let n = grafel.resolve.java.shared_dirs(a, other)
+        if best == grafel.types.NONE || n > bn {
+            best = ids[i]
+            bn = n
+            tie = false
+        } else if n == bn {
+            tie = true
+        }
+    }
+    if tie { return grafel.types.NONE }
+    best
+}
+
+fn pick_fq(r: R, fq: str, from: u32) -> u32 {
+    let ids = fq_ids(r, fq)
+    pick(r, ids.view_of(), from)
+}
+
+fn typ(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types.Typ {
+    let s0 = s.trim().clone()
+    if s0.starts_with("?") {
+        let found: Option<u64> = try { Option.Some(s0.find(" extends ")?) } catch { NotFound => Option.None }
+        return match found {
+            .Some(i) => typ(r, mut w, s0[i + 9..s0.len()].clone(), fi, at, tparams),
+            .None => grafel.types.unknown(),
+        }
+    }
+    let dim: u32 = 0
+    while s0.ends_with("[]") || s0.ends_with("...") {
+        dim += 1
+        if s0.ends_with("...") { s0 = s0[0..s0.len() - 3].clone() }
+        if s0.ends_with("[]") { s0 = s0[0..s0.len() - 2].clone() }
+    }
+    let args: Vec<grafel.types.Typ> = []
+    if grafel.extract.common.byte_at(s0, '<') is .Some(i) {
+        if grafel.extract.common.last_byte(s0, '>') is .Some(j) {
+            if j > i {
+                for a in grafel.resolve.java.split_args(s0[i + 1..j].clone()) {
+                    if a != "" { args.push(typ(r, mut w, a, fi, at, tparams)) }
+                }
+                let head = s0[0..i].clone()
+                let tail = s0[j + 1..s0.len()].clone()
+                s0 = "$head$tail"
+            }
+        }
+    }
+    let t = named(r, mut w, s0, fi, at, tparams)
+    t.dim = dim
+    t.a = args
+    t
+}
+
+fn is_tparam(r: R, t: u32, s: str) -> bool {
+    t_has_tparam(r, t, s)
+}
+
+fn named(r: R, mut w: W, s: str, fi: u32, at: u32, tparams: [str]) -> grafel.types.Typ {
+    if s == "" || s == "var" { return grafel.types.unknown() }
+    if grafel.resolve.java.is_primitive(s) { return grafel.types.library(s, []) }
+    let segs = s.split(".")
+    let first = segs[0].clone()
+    let dotted = segs.len() > 1
+    if !dotted {
+        for i in 0..tparams.len() {
+            if tparams[i] == s { return grafel.types.Typ { v: s.clone() } }
+        }
+    }
+    let id = grafel.types.NONE
+    let lib = ""
+    let t = at
+    while t != grafel.types.NONE && id == grafel.types.NONE {
+        if !dotted && is_tparam(r, t, s) { return grafel.types.Typ { v: s.clone() } }
+        if t_is(r, t, first) {
+            id = t
+        } else {
+            id = nested(r, mut w, t, first, 0)
+        }
+        t = t_at(r, t).parent
+    }
+    if id == grafel.types.NONE { id = top(r, fi, first) ?? grafel.types.NONE }
+    if id == grafel.types.NONE {
+        let imp = f_import(r, fi, first)
+        if imp is .Some(p) {
+            id = pick_fq(r, p, fi)
+            if id == grafel.types.NONE {
+                if fq_ids(r, p).len() > 0 { return grafel.types.unknown() }
+                lib = p.clone()
+            }
+        }
+    }
+    if id == grafel.types.NONE && lib == "" {
+        let pkg = f_pkg(r, fi)
+        id = pick_fq(r, "$pkg.$first", fi)
+    }
+    if id == grafel.types.NONE && lib == "" { id = wild_pick(r, first, fi) }
+    if id == grafel.types.NONE && lib == "" {
+        if dotted {
+            let x = pick_fq(r, s, fi)
+            if x != grafel.types.NONE { return grafel.types.project(x, []) }
+        }
+        lib = lib_name(r, first, fi)
+        if lib == "" {
+            if first == "" { return grafel.types.unknown() }
+            let c = first.byte(0)
+            if grafel.resolve.java.is_lang_type(first) {
+                lib = "java.lang.$first"
+            } else if dotted && c >= 'a' && c <= 'z' {
+                return grafel.types.library(s, [])
+            } else if c >= 'A' && c <= 'Z' {
+                lib = "?.$first"
+            } else {
+                return grafel.types.unknown()
+            }
+        }
+    }
+    for i in 1..segs.len() {
+        let seg = segs[i].clone()
+        if id != grafel.types.NONE {
+            id = nested(r, mut w, id, seg, 0)
+            if id == grafel.types.NONE { return grafel.types.unknown() }
+        } else {
+            lib = "$lib.$seg"
+        }
+    }
+    if id != grafel.types.NONE { return grafel.types.project(id, []) }
+    grafel.types.library(lib, [])
+}
+
+fn wild_pick(r: R, first: str, fi: u32) -> u32 {
+    let hit: Vec<u32> = []
+    for star in f_stars(r, fi) {
+        for id in fq_ids(r, "$star.$first") { hit.push(id) }
+    }
+    pick(r, hit, fi)
+}
+
+fn lib_name(r: R, first: str, fi: u32) -> str {
+    let lib = ""
+    let std_name = "java.lang.$first"
+    if r.lib.contains(std_name) { lib = std_name.clone() }
+    for star in f_stars(r, fi) {
+        let full = "$star.$first"
+        if r.lib.contains(full) { lib = full.clone() }
+    }
+    lib
+}

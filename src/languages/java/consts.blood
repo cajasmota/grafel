@@ -1,0 +1,97 @@
+namespace grafel.resolve.jlean
+
+fn consts(r: R, mut w: W, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'S' {
+        let out: Vec<str> = []
+        let first = if p.len() == 0 { grafel.wire.Span { from: 0, to: 0 } } else { p.at(0) }
+        out.push(text(e[first.from..first.to]))
+        return .Some(out)
+    }
+    if tag == '[' {
+        let out: Vec<str> = []
+        for i in 0..p.len() {
+            let x = p.at(i)
+            let .Some(v) = consts(r, mut w, e[x.from..x.to], pos, is_enum, d + 1)? else { return .None }
+            for k in 0..v.len() { out.push(v[k].clone()) }
+        }
+        return .Some(out)
+    }
+    if tag == '+' {
+        let l = p.at(0)
+        let g = p.at(1)
+        let a = consts(r, mut w, e[l.from..l.to], pos, false, d + 1)?
+        let b = consts(r, mut w, e[g.from..g.to], pos, false, d + 1)?
+        if a is .Some(x) {
+            if b is .Some(y) {
+                if x.len() == 1 && y.len() == 1 {
+                    let left = x[0].clone()
+                    let right = y[0].clone()
+                    let out: Vec<str> = ["$left$right"]
+                    return .Some(out)
+                }
+            }
+        }
+        return .None
+    }
+    if tag == 'k' {
+        if p.len() > 1 {
+            let x = p.at(1)
+            let out: Vec<str> = [text(e[x.from..x.to])]
+            return .Some(out)
+        }
+        return .None
+    }
+    if tag != 'v' && tag != 'f' { return .None }
+    let last = p.at(p.len() - 1)
+    let name = text(e[last.from..last.to])
+    if is_enum {
+        let out: Vec<str> = [name]
+        return .Some(out)
+    }
+    let found: Option<FieldAt> = .None
+    if tag == 'f' {
+        let o = p.at(0)
+        let recv = infer(r, mut w, e[o.from..o.to], pos)?
+        found = field(r, mut w, recv, name)
+    } else {
+        found = constant_field(r, mut w, name, pos)
+    }
+    if found is .Some(f) { return field_value(r, mut w, f, d)? }
+    .None
+}
+
+fn constant_field(r: R, mut w: W, name: str, pos: u32) -> Option<FieldAt> {
+    let t = type_at(r, w, pos)
+    while t != grafel.types.NONE {
+        let me = self_typ(r, t)
+        if field(r, mut w, me, name) is .Some(f) { return .Some(f) }
+        t = t_at(r, t).parent
+    }
+    let imp = f_static(r, w.fi, name)
+    if imp is .Some(q) {
+        let id = pick_fq(r, q, w.fi)
+        if id != grafel.types.NONE { return field(r, mut w, grafel.types.project(id, []), name) }
+    }
+    .None
+}
+
+fn field_value(r: R, mut w: W, f: FieldAt, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    let t = f.t.to_u64()
+    let init = get_bytes(r.texts, f_row(r, t, f.f).init)
+    if init.len() == 0 { return .None }
+    let fi = w.fi
+    let no_locals: Map<str, Vec<grafel.wire.Row>> = []
+    let no_memo: Map<Vec<u8>, grafel.types.Typ> = []
+    let locals = std.mem.replace(mut w.locals, move no_locals)
+    let memo = std.mem.replace(mut w.memo, move no_memo)
+    w.fi = r.types[t].file
+    let s = r.types[t].s
+    let v = consts(r, mut w, init, s, false, d + 1)?
+    w.fi = fi
+    w.locals = move locals
+    w.memo = move memo
+    v
+}

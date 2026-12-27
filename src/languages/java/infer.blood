@@ -1,0 +1,177 @@
+namespace grafel.resolve.jlean
+
+fn remember(r: R, mut w: W, key: Vec<u8>, t: grafel.types.Typ) {
+    if !w.memo.modify(key, { v => v = t.clone() }) { w.memo.insert(key.clone(), t.clone()) }
+}
+
+fn infer(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || w.depth > 60 { return grafel.types.unknown() }
+    let key = grafel.extract.common.memo_key(e, pos)
+    if w.memo.get_cloned(key) is .Some(t) { return t }
+    remember(r, mut w, key, grafel.types.unknown())
+    w.depth += 1
+    let raw = infer1(r, mut w, e, pos)?
+    let at = type_at(r, w, pos)
+    let t = bound(r, mut w, move raw, at)
+    w.depth -= 1
+    remember(r, mut w, key, t)
+    t
+}
+
+fn infer1(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let at = type_at(r, w, pos)
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 't' {
+        if at != grafel.types.NONE { return self_typ(r, at) }
+    } else if tag == 's' {
+        if at != grafel.types.NONE && t_at(r, at).next_all > 0 { return t_super(r, at, 0) }
+    } else if tag == 'S' {
+        return grafel.types.library("java.lang.String", [])
+    } else if tag == '+' {
+        for i in 0..p.len() {
+            let x = p.at(i)
+            let t = infer(r, mut w, e[x.from..x.to], pos)?
+            if t.l == "java.lang.String" { return t }
+        }
+    } else if tag == 'k' {
+        let tparams = tparams_at(r, w, pos)
+        let x = p.at(0)
+        return typ(r, mut w, text(e[x.from..x.to]), w.fi, at, tparams)
+    } else if tag == 'a' {
+        let x = p.at(0)
+        let t = infer(r, mut w, e[x.from..x.to], pos)?
+        if t.dim > 0 {
+            t.dim -= 1
+            return t
+        }
+    } else if tag == 'v' {
+        let x = p.at(0)
+        return infer_name(r, mut w, text(e[x.from..x.to]), pos, at)?
+    } else if tag == 'f' {
+        return infer_member(r, mut w, e, p, pos)?
+    } else if tag == 'c' {
+        return infer_call(r, mut w, e, p, pos)?
+    }
+    grafel.types.unknown()
+}
+
+fn infer_name(r: R, mut w: W, name: str, pos: u32, at: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    if local(r, mut w, name, pos)? is .Some(t) { return t }
+    let t = at
+    while t != grafel.types.NONE {
+        let me = self_typ(r, t)
+        if field(r, mut w, me, name) is .Some(f) { return f.typ.clone() }
+        t = t_at(r, t).parent
+    }
+    let imp = f_static(r, w.fi, name)
+    if imp is .Some(q) {
+        let id = pick_fq(r, q, w.fi)
+        if id != grafel.types.NONE {
+            return match field(r, mut w, grafel.types.project(id, []), name) {
+                .Some(f) => f.typ.clone(),
+                .None => grafel.types.unknown(),
+            }
+        }
+    }
+    let found = named(r, mut w, name, w.fi, at, [])
+    if found.known() { return found }
+    grafel.types.unknown()
+}
+
+fn infer_member(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let o = p.at(0)
+    let n = p.at(1)
+    let object = e[o.from..o.to]
+    let name = text(e[n.from..n.to])
+    if name == "this" { return infer(r, mut w, object, pos)? }
+    let t = infer(r, mut w, object, pos)?
+    if t.known() {
+        if field(r, mut w, t, name) is .Some(f) { return f.typ.clone() }
+        if t.p != grafel.types.NONE {
+            let id = nested(r, mut w, t.p, name, 0)
+            if id != grafel.types.NONE { return grafel.types.project(id, []) }
+        }
+        return grafel.types.unknown()
+    }
+    let q = grafel.resolve.java.dotted(e)?
+    if q != "" {
+        let id = pick_fq(r, q, w.fi)
+        if id != grafel.types.NONE { return grafel.types.project(id, []) }
+    }
+    grafel.types.unknown()
+}
+
+fn returned(r: R, mut w: W, h: Found) -> grafel.types.Typ {
+    let t = returned_type(r, mut w, h.t, h.m)
+    grafel.types.subst(t, h.bind)
+}
+
+fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let c = call(r, mut w, e, p, pos)?
+    if c.hit is .Some(h) {
+        let t = returned(r, mut w, h)
+        if t.v != "" { return bound(r, mut w, move t, h.t) }
+        return t
+    }
+    let v = p.at(0)
+    let n = p.at(1)
+    let recv = e[v.from..v.to]
+    let name = text(e[n.from..n.to])
+    for i in 0..c.libs.len() {
+        if lib_method(r, c.libs[i], name, 0) is .Some(h) {
+            let ret = h.spec.split("|")[0].clone()
+            let b = h.bind.clone()
+            if ret.contains("$$R") {
+                let out = grafel.types.unknown()
+                if p.len() > 2 {
+                    let a = p.at(2)
+                    out = result(r, mut w, e[a.from..a.to], pos)?
+                }
+                grafel.resolve.java.put_bind(mut b, "$$R", out)
+            }
+            return grafel.types.subst(grafel.resolve.java.lib_typ(ret), b)
+        }
+    }
+    if recv.len() > 0 && p.len() == 2 {
+        let t = infer(r, mut w, recv, pos)?
+        if t.p != grafel.types.NONE {
+            if t_kind_is(r, t.p, "record") {
+                return match field(r, mut w, t, name) {
+                    .Some(f) => f.typ.clone(),
+                    .None => grafel.types.unknown(),
+                }
+            } else if t_kind_is(r, t.p, "enum") && name == "values" {
+                t.dim = 1
+                return t
+            }
+        }
+    } else if recv.len() > 0 && name == "valueOf" {
+        let t = infer(r, mut w, recv, pos)?
+        if t.p != grafel.types.NONE && t_kind_is(r, t.p, "enum") { return t }
+    }
+    grafel.types.unknown()
+}
+
+fn result(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return grafel.types.unknown() }
+    if e[0] == 'L' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        let b = p.at(1)
+        return infer(r, mut w, e[b.from..b.to], grafel.extract.common.number(e[a.from..a.to]))?
+    }
+    if e[0] == 'r' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        let t = infer(r, mut w, e[a.from..a.to], pos)?
+        if t.known() {
+            let c = chain(r, mut w, t)
+            let n = p.at(2)
+            let name = text(e[n.from..n.to])
+            if find(r, mut w, c.levels, name, e, grafel.extract.common.no_parts(), .None, pos)? is .Some(h) { return returned(r, mut w, h) }
+            if name == "new" { return t }
+        }
+    }
+    grafel.types.unknown()
+}

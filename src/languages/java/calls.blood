@@ -1,0 +1,149 @@
+namespace grafel.resolve.jlean
+
+fn param_type(r: R, mut w: W, t: u32, m: u32, j: u64) -> grafel.types.Typ {
+    let i = t.to_u64()
+    let k = m.to_u64()
+    let row = m_row(r, i, k)
+    let written = get(r.texts, m_param(r, row, j))
+    let tparams = m_tparams(r, row)
+    let file = r.types[i].file
+    let x = typ(r, mut w, written, file, t, tparams)
+    x
+}
+
+@derive(Copy)
+struct Cand { t: u32, m: u32, level: u64 }
+
+fn candidates(r: R, ls: [grafel.types.Level], name: str, argc: Option<u64>) -> Vec<Cand> {
+    let c: Vec<Cand> = []
+    let id = find_str(r.texts, name)
+    if id == grafel.types.NONE { return c }
+    for l in 0..ls.len() {
+        let t = ls[l].t.to_u64()
+        for i in 0..m_count(r, t) {
+            let x = m_row(r, t, i)
+            if x.name != id || x.ret == 0 { continue }
+            if seen_params(r, c, x) { continue }
+            if argc is .Some(n) {
+                let np = x.npar.to_u64()
+                if np != n && !(m_varargs(r, x) && n + 1 >= np) { continue }
+            }
+            c.push(Cand { t: ls[l].t, m: i.to_u32(), level: l })
+        }
+    }
+    c
+}
+
+fn fit(r: R, mut w: W, a: grafel.types.Typ, want: grafel.types.Typ) -> i64 {
+    if !a.known() || !want.known() { return 0 }
+    if a.p == want.p && a.l == want.l && a.dim == want.dim { return 4 }
+    if a.p == grafel.types.NONE && want.p == grafel.types.NONE && grafel.resolve.java.box(a.l) == grafel.resolve.java.box(want.l) && a.dim == want.dim { return 3 }
+    if want.l == "java.lang.Object" { return 1 }
+    if a.p != grafel.types.NONE {
+        let c = chain(r, mut w, a)
+        let ok = false
+        for i in 0..c.levels.len() { ok = ok || (c.levels[i].t == want.p && want.p != grafel.types.NONE) }
+        for i in 0..c.libs.len() { ok = ok || (c.libs[i].l == want.l && want.p == grafel.types.NONE) }
+        if ok { return 2 }
+        return 0 - 6
+    }
+    if a.l.starts_with("?.") || want.l.starts_with("?.") { return 0 }
+    0 - 3
+}
+
+fn score(r: R, mut w: W, h: Cand, b: [(str, grafel.types.Typ)], e: [u8], p: grafel.wire.Parts, argc: Option<u64>, pos: u32) -> i64 fails { grafel.wire.Corrupt } {
+    let t = h.t.to_u64()
+    let m = h.m.to_u64()
+    let np = m_row(r, t, m).npar.to_u64()
+    let s: i64 = 0
+    if argc is .Some(n) { if np == n { s += 1 } }
+    for j in 0..grafel.resolve.java.args_of(p) {
+        if j >= np { break }
+        let x = p.at(j + 2)
+        let a = infer(r, mut w, e[x.from..x.to], pos)?
+        let written = param_type(r, mut w, h.t, h.m, j)
+        let want = grafel.types.subst(written, b)
+        s += fit(r, mut w, a, want)
+    }
+    s
+}
+
+fn find(r: R, mut w: W, ls: [grafel.types.Level], name: str, e: [u8], p: grafel.wire.Parts, argc: Option<u64>, pos: u32) -> Option<Found> fails { grafel.wire.Corrupt } {
+    let c = candidates(r, ls, name, argc)
+    if c.len() == 0 { return .None }
+    let best: u64 = 0
+    let tie = false
+    if c.len() > 1 {
+        let bs: i64 = 0 - 1073741824
+        for i in 0..c.len() {
+            let s = score(r, mut w, c[i], ls[c[i].level].bind, e, p, argc, pos)?
+            if s > bs {
+                best = i
+                bs = s
+                tie = false
+            } else if s == bs {
+                tie = true
+            }
+        }
+    }
+    .Some(Found { t: c[best].t, m: c[best].m, bind: ls[c[best].level].bind.clone(), ambiguous: tie })
+}
+
+fn ref_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
+    let v = p.at(0)
+    let n = p.at(2)
+    let recv = e[v.from..v.to]
+    let name = text(e[n.from..n.to])
+    let libs: Vec<grafel.types.Typ> = []
+    if recv.len() == 0 { return Called { hit: .None, libs } }
+    let t = infer(r, mut w, recv, pos)?
+    if !t.known() || t.dim > 0 { return Called { hit: .None, libs } }
+    let c = chain(r, mut w, t)
+    let hit = find(r, mut w, c.levels, name, e, grafel.extract.common.no_parts(), .None, pos)?
+    Called { hit, libs: c.libs.clone() }
+}
+
+fn call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
+    let v = p.at(0)
+    let n = p.at(1)
+    let recv = e[v.from..v.to]
+    let name = text(e[n.from..n.to])
+    let argc: Option<u64> = .Some(grafel.resolve.java.args_of(p))
+    let libs: Vec<grafel.types.Typ> = []
+    if recv.len() > 0 {
+        let t = infer(r, mut w, recv, pos)?
+        if !t.known() || t.dim > 0 { return Called { hit: .None, libs } }
+        let c = chain(r, mut w, t)
+        let hit = find(r, mut w, c.levels, name, e, p, argc, pos)?
+        return Called { hit, libs: c.libs.clone() }
+    }
+    let t = type_at(r, w, pos)
+    while t != grafel.types.NONE {
+        let c = chain(r, mut w, self_typ(r, t))
+        if find(r, mut w, c.levels, name, e, p, argc, pos)? is .Some(h) { return Called { hit: .Some(h), libs: [] } }
+        for i in 0..c.libs.len() { libs.push(c.libs[i].clone()) }
+        t = t_at(r, t).parent
+    }
+    let owners: Vec<str> = []
+    match f_static(r, w.fi, name) {
+        .Some(x) => owners.push(x),
+        .None => owners = f_wild_static(r, w.fi),
+    }
+    for i in 0..owners.len() {
+        let id = pick_fq(r, owners[i], w.fi)
+        if id != grafel.types.NONE {
+            let c = chain(r, mut w, grafel.types.project(id, []))
+            if find(r, mut w, c.levels, name, e, p, argc, pos)? is .Some(h) { return Called { hit: .Some(h), libs: [] } }
+        } else {
+            libs.push(grafel.types.library(owners[i], []))
+        }
+    }
+    Called { hit: .None, libs }
+}
+
+fn seen_params(r: R, c: [Cand], x: MRow) -> bool {
+    for i in 0..c.len() {
+        if m_same_params(r, m_row(r, c[i].t.to_u64(), c[i].m.to_u64()), x) { return true }
+    }
+    false
+}
