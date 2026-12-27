@@ -28,20 +28,25 @@ support/
   python/language/
     django/                   orm/  rest-framework/
     web/flask/  data/sqlalchemy/
-  shared/cloud/aws/           common/  sqs/  lambda/  dynamodb/
-  shared/messaging/kafka/     topics; each client library is with its language
+  cloud/aws/                  common/  sqs/  lambda/  dynamodb/  and the ways to describe them: cdk/  cloudformation/
+  infra/                      terraform/  docker/  kubernetes/
+  messaging/                  kafka/  rabbitmq/  what a topic or queue is; each client library is with its language
+  data/                       sql/  redis/
+  api/                        openapi/  graphql/
 ```
 A folder of a technology: about.yaml (type, packages it is recognized by, uses), rules.yaml, example/, and code if it needs its own.
 
 ## Where does it go? Follow the import
 The folder of a technology is the owner of the names that the code writes: `jakarta.persistence.Entity` is jvm/jakarta/persistence, `io.quarkus.*.panache` is jvm/quarkus/panache, `org.springframework.data` is jvm/spring/data, `net/http` is go/std/http.
 1. The owner is a family (framework, platform, specification, standard library): inside of the family's folder. Otherwise: under its type (web, data, messaging, build, test, infra).
-2. In its language; in jvm/ if the languages of a family share it; in shared/ if unrelated languages do (AWS, OpenAPI, SQL).
+2. In its language; in jvm/ if the languages of a family share it; if it belongs to no language, at the top under what it is: cloud, infra, messaging, data, api. There is no `shared/`: a folder says what a thing is, not who uses it.
 3. A specification has the rules, once. Who implements it says `implements: jakarta/persistence` and holds only its own additions and other defaults (`table_name: snake`). Who builds on it says `uses:`. Rules are never copied.
 4. Two names of the same thing (javax and jakarta) are one folder with both names. A name claimed by two folders stops the build.
 5. One library is one folder, by its main purpose; its rules may give any kind of link. Settings files belong to the one that reads them.
 6. Code that one technology needs stays in its folder. When a second one needs it, it moves to src/, named by what it does.
 The type stands in about.yaml in every case, so "all that grafel supports for data access" is still one question.
+
+One service is one folder, whatever names it: cloud/aws/sqs holds what SQS is called in the SDKs, the CDK, CloudFormation and Terraform. The folders cdk/, cloudformation/ and terraform/ hold only how such a description is read.
 
 ## Rules
 1. A folder is found by reading the folders; there is no list to edit. Two of the same name stop the build, with both places.
@@ -54,7 +59,7 @@ The type stands in about.yaml in every case, so "all that grafel supports for da
 
 ## Examples
 Today examples/ has 50 folders and 61 more in issues/, by number only, all beside each other.
-1. An example of ONE technology goes into its folder: `support/python/web/flask/example/`, `support/shared/cloud/aws/sqs/example/`.
+1. An example of ONE technology goes into its folder: `support/python/web/flask/example/`, `support/cloud/aws/sqs/example/`.
 2. What belongs to no single technology stays in examples/, by subject:
 ```
 examples/
