@@ -26,6 +26,7 @@ struct Offer {
     norm: str,
     file: str,
     fixed: u32,
+    segs: Vec<str>,
 }
 struct NeedMatch {
     offers: Vec<Offer>,
@@ -244,16 +245,33 @@ fn needs_fixed(segs: [str]) -> u32 {
     for s in segs { if s != "{}" { n += 1 } }
     n
 }
+/// Offers grouped by their number of parts: the places of the offers with n parts, in their order.
+fn needs_by_count(offers: [Offer]) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    for i in 0..offers.len() {
+        let n = offers[i].segs.len()
+        while out.len() <= n {
+            let none: Vec<u64> = []
+            out.push(none)
+        }
+        out[n].push(i)
+    }
+    out
+}
 /// The offers that fit an address best. More than five are no answer: the address is too common to say whose it is.
-fn needs_find_offers(verb: str, need_segs: [str], offers: [Offer]) -> Vec<Offer> {
+/// Only offers with as many parts as the address can fit, so `by_count` is read for that count alone.
+fn needs_find_offers(verb: str, need_segs: [str], offers: [Offer], by_count: [Vec<u64>]) -> Vec<Offer> {
     let best: u32 = 0
     let all: Vec<Offer> = []
-    for o in offers {
-        if o.verb != verb && o.verb != "ANY" && verb != "ANY" { continue }
-        let .Some(n) = needs_fit(need_segs, needs_segs(o.norm.clone()).view_of()) else { continue }
+    let want = need_segs.len()
+    if want >= by_count.len() { return all }
+    for k in 0..by_count[want].len() {
+        let i = by_count[want][k]
+        if offers[i].verb != verb && offers[i].verb != "ANY" && verb != "ANY" { continue }
+        let .Some(n) = needs_fit(need_segs, offers[i].segs.view_of()) else { continue }
         if n < best { continue }
         if n > best { best = n; all.clear() }
-        all.push(o.clone())
+        all.push(offers[i].clone())
     }
     if all.len() > 5 { all.clear() }
     all
@@ -264,22 +282,22 @@ fn needs_join_segs(segs: [str], from: u64) -> str {
     if out.len() == 0 { "/".clone() } else { std.text.join(out, "/") }
 }
 /// Offers for a need: the whole address first, then without one or its first two fixed parts.
-fn needs_match_offers(verb: str, need_path: str, offers: [Offer]) -> NeedMatch {
+fn needs_match_offers(verb: str, need_path: str, offers: [Offer], by_count: [Vec<u64>]) -> NeedMatch {
     let segs = needs_segs(need_path)
-    let whole = needs_find_offers(verb.clone(), segs.view_of(), offers.clone())
+    let whole = needs_find_offers(verb.clone(), segs.view_of(), offers, by_count)
     if whole.len() > 0 {
         return NeedMatch { offers: whole, prefix: "" }
     }
     if segs.len() >= 2 {
         let rest = needs_join_segs(segs.view_of(), 1)
-        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), offers.clone())
+        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), offers, by_count)
         if got.len() > 0 {
             return NeedMatch { offers: got, prefix: "/${segs[0]}" }
         }
     }
     if segs.len() >= 3 && segs[1] != "{}" {
         let rest = needs_join_segs(segs.view_of(), 2)
-        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), offers.clone())
+        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), offers, by_count)
         if got.len() > 0 {
             return NeedMatch { offers: got, prefix: "/${segs[0]}/${segs[1]}" }
         }
@@ -309,8 +327,9 @@ fn needs_offers(db: bloody.sqlite.Db) -> Vec<Offer> needs { bloody.sqlite.DbFlat
             .Some(x) => x,
             .None => continue,
         }
-        let fixed = needs_fixed(needs_segs(norm.clone()).view_of())
-        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed })
+        let segs = needs_segs(norm.clone())
+        let fixed = needs_fixed(segs.view_of())
+        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs })
     }
     out
 }
@@ -525,20 +544,22 @@ fn needs_write(root: str, dir: str, out: str, no_calls: bool) needs { std.sys.Cl
             .None => {}
         }
         let norm = needs_norm_path(o.path.clone())
-        let fixed = needs_fixed(needs_segs(norm.clone()).view_of())
-        offers.push(Offer { id: oid, verb: o.verb.clone(), path: o.name.clone(), norm, file: o.file.clone(), fixed })
+        let segs = needs_segs(norm.clone())
+        let fixed = needs_fixed(segs.view_of())
+        offers.push(Offer { id: oid, verb: o.verb.clone(), path: o.name.clone(), norm, file: o.file.clone(), fixed, segs })
     }
+    let by_count = needs_by_count(offers)
     for nd in needs {
         if needs_is_test(nd.file.clone()) { continue }
         let uid = match needs_identity(db, nd.gid)? {
             .Some(x) => x,
             .None => continue,
         }
-        let m = needs_match_offers(nd.verb.clone(), nd.path.clone(), offers.clone())
+        let m = needs_match_offers(nd.verb.clone(), nd.path.clone(), offers, by_count)
         if m.offers.len() > 0 {
-            let chosen = needs_sort_offers(m.offers.clone())
-            let n = chosen.len().to_u32()
             let matched = if m.prefix != "" { "without ${m.prefix}" } else { "" }
+            let chosen = needs_sort_offers(m.offers)
+            let n = chosen.len().to_u32()
             for o in chosen {
                 if needs_is_test(o.file.clone()) { continue }
                 if o.file != "" && o.file == nd.file { continue }
