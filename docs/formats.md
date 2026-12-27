@@ -121,6 +121,8 @@ One frame per source file, in `git ls-files` order: the path as a string, then r
 The extractor of each language decides every detail. Python writes `J` rows by walking the tree after its query captures.
 Python writes `Q` rows for the fields assigned at module or class level, so rule tables can read a setting as written.
 
+The linker reads a frame with `src/link/world_frame.blood`: `said` gives the words of the names, signatures, calls, types and functions, and `outside` a digest of the rows the other files can see (no `s`, `e`, `l`, `el`; no `C`, `N`, `V`, `W`, `H`, `B`, `Z`, `J`, `Q`). A frame that does not read is hashed as bytes.
+
 ## Expressions
 One tag byte, then strings. `grafel.wire.op` writes them, `grafel.wire.parts` reads them. `?` alone means "not worth describing".
 

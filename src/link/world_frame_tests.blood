@@ -1,0 +1,80 @@
+namespace grafel.world
+
+// A row as the extractor writes it; the line numbers are only there to be changed by a test.
+fn row(k: u8, l: u32, a: str, b: str, c: str) -> grafel.wire.Row {
+    grafel.wire.Row { k: k, s: 0, e: 0, l: l, el: l, a: std.bytes.of_str(a), b: std.bytes.of_str(b), c: std.bytes.of_str(c) }
+}
+
+fn frame_of(path: str, rows: Vec<grafel.wire.Row>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut out, std.bytes.of_str(path))
+    for r in rows { grafel.wire.put_row(mut out, r) }
+    out.into_vec()
+}
+
+test "a frame with one row of each kind says its names, signatures and imports" {
+    let rows: Vec<grafel.wire.Row> = [
+        row('P', 1, "app", "", ""),
+        row('I', 2, "lib", "mod", "Thing"),
+        row('E', 3, "pub_name", "m", "src"),
+        row('T', 4, "Point", "class", "Ptr"),
+        row('X', 5, "Base", "", ""),
+        row('Y', 6, "Iface", "", ""),
+        row('G', 7, "T", "Bound", "zz"),
+        row('M', 8, "run", "int", "x"),
+        row('F', 9, "field", "Ty", "init"),
+        row('V', 10, "loc", "Ty2", "e"),
+        row('W', 11, "it", "Ty3", "xs"),
+        row('H', 12, "lam", "call", "0"),
+        row('R', 13, "12", "expr", ""),
+        row('B', 14, "", "", ""),
+        row('C', 15, "doIt", "recv.field", ""),
+        row('N', 16, "Made", "", ""),
+        row('A', 17, "Ann", "k", "v"),
+        row('J', 18, "tgt", "+=", "1x"),
+        row('Q', 19, "fld", "src text", ""),
+        row('K', 20, "kw", "val", ""),
+        row('Z', 21, "zed_name", "tree text", ""),
+        row('U', 22, "odd_word", "b2", "c3"),
+    ]
+    let s = said(frame_of("src/a.java", rows))?
+    assert s.path == "src/a.java" && s.package == "app"
+    assert s.imports.len() == 1 && s.imports[0] == ("lib", "mod", "Thing")
+    assert s.calls.len() == 1 && s.calls.contains("doIt")
+    assert s.types.len() == 1 && s.types.contains("Point")
+    assert s.funs.len() == 1 && s.funs.contains("run")
+    assert s.signature.contains("Ptr") && !s.signature.contains("Point")
+    assert s.signature.contains("int") && s.signature.contains("Iface")
+    assert s.names.contains("zed_name") && s.names.contains("odd_word") && s.names.contains("c3")
+    assert !s.names.contains("tree") && !s.names.contains("0") && !s.names.contains("1x")
+}
+
+test "a comment keeps outside, another return type changes it, a removed call keeps it" {
+    let base = frame_of("a.java", [row('M', 8, "run", "int", "x"), row('C', 15, "doIt", "", "")])
+    let moved = frame_of("a.java", [row('M', 19, "run", "int", "x"), row('C', 15, "doIt", "", "")])
+    let other = frame_of("a.java", [row('M', 8, "run", "long", "x"), row('C', 15, "doIt", "", "")])
+    let nocall = frame_of("a.java", [row('M', 8, "run", "int", "x")])
+    assert outside(base) == outside(moved)
+    assert outside(base) != outside(other)
+    assert outside(base) == outside(nocall)
+}
+
+test "an unknown kind counts in outside" {
+    let one = frame_of("a.java", [row('U', 1, "odd_word", "", "")])
+    let two = frame_of("a.java", [row('U', 1, "other_word", "", "")])
+    assert outside(one) != outside(two)
+}
+
+test "a frame with no rows says nothing" {
+    let none: Vec<grafel.wire.Row> = []
+    let s = said(frame_of("empty.txt", none))?
+    assert s.path == "empty.txt" && s.names.len() == 0 && s.imports.len() == 0 && s.calls.len() == 0
+}
+
+test "the place of a function is not seen from outside" {
+    let one = frame_of("a.ts", [row('M', 8, "run", "int", " 167 string"), row('R', 9, "167", "v", "")])
+    let two = frame_of("a.ts", [row('M', 9, "run", "int", " 190 string"), row('R', 10, "190", "v", "")])
+    let other = frame_of("a.ts", [row('M', 9, "run", "int", " 190 number"), row('R', 10, "190", "v", "")])
+    assert outside(one) == outside(two)
+    assert outside(one) != outside(other)
+}

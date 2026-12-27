@@ -1,0 +1,117 @@
+/// What one frame of syntax.facts says to the other files (docs/formats.md, "syntax.facts"), read from its bytes
+/// without its length. Pure: no service, no file.
+namespace grafel.world
+
+/// What a frame says: the words of its names and signatures, its calls, types and functions, its package and its imports.
+pub struct Said { path: str, package: str, names: Set<str>, signature: Set<str>, calls: Set<str>, types: Set<str>, funs: Set<str>, imports: Vec<(str, str, str)> }
+
+/// Reads a frame. A word is a longest run of letters, digits, `_` and `$` that does not begin with a digit.
+/// Only ASCII letters count: a byte of 128 or more ends a word.
+pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let ps = grafel.wire.get_str(frame, mut at)?
+    let path = std.text.from_utf8_lossy(frame[ps.from..ps.to])
+    let package = ""
+    let names: Set<str> = Set.new()
+    let signature: Set<str> = Set.new()
+    let calls: Set<str> = Set.new()
+    let types: Set<str> = Set.new()
+    let funs: Set<str> = Set.new()
+    let imports: Vec<(str, str, str)> = []
+    while at < frame.len() {
+        let r = grafel.wire.get_row(frame, mut at)?
+        let k = r.k
+        // Z is the tree of the file: only its names count.
+        words(mut names, r.a)
+        if k != 'Z' {
+            words(mut names, r.b)
+            words(mut names, r.c)
+        }
+        if k == 'X' || k == 'Y' || k == 'I' {
+            words(mut signature, r.a)
+            words(mut signature, r.b)
+            words(mut signature, r.c)
+        }
+        if k == 'G' {
+            words(mut signature, r.a)
+            words(mut signature, r.b)
+        }
+        if k == 'M' {
+            words(mut signature, r.b)
+            words(mut signature, r.c)
+            words(mut funs, r.a)
+        }
+        if k == 'F' { words(mut signature, r.b) }
+        if k == 'T' {
+            words(mut signature, r.c)
+            words(mut types, r.a)
+        }
+        if k == 'C' { words(mut calls, r.a) }
+        if k == 'P' { package = std.text.from_utf8_lossy(r.a) }
+        if k == 'I' {
+            imports.push((std.text.from_utf8_lossy(r.a), std.text.from_utf8_lossy(r.b), std.text.from_utf8_lossy(r.c)))
+        }
+    }
+    Said { path, package, names, signature, calls, types, funs, imports }
+}
+
+/// A digest of what other files can see: the rows in order, by kind, a, b and c, with no places. Two frames with
+/// the same digest look the same to every other file. A frame that does not read is hashed as bytes instead.
+pub fn outside(frame: [u8]) -> [u8; 32] {
+    try { outside_of(frame)? } catch { grafel.wire.Corrupt { .. } => raw_digest(frame) }
+}
+
+priv fn is_word(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$'
+}
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// Adds every word of `d` to `set`. A run that begins with a digit is no word, and is not split.
+priv fn words(mut set: Set<str>, d: [u8]) {
+    let i: u64 = 0
+    while i < d.len() {
+        if !is_word(d[i]) {
+            i += 1
+            continue
+        }
+        let from = i
+        while i < d.len() && is_word(d[i]) { i += 1 }
+        if !is_digit(d[from]) { let _ = set.insert(std.text.from_utf8_lossy(d[from..i])) }
+    }
+}
+
+/// Rows the other files do not see: calls, creations, variables, lambdas, loops, expressions of a call, and Python's.
+priv fn left_out(k: u8) -> bool {
+    k == 'C' || k == 'N' || k == 'V' || k == 'W' || k == 'H' || k == 'B' || k == 'Z' || k == 'J' || k == 'Q'
+}
+
+priv fn outside_of(frame: [u8]) -> [u8; 32] fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let _ = grafel.wire.get_str(frame, mut at)?
+    let h = std.hash.Blake3.new()
+    // The first byte tells a digest of rows from a digest of bytes.
+    let tag: [u8; 1] = [0]
+    h.update(tag)
+    let one = std.bytes.Bytes.new()
+    while at < frame.len() {
+        let r = grafel.wire.get_row(frame, mut at)?
+        if left_out(r.k) { continue }
+        one.clear()
+        one.push_byte(r.k)
+        // A returned value names its function by its place.
+        if r.k != 'R' { grafel.wire.put_str(mut one, r.a) }
+        grafel.wire.put_str(mut one, grafel.wire.without_places(r.b))
+        grafel.wire.put_str(mut one, grafel.wire.without_places(r.c))
+        h.update(one.view_of())
+    }
+    h.finish()
+}
+
+priv fn raw_digest(frame: [u8]) -> [u8; 32] {
+    let h = std.hash.Blake3.new()
+    let tag: [u8; 1] = [1]
+    h.update(tag)
+    h.update(frame)
+    h.finish()
+}
