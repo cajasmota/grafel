@@ -61,7 +61,7 @@ priv fn db_record_name() -> str { "graph.db.record" }
 
 /// What graph.db is made from: its writer's format, the languages, and the word-vector pack (a pack makes another graph.db).
 pub fn db_made_from(langs: [str], pack: str) -> Vec<u8> {
-    let what = "graph.db 3"
+    let what = "graph.db 4"
     for l in langs { what = "$what $l" }
     // So does the format of the search tables.
     what = "$what search ${grafel.search.SEARCH_FORMAT} $pack"

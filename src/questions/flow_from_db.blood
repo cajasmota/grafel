@@ -127,7 +127,7 @@ priv fn flow_node_path(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str 
 }
 
 priv fn flow_out(db: bloody.sqlite.Db, src: i64, kinds: str) -> Vec<FlowEdge> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select kind, dst, line, seq, n from link where src = ?1 and kind in ($kinds) order by line, seq, kind, dst")?
+    let s = db.prepare("select kind, dst, line + coalesce((select n.line from node n where n.id = ?1), 0), seq, n from link where src = ?1 and kind in ($kinds) order by line, seq, kind, dst")?
     defer s.finalize()?
     s.bind_i64(1, src)?
     let out: Vec<FlowEdge> = []
@@ -139,7 +139,7 @@ priv fn flow_out(db: bloody.sqlite.Db, src: i64, kinds: str) -> Vec<FlowEdge> ne
 }
 
 priv fn flow_in(db: bloody.sqlite.Db, dst: i64, kinds: str) -> Vec<FlowEdge> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select kind, src, line, seq, n from link where dst = ?1 and kind in ($kinds) order by line, seq, kind, src")?
+    let s = db.prepare("select l.kind, l.src, l.line + coalesce((select n.line from node n where n.id = l.src), 0), l.seq, l.n from link l where l.dst = ?1 and l.kind in ($kinds) order by l.line + coalesce((select n.line from node n where n.id = l.src), 0), l.seq, l.kind, l.src")?
     defer s.finalize()?
     s.bind_i64(1, dst)?
     let out: Vec<FlowEdge> = []

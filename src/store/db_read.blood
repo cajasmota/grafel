@@ -387,7 +387,7 @@ priv fn library_users(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { blood
     let root = "ext:$want"
     let dot = "ext:$want."
     let slash = "ext:$want/"
-    let s = db.prepare("select l.src, min(l.line) from link l join outside o on o.id = -l.dst where o.name = ?1 or substr(o.name, 1, length(?2)) = ?2 or substr(o.name, 1, length(?3)) = ?3 group by l.src")?
+    let s = db.prepare("select l.src, min(l.line) + coalesce((select n.line from node n where n.id = l.src), 0) from link l join outside o on o.id = -l.dst where o.name = ?1 or substr(o.name, 1, length(?2)) = ?2 or substr(o.name, 1, length(?3)) = ?3 group by l.src")?
     defer s.finalize()?
     s.bind_text(1, root)?
     s.bind_text(2, dot)?

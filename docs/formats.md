@@ -709,6 +709,10 @@ create index file_lang on file(lang);  create index file_of_node on file(node); 
   **Ids last across an edit**: a language node whose `key` is kept by an edit keeps its id; a new key gets the next
   free id below 1,000,000,000. `cross` is written whole after each edit and its ids are not kept. Nothing may depend on the order
   of ids: the order of a file's nodes is `ord`, the order of the files is their path (see the questions).
+- **`link.line`** is the line of the link less `node.line` of its source (it may be negative: an annotation above its function).
+  A source with no line (0: shared nodes, folders, files) keeps the absolute line. The line of a link is therefore
+  `link.line + node.line` of its source, and a move of a function's start moves none of its links' rows. The digest of a
+  file's rows (`digs` in an edit) still takes the absolute line.
 - **`node.key`** (8 bytes, unique): FNV-1a of the owner's key (0 for none), the file's key (0 for none), the kind, the form and
   the name, and then the place: the number of nodes before it in the order of the facts that have the same of these (for a node
   with a file, the order of its `ord`; in a base run that is the order of `id`, and an edit gives the same keys). The key
@@ -760,7 +764,7 @@ create index file_lang on file(lang);  create index file_of_node on file(node); 
 - **`module`**: each non-empty name or module column of an `I` or `E` row, once for each file that has it (so a local name is
   in it, too). The value follower asks the names of a language's modules from this table.
 - **`meta`** (also `ids` and `search`: `ids` is `new` after `stage-db-base` (every node numbered anew) and `kept` after
-  `stage-db-edit`; `search` is the search format and the pack, which the search step reads): `format` (`graph.db 3`); `rules` (the rule texts joined by newlines: the rule of code 16 is the first, code 17
+  `stage-db-edit`; `search` is the search format and the pack, which the search step reads): `format` (`graph.db 4`); `rules` (the rule texts joined by newlines: the rule of code 16 is the first, code 17
   the second, and so on); `langs` (the languages in their order, separated by a space: written by `stage-db-base`, read by
   `stage-db-cross` and by an edit's checks). No part keeps the node ids of its nodes any more: a
   node of another language is found by its `node.key` (unique index), and `cross` takes the keys of a language from its
@@ -907,7 +911,7 @@ create table vec(file int primary key, nodes blob, sizes blob, vals blob);   -- 
   another format makes another `graph.db`.
 
 **The record of graph.db** (`graph.db.record`, written after the rename, removed when the base step starts): the format
-`graph.db 3`, the languages and the word-vector pack (`grafel.facts.db_made_from`), then the stamps (size, times, inode, device) of
+`graph.db 4`, the languages and the word-vector pack (`grafel.facts.db_made_from`), then the stamps (size, times, inode, device) of
 `graph.db`, of each language's `lean.facts` and `syntax.facts`, and of `cross/lean.facts`, and the hash of all that. `syntax.index` is not named: it holds each source's content
 digest, so it changes with any edit, a comment too; its frame hashes are a function of `syntax.facts`, which is named. A run whose graph is up to date and whose record is current does no
 database step and prints `graph: up to date`, unless a source changed that no fact shows (a comment): then the search

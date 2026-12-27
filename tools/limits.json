@@ -135,11 +135,11 @@
  },
  "src/store/db_edit.blood": {
   "languages named": 1,
-  "lines": 826
+  "lines": 831
  },
  "src/store/db_graph.blood": {
   "languages named": 1,
-  "lines": 1658
+  "lines": 1665
  },
  "src/store/db_read.blood": {
   "lines": 813,

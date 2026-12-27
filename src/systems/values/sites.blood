@@ -313,7 +313,7 @@ fn refs(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
 fn graph_callers(ix: Index, mut asked: Set<i64>, gid: i64) -> Vec<(i64, i64, i64)> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
     let _ = asked.insert(gid)
     let out: Vec<(i64, i64, i64)> = []
-    let s = ix.db.prepare("select src,line,kind from link where dst=?1 and kind in (1,10)")?
+    let s = ix.db.prepare("select l.src, l.line + coalesce((select n.line from node n where n.id = l.src), 0), l.kind from link l where l.dst=?1 and l.kind in (1,10)")?
     defer s.finalize()?
     s.bind_i64(1, gid)?
     while s.step()? {

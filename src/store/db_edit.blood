@@ -188,6 +188,8 @@ priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx
     defer next.finalize()?
     let bump = db.prepare(SQL_BUMP)?
     defer bump.finalize()?
+    let sel_line = db.prepare(SQL_NODE_LINE)?
+    defer sel_line.finalize()?
     let dg = Dig { starts: [], sts: [], ids: [], nodes: [], fields: [], links: [], fidx: [] }
     let ordc: Map<u64, u64> = []
     let newk: Map<i64, u64> = []
@@ -201,6 +203,7 @@ priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx
     let p_dst: i64 = 0
     let p_bound: u8 = 0
     let p_line: u32 = 0
+    let p_sline: u32 = 0
     let p_ext = false
     let v: u64 = 0
     let at: u64 = 8
@@ -256,7 +259,7 @@ priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx
             }
         } else if r.tag == 'L' {
             if pend_ok {
-                put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut pn, mut dg, false, p_src, 0, p_kind, p_dst, p_bound, p_line, 0, p_ext, NO_ST, mut facts)?
+                put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut pn, mut dg, false, p_src, 0, p_kind, p_dst, p_bound, p_line, p_sline, 0, p_ext, NO_ST, mut facts)?
             }
             facts = []
             let src_l = r.a.to_u64()
@@ -267,6 +270,7 @@ priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx
             pend_ok = lst != NO_ST && bit_get(chg, lst.to_u64())
             if pend_ok {
                 p_src = own_at(q_key, p.keys[src_l], src_l, mut own, mut looked)?
+                p_sline = line_of_node(sel_line, p_src)?
                 p_kind = r.kind
                 p_line = r.d
                 p_ext = outside
@@ -293,7 +297,7 @@ priv fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx
         }
     }
     if pend_ok {
-        put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut pn, mut dg, false, p_src, 0, p_kind, p_dst, p_bound, p_line, 0, p_ext, NO_ST, mut facts)?
+        put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut pn, mut dg, false, p_src, 0, p_kind, p_dst, p_bound, p_line, p_sline, 0, p_ext, NO_ST, mut facts)?
     }
     flush(ins_link, ins_fact, mut c, mut pn)?
     if stage == "nodes" {
@@ -614,6 +618,7 @@ priv fn edit_all(db: bloody.sqlite.Db, dir: str, langs: [str], changed: [bool], 
                 if f < place[i] { continue }
             }
             set_here.insert(key)
+            move_links_of(db, key, plans[i].shared_line[j])?
             upd.bind_i64(1, key)?
             upd.bind_i64(2, plans[i].shared_line[j].to_i64())?
             upd.bind_i64(3, plans[i].shared_len[j].to_i64())?

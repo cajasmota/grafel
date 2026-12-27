@@ -322,7 +322,7 @@ fn show_head_end(lines: [str], start: u32, end: u32) -> u32 {
 }
 
 priv fn show_call_lines(db: bloody.sqlite.Db, id: i64) -> Vec<u32> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select line from link where src = ?1 and kind = 1 order by line, seq")?
+    let s = db.prepare("select l.line + coalesce((select n.line from node n where n.id = l.src), 0) from link l where l.src = ?1 and l.kind = 1 order by l.line, l.seq")?
     defer s.finalize()?
     s.bind_i64(1, id)?
     let out: Vec<u32> = []
@@ -486,7 +486,7 @@ priv fn show_function(mut c: ShowCtx, db: bloody.sqlite.Db, e: grafel.db_read.En
 /// Links in either direction: `kin` kinds into `id`, `kout` kinds out of it, one act per other node with its first line.
 priv fn show_acts(db: bloody.sqlite.Db, id: i64, kin: str, kout: str) -> Vec<ShowAct>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let sql = "select other, min(line) from (select l.src as other, l.line as line from link l where l.dst = ?1 and l.src > 0 and l.kind in ($kin) union all select l.dst as other, l.line as line from link l where l.src = ?1 and l.dst > 0 and l.kind in ($kout)) group by other"
+    let sql = "select other, min(line) from (select l.src as other, l.line + coalesce((select n.line from node n where n.id = l.src), 0) as line from link l where l.dst = ?1 and l.src > 0 and l.kind in ($kin) union all select l.dst as other, l.line + coalesce((select n.line from node n where n.id = l.src), 0) as line from link l where l.src = ?1 and l.dst > 0 and l.kind in ($kout)) group by other"
     let s = db.prepare(sql)?
     defer s.finalize()?
     s.bind_i64(1, id)?

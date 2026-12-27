@@ -63,9 +63,9 @@ class Index:
         return s.db.execute("""with recursive u(id) as (select ? union all select n.id from node n join u on n.owner=u.id)
             select n.id,n.name,n.line,n.len from u join node n on n.id=u.id where n.kind=4 order by n.ord""",(s.files[fid][2],)).fetchall()
     def callers(s,gid):
-        return s.db.execute('select src,line,kind from link where dst=? and kind in (1,10)',(gid,)).fetchall()
+        return s.db.execute('select l.src,l.line+coalesce((select n.line from node n where n.id=l.src),0),l.kind from link l where l.dst=? and l.kind in (1,10)',(gid,)).fetchall()
     def links_from(s,gid):
-        return s.db.execute('select l.line,n.name,l.dst from link l join node n on n.id=l.dst where l.src=? and l.kind in (1,10)',(gid,)).fetchall()
+        return s.db.execute('select l.line+coalesce((select n.line from node n where n.id=l.src),0),n.name,l.dst from link l join node n on n.id=l.dst where l.src=? and l.kind in (1,10)',(gid,)).fetchall()
     _nf=None
     def node_file(s,gid):
         if s._nf is None: s._nf={v[2]:f for f,v in s.files.items() if v[2]}

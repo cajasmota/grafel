@@ -1,0 +1,26 @@
+/// The line of a link is kept less the line of its source (`put_link`), so an edit above a function moves none of its rows.
+namespace grafel.dbgraph
+
+/// The line of a node by its id, 0 when it has none.
+pub fn line_of_node(q: bloody.sqlite.Stmt, id: u64) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    q.bind_i64(1, id.to_i64())?
+    let v: u32 = 0
+    if q.step()? { v = q.column_i64(0).to_u32() }
+    q.reset()?
+    v
+}
+
+/// A shared node takes a new line: its links move less the same, so they keep their line less it.
+pub fn move_links_of(db: bloody.sqlite.Db, key: i64, now: u32) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let old = db.prepare("select line from node where key = ?1")?
+    defer old.finalize()?
+    old.bind_i64(1, key)?
+    let was: u32 = 0
+    if old.step()? { was = old.column_i64(0).to_u32() }
+    if was == now { return }
+    let shift = db.prepare("update link set line = line + ?2 where src = (select id from node where key = ?1)")?
+    defer shift.finalize()?
+    shift.bind_i64(1, key)?
+    shift.bind_i64(2, was.to_i64() - now.to_i64())?
+    let _ = shift.step()?
+}

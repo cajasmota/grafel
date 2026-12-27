@@ -22,6 +22,8 @@ const SQL_OUTSIDE: str = "insert into outside(id, name) values (?1, ?2)"
 const SQL_SEQS: str = "select seq from link where src = ?1 and kind = ?2 and dst = ?3 and seq >= ?4 and seq < ?5"
 const SQL_FACTS_OF: str = "select key, value from fact where subject = ?1 and seq = ?2 order by key, value"
 const SQL_NEXT_SEQ: str = "select coalesce(max(seq), ?2 - 1) + 1 from link where src = ?1 and seq >= ?2 and seq < ?3"
+/// The line of a node, for the lines of links (`line_of_node`).
+const SQL_NODE_LINE: str = "select line from node where id = ?1"
 /// One more occurrence of a link, while its count is below the cap. It returns the row when it counted (a row at the cap
 /// returns none), so that the digest adds one more occurrence exactly when the count rose.
 const SQL_BUMP: str = "update link set n = n + 1 where src = ?1 and kind = ?2 and dst = ?3 and seq = ?4 and n < 65535 returning seq"
@@ -108,7 +110,7 @@ priv struct Row {
     kind: u8
     dst: i64
     seq: i64
-    line: u32
+    line: i64
     n: u32
     bound: u8
     facts: Vec<(Vec<u8>, Vec<u8>)>
@@ -410,7 +412,7 @@ priv fn flush(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, mut c: Ctx,
         ins.bind_i64(2, p.rows[i].kind.to_i64())?
         ins.bind_i64(3, p.rows[i].dst)?
         ins.bind_i64(4, p.rows[i].seq)?
-        ins.bind_i64(5, p.rows[i].line.to_i64())?
+        ins.bind_i64(5, p.rows[i].line)?
         ins.bind_i64(6, p.rows[i].n.to_i64())?
         ins.bind_i64(7, p.rows[i].bound.to_i64())?
         let _ = ins.step()?
@@ -425,13 +427,14 @@ priv fn flush(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, mut c: Ctx,
 }
 
 /// One link of a part, with its facts beside. An equal link (same source, kind, target and facts) counts one more occurrence;
-/// any other gets the next place of its source, which is its `seq`.
+/// any other gets the next place of its source, which is its `seq`. The row keeps `line - sline` (the digest keeps `line`).
 priv fn put_link(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs: bloody.sqlite.Stmt, facts_of: bloody.sqlite.Stmt, next: bloody.sqlite.Stmt, bump: bloody.sqlite.Stmt,
-    mut c: Ctx, mut p: Pend, mut dg: Dig, cross: bool, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, dk: u64, ext: bool, st: u32,
+    mut c: Ctx, mut p: Pend, mut dg: Dig, cross: bool, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, sline: u32, dk: u64, ext: bool, st: u32,
     mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     facts.sort_by { x, y => cmp_fact(x, y) }
     if src != p.src { flush(ins, ins_fact, mut c, mut p)? }
     p.src = src
+    let rel = line.to_i64() - sline.to_i64()
     if has_rows(c, src) {
         let lo: i64 = 0
         let hi: i64 = CROSS_SEQ
@@ -439,7 +442,7 @@ priv fn put_link(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs: bl
             lo = CROSS_SEQ
             hi = 4611686018427387904
         }
-        put_link_db(ins, ins_fact, seqs, facts_of, next, bump, c, mut dg, src, skey, kind, dst, bound, line, dk, ext, st, lo, hi, mut facts)?
+        put_link_db(ins, ins_fact, seqs, facts_of, next, bump, c, mut dg, src, skey, kind, dst, bound, line, rel, dk, ext, st, lo, hi, mut facts)?
         return
     }
     for i in 0..p.rows.len() {
@@ -455,14 +458,14 @@ priv fn put_link(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs: bl
     if cross { base = CROSS_SEQ }
     let seq = base + p.rows.len().to_i64()
     if st != NO_ST { link_add(mut dg, st, add_w(row_h(c, skey, seq, kind, dk, ext, line, bound, facts), occurrence(skey, seq))) }
-    p.rows.push(Row { kind: kind, dst: dst, seq: seq, line: line, n: 1, bound: bound, facts: facts })
+    p.rows.push(Row { kind: kind, dst: dst, seq: seq, line: rel, n: 1, bound: bound, facts: facts })
     facts = []
 }
 
 /// `put_link` for a source with rows in the file: the questions go to SQLite. The place is the next one in the link's range
 /// (below CROSS_SEQ for a language, from it for `cross`).
 priv fn put_link_db(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs: bloody.sqlite.Stmt, facts_of: bloody.sqlite.Stmt, next: bloody.sqlite.Stmt, bump: bloody.sqlite.Stmt,
-    c: Ctx, mut dg: Dig, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, dk: u64, ext: bool, st: u32, lo: i64, hi: i64,
+    c: Ctx, mut dg: Dig, src: u64, skey: u64, kind: u8, dst: i64, bound: u8, line: u32, rel: i64, dk: u64, ext: bool, st: u32, lo: i64, hi: i64,
     mut facts: Vec<(Vec<u8>, Vec<u8>)>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     seqs.bind_i64(1, src.to_i64())?
     seqs.bind_i64(2, kind.to_i64())?
@@ -494,7 +497,7 @@ priv fn put_link_db(ins: bloody.sqlite.Stmt, ins_fact: bloody.sqlite.Stmt, seqs:
     ins.bind_i64(2, kind.to_i64())?
     ins.bind_i64(3, dst)?
     ins.bind_i64(4, seq)?
-    ins.bind_i64(5, line.to_i64())?
+    ins.bind_i64(5, rel)?
     ins.bind_i64(6, 1)?
     ins.bind_i64(7, bound.to_i64())?
     let _ = ins.step()?
@@ -862,6 +865,8 @@ priv fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cros
     defer bump.finalize()?
     let sel_key = db.prepare(SQL_NODE_KEY)?
     defer sel_key.finalize()?
+    let sel_line = db.prepare(SQL_NODE_LINE)?
+    defer sel_line.finalize()?
     let sel_ord = db.prepare(SQL_ORD_NEXT)?
     defer sel_ord.finalize()?
     let sel_id = db.prepare("select id from node where key = ?1")?
@@ -882,6 +887,7 @@ priv fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cros
     let dst: i64 = 0
     let bound: u8 = 0
     let line: u32 = 0
+    let sline: u32 = 0
     let dk: u64 = 0
     let ext = false
     let st: u32 = NO_ST
@@ -964,10 +970,11 @@ priv fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cros
             put_field(ins_field, owner, r.d, name_f, type_f)?
         } else if r.tag == 'L' {
             if pending {
-                put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, dk, ext, st, mut facts)?
+                put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, sline, dk, ext, st, mut facts)?
                 facts = []
             }
             src = node_of(mut c, own, r.from_part, r.a, sel_id)?
+            if src != p.src || sline == 0 { sline = line_of_node(sel_line, src)? }
             st = if cross { NO_ST } else { state_of(dg, r.a) }
             skey = if cross { 0 } else { okey[r.a.to_u64()] }
             kind = r.kind
@@ -1011,7 +1018,7 @@ priv fn write_part(db: bloody.sqlite.Db, move c: Ctx, path: str, name: str, cros
         }
     }
     if pending {
-        put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, dk, ext, st, mut facts)?
+        put_link(ins_link, ins_fact, seqs, facts_of, next, bump, mut c, mut p, mut dg, cross, src, skey, kind, dst, bound, line, sline, dk, ext, st, mut facts)?
     }
     flush(ins_link, ins_fact, mut c, mut p)?
     db.commit()?
@@ -1079,7 +1086,7 @@ priv fn save_meta(db: bloody.sqlite.Db, c: Ctx) needs { bloody.sqlite.DbFlat } f
         rules.push_bytes(c.rules[i].view_of())
     }
     meta_put(db, "rules", rules.view_of())?
-    meta_put(db, "format", std.bytes.of_str("graph.db 3"))?
+    meta_put(db, "format", std.bytes.of_str("graph.db 4"))?
 }
 
 /// The state that save_meta wrote, and the ids and names that the file holds already.

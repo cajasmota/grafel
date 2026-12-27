@@ -32,7 +32,7 @@ def dump(db):
     for i, (n, o, k, f, line, extra) in N.items():
         if k > 1: L.append(f"{KIND.get(k, k)} {name(i)}  {files.get(f, '-')}:{line}" + (f"  [{extra}]" if extra else ""))
     for o, n, t, line in q("select owner,name,type,line from field"): L.append(f"field {name(o)}.{n}: {t or '-'}  :{line}")
-    for a, k, b, line in q("select src,kind,dst,line from link"): L.append(f"{name(a)} -{LINK.get(k, k)}-> {name(b)}  :{line}")
+    for a, k, b, line in q("select l.src,l.kind,l.dst,l.line+coalesce((select n.line from node n where n.id=l.src),0) from link l"): L.append(f"{name(a)} -{LINK.get(k, k)}-> {name(b)}  :{line}")
     for s, k, v in q("select subject,key,value from fact"): L.append(f"fact {name(s)} {k} = {v}")
     c.close(); return "".join(x + "\n" for x in sorted(L))
 

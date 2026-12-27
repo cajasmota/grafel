@@ -135,7 +135,7 @@ priv fn impact_out(db: bloody.sqlite.Db, src: i64, kinds: str) -> Vec<ImpactEdge
 
 priv fn impact_in(db: bloody.sqlite.Db, dst: i64, kinds: str) -> Vec<ImpactEdge>
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select kind, src from link where dst = ?1 and kind in ($kinds) order by line, seq, kind, src")?
+    let s = db.prepare("select l.kind, l.src from link l where l.dst = ?1 and l.kind in ($kinds) order by l.line + coalesce((select n.line from node n where n.id = l.src), 0), l.seq, l.kind, l.src")?
     defer s.finalize()?
     s.bind_i64(1, dst)?
     let out: Vec<ImpactEdge> = []
