@@ -16,8 +16,13 @@ pub fn open_index(dir: str) -> Index needs { std.sys.Fs, bloody.sqlite.DbFlat }
 }
 
 pub fn close_index(move ix: Index) needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError } {
-    let Index { db, .. } = move ix
+    let Index { db, facts_fd, .. } = move ix
+    close_facts(move facts_fd)
     db.close()?
+}
+
+fn close_facts(move fds: Vec<std.os.Fd>) needs { std.sys.Fs } {
+    for fd in move fds { std.sys.Fs.close_quiet(move fd) }
 }
 
 fn read_langs(db: bloody.sqlite.Db) -> Vec<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError } {
@@ -46,10 +51,6 @@ fn read_files(mut ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { 
         ix.files.push(Source { fid: fid, path: path, lang: lang, node: node, place: .None })
         ix.bypath.insert(key, si)
     }
-}
-
-fn frame_len(b: [u8], at: u64) -> u64 {
-    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
 }
 
 fn intern_name(mut names: Vec<str>, mut name_at: Map<str, u32>, s: str) -> u32 {
@@ -188,30 +189,22 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
     }
 }
 
-fn scan_one_lang(mut ix: Index, lang: str, path: str, map_id: u32)
+fn scan_one_lang(mut ix: Index, lang: str, map_id: u32, len: u64)
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let fd = std.sys.Fs.open(path, .Read)?
-    defer std.sys.Fs.close_quiet(move fd)
-    let len = std.sys.Fs.size(fd)?
-    let hdr = std.bytes.Bytes.with_capacity(4)
-    let rec = std.bytes.Bytes.new()
+    let f = grafel.steps.frames_new()
     let at: u64 = 0
     while at + 4 <= len {
-        hdr.clear()
-        let hn = std.sys.Fs.read_at(fd, at, 4, mut hdr)?
-        if hn != 4 { fail grafel.wire.Corrupt { at } }
-        let n = frame_len(hdr.view_of(), 0)
+        grafel.steps.frames_hold(mut f, ix.facts_fd[map_id.to_u64()], len, at, 4)?
+        let n = grafel.steps.frame_len(f.buf.view_of(), at - f.at)
         let base = at + 4
-        let end = base + n
-        if end > len { fail grafel.wire.Corrupt { at } }
-        rec.clear()
-        let rn = std.sys.Fs.read_at(fd, base, n, mut rec)?
-        if rn != n { fail grafel.wire.Corrupt { at: base } }
+        if base + n > len { fail grafel.wire.Corrupt { at } }
+        grafel.steps.frames_hold(mut f, ix.facts_fd[map_id.to_u64()], len, at, 4 + n)?
+        let p = at - f.at
         scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, mut ix.file_types,
             mut ix.file_pkgs, mut ix.file_lits, mut ix.file_loops, mut ix.scoped_fields,
             mut ix.scoped_vars, mut ix.scoped_loops, ix.bypath,
-            mut ix.names, mut ix.name_at, lang.clone(), rec.view_of(), base, map_id)?
-        at = end
+            mut ix.names, mut ix.name_at, lang.clone(), f.buf.view_of()[p + 4..p + 4 + n], base, map_id)?
+        at = base + n
     }
 }
 
@@ -221,9 +214,10 @@ fn scan_langs(mut ix: Index) needs { std.sys.Fs } fails { std.sys.IoError, grafe
     for lang in langs {
         let path = "$dir/$lang/syntax.facts"
         if !std.sys.Fs.exists(path)? { continue }
-        let map_id = ix.facts.len().to_u32()
-        ix.facts.push(path.clone())
-        scan_one_lang(mut ix, lang.clone(), path, map_id)?
+        let map_id = ix.facts_fd.len().to_u32()
+        ix.facts_fd.push(std.sys.Fs.open(path, .Read)?)
+        let len = std.sys.Fs.size(ix.facts_fd[map_id.to_u64()])?
+        scan_one_lang(mut ix, lang.clone(), map_id, len)?
     }
 }
 
@@ -293,7 +287,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let db = bloody.sqlite.Db.open_read(path)?
     let ix = Index {
-        dir: dir.clone(), db: db, langs: [], facts: [], files: [], bypath: [],
+        dir: dir.clone(), db: db, langs: [], facts_fd: [], files: [], bypath: [],
         names: [], name_at: [], imports: [], exports: [], callnames: [],
         file_types: [], file_pkgs: [], file_lits: [], file_loops: [],
         java_types: [], go_types: [], go_lits: [],

@@ -104,28 +104,21 @@ fn marks(dir: str, lang: str, only: Option<Set<str>>, each: Mark -> ()) needs { 
     let fd = std.sys.Fs.open(path, .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let len = std.sys.Fs.size(fd)?
-    let head = std.bytes.Bytes.new()
-    let rec = std.bytes.Bytes.new()
+    let f = frames_new()
     let at: u64 = 0
     while at + 4 <= len {
-        head.clear()
-        let got = std.sys.Fs.read_at(fd, at, 4096, mut head)?
-        if got < 4 { fail grafel.wire.Corrupt { at } }
-        let n = frame_len(head.view_of(), 0)
+        frames_hold(mut f, fd, len, at, 4)?
+        let n = frame_len(f.buf.view_of(), at - f.at)
         if at + 4 + n > len { fail grafel.wire.Corrupt { at } }
-        let base = at + 4
-        at = base + n
+        frames_hold(mut f, fd, len, at, 4 + n)?
+        let p = at - f.at
+        let d = f.buf.view_of()[p + 4..p + 4 + n]
+        at = at + 4 + n
         if only is .Some(names) {
-            let k: u64 = 4
-            let ps = grafel.wire.get_str(head.view_of(), mut k)?
-            if !names.contains(std.text.from_utf8_lossy(head.view_of()[ps.from..ps.to])) { continue }
+            let k: u64 = 0
+            let ps = grafel.wire.get_str(d, mut k)?
+            if !names.contains(std.text.from_utf8_lossy(d[ps.from..ps.to])) { continue }
         }
-        rec.clear()
-        if std.sys.Fs.read_at(fd, base, n, mut rec)? != n { fail grafel.wire.Corrupt { at: base } }
-        each(mark_of(rec.view_of())?)
+        each(mark_of(d)?)
     }
-}
-
-priv fn frame_len(b: [u8], at: u64) -> u64 {
-    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
 }

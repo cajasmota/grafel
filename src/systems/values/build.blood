@@ -461,13 +461,11 @@ fn build_tree_model(mut m: FileModel) {
 }
 
 fn read_tree(ix: Index, p: RowPlace) -> Tree needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let fd = std.sys.Fs.open(ix.facts[p.map.to_u64()].clone(), .Read)?
-    defer std.sys.Fs.close_quiet(move fd)
     let a = std.bytes.Bytes.with_capacity(p.names_len)
-    let an = std.sys.Fs.read_at(fd, p.names, p.names_len, mut a)?
+    let an = std.sys.Fs.read_at(ix.facts_fd[p.map.to_u64()], p.names, p.names_len, mut a)?
     if an != p.names_len { fail grafel.wire.Corrupt { at: p.names } }
     let b = std.bytes.Bytes.with_capacity(p.len)
-    let bn = std.sys.Fs.read_at(fd, p.at, p.len, mut b)?
+    let bn = std.sys.Fs.read_at(ix.facts_fd[p.map.to_u64()], p.at, p.len, mut b)?
     if bn != p.len { fail grafel.wire.Corrupt { at: p.at } }
     decode_tree(a.view_of(), b.view_of())?
 }

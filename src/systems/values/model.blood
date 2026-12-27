@@ -23,7 +23,8 @@ pub struct Index {
     pub dir: str,
     pub db: bloody.sqlite.Db,
     pub langs: Vec<str>,
-    pub facts: Vec<str>,
+    /// The open facts file of each language that has one, in the order of the languages: a RowPlace gives its position.
+    pub facts_fd: Vec<std.os.Fd>,
     pub files: Vec<Source>,
     pub bypath: Map<str, u32>,
     pub names: Vec<str>,
@@ -165,7 +166,8 @@ pub fn at(mut ld: Loaded, ix: Index, fid: u32) -> view FileModel needs { bloody.
 }
 
 fn release_index(move ix: Index) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let Index { db, .. } = move ix
+    let Index { db, facts_fd, .. } = move ix
+    close_facts(move facts_fd)
     let _ = try db.close_keep()
 }
 

@@ -1,0 +1,28 @@
+/// Reads the frames of a facts file in pieces, so that a file of tens of megabytes is read in few calls.
+namespace grafel.steps
+
+/// The bytes read at a time. A frame longer than this is read whole.
+pub const PIECE: u64 = 1048576
+
+/// The bytes of the file from offset `at` on, as the last read left them.
+pub struct Frames { pub buf: std.bytes.Bytes, pub at: u64 }
+
+pub fn frames_new() -> Frames { Frames { buf: std.bytes.Bytes.new(), at: 0 } }
+
+/// The length of a frame: four bytes, least significant first.
+pub fn frame_len(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+}
+
+/// Makes `f` hold the `need` bytes from offset `from`. A piece that does not hold them is replaced by one
+/// that starts at `from`, so memory is one piece, or the frame when that is longer.
+pub fn frames_hold(mut f: Frames, fd: std.os.Fd, size: u64, from: u64, need: u64) needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt } {
+    if from >= f.at && from + need <= f.at + f.buf.len() { return }
+    f.buf.clear()
+    let want = if need > PIECE { need } else { PIECE }
+    let left = size - from
+    let got = std.sys.Fs.read_at(fd, from, if want < left { want } else { left }, mut f.buf)?
+    f.at = from
+    if got < need { fail grafel.wire.Corrupt { at: from } }
+}
