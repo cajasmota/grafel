@@ -6,7 +6,7 @@ namespace grafel.steps
 pub struct Plan { pub name: str, pub dir: str, pub inputs: Vec<str>, pub outs: Vec<str>, pub fresh: bool, pub checked: bool }
 
 /// A step that runs: what its inputs were when it began.
-pub struct Running { pub out: str, plan: Plan, snap: std.bytes.Bytes }
+pub struct Running { pub out: str, plan: Plan, snap: std.bytes.Bytes, pub concern: Concern }
 
 pub fn out_of(dir: str, name: str) -> str { std.path.join(dir, "cross/$name") }
 
@@ -59,16 +59,16 @@ pub fn begin(move p: Plan) -> Option<Running> needs { std.sys.Clock, std.sys.Fs,
         say_again(p)?
         return .None
     }
-    let why = if p.fresh && std.sys.Fs.exists(record)? { touched(p.dir, out, p.checked)? } else { "no record" }
+    let concern = if p.fresh && std.sys.Fs.exists(record)? { touched(p.dir, out, p.checked)? } else { all_because("no record") }
     grafel.facts.unit_forget(record)?
-    if why == "" {
+    if concern.why == "" {
         grafel.facts.unit_record(record, head_of(p), snap.view_of(), grafel.facts.unit_snap(all_outs(p))?.view_of())?
         say_again(p)?
         return .None
     }
-    std.sys.Stdio.eprintln("grafel: ${p.name}: run: $why")
+    std.sys.Stdio.eprintln("grafel: ${p.name}: run: ${concern.why}")
     seen_forget(out)?
-    .Some(Running { out, plan: p, snap })
+    .Some(Running { out, plan: p, snap, concern })
 }
 
 /// The step is done. `seen` is None when it cannot say what it looked at: then any change of an input runs it again.

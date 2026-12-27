@@ -1,0 +1,10 @@
+namespace grafel.steps
+
+test "two read files give both keys, and the first reason is said" {
+    let c = no_concern()
+    merge(mut c, part_because("a.ts was read", "read src/a.ts"))
+    merge(mut c, no_concern())
+    merge(mut c, part_because("b.ts was read", "read src/b.ts"))
+    assert c.why == "a.ts was read" && !c.all && c.keys.len() == 2
+    assert c.keys.contains("read src/a.ts") && c.keys.contains("read src/b.ts")
+}
