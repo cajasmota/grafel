@@ -315,7 +315,7 @@ priv fn old_frames(path: str) -> Map<str, Vec<u8>> needs { std.sys.Fs } fails { 
         let n = all[at].to_u64() + all[at + 1].to_u64() * 256 + all[at + 2].to_u64() * 65536 + all[at + 3].to_u64() * 16777216
         let end = at + 4 + n
         if end > all.len() { fail grafel.wire.Corrupt { at } }
-        let frame = all[at + 8..end].to_vec()
+        let frame = all[at + 4..end].to_vec()
         let q: u64 = 0
         let ps = grafel.wire.get_str(frame.view_of(), mut q)?
         let p = std.text.from_utf8_lossy(frame.view_of()[ps.from..ps.to])

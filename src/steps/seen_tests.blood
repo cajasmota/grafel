@@ -8,3 +8,29 @@ test "two read files give both keys, and the first reason is said" {
     assert c.why == "a.ts was read" && !c.all && c.keys.len() == 2
     assert c.keys.contains("read src/a.ts") && c.keys.contains("read src/b.ts")
 }
+
+/// One file: its import `imp`, and a call of each name in `calls`.
+priv fn pair_frame(imp: str, calls: [str]) -> std.bytes.Bytes {
+    let o = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut o, std.bytes.of_str("a.ts"))
+    o.push_byte('I')
+    for _ in 0..4 { grafel.wire.put_uvarint(mut o, 0) }
+    grafel.wire.put_str(mut o, std.bytes.of_str(imp))
+    grafel.wire.put_str(mut o, std.bytes.of_str(""))
+    grafel.wire.put_str(mut o, std.bytes.of_str(""))
+    for c in calls {
+        o.push_byte('C')
+        for _ in 0..4 { grafel.wire.put_uvarint(mut o, 0) }
+        grafel.wire.put_str(mut o, std.bytes.of_str(c))
+        grafel.wire.put_str(mut o, std.bytes.of_str(""))
+        grafel.wire.put_str(mut o, std.bytes.of_str(""))
+    }
+    o
+}
+
+test "a call that went concerns nobody; a call that came, or another import, does" {
+    let old = pair_frame("x", ["f", "g"])
+    assert names_only_went(old.view_of(), pair_frame("x", ["f"]).view_of())?
+    assert !names_only_went(old.view_of(), pair_frame("x", ["f", "h"]).view_of())?
+    assert !names_only_went(old.view_of(), pair_frame("y", ["f", "g"]).view_of())?
+}

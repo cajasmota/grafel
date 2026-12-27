@@ -109,6 +109,15 @@ def filler(i, ext):
     return f"export function fill{i}() {{\n  return {i};\n}}\n"
 
 
+CALL_LINE = "  fill1();\n"
+
+
+def with_call(text):
+    """fill0 calls fill1: a call in a file that no following of values reads (calls-values, TypeScript fillers)."""
+    if "  return 0;\n" not in text: raise SystemExit(f"fill0 has no body to call from: {text!r}")
+    return text.replace("  return 0;\n", CALL_LINE + "  return 0;\n", 1)
+
+
 def whole_line(folder):
     """The line of index.log that says graph.db was made whole again, or '' when the run kept it."""
     log = f"{folder}/index.log"
@@ -148,6 +157,9 @@ def edit_one(name):
         for i in range(fillers(len(srcs))):
             stem = f"Fill{i}" if ext in (".java", ".cs") else f"fill{i}"
             with open(f"{p}/{FILL}/{stem}{ext}", "w", encoding="utf-8", newline="") as f: f.write(filler(i, ext))
+        fill0 = f"{p}/{FILL}/fill0{ext}"
+        if name == "calls-values":
+            with open(fill0, "w", encoding="utf-8", newline="") as f: f.write(with_call(filler(0, ext)))
         run("git", "add", "-Af", cwd=p); run(*git, "commit", "-qm", "x", cwd=p)
         ok, got = index(f"{tmp}/i")
         if not ok: return name, "failed", got + "\n"
@@ -171,9 +183,13 @@ def edit_one(name):
             if at is None: return False
             lines.insert(at, ("# grafel edit" if last.endswith(".py") else "// grafel edit") + "\n")
             with open(f"{p}/{last}", "w", encoding="utf-8", newline="") as f: f.write("".join(lines))
-        steps = [(f"comment added to {first}", comment, True), (f"{first} deleted", delete, False), (f"{first} back as it was, {last} got a function", back_and_function, True),
-                 (f"comment added at the top of {last}", top_comment, True), (f"comment added above the first class or function of {last}", middle_comment, True)]
-        for k, (label, step, edit_step) in enumerate(steps, 1):
+        def without_call():
+            # A call that goes from a file no following of values reads: the graph must not change, and no step may run.
+            with open(fill0, "w", encoding="utf-8", newline="") as f: f.write(filler(0, ext))
+        steps = [(f"comment added to {first}", comment, True, False), (f"{first} deleted", delete, False, False), (f"{first} back as it was, {last} got a function", back_and_function, True, False),
+                 (f"comment added at the top of {last}", top_comment, True, False), (f"comment added above the first class or function of {last}", middle_comment, True, True),
+                 (f"{FILL}/fill0 no longer calls fill1", without_call, True, True)]
+        for k, (label, step, edit_step, quiet) in enumerate(steps, 1):
             if step() is False: continue
             run("git", "add", "-A", cwd=p)
             ok_fresh, want = index(f"{tmp}/j{k}")
@@ -181,8 +197,8 @@ def edit_one(name):
             if not ok_fresh and not ok: continue  # both fail, e.g. no source left: the same
             if want != got: return name, "differs", differ_text(f"change {k}: {label}", want, got)
             if edit_step and ok and whole_line(f"{tmp}/i"): return name, "differs", f"{label}: {whole_line(f'{tmp}/i')}\n"
-            if k == len(steps) and name == "calls-values" and ok:
-                # Lines that move with a comment above a function must not make following values run again.
+            if quiet and name == "calls-values" and ok:
+                # Lines that move with a comment above a function, or a call that goes from an unread file, must not make following values run again.
                 log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read()
                 if "needs: run" in log: return name, "differs", f"{label}: the log says needs: run\n"
         # A comment at the end moves nothing: no step of src/steps/ may run for it.

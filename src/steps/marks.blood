@@ -66,7 +66,7 @@ priv fn copy_uvarint(mut o: std.bytes.Bytes, d: [u8], mut k: u64) fails { grafel
 /// The version of these digests. Raise it with every change of `mark_of` or `tree_moved`: kept ones are then made again.
 const MARK_FORM: u8 = 1
 
-priv fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
+pub fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
     let k: u64 = 0
     let ps = grafel.wire.get_str(d, mut k)?
     let rows = std.hash.Blake3.new()

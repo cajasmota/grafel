@@ -235,7 +235,7 @@ priv fn write_rounds(shared: Shared, files: Vec<str>, o: Options, lim: Limits, t
                                     // The old frame goes to facts.before for the linker; none when the old facts cannot give it.
                                     let old_frame = if shared.old_bytes.len() > 0 { copied_in(shared.old_bytes.view_of(), o) } else { copied(shared.old_facts.clone(), o) }
                                     if old_frame is .Some(fr) {
-                                        stats.before.push_u32_le(fr.len().to_u32())
+                                        // It has its length before it, as in syntax.facts.
                                         stats.before.push_bytes(fr.view_of())
                                     }
                                 }

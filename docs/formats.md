@@ -55,6 +55,11 @@ graph.db written whole removes it, with the `facts.before` of each language it n
 another, each with a 4-byte little-endian length before it. The first string of a frame is its path. A frame that the old facts
 cannot give (damaged, or not there) is not written. A list that goes on keeps the frame of a path it has already.
 
+A file that was not read, whose `rows` digest differs, concerns no step when its old frame (from `facts.before`, and only when
+`files.changed` starts from the graph of `graph.changed`) and its new frame have the same rows P, T, I and E in order and content,
+and each name of the C and N rows of the new frame is a name of a C or N row of the old one (kind and name). A call that went is
+then not a reason to run; a call that came, or any other import, is.
+
 The search (`stage-db-search`) reads the list only when it starts from the graph it searches. It decides the listed files
 (one lookup by path each), the files with no row of their own path in `searched`, and the files of the nodes that `graph.changed`
 names. It drops the rows of the gone files (a row of `searched` with no file). Every other file is kept without being named.
@@ -74,7 +79,7 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 |---|---|
 | `input <sha256> <path>` | an input that is no facts of a language differs |
 | `read <rows> <whole> <moved> <path>` | the file's facts differ, but for the size of its source; with `lines false`, only `moved` counts |
-| `file <rows> <whole> <moved> <path>` | its imports, exports, types, package or called names differ |
+| `file <rows> <whole> <moved> <path>` | its imports, exports, types, package or called names differ, and not only calls or creations went (below) |
 | `asked <id>` | a call of this function came, went or moved |
 | `followed <id>` | this function, or a call in it, changed |
 | `root <path>` | a function in this file or folder came or went |
