@@ -223,7 +223,7 @@ priv fn emit_return(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
     if f == bloody.treesitter.NONE { return }
     let v = first_named(t, n)
     let e: Vec<u8> = if v == bloody.treesitter.NONE { b"?".to_vec() } else { expr(k, t, src, v, 0) }
-    out.push(grafel.extract.common.mk('R', t, n, dec(t.start(f).to_u64()), e, nothing()))
+    out.push(grafel.extract.common.mk('R', t, n, grafel.wire.dec(t.start(f).to_u64()), e, nothing()))
 }
 
 priv fn emit_call(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {

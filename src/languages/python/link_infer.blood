@@ -327,14 +327,14 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
     }
     if tag == 'v' {
         need(p, 1)?
-        let n = text(e[p.at(0).from..p.at(0).to])
+        let n = std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
         if local(mut r, n, pos)? is .Some(t) { return t }
         return name_of(mut r, n)?
     }
     if tag == 'f' {
         need(p, 2)?
         let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
-        return member(mut r, t, text(e[p.at(1).from..p.at(1).to]))?
+        return member(mut r, t, std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to]))?
     }
     if tag == 'c' || tag == 'C' { return call_type(mut r, e, p, pos)? }
     grafel.types.unknown()
@@ -348,7 +348,7 @@ fn subscript(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.
     }
     if lib_method(r, t, "[x]", 0) is .Some(h) {
         if h.spec == "$$X" {
-            let txt = text(e[p.at(1).from..p.at(1).to])
+            let txt = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
             return typ(mut r, txt, r.fi, grafel.extract.common.type_at(r.p, r.fi, pos))?
         }
         return grafel.types.subst(lib_typ(h.spec), h.bind)
@@ -385,7 +385,7 @@ fn element_of(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wi
 }
 
 fn builtin(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
-    let name = text(e[p.at(1).from..p.at(1).to])
+    let name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
     if name == "list" || name == "sorted" || name == "reversed" || name == "set" || name == "tuple" || name == "iter" {
         if p.len() > 2 {
             let t = element_of(mut r, e[p.at(2).from..p.at(2).to], pos)?
@@ -414,12 +414,12 @@ fn created_class(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<u3
     need(p, 2)?
     let got = grafel.types.unknown()
     if e[p.at(0).from..p.at(0).to].len() == 0 {
-        let n = text(e[p.at(1).from..p.at(1).to])
+        let n = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
         if visible(r, n, pos).len() > 0 { return .None }
         got = name_of(mut r, n)?
     } else {
         let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
-        got = member(mut r, t, text(e[p.at(1).from..p.at(1).to]))?
+        got = member(mut r, t, std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to]))?
     }
     if got.p != grafel.types.NONE && r.p.types[got.p.to_u64()].kind == "class" { return .Some(got.p) }
     .None
@@ -436,14 +436,14 @@ fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.
     }
     let got = grafel.types.unknown()
     if e[p.at(0).from..p.at(0).to].len() == 0 {
-        let n = text(e[p.at(1).from..p.at(1).to])
+        let n = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
         got = match local(mut r, n, pos)? {
             .Some(t) => t,
             .None => name_of(mut r, n)?,
         }
     } else {
         let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
-        got = member(mut r, t, text(e[p.at(1).from..p.at(1).to]))?
+        got = member(mut r, t, std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to]))?
     }
     if got.p != grafel.types.NONE && r.p.types[got.p.to_u64()].kind == "class" { return got }
     grafel.types.unknown()
@@ -485,7 +485,7 @@ fn lib_owner(r: R, t: grafel.types.Typ, name: str, d: u32) -> str {
 }
 
 fn library_call(mut r: R, l: grafel.types.Typ, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
-    let name = text(e[p.at(1).from..p.at(1).to])
+    let name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
     let recv = l.clone()
     if e[p.at(0).from..p.at(0).to].len() == 0 {
         let i = last_dot(l.l)
@@ -516,7 +516,7 @@ fn library_call(mut r: R, l: grafel.types.Typ, e: [u8], p: grafel.wire.Parts, po
 fn type_argument(mut r: R, a: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if a.len() > 0 && a[0] == 'S' {
         let q = grafel.wire.split(a)?
-        let n = if q.len() > 0 { text(a[q.at(0).from..q.at(0).to]) } else { "" }
+        let n = if q.len() > 0 { std.text.from_utf8_lossy(a[q.at(0).from..q.at(0).to]) } else { "" }
         if n == "self" { return grafel.extract.common.self_typ(r.p, grafel.extract.common.type_at(r.p, r.fi, pos)) }
         return typ(mut r, after_dot(n), r.fi, grafel.types.NONE)?
     }
@@ -538,7 +538,7 @@ fn visible(r: R, name: str, pos: u32) -> Vec<Seen> {
 
 fn local_row(r: R, name: str, i: u64) -> (str, Vec<u8>, u32) {
     match r.slots[r.cur.to_u64()].locals.get_view(name) {
-        .Some(l) => (text(l[i].b), l[i].c.clone(), l[i].l),
+        .Some(l) => (std.text.from_utf8_lossy(l[i].b), l[i].c.clone(), l[i].l),
         .None => ("", [], 0),
     }
 }
@@ -569,7 +569,7 @@ struct Called { hit: Option<grafel.types.Hit>, libs: Vec<grafel.types.Typ> }
 
 fn call(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     need(p, 2)?
-    let name = text(e[p.at(1).from..p.at(1).to])
+    let name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
     if e[p.at(0).from..p.at(0).to].len() > 0 { return method_call(mut r, e[p.at(0).from..p.at(0).to], name, pos)? }
     if visible(r, name, pos).len() > 0 { return Called { hit: .None, libs: [] } }
     let b = binding(r, r.fi, name)
@@ -613,7 +613,7 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>
     if tag == 'S' {
         need(p, 1)?
         let out: Vec<str> = []
-        out.push(text(e[p.at(0).from..p.at(0).to]))
+        out.push(std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to]))
         return .Some(out)
     }
     if tag == '[' || tag == 'u' {
@@ -645,10 +645,10 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>
     if tag == 'f' {
         need(p, 2)?
         let recv = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
-        found = field(mut r, recv, text(e[p.at(1).from..p.at(1).to]))?
+        found = field(mut r, recv, std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to]))?
     } else {
         need(p, 1)?
-        let nm = text(e[p.at(0).from..p.at(0).to])
+        let nm = std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
         let c = visible(r, nm.clone(), pos)
         if c.len() > 0 {
             c.sort_by { a, b => a.e.cmp(b.e).then(b.s.cmp(a.s)) }

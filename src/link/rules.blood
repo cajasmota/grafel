@@ -306,7 +306,7 @@ fn table_without_schema(name: str) -> str {
 /// Whether a rule for calls knows this name: only then are a call's arguments worth reading.
 pub fn call_rule_named(rules: [grafel.rules.Rule], name: str) -> bool {
     for i in 0..rules.len() {
-        if rules[i].on == "call" && (rules[i].call_method == name || in_list(rules[i].methods, name)) { return true }
+        if rules[i].on == "call" && (rules[i].call_method == name || grafel.text.in_list(rules[i].methods, name)) { return true }
     }
     false
 }
@@ -317,9 +317,9 @@ pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: M
         let rule = rules[ri]
         if rule.on != "call" { continue }
         if rule.repositories.len() > 0 { continue }
-        let method_ok = rule.call_method == data.method || in_list(rule.methods, data.method)
+        let method_ok = rule.call_method == data.method || grafel.text.in_list(rule.methods, data.method)
         if !method_ok { continue }
-        if rule.call_type != "" && !in_list(data.libs, rule.call_type) { continue }
+        if rule.call_type != "" && !grafel.text.in_list(data.libs, rule.call_type) { continue }
         if rule.receiver_types.len() > 0 {
             let ok = false
             for i in 0..data.libs.len() {

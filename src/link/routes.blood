@@ -171,15 +171,6 @@ pub fn read_route_tables(dir: str) -> Vec<RouteTable> needs { std.sys.Fs } fails
     out
 }
 
-fn route_parent(d: str) -> str {
-    let i = d.len()
-    while i > 0 {
-        i -= 1
-        if d.byte(i) == '/' { return d[0..i].clone() }
-    }
-    ""
-}
-
 fn route_components(path: str) -> Vec<str> {
     let out: Vec<str> = []
     let from: u64 = 0
@@ -202,13 +193,6 @@ fn route_split_ext(name: str) -> (str, str) {
     }
     if dot == name.len() { return (name.clone(), "") }
     (name[0..dot].clone(), name[dot..name.len()].clone())
-}
-
-fn route_in_list(xs: [str], x: str) -> bool {
-    for i in 0..xs.len() {
-        if xs[i] == x { return true }
-    }
-    false
 }
 
 fn route_apply_seg(s: RouteSeg, seg: str) -> Option<str> {
@@ -277,7 +261,7 @@ pub fn route_of_path(t: RouteTable, root: str, path: str, mut cache: RouteCache)
     let (stem, ext) = route_split_ext(fname)
     for ri in 0..t.routers.len() {
         let r = t.routers[ri]
-        if !route_in_list(r.extensions, ext.clone()) { continue }
+        if !grafel.text.in_list(r.extensions, ext.clone()) { continue }
         // A route root sits beside a project folder or its `src`; deeper folders of that name are not roots.
         let at = comps.len()
         let best: u64 = 0
@@ -394,7 +378,7 @@ pub fn route_in_project(t: RouteTable, root: str, folder: str, mut cache: RouteC
     loop {
         if route_dir_has(t, root.clone(), d.clone(), mut cache) { return true }
         if d == "" { break }
-        d = route_parent(d)
+        d = grafel.files.parent(d)
     }
     false
 }

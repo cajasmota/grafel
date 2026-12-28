@@ -113,9 +113,9 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     }
     for i in 0..rows.len() {
         if rows[i].k != 'K' { continue }
-        if text(rows[i].a) != "lazy" { continue }
-        let owner = text(rows[i].b)
-        let spec = text(rows[i].c)
+        if std.text.from_utf8_lossy(rows[i].a) != "lazy" { continue }
+        let owner = std.text.from_utf8_lossy(rows[i].b)
+        let spec = std.text.from_utf8_lossy(rows[i].c)
         match mod_hit(r, fi, owner) {
             .Some(h) => {
                 let from = p.fun[h.t.to_u64()][h.m.to_u64()]

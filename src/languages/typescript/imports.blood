@@ -1,7 +1,7 @@
 namespace grafel.extract.typescript
 
 priv fn emit_import(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let src_mod = key_text(t, src, fld(t, n, ids.f_source))
+    let src_mod = key_text(t, src, grafel.extract.common.field_child(t, n, ids.f_source))
     for cl in named_of(t, n) {
         if t.kind(cl) != ids.import_clause { continue }
         for y in named_of(t, cl) {
@@ -12,8 +12,8 @@ priv fn emit_import(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
                 out.push(add(ids, t, n, 'I', txt(t, src, first_or(grafel.extract.common.named_all(t, y))), src_mod, b"*"))
             } else if yk == ids.named_imports {
                 for s in named_of(t, y) {
-                    let nm = txt(t, src, fld(t, s, ids.f_name))
-                    let a = fld(t, s, ids.f_alias)
+                    let nm = txt(t, src, grafel.extract.common.field_child(t, s, ids.f_name))
+                    let a = grafel.extract.common.field_child(t, s, ids.f_alias)
                     let al = if a == bloody.treesitter.NONE { nm.clone() } else { txt(t, src, a) }
                     out.push(add(ids, t, n, 'I', al, src_mod, nm))
                 }
@@ -25,14 +25,14 @@ priv fn emit_import(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
 /// Whether a declarator destructures a call of `require` into plain names only: `const { a, b: c } = require("m")`.
 /// A nested pattern is not read (see emit_require), so its declarator keeps its local value.
 priv fn is_require_pattern(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
-    let value = fld(t, n, ids.f_value)
-    let name = fld(t, n, ids.f_name)
+    let value = grafel.extract.common.field_child(t, n, ids.f_value)
+    let name = grafel.extract.common.field_child(t, n, ids.f_name)
     if value == bloody.treesitter.NONE || name == bloody.treesitter.NONE || t.kind(name) != ids.object_pattern { return false }
     if t.kind(value) != ids.call { return false }
-    let callee = fld(t, value, ids.f_function)
+    let callee = grafel.extract.common.field_child(t, value, ids.f_function)
     if callee == bloody.treesitter.NONE || txt(t, src, callee) != b"require".to_vec() { return false }
     for p in named_of(t, name) {
-        if t.kind(p) == ids.pair_pattern && t.kind(fld(t, p, ids.f_value)) != ids.identifier { return false }
+        if t.kind(p) == ids.pair_pattern && t.kind(grafel.extract.common.field_child(t, p, ids.f_value)) != ids.identifier { return false }
     }
     true
 }
@@ -40,13 +40,13 @@ priv fn is_require_pattern(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: 
 /// CommonJS `const x = require("m")` and `const { a, b: c } = require("m")`: the same rows as an import. A name
 /// bound to the whole module is a namespace (`*`); each name of a pattern is a named import.
 priv fn emit_require(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let value = fld(t, n, ids.f_value)
-    let name = fld(t, n, ids.f_name)
+    let value = grafel.extract.common.field_child(t, n, ids.f_value)
+    let name = grafel.extract.common.field_child(t, n, ids.f_name)
     if value == bloody.treesitter.NONE || name == bloody.treesitter.NONE || t.kind(value) != ids.call { return }
-    let callee = fld(t, value, ids.f_function)
+    let callee = grafel.extract.common.field_child(t, value, ids.f_function)
     if callee == bloody.treesitter.NONE || txt(t, src, callee) != b"require".to_vec() { return }
     let first = bloody.treesitter.NONE
-    for a in named_of(t, fld(t, value, ids.f_arguments)) {
+    for a in named_of(t, grafel.extract.common.field_child(t, value, ids.f_arguments)) {
         if t.kind(a) == ids.string_lit && first == bloody.treesitter.NONE { first = a }
     }
     if first == bloody.treesitter.NONE { return }
@@ -59,8 +59,8 @@ priv fn emit_require(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, m
                 out.push(add(ids, t, n, 'I', txt(t, src, p), src_mod, txt(t, src, p)))
                 out.push(add(ids, t, n, 'K', b"cjs", txt(t, src, p), src_mod))
             } else if t.kind(p) == ids.pair_pattern {
-                let v = fld(t, p, ids.f_value)
-                let k = fld(t, p, ids.f_key)
+                let v = grafel.extract.common.field_child(t, p, ids.f_value)
+                let k = grafel.extract.common.field_child(t, p, ids.f_key)
                 // Only a plain name is read; a nested pattern (`{ a: { b } }`) is not understood and makes no row.
                 if v != bloody.treesitter.NONE && k != bloody.treesitter.NONE && t.kind(v) == ids.identifier { out.push(add(ids, t, n, 'I', txt(t, src, v), src_mod, txt(t, src, k))) }
             }
@@ -71,8 +71,8 @@ priv fn emit_require(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, m
 /// CommonJS exports: `module.exports = { a, b: c }` names each property (a local name, or a plain identifier value);
 /// `exports.x = ...` and `module.exports.x = ...` export `x`. Each is an export row with no module, as `export { x }` is.
 priv fn emit_exports_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let lhs = fld(t, n, ids.f_left)
-    let rhs = fld(t, n, ids.f_right)
+    let lhs = grafel.extract.common.field_child(t, n, ids.f_left)
+    let rhs = grafel.extract.common.field_child(t, n, ids.f_right)
     if lhs == bloody.treesitter.NONE || rhs == bloody.treesitter.NONE { return }
     let l = txt(t, src, lhs)
     if l == b"module.exports".to_vec() {
@@ -81,8 +81,8 @@ priv fn emit_exports_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n:
             if t.kind(p) == ids.shorthand {
                 out.push(add(ids, t, n, 'E', txt(t, src, p), b"", txt(t, src, p)))
             } else if t.kind(p) == ids.pair {
-                let v = fld(t, p, ids.f_value)
-                let k = fld(t, p, ids.f_key)
+                let v = grafel.extract.common.field_child(t, p, ids.f_value)
+                let k = grafel.extract.common.field_child(t, p, ids.f_key)
                 if v != bloody.treesitter.NONE && k != bloody.treesitter.NONE && t.kind(v) == ids.identifier {
                     out.push(add(ids, t, n, 'E', txt(t, src, k), b"", txt(t, src, v)))
                 }
@@ -98,14 +98,14 @@ priv fn emit_exports_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n:
 }
 
 priv fn emit_export(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let src_mod = key_text(t, src, fld(t, n, ids.f_source))
+    let src_mod = key_text(t, src, grafel.extract.common.field_child(t, n, ids.f_source))
     let star = src_mod.len() > 0
     for y in named_of(t, n) {
         if t.kind(y) == ids.export_clause {
             star = false
             for s in named_of(t, y) {
-                let nm = txt(t, src, fld(t, s, ids.f_name))
-                let a = fld(t, s, ids.f_alias)
+                let nm = txt(t, src, grafel.extract.common.field_child(t, s, ids.f_name))
+                let a = grafel.extract.common.field_child(t, s, ids.f_alias)
                 let al = if a == bloody.treesitter.NONE { nm.clone() } else { txt(t, src, a) }
                 out.push(add(ids, t, n, 'E', al, src_mod, nm))
             }
@@ -113,10 +113,10 @@ priv fn emit_export(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
     }
     if star { out.push(add(ids, t, n, 'E', b"*", src_mod, b"*")) }
     if starts_with(txt(t, src, n), b"export default") {
-        let d = fld(t, n, ids.f_declaration)
-        let v = fld(t, n, ids.f_value)
+        let d = grafel.extract.common.field_child(t, n, ids.f_declaration)
+        let v = grafel.extract.common.field_child(t, n, ids.f_value)
         if d != bloody.treesitter.NONE {
-            out.push(add(ids, t, n, 'E', b"default", b"", txt(t, src, fld(t, d, ids.f_name))))
+            out.push(add(ids, t, n, 'E', b"default", b"", txt(t, src, grafel.extract.common.field_child(t, d, ids.f_name))))
         } else if v != bloody.treesitter.NONE && t.kind(v) == ids.identifier {
             out.push(add(ids, t, n, 'E', b"default", b"", txt(t, src, v)))
         }

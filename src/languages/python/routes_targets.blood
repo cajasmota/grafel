@@ -9,7 +9,7 @@ priv fn rt_resolve_function(mut r: R, fi: u32, e: [u8], pos: u32) -> Option<(u32
         let p = grafel.wire.split(e)?
         if p.len() < 1 { return .None }
         let sp = p.at(0)
-        let name = text(e[sp.from..sp.to])
+        let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
         let b = binding(r, fi, name)
         if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return .None }
         let md = module_of(r, b.f)
@@ -22,7 +22,7 @@ priv fn rt_resolve_function(mut r: R, fi: u32, e: [u8], pos: u32) -> Option<(u32
         if p.len() < 2 { return .None }
         let o = rt_expr_slice(e, p, 0)
         let sp = p.at(1)
-        let name = text(e[sp.from..sp.to])
+        let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
         let t = infer(mut r, o, pos)?
         if t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module" {
             let file = r.p.types[t.p.to_u64()].file
@@ -60,7 +60,7 @@ priv fn rt_api_view_verbs(mut r: R, t: u32, m: u32) -> Option<Vec<str>> fails { 
         for arg in note.args {
             if arg.0 == "value" {
                 let got = rt_const_strings(mut r, arg.1, ms)?
-                for v in got { vals.push(rt_upper(v)) }
+                for v in got { vals.push(grafel.syntax.ascii_upper(v)) }
             }
         }
         out = .Some(vals)
@@ -75,7 +75,7 @@ priv fn rt_class_view_routes(mut r: R, p: Plan, cls: u32, full: str, fi: u32, li
         let (hit, _) = find(mut r, grafel.types.project(cls, []), v.clone())?
         if hit is .Some(h) {
             let handler = p.fun[h.t.to_u64()][h.m.to_u64()]
-            let up = rt_upper(v)
+            let up = grafel.syntax.ascii_upper(v)
             let name = "http:$up:${rt_addr(full)}"
             routes.push(RouteEnt { fi, shared: false, name, rule: "django-url", line, handler, link_line: line })
         }
@@ -179,7 +179,7 @@ priv fn rt_action_routes(mut r: R, p: Plan, cls: u32, base: str, lookup: str, mu
                     let got = rt_const_strings(mut r, arg.1, ms)?
                     if got.len() > 0 {
                         let vs: Vec<str> = []
-                        for v in got { vs.push(rt_upper(v)) }
+                        for v in got { vs.push(grafel.syntax.ascii_upper(v)) }
                         verbs = vs
                     }
                 } else if arg.0 == "url_path" {
@@ -236,7 +236,7 @@ priv fn rt_router_init_ok(r: R, fi: u32, init: [u8]) -> bool fails { grafel.wire
     let p = grafel.wire.split(init)?
     if p.len() < 2 { return false }
     let sp = p.at(1)
-    let written = text(init[sp.from..sp.to])
+    let written = std.text.from_utf8_lossy(init[sp.from..sp.to])
     let name = grafel.linkrules.simple_type_name(rt_imported_name(r, fi, written))
     name == "DefaultRouter" || name == "SimpleRouter"
 }
@@ -247,7 +247,7 @@ priv fn rt_receiver_is_router(mut r: R, fi: u32, recv: [u8], var_name: str, pos:
         let p = grafel.wire.split(recv)?
         if p.len() < 1 { return false }
         let sp = p.at(0)
-        let name = text(recv[sp.from..sp.to])
+        let name = std.text.from_utf8_lossy(recv[sp.from..sp.to])
         if name == var_name { return true }
         let b = binding(r, fi, name)
         return b.lib == "" && b.f == fi && b.name == var_name
@@ -256,7 +256,7 @@ priv fn rt_receiver_is_router(mut r: R, fi: u32, recv: [u8], var_name: str, pos:
         let p = grafel.wire.split(recv)?
         if p.len() < 2 { return false }
         let sp = p.at(1)
-        if text(recv[sp.from..sp.to]) != var_name { return false }
+        if std.text.from_utf8_lossy(recv[sp.from..sp.to]) != var_name { return false }
         let obj = rt_expr_slice(recv, p, 0)
         let t = infer(mut r, obj, pos)?
         if t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module" {
@@ -304,7 +304,7 @@ priv fn rt_router_ref(mut r: R, fi: u32, obj: [u8], pos: u32) -> Option<(u32, st
         let p = grafel.wire.split(obj)?
         if p.len() < 1 { return .None }
         let sp = p.at(0)
-        let name = text(obj[sp.from..sp.to])
+        let name = std.text.from_utf8_lossy(obj[sp.from..sp.to])
         let b = binding(r, fi, name)
         if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" { return .Some((b.f, b.name)) }
         return .None
@@ -313,7 +313,7 @@ priv fn rt_router_ref(mut r: R, fi: u32, obj: [u8], pos: u32) -> Option<(u32, st
         let p = grafel.wire.split(obj)?
         if p.len() < 2 { return .None }
         let sp = p.at(1)
-        let field = text(obj[sp.from..sp.to])
+        let field = std.text.from_utf8_lossy(obj[sp.from..sp.to])
         let base = rt_expr_slice(obj, p, 0)
         let t = infer(mut r, base, pos)?
         if t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module" {
@@ -342,7 +342,7 @@ priv fn rt_mapping_routes(mut r: R, p: Plan, cls: u32, mapping: [u8], pos: u32, 
         match hit {
             .Some(h) => {
                 let handler = p.fun[h.t.to_u64()][h.m.to_u64()]
-                let up = rt_upper(verb)
+                let up = grafel.syntax.ascii_upper(verb)
                 let name = "http:$up:${rt_addr(full)}"
                 routes.push(RouteEnt { fi, shared: false, name, rule: "django-url", line, handler, link_line: line })
             },
@@ -382,7 +382,7 @@ priv fn rt_variable_as_view(mut r: R, p: Plan, fi: u32, varg: [u8], pos: u32, li
     let parts = grafel.wire.split(varg)?
     if parts.len() < 1 { return false }
     let sp = parts.at(0)
-    let name = text(varg[sp.from..sp.to])
+    let name = std.text.from_utf8_lossy(varg[sp.from..sp.to])
     let b = binding(r, fi, name)
     if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return false }
     let .Some((init, s)) = rt_module_field(r, b.f, b.name) else { return false }
@@ -414,7 +414,7 @@ priv fn rt_include_target(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32
         let tp = grafel.wire.split(target)?
         if tp.len() < 2 { return }
         let sp = tp.at(1)
-        if text(target[sp.from..sp.to]) != "urls" { return }
+        if std.text.from_utf8_lossy(target[sp.from..sp.to]) != "urls" { return }
         let obj = rt_expr_slice(target, tp, 0)
         match rt_router_ref(mut r, fi, obj, pos)? {
             .Some(x) => rt_process_router(mut r, p, rules, x.0, x.1, prefix, mut routes, mut st)?,
@@ -457,7 +457,7 @@ priv fn rt_walk_pattern(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
                 .None => { let one: Vec<str> = ["ANY"]; one },
             }
             for verb in vs {
-                let up = rt_upper(verb)
+                let up = grafel.syntax.ascii_upper(verb)
                 let ep = "http:$up:${rt_addr(full)}"
                 routes.push(RouteEnt { fi, shared: false, name: ep, rule: "django-url", line, handler, link_line: line })
             }

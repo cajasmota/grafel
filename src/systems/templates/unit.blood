@@ -53,7 +53,7 @@ fn tpl_db_templates(db: bloody.sqlite.Db) -> Vec<TplComp>
     while q.step()? {
         let file = q.column_text(1)?.clone()
         let raw = q.column_text(3)?.clone()
-        let dir = grafel.extract.common.dir_of(file.clone())
+        let dir = grafel.files.parent(file.clone())
         let rel = tpl_norm(if dir == "" { raw } else { "$dir/$raw" })
         out.push(TplComp { id: q.column_i64(0), file, line: q.column_i64(2).to_u32(), template: rel })
     }
@@ -153,7 +153,7 @@ fn tpl_pick(m: Map<(u8, str), Vec<i64>>, files: Map<i64, str>, kind: u8, name: s
     let tie = false
     for cid in ids {
         let cf = files.get_cloned(cid) ?? ""
-        let d = tpl_shared_len(tdir.clone(), grafel.extract.common.dir_of(cf))
+        let d = tpl_shared_len(tdir.clone(), grafel.files.parent(cf))
         if best < 0 || d > best_len {
             best = cid
             best_len = d
@@ -320,7 +320,7 @@ fn tpl_write(root: str, dir: str, out: str) -> grafel.steps.Seen
                         tpl_add_link(mut links, mut seen_links, cid_id, tid, "IMPORTS".clone(), code)
                     }
                 }
-                let tdir = grafel.extract.common.dir_of(rel.clone())
+                let tdir = grafel.files.parent(rel.clone())
                 for u in grafel.documents.template_uses(t.clone()) {
                     if u.kind == grafel.documents.TAG || u.kind == grafel.documents.ATTRIBUTE || u.kind == grafel.documents.PIPE {
                         if tpl_pick(sel_map, sel_files, u.kind, u.name.clone(), tdir.clone()) is .Some(cid) {

@@ -9,7 +9,7 @@ pub fn extra_exports(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: 
         if t.kind(n) != ids.export_stmt { continue }
         if starts_with(txt(t, src, n), b"export default") { continue }
         let names: Vec<Vec<u8>> = []
-        let decl = fld(t, n, ids.f_declaration)
+        let decl = grafel.extract.common.field_child(t, n, ids.f_declaration)
         if decl != bloody.treesitter.NONE {
             named_export_names(ids, t, src, decl, mut names)
         } else {
@@ -26,10 +26,10 @@ pub fn extra_exports(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: 
 fn named_export_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<Vec<u8>>) {
     let k = t.kind(n)
     if k == ids.fn_decl || k == ids.gen_decl {
-        let nm = fld(t, n, ids.f_name)
+        let nm = grafel.extract.common.field_child(t, n, ids.f_name)
         if nm != bloody.treesitter.NONE { out.push(txt(t, src, nm)) }
     } else if k == ids.var_decl {
-        let nm = fld(t, n, ids.f_name)
+        let nm = grafel.extract.common.field_child(t, n, ids.f_name)
         if nm != bloody.treesitter.NONE { pattern_export_names(ids, t, src, nm, mut out) }
     } else {
         for c in named_of(t, n) {
@@ -44,9 +44,9 @@ fn pattern_export_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
     if k == ids.identifier || k == ids.shorthand_pattern {
         out.push(txt(t, src, n))
     } else if k == ids.assignment_pattern {
-        pattern_export_names(ids, t, src, fld(t, n, ids.f_left), mut out)
+        pattern_export_names(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_left), mut out)
     } else if k == ids.pair_pattern {
-        pattern_export_names(ids, t, src, fld(t, n, ids.f_value), mut out)
+        pattern_export_names(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_value), mut out)
     } else if k == ids.object_pattern || k == ids.array_pattern || k == ids.rest_pattern {
         for c in named_of(t, n) { pattern_export_names(ids, t, src, c, mut out) }
     }

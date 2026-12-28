@@ -28,7 +28,7 @@ priv fn unwrap_expr(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
 
 priv fn build_wrap(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], decl: u32, name: [u8], val: u32) -> Option<Wrap> {
     if t.kind(val) != ids.call || gives_value(ids, t, src, val) { return .None }
-    let args = fld(t, val, ids.f_arguments)
+    let args = grafel.extract.common.field_child(t, val, ids.f_arguments)
     let tagged = args != bloody.treesitter.NONE && t.kind(args) == ids.template
     let sc = Scan { main_fn: bloody.treesitter.NONE, comp_args: [], obj_fns: [] }
     scan_call(ids, t, src, val, mut sc)
@@ -50,7 +50,7 @@ priv fn root_ident(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> 
         let k = t.kind(cur)
         if k == ids.identifier { return txt(t, src, cur) }
         if k == ids.member {
-            let o = fld(t, cur, ids.f_object)
+            let o = grafel.extract.common.field_child(t, cur, ids.f_object)
             if o == bloody.treesitter.NONE { return [] }
             cur = o
             continue
@@ -61,10 +61,10 @@ priv fn root_ident(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> 
 }
 
 priv fn comp_call_row(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], arg: u32) -> grafel.wire.Row {
-    let name_node: u32 = if t.kind(arg) == ids.member { fld(t, arg, ids.f_property) } else { arg }
+    let name_node: u32 = if t.kind(arg) == ids.member { grafel.extract.common.field_child(t, arg, ids.f_property) } else { arg }
     let empty: Vec<u8> = []
     let b: Vec<u8> = if t.kind(arg) == ids.member {
-        grafel.wire.op('c', [expr(ids, t, src, fld(t, arg, ids.f_object), 0), key_text(t, src, name_node)])
+        grafel.wire.op('c', [expr(ids, t, src, grafel.extract.common.field_child(t, arg, ids.f_object), 0), key_text(t, src, name_node)])
     } else {
         grafel.wire.op('c', [empty, txt(t, src, name_node)])
     }

@@ -47,13 +47,6 @@ fn table_cfg(rules: [grafel.rules.Rule]) -> TableCfg {
     c
 }
 
-fn name_in(xs: [str], name: str) -> bool {
-    for i in 0..xs.len() {
-        if xs[i] == name { return true }
-    }
-    false
-}
-
 fn is_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' }
 
 fn irregular_plural(w: str) -> str {
@@ -259,8 +252,8 @@ fn table_call(mut r: R, tables: TableData, x: grafel.wire.Lent, e: [u8], p: graf
     if !matches_db_type(r, rt.l.clone()) { return }
     let name = text(e[p.at(1).from..p.at(1).to])
     if name == tables.cfg.model_method { return }
-    let write = name_in(tables.cfg.writes, name.clone())
-    let read = name_in(tables.cfg.reads, name.clone())
+    let write = grafel.text.in_list(tables.cfg.writes, name.clone())
+    let read = grafel.text.in_list(tables.cfg.reads, name.clone())
     if !write && !read { return }
     let kind_no: u8 = 0
     if p.len() > 2 {

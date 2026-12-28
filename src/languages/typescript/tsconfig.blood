@@ -147,7 +147,7 @@ fn read_config(root: str, rel: str, depth: u32) -> Option<TsConfig> needs { std.
         std.Malformed { .. } => .None,
     }
     let .Some(own) = parsed else { return .Some(empty_config()) }
-    let dir = grafel.extract.common.dir_of(rel)
+    let dir = grafel.files.parent(rel)
     let base: Option<str> = match own.base.clone() {
         .Some(b) => Option.Some(join_from(dir.clone(), b)),
         .None => Option.None,

@@ -3,18 +3,18 @@ namespace grafel.extract.go
 /// A constant spec with no values repeats the values and type of the spec before it in its group.
 priv fn var_spec(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let spec = n
-    if t.kind(n) == ids.const_spec && fch(t, n, ids.f_value) == bloody.treesitter.NONE {
+    if t.kind(n) == ids.const_spec && grafel.extract.common.field_child(t, n, ids.f_value) == bloody.treesitter.NONE {
         let prev = previous_with_value(ids, t, n)
         if prev != bloody.treesitter.NONE { spec = prev }
     }
-    let rhs = items(ids, t, fch(t, spec, ids.f_value))
+    let rhs = items(ids, t, grafel.extract.common.field_child(t, spec, ids.f_value))
     let local = in_function(ids, t, n)
     let names = fchs(t, n, ids.f_name)
     for i in 0..names.len() {
         let nm = names[i]
         let name = txt(t, src, nm)
         if grafel.extract.common.bytes_eq(name, b"_") { continue }
-        let ty = type_text(t, src, fch(t, spec, ids.f_type))
+        let ty = type_text(t, src, grafel.extract.common.field_child(t, spec, ids.f_type))
         let init = init_of(ids, t, src, rhs, names.len(), i)
         if local {
             // `l` of a V row is where the declaration ends: the name means the new variable only after it.
@@ -29,7 +29,7 @@ priv fn previous_with_value(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u3
     let prev = bloody.treesitter.NONE
     for c in t.named(t.parent(n)) {
         if c == n { break }
-        if t.kind(c) == ids.const_spec && fch(t, c, ids.f_value) != bloody.treesitter.NONE { prev = c }
+        if t.kind(c) == ids.const_spec && grafel.extract.common.field_child(t, c, ids.f_value) != bloody.treesitter.NONE { prev = c }
     }
     prev
 }
@@ -37,7 +37,7 @@ priv fn previous_with_value(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u3
 /// One expression for several names is a tuple: name i takes item i of it.
 priv fn init_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], rhs: [u32], count: u64, i: u64) -> Vec<u8> {
     if rhs.len() == count { return expr(ids, t, src, rhs[i], 0) }
-    if rhs.len() == 1 { return grafel.wire.op('i', [expr(ids, t, src, rhs[0], 0), dec(i)]) }
+    if rhs.len() == 1 { return grafel.wire.op('i', [expr(ids, t, src, rhs[0], 0), grafel.wire.dec(i)]) }
     nothing()
 }
 
@@ -56,8 +56,8 @@ priv fn define(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, left: u
 
 priv fn range_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     if !has_define(t, src, n) { return }
-    let names = items(ids, t, fch(t, n, ids.f_left))
-    let right = fch(t, n, ids.f_right)
+    let names = items(ids, t, grafel.extract.common.field_child(t, n, ids.f_left))
+    let right = grafel.extract.common.field_child(t, n, ids.f_right)
     let scope = scope_end(ids, t, n)
     for i in 0..names.len() {
         let nm = names[i]
@@ -78,12 +78,12 @@ priv fn has_define(t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
 }
 
 priv fn switch_alias(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let alias = fch(t, n, ids.f_alias)
+    let alias = grafel.extract.common.field_child(t, n, ids.f_alias)
     if alias == bloody.treesitter.NONE { return }
     let names = items(ids, t, alias)
     if names.len() == 0 { return }
     let nm = names[0]
-    let value = fch(t, n, ids.f_value)
+    let value = grafel.extract.common.field_child(t, n, ids.f_value)
     let whole = if value == bloody.treesitter.NONE { nothing() } else { expr(ids, t, src, value, 0) }
     for c in t.named(n) {
         if t.kind(c) == ids.type_case {

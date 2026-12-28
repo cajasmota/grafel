@@ -36,16 +36,16 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
         grafel.linkout.out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
     } else if c.libs.len() > 0 {
         st.library += 1
-        let name = text(x.a)
+        let name = std.text.from_utf8_lossy(x.a)
         let own = owning_library(r, c.libs, name.clone())
         let l = if own != "" { own } else { c.libs[0].l.clone() }
         grafel.linkout.out_text(mut o, from, 1, 4, x.l, "ext:$l.$name")
     } else {
-        let name = text(x.a)
+        let name = std.text.from_utf8_lossy(x.a)
         grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
     }
     // The arguments are read for the rules only.
-    if !grafel.linkrules.call_rule_named(rules, text(x.a)) { return orm_call_links(mut r, orm, x, e, from, mut o, mut st)? }
+    if !grafel.linkrules.call_rule_named(rules, std.text.from_utf8_lossy(x.a)) { return orm_call_links(mut r, orm, x, e, from, mut o, mut st)? }
     let libs: Vec<str> = []
     for k in 0..c.libs.len() { libs.push(c.libs[k].l.clone()) }
     let args: Vec<grafel.linkrules.CallArg> = []
@@ -64,7 +64,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
         while k + 1 < end {
             let kn = parts.at(k)
             let kv = parts.at(k + 1)
-            let kk = text(e[kn.from..kn.to])
+            let kk = std.text.from_utf8_lossy(e[kn.from..kn.to])
             let a = make_call_arg(mut r, p, e[kv.from..kv.to].to_vec(), x.s)?
             kws.push((kk, a))
             k += 2
@@ -86,7 +86,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
             if fn_topic.get_cloned(fnode) is .Some(tp) { receiver_topic = tp }
         }
     }
-    let data = grafel.linkrules.CallData { args, kws, receiver_name, receiver_topic, from, line: x.l, method: text(x.a), libs }
+    let data = grafel.linkrules.CallData { args, kws, receiver_name, receiver_topic, from, line: x.l, method: std.text.from_utf8_lossy(x.a), libs }
     let applied = grafel.linkrules.apply_call_data(rules, data, mut st.rules)?
     st.unresolved += grafel.linkout.apply_applied(mut o, applied)
     orm_call_links(mut r, orm, x, e, from, mut o, mut st)?
@@ -188,7 +188,7 @@ priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
             annotations.push(i)
         } else if rows[i].k == 'C' {
             call_link(mut r, p, rules, orm, fn_topic, rows[i], mut o, mut st)?
-            if ctx.cand_names.contains(text(rows[i].a)) {
+            if ctx.cand_names.contains(std.text.from_utf8_lossy(rows[i].a)) {
                 rt_param_site(mut r, rows[i], mut ctx)?
             }
         }

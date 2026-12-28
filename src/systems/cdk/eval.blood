@@ -69,7 +69,7 @@ fn lookup(mut it: It, name: str, s: u32) -> u32 {
     }
     if name == "__dirname" {
         let p = it.mods[m.to_u64()].path.clone()
-        return str_val(mut it, "@/${grafel.extract.common.dir_of(p)}")
+        return str_val(mut it, "@/${grafel.files.parent(p)}")
     }
     if is_global(name) { return val(mut it, V.Lib("global.$name")) }
     unk(mut it, name)

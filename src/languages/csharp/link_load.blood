@@ -44,7 +44,7 @@ struct R {
     lib_shorts: Map<str, bool>
 }
 
-fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
+fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 
 priv fn namespace_at(spans: [Pspan], pos: u32) -> str {
     let found = false

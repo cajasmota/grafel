@@ -76,7 +76,7 @@ fn class_kw_true(r: R, rows: [grafel.wire.Row], t: u32, key: str) -> bool fails 
     let e = r.p.types[t.to_u64()].e
     for i in 0..rows.len() {
         if rows[i].k != 'K' || rows[i].s != s || rows[i].e != e { continue }
-        if text(rows[i].a) != key { continue }
+        if std.text.from_utf8_lossy(rows[i].a) != key { continue }
         if literal_true(rows[i].b.clone())? { return true }
     }
     false
@@ -113,7 +113,7 @@ fn literal_str(e: [u8]) -> str fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(e)?
     if p.len() < 1 { return "" }
     let v = p.at(0)
-    text(e[v.from..v.to])
+    std.text.from_utf8_lossy(e[v.from..v.to])
 }
 
 fn literal_true(e: [u8]) -> bool fails { grafel.wire.Corrupt } {
@@ -121,7 +121,7 @@ fn literal_true(e: [u8]) -> bool fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(e)?
     if p.len() < 1 { return false }
     let v = p.at(0)
-    let s = text(e[v.from..v.to])
+    let s = std.text.from_utf8_lossy(e[v.from..v.to])
     s == "True" || s == "1"
 }
 
@@ -130,7 +130,7 @@ fn call_keyword(e: [u8], key: str) -> Option<Vec<u8>> fails { grafel.wire.Corrup
     let p = grafel.wire.split(e)?
     if p.len() < 3 { return .None }
     let last = p.at(p.len() - 1)
-    let npos = atoi(std.bytes.of_str(text(e[last.from..last.to]))) ?? -1
+    let npos = atoi(std.bytes.of_str(std.text.from_utf8_lossy(e[last.from..last.to]))) ?? -1
     if npos < 0 { return .None }
     let start = 2 + npos.to_u64()
     let end = p.len() - 1
@@ -138,7 +138,7 @@ fn call_keyword(e: [u8], key: str) -> Option<Vec<u8>> fails { grafel.wire.Corrup
     while i + 1 < end {
         let k = p.at(i)
         let v = p.at(i + 1)
-        if text(e[k.from..k.to]) == key { return .Some(e[v.from..v.to].to_vec()) }
+        if std.text.from_utf8_lossy(e[k.from..k.to]) == key { return .Some(e[v.from..v.to].to_vec()) }
         i += 2
     }
     .None
@@ -156,7 +156,7 @@ fn call_arg0(e: [u8]) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
 fn app_of(path: str) -> str {
     if path.ends_with("/models.py") {
         let base = path[0..path.len() - 10].clone()
-        return last_segment(base)
+        return grafel.text.after_last(base, '/')
     }
     let marker = "/models/"
     let i: u64 = 0
@@ -165,19 +165,10 @@ fn app_of(path: str) -> str {
         for k in 0..marker.len() {
             if path.byte(i + k) != marker.byte(k) { same = false; break }
         }
-        if same { return last_segment(path[0..i].clone()) }
+        if same { return grafel.text.after_last(path[0..i].clone(), '/') }
         i += 1
     }
     ""
-}
-
-fn last_segment(s: str) -> str {
-    let i = s.len()
-    while i > 0 {
-        i -= 1
-        if s.byte(i) == '/' { return s[i + 1..s.len()].clone() }
-    }
-    s.clone()
 }
 
 pub fn orm_is_write(cfg: OrmCfg, name: str) -> bool {
@@ -278,7 +269,7 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
                     if a0 is .Some(x) {
                         let sn = literal_str(x)?
                         if sn != "" {
-                            if data.simple.get_cloned(last_segment(sn)) is .Some(m) { target_t = m }
+                            if data.simple.get_cloned(grafel.text.after_last(sn, '/')) is .Some(m) { target_t = m }
                         }
                     }
                 }
@@ -407,7 +398,7 @@ fn orm_wrapper_known(orm: OrmData, t: grafel.types.Typ) -> bool {
 
 priv fn orm_call_links(mut r: R, orm: OrmData, x: grafel.wire.Row, e: [u8], from: u32, mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt } {
     if orm.cfgs.len() == 0 || x.a.len() == 0 { return }
-    let name = text(x.a)
+    let name = std.text.from_utf8_lossy(x.a)
     let p = grafel.wire.split(e)?
     if p.len() < 2 { return }
     let recv = p.at(0)

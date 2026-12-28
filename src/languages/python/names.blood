@@ -19,7 +19,7 @@ priv fn known_base(mut r: R, e: [u8], pos: u32) -> bool fails { grafel.wire.Corr
     if e[0] == 'v' {
         if p.len() < 1 { return false }
         let sp = p.at(0)
-        return known_name(r, text(e[sp.from..sp.to]), pos)
+        return known_name(r, std.text.from_utf8_lossy(e[sp.from..sp.to]), pos)
     }
     if e[0] == 'f' {
         if p.len() < 2 { return false }
@@ -40,12 +40,12 @@ priv fn resolved_name(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel
     if e[0] == 'S' {
         if p.len() < 1 { return .None }
         let sp = p.at(0)
-        return .Some(text(e[sp.from..sp.to]))
+        return .Some(std.text.from_utf8_lossy(e[sp.from..sp.to]))
     }
     if e[0] == 'v' {
         if p.len() < 1 { return .None }
         let sp = p.at(0)
-        let name = text(e[sp.from..sp.to])
+        let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
         if !known_name(r, name.clone(), pos) { return .None }
         return .Some(name)
     }
@@ -54,7 +54,7 @@ priv fn resolved_name(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel
         let a = p.at(0)
         let b = p.at(1)
         if !known_base(mut r, e[a.from..a.to], pos)? { return .None }
-        let name = text(e[b.from..b.to])
+        let name = std.text.from_utf8_lossy(e[b.from..b.to])
         if name == "" { return .None }
         return .Some(name)
     }

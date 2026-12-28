@@ -154,8 +154,8 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         out.push(add(ids, t, n, 'Y', grafel.extract.common.type_of(t, src, n), b"", b""))
     } else if kk == caps.c_typaram {
         // The declaration is two levels up: type_parameter, then type_parameters, then the owner.
-        let b = trim_prefix(grafel.extract.common.type_of(t, src, fld(t, n, ids.f_constraint)), b"extends ")
-        out.push(add(ids, t, par(t, par(t, n)), 'G', txt(t, src, fld(t, n, ids.f_name)), b, b""))
+        let b = trim_prefix(grafel.extract.common.type_of(t, src, grafel.extract.common.field_child(t, n, ids.f_constraint)), b"extends ")
+        out.push(add(ids, t, par(t, par(t, n)), 'G', txt(t, src, grafel.extract.common.field_child(t, n, ids.f_name)), b, b""))
     } else if kk == caps.c_fn {
         emit_fn(ids, caps, t, src, slot, n, ns, mut out)
     } else if kk == caps.c_field {
@@ -169,7 +169,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
     } else if kk == caps.c_param_bare {
         out.push(grafel.wire.Row { k: 'V', s: byte_start(t, n).to_u32(), e: byte_end(t, n).to_u32(), l: 0, el: 0, a: txt(t, src, nd(slot, caps.c_var_name)), b: nothing(), c: callback(ids, t, src, n, 0) })
     } else if kk == caps.c_loop {
-        let init = if grafel.extract.common.bytes_eq(txt(t, src, fld(t, n, ids.f_operator)), b"of") {
+        let init = if grafel.extract.common.bytes_eq(txt(t, src, grafel.extract.common.field_child(t, n, ids.f_operator)), b"of") {
             grafel.wire.op('a', [expr(ids, t, src, nd(slot, caps.c_each), 0)])
         } else {
             grafel.wire.op('k', [b"string"])
@@ -180,7 +180,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
     } else if kk == caps.c_return {
         let f = grafel.extract.common.up(t, n, ids.fn_kinds)
         if f != bloody.treesitter.NONE {
-            out.push(add(ids, t, n, 'R', dec(byte_start(t, f)), expr(ids, t, src, nd(slot, caps.c_value), 0), nothing()))
+            out.push(add(ids, t, n, 'R', grafel.wire.dec(byte_start(t, f)), expr(ids, t, src, nd(slot, caps.c_value), 0), nothing()))
         }
     } else if kk == caps.c_call {
         let callee = nd(slot, caps.c_callee)
@@ -189,7 +189,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         let loads = caps.javascript && txt(t, src, callee) == b"require".to_vec()
         if !html_tag(ids, t, src, n, callee) && !loads {
             let f = callee
-            if t.kind(f) == ids.member { f = fld(t, f, ids.f_property) }
+            if t.kind(f) == ids.member { f = grafel.extract.common.field_child(t, f, ids.f_property) }
             let b = if jsx_element(ids, t, n) { jsx_call(ids, t, src, callee) } else { expr(ids, t, src, n, 0) }
             out.push(grafel.wire.Row { k: 'C', s: byte_start(t, f).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, f), el: 0, a: key_text(t, src, f), b, c: nothing() })
         }
@@ -214,8 +214,8 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
     let funcs: Map<str, bool> = []
     let imported: Map<str, bool> = []
     for i in 0..out.len() {
-        if out[i].k == 'I' { imported.insert(as_str(out[i].a.clone()), true) }
-        else if out[i].k == 'M' { funcs.insert(as_str(out[i].a.clone()), true) }
+        if out[i].k == 'I' { imported.insert(std.text.from_utf8_lossy(out[i].a.clone()), true) }
+        else if out[i].k == 'M' { funcs.insert(std.text.from_utf8_lossy(out[i].a.clone()), true) }
     }
     let wraps: Vec<Wrap> = []
     let total = t.count().to_u64()
@@ -223,14 +223,14 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let n = j.to_u32()
         if t.kind(n) != ids.var_decl { continue }
         if home(ids, t, n) != HOME_TOP { continue }
-        let nm = fld(t, n, ids.f_name)
+        let nm = grafel.extract.common.field_child(t, n, ids.f_name)
         if nm == bloody.treesitter.NONE || t.kind(nm) != ids.identifier { continue }
-        let val = fld(t, n, ids.f_value)
+        let val = grafel.extract.common.field_child(t, n, ids.f_value)
         if val == bloody.treesitter.NONE { continue }
         let name = txt(t, src, nm)
         match build_wrap(ids, t, src, n, name, val) {
             .Some(w) => {
-                funcs.insert(as_str(w.name.clone()), true)
+                funcs.insert(std.text.from_utf8_lossy(w.name.clone()), true)
                 wraps.push(move w)
             }
             .None => {}
@@ -241,18 +241,18 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let n = j.to_u32()
         if t.kind(n) != ids.var_decl { continue }
         if home(ids, t, n) != HOME_TOP { continue }
-        let nm = fld(t, n, ids.f_name)
+        let nm = grafel.extract.common.field_child(t, n, ids.f_name)
         if nm == bloody.treesitter.NONE || t.kind(nm) != ids.identifier { continue }
-        let val = fld(t, n, ids.f_value)
+        let val = grafel.extract.common.field_child(t, n, ids.f_value)
         if val == bloody.treesitter.NONE { continue }
         let k = t.kind(val)
         if k != ids.identifier && k != ids.member { continue }
         let root = root_ident(ids, t, src, val)
         if root.len() == 0 { continue }
-        let rs = as_str(root)
+        let rs = std.text.from_utf8_lossy(root)
         if !imported.contains(rs.clone()) && !funcs.contains(rs.clone()) { continue }
         let name = txt(t, src, nm)
-        funcs.insert(as_str(name.clone()), true)
+        funcs.insert(std.text.from_utf8_lossy(name.clone()), true)
         aliases.push(AliasDecl { decl: n, name, target: expr(ids, t, src, val, 0) })
     }
     let statics: Vec<StaticDecl> = []
@@ -263,14 +263,14 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         if p == bloody.treesitter.NONE || t.kind(p) != ids.expr_stmt { continue }
         let gp = par(t, p)
         if gp == bloody.treesitter.NONE || t.kind(gp) != ids.program { continue }
-        let left = fld(t, n, ids.f_left)
-        let right = fld(t, n, ids.f_right)
+        let left = grafel.extract.common.field_child(t, n, ids.f_left)
+        let right = grafel.extract.common.field_child(t, n, ids.f_right)
         if left == bloody.treesitter.NONE || right == bloody.treesitter.NONE { continue }
         if t.kind(left) != ids.member { continue }
         let rk = t.kind(right)
         if rk != ids.identifier && rk != ids.member { continue }
-        let owner = fld(t, left, ids.f_object)
-        let prop = fld(t, left, ids.f_property)
+        let owner = grafel.extract.common.field_child(t, left, ids.f_object)
+        let prop = grafel.extract.common.field_child(t, left, ids.f_property)
         if owner == bloody.treesitter.NONE || prop == bloody.treesitter.NONE || t.kind(owner) != ids.identifier { continue }
         statics.push(StaticDecl { at: n, owner: txt(t, src, owner), prop: key_text(t, src, prop), target: expr(ids, t, src, right, 0) })
     }
@@ -325,13 +325,13 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         if p == bloody.treesitter.NONE || t.kind(p) != ids.expr_stmt { continue }
         let gp = par(t, p)
         if gp == bloody.treesitter.NONE || t.kind(gp) != ids.program { continue }
-        let left = fld(t, n, ids.f_left)
-        let right = fld(t, n, ids.f_right)
+        let left = grafel.extract.common.field_child(t, n, ids.f_left)
+        let right = grafel.extract.common.field_child(t, n, ids.f_right)
         if left == bloody.treesitter.NONE || right == bloody.treesitter.NONE || t.kind(left) != ids.member { continue }
         let lv = unwrap_expr(ids, t, right)
         if lv == bloody.treesitter.NONE || !is_fn(ids, t, lv) { continue }
-        let owner = fld(t, left, ids.f_object)
-        let prop = fld(t, left, ids.f_property)
+        let owner = grafel.extract.common.field_child(t, left, ids.f_object)
+        let prop = grafel.extract.common.field_child(t, left, ids.f_property)
         if owner == bloody.treesitter.NONE || prop == bloody.treesitter.NONE { continue }
         let ot = txt(t, src, owner)
         if grafel.extract.common.bytes_eq(ot, b"exports") || grafel.extract.common.bytes_eq(ot, b"module.exports") {
@@ -344,13 +344,13 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
     for j in 0..total {
         let n = j.to_u32()
         if t.kind(n) != ids.call { continue }
-        let fnode = fld(t, n, ids.f_function)
+        let fnode = grafel.extract.common.field_child(t, n, ids.f_function)
         if fnode == bloody.treesitter.NONE || t.kind(fnode) != ids.member { continue }
-        let obj = fld(t, fnode, ids.f_object)
+        let obj = grafel.extract.common.field_child(t, fnode, ids.f_object)
         if obj == bloody.treesitter.NONE || t.kind(obj) != ids.identifier { continue }
-        let prop = fld(t, fnode, ids.f_property)
+        let prop = grafel.extract.common.field_child(t, fnode, ids.f_property)
         if prop == bloody.treesitter.NONE { continue }
-        let args = fld(t, n, ids.f_arguments)
+        let args = grafel.extract.common.field_child(t, n, ids.f_arguments)
         if args == bloody.treesitter.NONE || t.kind(args) != ids.arguments { continue }
         let items = named_of(t, args)
         if items.len() < 2 || t.kind(items[0]) != ids.string_lit { continue }

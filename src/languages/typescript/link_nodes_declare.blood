@@ -144,7 +144,7 @@ priv fn imports(r: R, p: Plan, fid: u32, mut o: grafel.linkout.LOut) fails { gra
 }
 
 priv fn creation_link(mut r: R, p: Plan, x: grafel.wire.Row, from: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    let t = typ(mut r, text(x.a), r.fi, grafel.types.NONE, no_method())?
+    let t = typ(mut r, std.text.from_utf8_lossy(x.a), r.fi, grafel.types.NONE, no_method())?
     if t.p != grafel.types.NONE { grafel.linkout.out_link(mut o, from, p.typ[t.p.to_u64()], 5, 2, x.l) }
 }
 

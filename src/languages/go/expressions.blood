@@ -5,30 +5,30 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     let k = t.kind(n)
     if k == ids.identifier { return grafel.wire.op('v', [txt(t, src, n)]) }
     if k == ids.selector_expression {
-        return grafel.wire.op('f', [expr(ids, t, src, fch(t, n, ids.f_operand), d + 1), txt(t, src, fch(t, n, ids.f_field))])
+        return grafel.wire.op('f', [expr(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_operand), d + 1), txt(t, src, grafel.extract.common.field_child(t, n, ids.f_field))])
     }
     if k == ids.call_expression { return call_expr(ids, t, src, n, d) }
     if k == ids.type_conversion_expression && is_generic_conversion(ids, t, n) {
-        let base = fch(t, fch(t, n, ids.f_type), ids.f_type)
-        let targs = unquote(txt(t, src, fch(t, fch(t, n, ids.f_type), ids.f_type_arguments)))
+        let base = grafel.extract.common.field_child(t, grafel.extract.common.field_child(t, n, ids.f_type), ids.f_type)
+        let targs = unquote(txt(t, src, grafel.extract.common.field_child(t, grafel.extract.common.field_child(t, n, ids.f_type), ids.f_type_arguments)))
         // `lib.F[int](x)`: the grammar sees the type `lib.F`, but `lib` is the receiver of the call.
         let far = t.kind(base) == ids.qualified_type
-        let recv = if far { grafel.wire.op('v', [txt(t, src, fch(t, base, ids.f_package))]) } else { nothing() }
-        let nm = if far { fch(t, base, ids.f_name) } else { base }
-        let call = grafel.wire.op('c', [recv, txt(t, src, nm), expr(ids, t, src, fch(t, n, ids.f_operand), d + 1)])
+        let recv = if far { grafel.wire.op('v', [txt(t, src, grafel.extract.common.field_child(t, base, ids.f_package))]) } else { nothing() }
+        let nm = if far { grafel.extract.common.field_child(t, base, ids.f_name) } else { base }
+        let call = grafel.wire.op('c', [recv, txt(t, src, nm), expr(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_operand), d + 1)])
         return grafel.wire.op('g', [targs, call])
     }
     if k == ids.type_conversion_expression || k == ids.type_assertion_expression || k == ids.composite_literal {
-        let ty = fch(t, n, ids.f_type)
+        let ty = grafel.extract.common.field_child(t, n, ids.f_type)
         if ty == bloody.treesitter.NONE { return b"?".to_vec() }
         return grafel.wire.op('k', [type_text(t, src, ty)])
     }
     if k == ids.func_literal {
-        return grafel.wire.op('L', [dec(t.start(fch(t, n, ids.f_body)).to_u64()), b"?".to_vec()])
+        return grafel.wire.op('L', [grafel.wire.dec(t.start(grafel.extract.common.field_child(t, n, ids.f_body)).to_u64()), b"?".to_vec()])
     }
     if k == ids.unary_expression {
-        let o = txt(t, src, fch(t, n, ids.f_operator))
-        let x = fch(t, n, ids.f_operand)
+        let o = txt(t, src, grafel.extract.common.field_child(t, n, ids.f_operator))
+        let x = grafel.extract.common.field_child(t, n, ids.f_operand)
         if grafel.extract.common.bytes_eq(o, b"&") { return grafel.wire.op('&', [expr(ids, t, src, x, d + 1)]) }
         if grafel.extract.common.bytes_eq(o, b"*") { return grafel.wire.op('*', [expr(ids, t, src, x, d + 1)]) }
         if grafel.extract.common.bytes_eq(o, b"<-") { return grafel.wire.op('a', [expr(ids, t, src, x, d + 1)]) }
@@ -37,9 +37,9 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
         return b"?".to_vec()
     }
     if k == ids.binary_expression {
-        let o = txt(t, src, fch(t, n, ids.f_operator))
+        let o = txt(t, src, grafel.extract.common.field_child(t, n, ids.f_operator))
         if grafel.extract.common.bytes_eq(o, b"+") {
-            return grafel.wire.op('+', [expr(ids, t, src, fch(t, n, ids.f_left), d + 1), expr(ids, t, src, fch(t, n, ids.f_right), d + 1)])
+            return grafel.wire.op('+', [expr(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_left), d + 1), expr(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_right), d + 1)])
         }
         if is_comparison(o) { return grafel.wire.op('k', [b"bool".to_vec()]) }
         return b"?".to_vec()
@@ -50,14 +50,14 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
         return b"?".to_vec()
     }
     if k == ids.index_expression {
-        let x = fch(t, n, ids.f_operand)
-        let idx = fch(t, n, ids.f_index)
+        let x = grafel.extract.common.field_child(t, n, ids.f_operand)
+        let idx = grafel.extract.common.field_child(t, n, ids.f_index)
         if is_type_index(ids, t, src, idx) {
             return grafel.wire.op('g', [type_text(t, src, idx), expr(ids, t, src, x, d + 1)])
         }
         return grafel.wire.op('a', [expr(ids, t, src, x, d + 1)])
     }
-    if k == ids.slice_expression { return expr(ids, t, src, fch(t, n, ids.f_operand), d + 1) }
+    if k == ids.slice_expression { return expr(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_operand), d + 1) }
     if k == ids.interpreted_string_literal || k == ids.raw_string_literal {
         return grafel.wire.op('S', [unquote(txt(t, src, n))])
     }
@@ -74,9 +74,9 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
 }
 
 priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
-    let core = core_callee(ids, t, src, fch(t, n, ids.f_function))
+    let core = core_callee(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_function))
     let args = call_args(ids, t, n)
-    let callee = fch(t, n, ids.f_function)
+    let callee = grafel.extract.common.field_child(t, n, ids.f_function)
     if core != bloody.treesitter.NONE && t.kind(core) == ids.identifier {
         let nm = txt(t, src, core)
         if grafel.extract.common.bytes_eq(nm, b"new") && args.len() == 1 { return grafel.wire.op('k', [grafel.extract.common.concat(b"*", type_text(t, src, args[0]))]) }
@@ -87,12 +87,12 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
         parts.push(nothing())
         parts.push(txt(t, src, core))
     } else if core != bloody.treesitter.NONE && t.kind(core) == ids.selector_expression {
-        parts.push(expr(ids, t, src, fch(t, core, ids.f_operand), d + 1))
-        parts.push(txt(t, src, fch(t, core, ids.f_field)))
-    } else if core != bloody.treesitter.NONE && t.kind(core) == ids.index_expression && is_name_index(ids, t, fch(t, core, ids.f_index)) {
+        parts.push(expr(ids, t, src, grafel.extract.common.field_child(t, core, ids.f_operand), d + 1))
+        parts.push(txt(t, src, grafel.extract.common.field_child(t, core, ids.f_field)))
+    } else if core != bloody.treesitter.NONE && t.kind(core) == ids.index_expression && is_name_index(ids, t, grafel.extract.common.field_child(t, core, ids.f_index)) {
         // `F[T](x)` with a type of this program, which the grammar cannot tell from `fs[i](x)`: the index is kept.
-        let operand = expr(ids, t, src, fch(t, core, ids.f_operand), d + 1)
-        parts.push(grafel.wire.op('g', [type_text(t, src, fch(t, core, ids.f_index)), operand]))
+        let operand = expr(ids, t, src, grafel.extract.common.field_child(t, core, ids.f_operand), d + 1)
+        parts.push(grafel.wire.op('g', [type_text(t, src, grafel.extract.common.field_child(t, core, ids.f_index)), operand]))
         parts.push(nothing())
     } else {
         parts.push(expr(ids, t, src, core, d + 1))
@@ -101,7 +101,7 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
     for a in args { parts.push(expr(ids, t, src, a, d + 1)) }
     let call = grafel.wire.op('c', parts)
     if callee != core && callee != bloody.treesitter.NONE && t.kind(callee) == ids.index_expression {
-        return grafel.wire.op('g', [type_text(t, src, fch(t, callee, ids.f_index)), call])
+        return grafel.wire.op('g', [type_text(t, src, grafel.extract.common.field_child(t, callee, ids.f_index)), call])
     }
     call
 }

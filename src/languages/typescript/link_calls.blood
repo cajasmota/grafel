@@ -41,7 +41,7 @@ fn is_promise_name(e: [u8], p: grafel.wire.Parts) -> bool fails { grafel.wire.Co
 
 fn promise_call(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if p.len() < 3 { return grafel.types.unknown() }
-    let name = text(e[p.at(1).from..p.at(1).to])
+    let name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
     if name == "resolve" {
         let t = infer(mut r, e[p.at(2).from..p.at(2).to], pos)?
         return promise_of(grafel.types.awaited(t))
@@ -67,7 +67,7 @@ fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32, explicit: Option
     if is_promise_name(e, p)? { return promise_call(mut r, e, p, pos)? }
     let written = part(p, 1)?
     let v = p.at(0)
-    let c = call_target(mut r, e[v.from..v.to], text(e[written.from..written.to]), pos)?
+    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[written.from..written.to]), pos)?
     if c.hit is .Some(h) {
         let t = returns_of(mut r, h)?
         if explicit is .Some(x) {
@@ -80,7 +80,7 @@ fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32, explicit: Option
         return t
     }
     let x1 = part(p, 1)?
-    let name = text(e[x1.from..x1.to])
+    let name = std.text.from_utf8_lossy(e[x1.from..x1.to])
     for i in 0..c.libs.len() {
         if r.p.lib_method(c.libs[i], name) is .Some(h) {
             return lib_result(mut r, e, p, pos, h, explicit)?
@@ -106,7 +106,7 @@ fn result_of(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wir
         if t.l == "fn" && t.a.len() > 0 { return t.a[0].clone() }
         if e[0] == 'v' {
             let n = part(p, 0)?
-            let c = call_target(mut r, [], text(e[n.from..n.to]), pos)?
+            let c = call_target(mut r, [], std.text.from_utf8_lossy(e[n.from..n.to]), pos)?
             if c.hit is .Some(h) { return returns_of(mut r, h)? }
         }
         return grafel.types.unknown()
@@ -115,9 +115,9 @@ fn result_of(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wir
     let start = number(e[p.at(0).from..p.at(0).to]).to_u32()
     if e[p.at(3).from..p.at(3).to].len() > 0 {
         let at = grafel.extract.common.type_at(r.p, r.fi, pos)
-        return typ(mut r, text(e[p.at(3).from..p.at(3).to]), r.fi, at, no_method())?
+        return typ(mut r, std.text.from_utf8_lossy(e[p.at(3).from..p.at(3).to]), r.fi, at, no_method())?
     }
-    let is_async = text(e[p.at(2).from..p.at(2).to]) == "async"
+    let is_async = std.text.from_utf8_lossy(e[p.at(2).from..p.at(2).to]) == "async"
     if e[p.at(1).from..p.at(1).to].len() > 0 {
         let t = infer(mut r, e[p.at(1).from..p.at(1).to], start)?
         if is_async { return promise_of(grafel.types.awaited(t)) }
@@ -136,7 +136,7 @@ fn callback_param(mut r: R, call: [u8], n: u64, arg: u64, keys: [str], pos: u32)
         let q = grafel.wire.split(g)?
         let at = grafel.extract.common.type_at(r.p, r.fi, pos)
         let w = part(q, 0)?
-        ex.push(typ(mut r, text(g[w.from..w.to]), r.fi, at, no_method())?)
+        ex.push(typ(mut r, std.text.from_utf8_lossy(g[w.from..w.to]), r.fi, at, no_method())?)
         let under = part(q, 1)?
         to_byte = from_byte + under.to
         from_byte += under.from
@@ -147,10 +147,10 @@ fn callback_param(mut r: R, call: [u8], n: u64, arg: u64, keys: [str], pos: u32)
     if p.len() < 2 { fail grafel.wire.Corrupt { at: pos.to_u64() } }
     let v = p.at(0)
     let named = p.at(1)
-    let c = call_target(mut r, e[v.from..v.to], text(e[named.from..named.to]), pos)?
+    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[named.from..named.to]), pos)?
     if c.hit is .Some(h) { return project_callback(mut r, h, n, arg, keys, ex)? }
     if v.from == v.to || keys.len() > 0 { return grafel.types.unknown() }
-    let name = text(e[named.from..named.to])
+    let name = std.text.from_utf8_lossy(e[named.from..named.to])
     for i in 0..c.libs.len() {
         if r.p.lib_method(c.libs[i], name) is .Some(h) {
             let (_, ps, ok) = cut(h.spec, '|')

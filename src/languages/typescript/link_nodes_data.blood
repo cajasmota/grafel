@@ -151,7 +151,7 @@ fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [
     from: u32, rows: [grafel.wire.Row], mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
 {
     if meta.repos.len() == 0 { return }
-    let method = text(x.a)
+    let method = std.text.from_utf8_lossy(x.a)
     let gi: u64 = 999999
     let li: u64 = 0
     for g in 0..meta.repos.len() {
@@ -185,14 +185,14 @@ fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [
                 let pr = rp.at(1)
                 let oe = re[ob.from..ob.to]
                 if oe.len() == 1 && oe[0] == 't' {
-                    let fname = text(re[pr.from..pr.to])
+                    let fname = std.text.from_utf8_lossy(re[pr.from..pr.to])
                     let at = grafel.extract.common.type_at(r.p, r.fi, x.s)
                     let ft = field_of(mut r, grafel.extract.common.self_typ(r.p, at), fname.clone())?
                     if ft.t != grafel.types.NONE && ft.f < r.p.types[ft.t.to_u64()].fields.len() {
                         let fs = r.p.types[ft.t.to_u64()].fields[ft.f].s
                         for j in 0..rows.len() {
                             let fr = rows[j]
-                            if fr.k != 'F' || fr.s != fs || text(fr.a) != fname { continue }
+                            if fr.k != 'F' || fr.s != fs || std.text.from_utf8_lossy(fr.a) != fname { continue }
                             for q in 0..rows.len() {
                                 let c2 = rows[q]
                                 if c2.k != 'C' || c2.s < fr.s || c2.e > fr.e { continue }

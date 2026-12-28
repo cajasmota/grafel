@@ -24,7 +24,7 @@ fn member_prop(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(e)?
     if p.len() < 2 { return .None }
     let n = part(p, 1)?
-    .Some(text(e[n.from..n.to]))
+    .Some(std.text.from_utf8_lossy(e[n.from..n.to]))
 }
 
 fn selector_member_prop(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
@@ -54,7 +54,7 @@ fn state_owner(r: R, e: [u8], pos: u32) -> Option<(u32, str)> fails { grafel.wir
     if e[0] != 'c' || p.len() < 2 { return .None }
     let recv = part(p, 0)?
     let ns = part(p, 1)?
-    let name = text(e[ns.from..ns.to])
+    let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
     if recv.from == recv.to {
         let b = binding(r, r.fi, name)
         if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" && meta_has_owner(r, b.f, b.name) {
@@ -65,7 +65,7 @@ fn state_owner(r: R, e: [u8], pos: u32) -> Option<(u32, str)> fails { grafel.wir
         if rb.len() > 0 && rb[0] == 'v' {
             let rp = grafel.wire.split(rb)?
             let ns2 = part(rp, 0)?
-            let on = text(rb[ns2.from..ns2.to])
+            let on = std.text.from_utf8_lossy(rb[ns2.from..ns2.to])
             let b = binding(r, r.fi, on)
             if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" && meta_has_owner(r, b.f, b.name) {
                 return .Some((b.f, b.name.clone()))
@@ -82,7 +82,7 @@ fn selector_call_target(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails
     let recv = part(p, 0)?
     if recv.from != recv.to { return empty_called() }
     let ns = part(p, 1)?
-    let nm = text(e[ns.from..ns.to])
+    let nm = std.text.from_utf8_lossy(e[ns.from..ns.to])
     let b = binding(r, r.fi, nm)
     if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" || !meta_has_owner(r, b.f, b.name) { return empty_called() }
     for i in 2..p.len() {
@@ -133,7 +133,7 @@ fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails 
     let tag = e[0]
     if tag == 'v' {
         let x = part(p, 0)?
-        let name = text(e[x.from..x.to])
+        let name = std.text.from_utf8_lossy(e[x.from..x.to])
         if is_local(r, name, pos) {
             let c = local_target(mut r, name, pos, depth + 1)?
             if c.hit is .Some(_) || c.libs.len() > 0 || c.ext != "" { return c }
@@ -155,7 +155,7 @@ fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails 
         let o = part(p, 0)?
         let m = part(p, 1)?
         let obj = e[o.from..o.to]
-        let member = text(e[m.from..m.to])
+        let member = std.text.from_utf8_lossy(e[m.from..m.to])
         match state_owner(r, obj, pos)? {
             .Some(x) => {
                 let (f, owner) = x
@@ -176,7 +176,7 @@ fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails 
         if obj.len() > 0 && obj[0] == 'v' {
             let op = grafel.wire.split(obj)?
             let ons = part(op, 0)?
-            let on = text(obj[ons.from..ons.to])
+            let on = std.text.from_utf8_lossy(obj[ons.from..ons.to])
             match meta_static(r, r.fi, on, member) {
                 .Some(t) => return resolve_target_expr(mut r, t, pos, depth + 1)?,
                 .None => {}
@@ -232,7 +232,7 @@ fn call_target(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { graf
         if recv.len() > 0 && recv[0] == 'v' {
             let op = grafel.wire.split(recv)?
             let ons = part(op, 0)?
-            let on = text(recv[ons.from..ons.to])
+            let on = std.text.from_utf8_lossy(recv[ons.from..ons.to])
             match meta_static(r, r.fi, on, name) {
                 .Some(t) => return resolve_target_expr(mut r, t, pos, 0)?,
                 .None => {}

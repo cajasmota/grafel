@@ -119,7 +119,7 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
     } else if tag == 'k' {
         let m = method_at(r, pos)
         let x0 = part(p, 0)?
-        let written = text(e[x0.from..x0.to])
+        let written = std.text.from_utf8_lossy(e[x0.from..x0.to])
         if written.starts_with("this.") {
             let f = field_of(mut r, grafel.extract.common.self_typ(r.p, at), written[5..written.len()].clone())?
             if f.typ.known() { return f.typ.clone() }
@@ -166,11 +166,11 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
     } else if tag == 'h' {
         if p.len() < 3 { fail grafel.wire.Corrupt { at: pos.to_u64() } }
         let keys: Vec<str> = []
-        for i in 3..p.len() { keys.push(text(e[p.at(i).from..p.at(i).to])) }
+        for i in 3..p.len() { keys.push(std.text.from_utf8_lossy(e[p.at(i).from..p.at(i).to])) }
         return callback_param(mut r, e[p.at(0).from..p.at(0).to], number(e[p.at(1).from..p.at(1).to]), number(e[p.at(2).from..p.at(2).to]), keys, pos)?
     } else if tag == 'v' {
         let x0 = part(p, 0)?
-        let name = text(e[x0.from..x0.to])
+        let name = std.text.from_utf8_lossy(e[x0.from..x0.to])
         if local_type(mut r, name, pos)? is .Some(t) { return t }
         return name_type(mut r, name)?
     } else if tag == 'f' {
@@ -179,7 +179,7 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
         let under = part(p, 1)?
         let q = grafel.wire.split(e[under.from..under.to])?
         let x0 = part(p, 0)?
-        let t = typ(mut r, text(e[x0.from..x0.to]), r.fi, at, no_method())?
+        let t = typ(mut r, std.text.from_utf8_lossy(e[x0.from..x0.to]), r.fi, at, no_method())?
         return call_type(mut r, e[under.from..under.to], q, pos, .Some(move t))?
     } else if tag == 'c' {
         return call_type(mut r, e, p, pos, .None)?
@@ -192,7 +192,7 @@ fn infer_object(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.typ
     let i: u64 = 0
     while i + 1 < p.len() {
         let t = infer(mut r, e[p.at(i + 1).from..p.at(i + 1).to], pos)?
-        put_member(mut o, text(e[p.at(i).from..p.at(i).to]), t)
+        put_member(mut o, std.text.from_utf8_lossy(e[p.at(i).from..p.at(i).to]), t)
         i += 2
     }
     grafel.types.Typ { o, shape: true }

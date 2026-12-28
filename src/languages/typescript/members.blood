@@ -59,7 +59,7 @@ fn infer_member(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.typ
     let x0 = part(p, 0)?
     let t = infer(mut r, e[x0.from..x0.to], pos)?
     let x1 = part(p, 1)?
-    let name = text(e[x1.from..x1.to])
+    let name = std.text.from_utf8_lossy(e[x1.from..x1.to])
     let x = field_of(mut r, t, name)?
     if x.typ.known() { return x.typ.clone() }
     if t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module" {

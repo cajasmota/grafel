@@ -16,9 +16,3 @@ pub fn starts_with(s: [u8], prefix: [u8]) -> bool {
     if prefix.len() > s.len() { return false }
     grafel.extract.common.bytes_eq(s[0..prefix.len()], prefix)
 }
-
-priv fn as_str(b: [u8]) -> str {
-    let o = std.bytes.Bytes.new()
-    o.push_bytes(b)
-    o.into_str_lossy()
-}

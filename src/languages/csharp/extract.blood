@@ -230,12 +230,6 @@ fn init_of(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, name_node: 
     []
 }
 
-fn dec(x: u64) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    out.push_u64(x)
-    out.into_vec()
-}
-
 fn emit_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) -> ParamList {
     read_params(t, src, ids, pl, body_end, true, mut out)
 }
@@ -358,7 +352,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
     }
 }
 
-priv fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
+priv fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 
 priv fn join_ns(ns: str, name: str) -> str {
     if ns == "" { name.clone() } else { "$ns.$name" }

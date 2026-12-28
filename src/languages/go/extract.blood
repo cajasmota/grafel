@@ -28,11 +28,11 @@ priv fn emit(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: 
     } else if kind == ids.var_spec || kind == ids.const_spec {
         var_spec(ids, t, src, n, mut out)
     } else if kind == ids.short_var_declaration {
-        define(ids, t, src, n, fch(t, n, ids.f_left), items(ids, t, fch(t, n, ids.f_right)), mut out)
+        define(ids, t, src, n, grafel.extract.common.field_child(t, n, ids.f_left), items(ids, t, grafel.extract.common.field_child(t, n, ids.f_right)), mut out)
     } else if kind == ids.receive_statement {
         // `v = <-ch` assigns; only `v := <-ch` declares.
         if has_define(t, src, n) {
-            define(ids, t, src, n, fch(t, n, ids.f_left), items(ids, t, fch(t, n, ids.f_right)), mut out)
+            define(ids, t, src, n, grafel.extract.common.field_child(t, n, ids.f_left), items(ids, t, grafel.extract.common.field_child(t, n, ids.f_right)), mut out)
         }
     } else if kind == ids.range_clause {
         range_vars(ids, t, src, n, mut out)
@@ -51,7 +51,7 @@ priv fn emit(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: 
     } else if kind == ids.type_conversion_expression {
         generic_call(ids, t, src, n, mut out)
     } else if kind == ids.composite_literal {
-        let ty = fch(t, n, ids.f_type)
+        let ty = grafel.extract.common.field_child(t, n, ids.f_type)
         if ty != bloody.treesitter.NONE { out.push(grafel.extract.common.mk('N', t, n, type_text(t, src, ty), [], [])) }
     }
 }

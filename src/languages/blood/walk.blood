@@ -34,7 +34,7 @@ priv fn bind(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n0: u32, value: Vec
         let i: u64 = 0
         for c in t.named(n) {
             if t.is_extra(c) { continue }
-            bind(k, t, src, c, grafel.wire.op('i', [value.clone(), dec(i)]), from, to, d + 1, mut out)
+            bind(k, t, src, c, grafel.wire.op('i', [value.clone(), grafel.wire.dec(i)]), from, to, d + 1, mut out)
             i += 1
         }
         return
@@ -48,7 +48,7 @@ priv fn bind(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n0: u32, value: Vec
         let i: u64 = 0
         for c in t.named(n) {
             if t.kind(c) != k.k_argument { continue }
-            bind(k, t, src, argument_value(k, t, c), grafel.wire.op('p', [value.clone(), head.clone(), dec(i)]), from, to, d + 1, mut out)
+            bind(k, t, src, argument_value(k, t, c), grafel.wire.op('p', [value.clone(), head.clone(), grafel.wire.dec(i)]), from, to, d + 1, mut out)
             i += 1
         }
         return
@@ -213,7 +213,7 @@ priv fn closure_params(k: Kinds, t: bloody.treesitter.Tree, src: [u8], closure: 
         }
         let value: Vec<u8> = b"?".to_vec()
         if owner is .Some(o) {
-            value = grafel.wire.op('h', [grafel.wire.op('c', o.parts.clone()), dec(o.at), dec(i)])
+            value = grafel.wire.op('h', [grafel.wire.op('c', o.parts.clone()), grafel.wire.dec(o.at), grafel.wire.dec(i)])
         }
         bound(txt(t, src, name), typ, value, t.start(closure), t.end(closure), mut out)
         i += 1

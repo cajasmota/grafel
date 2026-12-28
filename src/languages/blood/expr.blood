@@ -123,7 +123,7 @@ fn expr(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n0: u32, d: u64) -> Vec<
 
 fn lambda(k: Kinds, t: bloody.treesitter.Tree, src: [u8], closure: u32, body: u32, d: u64) -> Vec<u8> {
     let at: u64 = if closure == bloody.treesitter.NONE || t.end(closure) == 0 { 0 } else { (t.end(closure) - 1).to_u64() }
-    grafel.wire.op('L', [dec(at), tail(k, t, src, body, d + 1)])
+    grafel.wire.op('L', [grafel.wire.dec(at), tail(k, t, src, body, d + 1)])
 }
 
 fn tail(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
@@ -165,5 +165,5 @@ priv fn broken(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
 /// `let` of its block, while the whole is written further out.
 priv fn read_at(t: bloody.treesitter.Tree, n: u32, e: Vec<u8>) -> Vec<u8> {
     if e == b"?" { return e.clone() }
-    grafel.wire.op('n', [dec(t.start(n).to_u64()), e.clone()])
+    grafel.wire.op('n', [grafel.wire.dec(t.start(n).to_u64()), e.clone()])
 }

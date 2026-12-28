@@ -179,7 +179,7 @@ fn module_of(root: str, dir: str, mut cache: Map<str, (str, str)>) -> (str, str)
             if dir == "" {
                 ("", "")
             } else {
-                let up = grafel.extract.common.dir_of(dir)
+                let up = grafel.files.parent(dir)
                 let (module, path) = module_of(root, up, mut cache)?
                 let last: str = dir[(if up == "" { 0 } else { up.len() + 1 })..dir.len()].clone()
                 (module, join_path(path, last))
@@ -210,7 +210,7 @@ fn load_for(dir: str, ids: bool) -> R needs { std.sys.Fs } fails { std.sys.IoErr
     loop {
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
         let path = frame_rows(buf.view_of(), b"PITMFGR", mut rows)?
-        let d = grafel.extract.common.dir_of(path)
+        let d = grafel.files.parent(path)
         let (module, import) = module_of(root, d, mut mods)?
         load_file(mut r, mut keys, path, buf.view_of(), rows, d, module, import)
     }

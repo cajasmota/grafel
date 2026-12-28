@@ -26,16 +26,6 @@ priv fn rt_addr(s: str) -> str {
     "/$x"
 }
 
-priv fn rt_upper(s: str) -> str {
-    let o = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'a' && c <= 'z' { o.push_byte((c.to_u32() - 32).to_u8()) }
-        else { o.push_byte(c) }
-    }
-    o.into_str_lossy()
-}
-
 priv fn rt_django_path(s: str) -> str {
     let o = std.bytes.Bytes.new()
     let i: u64 = 0
@@ -138,7 +128,7 @@ priv fn rt_url_items(init: [u8], rows: [grafel.wire.Row]) -> Vec<Vec<u8>> fails 
     let out = rt_list_items(init)?
     for i in 0..rows.len() {
         let row = rows[i]
-        if row.k != 'J' || text(row.a) != "urlpatterns" || text(row.b) != "+=" { continue }
+        if row.k != 'J' || std.text.from_utf8_lossy(row.a) != "urlpatterns" || std.text.from_utf8_lossy(row.b) != "+=" { continue }
         let extra = rt_list_items(row.c)?
         for j in 0..extra.len() { out.push(extra[j].clone()) }
     }
@@ -168,7 +158,7 @@ priv fn rt_expr_flag(e: [u8], dflt: bool) -> bool fails { grafel.wire.Corrupt } 
     let p = grafel.wire.split(e)?
     if p.len() < 1 { return dflt }
     let sp = p.at(0)
-    let s = text(e[sp.from..sp.to])
+    let s = std.text.from_utf8_lossy(e[sp.from..sp.to])
     if s == "False" || s == "false" { return false }
     if s == "True" || s == "true" { return true }
     dflt
@@ -207,7 +197,7 @@ priv fn rt_call_callee(r: R, fi: u32, e: [u8]) -> Option<(str, grafel.wire.Parts
     let parts = grafel.wire.split(e)?
     if parts.len() < 2 { return .None }
     let sp = parts.at(1)
-    let written = text(e[sp.from..sp.to])
+    let written = std.text.from_utf8_lossy(e[sp.from..sp.to])
     let name = rt_imported_name(r, fi, written)
     .Some((name, parts))
 }

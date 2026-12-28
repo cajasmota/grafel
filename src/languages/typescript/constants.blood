@@ -7,7 +7,7 @@ fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { grafe
     if tag == 'S' {
         let out: Vec<str> = []
         let x0 = part(p, 0)?
-        out.push(text(e[x0.from..x0.to]))
+        out.push(std.text.from_utf8_lossy(e[x0.from..x0.to]))
         return .Some(out)
     }
     if tag == '[' {
@@ -40,10 +40,10 @@ fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { grafe
         let x0 = part(p, 0)?
         let recv = infer(mut r, e[x0.from..x0.to], pos)?
         let x1 = part(p, 1)?
-        found = field_of(mut r, recv, text(e[x1.from..x1.to]))?
+        found = field_of(mut r, recv, std.text.from_utf8_lossy(e[x1.from..x1.to]))?
     } else if tag == 'v' {
         let x0 = part(p, 0)?
-        let b = binding(r, r.fi, text(e[x0.from..x0.to]))
+        let b = binding(r, r.fi, std.text.from_utf8_lossy(e[x0.from..x0.to]))
         if b.lib == "" && b.f != grafel.types.NONE {
             let mo = mod_of(r, b.f)
             found = field_of(mut r, grafel.types.project(mo, []), b.name)?

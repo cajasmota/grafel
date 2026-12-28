@@ -51,12 +51,6 @@ fn close_r(move r: R) {
     let _ = try std.ReadMap.close(move facts)
 }
 
-fn text(b: [u8]) -> str {
-    let o = std.bytes.Bytes.new()
-    o.push_bytes(b)
-    o.into_str_lossy()
-}
-
 fn frame_rows(b: [u8], mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
     if at + 4 > b.len() { fail grafel.wire.Corrupt { at } }
     let len = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
@@ -65,7 +59,7 @@ fn frame_rows(b: [u8], mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: V
     let rec = b[at + 4..end]
     let k: u64 = 0
     let ps = grafel.wire.get_str(rec, mut k)?
-    let path = text(rec[ps.from..ps.to])
+    let path = std.text.from_utf8_lossy(rec[ps.from..ps.to])
     grafel.wire.get_rows(rec, mut k, mut rows, mut spare)?
     at = end
     path
@@ -73,7 +67,7 @@ fn frame_rows(b: [u8], mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: V
 
 fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let raw_root = std.sys.Fs.read("$dir/src.path")?
-    let root = text(raw_root.view_of()).trim().clone()
+    let root = std.text.from_utf8_lossy(raw_root.view_of()).trim().clone()
     let offers = grafel.values.load_offers("rules/needs/offers.json")?
     let facts = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/syntax.facts"))?
     let r = R {
@@ -93,7 +87,7 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
 fn load_tsconfigs(mut r: R) needs { std.sys.Fs } {
     let seen: Map<str, bool> = []
     for i in 0..r.p.files.len() {
-        let d = grafel.extract.common.dir_of(r.p.files[i].path.clone())
+        let d = grafel.files.parent(r.p.files[i].path.clone())
         loop {
             if seen.contains(d) { break }
             seen.insert(d.clone(), true)
@@ -103,7 +97,7 @@ fn load_tsconfigs(mut r: R) needs { std.sys.Fs } {
                 .None => {}
             }
             if d == "" { break }
-            d = grafel.extract.common.dir_of(d)
+            d = grafel.files.parent(d)
         }
     }
 }
@@ -111,7 +105,7 @@ fn load_tsconfigs(mut r: R) needs { std.sys.Fs } {
 fn rows_import_offer(rows: [grafel.wire.Row], of: grafel.values.OfferRule) -> bool {
     for x in rows {
         if x.k != 'I' { continue }
-        let b = text(x.b)
+        let b = std.text.from_utf8_lossy(x.b)
         for m in of.modules {
             if b == m || b.starts_with("$m/") { return true }
         }
@@ -128,12 +122,12 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
             parse_meta(mut fm, rows[i].s, rows[i].e, rows[i].a, rows[i].b, rows[i].c, rows[i].l)?
         }
     }
-    for i in 0..rows.len() { if rows[i].k == 'E' { fm.exported.push((text(rows[i].a), rows[i].l)) } }
+    for i in 0..rows.len() { if rows[i].k == 'E' { fm.exported.push((std.text.from_utf8_lossy(rows[i].a), rows[i].l)) } }
     let has_offer = rows_import_offer(rows.view_of(), of)
     let kept: Vec<grafel.wire.Row> = []
     for i in 0..rows.len() {
         let x = rows[i].clone()
-        if x.k == 'M' && text(x.a) == "grafel:handler" {
+        if x.k == 'M' && std.text.from_utf8_lossy(x.a) == "grafel:handler" {
             if !has_offer { continue }
             let method = ""
             let raw = ""
@@ -177,24 +171,24 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
 }
 
 fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8], line: u32) fails { grafel.wire.Corrupt } {
-    let a = text(action)
+    let a = std.text.from_utf8_lossy(action)
     if a == "alias" {
-        fm.aliases.push((text(b), c.to_vec()))
+        fm.aliases.push((std.text.from_utf8_lossy(b), c.to_vec()))
     } else if a == "member" {
-        fm.members.push((text(b), text(c)))
+        fm.members.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
     } else if a == "lazy" {
-        fm.lazies.push((text(b), text(c)))
+        fm.lazies.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
     } else if a == "static" {
         let at: u64 = 0
         let p = grafel.wire.get_str(c, mut at)?
         let t = grafel.wire.get_str(c, mut at)?
-        fm.statics.push((text(b), text(c[p.from..p.to]), c[t.from..t.to].to_vec()))
+        fm.statics.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c[p.from..p.to]), c[t.from..t.to].to_vec()))
     } else if a == "handler" {
-        fm.handlers.push((s, e, text(b), text(c)))
+        fm.handlers.push((s, e, std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
     } else if a == "cjs" {
-        fm.cjs.push((text(b), text(c)))
+        fm.cjs.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
     } else if a == "export" {
-        fm.exported.push((text(b), line))
+        fm.exported.push((std.text.from_utf8_lossy(b), line))
     }
 }
 
@@ -243,27 +237,21 @@ fn meta_static(r: R, fi: u32, owner: str, prop: str) -> Option<Vec<u8>> {
     .None
 }
 
-fn put_ref(mut m: Map<str, grafel.types.Ref>, name: str, module: str, orig: str) {
-    if !m.modify(name, { v => { v.module = module.clone(); v.name = orig.clone() } }) {
-        m.insert(name.clone(), grafel.types.Ref { module: module.clone(), name: orig.clone() })
-    }
-}
-
 fn add_decl(mut r: R, mut file: grafel.types.File, mo: u32, fi: u32, path: str, x: grafel.wire.Row) {
     if x.k == 'I' {
-        put_ref(mut file.imports, text(x.a), text(x.b), text(x.c))
+        grafel.extract.common.put_ref(mut file.imports, std.text.from_utf8_lossy(x.a), std.text.from_utf8_lossy(x.b), std.text.from_utf8_lossy(x.c))
     } else if x.k == 'E' {
-        let name = text(x.a)
+        let name = std.text.from_utf8_lossy(x.a)
         if name == "*" {
-            file.stars.push(text(x.b))
+            file.stars.push(std.text.from_utf8_lossy(x.b))
         } else {
-            put_ref(mut file.exports, name, text(x.b), text(x.c))
+            grafel.extract.common.put_ref(mut file.exports, name, std.text.from_utf8_lossy(x.b), std.text.from_utf8_lossy(x.c))
         }
     } else if x.k == 'T' {
         let id = r.p.types.len().to_u32()
-        let name = text(x.a)
+        let name = std.text.from_utf8_lossy(x.a)
         r.p.types.push(grafel.types.Type {
-            name: name.clone(), simple: name.clone(), fq: "$path#$name", kind: text(x.b), alias: text(x.c),
+            name: name.clone(), simple: name.clone(), fq: "$path#$name", kind: std.text.from_utf8_lossy(x.b), alias: std.text.from_utf8_lossy(x.c),
             file: fi, parent: mo, s: x.s, e: x.e, l: x.l, el: x.el,
         })
         r.state.push(0)
@@ -271,14 +259,10 @@ fn add_decl(mut r: R, mut file: grafel.types.File, mo: u32, fi: u32, path: str, 
         let old = kid(r, mo, name)
         let take = old == grafel.types.NONE || r.p.types[old.to_u64()].kind == "interface"
         if take {
-            let _ = r.p.kids.modify(mo, { m => put_id(mut m, name, id) })
+            let _ = r.p.kids.modify(mo, { m => grafel.extract.common.put_id(mut m, name, id) })
         }
         file.types.push(id)
     }
-}
-
-fn put_id(mut m: Map<str, u32>, name: str, id: u32) {
-    if !m.modify(name, { v => v = id }) { m.insert(name.clone(), id) }
 }
 
 fn kid(r: R, mo: u32, name: str) -> u32 {
@@ -302,22 +286,22 @@ fn add_member(mut r: R, types: [u32], x: grafel.wire.Row) {
     if x.k != 'X' && x.k != 'Y' && x.k != 'M' && x.k != 'F' { return }
     let t = holder(r, types, x.s, x.e).to_u64()
     if x.k == 'X' {
-        let ext: Vec<str> = [text(x.a)]
+        let ext: Vec<str> = [std.text.from_utf8_lossy(x.a)]
         for i in 0..r.p.types[t].ext.len() { ext.push(r.p.types[t].ext[i].clone()) }
         r.p.types[t].ext = ext
         r.p.types[t].next += 1
     } else if x.k == 'Y' {
-        r.p.types[t].ext.push(text(x.a))
+        r.p.types[t].ext.push(std.text.from_utf8_lossy(x.a))
     } else if x.k == 'M' {
-        let (flag, rest, _) = cut(text(x.c), ' ')
+        let (flag, rest, _) = cut(std.text.from_utf8_lossy(x.c), ' ')
         let (start, ps, _) = cut(rest, ' ')
         let params = ps.split("\x1f")
         r.p.types[t].methods.push(grafel.types.Method {
-            name: text(x.a), ret: text(x.b), params, tparams: [], s: x.s, e: x.e, l: x.l, el: x.el,
+            name: std.text.from_utf8_lossy(x.a), ret: std.text.from_utf8_lossy(x.b), params, tparams: [], s: x.s, e: x.e, l: x.l, el: x.el,
             fn_at: number(std.bytes.of_str(start)).to_u32(), is_async: flag == "async",
         })
     } else {
-        r.p.types[t].fields.push(grafel.types.Field { name: text(x.a), typ: text(x.b), init: x.c.clone(), s: x.s })
+        r.p.types[t].fields.push(grafel.types.Field { name: std.text.from_utf8_lossy(x.a), typ: std.text.from_utf8_lossy(x.b), init: x.c.clone(), s: x.s })
     }
 }
 
@@ -413,7 +397,7 @@ fn module_file(r: R, from: u32, spec: str) -> u32 {
     if spec.starts_with(".") {
         return file_at(r, join_path(dir_of(path), spec))
     }
-    let d = grafel.extract.common.dir_of(path)
+    let d = grafel.files.parent(path)
     loop {
         let key = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
         if r.tsconfigs.get_cloned(key) is .Some(cfg) {
@@ -429,7 +413,7 @@ fn module_file(r: R, from: u32, spec: str) -> u32 {
             break
         }
         if d == "" { break }
-        d = grafel.extract.common.dir_of(d)
+        d = grafel.files.parent(d)
     }
     file_at(r, spec)
 }

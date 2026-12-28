@@ -152,12 +152,3 @@ fn glob_match(pat: str, s: str) -> bool {
     while p < pat.len() && pat.byte(p) == 42 { p += 1 }
     p == pat.len()
 }
-
-fn in_list(xs: [str], x: str) -> bool {
-    for i in 0..xs.len() {
-        if xs[i] == x { return true }
-    }
-    false
-}
-
-

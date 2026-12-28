@@ -621,16 +621,6 @@ priv fn star_match(pat: str, s: str) -> bool {
     pi == pat.len()
 }
 
-/// The last part of a path.
-priv fn base_name(p: str) -> str {
-    let i = p.len()
-    while i > 0 {
-        i -= 1
-        if p.byte(i) == '/' { return p[i + 1..p.len()].clone() }
-    }
-    p.clone()
-}
-
 /// The files of `names` that the table names for each language, sorted by path. Files under node_modules or vendor
 /// are left out (ignored files are not in the list of the repository).
 pub fn inputs_all(names: [str]) -> Map<str, Vec<str>> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
@@ -639,7 +629,7 @@ pub fn inputs_all(names: [str]) -> Map<str, Vec<str>> needs { std.sys.Fs, std.sy
     for n in names {
         let low = grafel.syntax.ascii_lower(n.clone())
         if low.starts_with("node_modules/") || low.starts_with("vendor/") || low.contains("/node_modules/") || low.contains("/vendor/") { continue }
-        let base = base_name(low)
+        let base = grafel.text.after_last(low, '/')
         let used: Vec<str> = []
         for spec in specs {
             if used.contains(spec.lang.clone()) { continue }

@@ -39,23 +39,24 @@ pub fn concat(x: [u8], y: [u8]) -> Vec<u8> {
     out.into_vec()
 }
 
-pub fn dir_of(path: str) -> str {
-    let i = path.len()
-    while i > 0 {
-        i -= 1
-        if path.byte(i) == '/' { return path[0..i].clone() }
-    }
-    ""
-}
-
 pub fn ends_with(s: [u8], suffix: [u8]) -> bool {
     if suffix.len() > s.len() { return false }
     bytes_eq(s[s.len() - suffix.len()..], suffix)
 }
 
+/// The field `f` of node `n`, or NONE when `n` is NONE.
+pub fn field_child(t: bloody.treesitter.Tree, n: u32, f: u32) -> u32 {
+    if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
+    t.child(n, f)
+}
+
 /// The identity of an old entity, as `grafel.lean.convert` reads it: the first eight bytes of its hash.
 pub fn ent_key(kind: str, name: str, file: str, qname: str) -> u64 {
     grafel.key.h64([std.bytes.of_str(kind), std.bytes.of_str(name), std.bytes.of_str(file), std.bytes.of_str(qname)])
+}
+
+pub fn is_space(c: u8) -> bool {
+    c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13
 }
 
 /// Same split as Go's strings.Fields: any Unicode white space.
@@ -93,6 +94,10 @@ pub fn last_byte(s: str, c: u8) -> Option<u64> {
     .None
 }
 
+pub fn link_node(mut f: grafel.lean.Facts, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
+    grafel.lean.Facts.link(mut f, from, kind, bound, to.to_u64() * 2, line)
+}
+
 pub fn link_outside(mut f: grafel.lean.Facts, from: u32, kind: u8, bound: u8, line: u32, text: str) {
     let s = grafel.lean.Facts.str(mut f, text)
     grafel.lean.Facts.link(mut f, from, kind, bound, s.to_u64() * 2 + 1, line)
@@ -117,6 +122,17 @@ pub fn number(b: [u8]) -> u32 {
         n = n * 10 + (b[i] - '0').to_u32()
     }
     n
+}
+
+pub fn put_id(mut m: Map<str, u32>, name: str, id: u32) {
+    if !m.modify(name, { v => v = id }) { m.insert(name.clone(), id) }
+}
+
+/// A later entry of the same name wins, as in a Go map.
+pub fn put_ref(mut m: Map<str, grafel.types.Ref>, name: str, module: str, imported: str) {
+    if !m.modify(name, { v => { v.module = module.clone(); v.name = imported.clone() } }) {
+        m.insert(name.clone(), grafel.types.Ref { module: module.clone(), name: imported.clone() })
+    }
 }
 
 pub fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {

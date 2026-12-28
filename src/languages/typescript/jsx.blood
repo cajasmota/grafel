@@ -14,8 +14,8 @@ priv fn jsx_element(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
 
 priv fn jsx_call(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], name: u32) -> Vec<u8> {
     if t.kind(name) == ids.member {
-        let recv = expr(ids, t, src, fld(t, name, ids.f_object), 0)
-        return grafel.wire.op('c', [recv, key_text(t, src, fld(t, name, ids.f_property))])
+        let recv = expr(ids, t, src, grafel.extract.common.field_child(t, name, ids.f_object), 0)
+        return grafel.wire.op('c', [recv, key_text(t, src, grafel.extract.common.field_child(t, name, ids.f_property))])
     }
     grafel.wire.op('c', [b"", key_text(t, src, name)])
 }
@@ -35,7 +35,7 @@ priv fn is_component_ref(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u3
         return pascal(b)
     }
     if k == ids.member {
-        let p = fld(t, n, ids.f_property)
+        let p = grafel.extract.common.field_child(t, n, ids.f_property)
         if p == bloody.treesitter.NONE { return false }
         let b = key_text(t, src, p)
         return pascal(b)

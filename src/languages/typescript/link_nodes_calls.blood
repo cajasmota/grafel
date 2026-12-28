@@ -19,7 +19,7 @@ fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> O
     let b = grafel.wire.split(ex)?
     if ex[0] == 'v' {
         let x0 = part(b, 0)?
-        let c = call_target(mut r, [], text(ex[x0.from..x0.to]), pos)?
+        let c = call_target(mut r, [], std.text.from_utf8_lossy(ex[x0.from..x0.to]), pos)?
         if c.hit is .Some(h) { return .Some(p.fun[h.t.to_u64()][h.m.to_u64()]) }
         return .None
     }
@@ -27,7 +27,7 @@ fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> O
         let x0 = part(b, 0)?
         let x1 = part(b, 1)?
         let recv = ex[x0.from..x0.to]
-        let name = text(ex[x1.from..x1.to])
+        let name = std.text.from_utf8_lossy(ex[x1.from..x1.to])
         let t = if recv.len() == 1 && recv[0] == 't' { grafel.extract.common.self_typ(r.p, grafel.extract.common.type_at(r.p, r.fi, pos)) }
             else { infer(mut r, recv, pos)? }
         let c = find_method(mut r, t, name)?
@@ -39,7 +39,7 @@ fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> O
 fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: grafel.wire.Row, e: [u8],
     bits: grafel.wire.Parts, from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
-    let method = text(x.a)
+    let method = std.text.from_utf8_lossy(x.a)
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
     for ri in 0..rules.len() {
@@ -138,7 +138,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     if bits.len() < 2 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
     let v = bits.at(0)
     let n = bits.at(1)
-    let c = call_target(mut r, e[v.from..v.to], text(e[n.from..n.to]), x.s)?
+    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[n.from..n.to]), x.s)?
     if c.hit is .Some(h) {
         st.project += 1
         grafel.linkout.out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
@@ -148,17 +148,17 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     } else if c.libs.len() > 0 {
         st.library += 1
         let l = c.libs[0].l.clone()
-        let name = text(x.a)
+        let name = std.text.from_utf8_lossy(x.a)
         let target = if l.ends_with(".*") { l[0..l.len() - 2].clone() } else { "$l.$name" }
         grafel.linkout.out_text(mut o, from, 1, 4, x.l, "ext:$target")
     } else {
-        let name = text(x.a)
+        let name = std.text.from_utf8_lossy(x.a)
         grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
     }
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
     let bad: Option<u64> = .None
-    let applied = grafel.linkrules.apply_call(plain, text(x.a), libs, { idx =>
+    let applied = grafel.linkrules.apply_call(plain, std.text.from_utf8_lossy(x.a), libs, { idx =>
         let j = idx + 2
         if j >= bits.len() { return "" }
         let sp = bits.at(j)

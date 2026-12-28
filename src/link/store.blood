@@ -41,10 +41,10 @@ struct W {
 fn empty_w() -> W { W { state: [], sup: [], fi: 0, locals: [], memo: [], depth: 0 } }
 
 fn add_local(mut w: W, x: grafel.wire.Row) {
-    w.locals.push_entry(grafel.resolve.java.text(x.a), x.clone())
+    w.locals.push_entry(std.text.from_utf8_lossy(x.a), x.clone())
 }
 
-fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
+fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 
 fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let r = R { lib, texts: texts_new(), m: members_new(), notes: [], types: [], files: [], lists: [], sup: [], by_fq: [], kids: [] }

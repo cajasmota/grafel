@@ -39,12 +39,6 @@ fn close_r(move r: R) {
     let _ = try std.ReadMap.close(move src)
 }
 
-fn text(b: [u8]) -> str {
-    let o = std.bytes.Bytes.new()
-    o.push_bytes(b)
-    o.into_str_lossy()
-}
-
 fn frame_end(view: [u8], off: u64) -> u64 fails { grafel.wire.Corrupt } {
     if off + 4 > view.len() { fail grafel.wire.Corrupt { at: off } }
     let n = view[off].to_u64() + view[off + 1].to_u64() * 256 + view[off + 2].to_u64() * 65536 + view[off + 3].to_u64() * 16777216
@@ -105,7 +99,7 @@ fn load_frame(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>, mu
     file.types.push(md)
     for i in 0..rows.len() {
         if rows[i].k == 'I' {
-            put_ref(mut file.imports, text(rows[i].a), text(rows[i].b), text(rows[i].c))
+            grafel.extract.common.put_ref(mut file.imports, std.text.from_utf8_lossy(rows[i].a), std.text.from_utf8_lossy(rows[i].b), std.text.from_utf8_lossy(rows[i].c))
         } else if rows[i].k == 'E' {
             add_export(mut file, rows[i])
         } else if rows[i].k == 'T' {
@@ -120,29 +114,18 @@ fn load_frame(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>, mu
     r.p.files.push(move file)
 }
 
-/// A later entry of the same name wins, as in a Go map.
-fn put_ref(mut m: Map<str, grafel.types.Ref>, name: str, module: str, imported: str) {
-    if !m.modify(name, { v => { v.module = module.clone(); v.name = imported.clone() } }) {
-        m.insert(name.clone(), grafel.types.Ref { module: module.clone(), name: imported.clone() })
-    }
-}
-
 fn add_export(mut file: grafel.types.File, x: grafel.wire.Row) {
-    let name = text(x.a)
+    let name = std.text.from_utf8_lossy(x.a)
     if name == "*" {
-        file.stars.push(text(x.b))
+        file.stars.push(std.text.from_utf8_lossy(x.b))
     } else {
-        put_ref(mut file.exports, name, text(x.b), text(x.c))
+        grafel.extract.common.put_ref(mut file.exports, name, std.text.from_utf8_lossy(x.b), std.text.from_utf8_lossy(x.c))
     }
-}
-
-fn put_id(mut m: Map<str, u32>, name: str, id: u32) {
-    if !m.modify(name, { v => v = id }) { m.insert(name.clone(), id) }
 }
 
 fn add_type(mut r: R, mut file: grafel.types.File, fi: u32, x: grafel.wire.Row) {
     let id = r.p.types.len().to_u32()
-    let simple = text(x.a)
+    let simple = std.text.from_utf8_lossy(x.a)
     let name = simple.clone()
     let parent = file.types[0]
     let i = file.types.len()
@@ -157,10 +140,10 @@ fn add_type(mut r: R, mut file: grafel.types.File, fi: u32, x: grafel.wire.Row) 
         }
     }
     let path = file.path.clone()
-    r.p.types.push(grafel.types.Type { name: name.clone(), simple: simple.clone(), fq: "$path#$name", kind: text(x.b), file: fi, parent, s: x.s, e: x.e, l: x.l, el: x.el })
+    r.p.types.push(grafel.types.Type { name: name.clone(), simple: simple.clone(), fq: "$path#$name", kind: std.text.from_utf8_lossy(x.b), file: fi, parent, s: x.s, e: x.e, l: x.l, el: x.el })
     r.state.push(0)
     if !r.p.kids.contains(parent) { r.p.kids.insert(parent, []) }
-    let _ = r.p.kids.modify(parent, { m => put_id(mut m, simple, id) })
+    let _ = r.p.kids.modify(parent, { m => grafel.extract.common.put_id(mut m, simple, id) })
     file.types.push(id)
 }
 
@@ -178,15 +161,15 @@ fn add_member(mut r: R, types: [u32], x: grafel.wire.Row) {
     if x.k != 'X' && x.k != 'Y' && x.k != 'M' && x.k != 'F' { return }
     let t = holder(r, types, x).to_u64()
     if x.k == 'X' {
-        r.p.types[t].ext.push(text(x.a))
+        r.p.types[t].ext.push(std.text.from_utf8_lossy(x.a))
         r.p.types[t].next += 1
     } else if x.k == 'Y' {
-        r.p.types[t].ext.push(text(x.a))
+        r.p.types[t].ext.push(std.text.from_utf8_lossy(x.a))
     } else if x.k == 'M' {
         let m = method_of(x)
         r.p.types[t].methods.push(move m)
     } else {
-        r.p.types[t].fields.push(grafel.types.Field { name: text(x.a), typ: text(x.b), init: x.c.clone(), s: x.s })
+        r.p.types[t].fields.push(grafel.types.Field { name: std.text.from_utf8_lossy(x.a), typ: std.text.from_utf8_lossy(x.b), init: x.c.clone(), s: x.s })
     }
 }
 
@@ -200,12 +183,12 @@ fn cut_space(s: str) -> (str, str) {
 }
 
 fn method_of(x: grafel.wire.Row) -> grafel.types.Method {
-    let (flags, tail) = cut_space(text(x.c))
+    let (flags, tail) = cut_space(std.text.from_utf8_lossy(x.c))
     let (at, _) = cut_space(tail)
     let n = atoi(std.bytes.of_str(at)) ?? 0
     let fn_at = if n >= 0 && n <= 4294967295 { n.to_u32() } else { 0 }
     grafel.types.Method {
-        name: text(x.a), ret: text(x.b), params: [], tparams: [], s: x.s, e: x.e, l: x.l, el: x.el, fn_at,
+        name: std.text.from_utf8_lossy(x.a), ret: std.text.from_utf8_lossy(x.b), params: [], tparams: [], s: x.s, e: x.e, l: x.l, el: x.el, fn_at,
         is_async: flags.starts_with("async"), is_property: flags.ends_with("property"),
     }
 }

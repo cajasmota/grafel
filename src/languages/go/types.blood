@@ -21,7 +21,7 @@ priv fn is_predeclared(name: [u8]) -> bool {
 }
 
 priv fn is_generic_conversion(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
-    let ty = fch(t, n, ids.f_type)
+    let ty = grafel.extract.common.field_child(t, n, ids.f_type)
     ty != bloody.treesitter.NONE && t.kind(ty) == ids.generic_type
 }
 

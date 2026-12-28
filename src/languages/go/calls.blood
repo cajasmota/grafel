@@ -2,7 +2,7 @@ namespace grafel.extract.go
 
 priv fn call_fact(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let flag = call_flag(ids, t, n)
-    let callee = fch(t, n, ids.f_function)
+    let callee = grafel.extract.common.field_child(t, n, ids.f_function)
     let nm = call_name(ids, t, src, callee)
     let at = if nm == bloody.treesitter.NONE { n } else { nm }
     let name = txt(t, src, nm)
@@ -17,12 +17,12 @@ priv fn call_fact(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
 /// `F[int](x)` is read by the grammar as a conversion to the type `F[int]`, and may be a call of `F`. It is recorded
 /// as a call of `F` with `c` "generic" (or "go" or "defer"). Only a conversion to a generic type can be this.
 priv fn generic_call(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let ty = fch(t, n, ids.f_type)
+    let ty = grafel.extract.common.field_child(t, n, ids.f_type)
     if ty == bloody.treesitter.NONE || t.kind(ty) != ids.generic_type { return }
-    let base = fch(t, ty, ids.f_type)
+    let base = grafel.extract.common.field_child(t, ty, ids.f_type)
     let flag = call_flag(ids, t, n)
     let shown: Vec<u8> = if flag.len() == 0 { b"generic".to_vec() } else { flag }
-    let nm = if t.kind(base) == ids.qualified_type { fch(t, base, ids.f_name) } else { base }
+    let nm = if t.kind(base) == ids.qualified_type { grafel.extract.common.field_child(t, base, ids.f_name) } else { base }
     out.push(grafel.wire.Row { k: 'C', s: t.start(nm), e: t.end(n), l: t.line(nm), el: 0, a: txt(t, src, nm), b: expr(ids, t, src, n, 0), c: shown })
 }
 
@@ -38,20 +38,20 @@ priv fn call_name(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], callee: u32)
     let c = core_callee(ids, t, src, callee)
     if c == bloody.treesitter.NONE { return c }
     if t.kind(c) == ids.identifier { return c }
-    if t.kind(c) == ids.selector_expression { return fch(t, c, ids.f_field) }
+    if t.kind(c) == ids.selector_expression { return grafel.extract.common.field_child(t, c, ids.f_field) }
     bloody.treesitter.NONE
 }
 
 priv fn core_callee(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], callee: u32) -> u32 {
     let c = callee
-    while c != bloody.treesitter.NONE && t.kind(c) == ids.index_expression && is_type_index(ids, t, src, fch(t, c, ids.f_index)) {
-        c = fch(t, c, ids.f_operand)
+    while c != bloody.treesitter.NONE && t.kind(c) == ids.index_expression && is_type_index(ids, t, src, grafel.extract.common.field_child(t, c, ids.f_index)) {
+        c = grafel.extract.common.field_child(t, c, ids.f_operand)
     }
     c
 }
 
 priv fn call_args(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
-    let list = fch(t, n, ids.f_arguments)
+    let list = grafel.extract.common.field_child(t, n, ids.f_arguments)
     if list == bloody.treesitter.NONE { return [] }
     t.named(list)
 }

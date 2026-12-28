@@ -40,7 +40,7 @@ priv fn collapse(s: [u8]) -> Vec<u8> {
             space = true
             continue
         }
-        if is_space(c) {
+        if grafel.extract.common.is_space(c) {
             space = true
             if c == 10 { line = true }
         } else {
@@ -60,10 +60,6 @@ priv fn collapse(s: [u8]) -> Vec<u8> {
     out.into_vec()
 }
 
-priv fn is_space(c: u8) -> bool {
-    c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13
-}
-
 priv fn unquote(s: [u8]) -> Vec<u8> {
     if s.len() < 2 { return nothing() }
     s[1..s.len() - 1].to_vec()
@@ -71,10 +67,4 @@ priv fn unquote(s: [u8]) -> Vec<u8> {
 
 priv fn nothing() -> Vec<u8> {
     []
-}
-
-priv fn dec(x: u64) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    out.push_u64(x)
-    out.into_vec()
 }

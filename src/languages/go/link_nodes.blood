@@ -105,10 +105,6 @@ priv fn lean_declare(r: R, mut f: grafel.lean.Facts, mut unk: grafel.lean.Unknow
     p
 }
 
-priv fn link_node(mut f: grafel.lean.Facts, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
-    grafel.lean.Facts.link(mut f, from, kind, bound, to.to_u64() * 2, line)
-}
-
 priv fn warn(text: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(text.clone())
 }
@@ -134,7 +130,7 @@ priv fn lean_implements(mut r: R, p: LeanPlan, mut f: grafel.lean.Facts) needs {
         for j in 0..found.len() {
             let t = found[j].to_u64()
             if r.files[r.types[t].file.to_u64()].is_test { continue }
-            link_node(mut f, p.typ[t], p.typ[iface], 4, 2, r.types[t].l)
+            grafel.extract.common.link_node(mut f, p.typ[t], p.typ[iface], 4, 2, r.types[t].l)
         }
     }
 }
@@ -158,7 +154,7 @@ priv fn lean_creation(r: R, p: LeanPlan, x: grafel.wire.Lent, mut f: grafel.lean
     let from = fn_at(r, x.s)
     if from == grafel.types.NONE { return }
     let t = text_typ(r, text_of(r, x.a), r.fi, x.s)
-    if t.p != grafel.types.NONE { link_node(mut f, p.fun[from.to_u64()], p.typ[t.p.to_u64()], 5, 2, x.l) }
+    if t.p != grafel.types.NONE { grafel.extract.common.link_node(mut f, p.fun[from.to_u64()], p.typ[t.p.to_u64()], 5, 2, x.l) }
 }
 
 priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: TableData, x: grafel.wire.Lent, mut f: grafel.lean.Facts, mut st: Stats, mut unk: grafel.lean.Unknowns) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
@@ -185,14 +181,14 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: Tab
         st.project += 1
         let g = tg.f.to_u64()
         let how: u8 = if r.fns[g].iface { 8 } else if r.fns[g].recv_name == "" { 6 } else { 2 }
-        link_node(mut f, from, p.fun[g], 1, how, x.l)
+        grafel.extract.common.link_node(mut f, from, p.fun[g], 1, how, x.l)
         if r.fns[g].iface {
             let found = implementations(mut r, tg.f)
             if found.len() > 0 {
                 st.may += found.len()
                 st.may_sites += 1
                 if found.len() > st.may_most { st.may_most = found.len() }
-                for k in 0..found.len() { link_node(mut f, from, p.fun[found[k].to_u64()], 10, 9, x.l) }
+                for k in 0..found.len() { grafel.extract.common.link_node(mut f, from, p.fun[found[k].to_u64()], 10, 9, x.l) }
             }
         }
     } else if tg.kind == 4 || tg.kind == 6 {
@@ -262,7 +258,7 @@ priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: Ta
         for j in 0..texts.len() {
             let up = typ(r, texts[j], r.types[t].file, sc, 0)
             if up.p != grafel.types.NONE {
-                link_node(mut f, p.typ[t], p.typ[up.p.to_u64()], 3, 2, r.types[t].l)
+                grafel.extract.common.link_node(mut f, p.typ[t], p.typ[up.p.to_u64()], 3, 2, r.types[t].l)
             } else if up.l.starts_with("ext:") {
                 grafel.extract.common.link_outside(mut f, p.typ[t], 3, 4, r.types[t].l, up.l)
             }

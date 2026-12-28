@@ -282,10 +282,6 @@ priv fn build_short_types(mut r: R, rules: [grafel.rules.Rule]) {
     }
 }
 
-priv fn link_node(mut f: grafel.lean.Facts, from: u32, to: u32, kind: u8, bound: u8, line: u32) {
-    grafel.lean.Facts.link(mut f, from, kind, bound, to.to_u64() * 2, line)
-}
-
 priv fn owner_node(r: R, plan: Plan, fi: u32, pos: u32) -> u32 {
     let (t, m) = method_at(r, fi, pos)
     if t == NONE { return plan.file_node[fi.to_u64()] }
@@ -301,12 +297,12 @@ priv fn emit_creation(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, m
     if raw == "" || raw == "?" { return }
     if raw.len() > 0 && raw.byte(0) == '@' {
         let t = creation_from_var(r, mut w, raw, x.s)?
-        if t.p != NONE { link_node(mut f, from, r.tys[t.p.to_u64()].node, 5, 2, x.l) }
+        if t.p != NONE { grafel.extract.common.link_node(mut f, from, r.tys[t.p.to_u64()].node, 5, 2, x.l) }
         return
     }
     let at = type_at(r, fi, x.s)
     let t = creation_type(r, fi, at, raw, x.s)
-    if t != NONE { link_node(mut f, from, r.tys[t.to_u64()].node, 5, 2, x.l) }
+    if t != NONE { grafel.extract.common.link_node(mut f, from, r.tys[t.to_u64()].node, 5, 2, x.l) }
 }
 
 priv fn emit_method_groups(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, from: u32, mut f: grafel.lean.Facts)
@@ -323,7 +319,7 @@ priv fn emit_method_groups(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.R
         if mg is .Some(h) {
             let to = r.tys[h.t.to_u64()].members[h.m.to_u64()].node
             let how: u8 = if h.ambiguous { 3 } else { 2 }
-            link_node(mut f, from, to, 1, how, x.l)
+            grafel.extract.common.link_node(mut f, from, to, 1, how, x.l)
         }
     }
 }
@@ -340,19 +336,19 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
     let c = resolve_call(r, mut w, ce, p, x.s)?
     if c.deleg != NONE {
         if c.deleg != NONE && c.deleg < r.tys.len().to_u32() {
-            link_node(mut f, from, r.tys[c.deleg.to_u64()].node, 1, 2, x.l)
+            grafel.extract.common.link_node(mut f, from, r.tys[c.deleg.to_u64()].node, 1, 2, x.l)
         }
     } else if c.hit is .Some(h) {
         let to = r.tys[h.t.to_u64()].members[h.m.to_u64()].node
         let how: u8 = if h.ambiguous { 3 } else { 2 }
-        link_node(mut f, from, to, 1, how, x.l)
+        grafel.extract.common.link_node(mut f, from, to, 1, how, x.l)
         if r.tys[h.t.to_u64()].kind == "interface" {
             let impls = implementations(r, mut w, ce, p, h.t, x.s)?
             if impls.len() > 0 && impls.len() <= 5 {
                 for k in 0..impls.len() {
                     let q = impls[k]
                     let target = r.tys[q.t.to_u64()].members[q.m.to_u64()].node
-                    if target != to { link_node(mut f, from, target, 10, 9, x.l) }
+                    if target != to { grafel.extract.common.link_node(mut f, from, target, 10, 9, x.l) }
                 }
             }
         }

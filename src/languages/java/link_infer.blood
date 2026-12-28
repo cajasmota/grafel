@@ -30,7 +30,7 @@ fn dotted(e: [u8]) -> str fails { grafel.wire.Corrupt } {
     if e[0] == 'v' {
         let p = grafel.wire.split(e)?
         let a = p.at(0)
-        return text(e[a.from..a.to])
+        return std.text.from_utf8_lossy(e[a.from..a.to])
     }
     if e[0] == 'f' {
         let p = grafel.wire.split(e)?
@@ -38,7 +38,7 @@ fn dotted(e: [u8]) -> str fails { grafel.wire.Corrupt } {
         let q = dotted(e[a.from..a.to])?
         if q != "" {
             let n = p.at(1)
-            let name = text(e[n.from..n.to])
+            let name = std.text.from_utf8_lossy(e[n.from..n.to])
             return "$q.$name"
         }
     }

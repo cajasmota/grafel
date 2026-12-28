@@ -51,13 +51,13 @@ priv fn fn_row(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], span: u32, fn_n
     if fn_node != bloody.treesitter.NONE {
         cell.push_bytes(async_of(ids, t, fn_node))
         cell.push_byte(32)
-        cell.push_bytes(dec(byte_start(t, fn_node)))
+        cell.push_bytes(grafel.wire.dec(byte_start(t, fn_node)))
         cell.push_byte(32)
         cell.push_bytes(param_types(ids, t, src, fn_node))
-        ret = grafel.extract.common.type_of(t, src, fld(t, fn_node, ids.f_return_type))
+        ret = grafel.extract.common.type_of(t, src, grafel.extract.common.field_child(t, fn_node, ids.f_return_type))
     } else {
         cell.push_byte(32)
-        cell.push_bytes(dec(0))
+        cell.push_bytes(grafel.wire.dec(0))
         cell.push_byte(32)
     }
     add(ids, t, span, 'M', name, ret, cell.into_vec())

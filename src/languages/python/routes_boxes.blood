@@ -65,15 +65,6 @@ priv fn rt_meta(s: str, key: str) -> Option<str> {
     .None
 }
 
-priv fn rt_fixed(rule: grafel.rules.Rule, ti: u64, key: str) -> Option<str> {
-    if ti >= rule.triggers.len() { return .None }
-    let fixed = rule.triggers[ti].fixed
-    for i in 0..fixed.len() {
-        if fixed[i].0 == key { return .Some(fixed[i].1.clone()) }
-    }
-    .None
-}
-
 priv fn rt_rule_tag(id: str) -> str {
     for i in 0..id.len() {
         if id.byte(i) == '-' { return id[0..i].clone() }
@@ -106,7 +97,7 @@ priv fn rt_annot_route_rules(rules: [grafel.rules.Rule], name: str) -> Vec<(u64,
         if rule.on != "method" || rt_rule_emit_fact(rule, "http") is .None { continue }
         for ti in 0..rule.triggers.len() {
             if rule.triggers[ti].annotation != name { continue }
-            if rt_fixed(rule, ti, "verb") is .None { continue }
+            if grafel.linkrules.fixed_value_of(rule, ti, "verb") is .None { continue }
             out.push((ri, ti))
         }
     }
@@ -124,7 +115,7 @@ priv fn rt_parse_call(e_in: [u8]) -> Option<RCall> fails { grafel.wire.Corrupt }
     let parts = grafel.wire.split(e)?
     if parts.len() < 2 { return .None }
     let recv = e[parts.at(0).from..parts.at(0).to].to_vec()
-    let name = text(e[parts.at(1).from..parts.at(1).to])
+    let name = std.text.from_utf8_lossy(e[parts.at(1).from..parts.at(1).to])
     let pos: Vec<Vec<u8>> = []
     let kws: Vec<(str, Vec<u8>)> = []
     if e[0] == 'c' {
@@ -145,7 +136,7 @@ priv fn rt_parse_call(e_in: [u8]) -> Option<RCall> fails { grafel.wire.Corrupt }
         while k + 1 < end {
             let kn = parts.at(k)
             let kv = parts.at(k + 1)
-            kws.push((text(e[kn.from..kn.to]), e[kv.from..kv.to].to_vec()))
+            kws.push((std.text.from_utf8_lossy(e[kn.from..kn.to]), e[kv.from..kv.to].to_vec()))
             k += 2
         }
     }
@@ -183,13 +174,6 @@ priv fn rt_arg_or_empty(call: RCall, meta: str, key: str, dflt: str) -> Vec<u8> 
         .Some(x) => x.clone(),
         .None => [],
     }
-}
-
-priv fn rt_in_strs(xs: [str], x: str) -> bool {
-    for i in 0..xs.len() {
-        if xs[i] == x { return true }
-    }
-    false
 }
 
 priv fn rt_add_box(mut ctx: RtCtx, fi: u32, name: str, key: (u32, str, u32), group: bool, prefix: str, tag: str) {
@@ -230,7 +214,7 @@ priv fn rt_route_ref(mut r: R, ctx: RtCtx, fi: u32, obj: [u8], pos: u32) -> Opti
         let p = grafel.wire.split(obj)?
         if p.len() < 1 { return .None }
         let sp = p.at(0)
-        let name = text(obj[sp.from..sp.to])
+        let name = std.text.from_utf8_lossy(obj[sp.from..sp.to])
         if rt_local_key(ctx, fi, name.clone(), pos) is .Some(k) { return .Some(k) }
         let b = binding(r, fi, name)
         if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" {
@@ -242,7 +226,7 @@ priv fn rt_route_ref(mut r: R, ctx: RtCtx, fi: u32, obj: [u8], pos: u32) -> Opti
         let p = grafel.wire.split(obj)?
         if p.len() < 2 { return .None }
         let sp = p.at(1)
-        let field = text(obj[sp.from..sp.to])
+        let field = std.text.from_utf8_lossy(obj[sp.from..sp.to])
         let base = rt_expr_slice(obj, p, 0)
         let t = infer(mut r, base, pos)?
         if t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module" {
@@ -330,7 +314,7 @@ priv fn rt_collect_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
     for i in 0..rows.len() {
         let k = rows[i].k
         if k == 'V' {
-            let name = text(rows[i].a)
+            let name = std.text.from_utf8_lossy(rows[i].a)
             let s = rows[i].s
             let e = rows[i].e
             let l = rows[i].l
@@ -363,16 +347,16 @@ priv fn rt_collect_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
                 let ti = arule[ai].1
                 let recv_opt = grafel.linkrules.arg_of_note(note, "$$receiver")
                 if recv_opt is .Some(recv) {
-                    let path_key = match rt_fixed(rules[ri], ti, "path") { .Some(x) => x, .None => "value".clone() }
+                    let path_key = match grafel.linkrules.fixed_value_of(rules[ri], ti, "path") { .Some(x) => x, .None => "value".clone() }
                     let pexpr_opt = grafel.linkrules.arg_of_note(note, path_key)
                     if pexpr_opt is .Some(pexpr) {
                         let methods_expr: Option<Vec<u8>> = .None
-                        let mk = rt_fixed(rules[ri], ti, "methods")
+                        let mk = grafel.linkrules.fixed_value_of(rules[ri], ti, "methods")
                         if mk is .Some(mkey) {
                             let m_opt = grafel.linkrules.arg_of_note(note, mkey)
                             if m_opt is .Some(mexpr) { methods_expr = .Some(mexpr) }
                         }
-                        let dflt = match rt_fixed(rules[ri], ti, "verb") { .Some(x) => rt_upper(x), .None => "GET".clone() }
+                        let dflt = match grafel.linkrules.fixed_value_of(rules[ri], ti, "verb") { .Some(x) => grafel.syntax.ascii_upper(x), .None => "GET".clone() }
                         let handler = rt_note_method_handler(r, p, note.s, note.e)
                         let rid = rules[ri].id.clone()
                         let tag = rt_rule_tag(rid.clone())
@@ -495,8 +479,8 @@ priv fn rt_route_view_verbs(mut r: R, p: Plan, rules: [grafel.rules.Rule], cls: 
         let .Some((verb, item)) = rt_rule_http(rule) else { continue }
         let _ = item
         if !rt_rule_matches(rule, names) { continue }
-        let upv = rt_upper(verb.clone())
-        if allowed.len() > 0 && !rt_in_strs(allowed, upv.clone()) { continue }
+        let upv = grafel.syntax.ascii_upper(verb.clone())
+        if allowed.len() > 0 && !grafel.text.in_list(allowed, upv.clone()) { continue }
         for k in 0..rule.method_name.len() {
             let mn = rule.method_name[k].clone()
             if seen.contains(mn.clone()) { continue }
@@ -630,7 +614,7 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: R
                         let verbs: Vec<str> = []
                         if methods_expr is .Some(mexpr) {
                             let got = rt_const_strings(mut r, mexpr, pos)?
-                            for v in got { verbs.push(rt_upper(v)) }
+                            for v in got { verbs.push(grafel.syntax.ascii_upper(v)) }
                         }
                         if verbs.len() == 0 { verbs.push(dflt.clone()) }
                         for v in verbs {
@@ -707,7 +691,7 @@ priv fn rt_routes_emit(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut ctx: R
                         if m_arg is .Some(mexpr) {
                             has_methods = true
                             let got = rt_const_strings(mut r, mexpr, pos)?
-                            for v in got { verbs.push(rt_upper(v.clone())) }
+                            for v in got { verbs.push(grafel.syntax.ascii_upper(v.clone())) }
                             if verbs.len() == 0 { verbs.push("GET") }
                         }
                         let view_arg = rt_meta_arg(call, val.clone(), "view", "2:view_func")

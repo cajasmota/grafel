@@ -1,15 +1,15 @@
 namespace grafel.extract.go
 
 priv fn literal_results(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let body = fch(t, n, ids.f_body)
-    let ret = result_types(ids, t, src, fch(t, n, ids.f_result))
+    let body = grafel.extract.common.field_child(t, n, ids.f_body)
+    let ret = result_types(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_result))
     if body != bloody.treesitter.NONE && ret.len() > 0 { out.push(grafel.extract.common.mk('L', t, body, b"", ret, b"")) }
 }
 
 priv fn returns(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let f = enclosing_fn(ids, t, n)
     if f == bloody.treesitter.NONE { return }
-    let at = dec(t.start(f).to_u64())
+    let at = grafel.wire.dec(t.start(f).to_u64())
     for list in t.named(n) {
         for e in items(ids, t, list) {
             out.push(grafel.extract.common.mk('R', t, n, at, expr(ids, t, src, e, 0), b""))
@@ -18,11 +18,11 @@ priv fn returns(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut ou
 }
 
 priv fn signature_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fnode: u32, mut out: Vec<grafel.wire.Row>) {
-    let recv = fch(t, fnode, ids.f_receiver)
+    let recv = grafel.extract.common.field_child(t, fnode, ids.f_receiver)
     if recv != bloody.treesitter.NONE { vars_of(ids, t, src, recv, t.start(fnode), t.end(fnode), mut out) }
-    let ps = fch(t, fnode, ids.f_parameters)
+    let ps = grafel.extract.common.field_child(t, fnode, ids.f_parameters)
     if ps != bloody.treesitter.NONE { vars_of(ids, t, src, ps, t.start(fnode), t.end(fnode), mut out) }
-    let res = fch(t, fnode, ids.f_result)
+    let res = grafel.extract.common.field_child(t, fnode, ids.f_result)
     if res != bloody.treesitter.NONE && t.kind(res) == ids.parameter_list {
         vars_of(ids, t, src, res, t.start(fnode), t.end(fnode), mut out)
     }
@@ -39,7 +39,7 @@ priv fn vars_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], list: u32, s: 
 }
 
 priv fn shown_type(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], pd: u32, signature: bool) -> Vec<u8> {
-    let ty = type_text(t, src, fch(t, pd, ids.f_type))
+    let ty = type_text(t, src, grafel.extract.common.field_child(t, pd, ids.f_type))
     if t.kind(pd) != ids.variadic_parameter_declaration { return ty }
     if signature { grafel.extract.common.concat(b"...", ty) } else { grafel.extract.common.concat(b"[]", ty) }
 }

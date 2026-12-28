@@ -32,14 +32,6 @@ struct NeedMatch {
     offers: Vec<Offer>,
     prefix: str,
 }
-fn needs_upper(s: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'a' && c <= 'z' { out.push_byte((c.to_u32() - 32).to_u8()) } else { out.push_byte(c) }
-    }
-    out.into_str_lossy()
-}
 pub fn needs_is_test(p: str) -> bool {
     if p.ends_with("_test.go") { return true }
     if p.contains(".test.") || p.contains(".spec.") { return true }
@@ -53,7 +45,7 @@ fn needs_parse_http(name: str) -> Option<(str, str)> {
     let i: u64 = 5
     while i < name.len() && name.byte(i) != ':' { i += 1 }
     if i >= name.len() { return .None }
-    let verb = needs_upper(name[5..i].clone())
+    let verb = grafel.syntax.ascii_upper(name[5..i].clone())
     let path = name[i + 1..name.len()].clone()
     .Some((verb, path))
 }
@@ -468,7 +460,7 @@ fn needs_client_needs(db: bloody.sqlite.Db) -> Vec<Need> needs { bloody.sqlite.D
                 at += 1
             }
             if !found || at == 0 || at + 1 >= one.len() { continue }
-            let verb = needs_upper(one[0..at].clone())
+            let verb = grafel.syntax.ascii_upper(one[0..at].clone())
             let p0 = one[at + 1..one.len()].clone()
             out.push(Need { file: file.clone(), fname: name.clone(), line, verb, path: needs_norm_path(p0), base: "", gid: nid })
         }

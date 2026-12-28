@@ -262,8 +262,8 @@ priv fn dict_value_at(mut r: R, e: [u8], pos: u32, key: str) -> Option<Vec<u8>> 
 priv fn config_schedules(mut r: R, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], topic_fns: Map<str, Vec<u32>>, mut st: Stats, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     for i in 0..rows.len() {
         if rows[i].k != 'Q' { continue }
-        let fname = text(rows[i].a)
-        let raw = text(rows[i].b)
+        let fname = std.text.from_utf8_lossy(rows[i].a)
+        let raw = std.text.from_utf8_lossy(rows[i].b)
         for ri in 0..rules.len() {
             let rule = rules[ri]
             if rule.on != "config" { continue }

@@ -304,7 +304,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         }
         let pn = nd(slot, caps.c_lambda_param)
         let idx: u64 = if t.kind(t.parent(pn)) == ids.lambda_expression { 0 } else { named_before(t, pn) }
-        out.push(grafel.extract.common.mk('H', t, n, tx(t, src, slot, caps.c_lambda_param), call, dec(idx)))
+        out.push(grafel.extract.common.mk('H', t, n, tx(t, src, slot, caps.c_lambda_param), call, grafel.wire.dec(idx)))
     } else if kk == caps.c_call {
         let nm = nd(slot, caps.c_call_name)
         out.push(grafel.wire.Row {
@@ -406,7 +406,7 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     if k == ids.lambda_expression {
         let body = t.child(n, ids.f_body)
         let e: Vec<u8> = if t.kind(body) != ids.block { expr(ids, t, src, body, d + 1) } else { b"?" }
-        return grafel.wire.op(76, [dec(t.start(body).to_u64()), e])
+        return grafel.wire.op(76, [grafel.wire.dec(t.start(body).to_u64()), e])
     }
     if k == ids.method_reference {
         let kids = t.children(n)
@@ -496,23 +496,19 @@ priv fn fields(s: [u8]) -> Vec<Vec<u8>> {
     let out: Vec<Vec<u8>> = []
     let i: u64 = 0
     while i < s.len() {
-        while i < s.len() && is_space(s[i]) { i += 1 }
+        while i < s.len() && grafel.extract.common.is_space(s[i]) { i += 1 }
         let start = i
-        while i < s.len() && !is_space(s[i]) { i += 1 }
+        while i < s.len() && !grafel.extract.common.is_space(s[i]) { i += 1 }
         if start < i { out.push(s[start..i].to_vec()) }
     }
     out
 }
 
-priv fn is_space(c: u8) -> bool {
-    c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13
-}
-
 priv fn trim_ws(s: [u8]) -> Vec<u8> {
     let start: u64 = 0
     let end = s.len()
-    while start < end && is_space(s[start]) { start += 1 }
-    while end > start && is_space(s[end - 1]) { end -= 1 }
+    while start < end && grafel.extract.common.is_space(s[start]) { start += 1 }
+    while end > start && grafel.extract.common.is_space(s[end - 1]) { end -= 1 }
     s[start..end].to_vec()
 }
 
@@ -527,12 +523,6 @@ priv fn trim_quotes(s: [u8]) -> Vec<u8> {
     while start < end && s[start] == 34 { start += 1 }
     while end > start && s[end - 1] == 34 { end -= 1 }
     s[start..end].to_vec()
-}
-
-priv fn dec(x: u64) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    out.push_u64(x)
-    out.into_vec()
 }
 
 priv fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {

@@ -46,7 +46,7 @@ pub fn run_name() -> str { "files.run" }
 
 priv fn rel(dir: str, name: str) -> str { if dir == "" { name.clone() } else { "$dir/$name" } }
 
-priv fn parent(p: str) -> str {
+pub fn parent(p: str) -> str {
     let i = p.len()
     while i > 0 {
         i -= 1

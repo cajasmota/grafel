@@ -32,7 +32,7 @@ pub fn trigger_index(rule: grafel.rules.Rule, name: str) -> Option<u64> {
     .None
 }
 
-fn fixed_value_of(rule: grafel.rules.Rule, ti: u64, name: str) -> Option<str> {
+pub fn fixed_value_of(rule: grafel.rules.Rule, ti: u64, name: str) -> Option<str> {
     if ti >= rule.triggers.len() { return .None }
     let fixed = rule.triggers[ti].fixed
     for i in 0..fixed.len() {
@@ -68,7 +68,7 @@ fn class_ends_ok(rule: grafel.rules.Rule, class_name: str) -> bool {
 
 fn method_name_ok(rule: grafel.rules.Rule, method_name: str) -> bool {
     if rule.method_name.len() == 0 { return true }
-    in_list(rule.method_name, method_name)
+    grafel.text.in_list(rule.method_name, method_name)
 }
 
 pub fn class_ok(rule: grafel.rules.Rule, class_notes: [grafel.emit.Note], class_names: [str], class_name: str) -> bool {

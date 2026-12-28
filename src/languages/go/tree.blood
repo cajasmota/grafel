@@ -13,11 +13,6 @@ priv fn is_in(k: u32, xs: [u32]) -> bool {
     false
 }
 
-priv fn fch(t: bloody.treesitter.Tree, n: u32, f: u32) -> u32 {
-    if n == bloody.treesitter.NONE { return bloody.treesitter.NONE }
-    t.child(n, f)
-}
-
 priv fn fchs(t: bloody.treesitter.Tree, n: u32, f: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     if n == bloody.treesitter.NONE { return out }

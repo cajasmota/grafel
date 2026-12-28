@@ -91,6 +91,13 @@ pub fn hex(b: [u8]) -> str {
     out.into_str_lossy()
 }
 
+/// The decimal digits of `x`.
+pub fn dec(x: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u64(x)
+    out.into_vec()
+}
+
 /// FNV-1a of a byte string.
 @overflow(wrap)
 pub fn fnv_of(s: [u8]) -> u64 {

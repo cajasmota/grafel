@@ -42,7 +42,7 @@ fn visible(r: R, name: str, pos: u32) -> Option<(u32, str, Vec<u8>)> {
                 }
             }
             match best {
-                .Some(b) => .Some((ls[b].s, text(ls[b].b), ls[b].c.clone())),
+                .Some(b) => .Some((ls[b].s, std.text.from_utf8_lossy(ls[b].b), ls[b].c.clone())),
                 .None => .None,
             }
         }

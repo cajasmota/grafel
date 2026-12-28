@@ -15,3 +15,11 @@ pub fn after_last(s: str, sep: u8) -> str {
     }
     s.clone()
 }
+
+/// Whether `xs` holds `x`.
+pub fn in_list(xs: [str], x: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == x { return true }
+    }
+    false
+}

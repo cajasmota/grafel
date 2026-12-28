@@ -34,7 +34,7 @@ priv fn route_links(mut r: R, p: Plan, fi: u32, tables: [grafel.linkrules.RouteT
     for ti in 0..tables.len() {
         let t = tables[ti]
         let .Some(rf) = grafel.linkrules.route_of_path(t, r.root.clone(), path.clone(), mut cache) else { continue }
-        if !grafel.linkrules.route_in_project(t, r.root.clone(), grafel.extract.common.dir_of(path.clone()), mut cache) { continue }
+        if !grafel.linkrules.route_in_project(t, r.root.clone(), grafel.files.parent(path.clone()), mut cache) { continue }
         if rf.methods.len() > 0 {
             let names: Vec<(str, u32)> = r.meta[fi.to_u64()].exported.clone()
             let seen: Map<str, bool> = []

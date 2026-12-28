@@ -385,7 +385,7 @@ fn path_call(mut it: It, p: str, args: [u32]) -> u32 {
         return str_val(mut it, path_norm(out))
     }
     let .Some(s) = known_str(it, arg(args, 0)) else { return unk(mut it, "path") }
-    if p == "path.dirname" { return str_val(mut it, grafel.extract.common.dir_of(s)) }
+    if p == "path.dirname" { return str_val(mut it, grafel.files.parent(s)) }
     if p == "path.basename" {
         let parts = s.split("/")
         return str_val(mut it, parts[parts.len() - 1])

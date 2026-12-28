@@ -15,5 +15,5 @@ fn part(p: grafel.wire.Parts, i: u64) -> grafel.wire.Span fails { grafel.wire.Co
 fn dotted_name(e: [u8]) -> str fails { grafel.wire.Corrupt } {
     if e.len() <= 1 || e[0] != 'v' { return "" }
     let p = grafel.wire.split(e)?
-    text(e[p.at(0).from..p.at(0).to])
+    std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
 }
