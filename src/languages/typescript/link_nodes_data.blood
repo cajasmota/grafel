@@ -11,7 +11,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
             for j in 0..ru.repositories.len() {
                 repos.push((ru.repositories[j].name.clone(), ru.repositories[j].entity))
             }
-            meta.repos.push(RepoGroup { repos, writes: ru.writes.clone(), rule: ru.id.clone() })
+            meta.repos.push(RepoGroup { repos, writes: ru.writes.clone(), neither: ru.neither.clone(), rule: ru.id.clone() })
         }
     }
     for fi in 0..r.p.files.len() {
@@ -181,6 +181,8 @@ fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [
         }
     }
     if gi == 999999 { return }
+    // A method that touches no table (TypeORM's create, merge) is neither a read nor a write.
+    if grafel.text.in_list(meta.repos[gi].neither, method.clone()) { return }
     let lib = c.libs[li].clone()
     let tref: Option<TableRef> = .None
     match datastore_in_type(mut r, meta, lib.clone(), 0)? {

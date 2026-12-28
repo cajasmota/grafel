@@ -45,7 +45,7 @@ test "an unknown key in about.yaml is refused, with its line and the known keys"
 }
 
 test "an unknown key in a rule is refused, with its line and the known keys" {
-    assert rules_error("- id: a\n  on: method\n  emit:\n    - {fact: http, value: x}\n  extra: 1\n") == "support/a/rules.yaml:5: unknown key 'extra'; the known keys are id, on, method, type, inherit, topic, table_key, table_format, abstract_key, model_base, model_key, manager_base, manager_name, meta_class, queryset_base, queryset_key, related_key, serializer_key, schedule_key, task_key, query, implements, methods, names, class_any, class_ends, class_none, from, names_class, receiver_types, view_read_bases, view_write_bases, writes, method_name, handler_arg, opens_class, receiver_topic, annotations, vars, repositories, emit"
+    assert rules_error("- id: a\n  on: method\n  emit:\n    - {fact: http, value: x}\n  extra: 1\n") == "support/a/rules.yaml:5: unknown key 'extra'; the known keys are id, on, method, type, inherit, topic, table_key, table_format, abstract_key, model_base, model_key, manager_base, manager_name, meta_class, queryset_base, queryset_key, related_key, serializer_key, schedule_key, task_key, query, implements, methods, names, class_any, class_ends, class_none, from, names_class, receiver_types, view_read_bases, view_write_bases, writes, neither, method_name, handler_arg, opens_class, receiver_topic, annotations, vars, repositories, emit"
 }
 
 test "a rule with a key of each kind of value reads as its JSON" {

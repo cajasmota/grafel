@@ -14,3 +14,4 @@
   on: call
   repositories: {Model: 0}
   writes: [create, insertMany, update, findOneAndUpdate, findOneAndReplace, findOneAndDelete, findOneAndRemove, findByIdAndUpdate, findByIdAndDelete, replaceOne, delete, save, bulkWrite]
+  neither: [hydrate, init, model, schema]

@@ -17,7 +17,7 @@ pub struct Trigger { annotation: str, fixed: Vec<(str, str)> }
 pub struct Repo { name: str, entity: u64 }
 pub struct Rule {
     id: str, on: str, class_any: Vec<str>, class_none: Vec<str>, triggers: Vec<Trigger>, vars: Vec<Var>, emit: Vec<Emit>,
-    call_type: str, call_method: str, repositories: Vec<Repo>, writes: Vec<str>,
+    call_type: str, call_method: str, repositories: Vec<Repo>, writes: Vec<str>, neither: Vec<str>,
     implements: Vec<str>, method_name: Vec<str>, class_ends: Vec<str>, names_class: Vec<str>, inherit: str,
     opens_class: u32, has_opens_class: bool,
     model_base: str, table_format: str, meta_class: str, table_key: str, abstract_key: str,
@@ -88,7 +88,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
     want_kind(file, "rule #$n", obj, std.json.Kind.Object, "an object")?
     let who = rule_who(n, obj)?
     let r = Rule { id: "", on: "", class_any: [], class_none: [], triggers: [], vars: [], emit: [], call_type: "", call_method: "",
-        repositories: [], writes: [], implements: [], method_name: [], class_ends: [], names_class: [], inherit: "",
+        repositories: [], writes: [], neither: [], implements: [], method_name: [], class_ends: [], names_class: [], inherit: "",
         opens_class: 0, has_opens_class: false,
         model_base: "", table_format: "", meta_class: "", table_key: "", abstract_key: "",
         manager_name: "", manager_base: "", queryset_base: "", related_key: "",
@@ -123,6 +123,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 else if k == "handler_arg" { r.handler_arg = want_u64(file, "$who: 'handler_arg'", f.value)?.to_u32(); r.has_handler_arg = true }
                 else if k == "repositories" { r.repositories = repos_of(file, who, f.value)? }
                 else if k == "writes" { r.writes = want_strs(file, "$who: 'writes'", f.value)? }
+                else if k == "neither" { r.neither = want_strs(file, "$who: 'neither'", f.value)? }
                 else if k == "implements" { r.implements = want_strs(file, "$who: 'implements'", f.value)? }
                 else if k == "method_name" {
                     if f.value.kind()? == std.json.Kind.Array {
@@ -158,6 +159,10 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         }
     }
     if r.id == "" { fail BadRule { file: file.clone(), why: "$who: id is missing or empty" } }
+    for i in 0..r.neither.len() {
+        let m = r.neither[i].clone()
+        if r.writes.contains(m.clone()) { fail BadRule { file: file.clone(), why: "$who: '$m' is in both writes and neither" } }
+    }
     if r.on == "call" {
         let has_method = r.call_method != "" || r.methods.len() > 0
         let class_rule = r.names_class.len() > 0 || r.has_opens_class
@@ -165,7 +170,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
             if r.names_class.len() > 0 && r.has_opens_class {
                 fail BadRule { file: file.clone(), why: "$who: 'names_class' and 'opens_class' cannot mix" }
             }
-            if r.repositories.len() > 0 || r.writes.len() > 0 || r.triggers.len() > 0 {
+            if r.repositories.len() > 0 || r.writes.len() > 0 || r.neither.len() > 0 || r.triggers.len() > 0 {
                 fail BadRule { file: file.clone(), why: "$who: 'names_class' and 'opens_class' cannot mix with repositories, writes or annotations" }
             }
             if r.vars.len() > 0 { fail BadRule { file: file.clone(), why: "$who: a 'names_class' or 'opens_class' rule has no vars" } }
@@ -187,7 +192,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 } else if !has_method {
                     fail BadRule { file: file.clone(), why: "$who: a call rule needs 'method' or 'methods'" }
                 }
-                if r.writes.len() > 0 {
+                if r.writes.len() > 0 || r.neither.len() > 0 {
                     fail BadRule { file: file.clone(), why: "$who: 'repositories' and 'writes' cannot mix with 'type' and 'method'" }
                 }
             }
@@ -232,7 +237,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         for i in 0..r.emit.len() {
             if r.emit[i].to_class { fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class' or 'opens_class'" } }
         }
-        if r.call_type != "" || r.call_method != "" || r.methods.len() > 0 || r.receiver_types.len() > 0 || r.repositories.len() > 0 || (r.writes.len() > 0 && r.model_base == "") {
+        if r.call_type != "" || r.call_method != "" || r.methods.len() > 0 || r.receiver_types.len() > 0 || r.repositories.len() > 0 || ((r.writes.len() > 0 || r.neither.len() > 0) && r.model_base == "") {
             fail BadRule { file: file.clone(), why: "$who: 'type', 'method', 'methods', 'receiver_types', 'repositories' and 'writes' are only for a rule on call or a model" }
         }
         if r.triggers.len() == 0 && r.implements.len() == 0 && r.class_ends.len() == 0 && r.method_name.len() == 0 {

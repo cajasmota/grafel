@@ -4,7 +4,7 @@ pub struct Plan { file: Vec<u32>, typ: Vec<u32>, fun: Vec<Vec<u32>> }
 
 struct TableRef { name: str, rule: str, line: u32 }
 
-struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str>, rule: str }
+struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str>, neither: Vec<str>, rule: str }
 
 struct DataMeta { tables: Map<u32, TableRef>, repos: Vec<RepoGroup>, classes: Map<str, Vec<u32>>, decorators: Map<u32, Vec<str>>, sql: SqlMeta, repo: RepoWrapMeta, coll: CollMeta }
 

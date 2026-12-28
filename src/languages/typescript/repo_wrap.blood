@@ -35,6 +35,7 @@ fn repo_rule(meta: DataMeta, c: Called, method: str) -> Option<(bool, str)> {
             let rn = grp.repos[rp].0.clone()
             for k in 0..c.libs.len() {
                 if lib_matches_name(c.libs[k].l.clone(), rn.clone()) {
+                    if grafel.text.in_list(grp.neither, method.clone()) { return .None }
                     let write = false
                     for wi in 0..grp.writes.len() {
                         if method.starts_with(grp.writes[wi].clone()) { write = true }

@@ -86,6 +86,19 @@ OrdersService.updateOne -WRITES-> orders  :28
 OrdersService.upsertOne -CALLS-> outside ext:typeorm.Repository.upsert  :29
 OrdersService.upsertOne -CREATES-> Order  :29
 OrdersService.upsertOne -WRITES-> orders  :29
+Role -MAPS_TO-> roles  :4
+RolesService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepository.InjectRepository  :11
+RolesService.createAndSave -CALLS-> outside ext:typeorm.Repository.create  :15
+RolesService.createAndSave -CALLS-> outside ext:typeorm.Repository.save  :15
+RolesService.createAndSave -WRITES-> roles  :15
+RolesService.decrementOne -CALLS-> outside ext:typeorm.Repository.decrement  :17
+RolesService.decrementOne -WRITES-> roles  :17
+RolesService.managerCreate -CALLS-> outside ext:typeorm.EntityManager.create  :19
+RolesService.managerSave -CALLS-> outside ext:typeorm.EntityManager.save  :20
+RolesService.managerSave -WRITES-> roles  :20
+RolesService.mergeOne -CALLS-> outside ext:typeorm.Repository.merge  :16
+RolesService.mergeOne -CREATES-> Role  :16
+RolesService.viaHelper -CALLS-> built  :18
 SimpleOrdersService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepository.InjectRepository  :40
 SimpleOrdersService.first -CALLS-> outside ext:typeorm.Repository.find  :42
 SimpleOrdersService.first -READS-> orders  :42
@@ -127,6 +140,7 @@ TransactionsService.viaRunner -CALLS-> outside ext:typeorm.QueryRunner.query  :5
 TransactionsService.viaRunner -WRITES-> clients  :52
 TransactionsService.viaRunner -WRITES-> templates  :51
 Version -MAPS_TO-> versions  :4
+built -CALLS-> outside ext:typeorm.Repository.create  :6
 customer.schema.ts -CALLS-> outside ext:@nestjs/mongoose.SchemaFactory.createForClass  :10
 customer.schema.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 customer.schema.ts -IMPORTS-> outside ext:mongoose  :1
@@ -148,6 +162,10 @@ field OrderJobs.boss: -  :6
 field OrdersService.dataSource: -  :7
 field OrdersService.manager: -  :7
 field OrdersService.orders: -  :7
+field Role.count: -  :4
+field Role.id: -  :4
+field RolesService.manager: -  :9
+field RolesService.roles: -  :9
 field Row.name: -  :5
 field SimpleOrdersService.repo: -  :39
 field TransactionsService.dataSource: -  :16
@@ -163,6 +181,8 @@ file order-jobs.ts  -:0
 file order.entity.ts  -:0
 file orders.service.ts  -:0
 file queues.ts  -:0
+file role.entity.ts  -:0
+file roles.service.ts  -:0
 file transactions.service.ts  -:0
 file versions.entity.ts  -:0
 function Cache.query  src/transactions/transactions.service.ts:10
@@ -205,6 +225,13 @@ function OrdersService.saveOne  src/orders/orders.service.ts:26
 function OrdersService.softDeleteOne  src/orders/orders.service.ts:32
 function OrdersService.updateOne  src/orders/orders.service.ts:28
 function OrdersService.upsertOne  src/orders/orders.service.ts:29
+function RolesService.constructor  src/roles/roles.service.ts:10
+function RolesService.createAndSave  src/roles/roles.service.ts:15
+function RolesService.decrementOne  src/roles/roles.service.ts:17
+function RolesService.managerCreate  src/roles/roles.service.ts:19
+function RolesService.managerSave  src/roles/roles.service.ts:20
+function RolesService.mergeOne  src/roles/roles.service.ts:16
+function RolesService.viaHelper  src/roles/roles.service.ts:18
 function SimpleOrdersService.constructor  src/orders/orders.service.ts:40
 function SimpleOrdersService.first  src/orders/orders.service.ts:42
 function TransactionsService.asCall  src/transactions/transactions.service.ts:63
@@ -221,6 +248,7 @@ function TransactionsService.serial  src/transactions/transactions.service.ts:43
 function TransactionsService.swap  src/transactions/transactions.service.ts:34
 function TransactionsService.unrelated  src/transactions/transactions.service.ts:78
 function TransactionsService.viaRunner  src/transactions/transactions.service.ts:49
+function built  src/roles/roles.service.ts:6
 order-jobs.ts -IMPORTS-> outside ext:@nestjs/common  :1
 order-jobs.ts -IMPORTS-> outside ext:pg-boss  :1
 order-jobs.ts -IMPORTS-> queues.ts  :1
@@ -229,6 +257,11 @@ orders.service.ts -IMPORTS-> order.entity.ts  :1
 orders.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
 orders.service.ts -IMPORTS-> outside ext:@nestjs/typeorm  :1
 orders.service.ts -IMPORTS-> outside ext:typeorm  :1
+role.entity.ts -IMPORTS-> outside ext:typeorm  :1
+roles.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
+roles.service.ts -IMPORTS-> outside ext:@nestjs/typeorm  :1
+roles.service.ts -IMPORTS-> outside ext:typeorm  :1
+roles.service.ts -IMPORTS-> role.entity.ts  :1
 table audits  -:31  [typeorm-sql-writes]
 table buildings  -:23  [typeorm-sql-writes]
 table clients  -:27  [typeorm-sql-reads]
@@ -236,6 +269,7 @@ table collection:customers  -:5  [mongoose-collection]
 table invoice  -:10  [typeorm-table]
 table locks  -:45  [typeorm-sql-writes]
 table orders  -:4  [typeorm-table]
+table roles  -:4  [typeorm-table]
 table sessions  -:75  [typeorm-sql-writes]
 table templates  -:7  [typeorm-table]
 table versions  -:4  [typeorm-table]
@@ -253,6 +287,8 @@ type InvoiceRepository  src/orders/orders.service.ts:46
 type Order  src/orders/order.entity.ts:4
 type OrderJobs  src/jobs/order-jobs.ts:6
 type OrdersService  src/orders/orders.service.ts:7
+type Role  src/roles/role.entity.ts:4
+type RolesService  src/roles/roles.service.ts:9
 type Row  src/transactions/transactions.service.ts:5
 type SimpleOrdersService  src/orders/orders.service.ts:39
 type Template  src/transactions/versions.entity.ts:7
