@@ -8,6 +8,7 @@ from orders import views
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/", include("orders.urls")),
+    path("", include("notes.urls")),
     path("api/v1/", include("core.routers")),
     path("api/docs/", include_docs_urls(title="Shop", description="..")),
     re_path(r"^x/(?P<id>\d+)/$", views.order_detail),

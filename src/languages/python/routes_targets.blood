@@ -189,7 +189,7 @@ priv fn rt_action_routes(mut r: R, p: Plan, cls: u32, base: str, lookup: str, mu
             }
             let p0 = base.clone()
             let p1 = if detail { rt_join(p0, "{${lookup}}") } else { p0 }
-            let path = rt_join(p1, url_path)
+            let path = rt_join(p1, rt_regex_path(url_path))
             for v in verbs {
                 let name = "http:$v:${rt_addr(path)}"
                 routes.push(RouteEnt { fi: file, shared: false, name, rule: "django-action", line: nline, handler, link_line: nline })
@@ -292,7 +292,7 @@ priv fn rt_process_router(mut r: R, p: Plan, rules: [grafel.rules.Rule], router_
             st.unresolved += 1
             continue
         }
-        let base = rt_join(prefix, reg_prefix)
+        let base = rt_join(prefix, rt_regex_path(reg_prefix))
         rt_viewset_routes(mut r, p, rules, typ.p, base, router_fi, line, mut routes, mut st)?
     }
     leave(mut r, old)
