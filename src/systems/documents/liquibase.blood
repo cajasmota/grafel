@@ -21,9 +21,13 @@ struct LqState {
     seen: Map<str, bool>,
     inputs_seen: Map<str, bool>,
     inputs: std.bytes.Bytes,
+    looked: Vec<LqLook>,
 }
 
-pub struct LqOut { ents: std.bytes.Bytes, links: std.bytes.Bytes, inputs: std.bytes.Bytes, open: Vec<str>, tables: u64 }
+/// A file a change log names, and its stamp before it was read; None when it was not there.
+pub struct LqLook { rel: str, stamp: Option<grafel.facts.Stamp> }
+
+pub struct LqOut { looked: Vec<LqLook>, ents: std.bytes.Bytes, links: std.bytes.Bytes, inputs: std.bytes.Bytes, open: Vec<str>, tables: u64 }
 
 pub fn lq_is_file(rel: str, bytes: [u8]) -> bool {
     if rel.ends_with(".sql") { return lq_sql_header(bytes) }
@@ -48,7 +52,7 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
     let all = rels.clone()
     all.sort_by { a, b => a.cmp(b) }
     let st = LqState {
-        tables: [], props: [], open: [], all_rels: all.clone(), seen: [], inputs_seen: [], inputs: std.bytes.Bytes.new(),
+        tables: [], props: [], open: [], all_rels: all.clone(), seen: [], inputs_seen: [], inputs: std.bytes.Bytes.new(), looked: [],
     }
     let incs: Map<str, Vec<LqInc>> = []
     for rel in all.clone() {
@@ -122,7 +126,7 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
     mut_open.sort_by { a, b => a.cmp(b) }
     let uniq: Vec<str> = []
     for x in mut_open { docs_add_name(mut uniq, x) }
-    LqOut { ents, links, inputs: mut_st.inputs, open: uniq, tables: n }
+    LqOut { looked: mut_st.looked, ents, links, inputs: mut_st.inputs, open: uniq, tables: n }
 }
 
 pub fn lq_word(b: [u8], at: u64, word: str) -> bool {
@@ -260,12 +264,18 @@ fn lq_resolve_path(root: str, cur: str, path: str, relative: bool) -> str {
     lq_norm_path(p)
 }
 
-fn lq_resolve_any(root: str, cur: str, path: str, relative: bool) -> str
+fn lq_look(mut st: LqState, root: str, rel: str) needs { std.sys.Fs } {
+    if rel != "" { st.looked.push(LqLook { rel: rel.clone(), stamp: grafel.facts.stamp_or_none(std.path.join(root, rel)) }) }
+}
+
+fn lq_resolve_any(mut st: LqState, root: str, cur: str, path: str, relative: bool) -> str
     needs { std.sys.Fs } fails { std.sys.IoError }
 {
     let p = lq_resolve_path(root.clone(), cur.clone(), path.clone(), relative)
     let d = lq_dirname(cur)
     let alt = if d == "" { lq_norm_path(path.clone()) } else { lq_norm_path("$d/$path") }
+    lq_look(mut st, root.clone(), p.clone())
+    lq_look(mut st, root.clone(), alt.clone())
     if p != "" && std.sys.Fs.exists(std.path.join(root.clone(), p.clone()))? { return p }
     if alt != "" && alt != p && std.sys.Fs.exists(std.path.join(root.clone(), alt.clone()))? { return alt }
     if relative { return alt }
@@ -314,6 +324,7 @@ fn lq_apply_path(mut st: LqState, root: str, rel: str)
     if rel == "" { return }
     if st.seen.contains(rel.clone()) { return }
     st.seen.insert(rel.clone(), true)
+    lq_look(mut st, root.clone(), rel.clone())
     let abs = std.path.join(root.clone(), rel.clone())
     let bytes = try { std.sys.Fs.read(abs.clone())? } catch {
         std.sys.IoError { .. } => {
@@ -360,7 +371,7 @@ fn lq_apply_container(mut st: LqState, root: str, rel: str, t: Tree, container: 
             let path = if raw != "" { raw } else { lq_attr(t, xml, payload, "path") }
             if path != "" {
                 let relative = lq_bool_attr(t, xml, payload, "relativeToChangelogFile")
-                let target = lq_resolve_any(root.clone(), rel.clone(), path.clone(), relative)?
+                let target = lq_resolve_any(mut st, root.clone(), rel.clone(), path.clone(), relative)?
                 if target != "" && std.sys.Fs.exists(std.path.join(root.clone(), target.clone()))? {
                     lq_apply_path(mut st, root.clone(), target)?
                 } else {
@@ -373,7 +384,7 @@ fn lq_apply_container(mut st: LqState, root: str, rel: str, t: Tree, container: 
             let raw = if raw0 != "" { raw0 } else { lq_attr(t, xml, payload, "file") }
             if raw != "" {
                 let relative = lq_bool_attr(t, xml, payload, "relativeToChangelogFile")
-                let dir0 = lq_resolve_any(root.clone(), rel.clone(), raw.clone(), relative)?
+                let dir0 = lq_resolve_any(mut st, root.clone(), rel.clone(), raw.clone(), relative)?
                 let mut_prefix = dir0
                 if mut_prefix != "" && !mut_prefix.ends_with("/") { mut_prefix = "$mut_prefix/" }
                 for p in lq_paths_under(st.all_rels.view_of(), mut_prefix.clone(), rel.clone()) {

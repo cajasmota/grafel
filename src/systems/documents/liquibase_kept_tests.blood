@@ -7,7 +7,7 @@ fn kept_sample() -> LqOut {
     links.push_str("l")
     let inputs = std.bytes.Bytes.new()
     inputs.push_str("i")
-    LqOut { ents, links, inputs, open: ["a.xml:1\tbad"], tables: 3 }
+    LqOut { looked: [LqLook { rel: "gone.sql", stamp: .None }], ents, links, inputs, open: ["a.xml:1\tbad"], tables: 3 }
 }
 
 test "a kept output is read back the same, and another key gives nothing" {
@@ -15,14 +15,17 @@ test "a kept output is read back the same, and another key gives nothing" {
         std.sys.Fs.make_dir_all("/o")?
         let key: [u8; 32] = [7; 32]
         lq_kept_put("/o/liquibase.kept", key, kept_sample())?
-        let back = match lq_kept_get("/o/liquibase.kept", key) {
+        let back = match lq_kept_get("/o", "/o/liquibase.kept", key) {
             .Some(v) => v,
             .None => fail grafel.wire.Corrupt { at: 0 },
         }
         assert back.ents.view_of().to_vec() == b"e" && back.links.view_of().to_vec() == b"l"
         assert back.inputs.view_of().to_vec() == b"i" && back.tables == 3
         assert back.open.len() == 1 && back.open[0] == "a.xml:1\tbad"
+        std.sys.Fs.write("/o/gone.sql", b"x".to_vec())?
+        assert lq_kept_get("/o", "/o/liquibase.kept", key) is .None
+        std.sys.Fs.remove("/o/gone.sql")?
         let other: [u8; 32] = [8; 32]
-        assert lq_kept_get("/o/liquibase.kept", other) is .None
+        assert lq_kept_get("/o", "/o/liquibase.kept", other) is .None
     }
 }
