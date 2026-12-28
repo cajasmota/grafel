@@ -18,6 +18,7 @@ priv struct Kinds {
     binary_op: u32
     string_lit: u32
     string_content: u32
+    escape: u32
     interpolation: u32
     concat_string: u32
     list_lit: u32
@@ -174,6 +175,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         binary_op: p.kind_id("binary_operator")?,
         string_lit: p.kind_id("string")?,
         string_content: p.kind_id("string_content")?,
+        escape: p.kind_id("escape_sequence")?,
         interpolation: p.kind_id("interpolation")?,
         concat_string: p.kind_id("concatenated_string")?,
         list_lit: p.kind_id("list")?,
@@ -676,12 +678,24 @@ priv fn sub(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, f: u32, d:
     expr(ids, t, src, grafel.extract.common.field_child(t, n, f), d + 1)
 }
 
+/// The value of a string; a raw string (r"...") keeps its escapes as written.
 priv fn str_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     let o = std.bytes.Bytes.new()
     for c in named_of(t, n) {
-        if t.kind(c) == ids.string_content { o.push_bytes(txt(t, src, c)) }
+        if t.kind(c) == ids.string_content || t.kind(c) == ids.escape { o.push_bytes(txt(t, src, c)) }
     }
-    o.into_vec()
+    if is_raw(txt(t, src, n)) { return o.into_vec() }
+    grafel.syntax.unescape_bytes(o.into_vec())
+}
+
+/// True when the prefix before the first quote has an r.
+priv fn is_raw(s: [u8]) -> bool {
+    let i: u64 = 0
+    while i < s.len() && s[i] != 34 && s[i] != 39 {
+        if s[i] == 114 || s[i] == 82 { return true }
+        i += 1
+    }
+    false
 }
 
 priv fn trim_left_star(s: [u8]) -> Vec<u8> {

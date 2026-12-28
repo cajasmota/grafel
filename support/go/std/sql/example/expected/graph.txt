@@ -16,6 +16,8 @@ ReadConst -CALLS-> outside ext:database/sql.DB.Query  :23
 ReadConst -READS-> claim_log  :23
 ReadContext -CALLS-> outside ext:database/sql.DB.QueryContext  :54
 ReadContext -READS-> claim_log  :54
+ReadEscaped -CALLS-> outside ext:database/sql.DB.Query  :99
+ReadEscaped -READS-> claim_escaped  :99
 ReadFirst -CALLS-> outside ext:database/sql.DB.Query  :41
 ReadFirst -READS-> claim_audit  :41
 ReadMutable -CALLS-> outside ext:database/sql.DB.Query  :45
@@ -45,6 +47,7 @@ function PrepareRead  store.go:66
 function PrepareWrite  store.go:70
 function ReadConst  store.go:22
 function ReadContext  store.go:53
+function ReadEscaped  store.go:98
 function ReadFirst  store.go:38
 function ReadMutable  store.go:44
 function ReadSchema  store.go:26
@@ -62,6 +65,7 @@ store.go -IMPORTS-> outside ext:net/http  :1
 table article  -:49  [go-sql-reads]
 table claim  -:27  [go-sql-reads]
 table claim_audit  -:18  [go-sql-reads]
+table claim_escaped  -:99  [go-sql-reads]
 table claim_log  -:18  [go-sql-writes]
 type Dao  store.go:12
 type LocalStore  store.go:82

@@ -1,0 +1,43 @@
+namespace grafel.syntax
+
+test "named and numbered escapes" {
+    assert unescape("a\\nb") == "a\nb"
+    assert unescape("a\\rb") == "a\rb"
+    assert unescape("a\\tb") == "a\tb"
+    assert unescape("say \\\"hi\\\"") == "say \"hi\""
+    assert unescape("it\\'s") == "it's"
+    assert unescape("a\\\\b") == "a\\b"
+    assert unescape("a\\0b") == "a\u{0}b"
+}
+
+test "a backslash before an n is a backslash and an n" {
+    assert unescape("\\\\n") == "\\n"
+    assert unescape_bytes([92, 92, 110]) == [92, 110]
+}
+
+test "an unknown escape stays as written" {
+    assert unescape("a\\qb") == "a\\qb"
+    assert unescape("\\x41") == "\\x41"
+}
+
+test "a backslash at the very end stays" {
+    assert unescape("end\\") == "end\\"
+    assert unescape_bytes([92]) == [92]
+}
+
+test "a unicode escape is the character in UTF-8" {
+    assert unescape("\\u00e9") == "é"
+    assert unescape("\\u20AC") == "€"
+    assert unescape_bytes([92, 117, 48, 48, 101, 57]) == [195, 169]
+}
+
+test "a unicode escape that is not a character stays" {
+    assert unescape("\\u12") == "\\u12"
+    assert unescape("\\u12G4") == "\\u12G4"
+    assert unescape("\\uD800") == "\\uD800"
+}
+
+test "a text without a backslash comes back as it is" {
+    assert unescape("select 1") == "select 1"
+    assert unescape("") == ""
+}

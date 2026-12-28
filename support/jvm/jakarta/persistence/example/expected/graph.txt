@@ -9,9 +9,11 @@ BillDao.findOpen -CALLS-> outside ext:jakarta.persistence.EntityManager.createNa
 BillDao.findOpen -READS-> held_invoices  :10
 BillDao.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
 BillDao.java -IMPORTS-> outside ext:java.util.List  :1
-BillDao.missing -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :30
+BillDao.missing -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :34
 BillDao.nativeRead -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :18
 BillDao.nativeRead -READS-> legacy_bills  :18
+BillDao.quoted -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :30
+BillDao.quoted -READS-> user  :30
 BillDao.shared -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :26
 Detail -MAPS_TO-> Order Details  :5
 Group -MAPS_TO-> groups  :5
@@ -25,6 +27,7 @@ fact BillDao.findBills calls left out = 1
 fact BillDao.findOpen calls left out = 1
 fact BillDao.missing calls left out = 1
 fact BillDao.nativeRead calls left out = 1
+fact BillDao.quoted calls left out = 1
 fact BillDao.shared calls left out = 1
 field Alpha.id: Long  :5
 field Beta.id: Long  :5
@@ -52,8 +55,9 @@ file Other.java  -:0  [com.example.jpa]
 function BillDao.closeAll  com/example/jpa/BillDao.java:13
 function BillDao.findBills  com/example/jpa/BillDao.java:21
 function BillDao.findOpen  com/example/jpa/BillDao.java:9
-function BillDao.missing  com/example/jpa/BillDao.java:29
+function BillDao.missing  com/example/jpa/BillDao.java:33
 function BillDao.nativeRead  com/example/jpa/BillDao.java:17
+function BillDao.quoted  com/example/jpa/BillDao.java:29
 function BillDao.shared  com/example/jpa/BillDao.java:25
 table Order Details  -:5  [jpa-table]
 table `odd  -:5  [jpa-table]
@@ -66,6 +70,7 @@ table line_item  -:5  [jpa-entity-table]
 table held_invoices  -:10  [jpa-named-query-reads]
 table orders  -:5  [jpa-table]
 table other_rows  -:5  [jpa-table]
+table user  -:30  [jpa-native-query-reads]
 type Alpha  com/example/jpa/Alpha.java:5
 type Beta  com/example/jpa/Beta.java:5
 type Bill  com/example/jpa/Bill.java:5

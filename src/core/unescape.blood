@@ -1,0 +1,97 @@
+namespace grafel.syntax
+
+/// Turns the escapes of a quoted text into what they mean, so the names in it are the names
+/// the program sees. An unknown escape, or a `\u` that is not a character, stays as written.
+pub fn unescape(s: str) -> str {
+    if !s.contains("\\") { return s.clone() }
+    std.text.from_utf8_lossy(unescape_bytes(std.bytes.of_str(s)))
+}
+
+/// The same as `unescape`, on bytes, because most readers hold bytes.
+pub fn unescape_bytes(s: [u8]) -> Vec<u8> {
+    let first = first_backslash(s)
+    if first == s.len() { return s.to_vec() }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(s[0..first])
+    let i = first
+    while i < s.len() {
+        let c = s[i]
+        if c != 92 || i + 1 >= s.len() {
+            out.push_byte(c)
+            i += 1
+        } else {
+            i = escape_at(s, i, mut out)
+        }
+    }
+    out.into_vec()
+}
+
+priv fn first_backslash(s: [u8]) -> u64 {
+    let i: u64 = 0
+    while i < s.len() && s[i] != 92 { i += 1 }
+    i
+}
+
+/// Writes the escape that starts at `i` (a backslash that has a byte after it) and returns
+/// the position after it.
+priv fn escape_at(s: [u8], i: u64, mut out: std.bytes.Bytes) -> u64 {
+    let d = s[i + 1]
+    if d == 110 { out.push_byte(10); return i + 2 }
+    if d == 114 { out.push_byte(13); return i + 2 }
+    if d == 116 { out.push_byte(9); return i + 2 }
+    if d == 48 { out.push_byte(0); return i + 2 }
+    if d == 34 || d == 39 || d == 92 { out.push_byte(d); return i + 2 }
+    if d == 117 { return unicode_at(s, i, mut out) }
+    out.push_byte(92)
+    i + 1
+}
+
+/// `\uXXXX` at `i`: the character in UTF-8, or the escape as written when it is not one.
+priv fn unicode_at(s: [u8], i: u64, mut out: std.bytes.Bytes) -> u64 {
+    if i + 6 > s.len() {
+        out.push_byte(92)
+        return i + 1
+    }
+    let cp: u32 = 0
+    let k: u64 = 0
+    while k < 4 {
+        let v = hex_value(s[i + 2 + k])
+        if v > 15 {
+            out.push_byte(92)
+            return i + 1
+        }
+        cp = cp * 16 + v
+        k += 1
+    }
+    if cp >= 55296 && cp <= 57343 {
+        out.push_byte(92)
+        return i + 1
+    }
+    push_utf8(cp, mut out)
+    i + 6
+}
+
+priv fn hex_value(c: u8) -> u32 {
+    if c >= 48 && c <= 57 { return (c - 48).to_u32() }
+    if c >= 97 && c <= 102 { return (c - 87).to_u32() }
+    if c >= 65 && c <= 70 { return (c - 55).to_u32() }
+    16
+}
+
+priv fn push_utf8(cp: u32, mut out: std.bytes.Bytes) {
+    if cp < 128 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 2048 {
+        out.push_byte((192 + cp / 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    } else if cp < 65536 {
+        out.push_byte((224 + cp / 4096).to_u8())
+        out.push_byte((128 + (cp / 64) % 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    } else {
+        out.push_byte((240 + cp / 262144).to_u8())
+        out.push_byte((128 + (cp / 4096) % 64).to_u8())
+        out.push_byte((128 + (cp / 64) % 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    }
+}

@@ -58,7 +58,10 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
         return grafel.wire.op('a', [expr(ids, t, src, x, d + 1)])
     }
     if k == ids.slice_expression { return expr(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_operand), d + 1) }
-    if k == ids.interpreted_string_literal || k == ids.raw_string_literal {
+    if k == ids.interpreted_string_literal {
+        return grafel.wire.op('S', [grafel.syntax.unescape_bytes(unquote(txt(t, src, n)))])
+    }
+    if k == ids.raw_string_literal {
         return grafel.wire.op('S', [unquote(txt(t, src, n))])
     }
     if k == ids.int_literal || k == ids.kw_iota { return grafel.wire.op('k', [b"int".to_vec()]) }

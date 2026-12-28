@@ -26,6 +26,10 @@ class BillDao {
         return em.createNamedQuery("shared.find").getResultList();
     }
 
+    List<Object> quoted() {
+        return em.createNativeQuery("select * from \"user\" u").getResultList();
+    }
+
     List<Object> missing() {
         return em.createNamedQuery("NoSuch.query").getResultList();
     }

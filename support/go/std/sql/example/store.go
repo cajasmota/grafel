@@ -94,3 +94,7 @@ func URLQuery(req *http.Request) {
 func DynamoQuery(client *dynamodb.Client, input *dynamodb.QueryInput) {
 	_, _ = client.Query(input)
 }
+
+func ReadEscaped(db *sql.DB) {
+	_, _ = db.Query("select id\nfrom claim_escaped\nwhere id = 1")
+}

@@ -233,6 +233,13 @@ pub fn key_text(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     trim_keys(txt(t, src, n))
 }
 
+/// The value of a quoted string: its quotes are taken off and its escapes read.
+priv fn string_value(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let s = txt(t, src, n)
+    if s.len() < 2 { return s }
+    grafel.syntax.unescape_bytes(s[1..s.len() - 1])
+}
+
 priv fn trim_keys(s: [u8]) -> Vec<u8> {
     let start: u64 = 0
     while start < s.len() && is_key_char(s[start]) { start += 1 }
@@ -338,7 +345,7 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
     if k == ids.subscript {
         let i = grafel.extract.common.field_child(t, n, ids.f_index)
         if i != bloody.treesitter.NONE && t.kind(i) == ids.string_lit {
-            return grafel.wire.op('f', [sub(ids, t, src, n, ids.f_object, d), key_text(t, src, i)])
+            return grafel.wire.op('f', [sub(ids, t, src, n, ids.f_object, d), string_value(t, src, i)])
         }
         return grafel.wire.op('a', [sub(ids, t, src, n, ids.f_object, d)])
     }
@@ -373,7 +380,7 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
             return grafel.wire.op('+', [sub(ids, t, src, n, ids.f_left, d), sub(ids, t, src, n, ids.f_right, d)])
         }
     }
-    if k == ids.string_lit { return grafel.wire.op('S', [key_text(t, src, n)]) }
+    if k == ids.string_lit { return grafel.wire.op('S', [string_value(t, src, n)]) }
     if k == ids.template { return template_expr(ids, t, src, n, d) }
     if k == ids.array {
         let parts: Vec<Vec<u8>> = []

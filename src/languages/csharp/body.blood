@@ -169,7 +169,10 @@ fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec
         }
         return b"?"
     }
-    if k == ids.string_literal || k == ids.verbatim_string_literal || k == ids.raw_string_literal {
+    if k == ids.string_literal {
+        return grafel.wire.op('S', [grafel.syntax.unescape_bytes(string_value(t, src, ids, n))])
+    }
+    if k == ids.verbatim_string_literal || k == ids.raw_string_literal {
         return grafel.wire.op('S', [string_value(t, src, ids, n)])
     }
     if k == ids.interpolated_string_expression {
