@@ -1,0 +1,70 @@
+/// routes.yaml of a folder of support/: one route table, written as JSON to the file named by its `output` line.
+namespace grafel.support
+
+fn segment_keys() -> Vec<KeyDef> {
+    let out: Vec<KeyDef> = []
+    for k in ["prefix", "suffix", "replace"] {
+        out.push(KeyDef { name: k.clone(), want: .Text })
+    }
+    out
+}
+
+fn router_keys() -> Vec<KeyDef> {
+    let out: Vec<KeyDef> = []
+    for k in ["id", "root", "under", "file", "default_export", "verb"] {
+        out.push(KeyDef { name: k.clone(), want: .Text })
+    }
+    for k in ["extensions", "methods"] {
+        out.push(KeyDef { name: k.clone(), want: .Texts })
+    }
+    out
+}
+
+fn object_list_json(file: str, t: grafel.documents.Tree, n: u32, what: str, defs: Vec<KeyDef>) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: $what must be a list of maps" }
+    }
+    let items: Vec<str> = []
+    for c in grafel.documents.children(t, n) {
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP {
+            let line = grafel.documents.line_at(t, c)
+            fail BadSupport { why: "$file:$line: each entry of $what must be a map" }
+        }
+        let parts: Vec<str> = []
+        for f in grafel.documents.children(t, c) {
+            let k = grafel.documents.child_key(t, f)
+            let w = want_of(file, t, f, defs.clone())?
+            parts.push(pair(k.clone(), value_json(file, t, f, k, w)?))
+        }
+        items.push("{${std.text.join(parts, ", ")}}")
+    }
+    if items.len() == 0 { return "[]" }
+    let body = std.text.join(items, ",\n  ")
+    "[\n  $body\n ]"
+}
+
+pub fn parse_routes(file: str, language: str, bytes: [u8]) -> Table fails { BadSupport } {
+    let t = read_doc(file, bytes)?
+    let top = top_map(file, t)?
+    known_keys(file, t, top, ["output", "package", "config", "index", "segments", "routers"])?
+    let output = text_field(file, t, top, "output")?
+    if output == "" {
+        let line = grafel.documents.line_at(t, top)
+        fail BadSupport { why: "$file:$line: output must not be empty" }
+    }
+    let parts: Vec<str> = []
+    for c in grafel.documents.children(t, top) {
+        let k = grafel.documents.child_key(t, c)
+        if k == "output" { continue }
+        if k == "segments" {
+            parts.push(pair(k.clone(), object_list_json(file, t, c, k.clone(), segment_keys())?))
+        } else if k == "routers" {
+            parts.push(pair(k.clone(), object_list_json(file, t, c, k.clone(), router_keys())?))
+        } else {
+            parts.push(pair(k.clone(), jstr(text_at(file, t, c, k.clone())?)))
+        }
+    }
+    let body = std.text.join(parts, ",\n ")
+    Table { language: language.clone(), name: output.clone(), file: output, text: "{\n $body\n}\n" }
+}

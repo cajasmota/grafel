@@ -121,3 +121,34 @@ test "one cdk key in two folders is refused, with both places" {
     for e in b { es.push(e.clone()) }
     assert cdk_error(es) == "classes aws-sqs.Queue is in both support/cloud/aws/sqs/cdk.yaml:2 and support/cloud/aws/common/cdk.yaml:2"
 }
+
+fn model_error(text: str) -> str {
+    try {
+        let _ = parse_model("support/a/model.yaml", "lang-x", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+fn routes_error(text: str) -> str {
+    try {
+        let _ = parse_routes("support/a/routes.yaml", "lang-x", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "a small model.yaml and routes.yaml give their JSON" {
+    let mt = parse_model("support/a/model.yaml", "lang-x", std.bytes.of_str("output: m.json\nid: m\nquery_types: [A, B]\n"))?
+    assert mt.language == "lang-x" && mt.name == "m.json" && mt.file == "m.json"
+    assert mt.text == "{\n \"id\": \"m\",\n \"query_types\": [\"A\", \"B\"]\n}\n"
+    let rt = parse_routes("support/a/routes.yaml", "lang-x", std.bytes.of_str("output: r.routes\npackage: p\nconfig: c.\nindex: index\nsegments:\n  - prefix: \"[[...\"\n    suffix: \"]]\"\n    replace: \"*\"\nrouters:\n  - id: k\n    root: app\n    extensions: [.ts]\n"))?
+    assert rt.language == "lang-x" && rt.name == "r.routes" && rt.file == "r.routes"
+    assert rt.text == "{\n \"package\": \"p\",\n \"config\": \"c.\",\n \"index\": \"index\",\n \"segments\": [\n  {\"prefix\": \"[[...\", \"suffix\": \"]]\", \"replace\": \"*\"}\n ],\n \"routers\": [\n  {\"id\": \"k\", \"root\": \"app\", \"extensions\": [\".ts\"]}\n ]\n}\n"
+    assert model_error("output: m.json\nextra: 1\n") == "support/a/model.yaml:2: unknown key 'extra'; the known keys are output, id, owner_base, model_builder, set_type, set_method, entity_method, table_method, table_attribute, config_interface, query_types, writes, owner_writes"
+    assert routes_error("output: r.routes\npackage: p\nextra: 1\n") == "support/a/routes.yaml:3: unknown key 'extra'; the known keys are output, package, config, index, segments, routers"
+    assert routes_error("output: r.routes\nsegments:\n  - prefix: x\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are prefix, suffix, replace"
+    assert routes_error("output: r.routes\nrouters:\n  - id: k\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are id, root, under, file, default_export, verb, extensions, methods"
+}

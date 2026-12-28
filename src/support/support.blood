@@ -8,7 +8,7 @@ struct Place { rel: str, name: str }
 pub struct Folder { rel: str, name: str, language: str, packages: Vec<str>, has_rules: bool, rules: Vec<Rule> }
 
 /// The JSON table of a folder: `<language>/<name>.json`.
-pub struct Table { language: str, name: str, text: str }
+pub struct Table { language: str, name: str, file: str, text: str }
 
 pub struct Seen { key: str, place: str }
 
@@ -47,7 +47,7 @@ pub fn tables(folders: Vec<Folder>) -> Vec<Table> fails { BadSupport } {
         if f.has_rules {
             seen_once(mut tables_seen, "$language/${f.name}", "table $language/${f.name}", place.clone())?
             let body = std.text.join(jsons, ",\n ")
-            out.push(Table { language: language.clone(), name: f.name.clone(), text: "[\n $body\n]\n" })
+            out.push(Table { language: language.clone(), name: f.name.clone(), file: "${f.name}.json", text: "[\n $body\n]\n" })
         }
     }
     out
@@ -77,7 +77,7 @@ fn folders_below(base: str, rel: str, below: str, mut out: Vec<Place>) needs { s
     }
 }
 
-/// `grafel support <root> <tables>`: reads support/ under root and writes <tables>/<language>/<name>.json.
+/// `grafel support <root> <tables>`: reads support/ under root and writes <tables>/<language>/<file>.
 pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport, std.sys.IoError } {
     let base = std.path.join(root, "support")
     let places: Vec<Place> = []
@@ -85,12 +85,15 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     let folders: Vec<Folder> = []
     let libs: Vec<Lib> = []
     let cdk: Vec<CdkEntry> = []
+    let extra: Vec<Table> = []
     for p in places {
         let dir = std.path.join(base.clone(), p.rel.clone())
         let has_about = std.sys.Fs.exists(std.path.join(dir.clone(), "about.yaml"))?
         let has_rules = std.sys.Fs.exists(std.path.join(dir.clone(), "rules.yaml"))?
         let lib_names = library_files(dir.clone())?
         let has_cdk = std.sys.Fs.exists(std.path.join(dir.clone(), "cdk.yaml"))?
+        let has_model = std.sys.Fs.exists(std.path.join(dir.clone(), "model.yaml"))?
+        let has_routes = std.sys.Fs.exists(std.path.join(dir.clone(), "routes.yaml"))?
         if p.name == "" && has_about {
             fail BadSupport { why: "support/${p.rel}: a folder of a technology is below its first part, e.g. support/jvm/spring/data" }
         }
@@ -98,6 +101,8 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
             if has_rules { fail BadSupport { why: "support/${p.rel}: rules.yaml needs about.yaml beside it, which names the language" } }
             if lib_names.len() > 0 { fail BadSupport { why: "support/${p.rel}: library.yaml needs about.yaml beside it, which names the language" } }
             if has_cdk { fail BadSupport { why: "support/${p.rel}: cdk.yaml needs about.yaml beside it, which names the language" } }
+            if has_model { fail BadSupport { why: "support/${p.rel}: model.yaml needs about.yaml beside it, which names the language" } }
+            if has_routes { fail BadSupport { why: "support/${p.rel}: routes.yaml needs about.yaml beside it, which names the language" } }
             continue
         }
         let about = std.sys.Fs.read(std.path.join(dir.clone(), "about.yaml"))?
@@ -114,6 +119,14 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "cdk.yaml"))?
             for e in parse_cdk(p.rel.clone(), bytes)? { cdk.push(e.clone()) }
         }
+        if has_model {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "model.yaml"))?
+            extra.push(parse_model("support/${p.rel}/model.yaml", folder.language.clone(), bytes)?)
+        }
+        if has_routes {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "routes.yaml"))?
+            extra.push(parse_routes("support/${p.rel}/routes.yaml", folder.language.clone(), bytes)?)
+        }
         folders.push(folder)
     }
     let all = tables(folders)?
@@ -121,9 +134,10 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     for t in libt { all.push(t.clone()) }
     let cdkt = cdk_tables(cdk)?
     for t in cdkt { all.push(t.clone()) }
+    for t in extra { all.push(t.clone()) }
     for t in all {
         let dir = std.path.join(tables_dir.clone(), t.language.clone())
         std.sys.Fs.make_dir_all(dir.clone())?
-        std.sys.Fs.write(std.path.join(dir, "${t.name}.json"), std.bytes.of_str(t.text))?
+        std.sys.Fs.write(std.path.join(dir, t.file.clone()), std.bytes.of_str(t.text))?
     }
 }

@@ -1,0 +1,32 @@
+output: next.routes
+package: next
+config: next.config.
+index: index
+segments:
+  - prefix: "[[..."
+    suffix: "]]"
+    replace: "*"
+  - prefix: "[..."
+    suffix: "]"
+    replace: "*"
+  - prefix: "["
+    suffix: "]"
+    replace: "{name}"
+  - prefix: "("
+    suffix: ")"
+    replace: ""
+  - prefix: "@"
+    suffix: ""
+    replace: ""
+routers:
+  - id: next-app-route
+    root: app
+    file: route
+    extensions: [.ts, .tsx, .js, .jsx]
+    methods: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
+  - id: next-pages-api
+    root: pages
+    under: api
+    extensions: [.ts, .tsx, .js, .jsx]
+    default_export: default
+    verb: ANY

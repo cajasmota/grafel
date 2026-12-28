@@ -87,7 +87,7 @@ pub fn cdk_tables(entries: Vec<CdkEntry>) -> Vec<Table> fails { BadSupport } {
             parts.push(pair(s.clone(), value))
         }
         let body = std.text.join(parts, ",\n ")
-        out.push(Table { language: "cdk", name: p.clone(), text: "{\n $body\n}\n" })
+        out.push(Table { language: "cdk", name: p.clone(), file: "${p}.json", text: "{\n $body\n}\n" })
     }
     out
 }

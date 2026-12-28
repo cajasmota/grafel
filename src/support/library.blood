@@ -95,7 +95,7 @@ pub fn library_tables(libs: Vec<Lib>) -> Vec<Table> fails { BadSupport } {
         for l in libs.clone() {
             if l.language == lang { items.push(l.json.clone()) }
         }
-        out.push(Table { language: lang.clone(), name: "library", text: "{\n ${std.text.join(items, ",\n ")}\n}\n" })
+        out.push(Table { language: lang.clone(), name: "library", file: "library.json", text: "{\n ${std.text.join(items, ",\n ")}\n}\n" })
     }
     out
 }

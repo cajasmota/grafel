@@ -16,6 +16,7 @@ libs/*/vendor/built*/
 /rules/python/*.json
 /rules/java/*.json
 /rules/typescript/*.json
+/rules/typescript/*.routes
 /rules/csharp/*.json
 /rules/go/*.json
 /rules/cdk/*.json

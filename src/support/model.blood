@@ -1,0 +1,34 @@
+/// model.yaml of a folder of support/: one model table, written as JSON to the file named by its `output` line.
+namespace grafel.support
+
+fn model_keys() -> Vec<KeyDef> {
+    let out: Vec<KeyDef> = []
+    for k in ["output", "id", "owner_base", "model_builder", "set_type", "set_method", "entity_method", "table_method", "table_attribute", "config_interface"] {
+        out.push(KeyDef { name: k.clone(), want: .Text })
+    }
+    for k in ["query_types", "writes", "owner_writes"] {
+        out.push(KeyDef { name: k.clone(), want: .Texts })
+    }
+    out
+}
+
+pub fn parse_model(file: str, language: str, bytes: [u8]) -> Table fails { BadSupport } {
+    let t = read_doc(file, bytes)?
+    let top = top_map(file, t)?
+    let output = text_field(file, t, top, "output")?
+    if output == "" {
+        let line = grafel.documents.line_at(t, top)
+        fail BadSupport { why: "$file:$line: output must not be empty" }
+    }
+    let defs = model_keys()
+    let parts: Vec<str> = []
+    for c in grafel.documents.children(t, top) {
+        let k = grafel.documents.child_key(t, c)
+        let w = want_of(file, t, c, defs.clone())?
+        if k != "output" {
+            parts.push(pair(k.clone(), value_json(file, t, c, k, w)?))
+        }
+    }
+    let body = std.text.join(parts, ",\n ")
+    Table { language: language.clone(), name: output.clone(), file: output, text: "{\n $body\n}\n" }
+}
