@@ -53,16 +53,14 @@ fn docs_lean_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.Io
     out
 }
 
+/// The steps before this one that name functions of the infrastructure. A later step is no input: its result of this run
+/// would make this step due in the next one.
 fn docs_entity_files(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = []
-    let cross = std.path.join(dir, "cross")
-    if !std.sys.Fs.exists(cross)? { return out }
-    for e in std.sys.Fs.list(cross)? {
-        if e.name == "docs" { continue }
-        let p = std.path.join(cross, "${e.name}/entities.facts")
+    for step in ["cdk", "needs"] {
+        let p = std.path.join(dir, "cross/$step/entities.facts")
         if std.sys.Fs.exists(p)? { out.push(p) }
     }
-    out.sort_by { a, b => a.cmp(b) }
     out
 }
 
@@ -695,9 +693,11 @@ pub fn docs_fix_files(dir: str, steps: [str]) needs { std.sys.Fs, bloody.sqlite.
             at = end
         }
     }
-    if wanted.len() == 0 { return }
     let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?
     defer db.close_keep()?
+    // The numbers of these nodes are given anew each time: a row that stayed would name another file's node.
+    db.exec("delete from file where node >= 1000000000")?
+    if wanted.len() == 0 { return }
     let q = db.prepare("with recursive up(root, id, parent, path) as (select id, id, owner, name from node where id >= 1000000000 and kind = 2 union all select p.root, n.id, n.owner, case when n.kind = 0 or n.name = '' then p.path when n.kind = 2 then p.path else n.name || '/' || p.path end from up p join node n on n.id = p.parent where n.kind in (0, 1, 2)) select root, path from up where parent is null")?
     defer q.finalize()?
     let ins = db.prepare("insert or replace into file(path, lang, node, names, names_len, tree, tree_len, tree_nodes, source, folder, stem, digest, frame) values (?1, 'docs', ?2, 0, 0, 0, 0, 0, 0, ?3, ?4, 0, 0)")?

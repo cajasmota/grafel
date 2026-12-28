@@ -28,7 +28,7 @@ files ─► facts ─► link ─► store ─► steps of `cross` ─► join 
 Take the smallest that serves. Nodes and links get the kinds and normal forms that exist, so that they join with other languages.
 
 ## Commands
-- Start every shell with `. tools/env.sh`. `$BLOOD check` (under a second) after each edit; `tools/build.sh` builds `./grafel` (about 4 s); `python3 tools/examples.py NAME` runs one example, without a name all (17 s); `--edit` changes them and compares with a new index (2.5 minutes).
+- Start every shell with `. tools/env.sh`. `$BLOOD check` (under a second) after each edit; `tools/build.sh` builds `./grafel` (about 4 s); `python3 tools/examples.py NAME` runs one example, without a name all (17 s); `--edit` changes them, and the documents that a step reads (`.html`, `.sql`, `.jrxml`, `.ktr`, `.kjb` with a node or a link), and compares with a new index (about 3 minutes).
 - `$BLOOD show grafel.core...` and `grep -n` find things; names are written in full, like `grafel.wire.get_str`. The namespace stands at the top of each file and need not match its folder.
 - `docs/blood.md`: what trips people up in Blood.
 - `tools/crash.py [--points N]`: kills `grafel index` with SIGKILL at points over a fresh and an edit run on two copied examples, checks that a plain `grafel find` still answers the old or new index (or says there is no index) and that the next `grafel index` rebuilds the fresh graph; a fault exits 1 unless it is named in `KNOWN`, which prints `known: ...`. `--self-test` checks that damage to graph.db is reported. It is not part of the normal checks.

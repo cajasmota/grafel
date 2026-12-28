@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Runs the examples: small projects in examples/<name>/, indexed by grafel, against what must come out.
 
-  tools/examples.py [NAME...]          all, or those whose name contains one of the words (an example of a technology is support/<path>/example, named by <path>)
+  tools/examples.py [NAME...]          all, or those named by one of the words: whole folders of the name, so data/sql is support/data/sql/example and not python/data/sqlalchemy (an example of a technology is support/<path>/example, named by <path>)
   tools/examples.py --write NAME...    writes what comes out as the expected result; read the change before you keep it
-  tools/examples.py --edit [NAME...]   edits each project three times and checks that the edited index is the index of the edited files
+  tools/examples.py --edit [NAME...]   edits each project several times (sources, and the documents that a step reads) and checks that the edited index is the index of the edited files
   tools/examples.py --cost [NAME...]   time of each example and how many of its link and node forms no other example has
 
 examples/<name>/expected/graph.txt     nodes and links of the graph, sorted
@@ -71,6 +71,37 @@ def add_function(text, rel):
     if rel.endswith(".cs"): return text + "\nclass GrafelEdit { int One() { return 1; } }\n"
     if rel.endswith(".go"): return text + "\nfunc grafelEdit() int {\n\treturn 1\n}\n"
     return text + "\nexport function grafelEdit() {\n  return 1;\n}\n"
+
+
+DOC_EXT = (".html", ".sql", ".jrxml", ".ktr", ".kjb")  # read by a step, not by a language; .yaml documents have no edit yet
+XML_HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n'
+EMPTY_DOC = {".html": "", ".sql": "", ".jrxml": XML_HEAD + "<jasperReport/>\n", ".ktr": XML_HEAD + "<transformation/>\n", ".kjb": XML_HEAD + "<job/>\n"}
+DOC_COPY = {".jrxml": ("</jasperReport>", "  <queryString><![CDATA[select 1 from zz_x]]></queryString>\n"),
+            ".ktr": ("</transformation>", "  <step><name>zz_x</name><type>TableOutput</type><table>zz_x</table></step>\n"),
+            ".kjb": ("</entries>", "    <entry><name>zz_x</name><type>SQL</type><sql>delete from zz_x</sql></entry>\n")}
+
+
+def doc_add(text, rel):
+    """An element or a statement added to the document, so that it gives a link: a table or a query of another name, or a component."""
+    if rel.endswith(".sql"): return text + "\ncreate table zz_x (id int);\n"
+    # A copy of an element gives no new link: the link is to the same target. A component the template does not use yet does.
+    if rel.endswith(".html"): return text + "\n<visits-page></visits-page>\n"
+    close, copy = DOC_COPY[os.path.splitext(rel)[1]]
+    i = text.rfind(close)  # the last closing tag ends the document
+    return text + copy if i < 0 else text[:i] + copy + text[i:]
+
+
+def doc_empty(text, rel):
+    """The document of its kind with nothing in it."""
+    return EMPTY_DOC[os.path.splitext(rel)[1]]
+
+
+def document_files(folder, source_paths):
+    """The documents that a step read and made a node or a link of, by path, sorted: a document that no step reads is not chosen."""
+    c = sqlite3.connect(pathlib.Path(os.path.abspath(f"{folder}/graph.db")).as_uri() + "?mode=ro", uri=True)
+    try: rows = c.execute("select f.path from file f where exists (select 1 from node n where n.file = f.node) or exists (select 1 from link l where l.src = f.node) order by f.path").fetchall()
+    finally: c.close()
+    return [p for (p,) in rows if p not in source_paths and p.endswith(DOC_EXT)]
 
 
 def differ_text(change, want, got):
@@ -150,19 +181,22 @@ def edit_one(name):
     try:
         shutil.copytree(src, p, ignore=lambda d, fs: ["expected"] if d == src else []); git = ("git", "-c", "user.name=t", "-c", "user.email=t")
         run("git", "init", "-q", cwd=p); srcs = sources(p)
-        if not srcs: return name, "failed", "no source file to edit\n"
-        first, last = srcs[0], srcs[-1]; orig = open(f"{p}/{first}", "rb").read()
-        # Fillers are written before the first index and after the list of sources, so the edits never pick them.
-        ext = os.path.splitext(last)[1]; os.makedirs(f"{p}/{FILL}", exist_ok=True)
-        for i in range(fillers(len(srcs))):
-            stem = f"Fill{i}" if ext in (".java", ".cs") else f"fill{i}"
-            with open(f"{p}/{FILL}/{stem}{ext}", "w", encoding="utf-8", newline="") as f: f.write(filler(i, ext))
-        fill0 = f"{p}/{FILL}/fill0{ext}"
-        if name == "calls-values":
-            with open(fill0, "w", encoding="utf-8", newline="") as f: f.write(with_call(filler(0, ext)))
+        first, last = (srcs[0], srcs[-1]) if srcs else (None, None); ext = os.path.splitext(last)[1] if srcs else ""
+        if srcs:
+            orig = open(f"{p}/{first}", "rb").read()
+            # Fillers are written before the first index and after the list of sources, so the edits never pick them.
+            os.makedirs(f"{p}/{FILL}", exist_ok=True)
+            for i in range(fillers(len(srcs))):
+                stem = f"Fill{i}" if ext in (".java", ".cs") else f"fill{i}"
+                with open(f"{p}/{FILL}/{stem}{ext}", "w", encoding="utf-8", newline="") as f: f.write(filler(i, ext))
+            fill0 = f"{p}/{FILL}/fill0{ext}"
+            if name == "calls-values":
+                with open(fill0, "w", encoding="utf-8", newline="") as f: f.write(with_call(filler(0, ext)))
         run("git", "add", "-Af", cwd=p); run(*git, "commit", "-qm", "x", cwd=p)
         ok, got = index(f"{tmp}/i")
         if not ok: return name, "failed", got + "\n"
+        docs = document_files(f"{tmp}/i", set(srcs))
+        if not srcs and not docs: return name, "failed", "no source file to edit\n"
         def comment():
             # As before, the write opens and empties the file before the comment is written.
             with open(f"{p}/{first}", "w", encoding="utf-8", newline="") as f: f.write(add_comment("", first))
@@ -194,7 +228,7 @@ def edit_one(name):
                  (f"comment added at the top of {last}", top_comment, True, False), (f"comment added above the first class or function of {last}", middle_comment, True, True),
                  (f"{FILL}/fill0 no longer calls fill1", without_call, True, True),
                  (f"a comment at the end of {FILL}/fill0 after that", comment_fill0, True, True)]
-        for k, (label, step, edit_step, quiet) in enumerate(steps, 1):
+        for k, (label, step, edit_step, quiet) in enumerate(steps if srcs else [], 1):
             if step() is False: continue
             run("git", "add", "-A", cwd=p)
             ok_fresh, want = index(f"{tmp}/j{k}")
@@ -206,13 +240,28 @@ def edit_one(name):
                 # Lines that move with a comment above a function, or a call that goes from an unread file, must not make following values run again.
                 log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read()
                 if "needs: run" in log: return name, "differs", f"{label}: the log says needs: run\n"
+        # The first two documents: the first gets a copy that gives a link, the second is emptied. Each is checked like a source edit.
+        doc_edits = list(zip(docs[:2], (doc_add, doc_empty)))
+        before, changed = dump(f"{tmp}/i/graph.db"), []
+        for k, (rel, change) in enumerate(doc_edits, len(steps) + 1):
+            with open(f"{p}/{rel}", encoding="utf-8", newline="") as f: text = f.read()
+            with open(f"{p}/{rel}", "w", encoding="utf-8", newline="") as f: f.write(change(text, rel))
+            run("git", "add", "-A", cwd=p)
+            ok_fresh, want = index(f"{tmp}/j{k}")
+            ok, got = index(f"{tmp}/i", edit=True)
+            if not ok_fresh or not ok: return name, "failed", (got if not ok else want) + "\n"
+            if want != got: return name, "differs", differ_text(f"change {k}: {rel} edited", want, got)
+            if whole_line(f"{tmp}/i"): return name, "differs", f"{rel} edited: {whole_line(f'{tmp}/i')}\n"
+            now = dump(f"{tmp}/i/graph.db"); changed.append(now != before); before = now
+        if doc_edits and not any(changed): return name, "failed", f"an edit of {doc_edits[0][0]} changes nothing\n"
         # A comment at the end moves nothing: no step of src/steps/ may run for it.
-        with open(f"{p}/{last}", "a", encoding="utf-8", newline="") as f: f.write("\n" + add_comment("", last))
-        run("git", "add", "-A", cwd=p); ok, got = index(f"{tmp}/i")
-        if ok and whole_line(f"{tmp}/i"): return name, "differs", f"a comment at the end of {last}: {whole_line(f'{tmp}/i')}\n"
-        if ok:
-            log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read(); ran = sorted(set(re.findall(r"^grafel: (\w+): run: (.*)$", log, re.M)))
-            if ran: return name, "differs", f"a comment at the end of {last} made these steps run: {ran}\n"
+        if srcs:
+            with open(f"{p}/{last}", "a", encoding="utf-8", newline="") as f: f.write("\n" + add_comment("", last))
+            run("git", "add", "-A", cwd=p); ok, got = index(f"{tmp}/i")
+            if ok and whole_line(f"{tmp}/i"): return name, "differs", f"a comment at the end of {last}: {whole_line(f'{tmp}/i')}\n"
+            if ok:
+                log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read(); ran = sorted(set(re.findall(r"^grafel: (\w+): run: (.*)$", log, re.M)))
+                if ran: return name, "differs", f"a comment at the end of {last} made these steps run: {ran}\n"
         return name, "same", ""
     finally: shutil.rmtree(tmp, ignore_errors=True)
 
@@ -252,6 +301,11 @@ def cost(names):
     rows = [(sum(holders[f] == 1 for f in forms), secs, name, lines) for name, secs, lang, lines, forms in R]
     for alone, secs, name, lines in sorted(rows, key=lambda r: (r[0], -r[1], r[2])): print(f"{name}  {secs:.1f} s  {lines} lines  alone {alone}")
     print(f"{len(R)} examples, {sum(r[0] == 0 for r in rows)} with nothing of their own")
+
+
+def named(name, word):
+    """A word names an example when it is whole folders of the name: data/sql is not python/data/sqlalchemy."""
+    return re.search(r"(^|/)" + re.escape(word) + r"(/|$)", name) is not None
 
 
 def project(name):
@@ -348,7 +402,7 @@ def main(a):
     words = [x for x in a if x not in ("--write", "--edit", "--cost", "--rules")]; t0 = time.time()
     if write and not words: print("--write needs a name"); return 2
     if write and edit: print("--write and --edit do not go together"); return 2
-    names = all_names(); names = [n for n in names if not words or any(w in n for w in words)]
+    names = all_names(); names = [n for n in names if not words or any(named(n, w) for w in words)]
     if not names: print("no such example"); return 1
     if rules:
         tables = rule_tables()

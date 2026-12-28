@@ -71,6 +71,8 @@ priv fn write_rows(db: bloody.sqlite.Db, root: str, dir: str, pk: Option<Pack>, 
     let removed: Set<u64> = Set.new()
     if usable && restrict {
         write_listed(db, todo, rest, hashes, mut decs, mut keep, dv, ds, dim, mut removed)?
+        // A file that only a step had a node for, and has none now: it stands in no list of changed files.
+        db.exec("delete from searched where file <> 0 and file not in (select id from file)")?
     } else if usable {
         for id in sids {
             if id != 0 && keep.contains(id) { continue }
