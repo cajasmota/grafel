@@ -26,7 +26,7 @@ def items(text):
     return out
 
 
-files = [f for f in glob.glob("**/*.blood", recursive=True) if not f.endswith("_tests.blood")]
+files = [f for f in glob.glob("**/*.blood", recursive=True) if not f.endswith("_tests.blood") and not f.startswith("src/testkit/")]
 F = {f: items(open(f, encoding="utf-8").read()) for f in files}
 NS = {f: re.search(r"(?m)^namespace\s+([\w.]+)", open(f, encoding="utf-8").read())[1] for f in files}
 by = collections.defaultdict(list); spaces = sorted(set(NS.values()), key=len, reverse=True)

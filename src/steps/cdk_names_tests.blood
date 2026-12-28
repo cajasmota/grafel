@@ -2,91 +2,27 @@
 /// TypeScript file concerns cdk only by its modules or when the file uses the CDK.
 namespace grafel.steps
 
-priv fn cn_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let raw = std.sys.Fs.read(path)?
-    std.text.from_utf8_lossy(raw.view_of())
-}
-
-priv fn cn_write(repo: str, rel: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let full = "$repo/$rel"
-    std.sys.Fs.make_dir_all(grafel.files.parent(full.clone()))?
-    std.sys.Fs.write(full, std.bytes.of_str(text))?;
-}
-
-priv fn cn_run(cmd: std.sys.Command) -> str needs { std.sys.Process } fails { std.sys.IoError } {
-    let o = std.sys.Process.run_status(cmd)?
-    let code: i32 = match o.status { .Code { code } => code.to_i32(), _ => 0 - 1 }
-    if code != 0 { fail std.sys.IoError { path: "command failed: ${o.stderr}", kind: .Other { code } } }
-    o.stdout
-}
-
-priv fn cn_git(repo: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError } {
-    let all: Vec<str> = ["-C", repo.clone()]
-    for a in args { all.push(a.clone()) }
-    let _ = cn_run(std.sys.Command { args: move all, ..std.sys.command("git") })?
-}
-
-priv fn cn_save(repo: str, msg: str) needs { std.sys.Process } fails { std.sys.IoError } {
-    cn_git(repo.clone(), ["add", "-A"])?
-    cn_git(repo.clone(), ["-c", "user.name=t", "-c", "user.email=t", "commit", "-qm", msg.clone()])?
-}
-
-priv fn cn_init(repo: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all(repo.clone())?
-    cn_git(repo.clone(), ["init", "-q"])?
-}
-
-priv fn cn_index(repo: str, idx: str, home: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all(home.clone())?
-    let script = "GRAFEL_HOME=\"$$1\" GRAFEL_GRAMMARS=\"$$PWD/grammars/built\" GRAFEL_WORLD_FROM=0 HOME=\"$$1\" GIT_CONFIG_GLOBAL=/dev/null ./grafel index \"$$2\" \"$$3\""
-    let args: Vec<str> = ["-c", script, "sh", home.clone(), repo.clone(), idx.clone()]
-    let _ = cn_run(std.sys.Command { args: move args, ..std.sys.command("sh") })?
-    cn_read("$idx/index.log")?
-}
-
-priv fn cn_dump(idx: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
-    let py = "import sys; sys.path.insert(0, 'tools'); import examples; print(examples.dump(sys.argv[1] + '/graph.db') + examples.searched(sys.argv[1] + '/graph.db'), end='')"
-    let args: Vec<str> = ["-c", py, idx.clone()]
-    cn_run(std.sys.Command { args: move args, ..std.sys.command("python3") })?
-}
-
-priv fn cn_same_fresh(repo: str, idx: str, fresh: str, home: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    let _ = cn_index(repo, fresh.clone(), home)?
-    assert cn_dump(idx)? == cn_dump(fresh)?
-}
-
-priv fn cn_fillers(repo: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    for i in 0..12 {
-        cn_write(repo, "f$i.ts", "export function fill$i() {\n  return $i;\n}\n")?
-    }
-}
-
-priv fn cn_base_app(repo: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    cn_write(repo, "bin/app.ts", "import { App } from 'aws-cdk-lib';\nimport { BaseStack } from '../lib/base';\n\nconst app = new App();\nnew BaseStack(app, 'Base');\n")?
-    cn_write(repo, "lib/base.ts", "import { Stack } from 'aws-cdk-lib';\nimport { Queue } from 'aws-cdk-lib/aws-sqs';\nimport { Construct } from 'constructs';\n\nexport class BaseStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Queue(this, 'Jobs');\n  }\n}\n")?
+priv fn base_app(lab: grafel.testkit.Lab) needs { std.sys.Fs } fails { std.sys.IoError } {
+    lab.write("bin/app.ts", "import { App } from 'aws-cdk-lib';\nimport { BaseStack } from '../lib/base';\n\nconst app = new App();\nnew BaseStack(app, 'Base');\n")?
+    lab.write("lib/base.ts", "import { Stack } from 'aws-cdk-lib';\nimport { Queue } from 'aws-cdk-lib/aws-sqs';\nimport { Construct } from 'constructs';\n\nexport class BaseStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Queue(this, 'Jobs');\n  }\n}\n")?
 }
 
 test "an export in an unread file without CDK does not run cdk" {
     provide { std.sys.Host } {
         let tmp = std.test.TempDir.with_prefix("cn1")?
         defer std.test.TempDir.close_quiet(move tmp)
-        let base = std.test.TempDir.path(tmp)
-        let repo = "$base/repo"
-        let idx = "$base/i"
-        let fresh = "$base/f"
-        let home = "$base/home"
-        cn_init(repo.clone())?
-        cn_write(repo.clone(), "package.json", "{ \"name\": \"app\", \"private\": true }\n")?
-        cn_base_app(repo.clone())?
-        cn_write(repo.clone(), "lib/plain.ts", "export function one(): number {\n  return 1;\n}\n")?
-        cn_fillers(repo.clone())?
-        cn_save(repo.clone(), "first")?
-        let first = cn_index(repo.clone(), idx.clone(), home.clone())?
+        let lab = grafel.testkit.lab("cn1", tmp)?
+        lab.write("package.json", "{ \"name\": \"app\", \"private\": true }\n")?
+        base_app(lab)?
+        lab.write("lib/plain.ts", "export function one(): number {\n  return 1;\n}\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let first = lab.index()?
         assert first.contains("cdk: run")
-        cn_write(repo.clone(), "lib/plain.ts", "export function one(): number {\n  return 1;\n}\n\nexport function editProbe(): number {\n  return 2;\n}\n")?
-        cn_save(repo.clone(), "export")?
-        let log = cn_index(repo.clone(), idx.clone(), home.clone())?
-        cn_same_fresh(repo.clone(), idx.clone(), fresh, home)?
+        lab.write("lib/plain.ts", "export function one(): number {\n  return 1;\n}\n\nexport function editProbe(): number {\n  return 2;\n}\n")?
+        lab.save("export")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
         assert !log.contains("cdk: run")
     }
 }
@@ -95,24 +31,19 @@ test "an unread file that gets a CDK import and an App runs cdk and adds its res
     provide { std.sys.Host } {
         let tmp = std.test.TempDir.with_prefix("cn2")?
         defer std.test.TempDir.close_quiet(move tmp)
-        let base = std.test.TempDir.path(tmp)
-        let repo = "$base/repo"
-        let idx = "$base/i"
-        let fresh = "$base/f"
-        let home = "$base/home"
-        cn_init(repo.clone())?
-        cn_write(repo.clone(), "package.json", "{ \"name\": \"app\", \"private\": true }\n")?
-        cn_base_app(repo.clone())?
-        cn_write(repo.clone(), "lib/extra.ts", "export function unused(): number {\n  return 0;\n}\n")?
-        cn_fillers(repo.clone())?
-        cn_save(repo.clone(), "first")?
-        let first = cn_index(repo.clone(), idx.clone(), home.clone())?
+        let lab = grafel.testkit.lab("cn2", tmp)?
+        lab.write("package.json", "{ \"name\": \"app\", \"private\": true }\n")?
+        base_app(lab)?
+        lab.write("lib/extra.ts", "export function unused(): number {\n  return 0;\n}\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let first = lab.index()?
         assert first.contains("cdk: run")
-        cn_write(repo.clone(), "lib/extra.ts", "import { App, Stack } from 'aws-cdk-lib';\nimport { Bucket } from 'aws-cdk-lib/aws-s3';\nimport { Construct } from 'constructs';\n\nexport class ExtraStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Bucket(this, 'ExtraBucket');\n  }\n}\n\nconst extra = new App();\nnew ExtraStack(extra, 'Extra');\n")?
-        cn_save(repo.clone(), "app")?
-        let log = cn_index(repo.clone(), idx.clone(), home.clone())?
-        cn_same_fresh(repo.clone(), idx.clone(), fresh, home)?
-        assert log.contains("cdk: run") && cn_dump(idx)?.contains("ExtraBucket")
+        lab.write("lib/extra.ts", "import { App, Stack } from 'aws-cdk-lib';\nimport { Bucket } from 'aws-cdk-lib/aws-s3';\nimport { Construct } from 'constructs';\n\nexport class ExtraStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Bucket(this, 'ExtraBucket');\n  }\n}\n\nconst extra = new App();\nnew ExtraStack(extra, 'Extra');\n")?
+        lab.save("app")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("cdk: run") && lab.dump()?.contains("ExtraBucket")
     }
 }
 
@@ -120,24 +51,19 @@ test "a file with a CDK import and no App that gets an App runs cdk and adds the
     provide { std.sys.Host } {
         let tmp = std.test.TempDir.with_prefix("cn3")?
         defer std.test.TempDir.close_quiet(move tmp)
-        let base = std.test.TempDir.path(tmp)
-        let repo = "$base/repo"
-        let idx = "$base/i"
-        let fresh = "$base/f"
-        let home = "$base/home"
-        cn_init(repo.clone())?
-        cn_write(repo.clone(), "package.json", "{ \"name\": \"app\", \"private\": true }\n")?
-        cn_base_app(repo.clone())?
-        cn_write(repo.clone(), "lib/later.ts", "import { App, Stack } from 'aws-cdk-lib';\nimport { Queue } from 'aws-cdk-lib/aws-sqs';\nimport { Construct } from 'constructs';\n\nexport class LaterStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Queue(this, 'LaterQueue');\n  }\n}\n")?
-        cn_fillers(repo.clone())?
-        cn_save(repo.clone(), "first")?
-        let first = cn_index(repo.clone(), idx.clone(), home.clone())?
-        assert first.contains("cdk: run") && !cn_dump(idx)?.contains("LaterQueue")
-        cn_write(repo.clone(), "lib/later.ts", "import { App, Stack } from 'aws-cdk-lib';\nimport { Queue } from 'aws-cdk-lib/aws-sqs';\nimport { Construct } from 'constructs';\n\nexport class LaterStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Queue(this, 'LaterQueue');\n  }\n}\n\nconst later = new App();\nnew LaterStack(later, 'Later');\n")?
-        cn_save(repo.clone(), "app")?
-        let log = cn_index(repo.clone(), idx.clone(), home.clone())?
-        cn_same_fresh(repo.clone(), idx.clone(), fresh, home)?
-        assert log.contains("cdk: run") && cn_dump(idx)?.contains("LaterQueue")
+        let lab = grafel.testkit.lab("cn3", tmp)?
+        lab.write("package.json", "{ \"name\": \"app\", \"private\": true }\n")?
+        base_app(lab)?
+        lab.write("lib/later.ts", "import { App, Stack } from 'aws-cdk-lib';\nimport { Queue } from 'aws-cdk-lib/aws-sqs';\nimport { Construct } from 'constructs';\n\nexport class LaterStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Queue(this, 'LaterQueue');\n  }\n}\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let first = lab.index()?
+        assert first.contains("cdk: run") && !lab.dump()?.contains("LaterQueue")
+        lab.write("lib/later.ts", "import { App, Stack } from 'aws-cdk-lib';\nimport { Queue } from 'aws-cdk-lib/aws-sqs';\nimport { Construct } from 'constructs';\n\nexport class LaterStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Queue(this, 'LaterQueue');\n  }\n}\n\nconst later = new App();\nnew LaterStack(later, 'Later');\n")?
+        lab.save("app")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("cdk: run") && lab.dump()?.contains("LaterQueue")
     }
 }
 
@@ -145,24 +71,19 @@ test "a file that a stack imports a missing name from runs cdk when it gets the 
     provide { std.sys.Host } {
         let tmp = std.test.TempDir.with_prefix("cn4")?
         defer std.test.TempDir.close_quiet(move tmp)
-        let base = std.test.TempDir.path(tmp)
-        let repo = "$base/repo"
-        let idx = "$base/i"
-        let fresh = "$base/f"
-        let home = "$base/home"
-        cn_init(repo.clone())?
-        cn_write(repo.clone(), "package.json", "{ \"name\": \"app\", \"private\": true }\n")?
-        cn_write(repo.clone(), "bin/app.ts", "import { App } from 'aws-cdk-lib';\nimport { StoreStack } from '../lib/store';\n\nconst app = new App();\nnew StoreStack(app, 'Store');\n")?
-        cn_write(repo.clone(), "lib/store.ts", "import { Stack } from 'aws-cdk-lib';\nimport { Bucket } from 'aws-cdk-lib/aws-s3';\nimport { Construct } from 'constructs';\nimport { bucketName } from './second';\n\nexport class StoreStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Bucket(this, 'Data', { bucketName });\n  }\n}\n")?
-        cn_write(repo.clone(), "lib/second.ts", "export function other(): string {\n  return 'other';\n}\n")?
-        cn_fillers(repo.clone())?
-        cn_save(repo.clone(), "first")?
-        let first = cn_index(repo.clone(), idx.clone(), home.clone())?
-        assert first.contains("cdk: run") && !cn_dump(idx)?.contains("orders-store")
-        cn_write(repo.clone(), "lib/second.ts", "export function other(): string {\n  return 'other';\n}\n\nexport const bucketName = 'orders-store';\n")?
-        cn_save(repo.clone(), "name")?
-        let log = cn_index(repo.clone(), idx.clone(), home.clone())?
-        cn_same_fresh(repo.clone(), idx.clone(), fresh, home)?
-        assert log.contains("cdk: run") && cn_dump(idx)?.contains("orders-store")
+        let lab = grafel.testkit.lab("cn4", tmp)?
+        lab.write("package.json", "{ \"name\": \"app\", \"private\": true }\n")?
+        lab.write("bin/app.ts", "import { App } from 'aws-cdk-lib';\nimport { StoreStack } from '../lib/store';\n\nconst app = new App();\nnew StoreStack(app, 'Store');\n")?
+        lab.write("lib/store.ts", "import { Stack } from 'aws-cdk-lib';\nimport { Bucket } from 'aws-cdk-lib/aws-s3';\nimport { Construct } from 'constructs';\nimport { bucketName } from './second';\n\nexport class StoreStack extends Stack {\n  constructor(scope: Construct, id: string) {\n    super(scope, id);\n    new Bucket(this, 'Data', { bucketName });\n  }\n}\n")?
+        lab.write("lib/second.ts", "export function other(): string {\n  return 'other';\n}\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let first = lab.index()?
+        assert first.contains("cdk: run") && !lab.dump()?.contains("orders-store")
+        lab.write("lib/second.ts", "export function other(): string {\n  return 'other';\n}\n\nexport const bucketName = 'orders-store';\n")?
+        lab.save("name")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("cdk: run") && lab.dump()?.contains("orders-store")
     }
 }

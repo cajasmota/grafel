@@ -45,6 +45,7 @@ An edit must give the graph of a new index, row by row, and a run without a chan
 - When in doubt, compute anew. Then make it narrower, with a test in which the kept result would be wrong.
 
 ## Tests
+- Edit tests use the shared helpers in `src/testkit/edits.blood`.
 - One example for a feature: this input, this answer, in the forms that real projects use, with one line that looks alike and must NOT be found. A mistake that is repaired adds a line to an example that exists.
 - No test of wording, comments, other tests, or of a helper that an example already reaches.
 - Run only the proof and the tests of what you changed.
