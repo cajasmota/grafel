@@ -14,12 +14,14 @@ pub struct AwsFact {
     pub event: str,
     pub code: str,
     pub also: str,
+    pub store: str,
 }
 pub struct AwsOut {
     pub ents: Vec<u8>,
     pub links: Vec<u8>,
     pub open: Vec<u8>,
     pub seen: grafel.steps.Seen, pub placed: Set<str>,
+    pub unknown_index: u32,
 }
 struct Res { id: [u8; 16], sub: str, name: str }
 struct Bound { res: str, stages: str }
@@ -177,16 +179,68 @@ fn put_made(mut out: std.bytes.Bytes, m: Made) {
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
-fn aws_pure_env(path: str) -> Option<str> {
-    if path.len() < 4 || path.byte(0) != '$' || path.byte(1) != '{' || path.byte(path.len() - 1) != '}' { return .None }
-    let name = path[2..path.len() - 1].clone()
-    if name == "" { return .None }
+fn aws_env_name_ok(name: str) -> bool {
+    if name == "" { return false }
     for i in 0..name.len() {
         let b = name.byte(i)
         let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128
-        if !ok { return .None }
+        if !ok { return false }
     }
+    true
+}
+fn aws_pure_env(path: str) -> Option<str> {
+    if path.len() < 4 || path.byte(0) != '$' || path.byte(1) != '{' || path.byte(path.len() - 1) != '}' { return .None }
+    let name = path[2..path.len() - 1].clone()
+    if !aws_env_name_ok(name.clone()) { return .None }
     .Some(name)
+}
+fn aws_env_expand(expr: str, u: Unit) -> Vec<str> {
+    let out: Vec<str> = ["".clone()]
+    let n = expr.len()
+    let i: u64 = 0
+    while i < n {
+        if expr.byte(i) == '$' && i + 1 < n && expr.byte(i + 1) == '{' {
+            let j0 = i + 2
+            let j = j0
+            while j < n && expr.byte(j) != '}' { j += 1 }
+            if j >= n { let none: Vec<str> = []; return none }
+            let name = expr[j0..j].clone()
+            if !aws_env_name_ok(name.clone()) { let none: Vec<str> = []; return none }
+            let vals = u.texts.get_cloned(name) ?? []
+            if vals.len() == 0 { let none: Vec<str> = []; return none }
+            let next: Vec<str> = []
+            for oi in 0..out.len() {
+                for vi in 0..vals.len() {
+                    next.push("${out[oi]}${vals[vi]}")
+                }
+            }
+            if next.len() > 64 { let none: Vec<str> = []; return none }
+            out = next
+            i = j + 1
+        } else {
+            let j = i
+            while j < n {
+                if expr.byte(j) == '$' && j + 1 < n && expr.byte(j + 1) == '{' { break }
+                j += 1
+            }
+            let piece = expr[i..j].clone()
+            let next: Vec<str> = []
+            for oi in 0..out.len() {
+                next.push("${out[oi]}${piece}")
+            }
+            out = next
+            i = j
+        }
+    }
+    out
+}
+fn aws_store_name_ok(name: str) -> bool {
+    if !needs_store_index_ok(name.clone()) { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b <= 32 || b == '/' || b == '?' || b == '#' || b == '$' || b == '{' || b == '}' { return false }
+    }
+    true
 }
 fn aws_kind(sub: str) -> str {
     match sub { "table" | "bucket" => "SCOPE.Datastore", "queue" | "topic" | "event-bus" | "stream" => "SCOPE.MessageTopic", _ => "SCOPE.Component" }
@@ -478,7 +532,7 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
     // Files whose absolute line stands in a link: `also` names places.
     let placed: Set<str> = Set.new()
-    let out = AwsOut { ents: [], links: [], open: [], seen: grafel.steps.new_seen(), placed: Set.new() }
+    let out = AwsOut { ents: [], links: [], open: [], seen: grafel.steps.new_seen(), placed: Set.new(), unknown_index: 0 }
     if facts.len() == 0 { return out }
     let c = read_cloud(cdk_e, cdk_l)?
     let looked = grafel.steps.new_seen()
@@ -489,10 +543,13 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
     let name_at: Map<str, bool> = []
     let ident: Map<i64, [u8; 16]> = []
     let opaths: Map<i64, str> = []
+    let store_used: Map<str, bool> = []
+    let unknown_index: u32 = 0
     // A setting that the reachable functions do set wins over its written fallback text.
     let env_known: Map<(i64, str, u32), bool> = []
     for fi in 0..facts.len() {
         let f = facts[fi]
+        if f.store != "" { continue }
         if aws_pure_env(f.path.clone()) is .Some(var) {
             let units = reach.get_cloned(f.origin) ?? []
             for ui in units {
@@ -504,13 +561,21 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
         }
     }
     for f in facts {
-        let .Some(op) = aws_op(r, f.verb.clone()) else { continue }
-        let kind = link_kind(op.access.clone())
-        let service = op.service.clone()
-        let sub = kind_of_service(service.clone())
-        if service == "events" && f.path == "default" { continue }
-        if aws_pure_env(f.path.clone()) is .None {
-            if env_known.contains((f.origin, f.verb.clone(), f.call_line)) { continue }
+        let store = f.store.clone()
+        let kind = ""
+        let service = ""
+        let access = ""
+        if store == "" {
+            let .Some(op) = aws_op(r, f.verb.clone()) else { continue }
+            kind = link_kind(op.access.clone())
+            service = op.service.clone()
+            access = op.access.clone()
+            if service == "events" && f.path == "default" { continue }
+            if aws_pure_env(f.path.clone()) is .None {
+                if env_known.contains((f.origin, f.verb.clone(), f.call_line)) { continue }
+            }
+        } else {
+            kind = store.clone()
         }
         let from_id = if ident.contains(f.origin) {
             ident.get_cloned(f.origin) ?? [0u8; 16]
@@ -539,14 +604,27 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
         for x in f.also.split(",") { if x.contains(":") { let _ = placed.insert(x[0..x.len() - x.split(":")[x.split(":").len() - 1].len() - 1].clone()) } }
         let code = grafel.lean.link_line_code(line, src_line)
         let targets: Vec<(Res, str, str)> = []
-        if aws_pure_env(f.path.clone()) is .Some(var) {
+        if store != "" {
+            let units = reach.get_cloned(f.origin) ?? []
+            for ui in units {
+                let u = c.units[ui.to_u64()]
+                let names = aws_env_expand(f.path.clone(), u)
+                for nm in names {
+                    if aws_store_name_ok(nm.clone()) {
+                        let tid = grafel.steps.entity_id("SCOPE.Datastore", nm.clone(), "", "")
+                        targets.push((Res { id: tid, sub: "table".clone(), name: nm.clone() }, u.stages.clone(), u.name.clone()))
+                    }
+                }
+            }
+            if targets.len() == 0 { unknown_index += 1 }
+        } else if aws_pure_env(f.path.clone()) is .Some(var) {
             let units = reach.get_cloned(f.origin) ?? []
             for ui in units {
                 let u = c.units[ui.to_u64()]
                 if u.vars.get_cloned(var.clone()) is .Some(list) {
                     for b in list {
                         let .Some(res) = c.res.get_view(b.res) else { continue }
-                        if res.sub != sub { continue }
+                        if res.sub != kind_of_service(service.clone()) { continue }
                         targets.push((Res { id: res.id, sub: res.sub.clone(), name: res.name.clone() }, b.stages.clone(), u.name.clone()))
                     }
                 } else if u.texts.get_cloned(var.clone()) is .Some(list) {
@@ -572,7 +650,8 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
         for t in targets {
             let tid = t.0.id
             let key = "${grafel.wire.hex(from_id)}|${grafel.wire.hex(tid)}|$kind"
-            let selected = selected_by(c, f.event.clone(), Res { id: tid, sub: t.0.sub.clone(), name: t.0.name.clone() }, service.clone(), op.access.clone())
+            let selected = selected_by(c, f.event.clone(), Res { id: tid, sub: t.0.sub.clone(), name: t.0.name.clone() }, service.clone(), access.clone())
+            if store != "" { let _ = store_used.insert(t.0.name.clone(), true) }
             let also = f.also.clone()
             match at.get_cloned(key.clone()) {
                 .Some(i0) => {
@@ -623,6 +702,13 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
             if used.contains(grafel.wire.hex(r.id)) { put_entity(mut eb, r) }
         }
     }
+    let skeys: Vec<str> = []
+    for k in store_used.keys_view() { skeys.push(k.clone()) }
+    skeys.sort_by { a, b => a.cmp(b) }
+    for k in skeys {
+        let props: Vec<(str, str)> = []
+        grafel.facts.put_entity(mut eb, "SCOPE.Datastore", k.clone(), "", "", "table", grafel.languages.docs_slot_lang(), 0, move props)
+    }
     let lb = std.bytes.Bytes.new()
     links.sort_by { a, b =>
         let c1 = std.slice.cmp(a.from, b.from)
@@ -632,5 +718,5 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
         } else { c1 }
     }
     for m in links { put_made(mut lb, m) }
-    AwsOut { ents: eb.into_vec(), links: lb.into_vec(), open: [], seen: looked, placed }
+    AwsOut { ents: eb.into_vec(), links: lb.into_vec(), open: [], seen: looked, placed, unknown_index }
 }

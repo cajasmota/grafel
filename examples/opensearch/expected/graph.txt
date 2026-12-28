@@ -1,60 +1,115 @@
-Dao.Bulk -CALLS-> outside ext:net/http.NewRequest  :36
-Dao.Bulk -WRITES-> orders  :35
-Dao.BulkNoIndex -CALLS-> outside ext:net/http.NewRequest  :52
-Dao.Catalog -CALLS-> outside ext:net/http.NewRequest  :56
-Dao.Catalog -REQUESTS-> http:GET:/catalog/_search  :55
-Dao.Count -CALLS-> outside ext:net/http.NewRequest  :28
-Dao.Count -READS-> orders  :27
-Dao.Find -CALLS-> outside ext:net/http.NewRequest  :15
-Dao.Find -CALLS-> outside ext:strings.NewReader  :15
-Dao.Find -READS-> orders  :14
-Dao.Get -CALLS-> outside ext:net/http.NewRequest  :24
-Dao.Get -READS-> orders  :23
-Dao.Guest -CALLS-> outside ext:net/http.NewRequest  :44
-Dao.Guest -REQUESTS-> http:POST:/Guest/_search  :43
-Dao.Save -CALLS-> outside ext:net/http.NewRequest  :20
-Dao.Save -CALLS-> outside ext:strings.NewReader  :20
-Dao.Save -WRITES-> orders  :19
-Dao.Scroll -CALLS-> outside ext:net/http.NewRequest  :48
-Dao.Unknown -CALLS-> outside ext:net/http.NewRequest  :40
-Dao.Update -CALLS-> outside ext:net/http.NewRequest  :32
-Dao.Update -WRITES-> orders  :31
+Dao.Bulk -CALLS-> outside ext:net/http.NewRequest  :45
+Dao.Bulk -WRITES-> orders  :44
+Dao.BulkNoIndex -CALLS-> outside ext:net/http.NewRequest  :61
+Dao.Catalog -CALLS-> outside ext:net/http.NewRequest  :65
+Dao.Catalog -REQUESTS-> http:GET:/catalog/_search  :64
+Dao.Count -CALLS-> outside ext:net/http.NewRequest  :37
+Dao.Count -READS-> orders  :36
+Dao.Find -CALLS-> outside ext:net/http.NewRequest  :20
+Dao.Find -CALLS-> outside ext:strings.NewReader  :20
+Dao.Find -READS-> orders  :15
+Dao.Find -READS-> visits  :20
+Dao.Get -CALLS-> outside ext:net/http.NewRequest  :33
+Dao.Get -READS-> orders  :32
+Dao.Guest -CALLS-> outside ext:net/http.NewRequest  :53
+Dao.Guest -REQUESTS-> http:POST:/Guest/_search  :52
+Dao.Save -CALLS-> outside ext:net/http.NewRequest  :29
+Dao.Save -CALLS-> outside ext:strings.NewReader  :29
+Dao.Save -WRITES-> visits  :29
+Dao.Scroll -CALLS-> outside ext:net/http.NewRequest  :57
+Dao.Unknown -CALLS-> outside ext:net/http.NewRequest  :49
+Dao.Update -CALLS-> outside ext:net/http.NewRequest  :41
+Dao.Update -WRITES-> orders  :40
+Fill -RUNS-> main  :10
+Handler -CALLS-> Dao.Find  :14
+Handler -CALLS-> Dao.Save  :14
+Handler -CALLS-> outside ext:os.Getenv  :13
+Handler -CALLS-> outside ext:os.Getenv  :13
+Handler -CREATES-> Dao  :13
+Handler -CREATES-> Dao  :13
+Handler -WRITES-> orders  :12
+Search -RUNS-> main  :9
+SearchStack -EXTENDS-> outside ext:Stack  :6
+app.ts -CREATES-> SearchStack  :14
+app.ts -IMPORTS-> config.ts  :1
+app.ts -IMPORTS-> outside ext:@aws-cdk/aws-lambda-go-alpha  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:constructs  :1
 catalogHandler -CALLS-> outside ext:any.json  :12
 catalogHandler -IMPLEMENTS-> http:GET:/catalog/_search  :15
 dao.go -IMPORTS-> outside ext:net/http  :1
 dao.go -IMPORTS-> outside ext:strings  :1
 endpoint http:GET:/catalog/_search  web/search.ts:15
 endpoint http:POST:/Guest/_search  -:0
-fact Dao.Bulk base = {}
-fact Dao.Catalog base = {}
-fact Dao.Count base = {}
-fact Dao.Find base = {}
-fact Dao.Get base = {}
-fact Dao.Save base = {}
-fact Dao.Update base = {}
+fact Dao.Bulk base = ${D}
+fact Dao.Catalog base = ${D}
+fact Dao.Count base = ${D}
+fact Dao.Find base = ${D}
+fact Dao.Find file = src/dao.go
+fact Dao.Find for = Search
+fact Dao.Get base = ${D}
+fact Dao.Save file = src/dao.go
+fact Dao.Save for = Fill
+fact Dao.Update base = ${D}
+fact Fill app = infra/app.ts
+fact Fill app_stages = -
+fact Fill path = Search/Fill
+fact Fill vars = OPENSEARCH_INDEX=visits
+fact Handler base = ${D}
+fact Search app = infra/app.ts
+fact Search app_stages = -
+fact Search path = Search/Search
+fact Search vars = OPENSEARCH_INDEX=visits
 fact search calls left out = 1
 fact search.ts calls left out = 1
 field Dao.Domain: string  :11
+field Dao.Index: string  :12
+field config.ts.options: -  :0
+field options.index: -  :1
 field search.ts.app: -  :0
 field search.ts.host: -  :0
+file app.ts  -:0
+file config.ts  -:0
 file dao.go  -:0  [example.com/opensearch/src]
+file main.go  -:0  [example.com/opensearch/src/fill]
+file main.go  -:0  [example.com/opensearch/src/search]
 file search.ts  -:0
-function Dao.Bulk  src/dao.go:35
-function Dao.BulkNoIndex  src/dao.go:51
-function Dao.Catalog  src/dao.go:55
-function Dao.Count  src/dao.go:27
-function Dao.Find  src/dao.go:14
-function Dao.Get  src/dao.go:23
-function Dao.Guest  src/dao.go:43
-function Dao.Save  src/dao.go:19
-function Dao.Scroll  src/dao.go:47
-function Dao.Unknown  src/dao.go:39
-function Dao.Update  src/dao.go:31
+function Dao.Bulk  src/dao.go:44
+function Dao.BulkNoIndex  src/dao.go:60
+function Dao.Catalog  src/dao.go:64
+function Dao.Count  src/dao.go:36
+function Dao.Find  src/dao.go:15
+function Dao.Get  src/dao.go:32
+function Dao.Guest  src/dao.go:52
+function Dao.Save  src/dao.go:24
+function Dao.Scroll  src/dao.go:56
+function Dao.Unknown  src/dao.go:48
+function Dao.Update  src/dao.go:40
+function Handler  src/fill/main.go:12
+function Handler  src/search/main.go:12
+function SearchStack.constructor  infra/app.ts:7
 function catalogHandler  web/search.ts:11
+function main  src/fill/main.go:18
+function main  src/search/main.go:18
 function search  web/search.ts:5
+job Fill  infra/app.ts:10
+job Search  infra/app.ts:9
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :19
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :19
+main -MAY_CALL-> Handler  :19
+main -MAY_CALL-> Handler  :19
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
 search -READS-> orders  :5
 search.ts -CALLS-> outside ext:express.default.express  :9
 search.ts -IMPORTS-> outside ext:express  :1
 search.ts -MAY_CALL-> catalogHandler  :15
 table orders  -:0
+table visits  -:0
 type Dao  src/dao.go:10
+type SearchStack  infra/app.ts:6
+type options  infra/config.ts:1

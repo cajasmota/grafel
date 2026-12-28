@@ -1,4 +1,4 @@
-package app
+package data
 
 import (
 	"net/http"
@@ -9,15 +9,24 @@ const index = "orders"
 
 type Dao struct {
 	Domain string
+	Index  string
 }
 
 func (d Dao) Find(q string) {
-	req, _ := http.NewRequest(http.MethodPost, d.Domain+"/"+index+"/_search", strings.NewReader(q))
+	idx := d.Index
+	if idx == "" {
+		idx = index
+	}
+	req, _ := http.NewRequest(http.MethodPost, d.Domain+"/"+idx+"/_search", strings.NewReader(q))
 	_ = req
 }
 
 func (d Dao) Save(id string, b string) {
-	http.NewRequest(http.MethodPut, d.Domain+"/"+index+"/_doc/"+id, strings.NewReader(b))
+	idx := d.Index
+	if idx == "" {
+		idx = index
+	}
+	http.NewRequest(http.MethodPut, d.Domain+"/"+idx+"/_doc/"+id, strings.NewReader(b))
 }
 
 func (d Dao) Get(id string) {

@@ -209,7 +209,7 @@ test "path_of example query and tail" {
     assert p3 == "/x" && !t3
     let v3 = cat(mut vs, [s(mut vs, "/api/"), set(mut vs, "API"), s(mut vs, "/z")])
     let (p4, t4) = path_of(expand(mut vs, v3)[0].view_of())
-    assert p4 == "/api/{}/z" && !t4
+    assert p4 == "/api/$${API}/z" && !t4
 }
 fn join_fact(depth: u32, call_line: u32) -> PartFact {
     PartFact { file: "a.go", fname: "f", line: 3, gives: "aws", verb: "PUT", path: "bucket", when: "",

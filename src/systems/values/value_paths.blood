@@ -215,6 +215,12 @@ pub fn path_of(toks: [Tok]) -> (str, bool) {
         if t.kind == TOK_TEXT {
             let piece = std.bytes.of_str(t.text)
             for b in piece { bytes.push(b) }
+        } else if t.kind == TOK_SET {
+            bytes.push('$')
+            bytes.push('{')
+            let piece = std.bytes.of_str(t.text)
+            for b in piece { bytes.push(b) }
+            bytes.push('}')
         } else {
             bytes.push(1)
         }

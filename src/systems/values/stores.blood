@@ -1,0 +1,39 @@
+/// Requests to an index store: which index an address names, and whether it is read or written (`stores` in rules/needs/http.json).
+namespace grafel.values
+
+fn needs_store_index_ok(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' { return false }
+    }
+    true
+}
+
+fn needs_store_raw_index(hr: HttpRules, verb: str, path: str) -> Option<(str, str)> {
+    if hr.stores.len() == 0 { return .None }
+    let segs = needs_segs(path)
+    for rule in hr.stores {
+        if rule.verbs.len() > 0 && !rule.verbs.contains(verb.clone()) { continue }
+        for k in 0..segs.len() {
+            if segs[k] != rule.segment { continue }
+            if k == 0 { return .Some(("".clone(), rule.link.clone())) }
+            return .Some((segs[k - 1].clone(), rule.link.clone()))
+        }
+    }
+    .None
+}
+
+/// The link and the index of a store request, or None. An index that has an unknown part is "{}".
+fn needs_store(hr: HttpRules, verb: str, path: str) -> Option<(str, str)> {
+    match needs_store_raw_index(hr, verb, path) {
+        .None => .None,
+        .Some(x) => {
+            let idx = x.0
+            if idx == "" { return .Some(("{}".clone(), x.1)) }
+            if idx.contains("{}") { return .Some(("{}".clone(), x.1)) }
+            if needs_store_index_ok(idx.clone()) { return .Some((idx, x.1)) }
+            .None
+        }
+    }
+}
