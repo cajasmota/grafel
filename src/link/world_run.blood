@@ -34,6 +34,8 @@ pub fn world_make(dir: str, lang: str, files: [str], instead: Map<str, Vec<u8>>)
     // TypeScript reads the files of its CDK apps from here (syntax.extra), so a world without them links other things.
     let extra = "$dir/$lang/syntax.extra"
     if std.sys.Fs.exists(extra.clone())? { std.sys.Fs.write("$out/syntax.extra", std.sys.Fs.read(extra)?)? }
+    let pages = "$dir/$lang/pages.facts"
+    if std.sys.Fs.exists(pages.clone())? { std.sys.Fs.write("$out/pages.facts", std.sys.Fs.read(pages)?)? }
     for name in ["files.record", "files.run"] {
         let from = "$dir/$name"
         if std.sys.Fs.exists(from.clone())? { std.sys.Fs.write("$root/$name", std.sys.Fs.read(from)?)? }

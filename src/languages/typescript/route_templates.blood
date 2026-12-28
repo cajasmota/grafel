@@ -95,7 +95,7 @@ priv fn route_tpl_value(value: str, binding: bool) -> Option<str> {
     nav_normalize(v)
 }
 
-priv fn route_tpl_walk(t: grafel.documents.Tree, node: u32, attr: str, mut out: Vec<(str, u32)>) {
+pub fn route_tpl_walk(t: grafel.documents.Tree, node: u32, attr: str, mut out: Vec<(str, u32)>) {
     for c in grafel.documents.children(t, node) {
         if grafel.documents.kind_at(t, c) != grafel.documents.MAP { continue }
         for a in grafel.documents.children(t, c) {
@@ -119,7 +119,7 @@ priv fn route_tpl_walk(t: grafel.documents.Tree, node: u32, attr: str, mut out: 
 
 /// Adds the routerLink requests of the HTML templates that components name.
 pub fn route_template_navs(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTable], rows: [grafel.wire.Row], path: str,
-    mut navs: Vec<NavReq>) needs { std.sys.Fs } fails { grafel.wire.Corrupt }
+    pages: Map<str, Vec<PageRow>>, mut navs: Vec<NavReq>) fails { grafel.wire.Corrupt }
 {
     let fi = r.fi
     for i in 0..rows.len() {
@@ -135,13 +135,10 @@ pub fn route_template_navs(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTa
         if url == "" { continue }
         let dir = grafel.files.parent(path.clone())
         let rel = if dir == "" { url.clone() } else { grafel.types.join_path(dir.clone(), url.clone()) }
-        let full = if r.root == "" { rel.clone() } else { "${r.root}/$rel" }
-        let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(full)?) } catch { std.sys.IoError { .. } => .None }
-        let .Some(raw) = bytes else { continue }
-        let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read_html(raw.view_of())?) } catch {
-            grafel.documents.Bad { .. } => .None,
+        let found = match pages.get_view(rel) {
+            .Some(v) => v,
+            .None => continue,
         }
-        let .Some(tp) = tree else { continue }
         let tid: u32 = grafel.types.NONE
         for k in 0..r.p.files[fi.to_u64()].types.len() {
             let t0 = r.p.files[fi.to_u64()].types[k]
@@ -156,10 +153,9 @@ pub fn route_template_navs(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTa
         for ti in 0..tables.len() {
             let t = tables[ti]
             if t.path_key == "" || t.navigation.attribute == "" || t.navigation.tags.len() > 0 { continue }
-            let found: Vec<(str, u32)> = []
-            route_tpl_walk(tp.clone(), 0, t.navigation.attribute.clone(), mut found)
             for k in 0..found.len() {
-                navs.push(NavReq { fi, from, line: found[k].1, pattern: found[k].0.clone(), table: ti.to_u32() })
+                if found[k].attr != t.navigation.attribute { continue }
+                navs.push(NavReq { fi, from, line: found[k].line, pattern: found[k].value.clone(), table: ti.to_u32() })
             }
         }
     }

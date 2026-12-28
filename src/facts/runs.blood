@@ -6,7 +6,7 @@ namespace grafel.facts
 priv fn record_name() -> str { "run.record" }
 
 /// The inputs of one run: the root (as given), the output folder, the grammar pack, the language and the options.
-pub struct Plan { root: str, dir: str, pack: str, lang: grafel.syntax.Lang, no_calls: bool = false, lean: bool = false, inputs: Vec<str> = [] }
+pub struct Plan { root: str, dir: str, pack: str, lang: grafel.syntax.Lang, no_calls: bool = false, lean: bool = false, inputs: Vec<str> = [], watch: Vec<str> = [] }
 
 /// One record entry to check: 1 a source, 2 a go.mod file of a Go repository, 3 an output.
 priv struct Want { kind: u8, name: str }
@@ -101,6 +101,7 @@ priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFl
 /// Every output a run leaves in its folder. Without `graph` the folder holds one language of several, and no graph.
 priv fn outputs(l: grafel.syntax.Lang, graph: bool = true, lean: bool = false) -> Vec<str> {
     let out: Vec<str> = ["syntax.facts", "syntax.index", "syntax.text"]
+    if grafel.resolve.typescript.has_pages_kind(l) { out.push("pages.facts") }
     if lean { out.push("lean.facts") }
     if graph { for f in old_graph_files() { out.push(f.clone()) } }
     out.push("src.path")
@@ -112,6 +113,7 @@ priv fn run_wanted(p: Plan, sources: [str], graph: bool) -> Vec<Want> {
     let out: Vec<Want> = []
     for s in sources { out.push(Want { kind: 1, name: s.clone() }) }
     for t in p.inputs { out.push(Want { kind: 2, name: t.clone() }) }
+    for t in p.watch { out.push(Want { kind: 4, name: t.clone() }) }
     for o in outputs(p.lang, graph, p.lean) { out.push(Want { kind: 3, name: o.clone() }) }
     out
 }
@@ -219,6 +221,11 @@ priv fn entry_ok(p: Plan, e: Ent, now: Option<Stamp>, gv: GitView) -> bool needs
         match now {
             .None => false,
             .Some(s) => same(s, e.stamp) || (e.name == "syntax.facts" && digest_of(path)? == e.digest),
+        }
+    } else if e.kind == 4 {
+        match now {
+            .None => !e.present,
+            .Some(s) => e.present && same(s, e.stamp),
         }
     } else {
         let path = std.path.join(p.root, e.name)
@@ -387,7 +394,7 @@ priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool 
                 // Git lists it and it is not there: a link that leads nowhere, or a removal git was not told of.
                 .None => present = false,
             }
-        } else if kind == 2 {
+        } else if kind == 2 || kind == 4 {
             match before[i].stamp {
                 .Some(s) => { stamp = s; digest = before[i].digest ?? digest }
                 .None => present = false,

@@ -123,7 +123,7 @@ priv fn left_out_of_copy(name: str, depth: u64) -> bool {
 /// `stage-facts <lang> <root> <dir>`: extracts the facts of one language and writes its log lines.
 priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat , grafel.places.PlacesWin }
     fails { Usage, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadGrammar,
-        bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName } {
+        bloody.treesitter.BadQuery, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed, grafel.wire.Corrupt, bloody.treesitter.NoSuchName, grafel.rules.BadRule } {
     let l = lang_of(lang)?
     // The record of the folder is trusted only for the plan it was made from (`who`): the same as the run's record.
     let p = plan(lang, root, dir, no_calls)?
@@ -150,7 +150,10 @@ priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files:
     }
     let s = grafel.facts.write(root, dir, grammar_root()?, l, grafel.facts.Options { no_calls, who, now }, sources, gv)?
     // The trees of the files CDK needs that have no facts, when there is CDK (docs/formats.md, the calls tree).
-    if l == .TypeScript { grafel.cdk.discover(root, dir, pack_of(l)?, files)? }
+    if l == .TypeScript {
+        let _ = grafel.resolve.typescript.pages_write(root.clone(), dir.clone(), names.view_of())?
+        grafel.cdk.discover(root, dir, pack_of(l)?, files)?
+    }
     // Resolve reads the repository root from src.path to find the input files of the table.
     grafel.facts.write_publish("$dir/src.path", std.bytes.of_str(root))?
     let logdir = grafel.facts.list_into(dir.clone(), lang.clone(), s.anew.clone(), s.before.view_of())?

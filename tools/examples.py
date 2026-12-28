@@ -243,6 +243,32 @@ def edit_one(name):
                 # Lines that move with a comment above a function, or a call that goes from an unread file, must not make following values run again.
                 log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read()
                 if "needs: run" in log: return name, "differs", f"{label}: the log says needs: run\n"
+        if name == "typescript/angular":
+            page = "src/routing/login.component.html"
+            def page_append_comment():
+                with open(f"{p}/{page}", encoding="utf-8", newline="") as f: text = f.read()
+                with open(f"{p}/{page}", "w", encoding="utf-8", newline="") as f: f.write(text + "<!-- edit -->\n")
+            def page_change_link():
+                with open(f"{p}/{page}", encoding="utf-8", newline="") as f: text = f.read()
+                if 'routerLink="/login"' not in text: return False
+                with open(f"{p}/{page}", "w", encoding="utf-8", newline="") as f: f.write(text.replace('routerLink="/login"', 'routerLink="/orders/listing"', 1))
+            page_steps = [("a comment at the end of " + page, page_append_comment, True), ("routerLink changed in " + page, page_change_link, False)]
+            for k, (label, step, quiet) in enumerate(page_steps, 100):
+                if step() is False: continue
+                run("git", "add", "-A", cwd=p)
+                ok_fresh, want = index(f"{tmp}/j{k}")
+                ok, got = index(f"{tmp}/i", edit=True)
+                if not ok_fresh or not ok: return name, "failed", (got if not ok else want) + "\n"
+                if want != got: return name, "differs", differ_text(label, want, got)
+                if whole_line(f"{tmp}/i"): return name, "differs", f"{label}: {whole_line(f'{tmp}/i')}\n"
+                log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read()
+                if quiet:
+                    if "grafel: typescript: linked whole:" in log or "grafel: needs: run:" in log:
+                        return name, "differs", f"{label}: the log says linked whole or needs ran\n{log[-2000:]}"
+                    if "grafel: typescript: linked " in log:
+                        return name, "differs", f"{label}: typescript was linked\n{log[-2000:]}"
+                elif not re.search(r"^grafel: typescript: linked ", log, re.M):
+                    return name, "differs", f"{label}: typescript was not linked\n{log[-2000:]}"
         # The first two documents: the first gets a copy that gives a link, the second is emptied. Each is checked like a source edit.
         doc_edits = [] if name in SHORT else list(zip(docs[:2], (doc_add, doc_empty)))
         before, changed = dump(f"{tmp}/i/graph.db"), []

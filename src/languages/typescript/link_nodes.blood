@@ -67,7 +67,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
 }
 
 priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], lit: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx, queries: QueryCtx,
-    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut walk: RouteWalk, mut st: Stats, mut f: grafel.lean.Facts, mut litdeps: Map<u64, Vec<LitDep>>)
+    tables: [grafel.linkrules.RouteTable], pages: Map<str, Vec<PageRow>>, mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut walk: RouteWalk, mut st: Stats, mut f: grafel.lean.Facts, mut litdeps: Map<u64, Vec<LitDep>>)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     walk.out = RouteOut { base: fi, by_file: false, discover: false }
@@ -167,7 +167,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     route_links(mut r, p, fi, tables, path.clone(), mut cache, mut walk.outs[oi], mut st.rules)?
     route_object_links(mut r, p, tables, path.clone(), rows.view_of(), mut cache, mut walk, false, mut st)?
     if route_lazy_may(tables, rows.view_of()) { walk.lazy.push(fi) }
-    route_template_navs(mut r, p, tables, rows.view_of(), path.clone(), mut navs)?
+    route_template_navs(mut r, p, tables, rows.view_of(), path.clone(), pages, mut navs)?
     let ftypes = r.p.files[fi.to_u64()].types.clone()
     for k in 0..ftypes.len() {
         let tid = ftypes[k]
@@ -226,11 +226,12 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         walk.outs.push(grafel.linkout.LOut { links: [], ents: [], texts: [] })
     }
     let route_tables = grafel.linkrules.read_route_tables("rules/typescript")?
+    let pages = grafel.resolve.typescript.pages_load(dir)?
     let route_cache = grafel.linkrules.new_route_cache()
     let navs: Vec<NavReq> = []
     for fi in 0..r.p.files.len() {
         if fi % 256 == 0 { remap(mut r, dir)? }
-        resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, queries, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps)?
+        resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, queries, route_tables, pages, mut route_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps)?
     }
     if litdeps.len() > 0 { remap(mut r, dir)? }
     literal_call_links(mut r, p, lit.view_of(), mut litdeps, mut rows, mut spare, mut walk, mut st)?

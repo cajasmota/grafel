@@ -11,6 +11,7 @@ priv fn lean_results() -> Vec<str> { ["communities", "flows", "cycles", "modules
 /// the repository, and the input files of its language from the table (rules/inputs.json).
 pub fn resolve_inputs(lang: str, dir: str, files: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let out: Vec<str> = [std.path.join(dir, "syntax.facts"), std.path.join(dir, "syntax.extra")]
+    if grafel.resolve.typescript.has_pages_lang(lang.clone()) { out.push(std.path.join(dir, "pages.facts")) }
     let at = std.path.join(dir, "src.path")
     if std.sys.Fs.exists(at)? {
         out.push(at.clone())

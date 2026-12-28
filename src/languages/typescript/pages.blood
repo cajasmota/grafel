@@ -1,0 +1,177 @@
+/// The navigation rows of the HTML pages, written beside the TypeScript facts and read by the linker.
+namespace grafel.resolve.typescript
+
+/// One navigation attribute of one page: its attribute name, normalized address and line.
+pub struct PageRow { pub attr: str, pub value: str, pub line: u32 }
+
+struct PageKept { stamp: grafel.facts.Stamp, rows: Vec<PageRow> }
+
+const PAGES_MARKS_FORM: u8 = 1
+
+/// Whether this language's facts have pages beside them.
+pub fn has_pages_kind(l: grafel.syntax.Lang) -> bool { l == .TypeScript }
+
+/// Whether this language's name has pages beside its facts.
+pub fn has_pages_lang(lang: str) -> bool { lang == "typescript" }
+
+/// The pages of the run: names ending in .html or .htm, sorted by path.
+pub fn pages_of(names: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in names {
+        if n.ends_with(".html") || n.ends_with(".htm") { out.push(n.clone()) }
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+/// The navigation attributes that the route tables name for templates.
+fn nav_attrs(tables: [grafel.linkrules.RouteTable]) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in tables {
+        if t.path_key == "" || t.navigation.attribute == "" || t.navigation.tags.len() > 0 { continue }
+        let attr = t.navigation.attribute.clone()
+        if !out.contains(attr.clone()) { out.push(attr) }
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+/// The rows of one page for the attributes, sorted by attribute, value and line.
+fn page_rows(root: str, path: str, attrs: [str]) -> Vec<PageRow> needs { std.sys.Fs } {
+    let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read("$root/$path")?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = bytes else { return [] }
+    let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read_html(raw.view_of())?) } catch {
+        grafel.documents.Bad { .. } => .None,
+    }
+    let .Some(tp) = tree else { return [] }
+    let out: Vec<PageRow> = []
+    for attr in attrs {
+        let found: Vec<(str, u32)> = []
+        route_tpl_walk(tp.clone(), 0, attr.clone(), mut found)
+        for i in 0..found.len() {
+            out.push(PageRow { attr: attr.clone(), value: found[i].0.clone(), line: found[i].1 })
+        }
+    }
+    out.sort_by { a, b => a.attr.cmp(b.attr).then(a.value.cmp(b.value)).then(a.line.cmp(b.line)) }
+    out
+}
+
+/// The sha256 of pages.facts, or zeros when it is not there.
+fn current_sum(dir: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists("$dir/pages.facts")? { return [0; 32] }
+    grafel.facts.digest_of("$dir/pages.facts")?
+}
+
+/// The kept rows of the last run, when pages.marks is sealed, of this form, for these attributes and for these bytes of pages.facts.
+fn load_marks(dir: str, sum: [u8; 32], attrs: str) -> Map<str, PageKept> needs { std.sys.Fs } {
+    let out: Map<str, PageKept> = []
+    try {
+        let raw = grafel.files.unseal("$dir/pages.marks")?
+        let b = raw.view_of()
+        if b.len() < 5 + 32 || !b.starts_with(b"GPPK") || b[4] != PAGES_MARKS_FORM { return out }
+        let at: u64 = 5
+        for i in 0..32 { if b[at + i] != sum[i] { return out } }
+        at += 32
+        if grafel.wire.get_text(b, mut at)? != attrs { return out }
+        let n = grafel.wire.get_uvarint(b, mut at)?
+        for _ in 0..n {
+            let path = grafel.wire.get_text(b, mut at)?
+            let stamp = grafel.facts.get_stamp(b, mut at)?
+            let nr = grafel.wire.get_uvarint(b, mut at)?
+            let rows: Vec<PageRow> = []
+            for _ in 0..nr {
+                let attr = grafel.wire.get_text(b, mut at)?
+                let value = grafel.wire.get_text(b, mut at)?
+                let line = grafel.wire.get_uvarint(b, mut at)?.to_u32()
+                rows.push(PageRow { attr, value, line })
+            }
+            out.insert(path, PageKept { stamp, rows })
+        }
+    } catch {
+        std.sys.IoError { .. } => return out,
+        grafel.wire.Corrupt { .. } => return out,
+    }
+    out
+}
+
+/// Writes `dir/pages.facts` from the pages and the route tables, and the record of the pages whose rows are known.
+/// A page whose stamp is the one of the record is kept without opening the file.
+pub fn pages_write(root: str, dir: str, names: [str]) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let pages = pages_of(names)
+    let attrs: Vec<str> = []
+    if pages.len() > 0 {
+        let tables = grafel.linkrules.read_route_tables("rules/typescript")?
+        attrs = nav_attrs(tables.view_of())
+    }
+    let old: Map<str, PageKept> = if pages.len() > 0 && attrs.len() > 0 {
+        load_marks(dir.clone(), current_sum(dir.clone())?, std.text.join(attrs.clone(), " "))
+    } else {
+        []
+    }
+    let out = std.bytes.Bytes.new()
+    let kept: Map<str, PageKept> = []
+    for page in pages.clone() {
+        let stamp = grafel.facts.stamp_at("$root/$page")?
+        let .Some(st) = stamp else { continue }
+        let rows: Vec<PageRow> = match old.get_view(page.clone()) {
+            .Some(k) => if grafel.facts.same_stamp(k.stamp, st) {
+                k.rows.clone()
+            } else if attrs.len() > 0 {
+                page_rows(root.clone(), page.clone(), attrs.view_of())
+            } else { [] },
+            .None => if attrs.len() > 0 { page_rows(root.clone(), page.clone(), attrs.view_of()) } else { [] },
+        }
+        for r in rows.view_of() {
+            grafel.wire.put_str(mut out, std.bytes.of_str(page.clone()))
+            grafel.wire.put_str(mut out, std.bytes.of_str(r.attr.clone()))
+            grafel.wire.put_str(mut out, std.bytes.of_str(r.value.clone()))
+            grafel.wire.put_uvarint(mut out, r.line.to_u64())
+        }
+        kept.insert(page.clone(), PageKept { stamp: st, rows: move rows })
+    }
+    grafel.facts.write_publish("$dir/pages.facts", out.view_of())?
+    let sum = std.crypto.sha256(out.view_of())
+    let rec = std.bytes.Bytes.new()
+    rec.push_str("GPPK")
+    rec.push_byte(PAGES_MARKS_FORM)
+    rec.push_bytes(sum)
+    grafel.wire.put_str(mut rec, std.bytes.of_str(std.text.join(attrs.clone(), " ")))
+    grafel.wire.put_uvarint(mut rec, kept.len())
+    for page in pages {
+        match kept.get_view(page.clone()) {
+            .Some(k) => {
+                grafel.wire.put_str(mut rec, std.bytes.of_str(page.clone()))
+                grafel.facts.put_stamp(mut rec, k.stamp)
+                grafel.wire.put_uvarint(mut rec, k.rows.len())
+                for r in k.rows.view_of() {
+                    grafel.wire.put_str(mut rec, std.bytes.of_str(r.attr.clone()))
+                    grafel.wire.put_str(mut rec, std.bytes.of_str(r.value.clone()))
+                    grafel.wire.put_uvarint(mut rec, r.line.to_u64())
+                }
+            },
+            .None => {},
+        }
+    }
+    let seal = std.crypto.sha256(rec.view_of())
+    rec.push_bytes(seal)
+    grafel.facts.write_publish("$dir/pages.marks", rec.view_of())?
+    true
+}
+
+/// The rows of each page from pages.facts, read once into a map by path.
+pub fn pages_load(dir: str) -> Map<str, Vec<PageRow>> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let out: Map<str, Vec<PageRow>> = []
+    if !std.sys.Fs.exists("$dir/pages.facts")? { return out }
+    let raw = std.sys.Fs.read("$dir/pages.facts")?
+    let b = raw.view_of()
+    let at: u64 = 0
+    while at < b.len() {
+        let path = grafel.wire.get_text(b, mut at)?
+        let attr = grafel.wire.get_text(b, mut at)?
+        let value = grafel.wire.get_text(b, mut at)?
+        let line = grafel.wire.get_uvarint(b, mut at)?.to_u32()
+        let row = PageRow { attr, value, line }
+        if !out.modify(path.clone(), { v => v.push(row.clone()) }) { out.insert(path, [row]) }
+    }
+    out
+}
