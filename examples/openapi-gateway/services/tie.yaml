@@ -1,0 +1,15 @@
+openapi: 3.0.0
+info:
+  title: Tie
+  version: 1.0.0
+paths:
+  /tie-outer:
+    get:
+      operationId: tieOuter
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: GET
+        uri: http://host.example/guests/{id}/visits
+      responses:
+        '200':
+          description: tie

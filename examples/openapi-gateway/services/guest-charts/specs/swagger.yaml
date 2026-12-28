@@ -1,0 +1,100 @@
+openapi: 3.0.0
+info:
+  title: Guest Charts
+  version: 1.0.0
+paths:
+  /guest-charts/{chartId}/visits:
+    get:
+      operationId: getGuestChartVisits
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: GET
+        uri: http://${stageVariables.nlbUrl}:8093/guests/{chartId}/visits
+      responses:
+        '200':
+          description: visits
+  /query-outer:
+    get:
+      operationId: queryOuter
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: GET
+        uri: http://host.example/query-target?a=b
+      responses:
+        '200':
+          description: query
+  /fallback-outer:
+    get:
+      operationId: fallbackOuter
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: GET
+        uri: http://host.example/nowhere
+      responses:
+        '200':
+          description: fallback
+  /post-outer:
+    get:
+      operationId: postOuter
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: POST
+        uri: http://host.example/post-target
+      responses:
+        '200':
+          description: post
+  /root-outer:
+    get:
+      operationId: rootOuter
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: GET
+        uri: http://${stageVariables.host}:8080
+      responses:
+        '200':
+          description: root
+  /{proxy+}:
+    get:
+      operationId: proxyOuter
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: GET
+        uri: http://host.example/{proxy}
+      responses:
+        '200':
+          description: proxy
+  /default-outer:
+    get:
+      operationId: defaultOuter
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        uri: http://host.example/default-target
+      responses:
+        '200':
+          description: default verb
+  /any-outer:
+    get:
+      operationId: anyOuter
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: http://host.example/any-target
+      responses:
+        '200':
+          description: any verb
+  /legacy/{id}:
+    get:
+      operationId: legacy
+      x-amazon-apigateway-integration:
+        type: aws_proxy
+        httpMethod: POST
+        uri: arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:123456789012:function:orderHandler/invocations
+      responses:
+        '200':
+          description: lambda
+  /plain/{id}:
+    get:
+      operationId: plain
+      responses:
+        '200':
+          description: plain

@@ -1,0 +1,94 @@
+any_target -IMPLEMENTS-> http:GET:/any-target  :57
+default_target -IMPLEMENTS-> http:GET:/default-target  :52
+endpoint http:GET:/  services/guest-charts/main.py:22  [fastapi-route]
+endpoint http:GET:/any-outer  services/guest-charts/specs/swagger.yaml:76
+endpoint http:GET:/any-target  services/guest-charts/main.py:57  [fastapi-route]
+endpoint http:GET:/default-outer  services/guest-charts/specs/swagger.yaml:67
+endpoint http:GET:/default-target  services/guest-charts/main.py:52  [fastapi-route]
+endpoint http:GET:/fallback-outer  services/guest-charts/main.py:42  [fastapi-route]
+endpoint http:GET:/fallback-outer  services/guest-charts/specs/swagger.yaml:27
+endpoint http:GET:/lambda-outer  services/guest-charts/main.py:47  [fastapi-route]
+endpoint http:GET:/legacy/{id}  services/guest-charts/main.py:32  [fastapi-route]
+endpoint http:GET:/legacy/{id}  services/guest-charts/specs/swagger.yaml:86
+endpoint http:GET:/guest-charts/{chartId}/visits  services/guest-charts/specs/swagger.yaml:7
+endpoint http:GET:/guests/{chartId}/visits  services/guest-charts/main.py:7  [fastapi-route]
+endpoint http:GET:/guests/{id}/visits  services/other/main.py:7  [fastapi-route]
+endpoint http:GET:/plain/{id}  services/guest-charts/main.py:37  [fastapi-route]
+endpoint http:GET:/plain/{id}  services/guest-charts/specs/swagger.yaml:96
+endpoint http:GET:/post-outer  services/guest-charts/specs/swagger.yaml:37
+endpoint http:GET:/post-target  services/guest-charts/main.py:12  [fastapi-route]
+endpoint http:GET:/query-outer  services/guest-charts/specs/swagger.yaml:17
+endpoint http:GET:/query-target  services/guest-charts/main.py:27  [fastapi-route]
+endpoint http:GET:/root-outer  services/guest-charts/specs/swagger.yaml:47
+endpoint http:GET:/tie-outer  services/tie.yaml:7
+endpoint http:GET:/{id}  services/guest-charts/main.py:62  [fastapi-route]
+endpoint http:GET:/{proxy+}  services/guest-charts/specs/swagger.yaml:57
+endpoint http:POST:/post-target  services/guest-charts/main.py:17  [fastapi-route]
+fact any_target calls left out = 1
+fact default_target calls left out = 1
+fact fallback_outer calls left out = 1
+fact http:GET:/any-outer operation = anyOuter
+fact http:GET:/default-outer operation = defaultOuter
+fact http:GET:/fallback-outer operation = fallbackOuter
+fact http:GET:/legacy/{id} operation = legacy
+fact http:GET:/legacy/{id} runs = arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:123456789012:function:orderHandler/invocations
+fact http:GET:/guest-charts/{chartId}/visits operation = getGuestChartVisits
+fact http:GET:/plain/{id} operation = plain
+fact http:GET:/post-outer operation = postOuter
+fact http:GET:/query-outer operation = queryOuter
+fact http:GET:/root-outer operation = rootOuter
+fact http:GET:/tie-outer operation = tieOuter
+fact http:GET:/{proxy+} operation = proxyOuter
+fact lambda_outer calls left out = 1
+fact legacy calls left out = 1
+fact plain calls left out = 1
+fact post_target_get calls left out = 1
+fact post_target_post calls left out = 1
+fact query_target calls left out = 1
+fact root calls left out = 1
+fact visits calls left out = 1
+fact visits calls left out = 1
+fact wildcard calls left out = 1
+fallback_outer -IMPLEMENTS-> http:GET:/fallback-outer  :42
+field main.py.app: -  :0
+field main.py.app: -  :0
+file main.py  -:0
+file main.py  -:0
+file swagger.yaml  -:0
+file tie.yaml  -:0
+function any_target  services/guest-charts/main.py:57
+function default_target  services/guest-charts/main.py:52
+function fallback_outer  services/guest-charts/main.py:42
+function lambda_outer  services/guest-charts/main.py:47
+function legacy  services/guest-charts/main.py:32
+function plain  services/guest-charts/main.py:37
+function post_target_get  services/guest-charts/main.py:12
+function post_target_post  services/guest-charts/main.py:17
+function query_target  services/guest-charts/main.py:27
+function root  services/guest-charts/main.py:22
+function visits  services/other/main.py:7
+function visits  services/guest-charts/main.py:7
+function wildcard  services/guest-charts/main.py:62
+http:GET:/any-outer -ROUTES_TO-> http:GET:/any-target  :76
+http:GET:/default-outer -ROUTES_TO-> http:GET:/default-target  :67
+http:GET:/fallback-outer -ROUTES_TO-> http:GET:/fallback-outer  :27
+http:GET:/legacy/{id} -ROUTES_TO-> http:GET:/legacy/{id}  :86
+http:GET:/guest-charts/{chartId}/visits -ROUTES_TO-> http:GET:/guests/{chartId}/visits  :7
+http:GET:/plain/{id} -ROUTES_TO-> http:GET:/plain/{id}  :96
+http:GET:/post-outer -ROUTES_TO-> http:POST:/post-target  :37
+http:GET:/query-outer -ROUTES_TO-> http:GET:/query-target  :17
+http:GET:/root-outer -ROUTES_TO-> http:GET:/  :47
+lambda_outer -IMPLEMENTS-> http:GET:/lambda-outer  :47
+legacy -IMPLEMENTS-> http:GET:/legacy/{id}  :32
+main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :3
+main.py -CALLS-> outside ext:fastapi.FastAPI.FastAPI  :3
+main.py -IMPORTS-> outside ext:fastapi  :1
+main.py -IMPORTS-> outside ext:fastapi  :1
+plain -IMPLEMENTS-> http:GET:/plain/{id}  :37
+post_target_get -IMPLEMENTS-> http:GET:/post-target  :12
+post_target_post -IMPLEMENTS-> http:POST:/post-target  :17
+query_target -IMPLEMENTS-> http:GET:/query-target  :27
+root -IMPLEMENTS-> http:GET:/  :22
+visits -IMPLEMENTS-> http:GET:/guests/{chartId}/visits  :7
+visits -IMPLEMENTS-> http:GET:/guests/{id}/visits  :7
+wildcard -IMPLEMENTS-> http:GET:/{id}  :62

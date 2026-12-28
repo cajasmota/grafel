@@ -9,6 +9,8 @@ pub struct OaEndpoint {
     uri: str,
     verb: str,
     norm: str,
+    inner: str,
+    skip: bool,
 }
 
 pub struct OaDoc { endpoints: Vec<OaEndpoint>, open: Vec<str> }
@@ -194,6 +196,59 @@ fn oa_url_path(url: str) -> str {
     oa_clean_base(url[mut_j..mut_k].clone())
 }
 
+fn oa_inner_path(url: str) -> str {
+    let n = url.len()
+    let mut_i: u64 = 0
+    let mut_cut: u64 = 0
+    while mut_i + 2 < n {
+        if url.byte(mut_i) == ':' && url.byte(mut_i + 1) == '/' && url.byte(mut_i + 2) == '/' {
+            mut_cut = mut_i + 3
+            break
+        }
+        mut_i += 1
+    }
+    if mut_cut == 0 {
+        if url.starts_with("/") {
+            let p = oa_clean_base(url)
+            return if p == "" { "/" } else { p }
+        }
+        return ""
+    }
+    let mut_j = mut_cut
+    while mut_j < n {
+        let c = url.byte(mut_j)
+        if c == '$' && mut_j + 1 < n && url.byte(mut_j + 1) == '{' {
+            mut_j += 2
+            while mut_j < n && url.byte(mut_j) != '}' { mut_j += 1 }
+            if mut_j < n { mut_j += 1 }
+            continue
+        }
+        if c == '/' || c == '?' || c == '#' { break }
+        mut_j += 1
+    }
+    if mut_j >= n || url.byte(mut_j) != '/' { return "/" }
+    let mut_k = mut_j
+    while mut_k < n && url.byte(mut_k) != '?' && url.byte(mut_k) != '#' { mut_k += 1 }
+    let p = oa_clean_base(url[mut_j..mut_k].clone())
+    if p == "" { "/" } else { p }
+}
+
+fn oa_has_wildcard(path: str) -> bool {
+    let i: u64 = 0
+    while i < path.len() {
+        if path.byte(i) == '{' {
+            let mut_j = i + 1
+            while mut_j < path.len() && path.byte(mut_j) != '}' {
+                if path.byte(mut_j) == '+' { return true }
+                mut_j += 1
+            }
+            i = mut_j
+        }
+        i += 1
+    }
+    false
+}
+
 fn oa_base(t: Tree, root: u32) -> str {
     let bp = get(t, root, "basePath")
     if bp != NONE {
@@ -356,8 +411,25 @@ pub fn oa_read(rel: str, bytes: [u8], extras: Map<str, str>) -> OaDoc {
                 uri = extras.get_cloned("${rel}\t${pkey}\t${verb}") ?? ""
             }
             let v = grafel.syntax.ascii_upper(verb)
+            let inner = ""
+            let skip = false
+            if integ != NONE && grafel.documents.is_map(t, integ) {
+                let itype = oa_text(t, get(t, integ, "type"))
+                if itype == "http" || itype == "http_proxy" {
+                    if oa_has_wildcard(pkey.clone()) {
+                        skip = true
+                    } else {
+                        let p = oa_inner_path(uri.clone())
+                        if p != "" {
+                            let mut_iv = grafel.syntax.ascii_upper(oa_text(t, get(t, integ, "httpMethod")))
+                            if mut_iv == "" || mut_iv == "ANY" { mut_iv = v.clone() }
+                            inner = "${mut_iv}\n${oa_norm_path(p)}"
+                        }
+                    }
+                }
+            }
             out.endpoints.push(OaEndpoint {
-                name: "http:$v:$addr", file: rel.clone(), line, operation: opid, uri, verb: v, norm: norm.clone(),
+                name: "http:$v:$addr", file: rel.clone(), line, operation: opid, uri, verb: v, norm: norm.clone(), inner, skip,
             })
         }
     }

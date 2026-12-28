@@ -5,6 +5,8 @@ struct DocsPlan { rels: Vec<str>, lq: Vec<str>, names: Vec<str> }
 
 struct LNode { kind: u8, owner: u32, file: u32, name: u32 }
 
+struct DocCode { id: [u8; 16], path: str }
+
 const L_NONE: u32 = 4294967295
 
 fn docs_add_name(mut out: Vec<str>, x: str) {
@@ -469,8 +471,21 @@ fn docs_find_char(s: str, ch: u8) -> u64 {
     return 0xFFFFFFFFFFFFFFFF
 }
 
+fn docs_add_code(mut m: Map<str, Vec<DocCode>>, key: str, id: [u8; 16], path: str) {
+    if key == "" { return }
+    let cur = m.get_cloned(key.clone()) ?? []
+    for x in cur { if docs_same(x.id, id) { return } }
+    let one = DocCode { id, path: path.clone() }
+    if cur.len() == 0 {
+        m.insert(key.clone(), [one])
+    } else {
+        cur.push(one)
+        m.insert(key.clone(), cur)
+    }
+}
+
 /// Endpoints of code, by `verb\naddress with {x} as {}` to their old identities.
-fn docs_read_lean(path: str, mut code: Map<str, Vec<[u8; 16]>>, mut seen: Map<str, bool>)
+fn docs_read_lean(path: str, mut code: Map<str, Vec<DocCode>>, mut seen: Map<str, bool>)
     needs { std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt }
 {
@@ -521,11 +536,11 @@ fn docs_read_lean(path: str, mut code: Map<str, Vec<[u8; 16]>>, mut seen: Map<st
         let verb = rest[0..cut].clone()
         let addr = rest[cut + 1..rest.len()].clone()
         let norm = oa_norm_path(addr)
-        let id = grafel.steps.entity_id("http_endpoint_definition", name, path, "")
+        let id = grafel.steps.entity_id("http_endpoint_definition", name, path.clone(), "")
         let hx = grafel.wire.hex(id)
         if seen.contains(hx.clone()) { continue }
         seen.insert(hx, true)
-        docs_add_id(mut code, "${verb}\n${norm}", id)
+        docs_add_code(mut code, "${verb}\n${norm}", id, path)
     }
 }
 
@@ -551,7 +566,7 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
     seen.kinds.push(7)
     let funcs: Map<str, Vec<[u8; 16]>> = []
     for p in docs_entity_files(dir)? { docs_read_functions(p, mut funcs)? }
-    let code: Map<str, Vec<[u8; 16]>> = []
+    let code: Map<str, Vec<DocCode>> = []
     let seen_code: Map<str, bool> = []
     for p in docs_lean_files(dir)? { docs_read_lean(p, mut code, mut seen_code)? }
     let cfn_rules = cfn_rules_load()?
@@ -631,11 +646,28 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
                     grafel.facts.put_link(mut links, id, tid, "RUNS", "cdk", ep.line)
                     n_links += 1
                 }
-                if code.get_cloned("${ep.verb}\n${ep.norm}") is .Some(ids) {
-                    if ids.len() == 1 {
-                        grafel.facts.put_link(mut links, id, ids[0], "ROUTES_TO", "cdk", ep.line)
-                        n_links += 1
+                let mut_target: Option<[u8; 16]> = .None
+                let mut_have_inner = ep.skip
+                if ep.inner != "" {
+                    if code.get_cloned(ep.inner.clone()) is .Some(inner) {
+                        if inner.len() > 0 {
+                            mut_have_inner = true
+                            let paths: Vec<str> = []
+                            for c in inner { paths.push(c.path.clone()) }
+                            if grafel.facts.nearest(paths.view_of(), rel.clone()) is .Some(ci) {
+                                mut_target = .Some(inner[ci].id)
+                            }
+                        }
                     }
+                }
+                if !mut_have_inner {
+                    if code.get_cloned("${ep.verb}\n${ep.norm}") is .Some(ids) {
+                        if ids.len() == 1 { mut_target = .Some(ids[0].id) }
+                    }
+                }
+                if mut_target is .Some(tid) {
+                    grafel.facts.put_link(mut links, id, tid, "ROUTES_TO", "cdk", ep.line)
+                    n_links += 1
                 }
             }
         } else if cfn_head_key(bytes.view_of()) {
