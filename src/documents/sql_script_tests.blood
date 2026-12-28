@@ -1,0 +1,79 @@
+namespace grafel.documents
+
+fn sql_script_show_uses(us: [SqlUse]) -> str {
+    let out = std.bytes.Bytes.new()
+    for u in us {
+        let w = if u.write { "write" } else { "read" }
+        out.push_str("${u.table} $w ${u.line};")
+    }
+    out.into_str_lossy()
+}
+
+fn sql_script_show(parts: Vec<SqlPart>) -> str {
+    let out = std.bytes.Bytes.new()
+    for p in parts {
+        let kind = match p.made {
+            .Some(.Table) => "Table",
+            .Some(.View) => "View",
+            .Some(.Function) => "Function",
+            .None => "None",
+        }
+        out.push_str("${kind} ${p.name} ${p.line} [${sql_script_show_uses(p.uses.view_of())}] | ")
+    }
+    out.into_str_lossy()
+}
+
+test "SQL script creates tables, views and functions with their uses" {
+    let text = "CREATE TABLE IF NOT EXISTS ods.claim (id int primary key, org int references ods.org(id));
+CREATE OR REPLACE VIEW cubes.v_claim AS SELECT * FROM ods.claim c JOIN ods.org o ON o.id = c.org;
+INSERT INTO ods.claim SELECT * FROM stage.claim;
+CREATE OR REPLACE FUNCTION f.load(p int) RETURNS text LANGUAGE 'plpgsql' AS $$BODY$$
+DECLARE n int; BEGIN
+  DELETE FROM ods.claim WHERE id = p; RETURN 'x'; END $$BODY$$;"
+    assert sql_script_show(sql_script(text)) == "Table ods.claim 0 [ods.org read 0;] | View cubes.v_claim 1 [ods.claim read 1;ods.org read 1;] | Function f.load 3 [ods.claim write 5;] | None  2 [ods.claim write 2;stage.claim read 2;] | "
+}
+
+test "SQL script reads temp, unlogged, as-select and function bodies" {
+    let temp = "create temp table scratch (id int);
+insert into scratch values (1);
+create unlogged table keep (id int);
+insert into keep select id from scratch;"
+    assert sql_script_show(sql_script(temp)) == "Table keep 2 [] | None  3 [keep write 3;] | "
+
+    let made = "create table t as select * from y join z on z.id = y.id;"
+    assert sql_script_show(sql_script(made)) == "Table t 0 [y read 0;z read 0;] | "
+
+    let ignored = "create index i on t(x);
+create sequence s;
+create schema app;
+create role r;
+create trigger tr after insert on t for each row execute function f();
+alter table t add x int;
+drop table t;
+comment on table t is 'x';
+grant select on t to r;
+set search_path to app;"
+    assert sql_script_show(sql_script(ignored)) == ""
+
+    let body = "create or replace function app.sync(p int) returns void language plpgsql as $$$$
+begin
+  if p > 0 then
+    insert into log select * from src;
+  end if;
+  for r in select id from users loop
+    update app.claim set n = r.id where id = r.id;
+  end loop;
+  delete from old_stage where id = p;
+end $$$$;"
+    assert sql_script_show(sql_script(body)) == "Function app.sync 0 [log write 3;src read 3;users read 5;app.claim write 6;old_stage write 8;] | "
+
+    let quoted = "create function f.q() returns text language sql as 'select ''x'' from t; insert into u values (1)'"
+    assert sql_script_show(sql_script(quoted)) == "Function f.q 0 [t read 0;u write 0;] | "
+
+    let header = "create function f.v() returns int;
+create view v as select * from x;"
+    assert sql_script_show(sql_script(header)) == "Function f.v 0 [] | View v 1 [x read 1;] | "
+
+    let _ = sql_script("create table t (id int references")
+    let _ = sql_script("create function f() as $$$$\nselect * from")
+}

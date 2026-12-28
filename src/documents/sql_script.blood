@@ -1,0 +1,328 @@
+/// The tables a whole SQL script creates, and what each part reads and writes.
+namespace grafel.documents
+
+/// One thing an SQL script creates: a table, a view or a function.
+pub enum SqlMade { Table, View, Function }
+
+/// One created thing, or the script's own statements when made is .None.
+pub struct SqlPart { made: Option<SqlMade>, name: str, line: u32, uses: Vec<SqlUse> }
+
+struct SqlScriptState {
+    parts: Vec<SqlPart>,
+    outside: Vec<SqlUse>,
+    outside_line: u32,
+    outside_seen: bool,
+    temps: Map<str, bool>,
+}
+
+/// The parts of an SQL script in text order, then its outside statements when they use tables.
+pub fn sql_script(text: str) -> Vec<SqlPart> {
+    let (toks, lines) = sql_tokens(text)
+    let st = SqlScriptState {
+        parts: [],
+        outside: [],
+        outside_line: 0,
+        outside_seen: false,
+        temps: [],
+    }
+    let i: u64 = 0
+    let n = toks.len()
+    while i < n {
+        if toks[i] == ";" { i += 1; continue }
+        i = sql_script_step(toks.view_of(), lines.view_of(), i, n, mut st)
+    }
+    if st.outside_seen {
+        st.parts.push(SqlPart { made: .None, name: "", line: st.outside_line, uses: st.outside })
+    }
+    st.parts
+}
+
+fn sql_script_step(toks: [str], lines: [u32], start: u64, end: u64, mut st: SqlScriptState) -> u64 {
+    let (made, temp) = sql_script_kind(toks, start, end)
+    if made is .Some(m) {
+        match m {
+            .Table => return sql_script_table(toks, lines, start, end, temp, mut st),
+            .View => return sql_script_view(toks, lines, start, end, temp, mut st),
+            .Function => return sql_script_function(toks, lines, start, end, mut st),
+        }
+    }
+    let stop = sql_stmt_end(toks, start, end)
+    if sql_is_statement_word(toks[start]) {
+        let uses: Vec<SqlUse> = []
+        let ctes: Map<str, bool> = []
+        sql_stmt(toks, lines, start, stop, mut ctes, mut uses)
+        sql_script_add_outside(mut st, uses, lines[start])
+    }
+    if stop < end { stop + 1 } else { end }
+}
+
+fn sql_script_kind(toks: [str], start: u64, end: u64) -> (Option<SqlMade>, bool) {
+    if start >= end || !sql_eq_ci(toks[start], "create") { return (.None, false) }
+    let pos = start + 1
+    let temp = false
+    let scanning = true
+    while scanning && pos < end {
+        let t = toks[pos]
+        if sql_eq_ci(t, "or") && pos + 1 < end && sql_eq_ci(toks[pos + 1], "replace") {
+            pos += 2
+            continue
+        }
+        if sql_eq_ci(t, "temp") || sql_eq_ci(t, "temporary") {
+            temp = true
+            pos += 1
+            continue
+        }
+        if sql_eq_ci(t, "global") || sql_eq_ci(t, "local") || sql_eq_ci(t, "unlogged")
+            || sql_eq_ci(t, "materialized") {
+            pos += 1
+            continue
+        }
+        scanning = false
+    }
+    if pos >= end { return (.None, false) }
+    if sql_eq_ci(toks[pos], "table") { return (.Some(SqlMade.Table), temp) }
+    if sql_eq_ci(toks[pos], "view") { return (.Some(SqlMade.View), temp) }
+    if sql_eq_ci(toks[pos], "function") { return (.Some(SqlMade.Function), false) }
+    (.None, false)
+}
+
+fn sql_script_skip_ine(toks: [str], pos: u64, end: u64) -> u64 {
+    if pos + 2 < end && sql_eq_ci(toks[pos], "if") && sql_eq_ci(toks[pos + 1], "not")
+        && sql_eq_ci(toks[pos + 2], "exists") { return pos + 3 }
+    pos
+}
+
+fn sql_script_find_as(toks: [str], start: u64, end: u64) -> u64 {
+    let depth: u64 = 0
+    let i = start
+    while i < end {
+        let t = toks[i]
+        if t == "(" { depth += 1 }
+        else if t == ")" { if depth > 0 { depth -= 1 } }
+        else if depth == 0 && sql_eq_ci(t, "as") { return i }
+        i += 1
+    }
+    end
+}
+
+fn sql_script_find_func_as(toks: [str], start: u64, end: u64) -> u64 {
+    let depth: u64 = 0
+    let i = start
+    while i < end {
+        let t = toks[i]
+        if t == "(" { depth += 1 }
+        else if t == ")" { if depth > 0 { depth -= 1 } }
+        else if depth == 0 {
+            if t == ";" || sql_eq_ci(t, "as") { return i }
+        }
+        i += 1
+    }
+    end
+}
+
+fn sql_script_refs(toks: [str], lines: [u32], start: u64, end: u64, mut out: Vec<SqlUse>) {
+    let i = start
+    while i + 1 < end {
+        if sql_eq_ci(toks[i], "references") && sql_is_name(toks[i + 1]) {
+            let line = lines[i + 1]
+            let (name, next) = sql_name(toks, i + 1)
+            if name != "" { sql_add(mut out, move name, false, line) }
+            i = next
+            continue
+        }
+        i += 1
+    }
+}
+
+fn sql_script_table(toks: [str], lines: [u32], start: u64, end: u64, temp: bool, mut st: SqlScriptState) -> u64 {
+    let stop = sql_stmt_end(toks, start, end)
+    let mut_pos = start + 1
+    while mut_pos < stop && !sql_eq_ci(toks[mut_pos], "table") { mut_pos += 1 }
+    if mut_pos >= stop { return if stop < end { stop + 1 } else { end } }
+    mut_pos += 1
+    mut_pos = sql_script_skip_ine(toks, mut_pos, stop)
+    let (raw_name, after) = sql_name(toks, mut_pos)
+    let name = if mut_pos < stop && sql_is_name(toks[mut_pos]) { raw_name } else { "" }
+    let as_at = sql_script_find_as(toks, after, stop)
+    let uses: Vec<SqlUse> = []
+    let ref_end = if as_at < stop { as_at } else { stop }
+    sql_script_refs(toks, lines, after, ref_end, mut uses)
+    if as_at < stop && as_at + 1 < stop {
+        let ctes: Map<str, bool> = []
+        sql_stmt(toks, lines, as_at + 1, stop, mut ctes, mut uses)
+    }
+    if temp {
+        if name != "" { st.temps.insert(name, true) }
+        sql_script_add_outside(mut st, uses, lines[start])
+    } else if name != "" {
+        let kept = sql_script_filter(st.temps, uses)
+        st.parts.push(SqlPart { made: .Some(SqlMade.Table), name, line: lines[start], uses: kept })
+    }
+    if stop < end { stop + 1 } else { end }
+}
+
+fn sql_script_view(toks: [str], lines: [u32], start: u64, end: u64, temp: bool, mut st: SqlScriptState) -> u64 {
+    let stop = sql_stmt_end(toks, start, end)
+    let mut_pos = start + 1
+    while mut_pos < stop && !sql_eq_ci(toks[mut_pos], "view") { mut_pos += 1 }
+    if mut_pos >= stop { return if stop < end { stop + 1 } else { end } }
+    mut_pos += 1
+    mut_pos = sql_script_skip_ine(toks, mut_pos, stop)
+    let (raw_name, after) = sql_name(toks, mut_pos)
+    let name = if mut_pos < stop && sql_is_name(toks[mut_pos]) { raw_name } else { "" }
+    let as_at = sql_script_find_as(toks, after, stop)
+    let uses: Vec<SqlUse> = []
+    if as_at < stop && as_at + 1 < stop {
+        let ctes: Map<str, bool> = []
+        sql_stmt(toks, lines, as_at + 1, stop, mut ctes, mut uses)
+    }
+    if temp {
+        if name != "" { st.temps.insert(name, true) }
+        sql_script_add_outside(mut st, uses, lines[start])
+    } else if name != "" {
+        let kept = sql_script_filter(st.temps, uses)
+        st.parts.push(SqlPart { made: .Some(SqlMade.View), name, line: lines[start], uses: kept })
+    }
+    if stop < end { stop + 1 } else { end }
+}
+
+fn sql_script_function(toks: [str], lines: [u32], start: u64, end: u64, mut st: SqlScriptState) -> u64 {
+    let mut_pos = start + 1
+    while mut_pos < end && !sql_eq_ci(toks[mut_pos], "function") { mut_pos += 1 }
+    if mut_pos >= end { return end }
+    mut_pos += 1
+    mut_pos = sql_script_skip_ine(toks, mut_pos, end)
+    let (raw_name, after) = sql_name(toks, mut_pos)
+    let name = if mut_pos < end && sql_is_name(toks[mut_pos]) { raw_name } else { "" }
+    let as_at = sql_script_find_func_as(toks, after, end)
+    let uses: Vec<SqlUse> = []
+    let next = end
+    if as_at < end && sql_eq_ci(toks[as_at], "as") {
+        let b = as_at + 1
+        if b < end {
+            let bt = toks[b]
+            if sql_script_is_dollar(bt) {
+                let j = b + 1
+                while j < end && toks[j] != bt { j += 1 }
+                if j < end {
+                    sql_script_body_uses(toks, lines, b + 1, j, mut uses)
+                    next = sql_script_after_body(toks, j + 1, end)
+                } else {
+                    sql_script_body_uses(toks, lines, b + 1, end, mut uses)
+                    next = end
+                }
+            } else if bt.len() > 0 && bt.byte(0) == '\'' {
+                let start_line = lines[b]
+                let inner = sql_script_unquote(bt)
+                let (btoks, blines) = sql_tokens(inner)
+                for k in 0..blines.len() { blines[k] += start_line }
+                sql_script_body_uses(btoks.view_of(), blines.view_of(), 0, btoks.len(), mut uses)
+                next = sql_script_after_body(toks, b + 1, end)
+            } else {
+                next = sql_script_after_body(toks, b, end)
+            }
+        }
+    } else if as_at < end {
+        next = as_at + 1
+    }
+    if name != "" {
+        let kept = sql_script_filter(st.temps, uses)
+        st.parts.push(SqlPart { made: .Some(SqlMade.Function), name, line: lines[start], uses: kept })
+    }
+    next
+}
+
+fn sql_script_after_body(toks: [str], from: u64, end: u64) -> u64 {
+    let stop = sql_stmt_end(toks, from, end)
+    if stop < end { stop + 1 } else { end }
+}
+
+fn sql_script_is_dollar(t: str) -> bool {
+    if t.len() < 2 { return false }
+    if t.byte(0) != '$' || t.byte(t.len() - 1) != '$' { return false }
+    if t.len() > 2 {
+        let c1 = t.byte(1)
+        let first_ok = (c1 >= 'a' && c1 <= 'z') || (c1 >= 'A' && c1 <= 'Z') || c1 == '_'
+        if !first_ok { return false }
+    }
+    for i in 1..t.len() - 1 {
+        let c = t.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+fn sql_script_unquote(raw: str) -> str {
+    let n = raw.len()
+    if n < 2 { return "" }
+    let last = if raw.byte(n - 1) == '\'' { n - 1 } else { n }
+    let inner = raw[1..last].clone()
+    inner.replace("''", "'")
+}
+
+fn sql_script_body_uses(toks: [str], lines: [u32], start: u64, end: u64, mut out: Vec<SqlUse>) {
+    let pos = start
+    while pos < end {
+        if sql_is_statement_word(toks[pos]) {
+            let stop = sql_script_body_end(toks, pos, end)
+            let ctes: Map<str, bool> = []
+            sql_stmt(toks, lines, pos, stop, mut ctes, mut out)
+            pos = if stop < end { stop + 1 } else { end }
+        } else {
+            pos += 1
+        }
+    }
+}
+
+fn sql_script_body_end(toks: [str], start: u64, end: u64) -> u64 {
+    let depth: u64 = 0
+    let cases: u64 = 0
+    let is_merge = sql_eq_ci(toks[start], "merge")
+    let i = start
+    while i < end {
+        let t = toks[i]
+        if t == "(" { depth += 1 }
+        else if t == ")" { if depth > 0 { depth -= 1 } }
+        else if depth == 0 {
+            if t == ";" { return i }
+            if sql_eq_ci(t, "case") { cases += 1 }
+            else if sql_eq_ci(t, "end") { if cases > 0 { cases -= 1 } }
+            else if cases == 0 {
+                if sql_eq_ci(t, "loop") || sql_eq_ci(t, "elsif") { return i }
+                if !is_merge && (sql_eq_ci(t, "then") || sql_eq_ci(t, "else")) { return i }
+            }
+        }
+        i += 1
+    }
+    end
+}
+
+fn sql_script_filter(temps: Map<str, bool>, uses: Vec<SqlUse>) -> Vec<SqlUse> {
+    let out: Vec<SqlUse> = []
+    for i in 0..uses.len() {
+        if !sql_script_is_temp(temps, uses[i].table) {
+            out.push(SqlUse { table: uses[i].table.clone(), write: uses[i].write, line: uses[i].line })
+        }
+    }
+    out
+}
+
+fn sql_script_is_temp(temps: Map<str, bool>, name: str) -> bool {
+    for k in temps.keys_view() {
+        if sql_eq_ci(k, name) { return true }
+    }
+    false
+}
+
+fn sql_script_add_outside(mut st: SqlScriptState, uses: Vec<SqlUse>, line: u32) {
+    let kept = sql_script_filter(st.temps, uses)
+    if kept.len() == 0 { return }
+    if !st.outside_seen {
+        st.outside_line = line
+        st.outside_seen = true
+    }
+    for i in 0..kept.len() {
+        sql_add(mut st.outside, kept[i].table.clone(), kept[i].write, kept[i].line)
+    }
+}
