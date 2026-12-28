@@ -52,6 +52,11 @@ pub fn say_again(p: Plan) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.Io
 /// last run. `Unchanged`: they changed, and nothing it looked at did. `Due`: what it looked at changed, and why.
 pub enum Verdict { Held, Unchanged, Due { concern: Concern } }
 
+/// Whether the step is due whatever its inputs are: it never ran, or its result cannot be kept. Reads no input.
+pub fn due_unread(p: Plan) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    !p.fresh || !std.sys.Fs.exists(record_of(p))?
+}
+
 /// The inputs of the step as they are now (`unit_snap_from`), the first thing a judgement needs.
 pub fn snap_of(p: Plan) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let snap = grafel.facts.unit_snap_from(record_of(p), head_of(p), p.inputs)?
