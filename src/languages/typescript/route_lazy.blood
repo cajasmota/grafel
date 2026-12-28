@@ -1,0 +1,305 @@
+/// Lazy route targets: loadChildren and loadComponent, and the routes of the modules they reach.
+namespace grafel.resolve.typescript
+
+struct LazyTarget { file: u32, tid: u32, module: bool }
+
+priv fn route_rows_of(mut r: R, file: u32) -> Vec<grafel.wire.Row> fails { grafel.wire.Corrupt } {
+    if file >= r.p.files.len().to_u32() { return [] }
+    let at = r.p.files[file.to_u64()].off
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+    rows
+}
+
+priv fn route_lazy_from_pkg(lib: str, packages: [str]) -> bool {
+    let dot = lib.len()
+    let i = lib.len()
+    while i > 0 {
+        i -= 1
+        if lib.byte(i) == '.' { dot = i; break }
+    }
+    if dot == lib.len() { return false }
+    nav_package_ok(lib[0..dot].clone(), packages)
+}
+
+priv fn route_router_module(mut r: R, file: u32, e: [u8], t: grafel.linkrules.RouteTable) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return false }
+    let s = p.at(0)
+    let name = std.text.from_utf8_lossy(e[s.from..s.to])
+    let b = binding(r, file, name)
+    if b.lib == "" { return false }
+    if !route_lazy_from_pkg(b.lib.clone(), t.packages) { return false }
+    let dot = b.lib.len()
+    let i = b.lib.len()
+    while i > 0 {
+        i -= 1
+        if b.lib.byte(i) == '.' { dot = i; break }
+    }
+    b.lib[dot + 1..b.lib.len()] == "RouterModule"
+}
+
+/// Whether a call expression is `RouterModule.forChild(...)`.
+priv fn route_for_child_call(mut r: R, file: u32, ce: [u8], t: grafel.linkrules.RouteTable) -> bool
+    fails { grafel.wire.Corrupt }
+{
+    if ce.len() == 0 || ce[0] != 'c' { return false }
+    let p = grafel.wire.split(ce)?
+    if p.len() < 3 { return false }
+    let rv = p.at(0)
+    let nv = p.at(1)
+    let name = std.text.from_utf8_lossy(ce[nv.from..nv.to])
+    if name != "forChild" { return false }
+    route_router_module(mut r, file, ce[rv.from..rv.to], t)?
+}
+
+priv fn route_file_for_child(mut r: R, file: u32, t: grafel.linkrules.RouteTable) -> bool
+    fails { grafel.wire.Corrupt }
+{
+    let rows = route_rows_of(mut r, file)?
+    for i in 0..rows.len() {
+        if rows[i].k != 'C' { continue }
+        let ce = call_expr_of(rows[i].b)?
+        if ce.len() > 0 && ce[0] == 'c' {
+            if route_for_child_call(mut r, file, ce, t)? { return true }
+        }
+    }
+    false
+}
+
+priv fn route_is_module(mut r: R, file: u32, tid: u32, t: grafel.linkrules.RouteTable) -> bool
+    fails { grafel.wire.Corrupt }
+{
+    let ts = r.p.types[tid.to_u64()].s
+    let te = r.p.types[tid.to_u64()].e
+    let rows = route_rows_of(mut r, file)?
+    for i in 0..rows.len() {
+        if rows[i].k != 'A' { continue }
+        let note = grafel.extract.common.note_of(rows[i].clone())?
+        if note.name == "NgModule" && note.s == ts && note.e == te { return true }
+    }
+    route_file_for_child(mut r, file, t)?
+}
+
+/// The specifier of an `import("...")` call.
+priv fn route_lazy_import(mut r: R, file: u32, e: [u8], pos: u32, d: u32) -> Option<u32>
+    fails { grafel.wire.Corrupt }
+{
+    if e.len() == 0 || e[0] != 'c' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 3 { return .None }
+    let rv = p.at(0)
+    let nv = p.at(1)
+    if rv.from != rv.to { return .None }
+    if std.text.from_utf8_lossy(e[nv.from..nv.to]) != "import" { return .None }
+    let av = p.at(2)
+    let .Some(spec) = route_const_string(mut r, file, e[av.from..av.to], pos, d + 1)? else { return .None }
+    let m = module_file(r, file, spec)
+    if m == grafel.types.NONE { return .None }
+    .Some(m)
+}
+
+priv fn route_lazy_arrow_symbol(e: [u8], d: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if d > 64 || e.len() == 0 || e[0] != 'L' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 5 { return .None }
+    let body = p.at(1)
+    if body.from == body.to { return .None }
+    let inner = e[body.from..body.to]
+    if inner[0] == 'f' {
+        let q = grafel.wire.split(inner)?
+        if q.len() < 2 { return .None }
+        let n = q.at(1)
+        return .Some(std.text.from_utf8_lossy(inner[n.from..n.to]))
+    }
+    if inner[0] == 'v' {
+        let q = grafel.wire.split(inner)?
+        if q.len() < 1 { return .None }
+        let n = q.at(0)
+        return .Some(std.text.from_utf8_lossy(inner[n.from..n.to]))
+    }
+    .None
+}
+
+/// The imported module file and exported symbol name in a loadChildren/loadComponent expression.
+priv fn route_lazy_expr(mut r: R, file: u32, e: [u8], pos: u32, d: u32) -> Option<(u32, str)>
+    fails { grafel.wire.Corrupt }
+{
+    if d > 48 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let bf = file
+    let be: Vec<u8> = e.to_vec()
+    let bp = pos
+    match behind(mut r, file, e, pos, d + 1)? {
+        .Some(b) => { bf = b.file; be = b.e.clone(); bp = b.pos },
+        .None => {}
+    }
+    let x = be.view_of()
+    if x.len() == 0 || (x.len() == 1 && x[0] == '?') { return .None }
+    if x[0] == 'L' {
+        let p = grafel.wire.split(x)?
+        if p.len() < 5 { return .None }
+        let body = p.at(1)
+        if body.from == body.to { return .None }
+        return route_lazy_expr(mut r, bf, x[body.from..body.to], bp, d + 1)?
+    }
+    if x[0] != 'c' { return .None }
+    let p = grafel.wire.split(x)?
+    if p.len() < 2 { return .None }
+    let rv = p.at(0)
+    let nv = p.at(1)
+    let name = std.text.from_utf8_lossy(x[nv.from..nv.to])
+    if name == "then" && rv.from != rv.to && p.len() >= 3 {
+        let .Some(m) = route_lazy_import(mut r, bf, x[rv.from..rv.to], bp, d + 1)? else { return .None }
+        let av = p.at(2)
+        let .Some(sym) = route_lazy_arrow_symbol(x[av.from..av.to], d + 1)? else { return .None }
+        return .Some((m, sym))
+    }
+    if name == "import" && rv.from == rv.to {
+        let .Some(m) = route_lazy_import(mut r, bf, x, bp, d + 1)? else { return .None }
+        return .Some((m, "default".clone()))
+    }
+    .None
+}
+
+priv fn route_lazy_target(mut r: R, file: u32, e: [u8], pos: u32, d: u32, t: grafel.linkrules.RouteTable) -> Option<LazyTarget>
+    fails { grafel.wire.Corrupt }
+{
+    let .Some(tg) = route_lazy_expr(mut r, file, e, pos, d + 1)? else { return .None }
+    let (mf, sym) = tg
+    let .Some(h) = export_of(r, mf, sym, 0) else { return .None }
+    let tf = h.0
+    let tn = h.1.clone()
+    let tid = kid(r, mod_of(r, tf), tn)
+    if tid == grafel.types.NONE { return .None }
+    let module = route_is_module(mut r, tf, tid, t)?
+    .Some(LazyTarget { file: tf, tid, module })
+}
+
+priv fn route_import_type(mut r: R, file: u32, e: [u8]) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return .None }
+    let s = p.at(0)
+    let name = std.text.from_utf8_lossy(e[s.from..s.to])
+    let b = binding(r, file, name)
+    if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return .None }
+    let tid = kid(r, mod_of(r, b.f), b.name.clone())
+    if tid == grafel.types.NONE { return .None }
+    if r.p.types[tid.to_u64()].kind != "class" { return .None }
+    .Some((b.f, tid))
+}
+
+priv fn route_imports_expr(mut r: R, pl: Plan, t: grafel.linkrules.RouteTable, file: u32, e: [u8], line: u32, pos: u32,
+    path: str, parent: str, depth: u32,
+    mut walk: RouteWalk, mut seen: Map<(u32, str, u32, u32), bool>, mut mods: Map<u32, bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt }
+{
+    let bf = file
+    let be: Vec<u8> = e.to_vec()
+    let bp = pos
+    match behind(mut r, file, e, pos, 1)? {
+        .Some(b) => { bf = b.file; be = b.e.clone(); bp = b.pos },
+        .None => {}
+    }
+    let x = be.view_of()
+    if x.len() == 0 || x[0] != '[' { return }
+    let p = grafel.wire.split(x)?
+    for i in 0..p.len() {
+        let s = p.at(i)
+        let item = x[s.from..s.to]
+        if item.len() == 0 { continue }
+        if item[0] == 'c' {
+            let q = grafel.wire.split(item)?
+            if q.len() >= 3 {
+                let rv = q.at(0)
+                let nv = q.at(1)
+                if std.text.from_utf8_lossy(item[nv.from..nv.to]) == "forChild" && route_router_module(mut r, bf, item[rv.from..rv.to], t)? {
+                    let av = q.at(2)
+                    route_child_expr(mut r, pl, route_file_path(r, bf), t, bf, depth + 1, item[av.from..av.to], parent.clone(), line, bp,
+                        mut walk, true, mut seen, mut mods, mut st)?
+                }
+            }
+        } else {
+            match route_import_type(mut r, bf, item)? {
+                .Some(x2) => {
+                    let (f2, tid2) = x2
+                    route_module_follow(mut r, pl, t, f2, tid2, route_file_path(r, f2), parent.clone(), depth + 1,
+                        mut walk, mut seen, mut mods, mut st)?
+                },
+                .None => {}
+            }
+        }
+    }
+    let _ = path
+}
+
+priv fn route_module_follow(mut r: R, pl: Plan, t: grafel.linkrules.RouteTable, mod_file: u32, mod_tid: u32,
+    path: str, parent: str, depth: u32,
+    mut walk: RouteWalk, mut seen: Map<(u32, str, u32, u32), bool>, mut mods: Map<u32, bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt }
+{
+    if depth > 24 || mods.contains(mod_tid) { return }
+    mods.insert(mod_tid, true)
+    let ts = r.p.types[mod_tid.to_u64()].s
+    let te = r.p.types[mod_tid.to_u64()].e
+    let rows = route_rows_of(mut r, mod_file)?
+    let found = false
+    for i in 0..rows.len() {
+        if rows[i].k != 'A' { continue }
+        let note = grafel.extract.common.note_of(rows[i].clone())?
+        if note.name != "NgModule" || note.s != ts || note.e != te { continue }
+        for k in 0..note.args.len() {
+            if note.args[k].0 != "imports" { continue }
+            found = true
+            let imp = note.args[k].1.clone()
+            route_imports_expr(mut r, pl, t, mod_file, imp.view_of(), rows[i].l, rows[i].s,
+                route_file_path(r, mod_file), parent.clone(), depth + 1,
+                mut walk, mut seen, mut mods, mut st)?
+        }
+    }
+    if !found {
+        for i in 0..rows.len() {
+            if rows[i].k != 'C' { continue }
+            let ce = call_expr_of(rows[i].b)?
+            if ce.len() == 0 || ce[0] != 'c' { continue }
+            if !route_for_child_call(mut r, mod_file, ce, t)? { continue }
+            let q = grafel.wire.split(ce)?
+            if q.len() >= 3 {
+                let av = q.at(2)
+                route_child_expr(mut r, pl, route_file_path(r, mod_file), t, mod_file, depth + 1,
+                    ce[av.from..av.to], parent.clone(), rows[i].l, rows[i].s,
+                    mut walk, true, mut seen, mut mods, mut st)?
+            }
+        }
+    }
+    let _ = mods.remove(mod_tid)
+    let _ = path
+}
+
+pub fn route_lazy_links(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache,
+    mut walk: RouteWalk, mut st: Stats)
+    needs { std.sys.Fs } fails { grafel.wire.Corrupt }
+{
+    walk.out = RouteOut { base: 0, by_file: true, discover: true }
+    let disc = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
+    for fi in 0..r.p.files.len() {
+        let fi32 = fi.to_u32()
+        let mark = enter(mut r, fi32)?
+        let path = r.p.files[fi].path.clone()
+        let rows = route_rows_of(mut r, fi32)?
+        route_object_links(mut r, pl, tables, path, rows.view_of(), mut cache, mut walk, true, mut disc)?
+        leave(mut r, mark)
+    }
+    walk.out = RouteOut { base: 0, by_file: true, discover: false }
+    for fi in 0..r.p.files.len() {
+        let fi32 = fi.to_u32()
+        if walk.covered.contains(fi32) { continue }
+        let mark = enter(mut r, fi32)?
+        let path = r.p.files[fi].path.clone()
+        let rows = route_rows_of(mut r, fi32)?
+        route_object_links(mut r, pl, tables, path, rows.view_of(), mut cache, mut walk, true, mut st)?
+        leave(mut r, mark)
+    }
+}

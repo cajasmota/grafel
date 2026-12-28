@@ -90,6 +90,20 @@ priv fn nav_value_hook(mut r: R, name: str, pos: u32, t: grafel.linkrules.RouteT
     nav_hook_call(mut r, value.view_of(), s, t)?
 }
 
+priv fn nav_type_method(mut r: R, recv: [u8], name: str, pos: u32, t: grafel.linkrules.RouteTable) -> bool fails { grafel.wire.Corrupt } {
+    if recv.len() == 0 || (recv.len() == 1 && recv[0] == '?') { return false }
+    if !nav_in(t.navigation.methods, name) { return false }
+    let typ = infer(mut r, recv, pos)?
+    if typ.l == "" { return false }
+    for i in 0..t.navigation.functions.len() {
+        let fnm = t.navigation.functions[i].clone()
+        for j in 0..t.packages.len() {
+            if typ.l == "${t.packages[j]}.$fnm" { return true }
+        }
+    }
+    false
+}
+
 priv fn nav_call_trigger(mut r: R, ce: [u8], pos: u32, t: grafel.linkrules.RouteTable) -> bool fails { grafel.wire.Corrupt } {
     if ce.len() == 0 || ce[0] != 'c' { return false }
     let p = grafel.wire.split(ce)?
@@ -104,15 +118,19 @@ priv fn nav_call_trigger(mut r: R, ce: [u8], pos: u32, t: grafel.linkrules.Route
         }
     }
     let recv = ce[rv.from..rv.to]
-    if recv.len() == 0 || recv[0] != 'v' { return false }
-    let rp = grafel.wire.split(recv)?
-    if rp.len() < 1 { return false }
-    let rs = rp.at(0)
-    let on = std.text.from_utf8_lossy(recv[rs.from..rs.to])
-    match nav_value_hook(mut r, on, pos, t)? {
-        .Some(_) => nav_in(t.navigation.methods, name),
-        .None => false,
+    if recv.len() == 0 || recv[0] == '?' { return false }
+    if recv[0] == 'v' {
+        let rp = grafel.wire.split(recv)?
+        if rp.len() >= 1 {
+            let rs = rp.at(0)
+            let on = std.text.from_utf8_lossy(recv[rs.from..rs.to])
+            match nav_value_hook(mut r, on, pos, t)? {
+                .Some(_) => return nav_in(t.navigation.methods, name),
+                .None => {}
+            }
+        }
     }
+    nav_type_method(mut r, recv, name, pos, t)?
 }
 
 priv fn nav_side(mut r: R, e: [u8], pos: u32, d: u32) -> Option<str> fails { grafel.wire.Corrupt } {
@@ -198,6 +216,30 @@ priv fn nav_normalize(text: str) -> Option<str> {
     .Some("/${std.text.join(parts, "/")}")
 }
 
+priv fn nav_array_address(mut r: R, e: [u8], pos: u32, t: grafel.linkrules.RouteTable) -> Option<str> fails { grafel.wire.Corrupt } {
+    let p = grafel.wire.split(e)?
+    if p.len() == 0 { return .None }
+    let raw = ""
+    let have = false
+    for i in 0..p.len() {
+        let s = p.at(i)
+        let seg = match nav_side(mut r, e[s.from..s.to], pos, 0)? {
+            .Some(v) => v,
+            .None => nav_mark(),
+        }
+        if !have {
+            if seg.len() == 0 || seg.byte(0) != '/' { return .None }
+            raw = seg
+            have = true
+        } else {
+            if seg == "" { continue }
+            if raw.ends_with("/") { raw = "$raw$seg" } else { raw = "$raw/$seg" }
+        }
+    }
+    if !have { return .None }
+    nav_normalize(raw)
+}
+
 priv fn nav_address_expr(mut r: R, e: [u8], pos: u32, t: grafel.linkrules.RouteTable) -> Option<str> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
     if e[0] == 'o' {
@@ -205,15 +247,40 @@ priv fn nav_address_expr(mut r: R, e: [u8], pos: u32, t: grafel.linkrules.RouteT
         let .Some(v) = route_field(obj.fields, t.navigation.key.clone()) else { return .None }
         return nav_address_expr(mut r, v.view_of(), pos, t)?
     }
+    if e[0] == '[' {
+        return nav_array_address(mut r, e, pos, t)?
+    }
     match nav_text(mut r, e, pos, 0)? {
         .Some(text) => nav_normalize(text),
         .None => .None,
     }
 }
 
+priv fn nav_relative_to(mut r: R, e: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return false }
+    let bf = r.fi
+    let be: Vec<u8> = e.to_vec()
+    let bp = pos
+    match behind(mut r, r.fi, e, pos, 1)? {
+        .Some(b) => { bf = b.file; be = b.e.clone(); bp = b.pos },
+        .None => {}
+    }
+    let _ = bf
+    let x = be.view_of()
+    if x.len() == 0 || x[0] != 'o' { return false }
+    match route_obj_of(x, 0, bp)? {
+        .Some(obj) => route_field(obj.fields, "relativeTo".clone()) is .Some(_),
+        .None => false,
+    }
+}
+
 priv fn nav_call_address(mut r: R, ce: [u8], pos: u32, t: grafel.linkrules.RouteTable) -> Option<str> fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(ce)?
     if p.len() < 3 { return .None }
+    for i in 3..p.len() {
+        let s = p.at(i)
+        if nav_relative_to(mut r, ce[s.from..s.to], pos)? { return .None }
+    }
     let av = p.at(2)
     nav_address_expr(mut r, ce[av.from..av.to], pos, t)?
 }

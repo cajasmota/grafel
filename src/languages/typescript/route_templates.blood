@@ -1,0 +1,166 @@
+/// routerLink attributes in the Angular templates of component classes.
+namespace grafel.resolve.typescript
+
+priv fn route_tpl_punct(c: u8) -> bool {
+    c == '*' || c == '(' || c == ')' || c == '[' || c == ']'
+}
+
+priv fn route_tpl_attr_match(raw: str, want: str) -> bool {
+    let a: u64 = 0
+    let b = raw.len()
+    while a < b && route_tpl_punct(raw.byte(a)) { a += 1 }
+    while b > a && route_tpl_punct(raw.byte(b - 1)) { b -= 1 }
+    raw[a..b] == want
+}
+
+priv fn route_tpl_unquote(s: str) -> Option<str> {
+    let x = s.trim().clone()
+    if x.len() >= 2 {
+        let a = x.byte(0)
+        let z = x.byte(x.len() - 1)
+        if (a == '\'' && z == '\'') || (a == '"' && z == '"') {
+            return .Some(x[1..x.len() - 1].clone())
+        }
+    }
+    .None
+}
+
+priv fn route_tpl_split(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let q: u8 = 0
+    let d: i64 = 0
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if q != 0 {
+            if c == '\\' { i += 2; continue }
+            if c == q { q = 0 }
+        } else if c == '\'' || c == '"' || c == '`' {
+            q = c
+        } else if c == '[' || c == '(' || c == '{' {
+            d += 1
+        } else if c == ']' || c == ')' || c == '}' {
+            if d > 0 { d -= 1 }
+        } else if c == ',' && d == 0 {
+            out.push(s[from..i].trim().clone())
+            from = i + 1
+        }
+        i += 1
+    }
+    out.push(s[from..s.len()].trim().clone())
+    out
+}
+
+priv fn route_tpl_array(v: str) -> Option<str> {
+    let x = v.trim().clone()
+    if x.len() < 2 || x.byte(0) != '[' || !x.ends_with("]") { return .None }
+    let inside = x[1..x.len() - 1].clone()
+    let items = route_tpl_split(inside)
+    let raw = ""
+    let have = false
+    for i in 0..items.len() {
+        let item = items[i].clone()
+        if item == "" { continue }
+        let seg = match route_tpl_unquote(item.clone()) {
+            .Some(y) => y,
+            .None => nav_mark(),
+        }
+        if !have {
+            if seg.len() == 0 || seg.byte(0) != '/' { return .None }
+            raw = seg
+            have = true
+        } else {
+            if seg == "" { continue }
+            if raw.ends_with("/") { raw = "$raw$seg" } else { raw = "$raw/$seg" }
+        }
+    }
+    if !have { return .None }
+    nav_normalize(raw)
+}
+
+priv fn route_tpl_value(value: str, binding: bool) -> Option<str> {
+    let v = value.trim().clone()
+    if binding {
+        if v.len() >= 2 && v.byte(0) == '[' && v.ends_with("]") {
+            return .Some(route_tpl_array(v)?)
+        }
+        match route_tpl_unquote(v.clone()) {
+            .Some(x) => return nav_normalize(x.trim()),
+            .None => {}
+        }
+        if v.len() > 0 && v.byte(0) == '/' { return nav_normalize(v.clone()) }
+        return .None
+    }
+    nav_normalize(v)
+}
+
+priv fn route_tpl_walk(t: grafel.documents.Tree, node: u32, attr: str, mut out: Vec<(str, u32)>) {
+    for c in grafel.documents.children(t, node) {
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP { continue }
+        for a in grafel.documents.children(t, c) {
+            if grafel.documents.kind_at(t, a) != grafel.documents.TEXT { continue }
+            let key = grafel.documents.child_key(t, a)
+            if key.len() > 1 && key.byte(0) == '@' {
+                let raw = key[1..key.len()].clone()
+                if route_tpl_attr_match(raw.clone(), attr.clone()) {
+                    let binding = raw.len() > 0 && raw.byte(0) == '['
+                    let val = grafel.documents.text(t, a)
+                    match route_tpl_value(val, binding) {
+                        .Some(p) => out.push((p, grafel.documents.line_at(t, a))),
+                        .None => {}
+                    }
+                }
+            }
+        }
+        route_tpl_walk(t.clone(), c, attr.clone(), mut out)
+    }
+}
+
+/// Adds the routerLink requests of the HTML templates that components name.
+pub fn route_template_navs(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTable], rows: [grafel.wire.Row], path: str,
+    mut navs: Vec<NavReq>) needs { std.sys.Fs } fails { grafel.wire.Corrupt }
+{
+    let fi = r.fi
+    for i in 0..rows.len() {
+        if rows[i].k != 'A' { continue }
+        let note = grafel.extract.common.note_of(rows[i].clone())?
+        if note.name != "Component" { continue }
+        let url_expr: Option<Vec<u8>> = .None
+        for k in 0..note.args.len() {
+            if note.args[k].0 == "templateUrl" { url_expr = .Some(note.args[k].1.clone()) }
+        }
+        let .Some(ue) = url_expr else { continue }
+        let .Some(url) = route_const_string(mut r, fi, ue.view_of(), rows[i].s, 0)? else { continue }
+        if url == "" { continue }
+        let dir = grafel.files.parent(path.clone())
+        let rel = if dir == "" { url.clone() } else { grafel.types.join_path(dir.clone(), url.clone()) }
+        let full = if r.root == "" { rel.clone() } else { "${r.root}/$rel" }
+        let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(full)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = bytes else { continue }
+        let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read_html(raw.view_of())?) } catch {
+            grafel.documents.Bad { .. } => .None,
+        }
+        let .Some(tp) = tree else { continue }
+        let tid: u32 = grafel.types.NONE
+        for k in 0..r.p.files[fi.to_u64()].types.len() {
+            let t0 = r.p.files[fi.to_u64()].types[k]
+            let ti = t0.to_u64()
+            if r.p.types[ti].kind == "class" && r.p.types[ti].s == note.s && r.p.types[ti].e == note.e {
+                tid = t0
+                break
+            }
+        }
+        if tid == grafel.types.NONE { continue }
+        let from = pl.typ[tid.to_u64()]
+        for ti in 0..tables.len() {
+            let t = tables[ti]
+            if t.path_key == "" || t.navigation.attribute == "" || t.navigation.tags.len() > 0 { continue }
+            let found: Vec<(str, u32)> = []
+            route_tpl_walk(tp.clone(), 0, t.navigation.attribute.clone(), mut found)
+            for k in 0..found.len() {
+                navs.push(NavReq { fi, from, line: found[k].1, pattern: found[k].0.clone(), table: ti.to_u32() })
+            }
+        }
+    }
+}

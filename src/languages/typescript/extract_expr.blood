@@ -458,6 +458,8 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
     } else if fk == ids.member {
         p0 = expr(ids, t, src, grafel.extract.common.field_child(t, fnode, ids.f_object), d + 1)
         p1 = key_text(t, src, grafel.extract.common.field_child(t, fnode, ids.f_property))
+    } else if grafel.extract.common.bytes_eq(txt(t, src, fnode), b"import") {
+        p1 = b"import".to_vec()
     } else {
         return b"?".to_vec()
     }

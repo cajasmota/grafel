@@ -1,0 +1,11 @@
+output: angular.routes
+package: "@angular/router"
+keys:
+  path: path
+  component: component
+  children: children
+lazy: [loadChildren, loadComponent]
+navigation:
+  functions: [Router]
+  methods: [navigate, navigateByUrl]
+  attribute: routerLink

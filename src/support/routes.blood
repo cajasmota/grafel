@@ -78,7 +78,7 @@ pub fn parse_routes(file: str, language: str, bytes: [u8]) -> Table fails { BadS
 pub fn parse_routes_in(file: str, language: str, packages: [str], bytes: [u8]) -> Table fails { BadSupport } {
     let t = read_doc(file, bytes)?
     let top = top_map(file, t)?
-    known_keys(file, t, top, ["output", "package", "config", "index", "segments", "routers", "keys", "tag", "navigation"])?
+    known_keys(file, t, top, ["output", "package", "config", "index", "segments", "routers", "keys", "tag", "lazy", "navigation"])?
     let output = text_field(file, t, top, "output")?
     if output == "" {
         let line = grafel.documents.line_at(t, top)
@@ -94,6 +94,8 @@ pub fn parse_routes_in(file: str, language: str, packages: [str], bytes: [u8]) -
             parts.push(pair(k.clone(), object_list_json(file, t, c, k.clone(), router_keys())?))
         } else if k == "keys" {
             parts.push(pair(k.clone(), map_json(file, t, c, k.clone())?))
+        } else if k == "lazy" {
+            parts.push(pair(k.clone(), texts_json(file.clone(), t, c, k.clone())?))
         } else if k == "navigation" {
             parts.push(pair(k.clone(), navigation_json(file, t, c)?))
         } else {

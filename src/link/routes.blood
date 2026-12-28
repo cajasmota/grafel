@@ -16,7 +16,7 @@ pub struct NavRule { functions: Vec<str>, methods: Vec<str>, tags: Vec<str>, att
 pub struct RouteTable {
     package: str, packages: Vec<str>, config: str, index: str, segments: Vec<RouteSeg>, routers: Vec<RouteKind>,
     path_key: str, element_key: str, component_key: str, children_key: str, index_key: str, tag: str, rule: str,
-    navigation: NavRule,
+    lazy: Vec<str>, navigation: NavRule,
 }
 /// The address a route file makes, and which exports answer it.
 pub struct RouteFile {
@@ -182,6 +182,7 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
     let children_key = ""
     let index_key = ""
     let tag = ""
+    let lazy: Vec<str> = []
     let navigation = NavRule { functions: [], methods: [], tags: [], attribute: "", key: "" }
     let seen: Vec<str> = []
     let it = whole
@@ -218,20 +219,25 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
                     }
                 }
                 else if k == "tag" { tag = json_want_str(file, "'tag'", f.value)? }
+                else if k == "lazy" { lazy = json_want_strs(file, "'lazy'", f.value)? }
                 else if k == "navigation" { navigation = route_navigation_of(file, "the table", f.value)? }
                 else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key '$k'" } }
             }
         }
     }
-    if tag != "" {
-        if package == "" || path_key == "" || element_key == "" || component_key == "" || children_key == "" || index_key == "" {
-            fail grafel.rules.BadRule { file: file.clone(), why: "an object route table needs 'package', 'keys' and 'tag'" }
+    let object = tag != "" || lazy.len() > 0 || path_key != "" || element_key != "" || component_key != "" || children_key != "" || index_key != ""
+    if object {
+        if package == "" || path_key == "" || component_key == "" || children_key == "" {
+            fail grafel.rules.BadRule { file: file.clone(), why: "an object route table needs 'package' and 'keys' path, component and children" }
+        }
+        if tag != "" && (element_key == "" || index_key == "") {
+            fail grafel.rules.BadRule { file: file.clone(), why: "a tagged object route table needs 'keys' element and index" }
         }
     } else if package == "" || routers.len() == 0 {
         fail grafel.rules.BadRule { file: file.clone(), why: "a route table needs 'package' and 'routers'" }
     }
     if packages.len() == 0 && package != "" { packages.push(package.clone()) }
-    RouteTable { package, packages, config, index, segments, routers, path_key, element_key, component_key, children_key, index_key, tag, rule: "", navigation }
+    RouteTable { package, packages, config, index, segments, routers, path_key, element_key, component_key, children_key, index_key, tag, rule: "", lazy, navigation }
 }
 
 /// Reads every `.routes` table of one language folder, sorted by file name.
