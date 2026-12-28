@@ -1,0 +1,33 @@
+$ search orders component --code 0
+OrdersComponent  type  angular/orders.component.ts:7
+OrdersReport  type  python/orders.py:4
+OrdersEntity  type  java/OrdersEntity.java:1
+OrdersController  type  nest/orders.controller.ts:7
+more: grafel flow OrdersComponent, grafel impact OrdersController
+$ search orders controller --code 0
+OrdersController  type  nest/orders.controller.ts:7
+OrdersReport  type  python/orders.py:4
+OrdersEntity  type  java/OrdersEntity.java:1
+OrdersComponent  type  angular/orders.component.ts:7
+more: grafel flow OrdersController, grafel impact OrdersComponent
+$ search orders entity --code 0
+OrdersEntity  type  java/OrdersEntity.java:1
+OrdersReport  type  python/orders.py:4
+OrdersComponent  type  angular/orders.component.ts:7
+OrdersController  type  nest/orders.controller.ts:7
+more: grafel flow OrdersEntity, grafel impact OrdersController
+$ search orders report --code 0
+OrdersReport  type  python/orders.py:4
+OrdersEntity  type  java/OrdersEntity.java:1
+OrdersComponent  type  angular/orders.component.ts:7
+OrdersController  type  nest/orders.controller.ts:7
+more: grafel flow OrdersReport, grafel impact OrdersController
+$ search table schema --code 0
+nothing found for table schema; try one name with find
+$ search schema --code 0
+nothing found for schema; try one name with find
+$ search selector --code 0
+nothing found for selector; try one name with find
+$ search public --code 0
+OrdersEntity  type  java/OrdersEntity.java:1
+more: grafel impact OrdersEntity

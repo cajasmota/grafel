@@ -1,0 +1,14 @@
+fact OrdersComponent selector = app-orders
+fact OrdersComponent template = ./orders.component.html
+fact orders.py calls left out = 1
+field OrdersReport.total: -  :4
+file OrdersEntity.java  -:0
+file orders.component.ts  -:0
+file orders.controller.ts  -:0
+file orders.py  -:0
+orders.component.ts -IMPORTS-> outside ext:@angular/core  :1
+orders.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+type OrdersComponent  angular/orders.component.ts:7
+type OrdersController  nest/orders.controller.ts:7
+type OrdersEntity  java/OrdersEntity.java:1
+type OrdersReport  python/orders.py:4

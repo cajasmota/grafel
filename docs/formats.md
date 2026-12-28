@@ -386,6 +386,9 @@ again in full.
   `new` expressions) and `F` (fields and variables) only in a file that names a calls gate or `aws-cdk` (`wide_names`,
   `Shared.gates`): only such a file has a calls or CDK node (`decl_lines`, `src/facts/text.blood`). The signature and the comment
   are `signature` and `comment` of `src/store/search.blood` on the file's bytes, with the Python rules for a `.py` file.
+  A signature starts where the declaration begins: empty lines and annotations above it are skipped, an annotation runs
+  to its closed round brackets, brackets in strings and comments do not count, an annotation still open after 60 lines
+  falls back to skipping lines that begin with `@`, and a declaration on the same line as its annotation follows it.
   The body words are for a function with a body (`M` row, not in test code): the words of its lines 2 to 120, as `split_into`
   writes them, each stemmed word once and kept as written for `take` to stem; one-letter words, numbers, the key words of the
   languages, and the words of its name, path, signature and comment are left out. They are separated by spaces. Made only for a

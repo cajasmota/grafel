@@ -1,0 +1,86 @@
+namespace grafel.search
+
+priv fn sig_of(text: str, line: u64, py: bool) -> str {
+    let f = source_of(std.bytes.of_str(text))
+    let out = std.bytes.Bytes.new()
+    signature(f, line, py, mut out)
+    std.text.from_utf8_slice(out.view_of()) ?? ""
+}
+
+priv fn comment_of(text: str, line: u64, py: bool) -> str {
+    let f = source_of(std.bytes.of_str(text))
+    let out = std.bytes.Bytes.new()
+    comment(f, line, py, mut out)
+    std.text.from_utf8_slice(out.view_of()) ?? ""
+}
+
+test "signature skips a decorator over several lines" {
+    let src = "@Component({\n  selector: 'app-orders',\n  templateUrl: './orders.component.html',\n})\nexport class OrdersComponent {\n}\n"
+    assert sig_of(src, 1, false) == "export class OrdersComponent \n"
+}
+
+test "signature keeps one annotation and the declaration on one line" {
+    let src = "  @Input() name: string;\n"
+    assert sig_of(src, 1, false) == "name: string;\n"
+}
+
+test "a bracket in a decorator string does not close it" {
+    let src = "@Foo(\")\")\nvoid run() {\n}\n"
+    assert sig_of(src, 1, false) == "void run() \n"
+    let tpl = "@Foo(`)`)\nvoid run() {\n}\n"
+    assert sig_of(tpl, 1, false) == "void run() \n"
+}
+
+test "a bracket in a decorator comment does not close it" {
+    let src = "@Foo(\n  // )\n  bar = \"(\"\n)\nvoid run() {\n}\n"
+    assert sig_of(src, 1, false) == "void run() \n"
+    let block = "@Foo(\n  /* ) */\n  bar = \"(\"\n)\nvoid run() {\n}\n"
+    assert sig_of(block, 1, false) == "void run() \n"
+}
+
+test "two decorators over several lines are both skipped" {
+    let src = "@Component({\n  selector: 'x',\n})\n@Injectable({\n  providedIn: 'root',\n})\nexport class X {\n}\n"
+    assert sig_of(src, 1, false) == "export class X \n"
+}
+
+test "an unclosed decorator falls back to the old way after 60 lines" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("@Broken(\n")
+    for _ in 0..65 { b.push_str("  field: 1,\n") }
+    b.push_str(")\nvoid run() {\n}\n")
+    let src = std.text.from_utf8_slice(b.view_of()) ?? ""
+    assert sig_of(src, 1, false) == "  field: 1,\n  field: 1,\n  field: 1,\n  field: 1,\n  field: 1,\n"
+}
+
+test "a decorator that closes near the limit is skipped" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("@Broken(\n")
+    for _ in 0..58 { b.push_str("  field: 1,\n") }
+    b.push_str(")\nvoid run() {\n}\n")
+    let src = std.text.from_utf8_slice(b.view_of()) ?? ""
+    assert sig_of(src, 1, false) == "void run() \n"
+}
+
+test "a python decorator over several lines keeps its docstring" {
+    let src = "@dec(\n    \"x\",\n)\ndef total(x):\n    \"\"\"Sum orders.\"\"\"\n    return x\n"
+    assert sig_of(src, 1, true) == "def total(x):\n"
+    assert comment_of(src, 1, true) == "    \"\"\"Sum orders.\"\"\"\n"
+}
+
+test "a bracket in a python triple quoted decorator string does not close it" {
+    let src = "@dec(\"\"\"\n)\"\"\")\ndef total(x):\n    \"\"\"Sum.\"\"\"\n    return x\n"
+    assert sig_of(src, 1, true) == "def total(x):\n"
+    assert comment_of(src, 1, true) == "    \"\"\"Sum.\"\"\"\n"
+}
+
+test "an escaped newline in a decorator string does not hide its closing quote" {
+    let src = "@dec(\"a\\\n\")\ndef total(x):\n    return x\n"
+    assert sig_of(src, 1, true) == "def total(x):\n"
+}
+
+test "a comment above a decorator over several lines is found" {
+    let src = "/** Orders. */\n@Component({\n  selector: 'x',\n})\nexport class X {\n}\n"
+    assert comment_of(src, 5, false) == "/** Orders. */\n"
+    let py = "# Orders.\n@dec(\n    'x',\n)\nclass X:\n    pass\n"
+    assert comment_of(py, 5, true) == "# Orders.\n"
+}

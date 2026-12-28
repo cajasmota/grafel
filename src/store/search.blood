@@ -290,17 +290,166 @@ priv fn put_part(mut out: std.bytes.Bytes, part: [u8]) {
     out.push_byte('\n')
 }
 
+priv fn skip_blanks_from(s: [u8], from: u64) -> u64 {
+    let i = from
+    while i < s.len() && is_blank(s[i]) { i += 1 }
+    i
+}
+
+priv fn ann_char(c: u8) -> bool {
+    is_alnum(c) || c == '_' || c == '.' || c == '$' || c == ':' || c == '-'
+}
+
+/// The end of an annotation that starts at `start_col` of `start_line`: the end of its name, or after its balanced
+/// round brackets. None when the brackets are still open after 60 lines.
+priv fn skip_annotation(f: Source, start_line: u64, start_col: u64, py: bool) -> Option<(u64, u64)> {
+    let n = line_count(f)
+    let raw = line_of(f, start_line)
+    let p = start_col + 1
+    while p < raw.len() && ann_char(raw[p]) { p += 1 }
+    let a = skip_blanks_from(raw, p)
+    if a >= raw.len() || raw[a] != '(' { return .Some((start_line, p)) }
+    let limit = start_line + 60
+    let li = start_line
+    let q = a + 1
+    let depth: u64 = 1
+    // 0 normal, 2 block comment, 3 string
+    let state: u8 = 0
+    let quote: u8 = 0
+    let triple = false
+    let escaped = false
+    while li < n {
+        if li >= limit { return .None }
+        let line = line_of(f, li)
+        if q >= line.len() {
+            escaped = false
+            li += 1
+            q = 0
+            continue
+        }
+        let c = line[q]
+        if state == 2 {
+            if c == '*' && q + 1 < line.len() && line[q + 1] == '/' {
+                state = 0
+                q += 2
+            } else {
+                q += 1
+            }
+            continue
+        }
+        if state == 3 {
+            if escaped {
+                escaped = false
+                q += 1
+                continue
+            }
+            if c == '\\' {
+                escaped = true
+                q += 1
+                continue
+            }
+            if triple {
+                if c == quote && q + 2 < line.len() && line[q + 1] == quote && line[q + 2] == quote {
+                    state = 0
+                    triple = false
+                    q += 3
+                } else {
+                    q += 1
+                }
+                continue
+            }
+            if c == quote { state = 0 }
+            q += 1
+            continue
+        }
+        if py {
+            if c == '#' {
+                q = line.len()
+                continue
+            }
+        } else {
+            if c == '/' && q + 1 < line.len() && line[q + 1] == '/' {
+                q = line.len()
+                continue
+            }
+            if c == '/' && q + 1 < line.len() && line[q + 1] == '*' {
+                state = 2
+                q += 2
+                continue
+            }
+        }
+        if c == '\'' || c == '"' || c == '`' {
+            let three = py && (c == '\'' || c == '"') && q + 2 < line.len() && line[q + 1] == c && line[q + 2] == c
+            state = 3
+            quote = c
+            triple = three
+            escaped = false
+            q += if three { 3 } else { 1 }
+            continue
+        }
+        if c == '(' {
+            depth += 1
+            q += 1
+            continue
+        }
+        if c == ')' {
+            if depth > 0 { depth -= 1 }
+            q += 1
+            if depth == 0 { return .Some((li, q)) }
+            continue
+        }
+        q += 1
+    }
+    .None
+}
+
+/// Where the declaration at `line` (from 1) begins: empty lines and annotations above it are skipped. Returns the
+/// line (from 0) and the byte in it after an annotation that shares the declaration's line.
+fn decl_start(f: Source, line: u64, py: bool) -> (u64, u64) {
+    let n = line_count(f)
+    let first = if line > 0 { line - 1 } else { 0 }
+    let i = first
+    let col: u64 = 0
+    while i < n {
+        let raw = line_of(f, i)
+        let lead = skip_blanks_from(raw, col)
+        if lead >= raw.len() {
+            i += 1
+            col = 0
+            continue
+        }
+        if raw[lead] != '@' {
+            if col == 0 { return (i, 0) }
+            return (i, lead)
+        }
+        match skip_annotation(f, i, lead, py) {
+            .Some(pos) => {
+                let (li, ci) = pos
+                i = li
+                col = ci
+            }
+            .None => {
+                let j = first
+                while j < n {
+                    let t = trim(line_of(f, j))
+                    if t.len() > 0 && t[0] != '@' { break }
+                    j += 1
+                }
+                return (j, 0)
+            }
+        }
+    }
+    (n, 0)
+}
+
 /// The lines that declare the entity at line `line` (from 1): at most 5, up to the body.
 fn signature(f: Source, line: u64, py: bool, mut out: std.bytes.Bytes) {
-    let i = line - 1
-    while i < line_count(f) {
-        let t = trim(line_of(f, i))
-        if t.len() > 0 && t[0] != '@' { break }
-        i += 1
-    }
+    let (start_line, start_col) = decl_start(f, line, py)
+    let i = start_line
     let k: u64 = 0
     while k < 5 && i < line_count(f) {
-        let t = line_of(f, i)
+        let raw = line_of(f, i)
+        let t = if i == start_line && start_col > 0 { raw[start_col..raw.len()] } else { raw }
         if py {
             t = t[0..find_byte(t, '#')]
             put_part(mut out, t)
@@ -321,6 +470,23 @@ fn signature(f: Source, line: u64, py: bool, mut out: std.bytes.Bytes) {
     }
 }
 
+/// The start of an annotation that ends at `end_line` (from 0), or None.
+priv fn annotation_ending_at(f: Source, end_line: u64, py: bool) -> Option<u64> {
+    let first = if end_line > 60 { end_line - 60 } else { 0 }
+    let s = end_line + 1
+    while s > first {
+        s -= 1
+        let raw = line_of(f, s)
+        let lead = skip_blanks_from(raw, 0)
+        if lead >= raw.len() || raw[lead] != '@' { continue }
+        match skip_annotation(f, s, lead, py) {
+            .Some((li, _)) => if li == end_line { return .Some(s) },
+            .None => {},
+        }
+    }
+    .None
+}
+
 fn comment(f: Source, line: u64, py: bool, mut out: std.bytes.Bytes) {
     let above = line - 1
     if above > line_count(f) { return }
@@ -330,6 +496,16 @@ fn comment(f: Source, line: u64, py: bool, mut out: std.bytes.Bytes) {
         if t.len() > 0 && t[0] == '@' {
             above -= 1
             continue
+        }
+        let is_comment = if py { t.len() > 0 && t[0] == '#' } else if t.len() >= 2 && t[0] == '/' && t[1] == '/' { true } else { t.len() >= 2 && t[t.len() - 2] == '*' && t[t.len() - 1] == '/' }
+        if !is_comment && t.len() > 0 && t[t.len() - 1] == ')' {
+            match annotation_ending_at(f, i, py) {
+                .Some(s) => {
+                    above = s
+                    continue
+                }
+                .None => {},
+            }
         }
         if py {
             if t.len() == 0 || t[0] != '#' { break }
@@ -354,12 +530,7 @@ fn comment(f: Source, line: u64, py: bool, mut out: std.bytes.Bytes) {
 
 priv fn docstring(f: Source, line: u64, mut out: std.bytes.Bytes) {
     let n = line_count(f)
-    let j = line - 1
-    while j < n {
-        let t = trim(line_of(f, j))
-        if t.len() == 0 || t[0] != '@' { break }
-        j += 1
-    }
+    let (j, _) = decl_start(f, line, true)
     let k = j
     while k < j + 12 && k < n {
         let raw = line_of(f, k)
