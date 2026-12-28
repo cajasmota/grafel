@@ -17,6 +17,7 @@ pub struct Eval {
     pub lookup_cache: Map<(u32, u32, str, u32), u32>,
     pub argcache: Map<(u32, u32, u32), (Vec<u32>, Vec<(str, u32)>)>,
     pub unsafe_n: u64,
+    pub cycle_n: u64,
     pub field_busy: Map<(u32, u32, str), bool>,
     pub qr: QueueRules,
     pub qnear: Map<u32, bool>,
@@ -25,7 +26,7 @@ pub struct Eval {
 
 pub fn new_eval() -> Eval needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     Eval { vs: new(), busy: [], busy_ret: [], gofields: [], go_importers: [], go_importers_done: false,
-        assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0,
+        assigns_at: [], assign_seen: [], pkgcache: [], pkg_busy: [], java_cls: [], evcache: [], callee_cache: [], lookup_cache: [], argcache: [], unsafe_n: 0, cycle_n: 0,
         qr: load_queues_quiet("rules/needs/queues.json"), qnear: [], field_busy: [], offers: no_offers() }
 }
 

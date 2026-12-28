@@ -508,8 +508,10 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         let rml = ld.ms[ld.slot[gsi.to_u64()].to_u64()].fns[gfi.to_u64()].returns_multi.len()
         if st.busy_ret.contains(ret_key) || d > 20 || (rl == 0 && rml == 0) {
             if st.busy_ret.contains(ret_key) || d > 20 { st.unsafe_n += 1 }
+            if st.busy_ret.contains(ret_key) { st.cycle_n += 1 }
             return u(mut st.vs, "result of a call")
         }
+        let cyc0 = st.cycle_n
         st.busy_ret.insert(ret_key.clone(), true)
         let v = 0
         if rml > 0 {
@@ -539,6 +541,10 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
             v = alt(mut st.vs, rs.view_of())
         }
         let _ = st.busy_ret.remove(ret_key)
+        if st.cycle_n > cyc0 {
+            st.unsafe_n += 1
+            return u(mut st.vs, "result of a call")
+        }
         let (pos, kw) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
         let instv: u32 = if ck == K_BOUND { val_child(st.vs, cv, 0) } else { NO_KID }
         return binder_apply(mut st, ix, mut ld, tails, gsi, gfi, pos.view_of(), kw.view_of(), fsi, fi, instv, v)

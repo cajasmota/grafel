@@ -12,17 +12,35 @@ ClaimsHandler.sendDefaults -CALLS-> DefaultProperties.getLockTableName  :21
 ClaimsHandler.sendDefaults -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :21
 ClaimsHandler.sendDefaults -SENDS_TO-> Default-Locks  :21
 ClaimsProperties.java -IMPORTS-> outside ext:org.springframework.boot.context.properties.ConfigurationProperties  :1
-ClosedFn -RUNS-> main  :19
+ClosedFn -RUNS-> main  :21
 CtorRepo.Find -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :25
 CtorRepo.Find -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :26
 CtorRepo.Find -READS-> CtorTable  :25
-DeleteFn -RUNS-> main  :20
-Fax -PASSES_NAME-> FaxFn  :15
-FaxFn -RUNS-> main  :15
+Dao.Branch -CALLS-> branchInput  :63
+Dao.Branch -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :64
+Dao.Branch -READS-> BranchA  :64
+Dao.Branch -READS-> BranchB  :64
+Dao.Field -CALLS-> changedInput  :35
+Dao.Field -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :36
+Dao.Field -READS-> ChangedTable  :36
+Dao.Library -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :92
+Dao.Library -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.NewItemInput  :91
+Dao.Periods -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.QueryWithContext  :24
+Dao.Periods -CALLS-> periodInput  :23
+Dao.Periods -READS-> Periods  :24
+Dao.Recurse -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :79
+Dao.Recurse -CALLS-> recurseInput  :78
+Dao.Two -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :52
+Dao.Two -CALLS-> twoInput  :48
+Dao.Two -READS-> TwoTable  :52
+DeleteFn -RUNS-> main  :22
+Fax -PASSES_NAME-> FaxFn  :17
+FaxFn -RUNS-> main  :17
 FaxRepository.Find -CALLS-> Client.GetItem  :23
 FaxRepository.Find -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :22
 FaxRepository.Find -READS-> Fax  :22
-JsFn -RUNS-> handler  :22
+InputFn -RUNS-> main  :16
+JsFn -RUNS-> handler  :24
 Listener.fromLiteral -RECEIVES_FROM-> second-queue  :14
 Listener.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
 Listener.receiveMessage -RECEIVES_FROM-> listener-queue  :6
@@ -33,9 +51,10 @@ NestedRepo.FindNested -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/
 NestedRepo.FindNested -READS-> QAQueue  :45
 NewCtorRepo -CREATES-> CtorRepo  :21
 NewFaxRepository -CREATES-> FaxRepository  :18
-Qa2Fn -RUNS-> main  :17
-Qa3Fn -RUNS-> main  :18
-QaFn -RUNS-> main  :16
+Periods -PASSES_NAME-> InputFn  :16
+Qa2Fn -RUNS-> main  :19
+Qa3Fn -RUNS-> main  :20
+QaFn -RUNS-> main  :18
 Read -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :16
 Read -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :17
 Read -READS-> ClosedMonths  :16
@@ -55,7 +74,7 @@ Store.headField -READS-> FieldBucketName  :30
 Store.headParam -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :26
 Store.headParam -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3.Client.HeadObject  :26
 Store.headParam -READS-> ParamBucketName  :26
-StreamFn -RUNS-> main  :21
+StreamFn -RUNS-> main  :23
 UsersDao.FindUser -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :25
 UsersDao.FindUser -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :26
 UsersDao.FindUser -READS-> ClosedMonths  :25
@@ -83,6 +102,7 @@ batchWriteConst -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamo
 batchWriteConst -WRITES-> MapConstTable  :21
 batchWriteParam -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchWriteItem  :25
 batchWriteParam -WRITES-> WriteParamTable  :25
+branchInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :70
 callInvoke -CALLS-> invokeLambda  :17
 callStore -CALLS-> Store.copyField  :46
 callStore -CALLS-> Store.copyParam  :45
@@ -95,6 +115,7 @@ call_kw_repo -CREATES-> Repo  :25
 call_repo -CALLS-> Repo.__init__  :21
 call_repo -CALLS-> Repo.put  :21
 call_repo -CREATES-> Repo  :21
+changedInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :42
 check -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :9
 check -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :9
 check -READS-> ClosedMonths  :9
@@ -122,7 +143,7 @@ endpoint http:GET:/r4/kinds/delta  -:0
 endpoint http:GET:/r4/kinds/gamma  -:0
 endpoint http:GET:/r4/orders  -:0
 endpoint http:GET:/r4/while  -:0
-events -PASSES_NAME-> StreamFn  :21
+events -PASSES_NAME-> StreamFn  :23
 extraItems -CALLS-> outside ext:@aws-sdk/client-dynamodb.DynamoDBClient.send  :22
 extraItems -WRITES-> BatchFilled  :22
 fact AuditHandler.send calls left out = 2
@@ -131,6 +152,12 @@ fact AuditHandler.sendQualified calls left out = 2
 fact AuditHandler.sendQualified file = java/src/main/java/com/acme/web/AuditHandler.java
 fact BatchFilled origin = named
 fact BatchFilled qname = cdk:name:table:BatchFilled
+fact BranchA origin = named
+fact BranchA qname = cdk:name:table:BranchA
+fact BranchB origin = named
+fact BranchB qname = cdk:name:table:BranchB
+fact ChangedTable origin = named
+fact ChangedTable qname = cdk:name:table:ChangedTable
 fact Claim-Locks origin = named
 fact Claim-Locks qname = cdk:name:queue:Claim-Locks
 fact ClaimsHandler.sendClaims calls left out = 2
@@ -152,6 +179,14 @@ fact Corrections qname = cdk:name:table:Corrections
 fact CtorRepo.Find file = go/cmd/ctor/main.go
 fact CtorTable origin = named
 fact CtorTable qname = cdk:name:table:CtorTable
+fact Dao.Branch file = go/cmd/input-helper/main.go
+fact Dao.Branch for = InputFn
+fact Dao.Field file = go/cmd/input-helper/main.go
+fact Dao.Field for = InputFn
+fact Dao.Periods file = go/cmd/input-helper/main.go
+fact Dao.Periods for = InputFn
+fact Dao.Two file = go/cmd/input-helper/main.go
+fact Dao.Two for = InputFn
 fact Default-Locks origin = named
 fact Default-Locks qname = cdk:name:queue:Default-Locks
 fact DeleteFn app = infra/app.ts
@@ -175,11 +210,15 @@ fact FilledTable origin = named
 fact FilledTable qname = cdk:name:table:FilledTable
 fact ForeverGo origin = named
 fact ForeverGo qname = cdk:name:table:ForeverGo
+fact InputFn app = infra/app.ts
+fact InputFn app_stages = -
+fact InputFn path = Values/InputFn
+fact InputFn vars = TABLE=Values/Periods.tableName
 fact InvokeLambdaConst origin = named
 fact InvokeLambdaConst qname = cdk:name:function:InvokeLambdaConst
 fact JsFn app = infra/app.ts
 fact JsFn app_stages = -
-fact JsFn note = handler=infra/app.ts:22
+fact JsFn note = handler=infra/app.ts:24
 fact JsFn path = Values/JsFn
 fact KwTable origin = named
 fact KwTable qname = cdk:name:table:KwTable
@@ -200,6 +239,10 @@ fact ParamBucketName origin = named
 fact ParamBucketName qname = cdk:name:bucket:ParamBucketName
 fact ParamTable origin = named
 fact ParamTable qname = cdk:name:table:ParamTable
+fact Periods app = infra/app.ts
+fact Periods app_stages = -
+fact Periods env = TABLE
+fact Periods path = Values/Periods
 fact QAQueue app = infra/app.ts
 fact QAQueue app_stages = -
 fact QAQueue origin = named
@@ -233,13 +276,15 @@ fact Toggles origin = named
 fact Toggles qname = cdk:name:table:Toggles
 fact TsFilledTable origin = named
 fact TsFilledTable qname = cdk:name:table:TsFilledTable
+fact TwoTable origin = named
+fact TwoTable qname = cdk:name:table:TwoTable
 fact UsersDao.FindUser file = go/data/users.go
 fact UsersDao.UpdateUser file = go/data/users.go
 fact Write file = go/data/users.go
 fact Write for = Qa2Fn,QaFn
 fact WriteParamTable origin = named
 fact WriteParamTable qname = cdk:name:table:WriteParamTable
-fact app.ts calls left out = 7
+fact app.ts calls left out = 8
 fact audit-queue origin = named
 fact audit-queue qname = cdk:name:queue:audit-queue
 fact batchGetInline file = go/cmd/maps/main.go
@@ -301,6 +346,7 @@ field ClaimsHandler.defaults: DefaultProperties  :5
 field ClaimsHandler.sqs: SqsClient  :5
 field ClaimsProperties.lockTableName: String  :5
 field CtorRepo.cfg: Cfg  :12
+field Dao.DB: *dynamodb.Client  :19
 field DefaultProperties.lockTableName: String  :3
 field FaxRepository.client: Client  :13
 field FaxRepository.tableName: string  :14
@@ -319,6 +365,7 @@ field app.ts.closed: -  :0
 field app.ts.events: -  :0
 field app.ts.fax: -  :0
 field app.ts.key: -  :0
+field app.ts.periods: -  :0
 field app.ts.qa: -  :0
 field app.ts.stack: -  :0
 field client.py.api: -  :0
@@ -366,6 +413,7 @@ file main.go  -:0  [example.com/values/cmd/closed]
 file main.go  -:0  [example.com/values/cmd/ctor]
 file main.go  -:0  [example.com/values/cmd/delete]
 file main.go  -:0  [example.com/values/cmd/fax]
+file main.go  -:0  [example.com/values/cmd/input-helper]
 file main.go  -:0  [example.com/values/cmd/invoke]
 file main.go  -:0  [example.com/values/cmd/late]
 file main.go  -:0  [example.com/values/cmd/maps]
@@ -388,6 +436,12 @@ function ClaimsHandler.sendDefaults  java/src/main/java/com/acme/ClaimsHandler.j
 function ClaimsProperties.getLockTableName  java/src/main/java/com/acme/ClaimsProperties.java:9
 function Client.GetItem  go/repository/fax.go:9
 function CtorRepo.Find  go/cmd/ctor/main.go:24
+function Dao.Branch  go/cmd/input-helper/main.go:62
+function Dao.Field  go/cmd/input-helper/main.go:34
+function Dao.Library  go/cmd/input-helper/main.go:90
+function Dao.Periods  go/cmd/input-helper/main.go:22
+function Dao.Recurse  go/cmd/input-helper/main.go:77
+function Dao.Two  go/cmd/input-helper/main.go:47
 function DefaultProperties.getLockTableName  java/src/main/java/com/acme/DefaultProperties.java:6
 function FaxRepository.Find  go/repository/fax.go:21
 function Listener.fromLiteral  java/src/main/java/com/acme/web/Listener.java:14  [String]
@@ -413,10 +467,12 @@ function batchGetParam  go/cmd/maps/main.go:16
 function batchItems  go/cmd/recursive/main.go:11
 function batchWriteConst  go/cmd/maps/main.go:20
 function batchWriteParam  go/cmd/maps/main.go:24
+function branchInput  go/cmd/input-helper/main.go:68
 function callInvoke  go/cmd/invoke/main.go:16
 function callStore  go/cmd/invoke/main.go:41
 function call_kw_repo  py/handler.py:24
 function call_repo  py/handler.py:20
+function changedInput  go/cmd/input-helper/main.go:40
 function check  go/test/check.go:8
 function check_a  py/paginated.py:10
 function check_b  py/paginated.py:14
@@ -427,6 +483,7 @@ function handle  go/cmd/closed/main.go:12
 function handle  go/cmd/ctor/main.go:29
 function handle  go/cmd/delete/main.go:18
 function handle  go/cmd/fax/main.go:11
+function handle  go/cmd/input-helper/main.go:96
 function handle  go/cmd/late/main.go:47
 function handle  go/cmd/maps/main.go:28
 function handle  go/cmd/qa/main.go:10
@@ -439,6 +496,7 @@ function handle  go/cmd/userinit/main.go:16
 function handle  go/cmd/usermain/main.go:12
 function handle  py/handler.py:7
 function handler  js/handler.mjs:9
+function init  go/cmd/input-helper/main.go:14
 function init  go/cmd/userinit/main.go:12
 function init  go/data/users.go:40
 function invokeLambda  go/cmd/invoke/main.go:11
@@ -469,6 +527,7 @@ function main  go/cmd/closed/main.go:17
 function main  go/cmd/ctor/main.go:34
 function main  go/cmd/delete/main.go:23
 function main  go/cmd/fax/main.go:17
+function main  go/cmd/input-helper/main.go:106
 function main  go/cmd/late/main.go:54
 function main  go/cmd/maps/main.go:37
 function main  go/cmd/qa/main.go:16
@@ -482,9 +541,18 @@ function main  go/cmd/usermain/main.go:16
 function newClient  go/cmd/branch/main.go:10
 function newClient  go/cmd/stream/main.go:11
 function paginated_search  py/paginated.py:6
+function periodInput  go/cmd/input-helper/main.go:28
 function poll  ts/handler.ts:9
+function recurseInput  go/cmd/input-helper/main.go:83
+function twoInput  go/cmd/input-helper/main.go:56
 function writeItems  ts/handler.ts:13
 handle -CALLS-> CtorRepo.Find  :31
+handle -CALLS-> Dao.Branch  :101
+handle -CALLS-> Dao.Field  :99
+handle -CALLS-> Dao.Library  :103
+handle -CALLS-> Dao.Periods  :98
+handle -CALLS-> Dao.Recurse  :102
+handle -CALLS-> Dao.Two  :100
 handle -CALLS-> FaxRepository.Find  :14
 handle -CALLS-> NewCtorRepo  :30
 handle -CALLS-> NewFaxRepository  :13
@@ -538,6 +606,7 @@ handler.py -IMPORTS-> outside ext:boto3  :1
 handler.py -IMPORTS-> outside ext:os  :1
 handler.ts -IMPORTS-> outside ext:@aws-sdk/client-dynamodb  :1
 handler.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
+init -CALLS-> outside ext:os.Getenv  :15
 init -CREATES-> NestedRepo  :41
 init -CREATES-> UsersDao  :13
 init -CREATES-> UsersDao  :41
@@ -545,15 +614,16 @@ invokeLambda -CALLS-> outside ext:context.TODO  :13
 invokeLambda -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :12
 invokeLambda -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/lambda.Client.Invoke  :13
 invokeLambda -SENDS_TO-> InvokeLambdaConst  :12
-job ClosedFn  infra/app.ts:19
-job DeleteFn  infra/app.ts:20
-job FaxFn  infra/app.ts:15
+job ClosedFn  infra/app.ts:21
+job DeleteFn  infra/app.ts:22
+job FaxFn  infra/app.ts:17
+job InputFn  infra/app.ts:16
 job InvokeLambdaConst  -:0
-job JsFn  infra/app.ts:22
-job Qa2Fn  infra/app.ts:17
-job Qa3Fn  infra/app.ts:18
-job QaFn  infra/app.ts:16
-job StreamFn  infra/app.ts:21
+job JsFn  infra/app.ts:24
+job Qa2Fn  infra/app.ts:19
+job Qa3Fn  infra/app.ts:20
+job QaFn  infra/app.ts:18
+job StreamFn  infra/app.ts:23
 kind_get -CALLS-> outside ext:requests.get  :37
 late.py -IMPORTS-> outside ext:requests  :1
 lateField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :20
@@ -598,6 +668,7 @@ loop_nested -REQUESTS-> http:GET:/r4/kinds/delta  :46
 loop_nested -REQUESTS-> http:GET:/r4/kinds/gamma  :46
 loop_while -CALLS-> outside ext:requests.get  :32
 loop_while -REQUESTS-> http:GET:/r4/while  :30
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :107
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :17
@@ -614,6 +685,7 @@ main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :35
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :38
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :55
 main -CREATES-> UsersDao  :17
+main -MAY_CALL-> handle  :107
 main -MAY_CALL-> handle  :16
 main -MAY_CALL-> handle  :16
 main -MAY_CALL-> handle  :17
@@ -644,6 +716,8 @@ main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
@@ -663,6 +737,8 @@ main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
@@ -675,13 +751,20 @@ main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/lambda  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3  :1
 main.go -IMPORTS-> outside ext:os  :1
 main.go -IMPORTS-> outside ext:os  :1
+main.go -IMPORTS-> outside ext:os  :1
 newClient -CALLS-> outside ext:os.Getenv  :13
 orders.py -IMPORTS-> client.py  :1
 paginated.py -IMPORTS-> outside ext:requests  :1
 paginated_search -CALLS-> outside ext:requests.get  :7
+periodInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :30
 poll -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :10
 poll -RECEIVES_FROM-> orders-queue  :10
+recurseInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :87
+recurseInput -CALLS-> recurseInput  :85
 table BatchFilled  -:0
+table BranchA  -:0
+table BranchB  -:0
+table ChangedTable  -:0
 table ClosedMonths  -:0
 table ClosedMonths  infra/app.ts:12
 table CopyParamBucketName  -:0
@@ -700,11 +783,13 @@ table LoopThreeGo  -:0
 table MapConstTable  -:0
 table ParamBucketName  -:0
 table ParamTable  -:0
+table Periods  infra/app.ts:14
 table QAQueue  -:0
 table QAQueue  infra/app.ts:11
 table RepoTable  -:0
 table Toggles  -:0
 table TsFilledTable  -:0
+table TwoTable  -:0
 table WriteParamTable  -:0
 table metrics-cache  -:0
 table reports  -:0
@@ -717,12 +802,14 @@ topic listener-queue  -:0
 topic local-events  -:0
 topic orders-queue  -:0
 topic second-queue  -:0
+twoInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :58
 type AuditHandler  java/src/main/java/com/acme/web/AuditHandler.java:7
 type Cfg  go/cmd/ctor/main.go:15
 type ClaimsHandler  java/src/main/java/com/acme/ClaimsHandler.java:5
 type ClaimsProperties  java/src/main/java/com/acme/ClaimsProperties.java:5
 type Client  go/repository/fax.go:8
 type CtorRepo  go/cmd/ctor/main.go:11
+type Dao  go/cmd/input-helper/main.go:18
 type DefaultProperties  java/src/main/java/com/acme/DefaultProperties.java:3
 type FaxRepository  go/repository/fax.go:12
 type Item  go/cmd/delete/main.go:10

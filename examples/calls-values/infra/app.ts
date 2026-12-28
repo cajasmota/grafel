@@ -11,7 +11,9 @@ const fax = new ddb.Table(stack, 'Fax', { partitionKey: key });
 const qa = new ddb.Table(stack, 'QAQueue', { partitionKey: key });
 const closed = new ddb.Table(stack, 'ClosedMonths', { partitionKey: key });
 const events = new kinesis.Stream(stack, 'events');
+const periods = new ddb.Table(stack, 'Periods', { partitionKey: key });
 
+new lambda.Function(stack, 'InputFn', { runtime: lambda.Runtime.PROVIDED_AL2023, handler: 'bootstrap', code: lambda.Code.fromAsset('../go/cmd/input-helper'), environment: { TABLE: periods.tableName } });
 new lambda.Function(stack, 'FaxFn', { runtime: lambda.Runtime.PROVIDED_AL2023, handler: 'bootstrap', code: lambda.Code.fromAsset('../go/cmd/fax'), environment: { TABLE_NAME: fax.tableName } });
 new lambda.Function(stack, 'QaFn', { runtime: lambda.Runtime.PROVIDED_AL2023, handler: 'bootstrap', code: lambda.Code.fromAsset('../go/cmd/qa'), environment: {} });
 new lambda.Function(stack, 'Qa2Fn', { runtime: lambda.Runtime.PROVIDED_AL2023, handler: 'bootstrap', code: lambda.Code.fromAsset('../go/cmd/qa2'), environment: {} });

@@ -479,11 +479,37 @@ fn aws_receiver_is_client(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, f
     if ks.len() == 1 && ks[0] != NO_KID { return aws_receiver_is_client(ix, mut ld, aws, ks[0], fsi, fi) }
     false
 }
-fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32, mut seen: Map<(u32, str), bool>) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+fn aws_input_fns(ix: Index, mut ld: Loaded, fsi: u32, name: str) -> Vec<(u32, u32)> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let out: Vec<(u32, u32)> = []
+    let path = ix.files[fsi.to_u64()].path.clone()
+    let lang = ix.files[fsi.to_u64()].lang.clone()
+    let folder = folder_of(path)
+    let fids: Vec<u32> = [fsi]
+    if ix.dir_lang.get_view((lang, folder)) is .Some(list) {
+        for fid in list { if fid != fsi { fids.push(fid) } }
+    }
+    for fid in fids {
+        need(mut ld, ix, fid)
+        let nf = ld.ms[ld.slot[fid.to_u64()].to_u64()].fns.len()
+        for i in 1..nf {
+            need(mut ld, ix, fid)
+            if ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[i].name == name
+                && ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[i].recv == ""
+                && ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[i].cls == NONE
+                && ld.ms[ld.slot[fid.to_u64()].to_u64()].fns[i].parent == 0 {
+                out.push((fid, i.to_u32()))
+            }
+        }
+    }
+    out
+}
+fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32, fi: u32,
+    mut seen: Map<(u32, u32, str), bool>, mut seen_fn: Map<(u32, u32), bool>) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if node == NO_KID { return false }
     let t = at(mut ld, ix, fsi).tree
     let k = tree_kind(t, node)
     let nm = tree_name(t, node)
+    let ks = tree_kids(t, node)
     if k == KIND_OBJECT || k == KIND_NEW {
         return (nm.ends_with("Input") || nm.ends_with("RequestEntry") || nm.contains("PutEventsRequestEntry"))
             && aws_import_client(ix, mut ld, fsi, nm, aws)
@@ -494,10 +520,14 @@ fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32,
             need(mut ld, ix, fsi)
             if ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.contains(nm.clone()) {
                 // Each name once: `list = append(list, x)` holds the name itself.
-                if seen.contains((a, nm.clone())) { return false }
-                seen.insert((a, nm.clone()), true)
+                let sk = (fsi, a, nm.clone())
+                if seen.contains(sk.clone()) { return false }
+                seen.insert(sk, true)
                 let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.get_cloned(nm.clone()) ?? []
-                for def in defs { if def.node != NO_KID && aws_input_node(ix, mut ld, aws, def.node, fsi, def.scope, mut seen) { return true } }
+                for def in defs {
+                    if def.node != NO_KID
+                        && aws_input_node(ix, mut ld, aws, def.node, fsi, def.scope, mut seen, mut seen_fn) { return true }
+                }
             }
             let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].parent
             if par == NONE { break }
@@ -505,14 +535,40 @@ fn aws_input_node(ix: Index, mut ld: Loaded, aws: AwsRules, node: u32, fsi: u32,
         }
         return false
     }
-    let ks = tree_kids(t, node)
-    for c in ks { if c != NO_KID && aws_input_node(ix, mut ld, aws, c, fsi, fi, mut seen) { return true } }
+    if k == KIND_CALL && nm != "" && (ks.len() == 0 || ks[0] == NO_KID) {
+        for tgt in aws_input_fns(ix, mut ld, fsi, nm.clone()) {
+            let tk = (tgt.0, tgt.1)
+            if seen_fn.contains(tk.clone()) { continue }
+            seen_fn.insert(tk.clone(), true)
+            need(mut ld, ix, tgt.0)
+            let rets = ld.ms[ld.slot[tgt.0.to_u64()].to_u64()].fns[tgt.1.to_u64()].returns.clone()
+            let retms = ld.ms[ld.slot[tgt.0.to_u64()].to_u64()].fns[tgt.1.to_u64()].returns_multi.clone()
+            let hit = false
+            for rn in rets {
+                if aws_input_node(ix, mut ld, aws, rn, tgt.0, tgt.1, mut seen, mut seen_fn) { hit = true; break }
+            }
+            if !hit {
+                for grp in retms {
+                    for rn in grp {
+                        if aws_input_node(ix, mut ld, aws, rn, tgt.0, tgt.1, mut seen, mut seen_fn) { hit = true; break }
+                    }
+                    if hit { break }
+                }
+            }
+            let _ = seen_fn.remove(tk)
+            if hit { return true }
+        }
+    }
+    for c in ks { if c != NO_KID && aws_input_node(ix, mut ld, aws, c, fsi, fi, mut seen, mut seen_fn) { return true } }
     false
 }
 fn aws_go_call_input(ix: Index, mut ld: Loaded, aws: AwsRules, n: u32, fsi: u32, fi: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let ks = tree_kids(at(mut ld, ix, fsi).tree, n)
-    let seen: Map<(u32, str), bool> = []
-    for i in 1..ks.len() { if ks[i] != NO_KID && aws_input_node(ix, mut ld, aws, ks[i], fsi, fi, mut seen) { return true } }
+    let seen: Map<(u32, u32, str), bool> = []
+    let seen_fn: Map<(u32, u32), bool> = []
+    for i in 1..ks.len() {
+        if ks[i] != NO_KID && aws_input_node(ix, mut ld, aws, ks[i], fsi, fi, mut seen, mut seen_fn) { return true }
+    }
     false
 }
 fn lib_anycase(mut st: Eval, v: u32, key: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
