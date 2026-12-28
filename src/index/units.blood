@@ -159,20 +159,38 @@ priv fn needs_table_paths(names: [str], root: str) -> Vec<str> needs { std.sys.F
     out
 }
 
-priv fn needs_table_head(paths: [str]) -> std.bytes.Bytes {
-    let unit = "needs table inputs"
-    for p in paths { unit = "$unit\n$p" }
-    grafel.facts.unit_head(unit)
+/// The head of the table record: the key of the names it was made from, then the table's input paths. The paths are
+/// kept so that the same names give them without a search.
+priv fn needs_table_head(key: [u8; 32], paths: [str]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(key)
+    grafel.wire.put_uvarint(mut b, paths.len())
+    for p in paths { grafel.wire.put_str(mut b, std.bytes.of_str(p)) }
+    b
 }
 
 priv fn needs_table_name(dir: str) -> str { std.path.join(dir, "cross/needs.table.record") }
 
-/// True when `names`' table inputs are not the ones the value follower last read.
+/// What the record stands on: the table's input files and rules/inputs.json, which says which files they are.
+priv fn needs_table_inputs(table: str, paths: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in paths { out.push(p.clone()) }
+    out.push(table.clone())
+    out
+}
+
+/// True when `names`' table inputs are not the ones the value follower last read. The same names as the record's
+/// give its paths without a search; only their stamps are compared.
 priv fn needs_table_stale_names(root: str, dir: str, names: [str]) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let paths = needs_table_paths(names, root)?
-    let head = needs_table_head(paths.clone())
+    let key = grafel.facts.names_key(names)
+    let path = needs_table_name(dir)
+    let paths = match grafel.facts.record_paths(path.clone(), key) {
+        .Some(p) => p,
+        .None => needs_table_paths(names, root)?,
+    }
+    let head = needs_table_head(key, paths.clone())
     let none: Vec<str> = []
-    !grafel.facts.unit_holds(needs_table_name(dir), head, paths, "", none)
+    !grafel.facts.unit_holds(path, head, needs_table_inputs(grafel.places.input_table()?, paths), "", none)
 }
 
 /// True when the table inputs of the run list `files` are not the ones the value follower last read.
@@ -184,9 +202,10 @@ priv fn needs_table_stale(root: str, dir: str, files: str) -> bool needs { std.s
 /// Records the table inputs of the run list `files` that the value follower just read.
 priv fn needs_table_record(root: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let names = grafel.files.names(root.clone(), files)?
+    let key = grafel.facts.names_key(names)
     let paths = needs_table_paths(names.view_of(), root)?
-    let head = needs_table_head(paths.clone())
-    let snap = grafel.facts.unit_snap(paths)?
+    let head = needs_table_head(key, paths.clone())
+    let snap = grafel.facts.unit_snap(needs_table_inputs(grafel.places.input_table()?, paths))?
     let none: Vec<str> = []
     let outs = grafel.facts.unit_snap(none)?
     let path = needs_table_name(dir)
@@ -246,4 +265,31 @@ pub fn due_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoEr
     let out: Vec<str> = []
     for l in std.text.from_utf8_lossy(raw.view_of()).split("\n") { if l != "" { out.push(l.clone()) } }
     out
+}
+
+test "a table record gives its paths for the same names only" {
+    provide { std.sys.MemFs, std.sys.Clock = std.sys.Clock.Live } {
+        std.sys.Fs.make_dir_all("/g/cross")?
+        std.sys.Fs.make_dir_all("/r/app")?
+        std.sys.Fs.make_dir_all("/r/rules")?
+        std.sys.Fs.write("/r/app/application.yml", b"x".to_vec())?
+        std.sys.Fs.write("/r/rules/inputs.json", b"{}".to_vec())?
+        let names = ["app/application.yml", "app/other.txt"]
+        let key = grafel.facts.names_key(names)
+        let paths = ["/r/app/application.yml"]
+        let snap = grafel.facts.unit_snap(needs_table_inputs("/r/rules/inputs.json", paths.clone()))?
+        let none: Vec<str> = []
+        let outs = grafel.facts.unit_snap(none)?
+        let rec = "/g/cross/needs.table.record"
+        grafel.facts.unit_record(rec.clone(), needs_table_head(key, paths.clone()), snap.view_of(), outs.view_of())?
+        match grafel.facts.record_paths(rec.clone(), key) {
+            .Some(got) => assert got.len() == 1 && got[0] == "/r/app/application.yml",
+            .None => assert false,
+        }
+        let other = grafel.facts.names_key(["app/application.yml"])
+        match grafel.facts.record_paths(rec.clone(), other) {
+            .Some(_) => assert false,
+            .None => {},
+        }
+    }
 }

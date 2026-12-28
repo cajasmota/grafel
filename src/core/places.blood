@@ -529,12 +529,17 @@ pub fn clean() -> u64 needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { g
 
 priv struct InputSpec { lang: str, names: Vec<str>, endings: Vec<str> }
 
+/// Where rules/inputs.json lies: beside the program.
+pub fn input_table() -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let me = std.sys.Process.self_path()?
+    let root = try { std.path.parent(me)? } catch { std.NotFound { .. } => "" }
+    std.path.join(root, "rules/inputs.json")
+}
+
 /// The table of input file names and endings, by language. It lies beside the program, wherever that is started from; without it
 /// a change of a settings file would go unseen, so a missing or unreadable table is a failure.
 priv fn input_specs() -> Vec<InputSpec> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    let me = std.sys.Process.self_path()?
-    let root = try { std.path.parent(me)? } catch { std.NotFound { .. } => "" }
-    let path = std.path.join(root, "rules/inputs.json")
+    let path = input_table()?
     let raw = std.sys.Fs.read(path.clone())?
     let tree = try { std.json.decode_bytes<std.json.Value>(raw)? } catch {
         std.json.Bad { .. } => fail std.sys.IoError { path, kind: .Invalid },

@@ -310,3 +310,34 @@ priv fn unit_check(path: str, head: std.bytes.Bytes, names: [str], lines: str, o
     if lines == "" { return true }
     lines_hold(lines)?
 }
+
+/// The key of a record made from `names`: the sha256 of the names, each followed by a newline.
+pub fn names_key(names: [str]) -> [u8; 32] {
+    let b = std.bytes.Bytes.new()
+    for n in names { b.push_str("$n\n") }
+    std.crypto.sha256(b.view_of())
+}
+
+/// The paths that a record keeps after its key, when the record begins with `key`; None when it is missing, of another
+/// key, or cut short. Its own sha256 is checked by `unit_holds`, which the caller runs with these paths.
+pub fn record_paths(path: str, key: [u8; 32]) -> Option<Vec<str>> needs { std.sys.Fs } {
+    try { record_paths_of(path, key)? } catch {
+        std.sys.IoError { .. } => .None,
+        grafel.wire.Corrupt { .. } => .None,
+    }
+}
+
+priv fn record_paths_of(path: str, key: [u8; 32]) -> Option<Vec<str>> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    if !std.sys.Fs.exists(path)? { return .None }
+    let b = std.sys.Fs.read(path)?
+    if b.len() < 32 { return .None }
+    for i in 0..32 { if b[i] != key[i] { return .None } }
+    let out: Vec<str> = []
+    let at: u64 = 32
+    let n = grafel.wire.get_uvarint(b, mut at)?
+    for _ in 0..n {
+        let sp = grafel.wire.get_str(b, mut at)?
+        out.push(std.text.from_utf8_lossy(b[sp.from..sp.to]))
+    }
+    .Some(out)
+}
