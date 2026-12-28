@@ -1,0 +1,189 @@
+/// What an Angular template uses: tags, attributes, pipes and methods.
+namespace grafel.documents
+
+pub const TAG: u8 = 0
+pub const ATTRIBUTE: u8 = 1
+pub const PIPE: u8 = 2
+pub const METHOD: u8 = 3
+
+pub struct TemplateUse { kind: u8, name: str, line: u32 }
+
+fn tpl_attr_punct(c: u8) -> bool {
+    c == '*' || c == '(' || c == ')' || c == '[' || c == ']'
+}
+
+fn tpl_attr_name(raw: str) -> str {
+    let a: u64 = 0
+    let b = raw.len()
+    while a < b && tpl_attr_punct(raw.byte(a)) { a += 1 }
+    while b > a && tpl_attr_punct(raw.byte(b - 1)) { b -= 1 }
+    raw[a..b].clone()
+}
+
+fn tpl_is_ident_start(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
+}
+
+fn tpl_is_ident_char(c: u8) -> bool {
+    tpl_is_ident_start(c) || (c >= '0' && c <= '9')
+}
+
+fn tpl_ident_end(s: str, start: u64) -> u64 {
+    let i = start
+    let n = s.len()
+    while i < n && tpl_is_ident_char(s.byte(i)) { i += 1 }
+    i
+}
+
+fn tpl_is_keyword(w: str) -> bool {
+    w == "if" || w == "else" || w == "for" || w == "while" || w == "do" || w == "switch"
+        || w == "case" || w == "return" || w == "new" || w == "typeof" || w == "instanceof"
+        || w == "in" || w == "of" || w == "void" || w == "delete" || w == "throw" || w == "try"
+        || w == "catch" || w == "finally" || w == "function" || w == "await" || w == "yield"
+        || w == "with" || w == "this" || w == "super" || w == "true" || w == "false"
+        || w == "null" || w == "undefined"
+}
+
+fn tpl_skip_quoted(s: str, at: u64) -> u64 {
+    let q = s.byte(at)
+    let n = s.len()
+    let i = at + 1
+    while i < n {
+        let c = s.byte(i)
+        if c == '\\' { i += 2; continue }
+        if c == q { return i + 1 }
+        i += 1
+    }
+    if i > n { n } else { i }
+}
+
+fn tpl_stands_alone(s: str, start: u64) -> bool {
+    if start == 0 { return true }
+    if s.byte(start - 1) != '.' { return true }
+    if start >= 5
+        && s.byte(start - 5) == 't' && s.byte(start - 4) == 'h'
+        && s.byte(start - 3) == 'i' && s.byte(start - 2) == 's' {
+        if start == 5 { return true }
+        let before = s.byte(start - 6)
+        if !tpl_is_ident_char(before) && before != '.' { return true }
+    }
+    false
+}
+
+fn tpl_add(mut out: Vec<TemplateUse>, mut seen: Map<(u8, str, u32), bool>, kind: u8, name: str, line: u32) {
+    if name == "" { return }
+    let nm = name.clone()
+    let key = (kind, nm.clone(), line)
+    if seen.contains(key.clone()) { return }
+    seen.insert(key, true)
+    out.push(TemplateUse { kind: kind, name: nm, line: line })
+}
+
+fn tpl_expr(s: str, line: u32, mut out: Vec<TemplateUse>, mut seen: Map<(u8, str, u32), bool>) {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let c = s.byte(i)
+        if c == '\'' || c == '"' || c == '`' {
+            i = tpl_skip_quoted(s, i)
+            continue
+        }
+        if c == '|' {
+            if i + 1 < n && s.byte(i + 1) == '|' { i += 2; continue }
+            let j = i + 1
+            while j < n {
+                let d = s.byte(j)
+                if d == ' ' || d == '\t' || d == '\n' || d == '\r' { j += 1 } else { break }
+            }
+            if j < n && tpl_is_ident_start(s.byte(j)) {
+                let e = tpl_ident_end(s, j)
+                tpl_add(mut out, mut seen, PIPE, s[j..e].clone(), line)
+                i = e
+            } else {
+                i += 1
+            }
+            continue
+        }
+        if tpl_is_ident_start(c) {
+            let e = tpl_ident_end(s, i)
+            if e < n && s.byte(e) == '(' {
+                let w = s[i..e].clone()
+                if !tpl_is_keyword(w) && tpl_stands_alone(s, i) {
+                    tpl_add(mut out, mut seen, METHOD, w, line)
+                }
+            }
+            i = e
+            continue
+        }
+        i += 1
+    }
+}
+
+fn tpl_interp_close(s: str, start: u64) -> u64 {
+    let n = s.len()
+    let i = start
+    while i + 1 < n {
+        let c = s.byte(i)
+        if c == '\'' || c == '"' || c == '`' { i = tpl_skip_quoted(s, i); continue }
+        if c == '}' && s.byte(i + 1) == '}' { return i }
+        i += 1
+    }
+    n
+}
+
+fn tpl_text(s: str, line: u32, mut out: Vec<TemplateUse>, mut seen: Map<(u8, str, u32), bool>) {
+    let n = s.len()
+    let i: u64 = 0
+    while i + 1 < n {
+        if s.byte(i) == '{' && s.byte(i + 1) == '{' {
+            let close = tpl_interp_close(s, i + 2)
+            if close >= n { break }
+            tpl_expr(s[i + 2..close], line, mut out, mut seen)
+            i = close + 2
+        } else {
+            i += 1
+        }
+    }
+}
+
+fn tpl_walk(t: Tree, node: u32, mut out: Vec<TemplateUse>, mut seen: Map<(u8, str, u32), bool>) {
+    let ni = node.to_u64()
+    let line = t.line[ni]
+    let tag = if t.key[ni] == 0 { "" } else { t.strs[t.key[ni].to_u64()].clone() }
+    tpl_add(mut out, mut seen, TAG, tag, line)
+    let c = t.first[ni]
+    while c != NONE {
+        let ci = c.to_u64()
+        let k = if t.key[ci] == 0 { "" } else { t.strs[t.key[ci].to_u64()] }
+        if t.kind[ci] == TEXT && k.starts_with("@") {
+            let raw = k[1..k.len()]
+            let cl = t.line[ci]
+            tpl_add(mut out, mut seen, ATTRIBUTE, tpl_attr_name(raw), cl)
+            let binding = raw.len() > 0 && (raw.byte(0) == '*' || raw.byte(0) == '(' || raw.byte(0) == '[')
+            if binding && t.text[ci] != 0 {
+                tpl_expr(t.strs[t.text[ci].to_u64()], cl, mut out, mut seen)
+            }
+        } else if t.kind[ci] == TEXT && k == "#text" {
+            if t.text[ci] != 0 {
+                tpl_text(t.strs[t.text[ci].to_u64()], t.line[ci], mut out, mut seen)
+            }
+        } else if t.kind[ci] == MAP {
+            tpl_walk(t, c, mut out, mut seen)
+        }
+        c = t.next[ci]
+    }
+}
+
+/// The tags, attributes, pipes and methods of a template tree, once per line in file order.
+pub fn template_uses(tree: Tree) -> Vec<TemplateUse> {
+    let out: Vec<TemplateUse> = []
+    let seen: Map<(u8, str, u32), bool> = []
+    let c = tree.first[0]
+    while c != NONE {
+        if tree.kind[c.to_u64()] == MAP {
+            tpl_walk(tree, c, mut out, mut seen)
+        }
+        c = tree.next[c.to_u64()]
+    }
+    out
+}

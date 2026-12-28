@@ -1,0 +1,64 @@
+namespace grafel.documents
+
+fn tpl_test_show(us: Vec<TemplateUse>) -> str {
+    let out: Vec<str> = []
+    for u in us {
+        let k = if u.kind == TAG { "TAG" }
+            else if u.kind == ATTRIBUTE { "ATTRIBUTE" }
+            else if u.kind == PIPE { "PIPE" }
+            else { "METHOD" }
+        out.push("$k ${u.name} ${u.line}")
+    }
+    std.text.join(out, "\n")
+}
+
+test "template uses reads the example in file order" {
+    let t = read_html(std.bytes.of_str(r#"<ion-list appFocus>
+  <button *ngIf="canEdit() && !busy" (click)="save(form.value); close()" [title]="label | translate">{{ total(items) | shortDate:'x' }}</button>
+  <app-date-picker [(ngModel)]="from" (changed)="onChange($event)"></app-date-picker>
+</ion-list>"#))?
+    let want = std.text.join([
+        "TAG ion-list 1",
+        "ATTRIBUTE appFocus 1",
+        "TAG button 2",
+        "ATTRIBUTE ngIf 2",
+        "METHOD canEdit 2",
+        "ATTRIBUTE click 2",
+        "METHOD save 2",
+        "METHOD close 2",
+        "ATTRIBUTE title 2",
+        "PIPE translate 2",
+        "METHOD total 2",
+        "PIPE shortDate 2",
+        "TAG app-date-picker 3",
+        "ATTRIBUTE ngModel 3",
+        "ATTRIBUTE changed 3",
+        "METHOD onChange 3",
+    ], "\n")
+    assert tpl_test_show(template_uses(t)) == want
+}
+
+test "template uses tells pipes from || and strings, and methods from members and plain attributes" {
+    let t = read_html(std.bytes.of_str(r#"<div>
+  <p>{{ a || b }} {{ 'a | b' }}</p>
+  <li *ngFor="let x of items(); trackBy: byId"></li>
+  <span>{{ this.save() }}</span>
+  <input title="call(me)">
+  <button (click)="if (ok) save()"></button>
+</div>"#))?
+    let want = std.text.join([
+        "TAG div 1",
+        "TAG p 2",
+        "TAG li 3",
+        "ATTRIBUTE ngFor 3",
+        "METHOD items 3",
+        "TAG span 4",
+        "METHOD save 4",
+        "TAG input 5",
+        "ATTRIBUTE title 5",
+        "TAG button 6",
+        "ATTRIBUTE click 6",
+        "METHOD save 6",
+    ], "\n")
+    assert tpl_test_show(template_uses(t)) == want
+}
