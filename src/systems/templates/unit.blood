@@ -69,6 +69,13 @@ pub fn templates_plan(dir: str, root: str, langs: [str], names: [str]) -> grafel
     }
     pages.sort_by { a, b => a.cmp(b) }
     for p in move pages { inputs.push(p) }
+    let layouts = grafel.android.layout_paths(names)
+    let has_layouts = layouts.len() > 0
+    for rel in layouts { inputs.push(std.path.join(root.clone(), rel.clone())) }
+    if has_layouts {
+        let sf = std.path.join(dir.clone(), "java/syntax.facts")
+        if std.sys.Fs.exists(sf.clone())? { inputs.push(sf) }
+    }
     grafel.steps.Plan { name: "templates", dir: dir.clone(), inputs, outs: ["open.txt"], checked: true, fresh: !grafel.lean.names_missing(dir, langs)? }
 }
 
@@ -176,7 +183,7 @@ fn tpl_add_link(mut links: Vec<TplLink>, mut seen_links: Map<str, bool>, from: [
     links.push(TplLink { from: from.clone(), to: to.clone(), kind: kind.clone(), line })
 }
 
-fn tpl_write(root: str, dir: str, out: str) -> grafel.steps.Seen
+fn tpl_write(root: str, dir: str, out: str, names: [str]) -> grafel.steps.Seen
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let seen = grafel.steps.new_seen()
@@ -280,6 +287,7 @@ fn tpl_write(root: str, dir: str, out: str) -> grafel.steps.Seen
     }
     let link_bytes = std.bytes.Bytes.new()
     for l in links { grafel.facts.put_link(mut link_bytes, l.from, l.to, l.kind, "cdk", l.line) }
+    grafel.android.layouts_write(root.clone(), dir.clone(), db, names, mut ents, mut link_bytes, mut inputs, mut open_lines, mut seen)?
     open_lines.sort_by { a, b => a.cmp(b) }
     let open_b = std.bytes.Bytes.new()
     for l in open_lines {
@@ -301,7 +309,7 @@ pub fn templates_unit(root: str, dir: str, langs: [str], files: str = "") -> boo
     let plan = templates_plan(dir, root, langs, names.view_of())?
     let .Some(running) = grafel.steps.begin(plan)? else { return false }
     let out = running.out.clone()
-    let seen = tpl_write(root.clone(), dir.clone(), out)?
+    let seen = tpl_write(root.clone(), dir.clone(), out, names.view_of())?
     grafel.steps.end(move running, .Some(seen))?
     true
 }

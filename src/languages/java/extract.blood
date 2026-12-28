@@ -306,6 +306,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         if ev.len() > 0 {
             out.push(grafel.wire.Row { k: 'A', s: t.start(n), e: t.end(n), l: t.line(n), el: 0, a: b"$sql".to_vec(), b: ev, c: [] })
         }
+        layout_refs(ids, t, src, n, t.start(n), t.end(n), mut out)
     } else if kk == caps.c_field {
         let vi = nd(slot, caps.c_var_init)
         let init: Vec<u8> = if vi != bloody.treesitter.NONE && grafel.extract.common.ends_with(tx(t, src, slot, caps.c_var_type), b"String") {
@@ -437,6 +438,57 @@ priv fn nested_decl(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
         p = t.parent(p)
     }
     bloody.treesitter.NONE
+}
+
+
+/// The layout name of `R.layout.<name>`, or "" for any other field access.
+fn layout_ref_name(txt: [u8]) -> str {
+    let pre = b"R.layout."
+    if txt.len() <= pre.len() { return "" }
+    if !grafel.extract.common.bytes_eq(txt[0..pre.len()], pre) { return "" }
+    let rest = txt[pre.len()..txt.len()].to_vec()
+    if !((rest[0] >= 'a' && rest[0] <= 'z') || (rest[0] >= 'A' && rest[0] <= 'Z') || rest[0] == '_' || rest[0] == '$') { return "" }
+    for c in rest {
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$'
+        if !ok { return "" }
+    }
+    std.text.from_utf8_lossy(rest)
+}
+
+/// Whether `R.layout.<name>` is an argument of setContentView or inflate.
+fn layout_sets(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> bool {
+    let args = t.parent(n)
+    if args == bloody.treesitter.NONE || t.kind(args) != ids.argument_list { return false }
+    let call = t.parent(args)
+    if call == bloody.treesitter.NONE || t.kind(call) != ids.method_invocation { return false }
+    let nm = t.child(call, ids.f_name)
+    if nm == bloody.treesitter.NONE { return false }
+    let word = trim_ws(t.text(nm, src))
+    grafel.extract.common.bytes_eq(word, b"setContentView") || grafel.extract.common.bytes_eq(word, b"inflate")
+}
+
+fn layout_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], root: u32, n: u32, ms: u32, me: u32, mut out: Vec<grafel.wire.Row>) {
+    let k = t.kind(n)
+    if n != root && (k == ids.method_decl || k == ids.constructor_decl) { return }
+    if k == ids.field_access {
+        let name = layout_ref_name(t.text(n, src))
+        if name != "" {
+            let b = std.bytes.Bytes.new()
+            grafel.wire.put_str(mut b, b"name")
+            grafel.wire.put_str(mut b, std.bytes.of_str(name))
+            if layout_sets(ids, t, src, n) {
+                grafel.wire.put_str(mut b, b"sets")
+                grafel.wire.put_str(mut b, b"1")
+            }
+            out.push(grafel.wire.Row { k: 'A', s: ms, e: me, l: t.line(n), el: 0, a: b"$android_layout".to_vec(), b: b.into_vec(), c: [] })
+            return
+        }
+    }
+    for c in t.children(n) { if t.is_named(c) { layout_walk(ids, t, src, root, c, ms, me, mut out) } }
+}
+
+fn layout_refs(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, ms: u32, me: u32, mut out: Vec<grafel.wire.Row>) {
+    layout_walk(ids, t, src, n, n, ms, me, mut out)
 }
 
 priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {

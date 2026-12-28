@@ -1,0 +1,37 @@
+AdminLogin -EXTENDS-> outside ext:?.AppCompatActivity  :3
+AdminLogin.onCreate -CALLS-> outside ext:?.AppCompatActivity.setContentView  :5
+AdminLogin.onCreate -IMPORTS-> activity_login.xml  :5
+LoginActivity -EXTENDS-> outside ext:?.AppCompatActivity  :6
+LoginActivity.java -IMPORTS-> outside ext:android.os.Bundle  :1
+LoginActivity.java -IMPORTS-> outside ext:android.view.View  :1
+LoginActivity.onCreate -CALLS-> outside ext:?.AppCompatActivity.onCreate  :8
+LoginActivity.onCreate -CALLS-> outside ext:?.AppCompatActivity.setContentView  :9
+LoginActivity.onCreate -IMPORTS-> activity_login.xml  :9
+LoginActivity.onCreate -IMPORTS-> activity_login.xml  :9
+LoginActivity.onLoginClick -CALLS-> outside ext:?.AppCompatActivity.login  :13
+RowAdapter.getView -CALLS-> outside ext:?.LayoutInflater.from  :5
+RowAdapter.getView -IMPORTS-> row_item.xml  :6
+activity_login.xml -IMPORTS-> toolbar.xml  :10
+activity_login.xml -TRIGGERS-> AdminLogin.onLoginClick  :1
+activity_login.xml -TRIGGERS-> LoginActivity.onLoginClick  :1
+activity_login.xml -TRIGGERS-> LoginActivity.onLoginClick  :5
+fact RowAdapter.getView calls left out = 2
+file AdminLogin.java  -:0  [shop.admin]
+file DetailActivity.java  -:0  [shop]
+file LoginActivity.java  -:0  [shop]
+file RowAdapter.java  -:0  [shop]
+file activity_login.xml  -:0
+file activity_login.xml  -:0
+file activity_login.xml  -:0
+file row_item.xml  -:0
+file toolbar.xml  -:0
+function AdminLogin.onCreate  admin/src/main/java/shop/admin/AdminLogin.java:4  [Bundle]
+function AdminLogin.onLoginClick  admin/src/main/java/shop/admin/AdminLogin.java:8  [View]
+function LoginActivity.forgot  app/src/main/java/shop/LoginActivity.java:16
+function LoginActivity.onCreate  app/src/main/java/shop/LoginActivity.java:7  [Bundle]
+function LoginActivity.onLoginClick  app/src/main/java/shop/LoginActivity.java:12  [View]
+function RowAdapter.getView  app/src/main/java/shop/RowAdapter.java:4  [Context;ViewGroup]
+type AdminLogin  admin/src/main/java/shop/admin/AdminLogin.java:3
+type DetailActivity  app/src/main/java/shop/DetailActivity.java:3
+type LoginActivity  app/src/main/java/shop/LoginActivity.java:6
+type RowAdapter  app/src/main/java/shop/RowAdapter.java:3

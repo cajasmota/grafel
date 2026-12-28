@@ -1,0 +1,1 @@
+<LinearLayout><Button android:onClick="onLoginClick"/><Button android:onClick="noSuchMethod"/><Button android:onClick="@{() -> vm.save()}"/></LinearLayout>

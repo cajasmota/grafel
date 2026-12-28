@@ -1,0 +1,1 @@
+<LinearLayout><Button android:onClick="onLoginClick"/></LinearLayout>

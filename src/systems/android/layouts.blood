@@ -1,0 +1,446 @@
+/// Android layouts: code that names R.layout imports the XML, and an onClick in the XML triggers the method.
+namespace grafel.android
+
+struct LayoutFile { rel: str, module: str, name: str, context: str, clicks: Vec<LayoutClick>, includes: Vec<LayoutInc> }
+
+struct LayoutClick { method: str, line: u32 }
+
+struct LayoutInc { name: str, line: u32 }
+
+struct ClassInfo { id: i64, qname: str, path: str, module: str }
+
+struct MethodInfo { id: i64, owner: i64, line: u32, identity: [u8; 16] }
+
+struct MethodRow { name: str, line: u32, end: u32, params: str }
+
+struct OutLink { from: [u8; 16], to: [u8; 16], kind: str, line: u32 }
+
+fn join_segs(segs: [str], end: u64) -> str {
+    let out: Vec<str> = []
+    for i in 0..end {
+        if i < segs.len() && segs[i] != "" { out.push(segs[i].clone()) }
+    }
+    std.text.join(out, "/")
+}
+
+/// The module of a Java file: the folder before its `src` folder.
+fn java_module(rel: str) -> str {
+    let segs = rel.split("/")
+    for i in 0..segs.len() {
+        if segs[i] == "src" { return join_segs(segs.view_of(), i) }
+    }
+    ""
+}
+
+/// The module and layout name of `.../res/layout.../<name>.xml`, or none.
+fn layout_part(rel: str) -> Option<(str, str)> {
+    let segs = rel.split("/")
+    if segs.len() < 3 { return .None }
+    let last = segs[segs.len() - 1].clone()
+    if !last.ends_with(".xml") { return .None }
+    let name = last[0..last.len() - 4].clone()
+    if name == "" { return .None }
+    for i in 0..segs.len() - 1 {
+        let s = segs[i].clone()
+        let d = segs[i + 1].clone()
+        if s == "res" && (d == "layout" || d.starts_with("layout-")) {
+            let segs_before = i
+            let module = if segs_before >= 3 && segs[segs_before - 2] == "src" {
+                join_segs(segs.view_of(), segs_before - 2)
+            } else {
+                ""
+            }
+            return .Some((module, name))
+        }
+    }
+    .None
+}
+
+/// The layout XML files of a run, sorted by path.
+pub fn layout_paths(names: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in names {
+        if layout_part(n.clone()) is .Some(_) { out.push(n.clone()) }
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+/// Modules with a Java file: a layout beside none has no language folder of its own to share.
+fn java_modules(db: bloody.sqlite.Db) -> Set<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out = Set.new()
+    let q = db.prepare("select distinct path from file where lang = 'java'")?
+    defer q.finalize()?
+    while q.step()? { let _ = out.insert(java_module(q.column_text(0)?.clone())) }
+    out
+}
+
+fn is_java_ident(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let c0 = s.byte(0)
+    if !((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '_' || c0 == '$') { return false }
+    for i in 1..s.len() {
+        let c = s.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$') { return false }
+    }
+    true
+}
+
+fn click_name(raw: str) -> str {
+    let s = raw.trim().clone()
+    if is_java_ident(s.clone()) { s } else { "" }
+}
+
+fn include_name(raw: str) -> str {
+    let s = raw.trim().clone()
+    if !s.starts_with("@layout/") { return "" }
+    let name = s[8..s.len()].clone()
+    if name == "" { return "" }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+        if !ok { return "" }
+    }
+    name
+}
+
+fn attr(t: grafel.documents.Tree, node: u32, key: str) -> str {
+    let c = grafel.documents.get(t, node, key)
+    if c == grafel.documents.NONE { return "" }
+    grafel.documents.text(t, c)
+}
+
+fn layout_walk(t: grafel.documents.Tree, node: u32, mut info: LayoutFile) {
+    let tag = grafel.documents.child_key(t, node)
+    let ctx = attr(t, node, "@context")
+    if ctx != "" && info.context == "" { info.context = ctx.trim().clone() }
+    let oc = attr(t, node, "@onClick")
+    if oc != "" {
+        let m = click_name(oc)
+        if m != "" { info.clicks.push(LayoutClick { method: m, line: grafel.documents.line_at(t, node) }) }
+    }
+    if tag == "include" {
+        let nm = include_name(attr(t, node, "@layout"))
+        if nm != "" { info.includes.push(LayoutInc { name: nm, line: grafel.documents.line_at(t, node) }) }
+    }
+    for c in grafel.documents.children(t, node) {
+        if grafel.documents.kind_at(t, c) == grafel.documents.MAP { layout_walk(t, c, mut info) }
+    }
+}
+
+fn parse_layout(rel: str, module: str, name: str, bytes: [u8], mut open_lines: Vec<str>) -> LayoutFile {
+    let info = LayoutFile { rel: rel.clone(), module: module.clone(), name: name.clone(), context: "", clicks: [], includes: [] }
+    let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read_xml(bytes)?) } catch {
+        grafel.documents.Bad { line, reason } => {
+            open_lines.push("${rel}:${line}\t${reason}")
+            .None
+        },
+    }
+    match tree {
+        .Some(t) => {
+            let top = t.first[0]
+            for c in grafel.documents.children(t, top) {
+                if grafel.documents.kind_at(t, c) == grafel.documents.MAP { layout_walk(t, c, mut info) }
+            }
+            if top != grafel.documents.NONE && grafel.documents.kind_at(t, top) == grafel.documents.MAP {
+                layout_walk(t, top, mut info)
+            }
+        },
+        .None => {},
+    }
+    info
+}
+
+fn file_name(rel: str) -> str { grafel.text.after_last(rel.clone(), '/') }
+
+fn file_id(rel: str) -> [u8; 16] {
+    grafel.steps.entity_id("SCOPE.Component", file_name(rel.clone()), rel, "")
+}
+
+fn mk_key(module: str, name: str) -> str { "${module}\n${name}" }
+
+fn add_link(mut links: Vec<OutLink>, mut seen: Map<str, bool>, from: [u8; 16], to: [u8; 16], kind: str, line: u32) {
+    let key = "${grafel.wire.hex(from)}|${grafel.wire.hex(to)}|$kind"
+    if seen.contains(key.clone()) { return }
+    seen.insert(key, true)
+    links.push(OutLink { from: from.clone(), to: to.clone(), kind: kind.clone(), line })
+}
+
+fn db_class_list(db: bloody.sqlite.Db) -> Vec<ClassInfo> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<ClassInfo> = []
+    let q = db.prepare("select t.id, t.name, f.path, fn.extra from node t join file f on f.node = t.file join node fn on fn.id = t.file where t.kind = 3 and t.id < 1000000000 and f.lang = 'java' order by t.id")?
+    defer q.finalize()?
+    while q.step()? {
+        let id = q.column_i64(0)
+        let name = q.column_text(1)?.clone()
+        let path = q.column_text(2)?.clone()
+        let pkg = if q.column_is_null(3) { "" } else { q.column_text(3)?.clone() }
+        let qname = if pkg == "" { name.clone() } else { "$pkg.$name" }
+        out.push(ClassInfo { id, qname, path: path.clone(), module: java_module(path) })
+    }
+    out
+}
+
+fn class_index(classes: [ClassInfo], mut by_name: Map<str, Vec<ClassInfo>>) {
+    for c in classes {
+        let list: Vec<ClassInfo> = match by_name.get_cloned(c.qname.clone()) {
+            .Some(v) => v.clone(),
+            .None => [],
+        }
+        list.push(c.clone())
+        by_name.insert(c.qname.clone(), list)
+    }
+}
+
+fn class_id_of(cands: [ClassInfo], module: str) -> Option<i64> {
+    if cands.len() == 0 { return .None }
+    let same: Vec<ClassInfo> = []
+    for c in cands { if c.module == module { same.push(c.clone()) } }
+    let pick = if same.len() > 0 { same.view_of() } else { cands }
+    if pick.len() == 1 { return .Some(pick[0].id) }
+    .None
+}
+
+fn context_class(classes: [ClassInfo], by_name: Map<str, Vec<ClassInfo>>, raw: str, module: str) -> Option<i64> {
+    let v = raw.trim().clone()
+    if v == "" { return .None }
+    if v.starts_with(".") {
+        let tail = v[1..v.len()].clone()
+        let cands: Vec<ClassInfo> = []
+        for c in classes {
+            if c.qname == tail || c.qname.ends_with(".$tail") { cands.push(c.clone()) }
+        }
+        return class_id_of(cands.view_of(), module)
+    }
+    if by_name.get_cloned(v.clone()) is .Some(list) {
+        return class_id_of(list.view_of(), module)
+    }
+    if !v.contains(".") {
+        let cands: Vec<ClassInfo> = []
+        for c in classes {
+            if c.qname == v || c.qname.ends_with(".$v") { cands.push(c.clone()) }
+        }
+        return class_id_of(cands.view_of(), module)
+    }
+    .None
+}
+
+fn method_node(db: bloody.sqlite.Db, rel: str, m: MethodRow) -> Option<MethodInfo> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select n.id, n.owner, n.line, n.extra from node n join file f on f.node = n.file where f.path = ?1 and n.kind = 4 and n.name = ?2 and n.line = ?3 order by n.id")?
+    defer q.finalize()?
+    q.bind_text(1, rel.clone())?
+    q.bind_text(2, m.name.clone())?
+    q.bind_i64(3, m.line.to_i64())?
+    let first_id: i64 = -1
+    let first_owner: i64 = 0
+    let first_line: u32 = m.line
+    let best_id: i64 = -1
+    let best_owner: i64 = 0
+    let best_line: u32 = m.line
+    while q.step()? {
+        let id = q.column_i64(0)
+        let owner = if q.column_is_null(1) { 0 } else { q.column_i64(1) }
+        let line = q.column_i64(2).to_u32()
+        let extra = if q.column_is_null(3) { "" } else { q.column_text(3)?.clone() }
+        if first_id < 0 {
+            first_id = id
+            first_owner = owner
+            first_line = line
+        }
+        if extra == m.params {
+            best_id = id
+            best_owner = owner
+            best_line = line
+        }
+    }
+    let id = if best_id >= 0 { best_id } else { first_id }
+    if id < 0 { return .None }
+    let owner = if best_id >= 0 { best_owner } else { first_owner }
+    let line = if best_id >= 0 { best_line } else { first_line }
+    match grafel.steps.identity(db, id)? {
+        .Some(identity) => .Some(MethodInfo { id, owner, line, identity }),
+        .None => .None,
+    }
+}
+
+fn parse_args(b: [u8]) -> Option<(str, bool)> {
+    let name = ""
+    let sets = false
+    let at: u64 = 0
+    while at < b.len() {
+        let ks = try { grafel.wire.get_str(b, mut at)? } catch { grafel.wire.Corrupt { .. } => return .None }
+        let vs = try { grafel.wire.get_str(b, mut at)? } catch { grafel.wire.Corrupt { .. } => return .None }
+        let k = std.text.from_utf8_lossy(b[ks.from..ks.to])
+        let v = std.text.from_utf8_lossy(b[vs.from..vs.to])
+        if k == "name" { name = v }
+        else if k == "sets" && v == "1" { sets = true }
+    }
+    if name == "" { return .None }
+    .Some((name, sets))
+}
+
+fn add_id(mut m: Map<str, Vec<i64>>, key: str, id: i64) {
+    let list: Vec<i64> = match m.get_cloned(key.clone()) { .Some(v) => v.clone(), .None => [] }
+    if !list.contains(id) { list.push(id) }
+    m.insert(key.clone(), list)
+}
+
+fn add_layout_refs(db: bloody.sqlite.Db, rel: str, rows: [grafel.wire.Row], layouts: Map<str, Vec<str>>,
+    mut sets_cls: Map<str, Vec<i64>>, mut links: Vec<OutLink>, mut seen_links: Map<str, bool>)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let methods: Map<(u32, u32), MethodRow> = []
+    for i in 0..rows.len() {
+        if rows[i].k != 'M' { continue }
+        let m = MethodRow { name: std.text.from_utf8_lossy(rows[i].a), line: rows[i].l, end: rows[i].el, params: std.text.from_utf8_lossy(rows[i].c) }
+        methods.insert((rows[i].s, rows[i].e), m)
+    }
+    if methods.len() == 0 { return }
+    let cache: Map<str, Option<MethodInfo>> = []
+    let module = java_module(rel.clone())
+    for i in 0..rows.len() {
+        if rows[i].k != 'A' { continue }
+        if !grafel.extract.common.bytes_eq(rows[i].a, std.bytes.of_str("$$android_layout")) { continue }
+        let .Some(parsed) = parse_args(rows[i].b.view_of()) else { continue }
+        let layout_name = parsed.0
+        let sets = parsed.1
+        let key = "${rows[i].s}:${rows[i].e}"
+        let mi: Option<MethodInfo> = if cache.contains(key.clone()) {
+            cache.get_cloned(key.clone()) ?? .None
+        } else {
+            let got: Option<MethodInfo> = match methods.get_cloned((rows[i].s, rows[i].e)) {
+                .Some(m) => method_node(db, rel.clone(), m)?,
+                .None => .None,
+            }
+            cache.insert(key.clone(), got.clone())
+            got
+        }
+        let .Some(info) = mi else { continue }
+        let lkey = mk_key(module.clone(), layout_name.clone())
+        if sets {
+            add_id(mut sets_cls, lkey.clone(), info.owner)
+        }
+        let targets: Vec<str> = match layouts.get_cloned(lkey.clone()) { .Some(v) => v.clone(), .None => [] }
+        for t in targets {
+            let code = grafel.lean.link_line_code(rows[i].l, info.line)
+            add_link(mut links, mut seen_links, info.identity, file_id(t.clone()), "IMPORTS".clone(), code)
+        }
+    }
+}
+
+fn add_click_links(db: bloody.sqlite.Db, lf: LayoutFile, classes: [ClassInfo], by_name: Map<str, Vec<ClassInfo>>,
+    sets_cls: Map<str, Vec<i64>>, mut links: Vec<OutLink>, mut seen_links: Map<str, bool>)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if lf.clicks.len() == 0 { return }
+    let owners: Vec<i64> = match sets_cls.get_cloned(mk_key(lf.module.clone(), lf.name.clone())) {
+        .Some(v) => v.clone(),
+        .None => [],
+    }
+    if owners.len() == 0 {
+        if context_class(classes, by_name, lf.context.clone(), lf.module.clone()) is .Some(cid) {
+            owners.push(cid)
+        }
+    }
+    if owners.len() == 0 { return }
+    let from = file_id(lf.rel.clone())
+    for c in lf.clicks {
+        for oi in 0..owners.len() {
+            let q = db.prepare("select id from node where kind = 4 and owner = ?1 and name = ?2 order by line, id")?
+            defer q.finalize()?
+            q.bind_i64(1, owners[oi])?
+            q.bind_text(2, c.method.clone())?
+            while q.step()? {
+                let mid = q.column_i64(0)
+                if grafel.steps.identity(db, mid)? is .Some(target) {
+                    add_link(mut links, mut seen_links, from.clone(), target, "TRIGGERS".clone(), grafel.lean.link_line_code(c.line, 0))
+                }
+            }
+        }
+    }
+}
+
+/// Adds Android layout entities and links, and appends what it read to the inputs and open lines.
+pub fn layouts_write(root: str, dir: str, db: bloody.sqlite.Db, names: [str],
+    mut ents: std.bytes.Bytes, mut links: std.bytes.Bytes, mut inputs: std.bytes.Bytes,
+    mut open_lines: Vec<str>, mut seen: grafel.steps.Seen)
+    needs { std.sys.Fs, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
+    let paths = layout_paths(names)
+    if paths.len() == 0 { return }
+    seen.names.push(grafel.syntax.lang_name(grafel.syntax.ALL[0]))
+    let java_mods = java_modules(db)?
+    let layouts: Vec<LayoutFile> = []
+    let by_key: Map<str, Vec<str>> = []
+    let layout_mods: Set<str> = Set.new()
+    for rel in paths {
+        let .Some(part) = layout_part(rel.clone()) else { continue }
+        let module = part.0
+        let lname = part.1
+        if !java_mods.contains(module.clone()) { continue }
+        let _ = layout_mods.insert(module.clone())
+        let abs = std.path.join(root.clone(), rel.clone())
+        let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(abs.clone())?) } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        match bytes {
+            .None => {
+                inputs.push_str("-\t$abs\n")
+                open_lines.push("${rel}:1\tcould not be read")
+                continue
+            },
+            .Some(b) => {
+                let sum = grafel.wire.hex(std.crypto.sha256(b.view_of()))
+                inputs.push_str("$sum\t$abs\n")
+                let info = parse_layout(rel.clone(), module.clone(), lname.clone(), b.view_of(), mut open_lines)
+                let props: Vec<(str, str)> = []
+                grafel.facts.put_entity(mut ents, "SCOPE.Component", file_name(rel.clone()), rel.clone(), "", "file",
+                    grafel.languages.docs_slot_lang(), 0, move props)
+                layouts.push(info)
+                let key = mk_key(module, lname)
+                let list: Vec<str> = match by_key.get_cloned(key.clone()) { .Some(v) => v.clone(), .None => [] }
+                list.push(rel.clone())
+                by_key.insert(key, list)
+            },
+        }
+    }
+    let classes = db_class_list(db)?
+    let by_name: Map<str, Vec<ClassInfo>> = []
+    class_index(classes.view_of(), mut by_name)
+    let sets_cls: Map<str, Vec<i64>> = []
+    let link_list: Vec<OutLink> = []
+    let seen_links: Map<str, bool> = []
+    let sf = std.path.join(dir, "java/syntax.facts")
+    if std.sys.Fs.exists(sf.clone())? {
+        let fd = std.sys.Fs.open(sf, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let len = std.sys.Fs.size(fd)?
+        let at: u64 = 0
+        let buf = std.bytes.Bytes.new()
+        let rows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        while at + 4 <= len {
+            if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
+            let rel = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
+            if !layout_mods.contains(java_module(rel.clone())) { continue }
+            let _ = seen.files.insert(rel.clone())
+            add_layout_refs(db, rel.clone(), rows.view_of(), by_key, mut sets_cls, mut link_list, mut seen_links)?
+        }
+    }
+    for lf in layouts.clone() {
+        for inc in lf.includes {
+            let targets: Vec<str> = match by_key.get_cloned(mk_key(lf.module.clone(), inc.name.clone())) {
+                .Some(v) => v.clone(),
+                .None => [],
+            }
+            for t in targets {
+                if t != lf.rel {
+                    add_link(mut link_list, mut seen_links, file_id(lf.rel.clone()), file_id(t), "IMPORTS".clone(),
+                        grafel.lean.link_line_code(inc.line, 0))
+                }
+            }
+        }
+        add_click_links(db, lf.clone(), classes.view_of(), by_name, sets_cls.clone(), mut link_list, mut seen_links)?
+    }
+    for l in link_list {
+        grafel.facts.put_link(mut links, l.from, l.to, l.kind, "cdk", l.line)
+    }
+}
