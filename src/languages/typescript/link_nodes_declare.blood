@@ -16,20 +16,6 @@ priv fn func_form_of(sub: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
-priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
-    let u = grafel.lean.unknowns_new()
-    let seen: Map<u32, bool> = []
-    for t in 0..r.p.types.len() {
-        for m in 0..r.p.types[t].methods.len() {
-            let node = p.fun[t][m]
-            if node == grafel.linkout.NODE_NONE || seen.contains(node) { continue }
-            seen.insert(node, true)
-            grafel.lean.Unknowns.add(mut u, r.p.types[t].methods[m].name.clone())
-        }
-    }
-    u
-}
-
 /// The repository, folders and files; then the types, with a node for each old identity; then the functions.
 priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel.emit.BadEmit } {
     let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), grafel.linkout.NODE_NONE), fun: [] }
@@ -142,23 +128,6 @@ priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel
     p
 }
 
-priv fn declaration_links(mut r: R, p: Plan, t: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
-    let i = t.to_u64()
-    let line = r.p.types[i].l
-    let id = p.typ[i]
-    super_of(mut r, t)?
-    for k in 0..r.p.types[i].supers.len() {
-        let kind: u8 = if k < r.p.types[i].next.to_u64() { 3 } else { 4 }
-        let up = r.p.types[i].supers[k].p
-        if up != grafel.types.NONE {
-            grafel.linkout.out_link(mut o, id, p.typ[up.to_u64()], kind, 2, line)
-        } else {
-            let written = r.p.types[i].ext[k].clone()
-            grafel.linkout.out_text(mut o, id, kind, 4, line, "ext:$written")
-        }
-    }
-}
-
 priv fn imports(r: R, p: Plan, fid: u32, mut o: grafel.linkout.LOut) fails { grafel.emit.BadEmit } {
     let fi = r.fi.to_u64()
     for name in r.p.files[fi].imports.keys_view() {
@@ -179,13 +148,3 @@ priv fn creation_link(mut r: R, p: Plan, x: grafel.wire.Row, from: u32, mut o: g
     if t.p != grafel.types.NONE { grafel.linkout.out_link(mut o, from, p.typ[t.p.to_u64()], 5, 2, x.l) }
 }
 
-priv fn class_names(r: R, t: u32) -> Vec<str> {
-    let out: Vec<str> = []
-    for i in 0..r.p.types[t.to_u64()].ext.len() { out.push(r.p.types[t.to_u64()].ext[i].clone()) }
-    for i in 0..r.p.types[t.to_u64()].supers.len() {
-        let x = r.p.types[t.to_u64()].supers[i].clone()
-        if x.p != grafel.types.NONE { out.push(r.p.types[x.p.to_u64()].name.clone()) }
-        if x.l != "" { out.push(x.l.clone()) }
-    }
-    out
-}

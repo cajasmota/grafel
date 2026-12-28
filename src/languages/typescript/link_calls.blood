@@ -114,7 +114,7 @@ fn result_of(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wir
     if p.len() < 5 { fail grafel.wire.Corrupt { at: pos.to_u64() } }
     let start = number(e[p.at(0).from..p.at(0).to]).to_u32()
     if e[p.at(3).from..p.at(3).to].len() > 0 {
-        let at = type_at(r, pos)
+        let at = grafel.extract.common.type_at(r.p, r.fi, pos)
         return typ(mut r, text(e[p.at(3).from..p.at(3).to]), r.fi, at, no_method())?
     }
     let is_async = text(e[p.at(2).from..p.at(2).to]) == "async"
@@ -134,7 +134,7 @@ fn callback_param(mut r: R, call: [u8], n: u64, arg: u64, keys: [str], pos: u32)
     if to_byte > from_byte && call[from_byte] == 'g' {
         let g = call[from_byte..to_byte]
         let q = grafel.wire.split(g)?
-        let at = type_at(r, pos)
+        let at = grafel.extract.common.type_at(r.p, r.fi, pos)
         let w = part(q, 0)?
         ex.push(typ(mut r, text(g[w.from..w.to]), r.fi, at, no_method())?)
         let under = part(q, 1)?

@@ -117,13 +117,3 @@ priv fn make_call_arg(mut r: R, p: Plan, e: [u8], pos: u32) -> grafel.linkrules.
     grafel.linkrules.CallArg { typ: typ_s, strs, name, node }
 }
 
-priv fn class_names(r: R, t: u32) -> Vec<str> {
-    let out: Vec<str> = []
-    for i in 0..r.p.types[t.to_u64()].ext.len() { out.push(r.p.types[t.to_u64()].ext[i].clone()) }
-    for i in 0..r.p.types[t.to_u64()].supers.len() {
-        let x = r.p.types[t.to_u64()].supers[i].clone()
-        if x.p != grafel.types.NONE { out.push(r.p.types[x.p.to_u64()].name.clone()) }
-        if x.l != "" { out.push(x.l.clone()) }
-    }
-    out
-}

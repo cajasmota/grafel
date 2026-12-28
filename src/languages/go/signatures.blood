@@ -3,7 +3,7 @@ namespace grafel.extract.go
 priv fn literal_results(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let body = fch(t, n, ids.f_body)
     let ret = result_types(ids, t, src, fch(t, n, ids.f_result))
-    if body != bloody.treesitter.NONE && ret.len() > 0 { out.push(mk('L', t, body, b"", ret, b"")) }
+    if body != bloody.treesitter.NONE && ret.len() > 0 { out.push(grafel.extract.common.mk('L', t, body, b"", ret, b"")) }
 }
 
 priv fn returns(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -12,7 +12,7 @@ priv fn returns(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut ou
     let at = dec(t.start(f).to_u64())
     for list in t.named(n) {
         for e in items(ids, t, list) {
-            out.push(mk('R', t, n, at, expr(ids, t, src, e, 0), b""))
+            out.push(grafel.extract.common.mk('R', t, n, at, expr(ids, t, src, e, 0), b""))
         }
     }
 }

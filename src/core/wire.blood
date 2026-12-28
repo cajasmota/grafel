@@ -172,6 +172,17 @@ pub fn split(e: [u8]) -> Parts fails { Corrupt } {
     p
 }
 
+pub fn contains_bytes(x: [u8], p: [u8]) -> bool {
+    if p.len() == 0 { return true }
+    if x.len() < p.len() { return false }
+    for i in 0..x.len() - p.len() + 1 {
+        let ok = true
+        for j in 0..p.len() { if x[i + j] != p[j] { ok = false; break } }
+        if ok { return true }
+    }
+    false
+}
+
 // ---- syntax.index ----
 
 /// Checks `dir/syntax.facts` against the frame hashes of `dir/syntax.index`, when that exists: the index is whole and its frames cover the facts exactly.

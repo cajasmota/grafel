@@ -153,22 +153,8 @@ fn elem(r: R, mut w: W, move t: grafel.types.Typ) -> grafel.types.Typ {
     grafel.types.unknown()
 }
 
-fn visible(r: R, w: W, name: str, pos: u32) -> Option<grafel.wire.Row> {
-    match w.locals.get_view(name) {
-        .None => .None,
-        .Some(ls) => {
-            let i = ls.len()
-            while i > 0 {
-                i -= 1
-                if ls[i].s <= pos && pos < ls[i].e { return .Some(ls[i].clone()) }
-            }
-            .None
-        }
-    }
-}
-
 fn local(r: R, mut w: W, name: str, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
-    let .Some(x) = visible(r, w, name, pos) else { return .None }
+    let .Some(x) = grafel.extract.common.visible(w.locals, name, pos) else { return .None }
     let at = type_at(r, w, x.s)
     // A field of a nested class hides a local declared outside it.
     let t = type_at(r, w, pos)

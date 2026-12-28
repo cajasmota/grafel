@@ -138,7 +138,7 @@ priv fn namespaces(k: Kinds, c: Caps, t: bloody.treesitter.Tree, src: [u8], pkg:
     }
     for cap in all {
         if cap.name == c.c_namespace {
-            out.push(mk(t, cap.node, 'P', namespace_text(k, t, src, cap.node), nothing(), nothing()))
+            out.push(grafel.extract.common.mk('P', t, cap.node, namespace_text(k, t, src, cap.node), nothing(), nothing()))
         }
     }
 }

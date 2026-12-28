@@ -6,7 +6,7 @@ priv fn emit_annotation(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32
         tn = next_named(t, n)
         while tn != bloody.treesitter.NONE && t.kind(tn) == ids.decorator { tn = next_named(t, tn) }
     }
-    let d = first_or(named_all(t, n))
+    let d = first_or(grafel.extract.common.named_all(t, n))
     if tn == bloody.treesitter.NONE || d == bloody.treesitter.NONE || ids.param_like.contains(t.kind(tn)) { return }
     let name = txt(t, src, d)
     let args = std.bytes.Bytes.new()

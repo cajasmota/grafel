@@ -256,7 +256,7 @@ priv fn walk_layer(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut o
     if name == bloody.treesitter.NONE { return }
     emit_type(k, t, src, n, b"layer", mut out)
     let sv = t.child(n, k.f_service)
-    if sv != bloody.treesitter.NONE { out.push(mk(t, n, 'Y', norm(txt(t, src, sv)), nothing(), txt(t, src, name))) }
+    if sv != bloody.treesitter.NONE { out.push(grafel.extract.common.mk('Y', t, n, norm(txt(t, src, sv)), nothing(), txt(t, src, name))) }
     for c in t.named(n) {
         for p in t.named(c) {
             let pn = t.child(p, k.f_name)
@@ -279,7 +279,7 @@ priv fn walk_const(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut o
     let written: Vec<u8> = if typ == b"Self" && owner.len() > 0 { owner.clone() } else { typ }
     let v = t.child(n, k.f_value)
     let init: Vec<u8> = if v == bloody.treesitter.NONE { b"?".to_vec() } else { expr(k, t, src, v, 0) }
-    out.push(mk(t, n, 'F', full, written, init))
+    out.push(grafel.extract.common.mk('F', t, n, full, written, init))
 }
 
 priv fn walk_type_param(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -309,7 +309,7 @@ priv fn walk_bodiless(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
     let ret = t.child(n, k.f_return)
     let typ: Vec<u8> = if ret == bloody.treesitter.NONE { nothing() } else { norm(txt(t, src, ret)) }
     let full = grafel.extract.common.concat(grafel.extract.common.concat(owner, b"."), names[names.len() - 1])
-    out.push(mk(t, n, 'O', full, typ, cell(flags_of(k, t, src, n), t.start(n))))
+    out.push(grafel.extract.common.mk('O', t, n, full, typ, cell(flags_of(k, t, src, n), t.start(n))))
     for c in t.named(n) {
         for p in t.named(c) {
             let pn = t.child(p, k.f_name)
@@ -330,9 +330,9 @@ priv fn walk_manifest(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
         let value = unquote(txt(t, src, v))
         if key == b"name" {
             let top = t.parent(m) == n
-            out.push(mk(t, m, 'N', if top { b"Package".to_vec() } else { b"Dep".to_vec() }, value, nothing()))
+            out.push(grafel.extract.common.mk('N', t, m, if top { b"Package".to_vec() } else { b"Dep".to_vec() }, value, nothing()))
         } else if key == b"path" {
-            out.push(mk(t, m, 'N', b"Path".to_vec(), value, nothing()))
+            out.push(grafel.extract.common.mk('N', t, m, b"Path".to_vec(), value, nothing()))
         }
     }
 }

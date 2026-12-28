@@ -318,7 +318,7 @@ fn lambda_param(r: R, mut w: W, x: grafel.wire.Row) -> grafel.types.Typ fails { 
 }
 
 fn local_typ(r: R, mut w: W, name: str, pos: u32, at: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
-    let .Some(x) = visible(r, w, name, pos) else { return .None }
+    let .Some(x) = grafel.extract.common.visible(w.locals, name, pos) else { return .None }
     if x.k == 'H' { return .Some(lambda_param(r, mut w, x)?) }
     let written = text(x.b)
     if x.k == 'W' {

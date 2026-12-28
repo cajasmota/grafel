@@ -161,10 +161,6 @@ fn write_params(mut cbytes: std.bytes.Bytes, p: ParamList) {
     cbytes.push_bytes(flags.into_vec())
 }
 
-fn mk(k: u8, t: bloody.treesitter.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
-    grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
-}
-
 fn row_at(k: u8, s: u32, e: u32, l: u32, el: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
     grafel.wire.Row { k, s, e, l, el, a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
@@ -377,7 +373,7 @@ priv fn walk_decls(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns:
         } else if k == ids.namespace_declaration {
             let nm = text(t.text(t.child(c, ids.f_name), src))
             let full = join_ns(cur_ns.clone(), nm)
-            out.push(mk('P', t, c, std.bytes.of_str(full), [], []))
+            out.push(grafel.extract.common.mk('P', t, c, std.bytes.of_str(full), [], []))
             let body = t.child(c, ids.f_body)
             if body != NONE { walk_decls(t, src, ids, body, full, mut out) }
         } else if k == ids.using_directive {
@@ -414,7 +410,7 @@ priv fn walk_decls(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns:
             let nm = simple_node(t, ids, t.child(c, ids.f_name))
             let ty = t.child(c, ids.f_type)
             let name = if nm == NONE { [] } else { t.text(nm, src) }
-            out.push(mk('F', t, c, name, type_bytes(t, src, ty), []))
+            out.push(grafel.extract.common.mk('F', t, c, name, type_bytes(t, src, ty), []))
             emit_attrs(t, src, ids, c, mut out)
             let ac = t.child(c, ids.f_accessors)
             if ac != NONE { walk_body(t, src, ids, ac, t.end(c), mut out) }
@@ -458,14 +454,14 @@ priv fn emit_using(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut
         target = parts[1].trim().clone()
     }
     let f = std.text.join(flags, " ")
-    out.push(mk('I', t, n, std.bytes.of_str(target), std.bytes.of_str(f), std.bytes.of_str(alias)))
+    out.push(grafel.extract.common.mk('I', t, n, std.bytes.of_str(target), std.bytes.of_str(f), std.bytes.of_str(alias)))
 }
 
 priv fn handle_type(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns: str, kind: str, mut out: Vec<grafel.wire.Row>) {
     let name_node = t.child(n, ids.f_name)
     let name = if name_node == NONE { [] } else { t.text(name_node, src) }
     let local_name = text(name.clone())
-    out.push(mk('T', t, n, name, std.bytes.of_str(kind), []))
+    out.push(grafel.extract.common.mk('T', t, n, name, std.bytes.of_str(kind), []))
     emit_attrs(t, src, ids, n, mut out)
     for c in t.named(n) {
         if t.kind(c) != ids.type_parameter_list { continue }
@@ -485,12 +481,12 @@ priv fn handle_type(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns
                 let pn = simple_node(t, ids, t.child(pa, ids.f_name))
                 let pnm = if pn == NONE { [] } else { t.text(pn, src) }
                 let pty = type_bytes(t, src, t.child(pa, ids.f_type))
-                out.push(mk('F', t, pa, pnm, pty, []))
+                out.push(grafel.extract.common.mk('F', t, pa, pnm, pty, []))
             }
             let cbytes = std.bytes.Bytes.new()
             cbytes.push_str("constructor;")
             write_params(mut cbytes, plist)
-            out.push(mk('M', t, c, name.clone(), [], cbytes.into_vec()))
+            out.push(grafel.extract.common.mk('M', t, c, name.clone(), [], cbytes.into_vec()))
         }
     }
     // Base list: X rows; the linker decides class base (EXTENDS) from interfaces (IMPLEMENTS).
@@ -518,12 +514,12 @@ priv fn emit_bases(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut
             for d in t.named(c) {
                 let dk = t.kind(d)
                 if dk != ids.argument_list {
-                    out.push(mk('X', t, d, type_bytes(t, src, d), [], []))
+                    out.push(grafel.extract.common.mk('X', t, d, type_bytes(t, src, d), [], []))
                     break
                 }
             }
         } else if t.kind(c) != ids.argument_list {
-            out.push(mk('X', t, c, type_bytes(t, src, c), [], []))
+            out.push(grafel.extract.common.mk('X', t, c, type_bytes(t, src, c), [], []))
         }
     }
 }
@@ -533,7 +529,7 @@ priv fn emit_enum_member(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u3
     if nm == NONE { return }
     let val = t.child(n, ids.f_value)
     let init: Vec<u8> = if val == NONE { [] } else { expr(t, src, ids, val, 0) }
-    out.push(mk('F', t, n, t.text(nm, src), [], init))
+    out.push(grafel.extract.common.mk('F', t, n, t.text(nm, src), [], init))
     emit_attrs(t, src, ids, n, mut out)
 }
 
@@ -547,7 +543,7 @@ priv fn emit_field(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut
             let nm = simple_node(t, ids, t.child(d, ids.f_name))
             if nm == NONE { continue }
             let init = init_of(t, src, ids, d, nm)
-            out.push(mk('F', t, n, t.text(nm, src), ty.clone(), init))
+            out.push(grafel.extract.common.mk('F', t, n, t.text(nm, src), ty.clone(), init))
             for e in t.named(d) {
                 if e != nm { walk_body(t, src, ids, e, t.end(n), mut out) }
             }
@@ -588,7 +584,7 @@ priv fn emit_member(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, fo
     cbytes.push_str(form_used)
     cbytes.push_byte(';')
     write_params(mut cbytes, plist)
-    out.push(mk('M', t, n, name, ret, cbytes.into_vec()))
+    out.push(grafel.extract.common.mk('M', t, n, name, ret, cbytes.into_vec()))
     let body = t.child(n, ids.f_body)
     if body != NONE { walk_body(t, src, ids, body, t.end(n), mut out) }
     if k == ids.property_declaration || k == ids.indexer_declaration {
@@ -633,7 +629,7 @@ priv fn bytes_eq_prefix(x: [u8], p: [u8]) -> bool {
 
 priv fn emit_ctor_init(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
     let txt = t.text(n, src)
-    let is_base = contains_bytes(txt, b"base")
+    let is_base = grafel.wire.contains_bytes(txt, b"base")
     let recv: Vec<u8> = if is_base { b"s" } else { b"t" }
     let name: Vec<u8> = if is_base { b"base" } else { b"this" }
     let parts: Vec<Vec<u8>> = [recv, name.clone()]
@@ -647,17 +643,6 @@ priv fn emit_ctor_init(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32,
         }
     }
     out.push(row_at('C', t.start(n), t.end(n), t.line(n), t.end_line(n), name, grafel.wire.op(99, parts), []))
-}
-
-priv fn contains_bytes(x: [u8], p: [u8]) -> bool {
-    if p.len() == 0 { return true }
-    if x.len() < p.len() { return false }
-    for i in 0..x.len() - p.len() + 1 {
-        let ok = true
-        for j in 0..p.len() { if x[i + j] != p[j] { ok = false; break } }
-        if ok { return true }
-    }
-    false
 }
 
 priv fn read_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, body_end: u32, write_vars: bool, mut out: Vec<grafel.wire.Row>) -> ParamList {

@@ -100,19 +100,8 @@ fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.typ
     }
 }
 
-fn type_at(r: R, p: u32) -> u32 {
-    let fi = r.fi.to_u64()
-    let i = r.p.files[fi].types.len()
-    while i > 1 {
-        i -= 1
-        let t = r.p.files[fi].types[i].to_u64()
-        if r.p.types[t].s <= p && p < r.p.types[t].e { return r.p.files[fi].types[i] }
-    }
-    r.p.files[fi].types[0]
-}
-
 fn method_at(r: R, p: u32) -> (u32, u32) {
-    let t = type_at(r, p)
+    let t = grafel.extract.common.type_at(r.p, r.fi, p)
     while t != grafel.types.NONE {
         let i = t.to_u64()
         for m in 0..r.p.types[i].methods.len() {
@@ -121,12 +110,6 @@ fn method_at(r: R, p: u32) -> (u32, u32) {
         t = r.p.types[i].parent
     }
     (grafel.types.NONE, grafel.types.NONE)
-}
-
-fn self_typ(r: R, t: u32) -> grafel.types.Typ {
-    let a: Vec<grafel.types.Typ> = []
-    for i in 0..r.p.types[t.to_u64()].tparams.len() { a.push(grafel.types.Typ { v: r.p.types[t.to_u64()].tparams[i].clone() }) }
-    grafel.types.project(t, a)
 }
 
 struct FieldAt { typ: grafel.types.Typ, t: u32, f: u32 }
@@ -214,7 +197,7 @@ fn infer(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Co
 
 fn bounded(mut r: R, v: str, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let x = grafel.types.unknown()
-    let at = type_at(r, pos)
+    let at = grafel.extract.common.type_at(r.p, r.fi, pos)
     while at != grafel.types.NONE {
         let i = at.to_u64()
         for k in 0..r.p.types[i].tparams.len() {
@@ -301,9 +284,9 @@ fn member(mut r: R, t: grafel.types.Typ, name: str) -> grafel.types.Typ fails { 
 
 fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(e)?
-    let inn = type_at(r, pos)
+    let inn = grafel.extract.common.type_at(r.p, r.fi, pos)
     let tag = e[0]
-    if tag == 't' { return self_typ(r, inn) }
+    if tag == 't' { return grafel.extract.common.self_typ(r.p, inn) }
     if tag == 's' {
         super_of(mut r, inn)?
         if r.p.types[inn.to_u64()].supers.len() > 0 { return r.p.types[inn.to_u64()].supers[0].clone() }
@@ -376,7 +359,7 @@ fn subscript(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.
     if lib_method(r, t, "[x]", 0) is .Some(h) {
         if h.spec == "$$X" {
             let txt = text(e[p.at(1).from..p.at(1).to])
-            return typ(mut r, txt, r.fi, type_at(r, pos))?
+            return typ(mut r, txt, r.fi, grafel.extract.common.type_at(r.p, r.fi, pos))?
         }
         return grafel.types.subst(lib_typ(h.spec), h.bind)
     }
@@ -544,7 +527,7 @@ fn type_argument(mut r: R, a: [u8], pos: u32) -> grafel.types.Typ fails { grafel
     if a.len() > 0 && a[0] == 'S' {
         let q = grafel.wire.split(a)?
         let n = if q.len() > 0 { text(a[q.at(0).from..q.at(0).to]) } else { "" }
-        if n == "self" { return self_typ(r, type_at(r, pos)) }
+        if n == "self" { return grafel.extract.common.self_typ(r.p, grafel.extract.common.type_at(r.p, r.fi, pos)) }
         return typ(mut r, after_dot(n), r.fi, grafel.types.NONE)?
     }
     infer(mut r, a, pos)?
@@ -586,7 +569,7 @@ fn local(mut r: R, name: str, pos: u32) -> Option<grafel.types.Typ> fails { graf
 fn local_type(mut r: R, name: str, i: u64) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let (written, value, at) = local_row(r, name, i)
     if written != "" {
-        let inn = type_at(r, at)
+        let inn = grafel.extract.common.type_at(r.p, r.fi, at)
         return typ(mut r, written, r.fi, inn)?
     }
     infer(mut r, value, at)?
@@ -621,7 +604,7 @@ fn method_call(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { graf
 }
 
 fn super_call(mut r: R, name: str, pos: u32) -> Called fails { grafel.wire.Corrupt } {
-    let at = type_at(r, pos)
+    let at = grafel.extract.common.type_at(r.p, r.fi, pos)
     super_of(mut r, at)?
     let libs: Vec<grafel.types.Typ> = []
     let ups = r.p.types[at.to_u64()].supers.clone()

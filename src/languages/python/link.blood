@@ -3,15 +3,4 @@ namespace grafel.resolve.python
 
 pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, left_out: u64, rules: Map<str, u64> = [] }
 
-fn note_of(x: grafel.wire.Row) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
-    let args: Vec<(str, Vec<u8>)> = []
-    let at: u64 = 0
-    while at < x.b.len() {
-        let k = grafel.wire.get_str(x.b, mut at)?
-        let v = grafel.wire.get_str(x.b, mut at)?
-        args.push((text(x.b[k.from..k.to]), x.b[v.from..v.to].to_vec()))
-    }
-    grafel.emit.Note { name: text(x.a), args, s: x.s, e: x.e, line: x.l }
-}
-
 fn range_key(s: u32, e: u32) -> u64 { s.to_u64() * 4294967296 + e.to_u64() }

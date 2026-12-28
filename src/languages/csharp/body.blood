@@ -10,7 +10,7 @@ fn emit_local_function(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32,
     cbytes.push_str("local;")
     write_params(mut cbytes, plist)
     let ret = type_bytes(t, src, t.child(n, ids.f_type))
-    out.push(mk('M', t, n, name, ret, cbytes.into_vec()))
+    out.push(grafel.extract.common.mk('M', t, n, name, ret, cbytes.into_vec()))
     let body = t.child(n, ids.f_body)
     if body != NONE { walk_body(t, src, ids, body, t.end(n), mut out) }
 }
@@ -57,13 +57,13 @@ fn walk_body(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, body_end:
         return
     }
     if k == ids.object_creation_expression {
-        out.push(mk('N', t, n, type_bytes(t, src, t.child(n, ids.f_type)), [], []))
+        out.push(grafel.extract.common.mk('N', t, n, type_bytes(t, src, t.child(n, ids.f_type)), [], []))
         for c in t.named(n) { if t.kind(c) != ids.identifier { walk_body(t, src, ids, c, body_end, mut out) } }
         return
     }
     if k == ids.implicit_object_creation_expression {
         let expected = new_expected(t, src, ids, n)
-        if expected.len() > 0 { out.push(mk('N', t, n, expected, [], [])) }
+        if expected.len() > 0 { out.push(grafel.extract.common.mk('N', t, n, expected, [], [])) }
         for c in t.named(n) { walk_body(t, src, ids, c, body_end, mut out) }
         return
     }

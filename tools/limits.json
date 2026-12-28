@@ -48,53 +48,14 @@
  "src/index/steps_parts.blood": {
   "languages named": 1
  },
- "src/languages/csharp/extract.blood": {
-  "repeated functions": 1
- },
- "src/languages/csharp/link_rules.blood": {
-  "repeated functions": 1
- },
- "src/languages/go/extract.blood": {
-  "repeated functions": 1
- },
- "src/languages/java/extract.blood": {
-  "repeated functions": 1
- },
  "src/languages/java/link_infer.blood": {
-  "repeated functions": 1
- },
- "src/languages/java/link_load.blood": {
-  "repeated functions": 2
- },
- "src/languages/java/link_nodes_wire.blood": {
-  "repeated functions": 1
- },
- "src/languages/java/types.blood": {
-  "repeated functions": 1
- },
- "src/languages/python/link.blood": {
   "repeated functions": 1
  },
  "src/languages/python/link_infer.blood": {
   "repeated functions": 1
  },
- "src/languages/python/link_load.blood": {
-  "repeated functions": 1
- },
- "src/languages/typescript/extract_expr.blood": {
-  "repeated functions": 3
- },
- "src/languages/typescript/link.blood": {
-  "repeated functions": 1
- },
  "src/languages/typescript/link_infer.blood": {
-  "repeated functions": 4
- },
- "src/languages/typescript/link_load.blood": {
   "repeated functions": 1
- },
- "src/languages/typescript/link_nodes_declare.blood": {
-  "repeated functions": 3
  },
  "src/link/facts.blood": {
   "repeated functions": 1

@@ -1,19 +1,8 @@
 /// Reads the notes, strings and numbers of a lean record from its bytes.
 namespace grafel.resolve.jlean
 
-fn parse_note_args(b: [u8]) -> Vec<(str, Vec<u8>)> fails { grafel.wire.Corrupt } {
-    let out: Vec<(str, Vec<u8>)> = []
-    let at: u64 = 0
-    while at < b.len() {
-        let k = grafel.wire.get_str(b, mut at)?
-        let v = grafel.wire.get_str(b, mut at)?
-        out.push((text(b[k.from..k.to]), b[v.from..v.to].to_vec()))
-    }
-    out
-}
-
 fn note_of_row(row: NoteRow) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
-    grafel.emit.Note { name: row.name.clone(), args: parse_note_args(row.args)?, s: row.s, e: row.e, line: row.line }
+    grafel.emit.Note { name: row.name.clone(), args: grafel.extract.common.parse_note_args(row.args)?, s: row.s, e: row.e, line: row.line }
 }
 
 fn notes_at(r: R, fi: u32, s: u32, e: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {

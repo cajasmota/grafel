@@ -283,7 +283,7 @@ priv fn rt_box_of(mut ctx: RtCtx, key_in: (u32, str, u32)) -> Option<u64> {
 }
 
 priv fn rt_note_method_handler(r: R, p: Plan, s: u32, e: u32) -> u32 {
-    let t = type_at(r, s).to_u64()
+    let t = grafel.extract.common.type_at(r.p, r.fi, s).to_u64()
     for m in 0..r.p.types[t].methods.len() {
         if r.p.types[t].methods[m].s == s && r.p.types[t].methods[m].e == e {
             return p.fun[t][m]
@@ -356,7 +356,7 @@ priv fn rt_collect_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], fi: u32, 
                 }
             }
         } else if k == 'A' {
-            let note = note_of(rows[i])?
+            let note = grafel.extract.common.note_of(rows[i])?
             let arule = rt_annot_route_rules(rules, note.name.clone())
             for ai in 0..arule.len() {
                 let ri = arule[ai].0

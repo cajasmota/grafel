@@ -50,31 +50,6 @@ fn walk(mut r: R, t: grafel.types.Typ) -> grafel.types.Chain fails { grafel.wire
     grafel.types.Chain { levels, libs }
 }
 
-fn type_at(r: R, p: u32) -> u32 {
-    let fi = r.fi.to_u64()
-    let i = r.p.files[fi].types.len()
-    while i > 1 {
-        i -= 1
-        let t = r.p.files[fi].types[i].to_u64()
-        if r.p.types[t].s <= p && p < r.p.types[t].e { return r.p.files[fi].types[i] }
-    }
-    r.p.files[fi].types[0]
-}
-
-fn self_typ(r: R, t: u32) -> grafel.types.Typ {
-    let a: Vec<grafel.types.Typ> = []
-    for i in 0..r.p.types[t.to_u64()].tparams.len() { a.push(grafel.types.Typ { v: r.p.types[t.to_u64()].tparams[i].clone() }) }
-    grafel.types.project(t, a)
-}
-
-fn field_index(r: R, t: u32, name: str) -> Option<u64> {
-    let i = t.to_u64()
-    for f in 0..r.p.types[i].fields.len() {
-        if r.p.types[i].fields[f].name == name { return .Some(f) }
-    }
-    .None
-}
-
 fn remember(mut r: R, key: Vec<u8>, t: grafel.types.Typ) {
     let c = r.cur.to_u64()
     if !r.arena[c].memo.modify(key, { v => v = t.clone() }) { r.arena[c].memo.insert(key.clone(), t.clone()) }
@@ -95,7 +70,7 @@ fn infer(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Co
 
 fn bound_of(mut r: R, name: str, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let x = grafel.types.unknown()
-    let at = type_at(r, pos)
+    let at = grafel.extract.common.type_at(r.p, r.fi, pos)
     while at != grafel.types.NONE {
         let i = at.to_u64()
         for k in 0..r.p.types[i].tparams.len() {
@@ -127,9 +102,9 @@ fn name_type(mut r: R, n: str) -> grafel.types.Typ fails { grafel.wire.Corrupt }
 
 fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(e)?
-    let at = type_at(r, pos)
+    let at = grafel.extract.common.type_at(r.p, r.fi, pos)
     let tag = e[0]
-    if tag == 't' { return self_typ(r, at) }
+    if tag == 't' { return grafel.extract.common.self_typ(r.p, at) }
     if tag == 's' {
         super_of(mut r, at)?
         if r.p.types[at.to_u64()].supers.len() > 0 { return r.p.types[at.to_u64()].supers[0].clone() }
@@ -146,7 +121,7 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
         let x0 = part(p, 0)?
         let written = text(e[x0.from..x0.to])
         if written.starts_with("this.") {
-            let f = field_of(mut r, self_typ(r, at), written[5..written.len()].clone())?
+            let f = field_of(mut r, grafel.extract.common.self_typ(r.p, at), written[5..written.len()].clone())?
             if f.typ.known() { return f.typ.clone() }
         }
         return typ(mut r, written, r.fi, at, m)?

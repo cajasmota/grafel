@@ -182,7 +182,7 @@ fn ef_table_target(r: R, mut w: W, cfg: grafel.linkrules.ModelTable, fi: u32, ro
         if rps.len() >= 1 {
             let ns = rps.at(0)
             let name = text(recv[ns.from..ns.to])
-            if visible(r, w, name, row.s) is .Some(vr) {
+            if grafel.extract.common.visible(w.locals, name, row.s) is .Some(vr) {
                 if vr.k == 'H' { return ef_entity_from_call(r, mut w, fi, row.s, vr.b.clone(), cfg)? }
                 if vr.k == 'V' && vr.c.len() > 0 { return ef_entity_from_call(r, mut w, fi, row.s, vr.c.clone(), cfg)? }
             }
@@ -203,7 +203,7 @@ fn scan_ef_overrides(r: R, cfg: grafel.linkrules.ModelTable, dir: str) -> Map<u3
     let fi: u32 = 0
     loop {
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
-        let _path = frame_rows(buf.view_of(), mut rows, mut spare)?
+        let _path = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
         rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
         let w = empty_w()
         w.fi = fi

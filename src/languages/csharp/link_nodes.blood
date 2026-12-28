@@ -428,7 +428,7 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule],
     let w = empty_w()
     loop {
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
-        let path = frame_rows(buf.view_of(), mut rows, mut spare)?
+        let path = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
         let _ = path
         rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
         w.fi = fi

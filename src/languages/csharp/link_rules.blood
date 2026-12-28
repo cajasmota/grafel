@@ -381,17 +381,6 @@ priv fn field_type_text(r: R, t: u32, name: str) -> str {
     ""
 }
 
-priv fn bytes_has(x: [u8], p: [u8]) -> bool {
-    if p.len() == 0 { return true }
-    if x.len() < p.len() { return false }
-    for i in 0..x.len() - p.len() + 1 {
-        let ok = true
-        for j in 0..p.len() { if x[i + j] != p[j] { ok = false; break } }
-        if ok { return true }
-    }
-    false
-}
-
 priv fn expr_call_name(e: [u8]) -> str fails { grafel.wire.Corrupt } {
     if e.len() == 0 || e[0] != 'c' { return "" }
     let p = grafel.wire.split(e)?
@@ -403,7 +392,7 @@ priv fn expr_call_name(e: [u8]) -> str fails { grafel.wire.Corrupt } {
 priv fn expr_is_webapp(e: [u8]) -> bool fails { grafel.wire.Corrupt } {
     let nm = expr_call_name(e)?
     if nm == "Build" { return true }
-    if nm == "Create" && bytes_has(e, b"WebApplication") { return true }
+    if nm == "Create" && grafel.wire.contains_bytes(e, b"WebApplication") { return true }
     false
 }
 
@@ -415,7 +404,7 @@ priv fn receiver_is_app(r: R, w: W, fi: u32, e: [u8], pos: u32) -> bool fails { 
         if p.len() < 1 { return false }
         let a = p.at(0)
         let name = text(e[a.from..a.to])
-        if visible(r, w, name.clone(), pos) is .Some(row) {
+        if grafel.extract.common.visible(w.locals, name.clone(), pos) is .Some(row) {
             if grafel.linkrules.simple_type_name(text(row.b)) == "WebApplication" { return true }
             if row.c.len() > 0 {
                 if expr_is_webapp(row.c.clone())? { return true }

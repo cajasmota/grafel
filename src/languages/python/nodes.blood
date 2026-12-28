@@ -11,20 +11,6 @@ priv fn form_of(kind: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
-priv fn function_names(r: R, p: Plan) -> grafel.lean.Unknowns {
-    let u = grafel.lean.unknowns_new()
-    let seen: Map<u32, bool> = []
-    for t in 0..r.p.types.len() {
-        for m in 0..r.p.types[t].methods.len() {
-            let node = p.fun[t][m]
-            if node == grafel.linkout.NODE_NONE || seen.contains(node) { continue }
-            seen.insert(node, true)
-            grafel.lean.Unknowns.add(mut u, r.p.types[t].methods[m].name.clone())
-        }
-    }
-    u
-}
-
 priv fn declare_nodes(mut r: R, mut f: grafel.lean.Facts) -> Plan fails { grafel.emit.BadEmit } {
     let p = Plan { file: [], typ: std.Vec.filled<u32>(r.p.types.len(), grafel.linkout.NODE_NONE), fun: [] }
     for t in 0..r.p.types.len() {
@@ -123,23 +109,6 @@ priv fn step_to(mut r: R, fi: u32) fails { grafel.wire.Corrupt } {
     if old.cur != grafel.types.NONE {
         r.slots[old.cur.to_u64()].pins -= 1
         release(mut r, old.cur)
-    }
-}
-
-priv fn declaration_links(mut r: R, p: Plan, t: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
-    let i = t.to_u64()
-    let line = r.p.types[i].l
-    let id = p.typ[i]
-    super_of(mut r, t)?
-    for k in 0..r.p.types[i].supers.len() {
-        let kind: u8 = if k < r.p.types[i].next.to_u64() { 3 } else { 4 }
-        let up = r.p.types[i].supers[k].p
-        if up != grafel.types.NONE {
-            grafel.linkout.out_link(mut o, id, p.typ[up.to_u64()], kind, 2, line)
-        } else {
-            let written = r.p.types[i].ext[k].clone()
-            grafel.linkout.out_text(mut o, id, kind, 4, line, "ext:$written")
-        }
     }
 }
 

@@ -9,7 +9,7 @@ priv fn emit_import(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
             if yk == ids.identifier {
                 out.push(add(ids, t, n, 'I', txt(t, src, y), src_mod, b"default"))
             } else if yk == ids.namespace_import {
-                out.push(add(ids, t, n, 'I', txt(t, src, first_or(named_all(t, y))), src_mod, b"*"))
+                out.push(add(ids, t, n, 'I', txt(t, src, first_or(grafel.extract.common.named_all(t, y))), src_mod, b"*"))
             } else if yk == ids.named_imports {
                 for s in named_of(t, y) {
                     let nm = txt(t, src, fld(t, s, ids.f_name))

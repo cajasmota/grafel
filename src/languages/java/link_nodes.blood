@@ -132,7 +132,7 @@ priv fn lean_links_of(r: R, plan: LPlan, mut slot: LSlot, facts: str, rules: [gr
     let spare: Vec<grafel.wire.Row> = []
     for fi in slot.from..slot.end {
         let at = r.files[fi].off
-        if !grafel.resolve.java.read_frame(fd, mut at, mut buf)? { fail grafel.wire.Corrupt { at } }
+        if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { fail grafel.wire.Corrupt { at } }
         slot.w.fi = fi.to_u32()
         let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
         lean_frame(r, mut slot.w, plan, buf.view_of(), mut rows, mut spare, rules, meta, mut o, mut slot.st)?

@@ -7,13 +7,13 @@ priv fn field_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut o
     if names.len() == 0 {
         // The star of `*Base` is a token of the field, not part of its type node.
         let star: Vec<u8> = if has_star(t, src, n) { b"*".to_vec() } else { nothing() }
-        out.push(mk('F', t, n, embedded_name(ids, t, src, ty), grafel.extract.common.concat(star, type_text(t, src, ty)), b"@embedded"))
+        out.push(grafel.extract.common.mk('F', t, n, embedded_name(ids, t, src, ty), grafel.extract.common.concat(star, type_text(t, src, ty)), b"@embedded"))
         return
     }
     let tag = fch(t, n, ids.f_tag)
     let tag_text = if tag == bloody.treesitter.NONE { nothing() } else { txt(t, src, tag) }
     for i in 0..names.len() {
-        out.push(mk('F', t, n, txt(t, src, names[i]), type_text(t, src, ty), tag_text.clone()))
+        out.push(grafel.extract.common.mk('F', t, n, txt(t, src, names[i]), type_text(t, src, ty), tag_text.clone()))
     }
 }
 
@@ -42,7 +42,7 @@ priv fn method_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
     let head = grafel.extract.common.concat(b"func", txt(t, src, fch(t, n, ids.f_parameters)))
     let res = fch(t, n, ids.f_result)
     let full = if res == bloody.treesitter.NONE { head } else { grafel.extract.common.concat(grafel.extract.common.concat(head, b" "), type_text(t, src, res)) }
-    out.push(mk('F', t, n, txt(t, src, fch(t, n, ids.f_name)), full, b"@method"))
+    out.push(grafel.extract.common.mk('F', t, n, txt(t, src, fch(t, n, ids.f_name)), full, b"@method"))
 }
 
 priv fn embedded_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -51,5 +51,5 @@ priv fn embedded_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
     if parent == bloody.treesitter.NONE || t.kind(parent) != ids.interface_type { return }
     let inner = t.named(n)
     let name = if inner.len() == 1 { embedded_name(ids, t, src, inner[0]) } else { nothing() }
-    out.push(mk('F', t, n, name, type_text(t, src, n), b"@embedded"))
+    out.push(grafel.extract.common.mk('F', t, n, name, type_text(t, src, n), b"@embedded"))
 }

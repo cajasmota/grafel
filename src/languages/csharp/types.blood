@@ -224,20 +224,6 @@ fn field_typ(r: R, mut w: W, t: grafel.types.Typ, name: str) -> Option<grafel.ty
     .None
 }
 
-fn visible(r: R, w: W, name: str, pos: u32) -> Option<grafel.wire.Row> {
-    match w.locals.get_view(name) {
-        .None => .None,
-        .Some(ls) => {
-            let i = ls.len()
-            while i > 0 {
-                i -= 1
-                if ls[i].s <= pos && pos < ls[i].e { return .Some(ls[i].clone()) }
-            }
-            .None
-        }
-    }
-}
-
 fn has_byte(s: str, c: u8) -> bool {
     let i: u64 = 0
     while i < s.len() {

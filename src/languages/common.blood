@@ -215,3 +215,162 @@ pub fn ws3(c: u8, d: u8, e: u8) -> bool {
     if c == 226 && d == 129 && e == 159 { return true }
     c == 227 && d == 128 && e == 128
 }
+
+pub fn add_tparam(mut types: Vec<grafel.types.Type>, ids: [u32], x: grafel.wire.Row) {
+    let no = std.bytes.Bytes.new()
+    no.push_bytes(x.a)
+    let name = no.into_str_lossy()
+    let bo = std.bytes.Bytes.new()
+    bo.push_bytes(x.b)
+    let bnd = bo.into_str_lossy()
+    for i in 0..ids.len() {
+        let t = ids[i].to_u64()
+        if types[t].s == x.s && types[t].e == x.e {
+            types[t].tparams.push(name.clone())
+            types[t].bounds.push(bnd.clone())
+        }
+        for m in 0..types[t].methods.len() {
+            if types[t].methods[m].s == x.s || types[t].methods[m].fn_at == x.s { types[t].methods[m].tparams.push(name.clone()) }
+        }
+    }
+}
+
+pub fn class_names(prog: grafel.types.Program, t: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..prog.types[t.to_u64()].ext.len() { out.push(prog.types[t.to_u64()].ext[i].clone()) }
+    for i in 0..prog.types[t.to_u64()].supers.len() {
+        let x = prog.types[t.to_u64()].supers[i].clone()
+        if x.p != grafel.types.NONE { out.push(prog.types[x.p.to_u64()].name.clone()) }
+        if x.l != "" { out.push(x.l.clone()) }
+    }
+    out
+}
+
+pub fn declaration_links(prog: grafel.types.Program, plan_typ: [u32], t: u32, mut o: grafel.linkout.LOut) {
+    let i = t.to_u64()
+    let line = prog.types[i].l
+    let id = plan_typ[i]
+    for k in 0..prog.types[i].supers.len() {
+        let kind: u8 = if k < prog.types[i].next.to_u64() { 3 } else { 4 }
+        let up = prog.types[i].supers[k].p
+        if up != grafel.types.NONE {
+            grafel.linkout.out_link(mut o, id, plan_typ[up.to_u64()], kind, 2, line)
+        } else {
+            let written = prog.types[i].ext[k].clone()
+            grafel.linkout.out_text(mut o, id, kind, 4, line, "ext:$written")
+        }
+    }
+}
+
+pub fn field_index(prog: grafel.types.Program, t: u32, name: str) -> Option<u64> {
+    let i = t.to_u64()
+    for f in 0..prog.types[i].fields.len() {
+        if prog.types[i].fields[f].name == name { return .Some(f) }
+    }
+    .None
+}
+
+pub fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
+    let at: u64 = 0
+    let ps = grafel.wire.get_str(b, mut at)?
+    let o = std.bytes.Bytes.new()
+    o.push_bytes(b[ps.from..ps.to])
+    let path = o.into_str_lossy()
+    grafel.wire.get_rows(b, mut at, mut rows, mut spare)?
+    path
+}
+
+pub fn function_names(prog: grafel.types.Program, fun: [Vec<u32>]) -> grafel.lean.Unknowns {
+    let u = grafel.lean.unknowns_new()
+    let seen: Map<u32, bool> = []
+    for t in 0..prog.types.len() {
+        for m in 0..prog.types[t].methods.len() {
+            let node = fun[t][m]
+            if node == grafel.linkout.NODE_NONE || seen.contains(node) { continue }
+            seen.insert(node, true)
+            grafel.lean.Unknowns.add(mut u, prog.types[t].methods[m].name.clone())
+        }
+    }
+    u
+}
+
+pub fn mk(k: u8, t: bloody.treesitter.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
+    grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
+}
+
+pub fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
+    if n == bloody.treesitter.NONE { return [] }
+    let out: Vec<u32> = []
+    for c in t.children(n) {
+        if t.is_named(c) { out.push(c) }
+    }
+    out
+}
+
+pub fn note_of(x: grafel.wire.Row) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
+    let args = parse_note_args(x.b)?
+    let o = std.bytes.Bytes.new()
+    o.push_bytes(x.a)
+    grafel.emit.Note { name: o.into_str_lossy(), args, s: x.s, e: x.e, line: x.l }
+}
+
+pub fn parse_note_args(b: [u8]) -> Vec<(str, Vec<u8>)> fails { grafel.wire.Corrupt } {
+    let out: Vec<(str, Vec<u8>)> = []
+    let at: u64 = 0
+    while at < b.len() {
+        let k = grafel.wire.get_str(b, mut at)?
+        let v = grafel.wire.get_str(b, mut at)?
+        let o = std.bytes.Bytes.new()
+        o.push_bytes(b[k.from..k.to])
+        out.push((o.into_str_lossy(), b[v.from..v.to].to_vec()))
+    }
+    out
+}
+
+pub fn self_typ(prog: grafel.types.Program, t: u32) -> grafel.types.Typ {
+    let a: Vec<grafel.types.Typ> = []
+    for i in 0..prog.types[t.to_u64()].tparams.len() { a.push(grafel.types.Typ { v: prog.types[t.to_u64()].tparams[i].clone() }) }
+    grafel.types.project(t, a)
+}
+
+pub fn type_at(prog: grafel.types.Program, file: u32, pos: u32) -> u32 {
+    let fi = file.to_u64()
+    let i = prog.files[fi].types.len()
+    while i > 1 {
+        i -= 1
+        let t = prog.files[fi].types[i].to_u64()
+        if prog.types[t].s <= pos && pos < prog.types[t].e { return prog.files[fi].types[i] }
+    }
+    prog.files[fi].types[0]
+}
+
+pub fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    if n == bloody.treesitter.NONE { return [] }
+    type_text(t.text(n, src))
+}
+
+pub fn up(t: bloody.treesitter.Tree, n: u32, want: [u32]) -> u32 {
+    let p = n
+    while p != bloody.treesitter.NONE {
+        let k = t.kind(p)
+        for w in want {
+            if w == k { return p }
+        }
+        p = t.parent(p)
+    }
+    bloody.treesitter.NONE
+}
+
+pub fn visible(locals: Map<str, Vec<grafel.wire.Row>>, name: str, pos: u32) -> Option<grafel.wire.Row> {
+    match locals.get_view(name) {
+        .None => .None,
+        .Some(ls) => {
+            let i = ls.len()
+            while i > 0 {
+                i -= 1
+                if ls[i].s <= pos && pos < ls[i].e { return .Some(ls[i].clone()) }
+            }
+            .None
+        }
+    }
+}

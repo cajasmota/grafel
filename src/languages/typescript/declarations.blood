@@ -1,10 +1,10 @@
 namespace grafel.extract.typescript
 
 priv fn emit_extends(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let tt = type_of(t, src, n)
+    let tt = grafel.extract.common.type_of(t, src, n)
     let a = next_named(t, n)
     if a != bloody.treesitter.NONE && t.kind(a) == ids.type_args {
-        tt = grafel.extract.common.concat(tt, type_of(t, src, a))
+        tt = grafel.extract.common.concat(tt, grafel.extract.common.type_of(t, src, a))
     }
     out.push(add(ids, t, n, 'X', tt, nothing(), nothing()))
 }
@@ -23,9 +23,9 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
         cell.push_bytes(dec(byte_start(t, f)))
         cell.push_byte(32)
         cell.push_bytes(param_types(ids, t, src, f))
-        out.push(add(ids, t, n, 'M', nm, type_of(t, src, fld(t, f, ids.f_return_type)), cell.into_vec()))
+        out.push(add(ids, t, n, 'M', nm, grafel.extract.common.type_of(t, src, fld(t, f, ids.f_return_type)), cell.into_vec()))
     } else if t.kind(n) == ids.fn_decl {
-        let e = up(t, par(t, n), ids.scopes)
+        let e = grafel.extract.common.up(t, par(t, n), ids.scopes)
         out.push(grafel.wire.Row { k: 'V', s: byte_start(t, e).to_u32(), e: byte_end(t, e).to_u32(), l: 0, el: 0, a: nm, b: nothing(), c: expr(ids, t, src, n, 0) })
     }
 }
@@ -50,7 +50,7 @@ priv fn emit_field(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
     if home(ids, t, n) == HOME_LOCAL || is_fn(ids, t, v) { return }
     let inp: Vec<u8> = nothing()
     if v != bloody.treesitter.NONE { inp = expr(ids, t, src, v, 0) }
-    out.push(add(ids, t, n, 'F', key_text(t, src, nd(slot, caps.c_var_name)), type_of(t, src, fld(t, n, ids.f_type)), inp))
+    out.push(add(ids, t, n, 'F', key_text(t, src, nd(slot, caps.c_var_name)), grafel.extract.common.type_of(t, src, fld(t, n, ids.f_type)), inp))
 }
 
 priv fn emit_local(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -58,23 +58,23 @@ priv fn emit_local(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
     let vn = nd(slot, caps.c_var_name)
     let inp: Vec<u8> = b"?".to_vec()
     if v != bloody.treesitter.NONE { inp = expr(ids, t, src, v, 0) }
-    let ty = type_of(t, src, fld(t, n, ids.f_type))
+    let ty = grafel.extract.common.type_of(t, src, fld(t, n, ids.f_type))
     if home(ids, t, n) == HOME_TOP && t.kind(vn) == ids.identifier {
         if !is_fn(ids, t, v) { out.push(add(ids, t, n, 'F', txt(t, src, vn), ty, inp)) }
         return
     }
     let pp = par(t, par(t, n))
     if pp != bloody.treesitter.NONE && t.kind(pp) == ids.for_in { return }
-    let e = up(t, n, ids.scopes)
+    let e = grafel.extract.common.up(t, n, ids.scopes)
     bind_names(ids, t, src, vn, byte_start(t, n).to_u32(), byte_end(t, e).to_u32(), ty, inp, mut out)
 }
 
 /// A parameter with an access modifier is also a field.
 priv fn emit_param(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let fnode = up(t, n, ids.fn_kinds)
+    let fnode = grafel.extract.common.up(t, n, ids.fn_kinds)
     if fnode == bloody.treesitter.NONE || t.kind(par(t, par(t, n))) == ids.function_type { return }
     let vn = nd(slot, caps.c_var_name)
-    let ty = type_of(t, src, fld(t, n, ids.f_type))
+    let ty = grafel.extract.common.type_of(t, src, fld(t, n, ids.f_type))
     let prop = false
     for c in kids(t, n) {
         let q = t.kind(c)

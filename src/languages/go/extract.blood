@@ -52,10 +52,7 @@ priv fn emit(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: 
         generic_call(ids, t, src, n, mut out)
     } else if kind == ids.composite_literal {
         let ty = fch(t, n, ids.f_type)
-        if ty != bloody.treesitter.NONE { out.push(mk('N', t, n, type_text(t, src, ty), [], [])) }
+        if ty != bloody.treesitter.NONE { out.push(grafel.extract.common.mk('N', t, n, type_text(t, src, ty), [], [])) }
     }
 }
 
-priv fn mk(k: u8, t: bloody.treesitter.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
-    grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
-}

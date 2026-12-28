@@ -17,7 +17,7 @@ fn method_in(r: R, t: u32, p: u32) -> u32 {
 }
 
 fn method_at(r: R, p: u32) -> Mref {
-    let t = type_at(r, p)
+    let t = grafel.extract.common.type_at(r.p, r.fi, p)
     while t != grafel.types.NONE {
         let m = method_in(r, t, p)
         if m != grafel.types.NONE { return Mref { t, i: m } }
@@ -54,7 +54,7 @@ fn local_type(mut r: R, name: str, pos: u32) -> Option<grafel.types.Typ> fails {
     let (s, written, value) = x
     if written != "" {
         let m = method_at(r, s)
-        let at = type_at(r, s)
+        let at = grafel.extract.common.type_at(r.p, r.fi, s)
         return .Some(typ(mut r, written, r.fi, at, m)?)
     }
     if dotted_name(value)? == name { return .Some(grafel.types.unknown()) }

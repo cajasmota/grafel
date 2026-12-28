@@ -163,7 +163,7 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
     for i in 0..rows.len() { add_decl(mut r, mut file, mo, fi, path, rows[i]) }
     for i in 0..rows.len() { add_member(mut r, file.types, rows[i]) }
     for i in 0..rows.len() {
-        if rows[i].k == 'G' { add_tparam(mut r, file.types, rows[i]) }
+        if rows[i].k == 'G' { grafel.extract.common.add_tparam(mut r.p.types, file.types, rows[i]) }
     }
     r.meta.push(move fm)
     r.p.by_path.insert(path.clone(), fi)
@@ -318,21 +318,6 @@ fn add_member(mut r: R, types: [u32], x: grafel.wire.Row) {
         })
     } else {
         r.p.types[t].fields.push(grafel.types.Field { name: text(x.a), typ: text(x.b), init: x.c.clone(), s: x.s })
-    }
-}
-
-fn add_tparam(mut r: R, types: [u32], x: grafel.wire.Row) {
-    let name = text(x.a)
-    let bnd = text(x.b)
-    for i in 0..types.len() {
-        let t = types[i].to_u64()
-        if r.p.types[t].s == x.s && r.p.types[t].e == x.e {
-            r.p.types[t].tparams.push(name.clone())
-            r.p.types[t].bounds.push(bnd.clone())
-        }
-        for m in 0..r.p.types[t].methods.len() {
-            if r.p.types[t].methods[m].s == x.s || r.p.types[t].methods[m].fn_at == x.s { r.p.types[t].methods[m].tparams.push(name.clone()) }
-        }
     }
 }
 

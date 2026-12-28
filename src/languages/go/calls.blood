@@ -10,7 +10,7 @@ priv fn call_fact(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
     let core = core_callee(ids, t, src, callee)
     if core != bloody.treesitter.NONE && t.kind(core) == ids.identifier && grafel.extract.common.bytes_eq(txt(t, src, core), b"new") {
         let args = call_args(ids, t, n)
-        if args.len() == 1 { out.push(mk('N', t, n, type_text(t, src, args[0]), b"", b"")) }
+        if args.len() == 1 { out.push(grafel.extract.common.mk('N', t, n, type_text(t, src, args[0]), b"", b"")) }
     }
 }
 

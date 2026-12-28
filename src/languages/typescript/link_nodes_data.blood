@@ -24,7 +24,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
         let on: Map<u64, Vec<grafel.emit.Note>> = []
         for i in 0..rows.len() {
             if rows[i].k != 'A' { continue }
-            let n = note_of(rows[i].clone())?
+            let n = grafel.extract.common.note_of(rows[i].clone())?
             on.push_entry(range_key(n.s, n.e), move n)
         }
         let types = r.p.files[fi].types.clone()
@@ -38,7 +38,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
             let tname = r.p.types[ti].name.clone()
             let notes: Vec<grafel.emit.Note> = on.get_cloned(range_key(ts, te)) ?? []
             if notes.len() == 0 { continue }
-            let names = class_names(r, tid)
+            let names = grafel.extract.common.class_names(r.p, tid)
             for ni in 0..notes.len() {
                 let note = notes[ni].clone()
                 let bad: Option<u64> = .None
@@ -186,8 +186,8 @@ fn link_repository(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [
                 let oe = re[ob.from..ob.to]
                 if oe.len() == 1 && oe[0] == 't' {
                     let fname = text(re[pr.from..pr.to])
-                    let at = type_at(r, x.s)
-                    let ft = field_of(mut r, self_typ(r, at), fname.clone())?
+                    let at = grafel.extract.common.type_at(r.p, r.fi, x.s)
+                    let ft = field_of(mut r, grafel.extract.common.self_typ(r.p, at), fname.clone())?
                     if ft.t != grafel.types.NONE && ft.f < r.p.types[ft.t.to_u64()].fields.len() {
                         let fs = r.p.types[ft.t.to_u64()].fields[ft.f].s
                         for j in 0..rows.len() {

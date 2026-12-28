@@ -146,15 +146,15 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         if t.kind(al) == ids.object_type {
             out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"alias", b""))
         } else {
-            out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"alias", type_of(t, src, al)))
+            out.push(add(ids, t, n, 'T', txt(t, src, nd(slot, caps.c_type_name)), b"alias", grafel.extract.common.type_of(t, src, al)))
         }
     } else if kk == caps.c_extends {
         emit_extends(ids, t, src, n, mut out)
     } else if kk == caps.c_implements {
-        out.push(add(ids, t, n, 'Y', type_of(t, src, n), b"", b""))
+        out.push(add(ids, t, n, 'Y', grafel.extract.common.type_of(t, src, n), b"", b""))
     } else if kk == caps.c_typaram {
         // The declaration is two levels up: type_parameter, then type_parameters, then the owner.
-        let b = trim_prefix(type_of(t, src, fld(t, n, ids.f_constraint)), b"extends ")
+        let b = trim_prefix(grafel.extract.common.type_of(t, src, fld(t, n, ids.f_constraint)), b"extends ")
         out.push(add(ids, t, par(t, par(t, n)), 'G', txt(t, src, fld(t, n, ids.f_name)), b, b""))
     } else if kk == caps.c_fn {
         emit_fn(ids, caps, t, src, slot, n, ns, mut out)
@@ -178,7 +178,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
     } else if kk == caps.c_catch {
         bind_names(ids, t, src, nd(slot, caps.c_var_name), byte_start(t, n).to_u32(), byte_end(t, n).to_u32(), nothing(), b"?", mut out)
     } else if kk == caps.c_return {
-        let f = up(t, n, ids.fn_kinds)
+        let f = grafel.extract.common.up(t, n, ids.fn_kinds)
         if f != bloody.treesitter.NONE {
             out.push(add(ids, t, n, 'R', dec(byte_start(t, f)), expr(ids, t, src, nd(slot, caps.c_value), 0), nothing()))
         }

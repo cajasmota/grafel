@@ -29,7 +29,7 @@ priv fn row_put(vis: u32, end: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Ro
 
 priv fn next_named(t: bloody.treesitter.Tree, n: u32) -> u32 {
     let after = false
-    for c in named_all(t, par(t, n)) {
+    for c in grafel.extract.common.named_all(t, par(t, n)) {
         if after { return c }
         if c == n { after = true }
     }
@@ -54,7 +54,7 @@ priv fn fn_row(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], span: u32, fn_n
         cell.push_bytes(dec(byte_start(t, fn_node)))
         cell.push_byte(32)
         cell.push_bytes(param_types(ids, t, src, fn_node))
-        ret = type_of(t, src, fld(t, fn_node, ids.f_return_type))
+        ret = grafel.extract.common.type_of(t, src, fld(t, fn_node, ids.f_return_type))
     } else {
         cell.push_byte(32)
         cell.push_bytes(dec(0))

@@ -17,7 +17,7 @@ fn emit(k: Kinds, c: Caps, t: bloody.treesitter.Tree, src: [u8], cap: u32, n: u3
         emit_type(k, t, src, n, b"service", mut out)
     } else if cap == c.c_impl {
         let tr = t.child(n, k.f_trait)
-        if tr != bloody.treesitter.NONE { out.push(mk(t, n, 'Y', norm(txt(t, src, tr)), nothing(), norm(txt(t, src, t.child(n, k.f_type))))) }
+        if tr != bloody.treesitter.NONE { out.push(grafel.extract.common.mk('Y', t, n, norm(txt(t, src, tr)), nothing(), norm(txt(t, src, t.child(n, k.f_type))))) }
     } else if cap == c.c_field {
         emit_field(k, t, src, n, mut out)
     } else if cap == c.c_variant {
@@ -34,7 +34,7 @@ fn emit(k: Kinds, c: Caps, t: bloody.treesitter.Tree, src: [u8], cap: u32, n: u3
         emit_call(k, t, src, n, mut out)
     } else if cap == c.c_construct {
         let ty = first_named(t, n)
-        if ty != bloody.treesitter.NONE { out.push(mk(t, n, 'N', norm(txt(t, src, ty)), nothing(), nothing())) }
+        if ty != bloody.treesitter.NONE { out.push(grafel.extract.common.mk('N', t, n, norm(txt(t, src, ty)), nothing(), nothing())) }
     } else if cap == c.c_attr {
         emit_attr(k, t, src, n, mut out)
     }
@@ -68,7 +68,7 @@ priv fn emit_fn(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out:
     let ret = t.child(n, k.f_return)
     let typ: Vec<u8> = if ret == bloody.treesitter.NONE { nothing() } else { norm(txt(t, src, ret)) }
     let words = flags_of(k, t, src, n)
-    out.push(mk(t, n, 'M', full, typ, cell(words, t.start(n))))
+    out.push(grafel.extract.common.mk('M', t, n, full, typ, cell(words, t.start(n))))
 }
 
 fn flags_of(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<Vec<u8>> {
@@ -111,14 +111,14 @@ fn container_name(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec
 priv fn emit_test(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let words: Vec<Vec<u8>> = [b"test".to_vec()]
     let name = unquote(txt(t, src, t.child(n, k.f_name)))
-    out.push(mk(t, n, 'M', name, nothing(), cell(words, t.start(n))))
+    out.push(grafel.extract.common.mk('M', t, n, name, nothing(), cell(words, t.start(n))))
 }
 
 fn emit_type(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, kind: [u8], mut out: Vec<grafel.wire.Row>) {
     let names = name_parts(k, t, src, n)
     if names.len() == 0 { return }
     let signatures: Vec<u8> = if kind == b"trait" { signatures_of(k, t, src, n) } else { nothing() }
-    out.push(mk(t, n, 'T', dotted(names), kind.to_vec(), signatures))
+    out.push(grafel.extract.common.mk('T', t, n, dotted(names), kind.to_vec(), signatures))
 }
 
 priv fn signatures_of(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
@@ -141,7 +141,7 @@ priv fn emit_alias(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut o
     if names.len() == 0 { return }
     let v = t.child(n, k.f_value)
     let body: Vec<u8> = if v == bloody.treesitter.NONE { nothing() } else { norm(txt(t, src, v)) }
-    out.push(mk(t, n, 'T', dotted(names), b"alias".to_vec(), body))
+    out.push(grafel.extract.common.mk('T', t, n, dotted(names), b"alias".to_vec(), body))
 }
 
 priv fn emit_field(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -151,10 +151,10 @@ priv fn emit_field(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut o
     if t.kind(par) == k.k_struct {
         let d = t.child(n, k.f_default)
         let init: Vec<u8> = if d == bloody.treesitter.NONE { b"?".to_vec() } else { expr(k, t, src, d, 0) }
-        out.push(mk(t, n, 'F', nm, typ, init))
+        out.push(grafel.extract.common.mk('F', t, n, nm, typ, init))
     } else if t.kind(par) == k.k_variant {
         let vname = txt(t, src, t.child(par, k.f_name))
-        out.push(mk(t, n, 'F', grafel.extract.common.concat(grafel.extract.common.concat(vname, b"."), nm), typ, b"?".to_vec()))
+        out.push(grafel.extract.common.mk('F', t, n, grafel.extract.common.concat(grafel.extract.common.concat(vname, b"."), nm), typ, b"?".to_vec()))
     }
 }
 
@@ -163,7 +163,7 @@ priv fn emit_variant(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut
     for c in t.named(n) {
         let kd = t.kind(c)
         if t.field(c) == k.f_name || kd == k.k_field || kd == k.k_attribute || kd == k.k_visibility { continue }
-        out.push(mk(t, c, 'F', vname, norm(txt(t, src, c)), b"?".to_vec()))
+        out.push(grafel.extract.common.mk('F', t, c, vname, norm(txt(t, src, c)), b"?".to_vec()))
     }
 }
 
@@ -223,7 +223,7 @@ priv fn emit_return(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
     if f == bloody.treesitter.NONE { return }
     let v = first_named(t, n)
     let e: Vec<u8> = if v == bloody.treesitter.NONE { b"?".to_vec() } else { expr(k, t, src, v, 0) }
-    out.push(mk(t, n, 'R', dec(t.start(f).to_u64()), e, nothing()))
+    out.push(grafel.extract.common.mk('R', t, n, dec(t.start(f).to_u64()), e, nothing()))
 }
 
 priv fn emit_call(k: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {

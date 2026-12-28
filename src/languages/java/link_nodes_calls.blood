@@ -159,11 +159,11 @@ priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     for i in 0..annotations.len() {
-        let n = grafel.resolve.java.note_of(rows[annotations[i]])?
+        let n = grafel.extract.common.note_of(rows[annotations[i]])?
         on.push_entry(grafel.resolve.java.range_key(n.s, n.e), move n)
     }
     for i in 0..annotations.len() {
-        let note = grafel.resolve.java.note_of(rows[annotations[i]])?
+        let note = grafel.extract.common.note_of(rows[annotations[i]])?
         lean_annotated(r, mut w, plan, rules, note, on, path, mut o, mut counts)?
     }
 }

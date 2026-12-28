@@ -459,24 +459,16 @@ priv fn orm_call_links(mut r: R, orm: OrmData, x: grafel.wire.Row, e: [u8], from
     }
 }
 
-fn orm_field_index(r: R, t: u32, name: str) -> Option<u64> {
-    let i = t.to_u64()
-    for f in 0..r.p.types[i].fields.len() {
-        if r.p.types[i].fields[f].name == name { return .Some(f) }
-    }
-    .None
-}
-
 fn orm_class_model(mut r: R, t: u32, orm: OrmData) -> Option<(u32, u32)> fails { grafel.wire.Corrupt } {
     for ci in 0..orm.cfgs.len() {
         let cfg = orm.cfgs[ci].clone()
         if cfg.serializer_key != "" {
-            if orm_field_index(r, t, cfg.serializer_key.clone()) is .Some(f) {
+            if grafel.extract.common.field_index(r.p, t, cfg.serializer_key.clone()) is .Some(f) {
                 let st = declared(mut r, t, f)?
                 if st.p != grafel.types.NONE {
                     let meta = nested_type(r, st.p, cfg.meta_class.clone())
                     if meta != grafel.types.NONE && cfg.model_key != "" {
-                        if orm_field_index(r, meta, cfg.model_key.clone()) is .Some(mf) {
+                        if grafel.extract.common.field_index(r.p, meta, cfg.model_key.clone()) is .Some(mf) {
                             let mt = declared(mut r, meta, mf)?
                             if mt.p != grafel.types.NONE && orm.models.contains(mt.p) { return .Some((mt.p, ci.to_u32())) }
                         }
@@ -485,7 +477,7 @@ fn orm_class_model(mut r: R, t: u32, orm: OrmData) -> Option<(u32, u32)> fails {
             }
         }
         if cfg.queryset_key != "" {
-            if orm_field_index(r, t, cfg.queryset_key.clone()) is .Some(f) {
+            if grafel.extract.common.field_index(r.p, t, cfg.queryset_key.clone()) is .Some(f) {
                 let qt = declared(mut r, t, f)?
                 if qt.a.len() > 0 && qt.a[0].p != grafel.types.NONE && orm.models.contains(qt.a[0].p) {
                     return .Some((qt.a[0].p, ci.to_u32()))

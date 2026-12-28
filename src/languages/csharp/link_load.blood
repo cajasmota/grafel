@@ -46,14 +46,6 @@ struct R {
 
 fn text(b: [u8]) -> str { grafel.resolve.java.text(b) }
 
-fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
-    let at: u64 = 0
-    let ps = grafel.wire.get_str(b, mut at)?
-    let path = text(b[ps.from..ps.to])
-    grafel.wire.get_rows(b, mut at, mut rows, mut spare)?
-    path
-}
-
 priv fn namespace_at(spans: [Pspan], pos: u32) -> str {
     let found = false
     let best_s: u32 = 0
@@ -90,17 +82,6 @@ priv fn owner_local(locals: [LocalType], s: u32, e: u32) -> u32 {
     ty
 }
 
-priv fn parse_note_args(b: [u8]) -> Vec<(str, Vec<u8>)> fails { grafel.wire.Corrupt } {
-    let out: Vec<(str, Vec<u8>)> = []
-    let at: u64 = 0
-    while at < b.len() {
-        let k = grafel.wire.get_str(b, mut at)?
-        let v = grafel.wire.get_str(b, mut at)?
-        out.push((text(b[k.from..k.to]), b[v.from..v.to].to_vec()))
-    }
-    out
-}
-
 priv fn count_arity(rows: [grafel.wire.Row], s: u32, e: u32) -> u32 {
     let n: u32 = 0
     for x in rows {
@@ -120,7 +101,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
     loop {
         let off = at
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
-        let path = frame_rows(buf.view_of(), mut rows, mut spare)?
+        let path = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
         rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
         let fi = r.files.len().to_u32()
         let spans: Vec<Pspan> = []
@@ -134,7 +115,7 @@ pub fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
             } else if x.k == 'I' {
                 imports.push(ImportRow { target: text(x.a).trim().clone(), flags: text(x.b).trim().clone(), alias: text(x.c).trim().clone(), line: x.l })
             } else if x.k == 'A' {
-                notes.push(grafel.emit.Note { name: text(x.a), args: parse_note_args(x.b)?, s: x.s, e: x.e, line: x.l })
+                notes.push(grafel.emit.Note { name: text(x.a), args: grafel.extract.common.parse_note_args(x.b)?, s: x.s, e: x.e, line: x.l })
             } else if x.k == 'T' {
                 let ns = namespace_at(spans, x.s)
                 let simple = text(x.a)

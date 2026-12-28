@@ -45,10 +45,6 @@ fn nothing() -> Vec<u8> {
     e
 }
 
-fn mk(t: bloody.treesitter.Tree, n: u32, k: u8, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
-    grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
-}
-
 /// Flags, a space, then the start of the function, as in the Python and TypeScript rows.
 fn cell(words: Vec<Vec<u8>>, at: u32) -> Vec<u8> {
     let out = std.bytes.Bytes.new()

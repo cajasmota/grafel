@@ -160,7 +160,7 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
     mut st: grafel.resolve.java.Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
-    let path = grafel.resolve.java.frame_rows(body, mut rows, mut spare)?
+    let path = grafel.extract.common.frame_rows(body, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s) }
     w.locals.clear()
     w.memo.clear()

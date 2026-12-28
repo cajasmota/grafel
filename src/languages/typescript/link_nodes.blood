@@ -13,11 +13,11 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     for i in 0..annotations.len() {
-        let n = note_of(rows[annotations[i]])?
+        let n = grafel.extract.common.note_of(rows[annotations[i]])?
         on.push_entry(range_key(n.s, n.e), move n)
     }
     for i in 0..annotations.len() {
-        let note = note_of(rows[annotations[i]])?
+        let note = grafel.extract.common.note_of(rows[annotations[i]])?
         lean_annotated(mut r, rules, p, note, on, path, mut o, mut counts)?
     }
 }
@@ -25,7 +25,7 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
 priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str,
     mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
-    let t = type_at(r, note.s)
+    let t = grafel.extract.common.type_at(r.p, r.fi, note.s)
     let i = t.to_u64()
     let kind = "field"
     let me = p.typ[i]
@@ -54,7 +54,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
         ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(self_name.clone()))])))
     }
     let bad: Option<u64> = .None
-    let names = class_names(r, t)
+    let names = grafel.extract.common.class_names(r.p, t)
     let ps: Vec<str> = []
     if kind == "method" && mi != grafel.types.NONE { ps = r.p.types[i].methods[mi.to_u64()].params.clone() }
     let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, names, r.p.types[i].name.clone(),
@@ -81,7 +81,8 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     let fid = p.file[fi.to_u64()]
     for k in 0..r.p.files[fi.to_u64()].types.len() {
         let t = r.p.files[fi.to_u64()].types[k]
-        declaration_links(mut r, p, t, mut o)?
+        super_of(mut r, t)?
+        grafel.extract.common.declaration_links(r.p, p.typ, t, mut o)
     }
     imports(r, p, fid, mut o)?
     let annotations: Vec<u64> = []
@@ -99,7 +100,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         } else if decorators[i] {
             continue
         } else {
-            let t = type_at(r, rows[i].s)
+            let t = grafel.extract.common.type_at(r.p, r.fi, rows[i].s)
             let tk = if t == mod_of(r, fi) { "" } else { r.p.types[t.to_u64()].kind.clone() }
             // A module-level object is part of the top of the file, not a class field.
             if t == mod_of(r, fi) || tk == "object" { from = fid } else { from = p.typ[t.to_u64()] }
@@ -181,7 +182,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
     let p = declare_nodes(mut r, mut f)?
-    let unk = function_names(r, p)
+    let unk = grafel.extract.common.function_names(r.p, p.fun)
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     let outs: Vec<grafel.linkout.LOut> = []

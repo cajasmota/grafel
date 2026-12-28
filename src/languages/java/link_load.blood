@@ -8,26 +8,12 @@ fn text(b: [u8]) -> str {
     o.into_str_lossy()
 }
 
-fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    buf.clear()
-    let got = std.sys.Fs.read_at(fd, at, 4, mut buf)?
-    if got == 0 { return false }
-    if got < 4 { fail grafel.wire.Corrupt { at } }
-    let h = buf.view_of()
-    let len = h[0].to_u64() + h[1].to_u64() * 256 + h[2].to_u64() * 65536 + h[3].to_u64() * 16777216
-    buf.clear()
-    let n = std.sys.Fs.read_at(fd, at + 4, len, mut buf)?
-    if n < len { fail grafel.wire.Corrupt { at } }
-    at += 4 + len
-    true
+pub fn read_frame(fd: std.os.Fd, mut at: u64, mut buf: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    grafel.extract.common.read_frame(fd, mut at, mut buf)?
 }
 
-fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
-    let at: u64 = 0
-    let ps = grafel.wire.get_str(b, mut at)?
-    let path = text(b[ps.from..ps.to])
-    grafel.wire.get_rows(b, mut at, mut rows, mut spare)?
-    path
+pub fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
+    grafel.extract.common.frame_rows(b, mut rows, mut spare)?
 }
 
 fn last_dot(s: str) -> Option<u64> {

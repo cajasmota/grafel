@@ -3,7 +3,7 @@ namespace grafel.extract.go
 priv fn package_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     for c in t.named(n) {
         if t.kind(c) == ids.package_identifier {
-            out.push(mk('P', t, n, txt(t, src, c), [], []))
+            out.push(grafel.extract.common.mk('P', t, n, txt(t, src, c), [], []))
         }
     }
 }
@@ -11,7 +11,7 @@ priv fn package_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut
 priv fn import_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let name = txt(t, src, fch(t, n, ids.f_name))
     let path = unquote(txt(t, src, fch(t, n, ids.f_path)))
-    out.push(mk('I', t, n, name, path, []))
+    out.push(grafel.extract.common.mk('I', t, n, name, path, []))
 }
 
 priv fn type_decl(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -32,7 +32,7 @@ priv fn type_decl(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
         b"type".to_vec()
     }
     let other: Vec<u8> = if is_alias || kind_name == b"type".to_vec() { type_text(t, src, ty) } else { [] }
-    out.push(mk('T', t, n, name, kind_name, other))
+    out.push(grafel.extract.common.mk('T', t, n, name, kind_name, other))
     type_params(ids, t, src, n, fch(t, n, ids.f_type_parameters), mut out)
 }
 
@@ -41,7 +41,7 @@ priv fn type_params(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], owner: u32
     for decl in t.named(list) {
         let bound = type_text(t, src, fch(t, decl, ids.f_type))
         for nm in fchs(t, decl, ids.f_name) {
-            out.push(mk('G', t, owner, txt(t, src, nm), bound, b""))
+            out.push(grafel.extract.common.mk('G', t, owner, txt(t, src, nm), bound, b""))
         }
     }
 }
@@ -68,9 +68,9 @@ priv fn function_decl(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, 
     let ret = result_types(ids, t, src, fch(t, n, ids.f_result))
     let params = param_types(ids, t, src, fch(t, n, ids.f_parameters))
     let cell = grafel.extract.common.concat(grafel.extract.common.concat(flags, b" "), grafel.extract.common.concat(dec(t.start(n).to_u64()), grafel.extract.common.concat(b" ", grafel.extract.common.join_semi(params))))
-    out.push(mk('M', t, n, full, ret, cell))
+    out.push(grafel.extract.common.mk('M', t, n, full, ret, cell))
     type_params(ids, t, src, n, fch(t, n, ids.f_type_parameters), mut out)
-    for a in rargs { out.push(mk('G', t, n, txt(t, src, a), b"", b"")) }
+    for a in rargs { out.push(grafel.extract.common.mk('G', t, n, txt(t, src, a), b"", b"")) }
     signature_vars(ids, t, src, n, mut out)
 }
 

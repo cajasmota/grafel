@@ -208,7 +208,7 @@ priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.N
 
 priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], kk: u32, n: u32, mut out: Vec<grafel.wire.Row>) {
     if kk == caps.c_package {
-        out.push(mk('P', t, n, t.text(n, src), b"", b""))
+        out.push(grafel.extract.common.mk('P', t, n, t.text(n, src), b"", b""))
     } else if kk == caps.c_import {
         let f = fields(drop_semi(trim_ws(t.text(n, src))))
         let is_static = f.len() > 2 && grafel.extract.common.bytes_eq(f[1], b"static")
@@ -217,29 +217,29 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         for j in from..f.len() { joined.push_bytes(f[j]) }
         let a = drop_semi(joined.into_vec())
         let bval: Vec<u8> = if is_static { b"static" } else { b"" }
-        out.push(mk('I', t, n, a, bval, b""))
+        out.push(grafel.extract.common.mk('I', t, n, a, bval, b""))
     } else if kk == caps.c_type_class {
-        out.push(mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"class", b""))
+        out.push(grafel.extract.common.mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"class", b""))
     } else if kk == caps.c_type_interface {
-        out.push(mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"interface", b""))
+        out.push(grafel.extract.common.mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"interface", b""))
     } else if kk == caps.c_type_enum {
-        out.push(mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"enum", b""))
+        out.push(grafel.extract.common.mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"enum", b""))
     } else if kk == caps.c_type_record {
-        out.push(mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"record", b""))
+        out.push(grafel.extract.common.mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"record", b""))
     } else if kk == caps.c_type_annotation {
-        out.push(mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"annotation", b""))
+        out.push(grafel.extract.common.mk('T', t, n, tx(t, src, slot, caps.c_type_name), b"annotation", b""))
     } else if kk == caps.c_type_anonymous {
-        out.push(mk('T', t, n, b"", b"anonymous", b""))
-        out.push(mk('X', t, n, type_of(t, src, nd(slot, caps.c_extends)), b"", b""))
+        out.push(grafel.extract.common.mk('T', t, n, b"", b"anonymous", b""))
+        out.push(grafel.extract.common.mk('X', t, n, type_of(t, src, nd(slot, caps.c_extends)), b"", b""))
     } else if kk == caps.c_extends {
         if nd(slot, caps.c_type_anonymous) == bloody.treesitter.NONE {
-            out.push(mk('X', t, n, type_of(t, src, n), b"", b""))
+            out.push(grafel.extract.common.mk('X', t, n, type_of(t, src, n), b"", b""))
         }
     } else if kk == caps.c_implements {
-        out.push(mk('Y', t, n, type_of(t, src, n), b"", b""))
+        out.push(grafel.extract.common.mk('Y', t, n, type_of(t, src, n), b"", b""))
     } else if kk == caps.c_typaram {
         let pair = cut_extends(type_text(t.text(n, src)))
-        out.push(mk('G', t, t.parent(t.parent(n)), pair.0, pair.1, b""))
+        out.push(grafel.extract.common.mk('G', t, t.parent(t.parent(n)), pair.0, pair.1, b""))
     } else if kk == caps.c_method || kk == caps.c_constructor {
         let ps = nd(slot, caps.c_params)
         let types: Vec<Vec<u8>> = []
@@ -256,7 +256,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
                 }
             }
         }
-        out.push(mk('M', t, n, tx(t, src, slot, caps.c_method_name), type_of(t, src, nd(slot, caps.c_returns)), grafel.extract.common.join_semi(types)))
+        out.push(grafel.extract.common.mk('M', t, n, tx(t, src, slot, caps.c_method_name), type_of(t, src, nd(slot, caps.c_returns)), grafel.extract.common.join_semi(types)))
     } else if kk == caps.c_field {
         let vi = nd(slot, caps.c_var_init)
         let init: Vec<u8> = if vi != bloody.treesitter.NONE && grafel.extract.common.ends_with(tx(t, src, slot, caps.c_var_type), b"String") {
@@ -264,9 +264,9 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         } else {
             []
         }
-        out.push(mk('F', t, n, tx(t, src, slot, caps.c_var_name), type_of(t, src, nd(slot, caps.c_var_type)), init))
+        out.push(grafel.extract.common.mk('F', t, n, tx(t, src, slot, caps.c_var_name), type_of(t, src, nd(slot, caps.c_var_type)), init))
     } else if kk == caps.c_field_enum {
-        out.push(mk('F', t, n, tx(t, src, slot, caps.c_var_name), b"", b""))
+        out.push(grafel.extract.common.mk('F', t, n, tx(t, src, slot, caps.c_var_name), b"", b""))
     } else if kk == caps.c_local || kk == caps.c_local_array {
         let each = nd(slot, caps.c_var_each)
         let k: u8 = if each != bloody.treesitter.NONE { 'W' } else { 'V' }
@@ -304,7 +304,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         }
         let pn = nd(slot, caps.c_lambda_param)
         let idx: u64 = if t.kind(t.parent(pn)) == ids.lambda_expression { 0 } else { named_before(t, pn) }
-        out.push(mk('H', t, n, tx(t, src, slot, caps.c_lambda_param), call, dec(idx)))
+        out.push(grafel.extract.common.mk('H', t, n, tx(t, src, slot, caps.c_lambda_param), call, dec(idx)))
     } else if kk == caps.c_call {
         let nm = nd(slot, caps.c_call_name)
         out.push(grafel.wire.Row {
@@ -333,7 +333,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
             })
         }
     } else if kk == caps.c_new {
-        out.push(mk('N', t, n, type_of(t, src, nd(slot, caps.c_new_type)), b"", b""))
+        out.push(grafel.extract.common.mk('N', t, n, type_of(t, src, nd(slot, caps.c_new_type)), b"", b""))
     } else if kk == caps.c_annotation {
         let md = t.parent(n)
         if md != bloody.treesitter.NONE && t.kind(md) == ids.modifiers {
@@ -350,7 +350,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
                     }
                 }
             }
-            out.push(mk('A', t, t.parent(md), grafel.extract.common.short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
+            out.push(grafel.extract.common.mk('A', t, t.parent(md), grafel.extract.common.short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
         }
     }
 }
@@ -562,6 +562,3 @@ priv fn nd(slot: [u32], id: u32) -> u32 {
     slot[id.to_u64()]
 }
 
-priv fn mk(k: u8, t: bloody.treesitter.Tree, n: u32, a: [u8], b: [u8], c: [u8]) -> grafel.wire.Row {
-    grafel.wire.Row { k, s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
-}

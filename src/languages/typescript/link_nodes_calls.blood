@@ -28,7 +28,7 @@ fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> O
         let x1 = part(b, 1)?
         let recv = ex[x0.from..x0.to]
         let name = text(ex[x1.from..x1.to])
-        let t = if recv.len() == 1 && recv[0] == 't' { self_typ(r, type_at(r, pos)) }
+        let t = if recv.len() == 1 && recv[0] == 't' { grafel.extract.common.self_typ(r.p, grafel.extract.common.type_at(r.p, r.fi, pos)) }
             else { infer(mut r, recv, pos)? }
         let c = find_method(mut r, t, name)?
         if c.hit is .Some(h) { return .Some(p.fun[h.t.to_u64()][h.m.to_u64()]) }

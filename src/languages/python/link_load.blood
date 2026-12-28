@@ -55,15 +55,7 @@ fn frame_end(view: [u8], off: u64) -> u64 fails { grafel.wire.Corrupt } {
 fn rows_at(src: std.ReadMap, off: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
     let view = src.view_of()
     let end = frame_end(view, off)?
-    frame_rows(view[off + 4..end], mut rows, mut spare)?
-}
-
-fn frame_rows(b: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
-    let at: u64 = 0
-    let ps = grafel.wire.get_str(b, mut at)?
-    let path = text(b[ps.from..ps.to])
-    grafel.wire.get_rows(b, mut at, mut rows, mut spare)?
-    path
+    grafel.extract.common.frame_rows(view[off + 4..end], mut rows, mut spare)?
 }
 
 fn open_facts(dir: str) -> std.ReadMap needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -102,7 +94,7 @@ fn load_frames(mut r: R) fails { grafel.wire.Corrupt } {
 }
 
 fn load_frame(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) fails { grafel.wire.Corrupt } {
-    let path = frame_rows(body, mut rows, mut spare)?
+    let path = grafel.extract.common.frame_rows(body, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
     let fi = r.p.files.len().to_u32()
     let file = grafel.types.File { path: path.clone(), off, imports: [], statics: [], exports: [], stars: [], types: [] }
@@ -122,7 +114,7 @@ fn load_frame(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>, mu
     }
     for i in 0..rows.len() { add_member(mut r, file.types, rows[i]) }
     for i in 0..rows.len() {
-        if rows[i].k == 'G' { add_tparam(mut r, file.types, rows[i]) }
+        if rows[i].k == 'G' { grafel.extract.common.add_tparam(mut r.p.types, file.types, rows[i]) }
     }
     r.p.by_path.insert(path.clone(), fi)
     r.p.files.push(move file)
@@ -235,21 +227,6 @@ fn atoi(b: [u8]) -> Option<i64> {
         i += 1
     }
     .Some(if neg { 0 - n } else { n })
-}
-
-fn add_tparam(mut r: R, types: [u32], x: grafel.wire.Row) {
-    let name = text(x.a)
-    let bnd = text(x.b)
-    for i in 0..types.len() {
-        let t = types[i].to_u64()
-        if r.p.types[t].s == x.s && r.p.types[t].e == x.e {
-            r.p.types[t].tparams.push(name.clone())
-            r.p.types[t].bounds.push(bnd.clone())
-        }
-        for m in 0..r.p.types[t].methods.len() {
-            if r.p.types[t].methods[m].s == x.s || r.p.types[t].methods[m].fn_at == x.s { r.p.types[t].methods[m].tparams.push(name.clone()) }
-        }
-    }
 }
 
 fn body_rows(rec: [u8], mut at: u64) -> Vec<grafel.wire.Row> fails { grafel.wire.Corrupt } {

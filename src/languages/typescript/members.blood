@@ -35,7 +35,7 @@ fn field_of(mut r: R, t: grafel.types.Typ, name: str) -> FieldAt fails { grafel.
     let c = chain(mut r, t)?
     for i in 0..c.levels.len() {
         let owner = c.levels[i].t
-        if field_index(r, owner, name) is .Some(f) {
+        if grafel.extract.common.field_index(r.p, owner, name) is .Some(f) {
             let o = owner.to_u64()
             if r.p.types[o].kind == "enum" { return FieldAt { typ: grafel.types.project(owner, []), t: owner, f } }
             let written = r.p.types[o].fields[f].typ.clone()

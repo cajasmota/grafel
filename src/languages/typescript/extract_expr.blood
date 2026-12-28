@@ -218,14 +218,6 @@ pub fn named_of(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     t.named(n)
 }
 
-pub fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
-    let out: Vec<u32> = []
-    for c in kids(t, n) {
-        if t.is_named(c) { out.push(c) }
-    }
-    out
-}
-
 pub fn first_or(xs: Vec<u32>) -> u32 {
     if xs.len() == 0 { return bloody.treesitter.NONE }
     xs[0]
@@ -250,11 +242,6 @@ priv fn trim_keys(s: [u8]) -> Vec<u8> {
 
 priv fn is_key_char(c: u8) -> bool { c == 39 || c == 34 || c == 96 || c == 35 }
 
-pub fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
-    if n == bloody.treesitter.NONE { return [] }
-    grafel.extract.common.type_text(t.text(n, src))
-}
-
 pub fn is_fn(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
     if n == bloody.treesitter.NONE { return false }
     let k = t.kind(n)
@@ -277,21 +264,9 @@ pub fn param_types(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], f: u32) -> 
     for p in named_of(t, fld(t, f, ids.f_parameters)) {
         if !first { out.push_byte(31) }
         first = false
-        out.push_bytes(type_of(t, src, fld(t, p, ids.f_type)))
+        out.push_bytes(grafel.extract.common.type_of(t, src, fld(t, p, ids.f_type)))
     }
     out.into_vec()
-}
-
-pub fn up(t: bloody.treesitter.Tree, n: u32, want: [u32]) -> u32 {
-    let p = n
-    while p != bloody.treesitter.NONE {
-        let k = t.kind(p)
-        for w in want {
-            if w == k { return p }
-        }
-        p = par(t, p)
-    }
-    bloody.treesitter.NONE
 }
 
 pub fn home(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u8 {
@@ -320,7 +295,7 @@ pub fn start_of(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
     let p = par(t, n)
     if p != bloody.treesitter.NONE && t.kind(p) == ids.class_body {
         let before: Vec<u32> = []
-        for c in named_all(t, p) {
+        for c in grafel.extract.common.named_all(t, p) {
             if c == n { break }
             before.push(c)
         }
@@ -370,14 +345,14 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
     if k == ids.non_null || k == ids.parenthesized || k == ids.satisfies { return first_expr(ids, t, src, n, d) }
     if k == ids.as_expr {
         let c = named_of(t, n)
-        if c.len() == 2 { return grafel.wire.op('k', [type_of(t, src, c[1])]) }
+        if c.len() == 2 { return grafel.wire.op('k', [grafel.extract.common.type_of(t, src, c[1])]) }
         return first_expr(ids, t, src, n, d)
     }
     if k == ids.new_expr {
         let tn = txt(t, src, fld(t, n, ids.f_constructor))
         let a = fld(t, n, ids.f_type_arguments)
         if a != bloody.treesitter.NONE {
-            tn = grafel.extract.common.concat(tn, type_of(t, src, a))
+            tn = grafel.extract.common.concat(tn, grafel.extract.common.type_of(t, src, a))
         } else if grafel.extract.common.bytes_eq(tn, b"Map") || grafel.extract.common.bytes_eq(tn, b"Set") {
             tn = grafel.extract.common.concat(tn, b"<?>")
         }
@@ -421,7 +396,7 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
         let b = fld(t, n, ids.f_body)
         let e: Vec<u8> = []
         if t.kind(b) != ids.block { e = expr(ids, t, src, b, d + 1) }
-        return grafel.wire.op('L', [dec(byte_start(t, b)), e, async_of(ids, t, n), type_of(t, src, fld(t, n, ids.f_return_type)), dec(byte_start(t, n))])
+        return grafel.wire.op('L', [dec(byte_start(t, b)), e, async_of(ids, t, n), grafel.extract.common.type_of(t, src, fld(t, n, ids.f_return_type)), dec(byte_start(t, n))])
     }
     if k == ids.number { return grafel.wire.op('k', [b"number"]) }
     if k == ids.true_kw || k == ids.false_kw { return grafel.wire.op('k', [b"boolean"]) }
@@ -457,7 +432,7 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
     let fnode = fld(t, n, ids.f_function)
     let args = fld(t, n, ids.f_arguments)
     let aw = t.kind(fnode) == ids.await_expr
-    if aw { fnode = first_or(named_all(t, fnode)) }
+    if aw { fnode = first_or(grafel.extract.common.named_all(t, fnode)) }
     let p0: Vec<u8> = nothing()
     let p1: Vec<u8> = nothing()
     let fk = t.kind(fnode)
@@ -476,8 +451,8 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
     let e = grafel.wire.op('c', parts)
     let ta = fld(t, n, ids.f_type_arguments)
     if ta != bloody.treesitter.NONE {
-        let ca = named_all(t, ta)
-        if ca.len() > 0 { e = grafel.wire.op('g', [type_of(t, src, ca[0]), e]) }
+        let ca = grafel.extract.common.named_all(t, ta)
+        if ca.len() > 0 { e = grafel.wire.op('g', [grafel.extract.common.type_of(t, src, ca[0]), e]) }
     }
     if aw { e = grafel.wire.op('w', [e]) }
     e

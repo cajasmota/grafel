@@ -53,7 +53,7 @@ priv fn rt_api_view_verbs(mut r: R, t: u32, m: u32) -> Option<Vec<str>> fails { 
     let out: Option<Vec<str>> = .None
     for i in 0..rows.len() {
         if rows[i].k != 'A' || rows[i].s != ms || rows[i].e != me { continue }
-        let note = note_of(rows[i])?
+        let note = grafel.extract.common.note_of(rows[i])?
         let nm = rt_imported_name(r, file, note.name.clone())
         if nm != "api_view" { continue }
         let vals: Vec<str> = []
@@ -166,7 +166,7 @@ priv fn rt_action_routes(mut r: R, p: Plan, cls: u32, base: str, lookup: str, mu
         let handler = p.fun[cls.to_u64()][m]
         for i in 0..rows.len() {
             if rows[i].k != 'A' || rows[i].s != ms || rows[i].e != me { continue }
-            let note = note_of(rows[i])?
+            let note = grafel.extract.common.note_of(rows[i])?
             let nm = rt_imported_name(r, file, note.name.clone())
             if nm != "action" { continue }
             let nline = note.line
