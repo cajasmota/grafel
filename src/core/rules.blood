@@ -26,6 +26,7 @@ pub struct Rule {
     serializer_key: str, queryset_key: str, model_key: str,
     methods: Vec<str>, receiver_topic: bool, receiver_types: Vec<str>, config_names: Vec<str>, task_key: str, schedule_key: str,
     topic: str, handler_arg: u32, has_handler_arg: bool, query_kind: str,
+    from: Vec<str>,
 }
 
 /// One library type: its type parameters, its parents, and what each method gives back.
@@ -92,7 +93,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         model_base: "", table_format: "", meta_class: "", table_key: "", abstract_key: "",
         manager_name: "", manager_base: "", queryset_base: "", related_key: "",
         view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "",
-        methods: [], receiver_topic: false, receiver_types: [], config_names: [], task_key: "", schedule_key: "", topic: "", handler_arg: 0, has_handler_arg: false, query_kind: "" }
+        methods: [], receiver_topic: false, receiver_types: [], config_names: [], task_key: "", schedule_key: "", topic: "", handler_arg: 0, has_handler_arg: false, query_kind: "", from: [] }
     let seen: Vec<str> = []
     let it = obj
     loop {
@@ -106,6 +107,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 else if k == "class_any" { r.class_any = want_strs(file, "$who: 'class_any'", f.value)? }
                 else if k == "class_none" { r.class_none = want_strs(file, "$who: 'class_none'", f.value)? }
                 else if k == "annotations" { r.triggers = triggers_of(file, who, f.value)? }
+                else if k == "from" { r.from = want_strs(file, "$who: 'from'", f.value)? }
                 else if k == "vars" { r.vars = vars_of(file, who, f.value)? }
                 else if k == "emit" { r.emit = emits_of(file, who, f.value)? }
                 else if k == "type" { r.call_type = want_str(file, "$who: 'type'", f.value)? }
@@ -237,6 +239,10 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
             fail BadRule { file: file.clone(), why: "$who: no annotations, so it can never match" }
         }
         if r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
+    }
+    if r.from.len() > 0 {
+        if r.triggers.len() == 0 { fail BadRule { file: file.clone(), why: "$who: 'from' needs 'annotations'" } }
+        if r.on != "method" && r.on != "class" && r.on != "field" { fail BadRule { file: file.clone(), why: "$who: 'from' is only for an annotation rule" } }
     }
     // A fixed name with no var of its own is accepted, as the Go loader accepts it (rules_tests: "a good rule loads").
     r

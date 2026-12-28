@@ -105,6 +105,7 @@ fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit
         .None => {
             vals.push("")
             let refused = false
+            let found = false
             for p in 0..v.parts.len() {
                 let ann = v.parts[p].annotation.clone()
                 let on_class = v.parts[p].on_class
@@ -115,6 +116,7 @@ fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit
                         else if on_class { arg_in_notes(class_notes, ann, key) }
                         else { arg_in_notes(mine, ann, key) }
                     let .Some(e) = expr else { continue }
+                    found = true
                     let .Some(c) = const_of(e, v.enum_value, v.take.clone()) else { refused = true; break }
                     if v.take == "sql_reads" || v.take == "sql_writes" {
                         got = grafel.linkrules.sql_tables(c.view_of(), v.take == "sql_writes")
@@ -140,7 +142,7 @@ fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit
                         vals[i] = pname.clone()
                     } else if v.fallback != "" {
                         vals[i] = v.fallback.clone()
-                    } else if v.path {
+                    } else if v.path && found {
                         vals[i] = "/"
                     }
                 }

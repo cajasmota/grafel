@@ -1,0 +1,49 @@
+/// A rule with `from` names the modules its annotations come from; a file keeps an annotation only when it imports it.
+namespace grafel.linkrules
+
+/// The rules that every file sees: those without `from`.
+pub fn plain_rules(rules: [grafel.rules.Rule]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for i in 0..rules.len() { if rules[i].from.len() == 0 { out.push(rules[i].clone()) } }
+    out
+}
+
+/// Whether a file imports anything of a module that a rule names. Few do, and only these need rules of their own.
+pub fn sees_from(rules: [grafel.rules.Rule], imports: [str], stars: [str]) -> bool {
+    for i in 0..rules.len() {
+        for m in rules[i].from {
+            if grafel.text.in_list(stars, m.clone()) { return true }
+            for k in 0..imports.len() { if imports[k].starts_with("$m.") { return true } }
+        }
+    }
+    false
+}
+
+/// An annotation is from a module when the file imports it by name or the module by `*`.
+fn from_module(name: str, from: [str], imports: [str], stars: [str]) -> bool {
+    for m in 0..from.len() {
+        if grafel.text.in_list(stars, from[m]) { return true }
+        if grafel.text.in_list(imports, "${from[m]}.$name") { return true }
+    }
+    false
+}
+
+/// The rules as one file sees them: a rule with `from` keeps only the annotations the file imports from its modules.
+pub fn rules_of_file(rules: [grafel.rules.Rule], imports: [str], stars: [str]) -> Vec<grafel.rules.Rule> {
+    let out: Vec<grafel.rules.Rule> = []
+    for i in 0..rules.len() {
+        if rules[i].from.len() == 0 {
+            out.push(rules[i].clone())
+            continue
+        }
+        let kept: Vec<grafel.rules.Trigger> = []
+        for t in 0..rules[i].triggers.len() {
+            if from_module(rules[i].triggers[t].annotation, rules[i].from, imports, stars) { kept.push(rules[i].triggers[t].clone()) }
+        }
+        if kept.len() == 0 { continue }
+        let one = rules[i].clone()
+        one.triggers = kept
+        out.push(one)
+    }
+    out
+}

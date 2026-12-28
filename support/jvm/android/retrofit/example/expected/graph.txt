@@ -1,0 +1,41 @@
+Api.checklists -REQUESTS-> http:GET:/api/v2/checklists  :15
+Api.drop -REQUESTS-> http:DELETE:/x  :19
+Api.items -REQUESTS-> http:GET:/items  :17
+Api.java -IMPORTS-> outside ext:java.util.List  :1
+Api.java -IMPORTS-> outside ext:retrofit2.http.Body  :1
+Api.java -IMPORTS-> outside ext:retrofit2.http.GET  :1
+Api.java -IMPORTS-> outside ext:retrofit2.http.HTTP  :1
+Api.java -IMPORTS-> outside ext:retrofit2.http.PUT  :1
+Api.java -IMPORTS-> outside ext:retrofit2.http.Path  :1
+Api.java -IMPORTS-> outside ext:retrofit2.http.Url  :1
+Api.save -REQUESTS-> http:PUT:/api/v2/inspections/{}  :16
+Jaxish.java -IMPORTS-> outside ext:jakarta.ws.rs.GET  :1
+Jaxish.java -IMPORTS-> outside ext:jakarta.ws.rs.Path  :1
+Jaxish.root -IMPLEMENTS-> http:GET:/catalog  :8
+Star.order -REQUESTS-> http:POST:/orders  :6
+endpoint http:DELETE:/x  -:0
+endpoint http:GET:/api/v2/checklists  -:0
+endpoint http:GET:/catalog  com/example/api/Jaxish.java:8  [jaxrs-endpoint]
+endpoint http:GET:/items  -:0
+endpoint http:POST:/orders  -:0
+endpoint http:PUT:/api/v2/inspections/{}  -:0
+fact Api.checklists http = GET /api/v2/checklists
+fact Api.drop http = DELETE /x
+fact Api.items http = GET /items
+fact Api.save http = PUT /api/v2/inspections/{id}
+fact Star.order http = POST /orders
+field Api.API: String  :11
+field Api.V2: String  :11
+file Api.java  -:0  [com.example.api]
+file Jaxish.java  -:0  [com.example.api]
+file Star.java  -:0  [com.example.api]
+function Api.byUrl  com/example/api/Api.java:18  [String]
+function Api.checklists  com/example/api/Api.java:15
+function Api.drop  com/example/api/Api.java:19
+function Api.items  com/example/api/Api.java:17
+function Api.save  com/example/api/Api.java:16  [int;Inspection]
+function Jaxish.root  com/example/api/Jaxish.java:8
+function Star.order  com/example/api/Star.java:6  [Order]
+type Api  com/example/api/Api.java:11
+type Jaxish  com/example/api/Jaxish.java:6
+type Star  com/example/api/Star.java:5

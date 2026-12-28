@@ -38,11 +38,15 @@ priv fn lean_declare(mut r: R, mut w: LW, file_form: u8, rules: [grafel.rules.Ru
     }
     let seen: Map<(u64, u64), u32> = []
     let fields: Map<u64, bool> = []
+    let plain = grafel.linkrules.plain_rules(rules)
     for fi in 0..r.files.len() {
+        let sees = grafel.linkrules.sees_from(rules, f_imports(r, fi.to_u32()), f_stars(r, fi.to_u32()))
+        let own: Vec<grafel.rules.Rule> = if sees { grafel.linkrules.rules_of_file(rules, f_imports(r, fi.to_u32()), f_stars(r, fi.to_u32())) } else { [] }
+        let frules = if sees { own.view_of() } else { plain.view_of() }
         let first = r.files[fi].ty.to_u64()
         for t in first..first + r.files[fi].nty.to_u64() {
             if r.types[t].simple == 0 { continue }
-            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, rules, mut sw, mut unk, mut counts)?
+            lean_declare_type(mut r, mut w, mut p, fi, t, mut seen, mut fields, frules, mut sw, mut unk, mut counts)?
         }
     }
     p
@@ -156,11 +160,14 @@ priv fn lean_owner(r: R, w: W, plan: LPlan, p: u32) -> Option<u32> {
     .Some(plan.method[t.to_u64()][m.to_u64()])
 }
 
-priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, rules: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut,
+priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, all: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: Meta, mut o: grafel.linkout.LOut,
     mut st: grafel.resolve.java.Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let path = grafel.extract.common.frame_rows(body, mut rows, mut spare)?
+    let sees = grafel.linkrules.sees_from(all, f_imports(r, w.fi), f_stars(r, w.fi))
+    let own: Vec<grafel.rules.Rule> = if sees { grafel.linkrules.rules_of_file(all, f_imports(r, w.fi), f_stars(r, w.fi)) } else { [] }
+    let rules = if sees { own.view_of() } else { plain }
     rows.sort_by { a, b => a.s.cmp(b.s) }
     w.locals.clear()
     w.memo.clear()

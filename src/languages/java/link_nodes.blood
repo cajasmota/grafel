@@ -123,6 +123,7 @@ priv fn lean_links_of(r: R, plan: LPlan, mut slot: LSlot, facts: str, rules: [gr
     needs { std.sys.Fs }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
+    let plain = grafel.linkrules.plain_rules(rules)
     slot.out.clear()
     if slot.from >= slot.end { return }
     let fd = std.sys.Fs.open(facts, .Read)?
@@ -135,7 +136,7 @@ priv fn lean_links_of(r: R, plan: LPlan, mut slot: LSlot, facts: str, rules: [gr
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { fail grafel.wire.Corrupt { at } }
         slot.w.fi = fi.to_u32()
         let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
-        lean_frame(r, mut slot.w, plan, buf.view_of(), mut rows, mut spare, rules, meta, mut o, mut slot.st)?
+        lean_frame(r, mut slot.w, plan, buf.view_of(), mut rows, mut spare, rules, plain.view_of(), meta, mut o, mut slot.st)?
         slot.out.push(move o)
     }
 }

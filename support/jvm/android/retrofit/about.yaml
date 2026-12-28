@@ -1,0 +1,5 @@
+name: Retrofit
+language: java
+type: framework
+packages: [retrofit2.http]
+uses: []

@@ -1,0 +1,9 @@
+- id: retrofit-http
+  on: method
+  from: [retrofit2.http]
+  annotations: {GET: {verb: GET}, POST: {verb: POST}, PUT: {verb: PUT}, DELETE: {verb: DELETE}, PATCH: {verb: PATCH}, HEAD: {verb: HEAD}, HTTP: {}}
+  vars:
+    verb: {parts: [{annotation: HTTP, args: [method]}]}
+    path: {join: path, parts: [{annotation: GET, args: [value]}, {annotation: POST, args: [value]}, {annotation: PUT, args: [value]}, {annotation: DELETE, args: [value]}, {annotation: PATCH, args: [value]}, {annotation: HEAD, args: [value]}, {annotation: HTTP, args: [path]}]}
+  emit:
+    - {fact: http, value: "{verb} {path}"}
