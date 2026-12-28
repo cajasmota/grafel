@@ -1,0 +1,39 @@
+# The tag a component is used by, from its decorator. Written on the class as the fact `selector`.
+- id: angular-component-selector
+  on: class
+  annotations:
+    Component: {}
+  vars:
+    selector: {args: [selector]}
+  emit:
+    - {fact: selector, value: "{selector}"}
+
+# The file of a component's template, as the decorator names it. An inline template gives no fact.
+- id: angular-component-template
+  on: class
+  annotations:
+    Component: {}
+  vars:
+    template: {args: [templateUrl]}
+  emit:
+    - {fact: template, value: "{template}"}
+
+# A directive is matched by its selector, such as [appFocus].
+- id: angular-directive-selector
+  on: class
+  annotations:
+    Directive: {}
+  vars:
+    selector: {args: [selector]}
+  emit:
+    - {fact: selector, value: "{selector}"}
+
+# A pipe is used by its name, so the selector is written with a bar in front: |shortDate.
+- id: angular-pipe-selector
+  on: class
+  annotations:
+    Pipe: {}
+  vars:
+    name: {args: [name]}
+  emit:
+    - {fact: selector, value: "|{name}"}

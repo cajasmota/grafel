@@ -1,0 +1,31 @@
+/// The facts that rule tables give a class from its decorators; they are written on the class node.
+namespace grafel.resolve.typescript
+
+priv fn class_facts(mut r: R, mut f: grafel.lean.Facts, p: Plan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row],
+    annotations: [u64], mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let on: Map<u64, Vec<grafel.emit.Note>> = []
+    for i in 0..annotations.len() {
+        let n = grafel.extract.common.note_of(rows[annotations[i]])?
+        on.push_entry(range_key(n.s, n.e), move n)
+    }
+    let types = r.p.files[r.fi.to_u64()].types.clone()
+    for k in 0..types.len() {
+        let t = types[k]
+        let ti = t.to_u64()
+        if r.p.types[ti].kind != "class" { continue }
+        let notes: Vec<grafel.emit.Note> = on.get_cloned(range_key(r.p.types[ti].s, r.p.types[ti].e)) ?? []
+        if notes.len() == 0 { continue }
+        let names = grafel.extract.common.class_names(r.p, t)
+        let tname = r.p.types[ti].name.clone()
+        let pos = r.p.types[ti].s
+        let bad: Option<u64> = .None
+        let out = grafel.linkrules.facts_for(rules, "class", notes.clone(), notes.clone(), names, tname.clone(), tname.clone(),
+            { e, en, take => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
+            { _ => "" }, mut counts)?
+        if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        for i in 0..out.len() {
+            grafel.lean.Facts.node_fact(mut f, p.typ[ti], out[i].0.clone(), out[i].1.clone())
+        }
+    }
+}

@@ -1,0 +1,18 @@
+parcels-filter-modal.page.ts -IMPORTS-> constants.ts  :1
+parcels-filter-modal.page.ts -IMPORTS-> outside ext:@angular/core  :1
+fact DatePickerComponent selector = app-date-picker
+fact DatePickerComponent template = date-picker.html
+fact ParcelsFilterModalPage selector = parcels-filter-modal
+fact ParcelsFilterModalPage template = parcels-filter-modal.html
+fact FocusDirective selector = [appFocus]
+fact RouterPage template = router-page.html
+fact ShortDatePipe selector = |shortDate
+field constants.ts.DATE_PICKER: -  :0
+file constants.ts  -:0
+file parcels-filter-modal.page.ts  -:0
+type DatePickerComponent  src/parcels/parcels-filter-modal.page.ts:8
+type ParcelsFilterModalPage  src/parcels/parcels-filter-modal.page.ts:5
+type EncountersService  src/parcels/parcels-filter-modal.page.ts:20
+type FocusDirective  src/parcels/parcels-filter-modal.page.ts:14
+type RouterPage  src/parcels/parcels-filter-modal.page.ts:11
+type ShortDatePipe  src/parcels/parcels-filter-modal.page.ts:17

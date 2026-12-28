@@ -1,0 +1,5 @@
+name: Angular
+language: typescript
+type: web
+packages: ["@angular/core"]
+uses: []

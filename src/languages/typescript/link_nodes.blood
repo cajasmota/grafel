@@ -66,7 +66,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
 }
 
 priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta,
-    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut o: grafel.linkout.LOut, mut st: Stats)
+    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut o: grafel.linkout.LOut, mut st: Stats, mut f: grafel.lean.Facts)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     r.fi = fi
@@ -142,6 +142,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         }
     }
     lean_framework(mut r, rules, p, rows, annotations, path, mut o, mut st.rules)?
+    class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
     route_links(mut r, p, fi, tables, path.clone(), mut cache, mut o, mut st.rules)?
     let ftypes = r.p.files[fi.to_u64()].types.clone()
     for k in 0..ftypes.len() {
@@ -190,7 +191,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let route_cache = grafel.linkrules.new_route_cache()
     for fi in 0..r.p.files.len() {
         let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
-        resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, route_tables, mut route_cache, mut rows, mut spare, mut o, mut st)?
+        resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, route_tables, mut route_cache, mut rows, mut spare, mut o, mut st, mut f)?
         outs.push(move o)
     }
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
