@@ -1,0 +1,5 @@
+name: Django Channels
+language: python
+type: web
+packages: [channels]
+uses: []

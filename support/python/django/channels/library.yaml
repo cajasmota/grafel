@@ -1,0 +1,39 @@
+"channels.generic.websocket":
+  methods:
+    "AsyncWebsocketConsumer": "channels.generic.websocket.AsyncWebsocketConsumer"
+    "WebsocketConsumer": "channels.generic.websocket.WebsocketConsumer"
+    "AsyncJsonWebsocketConsumer": "channels.generic.websocket.AsyncJsonWebsocketConsumer"
+    "JsonWebsocketConsumer": "channels.generic.websocket.JsonWebsocketConsumer"
+"channels.generic.websocket.AsyncWebsocketConsumer":
+  methods:
+    ".channel_layer": "channels.layers.ChannelLayer"
+    "accept": "any"
+    "close": "any"
+    "send": "any"
+    "as_asgi": "any"
+"channels.generic.websocket.AsyncJsonWebsocketConsumer":
+  extends:
+    - "channels.generic.websocket.AsyncWebsocketConsumer"
+"channels.generic.websocket.WebsocketConsumer":
+  methods:
+    ".channel_layer": "channels.layers.ChannelLayer"
+    "accept": "any"
+    "close": "any"
+    "send": "any"
+    "as_asgi": "any"
+"channels.generic.websocket.JsonWebsocketConsumer":
+  extends:
+    - "channels.generic.websocket.WebsocketConsumer"
+"channels.layers":
+  methods:
+    "get_channel_layer": "channels.layers.ChannelLayer"
+"channels.layers.ChannelLayer":
+  methods:
+    "group_send": "any"
+    "send": "any"
+    "group_add": "any"
+    "group_discard": "any"
+"channels.routing":
+  methods:
+    "URLRouter": "channels.routing.URLRouter"
+    "ProtocolTypeRouter": "channels.routing.ProtocolTypeRouter"

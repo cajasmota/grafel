@@ -1,0 +1,28 @@
+# A websocket consumer class handles channel messages by method name.
+- id: channels-consumer
+  on: class
+  implements: [AsyncWebsocketConsumer, WebsocketConsumer, AsyncJsonWebsocketConsumer, JsonWebsocketConsumer]
+  emit:
+    - {fact: channel-consumer, value: consumer}
+
+# The methods of a connection that a consumer writes itself.
+- id: channels-lifecycle
+  on: method
+  method_name: [connect, receive, receive_json, disconnect]
+  emit:
+    - {fact: channel-lifecycle, value: lifecycle}
+
+# A route to a consumer's ASGI view is a websocket address.
+- id: channels-asgi
+  on: call
+  methods: [as_asgi]
+  emit:
+    - {fact: channel-asgi, value: view}
+
+# Sending an event to a channel layer group: its type names a consumer method.
+- id: channels-group-send
+  on: call
+  methods: [group_send]
+  receiver_types: ["channels.layers.ChannelLayer"]
+  emit:
+    - {fact: channel-send, value: group}

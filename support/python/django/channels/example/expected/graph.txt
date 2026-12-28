@@ -1,0 +1,110 @@
+NoteConsumer -EXTENDS-> outside ext:AsyncWebsocketConsumer  :8
+NoteConsumer.connect -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.accept  :10
+NoteConsumer.connect -IMPLEMENTS-> http:WS:/ws/extra/pulse  :5
+NoteConsumer.connect -IMPLEMENTS-> http:WS:/ws/notes  :5
+NoteConsumer.connect -IMPLEMENTS-> http:WS:/ws/notes-alias  :6
+NoteConsumer.disconnect -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.close  :19
+NoteConsumer.disconnect -IMPLEMENTS-> http:WS:/ws/extra/pulse  :5
+NoteConsumer.disconnect -IMPLEMENTS-> http:WS:/ws/notes  :5
+NoteConsumer.disconnect -IMPLEMENTS-> http:WS:/ws/notes-alias  :6
+NoteConsumer.note_added -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.send  :22
+NoteConsumer.receive -CALLS-> save_note  :13
+NoteConsumer.receive -IMPLEMENTS-> http:WS:/ws/extra/pulse  :5
+NoteConsumer.receive -IMPLEMENTS-> http:WS:/ws/notes  :5
+NoteConsumer.receive -IMPLEMENTS-> http:WS:/ws/notes-alias  :6
+NoteConsumer.receive_json -CALLS-> save_note  :16
+NoteConsumer.receive_json -IMPLEMENTS-> http:WS:/ws/extra/pulse  :5
+NoteConsumer.receive_json -IMPLEMENTS-> http:WS:/ws/notes  :5
+NoteConsumer.receive_json -IMPLEMENTS-> http:WS:/ws/notes-alias  :6
+NoteConsumer.trigger -CALLS-> outside ext:channels.layers.ChannelLayer.group_send  :25
+NoteConsumer.trigger -MAY_CALL-> NoteConsumer.note_added  :25
+NoteConsumer.trigger -MAY_CALL-> RoomConsumer.note_added  :25
+PlainConsumer -EXTENDS-> outside ext:AsyncWebsocketConsumer  :36
+PlainConsumer.connect -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.accept  :38
+PlainConsumer.connect -IMPLEMENTS-> http:WS:/ws/plain  :7
+RoomConsumer -EXTENDS-> outside ext:AsyncWebsocketConsumer  :28
+RoomConsumer.connect -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.accept  :30
+RoomConsumer.connect -IMPLEMENTS-> http:WS:/ws/room-alias  :9
+RoomConsumer.connect -IMPLEMENTS-> http:WS:/ws/room/{name}  :6
+RoomConsumer.note_added -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.send  :33
+app_routing.py -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.as_asgi  :6
+app_routing.py -CALLS-> outside ext:channels.routing.URLRouter.URLRouter  :11
+app_routing.py -CALLS-> outside ext:django.urls.path.path  :6
+app_routing.py -IMPORTS-> consumers.py  :1
+app_routing.py -IMPORTS-> outside ext:channels.routing  :1
+app_routing.py -IMPORTS-> outside ext:django.urls  :1
+consumers.py -IMPORTS-> outside ext:channels.generic.websocket  :1
+endpoint http:WS:/ws/extra/pulse  notes/extra_routing.py:5  [channels-asgi]
+endpoint http:WS:/ws/notes  notes/routing.py:5  [channels-asgi]
+endpoint http:WS:/ws/notes-alias  notes/app_routing.py:6  [channels-asgi]
+endpoint http:WS:/ws/plain  notes/routing.py:7  [channels-asgi]
+endpoint http:WS:/ws/room-alias  notes/app_routing.py:9  [channels-asgi]
+endpoint http:WS:/ws/room/{name}  notes/routing.py:6  [channels-asgi]
+extra_routing.py -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.as_asgi  :5
+extra_routing.py -CALLS-> outside ext:django.urls.path.path  :5
+extra_routing.py -IMPORTS-> consumers.py  :1
+extra_routing.py -IMPORTS-> outside ext:django.urls  :1
+field app_routing.py.application: -  :0
+field app_routing.py.notes_routes: -  :0
+field app_routing.py.room_routes: -  :0
+field extra_routing.py.websocket_urlpatterns: -  :0
+field push.py.EVENT: -  :0
+field routing.py.websocket_urlpatterns: -  :0
+file __init__.py  -:0
+file app_routing.py  -:0
+file consumers.py  -:0
+file extra_routing.py  -:0
+file push.py  -:0
+file routing.py  -:0
+function NoteConsumer.connect  notes/consumers.py:9
+function NoteConsumer.disconnect  notes/consumers.py:18
+function NoteConsumer.note_added  notes/consumers.py:21
+function NoteConsumer.receive  notes/consumers.py:12
+function NoteConsumer.receive_json  notes/consumers.py:15
+function NoteConsumer.trigger  notes/consumers.py:24
+function PlainConsumer.connect  notes/consumers.py:37
+function RoomConsumer.connect  notes/consumers.py:29
+function RoomConsumer.note_added  notes/consumers.py:32
+function push  notes/push.py:7
+function push2  notes/push.py:12
+function push_const  notes/push.py:16
+function push_none  notes/push.py:26
+function push_unknown  notes/push.py:21
+function save_note  notes/consumers.py:4
+http:WS:/ws/extra/pulse -ROUTES_TO-> NoteConsumer  :5
+http:WS:/ws/notes -ROUTES_TO-> NoteConsumer  :5
+http:WS:/ws/notes-alias -ROUTES_TO-> NoteConsumer  :6
+http:WS:/ws/plain -ROUTES_TO-> PlainConsumer  :7
+http:WS:/ws/room-alias -ROUTES_TO-> RoomConsumer  :9
+http:WS:/ws/room/{name} -ROUTES_TO-> RoomConsumer  :6
+push -CALLS-> outside ext:asgiref.sync.async_to_sync.async_to_sync  :9
+push -CALLS-> outside ext:channels.layers.ChannelLayer.group_send  :9
+push -CALLS-> outside ext:channels.layers.get_channel_layer.get_channel_layer  :8
+push -MAY_CALL-> NoteConsumer.note_added  :9
+push -MAY_CALL-> RoomConsumer.note_added  :9
+push.py -IMPORTS-> outside ext:asgiref.sync  :1
+push.py -IMPORTS-> outside ext:channels.layers  :1
+push2 -CALLS-> outside ext:channels.layers.ChannelLayer.group_send  :13
+push2 -CALLS-> outside ext:channels.layers.get_channel_layer.get_channel_layer  :13
+push2 -MAY_CALL-> NoteConsumer.note_added  :13
+push2 -MAY_CALL-> RoomConsumer.note_added  :13
+push_const -CALLS-> outside ext:asgiref.sync.async_to_sync.async_to_sync  :18
+push_const -CALLS-> outside ext:channels.layers.ChannelLayer.group_send  :18
+push_const -CALLS-> outside ext:channels.layers.get_channel_layer.get_channel_layer  :17
+push_const -MAY_CALL-> NoteConsumer.note_added  :18
+push_const -MAY_CALL-> RoomConsumer.note_added  :18
+push_none -CALLS-> outside ext:asgiref.sync.async_to_sync.async_to_sync  :28
+push_none -CALLS-> outside ext:channels.layers.ChannelLayer.group_send  :28
+push_none -CALLS-> outside ext:channels.layers.get_channel_layer.get_channel_layer  :27
+push_unknown -CALLS-> outside ext:asgiref.sync.async_to_sync.async_to_sync  :23
+push_unknown -CALLS-> outside ext:channels.layers.ChannelLayer.group_send  :23
+push_unknown -CALLS-> outside ext:channels.layers.get_channel_layer.get_channel_layer  :22
+routing.py -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.as_asgi  :5
+routing.py -CALLS-> outside ext:django.urls.include.include  :8
+routing.py -CALLS-> outside ext:django.urls.path.path  :6
+routing.py -CALLS-> outside ext:django.urls.re_path.re_path  :5
+routing.py -IMPORTS-> consumers.py  :1
+routing.py -IMPORTS-> outside ext:django.urls  :1
+type NoteConsumer  notes/consumers.py:8
+type PlainConsumer  notes/consumers.py:36
+type RoomConsumer  notes/consumers.py:28

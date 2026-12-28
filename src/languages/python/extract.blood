@@ -139,6 +139,27 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
             a: txt(t, src, left), b: txt(t, src, op), c: expr(ids, t, src, right, 0),
         })
     }
+    // A call whose callee is itself a call, such as async_to_sync(layer.group_send)(args):
+    // keep the called method and the outer call's arguments as one call row.
+    for n in 0..t.count() {
+        if t.kind(n) != ids.call { continue }
+        let fn_n = grafel.extract.common.field_child(t, n, ids.f_function)
+        if fn_n == bloody.treesitter.NONE || t.kind(fn_n) != ids.call { continue }
+        let inner_args = grafel.extract.common.field_child(t, fn_n, ids.f_arguments)
+        let first = first_or(named_of(t, inner_args))
+        if first == bloody.treesitter.NONE || t.kind(first) != ids.attribute { continue }
+        let obj = grafel.extract.common.field_child(t, first, ids.f_object)
+        let name_node = grafel.extract.common.field_child(t, first, ids.f_attribute)
+        if obj == bloody.treesitter.NONE || name_node == bloody.treesitter.NONE { continue }
+        let p0 = expr(ids, t, src, obj, 0)
+        let p1 = txt(t, src, name_node)
+        let outer_args = grafel.extract.common.field_child(t, n, ids.f_arguments)
+        let b = call_parts(ids, t, src, p0, p1, outer_args, 0)
+        out.push(grafel.wire.Row {
+            k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(n), el: t.end_line(n),
+            a: p1, b, c: [],
+        })
+    }
     // Class keywords (`class X(Base, table=True)`) are not extends rows; keep them apart for model rules.
     for n in 0..t.count() {
         if t.kind(n) != ids.class_def { continue }
@@ -645,7 +666,11 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
     } else {
         return b"?".to_vec()
     }
-    let parts: Vec<Vec<u8>> = [p0, p1]
+    call_parts(ids, t, src, p0, p1, args, d)
+}
+
+priv fn call_parts(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], p0: Vec<u8>, p1: Vec<u8>, args: u32, d: u64) -> Vec<u8> {
+    let parts: Vec<Vec<u8>> = [p0.clone(), p1.clone()]
     let kw: Vec<Vec<u8>> = []
     let npos: u64 = 0
     if args != bloody.treesitter.NONE && t.kind(args) == ids.argument_list {
