@@ -1,0 +1,35 @@
+"io.realm.Realm":
+  params: []
+  methods:
+    "where": "io.realm.RealmQuery<$T>"
+    "copyToRealm": "void"
+    "copyToRealmOrUpdate": "void"
+    "insert": "void"
+    "insertOrUpdate": "void"
+    "createObject": "void"
+    "delete": "void"
+    "executeTransaction": "void|io.realm.Realm"
+"io.realm.RealmQuery":
+  params: []
+  methods:
+    "findAll": "io.realm.RealmResults<$T>"
+    "findFirst": "$T"
+"io.realm.RealmResults":
+  params: []
+  methods:
+    "deleteAllFromRealm": "void"
+"io.realm.RealmList":
+  params: []
+  methods:
+    "deleteAllFromRealm": "void"
+"io.realm.RealmObject":
+  params: []
+  methods:
+    "deleteFromRealm": "void"
+"io.realm.RealmModel":
+  params: []
+  methods: {}
+"io.realm.Realm.Transaction":
+  params: []
+  methods:
+    "execute": "void"

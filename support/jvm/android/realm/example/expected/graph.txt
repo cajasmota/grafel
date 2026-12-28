@@ -1,0 +1,96 @@
+Asset.java -IMPORTS-> outside ext:io.realm.RealmList  :1
+ModelTask -IMPLEMENTS-> outside ext:io.realm.RealmModel  :6
+ModelTask -MAPS_TO-> realm:ModelTask  :6
+ModelTask.java -IMPORTS-> outside ext:io.realm.RealmClass  :1
+ModelTask.java -IMPORTS-> outside ext:io.realm.RealmModel  :1
+Resource -EXTENDS-> outside ext:io.realm.RealmObject  :5
+Resource -MAPS_TO-> realm:Resource  :5
+Resource.java -IMPORTS-> outside ext:io.realm.RealmObject  :1
+SyncTask -EXTENDS-> outside ext:io.realm.RealmObject  :5
+SyncTask -MAPS_TO-> realm:SyncTask  :5
+SyncTask.java -IMPORTS-> outside ext:io.realm.RealmObject  :1
+TaskService.add -CALLS-> outside ext:io.realm.Realm.copyToRealmOrUpdate  :13
+TaskService.add -CREATES-> SyncTask  :13
+TaskService.add -WRITES-> realm:SyncTask  :13
+TaskService.anonymous -CALLS-> outside ext:io.realm.Realm.executeTransaction  :70
+TaskService.anonymous -CALLS-> outside ext:io.realm.Realm.insert  :72
+TaskService.anonymous -CREATES-> SyncTask  :72
+TaskService.anonymous -WRITES-> realm:SyncTask  :72
+TaskService.clear -CALLS-> outside ext:io.realm.Realm.where  :17
+TaskService.clear -CALLS-> outside ext:io.realm.RealmQuery.findAll  :17
+TaskService.clear -CALLS-> outside ext:io.realm.RealmResults.deleteAllFromRealm  :18
+TaskService.clear -READS-> realm:SyncTask  :17
+TaskService.clear -WRITES-> realm:SyncTask  :18
+TaskService.clearResources -CALLS-> outside ext:io.realm.RealmList.deleteAllFromRealm  :66
+TaskService.clearResources -WRITES-> realm:Resource  :66
+TaskService.create -CALLS-> outside ext:io.realm.Realm.createObject  :34
+TaskService.create -WRITES-> realm:SyncTask  :34
+TaskService.insert -CALLS-> outside ext:io.realm.Realm.insert  :30
+TaskService.insert -CREATES-> SyncTask  :30
+TaskService.insert -WRITES-> realm:SyncTask  :30
+TaskService.java -IMPORTS-> outside ext:io.realm.Realm  :1
+TaskService.java -IMPORTS-> outside ext:io.realm.RealmResults  :1
+TaskService.java -IMPORTS-> outside ext:java.util.List  :1
+TaskService.later -CALLS-> outside ext:io.realm.Realm.executeTransaction  :22
+TaskService.later -CALLS-> outside ext:io.realm.Realm.insertOrUpdate  :22
+TaskService.later -CREATES-> SyncTask  :22
+TaskService.later -WRITES-> realm:SyncTask  :22
+TaskService.modelModelQueries -CALLS-> outside ext:io.realm.Realm.where  :62
+TaskService.modelModelQueries -CALLS-> outside ext:io.realm.RealmQuery.findAll  :62
+TaskService.modelModelQueries -READS-> realm:ModelTask  :62
+TaskService.open -CALLS-> outside ext:io.realm.Realm.where  :9
+TaskService.open -CALLS-> outside ext:io.realm.RealmQuery.count  :9
+TaskService.open -READS-> realm:SyncTask  :9
+TaskService.plainWrite -CALLS-> outside ext:io.realm.Realm.copyToRealm  :58
+TaskService.removeAll -CALLS-> outside ext:io.realm.Realm.delete  :38
+TaskService.removeAll -WRITES-> realm:SyncTask  :38
+TaskService.removeFirst -CALLS-> outside ext:io.realm.Realm.where  :46
+TaskService.removeFirst -CALLS-> outside ext:io.realm.RealmObject.deleteFromRealm  :46
+TaskService.removeFirst -CALLS-> outside ext:io.realm.RealmQuery.findFirst  :46
+TaskService.removeFirst -READS-> realm:SyncTask  :46
+TaskService.removeFirst -WRITES-> realm:SyncTask  :46
+TaskService.removeOne -CALLS-> outside ext:io.realm.RealmObject.deleteFromRealm  :42
+TaskService.removeOne -WRITES-> realm:SyncTask  :42
+TaskService.store -CALLS-> outside ext:io.realm.Realm.copyToRealm  :26
+TaskService.store -CREATES-> SyncTask  :26
+TaskService.store -WRITES-> realm:SyncTask  :26
+TaskService.storeAll -CALLS-> outside ext:io.realm.Realm.copyToRealm  :50
+TaskService.storeAll -WRITES-> realm:SyncTask  :50
+TaskService.variableWhere -CALLS-> outside ext:io.realm.Realm.where  :54
+TaskService.variableWhere -CALLS-> outside ext:io.realm.RealmQuery.findAll  :54
+field Asset.resources: RealmList<Resource>  :5
+field ModelTask.id: String  :6
+field PlainTask.id: String  :3
+field Resource.id: String  :5
+field SyncTask.uuid: String  :5
+file Asset.java  -:0  [com.example.realm]
+file ModelTask.java  -:0  [com.example.realm]
+file PlainTask.java  -:0  [com.example.realm]
+file Resource.java  -:0  [com.example.realm]
+file SyncTask.java  -:0  [com.example.realm]
+file TaskService.java  -:0  [com.example.realm]
+function TaskService.add  com/example/realm/TaskService.java:12  [Realm;String]
+function TaskService.anonymous  com/example/realm/TaskService.java:69  [Realm]
+function TaskService.clear  com/example/realm/TaskService.java:16  [Realm]
+function TaskService.clearResources  com/example/realm/TaskService.java:65  [Asset]
+function TaskService.create  com/example/realm/TaskService.java:33  [Realm]
+function TaskService.insert  com/example/realm/TaskService.java:29  [Realm]
+function TaskService.later  com/example/realm/TaskService.java:21  [Realm]
+function TaskService.modelModelQueries  com/example/realm/TaskService.java:61  [Realm]
+function TaskService.open  com/example/realm/TaskService.java:8  [Realm]
+function TaskService.plainWrite  com/example/realm/TaskService.java:57  [Realm;PlainTask]
+function TaskService.removeAll  com/example/realm/TaskService.java:37  [Realm]
+function TaskService.removeFirst  com/example/realm/TaskService.java:45  [Realm]
+function TaskService.removeOne  com/example/realm/TaskService.java:41  [SyncTask]
+function TaskService.store  com/example/realm/TaskService.java:25  [Realm]
+function TaskService.storeAll  com/example/realm/TaskService.java:49  [Realm;List<SyncTask>]
+function TaskService.variableWhere  com/example/realm/TaskService.java:53  [Realm;Class<?>]
+table realm:ModelTask  -:6  [realm-model-table]
+table realm:Resource  -:5  [realm-object-table]
+table realm:SyncTask  -:5  [realm-object-table]
+type Asset  com/example/realm/Asset.java:5
+type ModelTask  com/example/realm/ModelTask.java:6
+type PlainTask  com/example/realm/PlainTask.java:3
+type Resource  com/example/realm/Resource.java:5
+type SyncTask  com/example/realm/SyncTask.java:5
+type TaskService  com/example/realm/TaskService.java:7

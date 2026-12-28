@@ -196,7 +196,7 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
                 } else if t.l != "" {
                     let libs: Vec<str> = [t.l.clone()]
                     let args = call_args_list(r, mut w, rows[i].c, rows[i].s)?
-                    st.unresolved += apply_call_rules(r, mut w, plan, rules, "new", move libs, move args, from, rows[i].s, rows[i].l, meta, mut o, mut st.rules)?
+                    st.unresolved += apply_call_rules(r, mut w, plan, rules, "new", move libs, move args, "", from, rows[i].s, rows[i].l, meta, mut o, mut st.rules)?
                 }
             }
         } else if k == 'C' {

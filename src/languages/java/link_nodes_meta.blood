@@ -1,6 +1,72 @@
 /// What the data tables and repositories of a run are, and which rules write to them.
 namespace grafel.resolve.jlean
 
+priv fn self_table_name(rule: grafel.rules.Rule, simple: str) -> str {
+    let vals: Vec<(str, str)> = []
+    let has = false
+    for i in 0..rule.vars.len() {
+        let v = rule.vars[i]
+        if v.self_mode == "name" {
+            vals.push((v.name.clone(), simple.clone()))
+            has = true
+        } else if v.self_mode == "snake" {
+            vals.push((v.name.clone(), grafel.extract.common.snake_name(simple.clone())))
+            has = true
+        }
+    }
+    if !has { return "" }
+    let out = ""
+    for i in 0..rule.emit.len() {
+        let e = rule.emit[i]
+        if e.kind == "SCOPE.Datastore" && e.link == "MAPS_TO" && e.fact == "" {
+            out = grafel.linkrules.template(e.name.clone(), vals.view_of())
+        }
+    }
+    out
+}
+
+priv fn rule_tables(r: R, rules: [grafel.rules.Rule], mut tables: Map<u32, TableRef>, mut annotated: Map<u32, TableRef>) fails { grafel.wire.Corrupt } {
+    for fi in 0..r.files.len() {
+        let f = r.files[fi]
+        let nty = f.nty.to_u64()
+        for j in 0..nty {
+            let t = (f.ty.to_u64() + j).to_u32()
+            let x = r.types[t.to_u64()]
+            if x.simple == 0 || tables.get_cloned(t) is .Some(_) { continue }
+            let class_notes = notes_at(r, fi.to_u32(), x.s, x.e)?
+            let class_name = get(r.texts, x.simple)
+            let class_names = super_names(r, t)
+            for ri in 0..rules.len() {
+                let ru = rules[ri]
+                if ru.on != "class" || ru.implements.len() == 0 { continue }
+                if ru.triggers.len() > 0 {
+                    let has = false
+                    for ni in 0..class_notes.len() {
+                        if grafel.linkrules.trigger_index(ru, class_notes[ni].name.clone()).is_some() { has = true }
+                    }
+                    if !has { continue }
+                }
+                if !grafel.linkrules.class_ok(ru, class_notes.view_of(), class_names.view_of(), class_name.clone()) { continue }
+                let name = self_table_name(ru, class_name.clone())
+                if name == "" { continue }
+                let tr = TableRef { name: grafel.linkrules.table_plain(name), rule: ru.id.clone(), line: x.l }
+                if tables.get_cloned(t) is .None { tables.insert(t, tr.clone()) }
+                if annotated.get_cloned(t) is .None { annotated.insert(t, tr) }
+                break
+            }
+        }
+    }
+}
+
+fn table_of_type(r: R, meta: Meta, t: grafel.types.Typ) -> str {
+    let _ = r
+    if t.p != grafel.types.NONE {
+        if meta.tables.get_cloned(t.p) is .Some(tr) { return tr.name.clone() }
+    }
+    if t.l != "" && t.a.len() == 1 { return table_of_type(r, meta, t.a[0].clone()) }
+    ""
+}
+
 priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> Meta fails { grafel.wire.Corrupt } {
     let meta = Meta { tables: [], annotated: [], queries: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", fallback_rule: "", fallback_mode: "" }
     for i in 0..rules.len() {
@@ -20,7 +86,7 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) 
             }
             if meta.fallback_rule == "" {
                 for j in 0..ru.vars.len() {
-                    if ru.vars[j].self_mode != "" {
+                    if ru.vars[j].self_mode != "" && ru.implements.len() == 0 {
                         meta.fallback_rule = ru.id.clone()
                         meta.fallback_mode = ru.vars[j].self_mode.clone()
                     }
@@ -93,6 +159,7 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) 
     }
     meta.queries = collect_queries(r, rules, mut counts)?
     meta.annotated = annotated_tables(r, rules)?
+    rule_tables(r, rules, mut meta.tables, mut meta.annotated)?
     meta
 }
 

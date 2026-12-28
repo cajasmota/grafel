@@ -1,0 +1,47 @@
+# A class that extends RealmObject is a table of its own Realm file. A RealmModel needs @RealmClass.
+- id: realm-object-table
+  on: class
+  implements: [io.realm.RealmObject]
+  vars: {name: {self: name}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "realm:{name}", shared: true, in: MAPS_TO}
+
+- id: realm-model-table
+  on: class
+  annotations: {RealmClass: {}}
+  implements: [io.realm.RealmModel]
+  vars: {name: {self: name}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "realm:{name}", shared: true, in: MAPS_TO}
+
+- id: realm-query-read
+  on: call
+  type: io.realm.Realm
+  method: where
+  vars: {table: {arg: 0, take: named_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: realm-realm-writes
+  on: call
+  type: io.realm.Realm
+  methods: [copyToRealm, copyToRealmOrUpdate, insert, insertOrUpdate, createObject, delete]
+  vars: {table: {arg: 0, take: named_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: realm-object-delete
+  on: call
+  receiver_types: [io.realm.RealmObject]
+  method: deleteFromRealm
+  vars: {table: {receiver: true, take: receiver_datastore}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: realm-result-delete
+  on: call
+  receiver_types: [io.realm.RealmResults, io.realm.RealmList]
+  method: deleteAllFromRealm
+  vars: {table: {receiver: true, take: receiver_datastore}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

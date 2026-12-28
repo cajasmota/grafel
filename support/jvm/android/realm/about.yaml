@@ -1,0 +1,5 @@
+name: Realm
+language: java
+type: data
+packages: [io.realm]
+uses: []
