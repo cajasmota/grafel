@@ -363,22 +363,6 @@ fn docs_scan(root: str, names: [str], old: Map<str, DocClass>) -> DocsScan
     DocsScan { classes, opened, changed_docs, changed_record }
 }
 
-pub fn docs_stale(root: str, dir: str, names: [str]) -> bool
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
-    fails { std.sys.IoError }
-{
-    let out = std.path.join(dir, "cross/docs")
-    let loaded = docs_classes_load(docs_classes_path(out.clone()))
-    let old = match loaded {
-        .Some(m) => m,
-        .None => return true,
-    }
-    if !docs_same_classes(root.clone(), names, old.clone())? { return true }
-    if !grafel.steps.holds(docs_step(dir, docs_plan(root, dir.clone(), old.clone())?, false)?) { return true }
-    docs_log(dir, 0, docs_count_docs(old))?
-    false
-}
-
 pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError }

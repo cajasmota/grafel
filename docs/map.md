@@ -16,7 +16,7 @@ files ─► facts ─► link ─► systems ─► store ─► questions ─�
 6. `src/systems/`: `cdk/` runs AWS CDK code on values that may be unknown; `values/` is the value follower for HTTP needs and AWS calls to queues, topics, tables, buckets and functions. They read saved trees and never open source files again.
 7. `src/store/`: `db` (SQLite), `db_graph` (writes graph.db; its `db_schema`, `db_ctx`, `db_digest`, `db_link`, `db_files`, `db_part`, `db_cross`, `db_plan` hold the parts by subject), `db_edit*` (edits it in place), `db_read*` and `mem_graph` (read it), `db_search*` and `search*` (search by words and meaning).
 8. `src/questions/`: find, callers, callees, flow-from, cycles, modules, stages, groups of repositories.
-9. `src/index/`: the order of the steps and what makes a step unnecessary. `src/mcp/`: the MCP server. `src/c/`: small C parts for search.
+9. `src/index/`: the order of the steps and what makes a step unnecessary. A step of `cross` is added in `src/index/systems.blood` and nowhere else: its name in `systems()`, its plan in `plan_of`, its run in `run_system`. `src/mcp/`: the MCP server. `src/c/`: small C parts for search.
 10. `rules/<language>/*.json`: frameworks as tables. `examples/<name>/`: small projects with what must come out. `docs/formats.md`: every format, by section; read only the section you need.
 
 ## Commands

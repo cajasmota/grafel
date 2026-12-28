@@ -70,7 +70,7 @@ Any other list (missing, damaged, from another graph) makes the search compare e
 exactly when the list starts from this graph and has lines.
 
 ## Steps (`src/steps/`)
-A step reads the graph and some files, and writes entities and links that no single language can know: CDK, following values, documents. `src/index/systems.blood` is the only list of them, in the order they run. `src/steps/` knows no technology: a step begins with `grafel.steps.begin(plan)`, which keeps the last result or says why it runs (`<step>: run: <why>` in `index.log`), and ends with `grafel.steps.end(running, seen)`.
+A step reads the graph and some files, and writes entities and links that no single language can know: CDK, following values, documents. `src/index/systems.blood` is the only place that names them: `systems()` lists them in the order they run, `plan_of` judges each one, `run_system` runs it. `src/steps/` knows no technology: a step begins with `grafel.steps.begin(plan)`, which keeps the last result or says why it runs (`<step>: run: <why>` in `index.log`), and ends with `grafel.steps.end(running, seen)`.
 
 Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs` (what it read, as `<sha256><TAB><path>`), `open.txt`, `said.txt`, files of its own, and `unit.record`. The join reads the first four of each step, in the order of their names.
 

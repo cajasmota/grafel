@@ -198,12 +198,12 @@ priv fn needs_table_record(root: str, dir: str, files: str) -> bool needs { std.
 /// `stage-steps`: judges each step of `systems()` as `begin` does, and writes the due names to `<dir>/steps.due`.
 /// A step that reads the folder of a due step is due without a judgement; a kept step is finished here.
 pub fn steps_due(root: str, dir: str, cdk: str, langs: [str], files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat }
-    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, bloody.sqlite.DbError } {
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, bloody.sqlite.DbError } {
     let names = grafel.files.names(root, files)?
     let edit = grafel.steps.edit_new(dir.clone())
     let due: Vec<str> = []
     for name in systems() {
-        let is_due = match judged_plan(name.clone(), root, dir, cdk, langs, names.view_of(), files)? {
+        let is_due = match plan_of(name.clone(), root, dir, cdk, langs, names.view_of())? {
             .None => true,
             .Some(p) => judge_due(p, dir, due.view_of(), mut edit)?,
         }
@@ -211,27 +211,6 @@ pub fn steps_due(root: str, dir: str, cdk: str, langs: [str], files: str) -> boo
     }
     write_lines(std.path.join(dir, "steps.due"), due.view_of())?
     true
-}
-
-/// The plan of a step as `begin` takes it. None when the step is due without a judgement: its table of inputs is stale (needs),
-/// or its record or its classes are missing or changed (docs).
-priv fn judged_plan(name: str, root: str, dir: str, cdk: str, langs: [str], names: [str], files: str) -> Option<grafel.steps.Plan>
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule } {
-    match name {
-        "cdk" => .Some(cdk_plan(dir, cdk, langs)?),
-        "needs" => if needs_table_stale(root, dir, files)? { .None } else { .Some(grafel.values.needs_plan(dir)?) },
-        "docs" => {
-            let out = std.path.join(dir, "cross/docs")
-            match grafel.documents.docs_classes_load(grafel.documents.docs_classes_path(out)) {
-                .None => .None,
-                .Some(old) => {
-                    if !grafel.documents.docs_same_classes(root, names, old.clone())? { return .None }
-                    .Some(grafel.documents.docs_step(dir, grafel.documents.docs_plan(root, dir, old)?, false)?)
-                },
-            }
-        },
-        _ => if is_idle(name) { .Some(idle_plan(dir, name, langs)?) } else { .None },
-    }
 }
 
 /// Whether a step is due: it is when it reads the folder of a due step, else its own judgement says so. A kept step is finished here.

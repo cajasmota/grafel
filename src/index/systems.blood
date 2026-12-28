@@ -1,8 +1,9 @@
-/// The steps of `cross`: this list is the only place that knows their names. A new technology adds its line here and in
-/// `run_system` and `system_stale`; the index, the join and the records go through the list.
+/// A step is added in this file and nowhere else: its name in `systems()`, its plan in `plan_of`, its run in `run_system`.
+/// `plan_of` and `run_system` fail with Usage for a name they do not know, so a forgotten step is an error, not a skipped one.
+/// systems_tests.blood checks that every name of `systems()` has a plan.
 namespace grafel
 
-/// The steps that are in every index, in the order they run: a step may read the results of the ones before it.
+/// The steps in every index, in the order they run: a step may read the results of the ones before it.
 priv fn real_systems() -> Vec<str> { ["cdk", "needs", "docs"] }
 
 /// `GRAFEL_IDLE_STEPS=<n>` adds `idle-1` ... `idle-n` after the real steps: for measuring what a step costs (tools/idle.py).
@@ -12,6 +13,54 @@ pub fn systems() -> Vec<str> needs { std.sys.Env } {
     let n = try { std.num.parse_u64(std.sys.Env.var("GRAFEL_IDLE_STEPS") ?? "")? } catch { _ => 0 }
     for i in 0..n { out.push("idle-${i + 1}") }
     out
+}
+
+/// The plan of a step as `begin` takes it. None when the step is due without a judgement: its table of inputs is stale (needs),
+/// or its record or its classes are missing or changed (docs).
+priv fn plan_of(name: str, root: str, dir: str, given: str, langs: [str], names: [str]) -> Option<grafel.steps.Plan>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule } {
+    match name {
+        "cdk" => .Some(cdk_plan(dir, given, langs)?),
+        "needs" => if needs_table_stale_names(root, dir, names)? { .None } else { .Some(grafel.values.needs_plan(dir)?) },
+        "docs" => {
+            let out = std.path.join(dir, "cross/docs")
+            match grafel.documents.docs_classes_load(grafel.documents.docs_classes_path(out)) {
+                .None => .None,
+                .Some(old) => {
+                    if !grafel.documents.docs_same_classes(root, names, old.clone())? { return .None }
+                    .Some(grafel.documents.docs_step(dir, grafel.documents.docs_plan(root, dir, old)?, false)?)
+                },
+            }
+        },
+        _ => if is_idle(name) { .Some(idle_plan(dir, name, langs)?) } else { fail Usage { why: usage() } },
+    }
+}
+
+/// Runs one step; false when its last result is kept. `given` is a folder with a result of CDK, or "".
+priv fn run_system(name: str, root: str, dir: str, given: str, langs: [str], o: Opts) -> bool
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, std.tasks.Tasks, grafel.places.PlacesWin }
+    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError } {
+    match name {
+        "cdk" => cdk_unit(root, dir, given, langs, o.files)?,
+        "docs" => grafel.documents.docs_unit(root, dir, o.files)?,
+        "needs" => {
+            let table_stale = needs_table_stale(root, dir, o.files)?
+            if table_stale { grafel.facts.unit_forget("${grafel.steps.out_of(dir, "needs")}/unit.record")? }
+            let ran = grafel.values.needs_unit(root, dir, o.files, o.no_calls)?
+            if table_stale { let _ = needs_table_record(root, dir, o.files)? }
+            ran
+        },
+        _ => if is_idle(name) { idle_unit(dir, name, langs)? } else { fail Usage { why: usage() } },
+    }
+}
+
+/// Whether a step would run, when no fact of a language changed: its plan is not judged, or it does not hold.
+priv fn system_stale(name: str, root: str, dir: str, given: str, langs: [str], names: [str]) -> bool
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Usage, std.sys.IoError, grafel.rules.BadRule, grafel.wire.Corrupt } {
+    match plan_of(name, root, dir, given, langs, names)? {
+        .None => true,
+        .Some(p) => !grafel.steps.holds(p),
+    }
 }
 
 /// The order in which their results are joined: of an entity that two give, the first is kept. The idle steps write nothing.
@@ -53,33 +102,4 @@ priv fn idle_unit(dir: str, name: str, langs: [str]) -> bool needs { std.sys.Clo
     grafel.facts.write_publish("$out/open.txt", [])?
     grafel.steps.end(move running, .Some(idle_seen(langs)))?
     true
-}
-
-/// Runs one step; false when its last result is kept. `given` is a folder with a result of CDK, or "".
-priv fn run_system(name: str, root: str, dir: str, given: str, langs: [str], o: Opts) -> bool
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, std.tasks.Tasks, grafel.places.PlacesWin }
-    fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError } {
-    match name {
-        "cdk" => cdk_unit(root, dir, given, langs, o.files)?,
-        "docs" => grafel.documents.docs_unit(root, dir, o.files)?,
-        "needs" => {
-            let table_stale = needs_table_stale(root, dir, o.files)?
-            if table_stale { grafel.facts.unit_forget("${grafel.steps.out_of(dir, "needs")}/unit.record")? }
-            let ran = grafel.values.needs_unit(root, dir, o.files, o.no_calls)?
-            if table_stale { let _ = needs_table_record(root, dir, o.files)? }
-            ran
-        },
-        _ => if is_idle(name) { idle_unit(dir, name, langs)? } else { fail Usage { why: usage() } },
-    }
-}
-
-/// Whether a step would run, when no fact of a language changed.
-priv fn system_stale(name: str, root: str, dir: str, given: str, langs: [str], names: [str]) -> bool
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.rules.BadRule, grafel.wire.Corrupt } {
-    match name {
-        "cdk" => !grafel.steps.holds(cdk_plan(dir, given, langs)?),
-        "docs" => grafel.documents.docs_stale(root, dir, names)?,
-        "needs" => grafel.values.needs_stale(dir)? || needs_table_stale_names(root, dir, names)?,
-        _ => if is_idle(name) { !grafel.steps.holds(idle_plan(dir, name, langs)?) } else { true },
-    }
 }

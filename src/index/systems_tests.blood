@@ -1,0 +1,14 @@
+namespace grafel
+
+// A folder that does not exist: the plans only read, and a name they do not know fails with Usage.
+test "every step of systems() has a plan" {
+    provide { std.sys.Host } {
+        for name in systems() {
+            let known = try {
+                let _ = plan_of(name.clone(), "/nonexistent-grafel-root", "/nonexistent-grafel-dir", "", [], [])?
+                true
+            } catch { Usage { .. } => false, _ => true }
+            assert known
+        }
+    }
+}
