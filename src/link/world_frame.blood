@@ -3,7 +3,7 @@
 namespace grafel.world
 
 /// What a frame says: the words of its names and signatures, its calls, types and functions, its package and its imports.
-pub struct Said { path: str, package: str, names: Set<str>, signature: Set<str>, calls: Set<str>, types: Set<str>, funs: Set<str>, imports: Vec<(str, str, str)> }
+pub struct Said { path: str, package: str, names: Set<str>, texts: Set<str>, signature: Set<str>, calls: Set<str>, types: Set<str>, funs: Set<str>, imports: Vec<(str, str, str)> }
 
 /// Reads a frame. A word is a longest run of letters, digits, `_` and `$` that does not begin with a digit.
 /// Only ASCII letters count: a byte of 128 or more ends a word.
@@ -13,6 +13,8 @@ pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
     let path = std.text.from_utf8_lossy(frame[ps.from..ps.to])
     let package = ""
     let names: Set<str> = Set.new()
+    // What a call names in quotes and can be a class: a page that is opened by its name.
+    let texts: Set<str> = Set.new()
     let signature: Set<str> = Set.new()
     let calls: Set<str> = Set.new()
     let types: Set<str> = Set.new()
@@ -46,13 +48,48 @@ pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
             words(mut signature, r.c)
             words(mut types, r.a)
         }
-        if k == 'C' { words(mut calls, r.a) }
+        if k == 'C' {
+            words(mut calls, r.a)
+            if call_first_text(r.b) is .Some(t) {
+                if class_like(t.clone()) { let _ = texts.insert(t) }
+            }
+        }
         if k == 'P' { package = std.text.from_utf8_lossy(r.a) }
         if k == 'I' {
             imports.push((std.text.from_utf8_lossy(r.a), std.text.from_utf8_lossy(r.b), std.text.from_utf8_lossy(r.c)))
         }
     }
-    Said { path, package, names, signature, calls, types, funs, imports }
+    Said { path, package, names, texts, signature, calls, types, funs, imports }
+}
+
+/// The text of the first argument of a call expression, when it is a literal string.
+priv fn call_first_text(e: [u8]) -> Option<str> {
+    if e.len() == 0 || (e[0] != 'c' && e[0] != 'g') { return .None }
+    let p = try { grafel.wire.split(e)? } catch { grafel.wire.Corrupt { .. } => return .None }
+    if e[0] == 'g' && p.len() >= 2 {
+        let x = p.at(1)
+        return call_first_text(e[x.from..x.to])
+    }
+    if p.len() < 3 { return .None }
+    let a = p.at(2)
+    let arg = e[a.from..a.to]
+    if arg.len() == 0 || arg[0] != 'S' { return .None }
+    let ap = try { grafel.wire.split(arg)? } catch { grafel.wire.Corrupt { .. } => return .None }
+    if ap.len() < 1 { return .None }
+    let t = ap.at(0)
+    .Some(std.text.from_utf8_lossy(arg[t.from..t.to]))
+}
+
+/// A text that can be the name of a class: a capital letter first and no blank.
+priv fn class_like(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let c = s.byte(0)
+    if c < 'A' || c > 'Z' { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' { return false }
+    }
+    true
 }
 
 /// The modules the `I` and `E` rows of a frame name, each with its row kind ("I " or "E " then the module).

@@ -217,7 +217,7 @@ pub fn apply_call(rules: [grafel.rules.Rule], method: str, libs: [str], arg_type
     let out = Applied { links: [], ents: [], unresolved: 0 }
     for ri in 0..rules.len() {
         let rule = rules[ri]
-        if rule.on != "call" { continue }
+        if rule.on != "call" || rule.names_class.len() > 0 { continue }
         if rule.call_method != method { continue }
         let lib_ok = false
         for i in 0..libs.len() {
@@ -315,7 +315,7 @@ pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: M
     let out = Applied { links: [], ents: [], unresolved: 0 }
     for ri in 0..rules.len() {
         let rule = rules[ri]
-        if rule.on != "call" { continue }
+        if rule.on != "call" || rule.names_class.len() > 0 { continue }
         if rule.repositories.len() > 0 { continue }
         let method_ok = rule.call_method == data.method || grafel.text.in_list(rule.methods, data.method)
         if !method_ok { continue }

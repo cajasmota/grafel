@@ -10,7 +10,7 @@ pub struct Var {
     join: str, lower: bool, flag_arg: str, flag_value: str, flag_text: str,
     optional: bool, keyword: str, receiver: bool,
 }
-pub struct Emit { kind: str, name: str, link: str, handler_first: bool, shared: bool, fact: str, value: str }
+pub struct Emit { kind: str, name: str, link: str, handler_first: bool, shared: bool, fact: str, value: str, to_class: bool }
 /// `fixed` holds, per annotation name, values set by the table itself.
 pub struct Trigger { annotation: str, fixed: Vec<(str, str)> }
 /// A repository type of a call rule: its short name, and which type argument is the entity.
@@ -18,7 +18,7 @@ pub struct Repo { name: str, entity: u64 }
 pub struct Rule {
     id: str, on: str, class_any: Vec<str>, class_none: Vec<str>, triggers: Vec<Trigger>, vars: Vec<Var>, emit: Vec<Emit>,
     call_type: str, call_method: str, repositories: Vec<Repo>, writes: Vec<str>,
-    implements: Vec<str>, method_name: Vec<str>, class_ends: Vec<str>, inherit: str,
+    implements: Vec<str>, method_name: Vec<str>, class_ends: Vec<str>, names_class: Vec<str>, inherit: str,
     model_base: str, table_format: str, meta_class: str, table_key: str, abstract_key: str,
     manager_name: str, manager_base: str, queryset_base: str, related_key: str,
     view_read_bases: Vec<str>, view_write_bases: Vec<str>,
@@ -86,7 +86,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
     want_kind(file, "rule #$n", obj, std.json.Kind.Object, "an object")?
     let who = rule_who(n, obj)?
     let r = Rule { id: "", on: "", class_any: [], class_none: [], triggers: [], vars: [], emit: [], call_type: "", call_method: "",
-        repositories: [], writes: [], implements: [], method_name: [], class_ends: [], inherit: "",
+        repositories: [], writes: [], implements: [], method_name: [], class_ends: [], names_class: [], inherit: "",
         model_base: "", table_format: "", meta_class: "", table_key: "", abstract_key: "",
         manager_name: "", manager_base: "", queryset_base: "", related_key: "",
         view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "",
@@ -127,6 +127,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                     }
                 }
                 else if k == "class_ends" { r.class_ends = want_strs(file, "$who: 'class_ends'", f.value)? }
+                else if k == "names_class" { r.names_class = want_strs(file, "$who: 'names_class'", f.value)? }
                 else if k == "inherit" {
                     let inh = want_str(file, "$who: 'inherit'", f.value)?
                     if inh != "methods" { fail BadRule { file: file.clone(), why: "$who: inherit is '$inh'; the only inherit is 'methods'" } }
@@ -153,25 +154,44 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
     if r.id == "" { fail BadRule { file: file.clone(), why: "$who: id is missing or empty" } }
     if r.on == "call" {
         let has_method = r.call_method != "" || r.methods.len() > 0
-        if r.repositories.len() > 0 {
-            if r.call_type != "" || r.methods.len() > 0 {
-                fail BadRule { file: file.clone(), why: "$who: 'repositories' and 'writes' cannot mix with 'type' and 'method'" }
+        if r.names_class.len() > 0 {
+            if r.call_type != "" || has_method || r.repositories.len() > 0 || r.writes.len() > 0 || r.triggers.len() > 0 {
+                fail BadRule { file: file.clone(), why: "$who: 'names_class' cannot mix with type, method, repositories, writes or annotations" }
             }
+            if r.vars.len() > 0 { fail BadRule { file: file.clone(), why: "$who: a 'names_class' rule has no vars" } }
         } else {
-            if r.call_type == "" {
-                if !has_method { fail BadRule { file: file.clone(), why: "$who: a call rule needs 'type' and 'method' or 'repositories'" } }
-            } else if !has_method {
-                fail BadRule { file: file.clone(), why: "$who: a call rule needs 'method' or 'methods'" }
+            if r.repositories.len() > 0 {
+                if r.call_type != "" || r.methods.len() > 0 {
+                    fail BadRule { file: file.clone(), why: "$who: 'repositories' and 'writes' cannot mix with 'type' and 'method'" }
+                }
+            } else {
+                if r.call_type == "" {
+                    if !has_method { fail BadRule { file: file.clone(), why: "$who: a call rule needs 'type' and 'method' or 'repositories'" } }
+                } else if !has_method {
+                    fail BadRule { file: file.clone(), why: "$who: a call rule needs 'method' or 'methods'" }
+                }
+                if r.writes.len() > 0 {
+                    fail BadRule { file: file.clone(), why: "$who: 'repositories' and 'writes' cannot mix with 'type' and 'method'" }
+                }
             }
-            if r.writes.len() > 0 {
-                fail BadRule { file: file.clone(), why: "$who: 'repositories' and 'writes' cannot mix with 'type' and 'method'" }
+            if r.repositories.len() == 0 && r.triggers.len() > 0 {
+                fail BadRule { file: file.clone(), why: "$who: a call rule cannot have annotations" }
             }
-        }
-        if r.repositories.len() == 0 && r.triggers.len() > 0 {
-            fail BadRule { file: file.clone(), why: "$who: a call rule cannot have annotations" }
         }
         if r.repositories.len() == 0 && r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
+        for i in 0..r.emit.len() {
+            if r.names_class.len() > 0 && !r.emit[i].to_class {
+                fail BadRule { file: file.clone(), why: "$who: a 'names_class' rule emits only {link: ...}" }
+            }
+            if r.names_class.len() == 0 && r.emit[i].to_class {
+                fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class'" }
+            }
+        }
     } else if r.on == "config" {
+        if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
+        for i in 0..r.emit.len() {
+            if r.emit[i].to_class { fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class'" } }
+        }
         if r.config_names.len() == 0 { fail BadRule { file: file.clone(), why: "$who: a config rule needs 'names'" } }
         if r.task_key == "" || r.schedule_key == "" || r.topic == "" {
             fail BadRule { file: file.clone(), why: "$who: a config rule needs 'task_key', 'schedule_key' and 'topic'" }
@@ -180,6 +200,10 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
     } else {
         if r.on != "method" && r.on != "class" && r.on != "field" {
             fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field, call or config" }
+        }
+        if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
+        for i in 0..r.emit.len() {
+            if r.emit[i].to_class { fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class'" } }
         }
         if r.call_type != "" || r.call_method != "" || r.methods.len() > 0 || r.receiver_types.len() > 0 || r.repositories.len() > 0 || (r.writes.len() > 0 && r.model_base == "") {
             fail BadRule { file: file.clone(), why: "$who: 'type', 'method', 'methods', 'receiver_types', 'repositories' and 'writes' are only for a rule on call or a model" }
@@ -501,6 +525,8 @@ fn emit_of(file: str, who: str, c: std.json.Cursor) -> Emit fails { BadRule, std
     let value = ""
     let has_fact = false
     let has_value = false
+    let link_only = ""
+    let has_link = false
     let seen: Vec<str> = []
     let it = c
     loop {
@@ -516,9 +542,17 @@ fn emit_of(file: str, who: str, c: std.json.Cursor) -> Emit fails { BadRule, std
                 else if k == "shared" { shared = want_bool(file, "$ew: 'shared'", f.value)? }
                 else if k == "fact" { fact = want_str(file, "$ew: 'fact'", f.value)?; has_fact = true }
                 else if k == "value" { value = want_str(file, "$ew: 'value'", f.value)?; has_value = true }
+                else if k == "link" { link_only = want_str(file, "$ew: 'link'", f.value)?; has_link = true }
                 else { fail BadRule { file: file.clone(), why: "$ew: unknown key '$k'" } }
             }
         }
+    }
+    if has_link {
+        if has_fact || has_value || kind_v != "" || name != "" || ink != "" || outk != "" || shared {
+            fail BadRule { file: file.clone(), why: "$who: emit with 'link' cannot also have kind, name, in, out, shared, fact or value" }
+        }
+        if !is_link_kind(link_only) { fail BadRule { file: file.clone(), why: "$who: link kind '$link_only' is not a link kind" } }
+        return Emit { kind: "", name: "", link: link_only, handler_first: false, shared: false, fact: "", value: "", to_class: true }
     }
     if has_fact || has_value {
         if !has_fact || fact == "" { fail BadRule { file: file.clone(), why: "$who: emit fact is missing or empty" } }
@@ -526,7 +560,7 @@ fn emit_of(file: str, who: str, c: std.json.Cursor) -> Emit fails { BadRule, std
         if kind_v != "" || name != "" || ink != "" || outk != "" || shared {
             fail BadRule { file: file.clone(), why: "$who: emit fact '$fact' cannot also have kind, name, in, out or shared" }
         }
-        return Emit { kind: "", name: "", link: "", handler_first: false, shared: false, fact: fact, value: value }
+        return Emit { kind: "", name: "", link: "", handler_first: false, shared: false, fact: fact, value: value, to_class: false }
     }
     if name == "" { fail BadRule { file: file.clone(), why: "$who: emit name is missing or empty" } }
     if !is_entity_kind(kind_v) { fail BadRule { file: file.clone(), why: "$who: emit kind '$kind_v' is not an entity kind" } }
@@ -534,7 +568,7 @@ fn emit_of(file: str, who: str, c: std.json.Cursor) -> Emit fails { BadRule, std
     if ink == "" && outk == "" { fail BadRule { file: file.clone(), why: "$who: emit has neither 'in' nor 'out'" } }
     let link = if ink != "" { ink } else { outk }
     if !is_link_kind(link) { fail BadRule { file: file.clone(), why: "$who: link kind '$link' is not a link kind" } }
-    Emit { kind: kind_v, name: name, link: link, handler_first: ink != "", shared: shared, fact: "", value: "" }
+    Emit { kind: kind_v, name: name, link: link, handler_first: ink != "", shared: shared, fact: "", value: "", to_class: false }
 }
 
 // ---- library files: a top-level object of library types ----

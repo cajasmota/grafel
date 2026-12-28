@@ -169,4 +169,86 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     grafel.linkout.apply_applied(mut o, applied)
     link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?
     link_topic_call(mut r, p, rules, c, x, e, bits, from, mut o, mut st.rules)?
+    link_named_class(mut r, p, meta, plain, x, e, bits, from, mut o, mut st.rules)?
+}
+
+fn first_arg_text(e: [u8], bits: grafel.wire.Parts) -> Option<str> fails { grafel.wire.Corrupt } {
+    if bits.len() < 3 { return .None }
+    let sp = bits.at(2)
+    let arg = e[sp.from..sp.to]
+    if arg.len() == 0 || arg[0] != 'S' { return .None }
+    let ap = grafel.wire.split(arg)?
+    if ap.len() < 1 { return .None }
+    let x = ap.at(0)
+    let text = std.text.from_utf8_lossy(arg[x.from..x.to])
+    if text.len() == 0 { return .None }
+    let c = text.byte(0)
+    if c < 'A' || c > 'Z' { return .None }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' { return .None }
+    }
+    .Some(text)
+}
+
+fn class_has_decorator(meta: DataMeta, tid: u32, want: [str]) -> bool {
+    let .Some(ds) = meta.decorators.get_cloned(tid) else { return false }
+    for i in 0..ds.len() {
+        for j in 0..want.len() {
+            if ds[i] == want[j] { return true }
+        }
+    }
+    false
+}
+
+fn shared_folders(a: str, b: str) -> u64 {
+    if a == "" || b == "" { return 0 }
+    let ap = a.split("/")
+    let bp = b.split("/")
+    let n = if ap.len() < bp.len() { ap.len() } else { bp.len() }
+    let count: u64 = 0
+    for i in 0..n {
+        if ap[i] != bp[i] { break }
+        count += 1
+    }
+    count
+}
+
+fn link_named_class(mut r: R, p: Plan, meta: DataMeta, rules: [grafel.rules.Rule], x: grafel.wire.Row, e: [u8],
+    bits: grafel.wire.Parts, from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let .Some(name) = first_arg_text(e, bits)? else { return }
+    let .Some(cands) = meta.classes.get_cloned(name.clone()) else { return }
+    let caller = grafel.files.parent(r.p.files[r.fi.to_u64()].path.clone())
+    for ri in 0..rules.len() {
+        let rule = rules[ri]
+        if rule.on != "call" || rule.names_class.len() == 0 { continue }
+        let best: u32 = grafel.types.NONE
+        let best_score: u64 = 0
+        let tied = false
+        for i in 0..cands.len() {
+            let tid = cands[i]
+            if !class_has_decorator(meta, tid, rule.names_class) { continue }
+            let cf = r.p.types[tid.to_u64()].file
+            let cdir = grafel.files.parent(r.p.files[cf.to_u64()].path.clone())
+            let score = shared_folders(caller.clone(), cdir)
+            if best == grafel.types.NONE || score > best_score {
+                best = tid
+                best_score = score
+                tied = false
+            } else if score == best_score {
+                tied = true
+            }
+        }
+        if best == grafel.types.NONE || tied { continue }
+        let matched = false
+        for ei in 0..rule.emit.len() {
+            let em = rule.emit[ei]
+            if !em.to_class { continue }
+            let lk = grafel.linkrules.link_kind(em.link.clone())?
+            grafel.linkout.out_link(mut o, from, p.typ[best.to_u64()], lk, 2, x.l)
+            matched = true
+        }
+        if matched { grafel.linkrules.hit_rule(mut counts, rule.id.clone()) }
+    }
 }

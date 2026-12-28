@@ -170,6 +170,14 @@ fn emit_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupp
         fail BadSupport { why: "$file:$line: a fact is a map of keys: fact, value or do, or kind, name and in" }
     }
     for c in grafel.documents.children(t, n) { let _ = want_of(file, t, c, emit_keys())? }
+    if grafel.documents.get(t, n, "link") != grafel.documents.NONE {
+        if grafel.documents.children(t, n).len() != 1 {
+            let line = grafel.documents.line_at(t, n)
+            fail BadSupport { why: "$file:$line: an emit with link has only link" }
+        }
+        let body = pair("link", jstr(text_field(file, t, n, "link")?))
+        return "{$body}"
+    }
     if grafel.documents.get(t, n, "kind") != grafel.documents.NONE { return topic_json(file, t, n)? }
     let fact = text_field(file, t, n, "fact")?
     let v = grafel.documents.get(t, n, "value")

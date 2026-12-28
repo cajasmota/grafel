@@ -6,7 +6,7 @@ struct TableRef { name: str, rule: str, line: u32 }
 
 struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str>, rule: str }
 
-struct DataMeta { tables: Map<u32, TableRef>, repos: Vec<RepoGroup> }
+struct DataMeta { tables: Map<u32, TableRef>, repos: Vec<RepoGroup>, classes: Map<str, Vec<u32>>, decorators: Map<u32, Vec<str>> }
 
 priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [grafel.wire.Row], annotations: [u64], path: str,
     mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }

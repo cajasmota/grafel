@@ -1,7 +1,13 @@
 EncountersPage -EXTENDS-> BasePage  :5
 EncountersPage -IMPORTS-> encounters.page.html  :5
+HomePage.info -CALLS-> outside ?info  :16
+HomePage.info -CREATES-> VisitsPage  :16
+HomePage.open -CREATES-> CouriersSelectPage  :4
+HomePage.open -CREATES-> NearPage  :5
+HomePage.open -CREATES-> VisitsPage  :3
 a-box.ts -IMPORTS-> outside ext:@angular/core  :1
 b-box.ts -IMPORTS-> outside ext:@angular/core  :1
+couriers-select.page.ts -IMPORTS-> outside ext:@angular/core  :1
 dup-far.ts -IMPORTS-> outside ext:@angular/core  :1
 parcels-filter-modal.page.ts -IMPORTS-> constants.ts  :1
 parcels-filter-modal.page.ts -IMPORTS-> outside ext:@angular/core  :1
@@ -17,6 +23,7 @@ encounters.page.ts -IMPORTS-> base-page.ts  :1
 encounters.page.ts -IMPORTS-> outside ext:@angular/core  :1
 fact ABox selector = tie-box
 fact BBox selector = tie-box
+fact CouriersSelectPage selector = couriers-select-page
 fact DatePickerComponent selector = app-date-picker
 fact DatePickerComponent template = date-picker.html
 fact ParcelsFilterModalPage selector = parcels-filter-modal
@@ -25,33 +32,60 @@ fact EncountersPage selector = encounters-page
 fact EncountersPage template = encounters.page.html
 fact FarBox selector = dup-box
 fact FocusDirective selector = [appFocus]
+fact HomePage.open calls left out = 10
 fact LinkPartsComponent selector = a, b
 fact NearBox selector = dup-box
+fact NearPage selector = near-page
+fact NearPage selector = near-page-far
 fact RouterPage template = router-page.html
 fact SaveDirective selector = button[appSave]
 fact ShortDatePipe selector = |shortDate
+fact TiePage selector = tie-page-a
+fact TiePage selector = tie-page-b
+fact VisitsPage selector = visits-page
 field constants.ts.DATE_PICKER: -  :0
 file a-box.ts  -:0
 file b-box.ts  -:0
 file base-page.ts  -:0
+file couriers-select.page.ts  -:0
 file constants.ts  -:0
 file dup-far.ts  -:0
 file parcels-filter-modal.page.ts  -:0
 file encounters.page.html  -:0
 file encounters.page.ts  -:0
+file near-page-far.ts  -:0
+file near-page.ts  -:0
+file tie-page.ts  -:0
+file tie-page.ts  -:0
+file visits.page.ts  -:0
+file z-home.page.ts  -:0
 function BasePage.close  src/parcels/base-page.ts:2
 function EncountersPage.save  src/parcels/encounters.page.ts:6
+function HomePage.info  src/z/z-home.page.ts:15
+function HomePage.open  src/z/z-home.page.ts:2
+near-page-far.ts -IMPORTS-> outside ext:@angular/core  :1
+near-page.ts -IMPORTS-> outside ext:@angular/core  :1
+tie-page.ts -IMPORTS-> outside ext:@angular/core  :1
+tie-page.ts -IMPORTS-> outside ext:@angular/core  :1
 type ABox  src/a/a-box.ts:4
 type BBox  src/b/b-box.ts:4
 type BasePage  src/parcels/base-page.ts:1
+type CouriersSelectPage  src/visits/couriers-select.page.ts:4
 type DatePickerComponent  src/parcels/parcels-filter-modal.page.ts:8
 type ParcelsFilterModalPage  src/parcels/parcels-filter-modal.page.ts:5
 type EncountersPage  src/parcels/encounters.page.ts:5
 type EncountersService  src/parcels/parcels-filter-modal.page.ts:20
 type FarBox  src/shared/dup-far.ts:4
 type FocusDirective  src/parcels/parcels-filter-modal.page.ts:14
+type HomePage  src/z/z-home.page.ts:1
 type LinkPartsComponent  src/parcels/encounters.page.ts:13
 type NearBox  src/parcels/encounters.page.ts:16
+type NearPage  src/shared/near-page-far.ts:4
+type NearPage  src/z/near-page.ts:4
 type RouterPage  src/parcels/parcels-filter-modal.page.ts:11
 type SaveDirective  src/parcels/encounters.page.ts:10
 type ShortDatePipe  src/parcels/parcels-filter-modal.page.ts:17
+type TiePage  src/a/tie-page.ts:4
+type TiePage  src/b/tie-page.ts:4
+type VisitsPage  src/visits/visits.page.ts:4
+visits.page.ts -IMPORTS-> outside ext:@angular/core  :1

@@ -2,7 +2,7 @@
 namespace grafel.resolve.typescript
 
 fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> DataMeta fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    let meta = DataMeta { tables: [], repos: [] }
+    let meta = DataMeta { tables: [], repos: [], classes: [], decorators: [] }
     let ignored: Map<str, u64> = []
     for i in 0..rules.len() {
         let ru = rules[i]
@@ -38,6 +38,15 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
             let tname = r.p.types[ti].name.clone()
             let notes: Vec<grafel.emit.Note> = on.get_cloned(range_key(ts, te)) ?? []
             if notes.len() == 0 { continue }
+            if kind == "class" {
+                if !meta.classes.modify(tname.clone(), { l => l.push(tid) }) {
+                    let l: Vec<u32> = [tid]
+                    meta.classes.insert(tname.clone(), l)
+                }
+                let ds: Vec<str> = []
+                for ni in 0..notes.len() { ds.push(notes[ni].name.clone()) }
+                meta.decorators.insert(tid, ds)
+            }
             let names = grafel.extract.common.class_names(r.p, tid)
             for ni in 0..notes.len() {
                 let note = notes[ni].clone()

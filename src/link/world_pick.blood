@@ -143,6 +143,7 @@ priv fn close_world(q: Queries, lang: str, ways: Ways, fd: std.os.Fd, at_of: Map
             todo_of(s)
         }
         if ways.by_import {
+            if chg { expand(q, lang.clone(), false, mut w, mut seen, quoted_todo(changed, path.clone()))? }
             import_step(q, lang.clone(), fd, at_of.clone(), path, chg, t, mut w)?
         } else {
             expand(q, lang.clone(), ways.by_package, mut w, mut seen, t)?
@@ -219,6 +220,15 @@ priv fn changed_todo(changed: [Said], path: str) -> Todo {
             t.pkgs.push(changed[i].package.clone())
             for j in 0..changed[i].imports.len() { t.imports.push(changed[i].imports[j].0.clone()) }
         }
+    }
+    t
+}
+
+/// The classes that a changed file names in quotes; its imports do not lead to them.
+priv fn quoted_todo(changed: [Said], path: str) -> Todo {
+    let t = Todo { words: Vec.new(), pkgs: Vec.new(), imports: Vec.new() }
+    for i in 0..changed.len() {
+        if changed[i].path == path { for x in changed[i].texts.items_view() { t.words.push(x.clone()) } }
     }
     t
 }

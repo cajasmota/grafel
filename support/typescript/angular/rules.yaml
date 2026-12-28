@@ -37,3 +37,10 @@
     name: {args: [name]}
   emit:
     - {fact: selector, value: "|{name}"}
+
+# A call whose first argument is the name of a component class opens that page.
+- id: angular-page-by-name
+  on: call
+  names_class: [Component]
+  emit:
+    - {link: CREATES}
