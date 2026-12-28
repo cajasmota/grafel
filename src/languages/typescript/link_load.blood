@@ -22,6 +22,8 @@ struct FileMeta {
     lazies: Vec<(str, str)>
     handlers: Vec<(u32, u32, str, str)>
     cjs: Vec<(str, str)>
+    /// Wrapper values: the name, where its call starts, and the call expression.
+    values: Vec<(str, u32, Vec<u8>)>
     /// Names the file exports, with the line of the export or declaration.
     exported: Vec<(str, u32)>
 }
@@ -116,7 +118,7 @@ fn load_frame(mut r: R, of: grafel.values.OfferRule, mut at: u64, mut rows: Vec<
     let off = at
     let path = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s).then(b.e.cmp(a.e)) }
-    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], exported: [] }
+    let fm = FileMeta { aliases: [], members: [], statics: [], lazies: [], handlers: [], cjs: [], values: [], exported: [] }
     for i in 0..rows.len() {
         if rows[i].k == 'K' {
             parse_meta(mut fm, rows[i].s, rows[i].e, rows[i].a, rows[i].b, rows[i].c, rows[i].l)?
@@ -187,9 +189,20 @@ fn parse_meta(mut fm: FileMeta, s: u32, e: u32, action: [u8], b: [u8], c: [u8], 
         fm.handlers.push((s, e, std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
     } else if a == "cjs" {
         fm.cjs.push((std.text.from_utf8_lossy(b), std.text.from_utf8_lossy(c)))
+    } else if a == "value" {
+        fm.values.push((std.text.from_utf8_lossy(b), s, c.to_vec()))
     } else if a == "export" {
         fm.exported.push((std.text.from_utf8_lossy(b), line))
     }
+}
+
+fn wrapper_value(r: R, file: u32, name: str) -> Option<(u32, Vec<u8>)> {
+    if file >= r.meta.len().to_u32() { return .None }
+    let fm = r.meta[file.to_u64()]
+    for i in 0..fm.values.len() {
+        if fm.values[i].0 == name { return .Some((fm.values[i].1, fm.values[i].2.clone())) }
+    }
+    .None
 }
 
 fn has_alias(r: R, fi: u32, name: str) -> bool {

@@ -127,6 +127,73 @@ fn resolve_alias(mut r: R, fi: u32, name: str, pos: u32, depth: u32) -> Called f
     res
 }
 
+fn wrapper_type(mut r: R, file: u32, name: str) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
+    let x = match wrapper_value(r, file, name.clone()) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let (at, value) = x
+    if file == r.fi { return .Some(infer(mut r, value, at)?) }
+    let mark = enter(mut r, file)?
+    let t = infer(mut r, value, at)?
+    leave(mut r, mark)
+    .Some(t)
+}
+
+fn functions_member_base(mut r: R, obj: [u8], pos: u32) -> Option<(u32, str)> fails { grafel.wire.Corrupt } {
+    if obj.len() == 0 || obj[0] != 'f' { return .None }
+    let p = grafel.wire.split(obj)?
+    if p.len() < 2 { return .None }
+    let o = part(p, 0)?
+    let f = part(p, 1)?
+    let base = obj[o.from..o.to]
+    let member = std.text.from_utf8_lossy(obj[f.from..f.to])
+    if base.len() == 0 || base[0] != 'v' { return .None }
+    let bp = grafel.wire.split(base)?
+    if bp.len() < 1 { return .None }
+    let bn = part(bp, 0)?
+    let name = std.text.from_utf8_lossy(base[bn.from..bn.to])
+    let b = binding(r, r.fi, name.clone())
+    if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return .None }
+    let t = match wrapper_type(mut r, b.f, b.name.clone())? {
+        .Some(t) => t,
+        .None => infer(mut r, base, pos)?,
+    }
+    if !library_member_functions(r, t, member.clone()) { return .None }
+    .Some((b.f, b.name.clone()))
+}
+
+fn action_function(mut r: R, obj: [u8], name: str, pos: u32) -> Option<grafel.types.Hit> fails { grafel.wire.Corrupt } {
+    let x = match functions_member_base(mut r, obj, pos)? {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let (f, base) = x
+    let full = "$base.$name"
+    mod_hit(r, f, full)
+}
+
+fn field_init_target(mut r: R, file: u32, name: str, depth: u32) -> Called fails { grafel.wire.Corrupt } {
+    if depth > 16 { return empty_called() }
+    let mo = mod_of(r, file)
+    let i = mo.to_u64()
+    let init: Vec<u8> = []
+    let fs: u32 = 0
+    for k in 0..r.p.types[i].fields.len() {
+        if r.p.types[i].fields[k].name == name {
+            init = r.p.types[i].fields[k].init.clone()
+            fs = r.p.types[i].fields[k].s
+            break
+        }
+    }
+    if init.len() == 0 || (init[0] != 'v' && init[0] != 'f') { return empty_called() }
+    if file == r.fi { return resolve_target_expr(mut r, init, fs, depth + 1)? }
+    let mark = enter(mut r, file)?
+    let res = resolve_target_expr(mut r, init, fs, depth + 1)?
+    leave(mut r, mark)
+    res
+}
+
 fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails { grafel.wire.Corrupt } {
     if depth > 16 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return empty_called() }
     let p = grafel.wire.split(e)?
@@ -149,6 +216,8 @@ fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails 
             .Some(h) => return hit_called(h),
             .None => {}
         }
+        let fc = field_init_target(mut r, b.f, b.name.clone(), depth + 1)?
+        if fc.hit is .Some(_) || fc.libs.len() > 0 || fc.ext != "" { return fc }
         return empty_called()
     }
     if tag == 'f' {
@@ -156,6 +225,10 @@ fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails 
         let m = part(p, 1)?
         let obj = e[o.from..o.to]
         let member = std.text.from_utf8_lossy(e[m.from..m.to])
+        match action_function(mut r, obj, member.clone(), pos)? {
+            .Some(h) => return hit_called(h),
+            .None => {}
+        }
         match state_owner(r, obj, pos)? {
             .Some(x) => {
                 let (f, owner) = x
@@ -212,6 +285,10 @@ fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails 
 
 fn call_target(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     if recv.len() > 0 {
+        match action_function(mut r, recv, name, pos)? {
+            .Some(h) => return hit_called(h),
+            .None => {}
+        }
         match state_owner(r, recv, pos)? {
             .Some(x) => {
                 let (f, owner) = x
@@ -279,5 +356,9 @@ fn call_target(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { graf
     if b.f == grafel.types.NONE { return empty_called() }
     if has_alias(r, b.f, b.name) { return resolve_alias(mut r, b.f, b.name, pos, 0)? }
     let mo = mod_of(r, b.f)
-    find_method(mut r, grafel.types.project(mo, []), b.name)?
+    let c = find_method(mut r, grafel.types.project(mo, []), b.name.clone())?
+    if c.hit is .Some(_) { return c }
+    let fc = field_init_target(mut r, b.f, b.name.clone(), 0)?
+    if fc.hit is .Some(_) || fc.libs.len() > 0 || fc.ext != "" { return fc }
+    c
 }

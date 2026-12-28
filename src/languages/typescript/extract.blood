@@ -295,6 +295,8 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
     out = kept
     for w in wraps {
         out.push(fn_row(ids, t, src, w.decl, w.main_fn, w.name.clone()))
+        let value_expr = expr(ids, t, src, w.value, 0)
+        out.push(grafel.wire.Row { k: 'K', s: byte_start(t, w.value).to_u32(), e: byte_end(t, w.value).to_u32(), l: line_of(t, w.value), el: 0, a: b"value".to_vec(), b: w.name.clone(), c: value_expr })
         if w.has_lazy {
             out.push(grafel.wire.Row { k: 'K', s: t.start(w.decl), e: t.end(w.decl), l: t.line(w.decl), el: 0, a: b"lazy".to_vec(), b: w.name.clone(), c: w.lazy_spec.clone() })
         }

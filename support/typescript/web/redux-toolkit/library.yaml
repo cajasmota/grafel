@@ -1,0 +1,6 @@
+"@reduxjs/toolkit.createSlice":
+  methods:
+    "createSlice": "@reduxjs/toolkit.slice"
+"@reduxjs/toolkit.slice":
+  members:
+    "actions": "functions"

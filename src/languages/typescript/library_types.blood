@@ -8,6 +8,21 @@ fn one(move t: grafel.types.Typ) -> Vec<grafel.types.Typ> {
 
 fn promise_of(move t: grafel.types.Typ) -> grafel.types.Typ { lib_of("Promise", one(move t)) }
 
+/// A library type member that holds the functions of the value itself (the table says `members: {name: functions}`).
+fn library_member_functions(r: R, t: grafel.types.Typ, member: str) -> bool {
+    if t.l == "" { return false }
+    match r.p.lib.get_view(t.l) {
+        .None => false,
+        .Some(l) => {
+            let key = "@member/$member"
+            match l.methods.get_view(key.clone()) {
+                .Some(s) => s == "functions",
+                .None => false,
+            }
+        }
+    }
+}
+
 fn element(mut r: R, t: grafel.types.Typ) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = chain(mut r, t)?
     for i in 0..c.libs.len() {

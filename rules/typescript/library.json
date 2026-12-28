@@ -16,5 +16,7 @@
  "@nestjs/testing.TestingModuleBuilder": {"methods": {"compile": "Promise<@nestjs/testing.TestingModule>", "overrideProvider": "@nestjs/testing.Override", "overrideGuard": "@nestjs/testing.Override"}},
  "@nestjs/testing.Override": {"methods": {"useValue": "@nestjs/testing.TestingModuleBuilder", "useClass": "@nestjs/testing.TestingModuleBuilder"}},
  "@nestjs/common.INestApplication": {"methods": {"get": "$T"}},
- "@nestjs/core.ModuleRef": {"methods": {"get": "$T", "resolve": "Promise<$T>", "create": "Promise<$T>"}}
+ "@nestjs/core.ModuleRef": {"methods": {"get": "$T", "resolve": "Promise<$T>", "create": "Promise<$T>"}},
+ "@reduxjs/toolkit.createSlice": {"methods": {"createSlice": "@reduxjs/toolkit.slice"}},
+ "@reduxjs/toolkit.slice": {"methods": {"@member/actions": "functions"}}
 }

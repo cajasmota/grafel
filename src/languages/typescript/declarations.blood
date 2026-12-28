@@ -63,6 +63,10 @@ priv fn emit_local(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
         if !is_fn(ids, t, v) { out.push(add(ids, t, n, 'F', txt(t, src, vn), ty, inp)) }
         return
     }
+    if home(ids, t, n) == HOME_TOP && t.kind(vn) == ids.object_pattern {
+        bind_fields(ids, t, src, vn, inp, mut out)
+        return
+    }
     let pp = par(t, par(t, n))
     if pp != bloody.treesitter.NONE && t.kind(pp) == ids.for_in { return }
     let e = grafel.extract.common.up(t, n, ids.scopes)
@@ -88,6 +92,37 @@ priv fn emit_param(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8],
         inp = callback(ids, t, src, fnode, named_before(t, n))
     }
     bind_names(ids, t, src, vn, byte_start(t, fnode).to_u32(), byte_end(t, fnode).to_u32(), ty, inp, mut out)
+}
+
+/// Names a top-level object pattern binds are fields of the file, with the member each one reads.
+priv fn bind_fields(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, ini: [u8], mut out: Vec<grafel.wire.Row>) {
+    for c in named_of(t, n) {
+        let ck = t.kind(c)
+        let target: u32 = c
+        let member: Vec<u8> = []
+        if ck == ids.shorthand_pattern {
+            member = txt(t, src, c)
+        } else if ck == ids.object_assign_pattern {
+            target = grafel.extract.common.field_child(t, c, ids.f_left)
+            member = txt(t, src, target)
+        } else if ck == ids.pair_pattern {
+            target = grafel.extract.common.field_child(t, c, ids.f_value)
+            if t.kind(target) == ids.assignment_pattern { target = grafel.extract.common.field_child(t, target, ids.f_left) }
+            member = key_text(t, src, grafel.extract.common.field_child(t, c, ids.f_key))
+        } else if ck == ids.rest_pattern {
+            let empty: Vec<u8> = []
+            out.push(add(ids, t, c, 'F', trim_prefix(txt(t, src, c), b"..."), empty, b"?".to_vec()))
+            continue
+        } else {
+            continue
+        }
+        let val = grafel.wire.op('f', [ini.to_vec(), member])
+        if t.kind(target) == ids.identifier || t.kind(target) == ids.shorthand_pattern {
+            out.push(add(ids, t, target, 'F', txt(t, src, target), nothing(), val))
+        } else if t.kind(target) == ids.object_pattern {
+            bind_fields(ids, t, src, target, val, mut out)
+        }
+    }
 }
 
 priv fn bind_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vis: u32, end: u32, typ: [u8], init: [u8], mut out: Vec<grafel.wire.Row>) {

@@ -19,9 +19,9 @@ fn lib_of(file: str, language: str, t: grafel.documents.Tree, n: u32) -> Lib fai
     let name = grafel.documents.child_key(t, n)
     let line = grafel.documents.line_at(t, n)
     if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
-        fail BadSupport { why: "$file:$line: library type '$name' is a map of keys: params, extends, methods" }
+        fail BadSupport { why: "$file:$line: library type '$name' is a map of keys: params, extends, members, methods" }
     }
-    known_keys(file, t, n, ["params", "extends", "methods"])?
+    known_keys(file, t, n, ["params", "extends", "members", "methods"])?
     let parts: Vec<str> = []
     if grafel.documents.get(t, n, "params") != grafel.documents.NONE {
         parts.push("\"params\": ${list_json(texts_field(file, t, n, "params")?)}")
@@ -29,20 +29,35 @@ fn lib_of(file: str, language: str, t: grafel.documents.Tree, n: u32) -> Lib fai
     if grafel.documents.get(t, n, "extends") != grafel.documents.NONE {
         parts.push("\"extends\": ${list_json(texts_field(file, t, n, "extends")?)}")
     }
+    let methods: Vec<str> = []
+    let has_methods = false
     if grafel.documents.get(t, n, "methods") != grafel.documents.NONE {
+        has_methods = true
         let m = field(file, t, n, "methods")?
         if grafel.documents.kind_at(t, m) != grafel.documents.MAP {
             let mline = grafel.documents.line_at(t, m)
             fail BadSupport { why: "$file:$mline: methods must be a map of texts" }
         }
-        let ms: Vec<str> = []
         for c in grafel.documents.children(t, m) {
             let k = grafel.documents.child_key(t, c)
             let v = text_at(file, t, c, "method '$k'")?
-            ms.push("${jstr(k.clone())}: ${jstr(v)}")
+            methods.push("${jstr(k.clone())}: ${jstr(v)}")
         }
-        parts.push("\"methods\": {${std.text.join(ms, ", ")}}")
     }
+    if grafel.documents.get(t, n, "members") != grafel.documents.NONE {
+        has_methods = true
+        let m = field(file, t, n, "members")?
+        if grafel.documents.kind_at(t, m) != grafel.documents.MAP {
+            let mline = grafel.documents.line_at(t, m)
+            fail BadSupport { why: "$file:$mline: members must be a map of texts" }
+        }
+        for c in grafel.documents.children(t, m) {
+            let k = grafel.documents.child_key(t, c)
+            let v = text_at(file, t, c, "member '$k'")?
+            methods.push("${jstr("@member/$k")}: ${jstr(v)}")
+        }
+    }
+    if has_methods { parts.push("\"methods\": {${std.text.join(methods, ", ")}}") }
     let body = std.text.join(parts, ", ")
     Lib { file: file.clone(), language: language.clone(), name: name.clone(), place: "$file:$line", json: "${jstr(name.clone())}: {$body}" }
 }
