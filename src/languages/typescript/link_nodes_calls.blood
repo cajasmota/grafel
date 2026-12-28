@@ -119,7 +119,7 @@ fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: 
     }
 }
 
-priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx,
+priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx, queries: QueryCtx,
     rows: [grafel.wire.Row], x: grafel.wire.Row, from: u32, mut o: grafel.linkout.LOut, mut st: Stats)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -183,6 +183,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     }
     link_state_read(mut r, state, c, x.clone(), e, bits, from, mut o, mut st.rules)?
     link_ngrx_dispatch(mut r, ngrx, c, x.clone(), e, bits, from, mut o, mut st.rules)?
+    link_query_refresh(mut r, queries, c, x.clone(), e, bits, from, mut o, mut st.rules)?
     link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?
     link_sql_wrapper(mut r, meta.sql, c, x, e, bits, from, mut o, mut st.rules)?
     link_repo_wrapper(mut r, meta, c, x, e, bits, from, mut o, mut st.rules)?

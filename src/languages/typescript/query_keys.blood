@@ -1,0 +1,569 @@
+/// Query keys held by functions, and calls that invalidate or refetch a key by prefix.
+namespace grafel.resolve.typescript
+
+struct KeyPart { known: bool, val: str }
+struct QueryKey { parts: Vec<KeyPart>, tail: bool }
+struct QueryRule { kind: u8, typ: str, method: str, id: str }
+struct QueryRules { rules: Vec<QueryRule>, active: bool }
+struct QueryEntry { key: QueryKey, target: u32, root: str }
+pub struct QueryCtx { rules: QueryRules, entries: Vec<QueryEntry>, active: bool }
+
+fn key_unknown() -> KeyPart { KeyPart { known: false, val: "" } }
+
+fn query_rules_of(rules: [grafel.rules.Rule]) -> QueryRules {
+    let out: Vec<QueryRule> = []
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if ru.on != "call" { continue }
+        for ei in 0..ru.emit.len() {
+            let fact = ru.emit[ei].fact.clone()
+            let kind: u8 = if fact == "query-hold" { 0 } else if fact == "query-refresh" { 1 } else { 2 }
+            if kind > 1 { continue }
+            if ru.call_method != "" {
+                out.push(QueryRule { kind, typ: ru.call_type.clone(), method: ru.call_method.clone(), id: ru.id.clone() })
+            }
+            for mi in 0..ru.methods.len() {
+                out.push(QueryRule { kind, typ: ru.call_type.clone(), method: ru.methods[mi].clone(), id: ru.id.clone() })
+            }
+        }
+    }
+    QueryRules { rules: out, active: out.len() > 0 }
+}
+
+fn query_rule_has_method(qr: QueryRules, kind: u8, method: str) -> bool {
+    for i in 0..qr.rules.len() {
+        if qr.rules[i].kind == kind && qr.rules[i].method == method { return true }
+    }
+    false
+}
+
+fn query_rule_module(rule: QueryRule) -> str {
+    if rule.typ == "" { return "" }
+    let suffix = ".${rule.method}"
+    if rule.typ.ends_with(suffix.clone()) { return rule.typ[0..rule.typ.len() - suffix.len()].clone() }
+    rule.typ.clone()
+}
+
+fn query_rule_matches(c: Called, rule: QueryRule, method: str) -> bool {
+    if rule.typ == "" { return rule.method == method }
+    let module = query_rule_module(rule)
+    for i in 0..c.libs.len() {
+        let l = c.libs[i].l.clone()
+        if l == rule.typ { return true }
+        if l == "$module.*" || l == "$module.default" {
+            return rule.method == method || c.ext == "$module.$method" || c.ext == "$module.default.$method"
+        }
+    }
+    if c.ext == "$module.$method" || c.ext == "$module.default.$method" { return true }
+    false
+}
+
+fn query_rule_id(qr: QueryRules, kind: u8, c: Called, method: str) -> Option<str> {
+    for i in 0..qr.rules.len() {
+        if qr.rules[i].kind != kind { continue }
+        if query_rule_matches(c, qr.rules[i], method.clone()) { return .Some(qr.rules[i].id.clone()) }
+    }
+    .None
+}
+
+fn query_rule_imports_method(qr: QueryRules, kind: u8, lib: str) -> bool {
+    for i in 0..qr.rules.len() {
+        if qr.rules[i].kind == kind && qr.rules[i].typ == lib { return true }
+    }
+    false
+}
+
+fn query_modules(qr: QueryRules) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..qr.rules.len() {
+        let m = query_rule_module(qr.rules[i])
+        if m != "" && !out.contains(m.clone()) { out.push(m) }
+    }
+    out
+}
+
+fn query_in_use(r: R, qr: QueryRules) -> bool {
+    let mods = query_modules(qr)
+    for fi in 0..r.p.files.len() {
+        for k in r.p.files[fi].imports.keys_view() {
+            if r.p.files[fi].imports.get_view(k.clone()) is .Some(x) {
+                for i in 0..mods.len() {
+                    let m = mods[i].clone()
+                    if x.module == m || x.module.starts_with("$m/") { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn query_call_of(b: [u8]) -> [u8] fails { grafel.wire.Corrupt } {
+    if b.len() > 0 && b[0] == 'A' {
+        let p = grafel.wire.split(b)?
+        let x = part(p, 0)?
+        return query_call_of(b[x.from..x.to])?
+    }
+    call_expr_of(b)?
+}
+
+fn query_part_named(env: [(str, KeyPart)], name: str) -> Option<KeyPart> {
+    for i in 0..env.len() {
+        if env[i].0 == name { return .Some(env[i].1.clone()) }
+    }
+    .None
+}
+
+fn query_part(mut r: R, file: u32, e0: [u8], pos: u32, env: [(str, KeyPart)], depth: u32) -> KeyPart fails { grafel.wire.Corrupt } {
+    if depth > 16 || e0.len() == 0 || (e0.len() == 1 && e0[0] == '?') { return key_unknown() }
+    if r.fi != file {
+        let mark = enter(mut r, file)?
+        let out = query_part(mut r, file, e0, pos, env, depth + 1)?
+        leave(mut r, mark)
+        return out
+    }
+    let tag = e0[0]
+    if tag == 'A' || tag == 'w' || tag == 'g' {
+        let p = grafel.wire.split(e0)?
+        let at: u64 = if tag == 'g' { 1 } else { 0 }
+        if p.len() <= at { return key_unknown() }
+        let x = part(p, at)?
+        return query_part(mut r, file, e0[x.from..x.to], pos, env, depth + 1)?
+    }
+    if tag == 'S' || tag == 'k' {
+        let p = grafel.wire.split(e0)?
+        let x = part(p, 0)?
+        let text = std.text.from_utf8_lossy(e0[x.from..x.to])
+        let kind = if tag == 'S' { "s" } else { "k" }
+        return KeyPart { known: true, val: "$kind$text" }
+    }
+    if tag == '+' {
+        let p = grafel.wire.split(e0)?
+        if p.len() < 2 { return key_unknown() }
+        let x0 = part(p, 0)?
+        let a = query_part(mut r, file, e0[x0.from..x0.to], pos, env, depth + 1)?
+        let x1 = part(p, 1)?
+        let b = query_part(mut r, file, e0[x1.from..x1.to], pos, env, depth + 1)?
+        if a.known && b.known && a.val.starts_with("s") && b.val.starts_with("s") {
+            return KeyPart { known: true, val: "s${a.val[1..a.val.len()]}${b.val[1..b.val.len()]}" }
+        }
+        return key_unknown()
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e0)?
+        let x = part(p, 0)?
+        let name = std.text.from_utf8_lossy(e0[x.from..x.to])
+        match query_part_named(env, name.clone()) {
+            .Some(v) => return v,
+            .None => {}
+        }
+    }
+    if tag == 'v' || tag == 'f' {
+        match behind(mut r, file, e0, pos, 0)? {
+            .Some(b) => {
+                if b.file == file && std.slice.cmp(b.e.view_of(), e0) is .Equal { return key_unknown() }
+                return query_part(mut r, b.file, b.e.view_of(), b.pos, env, depth + 1)?
+            }
+            .None => return key_unknown(),
+        }
+    }
+    key_unknown()
+}
+
+struct QueryArrow { body: Vec<u8>, body_pos: u32, fn_start: u32, rows_file: u32 }
+
+fn query_arrow_of(rows: [grafel.wire.Row], file: u32, body_expr: Vec<u8>, body_start: u32, fn_start: u32) -> Option<QueryArrow> {
+    let body: Vec<u8> = []
+    let body_pos = body_start
+    if body_expr.len() > 0 {
+        body = body_expr.clone()
+    } else {
+        let key = grafel.wire.dec(fn_start.to_u64())
+        for i in 0..rows.len() {
+            let rw = rows[i]
+            if rw.k == 'R' && rw.b.len() > 0 && std.slice.cmp(rw.a.clone(), key.clone()) is .Equal {
+                body = rw.b.clone()
+                body_pos = rw.s
+                break
+            }
+        }
+    }
+    if body.len() == 0 { return .None }
+    .Some(QueryArrow { body, body_pos, fn_start, rows_file: file })
+}
+
+fn query_arrow_params(rows: [grafel.wire.Row], fn_start: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..rows.len() {
+        if rows[i].k == 'V' && rows[i].s == fn_start && rows[i].a.len() > 0 {
+            out.push(std.text.from_utf8_lossy(rows[i].a.clone()))
+        }
+    }
+    out
+}
+
+fn query_key_call(mut r: R, file: u32, e0: [u8], pos: u32, env: [(str, KeyPart)], depth: u32) -> Vec<QueryKey> fails { grafel.wire.Corrupt } {
+    let p = grafel.wire.split(e0)?
+    if p.len() < 2 { return [] }
+    let rsp = part(p, 0)?
+    let nsp = part(p, 1)?
+    let recv = e0[rsp.from..rsp.to]
+    let name = std.text.from_utf8_lossy(e0[nsp.from..nsp.to])
+    let fn_file = file
+    let fn_expr: Vec<u8> = []
+    let fn_at: u32 = 0
+    let found_arrow = false
+    if recv.len() > 0 {
+        let member = grafel.wire.op('f', [recv.to_vec(), e0[nsp.from..nsp.to].to_vec()])
+        match behind(mut r, file, member.view_of(), pos, 0)? {
+            .Some(b) => {
+                fn_file = b.file
+                fn_expr = b.e.clone()
+                fn_at = b.pos
+                found_arrow = fn_expr.len() > 0 && fn_expr[0] == 'L'
+            }
+            .None => {}
+        }
+    } else {
+        let v = grafel.wire.op('v', [e0[nsp.from..nsp.to].to_vec()])
+        match behind(mut r, file, v.view_of(), pos, 0)? {
+            .Some(b) => {
+                fn_file = b.file
+                fn_expr = b.e.clone()
+                fn_at = b.pos
+                found_arrow = fn_expr.len() > 0 && fn_expr[0] == 'L'
+            }
+            .None => {}
+        }
+        if !found_arrow {
+            let c = call_target(mut r, [], name.clone(), pos, 0)?
+            if c.hit is .Some(h) {
+                let m = r.p.types[h.t.to_u64()].methods[h.m.to_u64()]
+                fn_file = r.p.types[h.t.to_u64()].file
+                fn_at = m.fn_at
+                fn_expr = []
+                found_arrow = true
+            }
+        }
+    }
+    if !found_arrow && fn_expr.len() > 0 {
+        // A function value that is not an arrow can still have a body span at its start.
+        found_arrow = true
+        fn_at = fn_at
+    }
+    if !found_arrow { return [] }
+    let rows = rows_of(r, fn_file)?
+    let arrow = if fn_expr.len() > 0 && fn_expr[0] == 'L' {
+        let lp = grafel.wire.split(fn_expr)?
+        if lp.len() < 5 { return [] }
+        let bs = part(lp, 0)?
+        let be = part(lp, 1)?
+        let fs = part(lp, 4)?
+        let body_start = number(fn_expr[bs.from..bs.to]).to_u32()
+        let fn_start = number(fn_expr[fs.from..fs.to]).to_u32()
+        let body_expr = fn_expr[be.from..be.to].to_vec()
+        match query_arrow_of(rows.view_of(), fn_file, body_expr, body_start, fn_start) {
+            .Some(a) => a,
+            .None => return [],
+        }
+    } else {
+        let key = grafel.wire.dec(fn_at.to_u64())
+        let body: Vec<u8> = []
+        let body_pos: u32 = 0
+        let got = false
+        for i in 0..rows.len() {
+            let rw = rows[i]
+            if rw.k == 'R' && rw.b.len() > 0 && std.slice.cmp(rw.a.clone(), key.clone()) is .Equal {
+                body = rw.b.clone()
+                body_pos = rw.s
+                got = true
+                break
+            }
+        }
+        if !got { return [] }
+        QueryArrow { body, body_pos, fn_start: fn_at, rows_file: fn_file }
+    }
+    let params = query_arrow_params(rows.view_of(), arrow.fn_start)
+    let new_env: Vec<(str, KeyPart)> = []
+    for i in 0..params.len() {
+        let part_val = if i + 2 < p.len() {
+            let asp = part(p, i + 2)?
+            let arg = e0[asp.from..asp.to]
+            query_part(mut r, file, arg, pos, env, depth + 1)?
+        } else {
+            key_unknown()
+        }
+        new_env.push((params[i].clone(), part_val))
+    }
+    query_key(mut r, fn_file, arrow.body.view_of(), arrow.body_pos, new_env, depth + 1)?
+}
+
+fn query_key_cat(a: [KeyPart], b: [KeyPart], tail: bool) -> QueryKey {
+    let parts: Vec<KeyPart> = []
+    for i in 0..a.len() { parts.push(a[i].clone()) }
+    for i in 0..b.len() { parts.push(b[i].clone()) }
+    QueryKey { parts, tail }
+}
+
+fn query_key_plus(a: [KeyPart], move p: KeyPart) -> QueryKey {
+    let parts: Vec<KeyPart> = []
+    for i in 0..a.len() { parts.push(a[i].clone()) }
+    parts.push(move p)
+    QueryKey { parts, tail: false }
+}
+
+fn query_key_tail(a: [KeyPart]) -> QueryKey {
+    let parts: Vec<KeyPart> = []
+    for i in 0..a.len() { parts.push(a[i].clone()) }
+    QueryKey { parts, tail: true }
+}
+
+fn query_key(mut r: R, file: u32, e0: [u8], pos: u32, env: [(str, KeyPart)], depth: u32) -> Vec<QueryKey> fails { grafel.wire.Corrupt } {
+    if depth > 16 || e0.len() == 0 || (e0.len() == 1 && e0[0] == '?') { return [] }
+    if r.fi != file {
+        let mark = enter(mut r, file)?
+        let out = query_key(mut r, file, e0, pos, env, depth + 1)?
+        leave(mut r, mark)
+        return out
+    }
+    let tag = e0[0]
+    if tag == 'A' || tag == 'w' || tag == 'g' {
+        let p = grafel.wire.split(e0)?
+        let at: u64 = if tag == 'g' { 1 } else { 0 }
+        if p.len() <= at { return [] }
+        let x = part(p, at)?
+        return query_key(mut r, file, e0[x.from..x.to], pos, env, depth + 1)?
+    }
+    if tag == '[' {
+        let p = grafel.wire.split(e0)?
+        let states: Vec<QueryKey> = [QueryKey { parts: [], tail: false }]
+        for i in 0..p.len() {
+            let x = part(p, i)?
+            let elem = e0[x.from..x.to]
+            let is_spread = elem.len() > 0 && elem[0] == 'r'
+            if is_spread {
+                let sp = grafel.wire.split(elem)?
+                let kids: Vec<QueryKey> = if sp.len() == 0 { [] } else {
+                    let y = part(sp, 0)?
+                    query_key(mut r, file, elem[y.from..y.to], pos, env, depth + 1)?
+                }
+                if kids.len() == 0 {
+                    for si in 0..states.len() { states[si].tail = true }
+                    break
+                }
+                let next: Vec<QueryKey> = []
+                for si in 0..states.len() {
+                    if states[si].tail {
+                        next.push(query_key_tail(states[si].parts.view_of()))
+                        continue
+                    }
+                    for ki in 0..kids.len() {
+                        next.push(query_key_cat(states[si].parts.view_of(), kids[ki].parts.view_of(), kids[ki].tail))
+                    }
+                }
+                states = next
+            } else {
+                let part_val = query_part(mut r, file, elem, pos, env, depth + 1)?
+                let next: Vec<QueryKey> = []
+                for si in 0..states.len() {
+                    if states[si].tail {
+                        next.push(query_key_tail(states[si].parts.view_of()))
+                    } else {
+                        next.push(query_key_plus(states[si].parts.view_of(), part_val.clone()))
+
+                    }
+                }
+                states = next
+            }
+        }
+        return states
+    }
+    if tag == '|' {
+        let p = grafel.wire.split(e0)?
+        if p.len() < 2 { return [] }
+        let x0 = part(p, 0)?
+        let x1 = part(p, 1)?
+        let out = query_key(mut r, file, e0[x0.from..x0.to], pos, env, depth + 1)?
+        let right = query_key(mut r, file, e0[x1.from..x1.to], pos, env, depth + 1)?
+        for k in move right { out.push(k) }
+        return out
+    }
+    if tag == 'v' || tag == 'f' {
+        match behind(mut r, file, e0, pos, 0)? {
+            .Some(b) => {
+                if b.file == file && std.slice.cmp(b.e.view_of(), e0) is .Equal { return [] }
+                return query_key(mut r, b.file, b.e.view_of(), b.pos, env, depth + 1)?
+            }
+            .None => return [],
+        }
+    }
+    if tag == 'c' { return query_key_call(mut r, file, e0, pos, env, depth + 1)? }
+    []
+}
+
+fn query_is_true(mut r: R, file: u32, e0: [u8], pos: u32, depth: u32) -> bool fails { grafel.wire.Corrupt } {
+    if depth > 8 || e0.len() == 0 || (e0.len() == 1 && e0[0] == '?') { return false }
+    if r.fi != file {
+        let mark = enter(mut r, file)?
+        let out = query_is_true(mut r, file, e0, pos, depth + 1)?
+        leave(mut r, mark)
+        return out
+    }
+    let tag = e0[0]
+    if tag == 'A' || tag == 'w' || tag == 'g' {
+        let p = grafel.wire.split(e0)?
+        let at: u64 = if tag == 'g' { 1 } else { 0 }
+        if p.len() <= at { return false }
+        let x = part(p, at)?
+        return query_is_true(mut r, file, e0[x.from..x.to], pos, depth + 1)?
+    }
+    if tag == 'k' {
+        let p = grafel.wire.split(e0)?
+        let x = part(p, 0)?
+        return std.text.from_utf8_lossy(e0[x.from..x.to]) == "true"
+    }
+    if tag == 'v' || tag == 'f' {
+        match behind(mut r, file, e0, pos, 0)? {
+            .Some(b) => {
+                if b.file == file && std.slice.cmp(b.e.view_of(), e0) is .Equal { return false }
+                return query_is_true(mut r, b.file, b.e.view_of(), b.pos, depth + 1)?
+            }
+            .None => return false,
+        }
+    }
+    false
+}
+
+fn query_meets_one(a: KeyPart, b: KeyPart) -> bool {
+    if a.known && b.known { return a.val == b.val }
+    true
+}
+
+fn query_key_meets(trigger: QueryKey, query: QueryKey, exact: bool) -> bool {
+    if trigger.parts.len() == 0 || !trigger.parts[0].known { return false }
+    if query.parts.len() == 0 || !query.parts[0].known { return false }
+    if exact {
+        if trigger.tail || query.tail { return false }
+        if trigger.parts.len() != query.parts.len() { return false }
+        for i in 0..trigger.parts.len() {
+            if !query_meets_one(trigger.parts[i].clone(), query.parts[i].clone()) { return false }
+        }
+        return true
+    }
+    if !query.tail && query.parts.len() < trigger.parts.len() { return false }
+    for i in 0..trigger.parts.len() {
+        if i < query.parts.len() {
+            if !query_meets_one(trigger.parts[i].clone(), query.parts[i].clone()) { return false }
+        } else if !query.tail {
+            return false
+        }
+    }
+    true
+}
+
+fn query_call_from(r: R, p: Plan, fi: u32, row_s: u32) -> u32 {
+    let m = method_at(r, row_s)
+    if m.t != grafel.types.NONE { return p.fun[m.t.to_u64()][m.i.to_u64()] }
+    let t = grafel.extract.common.type_at(r.p, r.fi, row_s)
+    let tk = if t == mod_of(r, fi) { "" } else { r.p.types[t.to_u64()].kind.clone() }
+    if t == mod_of(r, fi) || tk == "object" { return p.file[fi.to_u64()] }
+    p.typ[t.to_u64()]
+}
+
+fn build_queries(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> QueryCtx needs { std.sys.Fs } fails { grafel.wire.Corrupt } {
+    let qr = query_rules_of(rules)
+    let entries: Vec<QueryEntry> = []
+    if !qr.active { return QueryCtx { rules: qr, entries, active: false } }
+    if r.world {
+        for fi in 0..r.p.files.len().to_u32() {
+            let rows = rows_of(r, fi)?
+            let mark = enter(mut r, fi)?
+            for i in 0..rows.len() {
+                if rows[i].k != 'C' { continue }
+                let name = std.text.from_utf8_lossy(rows[i].a.clone())
+                let alias_lib = binding(r, fi, name.clone()).lib
+                let method_hit = query_rule_has_method(qr, 0, name.clone()) || query_rule_has_method(qr, 1, name.clone())
+                let alias_hit = alias_lib != "" && (query_rule_imports_method(qr, 0, alias_lib.clone()) || query_rule_imports_method(qr, 1, alias_lib.clone()))
+                leave(mut r, mark)
+                if method_hit || alias_hit { fail grafel.wire.Corrupt { at: 0 } }
+            }
+        }
+        return QueryCtx { rules: qr, entries, active: false }
+    }
+    if !query_in_use(r, qr) { return QueryCtx { rules: qr, entries, active: false } }
+    for fi in 0..r.p.files.len().to_u32() {
+        let path = r.p.files[fi.to_u64()].path.clone()
+        let rows = rows_of(r, fi)?
+        let mark = enter(mut r, fi)?
+        for i in 0..rows.len() {
+            let x = rows[i].clone()
+            if x.k != 'C' { continue }
+            let name = std.text.from_utf8_lossy(x.a.clone())
+            let hold_method = query_rule_has_method(qr, 0, name.clone())
+            let alias_lib = if hold_method { "" } else { binding(r, fi, name.clone()).lib }
+            let alias_hit = alias_lib != "" && query_rule_imports_method(qr, 0, alias_lib.clone())
+            if !hold_method && !alias_hit { continue }
+            let ce = query_call_of(x.b.view_of())?
+            let bits = grafel.wire.split(ce)?
+            if bits.len() < 3 { continue }
+            let nsp = part(bits, 1)?
+            let method = std.text.from_utf8_lossy(ce[nsp.from..nsp.to])
+            let c = call_libs_of(mut r, ce, x.s, 0)?
+            let rule_id = match query_rule_id(qr, 0, c, method.clone()) { .Some(id) => id, .None => continue }
+            let arg = part(bits, 2)?
+            let arg_e = ce[arg.from..arg.to]
+            let ab = match behind(mut r, fi, arg_e, x.s, 0)? { .Some(b) => b, .None => continue }
+            if ab.e.len() == 0 || ab.e[0] != 'o' { continue }
+            let key_e = match object_field(ab.e.view_of(), "queryKey")? { .Some(v) => v, .None => continue }
+            let keys = query_key(mut r, ab.file, key_e.view_of(), ab.pos, [], 0)?
+            if keys.len() == 0 { continue }
+            let target = query_call_from(r, p, fi, x.s)
+            let root = nest_root_of(mut r, path.clone())
+            for key in move keys { entries.push(QueryEntry { key, target, root: root.clone() }) }
+            if rule_id != "" { grafel.linkrules.hit_rule(mut counts, rule_id.clone()) }
+        }
+        leave(mut r, mark)
+    }
+    QueryCtx { rules: qr, entries, active: true }
+}
+
+pub fn link_query_refresh(mut r: R, ctx: QueryCtx, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts,
+    from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) needs { std.sys.Fs } fails { grafel.wire.Corrupt }
+{
+    if !ctx.active || ctx.entries.len() == 0 { return }
+    if bits.len() < 3 { return }
+    let nsp = part(bits, 1)?
+    let method = std.text.from_utf8_lossy(e[nsp.from..nsp.to])
+    if !query_rule_has_method(ctx.rules, 1, method.clone()) { return }
+    if c.hit is .Some(_) { return }
+    let rule_id = match query_rule_id(ctx.rules, 1, c, method.clone()) { .Some(id) => id, .None => return }
+    let asp = part(bits, 2)?
+    let arg = e[asp.from..asp.to]
+    if arg.len() == 0 || (arg.len() == 1 && arg[0] == '?') { return }
+    let ab = match behind(mut r, r.fi, arg, x.s, 0)? { .Some(b) => b, .None => return }
+    if ab.e.len() == 0 || ab.e[0] != 'o' { return }
+    let key_e = match object_field(ab.e.view_of(), "queryKey")? { .Some(v) => v, .None => return }
+    let keys = query_key(mut r, ab.file, key_e.view_of(), ab.pos, [], 0)?
+    if keys.len() == 0 { return }
+    let exact = match object_field(ab.e.view_of(), "exact")? {
+        .Some(ex) => query_is_true(mut r, ab.file, ex.view_of(), ab.pos, 0)?,
+        .None => false,
+    }
+    let path = r.p.files[r.fi.to_u64()].path.clone()
+    let root = nest_root_of(mut r, path)
+    let seen: Vec<u32> = []
+    let any = false
+    for i in 0..ctx.entries.len() {
+        let en = ctx.entries[i]
+        if en.root != root { continue }
+        let met = false
+        for ki in 0..keys.len() {
+            if query_key_meets(keys[ki], en.key, exact) { met = true; break }
+        }
+        if !met { continue }
+        if seen.contains(en.target) { continue }
+        seen.push(en.target)
+        grafel.linkout.out_link(mut o, from, en.target, 18, 2, x.l)
+        any = true
+    }
+    if any && rule_id != "" { grafel.linkrules.hit_rule(mut counts, rule_id) }
+}

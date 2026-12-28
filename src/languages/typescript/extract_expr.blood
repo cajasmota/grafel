@@ -32,6 +32,7 @@ pub struct Kinds {
     template: u32
     template_sub: u32
     array: u32
+    spread: u32
     object: u32
     pair: u32
     arrow: u32
@@ -135,6 +136,7 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
         template: p.kind_or_none("template_string")?,
         template_sub: p.kind_or_none("template_substitution")?,
         array: p.kind_or_none("array")?,
+        spread: p.kind_or_none("spread_element")?,
         object: p.kind_or_none("object")?,
         pair: p.kind_or_none("pair")?,
         arrow: p.kind_or_none("arrow_function")?,
@@ -397,6 +399,11 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
         let parts: Vec<Vec<u8>> = []
         for c in named_of(t, n) { parts.push(expr(ids, t, src, c, d + 1)) }
         return grafel.wire.op('[', parts)
+    }
+    if k == ids.spread {
+        let c = named_of(t, n)
+        if c.len() > 0 { return grafel.wire.op('r', [expr(ids, t, src, c[0], d + 1)]) }
+        return b"?".to_vec()
     }
     if k == ids.object {
         let parts: Vec<Vec<u8>> = []

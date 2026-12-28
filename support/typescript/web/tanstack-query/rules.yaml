@@ -1,0 +1,41 @@
+# A query hook holds a query under the key of its options object.
+- id: query-hold
+  on: call
+  type: "@tanstack/react-query.useQuery"
+  method: useQuery
+  emit:
+    - {fact: query-hold, value: "query"}
+
+- id: query-hold
+  on: call
+  type: "@tanstack/react-query.useInfiniteQuery"
+  method: useInfiniteQuery
+  emit:
+    - {fact: query-hold, value: "query"}
+
+- id: query-hold
+  on: call
+  type: "react-query.useQuery"
+  method: useQuery
+  emit:
+    - {fact: query-hold, value: "query"}
+
+- id: query-hold
+  on: call
+  type: "react-query.useInfiniteQuery"
+  method: useInfiniteQuery
+  emit:
+    - {fact: query-hold, value: "query"}
+
+# A client method invalidates or refetches every query whose key has this prefix.
+- id: query-refresh
+  on: call
+  method: invalidateQueries
+  emit:
+    - {fact: query-refresh, value: "query"}
+
+- id: query-refresh
+  on: call
+  method: refetchQueries
+  emit:
+    - {fact: query-refresh, value: "query"}

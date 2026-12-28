@@ -1,0 +1,1 @@
+{"name": "notes-app", "dependencies": {"@tanstack/react-query": "5.0.0", "react-query": "3.0.0"}}

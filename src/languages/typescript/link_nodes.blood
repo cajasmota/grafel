@@ -66,7 +66,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     let _ = path
 }
 
-priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], lit: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx,
+priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], lit: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx, queries: QueryCtx,
     tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut walk: RouteWalk, mut st: Stats, mut f: grafel.lean.Facts, mut litdeps: Map<u64, Vec<LitDep>>)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -112,7 +112,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         if k == 'N' {
             creation_link(mut r, p, rows[i], from, mut walk.outs[oi])?
         } else {
-            call_link(mut r, p, rules, plain, meta, state, ngrx, rows, rows[i], from, mut walk.outs[oi], mut st)?
+            call_link(mut r, p, rules, plain, meta, state, ngrx, queries, rows, rows[i], from, mut walk.outs[oi], mut st)?
             callback_row_links(mut r, p, rows[i], from, mut walk.outs[oi])?
             route_nav_row(mut r, tables, rows[i], from, mut navs)?
         }
@@ -214,6 +214,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let p = declare_nodes(mut r, mut f)?
     let state = build_state(mut r, p, rules, mut st.rules)?
     let ngrx = build_ngrx(mut r, p, nrules, ngrx_on, mut st.rules)?
+    let queries = build_queries(mut r, p, rules, mut st.rules)?
     let unk = grafel.extract.common.function_names(r.p, p.fun)
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
@@ -229,7 +230,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let navs: Vec<NavReq> = []
     for fi in 0..r.p.files.len() {
         if fi % 256 == 0 { remap(mut r, dir)? }
-        resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps)?
+        resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, queries, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps)?
     }
     if litdeps.len() > 0 { remap(mut r, dir)? }
     literal_call_links(mut r, p, lit.view_of(), mut litdeps, mut rows, mut spare, mut walk, mut st)?

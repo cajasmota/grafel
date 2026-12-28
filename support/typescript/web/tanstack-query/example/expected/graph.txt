@@ -1,0 +1,152 @@
+fact loadNotes calls left out = 1
+fact loadReports calls left out = 1
+fact refreshExact calls left out = 1
+fact refreshSharedRoot calls left out = 1
+fact reload calls left out = 1
+fact saveNote calls left out = 1
+fact useLibrarySpread calls left out = 1
+fact useShared calls left out = 1
+fact useSharedRoot calls left out = 1
+field groupKeys.all: -  :9
+field keys.ts.REPORTS_KEY: -  :0
+field keys.ts.groupKeys: -  :0
+field keys.ts.noteKeys: -  :0
+field noteKeys.all: -  :1
+file keys.ts  -:0
+file legacy.ts  -:0
+file local.ts  -:0
+file notes.ts  -:0
+file notes.ts  -:0
+file refresh.ts  -:0
+file shared.ts  -:0
+function LocalCache.invalidateQueries  src/local.ts:4
+function groupKeys.list  src/keys.ts:11
+function loadNotes  src/notes.ts:4
+function loadReports  src/notes.ts:8
+function noteKeys.entity  src/keys.ts:4
+function noteKeys.one  src/keys.ts:3
+function noteKeys.types  src/keys.ts:5
+function refreshAll  src/refresh.ts:27
+function refreshEither  src/refresh.ts:47
+function refreshExact  src/refresh.ts:23
+function refreshGroups  src/refresh.ts:35
+function refreshOne  src/refresh.ts:19
+function refreshPartial  src/refresh.ts:39
+function refreshShared  mobile/src/notes.ts:7
+function refreshSharedRoot  src/shared.ts:7
+function refreshUnknown  src/refresh.ts:31
+function refreshUnknownSpread  src/refresh.ts:43
+function reload  src/refresh.ts:15
+function saveNote  src/notes.ts:12
+function useEitherKey  src/notes.ts:52
+function useGroupList  src/notes.ts:40
+function useLegacyNotes  src/legacy.ts:3
+function useLibrarySpread  src/notes.ts:56
+function useLocal  src/local.ts:9
+function useNoteByKey  src/notes.ts:20
+function useNoteEntity  src/notes.ts:32
+function useNoteExactOnly  src/notes.ts:24
+function useLabelTypes  src/notes.ts:36
+function useNotes  src/notes.ts:16
+function usePartialNotes  src/notes.ts:44
+function useReports  src/notes.ts:28
+function useSaveNote  src/refresh.ts:5
+function useShared  mobile/src/notes.ts:3
+function useSharedRoot  src/shared.ts:3
+function useUnknownFirst  src/notes.ts:48
+legacy.ts -IMPORTS-> outside ext:react-query  :1
+local.ts -IMPORTS-> keys.ts  :1
+notes.ts -IMPORTS-> keys.ts  :1
+notes.ts -IMPORTS-> outside ext:@tanstack/react-query  :1
+notes.ts -IMPORTS-> outside ext:@tanstack/react-query  :1
+refresh.ts -IMPORTS-> keys.ts  :1
+refresh.ts -IMPORTS-> notes.ts  :1
+refresh.ts -IMPORTS-> outside ext:@tanstack/react-query  :1
+refreshAll -CALLS-> outside ?invalidateQueries  :28
+refreshEither -CALLS-> outside ?invalidateQueries  :48
+refreshEither -TRIGGERS-> useEitherKey  :48
+refreshEither -TRIGGERS-> useGroupList  :48
+refreshEither -TRIGGERS-> useLegacyNotes  :48
+refreshEither -TRIGGERS-> useNoteByKey  :48
+refreshEither -TRIGGERS-> useNoteEntity  :48
+refreshEither -TRIGGERS-> useNoteExactOnly  :48
+refreshEither -TRIGGERS-> useLabelTypes  :48
+refreshEither -TRIGGERS-> useNotes  :48
+refreshEither -TRIGGERS-> usePartialNotes  :48
+refreshExact -TRIGGERS-> useNoteExactOnly  :24
+refreshGroups -CALLS-> outside ?invalidateQueries  :36
+refreshGroups -TRIGGERS-> useEitherKey  :36
+refreshGroups -TRIGGERS-> useGroupList  :36
+refreshOne -CALLS-> noteKeys.one  :20
+refreshOne -CALLS-> outside ?invalidateQueries  :20
+refreshOne -TRIGGERS-> useEitherKey  :20
+refreshOne -TRIGGERS-> useLegacyNotes  :20
+refreshOne -TRIGGERS-> useNoteByKey  :20
+refreshOne -TRIGGERS-> useNoteEntity  :20
+refreshOne -TRIGGERS-> useLabelTypes  :20
+refreshOne -TRIGGERS-> useNotes  :20
+refreshOne -TRIGGERS-> usePartialNotes  :20
+refreshPartial -CALLS-> outside ?invalidateQueries  :40
+refreshPartial -TRIGGERS-> useEitherKey  :40
+refreshPartial -TRIGGERS-> useLegacyNotes  :40
+refreshPartial -TRIGGERS-> useNoteByKey  :40
+refreshPartial -TRIGGERS-> useNoteEntity  :40
+refreshPartial -TRIGGERS-> useNoteExactOnly  :40
+refreshPartial -TRIGGERS-> useLabelTypes  :40
+refreshPartial -TRIGGERS-> useNotes  :40
+refreshPartial -TRIGGERS-> usePartialNotes  :40
+refreshShared -CALLS-> outside ?invalidateQueries  :8
+refreshShared -TRIGGERS-> useShared  :8
+refreshSharedRoot -TRIGGERS-> useSharedRoot  :8
+refreshUnknown -CALLS-> outside ?invalidateQueries  :32
+refreshUnknownSpread -CALLS-> outside ?invalidateQueries  :44
+reload -TRIGGERS-> useLibrarySpread  :16
+reload -TRIGGERS-> useReports  :16
+shared.ts -IMPORTS-> outside ext:@tanstack/react-query  :1
+type LocalCache  src/local.ts:3
+type groupKeys  src/keys.ts:9
+type noteKeys  src/keys.ts:1
+useEitherKey -CALLS-> groupKeys.list  :53
+useEitherKey -CALLS-> noteKeys.entity  :53
+useEitherKey -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :53
+useEitherKey -MAY_CALL-> loadReports  :53
+useGroupList -CALLS-> groupKeys.list  :41
+useGroupList -CALLS-> loadNotes  :41
+useGroupList -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :41
+useLegacyNotes -CALLS-> outside ext:react-query.useQuery.useQuery  :4
+useLibrarySpread -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :57
+useLibrarySpread -MAY_CALL-> loadReports  :57
+useLocal -CALLS-> LocalCache.invalidateQueries  :10
+useNoteByKey -CALLS-> loadNotes  :21
+useNoteByKey -CALLS-> noteKeys.one  :21
+useNoteByKey -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :21
+useNoteEntity -CALLS-> loadNotes  :33
+useNoteEntity -CALLS-> noteKeys.entity  :33
+useNoteEntity -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :33
+useNoteExactOnly -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :25
+useNoteExactOnly -MAY_CALL-> loadReports  :25
+useLabelTypes -CALLS-> loadNotes  :37
+useLabelTypes -CALLS-> noteKeys.types  :37
+useLabelTypes -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :37
+useNotes -CALLS-> loadNotes  :17
+useNotes -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :17
+usePartialNotes -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :45
+usePartialNotes -MAY_CALL-> loadReports  :45
+useReports -CALLS-> outside ext:@tanstack/react-query.useInfiniteQuery.useInfiniteQuery  :29
+useReports -MAY_CALL-> loadReports  :29
+useSaveNote -CALLS-> outside ?invalidateQueries  :10
+useSaveNote -CALLS-> outside ext:@tanstack/react-query.useMutation.useMutation  :7
+useSaveNote -CALLS-> outside ext:@tanstack/react-query.useQueryClient.useQueryClient  :6
+useSaveNote -MAY_CALL-> saveNote  :7
+useSaveNote -TRIGGERS-> useEitherKey  :10
+useSaveNote -TRIGGERS-> useLegacyNotes  :10
+useSaveNote -TRIGGERS-> useNoteByKey  :10
+useSaveNote -TRIGGERS-> useNoteEntity  :10
+useSaveNote -TRIGGERS-> useNoteExactOnly  :10
+useSaveNote -TRIGGERS-> useLabelTypes  :10
+useSaveNote -TRIGGERS-> useNotes  :10
+useSaveNote -TRIGGERS-> usePartialNotes  :10
+useShared -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :4
+useSharedRoot -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :4
+useUnknownFirst -CALLS-> outside ext:@tanstack/react-query.useQuery.useQuery  :49
+useUnknownFirst -MAY_CALL-> loadReports  :49
