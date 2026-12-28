@@ -173,7 +173,7 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
     let how = "lean ${o.cdk}"
     // lean.graph is built only when asked for (tools/db-check.py): otherwise one from before goes.
     let t_lean = std.perf.now_ns()
-    let lean_ok = grafel.facts.graph_up_to_date(dir, langs, true, how)
+    let lean_ok = grafel.facts.graph_up_to_date(dir, langs, true, how, std.sys.Env.var("GRAFEL_OPENS") ?? "")
     for s in systems() { if lean_ok && system_stale(s, root, dir, o.cdk, langs, list.names.view_of())? { lean_ok = false } }
     ptime("graph_up_to_date (stamps of the lean facts)", t_lean)
     // The search tables depend on the word-vector pack too: another pack makes another graph.db.

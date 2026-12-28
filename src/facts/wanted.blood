@@ -107,7 +107,7 @@ priv fn names_one(root: str, dir: str, cache: str, files: Vec<str>, o: Options, 
             found = true
             break
         }
-        passed.insert(f.clone(), Passed { stamp: now, racy: at == 0 || now.mtime + RACY_NS >= at || now.changed + RACY_NS >= at, content: std.crypto.sha256(src.view_of()) })
+        passed.insert(f.clone(), Passed { stamp: now, racy: racy_stamp(now, at), content: std.crypto.sha256(src.view_of()) })
         added = true
     }
     if added { passed_save(cache, key, passed)? }

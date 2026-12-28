@@ -167,7 +167,7 @@ priv fn reused_frame(shared: Shared, path: str, key: [u8; 32]) -> Option<Out> ne
         .None => return .None,
     }
     if shared.place == 0 {
-        if k.stamp.mtime + RACY_NS >= shared.kept.taken || k.stamp.changed + RACY_NS >= shared.kept.taken { return .None }
+        if racy_stamp(k.stamp, shared.kept.taken) { return .None }
         let now = match stamp_at("${shared.root}/$path")? {
             .Some(s) => s,
             .None => return .None,

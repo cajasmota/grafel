@@ -56,14 +56,14 @@ pub fn graph_before(dir: str, langs: [str], lean: str = "") -> Vec<Snap> needs {
 
 /// True when the graph in `dir` was finished from exactly these languages' files as they are now. Stamps only: a part
 /// that ran again builds again, also when it wrote the same bytes. Any doubt is false.
-pub fn graph_up_to_date(dir: str, langs: [str], no_calls: bool = false, lean: str = "") -> bool needs { std.sys.Fs } {
-    try { graph_check(dir, langs, no_calls, lean)? } catch {
+pub fn graph_up_to_date(dir: str, langs: [str], no_calls: bool = false, lean: str = "", opens: str = "") -> bool needs { std.sys.Clock, std.sys.Fs } {
+    try { graph_check(dir, langs, no_calls, lean, opens)? } catch {
         std.sys.IoError { .. } => false,
         grafel.wire.Corrupt { .. } => false,
     }
 }
 
-priv fn graph_check(dir: str, langs: [str], no_calls: bool, lean: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn graph_check(dir: str, langs: [str], no_calls: bool, lean: str, opens: str) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let b = std.sys.Fs.read(std.path.join(dir, record_name()))?
     let head = graph_head(langs, no_calls, lean)
     if b.len() < head.len() + 32 || !b.view_of().starts_with(head.view_of()) { return false }
@@ -78,39 +78,134 @@ priv fn graph_check(dir: str, langs: [str], no_calls: bool, lean: str) -> bool n
             .Some(now) => if !same(now, want) { return false },
         }
     }
-    at == body.len() && cross_inputs_hold(dir)?
+    at == body.len() && cross_inputs_hold(dir, opens)?
 }
 
 /// The files `cross` read besides the languages' (cross/inputs: a hash or `-`, a tab, the path): still the same.
-priv fn cross_inputs_hold(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn cross_inputs_hold(dir: str, opens: str) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let path = std.path.join(dir, "cross/inputs")
-    std.sys.Fs.exists(path)? && lines_hold(path)?
+    std.sys.Fs.exists(path)? && lines_hold(path, opens)?
 }
 
-/// Whether every line of such a list is still true: `+` there, `-` not there, else the content's hash. A list that
-/// is not there holds.
-pub fn lines_hold(path_of_list: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
-    if !std.sys.Fs.exists(path_of_list)? { return true }
-    let list = std.sys.Fs.read(path_of_list)?
-    let text = std.text.from_utf8_slice(list.view_of()) ?? "?"
+priv fn lines_entries(raw: [u8]) -> Option<Vec<(str, str)>> {
+    let text = std.text.from_utf8_slice(raw) ?? "?"
+    let out: Vec<(str, str)> = []
     for line in text.split("\n") {
         if line == "" { continue }
         let parts = line.split("\t")
-        if parts.len() != 2 { return false }
-        let path = parts[1].clone()
-        if parts[0] == "+" {
-            if !std.sys.Fs.exists(path)? { return false }
-            continue
+        if parts.len() != 2 { return .None }
+        out.push((parts[0].clone(), parts[1].clone()))
+    }
+    .Some(out)
+}
+
+priv fn lines_hold_plain(path_of_list: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path_of_list)? { return true }
+    let entries = match lines_entries(std.sys.Fs.read(path_of_list)?.view_of()) {
+        .Some(e) => e,
+        .None => return false,
+    }
+    for e in move entries {
+        let hash = e.0
+        let path = e.1
+        if hash == "+" || hash == "-" {
+            if std.sys.Fs.exists(path)? == (hash == "+") { continue }
+            return false
         }
-        let now = ""
-        if std.sys.Fs.exists(path)? {
-            let o = std.bytes.Bytes.new()
-            for x in digest_of(path)? { o.push_hex(x.to_u64(), 2, .Lower) }
-            now = o.into_str_lossy()
+        let now = if std.sys.Fs.exists(path)? {
+            grafel.wire.hex(digest_of(path)?)
         } else {
-            now = "-"
+            "-"
         }
-        if now != parts[0] { return false }
+        if now != hash { return false }
+    }
+    true
+}
+
+/// Writes the stamps of the files of a list, under the digest of its bytes and the time they were taken.
+priv fn seen_write(path: str, key: [u8; 32], taken: u64, stamps: [Stamp]) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    b.push_str("GPLN1")
+    b.push_bytes(key)
+    grafel.wire.put_uvarint(mut b, taken)
+    for s in stamps { put_stamp(mut b, s) }
+    grafel.files.seal(path, mut b)?
+}
+
+priv fn seen_read(path: str, key: [u8; 32], count: u64) -> Option<(u64, Vec<Stamp>)> needs { std.sys.Fs } {
+    try { seen_read_of(path, key, count)? } catch {
+        std.sys.IoError { .. } => .None,
+        grafel.wire.Corrupt { .. } => .None,
+    }
+}
+
+priv fn seen_read_of(path: str, key: [u8; 32], count: u64) -> Option<(u64, Vec<Stamp>)> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let raw = grafel.files.unseal(path)?
+    let b = raw.view_of()
+    if b.len() < 37 || !b.starts_with(b"GPLN1") { return .None }
+    if get_hash_of(b, 5)? != key { return .None }
+    let at: u64 = 37
+    let taken = grafel.wire.get_uvarint(b, mut at)?
+    let stamps: Vec<Stamp> = []
+    for _ in 0..count { stamps.push(get_stamp(b, mut at)?) }
+    if at != b.len() { return .None }
+    .Some((taken, stamps))
+}
+
+priv fn wall_now() -> u64 needs { std.sys.Clock } {
+    let t = std.time.wall_ns()
+    if t < 0 { 0 } else { t.to_u64() }
+}
+
+/// Whether every line of such a list is still true: `+` there, `-` not there, else the content's hash. A list that
+/// is not there holds. A file whose recorded stamp is the same and not too fresh is not opened.
+pub fn lines_hold(path_of_list: str, opens: str = "") -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path_of_list)? { return true }
+    let list = std.sys.Fs.read(path_of_list)?
+    let entries = match lines_entries(list.view_of()) {
+        .Some(e) => e,
+        .None => return false,
+    }
+    let key = std.crypto.sha256(list.view_of())
+    let count: u64 = 0
+    for e in entries { if e.0 != "+" && e.0 != "-" { count += 1 } }
+    let seen_path = "${path_of_list}.seen"
+    let old = seen_read(seen_path, key, count)
+    let old_taken: u64 = 0
+    let old_stamps: Vec<Stamp> = []
+    match old {
+        .Some(o) => {
+            old_taken = o.0
+            old_stamps = o.1
+        }
+        .None => {}
+    }
+    let taken = wall_now()
+    let stamps: Vec<Stamp> = []
+    let hashed = false
+    let oi: u64 = 0
+    for e in move entries {
+        let hash = e.0
+        let path = e.1
+        if hash == "+" || hash == "-" {
+            if std.sys.Fs.exists(path)? == (hash == "+") { continue }
+            return false
+        }
+        let .Some(now) = stamp_at(path)? else { return false }
+        let held = oi < old_stamps.len() && same_stamp(now, old_stamps[oi]) && !racy_stamp(now, old_taken)
+        if held {
+            stamps.push(now)
+        } else {
+            hashed = true
+            grafel.opens.note(opens, "lines", path)
+            let digest = grafel.wire.hex(digest_of(path)?)
+            if digest != hash { return false }
+            stamps.push(now)
+        }
+        oi += 1
+    }
+    if hashed {
+        let _ = try { seen_write(seen_path, key, taken, stamps.view_of())?; true } catch { std.sys.IoError { .. } => false }
     }
     true
 }
@@ -218,8 +313,7 @@ priv fn snap_entry(body: [u8], start: u64) -> (Option<(Stamp, [u8; 32])>, u64) f
     (.Some((stamp, digest)), at + 32)
 }
 
-/// `unit_holds` for inputs whose snapshot is taken already: they are compared by their digests.
-pub fn unit_same(path: str, head: std.bytes.Bytes, snap: [u8], names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Fs } {
+priv fn unit_same_record(path: str, head: std.bytes.Bytes, snap: [u8], names: [str], outs: [str]) -> bool needs { std.sys.Fs } {
     try {
         let b = std.sys.Fs.read(path)?
         if b.len() < head.len() + 32 || !b.view_of().starts_with(head.view_of()) { return false }
@@ -239,11 +333,25 @@ pub fn unit_same(path: str, head: std.bytes.Bytes, snap: [u8], names: [str], lin
         }
         if std.crypto.sha256(body) != get_hash_of(b.view_of(), b.len() - 32)? { return false }
         let (ok, end) = snap_holds(body, at, outs)?
-        ok && end == body.len() && (lines == "" || lines_hold(lines)?)
+        ok && end == body.len()
     } catch {
         std.sys.IoError { .. } => false,
         grafel.wire.Corrupt { .. } => false,
     }
+}
+
+/// `unit_holds` for inputs whose snapshot is taken already: they are compared by their digests.
+pub fn unit_same(path: str, head: std.bytes.Bytes, snap: [u8], names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Fs } {
+    if !unit_same_record(path, head, snap, names, outs) { return false }
+    if lines == "" { return true }
+    try { lines_hold_plain(lines)? } catch { std.sys.IoError { .. } => false }
+}
+
+/// `unit_same` with the cache of a list of files, which needs the clock.
+pub fn unit_same_lines(path: str, head: std.bytes.Bytes, snap: [u8], names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Clock, std.sys.Fs } {
+    if !unit_same_record(path, head, snap, names, outs) { return false }
+    if lines == "" { return true }
+    try { lines_hold(lines)? } catch { std.sys.IoError { .. } => false }
 }
 
 /// Writes the record of a unit that finished: its head, the snapshot of its inputs taken before it read them, the
@@ -267,7 +375,7 @@ pub fn unit_forget(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 
 /// True when the record at `path` was written by this unit (`head`), and each input in `names` and output in `outs` is still as the unit left it.
 /// The list of files the unit read (`lines`, when not empty) must still hold. Any doubt is false.
-pub fn unit_holds(path: str, head: std.bytes.Bytes, names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Fs } {
+pub fn unit_holds(path: str, head: std.bytes.Bytes, names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Clock, std.sys.Fs } {
     try { unit_check(path, head, names, lines, outs)? } catch {
         std.sys.IoError { .. } => false,
         grafel.wire.Corrupt { .. } => false,
@@ -297,7 +405,7 @@ priv fn snap_holds(body: [u8], start: u64, paths: [str]) -> (bool, u64) needs { 
     (true, at)
 }
 
-priv fn unit_check(path: str, head: std.bytes.Bytes, names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn unit_check(path: str, head: std.bytes.Bytes, names: [str], lines: str, outs: [str]) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let b = std.sys.Fs.read(path)?
     if b.len() < head.len() + 32 || !b.view_of().starts_with(head.view_of()) { return false }
     let end = b.len() - 32

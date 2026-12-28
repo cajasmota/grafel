@@ -181,7 +181,7 @@ priv fn needs_table_inputs(table: str, paths: [str]) -> Vec<str> {
 
 /// True when `names`' table inputs are not the ones the value follower last read. The same names as the record's
 /// give its paths without a search; only their stamps are compared.
-priv fn needs_table_stale_names(root: str, dir: str, names: [str]) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn needs_table_stale_names(root: str, dir: str, names: [str]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let key = grafel.facts.names_key(names)
     let path = needs_table_name(dir)
     let paths = match grafel.facts.record_paths(path.clone(), key) {
@@ -194,7 +194,7 @@ priv fn needs_table_stale_names(root: str, dir: str, names: [str]) -> bool needs
 }
 
 /// True when the table inputs of the run list `files` are not the ones the value follower last read.
-priv fn needs_table_stale(root: str, dir: str, files: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn needs_table_stale(root: str, dir: str, files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let names = grafel.files.names(root.clone(), files)?
     needs_table_stale_names(root, dir, names.view_of())?
 }

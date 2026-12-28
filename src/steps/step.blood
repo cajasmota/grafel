@@ -31,15 +31,15 @@ priv fn head_of(p: Plan) -> std.bytes.Bytes {
 priv fn record_of(p: Plan) -> str { "${out_of(p.dir, p.name)}/unit.record" }
 
 /// Whether its inputs are the ones of its last run. `fresh` is false when the step knows better.
-pub fn holds(p: Plan) -> bool needs { std.sys.Fs } {
+pub fn holds(p: Plan) -> bool needs { std.sys.Clock, std.sys.Fs } {
     if !p.fresh { return false }
     let snap = try { grafel.facts.unit_snap_from(record_of(p), head_of(p), p.inputs)? } catch { std.sys.IoError { .. } => return false }
     holds_with(p, snap.view_of())
 }
 
-priv fn holds_with(p: Plan, snap: [u8]) -> bool needs { std.sys.Fs } {
+priv fn holds_with(p: Plan, snap: [u8]) -> bool needs { std.sys.Clock, std.sys.Fs } {
     let lines = if p.checked { "" } else { "${out_of(p.dir, p.name)}/inputs" }
-    p.fresh && grafel.facts.unit_same(record_of(p), head_of(p), snap, p.inputs, lines, all_outs(p))
+    p.fresh && grafel.facts.unit_same_lines(record_of(p), head_of(p), snap, p.inputs, lines, all_outs(p))
 }
 
 /// What the step said when it ran is said again when its result is kept.

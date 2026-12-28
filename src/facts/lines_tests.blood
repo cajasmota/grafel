@@ -1,0 +1,174 @@
+namespace grafel.facts
+
+// The cache beside a list of hashed files: what each edge of lines_hold does with it.
+
+priv fn lh_write_three(dir: str, mtime: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    let names = ["a", "b", "c"]
+    let bodies = ["alpha", "bravo", "charl"]
+    for i in 0..3 {
+        let path = "$dir/${names[i]}"
+        std.sys.Fs.write(path.clone(), std.bytes.of_str(bodies[i]))?
+        std.sys.Fs.set_times(path, .Omit, .At { value: std.time.Timestamp { ns: mtime } })?
+    }
+}
+
+priv fn lh_set_mtime(path: str, mtime: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.set_times(path, .Omit, .At { value: std.time.Timestamp { ns: mtime } })?
+}
+
+/// Writes a list of the three files of `dir`, with a hash on every line.
+priv fn lh_list(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    for n in ["a", "b", "c"] {
+        let path = "$dir/$n"
+        let h = grafel.wire.hex(digest_of(path)?)
+        b.push_str("$h\t$path\n")
+    }
+    let path = "$dir/list"
+    std.sys.Fs.write(path.clone(), b.view_of().to_vec())?
+    path
+}
+
+priv fn lh_reset_opens(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(""))?
+}
+
+priv fn lh_opens(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read(path)?
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    let n: u64 = 0
+    for l in text.split("\n") { if l != "" { n += 1 } }
+    n
+}
+
+test "lines seen: second and third runs without a change open none of the list's files" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        lh_write_three("/d", 1000000000)?
+        let list = lh_list("/d")?
+        let opens = "/d/opens"
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 3
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 0
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 0
+    }
+}
+
+test "lines seen: other content of the same length with the old mtime back is noticed" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("lines")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        lh_write_three(base.clone(), 1000000000)?
+        let list = lh_list(base.clone())?
+        assert lines_hold(list.clone())?
+        std.sys.Fs.write("$base/a", std.bytes.of_str("omega"))?
+        lh_set_mtime("$base/a", 1000000000)?
+        assert !lines_hold(list)?
+    }
+}
+
+test "lines seen: a new mtime is hashed once, and the run after opens none" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        lh_write_three("/d", 1000000000)?
+        let list = lh_list("/d")?
+        let opens = "/d/opens"
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 3
+        lh_set_mtime("/d/a", 2000000000)?
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 1
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 0
+    }
+}
+
+test "lines seen: a file written when its stamp was taken is hashed again next run" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        lh_write_three("/d", 10000000000)?
+        let list = lh_list("/d")?
+        let opens = "/d/opens"
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 3
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 3
+    }
+}
+
+test "lines seen: a missing, damaged or foreign seen file hashes all and is written again" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        lh_write_three("/d", 1000000000)?
+        let list = lh_list("/d")?
+        let seen = "$list.seen"
+        let opens = "/d/opens"
+        // Missing.
+        assert !std.sys.Fs.exists(seen.clone())?
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 3 && std.sys.Fs.exists(seen.clone())?
+        // Damaged.
+        std.sys.Fs.write(seen.clone(), std.bytes.of_str("not sealed"))?
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 3
+        // Of another list.
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 0
+        let b = std.bytes.Bytes.new()
+        b.push_str("+\t/d/a\n")
+        b.push_str("${grafel.wire.hex(digest_of("/d/a")?)}\t/d/a\n")
+        b.push_str("${grafel.wire.hex(digest_of("/d/b")?)}\t/d/b\n")
+        b.push_str("${grafel.wire.hex(digest_of("/d/c")?)}\t/d/c\n")
+        std.sys.Fs.write(list.clone(), b.view_of().to_vec())?
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 3
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 0
+    }
+}
+
+test "lines seen: a folder that cannot be written gives the same answer without an error" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        lh_write_three("/d", 1000000000)?
+        let list = lh_list("/d")?
+        let opens = "/d/opens"
+        std.sys.Fs.make_dir_all("$list.seen")?
+        std.sys.Fs.make_dir_all("$list.seen.tmp")?
+        lh_reset_opens(opens)?
+        assert lines_hold(list.clone(), opens)?
+        assert lh_opens(opens)? == 3
+    }
+}
+
+test "lines seen: + and - only ask whether the file is there" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        lh_write_three("/d", 1000000000)?
+        let list = "/d/plusminus"
+        std.sys.Fs.write(list.clone(), std.bytes.of_str("+\t/d/a\n-\t/d/gone\n"))?
+        assert lines_hold(list.clone())?
+        std.sys.Fs.write("/d/gone", std.bytes.of_str("here"))?
+        assert !lines_hold(list.clone())?
+        std.sys.Fs.remove("/d/gone")?
+        std.sys.Fs.remove("/d/a")?
+        assert !lines_hold(list)?
+    }
+}

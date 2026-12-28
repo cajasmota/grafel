@@ -14,7 +14,7 @@ priv fn index_part(root: str, part: Part, at: u64, o: Opts, list: RunList, mut t
     let lang = part.lang.clone()
     let dir = part.plan.dir.clone()
     let t_look = std.perf.now_ns()
-    let ok = grafel.facts.holds(part.plan, part.sources, part.seen, list.gv, false)
+    let ok = grafel.facts.holds(part.plan, part.sources, part.seen, list.gv, false, std.sys.Env.var("GRAFEL_OPENS") ?? "")
     t.looked += std.perf.now_ns() - t_look
     if ok {
         grafel.opens.append(o.log.clone(), std.bytes.of_str("up to date: nothing changed\n"))?
@@ -110,6 +110,7 @@ priv fn copy_tree(from: str, to: str, depth: u64) -> u64 needs { std.sys.Fs, blo
 /// name paths (a folder or a root by its absolute path, the sources CDK read, what was said about them).
 priv fn left_out_of_copy(name: str, depth: u64) -> bool {
     // The run record of a language folder is taken over (take_over); the other records are made again.
+    if name.ends_with(".seen") { return true }
     if name == "run.record" && depth > 0 { return false }
     // The files the gates passed over: entries of another folder are believed only through git's word (facts.blood).
     if name.starts_with("gates.") && name.ends_with(".record") { return false }

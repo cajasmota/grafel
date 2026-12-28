@@ -237,14 +237,14 @@ priv fn entry_ok(p: Plan, e: Ent, now: Option<Stamp>, gv: GitView) -> bool needs
 }
 
 /// The check of `up_to_date` (and, with `graph` false, `up_to_date_part`), from what `look` saw and what git says.
-pub fn holds(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool) -> bool needs { std.sys.Fs } {
-    try { run_check(p, sources, seen, gv, graph)? } catch {
+pub fn holds(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool, opens: str = "") -> bool needs { std.sys.Clock, std.sys.Fs } {
+    try { run_check(p, sources, seen, gv, graph, opens)? } catch {
         std.sys.IoError { .. } => false,
         grafel.wire.Corrupt { .. } => false,
     }
 }
 
-priv fn run_check(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool) -> bool needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+priv fn run_check(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool, opens: str) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     if !seen.has || !seen.same_root { return false }
     let want = run_wanted(p, sources, graph)
     if seen.ents.len() != want.len() { return false }
@@ -263,7 +263,7 @@ priv fn run_check(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool)
     if p.lang == .TypeScript {
         if get_hash_of(body.view_of(), at)? != extra_digest(p.dir)? { return false }
         at += 32
-        if !lines_hold(std.path.join(p.dir, "extra.inputs"))? { return false }
+        if !lines_hold(std.path.join(p.dir, "extra.inputs"), opens)? { return false }
     }
     at == body.len()
 }

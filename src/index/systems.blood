@@ -18,7 +18,7 @@ pub fn systems() -> Vec<str> needs { std.sys.Env } {
 /// The plan of a step as `begin` takes it. None when the step is due without a judgement: its table of inputs is stale (needs),
 /// or its record or its classes are missing or changed (docs).
 priv fn plan_of(name: str, root: str, dir: str, given: str, langs: [str], names: [str]) -> Option<grafel.steps.Plan>
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule } {
     match name {
         "cdk" => .Some(cdk_plan(dir, given, langs)?),
         "needs" => if needs_table_stale_names(root, dir, names)? { .None } else { .Some(grafel.values.needs_plan(dir)?) },
@@ -60,7 +60,7 @@ priv fn run_system(name: str, root: str, dir: str, given: str, langs: [str], o: 
 
 /// Whether a step would run, when no fact of a language changed: its plan is not judged, or it does not hold.
 priv fn system_stale(name: str, root: str, dir: str, given: str, langs: [str], names: [str]) -> bool
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Usage, std.sys.IoError, grafel.rules.BadRule, grafel.wire.Corrupt } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Usage, std.sys.IoError, grafel.rules.BadRule, grafel.wire.Corrupt } {
     match plan_of(name, root, dir, given, langs, names)? {
         .None => true,
         .Some(p) => !grafel.steps.holds(p),

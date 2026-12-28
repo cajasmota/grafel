@@ -67,7 +67,7 @@ priv fn leftover(name: str) -> bool {
         "lean.graph.tmp", "links.tmp", "communities.txt.tmp", "flows.txt.tmp", "cycles.txt.tmp", "modules.txt.tmp",
         "syntax.extra.tmp", "extra.inputs.tmp", "pages.facts.tmp", "pages.marks.tmp", "lean.facts.tmp", "files.record.tmp", "files.run.tmp", "files.run"]
     for f in old_graph_files() { ours.push("$f.tmp") }
-    if ours.contains(name) { return true }
+    if ours.contains(name) || name.ends_with(".seen.tmp") { return true }
     // Earlier versions wrote through std.sys.Fs.write, which leaves `.<name>.blood-tmp-...` when killed.
     for f in ours { if name.starts_with(".$f.blood-tmp-") { return true } }
     for tag in ["ent.run", "link.run", "ext.run", "links.run", "word.run"] {
@@ -143,6 +143,11 @@ pub fn stamp_of(s: std.sys.Stat) -> Stamp {
 pub fn no_stamp() -> Stamp { Stamp { len: 0, mtime: 0, changed: 0, inode: 0, dev: 0 } }
 
 pub fn same_stamp(a: Stamp, b: Stamp) -> bool { same(a, b) }
+
+/// Whether a stamp taken at `at` is too fresh to be trusted: a change in the same moment as the stamp may keep it.
+pub fn racy_stamp(s: Stamp, at: u64) -> bool {
+    at == 0 || s.mtime + RACY_NS >= at || s.changed + RACY_NS >= at
+}
 
 priv fn nonneg(ns: i64) -> u64 { if ns < 0 { 0 } else { ns.to_u64() } }
 
