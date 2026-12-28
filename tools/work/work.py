@@ -3,7 +3,7 @@
 
   work add FILE.json        items, one or a list: {"key","level","parent","title",...}; a key that exists is changed
   work ready KEY...         checks the template; refuses what is not complete
-  work list [STATE] | show KEY | status
+  work list [STATE] | show KEY | status | epics [KEY]
   work run KEY [LANE]       one task by an agent: worktree, prompt, proof before and after, limits
   work go [N]               keeps the lanes busy with ready tasks until none is left or N were started
   work finish KEY           merges a task in review into the branch, then cleans up
@@ -14,7 +14,7 @@
   work export               writes docs/plan/backlog/<epic>.md
   work mcp                  the same over stdio, for the coordinator. Agents reach a smaller one while `run` and `go` work.
 """
-import contextlib, datetime, hashlib, http.server, json, os, re, shlex, shutil, sqlite3, subprocess, sys, threading, time
+import contextlib, datetime, hashlib, http.server, io, json, os, re, shlex, shutil, sqlite3, subprocess, sys, threading, time
 # Some examples hold files that a .gitignore of theirs names; `git add -A` leaves those out without a word.
 EXAMPLES_TOO = "for d in examples support; do [ ! -d $d ] || git add -f -- $d; done"
 
@@ -70,19 +70,28 @@ def get(c, key):
 
 
 def add(items):
+    lines = []
     with db() as c:
         for x in items if isinstance(items, list) else [items]:
             x = dict(x); key, level = x.pop("key"), x.pop("level", "task")
             old = c.execute("select * from item where key=?", (key,)).fetchone()
             if old and old["state"] in ("taken", "review", "done"): raise Refused(f"{key} is {old['state']} and cannot be changed")
             if level not in LEVELS: raise Refused(f"{key}: level {level}")
+            named_parent = "parent" in x
             parent = x.pop("parent", old["parent"] if old else None)
-            if parent and LEVELS.index(get(c, parent)["level"]) >= LEVELS.index(level): raise Refused(f"{key}: a {level} cannot be under {parent}")
+            if not old and level == "task" and not (named_parent and parent):
+                raise Refused(f"{key}: name the epic (parent); work epics shows them")
+            par = get(c, parent) if parent else None
+            if level == "task" and par and par["level"] not in ("epic", "story"):
+                raise Refused(f"{key}: a task needs an epic or a story as parent, not {parent}")
+            if par and LEVELS.index(par["level"]) >= LEVELS.index(level): raise Refused(f"{key}: a {level} cannot be under {parent}")
             if not parent and level != "milestone": raise Refused(f"{key}: a {level} needs a parent")
             title = x.pop("title", old["title"] if old else None); data = (json.loads(old["data"]) if old else {}) | x
             c.execute("insert into item(key,level,parent,title,data,created,changed,ord) values(?,?,?,?,?,?,?,(select coalesce(max(ord),0)+1 from item)) "
                       "on conflict(key) do update set level=excluded.level,parent=excluded.parent,title=excluded.title,data=excluded.data,state='idea',changed=excluded.changed",
                       (key, level, parent, title, json.dumps(data, ensure_ascii=False), now(), now()))
+            lines.append(f"{key} -> {parent} {par['title']}" if par else f"{key} {title}")
+    print("\n".join(lines))
 
 
 def epic_of(c, item):
@@ -189,12 +198,14 @@ def prefix(cf, epic):
     for f in ("AGENTS.md", "docs/map.md"):
         p = os.path.join(cf["tree"], f)
         if os.path.exists(p): parts.append(open(p, encoding="utf-8").read().strip())
-    return "\n\n".join(parts + [f"# {epic['title']}\n\n{epic['data']['shared'].strip()}"])
+    return "\n\n".join(parts + [f"# Rules for every task\n\n{epic['data']['shared'].strip()}"])
 
 
-def ticket(i, wt, minutes):
+def ticket(i, wt, minutes, epic=None):
     d = i["data"]; lines = lambda v: "\n".join(f"- {x}" for x in v) if isinstance(v, list) else str(v)
-    t = [f"# Task: {i['title']}", f"Goal: {d['goal']}", f"Why: {d['why']}", "Change only these files:\n" + lines(d["change"]), "Leave alone: " + lines(d["leave"]), "Example:\n" + lines(d["example"])]
+    t = [f"# Task: {i['title']}", f"Goal: {d['goal']}"]
+    if epic and epic["data"].get("about"): t.append(f"Epic: {epic['title']}. {epic['data']['about']}")
+    t += [f"Why: {d['why']}", "Change only these files:\n" + lines(d["change"]), "Leave alone: " + lines(d["leave"]), "Example:\n" + lines(d["example"])]
     if d.get("edges"): t.append("Edge cases:\n" + lines(d["edges"]))
     t += [f"Test: {d['test']}", f"Proof, must pass: `{d['proof']}`", f"Stop after {minutes} minutes and say what is missing. Do not commit.", f"Work only in the folder {wt} and run every command there."]
     if d.get("tried"): t.append("Tried before:\n" + lines(d["tried"]))
@@ -255,14 +266,16 @@ def warm(L, lane, epic, text):
     if L["kind"] != "opencode": return None
     digest = hashlib.sha256(text.encode()).hexdigest()
     with WARMING:
-        with db() as c: r = c.execute("select * from warm where epic=? and lane=?", (epic["key"], lane)).fetchone()
-        if r and r["digest"] == digest: return r["session"]
-        if r: forget(L, r["session"])
+        with db() as c: r = c.execute("select * from warm where lane=? and digest=?", (lane, digest)).fetchone()
+        if r: return r["session"]
+        with db() as c: old = c.execute("select * from warm where lane=?", (lane,)).fetchall()
+        for o in old: forget(L, o["session"])
+        with db() as c: c.execute("delete from warm where lane=?", (lane,))
         folder = L["base"].replace("~", sh(L.get("host"), "echo $HOME").stdout.strip()) + "/warm"
         sh(L.get("host"), f"mkdir -p {folder}; cd {folder}; test -d .git || git init -q", ok=True)
         p, s, _, _ = ask(L, folder, text + "\n\nTasks follow. For now answer with the one word: read. Use no tool.", 3)
         if not s: raise Refused(f"no session from {lane}: {(p.stderr or p.stdout)[-300:]}")
-        with db() as c: c.execute("insert or replace into warm values(?,?,?,?)", (epic["key"], lane, digest, s))
+        with db() as c: c.execute("insert or replace into warm values(?,?,?,?)", ("all", lane, digest, s))
         return s
 
 
@@ -286,7 +299,7 @@ def run(key, lane):
         if cf.get("prepare"): sh(host, cf["prepare"], wt, 5, ok=True)
         proof = lambda: sh(host, d["proof"], wt, 15)
         if not d.get("starts_green") and proof().returncode == 0: result = "bad ticket"; raise Refused("the proof passes before the change")
-        text = prefix(cf, epic); s = warm(L, lane, epic, text); body = ticket(item, wt, minutes)
+        text = prefix(cf, epic); s = warm(L, lane, epic, text); body = ticket(item, wt, minutes, epic)
         p, session, steps, say = ask(L, wt, body if s else text + "\n\n" + body, minutes, s)
         if p.returncode == 142 and session: raise Refused(f"time is up after {minutes} minutes and {len(steps)} steps")
         if not steps: result = "no answer"; raise Refused(f"the agent gave nothing (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-300:]}")
@@ -391,12 +404,25 @@ def back(key, why):
 
 # ---- looking at it
 
+def task_states(c, key):
+    return [r[0] for r in c.execute("with recursive k(key) as (select ? union select item.key from item join k on item.parent=k.key) select state from k join item using(key) where level='task'", (key,))]
+
+
+def count_states(states):
+    done, ideas, dropped = states.count("done"), states.count("idea"), states.count("dropped")
+    return done, len(states) - done - ideas - dropped, ideas, dropped
+
+
+def count_text(n):
+    return f"{n[0]} done, {n[1]} open, {n[2]} ideas, {n[3]} dropped"
+
+
 def status():
     out = []
     with db() as c:
         for m in c.execute("select * from item where level='milestone' order by ord").fetchall():
-            kin = [r[0] for r in c.execute("with recursive k(key) as (select ? union select item.key from item join k on item.parent=k.key) select state from k join item using(key) where level='task'", (m["key"],))]
-            out.append(f"{m['key']} {m['title']}: " + (", ".join(f"{kin.count(s)} {s}" for s in STATES if s in kin) or "no tasks yet") + f"; {len(kin)} in all")
+            n = count_states(task_states(c, m["key"]))
+            out.append(f"{m['key']} {m['title']}: " + (count_text(n) if sum(n) else "no tasks yet"))
         for r in c.execute("select key,held_by,until from item where state='taken'"): out.append(f"  taken: {r['key']} by {r['held_by']}")
         for r in c.execute("select lane,count(*) n,sum(result='review') good,avg(minutes) m,sum(new) new,sum(cached) cached,sum(out) o from run group by lane"):
             line = f"  {r['lane']}: {r['n']} runs, {r['good']} passed, {r['m']:.1f} min each, tokens new {r['new']:,} cached {r['cached']:,} out {r['o']:,}"
@@ -413,6 +439,34 @@ def status():
         lost = [l for l in git(cf["tree"], "log", "--format=%H %s", "--grep", "^[A-Z][A-Z0-9.-]*: ", f"origin/main..{cf['branch']}", ok=False).splitlines() if l.split()[0] not in known]
         out += [f"  commit without a task: {l[:100]}" for l in lost]
     except (OSError, sqlite3.Error): pass
+    return "\n".join(out) or "empty"
+
+
+def epics(key=None):
+    out = []
+    with db() as c:
+        def milestone_line(m):
+            n = count_states(task_states(c, m["key"]))
+            return f"{m['key']} {m['title']}: " + (count_text(n) if sum(n) else "no tasks yet")
+        def epic_line(e):
+            n = count_states(task_states(c, e["key"]))
+            state = "empty" if not sum(n) else ("open" if n[1] + n[2] else "done")
+            return f"  {e['key']} {e['title']}: {state}; {count_text(n)}"
+        def under(parent):
+            return [epic_line(e) for e in c.execute("select * from item where level='epic' and parent=? order by ord", (parent,)).fetchall()]
+        if key:
+            i = get(c, key)
+            if i["level"] == "milestone":
+                out.append(milestone_line(i)); out.extend(under(key))
+            elif i["level"] == "epic":
+                out.append(epic_line(i))
+                rows = c.execute("with recursive k(key) as (select ? union select item.key from item join k on item.parent=k.key) select item.* from k join item using(key) where level='task' and state not in ('done','dropped') order by ord", (key,)).fetchall()
+                out.extend(f"    {r['key']} {r['state']} {r['title']}" for r in rows)
+            else:
+                raise Refused(f"{key} is not a milestone or an epic")
+        else:
+            for m in c.execute("select * from item where level='milestone' order by ord").fetchall():
+                out.append(milestone_line(m)); out.extend(under(m["key"]))
     return "\n".join(out) or "empty"
 
 
@@ -467,10 +521,15 @@ def push():
     git(T, "-c", "credential.helper=", "-c", f"credential.helper={helper}", "push", "-q", "origin", cf["branch"]); return "pushed as " + cf["account"]
 
 
+def add_quiet(items):
+    with contextlib.redirect_stdout(io.StringIO()): add(items)
+    return "added"
+
+
 TOOLS = {"status": ("State of all milestones, tasks in work, tokens for each lane.", {}, lambda a: status()),
          "list": ("Items, all or of one state: " + ", ".join(STATES), {"state": "string"}, lambda a: listing(a.get("state"))),
          "show": ("One item with its runs and what its template misses.", {"key": "string"}, lambda a: show(a["key"])),
-         "add": ("Adds or changes items. A task needs: key, parent, title, goal, why, change[], leave, example, edges['case -> answer'], proof, test, after[].", {"items": "array"}, lambda a: add(a["items"]) or "added"),
+         "add": ("Adds or changes items. A task needs: key, parent, title, goal, why, change[], leave, example, edges['case -> answer'], proof, test, after[].", {"items": "array"}, lambda a: add_quiet(a["items"])),
          "ready": ("Marks tasks as ready, or says what is missing.", {"keys": "array"}, lambda a: ready(a["keys"]) or "ready"),
          "finish": ("Merges a task in review after proof and complete check.", {"key": "string"}, lambda a: finish(a["key"]))}
 
@@ -537,6 +596,7 @@ def main(a):
         case ["list", *s]: print(listing(*s[:1]))
         case ["show", k]: print(show(k))
         case ["status"]: print(status())
+        case ["epics", *k]: print(epics(*k[:1]))
         case ["run", k, *l]: 
             l = l[0] if l else next(iter(config()["lanes"]))
             with reach([config()["lanes"][l]]): r = run(k, l)

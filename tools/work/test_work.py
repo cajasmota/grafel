@@ -34,7 +34,10 @@ def refused(f, word):
 
 state = lambda k: json.loads(work.show(k))
 work.add([{"key": "M0", "level": "milestone", "title": "first"}, {"key": "E1", "level": "epic", "parent": "M0", "title": "epic", "shared": "Rules."}, task("T1", "solves"), task("T2", "strays"), task("T3", "guesses", proof=""), task("T4", "solves", after=["T1"], proof="grep -c two a.txt | grep -q 2")])
-refused(lambda: work.ready(["T3"]), "proof is empty"); work.add(task("T3", "guesses", goal="which line?")); refused(lambda: work.ready(["T3"]), "open question"); work.add(task("T3", "guesses"))
+refused(lambda: work.add({"key": "T960", "title": "no parent"}), "T960: name the epic (parent); work epics shows them")
+refused(lambda: work.add(task("T961", "under milestone", parent="M0")), "parent")
+refused(lambda: work.add(task("T962", "under task", parent="T1")), "parent")
+refused(lambda: work.ready(["T3"]), "proof is empty"); r3 = task("T3", "guesses", goal="which line?"); r3.pop("parent"); work.add(r3); assert state("T3")["parent"] == "E1"; refused(lambda: work.ready(["T3"]), "open question"); work.add(task("T3", "guesses"))
 work.ready(["T1", "T2", "T3", "T4"]); refused(lambda: work.take("T4", "x"), "waits"); refused(lambda: work.finish("T1"), "is ready")
 # taken once only; free again when nobody shows a sign of life
 work.take("T1", "x"); refused(lambda: work.take("T1", "x"), "held by x")
@@ -55,7 +58,7 @@ assert state("T6")["state"] == state("T7")["state"] == "review"; assert work.fin
 assert g("worktree", "list").count("\n") == 1 and "task/" not in g("branch", "-a") and g("status", "--porcelain") == ""
 calls = open(T + "/calls").read(); assert calls.count("--fork") == calls.count("session delete fork"), calls; assert sum(l.startswith("run") and "--fork" not in l for l in calls.splitlines()) == 2, "one shared session for each lane"
 o = subprocess.run([sys.executable, work.__file__, "mcp"], input="\n".join(json.dumps(x) for x in ({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "status"}})), capture_output=True, text=True).stdout.splitlines()
-assert len(json.loads(o[1])["result"]["tools"]) == 6 and "first: 2 idea" in o[2], o
+assert len(json.loads(o[1])["result"]["tools"]) == 6 and "first: 2 done, 3 open, 2 ideas, 0 dropped" in o[2], o
 # what agents reach over HTTP: they may propose, and nothing that moves a task
 import urllib.request
 cf = work.config(); s = __import__("socket").socket(); s.bind(("127.0.0.1", 0)); cf["port"] = s.getsockname()[1]; s.close(); json.dump(cf, open(T + "/dev/config.json", "w"))
@@ -63,4 +66,31 @@ post = lambda **q: json.load(urllib.request.urlopen(urllib.request.Request(f"htt
 with work.reach([]):
     assert {t["name"] for t in post(method="tools/list")["tools"]} == {"status", "list", "show", "propose"}
     assert "P001" in str(post(method="tools/call", params={"name": "propose", "arguments": {"key": "T7", "title": "found", "why": "seen"}})) and state("P001")["state"] == "idea" and state("P001")["data"]["found_by"] == "T7"
+# epics: counts through stories; a key narrows to one milestone or epic
+work.add([{"key": "M1", "level": "milestone", "title": "second"},
+          {"key": "E2", "level": "epic", "parent": "M1", "title": "second epic", "shared": "Rules."},
+          {"key": "S1", "level": "story", "parent": "E2", "title": "a story"}])
+work.add([task("T10", "done", parent="S1"), task("T11", "dropped", parent="S1"), task("T12", "idea", parent="S1"), task("T13", "ready", parent="S1")])
+work.settle("T10", "done"); work.settle("T11", "dropped"); work.settle("T13", "ready")
+out = work.epics()
+assert "M1 second: 1 done, 1 open, 1 ideas, 1 dropped" in out, out
+assert "  E2 second epic: open; 1 done, 1 open, 1 ideas, 1 dropped" in out, out
+assert "M0 first:" in out, out
+m1 = work.epics("M1"); assert m1.startswith("M1 second:") and "M0 " not in m1, m1
+e2 = work.epics("E2"); assert "E2 second epic: open;" in e2 and "T12" in e2 and "T13" in e2 and "T10" not in e2 and "T11" not in e2, e2
+assert "M1 second: 1 done, 1 open, 1 ideas, 1 dropped" in work.status()
+refused(lambda: work.epics("T1"), "not a milestone or an epic")
+assert "Epic: second epic. All about it." in work.ticket({"title": "x", "data": task("T14", "x", parent="S1")}, "/wt", 10, {"title": "second epic", "data": {"about": "All about it."}})
+work.add({"key": "E3", "level": "epic", "parent": "M1", "title": "empty epic", "shared": "Rules."})
+assert "  E3 empty epic: empty; 0 done, 0 open, 0 ideas, 0 dropped" in work.epics("M1")
+# two epics with the same shared text share one warm session
+warm_calls = lambda: [l for l in open(T + "/calls").read().splitlines() if l.startswith("run") and "--fork" not in l]
+n = len(warm_calls()); Lz = lane(1)
+with work.db() as c: e1, e2 = work.get(c, "E1"), work.get(c, "E2")
+p1, p2 = work.prefix(cf, e1), work.prefix(cf, e2)
+assert p1 == p2 and "# Rules for every task" in p1, p1
+s1 = work.warm(Lz, "z", e1, p1); s2 = work.warm(Lz, "z", e2, p2)
+assert s2 == s1 and len(warm_calls()) == n + 1, (s1, s2, warm_calls())
+with work.db() as c: rows = [tuple(r) for r in c.execute("select epic, digest from warm where lane='z'")]
+assert len(rows) == 1 and rows[0][0] == "all", rows
 subprocess.run(["rm", "-rf", T]); print("all right")
