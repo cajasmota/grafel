@@ -1,0 +1,37 @@
+/// WebSocket clients: an address that `new WebSocket(url)` asks for.
+namespace grafel.values
+
+fn ws_name_ok(name: str) -> bool {
+    name == "WebSocket" || name == "ReconnectingWebSocket"
+}
+
+fn ws_client(st: Eval, cv: u32, name: str) -> bool {
+    if val_kind(st.vs, cv) != K_LIB { return false }
+    if text_at(st.vs, val_a(st.vs, cv)) != "websocket" { return false }
+    if ws_name_ok(name) { return true }
+    let n = val_len(st.vs, cv)
+    if n == 0 { return false }
+    ws_name_ok(text_at(st.vs, val_child(st.vs, cv, n - 1)))
+}
+
+pub fn lib_websocket(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let name = tree_name(at(mut ld, ix, fsi).tree, n)
+    let cv = lookup(mut st, ix, mut ld, tails, name.clone(), fsi, fi, 0, n)
+    if !ws_client(st, cv, name) { return [] }
+    let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, 0)
+    if pos.len() == 0 { return [] }
+    let out: Vec<LRow> = [LRow { gives: "http", verb: s(mut st.vs, "WS"), addr: pos[0], lib: "websocket",
+        line: 0, event: "", handler: NONE, when: NONE }]
+    out
+}
+
+pub fn lib_websocket_file(ix: Index, fid: u32) -> bool {
+    if !grafel.languages.web_globals(ix.files[fid.to_u64()].lang.clone()) { return false }
+    if ix_has_callname(ix, fid, "WebSocket") || ix_has_callname(ix, fid, "ReconnectingWebSocket") { return true }
+    for i in 0..ix.imports[fid.to_u64()].len() {
+        let (_, modn, _) = ix_import_at(ix, fid, i)
+        if modn == "ws" || modn == "reconnecting-websocket" { return true }
+    }
+    false
+}

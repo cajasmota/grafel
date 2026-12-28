@@ -69,6 +69,7 @@ fn seed_files(ix: Index, aws: AwsRules, hr: HttpRules, tails: Map<(str, str), Ve
             }
         }
         if lang == "typescript" && fetch_name != "" && ix_has_callname(ix, si.to_u32(), fetch_name.clone()) { hit = true }
+        if lib_websocket_file(ix, si.to_u32()) { hit = true }
         if hit { out.push(si.to_u32()) }
         if ohit { offer_seed.push(si.to_u32()) }
     }

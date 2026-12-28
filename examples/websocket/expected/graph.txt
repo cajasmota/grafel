@@ -1,0 +1,76 @@
+NoteConsumer -EXTENDS-> outside ext:AsyncWebsocketConsumer  :4
+NoteConsumer.connect -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.accept  :6
+NoteConsumer.connect -IMPLEMENTS-> http:WS:/ws/notes  :5
+NoteConsumer.disconnect -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.close  :12
+NoteConsumer.disconnect -IMPLEMENTS-> http:WS:/ws/notes  :5
+NoteConsumer.receive -CALLS-> save_note  :9
+NoteConsumer.receive -IMPLEMENTS-> http:WS:/ws/notes  :5
+RoomConsumer -EXTENDS-> outside ext:AsyncWebsocketConsumer  :19
+RoomConsumer.connect -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.accept  :21
+RoomConsumer.connect -IMPLEMENTS-> http:WS:/ws/room/{name}  :6
+consumers.py -IMPORTS-> outside ext:channels.generic.websocket  :1
+endpoint http:WS:/ws/fallback  -:0
+endpoint http:WS:/ws/notes  server/notes/routing.py:5  [channels-asgi]
+endpoint http:WS:/ws/room/{name}  server/notes/routing.py:6  [channels-asgi]
+fact fromSetting base = ${VITE_CHAT_WS}
+fact unknown calls left out = 1
+fact useNotes base = ${VITE_CORE_WS}
+fact useWebSocket calls left out = 2
+field routing.py.websocket_urlpatterns: -  :0
+file __init__.py  -:0
+file consumers.py  -:0
+file direct.js  -:0
+file env-fallback.js  -:0
+file local.js  -:0
+file node.js  -:0
+file protocol.js  -:0
+file reconnect.js  -:0
+file routing.py  -:0
+file unknown.js  -:0
+file useNotes.js  -:0
+file useWebSocket.js  -:0
+fromSetting -REQUESTS-> http:WS:/ws/notes  :1
+fromText -REQUESTS-> http:WS:/ws/fallback  :2
+function NoteConsumer.connect  server/notes/consumers.py:5
+function NoteConsumer.disconnect  server/notes/consumers.py:11
+function NoteConsumer.receive  server/notes/consumers.py:8
+function RoomConsumer.connect  server/notes/consumers.py:20
+function WebSocket.constructor  web/local.js:2
+function fromSetting  web/env-fallback.js:1
+function fromText  web/env-fallback.js:2
+function localSocket  web/local.js:4
+function nodeClient  web/node.js:2
+function nodeNotes  web/node.js:3
+function open  web/direct.js:1
+function reconnect  web/reconnect.js:2
+function reconnectNotes  web/reconnect.js:3
+function save_note  server/notes/consumers.py:15
+function server  web/node.js:4
+function unknown  web/unknown.js:1
+function unknownCall  web/unknown.js:5
+function useNotes  web/useNotes.js:2
+function useWebSocket  web/useWebSocket.js:1
+function withProtocol  web/protocol.js:1
+http:WS:/ws/notes -ROUTES_TO-> NoteConsumer  :5
+http:WS:/ws/room/{name} -ROUTES_TO-> RoomConsumer  :6
+localSocket -CREATES-> WebSocket  :4
+node.js -IMPORTS-> outside ext:ws  :1
+nodeNotes -CALLS-> nodeClient  :3
+nodeNotes -REQUESTS-> http:WS:/ws/notes  :3
+open -REQUESTS-> http:WS:/ws/room/{name}  :1
+reconnect.js -IMPORTS-> outside ext:reconnecting-websocket  :1
+reconnectNotes -CALLS-> reconnect  :3
+reconnectNotes -REQUESTS-> http:WS:/ws/notes  :3
+routing.py -CALLS-> outside ext:channels.generic.websocket.AsyncWebsocketConsumer.as_asgi  :5
+routing.py -CALLS-> outside ext:django.urls.path.path  :6
+routing.py -CALLS-> outside ext:django.urls.re_path.re_path  :5
+routing.py -IMPORTS-> consumers.py  :1
+routing.py -IMPORTS-> outside ext:django.urls  :1
+type NoteConsumer  server/notes/consumers.py:4
+type RoomConsumer  server/notes/consumers.py:19
+type WebSocket  web/local.js:1
+unknownCall -CALLS-> unknown  :6
+useNotes -CALLS-> useWebSocket  :2
+useNotes -REQUESTS-> http:WS:/ws/notes  :2
+useNotes.js -IMPORTS-> useWebSocket.js  :1
+withProtocol -REQUESTS-> http:WS:/ws/notes  :1

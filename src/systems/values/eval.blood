@@ -591,8 +591,9 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             .None => {}
         }
     }
-    if grafel.languages.web_globals(slang.clone()) && (name == "fetch" || name == "window" || name == "globalThis") {
+    if grafel.languages.web_globals(slang.clone()) && (name == "fetch" || name == "window" || name == "globalThis" || name == "WebSocket") {
         if name == "fetch" { return lib(mut st.vs, "fetch", []) }
+        if name == "WebSocket" { return lib(mut st.vs, "websocket", []) }
         return ext(mut st.vs, "window")
     }
     u(mut st.vs, "global")

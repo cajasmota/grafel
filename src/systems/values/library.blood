@@ -439,7 +439,9 @@ pub fn library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let out: Vec<LRow> = []
     if tree_kind(at(mut ld, ix, fsi).tree, n) == KIND_NEW {
-        return queue_library(mut st, ix, mut ld, tails, n, fsi, fi)
+        out = queue_library(mut st, ix, mut ld, tails, n, fsi, fi)
+        for r in lib_websocket(mut st, ix, mut ld, tails, n, fsi, fi) { out.push(r.clone()) }
+        return out
     }
     if tree_kind(at(mut ld, ix, fsi).tree, n) == KIND_CALL && aws_file {
         out = lib_aws_call(mut st, ix, mut ld, tails, aws, n, fsi, fi)

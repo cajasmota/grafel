@@ -256,7 +256,7 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
                 } else if t.kind == TOK_TEXT {
                     let up = upper_ascii(t.text.clone())
                     if up == "GET" || up == "POST" || up == "PUT" || up == "PATCH" || up == "DELETE"
-                        || up == "HEAD" || up == "OPTIONS" {
+                        || up == "HEAD" || up == "OPTIONS" || up == "WS" {
                         x = up
                     }
                 }

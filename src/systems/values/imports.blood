@@ -211,6 +211,7 @@ fn http_module(mod: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs
     if mod == "node-fetch" { return .Some("fetch") }
     if mod == "isomorphic-fetch" { return .Some("fetch") }
     if mod == "cross-fetch" { return .Some("fetch") }
+    if mod == "ws" || mod == "reconnecting-websocket" { return .Some("websocket") }
     .None
 }
 
