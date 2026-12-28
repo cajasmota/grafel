@@ -14,26 +14,17 @@
  "src/core/packs.blood": {
   "languages named": 5
  },
- "src/documents/xml.blood": {
-  "repeated functions": 1
- },
  "src/facts/extract_syntax.blood": {
   "tasks named": 1
  },
  "src/facts/grammar.blood": {
   "languages named": 4
  },
- "src/facts/reuse.blood": {
-  "repeated functions": 1
- },
  "src/facts/runs.blood": {
   "languages named": 2
  },
  "src/facts/sources.blood": {
   "languages named": 7
- },
- "src/facts/stamps.blood": {
-  "repeated functions": 1
  },
  "src/facts/write.blood": {
   "languages named": 1
@@ -42,41 +33,17 @@
   "languages named": 4,
   "tasks named": 1
  },
- "src/index/log.blood": {
-  "repeated functions": 1
- },
  "src/index/steps_parts.blood": {
   "languages named": 1
  },
- "src/languages/java/link_infer.blood": {
-  "repeated functions": 1
- },
- "src/languages/python/link_infer.blood": {
-  "repeated functions": 1
- },
  "src/languages/typescript/link_infer.blood": {
   "repeated functions": 1
- },
- "src/link/facts.blood": {
-  "repeated functions": 1
- },
- "src/link/rules_text.blood": {
-  "repeated functions": 1
- },
- "src/questions/ask.blood": {
-  "repeated functions": 1
- },
- "src/questions/check.blood": {
-  "repeated functions": 2
  },
  "src/store/db_edit_files.blood": {
   "languages named": 1
  },
  "src/store/db_files.blood": {
   "languages named": 1
- },
- "src/store/search.blood": {
-  "repeated functions": 1
  },
  "src/systems/cdk/aws.blood": {
   "languages named": 1
@@ -95,15 +62,6 @@
  },
  "src/systems/documents/cloudformation_code.blood": {
   "languages named": 5
- },
- "src/systems/documents/liquibase.blood": {
-  "repeated functions": 1
- },
- "src/systems/documents/openapi.blood": {
-  "repeated functions": 2
- },
- "src/systems/documents/unit.blood": {
-  "repeated functions": 1
  },
  "src/systems/values/call.blood": {
   "languages named": 3
@@ -136,8 +94,7 @@
   "languages named": 3
  },
  "src/systems/values/needs.blood": {
-  "long comments": 1,
-  "repeated functions": 1
+  "long comments": 1
  },
  "src/systems/values/output.blood": {
   "languages named": 1
@@ -147,9 +104,6 @@
  },
  "src/systems/values/sites.blood": {
   "languages named": 2
- },
- "src/systems/values/tree.blood": {
-  "repeated functions": 1
  },
  "src/systems/values/wrappers.blood": {
   "languages named": 2
