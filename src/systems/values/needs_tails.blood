@@ -1,0 +1,21 @@
+namespace grafel.values
+/// A need with the offers found for it; all of them are looked at before an open endpoint is written.
+struct Pending {
+    uid: [u8; 16],
+    code: u32,
+    m: NeedMatch,
+    nd: Need,
+}
+/// The place of a call: its function, its line and its verb. Needs of one call share it.
+fn needs_call_key(nd: Need) -> str {
+    "${nd.gid}|${nd.line}|${nd.verb}"
+}
+/// True when `tail` is the last parts of `whole`: `/search` is the tail of `/orders/search`, and `/` is the tail of any address.
+fn needs_is_tail(tail: [str], whole: [str]) -> bool {
+    if tail.len() > whole.len() { return false }
+    let at = whole.len() - tail.len()
+    for i in 0..tail.len() {
+        if tail[i] != whole[at + i] { return false }
+    }
+    true
+}

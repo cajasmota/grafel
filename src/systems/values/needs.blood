@@ -606,7 +606,8 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     let docs_offers = needs_docs_offers(dir.clone(), offers)?
     for o in move docs_offers { offers.push(o) }
     let by_count = needs_by_count(offers)
-    for nd in needs {
+    let pending: Vec<Pending> = []
+    for nd in move needs {
         if needs_is_test(nd.file.clone()) { continue }
         let uid = match grafel.steps.identity(db, nd.gid)? {
             .Some(x) => x,
@@ -614,6 +615,22 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
         }
         let code = grafel.lean.link_line_code(nd.line, needs_source_line(db, nd.gid)?)
         let m = needs_match_offers(nd.verb.clone(), nd.path.clone(), offers, by_count)
+        pending.push(Pending { uid, code, m, nd })
+    }
+    // The paths with an offer, by call: an address without an offer that is the tail of one of them gives no open endpoint.
+    let offered_paths: Map<str, Vec<str>> = []
+    for p in pending.view_of() {
+        if p.m.offers.len() == 0 { continue }
+        let key = needs_call_key(p.nd.clone())
+        let paths = offered_paths.get_cloned(key.clone()) ?? []
+        paths.push(p.nd.path.clone())
+        offered_paths.insert(key, paths)
+    }
+    for p in move pending {
+        let nd = p.nd
+        let uid = p.uid
+        let code = p.code
+        let m = p.m
         if m.offers.len() > 0 {
             let matched = if m.prefix != "" { "without ${m.prefix}" } else { "" }
             let chosen = needs_sort_offers(m.offers)
@@ -659,6 +676,13 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
                 }
             }
             if !did_store {
+                let whole = offered_paths.get_cloned(needs_call_key(nd.clone())) ?? []
+                let mine = needs_segs(nd.path.clone())
+                let tail_of_offer = false
+                for w in whole {
+                    if needs_is_tail(mine.view_of(), needs_segs(w).view_of()) { tail_of_offer = true; break }
+                }
+                if tail_of_offer { continue }
                 let name = "http:${nd.verb}:${nd.path}"
                 let oid = grafel.steps.entity_id("http_endpoint_definition", name.clone(), "", "")
                 if !open_seen.contains(name.clone()) {
