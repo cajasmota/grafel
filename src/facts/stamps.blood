@@ -55,8 +55,25 @@ pub fn same_bytes(a: str, b: str) -> bool needs { std.sys.Fs } fails { std.sys.I
 /// Removes what a killed run left behind: the temporary files of the stages and the sorter's runs. Only for the holder
 /// of the folder's lock: another run's files look the same.
 pub fn sweep(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    sweep_here(dir)?
+    let cross = std.path.join(dir, "cross")
+    if std.sys.Fs.exists(cross.clone())? { sweep_tree(cross)? }
+}
+
+priv fn sweep_here(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     for e in std.sys.Fs.list(dir)? {
         if leftover(e.name) { std.sys.Fs.remove("$dir/${e.name}")? }
+    }
+}
+
+priv fn sweep_tree(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list(dir)? {
+        let path = "$dir/${e.name}"
+        if std.sys.Fs.stat(path.clone())?.kind is .Dir {
+            sweep_tree(path)?
+        } else if leftover(e.name) {
+            std.sys.Fs.remove(path)?
+        }
     }
 }
 
@@ -65,9 +82,10 @@ priv fn leftover(name: str) -> bool {
     let ours: Vec<str> = ["syntax.facts.tmp", "syntax.index.tmp", "syntax.text.tmp", "names.sfx.tmp", "run.record.tmp", "inner.tmp", "graph.stamp.tmp",
         "analysis.ent.tmp", "analysis.com.tmp", "analysis.flw.tmp", "search.idx.tmp", "search.vec.tmp", "all.record.tmp",
         "lean.graph.tmp", "links.tmp", "communities.txt.tmp", "flows.txt.tmp", "cycles.txt.tmp", "modules.txt.tmp",
-        "syntax.extra.tmp", "extra.inputs.tmp", "pages.facts.tmp", "pages.marks.tmp", "lean.facts.tmp", "files.record.tmp", "files.run.tmp", "files.run"]
+        "syntax.extra.tmp", "extra.inputs.tmp", "pages.facts.tmp", "pages.marks.tmp", "lean.facts.tmp", "files.record.tmp", "files.run.tmp", "files.run",
+        "inputs.seen.tmp", "extra.inputs.seen.tmp"]
     for f in old_graph_files() { ours.push("$f.tmp") }
-    if ours.contains(name) || name.ends_with(".seen.tmp") { return true }
+    if ours.contains(name) { return true }
     // Earlier versions wrote through std.sys.Fs.write, which leaves `.<name>.blood-tmp-...` when killed.
     for f in ours { if name.starts_with(".$f.blood-tmp-") { return true } }
     for tag in ["ent.run", "link.run", "ext.run", "links.run", "word.run"] {

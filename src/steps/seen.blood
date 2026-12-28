@@ -145,13 +145,13 @@ pub fn merge(mut c: Concern, r: Concern) {
 }
 
 /// Why the step must run after this edit, and what in it is concerned.
-fn touched(mut e: Edit, out: str, checked: bool, inputs: [str], digests: Map<str, Vec<u8>>) -> Concern
+fn touched(mut e: Edit, out: str, checked: bool, inputs: [str], digests: Map<str, Vec<u8>>, opens: str) -> Concern
     needs { std.sys.Clock, std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let changed = std.path.join(e.dir.clone(), "graph.changed")
     for p in [changed.clone(), seen_path(out), made_for_path(out)] { if !std.sys.Fs.exists(p)? { return all_because("no record of the last run") } }
     fill_changed(mut e)?
     if e.lines[0] != "edit\t${read_lines(made_for_path(out))?[0]}" { return all_because("the last run was for another graph") }
-    if !checked && !grafel.facts.lines_hold("$out/inputs")? { return all_because("a file it read changed") }
+    if !checked && !grafel.facts.lines_hold("$out/inputs", opens)? { return all_because("a file it read changed") }
     let planned: Set<str> = Set.new()
     for i in inputs { planned.insert(i.clone()) }
     let lined: Set<str> = Set.new()

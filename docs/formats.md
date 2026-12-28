@@ -539,7 +539,7 @@ Our own file, written by `grafel index` (both forms) in each output folder, last
 
 **What a reader does:** `grafel index` believes outputs only through the record. `grafel find`, `callers`, `callees` and `serve` do not read the record: they open the graph files and check that their sizes agree.
 
-**Left by a killed run:** `grafel index` removes, right after taking the lock, its own temporary files (`*.tmp` of the stages, `ent.run<n>`, `link.run<n>`, `ext.run<n>`, and the `.blood-tmp-` files of earlier versions). Other files stay.
+**Left by a killed run:** `grafel index` removes, right after taking the lock, its own temporary files (`*.tmp` of the stages, `inputs.seen.tmp`, `extra.inputs.seen.tmp`, `ent.run<n>`, `link.run<n>`, `ext.run<n>`, and the `.blood-tmp-` files of earlier versions), also in `<dir>/cross` and its folders. Other files stay.
 
 **Lock:** `index.lock` in the output folder holds an exclusive advisory lock (`flock`) for the whole `grafel index`. A second run on the folder waits for the release, for at most 60 s, and says `grafel: another run is writing <dir>; waiting for it to finish (at most 60 s)`; then it looks again at what changed, and usually finds nothing to do. `--no-wait` keeps the old answer: it fails at once with `another run is writing <dir>`. Blood 0.0.22 has a blocking lock but no time limit for it, so the wait asks again every 50 ms. The system drops the lock when the process ends, so a killed run never leaves one behind.
 

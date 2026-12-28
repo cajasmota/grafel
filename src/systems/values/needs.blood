@@ -781,9 +781,9 @@ fn needs_plan(dir: str) -> grafel.steps.Plan needs { std.sys.Fs } fails { std.sy
     grafel.steps.Plan { name: "needs", dir: dir.clone(), inputs: needs_inputs(dir)?, outs: ["open.txt", "handlers"], checked: false, fresh: true }
 }
 pub fn needs_unit(root: str, dir: str, files: str = "", no_calls: bool = false) -> bool
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
-    let .Some(running) = grafel.steps.begin(needs_plan(dir)?)? else { return false }
+    let .Some(running) = grafel.steps.begin(needs_plan(dir)?, std.sys.Env.var("GRAFEL_OPENS") ?? "")? else { return false }
     let seen = needs_write(root, dir, running.out.clone(), running.concern.clone(), no_calls)?
     grafel.steps.end(move running, .Some(seen))?
     true

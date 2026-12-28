@@ -63,7 +63,7 @@ priv fn system_stale(name: str, root: str, dir: str, given: str, langs: [str], n
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Usage, std.sys.IoError, grafel.rules.BadRule, grafel.wire.Corrupt } {
     match plan_of(name, root, dir, given, langs, names)? {
         .None => true,
-        .Some(p) => !grafel.steps.holds(p),
+        .Some(p) => !grafel.steps.holds(p, std.sys.Env.var("GRAFEL_OPENS") ?? ""),
     }
 }
 
@@ -95,9 +95,9 @@ priv fn idle_seen(langs: [str]) -> grafel.steps.Seen {
 }
 
 /// An idle step writes empty outputs: it changes no node and no link.
-priv fn idle_unit(dir: str, name: str, langs: [str]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+priv fn idle_unit(dir: str, name: str, langs: [str]) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
-    let .Some(running) = grafel.steps.begin(idle_plan(dir, name, langs)?)? else { return false }
+    let .Some(running) = grafel.steps.begin(idle_plan(dir, name, langs)?, std.sys.Env.var("GRAFEL_OPENS") ?? "")? else { return false }
     let out = running.out.clone()
     grafel.facts.write_publish("$out/entities.facts", [])?
     grafel.facts.write_publish("$out/links.facts", [])?

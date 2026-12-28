@@ -361,7 +361,7 @@ priv fn others_same(dir: str, lang: str) -> bool needs { std.sys.Fs } {
         let names: Vec<str> = []
         for l in text.lines() { if l != "" { names.push(l.clone()) } }
         let snap = grafel.facts.unit_snap(names.clone())?
-        grafel.facts.unit_same("$dir/resolve.others", grafel.facts.unit_head("others $lang"), snap.view_of(), names, "", [])
+        grafel.facts.unit_same("$dir/resolve.others", grafel.facts.unit_head("others $lang"), snap.view_of(), names, [])
     } catch { _ => false }
 }
 

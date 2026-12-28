@@ -60,17 +60,56 @@ test "lines seen: second and third runs without a change open none of the list's
     }
 }
 
+/// MemFs reports no status-change time, so set a different one in the seen stamps to see it compared.
+priv fn lh_seen_changed(dir: str, list: str, changed: u64) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read(list.clone())?
+    let b = std.bytes.Bytes.new()
+    b.push_str("GPLN1")
+    b.push_bytes(std.crypto.sha256(raw.view_of()))
+    grafel.wire.put_uvarint(mut b, 10000000000)
+    for n in ["a", "b", "c"] {
+        let .Some(s) = stamp_at("$dir/$n")? else { return }
+        put_stamp(mut b, Stamp { len: s.len, mtime: s.mtime, changed: changed, inode: s.inode, dev: s.dev })
+    }
+    grafel.files.seal("$list.seen", mut b)?
+}
+
 test "lines seen: other content of the same length with the old mtime back is noticed" {
-    provide { std.sys.Host } {
-        let tmp = std.test.TempDir.with_prefix("lines")?
-        defer std.test.TempDir.close_quiet(move tmp)
-        let base = std.test.TempDir.path(tmp)
-        lh_write_three(base.clone(), 1000000000)?
-        let list = lh_list(base.clone())?
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        lh_write_three("/d", 1000000000)?
+        let list = lh_list("/d")?
         assert lines_hold(list.clone())?
-        std.sys.Fs.write("$base/a", std.bytes.of_str("omega"))?
-        lh_set_mtime("$base/a", 1000000000)?
+        lh_seen_changed("/d", list.clone(), 1)?
+        std.sys.Clock.Test.advance(std.time.nanos(10000000000))
+        let fd = std.sys.Fs.open("/d/a", .ReadWrite)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let _ = std.sys.Fs.write_at(fd, 0, std.bytes.of_str("omega"))?
+        lh_set_mtime("/d/a", 1000000000)?
         assert !lines_hold(list)?
+    }
+}
+
+test "sweep removes only inputs.seen.tmp and extra.inputs.seen.tmp, also under cross" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/i/cross/cdk")?
+        std.sys.Fs.make_dir_all("/i/typescript")?
+        for p in ["/i/inputs.seen.tmp", "/i/extra.inputs.seen.tmp", "/i/notes.seen.tmp",
+            "/i/cross/inputs.seen.tmp", "/i/cross/cdk/inputs.seen.tmp", "/i/cross/cdk/extra.inputs.seen.tmp", "/i/cross/cdk/notes.seen.tmp",
+            "/i/typescript/extra.inputs.seen.tmp", "/i/typescript/notes.seen.tmp"] {
+            std.sys.Fs.write(p, std.bytes.of_str(""))?
+        }
+        grafel.facts.sweep("/i")?
+        assert !std.sys.Fs.exists("/i/inputs.seen.tmp")?
+        assert !std.sys.Fs.exists("/i/extra.inputs.seen.tmp")?
+        assert std.sys.Fs.exists("/i/notes.seen.tmp")?
+        assert !std.sys.Fs.exists("/i/cross/inputs.seen.tmp")?
+        assert !std.sys.Fs.exists("/i/cross/cdk/inputs.seen.tmp")?
+        assert !std.sys.Fs.exists("/i/cross/cdk/extra.inputs.seen.tmp")?
+        assert std.sys.Fs.exists("/i/cross/cdk/notes.seen.tmp")?
+        grafel.facts.sweep("/i/typescript")?
+        assert !std.sys.Fs.exists("/i/typescript/extra.inputs.seen.tmp")?
+        assert std.sys.Fs.exists("/i/typescript/notes.seen.tmp")?
     }
 }
 

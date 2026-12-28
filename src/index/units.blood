@@ -40,7 +40,7 @@ priv fn cdk_plan(dir: str, cdk: str, langs: [str]) -> grafel.steps.Plan needs { 
 priv fn cdk_unit(root: str, dir: str, cdk: str, langs: [str], files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat, std.tasks.Tasks, grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, bloody.sqlite.DbError }
 {
-    let .Some(running) = grafel.steps.begin(cdk_plan(dir, cdk, langs)?)? else { return false }
+    let .Some(running) = grafel.steps.begin(cdk_plan(dir, cdk, langs)?, std.sys.Env.var("GRAFEL_OPENS") ?? "")? else { return false }
     let seen = cdk_write(root, dir, cdk, langs, running.out.clone(), files)?
     grafel.steps.end(move running, seen)?
     true
@@ -220,11 +220,12 @@ pub fn steps_due(root: str, dir: str, cdk: str, langs: [str], files: str) -> boo
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, bloody.sqlite.DbError } {
     let names = grafel.files.names(root, files)?
     let edit = grafel.steps.edit_new(dir.clone())
+    let opens = std.sys.Env.var("GRAFEL_OPENS") ?? ""
     let due: Vec<str> = []
     for name in systems() {
         let is_due = match plan_of(name.clone(), root, dir, cdk, langs, names.view_of())? {
             .None => true,
-            .Some(p) => judge_due(p, dir, due.view_of(), mut edit)?,
+            .Some(p) => judge_due(p, dir, due.view_of(), mut edit, opens.clone())?,
         }
         if is_due { due.push(name.clone()) }
     }
@@ -233,12 +234,12 @@ pub fn steps_due(root: str, dir: str, cdk: str, langs: [str], files: str) -> boo
 }
 
 /// Whether a step is due: it is when it reads the folder of a due step, else its own judgement says so. A kept step is finished here.
-priv fn judge_due(p: grafel.steps.Plan, dir: str, due: [str], mut edit: grafel.steps.Edit) -> bool
+priv fn judge_due(p: grafel.steps.Plan, dir: str, due: [str], mut edit: grafel.steps.Edit, opens: str) -> bool
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     if reads_due(p, dir, due) { return true }
     if grafel.steps.due_unread(p)? { return true }
     let snap = grafel.steps.snap_of(p)?
-    match grafel.steps.judge(p, snap.view_of(), mut edit)? {
+    match grafel.steps.judge(p, snap.view_of(), mut edit, opens)? {
         .Held => {
             grafel.steps.say_again(p)?
             false
