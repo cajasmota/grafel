@@ -57,7 +57,7 @@ fn docs_lean_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.Io
 /// would make this step due in the next one.
 fn docs_entity_files(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = []
-    for step in ["cdk", "needs"] {
+    for step in ["cdk"] {
         let p = std.path.join(dir, "cross/$step/entities.facts")
         if std.sys.Fs.exists(p)? { out.push(p) }
     }

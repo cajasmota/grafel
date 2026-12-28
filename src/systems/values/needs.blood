@@ -27,6 +27,8 @@ struct Offer {
     file: str,
     fixed: u32,
     segs: Vec<str>,
+    /// Written in a document (OpenAPI), not offered by code of the graph.
+    described: bool,
 }
 struct NeedMatch {
     offers: Vec<Offer>,
@@ -164,7 +166,7 @@ fn needs_by_count(offers: [Offer]) -> Vec<Vec<u64>> {
 }
 /// The offers that fit an address best. More than five are no answer: the address is too common to say whose it is.
 /// Only offers with as many parts as the address can fit, so `by_count` is read for that count alone.
-fn needs_find_offers(verb: str, need_segs: [str], offers: [Offer], by_count: [Vec<u64>]) -> Vec<Offer> {
+fn needs_find_offers(verb: str, need_segs: [str], left: [str], offers: [Offer], by_count: [Vec<u64>]) -> Vec<Offer> {
     let best: u32 = 0
     let all: Vec<Offer> = []
     let want = need_segs.len()
@@ -174,6 +176,7 @@ fn needs_find_offers(verb: str, need_segs: [str], offers: [Offer], by_count: [Ve
         if offers[i].verb != verb && offers[i].verb != "ANY" && verb != "ANY" { continue }
         let .Some(n) = needs_fit(need_segs, offers[i].segs.view_of()) else { continue }
         if n < best { continue }
+        if left.len() > 0 && !needs_prefix_fits(offers[i], left) { continue }
         if n > best { best = n; all.clear() }
         all.push(offers[i].clone())
     }
@@ -185,23 +188,36 @@ fn needs_join_segs(segs: [str], from: u64) -> str {
     for i in from..segs.len() { out.push(segs[i].clone()) }
     if out.len() == 0 { "/".clone() } else { std.text.join(out, "/") }
 }
+/// A gateway puts the name of the service in front, and a document does not know it: `left` has to name the folder of the document.
+fn needs_prefix_fits(o: Offer, left: [str]) -> bool {
+    if !o.described { return true }
+    let file = grafel.syntax.ascii_lower(o.file.clone())
+    let named = false
+    for s in left {
+        let version = s.len() >= 2 && s.byte(0) == 'v' && s.byte(1) >= '0' && s.byte(1) <= '9'
+        if s == "{}" || s == "api" || version { continue }
+        named = true
+        if file.contains(grafel.syntax.ascii_lower(s.clone())) { return true }
+    }
+    !named
+}
 /// Offers for a need: the whole address first, then without one or its first two fixed parts.
 fn needs_match_offers(verb: str, need_path: str, offers: [Offer], by_count: [Vec<u64>]) -> NeedMatch {
     let segs = needs_segs(need_path)
-    let whole = needs_find_offers(verb.clone(), segs.view_of(), offers, by_count)
+    let whole = needs_find_offers(verb.clone(), segs.view_of(), [], offers, by_count)
     if whole.len() > 0 {
         return NeedMatch { offers: whole, prefix: "" }
     }
     if segs.len() >= 2 {
         let rest = needs_join_segs(segs.view_of(), 1)
-        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), offers, by_count)
+        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), segs[0..1], offers, by_count)
         if got.len() > 0 {
             return NeedMatch { offers: got, prefix: "/${segs[0]}" }
         }
     }
     if segs.len() >= 3 && segs[1] != "{}" {
         let rest = needs_join_segs(segs.view_of(), 2)
-        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), offers, by_count)
+        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), segs[0..2], offers, by_count)
         if got.len() > 0 {
             return NeedMatch { offers: got, prefix: "/${segs[0]}/${segs[1]}" }
         }
@@ -233,7 +249,50 @@ fn needs_offers(db: bloody.sqlite.Db) -> Vec<Offer> needs { bloody.sqlite.DbFlat
         }
         let segs = needs_segs(norm.clone())
         let fixed = needs_fixed(segs.view_of())
-        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs })
+        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs, described: false })
+    }
+    out
+}
+/// Endpoints that documents describe, as offers, unless code already offers the same verb and address.
+fn needs_docs_offers(dir: str, code: [Offer]) -> Vec<Offer>
+    needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    let out: Vec<Offer> = []
+    let raw = std.sys.Fs.read("$dir/cross/docs/entities.facts")?
+    let b = raw.view_of()
+    let at: u64 = 0
+    while at < b.len() {
+        let end = grafel.lean.frame_end(b, at)?
+        let k = at + 4
+        let f: Vec<grafel.wire.Span> = []
+        for _ in 0..8 { f.push(grafel.wire.get_str(b, mut k)?) }
+        let kind = grafel.lean.span_text(b, f[0])
+        let name = grafel.lean.span_text(b, f[1])
+        let file = grafel.lean.span_text(b, f[2])
+        let qname = grafel.lean.span_text(b, f[3])
+        let _line = grafel.wire.get_uvarint(b, mut k)?
+        let _end = grafel.wire.get_uvarint(b, mut k)?
+        let n = grafel.wire.get_uvarint(b, mut k)?
+        for _ in 0..n {
+            let _ = grafel.wire.get_str(b, mut k)?
+            let _ = grafel.wire.get_str(b, mut k)?
+        }
+        at = end
+        if kind != "http_endpoint_definition" || file == "" || needs_is_test(file.clone()) { continue }
+        let got = match needs_parse_http(name.clone()) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let verb = got.0
+        let norm = needs_norm_path(got.1)
+        let from_code = false
+        for c in code {
+            if c.verb == verb && c.norm == norm { from_code = true; break }
+        }
+        if from_code { continue }
+        let id = grafel.steps.entity_id("http_endpoint_definition", name.clone(), file.clone(), qname.clone())
+        let segs = needs_segs(norm.clone())
+        let fixed = needs_fixed(segs.view_of())
+        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs, described: true })
     }
     out
 }
@@ -550,8 +609,10 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
         let norm = needs_norm_path(o.path.clone())
         let segs = needs_segs(norm.clone())
         let fixed = needs_fixed(segs.view_of())
-        offers.push(Offer { id: oid, verb: o.verb.clone(), path: o.name.clone(), norm, file: o.file.clone(), fixed, segs })
+        offers.push(Offer { id: oid, verb: o.verb.clone(), path: o.name.clone(), norm, file: o.file.clone(), fixed, segs, described: false })
     }
+    let docs_offers = needs_docs_offers(dir.clone(), offers)?
+    for o in move docs_offers { offers.push(o) }
     let by_count = needs_by_count(offers)
     for nd in needs {
         if needs_is_test(nd.file.clone()) { continue }
@@ -684,7 +745,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
 }
 fn needs_inputs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = ["rules/needs/http.json", "rules/needs/queues.json", "rules/needs/offers.json", "rules/calls/aws.json"]
-    for f in ["cross/cdk/entities.facts", "cross/cdk/links.facts"] { out.push(std.path.join(dir, f)) }
+    for f in ["cross/cdk/entities.facts", "cross/cdk/links.facts", "cross/docs/entities.facts"] { out.push(std.path.join(dir, f)) }
     for l in grafel.lean.langs() {
         for f in ["syntax.facts", "lean.facts"] {
             let p = std.path.join(dir, "$l/$f")

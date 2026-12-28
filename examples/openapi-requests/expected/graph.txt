@@ -1,0 +1,70 @@
+OrderController.create -IMPLEMENTS-> http:POST:/orders/create  :10
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.PostMapping  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RequestMapping  :1
+OrderController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
+OrdersPage.create -CALLS-> outside ext:@angular/common/http.HttpClient.post  :13
+OrdersPage.create -REQUESTS-> http:POST:/orders/create  :12
+OrdersPage.load -CALLS-> outside ext:@angular/common/http.HttpClient.post  :9
+OrdersPage.load -REQUESTS-> http:POST:/orders/search  :8
+OrdersPage.lookup -CALLS-> outside ext:@angular/common/http.HttpClient.post  :17
+OrdersPage.lookup -REQUESTS-> http:POST:/orders/lookup  :16
+OrdersPage.lookup -REQUESTS-> http:POST:/orders/lookup  :16
+OrdersPage.secret -CALLS-> outside ext:@angular/common/http.HttpClient.post  :21
+OrdersPage.secret -REQUESTS-> http:POST:/orders/secret  :20
+ShippingPage.other -CALLS-> outside ext:@angular/common/http.HttpClient.post  :15
+ShippingPage.other -REQUESTS-> http:POST:/archive/labels  :14
+ShippingPage.print -CALLS-> outside ext:@angular/common/http.HttpClient.post  :10
+ShippingPage.print -REQUESTS-> http:POST:/labels  :9
+endpoint http:POST:/archive/labels  -:0
+endpoint http:POST:/labels  shipping-functions/specs/spec.yaml:5
+endpoint http:POST:/orders/create  server/src/main/java/com/example/orders/OrderController.java:10  [spring-mvc-endpoint]
+endpoint http:POST:/orders/create  specs/orders.yaml:15
+endpoint http:POST:/orders/lookup  specs/catalog.yaml:9
+endpoint http:POST:/orders/lookup  specs/orders.yaml:21
+endpoint http:POST:/orders/search  specs/orders.yaml:9
+endpoint http:POST:/orders/secret  -:0
+endpoint http:POST:/orders/secret  tests/fixtures/orders.yaml:9
+fact OrdersPage.create base = ${API_URL}
+fact OrdersPage.load base = ${API_URL}
+fact OrdersPage.lookup base = ${API_URL}
+fact OrdersPage.lookup one of = 2
+fact OrdersPage.secret base = ${API_URL}
+fact ShippingPage.other base = ${API_URL}
+fact ShippingPage.print base = ${API_URL}
+fact ShippingPage.print matched = without /shipping
+fact http:POST:/labels operation = printLabels
+fact http:POST:/orders/create operation = createOrder
+fact http:POST:/orders/lookup operation = lookupCatalog
+fact http:POST:/orders/lookup operation = lookupOrders
+fact http:POST:/orders/search operation = searchOrders
+fact http:POST:/orders/secret operation = secret
+field OrdersPage.http: -  :5
+field ShippingPage.http: -  :5
+field env.api: -  :3
+field env.api: -  :3
+field orders.ts.env: -  :0
+field shipping.ts.env: -  :0
+file OrderController.java  -:0  [com.example.orders]
+file catalog.yaml  -:0
+file orders.ts  -:0
+file orders.yaml  -:0
+file orders.yaml  -:0
+file shipping.ts  -:0
+file spec.yaml  -:0
+function OrderController.create  server/src/main/java/com/example/orders/OrderController.java:10
+function OrdersPage.constructor  ui/orders.ts:6
+function OrdersPage.create  ui/orders.ts:12
+function OrdersPage.load  ui/orders.ts:8
+function OrdersPage.lookup  ui/orders.ts:16
+function OrdersPage.secret  ui/orders.ts:20
+function ShippingPage.constructor  ui/shipping.ts:6
+function ShippingPage.other  ui/shipping.ts:14
+function ShippingPage.print  ui/shipping.ts:9
+http:POST:/orders/create -ROUTES_TO-> http:POST:/orders/create  :15
+orders.ts -IMPORTS-> outside ext:@angular/common/http  :1
+shipping.ts -IMPORTS-> outside ext:@angular/common/http  :1
+type OrderController  server/src/main/java/com/example/orders/OrderController.java:7
+type OrdersPage  ui/orders.ts:5
+type ShippingPage  ui/shipping.ts:5
+type env  ui/orders.ts:3
+type env  ui/shipping.ts:3

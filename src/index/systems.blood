@@ -4,7 +4,7 @@
 namespace grafel
 
 /// The steps in every index, in the order they run: a step may read the results of the ones before it.
-priv fn real_systems() -> Vec<str> { ["cdk", "needs", "docs", "templates", "files"] }
+priv fn real_systems() -> Vec<str> { ["cdk", "docs", "needs", "templates", "files"] }
 
 /// `GRAFEL_IDLE_STEPS=<n>` adds `idle-1` ... `idle-n` after the real steps: for measuring what a step costs (tools/idle.py).
 /// Not a number is none.
