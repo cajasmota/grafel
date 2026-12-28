@@ -1,0 +1,5 @@
+name: MongoDB
+language: typescript
+type: data
+packages: [mongodb]
+uses: []

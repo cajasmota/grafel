@@ -1,0 +1,43 @@
+"mongodb.MongoClient":
+  methods:
+    "db": "mongodb.Db"
+    "connect": "Promise<mongodb.MongoClient>"
+    "close": "Promise<void>"
+"mongodb.Db":
+  methods:
+    "collection": "mongodb.Collection"
+    "collections": "Promise<Array<mongodb.Collection>>"
+    "createCollection": "Promise<mongodb.Collection>"
+    "dropCollection": "Promise<boolean>"
+"mongodb.Collection":
+  methods:
+    "find": "mongodb.FindCursor"
+    "findOne": "Promise<any>"
+    "aggregate": "mongodb.AggregationCursor"
+    "countDocuments": "Promise<number>"
+    "distinct": "Promise<Array<any>>"
+    "estimatedDocumentCount": "Promise<number>"
+    "insertOne": "Promise<any>"
+    "insertMany": "Promise<any>"
+    "updateOne": "Promise<any>"
+    "updateMany": "Promise<any>"
+    "replaceOne": "Promise<any>"
+    "deleteOne": "Promise<any>"
+    "deleteMany": "Promise<any>"
+    "findOneAndUpdate": "Promise<any>"
+    "findOneAndReplace": "Promise<any>"
+    "findOneAndDelete": "Promise<any>"
+    "bulkWrite": "Promise<any>"
+"mongodb.FindCursor":
+  methods:
+    "toArray": "Promise<Array<any>>"
+    "next": "Promise<any>"
+    "forEach": "Promise<void>"
+    "limit": "mongodb.FindCursor"
+    "sort": "mongodb.FindCursor"
+    "project": "mongodb.FindCursor"
+"mongodb.AggregationCursor":
+  methods:
+    "toArray": "Promise<Array<any>>"
+    "next": "Promise<any>"
+    "forEach": "Promise<void>"

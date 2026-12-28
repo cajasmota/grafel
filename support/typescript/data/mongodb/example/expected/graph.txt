@@ -1,0 +1,81 @@
+NotesService.byName -CALLS-> outside ext:mongodb.Collection.findOne  :43
+NotesService.byName -CALLS-> outside ext:mongoose.Model.db.collection  :43
+NotesService.constructor -CALLS-> outside ext:@nestjs/mongoose.InjectConnection.InjectConnection  :14
+NotesService.constructor -CALLS-> outside ext:@nestjs/mongoose.InjectModel.InjectModel  :15
+NotesService.direct -CALLS-> outside ext:mongodb.Collection.countDocuments  :59
+NotesService.direct -CALLS-> outside ext:mongodb.Db.collection  :59
+NotesService.direct -READS-> collection:notes  :59
+NotesService.getCollection -CALLS-> outside ext:mongoose.Model.db.collection  :51
+NotesService.notACollection -CALLS-> ledger.collection  :63
+NotesService.one -CALLS-> outside ext:mongodb.Collection.findOne  :26
+NotesService.one -CALLS-> outside ext:mongoose.Model.db.collection  :25
+NotesService.one -READS-> collection:notes  :26
+NotesService.plain -CALLS-> outside ext:mongodb.Collection.insertOne  :35
+NotesService.plain -CALLS-> outside ext:mongodb.Db.collection  :35
+NotesService.plain -CALLS-> outside ext:mongodb.MongoClient.db  :35
+NotesService.plain -WRITES-> collection:notes  :35
+NotesService.removeAll -CALLS-> outside ext:mongodb.Collection.deleteMany  :39
+NotesService.removeAll -CALLS-> outside ext:mongoose.Connection.db.collection  :39
+NotesService.removeAll -WRITES-> collection:notes  :39
+NotesService.set -CALLS-> NotesService.requireDb  :30
+NotesService.set -CALLS-> outside ext:mongodb.Collection.updateOne  :31
+NotesService.set -CALLS-> outside ext:mongoose.Connection.db.collection  :31
+NotesService.set -WRITES-> collection:notes  :31
+NotesService.viaHelper -CALLS-> NotesService.getCollection  :55
+NotesService.viaHelper -CALLS-> outside ext:mongodb.Collection.aggregate  :55
+NotesService.viaHelper -READS-> collection:notes  :55
+NotesService.viaParam -CALLS-> NotesService.byName  :47
+NotesService.viaParam -READS-> collection:notes  :47
+callChainThree -CALLS-> chainThree  :25
+callChainThree -WRITES-> collection:notes  :25
+chainOne -CALLS-> outside ext:mongodb.Collection.updateOne  :13
+chainOne -CALLS-> outside ext:mongodb.Db.collection  :13
+chainThree -CALLS-> chainTwo  :21
+chainTwo -CALLS-> chainOne  :17
+fact NotesService.notACollection calls left out = 1
+field NoteDocument._id: -  :6
+field NotesService.connection: -  :12
+field NotesService.model: -  :12
+field constants.ts.NOTES: -  :0
+field constants.ts.USERS: -  :0
+field notes.service.ts.ledger: -  :0
+file constants.ts  -:0
+file helpers.ts  -:0
+file notes.service.ts  -:0
+findIn -CALLS-> outside ext:mongodb.Collection.findOne  :5
+findIn -CALLS-> outside ext:mongodb.Db.collection  :5
+findNotes -CALLS-> findIn  :9
+findNotes -READS-> collection:notes  :9
+function NotesService.byName  src/notes.service.ts:42
+function NotesService.constructor  src/notes.service.ts:13
+function NotesService.direct  src/notes.service.ts:58
+function NotesService.getCollection  src/notes.service.ts:50
+function NotesService.notACollection  src/notes.service.ts:62
+function NotesService.one  src/notes.service.ts:24
+function NotesService.plain  src/notes.service.ts:34
+function NotesService.removeAll  src/notes.service.ts:38
+function NotesService.requireDb  src/notes.service.ts:18
+function NotesService.set  src/notes.service.ts:29
+function NotesService.viaHelper  src/notes.service.ts:54
+function NotesService.viaParam  src/notes.service.ts:46
+function callChainThree  src/helpers.ts:24
+function chainOne  src/helpers.ts:12
+function chainThree  src/helpers.ts:20
+function chainTwo  src/helpers.ts:16
+function findIn  src/helpers.ts:4
+function findNotes  src/helpers.ts:8
+function ledger.collection  src/notes.service.ts:68
+function unknownName  src/helpers.ts:28
+helpers.ts -IMPORTS-> constants.ts  :1
+helpers.ts -IMPORTS-> outside ext:mongodb  :1
+notes.service.ts -IMPORTS-> constants.ts  :1
+notes.service.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
+notes.service.ts -IMPORTS-> outside ext:mongodb  :1
+notes.service.ts -IMPORTS-> outside ext:mongoose  :1
+table collection:notes  -:9  [mongodb-collection-reads]
+type Note  src/notes.service.ts:10
+type NoteDocument  src/notes.service.ts:6
+type NotesService  src/notes.service.ts:12
+type ledger  src/notes.service.ts:67
+unknownName -CALLS-> outside ext:mongodb.Collection.findOne  :29
+unknownName -CALLS-> outside ext:mongodb.Db.collection  :29

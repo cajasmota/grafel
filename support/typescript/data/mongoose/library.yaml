@@ -1,6 +1,7 @@
 "mongoose.Model":
   params:
     - "E"
+  member_types: true
   methods:
     "find": "Promise<Array<E>>"
     "findOne": "Promise<E>"
@@ -24,3 +25,11 @@
     "deleteMany": "Promise<any>"
     "bulkWrite": "Promise<any>"
     "save": "Promise<E>"
+"mongoose.Model.db":
+  extends:
+    - "mongodb.Db"
+"mongoose.Connection":
+  member_types: true
+"mongoose.Connection.db":
+  extends:
+    - "mongodb.Db"

@@ -1,0 +1,505 @@
+/// Collections that a TypeScript value hands out: a database's `.collection(name)`.
+namespace grafel.resolve.typescript
+
+struct CollSym { ok: bool, name: str, param: i64 }
+pub struct CollWrap { param: u32, reads: bool, writes: bool, read_rule: str, write_rule: str }
+pub struct CollMeta { patterns: Vec<str>, wraps: Map<u64, Vec<CollWrap>> }
+
+struct CollWrapRow { key: u64, param: u32, reads: bool, writes: bool, read_rule: str, write_rule: str }
+struct CollWrapEdge { src: u64, dst: u64, arg: u32, param: u32 }
+
+fn coll_none() -> CollSym { CollSym { ok: false, name: "", param: -1 } }
+fn coll_name(s: str) -> CollSym { CollSym { ok: true, name: s.clone(), param: -1 } }
+fn coll_param(i: u32) -> CollSym { CollSym { ok: true, name: "", param: i.to_i64() } }
+
+fn coll_type_in(pats: [str], t: grafel.types.Typ) -> bool {
+    if t.l == "" { return false }
+    for p in pats {
+        if grafel.linkrules.glob_match(p.clone(), t.l.clone()) { return true }
+    }
+    false
+}
+
+fn coll_is_db(mut r: R, pats: [str], t: grafel.types.Typ) -> bool fails { grafel.wire.Corrupt } {
+    if t.l == "" { return false }
+    match r.p.lib_method(t, "collection".clone()) {
+        .Some(h) => coll_type_in(pats, grafel.types.subst(grafel.types.lib_typ(h.spec.clone()), h.bind)),
+        .None => false,
+    }
+}
+
+fn coll_lib_is_db(r: R, pats: [str], name: str) -> bool {
+    let t = grafel.types.library(name.clone(), [])
+    match r.p.lib_method(t, "collection".clone()) {
+        .Some(h) => coll_type_in(pats, grafel.types.subst(grafel.types.lib_typ(h.spec.clone()), h.bind)),
+        .None => false,
+    }
+}
+
+fn coll_root(s: str) -> str {
+    for i in 0..s.len() {
+        if s.byte(i) == '.' { return s[0..i].clone() }
+    }
+    s.clone()
+}
+
+fn coll_imported(r: R, roots: [str]) -> bool {
+    for fi in 0..r.p.files.len() {
+        for name in r.p.files[fi].imports.keys_view() {
+            if r.p.files[fi].imports.get_view(name) is .Some(x) {
+                for i in 0..roots.len() {
+                    if x.module == roots[i] || x.module.starts_with("${roots[i]}/") { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn coll_rule_link(rules: [grafel.rules.Rule], method: str, link: str) -> Option<str> {
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "call" { continue }
+        if ru.call_method != method && !grafel.text.in_list(ru.methods, method.clone()) { continue }
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == "" && em.kind == "SCOPE.Datastore" && em.link == link { return .Some(ru.id.clone()) }
+        }
+    }
+    .None
+}
+
+fn coll_read_rule(rules: [grafel.rules.Rule], method: str) -> Option<str> {
+    coll_rule_link(rules, method, "READS".clone())
+}
+
+fn coll_write_rule(rules: [grafel.rules.Rule], method: str) -> Option<str> {
+    coll_rule_link(rules, method, "WRITES".clone())
+}
+
+fn coll_add_wrap(mut rows: Vec<CollWrapRow>, key: u64, param: u32, reads: bool, writes: bool, rr: str, wr: str) -> bool {
+    for i in 0..rows.len() {
+        if rows[i].key != key || rows[i].param != param { continue }
+        let changed = false
+        if reads && !rows[i].reads { rows[i].reads = true; rows[i].read_rule = rr.clone(); changed = true }
+        if writes && !rows[i].writes { rows[i].writes = true; rows[i].write_rule = wr.clone(); changed = true }
+        return changed
+    }
+    rows.push(CollWrapRow { key, param, reads, writes, read_rule: rr.clone(), write_rule: wr.clone() })
+    true
+}
+
+fn coll_local_row(r: R, name: str, pos: u32) -> Option<grafel.wire.Row> {
+    match r.arena[r.cur.to_u64()].locals.get_view(name) {
+        .None => .None,
+        .Some(ls) => {
+            let best: Option<u64> = .None
+            for i in 0..ls.len() {
+                if ls[i].s <= pos && pos < ls[i].e {
+                    let better = match best {
+                        .None => true,
+                        .Some(b) => ls[i].e - ls[i].s <= ls[b].e - ls[b].s || ls[i].e < ls[b].e,
+                    }
+                    if better { best = .Some(i) }
+                }
+            }
+            match best {
+                .Some(b) => .Some(ls[b].clone()),
+                .None => .None,
+            }
+        }
+    }
+}
+
+fn coll_params(mut r: R, t: u32, m: u32) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let file = r.p.types[t.to_u64()].file
+    let ms = r.p.types[t.to_u64()].methods[m.to_u64()].s
+    let fn_at = r.p.types[t.to_u64()].methods[m.to_u64()].fn_at
+    let me = r.p.types[t.to_u64()].methods[m.to_u64()].e
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let at = r.p.files[file.to_u64()].off
+    let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+    let out: Vec<str> = []
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'V' || x.e != me { continue }
+        if x.s != ms && x.s != fn_at { continue }
+        out.push(std.text.from_utf8_lossy(x.a))
+    }
+    out
+}
+
+fn coll_param_of_row(mut r: R, row: grafel.wire.Row, name: str, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    let m = method_at(r, pos)
+    if m.t == grafel.types.NONE { return .None }
+    let fn_at = r.p.types[m.t.to_u64()].methods[m.i.to_u64()].fn_at
+    let ms = r.p.types[m.t.to_u64()].methods[m.i.to_u64()].s
+    let me = r.p.types[m.t.to_u64()].methods[m.i.to_u64()].e
+    if row.e != me || (row.s != ms && row.s != fn_at) { return .None }
+    let ps = coll_params(mut r, m.t, m.i)?
+    for i in 0..ps.len() {
+        if ps[i] == name { return .Some(i.to_u32()) }
+    }
+    .None
+}
+
+fn coll_param_of(mut r: R, e: [u8], pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == 'w' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let sp = part(p, 0)?
+        return coll_param_of(mut r, e[sp.from..sp.to], pos)?
+    }
+    if tag != 'v' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return .None }
+    let sp = part(p, 0)?
+    let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
+    let .Some(row) = coll_local_row(r, name.clone(), pos) else { return .None }
+    coll_param_of_row(mut r, row, name, pos)?
+}
+
+fn coll_call_arg(ce: [u8], idx: u64) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    let p = grafel.wire.split(ce)?
+    let at = 2 + idx
+    if at >= p.len() { return .None }
+    let sp = part(p, at)?
+    .Some(ce[sp.from..sp.to].to_vec())
+}
+
+fn coll_name_expr(mut r: R, e: [u8], pos: u32, d: u32) -> CollSym fails { grafel.wire.Corrupt } {
+    if d > 12 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return coll_none() }
+    let tag = e[0]
+    if tag == 'w' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return coll_none() }
+        let sp = part(p, 0)?
+        return coll_name_expr(mut r, e[sp.from..sp.to], pos, d + 1)?
+    }
+    if tag == 'S' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return coll_none() }
+        let sp = part(p, 0)?
+        return coll_name(std.text.from_utf8_lossy(e[sp.from..sp.to]))
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return coll_none() }
+        let sp = part(p, 0)?
+        let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
+        match coll_local_row(r, name.clone(), pos) {
+            .Some(row) => {
+                match coll_param_of_row(mut r, row.clone(), name, pos)? {
+                    .Some(i) => return coll_param(i),
+                    .None => {}
+                }
+                if row.c.len() > 0 && !(row.c.len() == 1 && row.c[0] == '?') {
+                    return coll_name_expr(mut r, row.c, row.s, d + 1)?
+                }
+                return coll_none()
+            },
+            .None => {}
+        }
+    }
+    match consts(mut r, e, pos, 0)? {
+        .Some(vs) => if vs.len() > 0 { return coll_name(vs[0].clone()) } else { return coll_none() },
+        .None => coll_none(),
+    }
+}
+
+fn coll_follow(mut r: R, pats: [str], h: grafel.types.Hit, ce: [u8], caller_pos: u32, d: u32, hd: u32) -> CollSym fails { grafel.wire.Corrupt } {
+    if hd >= 3 || d > 12 { return coll_none() }
+    let file = r.p.types[h.t.to_u64()].file
+    let fn_at = r.p.types[h.t.to_u64()].methods[h.m.to_u64()].fn_at
+    let old = enter(mut r, file)?
+    let key = "$fn_at"
+    let params = coll_params(mut r, h.t, h.m)?
+    let returns = match r.arena[r.cur.to_u64()].returns.get_cloned(key.clone()) { .Some(rs) => rs, .None => [] }
+    let sym = coll_none()
+    let arg_expr: Vec<u8> = []
+    let have_arg = false
+    for i in 0..returns.len() {
+        let row = returns[i]
+        let got = coll_resolve(mut r, pats, row.b.view_of(), row.s, d + 1, hd + 1)?
+        if !got.ok { continue }
+        if got.param < 0 {
+            sym = got
+            break
+        }
+        let pi = got.param.to_u64()
+        if pi < params.len() {
+            match coll_call_arg(ce, pi)? {
+                .Some(ae) => { arg_expr = ae; have_arg = true; break },
+                .None => {}
+            }
+        }
+    }
+    leave(mut r, old)
+    if have_arg { return coll_name_expr(mut r, arg_expr.view_of(), caller_pos, d + 1)? }
+    sym
+}
+
+fn coll_resolve(mut r: R, pats: [str], e: [u8], pos: u32, d: u32, hd: u32) -> CollSym fails { grafel.wire.Corrupt } {
+    if d > 12 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return coll_none() }
+    let tag = e[0]
+    if tag == 'w' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return coll_none() }
+        let sp = part(p, 0)?
+        return coll_resolve(mut r, pats, e[sp.from..sp.to], pos, d + 1, hd)?
+    }
+    if tag == '|' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return coll_none() }
+        let a = part(p, 0)?
+        let b = part(p, 1)?
+        let x = coll_resolve(mut r, pats, e[a.from..a.to], pos, d + 1, hd)?
+        if x.ok { return x }
+        return coll_resolve(mut r, pats, e[b.from..b.to], pos, d + 1, hd)?
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return coll_none() }
+        let sp = part(p, 0)?
+        let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
+        match coll_local_row(r, name.clone(), pos) {
+            .Some(row) => {
+                match coll_param_of_row(mut r, row.clone(), name, pos)? {
+                    .Some(i) => return coll_param(i),
+                    .None => {}
+                }
+                if row.c.len() > 0 && !(row.c.len() == 1 && row.c[0] == '?') {
+                    return coll_resolve(mut r, pats, row.c, row.s, d + 1, hd)?
+                }
+                return coll_none()
+            },
+            .None => {}
+        }
+        let b = binding(r, r.fi, name.clone())
+        if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" {
+            let mo = mod_of(r, b.f)
+            let mi = mo.to_u64()
+            for f in 0..r.p.types[mi].fields.len() {
+                if r.p.types[mi].fields[f].name != b.name { continue }
+                let init = r.p.types[mi].fields[f].init.clone()
+                let fs = r.p.types[mi].fields[f].s
+                if init.len() == 0 { continue }
+                let mark = enter(mut r, b.f)?
+                let got = coll_resolve(mut r, pats, init, fs, d + 1, hd)?
+                leave(mut r, mark)
+                if got.ok { return got }
+            }
+        }
+        return coll_none()
+    }
+    if tag == 'c' || tag == 'g' {
+        let ce = call_expr_of(e)?
+        let parts = grafel.wire.split(ce)?
+        if parts.len() < 2 { return coll_none() }
+        let rs = part(parts, 0)?
+        let ns = part(parts, 1)?
+        let recv = ce[rs.from..rs.to]
+        let name = std.text.from_utf8_lossy(ce[ns.from..ns.to])
+        if name == "collection" {
+            let full = infer(mut r, e, pos)?
+            if !coll_type_in(pats, full) { return coll_none() }
+            let bt = infer(mut r, recv, pos)?
+            if !coll_is_db(mut r, pats, bt)? { return coll_none() }
+            if parts.len() < 3 { return coll_none() }
+            let as = part(parts, 2)?
+            return coll_name_expr(mut r, ce[as.from..as.to], pos, d + 1)?
+        }
+        let called = call_target(mut r, recv, name.clone(), pos, 0)?
+        if called.hit is .Some(h) {
+            return coll_follow(mut r, pats, h, ce, pos, d + 1, hd + 1)?
+        }
+        return coll_none()
+    }
+    coll_none()
+}
+
+pub fn coll_receiver(mut r: R, meta: CollMeta, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    let sym = coll_resolve(mut r, meta.patterns.view_of(), e, pos, 0, 0)?
+    if sym.ok && sym.param < 0 && sym.name != "" { .Some(sym.name) } else { .None }
+}
+
+fn coll_build_wraps(mut r: R, rules: [grafel.rules.Rule], pats: [str]) -> Map<u64, Vec<CollWrap>> fails { grafel.wire.Corrupt } {
+    let rows_out: Vec<CollWrapRow> = []
+    let edges: Vec<CollWrapEdge> = []
+    for fi in 0..r.p.files.len() {
+        let rows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        let at = r.p.files[fi].off
+        let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+        let mark = enter(mut r, fi.to_u32())?
+        for i in 0..rows.len() {
+            let x = rows[i]
+            if x.k != 'C' { continue }
+            let m = method_at(r, x.s)
+            if m.t == grafel.types.NONE { continue }
+            let ce = call_expr_of(x.b.clone())?
+            let bits = grafel.wire.split(ce)?
+            if bits.len() < 2 { continue }
+            let rv = part(bits, 0)?
+            let nv = part(bits, 1)?
+            let recv = ce[rv.from..rv.to]
+            let name = std.text.from_utf8_lossy(ce[nv.from..nv.to])
+            let key = method_key(m.t, m.i)
+            let rd = coll_read_rule(rules, name.clone())
+            let wr = coll_write_rule(rules, name.clone())
+            let has_rule = rd is .Some(_) || wr is .Some(_)
+            if has_rule && recv.len() > 0 {
+                let rt = infer(mut r, recv, x.s)?
+                if coll_type_in(pats, rt) {
+                    let sym = coll_resolve(mut r, pats, recv, x.s, 0, 0)?
+                    if sym.ok && sym.param >= 0 {
+                        let reads = rd is .Some(_)
+                        let writes = wr is .Some(_)
+                        let rr = match rd { .Some(v) => v.clone(), .None => "" }
+                        let ww = match wr { .Some(v) => v.clone(), .None => "" }
+                        let _ = coll_add_wrap(mut rows_out, key, sym.param.to_u32(), reads, writes, rr, ww)
+                    }
+                }
+            }
+            let args: Vec<(u64, u32)> = []
+            for ai in 2..bits.len() {
+                let sp = part(bits, ai)?
+                let arg = ce[sp.from..sp.to]
+                match coll_param_of(mut r, arg, x.s)? {
+                    .Some(pi) => args.push((ai - 2, pi)),
+                    .None => {}
+                }
+            }
+            if args.len() > 0 {
+                let called = call_target(mut r, recv, name.clone(), x.s, 0)?
+                if called.hit is .Some(h) {
+                    let dst = method_key(h.t, h.m)
+                    let dst_names = coll_params(mut r, h.t, h.m)?
+                    for ai in 0..args.len() {
+                        if args[ai].0 < dst_names.len() {
+                            edges.push(CollWrapEdge { src: key, dst, arg: args[ai].0.to_u32(), param: args[ai].1 })
+                        }
+                    }
+                }
+            }
+        }
+        leave(mut r, mark)
+    }
+    for round in 0..2 {
+        let adds: Vec<CollWrapRow> = []
+        for ei in 0..edges.len() {
+            let e = edges[ei]
+            for ri in 0..rows_out.len() {
+                let w = rows_out[ri]
+                if w.key == e.dst && w.param == e.arg {
+                    let _ = coll_add_wrap(mut adds, e.src, e.param, w.reads, w.writes, w.read_rule.clone(), w.write_rule.clone())
+                }
+            }
+        }
+        for ai in 0..adds.len() {
+            let a = adds[ai]
+            let _ = coll_add_wrap(mut rows_out, a.key, a.param, a.reads, a.writes, a.read_rule.clone(), a.write_rule.clone())
+        }
+        let _ = round
+    }
+    let wraps: Map<u64, Vec<CollWrap>> = []
+    for i in 0..rows_out.len() {
+        let w = rows_out[i]
+        let ent = CollWrap { param: w.param, reads: w.reads, writes: w.writes, read_rule: w.read_rule.clone(), write_rule: w.write_rule.clone() }
+        if wraps.get_cloned(w.key) is .Some(old) {
+            let l = old.clone()
+            l.push(ent)
+            wraps.insert(w.key, l)
+        } else {
+            let l: Vec<CollWrap> = [ent]
+            wraps.insert(w.key, l)
+        }
+    }
+    wraps
+}
+
+pub fn coll_meta(mut r: R, rules: [grafel.rules.Rule]) -> CollMeta fails { grafel.wire.Corrupt } {
+    let pats: Vec<str> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "call" { continue }
+        let takes = false
+        for vi in 0..ru.vars.len() {
+            if ru.vars[vi].take == "receiver_datastore" { takes = true }
+        }
+        if !takes { continue }
+        for j in 0..ru.receiver_types.len() {
+            let pat = ru.receiver_types[j].clone()
+            if !pats.contains(pat.clone()) { pats.push(pat) }
+        }
+    }
+    if pats.len() == 0 { return CollMeta { patterns: pats, wraps: [] } }
+    let roots: Vec<str> = []
+    for i in 0..pats.len() {
+        let rt = coll_root(pats[i].clone())
+        if !roots.contains(rt.clone()) { roots.push(rt) }
+    }
+    for name in r.p.lib.keys_view() {
+        if coll_lib_is_db(r, pats.view_of(), name.clone()) {
+            let rt = coll_root(name.clone())
+            if !roots.contains(rt.clone()) { roots.push(rt) }
+        }
+    }
+    if !coll_imported(r, roots.view_of()) { return CollMeta { patterns: pats, wraps: [] } }
+    let wraps = coll_build_wraps(mut r, rules, pats.view_of())?
+    CollMeta { patterns: pats, wraps }
+}
+
+pub fn coll_wants(rules: [grafel.rules.Rule], method: str, libs: [str]) -> bool {
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "call" { continue }
+        if !(ru.call_method == method || grafel.text.in_list(ru.methods, method.clone())) { continue }
+        let takes = false
+        for vi in 0..ru.vars.len() {
+            let v = ru.vars[vi]
+            if v.take == "receiver_datastore" { takes = true }
+        }
+        if !takes { continue }
+        if ru.receiver_types.len() == 0 { return true }
+        for li in 0..libs.len() {
+            let lib = libs[li].clone()
+            for pi in 0..ru.receiver_types.len() {
+                if grafel.linkrules.glob_match(ru.receiver_types[pi].clone(), lib.clone()) { return true }
+            }
+        }
+    }
+    false
+}
+
+pub fn coll_wrapper_links(mut r: R, meta: CollMeta, t: u32, m: u32, e: [u8], pos: u32, from: u32, line: u32,
+    mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt }
+{
+    let key = method_key(t, m)
+    let .Some(wraps) = meta.wraps.get_cloned(key) else { return }
+    let ce = call_expr_of(e)?
+    for wi in 0..wraps.len() {
+        let w = wraps[wi]
+        let .Some(ae) = coll_call_arg(ce, w.param.to_u64())? else { continue }
+        let sym = coll_name_expr(mut r, ae.view_of(), pos, 0)?
+        if !sym.ok || sym.name == "" { continue }
+        let nm = sym.name.clone()
+        if w.reads {
+            let rule_id = w.read_rule.clone()
+            let ei = o.ents.len().to_u32()
+            o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: "collection:$nm", rule: rule_id.clone(), line })
+            grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + ei, 14, 16, line)
+            grafel.linkrules.hit_rule(mut st.rules, rule_id)
+        }
+        if w.writes {
+            let rule_id = w.write_rule.clone()
+            let ei = o.ents.len().to_u32()
+            o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: "collection:$nm", rule: rule_id.clone(), line })
+            grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + ei, 15, 16, line)
+            grafel.linkrules.hit_rule(mut st.rules, rule_id)
+        }
+    }
+}

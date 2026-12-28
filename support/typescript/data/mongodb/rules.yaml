@@ -1,0 +1,19 @@
+# A call on a collection reads the collection its receiver names.
+- id: mongodb-collection-reads
+  on: call
+  methods: [find, findOne, aggregate, countDocuments, distinct, estimatedDocumentCount]
+  receiver_types: ["mongodb.Collection"]
+  vars:
+    name: {receiver: true, take: receiver_datastore}
+  emit:
+    - {kind: SCOPE.Datastore, name: "collection:{name}", shared: true, in: READS}
+
+# A call on a collection writes the collection its receiver names.
+- id: mongodb-collection-writes
+  on: call
+  methods: [insertOne, insertMany, updateOne, updateMany, replaceOne, deleteOne, deleteMany, findOneAndUpdate, findOneAndReplace, findOneAndDelete, bulkWrite]
+  receiver_types: ["mongodb.Collection"]
+  vars:
+    name: {receiver: true, take: receiver_datastore}
+  emit:
+    - {kind: SCOPE.Datastore, name: "collection:{name}", shared: true, in: WRITES}

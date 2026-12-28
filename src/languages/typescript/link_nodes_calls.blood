@@ -167,7 +167,13 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
             args.push(arg)
             k += 1
         }
-        let data = grafel.linkrules.CallData { args, kws: [], receiver_name: "", receiver_topic: "", from, line: x.l, method: plain_method, libs }
+        let receiver_datastore = ""
+        if coll_wants(rules, plain_method.clone(), libs.view_of()) {
+            let rs = bits.at(0)
+            let recv = e[rs.from..rs.to]
+            if coll_receiver(mut r, meta.coll, recv, x.s)? is .Some(v) { receiver_datastore = v }
+        }
+        let data = grafel.linkrules.CallData { args, kws: [], receiver_name: "", receiver_topic: "", from, line: x.l, method: plain_method, libs, receiver_datastore: receiver_datastore.clone() }
         let applied = grafel.linkrules.apply_call_data(plain, data, grafel.linkrules.no_asks(), mut st.rules)?
         let path = r.p.files[r.fi.to_u64()].path.clone()
         let mapped = map_model_tables(mut r, rules, path, move applied)
@@ -178,6 +184,9 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?
     link_sql_wrapper(mut r, meta.sql, c, x, e, bits, from, mut o, mut st.rules)?
     link_repo_wrapper(mut r, meta, c, x, e, bits, from, mut o, mut st.rules)?
+    if c.hit is .Some(h) {
+        coll_wrapper_links(mut r, meta.coll, h.t, h.m, e, x.s, from, x.l, mut o, mut st)?
+    }
     link_topic_call(mut r, p, rules, c, x, e, bits, from, mut o, mut st.rules)?
     link_named_class(mut r, p, meta, plain, x, e, bits, from, mut o, mut st.rules)?
 }

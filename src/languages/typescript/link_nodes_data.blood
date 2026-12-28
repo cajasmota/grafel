@@ -2,7 +2,7 @@
 namespace grafel.resolve.typescript
 
 fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> DataMeta fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    let meta = DataMeta { tables: [], repos: [], classes: [], decorators: [], sql: SqlMeta { wraps: [] }, repo: RepoWrapMeta { wraps: [] } }
+    let meta = DataMeta { tables: [], repos: [], classes: [], decorators: [], sql: SqlMeta { wraps: [] }, repo: RepoWrapMeta { wraps: [] }, coll: CollMeta { patterns: [], wraps: [] } }
     let ignored: Map<str, u64> = []
     for i in 0..rules.len() {
         let ru = rules[i]
@@ -96,6 +96,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
     }
     meta.sql = build_sql(mut r, rules)?
     meta.repo = build_repo_wrap(mut r, meta, rules)?
+    meta.coll = coll_meta(mut r, rules)?
     meta
 }
 
