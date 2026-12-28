@@ -379,7 +379,7 @@ fn without_js_ending(p: str) -> str {
 /// `a/index` with the same endings; the path as it is last. A file of any ending is one module.
 fn file_at(r: R, p: str) -> u32 {
     let base = without_js_ending(p)
-    for ext in [".ts", ".tsx"] {
+    for ext in [".ts", ".tsx", ".vue"] {
         if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
     }
     for ext in [".web.tsx", ".native.tsx", ".ios.tsx", ".android.tsx"] {
@@ -388,7 +388,7 @@ fn file_at(r: R, p: str) -> u32 {
     for ext in [".js", ".jsx"] {
         if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
     }
-    for ext in [".ts", ".tsx", ".web.tsx", ".native.tsx", ".ios.tsx", ".android.tsx", ".js", ".jsx"] {
+    for ext in [".ts", ".tsx", ".vue", ".web.tsx", ".native.tsx", ".ios.tsx", ".android.tsx", ".js", ".jsx"] {
         if r.p.by_path.get_cloned("$base/index$ext") is .Some(f) { return f }
     }
     r.p.by_path.get_cloned(p) ?? grafel.types.NONE

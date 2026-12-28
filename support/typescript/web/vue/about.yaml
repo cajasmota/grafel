@@ -1,0 +1,5 @@
+name: Vue
+language: typescript
+type: web
+packages: [vue]
+uses: []

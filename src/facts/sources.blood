@@ -32,7 +32,7 @@ priv fn none_kept() -> Kept { Kept { files: [], taken: 0, root: [0; 32], common:
 /// One file as read: what to do with it if nothing needs parsing, else its bytes.
 priv enum Read {
     Ready { out: Out },
-    Parse { src: Vec<u8>, content: [u8; 32] },
+    Parse { src: Vec<u8>, content: [u8; 32], grammar: u64 },
 }
 
 /// The grammar a file is read with, as its index in `Shared.packs`. Other languages have one pack, the first. A file
@@ -192,11 +192,23 @@ priv fn reused_frame(shared: Shared, path: str, key: [u8; 32]) -> Option<Out> ne
 
 priv fn read_one(shared: Shared, path: str) -> Read needs { std.sys.Fs } {
     try {
+        let vue = grafel.extract.typescript.vue_is(path)
         let key = shared.keys[pack_index(shared.lang, path)]
-        if reused_frame(shared, path, key)? is .Some(out) { return .Ready { out } }
+        if vue {
+            // The grammar of a Vue file is in its script, so its old key is tried before the source is read.
+            if shared.old.get_cloned(path) is .Some(old) {
+                for i in 0..shared.keys.len() {
+                    if shared.packs[i] != "" && shared.keys[i] == old.key {
+                        if reused_frame(shared, path, shared.keys[i])? is .Some(out) { return .Ready { out } }
+                    }
+                }
+            }
+        } else if reused_frame(shared, path, key)? is .Some(out) { return .Ready { out } }
         grafel.opens.note(shared.opens.clone(), "facts", path.clone())
         let src = std.sys.Fs.read("${shared.root}/$path")?
         let content = std.crypto.sha256(src)
+        let g = if vue { grafel.extract.typescript.vue_grammar_index(src) } else { pack_index(shared.lang, path) }
+        let key = shared.keys[g]
         if shared.old.get_cloned(path) is .Some(old) {
             if old.content == content && old.key == key {
                 if frame_of(shared, old) is .Some(_) { return .Ready { out: .Reuse { old, content, key } } }
@@ -204,7 +216,7 @@ priv fn read_one(shared: Shared, path: str) -> Read needs { std.sys.Fs } {
         }
         let why = left_out_why(path, src)
         if why.len() > 0 { return .Ready { out: .Left { why } } }
-        .Parse { src: move src, content }
+        .Parse { src: move src, content, grammar: g }
     } catch {
         std.sys.IoError { kind, .. } => {
             if kind is .NotFound || kind is .NotDir { .Ready { out: .Gone } }
@@ -235,11 +247,10 @@ priv fn work(shared: Shared, job: Job) -> Batch needs { bloody.treesitter.TsFlat
 priv fn parse_group(shared: Shared, job: Job, g: u64, mut outs: Vec<Out>) -> Fatal needs { bloody.treesitter.TsFlat, std.sys.Fs } {
     let want: Vec<u64> = []
     for i in 0..job.paths.len() {
-        let parse = match job.reads[i] {
-            .Parse { .. } => true,
-            .Ready { .. } => false,
+        match job.reads[i] {
+            .Parse { grammar, .. } => { if grammar == g { want.push(i) } },
+            .Ready { .. } => {}
         }
-        if parse && pack_index(shared.lang, job.paths[i]) == g { want.push(i) }
     }
     if want.len() == 0 { return Fatal.Fine }
     parse_from(shared, job, g, want, mut outs)
@@ -252,7 +263,7 @@ priv fn parse_from(shared: Shared, job: Job, g: u64, want: Vec<u64>, mut outs: V
         defer p.close()
         for i in want {
             match job.reads[i] {
-                .Parse { src, content } => { outs[i] = parsed(p, shared, job.paths[i], src, content, shared.keys[g])? }
+                .Parse { src, content, .. } => { outs[i] = parsed(p, shared, job.paths[i], src, content, shared.keys[g])? }
                 .Ready { .. } => {}
             }
         }
@@ -272,7 +283,13 @@ priv fn parsed(p: bloody.treesitter.Parser, shared: Shared, path: str, src: [u8]
     needs { bloody.treesitter.TsFlat } fails { bloody.treesitter.NoSuchName } {
     if src.len() > shared.max_bytes { return .Failed { why: "larger than ${shared.max_bytes} bytes" } }
     try {
-        let t = p.parse_within(src, shared.parse_ms)?
+        let vue = grafel.extract.typescript.vue_is(path)
+        let t = if vue {
+            let masked = grafel.extract.typescript.vue_mask(src)
+            p.parse_within(masked.view_of(), shared.parse_ms)?
+        } else {
+            p.parse_within(src, shared.parse_ms)?
+        }
         let rows = match shared.lang {
             .Java => grafel.extract.java.rows(p, t, src)?,
             .TypeScript => grafel.extract.typescript.rows(p, t, src)?,
@@ -281,6 +298,7 @@ priv fn parsed(p: bloody.treesitter.Parser, shared: Shared, path: str, src: [u8]
             .Go => grafel.extract.go.rows(p, t, src)?,
             .CSharp => grafel.extract.csharp.rows(p, t, src)?,
         }
+        if vue { grafel.extract.typescript.vue_add_rows(path, src, mut rows) }
         let wide = shared.gate_all || (shared.gates.len() > 0 && bloody.treesitter.TsFlat.names(src, shared.gates.view_of()) > 0)
         let text = text_frame(path, src, rows.view_of(), decl_lines(rows.view_of(), wide).view_of())
         let record = std.bytes.Bytes.new()

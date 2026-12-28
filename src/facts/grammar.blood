@@ -14,6 +14,12 @@ priv fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<s
     // The TypeScript pack is always needed, as before; the others when a file of their ending is listed.
     out[0] = grafel.syntax.find_grammar_pack(grammars, "typescript")?
     for f in files {
+        if grafel.extract.typescript.vue_is(f) {
+            for k in 1..3 {
+                if out[k] == "" { out[k] = grafel.syntax.find_grammar_pack(grammars, grafel.syntax.GRAMMARS[k])? }
+            }
+            continue
+        }
         let g = grafel.syntax.grammar_index(f)
         if g != bloody.treesitter.NONE && out[g.to_u64()] == "" { out[g.to_u64()] = grafel.syntax.find_grammar_pack(grammars, grafel.syntax.GRAMMARS[g.to_u64()])? }
     }

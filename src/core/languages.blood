@@ -27,7 +27,7 @@ priv fn info(l: Lang) -> (str, u8, u8, bool, bool) {
 pub fn endings(l: Lang) -> Vec<str> {
     match l {
         .Java => [".java"],
-        .TypeScript => [".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"],
+        .TypeScript => [".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".vue"],
         .Python => [".py"],
         .Blood => [".blood"],
         .Go => [".go"],
@@ -131,6 +131,7 @@ pub fn grammar_of(path: str) -> str {
     let p = ascii_lower(path)
     if p.ends_with(".tsx") { return "tsx" }
     if p.ends_with(".ts") { return "typescript" }
+    if p.ends_with(".vue") { return "typescript" }
     for ending in [".js", ".mjs", ".cjs", ".jsx"] {
         if p.ends_with(ending) { return "javascript" }
     }

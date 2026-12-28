@@ -135,7 +135,7 @@ priv fn has_body(path: str, src: [u8], r: grafel.wire.Row) -> bool {
     let arrow = has_arrow(t)
     if low.ends_with(".cs") { return arrow }
     if low.ends_with(".ts") || low.ends_with(".tsx") || low.ends_with(".js") || low.ends_with(".jsx") ||
-        low.ends_with(".mjs") || low.ends_with(".cjs") { return arrow && t[end - 1] != ';' }
+        low.ends_with(".mjs") || low.ends_with(".cjs") || low.ends_with(".vue") { return arrow && t[end - 1] != ';' }
     false
 }
 

@@ -1,0 +1,40 @@
+/// Edit test for Vue single-file components: a template edit moves no script code, and edge cases of the script split.
+namespace grafel.extract.typescript
+
+test "a template edit of a Vue file matches a fresh index and leaves its functions" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vue")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vue", tmp)?
+        lab.write("src/util.ts", "export function format(n: number) {\n  return n;\n}\n")?
+        lab.write("src/OrderCard.vue", "<script setup lang=\"ts\">\nimport { format } from './util'\n\nfunction loadOrder() {\n  return fetch('/api/orders/1')\n}\n\nfunction total(n: number) {\n  return format(n)\n}\n\nloadOrder()\ntotal(2)\n</script>\n\n<template>\n  <div/>\n</template>\n")?
+        lab.write("src/Ignored.vue", "<template>\n  <!-- <script lang=\"ts\">function hiddenComment() {}</script> -->\n  <script>function hiddenTemplate() {}</script>\n</template>\n")?
+        lab.write("src/Quote.vue", "<script setup lang=\"ts\">\nconst marker = '</script>'\nfetch('/api/after-quote')\n</script>\n<template><div/></template>\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("function OrderCard  src/OrderCard.vue:1")
+        assert before.contains("function loadOrder  src/OrderCard.vue:4")
+        assert before.contains("function total  src/OrderCard.vue:8")
+        assert before.contains("OrderCard -CALLS-> loadOrder") && before.contains("loadOrder -REQUESTS-> http:GET:/api/orders/1")
+        assert !before.contains("hiddenComment") && !before.contains("hiddenTemplate")
+        assert !before.contains("after-quote") && before.contains("function Quote  src/Quote.vue:1")
+        lab.write("src/OrderCard.vue", "<script setup lang=\"ts\">\nimport { format } from './util'\n\nfunction loadOrder() {\n  return fetch('/api/orders/1')\n}\n\nfunction total(n: number) {\n  return format(n)\n}\n\nloadOrder()\ntotal(2)\n</script>\n\n<template>\n  <div/>\n  <p>changed</p>\n</template>\n")?
+        lab.save("template")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("function loadOrder  src/OrderCard.vue:4")
+        assert after.contains("function total  src/OrderCard.vue:8")
+        assert after.contains("OrderCard -CALLS-> loadOrder")
+    }
+}
+
+test "a file that ends inside of a tag is read without a script" {
+    for t in ["<script", "<template", "<style", "<style></style", "<script></script", "<template></template", "<", "</", ""] {
+        let b = std.bytes.of_str(t)
+        assert vue_mask(b).len() == b.len()
+        let _ = vue_grammar_index(b)
+    }
+}

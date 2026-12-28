@@ -1,0 +1,262 @@
+/// Single-file Vue components: their script blocks are TypeScript at the same byte places.
+namespace grafel.extract.typescript
+
+struct Block { start: u64, end: u64, lang: str }
+
+priv fn boundary(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '>' || c == '/' || c == '='
+}
+
+/// A file may end in the middle of a tag: the end counts as no boundary.
+priv fn boundary_at(b: [u8], i: u64) -> bool { i < b.len() && boundary(b[i]) }
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn ci_eq(b: [u8], at: u64, word: [u8]) -> bool {
+    if at + word.len() > b.len() { return false }
+    for i in 0..word.len() {
+        if lower(b[at + i]) != word[i] { return false }
+    }
+    true
+}
+
+/// The index of the `>` that ends a tag that starts at `at`, or the end of the bytes.
+priv fn tag_end(b: [u8], at: u64) -> u64 {
+    let i = at
+    let quote: u8 = 0
+    while i < b.len() {
+        let c = b[i]
+        if quote != 0 {
+            if c == quote { quote = 0 }
+        } else if c == '"' || c == '\'' {
+            quote = c
+        } else if c == '>' {
+            return i
+        }
+        i += 1
+    }
+    b.len()
+}
+
+priv fn self_closing(b: [u8], gt: u64) -> bool {
+    let i = gt
+    while i > 0 {
+        i -= 1
+        let c = b[i]
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' { continue }
+        return c == '/'
+    }
+    false
+}
+
+/// The value of the attribute `lang` in the bytes [from, to), in lower case, or "".
+priv fn lang_attr(b: [u8], from: u64, to: u64) -> str {
+    let i = from
+    while i < to {
+        while i < to && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') { i += 1 }
+        if i >= to || b[i] == '/' || b[i] == '>' { break }
+        let ns = i
+        while i < to && b[i] != '=' && b[i] != ' ' && b[i] != '\t' && b[i] != '\n' && b[i] != '\r' && b[i] != '>' { i += 1 }
+        let ne = i
+        while i < to && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') { i += 1 }
+        let value: Vec<u8> = []
+        if i < to && b[i] == '=' {
+            i += 1
+            while i < to && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') { i += 1 }
+            if i < to && (b[i] == '"' || b[i] == '\'') {
+                let q = b[i]
+                i += 1
+                while i < to && b[i] != q {
+                    value.push(lower(b[i]))
+                    i += 1
+                }
+                if i < to { i += 1 }
+            } else {
+                while i < to && b[i] != ' ' && b[i] != '\t' && b[i] != '\n' && b[i] != '\r' && b[i] != '>' {
+                    value.push(lower(b[i]))
+                    i += 1
+                }
+            }
+        }
+        if ne - ns == 4 && ci_eq(b, ns, b"lang") {
+            return std.text.from_utf8_lossy(value.view_of())
+        }
+    }
+    ""
+}
+
+/// The start of `</name` at or after `at`, and the place after its `>`.
+priv fn find_close(b: [u8], at: u64, name: [u8]) -> Option<(u64, u64)> {
+    let i = at
+    while i + 2 + name.len() <= b.len() {
+        if b[i] == '<' && b[i + 1] == '/' && ci_eq(b, i + 2, name) && boundary_at(b, i + 2 + name.len()) {
+            let gt = tag_end(b, i + 2 + name.len())
+            return .Some((i, if gt < b.len() { gt + 1 } else { b.len() }))
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Skips a `<template>` element that starts before `at` (its opening tag is done), including nested templates.
+priv fn skip_template(b: [u8], at: u64) -> u64 {
+    let i = at
+    let depth: u64 = 1
+    while i < b.len() {
+        if i + 4 <= b.len() && b[i] == '<' && b[i + 1] == '!' && b[i + 2] == '-' && b[i + 3] == '-' {
+            i += 4
+            while i + 2 < b.len() && !(b[i] == '-' && b[i + 1] == '-' && b[i + 2] == '>') { i += 1 }
+            i = if i + 2 < b.len() { i + 3 } else { b.len() }
+            continue
+        }
+        if b[i] == '<' {
+            if i + 1 < b.len() && b[i + 1] == '/' && ci_eq(b, i + 2, b"template") && boundary_at(b, i + 10) {
+                let gt = tag_end(b, i + 10)
+                depth -= 1
+                i = if gt < b.len() { gt + 1 } else { b.len() }
+                if depth == 0 { return i }
+                continue
+            }
+            if ci_eq(b, i + 1, b"template") && boundary_at(b, i + 9) {
+                let gt = tag_end(b, i + 9)
+                if !self_closing(b, gt) { depth += 1 }
+                i = if gt < b.len() { gt + 1 } else { b.len() }
+                continue
+            }
+            let gt = tag_end(b, i + 1)
+            i = if gt < b.len() { gt + 1 } else { b.len() }
+            continue
+        }
+        i += 1
+    }
+    b.len()
+}
+
+/// The top-level script blocks of a Vue file, in order.
+priv fn script_blocks(b: [u8]) -> Vec<Block> {
+    let out: Vec<Block> = []
+    let i: u64 = 0
+    while i < b.len() {
+        if i + 4 <= b.len() && b[i] == '<' && b[i + 1] == '!' && b[i + 2] == '-' && b[i + 3] == '-' {
+            i += 4
+            while i + 2 < b.len() && !(b[i] == '-' && b[i + 1] == '-' && b[i + 2] == '>') { i += 1 }
+            i = if i + 2 < b.len() { i + 3 } else { b.len() }
+            continue
+        }
+        if b[i] != '<' { i += 1; continue }
+        if i + 1 < b.len() && (b[i + 1] == '!' || b[i + 1] == '?') {
+            let gt = tag_end(b, i + 1)
+            i = if gt < b.len() { gt + 1 } else { b.len() }
+            continue
+        }
+        if i + 1 < b.len() && b[i + 1] == '/' {
+            let gt = tag_end(b, i + 1)
+            i = if gt < b.len() { gt + 1 } else { b.len() }
+            continue
+        }
+        if ci_eq(b, i + 1, b"script") && boundary_at(b, i + 7) {
+            let gt = tag_end(b, i + 1 + 6)
+            let lang = lang_attr(b, i + 7, gt)
+            let start = if gt < b.len() { gt + 1 } else { b.len() }
+            if self_closing(b, gt) {
+                i = start
+                continue
+            }
+            match find_close(b, start, b"script") {
+                .Some((cs, after)) => {
+                    out.push(Block { start, end: cs, lang })
+                    i = after
+                }
+                .None => {
+                    out.push(Block { start, end: b.len(), lang })
+                    i = b.len()
+                }
+            }
+            continue
+        }
+        if ci_eq(b, i + 1, b"template") && boundary_at(b, i + 9) {
+            let gt = tag_end(b, i + 1 + 8)
+            if self_closing(b, gt) {
+                i = if gt < b.len() { gt + 1 } else { b.len() }
+            } else {
+                i = skip_template(b, if gt < b.len() { gt + 1 } else { b.len() })
+            }
+            continue
+        }
+        // Any other top-level element (style, i18n, custom block): skip its whole text.
+        let ns = i + 1
+        let ne = ns
+        while ne < b.len() && (lower(b[ne]) >= 'a' && lower(b[ne]) <= 'z' || lower(b[ne]) >= '0' && lower(b[ne]) <= '9' || b[ne] == '-' || b[ne] == '_') { ne += 1 }
+        if ne == ns {
+            i += 1
+            continue
+        }
+        let name: Vec<u8> = []
+        for k in ns..ne { name.push(lower(b[k])) }
+        let gt = tag_end(b, ne)
+        let start = if gt < b.len() { gt + 1 } else { b.len() }
+        if self_closing(b, gt) {
+            i = start
+            continue
+        }
+        match find_close(b, start, name.view_of()) {
+            .Some((_, after)) => i = after,
+            .None => i = b.len(),
+        }
+    }
+    out
+}
+
+/// The bytes of the file with everything outside its script blocks replaced by blanks; line ends stay.
+pub fn vue_mask(b: [u8]) -> Vec<u8> {
+    let blocks = script_blocks(b)
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    let bi: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        while bi < blocks.len() && i >= blocks[bi].end { bi += 1 }
+        let inside = bi < blocks.len() && i >= blocks[bi].start && i < blocks[bi].end
+        if inside || b[i] == '\n' || b[i] == '\r' {
+            out.push_byte(b[i])
+        } else {
+            out.push_byte(' ')
+        }
+        i += 1
+    }
+    out.into_vec()
+}
+
+/// The grammar of a Vue file's script: tsx for tsx/jsx, typescript for ts, javascript otherwise.
+pub fn vue_grammar_index(b: [u8]) -> u64 {
+    let blocks = script_blocks(b)
+    let g: u64 = 2
+    for bl in blocks {
+        if bl.lang == "tsx" || bl.lang == "jsx" { return 1 }
+        if bl.lang == "ts" || bl.lang == "typescript" { g = 0 }
+    }
+    g
+}
+
+pub fn vue_is(path: str) -> bool {
+    grafel.syntax.ascii_lower(path).ends_with(".vue")
+}
+
+/// The component name of a Vue file: its base name without `.vue`.
+pub fn vue_component_name(path: str) -> str {
+    let i = path.len()
+    while i > 0 && path.byte(i - 1) != '/' { i -= 1 }
+    let base = path[i..path.len()].clone()
+    if base.len() >= 4 { base[0..base.len() - 4].clone() } else { base }
+}
+
+/// Adds the component's own node and its default export to the rows of a Vue file.
+pub fn vue_add_rows(path: str, src: [u8], mut rows: Vec<grafel.wire.Row>) {
+    if !vue_is(path) { return }
+    let name = vue_component_name(path)
+    let nb = std.bytes.of_str(name)
+    let end = src.len().to_u32()
+    let last: u32 = 1
+    for c in src { if c == '\n' { last += 1 } }
+    rows.push(grafel.wire.Row { k: 'M', s: 0, e: end, l: 1, el: last, a: nb.clone(), b: nothing(), c: b" 0 ".to_vec() })
+    rows.push(grafel.wire.Row { k: 'E', s: end, e: end, l: 1, el: 0, a: b"default".to_vec(), b: nothing(), c: nb })
+}

@@ -7,6 +7,8 @@ test "a file's ending picks its grammar" {
     assert grammar_of("src/a.mjs") == "javascript"
     assert grammar_of("src/a.cjs") == "javascript"
     assert grammar_of("src/a.jsx") == "javascript"
+    assert grammar_of("src/a.vue") == "typescript"
     assert grammar_of("src/a.py") == ""
     assert grammar_index("src/a.tsx") == 1
+    assert grammar_index("src/a.vue") == 0
 }

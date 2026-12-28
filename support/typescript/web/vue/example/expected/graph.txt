@@ -1,0 +1,64 @@
+OrderCard -CALLS-> increment  :17
+OrderCard -CALLS-> loadOrder  :16
+OrderCard -CALLS-> outside ext:vue.ref.ref  :5
+OrderCard.vue -IMPORTS-> outside ext:vue  :1
+OrderCard.vue -IMPORTS-> util.ts  :1
+OrderList -CALLS-> fetchOrders  :11
+OrderList -CALLS-> outside ext:vue.defineComponent.defineComponent  :6
+OrderList -MAY_CALL-> OrderCard  :8
+OrderList.vue -IMPORTS-> OrderCard.vue  :1
+OrderList.vue -IMPORTS-> orders.ts  :1
+OrderList.vue -IMPORTS-> outside ext:vue  :1
+OrderSummary -CALLS-> outside ext:vue.defineComponent.defineComponent  :4
+OrderSummary -CALLS-> summarize  :13
+OrderSummary.vue -IMPORTS-> outside ext:vue  :1
+OrderSummary.vue -IMPORTS-> util.ts  :1
+Plain -CALLS-> greet  :6
+TsxView.vue -IMPORTS-> OrderCard.vue  :1
+Windows -CALLS-> winFetch  :10
+endpoint http:GET:/api/greet  -:0
+endpoint http:GET:/api/orders  -:0
+endpoint http:GET:/api/orders/1  -:0
+endpoint http:GET:/api/windows  -:0
+fact fetchOrders calls left out = 1
+fact greet calls left out = 1
+fact loadOrder calls left out = 1
+fact winFetch calls left out = 1
+fetchOrders -REQUESTS-> http:GET:/api/orders  :1
+field OrderCard.vue.count: -  :0
+file Badge.vue  -:0
+file Ignored.vue  -:0
+file OrderCard.vue  -:0
+file OrderList.vue  -:0
+file OrderSummary.vue  -:0
+file Plain.vue  -:0
+file TsxView.vue  -:0
+file Windows.vue  -:0
+file main.ts  -:0
+file orders.ts  -:0
+file util.ts  -:0
+function Badge  src/components/Badge.vue:1
+function Ignored  src/components/Ignored.vue:1
+function OrderCard  src/components/OrderCard.vue:1
+function OrderList  src/components/OrderList.vue:1
+function OrderSummary  src/components/OrderSummary.vue:1
+function Plain  src/components/Plain.vue:1
+function TsxView  src/components/TsxView.vue:1
+function Windows  src/components/Windows.vue:1
+function fetchOrders  src/api/orders.ts:1
+function formatTotal  src/util.ts:1
+function greet  src/components/Plain.vue:2
+function increment  src/components/OrderCard.vue:11
+function loadOrder  src/components/OrderCard.vue:7
+function mountCard  src/main.ts:3
+function summarize  src/components/OrderSummary.vue:9
+function view  src/components/TsxView.vue:4
+function winFetch  src/components/Windows.vue:6
+greet -REQUESTS-> http:GET:/api/greet  :2
+increment -CALLS-> formatTotal  :13
+loadOrder -REQUESTS-> http:GET:/api/orders/1  :7
+main.ts -IMPORTS-> OrderCard.vue  :1
+mountCard -CALLS-> OrderCard  :4
+summarize -CALLS-> formatTotal  :10
+view -CALLS-> OrderCard  :4
+winFetch -REQUESTS-> http:GET:/api/windows  :6

@@ -51,8 +51,15 @@ priv fn counted(path: str, names: [str]) -> Vec<NotRead> needs { std.sys.Fs } fa
     }
     let count: Vec<u64> = []
     for _ in 0..endings.len() { count.push(0) }
+    let read: Vec<str> = []
+    for l in grafel.syntax.users() {
+        for e in grafel.syntax.endings(l) { read.push(e.clone()) }
+    }
     for name in names {
         let low = grafel.syntax.ascii_lower(name)
+        let supported = false
+        for e in read { if low.ends_with(e.clone()) { supported = true; break } }
+        if supported { continue }
         let best: i64 = -1
         let best_len: u64 = 0
         for i in 0..endings.len() {
