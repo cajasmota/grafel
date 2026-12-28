@@ -159,7 +159,8 @@ fn emit_rule_link(emit: grafel.rules.Emit, rule_id: str, name: str, self_node: u
     let ek = node_kind(emit.kind)?
     let lk = link_kind(emit.link)?
     let pending = 2147483648 + out.ents.len().to_u32()
-    out.ents.push(ENode { kind: ek, shared: emit.shared, name: name.clone(), rule: rule_id.clone(), line })
+    let ename = if emit.kind == "SCOPE.Datastore" { table_plain(name) } else { name }
+    out.ents.push(ENode { kind: ek, shared: emit.shared, name: ename, rule: rule_id.clone(), line })
     if emit.kind == "Schedule" {
         out.links.push(ELink { from: pending, to: self_node, kind: lk, bound: 16, line })
     } else if emit.handler_first {

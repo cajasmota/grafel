@@ -218,7 +218,7 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
             }
             let table = if over != "" {
                 let prefix = table_prefix(cfg.table_format.clone())
-                "${prefix}${over}"
+                "${prefix}${grafel.linkrules.table_plain(over)}"
             } else if cfg.table_format.contains("{table}") {
                 ""
             } else {

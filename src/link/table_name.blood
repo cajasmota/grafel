@@ -1,0 +1,28 @@
+/// The name of a table as code writes it: the quotes of a SQL identifier (`x`, "x", [x]) are not part of it.
+/// Dotted parts are looked at one by one, so `dw`.`claim` is dw.claim; SQL texts give the same node.
+namespace grafel.linkrules
+
+pub fn table_plain(name: str) -> str {
+    let parts: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..name.len() + 1 {
+        if i == name.len() || name.byte(i) == '.' {
+            parts.push(table_part_plain(name[start..i].clone()))
+            start = i + 1
+        }
+    }
+    std.text.join(parts, ".")
+}
+
+/// A part is wrapped only when its closing quote ends it and no other one is inside; else it stays as written.
+fn table_part_plain(part: str) -> str {
+    let n = part.len()
+    if n < 2 { return part.clone() }
+    let open = part.byte(0)
+    let close: u8 = if open == '`' || open == '"' { open } else if open == '[' { ']' } else { 0 }
+    if close == 0 || part.byte(n - 1) != close { return part.clone() }
+    for k in 1..n - 1 {
+        if part.byte(k) == close { return part.clone() }
+    }
+    part[1..n - 1].clone()
+}
