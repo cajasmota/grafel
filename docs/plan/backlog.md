@@ -40,7 +40,8 @@ Not by asking agents to. They cannot go around it:
 |---|---|
 | Goal | one sentence: what is possible afterwards |
 | Why | one sentence |
-| Change | files, at most 4; new ones named |
+| Epic | its key; `work add` refuses a task without one |
+| Change | files or folders, at most 6; new ones named |
 | Leave alone | what is near and not part of it |
 | Example | this input, this output; real text, no description |
 | Edge cases | at most 5, each with its answer. An open question means: not ready |
@@ -66,10 +67,10 @@ From the first 104 runs (2026-12-26). Looked at again at the end of each milesto
 - **The proof says what must be gone,** not only what must be there: twice old code was moved and not removed, and the proof passed.
 - **At least as many tasks are ready as can run at the same time,** and that from different parts of the program.
 
-An epic holds what its tasks share: background, map of the files, words, rules, one finished task as a pattern. A bug has in addition: what came, what should come. A **measuring** task has: commit, machine, repositories, the table to fill.
+All epics hold the same shared text (rules, words, where to look), and one line of their own, `about`, which goes into the ticket. A bug has in addition: what came, what should come. A **measuring** task has: commit, machine, repositories, the table to fill.
 
 ## Prompts and the cache
-docs/plan/prompt-cache.md has the numbers. The order is always: project rules, map of the code, epic, task. The first three are read once by a warmed-up session for each epic, model and machine; every task is a branch of it and names its folder. The runner records how much of the first step came from the cache, and makes a new warmed-up session when it is little. On the second Mac about half was not from the cache, reason unknown. After a task its branch is deleted from opencode; tested on both Macs. The warmed-up session goes when its epic ends.
+docs/plan/prompt-cache.md has the numbers. The order is always: project rules, map of the code, epic, task. The first three are the same for all tasks and are read once by a warmed-up session for each model and machine; every task is a branch of it and names its folder. The runner records how much of the first step came from the cache, and makes a new warmed-up session when it is little. On the second Mac about half was not from the cache, reason unknown. After a task its branch is deleted from opencode; tested on both Macs. The warmed-up session goes when its epic ends.
 
 ## Who does the work
 | | For |
@@ -100,7 +101,7 @@ The tool records model, minutes, tokens, tries and result of every task. After 3
 
 ## Milestones, epics, tasks
 - A **milestone** is a goal the owner can use (a repository that is covered, a new language, the dashboard). It ends with the measuring and optimization task.
-- An **epic** is one technology or family (Spring, NestJS, Terraform), or one lasting concern of the program (edits, search, the value follower). A technology is done when it works on a real repository, not only on its example. A new technology starts with its epic.
+- An **epic** is one technology or family (Spring, NestJS, Terraform), or one lasting concern of the program (edits, search, the value follower). A technology is done when it works on a real repository, not only on its example. A new technology starts with its epic: docs/plan/technologies.md says where it goes, the steps, and when it is done.
 - A **task** names its epic; `work add` refuses it without one. A repair or a speedup of a technology belongs to the epic of this technology.
 - `work epics` shows how far each is; `work epics U04` shows what is open there. All epics hold the same shared text, so that the prompt prefix is the same for every task.
 
