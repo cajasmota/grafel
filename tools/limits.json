@@ -8,9 +8,6 @@
  "rules/documents/cloudformation.json": {
   "lines": 235
  },
- "rules/needs/queues.json": {
-  "lines": 226
- },
  "src/core/packs.blood": {
   "languages named": 5
  },
