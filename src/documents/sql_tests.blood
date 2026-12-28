@@ -22,14 +22,30 @@ test "SQL uses skips WITH names, subquery aliases, comments and texts" {
 select * from a;"
     assert sql_test_show(sql_uses(cte)) == "t read 0;"
     assert sql_test_show(sql_uses("select * from (select id from inner_t) x;")) == "inner_t read 0;"
-    assert sql_test_show(sql_uses("select * from a, b join c on c.id = b.id;")) == "a read 0;b read 0;c read 0;"
+    assert sql_test_show(sql_uses("select * from x, b join c on c.id = b.id;")) == "x read 0;b read 0;c read 0;"
     let writes = "delete from t;
 merge into t using s on t.id = s.id;
 truncate table t"
-    assert sql_test_show(sql_uses(writes)) == "t write 0;t write 1;s read 1;t write 2;"
+    assert sql_test_show(sql_uses(writes)) == "t write 0;s read 1;"
     let quiet = "select 'from x' from t; -- from y
 /* from z */
 select 1"
     assert sql_test_show(sql_uses(quiet)) == "t read 0;"
-    assert sql_test_show(sql_uses("select * from `a`, [b], \"s.c\";")) == "a read 0;b read 0;s.c read 0;"
+    assert sql_test_show(sql_uses("select * from `x`, [b], \"s.c\";")) == "x read 0;b read 0;s.c read 0;"
+}
+
+test "SQL uses leaves out functions, placeholders, Liquibase statements and plain words" {
+    let text = "select extract(year from d), trim(both from x) from {0}; insert into t (id) values (1) on conflict (id) do update set id = 2; select * from u for update of u"
+    assert sql_test_show(sql_uses(text)) == "t write 0;u read 0;"
+    let distinct = "select a.id from claim a join claim b on b.parent = a.id where a.state is distinct from b.state"
+    assert sql_test_show(sql_uses(distinct)) == "claim read 0;"
+    assert sql_test_show(sql_uses("select * from claim;\nselect * from claim;")) == "claim read 0;"
+    assert sql_test_show(sql_uses("select extract(year from d), substring(a from 2), trim(both from x);")) == ""
+    assert sql_test_show(sql_uses("select * from generate_series(1, 3);")) == ""
+    let dollar = "$"
+    assert sql_test_show(sql_uses("select * from {0}; select * from %s; select * from ${dollar}{t}; select * from :t; select * from @t; select * from s.{0};")) == ""
+    assert sql_test_show(sql_uses("select * from {0} join claim c on c.id = 1;")) == "claim read 0;"
+    assert sql_test_show(sql_uses("create table t (id int); drop table t; alter table t add x int;")) == ""
+    assert sql_test_show(sql_uses("select a file from the list")) == ""
+    assert sql_test_show(sql_uses("values (1); (select id from t);")) == ""
 }

@@ -4,19 +4,22 @@ namespace grafel.documents
 /// One table access in an SQL text; the line counts from 0.
 pub struct SqlUse { table: str, write: bool, line: u32 }
 
-/// The tables an SQL text reads and writes, once for each access in text order.
+/// The tables an SQL text reads and writes, in text order. A table counts once for each
+/// kind (read or write). Only a text that starts with a statement word counts.
 pub fn sql_uses(text: str) -> Vec<SqlUse> {
     let (toks, lines) = sql_tokens(text)
     let out: Vec<SqlUse> = []
-    let mut_i: u64 = 0
+    let i: u64 = 0
     let n = toks.len()
-    while mut_i < n {
-        while mut_i < n && toks[mut_i] == ";" { mut_i += 1 }
-        if mut_i >= n { break }
-        let end = sql_stmt_end(toks.view_of(), mut_i, n)
+    while i < n {
+        while i < n && toks[i] == ";" { i += 1 }
+        if i >= n { break }
+        let end = sql_stmt_end(toks.view_of(), i, n)
         let ctes: Map<str, bool> = []
-        sql_stmt(toks.view_of(), lines.view_of(), mut_i, end, mut ctes, mut out)
-        mut_i = if end < n { end + 1 } else { n }
+        if sql_is_statement_word(toks[i]) {
+            sql_stmt(toks.view_of(), lines.view_of(), i, end, mut ctes, mut out)
+        }
+        i = if end < n { end + 1 } else { n }
     }
     out
 }
@@ -159,7 +162,7 @@ fn sql_truncate(toks: [str], lines: [u32], start: u64, end: u64, mut out: Vec<Sq
         if !sql_is_name(toks[pos]) { break }
         let line = lines[pos]
         let (name, next) = sql_name(toks, pos)
-        if name != "" { out.push(SqlUse { table: name, write: true, line }) }
+        if name != "" { sql_add(mut out, move name, true, line) }
         pos = next
         if pos < end && toks[pos] == "," {
             pos += 1
@@ -175,7 +178,7 @@ fn sql_write_target(toks: [str], lines: [u32], pos: u64, end: u64, mut out: Vec<
     if i >= end || !sql_is_name(toks[i]) { return i }
     let line = lines[i]
     let (name, next) = sql_name(toks, i)
-    if name != "" { out.push(SqlUse { table: name, write: true, line }) }
+    if name != "" { sql_add(mut out, move name, true, line) }
     next
 }
 
@@ -192,7 +195,7 @@ fn sql_query(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str,
                 sql_scan_expr(toks, lines, pos + 1, r, mut ctes, mut out)
             }
             pos = if close < end { close + 1 } else { end }
-        } else if sql_eq_ci(t, "from") || sql_eq_ci(t, "using") {
+        } else if (sql_eq_ci(t, "from") && !(pos > 0 && sql_eq_ci(toks[pos - 1], "distinct"))) || sql_eq_ci(t, "using") {
             pos = sql_from(toks, lines, pos + 1, end, mut ctes, mut out)
         } else {
             pos += 1
@@ -307,14 +310,15 @@ fn sql_source(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str
     } else if sql_is_name(toks[pos]) {
         let line = lines[pos]
         let (name, next) = sql_name(toks, pos)
+        let bare_word = next == pos + 1 && sql_is_no_table(toks[pos])
         pos = next
         if pos < end && toks[pos] == "(" {
             let close = sql_match_paren(toks, pos, end)
             let r = if close < end { close } else { end }
             sql_scan_expr(toks, lines, pos + 1, r, mut ctes, mut out)
             pos = if close < end { close + 1 } else { end }
-        } else if name != "" && !sql_is_cte(ctes, name.clone()) {
-            out.push(SqlUse { table: name, write: false, line })
+        } else if name != "" && !bare_word && !sql_is_cte(ctes, name.clone()) {
+            sql_add(mut out, move name, false, line)
         }
     } else {
         return pos + 1
@@ -337,6 +341,11 @@ fn sql_source(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str
 
 fn sql_name(toks: [str], start: u64) -> (str, u64) {
     let (schema, table, next) = sql_take_qname(toks, start)
+    let k = start
+    while k < next {
+        if sql_is_placeholder(toks[k]) { return ("", next) }
+        k += 2
+    }
     if table == "" { return ("", next) }
     if schema == "" { return (table, next) }
     ("${schema}.${table}", next)
@@ -354,7 +363,34 @@ fn sql_is_name(t: str) -> bool {
     let c = t.byte(0)
     if c == '\'' || c == '=' || c == '<' || c == '>' || c == '!' || c == '+' || c == '-'
         || c == '*' || c == '/' || c == '%' || c == '|' || c == '&' { return false }
+    if sql_is_placeholder(t) { return false }
     !(t == "(" || t == ")" || t == "," || t == ";" || t == ".")
+}
+
+/// A bound value ({0}, %s, ${t}, :t, @t, ?, $1), never a table name.
+fn sql_is_placeholder(t: str) -> bool {
+    if t.len() == 0 { return false }
+    let c = t.byte(0)
+    c == '{' || c == '$' || c == ':' || c == '@' || c == '?' || c == '%'
+}
+
+/// Words that a text may use where a table is meant; they are never tables here.
+fn sql_is_no_table(t: str) -> bool {
+    sql_eq_ci(t, "the") || sql_eq_ci(t, "a") || sql_eq_ci(t, "an") || sql_eq_ci(t, "this")
+}
+
+/// The first word of a text that holds an SQL statement.
+fn sql_is_statement_word(t: str) -> bool {
+    sql_eq_ci(t, "select") || sql_eq_ci(t, "with") || sql_eq_ci(t, "insert") || sql_eq_ci(t, "update")
+        || sql_eq_ci(t, "delete") || sql_eq_ci(t, "merge") || sql_eq_ci(t, "truncate")
+}
+
+/// Adds an access, unless the same table is already given for this kind; the first line stays.
+fn sql_add(mut out: Vec<SqlUse>, move table: str, write: bool, line: u32) {
+    for i in 0..out.len() {
+        if out[i].table == table && out[i].write == write { return }
+    }
+    out.push(SqlUse { table: table, write: write, line: line })
 }
 
 fn sql_is_punct(t: str) -> bool {
@@ -387,102 +423,102 @@ fn sql_is_clause_word(t: str) -> bool {
 
 pub fn sql_take_qname(toks: [str], start: u64) -> (str, str, u64) {
     let parts: Vec<str> = []
-    let mut_i = start
-    if mut_i >= toks.len() { return ("", "", mut_i) }
-    parts.push(toks[mut_i].clone())
-    mut_i += 1
-    while mut_i + 1 < toks.len() && toks[mut_i] == "." {
-        parts.push(toks[mut_i + 1].clone())
-        mut_i += 2
+    let i = start
+    if i >= toks.len() { return ("", "", i) }
+    parts.push(toks[i].clone())
+    i += 1
+    while i + 1 < toks.len() && toks[i] == "." {
+        parts.push(toks[i + 1].clone())
+        i += 2
     }
     let raw = std.text.join(parts, ".")
     let (schema, table) = lq_split_name(raw)
-    (schema, table, mut_i)
+    (schema, table, i)
 }
 
 fn sql_tokens(s: str) -> (Vec<str>, Vec<u32>) {
     let out: Vec<str> = []
     let lines: Vec<u32> = []
-    let mut_i: u64 = 0
-    let mut_line: u32 = 0
+    let i: u64 = 0
+    let line: u32 = 0
     let n = s.len()
-    while mut_i < n {
-        let c = s.byte(mut_i)
-        if c == ' ' || c == '\t' || c == '\r' { mut_i += 1; continue }
-        if c == '\n' { mut_line += 1; mut_i += 1; continue }
-        if c == '-' && mut_i + 1 < n && s.byte(mut_i + 1) == '-' {
-            mut_i += 2
-            while mut_i < n && s.byte(mut_i) != '\n' { mut_i += 1 }
+    while i < n {
+        let c = s.byte(i)
+        if c == ' ' || c == '\t' || c == '\r' { i += 1; continue }
+        if c == '\n' { line += 1; i += 1; continue }
+        if c == '-' && i + 1 < n && s.byte(i + 1) == '-' {
+            i += 2
+            while i < n && s.byte(i) != '\n' { i += 1 }
             continue
         }
-        if c == '/' && mut_i + 1 < n && s.byte(mut_i + 1) == '*' {
-            mut_i += 2
-            while mut_i + 1 < n && !(s.byte(mut_i) == '*' && s.byte(mut_i + 1) == '/') {
-                if s.byte(mut_i) == '\n' { mut_line += 1 }
-                mut_i += 1
+        if c == '/' && i + 1 < n && s.byte(i + 1) == '*' {
+            i += 2
+            while i + 1 < n && !(s.byte(i) == '*' && s.byte(i + 1) == '/') {
+                if s.byte(i) == '\n' { line += 1 }
+                i += 1
             }
-            if mut_i + 1 < n { mut_i += 2 } else { mut_i = n }
+            if i + 1 < n { i += 2 } else { i = n }
             continue
         }
         if c == '\'' {
-            let start = mut_i
-            let tok_line = mut_line
-            mut_i += 1
-            while mut_i < n {
-                if s.byte(mut_i) == '\n' { mut_line += 1 }
-                if s.byte(mut_i) == '\'' {
-                    if mut_i + 1 < n && s.byte(mut_i + 1) == '\'' { mut_i += 2; continue }
-                    mut_i += 1
+            let start = i
+            let tok_line = line
+            i += 1
+            while i < n {
+                if s.byte(i) == '\n' { line += 1 }
+                if s.byte(i) == '\'' {
+                    if i + 1 < n && s.byte(i + 1) == '\'' { i += 2; continue }
+                    i += 1
                     break
                 }
-                mut_i += 1
+                i += 1
             }
-            out.push(s[start..mut_i].clone())
+            out.push(s[start..i].clone())
             lines.push(tok_line)
             continue
         }
         if c == '"' || c == '`' {
             let q = c
-            let tok_line = mut_line
-            mut_i += 1
-            let start = mut_i
-            while mut_i < n && s.byte(mut_i) != q {
-                if s.byte(mut_i) == '\n' { mut_line += 1 }
-                mut_i += 1
+            let tok_line = line
+            i += 1
+            let start = i
+            while i < n && s.byte(i) != q {
+                if s.byte(i) == '\n' { line += 1 }
+                i += 1
             }
-            out.push(s[start..mut_i].clone())
+            out.push(s[start..i].clone())
             lines.push(tok_line)
-            if mut_i < n { mut_i += 1 }
+            if i < n { i += 1 }
             continue
         }
         if c == '[' {
-            let tok_line = mut_line
-            mut_i += 1
-            let start = mut_i
-            while mut_i < n && s.byte(mut_i) != ']' {
-                if s.byte(mut_i) == '\n' { mut_line += 1 }
-                mut_i += 1
+            let tok_line = line
+            i += 1
+            let start = i
+            while i < n && s.byte(i) != ']' {
+                if s.byte(i) == '\n' { line += 1 }
+                i += 1
             }
-            out.push(s[start..mut_i].clone())
+            out.push(s[start..i].clone())
             lines.push(tok_line)
-            if mut_i < n { mut_i += 1 }
+            if i < n { i += 1 }
             continue
         }
         if c == '(' || c == ')' || c == ',' || c == ';' || c == '.' {
-            out.push(s[mut_i..mut_i + 1].clone())
-            lines.push(mut_line)
-            mut_i += 1
+            out.push(s[i..i + 1].clone())
+            lines.push(line)
+            i += 1
             continue
         }
-        let start = mut_i
-        let tok_line = mut_line
-        while mut_i < n {
-            let x = s.byte(mut_i)
+        let start = i
+        let tok_line = line
+        while i < n {
+            let x = s.byte(i)
             if x == ' ' || x == '\t' || x == '\r' || x == '\n' || x == '(' || x == ')' || x == ','
                 || x == ';' || x == '.' || x == '"' || x == '`' || x == '[' || x == '\'' { break }
-            mut_i += 1
+            i += 1
         }
-        out.push(s[start..mut_i].clone())
+        out.push(s[start..i].clone())
         lines.push(tok_line)
     }
     (out, lines)
