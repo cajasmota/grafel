@@ -98,6 +98,12 @@ The tool records model, minutes, tokens, tries and result of every task. After 3
 - Every test belongs to a task. At the end of a milestone the slow and the double ones go.
 - Accuracy is measured on real repositories against compilers and checked answers, not by thousands of small tests.
 
+## Milestones, epics, tasks
+- A **milestone** is a goal the owner can use (a repository that is covered, a new language, the dashboard). It ends with the measuring and optimization task.
+- An **epic** is one technology or family (Spring, NestJS, Terraform), or one lasting concern of the program (edits, search, the value follower). A technology is done when it works on a real repository, not only on its example. A new technology starts with its epic.
+- A **task** names its epic; `work add` refuses it without one. A repair or a speedup of a technology belongs to the epic of this technology.
+- `work epics` shows how far each is; `work epics U04` shows what is open there. All epics hold the same shared text, so that the prompt prefix is the same for every task.
+
 ## Milestones
 Only the next one is split into tasks. The others are a list of epics.
 
