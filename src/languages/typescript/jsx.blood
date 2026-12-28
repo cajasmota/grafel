@@ -104,12 +104,12 @@ priv fn jsx_same_tag(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], a: u32, b
 }
 
 priv fn jsx_attr_expr_ok(ids: Kinds, t: bloody.treesitter.Tree, v: u32) -> bool {
-    if v == bloody.treesitter.NONE || t.kind(v) != ids.jsx_expression { return false }
-    let inner = named_of(t, v)
-    if inner.len() == 0 { return false }
-    let k = t.kind(inner[0])
-    k == ids.jsx_self || k == ids.jsx_element || k == ids.jsx_open ||
-        k == ids.identifier || k == ids.member || k == ids.string_lit
+    if v == bloody.treesitter.NONE { return false }
+    let k = t.kind(v)
+    if k == ids.jsx_expression {
+        return named_of(t, v).len() > 0
+    }
+    k == ids.string_lit || k == ids.template || k == ids.jsx_self || k == ids.jsx_element || k == ids.jsx_open
 }
 
 priv fn jsx_has_expr_attr(ids: Kinds, t: bloody.treesitter.Tree, whole: u32) -> bool {

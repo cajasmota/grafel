@@ -21,3 +21,6 @@ routers:
     default_export: default
     page: true
     skip: ["_", "+"]
+navigation:
+  functions: [useRouter]
+  methods: [push, replace]

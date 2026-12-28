@@ -10,10 +10,13 @@ pub struct RouteKind {
     id: str, root: str, under: str, file: str, extensions: Vec<str>,
     methods: Vec<str>, default_export: str, verb: str, page: bool, skip: Vec<str>,
 }
+/// How a framework opens an address: its functions, their methods, and its JSX tags with their attribute.
+pub struct NavRule { functions: Vec<str>, methods: Vec<str>, tags: Vec<str>, attribute: str, key: str }
 /// A framework's route table, read from a `.routes` file under `rules/<language>/`.
 pub struct RouteTable {
-    package: str, config: str, index: str, segments: Vec<RouteSeg>, routers: Vec<RouteKind>,
+    package: str, packages: Vec<str>, config: str, index: str, segments: Vec<RouteSeg>, routers: Vec<RouteKind>,
     path_key: str, element_key: str, component_key: str, children_key: str, index_key: str, tag: str, rule: str,
+    navigation: NavRule,
 }
 /// The address a route file makes, and which exports answer it.
 pub struct RouteFile {
@@ -125,6 +128,41 @@ fn route_kinds_of(file: str, who: str, c: std.json.Cursor) -> Vec<RouteKind> fai
     out
 }
 
+
+fn route_navigation_of(file: str, who: str, c: std.json.Cursor) -> NavRule fails { grafel.rules.BadRule, std.json.Bad, std.Malformed } {
+    json_want_kind(file, "$who: 'navigation'", c, std.json.Kind.Object, "an object")?
+    let functions: Vec<str> = []
+    let methods: Vec<str> = []
+    let tags: Vec<str> = []
+    let attribute = "to"
+    let key = "pathname"
+    let seen: Vec<str> = []
+    let it = c
+    loop {
+        match it.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = json_key(f.key_raw)?
+                if seen.contains(k.clone()) { fail grafel.rules.BadRule { file: file.clone(), why: "$who: navigation key '$k' appears twice" } }
+                seen.push(k.clone())
+                if k == "functions" { functions = json_want_strs(file, "$who: navigation 'functions'", f.value)? }
+                else if k == "methods" { methods = json_want_strs(file, "$who: navigation 'methods'", f.value)? }
+                else if k == "tags" { tags = json_want_strs(file, "$who: navigation 'tags'", f.value)? }
+                else if k == "attribute" { attribute = json_want_str(file, "$who: navigation 'attribute'", f.value)? }
+                else if k == "key" { key = json_want_str(file, "$who: navigation 'key'", f.value)? }
+                else { fail grafel.rules.BadRule { file: file.clone(), why: "$who: unknown navigation key '$k'" } }
+            }
+        }
+    }
+    if tags.len() > 0 && attribute == "" {
+        fail grafel.rules.BadRule { file: file.clone(), why: "$who: navigation 'tags' needs 'attribute'" }
+    }
+    if (functions.len() > 0 || methods.len() > 0) && key == "" {
+        fail grafel.rules.BadRule { file: file.clone(), why: "$who: navigation 'functions' need 'key'" }
+    }
+    NavRule { functions, methods, tags, attribute, key }
+}
+
 fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.BadRule, std.json.Bad, std.Malformed } {
     let top = std.json.Cursor.new(text)
     let whole = match top.next_doc()? {
@@ -133,6 +171,7 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
     }
     json_want_kind(file, "the top level", whole, std.json.Kind.Object, "an object")?
     let package = ""
+    let packages: Vec<str> = []
     let config = ""
     let index = "index"
     let segments: Vec<RouteSeg> = []
@@ -143,6 +182,7 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
     let children_key = ""
     let index_key = ""
     let tag = ""
+    let navigation = NavRule { functions: [], methods: [], tags: [], attribute: "", key: "" }
     let seen: Vec<str> = []
     let it = whole
     loop {
@@ -153,6 +193,7 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
                 if seen.contains(k.clone()) { fail grafel.rules.BadRule { file: file.clone(), why: "key '$k' appears twice" } }
                 seen.push(k.clone())
                 if k == "package" { package = json_want_str(file, "'package'", f.value)? }
+                else if k == "packages" { packages = json_want_strs(file, "'packages'", f.value)? }
                 else if k == "config" { config = json_want_str(file, "'config'", f.value)? }
                 else if k == "index" { index = json_want_str(file, "'index'", f.value)? }
                 else if k == "segments" { segments = route_segments_of(file, "the table", f.value)? }
@@ -177,6 +218,7 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
                     }
                 }
                 else if k == "tag" { tag = json_want_str(file, "'tag'", f.value)? }
+                else if k == "navigation" { navigation = route_navigation_of(file, "the table", f.value)? }
                 else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key '$k'" } }
             }
         }
@@ -188,7 +230,8 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
     } else if package == "" || routers.len() == 0 {
         fail grafel.rules.BadRule { file: file.clone(), why: "a route table needs 'package' and 'routers'" }
     }
-    RouteTable { package, config, index, segments, routers, path_key, element_key, component_key, children_key, index_key, tag, rule: "" }
+    if packages.len() == 0 && package != "" { packages.push(package.clone()) }
+    RouteTable { package, packages, config, index, segments, routers, path_key, element_key, component_key, children_key, index_key, tag, rule: "", navigation }
 }
 
 /// Reads every `.routes` table of one language folder, sorted by file name.

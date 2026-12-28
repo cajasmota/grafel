@@ -18,6 +18,7 @@ export const routes = [
   { path: ROUTES.unknown, element: <Wrapped /> },
   { path: "b", Component: Admin },
   { path: "idx", children: [ { index: true, element: <IndexPage /> } ] },
+  { path: "clients/add", element: <Admin /> },
 ];
 
 export const router = createBrowserRouter(routes);

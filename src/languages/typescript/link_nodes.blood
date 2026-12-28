@@ -66,7 +66,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
 }
 
 priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta,
-    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut o: grafel.linkout.LOut, mut st: Stats, mut f: grafel.lean.Facts)
+    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut o: grafel.linkout.LOut, mut st: Stats, mut f: grafel.lean.Facts)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     r.fi = fi
@@ -109,6 +109,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
             creation_link(mut r, p, rows[i], from, mut o)?
         } else {
             call_link(mut r, p, rules, plain, meta, rows, rows[i], from, mut o, mut st)?
+            route_nav_row(mut r, tables, rows[i], from, mut navs)?
         }
     }
     for i in 0..rows.len() {
@@ -190,12 +191,14 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let outs: Vec<grafel.linkout.LOut> = []
     let route_tables = grafel.linkrules.read_route_tables("rules/typescript")?
     let route_cache = grafel.linkrules.new_route_cache()
+    let navs: Vec<NavReq> = []
     for fi in 0..r.p.files.len() {
         let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
-        resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, route_tables, mut route_cache, mut rows, mut spare, mut o, mut st, mut f)?
+        resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut o, mut st, mut f)?
         outs.push(move o)
     }
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
+    let _ = route_nav_links(mut outs, ent_nodes, navs, route_tables)
     let empty = grafel.lean.Facts.str(mut f, "")
     let fields_seen: Map<u64, bool> = []
     let fields: Map<u64, bool> = []

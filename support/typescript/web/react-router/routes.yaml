@@ -7,3 +7,7 @@ keys:
   children: children
   index: index
 tag: Route
+navigation:
+  functions: [useNavigate]
+  tags: [Link, NavLink, Navigate]
+  attribute: to

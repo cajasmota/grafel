@@ -3,6 +3,7 @@
 /admin -ROUTES_TO-> Admin  :13
 /b -ROUTES_TO-> Admin  :19
 /clients/:id -ROUTES_TO-> ClientDetails  :10
+/clients/add -ROUTES_TO-> Admin  :21
 /component -ROUTES_TO-> Admin  :8
 /idx -ROUTES_TO-> IndexPage  :20
 /known -ROUTES_TO-> Known  :17
@@ -14,6 +15,13 @@ App -CALLS-> outside ext:react-router-dom.Route.Route  :7
 App.jsx -IMPORTS-> components.jsx  :1
 App.jsx -IMPORTS-> outside ext:react-router-dom  :1
 config.js -CALLS-> PlainPage  :6
+fact openBack calls left out = 1
+fact openClient calls left out = 1
+fact openClientAdd calls left out = 1
+fact openForeign calls left out = 1
+fact openLocal calls left out = 1
+fact openMissing calls left out = 1
+fact openQuery calls left out = 2
 field ROUTES.known: -  :5
 field config.js.routes: -  :0
 field routes.js.ROUTES: -  :0
@@ -22,6 +30,7 @@ field routes.js.routes: -  :0
 file App.jsx  -:0
 file components.jsx  -:0
 file config.js  -:0
+file navigation.jsx  -:0
 file routes.js  -:0
 function Admin  app/src/components.jsx:13
 function App  app/src/App.jsx:4
@@ -35,11 +44,41 @@ function NotFound  app/src/components.jsx:17
 function Page  app/src/components.jsx:25
 function PlainPage  plain/src/config.js:1
 function Wrapped  app/src/components.jsx:37
+function openBack  app/src/navigation.jsx:23
+function openClient  app/src/navigation.jsx:8
+function openClientAdd  app/src/navigation.jsx:13
+function openForeign  app/src/navigation.jsx:34
+function openLinks  app/src/navigation.jsx:44
+function openLocal  app/src/navigation.jsx:39
+function openMissing  app/src/navigation.jsx:18
+function openQuery  app/src/navigation.jsx:28
+function useLocalNavigate  app/src/navigation.jsx:4
+navigation.jsx -IMPORTS-> outside ext:other-router  :1
+navigation.jsx -IMPORTS-> outside ext:react-router-dom  :1
+openBack -CALLS-> outside ext:react-router-dom.useNavigate.useNavigate  :24
+openClient -CALLS-> /clients/:id  :10
+openClient -CALLS-> outside ext:react-router-dom.useNavigate.useNavigate  :9
+openClientAdd -CALLS-> /clients/add  :15
+openClientAdd -CALLS-> outside ext:react-router-dom.useNavigate.useNavigate  :14
+openForeign -CALLS-> outside ext:other-router.useNavigate.foreignNavigate  :35
+openLinks -CALLS-> /admin  :48
+openLinks -CALLS-> /clients/add  :50
+openLinks -CALLS-> /known  :47
+openLinks -CALLS-> /login  :49
+openLinks -CALLS-> outside ext:react-router-dom.Link.Link  :47
+openLinks -CALLS-> outside ext:react-router-dom.NavLink.NavLink  :48
+openLinks -CALLS-> outside ext:react-router-dom.Navigate.Navigate  :49
+openLocal -CALLS-> useLocalNavigate  :40
+openMissing -CALLS-> outside ext:react-router-dom.useNavigate.useNavigate  :19
+openQuery -CALLS-> /admin  :31
+openQuery -CALLS-> /known  :30
+openQuery -CALLS-> outside ext:react-router-dom.useNavigate.useNavigate  :29
 route *  app/src/routes.js:15  [react-router]
 route /  app/src/routes.js:8  [react-router]
 route /admin  app/src/routes.js:13  [react-router]
 route /b  app/src/routes.js:19  [react-router]
 route /clients/:id  app/src/routes.js:10  [react-router]
+route /clients/add  app/src/routes.js:21  [react-router]
 route /component  app/src/App.jsx:8  [react-router]
 route /idx  app/src/routes.js:20  [react-router]
 route /known  app/src/routes.js:17  [react-router]
@@ -53,7 +92,7 @@ routes.js -CALLS-> Known  :17
 routes.js -CALLS-> NotFound  :15
 routes.js -CALLS-> Page  :16
 routes.js -CALLS-> Wrapped  :18
-routes.js -CALLS-> outside ext:react-router-dom.createBrowserRouter.createBrowserRouter  :23
+routes.js -CALLS-> outside ext:react-router-dom.createBrowserRouter.createBrowserRouter  :24
 routes.js -CALLS-> outside ext:react.createElement.createElement  :8
 routes.js -IMPORTS-> components.jsx  :1
 routes.js -IMPORTS-> outside ext:react  :1

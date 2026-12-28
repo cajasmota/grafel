@@ -9,6 +9,32 @@ fn segment_keys() -> Vec<KeyDef> {
     out
 }
 
+fn navigation_keys() -> Vec<KeyDef> {
+    let out: Vec<KeyDef> = []
+    for k in ["functions", "methods", "tags"] {
+        out.push(KeyDef { name: k.clone(), want: .Texts })
+    }
+    for k in ["attribute", "key"] {
+        out.push(KeyDef { name: k.clone(), want: .Text })
+    }
+    out
+}
+
+fn navigation_json(file: str, t: grafel.documents.Tree, n: u32) -> str fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: navigation must be a map of keys: functions, methods, tags, attribute, key" }
+    }
+    let parts: Vec<str> = []
+    for c in grafel.documents.children(t, n) {
+        let k = grafel.documents.child_key(t, c)
+        let w = want_of(file, t, c, navigation_keys())?
+        parts.push(pair(k.clone(), value_json(file, t, c, k, w)?))
+    }
+    let body = std.text.join(parts, ", ")
+    "{$body}"
+}
+
 fn router_keys() -> Vec<KeyDef> {
     let out: Vec<KeyDef> = []
     for k in ["id", "root", "under", "file", "default_export", "verb"] {
@@ -46,9 +72,13 @@ fn object_list_json(file: str, t: grafel.documents.Tree, n: u32, what: str, defs
 }
 
 pub fn parse_routes(file: str, language: str, bytes: [u8]) -> Table fails { BadSupport } {
+    parse_routes_in(file, language, [], bytes)?
+}
+
+pub fn parse_routes_in(file: str, language: str, packages: [str], bytes: [u8]) -> Table fails { BadSupport } {
     let t = read_doc(file, bytes)?
     let top = top_map(file, t)?
-    known_keys(file, t, top, ["output", "package", "config", "index", "segments", "routers", "keys", "tag"])?
+    known_keys(file, t, top, ["output", "package", "config", "index", "segments", "routers", "keys", "tag", "navigation"])?
     let output = text_field(file, t, top, "output")?
     if output == "" {
         let line = grafel.documents.line_at(t, top)
@@ -64,10 +94,13 @@ pub fn parse_routes(file: str, language: str, bytes: [u8]) -> Table fails { BadS
             parts.push(pair(k.clone(), object_list_json(file, t, c, k.clone(), router_keys())?))
         } else if k == "keys" {
             parts.push(pair(k.clone(), map_json(file, t, c, k.clone())?))
+        } else if k == "navigation" {
+            parts.push(pair(k.clone(), navigation_json(file, t, c)?))
         } else {
             parts.push(pair(k.clone(), jstr(text_at(file, t, c, k.clone())?)))
         }
     }
+    if packages.len() > 0 { parts.push(pair("packages".clone(), list_json(packages.to_vec()))) }
     let body = std.text.join(parts, ",\n ")
     Table { language: language.clone(), name: output.clone(), file: output, text: "{\n $body\n}\n" }
 }

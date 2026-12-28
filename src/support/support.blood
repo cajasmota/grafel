@@ -127,7 +127,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         }
         if has_routes {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "routes.yaml"))?
-            extra.push(parse_routes("support/${p.rel}/routes.yaml", folder.language.clone(), bytes)?)
+            extra.push(parse_routes_in("support/${p.rel}/routes.yaml", folder.language.clone(), folder.packages.clone(), bytes)?)
         }
         if has_files {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "files.yaml"))?

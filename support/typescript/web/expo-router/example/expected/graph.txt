@@ -1,6 +1,14 @@
 / -ROUTES_TO-> Home  :1
 /* -ROUTES_TO-> CatchAll  :1
 /store-details/:storeId -ROUTES_TO-> StoreDetails  :1
+fact openBack calls left out = 1
+fact openBuilding calls left out = 1
+fact openBuildingById calls left out = 1
+fact openForeign calls left out = 1
+fact openHome calls left out = 1
+fact openLocal calls left out = 1
+fact openQuery calls left out = 1
+fact openRoot calls left out = 1
 file +html.tsx  -:0
 file +not-found.tsx  -:0
 file [...rest].tsx  -:0
@@ -9,12 +17,36 @@ file _layout.tsx  -:0
 file anonymous.tsx  -:0
 file storeDetails.tsx  -:0
 file index.tsx  -:0
+file navigation.tsx  -:0
 function StoreDetails  src/features/storeDetails.tsx:1
 function CatchAll  app/[...rest].tsx:1
 function Home  app/index.tsx:1
 function Html  app/+html.tsx:1
 function Layout  app/_layout.tsx:1
 function NotFound  app/+not-found.tsx:1
+function openBack  src/features/navigation.tsx:36
+function openBuilding  src/features/navigation.tsx:8
+function openBuildingById  src/features/navigation.tsx:16
+function openForeign  src/features/navigation.tsx:41
+function openHome  src/features/navigation.tsx:21
+function openLocal  src/features/navigation.tsx:46
+function openQuery  src/features/navigation.tsx:31
+function openRoot  src/features/navigation.tsx:26
+function useLocalRouter  src/features/navigation.tsx:4
+navigation.tsx -IMPORTS-> outside ext:expo-router  :1
+navigation.tsx -IMPORTS-> outside ext:other-router  :1
+openBack -CALLS-> outside ext:expo-router.useRouter.useRouter  :37
+openBuilding -CALLS-> /store-details/:storeId  :10
+openBuilding -CALLS-> outside ext:expo-router.useRouter.useRouter  :9
+openBuildingById -CALLS-> /store-details/:storeId  :18
+openBuildingById -CALLS-> outside ext:expo-router.useRouter.useRouter  :17
+openForeign -CALLS-> outside ext:other-router.useRouter.foreignRouter  :42
+openHome -CALLS-> outside ext:expo-router.useRouter.useRouter  :22
+openLocal -CALLS-> useLocalRouter  :47
+openQuery -CALLS-> /anonymous  :33
+openQuery -CALLS-> outside ext:expo-router.useRouter.useRouter  :32
+openRoot -CALLS-> /  :28
+openRoot -CALLS-> outside ext:expo-router.useRouter.useRouter  :27
 route /  app/index.tsx:1  [expo-router-route]
 route /*  app/[...rest].tsx:1  [expo-router-route]
 route /anonymous  app/anonymous.tsx:1  [expo-router-route]
