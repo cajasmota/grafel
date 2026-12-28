@@ -48,7 +48,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
         coll_wrapper_links(mut r, coll, h.t, h.m, e, x.s, from, x.l, mut o, mut st)?
     }
     // The arguments are read for the rules only.
-    if !grafel.linkrules.call_rule_named(rules, std.text.from_utf8_lossy(x.a)) { return orm_call_links(mut r, orm, x, e, from, mut o, mut st)? }
+    if !grafel.linkrules.call_rule_named(rules, std.text.from_utf8_lossy(x.a)) { return orm_call_links(mut r, p, orm, x, e, from, mut o, mut st)? }
     let libs: Vec<str> = []
     for k in 0..c.libs.len() { libs.push(c.libs[k].l.clone()) }
     let args: Vec<grafel.linkrules.CallArg> = []
@@ -98,7 +98,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
     let applied = grafel.linkrules.apply_call_data(rules, data, grafel.linkrules.no_asks(), mut st.rules)?
     st.unresolved += grafel.linkout.apply_applied(mut o, applied)
     coll_lookup_links(mut r, rules, coll, e, x.s, from, x.l, receiver_datastore, mut o, mut st)?
-    orm_call_links(mut r, orm, x, e, from, mut o, mut st)?
+    orm_call_links(mut r, p, orm, x, e, from, mut o, mut st)?
 }
 
 priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [grafel.wire.Row], annotations: [u64], path: str, roots: [str],

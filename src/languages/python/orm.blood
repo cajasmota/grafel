@@ -282,6 +282,7 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
         let found = data.models.modify(t, { v => { v.managers = mgrs.clone(); v.related = rel.clone() } })
         assert found
     }
+    rest_map(mut r, data)?
     data
 }
 
@@ -396,7 +397,7 @@ fn orm_wrapper_known(orm: OrmData, t: grafel.types.Typ) -> bool {
     false
 }
 
-priv fn orm_call_links(mut r: R, orm: OrmData, x: grafel.wire.Row, e: [u8], from: u32, mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt } {
+priv fn orm_call_links(mut r: R, plan: Plan, orm: OrmData, x: grafel.wire.Row, e: [u8], from: u32, mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt } {
     if orm.cfgs.len() == 0 || x.a.len() == 0 { return }
     let name = std.text.from_utf8_lossy(x.a)
     let p = grafel.wire.split(e)?
@@ -412,6 +413,14 @@ priv fn orm_call_links(mut r: R, orm: OrmData, x: grafel.wire.Row, e: [u8], from
                     add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, x.l)
                 }
             }
+            return
+        }
+        if rt.p != grafel.types.NONE && r.serializers.contains(rt.p) && name == "save" {
+            let _ = rest_save_links(mut r, plan, orm, e, x.s, from, x.l, mut o)?
+            return
+        }
+        if rt.p != grafel.types.NONE && name == "get_object" && r.view_models.contains(rt.p) {
+            rest_get_object_links(mut r, orm, rt.p, from, x.l, mut o)
             return
         }
         for ci in 0..orm.cfgs.len() {
@@ -503,13 +512,16 @@ priv fn orm_view_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: grafel.l
     for k in 0..r.p.files[fi.to_u64()].types.len() {
         let t = r.p.files[fi.to_u64()].types[k]
         if r.p.types[t.to_u64()].kind == "module" { continue }
-        if orm_class_model(mut r, t, orm)? is .Some(x) {
-            let mt = x.0
-            let cfg = orm.cfgs[x.1.to_u64()].clone()
-            if orm.models.get_view(mt) is .Some(mi) {
-                add_table_link(mut o, p.typ[t.to_u64()], mi.table.clone(), mi.rule.clone(), mi.line, 14, r.p.types[t.to_u64()].l)
+        if !r.view_models.contains(t) { continue }
+        let ms = r.view_models.get_cloned(t) ?? []
+        for i in 0..ms.len() {
+            let m = ms[i]
+            if orm.models.get_view(m) is .Some(mi) {
+                let cfg = orm.cfgs[mi.cfg.to_u64()].clone()
+                let line = r.p.types[t.to_u64()].l
+                add_table_link(mut o, p.typ[t.to_u64()], mi.table.clone(), mi.rule.clone(), mi.line, 14, line)
                 if orm_has_base(mut r, t, cfg.view_write_bases.clone())? {
-                    add_table_link(mut o, p.typ[t.to_u64()], mi.table.clone(), mi.rule.clone(), mi.line, 15, r.p.types[t.to_u64()].l)
+                    add_table_link(mut o, p.typ[t.to_u64()], mi.table.clone(), mi.rule.clone(), mi.line, 15, line)
                 }
             }
         }

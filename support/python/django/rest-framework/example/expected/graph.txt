@@ -1,6 +1,22 @@
+AuditSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :11
+AuditSerializer.create -CALLS-> outside ext:django.db.models.QuerySet.create  :16
+AuditSerializer.create -WRITES-> notes_note  :16
 LoginViewSet -EXTENDS-> outside ext:viewsets.ViewSet  :4
 LoginViewSet.create -IMPLEMENTS-> http:POST:/api/v1/auth/login  :8
-NoteViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :5
+MixedViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :75
+MixedViewSet -READS-> notes_note  :75
+MixedViewSet -READS-> notes_tag  :75
+MixedViewSet -WRITES-> notes_note  :75
+MixedViewSet -WRITES-> notes_tag  :75
+MixedViewSet.save_any -CALLS-> outside ext:rest_framework.response.Response.Response  :86
+MixedViewSet.save_any -CALLS-> outside ext:rest_framework.serializers.ModelSerializer.save  :85
+MixedViewSet.save_any -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.get_serializer  :84
+MixedViewSet.save_any -WRITES-> notes_note  :85
+MixedViewSet.save_any -WRITES-> notes_tag  :85
+Note -EXTENDS-> outside ext:models.Model  :4
+Note -MAPS_TO-> notes_note  :4
+NoteSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :6
+NoteViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :9
 NoteViewSet -IMPLEMENTS-> http:DELETE:/companies/{company_pk}/notes/{pk}  :7
 NoteViewSet -IMPLEMENTS-> http:DELETE:/notes/{pk}  :6
 NoteViewSet -IMPLEMENTS-> http:GET:/companies/{company_pk}/notes  :7
@@ -9,16 +25,49 @@ NoteViewSet -IMPLEMENTS-> http:GET:/notes  :6
 NoteViewSet -IMPLEMENTS-> http:GET:/notes/{pk}  :6
 NoteViewSet -IMPLEMENTS-> http:PATCH:/companies/{company_pk}/notes/{pk}  :7
 NoteViewSet -IMPLEMENTS-> http:PATCH:/notes/{pk}  :6
-NoteViewSet -IMPLEMENTS-> http:POST:/companies/{company_pk}/notes  :7
-NoteViewSet -IMPLEMENTS-> http:POST:/notes  :6
 NoteViewSet -IMPLEMENTS-> http:PUT:/companies/{company_pk}/notes/{pk}  :7
 NoteViewSet -IMPLEMENTS-> http:PUT:/notes/{pk}  :6
-NoteViewSet.count -CALLS-> outside ext:rest_framework.decorators.action.action  :8
-NoteViewSet.count -IMPLEMENTS-> http:GET:/companies/{company_pk}/notes/entity/{entity}/{entity_id}/count  :13
-NoteViewSet.count -IMPLEMENTS-> http:GET:/notes/entity/{entity}/{entity_id}/count  :13
-NoteViewSet.nested -CALLS-> outside ext:rest_framework.decorators.action.action  :16
-NoteViewSet.nested -IMPLEMENTS-> http:GET:/companies/{company_pk}/notes/nested/{token}/count  :21
-NoteViewSet.nested -IMPLEMENTS-> http:GET:/notes/nested/{token}/count  :21
+NoteViewSet -READS-> notes_note  :9
+NoteViewSet -WRITES-> notes_note  :9
+NoteViewSet.assign -CALLS-> outside ext:rest_framework.response.Response.Response  :30
+NoteViewSet.assign -CALLS-> outside ext:rest_framework.serializers.ModelSerializer.is_valid  :28
+NoteViewSet.assign -CALLS-> outside ext:rest_framework.serializers.ModelSerializer.save  :29
+NoteViewSet.assign -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.get_serializer  :27
+NoteViewSet.assign -WRITES-> notes_note  :29
+NoteViewSet.close -CALLS-> outside ext:django.db.models.Model.save  :23
+NoteViewSet.close -CALLS-> outside ext:rest_framework.response.Response.Response  :24
+NoteViewSet.close -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.get_object  :21
+NoteViewSet.close -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.get_serializer  :24
+NoteViewSet.close -READS-> notes_note  :21
+NoteViewSet.close -WRITES-> notes_note  :23
+NoteViewSet.count -CALLS-> outside ext:rest_framework.decorators.action.action  :46
+NoteViewSet.count -IMPLEMENTS-> http:GET:/companies/{company_pk}/notes/entity/{entity}/{entity_id}/count  :51
+NoteViewSet.count -IMPLEMENTS-> http:GET:/notes/entity/{entity}/{entity_id}/count  :51
+NoteViewSet.create -CALLS-> outside ext:rest_framework.response.Response.Response  :18
+NoteViewSet.create -CALLS-> outside ext:rest_framework.serializers.ModelSerializer.is_valid  :16
+NoteViewSet.create -CALLS-> outside ext:rest_framework.serializers.ModelSerializer.save  :17
+NoteViewSet.create -CREATES-> NoteSerializer  :15
+NoteViewSet.create -IMPLEMENTS-> http:POST:/companies/{company_pk}/notes  :7
+NoteViewSet.create -IMPLEMENTS-> http:POST:/notes  :6
+NoteViewSet.create -WRITES-> notes_note  :17
+NoteViewSet.custom_save -CALLS-> outside ext:rest_framework.response.Response.Response  :39
+NoteViewSet.custom_save -CALLS-> outside ext:rest_framework.serializers.ModelSerializer.is_valid  :37
+NoteViewSet.custom_save -CALLS-> outside ext:rest_framework.serializers.ModelSerializer.save  :38
+NoteViewSet.custom_save -CREATES-> AuditSerializer  :36
+NoteViewSet.custom_save -MAY_CALL-> AuditSerializer.create  :38
+NoteViewSet.custom_save -MAY_CALL-> AuditSerializer.update  :38
+NoteViewSet.custom_save -WRITES-> notes_note  :38
+NoteViewSet.filtered -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.filter_queryset  :33
+NoteViewSet.filtered -CALLS-> outside ext:rest_framework.viewsets.ModelViewSet.get_queryset  :33
+NoteViewSet.filtered -READS-> notes_note  :33
+NoteViewSet.nested -CALLS-> outside ext:rest_framework.decorators.action.action  :54
+NoteViewSet.nested -IMPLEMENTS-> http:GET:/companies/{company_pk}/notes/nested/{token}/count  :59
+NoteViewSet.nested -IMPLEMENTS-> http:GET:/notes/nested/{token}/count  :59
+NoteViewSet.plain_save -CALLS-> outside ext:rest_framework.response.Response.Response  :44
+NoteViewSet.plain_save -CALLS-> outside ext:rest_framework.serializers.Serializer.save  :43
+NoteViewSet.plain_save -CREATES-> PlainSerializer  :42
+NoteViewSet.plain_save -MAY_CALL-> PlainSerializer.create  :43
+NoteViewSet.plain_save -MAY_CALL-> PlainSerializer.update  :43
 NotificationViewSet -EXTENDS-> outside ext:viewsets.ViewSet  :4
 NotificationViewSet.delete_all -IMPLEMENTS-> http:DELETE:/api/v1/notifications  :21
 NotificationViewSet.list -IMPLEMENTS-> http:GET:/api/v1/notifications  :21
@@ -42,9 +91,13 @@ OrderViewSet.send_mail -CALLS-> outside ext:rest_framework.decorators.action.act
 OrderViewSet.send_mail -IMPLEMENTS-> http:POST:/api/orders/{pk}/send-mail  :21
 OrderViewSet.stats -CALLS-> outside ext:rest_framework.decorators.action.action  :28
 OrderViewSet.stats -IMPLEMENTS-> http:GET:/api/orders/stats  :29
+PlainSerializer -EXTENDS-> outside ext:serializers.Serializer  :28
 ReportViewSet -EXTENDS-> outside ext:ReadOnlyModelViewSet  :33
 ReportViewSet -IMPLEMENTS-> http:GET:/api/reports  :7
 ReportViewSet -IMPLEMENTS-> http:GET:/api/reports/{uuid}  :7
+Tag -EXTENDS-> outside ext:models.Model  :9
+Tag -MAPS_TO-> notes_tag  :9
+TagSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :23
 TagViewSet -EXTENDS-> outside ext:GenericViewSet  :37
 TagViewSet -EXTENDS-> outside ext:ListModelMixin  :37
 TagViewSet -EXTENDS-> outside ext:RetrieveModelMixin  :37
@@ -91,12 +144,12 @@ endpoint http:GET:/api/v1/tags/{pk}  orders/routers.py:11  [django-router]
 endpoint http:GET:/api/v2/tags  orders/routers.py:11  [django-router]
 endpoint http:GET:/api/v2/tags/{pk}  orders/routers.py:11  [django-router]
 endpoint http:GET:/companies/{company_pk}/notes  notes/routers.py:7  [django-router]
-endpoint http:GET:/companies/{company_pk}/notes/entity/{entity}/{entity_id}/count  notes/views.py:13  [django-action]
-endpoint http:GET:/companies/{company_pk}/notes/nested/{token}/count  notes/views.py:21  [django-action]
+endpoint http:GET:/companies/{company_pk}/notes/entity/{entity}/{entity_id}/count  notes/views.py:51  [django-action]
+endpoint http:GET:/companies/{company_pk}/notes/nested/{token}/count  notes/views.py:59  [django-action]
 endpoint http:GET:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
 endpoint http:GET:/notes  notes/routers.py:6  [django-router]
-endpoint http:GET:/notes/entity/{entity}/{entity_id}/count  notes/views.py:13  [django-action]
-endpoint http:GET:/notes/nested/{token}/count  notes/views.py:21  [django-action]
+endpoint http:GET:/notes/entity/{entity}/{entity_id}/count  notes/views.py:51  [django-action]
+endpoint http:GET:/notes/nested/{token}/count  notes/views.py:59  [django-action]
 endpoint http:GET:/notes/{pk}  notes/routers.py:6  [django-router]
 endpoint http:GET:/x/{id}  shop/urls.py:14  [django-url]
 endpoint http:PATCH:/api/orders/{pk}  orders/routers.py:6  [django-router]
@@ -117,12 +170,23 @@ endpoint http:PUT:/api/orders/{pk}  orders/routers.py:6  [django-router]
 endpoint http:PUT:/api/send  orders/urls.py:10  [django-url]
 endpoint http:PUT:/companies/{company_pk}/notes/{pk}  notes/routers.py:7  [django-router]
 endpoint http:PUT:/notes/{pk}  notes/routers.py:6  [django-router]
+fact AuditSerializer.update calls left out = 1
 fact routers.py calls left out = 2
 fact routers.py calls left out = 2
 fact routers.py calls left out = 4
 fact urls.py calls left out = 1
-field NoteViewSet.lookup_value_regex: -  :5
+field AuditSerializer.Meta.model: -  :12
+field MixedViewSet.queryset: -  :75
+field Note.closed: -  :4
+field Note.text: -  :4
+field NoteSerializer.Meta.model: -  :7
+field NoteViewSet.lookup_value_regex: -  :9
+field NoteViewSet.queryset: -  :9
+field NoteViewSet.serializer_class: -  :9
+field PlainSerializer.name: -  :28
 field ReportViewSet.lookup_field: -  :33
+field Tag.name: -  :9
+field TagSerializer.Meta.model: -  :24
 field routers.py._mark: -  :0
 field routers.py._notification_list: -  :0
 field routers.py.alt_router: -  :0
@@ -143,10 +207,12 @@ file __init__.py  -:0
 file __init__.py  -:0
 file __init__.py  -:0
 file auth.py  -:0
+file models.py  -:0
 file notifications.py  -:0
 file routers.py  -:0
 file routers.py  -:0
 file routers.py  -:0
+file serializers.py  -:0
 file settings.py  -:0
 file urls.py  -:0
 file urls.py  -:0
@@ -154,9 +220,19 @@ file urls.py  -:0
 file views.py  -:0
 file views.py  -:0
 files -IMPLEMENTS-> http:ANY:/files/{path}  :9
+function AuditSerializer.create  notes/serializers.py:15
+function AuditSerializer.update  notes/serializers.py:18
 function LoginViewSet.create  core/views/auth.py:5
-function NoteViewSet.count  notes/views.py:13
-function NoteViewSet.nested  notes/views.py:21
+function MixedViewSet.get_serializer_class  notes/views.py:78
+function MixedViewSet.save_any  notes/views.py:83
+function NoteViewSet.assign  notes/views.py:26
+function NoteViewSet.close  notes/views.py:20
+function NoteViewSet.count  notes/views.py:51
+function NoteViewSet.create  notes/views.py:14
+function NoteViewSet.custom_save  notes/views.py:35
+function NoteViewSet.filtered  notes/views.py:32
+function NoteViewSet.nested  notes/views.py:59
+function NoteViewSet.plain_save  notes/views.py:41
 function NotificationViewSet.delete_all  core/views/notifications.py:8
 function NotificationViewSet.list  core/views/notifications.py:5
 function NotificationViewSet.mark_all_read  core/views/notifications.py:11
@@ -169,14 +245,19 @@ function OrderViewSet.list  orders/views.py:17
 function OrderViewSet.recent  orders/views.py:25
 function OrderViewSet.send_mail  orders/views.py:21
 function OrderViewSet.stats  orders/views.py:29
+function PlainSerializer.create  notes/serializers.py:31
+function PlainSerializer.update  notes/serializers.py:34
 function UpdatePasswordViewSet.create  core/views/auth.py:10
-function archive  notes/views.py:25
+function archive  notes/views.py:63
 function debug  core/views/notifications.py:19
-function files  notes/views.py:29
+function files  notes/views.py:67
 function order_detail  orders/views.py:8
-function ping  notes/views.py:33
+function ping  notes/views.py:71
 function ping  orders/views.py:12
 function trigger_test_notification  core/views/notifications.py:15
+models.py -CALLS-> outside ext:django.db.models.BooleanField  :6
+models.py -CALLS-> outside ext:django.db.models.CharField  :5
+models.py -IMPORTS-> outside ext:django.db  :1
 notifications.py -IMPORTS-> outside ext:rest_framework  :1
 order_detail -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :7
 order_detail -IMPLEMENTS-> http:GET:/api/orders/{id}  :8
@@ -204,13 +285,28 @@ routers.py -IMPORTS-> outside ext:django.urls  :1
 routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
 routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
 routers.py -IMPORTS-> outside ext:rest_framework.routers  :1
+serializers.py -CALLS-> outside ext:rest_framework.serializers.CharField  :29
+serializers.py -IMPORTS-> models.py  :1
+serializers.py -IMPORTS-> outside ext:rest_framework  :1
+table notes_note  -:4  [django-model]
+table notes_tag  -:9  [django-model]
 trigger_test_notification -IMPLEMENTS-> http:ANY:/api/v1/notifications/test  :23
+type AuditSerializer  notes/serializers.py:11
+type AuditSerializer.Meta  notes/serializers.py:12
 type LoginViewSet  core/views/auth.py:4
-type NoteViewSet  notes/views.py:5
+type MixedViewSet  notes/views.py:75
+type Note  notes/models.py:4
+type NoteSerializer  notes/serializers.py:6
+type NoteSerializer.Meta  notes/serializers.py:7
+type NoteViewSet  notes/views.py:9
 type NotificationViewSet  core/views/notifications.py:4
 type OrderView  orders/views.py:41
 type OrderViewSet  orders/views.py:16
+type PlainSerializer  notes/serializers.py:28
 type ReportViewSet  orders/views.py:33
+type Tag  notes/models.py:9
+type TagSerializer  notes/serializers.py:23
+type TagSerializer.Meta  notes/serializers.py:24
 type TagViewSet  orders/views.py:37
 type UpdatePasswordViewSet  core/views/auth.py:9
 urls.py -CALLS-> outside ext:django.conf.urls.static.static.static  :15
@@ -234,9 +330,14 @@ urls.py -IMPORTS-> outside ext:django.urls  :1
 urls.py -IMPORTS-> outside ext:django.urls  :1
 urls.py -IMPORTS-> routers.py  :1
 urls.py -IMPORTS-> routers.py  :1
+views.py -CALLS-> outside ext:django.db.models.QuerySet.all  :11
+views.py -IMPORTS-> models.py  :1
 views.py -IMPORTS-> outside ext:django.views  :1
 views.py -IMPORTS-> outside ext:rest_framework  :1
 views.py -IMPORTS-> outside ext:rest_framework.decorators  :1
 views.py -IMPORTS-> outside ext:rest_framework.decorators  :1
 views.py -IMPORTS-> outside ext:rest_framework.mixins  :1
+views.py -IMPORTS-> outside ext:rest_framework.response  :1
 views.py -IMPORTS-> outside ext:rest_framework.viewsets  :1
+views.py -IMPORTS-> serializers.py  :1
+views.py -READS-> notes_note  :11

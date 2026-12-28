@@ -433,6 +433,7 @@ fn created_class(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<u3
 fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = call(mut r, e, p, pos)?
     if c.hit is .Some(h) { return returns(mut r, h)? }
+    if rest_infer_call(mut r, e, p, pos)? is .Some(t) { return t }
     if e[p.at(0).from..p.at(0).to].len() == 0 {
         if builtin(mut r, e, p, pos)? is .Some(t) { return t }
     }

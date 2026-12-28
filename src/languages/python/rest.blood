@@ -1,0 +1,248 @@
+/// Django REST views and serializers: which serializer and model a view uses, and what save/get_object touch.
+namespace grafel.resolve.python
+
+fn rest_simple(l: str) -> str {
+    grafel.linkrules.simple_type_name(l)
+}
+
+fn rest_is_serializer(mut r: R, t: u32) -> bool fails { grafel.wire.Corrupt } {
+    let c = chain(mut r, grafel.types.project(t, []))?
+    for i in 0..c.libs.len() {
+        if rest_simple(c.libs[i].l.clone()).ends_with("Serializer") { return true }
+    }
+    false
+}
+
+fn rest_serializer_model(mut r: R, t: u32, cfg: OrmCfg, orm: OrmData) -> u32 fails { grafel.wire.Corrupt } {
+    if cfg.model_key == "" { return grafel.types.NONE }
+    let holder = if cfg.meta_class != "" { nested_type(r, t, cfg.meta_class.clone()) } else { t }
+    if holder == grafel.types.NONE { return grafel.types.NONE }
+    let .Some(f) = grafel.extract.common.field_index(r.p, holder, cfg.model_key.clone()) else { return grafel.types.NONE }
+    let mt = declared(mut r, holder, f)?
+    if mt.p != grafel.types.NONE && orm.models.contains(mt.p) { return mt.p }
+    grafel.types.NONE
+}
+
+fn rest_method_returns(mut r: R, t: u32, name: str) -> Vec<grafel.types.Typ> fails { grafel.wire.Corrupt } {
+    let out: Vec<grafel.types.Typ> = []
+    let (hit, _) = find(mut r, grafel.types.project(t, []), name)?
+    let .Some(h) = hit else { return out }
+    let file = r.p.types[h.t.to_u64()].file
+    let fn_at = r.p.types[h.t.to_u64()].methods[h.m.to_u64()].fn_at
+    let key = std.text.from_utf8_lossy(grafel.wire.dec(fn_at.to_u64()))
+    let exprs: Vec<(Vec<u8>, u32)> = []
+    let old = enter(mut r, file)?
+    match r.slots[r.cur.to_u64()].returns.get_view(key) {
+        .Some(rows) => for i in 0..rows.len() { exprs.push((rows[i].b.clone(), rows[i].s)) },
+        .None => {},
+    }
+    for i in 0..exprs.len() {
+        let typ = infer(mut r, exprs[i].0.clone(), exprs[i].1)?
+        out.push(typ)
+    }
+    leave(mut r, old)
+    out
+}
+
+fn rest_is_view(mut r: R, t: u32, orm: OrmData) -> bool fails { grafel.wire.Corrupt } {
+    for ci in 0..orm.cfgs.len() {
+        let cfg = orm.cfgs[ci].clone()
+        if orm_has_base(mut r, t, cfg.view_read_bases.clone())? { return true }
+        if cfg.serializer_key != "" && grafel.extract.common.field_index(r.p, t, cfg.serializer_key.clone()).is_some() { return true }
+        if cfg.queryset_key != "" && grafel.extract.common.field_index(r.p, t, cfg.queryset_key.clone()).is_some() { return true }
+    }
+    false
+}
+
+fn rest_add_unique(mut xs: Vec<u32>, x: u32) {
+    if x != grafel.types.NONE && !xs.contains(x) { xs.push(x) }
+}
+
+fn rest_ensure_serializer(mut r: R, orm: OrmData, st: u32) fails { grafel.wire.Corrupt } {
+    if st == grafel.types.NONE || r.serializers.contains(st) { return }
+    if r.p.types[st.to_u64()].kind != "class" { return }
+    let ms: Vec<u32> = []
+    for ci in 0..orm.cfgs.len() {
+        let m = rest_serializer_model(mut r, st, orm.cfgs[ci].clone(), orm)?
+        rest_add_unique(mut ms, m)
+    }
+    r.serializers.insert(st, true)
+    r.serializer_models.insert(st, ms)
+}
+
+/// Fills the view and serializer maps on `r` from the models that `orm` knows.
+pub fn rest_map(mut r: R, orm: OrmData) fails { grafel.wire.Corrupt } {
+    if orm.cfgs.len() == 0 { return }
+    for fi in 0..r.p.files.len() {
+        for k in 0..r.p.files[fi].types.len() {
+            let t = r.p.files[fi].types[k]
+            if r.p.types[t.to_u64()].kind == "module" { continue }
+            if !rest_is_serializer(mut r, t)? { continue }
+            let ms: Vec<u32> = []
+            for ci in 0..orm.cfgs.len() {
+                let m = rest_serializer_model(mut r, t, orm.cfgs[ci].clone(), orm)?
+                rest_add_unique(mut ms, m)
+            }
+            r.serializers.insert(t, true)
+            r.serializer_models.insert(t, ms)
+        }
+    }
+    for fi in 0..r.p.files.len() {
+        for k in 0..r.p.files[fi].types.len() {
+            let t = r.p.files[fi].types[k]
+            if r.p.types[t.to_u64()].kind == "module" { continue }
+            if !rest_is_view(mut r, t, orm)? { continue }
+            let ss: Vec<u32> = []
+            let ms: Vec<u32> = []
+            for ci in 0..orm.cfgs.len() {
+                let cfg = orm.cfgs[ci].clone()
+                if cfg.serializer_key != "" {
+                    if grafel.extract.common.field_index(r.p, t, cfg.serializer_key.clone()) is .Some(f) {
+                        let st = declared(mut r, t, f)?
+                        if st.p != grafel.types.NONE && r.p.types[st.p.to_u64()].kind == "class" {
+                            rest_ensure_serializer(mut r, orm, st.p)?
+                            rest_add_unique(mut ss, st.p)
+                        }
+                    }
+                }
+                if cfg.queryset_key != "" {
+                    if grafel.extract.common.field_index(r.p, t, cfg.queryset_key.clone()) is .Some(f) {
+                        let qt = declared(mut r, t, f)?
+                        orm_models_of_type(orm, qt, mut ms)
+                    }
+                }
+            }
+            let rets = rest_method_returns(mut r, t, "get_serializer_class".clone())?
+            for i in 0..rets.len() {
+                let st = rets[i].p
+                if st != grafel.types.NONE && r.p.types[st.to_u64()].kind == "class" {
+                    rest_ensure_serializer(mut r, orm, st)?
+                    rest_add_unique(mut ss, st)
+                }
+            }
+            for i in 0..ss.len() {
+                let sm = r.serializer_models.get_cloned(ss[i]) ?? []
+                for j in 0..sm.len() { rest_add_unique(mut ms, sm[j]) }
+            }
+            if ss.len() == 0 && ms.len() == 0 { continue }
+            let qs: Vec<grafel.types.Typ> = []
+            for i in 0..ms.len() {
+                let m = ms[i]
+                if orm.models.get_view(m) is .Some(mi) {
+                    let cfg = orm.cfgs[mi.cfg.to_u64()].clone()
+                    if cfg.queryset_base != "" {
+                        qs.push(grafel.types.library(cfg.queryset_base.clone(), [grafel.types.project(m, [])]))
+                    }
+                }
+            }
+            r.view_serializers.insert(t, ss)
+            r.view_models.insert(t, ms)
+            r.view_querysets.insert(t, qs)
+        }
+    }
+}
+
+/// Type of a method call on a view that the library tables do not know: the model, serializer or queryset of the view.
+pub fn rest_infer_call(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
+    if p.len() < 2 { return .None }
+    let recv = p.at(0)
+    let recv_e = e[recv.from..recv.to]
+    if recv_e.len() == 0 { return .None }
+    let name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
+    let rt = infer(mut r, recv_e, pos)?
+    if rt.p == grafel.types.NONE { return .None }
+    if name == "get_object" && r.view_models.contains(rt.p) {
+        let ms = r.view_models.get_cloned(rt.p) ?? []
+        if ms.len() > 0 { return .Some(grafel.types.project(ms[0], [])) }
+    } else if name == "get_serializer" && r.view_serializers.contains(rt.p) {
+        let ss = r.view_serializers.get_cloned(rt.p) ?? []
+        if ss.len() > 0 { return .Some(grafel.types.project(ss[0], [])) }
+    } else if name == "get_queryset" && r.view_querysets.contains(rt.p) {
+        let qs = r.view_querysets.get_cloned(rt.p) ?? []
+        if qs.len() > 0 { return .Some(qs[0].clone()) }
+    } else if name == "filter_queryset" && r.view_models.contains(rt.p) {
+        let args = call_args(e, p)?
+        if args.len() > 0 {
+            let at = infer(mut r, args[0].clone(), pos)?
+            if at.known() { return .Some(at) }
+        }
+    }
+    .None
+}
+
+fn rest_serializer_targets(mut r: R, e: [u8], pos: u32, d: u32) -> Vec<u32> fails { grafel.wire.Corrupt } {
+    let out: Vec<u32> = []
+    if d > 6 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return out }
+    let t = infer(mut r, e, pos)?
+    if t.p != grafel.types.NONE && r.serializers.contains(t.p) { rest_add_unique(mut out, t.p) }
+    if e[0] == 'v' {
+        let parts = grafel.wire.split(e)?
+        if parts.len() > 0 {
+            let sp = parts.at(0)
+            let name = std.text.from_utf8_lossy(e[sp.from..sp.to])
+            let c = visible(r, name.clone(), pos)
+            if c.len() > 0 {
+                c.sort_by { a, b => a.e.cmp(b.e).then(b.s.cmp(a.s)) }
+                let (written, value, at) = local_row(r, name, c[0].i)
+                if written == "" && value.len() > 0 && !(value.len() == 1 && value[0] == '?') {
+                    let more = rest_serializer_targets(mut r, value, at, d + 1)?
+                    for i in 0..more.len() { rest_add_unique(mut out, more[i]) }
+                }
+            }
+        }
+    } else if e[0] == 'c' || e[0] == 'C' {
+        let parts = grafel.wire.split(e)?
+        if parts.len() >= 2 {
+            let mname = std.text.from_utf8_lossy(e[parts.at(1).from..parts.at(1).to])
+            if mname == "get_serializer" {
+                let recv = e[parts.at(0).from..parts.at(0).to]
+                if recv.len() > 0 {
+                    let rt = infer(mut r, recv, pos)?
+                    if rt.p != grafel.types.NONE && r.view_serializers.contains(rt.p) {
+                        let ss = r.view_serializers.get_cloned(rt.p) ?? []
+                        for i in 0..ss.len() { rest_add_unique(mut out, ss[i]) }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Links of a serializer's save(): WRITES its model, MAY_CALL its own create and update.
+pub fn rest_save_links(mut r: R, p: Plan, orm: OrmData, e: [u8], pos: u32, from: u32, line: u32, mut o: grafel.linkout.LOut) -> bool fails { grafel.wire.Corrupt } {
+    let parts = grafel.wire.split(e)?
+    if parts.len() < 2 { return false }
+    let recv = parts.at(0)
+    let recv_e = e[recv.from..recv.to]
+    if recv_e.len() == 0 { return false }
+    let targets = rest_serializer_targets(mut r, recv_e, pos, 0)?
+    if targets.len() == 0 { return false }
+    for i in 0..targets.len() {
+        let sid = targets[i]
+        let ms = r.serializer_models.get_cloned(sid) ?? []
+        for j in 0..ms.len() {
+            if orm.models.get_view(ms[j]) is .Some(mi) {
+                add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, line)
+            }
+        }
+        for k in 0..2 {
+            let mname = if k == 0 { "create" } else { "update" }
+            let (hit, _) = find(mut r, grafel.types.project(sid, []), mname.clone())?
+            if hit is .Some(h) {
+                grafel.linkout.out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 10, 2, line)
+            }
+        }
+    }
+    true
+}
+
+/// Links of a view's get_object(): READS each model the view names.
+pub fn rest_get_object_links(mut r: R, orm: OrmData, view: u32, from: u32, line: u32, mut o: grafel.linkout.LOut) {
+    let ms = r.view_models.get_cloned(view) ?? []
+    for i in 0..ms.len() {
+        if orm.models.get_view(ms[i]) is .Some(mi) {
+            add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 14, line)
+        }
+    }
+}
