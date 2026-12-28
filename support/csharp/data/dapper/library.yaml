@@ -1,0 +1,19 @@
+"System.Data.IDbConnection":
+  params: []
+  methods:
+    "Query": "System.Collections.Generic.IEnumerable<T>"
+    "QueryAsync": "System.Threading.Tasks.Task<System.Collections.Generic.IEnumerable<T>>"
+    "QueryFirst": "T"
+    "QueryFirstOrDefault": "T"
+    "QueryFirstAsync": "System.Threading.Tasks.Task<T>"
+    "QueryFirstOrDefaultAsync": "System.Threading.Tasks.Task<T>"
+    "QuerySingle": "T"
+    "QuerySingleOrDefault": "T"
+    "QuerySingleAsync": "System.Threading.Tasks.Task<T>"
+    "QuerySingleOrDefaultAsync": "System.Threading.Tasks.Task<T>"
+    "QueryMultiple": "Dapper.SqlMapper.GridReader"
+    "QueryMultipleAsync": "System.Threading.Tasks.Task<Dapper.SqlMapper.GridReader>"
+    "Execute": "System.Int32"
+    "ExecuteAsync": "System.Threading.Tasks.Task<System.Int32>"
+    "ExecuteScalar": "T"
+    "ExecuteScalarAsync": "System.Threading.Tasks.Task<T>"

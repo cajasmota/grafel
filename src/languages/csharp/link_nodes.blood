@@ -374,15 +374,26 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
     emit_method_groups(r, mut w, plan, fi, x, ce, p, from, mut f)?
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
-    let bad: Option<u64> = .None
-    let applied = grafel.linkrules.apply_call(rules, name, libs, { idx =>
-        let j = idx + 2
-        if j >= p.len() { return "" }
-        let sp = p.at(j)
-        let t = try { infer_expr(r, mut w, ce[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
-        grafel.linkrules.type_name(t, { id => r.tys[id.to_u64()].name.clone() })
-    }, from, x.l, mut counts)?;
-    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    let applied = if grafel.linkrules.call_rule_named(rules, name.clone()) {
+        let args: Vec<grafel.linkrules.CallArg> = []
+        let kws: Vec<(str, grafel.linkrules.CallArg)> = []
+        let bad: Option<u64> = .None
+        if p.len() > 2 {
+            for k in 2..p.len() {
+                let a = p.at(k)
+                let sp = arg_span(ce, a)?
+                let arg = try { call_arg(r, mut w, ce[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.linkrules.CallArg { typ: "", strs: [], name: "", node: NONE } } }
+                let kn = arg_name(ce, a)?
+                if kn != "" { kws.push((kn, arg.clone())) }
+                args.push(arg)
+            }
+        }
+        if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: name.clone(), libs }
+        grafel.linkrules.apply_call_data(rules, data, mut counts)?
+    } else {
+        grafel.linkrules.Applied { links: [], ents: [], unresolved: 0 }
+    };
     write_applied(mut f, mut seen, plan, fi, applied)?
     emit_minimal_api(r, mut w, plan, fi, x, ce, p, mut f, mut seen)?
 }

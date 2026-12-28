@@ -1,0 +1,5 @@
+name: Dapper
+language: csharp
+type: data
+packages: [Dapper]
+uses: []

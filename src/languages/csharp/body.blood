@@ -169,8 +169,11 @@ fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec
         }
         return b"?"
     }
-    if k == ids.string_literal || k == ids.raw_string_literal || k == ids.interpolated_string_expression {
-        return grafel.wire.op(83, [trim_quotes(t.text(n, src))])
+    if k == ids.string_literal || k == ids.verbatim_string_literal || k == ids.raw_string_literal {
+        return grafel.wire.op('S', [string_value(t, src, ids, n)])
+    }
+    if k == ids.interpolated_string_expression {
+        return grafel.wire.op('I', [interpolated_value(t, src, ids, n)])
     }
     if k == ids.integer_literal { return grafel.wire.op(107, [b"int"]) }
     if k == ids.real_literal { return grafel.wire.op(107, [b"double"]) }
@@ -400,7 +403,26 @@ priv fn type_args_of(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -
     []
 }
 
-priv fn trim_quotes(s: [u8]) -> Vec<u8> {
-    if s.len() >= 2 && s[0] == 34 && s[s.len() - 1] == 34 { return s[1..s.len() - 1].to_vec() }
-    s.to_vec()
+priv fn string_value(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for c in t.named(n) {
+        let k = t.kind(c)
+        if k == ids.string_literal_content || k == ids.raw_string_content || k == ids.string_content || k == ids.escape_sequence {
+            out.push_bytes(t.text(c, src))
+        }
+    }
+    out.into_vec()
+}
+
+priv fn interpolated_value(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for c in t.named(n) {
+        let k = t.kind(c)
+        if k == ids.string_content || k == ids.raw_string_content || k == ids.escape_sequence {
+            out.push_bytes(t.text(c, src))
+        } else if k == ids.interpolation {
+            out.push_str("{0}")
+        }
+    }
+    out.into_vec()
 }

@@ -1,0 +1,103 @@
+namespace grafel.resolve.csharp
+
+
+/// Drops a schema hole in front of a table, so `{0}.claim` still names claim.
+fn without_hole_schema(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '{' {
+            let j = i + 1
+            while j < s.len() && s.byte(j) != '}' { j += 1 }
+            if j < s.len() && j + 1 < s.len() && s.byte(j + 1) == '.' {
+                i = j + 2
+                continue
+            }
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn const_field(r: R, mut w: W, at: u32, name: str, pos: u32, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if at == NONE || d > 12 { return .None }
+    let c = chain(r, self_typ(r, at))
+    for i in 0..c.levels.len() {
+        let t = c.levels[i].t.to_u64()
+        for f in 0..r.tys[t].fields.len() {
+            if r.tys[t].fields[f].name != name { continue }
+            if r.tys[t].fields[f].init.len() == 0 { return .None }
+            let init = r.tys[t].fields[f].init.clone()
+            let s = r.tys[t].fields[f].s
+            return const_strings(r, mut w, init.view_of(), s, c.levels[i].t, d + 1)?
+        }
+    }
+    .None
+}
+
+/// The constant strings an expression gives: literals, constants and concatenations of them.
+fn const_strings(r: R, mut w: W, e: [u8], pos: u32, at: u32, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'S' || tag == 'I' {
+        if p.len() < 1 { return .None }
+        let x = p.at(0)
+        let v = text(e[x.from..x.to])
+        let out: Vec<str> = [if tag == 'I' { without_hole_schema(v) } else { v }]
+        return .Some(out)
+    }
+    if tag == '+' {
+        if p.len() < 2 { return .None }
+        let a = p.at(0)
+        let b = p.at(1)
+        let .Some(xs) = const_strings(r, mut w, e[a.from..a.to], pos, at, d + 1)? else { return .None }
+        let .Some(ys) = const_strings(r, mut w, e[b.from..b.to], pos, at, d + 1)? else { return .None }
+        if xs.len() != 1 || ys.len() != 1 { return .None }
+        let out: Vec<str> = ["${xs[0]}${ys[0]}"]
+        return .Some(out)
+    }
+    if tag == 'n' {
+        if p.len() < 2 { return .None }
+        let x = p.at(1)
+        return const_strings(r, mut w, e[x.from..x.to], pos, at, d + 1)?
+    }
+    if tag == 'v' {
+        if p.len() < 1 { return .None }
+        let x = p.at(0)
+        let nm = text(e[x.from..x.to])
+        if grafel.extract.common.visible(w.locals, nm.clone(), pos) is .Some(row) {
+            if row.k == 'V' && row.c.len() > 0 {
+                return const_strings(r, mut w, row.c.view_of(), row.s, at, d + 1)?
+            }
+            return .None
+        }
+        return const_field(r, mut w, at, nm, pos, d)?
+    }
+    if tag == 'f' {
+        if p.len() < 2 { return .None }
+        let a = p.at(0)
+        let b = p.at(1)
+        let recv = infer_expr(r, mut w, e[a.from..a.to], pos)?
+        if recv.p == NONE { return .None }
+        let nm = text(e[b.from..b.to])
+        return const_field(r, mut w, recv.p, nm, pos, d)?
+    }
+    .None
+}
+
+fn call_arg(r: R, mut w: W, e: [u8], pos: u32) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
+    let typ_s = ""
+    let strs: Vec<str> = []
+    if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
+        let t = infer_expr(r, mut w, e, pos)?
+        typ_s = grafel.linkrules.type_name(t, { id => r.tys[id.to_u64()].name.clone() })
+        let at = type_at(r, w.fi, pos)
+        match const_strings(r, mut w, e, pos, at, 0)? {
+            .Some(vs) => { for v in vs { strs.push(v.clone()) } },
+            .None => {},
+        }
+    }
+    grafel.linkrules.CallArg { typ: typ_s, strs, name: "", node: NONE }
+}

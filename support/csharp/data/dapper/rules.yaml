@@ -1,0 +1,22 @@
+# SQL passed to Dapper reads and writes the tables it names.
+- id: dapper-sql-reads
+  on: call
+  type: System.Data.IDbConnection
+  methods: [Query, QueryAsync, QueryFirst, QueryFirstOrDefault, QueryFirstAsync, QueryFirstOrDefaultAsync, QuerySingle, QuerySingleOrDefault, QuerySingleAsync, QuerySingleOrDefaultAsync, QueryMultiple, QueryMultipleAsync, Execute, ExecuteAsync, ExecuteScalar, ExecuteScalarAsync]
+  vars:
+    table:
+      arg: 0
+      take: sql_reads
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: dapper-sql-writes
+  on: call
+  type: System.Data.IDbConnection
+  methods: [Query, QueryAsync, QueryFirst, QueryFirstOrDefault, QueryFirstAsync, QueryFirstOrDefaultAsync, QuerySingle, QuerySingleOrDefault, QuerySingleAsync, QuerySingleOrDefaultAsync, QueryMultiple, QueryMultipleAsync, Execute, ExecuteAsync, ExecuteScalar, ExecuteScalarAsync]
+  vars:
+    table:
+      arg: 0
+      take: sql_writes
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
