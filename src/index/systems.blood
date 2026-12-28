@@ -2,14 +2,57 @@
 /// `run_system` and `system_stale`; the index, the join and the records go through the list.
 namespace grafel
 
-/// In the order they run: a step may read the results of the ones before it.
-pub fn systems() -> Vec<str> { ["cdk", "needs", "docs"] }
+/// The steps that are in every index, in the order they run: a step may read the results of the ones before it.
+priv fn real_systems() -> Vec<str> { ["cdk", "needs", "docs"] }
 
-/// The order in which their results are joined: of an entity that two give, the first is kept.
+/// `GRAFEL_IDLE_STEPS=<n>` adds `idle-1` ... `idle-n` after the real steps: for measuring what a step costs (tools/idle.py).
+/// Not a number is none.
+pub fn systems() -> Vec<str> needs { std.sys.Env } {
+    let out = real_systems()
+    let n = try { std.num.parse_u64(std.sys.Env.var("GRAFEL_IDLE_STEPS") ?? "")? } catch { _ => 0 }
+    for i in 0..n { out.push("idle-${i + 1}") }
+    out
+}
+
+/// The order in which their results are joined: of an entity that two give, the first is kept. The idle steps write nothing.
 priv fn join_order() -> Vec<str> {
-    let out = systems()
+    let out = real_systems()
     out.sort()
     out
+}
+
+priv fn is_idle(name: str) -> bool { name.starts_with("idle-") }
+
+/// An idle step reads the `lean.names` of the languages, as CDK does, and nothing else.
+priv fn idle_plan(dir: str, name: str, langs: [str]) -> grafel.steps.Plan needs { std.sys.Fs } fails { std.sys.IoError } {
+    let inputs: Vec<str> = []
+    for l in langs { inputs.push(std.path.join(dir, "$l/lean.names")) }
+    grafel.steps.Plan { name: name.clone(), dir: dir.clone(), inputs, outs: ["open.txt"], checked: false, fresh: !grafel.lean.names_missing(dir, langs)? }
+}
+
+/// What an idle step says it looked at: 1,000 files of the first language, and that language's names.
+priv fn idle_seen(langs: [str]) -> grafel.steps.Seen {
+    let s = grafel.steps.new_seen()
+    if langs.len() > 0 {
+        let first = langs[0].clone()
+        for i in 0..1000 { let _ = s.files.insert("$first/idle-$i") }
+        s.names = [first]
+    }
+    s
+}
+
+/// An idle step writes empty outputs: it changes no node and no link.
+priv fn idle_unit(dir: str, name: str, langs: [str]) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
+    let .Some(running) = grafel.steps.begin(idle_plan(dir, name, langs)?)? else { return false }
+    let out = running.out.clone()
+    grafel.facts.write_publish("$out/entities.facts", [])?
+    grafel.facts.write_publish("$out/links.facts", [])?
+    grafel.facts.write_publish("$out/inputs", [])?
+    grafel.facts.write_publish("$out/said.txt", [])?
+    grafel.facts.write_publish("$out/open.txt", [])?
+    grafel.steps.end(move running, .Some(idle_seen(langs)))?
+    true
 }
 
 /// Runs one step; false when its last result is kept. `given` is a folder with a result of CDK, or "".
@@ -26,7 +69,7 @@ priv fn run_system(name: str, root: str, dir: str, given: str, langs: [str], o: 
             if table_stale { let _ = needs_table_record(root, dir, o.files)? }
             ran
         },
-        _ => fail Usage { why: usage() },
+        _ => if is_idle(name) { idle_unit(dir, name, langs)? } else { fail Usage { why: usage() } },
     }
 }
 
@@ -37,6 +80,6 @@ priv fn system_stale(name: str, root: str, dir: str, given: str, langs: [str], n
         "cdk" => !grafel.steps.holds(cdk_plan(dir, given, langs)?),
         "docs" => grafel.documents.docs_stale(root, dir, names)?,
         "needs" => grafel.values.needs_stale(dir)? || needs_table_stale_names(root, dir, names)?,
-        _ => true,
+        _ => if is_idle(name) { !grafel.steps.holds(idle_plan(dir, name, langs)?) } else { true },
     }
 }

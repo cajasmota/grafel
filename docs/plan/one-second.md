@@ -59,3 +59,7 @@ With this, on demand (T770) is no longer needed to stay under 5 s. It stays as a
 ## Also measured
 - Starting a process takes 4 ms: the stages stay processes.
 - A virus scanner reads along. The same whole index took 24 s and 136 s on one day. So we also count processor time and the megabytes an edit writes (today about 90 for a Java file, and graph.db).
+
+## Measuring idle steps
+`tools/idle.py <copy of a repository>` indexes the copy with 0 and with 20 idle steps, makes 5 edits and prints the middle times and their difference.
+The copy must be a git repository; every edit is taken back at the end.

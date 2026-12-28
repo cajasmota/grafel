@@ -230,7 +230,7 @@ priv fn judged_plan(name: str, root: str, dir: str, cdk: str, langs: [str], name
                 },
             }
         },
-        _ => .None,
+        _ => if is_idle(name) { .Some(idle_plan(dir, name, langs)?) } else { .None },
     }
 }
 
