@@ -1,0 +1,5 @@
+name: Expo Router
+language: typescript
+type: web
+packages: [expo-router]
+uses: []

@@ -27,7 +27,7 @@ priv fn export_handler(mut r: R, p: Plan, fi: u32, name: str, depth: u32) -> Opt
     }
 }
 
-/// Routes that stand in a file's path: an endpoint for each exported handler of a route file.
+/// Routes that stand in a file's path: a page route, or an endpoint for each exported handler.
 priv fn route_links(mut r: R, p: Plan, fi: u32, tables: [grafel.linkrules.RouteTable], path: str,
     mut cache: grafel.linkrules.RouteCache, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) needs { std.sys.Fs } fails { grafel.wire.Corrupt }
 {
@@ -35,7 +35,21 @@ priv fn route_links(mut r: R, p: Plan, fi: u32, tables: [grafel.linkrules.RouteT
         let t = tables[ti]
         let .Some(rf) = grafel.linkrules.route_of_path(t, r.root.clone(), path.clone(), mut cache) else { continue }
         if !grafel.linkrules.route_in_project(t, r.root.clone(), grafel.files.parent(path.clone()), mut cache) { continue }
-        if rf.methods.len() > 0 {
+        if rf.page {
+            let line: u32 = 1
+            if rf.default_export != "" {
+                if exported_line(r, fi, rf.default_export.clone()) is .Some(l) { line = l }
+            }
+            let at = o.ents.len().to_u32()
+            o.ents.push(grafel.linkout.LEnt { kind: 6, shared: false, name: rf.address.clone(), rule: rf.rule.clone(), line })
+            if rf.default_export != "" {
+                match export_handler(mut r, p, fi, rf.default_export.clone(), 0)? {
+                    .Some(handler) => grafel.linkout.out_link(mut o, grafel.linkout.PENDING + at, handler, 6, 16, line),
+                    .None => {}
+                }
+            }
+            grafel.linkrules.hit_rule(mut counts, rf.rule.clone())
+        } else if rf.methods.len() > 0 {
             let names: Vec<(str, u32)> = r.meta[fi.to_u64()].exported.clone()
             let seen: Map<str, bool> = []
             for i in 0..names.len() {

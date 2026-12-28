@@ -150,5 +150,5 @@ test "a small model.yaml and routes.yaml give their JSON" {
     assert model_error("output: m.json\nextra: 1\n") == "support/a/model.yaml:2: unknown key 'extra'; the known keys are output, id, owner_base, model_builder, set_type, set_method, entity_method, table_method, table_attribute, config_interface, query_types, writes, owner_writes"
     assert routes_error("output: r.routes\npackage: p\nextra: 1\n") == "support/a/routes.yaml:3: unknown key 'extra'; the known keys are output, package, config, index, segments, routers, keys, tag"
     assert routes_error("output: r.routes\nsegments:\n  - prefix: x\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are prefix, suffix, replace"
-    assert routes_error("output: r.routes\nrouters:\n  - id: k\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are id, root, under, file, default_export, verb, extensions, methods"
+    assert routes_error("output: r.routes\nrouters:\n  - id: k\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are id, root, under, file, default_export, verb, page, extensions, methods, skip"
 }

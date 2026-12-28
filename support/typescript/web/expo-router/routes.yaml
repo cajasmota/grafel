@@ -1,0 +1,23 @@
+output: expo-router.routes
+package: expo-router
+index: index
+segments:
+  - prefix: "[[..."
+    suffix: "]]"
+    replace: "*"
+  - prefix: "[..."
+    suffix: "]"
+    replace: "*"
+  - prefix: "["
+    suffix: "]"
+    replace: ":name"
+  - prefix: "("
+    suffix: ")"
+    replace: ""
+routers:
+  - id: expo-router-route
+    root: app
+    extensions: [.ts, .tsx, .js, .jsx]
+    default_export: default
+    page: true
+    skip: ["_", "+"]

@@ -14,7 +14,8 @@ fn router_keys() -> Vec<KeyDef> {
     for k in ["id", "root", "under", "file", "default_export", "verb"] {
         out.push(KeyDef { name: k.clone(), want: .Text })
     }
-    for k in ["extensions", "methods"] {
+    out.push(KeyDef { name: "page", want: .YesNo })
+    for k in ["extensions", "methods", "skip"] {
         out.push(KeyDef { name: k.clone(), want: .Texts })
     }
     out

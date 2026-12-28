@@ -1,0 +1,21 @@
+/ -ROUTES_TO-> Home  :1
+/* -ROUTES_TO-> CatchAll  :1
+/store-details/:storeId -ROUTES_TO-> StoreDetails  :1
+file +html.tsx  -:0
+file +not-found.tsx  -:0
+file [...rest].tsx  -:0
+file [storeId].tsx  -:0
+file _layout.tsx  -:0
+file anonymous.tsx  -:0
+file storeDetails.tsx  -:0
+file index.tsx  -:0
+function StoreDetails  src/features/storeDetails.tsx:1
+function CatchAll  app/[...rest].tsx:1
+function Home  app/index.tsx:1
+function Html  app/+html.tsx:1
+function Layout  app/_layout.tsx:1
+function NotFound  app/+not-found.tsx:1
+route /  app/index.tsx:1  [expo-router-route]
+route /*  app/[...rest].tsx:1  [expo-router-route]
+route /anonymous  app/anonymous.tsx:1  [expo-router-route]
+route /store-details/:storeId  app/(secure)/(stack)/store-details/[storeId].tsx:1  [expo-router-route]
