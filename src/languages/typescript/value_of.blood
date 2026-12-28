@@ -144,6 +144,12 @@ pub fn behind(mut r: R, file: u32, e: [u8], pos: u32, depth: u32) -> Option<Behi
         let x = if tag == 'w' { part(p, 0)? } else { part(p, 1)? }
         return behind(mut r, file, e[x.from..x.to], pos, depth + 1)?
     }
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return behind(mut r, file, e[b.from..b.to], pos, depth + 1)?,
+            .None => {}
+        }
+    }
     if tag == '|' {
         let p = grafel.wire.split(e)?
         let a = part(p, 0)?

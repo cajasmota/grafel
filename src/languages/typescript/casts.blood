@@ -1,0 +1,39 @@
+/// Casts that keep what is known about the value under them.
+namespace grafel.resolve.typescript
+
+priv fn loose_arg(t: grafel.types.Typ) -> bool {
+    (t.l == "any" || t.l == "unknown" || t.l == "never") && t.p == grafel.types.NONE && t.v == "" && !t.shape && t.a.len() == 0
+}
+
+fn cast_type(mut r: R, base: grafel.types.Typ, written: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let t = typ(mut r, written, fi, at, m)?
+    if t.l == "any" || t.l == "unknown" { return base.clone() }
+    if t.l != "" && base.l == t.l && t.a.len() > 0 {
+        let all_loose = true
+        for i in 0..t.a.len() {
+            if !loose_arg(t.a[i]) { all_loose = false }
+        }
+        if all_loose { return base.clone() }
+    }
+    t
+}
+
+/// The value under a cast when the cast keeps its type. None for any other cast.
+pub fn cast_base(mut r: R, e: [u8], pos: u32) -> Option<grafel.wire.Span> fails { grafel.wire.Corrupt } {
+    if e.len() < 2 || e[0] != 'A' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return .None }
+    let b = part(p, 0)?
+    let w = part(p, 1)?
+    let written = std.text.from_utf8_lossy(e[w.from..w.to])
+    let at = grafel.extract.common.type_at(r.p, r.fi, pos)
+    let t = typ(mut r, written, r.fi, at, method_at(r, pos))?
+    if t.l == "any" || t.l == "unknown" { return .Some(b) }
+    if t.l == "" || t.a.len() == 0 { return .None }
+    for i in 0..t.a.len() {
+        if !loose_arg(t.a[i]) { return .None }
+    }
+    let base = infer(mut r, e[b.from..b.to], pos)?
+    if base.l == t.l { return .Some(b) }
+    .None
+}

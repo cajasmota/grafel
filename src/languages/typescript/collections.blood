@@ -147,6 +147,12 @@ fn coll_param_of_row(mut r: R, row: grafel.wire.Row, name: str, pos: u32) -> Opt
 fn coll_param_of(mut r: R, e: [u8], pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
     let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return coll_param_of(mut r, e[b.from..b.to], pos)?,
+            .None => return .None,
+        }
+    }
     if tag == 'w' {
         let p = grafel.wire.split(e)?
         if p.len() < 1 { return .None }
@@ -173,6 +179,12 @@ fn coll_call_arg(ce: [u8], idx: u64) -> Option<Vec<u8>> fails { grafel.wire.Corr
 fn coll_name_expr(mut r: R, e: [u8], pos: u32, d: u32) -> CollSym fails { grafel.wire.Corrupt } {
     if d > 12 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return coll_none() }
     let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return coll_name_expr(mut r, e[b.from..b.to], pos, d + 1)?,
+            .None => return coll_none(),
+        }
+    }
     if tag == 'w' {
         let p = grafel.wire.split(e)?
         if p.len() < 1 { return coll_none() }
@@ -245,6 +257,12 @@ fn coll_follow(mut r: R, pats: [str], h: grafel.types.Hit, ce: [u8], caller_pos:
 fn coll_resolve(mut r: R, pats: [str], e: [u8], pos: u32, d: u32, hd: u32) -> CollSym fails { grafel.wire.Corrupt } {
     if d > 12 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return coll_none() }
     let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return coll_resolve(mut r, pats, e[b.from..b.to], pos, d + 1, hd)?,
+            .None => return coll_none(),
+        }
+    }
     if tag == 'w' {
         let p = grafel.wire.split(e)?
         if p.len() < 1 { return coll_none() }

@@ -191,6 +191,12 @@ fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails 
     if depth > 16 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return empty_called() }
     let p = grafel.wire.split(e)?
     let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return resolve_target_expr(mut r, e[b.from..b.to], pos, depth + 1)?,
+            .None => return empty_called(),
+        }
+    }
     if tag == 'v' {
         let x = part(p, 0)?
         let name = std.text.from_utf8_lossy(e[x.from..x.to])

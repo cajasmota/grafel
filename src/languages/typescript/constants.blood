@@ -4,6 +4,12 @@ fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { grafe
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
     let p = grafel.wire.split(e)?
     let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return consts(mut r, e[b.from..b.to], pos, d + 1)?,
+            .None => return .None,
+        }
+    }
     if tag == 'S' {
         let out: Vec<str> = []
         let x0 = part(p, 0)?

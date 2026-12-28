@@ -173,6 +173,7 @@ One tag byte, then strings. `grafel.wire.op` writes them, `grafel.wire.parts` re
 | `c` | receiver or empty, name, arguments... | call | all |
 | `C` | receiver or empty, name, positional arguments..., keyword name, value..., number of positional arguments | call with keyword arguments (Python) | Python |
 | `k` | type text, (Java) value text | a value of this type; a Java class literal has type `Class` and the class name as written | Java, TypeScript, Go |
+| `A` | value, type text | a cast: the written type, except that `any`, `unknown`, or the same library type with only `any`, `unknown` or `never` as arguments keeps the value and its type | TypeScript |
 | `&` | value | address of it (Go) | Go |
 | `*` | value | the value it points to (Go) | Go |
 | `S` | text | a string | all |

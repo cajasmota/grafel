@@ -23,6 +23,7 @@ pub struct Kinds {
     parenthesized: u32
     satisfies: u32
     as_expr: u32
+    type_assertion: u32
     new_expr: u32
     call: u32
     ternary: u32
@@ -125,6 +126,7 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
         parenthesized: p.kind_or_none("parenthesized_expression")?,
         satisfies: p.kind_or_none("satisfies_expression")?,
         as_expr: p.kind_or_none("as_expression")?,
+        type_assertion: p.kind_if_any("type_assertion"),
         new_expr: p.kind_or_none("new_expression")?,
         call: p.kind_or_none("call_expression")?,
         ternary: p.kind_or_none("ternary_expression")?,
@@ -353,7 +355,16 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
     if k == ids.non_null || k == ids.parenthesized || k == ids.satisfies { return first_expr(ids, t, src, n, d) }
     if k == ids.as_expr {
         let c = named_of(t, n)
-        if c.len() == 2 { return grafel.wire.op('k', [grafel.extract.common.type_of(t, src, c[1])]) }
+        if c.len() == 2 { return grafel.wire.op('A', [expr(ids, t, src, c[0], d + 1), grafel.extract.common.type_of(t, src, c[1])]) }
+        return first_expr(ids, t, src, n, d)
+    }
+    if k == ids.type_assertion {
+        let c = named_of(t, n)
+        if c.len() == 2 {
+            let raw = grafel.extract.common.type_of(t, src, c[0])
+            let ty = if raw.len() >= 2 && raw[0] == '<' && raw[raw.len() - 1] == '>' { raw[1..raw.len() - 1].to_vec() } else { raw }
+            return grafel.wire.op('A', [expr(ids, t, src, c[1], d + 1), ty])
+        }
         return first_expr(ids, t, src, n, d)
     }
     if k == ids.new_expr {

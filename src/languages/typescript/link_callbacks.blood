@@ -60,6 +60,12 @@ priv fn callback_fun_target(p: Plan, r: R, h: grafel.types.Hit) -> CallbackTarge
 priv fn callback_target(mut r: R, p: Plan, e: [u8], pos: u32) -> Option<CallbackTarget> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
     let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return callback_target(mut r, p, e[b.from..b.to], pos)?,
+            .None => return .None,
+        }
+    }
     if tag == 'v' {
         let ep = grafel.wire.split(e)?
         let x = part(ep, 0)?
@@ -226,6 +232,13 @@ priv fn callback_object(mut r: R, p: Plan, e: [u8], parts: grafel.wire.Parts, po
 priv fn callback_value(mut r: R, p: Plan, e: [u8], pos: u32, from: u32, line: u32, no_capital: bool, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
     let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => callback_value(mut r, p, e[b.from..b.to], pos, from, line, no_capital, mut o)?,
+            .None => {}
+        }
+        return
+    }
     if tag == 'v' || tag == 'f' {
         callback_emit(mut r, p, e, pos, from, line, no_capital, mut o)?
         return
@@ -251,6 +264,13 @@ priv fn callback_value(mut r: R, p: Plan, e: [u8], pos: u32, from: u32, line: u3
 priv fn callback_containers(mut r: R, p: Plan, e: [u8], pos: u32, from: u32, line: u32, no_capital: bool, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
     let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => callback_containers(mut r, p, e[b.from..b.to], pos, from, line, no_capital, mut o)?,
+            .None => {}
+        }
+        return
+    }
     let parts = grafel.wire.split(e)?
     if tag == 'o' {
         callback_object(mut r, p, e, parts, pos, from, line, no_capital, mut o)?

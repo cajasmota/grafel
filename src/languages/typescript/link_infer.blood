@@ -125,6 +125,13 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
             if f.typ.known() { return f.typ.clone() }
         }
         return typ(mut r, written, r.fi, at, m)?
+    } else if tag == 'A' {
+        let m = method_at(r, pos)
+        let x0 = part(p, 0)?
+        let x1 = part(p, 1)?
+        let base = infer(mut r, e[x0.from..x0.to], pos)?
+        let written = std.text.from_utf8_lossy(e[x1.from..x1.to])
+        return cast_type(mut r, base, written, r.fi, at, m)?
     } else if tag == 'w' {
         let x0 = part(p, 0)?
         return grafel.types.awaited(infer(mut r, e[x0.from..x0.to], pos)?)

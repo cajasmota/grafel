@@ -93,11 +93,11 @@ pub fn build_repo_wrap(mut r: R, meta: DataMeta, rules: [grafel.rules.Rule]) -> 
             let ns = bits.at(1)
             let name = std.text.from_utf8_lossy(ce[ns.from..ns.to])
             let recv = ce[rs.from..rs.to]
-            let recv_param = param_ref(recv, names.view_of())?
+            let recv_param = param_ref(mut r, recv, rows[i].s, names.view_of())?
             let handed = false
             for ai in 2..bits.len() {
                 let sp = bits.at(ai)
-                if param_ref(ce[sp.from..sp.to], names.view_of())? is .Some(_) { handed = true; break }
+                if param_ref(mut r, ce[sp.from..sp.to], rows[i].s, names.view_of())? is .Some(_) { handed = true; break }
             }
             if !handed && recv_param is .None { continue }
             let called = call_target(mut r, recv, name.clone(), rows[i].s, 0)?
@@ -106,7 +106,7 @@ pub fn build_repo_wrap(mut r: R, meta: DataMeta, rules: [grafel.rules.Rule]) -> 
                 for ai in 2..bits.len() {
                     let sp = bits.at(ai)
                     let arg = ce[sp.from..sp.to]
-                    match param_ref(arg, names.view_of())? {
+                    match param_ref(mut r, arg, rows[i].s, names.view_of())? {
                         .Some(pi) => edges.push(RepoEdge { src: key, dst, arg: (ai - 2).to_u32(), param: pi }),
                         .None => {}
                     }

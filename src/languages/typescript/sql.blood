@@ -57,9 +57,15 @@ fn sql_modes(rules: [grafel.rules.Rule], method: str, libs: [grafel.types.Typ]) 
 }
 
 /// The parameter an argument hands on unchanged, also inside a template or concatenation.
-fn param_ref(e: [u8], names: [str]) -> Option<u32> fails { grafel.wire.Corrupt } {
+fn param_ref(mut r: R, e: [u8], pos: u32, names: [str]) -> Option<u32> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
     let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return param_ref(mut r, e[b.from..b.to], pos, names)?,
+            .None => return .None,
+        }
+    }
     if tag == 'v' {
         let p = grafel.wire.split(e)?
         let x = part(p, 0)?
@@ -72,14 +78,14 @@ fn param_ref(e: [u8], names: [str]) -> Option<u32> fails { grafel.wire.Corrupt }
     if tag == 'w' || tag == 'g' {
         let p = grafel.wire.split(e)?
         let x = if tag == 'w' { part(p, 0)? } else { part(p, 1)? }
-        return param_ref(e[x.from..x.to], names)?
+        return param_ref(mut r, e[x.from..x.to], pos, names)?
     }
     if tag == '+' {
         let p = grafel.wire.split(e)?
         let a = part(p, 0)?
         let b = part(p, 1)?
-        let left = param_ref(e[a.from..a.to], names.clone())?
-        let right = param_ref(e[b.from..b.to], names)?
+        let left = param_ref(mut r, e[a.from..a.to], pos, names.clone())?
+        let right = param_ref(mut r, e[b.from..b.to], pos, names)?
         if left is .Some(x) {
             if right is .Some(y) {
                 if x == y { return .Some(x) }
@@ -161,7 +167,7 @@ pub fn build_sql(mut r: R, rules: [grafel.rules.Rule]) -> SqlMeta fails { grafel
             let hands = false
             for ai in 2..bits.len() {
                 let sp = bits.at(ai)
-                if param_ref(ce[sp.from..sp.to], names.view_of())? is .Some(_) { hands = true; break }
+                if param_ref(mut r, ce[sp.from..sp.to], rows[i].s, names.view_of())? is .Some(_) { hands = true; break }
             }
             if !hands { continue }
             let called = call_target(mut r, ce[rs.from..rs.to], name.clone(), rows[i].s, 0)?
@@ -170,7 +176,7 @@ pub fn build_sql(mut r: R, rules: [grafel.rules.Rule]) -> SqlMeta fails { grafel
                 for ai in 2..bits.len() {
                     let sp = bits.at(ai)
                     let arg = ce[sp.from..sp.to]
-                    match param_ref(arg, names.view_of())? {
+                    match param_ref(mut r, arg, rows[i].s, names.view_of())? {
                         .Some(pi) => edges.push(SqlEdge { src: key, dst, arg: (ai - 2).to_u32(), param: pi }),
                         .None => {}
                     }
@@ -183,7 +189,7 @@ pub fn build_sql(mut r: R, rules: [grafel.rules.Rule]) -> SqlMeta fails { grafel
                     if ai >= bits.len() { continue }
                     let sp = bits.at(ai)
                     let arg = ce[sp.from..sp.to]
-                    match param_ref(arg, names.view_of())? {
+                    match param_ref(mut r, arg, rows[i].s, names.view_of())? {
                         .Some(pi) => {
                             if md.write {
                                 let _ = add_row(mut wraps_rows, key, pi, false, true, "".clone(), md.rule.clone())

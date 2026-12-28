@@ -1,0 +1,66 @@
+Other -MAPS_TO-> collection:others  :5
+Page -MAPS_TO-> collection:pages  :5
+PageService.angle -CALLS-> outside ext:mongoose.Model.find  :29
+PageService.angle -READS-> collection:pages  :29
+PageService.asClient -CALLS-> Client.ping  :48
+PageService.asOther -CALLS-> outside ext:mongoose.Model.findOne  :53
+PageService.asOther -READS-> collection:others  :53
+PageService.bang -CALLS-> outside ext:mongoose.Model.find  :33
+PageService.bang -READS-> collection:pages  :33
+PageService.constructor -CALLS-> outside ext:@nestjs/mongoose.InjectModel.InjectModel  :12
+PageService.fromUnknown -CALLS-> outside ext:mongoose.Model.find  :58
+PageService.looseNever -CALLS-> outside ext:mongoose.Model.find  :43
+PageService.looseNever -READS-> collection:pages  :43
+PageService.looseUnknown -CALLS-> outside ext:mongoose.Model.find  :38
+PageService.looseUnknown -READS-> collection:pages  :38
+PageService.mark -CALLS-> outside ext:Promise.exec  :16
+PageService.mark -CALLS-> outside ext:mongoose.Model.updateMany  :16
+PageService.mark -WRITES-> collection:pages  :16
+PageService.one -CALLS-> outside ext:mongoose.Model.findOne  :20
+PageService.one -READS-> collection:pages  :20
+PageService.raw -CALLS-> outside ext:mongoose.Model.find  :24
+PageService.raw -READS-> collection:pages  :24
+fact PageService.parsed calls left out = 1
+field Other.title: -  :5
+field Page.title: -  :5
+field PageService.pageModel: -  :11
+field other.schema.ts.OtherSchema: -  :0
+field page.schema.ts.PageSchema: -  :0
+file client.ts  -:0
+file other.schema.ts  -:0
+file page.schema.ts  -:0
+file page.service.ts  -:0
+function Client.ping  src/client.ts:2
+function PageService.angle  src/page.service.ts:27
+function PageService.asClient  src/page.service.ts:46
+function PageService.asOther  src/page.service.ts:51
+function PageService.bang  src/page.service.ts:32
+function PageService.constructor  src/page.service.ts:12
+function PageService.fromUnknown  src/page.service.ts:56
+function PageService.looseNever  src/page.service.ts:41
+function PageService.looseUnknown  src/page.service.ts:36
+function PageService.mark  src/page.service.ts:14
+function PageService.one  src/page.service.ts:19
+function PageService.parsed  src/page.service.ts:61
+function PageService.raw  src/page.service.ts:23
+other.schema.ts -CALLS-> outside ext:@nestjs/mongoose.SchemaFactory.createForClass  :10
+other.schema.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
+other.schema.ts -IMPORTS-> outside ext:mongoose  :1
+page.schema.ts -CALLS-> outside ext:@nestjs/mongoose.SchemaFactory.createForClass  :10
+page.schema.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
+page.schema.ts -IMPORTS-> outside ext:mongoose  :1
+page.service.ts -IMPORTS-> client.ts  :1
+page.service.ts -IMPORTS-> other.schema.ts  :1
+page.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
+page.service.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
+page.service.ts -IMPORTS-> outside ext:mongoose  :1
+page.service.ts -IMPORTS-> page.schema.ts  :1
+table collection:others  -:5  [mongoose-collection]
+table collection:pages  -:5  [mongoose-collection]
+type AnyModel  src/page.service.ts:8
+type Client  src/client.ts:1
+type Other  src/other.schema.ts:5
+type OtherDocument  src/other.schema.ts:9
+type Page  src/page.schema.ts:5
+type PageDocument  src/page.schema.ts:9
+type PageService  src/page.service.ts:11
