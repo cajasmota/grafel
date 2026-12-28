@@ -218,6 +218,7 @@ Go is read from its own grammar (`grammars/go`). Decisions the facts above do no
 - A call of a builtin is a `c` like any other. `T(x)` where `T` is a type cannot be told from a call by the grammar: it is a `c`.
 - `X`: a name that an `init` function assigns (`a` the name, `s` where it is written). Only `init` functions are read, from their own trees. The linker gives such a package `var` no start value.
 - Callbacks through a package `var`: a name handed over that no function of its package has (`lambda.Start(Handler)`) is that `var`, and its start value gives the functions. A name or member is followed as for a function value; a call `F(x)` gives `F` and each argument, by the same rules; a library call gives its arguments only. Each `var` followed is one step, and the chain stops at 4 (a `var` that names itself). A local of the same name hides the `var`.
+- A call's argument `q.NAME`, with `q` an import of a package of the project, has the start value of `NAME` in that package, found by the import path (`internal`). A `var` counts when no `init` of its package assigns it; an assignment in another function is not seen. A local `q` hides the import.
 
 ## The calls tree (`Z` row)
 

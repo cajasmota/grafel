@@ -56,14 +56,15 @@ fn sprintf_holes(f: str) -> str {
     out.into_str_lossy()
 }
 
-fn package_const(r: R, fi: u32, name: str) -> Option<(Vec<u8>, u32)> {
-    let pk = r.files[fi.to_u64()].pkg.to_u64()
+/// The start value of a name of package `pk` that the file `fi` can read. A `var` counts only when no `init`
+/// assigns it; an assignment in another function is not seen.
+fn package_value(r: R, pk: u64, fi: u32, name: str, var_ok: bool) -> Option<(Vec<u8>, u32)> {
     match r.pkgs[pk].vars.get_view(name) {
         .None => .None,
         .Some(vs) => {
             let chosen: Option<(Vec<u8>, u32)> = .None
             for i in 0..vs.len() {
-                if !vs[i].konst { continue }
+                if !vs[i].konst && !(var_ok && !r.pkgs[pk].inited.contains(name.clone())) { continue }
                 let vf = vs[i].file.to_u64()
                 if foreign_file(r.files[vf].path) { continue }
                 if r.files[vf].is_test && !r.files[fi.to_u64()].is_test { continue }
@@ -72,6 +73,10 @@ fn package_const(r: R, fi: u32, name: str) -> Option<(Vec<u8>, u32)> {
             chosen
         }
     }
+}
+
+fn package_const(r: R, fi: u32, name: str) -> Option<(Vec<u8>, u32)> {
+    package_value(r, r.files[fi.to_u64()].pkg.to_u64(), fi, name, false)
 }
 
 fn fmt_package(r: R, fi: u32, e: [u8]) -> bool fails { grafel.wire.Corrupt } {
@@ -136,6 +141,25 @@ fn const_strings(r: R, e: [u8], fi: u32, pos: u32, d: u32) -> Option<Vec<str>> f
                 let init = v.0
                 return const_strings(r, init.view_of(), v.1, grafel.types.NONE, d + 1)?
             },
+            .None => return .None,
+        }
+    }
+    if tag == 'f' {
+        // `q.NAME` where `q` is an import of the project: the value of NAME in that package.
+        if p.len() < 2 { return .None }
+        let recv = e[p.at(0).from..p.at(0).to]
+        if recv.len() == 0 || recv[0] != 'v' { return .None }
+        let rp = grafel.wire.split(recv)?
+        if rp.len() < 1 { return .None }
+        let q = text(recv[rp.at(0).from..rp.at(0).to])
+        if fi == r.fi && pos != grafel.types.NONE && visible(r, q.clone(), pos).is_some() { return .None }
+        let path = r.files[fi.to_u64()].imports.get_cloned(q) ?? ""
+        if path == "" { return .None }
+        let pk = internal(r, fi, path)
+        if pk == grafel.types.NONE { return .None }
+        let nm = text(e[p.at(1).from..p.at(1).to])
+        match package_value(r, pk.to_u64(), fi, nm, true) {
+            .Some(v) => return const_strings(r, v.0.view_of(), v.1, grafel.types.NONE, d + 1)?,
             .None => return .None,
         }
     }

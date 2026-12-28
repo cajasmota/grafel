@@ -1,0 +1,47 @@
+Dao.Aliased -CALLS-> outside ext:database/sql.DB.QueryContext  :10
+Dao.Aliased -READS-> mails  :10
+Dao.Count -CALLS-> outside ext:?.Scan  :16
+Dao.Count -CALLS-> outside ext:database/sql.DB.QueryRowContext  :16
+Dao.Count -READS-> recipients  :16
+Dao.List -CALLS-> outside ext:database/sql.DB.QueryContext  :21
+Dao.List -READS-> mails  :21
+Dao.Lookup -CALLS-> outside ext:database/sql.DB.QueryContext  :16
+Dao.Lookup -READS-> lookups  :16
+Dao.Render -CALLS-> outside ext:database/sql.DB.QueryContext  :12
+Dao.Render -CALLS-> outside ext:text/template.HTMLEscapeString  :11
+Dao.Sent -CALLS-> outside ext:database/sql.DB.QueryContext  :25
+Dao.Sent -READS-> sent_mails  :25
+Dao.Set -CALLS-> outside ext:database/sql.DB.QueryContext  :29
+Dao.Tpl -CALLS-> outside ext:database/sql.DB.QueryContext  :10
+Dao.Tpl -READS-> templates  :10
+Dao.Unknown -CALLS-> outside ext:database/sql.DB.QueryContext  :14
+alias.go -IMPORTS-> outside ext:context  :1
+field Dao.DB: *sql.DB  :11
+file alias.go  -:0  [alerts/lib/data]
+file lookup.go  -:0  [alerts/lib/data/lookup]
+file names.go  -:0  [alerts/lib/template]
+file render.go  -:0  [alerts/lib/data]
+file repo.go  -:0  [alerts/lib/data]
+file sql_queries.go  -:0  [alerts/lib/queries]
+file tpl.go  -:0  [alerts/lib/data]
+function Dao.Aliased  lib/data/alias.go:9
+function Dao.Count  lib/data/repo.go:14
+function Dao.List  lib/data/repo.go:20
+function Dao.Lookup  lib/data/render.go:15
+function Dao.Render  lib/data/render.go:10
+function Dao.Sent  lib/data/repo.go:24
+function Dao.Set  lib/data/repo.go:28
+function Dao.Tpl  lib/data/tpl.go:9
+function Dao.Unknown  lib/data/alias.go:13
+function init  lib/queries/sql_queries.go:11
+render.go -IMPORTS-> outside ext:context  :1
+render.go -IMPORTS-> outside ext:text/template  :1
+repo.go -IMPORTS-> outside ext:context  :1
+repo.go -IMPORTS-> outside ext:database/sql  :1
+table lookups  -:16  [go-sql-reads]
+table mails  -:10  [go-sql-reads]
+table recipients  -:16  [go-sql-reads]
+table sent_mails  -:25  [go-sql-reads]
+table templates  -:10  [go-sql-reads]
+tpl.go -IMPORTS-> outside ext:context  :1
+type Dao  lib/data/repo.go:10
