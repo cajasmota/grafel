@@ -19,6 +19,7 @@ pub struct Rule {
     id: str, on: str, class_any: Vec<str>, class_none: Vec<str>, triggers: Vec<Trigger>, vars: Vec<Var>, emit: Vec<Emit>,
     call_type: str, call_method: str, repositories: Vec<Repo>, writes: Vec<str>,
     implements: Vec<str>, method_name: Vec<str>, class_ends: Vec<str>, names_class: Vec<str>, inherit: str,
+    opens_class: u32, has_opens_class: bool,
     model_base: str, table_format: str, meta_class: str, table_key: str, abstract_key: str,
     manager_name: str, manager_base: str, queryset_base: str, related_key: str,
     view_read_bases: Vec<str>, view_write_bases: Vec<str>,
@@ -87,6 +88,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
     let who = rule_who(n, obj)?
     let r = Rule { id: "", on: "", class_any: [], class_none: [], triggers: [], vars: [], emit: [], call_type: "", call_method: "",
         repositories: [], writes: [], implements: [], method_name: [], class_ends: [], names_class: [], inherit: "",
+        opens_class: 0, has_opens_class: false,
         model_base: "", table_format: "", meta_class: "", table_key: "", abstract_key: "",
         manager_name: "", manager_base: "", queryset_base: "", related_key: "",
         view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "",
@@ -129,6 +131,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 }
                 else if k == "class_ends" { r.class_ends = want_strs(file, "$who: 'class_ends'", f.value)? }
                 else if k == "names_class" { r.names_class = want_strs(file, "$who: 'names_class'", f.value)? }
+                else if k == "opens_class" { r.opens_class = want_u64(file, "$who: 'opens_class'", f.value)?.to_u32(); r.has_opens_class = true }
                 else if k == "inherit" {
                     let inh = want_str(file, "$who: 'inherit'", f.value)?
                     if inh != "methods" { fail BadRule { file: file.clone(), why: "$who: inherit is '$inh'; the only inherit is 'methods'" } }
@@ -155,11 +158,22 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
     if r.id == "" { fail BadRule { file: file.clone(), why: "$who: id is missing or empty" } }
     if r.on == "call" {
         let has_method = r.call_method != "" || r.methods.len() > 0
-        if r.names_class.len() > 0 {
-            if r.call_type != "" || has_method || r.repositories.len() > 0 || r.writes.len() > 0 || r.triggers.len() > 0 {
+        let class_rule = r.names_class.len() > 0 || r.has_opens_class
+        if class_rule {
+            if r.names_class.len() > 0 && r.has_opens_class {
+                fail BadRule { file: file.clone(), why: "$who: 'names_class' and 'opens_class' cannot mix" }
+            }
+            if r.repositories.len() > 0 || r.writes.len() > 0 || r.triggers.len() > 0 {
+                fail BadRule { file: file.clone(), why: "$who: 'names_class' and 'opens_class' cannot mix with repositories, writes or annotations" }
+            }
+            if r.vars.len() > 0 { fail BadRule { file: file.clone(), why: "$who: a 'names_class' or 'opens_class' rule has no vars" } }
+            if r.has_opens_class {
+                if r.call_type == "" || !has_method {
+                    fail BadRule { file: file.clone(), why: "$who: an 'opens_class' rule needs 'type' and 'method'" }
+                }
+            } else if r.call_type != "" || has_method {
                 fail BadRule { file: file.clone(), why: "$who: 'names_class' cannot mix with type, method, repositories, writes or annotations" }
             }
-            if r.vars.len() > 0 { fail BadRule { file: file.clone(), why: "$who: a 'names_class' rule has no vars" } }
         } else {
             if r.repositories.len() > 0 {
                 if r.call_type != "" || r.methods.len() > 0 {
@@ -181,15 +195,16 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         }
         if r.repositories.len() == 0 && r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
         for i in 0..r.emit.len() {
-            if r.names_class.len() > 0 && !r.emit[i].to_class {
-                fail BadRule { file: file.clone(), why: "$who: a 'names_class' rule emits only {link: ...}" }
+            if class_rule && !r.emit[i].to_class {
+                fail BadRule { file: file.clone(), why: "$who: a 'names_class' or 'opens_class' rule emits only {link: ...}" }
             }
-            if r.names_class.len() == 0 && r.emit[i].to_class {
-                fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class'" }
+            if !class_rule && r.emit[i].to_class {
+                fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class' or 'opens_class'" }
             }
         }
     } else if r.on == "query" {
         if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
+        if r.has_opens_class { fail BadRule { file: file.clone(), why: "$who: 'opens_class' is only for a rule on call" } }
         if r.query_kind != "jpql" && r.query_kind != "sql" {
             fail BadRule { file: file.clone(), why: "$who: a query rule needs 'query: jpql' or 'query: sql'" }
         }
@@ -197,8 +212,9 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         if r.emit.len() > 0 { fail BadRule { file: file.clone(), why: "$who: a query rule has no emit" } }
     } else if r.on == "config" {
         if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
+        if r.has_opens_class { fail BadRule { file: file.clone(), why: "$who: 'opens_class' is only for a rule on call" } }
         for i in 0..r.emit.len() {
-            if r.emit[i].to_class { fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class'" } }
+            if r.emit[i].to_class { fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class' or 'opens_class'" } }
         }
         if r.config_names.len() == 0 { fail BadRule { file: file.clone(), why: "$who: a config rule needs 'names'" } }
         if r.task_key == "" || r.schedule_key == "" || r.topic == "" {
@@ -210,8 +226,9 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
             fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field, call, query or config" }
         }
         if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
+        if r.has_opens_class { fail BadRule { file: file.clone(), why: "$who: 'opens_class' is only for a rule on call" } }
         for i in 0..r.emit.len() {
-            if r.emit[i].to_class { fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class'" } }
+            if r.emit[i].to_class { fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class' or 'opens_class'" } }
         }
         if r.call_type != "" || r.call_method != "" || r.methods.len() > 0 || r.receiver_types.len() > 0 || r.repositories.len() > 0 || (r.writes.len() > 0 && r.model_base == "") {
             fail BadRule { file: file.clone(), why: "$who: 'type', 'method', 'methods', 'receiver_types', 'repositories' and 'writes' are only for a rule on call or a model" }

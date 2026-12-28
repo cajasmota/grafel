@@ -34,7 +34,7 @@ pub fn rule_lines(counts: Map<str, u64>) -> Vec<str> {
     out
 }
 
-pub struct CallArg { typ: str, strs: Vec<str>, name: str, node: u32 }
+pub struct CallArg { typ: str, strs: Vec<str>, name: str, node: u32, class_literal: str = "" }
 
 pub struct CallData {
     args: Vec<CallArg>, kws: Vec<(str, CallArg)>,
@@ -369,6 +369,15 @@ pub fn apply_call_data_jpql(rules: [grafel.rules.Rule], data: CallData, jpql: (s
 
 /// Reads the tables of a named query through `named`; `.None` is a name that no definition has.
 pub fn apply_call_data_named(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, named: (str, bool) -> Option<Vec<str>>, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    apply_call_data_full(rules, data, jpql, named, { _ => 4294967295 }, mut counts)?
+}
+
+/// Like `apply_call_data_named`, with `class_of` giving the node of a class literal name, or NONE.
+pub fn apply_call_data_class(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, named: (str, bool) -> Option<Vec<str>>, class_of: (str) -> u32, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    apply_call_data_full(rules, data, jpql, named, class_of, mut counts)?
+}
+
+fn apply_call_data_full(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, named: (str, bool) -> Option<Vec<str>>, class_of: (str) -> u32, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let out = Applied { links: [], ents: [], unresolved: 0 }
     let missing: Set<str> = Set.new()
     for ri in 0..rules.len() {
@@ -394,6 +403,26 @@ pub fn apply_call_data_named(rules: [grafel.rules.Rule], data: CallData, jpql: (
             let node = data.args[rule.handler_arg].node
             if node == 4294967295 { continue }
             source = node
+        }
+        if rule.has_opens_class {
+            let idx = rule.opens_class.to_u64()
+            if idx < data.args.len() {
+                let cls = data.args[idx].class_literal.clone()
+                if cls != "" {
+                    let node = class_of(cls.clone())
+                    if node != 4294967295 {
+                        let done = false
+                        for ei in 0..rule.emit.len() {
+                            let emit = rule.emit[ei]
+                            let lk = link_kind(emit.link.clone())?
+                            out.links.push(ELink { from: source, to: node, kind: lk, bound: 2, line: data.line })
+                            done = true
+                        }
+                        if done { hit_rule(mut counts, rule.id.clone()) }
+                    }
+                }
+            }
+            continue
         }
         let sets: Vec<Vec<(str, str)>> = [[]]
         let refused = false

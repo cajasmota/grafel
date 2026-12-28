@@ -20,6 +20,7 @@ pub fn rule_keys() -> Vec<KeyDef> {
     }
     out.push(KeyDef { name: "method_name", want: .TextOrTexts })
     out.push(KeyDef { name: "handler_arg", want: .Whole })
+    out.push(KeyDef { name: "opens_class", want: .Whole })
     out.push(KeyDef { name: "receiver_topic", want: .YesNo })
     for k in ["annotations", "vars", "repositories"] {
         out.push(KeyDef { name: k.clone(), want: .Map })

@@ -355,7 +355,19 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
             })
         }
     } else if kk == caps.c_new {
-        out.push(grafel.extract.common.mk('N', t, n, type_of(t, src, nd(slot, caps.c_new_type)), b"", b""))
+        let args = std.bytes.Bytes.new()
+        let arg_list = t.child(n, ids.f_arguments)
+        // Only a class that is handed on (`new Intent(this, Detail.class)`) is asked for; the others keep their places.
+        let hands_class = false
+        if arg_list != bloody.treesitter.NONE {
+            for a in t.named(arg_list) { if t.kind(a) == ids.class_literal { hands_class = true } }
+        }
+        if hands_class {
+            for a in t.named(arg_list) {
+                grafel.wire.put_str(mut args, if t.kind(a) == ids.class_literal { expr(ids, t, src, a, 0) } else { b"?".to_vec() })
+            }
+        }
+        out.push(grafel.extract.common.mk('N', t, n, type_of(t, src, nd(slot, caps.c_new_type)), b"", args.into_vec()))
     } else if kk == caps.c_annotation {
         let md = t.parent(n)
         let target: u32 = if md != bloody.treesitter.NONE && t.kind(md) == ids.modifiers {
@@ -475,7 +487,7 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     if k == ids.class_literal {
         let txt = trim_ws(t.text(n, src))
         let core: Vec<u8> = if txt.len() > 6 && grafel.extract.common.bytes_eq(txt[txt.len() - 6..txt.len()], b".class") { txt.view_of()[0..txt.len() - 6].to_vec() } else { txt.clone() }
-        return grafel.wire.op(107, [b"Class".to_vec(), grafel.extract.common.short_name(core)])
+        return grafel.wire.op(107, [b"Class".to_vec(), core])
     }
     b"?"
 }

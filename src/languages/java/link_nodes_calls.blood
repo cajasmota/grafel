@@ -56,7 +56,7 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafe
         let name = text(x.a)
         grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
     }
-    let u = lean_apply_call(r, mut w, rules, x, p, c, from, meta, mut o, mut st.rules)?
+    let u = lean_apply_call(r, mut w, plan, rules, x, p, c, from, meta, mut o, mut st.rules)?
     st.unresolved += u
     lean_repo_link(r, mut w, x, from, c.hit, meta, mut o, mut st.rules)?
 }
@@ -137,7 +137,40 @@ priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str,
     out
 }
 
-priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wire.Row, p: grafel.wire.Parts, c: Called,
+priv fn class_node(r: R, mut w: W, name: str, pos: u32, plan: LPlan) -> u32 {
+    if name == "" { return grafel.types.NONE }
+    let at = type_at(r, w, pos)
+    let t = typ(r, mut w, name, w.fi, at, [])
+    if t.p == grafel.types.NONE || anonymous(r, t.p) { return grafel.types.NONE }
+    plan.typ[t.p.to_u64()]
+}
+
+priv fn apply_call_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], method: str, move libs: Vec<str>,
+    move args: Vec<grafel.linkrules.CallArg>, from: u32, pos: u32, line: u32, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>)
+    -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    if !grafel.linkrules.call_rule_named(rules, method.clone()) { return 0 }
+    let kws: Vec<(str, grafel.linkrules.CallArg)> = []
+    let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line, method: method.clone(), libs }
+    let fi = w.fi
+    let applied = grafel.linkrules.apply_call_data_class(rules, data,
+        { s => jpql_table(r, meta, fi, s.clone()) },
+        { q, write => named_query_tables(r, meta, q.clone(), write) },
+        { name => class_node(r, mut w, name, pos, plan) }, mut counts)?
+    grafel.linkout.apply_applied(mut o, applied)
+}
+
+priv fn call_args_list(r: R, mut w: W, body: [u8], pos: u32) -> Vec<grafel.linkrules.CallArg> fails { grafel.wire.Corrupt } {
+    let out: Vec<grafel.linkrules.CallArg> = []
+    let at: u64 = 0
+    while at < body.len() {
+        let s = grafel.wire.get_str(body, mut at)?
+        out.push(call_arg(r, mut w, body[s.from..s.to], pos)?)
+    }
+    out
+}
+
+priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], x: grafel.wire.Row, p: grafel.wire.Parts, c: Called,
     from: u32, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let name = text(x.a)
@@ -145,7 +178,6 @@ priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wi
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
     let args: Vec<grafel.linkrules.CallArg> = []
-    let kws: Vec<(str, grafel.linkrules.CallArg)> = []
     let bad: Option<u64> = .None
     if p.len() > 2 {
         for k in 2..p.len() {
@@ -155,12 +187,7 @@ priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wi
         }
     }
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-    let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: name, libs }
-    let fi = w.fi
-    let applied = grafel.linkrules.apply_call_data_named(rules, data,
-        { s => jpql_table(r, meta, fi, s.clone()) },
-        { q, write => named_query_tables(r, meta, q.clone(), write) }, mut counts)?
-    grafel.linkout.apply_applied(mut o, applied)
+    apply_call_rules(r, mut w, plan, rules, name, move libs, move args, from, x.s, x.l, meta, mut o, mut counts)?
 }
 
 priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], annotations: [u64], path: str, meta: Meta,

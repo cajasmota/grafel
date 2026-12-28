@@ -1,0 +1,5 @@
+name: Android app
+language: java
+type: framework
+packages: [android.content]
+uses: []

@@ -1,0 +1,28 @@
+Launcher.launch -CREATES-> Intent  :5
+MainActivity.java -IMPORTS-> outside ext:android.content.Intent  :1
+MainActivity.open -CALLS-> outside ext:android.content.Intent.putExtra  :8
+MainActivity.open -CREATES-> DetailActivity  :7
+MainActivity.redirect -CALLS-> outside ext:android.content.Intent.setClass  :13
+MainActivity.redirect -CREATES-> SettingsActivity  :13
+fact Launcher.launch calls left out = 1
+fact MainActivity.action calls left out = 1
+fact MainActivity.library calls left out = 1
+fact MainActivity.open calls left out = 1
+fact MainActivity.variable calls left out = 1
+file DetailActivity.java  -:0  [com.example.app]
+file Intent.java  -:0  [com.example.other]
+file Launcher.java  -:0  [com.example.other]
+file MainActivity.java  -:0  [com.example.app]
+file SettingsActivity.java  -:0  [com.example.app]
+function Intent.Intent  com/example/other/Intent.java:4  [Object;Class<?>]
+function Launcher.launch  com/example/other/Launcher.java:4
+function MainActivity.action  com/example/app/MainActivity.java:26
+function MainActivity.library  com/example/app/MainActivity.java:21
+function MainActivity.open  com/example/app/MainActivity.java:6  [long]
+function MainActivity.redirect  com/example/app/MainActivity.java:12  [Intent]
+function MainActivity.variable  com/example/app/MainActivity.java:16  [Class<?>]
+type DetailActivity  com/example/app/DetailActivity.java:3
+type Intent  com/example/other/Intent.java:3
+type Launcher  com/example/other/Launcher.java:3
+type MainActivity  com/example/app/MainActivity.java:5
+type SettingsActivity  com/example/app/SettingsActivity.java:3

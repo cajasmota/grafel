@@ -1,0 +1,15 @@
+- id: android-intent
+  on: call
+  type: android.content.Intent
+  method: new
+  opens_class: 1
+  emit:
+    - {link: CREATES}
+
+- id: android-intent
+  on: call
+  type: android.content.Intent
+  method: setClass
+  opens_class: 1
+  emit:
+    - {link: CREATES}

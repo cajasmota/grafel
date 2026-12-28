@@ -184,7 +184,13 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
             if lean_owner(r, w, plan, rows[i].s) is .Some(from) {
                 let at = type_at(r, w, rows[i].s)
                 let t = typ(r, mut w, text(rows[i].a), w.fi, at, [])
-                if t.p != grafel.types.NONE { grafel.linkout.out_link(mut o, from, plan.typ[t.p.to_u64()], 5, 2, rows[i].l) }
+                if t.p != grafel.types.NONE {
+                    grafel.linkout.out_link(mut o, from, plan.typ[t.p.to_u64()], 5, 2, rows[i].l)
+                } else if t.l != "" {
+                    let libs: Vec<str> = [t.l.clone()]
+                    let args = call_args_list(r, mut w, rows[i].c, rows[i].s)?
+                    st.unresolved += apply_call_rules(r, mut w, plan, rules, "new", move libs, move args, from, rows[i].s, rows[i].l, meta, mut o, mut st.rules)?
+                }
             }
         } else if k == 'C' {
             lean_call(r, mut w, plan, rows[i], rules, meta, mut o, mut st)?
