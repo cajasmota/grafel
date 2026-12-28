@@ -46,7 +46,7 @@ pub fn name_is(l: str, base: str) -> bool {
     l.ends_with(tail)
 }
 
-fn lib_is_model(r: R, t: grafel.types.Typ, base: str, d: u32) -> bool {
+fn lib_extends(r: R, t: grafel.types.Typ, base: str, d: u32) -> bool {
     if d > 6 || t.l == "" { return false }
     if name_is(t.l.clone(), base.clone()) { return true }
     match r.p.lib.get_view(t.l) {
@@ -55,7 +55,7 @@ fn lib_is_model(r: R, t: grafel.types.Typ, base: str, d: u32) -> bool {
             let b = grafel.types.bind(l.params, t.a)
             for i in 0..l.extends.len() {
                 let sub = grafel.types.subst(lib_typ(l.extends[i].clone()), b.clone())
-                if lib_is_model(r, sub, base.clone(), d + 1) { return true }
+                if lib_extends(r, sub, base.clone(), d + 1) { return true }
             }
             false
         }
@@ -65,7 +65,7 @@ fn lib_is_model(r: R, t: grafel.types.Typ, base: str, d: u32) -> bool {
 fn orm_is_model(mut r: R, t: u32, base: str) -> bool fails { grafel.wire.Corrupt } {
     let c = chain(mut r, grafel.types.project(t, []))?
     for i in 0..c.libs.len() {
-        if lib_is_model(r, c.libs[i].clone(), base.clone(), 0) { return true }
+        if lib_extends(r, c.libs[i].clone(), base.clone(), 0) { return true }
     }
     false
 }

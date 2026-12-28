@@ -233,7 +233,7 @@ fn name_of(mut r: R, n: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
 fn is_manager_type(mut r: R, t: grafel.types.Typ, base: str) -> bool fails { grafel.wire.Corrupt } {
     let c = chain(mut r, t)?
     for i in 0..c.libs.len() {
-        if c.libs[i].l == base || c.libs[i].l.ends_with(".$base") { return true }
+        if lib_extends(r, c.libs[i].clone(), base.clone(), 0) { return true }
     }
     false
 }

@@ -1,0 +1,49 @@
+Member -EXTENDS-> outside ext:AbstractBaseUser  :22
+Member -MAPS_TO-> accounts_member  :22
+User -EXTENDS-> outside ext:AbstractBaseUser  :14
+User -EXTENDS-> outside ext:PermissionsMixin  :14
+User -MAPS_TO-> users  :14
+UserManager -EXTENDS-> outside ext:BaseUserManager  :7
+UserManager.create_user -CALLS-> outside ext:django.contrib.auth.models.BaseUserManager.model  :9
+UserSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :15
+UserViewSet -EXTENDS-> outside ext:viewsets.ModelViewSet  :21
+UserViewSet -READS-> users  :21
+UserViewSet -WRITES-> users  :21
+fact UserManager.create_user calls left out = 1
+field Member.email: -  :22
+field User.Meta.db_table: -  :18
+field User.email: -  :14
+field User.objects: -  :14
+field UserSerializer.Meta.fields: -  :16
+field UserSerializer.Meta.model: -  :16
+field UserViewSet.serializer_class: -  :21
+file models.py  -:0
+file profile.py  -:0
+file views.py  -:0
+function UserManager.create_user  accounts/models.py:8
+function make  accounts/views.py:11
+function members  accounts/profile.py:5
+function names  accounts/views.py:7
+make -CALLS-> outside ext:django.db.models.QuerySet.create  :12
+make -WRITES-> users  :12
+members -CALLS-> outside ext:django.db.models.QuerySet.all  :6
+members -READS-> accounts_member  :6
+models.py -CALLS-> outside ext:django.db.models.EmailField  :15
+models.py -CREATES-> UserManager  :16
+models.py -IMPORTS-> outside ext:django.contrib.auth.base_user  :1
+models.py -IMPORTS-> outside ext:django.contrib.auth.models  :1
+models.py -IMPORTS-> outside ext:django.db  :1
+names -CALLS-> outside ext:django.db.models.QuerySet.filter  :8
+names -READS-> users  :8
+profile.py -IMPORTS-> models.py  :1
+table accounts_member  -:22  [django-model]
+table users  -:14  [django-model]
+type Member  accounts/models.py:22
+type User  accounts/models.py:14
+type User.Meta  accounts/models.py:18
+type UserManager  accounts/models.py:7
+type UserSerializer  accounts/views.py:15
+type UserSerializer.Meta  accounts/views.py:16
+type UserViewSet  accounts/views.py:21
+views.py -IMPORTS-> models.py  :1
+views.py -IMPORTS-> outside ext:rest_framework  :1

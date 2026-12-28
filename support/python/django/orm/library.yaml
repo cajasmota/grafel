@@ -45,3 +45,22 @@
     "update_or_create": "tuple<E,bool>"
     "count": "u64"
     "exists": "bool"
+# The user classes of django.contrib.auth: a model and its manager, from either module.
+"django.contrib.auth.base_user.AbstractBaseUser":
+  extends:
+    - "django.db.models.Model"
+"django.contrib.auth.models.AbstractBaseUser":
+  extends:
+    - "django.db.models.Model"
+"django.contrib.auth.models.AbstractUser":
+  extends:
+    - "django.db.models.Model"
+"django.contrib.auth.base_user.BaseUserManager":
+  extends:
+    - "django.db.models.Manager"
+"django.contrib.auth.models.BaseUserManager":
+  extends:
+    - "django.db.models.Manager"
+"django.contrib.auth.models.UserManager":
+  extends:
+    - "django.db.models.Manager"
