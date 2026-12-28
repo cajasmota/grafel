@@ -69,3 +69,53 @@ test "HTML edge cases: void tags, quotes, comments and CDATA" {
     ], "\n")
     assert render(t) == want
 }
+
+test "HTML forgiving: stray closing tags, raw script text and depth" {
+    let t = read_html(std.bytes.of_str(r#"<ul><li>a<li>b</ul></div><p>c"#))?
+    let want = std.text.join([
+        "-  :1",
+        "  ul:  :1",
+        "    li:  :1",
+        "      #text: a  :1",
+        "    li:  :1",
+        "      #text: b  :1",
+        "  p:  :1",
+        "    #text: c  :1",
+    ], "\n")
+    assert render(t) == want
+
+    let raw = read_html(std.bytes.of_str(r#"<script>if (a < b) { x = "<div>x</div>"; }</script><style>.a { color: red; }</style>"#))?
+    let raw_want = std.text.join([
+        "-  :1",
+        "  script:  :1",
+        "    #text: if (a < b) { x = \"<div>x</div>\"; }  :1",
+        "  style:  :1",
+        "    #text: .a { color: red; }  :1",
+    ], "\n")
+    assert render(raw) == raw_want
+
+    let list = read_html(std.bytes.of_str(r#"<table><tr><td>a<td>b<tr><td>c</table><select><option>x<option>y</select>"#))?
+    let list_want = std.text.join([
+        "-  :1",
+        "  table:  :1",
+        "    tr:  :1",
+        "      td:  :1",
+        "        #text: a  :1",
+        "      td:  :1",
+        "        #text: b  :1",
+        "    tr:  :1",
+        "      td:  :1",
+        "        #text: c  :1",
+        "  select:  :1",
+        "    option:  :1",
+        "      #text: x  :1",
+        "    option:  :1",
+        "      #text: y  :1",
+    ], "\n")
+    assert render(list) == list_want
+
+    let deep = ""
+    for _ in 0..501 { deep.push("<div>\n") }
+    assert bad_reason("deep.html", deep) == "nesting too deep"
+    assert bad_line("deep.html", deep) == 501
+}

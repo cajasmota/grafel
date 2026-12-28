@@ -1,30 +1,33 @@
 /// HTML and Angular/Ionic templates into grafel.documents.Tree.
 namespace grafel.documents
 
+struct HTag { node: u32, name: str, empty: bool, line: u32 }
+
+struct HOpen { node: u32, name: str, line: u32 }
+
 fn html_void(name: str) -> bool {
-    let l = xlower(name)
-    l == "area" || l == "base" || l == "br" || l == "col" || l == "embed" || l == "hr"
-        || l == "img" || l == "input" || l == "link" || l == "meta" || l == "source"
-        || l == "track" || l == "wbr"
+    name == "area" || name == "base" || name == "br" || name == "col" || name == "embed" || name == "hr"
+        || name == "img" || name == "input" || name == "link" || name == "meta" || name == "source"
+        || name == "track" || name == "wbr"
 }
 
-fn parse_close_html(mut p: Xp, open_raw: str, open_line: u32) fails { Bad } {
-    let ln = p.line
+fn parse_close_html(mut p: Xp, ln: u32) -> str fails { Bad } {
     p.at += 2
     let raw = parse_name(mut p, ln)?
     xskip_ws(mut p)
-    if p.at >= p.b.len() || p.b[p.at] != '>' { fail xbad(open_line, "unclosed tag") }
+    if p.at >= p.b.len() || p.b[p.at] != '>' { fail xbad(ln, "unclosed tag") }
     p.at += 1
-    if raw != open_raw { fail xbad(ln, "mismatched closing tag") }
+    raw
 }
 
-fn parse_element_html(mut p: Xp) -> u32 fails { Bad } {
+fn parse_open_html(mut p: Xp) -> HTag fails { Bad } {
     let ln = p.line
     p.at += 1
     let raw = parse_name(mut p, ln)?
+    let name = xlower(raw)
     let n = add_node(mut p.t, MAP, ln)
     p.t.key[n.to_u64()] = intern(mut p.t, raw.clone())
-    let empty = false
+    let self_closing = false
     let attrs_done = false
     while !attrs_done {
         xskip_ws(mut p)
@@ -37,7 +40,7 @@ fn parse_element_html(mut p: Xp) -> u32 fails { Bad } {
             if p.at + 1 < p.b.len() && p.b[p.at + 1] == '>' {
                 p.at += 2
                 attrs_done = true
-                empty = true
+                self_closing = true
             } else {
                 fail xbad(ln, "bad tag")
             }
@@ -63,31 +66,73 @@ fn parse_element_html(mut p: Xp) -> u32 fails { Bad } {
             append_child(mut p.t, n, attr)
         }
     }
-    if empty || html_void(raw) { return n }
-    let tb = std.bytes.Bytes.new()
-    while true {
-        if p.at >= p.b.len() { fail xbad(ln, "unclosed tag") }
-        if p.b[p.at] == '<' && x_tag_start(p.b.view_of(), p.at) {
-            if p.at + 1 < p.b.len() && p.b[p.at + 1] == '/' {
-                flush_text(mut p, n, ln, mut tb)
-                parse_close_html(mut p, raw, ln)?
-                return n
-            } else if xstarts(p.b.view_of(), p.at, "<!--") {
-                skip_comment(mut p)?
-            } else if xstarts(p.b.view_of(), p.at, "<![CDATA[") {
-                read_cdata(mut p, mut tb, false)?
-            } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '!' {
-                skip_decl(mut p)?
-            } else {
-                flush_text(mut p, n, ln, mut tb)
-                let child = parse_element_html(mut p)?
-                append_child(mut p.t, n, child)
+    HTag { node: n, name, empty: self_closing || html_void(name), line: ln }
+}
+
+fn html_open_index(open: [HOpen], tag: str) -> u64 {
+    let i = open.len()
+    while i > 0 {
+        i -= 1
+        if open[i].name == tag { return i }
+    }
+    open.len()
+}
+
+// A list item, table cell, row or option closes the nearest open one unless a scope tag stands first.
+fn html_auto_index(open: [HOpen], tag: str) -> u64 {
+    let i = open.len()
+    while i > 0 {
+        i -= 1
+        if open[i].name == tag { return i }
+        if tag == "li" {
+            if open[i].name == "ul" || open[i].name == "ol" { return open.len() }
+        } else if tag == "tr" || tag == "td" {
+            if open[i].name == "table" { return open.len() }
+        } else if tag == "option" {
+            if open[i].name == "select" || open[i].name == "datalist" || open[i].name == "optgroup" {
+                return open.len()
             }
-        } else {
-            read_text_until_tag(mut p, mut tb, true)?
         }
     }
-    n
+    open.len()
+}
+
+fn html_close_end(bytes: [u8], at: u64, tag: str) -> u64 {
+    let s = at + 2
+    if s + tag.len() > bytes.len() { return 0 }
+    for i in 0..tag.len() {
+        let c = bytes[s + i]
+        let lc = if c >= 'A' && c <= 'Z' { c - 'A' + 'a' } else { c }
+        if lc != tag.byte(i) { return 0 }
+    }
+    let j = s + tag.len()
+    while j < bytes.len() {
+        let c = bytes[j]
+        if c == '>' { return j + 1 }
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { j += 1 } else { return 0 }
+    }
+    0
+}
+
+fn read_raw_html(mut p: Xp, parent: u32, ln: u32, tag: str) {
+    let tb = std.bytes.Bytes.new()
+    while p.at < p.b.len() {
+        if p.b[p.at] == '<' && p.at + 1 < p.b.len() && p.b[p.at + 1] == '/' {
+            let end = html_close_end(p.b.view_of(), p.at, tag)
+            if end > 0 {
+                flush_text(mut p, parent, ln, mut tb)
+                while p.at < end {
+                    if p.b[p.at] == '\n' { p.line += 1 }
+                    p.at += 1
+                }
+                return
+            }
+        }
+        if p.b[p.at] == '\n' { p.line += 1 }
+        tb.push_byte(p.b[p.at])
+        p.at += 1
+    }
+    flush_text(mut p, parent, ln, mut tb)
 }
 
 pub fn read_html(bytes: [u8]) -> Tree fails { Bad } {
@@ -95,22 +140,64 @@ pub fn read_html(bytes: [u8]) -> Tree fails { Bad } {
     try { std.text.from_utf8_slice(b.view_of())? } catch { std.Malformed { .. } => fail xbad(1, "not UTF-8") }
     let t = Tree.new()
     let p = Xp { b, at: 0, line: 1, t }
+    let open: Vec<HOpen> = []
+    let tb = std.bytes.Bytes.new()
     while true {
-        xskip_ws(mut p)
-        if p.at >= p.b.len() { break }
-        if p.b[p.at] != '<' { fail xbad(p.line, "text outside element") }
-        if xstarts(p.b.view_of(), p.at, "<!--") {
-            skip_comment(mut p)?
-        } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '?' {
-            skip_pi(mut p)?
-        } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '!' {
-            skip_decl(mut p)?
-        } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '/' {
-            fail xbad(p.line, "unexpected closing tag")
-        } else {
-            let el = parse_element_html(mut p)?
-            append_child(mut p.t, 0, el)
+        if open.len() == 0 {
+            xskip_ws(mut p)
+            if p.at >= p.b.len() { break }
+            if p.b[p.at] != '<' { fail xbad(p.line, "text outside element") }
+            if p.at + 1 < p.b.len() && p.b[p.at + 1] == '?' {
+                skip_pi(mut p)?
+                continue
+            }
+        } else if p.at >= p.b.len() {
+            break
         }
+        if p.b[p.at] == '<' && x_tag_start(p.b.view_of(), p.at) {
+            if xstarts(p.b.view_of(), p.at, "<!--") {
+                skip_comment(mut p)?
+            } else if xstarts(p.b.view_of(), p.at, "<![CDATA[") {
+                read_cdata(mut p, mut tb, false)?
+            } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '!' {
+                skip_decl(mut p)?
+            } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '/' {
+                if open.len() > 0 {
+                    flush_text(mut p, open[open.len() - 1].node, open[open.len() - 1].line, mut tb)
+                }
+                let ln = p.line
+                let raw = parse_close_html(mut p, ln)?
+                let tag = xlower(raw)
+                let idx = html_open_index(open, tag)
+                if idx < open.len() { open.truncate(idx) }
+            } else {
+                if open.len() > 0 {
+                    flush_text(mut p, open[open.len() - 1].node, open[open.len() - 1].line, mut tb)
+                }
+                let o = parse_open_html(mut p)?
+                if o.name == "li" || o.name == "tr" || o.name == "td" || o.name == "option" {
+                    let idx = html_auto_index(open, o.name)
+                    if idx < open.len() { open.truncate(idx) }
+                }
+                if !o.empty && open.len() >= 500 { fail xbad(o.line, "nesting too deep") }
+                let parent: u32 = if open.len() == 0 { 0 } else { open[open.len() - 1].node }
+                append_child(mut p.t, parent, o.node)
+                if !o.empty {
+                    if o.name == "script" || o.name == "style" {
+                        read_raw_html(mut p, o.node, o.line, o.name)
+                    } else {
+                        open.push(HOpen { node: o.node, name: o.name, line: o.line })
+                    }
+                }
+            }
+        } else if open.len() == 0 {
+            fail xbad(p.line, "text outside element")
+        } else {
+            read_text_until_tag(mut p, mut tb, true)?
+        }
+    }
+    if open.len() > 0 {
+        flush_text(mut p, open[open.len() - 1].node, open[open.len() - 1].line, mut tb)
     }
     p.t
 }
