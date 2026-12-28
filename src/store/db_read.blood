@@ -109,7 +109,7 @@ pub fn close(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { b
     db.close_keep()?
 }
 
-priv fn release(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } {
+pub fn release(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } {
     let _: Option<bloody.sqlite.DbError> = try { db.close_keep()?; Option.None } catch {
         bloody.sqlite.DbError { code, text } => .Some(bloody.sqlite.DbError { code, text }),
     }

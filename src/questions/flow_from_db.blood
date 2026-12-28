@@ -22,14 +22,6 @@ fn flow_state() -> FlowState {
         impls: Map.new(), ext: Map.new(), unknown: 0 }
 }
 
-priv fn endpoint_path(name: str) -> str {
-    if !name.starts_with("http:") { return "" }
-    let i: u64 = 5
-    while i < name.len() && name.byte(i) != ':' { i += 1 }
-    if i >= name.len() { return "" }
-    name[i + 1..name.len()].clone()
-}
-
 priv fn ent_key(e: grafel.db_read.Ent) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
     b.push_u32_be(if e.file == "" { 1 } else { 0 })
@@ -62,7 +54,7 @@ pub fn find_name(db: bloody.sqlite.Db, want: str) -> Vec<grafel.db_read.Ent> nee
         let out: Vec<grafel.db_read.Ent> = []
         while s.step()? {
             let nm = s.column_text(0)?.clone()
-            if endpoint_path(nm.clone()) != want || seen.contains(nm.clone()) { continue }
+            if grafel.db_read.endpoint_path(nm.clone()) != want || seen.contains(nm.clone()) { continue }
             seen.insert(nm.clone(), true)
             let key = nm.clone()
             let got = grafel.db_read.find(db, key)?
@@ -231,7 +223,7 @@ priv fn flow_qname(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str need
     out
 }
 
-priv fn flow_sort_word(sort: str, kind: u8) -> str {
+pub fn flow_sort_word(sort: str, kind: u8) -> str {
     if sort == "event-bus" || sort == "bus" { return "bus" }
     if sort == "state-machine" || sort == "machine" { return "machine" }
     if sort != "" { return sort.clone() }
@@ -239,7 +231,6 @@ priv fn flow_sort_word(sort: str, kind: u8) -> str {
     if kind == 9 { return "table" }
     ""
 }
-
 priv fn flow_sort(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if st.sorts.get_cloned(id) is .Some(s) { return s }
     let r = flow_row(db, mut st, id)?

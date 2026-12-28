@@ -148,13 +148,6 @@ priv fn lock_group(group: str) -> std.os.Fd needs { std.sys.Fs } fails { grafel.
     fd
 }
 
-/// Ends a connection on a path that fails: its error is not reported (the failure already is).
-priv fn release_db(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } {
-    let _: Option<bloody.sqlite.DbError> = try { db.close_keep()?; Option.None } catch {
-        bloody.sqlite.DbError { code, text } => .Some(bloody.sqlite.DbError { code, text }),
-    }
-}
-
 /// group.db for reading. It must exist.
 fn open_read_group(group: str) -> bloody.sqlite.Db needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError, grafel.Unanswered } {
     if !std.sys.Fs.exists("$group/group.db")? { fail grafel.Unanswered { text: "grafel: there is no group in $group" } }
@@ -166,7 +159,7 @@ fn open_read_group(group: str) -> bloody.sqlite.Db needs { bloody.sqlite.DbFlat,
 priv fn open_write_group(group: str) -> bloody.sqlite.Db needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     std.sys.Fs.make_dir_all(group)?
     let db = bloody.sqlite.Db.open_edit("$group/group.db")?
-    errdefer release_db(move db)
+    errdefer grafel.db_read.release(move db)
     db.exec("PRAGMA journal_mode=DELETE")?
     db.exec("create table if not exists member(id integer primary key, name text not null unique, dir text not null, ports blob not null) strict;
 create table if not exists port(id integer primary key, member int not null, side int not null, verb text not null, path text not null, rev text not null, tail int not null, file text not null, line int not null, name text not null, again text not null) strict;

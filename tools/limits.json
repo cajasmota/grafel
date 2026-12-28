@@ -108,20 +108,11 @@
  "src/questions/check.blood": {
   "repeated functions": 2
  },
- "src/questions/impact.blood": {
-  "repeated functions": 2
- },
  "src/store/db_edit_files.blood": {
   "languages named": 1
  },
  "src/store/db_files.blood": {
   "languages named": 1
- },
- "src/store/db_read.blood": {
-  "repeated functions": 2
- },
- "src/store/db_read_find.blood": {
-  "repeated functions": 1
  },
  "src/store/search.blood": {
   "repeated functions": 1

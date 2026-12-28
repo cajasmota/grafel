@@ -19,17 +19,6 @@ struct RelGroup {
     entries: Vec<RelEntry>,
 }
 
-priv fn sa_endpoint_label(name: str) -> str {
-    let rest = if name.starts_with("http:") { name[5..name.len()].clone() } else { name.clone() }
-    let parts = rest.split(":")
-    if parts.len() >= 2 {
-        let path = std.text.join(parts.slice(1, parts.len()), ":")
-        "${parts[0]} $path"
-    } else {
-        rest
-    }
-}
-
 priv fn sa_rel_add(mut groups: Map<str, Vec<RelEntry>>, mut seen: Set<str>, e: RelEntry) {
     let cflag: u64 = if e.cross { 1 } else { 0 }
     let fflag: u64 = if e.forward { 1 } else { 0 }
@@ -64,7 +53,7 @@ priv fn sa_relations(db: bloody.sqlite.Db, mut st: SAState, id: i64, wants_test:
         let label = t.shown.clone()
         if kind == 4 && t.kind == 7 {
             phrase = forward_word(kind, t.kind, sort.clone())
-            label = sa_endpoint_label(t.name.clone())
+            label = grafel.db_read.endpoint_words(t.name.clone())
         } else if kind == 18 {
             if me.kind == 8 { phrase = "received by " } else { phrase = "triggers " }
         } else {

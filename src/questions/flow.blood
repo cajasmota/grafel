@@ -8,7 +8,7 @@ priv fn flow_entity_base(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> st
     if path == "" { name } else { "$name  $path:${r.line}" }
 }
 
-priv fn flow_answer_text(name: str) -> str {
+pub fn flow_answer_text(name: str) -> str {
     let rest = if name.starts_with("http:") { name[5..name.len()].clone() } else { name.clone() }
     let parts = rest.split(":")
     if parts.len() >= 2 {
