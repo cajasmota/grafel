@@ -57,7 +57,12 @@ fn mapper_types(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, qname: str, mut
     let out: Vec<(i64, str)> = []
     let simple = last_part(qname.clone())
     if simple == "" { return out }
+    // Only a type of this name, or another package, concerns the step in a file it did not read: not every new function.
     let _ = seen.types.insert(simple.clone())
+    for l in grafel.syntax.linked_names() {
+        let kinds = "$l=tP"
+        if grafel.languages.class_names_resolve(l.clone()) && !seen.names.contains(kinds.clone()) { seen.names.push(kinds) }
+    }
     let q = db.prepare("select t.id, f.path, f.lang from node t join file f on f.node = t.file where t.kind = 3 and t.name = ?1 and t.id < 1000000000 order by t.id")?
     defer q.finalize()?
     q.bind_text(1, simple.clone())?
@@ -67,12 +72,6 @@ fn mapper_types(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, qname: str, mut
         let lang = q.column_text(2)?.clone()
         if grafel.languages.class_names_resolve(lang.clone()) && type_qname(ask, id)? == qname {
             out.push((id, path))
-            if lang != "" && !seen.names.contains(lang.clone()) { seen.names.push(lang) }
-        }
-    }
-    if out.len() == 0 {
-        for l in grafel.syntax.linked_names() {
-            if !seen.names.contains(l.clone()) { seen.names.push(l.clone()) }
         }
     }
     out
