@@ -1,0 +1,101 @@
+/element -ROUTES_TO-> Page  :6
+/page -ROUTES_TO-> Page  :5
+AlreadyCalled -CALLS-> Frame  :10
+AlreadyCalled -CALLS-> Page  :9
+ClassComponent -EXTENDS-> outside ext:React.Component  :4
+ClassHost -CALLS-> Frame  :17
+ClassHost -MAY_CALL-> ClassComponent  :17
+Components.tsx -IMPORTS-> outside ext:react  :1
+ElementAttr -CALLS-> Frame  :5
+ElementAttr -CALLS-> Page  :5
+Host -CALLS-> Frame  :5
+Host -MAY_CALL-> ArrowComp  :5
+Host -MAY_CALL-> MemoComp  :5
+Host -MAY_CALL-> RefComp  :5
+LibraryHost -CALLS-> Frame  :5
+LocalNamespaceHost -CALLS-> Frame  :15
+LocalNamespaceHost -MAY_CALL-> LocalIcons.Bell  :15
+LocalShadow -CALLS-> Frame  :8
+NamespaceHost -CALLS-> Frame  :11
+NamespaceHost -MAY_CALL-> Home  :11
+NewNoteFeature -CALLS-> ResponsiveView  :2
+NewNoteFeature -MAY_CALL-> NewNoteMobile  :2
+Shadowed -CALLS-> Frame  :4
+TypeHost -CALLS-> Frame  :7
+classes.tsx -IMPORTS-> Frame.tsx  :1
+classes.tsx -IMPORTS-> outside ext:react  :1
+elements.tsx -IMPORTS-> Frame.tsx  :1
+elements.tsx -IMPORTS-> Page.tsx  :1
+feature.tsx -IMPORTS-> NewNote.mobile.tsx  :1
+feature.tsx -IMPORTS-> ResponsiveView.tsx  :1
+field Components.tsx.MAX_SIZE: -  :0
+field nojsx.ts.Guarded: -  :0
+field nojsx.ts.screens: -  :0
+field routes.ts.routes: -  :0
+field screens.home: -  :14
+file Components.tsx  -:0
+file Frame.tsx  -:0
+file Icons.tsx  -:0
+file Mobile.tsx  -:0
+file NewNote.mobile.tsx  -:0
+file Page.tsx  -:0
+file ResponsiveView.tsx  -:0
+file classes.tsx  -:0
+file elements.tsx  -:0
+file feature.tsx  -:0
+file host.tsx  -:0
+file library.tsx  -:0
+file namespace.tsx  -:0
+file nojsx.ts  -:0
+file routes.ts  -:0
+file shadowed.tsx  -:0
+file types.tsx  -:0
+function AlreadyCalled  elements.tsx:8
+function ArrowComp  Components.tsx:3
+function ClassComponent.render  classes.tsx:5
+function ClassHost  classes.tsx:16
+function ElementAttr  elements.tsx:4
+function Frame  Frame.tsx:1
+function Home  Icons.tsx:1
+function HomeScreen  nojsx.ts:5
+function Host  host.tsx:4
+function LibraryHost  library.tsx:4
+function LocalIcons.Bell  namespace.tsx:5
+function LocalNamespaceHost  namespace.tsx:14
+function LocalShadow  shadowed.tsx:6
+function MemoComp  Components.tsx:4
+function Mobile  Mobile.tsx:1
+function NamespaceHost  namespace.tsx:10
+function NewNoteFeature  feature.tsx:2
+function NewNoteMobile  NewNote.mobile.tsx:1
+function Page  Page.tsx:1
+function PlainClass.render  classes.tsx:11
+function RefComp  Components.tsx:5
+function ResponsiveView  ResponsiveView.tsx:1
+function Settings  nojsx.ts:1
+function Shadowed  shadowed.tsx:4
+function TypeHost  types.tsx:6
+function withAuth  nojsx.ts:9
+host.tsx -IMPORTS-> Components.tsx  :1
+host.tsx -IMPORTS-> Frame.tsx  :1
+library.tsx -IMPORTS-> Frame.tsx  :1
+library.tsx -IMPORTS-> outside ext:lucide-react  :1
+namespace.tsx -IMPORTS-> Frame.tsx  :1
+namespace.tsx -IMPORTS-> Icons.tsx  :1
+nojsx.ts -CALLS-> withAuth  :13
+nojsx.ts -MAY_CALL-> HomeScreen  :14
+nojsx.ts -MAY_CALL-> Settings  :13
+route /element  routes.ts:6  [react-router]
+route /page  routes.ts:5  [react-router]
+routes.ts -CALLS-> outside ext:react.createElement.createElement  :6
+routes.ts -IMPORTS-> Page.tsx  :1
+routes.ts -IMPORTS-> outside ext:react  :1
+shadowed.tsx -IMPORTS-> Frame.tsx  :1
+shadowed.tsx -IMPORTS-> Mobile.tsx  :1
+type AliasIcon  types.tsx:4
+type ClassComponent  classes.tsx:4
+type InterfaceIcon  types.tsx:3
+type LocalIcons  namespace.tsx:4
+type PlainClass  classes.tsx:10
+type screens  nojsx.ts:14
+types.tsx -IMPORTS-> Frame.tsx  :1

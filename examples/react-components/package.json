@@ -1,0 +1,6 @@
+{
+  "name": "react-components",
+  "dependencies": {
+    "react-router-dom": "^6.0.0"
+  }
+}
