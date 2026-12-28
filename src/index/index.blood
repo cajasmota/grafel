@@ -203,6 +203,8 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
         log_text(dir.clone(), "graph: search tables renewed (a source changed that no fact shows)\n")?
         return run_graph(dir)?
     }
+    // A skipped join leaves cross/lean.facts older than the languages: nothing is written from it until a join runs.
+    if std.sys.Fs.exists(std.path.join(dir, "cross/join.due"))? { lean_ok = false }
     // graph.db is edited from the rows that differ when it can be; otherwise it is written whole, and the
     // reason is said on one line when a graph.db is there.
     let t_ep = std.perf.now_ns()
@@ -214,6 +216,8 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
     for l in langs { base.push(l.clone()) }
     put_list(o, list)?
     step(o, move base, mut t)?
+    // Set when the join and cross are skipped (see below); cross then runs only when it is not.
+    let skip_cross = false
     if !lean_ok {
         for f in lean_results() {
             let path = std.path.join(dir, "$f.txt")
@@ -225,18 +229,28 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
         let judge: Vec<str> = ["stage-steps", root.clone(), dir.clone(), cdk.clone()]
         for l in langs { judge.push(l.clone()) }
         step(o, move judge, mut t)?
-        for s in due_names(dir.clone())? {
+        let due = due_names(dir.clone())?
+        for s in due.clone() {
             let one: Vec<str> = ["stage-step", s.clone(), root.clone(), dir.clone(), cdk.clone()]
             for l in langs { one.push(l.clone()) }
             step(o, move one, mut t)?
         }
         std.sys.Fs.remove(std.path.join(dir.clone(), "steps.due"))?
-        let join: Vec<str> = ["stage-lean-join", dir.clone()]
-        for l in langs { join.push(l.clone()) }
-        step(o, move join, mut t)?
+        // With no step due and the rows of cross kept, the join would number the same nodes and cross would keep its rows:
+        // both wait. cross/join.due says the join is owed; a join that runs removes it.
+        let join_due = std.path.join(dir.clone(), "cross/join.due")
+        skip_cross = due.len() == 0 && grafel.dbgraph.rows_kept(dir.clone())?
+        if skip_cross {
+            std.sys.Fs.write(join_due.clone(), std.bytes.of_str(""))?
+        } else {
+            let join: Vec<str> = ["stage-lean-join", dir.clone()]
+            for l in langs { join.push(l.clone()) }
+            step(o, move join, mut t)?
+            if std.sys.Fs.exists(join_due.clone())? { std.sys.Fs.remove(join_due)? }
+        }
         let _ = grafel.facts.graph_record(dir, langs, before, true, how)?
     }
-    step(o, ["stage-db-cross", dir.clone()].to_vec(), mut t)?
+    if !skip_cross { step(o, ["stage-db-cross", dir.clone()].to_vec(), mut t)? }
     step(o, ["stage-db-search", root.clone(), dir.clone()].to_vec(), mut t)?
     step(o, ["stage-db-finish", dir.clone()].to_vec(), mut t)?
     let _ = grafel.facts.db_record(dir, made.view_of(), dbp)?

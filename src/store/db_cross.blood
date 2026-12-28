@@ -28,6 +28,16 @@ priv fn cross_kept(db: bloody.sqlite.Db, dir: str) -> bool needs { bloody.sqlite
     true
 }
 
+/// Whether the rows of `cross` stay in the edited graph.db.part of `dir`: `cross_kept`, read only, for the join that is skipped.
+pub fn rows_kept(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    if !std.sys.Fs.exists("$dir/graph.db.part")? { return false }
+    let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
+    // Any failure means the rows are not kept: the join and cross then run, and they report it.
+    let kept = try { cross_kept(db, dir)? } catch { _ => false }
+    db.close()?
+    kept
+}
+
 /// The last step of `grafel index --lean --db`: `cross` is added to what `write_base` left, then the state, then the check
 /// and the rename over `graph.db`. When an edit keeps the rows of `cross` (`cross_kept`), nothing is written and this returns true.
 pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { bloody.sqlite.DbError, std.sys.IoError } {
