@@ -384,6 +384,30 @@ fn values_for_arg<A: AsksValue>(a: CallArg, take: str, asks: A, mut missing: Set
     (vals, unresolved)
 }
 
+/// `s` with its first letter in capitals; the rest stays as it is.
+fn first_upper(s: str) -> str {
+    if s.len() == 0 { return s.clone() }
+    let head = grafel.syntax.ascii_upper(s[0..1].clone())
+    let rest = s[1..s.len()].clone()
+    "$head$rest"
+}
+
+/// The last part of the first receiver type that a pattern of the rule names, first letter large: `Client.orders` gives `Orders`.
+fn receiver_type_last(libs: [str], pats: [str]) -> str {
+    for l in libs {
+        for p in pats {
+            if !glob_match(p.clone(), l.clone()) { continue }
+            let i = l.len()
+            while i > 0 {
+                i -= 1
+                if l.byte(i) == '.' { return first_upper(l[i + 1..l.len()].clone()) }
+            }
+            return first_upper(l.clone())
+        }
+    }
+    ""
+}
+
 pub fn apply_call_data<A: AsksValue>(rules: [grafel.rules.Rule], data: CallData, asks: A, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let out = Applied { links: [], ents: [], unresolved: 0 }
     let missing: Set<str> = Set.new()
@@ -437,7 +461,9 @@ pub fn apply_call_data<A: AsksValue>(rules: [grafel.rules.Rule], data: CallData,
             let v = rule.vars[vi]
             let vals: Vec<str> = []
             if v.receiver {
-                let x = if v.take == "receiver_topic" || v.take == "topic" { data.receiver_topic.clone() } else { data.receiver_name.clone() }
+                let x = if v.take == "receiver_topic" || v.take == "topic" { data.receiver_topic.clone() }
+                    else if v.take == "receiver_type_last" { receiver_type_last(data.libs.view_of(), rule.receiver_types.view_of()) }
+                    else { data.receiver_name.clone() }
                 if x != "" { vals.push(x) }
                 else if v.fallback != "" { vals.push(v.fallback.clone()) }
                 else if v.optional { vals.push("") }

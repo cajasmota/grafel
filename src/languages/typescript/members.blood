@@ -52,7 +52,23 @@ fn field_of(mut r: R, t: grafel.types.Typ, name: str) -> FieldAt fails { grafel.
             return FieldAt { typ: grafel.types.subst(found, c.levels[i].bind), t: owner, f }
         }
     }
-    no_field(grafel.types.unknown())
+    no_field(lib_member_type(r, c.libs.view_of(), name))
+}
+
+/// A member of a library type that is marked `member_types` is a library type of its own, named after the member.
+/// A name with `$` is not: the client's own methods (`$transaction`) are not models.
+fn lib_member_type(r: R, libs: [grafel.types.Typ], name: str) -> grafel.types.Typ {
+    if name.starts_with("$") { return grafel.types.unknown() }
+    for t in libs {
+        if t.l == "" { continue }
+        match r.p.lib.get_view(t.l.clone()) {
+            .None => {},
+            .Some(l) => {
+                if l.member_types { return grafel.types.library("${t.l}.$name", []) }
+            },
+        }
+    }
+    grafel.types.unknown()
 }
 
 fn infer_member(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {

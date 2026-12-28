@@ -1,0 +1,19 @@
+# A model of the client read by a query: `this.prisma.orderItem.findMany()` reads OrderItem.
+- id: prisma-model-reads
+  on: call
+  methods: [findMany, findUnique, findUniqueOrThrow, findFirst, findFirstOrThrow, count, aggregate, groupBy]
+  receiver_types: ["@prisma/client.PrismaClient.*"]
+  vars:
+    model: {receiver: true, take: receiver_type_last}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{model}", shared: true, in: READS}
+
+# A model changed by a write.
+- id: prisma-model-writes
+  on: call
+  methods: [create, createMany, update, updateMany, upsert, delete, deleteMany]
+  receiver_types: ["@prisma/client.PrismaClient.*"]
+  vars:
+    model: {receiver: true, take: receiver_type_last}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{model}", shared: true, in: WRITES}

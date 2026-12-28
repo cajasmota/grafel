@@ -30,7 +30,7 @@ pub struct Rule {
 }
 
 /// One library type: its type parameters, its parents, and what each method gives back.
-pub struct LibType { params: Vec<str>, extends: Vec<str>, methods: Map<str, str> }
+pub struct LibType { params: Vec<str>, extends: Vec<str>, methods: Map<str, str>, member_types: bool = false }
 
 /// Every table in `text`. Unknown keys, unknown kinds and rules that can never emit are refused.
 pub fn parse_rules(file: str, text: [u8]) -> Vec<Rule> fails { BadRule } {
@@ -403,8 +403,8 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
     if has_arg && has_param { fail BadRule { file: file.clone(), why: "$vw: has both 'arg' and 'param'; give one" } }
     if take != "" && take != "type" && take != "string" && take != "name" && take != "receiver_topic"
         && take != "sql_reads" && take != "sql_writes" && take != "jpql_reads" && take != "jpql_writes"
-        && take != "named_reads" && take != "named_writes" {
-        fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the takes are type, string, name, receiver_topic, sql_reads, sql_writes, jpql_reads, jpql_writes, named_reads and named_writes" }
+        && take != "named_reads" && take != "named_writes" && take != "receiver_type_last" {
+        fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the takes are type, string, name, receiver_topic, sql_reads, sql_writes, jpql_reads, jpql_writes, named_reads, named_writes and receiver_type_last" }
     }
     if take != "" && !has_arg && !has_param && keyword == "" && !receiver && parts.len() == 0 {
         fail BadRule { file: file.clone(), why: "$vw: 'take' needs an argument source" }
@@ -638,6 +638,7 @@ fn lib_type_of(file: str, name: str, c: std.json.Cursor) -> LibType fails { BadR
     let params: Vec<str> = []
     let extends: Vec<str> = []
     let methods: Map<str, str> = []
+    let member_types = false
     let seen: Vec<str> = []
     let it = c
     loop {
@@ -649,11 +650,12 @@ fn lib_type_of(file: str, name: str, c: std.json.Cursor) -> LibType fails { BadR
                 if k == "params" { params = want_strs(file, "$lw: 'params'", f.value)? }
                 else if k == "extends" { extends = want_strs(file, "$lw: 'extends'", f.value)? }
                 else if k == "methods" { methods = methods_of(file, "$lw: 'methods'", f.value)? }
+                else if k == "member_types" { member_types = want_bool(file, "$lw: 'member_types'", f.value)? }
                 else { fail BadRule { file: file.clone(), why: "$lw: unknown key '$k'" } }
             }
         }
     }
-    LibType { params: params, extends: extends, methods: methods }
+    LibType { params: params, extends: extends, methods: methods, member_types: member_types }
 }
 
 fn methods_of(file: str, what: str, c: std.json.Cursor) -> Map<str, str> fails { BadRule, std.json.Bad, std.Malformed } {

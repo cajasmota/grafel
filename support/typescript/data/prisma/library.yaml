@@ -1,0 +1,3 @@
+# A member of the client is a model of its own: prisma.orderItem is "@prisma/client.PrismaClient.orderItem".
+"@prisma/client.PrismaClient":
+  member_types: true

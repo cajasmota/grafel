@@ -1,0 +1,5 @@
+name: Prisma
+language: typescript
+type: data
+packages: [ "@prisma/client" ]
+uses: []
