@@ -106,16 +106,10 @@ priv fn fnv(w: [u8]) -> u64 {
     h
 }
 
-priv fn same(a: [u8], b: [u8]) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() { if a[i] != b[i] { return false } }
-    true
-}
-
 priv fn Terms.slot(t: Terms, w: [u8]) -> u64 {
     let mask = t.slots.len() - 1
     let i = fnv(w) & mask
-    while t.slots[i] != 0 && !same(Terms.word(t, (t.slots[i] - 1).to_u64()), w) { i = (i + 1) & mask }
+    while t.slots[i] != 0 && !(std.slice.cmp(Terms.word(t, (t.slots[i] - 1).to_u64()), w) is .Equal) { i = (i + 1) & mask }
     i
 }
 

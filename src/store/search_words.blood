@@ -50,7 +50,7 @@ priv fn write_word_rows(ins: bloody.sqlite.Stmt, move rd: grafel.sorter.Reader) 
     while r.next()? {
         let k = r.key()
         let wlen = k.len() - 5
-        if !have || !same(word.view_of(), k[0..wlen]) {
+        if !have || !(std.slice.cmp(word.view_of(), k[0..wlen]) is .Equal) {
             if have { put_word_row(ins, word.view_of(), hits.view_of())? }
             word.clear()
             word.push_bytes(k[0..wlen])
@@ -77,7 +77,7 @@ priv fn write_changed(ins: bloody.sqlite.Stmt, del: bloody.sqlite.Stmt, w: str, 
         }
         return
     }
-    if has_old && same(hits, old) { return }
+    if has_old && std.slice.cmp(hits, old) is .Equal { return }
     ins.bind_text(1, w)?
     ins.bind_bytes(2, hits)?
     let _ = ins.step()?

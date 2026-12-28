@@ -390,16 +390,6 @@ pub fn docs_unit(root: str, dir: str, files: str = "") -> bool
     ran
 }
 
-fn docs_span(b: [u8], s: grafel.wire.Span) -> str {
-    try { std.text.from_utf8_slice(b[s.from..s.to])? } catch {
-        std.Malformed { .. } => {
-            let o = std.bytes.Bytes.new()
-            o.push_bytes(b[s.from..s.to])
-            o.into_str_lossy()
-        }
-    }
-}
-
 fn docs_same(a: [u8; 16], b: [u8; 16]) -> bool {
     for i in 0..16 { if a[i] != b[i] { return false } }
     true
@@ -436,11 +426,11 @@ fn docs_read_functions(path: str, mut funcs: Map<str, Vec<[u8; 16]>>)
         for _ in 0..n {
             let pk = grafel.wire.get_str(b, mut k)?
             let pv = grafel.wire.get_str(b, mut k)?
-            if docs_span(b, pk) == "physical" { physical = docs_span(b, pv) }
+            if grafel.lean.span_text(b, pk) == "physical" { physical = grafel.lean.span_text(b, pv) }
         }
-        let kind = docs_span(b, f[0])
-        let name = docs_span(b, f[1])
-        let sub = docs_span(b, f[4])
+        let kind = grafel.lean.span_text(b, f[0])
+        let name = grafel.lean.span_text(b, f[1])
+        let sub = grafel.lean.span_text(b, f[4])
         if kind == "SCOPE.Component" && sub == "function" {
             let hb = std.bytes.Bytes.new()
             for i in 0..4 { grafel.key.push_part(mut hb, b[f[i].from..f[i].to]) }
@@ -464,7 +454,7 @@ fn docs_node_path(nodes: [LNode], strs: [grafel.wire.Span], b: [u8], v: u32) -> 
         let n = nodes[mut_cur.to_u64()]
         if n.kind == 0 { break }
         if n.name.to_u64() < strs.len() {
-            let nm = docs_span(b, strs[n.name.to_u64()])
+            let nm = grafel.lean.span_text(b, strs[n.name.to_u64()])
             if nm != "" { parts.push(nm) }
         }
         if n.owner == L_NONE { break }
@@ -519,7 +509,7 @@ fn docs_read_lean(path: str, mut code: Map<str, Vec<[u8; 16]>>, mut seen: Map<st
     for i in 0..nodes.len() {
         let n = nodes[i]
         if n.kind != 7 || n.name.to_u64() >= strs.len() { continue }
-        let name = docs_span(b, strs[n.name.to_u64()])
+        let name = grafel.lean.span_text(b, strs[n.name.to_u64()])
         if !name.starts_with("http:") { continue }
         let fnode = if n.file != L_NONE { n.file } else { n.owner }
         if fnode == L_NONE { continue }
@@ -731,7 +721,7 @@ pub fn docs_fix_files(dir: str) needs { std.sys.Fs, bloody.sqlite.DbFlat }
         let k = at + 4
         let f: Vec<grafel.wire.Span> = []
         for _ in 0..8 { f.push(grafel.wire.get_str(b, mut k)?) }
-        let path = docs_span(b, f[2])
+        let path = grafel.lean.span_text(b, f[2])
         if path != "" { wanted.insert(path, true) }
         at = end
     }

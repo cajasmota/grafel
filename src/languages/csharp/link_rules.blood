@@ -113,7 +113,7 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
             { e, en, take =>
                 if abs {
                     for se in skip_exprs {
-                        if same_bytes(e, se) {
+                        if std.slice.cmp(e, se) is .Equal {
                             let empty: Vec<str> = []
                             return .Some(empty)
                         }
@@ -218,12 +218,6 @@ priv fn notes_of(notes: [grafel.emit.Note], s: u32, e: u32) -> Vec<grafel.emit.N
         if notes[i].s == s && notes[i].e == e { out.push(notes[i].clone()) }
     }
     out
-}
-
-priv fn same_bytes(a: [u8], b: [u8]) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() { if a[i] != b[i] { return false } }
-    true
 }
 
 priv fn consts_expr(e: [u8], d: u64) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {

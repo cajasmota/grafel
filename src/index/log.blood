@@ -16,12 +16,6 @@ pub fn log_text(dir: str, text: str) needs { std.sys.Fs } fails { std.sys.IoErro
     log_append(log_file(dir), std.bytes.of_str(text))?
 }
 
-priv fn query_count(db: bloody.sqlite.Db, sql: str) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare(sql)?
-    defer s.finalize()?
-    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
-}
-
 /// The first number at the start of `s`.
 priv fn leading_count(s: str) -> u64 {
     let n: u64 = 0
@@ -212,9 +206,9 @@ pub fn details_cmd(v: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, blo
 priv fn summary_line(root: str, dir: str, spent_ns: u64, changed: bool) -> str needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
-    let files = query_count(db, "select count(*) from file")?
-    let funcs = query_count(db, "select count(*) from node where kind = 4")?
-    let calls = query_count(db, "select count(*) from link where kind = 1")?
+    let files = grafel.db_read.count(db, "select count(*) from file")?
+    let funcs = grafel.db_read.count(db, "select count(*) from node where kind = 4")?
+    let calls = grafel.db_read.count(db, "select count(*) from link where kind = 1")?
     let langs: Vec<str> = []
     let s = db.prepare("select distinct lang from file order by lang")?
     defer s.finalize()?

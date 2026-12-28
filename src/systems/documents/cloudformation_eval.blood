@@ -87,7 +87,7 @@ fn cfn_text_val(s: str) -> CfnVal { CfnVal { text: s.clone(), res: "" } }
 
 fn cfn_list_parts(t: Tree, n: u32) -> Vec<u32> {
     if n == NONE || cfn_kind(t, n) != LIST { return [] }
-    cfn_children(t, n)
+    grafel.documents.children(t, n)
 }
 
 fn cfn_eval_scalar_text(t: Tree, n: u32, ctx: CfnCtx, depth: u32) -> str {

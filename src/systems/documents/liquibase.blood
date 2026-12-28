@@ -64,7 +64,7 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
             }
         }
         st.inputs_seen.insert(rel.clone(), true)
-        let sum = lq_hex(std.crypto.sha256(bytes.view_of()))
+        let sum = grafel.steps.hex(std.crypto.sha256(bytes.view_of()))
         st.inputs.push_str("$sum\t$abs\n")
         if rel.ends_with(".sql") && lq_sql_header(bytes.view_of()) {
             incs.insert(rel.clone(), [])
@@ -334,7 +334,7 @@ fn lq_apply_path(mut st: LqState, root: str, rel: str)
     }
     if !st.inputs_seen.contains(rel.clone()) {
         st.inputs_seen.insert(rel.clone(), true)
-        let sum = lq_hex(std.crypto.sha256(bytes.view_of()))
+        let sum = grafel.steps.hex(std.crypto.sha256(bytes.view_of()))
         st.inputs.push_str("$sum\t$abs\n")
     }
     if rel.ends_with(".sql") && lq_sql_header(bytes.view_of()) {
@@ -397,8 +397,4 @@ fn lq_apply_container(mut st: LqState, root: str, rel: str, t: Tree, container: 
     }
 }
 
-fn lq_hex(b: [u8; 32]) -> str {
-    let o = std.bytes.Bytes.new()
-    for x in b { o.push_hex(x.to_u64(), 2, .Lower) }
-    o.into_str_lossy()
-}
+

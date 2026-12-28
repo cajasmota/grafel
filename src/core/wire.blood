@@ -45,6 +45,14 @@ pub fn get_uvarint(b: [u8], mut at: u64) -> u64 fails { Corrupt } {
     fail Corrupt { at }
 }
 
+/// Undoes the zigzag line delta `d` from `line`; `at` is where a bad delta is reported.
+pub fn unzig(line: u32, d: u64, at: u64) -> u32 fails { Corrupt } {
+    if d % 2 == 0 { return line + (d / 2).to_u32() }
+    let back = ((d + 1) / 2).to_u32()
+    if back > line { fail Corrupt { at } }
+    line - back
+}
+
 /// Appends a length, then the bytes.
 pub fn put_str(mut out: std.bytes.Bytes, s: [u8]) {
     put_uvarint(mut out, s.len())

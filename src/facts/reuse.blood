@@ -47,39 +47,31 @@ priv fn file_size(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError
     std.sys.Fs.size(fd)?
 }
 
-priv fn get_hash(b: [u8], mut at: u64) -> [u8; 32] fails { grafel.wire.Corrupt } {
-    if b.len() - at < 32 { fail grafel.wire.Corrupt { at } }
-    let out: [u8; 32] = [0; 32]
-    for i in 0..32 { out[i] = b[at + i] }
-    at += 32
-    out
-}
-
 /// Empty when the index was made by another format, extractor or grammar, or for other facts.
 priv fn read_index(all: [u8], grammar: [u8; 32], facts_len: u64, texts: Map<str, TextAt>) -> Map<str, Old> fails { grafel.wire.Corrupt } {
     if all.len() < 36 || !all.starts_with(b"GPIX") { fail grafel.wire.Corrupt { at: 0 } }
     let end = all.len() - 32
     let b = all[0..end]
     let at = end
-    let stored = get_hash(all, mut at)?
+    let stored = grafel.files.get_digest(all, mut at)?
     if std.crypto.sha256(b) != stored { fail grafel.wire.Corrupt { at: end } }
     at = 4
     let out: Map<str, Old> = []
     if grafel.wire.get_uvarint(b, mut at)? != INDEX_FORMAT { return out }
     if grafel.wire.get_uvarint(b, mut at)? != grafel.syntax.EXTRACTOR.to_u64() { return out }
-    if get_hash(b, mut at)? != grammar { return out }
+    if grafel.files.get_digest(b, mut at)? != grammar { return out }
     if grafel.wire.get_uvarint(b, mut at)? != facts_len { return out }
     while at < b.len() {
         let name = grafel.wire.get_str(b, mut at)?
         let path = try { std.text.from_utf8_slice(b[name.from..name.to])? } catch { std.Malformed { .. } => fail grafel.wire.Corrupt { at: name.from } }
-        let content = get_hash(b, mut at)?
+        let content = grafel.files.get_digest(b, mut at)?
         let start = grafel.wire.get_uvarint(b, mut at)?
         let len = grafel.wire.get_uvarint(b, mut at)?
         if start > facts_len || len > facts_len - start || at >= b.len() { fail grafel.wire.Corrupt { at } }
         let has_error = b[at] != 0
         at += 1
-        let frame = get_hash(b, mut at)?
-        let key = get_hash(b, mut at)?
+        let frame = grafel.files.get_digest(b, mut at)?
+        let key = grafel.files.get_digest(b, mut at)?
         // A file whose text is not in syntax.text, or is another text, is not reused: it is parsed again.
         let file = "$path"
         if texts.get_view(file) is .Some(t) {

@@ -91,13 +91,6 @@ fn tree_number(b: [u8], mut at: u64) -> u64 fails { grafel.wire.Corrupt } {
     }
     grafel.wire.get_uvarint(b, mut at)?
 }
-@inline
-fn tree_moved(line: u32, d: u64, at: u64) -> u32 fails { grafel.wire.Corrupt } {
-    if d % 2 == 0 { return line + (d / 2).to_u32() }
-    let back = ((d + 1) / 2).to_u32()
-    if back > line { fail grafel.wire.Corrupt { at } }
-    line - back
-}
 fn tree_kind_of(k: u8) -> u8 {
     if k >= 1 && k <= 23 { k } else { KIND_OTHER }
 }
@@ -142,7 +135,7 @@ fn skip_node(b: [u8], mut at: u64, mut line: u32, depth: u32) fails { grafel.wir
     if h == 0 { return }
     if h & 32 != 0 { let _ = tree_number(b, mut at)? }
     if h & 64 != 0 { let _ = tree_number(b, mut at)? }
-    line = tree_moved(line, tree_number(b, mut at)?, at)?
+    line = grafel.wire.unzig(line, tree_number(b, mut at)?, at)?
     let n: u64 = if h & 128 != 0 { tree_number(b, mut at)? } else { 0 }
     for _ in 0..n { skip_node(b, mut at, mut line, depth + 1)? }
 }
@@ -187,7 +180,7 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
         if j >= tree.names.len() { fail grafel.wire.Corrupt { at } }
         aux = j.to_u32()
     }
-    line = tree_moved(line, tree_number(b, mut at)?, at)?
+    line = grafel.wire.unzig(line, tree_number(b, mut at)?, at)?
     let n: u64 = if h & 128 != 0 { tree_number(b, mut at)? } else { 0 }
     if mode == 1 && !keep {
         for _ in 0..n { skip_node(b, mut at, mut line, depth + 1)? }

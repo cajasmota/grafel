@@ -401,7 +401,7 @@ fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32, targs: st
             if ts.len() > 0 {
                 let has_t = false
                 for bi in 0..b.len() { if b[bi].0 == "T" { has_t = true } }
-                if !has_t { grafel.resolve.java.put_bind(mut b, "T", ts[0].clone()) }
+                if !has_t { grafel.types.put_bind(mut b, "T", ts[0].clone()) }
             }
             if ret.contains("$$R") {
                 let out = grafel.types.unknown()
@@ -410,7 +410,7 @@ fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32, targs: st
                     let aspan = arg_span(e, a)?
                     out = result_expr(r, mut w, e[aspan.from..aspan.to], pos)?
                 }
-                grafel.resolve.java.put_bind(mut b, "$$R", out)
+                grafel.types.put_bind(mut b, "$$R", out)
             }
             return grafel.types.subst(spec_typ(ret), b)
         }

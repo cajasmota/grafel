@@ -61,7 +61,7 @@ fn supers_ok(rule: grafel.rules.Rule, class_names: [str]) -> bool {
 fn class_ends_ok(rule: grafel.rules.Rule, class_name: str) -> bool {
     if rule.class_ends.len() == 0 { return true }
     for i in 0..rule.class_ends.len() {
-        if ends_with(class_name, rule.class_ends[i]) { return true }
+        if class_name.ends_with(rule.class_ends[i].clone()) { return true }
     }
     false
 }

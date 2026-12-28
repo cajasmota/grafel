@@ -29,17 +29,6 @@ fn oa_key_name(t: Tree, c: u32) -> str {
     if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
 }
 
-fn oa_children(t: Tree, n: u32) -> Vec<u32> {
-    let out: Vec<u32> = []
-    if n == NONE || n.to_u64() >= t.kind.len() { return out }
-    let c = t.first[n.to_u64()]
-    while c != NONE {
-        out.push(c)
-        c = t.next[c.to_u64()]
-    }
-    out
-}
-
 fn oa_text(t: Tree, n: u32) -> str {
     if !oa_is_scalar(t, n) { return "" }
     text(t, n)
@@ -51,10 +40,6 @@ fn oa_line_starts(s: str) -> Vec<u64> {
         if s.byte(i) == '\n' { out.push(i + 1) }
     }
     out
-}
-
-fn oa_ident(c: u8) -> bool {
-    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
 }
 
 fn oa_match(s: str, at: u64, word: str) -> bool {
@@ -79,7 +64,7 @@ fn oa_has_key(line: str, word: str) -> bool {
     let m = word.len()
     let i: u64 = 0
     while i + m <= n {
-        if i == 0 || !oa_ident(line.byte(i - 1)) {
+        if i == 0 || !grafel.documents.lq_ident(line.byte(i - 1)) {
             let c = line.byte(i)
             if c == '"' || c == '\'' {
                 if i + m + 1 < n && line.byte(i + 1 + m) == c && oa_match(line, i + 1, word) {
@@ -154,7 +139,7 @@ fn oa_pointer(t: Tree, root: u32, ref: str) -> u32 {
                 if c < '0' || c > '9' { ok = false } else { n = n * 10 + (c - '0').to_u64() }
             }
             if !ok { return NONE }
-            let kids = oa_children(t, cur)
+            let kids = grafel.documents.children(t, cur)
             if n >= kids.len() { return NONE }
             cur = kids[n]
         } else {
@@ -233,7 +218,7 @@ fn oa_base(t: Tree, root: u32) -> str {
     }
     let servers = get(t, root, "servers")
     if servers != NONE && oa_is_list(t, servers) {
-        let kids = oa_children(t, servers)
+        let kids = grafel.documents.children(t, servers)
         if kids.len() > 0 && oa_is_map(t, kids[0]) {
             let url = get(t, kids[0], "url")
             if url != NONE {
@@ -305,7 +290,7 @@ fn oa_sub_text(t: Tree, n: u32) -> str {
         return ""
     }
     if oa_is_list(t, n) {
-        let kids = oa_children(t, n)
+        let kids = grafel.documents.children(t, n)
         if kids.len() == 0 { return "" }
         let tmpl = oa_sub_text(t, kids[0])
         if kids.len() > 1 && oa_is_map(t, kids[1]) { return oa_substitute(t, tmpl, kids[1]) }
@@ -357,7 +342,7 @@ pub fn oa_read(rel: str, bytes: [u8]) -> OaDoc {
     let base = oa_base(t, root)
     // options, head and trace are left out: they answer browsers and tools, and no code stands behind them.
     let verbs = ["get", "put", "post", "delete", "patch"]
-    for c in oa_children(t, paths) {
+    for c in grafel.documents.children(t, paths) {
         let pkey = oa_key_name(t, c)
         if !pkey.starts_with("/") { continue }
         let item = oa_path_item(t, root, c, rel.clone(), mut out.open, 0)

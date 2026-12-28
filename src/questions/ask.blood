@@ -183,7 +183,7 @@ priv fn one_line(s: str) -> str {
 }
 
 /// The word-vector pack, from GRAFEL_VECTORS. Unset and empty are the same: there is none.
-priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
+pub fn vector_pack() -> Option<str> needs { std.sys.Env } {
     let p = std.sys.Env.var("GRAFEL_VECTORS") ?? ""
     if p.is_empty() { .None } else { .Some(p.clone()) }
 }

@@ -192,7 +192,7 @@ fn dashed_name(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
 }
 
 fn is_side_path(ix: Index, p: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    if is_test_path(p.clone()) { return true }
+    if grafel.values.needs_is_test(p.clone()) { return true }
     ix.test_dirs.contains(folder_of(p))
 }
 
@@ -244,11 +244,4 @@ fn spel(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail
     }
 }
 
-fn is_test_path(p: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    if p.ends_with("_test.go") { return true }
-    if p.contains(".test.") || p.contains(".spec.") { return true }
-    if p.contains("/test/") || p.contains("/tests/") || p.contains("/__tests__/") { return true }
-    if p.starts_with("test/") || p.starts_with("tests/") || p.starts_with("e2e/") { return true }
-    if p.contains("/e2e/") || p.contains("/src/test/") { return true }
-    false
-}
+

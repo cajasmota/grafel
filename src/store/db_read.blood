@@ -24,6 +24,13 @@ pub fn present(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } 
     std.sys.Fs.exists("$dir/graph.db")?
 }
 
+/// The first column of the first row of a query, or 0 when it has no rows.
+pub fn count(db: bloody.sqlite.Db, sql: str) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare(sql)?
+    defer s.finalize()?
+    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
+}
+
 /// The last path part of a name, without a common source ending.
 priv fn near_stem(name: str) -> str {
     let parts = name.split("/")

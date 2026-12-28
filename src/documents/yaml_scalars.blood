@@ -91,12 +91,12 @@ fn quote_string(mut p: Yp) -> str fails { Bad } {
                 if p.at + 4 > e { fail ybad(ln, "bad escape") }
                 let cp = yhex4(p, p.at, 4)?
                 p.at += 4
-                push_cp(mut out, cp)
+                grafel.documents.push_cp(mut out, cp.to_u64())
             } else if x == 'U' {
                 if p.at + 8 > e { fail ybad(ln, "bad escape") }
                 let cp = yhex4(p, p.at, 8)?
                 p.at += 8
-                push_cp(mut out, cp)
+                grafel.documents.push_cp(mut out, cp.to_u64())
             } else { fail ybad(ln, "bad escape") }
             continue
         }

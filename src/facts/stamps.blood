@@ -105,23 +105,17 @@ pub fn lock(dir: str, wait: bool) -> std.os.Fd needs { std.sys.Clock, std.sys.Fs
     std.sys.Fs.make_dir_all(dir)?
     let fd = std.sys.Fs.open("$dir/index.lock", .ReadWriteCreate)?
     let t0 = std.perf.now_ns()
-    let got = try_lock(fd)
+    let got = grafel.places.try_lock(fd)
     if !got && wait { std.sys.Stdio.eprintln("grafel: another run is writing $dir; waiting for it to finish (at most 60 s)") }
     while !got && wait && std.perf.now_ns() - t0 < 60000000000 {
         std.time.sleep(std.time.Duration { ns: 50000000 })
-        got = try_lock(fd)
+        got = grafel.places.try_lock(fd)
     }
     if !got {
         std.sys.Fs.close_quiet(move fd)
         fail Busy { dir: dir.clone() }
     }
     fd
-}
-
-/// Whether the lock of `fd` was taken now. Any failure to take it counts as busy: a run does not start on a folder it
-/// cannot lock.
-priv fn try_lock(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
-    try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// The stamp of the file at `path`, through links (their target is what is read), or None when nothing stands there. Any other failure fails.

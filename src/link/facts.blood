@@ -175,7 +175,7 @@ priv fn str_into(mut f: Facts, mut out: std.bytes.Bytes, s: str) -> u32 {
     n
 }
 
-priv fn read_var(b: [u8], mut at: u64) -> (u64, u64) {
+pub fn read_var(b: [u8], mut at: u64) -> (u64, u64) {
     let v: u64 = 0
     let shift: u64 = 0
     loop {

@@ -160,11 +160,4 @@ fn in_list(xs: [str], x: str) -> bool {
     false
 }
 
-fn ends_with(s: str, tail: str) -> bool {
-    if tail.len() > s.len() { return false }
-    let off = s.len() - tail.len()
-    for i in 0..tail.len() {
-        if s.byte(off + i) != tail.byte(i) { return false }
-    }
-    true
-}
+

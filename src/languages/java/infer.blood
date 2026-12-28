@@ -128,7 +128,7 @@ fn infer_call(r: R, mut w: W, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel
                     let a = p.at(2)
                     out = result(r, mut w, e[a.from..a.to], pos)?
                 }
-                grafel.resolve.java.put_bind(mut b, "$$R", out)
+                grafel.types.put_bind(mut b, "$$R", out)
             }
             return grafel.types.subst(grafel.resolve.java.lib_typ(ret), b)
         }

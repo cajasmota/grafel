@@ -155,7 +155,7 @@ pub fn unsupported_rows(rows: Vec<grafel.files.NotRead>, other: u64) -> Vec<(str
     counts
 }
 
-priv fn quote(mut out: std.bytes.Bytes, s: str) {
+pub fn quote(mut out: std.bytes.Bytes, s: str) {
     std.json.push_str_with(mut out, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
 }
 

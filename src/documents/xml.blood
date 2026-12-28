@@ -9,24 +9,6 @@ fn xslice(b: [u8], a: u64, z: u64, line: u32) -> str fails { Bad } {
     try { std.text.from_utf8_slice(b[a..z])? } catch { std.Malformed { .. } => fail xbad(line, "not UTF-8") }
 }
 
-fn xpush_cp(mut out: std.bytes.Bytes, cp: u64) {
-    if cp < 128 {
-        out.push_byte(cp.to_u8())
-    } else if cp < 2048 {
-        out.push_byte((192 + (cp >> 6)).to_u8())
-        out.push_byte((128 + (cp & 63)).to_u8())
-    } else if cp < 65536 {
-        out.push_byte((224 + (cp >> 12)).to_u8())
-        out.push_byte((128 + ((cp >> 6) & 63)).to_u8())
-        out.push_byte((128 + (cp & 63)).to_u8())
-    } else {
-        out.push_byte((240 + (cp >> 18)).to_u8())
-        out.push_byte((128 + ((cp >> 12) & 63)).to_u8())
-        out.push_byte((128 + ((cp >> 6) & 63)).to_u8())
-        out.push_byte((128 + (cp & 63)).to_u8())
-    }
-}
-
 fn xlower(s: str) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0..s.len() {
@@ -82,7 +64,7 @@ fn convert_latin1(bytes: [u8], start: u64) -> Vec<u8> {
     let i = start
     while i < bytes.len() {
         let c = bytes[i]
-        if c < 128 { out.push_byte(c) } else { xpush_cp(mut out, c.to_u64()) }
+        if c < 128 { out.push_byte(c) } else { grafel.documents.push_cp(mut out, c.to_u64()) }
         i += 1
     }
     out.into_vec()
@@ -106,9 +88,9 @@ fn convert_1252(bytes: [u8], start: u64) -> Vec<u8> {
         if c < 128 {
             out.push_byte(c)
         } else if c >= 128 && c <= 159 {
-            xpush_cp(mut out, cp1252(c))
+            grafel.documents.push_cp(mut out, cp1252(c))
         } else {
-            xpush_cp(mut out, c.to_u64())
+            grafel.documents.push_cp(mut out, c.to_u64())
         }
         i += 1
     }
@@ -291,7 +273,7 @@ fn decode_entity(raw: str) -> Option<str> {
         }
         if cp >= 55296 && cp <= 57343 { return .None }
         let out = std.bytes.Bytes.new()
-        xpush_cp(mut out, cp)
+        grafel.documents.push_cp(mut out, cp)
         return .Some(out.into_str_lossy())
     }
     .None

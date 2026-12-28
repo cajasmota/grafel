@@ -94,7 +94,7 @@ pub fn bind(params: [str], args: [Typ]) -> Vec<(str, Typ)> {
     out
 }
 
-priv fn put_bind(mut out: Vec<(str, Typ)>, name: str, val: Typ) {
+pub fn put_bind(mut out: Vec<(str, Typ)>, name: str, val: Typ) {
     for i in 0..out.len() {
         if out[i].0 == name {
             out[i] = (name.clone(), val.clone())

@@ -226,7 +226,7 @@ pub fn entries() -> Vec<Entry> needs { std.sys.Clock, std.sys.Env, std.sys.Fs } 
     out
 }
 
-priv fn try_lock(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
+pub fn try_lock(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
 }
 

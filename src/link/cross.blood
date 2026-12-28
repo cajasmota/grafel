@@ -97,7 +97,7 @@ priv fn placed(b: [u8]) -> bool {
     k == "rule" || k == "bound" || k == "line" || k == "type"
 }
 
-priv fn span_text(b: [u8], s: grafel.wire.Span) -> str {
+pub fn span_text(b: [u8], s: grafel.wire.Span) -> str {
     try { std.text.from_utf8_slice(b[s.from..s.to])? } catch {
         std.Malformed { .. } => {
             let o = std.bytes.Bytes.new()

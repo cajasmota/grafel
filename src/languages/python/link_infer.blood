@@ -132,21 +132,11 @@ fn field(mut r: R, t: grafel.types.Typ, name: str) -> Option<FieldAt> fails { gr
     for i in 0..c.libs.len() {
         if lib_method(r, c.libs[i], dotted, 0) is .Some(h) {
             let b = h.bind.clone()
-            put_bind(mut b, "$$S", t)
+            grafel.types.put_bind(mut b, "$$S", t)
             return .Some(FieldAt { typ: grafel.types.subst(lib_typ(h.spec), b), t: grafel.types.NONE, f: grafel.types.NONE })
         }
     }
     .None
-}
-
-fn put_bind(mut out: Vec<(str, grafel.types.Typ)>, name: str, val: grafel.types.Typ) {
-    for i in 0..out.len() {
-        if out[i].0 == name {
-            out[i] = (name.clone(), val.clone())
-            return
-        }
-    }
-    out.push((name.clone(), val.clone()))
 }
 
 /// The fields of one type called `name`: the first with a known type, else the last one, unknown.
@@ -505,20 +495,20 @@ fn library_call(mut r: R, l: grafel.types.Typ, e: [u8], p: grafel.wire.Parts, po
     }
     let .Some(h) = lib_method(r, recv, name, 0) else { return .None }
     let b = h.bind.clone()
-    put_bind(mut b, "$$T", grafel.types.unknown())
-    put_bind(mut b, "$$W", grafel.types.unknown())
-    put_bind(mut b, "$$S", grafel.types.unknown())
+    grafel.types.put_bind(mut b, "$$T", grafel.types.unknown())
+    grafel.types.put_bind(mut b, "$$W", grafel.types.unknown())
+    grafel.types.put_bind(mut b, "$$S", grafel.types.unknown())
     if p.len() > 2 && h.spec.contains("$$T") {
         let t = type_argument(mut r, e[p.at(2).from..p.at(2).to], pos)?
-        put_bind(mut b, "$$T", t)
+        grafel.types.put_bind(mut b, "$$T", t)
     }
     if p.len() > 2 && h.spec.contains("$$W") {
         let t = infer(mut r, e[p.at(2).from..p.at(2).to], pos)?
-        put_bind(mut b, "$$W", grafel.types.awaited(t))
+        grafel.types.put_bind(mut b, "$$W", grafel.types.awaited(t))
     }
     if h.spec.contains("$$S") && e[p.at(0).from..p.at(0).to].len() > 0 {
         let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
-        put_bind(mut b, "$$S", t)
+        grafel.types.put_bind(mut b, "$$S", t)
     }
     .Some(grafel.types.subst(lib_typ(h.spec), b))
 }

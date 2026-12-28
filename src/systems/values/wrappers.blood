@@ -187,7 +187,7 @@ fn side_code(e: Engine, path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.
         if e.side.get_cloned(part.clone()) is .Some(kind) { return kind }
     }
     if e.test_dirs.contains(folder_of(path.clone())) { return "test".clone() }
-    if is_test_path(path.clone()) { return "test".clone() }
+    if grafel.values.needs_is_test(path.clone()) { return "test".clone() }
     "".clone()
 }
 /// The leading setting pieces of an address before its first fixed text, shown as `${NAME}`.

@@ -39,27 +39,14 @@ priv fn lw_str_in(mut t: Texts, mut w: LW, s: str, mut out: std.bytes.Bytes) -> 
     n
 }
 
-priv fn lw_read_var(b: [u8], mut at: u64) -> (u64, u64) {
-    let v: u64 = 0
-    let shift: u64 = 0
-    loop {
-        let c = b[at].to_u64()
-        at += 1
-        v = v | ((c & 127) << shift)
-        if c < 128 { break }
-        shift += 7
-    }
-    (v, at)
-}
-
 priv fn lw_skip_var(b: [u8], at: u64) -> u64 { let p = at
-    lw_read_var(b, mut p).1 }
+    grafel.lean.read_var(b, mut p).1 }
 
 priv fn lw_record_end(b: [u8], at: u64) -> u64 {
     let tag = b[at]
     let p = at + 1
     if tag == 'S' {
-        let (n, q) = lw_read_var(b, mut p)
+        let (n, q) = grafel.lean.read_var(b, mut p)
         return q + n
     }
     if tag == 'R' { return lw_skip_var(b, p) }

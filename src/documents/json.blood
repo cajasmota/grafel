@@ -33,7 +33,7 @@ fn jws(mut p: Jp) fails { Bad } {
     }
 }
 
-fn push_cp(mut out: std.bytes.Bytes, cp: u32) {
+pub fn push_cp(mut out: std.bytes.Bytes, cp: u64) {
     if cp < 128 {
         out.push_byte(cp.to_u8())
     } else if cp < 2048 {
@@ -100,7 +100,7 @@ fn jstring(mut p: Jp) -> str fails { Bad } {
                         p.at += 6
                     }
                 }
-                push_cp(mut out, mut_cp)
+                push_cp(mut out, mut_cp.to_u64())
             } else { fail jbad(p.line, "bad escape") }
             continue
         }

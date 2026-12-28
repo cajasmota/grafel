@@ -40,7 +40,7 @@ fn needs_upper(s: str) -> str {
     }
     out.into_str_lossy()
 }
-fn needs_is_test(p: str) -> bool {
+pub fn needs_is_test(p: str) -> bool {
     if p.ends_with("_test.go") { return true }
     if p.contains(".test.") || p.contains(".spec.") { return true }
     if p.contains("/test/") || p.contains("/tests/") || p.contains("/__tests__/") { return true }

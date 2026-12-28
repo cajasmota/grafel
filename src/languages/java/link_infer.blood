@@ -4,18 +4,8 @@ namespace grafel.resolve.java
 fn bind(params: [str], args: [grafel.types.Typ]) -> Vec<(str, grafel.types.Typ)> {
     let out: Vec<(str, grafel.types.Typ)> = []
     if args.len() != params.len() { return out }
-    for i in 0..params.len() { put_bind(mut out, params[i], args[i]) }
+    for i in 0..params.len() { grafel.types.put_bind(mut out, params[i], args[i]) }
     out
-}
-
-fn put_bind(mut out: Vec<(str, grafel.types.Typ)>, name: str, val: grafel.types.Typ) {
-    for i in 0..out.len() {
-        if out[i].0 == name {
-            out[i] = (name.clone(), val.clone())
-            return
-        }
-    }
-    out.push((name.clone(), val.clone()))
 }
 
 fn lib_typ(s: str) -> grafel.types.Typ {

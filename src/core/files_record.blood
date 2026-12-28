@@ -19,7 +19,7 @@ priv fn get_names(b: [u8], mut at: u64) -> Vec<str> fails { grafel.wire.Corrupt 
     out
 }
 
-priv fn get_digest(b: [u8], mut at: u64) -> [u8; 32] fails { grafel.wire.Corrupt } {
+pub fn get_digest(b: [u8], mut at: u64) -> [u8; 32] fails { grafel.wire.Corrupt } {
     if b.len() - at < 32 { fail grafel.wire.Corrupt { at } }
     let out: [u8; 32] = [0; 32]
     for i in 0..32 { out[i] = b[at + i] }

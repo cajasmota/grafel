@@ -40,10 +40,10 @@ priv fn text_places_of(path: str) -> Map<str, TextAt> needs { std.sys.Fs } fails
     while p < tb.len() {
         let name = grafel.wire.get_str(tb, mut p)?
         let file = std.text.from_utf8_slice(tb[name.from..name.to]) ?? ""
-        let content = get_hash(tb, mut p)?
+        let content = grafel.files.get_digest(tb, mut p)?
         let at = grafel.wire.get_uvarint(tb, mut p)?
         let len = grafel.wire.get_uvarint(tb, mut p)?
-        let frame = get_hash(tb, mut p)?
+        let frame = grafel.files.get_digest(tb, mut p)?
         if at < 5 || at > start || len > start - at { fail grafel.wire.Corrupt { at: p } }
         out.insert(file, TextAt { content, at, len, frame })
     }

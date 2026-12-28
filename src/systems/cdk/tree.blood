@@ -24,13 +24,6 @@ struct Rd { b: [u8], names: Vec<str>, at: u64, line: u32 }
 @derive(Copy)
 struct Head { syn: u8, flags: u8, stext: u64, k: u8, name: u64, aux: u64, line: u32, sline: u32, n: u64 }
 
-fn unzig(line: u32, d: u64, at: u64) -> u32 fails { grafel.wire.Corrupt } {
-    if d % 2 == 0 { return line + (d / 2).to_u32() }
-    let back = ((d + 1) / 2).to_u32()
-    if back > line { fail grafel.wire.Corrupt { at } }
-    line - back
-}
-
 fn next_byte(mut r: Rd) -> u8 fails { grafel.wire.Corrupt } {
     if r.at >= r.b.len() { fail grafel.wire.Corrupt { at: r.at } }
     let x = r.b[r.at]
@@ -62,9 +55,9 @@ fn head(mut r: Rd) -> Option<Head> fails { grafel.wire.Corrupt } {
     if h & 32 != 0 { x.name = name_number(mut r)? }
     if h & 64 != 0 { x.aux = name_number(mut r)? }
     let d = grafel.wire.get_uvarint(r.b, mut r.at)?
-    r.line = unzig(r.line, d, r.at)?
+    r.line = grafel.wire.unzig(r.line, d, r.at)?
     x.line = r.line
-    x.sline = if m & 32 != 0 { unzig(x.line, shift, r.at)? } else { x.line }
+    x.sline = if m & 32 != 0 { grafel.wire.unzig(x.line, shift, r.at)? } else { x.line }
     if h & 128 != 0 { x.n = grafel.wire.get_uvarint(r.b, mut r.at)? }
     .Some(x)
 }

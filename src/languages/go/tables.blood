@@ -54,15 +54,6 @@ fn name_in(xs: [str], name: str) -> bool {
     false
 }
 
-fn ends_with(s: str, tail: str) -> bool {
-    if tail.len() > s.len() { return false }
-    let off = s.len() - tail.len()
-    for i in 0..tail.len() {
-        if s.byte(off + i) != tail.byte(i) { return false }
-    }
-    true
-}
-
 fn is_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' }
 
 fn irregular_plural(w: str) -> str {
@@ -99,22 +90,22 @@ fn plural_word(w: str) -> str {
     if w == "" { return w.clone() }
     if irregular_known(w.clone()) { return irregular_plural(w.clone()) }
     if uncountable(w.clone()) { return w.clone() }
-    if ends_with(w.clone(), "ta") || ends_with(w.clone(), "ia") { return w.clone() }
-    if ends_with(w.clone(), "buffalo") || ends_with(w.clone(), "tomato") { return "${w}es" }
-    if ends_with(w.clone(), "sis") { return "${w[0..w.len() - 3]}ses" }
-    if ends_with(w.clone(), "fe") && w.len() > 2 { return "${w[0..w.len() - 2]}ves" }
-    if ends_with(w.clone(), "lf") || ends_with(w.clone(), "rf") { return "${w[0..w.len() - 1]}ves" }
-    if ends_with(w.clone(), "quiz") { return "${w}zes" }
-    if ends_with(w.clone(), "matrix") || ends_with(w.clone(), "vertex") || ends_with(w.clone(), "index") {
+    if w.ends_with("ta") || w.ends_with("ia") { return w.clone() }
+    if w.ends_with("buffalo") || w.ends_with("tomato") { return "${w}es" }
+    if w.ends_with("sis") { return "${w[0..w.len() - 3]}ses" }
+    if w.ends_with("fe") && w.len() > 2 { return "${w[0..w.len() - 2]}ves" }
+    if w.ends_with("lf") || w.ends_with("rf") { return "${w[0..w.len() - 1]}ves" }
+    if w.ends_with("quiz") { return "${w}zes" }
+    if w.ends_with("matrix") || w.ends_with("vertex") || w.ends_with("index") {
         return "${w[0..w.len() - 2]}ices"
     }
-    if ends_with(w.clone(), "ch") || ends_with(w.clone(), "sh") || ends_with(w.clone(), "ss") || ends_with(w.clone(), "x") {
+    if w.ends_with("ch") || w.ends_with("sh") || w.ends_with("ss") || w.ends_with("x") {
         return "${w}es"
     }
-    if ends_with(w.clone(), "y") && w.len() > 1 && !is_vowel(w.byte(w.len() - 2)) {
+    if w.ends_with("y") && w.len() > 1 && !is_vowel(w.byte(w.len() - 2)) {
         return "${w[0..w.len() - 1]}ies"
     }
-    if ends_with(w.clone(), "s") { return w.clone() }
+    if w.ends_with("s") { return w.clone() }
     "${w}s"
 }
 

@@ -107,7 +107,7 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
             grafel.values.handlers_apply(v[2])?
             grafel.documents.docs_fix_files(v[2])?
         }
-        grafel.search.stage_db_search(v[1], v[2], vector_pack(), blind)?
+        grafel.search.stage_db_search(v[1], v[2], grafel.questions.vector_pack(), blind)?
     } else if what == "stage-db-finish" {
         if v.len() != 2 { fail Usage { why: usage() } }
         let held = stage_lock(v[1])?
@@ -152,12 +152,6 @@ priv fn document_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Us
         grafel.documents.Bad { line, reason } => fail Unanswered { text: "$name:$line: $reason" },
     }
     std.sys.Stdio.write_out(std.bytes.of_str("${grafel.documents.render(t)}\n"))?
-}
-
-/// The word-vector pack, from GRAFEL_VECTORS. Unset and empty are the same: there is none.
-priv fn vector_pack() -> Option<str> needs { std.sys.Env } {
-    let p = std.sys.Env.var("GRAFEL_VECTORS") ?? ""
-    if p.is_empty() { .None } else { .Some(p.clone()) }
 }
 
 /// `grafel values-files <dir>`: files, imports, importers, functions and callers, for the values port.

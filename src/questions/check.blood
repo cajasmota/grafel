@@ -8,17 +8,11 @@ pub struct Answer { pub text: str, pub json: str, pub ok: bool }
 
 priv struct Indexed { files: u64, errors: u64, langs: Vec<(str, u64)> }
 
-priv fn count(db: bloody.sqlite.Db, sql: str) -> u64 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare(sql)?
-    defer s.finalize()?
-    if s.step()? { s.column_i64(0).to_u64() } else { 0 }
-}
-
 priv fn read_index(dir: str) -> Indexed needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let db = grafel.db_read.open(dir)?
     defer grafel.db_read.close(move db)?
-    let files = count(db, "select count(*) from file")?
-    let errors = count(db, "select count(distinct fi.path) from fact f join file fi on fi.node = f.subject where f.key = 'syntax' and f.value = 'errors'")?
+    let files = grafel.db_read.count(db, "select count(*) from file")?
+    let errors = grafel.db_read.count(db, "select count(distinct fi.path) from fact f join file fi on fi.node = f.subject where f.key = 'syntax' and f.value = 'errors'")?
     let langs: Vec<(str, u64)> = []
     let s = db.prepare("select lang, count(*) from file where lang != '' group by lang order by lang")?
     defer s.finalize()?
@@ -48,15 +42,11 @@ priv fn grammar_state(grammars: str) -> (Vec<str>, Vec<str>) needs { std.sys.Fs,
     (have, missing)
 }
 
-priv fn quoted(mut out: std.bytes.Bytes, s: str) {
-    std.json.push_str_with(mut out, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
-}
-
 priv fn quoted_list(mut out: std.bytes.Bytes, xs: Vec<str>) {
     out.push_byte('[')
     for i in 0..xs.len() {
         if i > 0 { out.push_byte(',') }
-        quoted(mut out, xs[i].clone())
+        grafel.metrics.quote(mut out, xs[i].clone())
     }
     out.push_byte(']')
 }
@@ -114,7 +104,7 @@ pub fn answer(root: str, dir: str, tool: str, grammars: str) -> Answer
 
     let j = std.bytes.Bytes.new()
     j.push_str("{\"version\":")
-    quoted(mut j, VERSION)
+    grafel.metrics.quote(mut j, VERSION)
     j.push_str(",\"grammars\":")
     quoted_list(mut j, have)
     j.push_str(",\"missing_grammars\":")
@@ -124,20 +114,20 @@ pub fn answer(root: str, dir: str, tool: str, grammars: str) -> Answer
         j.push_str("null")
     } else {
         j.push_str("{\"name\":")
-        quoted(mut j, name)
+        grafel.metrics.quote(mut j, name)
         j.push_str(",\"root\":")
-        quoted(mut j, root.clone())
+        grafel.metrics.quote(mut j, root.clone())
         j.push_str(",\"indexed\":")
         j.push_str(if has_index { "true" } else { "false" })
         if has_index {
             j.push_str(",\"index_age\":")
-            quoted(mut j, age)
+            grafel.metrics.quote(mut j, age)
             j.push_str(",\"files\":")
             j.push_u64(idx.files)
             j.push_str(",\"languages\":{")
             for i in 0..idx.langs.len() {
                 if i > 0 { j.push_byte(',') }
-                quoted(mut j, idx.langs[i].0.clone())
+                grafel.metrics.quote(mut j, idx.langs[i].0.clone())
                 j.push_byte(':')
                 j.push_u64(idx.langs[i].1)
             }
@@ -151,9 +141,9 @@ pub fn answer(root: str, dir: str, tool: str, grammars: str) -> Answer
         if i > 0 { j.push_byte(',') }
         let u = nots[i].clone()
         j.push_str("{\"ending\":")
-        quoted(mut j, u.ending.clone())
+        grafel.metrics.quote(mut j, u.ending.clone())
         j.push_str(",\"language\":")
-        quoted(mut j, u.language.clone())
+        grafel.metrics.quote(mut j, u.language.clone())
         j.push_str(",\"files\":")
         j.push_u64(u.files)
         j.push_byte('}')
@@ -161,7 +151,7 @@ pub fn answer(root: str, dir: str, tool: str, grammars: str) -> Answer
     j.push_str("],\"mcp\":")
     j.push_str(if has_index { "true" } else { "false" })
     j.push_str(",\"next\":")
-    quoted(mut j, next.clone())
+    grafel.metrics.quote(mut j, next.clone())
     j.push_str(",\"ok\":")
     j.push_str(if ok { "true" } else { "false" })
     j.push_byte('}')
