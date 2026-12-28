@@ -67,9 +67,15 @@ priv fn collect_queries(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u
     out
 }
 
-/// The tables of a named query, read or written; `.None` when no annotation has that name.
-priv fn named_query_tables(r: R, meta: Meta, name: str, write: bool) -> Option<Vec<str>> {
-    let .Some(q) = meta.queries.get_cloned(name.clone()) else { return .None }
+/// The tables a name means, read or written: a named query's, else the table of the annotated class it names.
+/// `.None` when neither has that name.
+priv fn named_query_tables(r: R, meta: Meta, fi: u32, name: str, write: bool) -> Option<Vec<str>> {
+    let .Some(q) = meta.queries.get_cloned(name.clone()) else {
+        let t = table_among(r, fi, meta.annotated, name)
+        if t == "" { return .None }
+        let one: Vec<str> = [t]
+        return .Some(one)
+    }
     let texts: Vec<str> = [q.text.clone()]
     if q.is_sql { return .Some(grafel.linkrules.sql_tables(texts.view_of(), write)) }
     let fi = q.file

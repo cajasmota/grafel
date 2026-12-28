@@ -2,7 +2,7 @@
 namespace grafel.resolve.jlean
 
 priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> Meta fails { grafel.wire.Corrupt } {
-    let meta = Meta { tables: [], queries: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", fallback_rule: "", fallback_mode: "" }
+    let meta = Meta { tables: [], annotated: [], queries: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", fallback_rule: "", fallback_mode: "" }
     for i in 0..rules.len() {
         let ru = rules[i]
         if ru.on == "call" {
@@ -92,6 +92,7 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) 
         }
     }
     meta.queries = collect_queries(r, rules, mut counts)?
+    meta.annotated = annotated_tables(r, rules)?
     meta
 }
 
@@ -183,10 +184,15 @@ priv fn jpql_hit(r: R, hits: [u32], fq: str) -> u32 {
 
 /// The table of the entity class a JPQL name means in this file, or empty.
 priv fn jpql_table(r: R, meta: Meta, fi: u32, name: str) -> str {
+    table_among(r, fi, meta.tables, name)
+}
+
+/// The table, among `tables`, of the class that `name` means in this file, or empty.
+priv fn table_among(r: R, fi: u32, tables: Map<u32, TableRef>, name: str) -> str {
     let id = find_str(r.texts, name)
     if id == grafel.types.NONE { return "" }
     let hits: Vec<u32> = []
-    for k in meta.tables.keys_view() {
+    for k in tables.keys_view() {
         if r.types[k.to_u64()].simple == id { hits.push(k) }
     }
     if hits.len() == 0 { return "" }
@@ -209,7 +215,7 @@ priv fn jpql_table(r: R, meta: Meta, fi: u32, name: str) -> str {
         }
     }
     if chosen == grafel.types.NONE { return "" }
-    match meta.tables.get_cloned(chosen) {
+    match tables.get_cloned(chosen) {
         .Some(tr) => tr.name.clone(),
         .None => "",
     }

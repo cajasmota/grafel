@@ -1,0 +1,28 @@
+# The table of a mapped class is named by its @DynamoDBTable annotation; a subclass with none has its parent's table.
+# A DynamoDbBean of the enhanced client names no table, so it gives nothing here.
+- id: dynamodb-table
+  on: class
+  annotations: {DynamoDBTable: {}}
+  vars:
+    table: {args: [tableName]}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: MAPS_TO}
+
+# The entity is the class argument (`X.class`) or the value's type; a list gives its element type.
+- id: dynamodb-mapper-reads
+  on: call
+  receiver_types: [com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper, com.amazonaws.services.dynamodbv2.datamodeling.IDynamoDBMapper]
+  methods: [load, query, queryPage, scan, scanPage, count]
+  vars:
+    table: {arg: 0, take: named_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: dynamodb-mapper-writes
+  on: call
+  receiver_types: [com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper, com.amazonaws.services.dynamodbv2.datamodeling.IDynamoDBMapper]
+  methods: [save, delete, batchSave, batchDelete]
+  vars:
+    table: {arg: 0, take: named_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

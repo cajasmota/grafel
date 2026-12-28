@@ -163,7 +163,7 @@ priv struct JavaAsks { r: view R, meta: view Meta, fi: u32, pos: u32, plan: view
 
 impl grafel.linkrules.AsksValue for JavaAsks {
     fn table_of_class(a: JavaAsks, s: str) -> str { jpql_table(a.r, a.meta, a.fi, s) }
-    fn named_query(a: JavaAsks, s: str, write: bool) -> Option<Vec<str>> { named_query_tables(a.r, a.meta, s, write) }
+    fn named_query(a: JavaAsks, s: str, write: bool) -> Option<Vec<str>> { named_query_tables(a.r, a.meta, a.fi, s, write) }
     fn class_node(a: JavaAsks, s: str) -> u32 {
         let w = empty_w()
         w.fi = a.fi

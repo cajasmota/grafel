@@ -370,7 +370,12 @@ fn values_for_arg<A: AsksValue>(a: CallArg, take: str, asks: A, mut missing: Set
     } else if take == "jpql_reads" || take == "jpql_writes" {
         for t in move jpql_tables(a.strs.view_of(), take == "jpql_writes", { s => asks.table_of_class(s) }) { vals.push(t) }
     } else if take == "named_reads" || take == "named_writes" {
-        let (ts, miss) = named_tables(a.strs.view_of(), take == "named_writes", { s, w => asks.named_query(s, w) })
+        // With no string, the name is the class the argument names (`X.class`), else the type of the value.
+        let names: Vec<str> = []
+        if a.strs.len() > 0 { for s in a.strs.view_of() { names.push(s.clone()) } }
+        else if a.class_literal != "" { names.push(a.class_literal.clone()) }
+        else if a.typ != "" { names.push(a.typ.clone()) }
+        let (ts, miss) = named_tables(names.view_of(), take == "named_writes", { s, w => asks.named_query(s, w) })
         for t in ts { vals.push(t.clone()) }
         unresolved = new_missing(mut missing, miss)
     } else if take == "type" {

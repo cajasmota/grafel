@@ -1,0 +1,5 @@
+name: AWS DynamoDB Mapper
+language: java
+type: data
+packages: [com.amazonaws.services.dynamodbv2.datamodeling]
+uses: []

@@ -1,0 +1,80 @@
+/// The tables that a class rule reads from an annotation of the class, by class type.
+/// A class with no such annotation of its own has the table of its nearest parent that has one.
+namespace grafel.resolve.jlean
+
+priv struct AnnRule { ann: str, key: str, rule: str }
+
+/// Class rules with no entity test whose `table` variable is an argument of their annotation.
+priv fn annotated_rules(rules: [grafel.rules.Rule]) -> Vec<AnnRule> {
+    let out: Vec<AnnRule> = []
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if ru.on != "class" || ru.class_any.len() > 0 { continue }
+        for j in 0..ru.vars.len() {
+            let v = ru.vars[j]
+            if v.name != "table" || v.parts.len() == 0 || v.parts[0].args.len() == 0 { continue }
+            for k in 0..ru.triggers.len() {
+                out.push(AnnRule { ann: ru.triggers[k].annotation.clone(), key: v.parts[0].args[0].clone(), rule: ru.id.clone() })
+            }
+        }
+    }
+    out
+}
+
+priv fn annotated_tables(r: R, rules: [grafel.rules.Rule]) -> Map<u32, TableRef> fails { grafel.wire.Corrupt } {
+    let rs = annotated_rules(rules)
+    let out: Map<u32, TableRef> = []
+    if rs.len() == 0 { return out }
+    for fi in 0..r.files.len() {
+        let f = r.files[fi]
+        let nty = f.nty.to_u64()
+        let notes = r.notes[fi]
+        for ni in 0..notes.len() {
+            let row = notes[ni].clone()
+            for j in 0..nty {
+                let t = (f.ty.to_u64() + j).to_u32()
+                let x = t_at(r, t)
+                if x.s != row.s || x.e != row.e { continue }
+                for k in 0..rs.len() {
+                    if rs[k].ann != row.name { continue }
+                    let n = note_of_row(row.clone())?
+                    for a in 0..n.args.len() {
+                        if n.args[a].0 != rs[k].key { continue }
+                        let wt = empty_w()
+                        wt.fi = fi.to_u32()
+                        if consts(r, mut wt, n.args[a].1, row.s, false, 0)? is .Some(vs) {
+                            if vs.len() > 0 {
+                                out.insert(t, TableRef { name: vs[0].clone(), rule: rs[k].rule.clone(), line: r.types[t.to_u64()].l })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A class with no table of its own takes the table of its nearest parent; a loop over the types runs only
+    // when some class has such an annotation.
+    if out.len() == 0 { return out }
+    for i in 0..r.types.len() {
+        let t = i.to_u32()
+        if out.get_cloned(t) is .Some(_) { continue }
+        let cur = superclass_of(r, t)
+        let hops: u64 = 0
+        while cur != grafel.types.NONE && hops < 64 {
+            if out.get_cloned(cur) is .Some(tr) {
+                out.insert(t, TableRef { name: tr.name.clone(), rule: tr.rule.clone(), line: r.types[i].l })
+                break
+            }
+            cur = superclass_of(r, cur)
+            hops += 1
+        }
+    }
+    out
+}
+
+/// The project superclass of a type, or NONE. Its first `extends` entry is that superclass.
+priv fn superclass_of(r: R, t: u32) -> u32 {
+    let row = r.types[t.to_u64()]
+    if row.next.to_u64() == 0 { return grafel.types.NONE }
+    r.sup[row.sup.to_u64()].p
+}

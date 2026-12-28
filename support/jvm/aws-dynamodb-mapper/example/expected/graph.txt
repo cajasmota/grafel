@@ -1,0 +1,56 @@
+BeanEntity.java -IMPORTS-> outside ext:software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean  :1
+CalendarDao.all -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.scan  :20
+CalendarDao.all -READS-> Calendars  :20
+CalendarDao.bean -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.save  :56
+CalendarDao.countAll -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.count  :32
+CalendarDao.countAll -READS-> Calendars  :32
+CalendarDao.find -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.load  :16
+CalendarDao.find -READS-> Calendars  :16
+CalendarDao.inherited -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.save  :48
+CalendarDao.inherited -WRITES-> Calendars  :48
+CalendarDao.java -IMPORTS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper  :1
+CalendarDao.java -IMPORTS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBQueryExpression  :1
+CalendarDao.java -IMPORTS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBScanExpression  :1
+CalendarDao.java -IMPORTS-> outside ext:java.util.List  :1
+CalendarDao.pageQuery -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.queryPage  :24
+CalendarDao.pageQuery -READS-> Calendars  :24
+CalendarDao.pageScan -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.scanPage  :28
+CalendarDao.pageScan -READS-> Calendars  :28
+CalendarDao.plain -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.save  :52
+CalendarDao.remove -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.delete  :40
+CalendarDao.remove -WRITES-> Calendars  :40
+CalendarDao.store -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.save  :36
+CalendarDao.store -WRITES-> Calendars  :36
+CalendarDao.storeAll -CALLS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper.batchSave  :44
+CalendarDao.storeAll -WRITES-> Calendars  :44
+CalendarEntity -MAPS_TO-> Calendars  :5
+CalendarEntity.java -IMPORTS-> outside ext:com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBTable  :1
+SpecialCalendarEntity -EXTENDS-> CalendarEntity  :3
+field BeanEntity.id: String  :5
+field CalendarDao.dbMapper: DynamoDBMapper  :8
+field CalendarEntity.id: String  :5
+field PlainEntity.id: String  :3
+field SpecialCalendarEntity.kind: String  :3
+file BeanEntity.java  -:0  [com.example.calendar]
+file CalendarDao.java  -:0  [com.example.calendar]
+file CalendarEntity.java  -:0  [com.example.calendar]
+file PlainEntity.java  -:0  [com.example.calendar]
+file SpecialCalendarEntity.java  -:0  [com.example.calendar]
+function CalendarDao.CalendarDao  com/example/calendar/CalendarDao.java:11  [DynamoDBMapper]
+function CalendarDao.all  com/example/calendar/CalendarDao.java:19  [DynamoDBScanExpression]
+function CalendarDao.bean  com/example/calendar/CalendarDao.java:55  [BeanEntity]
+function CalendarDao.countAll  com/example/calendar/CalendarDao.java:31  [DynamoDBScanExpression]
+function CalendarDao.find  com/example/calendar/CalendarDao.java:15  [String]
+function CalendarDao.inherited  com/example/calendar/CalendarDao.java:47  [SpecialCalendarEntity]
+function CalendarDao.pageQuery  com/example/calendar/CalendarDao.java:23  [DynamoDBQueryExpression<CalendarEntity>]
+function CalendarDao.pageScan  com/example/calendar/CalendarDao.java:27  [DynamoDBScanExpression]
+function CalendarDao.plain  com/example/calendar/CalendarDao.java:51  [PlainEntity]
+function CalendarDao.remove  com/example/calendar/CalendarDao.java:39  [CalendarEntity]
+function CalendarDao.store  com/example/calendar/CalendarDao.java:35  [CalendarEntity]
+function CalendarDao.storeAll  com/example/calendar/CalendarDao.java:43  [List<CalendarEntity>]
+table Calendars  -:16  [dynamodb-mapper-reads]
+type BeanEntity  com/example/calendar/BeanEntity.java:5
+type CalendarDao  com/example/calendar/CalendarDao.java:8
+type CalendarEntity  com/example/calendar/CalendarEntity.java:5
+type PlainEntity  com/example/calendar/PlainEntity.java:3
+type SpecialCalendarEntity  com/example/calendar/SpecialCalendarEntity.java:3
