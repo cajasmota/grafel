@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>claims</name>
+    <log>
+      <table>transformation_log</table>
+    </log>
+  </info>
+  <step>
+    <name>Read claims</name>
+    <type>TableInput</type>
+    <sql>select id, status from billing.claim_status where id = 1</sql>
+  </step>
+  <step>
+    <name>Read several</name>
+    <type>ExecSQL</type>
+    <sql>select * from claim_a; update claim_b set x = 1</sql>
+  </step>
+  <step>
+    <name>Write log</name>
+    <type>TableOutput</type>
+    <schema>dw</schema>
+    <table>claim_log</table>
+  </step>
+  <step>
+    <name>Lookup</name>
+    <type>InsertUpdate</type>
+    <lookup>
+      <schema>dw</schema>
+      <table>claim_dim</table>
+    </lookup>
+  </step>
+  <step>
+    <name>Variable table</name>
+    <type>TableOutput</type>
+    <table>${TABLE}</table>
+  </step>
+  <step>
+    <name>Dummy</name>
+    <type>Dummy</type>
+    <table>not_a_table</table>
+  </step>
+</transformation>

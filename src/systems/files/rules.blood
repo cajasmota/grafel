@@ -1,8 +1,11 @@
 /// The rules of files.yaml as tools/build.sh wrote them to rules/files/*.json, read by the `files` step.
 namespace grafel.filetables
 
-/// One rule: in a file of one of `endings`, each element named `at` gives `take`; a link to a file is of the kind `emit`.
-pub struct FRule { id: str, endings: Vec<str>, at: str, take: str, emit: str }
+/// One rule: in a file of one of `endings`, each element named `at` whose children match `when` gives `take`, of its `from` child when one is named; a link to a file or table is of the kind `emit`.
+pub struct FRule { id: str, endings: Vec<str>, at: str, when: Vec<FWhen>, from: str, take: str, emit: str }
+
+/// A child that must have one of the texts.
+pub struct FWhen { key: str, values: Vec<str> }
 
 /// The table files of rules/files, by name.
 pub fn table_paths() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -34,10 +37,23 @@ fn rule_entry(file: str, t: grafel.documents.Tree, n: u32) -> FRule fails { graf
     for c in grafel.documents.children(t, grafel.documents.get(t, n, "endings")) {
         endings.push(grafel.documents.text(t, c))
     }
+    let when: Vec<FWhen> = []
+    let w = grafel.documents.get(t, n, "when")
+    if w != grafel.documents.NONE {
+        for c in grafel.documents.children(t, w) {
+            let values: Vec<str> = []
+            for v in grafel.documents.children(t, c) {
+                values.push(grafel.documents.text(t, v))
+            }
+            when.push(FWhen { key: grafel.documents.child_key(t, c), values })
+        }
+    }
     FRule {
         id: rule_text(file.clone(), t, n, "id")?,
         endings,
         at: rule_text(file.clone(), t, n, "at")?,
+        when,
+        from: grafel.documents.text(t, grafel.documents.get(t, n, "from")),
         take: rule_text(file.clone(), t, n, "take")?,
         emit: grafel.documents.text(t, grafel.documents.get(t, n, "emit")),
     }

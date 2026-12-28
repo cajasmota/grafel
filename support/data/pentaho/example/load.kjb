@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job>
+  <name>load</name>
+  <entries>
+    <entry>
+      <name>Start</name>
+      <type>SPECIAL</type>
+    </entry>
+    <entry>
+      <name>Claims</name>
+      <type>TRANS</type>
+      <filename>${Internal.Entry.Current.Directory}/claims.ktr</filename>
+    </entry>
+    <entry>
+      <name>Sub job</name>
+      <type>JOB</type>
+      <filename>${Internal.Entry.Current.Directory}/sub/report.kjb</filename>
+    </entry>
+    <entry>
+      <name>Clean</name>
+      <type>SQL</type>
+      <sql>delete from claim_tmp; insert into claim_audit select * from claim_log</sql>
+    </entry>
+  </entries>
+</job>

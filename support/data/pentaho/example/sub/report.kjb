@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job>
+  <name>report</name>
+  <entries>
+    <entry>
+      <name>Start</name>
+      <type>SPECIAL</type>
+    </entry>
+  </entries>
+</job>

@@ -1,0 +1,27 @@
+audit.py -IMPORTS-> outside ext:psycopg  :1
+claims.ktr -READS-> claim_a  :17
+claims.ktr -READS-> claim_status  :12
+claims.ktr -WRITES-> claim_b  :17
+claims.ktr -WRITES-> claim_dim  :30
+claims.ktr -WRITES-> claim_log  :23
+file audit.py  -:0
+file claims.ktr  -:0
+file load.kjb  -:0
+file report.kjb  -:0
+function save  app/audit.py:4
+load.kjb -READS-> claim_log  :22
+load.kjb -RUNS-> claims.ktr  :12
+load.kjb -RUNS-> report.kjb  :17
+load.kjb -WRITES-> claim_audit  :22
+load.kjb -WRITES-> claim_tmp  :22
+save -CALLS-> outside ext:psycopg.Connection.cursor  :6
+save -CALLS-> outside ext:psycopg.Cursor.execute  :7
+save -CALLS-> outside ext:psycopg.connect  :5
+save -WRITES-> claim_audit  :7
+table claim_a  -:0
+table claim_audit  -:7  [psycopg-sql-writes]
+table claim_b  -:0
+table claim_dim  -:0
+table claim_log  -:0
+table claim_status  -:0
+table claim_tmp  -:0

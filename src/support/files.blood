@@ -2,9 +2,12 @@
 namespace grafel.support
 
 /// One rule of files.yaml: in a file of one of `endings`, each element named `at` gives `take`.
-pub struct FileRule { id: str, endings: Vec<str>, at: str, take: str, emit: str }
+pub struct FileRule { id: str, endings: Vec<str>, at: str, when: Vec<WhenKey>, from: str, take: str, emit: str }
 
-/// Each rule as the JSON table reads it. `take` is `sql` (the tables of the text) or `file` (the file its last path part names).
+/// A child of the element that must have one of the texts: `when: {type: [TableInput]}`.
+pub struct WhenKey { key: str, values: Vec<str> }
+
+/// Each rule as the JSON table reads it. `take` is `sql` (the tables of the text), `file` (the file its last path part names) or `table` (the text is a table name).
 pub fn files_table(rel: str, name: str, bytes: [u8]) -> Table fails { BadSupport } {
     let file = "support/$rel/files.yaml"
     let t = read_doc(file.clone(), bytes)?
@@ -24,11 +27,13 @@ fn file_rule_of(file: str, t: grafel.documents.Tree, n: u32) -> FileRule fails {
         let line = grafel.documents.line_at(t, n)
         fail BadSupport { why: "$file:$line: a rule is a map of keys" }
     }
-    known_keys(file.clone(), t, n, ["id", "endings", "at", "take", "emit"])?
+    known_keys(file.clone(), t, n, ["id", "endings", "at", "when", "from", "take", "emit"])?
     let r = FileRule {
         id: text_field(file.clone(), t, n, "id")?,
         endings: texts_field(file.clone(), t, n, "endings")?,
         at: text_field(file.clone(), t, n, "at")?,
+        when: when_of(file.clone(), t, n)?,
+        from: optional_text(file.clone(), t, n, "from")?,
         take: text_field(file.clone(), t, n, "take")?,
         emit: optional_text(file.clone(), t, n, "emit")?,
     }
@@ -38,13 +43,29 @@ fn file_rule_of(file: str, t: grafel.documents.Tree, n: u32) -> FileRule fails {
     if r.take == "sql" && r.emit != "" {
         fail BadSupport { why: "$file:$line: take sql gives READS and WRITES; 'emit' is not allowed with it" }
     }
-    if r.take == "file" && r.emit == "" {
-        fail BadSupport { why: "$file:$line: take file needs 'emit', the kind of link, e.g. IMPORTS" }
+    if (r.take == "file" || r.take == "table") && r.emit == "" {
+        fail BadSupport { why: "$file:$line: take ${r.take} needs 'emit', the kind of link, e.g. IMPORTS" }
     }
-    if r.take != "sql" && r.take != "file" {
-        fail BadSupport { why: "$file:$line: take is 'sql' or 'file', not '${r.take}'" }
+    if r.take != "sql" && r.take != "file" && r.take != "table" {
+        fail BadSupport { why: "$file:$line: take is 'sql', 'file' or 'table', not '${r.take}'" }
     }
     r
+}
+
+/// The keys of `when`: each child of the rule, by its key, with the texts it may have.
+fn when_of(file: str, t: grafel.documents.Tree, map: u32) -> Vec<WhenKey> fails { BadSupport } {
+    let out: Vec<WhenKey> = []
+    let n = grafel.documents.get(t, map, "when")
+    if n == grafel.documents.NONE { return out }
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: 'when' is a map of a child's name to its texts" }
+    }
+    for c in grafel.documents.children(t, n) {
+        let key = grafel.documents.child_key(t, c)
+        out.push(WhenKey { key: key.clone(), values: texts_at(file.clone(), t, c, key)? })
+    }
+    out
 }
 
 fn optional_text(file: str, t: grafel.documents.Tree, map: u32, key: str) -> str fails { BadSupport } {
@@ -56,5 +77,11 @@ fn optional_text(file: str, t: grafel.documents.Tree, map: u32, key: str) -> str
 fn file_rule_json(r: FileRule) -> str {
     let ends: Vec<str> = []
     for e in r.endings { ends.push(jstr(e)) }
-    "{\"id\": ${jstr(r.id)}, \"endings\": [${std.text.join(ends, ", ")}], \"at\": ${jstr(r.at)}, \"take\": ${jstr(r.take)}, \"emit\": ${jstr(r.emit)}}"
+    let whens: Vec<str> = []
+    for w in r.when {
+        let vals: Vec<str> = []
+        for v in w.values { vals.push(jstr(v)) }
+        whens.push("${jstr(w.key)}: [${std.text.join(vals, ", ")}]")
+    }
+    "{\"id\": ${jstr(r.id)}, \"endings\": [${std.text.join(ends, ", ")}], \"at\": ${jstr(r.at)}, \"when\": {${std.text.join(whens, ", ")}}, \"from\": ${jstr(r.from)}, \"take\": ${jstr(r.take)}, \"emit\": ${jstr(r.emit)}}"
 }

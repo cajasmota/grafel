@@ -1,0 +1,30 @@
+# Pentaho transformations (.ktr) and jobs (.kjb) are XML: their steps and entries name tables and other files.
+- id: pentaho-input
+  endings: [.ktr]
+  at: step
+  when: {type: [TableInput, ExecSQL]}
+  from: sql
+  take: sql
+
+- id: pentaho-output
+  endings: [.ktr]
+  at: step
+  when: {type: [TableOutput, InsertUpdate, Update, Delete]}
+  from: table
+  take: table
+  emit: WRITES
+
+- id: pentaho-job-sql
+  endings: [.kjb]
+  at: entry
+  when: {type: [SQL]}
+  from: sql
+  take: sql
+
+- id: pentaho-starts
+  endings: [.kjb]
+  at: entry
+  when: {type: [TRANS, JOB]}
+  from: filename
+  take: file
+  emit: RUNS
