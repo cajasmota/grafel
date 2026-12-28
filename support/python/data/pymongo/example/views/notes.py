@@ -61,3 +61,54 @@ def update2(f, u):
 
 def delete2(f):
     return Mongo.delete_many("notes", f)
+
+
+PIPELINE = [{"$lookup": {"from": "m_archive", "as": "a"}}]
+
+DEVICES = "m_devices"
+
+
+def devices(group):
+    return [{"$match": {"g": group}}, {"$lookup": {"from": "m_devices", "localField": "d", "foreignField": "_id", "as": "device"}}]
+
+
+def nested():
+    return [{"$lookup": {"from": "m_clients", "pipeline": [{"$lookup": {"from": "m_users", "as": "u"}}], "as": "c"}}]
+
+
+def add(stages):
+    stages.append({"$unionWith": "archive"})
+    stages.append({"$out": "report"})
+
+
+def from_constant():
+    return [{"$lookup": {"from": NOTES, "as": "n"}}]
+
+
+def from_module_constant():
+    return [{"$lookup": {"from": DEVICES, "as": "d"}}]
+
+
+def from_parameter(collection_name):
+    return [{"$lookup": {"from": collection_name, "as": "x"}}]
+
+
+def twice():
+    return [{"$lookup": {"from": "m_devices", "as": "d"}}, {"$graphLookup": {"from": "m_devices", "as": "d2"}}]
+
+
+def assigned():
+    query = [{"$lookup": {"from": "m_assigned", "as": "a"}}]
+    return query
+
+
+def not_a_stage():
+    return {"from": "not_a_collection"}
+
+
+def graph_by_coll():
+    return [{"$graphLookup": {"coll": "m_edges", "as": "e"}}]
+
+
+def merge_to():
+    return [{"$merge": {"into": "m_report", "on": "_id"}}]

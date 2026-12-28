@@ -26,7 +26,7 @@ pub struct Rule {
     serializer_key: str, queryset_key: str, model_key: str,
     methods: Vec<str>, receiver_topic: bool, receiver_types: Vec<str>, config_names: Vec<str>, task_key: str, schedule_key: str,
     topic: str, handler_arg: u32, has_handler_arg: bool, query_kind: str,
-    from: Vec<str>,
+    from: Vec<str>, keys: Vec<str>, field: Vec<str>, modules: Vec<str>,
 }
 
 /// One library type: its type parameters, its parents, and what each method gives back.
@@ -93,7 +93,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         model_base: "", table_format: "", meta_class: "", table_key: "", abstract_key: "",
         manager_name: "", manager_base: "", queryset_base: "", related_key: "",
         view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "",
-        methods: [], receiver_topic: false, receiver_types: [], config_names: [], task_key: "", schedule_key: "", topic: "", handler_arg: 0, has_handler_arg: false, query_kind: "", from: [] }
+        methods: [], receiver_topic: false, receiver_types: [], config_names: [], task_key: "", schedule_key: "", topic: "", handler_arg: 0, has_handler_arg: false, query_kind: "", from: [], keys: [], field: [], modules: [] }
     let seen: Vec<str> = []
     let it = obj
     loop {
@@ -108,6 +108,9 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 else if k == "class_none" { r.class_none = want_strs(file, "$who: 'class_none'", f.value)? }
                 else if k == "annotations" { r.triggers = triggers_of(file, who, f.value)? }
                 else if k == "from" { r.from = want_strs(file, "$who: 'from'", f.value)? }
+                else if k == "keys" { r.keys = want_strs(file, "$who: 'keys'", f.value)? }
+                else if k == "field" { r.field = want_strs(file, "$who: 'field'", f.value)? }
+                else if k == "modules" { r.modules = want_strs(file, "$who: 'modules'", f.value)? }
                 else if k == "vars" { r.vars = vars_of(file, who, f.value)? }
                 else if k == "emit" { r.emit = emits_of(file, who, f.value)? }
                 else if k == "type" { r.call_type = want_str(file, "$who: 'type'", f.value)? }
@@ -228,9 +231,17 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
             fail BadRule { file: file.clone(), why: "$who: a config rule needs 'task_key', 'schedule_key' and 'topic'" }
         }
         if r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
+    } else if r.on == "literal" {
+        if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
+        if r.has_opens_class { fail BadRule { file: file.clone(), why: "$who: 'opens_class' is only for a rule on call" } }
+        for i in 0..r.emit.len() {
+            if r.emit[i].to_class { fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class' or 'opens_class'" } }
+        }
+        if r.keys.len() == 0 { fail BadRule { file: file.clone(), why: "$who: a literal rule needs 'keys'" } }
+        if r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
     } else {
         if r.on != "method" && r.on != "class" && r.on != "field" {
-            fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field, call, query or config" }
+            fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field, call, query, config or literal" }
         }
         if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
         if r.has_opens_class { fail BadRule { file: file.clone(), why: "$who: 'opens_class' is only for a rule on call" } }

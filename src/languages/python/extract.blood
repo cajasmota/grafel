@@ -333,8 +333,8 @@ priv fn add(ids: Kinds, t: bloody.treesitter.Tree, n: u32, k: u8, a: [u8], b: [u
     grafel.wire.Row { k, s: start_of(ids, t, n), e: t.end(n), l: t.line(n), el: t.end_line(n), a: a.to_vec(), b: b.to_vec(), c: c.to_vec() }
 }
 
-priv fn row_local(vis: u32, end: u32, at: u32, name: [u8], typ: [u8], init: [u8]) -> grafel.wire.Row {
-    grafel.wire.Row { k: 'V', s: vis, e: end, l: at, el: 0, a: name.to_vec(), b: typ.to_vec(), c: init.to_vec() }
+priv fn row_local(vis: u32, end: u32, at: u32, line: u32, name: [u8], typ: [u8], init: [u8]) -> grafel.wire.Row {
+    grafel.wire.Row { k: 'V', s: vis, e: end, l: at, el: line, a: name.to_vec(), b: typ.to_vec(), c: init.to_vec() }
 }
 
 priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], kk: u32, n: u32, mut out: Vec<grafel.wire.Row>) {
@@ -420,12 +420,12 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
     let decorated = p != bloody.treesitter.NONE && t.kind(p) == ids.decorated_def
     if h == HOME_LOCAL && !decorated {
         let e = grafel.extract.common.up(t, p, ids.fn_scope)
-        out.push(row_local(t.start(e), t.end(e), at, nm, b"", b"?"))
+        out.push(row_local(t.start(e), t.end(e), at, t.line(n), nm, b"", b"?"))
         return
     }
     if h == HOME_LOCAL {
         let e = grafel.extract.common.up(t, p, ids.fn_scope)
-        out.push(row_local(t.start(e), t.end(e), at, nm.clone(), b"", b"?"))
+        out.push(row_local(t.start(e), t.end(e), at, t.line(n), nm.clone(), b"", b"?"))
     }
     let own = kids(t, n)
     let is_async = own.len() > 0 && t.kind(own[0]) == ids.async_kw
@@ -446,7 +446,7 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
     if h == HOME_BODY && !is_static {
         let ps = named_of(t, grafel.extract.common.field_child(t, n, ids.f_parameters))
         if ps.len() > 0 && t.kind(ps[0]) == ids.identifier {
-            out.push(row_local(at, t.end(n), at, txt(t, src, ps[0]), b"", b"t"))
+            out.push(row_local(at, t.end(n), at, t.line(n), txt(t, src, ps[0]), b"", b"t"))
         }
     }
 }
@@ -457,7 +457,7 @@ priv fn emit_param(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut
     let first = named_before(t, n) == 0
     if first && pr.typ.len() == 0 && (grafel.extract.common.bytes_eq(pr.name, b"self") || grafel.extract.common.bytes_eq(pr.name, b"cls")) { return }
     let init: Vec<u8> = if pr.dflt != bloody.treesitter.NONE && pr.typ.len() == 0 { expr(ids, t, src, pr.dflt, 0) } else { b"?".to_vec() }
-    out.push(row_local(t.start(fnode), t.end(fnode), t.start(fnode), pr.name, pr.typ, init))
+    out.push(row_local(t.start(fnode), t.end(fnode), t.start(fnode), t.line(n), pr.name, pr.typ, init))
 }
 
 priv fn param_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], p: u32) -> Param {
@@ -518,7 +518,7 @@ priv fn emit_assign(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8]
 priv fn bind_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, vis: u32, end: u32, at: u32, typ: [u8], init: [u8], mut out: Vec<grafel.wire.Row>) {
     let k = t.kind(n)
     if k == ids.identifier {
-        out.push(row_local(vis, end, at, txt(t, src, n), typ, init))
+        out.push(row_local(vis, end, at, t.line(n), txt(t, src, n), typ, init))
     } else if k == ids.pattern_list || k == ids.tuple_pattern || k == ids.list_pattern || k == ids.tuple_lit {
         let cs = named_of(t, n)
         for i in 0..cs.len() {

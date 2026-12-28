@@ -40,12 +40,22 @@ fn folder_error(has_rules: bool, example: bool) -> str {
     }
 }
 
+
+fn core_rules_error(text: str) -> str {
+    try {
+        let _ = grafel.rules.parse_rules("rules/a.json", std.bytes.of_str(text))?
+        ""
+    } catch {
+        grafel.rules.BadRule { why, .. } => why,
+    }
+}
+
 test "an unknown key in about.yaml is refused, with its line and the known keys" {
     assert about_error("name: A\nlanguage: x\ntype: web\npackages: [a]\nuses: []\nnme: q\n") == "support/a/about.yaml:6: unknown key 'nme'; the known keys are name, language, type, packages, uses"
 }
 
 test "an unknown key in a rule is refused, with its line and the known keys" {
-    assert rules_error("- id: a\n  on: method\n  emit:\n    - {fact: http, value: x}\n  extra: 1\n") == "support/a/rules.yaml:5: unknown key 'extra'; the known keys are id, on, method, type, inherit, topic, table_key, table_format, abstract_key, model_base, model_key, manager_base, manager_name, meta_class, queryset_base, queryset_key, related_key, serializer_key, schedule_key, task_key, query, implements, methods, names, class_any, class_ends, class_none, from, names_class, receiver_types, view_read_bases, view_write_bases, writes, neither, method_name, handler_arg, opens_class, receiver_topic, annotations, vars, repositories, emit"
+    assert rules_error("- id: a\n  on: method\n  emit:\n    - {fact: http, value: x}\n  extra: 1\n") == "support/a/rules.yaml:5: unknown key 'extra'; the known keys are id, on, method, type, inherit, topic, table_key, table_format, abstract_key, model_base, model_key, manager_base, manager_name, meta_class, queryset_base, queryset_key, related_key, serializer_key, schedule_key, task_key, query, implements, methods, names, class_any, class_ends, class_none, from, names_class, receiver_types, view_read_bases, view_write_bases, writes, neither, keys, field, modules, method_name, handler_arg, opens_class, receiver_topic, annotations, vars, repositories, emit"
 }
 
 test "a rule with a key of each kind of value reads as its JSON" {
@@ -62,6 +72,15 @@ test "a key of the wrong kind of value is refused, with its line and what it wan
     assert rules_error("- id: a\n  on: m\n  receiver_topic: yes\n") == "support/a/rules.yaml:3: receiver_topic must be true or false"
     assert rules_error("- id: a\n  on: m\n  vars: 3\n") == "support/a/rules.yaml:3: vars must be a map"
     assert rules_error("- id: a\n  on: m\n  emit: x\n") == "support/a/rules.yaml:3: emit is a list of facts"
+}
+
+test "a literal rule needs keys and a rule on an unknown word is refused" {
+    assert rules_error("- id: a\n  on: literal\n  field: [from]\n  emit:\n    - {kind: SCOPE.Datastore, name: \"collection:{value}\", shared: true, in: READS}\n") == "support/a/rules.yaml:1: the key 'keys' is missing"
+    let good = "- id: a\n  on: literal\n  keys: [\"$$lookup\"]\n  field: [from]\n  modules: [pymongo]\n  emit:\n    - {kind: SCOPE.Datastore, name: \"collection:{value}\", shared: true, in: READS}\n"
+    let rs = parse_rules("support/a/rules.yaml", std.bytes.of_str(good))?
+    assert rs[0].json == "{\"id\": \"a\", \"on\": \"literal\", \"keys\": [\"$$lookup\"], \"field\": [\"from\"], \"modules\": [\"pymongo\"], \"emit\": [{\"kind\": \"SCOPE.Datastore\", \"name\": \"collection:{value}\", \"shared\": true, \"in\": \"READS\"}]}"
+    assert core_rules_error("[{\"id\":\"a\",\"on\":\"literal\",\"keys\":[],\"emit\":[{\"kind\":\"SCOPE.Datastore\",\"name\":\"collection:{value}\",\"shared\":true,\"in\":\"READS\"}]}]") == "rules/a.json: rule 'a': a literal rule needs 'keys'"
+    assert core_rules_error("[{\"id\":\"a\",\"on\":\"word\",\"emit\":[]}]") == "rules/a.json: rule 'a': on is 'word', must be method, class, field, call, query, config or literal"
 }
 
 test "an anchor is refused, with its line" {

@@ -97,7 +97,6 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
     let data = grafel.linkrules.CallData { args, kws, receiver_name, receiver_topic, from, line: x.l, method: method_name, libs, receiver_datastore: receiver_datastore.clone() }
     let applied = grafel.linkrules.apply_call_data(rules, data, grafel.linkrules.no_asks(), mut st.rules)?
     st.unresolved += grafel.linkout.apply_applied(mut o, applied)
-    coll_lookup_links(mut r, rules, coll, e, x.s, from, x.l, receiver_datastore, mut o, mut st)?
     orm_call_links(mut r, p, orm, x, e, from, mut o, mut st)?
 }
 
@@ -176,7 +175,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
 }
 
 /// The links of the current file, in the order the old files had them.
-priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, coll: CollMeta, fn_topic: Map<u32, str>, topic_fns: Map<str, Vec<u32>>, roots: [str],
+priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, coll: CollMeta, lit: [grafel.rules.Rule], fn_topic: Map<u32, str>, topic_fns: Map<str, Vec<u32>>, roots: [str],
     mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut ctx: RtCtx, mut o: grafel.linkout.LOut, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -203,6 +202,7 @@ priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
         }
     }
     orm_view_links(mut r, p, fi.to_u32(), orm, mut o)?
+    literal_links(mut r, p, lit, rows, mut o, mut st)?
     lean_framework(mut r, rules, p, rows, annotations, path, roots, mut st, mut o)?
     config_schedules(mut r, rules, rows, topic_fns, mut st, mut o)?
 }
@@ -229,6 +229,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
     let orm = build_orm(mut r, cfgs, mut st.rules)?
     let coll = coll_meta(mut r, rules)?
+    let lit = literal_rules(r, rules)
     let mbs: Vec<str> = []
     for ci in 0..orm.cfgs.len() {
         let c = orm.cfgs[ci]
@@ -276,7 +277,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     for fi in 0..r.p.files.len() {
         step_to(mut r, fi.to_u32())?
         let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
-        lean_file(mut r, p, rules, orm, coll, fn_topic, topic_fns, roots, mut rows, mut spare, mut ctx, mut o, mut st)?
+        lean_file(mut r, p, rules, orm, coll, lit.view_of(), fn_topic, topic_fns, roots, mut rows, mut spare, mut ctx, mut o, mut st)?
         outs.push(move o)
     }
     rt_resolve_aliases(mut r, mut ctx)?

@@ -29,6 +29,7 @@ fn rule_of(file: str, t: grafel.documents.Tree, n: u32) -> Rule fails { BadSuppo
         let w = want_of(file, t, c, rule_keys())?
         parts.push(pair(k.clone(), value_json(file, t, c, k, w)?))
     }
+    if text_field(file, t, n, "on")? == "literal" { let _ = field(file, t, n, "keys")? }
     let body = std.text.join(parts, ", ")
     let line = grafel.documents.line_at(t, n)
     Rule { id: id.clone(), place: "$file:$line", json: "{$body}" }

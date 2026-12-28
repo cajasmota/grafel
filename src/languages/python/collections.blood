@@ -496,52 +496,6 @@ pub fn coll_receiver(mut r: R, meta: CollMeta, e: [u8], pos: u32) -> Option<str>
     if sym.ok && sym.param < 0 && sym.name != "" { .Some(sym.name) } else { .None }
 }
 
-fn coll_literal(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || e[0] != 'S' { return .None }
-    let p = grafel.wire.split(e)?
-    if p.len() < 1 { return .None }
-    let sp = p.at(0)
-    .Some(std.text.from_utf8_lossy(e[sp.from..sp.to]))
-}
-
-fn coll_map_pairs(e: [u8]) -> Vec<(Vec<u8>, Vec<u8>)> fails { grafel.wire.Corrupt } {
-    let out: Vec<(Vec<u8>, Vec<u8>)> = []
-    if e.len() == 0 || e[0] != 'd' { return out }
-    let p = grafel.wire.split(e)?
-    let i: u64 = 0
-    while i + 1 < p.len() {
-        let k = p.at(i)
-        let v = p.at(i + 1)
-        out.push((e[k.from..k.to].to_vec(), e[v.from..v.to].to_vec()))
-        i += 2
-    }
-    out
-}
-
-fn coll_lookups_in(e: [u8]) -> Vec<str> fails { grafel.wire.Corrupt } {
-    let out: Vec<str> = []
-    if e.len() == 0 || e[0] != '[' { return out }
-    let p = grafel.wire.split(e)?
-    for i in 0..p.len() {
-        let sp = p.at(i)
-        let item = e[sp.from..sp.to]
-        let pairs = coll_map_pairs(item)?
-        for j in 0..pairs.len() {
-            if coll_literal(pairs[j].0.clone())? is .Some("$$lookup") {
-                let inner = coll_map_pairs(pairs[j].1.clone())?
-                for k in 0..inner.len() {
-                    if coll_literal(inner[k].0.clone())? is .Some("from") {
-                        if coll_literal(inner[k].1.clone())? is .Some(nm) {
-                            if nm != "" && !out.contains(nm.clone()) { out.push(nm) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
 fn coll_read_rule(rules: [grafel.rules.Rule], method: str) -> Option<str> {
     for ri in 0..rules.len() {
         let ru = rules[ri]
@@ -553,35 +507,6 @@ fn coll_read_rule(rules: [grafel.rules.Rule], method: str) -> Option<str> {
         }
     }
     .None
-}
-
-pub fn coll_lookup_links(mut r: R, rules: [grafel.rules.Rule], meta: CollMeta, e: [u8], pos: u32, from: u32, line: u32,
-    receiver_datastore: str, mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt }
-{
-    let .Some(rc) = rt_parse_call(e)? else { return }
-    if rc.name != "aggregate" { return }
-    if rc.recv.len() == 0 { return }
-    let rt = infer(mut r, rc.recv, pos)?
-    if !coll_is_type(meta, rt) { return }
-    let pipe: Vec<u8> = []
-    let has_pipe = false
-    if rc.pos.len() > 0 { pipe = rc.pos[0].clone(); has_pipe = true }
-    else {
-        for i in 0..rc.kws.len() {
-            if rc.kws[i].0 == "pipeline" { pipe = rc.kws[i].1.clone(); has_pipe = true }
-        }
-    }
-    if !has_pipe { return }
-    let .Some(rule_id) = coll_read_rule(rules, "aggregate") else { return }
-    let names = coll_lookups_in(pipe)?
-    for i in 0..names.len() {
-        let nm = names[i].clone()
-        if nm == receiver_datastore { continue }
-        let idx = o.ents.len().to_u32()
-        o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: "collection:$nm", rule: rule_id.clone(), line })
-        grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + idx, 14, 16, line)
-        grafel.linkrules.hit_rule(mut st.rules, rule_id.clone())
-    }
 }
 
 pub fn coll_wrapper_links(mut r: R, meta: CollMeta, t: u32, m: u32, e: [u8], pos: u32, from: u32, line: u32,

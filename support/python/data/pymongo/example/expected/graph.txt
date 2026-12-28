@@ -14,23 +14,32 @@ _col -CALLS-> Mongo.get_collection  :8
 _named -CALLS-> Mongo.get_named  :12
 add -CALLS-> Mongo.get_collection  :20
 add -CALLS-> outside ext:pymongo.collection.Collection.insert_one  :21
+add -READS-> collection:archive  :80
 add -WRITES-> collection:notes  :21
+add -WRITES-> collection:report  :81
 add2 -CALLS-> Mongo.insert_one  :55
 add2 -WRITES-> collection:notes  :55
+assigned -READS-> collection:m_assigned  :101
 delete2 -CALLS-> Mongo.delete_many  :63
 delete2 -WRITES-> collection:notes  :63
+devices -READS-> collection:m_devices  :72
 fact Mongo.get_collection calls left out = 1
+fact add calls left out = 2
 field Mongo._client: -  :9
 field Mongo._pid: -  :9
 field constants.py.DB: -  :0
 field constants.py.NOTES: -  :0
 field constants.py.USERS: -  :0
+field notes.py.DEVICES: -  :0
+field notes.py.PIPELINE: -  :0
 file __init__.py  -:0
 file __init__.py  -:0
 file __init__.py  -:0
 file constants.py  -:0
 file mongo.py  -:0
 file notes.py  -:0
+from_constant -READS-> collection:notes  :85
+from_module_constant -READS-> collection:m_devices  :89
 function Mongo.delete_many  helper/mongo.py:51
 function Mongo.find_one  helper/mongo.py:36
 function Mongo.get_client  helper/mongo.py:14
@@ -42,16 +51,27 @@ function _col  views/notes.py:7
 function _named  views/notes.py:11
 function add  views/notes.py:19
 function add2  views/notes.py:54
+function assigned  views/notes.py:100
 function delete2  views/notes.py:62
+function devices  views/notes.py:71
+function from_constant  views/notes.py:84
+function from_module_constant  views/notes.py:88
+function from_parameter  views/notes.py:92
+function graph_by_coll  views/notes.py:109
 function joined  views/notes.py:37
 function listed  views/notes.py:24
+function merge_to  views/notes.py:113
+function nested  views/notes.py:75
 function not_a_collection  views/notes.py:45
+function not_a_stage  views/notes.py:105
 function plain  views/notes.py:28
 function plain_attr  views/notes.py:32
 function show  views/notes.py:15
 function show2  views/notes.py:50
+function twice  views/notes.py:96
 function unknown  views/notes.py:41
 function update2  views/notes.py:58
+graph_by_coll -READS-> collection:m_edges  :110
 joined -CALLS-> _col  :38
 joined -CALLS-> outside ext:pymongo.collection.Collection.aggregate  :38
 joined -READS-> collection:notes  :38
@@ -59,14 +79,18 @@ joined -READS-> collection:users  :38
 listed -CALLS-> _named  :25
 listed -CALLS-> outside ext:pymongo.collection.Collection.find  :25
 listed -READS-> collection:notes  :25
+merge_to -WRITES-> collection:m_report  :114
 mongo.py -IMPORTS-> constants.py  :1
 mongo.py -IMPORTS-> outside ext:os  :1
 mongo.py -IMPORTS-> outside ext:pymongo  :1
 mongo.py -IMPORTS-> outside ext:pymongo.collection  :1
+nested -READS-> collection:m_clients  :76
+nested -READS-> collection:m_users  :76
 not_a_collection -CALLS-> outside ext:dict.find  :47
 notes.py -IMPORTS-> constants.py  :1
 notes.py -IMPORTS-> mongo.py  :1
 notes.py -IMPORTS-> outside ext:pymongo  :1
+notes.py -READS-> collection:m_archive  :66
 plain -CALLS-> outside ext:pymongo.collection.Collection.find  :29
 plain -READS-> collection:users  :29
 plain_attr -CALLS-> outside ext:pymongo.collection.Collection.find  :34
@@ -76,8 +100,18 @@ show -CALLS-> outside ext:pymongo.collection.Collection.find_one  :16
 show -READS-> collection:notes  :16
 show2 -CALLS-> Mongo.find_one  :51
 show2 -READS-> collection:notes  :51
+table collection:archive  -:80  [mongodb-stage-reads]
+table collection:m_archive  -:66  [mongodb-stage-reads]
+table collection:m_assigned  -:101  [mongodb-stage-reads]
+table collection:m_clients  -:76  [mongodb-stage-reads]
+table collection:m_devices  -:72  [mongodb-stage-reads]
+table collection:m_edges  -:110  [mongodb-stage-reads]
+table collection:m_report  -:114  [mongodb-stage-writes]
+table collection:m_users  -:76  [mongodb-stage-reads]
 table collection:notes  -:16  [pymongo-collection-reads]
+table collection:report  -:81  [mongodb-stage-writes]
 table collection:users  -:29  [pymongo-collection-reads]
+twice -READS-> collection:m_devices  :97
 type Mongo  helper/mongo.py:9
 unknown -CALLS-> Mongo.get_collection  :42
 unknown -CALLS-> outside ext:pymongo.collection.Collection.find_one  :42
