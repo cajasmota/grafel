@@ -105,7 +105,7 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
         // written, and only when there is a part: a part is there after cross or an edit, as the tables expect it.
         if std.sys.Fs.exists("${v[2]}/graph.db.part")? {
             grafel.values.handlers_apply(v[2])?
-            grafel.documents.docs_fix_files(v[2])?
+            grafel.documents.docs_fix_files(v[2], systems())?
         }
         grafel.search.stage_db_search(v[1], v[2], grafel.questions.vector_pack(), blind)?
     } else if what == "stage-db-finish" {

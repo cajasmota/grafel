@@ -707,23 +707,25 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
 }
 
 /// Cross nodes name a document file; the file table keeps its path so that a question can name it.
-pub fn docs_fix_files(dir: str) needs { std.sys.Fs, bloody.sqlite.DbFlat }
+pub fn docs_fix_files(dir: str, steps: [str]) needs { std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt }
 {
-    let ep = std.path.join(dir, "cross/docs/entities.facts")
-    if !std.sys.Fs.exists(ep.clone())? { return }
-    let raw = std.sys.Fs.read(ep)?
-    let b = raw.view_of()
     let wanted: Map<str, bool> = []
-    let at: u64 = 0
-    while at < b.len() {
-        let end = grafel.lean.frame_end(b, at)?
-        let k = at + 4
-        let f: Vec<grafel.wire.Span> = []
-        for _ in 0..8 { f.push(grafel.wire.get_str(b, mut k)?) }
-        let path = grafel.lean.span_text(b, f[2])
-        if path != "" { wanted.insert(path, true) }
-        at = end
+    for step in steps {
+        let ep = std.path.join(dir, "cross/$step/entities.facts")
+        if !std.sys.Fs.exists(ep.clone())? { continue }
+        let raw = std.sys.Fs.read(ep)?
+        let b = raw.view_of()
+        let at: u64 = 0
+        while at < b.len() {
+            let end = grafel.lean.frame_end(b, at)?
+            let k = at + 4
+            let f: Vec<grafel.wire.Span> = []
+            for _ in 0..8 { f.push(grafel.wire.get_str(b, mut k)?) }
+            let path = grafel.lean.span_text(b, f[2])
+            if path != "" && grafel.lean.span_text(b, f[6]) == grafel.languages.docs_slot_lang() { wanted.insert(path, true) }
+            at = end
+        }
     }
     if wanted.len() == 0 { return }
     let db = bloody.sqlite.Db.reopen_new("$dir/graph.db")?

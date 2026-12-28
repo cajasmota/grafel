@@ -120,7 +120,15 @@ priv fn resource(mut c: Cross, b: [u8], rec: u64) fails { grafel.wire.Corrupt, g
     let id = grafel.key.h128_of(hb.view_of())
     let key = key_of(id)
     if c.at.contains(key) { return }
-    let (kind, form) = sort_of(span_text(b, f[4]))?
+    let sort = span_text(b, f[4])
+    if sort == "file" {
+        // A file that no language reads, as a node for the links of a step; it is nothing else.
+        let lang = lang_form(span_text(b, f[6]))
+        if lang == 0 { fail grafel.emit.BadEmit { why: "a file in a language the lean form does not list: ${span_text(b, f[6])}" } }
+        c.at.insert(key, Ref { part: 0, local: cross_file(mut c, span_text(b, f[2]), lang) })
+        return
+    }
+    let (kind, form) = sort_of(sort)?
     let props = grafel.wire.get_uvarint(b, mut k)?
     let raw: Vec<(grafel.wire.Span, grafel.wire.Span)> = []
     for _ in 0..props {

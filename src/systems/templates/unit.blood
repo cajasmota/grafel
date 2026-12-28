@@ -1,0 +1,373 @@
+/// The `templates` unit of `cross`: template files link their component to what the template uses and calls.
+namespace grafel.templates
+
+struct TplComp { id: i64, file: str, line: u32, template: str }
+
+struct TplSel { id: i64, file: str, selector: str }
+
+struct TplLink { from: [u8; 16], to: [u8; 16], kind: str, line: u32 }
+
+fn tpl_norm(p: str) -> str {
+    let out: Vec<str> = []
+    for s in p.split("/") {
+        if s == "" || s == "." { continue }
+        if s == ".." && out.len() > 0 && out[out.len() - 1] != ".." {
+            out.truncate(out.len() - 1)
+            continue
+        }
+        out.push(s.clone())
+    }
+    std.text.join(out, "/")
+}
+
+fn tpl_base(path: str) -> str {
+    let slash = tpl_last(path.clone(), '/')
+    if slash < path.len() { path[slash + 1..path.len()].clone() } else { path.clone() }
+}
+
+fn tpl_last(s: str, ch: u8) -> u64 {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == ch { return i }
+    }
+    s.len()
+}
+
+fn tpl_find(s: str, ch: u8) -> u64 {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == ch { return i }
+        i += 1
+    }
+    s.len()
+}
+
+fn tpl_db_templates(db: bloody.sqlite.Db) -> Vec<TplComp>
+    needs { bloody.sqlite.DbFlat }
+    fails { bloody.sqlite.DbError }
+{
+    let out: Vec<TplComp> = []
+    let q = db.prepare("select n.id, f.path, n.line, fk.value from fact fk join node n on n.id = fk.subject join file f on f.node = n.file where fk.key = 'template' and n.kind = 3 and n.form = 1 order by n.id, fk.value")?
+    defer q.finalize()?
+    while q.step()? {
+        let file = q.column_text(1)?.clone()
+        let raw = q.column_text(3)?.clone()
+        let dir = grafel.extract.common.dir_of(file.clone())
+        let rel = tpl_norm(if dir == "" { raw } else { "$dir/$raw" })
+        out.push(TplComp { id: q.column_i64(0), file, line: q.column_i64(2).to_u32(), template: rel })
+    }
+    out
+}
+
+fn tpl_db_selectors(db: bloody.sqlite.Db) -> Vec<TplSel>
+    needs { bloody.sqlite.DbFlat }
+    fails { bloody.sqlite.DbError }
+{
+    let out: Vec<TplSel> = []
+    let q = db.prepare("select n.id, f.path, fk.value from fact fk join node n on n.id = fk.subject join file f on f.node = n.file where fk.key = 'selector' and n.kind = 3 and n.form = 1 order by n.id, fk.value")?
+    defer q.finalize()?
+    while q.step()? {
+        out.push(TplSel { id: q.column_i64(0), file: q.column_text(1)?.clone(), selector: q.column_text(2)?.clone() })
+    }
+    out
+}
+
+/// The plan of the templates step: the names of the languages and the files that can be templates.
+pub fn templates_plan(dir: str, root: str, langs: [str], names: [str]) -> grafel.steps.Plan needs { std.sys.Fs } fails { std.sys.IoError } {
+    let inputs: Vec<str> = []
+    for l in langs { inputs.push(std.path.join(dir, "$l/lean.names")) }
+    let pages: Vec<str> = []
+    for n in names {
+        if n.ends_with(".html") || n.ends_with(".htm") { pages.push(std.path.join(root.clone(), n.clone())) }
+    }
+    pages.sort_by { a, b => a.cmp(b) }
+    for p in move pages { inputs.push(p) }
+    grafel.steps.Plan { name: "templates", dir: dir.clone(), inputs, outs: ["open.txt"], checked: false, fresh: !grafel.lean.names_missing(dir, langs)? }
+}
+
+fn tpl_selector_parts(sel: str) -> Vec<(u8, str)> {
+    let out: Vec<(u8, str)> = []
+    for raw in sel.split(",") {
+        let p = raw.trim().clone()
+        if p == "" { continue }
+        if p.starts_with("|") {
+            let nm = p[1..p.len()].trim().clone()
+            if nm != "" { out.push((grafel.documents.PIPE, nm)) }
+        } else if p.contains("[") {
+            let n = p.len()
+            let i: u64 = 0
+            while i < n {
+                if p.byte(i) == '[' {
+                    let j = i + 1
+                    while j < n && p.byte(j) != ']' { j += 1 }
+                    let inside = p[i + 1..j].clone()
+                    let cut = tpl_find(inside.clone(), '=')
+                    let nm = if cut < inside.len() { inside[0..cut].trim().clone() } else { inside.trim().clone() }
+                    if nm != "" { out.push((grafel.documents.ATTRIBUTE, nm)) }
+                    i = if j < n { j + 1 } else { j }
+                } else {
+                    i += 1
+                }
+            }
+        } else {
+            let nm = p.trim().clone()
+            if nm != "" { out.push((grafel.documents.TAG, nm)) }
+        }
+    }
+    out
+}
+
+fn tpl_add_sel(mut m: Map<(u8, str), Vec<i64>>, kind: u8, name: str, id: i64) {
+    let key = (kind, name.clone())
+    let list: Vec<i64> = match m.get_cloned(key.clone()) {
+        .Some(v) => v,
+        .None => [],
+    }
+    for x in list { if x == id { return } }
+    list.push(id)
+    m.insert(key, list)
+}
+
+fn tpl_shared_len(a: str, b: str) -> u64 {
+    if a == b { return a.len() + 1 }
+    let pa = a.split("/")
+    let pb = b.split("/")
+    let n = if pa.len() < pb.len() { pa.len() } else { pb.len() }
+    let total: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if pa[i] != pb[i] { break }
+        total += pa[i].len() + 1
+        i += 1
+    }
+    total
+}
+
+fn tpl_pick(m: Map<(u8, str), Vec<i64>>, files: Map<i64, str>, kind: u8, name: str, tdir: str) -> Option<i64> {
+    let .Some(ids) = m.get_cloned((kind, name.clone())) else { return .None }
+    if ids.len() == 0 { return .None }
+    if ids.len() == 1 { return .Some(ids[0]) }
+    let best: i64 = -1
+    let best_len: u64 = 0
+    let tie = false
+    for cid in ids {
+        let cf = files.get_cloned(cid) ?? ""
+        let d = tpl_shared_len(tdir.clone(), grafel.extract.common.dir_of(cf))
+        if best < 0 || d > best_len {
+            best = cid
+            best_len = d
+            tie = false
+        } else if d == best_len && cid != best {
+            tie = true
+        }
+    }
+    if best < 0 || tie { .None } else { .Some(best) }
+}
+
+fn tpl_class_file(db: bloody.sqlite.Db, id: i64) -> str
+    needs { bloody.sqlite.DbFlat }
+    fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select f.path from node n join file f on f.node = n.file where n.id = ?1")?
+    defer q.finalize()?
+    q.bind_i64(1, id)?
+    if q.step()? { q.column_text(0)?.clone() } else { "".clone() }
+}
+
+fn tpl_method_in(db: bloody.sqlite.Db, class_id: i64, name: str, mut seen: grafel.steps.Seen) -> Option<i64>
+    needs { bloody.sqlite.DbFlat }
+    fails { bloody.sqlite.DbError } {
+    let stack: Vec<i64> = [class_id]
+    let visited: Set<i64> = Set.new()
+    let rounds: u64 = 0
+    while stack.len() > 0 && rounds < 64 {
+        let cid = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        if cid <= 0 || visited.contains(cid) { continue }
+        let _ = visited.insert(cid)
+        let cf = tpl_class_file(db, cid)?
+        if cf != "" { let _ = seen.files.insert(cf) }
+        let q = db.prepare("select id from node where kind = 4 and owner = ?1 and name = ?2 order by line, id limit 1")?
+        defer q.finalize()?
+        q.bind_i64(1, cid)?
+        q.bind_text(2, name.clone())?
+        if q.step()? { return .Some(q.column_i64(0)) }
+        let b = db.prepare("select dst from link where src = ?1 and kind = 3 order by seq")?
+        defer b.finalize()?
+        b.bind_i64(1, cid)?
+        while b.step()? {
+            let d = b.column_i64(0)
+            if d > 0 { stack.push(d) }
+        }
+    }
+    .None
+}
+
+fn tpl_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
+
+fn tpl_put_entity(mut out: std.bytes.Bytes, kind: str, name: str, file: str, qname: str, sub: str, line: u32) {
+    let body = std.bytes.Bytes.new()
+    for s in [kind.clone(), name.clone(), file.clone(), qname.clone(), sub.clone(), "".clone(), grafel.languages.docs_slot_lang(), "".clone()] { tpl_text(mut body, s) }
+    grafel.wire.put_uvarint(mut body, line.to_u64())
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, 0)
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+fn tpl_put_link(mut out: std.bytes.Bytes, l: TplLink) {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(l.from)
+    body.push_bytes(l.to)
+    tpl_text(mut body, l.kind)
+    tpl_text(mut body, "".clone())
+    grafel.wire.put_uvarint(mut body, 2)
+    tpl_text(mut body, "bound".clone())
+    tpl_text(mut body, "cdk".clone())
+    tpl_text(mut body, "line".clone())
+    tpl_text(mut body, "${l.line}")
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+fn tpl_template_name(rel: str) -> str { tpl_base(rel.clone()) }
+
+fn tpl_template_id(rel: str) -> [u8; 16] {
+    grafel.steps.entity_id("SCOPE.Component", tpl_template_name(rel.clone()), rel, "")
+}
+
+fn tpl_add_link(mut links: Vec<TplLink>, mut seen_links: Map<str, bool>, from: [u8; 16], to: [u8; 16], kind: str, line: u32) {
+    let key = "${grafel.wire.hex(from)}|${grafel.wire.hex(to)}|$kind|$line"
+    if seen_links.contains(key.clone()) { return }
+    seen_links.insert(key, true)
+    links.push(TplLink { from: from.clone(), to: to.clone(), kind: kind.clone(), line })
+}
+
+fn tpl_write(root: str, dir: str, out: str) -> grafel.steps.Seen
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
+    let seen = grafel.steps.new_seen()
+    seen.names = []
+    seen.facts.push("selector".clone())
+    seen.facts.push("template".clone())
+    let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
+    defer db.close_keep()?
+    let comps = tpl_db_templates(db)?
+    let sels = tpl_db_selectors(db)?
+    let owners: Map<str, Vec<i64>> = []
+    let comp_line: Map<i64, u32> = []
+    for c in comps {
+        let _ = seen.files.insert(c.file.clone())
+        comp_line.insert(c.id, c.line)
+        let key = c.template.clone()
+        let list: Vec<i64> = match owners.get_cloned(key.clone()) { .Some(v) => v, .None => [] }
+        if !list.contains(c.id) { list.push(c.id) }
+        owners.insert(key, list)
+    }
+    let sel_map: Map<(u8, str), Vec<i64>> = []
+    let sel_files: Map<i64, str> = []
+    for s in sels {
+        let _ = seen.files.insert(s.file.clone())
+        sel_files.insert(s.id, s.file.clone())
+        for part in tpl_selector_parts(s.selector.clone()) {
+            tpl_add_sel(mut sel_map, part.0, part.1.clone(), s.id)
+        }
+    }
+    // Templates sorted, so the bytes of the result do not follow the order of the facts.
+    let tpath: Vec<str> = []
+    for k in owners.keys_view() { tpath.push(k.clone()) }
+    tpath.sort_by { a, b => a.cmp(b) }
+    let ents = std.bytes.Bytes.new()
+    let inputs = std.bytes.Bytes.new()
+    let open_seen: Map<str, bool> = []
+    let open_lines: Vec<str> = []
+    let links: Vec<TplLink> = []
+    let seen_links: Map<str, bool> = []
+    for rel in tpath {
+        let abs = std.path.join(root.clone(), rel.clone())
+        let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(abs.clone())?) } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        match bytes {
+            .None => {
+                inputs.push_str("-\t$abs\n")
+                if !open_seen.contains(rel.clone()) {
+                    open_seen.insert(rel.clone(), true)
+                    open_lines.push("${rel}:1\tcould not be read")
+                }
+            },
+            .Some(b) => {
+                let sum = grafel.wire.hex(std.crypto.sha256(b.view_of()))
+                inputs.push_str("$sum\t$abs\n")
+                let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read_html(b.view_of())?) } catch {
+                    grafel.documents.Bad { line, reason } => {
+                        if !open_seen.contains(rel.clone()) {
+                            open_seen.insert(rel.clone(), true)
+                            open_lines.push("${rel}:${line}\t${reason}")
+                        }
+                        .None
+                    },
+                }
+                let .Some(t) = tree else { continue }
+                let tid = tpl_template_id(rel.clone())
+                tpl_put_entity(mut ents, "SCOPE.Component", tpl_template_name(rel.clone()), rel.clone(), "".clone(), "file", 0)
+                let list = owners.get_cloned(rel.clone()) ?? []
+                for i in 0..list.len() {
+                    let cid = list[i]
+                    let cline = comp_line.get_cloned(cid) ?? 0
+                    if grafel.steps.identity(db, cid)? is .Some(cid_id) {
+                        let code = grafel.lean.link_line_code(cline, cline)
+                        tpl_add_link(mut links, mut seen_links, cid_id, tid, "IMPORTS".clone(), code)
+                    }
+                }
+                let tdir = grafel.extract.common.dir_of(rel.clone())
+                for u in grafel.documents.template_uses(t.clone()) {
+                    if u.kind == grafel.documents.TAG || u.kind == grafel.documents.ATTRIBUTE || u.kind == grafel.documents.PIPE {
+                        if tpl_pick(sel_map, sel_files, u.kind, u.name.clone(), tdir.clone()) is .Some(cid) {
+                            if grafel.steps.identity(db, cid)? is .Some(target) {
+                                let code = grafel.lean.link_line_code(u.line, 0)
+                                tpl_add_link(mut links, mut seen_links, tid, target, "CREATES".clone(), code)
+                            }
+                        }
+                    } else if u.kind == grafel.documents.METHOD {
+                        for i in 0..list.len() {
+                            let cid = list[i]
+                            if tpl_method_in(db, cid, u.name.clone(), mut seen)? is .Some(mid) {
+                                if grafel.steps.identity(db, mid)? is .Some(target) {
+                                    let code = grafel.lean.link_line_code(u.line, 0)
+                                    tpl_add_link(mut links, mut seen_links, tid, target, "CALLS".clone(), code)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
+    let link_bytes = std.bytes.Bytes.new()
+    for l in links { tpl_put_link(mut link_bytes, l) }
+    open_lines.sort_by { a, b => a.cmp(b) }
+    let open_b = std.bytes.Bytes.new()
+    for l in open_lines {
+        open_b.push_str(l.clone())
+        open_b.push_byte('\n')
+    }
+    grafel.facts.write_publish("$out/entities.facts", ents.view_of())?
+    grafel.facts.write_publish("$out/links.facts", link_bytes.view_of())?
+    grafel.facts.write_publish("$out/inputs", inputs.view_of())?
+    grafel.facts.write_publish("$out/open.txt", open_b.view_of())?
+    grafel.facts.write_publish("$out/said.txt", [])?
+    seen
+}
+
+pub fn templates_unit(root: str, dir: str, langs: [str], files: str = "") -> bool
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
+    let names = grafel.files.names(root.clone(), files)?
+    let plan = templates_plan(dir, root, langs, names.view_of())?
+    let .Some(running) = grafel.steps.begin(plan)? else { return false }
+    let out = running.out.clone()
+    let seen = tpl_write(root.clone(), dir.clone(), out)?
+    grafel.steps.end(move running, .Some(seen))?
+    true
+}
