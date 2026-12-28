@@ -1,16 +1,31 @@
-Prices -PUBLISHES_TO-> audit  :10
-Prices.alert -PUBLISHES_TO-> price-alerts  :15
+Prices -PUBLISHES_TO-> audit  :12
+Prices -PUBLISHES_TO-> orders  :17
+Prices -SUBSCRIBES_TO-> events  :23
+Prices -SUBSCRIBES_TO-> prices  :14
+Prices.alert -PUBLISHES_TO-> price-alerts  :28
+Prices.java -IMPORTS-> outside ext:io.smallrye.reactive.messaging.MutinyEmitter  :1
 Prices.java -IMPORTS-> outside ext:jakarta.inject.Inject  :1
 Prices.java -IMPORTS-> outside ext:org.eclipse.microprofile.reactive.messaging.Channel  :1
 Prices.java -IMPORTS-> outside ext:org.eclipse.microprofile.reactive.messaging.Emitter  :1
 Prices.java -IMPORTS-> outside ext:org.eclipse.microprofile.reactive.messaging.Incoming  :1
 Prices.java -IMPORTS-> outside ext:org.eclipse.microprofile.reactive.messaging.Outgoing  :1
-Prices.onPrice -SUBSCRIBES_TO-> price-updates  :12
-field Prices.audit: Emitter<String>  :9
+Prices.onPrice -SUBSCRIBES_TO-> price-updates  :25
+field Prices.audit: Emitter<String>  :11
+field Prices.orders: MutinyEmitter<String>  :11
+field Prices.own: Publisher  :11
+field Prices.prices: Multi<Double>  :11
+field Prices.raw: String  :11
 file Prices.java  -:0  [com.example.messaging]
-function Prices.alert  com/example/messaging/Prices.java:15
-function Prices.onPrice  com/example/messaging/Prices.java:12  [String]
-topic audit  -:10  [reactive-messaging-emitter]
-topic price-alerts  -:15  [reactive-messaging-producer]
-topic price-updates  -:12  [reactive-messaging-consumer]
-type Prices  com/example/messaging/Prices.java:9
+file Publisher.java  -:0  [com.example.messaging]
+function Prices.Prices  com/example/messaging/Prices.java:23  [Multi<String>]
+function Prices.alert  com/example/messaging/Prices.java:28
+function Prices.local  com/example/messaging/Prices.java:31
+function Prices.onPrice  com/example/messaging/Prices.java:25  [String]
+topic audit  -:12  [reactive-messaging-emitter]
+topic events  -:23  [reactive-messaging-consumer]
+topic orders  -:17  [reactive-messaging-emitter]
+topic price-alerts  -:28  [reactive-messaging-producer]
+topic price-updates  -:25  [reactive-messaging-consumer]
+topic prices  -:14  [reactive-messaging-consumer]
+type Prices  com/example/messaging/Prices.java:11
+type Publisher  com/example/messaging/Publisher.java:3

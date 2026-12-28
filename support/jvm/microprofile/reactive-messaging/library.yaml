@@ -1,0 +1,10 @@
+"io.smallrye.mutiny.Multi":
+  methods: {}
+"io.smallrye.reactive.messaging.MutinyEmitter":
+  methods: {}
+"org.eclipse.microprofile.reactive.messaging.Emitter":
+  methods: {}
+"org.reactivestreams.Publisher":
+  methods: {}
+"java.util.concurrent.Flow.Publisher":
+  methods: {}

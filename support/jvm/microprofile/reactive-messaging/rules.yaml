@@ -15,6 +15,15 @@
 - id: reactive-messaging-emitter
   on: field
   annotations: {Channel: {}}
+  implements: [org.eclipse.microprofile.reactive.messaging.Emitter, io.smallrye.reactive.messaging.MutinyEmitter]
   vars: {topic: {args: [value]}}
   emit:
     - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: PUBLISHES_TO}
+
+- id: reactive-messaging-consumer
+  on: field
+  annotations: {Channel: {}}
+  implements: [io.smallrye.mutiny.Multi, org.reactivestreams.Publisher, java.util.concurrent.Flow.Publisher]
+  vars: {topic: {args: [value]}}
+  emit:
+    - {kind: SCOPE.MessageTopic, name: "{topic}", shared: true, in: SUBSCRIBES_TO}

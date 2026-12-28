@@ -250,6 +250,15 @@ priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.N
     }
 }
 
+priv fn ctor_parameter(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
+    let k = t.kind(n)
+    if k != ids.formal_parameter && k != ids.spread_parameter { return false }
+    let parent = t.parent(n)
+    if parent == bloody.treesitter.NONE { return false }
+    let grand = t.parent(parent)
+    grand != bloody.treesitter.NONE && t.kind(grand) == ids.constructor_decl
+}
+
 priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot: [u32], kk: u32, n: u32, mut out: Vec<grafel.wire.Row>) {
     if kk == caps.c_package {
         out.push(grafel.extract.common.mk('P', t, n, t.text(n, src), b"", b""))
@@ -334,6 +343,8 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         }
         let full: Vec<u8> = if nd(slot, caps.c_local_array) != bloody.treesitter.NONE { grafel.extract.common.concat(ty, b"[]") } else { ty }
         let vn = nd(slot, caps.c_var_name)
+        let ctor_param = ctor_parameter(ids, t, n)
+        let value: Vec<u8> = if ctor_param { b"@".to_vec() } else { init }
         out.push(grafel.wire.Row {
             k,
             s: t.start(vn),
@@ -342,7 +353,7 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
             el: 0,
             a: tx(t, src, slot, caps.c_var_name),
             b: full,
-            c: init,
+            c: value,
         })
     } else if kk == caps.c_lambda {
         let arg = t.parent(n)

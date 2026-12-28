@@ -213,18 +213,20 @@ priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
 }
 
 priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], annotations: [u64], path: str, meta: Meta,
-    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     for i in 0..annotations.len() {
         let n = grafel.extract.common.note_of(rows[annotations[i]])?
         on.push_entry(grafel.resolve.java.range_key(n.s, n.e), move n)
     }
+    let unresolved: u64 = 0
     for i in 0..annotations.len() {
         let note = grafel.extract.common.note_of(rows[annotations[i]])?
-        lean_annotated(r, mut w, plan, rules, note, on, path, meta, mut o, mut counts)?
+        unresolved += lean_annotated(r, mut w, plan, rules, note, on, rows, path, meta, mut o, mut counts)?
     }
     lean_class_rules(r, mut w, plan, rules, on, meta, mut o, mut counts)?
+    unresolved
 }
 
 priv fn lean_class_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], on: Map<u64, Vec<grafel.emit.Note>>, meta: Meta,
@@ -266,11 +268,45 @@ priv fn lean_class_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule]
     }
 }
 
+priv fn field_type_rule(rules: [grafel.rules.Rule], name: str) -> bool {
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "field" || ru.implements.len() == 0 { continue }
+        if grafel.linkrules.trigger_index(ru, name.clone()).is_some() { return true }
+    }
+    false
+}
+
+priv fn field_type_text(rows: [grafel.wire.Row], s: u32, e: u32) -> Option<str> {
+    for i in 0..rows.len() {
+        if rows[i].s > s { break }
+        if rows[i].k == 'F' && rows[i].s == s && rows[i].e == e { return .Some(text(rows[i].b)) }
+    }
+    for i in 0..rows.len() {
+        if rows[i].s >= e { break }
+        if rows[i].k == 'V' && rows[i].s >= s && rows[i].c.len() == 1 && rows[i].c[0] == '@' { return .Some(text(rows[i].b)) }
+    }
+    .None
+}
+
+priv fn field_type_names(r: R, mut w: W, rows: [grafel.wire.Row], s: u32, e: u32, t: u32) -> Option<Vec<str>> {
+    let .Some(written) = field_type_text(rows, s, e) else { return .None }
+    let x = typ(r, mut w, written, w.fi, t, [])
+    let x = bound(r, mut w, move x, t)
+    let out: Vec<str> = []
+    if x.p != grafel.types.NONE {
+        out.push(get(r.texts, r.types[x.p.to_u64()].fq))
+    } else if x.l != "" {
+        out.push(x.l.clone())
+    }
+    .Some(out)
+}
+
 priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], note: grafel.emit.Note,
-    on: Map<u64, Vec<grafel.emit.Note>>, path: str, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    on: Map<u64, Vec<grafel.emit.Note>>, rows: [grafel.wire.Row], path: str, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let t = type_at(r, w, note.s)
-    if t == grafel.types.NONE { return }
+    if t == grafel.types.NONE { return 0 }
     let i = t.to_u64()
     let kind = "field"
     let me = plan.typ[i]
@@ -305,6 +341,13 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
         ready.args.push(("$$self_snake", grafel.wire.op(83, [std.bytes.of_str(grafel.extract.common.snake_name(self_name.clone()))])))
     }
     let class_names = super_names(r, t)
+    let has_field_type = false
+    if kind == "field" && field_type_rule(rules, note.name.clone()) {
+        match field_type_names(r, mut w, rows, note.s, note.e, t) {
+            .Some(v) => { class_names = v; has_field_type = true }
+            .None => { class_names = [] }
+        }
+    }
     let class_name = get(r.texts, r.types[i].simple)
     let bad: Option<u64> = .None
     let fi = w.fi
@@ -316,4 +359,13 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     let _ = grafel.linkout.apply_applied(mut o, applied)
     let _ = path
+    if kind != "field" || !has_field_type { return 0 }
+    let ok = false
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "field" || ru.implements.len() == 0 { continue }
+        if grafel.linkrules.trigger_index(ru, note.name.clone()).is_none() { continue }
+        if grafel.linkrules.class_ok(ru, class_notes.view_of(), class_names.view_of(), class_name.clone()) { ok = true }
+    }
+    if ok { 0 } else { 1 }
 }
