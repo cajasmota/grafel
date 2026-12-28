@@ -44,6 +44,11 @@ pub fn files_write(root: str, rules: [FRule], names: [str], out: str) -> grafel.
             .Some(b) => {
                 let sum = grafel.wire.hex(std.crypto.sha256(b.view_of()))
                 inputs.push_str("$sum\t$abs\n")
+                if script_file(rel.clone(), rules) {
+                    let text = std.text.from_utf8_lossy(b.view_of())
+                    if scan_script(rel.clone(), text, mut tables) { read_ok.push(rel.clone()) }
+                    continue
+                }
                 let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read(rel.clone(), b.view_of())?) } catch {
                     grafel.documents.Bad { line, reason } => {
                         open.push("${rel}:$line\t$reason")
@@ -72,13 +77,15 @@ pub fn files_write(root: str, rules: [FRule], names: [str], out: str) -> grafel.
     }
     let table_done: Map<str, bool> = []
     for r in tables {
-        if !table_done.contains(r.table.clone()) {
-            table_done.insert(r.table.clone(), true)
+        for name in [r.table.clone(), r.via.clone()] {
+            if name == "" || table_done.contains(name.clone()) { continue }
+            table_done.insert(name.clone(), true)
             let props: Vec<(str, str)> = []
-            grafel.facts.put_entity(mut ents, "SCOPE.Datastore", r.table.clone(), "", "", "table",
+            grafel.facts.put_entity(mut ents, "SCOPE.Datastore", name, "", "", "table",
                 grafel.languages.docs_slot_lang(), 0, move props)
         }
-        grafel.facts.put_link(mut links, file_id(r.from.clone()), table_id(r.table.clone()), r.kind.clone(), "cdk", r.line)
+        let from = if r.via == "" { file_id(r.from.clone()) } else { table_id(r.via.clone()) }
+        grafel.facts.put_link(mut links, from, table_id(r.table.clone()), r.kind.clone(), "cdk", r.line)
     }
     for r in refs {
         let cands: Vec<str> = by_base.get_cloned(name_in(r.value.clone())) ?? []

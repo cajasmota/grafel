@@ -1,0 +1,4 @@
+# A SQL script is a whole file: what it creates, and what it and its views read and write.
+- id: sql-script
+  endings: [.sql]
+  take: script

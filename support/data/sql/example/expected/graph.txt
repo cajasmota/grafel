@@ -1,0 +1,26 @@
+V1__claims.sql -CREATES-> claim  :1
+V1__claims.sql -CREATES-> v_claim  :2
+V1__claims.sql -READS-> claim  :3
+V1__claims.sql -READS-> org  :1
+V1__claims.sql -WRITES-> claim_log  :3
+V2__duplicate.sql -CREATES-> claim  :1
+V3__refresh.sql -READS-> claim  :3
+V3__refresh.sql -WRITES-> claim_log  :3
+bad_encoding.sql -CREATES-> bad_table  :2
+file V1__claims.sql  -:0
+file V2__duplicate.sql  -:0
+file V3__refresh.sql  -:0
+file bad_encoding.sql  -:0
+file service.py  -:0
+function load  app/service.py:4
+load -CALLS-> outside ext:psycopg.Connection.cursor  :6
+load -CALLS-> outside ext:psycopg.Cursor.execute  :7
+load -CALLS-> outside ext:psycopg.connect  :5
+load -READS-> claim  :7
+service.py -IMPORTS-> outside ext:psycopg  :1
+table bad_table  -:0
+table claim  -:7  [psycopg-sql-reads]
+table claim_log  -:0
+table org  -:0
+table v_claim  -:0
+v_claim -READS-> claim  :2

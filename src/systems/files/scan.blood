@@ -1,8 +1,8 @@
 /// What one file says by the rules: the tables of its SQL, and the names of the files it gives.
 namespace grafel.filetables
 
-/// A file reads or writes a table; `kind` is READS or WRITES.
-pub struct TableRef { from: str, line: u32, kind: str, table: str }
+/// A file reads or writes a table; `kind` is CREATES, READS or WRITES, and `via` is the view that reads or writes it when not the file.
+pub struct TableRef { from: str, via: str, line: u32, kind: str, table: str }
 
 /// A file names another file by the name in `value`; `kind` is the rule's `emit`.
 pub struct NameRef { from: str, line: u32, kind: str, value: str }
@@ -72,16 +72,45 @@ pub fn scan_file(rel: str, t: grafel.documents.Tree, rules: [FRule], mut tables:
                     for write in [false, true] {
                         let kind = if write { "WRITES".clone() } else { "READS".clone() }
                         for table in grafel.linkrules.sql_tables([value.clone()], write) {
-                            tables.push(TableRef { from: rel.clone(), line, kind: kind.clone(), table: table.clone() })
+                            tables.push(TableRef { from: rel.clone(), via: "".clone(), line, kind: kind.clone(), table: table.clone() })
                         }
                     }
                 } else if r.take == "table" {
                     let table = plain_table(value)
-                    if table != "" { tables.push(TableRef { from: rel.clone(), line, kind: r.emit.clone(), table }) }
+                    if table != "" { tables.push(TableRef { from: rel.clone(), via: "".clone(), line, kind: r.emit.clone(), table }) }
                 } else {
                     names.push(NameRef { from: rel.clone(), line, kind: r.emit.clone(), value: value.clone() })
                 }
             }
         }
     }
+}
+
+/// Whether a rule of this file's ending reads it as a whole SQL script.
+pub fn script_file(rel: str, rules: [FRule]) -> bool {
+    for r in rules {
+        if r.take == "script" && ends_in(rel.clone(), r.endings.clone()) { return true }
+    }
+    false
+}
+
+/// Adds what one SQL script creates and what it and its views read and write; true when it says anything.
+pub fn scan_script(rel: str, text: str, mut tables: Vec<TableRef>) -> bool {
+    let said = false
+    for p in grafel.documents.sql_script(text) {
+        let name = grafel.text.after_last(p.name.clone(), '.')
+        let via = if p.made is .Some(.View) && name != "" { name.clone() } else { "" }
+        if (p.made is .Some(.Table) || p.made is .Some(.View)) && name != "" {
+            tables.push(TableRef { from: rel.clone(), via: "".clone(), line: p.line + 1, kind: "CREATES".clone(), table: name.clone() })
+            said = true
+        }
+        for u in p.uses {
+            let table = grafel.text.after_last(u.table.clone(), '.')
+            if table == "" { continue }
+            let kind = if u.write { "WRITES".clone() } else { "READS".clone() }
+            tables.push(TableRef { from: rel.clone(), via: via.clone(), line: u.line + 1, kind, table })
+            said = true
+        }
+    }
+    said
 }

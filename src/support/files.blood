@@ -1,13 +1,13 @@
 /// files.yaml of a folder of support/: where a file of a kind that no language reads holds SQL or the name of another file.
 namespace grafel.support
 
-/// One rule of files.yaml: in a file of one of `endings`, each element named `at` gives `take`.
+/// One rule of files.yaml: in a file of one of `endings`, each element named `at` gives `take`; `script` reads the whole file.
 pub struct FileRule { id: str, endings: Vec<str>, at: str, when: Vec<WhenKey>, from: str, take: str, emit: str }
 
 /// A child of the element that must have one of the texts: `when: {type: [TableInput]}`.
 pub struct WhenKey { key: str, values: Vec<str> }
 
-/// Each rule as the JSON table reads it. `take` is `sql` (the tables of the text), `file` (the file its last path part names) or `table` (the text is a table name).
+/// Each rule as the JSON table reads it. `take` is `sql` (the tables of the text), `script` (a whole SQL file), `file` (the file its last path part names) or `table` (the text is a table name).
 pub fn files_table(rel: str, name: str, bytes: [u8]) -> Table fails { BadSupport } {
     let file = "support/$rel/files.yaml"
     let t = read_doc(file.clone(), bytes)?
@@ -28,26 +28,37 @@ fn file_rule_of(file: str, t: grafel.documents.Tree, n: u32) -> FileRule fails {
         fail BadSupport { why: "$file:$line: a rule is a map of keys" }
     }
     known_keys(file.clone(), t, n, ["id", "endings", "at", "when", "from", "take", "emit"])?
+    let take = text_field(file.clone(), t, n, "take")?
+    let at = if take == "script" { optional_text(file.clone(), t, n, "at")? } else { text_field(file.clone(), t, n, "at")? }
     let r = FileRule {
         id: text_field(file.clone(), t, n, "id")?,
         endings: texts_field(file.clone(), t, n, "endings")?,
-        at: text_field(file.clone(), t, n, "at")?,
+        at,
         when: when_of(file.clone(), t, n)?,
         from: optional_text(file.clone(), t, n, "from")?,
-        take: text_field(file.clone(), t, n, "take")?,
+        take,
         emit: optional_text(file.clone(), t, n, "emit")?,
     }
     let line = grafel.documents.line_at(t, n)
     if r.endings.len() == 0 { fail BadSupport { why: "$file:$line: the rule '${r.id}' has no endings" } }
-    if r.at == "" { fail BadSupport { why: "$file:$line: the rule '${r.id}' has an empty 'at'" } }
+    if r.take == "script" {
+        if r.at != "" || r.from != "" {
+            fail BadSupport { why: "$file:$line: take script reads the whole file; 'at' and 'from' are not allowed with it" }
+        }
+        if r.emit != "" {
+            fail BadSupport { why: "$file:$line: take script gives CREATES, READS and WRITES; 'emit' is not allowed with it" }
+        }
+    } else if r.at == "" {
+        fail BadSupport { why: "$file:$line: the rule '${r.id}' has an empty 'at'" }
+    }
     if r.take == "sql" && r.emit != "" {
         fail BadSupport { why: "$file:$line: take sql gives READS and WRITES; 'emit' is not allowed with it" }
     }
     if (r.take == "file" || r.take == "table") && r.emit == "" {
         fail BadSupport { why: "$file:$line: take ${r.take} needs 'emit', the kind of link, e.g. IMPORTS" }
     }
-    if r.take != "sql" && r.take != "file" && r.take != "table" {
-        fail BadSupport { why: "$file:$line: take is 'sql', 'file' or 'table', not '${r.take}'" }
+    if r.take != "sql" && r.take != "script" && r.take != "file" && r.take != "table" {
+        fail BadSupport { why: "$file:$line: take is 'sql', 'script', 'file' or 'table', not '${r.take}'" }
     }
     r
 }
