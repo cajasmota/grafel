@@ -342,7 +342,16 @@ fn sql_name(toks: [str], start: u64) -> (str, u64) {
     }
     if table == "" { return ("", next) }
     if schema == "" { return (table, next) }
+    if sql_is_catalog(schema.clone()) { return ("", next) }
     ("${schema}.${table}", next)
+}
+
+/// Schemas in which a database describes itself: no table of the application.
+fn sql_is_catalog(schema: str) -> bool {
+    for name in ["information_schema", "pg_catalog", "sys"] {
+        if sql_eq_ci(schema, name) || schema.lower().ends_with(".$name") { return true }
+    }
+    false
 }
 
 fn sql_is_cte(ctes: Map<str, bool>, name: str) -> bool {

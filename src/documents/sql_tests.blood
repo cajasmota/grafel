@@ -49,3 +49,9 @@ test "SQL uses leaves out functions, placeholders, Liquibase statements and plai
     assert sql_test_show(sql_uses("select a file from the list")) == ""
     assert sql_test_show(sql_uses("values (1); (select id from t);")) == ""
 }
+
+test "SQL uses leaves out the tables in which a database describes itself" {
+    let text = "select c.column_name from information_schema.columns c join billing.claim b on b.id = c.id;
+select * from sys.tables; select * from PG_CATALOG.pg_class; select * from systems.item"
+    assert sql_test_show(sql_uses(text)) == "billing.claim read 0;systems.item read 1;"
+}

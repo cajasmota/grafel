@@ -14,3 +14,22 @@
   on: call
   repositories: {Repository: 0, EntityManager: 0}
   writes: [save, insert, update, upsert, delete, remove, softDelete, increment]
+
+# SQL passed to the query of a DataSource, manager, query runner or repository reads and writes the tables it names.
+- id: typeorm-sql-reads
+  on: call
+  methods: [query]
+  receiver_types: ["typeorm.DataSource", "typeorm.EntityManager", "typeorm.QueryRunner", "typeorm.Repository"]
+  vars:
+    table: {arg: 0, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: typeorm-sql-writes
+  on: call
+  methods: [query]
+  receiver_types: ["typeorm.DataSource", "typeorm.EntityManager", "typeorm.QueryRunner", "typeorm.Repository"]
+  vars:
+    table: {arg: 0, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
