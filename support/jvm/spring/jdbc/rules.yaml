@@ -1,0 +1,32 @@
+# SQL given to Spring's JDBC templates reads and writes the tables it names.
+- id: spring-jdbc-reads
+  on: call
+  type: org.springframework.jdbc.core.JdbcTemplate
+  methods: [query, queryForList, queryForMap, queryForObject, queryForRowSet, queryForStream, execute, update, batchUpdate]
+  vars: {table: {arg: 0, take: sql_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: spring-jdbc-writes
+  on: call
+  type: org.springframework.jdbc.core.JdbcTemplate
+  methods: [query, queryForList, queryForMap, queryForObject, queryForRowSet, queryForStream, execute, update, batchUpdate]
+  vars: {table: {arg: 0, take: sql_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: spring-jdbc-reads
+  on: call
+  type: org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+  methods: [query, queryForList, queryForMap, queryForObject, queryForRowSet, queryForStream, execute, update, batchUpdate]
+  vars: {table: {arg: 0, take: sql_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: spring-jdbc-writes
+  on: call
+  type: org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+  methods: [query, queryForList, queryForMap, queryForObject, queryForRowSet, queryForStream, execute, update, batchUpdate]
+  vars: {table: {arg: 0, take: sql_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

@@ -13,3 +13,35 @@
   vars: {table: {self: snake}}
   emit:
     - {kind: SCOPE.Datastore, name: "table:{table}", shared: true, in: MAPS_TO}
+
+- id: jpa-native-query-reads
+  on: call
+  type: jakarta.persistence.EntityManager
+  method: createNativeQuery
+  vars: {table: {arg: 0, take: sql_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: jpa-native-query-writes
+  on: call
+  type: jakarta.persistence.EntityManager
+  method: createNativeQuery
+  vars: {table: {arg: 0, take: sql_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: jpa-native-query-reads
+  on: call
+  type: javax.persistence.EntityManager
+  method: createNativeQuery
+  vars: {table: {arg: 0, take: sql_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: jpa-native-query-writes
+  on: call
+  type: javax.persistence.EntityManager
+  method: createNativeQuery
+  vars: {table: {arg: 0, take: sql_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

@@ -281,7 +281,7 @@ pub fn apply_call(rules: [grafel.rules.Rule], method: str, libs: [str], arg_type
 }
 
 /// The tables of one kind that the SQL texts read or write, without their schema.
-fn sql_tables(strs: [str], write: bool) -> Vec<str> {
+pub fn sql_tables(strs: [str], write: bool) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..strs.len() {
         let uses = grafel.documents.sql_uses(strs[i].clone())

@@ -116,7 +116,11 @@ fn resolve_var(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [
                         else { arg_in_notes(mine, ann, key) }
                     let .Some(e) = expr else { continue }
                     let .Some(c) = const_of(e, v.enum_value, v.take.clone()) else { refused = true; break }
-                    if c.len() > 0 { got = c.clone() }
+                    if v.take == "sql_reads" || v.take == "sql_writes" {
+                        got = grafel.linkrules.sql_tables(c.view_of(), v.take == "sql_writes")
+                    } else if c.len() > 0 {
+                        got = c.clone()
+                    }
                 }
                 if refused { break }
                 if v.join != "" { vals = join_piece(vals, got, v.join.clone()) }

@@ -1,0 +1,38 @@
+ClaimDao.audit -CALLS-> outside ext:org.springframework.jdbc.core.JdbcTemplate.query  :31
+ClaimDao.audit -READS-> claim_audit  :31
+ClaimDao.audit -READS-> claim_log  :31
+ClaimDao.delete -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :39
+ClaimDao.delete -WRITES-> claim_log  :39
+ClaimDao.insert -CALLS-> outside ext:org.springframework.jdbc.core.JdbcTemplate.update  :27
+ClaimDao.insert -READS-> claim_audit  :27
+ClaimDao.insert -WRITES-> claim_log  :27
+ClaimDao.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
+ClaimDao.java -IMPORTS-> outside ext:java.util.Map  :1
+ClaimDao.java -IMPORTS-> outside ext:org.springframework.jdbc.core.JdbcTemplate  :1
+ClaimDao.java -IMPORTS-> outside ext:org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate  :1
+ClaimDao.namedRead -CALLS-> outside ext:java.util.Map.of  :35
+ClaimDao.namedRead -CALLS-> outside ext:org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate.query  :35
+ClaimDao.namedRead -READS-> orders  :35
+ClaimDao.nativeRead -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :43
+ClaimDao.nativeRead -READS-> claim_audit  :43
+ClaimDao.nativeRead -READS-> claim_log  :43
+ClaimDao.unknown -CALLS-> outside ext:org.springframework.jdbc.core.JdbcTemplate.query  :47
+fact ClaimDao.delete calls left out = 1
+fact ClaimDao.nativeRead calls left out = 1
+field ClaimDao.INSERT_SQL: String  :8
+field ClaimDao.SELECT_SQL: String  :8
+field ClaimDao.em: EntityManager  :8
+field ClaimDao.jdbcTemplate: JdbcTemplate  :8
+field ClaimDao.named: NamedParameterJdbcTemplate  :8
+file ClaimDao.java  -:0  [com.example.jdbc]
+function ClaimDao.ClaimDao  com/example/jdbc/ClaimDao.java:20  [JdbcTemplate;NamedParameterJdbcTemplate;EntityManager]
+function ClaimDao.audit  com/example/jdbc/ClaimDao.java:30
+function ClaimDao.delete  com/example/jdbc/ClaimDao.java:38
+function ClaimDao.insert  com/example/jdbc/ClaimDao.java:26  [String]
+function ClaimDao.namedRead  com/example/jdbc/ClaimDao.java:34  [String]
+function ClaimDao.nativeRead  com/example/jdbc/ClaimDao.java:42
+function ClaimDao.unknown  com/example/jdbc/ClaimDao.java:46  [String]
+table claim_audit  -:27  [spring-jdbc-reads]
+table claim_log  -:27  [spring-jdbc-writes]
+table orders  -:35  [spring-jdbc-reads]
+type ClaimDao  com/example/jdbc/ClaimDao.java:8

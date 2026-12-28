@@ -1,0 +1,5 @@
+name: Spring JDBC
+language: java
+type: data
+packages: [org.springframework.jdbc.core, org.springframework.jdbc.core.namedparam]
+uses: []

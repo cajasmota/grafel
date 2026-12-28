@@ -19,4 +19,26 @@ public interface OrderRepository extends BaseRepo<Order> {
     void archive(@Param("customer") String customer, @Param("status") String status);
 
     Order saveOrder(Order order);
+
+    @Query(value = "select a.* from billing.claim_audit a " + "inner join claim_log l on l.id = a.id", nativeQuery = true)
+    List<Order> findHistory();
+
+    @Modifying
+    @Query(value = "update claim_log set status = 'x' where id = ?1", nativeQuery = true)
+    void touchClaim(String id);
+
+    @Query(value = """
+        select o.* from orders o
+        inner join customer c on c.id = o.customer
+        """, nativeQuery = true)
+    List<Order> joined();
+
+    @Query(value = "delete from ghost_log", nativeQuery = false)
+    void notNative();
+
+    @Query(value = "select * from " + table, nativeQuery = true)
+    List<Order> dynamicQuery(String table);
+
+    @Query("select o from Order o where o.id = :id")
+    void jpql(@Param("id") Long id);
 }

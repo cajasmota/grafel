@@ -1,0 +1,14 @@
+namespace grafel.resolve.jlean
+
+fn call_arg(r: R, mut w: W, e: [u8], pos: u32) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
+    let typ_s = ""
+    let strs: Vec<str> = []
+    if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
+        let t = infer(r, mut w, e, pos)?
+        typ_s = grafel.linkrules.type_name(t, { id => get(r.texts, r.types[id.to_u64()].simple) })
+        if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
+            for v in vs { strs.push(v.clone()) }
+        }
+    }
+    grafel.linkrules.CallArg { typ: typ_s, strs, name: "", node: grafel.types.NONE }
+}

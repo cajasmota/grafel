@@ -140,17 +140,22 @@ priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wi
     from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let name = text(x.a)
+    if !grafel.linkrules.call_rule_named(rules, name.clone()) { return }
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
+    let args: Vec<grafel.linkrules.CallArg> = []
+    let kws: Vec<(str, grafel.linkrules.CallArg)> = []
     let bad: Option<u64> = .None
-    let applied = grafel.linkrules.apply_call(rules, name, libs, { idx =>
-        let j = idx + 2
-        if j >= p.len() { return "" }
-        let sp = p.at(j)
-        let t = try { infer(r, mut w, x.b[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
-        grafel.linkrules.type_name(t, { id => get(r.texts, r.types[id.to_u64()].simple) })
-    }, from, x.l, mut counts)?;
+    if p.len() > 2 {
+        for k in 2..p.len() {
+            let a = p.at(k)
+            let arg = try { call_arg(r, mut w, x.b[a.from..a.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.linkrules.CallArg { typ: "", strs: [], name: "", node: grafel.types.NONE } } }
+            args.push(arg)
+        }
+    }
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: name, libs }
+    let applied = grafel.linkrules.apply_call_data(rules, data, mut counts)?
     let _ = grafel.linkout.apply_applied(mut o, applied)
 }
 

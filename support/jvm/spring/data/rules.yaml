@@ -3,3 +3,21 @@
   annotations: {Modifying: {}}
   repositories: {JpaRepository: 0, CrudRepository: 0, ListCrudRepository: 0, PagingAndSortingRepository: 0, MongoRepository: 0, ElasticsearchRepository: 0, ReactiveCrudRepository: 0}
   writes: [save, delete, remove, insert, update]
+
+- id: spring-data-native-query-reads
+  on: method
+  annotations: {Query: {}}
+  vars:
+    table: {args: [value], take: sql_reads}
+    native: {flag_arg: nativeQuery, flag_text: native}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: spring-data-native-query-writes
+  on: method
+  annotations: {Query: {}}
+  vars:
+    table: {args: [value], take: sql_writes}
+    native: {flag_arg: nativeQuery, flag_text: native}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

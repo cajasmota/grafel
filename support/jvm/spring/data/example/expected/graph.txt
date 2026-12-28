@@ -10,10 +10,16 @@ Order -MAPS_TO-> table:orders  :6
 Order.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 Order.java -IMPORTS-> outside ext:javax.persistence.Table  :1
 OrderRepository -EXTENDS-> BaseRepo  :8
+OrderRepository.findHistory -READS-> claim_audit  :23
+OrderRepository.findHistory -READS-> claim_log  :23
 OrderRepository.java -IMPORTS-> outside ext:java.util.List  :1
 OrderRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.Modifying  :1
 OrderRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.Query  :1
 OrderRepository.java -IMPORTS-> outside ext:org.springframework.data.repository.query.Param  :1
+OrderRepository.joined -READS-> customer  :30
+OrderRepository.joined -READS-> orders  :30
+OrderRepository.nativeByStatus -READS-> orders  :14
+OrderRepository.touchClaim -WRITES-> claim_log  :26
 OrderService.allCustomers -CALLS-> outside ext:org.springframework.data.repository.CrudRepository.findAll  :37
 OrderService.allCustomers -READS-> table:customer  :37
 OrderService.allGhosts -CALLS-> outside ext:org.springframework.data.jpa.repository.JpaRepository.findAll  :45
@@ -55,10 +61,16 @@ function Order.getId  com/example/shop/Order.java:13
 function Order.getStatus  com/example/shop/Order.java:15
 function Order.setStatus  com/example/shop/Order.java:16  [String]
 function OrderRepository.archive  com/example/shop/OrderRepository.java:17  [String;String]
+function OrderRepository.dynamicQuery  com/example/shop/OrderRepository.java:39  [String]
+function OrderRepository.findHistory  com/example/shop/OrderRepository.java:23
 function OrderRepository.findByCustomer  com/example/shop/OrderRepository.java:9  [String]
 function OrderRepository.findByStatus  com/example/shop/OrderRepository.java:11  [String]
+function OrderRepository.joined  com/example/shop/OrderRepository.java:30
+function OrderRepository.jpql  com/example/shop/OrderRepository.java:42  [Long]
 function OrderRepository.nativeByStatus  com/example/shop/OrderRepository.java:14  [String]
+function OrderRepository.notNative  com/example/shop/OrderRepository.java:36
 function OrderRepository.saveOrder  com/example/shop/OrderRepository.java:21  [Order]
+function OrderRepository.touchClaim  com/example/shop/OrderRepository.java:26  [String]
 function OrderService.OrderService  com/example/shop/OrderService.java:10  [OrderRepository;CustomerRepository;GhostRepository]
 function OrderService.allCustomers  com/example/shop/OrderService.java:36
 function OrderService.allGhosts  com/example/shop/OrderService.java:44
@@ -68,6 +80,10 @@ function OrderService.byStatus  com/example/shop/OrderService.java:20  [String]
 function OrderService.nativeByStatus  com/example/shop/OrderService.java:24  [String]
 function OrderService.place  com/example/shop/OrderService.java:32  [Order]
 function OrderService.removeCustomer  com/example/shop/OrderService.java:40  [Customer]
+table claim_audit  -:23  [spring-data-native-query-reads]
+table claim_log  -:23  [spring-data-native-query-reads]
+table customer  -:30  [spring-data-native-query-reads]
+table orders  -:14  [spring-data-native-query-reads]
 table table:customer  -:5  [jpa-entity-table]
 table table:orders  -:6  [jpa-table]
 type BaseRepo  com/example/shop/BaseRepo.java:5
