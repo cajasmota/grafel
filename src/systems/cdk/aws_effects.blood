@@ -103,6 +103,7 @@ fn effects(mut it: It, r: u32, spec: u32, props: u32, n: u32) {
         }
     }
     spec_links(mut it, r, spec, props, n)
+    sdk_calls(mut it, spec, props)
     let sources = tstr(it, spec, "sources")
     if sources != "" {
         let v = field_of_val(it, props, sources)

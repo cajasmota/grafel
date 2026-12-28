@@ -1,0 +1,42 @@
+/// The SDK calls a custom resource makes at deploy: a Lambda settings update gives the function its environment.
+namespace grafel.cdk
+
+/// The `calls` of the class that update a function's settings; names are lowercased so `lambda` and `Lambda` agree.
+/// An unknown function is said in the report and gets nothing: a guess would give a wrong link.
+fn sdk_calls(mut it: It, spec: u32, props: u32) {
+    let names = items_of(it, field_of_val(it, spec, "calls")) ?? []
+    for k in names {
+        let key = known_str(it, k) ?? ""
+        let call = field_of_val(it, props, key)
+        let service = grafel.syntax.ascii_lower(known_str(it, field_of_val(it, call, "service")) ?? "")
+        let action = grafel.syntax.ascii_lower(known_str(it, field_of_val(it, call, "action")) ?? "")
+        if service != "lambda" || action != "updatefunctionconfiguration" { continue }
+        let params = field_of_val(it, call, "parameters")
+        let fns: Vec<u32> = []
+        for f in targets_of(mut it, field_of_val(it, params, "FunctionName"), 0) {
+            if it.res[f.to_u64()].kind == "function" { fns.push(f) }
+        }
+        if fns.len() == 0 {
+            report(mut it, "a custom resource that updates the settings of a function that is not known")
+            continue
+        }
+        let vars: Vec<At> = []
+        walk_path(mut it, params, "Environment.Variables".split("."), 0, 0, 0, "", mut vars)
+        for x in 0..vars.len() {
+            for f in 0..fns.len() {
+                if it.cond == "" { drop_settings(mut it, fns[f], vars[x].v) }
+                env_entries(mut it, fns[f], vars[x].v)
+            }
+        }
+    }
+}
+
+/// The call replaces the settings it names: what the function had under these names goes.
+fn drop_settings(mut it: It, f: u32, env: u32) {
+    let .Obj(o) = get(it, env) else { return }
+    let names: Vec<str> = []
+    for e in it.objs[o.to_u64()].entries { names.push(e.key.clone()) }
+    let kept: Vec<(u32, str, u32)> = []
+    for x in it.envs { if x.0 != f || !names.contains(x.1.clone()) { kept.push(x.clone()) } }
+    it.envs = kept
+}

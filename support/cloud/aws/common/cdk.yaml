@@ -31,7 +31,8 @@ classes:
   "core.CfnResource": {}
   "core.CfnMapping": {}
   "core.Tags": {}
-  "custom-resources.AwsCustomResource": {}
+  "custom-resources.AwsCustomResource":
+    "calls": ["onCreate", "onUpdate"]
   "custom-resources.Provider": {}
 methods:
   "any":

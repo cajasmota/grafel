@@ -19,61 +19,67 @@ ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sns.Subscription
 ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sns.Topic.fromTopicArn  :22
 ConsumersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-sqs.Queue.fromQueueArn  :21
 Delivered -TRIGGERS-> NotifyFn  :63
+DispatchMachine -PASSES_NAME-> StartFn  :82
+DispatchMachine -PASSES_NAME-> UnusedFn  :88
 DropFn -RUNS-> fileDrop  :7
 Dumps -SENDS_TO-> Extra  :54
 EnrichFn -RUNS-> enrich  :7
 Extra -TRIGGERS-> AuditFn  :34
-FlowsStack -EXTENDS-> outside ext:Stack  :14
-FlowsStack.constructor -CALLS-> handlerFn  :18
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib.Fn.sub  :30
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadData  :89
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-ecs.ContainerImage.fromRegistry  :88
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-ecs.FargateTaskDefinition.addContainer  :88
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-events.Schedule.expression  :71
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda-nodejs.NodejsFunction.addEnvironment  :73
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions-tasks.LambdaInvoke.addCatch  :46
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions-tasks.LambdaInvoke.next  :60
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Chain.start  :67
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Choice.when  :60
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Condition.booleanEquals  :60
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.DefinitionBody.fromChainable  :63
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.DefinitionBody.fromFile  :39
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Map.itemProcessor  :51
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Parallel.branch  :53
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.StateMachine.grantStartExecution  :72
-FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.WaitTime.duration  :59
-FlowsStack.constructor -CALLS-> outside ext:node:path.join  :32
+FlowsStack -EXTENDS-> outside ext:Stack  :15
+FlowsStack.constructor -CALLS-> handlerFn  :19
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib.Fn.importValue  :92
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib.Fn.sub  :31
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadData  :114
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-ecs.ContainerImage.fromRegistry  :113
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-ecs.FargateTaskDefinition.addContainer  :113
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-events.Schedule.expression  :72
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda-nodejs.NodejsFunction.addEnvironment  :74
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions-tasks.LambdaInvoke.addCatch  :47
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions-tasks.LambdaInvoke.next  :61
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Chain.start  :68
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Choice.when  :61
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Condition.booleanEquals  :61
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.DefinitionBody.fromChainable  :64
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.DefinitionBody.fromFile  :40
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Map.itemProcessor  :52
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.Parallel.branch  :54
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.StateMachine.grantStartExecution  :73
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-stepfunctions.WaitTime.duration  :60
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/custom-resources.AwsCustomResourcePolicy.fromSdkCalls  :84
+FlowsStack.constructor -CALLS-> outside ext:aws-cdk-lib/custom-resources.PhysicalResourceId.of  :83
+FlowsStack.constructor -CALLS-> outside ext:node:path.join  :33
 Inbox -TRIGGERS-> DropFn  :50
 IntakeFn -RUNS-> intake  :7
-Ledger -PASSES_NAME-> Sweeper  :88
-Night -TRIGGERS-> NightlyFlow  :71
-NightlyFlow -TRIGGERS-> OrderFlow  :68
+Ledger -PASSES_NAME-> Sweeper  :113
+Night -TRIGGERS-> NightlyFlow  :72
+NightlyFlow -TRIGGERS-> OrderFlow  :69
 NotifyFn -RUNS-> notify  :7
 NotifyFn -SENDS_TO-> parcel-intake  :69
-OrderFlow -MAY_WRITE-> Ledger  :49
-OrderFlow -PASSES_NAME-> UnusedFn  :73
-OrderFlow -SENDS_TO-> Failures  :45
-OrderFlow -SENDS_TO-> Notices  :54
-OrderFlow -TRIGGERS-> ChargeFn  :44
-OrderFlow -TRIGGERS-> ReserveFn  :43
-OrderFlow -TRIGGERS-> ShipFn  :51
-OrderPipe -TRIGGERS-> EnrichFn  :82
-OrderPipe -TRIGGERS-> OrderFlow  :83
-Orders -TRIGGERS-> OrderPipe  :80
+OrderFlow -MAY_WRITE-> Ledger  :50
+OrderFlow -PASSES_NAME-> UnusedFn  :74
+OrderFlow -SENDS_TO-> Failures  :46
+OrderFlow -SENDS_TO-> Notices  :55
+OrderFlow -TRIGGERS-> ChargeFn  :45
+OrderFlow -TRIGGERS-> ReserveFn  :44
+OrderFlow -TRIGGERS-> ShipFn  :52
+OrderPipe -TRIGGERS-> EnrichFn  :107
+OrderPipe -TRIGGERS-> OrderFlow  :108
+Orders -TRIGGERS-> OrderPipe  :105
 Raw -TRIGGERS-> AuditFn  :36
 RefundFn -RUNS-> refund  :7
 RelicFn -RUNS-> charge  :7
 ReserveFn -RUNS-> reserve  :7
-ReturnsAsText -SENDS_TO-> Notices  :33
-ReturnsAsText -TRIGGERS-> RefundFn  :33
-ReturnsFlow -SENDS_TO-> Notices  :38
-ReturnsFlow -TRIGGERS-> RefundFn  :38
+ReturnsAsText -SENDS_TO-> Notices  :34
+ReturnsAsText -TRIGGERS-> RefundFn  :34
+ReturnsFlow -SENDS_TO-> Notices  :39
+ReturnsFlow -TRIGGERS-> RefundFn  :39
 RowFn -RUNS-> rowChange  :7
 ShipFn -RUNS-> ship  :7
-Sweeper -MAY_READ-> Ledger  :89
+StartFn -RUNS-> start  :7
+Sweeper -MAY_READ-> Ledger  :114
 TracedFn -RUNS-> traced  :7
 UnusedFn -RUNS-> unused  :7
-UnusedFn -SENDS_TO-> OrderFlow  :72
+UnusedFn -SENDS_TO-> OrderFlow  :73
 app.ts -CREATES-> ChannelsStack  :9
 app.ts -CREATES-> ConsumersStack  :10
 app.ts -CREATES-> FlowsStack  :11
@@ -123,6 +129,12 @@ fact Delivered app = bin/app.ts
 fact Delivered app_stages = -
 fact Delivered path = Consumers/Delivered
 fact Delivered pattern = {"source":["parcel.tracking"],"detailType":["Delivered"]}
+fact DispatchMachine app = bin/app.ts
+fact DispatchMachine app_stages = -
+fact DispatchMachine env = DISPATCH_ARN
+fact DispatchMachine env = STATE_MACHINE_ARN
+fact DispatchMachine path = Flows/DispatchMachine
+fact DispatchMachine states = Dispatch
 fact DropFn app = bin/app.ts
 fact DropFn app_stages = -
 fact DropFn note = handler=lib/fn.ts:8
@@ -140,7 +152,7 @@ fact Extra path = Consumers/Extra
 fact Failures app = bin/app.ts
 fact Failures app_stages = -
 fact Failures path = Flows/Failures
-fact FlowsStack.constructor calls left out = 11
+fact FlowsStack.constructor calls left out = 12
 fact Inbox app = bin/app.ts
 fact Inbox app_stages = -
 fact Inbox path = Consumers/Inbox
@@ -173,7 +185,7 @@ fact NotifyFn app_stages = -
 fact NotifyFn file = lib/consumers-stack.ts
 fact NotifyFn note = handler=lib/fn.ts:8
 fact NotifyFn path = Consumers/NotifyFn
-fact OrderFlow also = lib/flows-stack.ts:55
+fact OrderFlow also = lib/flows-stack.ts:56
 fact OrderFlow app = bin/app.ts
 fact OrderFlow app_stages = -
 fact OrderFlow env = ORDER_FLOW_ARN
@@ -245,7 +257,12 @@ fact ShipFn app = bin/app.ts
 fact ShipFn app_stages = -
 fact ShipFn note = handler=lib/fn.ts:8
 fact ShipFn path = Flows/ShipFn
-fact Sweeper also = lib/flows-stack.ts:90
+fact StartFn app = bin/app.ts
+fact StartFn app_stages = -
+fact StartFn note = handler=lib/fn.ts:8
+fact StartFn path = Flows/StartFn
+fact StartFn vars = STATE_MACHINE_ARN=Flows/DispatchMachine.stateMachineArn
+fact Sweeper also = lib/flows-stack.ts:115
 fact Sweeper app = bin/app.ts
 fact Sweeper app_stages = -
 fact Sweeper path = Flows/Sweeper
@@ -261,6 +278,7 @@ fact UnusedFn file = lib/flows-stack.ts
 fact UnusedFn note = handler=lib/fn.ts:8
 fact UnusedFn path = Flows/UnusedFn
 fact UnusedFn vars = ORDER_FLOW_ARN=Flows/OrderFlow.stateMachineArn
+DISPATCH_ARN=Flows/DispatchMachine.stateMachineArn
 fact parcel-bus app = bin/app.ts
 fact parcel-bus app_stages = -
 fact parcel-bus path = Channels/Bus
@@ -279,7 +297,10 @@ fact parcels app_stages = -
 fact parcels env = PARCELS_TABLE
 fact parcels file = lib/consumers-stack.ts
 fact parcels path = Channels/Parcels
+fact start file = lambdas/handlers.ts
+fact start for = StartFn
 field app.ts.app: -  :0
+field handlers.ts.sfn: -  :0
 field names.ts.suffix: -  :0
 file app.ts  -:0
 file channels-stack.ts  -:0
@@ -298,6 +319,7 @@ flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-pipes  :1
 flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
 flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-stepfunctions  :1
 flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-stepfunctions-tasks  :1
+flows-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/custom-resources  :1
 flows-stack.ts -IMPORTS-> outside ext:constructs  :1
 flows-stack.ts -IMPORTS-> outside ext:node:path  :1
 fn.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
@@ -305,21 +327,23 @@ fn.ts -IMPORTS-> outside ext:constructs  :1
 fn.ts -IMPORTS-> outside ext:node:path  :1
 function ChannelsStack.constructor  lib/channels-stack.ts:10
 function ConsumersStack.constructor  lib/consumers-stack.ts:17
-function FlowsStack.constructor  lib/flows-stack.ts:15
-function audit  lambdas/handlers.ts:2
-function charge  lambdas/handlers.ts:6
-function enrich  lambdas/handlers.ts:10
-function fileDrop  lambdas/handlers.ts:4
+function FlowsStack.constructor  lib/flows-stack.ts:16
+function audit  lambdas/handlers.ts:6
+function charge  lambdas/handlers.ts:10
+function enrich  lambdas/handlers.ts:14
+function fileDrop  lambdas/handlers.ts:8
 function handlerFn  lib/fn.ts:5
-function intake  lambdas/handlers.ts:1
-function notify  lambdas/handlers.ts:9
-function refund  lambdas/handlers.ts:8
-function reserve  lambdas/handlers.ts:5
-function rowChange  lambdas/handlers.ts:3
-function ship  lambdas/handlers.ts:7
-function traced  lambdas/handlers.ts:12
-function unused  lambdas/handlers.ts:11
+function intake  lambdas/handlers.ts:5
+function notify  lambdas/handlers.ts:13
+function refund  lambdas/handlers.ts:12
+function reserve  lambdas/handlers.ts:9
+function rowChange  lambdas/handlers.ts:7
+function ship  lambdas/handlers.ts:11
+function start  lambdas/handlers.ts:17
+function traced  lambdas/handlers.ts:16
+function unused  lambdas/handlers.ts:15
 handlerFn -CALLS-> outside ext:node:path.join  :7
+handlers.ts -IMPORTS-> outside ext:@aws-sdk/client-sfn  :1
 job AuditFn  lib/fn.ts:6
 job ChargeFn  lib/fn.ts:6
 job DropFn  lib/fn.ts:6
@@ -331,14 +355,16 @@ job RelicFn  lib/fn.ts:6
 job ReserveFn  lib/fn.ts:6
 job RowFn  lib/fn.ts:6
 job ShipFn  lib/fn.ts:6
-job Sweeper  lib/flows-stack.ts:87
+job StartFn  lib/fn.ts:6
+job Sweeper  lib/flows-stack.ts:112
 job TracedFn  lib/fn.ts:6
 job UnusedFn  lib/fn.ts:6
-machine NightlyFlow  lib/flows-stack.ts:66
-machine OrderFlow  lib/flows-stack.ts:62
-machine Returns  lib/flows-stack.ts:28
-machine ReturnsAsText  lib/flows-stack.ts:33
-machine ReturnsFlow  lib/flows-stack.ts:38
+machine DispatchMachine  lib/flows-stack.ts:77
+machine NightlyFlow  lib/flows-stack.ts:67
+machine OrderFlow  lib/flows-stack.ts:63
+machine Returns  lib/flows-stack.ts:29
+machine ReturnsAsText  lib/flows-stack.ts:34
+machine ReturnsFlow  lib/flows-stack.ts:39
 parcel-events -SENDS_TO-> Extra  :39
 parcel-events -SENDS_TO-> L1Queue  :42
 parcel-events -SENDS_TO-> Raw  :40
@@ -346,24 +372,26 @@ parcel-intake -TRIGGERS-> IntakeFn  :29
 parcels -PASSES_NAME-> IntakeFn  :28
 parcels -TRIGGERS-> RowFn  :47
 schedule Delivered  lib/consumers-stack.ts:60
-schedule Night  lib/flows-stack.ts:71
-schedule OrderPipe  lib/flows-stack.ts:78
+schedule Night  lib/flows-stack.ts:72
+schedule OrderPipe  lib/flows-stack.ts:103
+start -CALLS-> outside ext:@aws-sdk/client-sfn.SFNClient.send  :18
+start -SENDS_TO-> DispatchMachine  :18
 table Archive  lib/consumers-stack.ts:51
 table Dumps  lib/consumers-stack.ts:53
 table Inbox  lib/consumers-stack.ts:48
-table Ledger  lib/flows-stack.ts:25
+table Ledger  lib/flows-stack.ts:26
 table Scans  lib/channels-stack.ts:18
 table parcels  lib/channels-stack.ts:13
 topic AuditQueue  lib/channels-stack.ts:21
 topic Extra  lib/consumers-stack.ts:33
-topic Failures  lib/flows-stack.ts:24
+topic Failures  lib/flows-stack.ts:25
 topic L1Queue  lib/consumers-stack.ts:41
-topic Notices  lib/flows-stack.ts:23
-topic Orders  lib/flows-stack.ts:77
+topic Notices  lib/flows-stack.ts:24
+topic Orders  lib/flows-stack.ts:102
 topic Raw  lib/consumers-stack.ts:35
 topic parcel-bus  lib/channels-stack.ts:22
 topic parcel-events  lib/channels-stack.ts:19
 topic parcel-intake  lib/channels-stack.ts:20
 type ChannelsStack  lib/channels-stack.ts:9
 type ConsumersStack  lib/consumers-stack.ts:16
-type FlowsStack  lib/flows-stack.ts:14
+type FlowsStack  lib/flows-stack.ts:15

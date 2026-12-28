@@ -7,6 +7,7 @@ import { Queue } from 'aws-cdk-lib/aws-sqs';
 import { CfnStateMachine, Chain, Choice, Condition, DefinitionBody, Fail, Map, Parallel, Pass, StateMachine, Succeed, Wait, WaitTime } from 'aws-cdk-lib/aws-stepfunctions';
 import { CallAwsService, DynamoPutItem, LambdaInvoke, SqsSendMessage, StepFunctionsStartExecution } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
+import { AwsCustomResource, AwsCustomResourcePolicy, AwsSdkCall, PhysicalResourceId } from 'aws-cdk-lib/custom-resources';
 import { SfnStateMachine } from 'aws-cdk-lib/aws-events-targets';
 import { Construct } from 'constructs';
 import { handlerFn } from './fn';
@@ -71,6 +72,30 @@ export class FlowsStack extends Stack {
     new Rule(this, 'Night', { schedule: Schedule.expression('rate(1 day)'), targets: [new SfnStateMachine(nightly)] });
     order.grantStartExecution(unusedFn);
     unusedFn.addEnvironment('ORDER_FLOW_ARN', order.stateMachineArn);
+
+    // case 12: a custom resource sets the settings of a Lambda after the machine exists (machine and Lambda need each other).
+    const dispatch = new StateMachine(this, 'DispatchMachine', {
+      definitionBody: DefinitionBody.fromChainable(new Pass(this, 'Dispatch')),
+    });
+    const starterFn = handlerFn(this, 'StartFn', 'start', { environment: { STATE_MACHINE_ARN: '' } });
+    const startCall: AwsSdkCall = { service: 'Lambda', action: 'updateFunctionConfiguration',
+      parameters: { FunctionName: starterFn.functionName, Environment: { Variables: { ...this.node.tryGetContext('env'), STATE_MACHINE_ARN: dispatch.stateMachineArn } } },
+      physicalResourceId: PhysicalResourceId.of('start') };
+    new AwsCustomResource(this, 'UpdateStartEnv', { onCreate: startCall, onUpdate: startCall, policy: AwsCustomResourcePolicy.fromSdkCalls({ resources: AwsCustomResourcePolicy.ANY_RESOURCE }) });
+
+    // case 13: the edges: only onUpdate, names written otherwise, a function that is not known, and another action.
+    const lower: AwsSdkCall = { service: 'lambda', action: 'UpdateFunctionConfiguration',
+      parameters: { FunctionName: unusedFn.functionName, Environment: { Variables: { DISPATCH_ARN: dispatch.stateMachineArn } } },
+      physicalResourceId: PhysicalResourceId.of('lower') };
+    new AwsCustomResource(this, 'LowerEnv', { onUpdate: lower, policy: AwsCustomResourcePolicy.fromSdkCalls({ resources: AwsCustomResourcePolicy.ANY_RESOURCE }) });
+    const unknown: AwsSdkCall = { service: 'Lambda', action: 'updateFunctionConfiguration',
+      parameters: { FunctionName: Fn.importValue('hub-start-name'), Environment: { Variables: { DISPATCH_ARN: dispatch.stateMachineArn } } },
+      physicalResourceId: PhysicalResourceId.of('unknown') };
+    new AwsCustomResource(this, 'UnknownEnv', { onCreate: unknown, policy: AwsCustomResourcePolicy.fromSdkCalls({ resources: AwsCustomResourcePolicy.ANY_RESOURCE }) });
+    const other: AwsSdkCall = { service: 'Lambda', action: 'invoke',
+      parameters: { FunctionName: unusedFn.functionName, Environment: { Variables: { OTHER_ARN: dispatch.stateMachineArn } } },
+      physicalResourceId: PhysicalResourceId.of('other') };
+    new AwsCustomResource(this, 'OtherAction', { onCreate: other, policy: AwsCustomResourcePolicy.fromSdkCalls({ resources: AwsCustomResourcePolicy.ANY_RESOURCE }) });
 
     // case 10: a pipe with its source, filter, enrichment and target.
     const enrichFn = handlerFn(this, 'EnrichFn', 'enrich');
