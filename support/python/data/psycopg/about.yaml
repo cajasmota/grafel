@@ -1,0 +1,5 @@
+name: Psycopg
+language: python
+type: data
+packages: [psycopg, psycopg2]
+uses: []

@@ -1,0 +1,54 @@
+conn_read -CALLS-> outside ext:psycopg.Connection.execute  :40
+conn_read -CALLS-> outside ext:psycopg.connect  :39
+conn_read -READS-> claim_audit  :40
+field service.py.READ_SQL: -  :0
+file __init__.py  -:0
+file service.py  -:0
+function Executor.execute  app/service.py:56
+function conn_read  app/service.py:38
+function no_table  app/service.py:65
+function other_type  app/service.py:60
+function read_fstring  app/service.py:43
+function read_many  app/service.py:26
+function read_top  app/service.py:13
+function read_unknown  app/service.py:49
+function save  app/service.py:7
+function write_local  app/service.py:19
+function write_many  app/service.py:32
+no_table -CALLS-> outside ext:psycopg.Connection.cursor  :67
+no_table -CALLS-> outside ext:psycopg.Cursor.execute  :68
+no_table -CALLS-> outside ext:psycopg.connect  :66
+other_type -CALLS-> Executor.execute  :62
+other_type -CREATES-> Executor  :61
+read_fstring -CALLS-> outside ext:psycopg.Connection.cursor  :45
+read_fstring -CALLS-> outside ext:psycopg.Cursor.execute  :46
+read_fstring -CALLS-> outside ext:psycopg.connect  :44
+read_many -CALLS-> outside ext:psycopg2.Connection.cursor  :28
+read_many -CALLS-> outside ext:psycopg2.Cursor.executemany  :29
+read_many -CALLS-> outside ext:psycopg2.connect  :27
+read_many -READS-> claim_audit  :29
+read_top -CALLS-> outside ext:psycopg.Connection.cursor  :15
+read_top -CALLS-> outside ext:psycopg.Cursor.execute  :16
+read_top -CALLS-> outside ext:psycopg.connect  :14
+read_top -READS-> claim_log  :16
+read_unknown -CALLS-> outside ext:psycopg.Connection.cursor  :51
+read_unknown -CALLS-> outside ext:psycopg.Cursor.execute  :52
+read_unknown -CALLS-> outside ext:psycopg.connect  :50
+save -CALLS-> outside ext:psycopg.Connection.cursor  :9
+save -CALLS-> outside ext:psycopg.Cursor.execute  :10
+save -CALLS-> outside ext:psycopg.connect  :8
+save -READS-> claim_audit  :10
+save -WRITES-> claim_log  :10
+service.py -IMPORTS-> outside ext:psycopg  :1
+service.py -IMPORTS-> outside ext:psycopg2  :1
+table claim_audit  -:10  [psycopg-sql-reads]
+table claim_log  -:10  [psycopg-sql-writes]
+type Executor  app/service.py:55
+write_local -CALLS-> outside ext:psycopg.Connection.cursor  :21
+write_local -CALLS-> outside ext:psycopg.Cursor.execute  :23
+write_local -CALLS-> outside ext:psycopg.connect  :20
+write_local -WRITES-> claim_log  :23
+write_many -CALLS-> outside ext:psycopg2.Connection.cursor  :34
+write_many -CALLS-> outside ext:psycopg2.Cursor.executemany  :35
+write_many -CALLS-> outside ext:psycopg2.connect  :33
+write_many -WRITES-> claim_log  :35

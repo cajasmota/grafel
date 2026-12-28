@@ -648,7 +648,21 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>
         found = field(mut r, recv, text(e[p.at(1).from..p.at(1).to]))?
     } else {
         need(p, 1)?
-        let b = binding(r, r.fi, text(e[p.at(0).from..p.at(0).to]))
+        let nm = text(e[p.at(0).from..p.at(0).to])
+        let c = visible(r, nm.clone(), pos)
+        if c.len() > 0 {
+            c.sort_by { a, b => a.e.cmp(b.e).then(b.s.cmp(a.s)) }
+            for k in 0..c.len() {
+                if c[k].e != c[0].e { break }
+                let (written, value, at) = local_row(r, nm.clone(), c[k].i)
+                if written == "" && value.len() > 0 {
+                    let got = consts(mut r, value, at, false, d + 1)?
+                    if got is .Some(v) { return .Some(v) }
+                }
+            }
+            return .None
+        }
+        let b = binding(r, r.fi, nm)
         if b.lib == "" && b.f != grafel.types.NONE { found = field(mut r, grafel.types.project(module_of(r, b.f), []), b.name)? }
     }
     if found is .Some(f) { return field_value(mut r, f, d)? }

@@ -1,0 +1,24 @@
+"psycopg":
+  methods:
+    "connect": "psycopg.Connection"
+"psycopg.Connection":
+  methods:
+    "cursor": "psycopg.Cursor"
+    "execute": "any"
+    "executemany": "any"
+"psycopg.Cursor":
+  methods:
+    "execute": "any"
+    "executemany": "any"
+"psycopg2":
+  methods:
+    "connect": "psycopg2.Connection"
+"psycopg2.Connection":
+  methods:
+    "cursor": "psycopg2.Cursor"
+    "execute": "any"
+    "executemany": "any"
+"psycopg2.Cursor":
+  methods:
+    "execute": "any"
+    "executemany": "any"

@@ -1,0 +1,22 @@
+# SQL passed to execute or executemany reads and writes the tables it names.
+- id: psycopg-sql-reads
+  on: call
+  methods: [execute, executemany]
+  receiver_types: ["psycopg.Cursor", "psycopg.Connection", "psycopg2.Cursor", "psycopg2.Connection"]
+  vars:
+    table:
+      arg: 0
+      take: sql_reads
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: psycopg-sql-writes
+  on: call
+  methods: [execute, executemany]
+  receiver_types: ["psycopg.Cursor", "psycopg.Connection", "psycopg2.Cursor", "psycopg2.Connection"]
+  vars:
+    table:
+      arg: 0
+      take: sql_writes
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

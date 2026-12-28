@@ -1,0 +1,16 @@
+file __init__.py  -:0
+file service.py  -:0
+function load  app/service.py:4
+function local_write  app/service.py:11
+load -CALLS-> outside ext:redshift_connector.Connection.cursor  :6
+load -CALLS-> outside ext:redshift_connector.Cursor.execute  :7
+load -CALLS-> outside ext:redshift_connector.Cursor.executemany  :8
+load -CALLS-> outside ext:redshift_connector.connect  :5
+load -READS-> orders  :7
+load -WRITES-> orders  :8
+local_write -CALLS-> outside ext:redshift_connector.Connection.cursor  :13
+local_write -CALLS-> outside ext:redshift_connector.Cursor.execute  :15
+local_write -CALLS-> outside ext:redshift_connector.connect  :12
+local_write -WRITES-> orders  :15
+service.py -IMPORTS-> outside ext:redshift_connector  :1
+table orders  -:7  [redshift-connector-sql-reads]

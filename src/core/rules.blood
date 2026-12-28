@@ -54,7 +54,7 @@ pub fn is_entity_kind(k: str) -> bool {
 
 /// The link kinds the Go loader accepts (reference/go-java/emit.go line 16), then those of CDK (docs/formats.md).
 pub fn is_link_kind(k: str) -> bool {
-    k == "CONTAINS" || k == "CALLS" || k == "MAY_CALL" || k == "IMPORTS" || k == "EXTENDS" || k == "IMPLEMENTS" || k == "CREATES" || k == "ROUTES_TO" || k == "SUBSCRIBES_TO" || k == "PUBLISHES_TO" || k == "MAPS_TO" || k == "RUNS" || k == "TRIGGERS" || k == "MAY_READ" || k == "MAY_WRITE" || k == "SENDS_TO" || k == "PASSES_NAME"
+    k == "CONTAINS" || k == "CALLS" || k == "MAY_CALL" || k == "IMPORTS" || k == "EXTENDS" || k == "IMPLEMENTS" || k == "CREATES" || k == "ROUTES_TO" || k == "SUBSCRIBES_TO" || k == "PUBLISHES_TO" || k == "MAPS_TO" || k == "RUNS" || k == "TRIGGERS" || k == "READS" || k == "WRITES" || k == "MAY_READ" || k == "MAY_WRITE" || k == "SENDS_TO" || k == "PASSES_NAME"
 }
 
 // ---- rule files: a top-level array of rule objects ----
@@ -344,8 +344,9 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
         parts.push(Part { on_class: false, annotation: "", args: args })
     }
     if has_arg && has_param { fail BadRule { file: file.clone(), why: "$vw: has both 'arg' and 'param'; give one" } }
-    if take != "" && take != "type" && take != "string" && take != "name" && take != "receiver_topic" {
-        fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the takes are type, string, name and receiver_topic" }
+    if take != "" && take != "type" && take != "string" && take != "name" && take != "receiver_topic"
+        && take != "sql_reads" && take != "sql_writes" {
+        fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the takes are type, string, name, receiver_topic, sql_reads and sql_writes" }
     }
     if take != "" && !has_arg && !has_param && keyword == "" && !receiver && parts.len() == 0 {
         fail BadRule { file: file.clone(), why: "$vw: 'take' needs an argument source" }

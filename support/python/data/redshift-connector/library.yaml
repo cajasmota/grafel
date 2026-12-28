@@ -1,0 +1,12 @@
+"redshift_connector":
+  methods:
+    "connect": "redshift_connector.Connection"
+"redshift_connector.Connection":
+  methods:
+    "cursor": "redshift_connector.Cursor"
+    "execute": "any"
+    "executemany": "any"
+"redshift_connector.Cursor":
+  methods:
+    "execute": "any"
+    "executemany": "any"

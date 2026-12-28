@@ -280,6 +280,29 @@ pub fn apply_call(rules: [grafel.rules.Rule], method: str, libs: [str], arg_type
     out
 }
 
+/// The tables of one kind that the SQL texts read or write, without their schema.
+fn sql_tables(strs: [str], write: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..strs.len() {
+        let uses = grafel.documents.sql_uses(strs[i].clone())
+        for j in 0..uses.len() {
+            if uses[j].write != write { continue }
+            let table = table_without_schema(uses[j].table.clone())
+            if table != "" && !out.contains(table.clone()) { out.push(table) }
+        }
+    }
+    out
+}
+
+fn table_without_schema(name: str) -> str {
+    let cut: u64 = 0
+    let dot = false
+    for i in 0..name.len() {
+        if name.byte(i) == '.' { cut = i; dot = true }
+    }
+    if dot { name[cut + 1..name.len()].clone() } else { name }
+}
+
 /// Whether a rule for calls knows this name: only then are a call's arguments worth reading.
 pub fn call_rule_named(rules: [grafel.rules.Rule], name: str) -> bool {
     for i in 0..rules.len() {
@@ -336,6 +359,8 @@ pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: M
                         if a_name != "" { vals.push(a_name.clone()) }
                     } else if v.take == "string" {
                         for si in 0..data.kws[ki].1.strs.len() { vals.push(data.kws[ki].1.strs[si].clone()) }
+                    } else if v.take == "sql_reads" || v.take == "sql_writes" {
+                        for t in move sql_tables(data.kws[ki].1.strs.view_of(), v.take == "sql_writes") { vals.push(t) }
                     } else if v.take == "type" {
                         if a_typ != "" { vals.push(a_typ.clone()) }
                     } else if a_name != "" { vals.push(a_name.clone()) }
@@ -348,6 +373,8 @@ pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: M
                         if a_name != "" { vals.push(a_name.clone()) }
                     } else if v.take == "string" {
                         for si in 0..data.args[v.arg].strs.len() { vals.push(data.args[v.arg].strs[si].clone()) }
+                    } else if v.take == "sql_reads" || v.take == "sql_writes" {
+                        for t in move sql_tables(data.args[v.arg].strs.view_of(), v.take == "sql_writes") { vals.push(t) }
                     } else if v.take == "type" {
                         if a_typ != "" { vals.push(a_typ.clone()) }
                     } else if a_name != "" { vals.push(a_name.clone()) }
@@ -370,6 +397,8 @@ pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: M
                         if a_typ != "" { vals.push(a_typ.clone()) }
                     } else if v.take == "string" {
                         for si in 0..data.args[v.arg].strs.len() { vals.push(data.args[v.arg].strs[si].clone()) }
+                    } else if v.take == "sql_reads" || v.take == "sql_writes" {
+                        for t in move sql_tables(data.args[v.arg].strs.view_of(), v.take == "sql_writes") { vals.push(t) }
                     } else if v.take == "name" {
                         if a_name != "" { vals.push(a_name.clone()) }
                     } else if a_name != "" { vals.push(a_name.clone()) }

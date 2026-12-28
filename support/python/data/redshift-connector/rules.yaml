@@ -1,0 +1,22 @@
+# SQL passed to execute or executemany reads and writes the tables it names.
+- id: redshift-connector-sql-reads
+  on: call
+  methods: [execute, executemany]
+  receiver_types: ["redshift_connector.Cursor", "redshift_connector.Connection"]
+  vars:
+    table:
+      arg: 0
+      take: sql_reads
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: redshift-connector-sql-writes
+  on: call
+  methods: [execute, executemany]
+  receiver_types: ["redshift_connector.Cursor", "redshift_connector.Connection"]
+  vars:
+    table:
+      arg: 0
+      take: sql_writes
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

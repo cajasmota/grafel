@@ -1,0 +1,5 @@
+name: Redshift Connector
+language: python
+type: data
+packages: [redshift_connector]
+uses: []
