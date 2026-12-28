@@ -64,14 +64,16 @@ priv fn copy_uvarint(mut o: std.bytes.Bytes, d: [u8], mut k: u64) fails { grafel
 }
 
 /// The version of these digests. Raise it with every change of `mark_of` or `tree_moved`: kept ones are then made again.
-const MARK_FORM: u8 = 1
+const MARK_FORM: u8 = 3
 
 pub fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
     let k: u64 = 0
     let ps = grafel.wire.get_str(d, mut k)?
+    let own = owners_by_row(d)?
     let rows = std.hash.Blake3.new()
     let whole = std.hash.Blake3.new()
     let moved = std.hash.Blake3.new()
+    let ord: u64 = 0
     while k < d.len() {
         let from = k
         let kind = d[k]
@@ -85,6 +87,15 @@ pub fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
         let a = grafel.wire.get_str(d, mut k)?
         let b = grafel.wire.get_str(d, mut k)?
         let c = grafel.wire.get_str(d, mut k)?
+        let named = kind == 'F' || kind == 'V' || kind == 'M'
+        let owner = if kind == 'F' || kind == 'M' {
+            own.fm.get_cloned(ord) ?? ""
+        } else if kind == 'V' || kind == 'B' {
+            own.vb.get_cloned(ord) ?? ""
+        } else {
+            ""
+        }
+        ord += 1
         add(mut moved, d[from..from + 1])
         if kind == 'Z' {
             // Its second number is the size of the source, which a comment changes.
@@ -99,16 +110,41 @@ pub fn mark_of(d: [u8]) -> Mark fails { grafel.wire.Corrupt } {
         add(mut whole, d[from..k])
         // A returned value names its function by its place.
         if kind != 'R' { add(mut moved, d[a.from..a.to]) }
-        add(mut moved, grafel.wire.without_places(d[b.from..b.to]).view_of())
-        add(mut moved, grafel.wire.without_places(d[c.from..c.to]).view_of())
+        if kind == 'B' || named {
+            let ob = std.bytes.of_str(owner)
+            add(mut moved, ob.view_of())
+        }
+        if named {
+            let bb = without_places(kind, false, d[b.from..b.to])
+            let cc = without_places(kind, true, d[c.from..c.to])
+            add(mut moved, bb.view_of())
+            add(mut moved, cc.view_of())
+        } else if kind != 'B' {
+            add(mut moved, grafel.wire.without_places(d[b.from..b.to]).view_of())
+            add(mut moved, grafel.wire.without_places(d[c.from..c.to]).view_of())
+        }
         // The index keeps no more than this of a file that is not loaded (scan_frame).
         let full = kind == 'I' || kind == 'E'
-        if !full && kind != 'C' && kind != 'N' && kind != 'T' && kind != 'P' { continue }
+        if !full && !named && kind != 'C' && kind != 'N' && kind != 'T' && kind != 'P' && kind != 'B' { continue }
         rows.update(d[from..from + 1])
+        if kind == 'B' {
+            let ob = std.bytes.of_str(owner)
+            add(mut rows, ob.view_of())
+            continue
+        }
         add(mut rows, d[a.from..a.to])
-        if !full { continue }
-        add(mut rows, d[b.from..b.to])
-        add(mut rows, d[c.from..c.to])
+        if !full && !named { continue }
+        if named {
+            let ob = std.bytes.of_str(owner)
+            add(mut rows, ob.view_of())
+            let bb = without_places(kind, false, d[b.from..b.to])
+            let cc = without_places(kind, true, d[c.from..c.to])
+            add(mut rows, bb.view_of())
+            add(mut rows, cc.view_of())
+        } else {
+            add(mut rows, d[b.from..b.to])
+            add(mut rows, d[c.from..c.to])
+        }
     }
     Mark { path: std.text.from_utf8_lossy(d[ps.from..ps.to]), rows: short(rows), whole: short(whole), moved: short(moved) }
 }

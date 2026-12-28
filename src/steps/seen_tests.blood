@@ -134,3 +134,75 @@ test "a new called name concerns only when it was looked up, else a step without
         .None => assert false,
     }
 }
+
+/// One file whose rows are `K:s:e:l:el:a:b:c`, all text a, b and c without colons.
+priv fn placed_frame(rows: [str]) -> std.bytes.Bytes {
+    let o = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut o, std.bytes.of_str("a.ts"))
+    for r in rows {
+        let p = r.split(":")
+        o.push_byte(p[0].byte(0))
+        for i in 1..5 {
+            let v = std.text.parse_i64(p[i]) ?? 0
+            grafel.wire.put_uvarint(mut o, v.to_u64())
+        }
+        for i in 5..8 { grafel.wire.put_str(mut o, std.bytes.of_str(p[i])) }
+    }
+    o
+}
+
+test "a B row is keyed by its function, not its places" {
+    let old = placed_frame(["M:0:100:1:10:f:ret:", "B:10:20:2:2:::"])
+    let shifted = placed_frame(["M:0:100:1:10:f:ret:", "B:15:25:3:3:::"])
+    match unread_concern(pair_of(old, shifted), "b", called_set(["f"]), Set.new())? {
+        .Some(c) => assert c.why == "",
+        .None => assert false,
+    }
+}
+
+test "the owner of an F, V and M row is part of its key" {
+    let a = "T:0:50:1:5:A:class:"
+    let b = "T:60:110:6:10:B:class:"
+    let f_old = placed_frame([a.clone(), b.clone(), "F:10:20:2:2:base:string:/x"])
+    let f_new = placed_frame([a.clone(), b.clone(), "F:70:80:7:7:base:string:/x"])
+    match unread_concern(pair_of(f_old, f_new), "f", called_set(["base"]), Set.new())? {
+        .Some(c) => assert c.why != "",
+        .None => assert false,
+    }
+    let m_old = placed_frame(["M:0:50:1:5:f:ret:", "M:60:110:6:10:g:ret:", "V:10:15:0:0:x:string:/v"])
+    let m_new = placed_frame(["M:0:50:1:5:f:ret:", "M:60:110:6:10:g:ret:", "V:70:75:0:0:x:string:/v"])
+    match unread_concern(pair_of(m_old, m_new), "v", called_set(["x"]), Set.new())? {
+        .Some(c) => assert c.why != "",
+        .None => assert false,
+    }
+    let n_old = placed_frame([a.clone(), b.clone(), "M:10:20:2:2:run:ret:"])
+    let n_new = placed_frame([a.clone(), b.clone(), "M:70:80:7:7:run:ret:"])
+    match unread_concern(pair_of(n_old, n_new), "m", called_set(["run"]), Set.new())? {
+        .Some(c) => assert c.why != "",
+        .None => assert false,
+    }
+    let owner_old = placed_frame([a.clone(), b.clone(), "F:10:20:2:2:base:string:/x"])
+    let owner_new = placed_frame([a.clone(), b.clone(), "F:70:80:7:7:base:string:/x"])
+    match unread_concern(pair_of(owner_old, owner_new), "f", called_set(["B"]), Set.new())? {
+        .Some(c) => assert c.why != "",
+        .None => assert false,
+    }
+}
+
+test "places are left out of named rows, but digits of a value stay" {
+    let old = kinds_frame(["F:base:string:x 1"])
+    let new = kinds_frame(["F:base:string:x 2"])
+    match unread_concern(pair_of(old, new), "f", called_set(["base"]), Set.new())? {
+        .Some(c) => assert c.why != "" && c.keys.contains("called base"),
+        .None => assert false,
+    }
+}
+
+test "a plain language checks its named rows too" {
+    let old = kinds_frame(["F:base:string:/x"])
+    let new = kinds_frame(["F:base:string:/y"])
+    match unread_concern(pair_of(old, new), "", called_set(["base"]), Set.new())? {
+        .Some(c) => assert c.why != "",
+        .None => assert false,
+    }
+}

@@ -285,7 +285,13 @@ priv fn unread_concern(p: FramePair, kinds: str, called: Set<str>, typed: Set<st
         let (orows, _) = kept_rows(old)?
         let (nrows, _) = kept_rows(new)?
         if orows != nrows { return .None }
-        return called_names_concern(old, new, ["C", "N"], called)?
+        let c = no_concern()
+        match called_names_concern(old, new, ["C", "N"], called.clone())? {
+            .None => return .None,
+            .Some(cc) => merge(mut c, cc),
+        }
+        merge(mut c, named_concern(old, new, "fvmb", called)?)
+        return .Some(c)
     }
     let (orows, _) = kept_rows(old)?
     let (nrows, _) = kept_rows(new)?
@@ -308,11 +314,100 @@ priv fn unread_concern(p: FramePair, kinds: str, called: Set<str>, typed: Set<st
     let ks: Vec<str> = []
     if kinds.contains("C") { ks.push("C".clone()) }
     if kinds.contains("N") { ks.push("N".clone()) }
-    match called_names_concern(old, new, ks, called)? {
+    match called_names_concern(old, new, ks, called.clone())? {
         .None => return .None,
         .Some(cc) => merge(mut c, cc),
     }
+    merge(mut c, named_concern(old, new, kinds, called)?)
     .Some(c)
+}
+
+priv struct NamedRow { key: str, name: str, owner: str }
+
+priv fn named_key(kind: str, owner: str, a: [u8], bb: [u8], cc: [u8]) -> str {
+    "$kind ${grafel.wire.hex(std.bytes.of_str(owner))} ${grafel.wire.hex(a)} ${grafel.wire.hex(bb)} ${grafel.wire.hex(cc)}"
+}
+
+/// The F, V, M and B rows that a `names` entry asks for, each with its name and owner row: F and M by their type, V and
+/// B by their function. Places are left out of the key; B has only its owner and its count in that owner.
+priv fn named_rows(d: [u8], kinds: str) -> Vec<NamedRow> fails { grafel.wire.Corrupt } {
+    let own = owners_by_row(d)?
+    let out: Vec<NamedRow> = []
+    let counts: Map<str, u64> = []
+    let ord: u64 = 0
+    each_row_placed(d, { tag, s, e, l, el, a, b, c =>
+        let got = false
+        let base = ""
+        let name = ""
+        let owner = ""
+        if tag == "F" && kinds.contains("f") {
+            got = true
+            owner = own.fm.get_cloned(ord) ?? ""
+            let bb = without_places('F', false, b)
+            let cc = without_places('F', true, c)
+            base = named_key("F", owner.clone(), a, bb.view_of(), cc.view_of())
+            name = std.text.from_utf8_lossy(a)
+        } else if tag == "V" && kinds.contains("v") {
+            got = true
+            owner = own.vb.get_cloned(ord) ?? ""
+            let bb = without_places('V', false, b)
+            let cc = without_places('V', true, c)
+            base = named_key("V", owner.clone(), a, bb.view_of(), cc.view_of())
+            name = std.text.from_utf8_lossy(a)
+        } else if tag == "M" && kinds.contains("m") {
+            got = true
+            owner = own.fm.get_cloned(ord) ?? ""
+            let bb = without_places('M', false, b)
+            let cc = without_places('M', true, c)
+            base = named_key("M", owner.clone(), a, bb.view_of(), cc.view_of())
+            name = std.text.from_utf8_lossy(a)
+        } else if tag == "B" && kinds.contains("b") {
+            got = true
+            owner = own.vb.get_cloned(ord) ?? ""
+            base = "B ${grafel.wire.hex(std.bytes.of_str(owner))}"
+        }
+        if got {
+            let n = counts.get_cloned(base.clone()) ?? 0
+            counts.insert(base.clone(), n + 1)
+            out.push(NamedRow { key: "${base} ${n}", name: name, owner: owner })
+        }
+        ord += 1
+    })?
+    out
+}
+
+priv fn named_row_concern(called: Set<str>, r: NamedRow) -> Concern {
+    if called.len() == 0 { return all_because("a row of a name that was looked up changed") }
+    let who = r.name.clone()
+    if who == "" || !called.contains(who.clone()) {
+        who = r.owner.clone()
+        if who != "" && !called.contains(who.clone()) {
+            let parts = who.split(".")
+            who = parts[parts.len() - 1].clone()
+        }
+        if who == "" || !called.contains(who.clone()) { return no_concern() }
+    }
+    part_because("a row of a name that was looked up changed", "called $who")
+}
+
+/// What the F, V, M and B rows that changed concern: each name that was looked up gives `called <name>`.
+priv fn named_concern(old: [u8], new: [u8], kinds: str, called: Set<str>) -> Concern fails { grafel.wire.Corrupt } {
+    let c = no_concern()
+    let before: Map<str, NamedRow> = []
+    for r in named_rows(old, kinds)? { before.insert(r.key.clone(), r.clone()) }
+    let after: Map<str, NamedRow> = []
+    for r in named_rows(new, kinds)? { after.insert(r.key.clone(), r.clone()) }
+    for k in before.keys_view() {
+        if !after.contains(k.clone()) {
+            if before.get_cloned(k.clone()) is .Some(r) { merge(mut c, named_row_concern(called, r)) }
+        }
+    }
+    for k in after.keys_view() {
+        if !before.contains(k.clone()) {
+            if after.get_cloned(k.clone()) is .Some(r) { merge(mut c, named_row_concern(called, r)) }
+        }
+    }
+    c
 }
 
 /// The concern of the names of kinds `ks` that a frame gained: None when the step does not list called names and one came;

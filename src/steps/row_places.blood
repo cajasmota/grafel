@@ -1,0 +1,236 @@
+/// Places in the texts of F, V and M rows, and the owner rows of F, V, M and B rows: what an edit compares without
+/// letting a comment above a line or function count as a change.
+namespace grafel.steps
+
+/// Calls `each` with the letter of each row of a frame, its four numbers and its strings a, b and c.
+pub fn each_row_placed(d: [u8], each: (str, u64, u64, u64, u64, [u8], [u8], [u8]) -> ()) fails { grafel.wire.Corrupt } {
+    let k: u64 = 0
+    let _ = grafel.wire.get_str(d, mut k)?
+    while k < d.len() {
+        let tag = std.text.from_utf8_lossy(d[k..k + 1])
+        k += 1
+        let s0 = grafel.wire.get_uvarint(d, mut k)?
+        let e0 = grafel.wire.get_uvarint(d, mut k)?
+        let l0 = grafel.wire.get_uvarint(d, mut k)?
+        let el0 = grafel.wire.get_uvarint(d, mut k)?
+        let a = grafel.wire.get_str(d, mut k)?
+        let b = grafel.wire.get_str(d, mut k)?
+        let c = grafel.wire.get_str(d, mut k)?
+        each(tag, s0, e0, l0, el0, d[a.from..a.to], d[b.from..b.to], d[c.from..c.to])
+    }
+}
+
+/// The type rows (T) and function rows (M), by start, around each F and M row (by T) and each V and B row (by M),
+/// as the ordinal of the row in the frame. The lists are walked once each, in the order of the file.
+pub struct RowOwners { pub fm: Map<u64, str>, pub vb: Map<u64, str> }
+
+priv fn build_op(tag: u8, parts: Vec<Vec<u8>>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(tag)
+    for p in parts { grafel.wire.put_str(mut out, p.view_of()) }
+    out.into_vec()
+}
+
+priv fn dec_of(d: [u8]) -> u64 {
+    let v: u64 = 0
+    for c in d {
+        if c >= '0' && c <= '9' { v = v * 10 + (c - 48).to_u64() }
+    }
+    v
+}
+
+/// A value expression without its places: object lines, JSX lines, lambda body starts and comprehension starts.
+priv fn strip_expr(e: [u8]) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return [] }
+    let tag = e[0]
+    let sp = grafel.wire.parts(e)?
+    let n = sp.len()
+    let ps: Vec<Vec<u8>> = []
+    for i in 0..n { ps.push(e[sp[i].from..sp[i].to].to_vec()) }
+    if tag == 'L' {
+        let out: Vec<Vec<u8>> = []
+        if n > 1 { out.push(strip_expr(ps[1].view_of())?) }
+        for i in 2..n {
+            if n >= 5 && i == 4 { continue }
+            out.push(ps[i].clone())
+        }
+        return build_op(tag, out)
+    }
+    if tag == 'm' {
+        let out: Vec<Vec<u8>> = []
+        for i in 1..n { out.push(strip_expr(ps[i].view_of())?) }
+        return build_op(tag, out)
+    }
+    if tag == 'o' {
+        let out: Vec<Vec<u8>> = []
+        let pairs = if n > 0 { n - 1 } else { 0 }
+        let i: u64 = 0
+        while i + 1 < pairs {
+            out.push(ps[i].clone())
+            out.push(strip_expr(ps[i + 1].view_of())?)
+            i += 2
+        }
+        return build_op(tag, out)
+    }
+    if tag == 'x' {
+        let out: Vec<Vec<u8>> = []
+        if n < 3 { return e.to_vec() }
+        out.push(strip_expr(ps[0].view_of())?)
+        out.push(ps[2].clone())
+        let count = dec_of(ps[2].view_of())
+        let kids_at = 3 + 2 * count
+        if kids_at >= n { return e.to_vec() }
+        let j: u64 = 0
+        while j < count {
+            out.push(ps[3 + 2 * j].clone())
+            out.push(strip_expr(ps[4 + 2 * j].view_of())?)
+            j += 1
+        }
+        out.push(strip_expr(ps[kids_at].view_of())?)
+        return build_op(tag, out)
+    }
+    if tag == 'C' && n >= 2 {
+        let out: Vec<Vec<u8>> = []
+        out.push(strip_expr(ps[0].view_of())?)
+        out.push(ps[1].clone())
+        let npos = dec_of(ps[n - 1].view_of())
+        let i: u64 = 2
+        let end_pos = 2 + npos
+        while i < end_pos && i < n - 1 {
+            out.push(strip_expr(ps[i].view_of())?)
+            i += 1
+        }
+        while i + 1 < n {
+            out.push(ps[i].clone())
+            out.push(strip_expr(ps[i + 1].view_of())?)
+            i += 2
+        }
+        return build_op(tag, out)
+    }
+    let out: Vec<Vec<u8>> = []
+    if tag == 'f' && n >= 2 {
+        out.push(strip_expr(ps[0].view_of())?)
+        out.push(ps[1].clone())
+    } else if tag == 'c' && n >= 2 {
+        out.push(strip_expr(ps[0].view_of())?)
+        out.push(ps[1].clone())
+        for i in 2..n { out.push(strip_expr(ps[i].view_of())?) }
+    } else if tag == 'A' && n >= 2 {
+        out.push(strip_expr(ps[0].view_of())?)
+        out.push(ps[1].clone())
+    } else if tag == 'g' && n >= 2 {
+        out.push(ps[0].clone())
+        out.push(strip_expr(ps[1].view_of())?)
+    } else if tag == 'b' && n >= 2 {
+        out.push(strip_expr(ps[0].view_of())?)
+        out.push(ps[1].clone())
+    } else if tag == 'i' && n >= 2 {
+        out.push(strip_expr(ps[0].view_of())?)
+        out.push(ps[1].clone())
+    } else if tag == 'h' && n >= 1 {
+        out.push(strip_expr(ps[0].view_of())?)
+        for i in 1..n { out.push(ps[i].clone()) }
+    } else if tag == 'r' && n >= 1 {
+        out.push(strip_expr(ps[0].view_of())?)
+        for i in 1..n { out.push(ps[i].clone()) }
+    } else if tag == 'd' {
+        let i: u64 = 0
+        while i + 1 < n {
+            out.push(ps[i].clone())
+            out.push(strip_expr(ps[i + 1].view_of())?)
+            i += 2
+        }
+    } else if tag == 'k' || tag == 'S' || tag == 'v' || tag == 't' || tag == 's' || tag == 'T' {
+        for i in 0..n { out.push(ps[i].clone()) }
+    } else {
+        for i in 0..n { out.push(strip_expr(ps[i].view_of())?) }
+    }
+    build_op(tag, out)
+}
+
+/// A field, variable or function text without its places. b is a type; c is an expression, or for M a signature cell
+/// with its start offset after the flags.
+pub fn without_places(kind: u8, is_c: bool, d: [u8]) -> Vec<u8> {
+    if d.len() == 0 { return [] }
+    if kind == 'M' && is_c { return strip_m_cell(d) }
+    if is_c && (kind == 'F' || kind == 'V' || kind == 'M') {
+        let out = try { strip_expr(d)? } catch { grafel.wire.Corrupt { .. } => d.to_vec() }
+        return out
+    }
+    d.to_vec()
+}
+
+priv fn strip_m_cell(d: [u8]) -> Vec<u8> {
+    let sp: u64 = d.len()
+    for i in 0..d.len() {
+        if d[i] == ' ' { sp = i; break }
+    }
+    if sp >= d.len() { return d.to_vec() }
+    for i in 0..sp {
+        let c = d[i]
+        if !((c >= 'a' && c <= 'z') || c == ',') { return d.to_vec() }
+    }
+    let j = sp + 1
+    let start = j
+    while j < d.len() && d[j] >= '0' && d[j] <= '9' { j += 1 }
+    if j == start { return d.to_vec() }
+    if j < d.len() && d[j] != ' ' { return d.to_vec() }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(d[0..sp + 1])
+    out.push_bytes(d[j..])
+    out.into_vec()
+}
+
+priv fn assign_owners(spans: [(u64, u64, str)], queries: [(u64, u64)]) -> Map<u64, str> {
+    let out: Map<u64, str> = []
+    let stack: Vec<u64> = []
+    let si: u64 = 0
+    for q in queries {
+        while si < spans.len() && spans[si].0 <= q.1 {
+            while stack.len() > 0 && spans[stack[stack.len() - 1]].1 <= spans[si].0 {
+                stack.truncate(stack.len() - 1)
+            }
+            stack.push(si)
+            si += 1
+        }
+        while stack.len() > 0 && spans[stack[stack.len() - 1]].1 <= q.1 {
+            stack.truncate(stack.len() - 1)
+        }
+        let owner = if stack.len() > 0 { spans[stack[stack.len() - 1]].2.clone() } else { "" }
+        out.insert(q.0, owner)
+    }
+    out
+}
+
+pub fn owners_by_row(d: [u8]) -> RowOwners fails { grafel.wire.Corrupt } {
+    let ts: Vec<(u64, u64, str)> = []
+    let ms: Vec<(u64, u64, str, u64)> = []
+    let qf: Vec<(u64, u64)> = []
+    let qv: Vec<(u64, u64)> = []
+    let ord: u64 = 0
+    each_row_placed(d, { tag, s, e, _, _, a, _, _ =>
+        if tag == "T" {
+            ts.push((s, e, std.text.from_utf8_lossy(a)))
+        } else if tag == "M" {
+            ms.push((s, e, std.text.from_utf8_lossy(a), ord))
+            qf.push((ord, s))
+        } else if tag == "F" {
+            qf.push((ord, s))
+        } else if tag == "V" || tag == "B" {
+            qv.push((ord, s))
+        }
+        ord += 1
+    })?
+    ts.sort_by { a, b => a.0.cmp(b.0).then(b.1.cmp(a.1)) }
+    ms.sort_by { a, b => a.0.cmp(b.0).then(b.1.cmp(a.1)) }
+    qf.sort_by { a, b => a.1.cmp(b.1).then(a.0.cmp(b.0)) }
+    qv.sort_by { a, b => a.1.cmp(b.1).then(a.0.cmp(b.0)) }
+    let fm = assign_owners(ts, qf)
+    // Two classes may have a method of the same name: the owner of a local says its class too.
+    let full: Vec<(u64, u64, str)> = []
+    for m in ms {
+        let of = fm.get_cloned(m.3) ?? ""
+        full.push((m.0, m.1, if of != "" { "$of.${m.2}" } else { m.2.clone() }))
+    }
+    RowOwners { fm: fm, vb: assign_owners(full, qv) }
+}

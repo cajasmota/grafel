@@ -46,6 +46,7 @@ pub fn ev(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Ta
 
 pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     name: str, fsi: u32, fi: u32, d: u32, anchor: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if name != "" { let _ = ld.called.insert(name.clone()) }
     let fcls = enclosing_cls(ix, mut ld, fsi, fi)
     if (name == "this" || name == "self") && fcls != NONE {
         let cname = at(mut ld, ix, fsi).classes[fcls.to_u64()].name.clone()
@@ -248,6 +249,7 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
 pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, fi: u32, d: u32, recv: u32, name: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
+    if name != "" { let _ = ld.called.insert(name.clone()) }
     if recv != NO_KID && env_is_meta_env_node(at(mut ld, ix, fsi).tree, recv) {
         return env_set(mut st, ix, fsi, name.clone())
     }

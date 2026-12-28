@@ -43,3 +43,32 @@ test "marks read back from syntax.marks are the marks of the frames, and one cha
     let p = pending(old, frames)
     assert !p[0] && p[1]
 }
+
+
+/// One file whose rows are `K:s:e:l:el:a:b:c`, all text a, b and c without colons.
+priv fn mark_placed_frame(rows: [str]) -> std.bytes.Bytes {
+    let o = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut o, std.bytes.of_str("a.ts"))
+    for r in rows {
+        let p = r.split(":")
+        o.push_byte(p[0].byte(0))
+        for i in 1..5 {
+            let v = std.text.parse_i64(p[i]) ?? 0
+            grafel.wire.put_uvarint(mut o, v.to_u64())
+        }
+        for i in 5..8 { grafel.wire.put_str(mut o, std.bytes.of_str(p[i])) }
+    }
+    o
+}
+
+test "a comment above a loop leaves the rows digest of B rows the same" {
+    let a = mark_placed_frame(["M:0:100:1:10:f:ret:", "B:10:20:2:2:::"])
+    let b = mark_placed_frame(["M:0:100:1:10:f:ret:", "B:15:25:3:3:::"])
+    assert mark_of(a.view_of())?.rows == mark_of(b.view_of())?.rows
+}
+
+test "digits in a field value are part of the rows digest" {
+    let a = mark_placed_frame(["F:10:20:2:2:base:string:x 1"])
+    let b = mark_placed_frame(["F:10:20:2:2:base:string:x 2"])
+    assert mark_of(a.view_of())?.rows != mark_of(b.view_of())?.rows
+}

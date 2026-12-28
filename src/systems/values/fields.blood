@@ -58,6 +58,7 @@ fn package_assigns(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str
 /// A field whose value asks for the field again (`this.a = this.a.next()`) is a circle: cut at once, not at the depth.
 pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if name != "" { let _ = ld.called.insert(name.clone()) }
     let key = (fsi, ci, name.clone())
     if st.field_busy.contains(key) { st.unsafe_n += 1; return u(mut st.vs, "circle") }
     st.field_busy.insert(key.clone(), true)
@@ -69,6 +70,7 @@ pub fn field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec
 pub fn instfield(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, ci: u32, instv: u32, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 8 { return u(mut st.vs, "deep") }
+    if name != "" { let _ = ld.called.insert(name.clone()) }
     need(mut ld, ix, fsi)
     let cname = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].name.clone()
     let ctor = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].ctor
@@ -144,6 +146,7 @@ pub fn instfield(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
 
 fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     folder: str, typ: str, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if name != "" { let _ = ld.called.insert(name.clone()) }
     let key = (folder.clone(), typ.clone(), name.clone())
     if st.gofields.contains(key.clone()) { return st.gofields.get_cloned(key) ?? 0 }
     st.gofields.insert(key.clone(), u(mut st.vs, "field, in a circle"))
@@ -313,6 +316,7 @@ fn record_field_value(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, 
 
 fn field_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, ci: u32, name: str, ffi: u32, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if name != "" { let _ = ld.called.insert(name.clone()) }
     need(mut ld, ix, fsi)
     let ty_all = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[ci.to_u64()].types.get_cloned(name.clone()) ?? ""
     if ty_all != "" {

@@ -98,6 +98,7 @@ pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
 pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fid: u32, name: str, d: u32) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
+    if name != "" { let _ = ld.called.insert(name.clone()) }
     let local = name.clone()
     need(mut ld, ix, fid)
     let has_exp = ld.ms[ld.slot[fid.to_u64()].to_u64()].exports.contains(name)

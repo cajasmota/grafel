@@ -1,0 +1,203 @@
+/// Edit tests for the rows of an unread file that the value follower reads: an edited index must equal a fresh one,
+/// and a change of a row whose name was looked up must run the step.
+namespace grafel.steps
+
+priv fn rows_repo(lab: grafel.testkit.Lab, other: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    lab.write("src/a.ts", "import axios from 'axios';\n\nexport class Api {\n  base = '/items';\n  fetch() {\n    return axios.get(this.base);\n  }\n}\n\nexport function getItem(path: string) {\n  return axios.get('/base/' + path);\n}\n")?
+    lab.write("lib/b.ts", other)?
+    lab.fillers(12)?
+}
+
+priv fn rows_edit(lab: grafel.testkit.Lab, other: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    lab.write("lib/b.ts", other)?
+    lab.save("edit")?
+    lab.index()?
+}
+
+test "an unread TypeScript F row with a looked-up name runs needs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vr1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vr1", tmp)?
+        rows_repo(lab, "export class Other {\n  base: string = '/x';\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("lib/b.ts")
+        let log = rows_edit(lab, "export class Other {\n  base: number = '/x';\n}\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
+
+test "an unread TypeScript V row with a looked-up name runs needs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vr2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vr2", tmp)?
+        rows_repo(lab, "export function helper(path: any) {\n  return path;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("lib/b.ts")
+        let log = rows_edit(lab, "export function helper(path: string) {\n  return path;\n}\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
+
+test "an unread TypeScript V row that moves to the method of the same name in another class runs needs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vr3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vr3", tmp)?
+        rows_repo(lab, "export class A {\n  base() {\n    let kept = '/x';\n  }\n}\n\nexport class B {\n  base() {\n  }\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("lib/b.ts")
+        let log = rows_edit(lab, "export class A {\n  base() {\n  }\n}\n\nexport class B {\n  base() {\n    let kept = '/x';\n  }\n}\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
+
+test "an unread TypeScript B row inside a looked-up function runs needs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vr4")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vr4", tmp)?
+        rows_repo(lab, "export function base(items: string[]) {\n  let out = '';\n  for (const item of items) {\n    out = item;\n  }\n  return out;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("lib/b.ts")
+        let log = rows_edit(lab, "export function base(items: string[]) {\n  let out = '';\n  for (const item of items) {\n    out = item;\n  }\n  for (const item of items) {\n    out = item + out;\n  }\n  return out;\n}\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
+
+priv fn m_repo(lab: grafel.testkit.Lab, other: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    lab.write("a.ts", "import axios from 'axios';\n\nexport function getItem(base: string) {\n  return axios.get('/base/' + base);\n}\n")?
+    lab.write("lib/b.ts", other)?
+    lab.fillers(12)?
+}
+
+test "an unread TypeScript M row with a looked-up name runs needs from the M row" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vrm")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vrm", tmp)?
+        m_repo(lab, "export function base(): any {\n  return '/x';\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("lib/b.ts")
+        let log = rows_edit(lab, "export function base(): string {\n  return '/x';\n}\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
+
+test "a comment above a loop and a new local nobody looked up do not run needs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vrn")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vrn", tmp)?
+        rows_repo(lab, "export function base(items: string[]) {\n  let out = '';\n  for (const item of items) {\n    out = item;\n  }\n  return out;\n}\n\nexport function other() {\n  return 1;\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        let log = rows_edit(lab, "export function base(items: string[]) {\n  let out = '';\n  // note\n  for (const item of items) {\n    out = item;\n  }\n  return out;\n}\n\nexport function other() {\n  let fresh = 2;\n  return fresh;\n}\n")?
+        assert !log.contains("needs: run")
+    }
+}
+
+test "an unread TypeScript F row that moves to another class runs needs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vrf2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vrf2", tmp)?
+        rows_repo(lab, "export class Other {\n  base: string = '/x';\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("lib/b.ts")
+        let log = rows_edit(lab, "export class Other {\n}\n\nexport class Second {\n  base: string = '/x';\n}\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
+
+test "an unread TypeScript F row keeps digits that are a value, not a place" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vrf3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vrf3", tmp)?
+        rows_repo(lab, "export class Other {\n  base: string = 'x 1';\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("lib/b.ts")
+        let log = rows_edit(lab, "export class Other {\n  base: string = 'x 2';\n}\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
+
+priv fn java_repo(lab: grafel.testkit.Lab, other: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    lab.write("src/app/A.java", "package app;\n\nimport org.springframework.web.client.RestTemplate;\n\npublic class A {\n  private RestTemplate rest;\n  public String fetch(String path) {\n    return rest.getForObject(path, String.class);\n  }\n}\n")?
+    lab.write("src/app/B.java", other)?
+    lab.fillers(12)?
+}
+
+test "an unread Java V row with a looked-up name runs needs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vrj")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vrj", tmp)?
+        java_repo(lab, "package app;\n\npublic class B {\n  public String run() {\n    String path = \"/x\";\n    return path;\n  }\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("B.java")
+        let log = rows_edit(lab, "package app;\n\npublic class B {\n  public String run() {\n    Object path = \"/x\";\n    return path;\n  }\n}\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
+
+priv fn go_repo(lab: grafel.testkit.Lab, other: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    lab.write("go.mod", "module example.com/x\n\ngo 1.22\n")?
+    lab.write("src/a.go", "package app\n\nimport \"net/http\"\n\nfunc fetch(path string) {\n\thttp.Get(path)\n}\n")?
+    lab.write("src/b.go", other)?
+    lab.fillers(12)?
+}
+
+test "an unread Go V row with a looked-up name runs needs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vrg")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vrg", tmp)?
+        go_repo(lab, "package app\n\nfunc other() string {\n\tpath := \"/x\"\n\treturn path\n}\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("b.go")
+        let log = rows_edit(lab, "package app\n\nfunc other() string {\n\tpath := \"/y\"\n\treturn path\n}\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
+
+priv fn py_repo(lab: grafel.testkit.Lab, other: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    lab.write("src/a.py", "import requests\n\ndef fetch(path):\n    return requests.get(path)\n")?
+    lab.write("src/b.py", other)?
+    lab.fillers(12)?
+}
+
+test "an unread Python B row in a looked-up function runs needs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vrp")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vrp", tmp)?
+        py_repo(lab, "def path(items):\n    for item in items:\n        return item\n    return \"/x\"\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !grafel.testkit.read_file("${lab.idx}/cross/needs/seen")?.contains("b.py")
+        let log = rows_edit(lab, "def path(items):\n    for item in items:\n        return item\n    for other in items:\n        return other\n    return \"/x\"\n")?
+        assert log.contains("needs: run")
+        lab.same_as_fresh()?
+    }
+}
