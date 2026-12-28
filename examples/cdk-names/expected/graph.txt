@@ -1,0 +1,26 @@
+DraftStack -EXTENDS-> outside ext:Stack  :3
+NamingStack -EXTENDS-> outside ext:Stack  :6
+app.ts -CREATES-> NamingStack  :5
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> stack.ts  :1
+cdk-only.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+fact orders-store app = bin/app.ts
+fact orders-store app_stages = -
+fact orders-store path = Naming/Store
+field app.ts.app: -  :0
+field second.ts.bucketName: -  :0
+file app.ts  -:0
+file cdk-only.ts  -:0
+file second.ts  -:0
+file stack.ts  -:0
+file unrelated.ts  -:0
+function NamingStack.constructor  lib/stack.ts:7
+function helper  lib/second.ts:3
+function plainName  lib/unrelated.ts:1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-s3  :1
+stack.ts -IMPORTS-> outside ext:constructs  :1
+stack.ts -IMPORTS-> second.ts  :1
+table orders-store  lib/stack.ts:9
+type DraftStack  lib/cdk-only.ts:3
+type NamingStack  lib/stack.ts:6

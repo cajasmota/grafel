@@ -116,6 +116,8 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
         return none
     }
     survey(extra.view_of(), true, mut paths, mut trees, mut cdk_files, mut app_files)?
+    let looked = cdk_seen()
+    for f in cdk_files { let _ = looked.files.insert(f.clone()) }
 
     let it = It.new()
     let l = new_load(root, move paths, false)
@@ -142,6 +144,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
         let out = none
         out.said = ["cdk: files use CDK but no app was found (no cdk.json with an app, no new App())"]
         out.inputs = input_list(l)
+        out.seen = looked
         return out
     }
 
@@ -165,7 +168,6 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     let inputs: Map<str, bool> = []
     let names: Map<str, bool> = []
     let ints: Vec<Integration> = []
-    let looked = cdk_seen()
     for a in 0..apps.len() {
         let name = app_file(apps[a])
         names.insert(name.clone(), true)
@@ -210,7 +212,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
 /// Only the TypeScript trees are read whole; the other languages are looked into by the handlers asked for (`see`).
 fn cdk_seen() -> grafel.steps.Seen {
     let s = grafel.steps.new_seen()
-    s.names = ["typescript"]
+    s.names = ["typescript=Ie"]
     s
 }
 
