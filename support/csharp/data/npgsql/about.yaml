@@ -1,0 +1,5 @@
+name: Npgsql
+language: csharp
+type: data
+packages: [Npgsql]
+uses: []

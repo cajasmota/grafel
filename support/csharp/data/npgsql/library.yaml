@@ -1,0 +1,15 @@
+"Npgsql.NpgsqlConnection":
+  params: []
+  extends:
+    - "System.Data.IDbConnection"
+  methods:
+    "BeginTransaction": "Npgsql.NpgsqlTransaction"
+    "BeginTransactionAsync": "System.Threading.Tasks.Task<Npgsql.NpgsqlTransaction>"
+    "CreateCommand": "Npgsql.NpgsqlCommand"
+    "OpenAsync": "System.Threading.Tasks.Task"
+"Npgsql.NpgsqlDataSource":
+  params: []
+  methods:
+    "OpenConnection": "Npgsql.NpgsqlConnection"
+    "OpenConnectionAsync": "System.Threading.Tasks.Task<Npgsql.NpgsqlConnection>"
+    "CreateConnection": "Npgsql.NpgsqlConnection"

@@ -1,6 +1,14 @@
 /// C# linking straight to the lean form: nodes, fields, EXTENDS, IMPLEMENTS and IMPORTS.
 namespace grafel.resolve.csharp
 
+/// A library type and all that it extends: a rule for a base type holds for the types built on it.
+priv fn with_bases(r: R, name: str, mut out: Vec<str>) {
+    if out.contains(name.clone()) { return }
+    out.push(name.clone())
+    let .Some(l) = r.lib.get_cloned(name) else { return }
+    for i in 0..l.extends.len() { with_bases(r, spec_typ(l.extends[i].clone()).l, mut out) }
+}
+
 pub struct Stats { types: u64, links: u64, rules: Map<str, u64> = [] }
 
 priv struct Plan { file_node: Vec<u32> }
@@ -369,8 +377,9 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
     }
     emit_method_groups(r, mut w, plan, fi, x, ce, p, from, mut f)?
     let libs: Vec<str> = []
-    for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
-    let applied = if grafel.linkrules.call_rule_named(rules, name.clone()) {
+    let named = grafel.linkrules.call_rule_named(rules, name.clone())
+    for i in 0..c.libs.len() { if named { with_bases(r, c.libs[i].l, mut libs) } }
+    let applied = if named {
         let args: Vec<grafel.linkrules.CallArg> = []
         let kws: Vec<(str, grafel.linkrules.CallArg)> = []
         let bad: Option<u64> = .None

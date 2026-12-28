@@ -440,7 +440,7 @@ fn infer1(r: R, mut w: W, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.
             }
             if r.tys[at.to_u64()].supers.len() > 0 { return r.tys[at.to_u64()].supers[0].clone() }
         }
-    } else if tag == 'S' {
+    } else if tag == 'S' || tag == 'I' {
         return grafel.types.library("System.String", [])
     } else if tag == '+' {
         for i in 0..p.len() {

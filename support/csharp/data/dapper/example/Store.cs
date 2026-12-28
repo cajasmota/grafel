@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Dapper;
 using Marten;
+using Npgsql;
 
 namespace Data.Dapper;
 
@@ -45,6 +46,20 @@ public class Store {
         sql.Append("select * from ").Append(table);
         return conn.Query(sql.ToString());
     }
+
+    private readonly NpgsqlDataSource _dataSource;
+
+    public async Task<int> CountOpened(string phase) {
+        await using var conn = await _dataSource.OpenConnectionAsync();
+        return await conn.ExecuteScalarAsync<int>("select count(*) from billing.batch where phase = @phase", new { phase });
+    }
+
+    public async Task Purge(string cs) {
+        await using var connection = new NpgsqlConnection(cs);
+        await connection.ExecuteAsync("truncate table billing.batch");
+    }
+
+    public string Name(int id) { return $"batch {id} ".Trim(); }
 
     public object MartenQuery() {
         return _store.Query<Claim>();

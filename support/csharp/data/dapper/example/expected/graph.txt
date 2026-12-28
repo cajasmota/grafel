@@ -1,37 +1,49 @@
-Store.Delete -CALLS-> outside ext:System.Data.IDbConnection.Execute  :28
-Store.Delete -WRITES-> claim_log  :28
-Store.MartenQuery -CALLS-> outside ext:Marten.IDocumentSession.Query  :50
-Store.ReadBuilder -CALLS-> outside ext:System.Data.IDbConnection.Query  :46
-Store.ReadBuilder -CALLS-> outside ext:System.Text.StringBuilder.Append  :45
-Store.ReadBuilder -CALLS-> outside ext:System.Text.StringBuilder.ToString  :46
-Store.ReadConcat -CALLS-> outside ext:System.Data.IDbConnection.Query  :40
-Store.ReadConst -CALLS-> outside ext:System.Data.IDbConnection.QueryFirstOrDefaultAsync  :23
-Store.ReadConst -READS-> claim_log  :23
-Store.ReadSchema -CALLS-> outside ext:System.Data.IDbConnection.Query  :32
-Store.ReadSchema -READS-> claim  :32
-Store.ReadTable -CALLS-> outside ext:System.Data.IDbConnection.Query  :36
-Store.Save -CALLS-> outside ext:System.Data.IDbConnection.ExecuteAsync  :18
-Store.Save -READS-> claim_audit  :18
-Store.Save -WRITES-> claim_log  :18
+Store.CountOpened -CALLS-> outside ext:Npgsql.NpgsqlConnection.ExecuteScalarAsync  :54
+Store.CountOpened -CALLS-> outside ext:Npgsql.NpgsqlDataSource.OpenConnectionAsync  :53
+Store.CountOpened -READS-> batch  :54
+Store.Delete -CALLS-> outside ext:System.Data.IDbConnection.Execute  :29
+Store.Delete -WRITES-> claim_log  :29
+Store.MartenQuery -CALLS-> outside ext:Marten.IDocumentSession.Query  :65
+Store.Name -CALLS-> outside ext:System.String.Trim  :62
+Store.Purge -CALLS-> outside ext:Npgsql.NpgsqlConnection.ExecuteAsync  :59
+Store.Purge -WRITES-> batch  :59
+Store.ReadBuilder -CALLS-> outside ext:System.Data.IDbConnection.Query  :47
+Store.ReadBuilder -CALLS-> outside ext:System.Text.StringBuilder.Append  :46
+Store.ReadBuilder -CALLS-> outside ext:System.Text.StringBuilder.ToString  :47
+Store.ReadConcat -CALLS-> outside ext:System.Data.IDbConnection.Query  :41
+Store.ReadConst -CALLS-> outside ext:System.Data.IDbConnection.QueryFirstOrDefaultAsync  :24
+Store.ReadConst -READS-> claim_log  :24
+Store.ReadSchema -CALLS-> outside ext:System.Data.IDbConnection.Query  :33
+Store.ReadSchema -READS-> claim  :33
+Store.ReadTable -CALLS-> outside ext:System.Data.IDbConnection.Query  :37
+Store.Save -CALLS-> outside ext:System.Data.IDbConnection.ExecuteAsync  :19
+Store.Save -READS-> claim_audit  :19
+Store.Save -WRITES-> claim_log  :19
 Store.cs -IMPORTS-> outside ext:Dapper  :4
 Store.cs -IMPORTS-> outside ext:Marten  :5
+Store.cs -IMPORTS-> outside ext:Npgsql  :6
 Store.cs -IMPORTS-> outside ext:System.Data  :1
 Store.cs -IMPORTS-> outside ext:System.Text  :2
 Store.cs -IMPORTS-> outside ext:System.Threading.Tasks  :3
-field Store.Sql: string  :12
-field Store._store: IDocumentSession  :13
+field Store.Sql: string  :13
+field Store._dataSource: NpgsqlDataSource  :50
+field Store._store: IDocumentSession  :14
 file Store.cs  -:0  [Data.Dapper]
-function Store.Delete  Store.cs:26  [IDbConnection]
-function Store.MartenQuery  Store.cs:49
-function Store.ReadBuilder  Store.cs:43  [IDbConnection;string]
-function Store.ReadConcat  Store.cs:39  [IDbConnection;string]
-function Store.ReadConst  Store.cs:22  [IDbConnection]
-function Store.ReadSchema  Store.cs:31  [IDbConnection;string]
-function Store.ReadTable  Store.cs:35  [IDbConnection;string]
-function Store.Save  Store.cs:17  [IDbConnection]
-function Store.Store  Store.cs:15  [IDocumentSession]
-table claim  -:32  [dapper-sql-reads]
-table claim_audit  -:18  [dapper-sql-reads]
-table claim_log  -:18  [dapper-sql-writes]
-type Claim  Store.cs:9
-type Store  Store.cs:11
+function Store.CountOpened  Store.cs:52  [string]
+function Store.Delete  Store.cs:27  [IDbConnection]
+function Store.MartenQuery  Store.cs:64
+function Store.Name  Store.cs:62  [int]
+function Store.Purge  Store.cs:57  [string]
+function Store.ReadBuilder  Store.cs:44  [IDbConnection;string]
+function Store.ReadConcat  Store.cs:40  [IDbConnection;string]
+function Store.ReadConst  Store.cs:23  [IDbConnection]
+function Store.ReadSchema  Store.cs:32  [IDbConnection;string]
+function Store.ReadTable  Store.cs:36  [IDbConnection;string]
+function Store.Save  Store.cs:18  [IDbConnection]
+function Store.Store  Store.cs:16  [IDocumentSession]
+table batch  -:54  [dapper-sql-reads]
+table claim  -:33  [dapper-sql-reads]
+table claim_audit  -:19  [dapper-sql-reads]
+table claim_log  -:19  [dapper-sql-writes]
+type Claim  Store.cs:10
+type Store  Store.cs:12
