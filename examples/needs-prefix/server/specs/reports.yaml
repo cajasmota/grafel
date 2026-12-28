@@ -1,0 +1,13 @@
+openapi: 3.0.0
+info:
+  title: Reports API
+  version: 1.0.0
+servers:
+  - url: https://report.example/api/v1
+paths:
+  /reports:
+    get:
+      operationId: listReports
+      responses:
+        '200':
+          description: ok

@@ -9,6 +9,7 @@ struct Need {
     path: str,
     raw: str,
     base: str,
+    host: str,
     gid: i64,
     origin: i64,
     call_line: u32,
@@ -37,10 +38,14 @@ struct Offer {
     segs: Vec<str>,
     /// Written in a document (OpenAPI), not offered by code of the graph.
     described: bool,
+    /// The nearest project folder with a manifest, "." for the root, "" when there is none.
+    service: str,
 }
 struct NeedMatch {
     offers: Vec<Offer>,
     prefix: str,
+    whole: bool,
+    last: bool,
 }
 pub fn needs_is_test(p: str) -> bool {
     if p.ends_with("_test.go") { return true }
@@ -186,30 +191,6 @@ fn needs_prefix_fits(o: Offer, left: [str]) -> bool {
     }
     !named
 }
-/// Offers for a need: the whole address first, then without one or its first two fixed parts.
-fn needs_match_offers(verb: str, need_path: str, offers: [Offer], by_count: [Vec<u64>]) -> NeedMatch {
-    let segs = needs_segs(need_path)
-    let whole = needs_find_offers(verb.clone(), segs.view_of(), [], offers, by_count)
-    if whole.len() > 0 {
-        return NeedMatch { offers: whole, prefix: "" }
-    }
-    if segs.len() >= 2 {
-        let rest = needs_join_segs(segs.view_of(), 1)
-        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), segs[0..1], offers, by_count)
-        if got.len() > 0 {
-            return NeedMatch { offers: got, prefix: "/${segs[0]}" }
-        }
-    }
-    if segs.len() >= 3 && segs[1] != "{}" {
-        let rest = needs_join_segs(segs.view_of(), 2)
-        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), segs[0..2], offers, by_count)
-        if got.len() > 0 {
-            return NeedMatch { offers: got, prefix: "/${segs[0]}/${segs[1]}" }
-        }
-    }
-    let none: Vec<Offer> = []
-    NeedMatch { offers: none, prefix: "" }
-}
 fn needs_offers(db: bloody.sqlite.Db) -> Vec<Offer> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<Offer> = []
     let s = db.prepare("select id, name from node where kind = 7 and +id < 1000000000 order by id")?
@@ -234,7 +215,7 @@ fn needs_offers(db: bloody.sqlite.Db) -> Vec<Offer> needs { bloody.sqlite.DbFlat
         }
         let segs = needs_segs(norm.clone())
         let fixed = needs_fixed(segs.view_of())
-        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs, described: false })
+        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs, described: false, service: "".clone() })
     }
     out
 }
@@ -277,7 +258,7 @@ fn needs_docs_offers(dir: str, code: [Offer]) -> Vec<Offer>
         let id = grafel.steps.entity_id("http_endpoint_definition", name.clone(), file.clone(), qname.clone())
         let segs = needs_segs(norm.clone())
         let fixed = needs_fixed(segs.view_of())
-        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs, described: true })
+        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs, described: true, service: "".clone() })
     }
     out
 }
@@ -489,7 +470,10 @@ fn needs_http_facts(root: str, dir: str, out: str, c: grafel.steps.Concern, mut 
             let norm = needs_norm_path(path.clone())
             // The whole address is in the environment: one open endpoint for all of these would tie strangers together.
             if norm == "/{}" && path.contains("$${") { continue }
-            needs.push(Need { file, fname, line: k.line, verb, path: norm, raw: path, base: info.base, gid: info.gid,
+            let base0 = info.base.clone()
+            let host = if base0.starts_with("http://") || base0.starts_with("https://") { base0.clone() } else { "".clone() }
+            let base = if host != "" { "".clone() } else { base0 }
+            needs.push(Need { file, fname, line: k.line, verb, path: norm, raw: path, base: base, host: host, gid: info.gid,
                 origin: info.origin, call_line: info.call_line, moved: info.moved, profile: info.profile, event: info.event, code: info.code, also: info.also })
         } else if gives == "aws" {
             aws_facts.push(AwsFact { file, fname, line: k.line, verb, path, base: info.base, origin: info.origin, gid: info.gid,
@@ -537,7 +521,7 @@ fn needs_client_needs(db: bloody.sqlite.Db) -> Vec<Need> needs { bloody.sqlite.D
             let verb = grafel.syntax.ascii_upper(one[0..at].clone())
             let p0 = one[at + 1..one.len()].clone()
             let norm = needs_norm_path(p0)
-            out.push(Need { file: file.clone(), fname: name.clone(), line, verb, path: norm.clone(), raw: norm, base: "", gid: nid,
+            out.push(Need { file: file.clone(), fname: name.clone(), line, verb, path: norm.clone(), raw: norm, base: "", host: "", gid: nid,
                 origin: nid, call_line: 0, moved: false, profile: "", event: "", code: "", also: "" })
         }
     }
@@ -600,10 +584,14 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
         let norm = needs_norm_path(o.path.clone())
         let segs = needs_segs(norm.clone())
         let fixed = needs_fixed(segs.view_of())
-        offers.push(Offer { id: oid, verb: o.verb.clone(), path: o.name.clone(), norm, file: o.file.clone(), fixed, segs, described: false })
+        offers.push(Offer { id: oid, verb: o.verb.clone(), path: o.name.clone(), norm, file: o.file.clone(), fixed, segs, described: false, service: "".clone() })
     }
     let docs_offers = needs_docs_offers(dir.clone(), offers)?
     for o in move docs_offers { offers.push(o) }
+    let svc_cache: Map<str, str> = []
+    for i in 0..offers.len() {
+        offers[i].service = needs_service_folder(root.clone(), offers[i].file.clone(), mut svc_cache)
+    }
     let by_count = needs_by_count(offers)
     let pending: Vec<Pending> = []
     for nd in move needs {
@@ -613,8 +601,18 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
             .None => continue,
         }
         let code = grafel.lean.link_line_code(nd.line, needs_source_line(db, nd.gid)?)
-        let m = needs_match_offers(nd.verb.clone(), nd.path.clone(), offers, by_count)
+        let m = needs_match_offers(nd.verb.clone(), nd.path.clone(), nd.host != "", offers, by_count)
         pending.push(Pending { uid, code, m, nd })
+    }
+    // A one-fixed request finds an offer by the last try only with a strong witness in its file.
+    for i in 0..pending.len() {
+        if !pending[i].m.last { continue }
+        let segs = needs_segs(pending[i].nd.path.clone())
+        if needs_fixed(segs.view_of()) != 1 { continue }
+        let old = pending[i].m.offers.clone()
+        let kept = needs_keep_witnessed(pending.view_of(), i, old.view_of())
+        pending[i].m.offers = kept
+        if pending[i].m.offers.len() == 0 { pending[i].m.last = false }
     }
     // The paths with an offer, by call: an address without an offer that is the tail of one of them gives no open endpoint.
     let offered_paths: Map<str, Vec<str>> = []

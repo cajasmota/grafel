@@ -1,0 +1,140 @@
+InspectionsController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+InspectionsController.one -IMPLEMENTS-> http:GET:/inspections/{id}  :6
+OpenClient.java -IMPORTS-> outside ext:org.springframework.cloud.openfeign.FeignClient  :1
+OpenClient.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
+OpenClient.one -REQUESTS-> http:GET:/{}  :8
+billing_users -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :24
+billing_users -IMPLEMENTS-> http:GET:/billing/users  :10
+claim -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :49
+claim -IMPLEMENTS-> http:GET:/api/claims/{claim_id}  :15
+claim_pdf -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :54
+claim_pdf -IMPLEMENTS-> http:GET:/api/claims/{claim_id}/pdf  :16
+claims.ts -IMPORTS-> outside ext:axios  :1
+claimsCount -CALLS-> outside ext:axios.default.get  :10
+claimsCount -READS-> claims  :9
+claimsPdf -CALLS-> outside ext:axios.default.get  :6
+claimsPdf -REQUESTS-> http:GET:/claims/generate/pdf  :5
+claimsSearch -CALLS-> outside ext:axios.default.get  :14
+claimsSearch -READS-> claims  :13
+client.ts -IMPORTS-> outside ext:axios  :1
+endpoint http:GET:/api/claims/{claim_id}  server/shop/urls.py:15  [django-url]
+endpoint http:GET:/api/claims/{claim_id}/pdf  server/shop/urls.py:16  [django-url]
+endpoint http:GET:/api/facilities  server/shop/urls.py:14  [django-url]
+endpoint http:GET:/api/payers  server/shop/urls.py:12  [django-url]
+endpoint http:GET:/api/remittance/{remittance_id}/lines  server/shop/urls.py:13  [django-url]
+endpoint http:GET:/api/v1/inspections/{pk}/notes  server/shop/urls.py:6  [django-url]
+endpoint http:GET:/api/v1/reports  server/specs/reports.yaml:9
+endpoint http:GET:/api/v1/users  server/shop/urls.py:7  [django-url]
+endpoint http:GET:/api/v1/widgets  server/shop/urls.py:11  [django-url]
+endpoint http:GET:/api/v1/{x}  server/shop/urls.py:9  [django-url]
+endpoint http:GET:/api/v2/users  server/shop/urls.py:8  [django-url]
+endpoint http:GET:/billing/users  server/shop/urls.py:10  [django-url]
+endpoint http:GET:/claims/generate/pdf  -:0
+endpoint http:GET:/facilities  -:0
+endpoint http:GET:/inspections/{id}  server2/src/inspections.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/users  -:0
+endpoint http:GET:/{}  -:0
+endpoint http:POST:/widgets  -:0
+facilities -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :44
+facilities -IMPLEMENTS-> http:GET:/api/facilities  :14
+fact OpenClient.one http = GET /{id}
+fact claimsCount base = ${API_URL}
+fact claimsPdf base = ${API_URL}
+fact claimsSearch base = ${API_URL}
+fact http:GET:/api/v1/reports operation = listReports
+fact inspection base = ${API_URL}
+fact parcelNotes base = ${API_URL}
+fact payers base = ${API_URL}
+fact remittanceLines base = ${API_URL}
+fact reports base = ${API_URL}
+fact requestFacilities base = ${TOOL_URL}
+fact stripeUsers calls left out = 1
+fact users base = ${API_URL}
+fact users one of = 2
+fact widgets base = ${API_URL}
+field claims.ts.base: -  :0
+field client.ts.base: -  :0
+field client.ts.store: -  :0
+field store.url: -  :3
+field urls.py.urlpatterns: -  :0
+field witness.ts.base: -  :0
+file OpenClient.java  -:0  [client]
+file __init__.py  -:0
+file claims.ts  -:0
+file client.ts  -:0
+file inspections.controller.ts  -:0
+file main.go  -:0  [example.com/gotool]
+file reports.yaml  -:0
+file urls.py  -:0
+file views.py  -:0
+file witness.ts  -:0
+function InspectionsController.one  server2/src/inspections.controller.ts:6
+function OpenClient.one  client/OpenClient.java:8
+function billing_users  server/shop/views.py:25
+function claim  server/shop/views.py:50
+function claim_pdf  server/shop/views.py:55
+function claimsCount  client/claims.ts:9
+function claimsPdf  client/claims.ts:5
+function claimsSearch  client/claims.ts:13
+function facilities  server/shop/views.py:45
+function inspection  client/client.ts:10
+function parcelNotes  client/client.ts:6
+function notes  server/shop/views.py:5
+function one  server/shop/views.py:20
+function payers  client/witness.ts:5
+function payers  server/shop/views.py:35
+function remittanceLines  client/witness.ts:9
+function remittance_lines  server/shop/views.py:40
+function reports  client/client.ts:18
+function requestFacilities  gotool/main.go:8
+function stripeUsers  client/client.ts:26
+function users  client/client.ts:14
+function users  server/shop/views.py:10
+function users_v2  server/shop/views.py:15
+function widgets  client/client.ts:22
+function widgets  server/shop/views.py:30
+inspection -CALLS-> outside ext:axios.default.get  :11
+inspection -REQUESTS-> http:GET:/inspections/{id}  :10
+parcelNotes -CALLS-> outside ext:axios.default.get  :7
+parcelNotes -REQUESTS-> http:GET:/api/v1/inspections/{pk}/notes  :6
+inspections.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+main.go -IMPORTS-> outside ext:net/http  :1
+main.go -IMPORTS-> outside ext:os  :1
+notes -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :4
+notes -IMPLEMENTS-> http:GET:/api/v1/inspections/{pk}/notes  :6
+one -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :19
+one -IMPLEMENTS-> http:GET:/api/v1/{x}  :9
+payers -CALLS-> outside ext:axios.default.get  :6
+payers -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :34
+payers -IMPLEMENTS-> http:GET:/api/payers  :12
+payers -REQUESTS-> http:GET:/api/payers  :5
+remittanceLines -CALLS-> outside ext:axios.default.get  :10
+remittanceLines -REQUESTS-> http:GET:/api/remittance/{remittance_id}/lines  :9
+remittance_lines -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :39
+remittance_lines -IMPLEMENTS-> http:GET:/api/remittance/{remittance_id}/lines  :13
+reports -CALLS-> outside ext:axios.default.get  :19
+reports -REQUESTS-> http:GET:/api/v1/reports  :18
+requestFacilities -CALLS-> outside ext:net/http.Get  :10
+requestFacilities -CALLS-> outside ext:os.Getenv  :9
+requestFacilities -REQUESTS-> http:GET:/facilities  :8
+stripeUsers -REQUESTS-> http:GET:/users  :26
+table claims  -:0
+type InspectionsController  server2/src/inspections.controller.ts:4
+type OpenClient  client/OpenClient.java:6
+type store  client/client.ts:3
+urls.py -CALLS-> outside ext:django.urls.path.path  :6
+urls.py -IMPORTS-> __init__.py  :1
+urls.py -IMPORTS-> outside ext:django.urls  :1
+users -CALLS-> outside ext:axios.default.get  :15
+users -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :9
+users -IMPLEMENTS-> http:GET:/api/v1/users  :7
+users -REQUESTS-> http:GET:/api/v1/users  :14
+users -REQUESTS-> http:GET:/api/v2/users  :14
+users_v2 -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :14
+users_v2 -IMPLEMENTS-> http:GET:/api/v2/users  :8
+views.py -IMPORTS-> outside ext:rest_framework.decorators  :1
+widgets -CALLS-> outside ext:axios.default.post  :23
+widgets -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :29
+widgets -IMPLEMENTS-> http:GET:/api/v1/widgets  :11
+widgets -REQUESTS-> http:POST:/widgets  :22
+witness.ts -IMPORTS-> outside ext:axios  :1

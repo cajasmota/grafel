@@ -190,6 +190,21 @@ fn side_code(e: Engine, path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.
     if grafel.values.needs_is_test(path.clone()) { return "test".clone() }
     "".clone()
 }
+/// The scheme and host at the start of an absolute URL, or "". The host is known when it is written.
+fn url_host(toks: [Tok]) -> str {
+    let i: u64 = 0
+    while i < toks.len() && toks[i].kind == TOK_TEXT && toks[i].text.len() == 0 { i += 1 }
+    if i >= toks.len() || toks[i].kind != TOK_TEXT { return "".clone() }
+    let t = toks[i].text
+    let at = if t.starts_with("https://") { 8 } else if t.starts_with("http://") { 7 } else { return "".clone() }
+    let start = at
+    while at < t.len() {
+        let c = t.byte(at)
+        if c == '/' || c == '?' || c == '#' || c == ':' { break }
+        at += 1
+    }
+    if at == start { "".clone() } else { t[0..at].clone() }
+}
 /// The leading setting pieces of an address before its first fixed text, shown as `${NAME}`.
 fn base_of(toks: [Tok]) -> str {
     let out: Vec<str> = []
@@ -301,6 +316,8 @@ fn emit_row(mut e: Engine, ix: Index, mut ld: Loaded, row: Row, si: u32, fi: u32
                 }
                 pair = (p0, t0)
                 base = base_of(toks)
+                let host = url_host(toks.view_of())
+                if host != "" { base = host }
             } else if row.gives == "queue" {
                 let all_any = toks.len() > 0 && toks.all({ t => t.kind == TOK_ANY })
                 if all_any {

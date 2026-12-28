@@ -1,0 +1,155 @@
+/// Choosing the offers for a need: the whole address first, then request prefixes, then missing neutral offer prefixes.
+namespace grafel.values
+fn needs_version(s: str) -> bool {
+    s.len() >= 2 && s.byte(0) == 'v' && s.byte(1) >= '0' && s.byte(1) <= '9'
+}
+fn needs_neutral_part(s: str) -> bool {
+    if s == "api" || s == "rest" || s == "internal" { return true }
+    needs_version(s)
+}
+fn needs_offer_prefix(o: Offer, skip: u64) -> bool {
+    if skip == 0 || skip > 3 || skip > o.segs.len() { return false }
+    for i in 0..skip {
+        if !needs_neutral_part(o.segs[i]) { return false }
+    }
+    true
+}
+fn needs_has_index_part(segs: [str]) -> bool {
+    for s in segs {
+        if s.len() > 0 && s.byte(0) == '_' { return true }
+    }
+    false
+}
+/// Fixed parts meet the same fixed part, open parts open ones. A fixed part meets an open one only when three others agree.
+fn needs_fit_prefixed(need: [str], offer: [str]) -> Option<u32> {
+    if need.len() != offer.len() { return .None }
+    let same: u32 = 0
+    let loose = false
+    for i in 0..need.len() {
+        if need[i] == offer[i] { if need[i] != "{}" { same += 1 } }
+        else if offer[i] == "{}" { loose = true }
+        else { return .None }
+    }
+    if same == 0 || (loose && same < 3) { .None } else { .Some(same) }
+}
+/// Offers with up to three neutral leading parts the need lacks; fixed matches win over varying ones.
+fn needs_find_prefixed_offers(verb: str, need_segs: [str], offers: [Offer], by_count: [Vec<u64>]) -> Vec<Offer> {
+    if needs_has_index_part(need_segs) { return [] }
+    let best: u32 = 0
+    let all: Vec<Offer> = []
+    let want = need_segs.len()
+    let skip: u64 = 1
+    while skip <= 3 {
+        let total = want + skip
+        if total < by_count.len() {
+            for k in 0..by_count[total].len() {
+                let i = by_count[total][k]
+                if offers[i].verb != verb && offers[i].verb != "ANY" && verb != "ANY" { continue }
+                if !needs_offer_prefix(offers[i], skip) { continue }
+                if needs_has_index_part(offers[i].segs.view_of()) { continue }
+                let .Some(n) = needs_fit_prefixed(need_segs, offers[i].segs.view_of()[skip..]) else { continue }
+                if n < best { continue }
+                if n > best { best = n; all.clear() }
+                all.push(offers[i].clone())
+            }
+        }
+        skip += 1
+    }
+    if all.len() > 5 { all.clear() }
+    all
+}
+fn needs_is_manifest(name: str) -> bool {
+    if name == "package.json" || name == "pom.xml" || name == "build.gradle" || name == "go.mod" { return true }
+    if name == "requirements.txt" || name == "pyproject.toml" || name == "manage.py" { return true }
+    name.ends_with(".csproj")
+}
+fn needs_dir_has_manifest(path: str) -> bool needs { std.sys.Fs } {
+    let got: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(path)?) } catch { std.sys.IoError { .. } => .None }
+    match got {
+        .Some(entries) => {
+            for e in entries {
+                if needs_is_manifest(e.name.clone()) { return true }
+            }
+            false
+        },
+        .None => false,
+    }
+}
+/// The nearest folder above a file with a manifest, "." for the root, "" when there is none.
+fn needs_service_folder(root: str, file: str, mut cache: Map<str, str>) -> str needs { std.sys.Fs } {
+    let cur = grafel.files.parent(file)
+    let answer = ""
+    loop {
+        if cache.contains(cur.clone()) {
+            answer = cache.get_cloned(cur.clone()) ?? ""
+            break
+        }
+        let full = if cur == "" { root.clone() } else { "$root/$cur" }
+        if needs_dir_has_manifest(full.clone()) {
+            answer = if cur == "" { ".".clone() } else { cur.clone() }
+            let _ = cache.insert(cur.clone(), answer.clone())
+            break
+        }
+        if cur == "" {
+            let _ = cache.insert("".clone(), "".clone())
+            break
+        }
+        cur = grafel.files.parent(cur)
+    }
+    answer
+}
+/// Offers for a need: the whole address first, then without one or its first two fixed parts, then with neutral
+/// leading parts of an offer missing when the need has no known host.
+fn needs_match_offers(verb: str, need_path: str, known_host: bool, offers: [Offer], by_count: [Vec<u64>]) -> NeedMatch {
+    let segs = needs_segs(need_path)
+    let whole = needs_find_offers(verb.clone(), segs.view_of(), [], offers, by_count)
+    if whole.len() > 0 {
+        return NeedMatch { offers: whole, prefix: "", whole: true, last: false }
+    }
+    if segs.len() >= 2 {
+        let rest = needs_join_segs(segs.view_of(), 1)
+        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), segs[0..1], offers, by_count)
+        if got.len() > 0 {
+            return NeedMatch { offers: got, prefix: "/${segs[0]}", whole: false, last: false }
+        }
+    }
+    if segs.len() >= 3 && segs[1] != "{}" {
+        let rest = needs_join_segs(segs.view_of(), 2)
+        let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), segs[0..2], offers, by_count)
+        if got.len() > 0 {
+            return NeedMatch { offers: got, prefix: "/${segs[0]}/${segs[1]}", whole: false, last: false }
+        }
+    }
+    if !known_host {
+        let got = needs_find_prefixed_offers(verb.clone(), segs.view_of(), offers, by_count)
+        if got.len() > 0 {
+            return NeedMatch { offers: got, prefix: "", whole: false, last: true }
+        }
+    }
+    let none: Vec<Offer> = []
+    NeedMatch { offers: none, prefix: "", whole: false, last: false }
+}
+/// A one-fixed request needs a strong witness in its file: another address whose match is whole or has two fixed parts.
+fn needs_has_witness(all: [Pending], at: u64, cand: Offer) -> bool {
+    if cand.service == "" { return false }
+    let me = all[at]
+    for j in 0..all.len() {
+        if j == at { continue }
+        let w = all[j]
+        if w.nd.file != me.nd.file || w.nd.path == me.nd.path { continue }
+        if w.m.offers.len() == 0 { continue }
+        let segs = needs_segs(w.nd.path.clone())
+        if !w.m.whole && needs_fixed(segs.view_of()) < 2 { continue }
+        for o in w.m.offers {
+            if o.service != "" && o.service == cand.service { return true }
+        }
+    }
+    false
+}
+fn needs_keep_witnessed(all: [Pending], at: u64, offers: [Offer]) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    for o in offers {
+        if needs_has_witness(all, at, o.clone()) { out.push(o.clone()) }
+    }
+    out
+}
