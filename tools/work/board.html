@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style>
+:root { color-scheme: light dark; --bg:#ffffff; --fg:#1b1f23; --muted:#52606d; --line:#d5dbe1; --line-strong:#b4bfca; --accent:#0b5cad; --danger:#b42318; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#111417; --fg:#e6e9ed; --muted:#9aa7b4; --line:#2b323a; --line-strong:#3f4a55; --accent:#6cb6ff; --danger:#ff9187; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin:0; background:var(--bg); color:var(--fg); font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size:14px; line-height:1.4; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.top { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline; }
+.summary { display:flex; flex-wrap:wrap; gap:4px 0; align-items:baseline; }
+.summary .sep { color: var(--muted); margin: 0 6px; }
+.summary .stat-num { font-weight: 700; }
+.readat { color: var(--muted); }
+.stale { width:100%; font-weight:700; border:1px solid var(--line-strong); padding:4px 6px; margin:0; }
+.layout { display:flex; gap:24px; align-items:flex-start; padding:16px; max-width:1500px; margin:0 auto; }
+.main { flex:1 1 auto; min-width:0; }
+.details { flex:0 0 370px; width:370px; max-height:calc(100vh - 24px); overflow:auto; position:sticky; top:12px; border-left:1px solid var(--line); padding-left:16px; }
+@media (max-width: 820px) {
+  .layout { flex-direction:column; align-items:stretch; padding:12px; gap:16px; }
+  .main { max-width:100%; }
+  .details { flex-basis:auto; width:100%; max-height:none; position:static; border-left:0; border-top:1px solid var(--line); padding-left:0; padding-top:12px; }
+}
+section { margin-bottom: 28px; }
+h2 { font-size:12px; letter-spacing:0.06em; text-transform:uppercase; color:var(--muted); margin:0 0 8px; }
+h3 { font-size:12px; color:var(--muted); margin:10px 0 4px; text-transform:uppercase; letter-spacing:0.04em; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.need-text { color: var(--danger); }
+.keybtn { background:none; border:0; padding:0; margin:0; color:var(--fg); font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:0.94em; text-decoration:underline; cursor:pointer; text-align:left; overflow-wrap:anywhere; }
+.keybtn:hover { text-decoration-thickness: 2px; }
+.machine { padding: 10px 0; }
+.machine + .machine { border-top: 1px solid var(--line); }
+.machine-head { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; margin-bottom:6px; }
+.machine-head.running strong, .machine-head.running .slots { color: var(--accent); }
+.slots { color: var(--muted); }
+.job, .jobs-head { display:grid; grid-template-columns:92px 90px minmax(0,1fr) minmax(0,1fr) 170px; gap:8px; align-items:baseline; padding:4px 0; border-bottom:1px solid var(--line); }
+.jobs-head { color: var(--muted); font-size: 12px; }
+.job .what, .job .elapsed { color: var(--accent); }
+.job .what { font-weight: 600; }
+.warn { font-weight: 700; }
+@media (max-width: 760px) {
+  .jobs-head { display:none; }
+  .job { grid-template-columns:1fr 1fr; }
+  .job .title, .job .epic, .job .time { grid-column:1 / -1; }
+  .milestone > summary, .epic > summary { grid-template-columns:12px minmax(0,1fr); }
+  .milestone > summary > .bar, .epic > summary > .bar, .milestone > summary > .counts, .epic > summary > .counts { grid-column:2; }
+}
+.list { list-style:none; margin:0; padding:0; }
+.list li { padding:5px 0; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline; }
+.state { font-variant: small-caps; letter-spacing: 0.02em; }
+.list.look .why { color: var(--muted); }
+.list.look .stuck .state, .list.look .stuck .why { color: var(--danger); }
+.look-empty { color: var(--muted); margin: 0; }
+.milestone { margin-bottom: 2px; }
+.epic { margin-left: 14px; margin-bottom: 8px; }
+.milestone > summary, .epic > summary { display:grid; grid-template-columns:12px minmax(0,340px) 140px minmax(0,1fr); gap:4px 10px; align-items:center; cursor:pointer; padding:6px 0; border-bottom:1px solid var(--line); list-style:none; }
+.epic > summary { grid-template-columns:12px minmax(0,326px) 140px minmax(0,1fr); }
+.milestone > summary::-webkit-details-marker, .epic > summary::-webkit-details-marker { display:none; }
+.milestone > summary::before, .epic > summary::before { content:"+"; color:var(--muted); }
+.milestone[open] > summary::before, .epic[open] > summary::before { content:"\2212"; }
+.bar { display:flex; width:140px; max-width:100%; height:8px; background:var(--line); overflow:hidden; flex:0 0 auto; }
+.seg.done { background: var(--fg); }
+.seg.open { background: var(--muted); }
+.seg.ideas { background: var(--line-strong); }
+.counts { color: var(--muted); font-size: 12px; }
+.about { margin: 6px 0; }
+.task-row, .backlog-row { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline; padding:4px 0; border-bottom:1px solid var(--line); }
+.task-row { margin-left: 28px; }
+.backlog-row .title, .task-row .title { font-weight: 500; }
+.controls { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin-bottom:8px; }
+.controls label { display:flex; gap:6px; align-items:center; min-width:0; }
+.controls input, .controls select { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line-strong); border-radius:2px; padding:3px 6px; min-width:0; max-width:100%; }
+.controls input { width: 200px; }
+@media (max-width: 540px) {
+  .controls label { flex: 1 1 100%; }
+  .controls input, .controls select { flex: 1 1 auto; width: auto; }
+}
+.table-wrap { overflow-x:auto; max-width:100%; }
+table.table { border-collapse:collapse; width:100%; min-width:560px; font-size:13px; }
+table.table.speed { min-width: 440px; }
+.table th, .table td { text-align:left; padding:4px 10px 4px 0; border-bottom:1px solid var(--line); vertical-align:top; }
+.table th { color: var(--muted); font-weight: 600; }
+.slow { font-weight: 700; }
+.details-head { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+.details-head h2 { margin: 0; }
+.close { background:none; border:1px solid var(--line-strong); border-radius:2px; padding:2px 8px; cursor:pointer; }
+.details-sub { margin: 4px 0 10px; color: var(--muted); }
+.detail-field { margin: 12px 0; }
+.detail-field h3 { margin: 0 0 3px; }
+.detail-text { margin:0; white-space:pre-wrap; }
+.detail-list { margin:0; padding-left:18px; }
+.verdict { margin:0; padding:8px; border:1px solid var(--line); white-space:pre-wrap; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12px; }
+@media (prefers-reduced-motion: reduce) {
+  * { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div id="summary" class="summary"></div>
+  <div id="stale" class="stale" role="status" hidden></div>
+</header>
+<main class="layout">
+  <div class="main">
+    <section aria-labelledby="h-flight">
+      <h2 id="h-flight">In flight</h2>
+      <div id="flight-body"></div>
+    </section>
+    <section aria-labelledby="h-look">
+      <h2 id="h-look">Needs a look</h2>
+      <div id="look-body"></div>
+    </section>
+    <section aria-labelledby="h-milestones">
+      <h2 id="h-milestones">Milestones</h2>
+      <div id="milestones-body"></div>
+    </section>
+    <section aria-labelledby="h-backlog">
+      <h2 id="h-backlog">Backlog</h2>
+      <div class="controls">
+        <label>Search <input id="search" type="search" autocomplete="off"></label>
+        <label>Epic <select id="epic-filter"><option value="">All epics</option></select></label>
+        <label>State <select id="state-filter">
+          <option value="">All states</option>
+          <option value="ready">ready</option>
+          <option value="idea">idea</option>
+          <option value="taken">taken</option>
+          <option value="review">review</option>
+          <option value="blocked">blocked</option>
+          <option value="done">done</option>
+          <option value="dropped">dropped</option>
+        </select></label>
+      </div>
+      <div id="backlog-body"></div>
+    </section>
+    <section aria-labelledby="h-finished">
+      <h2 id="h-finished">Finished</h2>
+      <div id="finished-body"></div>
+    </section>
+    <section aria-labelledby="h-speed">
+      <h2 id="h-speed">Speed of edits</h2>
+      <div id="speed-meta" class="muted small"></div>
+      <div id="speed-body" class="table-wrap"></div>
+    </section>
+  </div>
+  <aside id="details" class="details" aria-label="Task details" hidden>
+    <div class="details-head">
+      <h2 id="details-title">Details</h2>
+      <button id="details-close" class="close" type="button">Close</button>
+    </div>
+    <div id="details-body"></div>
+  </aside>
+</main>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  let current = null, lastGoodAt = null, firstFailAt = null;
+  let selectedKey = null, detailsSeq = 0, detailsCache = null;
+  const openKeys = new Set(), cache = {};
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function changed(name, value) {
+    const s = JSON.stringify(value);
+    if (cache[name] === s) return false;
+    cache[name] = s;
+    return true;
+  }
+  function parseDate(s) {
+    if (!s) return null;
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function fmtClock(d) { return d.toLocaleTimeString([], { hour12: false }); }
+  function fmtTime(s) {
+    const d = parseDate(s);
+    return d ? fmtClock(d) : (s || 'not known');
+  }
+  function fmtDateTime(s) {
+    const d = parseDate(s);
+    if (!d) return s || 'not known';
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + fmtClock(d);
+  }
+  function fmtDuration(sec) {
+    if (sec === null || sec === undefined || sec < 0 || isNaN(sec)) return 'not known';
+    const s = Math.floor(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    if (h) return h + 'h ' + String(m).padStart(2, '0') + 'm';
+    if (m) return m + 'm ' + String(r).padStart(2, '0') + 's';
+    return r + 's';
+  }
+  function fmtSeconds(v) {
+    if (v === null || v === undefined || isNaN(Number(v))) return 'not known';
+    return (Math.round(Number(v) * 1000) / 1000) + ' s';
+  }
+  function keepFocus(render) {
+    const a = document.activeElement;
+    const id = a && a.id, key = a && a.dataset ? a.dataset.key : null;
+    const focusKey = a && a.dataset ? a.dataset.focus : null;
+    const isButton = a && a.tagName === 'BUTTON';
+    render();
+    let target = null;
+    if (id) target = $(id);
+    else if (key && isButton) {
+      const bs = document.querySelectorAll('button[data-key]');
+      for (let i = 0; i < bs.length; i++) if (bs[i].dataset.key === key) { target = bs[i]; break; }
+    } else if (focusKey) {
+      const fs = document.querySelectorAll('[data-focus]');
+      for (let i = 0; i < fs.length; i++) if (fs[i].dataset.focus === focusKey) { target = fs[i]; break; }
+    }
+    if (target && target !== document.activeElement) {
+      try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
+    }
+  }
+  function keyButton(key) {
+    const b = el('button', 'keybtn', key || 'not known');
+    b.type = 'button';
+    b.dataset.key = key || '';
+    if (!key) b.disabled = true;
+    return b;
+  }
+  function barNode(c) {
+    const done = (c && c.done) || 0, open = (c && c.open) || 0, ideas = (c && c.ideas) || 0;
+    const total = done + open + ideas;
+    const bar = el('span', 'bar');
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', done + ' done, ' + open + ' open, ' + ideas + ' ideas');
+    if (total > 0) {
+      [['done', done], ['open', open], ['ideas', ideas]].forEach((pair) => {
+        if (pair[1] > 0) {
+          const seg = el('span', 'seg ' + pair[0]);
+          seg.style.width = (pair[1] * 100 / total) + '%';
+          bar.appendChild(seg);
+        }
+      });
+    }
+    return bar;
+  }
+  function countsText(c) {
+    c = c || {};
+    let t = (c.done || 0) + ' done / ' + (c.open || 0) + ' open / ' + (c.ideas || 0) + ' ideas';
+    if (c.dropped) t += ' / ' + c.dropped + ' dropped';
+    return t;
+  }
+  function epicText(item) {
+    if (!item || !item.epic) return 'not known';
+    return item.epic + (item.epic_title ? ' ' + item.epic_title : '');
+  }
+
+  function renderSummary(st) {
+    if (!changed('summary', { c: st.counts, r: st.read_at })) return;
+    keepFocus(() => {
+      const box = $('summary');
+      clear(box);
+      const c = st.counts || {};
+      const parts = [['done', c.done], ['in progress', c.in_progress], ['remaining', c.remaining],
+        ['of these only ideas', c.ideas], ['total', c.total], ['dropped', c.dropped]];
+      parts.forEach((p, i) => {
+        if (i) box.appendChild(el('span', 'sep', '\u00b7'));
+        const s = el('span', 'stat');
+        s.appendChild(el('span', 'stat-num', p[1] === undefined || p[1] === null ? 'not known' : p[1]));
+        s.appendChild(document.createTextNode(' ' + p[0]));
+        box.appendChild(s);
+      });
+      box.appendChild(el('span', 'sep', '\u00b7'));
+      box.appendChild(el('span', 'readat', 'read ' + (st.read_at ? fmtTime(st.read_at) : 'not known')));
+    });
+  }
+
+  function renderFlight(st) {
+    const data = st.in_flight || { machines: [], jobs: [] };
+    if (!changed('flight', data)) return;
+    keepFocus(() => {
+      const box = $('flight-body');
+      clear(box);
+      const machines = data.machines || [], jobs = data.jobs || [];
+      if (!jobs.length && !machines.some((m) => (m.jobs || []).length)) {
+        box.appendChild(el('p', 'look-empty', 'Nothing is running.'));
+      }
+      machines.forEach((m) => {
+        const block = el('div', 'machine');
+        const head = el('div', 'machine-head' + (m.busy > 0 ? ' running' : ''));
+        head.appendChild(el('strong', '', m.name));
+        head.appendChild(el('span', 'slots', m.busy + ' of ' + m.slots + ' builders busy'));
+        block.appendChild(head);
+        const list = m.jobs || [];
+        if (!list.length) block.appendChild(el('p', 'muted small', 'No jobs on this machine.'));
+        else {
+          const hrow = el('div', 'jobs-head');
+          ['What', 'Key', 'Title', 'Epic', 'Running'].forEach((h) => hrow.appendChild(el('span', '', h)));
+          block.appendChild(hrow);
+          list.forEach((j) => {
+            const row = el('div', 'job');
+            row.appendChild(el('span', 'what', j.what));
+            row.appendChild(keyButton(j.key));
+            row.appendChild(el('span', 'title', j.title || ''));
+            row.appendChild(el('span', 'epic', epicText(j)));
+            const time = el('span', 'time');
+            const elapsed = el('span', 'elapsed', 'not known');
+            elapsed.dataset.started = j.started || '';
+            time.appendChild(el('span', '', 'running '));
+            time.appendChild(elapsed);
+            const warn = el('span', 'warn', ' warning: over 30 min');
+            warn.dataset.warnAt = j.started || '';
+            warn.hidden = true;
+            time.appendChild(warn);
+            row.appendChild(time);
+            block.appendChild(row);
+          });
+        }
+        box.appendChild(block);
+      });
+    });
+    tick();
+  }
+
+  function renderLook(st) {
+    const look = st.needs_look || { review: [], blocked: [], waiting: [] };
+    if (!changed('look', look)) return;
+    keepFocus(() => {
+      const box = $('look-body');
+      clear(box);
+      const groups = [
+        ['Review without a keep verdict', look.review || [], (it) => it.verdict === null || it.verdict === undefined ? 'no verdict' : 'verdict: ' + it.verdict],
+        ['Blocked', look.blocked || [], () => 'blocked'],
+        ['Waiting', look.waiting || [], (it) => 'waits: ' + (it.held || 'not known')]
+      ];
+      if (!groups.some((g) => g[1].length)) {
+        box.appendChild(el('p', 'look-empty', 'Nothing needs a look.'));
+        return;
+      }
+      groups.forEach((g) => {
+        if (!g[1].length) return;
+        box.appendChild(el('h3', '', g[0]));
+        const ul = el('ul', 'list look');
+        g[1].forEach((it) => {
+          // Red only for what does not go on by itself.
+          const li = el('li', it.state === 'blocked' || /^back/i.test(it.verdict || '') ? 'stuck' : '');
+          li.appendChild(el('span', 'state ' + (it.state || ''), it.state || 'not known'));
+          li.appendChild(keyButton(it.key));
+          li.appendChild(el('span', 'title', it.title || ''));
+          li.appendChild(el('span', 'why', g[2](it)));
+          if (it.epic) li.appendChild(el('span', 'muted small', 'epic ' + epicText(it)));
+          ul.appendChild(li);
+        });
+        box.appendChild(ul);
+      });
+    });
+  }
+
+  function renderMilestones(st) {
+    const ms = st.milestones || [];
+    if (!changed('milestones', ms)) return;
+    keepFocus(() => {
+      const box = $('milestones-body');
+      clear(box);
+      if (!ms.length) { box.appendChild(el('p', 'look-empty', 'No milestones.')); return; }
+      ms.forEach((m) => {
+        const det = document.createElement('details');
+        det.className = 'milestone';
+        det.dataset.key = m.key;
+        if (openKeys.has(m.key)) det.open = true;
+        det.addEventListener('toggle', () => {
+          if (!det.isConnected) return;
+          if (det.open) openKeys.add(m.key); else openKeys.delete(m.key);
+        });
+        const sum = document.createElement('summary');
+        sum.dataset.focus = 'ms-' + (m.key || '');
+        sum.appendChild(el('strong', '', (m.key || '') + ' ' + (m.title || '')));
+        sum.appendChild(barNode(m.counts));
+        let ct = countsText(m.counts);
+        if (!m.started) ct += ' / not started';
+        sum.appendChild(el('span', 'counts', ct));
+        det.appendChild(sum);
+        if (!m.started) det.appendChild(el('p', 'muted small', 'Not started. No tasks yet.'));
+        const eps = m.epics || [];
+        if (!eps.length && m.started) det.appendChild(el('p', 'muted small', 'No epics.'));
+        eps.forEach((e) => {
+          const ed = document.createElement('details');
+          ed.className = 'epic';
+          ed.dataset.key = e.key;
+          if (openKeys.has(e.key)) ed.open = true;
+          ed.addEventListener('toggle', () => {
+            if (!ed.isConnected) return;
+            if (ed.open) openKeys.add(e.key); else openKeys.delete(e.key);
+          });
+          const es = document.createElement('summary');
+          es.dataset.focus = 'ep-' + (e.key || '');
+          es.appendChild(el('strong', '', (e.key || '') + ' ' + (e.title || '')));
+          es.appendChild(barNode(e.counts));
+          es.appendChild(el('span', 'counts', countsText(e.counts)));
+          ed.appendChild(es);
+          if (e.about) ed.appendChild(el('p', 'about', e.about));
+          const tasks = e.tasks || [];
+          if (!tasks.length) ed.appendChild(el('p', 'muted small', 'No tasks yet.'));
+          tasks.forEach((t) => {
+            const row = el('div', 'task-row');
+            row.appendChild(el('span', 'state ' + (t.state || ''), t.state || 'not known'));
+            row.appendChild(keyButton(t.key));
+            row.appendChild(el('span', 'title', t.title || ''));
+            ed.appendChild(row);
+          });
+          det.appendChild(ed);
+        });
+        box.appendChild(det);
+      });
+    });
+  }
+
+  function updateEpicOptions(epics) {
+    if (!changed('epic-options', epics)) return;
+    const sel = $('epic-filter'), cur = sel.value;
+    clear(sel);
+    const all = el('option', '', 'All epics');
+    all.value = '';
+    sel.appendChild(all);
+    (epics || []).forEach((e) => {
+      const o = el('option', '', (e.key || '') + ' ' + (e.title || ''));
+      o.value = e.key || '';
+      sel.appendChild(o);
+    });
+    let found = false;
+    for (let i = 0; i < sel.options.length; i++) if (sel.options[i].value === cur) found = true;
+    sel.value = found ? cur : '';
+  }
+
+  function renderBacklog() {
+    if (!current) return;
+    const q = $('search').value.trim().toLowerCase();
+    const epic = $('epic-filter').value, state = $('state-filter').value;
+    const items = current.backlog || [];
+    const filtered = items.filter((t) => {
+      if (epic && t.epic !== epic) return false;
+      if (state && t.state !== state) return false;
+      if (!q) return true;
+      return [t.key, t.title, t.epic, t.epic_title, t.state].join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+    if (!changed('backlog', { items: items, q: q, epic: epic, state: state })) return;
+    keepFocus(() => {
+      const box = $('backlog-body');
+      clear(box);
+      if (!filtered.length) { box.appendChild(el('p', 'look-empty', 'No tasks match.')); return; }
+      filtered.forEach((t) => {
+        const row = el('div', 'backlog-row');
+        row.appendChild(el('span', 'state ' + (t.state || ''), t.state || 'not known'));
+        row.appendChild(keyButton(t.key));
+        row.appendChild(el('span', 'title', t.title || ''));
+        row.appendChild(el('span', 'muted small', 'epic ' + epicText(t)));
+        if (t.held) row.appendChild(el('span', 'muted small', 'waits: ' + t.held));
+        box.appendChild(row);
+      });
+    });
+  }
+
+  function makeTable(headers, rows, className) {
+    const wrap = el('div', 'table-wrap');
+    const table = el('table', 'table' + (className ? ' ' + className : ''));
+    const thead = el('thead'), hr = el('tr');
+    headers.forEach((h) => hr.appendChild(el('th', '', h)));
+    thead.appendChild(hr);
+    table.appendChild(thead);
+    const tb = el('tbody');
+    rows.forEach((cells) => {
+      const tr = el('tr');
+      cells.forEach((cell) => {
+        if (cell instanceof Node) { const td = el('td', ''); td.appendChild(cell); tr.appendChild(td); }
+        else tr.appendChild(el('td', '', cell === null || cell === undefined ? 'not known' : cell));
+      });
+      tb.appendChild(tr);
+    });
+    table.appendChild(tb);
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  function renderFinished(st) {
+    const fin = st.finished || [];
+    if (!changed('finished', fin)) return;
+    keepFocus(() => {
+      const box = $('finished-body');
+      clear(box);
+      if (!fin.length) { box.appendChild(el('p', 'look-empty', 'Nothing finished yet.')); return; }
+      const rows = fin.map((f) => [fmtDateTime(f.changed), keyButton(f.key), f.title || '',
+        epicText(f), f.minutes, f.machine || 'not known', f.commit || 'not known']);
+      box.appendChild(makeTable(['When', 'Key', 'Title', 'Epic', 'Minutes', 'Machine', 'Commit'], rows, ''));
+    });
+  }
+
+  function renderSpeed(st) {
+    const sp = st.speed || { commit: null, at: null, rows: [] };
+    if (!changed('speed', sp)) return;
+    keepFocus(() => {
+      const meta = $('speed-meta');
+      meta.textContent = sp.at || sp.commit
+        ? 'Last measurement: ' + (sp.at || 'not known') + (sp.commit ? ' (' + sp.commit + ')' : '')
+        : 'No measurements.';
+      const box = $('speed-body');
+      clear(box);
+      const rows = sp.rows || [];
+      if (!rows.length) { box.appendChild(el('p', 'look-empty', 'No measurements.')); return; }
+      const trs = rows.map((r) => {
+        const mark = el('span', r.slow ? 'slow' : '', r.slow ? 'over 5 s' : '');
+        return [r.name, fmtSeconds(r.first), fmtSeconds(r.previous), fmtSeconds(r.last), mark];
+      });
+      box.appendChild(makeTable(['Name', 'First', 'Previous', 'Last', 'Mark'], trs, 'speed'));
+    });
+  }
+
+  function detailField(body, label, value) {
+    const sec = el('section', 'detail-field');
+    sec.appendChild(el('h3', '', label));
+    sec.appendChild(el('p', 'detail-text', value === undefined || value === null || value === '' ? 'not known' : String(value)));
+    body.appendChild(sec);
+  }
+  function detailList(body, label, values) {
+    const sec = el('section', 'detail-field');
+    sec.appendChild(el('h3', '', label));
+    const arr = Array.isArray(values) ? values : (values ? [values] : []);
+    if (!arr.length) sec.appendChild(el('p', 'detail-text muted', 'not known'));
+    else {
+      const ul = el('ul', 'detail-list');
+      arr.forEach((v) => ul.appendChild(el('li', '', String(v))));
+      sec.appendChild(ul);
+    }
+    body.appendChild(sec);
+  }
+  function renderDetails(d) {
+    const body = $('details-body');
+    keepFocus(() => {
+      clear(body);
+      $('details-title').textContent = (d.key || '') + ' ' + (d.title || '');
+      const sub = el('p', 'details-sub');
+      sub.appendChild(el('span', 'state ' + (d.state || ''), d.state || 'not known'));
+      if (d.epic) sub.appendChild(document.createTextNode(' / epic ' + epicText(d)));
+      if (d.parent) sub.appendChild(document.createTextNode(' / under ' + d.parent));
+      body.appendChild(sub);
+      if (d.held) body.appendChild(el('p', 'detail-text', 'Waits: ' + d.held));
+      detailField(body, 'Goal', d.goal);
+      detailField(body, 'Why', d.why);
+      detailList(body, 'Edges', d.edges);
+      detailList(body, 'Folders', d.folders);
+      const rs = el('section', 'detail-field');
+      rs.appendChild(el('h3', '', 'Runs'));
+      const runs = Array.isArray(d.runs) ? d.runs : [];
+      if (!runs.length) rs.appendChild(el('p', 'detail-text muted', 'No runs.'));
+      else {
+        const rows = runs.map((r) => [r.result, r.minutes, r.lane || 'not known', r.machine || 'not known', fmtDateTime(r.started)]);
+        rs.appendChild(makeTable(['Result', 'Minutes', 'Lane', 'Machine', 'Started'], rows, 'speed'));
+      }
+      body.appendChild(rs);
+      const vs = el('section', 'detail-field');
+      vs.appendChild(el('h3', '', 'Verdict'));
+      if (d.verdict) vs.appendChild(el('pre', 'verdict', d.verdict));
+      else vs.appendChild(el('p', 'detail-text muted', d.verdict_line || 'No verdict.'));
+      body.appendChild(vs);
+      detailField(body, 'Commit', d.commit);
+    });
+  }
+
+  function loadDetails(key, quiet) {
+    const aside = $('details');
+    aside.hidden = false;
+    $('details-title').textContent = key;
+    const body = $('details-body'), seq = ++detailsSeq;
+    if (!quiet) {
+      clear(body);
+      body.appendChild(el('p', 'muted', 'Loading\u2026'));
+      detailsCache = null;
+    }
+    fetch('/task/' + encodeURIComponent(key), { cache: 'no-store' })
+      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then((d) => {
+        if (seq !== detailsSeq || selectedKey !== key) return;
+        const s = JSON.stringify(d);
+        if (quiet && s === detailsCache) return;
+        detailsCache = s;
+        const oldScroll = $('details').scrollTop;
+        renderDetails(d);
+        $('details').scrollTop = oldScroll;
+      })
+      .catch((err) => {
+        if (seq !== detailsSeq || selectedKey !== key) return;
+        if (!quiet) {
+          clear(body);
+          body.appendChild(el('p', 'need-text', 'Details could not be read: ' + err.message));
+        }
+      });
+  }
+  function openTask(key) {
+    if (!key) return;
+    selectedKey = key;
+    loadDetails(key, false);
+  }
+  function closeDetails() {
+    selectedKey = null;
+    detailsSeq++;
+    detailsCache = null;
+    $('details').hidden = true;
+    $('details-title').textContent = 'Details';
+    clear($('details-body'));
+  }
+
+  function tick() {
+    const now = Date.now();
+    const els = document.querySelectorAll('[data-started]');
+    for (let i = 0; i < els.length; i++) {
+      const t = parseDate(els[i].dataset.started);
+      els[i].textContent = t ? fmtDuration((now - t.getTime()) / 1000) : 'not known';
+    }
+    const warns = document.querySelectorAll('[data-warn-at]');
+    for (let i = 0; i < warns.length; i++) {
+      const t = parseDate(warns[i].dataset.warnAt);
+      warns[i].hidden = !(t && now - t.getTime() > 30 * 60 * 1000);
+    }
+    if (firstFailAt) updateStale();
+  }
+  function updateStale() {
+    const node = $('stale');
+    if (!firstFailAt) { node.hidden = true; return; }
+    node.hidden = false;
+    const sinceFail = fmtClock(firstFailAt);
+    node.textContent = lastGoodAt
+      ? 'Data is old since ' + fmtClock(lastGoodAt) + ': the server has not answered since ' + sinceFail + '.'
+      : 'No answer from the server since ' + sinceFail + '; no data has been read yet.';
+  }
+
+  function renderState(st) {
+    renderSummary(st);
+    renderFlight(st);
+    renderLook(st);
+    renderMilestones(st);
+    updateEpicOptions(st.epics || []);
+    renderBacklog();
+    renderFinished(st);
+    renderSpeed(st);
+  }
+  function loadState() {
+    fetch('/state', { cache: 'no-store' })
+      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then((st) => {
+        lastGoodAt = new Date();
+        firstFailAt = null;
+        updateStale();
+        current = st;
+        renderState(st);
+        if (selectedKey) loadDetails(selectedKey, true);
+      })
+      .catch(() => {
+        if (firstFailAt === null) firstFailAt = new Date();
+        updateStale();
+      });
+  }
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('button[data-key]') : null;
+    if (btn && btn.dataset.key) openTask(btn.dataset.key);
+  });
+  $('details-close').addEventListener('click', closeDetails);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && selectedKey) closeDetails(); });
+  $('search').addEventListener('input', renderBacklog);
+  $('epic-filter').addEventListener('change', renderBacklog);
+  $('state-filter').addEventListener('change', renderBacklog);
+
+  loadState();
+  setInterval(loadState, 5000);
+  setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>
