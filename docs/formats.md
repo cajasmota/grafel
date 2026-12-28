@@ -80,7 +80,6 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 |---|---|
 | `input <sha256> <path>` | an input that is no facts of a language differs. The sha256 is the input's digest as the step began (taken with the snapshot of `begin`, never read again); an input that was not there then has no line |
 | `read <rows> <whole> <moved> <path>` | the file's facts differ, but for the size of its source; with `lines false`, only `moved` counts |
-| `file <rows> <whole> <moved> <path>` | its imports, exports, types, package or called names differ, and not only calls or creations went (below) |
 | `asked <id>` | a call of this function came, went or moved, or this type has another child |
 | `type <name>` | a type of this name that a group looked up (by name, even when no file has it) came, went or got another name in an unread Java or Go file (see `t` below) |
 | `followed <id>` | this function, or a call in it, changed |
@@ -89,7 +88,7 @@ Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs
 | `kind <n>`, `fact <key>` | a node of this kind, or a fact of this name, changed |
 | `names <languages>` | a file of one of these languages that the step did not read has other imports, exports, types, package or called names (`names *`: every language; `names` with nothing after it: none). `lang=KINDS` names only some rows of that language: `P`, `T`, `I`, `E` (in order), `e` (the E rows that pass on a module, and whether there is any E row), `C` and `N` (a name that came); `t` the T rows that only one frame has, by name, and the N rows too when `N` is not in the list (Go), each name that is looked up gives `type <name>`; a plain language is every kind |
 
-`seen.quiet` (beside `seen`) holds `<rows> <path>` (tab-separated) for each unread file whose `rows` changed without concern; its lines replace the `rows` of `seen` for the same paths, and a run that starts removes it.
+A changed file that no `read` line names is judged by its old and new frame, from `<lang>/facts.before` and `syntax.facts`. This is done only when `files.changed` starts from the graph of `seen.graph`; otherwise, or when a file has no old frame, the step runs. A file of a language that `names` does not name concerns nothing. Its frames are compared by their `rows` digest: the same digest concerns nothing; else its imports, exports, types, package or called names decide, as `names` says (calls and creations that went concern nothing). A record that holds a `file` line has another form, and the step runs.
 
 `lines` says whether the result holds absolute lines (`lines true`, the default; CDK and documents). `moved` is `whole` without its places
 (line and offset numbers, also the place of a function that some languages write between its flags and its parameters, ` 167 string`, and the line steps of a calls tree), so a comment above a function moves none of it. A step that
