@@ -35,57 +35,57 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
     let what = v[0].clone()
     let measure = if inherited != "" { inherited } else { std.sys.Env.var("GRAFEL_STAGE_MEASURE") ?? "" }
     if measure != "" && measure != grafel.metrics.stage_path(stage_dir(what.clone(), v)) {
-        fail Usage { why: usage() }
+        fail Usage { why: help_text() }
     }
     let label = what[6..what.len()].clone()
     // False when a unit found its inputs unchanged and did not run.
     let ran = true
     if what == "stage-facts" {
-        if v.len() != 4 { fail Usage { why: usage() } }
+        if v.len() != 4 { fail Usage { why: help_text() } }
         let dir = v[3].clone()
         let held = stage_lock(dir)?
         defer std.sys.Fs.close_quiet(move held)
         label = "$label ${v[1]}"
         facts(v[1], v[2], dir, o.no_calls, true, o.files)?
     } else if what == "stage-lean-resolve" {
-        if v.len() != 3 { fail Usage { why: usage() } }
+        if v.len() != 3 { fail Usage { why: help_text() } }
         let held = stage_lock(v[2])?
         defer std.sys.Fs.close_quiet(move held)
         label = "resolve ${v[1]}"
         ran = link_one(v[1], v[2], o.files)?
     } else if what == "stage-step" {
-        if v.len() < 5 { fail Usage { why: usage() } }
+        if v.len() < 5 { fail Usage { why: help_text() } }
         let held = stage_lock(v[3])?
         defer std.sys.Fs.close_quiet(move held)
         label = v[1].clone()
         ran = run_system(v[1], v[2], v[3], if v[4] == "-" { "" } else { v[4].clone() }, v[5..], o)?
     } else if what == "stage-steps" {
-        if v.len() < 4 { fail Usage { why: usage() } }
+        if v.len() < 4 { fail Usage { why: help_text() } }
         let held = stage_lock(v[2])?
         defer std.sys.Fs.close_quiet(move held)
         label = "steps"
         let _ = steps_due(v[1], v[2], if v[3] == "-" { "" } else { v[3].clone() }, v[4..], o.files)?
     } else if what == "stage-lean-join" {
-        if v.len() < 2 { fail Usage { why: usage() } }
+        if v.len() < 2 { fail Usage { why: help_text() } }
         let held = stage_lock(v[1])?
         defer std.sys.Fs.close_quiet(move held)
         label = "join"
         ran = join_unit(v[1], v[2..], o.no_calls)?
     } else if what == "stage-db-base" {
-        if v.len() < 2 { fail Usage { why: usage() } }
+        if v.len() < 2 { fail Usage { why: help_text() } }
         let held = stage_lock(v[1])?
         defer std.sys.Fs.close_quiet(move held)
         label = "graph.db base"
         grafel.dbgraph.write_base(v[1], v[2..])?
     } else if what == "stage-db-cross" {
-        if v.len() != 2 { fail Usage { why: usage() } }
+        if v.len() != 2 { fail Usage { why: help_text() } }
         let held = stage_lock(v[1])?
         defer std.sys.Fs.close_quiet(move held)
         label = "graph.db cross"
         ran = !grafel.dbgraph.write_cross(v[1])?
     } else if what == "stage-db-edit" {
-        if v.len() < 2 { fail Usage { why: usage() } }
-        if v[1] == "--plan" && v.len() < 3 { fail Usage { why: usage() } }
+        if v.len() < 2 { fail Usage { why: help_text() } }
+        if v[1] == "--plan" && v.len() < 3 { fail Usage { why: help_text() } }
         let held = stage_lock(if v[1] == "--plan" { v[2] } else { v[1] })?
         defer std.sys.Fs.close_quiet(move held)
         label = "graph.db edit"
@@ -96,7 +96,7 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
         }
     } else if what == "stage-db-search" {
         // The fourth argument, when there is one, is a blind file of entity numbers (for measuring: docs/formats.md).
-        if v.len() != 3 && v.len() != 4 { fail Usage { why: usage() } }
+        if v.len() != 3 && v.len() != 4 { fail Usage { why: help_text() } }
         let held = stage_lock(v[2])?
         defer std.sys.Fs.close_quiet(move held)
         label = "graph.db search"
@@ -109,13 +109,13 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
         }
         grafel.search.stage_db_search(v[1], v[2], grafel.questions.vector_pack(), blind)?
     } else if what == "stage-db-finish" {
-        if v.len() != 2 { fail Usage { why: usage() } }
+        if v.len() != 2 { fail Usage { why: help_text() } }
         let held = stage_lock(v[1])?
         defer std.sys.Fs.close_quiet(move held)
         label = "graph.db finish"
         grafel.search.finish_db(v[1])?
     } else {
-        fail Usage { why: "unknown command $what\n${usage()}" }
+        fail Usage { why: "unknown command $what\n${help_text()}" }
     }
     if o.times || measure != "" {
         if !ran {
@@ -144,9 +144,7 @@ priv fn run_stage(a: [str], inherited: str) needs { std.sys.Clock, std.sys.Env, 
 }
 
 /// `grafel document <file>`: reads a JSON, YAML or XML file into one tree and prints it, one node a line.
-priv fn document_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Usage, Unanswered, std.sys.IoError } {
-    if a.len() != 2 { fail Usage { why: usage() } }
-    let name = a[1].clone()
+priv fn document_cmd(name: str) needs { std.sys.Fs, std.sys.Stdio } fails { Unanswered, std.sys.IoError } {
     let bytes = std.sys.Fs.read(name.clone())?
     let t = try { grafel.documents.read(name.clone(), bytes)? } catch {
         grafel.documents.Bad { line, reason } => fail Unanswered { text: "$name:$line: $reason" },
@@ -156,26 +154,26 @@ priv fn document_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Us
 
 /// `grafel values-files <dir>`: files, imports, importers, functions and callers, for the values port.
 priv fn values_files_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { Usage, std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
-    if a.len() != 2 { fail Usage { why: usage() } }
+    if a.len() != 2 { fail Usage { why: help_text() } }
     std.sys.Stdio.write_out(grafel.values.files_dump(a[1])?)?
 }
 
 /// `grafel values <dir> [--lost]`: what each function sends or asks for, through any wrapper.
 priv fn values_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { Usage, std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
-    if a.len() < 2 || a.len() > 3 { fail Usage { why: usage() } }
-    if a.len() == 3 && a[2] != "--lost" { fail Usage { why: usage() } }
+    if a.len() < 2 || a.len() > 3 { fail Usage { why: help_text() } }
+    if a.len() == 3 && a[2] != "--lost" { fail Usage { why: help_text() } }
     std.sys.Stdio.write_out(grafel.values.values_run(a[1], a.len() == 3)?)?
 }
 
 /// `grafel values-model <dir>`: a file's tree as functions, classes and names.
 priv fn values_model_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { Usage, std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
-    if a.len() != 2 { fail Usage { why: usage() } }
+    if a.len() != 2 { fail Usage { why: help_text() } }
     grafel.values.print_models(a[1])?
 }
 
 /// `grafel values-eval <dir> [lang...]`: the value of every argument of every call.
 priv fn values_eval_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { Usage, std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
-    if a.len() < 2 { fail Usage { why: usage() } }
+    if a.len() < 2 { fail Usage { why: help_text() } }
     let langs: Vec<str> = []
     for i in 2..a.len() { langs.push(a[i].clone()) }
     grafel.values.print_eval(a[1], langs.view_of())?
@@ -292,10 +290,10 @@ priv fn world_line(lang: str, dir: str, path: str, ways: grafel.world.Ways) -> s
 /// linker, and whether its links are the known ones. <dir> is the folder of the whole index.
 priv fn world_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, bloody.sqlite.DbFlat }
     fails { Usage, std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError, grafel.rules.BadRule, grafel.emit.BadEmit } {
-    if a.len() < 4 { fail Usage { why: usage() } }
+    if a.len() < 4 { fail Usage { why: help_text() } }
     let lang = a[1].clone()
     let dir = a[2].clone()
-    let .Some(ways) = grafel.languages.world_ways(lang.clone()) else { fail Usage { why: "stage-world: no small world for $lang\n${usage()}" } }
+    let .Some(ways) = grafel.languages.world_ways(lang.clone()) else { fail Usage { why: "stage-world: no small world for $lang\n${help_text()}" } }
     defer world_clear("$dir/world")
     for i in 3..a.len() {
         let line = try { world_line(lang.clone(), dir.clone(), a[i].clone(), ways.clone())? } catch { grafel.world.Stop { why } => "none $why ${a[i]}", _ => ?, }

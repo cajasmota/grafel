@@ -1,0 +1,131 @@
+/// The commands that are not questions.
+namespace grafel
+
+@derive(cli.Command)
+@cli.Command(name: "grafel", about: "Turn a repository into a graph and answer questions from it")
+pub enum Cmd {
+    @cli.Command(help: "Index this folder, or the one given")
+    Index {
+        @cli.Command(positional: true, help: "The folder to index, or the repository root")
+        folder: Option<str>,
+        @cli.Command(positional: true, help: "The index folder; without it, the one places gives")
+        out: Option<str>,
+        @cli.Command(last_wins: true, value_name: "LANGS", help: "Only these languages, comma separated")
+        langs: Option<str>,
+        @cli.Command(help: "Do not follow calls")
+        no_calls: bool,
+        @cli.Command(help: "Run the steps in this process")
+        one_process: bool,
+        @cli.Command(help: "Print where the time of index goes")
+        times: bool,
+        @cli.Command(help: "Do not wait for another run to finish")
+        no_wait: bool,
+        @cli.Command(help: "Index a wide folder without asking")
+        yes: bool,
+        @cli.Command(help: "Print the grouped details of the last run")
+        details: bool,
+        @cli.Command(last_wins: true, value_name: "FOLDER", help: "Copy the index of another folder first")
+        from: Option<str>,
+        @cli.Command(last_wins: true, value_name: "FOLDER", help: "Use the CDK results already in this folder")
+        cdk: Option<str>,
+        @cli.Command(hidden: true, last_wins: true, value_name: "FILE", help: "The list of the files of this run")
+        files: Option<str>,
+    },
+    @cli.Command(help: "List every index")
+    List,
+    @cli.Command(help: "Remove the index of a folder, or of this folder")
+    Forget {
+        @cli.Command(positional: true, help: "The folder whose index to remove")
+        folder: Option<str>,
+    },
+    @cli.Command(help: "Remove indexes whose folder, or worktree, is gone")
+    Clean,
+    @cli.Command(help: "What is installed, whether this folder has an index, and what to do next")
+    Check {
+        @cli.Command(help: "Print the facts as one JSON object")
+        json: bool,
+    },
+    @cli.Command(help: "Write the measures of all indexes to one file")
+    Report {
+        @cli.Command(positional: true, help: "The file to write, or grafel-report.md")
+        file: Option<str>,
+    },
+    @cli.Command(help: "Answer the MCP protocol on stdin and stdout")
+    Serve {
+        @cli.Command(positional: true, help: "The index or repository folder; here when absent")
+        folder: Option<str>,
+        @cli.Command(help: "Answer without looking for changed files")
+        as_is: bool,
+    },
+    @cli.Command(help: "Read a JSON, YAML or XML file into one tree")
+    Document {
+        @cli.Command(positional: true, help: "The file to read")
+        file: str,
+    },
+    @cli.Command(help: "Installed grammar packs, and their update")
+    Grammars {
+        action: GrammarsCmd,
+    },
+    @cli.Command(help: "Add a repository to a group")
+    GroupAdd {
+        @cli.Command(positional: true, help: "The group folder")
+        group: str,
+        @cli.Command(positional: true, help: "The member name")
+        name: str,
+        @cli.Command(positional: true, help: "The index folder")
+        dir: str,
+    },
+    @cli.Command(help: "Read every member of a group again")
+    GroupRefresh {
+        @cli.Command(positional: true, help: "The group folder")
+        group: str,
+    },
+    @cli.Command(help: "Remove a member from a group")
+    GroupRemove {
+        @cli.Command(positional: true, help: "The group folder")
+        group: str,
+        @cli.Command(positional: true, help: "The member name")
+        name: str,
+    },
+    @cli.Command(help: "Show a group and its members")
+    GroupShow {
+        @cli.Command(positional: true, help: "The group folder")
+        group: str,
+    },
+    @cli.Command(help: "Needs of a group that no member offers")
+    GroupMissing {
+        @cli.Command(positional: true, help: "The group folder")
+        group: str,
+        @cli.Command(positional: true, help: "Only this member")
+        name: Option<str>,
+    },
+    @cli.Command(help: "Who calls a name across the members of a group")
+    GroupCallers {
+        @cli.Command(positional: true, help: "The group folder")
+        group: str,
+        @cli.Command(positional: true, help: "The member to start from")
+        member: str,
+        @cli.Command(positional: true, help: "The name to look for")
+        name: str,
+    },
+    @cli.Command(help: "What a name of one member calls in the others")
+    GroupFrom {
+        @cli.Command(positional: true, help: "The group folder")
+        group: str,
+        @cli.Command(positional: true, help: "The member to start from")
+        member: str,
+        @cli.Command(positional: true, help: "The name to look for")
+        name: str,
+    },
+}
+
+@derive(cli.Command)
+pub enum GrammarsCmd {
+    @cli.Command(help: "List installed packs and what the source offers")
+    List,
+    @cli.Command(help: "Install or update packs, or only the language given")
+    Update {
+        @cli.Command(positional: true, help: "The language to update")
+        lang: Option<str>,
+    },
+}

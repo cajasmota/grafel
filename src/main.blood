@@ -25,45 +25,13 @@ struct Missing { text: str }
 /// `grafel report` found no index or no measures log: exit 4.
 struct NoMeasures { text: str }
 
-/// The groups of repositories: the answers of grafel.group, written as they are.
-priv fn group_cmd(a: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, bloody.sqlite.DbFlat } fails { Usage, Unanswered, std.sys.IoError, bloody.sqlite.DbError } {
-    let what = a[0].clone()
-    let out = ""
-    if what == "group-add" {
-        if a.len() != 4 { fail Usage { why: usage_groups() } }
-        out = grafel.group.add(a[1], a[2], a[3])?
-    } else if what == "group-refresh" {
-        if a.len() != 2 { fail Usage { why: usage_groups() } }
-        out = grafel.group.refresh(a[1])?
-    } else if what == "group-remove" {
-        if a.len() != 3 { fail Usage { why: usage_groups() } }
-        out = grafel.group.remove(a[1], a[2])?
-    } else if what == "group-show" {
-        if a.len() != 2 { fail Usage { why: usage_groups() } }
-        out = grafel.group.show(a[1])?
-    } else if what == "group-missing" {
-        if a.len() != 2 && a.len() != 3 { fail Usage { why: usage_groups() } }
-        let only = if a.len() == 3 { a[2].clone() } else { "" }
-        out = grafel.group.missing(a[1], only)?
-    } else if what == "group-callers" {
-        if a.len() != 4 { fail Usage { why: usage_groups() } }
-        out = grafel.group.callers(a[1], a[2], a[3])?
-    } else {
-        if a.len() != 4 { fail Usage { why: usage_groups() } }
-        out = grafel.group.from(a[1], a[2], a[3])?
-    }
+priv fn group_out(out: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out(std.bytes.of_str(out))?
 }
 
 /// `grafel check [--json]`: what is installed, whether this folder has an index, what is not read, and what comes next.
-priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat }
-    fails { Usage, NotReady, std.sys.IoError, bloody.sqlite.DbError, grafel.files.BadEndings } {
-    if a.len() > 2 { fail Usage { why: usage_groups() } }
-    let json = false
-    if a.len() == 2 {
-        if a[1] != "--json" { fail Usage { why: usage_groups() } }
-        json = true
-    }
+priv fn check_cmd(json: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat }
+    fails { NotReady, std.sys.IoError, bloody.sqlite.DbError, grafel.files.BadEndings } {
     let root = grafel.places.root_of(grafel.places.cwd()?)?
     let dir = grafel.places.index_dir(root.clone())?
     let tool = tool_root()?
@@ -75,15 +43,8 @@ priv fn check_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 
 /// `grafel serve [<dir>] [--as-is]`: answers the MCP protocol on stdin and stdout until stdin closes. Without a folder it
 /// serves the index of the folder it was started in. `--as-is` answers without looking for changed files.
-priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat , grafel.places.PlacesWin } fails { Usage, NotIndexed, std.sys.IoError } {
-    if a.len() > 3 { fail Usage { why: usage_groups() } }
-    let as_is = false
-    let folder = ""
-    for i in 1..a.len() {
-        if a[i] == "--as-is" { as_is = true }
-        else if folder == "" { folder = a[i].clone() }
-        else { fail Usage { why: usage_groups() } }
-    }
+priv fn serve_cmd(folder: Option<str>, as_is: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat , grafel.places.PlacesWin } fails { NotIndexed, std.sys.IoError } {
+    let folder = folder ?? ""
     let root = ""
     let dir = ""
     let live = false
@@ -101,15 +62,6 @@ priv fn serve_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
         live = true
     }
     grafel.mcp.serve_at(root, dir, live, as_is)?
-}
-
-priv fn grammars(a: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat }
-    fails { Usage, Unanswered, std.sys.IoError, bloody.treesitter.CannotLoad, grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.Unfit } {
-    if a[1] == "list" && a.len() == 2 { list_grammars()? }
-    else if a[1] == "update" && a.len() <= 3 {
-        let only: Option<grafel.syntax.Lang> = if a.len() == 3 { .Some(lang_of(a[2])?) } else { .None }
-        update_grammars(only)?
-    } else { fail Usage { why: usage_groups() } }
 }
 
 priv fn list_grammars() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, grafel.packs.BadIndex } {
@@ -148,8 +100,8 @@ priv fn update_grammars(only: Option<grafel.syntax.Lang>) needs { std.sys.Env, s
     }
 }
 
-/// The grouped usage: ask, index, more. Built from the questions so the list stays in one place.
-priv fn usage_groups() -> str {
+/// The questions, from their table, then the commands, from the standard library.
+pub fn help_text() -> str {
     let lines: Vec<str> = ["usage: grafel <command> [args]", "ask (about the repository of this folder; --in <folder> for another):"]
     for q in grafel.questions.all() {
         let line = std.bytes.Bytes.new()
@@ -166,31 +118,14 @@ priv fn usage_groups() -> str {
         }
         lines.push(line.into_str_lossy())
     }
-    lines.push("index:")
-    lines.push("  grafel index [<folder>] [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait] [--yes]")
-    lines.push("  grafel index <root> <dir> [same options]")
-    lines.push("  grafel list")
-    lines.push("  grafel forget [<folder>]")
-    lines.push("  grafel clean")
-    lines.push("more:")
-    lines.push("  grafel check [--json]")
-    lines.push("  grafel report [FILE]")
-    lines.push("  grafel serve [<dir>]")
-    lines.push("  grafel document <file>")
-    lines.push("  grafel grammars list|update [lang]")
-    lines.push("  grafel group-add <group> <name> <index folder>")
-    lines.push("  grafel group-refresh <group>")
-    lines.push("  grafel group-remove <group> <name>")
-    lines.push("  grafel group-show <group>")
-    lines.push("  grafel group-missing <group> [name]")
-    lines.push("  grafel group-callers <group> <member> <name>")
-    lines.push("  grafel group-from <group> <member> <name>")
-    std.text.join(lines, "\n")
+    lines.push("")
+    lines.push(cli.help(cli.describe<grafel.Cmd>("grafel"), cli.ROOT_CMD, .Long).trim_end().clone())
+    "${std.text.join(lines, "\n")}\n"
 }
 
 /// `grafel support <root> <tables>`: the tables of the folders of support/, for the build (not in the usage).
 priv fn support_cmd(a: Vec<str>) needs { std.sys.Fs } fails { Usage, grafel.support.BadSupport, std.sys.IoError } {
-    if a.len() != 3 { fail Usage { why: usage_groups() } }
+    if a.len() != 3 { fail Usage { why: help_text() } }
     grafel.support.build(a[1].clone(), a[2].clone())?
 }
 
@@ -199,91 +134,91 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed,
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, bloody.treesitter.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
-        grafel.files.BadEndings, grafel.support.BadSupport, NotReady } {
+        grafel.files.BadEndings, grafel.support.BadSupport, NotReady, cli.Usage } {
     if a.len() == 0 {
-        std.sys.Stdio.write_out("${usage_groups()}\n")?
+        std.sys.Stdio.write_out(help_text())?
         return
     }
-    if a.len() < 2 && a[0] != "index" && a[0] != "list" && a[0] != "clean" && a[0] != "serve" && a[0] != "check" && a[0] != "report" { fail Usage { why: usage_groups() } }
     for q in grafel.questions.all() {
         if q.name == a[0] {
             grafel.questions.question_cmd(q, a.clone())?
             return
         }
     }
-    match a[0] {
-        // The stages are run by `grafel index`, one process each.
-        "stage-facts" => run_stage(a, "")?,
-        "stage-lean-resolve" => run_stage(a, "")?,
-        "stage-step" => run_stage(a, "")?,
-        "stage-steps" => run_stage(a, "")?,
-        "stage-lean-join" => run_stage(a, "")?,
-        "stage-db-base" => run_stage(a, "")?,
-        "stage-db-cross" => run_stage(a, "")?,
-        "stage-db-edit" => run_stage(a, "")?,
-        "stage-db-search" => run_stage(a, "")?,
-        "stage-db-finish" => run_stage(a, "")?,
-        // grafel stage-world <lang> <dir> <path>...   does a small world give the known links; for checking, no index runs it
-        "stage-world" => world_cmd(a)?,
-        // grafel refresh <root> <dir> <status> <token>   the index in another process, for a question
-        "refresh" => {
-            if a.len() != 5 { fail Usage { why: usage_groups() } }
-            let _ = index_all(a[1].clone(), a[2].clone(), Opts { refresh: true })?
+    if a.len() == 1 && (a[0] == "--help" || a[0] == "-h" || a[0] == "--help-all") {
+        std.sys.Stdio.write_out(help_text())?
+        return
+    }
+    // The stages are run by `grafel index`, one process each.
+    if a[0].starts_with("stage-") {
+        if a[0] == "stage-world" { world_cmd(a)? } else { run_stage(a, "")? }
+        return
+    }
+    // grafel refresh <root> <dir> <status> <token>   the index in another process, for a question
+    if a[0] == "refresh" {
+        if a.len() != 5 { fail Usage { why: help_text() } }
+        let _ = index_all(a[1].clone(), a[2].clone(), Opts { refresh: true })?
+        return
+    }
+    if a[0] == "values-files" { values_files_cmd(a)?; return }
+    if a[0] == "values" { values_cmd(a)?; return }
+    if a[0] == "values-model" { values_model_cmd(a)?; return }
+    if a[0] == "values-eval" { values_eval_cmd(a)?; return }
+    if a[0] == "support" { support_cmd(a)?; return }
+    let c = cli.parse<grafel.Cmd>(a.clone())?
+    match c {
+        grafel.Cmd.Index { folder, out, langs, no_calls, one_process, times, no_wait, yes, details, from, cdk, files } => {
+            let text = langs ?? ""
+            if text != "" {
+                for l in text.split(",") { let _ = lang_of("$l")? }
+            }
+            let o = Opts { langs: text, no_calls, one_process, times, cdk: cdk ?? "", no_wait, from: from ?? "", files: files ?? "", yes, details, measure: "", log: "", refresh: false }
+            let v: Vec<str> = ["index"]
+            if folder is .Some(f) { v.push(f) }
+            if out is .Some(d) { v.push(d) }
+            index_cmd(o, v)?
         }
-        "index" => index_cmd(a)?,
-        // grafel list                            every index, with its path, size, age, and gone when its folder is gone
-        "list" => {
-            if a.len() != 1 { fail Usage { why: usage_groups() } }
+        grafel.Cmd.List => {
             for e in grafel.places.entries()? {
                 let suffix = if e.gone { "  gone" } else { "" }
                 std.sys.Stdio.write_out("${e.root}  ${e.size} B  ${e.age} s ago$suffix\n")?
             }
         }
-        // grafel forget [<folder>]               removes the index of a folder (default: here)
-        "forget" => {
-            if a.len() > 2 { fail Usage { why: usage_groups() } }
-            let folder = if a.len() == 2 { a[1].clone() } else { grafel.places.cwd()? }
+        grafel.Cmd.Forget { folder } => {
+            let folder = folder ?? grafel.places.cwd()?
             let root = grafel.places.root_of(folder)?
             let dir = grafel.places.index_dir(root.clone())?
             if !std.sys.Fs.exists(dir)? { fail Missing { text: "no index for $root yet: run grafel index" } }
             grafel.places.remove(dir)?
         }
-        // grafel clean                           removes indexes whose folder, or worktree, is gone
-        "clean" => {
-            if a.len() != 1 { fail Usage { why: usage_groups() } }
+        grafel.Cmd.Clean => {
             let _ = grafel.places.clean()?
         }
-        // gp grammars list|update [lang]    installed packs and what the source offers
-        "grammars" => grammars(a)?,
-        // gp group-add|refresh|remove|show|missing|callers|from ...   groups of repositories
-        "group-add" => group_cmd(a)?,
-        // grafel values-files <dir>             files, imports, importers, functions and callers, for the values port
-        "values-files" => values_files_cmd(a)?,
-        "group-refresh" => group_cmd(a)?,
-        "group-remove" => group_cmd(a)?,
-        "group-show" => group_cmd(a)?,
-        "group-missing" => group_cmd(a)?,
-        "group-callers" => group_cmd(a)?,
-        "group-from" => group_cmd(a)?,
-        // grafel document <file>                one JSON, YAML or XML file as a tree
-        "document" => document_cmd(a)?,
-        // grafel check [--json]                 what is there, what to do next
-        "check" => check_cmd(a)?,
-        // grafel report [FILE]                  one file with the measures of all indexes
-        "report" => grafel.report.cmd(a)?,
-        // grafel serve <dir>                    the MCP server on stdin and stdout
-        "serve" => serve_cmd(a)?,
-        // grafel values <dir> [--lost]   what each function sends or asks for, found through any wrapper (not in the usage)
-        "values" => values_cmd(a)?,
-        // grafel values-model <dir>   a file's tree as functions, classes and names (not in the usage)
-        "values-model" => values_model_cmd(a)?,
-        // grafel values-eval <dir> [lang...]   the value of every argument of every call (not in the usage)
-        "values-eval" => values_eval_cmd(a)?,
-        // grafel support <root> <tables>       the tables of support/, written by the build (not in the usage)
-        "support" => support_cmd(a)?,
-        // grafel bench <dir> <count> <seed>     timings and memory on stdout
-        // grafel db-probe <what> ...             bloody.sqlite run by hand, for bench/db-check.py (not in the usage)
-        _ => fail Usage { why: "unknown command ${a[0]}\n${usage_groups()}" },
+        grafel.Cmd.Check { json } => check_cmd(json)?,
+        grafel.Cmd.Report { file } => {
+            let args: Vec<str> = ["report"]
+            if file is .Some(f) { args.push(f) }
+            grafel.report.cmd(args)?
+        }
+        grafel.Cmd.Serve { folder, as_is } => serve_cmd(folder, as_is)?,
+        grafel.Cmd.Document { file } => document_cmd(file)?,
+        grafel.Cmd.Grammars { action } => match action {
+            grafel.GrammarsCmd.List => list_grammars()?,
+            grafel.GrammarsCmd.Update { lang } => {
+                let only: Option<grafel.syntax.Lang> = match lang {
+                    .Some(s) => .Some(lang_of(s)?),
+                    .None => .None,
+                }
+                update_grammars(only)?
+            }
+        },
+        grafel.Cmd.GroupAdd { group, name, dir } => group_out(grafel.group.add(group, name, dir)?)?,
+        grafel.Cmd.GroupRefresh { group } => group_out(grafel.group.refresh(group)?)?,
+        grafel.Cmd.GroupRemove { group, name } => group_out(grafel.group.remove(group, name)?)?,
+        grafel.Cmd.GroupShow { group } => group_out(grafel.group.show(group)?)?,
+        grafel.Cmd.GroupMissing { group, name } => group_out(grafel.group.missing(group, name ?? "")?)?,
+        grafel.Cmd.GroupCallers { group, member, name } => group_out(grafel.group.callers(group, member, name)?)?,
+        grafel.Cmd.GroupFrom { group, member, name } => group_out(grafel.group.from(group, member, name)?)?,
     }
 }
 
@@ -295,6 +230,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Proc
             0
         } catch {
             Usage { why } => { std.sys.Stdio.eprintln("grafel: $why"); 2 }
+            cli.Usage { message, usage, code, kind } => cli.report(cli.Usage { message, usage, code, kind }),
             Unanswered { text } => { std.sys.Stdio.eprintln(text); 1 }
             NotIndexed { root } => { std.sys.Stdio.eprintln("no index for $root yet: run grafel index"); 4 }
             FirstIndex { text } => { std.sys.Stdio.eprintln(text); 4 }

@@ -1,0 +1,31 @@
+namespace grafel
+
+test "the command line parses index options and refuses an unknown command" {
+    let parsed = cli.parse<grafel.Cmd>(["index", "a", "b", "--langs", "java", "--no-calls"])?
+    match parsed {
+        grafel.Cmd.Index { folder, out, langs, no_calls, .. } => {
+            let .Some(f) = folder else { assert false; return }
+            let .Some(d) = out else { assert false; return }
+            let .Some(l) = langs else { assert false; return }
+            assert f == "a" && d == "b" && l == "java" && no_calls
+        },
+        _ => assert false,
+    }
+    let before = cli.parse<grafel.Cmd>(["index", "--langs", "java,go", "a", "b"])?
+    match before {
+        grafel.Cmd.Index { folder, out, langs, .. } => {
+            let .Some(f) = folder else { assert false; return }
+            let .Some(d) = out else { assert false; return }
+            let .Some(l) = langs else { assert false; return }
+            assert f == "a" && d == "b" && l == "java,go"
+        },
+        _ => assert false,
+    }
+    let refused = try {
+        let _ = cli.parse<grafel.Cmd>(["idnex", "a", "b"])?
+        false
+    } catch {
+        cli.Usage { code, message, .. } => code == 2u8 && message.contains("idnex")
+    }
+    assert refused
+}

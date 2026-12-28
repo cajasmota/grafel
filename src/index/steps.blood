@@ -30,28 +30,28 @@ priv fn options(a: [str]) -> (Opts, Vec<str>) fails { Usage } {
         else if w == "--details" { o.details = true }
         else if w == "--from" {
             i += 1
-            if i == a.len() { fail Usage { why: usage() } }
+            if i == a.len() { fail Usage { why: help_text() } }
             o.from = a[i].clone()
         }
         // Not in the usage: the list of the run, which `grafel index` hands to its stages.
         else if w == "--files" {
             i += 1
-            if i == a.len() { fail Usage { why: usage() } }
+            if i == a.len() { fail Usage { why: help_text() } }
             o.files = a[i].clone()
         }
         else if w == "--cdk" {
             i += 1
-            if i == a.len() { fail Usage { why: usage() } }
+            if i == a.len() { fail Usage { why: help_text() } }
             o.cdk = a[i].clone()
         }
         else if w == "--langs" {
             i += 1
-            if i == a.len() { fail Usage { why: usage() } }
+            if i == a.len() { fail Usage { why: help_text() } }
             for l in a[i].split(",") { let _ = lang_of("$l")? }
             o.langs = a[i].clone()
         } else if w.starts_with("--") {
             // An option this program does not know is not a folder name: the usage is the answer.
-            fail Usage { why: usage() }
+            fail Usage { why: help_text() }
         } else { rest.push(w) }
         i += 1
     }
@@ -97,50 +97,13 @@ priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Clock, std
     if o.times { std.sys.Stdio.write_out("time step $name with its process: ${seconds(wall)} s\n")? }
 }
 
-/// The commands, for the usage message: the questions from grafel.questions, and the commands that are not questions.
-pub fn usage() -> str {
-    let lines: Vec<str> = []
-    for q in grafel.questions.all() {
-        let line = std.bytes.Bytes.new()
-        line.push_str("grafel ${q.name} <dir>")
-        for a in q.args {
-            if a.required {
-                line.push_str(" <${a.name}>")
-            } else if a.number {
-                line.push_str(" [--${a.name} <n>]")
-            } else {
-                line.push_str(" [--${a.name} <value>]")
-            }
-        }
-        lines.push(line.into_str_lossy())
-    }
-    lines.push("grafel check [--json]")
-    lines.push("grafel index [<folder>] [--langs java,go] [--no-calls] [--one-process] [--times] [--no-wait] [--yes]")
-    lines.push("grafel index <root> <dir> [same options]")
-    lines.push("grafel list")
-    lines.push("grafel forget [<folder>]")
-    lines.push("grafel clean")
-    lines.push("grafel document <file>")
-    lines.push("grafel serve [<dir>]")
-    lines.push("grafel grammars list|update [lang]")
-    lines.push("grafel group-add <group> <name> <index folder>")
-    lines.push("grafel group-refresh <group>")
-    lines.push("grafel group-remove <group> <name>")
-    lines.push("grafel group-show <group>")
-    lines.push("grafel group-missing <group> [name]")
-    lines.push("grafel group-callers <group> <member> <name>")
-    lines.push("grafel group-from <group> <member> <name>")
-    "usage: ${std.text.join(lines, "\n       ")}"
-}
-
 /// `grafel index`: details of the last run, or an index run and its summary.
-pub fn index_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat, grafel.places.PlacesWin }
+pub fn index_cmd(o: Opts, v: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat, grafel.places.PlacesWin }
     fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
         bloody.treesitter.BadGrammar, bloody.treesitter.TooSlow, bloody.treesitter.ParseFailed,
         grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit, bloody.sqlite.DbError, bloody.treesitter.NoSuchName,
         grafel.packs.BadIndex, grafel.packs.BadPack, grafel.packs.NoSource, grafel.packs.Unfit, grafel.facts.Busy, StageFailed,
         grafel.files.BadEndings, NotReady } {
-            let (o, v) = options(a)?
             let failure_name = if v.len() == 3 { v[2].clone() } else if v.len() == 2 { v[1].clone() } else { grafel.places.cwd()? }
             try {
                 if o.details {
@@ -170,7 +133,7 @@ pub fn index_cmd(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, st
                     let hint = details_hint(dir)?
                     if hint != "" { std.sys.Stdio.write_out("$hint\n")? }
                 } else {
-                    fail Usage { why: usage() }
+                    fail Usage { why: help_text() }
                 }
             } catch {
                 // The writes of a run do not name their file (std's write_all keeps no path): the folder is named instead,

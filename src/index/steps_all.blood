@@ -11,7 +11,7 @@ priv fn index_all(root: str, dir: str, o: Opts) -> bool
         grafel.packs.Unfit, grafel.facts.Busy, StageFailed, grafel.files.BadEndings } {
     // `grafel index java <root>` with the folder forgotten must not be read as a repository named "java".
     if grafel.syntax.is_user(root) {
-        fail Usage { why: "grafel index $root needs <root> and <dir>; for a folder named $root, write ./$root\n${usage()}" }
+        fail Usage { why: "grafel index $root needs <root> and <dir>; for a folder named $root, write ./$root\n${help_text()}" }
     }
     let t_all = std.perf.now_ns()
     let t = Spent {}

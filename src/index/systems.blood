@@ -33,7 +33,7 @@ priv fn plan_of(name: str, root: str, dir: str, given: str, langs: [str], names:
             }
         },
         "templates" => .Some(grafel.templates.templates_plan(dir, root, langs, names)?),
-        _ => if is_idle(name) { .Some(idle_plan(dir, name, langs)?) } else { fail Usage { why: usage() } },
+        _ => if is_idle(name) { .Some(idle_plan(dir, name, langs)?) } else { fail Usage { why: help_text() } },
     }
 }
 
@@ -52,7 +52,7 @@ priv fn run_system(name: str, root: str, dir: str, given: str, langs: [str], o: 
             ran
         },
         "templates" => grafel.templates.templates_unit(root, dir, langs, o.files)?,
-        _ => if is_idle(name) { idle_unit(dir, name, langs)? } else { fail Usage { why: usage() } },
+        _ => if is_idle(name) { idle_unit(dir, name, langs)? } else { fail Usage { why: help_text() } },
     }
 }
 
