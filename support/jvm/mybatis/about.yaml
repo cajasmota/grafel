@@ -1,0 +1,5 @@
+name: MyBatis
+language: java
+type: data
+packages: [org.apache.ibatis]
+uses: []

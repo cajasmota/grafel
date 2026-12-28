@@ -1,0 +1,109 @@
+/// The function of a MyBatis mapper statement: looked up in graph.db by the qualified name of its type and the method name.
+namespace grafel.filetables
+
+/// Whether a rule starts its links at a function, so the step reads the graph.
+pub fn needs_graph(rules: [FRule]) -> bool {
+    for r in rules {
+        if r.func.type_of != "" { return true }
+    }
+    false
+}
+
+/// Whether any table reference names a mapper function.
+pub fn has_mapper(refs: [TableRef]) -> bool {
+    for r in refs {
+        if r.type_qname != "" && r.method != "" { return true }
+    }
+    false
+}
+
+fn last_part(s: str) -> str {
+    grafel.text.after_last(s.clone(), '.')
+}
+
+/// A type's qualified name from its file's package and its shown name.
+fn type_qname(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let parts: Vec<str> = []
+    let package = ""
+    let cur = id
+    let i: u64 = 0
+    while cur > 0 && i < 32 {
+        i += 1
+        let row = match grafel.steps.node_row(db, cur)? {
+            .Some(r) => r,
+            .None => break,
+        }
+        if row.kind == 3 {
+            parts.push(row.name.clone())
+        } else if row.kind == 2 {
+            if row.extra is .Some(e) { package = e.clone() }
+            break
+        } else {
+            break
+        }
+        if row.owner > 0 { cur = row.owner } else { break }
+    }
+    let shown: Vec<str> = []
+    let j = parts.len()
+    while j > 0 {
+        j -= 1
+        shown.push(parts[j].clone())
+    }
+    "${package}.${std.text.join(shown, ".")}"
+}
+
+/// The types that have this qualified name, with the path and language of their file.
+fn mapper_types(db: bloody.sqlite.Db, qname: str, mut seen: grafel.steps.Seen) -> Vec<(i64, str)> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<(i64, str)> = []
+    let simple = last_part(qname.clone())
+    if simple == "" { return out }
+    let _ = seen.types.insert(simple.clone())
+    let q = db.prepare("select t.id, f.path, f.lang from node t join file f on f.node = t.file where t.kind = 3 and t.name = ?1 and t.id < 1000000000 order by t.id")?
+    defer q.finalize()?
+    q.bind_text(1, simple.clone())?
+    while q.step()? {
+        let id = q.column_i64(0)
+        let path = q.column_text(1)?.clone()
+        let lang = q.column_text(2)?.clone()
+        if grafel.languages.class_names_resolve(lang.clone()) && type_qname(db, id)? == qname {
+            out.push((id, path))
+            if lang != "" && !seen.names.contains(lang.clone()) { seen.names.push(lang) }
+        }
+    }
+    if out.len() == 0 {
+        for l in grafel.syntax.linked_names() {
+            if !seen.names.contains(l.clone()) { seen.names.push(l.clone()) }
+        }
+    }
+    out
+}
+
+/// The functions of `type_id` named `method`, by their identities.
+fn mapper_methods(db: bloody.sqlite.Db, type_id: i64, method: str) -> Vec<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<[u8; 16]> = []
+    let q = db.prepare("select m.id from node m where m.kind = 4 and m.owner = ?1 and m.name = ?2 and m.id < 1000000000 order by m.line, m.id")?
+    defer q.finalize()?
+    q.bind_i64(1, type_id)?
+    q.bind_text(2, method.clone())?
+    while q.step()? {
+        let id = q.column_i64(0)
+        if grafel.steps.identity(db, id)? is .Some(h) { out.push(h) }
+    }
+    out
+}
+
+/// The link sources of a mapper statement: every function of that type and method, or the file when there is none.
+pub fn mapper_sources(db: bloody.sqlite.Db, r: TableRef, file: [u8; 16], mut seen: grafel.steps.Seen) -> Vec<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<[u8; 16]> = []
+    if r.type_qname != "" && r.method != "" {
+        let types = mapper_types(db, r.type_qname.clone(), mut seen)?
+        for tp in types {
+            if tp.1 != "" && !seen.roots.contains(tp.1.clone()) { seen.roots.push(tp.1.clone()) }
+            for h in mapper_methods(db, tp.0, r.method.clone())? {
+                if !out.contains(h) { out.push(h) }
+            }
+        }
+    }
+    if out.len() == 0 { out.push(file) }
+    out
+}

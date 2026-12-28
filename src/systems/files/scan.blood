@@ -2,7 +2,8 @@
 namespace grafel.filetables
 
 /// A file reads or writes a table; `kind` is CREATES, READS or WRITES, and `via` is the view that reads or writes it when not the file.
-pub struct TableRef { from: str, via: str, line: u32, kind: str, table: str }
+/// `namespace` and `method` name the function of the rule when there is one.
+pub struct TableRef { from: str, via: str, line: u32, kind: str, table: str, type_qname: str, method: str }
 
 /// A file names another file by the name in `value`; `kind` is the rule's `emit`.
 pub struct NameRef { from: str, line: u32, kind: str, value: str }
@@ -22,6 +23,59 @@ pub fn element_text(t: grafel.documents.Tree, node: u32) -> str {
         if grafel.documents.child_key(t, c) == "#text" { parts.push(grafel.documents.text(t, c)) }
     }
     std.text.join(parts, "")
+}
+
+/// The text of an attribute of an element, or "" when it has none.
+pub fn element_attr(t: grafel.documents.Tree, node: u32, name: str) -> str {
+    let c = grafel.documents.get(t, node, "@$name")
+    if c == grafel.documents.NONE { return "" }
+    grafel.documents.text(t, c)
+}
+
+/// The `<sql>` fragments of a mapper by their id.
+fn sql_fragments(t: grafel.documents.Tree) -> Map<str, u32> {
+    let found: Vec<u32> = []
+    elements_named(t, 0, "sql".clone(), mut found)
+    let out: Map<str, u32> = []
+    for n in found {
+        let id = element_attr(t, n, "id")
+        if id != "" && !out.contains(id.clone()) { out.insert(id, n) }
+    }
+    out
+}
+
+/// The text of an element and all that is inside; an include takes the text of the `<sql>` of its refid.
+fn statement_text(t: grafel.documents.Tree, node: u32, frags: Map<str, u32>, depth: u32) -> str {
+    if depth > 16 { return "" }
+    let parts: Vec<str> = []
+    for c in grafel.documents.children(t, node) {
+        let k = grafel.documents.child_key(t, c)
+        if k.starts_with("@") { continue }
+        if k == "#text" {
+            let s = grafel.documents.text(t, c)
+            if s != "" { parts.push(s) }
+        } else if k == "include" {
+            let id = element_attr(t, c, "refid")
+            if frags.get_cloned(id) is .Some(f) {
+                let s = statement_text(t, f, frags, depth + 1)
+                if s != "" { parts.push(s) }
+            }
+        } else {
+            let s = statement_text(t, c, frags, depth + 1)
+            if s != "" { parts.push(s) }
+        }
+    }
+    std.text.join(parts, " ")
+}
+
+/// The element a rule's type comes from: the root when it has that name, else the first of that name.
+fn type_element(t: grafel.documents.Tree, name: str) -> u32 {
+    if name == "" { return grafel.documents.NONE }
+    let root = grafel.documents.root(t)
+    if root != grafel.documents.NONE && grafel.documents.child_key(t, root) == name { return root }
+    let found: Vec<u32> = []
+    elements_named(t, 0, name.clone(), mut found)
+    if found.len() > 0 { found[0] } else { grafel.documents.NONE }
 }
 
 /// Whether a name ends in one of the endings.
@@ -57,29 +111,40 @@ fn plain_table(text: str) -> str {
 
 /// Adds what the rules of this file's ending say about its tree.
 pub fn scan_file(rel: str, t: grafel.documents.Tree, rules: [FRule], mut tables: Vec<TableRef>, mut names: Vec<NameRef>) {
+    let frags = sql_fragments(t)
+    let root_node = grafel.documents.root(t)
     for r in rules {
         if !ends_in(rel.clone(), r.endings.clone()) { continue }
-        let found: Vec<u32> = []
-        elements_named(t, 0, r.at.clone(), mut found)
-        for at_node in found {
-            if !when_holds(t, at_node, r.when.view_of()) { continue }
-            let srcs: Vec<u32> = []
-            if r.from == "" { srcs.push(at_node) } else { elements_named(t, at_node, r.from.clone(), mut srcs) }
-            for node in srcs {
-                let value = element_text(t, node)
-                let line = grafel.documents.line_at(t, node)
-                if r.take == "sql" {
-                    for write in [false, true] {
-                        let kind = if write { "WRITES".clone() } else { "READS".clone() }
-                        for table in grafel.linkrules.sql_tables([value.clone()], write) {
-                            tables.push(TableRef { from: rel.clone(), via: "".clone(), line, kind: kind.clone(), table: table.clone() })
+        if r.root != "" && (root_node == grafel.documents.NONE || grafel.documents.child_key(t, root_node) != r.root) { continue }
+        let has_func = r.func.type_of != ""
+        let qname = if has_func {
+            let tn = type_element(t, r.func.type_of.clone())
+            if tn == grafel.documents.NONE { "" } else { element_attr(t, tn, r.func.type_attribute.clone()) }
+        } else { "" }
+        for at_name in r.at {
+            let found: Vec<u32> = []
+            elements_named(t, 0, at_name.clone(), mut found)
+            for at_node in found {
+                if !when_holds(t, at_node, r.when.view_of()) { continue }
+                let srcs: Vec<u32> = []
+                if r.from == "" { srcs.push(at_node) } else { elements_named(t, at_node, r.from.clone(), mut srcs) }
+                for node in srcs {
+                    let value = if has_func || r.root != "" { statement_text(t, node, frags, 0) } else { element_text(t, node) }
+                    let line = grafel.documents.line_at(t, node)
+                    let method = if has_func { element_attr(t, at_node, r.func.name_attribute.clone()) } else { "" }
+                    if r.take == "sql" {
+                        for write in [false, true] {
+                            let kind = if write { "WRITES".clone() } else { "READS".clone() }
+                            for table in grafel.linkrules.sql_tables([value.clone()], write) {
+                                tables.push(TableRef { from: rel.clone(), via: "".clone(), line, kind: kind.clone(), table: table.clone(), type_qname: qname.clone(), method: method.clone() })
+                            }
                         }
+                    } else if r.take == "table" {
+                        let table = plain_table(value)
+                        if table != "" { tables.push(TableRef { from: rel.clone(), via: "".clone(), line, kind: r.emit.clone(), table: table, type_qname: "".clone(), method: "".clone() }) }
+                    } else {
+                        names.push(NameRef { from: rel.clone(), line, kind: r.emit.clone(), value: value.clone() })
                     }
-                } else if r.take == "table" {
-                    let table = plain_table(value)
-                    if table != "" { tables.push(TableRef { from: rel.clone(), via: "".clone(), line, kind: r.emit.clone(), table }) }
-                } else {
-                    names.push(NameRef { from: rel.clone(), line, kind: r.emit.clone(), value: value.clone() })
                 }
             }
         }
@@ -101,14 +166,14 @@ pub fn scan_script(rel: str, text: str, mut tables: Vec<TableRef>) -> bool {
         let name = grafel.text.after_last(p.name.clone(), '.')
         let via = if p.made is .Some(.View) && name != "" { name.clone() } else { "" }
         if (p.made is .Some(.Table) || p.made is .Some(.View)) && name != "" {
-            tables.push(TableRef { from: rel.clone(), via: "".clone(), line: p.line + 1, kind: "CREATES".clone(), table: name.clone() })
+            tables.push(TableRef { from: rel.clone(), via: "".clone(), line: p.line + 1, kind: "CREATES".clone(), table: name.clone(), type_qname: "".clone(), method: "".clone() })
             said = true
         }
         for u in p.uses {
             let table = grafel.text.after_last(u.table.clone(), '.')
             if table == "" { continue }
             let kind = if u.write { "WRITES".clone() } else { "READS".clone() }
-            tables.push(TableRef { from: rel.clone(), via: via.clone(), line: u.line + 1, kind, table })
+            tables.push(TableRef { from: rel.clone(), via: via.clone(), line: u.line + 1, kind, table, type_qname: "".clone(), method: "".clone() })
             said = true
         }
     }

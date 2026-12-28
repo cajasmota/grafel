@@ -1,0 +1,7 @@
+# A MyBatis mapper names its interface in the root element and the method of each statement in its id.
+- id: mybatis-statement
+  endings: [.xml]
+  root: mapper
+  at: [select, insert, update, delete]
+  take: sql
+  function: {type: {of: mapper, attribute: namespace}, name: {attribute: id}}

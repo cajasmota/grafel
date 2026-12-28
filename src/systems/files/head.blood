@@ -1,0 +1,62 @@
+/// The first 2 KB of a file and the name of its first element, to leave a file that no rule reads.
+namespace grafel.filetables
+
+/// The first 2 KB of a file, or none when it cannot be read.
+pub fn read_head(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let out: Option<Vec<u8>> = try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let b = std.bytes.Bytes.new()
+        let _ = std.sys.Fs.read_at(fd, 0, 2048, mut b)?
+        .Some(b.into_vec())
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    out
+}
+
+fn name_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' || c == ':'
+}
+
+/// The name of the first element in the bytes, or "" when there is none.
+pub fn first_element(b: [u8]) -> str {
+    let i: u64 = if b.len() >= 3 && b[0] == 239 && b[1] == 187 && b[2] == 191 { 3 } else { 0 }
+    while i < b.len() {
+        if b[i] != '<' { i += 1; continue }
+        if i + 1 >= b.len() { return "" }
+        let c = b[i + 1]
+        if c == '?' {
+            let k = i + 2
+            while k + 1 < b.len() && !(b[k] == '?' && b[k + 1] == '>') { k += 1 }
+            if k + 1 >= b.len() { return "" }
+            i = k + 2
+        } else if c == '!' {
+            let k = i + 2
+            if k + 1 < b.len() && b[k] == '-' && b[k + 1] == '-' {
+                let j = k + 2
+                while j + 2 < b.len() && !(b[j] == '-' && b[j + 1] == '-' && b[j + 2] == '>') { j += 1 }
+                if j + 2 >= b.len() { return "" }
+                i = j + 3
+            } else {
+                let j = k
+                while j < b.len() && b[j] != '>' { j += 1 }
+                if j >= b.len() { return "" }
+                i = j + 1
+            }
+        } else if c == '/' {
+            let j = i + 2
+            while j < b.len() && b[j] != '>' { j += 1 }
+            if j >= b.len() { return "" }
+            i = j + 1
+        } else if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' {
+            let s = i + 1
+            let k = s
+            while k < b.len() && name_byte(b[k]) { k += 1 }
+            return std.text.from_utf8_lossy(b[s..k])
+        } else {
+            i += 1
+        }
+    }
+    ""
+}

@@ -2,7 +2,10 @@
 namespace grafel.support
 
 /// One rule of files.yaml: in a file of one of `endings`, each element named `at` gives `take`; `script` reads the whole file.
-pub struct FileRule { id: str, endings: Vec<str>, at: str, when: Vec<WhenKey>, from: str, take: str, emit: str }
+pub struct FileRule { id: str, endings: Vec<str>, at: Vec<str>, when: Vec<WhenKey>, from: str, take: str, emit: str, root: str, func: FunctionRule }
+
+/// Where a rule's links start: the function of the type named by one attribute, named by another.
+pub struct FunctionRule { type_of: str, type_attribute: str, name_attribute: str }
 
 /// A child of the element that must have one of the texts: `when: {type: [TableInput]}`.
 pub struct WhenKey { key: str, values: Vec<str> }
@@ -27,9 +30,9 @@ fn file_rule_of(file: str, t: grafel.documents.Tree, n: u32) -> FileRule fails {
         let line = grafel.documents.line_at(t, n)
         fail BadSupport { why: "$file:$line: a rule is a map of keys" }
     }
-    known_keys(file.clone(), t, n, ["id", "endings", "at", "when", "from", "take", "emit"])?
+    known_keys(file.clone(), t, n, ["id", "endings", "at", "when", "from", "take", "emit", "root", "function"])?
     let take = text_field(file.clone(), t, n, "take")?
-    let at = if take == "script" { optional_text(file.clone(), t, n, "at")? } else { text_field(file.clone(), t, n, "at")? }
+    let at = if take == "script" { optional_texts(file.clone(), t, n, "at")? } else { texts_field(file.clone(), t, n, "at")? }
     let r = FileRule {
         id: text_field(file.clone(), t, n, "id")?,
         endings: texts_field(file.clone(), t, n, "endings")?,
@@ -38,18 +41,23 @@ fn file_rule_of(file: str, t: grafel.documents.Tree, n: u32) -> FileRule fails {
         from: optional_text(file.clone(), t, n, "from")?,
         take,
         emit: optional_text(file.clone(), t, n, "emit")?,
+        root: optional_text(file.clone(), t, n, "root")?,
+        func: function_of(file.clone(), t, n)?,
     }
     let line = grafel.documents.line_at(t, n)
     if r.endings.len() == 0 { fail BadSupport { why: "$file:$line: the rule '${r.id}' has no endings" } }
     if r.take == "script" {
-        if r.at != "" || r.from != "" {
+        if r.at.len() != 0 || r.from != "" {
             fail BadSupport { why: "$file:$line: take script reads the whole file; 'at' and 'from' are not allowed with it" }
         }
         if r.emit != "" {
             fail BadSupport { why: "$file:$line: take script gives CREATES, READS and WRITES; 'emit' is not allowed with it" }
         }
-    } else if r.at == "" {
+    } else if r.at.len() == 0 {
         fail BadSupport { why: "$file:$line: the rule '${r.id}' has an empty 'at'" }
+    }
+    for a in r.at {
+        if a == "" { fail BadSupport { why: "$file:$line: the rule '${r.id}' has an empty 'at'" } }
     }
     if r.take == "sql" && r.emit != "" {
         fail BadSupport { why: "$file:$line: take sql gives READS and WRITES; 'emit' is not allowed with it" }
@@ -85,14 +93,57 @@ fn optional_text(file: str, t: grafel.documents.Tree, map: u32, key: str) -> str
     text_at(file, t, n, key)?
 }
 
+fn optional_texts(file: str, t: grafel.documents.Tree, map: u32, key: str) -> Vec<str> fails { BadSupport } {
+    let n = grafel.documents.get(t, map, key)
+    if n == grafel.documents.NONE { return [] }
+    texts_at(file, t, n, key)?
+}
+
+fn function_of(file: str, t: grafel.documents.Tree, map: u32) -> FunctionRule fails { BadSupport } {
+    let empty = FunctionRule { type_of: "", type_attribute: "", name_attribute: "" }
+    let f = grafel.documents.get(t, map, "function")
+    if f == grafel.documents.NONE { return empty }
+    let line = grafel.documents.line_at(t, f)
+    if grafel.documents.kind_at(t, f) != grafel.documents.MAP {
+        fail BadSupport { why: "$file:$line: 'function' is a map with keys type and name" }
+    }
+    known_keys(file.clone(), t, f, ["type", "name"])?
+    let ty = grafel.documents.get(t, f, "type")
+    let nm = grafel.documents.get(t, f, "name")
+    if ty == grafel.documents.NONE || nm == grafel.documents.NONE {
+        fail BadSupport { why: "$file:$line: 'function' needs 'type' and 'name'" }
+    }
+    if grafel.documents.kind_at(t, ty) != grafel.documents.MAP {
+        fail BadSupport { why: "$file:${grafel.documents.line_at(t, ty)}: 'function.type' is a map with keys of and attribute" }
+    }
+    if grafel.documents.kind_at(t, nm) != grafel.documents.MAP {
+        fail BadSupport { why: "$file:${grafel.documents.line_at(t, nm)}: 'function.name' is a map with key attribute" }
+    }
+    known_keys(file.clone(), t, ty, ["of", "attribute"])?
+    known_keys(file.clone(), t, nm, ["attribute"])?
+    FunctionRule {
+        type_of: text_field(file.clone(), t, ty, "of")?,
+        type_attribute: text_field(file.clone(), t, ty, "attribute")?,
+        name_attribute: text_field(file.clone(), t, nm, "attribute")?,
+    }
+}
+
 fn file_rule_json(r: FileRule) -> str {
     let ends: Vec<str> = []
     for e in r.endings { ends.push(jstr(e)) }
+    let ats: Vec<str> = []
+    for a in r.at { ats.push(jstr(a)) }
+    let at = if r.at.len() == 0 { jstr("") } else if r.at.len() == 1 { ats[0].clone() } else { "[${std.text.join(ats, ", ")}]" }
     let whens: Vec<str> = []
     for w in r.when {
         let vals: Vec<str> = []
         for v in w.values { vals.push(jstr(v)) }
         whens.push("${jstr(w.key)}: [${std.text.join(vals, ", ")}]")
     }
-    "{\"id\": ${jstr(r.id)}, \"endings\": [${std.text.join(ends, ", ")}], \"at\": ${jstr(r.at)}, \"when\": {${std.text.join(whens, ", ")}}, \"from\": ${jstr(r.from)}, \"take\": ${jstr(r.take)}, \"emit\": ${jstr(r.emit)}}"
+    let more = ""
+    if r.root != "" { more = "$more, \"root\": ${jstr(r.root)}" }
+    if r.func.type_of != "" {
+        more = "$more, \"function\": {\"type\": {\"of\": ${jstr(r.func.type_of)}, \"attribute\": ${jstr(r.func.type_attribute)}}, \"name\": {\"attribute\": ${jstr(r.func.name_attribute)}}}"
+    }
+    "{\"id\": ${jstr(r.id)}, \"endings\": [${std.text.join(ends, ", ")}], \"at\": $at, \"when\": {${std.text.join(whens, ", ")}}, \"from\": ${jstr(r.from)}, \"take\": ${jstr(r.take)}, \"emit\": ${jstr(r.emit)}$more}"
 }

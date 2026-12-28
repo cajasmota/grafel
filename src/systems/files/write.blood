@@ -15,9 +15,9 @@ fn table_id(name: str) -> [u8; 16] {
 }
 
 /// Writes the results. `names` are the files of the repository; the rules say which of them are read.
-pub fn files_write(root: str, rules: [FRule], names: [str], out: str) -> grafel.steps.Seen
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
-    fails { std.sys.IoError, grafel.wire.Corrupt } {
+pub fn files_write(root: str, dir: str, rules: [FRule], names: [str], out: str) -> grafel.steps.Seen
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
     let rels: Vec<str> = []
     for n in names {
         if wanted_file(n.clone(), rules) { rels.push(n.clone()) }
@@ -31,8 +31,14 @@ pub fn files_write(root: str, rules: [FRule], names: [str], out: str) -> grafel.
     let open: Vec<str> = []
     let inputs = std.bytes.Bytes.new()
     for rel in rels {
-        let _ = seen.files.insert(rel.clone())
         let abs = std.path.join(root.clone(), rel.clone())
+        if head_first(rel.clone(), rules) {
+            match read_head(abs.clone()) {
+                .Some(h) => if !head_keeps(rel.clone(), first_element(h.view_of()), rules) { continue },
+                .None => {},
+            }
+        }
+        let _ = seen.files.insert(rel.clone())
         let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(abs.clone())?) } catch {
             std.sys.IoError { .. } => .None,
         }
@@ -84,8 +90,26 @@ pub fn files_write(root: str, rules: [FRule], names: [str], out: str) -> grafel.
             grafel.facts.put_entity(mut ents, "SCOPE.Datastore", name, "", "", "table",
                 grafel.languages.docs_slot_lang(), 0, move props)
         }
-        let from = if r.via == "" { file_id(r.from.clone()) } else { table_id(r.via.clone()) }
-        grafel.facts.put_link(mut links, from, table_id(r.table.clone()), r.kind.clone(), "cdk", r.line)
+    }
+    if has_mapper(tables.view_of()) {
+        let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
+        defer db.close_keep()?
+        for r in tables {
+            if r.type_qname != "" && r.method != "" {
+                let sources = mapper_sources(db, r, file_id(r.from.clone()), mut seen)?
+                for from in sources {
+                    grafel.facts.put_link(mut links, from, table_id(r.table.clone()), r.kind.clone(), "cdk", r.line)
+                }
+            } else {
+                let from = if r.via == "" { file_id(r.from.clone()) } else { table_id(r.via.clone()) }
+                grafel.facts.put_link(mut links, from, table_id(r.table.clone()), r.kind.clone(), "cdk", r.line)
+            }
+        }
+    } else {
+        for r in tables {
+            let from = if r.via == "" { file_id(r.from.clone()) } else { table_id(r.via.clone()) }
+            grafel.facts.put_link(mut links, from, table_id(r.table.clone()), r.kind.clone(), "cdk", r.line)
+        }
     }
     for r in refs {
         let cands: Vec<str> = by_base.get_cloned(name_in(r.value.clone())) ?? []

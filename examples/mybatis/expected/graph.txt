@@ -1,0 +1,12 @@
+OrderMapper.close -WRITES-> orders  :4
+OrderMapper.java -IMPORTS-> outside ext:java.util.List  :1
+OrderMapper.selectOpen -READS-> customers  :3
+OrderMapper.selectOpen -READS-> orders  :3
+file OrderMapper.java  -:0  [com.acme.map]
+file OrderMapper.xml  -:0
+function OrderMapper.close  java/com/acme/map/OrderMapper.java:8  [Long]
+function OrderMapper.findAll  java/com/acme/map/OrderMapper.java:10
+function OrderMapper.selectOpen  java/com/acme/map/OrderMapper.java:6  [Long]
+table customers  -:0
+table orders  -:0
+type OrderMapper  java/com/acme/map/OrderMapper.java:5

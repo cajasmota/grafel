@@ -1,0 +1,5 @@
+<mapper namespace="com.acme.map.OrderMapper">
+  <sql id="cols">o.id, o.state</sql>
+  <select id="selectOpen" resultMap="R">select <include refid="cols"/> from sch.orders o join customers c on c.id = o.customer <where><if test="x != null">o.id = #{x}</if></where></select>
+  <update id="close">update orders set state = 'C' where id = #{id}</update>
+</mapper>

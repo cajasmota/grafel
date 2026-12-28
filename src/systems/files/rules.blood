@@ -2,7 +2,10 @@
 namespace grafel.filetables
 
 /// One rule: in a file of one of `endings`, each element named `at` whose children match `when` gives `take`, of its `from` child when one is named; a link to a file or table is of the kind `emit`.
-pub struct FRule { id: str, endings: Vec<str>, at: str, when: Vec<FWhen>, from: str, take: str, emit: str }
+pub struct FRule { id: str, endings: Vec<str>, at: Vec<str>, when: Vec<FWhen>, from: str, take: str, emit: str, root: str, func: FFunction }
+
+/// Where a rule's links start: the function of the type named by one attribute, named by another.
+pub struct FFunction { type_of: str, type_attribute: str, name_attribute: str }
 
 /// A child that must have one of the texts.
 pub struct FWhen { key: str, values: Vec<str> }
@@ -51,11 +54,54 @@ fn rule_entry(file: str, t: grafel.documents.Tree, n: u32) -> FRule fails { graf
     FRule {
         id: rule_text(file.clone(), t, n, "id")?,
         endings,
-        at: rule_text(file.clone(), t, n, "at")?,
+        at: rule_texts(file.clone(), t, n, "at")?,
         when,
         from: grafel.documents.text(t, grafel.documents.get(t, n, "from")),
         take: rule_text(file.clone(), t, n, "take")?,
         emit: grafel.documents.text(t, grafel.documents.get(t, n, "emit")),
+        root: rule_optional_text(t, n, "root"),
+        func: rule_function(file.clone(), t, n)?,
+    }
+}
+
+fn rule_optional_text(t: grafel.documents.Tree, n: u32, key: str) -> str {
+    let c = grafel.documents.get(t, n, key)
+    if c == grafel.documents.NONE { return "" }
+    grafel.documents.text(t, c)
+}
+
+fn rule_texts(file: str, t: grafel.documents.Tree, n: u32, key: str) -> Vec<str> fails { grafel.rules.BadRule } {
+    let c = grafel.documents.get(t, n, key)
+    if c == grafel.documents.NONE { fail grafel.rules.BadRule { file: file.clone(), why: "a rule has no '$key'" } }
+    let out: Vec<str> = []
+    if grafel.documents.kind_at(t, c) == grafel.documents.LIST {
+        for x in grafel.documents.children(t, c) {
+            let v = grafel.documents.text(t, x)
+            if v != "" { out.push(v) }
+        }
+    } else {
+        let v = grafel.documents.text(t, c)
+        if v != "" { out.push(v) }
+    }
+    out
+}
+
+fn rule_function(file: str, t: grafel.documents.Tree, n: u32) -> FFunction fails { grafel.rules.BadRule } {
+    let empty = FFunction { type_of: "", type_attribute: "", name_attribute: "" }
+    let f = grafel.documents.get(t, n, "function")
+    if f == grafel.documents.NONE { return empty }
+    if grafel.documents.kind_at(t, f) != grafel.documents.MAP {
+        fail grafel.rules.BadRule { file: file.clone(), why: "function must be a map" }
+    }
+    let ty = grafel.documents.get(t, f, "type")
+    let nm = grafel.documents.get(t, f, "name")
+    if ty == grafel.documents.NONE || nm == grafel.documents.NONE {
+        fail grafel.rules.BadRule { file: file.clone(), why: "function needs type and name" }
+    }
+    FFunction {
+        type_of: grafel.documents.text(t, grafel.documents.get(t, ty, "of")),
+        type_attribute: grafel.documents.text(t, grafel.documents.get(t, ty, "attribute")),
+        name_attribute: grafel.documents.text(t, grafel.documents.get(t, nm, "attribute")),
     }
 }
 
@@ -69,6 +115,23 @@ fn rule_text(file: str, t: grafel.documents.Tree, n: u32, key: str) -> str fails
 pub fn wanted_file(name: str, rules: [FRule]) -> bool {
     for r in rules {
         if ends_in(name.clone(), r.endings.clone()) { return true }
+    }
+    false
+}
+
+/// Whether some rule of this file's ending checks the root element, so its head is read first.
+pub fn head_first(name: str, rules: [FRule]) -> bool {
+    for r in rules {
+        if r.root != "" && ends_in(name.clone(), r.endings.clone()) { return true }
+    }
+    false
+}
+
+/// Whether a file whose first element is `first` has a rule for it: a rule with no root, or with this root.
+pub fn head_keeps(name: str, first: str, rules: [FRule]) -> bool {
+    for r in rules {
+        if !ends_in(name.clone(), r.endings.clone()) { continue }
+        if r.root == "" || r.root == first { return true }
     }
     false
 }
