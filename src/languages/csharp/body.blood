@@ -97,12 +97,13 @@ fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec
     if k == ids.member_binding_expression {
         let nmn = simple_node(t, ids, t.child(n, ids.f_name))
         let nm = if nmn == NONE { [] } else { t.text(nmn, src) }
-        return grafel.wire.op(102, [b"?", nm])
+        let base = bound_to(t, ids, n)
+        let obj: Vec<u8> = if base == NONE { b"?" } else { expr(t, src, ids, base, d + 1) }
+        return grafel.wire.op(102, [obj, nm])
     }
     if k == ids.conditional_access_expression {
         let cond = t.child(n, ids.f_condition)
         let base = expr(t, src, ids, cond, d + 1)
-        let found = false
         let out = base.clone()
         for c in t.named(n) {
             let ck = t.kind(c)
@@ -110,10 +111,10 @@ fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec
                 let nmn = simple_node(t, ids, t.child(c, ids.f_name))
                 let nm = if nmn == NONE { [] } else { t.text(nmn, src) }
                 out = grafel.wire.op(102, [base.clone(), nm])
-                found = true
+            } else if c != cond {
+                out = expr(t, src, ids, c, d + 1)
             }
         }
-        let _ = found
         return out
     }
     if k == ids.element_access_expression {
@@ -126,6 +127,9 @@ fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec
         } else if fn_node != NONE && t.kind(fn_node) == ids.conditional_access_expression {
             let cond = t.child(fn_node, ids.f_condition)
             if cond != NONE { expr(t, src, ids, cond, d + 1) } else { [] }
+        } else if fn_node != NONE && t.kind(fn_node) == ids.member_binding_expression {
+            let base = bound_to(t, ids, fn_node)
+            if base != NONE { expr(t, src, ids, base, d + 1) } else { [] }
         } else { [] }
         let (name, _) = call_target(t, src, ids, fn_node)
         let parts: Vec<Vec<u8>> = [recv, name]
@@ -207,6 +211,21 @@ fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec
         return grafel.wire.op(91, parts)
     }
     b"?"
+}
+
+/// What stands before the `?` that `.name` belongs to: in `a?.B()` the `a`. NONE when nothing does.
+priv fn bound_to(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
+    let below = n
+    let at = t.parent(n)
+    while at != NONE {
+        if t.kind(at) == ids.conditional_access_expression {
+            let cond = t.child(at, ids.f_condition)
+            if cond != below { return cond }
+        }
+        below = at
+        at = t.parent(at)
+    }
+    NONE
 }
 
 priv fn emit_locals(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, vd: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {

@@ -368,7 +368,9 @@ priv fn walk_decls(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns:
         if k == ids.file_scoped_namespace_declaration {
             let nm = text(t.text(t.child(c, ids.f_name), src))
             let full = join_ns(cur_ns.clone(), nm)
-            out.push(row_at('P', t.start(c), src.len().to_u32(), t.line(c), t.end_line(c), std.bytes.of_str(full), [], []))
+            out.push(row_at('P', t.start(c), src.len().to_u32(), t.line(c), t.line(c), std.bytes.of_str(full), [], []))
+            // Since 0.25 the grammar puts what follows inside of the namespace, before that beside it.
+            walk_decls(t, src, ids, c, full.clone(), mut out)
             cur_ns = full
         } else if k == ids.namespace_declaration {
             let nm = text(t.text(t.child(c, ids.f_name), src))
