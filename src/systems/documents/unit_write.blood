@@ -1,0 +1,185 @@
+/// Writes the docs step facts, open lines and log lines.
+namespace grafel.documents
+
+fn docs_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
+
+fn docs_lines_bytes(lines: [str]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for l in lines {
+        b.push_str(l)
+        b.push_byte('\n')
+    }
+    b.into_vec()
+}
+
+/// What the step looked at, for `end`: the endpoints, and every file a handler was looked up in.
+fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, tf_rels: Vec<str>, sources: Vec<str>, classes: Map<str, DocClass>) -> grafel.steps.Seen
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let seen = grafel.steps.new_seen()
+    // Every endpoint is read, so a node of kind 7 that changes runs the step; other code is read by its handlers (`read`, `root`).
+    seen.names = []
+    seen.kinds.push(7)
+    let funcs: Map<str, Vec<[u8; 16]>> = []
+    for p in docs_entity_files(dir)? { docs_read_functions(p, mut funcs)? }
+    let code: Map<str, Vec<DocCode>> = []
+    let seen_code: Map<str, bool> = []
+    for p in docs_lean_files(dir)? { docs_read_lean(p, mut code, mut seen_code)? }
+    let cfn_rules = cfn_rules_load()?
+    cfn_rules.wrappers = cfn_wrappers_load()?
+    let cfn_code = cfn_code_empty()
+    let cfn_ready = false
+    let cfn_files: u64 = 0
+    let cfn_res: u64 = 0
+    let cfn_links: u64 = 0
+    let unknown: Map<str, u64> = []
+    let tf_unknown: Map<str, u64> = []
+    let ents = std.bytes.Bytes.new()
+    let links = std.bytes.Bytes.new()
+    let inputs = std.bytes.Bytes.new()
+    let rule_path = "rules/documents/cloudformation.json"
+    if std.sys.Fs.exists(rule_path)? {
+        let rb = std.sys.Fs.read(rule_path)?
+        for b in std.crypto.sha256(rb.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
+        inputs.push_str("\t$rule_path\n")
+    } else {
+        inputs.push_str("-\t$rule_path\n")
+    }
+    let wrap_path = "rules/cdk/aws.json"
+    if std.sys.Fs.exists(wrap_path)? {
+        let rb = std.sys.Fs.read(wrap_path)?
+        for b in std.crypto.sha256(rb.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
+        inputs.push_str("\t$wrap_path\n")
+    } else {
+        inputs.push_str("-\t$wrap_path\n")
+    }
+    let extras: Map<str, str> = []
+    let ints_path = std.path.join(dir, "cross/cdk/integrations.txt")
+    if std.sys.Fs.exists(ints_path.clone())? {
+        let raw = std.sys.Fs.read(ints_path)?
+        extras = oa_integrations(raw.view_of())
+    }
+    let open_lines: Vec<str> = []
+    let seen_ent: Map<str, bool> = []
+    let n_ents: u64 = 0
+    let n_links: u64 = 0
+    for rel in rels {
+        let abs = std.path.join(root, rel.clone())
+        let bytes = try { std.sys.Fs.read(abs.clone())? } catch {
+            std.sys.IoError { .. } => {
+                open_lines.push("${rel}:1\tcould not be read")
+                inputs.push_str("-\t$abs\n")
+                continue
+            }
+        }
+        let sum = grafel.wire.hex(std.crypto.sha256(bytes.view_of()))
+        inputs.push_str("$sum\t$abs\n")
+        if docs_head_key(bytes.view_of()) {
+            let doc = oa_read(rel.clone(), bytes.view_of(), extras)
+            for x in doc.open { open_lines.push(x.clone()) }
+            for ei in 0..doc.endpoints.len() {
+                let ep = doc.endpoints[ei]
+                let id = grafel.steps.entity_id("http_endpoint_definition", ep.name.clone(), ep.file.clone(), "")
+                let props: Vec<(str, str)> = []
+                if ep.operation != "" { props.push(("operation", ep.operation.clone())) }
+                let runs: Option<[u8; 16]> = .None
+                if ep.uri != "" && oa_lambda_uri(ep.uri) {
+                    let lname = oa_lambda_name(ep.uri.clone())
+                    if lname != "" {
+                        if funcs.get_cloned(lname) is .Some(ids) {
+                            if ids.len() == 1 { runs = .Some(ids[0]) }
+                        }
+                    }
+                    if runs is .None { props.push(("runs", ep.uri.clone())) }
+                }
+                let hx = grafel.wire.hex(id)
+                if !seen_ent.contains(hx.clone()) {
+                    seen_ent.insert(hx, true)
+                    grafel.facts.put_entity(mut ents, "http_endpoint_definition", ep.name.clone(), ep.file.clone(), "", "route",
+                        grafel.languages.docs_slot_lang(), ep.line, move props)
+                    n_ents += 1
+                }
+                if runs is .Some(tid) {
+                    grafel.facts.put_link(mut links, id, tid, "RUNS", "cdk", ep.line)
+                    n_links += 1
+                }
+                let mut_target: Option<[u8; 16]> = .None
+                let mut_have_inner = ep.skip
+                if ep.inner != "" {
+                    if code.get_cloned(ep.inner.clone()) is .Some(inner) {
+                        if inner.len() > 0 {
+                            mut_have_inner = true
+                            let paths: Vec<str> = []
+                            for c in inner { paths.push(c.path.clone()) }
+                            if grafel.facts.nearest(paths.view_of(), rel.clone()) is .Some(ci) {
+                                mut_target = .Some(inner[ci].id)
+                            }
+                        }
+                    }
+                }
+                if !mut_have_inner {
+                    if code.get_cloned("${ep.verb}\n${ep.norm}") is .Some(ids) {
+                        if ids.len() == 1 { mut_target = .Some(ids[0].id) }
+                    }
+                }
+                if mut_target is .Some(tid) {
+                    grafel.facts.put_link(mut links, id, tid, "ROUTES_TO", "cdk", ep.line)
+                    n_links += 1
+                }
+            }
+        } else if cfn_head_key(bytes.view_of()) {
+            if !cfn_ready {
+                cfn_code = cfn_code_load(dir)?
+                cfn_ready = true
+            }
+            let got = cfn_file(rel.clone(), bytes.view_of(), cfn_rules, cfn_code, mut ents, mut links, mut open_lines, mut unknown, mut seen)?
+            if got.0 != 0 { cfn_files += 1 }
+            cfn_res += got.1
+            cfn_links += got.2
+        }
+    }
+    let tf_got = tf_docs_write(root.clone(), tf_rels.clone(), mut inputs, mut ents, mut links, mut open_lines, mut tf_unknown)?
+    let tf_count = tf_got.0
+    let tf_res = tf_got.1
+    let tf_links = tf_got.2
+    let lq = lq_kept(out.clone(), root.clone(), lq_rels.clone(), classes)?
+    ents.push_bytes(lq.ents.view_of())
+    links.push_bytes(lq.links.view_of())
+    inputs.push_bytes(lq.inputs.view_of())
+    for x in lq.open { open_lines.push(x.clone()) }
+    n_ents += lq.tables
+    open_lines.sort_by { a, b => a.cmp(b) }
+    let n_open = open_lines.len()
+    let said: Vec<str> = []
+    if rels.len() > 0 || lq_rels.len() > 0 {
+        said.push("docs: ${rels.len()} files, $n_ents endpoints, $n_links links, $n_open open")
+    }
+    if cfn_files > 0 {
+        said.push("cloudformation: $cfn_files files, $cfn_res resources, $cfn_links links")
+        let keys: Vec<str> = []
+        for k in unknown.keys_view() { keys.push(k.clone()) }
+        keys.sort_by { a, b => a.cmp(b) }
+        for k in keys {
+            let n = unknown.get_cloned(k.clone()) ?? 0
+            said.push("cloudformation: unknown type $k ($n)")
+        }
+    }
+    if tf_count > 0 {
+        said.push("terraform: $tf_count files, $tf_res resources, $tf_links links")
+        let keys: Vec<str> = []
+        for k in tf_unknown.keys_view() { keys.push(k.clone()) }
+        keys.sort_by { a, b => a.cmp(b) }
+        for k in keys {
+            let n = tf_unknown.get_cloned(k.clone()) ?? 0
+            said.push("terraform: unknown type $k ($n)")
+        }
+    }
+    grafel.facts.write_publish("$out/entities.facts", ents.view_of())?
+    grafel.facts.write_publish("$out/links.facts", links.view_of())?
+    grafel.facts.write_publish("$out/inputs", inputs.view_of())?
+    grafel.facts.write_publish("$out/open.txt", docs_lines_bytes(open_lines).view_of())?
+    grafel.facts.write_publish("$out/said.txt", docs_lines_bytes(said.clone()).view_of())?
+    for line in said { std.sys.Stdio.eprintln("grafel: $line") }
+    seen
+}

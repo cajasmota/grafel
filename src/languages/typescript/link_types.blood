@@ -1,0 +1,180 @@
+/// Parses written TypeScript type text and computes supers.
+namespace grafel.resolve.typescript
+
+fn is_wrapper(s: str) -> bool {
+    match s {
+        "Partial" | "Readonly" | "Required" | "Omit" | "Pick" | "NonNullable" => true,
+        "Awaited" | "Mocked" | "jest.Mocked" | "DeepPartial" | "MockedObject" | "InstanceType" => true,
+        _ => false,
+    }
+}
+
+fn no_method() -> Mref { Mref { t: grafel.types.NONE, i: 0 } }
+
+fn lib_of(name: str, move a: Vec<grafel.types.Typ>) -> grafel.types.Typ { grafel.types.library(name, move a) }
+
+fn typ(mut r: R, written: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let s = written.trim().clone()
+    if s.starts_with("|") { s = s[1..s.len()].trim().clone() }
+    if r.depth > 60 || s == "" { return grafel.types.unknown() }
+    r.depth += 1
+    let t = typ_text(mut r, s, fi, at, m)?
+    r.depth -= 1
+    t
+}
+
+fn typ_best(mut r: R, pieces: [str], fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let best = grafel.types.unknown()
+    for i in 0..pieces.len() {
+        if pieces[i] == "null" || pieces[i] == "undefined" || pieces[i] == "void" { continue }
+        let t = typ(mut r, pieces[i], fi, at, m)?
+        if !best.known() || (best.p == grafel.types.NONE && t.p != grafel.types.NONE) { best = t }
+    }
+    best
+}
+
+fn typ_list(mut r: R, pieces: [str], fi: u32, at: u32, m: Mref, mut out: Vec<grafel.types.Typ>) fails { grafel.wire.Corrupt } {
+    for i in 0..pieces.len() { out.push(typ(mut r, pieces[i], fi, at, m)?) }
+}
+
+fn put_member(mut o: Vec<(str, grafel.types.Typ)>, name: str, val: grafel.types.Typ) {
+    for i in 0..o.len() {
+        if o[i].0 == name {
+            o[i] = (name.clone(), val.clone())
+            return
+        }
+    }
+    o.push((name.clone(), val.clone()))
+}
+
+/// `{a: X; b?: Y}`. Every comma separates, even one inside generics, as in Go.
+fn typ_object(mut r: R, s: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let o: Vec<(str, grafel.types.Typ)> = []
+    let body = s[1..s.len() - 1].clone()
+    let inner = body.replace(",", ";")
+    for x in grafel.types.split_top(inner, ';') {
+        let (k, v, ok) = cut(x, ':')
+        if !ok || k.contains("(") || k.contains("[") { continue }
+        let key = k.clone()
+        if key.starts_with("readonly ") { key = key[9..key.len()].clone() }
+        key = key.trim().clone()
+        if key.ends_with("?") { key = key[0..key.len() - 1].clone() }
+        let t = typ(mut r, v, fi, at, m)?
+        put_member(mut o, key, t)
+    }
+    grafel.types.Typ { o, shape: true }
+}
+
+fn has_tparam(r: R, at: u32, m: Mref, s: str) -> bool {
+    if m.t != grafel.types.NONE && r.p.types[m.t.to_u64()].methods[m.i.to_u64()].tparams.contains(s) { return true }
+    at != grafel.types.NONE && r.p.types[at.to_u64()].tparams.contains(s)
+}
+
+fn typ_text(mut r: R, s: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    if s.contains("|") {
+        let ors = grafel.types.split_top(s, '|')
+        if ors.len() > 1 { return typ_best(mut r, ors, fi, at, m)? }
+    }
+    if s.contains("&") {
+        let ands = grafel.types.split_top(s, '&')
+        if ands.len() > 1 { return typ_best(mut r, ands, fi, at, m)? }
+    }
+    if s.starts_with("(") {
+        let u = grafel.types.split_top(s, '=')
+        if u.len() == 2 && u[1].starts_with(">") {
+            let a: Vec<grafel.types.Typ> = []
+            a.push(typ(mut r, u[1][1..u[1].len()], fi, at, m)?)
+            let inner = u[0][1..u[0].len()].trim().clone()
+            if inner.ends_with(")") { inner = inner[0..inner.len() - 1].clone() }
+            for p in grafel.types.split_top(inner, ',') {
+                let (_, x, _) = cut(p, ':')
+                a.push(typ(mut r, x, fi, at, m)?)
+            }
+            return lib_of("fn", move a)
+        }
+        if s.ends_with(")") { return typ(mut r, s[1..s.len() - 1], fi, at, m)? }
+    }
+    if s.starts_with("readonly ") { return typ(mut r, s[9..s.len()], fi, at, m)? }
+    if s.starts_with("typeof ") {
+        let parts: Vec<Vec<u8>> = [std.bytes.of_str(s[7..s.len()])]
+        let e = grafel.wire.op('v', parts)
+        let mark = enter(mut r, fi)?
+        let t = infer(mut r, e, 0)?
+        leave(mut r, mark)
+        return t
+    }
+    if s.ends_with("[]") {
+        let a: Vec<grafel.types.Typ> = []
+        a.push(typ(mut r, s[0..s.len() - 2], fi, at, m)?)
+        return lib_of("Array", move a)
+    }
+    if s.byte(0) == '\'' || s.byte(0) == '"' { return lib_of("string", []) }
+    if s.byte(0) == '[' && s.ends_with("]") {
+        let a: Vec<grafel.types.Typ> = []
+        typ_list(mut r, grafel.types.split_top(s[1..s.len() - 1], ','), fi, at, m, mut a)?
+        return lib_of("tuple", move a)
+    }
+    if s.byte(0) == '{' && s.ends_with("}") { return typ_object(mut r, s, fi, at, m)? }
+    typ_named(mut r, s, fi, at, m)?
+}
+
+fn typ_named(mut r: R, written: str, fi: u32, at: u32, m: Mref) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let s = written.clone()
+    let args: Vec<grafel.types.Typ> = []
+    if grafel.extract.common.byte_at(s, '<') is .Some(i) {
+        if i > 0 && s.ends_with(">") {
+            let a = grafel.types.split_top(s[i + 1..s.len() - 1], ',')
+            s = s[0..i].trim().clone()
+            if is_wrapper(s) { return typ(mut r, a[0], fi, at, m)? }
+            typ_list(mut r, a, fi, at, m, mut args)?
+        }
+    }
+    if s.ends_with("]") { return grafel.types.unknown() }
+    if has_tparam(r, at, m, s) { return grafel.types.Typ { v: s.clone() } }
+    let (first, rest, dotted) = cut(s, '.')
+    let b = binding(r, fi, first)
+    if b.lib != "" {
+        let l = b.lib.clone()
+        if dotted {
+            if l.ends_with(".*") { l = l[0..l.len() - 2].clone() }
+            l = "$l.$rest"
+        }
+        return lib_of(l, move args)
+    }
+    let f = b.f
+    let name = b.name.clone()
+    if f == grafel.types.NONE { return grafel.types.unknown() }
+    if name == "*" {
+        match export_of(r, f, rest, 0) {
+            .Some(h) => {
+                f = h.0
+                name = h.1.clone()
+            }
+            .None => return grafel.types.unknown(),
+        }
+    }
+    let id = kid(r, mod_of(r, f), name)
+    if id != grafel.types.NONE {
+        let alias = r.p.types[id.to_u64()].alias.clone()
+        if alias != "" {
+            let t = typ(mut r, alias, f, id, no_method())?
+            return grafel.types.subst(t, grafel.types.bind(r.p.types[id.to_u64()].tparams, args))
+        }
+        return grafel.types.project(id, move args)
+    }
+    if f == fi { return lib_of(s, move args) }
+    grafel.types.unknown()
+}
+
+/// Works out the supers of `t` once, on first demand. While that runs, `t` has none, which also stops cycles.
+fn super_of(mut r: R, t: u32) fails { grafel.wire.Corrupt } {
+    let i = t.to_u64()
+    if r.state[i] != 0 { return }
+    r.state[i] = 1
+    let ext = r.p.types[i].ext.clone()
+    let file = r.p.types[i].file
+    let out: Vec<grafel.types.Typ> = []
+    for k in 0..ext.len() { out.push(typ(mut r, ext[k], file, t, no_method())?) }
+    r.p.types[i].supers = out
+    r.state[i] = 2
+}

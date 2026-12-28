@@ -1,0 +1,100 @@
+/// Keeps the parsed bodies of files the TypeScript resolver looks into.
+namespace grafel.resolve.typescript
+
+@derive(Copy)
+struct Mark { fi: u32, cur: u32 }
+
+/// Looks into file `fi` until the matching `leave`. A failure in between ends the run, so it is not restored.
+fn enter(mut r: R, fi: u32) -> Mark fails { grafel.wire.Corrupt } {
+    let mark = Mark { fi: r.fi, cur: r.cur }
+    let slot = body_of(mut r, fi)?
+    if mark.cur != grafel.types.NONE { r.arena[mark.cur.to_u64()].pins += 1 }
+    r.fi = fi
+    r.cur = slot
+    mark
+}
+
+fn leave(mut r: R, mark: Mark) {
+    let left = r.cur
+    r.fi = mark.fi
+    r.cur = mark.cur
+    if mark.cur != grafel.types.NONE { r.arena[mark.cur.to_u64()].pins -= 1 }
+    if left != mark.cur { release(mut r, left) }
+}
+
+fn empty_body() -> Body { Body { locals: [], returns: [], memo: [], used: 0, pins: 0, live: false } }
+
+fn release(mut r: R, slot: u32) {
+    let i = slot.to_u64()
+    if r.arena[i].live || r.arena[i].pins > 0 { return }
+    r.arena[i] = empty_body()
+    r.free.push(slot)
+}
+
+fn evict(mut r: R) {
+    let old = grafel.types.NONE
+    let old_fi: u32 = 0
+    let at: u64 = 0
+    for k in r.slot_of.keys_view() {
+        let slot = r.slot_of.get_cloned(k) ?? grafel.types.NONE
+        if slot == r.cur { continue }
+        let used = r.arena[slot.to_u64()].used
+        if old == grafel.types.NONE || used < at {
+            old = slot
+            old_fi = k
+            at = used
+        }
+    }
+    if old == grafel.types.NONE { return }
+    let _ = r.slot_of.remove(old_fi)
+    r.arena[old.to_u64()].live = false
+    release(mut r, old)
+}
+
+fn body_of(mut r: R, fi: u32) -> u32 fails { grafel.wire.Corrupt } {
+    r.clock += 1
+    if r.slot_of.get_cloned(fi) is .Some(slot) {
+        r.arena[slot.to_u64()].used = r.clock
+        return slot
+    }
+    if r.slot_of.len() >= 64 { evict(mut r) }
+    let body = read_body(r.facts.view_of(), r.p.files[fi.to_u64()].off)?
+    body.used = r.clock
+    let slot: u32 = r.arena.len().to_u32()
+    let reuse: u32 = try { r.free.pop()? } catch { NotFound => grafel.types.NONE }
+    if reuse != grafel.types.NONE {
+        slot = reuse
+        r.arena[slot.to_u64()] = move body
+    } else {
+        r.arena.push(move body)
+    }
+    r.slot_of.insert(fi, slot)
+    slot
+}
+
+fn read_body(facts: [u8], off: u64) -> Body fails { grafel.wire.Corrupt } {
+    let at = off
+    if at + 4 > facts.len() { fail grafel.wire.Corrupt { at } }
+    let len = facts[at].to_u64() + facts[at + 1].to_u64() * 256 + facts[at + 2].to_u64() * 65536 + facts[at + 3].to_u64() * 16777216
+    let end = at + 4 + len
+    if end > facts.len() { fail grafel.wire.Corrupt { at } }
+    let rec = facts[at + 4..end]
+    let k: u64 = 0
+    let _ = grafel.wire.get_str(rec, mut k)?
+    let rows: Vec<grafel.wire.Row> = []
+    while k < rec.len() {
+        if rec[k] == 'V' || rec[k] == 'R' { rows.push(grafel.wire.get_row(rec, mut k)?) }
+        else { grafel.wire.skip_row(rec, mut k)? }
+    }
+    // Stable, so rows that start together stay in the order written.
+    rows.sort_by { a, b => a.s.cmp(b.s) }
+    let body = empty_body()
+    body.live = true
+    for x in move rows {
+        // The row is found by name from here on and never read for it: the name's buffer becomes the key.
+        let row = x
+        let name = std.bytes.Bytes.from_vec(std.mem.replace(mut row.a, [])).into_str_lossy()
+        if row.k == 'V' { body.locals.push_entry(name, row) } else { body.returns.push_entry(name, row) }
+    }
+    body
+}
