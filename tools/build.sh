@@ -90,6 +90,7 @@ if [ "${1:-}" = "--universal" ]; then
   "$work/grafel-$(uname -m)" support . rules
   mkdir -p "$stage/rules"
   cp -R rules/. "$stage/rules/"
+  rm -f "$stage/rules/.written"
   cp LICENSE "$stage/LICENSE"
   exit 0
 fi

@@ -141,9 +141,64 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     let cdkt = cdk_tables(cdk)?
     for t in cdkt { all.push(t.clone()) }
     for t in extra { all.push(t.clone()) }
+    let list_file = std.path.join(tables_dir.clone(), ".written")
+    let before = read_written(list_file.clone())?
+    let wrote: Vec<str> = []
     for t in all {
         let dir = std.path.join(tables_dir.clone(), t.language.clone())
         std.sys.Fs.make_dir_all(dir.clone())?
         std.sys.Fs.write(std.path.join(dir, t.file.clone()), std.bytes.of_str(t.text))?
+        wrote.push("${t.language}/${t.file}")
     }
+    for p in stale(before, wrote.view_of()) {
+        if !stays_in_rules(p.clone()) { continue }
+        let full = std.path.join(tables_dir.clone(), p.clone())
+        if !std.sys.Fs.exists(full.clone())? { continue }
+        if !(std.sys.Fs.stat(full.clone())?.kind is .File) { continue }
+        std.sys.Fs.remove(full)?
+    }
+    write_written(list_file, wrote)?
+}
+
+/// The paths of `old` that are not in `now`, sorted and each once.
+priv fn stale(old: [str], now: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in old {
+        if !has_text(now, p.clone()) && !has_text(out, p.clone()) { out.push(p.clone()) }
+    }
+    out.sort()
+    out
+}
+
+/// Whether a path from the list stays below the rules folder.
+priv fn stays_in_rules(rel: str) -> bool {
+    if rel == "" || rel.starts_with("/") || rel.starts_with("\\") { return false }
+    if rel.len() >= 2 && rel.byte(1) == ':' { return false }
+    let from: u64 = 0
+    let i: u64 = 0
+    while i <= rel.len() {
+        if i == rel.len() || rel.byte(i) == '/' || rel.byte(i) == '\\' {
+            if rel[from..i] == ".." { return false }
+            from = i + 1
+        }
+        i += 1
+    }
+    true
+}
+
+priv fn read_written(file: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(file.clone())? { return [] }
+    let raw = std.sys.Fs.read(file)?
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? ""
+    let out: Vec<str> = []
+    for l in text.split("\n") { if l != "" { out.push(l.clone()) } }
+    out
+}
+
+priv fn write_written(file: str, paths: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let sorted: Vec<str> = []
+    for p in paths { if !has_text(sorted, p.clone()) { sorted.push(p.clone()) } }
+    sorted.sort()
+    let text = if sorted.len() == 0 { "" } else { "${std.text.join(sorted, "\n")}\n" }
+    std.sys.Fs.write(file, std.bytes.of_str(text))?
 }

@@ -152,3 +152,9 @@ test "a small model.yaml and routes.yaml give their JSON" {
     assert routes_error("output: r.routes\nsegments:\n  - prefix: x\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are prefix, suffix, replace"
     assert routes_error("output: r.routes\nrouters:\n  - id: k\n    extra: 1\n") == "support/a/routes.yaml:4: unknown key 'extra'; the known keys are id, root, under, file, default_export, verb, page, extensions, methods, skip"
 }
+
+test "the paths written before and not now are the ones to remove" {
+    assert stale([], ["a.json"]) == []
+    assert stale(["b/x.json", "a.json", "a.json", "gone/y.routes"], ["a.json", "c/z.json"]) == ["b/x.json", "gone/y.routes"]
+    assert stale(["b.json", "a.json"], []) == ["a.json", "b.json"]
+}
