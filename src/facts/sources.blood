@@ -2,14 +2,15 @@ namespace grafel.facts
 
 // Which source files a run reads, and how one file is read and parsed.
 
-/// The source files of one language among `names` (the list of the run, files.blood), in its order. TypeScript reads
-/// every ending of its grammars, and no `.d.ts`.
+/// The source files of one language among `names` (the list of the run, files.blood), in its order. A language reads
+/// every ending of its grammars, and no declaration-only ending.
 pub fn of_lang(names: [str], l: grafel.syntax.Lang) -> Vec<str> {
     let ends = grafel.syntax.endings(l)
+    let decl = grafel.syntax.record(l).declaration_ending
     let out: Vec<str> = []
     for f in names {
         let low = grafel.syntax.ascii_lower(f)
-        if l == .TypeScript && low.ends_with(".d.ts") { continue }
+        if decl != "" && low.ends_with(decl.clone()) { continue }
         for i in 0..ends.len() {
             if low.ends_with(ends[i]) {
                 out.push(f.clone())
@@ -33,81 +34,6 @@ priv fn none_kept() -> Kept { Kept { files: [], taken: 0, root: [0; 32], common:
 priv enum Read {
     Ready { out: Out },
     Parse { src: Vec<u8>, content: [u8; 32], grammar: u64 },
-}
-
-/// The grammar a file is read with, as its index in `Shared.packs`. Other languages have one pack, the first. A file
-/// of TypeScript is listed only by its ending, so it has a grammar.
-priv fn pack_index(l: grafel.syntax.Lang, path: str) -> u64 {
-    if l != .TypeScript { return 0 }
-    let g = grafel.syntax.grammar_index(path)
-    if g == bloody.treesitter.NONE { 0 } else { g.to_u64() }
-}
-
-/// Whether a name ends as `793.2cca1cd927e07b24.js`: a dot, 16 or more hex digits, a dot and the ending.
-priv fn hashed_name(path: str) -> bool {
-    let b = std.bytes.of_str(path)
-    let end = b.len()
-    while end > 0 && b[end - 1] != '.' { end -= 1 }
-    if end == 0 { return false }
-    let n: u64 = 0
-    let i = end - 1
-    while i > 0 && ((b[i - 1] >= '0' && b[i - 1] <= '9') || (b[i - 1] >= 'a' && b[i - 1] <= 'f')) { i -= 1; n += 1 }
-    n >= 16 && i > 0 && b[i - 1] == '.'
-}
-
-/// Whether a path has a folder named bin or obj.
-priv fn in_build_folder(path: str) -> bool {
-    for part in path.split("/") {
-        if part == "bin" || part == "obj" { return true }
-    }
-    false
-}
-
-/// What makes a JavaScript file left out before it is parsed: a minified or packed file, found by its name, size, average line length or a very long line.
-/// Data inside the code does not count: a long run of letters, digits and `+/=` (a picture as text) says nothing about the file. Other languages keep every file.
-priv fn left_out_why(path: str, src: [u8]) -> str {
-    let low = grafel.syntax.ascii_lower(path)
-    if low.ends_with(".cs") {
-        if low.ends_with(".g.cs") { return "generated (*.g.cs)" }
-        if low.ends_with(".designer.cs") { return "generated (*.designer.cs)" }
-        if low.ends_with(".generated.cs") { return "generated (*.generated.cs)" }
-        if in_build_folder(path) { return "in bin/ or obj/" }
-    }
-    if !(low.ends_with(".js") || low.ends_with(".mjs") || low.ends_with(".cjs") || low.ends_with(".jsx")) { return "" }
-    if low.ends_with(".min.js") { return "minified (*.min.js)" }
-    if hashed_name(path) { return "a piece of a web bundle (a hash in its name)" }
-    let lines: u64 = 1
-    let size: u64 = 0
-    let run: u64 = 0
-    let data: u64 = 0
-    let long = false
-    for c in src {
-        if data_char(c) { data += 1 } else {
-            if data > 200 {
-                size -= data
-                run = if run > data { run - data } else { 0 }
-            }
-            data = 0
-        }
-        size += 1
-        if c == 10 {
-            lines += 1
-            run = 0
-        } else if (c & 192) != 128 {
-            run += 1
-            if run - (if data < run { data } else { run }) > 5000 { long = true }
-        }
-    }
-    if data > 200 { size -= data }
-    if size > 100000 && !low.ends_with(".jsx") { return "JavaScript of more than 100000 bytes, taken for a library" }
-    if size > 2000 && size / lines > 200 { return "JavaScript with more than 200 bytes a line, taken for packed" }
-    if long { return "a line of more than 5000 characters" }
-    ""
-}
-
-/// A byte that text made of data (base64) consists of.
-priv fn data_char(c: u8) -> bool {
-    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '='
 }
 
 /// The record of the last run, read once. Trusted only when it is complete, of this program (`who`), and its syntax.facts and syntax.index still have the stamps it recorded.
@@ -192,8 +118,8 @@ priv fn reused_frame(shared: Shared, path: str, key: [u8; 32]) -> Option<Out> ne
 
 priv fn read_one(shared: Shared, path: str) -> Read needs { std.sys.Fs } {
     try {
-        let vue = grafel.extract.typescript.vue_is(path)
-        let key = shared.keys[pack_index(shared.lang, path)]
+        let vue = grafel.languages.any_grammar_file(shared.lang, path)
+        let key = shared.keys[grafel.languages.pack_index(shared.lang, path)]
         if vue {
             // The grammar of a Vue file is in its script, so its old key is tried before the source is read.
             if shared.old.get_cloned(path) is .Some(old) {
@@ -207,14 +133,14 @@ priv fn read_one(shared: Shared, path: str) -> Read needs { std.sys.Fs } {
         grafel.opens.note(shared.opens.clone(), "facts", path.clone())
         let src = std.sys.Fs.read("${shared.root}/$path")?
         let content = std.crypto.sha256(src)
-        let g = if vue { grafel.extract.typescript.vue_grammar_index(src) } else { pack_index(shared.lang, path) }
+        let g = grafel.languages.source_pack_index(shared.lang, path, src.view_of())
         let key = shared.keys[g]
         if shared.old.get_cloned(path) is .Some(old) {
             if old.content == content && old.key == key {
                 if frame_of(shared, old) is .Some(_) { return .Ready { out: .Reuse { old, content, key } } }
             }
         }
-        let why = left_out_why(path, src)
+        let why = grafel.languages.left_out_why(path, src)
         if why.len() > 0 { return .Ready { out: .Left { why } } }
         .Parse { src: move src, content, grammar: g }
     } catch {
@@ -283,22 +209,15 @@ priv fn parsed(p: bloody.treesitter.Parser, shared: Shared, path: str, src: [u8]
     needs { bloody.treesitter.TsFlat } fails { bloody.treesitter.NoSuchName } {
     if src.len() > shared.max_bytes { return .Failed { why: "larger than ${shared.max_bytes} bytes" } }
     try {
-        let vue = grafel.extract.typescript.vue_is(path)
+        let vue = grafel.languages.any_grammar_file(shared.lang, path)
         let t = if vue {
-            let masked = grafel.extract.typescript.vue_mask(src)
+            let masked = grafel.languages.masked_source(shared.lang, path, src)
             p.parse_within(masked.view_of(), shared.parse_ms)?
         } else {
             p.parse_within(src, shared.parse_ms)?
         }
-        let rows = match shared.lang {
-            .Java => grafel.extract.java.rows(p, t, src)?,
-            .TypeScript => grafel.extract.typescript.rows(p, t, src)?,
-            .Python => grafel.extract.python.rows(p, t, src)?,
-            .Blood => grafel.extract.blood.rows(p, t, src, shared.pkg)?,
-            .Go => grafel.extract.go.rows(p, t, src)?,
-            .CSharp => grafel.extract.csharp.rows(p, t, src)?,
-        }
-        if vue { grafel.extract.typescript.vue_add_rows(path, src, mut rows) }
+        let rows = grafel.languages.extract_rows(shared.lang, p, t, src, shared.pkg)?
+        if vue { grafel.languages.add_source_rows(shared.lang, path, src, mut rows) }
         let wide = shared.gate_all || (shared.gates.len() > 0 && bloody.treesitter.TsFlat.names(src, shared.gates.view_of()) > 0)
         let text = text_frame(path, src, rows.view_of(), decl_lines(rows.view_of(), wide).view_of())
         let record = std.bytes.Bytes.new()
@@ -306,7 +225,7 @@ priv fn parsed(p: bloody.treesitter.Parser, shared: Shared, path: str, src: [u8]
         for r in rows { grafel.wire.put_row(mut record, r) }
         // The marker makes a frame change when only the syntax-error state changes, so an edit sees it.
         if t.has_error { grafel.wire.put_row(mut record, grafel.wire.Row { k: 'Q', s: 0, e: 0, l: 0, el: 0, a: [], b: [], c: [] }) }
-        if (shared.calls || shared.full) && shared.lang != .Blood { grafel.wire.put_row(mut record, grafel.extract.calls.tree_row(p, t, src, shared.full)) }
+        if (shared.calls || shared.full) && shared.trees { grafel.wire.put_row(mut record, grafel.extract.calls.tree_row(p, t, src, shared.full)) }
         let frame = std.bytes.Bytes.with_capacity(record.len() + 4)
         frame.push_u32_le(record.len().to_u32())
         frame.push_bytes(record.view_of())

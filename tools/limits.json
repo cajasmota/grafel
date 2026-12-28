@@ -11,18 +11,6 @@
  "src/facts/extract_syntax.blood": {
   "tasks named": 1
  },
- "src/facts/grammar.blood": {
-  "languages named": 4
- },
- "src/facts/runs.blood": {
-  "languages named": 2
- },
- "src/facts/sources.blood": {
-  "languages named": 7
- },
- "src/facts/write.blood": {
-  "languages named": 1
- },
  "src/index/index.blood": {
   "languages named": 4,
   "tasks named": 1
@@ -32,12 +20,6 @@
  },
  "src/languages/typescript/link_infer.blood": {
   "repeated functions": 1
- },
- "src/store/db_edit_files.blood": {
-  "languages named": 1
- },
- "src/store/db_files.blood": {
-  "languages named": 1
  },
  "src/systems/cdk/aws.blood": {
   "languages named": 1

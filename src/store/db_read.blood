@@ -31,24 +31,12 @@ pub fn count(db: bloody.sqlite.Db, sql: str) -> u64 needs { bloody.sqlite.DbFlat
     if s.step()? { s.column_i64(0).to_u64() } else { 0 }
 }
 
-/// The last path part of a name, without a common source ending.
-priv fn near_stem(name: str) -> str {
-    let parts = name.split("/")
-    let base = parts[parts.len() - 1].clone()
-    for ext in [".java", ".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".cs", ".md", ".json", ".txt"] {
-        if base.ends_with(ext) && base.len() > ext.len() {
-            return base[0..base.len() - ext.len()].clone()
-        }
-    }
-    base
-}
-
 /// Names to try for an unknown name, most exact first: its last part with and without folder or ending, a dot suffix, the whole.
 priv fn near_queries(name: str) -> Vec<str> {
     let out: Vec<str> = []
     let parts = name.split("/")
     let base = parts[parts.len() - 1].clone()
-    let stem = near_stem(name.clone())
+    let stem = grafel.languages.near_stem(name.clone())
     if stem != name { out.push(stem.clone()) }
     if base != name && base != stem { out.push(base.clone()) }
     if stem == base && stem.contains(".") {

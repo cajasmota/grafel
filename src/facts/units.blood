@@ -22,7 +22,11 @@ priv fn graph_names(langs: [str], lean: str = "", no_calls: bool = false) -> Vec
         out.push("cross/open.txt")
         if !no_calls {
             for l in langs {
-                if l == "blood" { continue }
+                let has_units = match grafel.syntax.by_name(l.clone()) {
+                    .Some(x) => x.cross_units,
+                    .None => true,
+                }
+                if !has_units { continue }
                 for f in ["entities.facts", "links.facts", "inputs", "open.txt", "said.txt", "unit.record"] { out.push("cross/$l/$f") }
             }
         }

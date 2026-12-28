@@ -290,7 +290,7 @@ priv fn node_text(mut cur: Cur, line: i64) needs { std.sys.Fs } fails { std.sys.
         cur.src = source_for(cur.root.clone(), cur.src_path.clone())?
         cur.have_src = true
     }
-    let py = cur.path.ends_with(".py")
+    let py = grafel.languages.python_syntax(cur.path.clone())
     signature(cur.src, want, py, mut cur.sig_buf)
     comment(cur.src, want, py, mut cur.com_buf)
 }

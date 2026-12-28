@@ -2,31 +2,6 @@ namespace grafel.facts
 
 // The grammar packs a run uses, and the keys that name them.
 
-/// The folder of each grammar this run reads, in the order of `grafel.syntax.GRAMMARS` for TypeScript; for the other
-/// languages the one pack of the language, first. An empty folder is a grammar no listed file needs.
-priv fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<str> needs { std.sys.Fs, bloody.treesitter.TsFlat }
-    fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad } {
-    let out: Vec<str> = ["", "", ""]
-    if l != .TypeScript {
-        out[0] = grafel.syntax.find_pack(grammars, l)?
-        return out
-    }
-    // The TypeScript pack is always needed, as before; the others when a file of their ending is listed.
-    out[0] = grafel.syntax.find_grammar_pack(grammars, "typescript")?
-    for f in files {
-        if grafel.extract.typescript.vue_is(f) {
-            for k in 1..3 {
-                if out[k] == "" { out[k] = grafel.syntax.find_grammar_pack(grammars, grafel.syntax.GRAMMARS[k])? }
-            }
-            continue
-        }
-        let g = grafel.syntax.grammar_index(f)
-        if g != bloody.treesitter.NONE && out[g.to_u64()] == "" { out[g.to_u64()] = grafel.syntax.find_grammar_pack(grammars, grafel.syntax.GRAMMARS[g.to_u64()])? }
-    }
-    out
-}
-
-
 /// The sha256 of a pack's library, kept beside it in `grammar.digest` (a stamp line, then the 32 bytes). Hashing the libraries of three languages was most of a run's fixed cost.
 /// The stamp is compared, not the bytes: a library that changed has another stamp and is hashed again.
 priv fn library_digest(pack: str) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -52,7 +27,7 @@ priv fn library_digest(pack: str) -> [u8; 32] needs { std.sys.Fs } fails { std.s
     digest
 }
 
-/// The part of a file's key that the language decides: its name and, for Blood, the name in package.blood.
+/// The part of a file's key that the language decides: its name and, with a package file, the package name.
 /// The index is for one such key; `grammar_key` adds the pack of each file.
 priv fn lang_key(l: grafel.syntax.Lang, pkg: [u8]) -> [u8; 32] {
     let all = std.bytes.Bytes.new()
@@ -63,7 +38,7 @@ priv fn lang_key(l: grafel.syntax.Lang, pkg: [u8]) -> [u8; 32] {
 }
 
 /// Identifies what a file's facts depend on besides its content: the grammar pack (manifest, query, hash of
-/// its library) and, for Blood, the name in package.blood.
+/// its library) and, with a package file, the package name.
 priv fn grammar_key(pack: str, l: grafel.syntax.Lang, pkg: [u8]) -> [u8; 32] needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = std.bytes.Bytes.new()
     grafel.wire.put_str(mut all, std.bytes.of_str(grafel.syntax.lang_name(l)))
@@ -93,24 +68,25 @@ priv fn with_full(grammar: [u8; 32]) -> [u8; 32] {
     std.crypto.sha256(both.view_of())
 }
 
-/// The package name of a Blood plan (empty for the other languages).
+/// The package name of a plan (empty for a language without one).
 priv fn package_of(p: Plan) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
     let pkg: Vec<u8> = []
-    if p.lang == .Blood { pkg = grafel.extract.blood.package_name(p.root)? }
+    if grafel.syntax.record(p.lang).package_file { pkg = grafel.languages.package_name(p.lang, p.root)? }
     pkg
 }
 
-/// The key of a plan's run: its pack and, for TypeScript, the other grammars beside it (tsx, javascript). A pack that is added or changed makes the run different.
+/// The key of a plan's run: its pack and the other grammars of the language beside it. A pack that is added or changed makes the run different.
 /// A pack that cannot be loaded is left out here and reported by the facts stage when a file needs it.
 priv fn grammar_of(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFlat }
     fails { std.sys.IoError, std.NotFound, bloody.treesitter.CannotLoad } {
     let pkg = package_of(p)?
     let all = std.bytes.Bytes.new()
     all.push_bytes(grammar_key(p.pack, p.lang, pkg)?)
-    if p.lang == .TypeScript {
+    let names = grafel.syntax.record(p.lang).grammars
+    if names.len() > 1 {
         let root = grammar_root_of(p.pack)?
-        for name in ["tsx", "javascript"] {
-            if optional_pack(root, name)? is .Some(folder) { all.push_bytes(grammar_key(folder, p.lang, pkg)?) }
+        for i in 1..names.len() {
+            if optional_pack(root.clone(), names[i].clone())? is .Some(folder) { all.push_bytes(grammar_key(folder, p.lang, pkg)?) }
         }
     }
     std.crypto.sha256(all.view_of())

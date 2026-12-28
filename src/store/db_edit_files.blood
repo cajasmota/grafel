@@ -37,6 +37,10 @@ fn edit_files(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut own: Vec<u
     let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/syntax.facts"))?
     defer { let _ = try std.ReadMap.close(move m) }
     let b = m.view_of()
+    let import_first = match grafel.syntax.by_name(lang.clone()) {
+        .Some(rec) => rec.import_path_first,
+        .None => false,
+    }
     let at: u64 = 0
     while at + 4 <= b.len() {
         let end = at + 4 + grafel.wire.frame_len(b, at)
@@ -87,7 +91,7 @@ fn edit_files(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut own: Vec<u
             let y = std.text.from_utf8_slice(rec[bb.from..bb.to]) ?? ""
             if x != "" { mods.push(x.clone()) }
             if y != "" { mods.push(y.clone()) }
-            let spec = if lang == "java" { x } else { y }
+            let spec = if import_first { x } else { y }
             if spec != "" { imps.push(spec) }
         }
         let names = tree[0].to_i64()

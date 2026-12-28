@@ -1,0 +1,74 @@
+/// The grammar packs a language reads, and the grammar of one of its files.
+namespace grafel.languages
+
+/// The folder of each grammar this run reads, in the order of the language's grammar list; a language with one
+/// grammar reads its pack first. An empty folder is a grammar no listed file needs.
+pub fn packs_of(grammars: str, l: grafel.syntax.Lang, files: Vec<str>) -> Vec<str> needs { std.sys.Fs, bloody.treesitter.TsFlat }
+    fails { std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad } {
+    let out: Vec<str> = ["", "", ""]
+    let rec = grafel.syntax.record(l)
+    let names = rec.grammars
+    if names.len() <= 1 {
+        out[0] = grafel.syntax.find_grammar_pack(grammars, names[0].clone())?
+        return out
+    }
+    // The main pack is always needed; the others when a file of their kind is listed.
+    out[0] = grafel.syntax.find_grammar_pack(grammars, names[0].clone())?
+    let any_end = rec.any_grammar_ending
+    for f in files {
+        if any_end != "" && grafel.syntax.ascii_lower(f.clone()).ends_with(any_end.clone()) {
+            for k in 1..names.len() {
+                if out[k] == "" { out[k] = grafel.syntax.find_grammar_pack(grammars, names[k].clone())? }
+            }
+            continue
+        }
+        let g = grafel.syntax.grammar_index(f.clone())
+        if g != bloody.treesitter.NONE && out[g.to_u64()] == "" {
+            out[g.to_u64()] = grafel.syntax.find_grammar_pack(grammars, names[g.to_u64()].clone())?
+        }
+    }
+    out
+}
+
+/// The grammar index a file is read with by its ending, in the language's grammar list.
+pub fn pack_index(l: grafel.syntax.Lang, path: str) -> u64 {
+    match l {
+        .TypeScript => {
+            let g = grafel.syntax.grammar_index(path)
+            if g == bloody.treesitter.NONE { 0 } else { g.to_u64() }
+        },
+        _ => 0,
+    }
+}
+
+/// Whether a file's grammar can be any of the language's, so its old key is tried on every pack.
+pub fn any_grammar_file(l: grafel.syntax.Lang, path: str) -> bool {
+    match l {
+        .TypeScript => grafel.extract.typescript.vue_is(path),
+        _ => false,
+    }
+}
+
+/// The grammar index of a source file, from its path and, where the language decides there, its text.
+pub fn source_pack_index(l: grafel.syntax.Lang, path: str, src: [u8]) -> u64 {
+    match l {
+        .TypeScript => if grafel.extract.typescript.vue_is(path) { grafel.extract.typescript.vue_grammar_index(src) } else { pack_index(l, path) },
+        _ => 0,
+    }
+}
+
+/// The bytes of a source that the parser reads, masked where a file holds code inside other text.
+pub fn masked_source(l: grafel.syntax.Lang, path: str, src: [u8]) -> Vec<u8> {
+    match l {
+        .TypeScript => grafel.extract.typescript.vue_mask(src),
+        _ => src.to_vec(),
+    }
+}
+
+/// The extra rows of a parsed file that come from outside the tree.
+pub fn add_source_rows(l: grafel.syntax.Lang, path: str, src: [u8], mut rows: Vec<grafel.wire.Row>) {
+    match l {
+        .TypeScript => grafel.extract.typescript.vue_add_rows(path, src, mut rows),
+        _ => {}
+    }
+}

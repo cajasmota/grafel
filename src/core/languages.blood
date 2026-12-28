@@ -9,7 +9,11 @@ pub const ALL: [Lang; 6] = [.Java, .TypeScript, .Python, .Blood, .Go, .CSharp]
 
 /// What is true of a language. `place` numbers its part and `form` its lean form: the files keep both numbers.
 /// `user` is false for blood, which is not indexed as a language of a user's repository; `linked` is true for all.
-pub struct Language { lang: Lang, name: str, place: u8, form: u8, endings: Vec<str>, linked: bool, user: bool }
+pub struct Language {
+    lang: Lang, name: str, place: u8, form: u8, endings: Vec<str>, linked: bool, user: bool,
+    grammars: Vec<str>, any_grammar_ending: str, declaration_ending: str, import_path_first: bool,
+    saves_trees: bool, full_syntax: bool, package_file: bool, pages: bool, extra_inputs: bool, cross_units: bool,
+}
 
 /// The facts of a language as values, without allocation. Lookups that run per row or per node use these.
 priv fn info(l: Lang) -> (str, u8, u8, bool, bool) {
@@ -33,6 +37,59 @@ pub fn endings(l: Lang) -> Vec<str> {
         .Go => [".go"],
         .CSharp => [".cs"],
     }
+}
+
+/// The grammar packs of a language, in grammar index order.
+pub fn grammars(l: Lang) -> Vec<str> {
+    match l {
+        .TypeScript => GRAMMARS.to_vec(),
+        _ => [lang_name(l)],
+    }
+}
+
+/// The ending of a file whose grammar can be any of the language's packs.
+pub fn any_grammar_ending(l: Lang) -> str {
+    match l { .TypeScript => ".vue", _ => "" }
+}
+
+/// The ending of declaration-only files the language does not read.
+pub fn declaration_ending(l: Lang) -> str {
+    match l { .TypeScript => ".d.ts", _ => "" }
+}
+
+/// Whether a module path of an import row is its first column.
+pub fn import_path_first(l: Lang) -> bool {
+    match l { .Java => true, _ => false }
+}
+
+/// Whether the language saves calls trees.
+pub fn saves_trees(l: Lang) -> bool {
+    match l { .Blood => false, _ => true }
+}
+
+/// Whether the language holds the full syntax in its calls trees.
+pub fn full_syntax(l: Lang) -> bool {
+    match l { .TypeScript => true, _ => false }
+}
+
+/// Whether the language takes a package name from package.blood in its keys.
+pub fn package_file(l: Lang) -> bool {
+    match l { .Blood => true, _ => false }
+}
+
+/// Whether the language writes page rows beside its facts.
+pub fn pages(l: Lang) -> bool {
+    match l { .TypeScript => true, _ => false }
+}
+
+/// Whether the language's run record holds the extra.inputs digest.
+pub fn extra_inputs(l: Lang) -> bool {
+    match l { .TypeScript => true, _ => false }
+}
+
+/// Whether the cross build writes unit records for the language.
+pub fn cross_units(l: Lang) -> bool {
+    match l { .Blood => false, _ => true }
 }
 
 /// The names our extractors need. A pack with another number is for another program.
@@ -66,10 +123,21 @@ priv fn find(s: str) -> Option<Lang> {
     .None
 }
 
+/// All facts of a language as one record.
+pub fn record(l: Lang) -> Language {
+    let (name, place, form, u, linked) = info(l)
+    Language {
+        lang: l, name, place, form, endings: endings(l), linked, user: u,
+        grammars: grammars(l), any_grammar_ending: any_grammar_ending(l), declaration_ending: declaration_ending(l),
+        import_path_first: import_path_first(l), saves_trees: saves_trees(l), full_syntax: full_syntax(l),
+        package_file: package_file(l), pages: pages(l), extra_inputs: extra_inputs(l), cross_units: cross_units(l),
+    }
+}
+
 /// The language with this name, with all of its facts; None for a name that is no language.
 pub fn by_name(s: str) -> Option<Language> {
     match find(s) {
-        .Some(l) => .Some(Language { lang: l, name: lang_name(l), place: place(l), form: form(l), endings: endings(l), linked: true, user: user(l) }),
+        .Some(l) => .Some(record(l)),
         .None => .None,
     }
 }

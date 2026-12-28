@@ -1,0 +1,137 @@
+/// The facts of a language's files: extraction, row building, exclusions and file endings.
+namespace grafel.languages
+
+/// The rows of one parsed file.
+pub fn extract_rows(l: grafel.syntax.Lang, p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8], pkg: [u8]) -> Vec<grafel.wire.Row>
+    fails { bloody.treesitter.NoSuchName } {
+    match l {
+        .Java => grafel.extract.java.rows(p, t, src)?,
+        .TypeScript => grafel.extract.typescript.rows(p, t, src)?,
+        .Python => grafel.extract.python.rows(p, t, src)?,
+        .Blood => grafel.extract.blood.rows(p, t, src, pkg)?,
+        .Go => grafel.extract.go.rows(p, t, src)?,
+        .CSharp => grafel.extract.csharp.rows(p, t, src)?,
+    }
+}
+
+/// The package name a language reads for its keys, empty when it has none.
+pub fn package_name(l: grafel.syntax.Lang, root: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    match l {
+        .Blood => grafel.extract.blood.package_name(root)?,
+        _ => [],
+    }
+}
+
+/// Whether a name ends as `793.2cca1cd927e07b24.js`: a dot, 16 or more hex digits, a dot and the ending.
+priv fn hashed_name(path: str) -> bool {
+    let b = std.bytes.of_str(path)
+    let end = b.len()
+    while end > 0 && b[end - 1] != '.' { end -= 1 }
+    if end == 0 { return false }
+    let n: u64 = 0
+    let i = end - 1
+    while i > 0 && ((b[i - 1] >= '0' && b[i - 1] <= '9') || (b[i - 1] >= 'a' && b[i - 1] <= 'f')) { i -= 1; n += 1 }
+    n >= 16 && i > 0 && b[i - 1] == '.'
+}
+
+/// Whether a path has a folder named bin or obj.
+priv fn in_build_folder(path: str) -> bool {
+    for part in path.split("/") {
+        if part == "bin" || part == "obj" { return true }
+    }
+    false
+}
+
+/// What makes a JavaScript file left out before it is parsed: a minified or packed file, found by its name, size, average line length or a very long line.
+/// Data inside the code does not count: a long run of letters, digits and `+/=` (a picture as text) says nothing about the file. Other languages keep every file.
+pub fn left_out_why(path: str, src: [u8]) -> str {
+    let low = grafel.syntax.ascii_lower(path)
+    if low.ends_with(".cs") {
+        if low.ends_with(".g.cs") { return "generated (*.g.cs)" }
+        if low.ends_with(".designer.cs") { return "generated (*.designer.cs)" }
+        if low.ends_with(".generated.cs") { return "generated (*.generated.cs)" }
+        if in_build_folder(path) { return "in bin/ or obj/" }
+    }
+    if !(low.ends_with(".js") || low.ends_with(".mjs") || low.ends_with(".cjs") || low.ends_with(".jsx")) { return "" }
+    if low.ends_with(".min.js") { return "minified (*.min.js)" }
+    if hashed_name(path) { return "a piece of a web bundle (a hash in its name)" }
+    let lines: u64 = 1
+    let size: u64 = 0
+    let run: u64 = 0
+    let data: u64 = 0
+    let long = false
+    for c in src {
+        if data_char(c) { data += 1 } else {
+            if data > 200 {
+                size -= data
+                run = if run > data { run - data } else { 0 }
+            }
+            data = 0
+        }
+        size += 1
+        if c == 10 {
+            lines += 1
+            run = 0
+        } else if (c & 192) != 128 {
+            run += 1
+            if run - (if data < run { data } else { run }) > 5000 { long = true }
+        }
+    }
+    if data > 200 { size -= data }
+    if size > 100000 && !low.ends_with(".jsx") { return "JavaScript of more than 100000 bytes, taken for a library" }
+    if size > 2000 && size / lines > 200 { return "JavaScript with more than 200 bytes a line, taken for packed" }
+    if long { return "a line of more than 5000 characters" }
+    ""
+}
+
+/// A byte that text made of data (base64) consists of.
+priv fn data_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '='
+}
+
+/// Whether `b` has `=>` in it.
+priv fn has_arrow(b: [u8]) -> bool {
+    if b.len() < 2 { return false }
+    for i in 0..b.len() - 1 { if b[i] == '=' && b[i + 1] == '>' { return true } }
+    false
+}
+
+/// Whether the row `r` names a function with a body, by the language's form for one.
+pub fn has_body(path: str, src: [u8], r: grafel.wire.Row) -> bool {
+    let low = grafel.syntax.ascii_lower(path)
+    if low.ends_with(".py") || low.ends_with(".blood") { return true }
+    let s = r.s.to_u64()
+    let e = r.e.to_u64()
+    if s >= src.len() || e > src.len() || e <= s { return false }
+    let b = src[s..e]
+    let end = b.len()
+    while end > 0 {
+        let c = b[end - 1]
+        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { end -= 1 } else { break }
+    }
+    if end == 0 { return false }
+    let t = b[0..end]
+    if t[end - 1] == '}' { return true }
+    let arrow = has_arrow(t)
+    if low.ends_with(".cs") { return arrow }
+    if low.ends_with(".ts") || low.ends_with(".tsx") || low.ends_with(".js") || low.ends_with(".jsx") ||
+        low.ends_with(".mjs") || low.ends_with(".cjs") || low.ends_with(".vue") { return arrow && t[end - 1] != ';' }
+    false
+}
+
+/// Whether a file's signatures and comments use Python's syntax.
+pub fn python_syntax(path: str) -> bool {
+    grafel.syntax.ascii_lower(path).ends_with(".py")
+}
+
+/// The last path part of a name, without a common source ending.
+pub fn near_stem(name: str) -> str {
+    let parts = name.split("/")
+    let base = parts[parts.len() - 1].clone()
+    for ext in [".java", ".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".cs", ".md", ".json", ".txt"] {
+        if base.ends_with(ext) && base.len() > ext.len() {
+            return base[0..base.len() - ext.len()].clone()
+        }
+    }
+    base
+}

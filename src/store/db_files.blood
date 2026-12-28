@@ -118,6 +118,10 @@ fn write_files(db: bloody.sqlite.Db, dir: str, lang: str, move files: Map<str, u
     let m = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/$lang/syntax.facts"))?
     defer { let _ = try std.ReadMap.close(move m) }
     let b = m.view_of()
+    let import_first = match grafel.syntax.by_name(lang.clone()) {
+        .Some(rec) => rec.import_path_first,
+        .None => false,
+    }
     let frames = frame_hashes(dir, lang)?
     let ins_file = db.prepare(SQL_FILE)?
     defer ins_file.finalize()?
@@ -166,7 +170,7 @@ fn write_files(db: bloody.sqlite.Db, dir: str, lang: str, move files: Map<str, u
             let same = xok && yok && std.slice.cmp(xb, yb) is .Equal
             if xok { put_module(ins_module, xb, id)? }
             if yok && !same { put_module(ins_module, yb, id)? }
-            if lang == "java" {
+            if import_first {
                 if xok { put_import(ins_import, id, seq, xb)?; seq += 1 }
             } else if yok {
                 put_import(ins_import, id, seq, yb)?

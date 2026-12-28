@@ -101,7 +101,7 @@ priv fn identity(p: Plan) -> [u8; 32] needs { std.sys.Fs, bloody.treesitter.TsFl
 /// Every output a run leaves in its folder. Without `graph` the folder holds one language of several, and no graph.
 priv fn outputs(l: grafel.syntax.Lang, graph: bool = true, lean: bool = false) -> Vec<str> {
     let out: Vec<str> = ["syntax.facts", "syntax.index", "syntax.text"]
-    if grafel.resolve.typescript.has_pages_kind(l) { out.push("pages.facts") }
+    if grafel.syntax.record(l).pages { out.push("pages.facts") }
     if lean { out.push("lean.facts") }
     if graph { for f in old_graph_files() { out.push(f.clone()) } }
     out.push("src.path")
@@ -260,7 +260,7 @@ priv fn run_check(p: Plan, sources: [str], seen: Seen, gv: GitView, graph: bool,
     }
     let body = seen.tail.clone()
     let at: u64 = 0
-    if p.lang == .TypeScript {
+    if grafel.syntax.record(p.lang).extra_inputs {
         if get_hash_of(body.view_of(), at)? != extra_digest(p.dir)? { return false }
         at += 32
         if !lines_hold(std.path.join(p.dir, "extra.inputs"), opens)? { return false }
@@ -350,7 +350,7 @@ priv fn left_out_digest(path: str, name: str, then: Stamp) -> Option<[u8; 32]> n
     try {
         let src = std.sys.Fs.read(path)?
         match stamp_at(path)? { .Some(now) => { if !same(now, then) { return .None } }, .None => return .None }
-        if left_out_why(name, src.view_of()) == "" { return .None }
+        if grafel.languages.left_out_why(name, src.view_of()) == "" { return .None }
         .Some(std.crypto.sha256(src.view_of()))
     } catch {
         // Gone or unreadable by now: not known.
@@ -413,7 +413,7 @@ priv fn record_of(p: Plan, sources: [str], before: [Snap], graph: bool) -> bool 
         b.push_bytes(digest)
         b.push_bytes(gitfp)
     }
-    if p.lang == .TypeScript { b.push_bytes(extra_digest(p.dir)?) }
+    if grafel.syntax.record(p.lang).extra_inputs { b.push_bytes(extra_digest(p.dir)?) }
     put_record(p.dir, mut b)?
     true
 }

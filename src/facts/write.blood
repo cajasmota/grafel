@@ -3,7 +3,7 @@ namespace grafel.facts
 // Writing the facts of a run: the frames, the rounds of parsing, and the output files.
 
 /// `calls`: whether each file also gets its calls tree (docs/formats.md), decided by `write` for the whole repository.
-/// `full`: whether the calls trees hold the full syntax (CDK: TypeScript of a repository that names aws-cdk).
+/// `full`: whether the calls trees hold the full syntax (CDK: a repository that names aws-cdk).
 pub struct Options { workers: u64 = 3, calls: bool = false, no_calls: bool = false, full: bool = false, who: [u8; 32] = [0; 32], now: u64 = 0 }
 
 /// A file that was left out of the output, and why.
@@ -22,8 +22,8 @@ pub fn write(root: str, dir: str, grammars: str, l: grafel.syntax.Lang, o: Optio
     // GRAFEL_OPENS is the measuring switch for opened sources (opens.blood); unset, it is off.
     let opens = std.sys.Env.var("GRAFEL_OPENS") ?? ""
     let calls = !o.no_calls && (o.calls || wants_calls(root, dir, l, files.clone(), o, opens.clone(), gv.clone())?)
-    let full = l == .TypeScript && (o.full || wants_cdk(root, dir, files.clone(), o, opens.clone(), gv.clone())?)
-    let packs = packs_of(grammars, l, files.clone())?
+    let full = grafel.syntax.record(l).full_syntax && (o.full || wants_cdk(root, dir, files.clone(), o, opens.clone(), gv.clone())?)
+    let packs = grafel.languages.packs_of(grammars, l, files.clone())?
     write_files(root.clone(), dir.clone(), packs, l, Options { workers: o.workers, calls, full, who: o.who }, files, Limits {}, opens, gv.clone())?
 }
 
@@ -82,6 +82,7 @@ priv struct Shared {
     packs: Vec<str>
     keys: Vec<[u8; 32]>
     lang: grafel.syntax.Lang
+    trees: bool
     pkg: Vec<u8>
     parse_ms: u32
     max_bytes: u64
@@ -124,7 +125,7 @@ priv fn write_files(root: str, dir: str, packs: Vec<str>, l: grafel.syntax.Lang,
     let index_tmp = "$index.tmp"
     let text_tmp = "$text.tmp"
     let pkg: Vec<u8> = []
-    if l == .Blood { pkg = grafel.extract.blood.package_name(root)? }
+    if grafel.syntax.record(l).package_file { pkg = grafel.languages.package_name(l, root)? }
     // The index is for the language; each entry also carries the key of the grammar its frame was read with.
     let grammar = lang_key(l, pkg)
     let keys: Vec<[u8; 32]> = []
@@ -138,7 +139,8 @@ priv fn write_files(root: str, dir: str, packs: Vec<str>, l: grafel.syntax.Lang,
     let old_size: u64 = try { file_size(facts.clone())? } catch { std.sys.IoError { .. } => 0 }
     let old_facts_bytes: Vec<u8> = if old_size <= 67108864 { try { std.sys.Fs.read(facts.clone())? } catch { std.sys.IoError { .. } => [] } } else { [] }
     let shared = Shared {
-        root: root.clone(), packs: packs.clone(), keys, lang: l, parse_ms: lim.parse_ms, max_bytes: lim.max_bytes, calls: o.calls, full: o.full,
+        root: root.clone(), packs: packs.clone(), keys, lang: l, trees: grafel.syntax.record(l).saves_trees,
+        parse_ms: lim.parse_ms, max_bytes: lim.max_bytes, calls: o.calls, full: o.full,
         pkg: pkg,
         old_facts: facts.clone(), old_text: text.clone(), opens: opens.clone(), gates: gates, gate_all: gate_all,
         old: previous(index, facts, grammar, text), git: gv.clone(),
