@@ -424,7 +424,7 @@ def status():
             n = count_states(task_states(c, m["key"]))
             out.append(f"{m['key']} {m['title']}: " + (count_text(n) if sum(n) else "no tasks yet"))
         for r in c.execute("select key,held_by,until from item where state='taken'"): out.append(f"  taken: {r['key']} by {r['held_by']}")
-        for r in c.execute("select lane,count(*) n,sum(result='review') good,avg(minutes) m,sum(new) new,sum(cached) cached,sum(out) o from run group by lane"):
+        for r in c.execute("select lane,count(*) n,sum(result in ('review','keep','back')) good,avg(minutes) m,sum(new) new,sum(cached) cached,sum(out) o from run group by lane"):
             line = f"  {r['lane']}: {r['n']} runs, {r['good']} passed, {r['m']:.1f} min each, tokens new {r['new']:,} cached {r['cached']:,} out {r['o']:,}"
             import cost
             total, priced = 0.0, False

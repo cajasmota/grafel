@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Board: the state of the work, at http://127.0.0.1:47812. Run: python3 tools/work/board.py [--port N]"""
 import glob, http.server, json, os, sqlite3, sys, threading, urllib.parse
-from datetime import datetime
-import work
+from datetime import datetime, timezone
+import cost, work
 PORT = 47812
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = threading.Lock()
@@ -33,6 +33,21 @@ def read_db():
     finally:
         c.close()
     return items, runs
+def spent(runs):
+    """Tokens and dollars of building and of reviewing; Haiku runs on a subscription and has no price."""
+    out = {}
+    for kind in ("build", "review"):
+        R = [r for r in runs if (r.get("lane") == "reviewer") == (kind == "review")]
+        usd, free = 0.0, 0
+        for r in R:
+            if "deepseek" not in (r.get("model") or ""): free += 1; continue
+            try: when = datetime.fromisoformat(r["started"]).astimezone(timezone.utc)
+            except (TypeError, ValueError): continue
+            usd += cost.cost(r.get("new") or 0, r.get("cached") or 0, r.get("out") or 0, when)
+        out[kind] = {"runs": len(R), "minutes": round(sum(r.get("minutes") or 0 for r in R), 1), "usd": round(usd, 4), "unpriced": free,
+                     **{k: sum(r.get(k) or 0 for r in R) for k in ("new", "cached", "out")}}
+    return out
+
 def ord_key(x):
     o = x.get("ord")
     return (o if isinstance(o, (int, float)) else 0, x.get("key") or "")
@@ -191,19 +206,22 @@ def build_state(items, runs):
                         "epic": ek, "epic_title": et, "held": t["data"].get("held") or None})
     runs_by_item = {}
     for r in runs: runs_by_item.setdefault(r.get("item"), []).append(r)
+    today_runs = [r for r in runs if (r.get("started") or "")[:10] == datetime.now().date().isoformat()]
     done = sorted([t for t in tasks if t.get("state") == "done"],
                   key=lambda x: (x.get("changed") or "", x["key"]), reverse=True)
     today = datetime.now().date().isoformat()
     finished = []
     for i, t in enumerate(done):
         if i >= 25 and not (t.get("changed") or "")[:10] == today: continue
-        lr = (runs_by_item.get(t["key"]) or [None])[-1]; ek, et = epic_name(t)
+        lr = ([r for r in runs_by_item.get(t["key"], []) if r.get("lane") != "reviewer"] or [None])[-1]; ek, et = epic_name(t)
         finished.append({"key": t["key"], "title": t.get("title"), "changed": t.get("changed"), "epic": ek,
                          "epic_title": et, "minutes": lr.get("minutes") if lr else None,
                          "machine": lr.get("machine") if lr else None, "lane": lr.get("lane") if lr else None,
                          "result": lr.get("result") if lr else None, "commit": (t.get("commit_id") or "")[:9] or None})
+    shown = {t["key"] for t in tasks if t.get("state") in ("taken", "review", "blocked", "ready")} | {f["key"] for f in finished}
     return {"read_at": read_at, "counts": counts, "in_flight": in_flight, "needs_look": needs_look,
-            "milestones": milestones, "epics": epics, "backlog": backlog, "finished": finished, "speed": read_edits()}
+            "milestones": milestones, "epics": epics, "backlog": backlog, "finished": finished, "speed": read_edits(),
+            "spent": {"all": spent(runs), "today": spent(today_runs), "tasks": {k: spent(v) for k, v in runs_by_item.items() if k in shown}}}
 
 def empty_state():
     return {"read_at": None, "error": "database is unavailable",
@@ -238,7 +256,7 @@ def task_details(key):
             "leave": d.get("leave"), "example": d.get("example"), "test": d.get("test"), "proof": d.get("proof"),
             "held": d.get("held"), "minutes": d.get("minutes"),
             "after": d.get("after") if isinstance(d.get("after"), list) else [], "lane": d.get("lane"), "data": d,
-            "runs": [r for r in runs if r.get("item") == key], "verdict": v[1] if v else None,
+            "runs": [r for r in runs if r.get("item") == key], "spent": spent([r for r in runs if r.get("item") == key]), "verdict": v[1] if v else None,
             "verdict_line": v[0] if v else None}, 200
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "board"

@@ -158,6 +158,8 @@ def main():
               (1, "T5", "deepseek", "m", "newmac", "2026-12-28T11:50:00", 12.5, "review", 10, 20, 5, "ok"))
     c.execute("insert into run values(?,?,?,?,?,?,?,?,?,?,?,?)",
               (2, "T4", "haiku", "m", "here", "2026-12-28T12:01:00", 4.0, "failed", 3, 4, 5, "note"))
+    c.execute("insert into run values(?,?,?,?,?,?,?,?,?,?,?,?)",
+              (3, "T5", "reviewer", "x/deepseek-v4.1-flash", "newmac", "2026-12-28T12:10:00", 6.0, "keep", 1000000, 0, 0, None))
     c.commit(); c.close()
 
     cfg_path = os.path.join(T, "config.json")
@@ -246,6 +248,9 @@ def main():
         assert "T5" not in keys and "T7" not in keys
         assert keys.index("T1") < keys.index("T2") < keys.index("T3"), keys
         assert st["finished"][0]["key"] == "T5" and st["finished"][0]["commit"] == "123456789", st["finished"]
+        x = st["spent"]["tasks"]["T5"]
+        assert x["build"]["out"] == 5 and x["review"]["new"] == 1000000 and x["review"]["usd"] in (0.15, 0.3), x
+        assert st["finished"][0]["minutes"] == 12.5, "the minutes of the build, not of the review"
         assert st["finished"][0]["minutes"] == 12.5 and st["finished"][0]["machine"] == "newmac"
 
         rows = {r["name"]: r for r in st["speed"]["rows"]}

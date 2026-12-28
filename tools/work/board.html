@@ -15,7 +15,7 @@
 .col-body { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; display:flex; flex-direction:column; gap:8px; padding-right:2px; } .empty { color:var(--quiet); margin:0; padding:4px; } .card { display:flex; flex-direction:column; gap:4px; width:100%; text-align:left; background:var(--card); color:var(--ink); border:0; border-radius:6px; padding:12px; overflow-wrap:anywhere; } .card .card-head { display:flex; justify-content:space-between; gap:8px; font-size:13px; color:var(--quiet); } .card .k { font-size:13px; color:var(--quiet); font-weight:500; }
 .card .t { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; font-size:15px; font-weight:600; line-height:1.3; overflow-wrap:anywhere; } .card .reason { color:var(--stuck); font-size:13px; } .card .foot { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:13px; color:var(--quiet); } .card .fleft { display:flex; gap:6px; min-width:0; overflow:hidden; } .card .epic { color:var(--quiet); font-size:13px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .card .parked { color:var(--quiet); white-space:nowrap; } .card .meta { flex:0 0 auto; white-space:nowrap; color:var(--quiet); }
 .card.running { background:var(--running); color:var(--on-running); } .card.running .k, .card.running .card-head, .card.running .foot, .card.running .meta, .card.running .epic, .card.running .parked, .card.running .reason { color:var(--on-running); } .card.stuck { border-left:4px solid var(--stuck); } .card.small { flex-direction:row; align-items:flex-start; gap:8px; } .small-main { min-width:0; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; font-size:13px; line-height:1.35; overflow-wrap:anywhere; } .small .k { font-size:13px; }
-.small .t { display:inline; font-size:13px; font-weight:600; } .small .time { margin-left:auto; flex:0 0 auto; font-size:13px; color:var(--quiet); white-space:nowrap; } .machine { display:flex; flex-direction:column; gap:8px; } .machine-head { display:flex; align-items:baseline; gap:8px; padding:2px 4px 0; } .machine-name { font-size:13px; font-weight:600; color:var(--quiet); } .place { border:1px dashed var(--quiet); border-radius:10px; padding:12px; text-align:center; color:var(--quiet); } .fold { display:flex; flex-direction:column; gap:8px; }
+.spent { display:flex; flex-direction:column; font-size:13px; color:var(--quiet); line-height:1.35; min-width:0; } .card .cost { font-size:13px; color:var(--quiet); } .card.running .cost { color:var(--on-running); } .small .t { display:inline; font-size:13px; font-weight:600; } .small .time { margin-left:auto; flex:0 0 auto; font-size:13px; color:var(--quiet); white-space:nowrap; } .machine { display:flex; flex-direction:column; gap:8px; } .machine-head { display:flex; align-items:baseline; gap:8px; padding:2px 4px 0; } .machine-name { font-size:13px; font-weight:600; color:var(--quiet); } .place { border:1px dashed var(--quiet); border-radius:10px; padding:12px; text-align:center; color:var(--quiet); } .fold { display:flex; flex-direction:column; gap:8px; }
 .fold-btn { display:flex; align-items:baseline; gap:6px; width:100%; text-align:left; background:transparent; border:0; padding:6px 4px; color:var(--ink); } .fold-mark { color:var(--quiet); width:12px; flex:0 0 auto; } .fold-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; } .fold-count { margin-left:auto; color:var(--quiet); } .fold-list { display:flex; flex-direction:column; gap:8px; } .card.arrived { animation:arrive 2s linear; } @keyframes arrive { 0%, 99% { outline:3px solid var(--running); outline-offset:2px; } 100% { outline:3px solid transparent; outline-offset:2px; } }
 #epics-panel, #speed-panel { overflow-y:auto; overflow-x:hidden; padding:0 16px 16px; } #epics-body, #speed-body { padding:0; } .ms-title { font-size:20px; font-weight:600; margin:12px 0 10px; } .epic-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; align-items:start; } .epic-card { background:var(--card); color:var(--ink); border-radius:6px; padding:12px; display:flex; flex-direction:column; gap:8px; min-width:0; }
 .epic-card.quiet { background:var(--column); color:var(--quiet); } .epic-title { font-size:15px; font-weight:600; overflow-wrap:anywhere; } .bar { height:8px; width:100%; background:var(--column); border-radius:6px; overflow:hidden; } .epic-card.quiet .bar { background:var(--card); } .bar-done { display:block; height:100%; background:var(--done); } .epic-card.quiet .bar-done { background:var(--quiet); } .epic-count, .epic-card.quiet .epic-count { color:var(--quiet); }
@@ -39,6 +39,7 @@
   <header class="top">
     <div class="top-row">
       <div id="summary" class="summary"></div>
+      <div id="spent" class="spent"></div>
       <div class="tabs" role="tablist" aria-label="Views">
         <button id="tab-board" class="tab" type="button" role="tab" aria-selected="true" data-tab="board">Board</button>
         <button id="tab-epics" class="tab" type="button" role="tab" aria-selected="false" data-tab="epics">Epics</button>
@@ -149,8 +150,23 @@
     const cr = cols.getBoundingClientRect(), br = bcol.getBoundingClientRect();
     cols.scrollLeft += br.left - cr.left - 12;
   }
+  function short(n) { n = Number(n) || 0; return n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
+  function tokens(x) { return x.new + x.cached + x.out; }
+  function money(x) { return x.unpriced && x.unpriced === x.runs ? 'subscription' : (x.usd >= 1 ? '$' + x.usd.toFixed(2) : (x.usd * 100).toFixed(1) + 'c'); }
+  function spentLine(sp) {
+    if (!sp) return ''; const parts = [];
+    if (sp.build.runs) parts.push('build ' + short(tokens(sp.build)) + ', ' + money(sp.build));
+    if (sp.review.runs) parts.push('review ' + short(tokens(sp.review)) + ', ' + money(sp.review));
+    return parts.join('; ');
+  }
+  function renderSpent(st) {
+    if (!changed('spent', st.spent)) return; const box = $('spent'); clear(box); if (!st.spent) return;
+    ['today', 'all'].forEach((k) => {
+      const x = st.spent[k]; box.appendChild(el('span', '', (k === 'today' ? 'Today' : 'All') + ': build ' + short(tokens(x.build)) + ' tokens, ' + money(x.build) + '; review ' + short(tokens(x.review)) + ', ' + money(x.review))); });
+    box.title = 'Tokens include those read from the cache, which cost 2% of new ones. Dollars are for DeepSeek; Haiku runs on the subscription. Reviews are counted since 2026-12-28.';
+  }
   function renderSummary(st) {
-    if (!changed('summary', st.counts)) return;
+    renderSpent(st); if (!changed('summary', st.counts)) return;
     keepFocus(() => {
       const box = $('summary'), c = st.counts || {}; const done = c.done === null || c.done === undefined ? 'not known' : c.done;
       const total = c.total === null || c.total === undefined ? 'not known' : c.total; box.textContent = done + ' of ' + total + ' done';
@@ -211,6 +227,7 @@
       const d = parseDate(j.started);
       if (d && now - d.getTime() > 30 * 60 * 1000) overKeys.push(j.key || ''); });
     const sig = {
+      spent: st.spent && st.spent.tasks,
       b: backlog, j: jobs, m: machines, lr: look.review, fin: st.finished || [],
       maps: maps, q: q, mf: milestoneFilter, open: Array.from(openKeys).sort(), over: overKeys
     };
@@ -254,7 +271,9 @@
           const main = el('span', 'small-main'); main.appendChild(el('span', 'k', info.key || 'not known'));
           main.appendChild(document.createTextNode(' ')); main.appendChild(el('span', 't', info.title || ''));
           b.appendChild(main);
-          if (opts.time) b.appendChild(el('span', 'time', opts.time)); return b;
+          const sp = ((st.spent || {}).tasks || {})[info.key];
+          if (sp) b.title = spentLine(sp);
+          if (opts.time) b.appendChild(el('span', 'time', (sp && opts.col === 'done' ? short(tokens(sp.build) + tokens(sp.review)) + '  ' : '') + opts.time)); return b;
         }
         const top = el('span', 'card-head'); top.appendChild(el('span', 'k', info.key || 'not known'));
         const meta = el('span', 'meta', opts.parked ? 'parked' : (opts.meta || ''));
@@ -262,7 +281,8 @@
         top.appendChild(meta); b.appendChild(top);
         b.appendChild(el('span', 't', info.title || ''));
         if (opts.reason) b.appendChild(el('span', 'reason', opts.reason));
-        b.appendChild(el('span', 'epic', opts.epicText !== undefined ? opts.epicText : epicText(info))); return b;
+        b.appendChild(el('span', 'epic', opts.epicText !== undefined ? opts.epicText : epicText(info)));
+        const cost = spentLine(((st.spent || {}).tasks || {})[info.key]); if (cost) b.appendChild(el('span', 'cost', cost)); return b;
       }
       function column(id, title, count, nodes) {
         const col = el('section', nodes.length ? 'column' : 'column idle'); col.dataset.col = id;
@@ -522,8 +542,9 @@
       rs.appendChild(el('h3', '', 'Runs')); const runs = Array.isArray(d.runs) ? d.runs : [];
       if (!runs.length) rs.appendChild(el('p', 'detail-text quiet', 'No runs.'));
       else {
-        const rows = runs.map((r) => [r.result, r.minutes, r.lane || 'not known', r.machine || 'not known', fmtDateTime(r.started)]);
-        rs.appendChild(detailTable(['Result', 'Minutes', 'Lane', 'Machine', 'Started'], rows));
+        if (d.spent) rs.appendChild(el('p', 'detail-text', 'Tokens: ' + spentLine(d.spent)));
+        const rows = runs.map((r) => [r.lane === 'reviewer' ? 'review: ' + r.result : r.result, r.minutes, r.lane || 'not known', short(r.new), short(r.cached), short(r.out), fmtDateTime(r.started)]);
+        rs.appendChild(detailTable(['Result', 'Minutes', 'Lane', 'New', 'Cached', 'Out', 'Started'], rows));
       }
       body.appendChild(rs); const vs = el('section', 'detail-field');
       vs.appendChild(el('h3', '', 'Verdict'));
