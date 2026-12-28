@@ -145,7 +145,7 @@ fn call_sites(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     }
     for fid in files {
         if is_side_path(ix, ix.files[fid.to_u64()].path.clone()) && !gtest { continue }
-        if name != "" && gcls == NONE && fid != gsi && !ix_has_callname(ix, fid, name.clone())
+        if name != "" && gcls == NONE && fid != gsi && !ix_has_callname(ix, mut ld, fid, name.clone())
             && ix.imports[fid.to_u64()].len() == 0 {
             continue
         }

@@ -13,10 +13,11 @@ priv fn tst_empty() -> Stored {
     let files: Set<u32> = Set.new()
     let asked: Set<i64> = Set.new()
     let typed: Set<str> = Set.new()
+    let called: Set<str> = Set.new()
     let starts: Vec<str> = []
     let reads: Vec<(str, str)> = []
     Stored { part: Part { start: "src/a/*", facts: facts, lost_order: lost_order, lost_direct: lost_direct,
-        lost_keys: lost_keys, files: files, asked: asked, typed: typed }, starts: starts, reads: reads, offered: [] }
+        lost_keys: lost_keys, files: files, asked: asked, typed: typed, called: called }, starts: starts, reads: reads, offered: [] }
 }
 
 priv fn tst_full() -> Stored {
@@ -37,12 +38,15 @@ priv fn tst_full() -> Stored {
     let typed: Set<str> = Set.new()
     let _ = typed.insert("Order")
     let _ = typed.insert("Cart")
+    let called: Set<str> = Set.new()
+    let _ = called.insert("get")
+    let _ = called.insert("load")
     let starts: Vec<str> = ["src/b/x.ts", "src/b/y.ts"]
     let reads: Vec<(str, str)> = [("src/b/x.ts", "d1"), ("src/b/y.ts", "d2")]
     let offered: Vec<OfferFound> = [OfferFound { name: "GET /a", file: "src/b/x.ts", language: "typescript", line: 7,
         verb: "GET", path: "/a", route_path: "/a", handler: .Some(-3) }]
     Stored { part: Part { start: "src/b/x.ts", facts: facts, lost_order: lost_order, lost_direct: lost_direct,
-        lost_keys: lost_keys, files: files, asked: asked, typed: typed }, starts: starts, reads: reads, offered: offered }
+        lost_keys: lost_keys, files: files, asked: asked, typed: typed, called: called }, starts: starts, reads: reads, offered: offered }
 }
 
 // Every field of a group, as text, so that a field lost on the way shows up.
@@ -69,6 +73,10 @@ priv fn tst_lines(s: Stored) -> Vec<str> {
     for t in s.part.typed.items_view() { ts.push(t.clone()) }
     ts.sort_by { a, b => a.cmp(b) }
     for t in ts { out.push("type $t") }
+    let cs: Vec<str> = []
+    for c in s.part.called.items_view() { cs.push(c.clone()) }
+    cs.sort_by { a, b => a.cmp(b) }
+    for c in cs { out.push("called $c") }
     for x in s.starts { out.push("starts $x") }
     for r in s.reads { out.push("reads ${r.0} ${r.1}") }
     for o in s.offered { out.push("offer ${o.name} ${o.file} ${o.language} ${o.line} ${o.verb} ${o.path} ${o.route_path} ${o.handler}") }

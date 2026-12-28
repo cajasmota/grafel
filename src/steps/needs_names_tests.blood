@@ -1,0 +1,198 @@
+/// Edit tests for the called names of the needs step: an edited index must equal a fresh index, and groups are kept only
+/// when the unread file changed in a way the step looked for.
+namespace grafel.steps
+
+priv fn ns_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read(path)?
+    std.text.from_utf8_lossy(raw.view_of())
+}
+
+priv fn ns_write(repo: str, rel: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(repo.clone())?
+    std.sys.Fs.write("$repo/$rel", std.bytes.of_str(text))?;
+}
+
+priv fn ns_run(cmd: std.sys.Command) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let o = std.sys.Process.run_status(cmd)?
+    let code: i32 = match o.status { .Code { code } => code.to_i32(), _ => 0 - 1 }
+    if code != 0 { fail std.sys.IoError { path: "command failed: ${o.stderr}", kind: .Other { code } } }
+    o.stdout
+}
+
+priv fn ns_git(repo: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError } {
+    let all: Vec<str> = ["-C", repo.clone()]
+    for a in args { all.push(a.clone()) }
+    let _ = ns_run(std.sys.Command { args: move all, ..std.sys.command("git") })?
+}
+
+priv fn ns_save(repo: str, msg: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    ns_git(repo.clone(), ["add", "-A"])?
+    ns_git(repo.clone(), ["-c", "user.name=t", "-c", "user.email=t", "commit", "-qm", msg.clone()])?
+}
+
+priv fn ns_init(repo: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(repo.clone())?
+    ns_git(repo.clone(), ["init", "-q"])?
+}
+
+priv fn ns_index(repo: str, idx: str, home: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(home.clone())?
+    let script = "GRAFEL_HOME=\"$$1\" GRAFEL_GRAMMARS=\"$$PWD/grammars/built\" GRAFEL_WORLD_FROM=0 HOME=\"$$1\" GIT_CONFIG_GLOBAL=/dev/null ./grafel index \"$$2\" \"$$3\""
+    let args: Vec<str> = ["-c", script, "sh", home.clone(), repo.clone(), idx.clone()]
+    let _ = ns_run(std.sys.Command { args: move args, ..std.sys.command("sh") })?
+    ns_read("$idx/index.log")?
+}
+
+priv fn ns_dump(idx: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let py = "import sys; sys.path.insert(0, 'tools'); import examples; print(examples.dump(sys.argv[1] + '/graph.db') + examples.searched(sys.argv[1] + '/graph.db'), end='')"
+    let args: Vec<str> = ["-c", py, idx.clone()]
+    ns_run(std.sys.Command { args: move args, ..std.sys.command("python3") })?
+}
+
+priv fn ns_same_fresh(repo: str, idx: str, fresh: str, home: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let _ = ns_index(repo, fresh.clone(), home)?
+    assert ns_dump(idx)? == ns_dump(fresh)?
+}
+
+priv fn ns_four_ts(repo: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for i in 0..12 {
+        ns_write(repo, "f$i.ts", "export function fill$i() {\n  return $i;\n}\n")?
+    }
+}
+
+test "a new request in a file whose import is there is in the edited graph" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ns1")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let repo = "$base/repo"
+        let idx = "$base/i"
+        let fresh = "$base/f"
+        let home = "$base/home"
+        ns_init(repo.clone())?
+        ns_write(repo.clone(), "a.py", "import requests\n\ndef fetch_old():\n    return requests.get(\"https://example.test/old\")\n")?
+        ns_write(repo.clone(), "plain.py", "def plain():\n    return 1\n")?
+        ns_four_ts(repo.clone())?
+        ns_save(repo.clone(), "first")?
+        let _ = ns_index(repo.clone(), idx.clone(), home.clone())?
+        ns_write(repo.clone(), "a.py", "import requests\n\ndef fetch_old():\n    return requests.get(\"https://example.test/old\")\n\ndef fetch_new():\n    return requests.get(\"https://example.test/new\")\n")?
+        ns_save(repo.clone(), "call")?
+        let log = ns_index(repo.clone(), idx.clone(), home.clone())?
+        ns_same_fresh(repo.clone(), idx.clone(), fresh, home)?
+        let graph = ns_dump(idx)?
+        assert log.contains("needs: run") && graph.contains("http:GET:/new") && graph.contains("fetch_new -REQUESTS-> http:GET:/new")
+    }
+}
+
+test "an unread file that newly calls a followed function runs its group and the right callers" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ns2")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let repo = "$base/repo"
+        let idx = "$base/i"
+        let fresh = "$base/f"
+        let home = "$base/home"
+        ns_init(repo.clone())?
+        ns_write(repo.clone(), "a.ts", "import axios from 'axios';\n\nexport function load(path: string) {\n  return axios.get(path);\n}\n")?
+        ns_write(repo.clone(), "c.ts", "export { load } from './a';\n")?
+        ns_write(repo.clone(), "b.ts", "import { load } from './c';\n\nexport function use() {\n  return 1;\n}\n")?
+        ns_four_ts(repo.clone())?
+        ns_save(repo.clone(), "first")?
+        let _ = ns_index(repo.clone(), idx.clone(), home.clone())?
+        let seen = ns_read("$idx/cross/needs/seen")?
+        assert seen.contains("called\tload\n") && seen.contains("read\t") && !seen.contains("ts/b.ts")
+        ns_write(repo.clone(), "b.ts", "import { load } from './c';\n\nexport function use() {\n  return load('/orders');\n}\n")?
+        ns_save(repo.clone(), "call")?
+        let log = ns_index(repo.clone(), idx.clone(), home.clone())?
+        ns_same_fresh(repo.clone(), idx.clone(), fresh, home)?
+        let graph = ns_dump(idx)?
+        assert log.contains("needs: run") && log.contains("followed 1 of 2 groups")
+        assert graph.contains("use -REQUESTS-> http:GET:/orders") && graph.contains("use -CALLS-> load")
+    }
+}
+
+test "an unread file that newly has a function whose name a followed call looked for runs" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ns3")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let repo = "$base/repo"
+        let idx = "$base/i"
+        let fresh = "$base/f"
+        let home = "$base/home"
+        ns_init(repo.clone())?
+        ns_write(repo.clone(), "a.ts", "import axios from 'axios';\n\nexport function handler() {\n  return axios.get(load('/orders'));\n}\n")?
+        ns_write(repo.clone(), "b.ts", "export function build() {\n  return '/orders';\n}\n")?
+        ns_four_ts(repo.clone())?
+        ns_save(repo.clone(), "first")?
+        let _ = ns_index(repo.clone(), idx.clone(), home.clone())?
+        let seen = ns_read("$idx/cross/needs/seen")?
+        assert seen.contains("called\tload\n")
+        ns_write(repo.clone(), "b.ts", "export function build() {\n  return '/orders';\n}\n\nexport function load(path: string) {\n  return path;\n}\n")?
+        ns_save(repo.clone(), "defined")?
+        let log = ns_index(repo.clone(), idx.clone(), home.clone())?
+        ns_same_fresh(repo.clone(), idx.clone(), fresh, home)?
+        assert log.contains("needs: run") && log.contains("function whose name was looked up is there")
+    }
+}
+
+test "a kept edit keeps all called names for the next edit that matters" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ns4")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let repo = "$base/repo"
+        let idx = "$base/i"
+        let fresh = "$base/f"
+        let home = "$base/home"
+        ns_init(repo.clone())?
+        ns_write(repo.clone(), "a.ts", "import axios from 'axios';\n\nexport function load(path: string) {\n  return axios.get(path);\n}\n")?
+        ns_write(repo.clone(), "c.ts", "export { load } from './a';\n")?
+        ns_write(repo.clone(), "b.ts", "import { load } from './c';\n\nexport function idle() {\n  return 1;\n}\n")?
+        ns_four_ts(repo.clone())?
+        ns_save(repo.clone(), "first")?
+        let _ = ns_index(repo.clone(), idx.clone(), home.clone())?
+        let before = ns_read("$idx/cross/needs/seen")?
+        assert before.contains("called\tload\n") && before.contains("called\tget\n") && before.contains("called\tWebSocket\n")
+        ns_write(repo.clone(), "b.ts", "import { load } from './c';\n\nfunction editProbe() {\n  return 2;\n}\n\nexport function idle() {\n  return 1;\n}\n")?
+        ns_save(repo.clone(), "quiet")?
+        let quiet_log = ns_index(repo.clone(), idx.clone(), home.clone())?
+        assert !quiet_log.contains("needs: run")
+        let kept = ns_read("$idx/cross/needs/seen")?
+        assert kept.contains("called\tload\n") && kept.contains("called\tget\n") && kept.contains("called\tWebSocket\n")
+        ns_write(repo.clone(), "b.ts", "import { load } from './c';\n\nfunction editProbe() {\n  return 2;\n}\n\nexport function idle() {\n  return load('/orders');\n}\n")?
+        ns_save(repo.clone(), "matters")?
+        let log = ns_index(repo.clone(), idx.clone(), home.clone())?
+        ns_same_fresh(repo.clone(), idx.clone(), fresh, home)?
+        assert log.contains("needs: run") && ns_dump(idx)?.contains("idle -REQUESTS-> http:GET:/orders")
+    }
+}
+
+test "an older seen record without called lines runs every group once" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("ns5")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let repo = "$base/repo"
+        let idx = "$base/i"
+        let fresh = "$base/f"
+        let home = "$base/home"
+        ns_init(repo.clone())?
+        ns_write(repo.clone(), "a.ts", "import axios from 'axios';\n\nexport function load(path: string) {\n  return axios.get(path);\n}\n")?
+        ns_write(repo.clone(), "b.ts", "export function plain() {\n  return 1;\n}\n")?
+        ns_four_ts(repo.clone())?
+        ns_save(repo.clone(), "first")?
+        let _ = ns_index(repo.clone(), idx.clone(), home.clone())?
+        let old = ns_read("$idx/cross/needs/seen")?
+        let kept_lines: Vec<str> = []
+        for l in old.split("\n") { if !l.starts_with("called\t") { kept_lines.push(l.clone()) } }
+        std.sys.Fs.write("$idx/cross/needs/seen", std.bytes.of_str(std.text.join(kept_lines, "\n")))?
+        ns_write(repo.clone(), "b.ts", "export function plain() {\n  return 1;\n}\n\nexport function more() {\n  return 2;\n}\n")?
+        ns_save(repo.clone(), "edit")?
+        let log = ns_index(repo.clone(), idx.clone(), home.clone())?
+        ns_same_fresh(repo.clone(), idx.clone(), fresh, home)?
+        assert log.contains("needs: run") && log.contains("the record of the last run has another form")
+        assert ns_read("$idx/cross/needs/seen")?.contains("called\tget\n")
+    }
+}

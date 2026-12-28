@@ -372,12 +372,12 @@ fn node_file_si(ix: Index, mut ld: Loaded, gid: i64) -> Option<u32> needs { bloo
     }
 }
 /// Whether the file calls this name, or imports it under another name for a function outside classes.
-fn may_call(ix: Index, fid: u32, name: str, plain: bool) -> bool {
-    if ix_has_callname(ix, fid, name) { return true }
+fn may_call(ix: Index, mut ld: Loaded, fid: u32, name: str, plain: bool) -> bool {
+    if ix_has_callname(ix, mut ld, fid, name) { return true }
     if !plain { return false }
     for i in 0..ix.imports[fid.to_u64()].len() {
         let (local, _, from) = ix_import_at(ix, fid, i)
-        if (from == name || from == "" || from == "default" || from == "*") && ix_has_callname(ix, fid, local) { return true }
+        if (from == name || from == "" || from == "default" || from == "*") && ix_has_callname(ix, mut ld, fid, local) { return true }
     }
     false
 }
@@ -470,11 +470,11 @@ fn sites_calc(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     }
     for fid in files {
         if is_side_path(ix, ix.files[fid.to_u64()].path.clone()) && !gtest { continue }
-        if name != "" && gcls == NONE && fid != gsi && !ix_has_callname(ix, fid, name.clone()) && ix.imports[fid.to_u64()].len() == 0 {
+        if name != "" && gcls == NONE && fid != gsi && !ix_has_callname(ix, mut ld, fid, name.clone()) && ix.imports[fid.to_u64()].len() == 0 {
             continue
         }
         // A model is not built to look for a call that the facts of the file do not have.
-        if name != "" && fid != gsi && !may_call(ix, fid, name.clone(), gcls == NONE) { continue }
+        if name != "" && fid != gsi && !may_call(ix, mut ld, fid, name.clone(), gcls == NONE) { continue }
         let nf = at(mut ld, ix, fid).fns.len()
         for F in 0..nf {
             let fu = F.to_u32()

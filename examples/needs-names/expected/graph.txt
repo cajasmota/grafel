@@ -1,0 +1,17 @@
+endpoint http:GET:/orders/{}  -:0
+endpoint http:GET:/users/{}  -:0
+fetch_order -CALLS-> outside ext:requests.get  :5
+fetch_order -REQUESTS-> http:GET:/orders/{}  :4
+file plain.py  -:0
+file plain.ts  -:0
+file read.py  -:0
+file read.ts  -:0
+formatName -CALLS-> outside ext:string.trim  :2
+function fetch_order  py/read.py:4
+function formatName  ts/plain.ts:1
+function helper  zz/plain.py:1
+function loadUser  ts/read.ts:3
+loadUser -CALLS-> outside ext:axios.default.get  :4
+loadUser -REQUESTS-> http:GET:/users/{}  :3
+read.py -IMPORTS-> outside ext:requests  :1
+read.ts -IMPORTS-> outside ext:axios  :1

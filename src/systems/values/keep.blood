@@ -3,9 +3,9 @@ namespace grafel.values
 /// A group of this run: its name, the paths of its starting files (sorted), their numbers, and whether it is offers.
 pub struct Want { pub name: str, pub starts: Vec<str>, pub ids: Vec<u32>, pub offers: bool }
 
-/// What an edit concerns for the groups (docs/formats.md, "Steps"): every group, or the files read and the functions
-/// asked. The other keys concern the matching after the groups, which always runs.
-pub struct Keys { pub all: bool, pub reads: Set<str>, pub asked: Set<str>, pub typed: Set<str> }
+/// What an edit concerns for the groups (docs/formats.md, "Steps"): every group, or the files read, the functions
+/// asked and the types and called names looked up. The other keys concern the matching after the groups, which always runs.
+pub struct Keys { pub all: bool, pub reads: Set<str>, pub asked: Set<str>, pub typed: Set<str>, pub called: Set<str> }
 
 /// A group that ran: its part, its starting files, the files it read, and what the offers group found.
 pub struct Ran { pub part: Part, pub starts: Vec<str>, pub read: Vec<str>, pub offered: Vec<OfferFound> }
@@ -14,12 +14,14 @@ pub fn keys_of(c: grafel.steps.Concern) -> Keys {
     let reads: Set<str> = Set.new()
     let asked: Set<str> = Set.new()
     let typed: Set<str> = Set.new()
+    let called: Set<str> = Set.new()
     for k in c.keys.items_view() {
         if k.starts_with("read ") { let _ = reads.insert(k[5..k.len()].clone()) }
         if k.starts_with("asked ") { let _ = asked.insert(k[6..k.len()].clone()) }
         if k.starts_with("type ") { let _ = typed.insert(k[5..k.len()].clone()) }
+        if k.starts_with("called ") { let _ = called.insert(k[7..k.len()].clone()) }
     }
-    Keys { all: c.all, reads: reads, asked: asked, typed: typed }
+    Keys { all: c.all, reads: reads, asked: asked, typed: typed, called: called }
 }
 
 /// The files that the groups of the last run read.
@@ -31,9 +33,10 @@ pub fn read_by(old: [Stored]) -> Set<str> {
     out
 }
 
-/// The group of the last run that this run keeps: the same name and starting files, no read file, asked function or
-/// looked-up type concerned, and every file it read still has its digest. None when the group must run again.
+/// The group of the last run that this run keeps: the same name and starting files, no read file, asked function,
+/// looked-up type or called name concerned, and every file it read still has its digest. None when it must run again.
 pub fn kept(old: [Stored], name: str, starts: Vec<str>, k: Keys, now: Map<str, str>) -> Option<Stored> {
+    if k.all { return .None }
     for i in 0..old.len() {
         if old[i].part.start != name || old[i].starts != starts { continue }
         let same = true
@@ -46,6 +49,9 @@ pub fn kept(old: [Stored], name: str, starts: Vec<str>, k: Keys, now: Map<str, s
         }
         for t in old[i].part.typed.items_view() {
             if k.typed.contains(t.clone()) { same = false }
+        }
+        for c in old[i].part.called.items_view() {
+            if k.called.contains(c.clone()) { same = false }
         }
         if same { return .Some(old[i].clone()) }
     }

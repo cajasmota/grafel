@@ -14,6 +14,8 @@ pub struct Part {
     pub asked: Set<i64>,
     /// The type names this group looked up (the `type <name>` keys of seen).
     pub typed: Set<str>,
+    /// The called names this group looked up (the `called <name>` keys of seen).
+    pub called: Set<str>,
 }
 /// One line of the call lines of a fact; a line already in the list is not added twice.
 fn keep_line(also: str, line: str) -> str {
@@ -54,7 +56,7 @@ fn parts_add_lost(mut e: Engine, reason: str, n: u32) {
     let _ = e.lost.modify(reason.clone(), { v => v += n })
 }
 /// What the engine of one group holds, with its files, asked functions and looked-up types.
-pub fn part_of(move start: str, e: Engine, move files: Set<u32>, move asked: Set<i64>, move typed: Set<str>) -> Part needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+pub fn part_of(move start: str, e: Engine, move files: Set<u32>, move asked: Set<i64>, move typed: Set<str>, move called: Set<str>) -> Part needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let keys: Vec<FactKey> = []
     for k in e.facts.keys_view() { keys.push(k.clone()) }
     let facts: Vec<PartFact> = []
@@ -82,7 +84,7 @@ pub fn part_of(move start: str, e: Engine, move files: Set<u32>, move asked: Set
         if total > n { direct.push((reason.clone(), total - n)) }
     }
     Part { start: start, facts: facts, lost_order: e.lost_order.clone(), lost_direct: direct, lost_keys: lost_keys,
-        files: files, asked: asked, typed: typed }
+        files: files, asked: asked, typed: typed, called: called }
 }
 /// All parts in one engine. Facts go in by depth, then by the start of their part, then by their order in it,
 /// so the shallowest call stays and the others add their call lines.

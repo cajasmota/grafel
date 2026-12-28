@@ -484,7 +484,7 @@ fn scan(mut e: Engine, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tai
     let aws_file = lib_is_aws_file(at(mut ld, ix, si), aws)
     let fetch_name = if hr.kinds.len() > 2 { hr.kinds[2].clone() } else { "".clone() }
     let http_file = lib_is_http_file(ix, si, hr, tails)
-        || (at(mut ld, ix, si).lang == "typescript" && fetch_name != "" && ix_has_callname(ix, si, fetch_name))
+        || (at(mut ld, ix, si).lang == "typescript" && fetch_name != "" && ix_has_callname(ix, mut ld, si, fetch_name))
     let queues = e.st.qnear.contains(si) && queue_file_kinds(e.st.qr, ix, si).len() > 0
     for fi in 0..nf {
         let calls = at(mut ld, ix, si).fns[fi].calls.clone()

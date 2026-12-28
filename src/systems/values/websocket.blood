@@ -26,9 +26,9 @@ pub fn lib_websocket(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, s
     out
 }
 
-pub fn lib_websocket_file(ix: Index, fid: u32) -> bool {
+pub fn lib_websocket_file(ix: Index, mut ld: Loaded, fid: u32) -> bool {
     if !grafel.languages.web_globals(ix.files[fid.to_u64()].lang.clone()) { return false }
-    if ix_has_callname(ix, fid, "WebSocket") || ix_has_callname(ix, fid, "ReconnectingWebSocket") { return true }
+    if ix_has_callname(ix, mut ld, fid, "WebSocket") || ix_has_callname(ix, mut ld, fid, "ReconnectingWebSocket") { return true }
     for i in 0..ix.imports[fid.to_u64()].len() {
         let (_, modn, _) = ix_import_at(ix, fid, i)
         if modn == "ws" || modn == "reconnecting-websocket" { return true }

@@ -146,7 +146,10 @@ fn callee_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
                 return bound(mut st.vs, fsi, mi, selfv(mut st.vs, fsi, cname))
             }
         }
-        return lookup(mut st, ix, mut ld, tails, name, fsi, fi, d + 1, n)
+        let v = lookup(mut st, ix, mut ld, tails, name.clone(), fsi, fi, d + 1, n)
+        let vk = val_kind(st.vs, v)
+        if vk != K_FN && vk != K_BOUND && vk != K_CLS { let _ = ld.called.insert(name) }
+        return v
     }
     if name == "" { return ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1) }
     ev_member(mut st, ix, mut ld, tails, fsi, fi, d + 1, recv, name)

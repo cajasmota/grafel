@@ -63,7 +63,8 @@ fn intern_name(mut names: Vec<str>, mut name_at: Map<str, u32>, s: str) -> u32 {
 
 pub fn ix_name(ix: Index, id: u32) -> str { ix.names[id.to_u64()].clone() }
 
-pub fn ix_has_callname(ix: Index, fid: u32, name: str) -> bool {
+pub fn ix_has_callname(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool {
+    let _ = ld.called.insert(name.clone())
     let list = ix.callnames[fid.to_u64()]
     for i in 0..list.len() {
         if ix.names[list[i].to_u64()] == name { return true }

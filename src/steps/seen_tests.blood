@@ -105,3 +105,32 @@ test "a snapshot gives the digest of each file it has, and none for a missing on
         if got.get_cloned("/s/b.ts".clone()) is .Some(d) { assert d == grafel.facts.digest_of("/s/b.ts")?.to_vec() } else { assert false }
     }
 }
+
+priv fn called_set(names: [str]) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for n in names { let _ = out.insert(n.clone()) }
+    out
+}
+
+priv fn pair_of(old: std.bytes.Bytes, new: std.bytes.Bytes) -> FramePair {
+    FramePair { before: old.view_of().to_vec(), after: new.view_of().to_vec() }
+}
+
+test "a new called name concerns only when it was looked up, else a step without called names keeps the old rule" {
+    let old = kinds_frame(["C:f::", "N:Made::"])
+    let new = kinds_frame(["C:f::", "C:g::", "N:Made::", "N:Other::"])
+    let none: Set<str> = Set.new()
+    assert unread_concern(pair_of(old.clone(), new.clone()), "PIeCN", none.clone(), Set.new())? is .None
+    match unread_concern(pair_of(old.clone(), new.clone()), "PIeCN", called_set(["g"]), Set.new())? {
+        .Some(c) => assert c.why != "" && !c.all && c.keys.contains("called g") && !c.keys.contains("called Other"),
+        .None => assert false,
+    }
+    match unread_concern(pair_of(old.clone(), new.clone()), "PIeCN", called_set(["Other"]), Set.new())? {
+        .Some(c) => assert c.why != "" && c.keys.contains("called Other"),
+        .None => assert false,
+    }
+    match unread_concern(pair_of(new.clone(), old.clone()), "PIeCN", called_set(["g", "Other"]), Set.new())? {
+        .Some(c) => assert c.why == "",
+        .None => assert false,
+    }
+}
