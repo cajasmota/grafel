@@ -167,3 +167,49 @@ priv fn lean_repo_link(r: R, mut w: W, x: grafel.wire.Row, from: u32, hit: Optio
     grafel.linkout.out_link(mut o, from, pending, kind, 16, x.l)
     if found_rule != "" { grafel.linkrules.hit_rule(mut counts, found_rule) }
 }
+
+priv fn jpql_hit(r: R, hits: [u32], fq: str) -> u32 {
+    let out = grafel.types.NONE
+    let n: u64 = 0
+    for i in 0..hits.len() {
+        if get(r.texts, r.types[hits[i].to_u64()].fq) == fq {
+            out = hits[i]
+            n += 1
+        }
+    }
+    if n == 1 { out } else { grafel.types.NONE }
+}
+
+/// The table of the entity class a JPQL name means in this file, or empty.
+priv fn jpql_table(r: R, meta: Meta, fi: u32, name: str) -> str {
+    let id = find_str(r.texts, name)
+    if id == grafel.types.NONE { return "" }
+    let hits: Vec<u32> = []
+    for k in meta.tables.keys_view() {
+        if r.types[k.to_u64()].simple == id { hits.push(k) }
+    }
+    if hits.len() == 0 { return "" }
+    let chosen: u32 = grafel.types.NONE
+    if hits.len() == 1 {
+        chosen = hits[0]
+    } else {
+        if f_import(r, fi, name.clone()) is .Some(p) { chosen = jpql_hit(r, hits.view_of(), p) }
+        if chosen == grafel.types.NONE {
+            let pkg = f_pkg(r, fi)
+            chosen = jpql_hit(r, hits.view_of(), "$pkg.$name")
+        }
+        if chosen == grafel.types.NONE {
+            let found: Vec<u32> = []
+            for star in f_stars(r, fi) {
+                let c = jpql_hit(r, hits.view_of(), "$star.$name")
+                if c != grafel.types.NONE && !found.contains(c) { found.push(c) }
+            }
+            if found.len() == 1 { chosen = found[0] }
+        }
+    }
+    if chosen == grafel.types.NONE { return "" }
+    match meta.tables.get_cloned(chosen) {
+        .Some(tr) => tr.name.clone(),
+        .None => "",
+    }
+}

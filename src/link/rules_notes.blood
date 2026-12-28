@@ -83,7 +83,7 @@ pub fn class_ok(rule: grafel.rules.Rule, class_notes: [grafel.emit.Note], class_
 }
 
 fn flag_is_true(note: grafel.emit.Note, v: grafel.rules.Var, const_of: ([u8], bool, str) -> Option<Vec<str>>) -> bool {
-    let .Some(e) = arg_of_note(note, v.flag_arg) else { return false }
+    let .Some(e) = arg_of_note(note, v.flag_arg) else { return v.flag_value == "false" }
     match const_of(e, false, "") {
         .Some(vals) => {
             for i in 0..vals.len() {
@@ -97,7 +97,7 @@ fn flag_is_true(note: grafel.emit.Note, v: grafel.rules.Var, const_of: ([u8], bo
 
 fn resolve_var(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [grafel.emit.Note],
     class_notes: [grafel.emit.Note], v: grafel.rules.Var,
-    const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str) -> Option<Vec<str>> fails { grafel.wire.Corrupt }
+    const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, jpql: (str) -> str) -> Option<Vec<str>> fails { grafel.wire.Corrupt }
 {
     let vals: Vec<str> = []
     match fixed_value_of(rule, ti, v.name) {
@@ -118,6 +118,8 @@ fn resolve_var(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [
                     let .Some(c) = const_of(e, v.enum_value, v.take.clone()) else { refused = true; break }
                     if v.take == "sql_reads" || v.take == "sql_writes" {
                         got = grafel.linkrules.sql_tables(c.view_of(), v.take == "sql_writes")
+                    } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
+                        got = grafel.linkrules.jpql_tables(c.view_of(), v.take == "jpql_writes", jpql)
                     } else if c.len() > 0 {
                         got = c.clone()
                     }

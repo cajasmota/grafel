@@ -111,6 +111,14 @@ pub fn apply_annotation(rules: [grafel.rules.Rule], note: grafel.emit.Note, mine
     const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, mut counts: Map<str, u64>)
     -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
+    apply_annotation_jpql(rules, note, mine, class_notes, kind, me, class_names, class_name, const_of, param_type, { s => s.clone() }, mut counts)?
+}
+
+pub fn apply_annotation_jpql(rules: [grafel.rules.Rule], note: grafel.emit.Note, mine: [grafel.emit.Note],
+    class_notes: [grafel.emit.Note], kind: str, me: u32, class_names: [str], class_name: str,
+    const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, jpql: (str) -> str, mut counts: Map<str, u64>)
+    -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
     let out = Applied { links: [], ents: [], unresolved: 0 }
     if me == grafel.types.NONE { return out }
     for ri in 0..rules.len() {
@@ -122,7 +130,7 @@ pub fn apply_annotation(rules: [grafel.rules.Rule], note: grafel.emit.Note, mine
         let refused = false
         for vi in 0..rule.vars.len() {
             let v = rule.vars[vi]
-            let .Some(vals) = resolve_var(rule, ti, note, mine, class_notes, v, const_of, param_type)? else {
+            let .Some(vals) = resolve_var(rule, ti, note, mine, class_notes, v, const_of, param_type, jpql)? else {
                 refused = true
                 break
             }
@@ -175,7 +183,7 @@ pub fn apply_method(rules: [grafel.rules.Rule], method_name: str, class_name: st
         let refused = false
         for vi in 0..rule.vars.len() {
             let v = rule.vars[vi]
-            let .Some(vals) = resolve_var(rule, 0, note, class_notes, class_notes, v, const_of, param_type)? else {
+            let .Some(vals) = resolve_var(rule, 0, note, class_notes, class_notes, v, const_of, param_type, { s => s.clone() })? else {
                 refused = true
                 break
             }
@@ -294,6 +302,17 @@ pub fn sql_tables(strs: [str], write: bool) -> Vec<str> {
     out
 }
 
+/// The entity tables a JPQL text reads or writes, named through its classes.
+pub fn jpql_tables(strs: [str], write: bool, jpql: (str) -> str) -> Vec<str> {
+    let out: Vec<str> = []
+    let names = sql_tables(strs, write)
+    for i in 0..names.len() {
+        let table = jpql(names[i].clone())
+        if table != "" && !out.contains(table.clone()) { out.push(table) }
+    }
+    out
+}
+
 fn table_without_schema(name: str) -> str {
     let cut: u64 = 0
     let dot = false
@@ -312,6 +331,10 @@ pub fn call_rule_named(rules: [grafel.rules.Rule], name: str) -> bool {
 }
 
 pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    apply_call_data_jpql(rules, data, { s => s.clone() }, mut counts)?
+}
+
+pub fn apply_call_data_jpql(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let out = Applied { links: [], ents: [], unresolved: 0 }
     for ri in 0..rules.len() {
         let rule = rules[ri]
@@ -361,6 +384,8 @@ pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: M
                         for si in 0..data.kws[ki].1.strs.len() { vals.push(data.kws[ki].1.strs[si].clone()) }
                     } else if v.take == "sql_reads" || v.take == "sql_writes" {
                         for t in move sql_tables(data.kws[ki].1.strs.view_of(), v.take == "sql_writes") { vals.push(t) }
+                    } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
+                        for t in move jpql_tables(data.kws[ki].1.strs.view_of(), v.take == "jpql_writes", jpql) { vals.push(t) }
                     } else if v.take == "type" {
                         if a_typ != "" { vals.push(a_typ.clone()) }
                     } else if a_name != "" { vals.push(a_name.clone()) }
@@ -375,6 +400,8 @@ pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: M
                         for si in 0..data.args[v.arg].strs.len() { vals.push(data.args[v.arg].strs[si].clone()) }
                     } else if v.take == "sql_reads" || v.take == "sql_writes" {
                         for t in move sql_tables(data.args[v.arg].strs.view_of(), v.take == "sql_writes") { vals.push(t) }
+                    } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
+                        for t in move jpql_tables(data.args[v.arg].strs.view_of(), v.take == "jpql_writes", jpql) { vals.push(t) }
                     } else if v.take == "type" {
                         if a_typ != "" { vals.push(a_typ.clone()) }
                     } else if a_name != "" { vals.push(a_name.clone()) }
@@ -399,6 +426,8 @@ pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: M
                         for si in 0..data.args[v.arg].strs.len() { vals.push(data.args[v.arg].strs[si].clone()) }
                     } else if v.take == "sql_reads" || v.take == "sql_writes" {
                         for t in move sql_tables(data.args[v.arg].strs.view_of(), v.take == "sql_writes") { vals.push(t) }
+                    } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
+                        for t in move jpql_tables(data.args[v.arg].strs.view_of(), v.take == "jpql_writes", jpql) { vals.push(t) }
                     } else if v.take == "name" {
                         if a_name != "" { vals.push(a_name.clone()) }
                     } else if a_name != "" { vals.push(a_name.clone()) }

@@ -56,7 +56,7 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafe
         let name = text(x.a)
         grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
     }
-    lean_apply_call(r, mut w, rules, x, p, c, from, mut o, mut st.rules)?
+    lean_apply_call(r, mut w, rules, x, p, c, from, meta, mut o, mut st.rules)?
     lean_repo_link(r, mut w, x, from, c.hit, meta, mut o, mut st.rules)?
 }
 
@@ -137,7 +137,7 @@ priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str,
 }
 
 priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wire.Row, p: grafel.wire.Parts, c: Called,
-    from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    from: u32, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let name = text(x.a)
     if !grafel.linkrules.call_rule_named(rules, name.clone()) { return }
@@ -155,11 +155,12 @@ priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wi
     }
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: name, libs }
-    let applied = grafel.linkrules.apply_call_data(rules, data, mut counts)?
+    let fi = w.fi
+    let applied = grafel.linkrules.apply_call_data_jpql(rules, data, { s => jpql_table(r, meta, fi, s.clone()) }, mut counts)?
     let _ = grafel.linkout.apply_applied(mut o, applied)
 }
 
-priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], annotations: [u64], path: str,
+priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], annotations: [u64], path: str, meta: Meta,
     mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
@@ -169,12 +170,12 @@ priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     }
     for i in 0..annotations.len() {
         let note = grafel.extract.common.note_of(rows[annotations[i]])?
-        lean_annotated(r, mut w, plan, rules, note, on, path, mut o, mut counts)?
+        lean_annotated(r, mut w, plan, rules, note, on, path, meta, mut o, mut counts)?
     }
 }
 
 priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], note: grafel.emit.Note,
-    on: Map<u64, Vec<grafel.emit.Note>>, path: str, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    on: Map<u64, Vec<grafel.emit.Note>>, path: str, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let t = type_at(r, w, note.s)
     if t == grafel.types.NONE { return }
@@ -214,9 +215,11 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     let class_names = super_names(r, t)
     let class_name = get(r.texts, r.types[i].simple)
     let bad: Option<u64> = .None
-    let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, class_names, class_name,
+    let fi = w.fi
+    let applied = grafel.linkrules.apply_annotation_jpql(rules, ready, mine, class_notes, kind, me, class_names, class_name,
         { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-        { j => if kind == "method" && mi != grafel.types.NONE { param_type_name(r, t, mi, j) } else { "" } }, mut counts)?;
+        { j => if kind == "method" && mi != grafel.types.NONE { param_type_name(r, t, mi, j) } else { "" } },
+        { s => jpql_table(r, meta, fi, s.clone()) }, mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     let _ = grafel.linkout.apply_applied(mut o, applied)
     let _ = path

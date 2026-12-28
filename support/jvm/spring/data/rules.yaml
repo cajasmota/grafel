@@ -21,3 +21,21 @@
     native: {flag_arg: nativeQuery, flag_text: native}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: spring-data-query-reads
+  on: method
+  annotations: {Query: {}}
+  vars:
+    table: {args: [value], take: jpql_reads}
+    native: {flag_arg: nativeQuery, flag_value: "false", flag_text: jpql}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: spring-data-query-writes
+  on: method
+  annotations: {Query: {}}
+  vars:
+    table: {args: [value], take: jpql_writes}
+    native: {flag_arg: nativeQuery, flag_value: "false", flag_text: jpql}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

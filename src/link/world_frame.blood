@@ -51,6 +51,9 @@ pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
         if k == 'C' {
             words(mut calls, r.a)
             if call_first_text(r.b) is .Some(t) {
+                for u in grafel.documents.sql_uses(t) {
+                    if class_like(u.table.clone()) { let _ = texts.insert(u.table.clone()) }
+                }
                 if class_like(t.clone()) { let _ = texts.insert(t) }
             }
         }
@@ -62,7 +65,7 @@ pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
     Said { path, package, names, texts, signature, calls, types, funs, imports }
 }
 
-/// The text of the first argument of a call expression, when it is a literal string.
+/// The text of the first argument of a call expression; a part that is no literal is `?`.
 priv fn call_first_text(e: [u8]) -> Option<str> {
     if e.len() == 0 || (e[0] != 'c' && e[0] != 'g') { return .None }
     let p = try { grafel.wire.split(e)? } catch { grafel.wire.Corrupt { .. } => return .None }
@@ -72,12 +75,20 @@ priv fn call_first_text(e: [u8]) -> Option<str> {
     }
     if p.len() < 3 { return .None }
     let a = p.at(2)
-    let arg = e[a.from..a.to]
-    if arg.len() == 0 || arg[0] != 'S' { return .None }
-    let ap = try { grafel.wire.split(arg)? } catch { grafel.wire.Corrupt { .. } => return .None }
-    if ap.len() < 1 { return .None }
-    let t = ap.at(0)
-    .Some(std.text.from_utf8_lossy(arg[t.from..t.to]))
+    let t = literal_text(e[a.from..a.to], 0)
+    if t == "?" { .None } else { .Some(t) }
+}
+
+/// A literal, or literals joined with `+`.
+priv fn literal_text(e: [u8], depth: u32) -> str {
+    if e.len() == 0 || (e[0] != 'S' && e[0] != '+') || depth > 64 { return "?" }
+    let p = try { grafel.wire.split(e)? } catch { grafel.wire.Corrupt { .. } => return "?" }
+    if p.len() < 1 { return "?" }
+    let a = p.at(0)
+    if e[0] == 'S' { return std.text.from_utf8_lossy(e[a.from..a.to]) }
+    if p.len() < 2 { return "?" }
+    let b = p.at(1)
+    "${literal_text(e[a.from..a.to], depth + 1)}${literal_text(e[b.from..b.to], depth + 1)}"
 }
 
 /// A text that can be the name of a class: a capital letter first and no blank.

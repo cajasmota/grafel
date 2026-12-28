@@ -45,3 +45,35 @@
   vars: {table: {arg: 0, take: sql_writes}}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: jpa-query-reads
+  on: call
+  type: jakarta.persistence.EntityManager
+  method: createQuery
+  vars: {table: {arg: 0, take: jpql_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: jpa-query-writes
+  on: call
+  type: jakarta.persistence.EntityManager
+  method: createQuery
+  vars: {table: {arg: 0, take: jpql_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: jpa-query-reads
+  on: call
+  type: javax.persistence.EntityManager
+  method: createQuery
+  vars: {table: {arg: 0, take: jpql_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: jpa-query-writes
+  on: call
+  type: javax.persistence.EntityManager
+  method: createQuery
+  vars: {table: {arg: 0, take: jpql_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
