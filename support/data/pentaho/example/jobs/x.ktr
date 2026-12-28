@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>x job</name>
+  </info>
+  <step>
+    <name>Read x job</name>
+    <type>TableInput</type>
+    <sql>select id from x_job</sql>
+  </step>
+</transformation>

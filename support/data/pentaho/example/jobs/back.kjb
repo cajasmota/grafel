@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job>
+  <name>back</name>
+  <entries>
+    <entry>
+      <name>Backslashes</name>
+      <type>TRANS</type>
+      <filename>${repository_root}\\cubes\\guest\\dim_guest.ktr</filename>
+    </entry>
+  </entries>
+</job>

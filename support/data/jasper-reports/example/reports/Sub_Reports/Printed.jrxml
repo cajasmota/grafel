@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport name="Printed exact">
+  <queryString><![CDATA[select * from printed_exact]]></queryString>
+</jasperReport>

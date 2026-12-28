@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>dim guest</name>
+  </info>
+  <step>
+    <name>Read guest</name>
+    <type>TableInput</type>
+    <sql>select id from cube_guest</sql>
+  </step>
+</transformation>

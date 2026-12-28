@@ -3,21 +3,7 @@ namespace grafel.filetables
 
 /// The file of a name in the text: the last part of its path, without quotes and spaces.
 pub fn name_in(text: str) -> str {
-    let s = text.trim().clone()
-    let start: u64 = 0
-    let i = s.len()
-    while i > 0 {
-        i -= 1
-        if s.byte(i) == '/' {
-            start = i + 1
-            break
-        }
-    }
-    let a = start
-    let z = s.len()
-    while a < z && (s.byte(a) == '"' || s.byte(a) == ' ') { a += 1 }
-    while z > a && (s.byte(z - 1) == '"' || s.byte(z - 1) == ' ') { z -= 1 }
-    s[a..z].clone()
+    grafel.text.after_last(grafel.facts.written_path(text), '/')
 }
 
 fn file_id(rel: str) -> [u8; 16] {
@@ -96,7 +82,7 @@ pub fn files_write(root: str, rules: [FRule], names: [str], out: str) -> grafel.
     }
     for r in refs {
         let cands: Vec<str> = by_base.get_cloned(name_in(r.value.clone())) ?? []
-        if grafel.facts.nearest(cands.view_of(), r.from.clone()) is .Some(i) {
+        if grafel.facts.nearest_written(cands.view_of(), r.from.clone(), r.value.clone()) is .Some(i) {
             let target = cands[i].clone()
             grafel.facts.put_link(mut links, file_id(r.from.clone()), file_id(target), r.kind.clone(), "cdk", r.line)
         }

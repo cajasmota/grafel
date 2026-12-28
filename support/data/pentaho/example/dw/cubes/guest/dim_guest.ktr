@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>guest dim guest</name>
+  </info>
+  <step>
+    <name>Read guest copy</name>
+    <type>TableInput</type>
+    <sql>select id from cube_guest_child</sql>
+  </step>
+</transformation>

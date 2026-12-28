@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job>
+  <name>hold</name>
+  <entries>
+    <entry>
+      <name>Placeholder in the middle</name>
+      <type>TRANS</type>
+      <filename>${repository_root}/cubes/${batch}/dim_guest.ktr</filename>
+    </entry>
+  </entries>
+</job>

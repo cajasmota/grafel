@@ -19,6 +19,34 @@ priv fn shared_folders(a: str, b: str) -> u64 {
     k
 }
 
+/// A written path without its outer quotes and spaces, with backslashes read as slashes.
+pub fn written_path(text: str) -> str {
+    let s = text.trim().clone()
+    let a = 0
+    let z = s.len()
+    while a < z && (s.byte(a) == '"' || s.byte(a) == ' ') { a += 1 }
+    while z > a && (s.byte(z - 1) == '"' || s.byte(z - 1) == ' ') { z -= 1 }
+    s[a..z].clone().replace("\\", "/")
+}
+
+priv fn is_placeholder(part: str) -> bool {
+    part.len() >= 3 && part.byte(0) == '$' && part.byte(1) == '{' && part.byte(part.len() - 1) == '}'
+}
+
+/// How many parts at the end of `path` and the written parts are equal; a placeholder ends the count.
+priv fn equal_tail(path: str, written: [str]) -> u64 {
+    let cp = segments(path)
+    let n = if written.len() < cp.len() { written.len() } else { cp.len() }
+    let k: u64 = 0
+    while k < n {
+        let w = written[written.len() - 1 - k].clone()
+        if is_placeholder(w) { break }
+        if cp[cp.len() - 1 - k] != written[written.len() - 1 - k] { break }
+        k += 1
+    }
+    k
+}
+
 /// The place of the path that shares the longest folder path with `from`; none when two are equally near.
 pub fn nearest(cands: [str], from: str) -> Option<u64> {
     if cands.len() == 0 { return .None }
@@ -34,6 +62,41 @@ pub fn nearest(cands: [str], from: str) -> Option<u64> {
             best = .Some(i)
             tie = false
         } else if d == best_len {
+            tie = true
+        }
+    }
+    if tie { .None } else { best }
+}
+
+/// The place of the path that best fits `written`: most equal parts at the end, then the longest folder path with
+/// `from`, then the folder of `from` itself; none when two are equal in all three.
+pub fn nearest_written(cands: [str], from: str, written: str) -> Option<u64> {
+    if cands.len() == 0 { return .None }
+    let wp = segments(written_path(written))
+    let from_dir = grafel.files.parent(from.clone())
+    let best: Option<u64> = .None
+    let best_tail: u64 = 0
+    let best_shared: u64 = 0
+    let best_away: u64 = 0
+    let have = false
+    let tie = false
+    for i in 0..cands.len() {
+        let c = cands[i].clone()
+        let tail = equal_tail(c.clone(), wp.view_of())
+        let shared = shared_folders(grafel.files.parent(c.clone()), from_dir.clone())
+        let away: u64 = if grafel.files.parent(c.clone()) == from_dir { 0 } else { 1 }
+        let better = !have || tail > best_tail
+            || (tail == best_tail && shared > best_shared)
+            || (tail == best_tail && shared == best_shared && away < best_away)
+        let same = have && tail == best_tail && shared == best_shared && away == best_away
+        if better {
+            best_tail = tail
+            best_shared = shared
+            best_away = away
+            best = .Some(i)
+            have = true
+            tie = false
+        } else if same {
             tie = true
         }
     }
@@ -86,4 +149,23 @@ test "nearest takes the longest shared folder path, none on a tie" {
     assert one == .Some(0)
     let none: Vec<str> = []
     assert nearest(none.view_of(), "src/main.ts") == .None
+}
+
+test "nearest_written takes the most equal parts at the end, then the shared folder path" {
+    let cands = ["dw/cubes/dim_guest.ktr", "dw/cubes_old/dim_guest.ktr", "dw/cubes/guest/dim_guest.ktr"]
+    let main = nearest_written(cands, "jobs/build.kjb", "$${repository_root}/cubes/dim_guest.ktr")
+    assert main == .Some(0)
+    let shared = nearest_written(["a/x.ktr", "b/x.ktr"], "a/main.kjb", "$${root}/x.ktr")
+    assert shared == .Some(0)
+}
+
+test "nearest_written takes the own folder, reads backslashes, and stops at a placeholder" {
+    let few = nearest_written(["jobs/x.ktr", "jobs/sub/x.ktr"], "jobs/run.kjb", "$${Internal.Entry.Current.Directory}/x.ktr")
+    assert few == .Some(0)
+    let back = nearest_written(["dw/cubes/guest/x.ktr", "dw/cubes/x.ktr"], "jobs/back.kjb", "$${root}\\\\cubes\\\\guest\\\\x.ktr")
+    assert back == .Some(0)
+    let tie = nearest_written(["tie/a/x.jrxml", "tie/b/x.jrxml"], "tie/c/ref.jrxml", "x.jrxml")
+    assert tie == .None
+    let stop = nearest_written(["dw/cubes/x.ktr", "dw/cubes_old/x.ktr", "dw/cubes/guest/x.ktr"], "jobs/hold.kjb", "$${root}/cubes/$${batch}/x.ktr")
+    assert stop == .None
 }

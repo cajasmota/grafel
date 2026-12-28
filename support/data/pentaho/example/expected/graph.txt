@@ -1,19 +1,34 @@
 audit.py -IMPORTS-> outside ext:psycopg  :1
+back.kjb -RUNS-> dim_guest.ktr  :8
+build.kjb -RUNS-> dim_guest.ktr  :8
 claims.ktr -READS-> claim_a  :17
 claims.ktr -READS-> claim_status  :12
 claims.ktr -WRITES-> claim_b  :17
 claims.ktr -WRITES-> claim_dim  :30
 claims.ktr -WRITES-> claim_log  :23
+dim_guest.ktr -READS-> cube_guest  :9
+dim_guest.ktr -READS-> cube_guest_child  :9
+dim_guest.ktr -READS-> cube_guest_old  :9
 file audit.py  -:0
+file back.kjb  -:0
+file build.kjb  -:0
 file claims.ktr  -:0
+file dim_guest.ktr  -:0
+file dim_guest.ktr  -:0
+file dim_guest.ktr  -:0
+file hold.kjb  -:0
 file load.kjb  -:0
 file report.kjb  -:0
+file run_x.kjb  -:0
+file x.ktr  -:0
+file x.ktr  -:0
 function save  app/audit.py:4
 load.kjb -READS-> claim_log  :22
 load.kjb -RUNS-> claims.ktr  :12
 load.kjb -RUNS-> report.kjb  :17
 load.kjb -WRITES-> claim_audit  :22
 load.kjb -WRITES-> claim_tmp  :22
+run_x.kjb -RUNS-> x.ktr  :8
 save -CALLS-> outside ext:psycopg.Connection.cursor  :6
 save -CALLS-> outside ext:psycopg.Cursor.execute  :7
 save -CALLS-> outside ext:psycopg.connect  :5
@@ -25,3 +40,10 @@ table claim_dim  -:0
 table claim_log  -:0
 table claim_status  -:0
 table claim_tmp  -:0
+table cube_guest  -:0
+table cube_guest_child  -:0
+table cube_guest_old  -:0
+table x_job  -:0
+table x_sub  -:0
+x.ktr -READS-> x_job  :9
+x.ktr -READS-> x_sub  :9

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transformation>
+  <info>
+    <name>x sub</name>
+  </info>
+  <step>
+    <name>Read x sub</name>
+    <type>TableInput</type>
+    <sql>select id from x_sub</sql>
+  </step>
+</transformation>

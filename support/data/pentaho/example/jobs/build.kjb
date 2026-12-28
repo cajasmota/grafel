@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job>
+  <name>build</name>
+  <entries>
+    <entry>
+      <name>Build guest</name>
+      <type>TRANS</type>
+      <filename>${repository_root}/cubes/dim_guest.ktr</filename>
+    </entry>
+  </entries>
+</job>

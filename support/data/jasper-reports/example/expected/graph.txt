@@ -1,3 +1,8 @@
+Printed.jrxml -READS-> printed_a  :3
+Printed.jrxml -READS-> printed_archive  :3
+Printed.jrxml -READS-> printed_b  :3
+Printed.jrxml -READS-> printed_exact  :3
+Printed.jrxml -READS-> printed_sub  :3
 audit.py -IMPORTS-> outside ext:psycopg  :1
 claims.jrxml -IMPORTS-> Printed.jrxml  :4
 claims.jrxml -READS-> claim_audit  :3
@@ -6,13 +11,17 @@ file Printed.jrxml  -:0
 file Printed.jrxml  -:0
 file Printed.jrxml  -:0
 file Printed.jrxml  -:0
+file Printed.jrxml  -:0
 file audit.py  -:0
 file claims.jrxml  -:0
 file dynamic.jrxml  -:0
 file inlist.jrxml  -:0
+file orders.jrxml  -:0
 file ref.jrxml  -:0
+file windows.jrxml  -:0
 function save  app/audit.py:4
 inlist.jrxml -READS-> claim_status  :3
+orders.jrxml -IMPORTS-> Printed.jrxml  :3
 save -CALLS-> outside ext:psycopg.Connection.cursor  :6
 save -CALLS-> outside ext:psycopg.Cursor.execute  :7
 save -CALLS-> outside ext:psycopg.connect  :5
@@ -20,3 +29,9 @@ save -WRITES-> claim_audit  :7
 table claim_audit  -:7  [psycopg-sql-writes]
 table claim_log  -:0
 table claim_status  -:0
+table printed_a  -:0
+table printed_archive  -:0
+table printed_b  -:0
+table printed_exact  -:0
+table printed_sub  -:0
+windows.jrxml -IMPORTS-> Printed.jrxml  :3

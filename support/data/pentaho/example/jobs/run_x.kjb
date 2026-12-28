@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job>
+  <name>run x</name>
+  <entries>
+    <entry>
+      <name>Run x</name>
+      <type>TRANS</type>
+      <filename>${Internal.Entry.Current.Directory}/x.ktr</filename>
+    </entry>
+  </entries>
+</job>
