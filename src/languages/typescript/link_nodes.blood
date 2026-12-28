@@ -109,8 +109,23 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
             creation_link(mut r, p, rows[i], from, mut o)?
         } else {
             call_link(mut r, p, rules, plain, meta, rows, rows[i], from, mut o, mut st)?
+            callback_row_links(mut r, p, rows[i], from, mut o)?
             route_nav_row(mut r, tables, rows[i], from, mut navs)?
         }
+    }
+    for i in 0..rows.len() {
+        let k = rows[i].k
+        if k != 'F' && k != 'V' { continue }
+        let m = method_at(r, rows[i].s)
+        let from: u32 = 0
+        if m.t != grafel.types.NONE {
+            from = p.fun[m.t.to_u64()][m.i.to_u64()]
+        } else {
+            let t = grafel.extract.common.type_at(r.p, r.fi, rows[i].s)
+            let tk = if t == mod_of(r, fi) { "" } else { r.p.types[t.to_u64()].kind.clone() }
+            if t == mod_of(r, fi) || tk == "object" { from = fid } else { from = p.typ[t.to_u64()] }
+        }
+        callback_row_links(mut r, p, rows[i], from, mut o)?
     }
     for i in 0..rows.len() {
         if rows[i].k != 'K' { continue }

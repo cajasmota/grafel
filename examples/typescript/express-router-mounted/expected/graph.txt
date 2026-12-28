@@ -1,7 +1,10 @@
 arr.js -CALLS-> outside ext:express.Router  :2
 arr.js -IMPORTS-> outside ext:express  :1
+arr.js -MAY_CALL-> first  :5
+arr.js -MAY_CALL-> last  :5
 bare.js -CALLS-> outside ext:express.Router  :2
 bare.js -IMPORTS-> outside ext:express  :1
+bare.js -MAY_CALL-> ping  :4
 claims.js -CALLS-> outside ext:express.Router  :2
 claims.js -IMPORTS-> outside ext:express  :1
 endpoint http:GET:/a/arr  arr.js:5
@@ -109,6 +112,8 @@ server.js -IMPORTS-> handlers.js  :1
 server.js -IMPORTS-> mk.js  :1
 server.js -IMPORTS-> outside ext:express  :1
 server.js -IMPORTS-> users.js  :1
+server.js -MAY_CALL-> list  :18
 type cache  server.js:21
 users.js -CALLS-> outside ext:express.Router  :2
 users.js -IMPORTS-> outside ext:express  :1
+users.js -MAY_CALL-> getUser  :4

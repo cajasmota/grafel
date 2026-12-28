@@ -1,0 +1,191 @@
+/// Links functions handed over by name to the function or module around them.
+namespace grafel.resolve.typescript
+
+priv fn callback_pascal(name: str) -> bool {
+    if name.len() == 0 || name.byte(0) < 'A' || name.byte(0) > 'Z' { return false }
+    if name.len() == 1 { return true }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c >= 'a' && c <= 'z' { return true }
+    }
+    false
+}
+
+priv fn callback_target(mut r: R, e: [u8], pos: u32) -> Option<grafel.types.Hit> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        let x = part(p, 0)?
+        let c = call_target(mut r, [], std.text.from_utf8_lossy(e[x.from..x.to]), pos)?
+        let h = match c.hit { .Some(h) => h, .None => return .None }
+        if callback_pascal(r.p.types[h.t.to_u64()].methods[h.m.to_u64()].name.clone()) { return .None }
+        return .Some(h)
+    }
+    if tag == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return .None }
+        let o = part(p, 0)?
+        let recv = e[o.from..o.to]
+        if recv.len() == 0 || recv[0] != 'v' { return .None }
+        let rp = grafel.wire.split(recv)?
+        let rn = part(rp, 0)?
+        let name = std.text.from_utf8_lossy(recv[rn.from..rn.to])
+        let b = binding(r, r.fi, name)
+        if b.lib != "" || b.f == grafel.types.NONE || b.name != "*" { return .None }
+        let m = part(p, 1)?
+        let c = call_target(mut r, recv, std.text.from_utf8_lossy(e[m.from..m.to]), pos)?
+        let h = match c.hit { .Some(h) => h, .None => return .None }
+        if callback_pascal(r.p.types[h.t.to_u64()].methods[h.m.to_u64()].name.clone()) { return .None }
+        return .Some(h)
+    }
+    .None
+}
+
+priv fn callback_digits(text: str) -> Option<u32> {
+    if text.len() == 0 || text.len() > 9 { return .None }
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    .Some(n.to_u32())
+}
+
+priv fn callback_line_of(e: [u8], fallback: u32) -> u32 fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'o' { return fallback }
+    let parts = grafel.wire.split(e)?
+    if parts.len() == 0 { return fallback }
+    let s = parts.at(parts.len() - 1)
+    let text = std.text.from_utf8_lossy(e[s.from..s.to])
+    if text.len() != 9 { return fallback }
+    match callback_digits(text) {
+        .Some(n) => n,
+        .None => fallback,
+    }
+}
+
+priv fn callback_emit(mut r: R, p: Plan, e: [u8], pos: u32, from: u32, line: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    match callback_target(mut r, e, pos)? {
+        .Some(h) => {
+            let to = p.fun[h.t.to_u64()][h.m.to_u64()]
+            grafel.linkout.out_link(mut o, from, to, 10, 2, line)
+        }
+        .None => {}
+    }
+}
+
+priv fn callback_jsx(mut r: R, p: Plan, e: [u8], parts: grafel.wire.Parts, pos: u32, from: u32, fallback: u32, mut o: grafel.linkout.LOut)
+    fails { grafel.wire.Corrupt }
+{
+    if parts.len() < 4 { return }
+    let ls = parts.at(1)
+    let line = match callback_digits(std.text.from_utf8_lossy(e[ls.from..ls.to])) {
+        .Some(n) => n,
+        .None => fallback,
+    }
+    let cs = parts.at(2)
+    let n = number(e[cs.from..cs.to])
+    let i: u64 = 0
+    while i < n {
+        let ki = 3 + 2 * i
+        let vi = ki + 1
+        if vi >= parts.len() - 1 { break }
+        let vs = parts.at(vi)
+        callback_value(mut r, p, e[vs.from..vs.to], pos, from, line, mut o)?
+        i += 1
+    }
+    let ch = parts.at(parts.len() - 1)
+    callback_value(mut r, p, e[ch.from..ch.to], pos, from, line, mut o)?
+}
+
+priv fn callback_object(mut r: R, p: Plan, e: [u8], parts: grafel.wire.Parts, pos: u32, from: u32, fallback: u32, mut o: grafel.linkout.LOut)
+    fails { grafel.wire.Corrupt }
+{
+    let n = parts.len()
+    let end = if n > 0 {
+        let ls = parts.at(n - 1)
+        let text = std.text.from_utf8_lossy(e[ls.from..ls.to])
+        if text.len() == 9 { n - 1 } else { n }
+    } else { 0 }
+    let line = callback_line_of(e, fallback)?
+    let i: u64 = 0
+    while i + 1 < end {
+        let vs = parts.at(i + 1)
+        callback_value(mut r, p, e[vs.from..vs.to], pos, from, line, mut o)?
+        i += 2
+    }
+}
+
+priv fn callback_value(mut r: R, p: Plan, e: [u8], pos: u32, from: u32, line: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
+    let tag = e[0]
+    if tag == 'v' || tag == 'f' {
+        callback_emit(mut r, p, e, pos, from, line, mut o)?
+        return
+    }
+    let parts = grafel.wire.split(e)?
+    if tag == 'o' {
+        callback_object(mut r, p, e, parts, pos, from, line, mut o)?
+    } else if tag == '[' || tag == '|' {
+        for i in 0..parts.len() {
+            let s = parts.at(i)
+            callback_value(mut r, p, e[s.from..s.to], pos, from, line, mut o)?
+        }
+    } else if tag == 'w' || tag == 'a' {
+        if parts.len() >= 1 {
+            let s = parts.at(0)
+            callback_value(mut r, p, e[s.from..s.to], pos, from, line, mut o)?
+        }
+    } else if tag == 'x' {
+        callback_jsx(mut r, p, e, parts, pos, from, line, mut o)?
+    }
+}
+
+priv fn callback_containers(mut r: R, p: Plan, e: [u8], pos: u32, from: u32, line: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
+    let tag = e[0]
+    let parts = grafel.wire.split(e)?
+    if tag == 'o' {
+        callback_object(mut r, p, e, parts, pos, from, line, mut o)?
+    } else if tag == '[' || tag == '|' {
+        for i in 0..parts.len() {
+            let s = parts.at(i)
+            callback_containers(mut r, p, e[s.from..s.to], pos, from, line, mut o)?
+        }
+    } else if tag == 'w' || tag == 'a' {
+        if parts.len() >= 1 {
+            let s = parts.at(0)
+            callback_containers(mut r, p, e[s.from..s.to], pos, from, line, mut o)?
+        }
+    }
+}
+
+pub fn callback_row_links(mut r: R, p: Plan, x: grafel.wire.Row, from: u32, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    if x.k == 'C' {
+        let inner = unwrapped(x.b)?
+        let from_byte = inner.from
+        let to_byte = inner.to
+        let start = from_byte
+        if to_byte > start && x.b[start] == 'g' {
+            let under = part(grafel.wire.split(x.b[start..to_byte])?, 1)?
+            to_byte = start + under.to
+            start += under.from
+        }
+        let e = x.b[start..to_byte]
+        if e.len() > 0 && e[0] == 'c' {
+            let parts = grafel.wire.split(e)?
+            for i in 2..parts.len() {
+                let s = parts.at(i)
+                callback_value(mut r, p, e[s.from..s.to], x.s, from, x.l, mut o)?
+            }
+        }
+        if x.c.len() > 0 && x.c[0] == 'x' {
+            let parts = grafel.wire.split(x.c)?
+            callback_jsx(mut r, p, x.c, parts, x.s, from, x.l, mut o)?
+        }
+    } else if (x.k == 'F' || x.k == 'V') && x.c.len() > 0 {
+        callback_containers(mut r, p, x.c, x.s, from, x.l, mut o)?
+    }
+}

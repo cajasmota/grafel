@@ -80,6 +80,7 @@ function useFetchPath  src/service.ts:106
 function verbs  src/service.ts:37
 load -REQUESTS-> http:GET:/datastore/{}/r4/AllergyIntolerance/{}  :113
 makeClient -CALLS-> outside ext:axios.default.create  :4
+makeClient -MAY_CALL-> sign  :5
 otherLoad -REQUESTS-> http:GET:/other/Guest/{}  :121
 people -REQUESTS-> http:GET:/datastore/{}/r4/Practitioner  :116
 service.ts -CALLS-> makeClient  :112
