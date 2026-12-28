@@ -1,0 +1,92 @@
+CfnFn -RUNS-> CfnHandler.handleRequest  :7
+CfnHandler -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.create  :5
+CfnHandler.handleRequest -CALLS-> outside ext:java.lang.System.getenv  :9
+CfnHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :8
+CfnHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest.builder  :8
+CfnHandler.handleRequest -SENDS_TO-> CfnQueue  :8
+CfnHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
+CfnHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest  :1
+CfnQueue -PASSES_NAME-> CfnFn  :14
+FnStack -EXTENDS-> outside ext:Stack  :7
+FnStack.constructor -CALLS-> outside ext:node:path.join  :19
+Handler -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.create  :5
+Handler.handleRequest -CALLS-> outside ext:java.lang.System.getenv  :9
+Handler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :8
+Handler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest.builder  :8
+Handler.handleRequest -SENDS_TO-> JavaQueue  :8
+Handler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
+Handler.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest  :1
+JavaFn -RUNS-> Handler.java  :15
+JavaQueue -PASSES_NAME-> JavaFn  :16
+WholeFn -RUNS-> handler  :19
+WholeQueue -PASSES_NAME-> WholeFn  :21
+app.ts -CREATES-> FnStack  :5
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> stack.ts  :1
+fact CfnFn app = template.yaml
+fact CfnFn note = handler=template.yaml:10
+fact CfnFn vars = CFN_QUEUE_URL=CfnQueue
+fact CfnHandler.handleRequest calls left out = 3
+fact CfnHandler.handleRequest file = cfn/CfnHandler.java
+fact CfnHandler.handleRequest for = CfnFn
+fact CfnQueue app = template.yaml
+fact CfnQueue env = CFN_QUEUE_URL
+fact FnStack.constructor calls left out = 1
+fact Handler.handleRequest calls left out = 3
+fact Handler.handleRequest file = a/Handler.java
+fact Handler.handleRequest for = JavaFn
+fact JavaFn app = bin/app.ts
+fact JavaFn app_stages = -
+fact JavaFn note = handler=lib/stack.ts:14
+fact JavaFn path = Fns/JavaFn
+fact JavaFn vars = JAVA_QUEUE=Fns/JavaQueue.queueUrl
+fact JavaQueue app = bin/app.ts
+fact JavaQueue app_stages = -
+fact JavaQueue env = JAVA_QUEUE
+fact JavaQueue path = Fns/JavaQueue
+fact WholeFn app = bin/app.ts
+fact WholeFn app_stages = -
+fact WholeFn note = handler=lib/stack.ts:20
+fact WholeFn path = Fns/WholeFn
+fact WholeFn vars = WHOLE_QUEUE=Fns/WholeQueue.queueUrl
+fact WholeQueue app = bin/app.ts
+fact WholeQueue app_stages = -
+fact WholeQueue env = WHOLE_QUEUE
+fact WholeQueue path = Fns/WholeQueue
+fact handler file = lambdas/whole.ts
+fact handler for = WholeFn
+field CfnHandler.sqs: SqsClient  :4
+field Handler.sqs: SqsClient  :4
+field app.ts.app: -  :0
+field whole.ts.sqs: -  :0
+file CfnHandler.java  -:0
+file Handler.java  -:0
+file app.ts  -:0
+file stack.ts  -:0
+file template.yaml  -:0
+file whole.ts  -:0
+file z-unrelated.ts  -:0
+function CfnHandler.handleRequest  cfn/CfnHandler.java:7  [String]
+function FnStack.constructor  lib/stack.ts:8
+function Handler.handleRequest  a/Handler.java:7  [String]
+function Worker.handler  lambdas/whole.ts:6
+function handler  lambdas/whole.ts:11
+function unrelated  z-unrelated.ts:1
+handler -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :12
+handler -SENDS_TO-> WholeQueue  :12
+job CfnFn  template.yaml:7
+job JavaFn  lib/stack.ts:12
+job WholeFn  lib/stack.ts:18
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+stack.ts -IMPORTS-> outside ext:node:path  :1
+topic CfnQueue  template.yaml:5
+topic JavaQueue  lib/stack.ts:10
+topic WholeQueue  lib/stack.ts:11
+type CfnHandler  cfn/CfnHandler.java:4
+type FnStack  lib/stack.ts:7
+type Handler  a/Handler.java:4
+type Worker  lambdas/whole.ts:5
+whole.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1

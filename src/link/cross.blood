@@ -94,7 +94,7 @@ priv fn sort_of(sub: str) -> (u8, u8) fails { grafel.emit.BadEmit } {
 
 priv fn placed(b: [u8]) -> bool {
     let k = std.text.from_utf8_slice(b) ?? ""
-    k == "rule" || k == "bound" || k == "line" || k == "type"
+    k == "rule" || k == "bound" || k == "line" || k == "type" || k == "target_file"
 }
 
 pub fn span_text(b: [u8], s: grafel.wire.Span) -> str {

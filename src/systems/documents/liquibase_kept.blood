@@ -1,7 +1,7 @@
 /// The Liquibase part of the docs step, kept in `<out>/liquibase.kept` while its change logs keep their stamps.
 namespace grafel.documents
 
-const LQ_KEPT_VERSION: u8 = 2
+const LQ_KEPT_VERSION: u8 = 3
 
 /// The key of the kept output: a version byte, then each change log's path and stamp in sorted order.
 /// None when a change log has no stamp of this run, so nothing is kept.

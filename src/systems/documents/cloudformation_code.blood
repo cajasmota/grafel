@@ -15,7 +15,7 @@ fn cfn_resolve_code(rel: str, handler: str, code_uri: str, runtime: str, code: C
     }
     if rt.starts_with("go") || rt.starts_with("provided") {
         cfn_go_root(dir.clone(), mut seen)
-        if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: dir.clone(), line: 0 } }
+        if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: code.main_files.get_cloned(dir.clone()) ?? dir.clone(), line: 0 } }
         return CfnTarget { id: [0u8;16], text: "?${dir}", file: dir.clone(), line: 0 }
     }
     if rt.starts_with("java") {
@@ -27,7 +27,7 @@ fn cfn_resolve_code(rel: str, handler: str, code_uri: str, runtime: str, code: C
     let ts = cfn_ts_target(dir.clone(), handler.clone(), code, mut seen)
     if ts.id != [0u8;16] { return ts }
     cfn_go_root(dir.clone(), mut seen)
-    if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: dir.clone(), line: 0 } }
+    if code.mains.get_cloned(dir.clone()) is .Some(id) { return CfnTarget { id, text: "", file: code.main_files.get_cloned(dir.clone()) ?? dir.clone(), line: 0 } }
     CfnTarget { id: [0u8;16], text: "?${dir}#${handler}", file: dir.clone(), line: 0 }
 }
 

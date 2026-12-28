@@ -26,7 +26,7 @@ pub struct AwsOut {
 }
 struct Res { id: [u8; 16], sub: str, name: str }
 struct Bound { res: str, stages: str }
-struct Unit { id: str, name: str, task: bool, folder: str, code: str, stages: str, vars: Map<str, Vec<Bound>>, texts: Map<str, Vec<str>> }
+struct Unit { id: str, name: str, task: bool, folder: str, code: str, file: str, stages: str, vars: Map<str, Vec<Bound>>, texts: Map<str, Vec<str>> }
 struct Cloud {
     units: Vec<Unit>
     res: Map<str, Res>
@@ -92,7 +92,7 @@ fn read_cloud(ents: [u8], links: [u8]) -> Cloud fails { grafel.wire.Corrupt } {
                 if eq < line.len() { texts.push_entry(line[0..eq].clone(), line[eq + 1..line.len()].clone()) }
             }
             unit_at.insert(h.clone(), c.units.len())
-            c.units.push(Unit { id: h.clone(), name: name.clone(), task: sub == "task", folder: "", code: "", stages: props.get_cloned("stages") ?? "-", vars: [], texts })
+            c.units.push(Unit { id: h.clone(), name: name.clone(), task: sub == "task", folder: "", code: "", file: "", stages: props.get_cloned("stages") ?? "-", vars: [], texts })
         }
     }
     at = 0
@@ -105,6 +105,7 @@ fn read_cloud(ents: [u8], links: [u8]) -> Cloud fails { grafel.wire.Corrupt } {
             if unit_at.get_cloned(l.from) is .Some(u0) {
                 let u = u0.to_u32()
                 c.units[u.to_u64()].code = l.to.clone()
+                c.units[u.to_u64()].file = l.props.get_cloned("target_file") ?? ""
                 if l.text.starts_with("?") { c.units[u.to_u64()].folder = l.text[1..l.text.len()].clone() }
             }
         }
@@ -230,62 +231,52 @@ fn aws_node_path(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbF
 fn aws_unit_starts(db: bloody.sqlite.Db, c: Cloud) -> Map<str, i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Map<str, i64> = []
     let want: Map<str, bool> = []
-    for ui in 0..c.units.len() { if c.units[ui].code != "" { want.insert(c.units[ui].code.clone(), true) } }
-    if want.len() == 0 { return out }
-    // Files by their identity (name and qualified name are the path).
-    let sf = db.prepare("select fn.id, f.path from file f join node fn on fn.id = f.node where fn.id < 1000000000")?
-    defer sf.finalize()?
-    while sf.step()? {
-        let id = sf.column_i64(0)
-        let path = sf.column_text(1)?.clone()
-        let fid = grafel.steps.entity_id("SCOPE.Component", path.clone(), path, "")
-        let h = grafel.wire.hex(fid)
-        if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
+    let files: Map<str, bool> = []
+    let whole: Map<str, bool> = []
+    for ui in 0..c.units.len() {
+        let u = c.units[ui]
+        // All zeros: the link names no target, so there is nothing to look for.
+        if u.code == "" || u.code == grafel.wire.hex([0u8; 16]) { continue }
+        if u.file != "" {
+            want.insert(u.code.clone(), true)
+            files.insert(u.file.clone(), true)
+        } else {
+            whole.insert(u.code.clone(), true)
+        }
+    }
+    if want.len() == 0 {
+        if whole.len() == 0 { return out }
+        return aws_unit_starts_whole(db, whole)?
     }
     // Classes by id, for the shown name of their methods, read only along an owner chain.
     let owner_q = db.prepare("select name, owner from node where id = ?1 and kind = 3")?
     defer owner_q.finalize()?
-    // Functions, with the same identity grafel.steps.identity gives them.
-    let sq = db.prepare("select n.id, n.name, n.extra, n.owner, f.path, ff.form, ff.extra from node n join file f on f.node = n.file join node ff on ff.id = f.node where n.kind = 4 order by n.id")?
+    let sf = db.prepare("select fn.id, f.path from file f join node fn on fn.id = f.node where f.path = ?1 and fn.id < 1000000000")?
+    defer sf.finalize()?
+    let sq = db.prepare("select n.id, n.name, n.extra, n.owner, f.path, ff.form, ff.extra from node n join file f on f.node = n.file join node ff on ff.id = f.node where n.kind = 4 and f.path = ?1 order by n.id")?
     defer sq.finalize()?
-    while sq.step()? {
-        let id = sq.column_i64(0)
-        let name = sq.column_text(1)?.clone()
-        let extra = if sq.column_is_null(2) { "".clone() } else { sq.column_text(2)?.clone() }
-        let owner = sq.column_i64(3)
-        let path = sq.column_text(4)?.clone()
-        let lang = sq.column_i64(5)
-        let file_extra = if sq.column_is_null(6) { "".clone() } else { sq.column_text(6)?.clone() }
-        let shown = name.clone()
-        let o = owner
-        let steps: u64 = 0
-        while o > 0 && steps < 20 {
-            owner_q.bind_i64(1, o)?
-            if !owner_q.step()? {
-                owner_q.reset()?
-                break
-            }
-            let cname = owner_q.column_text(0)?.clone()
-            let cowner = owner_q.column_i64(1)
-            owner_q.reset()?
-            shown = "${cname}.$shown"
-            o = cowner
-            steps += 1
+    let names: Vec<str> = []
+    for f in files.keys_view() { names.push(f.clone()) }
+    names.sort_by { a, b => a.cmp(b) }
+    for file in names {
+        sf.bind_text(1, file.clone())?
+        while sf.step()? {
+            let id = sf.column_i64(0)
+            let path = sf.column_text(1)?.clone()
+            let fid = grafel.steps.entity_id("SCOPE.Component", path.clone(), path, "")
+            let h = grafel.wire.hex(fid)
+            if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
         }
-        let q = ""
-        if lang == 1 || lang == 4 {
-            q = if lang == 1 || file_extra.len() > 0 { "${file_extra}.$shown" } else { shown.clone() }
-            if lang == 1 { q = "$q($extra)" }
-        } else if extra != "" {
-            q = extra.clone()
-        } else if lang == 5 {
-            q = "${file_extra}.$shown"
-        } else {
-            q = "${path}#$shown"
+        sf.reset()?
+        sq.bind_text(1, file)?
+        while sq.step()? { aws_start_add(sq, owner_q, want, mut out)? }
+        sq.reset()?
+    }
+    if whole.len() > 0 {
+        let more = aws_unit_starts_whole(db, whole)?
+        for k in more.keys_view() {
+            if !out.contains(k.clone()) { out.insert(k.clone(), more.get_cloned(k.clone()) ?? 0) }
         }
-        let fid = grafel.steps.entity_id("SCOPE.Operation", shown, path.clone(), q)
-        let h = grafel.wire.hex(fid)
-        if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
     }
     out
 }

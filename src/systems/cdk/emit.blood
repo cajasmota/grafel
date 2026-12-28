@@ -2,7 +2,7 @@
 namespace grafel.cdk
 
 /// A function of a language that code can be run from: its id, by `file#name`, by file, and Go's `main` by folder.
-struct World { ops: Map<str, [u8; 16]>, files: Map<str, [u8; 16]>, mains: Map<str, [u8; 16]>, java: Map<str, str>, names: Vec<str> }
+struct World { ops: Map<str, [u8; 16]>, files: Map<str, [u8; 16]>, mains: Map<str, [u8; 16]>, main_files: Map<str, str>, java: Map<str, str>, names: Vec<str> }
 
 fn read_entities(mut w: World, path: str, lang: str) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let b = std.sys.Fs.read(path)?
@@ -40,7 +40,7 @@ fn read_entities(mut w: World, path: str, lang: str) needs { std.sys.Fs } fails 
             if !w.ops.contains(key) { w.ops.insert(key, id) }
             if lang == "go" && "$name" == "main" {
                 let d = grafel.files.parent("$file")
-                if !w.mains.contains(d) { w.mains.insert(d, id) }
+                if !w.mains.contains(d.clone()) { w.mains.insert(d.clone(), id); w.main_files.insert(d, file.clone()) }
             }
         }
     }
@@ -67,8 +67,8 @@ fn read_part(mut w: World, dir: str, lang: str) needs { std.sys.Fs } fails { std
         let key = "$file#$n"
         if !w.ops.contains(key) { w.ops.insert(move key, x.id) }
         if lang == "go" && n == "main" {
-            let d = grafel.files.parent(file)
-            if !w.mains.contains(d) { w.mains.insert(move d, x.id) }
+            let d = grafel.files.parent(file.clone())
+            if !w.mains.contains(d.clone()) { w.mains.insert(d.clone(), x.id); w.main_files.insert(d, file.clone()) }
         }
     }
 }
@@ -103,7 +103,7 @@ fn entity_of(it: It, st: Stages, r: u32, app: str) -> grafel.emit.Entity {
 struct Edge {
     from: [u8; 16], to: [u8; 16], from_ref: str, to_ref: str, text: str, kind: str, file: str, line: u32, cond: str
     note: str, env: str, state: str, pos: str, filter: str, also: str, app: str
-    stage: str, maybe: str
+    stage: str, maybe: str, target_file: str
 }
 
 struct Made { id: [u8; 16], e: grafel.emit.Entity, kind: str, imp: str, app: str, stage: str, maybe: str, all: str, settings: Vec<(str, str)> }
@@ -183,6 +183,7 @@ fn put_edge(mut out: std.bytes.Bytes, e: Edge) {
     props.push(("stages", if e.stage == "" { "-" } else { e.stage.clone() }))
     if e.maybe != "" { props.push(("maybe", e.maybe.clone())) }
     if e.state != "" { props.push(("state", e.state.clone())) }
+    if e.target_file != "" { props.push(("target_file", e.target_file.clone())) }
     props.push(("when", if e.cond == "" { "always" } else { e.cond.clone() }))
     grafel.wire.put_uvarint(mut body, props.len())
     for i in 0..props.len() {
@@ -237,15 +238,15 @@ fn answer(w: World, q: Query) -> Option<[u8; 16]> {
     if q.kind == 1 { ask_handler(w, q.a, q.b) } else if q.kind == 2 { ask_main(w, q.a) } else { ask_java(w, q.a, q.b) }
 }
 
-struct Runs { id: [u8; 16], text: str, note: str }
+struct Runs { id: [u8; 16], text: str, note: str, file: str }
 
-fn found(id: [u8; 16], note: str) -> Runs { Runs { id, text: "", note: note.clone() } }
-fn lost(text: str, note: str) -> Runs { Runs { id: [0u8; 16], text: "?$text", note: note.clone() } }
+fn found(id: [u8; 16], file: str, note: str) -> Runs { Runs { id, text: "", note: note.clone(), file: file.clone() } }
+fn lost(text: str, note: str) -> Runs { Runs { id: [0u8; 16], text: "?$text", note: note.clone(), file: "".clone() } }
 
 fn handler_in(mut l: Load, w: World, file: str, name: str, note: str) -> Option<Runs> {
     let got = ask_handler(w, file, name)
     l.asked.push(Query { kind: 1, a: file.clone(), b: name.clone(), id: got })
-    if got is .Some(id) { return .Some(found(id, note)) }
+    if got is .Some(id) { return .Some(found(id, file.clone(), note)) }
     .None
 }
 
@@ -254,14 +255,14 @@ fn handler_op_in(mut l: Load, w: World, file: str, name: str, note: str) -> Opti
     l.asked.push(Query { kind: 1, a: file.clone(), b: name.clone(), id: got })
     if !w.ops.contains("$file#$name") { return .None }
     let .Some(id) = got else { return .None }
-    .Some(found(id, note))
+    .Some(found(id, file.clone(), note))
 }
 
 fn go_main(mut l: Load, w: World, dir: str, note: str) -> Option<Runs> {
     let d = if dir.ends_with(".go") { grafel.files.parent(dir) } else { dir.clone() }
-    let got = ask_main(w, d)
-    l.asked.push(Query { kind: 2, a: d, b: "", id: got })
-    if got is .Some(id) { return .Some(found(id, note)) }
+    let got = ask_main(w, d.clone())
+    l.asked.push(Query { kind: 2, a: d.clone(), b: "", id: got })
+    if got is .Some(id) { return .Some(found(id, w.main_files.get_cloned(d) ?? "", note)) }
     .None
 }
 
@@ -378,9 +379,9 @@ fn runs_of(mut it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.F
         let method = if parts.len() > 1 { parts[1].clone() } else { "handleRequest" }
         let want = parts[0].replace(".", "/")
         let class = grafel.text.after_last(parts[0], '.')
-        let got = ask_java(w, want, "$class.$method")
+        let got = ask_java(w, want.clone(), "$class.$method")
         l.asked.push(Query { kind: 3, a: want.clone(), b: "$class.$method", id: got })
-        if got is .Some(id) { return found(id, note) }
+        if got is .Some(id) { return found(id, w.java.get_cloned(want) ?? "", note) }
         return lost("$want.java#$method", note)
     }
     let go = c.runtime.starts_with("GO") || c.runtime.starts_with("PROVIDED")
@@ -428,6 +429,7 @@ fn edge(a: End, b: End, kind: str, file: str, line: u32, cond: str, note: str, a
     Edge {
         from: a.id, to: b.id, from_ref: a.name.clone(), to_ref: b.name.clone(), text: "", kind: kind.clone(), file: file.clone(), line,
         cond: cond.clone(), note: note.clone(), env: "", state: "", pos: "", filter: "", also: "", app: app.clone(), stage: "", maybe: "",
+        target_file: "",
     }
 }
 
@@ -524,6 +526,7 @@ fn emit_app(mut it: It, mut l: Load, w: World, app: str, mut pool: Pool) -> u64
         let file = it.files[it.codes[i].file.to_u64()].clone()
         let e = edge(End { id: from, name: "" }, End { id: target.id, name: "" }, "RUNS", file, it.codes[i].line, cond, target.note, app)
         e.text = target.text.clone()
+        e.target_file = target.file.clone()
         e.stage = st.stage[r.to_u64()].clone()
         if cond != "" { e.maybe = if e.stage == "" { "?" } else { e.stage.clone() } }
         pool.edges.push(move e)
@@ -739,6 +742,7 @@ fn Edge.clone_edge(e: Edge) -> Edge {
         from: e.from, to: e.to, from_ref: e.from_ref.clone(), to_ref: e.to_ref.clone(), text: e.text.clone(), kind: e.kind.clone(),
         file: e.file.clone(), line: e.line, cond: e.cond.clone(), note: e.note.clone(), env: e.env.clone(), state: e.state.clone(),
         pos: e.pos.clone(), filter: e.filter.clone(), also: e.also.clone(), app: e.app.clone(), stage: e.stage.clone(), maybe: e.maybe.clone(),
+        target_file: e.target_file.clone(),
     }
 }
 

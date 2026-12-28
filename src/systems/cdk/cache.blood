@@ -2,7 +2,7 @@
 namespace grafel.cdk
 
 /// The key of the kept result of a CDK app, which `program` clears when it changes.
-pub const CROSS_FORMAT: u64 = 6
+pub const CROSS_FORMAT: u64 = 7
 
 /// What one app gave, and what it was made from.
 struct AppOut { pool: Pool, total: u64, reports: Vec<(str, u64)>, files: Vec<(str, str)>, inputs: Vec<str>, asked: Vec<Query>, ints: Vec<Integration> }
@@ -207,7 +207,8 @@ fn save_app(path: str, key: [u8; 32], x: AppOut) needs { std.sys.Clock, std.sys.
         grafel.wire.put_uvarint(mut o, x.pool.edges[i].line.to_u64())
         let e = x.pool.edges[i].clone_edge()
         for s in [e.from_ref.clone(), e.to_ref.clone(), e.text.clone(), e.kind.clone(), e.file.clone(), e.cond.clone(), e.note.clone(),
-            e.env.clone(), e.state.clone(), e.pos.clone(), e.filter.clone(), e.also.clone(), e.app.clone(), e.stage.clone(), e.maybe.clone()] {
+            e.env.clone(), e.state.clone(), e.pos.clone(), e.filter.clone(), e.also.clone(), e.app.clone(), e.stage.clone(), e.maybe.clone(),
+            e.target_file.clone()] {
             put_text(mut o, s)
         }
     }
@@ -293,11 +294,11 @@ priv fn read_app(all: [u8], key: [u8; 32]) -> Option<AppOut> fails { grafel.wire
         let to = get_id(b, mut at)?
         let line = grafel.wire.get_uvarint(b, mut at)?.to_u32()
         let t: Vec<str> = []
-        for _ in 0..15 { t.push(get_text(b, mut at)?) }
+        for _ in 0..16 { t.push(get_text(b, mut at)?) }
         x.pool.edges.push(Edge {
             from, to, line, from_ref: t[0].clone(), to_ref: t[1].clone(), text: t[2].clone(), kind: t[3].clone(), file: t[4].clone(),
             cond: t[5].clone(), note: t[6].clone(), env: t[7].clone(), state: t[8].clone(), pos: t[9].clone(), filter: t[10].clone(),
-            also: t[11].clone(), app: t[12].clone(), stage: t[13].clone(), maybe: t[14].clone(),
+            also: t[11].clone(), app: t[12].clone(), stage: t[13].clone(), maybe: t[14].clone(), target_file: t[15].clone(),
         })
     }
     if at != b.len() { return .None }

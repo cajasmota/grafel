@@ -93,7 +93,7 @@ fn docs_classes_read(path: str) -> Map<str, DocClass>
 {
     let raw = grafel.files.unseal(path)?
     let b = raw.view_of()
-    if !b.starts_with(b"GPDC1") { fail grafel.wire.Corrupt { at: 0 } }
+    if !b.starts_with(b"GPDC2") { fail grafel.wire.Corrupt { at: 0 } }
     let at: u64 = 5
     let n = grafel.wire.get_uvarint(b, mut at)?
     let out: Map<str, DocClass> = []
@@ -125,7 +125,7 @@ fn docs_classes_save(path: str, m: Map<str, DocClass>) needs { std.sys.Clock, st
     for k in m.keys_view() { keys.push(k.clone()) }
     keys.sort_by { a, b => a.cmp(b) }
     let b = std.bytes.Bytes.new()
-    b.push_str("GPDC1")
+    b.push_str("GPDC2")
     grafel.wire.put_uvarint(mut b, keys.len())
     for k in keys {
         grafel.wire.put_str(mut b, std.bytes.of_str(k.clone()))

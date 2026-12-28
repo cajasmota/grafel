@@ -1,0 +1,66 @@
+/// The identity of the functions a Lambda runs, looked up for the files the links name.
+namespace grafel.values
+
+fn aws_start_add(sq: bloody.sqlite.Stmt, owner_q: bloody.sqlite.Stmt, want: Map<str, bool>, mut out: Map<str, i64>)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let id = sq.column_i64(0)
+    let name = sq.column_text(1)?.clone()
+    let extra = if sq.column_is_null(2) { "".clone() } else { sq.column_text(2)?.clone() }
+    let owner = sq.column_i64(3)
+    let path = sq.column_text(4)?.clone()
+    let lang = sq.column_i64(5)
+    let file_extra = if sq.column_is_null(6) { "".clone() } else { sq.column_text(6)?.clone() }
+    let shown = name.clone()
+    let o = owner
+    let steps: u64 = 0
+    while o > 0 && steps < 20 {
+        owner_q.bind_i64(1, o)?
+        if !owner_q.step()? {
+            owner_q.reset()?
+            break
+        }
+        let cname = owner_q.column_text(0)?.clone()
+        let cowner = owner_q.column_i64(1)
+        owner_q.reset()?
+        shown = "${cname}.$shown"
+        o = cowner
+        steps += 1
+    }
+    let q = ""
+    if lang == 1 || lang == 4 {
+        q = if lang == 1 || file_extra.len() > 0 { "${file_extra}.$shown" } else { shown.clone() }
+        if lang == 1 { q = "$q($extra)" }
+    } else if extra != "" {
+        q = extra.clone()
+    } else if lang == 5 {
+        q = "${file_extra}.$shown"
+    } else {
+        q = "${path}#$shown"
+    }
+    let fid = grafel.steps.entity_id("SCOPE.Operation", shown, path.clone(), q)
+    let h = grafel.wire.hex(fid)
+    if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
+}
+
+fn aws_unit_starts_whole(db: bloody.sqlite.Db, want: Map<str, bool>) -> Map<str, i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Map<str, i64> = []
+    // Files by their identity (name and qualified name are the path).
+    let sf = db.prepare("select fn.id, f.path from file f join node fn on fn.id = f.node where fn.id < 1000000000")?
+    defer sf.finalize()?
+    while sf.step()? {
+        let id = sf.column_i64(0)
+        let path = sf.column_text(1)?.clone()
+        let fid = grafel.steps.entity_id("SCOPE.Component", path.clone(), path, "")
+        let h = grafel.wire.hex(fid)
+        if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
+    }
+    // Classes by id, for the shown name of their methods, read only along an owner chain.
+    let owner_q = db.prepare("select name, owner from node where id = ?1 and kind = 3")?
+    defer owner_q.finalize()?
+    // Functions, with the same identity grafel.steps.identity gives them.
+    let sq = db.prepare("select n.id, n.name, n.extra, n.owner, f.path, ff.form, ff.extra from node n join file f on f.node = n.file join node ff on ff.id = f.node where n.kind = 4 order by n.id")?
+    defer sq.finalize()?
+    while sq.step()? { aws_start_add(sq, owner_q, want, mut out)? }
+    out
+}
