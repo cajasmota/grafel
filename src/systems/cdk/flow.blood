@@ -415,6 +415,15 @@ fn parse_definition(mut it: It, text: [u8]) -> u32 {
     }
 }
 
+/// The definition in a file, or undefined with the reason reported.
+fn definition_file(mut it: It, mut l: Load, path: str) -> u32 needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
+    let .Some(data) = input(mut l, path)? else { report(mut it, "a workflow definition file that is missing"); return V_UNDEF }
+    let clean = strip_json(data.view_of())
+    let def = parse_definition(mut it, clean.view_of())
+    if get(it, def) is .Undef { report(mut it, "a workflow definition that is not JSON") }
+    def
+}
+
 fn read_machine(mut it: It, mut l: Load, r: u32) needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
     let i = r.to_u64()
     let f = it.res[i].fields
@@ -441,10 +450,8 @@ fn read_machine(mut it: It, mut l: Load, r: u32) needs { std.sys.Fs , grafel.pla
         }
         if key.ends_with(".fromFile") {
             let .Some(path) = code_path(it, a0) else { report(mut it, "a workflow definition file whose path is not known"); return }
-            let .Some(data) = input(mut l, path)? else { report(mut it, "a workflow definition file that is missing"); return }
-            let clean = strip_json(data.view_of())
-            def = parse_definition(mut it, clean.view_of())
-            if get(it, def) is .Undef { report(mut it, "a workflow definition that is not JSON"); return }
+            def = definition_file(mut it, mut l, path)?
+            if get(it, def) is .Undef { return }
         } else if key.ends_with(".fromString") {
             def = a0
         }
@@ -455,6 +462,10 @@ fn read_machine(mut it: It, mut l: Load, r: u32) needs { std.sys.Fs , grafel.pla
         subs = arg(args, 1)
     }
     if it.stringified.get_cloned(def) is .Some(whole) { def = whole }
+    if get(it, def) is .Doc(d) {
+        def = definition_file(mut it, mut l, it.docs[d.to_u64()].file.clone())?
+        if get(it, def) is .Undef { return }
+    }
     if known_str(it, def) is .Some(text) {
         let b = std.bytes.of_str(text)
         def = parse_definition(mut it, b.view_of())

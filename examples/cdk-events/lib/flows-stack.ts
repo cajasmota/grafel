@@ -29,6 +29,12 @@ export class FlowsStack extends Stack {
       roleArn: 'arn:aws:iam::111111111111:role/flows',
       definitionString: Fn.sub(require('fs').readFileSync('flows/none.json', 'utf8'), {}),
     });
+    const definition = require('fs').readFileSync(path.join(__dirname, '../flows/returns.asl.json'));
+    const returnsAsText = new CfnStateMachine(this, 'ReturnsAsText', {
+      roleArn: 'arn:aws:iam::111111111111:role/flows',
+      definitionString: definition.toString(),
+      definitionSubstitutions: { RefundArn: refundFn.functionArn, NoticeUrl: notices.queueUrl },
+    });
     const returnsFromFile = new StateMachine(this, 'ReturnsFlow', {
       definitionBody: DefinitionBody.fromFile(path.join(__dirname, '../flows/returns.asl.json')),
       definitionSubstitutions: { RefundArn: refundFn.functionArn, NoticeUrl: notices.queueUrl },

@@ -272,7 +272,7 @@ fn method_call(mut it: It, o: u32, name: str, args: [u32], n: u32) -> u32 {
             if name == "call" { return invoke(mut it, o, rest_args(args), arg(args, 0)) }
             unk(mut it, name)
         }
-        .Doc(_) => if name == "getSpec" { o } else { unk(mut it, name) },
+        .Doc(_) => if name == "getSpec" || name == "toString" { o } else { unk(mut it, name) },
         _ => {
             // A list method on something unknown still runs its function once: what it makes is there.
             if name == "forEach" || name == "map" || name == "flatMap" {
