@@ -5,14 +5,15 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     if !aws_may_call(name.clone(), aws) { return [] }
     let norm0 = lib_lower(name.replace("_", ""))
     let lang = at(mut ld, ix, fsi).lang.clone()
-    let norm = if lang == "go" && norm0.ends_with("withcontext") { norm0[0..norm0.len() - 11].clone() } else { norm0 }
+    let suffix = grafel.languages.call_context_suffix(lang.clone())
+    let norm = if suffix != "" && norm0.ends_with(suffix.clone()) { norm0[0..norm0.len() - suffix.len()].clone() } else { norm0 }
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let client_ok = if recv != NO_KID { aws_receiver_is_client(ix, mut ld, aws, recv, fsi, fi) } else { false }
     let inputs: Option<u32> = .None
     let op_i: Option<u32> = .None
     let cmd_node: u32 = NO_KID
-    if lang == "java" && recv != NO_KID {
+    if grafel.languages.typed_receiver_clients(lang.clone()) && recv != NO_KID {
         if expr_type_name(ix, mut ld, fsi, fi, recv) is .Some(ty) {
             for tpl in aws.templates {
                 if tpl.0 == ty && tpl.1.contains(name.clone()) {
@@ -66,11 +67,11 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         }
     }
     if op_i is .None {
-        if recv != NO_KID && lang != "go" {
+        if recv != NO_KID && grafel.languages.receiver_handle_calls(lang.clone()) {
             let hrows = lib_aws_handle(mut st, ix, mut ld, tails, aws, n, fsi, fi)
             if hrows.len() > 0 { return hrows }
         }
-        let go_input = if lang == "go" && !client_ok { aws_go_call_input(ix, mut ld, aws, n, fsi, fi) } else { false }
+        let go_input = if grafel.languages.positional_call_input(lang.clone()) && !client_ok { aws_go_call_input(ix, mut ld, aws, n, fsi, fi) } else { false }
         if client_ok || go_input { op_i = lib_find_op(aws, norm.clone()) }
         let pos: Vec<u32> = []
         let kw: Vec<(str, u32)> = []
@@ -135,14 +136,14 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
                         }
                         if inputs is .None {
                             let lang = at(mut ld, ix, fsi).lang.clone()
-                            if lang == "go" && pos.len() > 2 && val_kind(st.vs, pos[pos.len() - 1]) != K_O { return [] }
+                            if grafel.languages.positional_call_input(lang.clone()) && pos.len() > 2 && val_kind(st.vs, pos[pos.len() - 1]) != K_O { return [] }
                             let os_: Vec<u32> = []
                             for p in pos {
                                 let pk = val_kind(st.vs, p)
                                 if pk == K_O || pk == K_P { os_.push(p) }
                             }
                             let inp: Option<u32> = .None
-                            if lang == "go" && pos.len() > 1 {
+                            if grafel.languages.positional_call_input(lang.clone()) && pos.len() > 1 {
                                 let lastp = pos[pos.len() - 1]
                                 if val_kind(st.vs, lastp) != K_U {
                                     inp = .Some(lastp)
@@ -166,7 +167,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     let ev = lib_aws_event(mut st, ix, mut ld, tails, n, fsi, fi, op.service.clone())
     let out: Vec<LRow> = []
     let mut_line: u32 = 0
-    if lang == "go" {
+    if grafel.languages.input_line_from_struct(lang.clone()) {
         mut_line = lib_go_input_line(ix, mut ld, fsi, fi, kids.view_of(), op.op.clone(), 0)
     } else if cmd_node != NO_KID {
         mut_line = at(mut ld, ix, fsi).tree.nodes[cmd_node.to_u64()].line
@@ -206,11 +207,11 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         if v == undef(mut st.vs) && op.dflt != "" { v = lib_s(mut st, op.dflt.clone()) }
         if v == undef(mut st.vs) {
             let ok = val_kind(st.vs, one)
-            if lang == "java" && (ok == K_S || ok == K_SET) { v = one } else { continue }
+            if grafel.languages.plain_string_address(lang.clone()) && (ok == K_S || ok == K_SET) { v = one } else { continue }
         }
         out.push(LRow { gives: "aws", verb: lib_s(mut st, op.op.clone()), addr: v, lib: "aws ${op.service}", line: mut_line, event: ev.clone(), handler: NONE, when: NONE })
     }
-    if lang == "go" && op.service == "events" && op.op == "PutEvents" && out.len() > 0 {
+    if grafel.languages.batch_event_entry_line(lang.clone()) && op.service == "events" && op.op == "PutEvents" && out.len() > 0 {
         let root = lib_fn_root(ix, mut ld, fsi, fi)
         let entry_line: u32 = 0
         let stack: Vec<u32> = [root]

@@ -1,0 +1,146 @@
+/// What each language says about the shape of its code for the value follower.
+namespace grafel.languages
+
+/// The suffix a call name may carry for a context, and that does not name the operation.
+pub fn call_context_suffix(lang: str) -> str {
+    match lang {
+        "go" => "withcontext",
+        _ => "",
+    }
+}
+
+/// Whether a typed receiver can name a client through the call templates.
+pub fn typed_receiver_clients(lang: str) -> bool {
+    match lang {
+        "java" => true,
+        _ => false,
+    }
+}
+
+/// Whether a call on a receiver may be a handle operation.
+pub fn receiver_handle_calls(lang: str) -> bool {
+    match lang {
+        "go" => false,
+        _ => true,
+    }
+}
+
+/// Whether a call passes its input as a positional argument and the last one is the input.
+pub fn positional_call_input(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
+/// Whether the line of the input comes from its struct literal, not from the call.
+pub fn input_line_from_struct(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
+/// Whether a plain string or set value can stand as the address when the key is missing.
+pub fn plain_string_address(lang: str) -> bool {
+    match lang {
+        "java" => true,
+        _ => false,
+    }
+}
+
+/// Whether a batch event call also gives rows at the line of each entry literal.
+pub fn batch_event_entry_line(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
+/// Whether a method's receiver is a name in scope in its body.
+pub fn methods_have_receivers(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
+/// Whether strings may hold placeholders that are looked up in the settings.
+pub fn text_placeholders(lang: str) -> bool {
+    match lang {
+        "java" => true,
+        _ => false,
+    }
+}
+
+/// Whether a class is found by its name and a type by its full dotted name.
+pub fn class_names_resolve(lang: str) -> bool {
+    match lang {
+        "java" => true,
+        _ => false,
+    }
+}
+
+/// Whether a declared type name gives a value that can be read for its fields.
+pub fn types_are_receivers(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
+/// Whether a name not found in the file can be a package-level name.
+pub fn package_level_names(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
+/// Whether the ambients `fetch`, `window` and `globalThis` are names of the language.
+pub fn web_globals(lang: str) -> bool {
+    match lang {
+        "typescript" => true,
+        _ => false,
+    }
+}
+
+/// Whether an import name is the last part of its dotted module.
+pub fn import_key_dotted_tail(lang: str) -> bool {
+    match lang {
+        "java" => true,
+        _ => false,
+    }
+}
+
+/// Whether an import name is its alias or the last part of its module path.
+pub fn import_key_path_tail(lang: str) -> bool {
+    match lang {
+        "go" => true,
+        _ => false,
+    }
+}
+
+/// Whether the saved tree has no types and they must come from the scope facts.
+pub fn trees_lack_types(lang: str) -> bool {
+    match lang {
+        "typescript" => true,
+        _ => false,
+    }
+}
+
+/// Whether the first parameter of a method is an implicit `self` or `cls`.
+pub fn implicit_receiver_param(lang: str) -> bool {
+    match lang {
+        "python" => true,
+        _ => false,
+    }
+}
+
+/// Whether a field written without a value still declares a field.
+pub fn declares_unset_fields(lang: str) -> bool {
+    match lang {
+        "python" => false,
+        _ => true,
+    }
+}

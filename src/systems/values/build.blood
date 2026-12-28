@@ -26,9 +26,9 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
     }
     for im in 0..ix.imports[si.to_u64()].len() {
         let (a, b, c) = ix_import_at(ix, si, im)
-        if m.lang == "java" {
+        if grafel.languages.import_key_dotted_tail(m.lang.clone()) {
             m.imports.insert(last_part(a.clone(), "."), (a, "*".clone()))
-        } else if m.lang == "go" {
+        } else if grafel.languages.import_key_path_tail(m.lang.clone()) {
             let key = if a != "" { a.clone() } else { last_part(without_vn(b.clone()), "/") }
             m.imports.insert(key, (b, "*".clone()))
         } else {
@@ -43,7 +43,7 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
     m.has_offer = model_has_offer(m, ix.offers)
     build_tree_model(mut m)
     // Only the saved TypeScript trees lack the types; the others have them already.
-    if m.lang == "typescript" {
+    if grafel.languages.trees_lack_types(m.lang.clone()) {
         apply_fact_types(mut m, ix.scoped_fields[si.to_u64()], ix.scoped_vars[si.to_u64()])
     }
     m.fns[0].gid = src.node
@@ -139,8 +139,8 @@ fn func(mut m: FileModel, node: u32, parent: u32, name: str, cls: u32) -> u32 {
             let cname = tree_name(m.tree, c)
             let caux = tree_aux(m.tree, c)
             let naux = tree_aux(m.tree, node)
-            if m.lang == "python" && i == 0 && (cname == "self" || cname == "cls") && cls != NONE { continue }
-            if m.lang == "go" && naux != "" && i == 0 && m.fns[fi.to_u64()].params.len() == 0 && caux == naux {
+            if grafel.languages.implicit_receiver_param(m.lang.clone()) && i == 0 && (cname == "self" || cname == "cls") && cls != NONE { continue }
+            if grafel.languages.methods_have_receivers(m.lang.clone()) && naux != "" && i == 0 && m.fns[fi.to_u64()].params.len() == 0 && caux == naux {
                 m.fns[fi.to_u64()].recv = cname
                 continue
             }
@@ -209,9 +209,8 @@ fn klass(mut m: FileModel, node: u32, scope: u32, name: str) -> u32 {
                     put_class_field(mut m, ci, fname, FieldDef { is_param: false, param: 0, node: first, scope: scope })
                     walk(mut m, first, scope, "", ci)
                 }
-            } else if m.lang != "python" {
+            } else if grafel.languages.declares_unset_fields(m.lang.clone()) {
                 put_class_field(mut m, ci, fname, FieldDef { is_param: false, param: 0, node: NO_KID, scope: scope })
-            } else if m.lang == "python" {
             }
         } else if ck == KIND_FUNCTION {
             let fname = tree_name(m.tree, c)
@@ -318,8 +317,6 @@ fn walk(mut m: FileModel, n: u32, f: u32, holder: str, cls: u32) {
                 let (nm, path, pat_dflt) = pat
                 put_local(mut m, f, nm, LocalDef { node: v, path: path, scope: f, body: NO_KID })
             }
-        } else if m.lang == "go" && m.fns[f.to_u64()].parent == NONE && v == NO_KID {
-            put_local(mut m, f, nname.clone(), LocalDef { node: v, path: [], scope: f, body: NO_KID })
         } else {
             put_local(mut m, f, nname.clone(), LocalDef { node: v, path: [], scope: f, body: NO_KID })
         }

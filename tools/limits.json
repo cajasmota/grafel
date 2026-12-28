@@ -105,12 +105,6 @@
  "src/systems/documents/unit.blood": {
   "repeated functions": 1
  },
- "src/systems/values/aws_calls.blood": {
-  "languages named": 9
- },
- "src/systems/values/build.blood": {
-  "languages named": 8
- },
  "src/systems/values/call.blood": {
   "languages named": 3
  },
@@ -122,9 +116,6 @@
  },
  "src/systems/values/conf.blood": {
   "languages named": 3
- },
- "src/systems/values/eval.blood": {
-  "languages named": 9
  },
  "src/systems/values/fields.blood": {
   "languages named": 3

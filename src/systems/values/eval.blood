@@ -56,7 +56,7 @@ pub fn lookup(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     // Written out where it is used: a view of the model from a function is a copy, and this runs for every name.
     need(mut ld, ix, fsi)
     let slot = ld.slot[fsi.to_u64()].to_u64()
-    if ld.ms[slot].lang == "go" {
+    if grafel.languages.methods_have_receivers(ld.ms[slot].lang.clone()) {
         let ai = fi
         loop {
             if ld.ms[slot].fns[ai.to_u64()].recv == name {
@@ -108,7 +108,7 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     let k = tree_kind(at(mut ld, ix, fsi).tree, n)
     if k == KIND_TEXT {
         let tx = tree_name(at(mut ld, ix, fsi).tree, n)
-        if at(mut ld, ix, fsi).lang == "java" && (spring_has(tx.clone()) || tx.starts_with("#{")) {
+        if grafel.languages.text_placeholders(at(mut ld, ix, fsi).lang.clone()) && (spring_has(tx.clone()) || tx.starts_with("#{")) {
             return spring_value(mut st, ix, mut ld, tails, tx, n, fsi, fi, d + 1)
         }
         return s(mut st.vs, tx)
@@ -252,7 +252,7 @@ pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str),
     }
     if txt != "" {
         if env_member(txt) is .Some(key) { return set(mut st.vs, key) }
-        if at(mut ld, ix, fsi).lang == "java" && txt.contains(".") {
+        if grafel.languages.class_names_resolve(at(mut ld, ix, fsi).lang.clone()) && txt.contains(".") {
             if find_java_full(ix, mut ld, txt.clone()) is .Some(x) {
                 return cls(mut st.vs, x.0, last_part(txt.clone(), "."))
             }
@@ -488,7 +488,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 if wt is .Some(t) {
                     if t != "" {
                         if typed_val(mut st, at(mut ld, ix, fsi), t) is .Some(tv) { return tv }
-                        if slang0 == "go" {
+                        if grafel.languages.types_are_receivers(slang0.clone()) {
                             if go_typed_value(mut st, ix, mut ld, fsi, t.clone()) is .Some(gv) { return gv }
                         }
                     }
@@ -507,7 +507,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                     if wtp is .Some(t) {
                         if t != "" && val_kind(st.vs, nv) == K_U {
                             if typed_val(mut st, at(mut ld, ix, fsi), t) is .Some(tv) { return tv }
-                            if slang_here == "go" {
+                            if grafel.languages.types_are_receivers(slang_here.clone()) {
                                 if go_typed_value(mut st, ix, mut ld, fsi, t) is .Some(gv) { return gv }
                             }
                         }
@@ -533,7 +533,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             if wt2 is .Some(t) {
                 if t != "" && val_kind(st.vs, v) == K_U {
                     if typed_val(mut st, at(mut ld, ix, fsi), t) is .Some(tv) { return tv }
-                    if at(mut ld, ix, fsi).lang == "go" {
+                    if grafel.languages.types_are_receivers(at(mut ld, ix, fsi).lang.clone()) {
                         if go_typed_value(mut st, ix, mut ld, fsi, t) is .Some(gv) { return gv }
                     }
                 }
@@ -550,7 +550,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
         return cls(mut st.vs, fsi, name)
     }
     let slang0 = ld.ms[ld.slot[fsi.to_u64()].to_u64()].lang.clone()
-    if slang0 == "java" {
+    if grafel.languages.class_names_resolve(slang0.clone()) {
         if find_class_any(mut st, ix, mut ld, fsi, name.clone()) is .Some(x) {
             return cls(mut st.vs, x.0, name)
         }
@@ -573,7 +573,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
     }
     need(mut ld, ix, fsi)
     let slang = ld.ms[ld.slot[fsi.to_u64()].to_u64()].lang.clone()
-    if slang == "go" {
+    if grafel.languages.package_level_names(slang.clone()) {
         let pk = package_assigns(mut st, ix, mut ld, tails, fsi, name.clone(), d)
         if pk.len() > 0 { return alt(mut st.vs, pk.view_of()) }
         match gopkg(mut st, ix, mut ld, tails, fsi, name.clone(), d) {
@@ -581,7 +581,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
             .None => {}
         }
     }
-    if slang == "typescript" && (name == "fetch" || name == "window" || name == "globalThis") {
+    if grafel.languages.web_globals(slang.clone()) && (name == "fetch" || name == "window" || name == "globalThis") {
         if name == "fetch" { return lib(mut st.vs, "fetch", []) }
         return ext(mut st.vs, "window")
     }
