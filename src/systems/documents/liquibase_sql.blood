@@ -53,7 +53,7 @@ fn lq_apply_sql_op(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line:
 }
 
 fn lq_apply_sql_text(mut st: LqState, text: str, rel: str, line: u32, stamp: str) {
-    let toks = lq_sql_tokens(text)
+    let (toks, _lines) = sql_tokens(text)
     let cur: Vec<str> = []
     for x in toks {
         if x == ";" {
@@ -71,16 +71,16 @@ fn lq_apply_sql_text(mut st: LqState, text: str, rel: str, line: u32, stamp: str
 fn lq_sql_apply_stmt(mut st: LqState, toks: [str], rel: str, line: u32, stamp: str) {
     if toks.len() == 0 { return }
     let mut_i: u64 = 0
-    if lq_eq_ci(toks[0], "create") {
+    if sql_eq_ci(toks[0], "create") {
         mut_i = 1
-        if mut_i < toks.len() && lq_eq_ci(toks[mut_i], "or") {
+        if mut_i < toks.len() && sql_eq_ci(toks[mut_i], "or") {
             mut_i += 3
         }
-        if mut_i < toks.len() && lq_eq_ci(toks[mut_i], "unique") { mut_i += 1 }
-        if mut_i < toks.len() && lq_eq_ci(toks[mut_i], "table") {
+        if mut_i < toks.len() && sql_eq_ci(toks[mut_i], "unique") { mut_i += 1 }
+        if mut_i < toks.len() && sql_eq_ci(toks[mut_i], "table") {
             mut_i += 1
-            while mut_i < toks.len() && (lq_eq_ci(toks[mut_i], "if") || lq_eq_ci(toks[mut_i], "not") || lq_eq_ci(toks[mut_i], "exists")) { mut_i += 1 }
-            let (schema, table, next) = lq_sql_take_qname(toks, mut_i)
+            while mut_i < toks.len() && (sql_eq_ci(toks[mut_i], "if") || sql_eq_ci(toks[mut_i], "not") || sql_eq_ci(toks[mut_i], "exists")) { mut_i += 1 }
+            let (schema, table, next) = sql_take_qname(toks, mut_i)
             if table == "" { return }
             let (schema, table) = lq_split_name(lq_subst(if schema == "" { table } else { "${schema}.${table}" }, st.props.clone(), rel.clone(), line, mut st.open))
             mut_i = next
@@ -118,11 +118,11 @@ fn lq_sql_apply_stmt(mut st: LqState, toks: [str], rel: str, line: u32, stamp: s
             }
             return
         }
-        if mut_i < toks.len() && lq_eq_ci(toks[mut_i], "index") {
+        if mut_i < toks.len() && sql_eq_ci(toks[mut_i], "index") {
             let mut_j = mut_i + 1
-            while mut_j < toks.len() && !lq_eq_ci(toks[mut_j], "on") { mut_j += 1 }
+            while mut_j < toks.len() && !sql_eq_ci(toks[mut_j], "on") { mut_j += 1 }
             if mut_j + 1 < toks.len() {
-                let (schema, table, _) = lq_sql_take_qname(toks, mut_j + 1)
+                let (schema, table, _) = sql_take_qname(toks, mut_j + 1)
                 let full = if schema == "" { table } else { "${schema}.${table}" }
                 match st.tables.get_cloned(lq_split_name(lq_subst(full, st.props.clone(), rel.clone(), line, mut st.open)).1) {
                     .Some(old_tb) => {
@@ -137,23 +137,23 @@ fn lq_sql_apply_stmt(mut st: LqState, toks: [str], rel: str, line: u32, stamp: s
             return
         }
     }
-    if lq_eq_ci(toks[0], "alter") {
+    if sql_eq_ci(toks[0], "alter") {
         mut_i = 1
-        if mut_i >= toks.len() || !lq_eq_ci(toks[mut_i], "table") { return }
+        if mut_i >= toks.len() || !sql_eq_ci(toks[mut_i], "table") { return }
         mut_i += 1
-        while mut_i < toks.len() && (lq_eq_ci(toks[mut_i], "if") || lq_eq_ci(toks[mut_i], "exists") || lq_eq_ci(toks[mut_i], "only")) { mut_i += 1 }
-        let (schema0, table0, next) = lq_sql_take_qname(toks, mut_i)
+        while mut_i < toks.len() && (sql_eq_ci(toks[mut_i], "if") || sql_eq_ci(toks[mut_i], "exists") || sql_eq_ci(toks[mut_i], "only")) { mut_i += 1 }
+        let (schema0, table0, next) = sql_take_qname(toks, mut_i)
         if table0 == "" { return }
         let full = lq_subst(if schema0 == "" { table0 } else { "${schema0}.${table0}" }, st.props.clone(), rel.clone(), line, mut st.open)
         let (schema, table) = lq_split_name(full)
         let actions = lq_sql_split_defs(toks, next, toks.len())
         for act in actions {
             if act.len() == 0 { continue }
-            if lq_eq_ci(act[0], "add") {
+            if sql_eq_ci(act[0], "add") {
                 let mut_a: u64 = 1
-                if mut_a < act.len() && lq_eq_ci(act[mut_a], "column") { mut_a += 1 }
-                let is_constraint = mut_a < act.len() && (lq_eq_ci(act[mut_a], "constraint")
-                    || lq_eq_ci(act[mut_a], "primary") || lq_eq_ci(act[mut_a], "foreign") || lq_eq_ci(act[mut_a], "unique") || lq_eq_ci(act[mut_a], "check"))
+                if mut_a < act.len() && sql_eq_ci(act[mut_a], "column") { mut_a += 1 }
+                let is_constraint = mut_a < act.len() && (sql_eq_ci(act[mut_a], "constraint")
+                    || sql_eq_ci(act[mut_a], "primary") || sql_eq_ci(act[mut_a], "foreign") || sql_eq_ci(act[mut_a], "unique") || sql_eq_ci(act[mut_a], "check"))
                 match st.tables.get_cloned(table.clone()) {
                     .Some(old_tb) => {
                         let tb = old_tb
@@ -180,9 +180,9 @@ fn lq_sql_apply_stmt(mut st: LqState, toks: [str], rel: str, line: u32, stamp: s
                 }
                 continue
             }
-            if lq_eq_ci(act[0], "drop") {
+            if sql_eq_ci(act[0], "drop") {
                 let mut_a: u64 = 1
-                if mut_a < act.len() && lq_eq_ci(act[mut_a], "column") { mut_a += 1 }
+                if mut_a < act.len() && sql_eq_ci(act[mut_a], "column") { mut_a += 1 }
                 if mut_a < act.len() {
                     let nm = lq_unquote(act[mut_a].clone())
                     match st.tables.get_cloned(table.clone()) {
@@ -199,10 +199,10 @@ fn lq_sql_apply_stmt(mut st: LqState, toks: [str], rel: str, line: u32, stamp: s
                 }
                 continue
             }
-            if lq_eq_ci(act[0], "rename") {
+            if sql_eq_ci(act[0], "rename") {
                 let mut_a: u64 = 1
-                if mut_a < act.len() && lq_eq_ci(act[mut_a], "column") {
-                    if mut_a + 2 < act.len() && lq_eq_ci(act[mut_a + 2], "to") && mut_a + 3 < act.len() {
+                if mut_a < act.len() && sql_eq_ci(act[mut_a], "column") {
+                    if mut_a + 2 < act.len() && sql_eq_ci(act[mut_a + 2], "to") && mut_a + 3 < act.len() {
                         let old = lq_unquote(act[mut_a + 1].clone())
                         let new = lq_unquote(act[mut_a + 3].clone())
                         match st.tables.get_cloned(table.clone()) {
@@ -216,8 +216,8 @@ fn lq_sql_apply_stmt(mut st: LqState, toks: [str], rel: str, line: u32, stamp: s
                             .None => {}
                         }
                     }
-                } else if mut_a < act.len() && lq_eq_ci(act[mut_a], "to") && mut_a + 1 < act.len() {
-                    let (nsc, ntc, _) = lq_sql_take_qname(act, mut_a + 1)
+                } else if mut_a < act.len() && sql_eq_ci(act[mut_a], "to") && mut_a + 1 < act.len() {
+                    let (nsc, ntc, _) = sql_take_qname(act, mut_a + 1)
                     let new_raw = lq_subst(if nsc == "" { ntc } else { "${nsc}.${ntc}" }, st.props.clone(), rel.clone(), line, mut st.open)
                     let (ns, nk) = lq_split_name(new_raw)
                     match st.tables.get_cloned(table.clone()) {
@@ -236,12 +236,12 @@ fn lq_sql_apply_stmt(mut st: LqState, toks: [str], rel: str, line: u32, stamp: s
         }
         return
     }
-    if lq_eq_ci(toks[0], "drop") {
+    if sql_eq_ci(toks[0], "drop") {
         mut_i = 1
-        if mut_i >= toks.len() || !lq_eq_ci(toks[mut_i], "table") { return }
+        if mut_i >= toks.len() || !sql_eq_ci(toks[mut_i], "table") { return }
         mut_i += 1
-        while mut_i < toks.len() && (lq_eq_ci(toks[mut_i], "if") || lq_eq_ci(toks[mut_i], "exists")) { mut_i += 1 }
-        let (schema, table, _) = lq_sql_take_qname(toks, mut_i)
+        while mut_i < toks.len() && (sql_eq_ci(toks[mut_i], "if") || sql_eq_ci(toks[mut_i], "exists")) { mut_i += 1 }
+        let (schema, table, _) = sql_take_qname(toks, mut_i)
         if table == "" { return }
         let full = lq_subst(if schema == "" { table } else { "${schema}.${table}" }, st.props.clone(), rel.clone(), line, mut st.open)
         let (_s, key) = lq_split_name(full)
@@ -270,8 +270,8 @@ fn lq_sql_split_defs(toks: [str], start: u64, end: u64) -> Vec<Vec<str>> {
 fn lq_sql_apply_coldef(mut cols: Vec<LqCol>, toks: [str], props: Map<str, str>, rel: str, line: u32, mut open: Vec<str>) {
     if toks.len() == 0 { return }
     let mut_star: u64 = 0
-    if lq_eq_ci(toks[0], "constraint") && toks.len() >= 3 { mut_star = 2 }
-    if mut_star < toks.len() && lq_eq_ci(toks[mut_star], "primary") && mut_star + 1 < toks.len() && lq_eq_ci(toks[mut_star + 1], "key") {
+    if sql_eq_ci(toks[0], "constraint") && toks.len() >= 3 { mut_star = 2 }
+    if mut_star < toks.len() && sql_eq_ci(toks[mut_star], "primary") && mut_star + 1 < toks.len() && sql_eq_ci(toks[mut_star + 1], "key") {
         let (names, _) = lq_sql_paren_names(toks, mut_star + 2)
         for nm in names {
             let idx = lq_find_col(cols.view_of(), nm.clone())
@@ -279,20 +279,20 @@ fn lq_sql_apply_coldef(mut cols: Vec<LqCol>, toks: [str], props: Map<str, str>, 
         }
         return
     }
-    if mut_star < toks.len() && lq_eq_ci(toks[mut_star], "foreign") && mut_star + 1 < toks.len() && lq_eq_ci(toks[mut_star + 1], "key") {
+    if mut_star < toks.len() && sql_eq_ci(toks[mut_star], "foreign") && mut_star + 1 < toks.len() && sql_eq_ci(toks[mut_star + 1], "key") {
         let (bases, after) = lq_sql_paren_names(toks, mut_star + 2)
         let mut_i = after
-        while mut_i < toks.len() && !lq_eq_ci(toks[mut_i], "references") { mut_i += 1 }
+        while mut_i < toks.len() && !sql_eq_ci(toks[mut_i], "references") { mut_i += 1 }
         if mut_i < toks.len() {
-            let (schema, table, next) = lq_sql_take_qname(toks, mut_i + 1)
+            let (schema, table, next) = sql_take_qname(toks, mut_i + 1)
             let rtab = if schema == "" { table } else { "${schema}.${table}" }
             let (rcols, _) = lq_sql_paren_names(toks, next)
             lq_sql_set_refs(mut cols, bases, rtab, rcols)
         }
         return
     }
-    if mut_star < toks.len() && (lq_eq_ci(toks[mut_star], "unique") || lq_eq_ci(toks[mut_star], "check")
-        || lq_eq_ci(toks[mut_star], "index") || lq_eq_ci(toks[mut_star], "key")) { return }
+    if mut_star < toks.len() && (sql_eq_ci(toks[mut_star], "unique") || sql_eq_ci(toks[mut_star], "check")
+        || sql_eq_ci(toks[mut_star], "index") || sql_eq_ci(toks[mut_star], "key")) { return }
     let name = lq_unquote(toks[0])
     if name == "" { return }
     let mut_i: u64 = 1
@@ -302,13 +302,13 @@ fn lq_sql_apply_coldef(mut cols: Vec<LqCol>, toks: [str], props: Map<str, str>, 
     let mut_pk = false
     let mut_ref = ""
     while mut_i < toks.len() {
-        if lq_eq_ci(toks[mut_i], "primary") && mut_i + 1 < toks.len() && lq_eq_ci(toks[mut_i + 1], "key") {
+        if sql_eq_ci(toks[mut_i], "primary") && mut_i + 1 < toks.len() && sql_eq_ci(toks[mut_i + 1], "key") {
             mut_pk = true
             mut_i += 2
             continue
         }
-        if lq_eq_ci(toks[mut_i], "references") {
-            let (schema, table, next) = lq_sql_take_qname(toks, mut_i + 1)
+        if sql_eq_ci(toks[mut_i], "references") {
+            let (schema, table, next) = sql_take_qname(toks, mut_i + 1)
             let rtab = if schema == "" { table } else { "${schema}.${table}" }
             let (rcols, nxt) = lq_sql_paren_names(toks, next)
             if rtab == "" {
@@ -321,7 +321,7 @@ fn lq_sql_apply_coldef(mut cols: Vec<LqCol>, toks: [str], props: Map<str, str>, 
             mut_i = nxt
             continue
         }
-        if lq_eq_ci(toks[mut_i], "constraint") { mut_i += 2; continue }
+        if sql_eq_ci(toks[mut_i], "constraint") { mut_i += 2; continue }
         mut_i += 1
     }
     let idx = lq_find_col(cols.view_of(), name.clone())
@@ -354,11 +354,11 @@ fn lq_sql_set_refs(mut cols: Vec<LqCol>, bases: Vec<str>, ref_table: str, ref_co
 }
 
 fn lq_sql_is_stop(x: str) -> bool {
-    lq_eq_ci(x, "not") || lq_eq_ci(x, "null") || lq_eq_ci(x, "default") || lq_eq_ci(x, "primary")
-        || lq_eq_ci(x, "references") || lq_eq_ci(x, "unique") || lq_eq_ci(x, "check")
-        || lq_eq_ci(x, "constraint") || lq_eq_ci(x, "generated") || lq_eq_ci(x, "collate")
-        || lq_eq_ci(x, "comment") || lq_eq_ci(x, "auto_increment") || lq_eq_ci(x, "autoincrement")
-        || lq_eq_ci(x, "on")
+    sql_eq_ci(x, "not") || sql_eq_ci(x, "null") || sql_eq_ci(x, "default") || sql_eq_ci(x, "primary")
+        || sql_eq_ci(x, "references") || sql_eq_ci(x, "unique") || sql_eq_ci(x, "check")
+        || sql_eq_ci(x, "constraint") || sql_eq_ci(x, "generated") || sql_eq_ci(x, "collate")
+        || sql_eq_ci(x, "comment") || sql_eq_ci(x, "auto_increment") || sql_eq_ci(x, "autoincrement")
+        || sql_eq_ci(x, "on")
 }
 
 fn lq_sql_type(toks: [str], start: u64, end: u64) -> str {
@@ -390,7 +390,7 @@ fn lq_sql_paren_names(toks: [str], start: u64) -> (Vec<str>, u64) {
         else if x == "," { }
         else if x != "." {
             let u = lq_trim(x)
-            let up = lq_ascii_lower(if u.len() > 0 { u.byte(0) } else { 0 })
+            let up = sql_ascii_lower(if u.len() > 0 { u.byte(0) } else { 0 })
             if mut_depth == 1 && !(u.len() > 0 && (up >= 'a' && up <= 'z')) {
             }
             out.push(lq_unquote(u))
@@ -400,95 +400,4 @@ fn lq_sql_paren_names(toks: [str], start: u64) -> (Vec<str>, u64) {
     (out, mut_i)
 }
 
-fn lq_sql_take_qname(toks: [str], start: u64) -> (str, str, u64) {
-    let parts: Vec<str> = []
-    let mut_i = start
-    if mut_i >= toks.len() { return ("", "", mut_i) }
-    parts.push(toks[mut_i].clone())
-    mut_i += 1
-    while mut_i + 1 < toks.len() && toks[mut_i] == "." {
-        parts.push(toks[mut_i + 1].clone())
-        mut_i += 2
-    }
-    let raw = std.text.join(parts, ".")
-    let (schema, table) = lq_split_name(raw)
-    (schema, table, mut_i)
-}
-
-fn lq_sql_tokens(s: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let mut_i: u64 = 0
-    let n = s.len()
-    while mut_i < n {
-        let c = s.byte(mut_i)
-        if c == ' ' || c == '\t' || c == '\r' || c == '\n' { mut_i += 1; continue }
-        if c == '-' && mut_i + 1 < n && s.byte(mut_i + 1) == '-' {
-            mut_i += 2
-            while mut_i < n && s.byte(mut_i) != '\n' { mut_i += 1 }
-            continue
-        }
-        if c == '/' && mut_i + 1 < n && s.byte(mut_i + 1) == '*' {
-            mut_i += 2
-            while mut_i + 1 < n && !(s.byte(mut_i) == '*' && s.byte(mut_i + 1) == '/') { mut_i += 1 }
-            if mut_i + 1 < n { mut_i += 2 } else { mut_i = n }
-            continue
-        }
-        if c == '\'' {
-            let start = mut_i
-            mut_i += 1
-            while mut_i < n {
-                if s.byte(mut_i) == '\'' {
-                    if mut_i + 1 < n && s.byte(mut_i + 1) == '\'' { mut_i += 2; continue }
-                    mut_i += 1
-                    break
-                }
-                mut_i += 1
-            }
-            out.push(s[start..mut_i].clone())
-            continue
-        }
-        if c == '"' || c == '`' {
-            let q = c
-            mut_i += 1
-            let start = mut_i
-            while mut_i < n && s.byte(mut_i) != q { mut_i += 1 }
-            out.push(s[start..mut_i].clone())
-            if mut_i < n { mut_i += 1 }
-            continue
-        }
-        if c == '[' {
-            mut_i += 1
-            let start = mut_i
-            while mut_i < n && s.byte(mut_i) != ']' { mut_i += 1 }
-            out.push(s[start..mut_i].clone())
-            if mut_i < n { mut_i += 1 }
-            continue
-        }
-        if c == '(' || c == ')' || c == ',' || c == ';' || c == '.' {
-            out.push(s[mut_i..mut_i + 1].clone())
-            mut_i += 1
-            continue
-        }
-        let start = mut_i
-        while mut_i < n {
-            let x = s.byte(mut_i)
-            if x == ' ' || x == '\t' || x == '\r' || x == '\n' || x == '(' || x == ')' || x == ','
-                || x == ';' || x == '.' || x == '"' || x == '`' || x == '[' || x == '\'' { break }
-            mut_i += 1
-        }
-        out.push(s[start..mut_i].clone())
-    }
-    out
-}
-
 fn tb_key(full: str) -> str { lq_split_name(full).1 }
-
-fn lq_eq_ci(a: str, b: str) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() {
-        if lq_ascii_lower(a.byte(i)) != lq_ascii_lower(b.byte(i)) { return false }
-    }
-    true
-}
-
-fn lq_ascii_lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c - 'A' + 'a' } else { c } }

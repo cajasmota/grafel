@@ -1,0 +1,499 @@
+/// SQL tokens and the tables a statement reads or writes.
+namespace grafel.documents
+
+/// One table access in an SQL text; the line counts from 0.
+pub struct SqlUse { table: str, write: bool, line: u32 }
+
+/// The tables an SQL text reads and writes, once for each access in text order.
+pub fn sql_uses(text: str) -> Vec<SqlUse> {
+    let (toks, lines) = sql_tokens(text)
+    let out: Vec<SqlUse> = []
+    let mut_i: u64 = 0
+    let n = toks.len()
+    while mut_i < n {
+        while mut_i < n && toks[mut_i] == ";" { mut_i += 1 }
+        if mut_i >= n { break }
+        let end = sql_stmt_end(toks.view_of(), mut_i, n)
+        let ctes: Map<str, bool> = []
+        sql_stmt(toks.view_of(), lines.view_of(), mut_i, end, mut ctes, mut out)
+        mut_i = if end < n { end + 1 } else { n }
+    }
+    out
+}
+
+/// The words of an SQL text, without comments or quotes; Liquibase reads them.
+pub fn sql_token_words(text: str) -> Vec<str> {
+    let (toks, _lines) = sql_tokens(text)
+    toks
+}
+
+fn sql_stmt_end(toks: [str], start: u64, end: u64) -> u64 {
+    let depth: u64 = 0
+    let i = start
+    while i < end {
+        let t = toks[i]
+        if t == "(" { depth += 1 }
+        else if t == ")" { if depth > 0 { depth -= 1 } }
+        else if t == ";" && depth == 0 { return i }
+        i += 1
+    }
+    end
+}
+
+fn sql_stmt(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) {
+    if start >= end { return }
+    let t = toks[start]
+    if sql_eq_ci(t, "with") { sql_with(toks, lines, start, end, mut ctes, mut out); return }
+    if sql_eq_ci(t, "select") || sql_eq_ci(t, "values") || t == "(" {
+        sql_query(toks, lines, start, end, mut ctes, mut out)
+        return
+    }
+    if sql_eq_ci(t, "insert") { sql_insert(toks, lines, start, end, mut ctes, mut out); return }
+    if sql_eq_ci(t, "update") { sql_update(toks, lines, start, end, mut ctes, mut out); return }
+    if sql_eq_ci(t, "delete") { sql_delete(toks, lines, start, end, mut ctes, mut out); return }
+    if sql_eq_ci(t, "merge") { sql_merge(toks, lines, start, end, mut ctes, mut out); return }
+    if sql_eq_ci(t, "truncate") { sql_truncate(toks, lines, start, end, mut out) }
+}
+
+fn sql_with(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) {
+    let pos = start + 1
+    if pos < end && sql_eq_ci(toks[pos], "recursive") { pos += 1 }
+    let added: Vec<str> = []
+    let bodies: Vec<(u64, u64)> = []
+    // Collect every WITH name before its bodies, so a later or recursive name is known.
+    while pos < end {
+        if toks[pos] == "(" || toks[pos] == ")" || toks[pos] == "," || toks[pos] == ";" { break }
+        let nm = toks[pos].clone()
+        if !sql_is_cte(ctes, nm.clone()) {
+            ctes.insert(nm.clone(), true)
+            added.push(nm)
+        }
+        pos += 1
+        if pos < end && toks[pos] == "(" {
+            let close = sql_match_paren(toks, pos, end)
+            pos = if close < end { close + 1 } else { end }
+        }
+        if pos >= end || !sql_eq_ci(toks[pos], "as") { break }
+        pos += 1
+        if pos < end && sql_eq_ci(toks[pos], "not") { pos += 1 }
+        if pos < end && sql_eq_ci(toks[pos], "materialized") { pos += 1 }
+        if pos >= end || toks[pos] != "(" { break }
+        let close = sql_match_paren(toks, pos, end)
+        bodies.push((pos + 1, if close < end { close } else { end }))
+        pos = if close < end { close + 1 } else { end }
+        if pos < end && toks[pos] == "," { pos += 1; continue }
+        break
+    }
+    for b in bodies {
+        sql_stmt(toks, lines, b.0, b.1, mut ctes, mut out)
+    }
+    if pos < end {
+        sql_stmt(toks, lines, pos, end, mut ctes, mut out)
+    }
+    for nm in added {
+        let _ = ctes.remove(nm)
+    }
+}
+
+fn sql_insert(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) {
+    let pos = start + 1
+    while pos < end {
+        let t = toks[pos]
+        if sql_eq_ci(t, "into") {
+            pos += 1
+            break
+        }
+        if sql_eq_ci(t, "or") {
+            pos += 2
+            continue
+        }
+        if sql_eq_ci(t, "ignore") || sql_eq_ci(t, "low_priority") || sql_eq_ci(t, "delayed")
+            || sql_eq_ci(t, "high_priority") || sql_eq_ci(t, "overwrite") || sql_eq_ci(t, "table") {
+            pos += 1
+            continue
+        }
+        break
+    }
+    pos = sql_write_target(toks, lines, pos, end, mut out)
+    sql_query(toks, lines, pos, end, mut ctes, mut out)
+}
+
+fn sql_update(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) {
+    let pos = start + 1
+    while pos < end && (sql_eq_ci(toks[pos], "only") || sql_eq_ci(toks[pos], "low_priority")
+        || sql_eq_ci(toks[pos], "ignore")) {
+        pos += 1
+    }
+    if pos < end && sql_eq_ci(toks[pos], "or") { pos += 2 }
+    pos = sql_write_target(toks, lines, pos, end, mut out)
+    sql_query(toks, lines, pos, end, mut ctes, mut out)
+}
+
+fn sql_delete(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) {
+    let pos = start + 1
+    while pos < end && (sql_eq_ci(toks[pos], "from") || sql_eq_ci(toks[pos], "only")
+        || sql_eq_ci(toks[pos], "low_priority") || sql_eq_ci(toks[pos], "quick")
+        || sql_eq_ci(toks[pos], "ignore")) {
+        let was_from = sql_eq_ci(toks[pos], "from")
+        pos += 1
+        if was_from { break }
+    }
+    pos = sql_write_target(toks, lines, pos, end, mut out)
+    sql_query(toks, lines, pos, end, mut ctes, mut out)
+}
+
+fn sql_merge(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) {
+    let pos = start + 1
+    if pos < end && sql_eq_ci(toks[pos], "into") { pos += 1 }
+    pos = sql_write_target(toks, lines, pos, end, mut out)
+    sql_query(toks, lines, pos, end, mut ctes, mut out)
+}
+
+fn sql_truncate(toks: [str], lines: [u32], start: u64, end: u64, mut out: Vec<SqlUse>) {
+    let pos = start + 1
+    while pos < end {
+        if sql_eq_ci(toks[pos], "table") || sql_eq_ci(toks[pos], "only") {
+            pos += 1
+            continue
+        }
+        if !sql_is_name(toks[pos]) { break }
+        let line = lines[pos]
+        let (name, next) = sql_name(toks, pos)
+        if name != "" { out.push(SqlUse { table: name, write: true, line }) }
+        pos = next
+        if pos < end && toks[pos] == "," {
+            pos += 1
+            continue
+        }
+        break
+    }
+}
+
+fn sql_write_target(toks: [str], lines: [u32], pos: u64, end: u64, mut out: Vec<SqlUse>) -> u64 {
+    let i = pos
+    while i < end && (sql_eq_ci(toks[i], "only") || sql_eq_ci(toks[i], "table")) { i += 1 }
+    if i >= end || !sql_is_name(toks[i]) { return i }
+    let line = lines[i]
+    let (name, next) = sql_name(toks, i)
+    if name != "" { out.push(SqlUse { table: name, write: true, line }) }
+    next
+}
+
+fn sql_query(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) {
+    let pos = start
+    while pos < end {
+        let t = toks[pos]
+        if t == "(" {
+            let close = sql_match_paren(toks, pos, end)
+            let r = if close < end { close } else { end }
+            if sql_starts_query(toks, pos + 1, r) {
+                sql_stmt(toks, lines, pos + 1, r, mut ctes, mut out)
+            } else {
+                sql_scan_expr(toks, lines, pos + 1, r, mut ctes, mut out)
+            }
+            pos = if close < end { close + 1 } else { end }
+        } else if sql_eq_ci(t, "from") || sql_eq_ci(t, "using") {
+            pos = sql_from(toks, lines, pos + 1, end, mut ctes, mut out)
+        } else {
+            pos += 1
+        }
+    }
+}
+
+fn sql_scan_expr(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) {
+    let pos = start
+    while pos < end {
+        if toks[pos] == "(" {
+            let close = sql_match_paren(toks, pos, end)
+            let r = if close < end { close } else { end }
+            if sql_starts_query(toks, pos + 1, r) {
+                sql_stmt(toks, lines, pos + 1, r, mut ctes, mut out)
+            } else {
+                sql_scan_expr(toks, lines, pos + 1, r, mut ctes, mut out)
+            }
+            pos = if close < end { close + 1 } else { end }
+        } else {
+            pos += 1
+        }
+    }
+}
+
+fn sql_starts_query(toks: [str], start: u64, end: u64) -> bool {
+    if start >= end { return false }
+    let t = toks[start]
+    sql_eq_ci(t, "select") || sql_eq_ci(t, "with") || sql_eq_ci(t, "values")
+        || sql_eq_ci(t, "insert") || sql_eq_ci(t, "update") || sql_eq_ci(t, "delete")
+        || sql_eq_ci(t, "merge") || sql_eq_ci(t, "truncate")
+}
+
+fn sql_match_paren(toks: [str], start: u64, end: u64) -> u64 {
+    let depth: u64 = 0
+    let i = start
+    while i < end {
+        if toks[i] == "(" { depth += 1 }
+        else if toks[i] == ")" {
+            if depth > 0 { depth -= 1 }
+            if depth == 0 { return i }
+        }
+        i += 1
+    }
+    end
+}
+
+fn sql_from(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) -> u64 {
+    let pos = start
+    while pos < end {
+        let before = pos
+        pos = sql_source(toks, lines, pos, end, mut ctes, mut out)
+        if pos <= before { pos = before + 1 }
+        let again = false
+        while pos < end {
+            let t = toks[pos]
+            if t == "," {
+                pos += 1
+                again = true
+                break
+            }
+            if sql_is_join_word(t) {
+                while pos < end && sql_is_join_word(toks[pos]) { pos += 1 }
+                again = true
+                break
+            }
+            if sql_eq_ci(t, "on") || sql_eq_ci(t, "using") {
+                pos = sql_join_cond(toks, lines, pos + 1, end, mut ctes, mut out)
+                continue
+            }
+            return pos
+        }
+        if !again { return pos }
+    }
+    pos
+}
+
+fn sql_join_cond(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) -> u64 {
+    let pos = start
+    while pos < end {
+        let t = toks[pos]
+        if t == "(" {
+            let close = sql_match_paren(toks, pos, end)
+            let r = if close < end { close } else { end }
+            if sql_starts_query(toks, pos + 1, r) {
+                sql_stmt(toks, lines, pos + 1, r, mut ctes, mut out)
+            } else {
+                sql_scan_expr(toks, lines, pos + 1, r, mut ctes, mut out)
+            }
+            pos = if close < end { close + 1 } else { end }
+            continue
+        }
+        if t == "," || sql_is_join_word(t) || sql_is_clause_word(t) { return pos }
+        pos += 1
+    }
+    pos
+}
+
+fn sql_source(toks: [str], lines: [u32], start: u64, end: u64, mut ctes: Map<str, bool>, mut out: Vec<SqlUse>) -> u64 {
+    let pos = start
+    while pos < end && (sql_eq_ci(toks[pos], "lateral") || sql_eq_ci(toks[pos], "only")) { pos += 1 }
+    if pos >= end { return pos }
+    if toks[pos] == "(" {
+        let close = sql_match_paren(toks, pos, end)
+        let r = if close < end { close } else { end }
+        if sql_starts_query(toks, pos + 1, r) {
+            sql_stmt(toks, lines, pos + 1, r, mut ctes, mut out)
+        } else {
+            sql_from(toks, lines, pos + 1, r, mut ctes, mut out)
+        }
+        pos = if close < end { close + 1 } else { end }
+    } else if sql_is_name(toks[pos]) {
+        let line = lines[pos]
+        let (name, next) = sql_name(toks, pos)
+        pos = next
+        if pos < end && toks[pos] == "(" {
+            let close = sql_match_paren(toks, pos, end)
+            let r = if close < end { close } else { end }
+            sql_scan_expr(toks, lines, pos + 1, r, mut ctes, mut out)
+            pos = if close < end { close + 1 } else { end }
+        } else if name != "" && !sql_is_cte(ctes, name.clone()) {
+            out.push(SqlUse { table: name, write: false, line })
+        }
+    } else {
+        return pos + 1
+    }
+    let had_alias = false
+    if pos < end && sql_eq_ci(toks[pos], "as") {
+        pos += 1
+        if pos < end && !sql_is_punct(toks[pos]) { pos += 1 }
+        had_alias = true
+    } else if pos < end && sql_is_alias(toks[pos]) {
+        pos += 1
+        had_alias = true
+    }
+    if had_alias && pos < end && toks[pos] == "(" {
+        let close = sql_match_paren(toks, pos, end)
+        pos = if close < end { close + 1 } else { end }
+    }
+    pos
+}
+
+fn sql_name(toks: [str], start: u64) -> (str, u64) {
+    let (schema, table, next) = sql_take_qname(toks, start)
+    if table == "" { return ("", next) }
+    if schema == "" { return (table, next) }
+    ("${schema}.${table}", next)
+}
+
+fn sql_is_cte(ctes: Map<str, bool>, name: str) -> bool {
+    for k in ctes.keys_view() {
+        if sql_eq_ci(k, name) { return true }
+    }
+    false
+}
+
+fn sql_is_name(t: str) -> bool {
+    if t.len() == 0 { return false }
+    let c = t.byte(0)
+    if c == '\'' || c == '=' || c == '<' || c == '>' || c == '!' || c == '+' || c == '-'
+        || c == '*' || c == '/' || c == '%' || c == '|' || c == '&' { return false }
+    !(t == "(" || t == ")" || t == "," || t == ";" || t == ".")
+}
+
+fn sql_is_punct(t: str) -> bool {
+    t == "(" || t == ")" || t == "," || t == ";" || t == "."
+}
+
+fn sql_is_alias(t: str) -> bool {
+    if !sql_is_name(t) { return false }
+    if sql_eq_ci(t, "as") || sql_eq_ci(t, "on") || sql_eq_ci(t, "using")
+        || sql_eq_ci(t, "lateral") || sql_eq_ci(t, "only") { return false }
+    !sql_is_clause_word(t) && !sql_is_join_word(t)
+}
+
+fn sql_is_join_word(t: str) -> bool {
+    sql_eq_ci(t, "join") || sql_eq_ci(t, "inner") || sql_eq_ci(t, "left") || sql_eq_ci(t, "right")
+        || sql_eq_ci(t, "full") || sql_eq_ci(t, "outer") || sql_eq_ci(t, "cross")
+        || sql_eq_ci(t, "natural") || sql_eq_ci(t, "straight_join") || sql_eq_ci(t, "apply")
+}
+
+fn sql_is_clause_word(t: str) -> bool {
+    sql_eq_ci(t, "where") || sql_eq_ci(t, "group") || sql_eq_ci(t, "having") || sql_eq_ci(t, "order")
+        || sql_eq_ci(t, "limit") || sql_eq_ci(t, "offset") || sql_eq_ci(t, "fetch") || sql_eq_ci(t, "window")
+        || sql_eq_ci(t, "union") || sql_eq_ci(t, "intersect") || sql_eq_ci(t, "except")
+        || sql_eq_ci(t, "returning") || sql_eq_ci(t, "for") || sql_eq_ci(t, "lock")
+        || sql_eq_ci(t, "qualify") || sql_eq_ci(t, "option") || sql_eq_ci(t, "set")
+        || sql_eq_ci(t, "values") || sql_eq_ci(t, "when") || sql_eq_ci(t, "then")
+        || sql_eq_ci(t, "else") || sql_eq_ci(t, "end") || sql_eq_ci(t, "into")
+        || sql_eq_ci(t, "from")
+}
+
+pub fn sql_take_qname(toks: [str], start: u64) -> (str, str, u64) {
+    let parts: Vec<str> = []
+    let mut_i = start
+    if mut_i >= toks.len() { return ("", "", mut_i) }
+    parts.push(toks[mut_i].clone())
+    mut_i += 1
+    while mut_i + 1 < toks.len() && toks[mut_i] == "." {
+        parts.push(toks[mut_i + 1].clone())
+        mut_i += 2
+    }
+    let raw = std.text.join(parts, ".")
+    let (schema, table) = lq_split_name(raw)
+    (schema, table, mut_i)
+}
+
+fn sql_tokens(s: str) -> (Vec<str>, Vec<u32>) {
+    let out: Vec<str> = []
+    let lines: Vec<u32> = []
+    let mut_i: u64 = 0
+    let mut_line: u32 = 0
+    let n = s.len()
+    while mut_i < n {
+        let c = s.byte(mut_i)
+        if c == ' ' || c == '\t' || c == '\r' { mut_i += 1; continue }
+        if c == '\n' { mut_line += 1; mut_i += 1; continue }
+        if c == '-' && mut_i + 1 < n && s.byte(mut_i + 1) == '-' {
+            mut_i += 2
+            while mut_i < n && s.byte(mut_i) != '\n' { mut_i += 1 }
+            continue
+        }
+        if c == '/' && mut_i + 1 < n && s.byte(mut_i + 1) == '*' {
+            mut_i += 2
+            while mut_i + 1 < n && !(s.byte(mut_i) == '*' && s.byte(mut_i + 1) == '/') {
+                if s.byte(mut_i) == '\n' { mut_line += 1 }
+                mut_i += 1
+            }
+            if mut_i + 1 < n { mut_i += 2 } else { mut_i = n }
+            continue
+        }
+        if c == '\'' {
+            let start = mut_i
+            let tok_line = mut_line
+            mut_i += 1
+            while mut_i < n {
+                if s.byte(mut_i) == '\n' { mut_line += 1 }
+                if s.byte(mut_i) == '\'' {
+                    if mut_i + 1 < n && s.byte(mut_i + 1) == '\'' { mut_i += 2; continue }
+                    mut_i += 1
+                    break
+                }
+                mut_i += 1
+            }
+            out.push(s[start..mut_i].clone())
+            lines.push(tok_line)
+            continue
+        }
+        if c == '"' || c == '`' {
+            let q = c
+            let tok_line = mut_line
+            mut_i += 1
+            let start = mut_i
+            while mut_i < n && s.byte(mut_i) != q {
+                if s.byte(mut_i) == '\n' { mut_line += 1 }
+                mut_i += 1
+            }
+            out.push(s[start..mut_i].clone())
+            lines.push(tok_line)
+            if mut_i < n { mut_i += 1 }
+            continue
+        }
+        if c == '[' {
+            let tok_line = mut_line
+            mut_i += 1
+            let start = mut_i
+            while mut_i < n && s.byte(mut_i) != ']' {
+                if s.byte(mut_i) == '\n' { mut_line += 1 }
+                mut_i += 1
+            }
+            out.push(s[start..mut_i].clone())
+            lines.push(tok_line)
+            if mut_i < n { mut_i += 1 }
+            continue
+        }
+        if c == '(' || c == ')' || c == ',' || c == ';' || c == '.' {
+            out.push(s[mut_i..mut_i + 1].clone())
+            lines.push(mut_line)
+            mut_i += 1
+            continue
+        }
+        let start = mut_i
+        let tok_line = mut_line
+        while mut_i < n {
+            let x = s.byte(mut_i)
+            if x == ' ' || x == '\t' || x == '\r' || x == '\n' || x == '(' || x == ')' || x == ','
+                || x == ';' || x == '.' || x == '"' || x == '`' || x == '[' || x == '\'' { break }
+            mut_i += 1
+        }
+        out.push(s[start..mut_i].clone())
+        lines.push(tok_line)
+    }
+    (out, lines)
+}
+
+pub fn sql_eq_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if sql_ascii_lower(a.byte(i)) != sql_ascii_lower(b.byte(i)) { return false }
+    }
+    true
+}
+
+pub fn sql_ascii_lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c - 'A' + 'a' } else { c } }

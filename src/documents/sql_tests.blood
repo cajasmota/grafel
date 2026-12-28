@@ -1,0 +1,35 @@
+namespace grafel.documents
+
+fn sql_test_show(us: Vec<SqlUse>) -> str {
+    let out = std.bytes.Bytes.new()
+    for u in us {
+        let w = if u.write { "write" } else { "read" }
+        out.push_str("${u.table} $w ${u.line};")
+    }
+    out.into_str_lossy()
+}
+
+test "SQL uses reads and writes the example in text order" {
+    let text = "with recent as (select id from billing.claim where at > @from)
+select c.id, p.name from recent c join \"Guest\" p on p.id = c.guest_id;
+insert into claim_log (id) select id from claim_audit;
+update billing.claim set state = 'x from y' where id = $1"
+    assert sql_test_show(sql_uses(text)) == "billing.claim read 0;Guest read 1;claim_log write 2;claim_audit read 2;billing.claim write 3;"
+}
+
+test "SQL uses skips WITH names, subquery aliases, comments and texts" {
+    let cte = "with recursive a as (select id from b), b as (select id from t)
+select * from a;"
+    assert sql_test_show(sql_uses(cte)) == "t read 0;"
+    assert sql_test_show(sql_uses("select * from (select id from inner_t) x;")) == "inner_t read 0;"
+    assert sql_test_show(sql_uses("select * from a, b join c on c.id = b.id;")) == "a read 0;b read 0;c read 0;"
+    let writes = "delete from t;
+merge into t using s on t.id = s.id;
+truncate table t"
+    assert sql_test_show(sql_uses(writes)) == "t write 0;t write 1;s read 1;t write 2;"
+    let quiet = "select 'from x' from t; -- from y
+/* from z */
+select 1"
+    assert sql_test_show(sql_uses(quiet)) == "t read 0;"
+    assert sql_test_show(sql_uses("select * from `a`, [b], \"s.c\";")) == "a read 0;b read 0;s.c read 0;"
+}
