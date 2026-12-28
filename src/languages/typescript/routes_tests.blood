@@ -1,0 +1,31 @@
+/// Edit test for Next.js route handlers passed on with `export *`.
+namespace grafel.resolve.typescript
+
+test "an edit behind an export star matches a fresh index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("routes")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("routes", tmp)?
+        lab.write("package.json", "{\"name\": \"web\", \"dependencies\": {\"next\": \"15.0.0\"}}\n")?
+        lab.write("app/api/(old)/projects/route.ts", "export * from \"../../workspaces/route\";\n")?
+        lab.write("app/api/workspaces/route.ts", "export async function GET() {\n  return 1;\n}\n\nexport async function POST() {\n  return 2;\n}\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("endpoint http:GET:/api/projects  app/api/(old)/projects/route.ts:1  [next-app-route]")
+        assert before.contains("GET -IMPLEMENTS-> http:GET:/api/projects")
+        assert before.contains("POST -IMPLEMENTS-> http:POST:/api/projects")
+        lab.write("app/api/workspaces/route.ts", "export async function GET() {\n  return 3;\n}\n\nexport async function POST() {\n  return 2;\n}\n")?
+        lab.save("body")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        lab.write("app/api/workspaces/route.ts", "export async function GET() {\n  return 3;\n}\n\nexport async function POST() {\n  return 2;\n}\n\nexport async function PATCH() {\n  return 4;\n}\n")?
+        lab.save("patch")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("endpoint http:PATCH:/api/projects  app/api/(old)/projects/route.ts:1  [next-app-route]")
+        assert after.contains("PATCH -IMPLEMENTS-> http:PATCH:/api/projects")
+    }
+}

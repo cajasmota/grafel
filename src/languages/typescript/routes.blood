@@ -10,6 +10,60 @@ priv fn exported_line(r: R, fi: u32, name: str) -> Option<u32> {
     .None
 }
 
+/// True when the module exports `name`, itself or through `export *`.
+priv fn exports_name(r: R, fi: u32, name: str, depth: u32) -> bool {
+    if depth > 12 || fi >= r.meta.len().to_u32() { return false }
+    let fm = r.meta[fi.to_u64()]
+    for i in 0..fm.exported.len() {
+        if fm.exported[i].0 == name { return true }
+    }
+    for i in 0..r.p.files[fi.to_u64()].stars.len() {
+        let m = module_file(r, fi, r.p.files[fi.to_u64()].stars[i])
+        if m != grafel.types.NONE && exports_name(r, m, name, depth + 1) { return true }
+    }
+    false
+}
+
+/// The line of the `export *` that passes `name` on, or nothing when none does.
+priv fn star_line(r: R, fi: u32, name: str) -> Option<u32> {
+    if fi >= r.meta.len().to_u32() { return .None }
+    for i in 0..r.p.files[fi.to_u64()].stars.len() {
+        let m = module_file(r, fi, r.p.files[fi.to_u64()].stars[i])
+        if m != grafel.types.NONE && exports_name(r, m, name, 0) {
+            let fm = r.meta[fi.to_u64()]
+            let k: u32 = 0
+            for j in 0..fm.exported.len() {
+                if fm.exported[j].0 == "*" {
+                    if k == i.to_u32() { return .Some(fm.exported[j].1) }
+                    k += 1
+                }
+            }
+            return .Some(1)
+        }
+    }
+    .None
+}
+
+priv fn is_call(e: [u8], depth: u32) -> bool fails { grafel.wire.Corrupt } {
+    if depth > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return false }
+    let tag = e[0]
+    if tag == 'c' { return true }
+    if tag == 'w' || tag == 'g' || tag == 'f' {
+        let p = grafel.wire.split(e)?
+        let i: u64 = if tag == 'w' { 0 } else if tag == 'g' { 1 } else { 0 }
+        if i >= p.len() { return false }
+        let x = p.at(i)
+        return is_call(e[x.from..x.to], depth + 1)?
+    }
+    false
+}
+
+/// True when the export's value is a call, so it can be an endpoint without a function node.
+priv fn call_export(mut r: R, fi: u32, name: str) -> bool fails { grafel.wire.Corrupt } {
+    let .Some(b) = behind_name(mut r, fi, name, 0, 0)? else { return false }
+    is_call(b.e.view_of(), 0)?
+}
+
 /// The project function node an exported name means, following re-exports and aliases.
 priv fn export_handler(mut r: R, p: Plan, fi: u32, name: str, depth: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
     if depth > 12 { return .None }
@@ -60,10 +114,29 @@ priv fn route_links(mut r: R, p: Plan, fi: u32, tables: [grafel.linkrules.RouteT
                 }
                 if !want || seen.contains(nm.clone()) { continue }
                 seen.insert(nm.clone(), true)
-                let .Some(handler) = export_handler(mut r, p, fi, nm.clone(), 0)? else { continue }
+                let handler = export_handler(mut r, p, fi, nm.clone(), 0)?
+                if handler is .None && !call_export(mut r, fi, nm.clone())? { continue }
                 let at = o.ents.len().to_u32()
                 o.ents.push(grafel.linkout.LEnt { kind: 7, shared: false, name: "http:${nm}:${rf.address}", rule: rf.rule.clone(), line: names[i].1 })
-                grafel.linkout.out_link(mut o, handler, grafel.linkout.PENDING + at, 4, 16, names[i].1)
+                match handler {
+                    .Some(h) => grafel.linkout.out_link(mut o, h, grafel.linkout.PENDING + at, 4, 16, names[i].1),
+                    .None => {}
+                }
+                grafel.linkrules.hit_rule(mut counts, rf.rule.clone())
+            }
+            for k in 0..rf.methods.len() {
+                let nm = rf.methods[k].clone()
+                if seen.contains(nm.clone()) { continue }
+                let .Some(line) = star_line(r, fi, nm.clone()) else { continue }
+                seen.insert(nm.clone(), true)
+                let handler = export_handler(mut r, p, fi, nm.clone(), 0)?
+                if handler is .None && !call_export(mut r, fi, nm.clone())? { continue }
+                let at = o.ents.len().to_u32()
+                o.ents.push(grafel.linkout.LEnt { kind: 7, shared: false, name: "http:${nm}:${rf.address}", rule: rf.rule.clone(), line })
+                match handler {
+                    .Some(h) => grafel.linkout.out_link(mut o, h, grafel.linkout.PENDING + at, 4, 16, line),
+                    .None => {}
+                }
                 grafel.linkrules.hit_rule(mut counts, rf.rule.clone())
             }
         } else if rf.default_export != "" {

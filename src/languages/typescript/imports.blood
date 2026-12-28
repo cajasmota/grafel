@@ -99,7 +99,8 @@ priv fn emit_exports_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n:
 
 priv fn emit_export(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let src_mod = string_value(t, src, grafel.extract.common.field_child(t, n, ids.f_source))
-    let star = src_mod.len() > 0
+    let text = txt(t, src, n)
+    let star = src_mod.len() > 0 && !starts_with(text.clone(), b"export type") && !starts_with(text, b"export * as")
     for y in named_of(t, n) {
         if t.kind(y) == ids.export_clause {
             star = false

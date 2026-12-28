@@ -5,6 +5,7 @@ GET -IMPLEMENTS-> http:GET:/api/links  :3
 GET -IMPLEMENTS-> http:GET:/api/links/{id}  :1
 GET -IMPLEMENTS-> http:GET:/api/optional/*  :1
 GET -IMPLEMENTS-> http:GET:/api/reexport  :1
+GET -IMPLEMENTS-> http:GET:/api/star  :1
 GET -IMPLEMENTS-> http:GET:/api/users  :1
 GET -IMPLEMENTS-> http:GET:/api/values  :3
 GET -IMPLEMENTS-> http:GET:/api/x  :1
@@ -23,6 +24,7 @@ endpoint http:GET:/api/links  src/app/api/links/route.ts:3  [next-app-route]
 endpoint http:GET:/api/links/{id}  src/app/api/links/[id]/route.ts:1  [next-app-route]
 endpoint http:GET:/api/optional/*  src/app/@slot/api/optional/[[...rest]]/route.ts:1  [next-app-route]
 endpoint http:GET:/api/reexport  src/app/api/reexport/route.ts:1  [next-app-route]
+endpoint http:GET:/api/star  src/app/api/star/route.ts:1  [next-app-route]
 endpoint http:GET:/api/users  apps/web/app/api/users/route.ts:1  [next-app-route]
 endpoint http:GET:/api/values  src/app/api/values/route.ts:3  [next-app-route]
 endpoint http:GET:/api/x  apps/app/app/api/x/route.ts:1  [next-app-route]

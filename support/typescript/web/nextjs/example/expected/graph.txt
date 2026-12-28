@@ -2,15 +2,60 @@
 /files/* -ROUTES_TO-> FilesPage  :1
 /settings -ROUTES_TO-> SettingsPage  :1
 /{id} -ROUTES_TO-> Peek  :1
+GET -IMPLEMENTS-> http:GET:/api/own  :3
+GET -IMPLEMENTS-> http:GET:/api/projects  :3
+GET -IMPLEMENTS-> http:GET:/api/workspaces  :1
+POST -IMPLEMENTS-> http:POST:/api/own  :1
+POST -IMPLEMENTS-> http:POST:/api/projects  :3
+POST -IMPLEMENTS-> http:POST:/api/workspaces  :5
+PUT -IMPLEMENTS-> http:PUT:/api/chain  :1
+endpoint http:GET:/api/alias  app/api/alias/route.ts:4  [next-app-route]
+endpoint http:GET:/api/auth/*  app/api/auth/[...nextauth]/route.tsx:6  [next-app-route]
+endpoint http:GET:/api/own  app/api/own/route.ts:3  [next-app-route]
+endpoint http:GET:/api/projects  app/api/(old)/projects/route.ts:3  [next-app-route]
+endpoint http:GET:/api/workspaces  app/api/workspaces/route.ts:1  [next-app-route]
+endpoint http:POST:/api/alias  app/api/alias/route.ts:5  [next-app-route]
+endpoint http:POST:/api/auth/*  app/api/auth/[...nextauth]/route.tsx:6  [next-app-route]
+endpoint http:POST:/api/own  app/api/own/route.ts:1  [next-app-route]
+endpoint http:POST:/api/projects  app/api/(old)/projects/route.ts:3  [next-app-route]
+endpoint http:POST:/api/workflows  app/api/workflows/route.ts:3  [next-app-route]
+endpoint http:POST:/api/workspaces  app/api/workspaces/route.ts:5  [next-app-route]
+endpoint http:PUT:/api/chain  app/api/chain/route.ts:1  [next-app-route]
+fact route.ts syntax = errors
 field page.tsx.metadata: -  :0
+field route.ts.GET: -  :0
+field route.ts.POST: -  :0
+field route.ts.POST: -  :0
+field route.ts.handler: -  :0
+field route.ts.runtime: -  :0
+field route.tsx.authOptions: -  :0
+field route.tsx.handler: -  :0
+file a.ts  -:0
+file b.ts  -:0
+file end.ts  -:0
+file middle.ts  -:0
 file page.tsx  -:0
 file page.tsx  -:0
 file page.tsx  -:0
 file page.tsx  -:0
 file page.tsx  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.ts  -:0
+file route.tsx  -:0
 file settings-page.tsx  -:0
 function CloakedPage  app/cloaked/[url]/page.tsx:1
 function FilesPage  app/files/[[...slug]]/page.tsx:1
+function GET  app/api/own/route.ts:3
+function GET  app/api/workspaces/route.ts:1
+function POST  app/api/workspaces/route.ts:5
+function PUT  app/api/chain/end.ts:1
 function Peek  app/feed/(..)[id]/page.tsx:1
 function SettingsPage  app/(dashboard)/settings/settings-page.tsx:1
 route /cloaked/{url}  app/cloaked/[url]/page.tsx:1  [next-app-page]
@@ -18,4 +63,11 @@ route /files/*  app/files/[[...slug]]/page.tsx:1  [next-app-page]
 route /photo  app/@modal/(.)photo/page.tsx:1  [next-app-page]
 route /settings  app/(dashboard)/settings/page.tsx:1  [next-app-page]
 route /{id}  app/feed/(..)[id]/page.tsx:1  [next-app-page]
+route.ts -CALLS-> outside ext:@upstash/workflow/nextjs.serve.serve  :3
+route.ts -CALLS-> outside ext:next-auth.default.NextAuth  :3
+route.ts -IMPORTS-> outside ext:@upstash/workflow/nextjs  :1
+route.ts -IMPORTS-> outside ext:next-auth  :1
+route.tsx -CALLS-> outside ext:next-auth.default.NextAuth  :4
+route.tsx -IMPORTS-> outside ext:next-auth  :1
+type authOptions  app/api/auth/[...nextauth]/route.tsx:3
 type metadata  app/@modal/(.)photo/page.tsx:1
