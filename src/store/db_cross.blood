@@ -49,7 +49,7 @@ pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, 
             kept = true
         } else {
             // The rows of the last run go before the state is read: its next id is then that of `cross` alone.
-            delete_cross(db)?
+            let owners = delete_cross(db)?
             let c = load_ctx(db)?
             // The keys of each language's local nodes, from the first pass of its lean.facts (no writing); `cross` finds the
             // ids of the keys it refers to in graph.db.
@@ -60,6 +60,7 @@ pub fn write_cross(dir: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Env, 
             let dummy: Map<str, u64> = []
             let dummy_d: Map<u64, u64> = []
             let c2 = write_part(db, move c, "$dir/cross/lean.facts", "cross", true, mut dummy, mut dummy_d)?
+            gc_folders(db, owners)?
             save_meta(db, c2)?
             let have = cross_digest(dir)?
             let b = std.bytes.Bytes.new()

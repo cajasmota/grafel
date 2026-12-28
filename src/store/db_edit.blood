@@ -2,12 +2,18 @@
 namespace grafel.dbgraph
 
 /// Removes the cross rows: their nodes from CROSS_BASE, their fields, their links from CROSS_SEQ and the facts
-/// of both, and the cross facts beside language nodes (seq -2). `write_cross` writes them again.
-fn delete_cross(db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+/// of both, and the cross facts beside language nodes (seq -2). Folders stay; returned owners are checked later.
+fn delete_cross(db: bloody.sqlite.Db) -> Vec<u64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let owners: Vec<u64> = []
+    let q = db.prepare("select distinct owner from node where id >= 1000000000 and kind != 1 and owner is not null")?
+    defer q.finalize()?
+    while q.step()? { owners.push(q.column_i64(0).to_u64()) }
+    q.reset()?
     db.exec("delete from fact where seq = -2 or seq >= 1000000 or subject >= 1000000000;
 delete from link where seq >= 1000000;
 delete from field where owner >= 1000000000;
-delete from node where id >= 1000000000;")?
+delete from node where id >= 1000000000 and kind != 1;")?
+    owners
 }
 
 /// The edit of the whole graph.db (`edit_all` runs on the part): the checks, the cross rows out, each language, the shared nodes

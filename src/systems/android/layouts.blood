@@ -66,15 +66,6 @@ pub fn layout_paths(names: [str]) -> Vec<str> {
     out
 }
 
-/// Modules with a Java file: a layout beside none has no language folder of its own to share.
-fn java_modules(db: bloody.sqlite.Db) -> Set<str> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let out = Set.new()
-    let q = db.prepare("select distinct path from file where lang = 'java'")?
-    defer q.finalize()?
-    while q.step()? { let _ = out.insert(java_module(q.column_text(0)?.clone())) }
-    out
-}
-
 fn is_java_ident(s: str) -> bool {
     if s.len() == 0 { return false }
     let c0 = s.byte(0)
@@ -367,7 +358,6 @@ pub fn layouts_write(root: str, dir: str, db: bloody.sqlite.Db, names: [str],
     let paths = layout_paths(names)
     if paths.len() == 0 { return }
     seen.names.push(grafel.syntax.lang_name(grafel.syntax.ALL[0]))
-    let java_mods = java_modules(db)?
     let layouts: Vec<LayoutFile> = []
     let by_key: Map<str, Vec<str>> = []
     let layout_mods: Set<str> = Set.new()
@@ -375,7 +365,6 @@ pub fn layouts_write(root: str, dir: str, db: bloody.sqlite.Db, names: [str],
         let .Some(part) = layout_part(rel.clone()) else { continue }
         let module = part.0
         let lname = part.1
-        if !java_mods.contains(module.clone()) { continue }
         let _ = layout_mods.insert(module.clone())
         let abs = std.path.join(root.clone(), rel.clone())
         let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(abs.clone())?) } catch {

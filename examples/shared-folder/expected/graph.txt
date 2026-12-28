@@ -1,0 +1,16 @@
+PageComponent -IMPORTS-> page.html  :6
+endpoint http:GET:/v1/orders  service/openapi.yaml:9
+fact PageComponent selector = visits-page
+fact PageComponent template = page.html
+fact http:GET:/v1/orders operation = listOrders
+file Orders.java  -:0  [service]
+file openapi.yaml  -:0
+file page.html  -:0
+file page.ts  -:0
+function Orders.place  service/Orders.java:4
+function PageComponent.open  web/page.ts:7
+page.html -CALLS-> PageComponent.open  :1
+page.ts -IMPORTS-> outside ext:@angular/core  :1
+type Orders  service/Orders.java:3
+type PageComponent  web/page.ts:6
+type PageHelper  web/page.ts:3

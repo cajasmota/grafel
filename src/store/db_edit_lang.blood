@@ -1,11 +1,11 @@
 /// Edits the rows of one language in graph.db, and the folders and links it leaves behind.
 namespace grafel.dbgraph
 
-/// Removes the folders on the way up from `owners` that have nothing in them (the folders a file left).
-priv fn gc_folders(db: bloody.sqlite.Db, owners: [u64]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+/// Removes the folders on the way up from `owners` that have nothing in them of a language or a step of `cross`.
+fn gc_folders(db: bloody.sqlite.Db, owners: [u64]) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select kind, owner from node where id = ?1")?
     defer q.finalize()?
-    let kids = db.prepare("select count(*) from node where owner = ?1 and id < 1000000000")?
+    let kids = db.prepare("select count(*) from node where owner = ?1")?
     defer kids.finalize()?
     let del = db.prepare("delete from node where id = ?1")?
     defer del.finalize()?
@@ -72,7 +72,7 @@ fn edit_lang(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut c: Ctx, old
     let own: Vec<u64> = []
     let looked: Vec<u64> = []
     for _ in 0..p.keys.len() { own.push(0) }
-    let q_key = db.prepare("select id from node where key = ?1 and id < 1000000000")?
+    let q_key = db.prepare("select id from node where key = ?1 and (id < 1000000000 or kind = 1)")?
     defer q_key.finalize()?
     let sel_out = db.prepare("select id from outside where name = ?1")?
     defer sel_out.finalize()?
