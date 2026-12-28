@@ -1,0 +1,2 @@
+types:
+  "AWS::StepFunctions::StateMachine": {kind: state-machine, name: StateMachineName}

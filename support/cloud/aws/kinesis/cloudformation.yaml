@@ -1,0 +1,4 @@
+types:
+  "AWS::Kinesis::Stream": {kind: stream, name: Name}
+events:
+  Kinesis: {kind: trigger, prop: Stream}

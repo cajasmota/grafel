@@ -1,0 +1,6 @@
+types:
+  "AWS::DynamoDB::Table": {kind: table, name: TableName}
+  "AWS::DynamoDB::GlobalTable": {kind: table, name: TableName}
+  "AWS::Serverless::SimpleTable": {kind: table, name: TableName}
+events:
+  DynamoDB: {kind: trigger, prop: Stream}

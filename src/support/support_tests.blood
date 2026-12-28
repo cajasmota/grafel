@@ -187,3 +187,50 @@ test "an unknown key in queues.yaml is refused, with its line and the known keys
     }
     assert shown == "support/typescript/messaging/a/queues.yaml:3: unknown key 'methodz'; the known keys are gate, modules, methods, new"
 }
+
+fn cfn_error(entries: Vec<CfnEntry>) -> str {
+    try {
+        let _ = cfn_table(entries)?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+fn cfn_parse_error(rel: str, text: str) -> str {
+    try {
+        let _ = parse_cfn(rel, std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "one cloudformation.yaml gives its types and events as one table" {
+    let es = parse_cfn("cloud/aws/sqs", std.bytes.of_str("types:\n  \"AWS::SQS::Queue\": {kind: queue, name: QueueName}\nevents:\n  SQS: {kind: trigger, prop: Queue}\n"))?
+    let t = cfn_table(es)?
+    assert t.language == "documents" && t.file == "cloudformation.json"
+    assert t.text == "{\n \"types\": {\n  \"AWS::SQS::Queue\": {\"kind\": \"queue\", \"name\": \"QueueName\"}\n },\n \"events\": {\n  \"SQS\": {\"kind\": \"trigger\", \"prop\": \"Queue\"}\n }\n}\n"
+}
+
+test "two cloudformation.yaml files are joined, each section sorted by key" {
+    let es: Vec<CfnEntry> = []
+    let a = parse_cfn("cloud/aws/sqs", std.bytes.of_str("types:\n  \"AWS::SQS::Queue\": {kind: queue, name: QueueName}\n"))?
+    let b = parse_cfn("cloud/aws/common", std.bytes.of_str("types:\n  \"AWS::CloudFormation::Stack\": {kind: \"\", name: \"\"}\n"))?
+    for e in a { es.push(e.clone()) }
+    for e in b { es.push(e.clone()) }
+    assert cfn_table(es)?.text == "{\n \"types\": {\n  \"AWS::CloudFormation::Stack\": {\"kind\": \"\", \"name\": \"\"},\n  \"AWS::SQS::Queue\": {\"kind\": \"queue\", \"name\": \"QueueName\"}\n },\n \"events\": {\n  \n }\n}\n"
+}
+
+test "a type that two cloudformation.yaml files give is refused, with both places" {
+    let es: Vec<CfnEntry> = []
+    let a = parse_cfn("cloud/aws/sqs", std.bytes.of_str("types:\n  \"AWS::SQS::Queue\": {kind: queue, name: QueueName}\n"))?
+    let b = parse_cfn("cloud/aws/common", std.bytes.of_str("types:\n  \"AWS::SQS::Queue\": {kind: queue, name: QueueName}\n"))?
+    for e in a { es.push(e.clone()) }
+    for e in b { es.push(e.clone()) }
+    assert cfn_error(es) == "types AWS::SQS::Queue is in both support/cloud/aws/sqs/cloudformation.yaml:2 and support/cloud/aws/common/cloudformation.yaml:2"
+}
+
+test "an unknown section of cloudformation.yaml is refused, with its line and the known ones" {
+    assert cfn_parse_error("cloud/aws/sqs", "types: {}\nresources: {}\n") == "support/cloud/aws/sqs/cloudformation.yaml:2: unknown key 'resources'; the known keys are types, events"
+}

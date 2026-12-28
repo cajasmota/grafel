@@ -1,0 +1,61 @@
+/// cloudformation.yaml of a service folder support/cloud/<provider>/<service>: the CloudFormation types and SAM events
+/// of the service. All of them make one JSON table, rules/documents/cloudformation.json.
+namespace grafel.support
+
+/// One entry of a cloudformation.yaml: its section (types or events), its key, the JSON of its value, and where it is written.
+pub struct CfnEntry { section: str, key: str, json: str, place: str }
+
+fn cfn_sections() -> Vec<str> {
+    let xs: Vec<str> = ["types", "events"]
+    xs
+}
+
+/// The folder of a cloudformation.yaml must be cloud/<provider>/<service>, as for cdk.yaml.
+pub fn cfn_place(rel: str) fails { BadSupport } {
+    let parts: Vec<str> = rel.split("/")
+    if parts.len() != 3 || parts[0] != "cloud" {
+        fail BadSupport { why: "support/$rel: cloudformation.yaml goes in support/cloud/<provider>/<service>/" }
+    }
+}
+
+/// The entries of one cloudformation.yaml. An unknown section is refused, with the known ones.
+pub fn parse_cfn(rel: str, bytes: [u8]) -> Vec<CfnEntry> fails { BadSupport } {
+    let file = "support/$rel/cloudformation.yaml"
+    cfn_place(rel)?
+    let t = read_doc(file, bytes)?
+    let out: Vec<CfnEntry> = []
+    if grafel.documents.root(t) == grafel.documents.NONE { return out }
+    let top = top_map(file, t)?
+    known_keys(file, t, top, cfn_sections())?
+    for s in grafel.documents.children(t, top) {
+        let section = grafel.documents.child_key(t, s)
+        let line = grafel.documents.line_at(t, s)
+        if grafel.documents.kind_at(t, s) != grafel.documents.MAP {
+            fail BadSupport { why: "$file:$line: $section must be a map" }
+        }
+        for c in grafel.documents.children(t, s) {
+            let key = grafel.documents.child_key(t, c)
+            let at = grafel.documents.line_at(t, c)
+            out.push(CfnEntry { section: section.clone(), key: key.clone(), json: kept_json(t, c), place: "$file:$at" })
+        }
+    }
+    out
+}
+
+/// One JSON table of all the parts. A type or an event that two places give is refused with both places. Each section is
+/// sorted by key, so that the table does not depend on the order of the folders.
+pub fn cfn_table(entries: Vec<CfnEntry>) -> Table fails { BadSupport } {
+    let seen: Vec<Seen> = []
+    let types: Vec<str> = []
+    let events: Vec<str> = []
+    for e in entries {
+        seen_once(mut seen, "${e.section}/${e.key}", "${e.section} ${e.key}", e.place.clone())?
+        let item = pair(e.key.clone(), e.json.clone())
+        if e.section == "types" { types.push(item) } else { events.push(item) }
+    }
+    types.sort()
+    events.sort()
+    let tb = std.text.join(types, ",\n  ")
+    let eb = std.text.join(events, ",\n  ")
+    Table { language: "documents", name: "cloudformation", file: "cloudformation.json", text: "{\n \"types\": {\n  $tb\n },\n \"events\": {\n  $eb\n }\n}\n" }
+}

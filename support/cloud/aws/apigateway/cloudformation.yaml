@@ -1,0 +1,9 @@
+types:
+  "AWS::ApiGateway::RestApi": {kind: api, name: Name}
+  "AWS::Serverless::Api": {kind: api, name: Name}
+  "AWS::ApiGateway::Deployment": {kind: "", name: ""}
+  "AWS::ApiGateway::Stage": {kind: "", name: ""}
+  "AWS::ApiGateway::Method": {kind: "", name: ""}
+  "AWS::ApiGateway::Resource": {kind: "", name: ""}
+events:
+  Api: {kind: endpoint, prop: ""}

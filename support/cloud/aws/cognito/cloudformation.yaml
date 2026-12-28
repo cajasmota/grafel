@@ -1,0 +1,2 @@
+types:
+  "AWS::Cognito::UserPool": {kind: user-pool, name: UserPoolName}

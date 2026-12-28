@@ -28,14 +28,14 @@ support/
   python/language/
     django/                   orm/  rest-framework/
     web/flask/  data/sqlalchemy/
-  cloud/aws/                  common/  sqs/  lambda/  dynamodb/  and the ways to describe them: cdk/  cloudformation/
+  cloud/aws/                  common/  sqs/  lambda/  dynamodb/  and the ways to describe them in its folder: cdk.yaml, cloudformation.yaml
   infra/                      terraform/  docker/  kubernetes/
   messaging/                  kafka/  rabbitmq/  what a topic or queue is; each client library is with its language
   data/                       sql/  redis/
   api/                        openapi/  graphql/
 ```
 A folder of a technology: about.yaml (type, packages it is recognized by, uses), rules.yaml, example/, and code if it needs its own.
-A service of a cloud has cdk.yaml instead of rules: the sections of the CDK table (classes, methods, values, names, ignore, limits, wrapper_settings), which all services of one provider make into rules/cdk/<provider>.json. A key that two services give stops the build, with both places.
+A service of a cloud has cdk.yaml instead of rules: the sections of the CDK table (classes, methods, values, names, ignore, limits, wrapper_settings), which all services of one provider make into rules/cdk/<provider>.json. A key that two services give stops the build, with both places. A service's CloudFormation types and SAM events are in its `cloudformation.yaml` (`types`, `events`); all of them make one table, rules/documents/cloudformation.json. A type that two services give stops the build, with both places.
 library.yaml (or library-<subject>.yaml when it grows over 200 lines) gives the library types of its language: a name and its params, extends and methods. All such files of one language make rules/<language>/library.json; a name that two files give stops the build, with both places.
 
 ## Where does it go? Follow the import
@@ -50,7 +50,7 @@ The type stands in about.yaml in every case, so "all that grafel supports for da
 
 Does it run on its own (Kafka, RabbitMQ, NATS, PostgreSQL, Redis)? Then it stands at the top. Is it only code inside of a program (Spring Data, Celery, SQLAlchemy)? Then with its language, and `uses:` names what it talks to. A client library of NATS for Go is go/messaging/nats with `uses: [messaging/nats]`, so that all languages meet at one node.
 
-One service is one folder, whatever names it: cloud/aws/sqs holds what SQS is called in the SDKs, the CDK, CloudFormation and Terraform. The folders cdk/, cloudformation/ and terraform/ hold only how such a description is read.
+One service is one folder, whatever names it: cloud/aws/sqs holds what SQS is called in the SDKs, the CDK, CloudFormation and Terraform. The cdk and cloudformation descriptions of a service stand in its folder; a folder cdk/ or cloudformation/ is not made. terraform/ holds only how such a description is read.
 
 ## Rules
 1. A folder is found by reading the folders; there is no list to edit. Two of the same name stop the build, with both places.

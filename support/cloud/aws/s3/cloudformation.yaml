@@ -1,0 +1,3 @@
+types:
+  "AWS::S3::Bucket": {kind: bucket, name: BucketName}
+  "AWS::S3::BucketPolicy": {kind: "", name: ""}

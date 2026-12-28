@@ -1,0 +1,6 @@
+types:
+  "AWS::IAM::Role": {kind: "", name: ""}
+  "AWS::IAM::Policy": {kind: "", name: ""}
+  "AWS::IAM::ManagedPolicy": {kind: "", name: ""}
+  "AWS::IAM::User": {kind: "", name: ""}
+  "AWS::IAM::Group": {kind: "", name: ""}

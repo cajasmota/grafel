@@ -1,0 +1,2 @@
+types:
+  "AWS::Pipes::Pipe": {kind: pipe, name: Name}

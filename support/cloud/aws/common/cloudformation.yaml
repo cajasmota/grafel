@@ -1,0 +1,3 @@
+types:
+  "AWS::CloudFormation::Stack": {kind: "", name: ""}
+  "AWS::Serverless::Application": {kind: "", name: ""}

@@ -1,0 +1,5 @@
+types:
+  "AWS::SQS::Queue": {kind: queue, name: QueueName}
+  "AWS::SQS::QueuePolicy": {kind: "", name: ""}
+events:
+  SQS: {kind: trigger, prop: Queue}

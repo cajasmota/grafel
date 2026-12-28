@@ -1,0 +1,6 @@
+types:
+  "AWS::SNS::Topic": {kind: topic, name: TopicName}
+  "AWS::SNS::Subscription": {kind: subscription, name: ""}
+  "AWS::SNS::TopicPolicy": {kind: "", name: ""}
+events:
+  SNS: {kind: trigger, prop: Topic}

@@ -1,0 +1,2 @@
+types:
+  "AWS::KinesisFirehose::DeliveryStream": {kind: delivery-stream, name: DeliveryStreamName}

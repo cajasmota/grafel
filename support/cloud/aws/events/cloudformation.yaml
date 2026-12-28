@@ -1,0 +1,7 @@
+types:
+  "AWS::Events::EventBus": {kind: event-bus, name: Name}
+  "AWS::Events::Rule": {kind: rule, name: Name}
+events:
+  Schedule: {kind: schedule, prop: ""}
+  EventBridgeRule: {kind: rule, prop: ""}
+  CloudWatchEvent: {kind: rule, prop: ""}

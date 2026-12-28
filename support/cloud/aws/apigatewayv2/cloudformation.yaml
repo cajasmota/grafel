@@ -1,0 +1,8 @@
+types:
+  "AWS::ApiGatewayV2::Api": {kind: api, name: Name}
+  "AWS::Serverless::HttpApi": {kind: api, name: Name}
+  "AWS::ApiGatewayV2::HttpApi": {kind: api, name: Name}
+  "AWS::ApiGatewayV2::WebSocketApi": {kind: api, name: Name}
+  "AWS::ApiGatewayV2::Stage": {kind: "", name: ""}
+events:
+  HttpApi: {kind: endpoint, prop: ""}

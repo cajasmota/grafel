@@ -1,0 +1,9 @@
+types:
+  "AWS::Lambda::Function": {kind: function, name: FunctionName}
+  "AWS::Serverless::Function": {kind: function, name: FunctionName}
+  "AWS::Lambda::EventSourceMapping": {kind: event-source-mapping, name: ""}
+  "AWS::Lambda::Permission": {kind: "", name: ""}
+  "AWS::Lambda::Version": {kind: "", name: ""}
+  "AWS::Lambda::Alias": {kind: "", name: ""}
+  "AWS::Lambda::LayerVersion": {kind: "", name: ""}
+  "AWS::Serverless::LayerVersion": {kind: "", name: ""}

@@ -1,0 +1,2 @@
+types:
+  "AWS::Scheduler::Schedule": {kind: schedule, name: Name}

@@ -1,0 +1,2 @@
+types:
+  "AWS::SSM::Parameter": {kind: "", name: ""}
