@@ -17,3 +17,21 @@
     name: {receiver: true, take: receiver_datastore}
   emit:
     - {kind: SCOPE.Datastore, name: "collection:{name}", shared: true, in: WRITES}
+
+# A pipeline stage reads the collection its from, coll or into field names.
+- id: mongodb-ts-stage-reads
+  on: literal
+  keys: ["$lookup", "$graphLookup", "$unionWith"]
+  field: [from, coll]
+  modules: [mongodb, mongoose, '@nestjs/mongoose']
+  emit:
+    - {kind: SCOPE.Datastore, name: "collection:{value}", shared: true, in: READS}
+
+# A pipeline stage writes the collection its into or coll field names.
+- id: mongodb-ts-stage-writes
+  on: literal
+  keys: ["$out", "$merge"]
+  field: [into, coll]
+  modules: [mongodb, mongoose, '@nestjs/mongoose']
+  emit:
+    - {kind: SCOPE.Datastore, name: "collection:{value}", shared: true, in: WRITES}

@@ -32,16 +32,22 @@ chainOne -CALLS-> outside ext:mongodb.Collection.updateOne  :13
 chainOne -CALLS-> outside ext:mongodb.Db.collection  :13
 chainThree -CALLS-> chainTwo  :21
 chainTwo -CALLS-> chainOne  :17
+conditional -READS-> collection:yes  :39
+constants.ts -READS-> collection:archive  :3
+devices -READS-> collection:devices  :4
 fact NotesService.notACollection calls left out = 1
 field NoteDocument._id: -  :6
 field NotesService.connection: -  :12
 field NotesService.model: -  :12
 field constants.ts.NOTES: -  :0
+field constants.ts.PIPELINE: -  :0
 field constants.ts.USERS: -  :0
 field notes.service.ts.ledger: -  :0
+field pipeline.ts.CLIENTS: -  :0
 file constants.ts  -:0
 file helpers.ts  -:0
 file notes.service.ts  -:0
+file pipeline.ts  -:0
 findIn -CALLS-> outside ext:mongodb.Collection.findOne  :5
 findIn -CALLS-> outside ext:mongodb.Db.collection  :5
 findNotes -CALLS-> findIn  :9
@@ -62,20 +68,48 @@ function callChainThree  src/helpers.ts:24
 function chainOne  src/helpers.ts:12
 function chainThree  src/helpers.ts:20
 function chainTwo  src/helpers.ts:16
+function conditional  src/pipeline.ts:38
+function devices  src/pipeline.ts:3
 function findIn  src/helpers.ts:4
 function findNotes  src/helpers.ts:8
+function helper  src/pipeline.ts:14
 function ledger.collection  src/notes.service.ts:68
+function nested  src/pipeline.ts:7
+function notAStage  src/pipeline.ts:26
+function objectSpread  src/pipeline.ts:34
+function pushStages  src/pipeline.ts:9
+function spreadStage  src/pipeline.ts:30
+function unknown  src/pipeline.ts:22
 function unknownName  src/helpers.ts:28
+function useHelper  src/pipeline.ts:18
 helpers.ts -IMPORTS-> constants.ts  :1
 helpers.ts -IMPORTS-> outside ext:mongodb  :1
+nested -READS-> collection:clients  :7
+nested -READS-> collection:users  :7
 notes.service.ts -IMPORTS-> constants.ts  :1
 notes.service.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 notes.service.ts -IMPORTS-> outside ext:mongodb  :1
 notes.service.ts -IMPORTS-> outside ext:mongoose  :1
+objectSpread -READS-> collection:merged  :35
+pushStages -CALLS-> outside ext:Array.push  :10
+pushStages -READS-> collection:archive  :10
+pushStages -WRITES-> collection:report  :11
+spreadStage -READS-> collection:spread  :31
+table collection:archive  -:3  [mongodb-ts-stage-reads]
+table collection:clients  -:7  [mongodb-ts-stage-reads]
+table collection:devices  -:4  [mongodb-ts-stage-reads]
+table collection:groups  -:19  [mongodb-ts-stage-reads]
+table collection:merged  -:35  [mongodb-ts-stage-reads]
 table collection:notes  -:9  [mongodb-collection-reads]
+table collection:report  -:11  [mongodb-ts-stage-writes]
+table collection:spread  -:31  [mongodb-ts-stage-reads]
+table collection:users  -:7  [mongodb-ts-stage-reads]
+table collection:yes  -:39  [mongodb-ts-stage-reads]
 type Note  src/notes.service.ts:10
 type NoteDocument  src/notes.service.ts:6
 type NotesService  src/notes.service.ts:12
 type ledger  src/notes.service.ts:67
 unknownName -CALLS-> outside ext:mongodb.Collection.findOne  :29
 unknownName -CALLS-> outside ext:mongodb.Db.collection  :29
+useHelper -CALLS-> helper  :19
+useHelper -READS-> collection:groups  :19

@@ -65,8 +65,8 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     let _ = path
 }
 
-priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx,
-    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut walk: RouteWalk, mut st: Stats, mut f: grafel.lean.Facts)
+priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], lit: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx,
+    tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut walk: RouteWalk, mut st: Stats, mut f: grafel.lean.Facts, mut litdeps: Map<u64, Vec<LitDep>>)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     walk.out = RouteOut { base: fi, by_file: false, discover: false }
@@ -159,6 +159,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
             .None => {}
         }
     }
+    literal_file_links(mut r, p, lit, rows.view_of(), fi, mut walk.outs[oi], mut st, mut litdeps)?
     lean_framework(mut r, rules, p, rows, annotations, path, mut walk.outs[oi], mut st.rules)?
     class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
     route_links(mut r, p, fi, tables, path.clone(), mut cache, mut walk.outs[oi], mut st.rules)?
@@ -196,6 +197,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     defer close_r(move r)
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
     let meta = build_meta(mut r, rules, mut st.rules)?
+    let lit = literal_rules(r, rules)
+    let litdeps: Map<u64, Vec<LitDep>> = []
     let nrules = ngrx_rules_of(rules)
     let ngrx_on = ngrx_in_use(r, nrules)
     if ngrx_on { ngrx_add_effects(mut r, nrules)? }
@@ -224,8 +227,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let navs: Vec<NavReq> = []
     for fi in 0..r.p.files.len() {
         if fi % 256 == 0 { remap(mut r, dir)? }
-        resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, state, ngrx, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f)?
+        resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps)?
     }
+    if litdeps.len() > 0 { remap(mut r, dir)? }
+    literal_call_links(mut r, p, lit.view_of(), litdeps, mut rows, mut spare, mut walk, mut st)?
     route_lazy_links(mut r, p, route_tables, mut route_cache, mut walk, mut st)?
     let outs = walk.outs
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)
