@@ -1,7 +1,7 @@
 namespace grafel.extract.typescript
 
 priv fn emit_import(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let src_mod = key_text(t, src, grafel.extract.common.field_child(t, n, ids.f_source))
+    let src_mod = string_value(t, src, grafel.extract.common.field_child(t, n, ids.f_source))
     for cl in named_of(t, n) {
         if t.kind(cl) != ids.import_clause { continue }
         for y in named_of(t, cl) {
@@ -50,7 +50,7 @@ priv fn emit_require(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, m
         if t.kind(a) == ids.string_lit && first == bloody.treesitter.NONE { first = a }
     }
     if first == bloody.treesitter.NONE { return }
-    let src_mod = key_text(t, src, first)
+    let src_mod = string_value(t, src, first)
     if t.kind(name) == ids.identifier {
         out.push(add(ids, t, n, 'I', txt(t, src, name), src_mod, b"*"))
     } else if t.kind(name) == ids.object_pattern {
@@ -98,7 +98,7 @@ priv fn emit_exports_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n:
 }
 
 priv fn emit_export(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
-    let src_mod = key_text(t, src, grafel.extract.common.field_child(t, n, ids.f_source))
+    let src_mod = string_value(t, src, grafel.extract.common.field_child(t, n, ids.f_source))
     let star = src_mod.len() > 0
     for y in named_of(t, n) {
         if t.kind(y) == ids.export_clause {

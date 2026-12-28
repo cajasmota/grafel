@@ -224,6 +224,12 @@ fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails 
         let m = part(p, 1)?
         let obj = e[o.from..o.to]
         let member = std.text.from_utf8_lossy(e[m.from..m.to])
+        match store_of_expr(mut r, r.fi, obj, pos, depth + 1)? {
+            .Some(st) => {
+                match store_member_hit(r, st, member.clone()) { .Some(h) => return hit_called(h), .None => {} }
+            },
+            .None => {}
+        }
         match action_function(mut r, obj, member.clone(), pos)? {
             .Some(h) => return hit_called(h),
             .None => {}
@@ -285,6 +291,12 @@ fn resolve_target_expr(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails 
 fn call_target(mut r: R, recv: [u8], name: str, pos: u32, depth: u32) -> Called fails { grafel.wire.Corrupt } {
     if depth > 16 { return empty_called() }
     if recv.len() > 0 {
+        match store_of_expr(mut r, r.fi, recv, pos, depth + 1)? {
+            .Some(st) => {
+                match store_member_hit(r, st, name.clone()) { .Some(h) => return hit_called(h), .None => {} }
+            },
+            .None => {}
+        }
         match action_function(mut r, recv, name, pos)? {
             .Some(h) => return hit_called(h),
             .None => {}

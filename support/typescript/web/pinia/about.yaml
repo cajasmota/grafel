@@ -1,0 +1,5 @@
+name: Pinia
+language: typescript
+type: web
+packages: [pinia]
+uses: []

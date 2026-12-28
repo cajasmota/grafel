@@ -34,6 +34,8 @@ priv fn callback(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fnode: u32, i
 
 struct ObjFn { member: Vec<u8>, span: u32, fn_node: u32 }
 
+struct LocalFn { name: Vec<u8>, span: u32, fn_node: u32 }
+
 struct Scan { main_fn: u32, comp_args: Vec<u32>, obj_fns: Vec<ObjFn> }
 
 priv fn is_fn_node(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
@@ -41,7 +43,40 @@ priv fn is_fn_node(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> bool {
     k == ids.arrow || k == ids.fn_expr || k == ids.fn_decl
 }
 
-priv fn collect_object_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<ObjFn>) {
+priv fn local_decl(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], vd: u32, mut out: Vec<LocalFn>) {
+    if t.kind(vd) != ids.var_decl { return }
+    let nm = grafel.extract.common.field_child(t, vd, ids.f_name)
+    if nm == bloody.treesitter.NONE || t.kind(nm) != ids.identifier { return }
+    let val = grafel.extract.common.field_child(t, vd, ids.f_value)
+    let v2 = unwrap_expr(ids, t, val)
+    if v2 == bloody.treesitter.NONE || !is_fn_node(ids, t, v2) { return }
+    out.push(LocalFn { name: txt(t, src, nm), span: vd, fn_node: v2 })
+}
+
+priv fn collect_local_fns(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fn_node: u32, mut out: Vec<LocalFn>) {
+    let body = grafel.extract.common.field_child(t, fn_node, ids.f_body)
+    if body == bloody.treesitter.NONE || t.kind(body) != ids.block { return }
+    for st in named_of(t, body) {
+        let k = t.kind(st)
+        if k == ids.fn_decl || k == ids.gen_decl {
+            let nm = grafel.extract.common.field_child(t, st, ids.f_name)
+            if nm != bloody.treesitter.NONE { out.push(LocalFn { name: txt(t, src, nm), span: st, fn_node: st }) }
+        } else if k == ids.var_decl {
+            local_decl(ids, t, src, st, mut out)
+        } else {
+            for c in named_of(t, st) { local_decl(ids, t, src, c, mut out) }
+        }
+    }
+}
+
+priv fn local_fn_of(locals: [LocalFn], name: [u8]) -> Option<(u32, u32)> {
+    for i in 0..locals.len() {
+        if grafel.extract.common.bytes_eq(locals[i].name, name.to_vec()) { return .Some((locals[i].span, locals[i].fn_node)) }
+    }
+    .None
+}
+
+priv fn collect_object_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, locals: [LocalFn], mut out: Vec<ObjFn>) {
     let cur = unwrap_expr(ids, t, n)
     if cur == bloody.treesitter.NONE || t.kind(cur) != ids.object { return }
     for c in named_of(t, cur) {
@@ -61,7 +96,20 @@ priv fn collect_object_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n:
                     out.push(ObjFn { member: key_text(t, src, kn), span: c, fn_node: v2 })
                 }
             } else if v2 != bloody.treesitter.NONE && t.kind(v2) == ids.object {
-                collect_object_expr(ids, t, src, v2, mut out)
+                collect_object_expr(ids, t, src, v2, locals, mut out)
+            } else if v2 != bloody.treesitter.NONE && t.kind(v2) == ids.identifier {
+                let kn = grafel.extract.common.field_child(t, c, ids.f_key)
+                if kn == bloody.treesitter.NONE { continue }
+                match local_fn_of(locals, txt(t, src, v2)) {
+                    .Some(lf) => out.push(ObjFn { member: key_text(t, src, kn), span: lf.0, fn_node: lf.1 }),
+                    .None => {}
+                }
+            }
+        } else if k == ids.shorthand {
+            let name = txt(t, src, c)
+            match local_fn_of(locals, name.clone()) {
+                .Some(lf) => out.push(ObjFn { member: name, span: lf.0, fn_node: lf.1 }),
+                .None => {}
             }
         }
     }
@@ -70,15 +118,17 @@ priv fn collect_object_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n:
 priv fn collect_fn_objects(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], fn_node: u32, mut out: Vec<ObjFn>) {
     let body = grafel.extract.common.field_child(t, fn_node, ids.f_body)
     if body == bloody.treesitter.NONE { return }
+    let locals: Vec<LocalFn> = []
+    collect_local_fns(ids, t, src, fn_node, mut locals)
     if t.kind(body) == ids.block {
         for c in named_of(t, body) {
             if t.kind(c) == ids.return_stmt {
                 let val = first_or(named_of(t, c))
-                if val != bloody.treesitter.NONE { collect_object_expr(ids, t, src, val, mut out) }
+                if val != bloody.treesitter.NONE { collect_object_expr(ids, t, src, val, locals.view_of(), mut out) }
             }
         }
     } else {
-        collect_object_expr(ids, t, src, body, mut out)
+        collect_object_expr(ids, t, src, body, locals.view_of(), mut out)
     }
 }
 
@@ -90,7 +140,8 @@ priv fn scan_arg(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], a: u32, mut s
     } else if k == ids.call {
         scan_call(ids, t, src, a, mut sc)
     } else if k == ids.object {
-        collect_object_expr(ids, t, src, a, mut sc.obj_fns)
+        let none: Vec<LocalFn> = []
+        collect_object_expr(ids, t, src, a, none.view_of(), mut sc.obj_fns)
     } else if k == ids.parenthesized || k == ids.as_expr || k == ids.satisfies || k == ids.non_null || k == ids.await_expr {
         let inner = first_or(named_of(t, a))
         if inner != bloody.treesitter.NONE { scan_arg(ids, t, src, inner, mut sc) }

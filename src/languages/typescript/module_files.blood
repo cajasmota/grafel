@@ -1,0 +1,106 @@
+/// Finds the project file a TypeScript module specifier names.
+namespace grafel.resolve.typescript
+
+/// The name of a path without its JavaScript ending: `a.js` is `a`, so `./a.js` finds `a.ts` as well as `a.js`.
+fn without_js_ending(p: str) -> str {
+    for e in [".mjs", ".cjs", ".jsx", ".js"] {
+        if p.ends_with(e) { return p[0..p.len() - e.len()].clone() }
+    }
+    p.clone()
+}
+
+/// The file a project path names, or NONE. The files tried, in order: `a.ts`, `a.tsx`, `a.js`, `a.jsx`, then
+/// `a/index` with the same endings; the path as it is last. A file of any ending is one module.
+fn file_at(r: R, p: str) -> u32 {
+    let base = without_js_ending(p)
+    for ext in [".ts", ".tsx", ".vue"] {
+        if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
+    }
+    for ext in [".web.tsx", ".native.tsx", ".ios.tsx", ".android.tsx"] {
+        if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
+    }
+    for ext in [".js", ".jsx"] {
+        if r.p.by_path.get_cloned("$base$ext") is .Some(f) { return f }
+    }
+    for ext in [".ts", ".tsx", ".vue", ".web.tsx", ".native.tsx", ".ios.tsx", ".android.tsx", ".js", ".jsx"] {
+        if r.p.by_path.get_cloned("$base/index$ext") is .Some(f) { return f }
+    }
+    r.p.by_path.get_cloned(p) ?? grafel.types.NONE
+}
+
+fn pattern_rest(pat: str, spec: str) -> Option<str> {
+    match grafel.extract.common.byte_at(pat, '*') {
+        .None => if pat == spec { .Some("") } else { .None },
+        .Some(i) => {
+            let pre = pat[0..i].clone()
+            let suf = pat[i + 1..pat.len()].clone()
+            if spec.len() >= pre.len() + suf.len() && spec.starts_with(pre) && spec.ends_with(suf) {
+                .Some(spec[pre.len()..spec.len() - suf.len()].clone())
+            } else { .None }
+        }
+    }
+}
+
+fn through_paths(r: R, cfg: TsConfig, spec: str) -> u32 {
+    for i in 0..cfg.paths.len() {
+        let pat = cfg.paths[i].pattern.clone()
+        match pattern_rest(pat, spec.clone()) {
+            .Some(rest) => {
+                for k in 0..cfg.paths[i].targets.len() {
+                    let target = cfg.paths[i].targets[k].clone()
+                    let f = file_at(r, target.replace("*", rest.clone()))
+                    if f != grafel.types.NONE { return f }
+                }
+            }
+            .None => {}
+        }
+    }
+    grafel.types.NONE
+}
+
+/// A name re-exported by a project file from a module outside the project: its module and original name.
+fn external_export_of(r: R, fi: u32, name: str, depth: u32) -> Option<(str, str)> {
+    if depth > 12 { return .None }
+    if ref_of(r.p.files[fi.to_u64()].exports, name.clone()) is .Some(ex) {
+        let (from, orig) = ex
+        if from != "" {
+            let m = module_file(r, fi, from.clone())
+            if m == grafel.types.NONE { return .Some((from, orig)) }
+            return external_export_of(r, m, orig, depth + 1)
+        }
+        return .None
+    }
+    for i in 0..r.p.files[fi.to_u64()].stars.len() {
+        let m = module_file(r, fi, r.p.files[fi.to_u64()].stars[i].clone())
+        if m != grafel.types.NONE {
+            if external_export_of(r, m, name.clone(), depth + 1) is .Some(x) { return .Some(x) }
+        }
+    }
+    .None
+}
+
+fn module_file(r: R, from: u32, spec: str) -> u32 {
+    let path = r.p.files[from.to_u64()].path.clone()
+    if spec.starts_with(".") {
+        return file_at(r, join_path(dir_of(path), spec))
+    }
+    let d = grafel.files.parent(path)
+    loop {
+        let key = if d == "" { "tsconfig.json" } else { "$d/tsconfig.json" }
+        if r.tsconfigs.get_cloned(key) is .Some(cfg) {
+            let hit = through_paths(r, cfg, spec.clone())
+            if hit != grafel.types.NONE { return hit }
+            match cfg.base.clone() {
+                .Some(b) => {
+                    let f = file_at(r, join_path(b, spec.clone()))
+                    if f != grafel.types.NONE { return f }
+                }
+                .None => {}
+            }
+            break
+        }
+        if d == "" { break }
+        d = grafel.files.parent(d)
+    }
+    file_at(r, spec.clone())
+}

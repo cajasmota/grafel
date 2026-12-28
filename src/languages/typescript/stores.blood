@@ -1,0 +1,184 @@
+/// Store factories named by a table: a call of the store wrapper gives a store whose actions are its members.
+namespace grafel.resolve.typescript
+
+struct StoreRules {
+    define_type: str, define_method: str, define_id: str,
+    refs_type: str, refs_method: str, refs_arg: u64, refs_id: str,
+}
+
+pub struct StoreInfo { node: u32, mod: u32, name: str }
+pub struct StoreCtx { rules: StoreRules, by_wrap: Map<str, StoreInfo> }
+
+pub fn empty_stores() -> StoreCtx {
+    StoreCtx {
+        rules: StoreRules { define_type: "", define_method: "", define_id: "", refs_type: "", refs_method: "", refs_arg: 0, refs_id: "" },
+        by_wrap: [],
+    }
+}
+
+fn store_rules_of(rules: [grafel.rules.Rule]) -> StoreRules {
+    let sr = StoreRules { define_type: "", define_method: "", define_id: "", refs_type: "", refs_method: "", refs_arg: 0, refs_id: "" }
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if ru.on != "call" { continue }
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == "store-define" {
+                sr.define_type = ru.call_type.clone()
+                sr.define_method = ru.call_method.clone()
+                sr.define_id = ru.id.clone()
+            } else if em.fact == "store-refs" {
+                sr.refs_type = ru.call_type.clone()
+                sr.refs_method = ru.call_method.clone()
+                sr.refs_arg = state_num(em.value.clone())
+                sr.refs_id = ru.id.clone()
+            }
+        }
+    }
+    sr
+}
+
+fn store_key(mod: u32, name: str) -> str { "${mod}:${name}" }
+
+fn store_call_is(mut r: R, e: [u8], pos: u32, typ: str, method: str) -> bool fails { grafel.wire.Corrupt } {
+    if typ == "" || method == "" { return false }
+    let x = strip_expr(e)?
+    if x.len() == 0 || x[0] != 'c' { return false }
+    let ps = grafel.wire.split(x.view_of())?
+    if ps.len() < 2 { return false }
+    let ns = part(ps, 1)?
+    if std.text.from_utf8_lossy(x[ns.from..ns.to]) != method { return false }
+    let c = call_libs_of(mut r, x.view_of(), pos, 0)?
+    state_has_lib(c, typ.clone())
+}
+
+pub fn build_stores(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) fails { grafel.wire.Corrupt } {
+    let sr = store_rules_of(rules)
+    let by_wrap: Map<str, StoreInfo> = []
+    if sr.define_type != "" && sr.define_method != "" {
+        let hit = false
+        for fi in 0..r.p.files.len() {
+            let fi32 = fi.to_u32()
+            let nvals = r.meta[fi].values.len()
+            if nvals == 0 { continue }
+            let mark = enter(mut r, fi32)?
+            for j in 0..nvals {
+                let name = r.meta[fi].values[j].0.clone()
+                let s = r.meta[fi].values[j].1
+                let expr = r.meta[fi].values[j].2.clone()
+                if !store_call_is(mut r, expr.view_of(), s, sr.define_type.clone(), sr.define_method.clone())? { continue }
+                let mod = mod_of(r, fi32)
+                let mi = mod.to_u64()
+                for m in 0..r.p.types[mi].methods.len() {
+                    if r.p.types[mi].methods[m].name != name { continue }
+                    let node = p.fun[mi][m]
+                    if node != grafel.linkout.NODE_NONE {
+                        by_wrap.insert(store_key(mod, name.clone()), StoreInfo { node, mod, name: name.clone() })
+                        hit = true
+                    }
+                    break
+                }
+            }
+            leave(mut r, mark)
+        }
+        if hit && sr.define_id != "" { grafel.linkrules.hit_rule(mut counts, sr.define_id.clone()) }
+    }
+    r.stores = StoreCtx { rules: sr, by_wrap }
+}
+
+fn store_of_hit(r: R, h: grafel.types.Hit) -> Option<StoreInfo> {
+    if h.t >= r.p.types.len().to_u32() { return .None }
+    let ti = h.t.to_u64()
+    if r.p.types[ti].kind != "module" { return .None }
+    let mi = h.m.to_u64()
+    if mi >= r.p.types[ti].methods.len() { return .None }
+    let name = r.p.types[ti].methods[mi].name.clone()
+    r.stores.by_wrap.get_cloned(store_key(h.t, name))
+}
+
+pub fn store_of_expr(mut r: R, file: u32, e: [u8], pos: u32, depth: u32) -> Option<StoreInfo> fails { grafel.wire.Corrupt } {
+    if r.stores.by_wrap.len() == 0 { return .None }
+    if depth > 16 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let x = strip_expr(e)?
+    if x.len() == 0 || (x.len() == 1 && x[0] == '?') { return .None }
+    let tag = x[0]
+    if tag == 'c' {
+        let ps = grafel.wire.split(x.view_of())?
+        if ps.len() < 2 { return .None }
+        let v = part(ps, 0)?
+        let n = part(ps, 1)?
+        let name = std.text.from_utf8_lossy(x[n.from..n.to])
+        let c = call_target(mut r, x[v.from..v.to], name, pos, depth + 1)?
+        if c.hit is .Some(h) { return store_of_hit(r, h) }
+        return .None
+    }
+    if tag != 'v' { return .None }
+    let ps = grafel.wire.split(x.view_of())?
+    if ps.len() < 1 { return .None }
+    let a = part(ps, 0)?
+    let name = std.text.from_utf8_lossy(x[a.from..a.to])
+    if file == r.fi && is_local(r, name.clone(), pos) {
+        match visible(r, name.clone(), pos) {
+            .Some(v) => {
+                let (s, written, value) = v
+                if written == "" && value.len() > 0 && !(value.len() == 1 && value[0] == '?') {
+                    return store_of_expr(mut r, file, value.view_of(), s, depth + 1)?
+                }
+            },
+            .None => {}
+        }
+        return .None
+    }
+    let b = binding(r, file, name)
+    if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" && b.name != "" {
+        match behind_field(r, b.f, b.name.clone()) {
+            .Some(bh) => {
+                if bh.file == r.fi { return store_of_expr(mut r, bh.file, bh.e.view_of(), bh.pos, depth + 1)? }
+                let mark = enter(mut r, bh.file)?
+                let out = store_of_expr(mut r, bh.file, bh.e.view_of(), bh.pos, depth + 1)?
+                leave(mut r, mark)
+                return out
+            },
+            .None => {}
+        }
+    }
+    .None
+}
+
+pub fn store_member_hit(r: R, st: StoreInfo, member: str) -> Option<grafel.types.Hit> {
+    if member == "" { return .None }
+    let fullb = std.bytes.Bytes.new()
+    fullb.push_str(st.name.clone())
+    fullb.push_byte(46)
+    fullb.push_str(member)
+    let full = fullb.into_str_lossy()
+    let i = st.mod.to_u64()
+    for m in 0..r.p.types[i].methods.len() {
+        if r.p.types[i].methods[m].name == full {
+            return .Some(grafel.types.Hit { t: st.mod, m: m.to_u32(), bind: [] })
+        }
+    }
+    .None
+}
+
+pub fn link_store_refs(mut r: R, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts, from: u32,
+    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    let typ = r.stores.rules.refs_type.clone()
+    let method = r.stores.rules.refs_method.clone()
+    let argi = r.stores.rules.refs_arg
+    let id = r.stores.rules.refs_id.clone()
+    if typ == "" || method == "" { return }
+    if !state_has_lib(c, typ) { return }
+    if std.text.from_utf8_lossy(x.a.clone()) != method { return }
+    let ai = 2 + argi
+    if ai >= bits.len() { return }
+    let sp = part(bits, ai)?
+    match store_of_expr(mut r, r.fi, e[sp.from..sp.to], x.s, 0)? {
+        .None => {}
+        .Some(st) => {
+            grafel.linkout.out_link(mut o, from, st.node, 14, 2, x.l)
+            if id != "" { grafel.linkrules.hit_rule(mut counts, id.clone()) }
+        }
+    }
+}

@@ -182,6 +182,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
         grafel.linkout.apply_applied(mut o, mapped)
     }
     link_state_read(mut r, state, c, x.clone(), e, bits, from, mut o, mut st.rules)?
+    link_store_refs(mut r, c.clone(), x.clone(), e, bits, from, mut o, mut st.rules)?
     link_ngrx_dispatch(mut r, ngrx, c, x.clone(), e, bits, from, mut o, mut st.rules)?
     link_query_refresh(mut r, queries, c, x.clone(), e, bits, from, mut o, mut st.rules)?
     link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?

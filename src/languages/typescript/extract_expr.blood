@@ -238,7 +238,7 @@ pub fn key_text(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
 }
 
 /// The value of a quoted string: its quotes are taken off and its escapes read.
-priv fn string_value(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+pub fn string_value(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     let s = txt(t, src, n)
     if s.len() < 2 { return s }
     grafel.syntax.unescape_bytes(s[1..s.len() - 1])

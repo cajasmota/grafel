@@ -1,0 +1,15 @@
+# A store definition makes a store whose actions are its members.
+- id: store-define
+  on: call
+  type: pinia.defineStore
+  method: defineStore
+  emit:
+    - {fact: store-define, value: "store"}
+
+# storeToRefs reads the state of the store it is given.
+- id: store-refs
+  on: call
+  type: pinia.storeToRefs
+  method: storeToRefs
+  emit:
+    - {fact: store-refs, value: "0"}

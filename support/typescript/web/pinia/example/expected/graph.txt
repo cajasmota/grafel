@@ -1,0 +1,60 @@
+CartView -CALLS-> outside ext:pinia.storeToRefs.storeToRefs  :11
+CartView -CALLS-> useCart  :9
+CartView -CALLS-> useCart.add  :10
+CartView -CALLS-> useCheckout  :19
+CartView -CALLS-> useCheckout.pay  :20
+CartView -CALLS-> useList  :13
+CartView -CALLS-> useList.add  :14
+CartView -CALLS-> useSharedA  :22
+CartView -CALLS-> useSharedA.setA  :23
+CartView -CALLS-> useSharedB  :24
+CartView -CALLS-> useSharedB.setB  :25
+CartView -READS-> useCart  :11
+CartView.vue -IMPORTS-> cart.ts  :1
+CartView.vue -IMPORTS-> checkout.ts  :1
+CartView.vue -IMPORTS-> list.ts  :1
+CartView.vue -IMPORTS-> outside ext:pinia  :1
+CartView.vue -IMPORTS-> storeA.ts  :1
+CartView.vue -IMPORTS-> storeB.ts  :1
+cart.ts -IMPORTS-> outside ext:pinia  :1
+checkout.ts -IMPORTS-> cart.ts  :1
+checkout.ts -IMPORTS-> outside ext:pinia  :1
+fact CartView calls left out = 1
+fact useCart.add calls left out = 1
+fact useList.add calls left out = 1
+field CartView.vue.add: -  :0
+field CartView.vue.cart: -  :0
+field CartView.vue.checkout: -  :0
+field CartView.vue.first: -  :0
+field CartView.vue.items: -  :0
+field CartView.vue.list: -  :0
+field CartView.vue.second: -  :0
+file CartView.vue  -:0
+file cart.ts  -:0
+file checkout.ts  -:0
+file list.ts  -:0
+file storeA.ts  -:0
+file storeB.ts  -:0
+function CartView  src/components/CartView.vue:1
+function hidden  src/stores/list.ts:4
+function useCart  src/stores/cart.ts:3
+function useCart.add  src/stores/cart.ts:11
+function useCart.state  src/stores/cart.ts:4
+function useCart.total  src/stores/cart.ts:6
+function useCheckout  src/stores/checkout.ts:4
+function useCheckout.pay  src/stores/checkout.ts:7
+function useList  src/stores/list.ts:8
+function useList.add  src/stores/list.ts:11
+function useSharedA  src/stores/storeA.ts:3
+function useSharedA.setA  src/stores/storeA.ts:6
+function useSharedA.state  src/stores/storeA.ts:4
+function useSharedB  src/stores/storeB.ts:3
+function useSharedB.setB  src/stores/storeB.ts:5
+list.ts -IMPORTS-> outside ext:pinia  :1
+list.ts -IMPORTS-> outside ext:vue  :1
+storeA.ts -IMPORTS-> outside ext:pinia  :1
+storeB.ts -IMPORTS-> outside ext:pinia  :1
+useCheckout -CALLS-> useCart  :5
+useCheckout.pay -CALLS-> useCart.add  :8
+useList -CALLS-> hidden  :16
+useList -CALLS-> outside ext:vue.ref.ref  :9

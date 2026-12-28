@@ -212,6 +212,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     defer std.sys.Fs.close_quiet(move out)
     let f = grafel.lean.facts_new()
     let p = declare_nodes(mut r, mut f)?
+    build_stores(mut r, p, rules, mut st.rules)?
     let state = build_state(mut r, p, rules, mut st.rules)?
     let ngrx = build_ngrx(mut r, p, nrules, ngrx_on, mut st.rules)?
     let queries = build_queries(mut r, p, rules, mut st.rules)?
