@@ -312,6 +312,8 @@ main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :46
 main -CALLS-> outside ext:os.environ.get  :16
 main -CALLS-> outside ext:os.getenv  :18
 main -CREATES-> OrderRepo  :14
+main -MAY_CALL-> handle  :18
+main -MAY_CALL-> handle  :46
 main -SENDS_TO-> Clicks  :18
 main -SENDS_TO-> report-fn  :22
 main -WRITES-> Files  :16

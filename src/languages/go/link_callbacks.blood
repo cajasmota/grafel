@@ -1,0 +1,145 @@
+/// Links functions and methods handed over by name to the function or file around them.
+namespace grafel.resolve.go
+
+priv fn callback_local(mut r: R, row: u32, fi: u32, d: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    let x = r.rows[row.to_u64()]
+    if x.k != 'V' || x.c.to <= x.c.from { return .None }
+    let init = bytes_of(r, x.c)
+    if init.len() == 0 || (init.len() == 1 && init[0] == '?') { return .None }
+    let at = if x.l > 0 { x.l - 1 } else { x.s }
+    callback_func_value(mut r, init.view_of(), fi, at, d + 1)?
+}
+
+priv fn callback_name(mut r: R, name: str, fi: u32, pos: u32, d: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if d > 8 { return .None }
+    if pos != grafel.types.NONE {
+        if visible(r, name.clone(), pos) is .Some(row) {
+            return callback_local(mut r, row, fi, d + 1)?
+        }
+    }
+    let pkg = r.files[fi.to_u64()].pkg
+    let f = pick_func(r, pkg, name.clone(), fi)
+    if f != grafel.types.NONE { return .Some(f) }
+    for i in 0..r.files[fi.to_u64()].dots.len() {
+        let p = internal(r, fi, r.files[fi.to_u64()].dots[i].clone())
+        if p == grafel.types.NONE { continue }
+        let g = pick_func(r, p, name.clone(), fi)
+        if g != grafel.types.NONE { return .Some(g) }
+    }
+    .None
+}
+
+priv fn callback_member(mut r: R, recv: [u8], name: str, fi: u32, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    let tg = target_member(mut r, recv, name, fi, pos)?
+    if tg.kind == 1 { return .Some(tg.f) }
+    .None
+}
+
+priv fn callback_func_value(mut r: R, e: [u8], fi: u32, pos: u32, d: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if d > 16 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let s = p.at(0)
+        return callback_name(mut r, text(e[s.from..s.to]), fi, pos, d + 1)?
+    }
+    if tag == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return .None }
+        let o = p.at(0)
+        let m = p.at(1)
+        return callback_member(mut r, e[o.from..o.to], text(e[m.from..m.to]), fi, pos)?
+    }
+    if tag == '&' || tag == '*' || tag == 'g' {
+        let p = grafel.wire.split(e)?
+        if tag == 'g' {
+            if p.len() < 2 { return .None }
+            let s = p.at(1)
+            return callback_func_value(mut r, e[s.from..s.to], fi, pos, d + 1)?
+        }
+        if p.len() < 1 { return .None }
+        let s = p.at(0)
+        return callback_func_value(mut r, e[s.from..s.to], fi, pos, d + 1)?
+    }
+    .None
+}
+
+priv fn callback_emit(p: LeanPlan, target: u32, from: u32, line: u32, mut f: grafel.lean.Facts, mut seen: Vec<u32>) {
+    if target == grafel.types.NONE { return }
+    let node = p.fun[target.to_u64()]
+    if node == grafel.types.NONE || seen.contains(node) { return }
+    seen.push(node)
+    grafel.extract.common.link_node(mut f, from, node, 10, 2, line)
+}
+
+priv fn callback_value(mut r: R, p: LeanPlan, e: [u8], fi: u32, pos: u32, line: u32, from: u32, mut f: grafel.lean.Facts, mut seen: Vec<u32>)
+    fails { grafel.wire.Corrupt }
+{
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
+    let tag = e[0]
+    if tag == 'v' || tag == 'f' {
+        match callback_func_value(mut r, e, fi, pos, 0)? {
+            .Some(fid) => callback_emit(p, fid, from, line, mut f, mut seen),
+            .None => {}
+        }
+        return
+    }
+    let parts = grafel.wire.split(e)?
+    if tag == '[' {
+        for i in 0..parts.len() {
+            let s = parts.at(i)
+            callback_value(mut r, p, e[s.from..s.to], fi, pos, line, from, mut f, mut seen)?
+        }
+        return
+    }
+    if tag == '&' || tag == '*' || tag == 'i' || tag == 'g' {
+        if tag == 'g' {
+            if parts.len() < 2 { return }
+            let s = parts.at(1)
+            callback_value(mut r, p, e[s.from..s.to], fi, pos, line, from, mut f, mut seen)?
+            return
+        }
+        if parts.len() < 1 { return }
+        let s = parts.at(0)
+        callback_value(mut r, p, e[s.from..s.to], fi, pos, line, from, mut f, mut seen)?
+    }
+}
+
+priv fn callback_call(mut r: R, p: LeanPlan, x: grafel.wire.Lent, fi: u32, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt } {
+    let whole = bytes_of(r, x.b)
+    if whole.len() == 0 { return }
+    let outer = grafel.wire.split(whole)?
+    let from_byte: u64 = 0
+    let to_byte = whole.len()
+    if whole[0] == 'g' && outer.len() == 2 {
+        let under = outer.at(1)
+        if under.to > under.from && whole[under.from] == 'c' {
+            from_byte = under.from
+            to_byte = under.to
+        }
+    }
+    let e = whole[from_byte..to_byte]
+    if e.len() == 0 || e[0] != 'c' { return }
+    let parts = grafel.wire.split(e)?
+    if parts.len() < 2 { return }
+    let owner = fn_at(r, x.s)
+    let from = if owner == grafel.types.NONE { p.file[fi.to_u64()] } else { p.fun[owner.to_u64()] }
+    let seen: Vec<u32> = []
+    let i: u64 = 2
+    while i < parts.len() {
+        let s = parts.at(i)
+        callback_value(mut r, p, e[s.from..s.to], fi, x.s, x.l, from, mut f, mut seen)?
+        i += 1
+    }
+}
+
+priv fn callback_literal(mut r: R, p: LeanPlan, x: grafel.wire.Lent, fi: u32, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt } {
+    if x.c.to <= x.c.from { return }
+    let e = bytes_of(r, x.c)
+    if e.len() == 0 { return }
+    let owner = fn_at(r, x.s)
+    let from = if owner == grafel.types.NONE { p.file[fi.to_u64()] } else { p.fun[owner.to_u64()] }
+    let seen: Vec<u32> = []
+    callback_value(mut r, p, e.view_of(), fi, x.s, x.l, from, mut f, mut seen)?
+}

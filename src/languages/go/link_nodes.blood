@@ -292,8 +292,13 @@ priv fn lean_frame(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: Ta
     for q in outside { grafel.extract.common.link_outside(mut f, p.file[fi], 2, 4, 1, "ext:$q") }
     for i in 0..r.rows.len() {
         let x = r.rows[i]
-        if x.k == 'N' { lean_creation(r, p, x, mut f) }
-        else if x.k == 'C' { lean_call(mut r, p, rules, tables, x, mut f, mut st, mut unk)? }
+        if x.k == 'N' {
+            lean_creation(r, p, x, mut f)
+            callback_literal(mut r, p, x, r.fi, mut f)?
+        } else if x.k == 'C' {
+            lean_call(mut r, p, rules, tables, x, mut f, mut st, mut unk)?
+            callback_call(mut r, p, x, r.fi, mut f)?
+        }
     }
 }
 

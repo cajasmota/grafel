@@ -52,7 +52,12 @@ priv fn emit(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: 
         generic_call(ids, t, src, n, mut out)
     } else if kind == ids.composite_literal {
         let ty = grafel.extract.common.field_child(t, n, ids.f_type)
-        if ty != bloody.treesitter.NONE { out.push(grafel.extract.common.mk('N', t, n, type_text(t, src, ty), [], [])) }
+        if ty != bloody.treesitter.NONE {
+            let names: Vec<Vec<u8>> = []
+            literal_names(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_body), mut names, 0)
+            let held: Vec<u8> = if names.len() == 0 { [] } else { grafel.wire.op('[', names) }
+            out.push(grafel.extract.common.mk('N', t, n, type_text(t, src, ty), [], held))
+        }
     }
 }
 

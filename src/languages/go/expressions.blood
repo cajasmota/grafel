@@ -73,6 +73,26 @@ priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -
     b"?".to_vec()
 }
 
+/// The names and members that a literal holds: only these can be a function. A literal with a type inside of it has its own row.
+priv fn literal_names(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], body: u32, mut out: Vec<Vec<u8>>, d: u64) {
+    if body == bloody.treesitter.NONE || d > 40 { return }
+    for c in t.named(body) {
+        let v = if t.kind(c) == ids.keyed_element { grafel.extract.common.field_child(t, c, ids.f_value) } else { c }
+        if v == bloody.treesitter.NONE { continue }
+        if t.kind(v) == ids.literal_element {
+            let inner = t.named(v)
+            if inner.len() == 0 { continue }
+            v = inner[0]
+        }
+        if t.kind(v) == ids.literal_value {
+            literal_names(ids, t, src, v, mut out, d + 1)
+            continue
+        }
+        let e = expr(ids, t, src, v, 0)
+        if e.len() > 0 && (e[0] == 'v' || e[0] == 'f') { out.push(e) }
+    }
+}
+
 priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
     let core = core_callee(ids, t, src, grafel.extract.common.field_child(t, n, ids.f_function))
     let args = call_args(ids, t, n)

@@ -26,6 +26,9 @@ priv struct Kinds {
     return_statement: u32
     call_expression: u32
     composite_literal: u32
+    literal_value: u32
+    literal_element: u32
+    keyed_element: u32
     type_conversion_expression: u32
     type_assertion_expression: u32
     identifier: u32
@@ -125,6 +128,9 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         return_statement: p.kind_id("return_statement")?,
         call_expression: p.kind_id("call_expression")?,
         composite_literal: p.kind_id("composite_literal")?,
+        literal_value: p.kind_id("literal_value")?,
+        literal_element: p.kind_id("literal_element")?,
+        keyed_element: p.kind_id("keyed_element")?,
         type_conversion_expression: p.kind_id("type_conversion_expression")?,
         type_assertion_expression: p.kind_id("type_assertion_expression")?,
         identifier: p.kind_id("identifier")?,

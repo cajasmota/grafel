@@ -336,6 +336,9 @@ main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :19
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :32
 main -CREATES-> Handler  :18
+main -MAY_CALL-> Handler.Handle  :19
+main -MAY_CALL-> handle  :16
+main -MAY_CALL-> handle  :32
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1

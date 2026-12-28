@@ -1,0 +1,57 @@
+Config -CREATES-> Settings  :5
+Handler -CALLS-> save  :17
+convert -CALLS-> outside ext:net/http.Handle  :46
+convert -CALLS-> outside ext:net/http.HandlerFunc  :46
+convert -MAY_CALL-> servePlain  :46
+field Step.Name: string  :32
+field Step.Run: func()  :33
+file main.go  -:0  [example.com/app]
+file util.go  -:0  [example.com/app/util]
+function Config  util/util.go:5
+function Handler  main.go:17
+function Handler  util/util.go:7
+function Server.serve  main.go:25
+function convert  main.go:45
+function immediate  main.go:69
+function library  main.go:73
+function localKnown  main.go:55
+function localList  main.go:81
+function localShadow  main.go:60
+function main  main.go:19
+function newHandler  main.go:65
+function other  main.go:41
+function register  main.go:27
+function runA  main.go:36
+function runB  main.go:37
+function save  main.go:15
+function servePlain  main.go:49
+function shadow  main.go:51
+function twice  main.go:77
+immediate -CALLS-> newHandler  :70
+immediate -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :70
+library -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :74
+localKnown -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :57
+localKnown -MAY_CALL-> Handler  :57
+localList -MAY_CALL-> runB  :82
+localShadow -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :62
+main -CALLS-> Config  :20
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/ddlambda.WrapFunction  :20
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :20
+main -MAY_CALL-> Handler  :20
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/ddlambda  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+main.go -IMPORTS-> outside ext:net/http  :1
+main.go -IMPORTS-> outside ext:strings  :1
+main.go -MAY_CALL-> runA  :39
+other -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :42
+other -MAY_CALL-> Handler  :42
+register -CALLS-> outside ext:net/http.HandleFunc  :28
+register -MAY_CALL-> Server.serve  :28
+shadow -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :52
+twice -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :78
+twice -MAY_CALL-> Handler  :78
+type Event  main.go:13
+type Server  main.go:23
+type Settings  util/util.go:3
+type Step  main.go:31
