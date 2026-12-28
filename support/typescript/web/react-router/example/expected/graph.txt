@@ -5,6 +5,9 @@
 /clients/:id -ROUTES_TO-> ClientDetails  :10
 /clients/add -ROUTES_TO-> Admin  :21
 /component -ROUTES_TO-> Admin  :8
+/cycle -ROUTES_TO-> CycleA  :12
+/cycle/extra -ROUTES_TO-> Extra  :6
+/extra -ROUTES_TO-> Extra  :6
 /idx -ROUTES_TO-> IndexPage  :20
 /known -ROUTES_TO-> Known  :17
 /login -ROUTES_TO-> Login  :7
@@ -14,7 +17,12 @@ App -CALLS-> Login  :7
 App -CALLS-> outside ext:react-router-dom.Route.Route  :7
 App.jsx -IMPORTS-> components.jsx  :1
 App.jsx -IMPORTS-> outside ext:react-router-dom  :1
+CycleA -CALLS-> CycleB  :4
+CycleB -CALLS-> CycleA  :8
 config.js -CALLS-> PlainPage  :6
+cycle.jsx -CALLS-> CycleA  :12
+cycle.jsx -IMPORTS-> index.js  :1
+extraRoutes.js -CALLS-> Extra  :6
 fact openBack calls left out = 1
 fact openClient calls left out = 1
 fact openClientAdd calls left out = 1
@@ -24,18 +32,27 @@ fact openMissing calls left out = 1
 fact openQuery calls left out = 2
 field ROUTES.known: -  :5
 field config.js.routes: -  :0
+field cycle.jsx.cycleRoutes: -  :0
+field nestedRoutes.js.r: -  :0
 field routes.js.ROUTES: -  :0
 field routes.js.router: -  :0
 field routes.js.routes: -  :0
 file App.jsx  -:0
 file components.jsx  -:0
 file config.js  -:0
+file cycle.jsx  -:0
+file extraRoutes.js  -:0
+file index.js  -:0
 file navigation.jsx  -:0
+file nestedRoutes.js  -:0
 file routes.js  -:0
 function Admin  app/src/components.jsx:13
 function App  app/src/App.jsx:4
 function ClientDetails  app/src/components.jsx:5
+function CycleA  app/src/cycle.jsx:3
+function CycleB  app/src/cycle.jsx:7
 function Dashboard  app/src/components.jsx:1
+function Extra  app/src/extraRoutes.js:1
 function Guard  app/src/components.jsx:21
 function IndexPage  app/src/components.jsx:33
 function Known  app/src/components.jsx:29
@@ -80,6 +97,9 @@ route /b  app/src/routes.js:19  [react-router]
 route /clients/:id  app/src/routes.js:10  [react-router]
 route /clients/add  app/src/routes.js:21  [react-router]
 route /component  app/src/App.jsx:8  [react-router]
+route /cycle  app/src/cycle.jsx:12  [react-router]
+route /cycle/extra  app/src/cycle.jsx:6  [react-router]
+route /extra  app/src/extraRoutes.js:6  [react-router]
 route /idx  app/src/routes.js:20  [react-router]
 route /known  app/src/routes.js:17  [react-router]
 route /login  app/src/App.jsx:7  [react-router]

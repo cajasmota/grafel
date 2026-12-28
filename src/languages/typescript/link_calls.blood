@@ -67,7 +67,7 @@ fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32, explicit: Option
     if is_promise_name(e, p)? { return promise_call(mut r, e, p, pos)? }
     let written = part(p, 1)?
     let v = p.at(0)
-    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[written.from..written.to]), pos)?
+    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[written.from..written.to]), pos, 0)?
     if c.hit is .Some(h) {
         let t = returns_of(mut r, h)?
         if explicit is .Some(x) {
@@ -106,7 +106,7 @@ fn result_of(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wir
         if t.l == "fn" && t.a.len() > 0 { return t.a[0].clone() }
         if e[0] == 'v' {
             let n = part(p, 0)?
-            let c = call_target(mut r, [], std.text.from_utf8_lossy(e[n.from..n.to]), pos)?
+            let c = call_target(mut r, [], std.text.from_utf8_lossy(e[n.from..n.to]), pos, 0)?
             if c.hit is .Some(h) { return returns_of(mut r, h)? }
         }
         return grafel.types.unknown()
@@ -147,7 +147,7 @@ fn callback_param(mut r: R, call: [u8], n: u64, arg: u64, keys: [str], pos: u32)
     if p.len() < 2 { fail grafel.wire.Corrupt { at: pos.to_u64() } }
     let v = p.at(0)
     let named = p.at(1)
-    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[named.from..named.to]), pos)?
+    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[named.from..named.to]), pos, 0)?
     if c.hit is .Some(h) { return project_callback(mut r, h, n, arg, keys, ex)? }
     if v.from == v.to || keys.len() > 0 { return grafel.types.unknown() }
     let name = std.text.from_utf8_lossy(e[named.from..named.to])

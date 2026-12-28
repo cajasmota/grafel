@@ -2,21 +2,12 @@
 namespace grafel.resolve.typescript
 
 pub struct StateMap { target: Map<str, u32>, count: Map<str, u64> }
-
-struct StateRules {
-    map_type: str, map_method: str, map_key: str, map_id: str,
-    combine_type: str, combine_arg: u64, combine_id: str,
-    selector_type: str, selector_arg: u64, selector_id: str,
-}
-
+struct StateRules { map_type: str, map_method: str, map_key: str, map_id: str, combine_type: str, combine_arg: u64, combine_id: str, selector_type: str, selector_arg: u64, selector_id: str }
 pub struct StateCtx { rules: StateRules, map: StateMap }
 
 fn state_num(s: str) -> u64 {
     let n: u64 = 0
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= '0' && c <= '9' { n = n * 10 + (c - '0').to_u64() }
-    }
+    for i in 0..s.len() { let c = s.byte(i); if c >= '0' && c <= '9' { n = n * 10 + (c - '0').to_u64() } }
     n
 }
 
@@ -31,64 +22,24 @@ fn state_rules_of(rules: [grafel.rules.Rule]) -> StateRules {
         if ru.on != "call" { continue }
         for ei in 0..ru.emit.len() {
             let em = ru.emit[ei]
-            if em.fact == "state-map" {
-                sr.map_type = ru.call_type.clone()
-                sr.map_method = ru.call_method.clone()
-                sr.map_key = em.value.clone()
-                sr.map_id = ru.id.clone()
-            } else if em.fact == "state-combine" {
-                sr.combine_type = ru.call_type.clone()
-                sr.combine_arg = state_num(em.value.clone())
-                sr.combine_id = ru.id.clone()
-            } else if em.fact == "state-selector" {
-                sr.selector_type = ru.call_type.clone()
-                sr.selector_arg = state_num(em.value.clone())
-                sr.selector_id = ru.id.clone()
-            }
+            if em.fact == "state-map" { sr.map_type = ru.call_type.clone(); sr.map_method = ru.call_method.clone(); sr.map_key = em.value.clone(); sr.map_id = ru.id.clone() }
+            else if em.fact == "state-combine" { sr.combine_type = ru.call_type.clone(); sr.combine_arg = state_num(em.value.clone()); sr.combine_id = ru.id.clone() }
+            else if em.fact == "state-selector" { sr.selector_type = ru.call_type.clone(); sr.selector_arg = state_num(em.value.clone()); sr.selector_id = ru.id.clone() }
         }
     }
     sr
 }
 
 fn state_add(mut st: StateMap, part: str, node: u32) {
-    if !st.count.modify(part.clone(), { v => v += 1 }) {
-        st.count.insert(part.clone(), 1)
-        st.target.insert(part.clone(), node)
-    }
+    if !st.count.modify(part.clone(), { v => v += 1 }) { st.count.insert(part.clone(), 1); st.target.insert(part.clone(), node) }
 }
 
 fn state_node(st: StateMap, part: str) -> Option<u32> {
-    if (st.count.get_cloned(part.clone()) ?? 0) != 1 { return .None }
-    st.target.get_cloned(part)
+    if (st.count.get_cloned(part.clone()) ?? 0) != 1 { return .None }; st.target.get_cloned(part)
 }
 
 fn state_has_lib(c: Called, want: str) -> bool {
-    if want == "" { return false }
-    for i in 0..c.libs.len() {
-        if c.libs[i].l == want { return true }
-    }
-    false
-}
-
-/// An expression without its await and explicit type argument wrappers.
-fn strip_expr(e: [u8]) -> Vec<u8> fails { grafel.wire.Corrupt } {
-    if e.len() == 0 { return [] }
-    let tag = e[0]
-    if tag != 'w' && tag != 'g' { return e.to_vec() }
-    let p = grafel.wire.split(e)?
-    let x = if tag == 'w' { part(p, 0)? } else { part(p, 1)? }
-    strip_expr(e[x.from..x.to])?
-}
-
-fn call_libs_of(mut r: R, e: [u8], pos: u32) -> Called fails { grafel.wire.Corrupt } {
-    let x = strip_expr(e)?
-    if x.len() == 0 || x[0] != 'c' { return empty_called() }
-    let p = grafel.wire.split(x.view_of())?
-    if p.len() < 2 { return empty_called() }
-    let v = part(p, 0)?
-    let n = part(p, 1)?
-    let name = std.text.from_utf8_lossy(x[n.from..n.to])
-    call_target(mut r, x[v.from..v.to], name, pos)?
+    if want == "" { return false }; for i in 0..c.libs.len() { if c.libs[i].l == want { return true } }; false
 }
 
 fn rows_of(r: R, file: u32) -> Vec<grafel.wire.Row> fails { grafel.wire.Corrupt } {
@@ -99,277 +50,90 @@ fn rows_of(r: R, file: u32) -> Vec<grafel.wire.Row> fails { grafel.wire.Corrupt 
     rows
 }
 
-fn export_value_of(r: R, file: u32, name: str) -> Option<Vec<u8>> {
-    if file >= r.meta.len().to_u32() { return .None }
-    let fm = r.meta[file.to_u64()]
-    for i in 0..fm.export_values.len() {
-        if fm.export_values[i].0 == name { return .Some(fm.export_values[i].1.clone()) }
+fn return_expr_of(rows: [grafel.wire.Row], fn_start: u32) -> Option<Vec<u8>> {
+    let key = grafel.wire.dec(fn_start.to_u64())
+    for i in 0..rows.len() {
+        if rows[i].k == 'R' && std.slice.cmp(rows[i].a.clone(), key) is .Equal && rows[i].b.len() > 0 {
+            return .Some(rows[i].b.clone())
+        }
+    }
+    .None
+}
+
+fn call_libs_of(mut r: R, e: [u8], pos: u32, depth: u32) -> Called fails { grafel.wire.Corrupt } {
+    let x = strip_expr(e)?; if x.len() == 0 || x[0] != 'c' { return empty_called() }
+    let p = grafel.wire.split(x.view_of())?; if p.len() < 2 { return empty_called() }
+    let v = part(p, 0)?; let n = part(p, 1)?
+    call_target(mut r, x[v.from..v.to], std.text.from_utf8_lossy(x[n.from..n.to]), pos, depth + 1)?
+}
+
+fn slice_at(r: R, p: Plan, b: Behind) -> Option<u32> {
+    if b.name == "" { return .None }
+    let mi = mod_of(r, b.file).to_u64()
+    for m in 0..r.p.types[mi].methods.len() {
+        if r.p.types[mi].methods[m].name == b.name { return .Some(p.fun[mi][m]) }
     }
     .None
 }
 
 fn slice_expr(mut r: R, p: Plan, file: u32, e: [u8], pos: u32, depth: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
     if depth > 24 { return .None }
-    if r.fi == file { return slice_expr_here(mut r, p, file, e, pos, depth)? }
-    let mark = enter(mut r, file)?
-    let out = slice_expr_here(mut r, p, file, e, pos, depth)?
-    leave(mut r, mark)
-    out
+    let b = match behind(mut r, file, e, pos, depth + 1)? { .Some(x) => x, .None => return .None }
+    slice_at(r, p, b)
 }
 
-fn slice_expr_here(mut r: R, p: Plan, file: u32, e: [u8], pos: u32, depth: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
-    let x = strip_expr(e)?
-    if x.len() == 0 || (x.len() == 1 && x[0] == '?') { return .None }
-    let ps = grafel.wire.split(x.view_of())?
-    let tag = x[0]
-    if tag == 'v' {
-        let a = part(ps, 0)?
-        let name = std.text.from_utf8_lossy(x[a.from..a.to])
-        if is_local(r, name.clone(), pos) {
-            match visible(r, name.clone(), pos) {
-                .Some(x2) => {
-                    let (s, written, value) = x2
-                    if written == "" && value.len() > 0 && !(value.len() == 1 && value[0] == '?') {
-                        return slice_expr(mut r, p, file, value, s, depth + 1)?
-                    }
-                },
-                .None => {}
-            }
-        }
-        return slice_named(mut r, p, file, name, depth + 1)?
-    }
-    if tag == 'f' {
-        let o = part(ps, 0)?
-        return slice_expr(mut r, p, file, x[o.from..o.to], pos, depth + 1)?
-    }
-    if tag == '|' {
-        let a = part(ps, 0)?
-        match slice_expr(mut r, p, file, x[a.from..a.to], pos, depth + 1)? {
-            .Some(n) => return .Some(n),
-            .None => {}
-        }
-        if ps.len() > 1 {
-            let b = part(ps, 1)?
-            return slice_expr(mut r, p, file, x[b.from..b.to], pos, depth + 1)?
-        }
-    }
-    .None
-}
-
-fn slice_named(mut r: R, p: Plan, file: u32, name: str, depth: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
-    if depth > 24 { return .None }
-    let fu = file.to_u64()
-    match ref_of(r.p.files[fu].imports, name.clone()) {
-        .Some(x) => {
-            let (module, iname) = x
-            let m = module_file(r, file, module)
-            if m == grafel.types.NONE { return .None }
-            return slice_named(mut r, p, m, iname, depth + 1)?
-        },
-        .None => {}
-    }
-    match ref_of(r.p.files[fu].exports, name.clone()) {
-        .Some(x) => {
-            let (from, orig) = x
-            if from != "" {
-                let m = module_file(r, file, from)
-                if m == grafel.types.NONE { return .None }
-                return slice_named(mut r, p, m, orig, depth + 1)?
-            }
-            if orig != name { return slice_named(mut r, p, file, orig, depth + 1)? }
-        },
-        .None => {}
-    }
-    match export_value_of(r, file, name.clone()) {
-        .Some(ex) => return slice_expr(mut r, p, file, ex, 0, depth + 1)?,
-        .None => {}
-    }
-    let mo = mod_of(r, file)
-    let mi = mo.to_u64()
-    for m in 0..r.p.types[mi].methods.len() {
-        if r.p.types[mi].methods[m].name == name { return .Some(p.fun[mi][m]) }
-    }
-    for k in 0..r.p.types[mi].fields.len() {
-        if r.p.types[mi].fields[k].name == name {
-            let init = r.p.types[mi].fields[k].init.clone()
-            let s = r.p.types[mi].fields[k].s
-            if init.len() > 0 { return slice_expr(mut r, p, file, init, s, depth + 1)? }
-        }
-    }
-    if has_alias(r, file, name.clone()) {
-        match alias_target(r, file, name.clone()) {
-            .Some(t) => return slice_expr(mut r, p, file, t, 0, depth + 1)?,
-            .None => {}
-        }
-    }
-    match wrapper_value(r, file, name) {
-        .Some(x) => {
-            let (s, expr) = x
-            return slice_expr(mut r, p, file, expr, s, depth + 1)?
-        },
-        .None => {}
-    }
-    .None
-}
-
-fn read_parts_in(mut r: R, p: Plan, file: u32, e: [u8], pos: u32, depth: u32, sr: StateRules, mut out: Vec<(str, u32)>)
-    fails { grafel.wire.Corrupt }
-{
+fn read_parts_in(mut r: R, p: Plan, file: u32, e: [u8], pos: u32, depth: u32, sr: StateRules, mut out: Vec<(str, u32)>) fails { grafel.wire.Corrupt } {
     if depth > 24 { return }
-    if r.fi == file {
-        read_parts_here(mut r, p, file, e, pos, depth, sr, mut out)?
-        return
-    }
-    let mark = enter(mut r, file)?
-    read_parts_here(mut r, p, file, e, pos, depth, sr, mut out)?
+    let b = match behind(mut r, file, e, pos, depth + 1)? { .Some(x) => x, .None => return }
+    if r.fi == b.file { read_parts_behind(mut r, p, b, depth + 1, sr, mut out)?; return }
+    let mark = enter(mut r, b.file)?
+    read_parts_behind(mut r, p, b, depth + 1, sr, mut out)?
     leave(mut r, mark)
 }
 
-fn read_parts_here(mut r: R, p: Plan, file: u32, e: [u8], pos: u32, depth: u32, sr: StateRules, mut out: Vec<(str, u32)>)
-    fails { grafel.wire.Corrupt }
-{
-    let x = strip_expr(e)?
-    if x.len() == 0 || (x.len() == 1 && x[0] == '?') { return }
-    let ps = grafel.wire.split(x.view_of())?
-    let tag = x[0]
-    if tag == 'o' {
-        if ps.len() < 1 { return }
-        let n = ps.len() - 1
-        let i: u64 = 0
-        while i + 1 < n {
-            let k = part(ps, i)?
-            let v = part(ps, i + 1)?
-            let key = std.text.from_utf8_lossy(x[k.from..k.to])
-            match slice_expr(mut r, p, file, x[v.from..v.to], pos, depth + 1)? {
-                .Some(node) => out.push((key, node)),
-                .None => {}
-            }
-            i += 2
-        }
-        return
-    }
-    if tag == 'c' {
-        let c = call_libs_of(mut r, x.view_of(), pos)?
-        if state_has_lib(c, sr.combine_type) {
-            let ai = 2 + sr.combine_arg
-            if ai < ps.len() {
-                let a = part(ps, ai)?
-                read_parts_in(mut r, p, file, x[a.from..a.to], pos, depth + 1, sr, mut out)?
-            }
-        }
-        return
-    }
-    if tag == 'v' {
-        let a = part(ps, 0)?
-        let name = std.text.from_utf8_lossy(x[a.from..a.to])
-        if r.fi == file && is_local(r, name.clone(), pos) {
-            match visible(r, name.clone(), pos) {
-                .Some(x2) => {
-                    let (s, written, value) = x2
-                    if written == "" && value.len() > 0 && !(value.len() == 1 && value[0] == '?') {
-                        read_parts_in(mut r, p, file, value, s, depth + 1, sr, mut out)?
-                        return
-                    }
-                },
-                .None => {}
-            }
-        }
-        read_named_parts(mut r, p, file, name, depth + 1, sr, mut out)?
-        return
-    }
-    if tag == '|' {
-        let a = part(ps, 0)?
-        read_parts_in(mut r, p, file, x[a.from..a.to], pos, depth + 1, sr, mut out)?
-    }
-}
-
-fn read_named_parts(mut r: R, p: Plan, file: u32, name: str, depth: u32, sr: StateRules, mut out: Vec<(str, u32)>)
-    fails { grafel.wire.Corrupt }
-{
-    if depth > 24 { return }
-    let fu = file.to_u64()
-    match ref_of(r.p.files[fu].imports, name.clone()) {
-        .Some(x) => {
-            let (module, iname) = x
-            let m = module_file(r, file, module)
-            if m != grafel.types.NONE { read_named_parts(mut r, p, m, iname, depth + 1, sr, mut out)? }
-            return
-        },
-        .None => {}
-    }
-    match ref_of(r.p.files[fu].exports, name.clone()) {
-        .Some(x) => {
-            let (from, orig) = x
-            if from != "" {
-                let m = module_file(r, file, from)
-                if m != grafel.types.NONE { read_named_parts(mut r, p, m, orig, depth + 1, sr, mut out)? }
-                return
-            }
-            if orig != name {
-                read_named_parts(mut r, p, file, orig, depth + 1, sr, mut out)?
-                return
-            }
-        },
-        .None => {}
-    }
-    match export_value_of(r, file, name.clone()) {
-        .Some(ex) => {
-            read_parts_in(mut r, p, file, ex, 0, depth + 1, sr, mut out)?
-            return
-        },
-        .None => {}
-    }
-    let mo = mod_of(r, file)
-    let mi = mo.to_u64()
-    for k in 0..r.p.types[mi].fields.len() {
-        if r.p.types[mi].fields[k].name == name {
-            let init = r.p.types[mi].fields[k].init.clone()
-            let s = r.p.types[mi].fields[k].s
-            if init.len() > 0 {
-                read_parts_in(mut r, p, file, init, s, depth + 1, sr, mut out)?
-                return
-            }
-        }
-    }
-    if has_alias(r, file, name.clone()) {
-        match alias_target(r, file, name.clone()) {
-            .Some(t) => {
-                read_parts_in(mut r, p, file, t, 0, depth + 1, sr, mut out)?
-                return
-            },
-            .None => {}
-        }
-    }
-    match wrapper_value(r, file, name) {
-        .Some(x) => {
-            let (s, expr) = x
-            read_parts_in(mut r, p, file, expr, s, depth + 1, sr, mut out)?
-        },
-        .None => {}
-    }
-}
-
-fn read_map_arg(mut r: R, p: Plan, file: u32, arg: [u8], pos: u32, sr: StateRules, mut out: Vec<(str, u32)>)
-    fails { grafel.wire.Corrupt }
-{
-    let x = strip_expr(arg)?
-    if x.len() == 0 || (x.len() == 1 && x[0] == '?') { return }
-    let ps = grafel.wire.split(x.view_of())?
+fn read_parts_behind(mut r: R, p: Plan, b: Behind, depth: u32, sr: StateRules, mut out: Vec<(str, u32)>) fails { grafel.wire.Corrupt } {
+    if depth > 24 || b.e.len() == 0 { return }
+    let x = b.e.view_of()
     if x[0] == 'o' {
-        if sr.map_key == "" || ps.len() < 1 { return }
+        let ps = grafel.wire.split(x)?
         let n = ps.len() - 1
         let i: u64 = 0
         while i + 1 < n {
-            let k = part(ps, i)?
-            let v = part(ps, i + 1)?
-            if std.text.from_utf8_lossy(x[k.from..k.to]) == sr.map_key {
-                read_parts_in(mut r, p, file, x[v.from..v.to], pos, 1, sr, mut out)?
-            }
+            let k = part(ps, i)?; let v = part(ps, i + 1)?
+            let key = std.text.from_utf8_lossy(x[k.from..k.to])
+            match slice_expr(mut r, p, b.file, x[v.from..v.to], b.pos, depth + 1)? { .Some(node) => out.push((key, node)), .None => {} }
             i += 2
         }
         return
     }
-    read_parts_in(mut r, p, file, x.view_of(), pos, 0, sr, mut out)?
+    if x[0] == 'c' {
+        let c = call_libs_of(mut r, x, b.pos, depth + 1)?
+        if !state_has_lib(c, sr.combine_type) { return }
+        let ps = grafel.wire.split(x)?
+        let ai = 2 + sr.combine_arg
+        if ai < ps.len() {
+            let a = part(ps, ai)?
+            read_parts_in(mut r, p, b.file, x[a.from..a.to], b.pos, depth + 1, sr, mut out)?
+        }
+    }
+}
+
+fn read_map_arg(mut r: R, p: Plan, file: u32, arg: [u8], pos: u32, sr: StateRules, mut out: Vec<(str, u32)>) fails { grafel.wire.Corrupt } {
+    let b = match behind(mut r, file, arg, pos, 0)? { .Some(x) => x, .None => return }
+    if b.e.len() == 0 { return }
+    if b.e[0] == 'o' {
+        if sr.map_key == "" { return }
+        let ps = grafel.wire.split(b.e.view_of())?
+        let n = ps.len() - 1
+        let i: u64 = 0
+        while i + 1 < n {
+            let k = part(ps, i)?; let v = part(ps, i + 1)?
+            if std.text.from_utf8_lossy(b.e[k.from..k.to]) == sr.map_key { read_parts_in(mut r, p, b.file, b.e[v.from..v.to], b.pos, 1, sr, mut out)? }
+            i += 2
+        }
+        return
+    }
+    read_parts_in(mut r, p, b.file, b.e.view_of(), b.pos, 0, sr, mut out)?
 }
 
 pub fn build_state(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> StateCtx fails { grafel.wire.Corrupt } {
@@ -383,19 +147,16 @@ pub fn build_state(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut counts: Ma
         for i in 0..rows.len() {
             if rows[i].k != 'C' { continue }
             let nm = std.text.from_utf8_lossy(rows[i].a.clone())
-            if nm == sr.map_method || binding(r, fi.to_u32(), nm.clone()).lib == sr.map_type {
-                maybe = true
-                break
-            }
+            if nm == sr.map_method || binding(r, fi.to_u32(), nm.clone()).lib == sr.map_type { maybe = true; break }
         }
         if !maybe { continue }
         let mark = enter(mut r, fi.to_u32())?
         for i in 0..rows.len() {
-            let x = rows[i].clone()
+            let x = rows[i]
             if x.k != 'C' { continue }
             let nm = std.text.from_utf8_lossy(x.a.clone())
             if nm != sr.map_method && binding(r, fi.to_u32(), nm.clone()).lib != sr.map_type { continue }
-            let c = call_libs_of(mut r, x.b, x.s)?
+            let c = call_libs_of(mut r, x.b, x.s, 0)?
             if !state_has_lib(c, sr.map_type.clone()) { continue }
             hit = true
             let ce = strip_expr(x.b)?
@@ -405,9 +166,7 @@ pub fn build_state(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut counts: Ma
             let a0 = part(ps, 2)?
             let parts: Vec<(str, u32)> = []
             read_map_arg(mut r, p, fi.to_u32(), ce[a0.from..a0.to], x.s, sr, mut parts)?
-            for j in 0..parts.len() {
-                state_add(mut st, parts[j].0.clone(), parts[j].1)
-            }
+            for j in 0..parts.len() { state_add(mut st, parts[j].0.clone(), parts[j].1) }
         }
         leave(mut r, mark)
     }
@@ -438,10 +197,7 @@ fn member_root(e: [u8]) -> Option<(str, str)> fails { grafel.wire.Corrupt } {
         }
     }
     if tag == '|' {
-        if ps.len() > 0 {
-            let a = part(ps, 0)?
-            return member_root(x[a.from..a.to])?
-        }
+        if ps.len() > 0 { let a = part(ps, 0)?; return member_root(x[a.from..a.to])? }
     }
     .None
 }
@@ -453,161 +209,106 @@ fn is_param(rows: [grafel.wire.Row], fn_start: u32, root: str) -> bool {
     false
 }
 
-fn return_expr_of(rows: [grafel.wire.Row], fn_start: u32) -> Option<Vec<u8>> {
-    let key = grafel.wire.dec(fn_start.to_u64())
-    for i in 0..rows.len() {
-        if rows[i].k == 'R' && std.slice.cmp(rows[i].a.clone(), key) is .Equal && rows[i].b.len() > 0 {
-            return .Some(rows[i].b.clone())
-        }
-    }
-    .None
-}
-
 fn selector_body(body: [u8], fn_start: u32, rows: [grafel.wire.Row]) -> Option<str> fails { grafel.wire.Corrupt } {
     match member_root(body)? {
-        .Some(x) => {
-            let (root, first) = x
-            if first == "" { return .None }
-            if !is_param(rows, fn_start, root) { return .None }
-            return .Some(first)
-        },
-        .None => .None,
+        .Some(x) => { let (root, first) = x; if first == "" || !is_param(rows, fn_start, root) { return .None }; .Some(first) },
+        .None => return .None,
     }
-}
-
-fn selector_part(mut r: R, file: u32, e: [u8], pos: u32, rows: [grafel.wire.Row], depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    if depth > 16 { return .None }
-    let x = strip_expr(e)?
-    if x.len() == 0 || (x.len() == 1 && x[0] == '?') { return .None }
-    let ps = grafel.wire.split(x.view_of())?
-    let tag = x[0]
-    if tag == 'L' {
-        if ps.len() < 5 { return .None }
-        let st = ps.at(4)
-        let fn_start = number(x[st.from..st.to]).to_u32()
-        let b = ps.at(1)
-        if b.to > b.from { return selector_body(x[b.from..b.to], fn_start, rows)? }
-        match return_expr_of(rows, fn_start) {
-            .Some(ex) => return selector_body(ex, fn_start, rows)?,
-            .None => return .None,
-        }
-    }
-    if tag == 'v' {
-        let a = ps.at(0)
-        let name = std.text.from_utf8_lossy(x[a.from..a.to])
-        if r.fi == file && is_local(r, name.clone(), pos) {
-            match visible(r, name.clone(), pos) {
-                .Some(x2) => {
-                    let (s, written, value) = x2
-                    if written == "" && value.len() > 0 && !(value.len() == 1 && value[0] == '?') {
-                        return selector_part(mut r, file, value, s, rows, depth + 1)?
-                    }
-                },
-                .None => {}
-            }
-        }
-        return selector_named(mut r, file, name, depth + 1)?
-    }
-    if tag == '|' {
-        let a = ps.at(0)
-        match selector_part(mut r, file, x[a.from..a.to], pos, rows, depth + 1)? {
-            .Some(v) => return .Some(v),
-            .None => {}
-        }
-        if ps.len() > 1 {
-            let b = ps.at(1)
-            return selector_part(mut r, file, x[b.from..b.to], pos, rows, depth + 1)?
-        }
-    }
-    .None
-}
-
-fn selector_at(mut r: R, file: u32, e: [u8], pos: u32, depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    if depth > 16 { return .None }
-    if r.fi == file {
-        let rows = rows_of(r, file)?
-        return selector_part(mut r, file, e, pos, rows.view_of(), depth)?
-    }
-    let mark = enter(mut r, file)?
-    let rows = rows_of(r, file)?
-    let out = selector_part(mut r, file, e, pos, rows.view_of(), depth)?
-    leave(mut r, mark)
-    out
 }
 
 fn selector_named(mut r: R, file: u32, name: str, depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    if depth > 16 { return .None }
+    if depth > 16 || file >= r.p.files.len().to_u32() { return .None }
     let fu = file.to_u64()
-    match ref_of(r.p.files[fu].imports, name.clone()) {
-        .Some(x) => {
-            let (module, iname) = x
-            let m = module_file(r, file, module)
+    if ref_of(r.p.files[fu].imports, name.clone()) is .Some(x) {
+        let (module, iname) = x
+        let m = module_file(r, file, module)
+        if m == grafel.types.NONE { return .None }
+        return selector_named(mut r, m, iname, depth + 1)?
+    }
+    if ref_of(r.p.files[fu].exports, name.clone()) is .Some(x) {
+        let (from, orig) = x
+        if from != "" {
+            let m = module_file(r, file, from)
             if m == grafel.types.NONE { return .None }
-            return selector_named(mut r, m, iname, depth + 1)?
-        },
-        .None => {}
-    }
-    match ref_of(r.p.files[fu].exports, name.clone()) {
-        .Some(x) => {
-            let (from, orig) = x
-            if from != "" {
-                let m = module_file(r, file, from)
-                if m == grafel.types.NONE { return .None }
-                return selector_named(mut r, m, orig, depth + 1)?
-            }
-            if orig != name { return selector_named(mut r, file, orig, depth + 1)? }
-        },
-        .None => {}
-    }
-    match export_value_of(r, file, name.clone()) {
-        .Some(ex) => return selector_at(mut r, file, ex, 0, depth + 1)?,
-        .None => {}
-    }
-    match wrapper_value(r, file, name.clone()) {
-        .Some(x) => {
-            let (s, expr) = x
-            return selector_at(mut r, file, expr, s, depth + 1)?
-        },
-        .None => {}
-    }
-    if has_alias(r, file, name.clone()) {
-        match alias_target(r, file, name.clone()) {
-            .Some(t) => return selector_at(mut r, file, t, 0, depth + 1)?,
-            .None => {}
+            return selector_named(mut r, m, orig, depth + 1)?
         }
+        if orig != name { return selector_named(mut r, file, orig, depth + 1)? }
     }
-    let mo = mod_of(r, file)
-    let mi = mo.to_u64()
-    for k in 0..r.p.types[mi].fields.len() {
-        if r.p.types[mi].fields[k].name == name {
-            let init = r.p.types[mi].fields[k].init.clone()
-            let s = r.p.types[mi].fields[k].s
-            if init.len() > 0 { return selector_at(mut r, file, init, s, depth + 1)? }
-        }
+    match behind_named(mut r, file, name.clone(), depth + 1)? {
+        .Some(b) => return selector_part(mut r, b.file, b.e.view_of(), b.pos, depth + 1)?,
+        .None => {}
     }
+    let mi = mod_of(r, file).to_u64()
     for m in 0..r.p.types[mi].methods.len() {
         if r.p.types[mi].methods[m].name == name {
             let fn_at = r.p.types[mi].methods[m].fn_at
             let rows = rows_of(r, file)?
-            match return_expr_of(rows.view_of(), fn_at) {
-                .Some(ex) => return selector_body(ex, fn_at, rows.view_of())?,
-                .None => {}
+            if return_expr_of(rows.view_of(), fn_at) is .Some(ex) {
+                return selector_body(ex.view_of(), fn_at, rows.view_of())?
             }
         }
     }
     .None
 }
 
-pub fn link_state_read(mut r: R, ctx: StateCtx, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts, from: u32,
-    rows: [grafel.wire.Row], mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
-{
+fn selector_part(mut r: R, file: u32, e: [u8], pos: u32, depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if depth > 16 { return .None }
+    if r.fi != file {
+        let mark = enter(mut r, file)?
+        let out = selector_part(mut r, file, e, pos, depth + 1)?
+        leave(mut r, mark)
+        return out
+    }
+    let x = strip_expr(e)?
+    if x.len() == 0 || (x.len() == 1 && x[0] == '?') { return .None }
+    let b = match behind(mut r, file, x.view_of(), pos, depth + 1)? {
+        .Some(v) => v,
+        .None => {
+            if x[0] != 'v' { return .None }
+            let ps = grafel.wire.split(x.view_of())?
+            if ps.len() < 1 { return .None }
+            let a = ps.at(0)
+            let name = std.text.from_utf8_lossy(x[a.from..a.to])
+            if is_local(r, name.clone(), pos) {
+                match visible(r, name.clone(), pos) {
+                    .Some(v) => {
+                        let (s, written, value) = v
+                        if written == "" && value.len() > 0 && !(value.len() == 1 && value[0] == '?') {
+                            return selector_part(mut r, file, value, s, depth + 1)?
+                        }
+                        return .None
+                    },
+                    .None => {}
+                }
+            }
+            return selector_named(mut r, file, name, depth + 1)?
+        },
+    }
+    if b.e.len() == 0 { return .None }
+    let rows = rows_of(r, b.file)?
+    if b.e[0] == 'L' {
+        let ps = grafel.wire.split(b.e.view_of())?
+        if ps.len() < 5 { return .None }
+        let st = ps.at(4)
+        let fn_start = number(b.e[st.from..st.to]).to_u32()
+        let bb = ps.at(1)
+        if bb.to > bb.from { return selector_body(b.e[bb.from..bb.to], fn_start, rows.view_of())? }
+        match return_expr_of(rows.view_of(), fn_start) {
+            .Some(ex) => return selector_body(ex.view_of(), fn_start, rows.view_of())?,
+            .None => return .None,
+        }
+    }
+    selector_body(b.e.view_of(), b.pos, rows.view_of())?
+}
+
+pub fn link_state_read(mut r: R, ctx: StateCtx, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts, from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     if ctx.rules.selector_type == "" { return }
     if !state_has_lib(c, ctx.rules.selector_type.clone()) { return }
     let ai = 2 + ctx.rules.selector_arg
     if ai >= bits.len() { return }
     let sp = part(bits, ai)?
     let arg = e[sp.from..sp.to]
-    match selector_part(mut r, r.fi, arg, x.s, rows, 0)? {
+    match selector_part(mut r, r.fi, arg, x.s, 0)? {
         .None => return,
         .Some(want) => {
             match state_node(ctx.map, want) {

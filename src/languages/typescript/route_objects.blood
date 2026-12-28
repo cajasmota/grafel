@@ -89,56 +89,9 @@ priv fn route_field(fields: [(str, Vec<u8>)], key: str) -> Option<Vec<u8>> {
     .None
 }
 
-priv fn route_find_expr(mut r: R, fi: u32, name: str, depth: u32) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
-    if depth > 8 || fi >= r.p.files.len().to_u32() { return .None }
-    let at = r.p.files[fi.to_u64()].off
-    let rows: Vec<grafel.wire.Row> = []
-    let spare: Vec<grafel.wire.Row> = []
-    let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
-    for i in 0..rows.len() {
-        let x = rows[i]
-        if x.k != 'F' && x.k != 'V' { continue }
-        if std.text.from_utf8_lossy(x.a) != name { continue }
-        if x.c.len() == 0 || (x.c.len() == 1 && x.c[0] == '?') { continue }
-        return .Some(x.c.clone())
-    }
-    .None
-}
-
-priv fn route_binding_of(mut r: R, name: str) -> (u32, str) {
-    let b = binding(r, r.fi, name)
-    if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" { return (b.f, b.name.clone()) }
-    (r.fi, name.clone())
-}
-
-priv fn route_object_expr(mut r: R, e: [u8], depth: u32) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
-    if depth > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
-    let tag = e[0]
-    if tag == 'o' { return .Some(e.to_vec()) }
-    let p = grafel.wire.split(e)?
-    if tag == 'f' {
-        if p.len() < 2 { return .None }
-        let rs = p.at(0)
-        let ns = p.at(1)
-        let member = std.text.from_utf8_lossy(e[ns.from..ns.to])
-        let .Some(obj) = route_object_expr(mut r, e[rs.from..rs.to], depth + 1)? else { return .None }
-        let .Some(fields) = route_obj_of(obj.view_of(), 0, 0)? else { return .None }
-        let val = route_field(fields.fields, member)?
-        return route_object_expr(mut r, val.view_of(), depth + 1)?
-    }
-    if tag == 'v' {
-        if p.len() < 1 { return .None }
-        let ns = p.at(0)
-        let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
-        let (fi, en) = route_binding_of(mut r, name)
-        let .Some(val) = route_find_expr(mut r, fi, en, depth + 1)? else { return .None }
-        return route_object_expr(mut r, val.view_of(), depth + 1)?
-    }
-    .None
-}
-
-priv fn route_const_own(mut r: R, e: [u8], depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    if depth > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+priv fn route_const_behind(mut r: R, b: Behind, depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if depth > 24 || b.e.len() == 0 || (b.e.len() == 1 && b.e[0] == '?') { return .None }
+    let e = b.e.view_of()
     let tag = e[0]
     let p = grafel.wire.split(e)?
     if tag == 'S' {
@@ -151,45 +104,36 @@ priv fn route_const_own(mut r: R, e: [u8], depth: u32) -> Option<str> fails { gr
     if tag == '+' {
         if p.len() < 2 { return .None }
         let a = p.at(0)
-        let b = p.at(1)
-        let left = route_const_own(mut r, e[a.from..a.to], depth + 1)?
-        let right = route_const_own(mut r, e[b.from..b.to], depth + 1)?
+        let bspan = p.at(1)
+        let lb = match behind(mut r, b.file, e[a.from..a.to], b.pos, depth + 1)? { .Some(x) => x, .None => return .None }
+        let rb = match behind(mut r, b.file, e[bspan.from..bspan.to], b.pos, depth + 1)? { .Some(x) => x, .None => return .None }
+        let left = route_const_behind(mut r, lb, depth + 1)?
+        let right = route_const_behind(mut r, rb, depth + 1)?
         return .Some("$left$right")
-    }
-    if tag == 'f' {
-        if p.len() < 2 { return .None }
-        let rs = p.at(0)
-        let ns = p.at(1)
-        let member = std.text.from_utf8_lossy(e[ns.from..ns.to])
-        let .Some(obj) = route_object_expr(mut r, e[rs.from..rs.to], depth + 1)? else { return .None }
-        let .Some(fields) = route_obj_of(obj.view_of(), 0, 0)? else { return .None }
-        let val = route_field(fields.fields, member)?
-        return route_const_own(mut r, val.view_of(), depth + 1)?
-    }
-    if tag == 'v' {
-        if p.len() < 1 { return .None }
-        let ns = p.at(0)
-        let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
-        let (fi, en) = route_binding_of(mut r, name)
-        let .Some(val) = route_find_expr(mut r, fi, en, depth + 1)? else { return .None }
-        return route_const_own(mut r, val.view_of(), depth + 1)?
     }
     .None
 }
 
-priv fn route_const_string(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
-    if e[0] == 'S' { return route_const_own(mut r, e, 0)? }
-    match consts(mut r, e, pos, 0)? {
+priv fn route_const_string(mut r: R, file: u32, e: [u8], pos: u32, depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if depth > 24 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let b = match behind(mut r, file, e, pos, depth + 1)? {
+        .Some(x) => x,
+        .None => return .None,
+    }
+    match route_const_behind(mut r, b, depth + 1)? {
+        .Some(v) => return .Some(v),
+        .None => {}
+    }
+    match consts(mut r, e, pos, depth + 1)? {
         .Some(v) => if v.len() == 1 { return .Some(v[0].clone()) },
         .None => {}
     }
-    route_const_own(mut r, e, 0)?
+    .None
 }
 
 priv fn route_call_node(mut r: R, pl: Plan, recv: [u8], name: str, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
     if name == "" { return .None }
-    let c = call_target(mut r, recv, name, pos)?
+    let c = call_target(mut r, recv, name, pos, 0)?
     if c.hit is .Some(h) { return .Some(pl.fun[h.t.to_u64()][h.m.to_u64()]) }
     .None
 }
@@ -311,7 +255,7 @@ priv fn route_join(parent: str, raw: str) -> str {
     "$left/$raw"
 }
 
-priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
+priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable, file: u32, depth: u32,
     fields: Vec<(str, Vec<u8>)>, line: u32, pos: u32, parent: str,
     mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
     fails { grafel.wire.Corrupt }
@@ -328,7 +272,7 @@ priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.Route
             st.unresolved += 1
             return
         }
-        match route_const_string(mut r, pe.view_of(), pos)? {
+        match route_const_string(mut r, file, pe.view_of(), pos, depth + 1)? {
             .Some(x) => raw = x,
             .None => return,
         }
@@ -354,11 +298,11 @@ priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.Route
         }
     }
     if ch is .Some(che) {
-        route_children(mut r, pl, path, t, che.view_of(), addr, line, pos, mut o, mut seen, mut st)?
+        route_children(mut r, pl, path, t, file, depth + 1, che.view_of(), addr, line, pos, mut o, mut seen, mut st)?
     }
 }
 
-priv fn route_jsx_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
+priv fn route_jsx_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable, file: u32, depth: u32,
     e: [u8], parent: str, fb_line: u32, fb_pos: u32,
     mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
     fails { grafel.wire.Corrupt }
@@ -372,92 +316,124 @@ priv fn route_jsx_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTab
             if ch is .None && t.children_key != "" {
                 fields.push((t.children_key.clone(), js.children.clone()))
             }
-            route_object_go(mut r, pl, path, t, fields, js.line, js.pos, parent, mut o, mut seen, mut st)?
+            route_object_go(mut r, pl, path, t, file, depth + 1, fields, js.line, js.pos, parent, mut o, mut seen, mut st)?
             return
         }
     }
-    route_children(mut r, pl, path, t, js.children.view_of(), parent, js.line, js.pos, mut o, mut seen, mut st)?
+    route_children(mut r, pl, path, t, file, depth + 1, js.children.view_of(), parent, js.line, js.pos, mut o, mut seen, mut st)?
 }
 
-priv fn route_child_expr(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
+priv fn route_child_expr(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable, file: u32, depth: u32,
     e: [u8], parent: str, fb_line: u32, fb_pos: u32,
     mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
     fails { grafel.wire.Corrupt }
 {
-    if e.len() == 0 { return }
+    if depth > 24 || e.len() == 0 { return }
     if e.len() == 1 && e[0] == '?' {
         st.unresolved += 1
         return
     }
-    if e[0] == 'o' {
-        match route_obj_of(e, fb_line, fb_pos)? {
-            .Some(obj) => route_object_go(mut r, pl, path, t, obj.fields, obj.line, obj.pos, parent, mut o, mut seen, mut st)?,
+    if r.fi != file {
+        let mark = enter(mut r, file)?
+        route_child_expr(mut r, pl, path, t, file, depth + 1, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+        leave(mut r, mark)
+        return
+    }
+    let b = match behind(mut r, file, e, fb_pos, depth + 1)? { .Some(x) => x, .None => return }
+    if b.e.len() == 0 { return }
+    if b.file != file {
+        route_child_expr(mut r, pl, path, t, b.file, depth + 1, b.e.view_of(), parent, fb_line, b.pos, mut o, mut seen, mut st)?
+        return
+    }
+    if b.e.len() == 1 && b.e[0] == '?' {
+        st.unresolved += 1
+        return
+    }
+    if b.e[0] == 'o' {
+        match route_obj_of(b.e.view_of(), fb_line, b.pos)? {
+            .Some(obj) => route_object_go(mut r, pl, path, t, file, depth + 1, obj.fields, obj.line, obj.pos, parent, mut o, mut seen, mut st)?,
             .None => {}
         }
-    } else if e[0] == 'x' {
-        route_jsx_go(mut r, pl, path, t, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
-    } else if e[0] == '[' {
-        route_children(mut r, pl, path, t, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+    } else if b.e[0] == 'x' {
+        route_jsx_go(mut r, pl, path, t, file, depth + 1, b.e.view_of(), parent, fb_line, b.pos, mut o, mut seen, mut st)?
+    } else if b.e[0] == '[' {
+        route_children(mut r, pl, path, t, file, depth + 1, b.e.view_of(), parent, fb_line, b.pos, mut o, mut seen, mut st)?
     }
 }
 
-priv fn route_children(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
+priv fn route_children(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable, file: u32, depth: u32,
     e: [u8], parent: str, fb_line: u32, fb_pos: u32,
     mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
     fails { grafel.wire.Corrupt }
 {
-    if e.len() == 0 { return }
+    if depth > 24 || e.len() == 0 { return }
     if e.len() == 1 && e[0] == '?' {
         st.unresolved += 1
         return
     }
-    if e[0] == '[' {
-        let p = grafel.wire.split(e)?
+    if r.fi != file {
+        let mark = enter(mut r, file)?
+        route_children(mut r, pl, path, t, file, depth + 1, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+        leave(mut r, mark)
+        return
+    }
+    let b = match behind(mut r, file, e, fb_pos, depth + 1)? { .Some(x) => x, .None => return }
+    if b.e.len() == 0 { return }
+    if b.file != file {
+        route_children(mut r, pl, path, t, b.file, depth + 1, b.e.view_of(), parent, fb_line, b.pos, mut o, mut seen, mut st)?
+        return
+    }
+    if b.e.len() == 1 && b.e[0] == '?' {
+        st.unresolved += 1
+        return
+    }
+    if b.e[0] == '[' {
+        let p = grafel.wire.split(b.e.view_of())?
         for i in 0..p.len() {
             let s = p.at(i)
-            route_child_expr(mut r, pl, path.clone(), t, e[s.from..s.to], parent.clone(), fb_line, fb_pos, mut o, mut seen, mut st)?
+            route_child_expr(mut r, pl, path.clone(), t, file, depth + 1, b.e[s.from..s.to], parent.clone(), fb_line, b.pos, mut o, mut seen, mut st)?
         }
     } else {
-        route_child_expr(mut r, pl, path, t, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+        route_child_expr(mut r, pl, path, t, file, depth + 1, b.e.view_of(), parent, fb_line, b.pos, mut o, mut seen, mut st)?
     }
 }
 
 priv fn route_scan_expr(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
-    e: [u8], parent: str, fb_line: u32, fb_pos: u32,
+    e: [u8], parent: str, fb_line: u32, fb_pos: u32, depth: u32,
     mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
     fails { grafel.wire.Corrupt }
 {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
     let tag = e[0]
     if tag == '[' || tag == 'o' || tag == 'x' {
-        route_child_expr(mut r, pl, path, t, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+        route_child_expr(mut r, pl, path, t, r.fi, depth + 1, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
         return
     }
     let p = grafel.wire.split(e)?
     if tag == 'c' {
         for i in 2..p.len() {
             let s = p.at(i)
-            route_scan_expr(mut r, pl, path.clone(), t, e[s.from..s.to], parent.clone(), fb_line, fb_pos, mut o, mut seen, mut st)?
+            route_scan_expr(mut r, pl, path.clone(), t, e[s.from..s.to], parent.clone(), fb_line, fb_pos, depth + 1, mut o, mut seen, mut st)?
         }
     } else if tag == 'L' {
         if p.len() >= 2 {
             let s = p.at(1)
-            route_scan_expr(mut r, pl, path, t, e[s.from..s.to], parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+            route_scan_expr(mut r, pl, path, t, e[s.from..s.to], parent, fb_line, fb_pos, depth + 1, mut o, mut seen, mut st)?
         }
     } else if tag == 'w' || tag == 'a' {
         if p.len() >= 1 {
             let s = p.at(0)
-            route_scan_expr(mut r, pl, path, t, e[s.from..s.to], parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+            route_scan_expr(mut r, pl, path, t, e[s.from..s.to], parent, fb_line, fb_pos, depth + 1, mut o, mut seen, mut st)?
         }
     } else if tag == 'g' {
         if p.len() >= 2 {
             let s = p.at(1)
-            route_scan_expr(mut r, pl, path, t, e[s.from..s.to], parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+            route_scan_expr(mut r, pl, path, t, e[s.from..s.to], parent, fb_line, fb_pos, depth + 1, mut o, mut seen, mut st)?
         }
     } else if tag == '|' || tag == '+' {
         for i in 0..p.len() {
             let s = p.at(i)
-            route_scan_expr(mut r, pl, path.clone(), t, e[s.from..s.to], parent.clone(), fb_line, fb_pos, mut o, mut seen, mut st)?
+            route_scan_expr(mut r, pl, path.clone(), t, e[s.from..s.to], parent.clone(), fb_line, fb_pos, depth + 1, mut o, mut seen, mut st)?
         }
     }
 }
@@ -466,6 +442,7 @@ pub fn route_object_links(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTab
     mut cache: grafel.linkrules.RouteCache, mut o: grafel.linkout.LOut, mut st: Stats)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt }
 {
+    let fi = r.fi
     for ti in 0..tables.len() {
         let t = tables[ti]
         if t.tag == "" || t.path_key == "" { continue }
@@ -475,12 +452,14 @@ pub fn route_object_links(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTab
             let x = rows[i]
             let k = x.k
             if k == 'F' || k == 'V' {
-                route_scan_expr(mut r, pl, path.clone(), t, x.c.view_of(), "", x.l, x.s, mut o, mut seen, mut st)?
+                route_scan_expr(mut r, pl, path.clone(), t, x.c.view_of(), "", x.l, x.s, 0, mut o, mut seen, mut st)?
+            } else if k == 'K' && std.text.from_utf8_lossy(x.a) == "export_value" {
+                route_scan_expr(mut r, pl, path.clone(), t, x.c.view_of(), "", x.l, x.s, 0, mut o, mut seen, mut st)?
             } else if k == 'C' {
                 if std.text.from_utf8_lossy(x.a) == t.tag && x.c.len() > 0 && x.c[0] == 'x' {
-                    route_child_expr(mut r, pl, path.clone(), t, x.c.view_of(), "", x.l, x.s, mut o, mut seen, mut st)?
+                    route_child_expr(mut r, pl, path.clone(), t, fi, 0, x.c.view_of(), "", x.l, x.s, mut o, mut seen, mut st)?
                 } else {
-                    route_scan_expr(mut r, pl, path.clone(), t, x.b.view_of(), "", x.l, x.s, mut o, mut seen, mut st)?
+                    route_scan_expr(mut r, pl, path.clone(), t, x.b.view_of(), "", x.l, x.s, 0, mut o, mut seen, mut st)?
                 }
             }
         }

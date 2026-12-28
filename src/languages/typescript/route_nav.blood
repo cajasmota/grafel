@@ -151,7 +151,7 @@ priv fn nav_text(mut r: R, e: [u8], pos: u32, d: u32) -> Option<str> fails { gra
         if left == "" && right == "" { return .None }
         return .Some("$left$right")
     }
-    route_const_string(mut r, e, pos)?
+    route_const_string(mut r, r.fi, e, pos, d + 1)?
 }
 
 priv fn nav_cut(text: str) -> str {

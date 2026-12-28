@@ -19,7 +19,7 @@ fn handler_node(mut r: R, p: Plan, e: [u8], sp: grafel.wire.Span, pos: u32) -> O
     let b = grafel.wire.split(ex)?
     if ex[0] == 'v' {
         let x0 = part(b, 0)?
-        let c = call_target(mut r, [], std.text.from_utf8_lossy(ex[x0.from..x0.to]), pos)?
+        let c = call_target(mut r, [], std.text.from_utf8_lossy(ex[x0.from..x0.to]), pos, 0)?
         if c.hit is .Some(h) { return .Some(p.fun[h.t.to_u64()][h.m.to_u64()]) }
         return .None
     }
@@ -138,7 +138,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     if bits.len() < 2 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
     let v = bits.at(0)
     let n = bits.at(1)
-    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[n.from..n.to]), x.s)?
+    let c = call_target(mut r, e[v.from..v.to], std.text.from_utf8_lossy(e[n.from..n.to]), x.s, 0)?
     if c.hit is .Some(h) {
         st.project += 1
         grafel.linkout.out_link(mut o, from, p.fun[h.t.to_u64()][h.m.to_u64()], 1, 2, x.l)
@@ -167,7 +167,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     }, from, x.l, mut st.rules)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     grafel.linkout.apply_applied(mut o, applied)
-    link_state_read(mut r, state, c, x.clone(), e, bits, from, rows, mut o, mut st.rules)?
+    link_state_read(mut r, state, c, x.clone(), e, bits, from, mut o, mut st.rules)?
     link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?
     link_topic_call(mut r, p, rules, c, x, e, bits, from, mut o, mut st.rules)?
     link_named_class(mut r, p, meta, plain, x, e, bits, from, mut o, mut st.rules)?

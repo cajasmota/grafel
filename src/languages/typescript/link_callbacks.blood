@@ -17,7 +17,7 @@ priv fn callback_target(mut r: R, e: [u8], pos: u32) -> Option<grafel.types.Hit>
     if tag == 'v' {
         let p = grafel.wire.split(e)?
         let x = part(p, 0)?
-        let c = call_target(mut r, [], std.text.from_utf8_lossy(e[x.from..x.to]), pos)?
+        let c = call_target(mut r, [], std.text.from_utf8_lossy(e[x.from..x.to]), pos, 0)?
         let h = match c.hit { .Some(h) => h, .None => return .None }
         if callback_pascal(r.p.types[h.t.to_u64()].methods[h.m.to_u64()].name.clone()) { return .None }
         return .Some(h)
@@ -34,7 +34,7 @@ priv fn callback_target(mut r: R, e: [u8], pos: u32) -> Option<grafel.types.Hit>
         let b = binding(r, r.fi, name)
         if b.lib != "" || b.f == grafel.types.NONE || b.name != "*" { return .None }
         let m = part(p, 1)?
-        let c = call_target(mut r, recv, std.text.from_utf8_lossy(e[m.from..m.to]), pos)?
+        let c = call_target(mut r, recv, std.text.from_utf8_lossy(e[m.from..m.to]), pos, 0)?
         let h = match c.hit { .Some(h) => h, .None => return .None }
         if callback_pascal(r.p.types[h.t.to_u64()].methods[h.m.to_u64()].name.clone()) { return .None }
         return .Some(h)
