@@ -1,3 +1,9 @@
+Builder.add -CALLS-> outside ext:Array.push  :25
+Builder.lookup -CALLS-> Builder.add  :27
+Builder.lookupDestructured -CALLS-> Builder.add  :37
+Builder.lookupOne -CALLS-> Builder.lookup  :31
+Builder.lookupPipeline -CALLS-> Builder.add  :29
+Builder.lookupPipelineOne -CALLS-> Builder.lookupPipeline  :33
 NotesService.byName -CALLS-> outside ext:mongodb.Collection.findOne  :43
 NotesService.byName -CALLS-> outside ext:mongoose.Model.db.collection  :43
 NotesService.constructor -CALLS-> outside ext:@nestjs/mongoose.InjectConnection.InjectConnection  :14
@@ -33,17 +39,51 @@ chainOne -CALLS-> outside ext:mongodb.Db.collection  :13
 chainThree -CALLS-> chainTwo  :21
 chainTwo -CALLS-> chainOne  :17
 conditional -READS-> collection:yes  :39
+constantLookup -CALLS-> Builder.lookupOne  :64
+constantLookup -CREATES-> Builder  :64
+constantLookup -READS-> collection:regions  :64
 constants.ts -READS-> collection:archive  :3
+destructuredLookup -CALLS-> Builder.lookupDestructured  :72
+destructuredLookup -CREATES-> Builder  :72
+destructuredLookup -READS-> collection:owners  :72
 devices -READS-> collection:devices  :4
+itemsPipeline -CALLS-> Builder.lookup  :55
+itemsPipeline -CALLS-> Builder.lookupOne  :56
+itemsPipeline -CALLS-> Builder.lookupPipeline  :57
+itemsPipeline -CALLS-> Builder.lookupPipelineOne  :58
+itemsPipeline -CALLS-> byId  :58
+itemsPipeline -CREATES-> Builder  :54
+itemsPipeline -READS-> collection:clients  :56
+itemsPipeline -READS-> collection:devices  :55
+itemsPipeline -READS-> collection:groups  :57
+itemsPipeline -READS-> collection:jurisdictions  :58
+itemsPipeline -READS-> collection:users  :57
 fact NotesService.notACollection calls left out = 1
+field Builder.stages: -  :22
+field LOOKUP.as: -  :61
+field LOOKUP.from: -  :61
+field LOOKUP.localField: -  :61
+field Lookup.as: -  :7
+field Lookup.from: -  :7
+field Lookup.localField: -  :7
 field NoteDocument._id: -  :6
 field NotesService.connection: -  :12
 field NotesService.model: -  :12
+field PipelineLookup.as: -  :13
+field PipelineLookup.from: -  :13
+field PipelineLookup.let: -  :13
+field PipelineLookup.pipeline: -  :13
+field Stage.$lookup: -  :1
+field Stage.as: -  :1
+field Stage.from: -  :1
+field builder.ts.CLIENTS: -  :0
+field builder.ts.LOOKUP: -  :0
 field constants.ts.NOTES: -  :0
 field constants.ts.PIPELINE: -  :0
 field constants.ts.USERS: -  :0
 field notes.service.ts.ledger: -  :0
 field pipeline.ts.CLIENTS: -  :0
+file builder.ts  -:0
 file constants.ts  -:0
 file helpers.ts  -:0
 file notes.service.ts  -:0
@@ -52,6 +92,12 @@ findIn -CALLS-> outside ext:mongodb.Collection.findOne  :5
 findIn -CALLS-> outside ext:mongodb.Db.collection  :5
 findNotes -CALLS-> findIn  :9
 findNotes -READS-> collection:notes  :9
+function Builder.add  src/builder.ts:25
+function Builder.lookup  src/builder.ts:27
+function Builder.lookupDestructured  src/builder.ts:35
+function Builder.lookupOne  src/builder.ts:31
+function Builder.lookupPipeline  src/builder.ts:29
+function Builder.lookupPipelineOne  src/builder.ts:33
 function NotesService.byName  src/notes.service.ts:42
 function NotesService.constructor  src/notes.service.ts:13
 function NotesService.direct  src/notes.service.ts:58
@@ -64,26 +110,40 @@ function NotesService.requireDb  src/notes.service.ts:18
 function NotesService.set  src/notes.service.ts:29
 function NotesService.viaHelper  src/notes.service.ts:54
 function NotesService.viaParam  src/notes.service.ts:46
+function Other.lookup  src/builder.ts:42
+function byId  src/builder.ts:45
 function callChainThree  src/helpers.ts:24
 function chainOne  src/helpers.ts:12
 function chainThree  src/helpers.ts:20
 function chainTwo  src/helpers.ts:16
 function conditional  src/pipeline.ts:38
+function constantLookup  src/builder.ts:63
+function destructuredLookup  src/builder.ts:71
 function devices  src/pipeline.ts:3
+function itemsPipeline  src/builder.ts:53
 function findIn  src/helpers.ts:4
 function findNotes  src/helpers.ts:8
 function helper  src/pipeline.ts:14
 function ledger.collection  src/notes.service.ts:68
+function mapLookup  src/builder.ts:91
 function nested  src/pipeline.ts:7
 function notAStage  src/pipeline.ts:26
 function objectSpread  src/pipeline.ts:34
+function onlySpread  src/builder.ts:79
+function otherLookup  src/builder.ts:87
 function pushStages  src/pipeline.ts:9
+function spreadLookup  src/builder.ts:75
 function spreadStage  src/pipeline.ts:30
+function textReturn  src/builder.ts:67
 function unknown  src/pipeline.ts:22
+function unknownBuilder  src/builder.ts:83
 function unknownName  src/helpers.ts:28
 function useHelper  src/pipeline.ts:18
+function usersFor  src/builder.ts:49
 helpers.ts -IMPORTS-> constants.ts  :1
 helpers.ts -IMPORTS-> outside ext:mongodb  :1
+mapLookup -CALLS-> outside ext:Array.map  :92
+mapLookup -CALLS-> outside ext:string.trim  :92
 nested -READS-> collection:clients  :7
 nested -READS-> collection:users  :7
 notes.service.ts -IMPORTS-> constants.ts  :1
@@ -91,24 +151,48 @@ notes.service.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 notes.service.ts -IMPORTS-> outside ext:mongodb  :1
 notes.service.ts -IMPORTS-> outside ext:mongoose  :1
 objectSpread -READS-> collection:merged  :35
+onlySpread -CALLS-> Builder.lookup  :80
+onlySpread -CREATES-> Builder  :80
+otherLookup -CALLS-> Other.lookup  :88
+otherLookup -CREATES-> Other  :88
 pushStages -CALLS-> outside ext:Array.push  :10
 pushStages -READS-> collection:archive  :10
 pushStages -WRITES-> collection:report  :11
+spreadLookup -CALLS-> Builder.lookup  :76
+spreadLookup -CREATES-> Builder  :76
+spreadLookup -READS-> collection:spreadargs  :76
 spreadStage -READS-> collection:spread  :31
+table collection:accounts  -:68  [mongodb-ts-stage-reads]
 table collection:archive  -:3  [mongodb-ts-stage-reads]
-table collection:clients  -:7  [mongodb-ts-stage-reads]
-table collection:devices  -:4  [mongodb-ts-stage-reads]
-table collection:groups  -:19  [mongodb-ts-stage-reads]
+table collection:clients  -:56  [mongodb-ts-stage-reads]
+table collection:devices  -:55  [mongodb-ts-stage-reads]
+table collection:groups  -:57  [mongodb-ts-stage-reads]
+table collection:jurisdictions  -:58  [mongodb-ts-stage-reads]
 table collection:merged  -:35  [mongodb-ts-stage-reads]
 table collection:notes  -:9  [mongodb-collection-reads]
+table collection:owners  -:72  [mongodb-ts-stage-reads]
+table collection:regions  -:64  [mongodb-ts-stage-reads]
 table collection:report  -:11  [mongodb-ts-stage-writes]
 table collection:spread  -:31  [mongodb-ts-stage-reads]
-table collection:users  -:7  [mongodb-ts-stage-reads]
+table collection:spreadargs  -:76  [mongodb-ts-stage-reads]
+table collection:users  -:57  [mongodb-ts-stage-reads]
 table collection:yes  -:39  [mongodb-ts-stage-reads]
+textReturn -CALLS-> Builder.lookupPipelineOne  :68
+textReturn -CALLS-> usersFor  :68
+textReturn -CREATES-> Builder  :68
+textReturn -READS-> collection:accounts  :68
+type Builder  src/builder.ts:22
+type LOOKUP  src/builder.ts:61
+type Lookup  src/builder.ts:7
 type Note  src/notes.service.ts:10
 type NoteDocument  src/notes.service.ts:6
 type NotesService  src/notes.service.ts:12
+type Other  src/builder.ts:41
+type PipelineLookup  src/builder.ts:13
+type Stage  src/builder.ts:1
 type ledger  src/notes.service.ts:67
+unknownBuilder -CALLS-> Builder.lookup  :84
+unknownBuilder -CREATES-> Builder  :84
 unknownName -CALLS-> outside ext:mongodb.Collection.findOne  :29
 unknownName -CALLS-> outside ext:mongodb.Db.collection  :29
 useHelper -CALLS-> helper  :19

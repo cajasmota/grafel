@@ -232,7 +232,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         resolve_file(mut r, p, fi.to_u32(), rules, plain, lit.view_of(), meta, state, ngrx, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f, mut litdeps)?
     }
     if litdeps.len() > 0 { remap(mut r, dir)? }
-    literal_call_links(mut r, p, lit.view_of(), litdeps, mut rows, mut spare, mut walk, mut st)?
+    literal_call_links(mut r, p, lit.view_of(), mut litdeps, mut rows, mut spare, mut walk, mut st)?
     route_lazy_links(mut r, p, route_tables, mut route_cache, mut walk, mut st)?
     let outs = walk.outs
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)

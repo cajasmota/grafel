@@ -1,0 +1,256 @@
+/// Helper parameters and the members of them that a pipeline literal hands on.
+namespace grafel.resolve.typescript
+
+fn lit_join_member(a: str, b: str) -> str {
+    if a == "" { return b.clone() }
+    if b == "" { return a.clone() }
+    "$a.$b"
+}
+
+fn lit_same_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+/// The parameter at pos and the member of it that e reads, or no parameter.
+fn lit_param_of(mut r: R, e: [u8], pos: u32, d: u32) -> Option<(u32, str)> fails { grafel.wire.Corrupt } {
+    if d > 12 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return lit_param_of(mut r, e[b.from..b.to], pos, d + 1)?,
+            .None => return .None,
+        }
+    }
+    if tag == 'w' || tag == 'g' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let x = if tag == 'w' { part(p, 0)? } else { part(p, 1)? }
+        return lit_param_of(mut r, e[x.from..x.to], pos, d + 1)?
+    }
+    if tag == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return .None }
+        let o = part(p, 0)?
+        let m = part(p, 1)?
+        match lit_param_of(mut r, e[o.from..o.to], pos, d + 1)? {
+            .Some((pi, base)) => {
+                let member = std.text.from_utf8_lossy(e[m.from..m.to])
+                return .Some((pi, lit_join_member(base, member)))
+            },
+            .None => {}
+        }
+        return .None
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let x = part(p, 0)?
+        let name = std.text.from_utf8_lossy(e[x.from..x.to])
+        match coll_local_row(r, name.clone(), pos) {
+            .Some(row) => {
+                match coll_param_of_row(mut r, row.clone(), name, pos)? {
+                    .Some(i) => return .Some((i, "".clone())),
+                    .None => {}
+                }
+                if row.c.len() > 0 && !(row.c.len() == 1 && row.c[0] == '?') {
+                    return lit_param_of(mut r, row.c, row.s, d + 1)?
+                }
+                return .None
+            },
+            .None => {}
+        }
+    }
+    .None
+}
+
+/// The object literal behind e, through casts, locals and constants of the project.
+fn lit_object_expr(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    if d > 12 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == 'o' { return .Some(e.to_vec()) }
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return lit_object_expr(mut r, e[b.from..b.to], pos, d + 1)?,
+            .None => return .None,
+        }
+    }
+    if tag == 'w' || tag == 'g' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let x = if tag == 'w' { part(p, 0)? } else { part(p, 1)? }
+        return lit_object_expr(mut r, e[x.from..x.to], pos, d + 1)?
+    }
+    if tag == '|' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return .None }
+        let a = part(p, 0)?
+        match lit_object_expr(mut r, e[a.from..a.to], pos, d + 1)? {
+            .Some(v) => return .Some(v),
+            .None => {}
+        }
+        let b = part(p, 1)?
+        return lit_object_expr(mut r, e[b.from..b.to], pos, d + 1)?
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return .None }
+        let x = part(p, 0)?
+        let name = std.text.from_utf8_lossy(e[x.from..x.to])
+        match coll_local_row(r, name.clone(), pos) {
+            .Some(row) => {
+                match coll_param_of_row(mut r, row.clone(), name, pos)? {
+                    .Some(_) => return .None,
+                    .None => {}
+                }
+                if row.c.len() > 0 && !(row.c.len() == 1 && row.c[0] == '?') {
+                    return lit_object_expr(mut r, row.c, row.s, d + 1)?
+                }
+                return .None
+            },
+            .None => {}
+        }
+        match behind(mut r, r.fi, e, pos, 0)? {
+            .Some(b) => {
+                if !lit_same_bytes(b.e.view_of(), e) {
+                    if b.file != r.fi {
+                        let mark = enter(mut r, b.file)?
+                        let got = lit_object_expr(mut r, b.e.view_of(), b.pos, d + 1)?
+                        leave(mut r, mark)
+                        return got
+                    }
+                    return lit_object_expr(mut r, b.e.view_of(), b.pos, d + 1)?
+                }
+            },
+            .None => {}
+        }
+    }
+    .None
+}
+
+/// The text of a member of the argument, also through a call of a project function that returns the object.
+fn lit_member_text(mut r: R, e: [u8], pos: u32, member: str, d: u32) -> LitVal fails { grafel.wire.Corrupt } {
+    if d > 4 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return lit_none() }
+    if member == "" { return lit_text(mut r, e, pos, 0)? }
+    match lit_param_of(mut r, e, pos, 0)? {
+        .Some((pi, m)) => return lit_param(pi, lit_join_member(m, member)),
+        .None => {}
+    }
+    let tag = e[0]
+    if tag == 'A' {
+        match cast_base(mut r, e, pos)? {
+            .Some(b) => return lit_member_text(mut r, e[b.from..b.to], pos, member, d + 1)?,
+            .None => return lit_none(),
+        }
+    }
+    if tag == 'w' || tag == 'g' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return lit_none() }
+        let x = if tag == 'w' { part(p, 0)? } else { part(p, 1)? }
+        return lit_member_text(mut r, e[x.from..x.to], pos, member, d + 1)?
+    }
+    if tag == 'o' {
+        match object_field(e, member)? {
+            .Some(val) => return lit_text(mut r, val.view_of(), pos, 0)?,
+            .None => return lit_none(),
+        }
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return lit_none() }
+        let x = part(p, 0)?
+        let name = std.text.from_utf8_lossy(e[x.from..x.to])
+        match coll_local_row(r, name.clone(), pos) {
+            .Some(row) => {
+                if row.c.len() > 0 && !(row.c.len() == 1 && row.c[0] == '?') {
+                    return lit_member_text(mut r, row.c, row.s, member, d + 1)?
+                }
+                return lit_none()
+            },
+            .None => {}
+        }
+        match behind(mut r, r.fi, e, pos, 0)? {
+            .Some(b) => {
+                if !lit_same_bytes(b.e.view_of(), e) {
+                    if b.file != r.fi {
+                        let mark = enter(mut r, b.file)?
+                        let got = lit_member_text(mut r, b.e.view_of(), b.pos, member, d + 1)?
+                        leave(mut r, mark)
+                        return got
+                    }
+                    return lit_member_text(mut r, b.e.view_of(), b.pos, member, d + 1)?
+                }
+            },
+            .None => {}
+        }
+        return lit_none()
+    }
+    if tag == 'c' || tag == 'g' {
+        let ce = call_expr_of(e)?
+        let bits = grafel.wire.split(ce)?
+        if bits.len() < 2 { return lit_none() }
+        let rv = part(bits, 0)?
+        let nv = part(bits, 1)?
+        let recv = ce[rv.from..rv.to]
+        let name = std.text.from_utf8_lossy(ce[nv.from..nv.to])
+        let called = call_target(mut r, recv, name, pos, 0)?
+        if called.hit is .Some(h) {
+            return lit_call_member(mut r, h, ce, bits, member, pos, d + 1)?
+        }
+    }
+    lit_none()
+}
+
+fn lit_call_member(mut r: R, h: grafel.types.Hit, ce: [u8], bits: grafel.wire.Parts, member: str, pos: u32, d: u32) -> LitVal
+    fails { grafel.wire.Corrupt }
+{
+    let file = r.p.types[h.t.to_u64()].file
+    let fn_at = r.p.types[h.t.to_u64()].methods[h.m.to_u64()].fn_at
+    let mark = enter(mut r, file)?
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let at = r.p.files[file.to_u64()].off
+    let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+    let key = grafel.wire.dec(fn_at.to_u64())
+    let found = false
+    let out = lit_none()
+    let sub = false
+    let sub_i: u32 = 0
+    let sub_m = ""
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'R' || !lit_same_bytes(row.a.view_of(), key.view_of()) || row.b.len() == 0 { continue }
+        let obj = match lit_object_expr(mut r, row.b, row.s, 0)? {
+            .Some(o) => o,
+            .None => continue,
+        }
+        let val = match object_field(obj.view_of(), member)? {
+            .Some(v) => v,
+            .None => continue,
+        }
+        let vv = lit_text(mut r, val.view_of(), row.s, 0)?
+        if vv.param >= 0 {
+            sub = true
+            sub_i = vv.param.to_u32()
+            sub_m = vv.member.clone()
+            found = true
+            break
+        }
+        if vv.ok {
+            out = vv
+            found = true
+            break
+        }
+    }
+    leave(mut r, mark)
+    if !found { return lit_none() }
+    if !sub { return out }
+    let ai = 2 + sub_i.to_u64()
+    if ai >= bits.len() { return lit_none() }
+    let sp = part(bits, ai)?
+    let arg = ce[sp.from..sp.to].to_vec()
+    lit_member_text(mut r, arg.view_of(), pos, sub_m, d)?
+}

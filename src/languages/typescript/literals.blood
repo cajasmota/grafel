@@ -3,13 +3,13 @@ namespace grafel.resolve.typescript
 
 struct LitHit { from: u32, kind: u8, ekind: u8, shared: bool, handler_first: bool, name: str, rule: str, line: u32 }
 
-pub struct LitDep { param: i64, rule: u32 }
+pub struct LitDep { param: i64, member: str, rule: u32 }
 
-struct LitVal { ok: bool, text: str, param: i64 }
+struct LitVal { ok: bool, text: str, param: i64, member: str }
 
-fn lit_none() -> LitVal { LitVal { ok: false, text: "", param: -1 } }
-fn lit_ok(s: str) -> LitVal { LitVal { ok: true, text: s.clone(), param: -1 } }
-fn lit_param(i: u32) -> LitVal { LitVal { ok: false, text: "", param: i.to_i64() } }
+fn lit_none() -> LitVal { LitVal { ok: false, text: "", param: -1, member: "" } }
+fn lit_ok(s: str) -> LitVal { LitVal { ok: true, text: s.clone(), param: -1, member: "" } }
+fn lit_param(i: u32, member: str) -> LitVal { LitVal { ok: false, text: "", param: i.to_i64(), member: member.clone() } }
 
 fn lit_mod_present(r: R, mods: [str]) -> bool {
     for fi in 0..r.p.files.len() {
@@ -61,6 +61,12 @@ fn lit_text(mut r: R, e: [u8], pos: u32, d: u32) -> LitVal fails { grafel.wire.C
         let sp = part(p, 0)?
         return lit_ok(std.text.from_utf8_lossy(e[sp.from..sp.to]))
     }
+    if tag == 'w' || tag == 'A' || tag == 'f' || tag == 'v' {
+        match lit_param_of(mut r, e, pos, d + 1)? {
+            .Some((pi, member)) => return lit_param(pi, member),
+            .None => {}
+        }
+    }
     if tag == 'w' || tag == 'A' {
         let p = grafel.wire.split(e)?
         if p.len() < 1 { return lit_none() }
@@ -77,12 +83,6 @@ fn lit_text(mut r: R, e: [u8], pos: u32, d: u32) -> LitVal fails { grafel.wire.C
         if left.ok && right.ok { return lit_ok("${left.text}${right.text}") }
         return lit_none()
     }
-    if tag == 'v' {
-        match coll_param_of(mut r, e, pos)? {
-            .Some(pi) => return lit_param(pi),
-            .None => {}
-        }
-    }
     if tag == 'v' || tag == 'f' {
         match consts(mut r, e, pos, 0)? {
             .Some(vs) => if vs.len() > 0 && vs[0] != "" { return lit_ok(vs[0].clone()) },
@@ -94,41 +94,46 @@ fn lit_text(mut r: R, e: [u8], pos: u32, d: u32) -> LitVal fails { grafel.wire.C
 
 fn lit_value(mut r: R, rule: grafel.rules.Rule, e: [u8], pos: u32, d: u32) -> LitVal fails { grafel.wire.Corrupt } {
     if d > 12 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return lit_none() }
-    if e[0] == 'o' {
-        let p = grafel.wire.split(e)?
-        let n = p.len()
-        let end = n
-        if n > 0 {
-            let ls = p.at(n - 1)
-            if lit_digits(std.text.from_utf8_lossy(e[ls.from..ls.to])) is .Some(_) { end = n - 1 }
-        }
-        for fi in 0..rule.field.len() {
-            let want = rule.field[fi].clone()
-            let i: u64 = 0
-            while i + 1 < end {
-                let ks = p.at(i)
-                let vs = p.at(i + 1)
-                if std.text.from_utf8_lossy(e[ks.from..ks.to]) == want {
-                    let v = lit_text(mut r, e[vs.from..vs.to], pos, d + 1)?
-                    if v.ok || v.param >= 0 { return v }
-                }
-                i += 2
+    match lit_object_expr(mut r, e, pos, d + 1)? {
+        .Some(obj) => {
+            let ov = obj.view_of()
+            let p = grafel.wire.split(ov)?
+            let n = p.len()
+            let end = n
+            if n > 0 {
+                let ls = p.at(n - 1)
+                if lit_digits(std.text.from_utf8_lossy(ov[ls.from..ls.to])) is .Some(_) { end = n - 1 }
             }
-        }
-        return lit_none()
+            for fi in 0..rule.field.len() {
+                let want = rule.field[fi].clone()
+                let i: u64 = 0
+                while i + 1 < end {
+                    let ks = p.at(i)
+                    let vs = p.at(i + 1)
+                    if std.text.from_utf8_lossy(ov[ks.from..ks.to]) == want {
+                        let v = lit_text(mut r, ov[vs.from..vs.to], pos, d + 1)?
+                        if v.ok || v.param >= 0 { return v }
+                    }
+                    i += 2
+                }
+            }
+            return lit_none()
+        },
+        .None => {}
     }
     lit_text(mut r, e, pos, d + 1)?
 }
 
-fn lit_add_dep(mut deps: Map<u64, Vec<LitDep>>, key: u64, d: LitDep) {
+fn lit_add_dep(mut deps: Map<u64, Vec<LitDep>>, key: u64, d: LitDep) -> bool {
     match deps.get_view(key) {
         .Some(vs) => {
             for i in 0..vs.len() {
-                if vs[i].param == d.param && vs[i].rule == d.rule { return }
+                if vs[i].param == d.param && vs[i].member == d.member && vs[i].rule == d.rule { return false }
             }
             deps.push_entry(key, d.clone())
+            true
         },
-        .None => { deps.insert(key, [d.clone()]) },
+        .None => { deps.insert(key, [d.clone()]); true },
     }
 }
 
@@ -180,7 +185,7 @@ fn lit_walk(mut r: R, rules: [grafel.rules.Rule], e: [u8], pos: u32, line: u32, 
                 if !rule.keys.contains(key.clone()) { continue }
                 let val = lit_value(mut r, rule, e[vs.from..vs.to], pos, 0)?
                 if val.param >= 0 {
-                    if dep_key != 0 { lit_add_dep(mut deps, dep_key, LitDep { param: val.param, rule: ri.to_u32() }) }
+                    if dep_key != 0 { let _ = lit_add_dep(mut deps, dep_key, LitDep { param: val.param, member: val.member.clone(), rule: ri.to_u32() }) }
                 } else if val.ok {
                     for ei in 0..rule.emit.len() {
                         let em = rule.emit[ei]
@@ -288,64 +293,97 @@ pub fn literal_file_links(mut r: R, p: Plan, rules: [grafel.rules.Rule], rows: [
     let _ = fi
 }
 
-pub fn literal_call_links(mut r: R, p: Plan, rules: [grafel.rules.Rule], deps: Map<u64, Vec<LitDep>>,
+pub fn literal_call_links(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut deps: Map<u64, Vec<LitDep>>,
     mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut walk: RouteWalk, mut st: Stats)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     if rules.len() == 0 || deps.len() == 0 { return }
-    let helpers: Map<str, bool> = []
+    let active: Map<str, bool> = []
     for t in 0..r.p.types.len() {
         for m in 0..r.p.types[t].methods.len() {
-            if deps.contains(method_key(t.to_u32(), m.to_u32())) { helpers.insert(r.p.types[t].methods[m].name.clone(), true) }
+            if deps.contains(method_key(t.to_u32(), m.to_u32())) {
+                active.insert(r.p.types[t].methods[m].name.clone(), true)
+            }
         }
     }
-    for fi in 0..r.p.files.len() {
-        let at = r.p.files[fi].off
-        let mark = enter(mut r, fi.to_u32())?
-        let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
-        let oi = fi
-        for i in 0..rows.len() {
-            let x = rows[i]
-            if x.k != 'C' { continue }
-            // An import may rename a helper, so a call of an imported name counts as well.
-            let word = std.text.from_utf8_lossy(x.a)
-            if !helpers.contains(word.clone()) && !r.p.files[fi].imports.contains(word) { continue }
-            let ce = call_expr_of(x.b.clone())?
-            let bits = grafel.wire.split(ce)?
-            if bits.len() < 2 { continue }
-            let rv = part(bits, 0)?
-            let nv = part(bits, 1)?
-            let recv = ce[rv.from..rv.to]
-            let name = std.text.from_utf8_lossy(ce[nv.from..nv.to])
-            let called = call_target(mut r, recv, name, x.s, 0)?
-            let .Some(hit) = called.hit else { continue }
-            let key = method_key(hit.t, hit.m)
-            let .Some(ds) = deps.get_cloned(key) else { continue }
-            let m = method_at(r, x.s)
-            let from = if m.t != grafel.types.NONE { p.fun[m.t.to_u64()][m.i.to_u64()] } else { lit_file_node(r, p, x.s) }
-            for di in 0..ds.len() {
-                let d = ds[di]
-                let ai = 2 + d.param.to_u64()
-                if ai >= bits.len() { continue }
-                let sp = part(bits, ai)?
-                let arg = ce[sp.from..sp.to]
-                let val = lit_text(mut r, arg, x.s, 0)?
-                if !val.ok || val.param >= 0 { continue }
-                let ri = d.rule.to_u64()
-                if ri >= rules.len() { continue }
-                let rule = rules[ri]
-                for ei in 0..rule.emit.len() {
-                    let em = rule.emit[ei]
-                    if em.fact != "" { continue }
-                    let nameval = grafel.linkrules.template(em.name.clone(), [("value", val.text.clone())]).trim().clone()
-                    if nameval == "" { continue }
-                    let ekind = grafel.linkrules.node_kind(em.kind.clone())?
-                    let lkind = grafel.linkrules.link_kind(em.link.clone())?
-                    let ename = if em.kind == "SCOPE.Datastore" { grafel.linkrules.table_plain(nameval.clone()) } else { nameval.clone() }
-                    lit_commit(mut walk.outs[oi], mut st, LitHit { from, kind: lkind, ekind, shared: em.shared, handler_first: em.handler_first, name: ename, rule: rule.id.clone(), line: x.l })
+    let round: u32 = 0
+    while round < 3 && active.len() > 0 {
+        let adds: Map<u64, Vec<LitDep>> = []
+        for fi in 0..r.p.files.len() {
+            let at = r.p.files[fi].off
+            let mark = enter(mut r, fi.to_u32())?
+            let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+            let oi = fi
+            for i in 0..rows.len() {
+                let x = rows[i]
+                if x.k != 'C' { continue }
+                // An import may rename a helper, so a call of an imported name counts as well.
+                let word = std.text.from_utf8_lossy(x.a)
+                if !active.contains(word.clone()) && !r.p.files[fi].imports.contains(word) { continue }
+                let ce = call_expr_of(x.b.clone())?
+                let bits = grafel.wire.split(ce)?
+                if bits.len() < 2 { continue }
+                let rv = part(bits, 0)?
+                let nv = part(bits, 1)?
+                let recv = ce[rv.from..rv.to]
+                let name = std.text.from_utf8_lossy(ce[nv.from..nv.to])
+                let called = call_target(mut r, recv, name, x.s, 0)?
+                let .Some(hit) = called.hit else { continue }
+                let key = method_key(hit.t, hit.m)
+                let .Some(ds) = deps.get_cloned(key) else { continue }
+                let m = method_at(r, x.s)
+                let from = if m.t != grafel.types.NONE { p.fun[m.t.to_u64()][m.i.to_u64()] } else { lit_file_node(r, p, x.s) }
+                for di in 0..ds.len() {
+                    let d = ds[di]
+                    let ai = 2 + d.param.to_u64()
+                    if ai >= bits.len() { continue }
+                    let sp = part(bits, ai)?
+                    let arg = ce[sp.from..sp.to]
+                    let val = if d.member == "" {
+                        lit_text(mut r, arg, x.s, 0)?
+                    } else {
+                        lit_member_text(mut r, arg, x.s, d.member.clone(), 0)?
+                    }
+                    if val.param >= 0 {
+                        if round < 2 && m.t != grafel.types.NONE {
+                            let _ = lit_add_dep(mut adds, method_key(m.t, m.i),
+                                LitDep { param: val.param, member: val.member.clone(), rule: d.rule })
+                        }
+                        continue
+                    }
+                    if !val.ok { continue }
+                    let ri = d.rule.to_u64()
+                    if ri >= rules.len() { continue }
+                    let rule = rules[ri]
+                    for ei in 0..rule.emit.len() {
+                        let em = rule.emit[ei]
+                        if em.fact != "" { continue }
+                        let nameval = grafel.linkrules.template(em.name.clone(), [("value", val.text.clone())]).trim().clone()
+                        if nameval == "" { continue }
+                        let ekind = grafel.linkrules.node_kind(em.kind.clone())?
+                        let lkind = grafel.linkrules.link_kind(em.link.clone())?
+                        let ename = if em.kind == "SCOPE.Datastore" { grafel.linkrules.table_plain(nameval.clone()) } else { nameval.clone() }
+                        lit_commit(mut walk.outs[oi], mut st, LitHit { from, kind: lkind, ekind, shared: em.shared, handler_first: em.handler_first, name: ename, rule: rule.id.clone(), line: x.l })
+                    }
+                }
+            }
+            leave(mut r, mark)
+        }
+        let changed: Map<str, bool> = []
+        for key in adds.keys_view() {
+            let .Some(ds) = adds.get_cloned(key) else { continue }
+            for j in 0..ds.len() {
+                if lit_add_dep(mut deps, key, ds[j].clone()) {
+                    let ti = key / 4294967296
+                    let mi = key % 4294967296
+                    if ti < r.p.types.len() && mi < r.p.types[ti].methods.len() {
+                        changed.insert(r.p.types[ti].methods[mi].name.clone(), true)
+                    }
                 }
             }
         }
-        leave(mut r, mark)
+        if changed.len() == 0 { break }
+        active = changed
+        round += 1
     }
 }
