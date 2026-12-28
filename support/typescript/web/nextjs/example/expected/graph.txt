@@ -1,0 +1,21 @@
+/cloaked/{url} -ROUTES_TO-> CloakedPage  :1
+/files/* -ROUTES_TO-> FilesPage  :1
+/settings -ROUTES_TO-> SettingsPage  :1
+/{id} -ROUTES_TO-> Peek  :1
+field page.tsx.metadata: -  :0
+file page.tsx  -:0
+file page.tsx  -:0
+file page.tsx  -:0
+file page.tsx  -:0
+file page.tsx  -:0
+file settings-page.tsx  -:0
+function CloakedPage  app/cloaked/[url]/page.tsx:1
+function FilesPage  app/files/[[...slug]]/page.tsx:1
+function Peek  app/feed/(..)[id]/page.tsx:1
+function SettingsPage  app/(dashboard)/settings/settings-page.tsx:1
+route /cloaked/{url}  app/cloaked/[url]/page.tsx:1  [next-app-page]
+route /files/*  app/files/[[...slug]]/page.tsx:1  [next-app-page]
+route /photo  app/@modal/(.)photo/page.tsx:1  [next-app-page]
+route /settings  app/(dashboard)/settings/page.tsx:1  [next-app-page]
+route /{id}  app/feed/(..)[id]/page.tsx:1  [next-app-page]
+type metadata  app/@modal/(.)photo/page.tsx:1

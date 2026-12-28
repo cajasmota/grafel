@@ -12,13 +12,35 @@ segments:
   - prefix: "["
     suffix: "]"
     replace: "{name}"
+  # Pages shown inside of another one: (.) beside it, (..) one part up, (...) from the root.
+  - prefix: "(...)"
+    suffix: ""
+    replace: "/rest"
+  - prefix: "(..)(..)"
+    suffix: ""
+    replace: "../../rest"
+  - prefix: "(..)"
+    suffix: ""
+    replace: "../rest"
+  - prefix: "(.)"
+    suffix: ""
+    replace: "rest"
   - prefix: "("
     suffix: ")"
+    replace: ""
+  - prefix: "("
+    suffix: ""
     replace: ""
   - prefix: "@"
     suffix: ""
     replace: ""
 routers:
+  - id: next-app-page
+    root: app
+    file: page
+    extensions: [.ts, .tsx, .js, .jsx]
+    default_export: default
+    page: true
   - id: next-app-route
     root: app
     file: route

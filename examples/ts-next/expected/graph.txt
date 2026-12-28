@@ -1,3 +1,5 @@
+/ -ROUTES_TO-> Page  :1
+/api/docs -ROUTES_TO-> Docs  :1
 GET -CALLS-> log  :4
 GET -IMPLEMENTS-> http:GET:/api/links  :3
 GET -IMPLEMENTS-> http:GET:/api/links/{id}  :1
@@ -92,5 +94,7 @@ handler -IMPLEMENTS-> http:ANY:/api/app/route  :5
 handler -IMPLEMENTS-> http:ANY:/api/users  :1
 handler -IMPLEMENTS-> http:ANY:/api/users/{id}  :1
 handler -IMPLEMENTS-> http:DELETE:/api/links  :17
+route /  src/app/page.tsx:1  [next-app-page]
+route /api/docs  src/app/api/docs/page.tsx:1  [next-app-page]
 route.ts -IMPORTS-> workspace.ts  :1
 type config  src/app/api/values/route.ts:1

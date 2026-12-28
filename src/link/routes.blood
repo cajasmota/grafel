@@ -3,7 +3,7 @@ namespace grafel.linkrules
 
 // ---- route tables: addresses from file and folder names ----
 
-/// One segment rule: a leading and trailing part, and what to write in its place (`*`, `{name}`, or empty to omit).
+/// One segment rule: a leading and trailing part, and what to write in its place (`*`, `{name}`, `rest` for what follows the prefix, or empty to omit).
 pub struct RouteSeg { prefix: str, suffix: str, replace: str }
 /// One router: where its files lie and which exports are addresses.
 pub struct RouteKind {
@@ -55,8 +55,8 @@ fn route_segments_of(file: str, who: str, c: std.json.Cursor) -> Vec<RouteSeg> f
                 if prefix == "" || !has_replace {
                     fail grafel.rules.BadRule { file: file.clone(), why: "$who: a segment needs 'prefix' and 'replace'" }
                 }
-                if replace != "" && replace != "*" && replace != "{name}" && replace != ":name" {
-                    fail grafel.rules.BadRule { file: file.clone(), why: "$who: segment replace is '$replace'; it must be '*', '{name}', ':name' or empty" }
+                if replace != "" && replace != "*" && replace != "{name}" && replace != ":name" && replace != "rest" && replace != "/rest" && replace != "../rest" && replace != "../../rest" {
+                    fail grafel.rules.BadRule { file: file.clone(), why: "$who: segment replace is '$replace'; it must be '*', '{name}', ':name', 'rest' (after '/', '../' or '../../') or empty" }
                 }
                 out.push(RouteSeg { prefix, suffix, replace })
             }
@@ -295,22 +295,28 @@ fn route_apply_seg(s: RouteSeg, seg: str) -> Option<str> {
     .Some("")
 }
 
+/// Adds one folder to the address. A rule whose `replace` ends in `rest` takes its prefix off, goes up (`../`) or to the root (`/`), and reads what is left again.
+fn route_add(t: RouteTable, seg: str, mut parts: Vec<str>) {
+    for si in 0..t.segments.len() {
+        let s = t.segments[si]
+        let .Some(x) = route_apply_seg(s, seg.clone()) else { continue }
+        if !s.replace.ends_with("rest") {
+            if x != "" { parts.push(x.clone()) }
+            return
+        }
+        if s.replace == "/rest" { parts.truncate(0) }
+        let up = s.replace.len() / 3 - 1
+        if s.replace.starts_with("../") { parts.truncate(if parts.len() > up { parts.len() - up } else { 0 }) }
+        let rest = seg[s.prefix.len()..seg.len()].clone()
+        if rest != "" && s.prefix != "" { route_add(t, rest, mut parts) }
+        return
+    }
+    parts.push(seg.clone())
+}
+
 fn route_addr(t: RouteTable, segs: [str]) -> str {
     let parts: Vec<str> = []
-    for i in 0..segs.len() {
-        let matched = false
-        for si in 0..t.segments.len() {
-            match route_apply_seg(t.segments[si], segs[i].clone()) {
-                .Some(x) => {
-                    if x != "" { parts.push(x.clone()) }
-                    matched = true
-                    break
-                }
-                .None => {}
-            }
-        }
-        if !matched { parts.push(segs[i].clone()) }
-    }
+    for i in 0..segs.len() { route_add(t, segs[i].clone(), mut parts) }
     if parts.len() == 0 { return "/" }
     "/${std.text.join(parts, "/")}"
 }
@@ -386,7 +392,7 @@ pub fn route_of_path(t: RouteTable, root: str, path: str, mut cache: RouteCache)
         if r.file != "" {
             if stem != r.file { continue }
             let address = route_addr(t, dirs.clone())
-            return .Some(RouteFile { rule: r.id.clone(), address, methods: r.methods.clone(), default_export: "", verb: "", page: false })
+            return .Some(RouteFile { rule: r.id.clone(), address, methods: r.methods.clone(), default_export: r.default_export.clone(), verb: r.verb.clone(), page: r.page })
         }
         if r.under != "" {
             if dirs.len() == 0 || dirs[0] != r.under { continue }

@@ -1,4 +1,6 @@
 file nope.ts  -:0
+file page.tsx  -:0
 file route.ts  -:0
 function GET  app/api/nope/route.ts:1
+function NotNextPage  app/page.tsx:1
 function handler  pages/api/nope.ts:1
