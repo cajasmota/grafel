@@ -1,10 +1,64 @@
+Alpha -MAPS_TO-> alphas  :5
+Beta -MAPS_TO-> betas  :5
+Bill -MAPS_TO-> bills  :5
+BillDao.closeAll -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :14
+BillDao.closeAll -WRITES-> held_invoices  :14
+BillDao.findBills -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :22
+BillDao.findBills -READS-> bills  :22
+BillDao.findOpen -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :10
+BillDao.findOpen -READS-> held_invoices  :10
+BillDao.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
+BillDao.java -IMPORTS-> outside ext:java.util.List  :1
+BillDao.missing -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :30
+BillDao.nativeRead -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :18
+BillDao.nativeRead -READS-> legacy_bills  :18
+BillDao.shared -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :26
 LineItem -MAPS_TO-> line_item  :5
+HeldInvoice -MAPS_TO-> held_invoices  :5
 Order -MAPS_TO-> orders  :5
+Other -MAPS_TO-> other_rows  :5
+fact BillDao.closeAll calls left out = 1
+fact BillDao.findBills calls left out = 1
+fact BillDao.findOpen calls left out = 1
+fact BillDao.missing calls left out = 1
+fact BillDao.nativeRead calls left out = 1
+fact BillDao.shared calls left out = 1
+field Alpha.id: Long  :5
+field Beta.id: Long  :5
+field Bill.id: Long  :5
+field BillDao.em: EntityManager  :6
 field LineItem.id: Long  :5
+field HeldInvoice.id: Long  :5
+field HeldInvoice.open: boolean  :5
 field Order.id: Long  :5
+field Other.id: Long  :5
+file Alpha.java  -:0  [com.example.jpa]
+file Beta.java  -:0  [com.example.jpa]
+file Bill.java  -:0  [com.example.jpa]
+file BillDao.java  -:0  [com.example.jpa]
 file LineItem.java  -:0  [com.example.jpa]
+file HeldInvoice.java  -:0  [com.example.jpa]
 file Order.java  -:0  [com.example.jpa]
+file Other.java  -:0  [com.example.jpa]
+function BillDao.closeAll  com/example/jpa/BillDao.java:13
+function BillDao.findBills  com/example/jpa/BillDao.java:21
+function BillDao.findOpen  com/example/jpa/BillDao.java:9
+function BillDao.missing  com/example/jpa/BillDao.java:29
+function BillDao.nativeRead  com/example/jpa/BillDao.java:17
+function BillDao.shared  com/example/jpa/BillDao.java:25
+table alphas  -:5  [jpa-table]
+table betas  -:5  [jpa-table]
+table bills  -:5  [jpa-table]
+table legacy_bills  -:18  [jpa-named-query-reads]
 table line_item  -:5  [jpa-entity-table]
+table held_invoices  -:10  [jpa-named-query-reads]
 table orders  -:5  [jpa-table]
+table other_rows  -:5  [jpa-table]
+type Alpha  com/example/jpa/Alpha.java:5
+type Beta  com/example/jpa/Beta.java:5
+type Bill  com/example/jpa/Bill.java:5
+type BillDao  com/example/jpa/BillDao.java:6
 type LineItem  com/example/jpa/LineItem.java:5
+type HeldInvoice  com/example/jpa/HeldInvoice.java:5
 type Order  com/example/jpa/Order.java:5
+type Other  com/example/jpa/Other.java:5

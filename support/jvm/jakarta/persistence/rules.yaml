@@ -77,3 +77,47 @@
   vars: {table: {arg: 0, take: jpql_writes}}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: jpa-named-query
+  on: query
+  query: jpql
+  annotations: {NamedQuery: {}}
+  vars: {name: {args: [name]}, text: {args: [query]}}
+
+- id: jpa-named-native-query
+  on: query
+  query: sql
+  annotations: {NamedNativeQuery: {}}
+  vars: {name: {args: [name]}, text: {args: [query]}}
+
+- id: jpa-named-query-reads
+  on: call
+  type: jakarta.persistence.EntityManager
+  method: createNamedQuery
+  vars: {table: {arg: 0, take: named_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: jpa-named-query-writes
+  on: call
+  type: jakarta.persistence.EntityManager
+  method: createNamedQuery
+  vars: {table: {arg: 0, take: named_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: jpa-named-query-reads
+  on: call
+  type: javax.persistence.EntityManager
+  method: createNamedQuery
+  vars: {table: {arg: 0, take: named_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: jpa-named-query-writes
+  on: call
+  type: javax.persistence.EntityManager
+  method: createNamedQuery
+  vars: {table: {arg: 0, take: named_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

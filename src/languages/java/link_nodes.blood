@@ -16,7 +16,7 @@ priv struct LPlan { file: Vec<u32>, typ: Vec<u32>, method: Vec<Vec<u32>> }
 
 priv struct TableRef { name: str, rule: str, line: u32 }
 
-priv struct Meta { tables: Map<u32, TableRef>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, fallback_rule: str, fallback_mode: str }
+priv struct Meta { tables: Map<u32, TableRef>, queries: Map<str, QueryText>, modifying: Map<u64, bool>, repos: Vec<(str, u64)>, repo_ids: Vec<str>, writes: Vec<str>, mod_anns: Vec<str>, table_rule: str, fallback_rule: str, fallback_mode: str }
 
 priv enum Fault { Fine, Io { path: str, kind: std.sys.IoKind }, Bad { at: u64 }, Refused { why: str } }
 
@@ -166,7 +166,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let unk = grafel.lean.unknowns_new()
     let counts: Map<str, u64> = []
     let plan = lean_declare(mut r, mut w, file_form, rules, mut sw, mut unk, mut counts)?
-    let meta = build_meta(r, rules)?
+    let meta = build_meta(r, rules, mut counts)?
     let facts = "$dir/syntax.facts"
     let st = no_stats()
     st.rules = counts
@@ -198,6 +198,8 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
         st.calls += slots[i].st.calls
         st.project += slots[i].st.project
         st.library += slots[i].st.library
+        st.unresolved += slots[i].st.unresolved
+        st.left_out += slots[i].st.left_out
         grafel.linkrules.merge_rules(mut st.rules, slots[i].st.rules)
     }
     st

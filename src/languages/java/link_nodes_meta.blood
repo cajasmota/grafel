@@ -1,8 +1,8 @@
 /// What the data tables and repositories of a run are, and which rules write to them.
 namespace grafel.resolve.jlean
 
-priv fn build_meta(r: R, rules: [grafel.rules.Rule]) -> Meta fails { grafel.wire.Corrupt } {
-    let meta = Meta { tables: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", fallback_rule: "", fallback_mode: "" }
+priv fn build_meta(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> Meta fails { grafel.wire.Corrupt } {
+    let meta = Meta { tables: [], queries: [], modifying: [], repos: [], repo_ids: [], writes: [], mod_anns: [], table_rule: "", fallback_rule: "", fallback_mode: "" }
     for i in 0..rules.len() {
         let ru = rules[i]
         if ru.on == "call" {
@@ -91,6 +91,7 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule]) -> Meta fails { grafel.wire
             }
         }
     }
+    meta.queries = collect_queries(r, rules, mut counts)?
     meta
 }
 

@@ -54,7 +54,9 @@ pub fn said(frame: [u8]) -> Said fails { grafel.wire.Corrupt } {
                 for u in grafel.documents.sql_uses(t) {
                     if class_like(u.table.clone()) { let _ = texts.insert(u.table.clone()) }
                 }
-                if class_like(t.clone()) { let _ = texts.insert(t) }
+                // `HeldInvoice.findAll`: a query that is named after its class.
+                let head = t.split(".")[0].clone()
+                if class_like(head.clone()) { let _ = texts.insert(head) }
             }
         }
         if k == 'P' { package = std.text.from_utf8_lossy(r.a) }

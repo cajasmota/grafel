@@ -330,12 +330,47 @@ pub fn call_rule_named(rules: [grafel.rules.Rule], name: str) -> bool {
     false
 }
 
+fn named_tables(strs: [str], write: bool, named: (str, bool) -> Option<Vec<str>>) -> (Vec<str>, Vec<str>) {
+    let out: Vec<str> = []
+    let miss: Vec<str> = []
+    if strs.len() == 0 {
+        miss.push("")
+        return (out, miss)
+    }
+    for i in 0..strs.len() {
+        match named(strs[i].clone(), write) {
+            .Some(ts) => {
+                for t in ts { if !out.contains(t.clone()) { out.push(t.clone()) } }
+            },
+            .None => miss.push(strs[i].clone()),
+        }
+    }
+    (out, miss)
+}
+
+fn new_missing(mut seen: Set<str>, miss: [str]) -> u64 {
+    let n: u64 = 0
+    for m in miss {
+        if !seen.contains(m.clone()) {
+            let _ = seen.insert(m.clone())
+            n += 1
+        }
+    }
+    n
+}
+
 pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     apply_call_data_jpql(rules, data, { s => s.clone() }, mut counts)?
 }
 
 pub fn apply_call_data_jpql(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+    apply_call_data_named(rules, data, jpql, { _, _ => .None }, mut counts)?
+}
+
+/// Reads the tables of a named query through `named`; `.None` is a name that no definition has.
+pub fn apply_call_data_named(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, named: (str, bool) -> Option<Vec<str>>, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let out = Applied { links: [], ents: [], unresolved: 0 }
+    let missing: Set<str> = Set.new()
     for ri in 0..rules.len() {
         let rule = rules[ri]
         if rule.on != "call" || rule.names_class.len() > 0 { continue }
@@ -386,6 +421,10 @@ pub fn apply_call_data_jpql(rules: [grafel.rules.Rule], data: CallData, jpql: (s
                         for t in move sql_tables(data.kws[ki].1.strs.view_of(), v.take == "sql_writes") { vals.push(t) }
                     } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
                         for t in move jpql_tables(data.kws[ki].1.strs.view_of(), v.take == "jpql_writes", jpql) { vals.push(t) }
+                    } else if v.take == "named_reads" || v.take == "named_writes" {
+                        let (ts, miss) = named_tables(data.kws[ki].1.strs.view_of(), v.take == "named_writes", named)
+                        for t in ts { vals.push(t.clone()) }
+                        out.unresolved += new_missing(mut missing, miss)
                     } else if v.take == "type" {
                         if a_typ != "" { vals.push(a_typ.clone()) }
                     } else if a_name != "" { vals.push(a_name.clone()) }
@@ -402,6 +441,10 @@ pub fn apply_call_data_jpql(rules: [grafel.rules.Rule], data: CallData, jpql: (s
                         for t in move sql_tables(data.args[v.arg].strs.view_of(), v.take == "sql_writes") { vals.push(t) }
                     } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
                         for t in move jpql_tables(data.args[v.arg].strs.view_of(), v.take == "jpql_writes", jpql) { vals.push(t) }
+                    } else if v.take == "named_reads" || v.take == "named_writes" {
+                        let (ts, miss) = named_tables(data.args[v.arg].strs.view_of(), v.take == "named_writes", named)
+                        for t in ts { vals.push(t.clone()) }
+                        out.unresolved += new_missing(mut missing, miss)
                     } else if v.take == "type" {
                         if a_typ != "" { vals.push(a_typ.clone()) }
                     } else if a_name != "" { vals.push(a_name.clone()) }
@@ -428,6 +471,10 @@ pub fn apply_call_data_jpql(rules: [grafel.rules.Rule], data: CallData, jpql: (s
                         for t in move sql_tables(data.args[v.arg].strs.view_of(), v.take == "sql_writes") { vals.push(t) }
                     } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
                         for t in move jpql_tables(data.args[v.arg].strs.view_of(), v.take == "jpql_writes", jpql) { vals.push(t) }
+                    } else if v.take == "named_reads" || v.take == "named_writes" {
+                        let (ts, miss) = named_tables(data.args[v.arg].strs.view_of(), v.take == "named_writes", named)
+                        for t in ts { vals.push(t.clone()) }
+                        out.unresolved += new_missing(mut missing, miss)
                     } else if v.take == "name" {
                         if a_name != "" { vals.push(a_name.clone()) }
                     } else if a_name != "" { vals.push(a_name.clone()) }

@@ -1,0 +1,77 @@
+/// Named queries of JPA: their names and texts, collected once before the calls are linked.
+namespace grafel.resolve.jlean
+
+priv struct QueryText { text: str, is_sql: bool, class_name: str, file: u32 }
+
+priv fn query_of_note(r: R, fi: u32, note: grafel.emit.Note, rule: grafel.rules.Rule) -> Option<(str, str)> fails { grafel.wire.Corrupt } {
+    let w = empty_w()
+    w.fi = fi
+    let pos = note.s
+    let bad: Option<u64> = .None
+    let got = grafel.linkrules.query_def(rule, note, { e, en, take =>
+        try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
+    })?
+    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    got
+}
+
+priv fn collect_queries(r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -> Map<str, QueryText> fails { grafel.wire.Corrupt } {
+    let by_name: Map<str, Vec<QueryText>> = []
+    for fi in 0..r.files.len() {
+        let f = r.files[fi]
+        let nty = f.nty.to_u64()
+        let notes = r.notes[fi]
+        for ni in 0..notes.len() {
+            let row = notes[ni].clone()
+            let class_at: Option<u64> = .None
+            for j in 0..nty {
+                let t = (f.ty.to_u64() + j).to_u32()
+                let x = t_at(r, t)
+                if x.s == row.s && x.e == row.e { class_at = .Some(j) }
+            }
+            let .Some(j) = class_at else { continue }
+            for ri in 0..rules.len() {
+                let ru = rules[ri]
+                if ru.on != "query" { continue }
+                let note = note_of_row(row.clone())?
+                let got = query_of_note(r, fi.to_u32(), note, ru)?
+                if got is .Some(pair) {
+                    let t = (f.ty.to_u64() + j).to_u32()
+                    let simple = get(r.texts, r.types[t.to_u64()].simple)
+                    let q = QueryText { text: pair.1.clone(), is_sql: ru.query_kind == "sql", class_name: simple, file: fi.to_u32() }
+                    by_name.push_entry(pair.0.clone(), q)
+                    grafel.linkrules.hit_rule(mut counts, ru.id.clone())
+                }
+            }
+        }
+    }
+    let out: Map<str, QueryText> = []
+    for name in by_name.keys_view() {
+        let list = by_name.get_cloned(name.clone()) ?? []
+        if list.len() == 1 {
+            out.insert(name.clone(), list[0].clone())
+            continue
+        }
+        let chosen: Option<QueryText> = .None
+        let many: u64 = 0
+        for i in 0..list.len() {
+            if name.starts_with(list[i].class_name.clone()) {
+                chosen = .Some(list[i].clone())
+                many += 1
+            }
+        }
+        if many == 1 {
+            if chosen is .Some(q) { out.insert(name.clone(), q) }
+        }
+    }
+    out
+}
+
+/// The tables of a named query, read or written; `.None` when no annotation has that name.
+priv fn named_query_tables(r: R, meta: Meta, name: str, write: bool) -> Option<Vec<str>> {
+    let .Some(q) = meta.queries.get_cloned(name.clone()) else { return .None }
+    let texts: Vec<str> = [q.text.clone()]
+    if q.is_sql { return .Some(grafel.linkrules.sql_tables(texts.view_of(), write)) }
+    let fi = q.file
+    .Some(grafel.linkrules.jpql_tables(texts.view_of(), write, { s => jpql_table(r, meta, fi, s.clone()) }))
+}

@@ -168,3 +168,23 @@ fn emit_rule_link(emit: grafel.rules.Emit, rule_id: str, name: str, self_node: u
         out.links.push(ELink { from: pending, to: self_node, kind: lk, bound: 16, line })
     }
 }
+
+/// The `name` and `text` a query rule reads from its annotation.
+pub fn query_def(rule: grafel.rules.Rule, note: grafel.emit.Note,
+    const_of: ([u8], bool, str) -> Option<Vec<str>>) -> Option<(str, str)> fails { grafel.wire.Corrupt }
+{
+    let .Some(ti) = trigger_index(rule, note.name) else { return .None }
+    let name_v: Option<grafel.rules.Var> = .None
+    let text_v: Option<grafel.rules.Var> = .None
+    for i in 0..rule.vars.len() {
+        if rule.vars[i].name == "name" { name_v = .Some(rule.vars[i].clone()) }
+        else if rule.vars[i].name == "text" { text_v = .Some(rule.vars[i].clone()) }
+    }
+    let .Some(nv) = name_v else { return .None }
+    let .Some(tv) = text_v else { return .None }
+    let mine: Vec<grafel.emit.Note> = [note.clone()]
+    let .Some(nvals) = resolve_var(rule, ti, note, mine.view_of(), mine.view_of(), nv, const_of, { _ => "" }, { s => s.clone() })? else { return .None }
+    let .Some(tvals) = resolve_var(rule, ti, note, mine.view_of(), mine.view_of(), tv, const_of, { _ => "" }, { s => s.clone() })? else { return .None }
+    if nvals.len() == 0 || tvals.len() == 0 || nvals[0] == "" || tvals[0] == "" { return .None }
+    .Some((nvals[0].clone(), tvals[0].clone()))
+}

@@ -24,7 +24,7 @@ pub struct Rule {
     view_read_bases: Vec<str>, view_write_bases: Vec<str>,
     serializer_key: str, queryset_key: str, model_key: str,
     methods: Vec<str>, receiver_topic: bool, receiver_types: Vec<str>, config_names: Vec<str>, task_key: str, schedule_key: str,
-    topic: str, handler_arg: u32, has_handler_arg: bool,
+    topic: str, handler_arg: u32, has_handler_arg: bool, query_kind: str,
 }
 
 /// One library type: its type parameters, its parents, and what each method gives back.
@@ -90,7 +90,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         model_base: "", table_format: "", meta_class: "", table_key: "", abstract_key: "",
         manager_name: "", manager_base: "", queryset_base: "", related_key: "",
         view_read_bases: [], view_write_bases: [], serializer_key: "", queryset_key: "", model_key: "",
-        methods: [], receiver_topic: false, receiver_types: [], config_names: [], task_key: "", schedule_key: "", topic: "", handler_arg: 0, has_handler_arg: false }
+        methods: [], receiver_topic: false, receiver_types: [], config_names: [], task_key: "", schedule_key: "", topic: "", handler_arg: 0, has_handler_arg: false, query_kind: "" }
     let seen: Vec<str> = []
     let it = obj
     loop {
@@ -115,6 +115,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 else if k == "task_key" { r.task_key = want_str(file, "$who: 'task_key'", f.value)? }
                 else if k == "schedule_key" { r.schedule_key = want_str(file, "$who: 'schedule_key'", f.value)? }
                 else if k == "topic" { r.topic = want_str(file, "$who: 'topic'", f.value)? }
+                else if k == "query" { r.query_kind = want_str(file, "$who: 'query'", f.value)? }
                 else if k == "handler_arg" { r.handler_arg = want_u64(file, "$who: 'handler_arg'", f.value)?.to_u32(); r.has_handler_arg = true }
                 else if k == "repositories" { r.repositories = repos_of(file, who, f.value)? }
                 else if k == "writes" { r.writes = want_strs(file, "$who: 'writes'", f.value)? }
@@ -187,6 +188,13 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
                 fail BadRule { file: file.clone(), why: "$who: emit {link: ...} needs 'names_class'" }
             }
         }
+    } else if r.on == "query" {
+        if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
+        if r.query_kind != "jpql" && r.query_kind != "sql" {
+            fail BadRule { file: file.clone(), why: "$who: a query rule needs 'query: jpql' or 'query: sql'" }
+        }
+        if r.triggers.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no annotations, so it can never match" } }
+        if r.emit.len() > 0 { fail BadRule { file: file.clone(), why: "$who: a query rule has no emit" } }
     } else if r.on == "config" {
         if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
         for i in 0..r.emit.len() {
@@ -199,7 +207,7 @@ fn rule_at(file: str, n: u64, obj: std.json.Cursor) -> Rule fails { BadRule, std
         if r.emit.len() == 0 { fail BadRule { file: file.clone(), why: "$who: no emit, so it can never emit" } }
     } else {
         if r.on != "method" && r.on != "class" && r.on != "field" {
-            fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field, call or config" }
+            fail BadRule { file: file.clone(), why: "$who: on is '${r.on}', must be method, class, field, call, query or config" }
         }
         if r.names_class.len() > 0 { fail BadRule { file: file.clone(), why: "$who: 'names_class' is only for a rule on call" } }
         for i in 0..r.emit.len() {
@@ -369,8 +377,9 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
     }
     if has_arg && has_param { fail BadRule { file: file.clone(), why: "$vw: has both 'arg' and 'param'; give one" } }
     if take != "" && take != "type" && take != "string" && take != "name" && take != "receiver_topic"
-        && take != "sql_reads" && take != "sql_writes" && take != "jpql_reads" && take != "jpql_writes" {
-        fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the takes are type, string, name, receiver_topic, sql_reads, sql_writes, jpql_reads and jpql_writes" }
+        && take != "sql_reads" && take != "sql_writes" && take != "jpql_reads" && take != "jpql_writes"
+        && take != "named_reads" && take != "named_writes" {
+        fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the takes are type, string, name, receiver_topic, sql_reads, sql_writes, jpql_reads, jpql_writes, named_reads and named_writes" }
     }
     if take != "" && !has_arg && !has_param && keyword == "" && !receiver && parts.len() == 0 {
         fail BadRule { file: file.clone(), why: "$vw: 'take' needs an argument source" }

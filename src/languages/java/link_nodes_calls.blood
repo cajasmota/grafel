@@ -56,7 +56,8 @@ priv fn lean_call(r: R, mut w: W, plan: LPlan, x: grafel.wire.Row, rules: [grafe
         let name = text(x.a)
         grafel.linkout.out_text(mut o, from, 1, 5, x.l, "?$name")
     }
-    lean_apply_call(r, mut w, rules, x, p, c, from, meta, mut o, mut st.rules)?
+    let u = lean_apply_call(r, mut w, rules, x, p, c, from, meta, mut o, mut st.rules)?
+    st.unresolved += u
     lean_repo_link(r, mut w, x, from, c.hit, meta, mut o, mut st.rules)?
 }
 
@@ -137,10 +138,10 @@ priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str,
 }
 
 priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wire.Row, p: grafel.wire.Parts, c: Called,
-    from: u32, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    from: u32, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let name = text(x.a)
-    if !grafel.linkrules.call_rule_named(rules, name.clone()) { return }
+    if !grafel.linkrules.call_rule_named(rules, name.clone()) { return 0 }
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
     let args: Vec<grafel.linkrules.CallArg> = []
@@ -156,8 +157,10 @@ priv fn lean_apply_call(r: R, mut w: W, rules: [grafel.rules.Rule], x: grafel.wi
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: name, libs }
     let fi = w.fi
-    let applied = grafel.linkrules.apply_call_data_jpql(rules, data, { s => jpql_table(r, meta, fi, s.clone()) }, mut counts)?
-    let _ = grafel.linkout.apply_applied(mut o, applied)
+    let applied = grafel.linkrules.apply_call_data_named(rules, data,
+        { s => jpql_table(r, meta, fi, s.clone()) },
+        { q, write => named_query_tables(r, meta, q.clone(), write) }, mut counts)?
+    grafel.linkout.apply_applied(mut o, applied)
 }
 
 priv fn lean_framework(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], rows: [grafel.wire.Row], annotations: [u64], path: str, meta: Meta,

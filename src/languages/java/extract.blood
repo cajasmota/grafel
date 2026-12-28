@@ -43,6 +43,17 @@ priv struct Kinds {
     f_right: u32
     f_key: u32
     f_value: u32
+    annotation_node: u32
+    class_decl: u32
+    interface_decl: u32
+    enum_decl: u32
+    record_decl: u32
+    annotation_type_decl: u32
+    method_decl: u32
+    constructor_decl: u32
+    field_decl: u32
+    constant_decl: u32
+    enum_constant_decl: u32
     scopes: Vec<u32>
 }
 
@@ -163,6 +174,17 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         f_right: p.field_id("right")?,
         f_key: p.field_id("key")?,
         f_value: p.field_id("value")?,
+        annotation_node: p.kind_id("annotation")?,
+        class_decl: p.kind_id("class_declaration")?,
+        interface_decl: p.kind_id("interface_declaration")?,
+        enum_decl: p.kind_id("enum_declaration")?,
+        record_decl: p.kind_id("record_declaration")?,
+        annotation_type_decl: p.kind_id("annotation_type_declaration")?,
+        method_decl: p.kind_id("method_declaration")?,
+        constructor_decl: p.kind_id("constructor_declaration")?,
+        field_decl: p.kind_id("field_declaration")?,
+        constant_decl: p.kind_id("constant_declaration")?,
+        enum_constant_decl: p.kind_id("enum_constant")?,
         scopes,
     }
 }
@@ -336,7 +358,12 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         out.push(grafel.extract.common.mk('N', t, n, type_of(t, src, nd(slot, caps.c_new_type)), b"", b""))
     } else if kk == caps.c_annotation {
         let md = t.parent(n)
-        if md != bloody.treesitter.NONE && t.kind(md) == ids.modifiers {
+        let target: u32 = if md != bloody.treesitter.NONE && t.kind(md) == ids.modifiers {
+            t.parent(md)
+        } else {
+            nested_decl(t, ids, n)
+        }
+        if target != bloody.treesitter.NONE {
             let args = std.bytes.Bytes.new()
             let arg_list = t.child(n, ids.f_arguments)
             if arg_list != bloody.treesitter.NONE {
@@ -350,9 +377,27 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
                     }
                 }
             }
-            out.push(grafel.extract.common.mk('A', t, t.parent(md), grafel.extract.common.short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
+            out.push(grafel.extract.common.mk('A', t, target, grafel.extract.common.short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
         }
     }
+}
+
+/// The declaration a nested annotation inside another annotation belongs to.
+priv fn nested_decl(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
+    let p = t.parent(n)
+    let inside = false
+    while p != bloody.treesitter.NONE {
+        let k = t.kind(p)
+        if k == ids.class_decl || k == ids.interface_decl || k == ids.enum_decl || k == ids.record_decl
+            || k == ids.annotation_type_decl || k == ids.method_decl || k == ids.constructor_decl
+            || k == ids.field_decl || k == ids.constant_decl || k == ids.enum_constant_decl {
+            if inside { return p }
+            return bloody.treesitter.NONE
+        }
+        if k == ids.annotation_node { inside = true }
+        p = t.parent(p)
+    }
+    bloody.treesitter.NONE
 }
 
 priv fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
