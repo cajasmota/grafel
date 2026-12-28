@@ -105,6 +105,32 @@ fn needs_segs(p: str) -> Vec<str> {
     }
     out
 }
+fn needs_store_index_ok(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' { return false }
+    }
+    true
+}
+/// The link and the index of a store request, or None. An index that has an unknown part is "{}".
+fn needs_store(hr: HttpRules, verb: str, path: str) -> Option<(str, str)> {
+    if hr.stores.len() == 0 { return .None }
+    let segs = needs_segs(path)
+    for rule in hr.stores {
+        if rule.verbs.len() > 0 && !rule.verbs.contains(verb.clone()) { continue }
+        for k in 0..segs.len() {
+            if segs[k] != rule.segment { continue }
+            // Over all of them, or a page of an answer (/_search/scroll): the index is not said.
+            if k == 0 { return .Some(("{}".clone(), rule.link.clone())) }
+            let idx = segs[k - 1].clone()
+            if idx.contains("{}") { return .Some(("{}".clone(), rule.link.clone())) }
+            if needs_store_index_ok(idx.clone()) { return .Some((idx, rule.link.clone())) }
+            return .None
+        }
+    }
+    .None
+}
 /// The fixed parts they have in common, or None. A varying part of the need fits only a varying part of the offer,
 /// else /{}/{} would be every address of two parts. A fixed part of the need may match a varying one.
 /// A part that varies fits only a part that varies: `/{}/{}` would fit every address of two parts otherwise.
@@ -285,7 +311,7 @@ fn needs_implements_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16]
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
-fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, base: str, matched: str, one_of: u32) {
+fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line: u32, kind: str, base: str, matched: str, one_of: u32) {
     let props: Vec<(str, str)> = []
     props.push(("bound".clone(), "needs".clone()))
     props.push(("line".clone(), "$line"))
@@ -296,7 +322,7 @@ fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line
     let body = std.bytes.Bytes.new()
     body.push_bytes(from)
     body.push_bytes(to)
-    needs_text(mut body, "REQUESTS")
+    needs_text(mut body, kind)
     needs_text(mut body, "")
     grafel.wire.put_uvarint(mut body, props.len())
     for p in props {
@@ -491,6 +517,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     let offered = got.4
     let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
     defer db.close_keep()?
+    let hr = load_http("rules/needs/http.json")?
     let offers = needs_offers(db)?
     let cn = needs_client_needs(db)?
     for c in cn { needs.push(c.clone()) }
@@ -500,6 +527,8 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     let ents = std.bytes.Bytes.new()
     let links = std.bytes.Bytes.new()
     let open_seen: Map<str, bool> = []
+    let store_seen: Map<str, bool> = []
+    let unknown_index: u32 = 0
     for o in offered.clone() { if o.file != "" { let _ = seen.placed.insert(o.file.clone()) } }
     for o in offered {
         let oid = grafel.steps.entity_id("http_endpoint_definition", o.name.clone(), o.file.clone(), "")
@@ -539,17 +568,37 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
             for o in chosen {
                 if needs_is_test(o.file.clone()) { continue }
                 if o.file != "" && o.file == nd.file { continue }
-                needs_link_frame(mut links, uid, o.id, code, nd.base.clone(), matched.clone(), n)
+                needs_link_frame(mut links, uid, o.id, code, "REQUESTS", nd.base.clone(), matched.clone(), n)
             }
         } else {
-            let name = "http:${nd.verb}:${nd.path}"
-            let oid = grafel.steps.entity_id("http_endpoint_definition", name.clone(), "", "")
-            if !open_seen.contains(name.clone()) {
-                open_seen.insert(name.clone(), true)
-                needs_entity_frame(mut ents, name.clone(), 0)
-            }
             let one: u32 = 1
-            needs_link_frame(mut links, uid, oid, code, nd.base.clone(), "", one)
+            let store = needs_store(hr, nd.verb.clone(), nd.path.clone())
+            let did_store = false
+            if store is .Some(s) {
+                let (index, store_kind) = s
+                if index == "{}" {
+                    unknown_index += 1
+                } else {
+                    let oid = grafel.steps.entity_id("SCOPE.Datastore", index.clone(), "", "")
+                    if !store_seen.contains(index.clone()) {
+                        store_seen.insert(index.clone(), true)
+                        let props: Vec<(str, str)> = []
+                        grafel.facts.put_entity(mut ents, "SCOPE.Datastore", index.clone(), "", "", "table",
+                            grafel.languages.docs_slot_lang(), 0, move props)
+                    }
+                    needs_link_frame(mut links, uid, oid, code, store_kind, nd.base.clone(), "", one)
+                }
+                did_store = true
+            }
+            if !did_store {
+                let name = "http:${nd.verb}:${nd.path}"
+                let oid = grafel.steps.entity_id("http_endpoint_definition", name.clone(), "", "")
+                if !open_seen.contains(name.clone()) {
+                    open_seen.insert(name.clone(), true)
+                    needs_entity_frame(mut ents, name.clone(), 0)
+                }
+                needs_link_frame(mut links, uid, oid, code, "REQUESTS", nd.base.clone(), "", one)
+            }
         }
     }
     let qseen: Map<str, bool> = []
@@ -606,6 +655,10 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     for b in std.crypto.sha256(ab.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
     inputs.push_str("\t$aws_path\n")
     grafel.facts.write_publish("$out/inputs", inputs.view_of())?
+    if unknown_index > 0 {
+        lost.push(("index unknown".clone(), unknown_index))
+        lost.sort_by { a, b => a.0.cmp(b.0) }
+    }
     let open_lines: Vec<str> = []
     let open_b = std.bytes.Bytes.new()
     open_b.push_bytes(open_extra.view_of())

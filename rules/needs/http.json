@@ -28,5 +28,17 @@
  "string_keep": ["replace", "replaceAll", "replaceFirst", "trim", "strip", "rstrip", "lstrip", "toString", "toLowerCase", "lower", "toLocaleLowerCase", "valueOf", "intern", "stripTrailing", "String", "StringValue", "requireNonNull", "Must", "str", "URI", "create_uri", "toURL", "toUri", "build_url_never", "normalize", "href", "Sprint", "toUriString"],
  "string_arg": ["String", "valueOf", "str", "requireNonNull", "StringValue", "Must"],
  "env_calls": ["getenv", "Getenv", "getProperty", "getRequiredProperty", "GetString", "LookupEnv"],
- "encode": ["encodeURIComponent", "encodeURI", "quote", "quote_plus", "PathEscape", "QueryEscape", "encode", "urlencode", "format_url_param"]
+ "encode": ["encodeURIComponent", "encodeURI", "quote", "quote_plus", "PathEscape", "QueryEscape", "encode", "urlencode", "format_url_param"],
+ "stores": [
+  {"segment": "_search", "link": "READS"},
+  {"segment": "_count", "link": "READS"},
+  {"segment": "_msearch", "link": "READS"},
+  {"segment": "_doc", "verbs": ["GET", "HEAD"], "link": "READS"},
+  {"segment": "_doc", "link": "WRITES"},
+  {"segment": "_create", "link": "WRITES"},
+  {"segment": "_update", "link": "WRITES"},
+  {"segment": "_bulk", "link": "WRITES"},
+  {"segment": "_update_by_query", "link": "WRITES"},
+  {"segment": "_delete_by_query", "link": "WRITES"}
+ ]
 }

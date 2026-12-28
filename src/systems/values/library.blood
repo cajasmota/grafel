@@ -9,6 +9,7 @@ pub struct LRow {
     pub handler: u32,
     pub when: u32,
 }
+pub struct StoreRule { pub segment: str, pub verbs: Vec<str>, pub link: str }
 pub struct HttpRules {
     pub gates: Vec<str>,
     pub kinds: Vec<str>,
@@ -21,6 +22,7 @@ pub struct HttpRules {
     pub string_arg: Vec<str>,
     pub env_calls: Vec<str>,
     pub encode: Vec<str>,
+    pub stores: Vec<StoreRule>,
 }
 pub struct AwsOp {
     pub op: str,
@@ -98,7 +100,7 @@ fn lib_lower(s: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     out.into_str_lossy()
 }
 fn lib_load_http(text: [u8]) -> HttpRules needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { std.json.Bad, std.Malformed } {
-    let r = HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] }
+    let r = HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [], stores: [] }
     let top = std.json.Cursor.new(text)
     let .Some(doc) = top.next_doc()? else { return r }
     let all = lib_flat(doc)?
@@ -126,6 +128,10 @@ fn lib_load_http(text: [u8]) -> HttpRules needs { bloody.sqlite.DbFlat, std.sys.
                 } else if key == "types" {
                     for x in lib_rows(f.value)? {
                         r.types.push((lib_text(x, "type"), lib_text(x, "kind"), lib_text(x, "import")))
+                    }
+                } else if key == "stores" {
+                    for x in lib_rows(f.value)? {
+                        r.stores.push(StoreRule { segment: lib_text(x, "segment"), verbs: x.lists.get_cloned("verbs") ?? [], link: lib_text(x, "link") })
                     }
                 }
             }
@@ -192,8 +198,8 @@ fn lib_load_aws(text: [u8]) -> AwsRules needs { bloody.sqlite.DbFlat, std.sys.Fs
 pub fn load_http(path: str) -> HttpRules needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     try { lib_load_http(bytes.view_of())? } catch {
-        std.json.Bad { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] },
-        std.Malformed { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [] },
+        std.json.Bad { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [], stores: [] },
+        std.Malformed { .. } => HttpRules { gates: [], kinds: [], modules: [], types: [], new_types: [], verbs: [], rest: [], string_keep: [], string_arg: [], env_calls: [], encode: [], stores: [] },
     }
 }
 pub fn load_aws(path: str) -> AwsRules needs { std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError } {

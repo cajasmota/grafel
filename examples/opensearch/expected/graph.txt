@@ -1,0 +1,60 @@
+Dao.Bulk -CALLS-> outside ext:net/http.NewRequest  :36
+Dao.Bulk -WRITES-> orders  :35
+Dao.BulkNoIndex -CALLS-> outside ext:net/http.NewRequest  :52
+Dao.Catalog -CALLS-> outside ext:net/http.NewRequest  :56
+Dao.Catalog -REQUESTS-> http:GET:/catalog/_search  :55
+Dao.Count -CALLS-> outside ext:net/http.NewRequest  :28
+Dao.Count -READS-> orders  :27
+Dao.Find -CALLS-> outside ext:net/http.NewRequest  :15
+Dao.Find -CALLS-> outside ext:strings.NewReader  :15
+Dao.Find -READS-> orders  :14
+Dao.Get -CALLS-> outside ext:net/http.NewRequest  :24
+Dao.Get -READS-> orders  :23
+Dao.Guest -CALLS-> outside ext:net/http.NewRequest  :44
+Dao.Guest -REQUESTS-> http:POST:/Guest/_search  :43
+Dao.Save -CALLS-> outside ext:net/http.NewRequest  :20
+Dao.Save -CALLS-> outside ext:strings.NewReader  :20
+Dao.Save -WRITES-> orders  :19
+Dao.Scroll -CALLS-> outside ext:net/http.NewRequest  :48
+Dao.Unknown -CALLS-> outside ext:net/http.NewRequest  :40
+Dao.Update -CALLS-> outside ext:net/http.NewRequest  :32
+Dao.Update -WRITES-> orders  :31
+catalogHandler -CALLS-> outside ext:any.json  :12
+catalogHandler -IMPLEMENTS-> http:GET:/catalog/_search  :15
+dao.go -IMPORTS-> outside ext:net/http  :1
+dao.go -IMPORTS-> outside ext:strings  :1
+endpoint http:GET:/catalog/_search  web/search.ts:15
+endpoint http:POST:/Guest/_search  -:0
+fact Dao.Bulk base = {}
+fact Dao.Catalog base = {}
+fact Dao.Count base = {}
+fact Dao.Find base = {}
+fact Dao.Get base = {}
+fact Dao.Save base = {}
+fact Dao.Update base = {}
+fact search calls left out = 1
+fact search.ts calls left out = 1
+field Dao.Domain: string  :11
+field search.ts.app: -  :0
+field search.ts.host: -  :0
+file dao.go  -:0  [example.com/opensearch/src]
+file search.ts  -:0
+function Dao.Bulk  src/dao.go:35
+function Dao.BulkNoIndex  src/dao.go:51
+function Dao.Catalog  src/dao.go:55
+function Dao.Count  src/dao.go:27
+function Dao.Find  src/dao.go:14
+function Dao.Get  src/dao.go:23
+function Dao.Guest  src/dao.go:43
+function Dao.Save  src/dao.go:19
+function Dao.Scroll  src/dao.go:47
+function Dao.Unknown  src/dao.go:39
+function Dao.Update  src/dao.go:31
+function catalogHandler  web/search.ts:11
+function search  web/search.ts:5
+search -READS-> orders  :5
+search.ts -CALLS-> outside ext:express.default.express  :9
+search.ts -IMPORTS-> outside ext:express  :1
+search.ts -MAY_CALL-> catalogHandler  :15
+table orders  -:0
+type Dao  src/dao.go:10
