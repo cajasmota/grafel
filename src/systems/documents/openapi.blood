@@ -308,7 +308,18 @@ fn oa_first_doc(t: Tree) -> u32 {
     c
 }
 
-pub fn oa_read(rel: str, bytes: [u8]) -> OaDoc {
+pub fn oa_integrations(bytes: [u8]) -> Map<str, str> {
+    let out: Map<str, str> = []
+    let text = std.text.from_utf8_lossy(bytes)
+    for line in text.split("\n") {
+        if line == "" { continue }
+        let p = line.split("\t")
+        if p.len() == 4 { out.insert("${p[0]}\t${p[1]}\t${p[2]}", p[3].clone()) }
+    }
+    out
+}
+
+pub fn oa_read(rel: str, bytes: [u8], extras: Map<str, str>) -> OaDoc {
     let out = OaDoc { endpoints: [], open: [] }
     let t = try { read(rel.clone(), bytes)? } catch {
         Bad { line, reason } => {
@@ -339,7 +350,11 @@ pub fn oa_read(rel: str, bytes: [u8]) -> OaDoc {
             let near = t.line[op.to_u64()]
             let line = oa_verb_line(s, starts, verb, near)
             let opid = oa_text(t, get(t, op, "operationId"))
-            let uri = oa_uri_text(t, get(t, op, "x-amazon-apigateway-integration"))
+            let integ = get(t, op, "x-amazon-apigateway-integration")
+            let uri = oa_uri_text(t, integ)
+            if integ == NONE {
+                uri = extras.get_cloned("${rel}\t${pkey}\t${verb}") ?? ""
+            }
             let v = grafel.syntax.ascii_upper(verb)
             out.endpoints.push(OaEndpoint {
                 name: "http:$v:$addr", file: rel.clone(), line, operation: opid, uri, verb: v, norm: norm.clone(),

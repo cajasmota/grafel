@@ -32,6 +32,7 @@ fn member(mut it: It, o: u32, name: str) -> u32 {
             one_of(mut it, out)
         }
         .Unk(why) => unk(mut it, "$why.$name"),
+        .Doc(d) => doc_deeper(mut it, d, name),
         .Undef => V_UNDEF,
         .Null => V_UNDEF,
         _ => unk(mut it, name),
@@ -245,6 +246,9 @@ fn method_call(mut it: It, o: u32, name: str, args: [u32], n: u32) -> u32 {
         .Lib(p) => lib_call(mut it, "$p.$name", args, n),
         .Libv(l) => libv_method(mut it, l, name, args, n),
         .Cls(c) => {
+            if name == "create" && document_builder_name(it.classes[c.to_u64()].name.clone()) {
+                return document_from_args(mut it, args)
+            }
             let f = static_member(mut it, c, name)
             if get(it, f) is .Fn(_, _) { return invoke(mut it, f, args, NONE) }
             if get(it, f) is .Lib(p) { return lib_call(mut it, p, args, n) }
@@ -268,6 +272,7 @@ fn method_call(mut it: It, o: u32, name: str, args: [u32], n: u32) -> u32 {
             if name == "call" { return invoke(mut it, o, rest_args(args), arg(args, 0)) }
             unk(mut it, name)
         }
+        .Doc(_) => if name == "getSpec" { o } else { unk(mut it, name) },
         _ => {
             // A list method on something unknown still runs its function once: what it makes is there.
             if name == "forEach" || name == "map" || name == "flatMap" {
@@ -393,7 +398,42 @@ fn path_call(mut it: It, p: str, args: [u32]) -> u32 {
     unk(mut it, "path")
 }
 
+fn fs_read_call(p: str) -> bool {
+    if !p.ends_with(".readFileSync") { return false }
+    let base = p[0..p.len() - 13].clone()
+    base == "ext:fs" || base == "ext:node:fs"
+}
+
+fn yaml_call(p: str) -> bool {
+    let parts = p.split(".")
+    if parts.len() < 2 { return false }
+    let f = parts[parts.len() - 1].clone()
+    if f != "load" && f != "parse" { return false }
+    let m = parts[parts.len() - 2].clone()
+    m.ends_with("yaml") || m.ends_with("YAML") || m.ends_with("js-yaml")
+}
+
+fn doc_create_call(it: It, p: str) -> bool {
+    if !p.ends_with(".create") { return false }
+    document_class(it, p[0..p.len() - 7].clone())
+}
+
+fn read_file_document(mut it: It, args: [u32]) -> u32 {
+    let a0 = arg(args, 0)
+    let .Some(path) = code_path(it, a0) else { return unk(mut it, "file") }
+    doc_root(mut it, path)
+}
+
+fn parse_document(mut it: It, args: [u32]) -> u32 {
+    let a0 = arg(args, 0)
+    if get(it, a0) is .Doc(_) { return a0 }
+    unk(mut it, "document")
+}
+
 fn lib_call(mut it: It, p: str, args: [u32], n: u32) -> u32 {
+    if fs_read_call(p.clone()) { return read_file_document(mut it, args) }
+    if yaml_call(p.clone()) || p == "global.JSON.parse" { return parse_document(mut it, args) }
+    if doc_create_call(it, p.clone()) { return document_from_args(mut it, args) }
     if p.starts_with("global.") { return global_call(mut it, p, args, n) }
     if p.starts_with("path.") { return path_call(mut it, p, args) }
     aws_static(mut it, p, args, n)
@@ -517,8 +557,12 @@ fn eval_new(mut it: It, n: u32, s: u32) -> u32 {
     let c = eval(mut it, kid_of(it, n, 0), s)
     let args = call_args(mut it, n, s)
     match get(it, c) {
-        .Cls(k) => construct_project(mut it, k, args, n),
+        .Cls(k) => {
+            if document_builder_name(it.classes[k.to_u64()].name.clone()) { return document_from_args(mut it, args) }
+            construct_project(mut it, k, args, n)
+        },
         .Lib(p) => {
+            if document_class(it, p.clone()) { return document_from_args(mut it, args) }
             if p == "global.Map" {
                 let o = new_obj(mut it)
                 let u = V_TRUE

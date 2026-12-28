@@ -32,6 +32,8 @@ classes:
     "rest": "resource"
   "aws-apigateway.Method":
     "rest": "method"
+  "aws-apigateway.OpenApiBuilder":
+    "document": "openapi"
 methods:
   "api":
     "addRoutes": "routes"

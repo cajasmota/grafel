@@ -21,6 +21,7 @@ enum V {
     Libv(u32),
     OneOf(u32),
     Mod(u32),
+    Doc(u32),
 }
 
 struct Entry { key: str, val: u32, file: u32, line: u32, cond: str }
@@ -47,6 +48,12 @@ struct Res {
 }
 
 struct LibV { key: str, args: Vec<u32>, file: u32, line: u32, cond: str }
+
+/// A part of a document: the file and the keys that led to it.
+struct DocPart { file: str, keys: Vec<str> }
+
+/// An integration written into a document by the code.
+struct Integration { file: str, path: str, method: str, uri: str }
 
 /// A link to be written. `text` is set instead of `to` for something outside the graph.
 struct Link { from: u32, to: u32, kind: str, file: u32, line: u32, cond: str, note: str, env: str, state: str, pos: str, filter: str }
@@ -105,6 +112,9 @@ struct It {
     paths: Map<str, u32>
     envs: Vec<(u32, str, u32)>
     start_fact: str
+    docs: Vec<DocPart>
+    doc_files: Vec<str>
+    ints: Vec<Integration>
 }
 
 const V_UNDEF: u32 = 0
@@ -132,7 +142,7 @@ fn It.new() -> It {
     let it = It {
         a: Ast { nodes: [], kids: [] }, files: [], mods: [], mod_of_path: [], spec_of: [], vals: [], objs: [], arrs: [],
         scopes: [], classes: [], res: [], libs: [], links: [], grants: [], codes: [], roles: [], reports: [],
-        cond: "", rets: [], depth: 0, steps: 0, bytes: 0, max_steps: 2000000, max_bytes: 100000000, spent: false, active: [], exported: [], stringified: [], app_name: "", sedges: [], machines: [], exports: [], subbed: [], via: "", app: 0, app_dir: "", table: V_UNDEF, paths: [], envs: [], start_fact: "",
+        cond: "", rets: [], depth: 0, steps: 0, bytes: 0, max_steps: 2000000, max_bytes: 100000000, spent: false, active: [], exported: [], stringified: [], app_name: "", sedges: [], machines: [], exports: [], subbed: [], via: "", app: 0, app_dir: "", table: V_UNDEF, paths: [], envs: [], start_fact: "", docs: [], doc_files: [], ints: [],
     }
     it.vals.push(V.Undef)
     it.vals.push(V.Null)
@@ -169,6 +179,89 @@ fn str_val(mut it: It, s: str) -> u32 {
 }
 fn unk(mut it: It, why: str) -> u32 { val(mut it, V.Unk(why.clone())) }
 fn num_val(mut it: It, n: i64) -> u32 { val(mut it, V.Num(n)) }
+
+fn doc_same(it: It, a: u32, b: u32) -> bool {
+    let x = it.docs[a.to_u64()]
+    let y = it.docs[b.to_u64()]
+    if x.file != y.file || x.keys.len() != y.keys.len() { return false }
+    for i in 0..x.keys.len() { if x.keys[i] != y.keys[i] { return false } }
+    true
+}
+
+fn doc_file_note(mut it: It, file: str) {
+    for f in it.doc_files { if f == file { return } }
+    it.doc_files.push(file.clone())
+}
+
+fn new_doc_part(mut it: It, file: str, keys: Vec<str>) -> u32 {
+    doc_file_note(mut it, file.clone())
+    it.bytes += 64 + file.len()
+    for k in keys.clone() { it.bytes += k.len() + 16 }
+    let id = it.docs.len().to_u32()
+    it.docs.push(DocPart { file: file.clone(), keys: keys.clone() })
+    val(mut it, V.Doc(id))
+}
+
+fn doc_root(mut it: It, file: str) -> u32 {
+    let keys: Vec<str> = []
+    new_doc_part(mut it, file, keys)
+}
+
+fn doc_deeper(mut it: It, d: u32, key: str) -> u32 {
+    let p = it.docs[d.to_u64()]
+    if p.keys.len() >= 16 { return unk(mut it, "a document part too deep") }
+    let keys: Vec<str> = []
+    for k in p.keys { keys.push(k.clone()) }
+    keys.push(key.clone())
+    let file = p.file.clone()
+    new_doc_part(mut it, file, keys)
+}
+
+fn is_http_verb(m: str) -> bool {
+    m == "get" || m == "put" || m == "post" || m == "delete" || m == "patch"
+}
+
+fn integration_uris(it: It, v: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in alts(it, v) {
+        let o = match get(it, x) {
+            .Obj(o) => o,
+            .Res(r) => it.res[r.to_u64()].fields,
+            _ => continue,
+        }
+        let u = obj_get(it, o, "uri")
+        if !(get(it, u) is .Undef) { out.push(show_str(it, u)) }
+    }
+    out
+}
+
+fn add_integration(mut it: It, d: u32, name: str, v: u32) {
+    if name != "x-amazon-apigateway-integration" { return }
+    let p = it.docs[d.to_u64()]
+    if p.keys.len() != 3 || p.keys[0] != "paths" { return }
+    let path = p.keys[1].clone()
+    let method = p.keys[2].clone()
+    if !is_http_verb(method.clone()) { return }
+    let file = p.file.clone()
+    for uri in integration_uris(it, v) {
+        it.ints.push(Integration { file: file.clone(), path: path.clone(), method: method.clone(), uri: uri.clone() })
+    }
+}
+
+fn document_builder_name(name: str) -> bool {
+    let parts = name.split(".")
+    parts[parts.len() - 1] == "OpenApiBuilder"
+}
+
+fn document_class(it: It, p: str) -> bool {
+    if tstr(it, class_spec(it, p.clone()), "document") != "" { return true }
+    document_builder_name(p.clone())
+}
+
+fn document_from_args(mut it: It, args: [u32]) -> u32 {
+    let a0 = arg(args, 0)
+    if get(it, a0) is .Doc(_) { a0 } else { unk(mut it, "document") }
+}
 
 fn new_obj(mut it: It) -> u32 {
     it.bytes += 64
@@ -240,6 +333,7 @@ fn same_val(it: It, x: u32, y: u32) -> bool {
         .Res(a) => if get(it, y) is .Res(b) { a == b } else { false },
         .Unk(a) => if get(it, y) is .Unk(b) { a == b } else { false },
         .Lib(a) => if get(it, y) is .Lib(b) { a == b } else { false },
+        .Doc(a) => if get(it, y) is .Doc(b) { doc_same(it, a, b) } else { false },
         _ => false,
     }
 }
@@ -287,6 +381,7 @@ fn truth(it: It, v: u32) -> (Option<bool>, str) {
         .Num(n) => (.Some(n != 0), ""),
         .Str(s) => (.Some(s != ""), ""),
         .Unk(why) => (.None, why.clone()),
+        .Doc(_) => (.Some(true), ""),
         .OneOf(a) => {
             let yes = false
             let no = false

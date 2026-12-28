@@ -1,0 +1,1 @@
+{"name":"cdk-openapi","private":true,"dependencies":{"aws-cdk-lib":"^2.170.0","constructs":"^10.4.0","yaml":"^2.5.0"}}

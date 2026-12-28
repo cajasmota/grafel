@@ -67,6 +67,24 @@ fn contains_bytes(b: [u8], what: [u8]) -> bool {
 
 /// No source file is read: the trees are those the first pass saved. One app at a time,
 /// each result kept in dir/cross/apps.
+fn put_integrations(dir: str, ints: [Integration])
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError }
+{
+    let lines: Vec<str> = []
+    for x in ints {
+        let line = "${x.file}\t${x.path}\t${x.method}\t${x.uri}"
+        let have = false
+        for y in lines { if y == line { have = true } }
+        if !have { lines.push(line) }
+    }
+    lines.sort()
+    let b = std.bytes.Bytes.new()
+    for l in lines { b.push_str("$l\n") }
+    let d = std.path.join(dir, "cross/cdk")
+    std.sys.Fs.make_dir_all(d.clone())?
+    grafel.facts.write_publish("$d/integrations.txt", b.view_of())?
+}
+
 pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "") -> Out
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin }
     fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule }
@@ -74,11 +92,17 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     let none = Out { entities: [], links: [], inputs: [], said: [], seen: cdk_seen() }
     let typescript = false
     for x in langs { if x == TYPESCRIPT { typescript = true } }
-    if !typescript { return none }
+    if !typescript {
+        put_integrations(dir.clone(), [])?
+        return none
+    }
     let facts_map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/typescript/syntax.facts"))?
     defer { let _ = try std.ReadMap.close(move facts_map) }
     let facts = facts_map.view_of()
-    if !contains_bytes(facts, b"aws-cdk") { return none }
+    if !contains_bytes(facts, b"aws-cdk") {
+        put_integrations(dir.clone(), [])?
+        return none
+    }
     let extra: Vec<u8> = []
     let extra_path = "$dir/typescript/syntax.extra"
     if std.sys.Fs.exists(extra_path)? { extra = std.sys.Fs.read(extra_path)? }
@@ -87,7 +111,10 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     let cdk_files: Vec<str> = []
     let app_files: Vec<str> = []
     survey(facts, false, mut paths, mut trees, mut cdk_files, mut app_files)?
-    if cdk_files.len() == 0 { return none }
+    if cdk_files.len() == 0 {
+        put_integrations(dir.clone(), [])?
+        return none
+    }
     survey(extra.view_of(), true, mut paths, mut trees, mut cdk_files, mut app_files)?
 
     let it = It.new()
@@ -111,6 +138,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     let apps = find_apps_with(mut it, mut l, cdk_files, app_files, names.view_of(), facts, extra.view_of())?
     say_unlisted(mut it, l, names.view_of())
     if apps.len() == 0 {
+        put_integrations(dir.clone(), [])?
         let out = none
         out.said = ["cdk: files use CDK but no app was found (no cdk.json with an app, no new App())"]
         out.inputs = input_list(l)
@@ -136,6 +164,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     take_reports(mut it, mut said)
     let inputs: Map<str, bool> = []
     let names: Map<str, bool> = []
+    let ints: Vec<Integration> = []
     let looked = cdk_seen()
     for a in 0..apps.len() {
         let name = app_file(apps[a])
@@ -150,11 +179,15 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
         total_res += done.total
         for r in done.reports { said.insert(r.0.clone(), (said.get_cloned(r.0) ?? 0) + r.1) }
         for x in done.inputs { if !inputs.contains(x) { inputs.insert(x.clone(), true) } }
+        for x in done.ints {
+            ints.push(Integration { file: x.file.clone(), path: x.path.clone(), method: x.method.clone(), uri: x.uri.clone() })
+        }
         see(mut looked, world, done)
         merge(mut pool, move done)
     }
     drop_others(kept, names)?
     finish_pool(mut it, mut pool, mut sink, mut links)
+    put_integrations(dir.clone(), ints)?
     take_reports(mut it, mut said)
     let listed = input_list(l)
     let whole = std.text.from_utf8_slice(listed.view_of()) ?? ""
@@ -221,8 +254,11 @@ fn one_app(mut it: It, mut l: Load, w: World, a: App, number: u32, mark: (u64, u
         it.start_fact = "not found, read from its classes"
         run_classes(mut it, a.classes)
     } else if it.mod_of_path.get_cloned(a.entry) is .Some(m) { run_module(mut it, m) }
-    let out = AppOut { pool: Pool { made: [], edges: [], exports: [], named: [] }, total: 0, reports: [], files: [], inputs: [], asked: [] }
+    let out = AppOut { pool: Pool { made: [], edges: [], exports: [], named: [] }, total: 0, reports: [], files: [], inputs: [], asked: [], ints: [] }
     out.total = emit_app(mut it, mut l, w, a.entry, mut out.pool)?
+    for x in it.ints {
+        out.ints.push(Integration { file: x.file.clone(), path: x.path.clone(), method: x.method.clone(), uri: x.uri.clone() })
+    }
     for k in it.reports.keys_view() { out.reports.push((k.clone(), it.reports.get_cloned(k) ?? 0)) }
     it.reports.clear()
     for i in 0..it.files.len() {
@@ -377,6 +413,9 @@ fn reset(mut it: It, app: u32, dir: str, name: str, mark: (u64, u64, u64)) {
     it.steps = 0
     it.paths.clear()
     it.envs.truncate(0)
+    it.docs.truncate(0)
+    it.doc_files.truncate(0)
+    it.ints.truncate(0)
     for i in 0..it.mods.len() {
         let s = new_scope(mut it, NONE, i.to_u32())
         it.mods[i].scope = s

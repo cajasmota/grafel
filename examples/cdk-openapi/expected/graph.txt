@@ -1,0 +1,37 @@
+ApiStack -EXTENDS-> outside ext:Stack  :19
+ApiStack.constructor -CALLS-> addLambdaExtension  :29
+addLambdaExtension -CALLS-> outside ext:any.getSpec  :13
+app.ts -CALLS-> outside ext:fs.readFileSync  :9
+app.ts -CALLS-> outside ext:path.join  :9
+app.ts -CALLS-> outside ext:yaml.load  :9
+app.ts -CREATES-> ApiStack  :35
+app.ts -IMPORTS-> outside ext:@aws-cdk/aws-lambda-go-alpha  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-apigateway  :1
+app.ts -IMPORTS-> outside ext:constructs  :1
+app.ts -IMPORTS-> outside ext:fs  :1
+app.ts -IMPORTS-> outside ext:path  :1
+app.ts -IMPORTS-> outside ext:yaml  :1
+endpoint http:POST:/orders/search  specs/orders.yaml:9
+endpoint http:POST:/orders/unknown  specs/orders.yaml:15
+fact http:POST:/orders/search operation = searchOrders
+fact http:POST:/orders/unknown operation = unknownOrders
+fact shop-orders-search app = infra/app.ts
+fact shop-orders-search app_stages = -
+fact shop-orders-search path = ApiStack/Search
+field app.ts.builder: -  :0
+field app.ts.spec: -  :0
+file app.ts  -:0
+file main.go  -:0  [example.com/cdk-openapi/services/search]
+file orders.yaml  -:0
+function ApiStack.constructor  infra/app.ts:20
+function addLambdaExtension  infra/app.ts:12
+function handler  services/search/main.go:5
+function main  services/search/main.go:7
+http:POST:/orders/search -RUNS-> shop-orders-search  :9
+job shop-orders-search  infra/app.ts:25
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :8
+main -MAY_CALL-> handler  :8
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
+shop-orders-search -RUNS-> main  :26
+type ApiStack  infra/app.ts:19

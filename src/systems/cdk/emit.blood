@@ -424,6 +424,10 @@ fn emit_app(mut it: It, mut l: Load, w: World, app: str, mut pool: Pool) -> u64
         let m = it.machines[k]
         read_machine(mut it, mut l, m)?
     }
+    for i in 0..it.doc_files.len() {
+        let p = it.doc_files[i].clone()
+        let _ = input(mut l, p)?
+    }
     let ids: Map<u32, [u8; 16]> = []
     let at: Map<u32, u64> = []
     let seen: Map<str, u32> = []
