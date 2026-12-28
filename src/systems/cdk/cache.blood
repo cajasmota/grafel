@@ -2,7 +2,7 @@
 namespace grafel.cdk
 
 /// The key of the kept result of a CDK app, which `program` clears when it changes.
-pub const CROSS_FORMAT: u64 = 5
+pub const CROSS_FORMAT: u64 = 6
 
 /// What one app gave, and what it was made from.
 struct AppOut { pool: Pool, total: u64, reports: Vec<(str, u64)>, files: Vec<(str, str)>, inputs: Vec<str>, asked: Vec<Query>, ints: Vec<Integration> }

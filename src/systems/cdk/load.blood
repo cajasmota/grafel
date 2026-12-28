@@ -29,6 +29,8 @@ struct Load {
     /// Whether `log` has the lines of `package_log` already: they are the same for every import of an app.
     packages_told: bool
     alias_log: Map<str, Vec<str>>
+    tsconfigs: Map<str, Vec<str>>
+    tsconfig_log: Map<str, Vec<str>>
     asked: Vec<Query>
     unlisted: Vec<str>
     main_checked: bool
@@ -38,7 +40,7 @@ struct Load {
 fn new_load(root: str, move paths: Vec<str>, disk: bool) -> Load {
     let l = Load {
         root: root.clone(), files: [], paths, packages: [], scanned: false, aliases: [], inputs: [], trees: [], disk, log: [],
-        package_log: [], packages_told: false, alias_log: [], asked: [], unlisted: [], main_checked: false, main_root: "",
+        package_log: [], packages_told: false, alias_log: [], tsconfigs: [], tsconfig_log: [], asked: [], unlisted: [], main_checked: false, main_root: "",
     }
     for i in 0..l.paths.len() {
         let p = l.paths[i].clone()
@@ -180,9 +182,8 @@ fn strip_json(b: [u8]) -> Vec<u8> {
     out
 }
 
-fn read_json(mut it: It, mut l: Load, path: str) -> Option<u32> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
-    let .Some(data) = input(mut l, path)? else { return .None }
-    let clean = strip_json(data.view_of())
+fn parse_json(mut it: It, path: str, data: [u8]) -> Option<u32> {
+    let clean = strip_json(data)
     let top = std.json.Cursor.new(clean.view_of())
     try {
         match top.next_doc()? {
@@ -193,6 +194,11 @@ fn read_json(mut it: It, mut l: Load, path: str) -> Option<u32> needs { std.sys.
         std.json.Bad { .. } => { report(mut it, "not readable as JSON: $path"); .None }
         std.Malformed { .. } => { report(mut it, "not UTF-8: $path"); .None }
     }
+}
+
+fn read_json(mut it: It, mut l: Load, path: str) -> Option<u32> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
+    let .Some(data) = input(mut l, path)? else { return .None }
+    parse_json(mut it, path, data.view_of())
 }
 
 fn source_at(l: Load, p: str) -> Option<str> {
@@ -347,6 +353,34 @@ fn aliases_for(mut it: It, mut l: Load, path: str) -> Vec<(str, str)> needs { st
     let asked: Vec<str> = []
     for i in from..l.log.len() { asked.push(l.log[i].clone()) }
     l.alias_log.insert(dir.clone(), asked)
+    out
+}
+
+/// The nearest tsconfig.json at or above a CDK file: its folder, outDir and rootDir, or only "0" when none.
+fn tsconfig_of(mut it: It, mut l: Load, file: str) -> Vec<str> needs { std.sys.Fs , grafel.places.PlacesWin } fails { std.sys.IoError } {
+    let key = grafel.files.parent(file)
+    if l.tsconfigs.get_cloned(key.clone()) is .Some(v) {
+        for x in l.tsconfig_log.get_cloned(key) ?? [] { l.log.push(x.clone()) }
+        return v
+    }
+    let from = l.log.len()
+    let out: Vec<str> = []
+    for d in folders(file) {
+        let path = join_rel(d.clone(), "tsconfig.json")
+        let .Some(data) = input(mut l, path.clone())? else { continue }
+        let opts = parse_json(mut it, path, data.view_of())
+        let co = if opts is .Some(j) { field_of_val(it, j, "compilerOptions") } else { V_UNDEF }
+        out.push("1")
+        out.push(d.clone())
+        out.push(if opts is .Some(_) { tstr(it, co, "outDir") } else { "" })
+        out.push(if opts is .Some(_) { tstr(it, co, "rootDir") } else { "" })
+        break
+    }
+    if out.len() == 0 { out.push("0") }
+    l.tsconfigs.insert(key.clone(), out.clone())
+    let asked: Vec<str> = []
+    for i in from..l.log.len() { asked.push(l.log[i].clone()) }
+    l.tsconfig_log.insert(key, asked)
     out
 }
 

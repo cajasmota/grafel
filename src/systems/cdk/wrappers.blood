@@ -71,3 +71,89 @@ fn handler_candidates(it: It, c: Code, entry: Option<str>, dirs: [str], handler:
     }
     out
 }
+
+fn compiled_stem(p: str) -> Option<str> {
+    if p.ends_with(".js") { return .Some(p[0..p.len() - 3].clone()) }
+    if p.ends_with(".mjs") { return .Some(p[0..p.len() - 4].clone()) }
+    .None
+}
+
+/// The files a compiled entry or code folder was built from, among the files of the graph.
+fn source_candidates(mut it: It, mut l: Load, w: World, cdk_file: str, compiled: str) -> Vec<str>
+    needs { std.sys.Fs, grafel.places.PlacesWin } fails { std.sys.IoError }
+{
+    let out: Vec<str> = []
+    let cfg = tsconfig_of(mut it, mut l, cdk_file)?
+    if cfg.len() == 0 || cfg[0] != "1" { return out }
+    let tdir = cfg[1].clone()
+    let od = cfg[2].clone()
+    let rd = cfg[3].clone()
+    let outs: Vec<str> = if od != "" { [join_rel(tdir.clone(), od)] } else {
+        [join_rel(tdir.clone(), "dist"), join_rel(tdir.clone(), "build"), join_rel(tdir.clone(), "out")]
+    }
+    let roots: Vec<str> = if rd != "" {
+        [join_rel(tdir.clone(), rd)]
+    } else {
+        [tdir.clone(), join_rel(tdir.clone(), "src")]
+    }
+    for ob in outs {
+        let rest = if ob == "" { compiled.clone() } else {
+            let prefix = "$ob/"
+            if !compiled.starts_with(prefix.clone()) { continue }
+            compiled[prefix.len()..compiled.len()].clone()
+        }
+        let .Some(stem0) = compiled_stem(rest) else { continue }
+        let exts: Vec<str> = []
+        for l in grafel.syntax.users() {
+            for e in grafel.syntax.endings(l) {
+                if e.starts_with(".ts") { exts.push(e.clone()) }
+            }
+        }
+        exts.push(".mts")
+        for rb in roots.clone() {
+            let stem = join_rel(rb, stem0.clone())
+            for ext in exts.clone() {
+                let cand = "$stem$ext"
+                let _ = there(mut l, cand.clone())?
+                if w.files.contains(cand.clone()) && !out.contains(cand.clone()) { out.push(cand) }
+            }
+        }
+        break
+    }
+    out
+}
+
+fn mapped_run(mut it: It, mut l: Load, w: World, c: Code, compiled: str, name: str, note: str) -> Option<Runs>
+    needs { std.sys.Fs, grafel.places.PlacesWin } fails { std.sys.IoError }
+{
+    let cdk_file = it.files[c.file.to_u64()].clone()
+    let cands = source_candidates(mut it, mut l, w, cdk_file, compiled)?
+    if cands.len() != 1 { return .None }
+    handler_op_in(mut l, w, cands[0].clone(), name, note)
+}
+
+fn name_listed(names: [str], name: str) -> bool {
+    let lo: u64 = 0
+    let hi = names.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        match names[mid].cmp(name.clone()) {
+            .Less => { lo = mid + 1 }
+            .Greater => { hi = mid }
+            .Equal => { return true }
+        }
+    }
+    false
+}
+
+fn under_listed(names: [str], dir: str) -> bool {
+    if dir == "" { return names.len() > 0 }
+    let prefix = "$dir/"
+    let lo: u64 = 0
+    let hi = names.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if names[mid].cmp(prefix.clone()) is .Less { lo = mid + 1 } else { hi = mid }
+    }
+    lo < names.len() && names[lo].starts_with(prefix)
+}

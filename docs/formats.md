@@ -590,9 +590,11 @@ Reads AWS CDK apps (v1 `@aws-cdk/*` and v2 `aws-cdk-lib`) written in TypeScript.
 
 **Handler wrappers.** When a function's handler is a wrapper (its path has `node_modules/`, begins with `/opt/`, or names no file of the project), a variable of its environment named by `wrapper_settings` in `rules/cdk/aws.json` (`DD_LAMBDA_HANDLER`, `NEW_RELIC_LAMBDA_HANDLER`, `*_LAMBDA_HANDLER`, `ORIG_HANDLER`, where a leading `*` matches any prefix) names the handler. When its value names a file of the project, it takes the place of the handler; when it names none, the wrapper stays. The value is looked up in the function's code directory; the app or template root is tried only when that directory is unknown or escapes the project. When several names match, the first in the table's order is used. The same applies to `Environment: Variables` of CloudFormation and SAM templates.
 
+**Compiled entries.** A Node.js function whose entry file or code folder is not in the graph (an entry or code folder git has is left as before) is looked for in source: the nearest `tsconfig.json` at or above the CDK file gives `outDir` and `rootDir`, and the entry replaces its `outDir` by `rootDir`, trying `.ts`, `.tsx`, `.mts` for `.js` and `.mjs`. Without `outDir` in the file, `dist`, `build` and `out` count as `outDir`, and the project folder and `src/` as `rootDir`. The handler is found when exactly one source file fits and has a function of that name; two sources, a missing function, Go, Java, Python and C# keep the outside name `?entry#handler`. The tsconfig and each candidate source file are looked at and their absence is kept with the app result.
+
 | Kind | From → to |
 |---|---|
-| `RUNS` | function → Go `main` of the entry folder, TypeScript or Python handler function, else file, else `?path` |
+| `RUNS` | function → Go `main` of the entry folder, TypeScript or Python handler function (also through a compiled Node.js entry), else file, else `?path` |
 | `TRIGGERS` | queue, table (stream), topic, bucket, stream, schedule, rule, route, pipe, user pool → function, state machine, task, pipe or delivery stream; state machine → function, state machine, task |
 | `MAY_READ`, `MAY_WRITE` | function, ECS task, state machine → table, bucket, stream (what its role or its state allows) |
 | `SENDS_TO` | function, task, state machine → queue, topic, event bus, stream, function, state machine; topic, bucket, rule, queue, pipe → queue and the like |

@@ -2,7 +2,7 @@
 namespace grafel.cdk
 
 /// A function of a language that code can be run from: its id, by `file#name`, by file, and Go's `main` by folder.
-struct World { ops: Map<str, [u8; 16]>, files: Map<str, [u8; 16]>, mains: Map<str, [u8; 16]>, java: Map<str, str> }
+struct World { ops: Map<str, [u8; 16]>, files: Map<str, [u8; 16]>, mains: Map<str, [u8; 16]>, java: Map<str, str>, names: Vec<str> }
 
 fn read_entities(mut w: World, path: str, lang: str) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let b = std.sys.Fs.read(path)?
@@ -249,6 +249,14 @@ fn handler_in(mut l: Load, w: World, file: str, name: str, note: str) -> Option<
     .None
 }
 
+fn handler_op_in(mut l: Load, w: World, file: str, name: str, note: str) -> Option<Runs> {
+    let got = ask_handler(w, file, name)
+    l.asked.push(Query { kind: 1, a: file.clone(), b: name.clone(), id: got })
+    if !w.ops.contains("$file#$name") { return .None }
+    let .Some(id) = got else { return .None }
+    .Some(found(id, note))
+}
+
 fn go_main(mut l: Load, w: World, dir: str, note: str) -> Option<Runs> {
     let d = if dir.ends_with(".go") { grafel.files.parent(dir) } else { dir.clone() }
     let got = ask_main(w, d)
@@ -293,7 +301,7 @@ fn handler_file_in(w: World, it: It, c: Code, entry: Option<str>, dirs: [str], h
     false
 }
 
-fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } fails { std.sys.IoError } {
+fn runs_of(mut it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs, grafel.places.PlacesWin } fails { std.sys.IoError } {
     let note = ""
     if c.handler_line != 0 && c.style != "go" {
         note = "handler=${it.files[c.handler_file.to_u64()]}:${c.handler_line}"
@@ -340,6 +348,9 @@ fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } 
         let .Some(f) = entry else { return lost("unknown entry", note) }
         for p in cands {
             if handler_in(mut l, w, p.0, p.1, note) is .Some(x) { return x }
+        }
+        if !w.files.contains(f.clone()) && !name_listed(w.names, f.clone()) {
+            if mapped_run(mut it, mut l, w, c, f.clone(), name.clone(), note.clone())? is .Some(x) { return x }
         }
         return lost("$f#$name", note)
     }
@@ -395,6 +406,10 @@ fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } 
     }
     for p in cands {
         if there(mut l, p.0.clone())? { return lost("${p.0}#${p.1}", note) }
+    }
+    if c.style == "asset" && c.runtime.starts_with("NODEJS") && !under_listed(w.names, dir.clone()) {
+        let compiled = if dir.ends_with(".js") || dir.ends_with(".mjs") { dir.clone() } else { join_rel(dir.clone(), "$modpath.js") }
+        if mapped_run(mut it, mut l, w, c, compiled, name.clone(), note.clone())? is .Some(x) { return x }
     }
     if go_main(mut l, w, dir, note) is .Some(x) { return x }
     lost("$base#$name", note)
@@ -504,7 +519,7 @@ fn emit_app(mut it: It, mut l: Load, w: World, app: str, mut pool: Pool) -> u64
     for i in 0..it.codes.len() {
         let r = it.codes[i].res
         let .Some(from) = ids.get_cloned(r) else { continue }
-        let target = runs_of(it, mut l, w, it.codes[i])?
+        let target = runs_of(mut it, mut l, w, it.codes[i])?
         let cond = both(it.codes[i].cond, it.res[r.to_u64()].cond)
         let file = it.files[it.codes[i].file.to_u64()].clone()
         let e = edge(End { id: from, name: "" }, End { id: target.id, name: "" }, "RUNS", file, it.codes[i].line, cond, target.note, app)

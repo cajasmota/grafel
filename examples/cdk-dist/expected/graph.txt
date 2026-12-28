@@ -1,0 +1,87 @@
+AmbiguousHandler -RUNS-> outside ?ambiguous/dist/orders/index.js#handler  :9
+AmbiguousStack -EXTENDS-> outside ext:Stack  :5
+AmbiguousStack.constructor -CALLS-> outside ext:node:path.join  :9
+DefaultedHandler -RUNS-> handle  :9
+DefaultedStack -EXTENDS-> outside ext:Stack  :5
+DefaultedStack.constructor -CALLS-> outside ext:node:path.join  :9
+MissingHandler -RUNS-> outside ?missing-handler/dist/lib/target.js#handler  :9
+MissingStack -EXTENDS-> outside ext:Stack  :5
+MissingStack.constructor -CALLS-> outside ext:node:path.join  :9
+OrdersApiHandler -RUNS-> handler  :10
+OrdersAsset -RUNS-> handleOrder  :15
+OrdersStack -EXTENDS-> outside ext:Stack  :6
+OrdersStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-lambda.Code.fromAsset  :15
+OrdersStack.constructor -CALLS-> outside ext:node:path.join  :10
+ambiguous-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+ambiguous-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+ambiguous-stack.ts -IMPORTS-> outside ext:node:path  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
+api-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+api-stack.ts -IMPORTS-> outside ext:node:path  :1
+app.ts -CREATES-> AmbiguousStack  :9
+app.ts -CREATES-> DefaultedStack  :11
+app.ts -CREATES-> MissingStack  :10
+app.ts -CREATES-> OrdersStack  :8
+app.ts -IMPORTS-> ambiguous-stack.ts  :1
+app.ts -IMPORTS-> api-stack.ts  :1
+app.ts -IMPORTS-> defaulted-stack.ts  :1
+app.ts -IMPORTS-> missing-stack.ts  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+defaulted-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+defaulted-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+defaulted-stack.ts -IMPORTS-> outside ext:node:path  :1
+fact AmbiguousHandler app = bin/app.ts
+fact AmbiguousHandler app_stages = -
+fact AmbiguousHandler note = handler=ambiguous/lib/ambiguous-stack.ts:10
+fact AmbiguousHandler path = Ambiguous/AmbiguousHandler
+fact DefaultedHandler app = bin/app.ts
+fact DefaultedHandler app_stages = -
+fact DefaultedHandler note = handler=defaulted/lib/defaulted-stack.ts:10
+fact DefaultedHandler path = Defaulted/DefaultedHandler
+fact MissingHandler app = bin/app.ts
+fact MissingHandler app_stages = -
+fact MissingHandler note = handler=missing-handler/lib/missing-stack.ts:10
+fact MissingHandler path = Missing/MissingHandler
+fact OrdersApiHandler app = bin/app.ts
+fact OrdersApiHandler app_stages = -
+fact OrdersApiHandler note = handler=lib/api-stack.ts:11
+fact OrdersApiHandler path = Orders/OrdersApiHandler
+fact OrdersAsset app = bin/app.ts
+fact OrdersAsset app_stages = -
+fact OrdersAsset note = handler=lib/api-stack.ts:16
+fact OrdersAsset path = Orders/OrdersAsset
+field app.ts.app: -  :0
+file ambiguous-stack.ts  -:0
+file api-stack.ts  -:0
+file app.ts  -:0
+file defaulted-stack.ts  -:0
+file index.ts  -:0
+file index.ts  -:0
+file index.ts  -:0
+file index.ts  -:0
+file index.ts  -:0
+file missing-stack.ts  -:0
+file target.ts  -:0
+function AmbiguousStack.constructor  ambiguous/lib/ambiguous-stack.ts:6
+function DefaultedStack.constructor  defaulted/lib/defaulted-stack.ts:6
+function MissingStack.constructor  missing-handler/lib/missing-stack.ts:6
+function OrdersStack.constructor  lib/api-stack.ts:7
+function handle  defaulted/src/orders/index.ts:1
+function handleOrder  orders/index.ts:1
+function handler  ambiguous/orders/index.ts:1
+function handler  ambiguous/src/orders/index.ts:1
+function handler  lambda/orders/index.ts:1
+function other  missing-handler/lib/target.ts:1
+job AmbiguousHandler  ambiguous/lib/ambiguous-stack.ts:8
+job DefaultedHandler  defaulted/lib/defaulted-stack.ts:8
+job MissingHandler  missing-handler/lib/missing-stack.ts:8
+job OrdersApiHandler  lib/api-stack.ts:9
+job OrdersAsset  lib/api-stack.ts:13
+missing-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
+missing-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+missing-stack.ts -IMPORTS-> outside ext:node:path  :1
+type AmbiguousStack  ambiguous/lib/ambiguous-stack.ts:5
+type DefaultedStack  defaulted/lib/defaulted-stack.ts:5
+type MissingStack  missing-handler/lib/missing-stack.ts:5
+type OrdersStack  lib/api-stack.ts:6
