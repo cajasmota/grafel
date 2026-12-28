@@ -467,6 +467,8 @@ priv fn call_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u
     if args != bloody.treesitter.NONE && t.kind(args) == ids.arguments {
         for a in named_of(t, args) { parts.push(expr(ids, t, src, a, d + 1)) }
     }
+    // A tagged template (`$queryRaw\`SELECT ...\``) passes its text as the one argument.
+    if args != bloody.treesitter.NONE && t.kind(args) == ids.template { parts.push(expr(ids, t, src, args, d + 1)) }
     let e = grafel.wire.op('c', parts)
     let ta = grafel.extract.common.field_child(t, n, ids.f_type_arguments)
     if ta != bloody.treesitter.NONE {

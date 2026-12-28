@@ -2,7 +2,7 @@
 - id: prisma-model-reads
   on: call
   methods: [findMany, findUnique, findUniqueOrThrow, findFirst, findFirstOrThrow, count, aggregate, groupBy]
-  receiver_types: ["@prisma/client.PrismaClient.*"]
+  receiver_types: ["@prisma/client.PrismaClient.*", "@prisma/client.Prisma.TransactionClient.*"]
   vars:
     model: {receiver: true, take: receiver_type_last}
   emit:
@@ -13,9 +13,28 @@
 - id: prisma-model-writes
   on: call
   methods: [create, createMany, update, updateMany, upsert, delete, deleteMany]
-  receiver_types: ["@prisma/client.PrismaClient.*"]
+  receiver_types: ["@prisma/client.PrismaClient.*", "@prisma/client.Prisma.TransactionClient.*"]
   vars:
     model: {receiver: true, take: receiver_type_last}
   emit:
     - {kind: SCOPE.Datastore, name: "{model}", shared: true, in: WRITES}
     - {fact: model_table, value: "{model}"}
+
+# SQL of the client's raw queries reads or writes the tables it names; a transaction client is the client.
+- id: prisma-raw-reads
+  on: call
+  methods: ["$queryRaw", "$queryRawUnsafe"]
+  receiver_types: ["@prisma/client.PrismaClient", "@prisma/client.Prisma.TransactionClient"]
+  vars:
+    table: {arg: 0, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: prisma-raw-writes
+  on: call
+  methods: ["$executeRaw", "$executeRawUnsafe"]
+  receiver_types: ["@prisma/client.PrismaClient", "@prisma/client.Prisma.TransactionClient"]
+  vars:
+    table: {arg: 0, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

@@ -1,3 +1,11 @@
 # A member of the client is a model of its own: prisma.orderItem is "@prisma/client.PrismaClient.orderItem".
+# The callback of $transaction gets the client too, a transaction client (tx) of the same shape.
 "@prisma/client.PrismaClient":
   member_types: true
+  methods:
+    "$transaction": "Promise<any>|@prisma/client.PrismaClient"
+
+# The transaction client that the callback of $transaction, or a parameter typed Prisma.TransactionClient, gets.
+"@prisma/client.Prisma.TransactionClient":
+  member_types: true
+  extends: ["@prisma/client.PrismaClient"]

@@ -160,10 +160,12 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     let plain_method = std.text.from_utf8_lossy(x.a)
     if grafel.linkrules.call_rule_named(plain, plain_method.clone()) {
         let args: Vec<grafel.linkrules.CallArg> = []
+        let sql_at = sql_positions(rules, plain_method.clone(), c.libs.view_of())
         let k: u64 = 2
         while k < bits.len() {
             let sp = bits.at(k)
-            let arg = call_arg(mut r, e[sp.from..sp.to], x.s)?
+            let sql = sql_at.contains((k - 2).to_u32())
+            let arg = call_arg(mut r, e[sp.from..sp.to], x.s, sql)?
             args.push(arg)
             k += 1
         }

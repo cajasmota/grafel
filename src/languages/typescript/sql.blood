@@ -231,15 +231,49 @@ pub fn build_sql(mut r: R, rules: [grafel.rules.Rule]) -> SqlMeta fails { grafel
     SqlMeta { wraps }
 }
 
-fn call_arg(mut r: R, e: [u8], pos: u32) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
+/// The argument positions that a rule of this call takes SQL from.
+pub fn sql_positions(rules: [grafel.rules.Rule], method: str, libs: [grafel.types.Typ]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for m in sql_modes(rules, method, libs) { out.push(m.arg) }
+    out
+}
+
+/// The SQL text of an argument. A part that is not known (a `${x}` substitution) becomes a placeholder,
+/// so the tables around it are still found. `Prisma.sql` (and `sql`) tags are the text they wrap.
+fn sql_text(mut r: R, e: [u8], pos: u32) -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return " ? " }
+    let p = grafel.wire.split(e)?
+    if e[0] == '+' {
+        let a = part(p, 0)?
+        let b = part(p, 1)?
+        let left = sql_text(mut r, e[a.from..a.to], pos)?
+        let right = sql_text(mut r, e[b.from..b.to], pos)?
+        return "$left$right"
+    }
+    if e[0] == 'c' && p.len() == 3 && std.text.from_utf8_lossy(e[part(p, 1)?.from..part(p, 1)?.to]) == "sql" {
+        let x = part(p, 2)?
+        return sql_text(mut r, e[x.from..x.to], pos)?
+    }
+    match consts(mut r, e, pos, 0)? {
+        .Some(vs) => { if vs.len() == 1 { return vs[0].clone() } },
+        .None => {},
+    }
+    " ? "
+}
+
+fn call_arg(mut r: R, e: [u8], pos: u32, sql: bool = false) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
     let typ_s = ""
     let strs: Vec<str> = []
     if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
         let t = infer(mut r, e, pos)?
         typ_s = grafel.linkrules.type_name(t, { id => r.p.types[id.to_u64()].name.clone() })
-        match consts(mut r, e, pos, 0)? {
-            .Some(vs) => { for v in vs { strs.push(v.clone()) } },
-            .None => {}
+        if sql {
+            strs.push(sql_text(mut r, e, pos)?)
+        } else {
+            match consts(mut r, e, pos, 0)? {
+                .Some(vs) => { for v in vs { strs.push(v.clone()) } },
+                .None => {}
+            }
         }
     }
     grafel.linkrules.CallArg { typ: typ_s, strs, name: "", node: grafel.linkout.NODE_NONE }

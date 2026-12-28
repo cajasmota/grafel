@@ -8,13 +8,30 @@ Repo.both -CALLS-> outside ext:@prisma/client.PrismaClient.orderBase.count  :8
 Repo.both -CALLS-> outside ext:@prisma/client.PrismaClient.orderItem.deleteMany  :8
 Repo.both -READS-> orders  :8
 Repo.both -WRITES-> OrderItem  :8
+Repo.exec -CALLS-> outside ext:@prisma/client.PrismaClient.$executeRawUnsafe  :15
+Repo.exec -WRITES-> shipments  :15
+Repo.inTx -CALLS-> outside ext:@prisma/client.Prisma.TransactionClient.orderItem.create  :11
+Repo.inTx -WRITES-> OrderItem  :11
+Repo.inside -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :9
+Repo.inside -CALLS-> outside ext:@prisma/client.PrismaClient.orderItem.update  :9
+Repo.inside -WRITES-> OrderItem  :9
 Repo.list -CALLS-> outside ext:@prisma/client.PrismaClient.orderBase.findMany  :6
 Repo.list -READS-> orders  :6
+Repo.raw -CALLS-> outside ext:@prisma/client.PrismaClient.$queryRaw  :13
+Repo.raw -READS-> shipments  :13
+Repo.rawSql -CALLS-> outside ext:@prisma/client.Prisma.sql  :14
+Repo.rawSql -CALLS-> outside ext:@prisma/client.PrismaClient.$queryRaw  :14
+Repo.rawSql -READS-> invoices  :14
+Repo.typed -CALLS-> outside ext:@prisma/client.Prisma.TransactionClient.orderBase.count  :10
+Repo.typed -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :10
+Repo.typed -READS-> orders  :10
+Repo.viaMethod -CALLS-> Repo.inTx  :12
+Repo.viaMethod -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :12
 db.ts -IMPORTS-> outside ext:@prisma/client  :1
 fact Repo.notAModel calls left out = 1
 field Repo.prisma: -  :3
 field db.ts.prisma: -  :0
-field ledger.user: -  :13
+field ledger.user: -  :20
 field repo.ts.ledger: -  :0
 file db.ts  -:0
 file repo.ts  -:0
@@ -24,8 +41,15 @@ function Db.readUsers  src/sub.ts:4
 function Repo.add  src/repo.ts:7
 function Repo.both  src/repo.ts:8
 function Repo.constructor  src/repo.ts:5
+function Repo.exec  src/repo.ts:15
+function Repo.inTx  src/repo.ts:11
+function Repo.inside  src/repo.ts:9
 function Repo.list  src/repo.ts:6
-function Repo.notAModel  src/repo.ts:10
+function Repo.notAModel  src/repo.ts:17
+function Repo.raw  src/repo.ts:13
+function Repo.rawSql  src/repo.ts:14
+function Repo.typed  src/repo.ts:10
+function Repo.viaMethod  src/repo.ts:12
 function removeUser  src/users.ts:5
 function userCount  src/users.ts:4
 function viaObject  src/sub.ts:7
@@ -34,11 +58,13 @@ removeUser -WRITES-> people  :5
 repo.ts -IMPORTS-> outside ext:@prisma/client  :1
 sub.ts -IMPORTS-> outside ext:@prisma/client  :1
 table OrderItem  -:7  [prisma-model-writes]
+table invoices  -:14  [prisma-raw-reads]
 table orders  -:6  [prisma-model-reads]
 table people  -:4  [prisma-model-reads]
+table shipments  -:13  [prisma-raw-reads]
 type Db  src/sub.ts:3
 type Repo  src/repo.ts:3
-type ledger  src/repo.ts:13
+type ledger  src/repo.ts:20
 userCount -CALLS-> outside ext:@prisma/client.PrismaClient.user.count  :4
 userCount -READS-> people  :4
 users.ts -IMPORTS-> db.ts  :1
