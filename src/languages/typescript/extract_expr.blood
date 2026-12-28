@@ -7,9 +7,12 @@ pub const HOME_BODY: u8 = 2
 
 pub struct Kinds {
     identifier: u32
-    /// JSX elements: `<X/>` and `<X>`. Only the tsx and javascript grammars have them.
+    /// JSX elements: `<X/>`, `<X>` and a whole element. Only the tsx and javascript grammars have them.
     jsx_self: u32
     jsx_open: u32
+    jsx_element: u32
+    jsx_attribute: u32
+    jsx_expression: u32
     shorthand: u32
     this_kw: u32
     super_kw: u32
@@ -109,6 +112,9 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
         identifier: p.kind_or_none("identifier")?,
         jsx_self: p.kind_if_any("jsx_self_closing_element"),
         jsx_open: p.kind_if_any("jsx_opening_element"),
+        jsx_element: p.kind_if_any("jsx_element"),
+        jsx_attribute: p.kind_if_any("jsx_attribute"),
+        jsx_expression: p.kind_if_any("jsx_expression"),
         shorthand: p.kind_or_none("shorthand_property_identifier")?,
         this_kw: p.kind_or_none("this")?,
         super_kw: p.kind_or_none("super")?,
@@ -379,12 +385,21 @@ pub fn expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) ->
         for c in named_of(t, n) {
             if t.kind(c) == ids.pair {
                 parts.push(key_text(t, src, grafel.extract.common.field_child(t, c, ids.f_key)))
-                parts.push(expr(ids, t, src, grafel.extract.common.field_child(t, c, ids.f_value), d + 1))
+                let vn = grafel.extract.common.field_child(t, c, ids.f_value)
+                let v2 = unwrap_expr(ids, t, vn)
+                let k2 = if v2 != bloody.treesitter.NONE { t.kind(v2) } else { 0 }
+                if k2 == ids.jsx_self || k2 == ids.jsx_open || k2 == ids.jsx_element {
+                    parts.push(jsx_value(ids, t, src, v2))
+                } else {
+                    parts.push(expr(ids, t, src, vn, d + 1))
+                }
             } else if t.kind(c) == ids.shorthand {
                 parts.push(txt(t, src, c))
                 parts.push(expr(ids, t, src, c, d + 1))
             }
         }
+        // The last part is the object's line; readers before this field keep the pairs.
+        parts.push(digits9(line_of(t, n).to_u64()))
         return grafel.wire.op('o', parts)
     }
     if k == ids.arrow || k == ids.fn_expr || k == ids.fn_decl {

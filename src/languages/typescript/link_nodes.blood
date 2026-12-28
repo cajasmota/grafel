@@ -144,6 +144,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     lean_framework(mut r, rules, p, rows, annotations, path, mut o, mut st.rules)?
     class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
     route_links(mut r, p, fi, tables, path.clone(), mut cache, mut o, mut st.rules)?
+    route_object_links(mut r, p, tables, path.clone(), rows.view_of(), mut cache, mut o, mut st)?
     let ftypes = r.p.files[fi.to_u64()].types.clone()
     for k in 0..ftypes.len() {
         let tid = ftypes[k]

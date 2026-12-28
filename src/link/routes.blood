@@ -13,6 +13,7 @@ pub struct RouteKind {
 /// A framework's route table, read from a `.routes` file under `rules/<language>/`.
 pub struct RouteTable {
     package: str, config: str, index: str, segments: Vec<RouteSeg>, routers: Vec<RouteKind>,
+    path_key: str, element_key: str, component_key: str, children_key: str, index_key: str, tag: str, rule: str,
 }
 /// The address a route file makes, and which exports answer it.
 pub struct RouteFile {
@@ -127,6 +128,12 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
     let index = "index"
     let segments: Vec<RouteSeg> = []
     let routers: Vec<RouteKind> = []
+    let path_key = ""
+    let element_key = ""
+    let component_key = ""
+    let children_key = ""
+    let index_key = ""
+    let tag = ""
     let seen: Vec<str> = []
     let it = whole
     loop {
@@ -141,14 +148,38 @@ fn route_table_doc(file: str, text: [u8]) -> RouteTable fails { grafel.rules.Bad
                 else if k == "index" { index = json_want_str(file, "'index'", f.value)? }
                 else if k == "segments" { segments = route_segments_of(file, "the table", f.value)? }
                 else if k == "routers" { routers = route_kinds_of(file, "the table", f.value)? }
+                else if k == "keys" {
+                    json_want_kind(file, "'keys'", f.value, std.json.Kind.Object, "an object")?
+                    let ks = f.value
+                    loop {
+                        match ks.next_field()? {
+                            .None => break,
+                            .Some(kf) => {
+                                let role = json_key(kf.key_raw)?
+                                let v = json_want_str(file, "'keys.$role'", kf.value)?
+                                if role == "path" { path_key = v }
+                                else if role == "element" { element_key = v }
+                                else if role == "component" { component_key = v }
+                                else if role == "children" { children_key = v }
+                                else if role == "index" { index_key = v }
+                                else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key role '$role'" } }
+                            }
+                        }
+                    }
+                }
+                else if k == "tag" { tag = json_want_str(file, "'tag'", f.value)? }
                 else { fail grafel.rules.BadRule { file: file.clone(), why: "unknown key '$k'" } }
             }
         }
     }
-    if package == "" || config == "" || routers.len() == 0 {
+    if tag != "" {
+        if package == "" || path_key == "" || element_key == "" || component_key == "" || children_key == "" || index_key == "" {
+            fail grafel.rules.BadRule { file: file.clone(), why: "an object route table needs 'package', 'keys' and 'tag'" }
+        }
+    } else if package == "" || config == "" || routers.len() == 0 {
         fail grafel.rules.BadRule { file: file.clone(), why: "a route table needs 'package', 'config' and 'routers'" }
     }
-    RouteTable { package, config, index, segments, routers }
+    RouteTable { package, config, index, segments, routers, path_key, element_key, component_key, children_key, index_key, tag, rule: "" }
 }
 
 /// Reads every `.routes` table of one language folder, sorted by file name.
@@ -166,6 +197,7 @@ pub fn read_route_tables(dir: str) -> Vec<RouteTable> needs { std.sys.Fs } fails
             std.json.Bad { at, .. } => fail grafel.rules.BadRule { file: n.clone(), why: "$n: not valid JSON at byte $at" },
             std.Malformed { .. } => fail grafel.rules.BadRule { file: n.clone(), why: "$n: not valid UTF-8" },
         }
+        t.rule = n[0..n.len() - 7].clone()
         out.push(t)
     }
     out
@@ -247,8 +279,10 @@ fn route_is_project_dir(t: RouteTable, root: str, rel: str, mut cache: RouteCach
 
 fn route_check_project_dir(t: RouteTable, base: str) -> bool needs { std.sys.Fs } {
     if route_read_file("$base/package.json") is .Some(_) { return true }
-    for e in route_list_dir(base) {
-        if e.name.starts_with(t.config.clone()) { return true }
+    if t.config != "" {
+        for e in route_list_dir(base) {
+            if e.name.starts_with(t.config.clone()) { return true }
+        }
     }
     false
 }
@@ -365,9 +399,11 @@ fn route_check_dir_has(t: RouteTable, root: str, d: str) -> bool needs { std.sys
         }
         .None => {}
     }
-    let dir = if d == "" { root.clone() } else { "$root/$d" }
-    for e in route_list_dir(dir) {
-        if e.name.starts_with(t.config.clone()) { return true }
+    if t.config != "" {
+        let dir = if d == "" { root.clone() } else { "$root/$d" }
+        for e in route_list_dir(dir) {
+            if e.name.starts_with(t.config.clone()) { return true }
+        }
     }
     false
 }

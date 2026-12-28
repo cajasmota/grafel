@@ -1,0 +1,5 @@
+name: React Router
+language: typescript
+type: web
+packages: [react-router-dom, react-router]
+uses: []

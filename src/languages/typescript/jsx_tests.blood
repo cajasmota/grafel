@@ -1,0 +1,29 @@
+namespace grafel.extract.typescript
+
+priv fn has_x(b: [u8]) -> bool {
+    for i in 0..b.len() { if b[i] == 'x' { return true } }
+    false
+}
+
+test "a returned JSX tree is not kept in the rows" {
+    provide { bloody.treesitter.TsFlat, std.sys.Host } {
+        let p = bloody.treesitter.Parser.open("grammars/built/tsx/v0.23.2")?
+        defer p.close()
+        let b = std.bytes.Bytes.new()
+        b.push_str("function App() {\n  return ")
+        for _ in 0..30 { b.push_str("<div title=\"x\">") }
+        b.push_str("page")
+        for _ in 0..30 { b.push_str("</div>") }
+        b.push_str(";\n}\n")
+        let src = b.into_vec()
+        let t = p.parse(src)?
+        let rs = rows(p, t, src)?
+        let total: u64 = 0
+        assert rs.len() > 0
+        for r in rs {
+            assert !has_x(r.a) && !has_x(r.b) && !has_x(r.c)
+            total += r.a.len() + r.b.len() + r.c.len()
+        }
+        assert total <= 30 * 32
+    }
+}

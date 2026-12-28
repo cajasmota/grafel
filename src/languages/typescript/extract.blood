@@ -190,8 +190,10 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
         if !html_tag(ids, t, src, n, callee) && !loads {
             let f = callee
             if t.kind(f) == ids.member { f = grafel.extract.common.field_child(t, f, ids.f_property) }
-            let b = if jsx_element(ids, t, n) { jsx_call(ids, t, src, callee) } else { expr(ids, t, src, n, 0) }
-            out.push(grafel.wire.Row { k: 'C', s: byte_start(t, f).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, f), el: 0, a: key_text(t, src, f), b, c: nothing() })
+            let jx = jsx_element(ids, t, n)
+            let b = if jx { jsx_call(ids, t, src, callee) } else { expr(ids, t, src, n, 0) }
+            let c = if jx { jsx_row_expr(ids, t, src, n) } else { nothing() }
+            out.push(grafel.wire.Row { k: 'C', s: byte_start(t, f).to_u32(), e: byte_end(t, n).to_u32(), l: line_of(t, f), el: 0, a: key_text(t, src, f), b, c })
         }
     } else if kk == caps.c_new {
         out.push(add(ids, t, n, 'N', txt(t, src, nd(slot, caps.c_new_type)), nothing(), nothing()))

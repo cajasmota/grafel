@@ -1,0 +1,61 @@
+* -ROUTES_TO-> NotFound  :15
+/ -ROUTES_TO-> Dashboard  :8
+/admin -ROUTES_TO-> Admin  :13
+/b -ROUTES_TO-> Admin  :19
+/clients/:id -ROUTES_TO-> ClientDetails  :10
+/component -ROUTES_TO-> Admin  :8
+/idx -ROUTES_TO-> IndexPage  :20
+/known -ROUTES_TO-> Known  :17
+/login -ROUTES_TO-> Login  :7
+/wrap -ROUTES_TO-> Guard  :16
+/wrap -ROUTES_TO-> Page  :16
+App -CALLS-> Login  :7
+App -CALLS-> outside ext:react-router-dom.Route.Route  :7
+App.jsx -IMPORTS-> components.jsx  :1
+App.jsx -IMPORTS-> outside ext:react-router-dom  :1
+config.js -CALLS-> PlainPage  :6
+field ROUTES.known: -  :5
+field config.js.routes: -  :0
+field routes.js.ROUTES: -  :0
+field routes.js.router: -  :0
+field routes.js.routes: -  :0
+file App.jsx  -:0
+file components.jsx  -:0
+file config.js  -:0
+file routes.js  -:0
+function Admin  app/src/components.jsx:13
+function App  app/src/App.jsx:4
+function ClientDetails  app/src/components.jsx:5
+function Dashboard  app/src/components.jsx:1
+function Guard  app/src/components.jsx:21
+function IndexPage  app/src/components.jsx:33
+function Known  app/src/components.jsx:29
+function Login  app/src/components.jsx:9
+function NotFound  app/src/components.jsx:17
+function Page  app/src/components.jsx:25
+function PlainPage  plain/src/config.js:1
+function Wrapped  app/src/components.jsx:37
+route *  app/src/routes.js:15  [react-router]
+route /  app/src/routes.js:8  [react-router]
+route /admin  app/src/routes.js:13  [react-router]
+route /b  app/src/routes.js:19  [react-router]
+route /clients/:id  app/src/routes.js:10  [react-router]
+route /component  app/src/App.jsx:8  [react-router]
+route /idx  app/src/routes.js:20  [react-router]
+route /known  app/src/routes.js:17  [react-router]
+route /login  app/src/App.jsx:7  [react-router]
+route /wrap  app/src/routes.js:16  [react-router]
+routes.js -CALLS-> Admin  :13
+routes.js -CALLS-> ClientDetails  :10
+routes.js -CALLS-> Guard  :16
+routes.js -CALLS-> IndexPage  :20
+routes.js -CALLS-> Known  :17
+routes.js -CALLS-> NotFound  :15
+routes.js -CALLS-> Page  :16
+routes.js -CALLS-> Wrapped  :18
+routes.js -CALLS-> outside ext:react-router-dom.createBrowserRouter.createBrowserRouter  :23
+routes.js -CALLS-> outside ext:react.createElement.createElement  :8
+routes.js -IMPORTS-> components.jsx  :1
+routes.js -IMPORTS-> outside ext:react  :1
+routes.js -IMPORTS-> outside ext:react-router-dom  :1
+type ROUTES  app/src/routes.js:5

@@ -1,0 +1,9 @@
+output: react-router.routes
+package: react-router-dom
+keys:
+  path: path
+  element: element
+  component: Component
+  children: children
+  index: index
+tag: Route

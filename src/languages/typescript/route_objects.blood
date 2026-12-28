@@ -1,0 +1,488 @@
+/// Route objects and JSX route elements of the object route tables.
+namespace grafel.resolve.typescript
+
+struct RouteObj { fields: Vec<(str, Vec<u8>)>, line: u32, pos: u32 }
+struct JsxObj { tag: Vec<u8>, fields: Vec<(str, Vec<u8>)>, children: Vec<u8>, line: u32, pos: u32 }
+
+priv fn route_u32(text: str) -> Option<u32> {
+    if text.len() == 0 || text.len() > 10 { return .None }
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    if n > 4294967295 { return .None }
+    .Some(n.to_u32())
+}
+
+priv fn route_try_line(text: str) -> Option<u32> {
+    if text.len() != 9 { return .None }
+    for i in 0..9 {
+        let c = text.byte(i)
+        if c < '0' || c > '9' { return .None }
+    }
+    route_u32(text)
+}
+
+priv fn route_obj_of(e: [u8], fb_line: u32, fb_pos: u32) -> Option<RouteObj> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'o' { return .None }
+    let parts = grafel.wire.split(e)?
+    let n = parts.len()
+    let line = fb_line
+    let pos = fb_pos
+    let end = n
+    if n > 0 {
+        let ls = parts.at(n - 1)
+        let txt = std.text.from_utf8_lossy(e[ls.from..ls.to])
+        match route_try_line(txt) {
+            .Some(x) => {
+                line = x
+                end -= 1
+            }
+            .None => {}
+        }
+    }
+    let fields: Vec<(str, Vec<u8>)> = []
+    let i: u64 = 0
+    while i + 1 < end {
+        let ks = parts.at(i)
+        let vs = parts.at(i + 1)
+        let key = std.text.from_utf8_lossy(e[ks.from..ks.to])
+        fields.push((key, e[vs.from..vs.to].to_vec()))
+        i += 2
+    }
+    .Some(RouteObj { fields, line, pos })
+}
+
+priv fn route_jsx_of(e: [u8], fb_line: u32, fb_pos: u32) -> Option<JsxObj> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'x' { return .None }
+    let parts = grafel.wire.split(e)?
+    if parts.len() < 4 { return .None }
+    let ts = parts.at(0)
+    let ps = parts.at(1)
+    let text = std.text.from_utf8_lossy(e[ps.from..ps.to])
+    let line = match route_try_line(text) { .Some(x) => x, .None => fb_line }
+    let pos = fb_pos
+    let cs = parts.at(2)
+    let n = number(e[cs.from..cs.to])
+    let fields: Vec<(str, Vec<u8>)> = []
+    let i: u64 = 0
+    while i < n {
+        let ki = 3 + 2 * i
+        let vi = ki + 1
+        if vi >= parts.len() - 1 { break }
+        let ks = parts.at(ki)
+        let vs = parts.at(vi)
+        fields.push((std.text.from_utf8_lossy(e[ks.from..ks.to]), e[vs.from..vs.to].to_vec()))
+        i += 1
+    }
+    let ls = parts.at(parts.len() - 1)
+    .Some(JsxObj { tag: e[ts.from..ts.to].to_vec(), fields, children: e[ls.from..ls.to].to_vec(), line, pos })
+}
+
+priv fn route_field(fields: [(str, Vec<u8>)], key: str) -> Option<Vec<u8>> {
+    if key == "" { return .None }
+    for i in 0..fields.len() {
+        if fields[i].0 == key { return .Some(fields[i].1.clone()) }
+    }
+    .None
+}
+
+priv fn route_find_expr(mut r: R, fi: u32, name: str, depth: u32) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    if depth > 8 || fi >= r.p.files.len().to_u32() { return .None }
+    let at = r.p.files[fi.to_u64()].off
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'F' && x.k != 'V' { continue }
+        if std.text.from_utf8_lossy(x.a) != name { continue }
+        if x.c.len() == 0 || (x.c.len() == 1 && x.c[0] == '?') { continue }
+        return .Some(x.c.clone())
+    }
+    .None
+}
+
+priv fn route_binding_of(mut r: R, name: str) -> (u32, str) {
+    let b = binding(r, r.fi, name)
+    if b.lib == "" && b.f != grafel.types.NONE && b.name != "*" { return (b.f, b.name.clone()) }
+    (r.fi, name.clone())
+}
+
+priv fn route_object_expr(mut r: R, e: [u8], depth: u32) -> Option<Vec<u8>> fails { grafel.wire.Corrupt } {
+    if depth > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == 'o' { return .Some(e.to_vec()) }
+    let p = grafel.wire.split(e)?
+    if tag == 'f' {
+        if p.len() < 2 { return .None }
+        let rs = p.at(0)
+        let ns = p.at(1)
+        let member = std.text.from_utf8_lossy(e[ns.from..ns.to])
+        let .Some(obj) = route_object_expr(mut r, e[rs.from..rs.to], depth + 1)? else { return .None }
+        let .Some(fields) = route_obj_of(obj.view_of(), 0, 0)? else { return .None }
+        let val = route_field(fields.fields, member)?
+        return route_object_expr(mut r, val.view_of(), depth + 1)?
+    }
+    if tag == 'v' {
+        if p.len() < 1 { return .None }
+        let ns = p.at(0)
+        let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
+        let (fi, en) = route_binding_of(mut r, name)
+        let .Some(val) = route_find_expr(mut r, fi, en, depth + 1)? else { return .None }
+        return route_object_expr(mut r, val.view_of(), depth + 1)?
+    }
+    .None
+}
+
+priv fn route_const_own(mut r: R, e: [u8], depth: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if depth > 8 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    let p = grafel.wire.split(e)?
+    if tag == 'S' {
+        if p.len() > 0 {
+            let s = p.at(0)
+            return .Some(std.text.from_utf8_lossy(e[s.from..s.to]))
+        }
+        return .None
+    }
+    if tag == '+' {
+        if p.len() < 2 { return .None }
+        let a = p.at(0)
+        let b = p.at(1)
+        let left = route_const_own(mut r, e[a.from..a.to], depth + 1)?
+        let right = route_const_own(mut r, e[b.from..b.to], depth + 1)?
+        return .Some("$left$right")
+    }
+    if tag == 'f' {
+        if p.len() < 2 { return .None }
+        let rs = p.at(0)
+        let ns = p.at(1)
+        let member = std.text.from_utf8_lossy(e[ns.from..ns.to])
+        let .Some(obj) = route_object_expr(mut r, e[rs.from..rs.to], depth + 1)? else { return .None }
+        let .Some(fields) = route_obj_of(obj.view_of(), 0, 0)? else { return .None }
+        let val = route_field(fields.fields, member)?
+        return route_const_own(mut r, val.view_of(), depth + 1)?
+    }
+    if tag == 'v' {
+        if p.len() < 1 { return .None }
+        let ns = p.at(0)
+        let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
+        let (fi, en) = route_binding_of(mut r, name)
+        let .Some(val) = route_find_expr(mut r, fi, en, depth + 1)? else { return .None }
+        return route_const_own(mut r, val.view_of(), depth + 1)?
+    }
+    .None
+}
+
+priv fn route_const_string(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    if e[0] == 'S' { return route_const_own(mut r, e, 0)? }
+    match consts(mut r, e, pos, 0)? {
+        .Some(v) => if v.len() == 1 { return .Some(v[0].clone()) },
+        .None => {}
+    }
+    route_const_own(mut r, e, 0)?
+}
+
+priv fn route_call_node(mut r: R, pl: Plan, recv: [u8], name: str, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if name == "" { return .None }
+    let c = call_target(mut r, recv, name, pos)?
+    if c.hit is .Some(h) { return .Some(pl.fun[h.t.to_u64()][h.m.to_u64()]) }
+    .None
+}
+
+priv fn route_add_comp(mut out: Vec<u32>, n: u32) {
+    if !out.contains(n) { out.push(n) }
+}
+
+priv fn route_tag_target(mut r: R, pl: Plan, tag_expr: [u8], pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if tag_expr.len() < 2 || tag_expr[0] != 'c' { return .None }
+    let p = grafel.wire.split(tag_expr)?
+    if p.len() < 2 { return .None }
+    let rv = p.at(0)
+    let nv = p.at(1)
+    let name = std.text.from_utf8_lossy(tag_expr[nv.from..nv.to])
+    route_call_node(mut r, pl, tag_expr[rv.from..rv.to], name, pos)?
+}
+
+priv fn route_tag_name(tag_expr: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
+    if tag_expr.len() < 2 || tag_expr[0] != 'c' { return .None }
+    let p = grafel.wire.split(tag_expr)?
+    if p.len() < 2 { return .None }
+    let rv = p.at(0)
+    if rv.from != rv.to { return .None }
+    let nv = p.at(1)
+    .Some(std.text.from_utf8_lossy(tag_expr[nv.from..nv.to]))
+}
+
+priv fn route_components(mut r: R, pl: Plan, e: [u8], pos: u32, mut out: Vec<u32>) fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
+    let tag = e[0]
+    let p = grafel.wire.split(e)?
+    if tag == 'v' {
+        if p.len() > 0 {
+            let s = p.at(0)
+            let name = std.text.from_utf8_lossy(e[s.from..s.to])
+            match route_call_node(mut r, pl, [], name, pos)? {
+                .Some(n) => route_add_comp(mut out, n),
+                .None => {}
+            }
+        }
+    } else if tag == 'f' {
+        if p.len() >= 2 {
+            let rs = p.at(0)
+            let ns = p.at(1)
+            let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
+            match route_call_node(mut r, pl, e[rs.from..rs.to], name, pos)? {
+                .Some(n) => route_add_comp(mut out, n),
+                .None => {}
+            }
+        }
+    } else if tag == 'c' {
+        if p.len() >= 2 {
+            let rv = p.at(0)
+            let nv = p.at(1)
+            let name = std.text.from_utf8_lossy(e[nv.from..nv.to])
+            match route_call_node(mut r, pl, e[rv.from..rv.to], name, pos)? {
+                .Some(n) => route_add_comp(mut out, n),
+                .None => {}
+            }
+            for i in 2..p.len() {
+                let s = p.at(i)
+                route_components(mut r, pl, e[s.from..s.to], pos, mut out)?
+            }
+        }
+    } else if tag == 'x' {
+        if p.len() >= 4 {
+            let ts = p.at(0)
+            match route_tag_target(mut r, pl, e[ts.from..ts.to], pos)? {
+                .Some(n) => route_add_comp(mut out, n),
+                .None => {}
+            }
+            let cs = p.at(p.len() - 1)
+            route_components(mut r, pl, e[cs.from..cs.to], pos, mut out)?
+        }
+    } else if tag == '[' {
+        for i in 0..p.len() {
+            let s = p.at(i)
+            route_components(mut r, pl, e[s.from..s.to], pos, mut out)?
+        }
+    } else if tag == '|' || tag == '+' {
+        for i in 0..p.len() {
+            let s = p.at(i)
+            route_components(mut r, pl, e[s.from..s.to], pos, mut out)?
+        }
+    } else if tag == 'g' {
+        if p.len() >= 2 {
+            let s = p.at(1)
+            route_components(mut r, pl, e[s.from..s.to], pos, mut out)?
+        }
+    } else if tag == 'w' || tag == 'a' {
+        if p.len() >= 1 {
+            let s = p.at(0)
+            route_components(mut r, pl, e[s.from..s.to], pos, mut out)?
+        }
+    }
+}
+
+priv fn route_trim_slash(s: str) -> str {
+    let x = s.clone()
+    while x.len() > 1 && x.ends_with("/") { x = x[0..x.len() - 1].clone() }
+    x
+}
+
+priv fn route_join(parent: str, raw: str) -> str {
+    let base = if parent == "" { "/".clone() } else { parent.clone() }
+    if raw == "" { return base }
+    if raw == "*" {
+        if base == "/" { return "*" }
+        let left = route_trim_slash(base.clone())
+        return "$left/*"
+    }
+    if raw.starts_with("/") {
+        if raw.len() > 1 && raw.ends_with("/") { return raw[0..raw.len() - 1].clone() }
+        return raw.clone()
+    }
+    if base == "/" { return "/$raw" }
+    let left = route_trim_slash(base.clone())
+    "$left/$raw"
+}
+
+priv fn route_object_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
+    fields: Vec<(str, Vec<u8>)>, line: u32, pos: u32, parent: str,
+    mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt }
+{
+    let ce = route_field(fields.view_of(), t.element_key)
+    let cc = route_field(fields.view_of(), t.component_key)
+    let ch = route_field(fields.view_of(), t.children_key)
+    let has_comp = ce is .Some(_) || cc is .Some(_)
+    if !has_comp && ch is .None { return }
+    let raw = ""
+    let pf = route_field(fields.view_of(), t.path_key)
+    if pf is .Some(pe) {
+        if pe.len() == 0 || (pe.len() == 1 && pe[0] == '?') {
+            st.unresolved += 1
+            return
+        }
+        match route_const_string(mut r, pe.view_of(), pos)? {
+            .Some(x) => raw = x,
+            .None => return,
+        }
+    }
+    let addr = route_join(parent.clone(), raw)
+    let comps: Vec<u32> = []
+    if ce is .Some(x) { route_components(mut r, pl, x.view_of(), pos, mut comps)? }
+    if cc is .Some(x) { route_components(mut r, pl, x.view_of(), pos, mut comps)? }
+    if comps.len() > 0 {
+        let fresh: Vec<u32> = []
+        for c in comps {
+            if !fresh.contains(c) && !seen.contains((addr.clone(), c, line)) { fresh.push(c) }
+        }
+        if fresh.len() > 0 {
+            let idx = o.ents.len().to_u32()
+            o.ents.push(grafel.linkout.LEnt { kind: 6, shared: false, name: addr.clone(), rule: t.rule.clone(), line })
+            let pending = grafel.linkout.PENDING + idx
+            for c in fresh {
+                seen.insert((addr.clone(), c, line), true)
+                grafel.linkout.out_link(mut o, pending, c, 6, 16, line)
+                grafel.linkrules.hit_rule(mut st.rules, t.rule.clone())
+            }
+        }
+    }
+    if ch is .Some(che) {
+        route_children(mut r, pl, path, t, che.view_of(), addr, line, pos, mut o, mut seen, mut st)?
+    }
+}
+
+priv fn route_jsx_go(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
+    e: [u8], parent: str, fb_line: u32, fb_pos: u32,
+    mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt }
+{
+    let .Some(js) = route_jsx_of(e, fb_line, fb_pos)? else { return }
+    let name = route_tag_name(js.tag.view_of())?
+    if name is .Some(nm) {
+        if nm == t.tag {
+            let fields = js.fields
+            let ch = route_field(fields.view_of(), t.children_key)
+            if ch is .None && t.children_key != "" {
+                fields.push((t.children_key.clone(), js.children.clone()))
+            }
+            route_object_go(mut r, pl, path, t, fields, js.line, js.pos, parent, mut o, mut seen, mut st)?
+            return
+        }
+    }
+    route_children(mut r, pl, path, t, js.children.view_of(), parent, js.line, js.pos, mut o, mut seen, mut st)?
+}
+
+priv fn route_child_expr(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
+    e: [u8], parent: str, fb_line: u32, fb_pos: u32,
+    mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt }
+{
+    if e.len() == 0 { return }
+    if e.len() == 1 && e[0] == '?' {
+        st.unresolved += 1
+        return
+    }
+    if e[0] == 'o' {
+        match route_obj_of(e, fb_line, fb_pos)? {
+            .Some(obj) => route_object_go(mut r, pl, path, t, obj.fields, obj.line, obj.pos, parent, mut o, mut seen, mut st)?,
+            .None => {}
+        }
+    } else if e[0] == 'x' {
+        route_jsx_go(mut r, pl, path, t, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+    } else if e[0] == '[' {
+        route_children(mut r, pl, path, t, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+    }
+}
+
+priv fn route_children(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
+    e: [u8], parent: str, fb_line: u32, fb_pos: u32,
+    mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt }
+{
+    if e.len() == 0 { return }
+    if e.len() == 1 && e[0] == '?' {
+        st.unresolved += 1
+        return
+    }
+    if e[0] == '[' {
+        let p = grafel.wire.split(e)?
+        for i in 0..p.len() {
+            let s = p.at(i)
+            route_child_expr(mut r, pl, path.clone(), t, e[s.from..s.to], parent.clone(), fb_line, fb_pos, mut o, mut seen, mut st)?
+        }
+    } else {
+        route_child_expr(mut r, pl, path, t, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+    }
+}
+
+priv fn route_scan_expr(mut r: R, pl: Plan, path: str, t: grafel.linkrules.RouteTable,
+    e: [u8], parent: str, fb_line: u32, fb_pos: u32,
+    mut o: grafel.linkout.LOut, mut seen: Map<(str, u32, u32), bool>, mut st: Stats)
+    fails { grafel.wire.Corrupt }
+{
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
+    let tag = e[0]
+    if tag == '[' || tag == 'o' || tag == 'x' {
+        route_child_expr(mut r, pl, path, t, e, parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+        return
+    }
+    let p = grafel.wire.split(e)?
+    if tag == 'c' {
+        for i in 2..p.len() {
+            let s = p.at(i)
+            route_scan_expr(mut r, pl, path.clone(), t, e[s.from..s.to], parent.clone(), fb_line, fb_pos, mut o, mut seen, mut st)?
+        }
+    } else if tag == 'L' {
+        if p.len() >= 2 {
+            let s = p.at(1)
+            route_scan_expr(mut r, pl, path, t, e[s.from..s.to], parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+        }
+    } else if tag == 'w' || tag == 'a' {
+        if p.len() >= 1 {
+            let s = p.at(0)
+            route_scan_expr(mut r, pl, path, t, e[s.from..s.to], parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+        }
+    } else if tag == 'g' {
+        if p.len() >= 2 {
+            let s = p.at(1)
+            route_scan_expr(mut r, pl, path, t, e[s.from..s.to], parent, fb_line, fb_pos, mut o, mut seen, mut st)?
+        }
+    } else if tag == '|' || tag == '+' {
+        for i in 0..p.len() {
+            let s = p.at(i)
+            route_scan_expr(mut r, pl, path.clone(), t, e[s.from..s.to], parent.clone(), fb_line, fb_pos, mut o, mut seen, mut st)?
+        }
+    }
+}
+
+pub fn route_object_links(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTable], path: str, rows: [grafel.wire.Row],
+    mut cache: grafel.linkrules.RouteCache, mut o: grafel.linkout.LOut, mut st: Stats)
+    needs { std.sys.Fs } fails { grafel.wire.Corrupt }
+{
+    for ti in 0..tables.len() {
+        let t = tables[ti]
+        if t.tag == "" || t.path_key == "" { continue }
+        if !grafel.linkrules.route_in_project(t, r.root.clone(), grafel.files.parent(path.clone()), mut cache) { continue }
+        let seen: Map<(str, u32, u32), bool> = []
+        for i in 0..rows.len() {
+            let x = rows[i]
+            let k = x.k
+            if k == 'F' || k == 'V' {
+                route_scan_expr(mut r, pl, path.clone(), t, x.c.view_of(), "", x.l, x.s, mut o, mut seen, mut st)?
+            } else if k == 'C' {
+                if std.text.from_utf8_lossy(x.a) == t.tag && x.c.len() > 0 && x.c[0] == 'x' {
+                    route_child_expr(mut r, pl, path.clone(), t, x.c.view_of(), "", x.l, x.s, mut o, mut seen, mut st)?
+                } else {
+                    route_scan_expr(mut r, pl, path.clone(), t, x.b.view_of(), "", x.l, x.s, mut o, mut seen, mut st)?
+                }
+            }
+        }
+    }
+}

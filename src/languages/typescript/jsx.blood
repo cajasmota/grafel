@@ -49,3 +49,186 @@ priv fn has_jsx(ids: Kinds, t: bloody.treesitter.Tree) -> bool {
     for j in 0..t.count().to_u64() { if jsx_element(ids, t, j.to_u32()) { return true } }
     false
 }
+
+/// Most JSX element levels a route value expression keeps.
+priv const JSX_VALUE_DEPTH: u32 = 4
+/// Most JSX elements one route value expression keeps.
+priv const JSX_VALUE_ELEMS: u64 = 16
+
+struct JsxBudget { left: u64 }
+
+priv fn jsx_element_node(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let k = t.kind(n)
+    if k == ids.jsx_self || k == ids.jsx_open { return n }
+    if k != ids.jsx_element { return bloody.treesitter.NONE }
+    for c in named_of(t, n) {
+        if t.kind(c) == ids.jsx_open { return c }
+    }
+    bloody.treesitter.NONE
+}
+
+priv fn jsx_whole(ids: Kinds, t: bloody.treesitter.Tree, n: u32) -> u32 {
+    let k = t.kind(n)
+    if k == ids.jsx_self || k == ids.jsx_element { return n }
+    if k == ids.jsx_open {
+        let p = par(t, n)
+        if p != bloody.treesitter.NONE && t.kind(p) == ids.jsx_element { return p }
+        return n
+    }
+    bloody.treesitter.NONE
+}
+
+priv fn jsx_tag_name(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let open = jsx_element_node(ids, t, n)
+    if open == bloody.treesitter.NONE { return [] }
+    let nm = first_or(named_of(t, open))
+    if nm == bloody.treesitter.NONE { return [] }
+    txt(t, src, nm)
+}
+
+priv fn jsx_parent_element(ids: Kinds, t: bloody.treesitter.Tree, whole: u32) -> u32 {
+    let p = par(t, whole)
+    while p != bloody.treesitter.NONE {
+        let k = t.kind(p)
+        if k == ids.jsx_element || k == ids.jsx_self || k == ids.jsx_open { return p }
+        p = par(t, p)
+    }
+    bloody.treesitter.NONE
+}
+
+priv fn jsx_same_tag(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], a: u32, b: u32) -> bool {
+    let x = jsx_tag_name(ids, t, src, a)
+    if x.len() == 0 { return false }
+    let y = jsx_tag_name(ids, t, src, b)
+    y.len() > 0 && grafel.extract.common.bytes_eq(x, y)
+}
+
+priv fn jsx_attr_expr_ok(ids: Kinds, t: bloody.treesitter.Tree, v: u32) -> bool {
+    if v == bloody.treesitter.NONE || t.kind(v) != ids.jsx_expression { return false }
+    let inner = named_of(t, v)
+    if inner.len() == 0 { return false }
+    let k = t.kind(inner[0])
+    k == ids.jsx_self || k == ids.jsx_element || k == ids.jsx_open ||
+        k == ids.identifier || k == ids.member || k == ids.string_lit
+}
+
+priv fn jsx_has_expr_attr(ids: Kinds, t: bloody.treesitter.Tree, whole: u32) -> bool {
+    let open = jsx_element_node(ids, t, whole)
+    if open == bloody.treesitter.NONE { return false }
+    for c in named_of(t, open) {
+        if t.kind(c) != ids.jsx_attribute { continue }
+        let ns = named_of(t, c)
+        if ns.len() > 1 && jsx_attr_expr_ok(ids, t, ns[1]) { return true }
+    }
+    false
+}
+
+priv fn jsx_has_same_tag_child(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], whole: u32) -> bool {
+    if t.kind(whole) != ids.jsx_element { return false }
+    for c in named_of(t, whole) {
+        let k = t.kind(c)
+        if (k == ids.jsx_self || k == ids.jsx_element) && jsx_same_tag(ids, t, src, whole, c) { return true }
+    }
+    false
+}
+
+/// An element as an object value: tags and child elements only, without attributes, up to the size limit.
+priv fn jsx_value_at(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u32, mut b: JsxBudget) -> Vec<u8> {
+    if d >= JSX_VALUE_DEPTH || b.left == 0 { return b"?".to_vec() }
+    let open = jsx_element_node(ids, t, n)
+    if open == bloody.treesitter.NONE { return b"?".to_vec() }
+    let name = first_or(named_of(t, open))
+    if name == bloody.treesitter.NONE { return b"?".to_vec() }
+    b.left -= 1
+    let children: Vec<Vec<u8>> = []
+    if t.kind(n) == ids.jsx_element {
+        for c in named_of(t, n) {
+            let k = t.kind(c)
+            if k != ids.jsx_self && k != ids.jsx_element { continue }
+            if d + 1 >= JSX_VALUE_DEPTH || b.left == 0 { continue }
+            children.push(jsx_value_at(ids, t, src, c, d + 1, mut b))
+        }
+    }
+    let parts: Vec<Vec<u8>> = [jsx_call(ids, t, src, name), digits9(line_of(t, n).to_u64()), b"0".to_vec(), grafel.wire.op('[', children)]
+    grafel.wire.op('x', parts)
+}
+
+/// The expression of JSX as the value of an object key.
+pub fn jsx_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let b = JsxBudget { left: JSX_VALUE_ELEMS }
+    jsx_value_at(ids, t, src, n, 0, mut b)
+}
+
+priv fn jsx_value_ok(x: [u8]) -> bool {
+    if x.len() == 0 { return false }
+    let tag = x[0]
+    tag == 'S' || tag == 'v' || tag == 'f' || tag == 'x' || tag == '+'
+}
+
+priv fn jsx_row_attr_value(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], v: u32) -> Option<Vec<u8>> {
+    if v == bloody.treesitter.NONE { return .Some(grafel.wire.op('S', [b"true"])) }
+    if t.kind(v) == ids.jsx_expression {
+        let inner = named_of(t, v)
+        if inner.len() == 0 { return .Some(grafel.wire.op('S', [b"true"])) }
+        let e = inner[0]
+        let k = t.kind(e)
+        if k == ids.jsx_self || k == ids.jsx_element || k == ids.jsx_open {
+            return .Some(jsx_value(ids, t, src, e))
+        }
+        let x = expr(ids, t, src, e, 0)
+        if jsx_value_ok(x.view_of()) { return .Some(x) }
+        return .None
+    }
+    let k = t.kind(v)
+    if k == ids.jsx_self || k == ids.jsx_element || k == ids.jsx_open {
+        return .Some(jsx_value(ids, t, src, v))
+    }
+    let x = expr(ids, t, src, v, 0)
+    if jsx_value_ok(x.view_of()) { return .Some(x) }
+    .None
+}
+
+/// The element expression a call row keeps: attributes with a text, name or element, and children of its own tag.
+priv fn jsx_row_of(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let open = jsx_element_node(ids, t, n)
+    if open == bloody.treesitter.NONE { return b"?".to_vec() }
+    let name = first_or(named_of(t, open))
+    if name == bloody.treesitter.NONE { return b"?".to_vec() }
+    let pairs: Vec<(Vec<u8>, Vec<u8>)> = []
+    for c in named_of(t, open) {
+        if t.kind(c) != ids.jsx_attribute { continue }
+        let ns = named_of(t, c)
+        if ns.len() == 0 { continue }
+        let v: u32 = if ns.len() > 1 { ns[1] } else { bloody.treesitter.NONE }
+        match jsx_row_attr_value(ids, t, src, v) {
+            .Some(x) => pairs.push((key_text(t, src, ns[0]), x)),
+            .None => {}
+        }
+    }
+    let children: Vec<Vec<u8>> = []
+    if t.kind(n) == ids.jsx_element {
+        for c in named_of(t, n) {
+            let k = t.kind(c)
+            if (k == ids.jsx_self || k == ids.jsx_element) && jsx_same_tag(ids, t, src, n, c) {
+                children.push(jsx_row_of(ids, t, src, c))
+            }
+        }
+    }
+    let parts: Vec<Vec<u8>> = [jsx_call(ids, t, src, name), digits9(line_of(t, n).to_u64()), std.bytes.of_str("${pairs.len()}")]
+    for pair in move pairs {
+        parts.push(pair.0)
+        parts.push(pair.1)
+    }
+    parts.push(grafel.wire.op('[', children))
+    grafel.wire.op('x', parts)
+}
+
+/// The expression kept in the call row of a JSX element, when a route can read it there.
+pub fn jsx_row_expr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let whole = jsx_whole(ids, t, n)
+    if whole == bloody.treesitter.NONE { return [] }
+    let parent = jsx_parent_element(ids, t, whole)
+    if parent != bloody.treesitter.NONE && jsx_same_tag(ids, t, src, parent, whole) { return [] }
+    if !jsx_has_expr_attr(ids, t, whole) && !jsx_has_same_tag_child(ids, t, src, whole) { return [] }
+    jsx_row_of(ids, t, src, whole)
+}

@@ -1,5 +1,15 @@
 namespace grafel.extract.typescript
 
+/// Nine decimal digits, so that a moved line is taken out by `without_places`.
+pub fn digits9(n: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let d = grafel.wire.dec(n)
+    let pad = if d.len() < 9 { 9 - d.len() } else { 0 }
+    for _ in 0..pad { out.push_byte('0') }
+    out.push_bytes(d)
+    out.into_vec()
+}
+
 priv fn nd(slot: [u32], id: u32) -> u32 {
     slot[id.to_u64()]
 }
