@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, TreeRepository } from 'typeorm';
 import { Template, Version } from './versions.entity';
 
 type Row = { name: string };
@@ -48,7 +48,27 @@ export class TransactionsService {
 
   async viaRunner() {
     const runner = this.dataSource.createQueryRunner();
+    await runner.manager.save(Template, { id: 1 });
     return runner.query('UPDATE clients SET name = $1', ['x']);
+  }
+
+  async direct() {
+    return this.dataSource.manager.find(Version);
+  }
+
+  async inherited(tree: TreeRepository<Version>) {
+    return tree.manager.find(Version);
+  }
+
+  async asCall() {
+    const runner = this.dataSource.createQueryRunner();
+    return runner.manager().save(Template, { id: 2 });
+  }
+
+  async destructured() {
+    const runner = this.dataSource.createQueryRunner();
+    const { manager } = runner;
+    return manager.save(Template, { id: 3 });
   }
 
   async managerSwap() {

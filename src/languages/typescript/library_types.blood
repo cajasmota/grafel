@@ -23,6 +23,26 @@ fn library_member_functions(r: R, t: grafel.types.Typ, member: str) -> bool {
     }
 }
 
+/// The type a member of a library type holds, when the table gives one (`members: {name: Type}`), followed through `extends`.
+fn lib_member_value(r: R, t: grafel.types.Typ, name: str, d: u64) -> Option<grafel.types.Typ> {
+    if d > 6 || t.l == "" { return .None }
+    match r.p.lib.get_view(t.l.clone()) {
+        .None => .None,
+        .Some(l) => {
+            let b = grafel.types.bind(l.params, t.a.clone())
+            let key = "@member/$name"
+            if l.methods.get_view(key) is .Some(s) {
+                if s != "functions" { return .Some(grafel.types.subst(grafel.types.lib_typ(s.to_owned()), b.clone())) }
+            }
+            for i in 0..l.extends.len() {
+                let sup = grafel.types.subst(grafel.types.lib_typ(l.extends[i].clone()), b.clone())
+                if lib_member_value(r, sup, name.clone(), d + 1) is .Some(v) { return .Some(v) }
+            }
+            .None
+        }
+    }
+}
+
 fn element(mut r: R, t: grafel.types.Typ) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = chain(mut r, t)?
     for i in 0..c.libs.len() {

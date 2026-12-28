@@ -90,12 +90,21 @@ SimpleOrdersService.constructor -CALLS-> outside ext:@nestjs/typeorm.InjectRepos
 SimpleOrdersService.first -CALLS-> outside ext:typeorm.Repository.find  :42
 SimpleOrdersService.first -READS-> orders  :42
 Template -MAPS_TO-> templates  :7
-TransactionsService.builder -CALLS-> outside ext:typeorm.DataSource.createQueryBuilder  :63
+TransactionsService.asCall -CALLS-> outside ext:typeorm.DataSource.createQueryRunner  :64
+TransactionsService.asCall -CALLS-> outside ext:typeorm.QueryRunner.manager  :65
+TransactionsService.builder -CALLS-> outside ext:typeorm.DataSource.createQueryBuilder  :83
 TransactionsService.bulkDelete -CALLS-> outside ext:typeorm.DataSource.query  :23
 TransactionsService.bulkDelete -WRITES-> buildings  :23
-TransactionsService.managerSwap -CALLS-> outside ext:typeorm.EntityManager.query  :55
-TransactionsService.managerSwap -CALLS-> outside ext:typeorm.EntityManager.transaction  :55
-TransactionsService.managerSwap -WRITES-> sessions  :55
+TransactionsService.destructured -CALLS-> outside ext:typeorm.DataSource.createQueryRunner  :69
+TransactionsService.destructured -CALLS-> outside ext:typeorm.EntityManager.save  :71
+TransactionsService.destructured -WRITES-> templates  :71
+TransactionsService.direct -CALLS-> outside ext:typeorm.EntityManager.find  :56
+TransactionsService.direct -READS-> versions  :56
+TransactionsService.inherited -CALLS-> outside ext:typeorm.EntityManager.find  :60
+TransactionsService.inherited -READS-> versions  :60
+TransactionsService.managerSwap -CALLS-> outside ext:typeorm.EntityManager.query  :75
+TransactionsService.managerSwap -CALLS-> outside ext:typeorm.EntityManager.transaction  :75
+TransactionsService.managerSwap -WRITES-> sessions  :75
 TransactionsService.names -CALLS-> outside ext:typeorm.DataSource.query  :27
 TransactionsService.names -READS-> clients  :27
 TransactionsService.purge -CALLS-> outside ext:typeorm.DataSource.query  :31
@@ -110,11 +119,13 @@ TransactionsService.swap -CALLS-> outside ext:typeorm.EntityManager.save  :37
 TransactionsService.swap -CALLS-> outside ext:typeorm.Repository.findOne  :36
 TransactionsService.swap -READS-> versions  :36
 TransactionsService.swap -WRITES-> templates  :37
-TransactionsService.unrelated -CALLS-> Cache.query  :59
-TransactionsService.unrelated -CREATES-> Cache  :59
+TransactionsService.unrelated -CALLS-> Cache.query  :79
+TransactionsService.unrelated -CREATES-> Cache  :79
 TransactionsService.viaRunner -CALLS-> outside ext:typeorm.DataSource.createQueryRunner  :50
-TransactionsService.viaRunner -CALLS-> outside ext:typeorm.QueryRunner.query  :51
-TransactionsService.viaRunner -WRITES-> clients  :51
+TransactionsService.viaRunner -CALLS-> outside ext:typeorm.EntityManager.save  :51
+TransactionsService.viaRunner -CALLS-> outside ext:typeorm.QueryRunner.query  :52
+TransactionsService.viaRunner -WRITES-> clients  :52
+TransactionsService.viaRunner -WRITES-> templates  :51
 Version -MAPS_TO-> versions  :4
 customer.schema.ts -CALLS-> outside ext:@nestjs/mongoose.SchemaFactory.createForClass  :10
 customer.schema.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
@@ -124,6 +135,7 @@ customers.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
 customers.service.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 customers.service.ts -IMPORTS-> outside ext:mongoose  :1
 fact OrderJobs.configure when = */5 * * * *
+fact TransactionsService.asCall calls left out = 1
 fact TransactionsService.builder calls left out = 3
 fact audit-queue qname = cdk:name:queue:audit-queue
 fact orders-queue qname = cdk:name:queue:orders-queue
@@ -195,15 +207,19 @@ function OrdersService.updateOne  src/orders/orders.service.ts:28
 function OrdersService.upsertOne  src/orders/orders.service.ts:29
 function SimpleOrdersService.constructor  src/orders/orders.service.ts:40
 function SimpleOrdersService.first  src/orders/orders.service.ts:42
-function TransactionsService.builder  src/transactions/transactions.service.ts:62
+function TransactionsService.asCall  src/transactions/transactions.service.ts:63
+function TransactionsService.builder  src/transactions/transactions.service.ts:82
 function TransactionsService.bulkDelete  src/transactions/transactions.service.ts:22
 function TransactionsService.constructor  src/transactions/transactions.service.ts:17
-function TransactionsService.managerSwap  src/transactions/transactions.service.ts:54
+function TransactionsService.destructured  src/transactions/transactions.service.ts:68
+function TransactionsService.direct  src/transactions/transactions.service.ts:55
+function TransactionsService.inherited  src/transactions/transactions.service.ts:59
+function TransactionsService.managerSwap  src/transactions/transactions.service.ts:74
 function TransactionsService.names  src/transactions/transactions.service.ts:26
 function TransactionsService.purge  src/transactions/transactions.service.ts:30
 function TransactionsService.serial  src/transactions/transactions.service.ts:43
 function TransactionsService.swap  src/transactions/transactions.service.ts:34
-function TransactionsService.unrelated  src/transactions/transactions.service.ts:58
+function TransactionsService.unrelated  src/transactions/transactions.service.ts:78
 function TransactionsService.viaRunner  src/transactions/transactions.service.ts:49
 order-jobs.ts -IMPORTS-> outside ext:@nestjs/common  :1
 order-jobs.ts -IMPORTS-> outside ext:pg-boss  :1
@@ -220,7 +236,7 @@ table collection:customers  -:5  [mongoose-collection]
 table invoice  -:10  [typeorm-table]
 table locks  -:45  [typeorm-sql-writes]
 table orders  -:4  [typeorm-table]
-table sessions  -:55  [typeorm-sql-writes]
+table sessions  -:75  [typeorm-sql-writes]
 table templates  -:7  [typeorm-table]
 table versions  -:4  [typeorm-table]
 topic audit-queue  -:0

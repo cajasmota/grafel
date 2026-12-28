@@ -1,6 +1,7 @@
 "typeorm.Repository":
   params:
     - "E"
+  members: {manager: "typeorm.EntityManager"}
   methods:
     "create": "E"
     "save": "Promise<E>"
@@ -24,6 +25,10 @@
     "existsBy": "Promise<boolean>"
     "createQueryBuilder": "typeorm.SelectQueryBuilder<E>"
     "query": "Promise<any>"
+"typeorm.TreeRepository":
+  params:
+    - "E"
+  extends: ["typeorm.Repository<E>"]
 "typeorm.SelectQueryBuilder":
   params:
     - "E"
@@ -65,17 +70,14 @@
     "query": "Promise<any>"
     "transaction": "Promise<any>|typeorm.EntityManager"
 "typeorm.DataSource":
+  members: {manager: "typeorm.EntityManager"}
   methods:
     "getRepository": "typeorm.Repository<$T>"
     "getTreeRepository": "typeorm.Repository<$T>"
-    "manager": "typeorm.EntityManager"
     "query": "Promise<any>"
     "transaction": "Promise<any>|typeorm.EntityManager"
     "createQueryRunner": "typeorm.QueryRunner"
-# A member of the runner is a library type of its own: runner.manager is an EntityManager.
 "typeorm.QueryRunner":
-  member_types: true
+  members: {manager: "typeorm.EntityManager"}
   methods:
     "query": "Promise<any>"
-"typeorm.QueryRunner.manager":
-  extends: ["typeorm.EntityManager"]

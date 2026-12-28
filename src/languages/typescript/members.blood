@@ -55,12 +55,13 @@ fn field_of(mut r: R, t: grafel.types.Typ, name: str) -> FieldAt fails { grafel.
     no_field(lib_member_type(r, c.libs.view_of(), name))
 }
 
-/// A member of a library type that is marked `member_types` is a library type of its own, named after the member.
+/// A library member with a type in the table has that type. With `member_types` it is a library type named after it.
 /// A name with `$` is not: the client's own methods (`$transaction`) are not models.
 fn lib_member_type(r: R, libs: [grafel.types.Typ], name: str) -> grafel.types.Typ {
     if name.starts_with("$") { return grafel.types.unknown() }
     for t in libs {
         if t.l == "" { continue }
+        if lib_member_value(r, t.clone(), name.clone(), 0) is .Some(v) { return v }
         match r.p.lib.get_view(t.l.clone()) {
             .None => {},
             .Some(l) => {
