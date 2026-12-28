@@ -39,12 +39,18 @@ priv fn walk(root: str, facts: [u8], pack: str, extra_path: str, files: str, mut
     l.trees = move trees
     let mark = (it.vals.len(), it.objs.len(), it.arrs.len())
     let names = listed_names(mut it, root, files)?
-    let apps = find_apps(mut it, mut l, cdk_files, app_files, names.view_of())?
+    let apps = find_apps(mut it, mut l, cdk_files, app_files, names.view_of(), facts, got.frames.view_of())?
     if apps.len() > 0 {
         let parser = bloody.treesitter.Parser.open(pack)?
         defer parser.close()
         let queue: Vec<str> = []
-        for a in apps { queue.push(a.entry.clone()) }
+        for a in apps {
+            if a.classes.len() > 0 {
+                for c in a.classes { queue.push(c.file.clone()) }
+            } else {
+                queue.push(a.entry.clone())
+            }
+        }
         let done: Map<str, bool> = []
         let at: u64 = 0
         while at < queue.len() {

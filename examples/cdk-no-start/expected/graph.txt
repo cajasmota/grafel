@@ -1,19 +1,20 @@
-ShopStack -EXTENDS-> outside ext:Stack  :6
-ShopStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadWriteData  :13
-fact Mail app = bin/app.ts
-fact Mail app_stages = -
-fact Mail path = ShopStack/Mail
-fact Mail start = not found, read from its classes
+ShopStack -EXTENDS-> outside ext:Stack  :7
+ShopStack.constructor -CALLS-> outside ext:aws-cdk-lib/aws-dynamodb.Table.grantReadWriteData  :14
 fact Orders app = bin/app.ts
 fact Orders app_stages = -
 fact Orders path = ShopStack/Orders
 fact Orders start = not found, read from its classes
+fact shop-mail app = bin/app.ts
+fact shop-mail app_stages = -
+fact shop-mail path = ShopStack/Mail
+fact shop-mail start = not found, read from its classes
 file shop-stack.ts  -:0
-function ShopStack.constructor  lib/shop-stack.ts:7
+function ShopStack.constructor  lib/shop-stack.ts:8
+shop-stack.ts -IMPORTS-> outside ext:./config.json  :1
 shop-stack.ts -IMPORTS-> outside ext:aws-cdk-lib  :1
 shop-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 shop-stack.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
 shop-stack.ts -IMPORTS-> outside ext:constructs  :1
-table Orders  lib/shop-stack.ts:9
-topic Mail  lib/shop-stack.ts:12
-type ShopStack  lib/shop-stack.ts:6
+table Orders  lib/shop-stack.ts:10
+topic shop-mail  lib/shop-stack.ts:13
+type ShopStack  lib/shop-stack.ts:7

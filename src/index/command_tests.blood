@@ -1,5 +1,13 @@
 namespace grafel
 
+priv fn ct_sh(script: str, args: Vec<str>) -> (i32, str, str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let all: Vec<str> = ["-c", script.clone(), "sh"]
+    for a in args { all.push(a.clone()) }
+    let o = std.sys.Process.run_status(std.sys.Command { args: move all, ..std.sys.command("sh") })?
+    let code: i32 = match o.status { .Code { code } => code.to_i32(), _ => 0 - 1 }
+    (code, o.stdout, o.stderr)
+}
+
 test "the command line parses index options and refuses an unknown command" {
     let parsed = cli.parse<grafel.Cmd>(["index", "a", "b", "--langs", "java", "--no-calls"])?
     match parsed {
@@ -28,4 +36,26 @@ test "the command line parses index options and refuses an unknown command" {
         cli.Usage { code, message, .. } => code == 2u8 && message.contains("idnex")
     }
     assert refused
+}
+
+test "a language name as the index folder is a usage error, and ./java is indexed" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("idx")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let base = std.test.TempDir.path(tmp)
+        let repo = "$base/repo"
+        let home = "$base/home"
+        std.sys.Fs.make_dir_all("$repo/java")?
+        std.sys.Fs.write("$repo/java/A.java", std.bytes.of_str("class A {\n    static int one() { return 1; }\n}\n"))?
+        std.sys.Fs.make_dir_all(home.clone())?
+        let script = "R=\"$$PWD\"; cd \"$$1\" || exit 90; git init -q && git add -A && git -c user.name=t -c user.email=t commit -qm x; GRAFEL_HOME=\"$$2\" GRAFEL_GRAMMARS=\"$$R/grammars/built\" GRAFEL_WORLD_FROM=0 HOME=\"$$2\" GIT_CONFIG_GLOBAL=/dev/null \"$$R/grafel\" index \"$$3\" \"$$4\""
+        let out1 = "$base/out1"
+        let (code1, _, err1) = ct_sh(script.clone(), [repo.clone(), home.clone(), "java".clone(), out1.clone()])?
+        assert code1 == 2 && err1.contains("needs <root> and <dir>") && err1.contains("write ./java")
+        assert !std.sys.Fs.exists("$out1/graph.db")?
+        let out2 = "$base/out2"
+        let (code2, stdout2, stderr2) = ct_sh(script, [repo, home, "./java".clone(), out2.clone()])?
+        assert code2 == 0 && stdout2.contains("java: 1 file") && stderr2 == ""
+        assert std.sys.Fs.exists("$out2/graph.db")?
+    }
 }

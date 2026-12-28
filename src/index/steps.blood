@@ -97,6 +97,13 @@ priv fn step(o: Opts, move a: Vec<str>, mut t: Spent) needs { std.sys.Clock, std
     if o.times { std.sys.Stdio.write_out("time step $name with its process: ${seconds(wall)} s\n")? }
 }
 
+/// Refuses a name that is a language: `grafel index java <dir>` forgot the folder.
+priv fn not_lang_folder(folder: str) fails { Usage } {
+    if grafel.syntax.is_user(folder) {
+        fail Usage { why: "grafel index $folder needs <root> and <dir>; for a folder named $folder, write ./$folder\n${help_text()}" }
+    }
+}
+
 /// `grafel index`: details of the last run, or an index run and its summary.
 pub fn index_cmd(o: Opts, v: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.tasks.Tasks, bloody.treesitter.TsFlat, bloody.sqlite.DbFlat, grafel.places.PlacesWin }
     fails { Usage, Unanswered, NotIndexed, FirstIndex, Missing, std.NotFound, std.sys.IoError, bloody.treesitter.NotInstalled, bloody.treesitter.CannotLoad, bloody.treesitter.NoSymbol, bloody.treesitter.BadQuery,
@@ -109,6 +116,7 @@ pub fn index_cmd(o: Opts, v: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.s
                 if o.details {
                     details_cmd(v)?
                 } else if v.len() == 3 {
+                    not_lang_folder(v[1])?
                     let real_root = grafel.places.real(v[1])?
                     let real_dir = grafel.places.real(v[2])?
                     let t0 = std.perf.now_ns()

@@ -137,7 +137,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     if get(it, memory) is .Num(m) && m > 0 && small(m) { it.max_bytes = m.to_u64() * 1000000 }
     let mark = (it.vals.len(), it.objs.len(), it.arrs.len())
     let names = listed_names(mut it, root, files)?
-    let apps = find_apps_with(mut it, mut l, cdk_files, app_files, names.view_of(), facts, extra.view_of())?
+    let apps = find_apps(mut it, mut l, cdk_files, app_files, names.view_of(), facts, extra.view_of())?
     for f in l.searched { let _ = looked.files.insert(f.clone()) }
     say_unlisted(mut it, l, names.view_of())
     if apps.len() == 0 {
@@ -313,13 +313,9 @@ fn listed_names(mut it: It, root: str, files: str) -> Vec<str> needs { std.sys.E
     }
 }
 
-fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    find_apps_with(mut it, mut l, cdk_files, app_files, names, b"", b"")?
-}
-
 /// One app for each cdk.json above a CDK file, then each other file that makes an App.
 /// A missing start file is read from the main working folder of a worktree; else the root classes are the app.
-fn find_apps_with(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str], facts: [u8], extra: [u8]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt } {
+fn find_apps(mut it: It, mut l: Load, cdk_files: [str], app_files: [str], names: [str], facts: [u8], extra: [u8]) -> Vec<App> needs { std.sys.Env, std.sys.Fs, std.sys.Process , grafel.places.PlacesWin } fails { std.sys.IoError, grafel.wire.Corrupt } {
     let out: Vec<App> = []
     let seen: Map<str, bool> = []
     let dirs: Vec<str> = []
