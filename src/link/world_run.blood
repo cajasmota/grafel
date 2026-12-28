@@ -252,6 +252,7 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
     let paths: Set<str> = Set.new()
     let saids: Vec<Said> = []
     let instead: Map<str, Vec<u8>> = Map.new()
+    let importers = false
     let fd = std.sys.Fs.open("$dir/syntax.facts", .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     for p in changed.view_of() {
@@ -259,6 +260,7 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
         let .Some(place) = at_of.get_cloned(p.clone()) else { fail Stop { why: "$p is not in syntax.index" } }
         let new = read_frame(fd, place, p.clone())?
         if outside(old.view_of()) != outside(new.view_of()) { fail Stop { why: "what other files see of $p changed" } }
+        if grafel.world.locals_differ(old.view_of(), new.view_of()) { importers = true }
         // graph.db has the imports of the last run only: a module that is new is not known to lead anywhere yet.
         if ways.by_import {
             let before = grafel.world.modules(old.view_of())?
@@ -272,7 +274,12 @@ priv fn small_run(index: str, dir: str, lang: str) -> (u64, u64) needs { std.sys
         instead.insert(p.clone(), old)
     }
     if !others_same(dir.clone(), lang.clone()) { fail Stop { why: "another input of the linker changed" } }
-    let picked = pick(index.clone(), lang.clone(), saids, ways)
+    let ways_use = if importers && ways.by_import {
+        Ways { by_package: ways.by_package, by_import: ways.by_import, always: ways.always.clone(), from_bytes: ways.from_bytes, importers: true }
+    } else {
+        ways
+    }
+    let picked = pick(index.clone(), lang.clone(), saids, ways_use)
     if picked.why != "" { fail Stop { why: picked.why.clone() } }
     let m = picked.files.len()
     let present = std.sys.Fs.read("$dir/lean.facts")?

@@ -39,6 +39,7 @@ pub struct CallArg { typ: str, strs: Vec<str>, name: str, node: u32, class_liter
 pub struct CallData {
     args: Vec<CallArg>, kws: Vec<(str, CallArg)>,
     receiver_name: str, receiver_topic: str, from: u32, line: u32, method: str, libs: Vec<str>,
+    receiver_datastore: str = "",
 }
 
 pub trait AsksValue {
@@ -463,6 +464,7 @@ pub fn apply_call_data<A: AsksValue>(rules: [grafel.rules.Rule], data: CallData,
             if v.receiver {
                 let x = if v.take == "receiver_topic" || v.take == "topic" { data.receiver_topic.clone() }
                     else if v.take == "receiver_type_last" { receiver_type_last(data.libs.view_of(), rule.receiver_types.view_of()) }
+                    else if v.take == "receiver_datastore" { data.receiver_datastore.clone() }
                     else { data.receiver_name.clone() }
                 if x != "" { vals.push(x) }
                 else if v.fallback != "" { vals.push(v.fallback.clone()) }

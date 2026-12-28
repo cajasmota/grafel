@@ -57,7 +57,7 @@ fn return_at(r: R, key: str, i: u64) -> Option<(Vec<u8>, u32)> {
 
 fn body_type(mut r: R, fn_at: u32, is_async: bool) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let t = grafel.types.unknown()
-    let key = "$fn_at"
+    let key = std.text.from_utf8_lossy(grafel.wire.dec(fn_at.to_u64()))
     let i: u64 = 0
     loop {
         let .Some(x) = return_at(r, key, i) else { break }
@@ -130,7 +130,11 @@ fn field(mut r: R, t: grafel.types.Typ, name: str) -> Option<FieldAt> fails { gr
     }
     let dotted = ".$name"
     for i in 0..c.libs.len() {
-        if lib_method(r, c.libs[i], dotted, 0) is .Some(h) {
+        let hit: Option<grafel.types.LibHit> = match lib_method(r, c.libs[i], dotted.clone(), 0) {
+            .Some(h) => .Some(h),
+            .None => lib_method(r, c.libs[i], ".*", 0),
+        };
+        if hit is .Some(h) {
             let b = h.bind.clone()
             grafel.types.put_bind(mut b, "$$S", t)
             return .Some(FieldAt { typ: grafel.types.subst(lib_typ(h.spec), b), t: grafel.types.NONE, f: grafel.types.NONE })
@@ -328,6 +332,7 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
     if tag == 'v' {
         need(p, 1)?
         let n = std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])
+        if n == "None" { return grafel.types.unknown() }
         if local(mut r, n, pos)? is .Some(t) { return t }
         return name_of(mut r, n)?
     }

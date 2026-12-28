@@ -1,0 +1,85 @@
+Mongo.delete_many -CALLS-> Mongo.get_collection  :52
+Mongo.delete_many -CALLS-> outside ext:pymongo.collection.Collection.delete_many  :53
+Mongo.find_one -CALLS-> Mongo.get_collection  :37
+Mongo.find_one -CALLS-> outside ext:pymongo.collection.Collection.find_one  :38
+Mongo.get_client -CALLS-> outside ext:os.getpid  :15
+Mongo.get_client -CALLS-> outside ext:pymongo.MongoClient.MongoClient  :18
+Mongo.get_collection -CALLS-> Mongo.get_client  :24
+Mongo.get_named -CALLS-> Mongo.get_collection  :33
+Mongo.insert_one -CALLS-> Mongo.get_collection  :42
+Mongo.insert_one -CALLS-> outside ext:pymongo.collection.Collection.insert_one  :43
+Mongo.update_one -CALLS-> Mongo.get_collection  :47
+Mongo.update_one -CALLS-> outside ext:pymongo.collection.Collection.update_one  :48
+_col -CALLS-> Mongo.get_collection  :8
+_named -CALLS-> Mongo.get_named  :12
+add -CALLS-> Mongo.get_collection  :20
+add -CALLS-> outside ext:pymongo.collection.Collection.insert_one  :21
+add -WRITES-> collection:notes  :21
+add2 -CALLS-> Mongo.insert_one  :55
+add2 -WRITES-> collection:notes  :55
+delete2 -CALLS-> Mongo.delete_many  :63
+delete2 -WRITES-> collection:notes  :63
+fact Mongo.get_collection calls left out = 1
+field Mongo._client: -  :9
+field Mongo._pid: -  :9
+field constants.py.DB: -  :0
+field constants.py.NOTES: -  :0
+field constants.py.USERS: -  :0
+file __init__.py  -:0
+file __init__.py  -:0
+file __init__.py  -:0
+file constants.py  -:0
+file mongo.py  -:0
+file notes.py  -:0
+function Mongo.delete_many  helper/mongo.py:51
+function Mongo.find_one  helper/mongo.py:36
+function Mongo.get_client  helper/mongo.py:14
+function Mongo.get_collection  helper/mongo.py:23
+function Mongo.get_named  helper/mongo.py:32
+function Mongo.insert_one  helper/mongo.py:41
+function Mongo.update_one  helper/mongo.py:46
+function _col  views/notes.py:7
+function _named  views/notes.py:11
+function add  views/notes.py:19
+function add2  views/notes.py:54
+function delete2  views/notes.py:62
+function joined  views/notes.py:37
+function listed  views/notes.py:24
+function not_a_collection  views/notes.py:45
+function plain  views/notes.py:28
+function plain_attr  views/notes.py:32
+function show  views/notes.py:15
+function show2  views/notes.py:50
+function unknown  views/notes.py:41
+function update2  views/notes.py:58
+joined -CALLS-> _col  :38
+joined -CALLS-> outside ext:pymongo.collection.Collection.aggregate  :38
+joined -READS-> collection:notes  :38
+joined -READS-> collection:users  :38
+listed -CALLS-> _named  :25
+listed -CALLS-> outside ext:pymongo.collection.Collection.find  :25
+listed -READS-> collection:notes  :25
+mongo.py -IMPORTS-> constants.py  :1
+mongo.py -IMPORTS-> outside ext:os  :1
+mongo.py -IMPORTS-> outside ext:pymongo  :1
+mongo.py -IMPORTS-> outside ext:pymongo.collection  :1
+not_a_collection -CALLS-> outside ext:dict.find  :47
+notes.py -IMPORTS-> constants.py  :1
+notes.py -IMPORTS-> mongo.py  :1
+notes.py -IMPORTS-> outside ext:pymongo  :1
+plain -CALLS-> outside ext:pymongo.collection.Collection.find  :29
+plain -READS-> collection:users  :29
+plain_attr -CALLS-> outside ext:pymongo.collection.Collection.find  :34
+plain_attr -READS-> collection:users  :34
+show -CALLS-> _col  :16
+show -CALLS-> outside ext:pymongo.collection.Collection.find_one  :16
+show -READS-> collection:notes  :16
+show2 -CALLS-> Mongo.find_one  :51
+show2 -READS-> collection:notes  :51
+table collection:notes  -:16  [pymongo-collection-reads]
+table collection:users  -:29  [pymongo-collection-reads]
+type Mongo  helper/mongo.py:9
+unknown -CALLS-> Mongo.get_collection  :42
+unknown -CALLS-> outside ext:pymongo.collection.Collection.find_one  :42
+update2 -CALLS-> Mongo.update_one  :59
+update2 -WRITES-> collection:notes  :59

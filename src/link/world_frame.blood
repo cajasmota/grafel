@@ -191,3 +191,24 @@ priv fn raw_digest(frame: [u8]) -> [u8; 32] {
     h.update(frame)
     h.finish()
 }
+
+/// True when the local variable rows of two frames differ, places aside: bodies of called functions can change
+/// without another file's outside view changing.
+pub fn locals_differ(old: [u8], new: [u8]) -> bool {
+    try { local_sig(old)? != local_sig(new)? } catch { grafel.wire.Corrupt { .. } => old != new }
+}
+
+priv fn local_sig(frame: [u8]) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let _ = grafel.wire.get_str(frame, mut at)?
+    while at < frame.len() {
+        let r = grafel.wire.get_row(frame, mut at)?
+        if r.k != 'V' { continue }
+        out.push_byte(r.k)
+        grafel.wire.put_str(mut out, r.a.view_of())
+        grafel.wire.put_str(mut out, grafel.wire.without_places(r.b.view_of()).view_of())
+        grafel.wire.put_str(mut out, grafel.wire.without_places(r.c.view_of()).view_of())
+    }
+    out.into_vec()
+}

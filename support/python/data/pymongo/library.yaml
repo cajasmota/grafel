@@ -1,0 +1,44 @@
+"pymongo":
+  methods:
+    "MongoClient": "pymongo.MongoClient"
+    "Database": "pymongo.database.Database"
+    "Collection": "pymongo.collection.Collection"
+"pymongo.mongo_client":
+  methods:
+    "MongoClient": "pymongo.MongoClient"
+"pymongo.database":
+  methods:
+    "Database": "pymongo.database.Database"
+"pymongo.collection":
+  methods:
+    "Collection": "pymongo.collection.Collection"
+"pymongo.MongoClient":
+  methods:
+    "[x]": "pymongo.database.Database"
+    "get_database": "pymongo.database.Database"
+    "get_default_database": "pymongo.database.Database"
+    ".*": "pymongo.database.Database"
+"pymongo.database.Database":
+  methods:
+    "[x]": "pymongo.collection.Collection"
+    "get_collection": "pymongo.collection.Collection"
+    ".*": "pymongo.collection.Collection"
+"pymongo.collection.Collection":
+  methods:
+    "find": "any"
+    "find_one": "any"
+    "aggregate": "any"
+    "count_documents": "any"
+    "distinct": "any"
+    "estimated_document_count": "any"
+    "insert_one": "any"
+    "insert_many": "any"
+    "update_one": "any"
+    "update_many": "any"
+    "replace_one": "any"
+    "delete_one": "any"
+    "delete_many": "any"
+    "find_one_and_update": "any"
+    "find_one_and_replace": "any"
+    "find_one_and_delete": "any"
+    "bulk_write": "any"

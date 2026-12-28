@@ -402,9 +402,10 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
     }
     if has_arg && has_param { fail BadRule { file: file.clone(), why: "$vw: has both 'arg' and 'param'; give one" } }
     if take != "" && take != "type" && take != "string" && take != "name" && take != "receiver_topic"
-        && take != "sql_reads" && take != "sql_writes" && take != "jpql_reads" && take != "jpql_writes"
-        && take != "named_reads" && take != "named_writes" && take != "receiver_type_last" {
-        fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the takes are type, string, name, receiver_topic, sql_reads, sql_writes, jpql_reads, jpql_writes, named_reads, named_writes and receiver_type_last" }
+        && take != "receiver_datastore" && take != "sql_reads" && take != "sql_writes"
+        && take != "jpql_reads" && take != "jpql_writes" && take != "named_reads" && take != "named_writes"
+        && take != "receiver_type_last" {
+        fail BadRule { file: file.clone(), why: "$vw: take is '$take'; the takes are type, string, name, receiver_topic, receiver_datastore, sql_reads, sql_writes, jpql_reads, jpql_writes, named_reads, named_writes and receiver_type_last" }
     }
     if take != "" && !has_arg && !has_param && keyword == "" && !receiver && parts.len() == 0 {
         fail BadRule { file: file.clone(), why: "$vw: 'take' needs an argument source" }

@@ -1,0 +1,5 @@
+name: PyMongo
+language: python
+type: data
+packages: [pymongo]
+uses: []
