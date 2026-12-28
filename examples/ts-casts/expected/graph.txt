@@ -21,12 +21,15 @@ PageService.one -READS-> collection:pages  :20
 PageService.raw -CALLS-> outside ext:mongoose.Model.find  :24
 PageService.raw -READS-> collection:pages  :24
 fact PageService.parsed calls left out = 1
+fact open calls left out = 1
 field Other.title: -  :5
 field Page.title: -  :5
 field PageService.pageModel: -  :11
+field Row.id: -  :1
 field other.schema.ts.OtherSchema: -  :0
 field page.schema.ts.PageSchema: -  :0
 file client.ts  -:0
+file either.ts  -:0
 file other.schema.ts  -:0
 file page.schema.ts  -:0
 file page.service.ts  -:0
@@ -43,6 +46,12 @@ function PageService.mark  src/page.service.ts:14
 function PageService.one  src/page.service.ts:19
 function PageService.parsed  src/page.service.ts:61
 function PageService.raw  src/page.service.ts:23
+function kept  src/either.ts:5
+function open  src/either.ts:10
+function rows  src/either.ts:3
+kept -CALLS-> outside ext:Array.filter  :7
+kept -CALLS-> rows  :6
+open -CALLS-> rows  :11
 other.schema.ts -CALLS-> outside ext:@nestjs/mongoose.SchemaFactory.createForClass  :10
 other.schema.ts -IMPORTS-> outside ext:@nestjs/mongoose  :1
 other.schema.ts -IMPORTS-> outside ext:mongoose  :1
@@ -64,3 +73,4 @@ type OtherDocument  src/other.schema.ts:9
 type Page  src/page.schema.ts:5
 type PageDocument  src/page.schema.ts:9
 type PageService  src/page.service.ts:11
+type Row  src/either.ts:1

@@ -18,3 +18,7 @@ model User {
   note String @default("}")
   @@map(name: "people")
 }
+
+model Link {
+  id Int @id
+}

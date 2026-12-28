@@ -24,6 +24,10 @@ priv fn emit_fn(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], sl
         cell.push_byte(32)
         cell.push_bytes(param_types(ids, t, src, f))
         out.push(add(ids, t, n, 'M', nm, grafel.extract.common.type_of(t, src, grafel.extract.common.field_child(t, f, ids.f_return_type)), cell.into_vec()))
+        let b = grafel.extract.common.field_child(t, f, ids.f_body)
+        if b != bloody.treesitter.NONE && t.kind(b) != ids.block {
+            out.push(add(ids, t, b, 'R', grafel.wire.dec(byte_start(t, f)), expr(ids, t, src, b, 0), nothing()))
+        }
     } else if t.kind(n) == ids.fn_decl {
         let e = grafel.extract.common.up(t, par(t, n), ids.scopes)
         out.push(grafel.wire.Row { k: 'V', s: byte_start(t, e).to_u32(), e: byte_end(t, e).to_u32(), l: 0, el: 0, a: nm, b: nothing(), c: expr(ids, t, src, n, 0) })

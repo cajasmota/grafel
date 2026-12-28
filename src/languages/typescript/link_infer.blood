@@ -55,6 +55,16 @@ fn remember(mut r: R, key: Vec<u8>, t: grafel.types.Typ) {
     if !r.arena[c].memo.modify(key, { v => v = t.clone() }) { r.arena[c].memo.insert(key.clone(), t.clone()) }
 }
 
+priv fn named(t: grafel.types.Typ) -> bool { t.p != grafel.types.NONE || t.l != "" || t.dim > 0 }
+
+/// `a ?? b` with both sides known: the same basic type is enough (`list || []` stays the list), a side without a name (`{}`) says nothing.
+priv fn either_typ(a: grafel.types.Typ, b: grafel.types.Typ) -> grafel.types.Typ {
+    if !named(b) { return a.clone() }
+    if !named(a) { return b.clone() }
+    if a.p == b.p && a.l == b.l && (a.dim > 0) == (b.dim > 0) { return a.clone() }
+    grafel.types.unknown()
+}
+
 fn infer(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || r.depth > 60 { return grafel.types.unknown() }
     let key = grafel.extract.common.memo_key(e, pos)
@@ -138,10 +148,13 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
         return grafel.types.awaited(infer(mut r, e[x0.from..x0.to], pos)?)
     } else if tag == '|' {
         let x0 = part(p, 0)?
-        let t = infer(mut r, e[x0.from..x0.to], pos)?
-        if t.known() { return t }
         let x1 = part(p, 1)?
-        return infer(mut r, e[x1.from..x1.to], pos)?
+        let a = infer(mut r, e[x0.from..x0.to], pos)?
+        let b = infer(mut r, e[x1.from..x1.to], pos)?
+        if a.known() && b.known() { return either_typ(a, b) }
+        if a.known() { return a }
+        if b.known() { return b }
+        return grafel.types.unknown()
     } else if tag == 'a' {
         let x0 = part(p, 0)?
         let t = infer(mut r, e[x0.from..x0.to], pos)?

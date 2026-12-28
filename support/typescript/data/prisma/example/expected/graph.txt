@@ -27,16 +27,40 @@ Repo.typed -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :10
 Repo.typed -READS-> orders  :10
 Repo.viaMethod -CALLS-> Repo.inTx  :12
 Repo.viaMethod -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :12
+addLink -CALLS-> outside ext:@prisma/client.PrismaClient.link.create  :4
+addLink -WRITES-> Link  :4
+countImported -CALLS-> outside ext:@prisma/client.PrismaClient.link.count  :6
+countImported -READS-> Link  :6
+countLinks -CALLS-> outside ext:@prisma/client.PrismaClient.link.count  :5
+countLinks -READS-> Link  :5
 db.ts -IMPORTS-> outside ext:@prisma/client  :1
+extended.ts -CALLS-> outside ext:@prisma/client.PrismaClient.$extends  :3
+extended.ts -IMPORTS-> outside ext:@prisma/client  :1
 fact Repo.notAModel calls left out = 1
+fact fakeLinks calls left out = 1
+factory.ts -IMPORTS-> outside ext:@prisma/client  :1
+field OtherClient.link: -  :8
 field Repo.prisma: -  :3
 field db.ts.prisma: -  :0
+field extended.ts.extended: -  :0
+field imported.ts.fake: -  :0
+field imported.ts.imported: -  :0
 field ledger.user: -  :20
+field or-client.ts.orClient: -  :0
 field repo.ts.ledger: -  :0
+field singleton.ts.prisma: -  :0
 file db.ts  -:0
+file extended.ts  -:0
+file factory.ts  -:0
+file imported.ts  -:0
+file or-client.ts  -:0
 file repo.ts  -:0
+file singleton-use.ts  -:0
+file singleton.ts  -:0
 file sub.ts  -:0
 file users.ts  -:0
+findLinks -CALLS-> outside ext:@prisma/client.PrismaClient.link.findMany  :5
+findLinks -READS-> Link  :5
 function Db.readUsers  src/sub.ts:4
 function Repo.add  src/repo.ts:7
 function Repo.both  src/repo.ts:8
@@ -50,19 +74,41 @@ function Repo.raw  src/repo.ts:13
 function Repo.rawSql  src/repo.ts:14
 function Repo.typed  src/repo.ts:10
 function Repo.viaMethod  src/repo.ts:12
+function addLink  src/singleton-use.ts:4
+function countImported  src/imported.ts:6
+function countLinks  src/or-client.ts:5
+function fakeLinks  src/imported.ts:11
+function findLinks  src/extended.ts:5
+function listLinks  src/singleton-use.ts:3
+function make  src/singleton.ts:3
+function makeClient  src/factory.ts:3
+function makeOther  src/imported.ts:9
 function removeUser  src/users.ts:5
 function userCount  src/users.ts:4
 function viaObject  src/sub.ts:7
+imported.ts -CALLS-> makeClient  :4
+imported.ts -CALLS-> makeOther  :10
+imported.ts -IMPORTS-> factory.ts  :1
+imported.ts -IMPORTS-> outside ext:@prisma/client  :1
+listLinks -CALLS-> outside ext:@prisma/client.PrismaClient.link.findMany  :3
+listLinks -READS-> Link  :3
+makeOther -CREATES-> OtherClient  :9
+or-client.ts -IMPORTS-> outside ext:@prisma/client  :1
 removeUser -CALLS-> outside ext:@prisma/client.PrismaClient.user.delete  :5
 removeUser -WRITES-> people  :5
 repo.ts -IMPORTS-> outside ext:@prisma/client  :1
+singleton-use.ts -IMPORTS-> singleton.ts  :1
+singleton.ts -CALLS-> make  :4
+singleton.ts -IMPORTS-> outside ext:@prisma/client  :1
 sub.ts -IMPORTS-> outside ext:@prisma/client  :1
+table Link  -:5  [prisma-model-reads]
 table OrderItem  -:7  [prisma-model-writes]
 table invoices  -:14  [prisma-raw-reads]
 table orders  -:6  [prisma-model-reads]
 table people  -:4  [prisma-model-reads]
 table shipments  -:13  [prisma-raw-reads]
 type Db  src/sub.ts:3
+type OtherClient  src/imported.ts:8
 type Repo  src/repo.ts:3
 type ledger  src/repo.ts:20
 userCount -CALLS-> outside ext:@prisma/client.PrismaClient.user.count  :4

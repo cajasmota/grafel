@@ -4,6 +4,7 @@
   member_types: true
   methods:
     "$transaction": "Promise<any>|@prisma/client.PrismaClient"
+    "$extends": "@prisma/client.PrismaClient"
 
 # The transaction client that the callback of $transaction, or a parameter typed Prisma.TransactionClient, gets.
 "@prisma/client.Prisma.TransactionClient":
