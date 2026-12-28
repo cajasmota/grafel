@@ -1,0 +1,5 @@
+name: node-postgres
+language: typescript
+type: data
+packages: [pg]
+uses: []

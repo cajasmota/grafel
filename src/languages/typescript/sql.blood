@@ -1,0 +1,285 @@
+/// SQL calls and wrappers that pass an SQL text on to them.
+namespace grafel.resolve.typescript
+
+pub struct SqlWrap { param: u32, reads: bool, writes: bool, read_rule: str, write_rule: str }
+pub struct SqlMeta { wraps: Map<u64, Vec<SqlWrap>> }
+
+struct SqlMode { arg: u32, write: bool, rule: str }
+struct SqlEdge { src: u64, dst: u64, arg: u32, param: u32 }
+struct SqlWrapRow { key: u64, param: u32, reads: bool, writes: bool, read_rule: str, write_rule: str }
+
+fn method_key(t: u32, m: u32) -> u64 { t.to_u64() * 4294967296 + m.to_u64() }
+
+fn params_of(r: R, rows: [grafel.wire.Row], t: u32, m: u32) -> Vec<str> {
+    let ms = r.p.types[t.to_u64()].methods[m.to_u64()].s
+    let me = r.p.types[t.to_u64()].methods[m.to_u64()].e
+    let out: Vec<str> = []
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k == 'V' && x.s == ms && x.e == me { out.push(std.text.from_utf8_lossy(x.a)) }
+    }
+    out
+}
+
+fn rule_takes_lib(ru: grafel.rules.Rule, libs: [grafel.types.Typ]) -> bool {
+    if ru.call_type != "" {
+        let ok = false
+        for i in 0..libs.len() { if libs[i].l == ru.call_type { ok = true } }
+        if !ok { return false }
+    }
+    if ru.receiver_types.len() > 0 {
+        let ok = false
+        for i in 0..libs.len() {
+            for j in 0..ru.receiver_types.len() {
+                if grafel.linkrules.glob_match(ru.receiver_types[j].clone(), libs[i].l.clone()) { ok = true }
+            }
+        }
+        if !ok { return false }
+    }
+    true
+}
+
+fn sql_modes(rules: [grafel.rules.Rule], method: str, libs: [grafel.types.Typ]) -> Vec<SqlMode> {
+    let out: Vec<SqlMode> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "call" || ru.repositories.len() > 0 || ru.names_class.len() > 0 { continue }
+        if !(ru.call_method == method || grafel.text.in_list(ru.methods, method.clone())) { continue }
+        if !rule_takes_lib(ru, libs) { continue }
+        for vi in 0..ru.vars.len() {
+            let v = ru.vars[vi]
+            if !v.has_arg { continue }
+            if v.take == "sql_reads" { out.push(SqlMode { arg: v.arg.to_u32(), write: false, rule: ru.id.clone() }) }
+            else if v.take == "sql_writes" { out.push(SqlMode { arg: v.arg.to_u32(), write: true, rule: ru.id.clone() }) }
+        }
+    }
+    out
+}
+
+/// The parameter an argument hands on unchanged, also inside a template or concatenation.
+fn param_ref(e: [u8], names: [str]) -> Option<u32> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        let x = part(p, 0)?
+        let name = std.text.from_utf8_lossy(e[x.from..x.to])
+        for i in 0..names.len() {
+            if names[i] == name { return .Some(i.to_u32()) }
+        }
+        return .None
+    }
+    if tag == 'w' || tag == 'g' {
+        let p = grafel.wire.split(e)?
+        let x = if tag == 'w' { part(p, 0)? } else { part(p, 1)? }
+        return param_ref(e[x.from..x.to], names)?
+    }
+    if tag == '+' {
+        let p = grafel.wire.split(e)?
+        let a = part(p, 0)?
+        let b = part(p, 1)?
+        let left = param_ref(e[a.from..a.to], names.clone())?
+        let right = param_ref(e[b.from..b.to], names)?
+        if left is .Some(x) {
+            if right is .Some(y) {
+                if x == y { return .Some(x) }
+                return .None
+            }
+            return .Some(x)
+        }
+        return right
+    }
+    .None
+}
+
+fn add_row(mut rows: Vec<SqlWrapRow>, key: u64, param: u32, reads: bool, writes: bool, rr: str, wr: str) -> bool {
+    for i in 0..rows.len() {
+        if rows[i].key == key && rows[i].param == param {
+            let changed = false
+            if reads && !rows[i].reads { rows[i].reads = true; rows[i].read_rule = rr.clone(); changed = true }
+            if writes && !rows[i].writes { rows[i].writes = true; rows[i].write_rule = wr.clone(); changed = true }
+            return changed
+        }
+    }
+    rows.push(SqlWrapRow { key, param, reads, writes, read_rule: rr.clone(), write_rule: wr.clone() })
+    true
+}
+
+/// Whether some file imports a library whose calls take SQL.
+fn sql_imported(r: R, rules: [grafel.rules.Rule]) -> bool {
+    let of: Vec<str> = []
+    for ru in rules {
+        for v in ru.vars {
+            if v.take != "sql_reads" && v.take != "sql_writes" { continue }
+            for t in ru.receiver_types { of.push(t.clone()) }
+            if ru.call_type != "" { of.push(ru.call_type.clone()) }
+        }
+    }
+    for f in r.p.files {
+        for name in f.imports.keys_view() {
+            let .Some((module, inner)) = ref_of(f.imports, name) else { continue }
+            for t in of { if grafel.linkrules.glob_match(t, "$module.$inner") { return true } }
+        }
+    }
+    false
+}
+
+pub fn build_sql(mut r: R, rules: [grafel.rules.Rule]) -> SqlMeta fails { grafel.wire.Corrupt } {
+    let wraps_rows: Vec<SqlWrapRow> = []
+    let edges: Vec<SqlEdge> = []
+    if !sql_imported(r, rules) { return SqlMeta { wraps: [] } }
+    for fi in 0..r.p.files.len() {
+        let off = r.p.files[fi].off
+        let rows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        let at = off
+        let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+        let mark = enter(mut r, fi.to_u32())?
+        let cache: Map<u64, Vec<str>> = []
+        for i in 0..rows.len() {
+            if rows[i].k != 'C' { continue }
+            let m = method_at(r, rows[i].s)
+            if m.t == grafel.types.NONE { continue }
+            let key = method_key(m.t, m.i)
+            let names = match cache.get_cloned(key) {
+                .Some(v) => v,
+                .None => {
+                    let v = params_of(r, rows.view_of(), m.t, m.i)
+                    cache.insert(key, v.clone())
+                    v
+                }
+            }
+            if names.len() == 0 { continue }
+            let b = rows[i].b.clone()
+            let ce = call_expr_of(b.view_of())?
+            let bits = grafel.wire.split(ce)?
+            if bits.len() < 2 { continue }
+            let rs = bits.at(0)
+            let ns = bits.at(1)
+            let name = std.text.from_utf8_lossy(ce[ns.from..ns.to])
+            // Most calls hand on no parameter: they are not resolved a second time.
+            let hands = false
+            for ai in 2..bits.len() {
+                let sp = bits.at(ai)
+                if param_ref(ce[sp.from..sp.to], names.view_of())? is .Some(_) { hands = true; break }
+            }
+            if !hands { continue }
+            let called = call_target(mut r, ce[rs.from..rs.to], name.clone(), rows[i].s, 0)?
+            if called.hit is .Some(h) {
+                let dst = method_key(h.t, h.m)
+                for ai in 2..bits.len() {
+                    let sp = bits.at(ai)
+                    let arg = ce[sp.from..sp.to]
+                    match param_ref(arg, names.view_of())? {
+                        .Some(pi) => edges.push(SqlEdge { src: key, dst, arg: (ai - 2).to_u32(), param: pi }),
+                        .None => {}
+                    }
+                }
+            } else if called.libs.len() > 0 {
+                let modes = sql_modes(rules, name, called.libs.view_of())
+                for mi in 0..modes.len() {
+                    let md = modes[mi]
+                    let ai = 2 + md.arg.to_u64()
+                    if ai >= bits.len() { continue }
+                    let sp = bits.at(ai)
+                    let arg = ce[sp.from..sp.to]
+                    match param_ref(arg, names.view_of())? {
+                        .Some(pi) => {
+                            if md.write {
+                                let _ = add_row(mut wraps_rows, key, pi, false, true, "".clone(), md.rule.clone())
+                            } else {
+                                let _ = add_row(mut wraps_rows, key, pi, true, false, md.rule.clone(), "".clone())
+                            }
+                        },
+                        .None => {}
+                    }
+                }
+            }
+        }
+        leave(mut r, mark)
+    }
+    for round in 0..2 {
+        let adds: Vec<SqlWrapRow> = []
+        for ei in 0..edges.len() {
+            let e = edges[ei]
+            for ri in 0..wraps_rows.len() {
+                let w = wraps_rows[ri]
+                if w.key == e.dst && w.param == e.arg {
+                    let _ = add_row(mut adds, e.src, e.param, w.reads, w.writes, w.read_rule.clone(), w.write_rule.clone())
+                }
+            }
+        }
+        for ai in 0..adds.len() {
+            let a = adds[ai]
+            let _ = add_row(mut wraps_rows, a.key, a.param, a.reads, a.writes, a.read_rule.clone(), a.write_rule.clone())
+        }
+        let _ = round
+    }
+    let wraps: Map<u64, Vec<SqlWrap>> = []
+    for i in 0..wraps_rows.len() {
+        let w = wraps_rows[i]
+        let ent = SqlWrap { param: w.param, reads: w.reads, writes: w.writes, read_rule: w.read_rule.clone(), write_rule: w.write_rule.clone() }
+        if wraps.get_cloned(w.key) is .Some(old) {
+            let l = old.clone()
+            l.push(ent)
+            wraps.insert(w.key, l)
+        } else {
+            let l: Vec<SqlWrap> = [ent]
+            wraps.insert(w.key, l)
+        }
+    }
+    SqlMeta { wraps }
+}
+
+fn call_arg(mut r: R, e: [u8], pos: u32) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
+    let typ_s = ""
+    let strs: Vec<str> = []
+    if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
+        let t = infer(mut r, e, pos)?
+        typ_s = grafel.linkrules.type_name(t, { id => r.p.types[id.to_u64()].name.clone() })
+        match consts(mut r, e, pos, 0)? {
+            .Some(vs) => { for v in vs { strs.push(v.clone()) } },
+            .None => {}
+        }
+    }
+    grafel.linkrules.CallArg { typ: typ_s, strs, name: "", node: grafel.linkout.NODE_NONE }
+}
+
+priv fn emit_wrap_table(mut o: grafel.linkout.LOut, from: u32, table: str, kind: u8, rule: str, line: u32,
+    mut counts: Map<str, u64>) {
+    let name = grafel.linkrules.table_plain(table)
+    if name == "" { return }
+    let idx = o.ents.len().to_u32()
+    o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: name, rule: rule.clone(), line })
+    grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + idx, kind, 16, line)
+    grafel.linkrules.hit_rule(mut counts, rule)
+}
+
+pub fn link_sql_wrapper(mut r: R, sql: SqlMeta, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts,
+    from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    let hit = match c.hit { .Some(h) => h, .None => return }
+    let key = method_key(hit.t, hit.m)
+    let wraps = match sql.wraps.get_view(key) { .Some(w) => w, .None => return }
+    for wi in 0..wraps.len() {
+        let w = wraps[wi]
+        let ai = 2 + w.param.to_u64()
+        if ai >= bits.len() { continue }
+        let sp = bits.at(ai)
+        let arg = e[sp.from..sp.to]
+        let strs = match consts(mut r, arg, x.s, 0)? { .Some(v) => v, .None => continue }
+        if strs.len() == 0 { continue }
+        if w.reads {
+            let tables = grafel.linkrules.sql_tables(strs.view_of(), false)
+            for ti in 0..tables.len() {
+                emit_wrap_table(mut o, from, tables[ti].clone(), 14, w.read_rule.clone(), x.l, mut counts)
+            }
+        }
+        if w.writes {
+            let tables = grafel.linkrules.sql_tables(strs.view_of(), true)
+            for ti in 0..tables.len() {
+                emit_wrap_table(mut o, from, tables[ti].clone(), 15, w.write_rule.clone(), x.l, mut counts)
+            }
+        }
+    }
+}

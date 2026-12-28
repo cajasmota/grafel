@@ -1,0 +1,16 @@
+addClaim -CALLS-> outside ext:pg.Pool.query  :10
+addClaim -WRITES-> claim_log  :10
+field service.ts.pool: -  :0
+file service.ts  -:0
+function Other.query  src/service.ts:14
+function addClaim  src/service.ts:9
+function notPg  src/service.ts:19
+function readClaims  src/service.ts:5
+notPg -CALLS-> Other.query  :21
+notPg -CREATES-> Other  :20
+readClaims -CALLS-> outside ext:pg.Pool.query  :6
+readClaims -READS-> claim  :6
+service.ts -IMPORTS-> outside ext:pg  :1
+table claim  -:6  [pg-sql-reads]
+table claim_log  -:10  [pg-sql-writes]
+type Other  src/service.ts:13

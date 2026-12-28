@@ -157,19 +157,24 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     }
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
-    let bad: Option<u64> = .None
-    let applied = grafel.linkrules.apply_call(plain, std.text.from_utf8_lossy(x.a), libs, { idx =>
-        let j = idx + 2
-        if j >= bits.len() { return "" }
-        let sp = bits.at(j)
-        let t = try { infer(mut r, e[sp.from..sp.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); return "" } }
-        grafel.linkrules.type_name(t, { id => r.p.types[id.to_u64()].name.clone() })
-    }, from, x.l, mut st.rules)?;
-    if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
-    grafel.linkout.apply_applied(mut o, applied)
+    let plain_method = std.text.from_utf8_lossy(x.a)
+    if grafel.linkrules.call_rule_named(plain, plain_method.clone()) {
+        let args: Vec<grafel.linkrules.CallArg> = []
+        let k: u64 = 2
+        while k < bits.len() {
+            let sp = bits.at(k)
+            let arg = call_arg(mut r, e[sp.from..sp.to], x.s)?
+            args.push(arg)
+            k += 1
+        }
+        let data = grafel.linkrules.CallData { args, kws: [], receiver_name: "", receiver_topic: "", from, line: x.l, method: plain_method, libs }
+        let applied = grafel.linkrules.apply_call_data(plain, data, grafel.linkrules.no_asks(), mut st.rules)?
+        grafel.linkout.apply_applied(mut o, applied)
+    }
     link_state_read(mut r, state, c, x.clone(), e, bits, from, mut o, mut st.rules)?
     link_ngrx_dispatch(mut r, ngrx, c, x.clone(), e, bits, from, mut o, mut st.rules)?
     link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?
+    link_sql_wrapper(mut r, meta.sql, c, x, e, bits, from, mut o, mut st.rules)?
     link_topic_call(mut r, p, rules, c, x, e, bits, from, mut o, mut st.rules)?
     link_named_class(mut r, p, meta, plain, x, e, bits, from, mut o, mut st.rules)?
 }

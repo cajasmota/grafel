@@ -1,0 +1,12 @@
+field service.ts.pool: -  :0
+file service.ts  -:0
+function readClaims  src/service.ts:5
+function updateClaim  src/service.ts:9
+readClaims -CALLS-> outside ext:mysql2.Pool.query  :6
+readClaims -READS-> claim  :6
+service.ts -CALLS-> outside ext:mysql2/promise.default.createPool  :3
+service.ts -IMPORTS-> outside ext:mysql2/promise  :1
+table claim  -:6  [mysql2-sql-reads]
+table claim_log  -:10  [mysql2-sql-writes]
+updateClaim -CALLS-> outside ext:mysql2.Pool.execute  :10
+updateClaim -WRITES-> claim_log  :10

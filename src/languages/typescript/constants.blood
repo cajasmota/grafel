@@ -35,6 +35,22 @@ fn consts(mut r: R, e: [u8], pos: u32, d: u32) -> Option<Vec<str>> fails { grafe
         }
         return .None
     }
+    if tag == 'v' {
+        let x0 = part(p, 0)?
+        let nm = std.text.from_utf8_lossy(e[x0.from..x0.to])
+        if is_local(r, nm.clone(), pos) {
+            match visible(r, nm, pos) {
+                .Some(x) => {
+                    let (s, written, value) = x
+                    if written == "" && value.len() > 0 && !(value.len() == 1 && value[0] == '?') {
+                        return consts(mut r, value.view_of(), s, d + 1)?
+                    }
+                    return .None
+                },
+                .None => {}
+            }
+        }
+    }
     let found = no_field(grafel.types.unknown())
     if tag == 'f' {
         let x0 = part(p, 0)?

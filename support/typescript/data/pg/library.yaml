@@ -1,0 +1,26 @@
+"pg.Pool":
+  methods:
+    "query": "Promise<pg.QueryResult>"
+    "connect": "Promise<pg.PoolClient>"
+    "end": "Promise<void>"
+"pg.Client":
+  methods:
+    "query": "Promise<pg.QueryResult>"
+    "connect": "Promise<void>"
+    "end": "Promise<void>"
+"pg.PoolClient":
+  extends:
+    - "pg.Client"
+"pg.QueryResult":
+  methods: {}
+"pg.default.Pool":
+  extends:
+    - "pg.Pool"
+"pg.default.Client":
+  extends:
+    - "pg.Client"
+"pg.default.PoolClient":
+  extends:
+    - "pg.PoolClient"
+"pg.default.QueryResult":
+  methods: {}

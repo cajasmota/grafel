@@ -1,0 +1,18 @@
+# SQL passed to a pg client or pool reads and writes the tables it names.
+- id: pg-sql-reads
+  on: call
+  methods: [query]
+  receiver_types: ["pg.*"]
+  vars:
+    table: {arg: 0, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: pg-sql-writes
+  on: call
+  methods: [query]
+  receiver_types: ["pg.*"]
+  vars:
+    table: {arg: 0, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

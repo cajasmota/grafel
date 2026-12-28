@@ -1,0 +1,5 @@
+name: mysql2
+language: typescript
+type: data
+packages: [mysql2]
+uses: []

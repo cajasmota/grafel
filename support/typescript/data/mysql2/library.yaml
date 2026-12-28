@@ -1,0 +1,42 @@
+"mysql2.default":
+  methods:
+    "createPool": "mysql2.Pool"
+    "createConnection": "mysql2.Connection"
+"mysql2":
+  methods:
+    "createPool": "mysql2.Pool"
+    "createConnection": "mysql2.Connection"
+"mysql2.createPool":
+  methods:
+    "createPool": "mysql2.Pool"
+"mysql2.createConnection":
+  methods:
+    "createConnection": "mysql2.Connection"
+"mysql2/promise.default":
+  methods:
+    "createPool": "mysql2.Pool"
+    "createConnection": "mysql2.Connection"
+"mysql2/promise":
+  methods:
+    "createPool": "mysql2.Pool"
+    "createConnection": "mysql2.Connection"
+"mysql2/promise.createPool":
+  methods:
+    "createPool": "mysql2.Pool"
+"mysql2/promise.createConnection":
+  methods:
+    "createConnection": "mysql2.Connection"
+"mysql2.Pool":
+  methods:
+    "query": "Promise<any>"
+    "execute": "Promise<any>"
+    "getConnection": "Promise<mysql2.PoolConnection>"
+    "end": "Promise<void>"
+"mysql2.Connection":
+  methods:
+    "query": "Promise<any>"
+    "execute": "Promise<any>"
+    "end": "Promise<void>"
+"mysql2.PoolConnection":
+  extends:
+    - "mysql2.Connection"
