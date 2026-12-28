@@ -94,6 +94,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         let has_cdk = std.sys.Fs.exists(std.path.join(dir.clone(), "cdk.yaml"))?
         let has_model = std.sys.Fs.exists(std.path.join(dir.clone(), "model.yaml"))?
         let has_routes = std.sys.Fs.exists(std.path.join(dir.clone(), "routes.yaml"))?
+        let has_files = std.sys.Fs.exists(std.path.join(dir.clone(), "files.yaml"))?
         if p.name == "" && has_about {
             fail BadSupport { why: "support/${p.rel}: a folder of a technology is below its first part, e.g. support/jvm/spring/data" }
         }
@@ -103,6 +104,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
             if has_cdk { fail BadSupport { why: "support/${p.rel}: cdk.yaml needs about.yaml beside it, which names the language" } }
             if has_model { fail BadSupport { why: "support/${p.rel}: model.yaml needs about.yaml beside it, which names the language" } }
             if has_routes { fail BadSupport { why: "support/${p.rel}: routes.yaml needs about.yaml beside it, which names the language" } }
+            if has_files { fail BadSupport { why: "support/${p.rel}: files.yaml needs about.yaml beside it, which names the language" } }
             continue
         }
         let about = std.sys.Fs.read(std.path.join(dir.clone(), "about.yaml"))?
@@ -126,6 +128,10 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         if has_routes {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "routes.yaml"))?
             extra.push(parse_routes("support/${p.rel}/routes.yaml", folder.language.clone(), bytes)?)
+        }
+        if has_files {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "files.yaml"))?
+            extra.push(files_table(p.rel.clone(), p.name.clone(), bytes)?)
         }
         folders.push(folder)
     }

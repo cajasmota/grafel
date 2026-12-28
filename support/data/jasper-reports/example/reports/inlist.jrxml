@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport name="inlist">
+  <queryString><![CDATA[select * from claim_status where id $X{IN, id, ids}]]></queryString>
+</jasperReport>

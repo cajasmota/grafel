@@ -1,0 +1,58 @@
+/// The rules of files.yaml as tools/build.sh wrote them to rules/files/*.json, read by the `files` step.
+namespace grafel.filetables
+
+/// One rule: in a file of one of `endings`, each element named `at` gives `take`; a link to a file is of the kind `emit`.
+pub struct FRule { id: str, endings: Vec<str>, at: str, take: str, emit: str }
+
+/// The table files of rules/files, by name.
+pub fn table_paths() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    if !std.sys.Fs.exists("rules/files")? { return out }
+    for e in std.sys.Fs.list("rules/files")? {
+        if e.name.ends_with(".json") { out.push("rules/files/${e.name}") }
+    }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+pub fn read_rule_tables() -> Vec<FRule> needs { std.sys.Fs } fails { std.sys.IoError, grafel.rules.BadRule } {
+    let out: Vec<FRule> = []
+    for file in table_paths()? {
+        let bytes = std.sys.Fs.read(file.clone())?
+        let t = try { grafel.documents.read(file.clone(), bytes.view_of())? } catch {
+            grafel.documents.Bad { line, reason } => fail grafel.rules.BadRule { file: file.clone(), why: "line $line: $reason" },
+        }
+        for n in grafel.documents.children(t, grafel.documents.root(t)) {
+            out.push(rule_entry(file.clone(), t, n)?)
+        }
+    }
+    out
+}
+
+fn rule_entry(file: str, t: grafel.documents.Tree, n: u32) -> FRule fails { grafel.rules.BadRule } {
+    let endings: Vec<str> = []
+    for c in grafel.documents.children(t, grafel.documents.get(t, n, "endings")) {
+        endings.push(grafel.documents.text(t, c))
+    }
+    FRule {
+        id: rule_text(file.clone(), t, n, "id")?,
+        endings,
+        at: rule_text(file.clone(), t, n, "at")?,
+        take: rule_text(file.clone(), t, n, "take")?,
+        emit: grafel.documents.text(t, grafel.documents.get(t, n, "emit")),
+    }
+}
+
+fn rule_text(file: str, t: grafel.documents.Tree, n: u32, key: str) -> str fails { grafel.rules.BadRule } {
+    let c = grafel.documents.get(t, n, key)
+    if c == grafel.documents.NONE { fail grafel.rules.BadRule { file: file.clone(), why: "a rule has no '$key'" } }
+    grafel.documents.text(t, c)
+}
+
+/// Whether a file of this name is of an ending that some rule reads.
+pub fn wanted_file(name: str, rules: [FRule]) -> bool {
+    for r in rules {
+        if ends_in(name.clone(), r.endings.clone()) { return true }
+    }
+    false
+}

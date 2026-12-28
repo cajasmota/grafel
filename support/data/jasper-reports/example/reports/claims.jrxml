@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport name="claims">
+  <queryString><![CDATA[select * from billing.claim_audit where id = $P{id}]]></queryString>
+  <subreport><subreportExpression><![CDATA["/public/Sub_Reports/Printed.jrxml"]]></subreportExpression></subreport>
+</jasperReport>

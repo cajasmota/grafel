@@ -1,0 +1,56 @@
+/// What one file says by the rules: the tables of its SQL, and the names of the files it gives.
+namespace grafel.filetables
+
+/// A file reads or writes a table; `kind` is READS or WRITES.
+pub struct TableRef { from: str, line: u32, kind: str, table: str }
+
+/// A file names another file by the name in `value`; `kind` is the rule's `emit`.
+pub struct NameRef { from: str, line: u32, kind: str, value: str }
+
+/// Every element of the tree named `name`, at any depth, in document order. Node 0 holds the top elements.
+pub fn elements_named(t: grafel.documents.Tree, node: u32, name: str, mut out: Vec<u32>) {
+    for c in grafel.documents.children(t, node) {
+        if grafel.documents.child_key(t, c) == name { out.push(c) }
+        elements_named(t, c, name.clone(), mut out)
+    }
+}
+
+/// The text of an element: its pieces of text and CDATA, in order. A text piece is a child keyed `#text`.
+pub fn element_text(t: grafel.documents.Tree, node: u32) -> str {
+    let parts: Vec<str> = []
+    for c in grafel.documents.children(t, node) {
+        if grafel.documents.child_key(t, c) == "#text" { parts.push(grafel.documents.text(t, c)) }
+    }
+    std.text.join(parts, "")
+}
+
+/// Whether a name ends in one of the endings.
+pub fn ends_in(name: str, endings: [str]) -> bool {
+    for e in endings {
+        if name.ends_with(e) { return true }
+    }
+    false
+}
+
+/// Adds what the rules of this file's ending say about its tree.
+pub fn scan_file(rel: str, t: grafel.documents.Tree, rules: [FRule], mut tables: Vec<TableRef>, mut names: Vec<NameRef>) {
+    for r in rules {
+        if !ends_in(rel.clone(), r.endings.clone()) { continue }
+        let found: Vec<u32> = []
+        elements_named(t, 0, r.at.clone(), mut found)
+        for node in found {
+            let value = element_text(t, node)
+            let line = grafel.documents.line_at(t, node)
+            if r.take == "sql" {
+                for write in [false, true] {
+                    let kind = if write { "WRITES".clone() } else { "READS".clone() }
+                    for table in grafel.linkrules.sql_tables([value.clone()], write) {
+                        tables.push(TableRef { from: rel.clone(), line, kind: kind.clone(), table: table.clone() })
+                    }
+                }
+            } else {
+                names.push(NameRef { from: rel.clone(), line, kind: r.emit.clone(), value: value.clone() })
+            }
+        }
+    }
+}

@@ -1,0 +1,60 @@
+/// files.yaml of a folder of support/: where a file of a kind that no language reads holds SQL or the name of another file.
+namespace grafel.support
+
+/// One rule of files.yaml: in a file of one of `endings`, each element named `at` gives `take`.
+pub struct FileRule { id: str, endings: Vec<str>, at: str, take: str, emit: str }
+
+/// Each rule as the JSON table reads it. `take` is `sql` (the tables of the text) or `file` (the file its last path part names).
+pub fn files_table(rel: str, name: str, bytes: [u8]) -> Table fails { BadSupport } {
+    let file = "support/$rel/files.yaml"
+    let t = read_doc(file.clone(), bytes)?
+    let root = grafel.documents.root(t)
+    if root == grafel.documents.NONE || grafel.documents.kind_at(t, root) != grafel.documents.LIST {
+        fail BadSupport { why: "$file:1: the top of this file is a list of rules" }
+    }
+    let items: Vec<str> = []
+    for n in grafel.documents.children(t, root) {
+        items.push(file_rule_json(file_rule_of(file.clone(), t, n)?))
+    }
+    Table { language: "files".clone(), name: name.clone(), file: "$name.json", text: "[\n ${std.text.join(items, ",\n ")}\n]\n" }
+}
+
+fn file_rule_of(file: str, t: grafel.documents.Tree, n: u32) -> FileRule fails { BadSupport } {
+    if grafel.documents.kind_at(t, n) != grafel.documents.MAP {
+        let line = grafel.documents.line_at(t, n)
+        fail BadSupport { why: "$file:$line: a rule is a map of keys" }
+    }
+    known_keys(file.clone(), t, n, ["id", "endings", "at", "take", "emit"])?
+    let r = FileRule {
+        id: text_field(file.clone(), t, n, "id")?,
+        endings: texts_field(file.clone(), t, n, "endings")?,
+        at: text_field(file.clone(), t, n, "at")?,
+        take: text_field(file.clone(), t, n, "take")?,
+        emit: optional_text(file.clone(), t, n, "emit")?,
+    }
+    let line = grafel.documents.line_at(t, n)
+    if r.endings.len() == 0 { fail BadSupport { why: "$file:$line: the rule '${r.id}' has no endings" } }
+    if r.at == "" { fail BadSupport { why: "$file:$line: the rule '${r.id}' has an empty 'at'" } }
+    if r.take == "sql" && r.emit != "" {
+        fail BadSupport { why: "$file:$line: take sql gives READS and WRITES; 'emit' is not allowed with it" }
+    }
+    if r.take == "file" && r.emit == "" {
+        fail BadSupport { why: "$file:$line: take file needs 'emit', the kind of link, e.g. IMPORTS" }
+    }
+    if r.take != "sql" && r.take != "file" {
+        fail BadSupport { why: "$file:$line: take is 'sql' or 'file', not '${r.take}'" }
+    }
+    r
+}
+
+fn optional_text(file: str, t: grafel.documents.Tree, map: u32, key: str) -> str fails { BadSupport } {
+    let n = grafel.documents.get(t, map, key)
+    if n == grafel.documents.NONE { return "" }
+    text_at(file, t, n, key)?
+}
+
+fn file_rule_json(r: FileRule) -> str {
+    let ends: Vec<str> = []
+    for e in r.endings { ends.push(jstr(e)) }
+    "{\"id\": ${jstr(r.id)}, \"endings\": [${std.text.join(ends, ", ")}], \"at\": ${jstr(r.at)}, \"take\": ${jstr(r.take)}, \"emit\": ${jstr(r.emit)}}"
+}

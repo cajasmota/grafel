@@ -1,0 +1,11 @@
+# A report's query names its tables; its subreport names the file of another report.
+- id: jasper-query
+  endings: [.jrxml]
+  at: queryString
+  take: sql
+
+- id: jasper-subreport
+  endings: [.jrxml]
+  at: subreportExpression
+  take: file
+  emit: IMPORTS

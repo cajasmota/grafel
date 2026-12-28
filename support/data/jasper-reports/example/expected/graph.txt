@@ -1,0 +1,22 @@
+audit.py -IMPORTS-> outside ext:psycopg  :1
+claims.jrxml -IMPORTS-> Printed.jrxml  :4
+claims.jrxml -READS-> claim_audit  :3
+dynamic.jrxml -READS-> claim_log  :3
+file Printed.jrxml  -:0
+file Printed.jrxml  -:0
+file Printed.jrxml  -:0
+file Printed.jrxml  -:0
+file audit.py  -:0
+file claims.jrxml  -:0
+file dynamic.jrxml  -:0
+file inlist.jrxml  -:0
+file ref.jrxml  -:0
+function save  app/audit.py:4
+inlist.jrxml -READS-> claim_status  :3
+save -CALLS-> outside ext:psycopg.Connection.cursor  :6
+save -CALLS-> outside ext:psycopg.Cursor.execute  :7
+save -CALLS-> outside ext:psycopg.connect  :5
+save -WRITES-> claim_audit  :7
+table claim_audit  -:7  [psycopg-sql-writes]
+table claim_log  -:0
+table claim_status  -:0

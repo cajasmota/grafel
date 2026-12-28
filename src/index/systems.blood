@@ -4,7 +4,7 @@
 namespace grafel
 
 /// The steps in every index, in the order they run: a step may read the results of the ones before it.
-priv fn real_systems() -> Vec<str> { ["cdk", "needs", "docs", "templates"] }
+priv fn real_systems() -> Vec<str> { ["cdk", "needs", "docs", "templates", "files"] }
 
 /// `GRAFEL_IDLE_STEPS=<n>` adds `idle-1` ... `idle-n` after the real steps: for measuring what a step costs (tools/idle.py).
 /// Not a number is none.
@@ -33,6 +33,7 @@ priv fn plan_of(name: str, root: str, dir: str, given: str, langs: [str], names:
             }
         },
         "templates" => .Some(grafel.templates.templates_plan(dir, root, langs, names)?),
+        "files" => .Some(grafel.filetables.files_plan(dir, root, names)?),
         _ => if is_idle(name) { .Some(idle_plan(dir, name, langs)?) } else { fail Usage { why: help_text() } },
     }
 }
@@ -52,6 +53,7 @@ priv fn run_system(name: str, root: str, dir: str, given: str, langs: [str], o: 
             ran
         },
         "templates" => grafel.templates.templates_unit(root, dir, langs, o.files)?,
+        "files" => grafel.filetables.files_unit(root, dir, o.files)?,
         _ => if is_idle(name) { idle_unit(dir, name, langs)? } else { fail Usage { why: help_text() } },
     }
 }
