@@ -332,11 +332,13 @@ priv fn emit_method_groups(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.R
     }
 }
 
-priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi: u32, x: grafel.wire.Row, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
+priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi: u32, x: grafel.wire.Row,
+    streams: Map<u32, Vec<str>>,
+    mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>, mut unk: grafel.lean.Unknowns, mut counts: Map<str, u64>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let from = owner_node(r, plan, fi, x.s)
-    let (cs, _targs) = unwrap_call(x.b)?
+    let (cs, targs) = unwrap_call(x.b)?
     let ce = x.b[cs.from..cs.to]
     let p = grafel.wire.split(ce)?
     if p.len() < 2 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
@@ -394,12 +396,32 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
             }
         }
         if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        let ts = parse_targs(r, targs, w.fi, type_at(r, w.fi, x.s))
+        for ti in 0..ts.len() {
+            let typ = grafel.linkrules.type_name(ts[ti].clone(), { id => r.tys[id.to_u64()].name.clone() })
+            kws.push(("type_arg_$ti", grafel.linkrules.CallArg { typ, strs: [], name: "", node: NONE }))
+        }
+        if name == "Append" && targs == "" && marten_is_event_store(c.clone()) {
+            for ai in 0..args.len() { args[ai].typ = "" }
+        }
         let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: name.clone(), libs }
         grafel.linkrules.apply_call_data(rules, data, grafel.linkrules.no_asks(), mut counts)?
     } else {
         grafel.linkrules.Applied { links: [], ents: [], unresolved: 0 }
     };
     write_applied(mut f, mut seen, plan, fi, applied)?
+    if name == "Append" && targs == "" && marten_is_event_store(c.clone()) {
+        let agg = marten_single_stream(streams, from)
+        if agg != "" {
+            let a = grafel.linkrules.Applied {
+                links: [grafel.linkrules.ELink { from, to: 2147483648, kind: 15, bound: 2, line: x.l }],
+                ents: [grafel.linkrules.ENode { kind: 9, shared: true, name: "mt_events:${grafel.syntax.ascii_lower(agg)}", rule: "marten-append-writes", line: x.l }],
+                unresolved: 0,
+            }
+            write_applied(mut f, mut seen, plan, fi, a)?
+            grafel.linkrules.hit_rule(mut counts, "marten-append-writes".clone())
+        }
+    }
     emit_minimal_api(r, mut w, plan, fi, x, ce, p, mut f, mut seen)?
 }
 
@@ -457,12 +479,17 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule],
         }
         apply_file_rules(r, fi, plan, rules, mut f, mut seen, mut counts)?
         apply_method_rules(r, fi, plan, rules, mut f, mut seen, mut counts)?
+        let has_append = false
+        for i in 0..rows.len() {
+            if rows[i].k == 'C' && text(rows[i].a) == "Append" { has_append = true }
+        }
+        let streams: Map<u32, Vec<str>> = if has_append { marten_stream_reads(r, mut w, plan, fi, rows.clone())? } else { [] }
         let ops: Vec<EfOp> = []
         for i in 0..rows.len() {
             let k = rows[i].k
             if k == 'N' { emit_creation(r, mut w, plan, fi, rows[i], mut f)? }
             else if k == 'C' {
-                emit_call_row(r, mut w, plan, rules, fi, rows[i], mut f, mut seen, mut unk, mut counts)?
+                emit_call_row(r, mut w, plan, rules, fi, rows[i], streams, mut f, mut seen, mut unk, mut counts)?
                 if cfg.id != "" {
                     let from = owner_node(r, plan, fi, rows[i].s)
                     match ef_call_op(r, mut w, fi, rows[i], from, cfg.clone(), model.clone())? {

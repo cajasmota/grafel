@@ -4,6 +4,7 @@ Store.CountOpened -READS-> batch  :54
 Store.Delete -CALLS-> outside ext:System.Data.IDbConnection.Execute  :29
 Store.Delete -WRITES-> claim_log  :29
 Store.MartenQuery -CALLS-> outside ext:Marten.IDocumentSession.Query  :65
+Store.MartenQuery -READS-> mt_doc_claim  :65
 Store.Name -CALLS-> outside ext:System.String.Trim  :62
 Store.Purge -CALLS-> outside ext:Npgsql.NpgsqlConnection.ExecuteAsync  :59
 Store.Purge -WRITES-> batch  :59
@@ -45,5 +46,6 @@ table batch  -:54  [dapper-sql-reads]
 table claim  -:33  [dapper-sql-reads]
 table claim_audit  -:19  [dapper-sql-reads]
 table claim_log  -:19  [dapper-sql-writes]
+table mt_doc_claim  -:65  [marten-reads]
 type Claim  Store.cs:10
 type Store  Store.cs:12

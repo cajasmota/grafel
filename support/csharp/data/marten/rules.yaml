@@ -1,0 +1,37 @@
+# Marten keeps each document type in a table mt_doc_<type>, the name that SQL of the same project uses. An aggregate has no table:
+# its events stand in mt_events, so each type is named there on its own.
+- id: marten-reads
+  on: call
+  methods: [LoadAsync, LoadManyAsync, Query]
+  receiver_types: [Marten.IQuerySession, Marten.IDocumentSession]
+  vars:
+    doc: {arg: 0, take: type, type_arg: 0, lower: true}
+  emit:
+    - {kind: SCOPE.Datastore, name: "mt_doc_{doc}", shared: true, in: READS}
+
+- id: marten-writes
+  on: call
+  methods: [Store, Insert, Update, Delete]
+  receiver_types: [Marten.IQuerySession, Marten.IDocumentSession]
+  vars:
+    doc: {arg: 0, take: type, type_arg: 0, lower: true}
+  emit:
+    - {kind: SCOPE.Datastore, name: "mt_doc_{doc}", shared: true, in: WRITES}
+
+- id: marten-stream-reads
+  on: call
+  methods: [FetchForWriting, FetchForExclusiveWriting, AggregateStreamAsync]
+  receiver_types: [Marten.IEventStore]
+  vars:
+    doc: {arg: 0, take: type, type_arg: 0, lower: true}
+  emit:
+    - {kind: SCOPE.Datastore, name: "mt_events:{doc}", shared: true, in: READS}
+
+- id: marten-append-writes
+  on: call
+  methods: [Append, StartStream]
+  receiver_types: [Marten.IEventStore]
+  vars:
+    doc: {arg: 0, take: type, type_arg: 0, lower: true}
+  emit:
+    - {kind: SCOPE.Datastore, name: "mt_events:{doc}", shared: true, in: WRITES}

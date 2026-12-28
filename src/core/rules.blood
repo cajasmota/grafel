@@ -374,6 +374,8 @@ fn var_of(file: str, who: str, name: str, c: std.json.Cursor) -> Var fails { Bad
                 else if k == "parts" { parts = parts_of(file, vw, f.value)? }
                 else if k == "optional" { optional = want_bool(file, "$vw: 'optional'", f.value)? }
                 else if k == "keyword" { keyword = want_str(file, "$vw: 'keyword'", f.value)? }
+                // The linker hands the type arguments of a call over beside its named arguments.
+                else if k == "type_arg" { keyword = "type_arg_${want_u64(file, "$vw: 'type_arg'", f.value)?}" }
                 else if k == "receiver" { receiver = want_bool(file, "$vw: 'receiver'", f.value)? }
                 else if k == "arg" { arg = want_u64(file, "$vw: 'arg'", f.value)?; has_arg = true }
                 else if k == "param" { param = want_u64(file, "$vw: 'param'", f.value)?; has_param = true }

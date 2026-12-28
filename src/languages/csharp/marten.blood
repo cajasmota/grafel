@@ -1,0 +1,54 @@
+/// Marten events: Appends without an aggregate type write the one stream read of their function.
+namespace grafel.resolve.csharp
+
+fn marten_lib(name: str) -> bool {
+    name == "Marten.IQuerySession" || name == "Marten.IDocumentSession" || name == "Marten.IEventStore"
+}
+
+pub fn marten_is_event_store(c: Called) -> bool {
+    for i in 0..c.libs.len() {
+        if c.libs[i].l == "Marten.IEventStore" { return true }
+    }
+    false
+}
+
+fn marten_stream_method(name: str) -> bool {
+    name == "AggregateStreamAsync" || name == "FetchForWriting" || name == "FetchForExclusiveWriting"
+}
+
+/// Aggregate names read from event streams in one file, by the function that makes the call.
+pub fn marten_stream_reads(r: R, mut w: W, plan: Plan, fi: u32, rows: [grafel.wire.Row]) -> Map<u32, Vec<str>> fails { grafel.wire.Corrupt } {
+    let out: Map<u32, Vec<str>> = []
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'C' { continue }
+        let name = text(x.a)
+        if !marten_stream_method(name) { continue }
+        let (cs, targs) = unwrap_call(x.b)?
+        if targs == "" { continue }
+        let ce = x.b[cs.from..cs.to]
+        let p = grafel.wire.split(ce)?
+        if p.len() < 2 { continue }
+        let c = resolve_call(r, mut w, ce, p, x.s)?
+        let mart = false
+        for li in 0..c.libs.len() {
+            if marten_lib(c.libs[li].l.clone()) { mart = true }
+        }
+        if !mart { continue }
+        let ts = parse_targs(r, targs, fi, type_at(r, fi, x.s))
+        if ts.len() == 0 { continue }
+        let agg = grafel.linkrules.type_name(ts[0].clone(), { id => r.tys[id.to_u64()].name.clone() })
+        if agg == "" { continue }
+        let from = owner_node(r, plan, fi, x.s)
+        let had = out.modify(from, { v => if !v.contains(agg.clone()) { v.push(agg.clone()) } })
+        if !had { out.insert(from, [agg.clone()]) }
+    }
+    out
+}
+
+pub fn marten_single_stream(streams: Map<u32, Vec<str>>, from: u32) -> str {
+    match streams.get_view(from) {
+        .Some(v) => if v.len() == 1 { v[0].clone() } else { "" },
+        .None => "",
+    }
+}

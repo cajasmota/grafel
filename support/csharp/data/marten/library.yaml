@@ -1,15 +1,26 @@
+"Marten.IDocumentStore":
+  params: []
+  methods:
+    "LightweightSession": "Marten.IDocumentSession"
+    "OpenSession": "Marten.IDocumentSession"
+    "QuerySession": "Marten.IQuerySession"
 "Marten.IQuerySession":
   params: []
   methods:
     "LoadAsync": "System.Threading.Tasks.Task<T>"
+    "LoadManyAsync": "System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<T>>"
     "Query": "System.Linq.IQueryable<T>"
     "Events": "Marten.IEventStore"
+    "FetchForWriting": "System.Threading.Tasks.Task<Marten.IEventStream<T>>"
+    "FetchForExclusiveWriting": "System.Threading.Tasks.Task<Marten.IEventStream<T>>"
 "Marten.IDocumentSession":
   params: []
   extends:
     - "Marten.IQuerySession"
   methods:
     "Store": "void"
+    "Insert": "void"
+    "Update": "void"
     "Delete": "void"
     "SaveChangesAsync": "System.Threading.Tasks.Task"
 "Marten.IEventStore":
@@ -18,6 +29,8 @@
     "AggregateStreamAsync": "System.Threading.Tasks.Task<T>"
     "FetchForWriting": "System.Threading.Tasks.Task<Marten.IEventStream<T>>"
     "FetchForExclusiveWriting": "System.Threading.Tasks.Task<Marten.IEventStream<T>>"
+    "Append": "void"
+    "StartStream": "System.Guid"
 "Marten.IEventStream":
   params:
     - "T"

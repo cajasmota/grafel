@@ -1,0 +1,90 @@
+FieldStore.Get -CALLS-> outside ext:Marten.IDocumentSession.LoadAsync  :100
+FieldStore.Get -READS-> mt_doc_visit  :100
+Handlers.cs -IMPORTS-> outside ext:Marten  :3
+Handlers.cs -IMPORTS-> outside ext:System  :1
+Handlers.cs -IMPORTS-> outside ext:System.Threading.Tasks  :2
+NotASession.Use -CALLS-> FakeSession.Query  :121
+OpenedStore.Get -CALLS-> outside ext:Marten.IDocumentSession.LoadAsync  :111
+OpenedStore.Get -CALLS-> outside ext:Marten.IDocumentStore.LightweightSession  :110
+OpenedStore.Get -READS-> mt_doc_visit  :111
+VisitHandlers.AppendOnly -CALLS-> outside ext:Marten.IEventStore.Append  :82
+VisitHandlers.AppendTyped -CALLS-> outside ext:Marten.IEventStore.Append  :86
+VisitHandlers.AppendTyped -WRITES-> mt_events:visit  :86
+VisitHandlers.DeleteByType -CALLS-> outside ext:Marten.IDocumentSession.Delete  :64
+VisitHandlers.DeleteByType -WRITES-> mt_doc_claimview  :64
+VisitHandlers.DeleteByValue -CALLS-> outside ext:Marten.IDocumentSession.Delete  :68
+VisitHandlers.DeleteByValue -WRITES-> mt_doc_claimview  :68
+VisitHandlers.Fetch -CALLS-> outside ext:Marten.IEventStore.FetchForWriting  :48
+VisitHandlers.Fetch -READS-> mt_events:claimview  :48
+VisitHandlers.GenericLoad -CALLS-> outside ext:Marten.IDocumentSession.LoadAsync  :72
+VisitHandlers.Handle -CALLS-> Visit.Approve  :27
+VisitHandlers.Handle -CALLS-> outside ext:Marten.IDocumentSession.SaveChangesAsync  :28
+VisitHandlers.Handle -CALLS-> outside ext:Marten.IEventStore.AggregateStreamAsync  :26
+VisitHandlers.Handle -CALLS-> outside ext:Marten.IEventStore.Append  :27
+VisitHandlers.Handle -READS-> mt_events:visit  :26
+VisitHandlers.Handle -SUBSCRIBES_TO-> ApproveVisit  :25
+VisitHandlers.Handle -WRITES-> mt_events:visit  :27
+VisitHandlers.Insert -CALLS-> outside ext:Marten.IDocumentSession.Insert  :56
+VisitHandlers.Insert -WRITES-> mt_doc_claimview  :56
+VisitHandlers.LoadMany -CALLS-> outside ext:Marten.IQuerySession.LoadManyAsync  :40
+VisitHandlers.LoadMany -READS-> mt_doc_claimview  :40
+VisitHandlers.LoadOne -CALLS-> outside ext:Marten.IQuerySession.LoadAsync  :36
+VisitHandlers.LoadOne -READS-> mt_doc_claimview  :36
+VisitHandlers.QueryViews -CALLS-> outside ext:Marten.IQuerySession.Query  :44
+VisitHandlers.QueryViews -CALLS-> outside ext:System.Linq.IQueryable.Where  :44
+VisitHandlers.QueryViews -READS-> mt_doc_claimview  :44
+VisitHandlers.Record -CALLS-> outside ext:Marten.IEventStore.StartStream  :32
+VisitHandlers.Record -WRITES-> mt_events:visit  :32
+VisitHandlers.SaveOnly -CALLS-> outside ext:Marten.IDocumentSession.SaveChangesAsync  :90
+VisitHandlers.Store -CALLS-> outside ext:Marten.IDocumentSession.Store  :52
+VisitHandlers.Store -WRITES-> mt_doc_claimview  :52
+VisitHandlers.TwoStreams -CALLS-> outside ext:Marten.IEventStore.AggregateStreamAsync  :76
+VisitHandlers.TwoStreams -CALLS-> outside ext:Marten.IEventStore.Append  :78
+VisitHandlers.TwoStreams -READS-> mt_events:claimview  :77
+VisitHandlers.TwoStreams -READS-> mt_events:visit  :76
+VisitHandlers.Update -CALLS-> outside ext:Marten.IDocumentSession.Update  :60
+VisitHandlers.Update -WRITES-> mt_doc_claimview  :60
+field FieldStore._session: IDocumentSession  :95
+field OpenedStore.store: IDocumentStore  :105
+file Handlers.cs  -:0  [App.Marten]
+function ApproveVisit.VisitId  Handlers.cs:17
+function ClaimView.Id  Handlers.cs:13
+function FakeSession.Query  Handlers.cs:116
+function FieldStore.FieldStore  Handlers.cs:97  [IDocumentSession]
+function FieldStore.Get  Handlers.cs:99  [Guid]
+function NotASession.Use  Handlers.cs:120  [FakeSession]
+function OpenedStore.Get  Handlers.cs:109  [Guid]
+function OpenedStore.OpenedStore  Handlers.cs:107  [IDocumentStore]
+function RecordVisit.VisitId  Handlers.cs:21
+function Visit.Approve  Handlers.cs:9
+function Visit.Id  Handlers.cs:8
+function VisitHandlers.AppendOnly  Handlers.cs:81  [IDocumentSession;Guid]
+function VisitHandlers.AppendTyped  Handlers.cs:85  [IDocumentSession;Guid]
+function VisitHandlers.DeleteByType  Handlers.cs:63  [Guid;IDocumentSession]
+function VisitHandlers.DeleteByValue  Handlers.cs:67  [ClaimView;IDocumentSession]
+function VisitHandlers.Fetch  Handlers.cs:47  [IQuerySession;Guid]
+function VisitHandlers.GenericLoad  Handlers.cs:71  [IDocumentSession;Guid]
+function VisitHandlers.Handle  Handlers.cs:25  [ApproveVisit;IDocumentSession]
+function VisitHandlers.Insert  Handlers.cs:55  [ClaimView;IDocumentSession]
+function VisitHandlers.LoadMany  Handlers.cs:39  [IQuerySession;Guid]
+function VisitHandlers.LoadOne  Handlers.cs:35  [IQuerySession;Guid]
+function VisitHandlers.QueryViews  Handlers.cs:43  [IQuerySession;Guid]
+function VisitHandlers.Record  Handlers.cs:31  [RecordVisit;IDocumentSession]
+function VisitHandlers.SaveOnly  Handlers.cs:89  [IDocumentSession]
+function VisitHandlers.Store  Handlers.cs:51  [ClaimView;IDocumentSession]
+function VisitHandlers.TwoStreams  Handlers.cs:75  [IDocumentSession;Guid]
+function VisitHandlers.Update  Handlers.cs:59  [ClaimView;IDocumentSession]
+table mt_doc_claimview  -:36  [marten-reads]
+table mt_doc_visit  -:100  [marten-reads]
+table mt_events:claimview  -:48  [marten-stream-reads]
+table mt_events:visit  -:26  [marten-stream-reads]
+topic ApproveVisit  -:25  [wolverine-handler]
+type ApproveVisit  Handlers.cs:16
+type ClaimView  Handlers.cs:12
+type FakeSession  Handlers.cs:115
+type FieldStore  Handlers.cs:94
+type NotASession  Handlers.cs:119
+type OpenedStore  Handlers.cs:104
+type RecordVisit  Handlers.cs:20
+type Visit  Handlers.cs:7
+type VisitHandlers  Handlers.cs:24

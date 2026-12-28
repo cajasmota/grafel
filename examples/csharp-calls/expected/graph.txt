@@ -76,11 +76,14 @@ Reader.Query -CALLS-> outside ext:System.Linq.IQueryable.SingleAsync  :33
 Reader.Query -CALLS-> outside ext:System.Linq.IQueryable.ToList  :35
 Reader.Query -CALLS-> outside ext:System.Linq.IQueryable.ToListAsync  :34
 Reader.Query -CALLS-> outside ext:System.Linq.IQueryable.Where  :35
+Reader.Query -READS-> mt_doc_visit  :31
 Reader.Read -CALLS-> Visit.Reject  :19
 Reader.Read -CALLS-> outside ext:Marten.IDocumentSession.LoadAsync  :18
+Reader.Read -READS-> mt_doc_visit  :18
 Reader.ReadEvents -CALLS-> Visit.Reject  :24
 Reader.ReadEvents -CALLS-> outside ext:Marten.IEventStore.AggregateStreamAsync  :23
 Reader.ReadEvents -CALLS-> outside ext:Marten.IEventStore.FetchForWriting  :25
+Reader.ReadEvents -READS-> mt_events:visit  :23
 Reader.StaticCalls -CALLS-> outside ext:System.Guid.NewGuid  :51
 Reader.StaticCalls -CALLS-> outside ext:System.String.IsNullOrWhiteSpace  :52
 Reader.StaticCalls -CALLS-> outside ext:Xunit.Assert.Equal  :54
@@ -177,6 +180,8 @@ function Visit.Active  src/Library.cs:11
 function Visit.Describe  src/Library.cs:12
 function Visit.Rank  src/Library.cs:10
 function Visit.Reject  src/Library.cs:13  [string]
+table mt_doc_visit  -:18  [marten-reads]
+table mt_events:visit  -:23  [marten-stream-reads]
 type BaseHandler  src/Models.cs:21
 type Calculator  src/Models.cs:32
 type Caller  src/Calls.cs:7
