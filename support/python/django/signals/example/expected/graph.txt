@@ -1,5 +1,5 @@
 Order -EXTENDS-> outside ext:models.Model  :4
-Order -MAPS_TO-> table:shop_order  :4
+Order -MAPS_TO-> shop_order  :4
 field Order.total: -  :4
 field signals.py.order_paid: -  :0
 file __init__.py  -:0
@@ -19,7 +19,7 @@ signals.py -CALLS-> outside ext:django.dispatch.Signal.Signal  :6
 signals.py -IMPORTS-> models.py  :1
 signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
 signals.py -IMPORTS-> outside ext:django.dispatch  :1
-table table:shop_order  -:4  [django-model]
+table shop_order  -:4  [django-model]
 topic signal order_paid Order  -:11  [django-signal-send]
 topic signal post_save Order  -:10  [django-receiver]
 type Order  shop/models.py:4

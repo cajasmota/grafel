@@ -3,7 +3,7 @@
   on: class
   implements: [Model]
   model_base: django.db.models.Model
-  table_format: "table:{app}_{model}"
+  table_format: "{app}_{model}"
   meta_class: Meta
   table_key: db_table
   abstract_key: abstract
@@ -19,6 +19,6 @@
   model_key: model
   emit:
     - kind: SCOPE.Datastore
-      name: "table:model"
+      name: "model"
       shared: true
       in: MAPS_TO

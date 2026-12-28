@@ -1,10 +1,10 @@
-LineItem -MAPS_TO-> table:line_item  :5
-Order -MAPS_TO-> table:orders  :5
+LineItem -MAPS_TO-> line_item  :5
+Order -MAPS_TO-> orders  :5
 field LineItem.id: Long  :5
 field Order.id: Long  :5
 file LineItem.java  -:0  [com.example.jpa]
 file Order.java  -:0  [com.example.jpa]
-table table:line_item  -:5  [jpa-entity-table]
-table table:orders  -:5  [jpa-table]
+table line_item  -:5  [jpa-entity-table]
+table orders  -:5  [jpa-table]
 type LineItem  com/example/jpa/LineItem.java:5
 type Order  com/example/jpa/Order.java:5

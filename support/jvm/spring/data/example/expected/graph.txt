@@ -1,12 +1,12 @@
 BaseRepo -EXTENDS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :5
 BaseRepo.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :1
-Customer -MAPS_TO-> table:customer  :5
+Customer -MAPS_TO-> customer  :5
 Customer.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 CustomerRepository -EXTENDS-> outside ext:org.springframework.data.repository.CrudRepository  :5
 CustomerRepository.java -IMPORTS-> outside ext:org.springframework.data.repository.CrudRepository  :1
 GhostRepository -EXTENDS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :5
 GhostRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :1
-Order -MAPS_TO-> table:orders  :6
+Order -MAPS_TO-> orders  :6
 Order.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 Order.java -IMPORTS-> outside ext:javax.persistence.Table  :1
 OrderRepository -EXTENDS-> BaseRepo  :8
@@ -21,21 +21,21 @@ OrderRepository.joined -READS-> orders  :30
 OrderRepository.nativeByStatus -READS-> orders  :14
 OrderRepository.touchClaim -WRITES-> claim_log  :26
 OrderService.allCustomers -CALLS-> outside ext:org.springframework.data.repository.CrudRepository.findAll  :37
-OrderService.allCustomers -READS-> table:customer  :37
+OrderService.allCustomers -READS-> customer  :37
 OrderService.allGhosts -CALLS-> outside ext:org.springframework.data.jpa.repository.JpaRepository.findAll  :45
 OrderService.archive -CALLS-> OrderRepository.archive  :29
-OrderService.archive -WRITES-> table:orders  :29
+OrderService.archive -WRITES-> orders  :29
 OrderService.byCustomer -CALLS-> OrderRepository.findByCustomer  :17
-OrderService.byCustomer -READS-> table:orders  :17
+OrderService.byCustomer -READS-> orders  :17
 OrderService.byStatus -CALLS-> OrderRepository.findByStatus  :21
-OrderService.byStatus -READS-> table:orders  :21
+OrderService.byStatus -READS-> orders  :21
 OrderService.java -IMPORTS-> outside ext:java.util.List  :1
 OrderService.nativeByStatus -CALLS-> OrderRepository.nativeByStatus  :25
-OrderService.nativeByStatus -READS-> table:orders  :25
+OrderService.nativeByStatus -READS-> orders  :25
 OrderService.place -CALLS-> OrderRepository.saveOrder  :33
-OrderService.place -WRITES-> table:orders  :33
+OrderService.place -WRITES-> orders  :33
 OrderService.removeCustomer -CALLS-> outside ext:org.springframework.data.repository.CrudRepository.delete  :41
-OrderService.removeCustomer -WRITES-> table:customer  :41
+OrderService.removeCustomer -WRITES-> customer  :41
 field Customer.id: Long  :5
 field Customer.name: String  :5
 field Ghost.name: String  :3
@@ -82,10 +82,8 @@ function OrderService.place  com/example/shop/OrderService.java:32  [Order]
 function OrderService.removeCustomer  com/example/shop/OrderService.java:40  [Customer]
 table claim_audit  -:23  [spring-data-native-query-reads]
 table claim_log  -:23  [spring-data-native-query-reads]
-table customer  -:30  [spring-data-native-query-reads]
-table orders  -:14  [spring-data-native-query-reads]
-table table:customer  -:5  [jpa-entity-table]
-table table:orders  -:6  [jpa-table]
+table customer  -:5  [jpa-entity-table]
+table orders  -:6  [jpa-table]
 type BaseRepo  com/example/shop/BaseRepo.java:5
 type Customer  com/example/shop/Customer.java:5
 type CustomerRepository  com/example/shop/CustomerRepository.java:5

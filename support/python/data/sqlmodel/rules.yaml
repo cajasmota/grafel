@@ -10,5 +10,5 @@
   queryset_base: sqlalchemy.orm.Query
   writes: [save, delete, update, add, add_all, merge, insert, sqlalchemy.Delete, sqlalchemy.Insert, sqlalchemy.Update, sqlmodel.Delete, sqlmodel.Insert, sqlmodel.Update]
   emit:
-    - {kind: SCOPE.Datastore, name: "table:model", shared: true, in: MAPS_TO}
+    - {kind: SCOPE.Datastore, name: "model", shared: true, in: MAPS_TO}
   view_read_bases: [sqlalchemy.Select, sqlmodel.Select]

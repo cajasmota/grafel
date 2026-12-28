@@ -3,42 +3,42 @@ ActiveManager.active -CALLS-> outside ext:django.db.models.Manager.get_queryset 
 ActiveManager.active -CALLS-> outside ext:django.db.models.QuerySet.filter  :6
 BaseModel -EXTENDS-> outside ext:models.Model  :9
 Customer -EXTENDS-> outside ext:models.Model  :14
-Customer -MAPS_TO-> table:crm_customers  :14
+Customer -MAPS_TO-> crm_customers  :14
 Invoice -EXTENDS-> outside ext:models.Model  :4
-Invoice -MAPS_TO-> table:billing_invoice  :4
+Invoice -MAPS_TO-> billing_invoice  :4
 Item -EXTENDS-> outside ext:models.Model  :27
-Item -MAPS_TO-> table:orders_item  :27
+Item -MAPS_TO-> orders_item  :27
 Order -EXTENDS-> BaseModel  :21
-Order -MAPS_TO-> table:orders_order  :21
+Order -MAPS_TO-> orders_order  :21
 OrderSerializer -EXTENDS-> outside ext:serializers.ModelSerializer  :6
 OrderViewSet -EXTENDS-> outside ext:ModelViewSet  :7
-OrderViewSet -READS-> table:orders_order  :7
-OrderViewSet -WRITES-> table:orders_order  :7
+OrderViewSet -READS-> orders_order  :7
+OrderViewSet -WRITES-> orders_order  :7
 QuerysetOnlyViewSet -EXTENDS-> outside ext:ReadOnlyModelViewSet  :16
-QuerysetOnlyViewSet -READS-> table:orders_order  :16
+QuerysetOnlyViewSet -READS-> orders_order  :16
 ReadOnlyOrderViewSet -EXTENDS-> outside ext:ReadOnlyModelViewSet  :12
-ReadOnlyOrderViewSet -READS-> table:orders_order  :12
+ReadOnlyOrderViewSet -READS-> orders_order  :12
 alias_read -CALLS-> outside ext:django.db.models.QuerySet.all  :79
-alias_read -READS-> table:orders_order  :79
+alias_read -READS-> orders_order  :79
 bulk_orders -CALLS-> outside ext:django.db.models.QuerySet.bulk_create  :23
-bulk_orders -WRITES-> table:orders_order  :23
+bulk_orders -WRITES-> orders_order  :23
 bulk_update_orders -CALLS-> outside ext:django.db.models.QuerySet.bulk_update  :35
-bulk_update_orders -WRITES-> table:orders_order  :35
+bulk_update_orders -WRITES-> orders_order  :35
 create_order -CALLS-> outside ext:django.db.models.QuerySet.create  :19
-create_order -WRITES-> table:orders_order  :19
+create_order -WRITES-> orders_order  :19
 custom_manager -CALLS-> outside ext:django.db.models.QuerySet.all  :87
-custom_manager -READS-> table:orders_order  :87
+custom_manager -READS-> orders_order  :87
 customer_override -CALLS-> outside ext:django.db.models.QuerySet.all  :91
-customer_override -READS-> table:crm_customers  :91
+customer_override -READS-> crm_customers  :91
 delete_first -CALLS-> outside ext:django.db.models.Model.delete  :58
 delete_first -CALLS-> outside ext:django.db.models.QuerySet.filter  :57
 delete_first -CALLS-> outside ext:django.db.models.QuerySet.first  :57
-delete_first -READS-> table:orders_order  :57
-delete_first -WRITES-> table:orders_order  :58
+delete_first -READS-> orders_order  :57
+delete_first -WRITES-> orders_order  :58
 delete_open -CALLS-> outside ext:django.db.models.QuerySet.delete  :43
 delete_open -CALLS-> outside ext:django.db.models.QuerySet.filter  :43
-delete_open -READS-> table:orders_order  :43
-delete_open -WRITES-> table:orders_order  :43
+delete_open -READS-> orders_order  :43
+delete_open -WRITES-> orders_order  :43
 fact no_related calls left out = 1
 fact non_model calls left out = 1
 field BaseModel.Meta.abstract: -  :10
@@ -67,7 +67,7 @@ file services.py  -:0
 file views.py  -:0
 first_order -CALLS-> outside ext:django.db.models.QuerySet.first  :15
 first_order -CALLS-> outside ext:django.db.models.QuerySet.order_by  :15
-first_order -READS-> table:orders_order  :15
+first_order -READS-> orders_order  :15
 function ActiveManager.active  orders/models.py:5
 function alias_read  orders/services.py:78
 function bulk_orders  orders/services.py:22
@@ -92,44 +92,44 @@ function save_new  orders/services.py:46
 function update_open  orders/services.py:38
 function update_or_create_order  orders/services.py:26
 get_or_create_order -CALLS-> outside ext:django.db.models.QuerySet.get_or_create  :31
-get_or_create_order -WRITES-> table:orders_order  :31
+get_or_create_order -WRITES-> orders_order  :31
 invoice.py -CALLS-> outside ext:django.db.models.CharField  :5
 invoice.py -IMPORTS-> outside ext:django.db  :1
 invoices -CALLS-> outside ext:django.db.models.QuerySet.all  :5
-invoices -READS-> table:billing_invoice  :5
+invoices -READS-> billing_invoice  :5
 list_orders -CALLS-> outside ext:django.db.models.QuerySet.filter  :11
 list_orders -CALLS-> outside ext:django.db.models.QuerySet.first  :11
-list_orders -READS-> table:orders_order  :11
+list_orders -READS-> orders_order  :11
 models.py -CALLS-> outside ext:django.db.models.CharField  :15
 models.py -CALLS-> outside ext:django.db.models.ForeignKey  :23
 models.py -CREATES-> ActiveManager  :24
 models.py -IMPORTS-> outside ext:django.db  :1
 module_read -CALLS-> outside ext:django.db.models.QuerySet.all  :83
-module_read -READS-> table:orders_order  :83
+module_read -READS-> orders_order  :83
 related_items -CALLS-> outside ext:django.db.models.QuerySet.all  :71
-related_items -READS-> table:orders_item  :71
+related_items -READS-> orders_item  :71
 save_annotated -CALLS-> outside ext:django.db.models.Model.save  :67
-save_annotated -WRITES-> table:orders_order  :67
+save_annotated -WRITES-> orders_order  :67
 save_from_get -CALLS-> outside ext:django.db.models.Model.save  :53
 save_from_get -CALLS-> outside ext:django.db.models.QuerySet.get  :52
-save_from_get -READS-> table:orders_order  :52
-save_from_get -WRITES-> table:orders_order  :53
+save_from_get -READS-> orders_order  :52
+save_from_get -WRITES-> orders_order  :53
 save_loop -CALLS-> outside ext:django.db.models.Model.save  :63
 save_loop -CALLS-> outside ext:django.db.models.QuerySet.all  :62
-save_loop -READS-> table:orders_order  :62
-save_loop -WRITES-> table:orders_order  :63
+save_loop -READS-> orders_order  :62
+save_loop -WRITES-> orders_order  :63
 save_new -CALLS-> outside ext:django.db.models.Model.save  :48
 save_new -CREATES-> Order  :47
-save_new -WRITES-> table:orders_order  :48
+save_new -WRITES-> orders_order  :48
 serializers.py -IMPORTS-> models.py  :1
 serializers.py -IMPORTS-> outside ext:rest_framework  :1
 services.py -IMPORTS-> __init__.py  :1
 services.py -IMPORTS-> invoice.py  :1
 services.py -IMPORTS-> models.py  :1
-table table:billing_invoice  -:4  [django-model]
-table table:crm_customers  -:14  [django-model]
-table table:orders_item  -:27  [django-model]
-table table:orders_order  -:21  [django-model]
+table billing_invoice  -:4  [django-model]
+table crm_customers  -:14  [django-model]
+table orders_item  -:27  [django-model]
+table orders_order  -:21  [django-model]
 type ActiveManager  orders/models.py:4
 type BaseModel  orders/models.py:9
 type BaseModel.Meta  orders/models.py:10
@@ -146,13 +146,13 @@ type QuerysetOnlyViewSet  orders/views.py:16
 type ReadOnlyOrderViewSet  orders/views.py:12
 update_open -CALLS-> outside ext:django.db.models.QuerySet.filter  :39
 update_open -CALLS-> outside ext:django.db.models.QuerySet.update  :39
-update_open -READS-> table:orders_order  :39
-update_open -WRITES-> table:orders_order  :39
+update_open -READS-> orders_order  :39
+update_open -WRITES-> orders_order  :39
 update_or_create_order -CALLS-> outside ext:django.db.models.QuerySet.update_or_create  :27
-update_or_create_order -WRITES-> table:orders_order  :27
+update_or_create_order -WRITES-> orders_order  :27
 views.py -CALLS-> outside ext:django.db.models.QuerySet.all  :17
 views.py -CALLS-> outside ext:django.db.models.QuerySet.filter  :9
 views.py -IMPORTS-> models.py  :1
 views.py -IMPORTS-> outside ext:rest_framework.viewsets  :1
 views.py -IMPORTS-> serializers.py  :1
-views.py -READS-> table:orders_order  :9
+views.py -READS-> orders_order  :9

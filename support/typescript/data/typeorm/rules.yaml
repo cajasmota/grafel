@@ -6,7 +6,7 @@
     table: {args: [value, name]}
   emit:
     - kind: SCOPE.Datastore
-      name: "table:{table}"
+      name: "{table}"
       shared: true
       in: MAPS_TO
 

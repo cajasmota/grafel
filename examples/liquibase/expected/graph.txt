@@ -1,17 +1,17 @@
-Order -MAPS_TO-> table:orders  :6
+Order -MAPS_TO-> orders  :6
 Order.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 Order.java -IMPORTS-> outside ext:javax.persistence.Table  :1
-fact table:customers changed = db/changelog/02-extra.yaml:3
-fact table:customers columns = id bigint pk, name varchar(100)
-fact table:customers created = db/changelog/02-extra.yaml:3
-fact table:customers schema = billing
-fact table:orders changed = db/changelog/02-extra.yaml:31
-fact table:orders columns = id bigint pk, customer_id bigint -> customers.id, total numeric
-fact table:orders created = db/changelog/01-orders.xml:3
-fact table:orders schema = billing
+fact customers changed = db/changelog/02-extra.yaml:3
+fact customers columns = id bigint pk, name varchar(100)
+fact customers created = db/changelog/02-extra.yaml:3
+fact customers schema = billing
+fact orders changed = db/changelog/02-extra.yaml:31
+fact orders columns = id bigint pk, customer_id bigint -> customers.id, total numeric
+fact orders created = db/changelog/01-orders.xml:3
+fact orders schema = billing
 field Order.id: Long  :6
 file Order.java  -:0  [com.example.orders]
 function Order.getId  src/main/java/com/example/orders/Order.java:11
-table table:customers  -:3
-table table:orders  -:6  [jpa-table]
+table customers  -:3
+table orders  -:6  [jpa-table]
 type Order  src/main/java/com/example/orders/Order.java:6

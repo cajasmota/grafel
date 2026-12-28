@@ -4,7 +4,7 @@ ActiveUserManager.by_email -CALLS-> outside ext:django.db.models.QuerySet.filter
 ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.Manager.get_queryset  :9
 ActiveUserManager.get_queryset -CALLS-> outside ext:django.db.models.QuerySet.filter  :9
 User -EXTENDS-> outside ext:models.Model  :15
-User -MAPS_TO-> table:users_user  :15
+User -MAPS_TO-> users_user  :15
 UserAdmin -EXTENDS-> outside ext:admin.ModelAdmin  :8
 UserDetailView -EXTENDS-> outside ext:View  :17
 UserDetailView.get -CALLS-> outside ?full_label  :22
@@ -15,7 +15,7 @@ UserListView -EXTENDS-> outside ext:View  :8
 UserListView.get -CALLS-> outside ext:django.db.models.QuerySet.all  :12
 UserListView.get -CALLS-> outside ext:django.http.JsonResponse.JsonResponse  :14
 UserListView.get -IMPLEMENTS-> http:GET:/users  :8
-UserListView.get -READS-> table:users_user  :12
+UserListView.get -READS-> users_user  :12
 UsersConfig -EXTENDS-> outside ext:AppConfig  :5
 admin.py -CALLS-> outside ext:django.contrib.admin.register  :7
 admin.py -IMPORTS-> models.py  :1
@@ -78,7 +78,7 @@ models.py -IMPORTS-> outside ext:django.db  :1
 signals.py -IMPORTS-> models.py  :1
 signals.py -IMPORTS-> outside ext:django.db.models.signals  :1
 signals.py -IMPORTS-> outside ext:django.dispatch  :1
-table table:users_user  -:15  [django-model]
+table users_user  -:15  [django-model]
 topic signal post_save User  -:9  [django-receiver]
 type ActiveUserManager  users/models.py:5
 type User  users/models.py:15

@@ -4,7 +4,7 @@ DemoApplication.main -CALLS-> outside ext:org.springframework.boot.SpringApplica
 HealthController.health -IMPLEMENTS-> http:GET:/health  :8
 HealthController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
 HealthController.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.RestController  :1
-User -MAPS_TO-> table:user  :7
+User -MAPS_TO-> user  :7
 User.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 User.java -IMPORTS-> outside ext:javax.persistence.GeneratedValue  :1
 User.java -IMPORTS-> outside ext:javax.persistence.Id  :1
@@ -35,16 +35,16 @@ UserService.create -CALLS-> User.setEmail  :28
 UserService.create -CALLS-> User.setName  :29
 UserService.create -CALLS-> outside ext:org.springframework.data.jpa.repository.JpaRepository.save  :30
 UserService.create -CREATES-> User  :27
-UserService.create -WRITES-> table:user  :30
+UserService.create -WRITES-> user  :30
 UserService.findByEmail -CALLS-> UserRepository.findByEmail  :23
-UserService.findByEmail -READS-> table:user  :23
+UserService.findByEmail -READS-> user  :23
 UserService.java -IMPORTS-> User  :1
 UserService.java -IMPORTS-> UserRepository  :1
 UserService.java -IMPORTS-> outside ext:java.util.List  :1
 UserService.java -IMPORTS-> outside ext:java.util.Optional  :1
 UserService.java -IMPORTS-> outside ext:org.springframework.stereotype.Service  :1
 UserService.listAll -CALLS-> outside ext:org.springframework.data.jpa.repository.JpaRepository.findAll  :19
-UserService.listAll -READS-> table:user  :19
+UserService.listAll -READS-> user  :19
 endpoint http:GET:/health  com/example/demo/controller/HealthController.java:8  [spring-mvc-endpoint]
 endpoint http:GET:/users  com/example/demo/controller/UserController.java:23  [spring-mvc-endpoint]
 endpoint http:GET:/users/{email}  com/example/demo/controller/UserController.java:28  [spring-mvc-endpoint]
@@ -76,7 +76,7 @@ function UserService.UserService  com/example/demo/service/UserService.java:14  
 function UserService.create  com/example/demo/service/UserService.java:26  [String;String]
 function UserService.findByEmail  com/example/demo/service/UserService.java:22  [String]
 function UserService.listAll  com/example/demo/service/UserService.java:18
-table table:user  -:7  [jpa-entity-table]
+table user  -:7  [jpa-entity-table]
 type DemoApplication  com/example/demo/DemoApplication.java:6
 type HealthController  com/example/demo/controller/HealthController.java:6
 type User  com/example/demo/model/User.java:7

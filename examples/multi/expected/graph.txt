@@ -1,5 +1,5 @@
-Order -MAPS_TO-> table:orders  :2
-Order -MAPS_TO-> table:orders  :3
+Order -MAPS_TO-> orders  :2
+Order -MAPS_TO-> orders  :3
 OrderService.Create -CALLS-> Order.Total  :5
 OrderService.create -CALLS-> Order.total  :4
 OrderService.create -CALLS-> Order.total  :4
@@ -25,7 +25,7 @@ function OrderService.Create  orders/OrderService.go:5
 function OrderService.create  orders/OrderService.java:4  [Order]
 function OrderService.create  orders/OrderService.py:5
 function OrderService.create  orders/OrderService.ts:4
-table table:orders  -:3  [jpa-table]
+table orders  -:3  [jpa-table]
 type Order  orders/Order.java:3
 type Order  orders/Order.ts:2
 type Order  orders/order.go:3

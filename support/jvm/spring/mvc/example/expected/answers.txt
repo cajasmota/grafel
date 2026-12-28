@@ -17,13 +17,13 @@ UserController.createUser  com/example/demo/controller/UserController.java:33 (2
   answers POST /users
   UserService.create  com/example/demo/service/UserService.java:26 (2 getters)
     creates User
-    writes table table:user
+    writes table user
 not in this repository: org.springframework (1)
 $ flow UserController.listUsers
 UserController.listUsers  com/example/demo/controller/UserController.java:23
   answers GET /users
   UserService.listAll  com/example/demo/service/UserService.java:18
-    reads table table:user
+    reads table user
 not in this repository: org.springframework (1)
 $ impact UserService.create
 UserService.create  com/example/demo/service/UserService.java:26
@@ -37,21 +37,21 @@ User  com/example/demo/model/User.java:7
       answers POST /users
 reached from: 1 endpoint, 0 queues, 0 schedules; 2 files; 0 tests
 $ search what writes the user table
-table:user  table
-  read by UserService.listAll  com/example/demo/service/UserService.java:18, and 1 more
-  written by UserService.create  com/example/demo/service/UserService.java:26
 com/example/demo/
 UserService.create  function  service/UserService.java:26
-  writes table table:user
+  writes table user
   called by UserController.createUser  controller/UserController.java:33
   and 3 more
-User  type  model/User.java:7
-  created by UserService.create  service/UserService.java:26
 UserController.createUser  function  controller/UserController.java:33
   answers POST /users  controller/UserController.java:33
   calls User.getEmail  model/User.java:16, and 2 more
-UserRepository  type  repository/UserRepository.java:9
-more: grafel flow table:user, grafel impact UserRepository
+User  type  model/User.java:7
+  created by UserService.create  service/UserService.java:26
+user  table
+  read by UserService.listAll  com/example/demo/service/UserService.java:18, and 1 more
+  written by UserService.create  com/example/demo/service/UserService.java:26
+UserRepository  type  com/example/demo/repository/UserRepository.java:9
+more: grafel flow UserService.create, grafel impact UserRepository
 code:
 UserService.create  com/example/demo/service/UserService.java:26
 26      public User create(String email, String name) {
@@ -61,12 +61,12 @@ UserService.create  com/example/demo/service/UserService.java:26
 30          return repo.save(u);
 31      }
 next: User.setEmail  com/example/demo/model/User.java:18, User.setName  com/example/demo/model/User.java:19
-User.getId  com/example/demo/model/User.java:15
-15      public Long getId() { return id; }
-next: none
 UserController.createUser  com/example/demo/controller/UserController.java:33
 33      @PostMapping
 34      public User createUser(@RequestBody User payload) {
 35          return service.create(payload.getEmail(), payload.getName());
 36      }
 next: User.getEmail  com/example/demo/model/User.java:16, User.getName  com/example/demo/model/User.java:17
+User.getId  com/example/demo/model/User.java:15
+15      public Long getId() { return id; }
+next: none

@@ -114,13 +114,12 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
     let n: u64 = keys.len()
     for k in keys {
         let tb = mut_st.tables.get_cloned(k.clone()) ?? LqTable { schema: "", cols: [], created: "", changed: "", line: 1 }
-        let full_name = "table:${k}"
         let props: Vec<(str, str)> = []
         props.push(("columns", lq_cols_fact(tb.clone())))
         props.push(("created", tb.created.clone()))
         props.push(("changed", tb.changed.clone()))
         if tb.schema != "" { props.push(("schema", tb.schema.clone())) }
-        docs_put_entity(mut ents, "SCOPE.Datastore", full_name, "", "", "table", tb.line, move props)
+        docs_put_entity(mut ents, "SCOPE.Datastore", k, "", "", "table", tb.line, move props)
     }
     let mut_open = mut_st.open
     mut_open.sort_by { a, b => a.cmp(b) }

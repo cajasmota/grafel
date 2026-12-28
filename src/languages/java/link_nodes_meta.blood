@@ -82,12 +82,12 @@ priv fn build_meta(r: R, rules: [grafel.rules.Rule]) -> Meta fails { grafel.wire
             let line = r.types[t.to_u64()].l
             if has_t[j] {
                 if meta.table_rule != "" && tnames[j] != "" {
-                    meta.tables.insert(t, TableRef { name: "table:${tnames[j]}", rule: meta.table_rule.clone(), line })
+                    meta.tables.insert(t, TableRef { name: tnames[j].clone(), rule: meta.table_rule.clone(), line })
                 }
             } else if meta.fallback_rule != "" {
                 let simple = get(r.texts, r.types[t.to_u64()].simple)
                 let name = if meta.fallback_mode == "snake" { grafel.extract.common.snake_name(simple) } else { simple }
-                meta.tables.insert(t, TableRef { name: "table:$name", rule: meta.fallback_rule.clone(), line })
+                meta.tables.insert(t, TableRef { name: name, rule: meta.fallback_rule.clone(), line })
             }
         }
     }
