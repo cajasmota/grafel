@@ -1,0 +1,47 @@
+# An action creator is a call of createAction; its use on a value is its class field or exported const.
+- id: ngrx-action
+  on: call
+  type: "@ngrx/store.createAction"
+  method: createAction
+  emit:
+    - {fact: ngrx-action, value: "action"}
+
+# An effect is a field whose value is a call of createEffect.
+- id: ngrx-effect
+  on: call
+  type: "@ngrx/effects.createEffect"
+  method: createEffect
+  emit:
+    - {fact: ngrx-effect, value: "effect"}
+
+# An effect listens to the actions named as arguments of ofType.
+- id: ngrx-of-type
+  on: call
+  type: "@ngrx/effects.ofType"
+  method: ofType
+  emit:
+    - {fact: ngrx-of-type, value: "ofType"}
+
+# A reducer is a value made by createReducer.
+- id: ngrx-reducer
+  on: call
+  type: "@ngrx/store.createReducer"
+  method: createReducer
+  emit:
+    - {fact: ngrx-reducer, value: "reducer"}
+
+# A reducer listens to the actions named before the handler of on.
+- id: ngrx-on
+  on: call
+  type: "@ngrx/store.on"
+  method: on
+  emit:
+    - {fact: ngrx-on, value: "on"}
+
+# A store dispatches an action.
+- id: ngrx-dispatch
+  on: call
+  type: "@ngrx/store.Store"
+  method: dispatch
+  emit:
+    - {fact: ngrx-dispatch, value: "dispatch"}

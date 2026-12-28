@@ -1,0 +1,475 @@
+/// NgRx: a dispatch of an action calls the effects and reducers that listen to it.
+namespace grafel.resolve.typescript
+
+struct NgRxRules {
+    action_type: str, action_method: str, action_id: str,
+    effect_type: str, effect_method: str, effect_id: str,
+    of_type_type: str, of_type_method: str, of_type_id: str,
+    reducer_type: str, reducer_method: str, reducer_id: str,
+    on_type: str, on_method: str, on_id: str,
+    dispatch_type: str, dispatch_method: str, dispatch_id: str,
+}
+
+pub struct NgRxCtx { rules: NgRxRules, listeners: Map<str, Vec<u32>>, active: bool }
+
+fn ngrx_rules_of(rules: [grafel.rules.Rule]) -> NgRxRules {
+    let nr = NgRxRules {
+        action_type: "", action_method: "", action_id: "",
+        effect_type: "", effect_method: "", effect_id: "",
+        of_type_type: "", of_type_method: "", of_type_id: "",
+        reducer_type: "", reducer_method: "", reducer_id: "",
+        on_type: "", on_method: "", on_id: "",
+        dispatch_type: "", dispatch_method: "", dispatch_id: "",
+    }
+    for i in 0..rules.len() {
+        let ru = rules[i]
+        if ru.on != "call" { continue }
+        for ei in 0..ru.emit.len() {
+            let em = ru.emit[ei]
+            if em.fact == "ngrx-action" { nr.action_type = ru.call_type.clone(); nr.action_method = ru.call_method.clone(); nr.action_id = ru.id.clone() }
+            else if em.fact == "ngrx-effect" { nr.effect_type = ru.call_type.clone(); nr.effect_method = ru.call_method.clone(); nr.effect_id = ru.id.clone() }
+            else if em.fact == "ngrx-of-type" { nr.of_type_type = ru.call_type.clone(); nr.of_type_method = ru.call_method.clone(); nr.of_type_id = ru.id.clone() }
+            else if em.fact == "ngrx-reducer" { nr.reducer_type = ru.call_type.clone(); nr.reducer_method = ru.call_method.clone(); nr.reducer_id = ru.id.clone() }
+            else if em.fact == "ngrx-on" { nr.on_type = ru.call_type.clone(); nr.on_method = ru.call_method.clone(); nr.on_id = ru.id.clone() }
+            else if em.fact == "ngrx-dispatch" { nr.dispatch_type = ru.call_type.clone(); nr.dispatch_method = ru.call_method.clone(); nr.dispatch_id = ru.id.clone() }
+        }
+    }
+    nr
+}
+
+fn ngrx_copy(nr: NgRxRules) -> NgRxRules {
+    NgRxRules {
+        action_type: nr.action_type.clone(), action_method: nr.action_method.clone(), action_id: nr.action_id.clone(),
+        effect_type: nr.effect_type.clone(), effect_method: nr.effect_method.clone(), effect_id: nr.effect_id.clone(),
+        of_type_type: nr.of_type_type.clone(), of_type_method: nr.of_type_method.clone(), of_type_id: nr.of_type_id.clone(),
+        reducer_type: nr.reducer_type.clone(), reducer_method: nr.reducer_method.clone(), reducer_id: nr.reducer_id.clone(),
+        on_type: nr.on_type.clone(), on_method: nr.on_method.clone(), on_id: nr.on_id.clone(),
+        dispatch_type: nr.dispatch_type.clone(), dispatch_method: nr.dispatch_method.clone(), dispatch_id: nr.dispatch_id.clone(),
+    }
+}
+
+fn ngrx_module(t: str) -> str {
+    let dot = t.len()
+    for i in 0..t.len() { if t.byte(i) == '.' { dot = i } }
+    t[0..dot].clone()
+}
+
+/// Whether a file imports one of the modules of the rules: only such a file can hold an effect or a reducer.
+fn ngrx_file(r: R, fi: u64, nr: NgRxRules) -> bool {
+    let mods: Vec<str> = []
+    for t in [nr.action_type.clone(), nr.effect_type.clone(), nr.of_type_type.clone(), nr.reducer_type.clone(), nr.on_type.clone(), nr.dispatch_type.clone()] {
+        if t != "" { mods.push(ngrx_module(t)) }
+    }
+    for k in r.p.files[fi].imports.keys_view() {
+        if r.p.files[fi].imports.get_view(k.clone()) is .Some(x) {
+            for i in 0..mods.len() { if x.module == mods[i] { return true } }
+        }
+    }
+    false
+}
+
+fn ngrx_in_use(r: R, nr: NgRxRules) -> bool {
+    for fi in 0..r.p.files.len() { if ngrx_file(r, fi, nr) { return true } }
+    false
+}
+
+fn ngrx_call_is(mut r: R, e: [u8], pos: u32, typ: str, method: str) -> bool fails { grafel.wire.Corrupt } {
+    if typ == "" || method == "" { return false }
+    let x = strip_expr(e)?
+    if x.len() == 0 || x[0] != 'c' { return false }
+    let ps = grafel.wire.split(x.view_of())?
+    if ps.len() < 2 { return false }
+    let ns = part(ps, 1)?
+    if std.text.from_utf8_lossy(x[ns.from..ns.to]) != method { return false }
+    let c = call_libs_of(mut r, x.view_of(), pos, 0)?
+    state_has_lib(c, typ)
+}
+
+fn ngrx_effect_arrow(e: [u8]) -> Option<u32> fails { grafel.wire.Corrupt } {
+    let x = strip_expr(e)?
+    if x.len() == 0 || x[0] != 'c' { return .None }
+    let ps = grafel.wire.split(x.view_of())?
+    for i in 2..ps.len() {
+        let sp = part(ps, i)?
+        let a = strip_expr(x[sp.from..sp.to])?
+        if a.len() > 0 && a[0] == 'L' {
+            let lp = grafel.wire.split(a.view_of())?
+            if lp.len() >= 5 {
+                let q = part(lp, 4)?
+                return .Some(number(a[q.from..q.to]).to_u32())
+            }
+        }
+    }
+    .None
+}
+
+fn ngrx_push_method(mut r: R, tid: u32, name: str, s: u32, e: u32, l: u32, el: u32, fn_at: u32) {
+    let ti = tid.to_u64()
+    for m in 0..r.p.types[ti].methods.len() {
+        if r.p.types[ti].methods[m].name == name { return }
+    }
+    r.p.types[ti].methods.push(grafel.types.Method {
+        name: name.clone(), ret: "", params: [], tparams: [], s: s, e: e, l: l, el: el, fn_at: fn_at, is_async: false,
+    })
+}
+
+/// Declares a method for each effect field and reducer constant, so that its calls start at its node.
+pub fn ngrx_add_effects(mut r: R, nr: NgRxRules) fails { grafel.wire.Corrupt } {
+    if nr.effect_type == "" && nr.reducer_type == "" { return }
+    for fi in 0..r.p.files.len() {
+        if !ngrx_file(r, fi, nr) { continue }
+        let rows = rows_of(r, fi.to_u32())?
+        let mark = enter(mut r, fi.to_u32())?
+        for i in 0..rows.len() {
+            let x = rows[i].clone()
+            if x.k != 'F' || x.c.len() == 0 || x.c[0] != 'c' { continue }
+            let name = std.text.from_utf8_lossy(x.a.clone())
+            if ngrx_call_is(mut r, x.c.view_of(), x.s, nr.effect_type.clone(), nr.effect_method.clone())? {
+                let tid = grafel.extract.common.type_at(r.p, fi.to_u32(), x.s)
+                if tid == grafel.types.NONE || r.p.types[tid.to_u64()].kind != "class" { continue }
+                let arrow = match ngrx_effect_arrow(x.c.view_of())? { .Some(a) => a, .None => continue }
+                ngrx_push_method(mut r, tid, name, x.s, x.e, x.l, x.el, arrow)
+            } else if ngrx_call_is(mut r, x.c.view_of(), x.s, nr.reducer_type.clone(), nr.reducer_method.clone())? {
+                let tid = grafel.extract.common.type_at(r.p, fi.to_u32(), x.s)
+                if tid == grafel.types.NONE || r.p.types[tid.to_u64()].kind != "module" { continue }
+                ngrx_push_method(mut r, tid, name, x.s, x.e, x.l, x.el, x.s)
+            }
+        }
+        leave(mut r, mark)
+    }
+}
+
+fn ngrx_method_node(r: R, p: Plan, tid: u32, name: str) -> Option<u32> {
+    let ti = tid.to_u64()
+    for m in 0..r.p.types[ti].methods.len() {
+        if r.p.types[ti].methods[m].name == name {
+            let n = p.fun[ti][m]
+            if n != grafel.linkout.NODE_NONE { return .Some(n) }
+        }
+    }
+    .None
+}
+
+fn ngrx_add(mut ctx: NgRxCtx, key: str, target: u32) {
+    if ctx.listeners.modify(key.clone(), { l => if !l.contains(target) { l.push(target) } }) { return }
+    let l: Vec<u32> = [target]
+    ctx.listeners.insert(key.clone(), move l)
+}
+
+fn ngrx_walk_on(mut r: R, file: u32, e: [u8], pos: u32, nr: NgRxRules, mut out: Vec<Vec<u8>>) fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
+    let tag = e[0]
+    let ps = grafel.wire.split(e)?
+    if tag == 'c' {
+        if ps.len() >= 2 {
+            let ns = part(ps, 1)?
+            let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
+            if name == nr.on_method && nr.on_type != "" {
+                let c = call_libs_of(mut r, e, pos, 0)?
+                if state_has_lib(c, nr.on_type.clone()) {
+                    for ai in 2..ps.len() {
+                        let sp = part(ps, ai)?
+                        out.push(e[sp.from..sp.to].to_vec())
+                    }
+                }
+            }
+            if ps.len() > 0 {
+                let rv = part(ps, 0)?
+                if rv.from != rv.to { ngrx_walk_on(mut r, file, e[rv.from..rv.to], pos, nr, mut out)? }
+            }
+            for ai in 2..ps.len() {
+                let sp = part(ps, ai)?
+                ngrx_walk_on(mut r, file, e[sp.from..sp.to], pos, nr, mut out)?
+            }
+        }
+    } else if tag == 'L' {
+        if ps.len() >= 2 {
+            let sp = part(ps, 1)?
+            if sp.from != sp.to { ngrx_walk_on(mut r, file, e[sp.from..sp.to], pos, nr, mut out)? }
+        }
+    } else if tag == 'o' {
+        let n = ps.len()
+        let i: u64 = 0
+        while i + 1 < n {
+            let sp = part(ps, i + 1)?
+            ngrx_walk_on(mut r, file, e[sp.from..sp.to], pos, nr, mut out)?
+            i += 2
+        }
+    } else if tag == '[' || tag == '|' {
+        for i in 0..ps.len() {
+            let sp = part(ps, i)?
+            ngrx_walk_on(mut r, file, e[sp.from..sp.to], pos, nr, mut out)?
+        }
+    } else if tag == 'w' || tag == 'a' || tag == 'i' || tag == 'f' || tag == 'h' {
+        if ps.len() >= 1 {
+            let sp = part(ps, 0)?
+            ngrx_walk_on(mut r, file, e[sp.from..sp.to], pos, nr, mut out)?
+        }
+    } else if tag == 'g' {
+        if ps.len() >= 2 {
+            let sp = part(ps, 1)?
+            ngrx_walk_on(mut r, file, e[sp.from..sp.to], pos, nr, mut out)?
+        }
+    } else if tag == '+' {
+        if ps.len() >= 2 {
+            let a = part(ps, 0)?
+            ngrx_walk_on(mut r, file, e[a.from..a.to], pos, nr, mut out)?
+            let b = part(ps, 1)?
+            ngrx_walk_on(mut r, file, e[b.from..b.to], pos, nr, mut out)?
+        }
+    }
+}
+
+fn ngrx_is_exported(r: R, file: u32, name: str) -> bool {
+    if file >= r.meta.len().to_u32() { return false }
+    for i in 0..r.meta[file.to_u64()].exported.len() {
+        if r.meta[file.to_u64()].exported[i].0 == name { return true }
+    }
+    for k in r.p.files[file.to_u64()].exports.keys_view() {
+        match r.p.files[file.to_u64()].exports.get_view(k.clone()) {
+            .Some(x) => if x.module == "" && x.name == name { return true },
+            .None => {}
+        }
+    }
+    false
+}
+
+fn ngrx_class_of(mut r: R, file: u32, e: [u8]) -> Option<u32> fails { grafel.wire.Corrupt } {
+    let x = strip_expr(e)?
+    if x.len() == 0 { return .None }
+    let ps = grafel.wire.split(x.view_of())?
+    if x[0] == 'v' {
+        if ps.len() < 1 { return .None }
+        let sp = part(ps, 0)?
+        let name = std.text.from_utf8_lossy(x[sp.from..sp.to])
+        let b = binding(r, file, name)
+        if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return .None }
+        let id = kid(r, mod_of(r, b.f), b.name)
+        if id == grafel.types.NONE || r.p.types[id.to_u64()].kind != "class" { return .None }
+        return .Some(id)
+    }
+    if x[0] == 'f' {
+        if ps.len() < 2 { return .None }
+        let o = part(ps, 0)?
+        let m = part(ps, 1)?
+        let obj = x[o.from..o.to]
+        let prop = std.text.from_utf8_lossy(x[m.from..m.to])
+        if obj.len() > 0 && obj[0] == 'v' {
+            let op = grafel.wire.split(obj)?
+            if op.len() > 0 {
+                let ns = part(op, 0)?
+                let oname = std.text.from_utf8_lossy(obj[ns.from..ns.to])
+                let b = binding(r, file, oname)
+                if b.lib == "" && b.f != grafel.types.NONE && b.name == "*" {
+                    let id = kid(r, mod_of(r, b.f), prop)
+                    if id != grafel.types.NONE && r.p.types[id.to_u64()].kind == "class" { return .Some(id) }
+                }
+            }
+        }
+    }
+    .None
+}
+
+fn ngrx_class_field_action(mut r: R, tid: u32, member: str, nr: NgRxRules) -> bool fails { grafel.wire.Corrupt } {
+    let ti = tid.to_u64()
+    for f in 0..r.p.types[ti].fields.len() {
+        if r.p.types[ti].fields[f].name == member {
+            let init = r.p.types[ti].fields[f].init.clone()
+            if init.len() == 0 { return false }
+            let pos = r.p.types[ti].fields[f].s
+            return ngrx_call_is(mut r, init.view_of(), pos, nr.action_type.clone(), nr.action_method.clone())?
+        }
+    }
+    false
+}
+
+fn ngrx_class_action(mut r: R, tid: u32, member: str, nr: NgRxRules) -> Option<str> fails { grafel.wire.Corrupt } {
+    let tf = r.p.types[tid.to_u64()].file
+    let ok = if r.fi == tf {
+        ngrx_class_field_action(mut r, tid, member.clone(), nr)?
+    } else {
+        let mark = enter(mut r, tf)?
+        let y = ngrx_class_field_action(mut r, tid, member.clone(), nr)?
+        leave(mut r, mark)
+        y
+    }
+    if !ok { return .None }
+    .Some("t$tid:$member")
+}
+
+fn ngrx_export_here(mut r: R, file: u32, name: str, nr: NgRxRules) -> bool fails { grafel.wire.Corrupt } {
+    let mo = mod_of(r, file)
+    let ti = mo.to_u64()
+    for f in 0..r.p.types[ti].fields.len() {
+        if r.p.types[ti].fields[f].name == name {
+            let init = r.p.types[ti].fields[f].init.clone()
+            if init.len() == 0 { return false }
+            let pos = r.p.types[ti].fields[f].s
+            return ngrx_call_is(mut r, init.view_of(), pos, nr.action_type.clone(), nr.action_method.clone())?
+        }
+    }
+    false
+}
+
+fn ngrx_export_action(mut r: R, file: u32, name: str, nr: NgRxRules) -> Option<str> fails { grafel.wire.Corrupt } {
+    if !ngrx_is_exported(r, file, name.clone()) { return .None }
+    let ok = if r.fi == file {
+        ngrx_export_here(mut r, file, name.clone(), nr)?
+    } else {
+        let mark = enter(mut r, file)?
+        let y = ngrx_export_here(mut r, file, name.clone(), nr)?
+        leave(mut r, mark)
+        y
+    }
+    if !ok { return .None }
+    .Some("f$file:$name")
+}
+
+fn ngrx_const_action(mut r: R, file: u32, name: str, pos: u32, nr: NgRxRules) -> Option<str> fails { grafel.wire.Corrupt } {
+    if is_local(r, name.clone(), pos) { return .None }
+    let b = binding(r, file, name)
+    if b.lib != "" || b.f == grafel.types.NONE || b.name == "*" { return .None }
+    ngrx_export_action(mut r, b.f, b.name.clone(), nr)?
+}
+
+fn resolve_action(mut r: R, e: [u8], file: u32, pos: u32, nr: NgRxRules) -> Option<str> fails { grafel.wire.Corrupt } {
+    let x = strip_expr(e)?
+    if x.len() == 0 || (x.len() == 1 && x[0] == '?') { return .None }
+    let ps = grafel.wire.split(x.view_of())?
+    if x[0] == 'c' {
+        if ps.len() < 2 { return .None }
+        let rv = part(ps, 0)?
+        let ns = part(ps, 1)?
+        let name = std.text.from_utf8_lossy(x[ns.from..ns.to])
+        if rv.from == rv.to { return ngrx_const_action(mut r, file, name, pos, nr)? }
+        let obj = x[rv.from..rv.to]
+        match ngrx_class_of(mut r, file, obj)? {
+            .Some(tid) => return ngrx_class_action(mut r, tid, name, nr)?,
+            .None => return .None,
+        }
+    }
+    if x[0] == 'f' {
+        if ps.len() < 2 { return .None }
+        let o = part(ps, 0)?
+        let m = part(ps, 1)?
+        let obj = x[o.from..o.to]
+        let name = std.text.from_utf8_lossy(x[m.from..m.to])
+        match ngrx_class_of(mut r, file, obj)? {
+            .Some(tid) => return ngrx_class_action(mut r, tid, name, nr)?,
+            .None => {}
+        }
+        if obj.len() > 0 && obj[0] == 'v' {
+            let op = grafel.wire.split(obj)?
+            if op.len() > 0 {
+                let ns = part(op, 0)?
+                let oname = std.text.from_utf8_lossy(obj[ns.from..ns.to])
+                let b = binding(r, file, oname)
+                if b.lib == "" && b.f != grafel.types.NONE && b.name == "*" {
+                    return ngrx_export_action(mut r, b.f, name, nr)?
+                }
+            }
+        }
+        return .None
+    }
+    if x[0] == 'v' {
+        if ps.len() < 1 { return .None }
+        let sp = part(ps, 0)?
+        let name = std.text.from_utf8_lossy(x[sp.from..sp.to])
+        return ngrx_const_action(mut r, file, name, pos, nr)?
+    }
+    .None
+}
+
+fn ngrx_reducer(mut r: R, p: Plan, fi: u32, name: str, expr: [u8], pos: u32, nr: NgRxRules, mut ctx: NgRxCtx, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt } {
+    let mo = mod_of(r, fi)
+    let target = match ngrx_method_node(r, p, mo, name) { .Some(n) => n, .None => return }
+    if nr.reducer_id != "" { grafel.linkrules.hit_rule(mut counts, nr.reducer_id.clone()) }
+    if nr.on_type == "" { return }
+    let args: Vec<Vec<u8>> = []
+    ngrx_walk_on(mut r, fi, expr, pos, nr, mut args)?
+    for ai in 0..args.len() {
+        match resolve_action(mut r, args[ai].view_of(), fi, pos, nr)? {
+            .Some(key) => ngrx_add(mut ctx, key, target),
+            .None => {}
+        }
+    }
+}
+
+pub fn build_ngrx(mut r: R, p: Plan, nr: NgRxRules, active: bool, mut counts: Map<str, u64>) -> NgRxCtx fails { grafel.wire.Corrupt } {
+    let ctx = NgRxCtx { rules: ngrx_copy(nr), listeners: [], active: active }
+    if !active { return ctx }
+    for fi in 0..r.p.files.len() {
+        if !ngrx_file(r, fi, nr) { continue }
+        let rows = rows_of(r, fi.to_u32())?
+        let mark = enter(mut r, fi.to_u32())?
+        for i in 0..rows.len() {
+            let x = rows[i].clone()
+            if x.k == 'F' && x.c.len() > 0 && x.c[0] == 'c' {
+                if ngrx_call_is(mut r, x.c.view_of(), x.s, nr.effect_type.clone(), nr.effect_method.clone())? {
+                    let tid = grafel.extract.common.type_at(r.p, fi.to_u32(), x.s)
+                    if tid == grafel.types.NONE || r.p.types[tid.to_u64()].kind != "class" { continue }
+                    let name = std.text.from_utf8_lossy(x.a)
+                    let target = match ngrx_method_node(r, p, tid, name.clone()) { .Some(n) => n, .None => continue }
+                    if nr.effect_id != "" { grafel.linkrules.hit_rule(mut counts, nr.effect_id.clone()) }
+                    for j in 0..rows.len() {
+                        let c = rows[j].clone()
+                        if c.k != 'C' { continue }
+                        if c.s < x.s || c.e > x.e { continue }
+                        if !ngrx_call_is(mut r, c.b.view_of(), c.s, nr.of_type_type.clone(), nr.of_type_method.clone())? { continue }
+                        if nr.of_type_id != "" { grafel.linkrules.hit_rule(mut counts, nr.of_type_id.clone()) }
+                        let ce = strip_expr(c.b.view_of())?
+                        let cps = grafel.wire.split(ce.view_of())?
+                        for ai in 2..cps.len() {
+                            let sp = part(cps, ai)?
+                            let arg = ce[sp.from..sp.to]
+                            match resolve_action(mut r, arg, fi.to_u32(), c.s, nr)? {
+                                .Some(key) => ngrx_add(mut ctx, key, target),
+                                .None => {}
+                            }
+                        }
+                    }
+                } else if ngrx_call_is(mut r, x.c.view_of(), x.s, nr.reducer_type.clone(), nr.reducer_method.clone())? {
+                    let tid = grafel.extract.common.type_at(r.p, fi.to_u32(), x.s)
+                    if tid != grafel.types.NONE && r.p.types[tid.to_u64()].kind == "module" {
+                        let name = std.text.from_utf8_lossy(x.a)
+                        ngrx_reducer(mut r, p, fi.to_u32(), name, x.c.view_of(), x.s, nr, mut ctx, mut counts)?
+                    }
+                }
+            } else if x.k == 'K' && std.text.from_utf8_lossy(x.a) == "value" {
+                if ngrx_call_is(mut r, x.c.view_of(), x.s, nr.reducer_type.clone(), nr.reducer_method.clone())? {
+                    let name = std.text.from_utf8_lossy(x.b)
+                    ngrx_reducer(mut r, p, fi.to_u32(), name, x.c.view_of(), x.s, nr, mut ctx, mut counts)?
+                }
+            }
+        }
+        leave(mut r, mark)
+    }
+    ctx
+}
+
+pub fn link_ngrx_dispatch(mut r: R, ctx: NgRxCtx, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts,
+    from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    if !ctx.active { return }
+    let nr = ctx.rules
+    if nr.dispatch_type == "" { return }
+    if std.text.from_utf8_lossy(x.a) != nr.dispatch_method { return }
+    if !state_has_lib(c, nr.dispatch_type.clone()) { return }
+    if bits.len() < 3 { return }
+    let sp = part(bits, 2)?
+    let arg = e[sp.from..sp.to]
+    match resolve_action(mut r, arg, r.fi, x.s, nr)? {
+        .None => return,
+        .Some(key) => {
+            match ctx.listeners.get_cloned(key) {
+                .None => return,
+                .Some(targets) => {
+                    for i in 0..targets.len() {
+                        grafel.linkout.out_link(mut o, from, targets[i], 1, 2, x.l)
+                    }
+                    if nr.dispatch_id != "" { grafel.linkrules.hit_rule(mut counts, nr.dispatch_id.clone()) }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+name: NgRx
+language: typescript
+type: web
+packages: ["@ngrx/store", "@ngrx/effects"]
+uses: []

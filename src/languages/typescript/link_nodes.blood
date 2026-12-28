@@ -65,7 +65,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     let _ = path
 }
 
-priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta, state: StateCtx,
+priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx,
     tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>, mut navs: Vec<NavReq>, mut o: grafel.linkout.LOut, mut st: Stats, mut f: grafel.lean.Facts)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -108,7 +108,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         if k == 'N' {
             creation_link(mut r, p, rows[i], from, mut o)?
         } else {
-            call_link(mut r, p, rules, plain, meta, state, rows, rows[i], from, mut o, mut st)?
+            call_link(mut r, p, rules, plain, meta, state, ngrx, rows, rows[i], from, mut o, mut st)?
             callback_row_links(mut r, p, rows[i], from, mut o)?
             route_nav_row(mut r, tables, rows[i], from, mut navs)?
         }
@@ -192,6 +192,9 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     defer close_r(move r)
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
     let meta = build_meta(mut r, rules, mut st.rules)?
+    let nrules = ngrx_rules_of(rules)
+    let ngrx_on = ngrx_in_use(r, nrules)
+    if ngrx_on { ngrx_add_effects(mut r, nrules)? }
     let plain: Vec<grafel.rules.Rule> = []
     for i in 0..rules.len() {
         if !is_topic_call_rule(rules[i]) { plain.push(rules[i].clone()) }
@@ -201,6 +204,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let f = grafel.lean.facts_new()
     let p = declare_nodes(mut r, mut f)?
     let state = build_state(mut r, p, rules, mut st.rules)?
+    let ngrx = build_ngrx(mut r, p, nrules, ngrx_on, mut st.rules)?
     let unk = grafel.extract.common.function_names(r.p, p.fun)
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
@@ -210,7 +214,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let navs: Vec<NavReq> = []
     for fi in 0..r.p.files.len() {
         let o = grafel.linkout.LOut { links: [], ents: [], texts: [] }
-        resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, state, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut o, mut st, mut f)?
+        resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, state, ngrx, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut o, mut st, mut f)?
         outs.push(move o)
     }
     let ent_nodes = grafel.linkout.ent_nodes(mut f, outs, p.file)

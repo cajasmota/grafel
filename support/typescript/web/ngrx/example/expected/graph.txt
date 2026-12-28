@@ -1,0 +1,68 @@
+AuthActions -CALLS-> outside ext:@ngrx/store.createAction.createAction  :4
+AuthActions -CALLS-> outside ext:@ngrx/store.props.props  :4
+AuthEffects.login$ -CALLS-> AuthService.login  :14
+AuthEffects.login$ -CALLS-> outside ext:@ngrx/effects.Actions.pipe  :12
+AuthEffects.login$ -CALLS-> outside ext:@ngrx/effects.createEffect.createEffect  :11
+AuthEffects.login$ -CALLS-> outside ext:@ngrx/effects.ofType.ofType  :13
+AuthEffects.login$ -CALLS-> outside ext:rxjs/operators.exhaustMap.exhaustMap  :14
+AuthEffects.login$ -CALLS-> outside ext:rxjs/operators.map.map  :15
+AuthEffects.logout$ -CALLS-> AuthService.logout  :22
+AuthEffects.logout$ -CALLS-> outside ext:@ngrx/effects.Actions.pipe  :20
+AuthEffects.logout$ -CALLS-> outside ext:@ngrx/effects.createEffect.createEffect  :19
+AuthEffects.logout$ -CALLS-> outside ext:@ngrx/effects.ofType.ofType  :21
+AuthEffects.logout$ -CALLS-> outside ext:rxjs/operators.exhaustMap.exhaustMap  :22
+LoginPage.lookalikes -CALLS-> outside ?login  :13
+LoginPage.lookalikes -CALLS-> outside ext:@ngrx/store.Store.dispatch  :14
+LoginPage.lookalikes -CALLS-> outside ext:OtherStore.dispatch  :13
+LoginPage.submit -CALLS-> AuthEffects.login$  :8
+LoginPage.submit -CALLS-> AuthEffects.logout$  :9
+LoginPage.submit -CALLS-> authReducer  :8
+LoginPage.submit -CALLS-> outside ?login  :8
+LoginPage.submit -CALLS-> outside ?logout  :9
+LoginPage.submit -CALLS-> outside ext:@ngrx/store.Store.dispatch  :8
+auth.actions.ts -CALLS-> outside ext:@ngrx/store.createAction.createAction  :8
+auth.actions.ts -CALLS-> outside ext:@ngrx/store.createActionGroup.createActionGroup  :10
+auth.actions.ts -CALLS-> outside ext:@ngrx/store.props.props  :13
+auth.actions.ts -IMPORTS-> outside ext:@ngrx/store  :1
+auth.effects.ts -IMPORTS-> auth.actions.ts  :1
+auth.effects.ts -IMPORTS-> auth.service.ts  :1
+auth.effects.ts -IMPORTS-> outside ext:@angular/core  :1
+auth.effects.ts -IMPORTS-> outside ext:@ngrx/effects  :1
+auth.effects.ts -IMPORTS-> outside ext:rxjs/operators  :1
+auth.reducer.ts -IMPORTS-> auth.actions.ts  :1
+auth.reducer.ts -IMPORTS-> outside ext:@ngrx/store  :1
+auth.service.ts -IMPORTS-> outside ext:@angular/core  :1
+fact AuthEffects.login$ calls left out = 1
+fact LoginPage.lookalikes calls left out = 3
+field AuthActions.login: -  :3
+field AuthActions.loginSuccess: -  :3
+field AuthEffects.actions$: -  :8
+field AuthEffects.authService: -  :8
+field AuthEffects.login$: -  :8
+field AuthEffects.logout$: -  :8
+field LoginPage.other: -  :4
+field LoginPage.store: -  :4
+field auth.actions.ts.copy: -  :0
+field auth.actions.ts.group: -  :0
+field auth.actions.ts.logout: -  :0
+field auth.actions.ts.unusedAction: -  :0
+file auth.actions.ts  -:0
+file auth.effects.ts  -:0
+file auth.reducer.ts  -:0
+file auth.service.ts  -:0
+file page.ts  -:0
+function AuthEffects.constructor  src/auth.effects.ts:9
+function AuthEffects.login$  src/auth.effects.ts:11
+function AuthEffects.logout$  src/auth.effects.ts:19
+function AuthService.login  src/auth.service.ts:5
+function AuthService.logout  src/auth.service.ts:9
+function LoginPage.constructor  src/page.ts:5
+function LoginPage.lookalikes  src/page.ts:12
+function LoginPage.submit  src/page.ts:7
+function authReducer  src/auth.reducer.ts:4
+page.ts -IMPORTS-> auth.actions.ts  :1
+page.ts -IMPORTS-> outside ext:@ngrx/store  :1
+type AuthActions  src/auth.actions.ts:3
+type AuthEffects  src/auth.effects.ts:8
+type AuthService  src/auth.service.ts:4
+type LoginPage  src/page.ts:4
