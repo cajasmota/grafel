@@ -1,0 +1,132 @@
+App.get -CALLS-> outside ext:java.lang.System.getenv  :7
+App.get -CALLS-> outside ext:org.springframework.web.client.RestTemplate.getForObject  :7
+App.get -REQUESTS-> http:GET:/orders  :6
+App.java -IMPORTS-> outside ext:org.springframework.web.client.RestTemplate  :1
+SyncController.list -CALLS-> outside ext:@nestjs/common.Get.Get  :4
+SyncController.list -IMPLEMENTS-> http:GET:/api/v1/stage-sync  :5
+SyncController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :6
+SyncController.one -CALLS-> outside ext:@nestjs/common.Param.Param  :7
+SyncController.one -IMPLEMENTS-> http:GET:/api/v1/items/{id}  :7
+alert -REQUESTS-> http:POST:/send  :4
+app.js -IMPORTS-> outside ext:axios  :1
+app.js -IMPORTS-> outside ext:axios  :1
+app.py -IMPORTS-> outside ext:os  :1
+app.py -IMPORTS-> outside ext:requests  :1
+backtick -REQUESTS-> http:GET:/api/back/b  :5
+callApi -CALLS-> outside ext:axios.default.axios  :3
+commented -REQUESTS-> http:GET:/api/plain/c  :6
+endpoint http:GET:/api/a/m  -:0
+endpoint http:GET:/api/b/m  -:0
+endpoint http:GET:/api/back/b  -:0
+endpoint http:GET:/api/c/m  -:0
+endpoint http:GET:/api/plain/c  -:0
+endpoint http:GET:/api/q/q  -:0
+endpoint http:GET:/api/v1/items/{id}  server/src/sync.controller.ts:7  [nest-endpoint]
+endpoint http:GET:/api/v1/stage-sync  server/src/sync.controller.ts:5  [nest-endpoint]
+endpoint http:GET:/api/v2/run  -:0
+endpoint http:GET:/base/v3/go  -:0
+endpoint http:GET:/from-example/x  -:0
+endpoint http:GET:/from-sample/s  -:0
+endpoint http:GET:/from-template/t  -:0
+endpoint http:GET:/inner/v1/n  -:0
+endpoint http:GET:/key  -:0
+endpoint http:GET:/num  -:0
+endpoint http:GET:/orders  -:0
+endpoint http:GET:/real  -:0
+endpoint http:GET:/svc/v1/ping  -:0
+endpoint http:POST:/send  -:0
+ex -REQUESTS-> http:GET:/from-example/x  :1
+expanded -REQUESTS-> http:GET:/base/v3/go  :3
+fact App.get base = ${JAVA_API}
+fact alert base = ${HOOK_URL}
+fact alert calls left out = 1
+fact backtick base = ${PARSED_BACKTICK}
+fact backtick calls left out = 1
+fact commented base = ${PARSED_COMMENTED}
+fact commented calls left out = 1
+fact ex base = ${FALLBACK_API}
+fact ex calls left out = 1
+fact expanded base = ${PARSED_BASE}
+fact expanded calls left out = 1
+fact fetch_orders base = ${PY_API}
+fact ignoredKey base = ${PARSED_KEY}
+fact ignoredKey calls left out = 1
+fact ignoredNum base = ${PARSED_NUM}
+fact ignoredNum calls left out = 1
+fact list base = ${VITE_CORE_API}
+fact multi base = ${MULTI_API}
+fact multi calls left out = 1
+fact nested base = ${NESTED_API}
+fact nested calls left out = 1
+fact one base = ${VITE_CORE_API}
+fact one calls left out = 1
+fact parsed base = ${PARSED_API}
+fact ping base = ${API_URL}
+fact quoted base = ${PARSED_QUOTED}
+fact quoted calls left out = 1
+fact real base = ${REAL_SETTING}
+fact real calls left out = 1
+fact sa base = ${SAMPLE_API}
+fact sa calls left out = 1
+fact te base = ${TEMPLATE_API}
+fact te calls left out = 1
+fetch_orders -CALLS-> outside ext:os.environ.get  :6
+fetch_orders -CALLS-> outside ext:requests.get  :6
+fetch_orders -REQUESTS-> http:GET:/orders  :5
+field App.rt: RestTemplate  :3
+field app.js.apiUrl: -  :0
+field server.js.base: -  :0
+file App.java  -:0
+file app.js  -:0
+file app.js  -:0
+file app.js  -:0
+file app.js  -:0
+file app.js  -:0
+file app.py  -:0
+file server.js  -:0
+file sync.controller.ts  -:0
+file sync.js  -:0
+function App.get  javaapp/App.java:6
+function SyncController.list  server/src/sync.controller.ts:5
+function SyncController.one  server/src/sync.controller.ts:7
+function alert  node/server.js:4
+function backtick  parser/app.js:5
+function callApi  web/src/app.js:3
+function commented  parser/app.js:6
+function ex  fallback/app.js:1
+function expanded  parser/app.js:3
+function fetch_orders  pyapp/app.py:5
+function ignoredKey  parser/app.js:7
+function ignoredNum  parser/app.js:8
+function list  web/src/sync.js:2
+function multi  multi/app.js:1
+function nested  nested/sub/deep/app.js:1
+function one  web/src/sync.js:3
+function parsed  parser/app.js:2
+function ping  node/server.js:3
+function quoted  parser/app.js:4
+function real  fallback/app.js:4
+function sa  fallback/app.js:2
+function te  fallback/app.js:3
+ignoredKey -REQUESTS-> http:GET:/key  :7
+ignoredNum -REQUESTS-> http:GET:/num  :8
+list -CALLS-> callApi  :2
+list -REQUESTS-> http:GET:/api/v1/stage-sync  :2
+multi -REQUESTS-> http:GET:/api/a/m  :1
+multi -REQUESTS-> http:GET:/api/b/m  :1
+multi -REQUESTS-> http:GET:/api/c/m  :1
+nested -REQUESTS-> http:GET:/inner/v1/n  :1
+one -REQUESTS-> http:GET:/api/v1/items/{id}  :3
+parsed -CALLS-> outside ext:axios.default.get  :2
+parsed -REQUESTS-> http:GET:/api/v2/run  :2
+ping -CALLS-> outside ext:axios.default.get  :3
+ping -REQUESTS-> http:GET:/svc/v1/ping  :3
+quoted -REQUESTS-> http:GET:/api/q/q  :4
+real -REQUESTS-> http:GET:/real  :4
+sa -REQUESTS-> http:GET:/from-sample/s  :2
+server.js -IMPORTS-> outside ext:axios  :1
+sync.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+sync.js -IMPORTS-> app.js  :1
+te -REQUESTS-> http:GET:/from-template/t  :3
+type App  javaapp/App.java:3
+type SyncController  server/src/sync.controller.ts:3

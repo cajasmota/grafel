@@ -292,7 +292,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
         file_types: [], file_pkgs: [], file_lits: [], file_loops: [],
         java_types: [], go_types: [], go_lits: [],
         go_dirs: [], java_files: [], node_map: [], rev: [],
-        go_mods: [], dir_lang: [], profiles: [], conf: [], test_dirs: [],
+        go_mods: [], dir_lang: [], profiles: [], conf: [], env_dirs: [], env_real: [], env_example: [], test_dirs: [],
         scoped_fields: [], scoped_vars: [], scoped_loops: [],
         offers: if root != "" { try { load_offers("rules/needs/offers.json")? } catch { std.sys.IoError { .. } => no_offers() } } else { no_offers() },
     }
@@ -320,6 +320,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
     ix.rev = rev
     if root != "" {
         load_conf(mut ix, root.clone())?
+        load_env(mut ix, root.clone(), dir.clone())?
         load_test_dirs(mut ix)?
     }
     ix

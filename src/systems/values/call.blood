@@ -354,7 +354,7 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
     if is_env_call(name) {
         let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
         if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_S {
-            return set(mut st.vs, text_at(st.vs, val_a(st.vs, pos[0])))
+            return env_set(mut st, ix, fsi, text_at(st.vs, val_a(st.vs, pos[0])))
         }
     }
     if is_encode_call(name) { return u(mut st.vs, "encoded") }

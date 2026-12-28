@@ -120,6 +120,7 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
         let m = method_at(r, pos)
         let x0 = part(p, 0)?
         let written = std.text.from_utf8_lossy(e[x0.from..x0.to])
+        if written == "true" || written == "false" { written = "boolean" }
         if written.starts_with("this.") {
             let f = field_of(mut r, grafel.extract.common.self_typ(r.p, at), written[5..written.len()].clone())?
             if f.typ.known() { return f.typ.clone() }

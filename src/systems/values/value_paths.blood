@@ -70,17 +70,29 @@ fn cond_key(fid: u32, cond: u32) -> u64 {
 pub fn expandc(mut vs: Values, v: u32) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
     let t = vs.vals[v.to_u64()].kind
     if t == K_S {
-        let toks: Vec<Tok> = [Tok { kind: TOK_TEXT, text: text_of(vs, v), prof: "" }]
+        let toks: Vec<Tok> = [Tok { kind: TOK_TEXT, text: text_of(vs, v), prof: "", path: "" }]
         let cond: Map<u64, u8> = []
         let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
         out.push((toks, cond))
         return out
     }
     if t == K_SET {
-        let toks: Vec<Tok> = [Tok { kind: TOK_SET, text: text_of(vs, v), prof: "" }]
-        let cond: Map<u64, u8> = []
+        let name = text_of(vs, v)
         let out: Vec<(Vec<Tok>, Map<u64, u8>)> = []
-        out.push((toks, cond))
+        let cond: Map<u64, u8> = []
+        let at = vs.vals[v.to_u64()].start
+        let n = vs.vals[v.to_u64()].len
+        if n == 0 {
+            let toks: Vec<Tok> = [Tok { kind: TOK_SET, text: name, prof: "", path: "" }]
+            out.push((toks, cond))
+        } else {
+            for i in 0..n {
+                let kv = vs.kids[(at + i)]
+                let p = if vs.vals[kv.to_u64()].kind == K_S { text_at(vs, val_a(vs, kv)) } else { "" }
+                let toks: Vec<Tok> = [Tok { kind: TOK_SET, text: name.clone(), prof: "", path: p }]
+                out.push((toks, cond.clone()))
+            }
+        }
         return out
     }
     if t == K_PROF {
@@ -92,7 +104,7 @@ pub fn expandc(mut vs: Values, v: u32) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
             let (toks, cond) = item
             let ntoks: Vec<Tok> = []
             for tk in toks {
-                ntoks.push(Tok { kind: tk.kind, text: tk.text.clone(), prof: p.clone() })
+                ntoks.push(Tok { kind: tk.kind, text: tk.text.clone(), prof: p.clone(), path: tk.path.clone() })
             }
             out.push((ntoks, cond))
         }
@@ -151,7 +163,7 @@ pub fn expandc(mut vs: Values, v: u32) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
         let at = vs.vals[v.to_u64()].start
         let base = vs.kids[at]
         let left = expandc(mut vs, base)
-        let slash: Vec<Tok> = [Tok { kind: TOK_TEXT, text: "/", prof: "" }]
+        let slash: Vec<Tok> = [Tok { kind: TOK_TEXT, text: "/", prof: "", path: "" }]
         let cond: Map<u64, u8> = []
         let right: Vec<(Vec<Tok>, Map<u64, u8>)> = [(slash, cond)]
         return join(left, right)
@@ -161,14 +173,14 @@ pub fn expandc(mut vs: Values, v: u32) -> Vec<(Vec<Tok>, Map<u64, u8>)> {
         let b = vs.kids[(at + 1)]
         let r = expandc(mut vs, b)
         if r.len() == 1 && r[0].0.len() == 1 && r[0].0[0].kind == TOK_ANY {
-            let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "", prof: "" }]
+            let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "", prof: "", path: "" }]
             let cond: Map<u64, u8> = []
             let out: Vec<(Vec<Tok>, Map<u64, u8>)> = [(toks, cond)]
             return out
         }
         return r
     }
-    let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "", prof: "" }]
+    let toks: Vec<Tok> = [Tok { kind: TOK_ANY, text: "", prof: "", path: "" }]
     let cond: Map<u64, u8> = []
     let out: Vec<(Vec<Tok>, Map<u64, u8>)> = [(toks, cond)]
     out
@@ -206,6 +218,7 @@ pub fn path_of(toks: [Tok]) -> (str, bool) {
         let k = toks[i].kind
         let empty = toks[i].text.len() == 0
         if k == TOK_TEXT && !empty { break }
+        if k == TOK_SET && toks[i].path.len() > 0 { break }
         if k != TOK_TEXT { tail = true }
         i += 1
     }
@@ -216,11 +229,16 @@ pub fn path_of(toks: [Tok]) -> (str, bool) {
             let piece = std.bytes.of_str(t.text)
             for b in piece { bytes.push(b) }
         } else if t.kind == TOK_SET {
-            bytes.push('$')
-            bytes.push('{')
-            let piece = std.bytes.of_str(t.text)
-            for b in piece { bytes.push(b) }
-            bytes.push('}')
+            if t.path.len() > 0 {
+                let piece = std.bytes.of_str(t.path)
+                for b in piece { bytes.push(b) }
+            } else {
+                bytes.push('$')
+                bytes.push('{')
+                let piece = std.bytes.of_str(t.text)
+                for b in piece { bytes.push(b) }
+                bytes.push('}')
+            }
         } else {
             bytes.push(1)
         }

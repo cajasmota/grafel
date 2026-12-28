@@ -604,13 +604,16 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
         let m = needs_match_offers(nd.verb.clone(), nd.path.clone(), nd.host != "", offers, by_count)
         pending.push(Pending { uid, code, m, nd })
     }
-    // A one-fixed request finds an offer by the last try only with a strong witness in its file.
+    // A one-fixed request finds an offer by the last try only with a strong witness: in its file, or by the other requests of its project.
+    let clients: Vec<str> = []
+    for i in 0..pending.len() { clients.push(needs_service_folder(root.clone(), pending[i].nd.file.clone(), mut svc_cache)) }
+    let homes = needs_homes(pending.view_of(), clients.view_of())
     for i in 0..pending.len() {
         if !pending[i].m.last { continue }
         let segs = needs_segs(pending[i].nd.path.clone())
         if needs_fixed(segs.view_of()) != 1 { continue }
         let old = pending[i].m.offers.clone()
-        let kept = needs_keep_witnessed(pending.view_of(), i, old.view_of())
+        let kept = needs_keep_witnessed(pending.view_of(), i, old.view_of(), clients[i].clone(), homes)
         pending[i].m.offers = kept
         if pending[i].m.offers.len() == 0 { pending[i].m.last = false }
     }

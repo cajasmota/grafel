@@ -186,10 +186,10 @@ test "expand alternatives and unknown" {
     assert pv.len() == 1 && pv[0].len() == 1 && pv[0][0].kind == TOK_ANY
 }
 test "path_of url" {
-    let toks: [Tok; 1] = [Tok { kind: TOK_TEXT, text: "https://host.example/a/", prof: "" }]
+    let toks: [Tok; 1] = [Tok { kind: TOK_TEXT, text: "https://host.example/a/", prof: "", path: "" }]
     let (p, t) = path_of(toks)
     assert p == "/a" && !t
-    let toks2: [Tok; 1] = [Tok { kind: TOK_TEXT, text: "http://host/x?y=1#z", prof: "" }]
+    let toks2: [Tok; 1] = [Tok { kind: TOK_TEXT, text: "http://host/x?y=1#z", prof: "", path: "" }]
     let (p2, t2) = path_of(toks2)
     assert p2 == "/x" && !t2
 }
@@ -204,7 +204,7 @@ test "path_of example query and tail" {
     let v2 = cat(mut vs, [q, s(mut vs, "/orders")])
     let (p2, t2) = path_of(expand(mut vs, v2)[0].view_of())
     assert p2 == "/orders" && t2
-    let toks: [Tok; 2] = [Tok { kind: TOK_TEXT, text: "", prof: "" }, Tok { kind: TOK_TEXT, text: "/x", prof: "" }]
+    let toks: [Tok; 2] = [Tok { kind: TOK_TEXT, text: "", prof: "", path: "" }, Tok { kind: TOK_TEXT, text: "/x", prof: "", path: "" }]
     let (p3, t3) = path_of(toks)
     assert p3 == "/x" && !t3
     let v3 = cat(mut vs, [s(mut vs, "/api/"), set(mut vs, "API"), s(mut vs, "/z")])

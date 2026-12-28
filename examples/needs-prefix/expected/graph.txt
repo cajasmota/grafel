@@ -3,6 +3,7 @@ InspectionsController.one -IMPLEMENTS-> http:GET:/inspections/{id}  :6
 OpenClient.java -IMPORTS-> outside ext:org.springframework.cloud.openfeign.FeignClient  :1
 OpenClient.java -IMPORTS-> outside ext:org.springframework.web.bind.annotation.GetMapping  :1
 OpenClient.one -REQUESTS-> http:GET:/{}  :8
+alone.ts -IMPORTS-> outside ext:axios  :1
 billing_users -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :24
 billing_users -IMPLEMENTS-> http:GET:/billing/users  :10
 claim -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :49
@@ -16,6 +17,7 @@ claimsPdf -CALLS-> outside ext:axios.default.get  :6
 claimsPdf -REQUESTS-> http:GET:/claims/generate/pdf  :5
 claimsSearch -CALLS-> outside ext:axios.default.get  :14
 claimsSearch -READS-> claims  :13
+clear.ts -IMPORTS-> outside ext:axios  :1
 client.ts -IMPORTS-> outside ext:axios  :1
 endpoint http:GET:/api/claims/{claim_id}  server/shop/urls.py:15  [django-url]
 endpoint http:GET:/api/claims/{claim_id}/pdf  server/shop/urls.py:16  [django-url]
@@ -41,6 +43,12 @@ fact OpenClient.one http = GET /{id}
 fact claimsCount base = ${API_URL}
 fact claimsPdf base = ${API_URL}
 fact claimsSearch base = ${API_URL}
+fact hsBilling base = ${API_URL}
+fact hsFacilities base = ${API_URL}
+fact hsLines base = ${API_URL}
+fact hsNotes base = ${API_URL}
+fact hsPdf base = ${API_URL}
+fact hsUsers base = ${API_URL}
 fact http:GET:/api/v1/reports operation = listReports
 fact inspection base = ${API_URL}
 fact parcelNotes base = ${API_URL}
@@ -52,7 +60,9 @@ fact stripeUsers calls left out = 1
 fact users base = ${API_URL}
 fact users one of = 2
 fact widgets base = ${API_URL}
+field alone.ts.base: -  :0
 field claims.ts.base: -  :0
+field clear.ts.base: -  :0
 field client.ts.base: -  :0
 field client.ts.store: -  :0
 field store.url: -  :3
@@ -60,7 +70,9 @@ field urls.py.urlpatterns: -  :0
 field witness.ts.base: -  :0
 file OpenClient.java  -:0  [client]
 file __init__.py  -:0
+file alone.ts  -:0
 file claims.ts  -:0
+file clear.ts  -:0
 file client.ts  -:0
 file inspections.controller.ts  -:0
 file main.go  -:0  [example.com/gotool]
@@ -77,6 +89,12 @@ function claimsCount  client/claims.ts:9
 function claimsPdf  client/claims.ts:5
 function claimsSearch  client/claims.ts:13
 function facilities  server/shop/views.py:45
+function hsBilling  handset/src/clear.ts:21
+function hsFacilities  handset/src/alone.ts:6
+function hsLines  handset/src/clear.ts:9
+function hsNotes  handset/src/clear.ts:5
+function hsPdf  handset/src/clear.ts:13
+function hsUsers  handset/src/clear.ts:17
 function inspection  client/client.ts:10
 function parcelNotes  client/client.ts:6
 function notes  server/shop/views.py:5
@@ -93,6 +111,18 @@ function users  server/shop/views.py:10
 function users_v2  server/shop/views.py:15
 function widgets  client/client.ts:22
 function widgets  server/shop/views.py:30
+hsBilling -CALLS-> outside ext:axios.default.get  :22
+hsBilling -REQUESTS-> http:GET:/billing/users  :21
+hsFacilities -CALLS-> outside ext:axios.default.get  :7
+hsFacilities -REQUESTS-> http:GET:/api/facilities  :6
+hsLines -CALLS-> outside ext:axios.default.get  :10
+hsLines -REQUESTS-> http:GET:/api/remittance/{remittance_id}/lines  :9
+hsNotes -CALLS-> outside ext:axios.default.get  :6
+hsNotes -REQUESTS-> http:GET:/api/v1/inspections/{pk}/notes  :5
+hsPdf -CALLS-> outside ext:axios.default.get  :14
+hsPdf -REQUESTS-> http:GET:/api/claims/{claim_id}/pdf  :13
+hsUsers -CALLS-> outside ext:axios.default.get  :18
+hsUsers -REQUESTS-> http:GET:/api/v1/users  :17
 inspection -CALLS-> outside ext:axios.default.get  :11
 inspection -REQUESTS-> http:GET:/inspections/{id}  :10
 parcelNotes -CALLS-> outside ext:axios.default.get  :7

@@ -60,7 +60,7 @@ pub const TOK_SET: u8 = 1
 
 pub const TOK_ANY: u8 = 2
 
-pub struct Tok { pub kind: u8, pub text: str, pub prof: str }
+pub struct Tok { pub kind: u8, pub text: str, pub prof: str, pub path: str }
 
 pub struct Field { pub name: str, pub value: u32, pub spread: bool }
 @derive(Copy)

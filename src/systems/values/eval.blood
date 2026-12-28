@@ -207,9 +207,11 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
             let o = ev(mut st, ix, mut ld, tails, kids[0], fsi, fi, d + 1)
             let i = kids[1]
             if i != NO_KID && tree_kind(at(mut ld, ix, fsi).tree, i) == KIND_TEXT {
-                let dt = dotted(at(mut ld, ix, fsi).tree, kids[0])
-                if dt is .Some(ds) && (ds == "process.env" || ds == "os.environ") {
-                    return set(mut st.vs, tree_name(at(mut ld, ix, fsi).tree, i))
+                let tr = at(mut ld, ix, fsi).tree
+                let dt = dotted(tr, kids[0])
+                if (dt is .Some(ds) && (ds == "process.env" || ds == "os.environ"))
+                    || env_is_meta_env_node(tr, kids[0]) {
+                    return env_set(mut st, ix, fsi, tree_name(tr, i))
                 }
                 return member(mut st.vs, o, tree_name(at(mut ld, ix, fsi).tree, i))
             }
@@ -246,13 +248,16 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
 pub fn ev_member(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi: u32, fi: u32, d: u32, recv: u32, name: str) -> u32 needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if d > 30 { st.unsafe_n += 1; return u(mut st.vs, "deep") }
+    if recv != NO_KID && env_is_meta_env_node(at(mut ld, ix, fsi).tree, recv) {
+        return env_set(mut st, ix, fsi, name.clone())
+    }
     let tdot: Option<str> = if recv == NO_KID { .None } else { dotted(at(mut ld, ix, fsi).tree, recv) }
     let txt = match tdot {
         .Some(a) => if a == "" { "" } else { "$a.$name" },
         .None => "",
     }
     if txt != "" {
-        if env_member(txt) is .Some(key) { return set(mut st.vs, key) }
+        if env_member(txt) is .Some(key) { return env_set(mut st, ix, fsi, key) }
         if grafel.languages.class_names_resolve(at(mut ld, ix, fsi).lang.clone()) && txt.contains(".") {
             if find_java_full(ix, mut ld, txt.clone()) is .Some(x) {
                 return cls(mut st.vs, x.0, last_part(txt.clone(), "."))

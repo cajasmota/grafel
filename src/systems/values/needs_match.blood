@@ -146,10 +146,35 @@ fn needs_has_witness(all: [Pending], at: u64, cand: Offer) -> bool {
     }
     false
 }
-fn needs_keep_witnessed(all: [Pending], at: u64, offers: [Offer]) -> Vec<Offer> {
+/// The services that a project mainly asks: at least five of its clear requests, and at least half of them, meet the service.
+fn needs_homes(all: [Pending], clients: [str]) -> Set<(str, str)> {
+    let total: Map<str, u64> = []
+    let met: Map<(str, str), u64> = []
+    for i in 0..all.len() {
+        let w = all[i]
+        if clients[i] == "" || w.m.offers.len() == 0 { continue }
+        let segs = needs_segs(w.nd.path.clone())
+        if !w.m.whole && needs_fixed(segs.view_of()) < 2 { continue }
+        total.insert(clients[i].clone(), (total.get_cloned(clients[i].clone()) ?? 0) + 1)
+        let seen: Vec<str> = []
+        for o in w.m.offers {
+            if o.service == "" || seen.contains(o.service.clone()) { continue }
+            seen.push(o.service.clone())
+            let key = (clients[i].clone(), o.service.clone())
+            met.insert(key.clone(), (met.get_cloned(key) ?? 0) + 1)
+        }
+    }
+    let out: Set<(str, str)> = Set.new()
+    for key in met.keys_view() {
+        let n = met.get_cloned(key.clone()) ?? 0
+        if n >= 5 && n * 2 >= (total.get_cloned(key.0.clone()) ?? 0) { let _ = out.insert(key.clone()) }
+    }
+    out
+}
+fn needs_keep_witnessed(all: [Pending], at: u64, offers: [Offer], client: str, homes: Set<(str, str)>) -> Vec<Offer> {
     let out: Vec<Offer> = []
     for o in offers {
-        if needs_has_witness(all, at, o.clone()) { out.push(o.clone()) }
+        if homes.contains((client.clone(), o.service.clone())) || needs_has_witness(all, at, o.clone()) { out.push(o.clone()) }
     }
     out
 }

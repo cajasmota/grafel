@@ -121,6 +121,13 @@ pub fn set(mut vs: Values, name: str) -> u32 {
     make(mut vs, K_SET, n, 0, [])
 }
 
+pub fn set_env(mut vs: Values, name: str, paths: [str]) -> u32 {
+    let n = text_id(mut vs, name)
+    let ks: Vec<u32> = []
+    for p in paths { ks.push(s(mut vs, p)) }
+    make(mut vs, K_SET, n, 0, ks.view_of())
+}
+
 pub fn prof(mut vs: Values, name: str, inner: u32) -> u32 {
     let id = text_id(mut vs, name)
     let ks: [u32; 1] = [inner]
@@ -230,6 +237,7 @@ pub fn co(mut vs: Values, a: u32, b: u32) -> u32 {
         return a
     }
     if a == b { return a }
+    if ka == K_SET && val_len(vs, a) > 0 { return a }
     if ka == K_CH {
         let fid = vs.vals[a.to_u64()].a
         let cond = vs.vals[a.to_u64()].b
