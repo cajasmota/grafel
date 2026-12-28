@@ -2,11 +2,12 @@ namespace grafel.values
 fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     aws: AwsRules, n: u32, fsi: u32, fi: u32) -> Vec<LRow> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     let name = tree_name(at(mut ld, ix, fsi).tree, n)
-    if !aws_may_call(name.clone(), aws) { return [] }
-    let norm0 = lib_lower(name.replace("_", ""))
     let lang = at(mut ld, ix, fsi).lang.clone()
+    if !aws_may_call(name.clone(), lang.clone(), aws) { return [] }
+    let norm0 = lib_lower(name.replace("_", ""))
     let suffix = grafel.languages.call_context_suffix(lang.clone())
     let norm = if suffix != "" && norm0.ends_with(suffix.clone()) { norm0[0..norm0.len() - suffix.len()].clone() } else { norm0 }
+    let op_name = aws_request_form(lang.clone(), norm.clone(), aws)
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let client_ok = if recv != NO_KID { aws_receiver_is_client(ix, mut ld, aws, recv, fsi, fi) } else { false }
@@ -72,7 +73,7 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
             if hrows.len() > 0 { return hrows }
         }
         let go_input = if grafel.languages.positional_call_input(lang.clone()) && !client_ok { aws_go_call_input(ix, mut ld, aws, n, fsi, fi) } else { false }
-        if client_ok || go_input { op_i = lib_find_op(aws, norm.clone()) }
+        if client_ok || go_input { op_i = lib_find_op(aws, op_name.clone()) }
         let pos: Vec<u32> = []
         let kw: Vec<(str, u32)> = []
         let have_args = false
@@ -372,10 +373,18 @@ fn lib_aws_handle(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
     }
     []
 }
-fn aws_may_call(name: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+/// The operation of an aws-sdk-go v1 Request call is the operation before Request.
+fn aws_request_form(lang: str, norm: str, aws: AwsRules) -> str {
+    if grafel.languages.call_context_suffix(lang.clone()) != "" && norm.ends_with("request") {
+        let short = norm[0..norm.len() - 7].clone()
+        if aws.op_at.contains(short.clone()) { return short }
+    }
+    norm.clone()
+}
+fn aws_may_call(name: str, lang: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if name == "send" || name == "sendAsync" { return true }
     if name.ends_with("Command") { return true }
-    let norm = lib_lower(name.replace("_", ""))
+    let norm = aws_request_form(lang, lib_lower(name.replace("_", "")), aws)
     if norm == "sendasync" { return true }
     if aws.op_at.contains(norm.clone()) { return true }
     if norm.ends_with("withcontext") {

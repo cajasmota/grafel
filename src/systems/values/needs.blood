@@ -494,7 +494,7 @@ fn needs_http_facts(root: str, dir: str, out: str, c: grafel.steps.Concern, mut 
                 origin: info.origin, call_line: info.call_line, moved: info.moved, profile: info.profile, event: info.event, code: info.code, also: info.also })
         } else if gives == "aws" {
             aws_facts.push(AwsFact { file, fname, line: k.line, verb, path, base: info.base, origin: info.origin, gid: info.gid,
-                call_line: info.call_line, moved: info.moved, profile: info.profile, event: info.event, code: info.code, also: info.also, store: "".clone() })
+                call_line: info.call_line, moved: info.moved, profile: info.profile, event: info.event, code: info.code, also: info.also, store: "".clone(), source: aws_fact_source(ix.db, info.origin, info.gid, info.moved, "".clone())? })
         } else if gives == "queue" {
             queue_facts.push(QueueFact { file, fname, line: k.line, action: verb, name: path, when: info.when, gid: info.gid })
         }
@@ -651,7 +651,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
             if env_store is .Some(es) {
                 let (index_expr, store_kind) = es
                 aws_facts.push(AwsFact { file: nd.file.clone(), fname: nd.fname.clone(), line: nd.line, verb: nd.verb.clone(),
-                    path: index_expr, base: nd.base.clone(), origin: nd.origin, gid: nd.gid, call_line: nd.call_line,
+                    path: index_expr, base: nd.base.clone(), origin: nd.origin, gid: nd.gid, source: nd.origin, call_line: nd.call_line,
                     moved: nd.moved, profile: nd.profile.clone(), event: nd.event.clone(), code: nd.code.clone(),
                     also: nd.also.clone(), store: store_kind })
                 did_store = true

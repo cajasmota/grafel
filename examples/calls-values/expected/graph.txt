@@ -12,7 +12,19 @@ ClaimsHandler.sendDefaults -CALLS-> DefaultProperties.getLockTableName  :21
 ClaimsHandler.sendDefaults -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :21
 ClaimsHandler.sendDefaults -SENDS_TO-> Default-Locks  :21
 ClaimsProperties.java -IMPORTS-> outside ext:org.springframework.boot.context.properties.ConfigurationProperties  :1
-ClosedFn -RUNS-> main  :21
+Client -IMPLEMENTS-> IClient  :38
+Client.Put -CALLS-> outside ext:?.Send  :78
+Client.Put -CALLS-> outside ext:?.SetContext  :77
+Client.Put -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/dynamodb/dynamodbiface.DynamoDBAPI.PutItemRequest  :76
+Client.Send -CALLS-> outside ext:?.Send  :69
+Client.Send -CALLS-> outside ext:?.SetContext  :68
+Client.Send -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sqs/sqsiface.SQSAPI.SendMessageRequest  :67
+Client.Start -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sfn/sfniface.SFNAPI.StartExecution  :46
+Client.StartContext -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sfn/sfniface.SFNAPI.StartExecutionWithContext  :61
+Client.StartSync -CALLS-> outside ext:?.Send  :54
+Client.StartSync -CALLS-> outside ext:?.SetContext  :53
+Client.StartSync -CALLS-> outside ext:github.com/aws/aws-sdk-go/service/sfn/sfniface.SFNAPI.StartSyncExecutionRequest  :52
+ClosedFn -RUNS-> main  :26
 CtorRepo.Find -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :25
 CtorRepo.Find -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :26
 CtorRepo.Find -READS-> CtorTable  :25
@@ -33,14 +45,28 @@ Dao.Recurse -CALLS-> recurseInput  :78
 Dao.Two -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :52
 Dao.Two -CALLS-> twoInput  :48
 Dao.Two -READS-> TwoTable  :52
-DeleteFn -RUNS-> main  :22
-Fax -PASSES_NAME-> FaxFn  :17
-FaxFn -RUNS-> main  :17
+DeleteFn -RUNS-> main  :27
+Fax -PASSES_NAME-> FaxFn  :22
+Fax -PASSES_NAME-> StartFlowFn  :31
+FaxFn -RUNS-> main  :22
 FaxRepository.Find -CALLS-> Client.GetItem  :23
 FaxRepository.Find -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :22
 FaxRepository.Find -READS-> Fax  :22
-InputFn -RUNS-> main  :16
-JsFn -RUNS-> handler  :24
+Flow -PASSES_NAME-> StartFlowFn  :31
+Handler -CALLS-> IClient.Start  :84
+Handler -MAY_CALL-> Client.Start  :84
+Handler -SENDS_TO-> Flow  :83
+HandlerContext -CALLS-> IClient.StartContext  :96
+HandlerContext -MAY_CALL-> Client.StartContext  :96
+HandlerContext -SENDS_TO-> Flow  :95
+HandlerSync -CALLS-> IClient.StartSync  :88
+HandlerSync -MAY_CALL-> Client.StartSync  :88
+HandlerSync -SENDS_TO-> Flow  :87
+HandlerTwo -CALLS-> IClient.Start  :92
+HandlerTwo -MAY_CALL-> Client.Start  :92
+HandlerTwo -SENDS_TO-> OtherFlow  :91
+InputFn -RUNS-> main  :21
+JsFn -RUNS-> handler  :29
 Listener.fromLiteral -RECEIVES_FROM-> second-queue  :14
 Listener.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
 Listener.receiveMessage -RECEIVES_FROM-> listener-queue  :6
@@ -51,10 +77,15 @@ NestedRepo.FindNested -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/
 NestedRepo.FindNested -READS-> QAQueue  :45
 NewCtorRepo -CREATES-> CtorRepo  :21
 NewFaxRepository -CREATES-> FaxRepository  :18
-Periods -PASSES_NAME-> InputFn  :16
-Qa2Fn -RUNS-> main  :19
-Qa3Fn -RUNS-> main  :20
-QaFn -RUNS-> main  :18
+Orders -PASSES_NAME-> StartFlowFn  :31
+OtherFlow -PASSES_NAME-> StartFlowFn  :31
+Periods -PASSES_NAME-> InputFn  :21
+PutHandler -CALLS-> IClient.Put  :104
+PutHandler -MAY_CALL-> Client.Put  :104
+PutHandler -WRITES-> Fax  :103
+Qa2Fn -RUNS-> main  :24
+Qa3Fn -RUNS-> main  :25
+QaFn -RUNS-> main  :23
 Read -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :16
 Read -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItem  :17
 Read -READS-> ClosedMonths  :16
@@ -62,6 +93,11 @@ Read -READS-> QAQueue  :16
 Repo.__init__ -CALLS-> outside ext:boto3.resource  :14
 Repo.put -WRITES-> KwTable  :17
 Repo.put -WRITES-> RepoTable  :17
+RequestHandler -CALLS-> BuildRequest  :114
+SendHandler -CALLS-> IClient.Send  :100
+SendHandler -MAY_CALL-> Client.Send  :100
+SendHandler -SENDS_TO-> Orders  :99
+StartFlowFn -RUNS-> main  :31
 Store.copyField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :38
 Store.copyField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3.Client.CopyObject  :38
 Store.copyField -WRITES-> FieldBucketName  :38
@@ -74,7 +110,7 @@ Store.headField -READS-> FieldBucketName  :30
 Store.headParam -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :26
 Store.headParam -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3.Client.HeadObject  :26
 Store.headParam -READS-> ParamBucketName  :26
-StreamFn -RUNS-> main  :23
+StreamFn -RUNS-> main  :28
 UsersDao.FindUser -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :25
 UsersDao.FindUser -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.GetItemWithContext  :26
 UsersDao.FindUser -READS-> ClosedMonths  :25
@@ -93,6 +129,8 @@ app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-dynamodb  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-kinesis  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda  :1
 app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-lambda-nodejs  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-sqs  :1
+app.ts -IMPORTS-> outside ext:aws-cdk-lib/aws-stepfunctions  :1
 batchGetInline -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchGetItem  :13
 batchGetInline -READS-> Corrections  :13
 batchGetParam -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchGetItem  :17
@@ -143,7 +181,7 @@ endpoint http:GET:/r4/kinds/delta  -:0
 endpoint http:GET:/r4/kinds/gamma  -:0
 endpoint http:GET:/r4/orders  -:0
 endpoint http:GET:/r4/while  -:0
-events -PASSES_NAME-> StreamFn  :23
+events -PASSES_NAME-> StreamFn  :28
 extraItems -CALLS-> outside ext:@aws-sdk/client-dynamodb.DynamoDBClient.send  :22
 extraItems -WRITES-> BatchFilled  :22
 fact AuditHandler.send calls left out = 2
@@ -208,8 +246,21 @@ fact FieldBucketName origin = named
 fact FieldBucketName qname = cdk:name:bucket:FieldBucketName
 fact FilledTable origin = named
 fact FilledTable qname = cdk:name:table:FilledTable
+fact Flow app = infra/app.ts
+fact Flow app_stages = -
+fact Flow env = STATE_MACHINE_ARN
+fact Flow path = Values/Flow
+fact Flow states = P
 fact ForeverGo origin = named
 fact ForeverGo qname = cdk:name:table:ForeverGo
+fact Handler file = go/cmd/start-flow/main.go
+fact Handler for = StartFlowFn
+fact HandlerContext file = go/cmd/start-flow/main.go
+fact HandlerContext for = StartFlowFn
+fact HandlerSync file = go/cmd/start-flow/main.go
+fact HandlerSync for = StartFlowFn
+fact HandlerTwo file = go/cmd/start-flow/main.go
+fact HandlerTwo for = StartFlowFn
 fact InputFn app = infra/app.ts
 fact InputFn app_stages = -
 fact InputFn path = Values/InputFn
@@ -218,7 +269,7 @@ fact InvokeLambdaConst origin = named
 fact InvokeLambdaConst qname = cdk:name:function:InvokeLambdaConst
 fact JsFn app = infra/app.ts
 fact JsFn app_stages = -
-fact JsFn note = handler=infra/app.ts:24
+fact JsFn note = handler=infra/app.ts:29
 fact JsFn path = Values/JsFn
 fact KwTable origin = named
 fact KwTable qname = cdk:name:table:KwTable
@@ -235,6 +286,15 @@ fact LoopThreeGo qname = cdk:name:table:LoopThreeGo
 fact MapConstTable origin = named
 fact MapConstTable qname = cdk:name:table:MapConstTable
 fact NestedRepo.FindNested file = go/data/users.go
+fact Orders app = infra/app.ts
+fact Orders app_stages = -
+fact Orders env = QUEUE_URL
+fact Orders path = Values/Orders
+fact OtherFlow app = infra/app.ts
+fact OtherFlow app_stages = -
+fact OtherFlow env = OTHER_STATE_MACHINE_ARN
+fact OtherFlow path = Values/OtherFlow
+fact OtherFlow states = P
 fact ParamBucketName origin = named
 fact ParamBucketName qname = cdk:name:bucket:ParamBucketName
 fact ParamTable origin = named
@@ -243,6 +303,8 @@ fact Periods app = infra/app.ts
 fact Periods app_stages = -
 fact Periods env = TABLE
 fact Periods path = Values/Periods
+fact PutHandler file = go/cmd/start-flow/main.go
+fact PutHandler for = StartFlowFn
 fact QAQueue app = infra/app.ts
 fact QAQueue app_stages = -
 fact QAQueue origin = named
@@ -264,6 +326,15 @@ fact Repo.put calls left out = 1
 fact Repo.put file = py/handler.py
 fact RepoTable origin = named
 fact RepoTable qname = cdk:name:table:RepoTable
+fact SendHandler file = go/cmd/start-flow/main.go
+fact SendHandler for = StartFlowFn
+fact StartFlowFn app = infra/app.ts
+fact StartFlowFn app_stages = -
+fact StartFlowFn path = Values/StartFlowFn
+fact StartFlowFn vars = STATE_MACHINE_ARN=Values/Flow.stateMachineArn
+OTHER_STATE_MACHINE_ARN=Values/OtherFlow.stateMachineArn
+QUEUE_URL=Values/Orders.queueUrl
+TABLE_NAME=Values/Fax.tableName
 fact Store.copyField file = go/cmd/invoke/main.go
 fact Store.copyParam file = go/cmd/invoke/main.go
 fact Store.headField file = go/cmd/invoke/main.go
@@ -284,7 +355,7 @@ fact Write file = go/data/users.go
 fact Write for = Qa2Fn,QaFn
 fact WriteParamTable origin = named
 fact WriteParamTable qname = cdk:name:table:WriteParamTable
-fact app.ts calls left out = 8
+fact app.ts calls left out = 9
 fact audit-queue origin = named
 fact audit-queue qname = cdk:name:queue:audit-queue
 fact batchGetInline file = go/cmd/maps/main.go
@@ -345,6 +416,9 @@ field ClaimsHandler.claims: ClaimsProperties  :5
 field ClaimsHandler.defaults: DefaultProperties  :5
 field ClaimsHandler.sqs: SqsClient  :5
 field ClaimsProperties.lockTableName: String  :5
+field Client.DDB: dynamodbiface.DynamoDBAPI  :41
+field Client.SFN: sfniface.SFNAPI  :39
+field Client.SQS: sqsiface.SQSAPI  :40
 field CtorRepo.cfg: Cfg  :12
 field Dao.DB: *dynamodb.Client  :19
 field DefaultProperties.lockTableName: String  :3
@@ -364,7 +438,10 @@ field app.ts.app: -  :0
 field app.ts.closed: -  :0
 field app.ts.events: -  :0
 field app.ts.fax: -  :0
+field app.ts.flow: -  :0
 field app.ts.key: -  :0
+field app.ts.orders: -  :0
+field app.ts.otherFlow: -  :0
 field app.ts.periods: -  :0
 field app.ts.qa: -  :0
 field app.ts.stack: -  :0
@@ -381,8 +458,8 @@ field handler.ts.TS_TABLE: -  :0
 field handler.ts.client: -  :0
 field handler.ts.ddb: -  :0
 field handler.ts.queueUrl: -  :0
-field key.name: -  :9
-field key.type: -  :9
+field key.name: -  :11
+field key.type: -  :11
 field paginated.py.BASE: -  :0
 file AuditHandler.java  -:0  [com.acme.web]
 file ClaimsHandler.java  -:0  [com.acme]
@@ -421,6 +498,7 @@ file main.go  -:0  [example.com/values/cmd/qa2]
 file main.go  -:0  [example.com/values/cmd/qa3]
 file main.go  -:0  [example.com/values/cmd/qa]
 file main.go  -:0  [example.com/values/cmd/recursive]
+file main.go  -:0  [example.com/values/cmd/start-flow]
 file main.go  -:0  [example.com/values/cmd/stream]
 file main.go  -:0  [example.com/values/cmd/userinit]
 file main.go  -:0  [example.com/values/cmd/usermain]
@@ -430,11 +508,17 @@ file users.go  -:0  [example.com/values/data]
 function AuditHandler.AuditHandler  java/src/main/java/com/acme/web/AuditHandler.java:10  [SqsClient]
 function AuditHandler.send  java/src/main/java/com/acme/web/AuditHandler.java:14
 function AuditHandler.sendQualified  java/src/main/java/com/acme/web/AuditHandler.java:18
+function BuildRequest  go/cmd/start-flow/main.go:107
 function ClaimsHandler.ClaimsHandler  java/src/main/java/com/acme/ClaimsHandler.java:10  [SqsClient;ClaimsProperties;DefaultProperties]
 function ClaimsHandler.sendClaims  java/src/main/java/com/acme/ClaimsHandler.java:16
 function ClaimsHandler.sendDefaults  java/src/main/java/com/acme/ClaimsHandler.java:20
 function ClaimsProperties.getLockTableName  java/src/main/java/com/acme/ClaimsProperties.java:9
 function Client.GetItem  go/repository/fax.go:9
+function Client.Put  go/cmd/start-flow/main.go:74
+function Client.Send  go/cmd/start-flow/main.go:65
+function Client.Start  go/cmd/start-flow/main.go:44
+function Client.StartContext  go/cmd/start-flow/main.go:59
+function Client.StartSync  go/cmd/start-flow/main.go:50
 function CtorRepo.Find  go/cmd/ctor/main.go:24
 function Dao.Branch  go/cmd/input-helper/main.go:62
 function Dao.Field  go/cmd/input-helper/main.go:34
@@ -444,6 +528,15 @@ function Dao.Recurse  go/cmd/input-helper/main.go:77
 function Dao.Two  go/cmd/input-helper/main.go:47
 function DefaultProperties.getLockTableName  java/src/main/java/com/acme/DefaultProperties.java:6
 function FaxRepository.Find  go/repository/fax.go:21
+function Handler  go/cmd/start-flow/main.go:83
+function HandlerContext  go/cmd/start-flow/main.go:95
+function HandlerSync  go/cmd/start-flow/main.go:87
+function HandlerTwo  go/cmd/start-flow/main.go:91
+function IClient.Put  go/cmd/start-flow/main.go:33
+function IClient.Send  go/cmd/start-flow/main.go:32
+function IClient.Start  go/cmd/start-flow/main.go:29
+function IClient.StartContext  go/cmd/start-flow/main.go:31
+function IClient.StartSync  go/cmd/start-flow/main.go:30
 function Listener.fromLiteral  java/src/main/java/com/acme/web/Listener.java:14  [String]
 function Listener.fromUnset  java/src/main/java/com/acme/web/Listener.java:10  [String]
 function Listener.receiveMessage  java/src/main/java/com/acme/web/Listener.java:6  [String;String;String]
@@ -451,10 +544,13 @@ function ListenerTest.test  java/src/test/java/com/acme/web/ListenerTest.java:6 
 function NestedRepo.FindNested  go/data/users.go:44
 function NewCtorRepo  go/cmd/ctor/main.go:20
 function NewFaxRepository  go/repository/fax.go:17
+function PutHandler  go/cmd/start-flow/main.go:103
 function QueueConfiguration.getQueue  java/src/main/java/com/acme/web/QueueConfiguration.java:6
 function Read  go/data/users.go:15
 function Repo.__init__  py/handler.py:13
 function Repo.put  py/handler.py:16
+function RequestHandler  go/cmd/start-flow/main.go:111
+function SendHandler  go/cmd/start-flow/main.go:99
 function Store.copyField  go/cmd/invoke/main.go:37
 function Store.copyParam  go/cmd/invoke/main.go:33
 function Store.headField  go/cmd/invoke/main.go:29
@@ -497,6 +593,7 @@ function handle  go/cmd/usermain/main.go:12
 function handle  py/handler.py:7
 function handler  js/handler.mjs:9
 function init  go/cmd/input-helper/main.go:14
+function init  go/cmd/start-flow/main.go:21
 function init  go/cmd/userinit/main.go:12
 function init  go/data/users.go:40
 function invokeLambda  go/cmd/invoke/main.go:11
@@ -535,6 +632,7 @@ function main  go/cmd/qa2/main.go:16
 function main  go/cmd/qa3/main.go:15
 function main  go/cmd/recursive/main.go:23
 function main  go/cmd/same/ddb.go:15
+function main  go/cmd/start-flow/main.go:118
 function main  go/cmd/stream/main.go:22
 function main  go/cmd/userinit/main.go:21
 function main  go/cmd/usermain/main.go:16
@@ -607,6 +705,7 @@ handler.py -IMPORTS-> outside ext:os  :1
 handler.ts -IMPORTS-> outside ext:@aws-sdk/client-dynamodb  :1
 handler.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
 init -CALLS-> outside ext:os.Getenv  :15
+init -CALLS-> outside ext:os.Getenv  :22
 init -CREATES-> NestedRepo  :41
 init -CREATES-> UsersDao  :13
 init -CREATES-> UsersDao  :41
@@ -614,16 +713,17 @@ invokeLambda -CALLS-> outside ext:context.TODO  :13
 invokeLambda -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :12
 invokeLambda -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/lambda.Client.Invoke  :13
 invokeLambda -SENDS_TO-> InvokeLambdaConst  :12
-job ClosedFn  infra/app.ts:21
-job DeleteFn  infra/app.ts:22
-job FaxFn  infra/app.ts:17
-job InputFn  infra/app.ts:16
+job ClosedFn  infra/app.ts:26
+job DeleteFn  infra/app.ts:27
+job FaxFn  infra/app.ts:22
+job InputFn  infra/app.ts:21
 job InvokeLambdaConst  -:0
-job JsFn  infra/app.ts:24
-job Qa2Fn  infra/app.ts:19
-job Qa3Fn  infra/app.ts:20
-job QaFn  infra/app.ts:18
-job StreamFn  infra/app.ts:23
+job JsFn  infra/app.ts:29
+job Qa2Fn  infra/app.ts:24
+job Qa3Fn  infra/app.ts:25
+job QaFn  infra/app.ts:23
+job StartFlowFn  infra/app.ts:31
+job StreamFn  infra/app.ts:28
 kind_get -CALLS-> outside ext:requests.get  :37
 late.py -IMPORTS-> outside ext:requests  :1
 lateField -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :20
@@ -668,7 +768,10 @@ loop_nested -REQUESTS-> http:GET:/r4/kinds/delta  :46
 loop_nested -REQUESTS-> http:GET:/r4/kinds/gamma  :46
 loop_while -CALLS-> outside ext:requests.get  :32
 loop_while -REQUESTS-> http:GET:/r4/while  :30
+machine Flow  infra/app.ts:17
+machine OtherFlow  infra/app.ts:18
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :107
+main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :119
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :16
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :17
@@ -685,6 +788,7 @@ main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :35
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :38
 main -CALLS-> outside ext:github.com/aws/aws-lambda-go/lambda.Start  :55
 main -CREATES-> UsersDao  :17
+main -MAY_CALL-> Handler  :119
 main -MAY_CALL-> handle  :107
 main -MAY_CALL-> handle  :16
 main -MAY_CALL-> handle  :16
@@ -717,6 +821,8 @@ main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1
 main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:context  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-lambda-go/lambda  :1
@@ -749,6 +855,13 @@ main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/kinesis  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/kinesis  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/lambda  :1
 main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/s3  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/dynamodb  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/dynamodb/dynamodbiface  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sfn  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sfn/sfniface  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sqs  :1
+main.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go/service/sqs/sqsiface  :1
+main.go -IMPORTS-> outside ext:os  :1
 main.go -IMPORTS-> outside ext:os  :1
 main.go -IMPORTS-> outside ext:os  :1
 main.go -IMPORTS-> outside ext:os  :1
@@ -766,12 +879,12 @@ table BranchA  -:0
 table BranchB  -:0
 table ChangedTable  -:0
 table ClosedMonths  -:0
-table ClosedMonths  infra/app.ts:12
+table ClosedMonths  infra/app.ts:14
 table CopyParamBucketName  -:0
 table Corrections  -:0
 table CtorTable  -:0
 table Fax  -:0
-table Fax  infra/app.ts:10
+table Fax  infra/app.ts:12
 table FieldBucketName  -:0
 table FilledTable  -:0
 table ForeverGo  -:0
@@ -783,9 +896,9 @@ table LoopThreeGo  -:0
 table MapConstTable  -:0
 table ParamBucketName  -:0
 table ParamTable  -:0
-table Periods  infra/app.ts:14
+table Periods  infra/app.ts:16
 table QAQueue  -:0
-table QAQueue  infra/app.ts:11
+table QAQueue  infra/app.ts:13
 table RepoTable  -:0
 table Toggles  -:0
 table TsFilledTable  -:0
@@ -795,9 +908,10 @@ table metrics-cache  -:0
 table reports  -:0
 topic Claim-Locks  -:0
 topic Default-Locks  -:0
+topic Orders  infra/app.ts:19
 topic audit-queue  -:0
 topic event-stream  -:0
-topic events  infra/app.ts:13
+topic events  infra/app.ts:15
 topic listener-queue  -:0
 topic local-events  -:0
 topic orders-queue  -:0
@@ -807,11 +921,13 @@ type AuditHandler  java/src/main/java/com/acme/web/AuditHandler.java:7
 type Cfg  go/cmd/ctor/main.go:15
 type ClaimsHandler  java/src/main/java/com/acme/ClaimsHandler.java:5
 type ClaimsProperties  java/src/main/java/com/acme/ClaimsProperties.java:5
+type Client  go/cmd/start-flow/main.go:38
 type Client  go/repository/fax.go:8
 type CtorRepo  go/cmd/ctor/main.go:11
 type Dao  go/cmd/input-helper/main.go:18
 type DefaultProperties  java/src/main/java/com/acme/DefaultProperties.java:3
 type FaxRepository  go/repository/fax.go:12
+type IClient  go/cmd/start-flow/main.go:28
 type Item  go/cmd/delete/main.go:10
 type Listener  java/src/main/java/com/acme/web/Listener.java:5
 type ListenerTest  java/src/test/java/com/acme/web/ListenerTest.java:5
@@ -822,7 +938,7 @@ type QueueConfiguration  java/src/main/java/com/acme/web/QueueConfiguration.java
 type Repo  py/handler.py:12
 type Store  go/cmd/invoke/main.go:20
 type UsersDao  go/data/users.go:10
-type key  infra/app.ts:9
+type key  infra/app.ts:11
 users.go -IMPORTS-> outside ext:context  :1
 users.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
 users.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
