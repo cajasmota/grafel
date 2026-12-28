@@ -522,7 +522,7 @@ fn aws_setting_res(service: str, path: str, folder: str, mut named: Map<str, ANa
     let .Some(r) = named.get_view(key) else { return Res { id: [0u8; 16], sub: sub.clone(), name: name.clone() } }
     Res { id: r.id, sub: r.sub.clone(), name: r.name.clone() }
 }
-pub fn aws_values(root: str, db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
+pub fn aws_values(root: str, db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>, manifests: ManifestFolders) -> AwsOut
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
     // Files whose absolute line stands in a link: `also` names places.
     let placed: Set<str> = Set.new()
@@ -637,7 +637,7 @@ pub fn aws_values(root: str, db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, cd
             }
             if targets.len() == 0 && !given && aws_setting_service(service.clone())
                 && !fallback.contains((src, f.verb.clone(), f.call_line)) {
-                let folder = needs_service_folder(root.clone(), origin_path.clone(), mut svc_cache)
+                let folder = needs_service_folder(root.clone(), origin_path.clone(), manifests, mut svc_cache)
                 let t = aws_setting_res(service.clone(), f.path.clone(), folder, mut named)
                 if units.len() == 0 { targets.push((t, "-".clone(), "".clone())) }
                 else {
@@ -665,7 +665,7 @@ pub fn aws_values(root: str, db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, cd
             }
             if targets.len() == 0 && !given && aws_setting_service(service.clone())
                 && !fallback.contains((src, f.verb.clone(), f.call_line)) {
-                let folder = needs_service_folder(root.clone(), origin_path.clone(), mut svc_cache)
+                let folder = needs_service_folder(root.clone(), origin_path.clone(), manifests, mut svc_cache)
                 let t = aws_setting_res(service.clone(), f.path.clone(), folder, mut named)
                 if units.len() == 0 { targets.push((t, "-".clone(), "".clone())) }
                 else {

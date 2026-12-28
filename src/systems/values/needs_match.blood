@@ -113,8 +113,28 @@ fn needs_dir_has_manifest(path: str) -> bool needs { std.sys.Fs } {
         .None => false,
     }
 }
+/// The folders of the repository that hold a manifest, from the list of this run (files.run). `known` is false when that
+/// list is missing or damaged, and then the folders are listed as before.
+struct ManifestFolders {
+    known: bool,
+    folders: Set<str>,
+}
+fn needs_note_manifest(root: str, mut folders: Set<str>, name: str) needs { std.sys.Fs } {
+    if !needs_is_manifest(grafel.text.after_last(name, '/')) { return }
+    let present = try { std.sys.Fs.exists("$root/$name")? } catch { std.sys.IoError { .. } => false }
+    if present { let _ = folders.insert(grafel.files.parent(name)) }
+}
+fn needs_manifest_folders(root: str, dir: str) -> ManifestFolders needs { std.sys.Fs } {
+    let folders: Set<str> = Set.new()
+    let known = try {
+        let (names, _, _, _) = grafel.files.get("$dir/${grafel.files.run_name()}")?
+        for n in names { needs_note_manifest(root, mut folders, n) }
+        true
+    } catch { _ => false }
+    ManifestFolders { known, folders }
+}
 /// The nearest folder above a file with a manifest, "." for the root, "" when there is none.
-fn needs_service_folder(root: str, file: str, mut cache: Map<str, str>) -> str needs { std.sys.Fs } {
+fn needs_service_folder(root: str, file: str, manifests: ManifestFolders, mut cache: Map<str, str>) -> str needs { std.sys.Fs } {
     let cur = grafel.files.parent(file)
     let answer = ""
     let passed: Vec<str> = []
@@ -124,15 +144,20 @@ fn needs_service_folder(root: str, file: str, mut cache: Map<str, str>) -> str n
             break
         }
         passed.push(cur.clone())
-        let full = if cur == "" { root.clone() } else { "$root/$cur" }
-        if needs_dir_has_manifest(full) {
+        let hit = if manifests.known {
+            manifests.folders.contains(cur)
+        } else {
+            let full = if cur == "" { root.clone() } else { "$root/$cur" }
+            needs_dir_has_manifest(full)
+        }
+        if hit {
             answer = if cur == "" { ".".clone() } else { cur.clone() }
             break
         }
         if cur == "" { break }
         cur = grafel.files.parent(cur)
     }
-    // Every folder on the way has the same answer: each is listed once in a run.
+    // Every folder on the way has the same answer: each is looked at once in a run.
     for f in move passed { let _ = cache.insert(f, answer.clone()) }
     answer
 }

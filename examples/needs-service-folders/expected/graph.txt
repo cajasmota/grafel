@@ -1,0 +1,37 @@
+AlphaController.items -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+AlphaController.items -IMPLEMENTS-> http:GET:/api/v1/items  :6
+AlphaController.users -CALLS-> outside ext:@nestjs/common.Get.Get  :8
+AlphaController.users -IMPLEMENTS-> http:GET:/api/v1/users  :9
+BetaController.items -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+BetaController.items -IMPLEMENTS-> http:GET:/api/v1/items  :6
+alphaItems -CALLS-> outside ext:axios.default.get  :6
+alphaItems -REQUESTS-> http:GET:/api/v1/items  :5
+alphaUsers -CALLS-> outside ext:axios.default.get  :10
+alphaUsers -REQUESTS-> http:GET:/api/v1/users  :9
+client.ts -IMPORTS-> outside ext:axios  :1
+endpoint http:GET:/api/v1/items  alpha/src/server.ts:6  [nest-endpoint]
+endpoint http:GET:/api/v1/items  beta/src/server.ts:6  [nest-endpoint]
+endpoint http:GET:/api/v1/users  alpha/src/server.ts:9  [nest-endpoint]
+endpoint http:GET:/items  -:0
+fact alphaItems base = ${API_URL}
+fact alphaUsers base = ${API_URL}
+fact plainItems base = ${API_URL}
+field client.ts.base: -  :0
+field plain.ts.base: -  :0
+file client.ts  -:0
+file plain.ts  -:0
+file server.ts  -:0
+file server.ts  -:0
+function AlphaController.items  alpha/src/server.ts:6
+function AlphaController.users  alpha/src/server.ts:9
+function BetaController.items  beta/src/server.ts:6
+function alphaItems  alpha/src/client.ts:5
+function alphaUsers  alpha/src/client.ts:9
+function plainItems  plain.ts:5
+plain.ts -IMPORTS-> outside ext:axios  :1
+plainItems -CALLS-> outside ext:axios.default.get  :6
+plainItems -REQUESTS-> http:GET:/items  :5
+server.ts -IMPORTS-> outside ext:@nestjs/common  :1
+server.ts -IMPORTS-> outside ext:@nestjs/common  :1
+type AlphaController  alpha/src/server.ts:4
+type BetaController  beta/src/server.ts:4

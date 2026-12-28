@@ -324,7 +324,7 @@ fn needs_link_frame(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], line
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
-fn needs_http_facts(root: str, dir: str, out: str, c: grafel.steps.Concern, mut said: Vec<str>, mut seen: grafel.steps.Seen) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>, Vec<QueueFact>, Vec<OfferFound>) needs { std.sys.Clock, std.sys.Fs, bloody.sqlite.DbFlat }
+fn needs_http_facts(root: str, dir: str, manifests: ManifestFolders, out: str, c: grafel.steps.Concern, mut said: Vec<str>, mut seen: grafel.steps.Seen) -> (Vec<Need>, Vec<(str, u32)>, Vec<AwsFact>, Vec<QueueFact>, Vec<OfferFound>) needs { std.sys.Clock, std.sys.Fs, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
     let ix = open_index_part_root(dir, root)?
     defer close_index(move ix)?
@@ -526,7 +526,8 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     seen.facts.push("http")
     seen.lines = false
     seen.names = grafel.languages.unread_names()
-    let got = needs_http_facts(root, dir, out.clone(), c, mut said, mut seen)?
+    let manifests = needs_manifest_folders(root.clone(), dir.clone())
+    let got = needs_http_facts(root, dir, manifests, out.clone(), c, mut said, mut seen)?
     let needs = got.0
     let lost = got.1
     let aws_facts = got.2
@@ -576,7 +577,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     for o in move docs_offers { offers.push(o) }
     let svc_cache: Map<str, str> = []
     for i in 0..offers.len() {
-        offers[i].service = needs_service_folder(root.clone(), offers[i].file.clone(), mut svc_cache)
+        offers[i].service = needs_service_folder(root.clone(), offers[i].file.clone(), manifests, mut svc_cache)
     }
     let by_count = needs_by_count(offers)
     let pending: Vec<Pending> = []
@@ -592,7 +593,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     }
     // A one-fixed request finds an offer by the last try only with a strong witness: in its file, or by the other requests of its project.
     let clients: Vec<str> = []
-    for i in 0..pending.len() { clients.push(needs_service_folder(root.clone(), pending[i].nd.file.clone(), mut svc_cache)) }
+    for i in 0..pending.len() { clients.push(needs_service_folder(root.clone(), pending[i].nd.file.clone(), manifests, mut svc_cache)) }
     let homes = needs_homes(pending.view_of(), clients.view_of())
     for i in 0..pending.len() {
         if !pending[i].m.last { continue }
@@ -708,7 +709,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
         let all_e = aws_both(cdk_e.view_of(), docs_e.view_of())
         let all_l = aws_both(cdk_l.view_of(), docs_l.view_of())
         let aws_r = load_aws("rules/calls/aws.json")?
-        let got_aws = aws_values(root.clone(), db, ask, all_e.view_of(), all_l.view_of(), aws_r, aws_facts)?
+        let got_aws = aws_values(root.clone(), db, ask, all_e.view_of(), all_l.view_of(), aws_r, aws_facts, manifests)?
         ents.push_bytes(got_aws.ents.view_of())
         links.push_bytes(got_aws.links.view_of())
         open_extra.push_bytes(got_aws.open.view_of())
