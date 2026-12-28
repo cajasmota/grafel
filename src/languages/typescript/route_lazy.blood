@@ -278,26 +278,38 @@ priv fn route_module_follow(mut r: R, pl: Plan, t: grafel.linkrules.RouteTable, 
     let _ = path
 }
 
+/// Whether a file may define routes of a table with lazy targets.
+fn route_lazy_may(tables: [grafel.linkrules.RouteTable], rows: [grafel.wire.Row]) -> bool {
+    for t in tables {
+        if t.path_key == "" || t.lazy.len() == 0 { continue }
+        let word = std.bytes.of_str(t.path_key.clone())
+        for x in rows {
+            if grafel.wire.contains_bytes(x.b, word.view_of()) || grafel.wire.contains_bytes(x.c, word.view_of()) { return true }
+            if t.tag != "" && std.text.from_utf8_lossy(x.a) == t.tag { return true }
+        }
+    }
+    false
+}
+
 pub fn route_lazy_links(mut r: R, pl: Plan, tables: [grafel.linkrules.RouteTable], mut cache: grafel.linkrules.RouteCache,
     mut walk: RouteWalk, mut st: Stats)
     needs { std.sys.Fs } fails { grafel.wire.Corrupt }
 {
+    let files = walk.lazy.clone()
     walk.out = RouteOut { base: 0, by_file: true, discover: true }
     let disc = Stats { calls: 0, project: 0, library: 0, unresolved: 0, left_out: 0, rules: [] }
-    for fi in 0..r.p.files.len() {
-        let fi32 = fi.to_u32()
+    for fi32 in files {
         let mark = enter(mut r, fi32)?
-        let path = r.p.files[fi].path.clone()
+        let path = r.p.files[fi32.to_u64()].path.clone()
         let rows = route_rows_of(mut r, fi32)?
         route_object_links(mut r, pl, tables, path, rows.view_of(), mut cache, mut walk, true, mut disc)?
         leave(mut r, mark)
     }
     walk.out = RouteOut { base: 0, by_file: true, discover: false }
-    for fi in 0..r.p.files.len() {
-        let fi32 = fi.to_u32()
+    for fi32 in files {
         if walk.covered.contains(fi32) { continue }
         let mark = enter(mut r, fi32)?
-        let path = r.p.files[fi].path.clone()
+        let path = r.p.files[fi32.to_u64()].path.clone()
         let rows = route_rows_of(mut r, fi32)?
         route_object_links(mut r, pl, tables, path, rows.view_of(), mut cache, mut walk, true, mut st)?
         leave(mut r, mark)

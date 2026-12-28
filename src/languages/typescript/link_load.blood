@@ -59,6 +59,13 @@ fn close_r(move r: R) {
     let _ = try std.ReadMap.close(move facts)
 }
 
+/// Maps the facts anew. The pages read so far stop counting as memory of this process: over a whole run they are the size of the file.
+fn remap(mut r: R, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fresh = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$dir/syntax.facts"))?
+    let old = std.mem.replace(mut r.facts, move fresh)
+    let _ = try std.ReadMap.close(move old)
+}
+
 fn frame_rows(b: [u8], mut at: u64, mut rows: Vec<grafel.wire.Row>, mut spare: Vec<grafel.wire.Row>) -> str fails { grafel.wire.Corrupt } {
     if at + 4 > b.len() { fail grafel.wire.Corrupt { at } }
     let len = b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216

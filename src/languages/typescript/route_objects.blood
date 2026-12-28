@@ -11,6 +11,8 @@ priv struct RouteWalk {
     outs: Vec<grafel.linkout.LOut>,
     covered: Map<u32, bool>,
     out: RouteOut,
+    /// Files that may define lazy routes: the word for a path occurs in one of their expressions.
+    lazy: Vec<u32>
 }
 
 priv fn route_file_path(r: R, file: u32) -> str {

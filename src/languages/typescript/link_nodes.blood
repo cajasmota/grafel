@@ -163,6 +163,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
     route_links(mut r, p, fi, tables, path.clone(), mut cache, mut walk.outs[oi], mut st.rules)?
     route_object_links(mut r, p, tables, path.clone(), rows.view_of(), mut cache, mut walk, false, mut st)?
+    if route_lazy_may(tables, rows.view_of()) { walk.lazy.push(fi) }
     route_template_navs(mut r, p, tables, rows.view_of(), path.clone(), mut navs)?
     let ftypes = r.p.files[fi.to_u64()].types.clone()
     for k in 0..ftypes.len() {
@@ -212,7 +213,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     let walk = RouteWalk {
-        outs: [], covered: [],
+        outs: [], covered: [], lazy: [],
         out: RouteOut { base: 0, by_file: false, discover: false },
     }
     for fi in 0..r.p.files.len() {
@@ -222,6 +223,7 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     let route_cache = grafel.linkrules.new_route_cache()
     let navs: Vec<NavReq> = []
     for fi in 0..r.p.files.len() {
+        if fi % 256 == 0 { remap(mut r, dir)? }
         resolve_file(mut r, p, fi.to_u32(), rules, plain, meta, state, ngrx, route_tables, mut route_cache, mut rows, mut spare, mut navs, mut walk, mut st, mut f)?
     }
     route_lazy_links(mut r, p, route_tables, mut route_cache, mut walk, mut st)?
