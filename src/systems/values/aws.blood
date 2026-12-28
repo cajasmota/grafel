@@ -125,7 +125,7 @@ fn read_cloud(ents: [u8], links: [u8]) -> Cloud fails { grafel.wire.Corrupt } {
     c
 }
 fn kind_of_service(s: str) -> str {
-    match s { "sqs" => "queue", "sns" => "topic", "dynamodb" => "table", "kinesis" => "stream", "events" => "event-bus", "s3" => "bucket", "states" => "state-machine", _ => "function" }
+    match s { "sqs" => "queue", "sns" => "topic", "dynamodb" => "table", "kinesis" => "stream", "events" => "event-bus", "s3" => "bucket", "states" => "state-machine", "cognito" => "user-pool", _ => "function" }
 }
 fn bare_name(service: str, v: str) -> str {
     if v.starts_with("http") {
@@ -181,7 +181,7 @@ fn put_made(mut out: std.bytes.Bytes, m: Made) {
     out.push_bytes(body.view_of())
 }
 fn aws_kind(sub: str) -> str {
-    match sub { "table" | "bucket" => "SCOPE.Datastore", "queue" | "topic" | "event-bus" | "stream" => "SCOPE.MessageTopic", _ => "SCOPE.Component" }
+    match sub { "table" | "bucket" | "user-pool" => "SCOPE.Datastore", "queue" | "topic" | "event-bus" | "stream" => "SCOPE.MessageTopic", _ => "SCOPE.Component" }
 }
 struct ANamed { id: [u8; 16], name: str, sub: str, key: str, qname: str }
 fn by_name(c: Cloud, service: str, v: str, mut named: Map<str, ANamed>) -> Option<ANamed> {

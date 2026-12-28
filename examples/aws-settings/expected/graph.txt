@@ -21,6 +21,17 @@ S3Helper.download_obj -READS-> s3:${AWS_BUCKET_NAME}  :29
 S3Helper.read_file -READS-> s3:${AWS_BUCKET_NAME}  :17
 S3Helper.upload -WRITES-> s3:${AWS_BUCKET_NAME}  :20
 S3Helper.upload_obj -WRITES-> s3:${AWS_BUCKET_NAME}  :23
+Users.__init__ -CALLS-> outside ext:boto3.client  :12
+Users.__init__ -CALLS-> outside ext:os.getenv  :13
+Users.add -CALLS-> outside ?admin_create_user  :19
+Users.add -WRITES-> cognito:${COGNITO_USER_POOL}  :19
+Users.find -READS-> cognito:${COGNITO_USER_POOL}  :16
+Users.local -CALLS-> Repo.admin_create_user  :28
+Users.local -CREATES-> Repo  :28
+Users.sign_up -CALLS-> outside ?sign_up  :25
+UsersService.find -CALLS-> outside ext:@aws-sdk/client-cognito-identity-provider.CognitoIdentityProviderClient.send  :8
+UsersService.find -READS-> cognito:${COGNITO_USER_POOL}  :8
+UsersService.login -CALLS-> outside ext:@aws-sdk/client-cognito-identity-provider.CognitoIdentityProviderClient.send  :12
 config.service.ts -IMPORTS-> outside ext:@aws-sdk/client-s3  :1
 config.service.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
 config.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
@@ -50,6 +61,15 @@ fact S3Helper.upload calls left out = 1
 fact S3Helper.upload file = shop/helper.py
 fact S3Helper.upload_obj calls left out = 1
 fact S3Helper.upload_obj file = shop/helper.py
+fact Users.add file = shop/users.py
+fact Users.find calls left out = 1
+fact Users.find file = shop/users.py
+fact Users.login calls left out = 1
+fact UsersService.find file = web/src/users.service.ts
+fact cognito:${COGNITO_USER_POOL} origin = named
+fact cognito:${COGNITO_USER_POOL} origin = named
+fact cognito:${COGNITO_USER_POOL} qname = cdk:setting:shop:user-pool:cognito:${COGNITO_USER_POOL}
+fact cognito:${COGNITO_USER_POOL} qname = cdk:setting:web:user-pool:cognito:${COGNITO_USER_POOL}
 fact download calls left out = 1
 fact download file = shop/jobs.py
 fact dynamodb:${DJANGO_TABLE} origin = named
@@ -92,6 +112,10 @@ field FilesService.s3: -  :6
 field S3Helper._s3_client: -  :6
 field S3Helper.bucket_name: -  :6
 field S3Helper.s3_client: -  :6
+field Users.client: -  :10
+field Users.pool: -  :10
+field UsersService.client: -  :3
+field UsersService.userPoolId: -  :3
 field jobs.py.ddb: -  :0
 field jobs.py.s3: -  :0
 field queue.service.ts.sqs: -  :0
@@ -107,6 +131,8 @@ file jobs.py  -:0
 file queue.service.ts  -:0
 file settings.py  -:0
 file shared.service.ts  -:0
+file users.py  -:0
+file users.service.ts  -:0
 files.py -IMPORTS-> outside ext:boto3  :1
 files.py -IMPORTS-> outside ext:os  :1
 files.service.ts -IMPORTS-> outside ext:@aws-sdk/client-s3  :1
@@ -123,17 +149,28 @@ function Files.load  shop/files.py:10
 function Files.store  shop/files.py:15
 function FilesService.constructor  web/src/files.service.ts:10
 function FilesService.save  web/src/files.service.ts:14
+function Repo.admin_create_user  shop/users.py:6
 function S3Helper.__init__  shop/helper.py:9
 function S3Helper.download  shop/helper.py:25
 function S3Helper.download_obj  shop/helper.py:28
 function S3Helper.read_file  shop/helper.py:14
 function S3Helper.upload  shop/helper.py:19
 function S3Helper.upload_obj  shop/helper.py:22
+function Users.__init__  shop/users.py:11
+function Users.add  shop/users.py:18
+function Users.find  shop/users.py:15
+function Users.local  shop/users.py:27
+function Users.login  shop/users.py:21
+function Users.sign_up  shop/users.py:24
+function UsersService.find  web/src/users.service.ts:7
+function UsersService.login  web/src/users.service.ts:11
 function download  shop/jobs.py:12
 function enqueue  web/src/queue.service.ts:5
 function known  web/src/shared.service.ts:10
 function remove  web/src/shared.service.ts:5
 function save  shop/jobs.py:8
+gateway cognito:${COGNITO_USER_POOL}  -:0
+gateway cognito:${COGNITO_USER_POOL}  -:0
 helper.py -CALLS-> outside ext:boto3.client  :7
 helper.py -CALLS-> outside ext:os.getenv  :7
 helper.py -IMPORTS-> outside ext:boto3  :1
@@ -164,4 +201,10 @@ type ConfigFilesService  web/src/config.service.ts:7
 type Edges  shop/edges.py:5
 type Files  shop/files.py:5
 type FilesService  web/src/files.service.ts:6
+type Repo  shop/users.py:5
 type S3Helper  shop/helper.py:6
+type Users  shop/users.py:10
+type UsersService  web/src/users.service.ts:3
+users.py -IMPORTS-> outside ext:boto3  :1
+users.py -IMPORTS-> outside ext:os  :1
+users.service.ts -IMPORTS-> outside ext:@aws-sdk/client-cognito-identity-provider  :1

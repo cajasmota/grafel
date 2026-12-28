@@ -31,7 +31,7 @@ fn aws_store_name_ok(name: str) -> bool {
 }
 /// The services whose resource is named by a setting when nothing knows it.
 fn aws_setting_service(service: str) -> bool {
-    service == "s3" || service == "sqs" || service == "sns" || service == "dynamodb"
+    service == "s3" || service == "sqs" || service == "sns" || service == "dynamodb" || service == "cognito"
 }
 /// True when the path has a setting and no unknown `{}` part.
 fn aws_setting_path(path: str) -> bool {
