@@ -7,6 +7,7 @@
     model: {receiver: true, take: receiver_type_last}
   emit:
     - {kind: SCOPE.Datastore, name: "{model}", shared: true, in: READS}
+    - {fact: model_table, value: "{model}"}
 
 # A model changed by a write.
 - id: prisma-model-writes
@@ -17,3 +18,4 @@
     model: {receiver: true, take: receiver_type_last}
   emit:
     - {kind: SCOPE.Datastore, name: "{model}", shared: true, in: WRITES}
+    - {fact: model_table, value: "{model}"}

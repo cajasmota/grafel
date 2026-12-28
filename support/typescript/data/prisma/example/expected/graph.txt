@@ -1,15 +1,15 @@
 Db -EXTENDS-> outside ext:PrismaClient  :3
 Db.readUsers -CALLS-> outside ext:@prisma/client.PrismaClient.user.findMany  :4
-Db.readUsers -READS-> User  :4
+Db.readUsers -READS-> people  :4
 Repo.add -CALLS-> outside ext:@prisma/client.PrismaClient.orderItem.create  :7
 Repo.add -WRITES-> OrderItem  :7
 Repo.both -CALLS-> outside ext:@prisma/client.PrismaClient.$transaction  :8
 Repo.both -CALLS-> outside ext:@prisma/client.PrismaClient.orderBase.count  :8
 Repo.both -CALLS-> outside ext:@prisma/client.PrismaClient.orderItem.deleteMany  :8
-Repo.both -READS-> OrderBase  :8
+Repo.both -READS-> orders  :8
 Repo.both -WRITES-> OrderItem  :8
 Repo.list -CALLS-> outside ext:@prisma/client.PrismaClient.orderBase.findMany  :6
-Repo.list -READS-> OrderBase  :6
+Repo.list -READS-> orders  :6
 db.ts -IMPORTS-> outside ext:@prisma/client  :1
 fact Repo.notAModel calls left out = 1
 field Repo.prisma: -  :3
@@ -30,17 +30,17 @@ function removeUser  src/users.ts:5
 function userCount  src/users.ts:4
 function viaObject  src/sub.ts:7
 removeUser -CALLS-> outside ext:@prisma/client.PrismaClient.user.delete  :5
-removeUser -WRITES-> User  :5
+removeUser -WRITES-> people  :5
 repo.ts -IMPORTS-> outside ext:@prisma/client  :1
 sub.ts -IMPORTS-> outside ext:@prisma/client  :1
-table OrderBase  -:6  [prisma-model-reads]
 table OrderItem  -:7  [prisma-model-writes]
-table User  -:4  [prisma-model-reads]
+table orders  -:6  [prisma-model-reads]
+table people  -:4  [prisma-model-reads]
 type Db  src/sub.ts:3
 type Repo  src/repo.ts:3
 type ledger  src/repo.ts:13
 userCount -CALLS-> outside ext:@prisma/client.PrismaClient.user.count  :4
-userCount -READS-> User  :4
+userCount -READS-> people  :4
 users.ts -IMPORTS-> db.ts  :1
 viaObject -CALLS-> outside ext:@prisma/client.PrismaClient.user.findMany  :7
-viaObject -READS-> User  :7
+viaObject -READS-> people  :7

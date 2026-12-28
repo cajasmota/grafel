@@ -121,7 +121,7 @@ fn link_topic_call(mut r: R, p: Plan, rules: [grafel.rules.Rule], c: Called, x: 
 
 priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.rules.Rule], meta: DataMeta, state: StateCtx, ngrx: NgRxCtx,
     rows: [grafel.wire.Row], x: grafel.wire.Row, from: u32, mut o: grafel.linkout.LOut, mut st: Stats)
-    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    needs { std.sys.Fs } fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let inner = unwrapped(x.b)?
     let from_byte = inner.from
@@ -169,7 +169,9 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
         }
         let data = grafel.linkrules.CallData { args, kws: [], receiver_name: "", receiver_topic: "", from, line: x.l, method: plain_method, libs }
         let applied = grafel.linkrules.apply_call_data(plain, data, grafel.linkrules.no_asks(), mut st.rules)?
-        grafel.linkout.apply_applied(mut o, applied)
+        let path = r.p.files[r.fi.to_u64()].path.clone()
+        let mapped = map_model_tables(mut r, rules, path, move applied)
+        grafel.linkout.apply_applied(mut o, mapped)
     }
     link_state_read(mut r, state, c, x.clone(), e, bits, from, mut o, mut st.rules)?
     link_ngrx_dispatch(mut r, ngrx, c, x.clone(), e, bits, from, mut o, mut st.rules)?

@@ -48,6 +48,10 @@ linear struct R {
     root: str
     tsconfigs: Map<str, TsConfig>
     meta: Vec<FileMeta>
+    schema_defs: Map<str, str>
+    schema_read: Map<str, bool>
+    schema_cands: Map<str, Vec<str>>
+    model_resolved: Map<str, str>
 }
 
 fn close_r(move r: R) {
@@ -78,6 +82,7 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
         p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
         facts, state: [], chains: [], arena: [], slot_of: [], free: [], clock: 0,
         fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [], meta: [],
+        schema_defs: [], schema_read: [], schema_cands: [], model_resolved: [],
     }
     errdefer close_r(move r)
     let at: u64 = 0

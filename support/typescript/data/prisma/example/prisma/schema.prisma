@@ -1,0 +1,20 @@
+model OrderBase {
+  id Int @id
+  @@map("orders")
+}
+
+model OrderItem {
+  id Int @id
+  // @@map("items")
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = "postgresql://x/{y?model Shipment { @@map(\"wrong\")"
+}
+
+model User {
+  id   Int    @id
+  note String @default("}")
+  @@map(name: "people")
+}
