@@ -19,6 +19,8 @@ OrderPublisher.Publish -PUBLISHES_TO-> CancelOrder  :15
 OrderPublisher.Publish -PUBLISHES_TO-> OrderPlaced  :13
 OrderPublisher.Publish -PUBLISHES_TO-> ShipOrder  :14
 OrderPublisher.cs -IMPORTS-> outside ext:Wolverine  :1
+RefundHandlers.Handle -SUBSCRIBES_TO-> RefundOrder  :7
+RefundHandlers.cs -IMPORTS-> outside ext:System.Threading.Tasks  :1
 ShipOrderSender.Send -CALLS-> outside ext:Wolverine.IMessageBus.SendAsync  :5
 ShipOrderSender.Send -CREATES-> ShipOrder  :5
 ShipOrderSender.Send -PUBLISHES_TO-> ShipOrder  :5
@@ -32,12 +34,14 @@ field CreateOrder.Name: string  :3
 field OrderPlaced.Id: string  :5
 field OrderPublisher.bus: IMessageBus  :6
 field ReceiveAdr.Deadline: DateTime  :7
+field RefundOrder.OrderId: int  :3
 field ShipOrder.Id: string  :6
 file Messages.cs  -:0  [Web.Messaging]
 file OrderConsumer.cs  -:0  [Web.Messaging]
 file OrderEndpoints.cs  -:0  [Web.Endpoints]
 file OrderHandler.cs  -:0  [Web.Messaging]
 file OrderPublisher.cs  -:0  [Web.Messaging]
+file RefundHandlers.cs  -:0
 file ShipOrderSender.cs  -:0  [Web.Messaging]
 function CancelOrder.CancelOrder  Messaging/Messages.cs:4  [string]
 function CreateOrder.CreateOrder  Messaging/Messages.cs:3  [string]
@@ -53,12 +57,16 @@ function OrderPublisher.Invoke  Messaging/OrderPublisher.cs:18  [ReceiveAdr]
 function OrderPublisher.OrderPublisher  Messaging/OrderPublisher.cs:8  [IMessageBus]
 function OrderPublisher.Publish  Messaging/OrderPublisher.cs:12  [string]
 function ReceiveAdr.ReceiveAdr  Messaging/Messages.cs:7  [DateTime]
+function RefundHandlers.Handle  RefundHandlers.cs:7  [RefundOrder]
+function RefundHandlers.Refund  RefundHandlers.cs:8  [RefundOrder]
+function RefundOrder.RefundOrder  RefundHandlers.cs:3  [int]
 function ShipOrder.ShipOrder  Messaging/Messages.cs:6  [string]
 function ShipOrderSender.Send  Messaging/ShipOrderSender.cs:4  [IMessageBus]
 topic CancelOrder  -:4  [wolverine-handler]
 topic CreateOrder  -:4  [wolverine-handler]
 topic OrderPlaced  -:13  [wolverine-publish]
 topic ReceiveAdr  -:19  [wolverine-publish]
+topic RefundOrder  -:7  [wolverine-handler]
 topic ShipOrder  -:14  [wolverine-publish]
 type CancelOrder  Messaging/Messages.cs:4
 type CreateOrder  Messaging/Messages.cs:3
@@ -68,5 +76,7 @@ type OrderHandler  Messaging/OrderHandler.cs:3
 type OrderPlaced  Messaging/Messages.cs:5
 type OrderPublisher  Messaging/OrderPublisher.cs:5
 type ReceiveAdr  Messaging/Messages.cs:7
+type RefundHandlers  RefundHandlers.cs:6
+type RefundOrder  RefundHandlers.cs:3
 type ShipOrder  Messaging/Messages.cs:6
 type ShipOrderSender  Messaging/ShipOrderSender.cs:3

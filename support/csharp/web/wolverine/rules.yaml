@@ -19,7 +19,7 @@
 # A handler or consumer class: the message type it takes is the topic it subscribes to.
 - id: wolverine-handler
   on: method
-  class_ends: [Handler, Consumer]
+  class_ends: [Handler, Handlers, Consumer, Consumers]
   method_name: [Handle, HandleAsync, Consume, ConsumeAsync]
   vars:
     topic: {param: 0, take: type}
