@@ -96,7 +96,7 @@ pub fn Db.open_read(path: str) -> Db needs { DbFlat } fails { DbError } {
     Db { handle: open_at(path, 1)?, path: "", part: "" }
 }
 
-/// The connection's handle: the C functions that add to the connection (db_rank.c) take it.
+/// The connection's handle: the C functions that add to the connection (db_flat.c) take it.
 pub fn Db.handle_of(db: Db) -> u64 { db.handle }
 
 /// The file of a database made by `open_new` in an earlier process and not finished yet, opened again to add to it

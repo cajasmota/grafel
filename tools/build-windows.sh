@@ -98,5 +98,6 @@ grep -vE '^warning: ignoring "|^ok:' "$work/blood.log" || true
 
 mkdir -p "$stage/rules"
 cp -R rules/. "$stage/rules/"
+rm -f "$stage/rules/.written"
 cp LICENSE "$stage/LICENSE"
 rm -rf "$work"

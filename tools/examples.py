@@ -73,9 +73,9 @@ def add_function(text, rel):
     return text + "\nexport function grafelEdit() {\n  return 1;\n}\n"
 
 
-DOC_EXT = (".html", ".sql", ".jrxml", ".ktr", ".kjb")  # read by a step, not by a language; .yaml documents have no edit yet
+DOC_EXT = (".html", ".sql", ".jrxml", ".ktr", ".kjb", ".tf", ".tfvars")  # read by a step, not by a language; .yaml documents have no edit yet
 XML_HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n'
-EMPTY_DOC = {".html": "", ".sql": "", ".jrxml": XML_HEAD + "<jasperReport/>\n", ".ktr": XML_HEAD + "<transformation/>\n", ".kjb": XML_HEAD + "<job/>\n"}
+EMPTY_DOC = {".html": "", ".sql": "", ".jrxml": XML_HEAD + "<jasperReport/>\n", ".ktr": XML_HEAD + "<transformation/>\n", ".kjb": XML_HEAD + "<job/>\n", ".tf": "", ".tfvars": ""}
 DOC_COPY = {".jrxml": ("</jasperReport>", "  <queryString><![CDATA[select 1 from zz_x]]></queryString>\n"),
             ".ktr": ("</transformation>", "  <step><name>zz_x</name><type>TableOutput</type><table>zz_x</table></step>\n"),
             ".kjb": ("</entries>", "    <entry><name>zz_x</name><type>SQL</type><sql>delete from zz_x</sql></entry>\n")}
@@ -84,6 +84,8 @@ DOC_COPY = {".jrxml": ("</jasperReport>", "  <queryString><![CDATA[select 1 from
 def doc_add(text, rel):
     """An element or a statement added to the document, so that it gives a link: a table or a query of another name, or a component."""
     if rel.endswith(".sql"): return text + "\ncreate table zz_x (id int);\n"
+    if rel.endswith(".tf"): return text + '\nresource "aws_sqs_queue" "zz_x" {\n  name = "zz_x"\n}\n'
+    if rel.endswith(".tfvars"): return text + '\nzz_x = "zz"\n'
     # A copy of an element gives no new link: the link is to the same target. A component the template does not use yet does.
     if rel.endswith(".html"): return text + "\n<visits-page></visits-page>\n"
     close, copy = DOC_COPY[os.path.splitext(rel)[1]]
@@ -349,6 +351,25 @@ def all_names():
     return sorted(names)
 
 
+def log_counters(path):
+    """The counters of index.log by name: `unresolved 1` from a calls line, `nodes 42` from the graph line."""
+    out = collections.Counter()
+    if not os.path.exists(path): return out
+    pats = (
+        (r"^calls (\d+): project (\d+), library (\d+), unresolved (\d+)$", ("calls", "project", "library", "unresolved")),
+        (r"^may_call (\d+): from (\d+) interface calls, most from one (\d+)$", ("may_call", "from", "most")),
+        (r"^graph: (\d+) nodes, (\d+) fields, (\d+) links, (\d+) between nodes, (\d+) facts beside$", ("nodes", "fields", "links", "between", "facts")),
+    )
+    for line in open(path, encoding="utf-8", errors="replace"):
+        line = line.rstrip("\n")
+        for pat, names in pats:
+            m = re.match(pat, line)
+            if m:
+                for name, v in zip(names, m.groups()): out[name] += int(v)
+                break
+    return out
+
+
 def one(name, write):
     src = project(name); want = f"{src}/expected"
     if not write and os.path.exists(f"{want}/open.txt"): return name, "open", ""
@@ -366,6 +387,10 @@ def one(name, write):
             for l in open(f"{want}/answers.txt", encoding="utf-8"):
                 if l.startswith("$ "): w = l[2:].split(); r = run(PROGRAM, w[0], f"{tmp}/i", *w[1:]); a += l + r.stdout + r.stderr
             got["answers.txt"] = a
+        if os.path.exists(f"{want}/counts.txt"):
+            names = [l.split()[0] for l in open(f"{want}/counts.txt", encoding="utf-8") if l.split()]
+            c = log_counters(f"{tmp}/i/index.log")
+            got["counts.txt"] = "".join(f"{n} {c.get(n, 0)}\n" for n in names)
         diff = ""
         for f, g in got.items():
             p = f"{want}/{f}"
