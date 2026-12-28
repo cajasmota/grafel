@@ -1,0 +1,627 @@
+/// Nest global prefix and URI versions: calls of main.ts hold for controllers of its project.
+namespace grafel.resolve.typescript
+
+/// A folder where no package.json was found. A path never starts with this byte.
+const NEST_NO_ROOT: str = "\x1f"
+
+struct NestExclude { path: str, method: str }
+struct NestVer { neutral: bool, vals: Vec<str> }
+struct NestCfg {
+    active: bool
+    prefix: str
+    excludes: Vec<NestExclude>
+    version_uri: bool
+    default_given: bool
+    default_neutral: bool
+    default_vals: Vec<str>
+    version_prefix: str
+}
+struct NestCall { recv: Vec<u8>, name: str, args: Vec<Vec<u8>> }
+
+fn nest_default_cfg() -> NestCfg {
+    NestCfg { active: false, prefix: "", excludes: [], version_uri: false, default_given: false,
+        default_neutral: false, default_vals: [], version_prefix: "v" }
+}
+
+fn nest_is_test(path: str) -> bool {
+    grafel.files.is_test(path.clone()) || path.ends_with(".spec.ts") || path.ends_with(".e2e-spec.ts") || path.ends_with(".test.ts")
+}
+
+fn nest_base(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' { return path[i + 1..path.len()].clone() }
+    }
+    path.clone()
+}
+
+fn nest_trim_slashes(s: str) -> str {
+    let a: u64 = 0
+    let b = s.len()
+    while a < b && s.byte(a) == '/' { a += 1 }
+    while b > a && s.byte(b - 1) == '/' { b -= 1 }
+    s[a..b].clone()
+}
+
+/// The nearest folder with a package.json, or NEST_NO_ROOT.
+fn nest_root_of(mut r: R, path: str) -> str needs { std.sys.Fs } {
+    let cur = grafel.files.parent(path.clone())
+    match r.nest_dirs.get_cloned(cur.clone()) {
+        .Some(v) => return v,
+        .None => {}
+    }
+    let chain: Vec<str> = []
+    let result = NEST_NO_ROOT
+    let done = false
+    while !done {
+        match r.nest_dirs.get_cloned(cur.clone()) {
+            .Some(v) => {
+                result = v
+                done = true
+            }
+            .None => {
+                chain.push(cur.clone())
+                let file = if cur == "" { "package.json" } else { "$cur/package.json" }
+                let exists = try { std.sys.Fs.exists("${r.root}/$file")? } catch { std.sys.IoError { .. } => false }
+                if exists {
+                    result = cur.clone()
+                    done = true
+                } else if cur == "" {
+                    result = NEST_NO_ROOT
+                    done = true
+                } else {
+                    cur = grafel.files.parent(cur)
+                }
+            }
+        }
+    }
+    for i in 0..chain.len() { r.nest_dirs.insert(chain[i].clone(), result.clone()) }
+    result
+}
+
+fn nest_cfg_at(mut r: R, path: str) -> NestCfg needs { std.sys.Fs } {
+    let root = nest_root_of(mut r, path)
+    if root == NEST_NO_ROOT { return nest_default_cfg() }
+    match r.nest.get_cloned(root) {
+        .Some(c) => c,
+        .None => nest_default_cfg(),
+    }
+}
+
+fn nest_strip(e: [u8]) -> Vec<u8> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return [] }
+    let tag = e[0]
+    if tag == 'w' || tag == 'A' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return [] }
+        let s = p.at(0)
+        return nest_strip(e[s.from..s.to])?
+    }
+    if tag == 'g' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return [] }
+        let s = p.at(1)
+        return nest_strip(e[s.from..s.to])?
+    }
+    e.to_vec()
+}
+
+fn nest_call_of(e0: [u8]) -> Option<NestCall> fails { grafel.wire.Corrupt } {
+    let e = nest_strip(e0)?
+    if e.len() == 0 || e[0] != 'c' { return .None }
+    let p = grafel.wire.split(e.view_of())?
+    if p.len() < 2 { return .None }
+    let recv_s = p.at(0)
+    let name_s = p.at(1)
+    let args: Vec<Vec<u8>> = []
+    for i in 2..p.len() {
+        let s = p.at(i)
+        args.push(e[s.from..s.to].to_vec())
+    }
+    .Some(NestCall { recv: e[recv_s.from..recv_s.to].to_vec(), name: std.text.from_utf8_lossy(e[name_s.from..name_s.to]), args })
+}
+
+fn nest_var_name(e0: [u8]) -> str fails { grafel.wire.Corrupt } {
+    let e = nest_strip(e0)?
+    if e.len() < 2 || e[0] != 'v' { return "" }
+    let p = grafel.wire.split(e.view_of())?
+    if p.len() < 1 { return "" }
+    let s = p.at(0)
+    std.text.from_utf8_lossy(e[s.from..s.to])
+}
+
+fn nest_is_factory_create(e0: [u8], factories: Map<str, bool>) -> bool fails { grafel.wire.Corrupt } {
+    let .Some(call) = nest_call_of(e0)? else { return false }
+    if call.name != "create" { return false }
+    let var = nest_var_name(call.recv.view_of())?
+    factories.contains(var)
+}
+
+fn nest_consts(mut r: R, e: [u8], pos: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    consts(mut r, e, pos, 0)?
+}
+
+fn nest_string_value(mut r: R, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    match nest_consts(mut r, e, pos)? {
+        .Some(v) => if v.len() > 0 { .Some(v[0].clone()) } else { .None },
+        .None => .None,
+    }
+}
+
+fn nest_neutral(mut r: R, e0: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
+    let e = nest_strip(e0)?
+    if e.len() < 2 || e[0] != 'v' && e[0] != 'f' { return false }
+    if e[0] == 'v' {
+        let p = grafel.wire.split(e.view_of())?
+        if p.len() < 1 { return false }
+        let s = p.at(0)
+        let name = std.text.from_utf8_lossy(e[s.from..s.to])
+        if name == "VERSION_NEUTRAL" { return true }
+        if r.fi < r.p.files.len().to_u32() {
+            if ref_of(r.p.files[r.fi.to_u64()].imports, name) is .Some(im) {
+                if im.1 == "VERSION_NEUTRAL" { return true }
+            }
+        }
+        return false
+    }
+    let p = grafel.wire.split(e.view_of())?
+    if p.len() < 2 { return false }
+    let s = p.at(1)
+    std.text.from_utf8_lossy(e[s.from..s.to]) == "VERSION_NEUTRAL"
+}
+
+fn nest_version_of(mut r: R, e0: [u8], pos: u32) -> Option<NestVer> fails { grafel.wire.Corrupt } {
+    let e = nest_strip(e0)?
+    if e.len() == 0 { return .None }
+    if nest_neutral(mut r, e.view_of(), pos)? { return .Some(NestVer { neutral: true, vals: [] }) }
+    if e[0] == '[' {
+        let p = grafel.wire.split(e.view_of())?
+        let vals: Vec<str> = []
+        let neutral = false
+        for i in 0..p.len() {
+            let s = p.at(i)
+            let item = e[s.from..s.to]
+            if nest_neutral(mut r, item, pos)? {
+                neutral = true
+                continue
+            }
+            match nest_consts(mut r, item, pos)? {
+                .Some(v) => for j in 0..v.len() { if v[j] != "" { vals.push(v[j].clone()) } },
+                .None => {}
+            }
+        }
+        if neutral || vals.len() > 0 { return .Some(NestVer { neutral, vals }) }
+        return .None
+    }
+    match nest_consts(mut r, e.view_of(), pos)? {
+        .Some(v) => {
+            let vals: Vec<str> = []
+            for j in 0..v.len() { if v[j] != "" { vals.push(v[j].clone()) } }
+            if vals.len() > 0 { .Some(NestVer { neutral: false, vals }) } else { .None }
+        }
+        .None => .None,
+    }
+}
+
+fn nest_bool_lit(e0: [u8]) -> Option<bool> fails { grafel.wire.Corrupt } {
+    let e = nest_strip(e0)?
+    if e.len() < 2 || e[0] != 'k' { return .None }
+    let p = grafel.wire.split(e.view_of())?
+    if p.len() < 1 { return .None }
+    let s = p.at(0)
+    let text = std.text.from_utf8_lossy(e[s.from..s.to])
+    if text == "false" { return .Some(false) }
+    if text == "true" { return .Some(true) }
+    .None
+}
+
+fn nest_type_is_uri(mut r: R, e0: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
+    let e = nest_strip(e0)?
+    if e.len() == 0 { return false }
+    if e[0] == 'f' {
+        let p = grafel.wire.split(e.view_of())?
+        if p.len() < 2 { return false }
+        let s = p.at(1)
+        return std.text.from_utf8_lossy(e[s.from..s.to]) == "URI"
+    }
+    if e[0] == 'S' {
+        match nest_string_value(mut r, e.view_of(), pos)? {
+            .Some(s) => return s == "URI",
+            .None => {}
+        }
+        return false
+    }
+    if e[0] == 'v' {
+        let p = grafel.wire.split(e.view_of())?
+        if p.len() < 1 { return false }
+        let s = p.at(0)
+        return std.text.from_utf8_lossy(e[s.from..s.to]) == "URI"
+    }
+    false
+}
+
+fn nest_method_name(mut r: R, e0: [u8], pos: u32) -> str fails { grafel.wire.Corrupt } {
+    let e = nest_strip(e0)?
+    if e.len() == 0 { return "" }
+    if e[0] == 'f' {
+        let p = grafel.wire.split(e.view_of())?
+        if p.len() < 2 { return "" }
+        let s = p.at(1)
+        return grafel.syntax.ascii_upper(std.text.from_utf8_lossy(e[s.from..s.to]))
+    }
+    if e[0] == 'S' {
+        match nest_string_value(mut r, e.view_of(), pos)? {
+            .Some(s) => return grafel.syntax.ascii_upper(s),
+            .None => {}
+        }
+        return ""
+    }
+    if e[0] == 'v' {
+        let p = grafel.wire.split(e.view_of())?
+        if p.len() < 1 { return "" }
+        let s = p.at(0)
+        return grafel.syntax.ascii_upper(std.text.from_utf8_lossy(e[s.from..s.to]))
+    }
+    ""
+}
+
+fn nest_parse_exclude(mut r: R, e0: [u8], pos: u32, mut out: Vec<NestExclude>) fails { grafel.wire.Corrupt } {
+    let e = nest_strip(e0)?
+    if e.len() == 0 { return }
+    if e[0] == '[' {
+        let p = grafel.wire.split(e.view_of())?
+        for i in 0..p.len() {
+            let s = p.at(i)
+            nest_parse_exclude(mut r, e[s.from..s.to], pos, mut out)?
+        }
+        return
+    }
+    if e[0] == 'o' {
+        let path_e = match object_field(e.view_of(), "path")? {
+            .Some(x) => x,
+            .None => return,
+        }
+        let path = match nest_string_value(mut r, path_e.view_of(), pos)? {
+            .Some(x) => x,
+            .None => return,
+        }
+        let method = ""
+        match object_field(e.view_of(), "method")? {
+            .Some(me) => {
+                method = nest_method_name(mut r, me.view_of(), pos)?
+                if method == "ALL" { method = "" }
+            }
+            .None => {}
+        }
+        out.push(NestExclude { path: nest_trim_slashes(path), method })
+        return
+    }
+    match nest_string_value(mut r, e.view_of(), pos)? {
+        .Some(path) => out.push(NestExclude { path: nest_trim_slashes(path), method: "" }),
+        .None => {}
+    }
+}
+
+fn nest_note_arg(notes: [grafel.emit.Note], ann: str, key: str) -> Option<Vec<u8>> {
+    for i in 0..notes.len() {
+        if notes[i].name != ann { continue }
+        for j in 0..notes[i].args.len() {
+            if notes[i].args[j].0 == key { return .Some(notes[i].args[j].1.clone()) }
+        }
+    }
+    .None
+}
+
+fn nest_main_cfg(mut r: R, fi: u32) -> NestCfg fails { grafel.wire.Corrupt } {
+    let mark = enter(mut r, fi)?
+    let cfg = nest_main_cfg_at(mut r, fi)?
+    leave(mut r, mark)
+    cfg
+}
+
+fn nest_main_cfg_at(mut r: R, fi: u32) -> NestCfg fails { grafel.wire.Corrupt } {
+    let rows = rows_of(r, fi)?
+    rows.sort_by { a, b => a.s.cmp(b.s) }
+    let factories: Map<str, bool> = []
+    factories.insert("NestFactory", true)
+    for i in 0..rows.len() {
+        if rows[i].k != 'I' { continue }
+        if std.text.from_utf8_lossy(rows[i].b.clone()) == "@nestjs/core" && std.text.from_utf8_lossy(rows[i].c.clone()) == "NestFactory" {
+            factories.insert(std.text.from_utf8_lossy(rows[i].a.clone()), true)
+        }
+    }
+    let apps: Map<str, bool> = []
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'V' && row.k != 'F' { continue }
+        if row.c.len() == 0 { continue }
+        if nest_is_factory_create(row.c.view_of(), factories)? {
+            apps.insert(std.text.from_utf8_lossy(row.a.clone()), true)
+        }
+    }
+    let cfg = nest_default_cfg()
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if row.k != 'C' { continue }
+        let .Some(call) = nest_call_of(row.b.view_of())? else { continue }
+        let var = nest_var_name(call.recv.view_of())?
+        if !apps.contains(var) { continue }
+        if call.name == "setGlobalPrefix" {
+            cfg.active = true
+            cfg.prefix = ""
+            if call.args.len() >= 1 {
+                match nest_string_value(mut r, call.args[0].view_of(), row.s)? {
+                    .Some(s) => cfg.prefix = nest_trim_slashes(s),
+                    .None => {}
+                }
+            }
+            cfg.excludes = []
+            if call.args.len() >= 2 {
+                let opt = nest_strip(call.args[1].view_of())?
+                if opt.len() > 0 && opt[0] == 'o' {
+                    match object_field(opt.view_of(), "exclude")? {
+                        .Some(ex) => {
+                            let list: Vec<NestExclude> = []
+                            nest_parse_exclude(mut r, ex.view_of(), row.s, mut list)?
+                            cfg.excludes = list
+                        }
+                        .None => {}
+                    }
+                }
+            }
+        } else if call.name == "enableVersioning" {
+            cfg.active = true
+            cfg.version_uri = true
+            cfg.default_given = false
+            cfg.default_neutral = false
+            cfg.default_vals = []
+            cfg.version_prefix = "v"
+            if call.args.len() >= 1 {
+                let opt = nest_strip(call.args[0].view_of())?
+                if opt.len() > 0 && opt[0] == 'o' {
+                    match object_field(opt.view_of(), "type")? {
+                        .Some(te) => cfg.version_uri = nest_type_is_uri(mut r, te.view_of(), row.s)?
+                        .None => {}
+                    }
+                    match object_field(opt.view_of(), "defaultVersion")? {
+                        .Some(dve) => {
+                            cfg.default_given = true
+                            match nest_version_of(mut r, dve.view_of(), row.s)? {
+                                .Some(v) => {
+                                    cfg.default_neutral = v.neutral
+                                    cfg.default_vals = v.vals
+                                }
+                                .None => {}
+                            }
+                        }
+                        .None => {}
+                    }
+                    match object_field(opt.view_of(), "prefix")? {
+                        .Some(pe) => {
+                            match nest_bool_lit(pe.view_of())? {
+                                .Some(b) => cfg.version_prefix = if b { "v".clone() } else { "" },
+                                .None => match nest_string_value(mut r, pe.view_of(), row.s)? {
+                                    .Some(s) => cfg.version_prefix = s,
+                                    .None => {}
+                                },
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+            }
+        }
+    }
+    cfg
+}
+
+fn nest_uses_package(r: R) -> bool {
+    for fi in 0..r.p.files.len() {
+        for name in r.p.files[fi].imports.keys_view() {
+            if r.p.files[fi].imports.get_view(name.clone()) is .Some(im) {
+                if im.module.starts_with("@nestjs/") { return true }
+            }
+        }
+    }
+    false
+}
+
+fn load_nest(mut r: R, world: bool) needs { std.sys.Fs } fails { grafel.wire.Corrupt } {
+    for fi in 0..r.p.files.len() {
+        let path = r.p.files[fi].path.clone()
+        if nest_base(path.clone()) != "main.ts" || nest_is_test(path.clone()) { continue }
+        let root = nest_root_of(mut r, path.clone())
+        if root == NEST_NO_ROOT { continue }
+        let cfg = nest_main_cfg(mut r, fi.to_u32())?
+        if cfg.active { r.nest.insert(root, cfg) }
+    }
+    // A small world sees only an edit's import neighbours, not the controllers its main.ts holds.
+    if world && (r.nest.len() > 0 || nest_uses_package(r)) { fail grafel.wire.Corrupt { at: 0 } }
+}
+
+fn nest_chosen_versions(mut r: R, cfg: NestCfg, mine: [grafel.emit.Note], class_notes: [grafel.emit.Note], pos: u32) -> Vec<str> fails { grafel.wire.Corrupt } {
+    if !cfg.version_uri { return [] }
+    let found = false
+    let ver: Option<NestVer> = .None
+    match nest_note_arg(mine, "Version", "value") {
+        .Some(e) => {
+            found = true
+            ver = nest_version_of(mut r, e.view_of(), pos)?
+        }
+        .None => {}
+    }
+    if !found {
+        match nest_note_arg(class_notes, "Controller", "version") {
+            .Some(e) => {
+                found = true
+                ver = nest_version_of(mut r, e.view_of(), pos)?
+            }
+            .None => {}
+        }
+    }
+    if !found {
+        match nest_note_arg(class_notes, "Version", "value") {
+            .Some(e) => {
+                found = true
+                ver = nest_version_of(mut r, e.view_of(), pos)?
+            }
+            .None => {}
+        }
+    }
+    if !found && cfg.default_given {
+        found = true
+        ver = .Some(NestVer { neutral: cfg.default_neutral, vals: cfg.default_vals.clone() })
+    }
+    if !found { return [] }
+    match ver {
+        .None => [],
+        .Some(v) => {
+            if v.neutral { return [] }
+            let out: Vec<str> = []
+            for i in 0..v.vals.len() {
+                if v.vals[i] != "" && !out.contains(v.vals[i].clone()) { out.push(v.vals[i].clone()) }
+            }
+            out
+        }
+    }
+}
+
+fn nest_ex_match(pattern: str, path: str) -> bool {
+    let pat = nest_trim_slashes(pattern)
+    let wild = false
+    if pat.ends_with("(.*)") {
+        pat = nest_trim_slashes(pat[0..pat.len() - 4].clone())
+        wild = true
+    } else if pat.ends_with("*") {
+        pat = nest_trim_slashes(pat[0..pat.len() - 1].clone())
+        wild = true
+    }
+    if wild {
+        if pat == "" { return true }
+        if path == pat { return true }
+        return path.starts_with("${pat}/")
+    }
+    path == pat
+}
+
+fn nest_is_excluded(cfg: NestCfg, verb: str, base: str) -> bool {
+    let path = nest_trim_slashes(base)
+    for i in 0..cfg.excludes.len() {
+        let ex = cfg.excludes[i]
+        if ex.method != "" && ex.method != verb { continue }
+        if nest_ex_match(ex.path.clone(), path.clone()) { return true }
+    }
+    false
+}
+
+fn nest_endpoint_path(name: str) -> Option<(str, str)> {
+    if !name.starts_with("http:") { return .None }
+    let i: u64 = 5
+    let found = false
+    while i < name.len() {
+        if name.byte(i) == ':' {
+            found = true
+            break
+        }
+        i += 1
+    }
+    if !found { return .None }
+    .Some((name[5..i].clone(), name[i + 1..name.len()].clone()))
+}
+
+fn nest_url(prefix: str, version: str, base: str, excluded: bool) -> str {
+    let pp = nest_trim_slashes(prefix)
+    let bp = nest_trim_slashes(base)
+    let parts: Vec<str> = []
+    if !excluded && pp != "" { parts.push(pp) }
+    if version != "" { parts.push(version.clone()) }
+    if bp != "" { parts.push(bp) }
+    if parts.len() == 0 { return "/" }
+    let out = ""
+    for i in 0..parts.len() {
+        if i == 0 { out = "/${parts[i]}" } else { out = "$out/${parts[i]}" }
+    }
+    out
+}
+
+fn nest_apply(mut r: R, move applied: grafel.linkrules.Applied, pos: u32, mine: [grafel.emit.Note], class_notes: [grafel.emit.Note], cfg: NestCfg)
+    -> grafel.linkrules.Applied fails { grafel.wire.Corrupt }
+{
+    let has = false
+    for i in 0..applied.ents.len() {
+        if applied.ents[i].rule == "nest-endpoint" && applied.ents[i].kind == 7 { has = true }
+    }
+    if !has || !cfg.active { return applied }
+    let versions = nest_chosen_versions(mut r, cfg.clone(), mine, class_notes, pos)?
+    let ents: Vec<grafel.linkrules.ENode> = []
+    let maps: Vec<Vec<u32>> = []
+    for i in 0..applied.ents.len() {
+        let kind = applied.ents[i].kind
+        let shared = applied.ents[i].shared
+        let name = applied.ents[i].name.clone()
+        let rule = applied.ents[i].rule.clone()
+        let line = applied.ents[i].line
+        if rule != "nest-endpoint" || kind != 7 || !name.starts_with("http:") {
+            let ni = ents.len().to_u32()
+            ents.push(grafel.linkrules.ENode { kind, shared, name, rule, line })
+            maps.push([ni])
+            continue
+        }
+        let .Some(sp) = nest_endpoint_path(name.clone()) else {
+            let ni = ents.len().to_u32()
+            ents.push(grafel.linkrules.ENode { kind, shared, name, rule, line })
+            maps.push([ni])
+            continue
+        }
+        let verb = sp.0.clone()
+        let base = sp.1.clone()
+        let excluded = nest_is_excluded(cfg.clone(), verb.clone(), base.clone())
+        let names: Vec<str> = []
+        if versions.len() == 0 {
+            let url = nest_url(cfg.prefix.clone(), "", base.clone(), excluded)
+            names.push("http:${verb}:${url}")
+        } else {
+            for vi in 0..versions.len() {
+                let seg = if cfg.version_prefix == "" { versions[vi].clone() } else { "${cfg.version_prefix}${versions[vi]}" }
+                let url = nest_url(cfg.prefix.clone(), seg, base.clone(), excluded)
+                names.push("http:${verb}:${url}")
+            }
+        }
+        let idxs: Vec<u32> = []
+        for nm in names {
+            let ni = ents.len().to_u32()
+            ents.push(grafel.linkrules.ENode { kind, shared, name: nm.clone(), rule: rule.clone(), line })
+            idxs.push(ni)
+        }
+        maps.push(idxs)
+    }
+    let links: Vec<grafel.linkrules.ELink> = []
+    for i in 0..applied.links.len() {
+        let l = applied.links[i]
+        let fs: Vec<u32> = []
+        if l.from >= 2147483648 {
+            let old = (l.from - 2147483648).to_u64()
+            if old < maps.len() {
+                for ni in maps[old].view_of() { fs.push(2147483648 + ni.to_u64().to_u32()) }
+            }
+        } else {
+            fs.push(l.from)
+        }
+        let ts: Vec<u32> = []
+        if l.to >= 2147483648 {
+            let old = (l.to - 2147483648).to_u64()
+            if old < maps.len() {
+                for ni in maps[old].view_of() { ts.push(2147483648 + ni.to_u64().to_u32()) }
+            }
+        } else {
+            ts.push(l.to)
+        }
+        for fi in 0..fs.len() {
+            for ti in 0..ts.len() {
+                links.push(grafel.linkrules.ELink { from: fs[fi], to: ts[ti], kind: l.kind, bound: l.bound, line: l.line })
+            }
+        }
+    }
+    grafel.linkrules.Applied { links, ents, unresolved: applied.unresolved }
+}

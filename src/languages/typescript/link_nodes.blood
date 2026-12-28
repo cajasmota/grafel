@@ -9,7 +9,7 @@ struct RepoGroup { repos: Vec<(str, u64)>, writes: Vec<str>, neither: Vec<str>, 
 struct DataMeta { tables: Map<u32, TableRef>, repos: Vec<RepoGroup>, classes: Map<str, Vec<u32>>, decorators: Map<u32, Vec<str>>, sql: SqlMeta, repo: RepoWrapMeta, coll: CollMeta }
 
 priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [grafel.wire.Row], annotations: [u64], path: str,
-    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    cfg: NestCfg, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let on: Map<u64, Vec<grafel.emit.Note>> = []
     for i in 0..annotations.len() {
@@ -18,12 +18,12 @@ priv fn lean_framework(mut r: R, rules: [grafel.rules.Rule], p: Plan, rows: [gra
     }
     for i in 0..annotations.len() {
         let note = grafel.extract.common.note_of(rows[annotations[i]])?
-        lean_annotated(mut r, rules, p, note, on, path, mut o, mut counts)?
+        lean_annotated(mut r, rules, p, note, on, path, cfg.clone(), mut o, mut counts)?
     }
 }
 
 priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: grafel.emit.Note, on: Map<u64, Vec<grafel.emit.Note>>, path: str,
-    mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+    cfg: NestCfg, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let t = grafel.extract.common.type_at(r.p, r.fi, note.s)
     let i = t.to_u64()
@@ -61,6 +61,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
         { e, en, take => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
         { j => if j < ps.len() { grafel.linkrules.simple_type_name(ps[j].clone()) } else { "" } }, grafel.linkrules.no_asks(), mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    let applied = nest_apply(mut r, move applied, note.s, mine.view_of(), class_notes.view_of(), cfg)?
     grafel.linkout.apply_applied(mut o, applied)
     let _ = path
 }
@@ -80,6 +81,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
     let at = r.p.files[fi.to_u64()].off
     let path = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
     rows.sort_by { a, b => a.s.cmp(b.s) }
+    let nest = nest_cfg_at(mut r, path.clone())
     let fid = p.file[fi.to_u64()]
     for k in 0..r.p.files[fi.to_u64()].types.len() {
         let t = r.p.files[fi.to_u64()].types[k]
@@ -160,7 +162,7 @@ priv fn resolve_file(mut r: R, p: Plan, fi: u32, rules: [grafel.rules.Rule], pla
         }
     }
     literal_file_links(mut r, p, lit, rows.view_of(), fi, mut walk.outs[oi], mut st, mut litdeps)?
-    lean_framework(mut r, rules, p, rows, annotations, path, mut walk.outs[oi], mut st.rules)?
+    lean_framework(mut r, rules, p, rows, annotations, path, nest, mut walk.outs[oi], mut st.rules)?
     class_facts(mut r, mut f, p, rules, rows, annotations, mut st.rules)?
     route_links(mut r, p, fi, tables, path.clone(), mut cache, mut walk.outs[oi], mut st.rules)?
     route_object_links(mut r, p, tables, path.clone(), rows.view_of(), mut cache, mut walk, false, mut st)?

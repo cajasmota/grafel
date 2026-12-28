@@ -1,0 +1,147 @@
+BareController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+BareController.one -IMPLEMENTS-> http:GET:/1/bare  :6
+BothController.both -CALLS-> outside ext:@nestjs/common.Get.Get  :33
+BothController.both -CALLS-> outside ext:@nestjs/common.Version.Version  :32
+BothController.both -IMPLEMENTS-> http:GET:/api/v1/both  :34
+BothController.both -IMPLEMENTS-> http:GET:/api/v2/both  :34
+BuildingsController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+BuildingsController.one -IMPLEMENTS-> http:GET:/api/v1/buildings/{id}  :6
+HeadedController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+HeadedController.one -IMPLEMENTS-> http:GET:/api/headed  :6
+HealthCheckController.check -CALLS-> outside ext:@nestjs/common.Get.Get  :11
+HealthCheckController.check -IMPLEMENTS-> http:GET:/v1/health/check  :12
+HealthController.check -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+HealthController.check -IMPLEMENTS-> http:GET:/v1/health  :6
+NoneController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :15
+NoneController.one -IMPLEMENTS-> http:GET:/none  :16
+OpenController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+OpenController.one -IMPLEMENTS-> http:GET:/v1/open  :6
+PingController.get -CALLS-> outside ext:@nestjs/common.Get.Get  :17
+PingController.get -IMPLEMENTS-> http:GET:/v1/ping  :18
+PingController.post -CALLS-> outside ext:@nestjs/common.Post.Post  :20
+PingController.post -IMPLEMENTS-> http:POST:/api/v1/ping  :21
+PlainController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+PlainController.one -IMPLEMENTS-> http:GET:/plain  :6
+PlainController.three -CALLS-> outside ext:@nestjs/common.Get.Get  :9
+PlainController.three -CALLS-> outside ext:@nestjs/common.Version.Version  :8
+PlainController.three -IMPLEMENTS-> http:GET:/v3/plain/three  :10
+RawController.raw -CALLS-> outside ext:@nestjs/common.Get.Get  :26
+RawController.raw -IMPLEMENTS-> http:GET:/api/raw  :27
+StatesController.all -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+StatesController.all -IMPLEMENTS-> http:GET:/api/v1/states  :6
+StatesController.two -CALLS-> outside ext:@nestjs/common.Get.Get  :9
+StatesController.two -CALLS-> outside ext:@nestjs/common.Version.Version  :8
+StatesController.two -IMPLEMENTS-> http:GET:/api/v2/states/new  :10
+ThingController.one -CALLS-> outside ext:@nestjs/common.Get.Get  :5
+ThingController.one -IMPLEMENTS-> http:GET:/api/ver-1/thing  :6
+bootstrap -CALLS-> outside ext:@nestjs/core.NestFactory.create  :6
+buildings.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+endpoint http:GET:/1/bare  noprefix/src/noprefix.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/api/headed  header/src/header.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/api/raw  src/mixed.controller.ts:27  [nest-endpoint]
+endpoint http:GET:/api/v1/both  src/mixed.controller.ts:34  [nest-endpoint]
+endpoint http:GET:/api/v1/buildings/{id}  src/buildings.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/api/v1/states  src/states.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/api/v2/both  src/mixed.controller.ts:34  [nest-endpoint]
+endpoint http:GET:/api/v2/states/new  src/states.controller.ts:10  [nest-endpoint]
+endpoint http:GET:/api/ver-1/thing  ver/src/ver.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/none  nodefault/src/nodefault.controller.ts:16  [nest-endpoint]
+endpoint http:GET:/plain  nodefault/src/nodefault.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/v1/health  src/mixed.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/v1/health/check  src/mixed.controller.ts:12  [nest-endpoint]
+endpoint http:GET:/v1/open  unknown/src/unknown.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/v1/ping  src/mixed.controller.ts:18  [nest-endpoint]
+endpoint http:GET:/v3/plain/three  nodefault/src/nodefault.controller.ts:10  [nest-endpoint]
+endpoint http:POST:/api/v1/ping  src/mixed.controller.ts:21  [nest-endpoint]
+fact bootstrap calls left out = 3
+fact main calls left out = 1
+fact main calls left out = 1
+fact main calls left out = 2
+fact main calls left out = 2
+fact main calls left out = 2
+fact testMain calls left out = 1
+file app.module.ts  -:0
+file buildings.controller.ts  -:0
+file header.controller.ts  -:0
+file main.ts  -:0
+file main.ts  -:0
+file main.ts  -:0
+file main.ts  -:0
+file main.ts  -:0
+file main.ts  -:0
+file main.ts  -:0
+file mixed.controller.ts  -:0
+file nodefault.controller.ts  -:0
+file noprefix.controller.ts  -:0
+file states.controller.ts  -:0
+file unknown.controller.ts  -:0
+file ver.controller.ts  -:0
+function BareController.one  noprefix/src/noprefix.controller.ts:6
+function BothController.both  src/mixed.controller.ts:34
+function BuildingsController.one  src/buildings.controller.ts:6
+function HeadedController.one  header/src/header.controller.ts:6
+function HealthCheckController.check  src/mixed.controller.ts:12
+function HealthController.check  src/mixed.controller.ts:6
+function NoneController.one  nodefault/src/nodefault.controller.ts:16
+function OpenController.one  unknown/src/unknown.controller.ts:6
+function PingController.get  src/mixed.controller.ts:18
+function PingController.post  src/mixed.controller.ts:21
+function PlainController.one  nodefault/src/nodefault.controller.ts:6
+function PlainController.three  nodefault/src/nodefault.controller.ts:10
+function RawController.raw  src/mixed.controller.ts:27
+function StatesController.all  src/states.controller.ts:6
+function StatesController.two  src/states.controller.ts:10
+function ThingController.one  ver/src/ver.controller.ts:6
+function bootstrap  src/main.ts:5
+function main  header/src/main.ts:4
+function main  nodefault/src/main.ts:4
+function main  noprefix/src/main.ts:3
+function main  unknown/src/main.ts:3
+function main  ver/src/main.ts:4
+function testMain  test/main.ts:3
+header.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+main -CALLS-> outside ext:@nestjs/core.NestFactory.create  :4
+main -CALLS-> outside ext:@nestjs/core.NestFactory.create  :4
+main -CALLS-> outside ext:@nestjs/core.NestFactory.create  :5
+main -CALLS-> outside ext:@nestjs/core.NestFactory.create  :5
+main -CALLS-> outside ext:@nestjs/core.NestFactory.create  :5
+main.ts -CALLS-> bootstrap  :13
+main.ts -CALLS-> main  :7
+main.ts -CALLS-> main  :8
+main.ts -CALLS-> main  :8
+main.ts -CALLS-> main  :9
+main.ts -CALLS-> main  :9
+main.ts -CALLS-> testMain  :7
+main.ts -IMPORTS-> app.module.ts  :1
+main.ts -IMPORTS-> outside ext:@nestjs/common  :1
+main.ts -IMPORTS-> outside ext:@nestjs/common  :1
+main.ts -IMPORTS-> outside ext:@nestjs/common  :1
+main.ts -IMPORTS-> outside ext:@nestjs/common  :1
+main.ts -IMPORTS-> outside ext:@nestjs/core  :1
+main.ts -IMPORTS-> outside ext:@nestjs/core  :1
+main.ts -IMPORTS-> outside ext:@nestjs/core  :1
+main.ts -IMPORTS-> outside ext:@nestjs/core  :1
+main.ts -IMPORTS-> outside ext:@nestjs/core  :1
+main.ts -IMPORTS-> outside ext:@nestjs/core  :1
+main.ts -IMPORTS-> outside ext:@nestjs/core  :1
+mixed.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+nodefault.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+noprefix.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+states.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+testMain -CALLS-> outside ext:@nestjs/core.NestFactory.create  :4
+type AppModule  src/app.module.ts:1
+type BareController  noprefix/src/noprefix.controller.ts:4
+type BothController  src/mixed.controller.ts:31
+type BuildingsController  src/buildings.controller.ts:4
+type HeadedController  header/src/header.controller.ts:4
+type HealthCheckController  src/mixed.controller.ts:10
+type HealthController  src/mixed.controller.ts:4
+type NoneController  nodefault/src/nodefault.controller.ts:14
+type OpenController  unknown/src/unknown.controller.ts:4
+type PingController  src/mixed.controller.ts:16
+type PlainController  nodefault/src/nodefault.controller.ts:4
+type RawController  src/mixed.controller.ts:25
+type StatesController  src/states.controller.ts:4
+type ThingController  ver/src/ver.controller.ts:4
+unknown.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1
+ver.controller.ts -IMPORTS-> outside ext:@nestjs/common  :1

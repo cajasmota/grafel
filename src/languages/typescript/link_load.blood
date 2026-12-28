@@ -52,6 +52,7 @@ linear struct R {
     schema_read: Map<str, bool>
     schema_cands: Map<str, Vec<str>>
     model_resolved: Map<str, str>
+    nest: Map<str, NestCfg>, nest_dirs: Map<str, str>
 }
 
 fn close_r(move r: R) {
@@ -89,14 +90,15 @@ fn load(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std.sys
         p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
         facts, state: [], chains: [], arena: [], slot_of: [], free: [], clock: 0,
         fi: 0, cur: grafel.types.NONE, rets: [], depth: 0, root: root, tsconfigs: [], meta: [],
-        schema_defs: [], schema_read: [], schema_cands: [], model_resolved: [],
+        schema_defs: [], schema_read: [], schema_cands: [], model_resolved: [], nest: [], nest_dirs: [],
     }
     errdefer close_r(move r)
     let at: u64 = 0
     let rows: Vec<grafel.wire.Row> = []
     let spare: Vec<grafel.wire.Row> = []
     while at < r.facts.len() { load_frame(mut r, offers, mut at, mut rows, mut spare)? }
-    load_tsconfigs(mut r)
+    let world = !std.sys.Fs.exists("$dir/syntax.index")?
+    load_tsconfigs(mut r); load_nest(mut r, world)?
     r
 }
 
