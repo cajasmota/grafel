@@ -193,8 +193,10 @@ def build_state(items, runs):
     for r in runs: runs_by_item.setdefault(r.get("item"), []).append(r)
     done = sorted([t for t in tasks if t.get("state") == "done"],
                   key=lambda x: (x.get("changed") or "", x["key"]), reverse=True)
+    today = datetime.now().date().isoformat()
     finished = []
-    for t in done[:25]:
+    for i, t in enumerate(done):
+        if i >= 25 and not (t.get("changed") or "")[:10] == today: continue
         lr = (runs_by_item.get(t["key"]) or [None])[-1]; ek, et = epic_name(t)
         finished.append({"key": t["key"], "title": t.get("title"), "changed": t.get("changed"), "epic": ek,
                          "epic_title": et, "minutes": lr.get("minutes") if lr else None,

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks tools/work/board.py. Run: python3 tools/work/test_board.py"""
-import hashlib, http.client, json, os, shutil, socket, sqlite3, subprocess, sys, tempfile, time
+import hashlib, http.client, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time
+from datetime import datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOARD = os.path.join(HERE, "board.py")
@@ -31,7 +32,96 @@ def snapshot(root):
     return out
 
 
+def luminance(color):
+    h = color.lstrip("#")
+    rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    def linear(c):
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = [linear(c) for c in rgb]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    la, lb = luminance(a), luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_page():
+    html = open(os.path.join(HERE, "board.html"), encoding="utf-8").read()
+    assert "<!doctype html" in html.lower()
+    ids = set(re.findall(r"\$\('([^']+)'\)", html))
+    ids |= set(re.findall(r"getElementById\('([^']+)'\)", html))
+    assert ids, "no ids found"
+    for i in sorted(ids):
+        assert re.search(r'id="' + re.escape(i) + r'"', html), "missing id " + i
+    for text in ("Nothing is running", "waits for a reviewer", "parked", "free",
+                 "Done today", "Done lately", "finished epics", "Find a task",
+                 "Board", "Epics", "Speed", "Stuck", "Next", "Building", "Review", "Finishing"):
+        assert text in html, "missing text " + text
+    assert "innerHTML" not in html
+    assert not re.search(r"(?:https?|wss?)://", html), "network address in page"
+    low = html.lower()
+    for bad in ("text-transform", "letter-spacing", "gradient", "monospace"):
+        assert bad not in low, bad
+    assert "scroll-snap" in html
+    root = re.search(r":root\s*\{([^}]*)\}", html).group(1)
+    dark_m = re.search(r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}", html)
+    assert dark_m, "dark palette missing"
+    def variables(block):
+        return {k: v for k, v in re.findall(r"--([\w-]+)\s*:\s*(#[0-9A-Fa-f]{6})", block)}
+    light = variables(root)
+    dark = dict(light)
+    dark.update(variables(dark_m.group(1)))
+    pairs = [("ink", "ground"), ("ink", "column"), ("ink", "card"),
+             ("quiet", "ground"), ("quiet", "column"), ("quiet", "card"),
+             ("stuck", "ground"), ("stuck", "column"), ("stuck", "card"),
+             ("done", "ground"), ("done", "column"), ("done", "card"),
+             ("on-running", "running")]
+    for name, palette in (("light", light), ("dark", dark)):
+        for fg, bg in pairs:
+            assert fg in palette and bg in palette, (name, fg, bg)
+            ratio = contrast(palette[fg], palette[bg])
+            assert ratio >= 4.5, (name, fg, bg, round(ratio, 2))
+
+
+def check_finished_today(request, dbp):
+    conn = sqlite3.connect(dbp)
+    now = datetime.now().replace(microsecond=0)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    yesterday = today - timedelta(hours=1)
+    ordn = [conn.execute("select coalesce(max(ord), 0) from item").fetchone()[0]]
+    def ins(key, changed):
+        ordn[0] += 1
+        conn.execute("insert into item values(?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (key, "task", "E1", "Done " + key, "done", "{}", None, None,
+                      "abcdef1234567890", now.isoformat(timespec="seconds"),
+                      changed.isoformat(timespec="seconds"), ordn[0]))
+    for i in range(30):
+        ins("OLD%02d" % (i + 1), yesterday - timedelta(seconds=i))
+    for i in range(2):
+        ins("TD%02d" % (i + 1), today + timedelta(seconds=i + 1))
+    conn.commit()
+    st = json.loads(request("GET", "/state")[1])
+    keys = [x["key"] for x in st["finished"]]
+    assert len(keys) >= 25, len(keys)
+    for k in ("T5", "TD01", "TD02"):
+        assert k in keys, (k, keys)
+    assert "OLD30" not in keys, keys
+    for i in range(30):
+        ins("TD%02d" % (i + 3), today + timedelta(seconds=i + 3))
+    conn.commit()
+    conn.close()
+    st = json.loads(request("GET", "/state")[1])
+    keys = [x["key"] for x in st["finished"]]
+    assert len(keys) >= 33, len(keys)
+    for i in range(32):
+        assert "TD%02d" % (i + 1) in keys, ("TD%02d" % (i + 1), keys)
+    assert "T5" in keys
+
+
 def main():
+    test_page()
     dbp = os.path.join(T, "backlog.db")
     c = sqlite3.connect(dbp)
     c.executescript("""
@@ -41,7 +131,8 @@ def main():
       new int, cached int, out int, note text);
     """)
     ordn = [0]
-    def add(key, level, parent, title, state, data=None, held_by=None, commit_id=None, changed="2026-12-28T12:00:00"):
+    def add(key, level, parent, title, state, data=None, held_by=None, commit_id=None, changed=None):
+        if changed is None: changed = datetime.now().replace(microsecond=0).isoformat()
         ordn[0] += 1
         c.execute("insert into item values(?,?,?,?,?,?,?,?,?,?,?,?)",
                   (key, level, parent, title, state, json.dumps(data or {}), held_by, None, commit_id,
@@ -254,6 +345,8 @@ def main():
         s = json.loads(request("GET", "/state")[1])
         assert s["speed"]["rows"] == []
         open(edits_path, "wb").write(edits_bytes)
+
+        check_finished_today(request, dbp)
     finally:
         proc.terminate()
         try: proc.wait(timeout=5)
