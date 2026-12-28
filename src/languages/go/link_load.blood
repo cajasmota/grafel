@@ -38,7 +38,7 @@ struct Ty {
     el: u32
 }
 
-struct Var { typ: str, init: Vec<u8>, file: u32 }
+struct Var { typ: str, init: Vec<u8>, file: u32, konst: bool = false }
 
 struct Pkg {
     /// The import path, ending in `_test` for an outside test package.
@@ -98,37 +98,6 @@ struct R {
 
 fn empty_r() -> R {
     R { files: [], pkgs: [], types: [], fns: [], by_path: [], by_method: [], embedders: [], fi: 0, locals: [], local_types: [], lits: [], memo: [], depth: 0, impls: [], frame: std.bytes.Bytes.new(), rows: [], next: [], ty_qname: [], ty_id: [], fn_full: [], fn_qname: [], fn_id: [], sigs: [], rets: [], chain_methods: [], db_types: [], model_method: "", table_links: [] }
-}
-
-/// Names in Go source are UTF-8; a short text is held in the value without memory of its own.
-fn text(b: [u8]) -> str {
-    try { std.text.from_utf8_slice(b)? } catch {
-        std.Malformed { .. } => {
-            let o = std.bytes.Bytes.new()
-            o.push_bytes(b)
-            o.into_str_lossy()
-        }
-    }
-}
-
-fn span(b: [u8], s: grafel.wire.Span) -> str { text(b[s.from..s.to]) }
-
-fn decimal_u32(b: [u8]) -> Option<u32> {
-    if b.len() == 0 { return .None }
-    let n: u32 = 0
-    for i in 0..b.len() {
-        let c = b[i]
-        if c < '0' || c > '9' { return .None }
-        n = n * 10 + (c - '0').to_u32()
-    }
-    .Some(n)
-}
-
-fn holds(kinds: [u8], k: u8) -> bool {
-    for i in 0..kinds.len() {
-        if kinds[i] == k { return true }
-    }
-    false
 }
 
 /// Rows come back sorted by start. Their texts stay in the frame.
@@ -209,7 +178,7 @@ fn load_for(dir: str, ids: bool) -> R needs { std.sys.Fs } fails { std.sys.IoErr
     let rows: Vec<grafel.wire.Lent> = []
     loop {
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
-        let path = frame_rows(buf.view_of(), b"PITMFGR", mut rows)?
+        let path = frame_rows(buf.view_of(), b"PITMFGRK", mut rows)?
         let d = grafel.files.parent(path)
         let (module, import) = module_of(root, d, mut mods)?
         load_file(mut r, mut keys, path, buf.view_of(), rows, d, module, import)
@@ -240,12 +209,16 @@ fn load_file(mut r: R, mut keys: Map<str, u32>, path: str, b: [u8], rows: [grafe
     let pkg = package_at(mut r, mut keys, dir, name, is_test, module, import)
     let fi = r.files.len().to_u32()
     let f = Fi { path: path.clone(), pkg, is_test, imports: [] }
+    let consts: Vec<str> = []
+    for i in 0..rows.len() {
+        if rows[i].k == 'K' { consts.push(span(b, rows[i].a)) }
+    }
     for i in 0..rows.len() {
         let k = rows[i].k
         if k == 'I' { add_import(mut f, span(b, rows[i].a), span(b, rows[i].b)) }
         else if k == 'T' { add_type(mut r, mut f, fi, b, rows[i]) }
         else if k == 'M' { add_fn(mut r, mut f, fi, b, rows[i]) }
-        else if k == 'F' { add_field(mut r, f, fi, b, rows[i]) }
+        else if k == 'F' { add_field(mut r, f, fi, b, rows[i], consts.view_of()) }
     }
     for i in 0..rows.len() {
         if rows[i].k == 'G' { add_tparam(mut r, f, b, rows[i]) }
@@ -321,14 +294,16 @@ fn add_fn(mut r: R, mut f: Fi, fi: u32, b: [u8], x: grafel.wire.Lent) {
     r.fns.push(Fn { name, recv_name, pkg: f.pkg, file: fi, params, ret: span(b, x.b), s: x.s, e: x.e, l: x.l, el: x.el })
 }
 
-fn add_field(mut r: R, f: Fi, fi: u32, b: [u8], x: grafel.wire.Lent) {
+fn add_field(mut r: R, f: Fi, fi: u32, b: [u8], x: grafel.wire.Lent, consts: [str]) {
     let name = span(b, x.a)
     let written = span(b, x.b)
     let mark = span(b, x.c)
     let at = type_around(r, f, x.s)
     if at == grafel.types.NONE {
         let p = f.pkg.to_u64()
-        r.pkgs[p].vars.push_entry(name, Var { typ: written, init: b[x.c.from..x.c.to].to_vec(), file: fi })
+        let konst = false
+        for c in consts { if c == name { konst = true } }
+        r.pkgs[p].vars.push_entry(name, Var { typ: written, init: b[x.c.from..x.c.to].to_vec(), file: fi, konst })
         return
     }
     let t = at.to_u64()

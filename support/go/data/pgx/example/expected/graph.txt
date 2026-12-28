@@ -1,0 +1,67 @@
+Dao.Save -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Exec  :21
+Dao.Save -READS-> claim_audit  :21
+Dao.Save -WRITES-> claim_log  :21
+DynamoQuery -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.Query  :92
+LocalQuery -CALLS-> LocalStore.Query  :84
+PoolExec -CALLS-> outside ext:github.com/jackc/pgx/v5/pgxpool.Pool.Exec  :60
+PoolExec -READS-> claim_audit  :60
+PoolExec -WRITES-> claim_log  :60
+PoolRow -CALLS-> outside ext:github.com/jackc/pgx/v5/pgxpool.Pool.QueryRow  :56
+PoolRow -READS-> claim  :56
+ReadConst -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :26
+ReadConst -READS-> claim_log  :26
+ReadFirst -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :44
+ReadFirst -READS-> claim_audit  :44
+ReadMutable -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :48
+ReadSchema -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :30
+ReadSchema -READS-> claim  :30
+ReadSprintf -CALLS-> outside ext:fmt.Sprintf  :34
+ReadSprintf -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :34
+ReadSprintf -READS-> claim  :34
+ReadTable -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.Query  :38
+RowRead -CALLS-> outside ext:github.com/jackc/pgx/v5.Conn.QueryRow  :52
+RowRead -READS-> claim_log  :52
+TxWrite -CALLS-> outside ext:github.com/jackc/pgx/v5.Tx.Exec  :68
+TxWrite -WRITES-> claim_log  :68
+TypedPoolExec -CALLS-> outside ext:github.com/jackc/pgx/v5.Pool.Exec  :64
+TypedPoolExec -WRITES-> claim_log  :64
+URLQuery -CALLS-> outside ext:?.Query  :88
+V4PoolRead -CALLS-> outside ext:github.com/jackc/pgx/v4/pgxpool.Pool.Query  :76
+V4PoolRead -READS-> article  :76
+V4Read -CALLS-> outside ext:github.com/jackc/pgx/v4.Conn.Query  :72
+V4Read -READS-> claim_audit  :72
+field Dao.DB: *pgx.Conn  :16
+file statements.go  -:0  [example.com/go-pgx]
+file store.go  -:0  [example.com/go-pgx]
+function Dao.Save  store.go:19
+function DynamoQuery  store.go:91
+function LocalQuery  store.go:83
+function LocalStore.Query  store.go:81
+function PoolExec  store.go:59
+function PoolRow  store.go:55
+function ReadConst  store.go:25
+function ReadFirst  store.go:41
+function ReadMutable  store.go:47
+function ReadSchema  store.go:29
+function ReadSprintf  store.go:33
+function ReadTable  store.go:37
+function RowRead  store.go:51
+function TxWrite  store.go:67
+function TypedPoolExec  store.go:63
+function URLQuery  store.go:87
+function V4PoolRead  store.go:75
+function V4Read  store.go:71
+store.go -IMPORTS-> outside ext:context  :1
+store.go -IMPORTS-> outside ext:fmt  :1
+store.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+store.go -IMPORTS-> outside ext:github.com/jackc/pgx/v4  :1
+store.go -IMPORTS-> outside ext:github.com/jackc/pgx/v4/pgxpool  :1
+store.go -IMPORTS-> outside ext:github.com/jackc/pgx/v5  :1
+store.go -IMPORTS-> outside ext:github.com/jackc/pgx/v5/pgxpool  :1
+store.go -IMPORTS-> outside ext:net/http  :1
+table article  -:76  [pgx-sql-reads]
+table claim  -:30  [pgx-sql-reads]
+table claim_audit  -:21  [pgx-sql-reads]
+table claim_log  -:21  [pgx-sql-writes]
+type Dao  store.go:15
+type LocalStore  store.go:79

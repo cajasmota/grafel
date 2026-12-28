@@ -206,6 +206,7 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: Tab
         st.library += 1
         grafel.extract.common.link_outside(mut f, from, 1, 4, x.l, tg.text)
     }
+    let libs: Vec<str> = []
     if tg.kind == 5 {
         let tt = tg.text.clone()
         let cut = tt.len()
@@ -217,7 +218,8 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: Tab
         if cut > 4 && cut < tt.len() {
             let libtype = tt[4..cut].clone()
             let method = tt[cut + 1..tt.len()].clone()
-            let libs: Vec<str> = [libtype.clone(), "ext:$libtype"]
+            libs.push(libtype.clone())
+            libs.push("ext:$libtype")
             let bad: Option<u64> = .None
             let applied = grafel.linkrules.apply_call(rules, method, libs, { idx =>
                 let j = idx + 2
@@ -229,6 +231,23 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: Tab
             if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
             grafel.linkrules.write_applied(mut f, applied, p.file[r.fi.to_u64()])?
         }
+    }
+    let called = text_of(r, x.a)
+    if grafel.linkrules.call_rule_named(rules, called.clone()) {
+        let args: Vec<grafel.linkrules.CallArg> = []
+        let kws: Vec<(str, grafel.linkrules.CallArg)> = []
+        let bad: Option<u64> = .None
+        if parts.len() > 2 {
+            for k in 2..parts.len() {
+                let sp = parts.at(k)
+                let arg = try { call_arg(mut r, e[sp.from..sp.to], r.fi, x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.linkrules.CallArg { typ: "", strs: [], name: "", node: grafel.types.NONE } } }
+                args.push(arg)
+            }
+        }
+        if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+        let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: called, libs }
+        let applied = grafel.linkrules.apply_call_data(rules, data, mut st.rules)?
+        grafel.linkrules.write_applied(mut f, applied, p.file[r.fi.to_u64()])?
     }
     table_call(mut r, tables, x, e, parts, from, mut f, mut st)?
 }

@@ -1,0 +1,38 @@
+"database/sql.DB":
+  methods:
+    "Query": "any"
+    "QueryContext": "any"
+    "QueryRow": "any"
+    "QueryRowContext": "any"
+    "Exec": "any"
+    "ExecContext": "any"
+    "Prepare": "database/sql.Stmt"
+    "PrepareContext": "database/sql.Stmt"
+    "Begin": "database/sql.Tx"
+    "BeginTx": "database/sql.Tx"
+    "Conn": "database/sql.Conn"
+"database/sql.Tx":
+  methods:
+    "Query": "any"
+    "QueryContext": "any"
+    "QueryRow": "any"
+    "QueryRowContext": "any"
+    "Exec": "any"
+    "ExecContext": "any"
+    "Prepare": "database/sql.Stmt"
+    "PrepareContext": "database/sql.Stmt"
+"database/sql.Conn":
+  methods:
+    "QueryContext": "any"
+    "QueryRowContext": "any"
+    "ExecContext": "any"
+    "PrepareContext": "database/sql.Stmt"
+    "BeginTx": "database/sql.Tx"
+"database/sql.Stmt":
+  methods:
+    "Query": "any"
+    "QueryContext": "any"
+    "QueryRow": "any"
+    "QueryRowContext": "any"
+    "Exec": "any"
+    "ExecContext": "any"

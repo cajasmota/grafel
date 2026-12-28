@@ -1,0 +1,67 @@
+ConnWrite -CALLS-> outside ext:database/sql.Conn.ExecContext  :79
+ConnWrite -WRITES-> claim_log  :79
+Dao.Save -CALLS-> outside ext:database/sql.DB.Exec  :18
+Dao.Save -READS-> claim_audit  :18
+Dao.Save -WRITES-> claim_log  :18
+DynamoQuery -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.Query  :95
+ExecContext -CALLS-> outside ext:database/sql.DB.ExecContext  :63
+ExecContext -WRITES-> claim_log  :63
+LocalQuery -CALLS-> LocalStore.Query  :87
+PrepareRead -CALLS-> outside ext:database/sql.DB.Prepare  :67
+PrepareRead -READS-> claim_audit  :67
+PrepareWrite -CALLS-> outside ext:database/sql.DB.PrepareContext  :71
+PrepareWrite -READS-> claim_audit  :71
+PrepareWrite -WRITES-> claim_log  :71
+ReadConst -CALLS-> outside ext:database/sql.DB.Query  :23
+ReadConst -READS-> claim_log  :23
+ReadContext -CALLS-> outside ext:database/sql.DB.QueryContext  :54
+ReadContext -READS-> claim_log  :54
+ReadFirst -CALLS-> outside ext:database/sql.DB.Query  :41
+ReadFirst -READS-> claim_audit  :41
+ReadMutable -CALLS-> outside ext:database/sql.DB.Query  :45
+ReadSchema -CALLS-> outside ext:database/sql.DB.Query  :27
+ReadSchema -READS-> claim  :27
+ReadSprintf -CALLS-> outside ext:database/sql.DB.Query  :31
+ReadSprintf -CALLS-> outside ext:fmt.Sprintf  :31
+ReadSprintf -READS-> claim  :31
+ReadTable -CALLS-> outside ext:database/sql.DB.Query  :35
+RowContext -CALLS-> outside ext:database/sql.DB.QueryRowContext  :58
+RowContext -READS-> claim  :58
+RowRead -CALLS-> outside ext:database/sql.DB.QueryRow  :49
+RowRead -READS-> article  :49
+TxRead -CALLS-> outside ext:database/sql.Tx.Query  :75
+TxRead -READS-> claim_audit  :75
+URLQuery -CALLS-> outside ext:?.Query  :91
+field Dao.DB: *sql.DB  :13
+file statements.go  -:0  [example.com/go-sql]
+file store.go  -:0  [example.com/go-sql]
+function ConnWrite  store.go:78
+function Dao.Save  store.go:16
+function DynamoQuery  store.go:94
+function ExecContext  store.go:62
+function LocalQuery  store.go:86
+function LocalStore.Query  store.go:84
+function PrepareRead  store.go:66
+function PrepareWrite  store.go:70
+function ReadConst  store.go:22
+function ReadContext  store.go:53
+function ReadFirst  store.go:38
+function ReadMutable  store.go:44
+function ReadSchema  store.go:26
+function ReadSprintf  store.go:30
+function ReadTable  store.go:34
+function RowContext  store.go:57
+function RowRead  store.go:48
+function TxRead  store.go:74
+function URLQuery  store.go:90
+store.go -IMPORTS-> outside ext:context  :1
+store.go -IMPORTS-> outside ext:database/sql  :1
+store.go -IMPORTS-> outside ext:fmt  :1
+store.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
+store.go -IMPORTS-> outside ext:net/http  :1
+table article  -:49  [go-sql-reads]
+table claim  -:27  [go-sql-reads]
+table claim_audit  -:18  [go-sql-reads]
+table claim_log  -:18  [go-sql-writes]
+type Dao  store.go:12
+type LocalStore  store.go:82

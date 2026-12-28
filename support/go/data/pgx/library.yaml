@@ -1,0 +1,40 @@
+"github.com/jackc/pgx/v5.Conn":
+  methods:
+    "Query": "any"
+    "QueryRow": "any"
+    "Exec": "any"
+"github.com/jackc/pgx/v5.Tx":
+  methods:
+    "Query": "any"
+    "QueryRow": "any"
+    "Exec": "any"
+"github.com/jackc/pgx/v5.Pool":
+  methods:
+    "Query": "any"
+    "QueryRow": "any"
+    "Exec": "any"
+"github.com/jackc/pgx/v5/pgxpool.Pool":
+  methods:
+    "Query": "any"
+    "QueryRow": "any"
+    "Exec": "any"
+"github.com/jackc/pgx/v4.Conn":
+  methods:
+    "Query": "any"
+    "QueryRow": "any"
+    "Exec": "any"
+"github.com/jackc/pgx/v4.Tx":
+  methods:
+    "Query": "any"
+    "QueryRow": "any"
+    "Exec": "any"
+"github.com/jackc/pgx/v4.Pool":
+  methods:
+    "Query": "any"
+    "QueryRow": "any"
+    "Exec": "any"
+"github.com/jackc/pgx/v4/pgxpool.Pool":
+  methods:
+    "Query": "any"
+    "QueryRow": "any"
+    "Exec": "any"

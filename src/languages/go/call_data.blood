@@ -1,0 +1,170 @@
+namespace grafel.resolve.go
+
+/// A schema hole before a table keeps the table: `{?}.claim` says claim.
+fn drop_schema_holes(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '{' {
+            let j = i + 1
+            while j < s.len() && s.byte(j) != '}' { j += 1 }
+            if j + 1 < s.len() && s.byte(j + 1) == '.' {
+                i = j + 2
+                continue
+            }
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn is_letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+/// A format string with each verb a schema hole, dropping a dot right after a verb.
+fn sprintf_holes(f: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < f.len() {
+        let c = f.byte(i)
+        if c != '%' {
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        if i + 1 < f.len() && f.byte(i + 1) == '%' {
+            out.push_byte('%')
+            out.push_byte('%')
+            i += 2
+            continue
+        }
+        let j = i + 1
+        while j < f.len() && !is_letter(f.byte(j)) { j += 1 }
+        if j >= f.len() {
+            out.push_byte('%')
+            i += 1
+            continue
+        }
+        j += 1
+        if j < f.len() && f.byte(j) == '.' {
+            i = j + 1
+        } else {
+            out.push_str("{?}")
+            i = j
+        }
+    }
+    out.into_str_lossy()
+}
+
+fn package_const(r: R, fi: u32, name: str) -> Option<(Vec<u8>, u32)> {
+    let pk = r.files[fi.to_u64()].pkg.to_u64()
+    match r.pkgs[pk].vars.get_view(name) {
+        .None => .None,
+        .Some(vs) => {
+            let chosen: Option<(Vec<u8>, u32)> = .None
+            for i in 0..vs.len() {
+                if !vs[i].konst { continue }
+                let vf = vs[i].file.to_u64()
+                if foreign_file(r.files[vf].path) { continue }
+                if r.files[vf].is_test && !r.files[fi.to_u64()].is_test { continue }
+                chosen = .Some((vs[i].init.clone(), vs[i].file))
+            }
+            chosen
+        }
+    }
+}
+
+fn fmt_package(r: R, fi: u32, e: [u8]) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return false }
+    let nm = text(e[p.at(0).from..p.at(0).to])
+    match r.files[fi.to_u64()].imports.get_view(nm) {
+        .Some(path) => path == "fmt",
+        .None => false,
+    }
+}
+
+fn concat_side(r: R, e: [u8], fi: u32, pos: u32, d: u32) -> str fails { grafel.wire.Corrupt } {
+    match const_strings(r, e, fi, pos, d)? {
+        .Some(vs) => {
+            if vs.len() == 1 { return vs[0].clone() }
+            "{?}"
+        },
+        .None => "{?}",
+    }
+}
+
+/// The constant strings an expression gives, with unknown concatenated parts kept as holes.
+fn const_strings(r: R, e: [u8], fi: u32, pos: u32, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
+    let p = grafel.wire.split(e)?
+    let tag = e[0]
+    if tag == 'S' {
+        if p.len() < 1 { return .None }
+        let x = p.at(0)
+        let out: Vec<str> = [text(e[x.from..x.to])]
+        return .Some(out)
+    }
+    if tag == '+' {
+        if p.len() < 2 { return .None }
+        let a = p.at(0)
+        let b = p.at(1)
+        let left = concat_side(r, e[a.from..a.to], fi, pos, d + 1)?
+        let right = concat_side(r, e[b.from..b.to], fi, pos, d + 1)?
+        let out: Vec<str> = [drop_schema_holes("$left$right")]
+        return .Some(out)
+    }
+    if tag == 'v' {
+        if p.len() < 1 { return .None }
+        let x = p.at(0)
+        let nm = text(e[x.from..x.to])
+        if fi == r.fi && pos != grafel.types.NONE {
+            if visible(r, nm.clone(), pos) is .Some(row) {
+                let vr = r.rows[row.to_u64()]
+                if vr.k == 'V' || vr.k == 'W' {
+                    let init = bytes_of(r, vr.c)
+                    if init.len() > 0 && !(init.len() == 1 && init[0] == '?') {
+                        return const_strings(r, init.view_of(), fi, vr.s, d + 1)?
+                    }
+                }
+                return .None
+            }
+        }
+        match package_const(r, fi, nm.clone()) {
+            .Some(v) => {
+                let init = v.0
+                return const_strings(r, init.view_of(), v.1, grafel.types.NONE, d + 1)?
+            },
+            .None => return .None,
+        }
+    }
+    if tag == 'c' {
+        if p.len() >= 3 {
+            let recv = p.at(0)
+            let nm = text(e[p.at(1).from..p.at(1).to])
+            if nm == "Sprintf" && fmt_package(r, fi, e[recv.from..recv.to])? {
+                let a = p.at(2)
+                let .Some(vs) = const_strings(r, e[a.from..a.to], fi, pos, d + 1)? else { return .None }
+                if vs.len() != 1 { return .None }
+                let out: Vec<str> = [sprintf_holes(vs[0].clone())]
+                return .Some(out)
+            }
+        }
+    }
+    .None
+}
+
+fn call_arg(mut r: R, e: [u8], fi: u32, pos: u32) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
+    let typ_s = ""
+    let strs: Vec<str> = []
+    if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
+        let t = infer(mut r, e, fi, pos)?
+        typ_s = grafel.linkrules.type_name(t, { id => r.types[id.to_u64()].name.clone() })
+        match const_strings(r, e, fi, pos, 0)? {
+            .Some(vs) => { for v in vs { strs.push(v.clone()) } },
+            .None => {},
+        }
+    }
+    grafel.linkrules.CallArg { typ: typ_s, strs, name: "", node: grafel.types.NONE }
+}

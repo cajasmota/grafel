@@ -1,0 +1,36 @@
+# SQL given to database/sql reads and writes the tables it names.
+- id: go-sql-reads
+  on: call
+  methods: [Query, QueryRow, Exec, Prepare]
+  receiver_types: [database/sql.DB, database/sql.Tx, database/sql.Conn, database/sql.Stmt]
+  vars:
+    table: {arg: 0, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: go-sql-reads
+  on: call
+  methods: [QueryContext, QueryRowContext, ExecContext, PrepareContext]
+  receiver_types: [database/sql.DB, database/sql.Tx, database/sql.Conn, database/sql.Stmt]
+  vars:
+    table: {arg: 1, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: go-sql-writes
+  on: call
+  methods: [Query, QueryRow, Exec, Prepare]
+  receiver_types: [database/sql.DB, database/sql.Tx, database/sql.Conn, database/sql.Stmt]
+  vars:
+    table: {arg: 0, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: go-sql-writes
+  on: call
+  methods: [QueryContext, QueryRowContext, ExecContext, PrepareContext]
+  receiver_types: [database/sql.DB, database/sql.Tx, database/sql.Conn, database/sql.Stmt]
+  vars:
+    table: {arg: 1, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

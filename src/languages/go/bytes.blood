@@ -1,0 +1,32 @@
+namespace grafel.resolve.go
+
+/// Names in Go source are UTF-8; a short text is held in the value without memory of its own.
+fn text(b: [u8]) -> str {
+    try { std.text.from_utf8_slice(b)? } catch {
+        std.Malformed { .. } => {
+            let o = std.bytes.Bytes.new()
+            o.push_bytes(b)
+            o.into_str_lossy()
+        }
+    }
+}
+
+fn span(b: [u8], s: grafel.wire.Span) -> str { text(b[s.from..s.to]) }
+
+fn decimal_u32(b: [u8]) -> Option<u32> {
+    if b.len() == 0 { return .None }
+    let n: u32 = 0
+    for i in 0..b.len() {
+        let c = b[i]
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u32()
+    }
+    .Some(n)
+}
+
+fn holds(kinds: [u8], k: u8) -> bool {
+    for i in 0..kinds.len() {
+        if kinds[i] == k { return true }
+    }
+    false
+}

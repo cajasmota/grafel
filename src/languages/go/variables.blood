@@ -20,7 +20,11 @@ priv fn var_spec(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut o
             // `l` of a V row is where the declaration ends: the name means the new variable only after it.
             out.push(grafel.wire.Row { k: 'V', s: t.start(nm), e: scope_end(ids, t, n), l: t.end(n), el: 0, a: name, b: ty, c: init })
         } else {
-            out.push(grafel.extract.common.mk('F', t, n, name, ty, init))
+            let constant = t.kind(spec) == ids.const_spec
+            out.push(grafel.extract.common.mk('F', t, n, name.clone(), ty, init))
+            if constant {
+                out.push(grafel.wire.Row { k: 'K', s: t.start(nm), e: t.end(nm), l: t.line(nm), el: 0, a: name, b: nothing(), c: nothing() })
+            }
         }
     }
 }

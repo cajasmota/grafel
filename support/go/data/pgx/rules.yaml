@@ -1,0 +1,18 @@
+# SQL given to pgx reads and writes the tables it names.
+- id: pgx-sql-reads
+  on: call
+  methods: [Query, QueryRow, Exec]
+  receiver_types: [github.com/jackc/pgx/v5.Conn, github.com/jackc/pgx/v5.Tx, github.com/jackc/pgx/v5.Pool, github.com/jackc/pgx/v5/pgxpool.Pool, github.com/jackc/pgx/v4.Conn, github.com/jackc/pgx/v4.Tx, github.com/jackc/pgx/v4.Pool, github.com/jackc/pgx/v4/pgxpool.Pool]
+  vars:
+    table: {arg: 1, take: sql_reads}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: pgx-sql-writes
+  on: call
+  methods: [Query, QueryRow, Exec]
+  receiver_types: [github.com/jackc/pgx/v5.Conn, github.com/jackc/pgx/v5.Tx, github.com/jackc/pgx/v5.Pool, github.com/jackc/pgx/v5/pgxpool.Pool, github.com/jackc/pgx/v4.Conn, github.com/jackc/pgx/v4.Tx, github.com/jackc/pgx/v4.Pool, github.com/jackc/pgx/v4/pgxpool.Pool]
+  vars:
+    table: {arg: 1, take: sql_writes}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}

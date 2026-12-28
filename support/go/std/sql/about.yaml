@@ -1,0 +1,5 @@
+name: database/sql
+language: go
+type: data
+packages: [database/sql]
+uses: []
