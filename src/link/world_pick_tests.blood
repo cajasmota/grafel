@@ -117,3 +117,17 @@ test "without packages the same-name type is taken, and the always-file joins th
             "src/g/GlobalUsings.java"]
     }
 }
+
+test "a class that a changed file names in quotes is taken from any package" {
+    provide { bloody.sqlite.DbFlat, std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("world")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = "${std.test.TempDir.path(tmp)}/g"
+        assert pk_fixture(dir)?
+        let main_f = pk_main()
+        let s = said(main_f.view_of())?
+        let _ = s.texts.insert("Clash")
+        let got = pick(dir, "java", [s], Ways { by_package: true, by_import: false, always: "", from_bytes: 0 })
+        assert got.why == "" && got.files.contains("src/other/Clash.java")
+    }
+}

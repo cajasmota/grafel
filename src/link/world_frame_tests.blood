@@ -78,3 +78,30 @@ test "the place of a function is not seen from outside" {
     assert outside(one) == outside(two)
     assert outside(one) != outside(other)
 }
+
+fn expr(tag: u8, parts: [Vec<u8>]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(tag)
+    for p in parts { grafel.wire.put_str(mut out, p.view_of()) }
+    out.into_vec()
+}
+
+fn word(s: str) -> Vec<u8> { std.bytes.of_str(s) }
+
+fn lit(s: str) -> Vec<u8> { expr('S', [word(s)]) }
+
+fn call_texts(move arg: Vec<u8>) -> Set<str> fails { grafel.wire.Corrupt } {
+    let e = expr('c', [word("em"), word("createQuery"), move arg])
+    let r = grafel.wire.Row { k: 'C', s: 0, e: 0, l: 1, el: 1, a: std.bytes.of_str("createQuery"), b: e, c: std.bytes.of_str("") }
+    said(frame_of("a/Repo.java", [r]))?.texts
+}
+
+test "a call says the class it names in quotes and the classes of its query, also when the query is joined" {
+    let page = call_texts(move lit("VisitsPage"))?
+    assert page.len() == 1 && page.contains("VisitsPage")
+    let query = call_texts(move lit("select c from Claims c inner join ShopTenant ct on c.id = ct.id"))?
+    assert query.len() == 2 && query.contains("Claims") && query.contains("ShopTenant")
+    let joined = call_texts(move expr('+', [lit("select c from Claims c "), lit("join ShopTenant ct on c.id = ct.id")]))?
+    assert joined.len() == 2 && joined.contains("ShopTenant")
+    assert call_texts(move lit("nothing to see"))?.len() == 0
+}

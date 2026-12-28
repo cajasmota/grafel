@@ -19,6 +19,7 @@ libs/*/vendor/built*/
 /rules/typescript/*.routes
 /rules/csharp/*.json
 /rules/go/*.json
+/rules/files/*.json
 /rules/cdk/*.json
 /rules/python/messaging-celery.json
 /rules/python/data-sqlalchemy.json
