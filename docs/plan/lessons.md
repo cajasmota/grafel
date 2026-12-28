@@ -8,7 +8,7 @@ Read this first; every line comes from a mistake below or in the work before.
 2. Run it on the real project before it is called done, and read about 20 of the new nodes and links, not only their number.
 3. Say in the example what must NOT be found too: a constant that looks like a function, a type that looks like a name.
 4. Addresses, tables and queues get the normal form that exists already, so that they join with other languages.
-5. The framework goes into a table under rules/. A new word for the tables is allowed only when it serves two of them.
+5. The framework goes into a folder under support/. A new word for the tables is allowed only when it serves two of them.
 6. A new language must be entered in the one list of languages, `langs()` and `place_of` in src/link/part.blood: C# was missing in one of two places, and the cross step called its file damaged.
 7. One example that joins two languages is worth more than three of one language.
 8. Afterwards: which rules does no example reach, which example is double, how many seconds were added.
@@ -16,6 +16,14 @@ Read this first; every line comes from a mistake below or in the work before.
 ## Entries
 | Date | Seen | Why | What follows |
 |---|---|---|---|
+| 2026-12-27 | T822: a kept result was never used, and it would have been stale when an included file changed | 15 files that a change log names do not exist; "a file that cannot be read" kept nothing; included files were not in the key | keep with everything that was read or looked for, also what is missing; after the merge, look whether it is USED |
+| 2026-12-27 | T784: 400 lines for renames in a small world, 0 of 5 renames used them | nobody had counted how many files mention a usual name | count how often a case occurs before it is built |
+| 2026-12-27 | T803: small repositories twice as slow (0.24 to 0.54 s) | measured on the large one only | measure a small and the large repository before a merge |
+| 2026-12-27 | T810: the second edit of a file ran everything, 4 s | tests took each edit back; people do not | a test edits the same file several times in a row (tools: thrice) |
+| 2026-12-27 | 20 more steps would have cost 2 s for each edit; now 0.03 to 0.08 s | every step had a process and a list of all files of its own | a step names only what it read; one look judges all (T823, T824); tools/idle.py measures it |
+| 2026-12-27 | T825: a new step ran at every edit and nobody would have seen it | it had to be entered in four places | one place, and an unknown name is an error (T830) |
+| 2026-12-27 | the merge raised the limits by itself for weeks | `--accept` in the script | a guard never changes what it guards |
+| 2026-12-27 | a run after an edit thought it always had work (found in the review of T828) | a mark for later work counted as a change | measure the run without a change too |
 | 2026-12-26 | T506: 1,046 requests of frontends that nobody had seen, first at 305 s, then 3.9 s | the type of a field was looked up by its name in the file, not in its class | what is known about a name belongs to its scope; one agent for changes of the same files, not four |
 | 2026-12-26 | 177 places in 30 shared files name a language, 37 files are over 800 lines | nobody counted | docs/plan/support-folders.md; the check counts from now on |
 | 2026-12-26 | a change of package.json or application.yml went unseen, three times | each linker read files on its own | rules/inputs.json names every file that a step reads |

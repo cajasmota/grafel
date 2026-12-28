@@ -1,6 +1,6 @@
 # One folder for each technology (owner, 2026-12-26)
 
-Decided with the owner; it replaces rules/ and the flat examples/, and splits code that has grown too large. Built so far: the command `grafel support`, Flask and FastAPI, and the library table of Python. Next: the rest of Python (T731), Java (T766), TypeScript (T767), C# and Go (T768); then AWS by service.
+Decided with the owner; it replaces rules/ and the flat examples/, and splits code that has grown too large. Built: all framework and library tables of the five languages and AWS by service. Next: Angular (typescript/angular/), SQL (data/sql/ and the client libraries with their languages), then what else the large repository uses.
 
 ## Why
 - rules/cdk/aws.json has 1,264 lines, rules/python/library.json 313. One service, SQS, stands in four files: the CDK, the SDK, CloudFormation and queues.

@@ -16,15 +16,36 @@ You build one task. The task text is complete: do what it says and nothing else.
 - Never edit `examples/*/expected/` to make a difference go away. When the task says that a result changes, write it with `tools/examples.py --write NAME` and read the difference.
 
 ## Code
-- Short and plain. Before you write a helper, look for it with `grep -rn "fn NAME" src`. What two files need stands once: for the languages in src/languages/common.blood, for all in src/core. Only what is really the same: rules that differ between languages stay apart. Reuse what is there. No option, layer or setting that the task does not ask for.
+- Short and plain. Before you write a helper, look for it with `grep -rn "fn NAME" src`. What two files need stands once: for the languages in src/languages/common.blood, for all in src/core (text, paths, hex, bytes), or in the standard library. Only what is really the same: rules that differ between languages stay apart. Reuse what is there. No option, layer or setting that the task does not ask for.
 - An error says what was expected, what came, and where.
 - What is not known is said, never guessed: "not known" is a right answer of this program.
 - Results are the same for the same input: sort what has no order.
 - Comments say why, never what the code shows. At most two lines in a row, three at the top of a file. No history, no task names; longer explanations go into docs/, once. Simple English.
 - A source file has at most 800 lines, a rules file 200. No language is named in shared code: it asks what the language gives. `python3 tools/limits.py` checks this; never run it with `--accept`.
 
+## Where things go
+- A framework, library, ORM, tool or service is a folder in `support/`, found by what the code imports: `about.yaml`, `rules.yaml` or `library.yaml`, `example/`. Its name never stands in `src/`. docs/plan/support-folders.md says which folder.
+- `rules/<language>/` is made from `support/` by `tools/build.sh`: change the YAML, never those JSON files. A new word for the tables only when two technologies need it.
+- One file has one subject and says it in its name. Rather a new file of 300 lines than the eighth subject in an old one. When a file is split, code is only moved.
+- What is alike in two languages is one function that asks the language for a property, not a second copy with other names.
+
+## Speed and memory
+The large repository has 20,300 source files and 577,000 links. An edit there may cost what changed, never what is there.
+- No loop over all files, nodes or links to answer a question about one. Ask an index; if there is none, say so in your last message.
+- The cheap question first: the file's library, then the name, then arguments and values.
+- In Blood: no `.clone()` of a list or map inside a loop, no text built only to be compared, `for x in move list` where the list is not needed again.
+- A file is read and hashed once in a run; whoever needs it again gets it handed on.
+- A step stays under 150 MB: read in pieces, keep a limited number, let go.
+- "Faster" is a number from before and after on the same input. If you could not measure, say so.
+
+## What is kept from the last run
+An edit must give the graph of a new index, row by row, and a run without a change does nothing.
+- What is kept names everything it was made from: files read, files looked for and NOT found, names looked up. Its stamp is taken before the file is read.
+- A step says in its `Seen` what it looked at (docs/formats.md, "Steps"). What you leave out gives a stale graph; "everything" (`*`) is right but slow.
+- When in doubt, compute anew. Then make it narrower, with a test in which the kept result would be wrong.
+
 ## Tests
-- One example for a feature: this input, this answer. A mistake that is repaired adds a line to an example that exists.
+- One example for a feature: this input, this answer, in the forms that real projects use, with one line that looks alike and must NOT be found. A mistake that is repaired adds a line to an example that exists.
 - No test of wording, comments, other tests, or of a helper that an example already reaches.
 - Run only the proof and the tests of what you changed.
 
