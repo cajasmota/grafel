@@ -358,6 +358,32 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
         }
     }
     if is_encode_call(name) { return u(mut st.vs, "encoded") }
+    if grafel.languages.implicit_receiver_param(lang.clone()) && name == "env" {
+        let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+        if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_S {
+            return env_set(mut st, ix, fsi, text_at(st.vs, val_a(st.vs, pos[0])))
+        }
+    }
+    if grafel.languages.trees_lack_types(lang.clone()) && recv != NO_KID && (name == "getOrThrow" || name == "get") {
+        let is_cfg = match expr_type_name(ix, mut ld, fsi, fi, recv) {
+            .Some(ty) => {
+                let tail = last_part(ty, ".")
+                tail == "ConfigService" || tail.starts_with("ConfigService<")
+            },
+            .None => false,
+        }
+        if is_cfg {
+            let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+            if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_S {
+                let sv = env_set(mut st, ix, fsi, text_at(st.vs, val_a(st.vs, pos[0])))
+                if name == "get" && pos.len() > 1 && val_kind(st.vs, pos[1]) == K_S
+                    && text_at(st.vs, val_a(st.vs, pos[1])).len() > 0 {
+                    return co(mut st.vs, sv, pos[1])
+                }
+                return sv
+            }
+        }
+    }
     if lang == "python" && name == "get" && recv != NO_KID {
         if dotted(at(mut ld, ix, fsi).tree, recv) is .Some(ds) && ds == "os.environ" {
             let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)

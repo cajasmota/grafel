@@ -54,6 +54,7 @@ Listeners.bill -SENDS_TO-> billing-queue  :34
 Listeners.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
 Listeners.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
 Listeners.orders -RECEIVES_FROM-> orders-inbox  :18
+Listeners.partial -RECEIVES_FROM-> sqs:${UNSET_PREFIX}-queue  :28
 Listeners.report -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :39
 Listeners.report -SENDS_TO-> report-queue  :39
 Listeners.report -SENDS_TO-> report-queue-dev  :39
@@ -145,6 +146,7 @@ fact Jobs path = Shapes/Jobs
 fact Listeners.bill calls left out = 2
 fact Listeners.bill file = java/src/main/java/com/acme/Listeners.java
 fact Listeners.orders file = java/src/main/java/com/acme/Listeners.java
+fact Listeners.partial file = java/src/main/java/com/acme/Listeners.java
 fact Listeners.report calls left out = 3
 fact Listeners.report file = java/src/main/java/com/acme/Listeners.java
 fact Listeners.report profile = default
@@ -190,6 +192,8 @@ fact run file = tools/backfill.py
 fact send calls left out = 1
 fact send file = py/job.py
 fact send for = PyJob
+fact sqs:${UNSET_PREFIX}-queue origin = named
+fact sqs:${UNSET_PREFIX}-queue qname = cdk:setting::queue:sqs:${UNSET_PREFIX}-queue
 fact sqsSender.Enqueue file = go/lib/client/client.go
 fact sqsSender.Enqueue for = Api
 fact test-queue origin = named
@@ -375,6 +379,7 @@ topic billing-queue  -:0
 topic orders-inbox  -:0
 topic report-queue  -:0
 topic report-queue-dev  -:0
+topic sqs:${UNSET_PREFIX}-queue  -:0
 topic test-queue  -:0
 type BillingProperties  java/src/main/java/com/acme/BillingProperties.java:5
 type CompanyRepository  go/lib/repo/repo.go:9

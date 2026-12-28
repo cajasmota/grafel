@@ -21,6 +21,7 @@ $ flow OrderHandler.handleRequest
 OrderHandler.handleRequest  java/src/main/java/com/acme/OrderHandler.java:20
   sends to queue Orders
   writes table orders-archive
+  reads bucket s3:${BUCKET}
 not in this repository: software.amazon (7 calls), java.lang (2 calls), unknown: 1 call
 $ flow legacy-queue
 legacy-queue  infra/app.ts:16
@@ -32,7 +33,7 @@ NewOrders  function  go/repo/repo.go:16
   called by handle  go/cmd/a/main.go:24
   creates Orders  go/repo/repo.go:11
 handle  function  go/cmd/a/main.go:24
-  sends to queue legacy-queue  infra/app.ts:16
+  sends to queue sqs:${MISSING}, and 1 more
   may be called by main  go/cmd/a/main.go:45
   and 8 more
 Orders  queue  infra/app.ts:14
@@ -85,7 +86,7 @@ NewOrders  function  go/repo/repo.go:16
   called by handle  go/cmd/a/main.go:24
   creates Orders  go/repo/repo.go:11
 handle  function  go/cmd/a/main.go:24
-  sends to queue legacy-queue  infra/app.ts:16
+  sends to queue sqs:${MISSING}, and 1 more
   may be called by main  go/cmd/a/main.go:45
   and 8 more
 Orders  queue  infra/app.ts:14
@@ -114,7 +115,7 @@ handler  function  ts/send.ts:18
   run by TsSend  infra/app.ts:27
   and 7 more
 handle  function  go/cmd/a/main.go:24
-  sends to queue legacy-queue  infra/app.ts:16
+  sends to queue sqs:${MISSING}, and 1 more
   may be called by main  go/cmd/a/main.go:45
   and 8 more
 TsSend  function in AWS  infra/app.ts:27
@@ -172,12 +173,12 @@ $ modules --depth 1
 modules	6	12
 module	go	infra	5	SENDS_TO=3	WRITES=2
 module	ts	infra	4	READS=1	SENDS_TO=3
+module	java	.	3	READS=1	SENDS_TO=1	WRITES=1
 module	py	infra	3	SENDS_TO=1	WRITES=2
+module	ts	.	3	SENDS_TO=3
+module	go	.	2	READS=1	SENDS_TO=1
 module	infra	go	2	RUNS=2
-module	java	.	2	SENDS_TO=1	WRITES=1
 module	java	infra	2	RECEIVES_FROM=1	SENDS_TO=1
-module	ts	.	2	SENDS_TO=2
-module	go	.	1	READS=1
 module	infra	java	1	RUNS=1
 module	infra	py	1	RUNS=1
 module	infra	ts	1	RUNS=1
@@ -236,6 +237,7 @@ main  function  go/cmd/a/main.go:45
   run by GoA  infra/app.ts:25
   may call handle  go/cmd/a/main.go:24
 OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.java:20
+  reads bucket s3:${BUCKET}
   sends to queue Orders  infra/app.ts:14
   writes table orders-archive
 OrderRepo.save  function  py/repo.py:12
@@ -287,7 +289,7 @@ handler  function  ts/send.ts:18
   run by TsSend  infra/app.ts:27
   and 7 more
 handle  function  go/cmd/a/main.go:24
-  sends to queue legacy-queue  infra/app.ts:16
+  sends to queue sqs:${MISSING}, and 1 more
   may be called by main  go/cmd/a/main.go:45
   and 8 more
 main  function  go/cmd/b/main.go:17
@@ -301,6 +303,7 @@ main  function  py/handler.py:13
   sends to function report-fn
   and 5 more
 OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.java:20
+  reads bucket s3:${BUCKET}
   sends to queue Orders  infra/app.ts:14
   writes table orders-archive
 more: grafel flow Orders.PutAll, grafel impact OrderHandler.handleRequest
@@ -343,10 +346,11 @@ handler  ts/send.ts:18
 next: Notifier.notify  ts/notifier.ts:8, lookup  ts/send.ts:14
 $ search send order to the queue
 OrderHandler.handleRequest  function  java/src/main/java/com/acme/OrderHandler.java:20
+  reads bucket s3:${BUCKET}
   sends to queue Orders  infra/app.ts:14
   writes table orders-archive
 handle  function  go/cmd/a/main.go:24
-  sends to queue legacy-queue  infra/app.ts:16
+  sends to queue sqs:${MISSING}, and 1 more
   may be called by main  go/cmd/a/main.go:45
   and 8 more
 Publisher.Send  function  go/publisher/publisher.go:20

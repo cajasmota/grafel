@@ -28,6 +28,7 @@ OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.enhanced.
 OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.s3.S3Client.getObject  :31
 OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient.sendMessage  :22
 OrderHandler.handleRequest -CALLS-> outside ext:software.amazon.awssdk.services.sqs.model.SendMessageRequest.builder  :22
+OrderHandler.handleRequest -READS-> s3:${BUCKET}  :31
 OrderHandler.handleRequest -SENDS_TO-> Orders  :22
 OrderHandler.handleRequest -WRITES-> orders-archive  :27
 OrderHandler.java -IMPORTS-> outside ext:software.amazon.awssdk.enhanced.dynamodb.DynamoDbEnhancedClient  :1
@@ -175,12 +176,19 @@ fact main file = py/handler.py
 fact main for = PyWrite
 fact orders-archive origin = named
 fact orders-archive qname = cdk:name:table:orders-archive
+fact orphan file = ts/orphan.ts
 fact partners origin = named
 fact partners qname = cdk:name:table:partners
 fact report-fn origin = named
 fact report-fn qname = cdk:name:function:report-fn
+fact s3:${BUCKET} origin = named
+fact s3:${BUCKET} qname = cdk:setting::bucket:s3:${BUCKET}
 fact slow-queue origin = named
 fact slow-queue qname = cdk:name:queue:slow-queue
+fact sqs:${MISSING} origin = named
+fact sqs:${MISSING} qname = cdk:setting:go:queue:sqs:${MISSING}
+fact sqs:${QUEUE_URL} origin = named
+fact sqs:${QUEUE_URL} qname = cdk:setting::queue:sqs:${QUEUE_URL}
 field Config.Table: string  :4
 field Listener.sns: SnsTemplate  :7
 field Notifier.client: -  :3
@@ -280,6 +288,7 @@ handle -CALLS-> outside ext:os.Getenv  :13
 handle -CALLS-> outside ext:os.Getenv  :27
 handle -CREATES-> Bus  :41
 handle -SENDS_TO-> legacy-queue  :34
+handle -SENDS_TO-> sqs:${MISSING}  :39
 handler -CALLS-> Notifier.notify  :20
 handler -CALLS-> lookup  :26
 handler -CALLS-> outside ext:@aws-sdk/client-eventbridge.EventBridgeClient.send  :22
@@ -328,6 +337,7 @@ main.go -IMPORTS-> outside ext:os  :1
 main.go -IMPORTS-> outside ext:os  :1
 notifier.ts -IMPORTS-> outside ext:@aws-sdk/client-sns  :1
 orphan -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :5
+orphan -SENDS_TO-> sqs:${QUEUE_URL}  :5
 orphan.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
 publisher.go -IMPORTS-> outside ext:context  :1
 publisher.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
@@ -352,6 +362,7 @@ table Files  infra/app.ts:20
 table Table  infra/app.ts:18
 table orders-archive  -:0
 table partners  -:0
+table s3:${BUCKET}  -:0
 topic Audit  infra/app.ts:15
 topic Bus  infra/app.ts:19
 topic Clicks  infra/app.ts:21
@@ -361,6 +372,8 @@ topic alerts  -:0
 topic fast-queue  -:0
 topic legacy-queue  infra/app.ts:16
 topic slow-queue  -:0
+topic sqs:${MISSING}  -:0
+topic sqs:${QUEUE_URL}  -:0
 type Bus  go/cmd/a/main.go:20
 type Config  go/config/config.go:3
 type Listener  java/src/main/java/com/acme/Listener.java:7

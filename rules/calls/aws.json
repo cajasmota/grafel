@@ -55,7 +55,8 @@
  "client_files": [
   {"method": "upload_file", "position": 1, "service": "s3", "access": "write"},
   {"method": "upload_fileobj", "position": 1, "service": "s3", "access": "write"},
-  {"method": "download_file", "position": 0, "service": "s3", "access": "read"}
+  {"method": "download_file", "position": 0, "service": "s3", "access": "read"},
+  {"method": "download_fileobj", "position": 0, "service": "s3", "access": "read"}
  ],
  "templates": [
   {"type": "SqsTemplate", "methods": ["send", "sendAsync", "sendMany", "sendManyAsync"], "service": "sqs", "access": "send", "builder": "queue"},

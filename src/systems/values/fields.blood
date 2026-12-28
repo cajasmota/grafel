@@ -389,7 +389,7 @@ fn field_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
                 } else { false }
                 if hp {
                     let v = ev(mut st, ix, mut ld, tails, e, fsi, sc, d + 1)
-                    if val_kind(st.vs, v) == K_INST {
+                    if val_kind(st.vs, v) == K_INST || val_kind(st.vs, v) == K_SET {
                         vals.push(v)
                     } else {
                         vals.push(this(mut st.vs, fsi, cname.clone(), [name.clone()]))

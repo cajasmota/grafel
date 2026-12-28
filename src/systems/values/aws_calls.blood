@@ -11,6 +11,22 @@ fn lib_aws_call(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
     let kids = tree_kids(at(mut ld, ix, fsi).tree, n)
     let recv: u32 = if kids.len() > 0 { kids[0] } else { NO_KID }
     let client_ok = if recv != NO_KID { aws_receiver_is_client(ix, mut ld, aws, recv, fsi, fi) } else { false }
+    if grafel.languages.implicit_receiver_param(lang.clone()) && client_ok {
+        for f in aws.files {
+            if f.0 != name { continue }
+            let (pos, kw) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
+            let bv: Option<u32> = .None
+            for e in kw { if e.0 == "Bucket" { bv = .Some(e.1) } }
+            if bv is .None && f.1 < pos.len() { bv = .Some(pos[f.1]) }
+            if bv is .Some(bucket) && val_kind(st.vs, bucket) != K_UNDEF {
+                let opname = if f.3 == "write" { "PutObject".clone() } else { "GetObject".clone() }
+                return [LRow { gives: "aws", verb: lib_s(mut st, opname), addr: bucket,
+                    lib: "aws ${f.2}", line: at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line,
+                    event: "", handler: NONE, when: NONE }]
+            }
+            return []
+        }
+    }
     let inputs: Option<u32> = .None
     let op_i: Option<u32> = .None
     let cmd_node: u32 = NO_KID
@@ -433,7 +449,23 @@ fn aws_mentions(ix: Index, mut ld: Loaded, fsi: u32, node: u32, aws: AwsRules) -
     for c in ks { if c != NO_KID && aws_mentions(ix, mut ld, fsi, c, aws) { return true } }
     false
 }
+fn aws_def_mentions(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32, aws: AwsRules, d: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    need(mut ld, ix, fsi)
+    let t = at(mut ld, ix, fsi).tree
+    if tree_kind(t, node) == KIND_MEMBER {
+        let dp = match dotted(t, node) { .Some(x) => x, .None => "".clone() }
+        if (dp.starts_with("this.") || dp.starts_with("self.")) && dp.len() > 5 {
+            let rest = dp[5..dp.len()].clone()
+            if !rest.contains(".") { return aws_local_or_field_d(ix, mut ld, fsi, fi, rest, aws, d + 1) }
+        }
+    }
+    aws_mentions(ix, mut ld, fsi, node, aws)
+}
 fn aws_local_or_field(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, aws: AwsRules) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    aws_local_or_field_d(ix, mut ld, fsi, fi, name, aws, 0)
+}
+fn aws_local_or_field_d(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, aws: AwsRules, d: u32) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if d > 8 { return false }
     let cls = enclosing_cls(ix, mut ld, fsi, fi)
     if cls != NONE {
         need(mut ld, ix, fsi)
@@ -442,7 +474,9 @@ fn aws_local_or_field(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, a
         need(mut ld, ix, fsi)
         if ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].fields.contains(name.clone()) {
             let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].fields.get_cloned(name.clone()) ?? []
-            for def in defs { if def.node != NO_KID && aws_mentions(ix, mut ld, fsi, def.node, aws) { return true } }
+            for def in defs {
+                if def.node != NO_KID && aws_def_mentions(ix, mut ld, fsi, fi, def.node, aws, d) { return true }
+            }
         }
     }
     let a = fi
@@ -450,7 +484,9 @@ fn aws_local_or_field(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, name: str, a
         need(mut ld, ix, fsi)
         if ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.contains(name.clone()) {
             let defs = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].locals.get_cloned(name.clone()) ?? []
-            for def in defs { if def.node != NO_KID && aws_mentions(ix, mut ld, fsi, def.node, aws) { return true } }
+            for def in defs {
+                if def.node != NO_KID && aws_def_mentions(ix, mut ld, fsi, fi, def.node, aws, d) { return true }
+            }
         }
         let par = ld.ms[ld.slot[fsi.to_u64()].to_u64()].fns[a.to_u64()].parent
         if par == NONE { break }

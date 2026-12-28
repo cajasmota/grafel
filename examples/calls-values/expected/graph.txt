@@ -68,6 +68,7 @@ HandlerTwo -SENDS_TO-> OtherFlow  :91
 InputFn -RUNS-> main  :21
 JsFn -RUNS-> handler  :29
 Listener.fromLiteral -RECEIVES_FROM-> second-queue  :14
+Listener.fromUnset -RECEIVES_FROM-> sqs:${PROBE_QUEUE_NAME}  :10
 Listener.java -IMPORTS-> outside ext:io.awspring.cloud.sqs.annotation.SqsListener  :1
 Listener.receiveMessage -RECEIVES_FROM-> listener-queue  :6
 ListenerTest.java -IMPORTS-> outside ext:software.amazon.awssdk.services.sqs.SqsClient  :1
@@ -322,6 +323,7 @@ fact JsFn path = Values/JsFn
 fact KwTable origin = named
 fact KwTable qname = cdk:name:table:KwTable
 fact Listener.fromLiteral file = java/src/main/java/com/acme/web/Listener.java
+fact Listener.fromUnset file = java/src/main/java/com/acme/web/Listener.java
 fact Listener.receiveMessage file = java/src/main/java/com/acme/web/Listener.java
 fact LoopCondGo origin = named
 fact LoopCondGo qname = cdk:name:table:LoopCondGo
@@ -463,6 +465,8 @@ fact reports origin = named
 fact reports qname = cdk:name:bucket:reports
 fact second-queue origin = named
 fact second-queue qname = cdk:name:queue:second-queue
+fact sqs:${PROBE_QUEUE_NAME} origin = named
+fact sqs:${PROBE_QUEUE_NAME} qname = cdk:setting::queue:sqs:${PROBE_QUEUE_NAME}
 fact writeItems file = ts/handler.ts
 fax.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1
 fax.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
@@ -996,6 +1000,7 @@ topic listener-queue  -:0
 topic local-events  -:0
 topic orders-queue  -:0
 topic second-queue  -:0
+topic sqs:${PROBE_QUEUE_NAME}  -:0
 twoInput -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/aws.String  :58
 type AuditHandler  java/src/main/java/com/acme/web/AuditHandler.java:7
 type Cfg  go/cmd/ctor/main.go:15

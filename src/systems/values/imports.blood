@@ -41,6 +41,9 @@ pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         return lib(mut st.vs, v, path.view_of())
     }
     let lang = at(mut ld, ix, fsi).lang.clone()
+    if grafel.languages.implicit_receiver_param(lang.clone()) && mod == "django.conf" && imp == "settings" {
+        if fv_resolve(ix, fsi, "settings", tails) is .Some(sf) { return module(mut st.vs, sf) }
+    }
     if lang == "go" {
         if go_folder_of(ix, mod.clone()) is .Some(folder) {
             if ix.go_dirs.get_view(folder) is .Some(list) {

@@ -711,8 +711,12 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     if !no_calls {
         let cdk_e = std.sys.Fs.read("$dir/cross/cdk/entities.facts")?
         let cdk_l = std.sys.Fs.read("$dir/cross/cdk/links.facts")?
+        let docs_e = std.sys.Fs.read("$dir/cross/docs/entities.facts")?
+        let docs_l = std.sys.Fs.read("$dir/cross/docs/links.facts")?
+        let all_e = aws_both(cdk_e.view_of(), docs_e.view_of())
+        let all_l = aws_both(cdk_l.view_of(), docs_l.view_of())
         let aws_r = load_aws("rules/calls/aws.json")?
-        let got_aws = aws_values(db, cdk_e.view_of(), cdk_l.view_of(), aws_r, aws_facts)?
+        let got_aws = aws_values(root.clone(), db, all_e.view_of(), all_l.view_of(), aws_r, aws_facts)?
         ents.push_bytes(got_aws.ents.view_of())
         links.push_bytes(got_aws.links.view_of())
         open_extra.push_bytes(got_aws.open.view_of())
@@ -771,7 +775,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
 }
 fn needs_inputs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = ["rules/needs/http.json", "rules/needs/queues.json", "rules/needs/offers.json", "rules/calls/aws.json"]
-    for f in ["cross/cdk/entities.facts", "cross/cdk/links.facts", "cross/docs/entities.facts"] { out.push(std.path.join(dir, f)) }
+    for f in ["cross/cdk/entities.facts", "cross/cdk/links.facts", "cross/docs/entities.facts", "cross/docs/links.facts"] { out.push(std.path.join(dir, f)) }
     for l in grafel.lean.langs() {
         for f in ["syntax.facts", "lean.facts"] {
             let p = std.path.join(dir, "$l/$f")

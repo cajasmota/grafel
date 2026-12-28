@@ -1,2 +1,3 @@
 types:
   "AWS::StepFunctions::StateMachine": {kind: state-machine, name: StateMachineName}
+  "AWS::Serverless::StateMachine": {kind: state-machine, name: Name}

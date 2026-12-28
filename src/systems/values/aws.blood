@@ -180,73 +180,10 @@ fn put_made(mut out: std.bytes.Bytes, m: Made) {
     out.push_u32_le(body.len().to_u32())
     out.push_bytes(body.view_of())
 }
-fn aws_env_name_ok(name: str) -> bool {
-    if name == "" { return false }
-    for i in 0..name.len() {
-        let b = name.byte(i)
-        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128
-        if !ok { return false }
-    }
-    true
-}
-fn aws_pure_env(path: str) -> Option<str> {
-    if path.len() < 4 || path.byte(0) != '$' || path.byte(1) != '{' || path.byte(path.len() - 1) != '}' { return .None }
-    let name = path[2..path.len() - 1].clone()
-    if !aws_env_name_ok(name.clone()) { return .None }
-    .Some(name)
-}
-fn aws_env_expand(expr: str, u: Unit) -> Vec<str> {
-    let out: Vec<str> = ["".clone()]
-    let n = expr.len()
-    let i: u64 = 0
-    while i < n {
-        if expr.byte(i) == '$' && i + 1 < n && expr.byte(i + 1) == '{' {
-            let j0 = i + 2
-            let j = j0
-            while j < n && expr.byte(j) != '}' { j += 1 }
-            if j >= n { let none: Vec<str> = []; return none }
-            let name = expr[j0..j].clone()
-            if !aws_env_name_ok(name.clone()) { let none: Vec<str> = []; return none }
-            let vals = u.texts.get_cloned(name) ?? []
-            if vals.len() == 0 { let none: Vec<str> = []; return none }
-            let next: Vec<str> = []
-            for oi in 0..out.len() {
-                for vi in 0..vals.len() {
-                    next.push("${out[oi]}${vals[vi]}")
-                }
-            }
-            if next.len() > 64 { let none: Vec<str> = []; return none }
-            out = next
-            i = j + 1
-        } else {
-            let j = i
-            while j < n {
-                if expr.byte(j) == '$' && j + 1 < n && expr.byte(j + 1) == '{' { break }
-                j += 1
-            }
-            let piece = expr[i..j].clone()
-            let next: Vec<str> = []
-            for oi in 0..out.len() {
-                next.push("${out[oi]}${piece}")
-            }
-            out = next
-            i = j
-        }
-    }
-    out
-}
-fn aws_store_name_ok(name: str) -> bool {
-    if !needs_store_index_ok(name.clone()) { return false }
-    for i in 0..name.len() {
-        let b = name.byte(i)
-        if b <= 32 || b == '/' || b == '?' || b == '#' || b == '$' || b == '{' || b == '}' { return false }
-    }
-    true
-}
 fn aws_kind(sub: str) -> str {
     match sub { "table" | "bucket" => "SCOPE.Datastore", "queue" | "topic" | "event-bus" | "stream" => "SCOPE.MessageTopic", _ => "SCOPE.Component" }
 }
-struct ANamed { id: [u8; 16], name: str, sub: str, key: str }
+struct ANamed { id: [u8; 16], name: str, sub: str, key: str, qname: str }
 fn by_name(c: Cloud, service: str, v: str, mut named: Map<str, ANamed>) -> Option<ANamed> {
     let sub = kind_of_service(service)
     let name = bare_name(service, v)
@@ -254,21 +191,20 @@ fn by_name(c: Cloud, service: str, v: str, mut named: Map<str, ANamed>) -> Optio
     let key = "$sub:$name"
     let list = c.physical.get_cloned(key.clone()) ?? []
     if list.len() > 0 && list.all({ x => x == list[0] }) {
-        if c.res.get_view(list[0]) is .Some(r) { return .Some(ANamed { id: r.id, name: r.name.clone(), sub: r.sub.clone(), key: "".clone() }) }
+        if c.res.get_view(list[0]) is .Some(r) { return .Some(ANamed { id: r.id, name: r.name.clone(), sub: r.sub.clone(), key: "".clone(), qname: "".clone() }) }
     }
     if !named.contains(key.clone()) {
         let kind = aws_kind(sub.clone())
         let qname = "cdk:name:$key"
-        named.insert(key.clone(), ANamed { id: grafel.steps.entity_id(kind, name.clone(), "".clone(), qname), name: name.clone(), sub: sub.clone(), key: key.clone() })
+        named.insert(key.clone(), ANamed { id: grafel.steps.entity_id(kind, name.clone(), "".clone(), qname.clone()), name: name.clone(), sub: sub.clone(), key: key.clone(), qname })
     }
     let .Some(r) = named.get_view(key) else { return .None }
-    .Some(ANamed { id: r.id, name: r.name.clone(), sub: r.sub.clone(), key: r.key.clone() })
+    .Some(ANamed { id: r.id, name: r.name.clone(), sub: r.sub.clone(), key: r.key.clone(), qname: r.qname.clone() })
 }
 fn put_entity(mut out: std.bytes.Bytes, r: ANamed) {
     let body = std.bytes.Bytes.new()
     let kind = aws_kind(r.sub.clone())
-    let qname = "cdk:name:${r.key}"
-    for s in [kind, r.name.clone(), "".clone(), qname, r.sub.clone(), "".clone(), "".clone(), "".clone()] {
+    for s in [kind, r.name.clone(), "".clone(), r.qname.clone(), r.sub.clone(), "".clone(), "".clone(), "".clone()] {
         grafel.wire.put_str(mut body, std.bytes.of_str(s))
     }
     grafel.wire.put_uvarint(mut body, 0)
@@ -542,7 +478,51 @@ fn selected_by(c: Cloud, event: str, to: Res, service: str, access: str) -> str 
     }
     out
 }
-pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
+fn aws_unit_values(c: Cloud, u: Unit) -> Map<str, Vec<str>> {
+    let out: Map<str, Vec<str>> = []
+    for k in u.texts.keys_view() { out.insert(k.clone(), u.texts.get_cloned(k.clone()) ?? []) }
+    for k in u.vars.keys_view() {
+        let names: Vec<str> = []
+        let list = u.vars.get_cloned(k.clone()) ?? []
+        for b in list {
+            let .Some(res) = c.res.get_view(b.res) else { continue }
+            names.push(res.name.clone())
+        }
+        if names.len() > 0 { out.insert(k.clone(), names) }
+    }
+    out
+}
+fn aws_env_targets(c: Cloud, service: str, var: str, u: Unit, mut named: Map<str, ANamed>) -> Vec<(Res, str, str)> {
+    let out: Vec<(Res, str, str)> = []
+    if u.vars.get_cloned(var.clone()) is .Some(list) {
+        for b in list {
+            let .Some(res) = c.res.get_view(b.res) else { continue }
+            if res.sub != kind_of_service(service.clone()) { continue }
+            out.push((Res { id: res.id, sub: res.sub.clone(), name: res.name.clone() }, b.stages.clone(), u.name.clone()))
+        }
+    } else if u.texts.get_cloned(var.clone()) is .Some(list) {
+        for v in list {
+            if by_name(c, service.clone(), v, mut named) is .Some(t) {
+                out.push((Res { id: t.id, sub: t.sub.clone(), name: t.name.clone() }, u.stages.clone(), u.name.clone()))
+            }
+        }
+    }
+    out
+}
+fn aws_setting_res(service: str, path: str, folder: str, mut named: Map<str, ANamed>) -> Res {
+    let sub = kind_of_service(service.clone())
+    let name = "${service}:${path}"
+    let qname = "cdk:setting:${folder}:${sub}:${name}"
+    let key = "set:$qname"
+    if !named.contains(key.clone()) {
+        let kind = aws_kind(sub.clone())
+        let id = grafel.steps.entity_id(kind, name.clone(), "".clone(), qname.clone())
+        named.insert(key.clone(), ANamed { id, name: name.clone(), sub: sub.clone(), key: key.clone(), qname })
+    }
+    let .Some(r) = named.get_view(key) else { return Res { id: [0u8; 16], sub: sub.clone(), name: name.clone() } }
+    Res { id: r.id, sub: r.sub.clone(), name: r.name.clone() }
+}
+pub fn aws_values(root: str, db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
     // Files whose absolute line stands in a link: `also` names places.
     let placed: Set<str> = Set.new()
@@ -558,19 +538,31 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
     let ident: Map<i64, [u8; 16]> = []
     let opaths: Map<i64, str> = []
     let store_used: Map<str, bool> = []
+    let svc_cache: Map<str, str> = []
     let unknown_index: u32 = 0
     // A setting that the reachable functions do set wins over its written fallback text.
     let env_known: Map<(i64, str, u32), bool> = []
+    let fallback: Map<(i64, str, u32), bool> = []
+    for f in facts {
+        if f.store != "" { continue }
+        if aws_op(r, f.verb.clone()) is .None { continue }
+        if f.path == "" || aws_pure_env(f.path.clone()) is .Some(_) || aws_setting_path(f.path.clone()) { continue }
+        if f.path.contains("$") || f.path.contains("{") { continue }
+        fallback.insert((f.source, f.verb.clone(), f.call_line), true)
+    }
     for fi in 0..facts.len() {
         let f = facts[fi]
         if f.store != "" { continue }
         let src = f.source
         if aws_pure_env(f.path.clone()) is .Some(var) {
+            let .Some(op) = aws_op(r, f.verb.clone()) else { continue }
             let units = reach.get_cloned(src) ?? []
             for ui in units {
                 let u = c.units[ui.to_u64()]
-                if u.vars.get_cloned(var.clone()) is .Some(_) || u.texts.get_cloned(var.clone()) is .Some(_) {
+                let ts = aws_env_targets(c, op.service.clone(), var.clone(), u, mut named)
+                if ts.len() > 0 {
                     env_known.insert((src, f.verb.clone(), f.call_line), true)
+                    break
                 }
             }
         }
@@ -624,30 +616,62 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
             let units = reach.get_cloned(src) ?? []
             for ui in units {
                 let u = c.units[ui.to_u64()]
-                let names = aws_env_expand(f.path.clone(), u)
-                for nm in names {
-                    if aws_store_name_ok(nm.clone()) {
-                        let tid = grafel.steps.entity_id("SCOPE.Datastore", nm.clone(), "", "")
-                        targets.push((Res { id: tid, sub: "table".clone(), name: nm.clone() }, u.stages.clone(), u.name.clone()))
+                if aws_expand_setting_path(f.path.clone(), aws_unit_values(c, u)) is .Some(names) {
+                    for nm in names {
+                        if aws_store_name_ok(nm.clone()) {
+                            let tid = grafel.steps.entity_id("SCOPE.Datastore", nm.clone(), "", "")
+                            targets.push((Res { id: tid, sub: "table".clone(), name: nm.clone() }, u.stages.clone(), u.name.clone()))
+                        }
                     }
                 }
             }
             if targets.len() == 0 { unknown_index += 1 }
         } else if aws_pure_env(f.path.clone()) is .Some(var) {
             let units = reach.get_cloned(src) ?? []
+            let given = false
             for ui in units {
                 let u = c.units[ui.to_u64()]
-                if u.vars.get_cloned(var.clone()) is .Some(list) {
-                    for b in list {
-                        let .Some(res) = c.res.get_view(b.res) else { continue }
-                        if res.sub != kind_of_service(service.clone()) { continue }
-                        targets.push((Res { id: res.id, sub: res.sub.clone(), name: res.name.clone() }, b.stages.clone(), u.name.clone()))
+                let ts = aws_env_targets(c, service.clone(), var.clone(), u, mut named)
+                if ts.len() > 0 { given = true }
+                for t in move ts { targets.push(t) }
+            }
+            if targets.len() == 0 && !given && aws_setting_service(service.clone())
+                && !fallback.contains((src, f.verb.clone(), f.call_line)) {
+                let folder = needs_service_folder(root.clone(), origin_path.clone(), mut svc_cache)
+                let t = aws_setting_res(service.clone(), f.path.clone(), folder, mut named)
+                if units.len() == 0 { targets.push((t, "-".clone(), "".clone())) }
+                else {
+                    for ui in units {
+                        let u = c.units[ui.to_u64()]
+                        targets.push((Res { id: t.id, sub: t.sub.clone(), name: t.name.clone() }, u.stages.clone(), u.name.clone()))
                     }
-                } else if u.texts.get_cloned(var.clone()) is .Some(list) {
-                    for v in list {
+                }
+            }
+        } else if aws_setting_path(f.path.clone()) {
+            let units = reach.get_cloned(src) ?? []
+            let given = false
+            for ui in units {
+                let u = c.units[ui.to_u64()]
+                let vals = aws_unit_values(c, u)
+                if aws_expand_setting_path(f.path.clone(), vals) is .Some(names) {
+                    let before = targets.len()
+                    for v in names {
                         if by_name(c, service.clone(), v, mut named) is .Some(t) {
                             targets.push((Res { id: t.id, sub: t.sub.clone(), name: t.name.clone() }, u.stages.clone(), u.name.clone()))
                         }
+                    }
+                    if targets.len() > before { given = true }
+                }
+            }
+            if targets.len() == 0 && !given && aws_setting_service(service.clone())
+                && !fallback.contains((src, f.verb.clone(), f.call_line)) {
+                let folder = needs_service_folder(root.clone(), origin_path.clone(), mut svc_cache)
+                let t = aws_setting_res(service.clone(), f.path.clone(), folder, mut named)
+                if units.len() == 0 { targets.push((t, "-".clone(), "".clone())) }
+                else {
+                    for ui in units {
+                        let u = c.units[ui.to_u64()]
+                        targets.push((Res { id: t.id, sub: t.sub.clone(), name: t.name.clone() }, u.stages.clone(), u.name.clone()))
                     }
                 }
             }

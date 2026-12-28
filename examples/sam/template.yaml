@@ -53,3 +53,31 @@ Resources:
           Type: Schedule
           Properties:
             Schedule: rate(5 minutes)
+  PayStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: pay-state-machine
+      Definition:
+        StartAt: Done
+        States:
+          Done:
+            Type: Succeed
+  UnknownStateMachine:
+    Type: AWS::StepFunctions::Activity
+    Properties:
+      Name: unknown-activity
+  UnknownBucket:
+    Type: AWS::S3::AccessPoint
+    Properties:
+      Bucket: unknown-access
+  PaymentsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/payments
+      Handler: app.handler
+      Runtime: python3.12
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !GetAtt PayStateMachine.Arn
+          DEFAULT_MACHINE_ARN: !GetAtt UnknownStateMachine.Arn
+          MISSING_BUCKET_ARN: !GetAtt UnknownBucket.Arn

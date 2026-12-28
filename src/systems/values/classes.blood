@@ -146,6 +146,21 @@ pub fn expr_type_name(ix: Index, mut ld: Loaded, fsi: u32, fi: u32, node: u32) -
     need(mut ld, ix, fsi)
     let t = at(mut ld, ix, fsi).tree
     let k = tree_kind(t, node)
+    if k == KIND_MEMBER {
+        let dp = match dotted(t, node) { .Some(x) => x, .None => return .None }
+        if dp.starts_with("this.") || dp.starts_with("self.") {
+            let fld = dp[5..dp.len()].clone()
+            if fld != "" && !fld.contains(".") {
+                let cls = enclosing_cls(ix, mut ld, fsi, fi)
+                if cls != NONE {
+                    need(mut ld, ix, fsi)
+                    let ty = ld.ms[ld.slot[fsi.to_u64()].to_u64()].classes[cls.to_u64()].types.get_cloned(fld) ?? ""
+                    if ty != "" { return .Some(ty) }
+                }
+            }
+        }
+        return .None
+    }
     if k != KIND_NAME { return .None }
     let name = tree_name(t, node)
     let a = fi

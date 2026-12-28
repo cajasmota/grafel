@@ -1,0 +1,91 @@
+/// Setting names in AWS addresses: where they stand and what a known environment gives them.
+namespace grafel.values
+pub fn aws_both(a: [u8], b: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(a)
+    out.push_bytes(b)
+    out
+}
+fn aws_env_name_ok(name: str) -> bool {
+    if name == "" { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128
+        if !ok { return false }
+    }
+    true
+}
+fn aws_pure_env(path: str) -> Option<str> {
+    if path.len() < 4 || path.byte(0) != '$' || path.byte(1) != '{' || path.byte(path.len() - 1) != '}' { return .None }
+    let name = path[2..path.len() - 1].clone()
+    if !aws_env_name_ok(name.clone()) { return .None }
+    .Some(name)
+}
+fn aws_store_name_ok(name: str) -> bool {
+    if !needs_store_index_ok(name.clone()) { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b <= 32 || b == '/' || b == '?' || b == '#' || b == '$' || b == '{' || b == '}' { return false }
+    }
+    true
+}
+/// The services whose resource is named by a setting when nothing knows it.
+fn aws_setting_service(service: str) -> bool {
+    service == "s3" || service == "sqs" || service == "sns" || service == "dynamodb"
+}
+/// True when the path has a setting and no unknown `{}` part.
+fn aws_setting_path(path: str) -> bool {
+    let n = path.len()
+    let i: u64 = 0
+    let has = false
+    while i < n {
+        let b = path.byte(i)
+        if b == '$' && i + 1 < n && path.byte(i + 1) == '{' {
+            let j = i + 2
+            while j < n && path.byte(j) != '}' { j += 1 }
+            if j >= n || !aws_env_name_ok(path[i + 2..j].clone()) { return false }
+            has = true
+            i = j + 1
+        } else if b == '{' || b == '}' {
+            return false
+        } else {
+            i += 1
+        }
+    }
+    has
+}
+/// Every text the path can be when its settings take values from the environment.
+fn aws_expand_setting_path(path: str, values: Map<str, Vec<str>>) -> Option<Vec<str>> {
+    let out: Vec<str> = ["".clone()]
+    let n = path.len()
+    let i: u64 = 0
+    while i < n {
+        if path.byte(i) == '$' && i + 1 < n && path.byte(i + 1) == '{' {
+            let j = i + 2
+            while j < n && path.byte(j) != '}' { j += 1 }
+            if j >= n { return .None }
+            let name = path[i + 2..j].clone()
+            let vals = values.get_cloned(name) ?? []
+            if vals.len() == 0 { return .None }
+            let next: Vec<str> = []
+            for oi in 0..out.len() {
+                for vi in 0..vals.len() { next.push("${out[oi]}${vals[vi]}") }
+            }
+            if next.len() > 64 { return .None }
+            out = next
+            i = j + 1
+        } else {
+            let j = i
+            while j < n {
+                if path.byte(j) == '$' && j + 1 < n && path.byte(j + 1) == '{' { break }
+                j += 1
+            }
+            let piece = path[i..j].clone()
+            let next: Vec<str> = []
+            for oi in 0..out.len() { next.push("${out[oi]}${piece}") }
+            out = next
+            i = j
+        }
+    }
+    .Some(out)
+}

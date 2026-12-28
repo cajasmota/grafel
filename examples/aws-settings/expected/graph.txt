@@ -1,0 +1,167 @@
+ConfigFilesService.constructor -CALLS-> outside ext:@nestjs/config.ConfigService.get  :14
+ConfigFilesService.load -CALLS-> outside ext:@aws-sdk/client-s3.S3Client.send  :20
+ConfigFilesService.load -READS-> s3:${AWS_BUCKET_NAME}  :19
+ConfigFilesService.send -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :24
+ConfigFilesService.send -SENDS_TO-> orders  :24
+Edges.__init__ -CALLS-> outside ext:boto3.client  :7
+Edges.either -CALLS-> outside ext:os.getenv  :10
+Edges.either -READS-> s3:${BUCKET_A}  :11
+Edges.either -READS-> s3:${BUCKET_B}  :11
+Files.__init__ -CALLS-> outside ext:boto3.client  :7
+Files.__init__ -CALLS-> outside ext:os.getenv  :8
+Files.load -READS-> s3:${AWS_BUCKET_NAME}  :13
+Files.store -WRITES-> s3:${AWS_BUCKET_NAME}  :16
+FilesService.constructor -CALLS-> outside ext:@nestjs/config.ConfigService.getOrThrow  :11
+FilesService.save -CALLS-> outside ext:@aws-sdk/client-s3.S3Client.send  :15
+FilesService.save -WRITES-> s3:${AWS_S3_BUCKET}  :15
+S3Helper.__init__ -CALLS-> outside ext:dotenv.load_dotenv  :10
+S3Helper.__init__ -CALLS-> outside ext:os.getenv  :11
+S3Helper.download -READS-> s3:${AWS_BUCKET_NAME}  :26
+S3Helper.download_obj -READS-> s3:${AWS_BUCKET_NAME}  :29
+S3Helper.read_file -READS-> s3:${AWS_BUCKET_NAME}  :17
+S3Helper.upload -WRITES-> s3:${AWS_BUCKET_NAME}  :20
+S3Helper.upload_obj -WRITES-> s3:${AWS_BUCKET_NAME}  :23
+config.service.ts -IMPORTS-> outside ext:@aws-sdk/client-s3  :1
+config.service.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
+config.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
+config.service.ts -IMPORTS-> outside ext:@nestjs/config  :1
+download -READS-> s3:${DJANGO_BUCKET}  :13
+edges.py -IMPORTS-> outside ext:boto3  :1
+edges.py -IMPORTS-> outside ext:os  :1
+enqueue -CALLS-> outside ext:@aws-sdk/client-sqs.SQSClient.send  :6
+enqueue -SENDS_TO-> sqs:${STAGE}-orders  :6
+fact ConfigFilesService.load file = web/src/config.service.ts
+fact ConfigFilesService.send file = web/src/config.service.ts
+fact Edges.either calls left out = 1
+fact Edges.either file = shop/edges.py
+fact Edges.raw calls left out = 1
+fact Files.load calls left out = 1
+fact Files.load file = shop/files.py
+fact Files.store calls left out = 1
+fact Files.store file = shop/files.py
+fact FilesService.save file = web/src/files.service.ts
+fact S3Helper.download calls left out = 1
+fact S3Helper.download file = shop/helper.py
+fact S3Helper.download_obj calls left out = 1
+fact S3Helper.download_obj file = shop/helper.py
+fact S3Helper.read_file calls left out = 1
+fact S3Helper.read_file file = shop/helper.py
+fact S3Helper.upload calls left out = 1
+fact S3Helper.upload file = shop/helper.py
+fact S3Helper.upload_obj calls left out = 1
+fact S3Helper.upload_obj file = shop/helper.py
+fact download calls left out = 1
+fact download file = shop/jobs.py
+fact dynamodb:${DJANGO_TABLE} origin = named
+fact dynamodb:${DJANGO_TABLE} qname = cdk:setting:shop:table:dynamodb:${DJANGO_TABLE}
+fact enqueue file = web/src/queue.service.ts
+fact known file = web/src/shared.service.ts
+fact known-bucket origin = named
+fact known-bucket qname = cdk:name:bucket:known-bucket
+fact orders origin = named
+fact orders qname = cdk:name:queue:orders
+fact remove file = web/src/shared.service.ts
+fact s3:${AWS_BUCKET_NAME} origin = named
+fact s3:${AWS_BUCKET_NAME} origin = named
+fact s3:${AWS_BUCKET_NAME} qname = cdk:setting:shop:bucket:s3:${AWS_BUCKET_NAME}
+fact s3:${AWS_BUCKET_NAME} qname = cdk:setting:web:bucket:s3:${AWS_BUCKET_NAME}
+fact s3:${AWS_S3_BUCKET} origin = named
+fact s3:${AWS_S3_BUCKET} qname = cdk:setting:web:bucket:s3:${AWS_S3_BUCKET}
+fact s3:${BUCKET_A} origin = named
+fact s3:${BUCKET_A} qname = cdk:setting:shop:bucket:s3:${BUCKET_A}
+fact s3:${BUCKET_B} origin = named
+fact s3:${BUCKET_B} qname = cdk:setting:shop:bucket:s3:${BUCKET_B}
+fact s3:${DJANGO_BUCKET} origin = named
+fact s3:${DJANGO_BUCKET} qname = cdk:setting:shop:bucket:s3:${DJANGO_BUCKET}
+fact save calls left out = 1
+fact save file = shop/jobs.py
+fact settings.py calls left out = 1
+fact sqs:${STAGE}-orders origin = named
+fact sqs:${STAGE}-orders qname = cdk:setting:web:queue:sqs:${STAGE}-orders
+field ConfigFilesService.bucket: -  :7
+field ConfigFilesService.config: -  :7
+field ConfigFilesService.queue: -  :7
+field ConfigFilesService.s3: -  :7
+field ConfigFilesService.sqs: -  :7
+field Edges.client: -  :5
+field Files.bucket: -  :5
+field Files.client: -  :5
+field FilesService.bucket: -  :6
+field FilesService.config: -  :6
+field FilesService.s3: -  :6
+field S3Helper._s3_client: -  :6
+field S3Helper.bucket_name: -  :6
+field S3Helper.s3_client: -  :6
+field jobs.py.ddb: -  :0
+field jobs.py.s3: -  :0
+field queue.service.ts.sqs: -  :0
+field settings.py.BUCKET: -  :0
+field settings.py.TABLE: -  :0
+field shared.service.ts.s3: -  :0
+file config.service.ts  -:0
+file edges.py  -:0
+file files.py  -:0
+file files.service.ts  -:0
+file helper.py  -:0
+file jobs.py  -:0
+file queue.service.ts  -:0
+file settings.py  -:0
+file shared.service.ts  -:0
+files.py -IMPORTS-> outside ext:boto3  :1
+files.py -IMPORTS-> outside ext:os  :1
+files.service.ts -IMPORTS-> outside ext:@aws-sdk/client-s3  :1
+files.service.ts -IMPORTS-> outside ext:@nestjs/common  :1
+files.service.ts -IMPORTS-> outside ext:@nestjs/config  :1
+function ConfigFilesService.constructor  web/src/config.service.ts:13
+function ConfigFilesService.load  web/src/config.service.ts:18
+function ConfigFilesService.send  web/src/config.service.ts:23
+function Edges.__init__  shop/edges.py:6
+function Edges.either  shop/edges.py:9
+function Edges.raw  shop/edges.py:13
+function Files.__init__  shop/files.py:6
+function Files.load  shop/files.py:10
+function Files.store  shop/files.py:15
+function FilesService.constructor  web/src/files.service.ts:10
+function FilesService.save  web/src/files.service.ts:14
+function S3Helper.__init__  shop/helper.py:9
+function S3Helper.download  shop/helper.py:25
+function S3Helper.download_obj  shop/helper.py:28
+function S3Helper.read_file  shop/helper.py:14
+function S3Helper.upload  shop/helper.py:19
+function S3Helper.upload_obj  shop/helper.py:22
+function download  shop/jobs.py:12
+function enqueue  web/src/queue.service.ts:5
+function known  web/src/shared.service.ts:10
+function remove  web/src/shared.service.ts:5
+function save  shop/jobs.py:8
+helper.py -CALLS-> outside ext:boto3.client  :7
+helper.py -CALLS-> outside ext:os.getenv  :7
+helper.py -IMPORTS-> outside ext:boto3  :1
+helper.py -IMPORTS-> outside ext:dotenv  :1
+helper.py -IMPORTS-> outside ext:os  :1
+jobs.py -CALLS-> outside ext:boto3.client  :4
+jobs.py -IMPORTS-> outside ext:boto3  :1
+jobs.py -IMPORTS-> outside ext:django.conf  :1
+known -CALLS-> outside ext:@aws-sdk/client-s3.S3Client.send  :12
+known -WRITES-> known-bucket  :12
+queue.service.ts -IMPORTS-> outside ext:@aws-sdk/client-sqs  :1
+remove -CALLS-> outside ext:@aws-sdk/client-s3.S3Client.send  :7
+remove -WRITES-> s3:${AWS_BUCKET_NAME}  :7
+save -WRITES-> dynamodb:${DJANGO_TABLE}  :9
+settings.py -IMPORTS-> outside ext:os  :1
+shared.service.ts -IMPORTS-> outside ext:@aws-sdk/client-s3  :1
+table dynamodb:${DJANGO_TABLE}  -:0
+table known-bucket  -:0
+table s3:${AWS_BUCKET_NAME}  -:0
+table s3:${AWS_BUCKET_NAME}  -:0
+table s3:${AWS_S3_BUCKET}  -:0
+table s3:${BUCKET_A}  -:0
+table s3:${BUCKET_B}  -:0
+table s3:${DJANGO_BUCKET}  -:0
+topic orders  -:0
+topic sqs:${STAGE}-orders  -:0
+type ConfigFilesService  web/src/config.service.ts:7
+type Edges  shop/edges.py:5
+type Files  shop/files.py:5
+type FilesService  web/src/files.service.ts:6
+type S3Helper  shop/helper.py:6

@@ -465,6 +465,8 @@ REPORTS_BUCKET=DataStack/Reports.bucketName
 fact dailyReportSchedule app = infra/bin/shop.ts
 fact dailyReportSchedule path = ReportsStack/dailyReportSchedule
 fact dailyReportSchedule stages = ?
+fact dynamodb:${ARCHIVE_TABLE} origin = named
+fact dynamodb:${ARCHIVE_TABLE} qname = cdk:setting:infra:table:dynamodb:${ARCHIVE_TABLE}
 fact exporter app = infra/bin/shop.ts
 fact exporter maybe = ?
 fact exporter note = default-entry
@@ -538,6 +540,8 @@ fact partner-feed origin = imported
 fact partner-feed path = OrdersStack/PartnerFeed
 fact partner-feed physical = arn:aws:sqs:eu-west-1:111111111111:partner-feed
 fact partner-feed stages = ?
+fact s3:${BOUNCE_BUCKET} origin = named
+fact s3:${BOUNCE_BUCKET} qname = cdk:setting:.:bucket:s3:${BOUNCE_BUCKET}
 fact shop.ts calls left out = 1
 fact weeklyReport/Fn app = infra/bin/shop.ts
 fact weeklyReport/Fn file = infra/lib/reports-stack.ts
@@ -813,8 +817,10 @@ handler -CALLS-> outside ext:json.dumps  :16
 handler -CALLS-> outside ext:json.loads  :15
 handler -CALLS-> outside ext:os.environ.get  :13
 handler -READS-> Reports  :9
+handler -READS-> dynamodb:${ARCHIVE_TABLE}  :11
 handler -SENDS_TO-> Alerts  :18
 handler -WRITES-> AuditTable  :16
+handler -WRITES-> s3:${BOUNCE_BUCKET}  :20
 job Checkout/Fn  infra/lib/constructs/go-service.ts:18
 job Fulfilment/Handler/Fn  infra/lib/constructs/go-service.ts:18
 job GetOrder  infra/lib/orders-stack.ts:77
@@ -1037,7 +1043,9 @@ table OrdersTable  infra/lib/data-stack.ts:19
 table Reports  infra/lib/data-stack.ts:37
 table StockTable  infra/lib/data-stack.ts:30
 table Uploads  infra/lib/reports-stack.ts:31
+table dynamodb:${ARCHIVE_TABLE}  -:0
 table legacy-catalog  infra/lib/orders-stack.ts:42
+table s3:${BOUNCE_BUCKET}  -:0
 topic Alerts  infra/lib/notifications-stack.ts:32
 topic Fulfilment/DeadLetters  infra/lib/constructs/queued-function.ts:23
 topic Fulfilment/Queue  infra/lib/constructs/queued-function.ts:24
