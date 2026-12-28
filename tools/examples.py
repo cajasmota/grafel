@@ -166,6 +166,8 @@ def linked_lines(folder):
     with open(log, encoding="utf-8", errors="replace") as f: return [l for l in f.read().splitlines() if " linked " in l]
 
 
+SHORT = set()  # the examples after --short get three of the edits: a comment, a function, a comment at the top
+
 def edit_one(name):
     """Edits a copy of the project several times. After each edit the index that was edited must equal an index made fresh: the graph and the search rows by path."""
     src = project(name); tmp = tempfile.mkdtemp(prefix="grafel-edit-")
@@ -229,6 +231,7 @@ def edit_one(name):
                  (f"{FILL}/fill0 no longer calls fill1", without_call, True, True),
                  (f"a comment at the end of {FILL}/fill0 after that", comment_fill0, True, True)]
         for k, (label, step, edit_step, quiet) in enumerate(steps if srcs else [], 1):
+            if name in SHORT and k not in (1, 3, 4): continue
             if step() is False: continue
             run("git", "add", "-A", cwd=p)
             ok_fresh, want = index(f"{tmp}/j{k}")
@@ -241,7 +244,7 @@ def edit_one(name):
                 log = open(f"{tmp}/i/index.log", encoding="utf-8", errors="replace").read()
                 if "needs: run" in log: return name, "differs", f"{label}: the log says needs: run\n"
         # The first two documents: the first gets a copy that gives a link, the second is emptied. Each is checked like a source edit.
-        doc_edits = list(zip(docs[:2], (doc_add, doc_empty)))
+        doc_edits = [] if name in SHORT else list(zip(docs[:2], (doc_add, doc_empty)))
         before, changed = dump(f"{tmp}/i/graph.db"), []
         for k, (rel, change) in enumerate(doc_edits, len(steps) + 1):
             with open(f"{p}/{rel}", encoding="utf-8", newline="") as f: text = f.read()
@@ -398,12 +401,17 @@ def rules_one(name):
 
 
 def main(a):
+    short = a[a.index("--short") + 1:] if "--short" in a else []; full = a[:a.index("--short")] if short else a
+    a = [x for x in a if x != "--short"]
     write, edit, cst, rules = "--write" in a, "--edit" in a, "--cost" in a, "--rules" in a
     words = [x for x in a if x not in ("--write", "--edit", "--cost", "--rules")]; t0 = time.time()
     if write and not words: print("--write needs a name"); return 2
     if write and edit: print("--write and --edit do not go together"); return 2
     names = all_names(); names = [n for n in names if not words or any(named(n, w) for w in words)]
     if not names: print("no such example"); return 1
+    if short:
+        wide = [x for x in full if not x.startswith("--") and x not in short]
+        SHORT.update(n for n in names if any(named(n, w) for w in short) and not any(named(n, w) for w in wide))
     if rules:
         tables = rule_tables()
         with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("EXAMPLES_JOBS", "6"))) as e: R = list(e.map(rules_one, names))

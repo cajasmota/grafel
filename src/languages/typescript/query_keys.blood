@@ -477,15 +477,17 @@ fn build_queries(mut r: R, p: Plan, rules: [grafel.rules.Rule], mut counts: Map<
         for fi in 0..r.p.files.len().to_u32() {
             let rows = rows_of(r, fi)?
             let mark = enter(mut r, fi)?
+            let used = false
             for i in 0..rows.len() {
                 if rows[i].k != 'C' { continue }
                 let name = std.text.from_utf8_lossy(rows[i].a.clone())
                 let alias_lib = binding(r, fi, name.clone()).lib
                 let method_hit = query_rule_has_method(qr, 0, name.clone()) || query_rule_has_method(qr, 1, name.clone())
                 let alias_hit = alias_lib != "" && (query_rule_imports_method(qr, 0, alias_lib.clone()) || query_rule_imports_method(qr, 1, alias_lib.clone()))
-                leave(mut r, mark)
-                if method_hit || alias_hit { fail grafel.wire.Corrupt { at: 0 } }
+                if method_hit || alias_hit { used = true; break }
             }
+            leave(mut r, mark)
+            if used { fail grafel.wire.Corrupt { at: 0 } }
         }
         return QueryCtx { rules: qr, entries, active: false }
     }
