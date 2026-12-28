@@ -201,46 +201,26 @@ fn class_has_decorator(meta: DataMeta, tid: u32, want: [str]) -> bool {
     false
 }
 
-fn shared_folders(a: str, b: str) -> u64 {
-    if a == "" || b == "" { return 0 }
-    let ap = a.split("/")
-    let bp = b.split("/")
-    let n = if ap.len() < bp.len() { ap.len() } else { bp.len() }
-    let count: u64 = 0
-    for i in 0..n {
-        if ap[i] != bp[i] { break }
-        count += 1
-    }
-    count
-}
-
 fn link_named_class(mut r: R, p: Plan, meta: DataMeta, rules: [grafel.rules.Rule], x: grafel.wire.Row, e: [u8],
     bits: grafel.wire.Parts, from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let .Some(name) = first_arg_text(e, bits)? else { return }
     let .Some(cands) = meta.classes.get_cloned(name.clone()) else { return }
-    let caller = grafel.files.parent(r.p.files[r.fi.to_u64()].path.clone())
+    let caller = r.p.files[r.fi.to_u64()].path.clone()
     for ri in 0..rules.len() {
         let rule = rules[ri]
         if rule.on != "call" || rule.names_class.len() == 0 { continue }
-        let best: u32 = grafel.types.NONE
-        let best_score: u64 = 0
-        let tied = false
+        let paths: Vec<str> = []
+        let ids: Vec<u32> = []
         for i in 0..cands.len() {
             let tid = cands[i]
             if !class_has_decorator(meta, tid, rule.names_class) { continue }
             let cf = r.p.types[tid.to_u64()].file
-            let cdir = grafel.files.parent(r.p.files[cf.to_u64()].path.clone())
-            let score = shared_folders(caller.clone(), cdir)
-            if best == grafel.types.NONE || score > best_score {
-                best = tid
-                best_score = score
-                tied = false
-            } else if score == best_score {
-                tied = true
-            }
+            paths.push(r.p.files[cf.to_u64()].path.clone())
+            ids.push(tid)
         }
-        if best == grafel.types.NONE || tied { continue }
+        let .Some(hit) = grafel.facts.nearest(paths.view_of(), caller.clone()) else { continue }
+        let best = ids[hit]
         let matched = false
         for ei in 0..rule.emit.len() {
             let em = rule.emit[ei]

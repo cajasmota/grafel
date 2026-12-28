@@ -20,85 +20,8 @@ pub fn name_in(text: str) -> str {
     s[a..z].clone()
 }
 
-fn segments(dir: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for s in dir.split("/") {
-        if s != "" { out.push(s.clone()) }
-    }
-    out
-}
-
-/// How many folders two folders have at the start in common.
-fn shared_folders(a: str, b: str) -> u64 {
-    let pa = segments(a)
-    let pb = segments(b)
-    let n = if pa.len() < pb.len() { pa.len() } else { pb.len() }
-    let k: u64 = 0
-    while k < n && pa[k] == pb[k] { k += 1 }
-    k
-}
-
-/// The file of `cands` that shares the longest folder path with `from`; two that are as near: none.
-pub fn pick_file(cands: [str], from: str) -> Option<str> {
-    if cands.len() == 0 { return .None }
-    if cands.len() == 1 { return .Some(cands[0].clone()) }
-    let best: Option<str> = .None
-    let best_len: i64 = -1
-    let tie = false
-    let from_dir = grafel.files.parent(from.clone())
-    for c in cands {
-        let d = shared_folders(grafel.files.parent(c.clone()), from_dir.clone()).to_i64()
-        if d > best_len {
-            best_len = d
-            best = .Some(c.clone())
-            tie = false
-        } else if d == best_len {
-            tie = true
-        }
-    }
-    if tie { .None } else { best }
-}
-
-fn file_base(rel: str) -> str {
-    let i = rel.len()
-    while i > 0 {
-        i -= 1
-        if rel.byte(i) == '/' { return rel[i + 1..rel.len()].clone() }
-    }
-    rel.clone()
-}
-
-fn files_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
-
-fn files_put_entity(mut out: std.bytes.Bytes, kind: str, name: str, file: str, sub: str) {
-    let body = std.bytes.Bytes.new()
-    for s in [kind.clone(), name.clone(), file.clone(), "".clone(), sub.clone(), "".clone(), grafel.languages.docs_slot_lang(), "".clone()] {
-        files_text(mut body, s)
-    }
-    grafel.wire.put_uvarint(mut body, 0)
-    grafel.wire.put_uvarint(mut body, 0)
-    grafel.wire.put_uvarint(mut body, 0)
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-
-fn files_put_link(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], kind: str, line: u32) {
-    let body = std.bytes.Bytes.new()
-    body.push_bytes(from)
-    body.push_bytes(to)
-    files_text(mut body, kind)
-    files_text(mut body, "".clone())
-    grafel.wire.put_uvarint(mut body, 2)
-    files_text(mut body, "bound".clone())
-    files_text(mut body, "cdk".clone())
-    files_text(mut body, "line".clone())
-    files_text(mut body, "${line}")
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-
 fn file_id(rel: str) -> [u8; 16] {
-    grafel.steps.entity_id("SCOPE.Component", file_base(rel.clone()), rel, "")
+    grafel.steps.entity_id("SCOPE.Component", grafel.text.after_last(rel.clone(), '/'), rel, "")
 }
 
 fn table_id(name: str) -> [u8; 16] {
@@ -149,10 +72,14 @@ pub fn files_write(root: str, rules: [FRule], names: [str], out: str) -> grafel.
     }
     let ents = std.bytes.Bytes.new()
     let links = std.bytes.Bytes.new()
-    for rel in read_ok.clone() { files_put_entity(mut ents, "SCOPE.Component", file_base(rel.clone()), rel.clone(), "file") }
+    for rel in read_ok.clone() {
+        let props: Vec<(str, str)> = []
+        grafel.facts.put_entity(mut ents, "SCOPE.Component", grafel.text.after_last(rel.clone(), '/'), rel.clone(), "", "file",
+            grafel.languages.docs_slot_lang(), 0, move props)
+    }
     let by_base: Map<str, Vec<str>> = []
     for rel in read_ok.clone() {
-        let b = file_base(rel.clone())
+        let b = grafel.text.after_last(rel.clone(), '/')
         let list: Vec<str> = by_base.get_cloned(b.clone()) ?? []
         list.push(rel.clone())
         by_base.insert(b, list)
@@ -161,14 +88,17 @@ pub fn files_write(root: str, rules: [FRule], names: [str], out: str) -> grafel.
     for r in tables {
         if !table_done.contains(r.table.clone()) {
             table_done.insert(r.table.clone(), true)
-            files_put_entity(mut ents, "SCOPE.Datastore", r.table.clone(), "", "table")
+            let props: Vec<(str, str)> = []
+            grafel.facts.put_entity(mut ents, "SCOPE.Datastore", r.table.clone(), "", "", "table",
+                grafel.languages.docs_slot_lang(), 0, move props)
         }
-        files_put_link(mut links, file_id(r.from.clone()), table_id(r.table.clone()), r.kind.clone(), r.line)
+        grafel.facts.put_link(mut links, file_id(r.from.clone()), table_id(r.table.clone()), r.kind.clone(), "cdk", r.line)
     }
     for r in refs {
         let cands: Vec<str> = by_base.get_cloned(name_in(r.value.clone())) ?? []
-        if pick_file(cands.view_of(), r.from.clone()) is .Some(target) {
-            files_put_link(mut links, file_id(r.from.clone()), file_id(target), r.kind.clone(), r.line)
+        if grafel.facts.nearest(cands.view_of(), r.from.clone()) is .Some(i) {
+            let target = cands[i].clone()
+            grafel.facts.put_link(mut links, file_id(r.from.clone()), file_id(target), r.kind.clone(), "cdk", r.line)
         }
     }
     open.sort_by { a, b => a.cmp(b) }

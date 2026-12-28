@@ -531,39 +531,6 @@ fn docs_read_lean(path: str, mut code: Map<str, Vec<[u8; 16]>>, mut seen: Map<st
 
 fn docs_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
 
-fn docs_put_entity(mut out: std.bytes.Bytes, kind: str, name: str, file: str, qname: str, sub: str, line: u32,
-    move props: Vec<(str, str)>)
-{
-    let sorted = props
-    if sorted.len() > 1 { sorted.sort_by { a, b => a.0.cmp(b.0) } }
-    let body = std.bytes.Bytes.new()
-    for s in [kind.clone(), name.clone(), file.clone(), qname.clone(), sub.clone(), "", grafel.languages.docs_slot_lang(), ""] { docs_text(mut body, s) }
-    grafel.wire.put_uvarint(mut body, line.to_u64())
-    grafel.wire.put_uvarint(mut body, 0)
-    grafel.wire.put_uvarint(mut body, sorted.len())
-    for p in sorted {
-        docs_text(mut body, p.0)
-        docs_text(mut body, p.1)
-    }
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-
-fn docs_put_link(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], kind: str, how: str, line: u32) {
-    let body = std.bytes.Bytes.new()
-    body.push_bytes(from)
-    body.push_bytes(to)
-    docs_text(mut body, kind)
-    docs_text(mut body, "")
-    grafel.wire.put_uvarint(mut body, 2)
-    docs_text(mut body, "bound")
-    docs_text(mut body, how)
-    docs_text(mut body, "line")
-    docs_text(mut body, "$line")
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-
 fn docs_lines_bytes(lines: [str]) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
     for l in lines {
@@ -650,16 +617,17 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
                 let hx = grafel.wire.hex(id)
                 if !seen_ent.contains(hx.clone()) {
                     seen_ent.insert(hx, true)
-                    docs_put_entity(mut ents, "http_endpoint_definition", ep.name.clone(), ep.file.clone(), "", "route", ep.line, move props)
+                    grafel.facts.put_entity(mut ents, "http_endpoint_definition", ep.name.clone(), ep.file.clone(), "", "route",
+                        grafel.languages.docs_slot_lang(), ep.line, move props)
                     n_ents += 1
                 }
                 if runs is .Some(tid) {
-                    docs_put_link(mut links, id, tid, "RUNS", "cdk", ep.line)
+                    grafel.facts.put_link(mut links, id, tid, "RUNS", "cdk", ep.line)
                     n_links += 1
                 }
                 if code.get_cloned("${ep.verb}\n${ep.norm}") is .Some(ids) {
                     if ids.len() == 1 {
-                        docs_put_link(mut links, id, ids[0], "ROUTES_TO", "cdk", ep.line)
+                        grafel.facts.put_link(mut links, id, ids[0], "ROUTES_TO", "cdk", ep.line)
                         n_links += 1
                     }
                 }

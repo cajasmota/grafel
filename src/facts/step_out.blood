@@ -1,0 +1,89 @@
+/// Writing `entities.facts` and `links.facts` for the steps, and the nearest path by shared folders.
+namespace grafel.facts
+
+priv fn segments(dir: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in dir.split("/") {
+        if s != "" { out.push(s.clone()) }
+    }
+    out
+}
+
+/// How many folders two folders have at the start in common.
+priv fn shared_folders(a: str, b: str) -> u64 {
+    let pa = segments(a)
+    let pb = segments(b)
+    let n = if pa.len() < pb.len() { pa.len() } else { pb.len() }
+    let k: u64 = 0
+    while k < n && pa[k] == pb[k] { k += 1 }
+    k
+}
+
+/// The place of the path that shares the longest folder path with `from`; none when two are equally near.
+pub fn nearest(cands: [str], from: str) -> Option<u64> {
+    if cands.len() == 0 { return .None }
+    if cands.len() == 1 { return .Some(0) }
+    let from_dir = grafel.files.parent(from.clone())
+    let best: Option<u64> = .None
+    let best_len: i64 = -1
+    let tie = false
+    for i in 0..cands.len() {
+        let d = shared_folders(grafel.files.parent(cands[i].clone()), from_dir.clone()).to_i64()
+        if d > best_len {
+            best_len = d
+            best = .Some(i)
+            tie = false
+        } else if d == best_len {
+            tie = true
+        }
+    }
+    if tie { .None } else { best }
+}
+
+/// Writes one entity frame: eight strings, line and end, then the properties sorted by key.
+pub fn put_entity(mut out: std.bytes.Bytes, kind: str, name: str, file: str, qname: str, sub: str,
+    lang: str, line: u32, move props: Vec<(str, str)>)
+{
+    let sorted = props
+    if sorted.len() > 1 { sorted.sort_by { a, b => a.0.cmp(b.0) } }
+    let body = std.bytes.Bytes.new()
+    for s in [kind.clone(), name.clone(), file.clone(), qname.clone(), sub.clone(), "".clone(), lang.clone(), "".clone()] {
+        grafel.wire.put_str(mut body, std.bytes.of_str(s))
+    }
+    grafel.wire.put_uvarint(mut body, line.to_u64())
+    grafel.wire.put_uvarint(mut body, 0)
+    grafel.wire.put_uvarint(mut body, sorted.len())
+    for p in sorted {
+        grafel.wire.put_str(mut body, std.bytes.of_str(p.0))
+        grafel.wire.put_str(mut body, std.bytes.of_str(p.1))
+    }
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+/// Writes one link frame with its two properties: bound (`how`) and line.
+pub fn put_link(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], kind: str, how: str, line: u32) {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(from)
+    body.push_bytes(to)
+    grafel.wire.put_str(mut body, std.bytes.of_str(kind))
+    grafel.wire.put_str(mut body, b"")
+    grafel.wire.put_uvarint(mut body, 2)
+    grafel.wire.put_str(mut body, b"bound")
+    grafel.wire.put_str(mut body, std.bytes.of_str(how))
+    grafel.wire.put_str(mut body, b"line")
+    grafel.wire.put_str(mut body, std.bytes.of_str("$line"))
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+test "nearest takes the longest shared folder path, none on a tie" {
+    let near = nearest(["src/a/x.ts", "src/b/y.ts"], "src/a/main.ts")
+    assert near == .Some(0)
+    let tie = nearest(["src/a/y.ts", "src/a/sub/x.ts"], "src/a/main.ts")
+    assert tie == .None
+    let one = nearest(["src/a/x.ts"], "src/main.ts")
+    assert one == .Some(0)
+    let none: Vec<str> = []
+    assert nearest(none.view_of(), "src/main.ts") == .None
+}

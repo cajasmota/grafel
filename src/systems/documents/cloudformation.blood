@@ -185,7 +185,8 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
             let ekey = grafel.wire.hex(r.entity)
             if !seen_ent.contains(ekey.clone()) {
                 seen_ent.insert(ekey, true)
-                docs_put_entity(mut ents, gk, logical.clone(), rel.clone(), r.qname.clone(), r.kind.clone(), r.line, move text_props)
+                grafel.facts.put_entity(mut ents, gk, logical.clone(), rel.clone(), r.qname.clone(), r.kind.clone(),
+                    grafel.languages.docs_slot_lang(), r.line, move text_props)
                 mut_ent += 1
             }
         }

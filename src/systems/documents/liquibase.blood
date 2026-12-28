@@ -119,7 +119,8 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
         props.push(("created", tb.created.clone()))
         props.push(("changed", tb.changed.clone()))
         if tb.schema != "" { props.push(("schema", tb.schema.clone())) }
-        docs_put_entity(mut ents, "SCOPE.Datastore", k, "", "", "table", tb.line, move props)
+        grafel.facts.put_entity(mut ents, "SCOPE.Datastore", k, "", "", "table",
+            grafel.languages.docs_slot_lang(), tb.line, move props)
     }
     let mut_open = mut_st.open
     mut_open.sort_by { a, b => a.cmp(b) }

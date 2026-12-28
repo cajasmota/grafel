@@ -20,20 +20,6 @@ fn tpl_norm(p: str) -> str {
     std.text.join(out, "/")
 }
 
-fn tpl_base(path: str) -> str {
-    let slash = tpl_last(path.clone(), '/')
-    if slash < path.len() { path[slash + 1..path.len()].clone() } else { path.clone() }
-}
-
-fn tpl_last(s: str, ch: u8) -> u64 {
-    let i = s.len()
-    while i > 0 {
-        i -= 1
-        if s.byte(i) == ch { return i }
-    }
-    s.len()
-}
-
 fn tpl_find(s: str, ch: u8) -> u64 {
     let i: u64 = 0
     while i < s.len() {
@@ -129,40 +115,14 @@ fn tpl_add_sel(mut m: Map<(u8, str), Vec<i64>>, kind: u8, name: str, id: i64) {
     m.insert(key, list)
 }
 
-fn tpl_shared_len(a: str, b: str) -> u64 {
-    if a == b { return a.len() + 1 }
-    let pa = a.split("/")
-    let pb = b.split("/")
-    let n = if pa.len() < pb.len() { pa.len() } else { pb.len() }
-    let total: u64 = 0
-    let i: u64 = 0
-    while i < n {
-        if pa[i] != pb[i] { break }
-        total += pa[i].len() + 1
-        i += 1
-    }
-    total
-}
-
-fn tpl_pick(m: Map<(u8, str), Vec<i64>>, files: Map<i64, str>, kind: u8, name: str, tdir: str) -> Option<i64> {
+fn tpl_pick(m: Map<(u8, str), Vec<i64>>, files: Map<i64, str>, kind: u8, name: str, from: str) -> Option<i64> {
     let .Some(ids) = m.get_cloned((kind, name.clone())) else { return .None }
     if ids.len() == 0 { return .None }
     if ids.len() == 1 { return .Some(ids[0]) }
-    let best: i64 = -1
-    let best_len: u64 = 0
-    let tie = false
-    for cid in ids {
-        let cf = files.get_cloned(cid) ?? ""
-        let d = tpl_shared_len(tdir.clone(), grafel.files.parent(cf))
-        if best < 0 || d > best_len {
-            best = cid
-            best_len = d
-            tie = false
-        } else if d == best_len && cid != best {
-            tie = true
-        }
-    }
-    if best < 0 || tie { .None } else { .Some(best) }
+    let paths: Vec<str> = []
+    for j in 0..ids.len() { paths.push(files.get_cloned(ids[j]) ?? "") }
+    let .Some(i) = grafel.facts.nearest(paths.view_of(), from) else { return .None }
+    .Some(ids[i])
 }
 
 fn tpl_class_file(db: bloody.sqlite.Db, id: i64) -> str
@@ -203,34 +163,7 @@ fn tpl_method_in(db: bloody.sqlite.Db, class_id: i64, name: str, mut seen: grafe
     .None
 }
 
-fn tpl_text(mut out: std.bytes.Bytes, s: str) { grafel.wire.put_str(mut out, std.bytes.of_str(s)) }
-
-fn tpl_put_entity(mut out: std.bytes.Bytes, kind: str, name: str, file: str, qname: str, sub: str, line: u32) {
-    let body = std.bytes.Bytes.new()
-    for s in [kind.clone(), name.clone(), file.clone(), qname.clone(), sub.clone(), "".clone(), grafel.languages.docs_slot_lang(), "".clone()] { tpl_text(mut body, s) }
-    grafel.wire.put_uvarint(mut body, line.to_u64())
-    grafel.wire.put_uvarint(mut body, 0)
-    grafel.wire.put_uvarint(mut body, 0)
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-
-fn tpl_put_link(mut out: std.bytes.Bytes, l: TplLink) {
-    let body = std.bytes.Bytes.new()
-    body.push_bytes(l.from)
-    body.push_bytes(l.to)
-    tpl_text(mut body, l.kind)
-    tpl_text(mut body, "".clone())
-    grafel.wire.put_uvarint(mut body, 2)
-    tpl_text(mut body, "bound".clone())
-    tpl_text(mut body, "cdk".clone())
-    tpl_text(mut body, "line".clone())
-    tpl_text(mut body, "${l.line}")
-    out.push_u32_le(body.len().to_u32())
-    out.push_bytes(body.view_of())
-}
-
-fn tpl_template_name(rel: str) -> str { tpl_base(rel.clone()) }
+fn tpl_template_name(rel: str) -> str { grafel.text.after_last(rel.clone(), '/') }
 
 fn tpl_template_id(rel: str) -> [u8; 16] {
     grafel.steps.entity_id("SCOPE.Component", tpl_template_name(rel.clone()), rel, "")
@@ -310,7 +243,9 @@ fn tpl_write(root: str, dir: str, out: str) -> grafel.steps.Seen
                 }
                 let .Some(t) = tree else { continue }
                 let tid = tpl_template_id(rel.clone())
-                tpl_put_entity(mut ents, "SCOPE.Component", tpl_template_name(rel.clone()), rel.clone(), "".clone(), "file", 0)
+                let props: Vec<(str, str)> = []
+                grafel.facts.put_entity(mut ents, "SCOPE.Component", tpl_template_name(rel.clone()), rel.clone(), "", "file",
+                    grafel.languages.docs_slot_lang(), 0, move props)
                 let list = owners.get_cloned(rel.clone()) ?? []
                 for i in 0..list.len() {
                     let cid = list[i]
@@ -320,10 +255,9 @@ fn tpl_write(root: str, dir: str, out: str) -> grafel.steps.Seen
                         tpl_add_link(mut links, mut seen_links, cid_id, tid, "IMPORTS".clone(), code)
                     }
                 }
-                let tdir = grafel.files.parent(rel.clone())
                 for u in grafel.documents.template_uses(t.clone()) {
                     if u.kind == grafel.documents.TAG || u.kind == grafel.documents.ATTRIBUTE || u.kind == grafel.documents.PIPE {
-                        if tpl_pick(sel_map, sel_files, u.kind, u.name.clone(), tdir.clone()) is .Some(cid) {
+                        if tpl_pick(sel_map, sel_files, u.kind, u.name.clone(), rel.clone()) is .Some(cid) {
                             if grafel.steps.identity(db, cid)? is .Some(target) {
                                 let code = grafel.lean.link_line_code(u.line, 0)
                                 tpl_add_link(mut links, mut seen_links, tid, target, "CREATES".clone(), code)
@@ -345,7 +279,7 @@ fn tpl_write(root: str, dir: str, out: str) -> grafel.steps.Seen
         }
     }
     let link_bytes = std.bytes.Bytes.new()
-    for l in links { tpl_put_link(mut link_bytes, l) }
+    for l in links { grafel.facts.put_link(mut link_bytes, l.from, l.to, l.kind, "cdk", l.line) }
     open_lines.sort_by { a, b => a.cmp(b) }
     let open_b = std.bytes.Bytes.new()
     for l in open_lines {

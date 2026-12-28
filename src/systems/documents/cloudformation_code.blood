@@ -53,7 +53,8 @@ fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, 
         let key = grafel.wire.hex(eid)
         if !seen_ent.contains(key.clone()) {
             seen_ent.insert(key, true)
-            docs_put_entity(mut ents, "http_endpoint_definition", en.clone(), rel.clone(), eq, "route", t.line[ec.to_u64()], move props)
+            grafel.facts.put_entity(mut ents, "http_endpoint_definition", en.clone(), rel.clone(), eq, "route",
+                grafel.languages.docs_slot_lang(), t.line[ec.to_u64()], move props)
         }
         if code_id != [0u8;16] {
             let ex: Vec<(str, str)> = []
@@ -84,7 +85,8 @@ fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, 
         let key = grafel.wire.hex(id)
         if !seen_ent.contains(key.clone()) {
             seen_ent.insert(key, true)
-            docs_put_entity(mut ents, gk, ename.clone(), rel.clone(), qname, kind.clone(), t.line[ec.to_u64()], move props)
+            grafel.facts.put_entity(mut ents, gk, ename.clone(), rel.clone(), qname, kind.clone(),
+                grafel.languages.docs_slot_lang(), t.line[ec.to_u64()], move props)
         }
         let ex: Vec<(str, str)> = []
         cfn_link(mut links, id, fnres.entity, "", "TRIGGERS", rel.clone(), t.line[ec.to_u64()], move ex)
