@@ -3,5 +3,5 @@ $ find lodash
 lodash  used by 2 places
 $ callers lodash
 2 users of lodash
-a.ts  file  a.ts:1
+a.ts  file  a.ts
 parse  function  a.ts:2

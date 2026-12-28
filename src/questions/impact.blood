@@ -100,7 +100,11 @@ priv fn impact_node_path(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> 
 priv fn impact_base(db: bloody.sqlite.Db, mut st: ImpactState, id: i64) -> str
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = impact_row(db, mut st, id)?
-    let name = if r.kind == 2 { impact_path(db, mut st, id)? } else { impact_shown(db, mut st, id)? }
+    if r.kind == 2 {
+        let p = impact_path(db, mut st, id)?
+        return "${grafel.text.after_last(p.clone(), '/')}  $p"
+    }
+    let name = impact_shown(db, mut st, id)?
     let path = impact_node_path(db, mut st, id)?
     if path == "" { name } else { "$name  $path:${r.line}" }
 }
@@ -284,16 +288,34 @@ priv fn impact_prefix(kind: u8) -> str {
         8 => "sent by ",
         12 => "sent by ",
         22 => "asked for by ",
+        6 => "route ",
         _ => "",
     }
 }
 
-priv fn impact_note_dep(mut deps: Map<i64, u8>, id: i64, kind: u8) {
-    if !deps.contains(id) {
-        deps.insert(id, kind)
-        return
+priv fn impact_kind_rank(kind: u8) -> u8 {
+    match kind {
+        1 => 0, 10 => 1, 5 => 2, 6 => 3,
+        _ => 4,
     }
-    if kind == 1 { deps.insert(id, 1) }
+}
+
+priv fn impact_note_dep(mut deps: Map<i64, u8>, id: i64, kind: u8) {
+    if deps.get_cloned(id) is .Some(cur) {
+        if impact_kind_rank(kind) < impact_kind_rank(cur) { deps.insert(id, kind) }
+    } else {
+        deps.insert(id, kind)
+    }
+}
+
+priv fn impact_constructors(db: bloody.sqlite.Db, type_id: i64) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select id from node where owner = ?1 and kind = 4 and (form = 7 or name = 'constructor' or name = '__init__') order by ord, id")?
+    defer s.finalize()?
+    s.bind_i64(1, type_id)?
+    let out: Vec<i64> = []
+    while s.step()? { out.push(s.column_i64(0)) }
+    out
 }
 
 priv fn impact_kid_deps(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, deps: Map<i64, u8>)
@@ -343,11 +365,12 @@ priv fn impact_endpoint_kid(db: bloody.sqlite.Db, mut st: ImpactState, mut kids:
 priv fn impact_kids_function(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let caller_map: Map<i64, u8> = []
-    let targets: Vec<i64> = [id]
-    for x in impact_ifaces_of(db, mut st, id)? { targets.push(x) }
-    for tid in targets {
-        for e in impact_in(db, tid, "1,10")? {
-            if e.dst > 0 { impact_note_dep(mut caller_map, e.dst, e.kind) }
+    for e in impact_in(db, id, "1,10,5,6")? {
+        if e.dst > 0 { impact_note_dep(mut caller_map, e.dst, e.kind) }
+    }
+    for x in impact_ifaces_of(db, mut st, id)? {
+        for e in impact_in(db, x, "1,10")? {
+            if e.dst > 0 { impact_note_dep(mut caller_map, e.dst, 10) }
         }
     }
     let callers: Vec<(Vec<u8>, i64, u8)> = []
@@ -416,8 +439,13 @@ priv fn impact_kids_function(db: bloody.sqlite.Db, mut st: ImpactState, mut kids
 priv fn impact_kids_type(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let deps: Map<i64, u8> = []
-    for e in impact_in(db, id, "5")? {
-        if e.dst > 0 { impact_note_dep(mut deps, e.dst, 5) }
+    for e in impact_in(db, id, "1,10,5,6")? {
+        if e.dst > 0 { impact_note_dep(mut deps, e.dst, e.kind) }
+    }
+    for cid in impact_constructors(db, id)? {
+        for e in impact_in(db, cid, "1,10")? {
+            if e.dst > 0 { impact_note_dep(mut deps, e.dst, e.kind) }
+        }
     }
     for e in impact_in(db, id, "3")? {
         if e.dst > 0 {
@@ -430,6 +458,15 @@ priv fn impact_kids_type(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Ve
             let sr = impact_row(db, mut st, e.dst)?
             if sr.kind == 3 { impact_note_dep(mut deps, e.dst, 4) }
         }
+    }
+    impact_kid_deps(db, mut st, mut kids, deps)?
+}
+
+priv fn impact_kids_route(db: bloody.sqlite.Db, mut st: ImpactState, mut kids: Vec<ImpactKid>, id: i64)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let deps: Map<i64, u8> = []
+    for e in impact_in(db, id, "1,10")? {
+        if e.dst > 0 { impact_note_dep(mut deps, e.dst, e.kind) }
     }
     impact_kid_deps(db, mut st, mut kids, deps)?
 }
@@ -494,6 +531,8 @@ priv fn impact_expand_node(db: bloody.sqlite.Db, mut st: ImpactState, mut t: Flo
         impact_kids_table(db, mut st, mut kids, id)?
     } else if r.kind == 8 {
         impact_kids_queue(db, mut st, mut kids, id)?
+    } else if r.kind == 6 {
+        impact_kids_route(db, mut st, mut kids, id)?
     } else if r.kind == 7 {
         let asked: Map<i64, u8> = []
         for a in impact_in(db, id, "22")? {

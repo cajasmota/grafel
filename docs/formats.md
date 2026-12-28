@@ -1057,6 +1057,8 @@ and its record.
 | `flow-from` | `grafel.flows.from_db` (`src/questions/flow_from_db.blood`): asks for the links of each node the walk reaches |
 | `flows`, `communities-in`, `stages`, `bench` | `grafel.db_read.snapshot` into `grafel.graph.Mem` (`src/store/mem_graph.blood`), behind the same `grafel.graph.Graph` as the old form |
 
+In `callers` and `callees`, sure calls come first, then possible calls (`MAY_CALL`) marked `   may call`; a caller that is also a sure caller is one line without the mark. `callers` of a class or component also shows who `CREATES` it (`   creates`) and the route with `ROUTES_TO`. A file node prints its base name and its path once. `flow` and `impact` go on through both kinds; a possible call is marked at its own line (`may call`, `may be called by`), not at what follows it; an interface with one implementation goes on without a mark, and `impact` of a class or component also follows `ROUTES_TO` and callers of its constructors.
+
 **Order.** Entity numbers in memory are places: the path of the node's file, then `node.ord`; nodes with no file last, by
 kind, name and id. Answers are listed in that order, and every tie an algorithm broke by number or identity is broken by it.
 Numbers that are printed (cycles, flows, `communities-in --members`, `search-batch`) are those the graph gives: a language

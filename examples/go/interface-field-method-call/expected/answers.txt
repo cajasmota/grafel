@@ -1,0 +1,21 @@
+$ callers MemoryStore.List
+1 caller of MemoryStore.List
+UsersHandler.List  function  api/users.go:7   may call
+$ callers Store.List
+1 caller of Store.List
+UsersHandler.List  function  api/users.go:7
+$ callees UsersHandler.List
+2 callees of UsersHandler.List
+Store.List  function  store/store.go:3
+MemoryStore.List  function  store/store.go:7   may call
+$ flow UsersHandler.List
+UsersHandler.List  api/users.go:7
+  MemoryStore.List  store/store.go:7 (through Store.List)
+$ impact MemoryStore.List
+MemoryStore.List  store/store.go:7
+  may be called by UsersHandler.List  api/users.go:7
+reached from: 0 endpoints, 0 queues, 0 schedules; 1 file; 0 tests
+$ impact Store.List
+Store.List  store/store.go:3
+  called by UsersHandler.List  api/users.go:7
+reached from: 0 endpoints, 0 queues, 0 schedules; 1 file; 0 tests

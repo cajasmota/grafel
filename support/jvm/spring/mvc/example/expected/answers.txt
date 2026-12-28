@@ -2,7 +2,7 @@ $ find UserService.create
 1 entity named UserService.create
 UserService.create  function  com/example/demo/service/UserService.java:26
 $ callers User.setName
-1 callers of User.setName
+1 caller of User.setName
 UserService.create  function  com/example/demo/service/UserService.java:26
 $ callees UserController.createUser
 3 callees of UserController.createUser

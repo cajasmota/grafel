@@ -3,7 +3,11 @@ namespace grafel.flows
 
 priv fn flow_entity_base(db: bloody.sqlite.Db, mut st: FlowState, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = flow_row(db, mut st, id)?
-    let name = if r.kind == 2 { flow_path(db, mut st, id)? } else { flow_shown(db, mut st, id)? }
+    if r.kind == 2 {
+        let p = flow_path(db, mut st, id)?
+        return "${grafel.text.after_last(p.clone(), '/')}  $p"
+    }
+    let name = flow_shown(db, mut st, id)?
     let path = flow_node_path(db, mut st, id)?
     if path == "" { name } else { "$name  $path:${r.line}" }
 }
@@ -147,6 +151,10 @@ priv fn flow_expand_function(db: bloody.sqlite.Db, mut st: FlowState, mut t: Flo
         }
     }
     let edges = flow_out(db, id, "1,5,8,10,11,12,14,15,22")?
+    let sure: Map<i64, bool> = []
+    for e in edges {
+        if e.kind == 1 && e.dst > 0 { sure.insert(e.dst, true) }
+    }
     let via: Map<i64, bool> = []
     for e in edges {
         if e.kind == 1 && e.dst > 0 && flow_is_interface_method(db, mut st, e.dst)? {
@@ -155,6 +163,7 @@ priv fn flow_expand_function(db: bloody.sqlite.Db, mut st: FlowState, mut t: Flo
     }
     for e in edges {
         if e.kind == 1 || e.kind == 10 {
+            if e.kind == 10 && e.dst > 0 && sure.contains(e.dst) { continue }
             if e.dst < 0 {
                 let raw = flow_outside(db, -e.dst)?
                 if raw.starts_with("?") {

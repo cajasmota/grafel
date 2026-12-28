@@ -3,7 +3,7 @@
 /// an entity with no file comes last, by kind and name. One read transaction is open per question.
 namespace grafel.db_read
 
-pub struct Ent { pub field: bool, pub id: i64, pub kind: str, pub name: str, pub file: str, pub line: u32, pub ord: u32 }
+pub struct Ent { pub field: bool, pub id: i64, pub kind: str, pub name: str, pub file: str, pub line: u32, pub ord: u32, pub mark: str = "" }
 
 /// `owner` and `file` are 0 for none.
 pub struct Row { kind: u8, owner: i64, file: i64, line: u32, ord: u32, name: str }

@@ -18,22 +18,22 @@ pub fn all() -> Vec<Question> {
     })
     out.push(Question {
         name: "callers",
-        about: "Who calls or uses this directly? Callers and cross-system links into it (reads, writes, sends to, started by), best rank first.",
+        about: "Who calls or uses this directly? Callers and cross-system links into it (reads, writes, sends to, started by), best rank first. `may call` = handed over by name or behind an interface.",
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
         name: "callees",
-        about: "What does this call or use directly? Callees and cross-system links out of it (reads, writes, sends to, started by), best rank first.",
+        about: "What does this call or use directly? Callees and cross-system links out of it (reads, writes, sends to, started by), best rank first. `may call` = handed over by name or behind an interface.",
         args: [name.clone(), limit.clone()],
     })
     out.push(Question {
         name: "flow",
-        about: "What happens when this runs? From an endpoint, function, queue or table, through queues, jobs and other services, as a tree with file:line. Use it for \"how does X get to Y\".",
+        about: "What happens when this runs? From an endpoint, function, queue or table, through queues, jobs and other services, as a tree with file:line. Use it for \"how does X get to Y\". `may call` = handed over by name or behind an interface.",
         args: [name.clone()],
     })
     out.push(Question {
         name: "impact",
-        about: "Who uses this, directly or through others, up to endpoints, schedules and queues? Use it before changing something, or for \"where does this come from\".",
+        about: "Who uses this, directly or through others, up to endpoints, schedules and queues? Use it before changing something, or for \"where does this come from\". `may call` = handed over by name or behind an interface.",
         args: [name.clone()],
     })
     out.push(Question {
@@ -206,7 +206,7 @@ priv fn find_path(dir: str, want: str, lim: Option<u64>) -> grafel.answers.Text
     let lines: Vec<str> = [head]
     for i in 0..shown_n {
         let e = found[i].clone()
-        lines.push("${e.name}  ${e.kind}  ${e.file}:${e.line}")
+        lines.push(grafel.db_read.ent_line(e.clone()))
     }
     grafel.answers.Text { text: std.text.join(lines, "\n"), bad: false }
 }
@@ -486,7 +486,7 @@ priv fn callees_answer(dir: str, name: str, n: u64) -> grafel.answers.Text
             lines.push("$total_c callees of ${e.name}")
         }
         for j in 0..shown_res {
-            lines.push("${all[j].name}  ${all[j].kind}  ${all[j].file}:${all[j].line}")
+            lines.push(grafel.db_read.ent_line(all[j].clone()))
             files.push(all[j].file.clone())
         }
         for j in 0..shown_unk {

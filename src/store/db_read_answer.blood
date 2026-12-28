@@ -1,6 +1,19 @@
 /// Builds the answer of a question: its notes and its errors, in order.
 namespace grafel.db_read
 
+/// One line of an answer: name, kind, place; a file node shows its base name and its path once, and a mark follows.
+pub fn ent_line(e: Ent) -> str {
+    if e.kind == "file" {
+        let base = grafel.text.after_last(e.name.clone(), '/')
+        let path = if e.file == "" { e.name.clone() } else { e.file.clone() }
+        let line = "${base}  file  $path"
+        if e.mark == "" { line } else { "${line}   ${e.mark}" }
+    } else {
+        let line = "${e.name}  ${e.kind}  ${e.file}:${e.line}"
+        if e.mark == "" { line } else { "${line}   ${e.mark}" }
+    }
+}
+
 /// The limit is checked as grafel.answers checks it.
 pub fn answer(dir: str, question: str, name: str, limit: Option<u64>) -> grafel.answers.Text needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
     let n: u64 = match limit {
@@ -59,7 +72,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
         let files: Vec<str> = []
         for i in 0..shown_n {
             let e = users[i].clone()
-            lines.push("${e.name}  ${e.kind}  ${e.file}:${e.line}")
+            lines.push(ent_line(e.clone()))
             files.push(e.file.clone())
         }
         add_notes(mut lines, db, files)?
@@ -74,7 +87,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
         let lines: Vec<str> = [head]
         let files: Vec<str> = []
         for i in 0..shown_n {
-            lines.push("${found[i].name}  ${found[i].kind}  ${found[i].file}:${found[i].line}")
+            lines.push(ent_line(found[i].clone()))
             files.push(found[i].file.clone())
         }
         add_notes(mut lines, db, files)?
@@ -103,13 +116,14 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
         }
         let shown_here: u64 = if all.len() < left { all.len() } else { left }
         left -= shown_here
+        let noun = if question == "callers" && all.len() == 1 { "caller" } else { what.clone() }
         if all.len() > shown_here {
-            lines.push("${all.len()} $what of ${e.name}, showing $shown_here")
+            lines.push("${all.len()} $noun of ${e.name}, showing $shown_here")
         } else {
-            lines.push("${all.len()} $what of ${e.name}")
+            lines.push("${all.len()} $noun of ${e.name}")
         }
         for j in 0..shown_here {
-            lines.push("${all[j].name}  ${all[j].kind}  ${all[j].file}:${all[j].line}")
+            lines.push(ent_line(all[j].clone()))
             files.push(all[j].file.clone())
         }
         if question == "callers" && !e.field {
@@ -127,7 +141,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
                         lines.push("${total_s} senders of ${q.name}")
                     }
                     for k in 0..shown_s {
-                        lines.push("${ss[k].name}  ${ss[k].kind}  ${ss[k].file}:${ss[k].line}")
+                        lines.push(ent_line(ss[k].clone()))
                         files.push(ss[k].file.clone())
                     }
                 }
@@ -146,7 +160,7 @@ priv fn answer_in(dir: str, db: bloody.sqlite.Db, question: str, name: str, n: u
                     lines.push("${total_a} askers of $words")
                 }
                 for k in 0..shown_a {
-                    lines.push("${askers[k].name}  ${askers[k].kind}  ${askers[k].file}:${askers[k].line}")
+                    lines.push(ent_line(askers[k].clone()))
                     files.push(askers[k].file.clone())
                 }
             }

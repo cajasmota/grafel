@@ -108,19 +108,78 @@ fn queues_for(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.D
     ents_of(db, ids)?
 }
 
-/// Each node with a CALLS link to `id`; a queue or topic adds its senders, an endpoint the functions that ask for it.
+priv struct CallSrc { rank: u8, mark: str }
+
+priv fn note_call(mut m: Map<i64, CallSrc>, id: i64, rank: u8, mark: str) {
+    if m.get_cloned(id) is .Some(cur) {
+        if rank < cur.rank { m.insert(id, CallSrc { rank, mark: mark.clone() }) }
+    } else {
+        m.insert(id, CallSrc { rank, mark: mark.clone() })
+    }
+}
+
+priv fn link_call_src(kind: u8) -> CallSrc {
+    match kind {
+        10 => CallSrc { rank: 1, mark: "may call".clone() },
+        5 => CallSrc { rank: 2, mark: "creates".clone() },
+        6 => CallSrc { rank: 3, mark: "".clone() },
+        _ => CallSrc { rank: 0, mark: "".clone() },
+    }
+}
+
+priv fn note_incoming(db: bloody.sqlite.Db, dst: i64, kinds: str, mut m: Map<i64, CallSrc>)
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select distinct src, kind from link where dst = ?1 and src > 0 and kind in ($kinds)")?
+    defer s.finalize()?
+    s.bind_i64(1, dst)?
+    while s.step()? {
+        let src = s.column_i64(0)
+        let cs = link_call_src(s.column_i64(1).to_u8())
+        note_call(mut m, src, cs.rank, cs.mark)
+    }
+}
+
+priv fn constructor_ids(db: bloody.sqlite.Db, type_id: i64) -> Vec<i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let s = db.prepare("select id from node where owner = ?1 and kind = 4 and (form = 7 or name = 'constructor' or name = '__init__') order by ord, id")?
+    defer s.finalize()?
+    s.bind_i64(1, type_id)?
+    ids_of(s)?
+}
+
+priv fn call_ents(db: bloody.sqlite.Db, m: Map<i64, CallSrc>) -> Vec<Ent>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<Ent> = []
+    let memo = memo_new()
+    for id in m.keys_view() {
+        let cid = id.clone()
+        let e = node_ent(db, mut memo, cid)?
+        match m.get_cloned(cid) {
+            .Some(cs) => { e.mark = cs.mark.clone(); out.push(e) },
+            .None => out.push(e),
+        }
+    }
+    sorted(out)
+}
+
+/// Each node with a CALLS or MAY_CALL link to `id`, and for a class or component the CREATES and ROUTES_TO
+/// links; a queue or topic adds its senders, an endpoint the functions that ask for it.
 pub fn callers(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let r = node_row(db, id)?
+    let m: Map<i64, CallSrc> = []
     if r.kind == 8 {
-        let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and (kind = 1 or kind in (8, 12))")?
-        return ents_of(db, ids)?
+        note_incoming(db, id, "1,10,8,12", mut m)?
+    } else if r.kind == 7 {
+        note_incoming(db, id, "1,10,22", mut m)?
+    } else if r.kind == 3 {
+        note_incoming(db, id, "1,10,5,6", mut m)?
+        for cid in constructor_ids(db, id)? { note_incoming(db, cid, "1,10", mut m)? }
+    } else if r.kind == 4 {
+        note_incoming(db, id, "1,10,5,6", mut m)?
+    } else {
+        note_incoming(db, id, "1,10", mut m)?
     }
-    if r.kind == 7 {
-        let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and kind in (1, 22)")?
-        return ents_of(db, ids)?
-    }
-    let ids = ids_linking(db, id, "select distinct src from link where dst = ?1 and kind = 1")?
-    ents_of(db, ids)?
+    call_ents(db, m)?
 }
 
 fn endpoints_for(db: bloody.sqlite.Db, id: i64) -> Vec<i64> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
@@ -198,18 +257,22 @@ fn library_users(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { bloody.sql
 }
 
 pub fn callees(db: bloody.sqlite.Db, id: i64) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select distinct dst from link where src = ?1 and kind = 1 and dst > 0")?
+    let s = db.prepare("select distinct dst, kind from link where src = ?1 and kind in (1, 10) and dst > 0")?
     defer s.finalize()?
     s.bind_i64(1, id)?
-    let ids = ids_of(s)?
-    let out: Vec<Ent> = []
-    let m = memo_new()
-    for i in ids { out.push(node_ent(db, mut m, i)?) }
-    sorted(out)
+    let m: Map<i64, CallSrc> = []
+    while s.step()? {
+        let dst = s.column_i64(0)
+        let cs = link_call_src(s.column_i64(1).to_u8())
+        note_call(mut m, dst, cs.rank, cs.mark)
+    }
+    call_ents(db, m)?
 }
 
 pub fn key_of(e: Ent) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
+    let rank: u8 = if e.mark == "may call" { 1 } else if e.mark == "creates" { 2 } else if e.kind == "route" { 3 } else { 0 }
+    b.push_byte(rank)
     b.push_u32_be(if e.file == "" { 1 } else { 0 })
     b.push_bytes(std.bytes.of_str(e.file))
     b.push_u32_be(0)
