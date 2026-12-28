@@ -1,6 +1,6 @@
 namespace grafel.resolve.jlean
 
-fn call_arg(r: R, mut w: W, e: [u8], pos: u32) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
+fn call_arg(r: R, mut w: W, e: [u8], pos: u32, sql: bool = false) -> grafel.linkrules.CallArg fails { grafel.wire.Corrupt } {
     let typ_s = ""
     let strs: Vec<str> = []
     let class_literal = ""
@@ -11,7 +11,12 @@ fn call_arg(r: R, mut w: W, e: [u8], pos: u32) -> grafel.linkrules.CallArg fails
         if (typ_s == "List" || typ_s == "Collection" || typ_s == "Set" || typ_s == "Iterable") && t.a.len() == 1 {
             class_literal = grafel.linkrules.type_name(t.a[0].clone(), { id => get(r.texts, r.types[id.to_u64()].simple) })
         }
-        if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
+        if sql {
+            match sql_arg_text(r, mut w, e, pos)? {
+                .Some(x) => strs.push(x),
+                .None => {},
+            }
+        } else if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
             for v in vs { strs.push(v.clone()) }
         }
         if e[0] == 'k' {

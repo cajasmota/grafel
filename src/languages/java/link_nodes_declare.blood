@@ -186,7 +186,7 @@ priv fn lean_frame(r: R, mut w: W, plan: LPlan, body: [u8], mut rows: Vec<grafel
     for i in 0..rows.len() {
         let k = rows[i].k
         if k == 'A' {
-            annotations.push(i)
+            if !grafel.extract.common.bytes_eq(rows[i].a, std.bytes.of_str("$$sql")) { annotations.push(i) }
         } else if k == 'N' {
             if lean_owner(r, w, plan, rows[i].s) is .Some(from) {
                 let at = type_at(r, w, rows[i].s)

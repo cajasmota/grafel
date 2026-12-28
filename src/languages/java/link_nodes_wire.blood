@@ -10,6 +10,7 @@ fn notes_at(r: R, fi: u32, s: u32, e: u32) -> Vec<grafel.emit.Note> fails { graf
     if fi.to_u64() >= r.notes.len() { return out }
     let list = r.notes[fi.to_u64()]
     for i in 0..list.len() {
+        if list[i].name == "$$sql" { continue }
         if list[i].s == s && list[i].e == e {
             out.push(note_of_row(list[i].clone())?)
         }

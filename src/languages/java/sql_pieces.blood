@@ -1,0 +1,252 @@
+/// Java SQL texts put together with locals, +=, method calls and StringBuilder.
+namespace grafel.resolve.jlean
+
+priv const SQL_MAX: u64 = 65536
+priv const SQL_DEPTH: u32 = 8
+priv const EV_DECL: u8 = 1
+priv const EV_SET: u8 = 2
+priv const EV_APPEND: u8 = 3
+priv const EV_RETURN: u8 = 4
+
+priv struct SState { active: Vec<u64>, cycle: bool }
+
+priv fn mkey(t: u32, m: u32) -> u64 { t.to_u64() * 4294967296 + m.to_u64() }
+
+priv fn head_bytes(s: str, n: u64) -> str {
+    let bs = std.bytes.of_str(s)
+    if bs.len() <= n { return s.clone() }
+    let end = n
+    while end > 0 && (bs[end] & 192) == 128 { end -= 1 }
+    std.text.from_utf8_lossy(bs.view_of()[0..end])
+}
+
+priv fn cat(a: str, b: str) -> str {
+    if a.len() >= SQL_MAX { return head_bytes(a, SQL_MAX) }
+    if a.len() + b.len() <= SQL_MAX { return "$a$b" }
+    let take = SQL_MAX - a.len()
+    let head = head_bytes(b, take)
+    "$a$head"
+}
+
+fn sql_arg_positions(rules: [grafel.rules.Rule], method: str, libs: [str]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "call" || ru.names_class.len() > 0 || ru.repositories.len() > 0 { continue }
+        if !(ru.call_method == method || grafel.text.in_list(ru.methods, method.clone())) { continue }
+        if ru.call_type != "" && !grafel.text.in_list(libs, ru.call_type) { continue }
+        if ru.receiver_types.len() > 0 {
+            let ok = false
+            for i in 0..libs.len() {
+                for j in 0..ru.receiver_types.len() {
+                    if grafel.linkrules.glob_match(ru.receiver_types[j].clone(), libs[i].clone()) { ok = true }
+                }
+            }
+            if !ok { continue }
+        }
+        for vi in 0..ru.vars.len() {
+            let v = ru.vars[vi]
+            if v.take != "sql_reads" && v.take != "sql_writes" { continue }
+            if v.has_arg {
+                let a = v.arg.to_u32()
+                if !out.contains(a) { out.push(a) }
+            }
+        }
+    }
+    out
+}
+
+priv fn sql_note(r: R, t: u32, m: u32) -> Option<Vec<u8>> {
+    let x = m_row(r, t.to_u64(), m.to_u64())
+    let fi = r.types[t.to_u64()].file
+    if fi.to_u64() >= r.notes.len() { return .None }
+    let notes = r.notes[fi.to_u64()]
+    for i in 0..notes.len() {
+        if notes[i].name == "$$sql" && notes[i].s == x.s && notes[i].e == x.e { return .Some(notes[i].args.clone()) }
+    }
+    .None
+}
+
+pub fn sql_arg_text(r: R, mut w: W, e: [u8], pos: u32) -> Option<str> fails { grafel.wire.Corrupt } {
+    let st = SState { active: [], cycle: false }
+    let env: Map<str, str> = []
+    let (t, m) = method_at(r, w, pos, false)
+    let fi = w.fi
+    let pushed = m != grafel.types.NONE && t != grafel.types.NONE
+    if pushed { st.active.push(mkey(t, m)) }
+    if pushed {
+        env = env_of_method(r, mut w, t, m, pos.to_u64(), 0, mut st)?
+    }
+    let text = eval_expr(r, mut w, e, mut env, fi, pos, 0, mut st)?
+    if pushed { st.active.truncate(st.active.len() - 1) }
+    .Some(head_bytes(text, SQL_MAX))
+}
+
+priv fn env_of_method(r: R, mut w: W, t: u32, m: u32, limit: u64, depth: u32, mut st: SState)
+    -> Map<str, str> fails { grafel.wire.Corrupt } {
+    let env: Map<str, str> = []
+    let .Some(b) = sql_note(r, t, m) else { return env }
+    let x = m_row(r, t.to_u64(), m.to_u64())
+    let fi = r.types[t.to_u64()].file
+    let old_fi = w.fi
+    let no_memo: Map<Vec<u8>, grafel.types.Typ> = []
+    let memo = std.mem.replace(mut w.memo, move no_memo)
+    w.fi = fi
+    let _ = run_events(r, mut w, b.view_of(), x.s, limit, fi, depth, mut st, mut env, false)?
+    w.fi = old_fi
+    w.memo = move memo
+    env
+}
+
+priv fn method_text(r: R, mut w: W, t: u32, m: u32, depth: u32, mut st: SState) -> str fails { grafel.wire.Corrupt } {
+    let key = mkey(t, m)
+    if st.cycle { return "?" }
+    if st.active.contains(key) {
+        st.cycle = true
+        return "?"
+    }
+    if depth > SQL_DEPTH { return "?" }
+    let .Some(b) = sql_note(r, t, m) else { return "?" }
+    let x = m_row(r, t.to_u64(), m.to_u64())
+    let fi = r.types[t.to_u64()].file
+    let old_fi = w.fi
+    let no_memo: Map<Vec<u8>, grafel.types.Typ> = []
+    let memo = std.mem.replace(mut w.memo, move no_memo)
+    w.fi = fi
+    st.active.push(key)
+    let env: Map<str, str> = []
+    let out = run_events(r, mut w, b.view_of(), x.s, 4294967295, fi, depth, mut st, mut env, true)?
+    st.active.truncate(st.active.len() - 1)
+    w.fi = old_fi
+    w.memo = move memo
+    if st.cycle { return "?" }
+    out
+}
+
+priv fn run_events(r: R, mut w: W, b: [u8], base: u32, limit: u64, fi: u32, depth: u32, mut st: SState,
+    mut env: Map<str, str>, collect: bool) -> str fails { grafel.wire.Corrupt } {
+    let out = ""
+    let at: u64 = 0
+    while at < b.len() {
+        let tag = b[at]
+        at += 1
+        let rel = grafel.wire.get_uvarint(b, mut at)?
+        let name = ""
+        if tag != EV_RETURN {
+            let ns = grafel.wire.get_str(b, mut at)?
+            name = std.text.from_utf8_lossy(b[ns.from..ns.to])
+        }
+        let es = grafel.wire.get_str(b, mut at)?
+        let expr = b[es.from..es.to]
+        let pos = base.to_u64() + rel
+        if pos <= limit {
+            if tag == EV_RETURN {
+                if collect {
+                    let v = eval_expr(r, mut w, expr, mut env, fi, pos.to_u32(), depth, mut st)?
+                    out = cat(out, v)
+                }
+            } else {
+                let v = eval_expr(r, mut w, expr, mut env, fi, pos.to_u32(), depth, mut st)?
+                if tag == EV_APPEND {
+                    let cur = match env.get_cloned(name.clone()) { .Some(x) => x, .None => "".clone() }
+                    env.insert(name, cat(cur, v))
+                } else {
+                    env.insert(name, v)
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn root_var(e: [u8]) -> Option<str> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return .None }
+    if e[0] == 'v' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        return .Some(std.text.from_utf8_lossy(e[a.from..a.to]))
+    }
+    if e[0] == 'c' {
+        let p = grafel.wire.split(e)?
+        let o = p.at(0)
+        return root_var(e[o.from..o.to])?
+    }
+    .None
+}
+
+priv fn eval_expr(r: R, mut w: W, e: [u8], mut env: Map<str, str>, fi: u32, pos: u32, depth: u32, mut st: SState)
+    -> str fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return "?" }
+    let tag = e[0]
+    if tag == 'S' {
+        let p = grafel.wire.split(e)?
+        if p.len() == 0 { return "".clone() }
+        let a = p.at(0)
+        return head_bytes(std.text.from_utf8_lossy(e[a.from..a.to]), SQL_MAX)
+    }
+    if tag == '+' || tag == '|' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        let b = p.at(1)
+        let left = eval_expr(r, mut w, e[a.from..a.to], mut env, fi, pos, depth, mut st)?
+        let right = eval_expr(r, mut w, e[b.from..b.to], mut env, fi, pos, depth, mut st)?
+        return cat(left, right)
+    }
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        let a = p.at(0)
+        let name = std.text.from_utf8_lossy(e[a.from..a.to])
+        match env.get_cloned(name.clone()) {
+            .Some(v) => return v,
+            .None => {}
+        }
+        if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
+            if vs.len() > 0 { return head_bytes(vs[0].clone(), SQL_MAX) }
+        }
+        return "?".clone()
+    }
+    if tag == 'f' {
+        if consts(r, mut w, e, pos, false, 0)? is .Some(vs) {
+            if vs.len() > 0 { return head_bytes(vs[0].clone(), SQL_MAX) }
+        }
+        return "?".clone()
+    }
+    if tag == 'c' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return "?".clone() }
+        let rs = p.at(0)
+        let ns = p.at(1)
+        let recv = e[rs.from..rs.to]
+        let name = std.text.from_utf8_lossy(e[ns.from..ns.to])
+        if name == "toString" { return eval_expr(r, mut w, recv, mut env, fi, pos, depth, mut st)? }
+        if name == "replace" || name == "replaceAll" || name == "replaceFirst" {
+            return eval_expr(r, mut w, recv, mut env, fi, pos, depth, mut st)?
+        }
+        if name == "concat" && p.len() > 2 {
+            let a = eval_expr(r, mut w, recv, mut env, fi, pos, depth, mut st)?
+            let sp = p.at(2)
+            let b = eval_expr(r, mut w, e[sp.from..sp.to], mut env, fi, pos, depth, mut st)?
+            return cat(a, b)
+        }
+        if name == "append" {
+            let out = eval_expr(r, mut w, recv, mut env, fi, pos, depth, mut st)?
+            for ai in 2..p.len() {
+                let sp = p.at(ai)
+                let v = eval_expr(r, mut w, e[sp.from..sp.to], mut env, fi, pos, depth, mut st)?
+                out = cat(out, v)
+            }
+            if root_var(recv)? is .Some(rv) { env.insert(rv, out.clone()) }
+            return out
+        }
+        if name == "valueOf" && p.len() == 3 {
+            let sp = p.at(2)
+            return eval_expr(r, mut w, e[sp.from..sp.to], mut env, fi, pos, depth, mut st)?
+        }
+        let c = call(r, mut w, e, p, pos)?
+        if c.hit is .Some(h) {
+            return method_text(r, mut w, h.t, h.m, depth + 1, mut st)?
+        }
+        return "?".clone()
+    }
+    "?".clone()
+}

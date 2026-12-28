@@ -1,0 +1,50 @@
+ActivityRepository.allRows -CALLS-> Sql.all  :34
+ActivityRepository.allRows -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :34
+ActivityRepository.allRows -READS-> asset_meta  :34
+ActivityRepository.allRows -READS-> assets  :34
+ActivityRepository.find -CALLS-> ActivityRepository.buildFrom  :9
+ActivityRepository.find -CALLS-> ActivityRepository.buildSelect  :8
+ActivityRepository.find -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :11
+ActivityRepository.find -READS-> activities  :11
+ActivityRepository.find -READS-> contacts  :11
+ActivityRepository.find -READS-> employee_info  :11
+ActivityRepository.huge -CALLS-> Sql.longText  :56
+ActivityRepository.huge -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :56
+ActivityRepository.huge -READS-> kept_table  :56
+ActivityRepository.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
+ActivityRepository.java -IMPORTS-> outside ext:jakarta.persistence.Query  :1
+ActivityRepository.loopA -CALLS-> ActivityRepository.loopB  :48
+ActivityRepository.loopB -CALLS-> ActivityRepository.loopA  :52
+ActivityRepository.looped -CALLS-> ActivityRepository.loopA  :44
+ActivityRepository.looped -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :44
+ActivityRepository.remove -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :30
+ActivityRepository.remove -CALLS-> outside ext:java.lang.StringBuilder.append  :28
+ActivityRepository.remove -CALLS-> outside ext:java.lang.StringBuilder.toString  :30
+ActivityRepository.remove -WRITES-> activities  :30
+ActivityRepository.replaced -CALLS-> outside ext:jakarta.persistence.EntityManager.createNativeQuery  :40
+ActivityRepository.replaced -CALLS-> outside ext:java.lang.String.replace  :39
+ActivityRepository.replaced -READS-> activities  :40
+fact ActivityRepository.remove calls left out = 1
+field ActivityRepository.em: EntityManager  :4
+file ActivityRepository.java  -:0
+file Sql.java  -:0
+function ActivityRepository.allRows  ActivityRepository.java:33  [boolean]
+function ActivityRepository.buildFrom  ActivityRepository.java:20  [boolean]
+function ActivityRepository.buildSelect  ActivityRepository.java:14  [boolean]
+function ActivityRepository.find  ActivityRepository.java:7  [boolean]
+function ActivityRepository.huge  ActivityRepository.java:55
+function ActivityRepository.loopA  ActivityRepository.java:47
+function ActivityRepository.loopB  ActivityRepository.java:51
+function ActivityRepository.looped  ActivityRepository.java:43
+function ActivityRepository.remove  ActivityRepository.java:26
+function ActivityRepository.replaced  ActivityRepository.java:37  [String]
+function Sql.all  Sql.java:2  [boolean]
+function Sql.longText  Sql.java:8
+table activities  -:11  [jpa-native-query-reads]
+table asset_meta  -:34  [jpa-native-query-reads]
+table assets  -:34  [jpa-native-query-reads]
+table contacts  -:11  [jpa-native-query-reads]
+table employee_info  -:11  [jpa-native-query-reads]
+table kept_table  -:56  [jpa-native-query-reads]
+type ActivityRepository  ActivityRepository.java:4
+type Sql  Sql.java:1

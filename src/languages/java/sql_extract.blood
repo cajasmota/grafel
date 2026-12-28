@@ -1,0 +1,226 @@
+/// String pieces of method bodies, for SQL texts that are put together at runtime.
+namespace grafel.extract.java
+
+priv const EV_DECL: u8 = 1
+priv const EV_SET: u8 = 2
+priv const EV_APPEND: u8 = 3
+priv const EV_RETURN: u8 = 4
+
+priv fn is_sql_string_type(ty: [u8]) -> bool {
+    match std.text.from_utf8_lossy(ty) {
+        "String" | "java.lang.String" | "StringBuilder" | "java.lang.StringBuilder" | "StringBuffer"
+            | "java.lang.StringBuffer" | "CharSequence" | "java.lang.CharSequence" => true,
+        _ => false,
+    }
+}
+
+priv fn is_builder_type(ty: [u8]) -> bool {
+    match std.text.from_utf8_lossy(ty) {
+        "StringBuilder" | "java.lang.StringBuilder" | "StringBuffer" | "java.lang.StringBuffer" => true,
+        _ => false,
+    }
+}
+
+priv fn in_list(ids: Kinds, k: u32) -> bool {
+    for x in ids.containers { if x == k { return true } }
+    false
+}
+
+fn sql_events(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, ret_ty: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let types: Map<str, bool> = []
+    let ps = t.child(n, ids.f_parameters)
+    if ps != bloody.treesitter.NONE {
+        for q in named_all(t, ps) {
+            let qk = t.kind(q)
+            if qk == ids.formal_parameter {
+                let ty = type_of(t, src, t.child(q, ids.f_type))
+                let nm = t.text(t.child(q, ids.f_name), src)
+                types.insert(std.text.from_utf8_lossy(nm), is_sql_string_type(ty))
+            }
+        }
+    }
+    let body = t.child(n, ids.f_body)
+    if body == bloody.treesitter.NONE { return [] }
+    let count: u64 = 0
+    sql_walk(ids, t, src, body, t.start(n), is_sql_string_type(ret_ty), mut types, mut out, mut count)
+    if count == 0 { return [] }
+    out.into_vec()
+}
+
+priv fn sql_walk(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, base: u32, ret_string: bool,
+    mut types: Map<str, bool>, mut out: std.bytes.Bytes, mut count: u64)
+{
+    let k = t.kind(n)
+    if k == ids.local_decl {
+        let ty = type_of(t, src, t.child(n, ids.f_type))
+        let is_str = is_sql_string_type(ty)
+        let is_var = grafel.extract.common.bytes_eq(ty, b"var") || ty.len() == 0
+        for c in named_all(t, n) {
+            if t.kind(c) != ids.variable_declarator { continue }
+            let nm = t.text(t.child(c, ids.f_name), src)
+            let name_s = std.text.from_utf8_lossy(nm)
+            let val = t.child(c, ids.f_value)
+            let keep = is_str || is_var
+            types.insert(name_s, keep)
+            if !keep { continue }
+            let e = if val == bloody.treesitter.NONE {
+                if is_builder_type(ty) { grafel.wire.op(83, [std.bytes.of_str("")]) } else { b"?".to_vec() }
+            } else {
+                pexpr(ids, t, src, val, 0)
+            }
+            put_ev(mut out, EV_DECL, t.end(n) - base, nm, e)
+            count += 1
+        }
+        return
+    }
+    if k == ids.expression_stmt {
+        let kids = named_all(t, n)
+        if kids.len() > 0 {
+            let ex = kids[0]
+            let ek = t.kind(ex)
+            if ek == ids.assignment {
+                sql_assign(ids, t, src, ex, n, base, mut types, mut out, mut count)
+            } else if ek == ids.method_invocation {
+                let args: Vec<Vec<u8>> = []
+                if append_args(ids, t, src, ex, mut args) is .Some(nm) {
+                    let name = std.text.from_utf8_lossy(nm)
+                    if types.get_cloned(name) ?? false {
+                        for a in args {
+                            put_ev(mut out, EV_APPEND, t.end(n) - base, nm.view_of(), a.view_of())
+                            count += 1
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    if k == ids.assignment {
+        sql_assign(ids, t, src, n, n, base, mut types, mut out, mut count)
+        return
+    }
+    if k == ids.return_stmt {
+        if ret_string {
+            let kids = named_all(t, n)
+            if kids.len() > 0 {
+                put_ev(mut out, EV_RETURN, t.end(n) - base, b"", pexpr(ids, t, src, kids[0], 0).view_of())
+                count += 1
+            }
+        }
+        return
+    }
+    if in_list(ids, k) {
+        for c in named_all(t, n) {
+            sql_walk(ids, t, src, c, base, ret_string, mut types, mut out, mut count)
+        }
+    }
+}
+
+priv fn sql_assign(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], ex: u32, stmt: u32, base: u32,
+    mut types: Map<str, bool>, mut out: std.bytes.Bytes, mut count: u64)
+{
+    let left = t.child(ex, ids.f_left)
+    if left == bloody.treesitter.NONE || t.kind(left) != ids.identifier { return }
+    let nm = t.text(left, src)
+    let name = std.text.from_utf8_lossy(nm)
+    if !(types.get_cloned(name) ?? false) { return }
+    let op = t.text(t.child(ex, ids.f_operator), src)
+    let right = t.child(ex, ids.f_right)
+    if right == bloody.treesitter.NONE { return }
+    let e = pexpr(ids, t, src, right, 0)
+    if grafel.extract.common.bytes_eq(op, b"+=") {
+        put_ev(mut out, EV_APPEND, t.end(stmt) - base, nm, e)
+        count += 1
+    } else if grafel.extract.common.bytes_eq(op, b"=") {
+        put_ev(mut out, EV_SET, t.end(stmt) - base, nm, e)
+        count += 1
+    }
+}
+
+/// The root variable and the arguments of a chain of StringBuilder.append calls, inner first.
+priv fn append_args(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], e: u32, mut out: Vec<Vec<u8>>) -> Option<Vec<u8>> {
+    if t.kind(e) != ids.method_invocation { return .None }
+    let nm = t.child(e, ids.f_name)
+    if !grafel.extract.common.bytes_eq(t.text(nm, src), b"append") { return .None }
+    let obj = t.child(e, ids.f_object)
+    if obj == bloody.treesitter.NONE { return .None }
+    let root: Option<Vec<u8>> = if t.kind(obj) == ids.method_invocation {
+        append_args(ids, t, src, obj, mut out)
+    } else if t.kind(obj) == ids.identifier {
+        .Some(t.text(obj, src))
+    } else {
+        .None
+    }
+    if root is .None { return .None }
+    for c in named_all(t, t.child(e, ids.f_arguments)) {
+        out.push(pexpr(ids, t, src, c, 0))
+    }
+    root
+}
+
+priv fn put_ev(mut out: std.bytes.Bytes, tag: u8, pos: u32, name: [u8], expr: [u8]) {
+    out.push_byte(tag)
+    grafel.wire.put_uvarint(mut out, pos.to_u64())
+    if tag != EV_RETURN { grafel.wire.put_str(mut out, name) }
+    grafel.wire.put_str(mut out, expr)
+}
+
+/// An expression as string pieces: both branches of a ternary count, StringBuilder constructors start empty.
+priv fn pexpr(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, d: u64) -> Vec<u8> {
+    if n == bloody.treesitter.NONE || d > 40 { return b"?".to_vec() }
+    let k = t.kind(n)
+    if k == ids.identifier { return grafel.wire.op(118, [t.text(n, src)]) }
+    if k == ids.kw_this { return b"t".to_vec() }
+    if k == ids.kw_super { return b"s".to_vec() }
+    if k == ids.field_access {
+        let obj = pexpr(ids, t, src, t.child(n, ids.f_object), d + 1)
+        return grafel.wire.op(102, [obj, t.text(t.child(n, ids.f_field), src)])
+    }
+    if k == ids.method_invocation {
+        let obj = t.child(n, ids.f_object)
+        let recv: Vec<u8> = if obj == bloody.treesitter.NONE { [] } else { pexpr(ids, t, src, obj, d + 1) }
+        let parts: Vec<Vec<u8>> = [recv, t.text(t.child(n, ids.f_name), src)]
+        for c in named_all(t, t.child(n, ids.f_arguments)) {
+            parts.push(pexpr(ids, t, src, c, d + 1))
+        }
+        return grafel.wire.op(99, parts)
+    }
+    if k == ids.object_creation {
+        let ty = type_of(t, src, t.child(n, ids.f_type))
+        if is_sql_string_type(ty) {
+            let args = named_all(t, t.child(n, ids.f_arguments))
+            if args.len() == 1 {
+                let a = args[0]
+                let ak = t.kind(a)
+                if ak != ids.decimal_int && ak != ids.hex_int { return pexpr(ids, t, src, a, d + 1) }
+            }
+            return grafel.wire.op(83, [std.bytes.of_str("")])
+        }
+        return grafel.wire.op(107, [ty])
+    }
+    if k == ids.cast {
+        let kids = named_all(t, n)
+        if kids.len() > 0 { return pexpr(ids, t, src, kids[kids.len() - 1], d + 1) }
+        return b"?".to_vec()
+    }
+    if k == ids.string_literal {
+        return grafel.wire.op(83, [trim_quotes(t.text(n, src))])
+    }
+    if k == ids.parenthesized {
+        let kids = named_all(t, n)
+        if kids.len() == 0 { return b"?".to_vec() }
+        return pexpr(ids, t, src, kids[0], d + 1)
+    }
+    if k == ids.ternary {
+        let a = pexpr(ids, t, src, t.child(n, ids.f_consequence), d + 1)
+        let b = pexpr(ids, t, src, t.child(n, ids.f_alternative), d + 1)
+        return grafel.wire.op(124, [a, b])
+    }
+    if k == ids.binary && grafel.extract.common.bytes_eq(t.text(t.child(n, ids.f_operator), src), b"+") {
+        let left = pexpr(ids, t, src, t.child(n, ids.f_left), d + 1)
+        let right = pexpr(ids, t, src, t.child(n, ids.f_right), d + 1)
+        return grafel.wire.op(43, [left, right])
+    }
+    b"?".to_vec()
+}

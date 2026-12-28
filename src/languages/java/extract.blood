@@ -1,7 +1,7 @@
 /// Ported from reference/go-java/extract.go.
 namespace grafel.extract.java
 
-priv struct Kinds {
+struct Kinds {
     identifier: u32
     kw_this: u32
     kw_super: u32
@@ -54,7 +54,14 @@ priv struct Kinds {
     field_decl: u32
     constant_decl: u32
     enum_constant_decl: u32
+    local_decl: u32
+    assignment: u32
+    expression_stmt: u32
+    return_stmt: u32
+    f_alternative: u32
+    f_parameters: u32
     scopes: Vec<u32>
+    containers: Vec<u32>
 }
 
 priv struct Caps {
@@ -132,6 +139,14 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         p.kind_id("switch_block_statement_group")?, p.kind_id("switch_rule")?,
         p.kind_id("record_declaration")?, p.kind_id("class_body")?,
     ]
+    let containers: Vec<u32> = [
+        p.kind_id("block")?, p.kind_id("if_statement")?, p.kind_id("for_statement")?,
+        p.kind_id("enhanced_for_statement")?, p.kind_id("while_statement")?, p.kind_id("do_statement")?,
+        p.kind_id("switch_expression")?, p.kind_id("switch_block")?, p.kind_id("switch_block_statement_group")?,
+        p.kind_id("switch_rule")?, p.kind_id("try_statement")?, p.kind_id("try_with_resources_statement")?,
+        p.kind_id("catch_clause")?, p.kind_id("finally_clause")?, p.kind_id("synchronized_statement")?,
+        p.kind_id("labeled_statement")?,
+    ]
     Kinds {
         identifier: p.kind_id("identifier")?,
         kw_this: p.kind_id("this")?,
@@ -185,7 +200,14 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         field_decl: p.kind_id("field_declaration")?,
         constant_decl: p.kind_id("constant_declaration")?,
         enum_constant_decl: p.kind_id("enum_constant")?,
+        local_decl: p.kind_id("local_variable_declaration")?,
+        assignment: p.kind_id("assignment_expression")?,
+        expression_stmt: p.kind_id("expression_statement")?,
+        return_stmt: p.kind_id("return_statement")?,
+        f_alternative: p.field_id("alternative")?,
+        f_parameters: p.field_id("parameters")?,
         scopes,
+        containers,
     }
 }
 
@@ -278,7 +300,12 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
                 }
             }
         }
-        out.push(grafel.extract.common.mk('M', t, n, tx(t, src, slot, caps.c_method_name), type_of(t, src, nd(slot, caps.c_returns)), grafel.extract.common.join_semi(types)))
+        let ret_ty = type_of(t, src, nd(slot, caps.c_returns))
+        out.push(grafel.extract.common.mk('M', t, n, tx(t, src, slot, caps.c_method_name), ret_ty.clone(), grafel.extract.common.join_semi(types)))
+        let ev = sql_events(ids, t, src, n, ret_ty)
+        if ev.len() > 0 {
+            out.push(grafel.wire.Row { k: 'A', s: t.start(n), e: t.end(n), l: t.line(n), el: 0, a: b"$sql".to_vec(), b: ev, c: [] })
+        }
     } else if kk == caps.c_field {
         let vi = nd(slot, caps.c_var_init)
         let init: Vec<u8> = if vi != bloody.treesitter.NONE && grafel.extract.common.ends_with(tx(t, src, slot, caps.c_var_type), b"String") {
@@ -508,7 +535,7 @@ priv fn is_scope(ids: Kinds, k: u32) -> bool {
     false
 }
 
-priv fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+fn type_of(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
     if n == bloody.treesitter.NONE { return [] }
     type_text(t.text(n, src))
 }
@@ -575,14 +602,14 @@ priv fn drop_semi(s: [u8]) -> Vec<u8> {
 }
 
 /// Takes off the quotes of a literal, one pair, or the three of a text block, and reads its escapes.
-priv fn trim_quotes(s: [u8]) -> Vec<u8> {
+fn trim_quotes(s: [u8]) -> Vec<u8> {
     let q: u64 = 1
     if s.len() >= 6 && s[0] == 34 && s[1] == 34 && s[2] == 34 { q = 3 }
     if s.len() < 2 * q { return s.to_vec() }
     grafel.syntax.unescape_bytes(s[q..s.len() - q])
 }
 
-priv fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
+fn named_all(t: bloody.treesitter.Tree, n: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in t.children(n) {
         if t.is_named(c) { out.push(c) }

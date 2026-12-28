@@ -188,12 +188,14 @@ priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
     if !grafel.linkrules.call_rule_named(rules, name.clone()) { return 0 }
     let libs: Vec<str> = []
     for i in 0..c.libs.len() { libs.push(c.libs[i].l.clone()) }
+    let sql_args = sql_arg_positions(rules, name.clone(), libs.view_of())
     let args: Vec<grafel.linkrules.CallArg> = []
     let bad: Option<u64> = .None
     if p.len() > 2 {
         for k in 2..p.len() {
             let a = p.at(k)
-            let arg = try { call_arg(r, mut w, x.b[a.from..a.to], x.s)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.linkrules.CallArg { typ: "", strs: [], name: "", node: grafel.types.NONE } } }
+            let sql = sql_args.contains((k - 2).to_u32())
+            let arg = try { call_arg(r, mut w, x.b[a.from..a.to], x.s, sql)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); grafel.linkrules.CallArg { typ: "", strs: [], name: "", node: grafel.types.NONE } } }
             args.push(arg)
         }
     }

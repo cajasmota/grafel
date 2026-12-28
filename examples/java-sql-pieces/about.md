@@ -1,0 +1,1 @@
+SQL text put together from locals, `+=`, method calls and a `StringBuilder` reads and writes its tables, also through a static helper of another class; a parameter is one unknown word, `replace` keeps the text before it, a text is cut at 64 KB, and a circle gives no table.
