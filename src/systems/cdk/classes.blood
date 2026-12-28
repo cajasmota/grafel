@@ -172,6 +172,8 @@ fn class_roots(mut it: It, mut l: Load, dir: str, facts: [u8], extra: [u8]) -> V
     let seen: Map<str, bool> = []
     for p in l.paths {
         if !in_folder(dir, p) { continue }
+        // Also one without a tree: a class that comes into it can be a stack.
+        l.searched.push(p.clone())
         if !l.trees.contains(p) { continue }
         seen.insert(p.clone(), true)
         files.push(p.clone())
@@ -214,6 +216,8 @@ fn class_roots(mut it: It, mut l: Load, dir: str, facts: [u8], extra: [u8]) -> V
     }
     stages.sort_by { a, b => "${a.file}:${a.name}".cmp("${b.file}:${b.name}") }
     stacks.sort_by { a, b => "${a.file}:${a.name}".cmp("${b.file}:${b.name}") }
+    // Parents outside of the folder were read too.
+    for p in sc.at.keys_view() { l.searched.push(p.clone()) }
     for c in stages { out.push(c.clone()) }
     for c in stacks { out.push(c.clone()) }
     out

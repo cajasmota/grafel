@@ -32,6 +32,8 @@ struct Load {
     tsconfigs: Map<str, Vec<str>>
     tsconfig_log: Map<str, Vec<str>>
     asked: Vec<Query>
+    /// The files that were searched for stack classes, because the start file of an app is missing.
+    searched: Vec<str>
     unlisted: Vec<str>
     main_checked: bool
     main_root: str
@@ -40,7 +42,7 @@ struct Load {
 fn new_load(root: str, move paths: Vec<str>, disk: bool) -> Load {
     let l = Load {
         root: root.clone(), files: [], paths, packages: [], scanned: false, aliases: [], inputs: [], trees: [], disk, log: [],
-        package_log: [], packages_told: false, alias_log: [], tsconfigs: [], tsconfig_log: [], asked: [], unlisted: [], main_checked: false, main_root: "",
+        package_log: [], packages_told: false, alias_log: [], tsconfigs: [], tsconfig_log: [], asked: [], searched: [], unlisted: [], main_checked: false, main_root: "",
     }
     for i in 0..l.paths.len() {
         let p = l.paths[i].clone()

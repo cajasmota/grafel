@@ -138,6 +138,7 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
     let mark = (it.vals.len(), it.objs.len(), it.arrs.len())
     let names = listed_names(mut it, root, files)?
     let apps = find_apps_with(mut it, mut l, cdk_files, app_files, names.view_of(), facts, extra.view_of())?
+    for f in l.searched { let _ = looked.files.insert(f.clone()) }
     say_unlisted(mut it, l, names.view_of())
     if apps.len() == 0 {
         put_integrations(dir.clone(), [])?
@@ -172,11 +173,12 @@ pub fn run(root: str, dir: str, langs: [str], lean: bool = false, files: str = "
         let name = app_file(apps[a])
         names.insert(name.clone(), true)
         let path = "$kept/$name"
-        let done: AppOut = match load_app(path, key)? {
+        let own = app_key(key, apps[a])
+        let done: AppOut = match load_app(path, own)? {
             .Some(x) => if holds(x, l, world, facts, extra.view_of(), mut seen)? { x } else {
-                one_app(mut it, mut l, world, apps[a], a.to_u32(), mark, facts, extra.view_of(), path, key, mut seen)?
+                one_app(mut it, mut l, world, apps[a], a.to_u32(), mark, facts, extra.view_of(), path, own, mut seen)?
             },
-            .None => one_app(mut it, mut l, world, apps[a], a.to_u32(), mark, facts, extra.view_of(), path, key, mut seen)?,
+            .None => one_app(mut it, mut l, world, apps[a], a.to_u32(), mark, facts, extra.view_of(), path, own, mut seen)?,
         }
         total_res += done.total
         for r in done.reports { said.insert(r.0.clone(), (said.get_cloned(r.0) ?? 0) + r.1) }

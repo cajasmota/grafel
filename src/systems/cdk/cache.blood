@@ -38,6 +38,19 @@ fn whole_key(table: str, l: Load, facts: [u8]) -> [u8; 32] {
     std.crypto.sha256(b.view_of())
 }
 
+/// The key of one app: an app that is read from its classes also depends on which classes were found.
+fn app_key(key: [u8; 32], a: App) -> [u8; 32] {
+    if a.classes.len() == 0 { return key }
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(key)
+    for c in a.classes {
+        put_text(mut b, c.file)
+        put_text(mut b, c.name)
+        b.push_byte(if c.stage { 1 } else { 0 })
+    }
+    std.crypto.sha256(b.view_of())
+}
+
 fn tree_hash(l: Load, path: str, facts: [u8], extra: [u8], mut seen: Checks) -> str {
     if seen.trees.get_cloned(path) is .Some(h) { return h }
     let h = match l.trees.get_cloned(path) {

@@ -87,3 +87,47 @@ test "a file that a stack imports a missing name from runs cdk when it gets the 
         assert log.contains("cdk: run") && lab.dump()?.contains("orders-store")
     }
 }
+
+test "without the start file a class in a file that uses no CDK can become a stack" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("cn5")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("cn5", tmp)?
+        lab.write("package.json", "{ \"name\": \"app\", \"private\": true }\n")?
+        lab.write("cdk.json", "{ \"app\": \"npx ts-node bin/app.ts\" }\n")?
+        base_app(lab)?
+        lab.remove("bin/app.ts")?
+        lab.write("lib/more.ts", "import { BaseStack } from './base';\n\nexport function known(s: BaseStack) {\n  return s;\n}\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let first = lab.index()?
+        assert first.contains("cdk: run") && !lab.dump()?.contains("SecondStack/")
+        lab.write("lib/more.ts", "import { BaseStack } from './base';\n\nexport function known(s: BaseStack) {\n  return s;\n}\n\nclass SecondStack extends BaseStack {}\n")?
+        lab.save("class")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("cdk: run") && lab.dump()?.contains("SecondStack/")
+    }
+}
+
+test "without the start file a parent class outside of the app's folder can become a stack" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("cn6")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("cn6", tmp)?
+        lab.write("package.json", "{ \"name\": \"app\", \"private\": true }\n")?
+        lab.write("infra/cdk.json", "{ \"app\": \"npx ts-node bin/app.ts\" }\n")?
+        lab.write("shared/awslib.ts", "import { Stack } from 'aws-cdk-lib';\n\nexport class Other extends Stack {}\n")?
+        lab.write("shared/base.ts", "import { Other } from './awslib';\n\nexport const other = Other;\nexport class Base {}\n")?
+        lab.write("infra/lib/x.ts", "import { Queue } from 'aws-cdk-lib/aws-sqs';\nimport { Base } from '../../shared/base';\n\nexport class XStack extends Base {\n  constructor(scope: any, id: string) {\n    super(scope, id);\n    new Queue(this, 'XJobs');\n  }\n}\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        assert !lab.dump()?.contains("XJobs")
+        lab.write("shared/base.ts", "import { Other } from './awslib';\n\nexport const other = Other;\nexport class Base extends Other {}\n")?
+        lab.save("parent")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        assert lab.dump()?.contains("XJobs")
+    }
+}
