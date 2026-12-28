@@ -220,11 +220,17 @@ priv fn lean_join(root: str, dir: str, langs: [str], o: Opts, list: RunList, mut
             if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
         }
         let before = grafel.facts.graph_before(dir, langs, how)?
-        for s in systems() {
-            let one: Vec<str> = ["stage-step", s.clone(), root.clone(), dir.clone(), if o.cdk == "" { "-" } else { o.cdk.clone() }]
+        // One process judges every step; only the due ones get a process of their own, in their order.
+        let cdk = if o.cdk == "" { "-" } else { o.cdk.clone() }
+        let judge: Vec<str> = ["stage-steps", root.clone(), dir.clone(), cdk.clone()]
+        for l in langs { judge.push(l.clone()) }
+        step(o, move judge, mut t)?
+        for s in due_names(dir.clone())? {
+            let one: Vec<str> = ["stage-step", s.clone(), root.clone(), dir.clone(), cdk.clone()]
             for l in langs { one.push(l.clone()) }
             step(o, move one, mut t)?
         }
+        std.sys.Fs.remove(std.path.join(dir.clone(), "steps.due"))?
         let join: Vec<str> = ["stage-lean-join", dir.clone()]
         for l in langs { join.push(l.clone()) }
         step(o, move join, mut t)?

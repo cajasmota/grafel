@@ -194,3 +194,77 @@ priv fn needs_table_record(root: str, dir: str, files: str) -> bool needs { std.
     grafel.facts.unit_record(path, head, snap.view_of(), outs.view_of())?
     true
 }
+
+/// `stage-steps`: judges each step of `systems()` as `begin` does, and writes the due names to `<dir>/steps.due`.
+/// A step that reads the folder of a due step is due without a judgement; a kept step is finished here.
+pub fn steps_due(root: str, dir: str, cdk: str, langs: [str], files: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, bloody.sqlite.DbFlat }
+    fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, bloody.sqlite.DbError } {
+    let names = grafel.files.names(root, files)?
+    let edit = grafel.steps.edit_new(dir.clone())
+    let due: Vec<str> = []
+    for name in systems() {
+        let is_due = match judged_plan(name.clone(), root, dir, cdk, langs, names.view_of(), files)? {
+            .None => true,
+            .Some(p) => judge_due(p, dir, due.view_of(), mut edit)?,
+        }
+        if is_due { due.push(name.clone()) }
+    }
+    write_lines(std.path.join(dir, "steps.due"), due.view_of())?
+    true
+}
+
+/// The plan of a step as `begin` takes it. None when the step is due without a judgement: its table of inputs is stale (needs),
+/// or its record or its classes are missing or changed (docs).
+priv fn judged_plan(name: str, root: str, dir: str, cdk: str, langs: [str], names: [str], files: str) -> Option<grafel.steps.Plan>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule } {
+    match name {
+        "cdk" => .Some(cdk_plan(dir, cdk, langs)?),
+        "needs" => if needs_table_stale(root, dir, files)? { .None } else { .Some(grafel.values.needs_plan(dir)?) },
+        "docs" => {
+            let out = std.path.join(dir, "cross/docs")
+            match grafel.documents.docs_classes_load(grafel.documents.docs_classes_path(out)) {
+                .None => .None,
+                .Some(old) => {
+                    if !grafel.documents.docs_same_classes(root, names, old.clone())? { return .None }
+                    .Some(grafel.documents.docs_step(dir, grafel.documents.docs_plan(root, dir, old)?, false)?)
+                },
+            }
+        },
+        _ => .None,
+    }
+}
+
+/// Whether a step is due: it is when it reads the folder of a due step, else its own judgement says so. A kept step is finished here.
+priv fn judge_due(p: grafel.steps.Plan, dir: str, due: [str], mut edit: grafel.steps.Edit) -> bool
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
+    if reads_due(p, dir, due) { return true }
+    let snap = grafel.steps.snap_of(p)?
+    match grafel.steps.judge(p, snap.view_of(), mut edit)? {
+        .Held => {
+            grafel.steps.say_again(p)?
+            false
+        },
+        .Unchanged => {
+            grafel.steps.keep(p, snap.view_of())?
+            false
+        },
+        .Due { .. } => true,
+    }
+}
+
+/// Whether a step reads a file below the folder of a due step: that step's result is read, so this one is due too.
+priv fn reads_due(p: grafel.steps.Plan, dir: str, due: [str]) -> bool {
+    for d in due {
+        let folder = grafel.steps.out_of(dir, d)
+        for i in p.inputs { if i.starts_with("$folder/") { return true } }
+    }
+    false
+}
+
+/// The names of the due steps that `stage-steps` wrote, in their order.
+pub fn due_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read(std.path.join(dir, "steps.due"))?
+    let out: Vec<str> = []
+    for l in std.text.from_utf8_lossy(raw.view_of()).split("\n") { if l != "" { out.push(l.clone()) } }
+    out
+}

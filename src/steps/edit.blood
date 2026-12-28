@@ -1,0 +1,25 @@
+/// What one edit says, read once for all judgements of a run (`stage-steps`, docs/formats.md "Steps"). Each part is
+/// filled when a judgement first asks for it, and the judgements after it use the same. A part is not read again.
+namespace grafel.steps
+
+pub struct Edit {
+    pub dir: str,
+    /// graph.changed: its lines, and the files it names.
+    pub read: bool,
+    pub lines: Vec<str>,
+    pub files: Set<str>,
+    /// The marks of the named files, as `found`; `marked` when they are read.
+    pub marked: bool,
+    pub found: Vec<(str, Mark)>,
+    /// The first line of files.changed, "" when there is none.
+    pub listed_read: bool,
+    pub listed: str,
+    /// The frames of the files judged so far, with the graph they were judged against (`frame_base`).
+    pub frame_base: str,
+    pub frames: Map<str, FramePair>,
+    pub looked: Set<str>,
+}
+
+pub fn edit_new(dir: str) -> Edit {
+    Edit { dir: dir.clone(), read: false, lines: [], files: Set.new(), marked: false, found: [], listed_read: false, listed: "", frame_base: "", frames: [], looked: Set.new() }
+}

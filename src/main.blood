@@ -216,6 +216,7 @@ priv fn run(a: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
         "stage-facts" => run_stage(a, "")?,
         "stage-lean-resolve" => run_stage(a, "")?,
         "stage-step" => run_stage(a, "")?,
+        "stage-steps" => run_stage(a, "")?,
         "stage-lean-join" => run_stage(a, "")?,
         "stage-db-base" => run_stage(a, "")?,
         "stage-db-cross" => run_stage(a, "")?,

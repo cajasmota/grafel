@@ -144,12 +144,12 @@ pub fn merge(mut c: Concern, r: Concern) {
 }
 
 /// Why the step must run after this edit, and what in it is concerned.
-fn touched(dir: str, out: str, checked: bool, inputs: [str], digests: Map<str, Vec<u8>>) -> Concern
+fn touched(mut e: Edit, out: str, checked: bool, inputs: [str], digests: Map<str, Vec<u8>>) -> Concern
     needs { std.sys.Clock, std.sys.Fs, bloody.sqlite.DbFlat } fails { std.sys.IoError, bloody.sqlite.DbError, grafel.wire.Corrupt } {
-    let changed = std.path.join(dir, "graph.changed")
+    let changed = std.path.join(e.dir.clone(), "graph.changed")
     for p in [changed.clone(), seen_path(out), made_for_path(out)] { if !std.sys.Fs.exists(p)? { return all_because("no record of the last run") } }
-    let lines = read_lines(changed)?
-    if lines[0] != "edit\t${read_lines(made_for_path(out))?[0]}" { return all_because("the last run was for another graph") }
+    fill_changed(mut e)?
+    if e.lines[0] != "edit\t${read_lines(made_for_path(out))?[0]}" { return all_because("the last run was for another graph") }
     if !checked && !grafel.facts.lines_hold("$out/inputs")? { return all_because("a file it read changed") }
     let planned: Set<str> = Set.new()
     for i in inputs { planned.insert(i.clone()) }
@@ -185,42 +185,59 @@ fn touched(dir: str, out: str, checked: bool, inputs: [str], digests: Map<str, V
     }
     // An input that was not there at the last run has no line.
     for i in inputs { if !is_facts(i) && digests.contains(i.clone()) && !lined.contains(i.clone()) { return all_because("$i is new") } }
-    let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
+    let db = bloody.sqlite.Db.open_read("${e.dir}/graph.db.part")?
     defer db.close_keep()?
-    let files: Set<str> = Set.new()
     let c = no_concern()
-    for i in 1..lines.len() {
-        let p = lines[i].split("\t")
-        if p[0] == "" { continue }
-        if p[0] == "file" { files.insert(p[1].clone()); continue }
+    for i in 1..e.lines.len() {
+        let p = e.lines[i].split("\t")
+        if p[0] == "" || p[0] == "file" { continue }
         merge(mut c, line_touches(db, was, p)?)
     }
     let base = read_lines(made_for_path(out))?[0].clone()
-    let f = files_touch(dir, base, was, files)?
+    let f = files_touch(mut e, base, was)?
     merge(mut c, f)
     c
 }
 
-/// The old and the new frame of a file that was not read.
-priv struct FramePair { before: Vec<u8>, after: Vec<u8> }
+/// graph.changed, read at the first ask: its lines, and the files it names.
+fn fill_changed(mut e: Edit) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if e.read { return }
+    e.lines = read_lines(std.path.join(e.dir.clone(), "graph.changed"))?
+    for i in 1..e.lines.len() {
+        let p = e.lines[i].split("\t")
+        if p[0] == "file" { let _ = e.files.insert(p[1].clone()) }
+    }
+    e.read = true
+}
 
-/// What the unread files of `files` concern. A file that no `read` line names is judged by its old and its new frame;
-/// a file whose language has no `names` entry concerns nothing.
-priv fn files_touch(dir: str, base: str, was: Before, files: Set<str>) -> Concern needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+/// The marks of the files that graph.changed names, read at the first ask.
+fn fill_marks(mut e: Edit) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    if e.marked { return }
     let found: Vec<(str, Mark)> = []
     for lang in grafel.lean.langs() {
         let l = lang.clone()
-        marks(dir.clone(), lang, .Some(files.clone()), { m => found.push((l.clone(), m.clone())) })?
+        marks(e.dir.clone(), lang, .Some(e.files.clone()), { m => found.push((l.clone(), m.clone())) })?
     }
-    if found.len() != files.len() { return all_because("a changed file is not in the facts") }
+    e.found = found
+    e.marked = true
+}
+
+/// The old and the new frame of a file that was not read.
+struct FramePair { before: Vec<u8>, after: Vec<u8> }
+
+/// What the unread files of `files` concern. A file that no `read` line names is judged by its old and its new frame;
+/// a file whose language has no `names` entry concerns nothing.
+priv fn files_touch(mut e: Edit, base: str, was: Before) -> Concern needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    fill_marks(mut e)?
+    if e.found.len() != e.files.len() { return all_because("a changed file is not in the facts") }
     let asked: Set<str> = Set.new()
-    for x in found.clone() {
+    for x in e.found.clone() {
         if was.read.contains(x.1.path.clone()) || !names_hold(was.names.clone(), x.0.clone()) { continue }
         let _ = asked.insert(x.1.path.clone())
     }
-    let pairs = frame_pairs(dir.clone(), base, asked)?
+    fill_frames(mut e, base, asked)?
     let c = no_concern()
-    for x in found {
+    for x in e.found.clone() {
         let m = x.1.clone()
         if was.read.get_cloned(m.path.clone()) is .Some(whole) {
             let whole_lines = was.lines || was.placed.contains(m.path.clone())
@@ -231,7 +248,7 @@ priv fn files_touch(dir: str, base: str, was: Before, files: Set<str>) -> Concer
             match names_kinds(was.names.clone(), x.0.clone()) {
                 .None => {},
                 .Some(kinds) => {
-                    let p = match pairs.get_cloned(m.path.clone()) {
+                    let p = match e.frames.get_cloned(m.path.clone()) {
                         .Some(p) => p,
                         .None => return all_because("${m.path} is new or its old state is not known"),
                     }
@@ -262,26 +279,35 @@ priv fn unread_changes(p: FramePair, kinds: str) -> Option<Vec<str>> fails { gra
     .Some(names)
 }
 
-/// The old and the new frame of each file of `names`. The old ones are read only when the list of the changed files
-/// (`files.changed`) starts from the graph `base`: `<lang>/facts.before` belongs to that list. A file without both has none.
-priv fn frame_pairs(dir: str, base: str, names: Set<str>) -> Map<str, FramePair> needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
-    let out: Map<str, FramePair> = []
-    if names.len() == 0 { return out }
-    let listed = std.path.join(dir.clone(), "files.changed")
-    if !std.sys.Fs.exists(listed.clone())? { return out }
-    if read_lines(listed)?[0] != "from $base" { return out }
+/// Adds the old and the new frame of each of `names` to the edit, once. The old ones are read only when the list of the
+/// changed files (`files.changed`) starts from the graph `base`: `<lang>/facts.before` belongs to that list.
+fn fill_frames(mut e: Edit, base: str, names: Set<str>) needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
+    if e.frame_base != base {
+        e.frames = []
+        e.looked = Set.new()
+        e.frame_base = base.clone()
+    }
+    if !e.listed_read {
+        let listed = std.path.join(e.dir.clone(), "files.changed")
+        e.listed = if std.sys.Fs.exists(listed.clone())? { read_lines(listed)?[0].clone() } else { "" }
+        e.listed_read = true
+    }
+    if e.listed != "from $base" { return }
+    let todo: Set<str> = Set.new()
+    for n in names.items_view() { if !e.looked.contains(n.clone()) { let _ = todo.insert(n.clone()) } }
+    if todo.len() == 0 { return }
     for lang in grafel.lean.langs() {
         let befores: Map<str, Vec<u8>> = []
-        each_frame("$dir/$lang/facts.before", names.clone(), { p, d => befores.insert(p.clone(), d.to_vec()) })?
+        each_frame("${e.dir}/$lang/facts.before", todo.clone(), { p, d => befores.insert(p.clone(), d.to_vec()) })?
         let afters: Map<str, Vec<u8>> = []
-        each_frame("$dir/$lang/syntax.facts", names.clone(), { p, d => afters.insert(p.clone(), d.to_vec()) })?
-        for p in names.items_view() {
+        each_frame("${e.dir}/$lang/syntax.facts", todo.clone(), { p, d => afters.insert(p.clone(), d.to_vec()) })?
+        for p in todo.items_view() {
             if befores.get_cloned(p.clone()) is .Some(b) {
-                if afters.get_cloned(p.clone()) is .Some(a) { out.insert(p.clone(), FramePair { before: b, after: a }) }
+                if afters.get_cloned(p.clone()) is .Some(a) { e.frames.insert(p.clone(), FramePair { before: b, after: a }) }
             }
         }
     }
-    out
+    for p in todo.items_view() { let _ = e.looked.insert(p.clone()) }
 }
 
 /// Whether `new` is `old` with some calls or creations gone and no other change of what the index keeps of a file: the rows

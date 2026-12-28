@@ -74,6 +74,8 @@ A step reads the graph and some files, and writes entities and links that no sin
 
 Every step writes into `cross/<step>/`: `entities.facts`, `links.facts`, `inputs` (what it read, as `<sha256><TAB><path>`), `open.txt`, `said.txt`, files of its own, and `unit.record`. The join reads the first four of each step, in the order of their names.
 
+**`stage-steps <root> <dir> <cdk|-> <lang>...`** judges every step of `systems()` in order, before any step runs: as `begin` does (its inputs held, else what it looked at touched), with one `Edit` (`src/steps/edit.blood`) for all of them, so `graph.changed`, `files.changed`, the marks and the frames of the changed files are read once. A kept step is finished there. The names of the due ones, one a line, go to `<dir>/steps.due`; `grafel index` then runs `stage-step` for each, in order, and removes the file. A step whose inputs include a file below `cross/<earlier>/`, where that earlier step is due, is due without a judgement, and so is `needs` when its table of inputs is stale. The next run writes `steps.due` anew before it reads it.
+
 **`seen`: what a step looked at.** A step that can say it gives it to `end`; one that cannot runs whenever an input differs. `seen.graph` holds the id of the finished graph.db that the result belongs to; it is written last, when an index ends. The next run keeps the result when `graph.changed` starts from that graph and touches none of this:
 
 | Line | The step runs again when |
