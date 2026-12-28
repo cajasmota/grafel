@@ -545,6 +545,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     let offered = got.4
     let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
     defer db.close_keep()?
+    db.exec("BEGIN")?
     let hr = load_http("rules/needs/http.json")?
     let offers = needs_offers(db)?
     let cn = needs_client_needs(db)?

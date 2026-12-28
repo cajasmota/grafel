@@ -117,23 +117,23 @@ fn needs_dir_has_manifest(path: str) -> bool needs { std.sys.Fs } {
 fn needs_service_folder(root: str, file: str, mut cache: Map<str, str>) -> str needs { std.sys.Fs } {
     let cur = grafel.files.parent(file)
     let answer = ""
+    let passed: Vec<str> = []
     loop {
-        if cache.contains(cur.clone()) {
-            answer = cache.get_cloned(cur.clone()) ?? ""
+        if cache.get_view(cur) is .Some(known) {
+            answer = known.to_owned()
             break
         }
+        passed.push(cur.clone())
         let full = if cur == "" { root.clone() } else { "$root/$cur" }
-        if needs_dir_has_manifest(full.clone()) {
+        if needs_dir_has_manifest(full) {
             answer = if cur == "" { ".".clone() } else { cur.clone() }
-            let _ = cache.insert(cur.clone(), answer.clone())
             break
         }
-        if cur == "" {
-            let _ = cache.insert("".clone(), "".clone())
-            break
-        }
+        if cur == "" { break }
         cur = grafel.files.parent(cur)
     }
+    // Every folder on the way has the same answer: each is listed once in a run.
+    for f in move passed { let _ = cache.insert(f, answer.clone()) }
     answer
 }
 /// Offers for a need: the whole address first, then without one or its first two fixed parts, then with neutral

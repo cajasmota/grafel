@@ -165,13 +165,18 @@ pub fn export_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str)
 }
 
 fn go_folder_of(ix: Index, spec: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    for mod in ix.go_mods.keys_view() {
-        let folder = ix.go_mods.get_cloned(mod.clone()) ?? ""
-        if spec == mod { return .Some(folder) }
-        if spec.starts_with("${mod}/") {
-            let rest = spec[mod.len() + 1..spec.len()].clone()
+    if ix.go_mods.len() == 0 { return .None }
+    // The longest module path that the import begins with, whole parts only.
+    let n = spec.len()
+    loop {
+        if ix.go_mods.get_view(spec[0..n]) is .Some(folder) {
+            if n == spec.len() { return .Some(folder.to_owned()) }
+            let rest = spec[n + 1..spec.len()].clone()
             return .Some(if folder == "" { rest } else { "$folder/$rest" })
         }
+        while n > 0 && spec.byte(n - 1) != '/' { n -= 1 }
+        if n == 0 { return .None }
+        n -= 1
     }
     .None
 }

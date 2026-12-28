@@ -298,6 +298,8 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
     }
     errdefer release_index(move ix)
     ix.db.exec("PRAGMA cache_size = -8000")?
+    // One read transaction for the whole run: without it each small query locks the file and looks for a journal.
+    ix.db.exec("BEGIN")?
     ix.langs = read_langs(ix.db)?
     read_files(mut ix)?
     for _ in 0..ix.files.len() {
