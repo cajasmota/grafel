@@ -9,7 +9,7 @@ pub fn files_plan(dir: str, root: str, names: [str]) -> grafel.steps.Plan needs 
         if wanted_file(n.clone(), rules.view_of()) { inputs.push(std.path.join(root.clone(), n.clone())) }
     }
     inputs.sort_by { a, b => a.cmp(b) }
-    grafel.steps.Plan { name: "files".clone(), dir: dir.clone(), inputs, outs: ["open.txt"], checked: false, fresh: true }
+    grafel.steps.Plan { name: "files".clone(), dir: dir.clone(), inputs, outs: ["open.txt"], checked: true, fresh: true }
 }
 
 /// Runs the step unless its last result is kept. `files` is the list of files of a run, or "" for all.

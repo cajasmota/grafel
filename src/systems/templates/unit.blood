@@ -69,7 +69,7 @@ pub fn templates_plan(dir: str, root: str, langs: [str], names: [str]) -> grafel
     }
     pages.sort_by { a, b => a.cmp(b) }
     for p in move pages { inputs.push(p) }
-    grafel.steps.Plan { name: "templates", dir: dir.clone(), inputs, outs: ["open.txt"], checked: false, fresh: !grafel.lean.names_missing(dir, langs)? }
+    grafel.steps.Plan { name: "templates", dir: dir.clone(), inputs, outs: ["open.txt"], checked: true, fresh: !grafel.lean.names_missing(dir, langs)? }
 }
 
 fn tpl_selector_parts(sel: str) -> Vec<(u8, str)> {
