@@ -1,0 +1,205 @@
+/// Values, text conversion and the output tree of Terraform evaluation.
+namespace grafel.terraform
+
+fn tf_num(s: str) -> f64 {
+    try { std.num.parse_f64(s.trim())? } catch { _ => 0.0 }
+}
+
+fn tf_num_text(n: f64) -> str {
+    if n == 0.0 { return "0" }
+    let f = std.f64.floor(n)
+    if n == f && n >= -1000000000000000.0 && n <= 1000000000000000.0 {
+        return std.text.fmt_f64_fixed(n, 0)
+    }
+    let s = std.text.fmt_f64_fixed(n, 10)
+    let i = s.len()
+    while i > 0 && s.byte(i - 1) == '0' { i -= 1 }
+    if i > 0 && s.byte(i - 1) == '.' { i -= 1 }
+    s[0..i].clone()
+}
+
+fn tf_lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' { out.push_byte(c + 32) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+fn tf_upper(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'a' && c <= 'z' { out.push_byte(c - 32) } else { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+fn tf_val_text(e: Eval, id: u32) -> str {
+    let k = e.vals[id.to_u64()].k
+    if k == VK_UNKNOWN {
+        let name = e.vals[id.to_u64()].s.clone()
+        return "{${name}}"
+    }
+    if k == VK_STR { return e.vals[id.to_u64()].s.clone() }
+    if k == VK_NUM { return tf_num_text(e.vals[id.to_u64()].n) }
+    if k == VK_BOOL { return if e.vals[id.to_u64()].b { "true".clone() } else { "false".clone() } }
+    if k == VK_NULL { return "".clone() }
+    if k == VK_REF {
+        let attr = e.vals[id.to_u64()].s.clone()
+        return "{${attr}}"
+    }
+    if k == VK_LIST {
+        let parts: Vec<str> = []
+        for it in e.vals[id.to_u64()].items.clone() { parts.push(tf_val_text(e, it)) }
+        return "[${std.text.join(parts, ", ")}]"
+    }
+    let parts: Vec<str> = []
+    let keys = e.vals[id.to_u64()].keys.clone()
+    let items = e.vals[id.to_u64()].items.clone()
+    for i in 0..keys.len() {
+        parts.push("${keys[i]} = ${tf_val_text(e, items[i])}")
+    }
+    "{${std.text.join(parts, ", ")}}"
+}
+
+fn tf_map_find(e: Eval, id: u32, key: str) -> Option<u32> {
+    if e.vals[id.to_u64()].k != VK_MAP { return .None }
+    for i in 0..e.vals[id.to_u64()].keys.len() {
+        if e.vals[id.to_u64()].keys[i] == key {
+            return .Some(e.vals[id.to_u64()].items[i])
+        }
+    }
+    .None
+}
+
+fn tf_val_equal(e: Eval, a: u32, b: u32) -> bool {
+    let ka = e.vals[a.to_u64()].k
+    let kb = e.vals[b.to_u64()].k
+    if ka != kb { return false }
+    if ka == VK_UNKNOWN { return e.vals[a.to_u64()].s == e.vals[b.to_u64()].s }
+    if ka == VK_NULL { return true }
+    if ka == VK_BOOL { return e.vals[a.to_u64()].b == e.vals[b.to_u64()].b }
+    if ka == VK_NUM { return e.vals[a.to_u64()].n == e.vals[b.to_u64()].n }
+    if ka == VK_STR { return e.vals[a.to_u64()].s == e.vals[b.to_u64()].s }
+    if ka == VK_REF { return e.vals[a.to_u64()].res == e.vals[b.to_u64()].res && e.vals[a.to_u64()].s == e.vals[b.to_u64()].s }
+    if ka == VK_LIST {
+        let n = e.vals[a.to_u64()].items.len()
+        if n != e.vals[b.to_u64()].items.len() { return false }
+        for i in 0..n {
+            if !tf_val_equal(e, e.vals[a.to_u64()].items[i], e.vals[b.to_u64()].items[i]) { return false }
+        }
+        return true
+    }
+    let n = e.vals[a.to_u64()].keys.len()
+    if n != e.vals[b.to_u64()].keys.len() { return false }
+    for i in 0..n {
+        let key = e.vals[a.to_u64()].keys[i].clone()
+        let av = e.vals[a.to_u64()].items[i]
+        match tf_map_find(e, b, key) {
+            .Some(bv) => if !tf_val_equal(e, av, bv) { return false },
+            .None => return false,
+        }
+    }
+    true
+}
+
+fn tf_from_tree(mut e: Eval, t: grafel.documents.Tree, n: u32) -> u32 {
+    if n == NONE_NODE { return mk_null(mut e) }
+    let k = grafel.documents.kind_at(t, n)
+    if k == grafel.documents.TEXT { return mk_str(mut e, grafel.documents.text(t, n)) }
+    if k == grafel.documents.NUMBER { return mk_num(mut e, tf_num(grafel.documents.text(t, n))) }
+    if k == grafel.documents.BOOL { return mk_bool(mut e, grafel.documents.text(t, n) == "true") }
+    if k == grafel.documents.NULL { return mk_null(mut e) }
+    if k == grafel.documents.LIST {
+        let items: Vec<u32> = []
+        for c in grafel.documents.children(t, n) { items.push(tf_from_tree(mut e, t, c)) }
+        return mk_list(mut e, items)
+    }
+    let keys: Vec<str> = []
+    let items: Vec<u32> = []
+    for c in grafel.documents.children(t, n) {
+        keys.push(grafel.documents.child_key(t, c))
+        items.push(tf_from_tree(mut e, t, c))
+    }
+    mk_map(mut e, keys, items)
+}
+
+fn tf_tree_text(mut t: grafel.documents.Tree, s: str) -> u32 {
+    let n = grafel.documents.add_node(mut t, grafel.documents.TEXT, 1)
+    t.text[n.to_u64()] = grafel.documents.intern(mut t, s)
+    n
+}
+
+fn tf_tree_map_put(mut t: grafel.documents.Tree, map: u32, key: str, child: u32) {
+    let ki = grafel.documents.intern(mut t, key)
+    t.key[child.to_u64()] = ki
+    grafel.documents.append_child(mut t, map, child)
+}
+
+fn tf_val_tree(mut t: grafel.documents.Tree, e: Eval, id: u32) -> u32 {
+    let k = e.vals[id.to_u64()].k
+    if k == VK_UNKNOWN {
+        let n = tf_tree_text(mut t, tf_val_text(e, id))
+        t.tag[n.to_u64()] = grafel.documents.intern(mut t, "!unknown")
+        return n
+    }
+    if k == VK_NULL {
+        let n = grafel.documents.add_node(mut t, grafel.documents.NULL, 1)
+        t.text[n.to_u64()] = grafel.documents.intern(mut t, "null")
+        return n
+    }
+    if k == VK_BOOL {
+        let n = grafel.documents.add_node(mut t, grafel.documents.BOOL, 1)
+        t.text[n.to_u64()] = grafel.documents.intern(mut t, if e.vals[id.to_u64()].b { "true" } else { "false" })
+        return n
+    }
+    if k == VK_NUM {
+        let n = grafel.documents.add_node(mut t, grafel.documents.NUMBER, 1)
+        t.text[n.to_u64()] = grafel.documents.intern(mut t, tf_num_text(e.vals[id.to_u64()].n))
+        return n
+    }
+    if k == VK_STR {
+        return tf_tree_text(mut t, e.vals[id.to_u64()].s.clone())
+    }
+    if k == VK_LIST {
+        let n = grafel.documents.add_node(mut t, grafel.documents.LIST, 1)
+        for it in e.vals[id.to_u64()].items.clone() {
+            let c = tf_val_tree(mut t, e, it)
+            grafel.documents.append_child(mut t, n, c)
+        }
+        return n
+    }
+    if k == VK_MAP {
+        let n = grafel.documents.add_node(mut t, grafel.documents.MAP, 1)
+        let keys = e.vals[id.to_u64()].keys.clone()
+        let items = e.vals[id.to_u64()].items.clone()
+        for i in 0..keys.len() {
+            let c = tf_val_tree(mut t, e, items[i])
+            tf_tree_map_put(mut t, n, keys[i].clone(), c)
+        }
+        return n
+    }
+    let n = grafel.documents.add_node(mut t, grafel.documents.MAP, 1)
+    t.tag[n.to_u64()] = grafel.documents.intern(mut t, "!resource")
+    let r = grafel.documents.add_node(mut t, grafel.documents.NUMBER, 1)
+    t.text[r.to_u64()] = grafel.documents.intern(mut t, "${e.vals[id.to_u64()].res}")
+    tf_tree_map_put(mut t, n, "resource", r)
+    let a = tf_tree_text(mut t, e.vals[id.to_u64()].s.clone())
+    tf_tree_map_put(mut t, n, "attr", a)
+    n
+}
+
+fn tf_attrs_tree(mut e: Eval, attrs: u32) -> grafel.documents.Tree {
+    let t = grafel.documents.Tree.new()
+    let root = grafel.documents.add_node(mut t, grafel.documents.MAP, 1)
+    grafel.documents.append_child(mut t, 0, root)
+    let keys = e.vals[attrs.to_u64()].keys.clone()
+    let items = e.vals[attrs.to_u64()].items.clone()
+    for i in 0..keys.len() {
+        let c = tf_val_tree(mut t, e, items[i])
+        tf_tree_map_put(mut t, root, keys[i].clone(), c)
+    }
+    t
+}

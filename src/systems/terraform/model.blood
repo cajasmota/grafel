@@ -1,0 +1,182 @@
+/// The state, values and definitions of Terraform evaluation.
+namespace grafel.terraform
+
+pub struct TfResource {
+    pub root: str,
+    pub module: str,
+    pub type: str,
+    pub name: str,
+    pub attrs: grafel.documents.Tree,
+    pub file: str,
+    pub line: u32,
+}
+
+const NONE_NODE: u32 = 4294967295
+const MAX_RESOURCES: u64 = 5000
+const MAX_MODULE_DEPTH: u32 = 20
+
+const VK_UNKNOWN: u8 = 0
+const VK_NULL: u8 = 1
+const VK_BOOL: u8 = 2
+const VK_NUM: u8 = 3
+const VK_STR: u8 = 4
+const VK_LIST: u8 = 5
+const VK_MAP: u8 = 6
+const VK_REF: u8 = 7
+
+@derive(Copy)
+struct ExprRef { fi: u32, node: u32 }
+
+struct Val {
+    k: u8,
+    s: str,
+    b: bool,
+    n: f64,
+    items: Vec<u32>,
+    keys: Vec<str>,
+    res: u32,
+}
+
+struct TfFile { path: str, tree: grafel.documents.Tree }
+
+struct ResDef { rtype: str, rname: str, body: u32, fi: u32, line: u32 }
+
+struct ModDef { mname: str, body: u32, fi: u32, line: u32 }
+
+struct Folder {
+    dir: str,
+    has_tf: bool,
+    var_defs: Map<str, ExprRef>,
+    local_defs: Map<str, ExprRef>,
+    output_defs: Map<str, ExprRef>,
+    tfvars: Map<str, ExprRef>,
+    resources: Vec<ResDef>,
+    modules: Vec<ModDef>,
+}
+
+@derive(Copy)
+struct Env {
+    has_each: bool,
+    each_key: u32,
+    each_val: u32,
+    has_count: bool,
+    count_idx: u64,
+}
+
+fn empty_env() -> Env {
+    Env { has_each: false, each_key: 0, each_val: 0, has_count: false, count_idx: 0 }
+}
+
+struct Inst {
+    root: str,
+    path: str,
+    folder: Option<u32>,
+    depth: u32,
+    parent: u32,
+    is_root: bool,
+    call_fi: u32,
+    call_body: u32,
+    call_env: Env,
+    res: Map<str, Vec<u32>>,
+    children: Map<str, Vec<u32>>,
+}
+
+struct ResSlot {
+    root: str,
+    module: str,
+    rtype: str,
+    rname: str,
+    fi: u32,
+    line: u32,
+    body: u32,
+    inst: u32,
+    env: Env,
+    key_text: str,
+}
+
+struct MetaInst {
+    has_each: bool,
+    each_key: u32,
+    each_val: u32,
+    has_count: bool,
+    count_idx: u64,
+    key_text: str,
+}
+
+struct Eval {
+    files: Vec<TfFile>,
+    folders: Vec<Folder>,
+    folder_of: Map<str, u32>,
+    insts: Vec<Inst>,
+    res: Vec<ResSlot>,
+    roots: Vec<u32>,
+    vals: Vec<Val>,
+    vars: Map<str, u32>,
+    vars_busy: Map<str, bool>,
+    locals: Map<str, u32>,
+    locals_busy: Map<str, bool>,
+    outs: Map<str, u32>,
+    outs_busy: Map<str, bool>,
+    collecting: bool,
+    bind: Vec<Map<str, u32>>,
+}
+
+fn Eval.new() -> Eval {
+    Eval {
+        files: [], folders: [], folder_of: [], insts: [], res: [], roots: [], vals: [],
+        vars: [], vars_busy: [], locals: [], locals_busy: [], outs: [], outs_busy: [], collecting: true, bind: [],
+    }
+}
+
+fn push_val(mut e: Eval, move v: Val) -> u32 {
+    let id = e.vals.len().to_u32()
+    e.vals.push(v)
+    id
+}
+
+fn mk_unknown(mut e: Eval, name: str) -> u32 {
+    push_val(mut e, move Val { k: VK_UNKNOWN, s: name.clone(), b: false, n: 0.0, items: [], keys: [], res: 0 })
+}
+
+fn mk_null(mut e: Eval) -> u32 {
+    push_val(mut e, move Val { k: VK_NULL, s: "", b: false, n: 0.0, items: [], keys: [], res: 0 })
+}
+
+fn mk_bool(mut e: Eval, b: bool) -> u32 {
+    push_val(mut e, move Val { k: VK_BOOL, s: "", b: b, n: 0.0, items: [], keys: [], res: 0 })
+}
+
+fn mk_num(mut e: Eval, n: f64) -> u32 {
+    push_val(mut e, move Val { k: VK_NUM, s: "", b: false, n: n, items: [], keys: [], res: 0 })
+}
+
+fn mk_str(mut e: Eval, s: str) -> u32 {
+    push_val(mut e, move Val { k: VK_STR, s: s.clone(), b: false, n: 0.0, items: [], keys: [], res: 0 })
+}
+
+fn mk_list(mut e: Eval, items: Vec<u32>) -> u32 {
+    push_val(mut e, move Val { k: VK_LIST, s: "", b: false, n: 0.0, items: items.clone(), keys: [], res: 0 })
+}
+
+fn mk_map(mut e: Eval, keys: Vec<str>, items: Vec<u32>) -> u32 {
+    push_val(mut e, move Val { k: VK_MAP, s: "", b: false, n: 0.0, items: items.clone(), keys: keys.clone(), res: 0 })
+}
+
+fn mk_ref(mut e: Eval, res: u32, attr: str) -> u32 {
+    push_val(mut e, move Val { k: VK_REF, s: attr.clone(), b: false, n: 0.0, items: [], keys: [], res: res })
+}
+
+fn vkind(e: Eval, id: u32) -> u8 { e.vals[id.to_u64()].k }
+fn vstr(e: Eval, id: u32) -> str { e.vals[id.to_u64()].s.clone() }
+fn vnum(e: Eval, id: u32) -> f64 { e.vals[id.to_u64()].n }
+fn vbool(e: Eval, id: u32) -> bool { e.vals[id.to_u64()].b }
+fn vres(e: Eval, id: u32) -> u32 { e.vals[id.to_u64()].res }
+
+fn clear_caches(mut e: Eval) {
+    e.vars = Map.new()
+    e.vars_busy = Map.new()
+    e.locals = Map.new()
+    e.locals_busy = Map.new()
+    e.outs = Map.new()
+    e.outs_busy = Map.new()
+}

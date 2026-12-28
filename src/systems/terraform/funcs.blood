@@ -1,0 +1,353 @@
+/// Terraform functions that compute values.
+namespace grafel.terraform
+
+fn tf_call_arg(mut e: Eval, inst: u32, env: Env, fi: u32, args: [u32], i: u64, depth: u32) -> u32 {
+    if i >= args.len() { return mk_unknown(mut e, "arg") }
+    tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[i] }, depth + 1)
+}
+
+fn tf_str_list(mut e: Eval, parts: Vec<str>) -> u32 {
+    let items: Vec<u32> = []
+    for s in parts { items.push(mk_str(mut e, s)) }
+    mk_list(mut e, items)
+}
+
+fn tf_fn_merge(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    let keys: Vec<str> = []
+    let items: Vec<u32> = []
+    for i in 0..args.len() {
+        let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[i] }, depth + 1)
+        let k = vkind(e, v)
+        if k == VK_UNKNOWN { return v }
+        if k == VK_NULL { continue }
+        if k != VK_MAP { return mk_unknown(mut e, "merge") }
+        let ks = e.vals[v.to_u64()].keys.clone()
+        let its = e.vals[v.to_u64()].items.clone()
+        for j in 0..ks.len() {
+            let (k2, i2) = tf_map_put_val(mut e, keys, items, ks[j].clone(), its[j])
+            keys = k2
+            items = i2
+        }
+    }
+    mk_map(mut e, keys, items)
+}
+
+fn tf_fn_concat(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    let out: Vec<u32> = []
+    for i in 0..args.len() {
+        let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[i] }, depth + 1)
+        let k = vkind(e, v)
+        if k == VK_UNKNOWN { return v }
+        if k != VK_LIST { return mk_unknown(mut e, "concat") }
+        for it in e.vals[v.to_u64()].items.clone() { out.push(it) }
+    }
+    mk_list(mut e, out)
+}
+
+fn tf_fn_format(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() == 0 { return mk_unknown(mut e, "format") }
+    let fv = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, fv) == VK_UNKNOWN { return fv }
+    let fmt = tf_val_text(e, fv)
+    let out = std.bytes.Bytes.new()
+    let argi: u64 = 1
+    let i: u64 = 0
+    while i < fmt.len() {
+        let ch = fmt.byte(i)
+        if ch != '%' { out.push_byte(ch); i += 1; continue }
+        i += 1
+        if i >= fmt.len() { break }
+        let sp = fmt.byte(i)
+        i += 1
+        if sp == '%' { out.push_byte('%'); continue }
+        if argi >= args.len() { return mk_unknown(mut e, "format") }
+        let av = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[argi] }, depth + 1)
+        argi += 1
+        out.push_str(tf_val_text(e, av))
+    }
+    mk_str(mut e, out.into_str_lossy())
+}
+
+fn tf_fn_join(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 2 { return mk_unknown(mut e, "join") }
+    let sepv = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    let lv = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[1] }, depth + 1)
+    if vkind(e, sepv) == VK_UNKNOWN { return sepv }
+    if vkind(e, lv) == VK_UNKNOWN { return lv }
+    if vkind(e, lv) != VK_LIST { return mk_unknown(mut e, "join") }
+    let sep = tf_val_text(e, sepv)
+    let parts: Vec<str> = []
+    for it in e.vals[lv.to_u64()].items.clone() { parts.push(tf_val_text(e, it)) }
+    mk_str(mut e, std.text.join(parts, sep))
+}
+
+fn tf_fn_split(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 2 { return mk_unknown(mut e, "split") }
+    let sepv = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    let sv = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[1] }, depth + 1)
+    if vkind(e, sepv) == VK_UNKNOWN { return sepv }
+    if vkind(e, sv) == VK_UNKNOWN { return sv }
+    if vkind(e, sepv) != VK_STR || vkind(e, sv) != VK_STR { return mk_unknown(mut e, "split") }
+    let sep = vstr(e, sepv)
+    let s = vstr(e, sv)
+    if sep == "" { return mk_unknown(mut e, "split") }
+    let out: Vec<str> = []
+    for p in s.split(sep) { out.push(p.clone()) }
+    tf_str_list(mut e, out)
+}
+
+fn tf_fn_string1(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32, name: str) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, name) }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, v) == VK_UNKNOWN { return v }
+    if vkind(e, v) != VK_STR { return mk_unknown(mut e, name) }
+    let s = vstr(e, v)
+    if name == "lower" { return mk_str(mut e, tf_lower(s)) }
+    if name == "upper" { return mk_str(mut e, tf_upper(s)) }
+    mk_str(mut e, s.trim())
+}
+
+fn tf_fn_replace(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 3 { return mk_unknown(mut e, "replace") }
+    let a = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    let b = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[1] }, depth + 1)
+    let c = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[2] }, depth + 1)
+    if vkind(e, a) == VK_UNKNOWN { return a }
+    if vkind(e, b) == VK_UNKNOWN { return b }
+    if vkind(e, c) == VK_UNKNOWN { return c }
+    if vkind(e, a) != VK_STR || vkind(e, b) != VK_STR || vkind(e, c) != VK_STR { return mk_unknown(mut e, "replace") }
+    mk_str(mut e, vstr(e, a).replace(vstr(e, b), vstr(e, c)))
+}
+
+fn tf_fn_coalesce(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    for i in 0..args.len() {
+        let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[i] }, depth + 1)
+        let k = vkind(e, v)
+        if k == VK_UNKNOWN { return v }
+        if k == VK_NULL { continue }
+        if k == VK_STR && vstr(e, v) == "" { continue }
+        return v
+    }
+    mk_unknown(mut e, "coalesce")
+}
+
+fn tf_fn_try(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    let last: u32 = 0
+    let have = false
+    for i in 0..args.len() {
+        let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[i] }, depth + 1)
+        last = v
+        have = true
+        if vkind(e, v) != VK_UNKNOWN { return v }
+    }
+    if have { return last }
+    mk_unknown(mut e, "try")
+}
+
+fn tf_fn_lookup(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 2 { return mk_unknown(mut e, "lookup") }
+    let mv = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    let kv = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[1] }, depth + 1)
+    if vkind(e, mv) == VK_UNKNOWN { return mv }
+    if vkind(e, kv) == VK_UNKNOWN { return kv }
+    if vkind(e, mv) != VK_MAP { return mk_unknown(mut e, "lookup") }
+    let key = tf_val_text(e, kv)
+    match tf_map_find(e, mv, key.clone()) {
+        .Some(v) => return v,
+        .None => (),
+    }
+    if args.len() >= 3 {
+        return tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[2] }, depth + 1)
+    }
+    mk_unknown(mut e, key)
+}
+
+fn tf_fn_length(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "length") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    let k = vkind(e, v)
+    if k == VK_UNKNOWN { return v }
+    if k == VK_STR {
+        let mut_n: u64 = 0
+        for _ in vstr(e, v).chars() { mut_n += 1 }
+        return mk_num(mut e, mut_n.to_f64())
+    }
+    if k == VK_LIST { return mk_num(mut e, e.vals[v.to_u64()].items.len().to_f64()) }
+    if k == VK_MAP { return mk_num(mut e, e.vals[v.to_u64()].keys.len().to_f64()) }
+    mk_unknown(mut e, "length")
+}
+
+fn tf_fn_toset(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "toset") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, v) == VK_UNKNOWN { return v }
+    if vkind(e, v) == VK_NULL { return mk_list(mut e, []) }
+    if vkind(e, v) != VK_LIST { return mk_unknown(mut e, "toset") }
+    let unique: Vec<u32> = []
+    for it in e.vals[v.to_u64()].items.clone() {
+        let mut_seen = false
+        for u in unique { if tf_val_equal(e, it, u) { mut_seen = true; break } }
+        if !mut_seen { unique.push(it) }
+    }
+    let pairs: Vec<(str, u32)> = []
+    for it in unique { pairs.push((tf_val_text(e, it), it)) }
+    pairs.sort_by { a, b => a.0.cmp(b.0) }
+    let out: Vec<u32> = []
+    for p in pairs { out.push(p.1) }
+    mk_list(mut e, out)
+}
+
+fn tf_fn_tolist(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "tolist") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, v) == VK_UNKNOWN { return v }
+    if vkind(e, v) == VK_LIST { return v }
+    if vkind(e, v) == VK_NULL { return mk_list(mut e, []) }
+    mk_unknown(mut e, "tolist")
+}
+
+fn tf_fn_tomap(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "tomap") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, v) == VK_UNKNOWN { return v }
+    if vkind(e, v) == VK_MAP { return v }
+    mk_unknown(mut e, "tomap")
+}
+
+fn tf_fn_tostring(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "tostring") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    let k = vkind(e, v)
+    if k == VK_UNKNOWN || k == VK_STR || k == VK_NULL { return v }
+    if k == VK_NUM || k == VK_BOOL { return mk_str(mut e, tf_val_text(e, v)) }
+    mk_unknown(mut e, "tostring")
+}
+
+fn tf_fn_jsonencode(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "jsonencode") }
+    tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+}
+
+fn tf_fn_jsondecode(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "jsondecode") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, v) == VK_UNKNOWN { return v }
+    if vkind(e, v) != VK_STR { return mk_unknown(mut e, "jsondecode") }
+    let bytes = std.bytes.of_str(vstr(e, v))
+    let parsed: Option<grafel.documents.Tree> = .None
+    try { parsed = .Some(grafel.documents.read("tf.json", bytes.view_of())?) } catch { grafel.documents.Bad { .. } => () }
+    if parsed is .Some(t) {
+        return tf_from_tree(mut e, t, grafel.documents.root(t))
+    }
+    mk_unknown(mut e, "jsondecode")
+}
+
+fn tf_fn_element(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 2 { return mk_unknown(mut e, "element") }
+    let lv = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    let iv = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[1] }, depth + 1)
+    if vkind(e, lv) == VK_UNKNOWN { return lv }
+    if vkind(e, iv) == VK_UNKNOWN { return iv }
+    if vkind(e, lv) != VK_LIST || vkind(e, iv) != VK_NUM { return mk_unknown(mut e, "element") }
+    let n = e.vals[lv.to_u64()].items.len()
+    if n == 0 { return mk_unknown(mut e, "element") }
+    let mut_i = std.f64.floor(vnum(e, iv)).to_i64()
+    let len = n.to_i64()
+    while mut_i < 0 { mut_i += len }
+    let idx = mut_i % len
+    e.vals[lv.to_u64()].items[idx.to_u64()]
+}
+
+fn tf_fn_keys(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "keys") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, v) == VK_UNKNOWN { return v }
+    if vkind(e, v) != VK_MAP { return mk_unknown(mut e, "keys") }
+    let keys = e.vals[v.to_u64()].keys.clone()
+    keys.sort_by { a, b => a.cmp(b) }
+    tf_str_list(mut e, keys)
+}
+
+fn tf_fn_values(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "values") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, v) == VK_UNKNOWN { return v }
+    if vkind(e, v) != VK_MAP { return mk_unknown(mut e, "values") }
+    let keys = e.vals[v.to_u64()].keys.clone()
+    let items = e.vals[v.to_u64()].items.clone()
+    let pairs: Vec<(str, u32)> = []
+    for i in 0..keys.len() { pairs.push((keys[i].clone(), items[i])) }
+    pairs.sort_by { a, b => a.0.cmp(b.0) }
+    let out: Vec<u32> = []
+    for p in pairs { out.push(p.1) }
+    mk_list(mut e, out)
+}
+
+fn tf_flatten_into(mut e: Eval, id: u32, mut out: Vec<u32>) {
+    if vkind(e, id) == VK_LIST {
+        for it in e.vals[id.to_u64()].items.clone() {
+            if vkind(e, it) == VK_LIST { tf_flatten_into(mut e, it, mut out) } else { out.push(it) }
+        }
+    } else {
+        out.push(id)
+    }
+}
+
+fn tf_fn_flatten(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "flatten") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, v) == VK_UNKNOWN { return v }
+    if vkind(e, v) != VK_LIST { return mk_unknown(mut e, "flatten") }
+    let out: Vec<u32> = []
+    for it in e.vals[v.to_u64()].items.clone() {
+        if vkind(e, it) == VK_LIST { tf_flatten_into(mut e, it, mut out) } else { out.push(it) }
+    }
+    mk_list(mut e, out)
+}
+
+fn tf_fn_distinct(mut e: Eval, inst: u32, env: Env, fi: u32, args: Vec<u32>, depth: u32) -> u32 {
+    if args.len() < 1 { return mk_unknown(mut e, "distinct") }
+    let v = tf_eval(mut e, inst, env, ExprRef { fi: fi, node: args[0] }, depth + 1)
+    if vkind(e, v) == VK_UNKNOWN { return v }
+    if vkind(e, v) != VK_LIST { return mk_unknown(mut e, "distinct") }
+    let out: Vec<u32> = []
+    for it in e.vals[v.to_u64()].items.clone() {
+        let mut_seen = false
+        for u in out { if tf_val_equal(e, it, u) { mut_seen = true; break } }
+        if !mut_seen { out.push(it) }
+    }
+    mk_list(mut e, out)
+}
+
+fn tf_eval_call(mut e: Eval, inst: u32, env: Env, fi: u32, node: u32, depth: u32) -> u32 {
+    let c = tchildren(e, fi, node)
+    if c.len() == 0 { return mk_unknown(mut e, "call") }
+    let name = ttext(e, fi, c[0])
+    let args: Vec<u32> = []
+    for i in 1..c.len() { args.push(c[i]) }
+    if name == "merge" { return tf_fn_merge(mut e, inst, env, fi, args, depth + 1) }
+    if name == "concat" { return tf_fn_concat(mut e, inst, env, fi, args, depth + 1) }
+    if name == "format" { return tf_fn_format(mut e, inst, env, fi, args, depth + 1) }
+    if name == "join" { return tf_fn_join(mut e, inst, env, fi, args, depth + 1) }
+    if name == "split" { return tf_fn_split(mut e, inst, env, fi, args, depth + 1) }
+    if name == "lower" || name == "upper" || name == "trimspace" {
+        return tf_fn_string1(mut e, inst, env, fi, args, depth + 1, name)
+    }
+    if name == "replace" { return tf_fn_replace(mut e, inst, env, fi, args, depth + 1) }
+    if name == "coalesce" { return tf_fn_coalesce(mut e, inst, env, fi, args, depth + 1) }
+    if name == "try" { return tf_fn_try(mut e, inst, env, fi, args, depth + 1) }
+    if name == "lookup" { return tf_fn_lookup(mut e, inst, env, fi, args, depth + 1) }
+    if name == "length" { return tf_fn_length(mut e, inst, env, fi, args, depth + 1) }
+    if name == "toset" { return tf_fn_toset(mut e, inst, env, fi, args, depth + 1) }
+    if name == "tolist" { return tf_fn_tolist(mut e, inst, env, fi, args, depth + 1) }
+    if name == "tomap" { return tf_fn_tomap(mut e, inst, env, fi, args, depth + 1) }
+    if name == "tostring" { return tf_fn_tostring(mut e, inst, env, fi, args, depth + 1) }
+    if name == "jsonencode" { return tf_fn_jsonencode(mut e, inst, env, fi, args, depth + 1) }
+    if name == "jsondecode" { return tf_fn_jsondecode(mut e, inst, env, fi, args, depth + 1) }
+    if name == "element" { return tf_fn_element(mut e, inst, env, fi, args, depth + 1) }
+    if name == "keys" { return tf_fn_keys(mut e, inst, env, fi, args, depth + 1) }
+    if name == "values" { return tf_fn_values(mut e, inst, env, fi, args, depth + 1) }
+    if name == "flatten" { return tf_fn_flatten(mut e, inst, env, fi, args, depth + 1) }
+    if name == "distinct" { return tf_fn_distinct(mut e, inst, env, fi, args, depth + 1) }
+    mk_unknown(mut e, name)
+}

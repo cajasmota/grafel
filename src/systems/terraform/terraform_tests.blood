@@ -1,0 +1,386 @@
+namespace grafel.terraform
+
+fn tf_files(specs: Vec<(str, str)>) -> Map<str, Vec<u8>> {
+    let m: Map<str, Vec<u8>> = Map.new()
+    for p in specs { m.insert(p.0.clone(), std.bytes.of_str(p.1)) }
+    m
+}
+
+fn tf_find(rs: Vec<TfResource>, module: str, rtype: str, rname: str) -> TfResource {
+    for i in 0..rs.len() {
+        let r = rs[i]
+        if r.module == module && r.type == rtype && r.name == rname { return rs[i].clone() }
+    }
+    assert false
+    rs[0].clone()
+}
+
+fn tf_attr_node(r: TfResource, key: str) -> u32 {
+    let root = grafel.documents.root(r.attrs)
+    grafel.documents.get(r.attrs, root, key)
+}
+
+fn tf_attr_text(r: TfResource, key: str) -> str {
+    let n = tf_attr_node(r, key)
+    assert n != grafel.documents.NONE
+    grafel.documents.text(r.attrs, n)
+}
+
+test "Terraform resources through modules and locals" {
+    let files = tf_files([
+        ("envs/dev/main.tf", r#"
+locals {
+  env = "dev"
+  queue = "dispatch${var.suffix != "" ? "-${var.suffix}" : ""}"
+}
+variable "suffix" { default = "" }
+module "queue" {
+  source = "../../modules/sqs-queue"
+  name = local.queue
+  env = local.env
+}
+module "worker" {
+  source = "../../modules/worker"
+  queue_url = module.queue.queue_url
+}
+"#),
+        ("modules/sqs-queue/main.tf", r#"
+variable "name" {}
+variable "env" {}
+locals { full = "${var.env}-${var.name}" }
+resource "aws_sqs_queue" "dlq" { name = "${local.full}-dlq" }
+resource "aws_sqs_queue" "main" {
+  name = local.full
+  redrive_policy = jsonencode({ deadLetterTargetArn = aws_sqs_queue.dlq.arn })
+}
+output "queue_url" { value = aws_sqs_queue.main.url }
+"#),
+    ])
+    let rs = tf_resources(files)
+    assert rs.len() == 2
+    let main = tf_find(rs.clone(), "module.queue", "aws_sqs_queue", "main")
+    let dlq = tf_find(rs, "module.queue", "aws_sqs_queue", "dlq")
+    assert main.root == "envs/dev" && dlq.root == "envs/dev"
+    assert main.file == "modules/sqs-queue/main.tf" && main.line == 6
+    assert tf_attr_text(main, "name") == "dev-dispatch"
+    assert tf_attr_text(dlq, "name") == "dev-dispatch-dlq"
+    let redrive = tf_attr_node(main, "redrive_policy")
+    assert grafel.documents.kind_at(main.attrs, redrive) == grafel.documents.MAP
+    let arn = grafel.documents.get(main.attrs, redrive, "deadLetterTargetArn")
+    assert grafel.documents.tag_of(main.attrs, arn) == "!resource"
+    assert grafel.documents.text(main.attrs, grafel.documents.get(main.attrs, arn, "attr")) == "arn"
+}
+
+fn tf_names_of(rs: Vec<TfResource>, rtype: str, rname: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in rs {
+        if r.type == rtype && r.name == rname { out.push(tf_attr_text(r, "name")) }
+    }
+    out
+}
+
+fn tf_tree_text_at(r: TfResource, node: u32, key: str) -> str {
+    let c = grafel.documents.get(r.attrs, node, key)
+    assert c != grafel.documents.NONE
+    grafel.documents.text(r.attrs, c)
+}
+
+fn tf_tree_len_at(r: TfResource, node: u32) -> u64 {
+    grafel.documents.children(r.attrs, node).len()
+}
+
+test "Terraform module output keeps the queue reference" {
+    let files = tf_files([
+        ("envs/dev/main.tf", r#"
+module "queue" {
+  source = "../../modules/q"
+  name = "jobs"
+}
+module "worker" {
+  source = "../../modules/w"
+  queue_url = module.queue.queue_url
+}
+"#),
+        ("modules/q/main.tf", r#"
+variable "name" {}
+resource "aws_sqs_queue" "main" { name = var.name }
+output "queue_url" { value = aws_sqs_queue.main.url }
+"#),
+        ("modules/w/main.tf", r#"
+variable "queue_url" {}
+resource "aws_lambda_function" "fn" {
+  environment = { QUEUE_URL = var.queue_url }
+}
+"#),
+    ])
+    let rs = tf_resources(files)
+    assert rs.len() == 2
+    let q = tf_find(rs.clone(), "module.queue", "aws_sqs_queue", "main")
+    let w = tf_find(rs, "module.worker", "aws_lambda_function", "fn")
+    assert q.root == "envs/dev" && w.root == "envs/dev"
+    assert tf_attr_text(q, "name") == "jobs"
+    let envn = tf_attr_node(w, "environment")
+    let url = grafel.documents.get(w.attrs, envn, "QUEUE_URL")
+    assert grafel.documents.tag_of(w.attrs, url) == "!resource"
+    let rnode = grafel.documents.get(w.attrs, url, "resource")
+    assert grafel.documents.text(w.attrs, rnode) == "0"
+    let anode = grafel.documents.get(w.attrs, url, "attr")
+    assert grafel.documents.text(w.attrs, anode) == "url"
+}
+
+test "Terraform count and for_each and unknown counts" {
+    let files = tf_files([
+        ("main.tf", r#"
+variable "n" {}
+variable "m" {}
+resource "aws_instance" "zero" {
+  count = 0
+  name = "z"
+}
+resource "aws_instance" "empty" {
+  for_each = {}
+  name = each.key
+}
+resource "aws_instance" "map" {
+  for_each = { b = "two", a = "one" }
+  name = "${each.key}-${each.value}"
+}
+resource "aws_instance" "set" {
+  for_each = toset(["y", "x"])
+  name = "${each.key}=${each.value}"
+}
+resource "aws_instance" "unknown_count" {
+  count = var.n
+  name = "u${count.index}"
+}
+resource "aws_instance" "unknown_each" {
+  for_each = var.m
+  name = each.key
+}
+"#),
+    ])
+    let rs = tf_resources(files)
+    assert rs.len() == 6
+    assert tf_names_of(rs.clone(), "aws_instance", "zero").len() == 0
+    assert tf_names_of(rs.clone(), "aws_instance", "empty").len() == 0
+    assert tf_names_of(rs.clone(), "aws_instance", "map") == ["a-one", "b-two"]
+    assert tf_names_of(rs.clone(), "aws_instance", "set") == ["x=x", "y=y"]
+    assert tf_names_of(rs.clone(), "aws_instance", "unknown_count") == ["u0"]
+    assert tf_names_of(rs, "aws_instance", "unknown_each") == ["{each.key}"]
+}
+
+test "Terraform tfvars override defaults before auto files" {
+    let files = tf_files([
+        ("envs/dev/main.tf", r#"
+variable "x" { default = "d" }
+variable "y" { default = "d" }
+variable "z" { default = "d" }
+resource "x" "r" { name = "${var.x}-${var.y}-${var.z}" }
+"#),
+        ("envs/dev/terraform.tfvars", r#"x = "t""#),
+        ("envs/dev/a.auto.tfvars", r#"x = "a"
+y = "a""#),
+        ("envs/dev/b.auto.tfvars", r#"y = "b""#),
+    ])
+    let rs = tf_resources(files)
+    assert rs.len() == 1
+    assert tf_attr_text(rs[0], "name") == "a-b-d"
+    assert rs[0].root == "envs/dev"
+}
+
+test "Terraform remote modules data sources and unknown functions" {
+    let files = tf_files([
+        ("main.tf", r#"
+variable "env" {}
+module "remote" { source = "hashicorp/consul/aws" }
+data "aws_ami" "u" { most_recent = true }
+resource "x" "r" {
+  a = "${var.env}-dispatch"
+  b = md5("x")
+  c = data.aws_ami.u.id
+  d = module.remote.queue_url
+}
+"#),
+    ])
+    let rs = tf_resources(files)
+    assert rs.len() == 1
+    let r = rs[0]
+    assert tf_attr_text(r, "a") == "{env}-dispatch"
+    assert grafel.documents.tag_of(r.attrs, tf_attr_node(r, "b")) == "!unknown"
+    assert tf_attr_text(r, "b") == "{md5}"
+    assert tf_attr_text(r, "c") == "{data.aws_ami.u.id}"
+    assert tf_attr_text(r, "d") == "{module.remote.queue_url}"
+}
+
+test "Terraform circles and unknown ternary" {
+    let files = tf_files([
+        ("main.tf", r#"
+variable "flag" {}
+locals {
+  a = local.b
+  b = local.a
+}
+resource "x" "r" {
+  one = local.a
+  same = var.flag ? "same" : "same"
+  diff = var.flag ? "a" : "b"
+}
+"#),
+    ])
+    let rs = tf_resources(files)
+    assert rs.len() == 1
+    let r = rs[0]
+    assert grafel.documents.tag_of(r.attrs, tf_attr_node(r, "one")) == "!unknown"
+    assert tf_attr_text(r, "same") == "same"
+    assert grafel.documents.tag_of(r.attrs, tf_attr_node(r, "diff")) == "!unknown"
+    assert tf_attr_text(r, "diff") == "{flag}"
+}
+
+test "Terraform module outputs in a circle are unknown" {
+    let files = tf_files([
+        ("main.tf", r#"
+module "a" { source = "./a" }
+resource "x" "y" { name = module.a.o }
+"#),
+        ("a/main.tf", r#"
+module "b" { source = "../b" }
+output "o" { value = module.b.o }
+"#),
+        ("b/main.tf", r#"
+module "a" { source = "../a" }
+output "o" { value = module.a.o }
+"#),
+    ])
+    let rs = tf_resources(files)
+    assert rs.len() == 1
+    assert grafel.documents.tag_of(rs[0].attrs, tf_attr_node(rs[0], "name")) == "!unknown"
+}
+
+test "Terraform dynamic blocks make one block per value" {
+    let files = tf_files([
+        ("main.tf", r#"
+variable "items" { default = { b = "two", a = "one" } }
+resource "x" "r" {
+  dynamic "setting" {
+    for_each = var.items
+    content {
+      key = each.key
+      value = each.value
+    }
+  }
+}
+"#),
+    ])
+    let rs = tf_resources(files)
+    assert rs.len() == 1
+    let r = rs[0]
+    let setting = tf_attr_node(r, "setting")
+    assert grafel.documents.kind_at(r.attrs, setting) == grafel.documents.LIST
+    let blocks = grafel.documents.children(r.attrs, setting)
+    assert blocks.len() == 2
+    assert tf_tree_text_at(r, blocks[0], "key") == "a"
+    assert tf_tree_text_at(r, blocks[0], "value") == "one"
+    assert tf_tree_text_at(r, blocks[1], "key") == "b"
+    assert tf_tree_text_at(r, blocks[1], "value") == "two"
+}
+
+test "Terraform functions" {
+    let files = tf_files([
+        ("main.tf", r#"
+resource "x" "f" {
+  m = merge({a = "1"}, {b = "2"})
+  c = concat(["a"], ["b", "c"])
+  f = format("%s-%d", "x", 7)
+  j = join(",", ["a", "b"])
+  sp = split(",", "a,b,c")
+  lo = lower("AbC")
+  up = upper("AbC")
+  re = replace("a-b", "-", "_")
+  tr = trimspace("  hi  ")
+  co = coalesce(null, "", "x")
+  ty = try(var.missing, "fallback")
+  lk = lookup({a = "1"}, "a", "z")
+  le = length(["a", "b"])
+  ts = toset(["b", "a", "b"])
+  tl = tolist(toset(["a"]))
+  tm = tomap({a = "1"})
+  tstr = tostring(12)
+  je = jsonencode({k = [1, 2]})
+  jd = jsondecode("{\"a\": \"b\"}")
+  el = element(["a", "b"], 3)
+  ks = keys({b = "2", a = "1"})
+  vs = values({b = "2", a = "1"})
+  fl = flatten([["a"], ["b", ["c"]]])
+  di = distinct(["a", "b", "a"])
+}
+"#),
+    ])
+    let rs = tf_resources(files)
+    assert rs.len() == 1
+    let r = rs[0]
+    assert tf_attr_text(r, "f") == "x-7"
+    assert tf_attr_text(r, "j") == "a,b"
+    assert tf_attr_text(r, "lo") == "abc"
+    assert tf_attr_text(r, "up") == "ABC"
+    assert tf_attr_text(r, "re") == "a_b"
+    assert tf_attr_text(r, "tr") == "hi"
+    assert tf_attr_text(r, "co") == "x"
+    assert tf_attr_text(r, "ty") == "fallback"
+    assert tf_attr_text(r, "lk") == "1"
+    assert tf_attr_text(r, "le") == "2"
+    assert tf_attr_text(r, "tstr") == "12"
+    assert tf_attr_text(r, "el") == "b"
+    let m = tf_attr_node(r, "m")
+    assert tf_tree_text_at(r, m, "a") == "1" && tf_tree_text_at(r, m, "b") == "2"
+    let c = tf_attr_node(r, "c")
+    assert tf_tree_len_at(r, c) == 3
+    let sp = tf_attr_node(r, "sp")
+    assert tf_tree_len_at(r, sp) == 3
+    let ts = tf_attr_node(r, "ts")
+    let tsks = grafel.documents.children(r.attrs, ts)
+    assert tsks.len() == 2 && grafel.documents.text(r.attrs, tsks[0]) == "a" && grafel.documents.text(r.attrs, tsks[1]) == "b"
+    let tl = tf_attr_node(r, "tl")
+    assert tf_tree_len_at(r, tl) == 1
+    let tm = tf_attr_node(r, "tm")
+    assert tf_tree_text_at(r, tm, "a") == "1"
+    let je = tf_attr_node(r, "je")
+    assert grafel.documents.kind_at(r.attrs, je) == grafel.documents.MAP
+    assert tf_tree_len_at(r, grafel.documents.get(r.attrs, je, "k")) == 2
+    let jd = tf_attr_node(r, "jd")
+    assert tf_tree_text_at(r, jd, "a") == "b"
+    let ks = tf_attr_node(r, "ks")
+    let ksks = grafel.documents.children(r.attrs, ks)
+    assert ksks.len() == 2 && grafel.documents.text(r.attrs, ksks[0]) == "a" && grafel.documents.text(r.attrs, ksks[1]) == "b"
+    let vs = tf_attr_node(r, "vs")
+    let vss = grafel.documents.children(r.attrs, vs)
+    assert vss.len() == 2 && grafel.documents.text(r.attrs, vss[0]) == "1" && grafel.documents.text(r.attrs, vss[1]) == "2"
+    let fl = tf_attr_node(r, "fl")
+    let fls = grafel.documents.children(r.attrs, fl)
+    assert fls.len() == 3 && grafel.documents.text(r.attrs, fls[2]) == "c"
+    let di = tf_attr_node(r, "di")
+    assert tf_tree_len_at(r, di) == 2
+}
+
+test "Terraform stops at twenty modules deep and five thousand resources" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("main.tf", std.bytes.of_str("module \"m0\" { source = \"./m0\" }\n"))
+    for i in 0..21 {
+        let nxt = i + 1
+        let text = if i < 20 {
+            "resource \"x\" \"r$i\" { name = \"m$i\" }\nmodule \"m$nxt\" { source = \"../m$nxt\" }\n"
+        } else {
+            "resource \"x\" \"r$i\" { name = \"m$i\" }\n"
+        }
+        files.insert("m$i/main.tf", std.bytes.of_str(text))
+    }
+    let rs = tf_resources(files.clone())
+    assert rs.len() == 20
+    let many = tf_files([("main.tf", r#"
+resource "x" "many" {
+  count = 5001
+  name = "x"
+}
+"#)])
+    let big = tf_resources(many)
+    assert big.len() == 5000
+}

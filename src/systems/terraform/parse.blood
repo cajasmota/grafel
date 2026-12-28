@@ -1,0 +1,228 @@
+/// Reading Terraform files, folders, variables and root modules.
+namespace grafel.terraform
+
+fn tf_norm_path(p0: str) -> str {
+    let p = p0.replace("\\", "/")
+    let out: Vec<str> = []
+    for part in p.split("/") {
+        if part == "" || part == "." { continue }
+        if part == ".." {
+            if out.len() > 0 { out.truncate(out.len() - 1) }
+            continue
+        }
+        out.push(part.clone())
+    }
+    std.text.join(out, "/")
+}
+
+fn tf_dir(path: str) -> str {
+    try { std.path.parent(path.clone())? } catch { std.NotFound { .. } => "" }
+}
+
+fn tf_join_rel(dir: str, rel: str) -> str {
+    let p = if rel == "" { dir.clone() } else if dir == "" { rel.clone() } else { "$dir/$rel" }
+    tf_norm_path(p)
+}
+
+fn tf_file_name(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        if path.byte(i - 1) == '/' { return path[i..path.len()].clone() }
+        i -= 1
+    }
+    path.clone()
+}
+
+fn tget(e: Eval, fi: u32, node: u32, key: str) -> u32 {
+    if node == NONE_NODE { return NONE_NODE }
+    grafel.documents.get(e.files[fi.to_u64()].tree, node, key)
+}
+
+fn ttext(e: Eval, fi: u32, node: u32) -> str {
+    if node == NONE_NODE { return "" }
+    grafel.documents.text(e.files[fi.to_u64()].tree, node)
+}
+
+fn ttag(e: Eval, fi: u32, node: u32) -> str {
+    if node == NONE_NODE { return "" }
+    grafel.documents.tag_of(e.files[fi.to_u64()].tree, node)
+}
+
+fn tkind(e: Eval, fi: u32, node: u32) -> u8 {
+    if node == NONE_NODE { return 255 }
+    grafel.documents.kind_at(e.files[fi.to_u64()].tree, node)
+}
+
+fn tkey(e: Eval, fi: u32, node: u32) -> str {
+    if node == NONE_NODE { return "" }
+    grafel.documents.child_key(e.files[fi.to_u64()].tree, node)
+}
+
+fn tline(e: Eval, fi: u32, node: u32) -> u32 {
+    if node == NONE_NODE { return 0 }
+    grafel.documents.line_at(e.files[fi.to_u64()].tree, node)
+}
+
+fn tchildren(e: Eval, fi: u32, node: u32) -> Vec<u32> {
+    if node == NONE_NODE { return [] }
+    grafel.documents.children(e.files[fi.to_u64()].tree, node)
+}
+
+fn tf_folder(mut e: Eval, dir: str) -> u32 {
+    if e.folder_of.contains(dir.clone()) {
+        return e.folder_of.get_cloned(dir.clone()) ?? 0
+    }
+    let id = e.folders.len().to_u32()
+    let f = Folder {
+        dir: dir.clone(), has_tf: false, var_defs: Map.new(), local_defs: Map.new(),
+        output_defs: Map.new(), tfvars: Map.new(), resources: [], modules: [],
+    }
+    e.folders.push(f)
+    e.folder_of.insert(dir.clone(), id)
+    id
+}
+
+fn tf_parse_tfvars(mut e: Eval, path: str, dir: str, fid: u32, move tree: grafel.documents.Tree) -> bool {
+    let fi = e.files.len().to_u32()
+    e.files.push(TfFile { path: path.clone(), tree: tree })
+    let root = grafel.documents.root(e.files[fi.to_u64()].tree)
+    if root == NONE_NODE { return false }
+    let is_tf = tf_file_name(path) == "terraform.tfvars"
+    let entries = tchildren(e, fi, root)
+    for ch in entries {
+        if tkey(e, fi, ch) == "block" { continue }
+        let name = tkey(e, fi, ch)
+        if name == "" { continue }
+        if is_tf {
+            if !e.folders[fid.to_u64()].tfvars.contains(name.clone()) {
+                e.folders[fid.to_u64()].tfvars.insert(name, ExprRef { fi: fi, node: ch })
+            }
+        } else {
+            e.folders[fid.to_u64()].tfvars.insert(name, ExprRef { fi: fi, node: ch })
+        }
+    }
+    true
+}
+
+fn tf_parse_tf(mut e: Eval, path: str, dir: str, fid: u32, move tree: grafel.documents.Tree) -> bool {
+    let fi = e.files.len().to_u32()
+    e.files.push(TfFile { path: path.clone(), tree: tree })
+    e.folders[fid.to_u64()].has_tf = true
+    let root = grafel.documents.root(e.files[fi.to_u64()].tree)
+    if root == NONE_NODE { return false }
+    let entries = tchildren(e, fi, root)
+    for ch in entries {
+        if tkey(e, fi, ch) != "block" { continue }
+        let btype = ttext(e, fi, tget(e, fi, ch, "type"))
+        let labels_node = tget(e, fi, ch, "labels")
+        let labels: Vec<str> = []
+        for l in tchildren(e, fi, labels_node) { labels.push(ttext(e, fi, l)) }
+        let body = tget(e, fi, ch, "body")
+        let line = tline(e, fi, ch)
+        if btype == "variable" {
+            if labels.len() >= 1 {
+                let d = tget(e, fi, body, "default")
+                if d != NONE_NODE {
+                    e.folders[fid.to_u64()].var_defs.insert(labels[0].clone(), ExprRef { fi: fi, node: d })
+                }
+            }
+        } else if btype == "locals" {
+            for c in tchildren(e, fi, body) {
+                let k = tkey(e, fi, c)
+                if k == "block" || k == "" { continue }
+                e.folders[fid.to_u64()].local_defs.insert(k, ExprRef { fi: fi, node: c })
+            }
+        } else if btype == "resource" {
+            if labels.len() >= 2 {
+                e.folders[fid.to_u64()].resources.push(ResDef {
+                    rtype: labels[0].clone(), rname: labels[1].clone(), body: body, fi: fi, line: line,
+                })
+            }
+        } else if btype == "module" {
+            if labels.len() >= 1 {
+                e.folders[fid.to_u64()].modules.push(ModDef {
+                    mname: labels[0].clone(), body: body, fi: fi, line: line,
+                })
+            }
+        } else if btype == "output" {
+            if labels.len() >= 1 {
+                let v = tget(e, fi, body, "value")
+                if v != NONE_NODE {
+                    e.folders[fid.to_u64()].output_defs.insert(labels[0].clone(), ExprRef { fi: fi, node: v })
+                }
+            }
+        }
+    }
+    true
+}
+
+fn tf_parse_files(mut e: Eval, files: Map<str, Vec<u8>>) {
+    let raw: Vec<str> = []
+    for k in files.keys_view() { raw.push(k.clone()) }
+    raw.sort_by { a, b => a.cmp(b) }
+    for orig in raw {
+        let path = tf_norm_path(orig.clone())
+        let is_tf = path.ends_with(".tf")
+        let name = tf_file_name(path.clone())
+        let is_tfvars = name == "terraform.tfvars" || name.ends_with(".auto.tfvars")
+        if !is_tf && !is_tfvars { continue }
+        let dir = tf_dir(path.clone())
+        let fid = tf_folder(mut e, dir.clone())
+        let parsed: Option<grafel.documents.Tree> = .None
+        match files.get_view(orig.clone()) {
+            .Some(b) => try { parsed = .Some(grafel.documents.read_hcl(b.view_of())?) } catch { grafel.documents.Bad { .. } => () },
+            .None => (),
+        }
+        if parsed is .Some(t) {
+            if is_tf {
+                let _ = tf_parse_tf(mut e, path, dir, fid, move t)
+            } else {
+                let _ = tf_parse_tfvars(mut e, path, dir, fid, move t)
+            }
+        }
+    }
+}
+
+fn tf_source_literal(e: Eval, md: ModDef) -> str {
+    let n = tget(e, md.fi, md.body, "source")
+    if n == NONE_NODE { return "" }
+    if tkind(e, md.fi, n) == grafel.documents.TEXT && ttag(e, md.fi, n) == "" {
+        return ttext(e, md.fi, n)
+    }
+    ""
+}
+
+fn tf_find_roots(mut e: Eval) {
+    let named: Map<str, bool> = Map.new()
+    for fi in 0..e.folders.len() {
+        let dir = e.folders[fi].dir.clone()
+        let n = e.folders[fi].modules.len()
+        for mi in 0..n {
+            let md = e.folders[fi].modules[mi].clone()
+            let src = tf_source_literal(e, md)
+            if src != "" {
+                let target = tf_join_rel(dir.clone(), src)
+                if e.folder_of.contains(target.clone()) {
+                    let tid = e.folder_of.get_cloned(target.clone()) ?? 0
+                    if e.folders[tid.to_u64()].has_tf { named.insert(target, true) }
+                }
+            }
+        }
+    }
+    let pending: Vec<(str, u32)> = []
+    for fi in 0..e.folders.len() {
+        if !e.folders[fi].has_tf { continue }
+        let dir = e.folders[fi].dir.clone()
+        if named.contains(dir.clone()) { continue }
+        pending.push((dir, fi.to_u32()))
+    }
+    pending.sort_by { a, b => a.0.cmp(b.0) }
+    for p in move pending {
+        let id = e.insts.len().to_u32()
+        e.insts.push(Inst {
+            root: p.0, path: "", folder: .Some(p.1), depth: 0, parent: NONE_NODE, is_root: true,
+            call_fi: 0, call_body: 0, call_env: empty_env(), res: Map.new(), children: Map.new(),
+        })
+        e.roots.push(id)
+    }
+}
