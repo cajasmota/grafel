@@ -255,6 +255,12 @@ priv fn flow_expand_node(db: bloody.sqlite.Db, mut st: FlowState, mut t: FlowTre
                 let _ = flow_add_entity(db, mut st, mut t, parent, depth, e.dst, "", "")?
             }
         }
+        // A described address leads to the function that answers it, or to the address that code offers.
+        for e in flow_out(db, id, "6,11")? {
+            if e.dst > 0 {
+                let _ = flow_add_entity(db, mut st, mut t, parent, depth, e.dst, "", "")?
+            }
+        }
         flow_tree_done(mut t, parent, depth)
     } else if r.kind == 8 {
         for rid in flow_receivers(db, mut st, id)? {
