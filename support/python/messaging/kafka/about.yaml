@@ -1,0 +1,5 @@
+name: kafka
+language: python
+type: messaging
+packages: [kafka]
+uses: []

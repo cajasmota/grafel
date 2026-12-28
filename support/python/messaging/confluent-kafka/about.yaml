@@ -1,0 +1,5 @@
+name: confluent-kafka
+language: python
+type: messaging
+packages: [confluent_kafka]
+uses: []

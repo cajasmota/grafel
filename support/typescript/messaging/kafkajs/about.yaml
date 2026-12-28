@@ -1,0 +1,5 @@
+name: kafkajs
+language: typescript
+type: messaging
+packages: [kafkajs]
+uses: []

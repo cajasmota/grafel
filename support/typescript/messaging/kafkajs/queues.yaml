@@ -1,0 +1,8 @@
+gate: kafkajs
+modules: {kafkajs: kafkajs}
+methods:
+  - {method: send, action: send, name: arg0.topic}
+  - {method: sendBatch, action: send, name: arg0.topic}
+  - {method: subscribe, action: receive, name: arg0.topic|arg0.topics}
+new:
+  - {class: Kafka, action: instance}

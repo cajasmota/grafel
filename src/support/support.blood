@@ -85,6 +85,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     let folders: Vec<Folder> = []
     let libs: Vec<Lib> = []
     let cdk: Vec<CdkEntry> = []
+    let queues: Vec<QueueLib> = []
     let extra: Vec<Table> = []
     for p in places {
         let dir = std.path.join(base.clone(), p.rel.clone())
@@ -95,6 +96,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         let has_model = std.sys.Fs.exists(std.path.join(dir.clone(), "model.yaml"))?
         let has_routes = std.sys.Fs.exists(std.path.join(dir.clone(), "routes.yaml"))?
         let has_files = std.sys.Fs.exists(std.path.join(dir.clone(), "files.yaml"))?
+        let has_queues = std.sys.Fs.exists(std.path.join(dir.clone(), "queues.yaml"))?
         if p.name == "" && has_about {
             fail BadSupport { why: "support/${p.rel}: a folder of a technology is below its first part, e.g. support/jvm/spring/data" }
         }
@@ -105,6 +107,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
             if has_model { fail BadSupport { why: "support/${p.rel}: model.yaml needs about.yaml beside it, which names the language" } }
             if has_routes { fail BadSupport { why: "support/${p.rel}: routes.yaml needs about.yaml beside it, which names the language" } }
             if has_files { fail BadSupport { why: "support/${p.rel}: files.yaml needs about.yaml beside it, which names the language" } }
+            if has_queues { fail BadSupport { why: "support/${p.rel}: queues.yaml needs about.yaml beside it, which names the language" } }
             continue
         }
         let about = std.sys.Fs.read(std.path.join(dir.clone(), "about.yaml"))?
@@ -120,6 +123,10 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         if has_cdk {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "cdk.yaml"))?
             for e in parse_cdk(p.rel.clone(), bytes)? { cdk.push(e.clone()) }
+        }
+        if has_queues {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "queues.yaml"))?
+            queues.push(parse_queues(p.rel.clone(), bytes)?)
         }
         if has_model {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "model.yaml"))?
@@ -140,6 +147,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     for t in libt { all.push(t.clone()) }
     let cdkt = cdk_tables(cdk)?
     for t in cdkt { all.push(t.clone()) }
+    all.push(queue_table(queues)?)
     for t in extra { all.push(t.clone()) }
     let list_file = std.path.join(tables_dir.clone(), ".written")
     let before = read_written(list_file.clone())?

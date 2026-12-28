@@ -1,0 +1,5 @@
+name: kafka-go
+language: go
+type: messaging
+packages: [github.com/segmentio/kafka-go]
+uses: []

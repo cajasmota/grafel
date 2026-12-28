@@ -1,0 +1,6 @@
+gate: amqplib
+modules: {amqplib: amqplib}
+methods:
+  - {method: sendToQueue, action: send, name: arg0}
+  - {method: publish, action: send, name: arg1}
+  - {method: consume, action: receive, name: arg0, handler: arg1}

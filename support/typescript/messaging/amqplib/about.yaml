@@ -1,0 +1,5 @@
+name: amqplib
+language: typescript
+type: messaging
+packages: [amqplib]
+uses: []

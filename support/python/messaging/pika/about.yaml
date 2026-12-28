@@ -1,0 +1,5 @@
+name: pika
+language: python
+type: messaging
+packages: [pika]
+uses: []

@@ -1,0 +1,8 @@
+gate: bull
+modules: {bull: bull}
+methods:
+  - {method: add, action: send, name: instance}
+  - {method: process, action: receive, name: instance, handler: last}
+new:
+  - {class: Queue, action: instance, name: arg0}
+  - {class: Worker, action: receive, name: arg0, handler: arg1}

@@ -1,0 +1,94 @@
+/// queues.yaml of a messaging folder of support/: its gate, its one module (the kind), its methods and its constructors.
+/// All of them make one JSON table, rules/needs/queues.json, in the order of the folders.
+namespace grafel.support
+
+/// One queues.yaml read: its folder, its gate and kind, and the JSON of its methods and constructors. `place` names
+/// its module for a message.
+pub struct QueueLib { rel: str, gate: str, module: str, kind: str, methods: Vec<str>, news: Vec<str>, place: str }
+
+/// The queue library of one queues.yaml. An unknown section or key is refused, with the known ones.
+pub fn parse_queues(rel: str, bytes: [u8]) -> QueueLib fails { BadSupport } {
+    let file = "support/$rel/queues.yaml"
+    let t = read_doc(file.clone(), bytes)?
+    let top = top_map(file.clone(), t)?
+    known_keys(file.clone(), t, top, ["gate", "modules", "methods", "new"])?
+    let gate = text_field(file.clone(), t, top, "gate")?
+    let mods = field(file.clone(), t, top, "modules")?
+    let mline = grafel.documents.line_at(t, mods)
+    if grafel.documents.kind_at(t, mods) != grafel.documents.MAP {
+        fail BadSupport { why: "$file:$mline: modules must be a map of module to kind" }
+    }
+    let names = grafel.documents.children(t, mods)
+    if names.len() != 1 {
+        fail BadSupport { why: "$file:$mline: modules must name one module, not ${names.len()}" }
+    }
+    let m = names[0]
+    let module = grafel.documents.child_key(t, m)
+    let kind = text_at(file.clone(), t, m, module.clone())?
+    let place = "$file:${grafel.documents.line_at(t, m)}"
+    let methods = rows_json(file.clone(), t, grafel.documents.get(t, top, "methods"), "method", kind.clone(), ["method", "action", "name", "handler", "when"], ["method", "action"])?
+    let news = rows_json(file.clone(), t, grafel.documents.get(t, top, "new"), "constructor", kind.clone(), ["class", "action", "name", "handler"], ["class", "action"])?
+    QueueLib { rel: rel.clone(), gate: gate, module: module, kind: kind, methods: methods, news: news, place: place }
+}
+
+/// The JSON of each map of a list, its kind first and then its keys as written. A key that is not in `known` is refused;
+/// a key in `need` must be there.
+fn rows_json(file: str, t: grafel.documents.Tree, list: u32, what: str, kind: str, known: [str], need: [str]) -> Vec<str> fails { BadSupport } {
+    let out: Vec<str> = []
+    if list == grafel.documents.NONE { return out }
+    if grafel.documents.kind_at(t, list) != grafel.documents.LIST {
+        let line = grafel.documents.line_at(t, list)
+        fail BadSupport { why: "$file:$line: each $what is a list item of keys" }
+    }
+    for c in grafel.documents.children(t, list) {
+        let at = grafel.documents.line_at(t, c)
+        if grafel.documents.kind_at(t, c) != grafel.documents.MAP {
+            let shown: Vec<str> = []
+            for k in known { shown.push(k.clone()) }
+            fail BadSupport { why: "$file:$at: each $what is a map of keys: ${std.text.join(shown, ", ")}" }
+        }
+        known_keys(file.clone(), t, c, known)?
+        let parts: Vec<str> = [pair("kind", jstr(kind.clone()))]
+        for k in known {
+            let n = grafel.documents.get(t, c, k)
+            if n != grafel.documents.NONE { parts.push(pair(k.clone(), jstr(text_at(file.clone(), t, n, k.clone())?))) }
+        }
+        for k in need {
+            let _ = field(file.clone(), t, c, k)?
+        }
+        out.push("{${std.text.join(parts, ", ")}}")
+    }
+    out
+}
+
+/// The one table of the queue libraries: gates, modules, methods and constructors, the folders in sorted order. A module
+/// that two files name is refused, with both places.
+pub fn queue_table(libs: Vec<QueueLib>) -> Table fails { BadSupport } {
+    let rels: Vec<str> = []
+    for l in libs { rels.push(l.rel.clone()) }
+    rels.sort()
+    let seen: Vec<Seen> = []
+    let gates: Vec<str> = []
+    let modules: Vec<str> = []
+    let methods: Vec<str> = []
+    let news: Vec<str> = []
+    for r in rels {
+        let i: u64 = 0
+        while i < libs.len() {
+            if libs[i].rel == r {
+                seen_once(mut seen, libs[i].module.clone(), "module '${libs[i].module}'", libs[i].place.clone())?
+                gates.push(jstr(libs[i].gate.clone()))
+                modules.push(pair(libs[i].module.clone(), jstr(libs[i].kind.clone())))
+                for m in libs[i].methods.clone() { methods.push(m.clone()) }
+                for n in libs[i].news.clone() { news.push(n.clone()) }
+            }
+            i += 1
+        }
+    }
+    let parts: Vec<str> = []
+    parts.push(pair("gates", "[${std.text.join(gates, ", ")}]"))
+    parts.push(pair("modules", "{${std.text.join(modules, ", ")}}"))
+    parts.push(pair("methods", "[${std.text.join(methods, ",\n  ")}]"))
+    parts.push(pair("new", "[${std.text.join(news, ",\n  ")}]"))
+    Table { language: "needs", name: "queues", file: "queues.json", text: "{\n ${std.text.join(parts, ",\n ")}\n}\n" }
+}

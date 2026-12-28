@@ -1,0 +1,5 @@
+name: bullmq
+language: typescript
+type: messaging
+packages: [bullmq]
+uses: []

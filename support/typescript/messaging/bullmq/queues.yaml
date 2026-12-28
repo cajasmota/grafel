@@ -1,0 +1,7 @@
+gate: bullmq
+modules: {bullmq: bullmq}
+methods:
+  - {method: add, action: send, name: instance}
+new:
+  - {class: Queue, action: instance, name: arg0}
+  - {class: Worker, action: receive, name: arg0, handler: arg1}

@@ -1,0 +1,5 @@
+gate: confluent_kafka
+modules: {confluent_kafka: confluent_kafka}
+methods:
+  - {method: produce, action: send, name: "arg0|kw:topic"}
+  - {method: subscribe, action: receive, name: "arg0|kw:topics"}

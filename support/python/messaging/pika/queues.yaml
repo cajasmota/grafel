@@ -1,0 +1,5 @@
+gate: pika
+modules: {pika: pika}
+methods:
+  - {method: basic_publish, action: send, name: "kw:routing_key|arg1"}
+  - {method: basic_consume, action: receive, name: "kw:queue|arg0", handler: "kw:on_message_callback|arg1"}

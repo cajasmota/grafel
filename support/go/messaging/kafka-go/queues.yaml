@@ -1,0 +1,8 @@
+gate: github.com/segmentio/kafka-go
+modules: {github.com/segmentio/kafka-go: github.com/segmentio/kafka-go}
+methods:
+  - {method: WriteMessages, action: send, name: instance.Topic|arg1.Topic}
+  - {method: ReadMessage, action: receive, name: instance|instance.Topic}
+new:
+  - {class: NewReader, action: instance, name: arg0.Topic}
+  - {class: NewWriter, action: instance, name: arg0.Topic}

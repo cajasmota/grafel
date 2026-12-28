@@ -1,0 +1,12 @@
+gate: pg-boss
+modules: {pg-boss: pg-boss}
+methods:
+  - {method: send, action: send, name: arg0|arg0.name}
+  - {method: publish, action: send, name: arg0|arg0.name}
+  - {method: insert, action: send, name: arg0|arg0.name}
+  - {method: sendAfter, action: send, name: arg0|arg0.name}
+  - {method: work, action: receive, name: arg0, handler: last}
+  - {method: schedule, action: send, name: arg0, when: arg1}
+  - {method: createQueue, action: none, name: arg0}
+new:
+  - {class: PgBoss, action: instance}

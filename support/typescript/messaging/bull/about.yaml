@@ -1,0 +1,5 @@
+name: bull
+language: typescript
+type: messaging
+packages: [bull]
+uses: []

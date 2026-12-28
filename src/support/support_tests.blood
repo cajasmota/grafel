@@ -158,3 +158,32 @@ test "the paths written before and not now are the ones to remove" {
     assert stale(["b/x.json", "a.json", "a.json", "gone/y.routes"], ["a.json", "c/z.json"]) == ["b/x.json", "gone/y.routes"]
     assert stale(["b.json", "a.json"], []) == ["a.json", "b.json"]
 }
+
+fn queue_error(libs: Vec<QueueLib>) -> str {
+    try {
+        let _ = queue_table(libs)?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "one module in two queues.yaml files is refused, with both places" {
+    let ls: Vec<QueueLib> = []
+    let a = parse_queues("typescript/messaging/a", std.bytes.of_str("gate: x\nmodules: {x: x}\n"))?
+    let b = parse_queues("typescript/messaging/b", std.bytes.of_str("gate: x\nmodules: {x: x}\n"))?
+    ls.push(a)
+    ls.push(b)
+    assert queue_error(ls) == "module 'x' is in both support/typescript/messaging/a/queues.yaml:2 and support/typescript/messaging/b/queues.yaml:2"
+}
+
+test "an unknown key in queues.yaml is refused, with its line and the known keys" {
+    let text = "gate: x\nmodules: {x: x}\nmethodz: []\n"
+    let shown = try {
+        let _ = parse_queues("typescript/messaging/a", std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+    assert shown == "support/typescript/messaging/a/queues.yaml:3: unknown key 'methodz'; the known keys are gate, modules, methods, new"
+}

@@ -1,0 +1,5 @@
+gate: kafka
+modules: {kafka: kafka}
+methods:
+  - {method: send, action: send, name: "kw:topic|arg0"}
+  - {method: subscribe, action: receive, name: "kw:topics|arg0|arg0.topics"}
