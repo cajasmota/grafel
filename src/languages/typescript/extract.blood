@@ -79,7 +79,71 @@ pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -
     let loops: Vec<u32> = [p.kind_or_none("for_statement")?, p.kind_or_none("for_in_statement")?,
         p.kind_or_none("while_statement")?, p.kind_or_none("do_statement")?]
     grafel.extract.common.add_loops(loops, t, mut out)
+    mark_param_calls(mut out)
     out
+}
+
+/// Which calls of a function hand on which of its parameters, as a hash: others see a helper change, and not every edit of a body.
+priv fn mark_param_calls(mut out: Vec<grafel.wire.Row>) {
+    let calls: Vec<u64> = []
+    let params: Map<(u32, u32), Vec<Vec<u8>>> = []
+    for i in 0..out.len() {
+        if out[i].k == 'C' { calls.push(i) }
+        if out[i].k == 'V' && out[i].a.len() > 0 {
+            let key = (out[i].s, out[i].e)
+            let name = grafel.wire.op('v', [out[i].a.clone()])
+            if !params.modify(key, { v => v.push(name.clone()) }) { params.insert(key, [name]) }
+        }
+    }
+    if params.len() == 0 { return }
+    calls.sort_by { a, b => out[a].s.cmp(out[b].s) }
+    let extra: Vec<grafel.wire.Row> = []
+    for m in out {
+        if m.k != 'M' { continue }
+        let .Some(names) = params.get_cloned((m.s, m.e)) else { continue }
+        let lo: u64 = 0
+        let hi = calls.len()
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if out[calls[mid]].s < m.s { lo = mid + 1 } else { hi = mid }
+        }
+        let seen: Vec<str> = []
+        while lo < calls.len() && out[calls[lo]].s < m.e {
+            let c = out[calls[lo]]
+            lo += 1
+            if c.e <= m.e { handed_on(c.a, c.b, names.view_of(), mut seen) }
+        }
+        if seen.len() == 0 { continue }
+        seen.sort()
+        extra.push(grafel.wire.Row { k: 'K', s: m.s, e: m.e, l: m.l, el: m.el, a: b"param_calls".to_vec(),
+            b: grafel.wire.dec(grafel.wire.fnv_of(std.bytes.of_str(std.text.join(seen, "\n")))), c: nothing() })
+    }
+    for x in move extra { out.push(move x) }
+}
+
+/// `method place parameter` for each parameter in a call: place 0 is the receiver, 2 the first argument.
+priv fn handed_on(method: [u8], expr: [u8], names: [Vec<u8>], mut seen: Vec<str>) {
+    let some = false
+    for n in names { if grafel.wire.contains_bytes(expr, n.view_of()) { some = true; break } }
+    if !some { return }
+    try {
+        let e = expr
+        while e.len() > 0 && (e[0] == 'w' || e[0] == 'g') {
+            let p = grafel.wire.split(e)?
+            let at = if e[0] == 'g' { 1 } else { 0 }
+            if p.len() <= at { return }
+            e = e[p.at(at).from..p.at(at).to]
+        }
+        let parts = grafel.wire.split(e)?
+        for i in 0..parts.len() {
+            let x = e[parts.at(i).from..parts.at(i).to]
+            for k in 0..names.len() {
+                if !grafel.wire.contains_bytes(x, names[k].view_of()) { continue }
+                let one = "${std.text.from_utf8_lossy(method)} $i $k"
+                if !seen.contains(one.clone()) { seen.push(one) }
+            }
+        }
+    } catch { grafel.wire.Corrupt { .. } => {} }
 }
 
 priv fn caps_of(p: bloody.treesitter.Parser) -> Caps fails { bloody.treesitter.NoSuchName } {

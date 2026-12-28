@@ -1,0 +1,194 @@
+/// Repository calls that a project function hands on from one of its parameters.
+namespace grafel.resolve.typescript
+
+pub struct RepoWrap { param: u32, reads: bool, writes: bool, read_rule: str, write_rule: str }
+pub struct RepoWrapMeta { wraps: Map<u64, Vec<RepoWrap>> }
+
+struct RepoEdge { src: u64, dst: u64, arg: u32, param: u32 }
+struct RepoWrapRow { key: u64, param: u32, reads: bool, writes: bool, read_rule: str, write_rule: str }
+
+/// Whether a file imports a type of a rule with repositories.
+fn repo_imported(r: R, rules: [grafel.rules.Rule]) -> bool {
+    for f in r.p.files {
+        for name in f.imports.keys_view() {
+            let .Some((module, inner)) = ref_of(f.imports, name) else { continue }
+            let full = "$module.$inner"
+            for ru in rules {
+                for rp in ru.repositories {
+                    if inner == rp.name || full.ends_with(".${rp.name}") { return true }
+                    for key in r.p.lib.keys_view() {
+                        if (key == rp.name || key.ends_with(".${rp.name}")) && key.starts_with("$module.") { return true }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The repository rule a library call matches, and whether the method writes.
+fn repo_rule(meta: DataMeta, c: Called, method: str) -> Option<(bool, str)> {
+    if method == "query" { return .None }
+    for g in 0..meta.repos.len() {
+        let grp = meta.repos[g]
+        for rp in 0..grp.repos.len() {
+            let rn = grp.repos[rp].0.clone()
+            for k in 0..c.libs.len() {
+                if lib_matches_name(c.libs[k].l.clone(), rn.clone()) {
+                    let write = false
+                    for wi in 0..grp.writes.len() {
+                        if method.starts_with(grp.writes[wi].clone()) { write = true }
+                    }
+                    return .Some((write, grp.rule.clone()))
+                }
+            }
+        }
+    }
+    .None
+}
+
+fn add_repo_row(mut rows: Vec<RepoWrapRow>, key: u64, param: u32, reads: bool, writes: bool, rr: str, wr: str) -> bool {
+    for i in 0..rows.len() {
+        if rows[i].key == key && rows[i].param == param {
+            let changed = false
+            if reads && !rows[i].reads { rows[i].reads = true; rows[i].read_rule = rr.clone(); changed = true }
+            if writes && !rows[i].writes { rows[i].writes = true; rows[i].write_rule = wr.clone(); changed = true }
+            return changed
+        }
+    }
+    rows.push(RepoWrapRow { key, param, reads, writes, read_rule: rr.clone(), write_rule: wr.clone() })
+    true
+}
+
+pub fn build_repo_wrap(mut r: R, meta: DataMeta, rules: [grafel.rules.Rule]) -> RepoWrapMeta fails { grafel.wire.Corrupt } {
+    let wrap_rows: Vec<RepoWrapRow> = []
+    let edges: Vec<RepoEdge> = []
+    if !repo_imported(r, rules) { return RepoWrapMeta { wraps: [] } }
+    for fi in 0..r.p.files.len() {
+        let off = r.p.files[fi].off
+        let rows: Vec<grafel.wire.Row> = []
+        let spare: Vec<grafel.wire.Row> = []
+        let at = off
+        let _ = frame_rows(r.facts.view_of(), mut at, mut rows, mut spare)?
+        let mark = enter(mut r, fi.to_u32())?
+        let cache: Map<u64, Vec<str>> = []
+        for i in 0..rows.len() {
+            if rows[i].k != 'C' { continue }
+            let m = method_at(r, rows[i].s)
+            if m.t == grafel.types.NONE { continue }
+            let key = method_key(m.t, m.i)
+            let names = match cache.get_cloned(key) {
+                .Some(v) => v,
+                .None => {
+                    let v = params_of(r, rows.view_of(), m.t, m.i)
+                    cache.insert(key, v.clone())
+                    v
+                }
+            }
+            if names.len() == 0 { continue }
+            let ce = call_expr_of(rows[i].b.clone())?
+            let bits = grafel.wire.split(ce)?
+            if bits.len() < 2 { continue }
+            let rs = bits.at(0)
+            let ns = bits.at(1)
+            let name = std.text.from_utf8_lossy(ce[ns.from..ns.to])
+            let recv = ce[rs.from..rs.to]
+            let recv_param = param_ref(recv, names.view_of())?
+            let handed = false
+            for ai in 2..bits.len() {
+                let sp = bits.at(ai)
+                if param_ref(ce[sp.from..sp.to], names.view_of())? is .Some(_) { handed = true; break }
+            }
+            if !handed && recv_param is .None { continue }
+            let called = call_target(mut r, recv, name.clone(), rows[i].s, 0)?
+            if called.hit is .Some(h) {
+                let dst = method_key(h.t, h.m)
+                for ai in 2..bits.len() {
+                    let sp = bits.at(ai)
+                    let arg = ce[sp.from..sp.to]
+                    match param_ref(arg, names.view_of())? {
+                        .Some(pi) => edges.push(RepoEdge { src: key, dst, arg: (ai - 2).to_u32(), param: pi }),
+                        .None => {}
+                    }
+                }
+            } else if called.libs.len() > 0 && recv_param is .Some(pi) {
+                match repo_rule(meta, called, name.clone()) {
+                    .Some(v) => {
+                        let write = v.0
+                        let rule = v.1
+                        if write {
+                            let _ = add_repo_row(mut wrap_rows, key, pi, false, true, "".clone(), rule)
+                        } else {
+                            let _ = add_repo_row(mut wrap_rows, key, pi, true, false, rule, "".clone())
+                        }
+                    },
+                    .None => {}
+                }
+            }
+        }
+        leave(mut r, mark)
+    }
+    for round in 0..2 {
+        let adds: Vec<RepoWrapRow> = []
+        for ei in 0..edges.len() {
+            let e = edges[ei]
+            for ri in 0..wrap_rows.len() {
+                let w = wrap_rows[ri]
+                if w.key == e.dst && w.param == e.arg {
+                    let _ = add_repo_row(mut adds, e.src, e.param, w.reads, w.writes, w.read_rule.clone(), w.write_rule.clone())
+                }
+            }
+        }
+        for ai in 0..adds.len() {
+            let a = adds[ai]
+            let _ = add_repo_row(mut wrap_rows, a.key, a.param, a.reads, a.writes, a.read_rule.clone(), a.write_rule.clone())
+        }
+        let _ = round
+    }
+    let wraps: Map<u64, Vec<RepoWrap>> = []
+    for i in 0..wrap_rows.len() {
+        let w = wrap_rows[i]
+        let ent = RepoWrap { param: w.param, reads: w.reads, writes: w.writes, read_rule: w.read_rule.clone(), write_rule: w.write_rule.clone() }
+        if wraps.get_cloned(w.key) is .Some(old) {
+            let l = old.clone()
+            l.push(ent)
+            wraps.insert(w.key, l)
+        } else {
+            let l: Vec<RepoWrap> = [ent]
+            wraps.insert(w.key, l)
+        }
+    }
+    RepoWrapMeta { wraps }
+}
+
+pub fn link_repo_wrapper(mut r: R, meta: DataMeta, c: Called, x: grafel.wire.Row, e: [u8], bits: grafel.wire.Parts,
+    from: u32, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) fails { grafel.wire.Corrupt }
+{
+    let hit = match c.hit { .Some(h) => h, .None => return }
+    let key = method_key(hit.t, hit.m)
+    let wraps = match meta.repo.wraps.get_view(key) { .Some(w) => w, .None => return }
+    for wi in 0..wraps.len() {
+        let w = wraps[wi]
+        let ai = 2 + w.param.to_u64()
+        if ai >= bits.len() { continue }
+        let sp = bits.at(ai)
+        let arg = e[sp.from..sp.to]
+        match expr_datastore(mut r, meta, arg, x.s)? {
+            .Some(tr) => {
+                if w.reads {
+                    let idx = o.ents.len().to_u32()
+                    o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
+                    grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + idx, 14, 16, x.l)
+                    grafel.linkrules.hit_rule(mut counts, w.read_rule.clone())
+                }
+                if w.writes {
+                    let idx = o.ents.len().to_u32()
+                    o.ents.push(grafel.linkout.LEnt { kind: 9, shared: true, name: tr.name.clone(), rule: tr.rule.clone(), line: tr.line })
+                    grafel.linkout.out_link(mut o, from, grafel.linkout.PENDING + idx, 15, 16, x.l)
+                    grafel.linkrules.hit_rule(mut counts, w.write_rule.clone())
+                }
+            },
+            .None => {}
+        }
+    }
+}

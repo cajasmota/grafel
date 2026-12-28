@@ -175,6 +175,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], plain: [grafel.
     link_ngrx_dispatch(mut r, ngrx, c, x.clone(), e, bits, from, mut o, mut st.rules)?
     link_repository(mut r, meta, c, x, e, bits, from, rows, mut o, mut st.rules)?
     link_sql_wrapper(mut r, meta.sql, c, x, e, bits, from, mut o, mut st.rules)?
+    link_repo_wrapper(mut r, meta, c, x, e, bits, from, mut o, mut st.rules)?
     link_topic_call(mut r, p, rules, c, x, e, bits, from, mut o, mut st.rules)?
     link_named_class(mut r, p, meta, plain, x, e, bits, from, mut o, mut st.rules)?
 }

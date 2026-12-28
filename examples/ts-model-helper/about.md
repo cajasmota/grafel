@@ -1,0 +1,1 @@
+A function that hands its Mongoose model to a project helper reads or writes the collection of that model. The helper follows the model through its parameter, also through another helper and a method of a class; a model of its own in the helper gives the link there too.
