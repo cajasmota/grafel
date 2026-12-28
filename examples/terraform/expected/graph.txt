@@ -1,0 +1,60 @@
+aws_sqs_queue.main -PASSES_NAME-> aws_ecs_task_definition.worker  :4
+aws_sqs_queue.main -PASSES_NAME-> aws_ecs_task_definition.worker  :4
+aws_sqs_queue.main -PASSES_NAME-> aws_lambda_function.notify  :11
+aws_sqs_queue.main -PASSES_NAME-> aws_lambda_function.notify  :11
+aws_sqs_queue.main -SENDS_TO-> aws_sqs_queue.dlq  :5
+aws_sqs_queue.main -SENDS_TO-> aws_sqs_queue.dlq  :5
+aws_sqs_queue.main -TRIGGERS-> aws_lambda_function.notify  :19
+aws_sqs_queue.main -TRIGGERS-> aws_lambda_function.notify  :19
+fact aws_ecs_task_definition.worker app = envs/dev
+fact aws_ecs_task_definition.worker app = envs/prod
+fact aws_ecs_task_definition.worker path = module.worker/aws_ecs_task_definition.worker
+fact aws_ecs_task_definition.worker path = module.worker/aws_ecs_task_definition.worker
+fact aws_ecs_task_definition.worker physical = dev-worker
+fact aws_ecs_task_definition.worker physical = prod-worker
+fact aws_ecs_task_definition.worker vars = DB_PASSWORD=
+LOG_LEVEL=info
+SQS_QUEUE_URL=aws_sqs_queue.main
+fact aws_ecs_task_definition.worker vars = DB_PASSWORD=
+LOG_LEVEL=info
+SQS_QUEUE_URL=aws_sqs_queue.main
+fact aws_lambda_function.notify app = envs/dev
+fact aws_lambda_function.notify app = envs/prod
+fact aws_lambda_function.notify path = module.worker/aws_lambda_function.notify
+fact aws_lambda_function.notify path = module.worker/aws_lambda_function.notify
+fact aws_lambda_function.notify physical = dev-notify
+fact aws_lambda_function.notify physical = prod-notify
+fact aws_lambda_function.notify vars = QUEUE_URL=aws_sqs_queue.main
+fact aws_lambda_function.notify vars = QUEUE_URL=aws_sqs_queue.main
+fact aws_sqs_queue.dlq app = envs/dev
+fact aws_sqs_queue.dlq app = envs/prod
+fact aws_sqs_queue.dlq path = module.queue/aws_sqs_queue.dlq
+fact aws_sqs_queue.dlq path = module.queue/aws_sqs_queue.dlq
+fact aws_sqs_queue.dlq physical = dev-dispatch-dlq
+fact aws_sqs_queue.dlq physical = prod-dispatch-dlq
+fact aws_sqs_queue.main app = envs/dev
+fact aws_sqs_queue.main app = envs/prod
+fact aws_sqs_queue.main env = QUEUE_URL
+fact aws_sqs_queue.main env = QUEUE_URL
+fact aws_sqs_queue.main env = SQS_QUEUE_URL
+fact aws_sqs_queue.main env = SQS_QUEUE_URL
+fact aws_sqs_queue.main file = modules/worker/main.tf
+fact aws_sqs_queue.main file = modules/worker/main.tf
+fact aws_sqs_queue.main note = redrive
+fact aws_sqs_queue.main note = redrive
+fact aws_sqs_queue.main path = module.queue/aws_sqs_queue.main
+fact aws_sqs_queue.main path = module.queue/aws_sqs_queue.main
+fact aws_sqs_queue.main physical = dev-dispatch
+fact aws_sqs_queue.main physical = prod-dispatch
+file index.ts  -:0
+file main.tf  -:0
+file main.tf  -:0
+function handler  functions/notify/index.ts:1
+job aws_ecs_task_definition.worker  modules/worker/main.tf:4
+job aws_ecs_task_definition.worker  modules/worker/main.tf:4
+job aws_lambda_function.notify  modules/worker/main.tf:11
+job aws_lambda_function.notify  modules/worker/main.tf:11
+topic aws_sqs_queue.dlq  modules/sqs-queue/main.tf:4
+topic aws_sqs_queue.dlq  modules/sqs-queue/main.tf:4
+topic aws_sqs_queue.main  modules/sqs-queue/main.tf:5
+topic aws_sqs_queue.main  modules/sqs-queue/main.tf:5

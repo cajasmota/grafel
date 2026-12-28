@@ -1,0 +1,373 @@
+/// Terraform resources of every root folder as graph nodes and links, read from tf_resources.
+namespace grafel.documents
+
+struct TfLink { from: str, to: str, link: str, note: str }
+struct TfType { kind: str, name: str, links: Vec<TfLink> }
+pub struct TfRules { types: Map<str, TfType> }
+
+struct TfRec {
+    res: grafel.terraform.TfResource,
+    known: bool,
+    kind: str,
+    node_name: str,
+    path: str,
+    qname: str,
+    name_prop: str,
+    links: Vec<TfLink>,
+    entity: [u8; 16],
+    emit: bool,
+}
+
+
+pub fn docs_in_terraform_dir(rel: str) -> bool {
+    for part in rel.split("/") {
+        if part == ".terraform" { return true }
+    }
+    false
+}
+
+pub fn docs_tf_path(rel: str) -> bool {
+    if docs_in_terraform_dir(rel.clone()) { return false }
+    let i = rel.len()
+    let at = 0
+    while i > 0 {
+        if rel.byte(i - 1) == '/' { at = i; break }
+        i -= 1
+    }
+    let base = rel[at..rel.len()].clone()
+    base.ends_with(".tf") || base.ends_with(".tfvars")
+}
+
+pub fn tf_rules_empty() -> TfRules { TfRules { types: Map.new() } }
+
+pub fn tf_rules_load() -> TfRules needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = TfRules { types: Map.new() }
+    let path = "rules/documents/terraform.json"
+    if !std.sys.Fs.exists(path)? { return out }
+    let raw = std.sys.Fs.read(path)?
+    let t = try { read("terraform.json", raw.view_of())? } catch { Bad { .. } => return out }
+    if t.kind.len() == 0 { return out }
+    let root = t.first[0]
+    if root == NONE || cfn_kind(t, root) != MAP { return out }
+    for c in grafel.documents.children(t, get(t, root, "types")) {
+        let key = grafel.documents.child_key(t, c)
+        if key == "" { continue }
+        let links: Vec<TfLink> = []
+        for lc in grafel.documents.children(t, get(t, c, "links")) {
+            if cfn_kind(t, lc) != MAP { continue }
+            let to = cfn_child_text(t, lc, "to")
+            let kind = cfn_child_text(t, lc, "link")
+            if to == "" || kind == "" { continue }
+            let from = cfn_child_text(t, lc, "from")
+            let fromv = if from == "" { "self".clone() } else { from }
+            links.push(TfLink { from: fromv, to, link: kind, note: cfn_child_text(t, lc, "note") })
+        }
+        out.types.insert(key, TfType { kind: cfn_child_text(t, c, "kind"), name: cfn_child_text(t, c, "name"), links })
+    }
+    out
+}
+
+fn tf_at_path(t: Tree, root: u32, path: str) -> Vec<u32> {
+    let cur: Vec<u32> = [root]
+    for part in path.split(".") {
+        if part == "" { continue }
+        let next: Vec<u32> = []
+        for n in cur { tf_step(t, n, part.clone(), mut next) }
+        cur = next
+    }
+    cur
+}
+
+fn tf_step(t: Tree, n: u32, key: str, mut out: Vec<u32>) {
+    if n == NONE { return }
+    let k = kind_at(t, n)
+    if key == "*" {
+        if k == MAP || k == LIST {
+            for c in grafel.documents.children(t, n) { out.push(c) }
+        }
+        return
+    }
+    if k == MAP {
+        let c = get(t, n, key)
+        if c != NONE { out.push(c) }
+    } else if k == LIST {
+        for c in grafel.documents.children(t, n) { tf_step(t, c, key.clone(), mut out) }
+    }
+}
+
+fn tf_ref_index(t: Tree, n: u32) -> Option<u32> {
+    if kind_at(t, n) != MAP || tag_of(t, n) != "!resource" { return .None }
+    let rn = get(t, n, "resource")
+    if rn == NONE { return .None }
+    let idx = try { std.text.parse_u64(text(t, rn))? } catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    if idx > 4294967295 { return .None }
+    .Some(idx.to_u32())
+}
+
+fn tf_collect_refs(t: Tree, n: u32, mut out: Vec<u32>) {
+    if n == NONE { return }
+    let got = tf_ref_index(t, n)
+    if got is .Some(i) {
+        if !out.contains(i) { out.push(i) }
+        return
+    }
+    let k = kind_at(t, n)
+    if k == MAP || k == LIST {
+        for c in grafel.documents.children(t, n) { tf_collect_refs(t, c, mut out) }
+    }
+}
+
+fn tf_link_refs(t: Tree, root: u32, path: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for n in tf_at_path(t, root, path) { tf_collect_refs(t, n, mut out) }
+    out
+}
+
+fn tf_scalar_text(t: Tree, n: u32, recs: [TfRec]) -> str {
+    if n == NONE { return "" }
+    match tf_ref_index(t, n) {
+        .Some(i) => {
+            if i.to_u64() < recs.len() { return recs[i.to_u64()].node_name.clone() }
+            return "".clone()
+        },
+        .None => (),
+    }
+    let k = kind_at(t, n)
+    if k == TEXT || k == NUMBER || k == BOOL || k == NULL { return text(t, n) }
+    "".clone()
+}
+
+fn tf_physical(t: Tree, root: u32, name_prop: str) -> Option<str> {
+    if name_prop == "" { return .None }
+    let nodes = tf_at_path(t, root, name_prop)
+    if nodes.len() == 0 { return .None }
+    let n = nodes[0]
+    let tag = tag_of(t, n)
+    if tag == "!unknown" { return .None }
+    let k = kind_at(t, n)
+    if k != TEXT && k != NUMBER && k != BOOL { return .None }
+    let s = text(t, n)
+    if s == "" || s == "{}" || s.contains("{") { return .None }
+    .Some(s)
+}
+
+fn tf_env_pairs(t: Tree, root: u32, kind: str) -> Vec<(str, u32)> {
+    let out: Vec<(str, u32)> = []
+    if kind == "function" {
+        for vars in tf_at_path(t, root, "environment.variables") {
+            if kind_at(t, vars) == MAP {
+                for c in grafel.documents.children(t, vars) {
+                    let key = grafel.documents.child_key(t, c)
+                    if key != "" { out.push((key, c)) }
+                }
+            }
+        }
+        return out
+    }
+    if kind == "task" {
+        for defs in tf_at_path(t, root, "container_definitions") {
+            tf_container_env(t, defs, mut out)
+        }
+    }
+    out
+}
+
+fn tf_container_env(t: Tree, n: u32, mut out: Vec<(str, u32)>) {
+    if n == NONE { return }
+    let k = kind_at(t, n)
+    if k == LIST {
+        for c in grafel.documents.children(t, n) { tf_container_env(t, c, mut out) }
+        return
+    }
+    if k != MAP { return }
+    let env = get(t, n, "environment")
+    if env == NONE { return }
+    let ek = kind_at(t, env)
+    if ek == LIST {
+        for item in grafel.documents.children(t, env) {
+            if kind_at(t, item) != MAP { continue }
+            let nn = get(t, item, "name")
+            let vn = get(t, item, "value")
+            if nn == NONE || vn == NONE { continue }
+            let key = text(t, nn)
+            if key != "" { out.push((key, vn)) }
+        }
+    } else if ek == MAP {
+        for c in grafel.documents.children(t, env) {
+            let key = grafel.documents.child_key(t, c)
+            if key != "" { out.push((key, c)) }
+        }
+    }
+}
+
+fn tf_rec_of(move r: grafel.terraform.TfResource, rules: TfRules, mut unknown: Map<str, u64>) -> TfRec {
+    let node_name = "${r.type}.${r.name}"
+    let path = if r.module == "" { node_name.clone() } else { "${r.module}/$node_name" }
+    let qname = "cdk:${r.root}:$path"
+    match rules.types.get_cloned(r.type.clone()) {
+        .Some(spec) => {
+            let kind = spec.kind.clone()
+            let emit = kind != ""
+            let entity = if emit {
+                let gk = grafel.emit.graph_kind(kind.clone())
+                grafel.steps.entity_id(gk, node_name.clone(), r.file.clone(), qname.clone())
+            } else {
+                [0u8; 16]
+            }
+            TfRec {
+                res: r, known: true, kind, node_name, path, qname, name_prop: spec.name.clone(),
+                links: spec.links.clone(), entity, emit,
+            }
+        },
+        .None => {
+            unknown.insert(r.type.clone(), (unknown.get_cloned(r.type.clone()) ?? 0) + 1)
+            TfRec {
+                res: r, known: false, kind: "".clone(), node_name, path, qname, name_prop: "".clone(),
+                links: [], entity: [0u8; 16], emit: false,
+            }
+        },
+    }
+}
+
+/// Writes the resources of all Terraform files as nodes and links. Bad HCL gives an open line; other files still count.
+pub fn tf_write(files: Map<str, Vec<u8>>, rules: TfRules, mut ents: std.bytes.Bytes, mut links: std.bytes.Bytes,
+    mut open: Vec<str>, mut unknown: Map<str, u64>) -> (u64, u64, u64)
+    fails { grafel.wire.Corrupt }
+{
+    let paths: Vec<str> = []
+    for k in files.keys_view() { paths.push(k.clone()) }
+    paths.sort_by { a, b => a.cmp(b) }
+    for p in paths.clone() {
+        match files.get_view(p.clone()) {
+            .Some(b) => {
+                let parsed: Option<Tree> = .None
+                try { parsed = .Some(grafel.documents.read_hcl(b.view_of())?) } catch {
+                    Bad { line, reason } => open.push("${p}:$line\t$reason"),
+                }
+            },
+            .None => (),
+        }
+    }
+    let resources = grafel.terraform.tf_resources(files)
+    let recs: Vec<TfRec> = []
+    for r in move resources { recs.push(tf_rec_of(move r, rules.clone(), mut unknown)) }
+    let seen_ent: Map<str, bool> = []
+    let n_res: u64 = 0
+    let n_links: u64 = 0
+    for i in 0..recs.len() {
+        let rec = recs[i]
+        if !rec.emit { continue }
+        let ekey = grafel.wire.hex(rec.entity)
+        if seen_ent.contains(ekey.clone()) { continue }
+        seen_ent.insert(ekey, true)
+        let props: Vec<(str, str)> = [
+            ("app", rec.res.root.clone()), ("origin", "created"), ("when", "always"), ("stages", "-"),
+            ("app_stages", "?"), ("path", rec.path.clone()),
+        ]
+        match tf_physical(rec.res.attrs, grafel.documents.root(rec.res.attrs), rec.name_prop.clone()) {
+            .Some(phy) => props.push(("physical", phy)),
+            .None => (),
+        }
+        if rec.kind == "function" || rec.kind == "task" {
+            let vars: Vec<str> = []
+            for ep in tf_env_pairs(rec.res.attrs, grafel.documents.root(rec.res.attrs), rec.kind.clone()) {
+                if ep.0 == "" { continue }
+                let vt = tf_scalar_text(rec.res.attrs, ep.1, recs.view_of())
+                vars.push(if tf_ref_index(rec.res.attrs, ep.1).is_some() { "${ep.0}=$vt" } else { grafel.text.setting_line(ep.0.clone(), vt) })
+            }
+            if vars.len() > 0 { props.push(("vars", std.text.join(vars, "\n"))) }
+        }
+        let gk = grafel.emit.graph_kind(rec.kind.clone())
+        grafel.facts.put_entity(mut ents, gk, rec.node_name.clone(), rec.res.file.clone(), rec.qname.clone(),
+            rec.kind.clone(), grafel.languages.docs_slot_lang(), rec.res.line, move props)
+        n_res += 1
+    }
+    for i in 0..recs.len() {
+        let rec = recs[i]
+        if !rec.known { continue }
+        let root = grafel.documents.root(rec.res.attrs)
+        for ln in rec.links.clone() {
+            let srcs: Vec<u32> = if ln.from == "" || ln.from == "self" {
+                if rec.emit { [i.to_u32()] } else { [] }
+            } else {
+                tf_link_refs(rec.res.attrs, root, ln.from.clone())
+            }
+            let dsts = tf_link_refs(rec.res.attrs, root, ln.to.clone())
+            for s in srcs {
+                if s.to_u64() >= recs.len() { continue }
+                let src = recs[s.to_u64()]
+                if !src.emit { continue }
+                for d in dsts.clone() {
+                    if d.to_u64() >= recs.len() { continue }
+                    let dst = recs[d.to_u64()]
+                    if !dst.emit { continue }
+                    let kind = if ln.link == "auto" { cfn_link_to_kind(dst.kind.clone()) } else { ln.link.clone() }
+                    if kind == "none" { continue }
+                    let extra: Vec<(str, str)> = if ln.note == "" { [] } else { [("note", ln.note.clone())] }
+                    cfn_link(mut links, src.entity, dst.entity, "", kind, rec.res.file.clone(), rec.res.line, move extra)
+                    n_links += 1
+                }
+            }
+        }
+        if rec.emit && (rec.kind == "function" || rec.kind == "task") {
+            for ep in tf_env_pairs(rec.res.attrs, root, rec.kind.clone()) {
+                if ep.0 == "" { continue }
+                let refs: Vec<u32> = []
+                tf_collect_refs(rec.res.attrs, ep.1, mut refs)
+                for s in refs {
+                    if s.to_u64() >= recs.len() { continue }
+                    let src = recs[s.to_u64()]
+                    if !src.emit { continue }
+                    let extra: Vec<(str, str)> = [("env", ep.0.clone())]
+                    cfn_link(mut links, src.entity, rec.entity, "", "PASSES_NAME", rec.res.file.clone(), rec.res.line, move extra)
+                    n_links += 1
+                }
+            }
+        }
+    }
+    (paths.len(), n_res, n_links)
+}
+
+/// Reads the Terraform files of the run, hashes the table and them into `inputs`, and writes their nodes and links.
+pub fn tf_docs_write(root: str, tf_rels: Vec<str>, mut inputs: std.bytes.Bytes, mut ents: std.bytes.Bytes,
+    mut links: std.bytes.Bytes, mut open: Vec<str>, mut unknown: Map<str, u64>) -> (u64, u64, u64)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, grafel.wire.Corrupt }
+{
+    let rule_path = "rules/documents/terraform.json"
+    if tf_rels.len() > 0 {
+        if std.sys.Fs.exists(rule_path)? {
+            let rb = std.sys.Fs.read(rule_path)?
+            for b in std.crypto.sha256(rb.view_of()) { inputs.push_hex(b.to_u64(), 2, .Lower) }
+            inputs.push_str("\t$rule_path\n")
+        } else {
+            inputs.push_str("-\t$rule_path\n")
+        }
+    }
+    let tf_files: Map<str, Vec<u8>> = Map.new()
+    for rel in tf_rels {
+        let abs = std.path.join(root.clone(), rel.clone())
+        let got: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(abs.clone())?) } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        match got {
+            .Some(bytes) => {
+                let sum = grafel.wire.hex(std.crypto.sha256(bytes.view_of()))
+                inputs.push_str("$sum\t$abs\n")
+                tf_files.insert(rel.clone(), move bytes)
+            },
+            .None => {
+                open.push("${rel}:1\tcould not be read")
+                inputs.push_str("-\t$abs\n")
+            },
+        }
+    }
+    let count = tf_files.len()
+    if count == 0 { return (0, 0, 0) }
+    let rules = tf_rules_load()?
+    let got = tf_write(tf_files, rules, mut ents, mut links, mut open, mut unknown)?
+    (count, got.1, got.2)
+}

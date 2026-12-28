@@ -1,0 +1,2 @@
+types:
+  aws_cognito_user_pool: {kind: user-pool, name: name, links: [{to: lambda_config, link: TRIGGERS}]}

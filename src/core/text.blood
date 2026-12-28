@@ -23,3 +23,39 @@ pub fn in_list(xs: [str], x: str) -> bool {
     }
     false
 }
+
+/// `NAME=value` of a setting for the graph. The value of a secret stays out, only its name goes in; a path in a parameter store,
+/// an ARN or a reference in braces is no secret.
+pub fn setting_line(name: str, value: str) -> str {
+    let named = value.starts_with("/") || value.starts_with("arn:") || value.contains("{")
+    if !named && (secret_name(name.clone()) || secret_value(value.clone())) { return "$name=" }
+    "$name=$value"
+}
+
+fn secret_name(name: str) -> bool {
+    let up = name.upper()
+    for w in ["PASSWORD", "PASSWD", "PASSPHRASE", "SECRET", "TOKEN", "CREDENTIAL", "PRIVATE_KEY", "API_KEY", "APIKEY", "ACCESS_KEY"] {
+        if up.contains(w) { return true }
+    }
+    false
+}
+
+/// A key by its look: a known beginning, an address with a user and a password, or 20 and more letters and digits in both cases.
+fn secret_value(v: str) -> bool {
+    for w in ["AKIA", "ASIA", "sk-", "sk_", "ghp_", "gho_", "xox", "eyJ"] {
+        if v.starts_with(w) && v.len() >= 16 { return true }
+    }
+    if v.contains("://") && v.contains("@") { return true }
+    if v.len() < 20 { return false }
+    let small = false
+    let large = false
+    let digit = false
+    for i in 0..v.len() {
+        let c = v.byte(i)
+        if c >= 'a' && c <= 'z' { small = true }
+        else if c >= 'A' && c <= 'Z' { large = true }
+        else if c >= '0' && c <= '9' { digit = true }
+        else if c != '+' && c != '/' && c != '=' { return false }
+    }
+    small && large && digit
+}

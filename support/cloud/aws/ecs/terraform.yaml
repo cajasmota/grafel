@@ -1,0 +1,2 @@
+types:
+  aws_ecs_task_definition: {kind: task, name: family}

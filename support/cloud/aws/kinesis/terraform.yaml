@@ -1,0 +1,2 @@
+types:
+  aws_kinesis_stream: {kind: stream, name: name}

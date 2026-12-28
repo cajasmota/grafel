@@ -1,0 +1,2 @@
+types:
+  aws_sfn_state_machine: {kind: state-machine, name: name}

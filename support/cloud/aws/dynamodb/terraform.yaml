@@ -1,0 +1,2 @@
+types:
+  aws_dynamodb_table: {kind: table, name: name}

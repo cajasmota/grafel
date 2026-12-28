@@ -1,0 +1,2 @@
+types:
+  aws_sqs_queue: {kind: queue, name: name, links: [{to: redrive_policy.deadLetterTargetArn, link: SENDS_TO, note: redrive}]}

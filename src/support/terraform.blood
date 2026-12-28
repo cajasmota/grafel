@@ -1,0 +1,57 @@
+/// terraform.yaml of a service folder support/cloud/<provider>/<service>: the Terraform resource types of the service.
+/// All of them make one JSON table, rules/documents/terraform.json.
+namespace grafel.support
+
+/// One entry of a terraform.yaml: its key, the JSON of its value, and where it is written.
+pub struct TfEntry { key: str, json: str, place: str }
+
+fn tf_sections() -> Vec<str> {
+    let xs: Vec<str> = ["types"]
+    xs
+}
+
+/// The folder of a terraform.yaml must be cloud/<provider>/<service>, as for cdk.yaml.
+pub fn tf_place(rel: str) fails { BadSupport } {
+    let parts: Vec<str> = rel.split("/")
+    if parts.len() != 3 || parts[0] != "cloud" {
+        fail BadSupport { why: "support/$rel: terraform.yaml goes in support/cloud/<provider>/<service>/" }
+    }
+}
+
+/// The entries of one terraform.yaml. An unknown section is refused, with the known ones.
+pub fn parse_tf(rel: str, bytes: [u8]) -> Vec<TfEntry> fails { BadSupport } {
+    let file = "support/$rel/terraform.yaml"
+    tf_place(rel)?
+    let t = read_doc(file, bytes)?
+    let out: Vec<TfEntry> = []
+    if grafel.documents.root(t) == grafel.documents.NONE { return out }
+    let top = top_map(file, t)?
+    known_keys(file, t, top, tf_sections())?
+    for s in grafel.documents.children(t, top) {
+        let section = grafel.documents.child_key(t, s)
+        let line = grafel.documents.line_at(t, s)
+        if grafel.documents.kind_at(t, s) != grafel.documents.MAP {
+            fail BadSupport { why: "$file:$line: $section must be a map" }
+        }
+        for c in grafel.documents.children(t, s) {
+            let key = grafel.documents.child_key(t, c)
+            let at = grafel.documents.line_at(t, c)
+            out.push(TfEntry { key: key.clone(), json: kept_json(t, c), place: "$file:$at" })
+        }
+    }
+    out
+}
+
+/// One JSON table of all the parts. A type that two places give is refused with both places. The types are sorted,
+/// so that the table does not depend on the order of the folders.
+pub fn tf_table(entries: Vec<TfEntry>) -> Table fails { BadSupport } {
+    let seen: Vec<Seen> = []
+    let types: Vec<str> = []
+    for e in entries {
+        seen_once(mut seen, e.key.clone(), "types ${e.key}", e.place.clone())?
+        types.push(pair(e.key.clone(), e.json.clone()))
+    }
+    types.sort()
+    let tb = std.text.join(types, ",\n  ")
+    Table { language: "documents", name: "terraform", file: "terraform.json", text: "{\n \"types\": {\n  $tb\n }\n}\n" }
+}

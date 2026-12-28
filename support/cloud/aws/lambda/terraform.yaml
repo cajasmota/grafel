@@ -1,0 +1,11 @@
+types:
+  aws_lambda_function:
+    kind: function
+    name: function_name
+    links:
+      - {to: dead_letter_config.*.target_arn, link: SENDS_TO, note: dead-letter}
+  aws_lambda_event_source_mapping:
+    kind: ""
+    name: ""
+    links:
+      - {from: event_source_arn, to: function_name, link: TRIGGERS}

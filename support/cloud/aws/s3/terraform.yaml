@@ -1,0 +1,9 @@
+types:
+  aws_s3_bucket: {kind: bucket, name: bucket}
+  aws_s3_bucket_notification:
+    kind: ""
+    name: ""
+    links:
+      - {from: bucket, to: lambda_function.*.lambda_function_arn, link: TRIGGERS}
+      - {from: bucket, to: queue.*.queue_arn, link: SENDS_TO}
+      - {from: bucket, to: topic.*.topic_arn, link: SENDS_TO}

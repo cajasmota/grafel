@@ -1,0 +1,2 @@
+types:
+  aws_scheduler_schedule: {kind: schedule, name: name, links: [{to: target.arn, link: auto}]}

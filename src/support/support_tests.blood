@@ -253,3 +253,54 @@ test "a type that two cloudformation.yaml files give is refused, with both place
 test "an unknown section of cloudformation.yaml is refused, with its line and the known ones" {
     assert cfn_parse_error("cloud/aws/sqs", "types: {}\nresources: {}\n") == "support/cloud/aws/sqs/cloudformation.yaml:2: unknown key 'resources'; the known keys are types, events"
 }
+
+fn tf_error(entries: Vec<TfEntry>) -> str {
+    try {
+        let _ = tf_table(entries)?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+fn tf_parse_error(rel: str, text: str) -> str {
+    try {
+        let _ = parse_tf(rel, std.bytes.of_str(text))?
+        ""
+    } catch {
+        BadSupport { why } => why,
+    }
+}
+
+test "one terraform.yaml gives its types as one table" {
+    let es = parse_tf("cloud/aws/sqs", std.bytes.of_str("types:\n  aws_sqs_queue: {kind: queue, name: name, links: [{to: redrive_policy.deadLetterTargetArn, link: SENDS_TO}]}\n"))?
+    let t = tf_table(es)?
+    assert t.language == "documents" && t.file == "terraform.json"
+    assert t.text == "{\n \"types\": {\n  \"aws_sqs_queue\": {\"kind\": \"queue\", \"name\": \"name\", \"links\": [{\"to\": \"redrive_policy.deadLetterTargetArn\", \"link\": \"SENDS_TO\"}]}\n }\n}\n"
+}
+
+test "two terraform.yaml files are joined, sorted by type" {
+    let es: Vec<TfEntry> = []
+    let a = parse_tf("cloud/aws/sqs", std.bytes.of_str("types:\n  aws_sqs_queue: {kind: queue, name: name}\n"))?
+    let b = parse_tf("cloud/aws/sns", std.bytes.of_str("types:\n  aws_sns_topic: {kind: topic, name: name}\n"))?
+    for e in a { es.push(e.clone()) }
+    for e in b { es.push(e.clone()) }
+    assert tf_table(es)?.text == "{\n \"types\": {\n  \"aws_sns_topic\": {\"kind\": \"topic\", \"name\": \"name\"},\n  \"aws_sqs_queue\": {\"kind\": \"queue\", \"name\": \"name\"}\n }\n}\n"
+}
+
+test "a type that two terraform.yaml files give is refused, with both places" {
+    let es: Vec<TfEntry> = []
+    let a = parse_tf("cloud/aws/sqs", std.bytes.of_str("types:\n  aws_sqs_queue: {kind: queue, name: name}\n"))?
+    let b = parse_tf("cloud/aws/common", std.bytes.of_str("types:\n  aws_sqs_queue: {kind: queue, name: name}\n"))?
+    for e in a { es.push(e.clone()) }
+    for e in b { es.push(e.clone()) }
+    assert tf_error(es) == "types aws_sqs_queue is in both support/cloud/aws/sqs/terraform.yaml:2 and support/cloud/aws/common/terraform.yaml:2"
+}
+
+test "an unknown section of terraform.yaml is refused, with its line and the known ones" {
+    assert tf_parse_error("cloud/aws/sqs", "types: {}\nresources: {}\n") == "support/cloud/aws/sqs/terraform.yaml:2: unknown key 'resources'; the known keys are types"
+}
+
+test "a terraform.yaml outside cloud/<provider>/<service> is refused" {
+    assert tf_parse_error("aws/sqs", "types: {}\n") == "support/aws/sqs: terraform.yaml goes in support/cloud/<provider>/<service>/"
+}

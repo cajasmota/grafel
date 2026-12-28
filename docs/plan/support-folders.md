@@ -35,7 +35,7 @@ support/
   api/                        openapi/  graphql/
 ```
 A folder of a technology: about.yaml (type, packages it is recognized by, uses), rules.yaml, example/, and code if it needs its own.
-A service of a cloud has cdk.yaml instead of rules: the sections of the CDK table (classes, methods, values, names, ignore, limits, wrapper_settings), which all services of one provider make into rules/cdk/<provider>.json. A key that two services give stops the build, with both places. A service's CloudFormation types and SAM events are in its `cloudformation.yaml` (`types`, `events`); all of them make one table, rules/documents/cloudformation.json. A type that two services give stops the build, with both places.
+A service of a cloud has cdk.yaml instead of rules: the sections of the CDK table (classes, methods, values, names, ignore, limits, wrapper_settings), which all services of one provider make into rules/cdk/<provider>.json. A key that two services give stops the build, with both places. A service's CloudFormation types and SAM events are in its `cloudformation.yaml` (`types`, `events`); all of them make one table, rules/documents/cloudformation.json. A type that two services give stops the build, with both places. A service's Terraform resource types are in its `terraform.yaml` (`types`), all made into rules/documents/terraform.json; a type that two services give stops the build, with both places.
 library.yaml (or library-<subject>.yaml when it grows over 200 lines) gives the library types of its language: a name and its params, extends and methods. All such files of one language make rules/<language>/library.json; a name that two files give stops the build, with both places.
 
 ## Where does it go? Follow the import

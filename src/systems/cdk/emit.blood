@@ -696,7 +696,7 @@ fn write_merged(mut it: It, pool: Pool, keep: [u64], mut es: Edges, mut sink: gr
         let env: Vec<str> = []
         for v in values {
             if !v.1.starts_with("env.") { continue }
-            let line = "${v.1[4..v.1.len()]}=${v.2}"
+            let line = grafel.text.setting_line(v.1[4..v.1.len()].clone(), v.2.clone())
             let have = false
             for x in env { if x == line { have = true } }
             if !have { env.push(line) }

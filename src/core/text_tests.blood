@@ -1,0 +1,17 @@
+namespace grafel.text
+
+test "the value of a secret stays out of a setting" {
+    assert setting_line("DB_PASSWORD", "hunter2") == "DB_PASSWORD="
+    assert setting_line("STRIPE_API_KEY", "abc") == "STRIPE_API_KEY="
+    assert setting_line("PLAIN", "xoxo-sample-of-a-token") == "PLAIN="
+    assert setting_line("PLAIN", "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY") == "PLAIN="
+    assert setting_line("DB_URL", "postgres://user:pw@host/db") == "DB_URL="
+}
+
+test "names, paths and references stay in a setting" {
+    assert setting_line("DB_PASSWORD", "/orders-service/db_password") == "DB_PASSWORD=/orders-service/db_password"
+    assert setting_line("HUB_SECRET_ARN", "arn:aws:secretsmanager:x") == "HUB_SECRET_ARN=arn:aws:secretsmanager:x"
+    assert setting_line("HUB_SECRET", "{secret.arn}") == "HUB_SECRET={secret.arn}"
+    assert setting_line("QUEUE", "orders-dev-2024-queue-for-things") == "QUEUE=orders-dev-2024-queue-for-things"
+    assert setting_line("API_URL", "https://api.example.com/v1") == "API_URL=https://api.example.com/v1"
+}

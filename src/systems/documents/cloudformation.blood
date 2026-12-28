@@ -174,7 +174,7 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
                     let key = grafel.documents.child_key(t, vc)
                     if key == "" { continue }
                     let val = cfn_eval(t, vc, ctx, 0)
-                    mut_vars.push("${key}=${val.text}")
+                    mut_vars.push(if val.res != "" { "$key=${val.text}" } else { grafel.text.setting_line(key.clone(), val.text.clone()) })
                 }
             }
             if mut_vars.len() > 0 {
@@ -519,7 +519,7 @@ fn cfn_prop_node(t: Tree, node: u32, key: str) -> u32 {
     get(t, node, key)
 }
 
-fn cfn_link(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], text: str, kind: str, file: str, line: u32,
+pub fn cfn_link(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], text: str, kind: str, file: str, line: u32,
     move extra: Vec<(str, str)>)
 {
     let props: Vec<(str, str)> = [("bound", "cdk"), ("file", file.clone()), ("line", "${line}"), ("stages", "-"), ("when", "always")]
@@ -590,7 +590,7 @@ fn cfn_find_root(t: Tree) -> u32 {
     NONE
 }
 
-fn cfn_link_to_kind(kind: str) -> str {
+pub fn cfn_link_to_kind(kind: str) -> str {
     if kind == "function" || kind == "state-machine" || kind == "task" { "TRIGGERS" } else { "SENDS_TO" }
 }
 

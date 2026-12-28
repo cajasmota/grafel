@@ -86,6 +86,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     let libs: Vec<Lib> = []
     let cdk: Vec<CdkEntry> = []
     let cfn: Vec<CfnEntry> = []
+    let tf: Vec<TfEntry> = []
     let queues: Vec<QueueLib> = []
     let extra: Vec<Table> = []
     for p in places {
@@ -95,6 +96,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         let lib_names = library_files(dir.clone())?
         let has_cdk = std.sys.Fs.exists(std.path.join(dir.clone(), "cdk.yaml"))?
         let has_cfn = std.sys.Fs.exists(std.path.join(dir.clone(), "cloudformation.yaml"))?
+        let has_tf = std.sys.Fs.exists(std.path.join(dir.clone(), "terraform.yaml"))?
         let has_model = std.sys.Fs.exists(std.path.join(dir.clone(), "model.yaml"))?
         let has_routes = std.sys.Fs.exists(std.path.join(dir.clone(), "routes.yaml"))?
         let has_files = std.sys.Fs.exists(std.path.join(dir.clone(), "files.yaml"))?
@@ -107,6 +109,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
             if lib_names.len() > 0 { fail BadSupport { why: "support/${p.rel}: library.yaml needs about.yaml beside it, which names the language" } }
             if has_cdk { fail BadSupport { why: "support/${p.rel}: cdk.yaml needs about.yaml beside it, which names the language" } }
             if has_cfn { fail BadSupport { why: "support/${p.rel}: cloudformation.yaml needs about.yaml beside it, which names the language" } }
+            if has_tf { fail BadSupport { why: "support/${p.rel}: terraform.yaml needs about.yaml beside it, which names the language" } }
             if has_model { fail BadSupport { why: "support/${p.rel}: model.yaml needs about.yaml beside it, which names the language" } }
             if has_routes { fail BadSupport { why: "support/${p.rel}: routes.yaml needs about.yaml beside it, which names the language" } }
             if has_files { fail BadSupport { why: "support/${p.rel}: files.yaml needs about.yaml beside it, which names the language" } }
@@ -130,6 +133,10 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
         if has_cfn {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "cloudformation.yaml"))?
             for e in parse_cfn(p.rel.clone(), bytes)? { cfn.push(e.clone()) }
+        }
+        if has_tf {
+            let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "terraform.yaml"))?
+            for e in parse_tf(p.rel.clone(), bytes)? { tf.push(e.clone()) }
         }
         if has_queues {
             let bytes = std.sys.Fs.read(std.path.join(dir.clone(), "queues.yaml"))?
@@ -156,6 +163,7 @@ pub fn build(root: str, tables_dir: str) needs { std.sys.Fs } fails { BadSupport
     for t in cdkt { all.push(t.clone()) }
     let cfnt = cfn_table(cfn)?
     all.push(cfnt)
+    all.push(tf_table(tf)?)
     all.push(queue_table(queues)?)
     for t in extra { all.push(t.clone()) }
     let list_file = std.path.join(tables_dir.clone(), ".written")

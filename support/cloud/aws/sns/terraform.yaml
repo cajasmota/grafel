@@ -1,0 +1,3 @@
+types:
+  aws_sns_topic: {kind: topic, name: name}
+  aws_sns_topic_subscription: {kind: "", name: "", links: [{from: topic_arn, to: endpoint, link: auto}]}
