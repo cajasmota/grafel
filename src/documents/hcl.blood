@@ -1,0 +1,180 @@
+/// HCL/Terraform files into grafel.documents.Tree: blocks, attributes and expressions.
+namespace grafel.documents
+
+struct Hp { b: Vec<u8>, at: u64, line: u32, t: Tree }
+
+fn hbad(line: u32, reason: str) -> Bad { Bad { line, reason: reason.clone() } }
+
+fn hdepth(depth: u32, line: u32) fails { Bad } {
+    if depth > 100 { fail hbad(line, "nesting too deep") }
+}
+
+fn hnormalize(bytes: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = if bytes.len() >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191 { 3 } else { 0 }
+    while i < bytes.len() {
+        let c = bytes[i]
+        if c == 13 {
+            if i + 1 < bytes.len() && bytes[i + 1] == 10 { i += 2 } else { i += 1 }
+            out.push_byte(10)
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    out.into_vec()
+}
+
+fn hskip(mut p: Hp) fails { Bad } {
+    while p.at < p.b.len() {
+        let c = p.b[p.at]
+        if c == ' ' || c == '\t' || c == '\r' { p.at += 1; continue }
+        if c == '\n' { p.at += 1; p.line += 1; continue }
+        if c == '#' {
+            while p.at < p.b.len() && p.b[p.at] != '\n' { p.at += 1 }
+            continue
+        }
+        if c == '/' && p.at + 1 < p.b.len() && p.b[p.at + 1] == '/' {
+            p.at += 2
+            while p.at < p.b.len() && p.b[p.at] != '\n' { p.at += 1 }
+            continue
+        }
+        if c == '/' && p.at + 1 < p.b.len() && p.b[p.at + 1] == '*' {
+            let ln = p.line
+            p.at += 2
+            let done = false
+            while p.at + 1 < p.b.len() {
+                if p.b[p.at] == '\n' { p.line += 1 }
+                if p.b[p.at] == '*' && p.b[p.at + 1] == '/' { p.at += 2; done = true; break }
+                p.at += 1
+            }
+            if !done { fail hbad(ln, "unterminated comment") }
+            continue
+        }
+        break
+    }
+}
+
+fn hident_start(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+fn hident_more(c: u8) -> bool {
+    hident_start(c) || (c >= '0' && c <= '9') || c == '-'
+}
+
+fn hparse_ident(mut p: Hp) -> str fails { Bad } {
+    let ln = p.line
+    if p.at >= p.b.len() || !hident_start(p.b[p.at]) { fail hbad(ln, "identifier expected") }
+    let s = p.at
+    p.at += 1
+    while p.at < p.b.len() && hident_more(p.b[p.at]) { p.at += 1 }
+    xslice(p.b.view_of(), s, p.at, ln)?
+}
+
+fn his_word(p: Hp, word: str) -> bool {
+    let n = word.len()
+    if p.at + n > p.b.len() { return false }
+    for i in 0..n {
+        if p.b[p.at + i] != word.byte(i) { return false }
+    }
+    p.at + n == p.b.len() || !hident_more(p.b[p.at + n])
+}
+
+fn htext_node(mut p: Hp, s: str, ln: u32) -> u32 {
+    let n = add_node(mut p.t, TEXT, ln)
+    p.t.text[n.to_u64()] = intern(mut p.t, s)
+    n
+}
+
+fn htag_node(mut p: Hp, tag: str, kind: u8, ln: u32) -> u32 {
+    let n = add_node(mut p.t, kind, ln)
+    p.t.tag[n.to_u64()] = intern(mut p.t, tag)
+    n
+}
+
+fn hbool_node(mut p: Hp, b: bool, ln: u32) -> u32 {
+    let n = add_node(mut p.t, BOOL, ln)
+    p.t.text[n.to_u64()] = intern(mut p.t, if b { "true" } else { "false" })
+    n
+}
+
+fn hput(mut p: Hp, map: u32, key: str, value: u32) {
+    let ki = intern(mut p.t, key)
+    map_put(mut p.t, map, ki, value)
+}
+
+fn happend(mut p: Hp, map: u32, key: str, value: u32) {
+    let ki = intern(mut p.t, key)
+    p.t.key[value.to_u64()] = ki
+    append_child(mut p.t, map, value)
+}
+
+fn hparse_body(mut p: Hp, map: u32, depth: u32) fails { Bad } {
+    hdepth(depth, p.line)?
+    while true {
+        hskip(mut p)?
+        if p.at >= p.b.len() || p.b[p.at] == '}' { return }
+        let ln = p.line
+        if !hident_start(p.b[p.at]) { fail hbad(ln, "identifier expected") }
+        let name = hparse_ident(mut p)?
+        hskip(mut p)?
+        if p.at < p.b.len() && p.b[p.at] == '=' {
+            p.at += 1
+            hskip(mut p)?
+            if p.at >= p.b.len() { fail hbad(ln, "expression expected") }
+            let v = hparse_expr(mut p, depth)?
+            happend(mut p, map, name, v)
+            continue
+        }
+        let block = add_node(mut p.t, MAP, ln)
+        let tn = htext_node(mut p, name, ln)
+        hput(mut p, block, "type", tn)
+        let labels = add_node(mut p.t, LIST, ln)
+        while true {
+            hskip(mut p)?
+            if p.at >= p.b.len() { fail hbad(ln, "unclosed block") }
+            let c = p.b[p.at]
+            if c == '{' { break }
+            if c == '"' {
+                let lline = p.line
+                let lv = hparse_string(mut p, depth + 1)?
+                if p.t.kind[lv.to_u64()] != TEXT || p.t.tag[lv.to_u64()] != 0 {
+                    fail hbad(lline, "label must be literal")
+                }
+                let lab = htext_node(mut p, text(p.t, lv), lline)
+                append_child(mut p.t, labels, lab)
+                continue
+            }
+            if hident_start(c) {
+                let lline = p.line
+                let lab = htext_node(mut p, hparse_ident(mut p)?, lline)
+                append_child(mut p.t, labels, lab)
+                continue
+            }
+            fail hbad(p.line, "block label or { expected")
+        }
+        hput(mut p, block, "labels", labels)
+        let body_line = p.line
+        p.at += 1
+        let body = add_node(mut p.t, MAP, body_line)
+        hparse_body(mut p, body, depth + 1)?
+        if p.at >= p.b.len() || p.b[p.at] != '}' { fail hbad(ln, "unclosed block") }
+        p.at += 1
+        hput(mut p, block, "body", body)
+        happend(mut p, map, "block", block)
+    }
+}
+
+/// An HCL/Terraform file as a tree: body entries keep file order and each has its line.
+pub fn read_hcl(bytes: [u8]) -> Tree fails { Bad } {
+    let b = hnormalize(bytes)
+    let t = Tree.new()
+    let root = add_node(mut t, MAP, 1)
+    append_child(mut t, 0, root)
+    let p = Hp { b, at: 0, line: 1, t }
+    hparse_body(mut p, root, 0)?
+    hskip(mut p)?
+    if p.at < p.b.len() { fail hbad(p.line, "unexpected content") }
+    p.t
+}

@@ -1,0 +1,264 @@
+/// Strings, heredocs and template parts of HCL.
+namespace grafel.documents
+
+struct HPart { is_expr: bool, node: u32, s: str, line: u32 }
+
+struct HHere { content_end: u64, after: u64, closing_line: u32, closing_end: u64 }
+
+fn hbytes_str(mut out: std.bytes.Bytes, ln: u32) -> str fails { Bad } {
+    try { out.to_str()? } catch { std.Malformed { .. } => fail hbad(ln, "not UTF-8") }
+}
+
+fn hflush(mut out: std.bytes.Bytes, mut parts: Vec<HPart>, ln: u32) fails { Bad } {
+    if out.len() == 0 { return }
+    let s = hbytes_str(mut out, ln)?
+    parts.push(HPart { is_expr: false, node: 0, s, line: ln })
+    out.clear()
+}
+
+fn htemplate_node(mut p: Hp, ln: u32, parts: Vec<HPart>, has_expr: bool) -> u32 fails { Bad } {
+    if !has_expr {
+        let all = std.bytes.Bytes.new()
+        for part in parts { all.push_str(part.s) }
+        let s = hbytes_str(mut all, ln)?
+        return htext_node(mut p, s, ln)
+    }
+    let n = htag_node(mut p, "!text", LIST, ln)
+    for part in parts {
+        if part.is_expr {
+            append_child(mut p.t, n, part.node)
+        } else if part.s != "" {
+            let tn = htext_node(mut p, part.s, part.line)
+            append_child(mut p.t, n, tn)
+        }
+    }
+    n
+}
+
+fn hhex_digit(c: u8, ln: u32) -> u32 fails { Bad } {
+    if c >= '0' && c <= '9' { return (c - '0').to_u32() }
+    if c >= 'a' && c <= 'f' { return (c - 'a' + 10).to_u32() }
+    if c >= 'A' && c <= 'F' { return (c - 'A' + 10).to_u32() }
+    fail hbad(ln, "bad escape")
+}
+
+fn hhex(p: Hp, at: u64, n: u64, ln: u32) -> u32 fails { Bad } {
+    if at + n > p.b.len() { fail hbad(ln, "bad escape") }
+    let v: u32 = 0
+    for k in 0..n {
+        let d = hhex_digit(p.b[at + k], ln)?
+        v = v * 16 + d
+    }
+    if v > 1114111 { fail hbad(ln, "bad escape") }
+    v
+}
+
+fn scan_template(mut p: Hp, end: u64, quoted: bool, escapes: bool, node_line: u32, depth: u32) -> u32 fails { Bad } {
+    let out = std.bytes.Bytes.new()
+    let parts: Vec<HPart> = []
+    let has_expr = false
+    let lit_line = p.line
+    while true {
+        if quoted {
+            if p.at >= p.b.len() { fail hbad(node_line, "unterminated string") }
+            if p.b[p.at] == '"' { p.at += 1; break }
+        } else {
+            if p.at >= end { break }
+        }
+        let c = p.b[p.at]
+        if quoted && c == '\n' { fail hbad(node_line, "newline in string") }
+        if c == '$' && p.at + 2 < p.b.len() && p.b[p.at + 1] == '$' && p.b[p.at + 2] == '{' {
+            out.push_byte('$')
+            out.push_byte('{')
+            p.at += 3
+            continue
+        }
+        if c == '$' && p.at + 1 < p.b.len() && p.b[p.at + 1] == '{' {
+            hflush(mut out, mut parts, lit_line)?
+            p.at += 2
+            let eline = p.line
+            hdepth(depth + 1, eline)?
+            let e = hparse_cond(mut p, depth + 1)?
+            hskip(mut p)?
+            if p.at >= p.b.len() || p.b[p.at] != '}' { fail hbad(eline, "expected }") }
+            p.at += 1
+            parts.push(HPart { is_expr: true, node: e, s: "", line: eline })
+            has_expr = true
+            lit_line = p.line
+            continue
+        }
+        if c == '%' && p.at + 2 < p.b.len() && p.b[p.at + 1] == '%' && p.b[p.at + 2] == '{' {
+            out.push_byte('%')
+            out.push_byte('{')
+            p.at += 3
+            continue
+        }
+        if c == '%' && p.at + 1 < p.b.len() && p.b[p.at + 1] == '{' {
+            let start = p.at
+            p.at += 2
+            let d: u32 = 1
+            let q: u8 = 0
+            while p.at < p.b.len() && d > 0 {
+                let cc = p.b[p.at]
+                if q != 0 {
+                    if cc == '\\' && q == '"' && p.at + 1 < p.b.len() { p.at += 2; continue }
+                    if cc == q { q = 0 }
+                    if cc == '\n' { p.line += 1 }
+                    p.at += 1
+                    continue
+                }
+                if cc == '"' || cc == '\'' { q = cc; p.at += 1; continue }
+                if cc == '{' { d += 1 }
+                else if cc == '}' {
+                    d -= 1
+                    if d == 0 { p.at += 1; break }
+                }
+                if cc == '\n' { p.line += 1 }
+                p.at += 1
+            }
+            if d != 0 { fail hbad(node_line, "unterminated directive") }
+            for k in start..p.at { out.push_byte(p.b[k]) }
+            continue
+        }
+        if escapes && c == '\\' {
+            p.at += 1
+            if p.at >= p.b.len() { fail hbad(node_line, "unterminated string") }
+            let e = p.b[p.at]
+            p.at += 1
+            if e == 'n' { out.push_byte(10) }
+            else if e == 'r' { out.push_byte(13) }
+            else if e == 't' { out.push_byte(9) }
+            else if e == '"' { out.push_byte(34) }
+            else if e == '\\' { out.push_byte(92) }
+            else if e == 'u' {
+                let cp = hhex(p, p.at, 4, node_line)?
+                p.at += 4
+                grafel.documents.push_cp(mut out, cp.to_u64())
+            } else if e == 'U' {
+                let cp = hhex(p, p.at, 8, node_line)?
+                p.at += 8
+                grafel.documents.push_cp(mut out, cp.to_u64())
+            } else { fail hbad(p.line, "bad escape") }
+            continue
+        }
+        if c == '\n' {
+            if quoted { fail hbad(node_line, "newline in string") }
+            out.push_byte(10)
+            p.at += 1
+            p.line += 1
+            continue
+        }
+        out.push_byte(c)
+        p.at += 1
+    }
+    hflush(mut out, mut parts, lit_line)?
+    htemplate_node(mut p, node_line, parts, has_expr)?
+}
+
+fn hparse_string(mut p: Hp, depth: u32) -> u32 fails { Bad } {
+    let ln = p.line
+    if p.at >= p.b.len() || p.b[p.at] != '"' { fail hbad(ln, "string expected") }
+    p.at += 1
+    let end = p.b.len()
+    scan_template(mut p, end, true, true, ln, depth)?
+}
+
+fn hmarker_at(b: [u8], a: u64, z: u64, indent: bool, marker: str) -> bool {
+    let k = a
+    if indent {
+        while k < z && (b[k] == ' ' || b[k] == '\t') { k += 1 }
+    }
+    let n = marker.len()
+    if k + n > z { return false }
+    for i in 0..n {
+        if b[k + i] != marker.byte(i) { return false }
+    }
+    let j = k + n
+    while j < z && (b[j] == ' ' || b[j] == '\t') { j += 1 }
+    j == z
+}
+
+fn hheredoc_find(b: [u8], start: u64, indent: bool, marker: str, first_line: u32, intro_line: u32) -> HHere fails { Bad } {
+    let pos = start
+    let line_no = first_line
+    let end = b.len()
+    while true {
+        let line_start = pos
+        let line_end = pos
+        while line_end < end && b[line_end] != '\n' { line_end += 1 }
+        if hmarker_at(b, line_start, line_end, indent, marker) {
+            let after = if line_end < end { line_end + 1 } else { line_end }
+            return HHere { content_end: line_start, after, closing_line: line_no, closing_end: line_end }
+        }
+        if line_end >= end { fail hbad(intro_line, "unterminated heredoc") }
+        pos = line_end + 1
+        line_no += 1
+    }
+    HHere { content_end: end, after: end, closing_line: first_line, closing_end: end }
+}
+
+fn hdedent(b: [u8], start: u64, end: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let have = false
+    let common: u64 = 0
+    let pos = start
+    while pos < end {
+        let line_start = pos
+        let line_end = pos
+        while line_end < end && b[line_end] != '\n' { line_end += 1 }
+        let k = line_start
+        while k < line_end && (b[k] == ' ' || b[k] == '\t') { k += 1 }
+        if k < line_end {
+            let ind = k - line_start
+            if !have || ind < common { common = ind; have = true }
+        }
+        if line_end >= end { break }
+        pos = line_end + 1
+    }
+    let strip_all = if have { common } else { 0 }
+    pos = start
+    while pos < end {
+        let line_start = pos
+        let line_end = pos
+        while line_end < end && b[line_end] != '\n' { line_end += 1 }
+        let k = line_start
+        let strip = strip_all
+        while k < line_end && strip > 0 && (b[k] == ' ' || b[k] == '\t') { k += 1; strip -= 1 }
+        while k < line_end { out.push_byte(b[k]); k += 1 }
+        if line_end < end { out.push_byte(10) }
+        pos = line_end + 1
+    }
+    out.into_vec()
+}
+
+fn hparse_heredoc(mut p: Hp, depth: u32) -> u32 fails { Bad } {
+    let ln = p.line
+    p.at += 2
+    let indent = if p.at < p.b.len() && p.b[p.at] == '-' { p.at += 1; true } else { false }
+    let mstart = p.at
+    while p.at < p.b.len() && hident_more(p.b[p.at]) { p.at += 1 }
+    if p.at == mstart { fail hbad(ln, "heredoc marker expected") }
+    let marker = xslice(p.b.view_of(), mstart, p.at, ln)?
+    while p.at < p.b.len() && (p.b[p.at] == ' ' || p.b[p.at] == '\t') { p.at += 1 }
+    if p.at >= p.b.len() || p.b[p.at] != '\n' { fail hbad(ln, "bad heredoc header") }
+    p.at += 1
+    p.line += 1
+    let content_start = p.at
+    let first_line = p.line
+    let old_b = p.b.clone()
+    let h = hheredoc_find(old_b.view_of(), content_start, indent, marker, first_line, ln)?
+    let content = if indent {
+        hdedent(old_b.view_of(), content_start, h.content_end)
+    } else {
+        old_b[content_start..h.content_end].to_vec()
+    }
+    p.b = content
+    p.at = 0
+    p.line = first_line
+    let end = p.b.len()
+    let n = scan_template(mut p, end, false, false, ln, depth)?
+    p.b = old_b
+    p.at = h.after
+    p.line = if h.after > h.closing_end { h.closing_line + 1 } else { h.closing_line }
+    n
+}

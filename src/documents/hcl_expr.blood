@@ -1,0 +1,479 @@
+/// Expressions and traversals of HCL.
+namespace grafel.documents
+
+fn hparse_expr(mut p: Hp, depth: u32) -> u32 fails { Bad } {
+    hparse_cond(mut p, depth)?
+}
+
+fn hparse_cond(mut p: Hp, depth: u32) -> u32 fails { Bad } {
+    let cond = hparse_bin(mut p, depth, 1)?
+    hskip(mut p)?
+    if p.at < p.b.len() && p.b[p.at] == '?' {
+        let ln = p.line
+        hdepth(depth + 1, ln)?
+        p.at += 1
+        hskip(mut p)?
+        let a = hparse_cond(mut p, depth + 1)?
+        hskip(mut p)?
+        if p.at >= p.b.len() || p.b[p.at] != ':' { fail hbad(p.line, "expected :") }
+        p.at += 1
+        hskip(mut p)?
+        let bnode = hparse_cond(mut p, depth + 1)?
+        let n = htag_node(mut p, "!if", LIST, ln)
+        append_child(mut p.t, n, cond)
+        append_child(mut p.t, n, a)
+        append_child(mut p.t, n, bnode)
+        return n
+    }
+    cond
+}
+
+fn hop_at(p: Hp, level: u32) -> str {
+    if p.at >= p.b.len() { return "" }
+    let c = p.b[p.at]
+    let n = p.at + 1 < p.b.len()
+    let d = if n { p.b[p.at + 1] } else { 0 }
+    if level == 1 { if c == '|' && d == '|' { return "||" }; return "" }
+    if level == 2 { if c == '&' && d == '&' { return "&&" }; return "" }
+    if level == 3 {
+        if c == '=' && d == '=' { return "==" }
+        if c == '!' && d == '=' { return "!=" }
+        return ""
+    }
+    if level == 4 {
+        if c == '<' && d == '=' { return "<=" }
+        if c == '>' && d == '=' { return ">=" }
+        if c == '<' { return "<" }
+        if c == '>' { return ">" }
+        return ""
+    }
+    if level == 5 {
+        if c == '+' { return "+" }
+        if c == '-' { return "-" }
+        return ""
+    }
+    if c == '*' { return "*" }
+    if c == '/' { return "/" }
+    if c == '%' { return "%" }
+    ""
+}
+
+fn hparse_bin(mut p: Hp, depth: u32, level: u32) -> u32 fails { Bad } {
+    if level > 6 { return hparse_unary(mut p, depth)? }
+    let mut_left = hparse_bin(mut p, depth, level + 1)?
+    while true {
+        hskip(mut p)?
+        let op = hop_at(p, level)
+        if op == "" { break }
+        let ln = p.line
+        let olen = op.len()
+        p.at += olen
+        hskip(mut p)?
+        let right = hparse_bin(mut p, depth, level + 1)?
+        let n = htag_node(mut p, "!op", LIST, ln)
+        let tn = htext_node(mut p, op, ln)
+        append_child(mut p.t, n, tn)
+        append_child(mut p.t, n, mut_left)
+        append_child(mut p.t, n, right)
+        mut_left = n
+    }
+    mut_left
+}
+
+fn hparse_unary(mut p: Hp, depth: u32) -> u32 fails { Bad } {
+    hskip(mut p)?
+    if p.at >= p.b.len() { fail hbad(p.line, "expression expected") }
+    let c = p.b[p.at]
+    if c == '!' {
+        let ln = p.line
+        hdepth(depth + 1, ln)?
+        p.at += 1
+        let v = hparse_unary(mut p, depth + 1)?
+        let n = htag_node(mut p, "!op", LIST, ln)
+        let tn = htext_node(mut p, "!", ln)
+        append_child(mut p.t, n, tn)
+        append_child(mut p.t, n, v)
+        return n
+    }
+    if c == '-' || c == '+' {
+        if p.at + 1 < p.b.len() && p.b[p.at + 1] >= '0' && p.b[p.at + 1] <= '9' {
+            return hparse_number(mut p)?
+        }
+        let ln = p.line
+        let op = if c == '-' { "-" } else { "+" }
+        hdepth(depth + 1, ln)?
+        p.at += 1
+        let v = hparse_unary(mut p, depth + 1)?
+        let n = htag_node(mut p, "!op", LIST, ln)
+        let tn = htext_node(mut p, op, ln)
+        append_child(mut p.t, n, tn)
+        append_child(mut p.t, n, v)
+        return n
+    }
+    hparse_postfix(mut p, depth)?
+}
+
+fn hparse_number(mut p: Hp) -> u32 fails { Bad } {
+    let ln = p.line
+    let start = p.at
+    if p.at < p.b.len() && (p.b[p.at] == '-' || p.b[p.at] == '+') { p.at += 1 }
+    let d0 = p.at
+    while p.at < p.b.len() && p.b[p.at] >= '0' && p.b[p.at] <= '9' { p.at += 1 }
+    if p.at == d0 { fail hbad(ln, "bad number") }
+    if p.at < p.b.len() && p.b[p.at] == '.' {
+        p.at += 1
+        let df = p.at
+        while p.at < p.b.len() && p.b[p.at] >= '0' && p.b[p.at] <= '9' { p.at += 1 }
+        if p.at == df { fail hbad(ln, "bad number") }
+    }
+    if p.at < p.b.len() && (p.b[p.at] == 'e' || p.b[p.at] == 'E') {
+        p.at += 1
+        if p.at < p.b.len() && (p.b[p.at] == '+' || p.b[p.at] == '-') { p.at += 1 }
+        let de = p.at
+        while p.at < p.b.len() && p.b[p.at] >= '0' && p.b[p.at] <= '9' { p.at += 1 }
+        if p.at == de { fail hbad(ln, "bad number") }
+    }
+    let s = xslice(p.b.view_of(), start, p.at, ln)?
+    let n = add_node(mut p.t, NUMBER, ln)
+    p.t.text[n.to_u64()] = intern(mut p.t, s)
+    n
+}
+
+fn hparse_postfix(mut p: Hp, depth: u32) -> u32 fails { Bad } {
+    hskip(mut p)?
+    if p.at >= p.b.len() { fail hbad(p.line, "expression expected") }
+    let ln = p.line
+    if hident_start(p.b[p.at]) {
+        let name = hparse_ident(mut p)?
+        hskip(mut p)?
+        let more = p.at < p.b.len() && (p.b[p.at] == '.' || p.b[p.at] == '[' || p.b[p.at] == '(')
+        if !more {
+            if name == "true" { return hbool_node(mut p, true, ln) }
+            if name == "false" { return hbool_node(mut p, false, ln) }
+            if name == "null" {
+                let n = add_node(mut p.t, NULL, ln)
+                p.t.text[n.to_u64()] = intern(mut p.t, "null")
+                return n
+            }
+        }
+        if p.at < p.b.len() && p.b[p.at] == '(' {
+            hdepth(depth + 1, ln)?
+            let call = hparse_call(mut p, name, ln, depth + 1)?
+            return hparse_tail(mut p, call, depth + 1)?
+        }
+        let r = hparse_ident_path(mut p, name, ln, depth)?
+        return r
+    }
+    let atom = hparse_atom(mut p, depth)?
+    hparse_tail(mut p, atom, depth)?
+}
+
+fn hparse_call(mut p: Hp, name: str, ln: u32, depth: u32) -> u32 fails { Bad } {
+    p.at += 1
+    let n = htag_node(mut p, "!call", LIST, ln)
+    let nn = htext_node(mut p, name, ln)
+    append_child(mut p.t, n, nn)
+    hskip(mut p)?
+    if p.at < p.b.len() && p.b[p.at] == ')' { p.at += 1; return n }
+    while true {
+        hskip(mut p)?
+        if p.at >= p.b.len() { fail hbad(ln, "unterminated call") }
+        let arg = hparse_expr(mut p, depth)?
+        append_child(mut p.t, n, arg)
+        hskip(mut p)?
+        if p.at >= p.b.len() { fail hbad(ln, "unterminated call") }
+        if p.b[p.at] == ',' {
+            p.at += 1
+            hskip(mut p)?
+            if p.at < p.b.len() && p.b[p.at] == ')' { p.at += 1; return n }
+            continue
+        }
+        if p.b[p.at] == ')' { p.at += 1; return n }
+        fail hbad(p.line, "expected , or )")
+    }
+    n
+}
+
+fn hparse_ident_path(mut p: Hp, first: str, ln: u32, depth: u32) -> u32 fails { Bad } {
+    let names: Vec<str> = [first.clone()]
+    let steps: Vec<u32> = []
+    let base: u32 = NONE
+    let has_step = false
+    while true {
+        hskip(mut p)?
+        if p.at < p.b.len() && p.b[p.at] == '.' {
+            let dot_line = p.line
+            p.at += 1
+            hskip(mut p)?
+            if p.at >= p.b.len() { fail hbad(dot_line, "name expected after .") }
+            if p.b[p.at] == '*' {
+                if !has_step { base = hparse_ref(mut p, names, ln); has_step = true }
+                let st = htext_node(mut p, "*", dot_line)
+                steps.push(st)
+                p.at += 1
+                continue
+            }
+            if !hident_start(p.b[p.at]) { fail hbad(dot_line, "name expected after .") }
+            let attr = hparse_ident(mut p)?
+            if !has_step {
+                names.push(attr)
+            } else {
+                steps.push(htext_node(mut p, attr, dot_line))
+            }
+            continue
+        }
+        if p.at < p.b.len() && p.b[p.at] == '[' {
+            let bl = p.line
+            if !has_step { base = hparse_ref(mut p, names, ln); has_step = true }
+            p.at += 1
+            hskip(mut p)?
+            let step = hparse_tail_step(mut p, bl, depth)?
+            steps.push(step)
+            continue
+        }
+        break
+    }
+    if !has_step { return hparse_ref(mut p, names, ln) }
+    hmake_at(mut p, base, steps, ln)
+}
+
+fn hparse_tail_step(mut p: Hp, ln: u32, depth: u32) -> u32 fails { Bad } {
+    if p.at >= p.b.len() { fail hbad(ln, "index expected") }
+    if p.b[p.at] == '*' {
+        let st = htext_node(mut p, "*", ln)
+        p.at += 1
+        hskip(mut p)?
+        if p.at >= p.b.len() || p.b[p.at] != ']' { fail hbad(p.line, "expected ]") }
+        p.at += 1
+        return st
+    }
+    hdepth(depth + 1, p.line)?
+    let idx = hparse_expr(mut p, depth + 1)?
+    hskip(mut p)?
+    if p.at >= p.b.len() || p.b[p.at] != ']' { fail hbad(p.line, "expected ]") }
+    p.at += 1
+    idx
+}
+
+fn hparse_tail(mut p: Hp, start: u32, depth: u32) -> u32 fails { Bad } {
+    let steps: Vec<u32> = []
+    while true {
+        hskip(mut p)?
+        if p.at < p.b.len() && p.b[p.at] == '.' {
+            let ln = p.line
+            p.at += 1
+            hskip(mut p)?
+            if p.at >= p.b.len() { fail hbad(ln, "name expected after .") }
+            if p.b[p.at] == '*' {
+                steps.push(htext_node(mut p, "*", ln))
+                p.at += 1
+                continue
+            }
+            if !hident_start(p.b[p.at]) { fail hbad(ln, "name expected after .") }
+            let attr = hparse_ident(mut p)?
+            steps.push(htext_node(mut p, attr, ln))
+            continue
+        }
+        if p.at < p.b.len() && p.b[p.at] == '[' {
+            let ln = p.line
+            p.at += 1
+            hskip(mut p)?
+            let step = hparse_tail_step(mut p, ln, depth)?
+            steps.push(step)
+            continue
+        }
+        break
+    }
+    if steps.len() == 0 { return start }
+    let ln = p.t.line[start.to_u64()]
+    hmake_at(mut p, start, steps, ln)
+}
+
+fn hparse_ref(mut p: Hp, names: Vec<str>, ln: u32) -> u32 {
+    let n = htag_node(mut p, "!ref", LIST, ln)
+    for name in names {
+        let tn = htext_node(mut p, name, ln)
+        append_child(mut p.t, n, tn)
+    }
+    n
+}
+
+fn hmake_at(mut p: Hp, base: u32, steps: Vec<u32>, ln: u32) -> u32 {
+    let n = htag_node(mut p, "!at", LIST, ln)
+    append_child(mut p.t, n, base)
+    for step in steps { append_child(mut p.t, n, step) }
+    n
+}
+
+fn hparse_atom(mut p: Hp, depth: u32) -> u32 fails { Bad } {
+    let c = p.b[p.at]
+    if c == '"' { return hparse_string(mut p, depth)? }
+    if c == '<' && p.at + 1 < p.b.len() && p.b[p.at + 1] == '<' { return hparse_heredoc(mut p, depth)? }
+    if c >= '0' && c <= '9' { return hparse_number(mut p)? }
+    if c == '(' {
+        let ln = p.line
+        hdepth(depth + 1, ln)?
+        p.at += 1
+        hskip(mut p)?
+        let inner = hparse_expr(mut p, depth + 1)?
+        hskip(mut p)?
+        if p.at >= p.b.len() || p.b[p.at] != ')' { fail hbad(ln, "expected )") }
+        p.at += 1
+        return inner
+    }
+    if c == '[' { return hparse_list(mut p, depth + 1)? }
+    if c == '{' { return hparse_object(mut p, depth + 1)? }
+    fail hbad(p.line, "unexpected character")
+}
+
+fn hlooks_for(p: Hp) -> bool {
+    if !his_word(p, "for") { return false }
+    let j = p.at + 3
+    while j < p.b.len() && (p.b[j] == ' ' || p.b[j] == '\t' || p.b[j] == '\n' || p.b[j] == '\r') { j += 1 }
+    j < p.b.len() && hident_start(p.b[j])
+}
+
+fn hparse_list(mut p: Hp, depth: u32) -> u32 fails { Bad } {
+    let ln = p.line
+    hdepth(depth, p.line)?
+    p.at += 1
+    hskip(mut p)?
+    if hlooks_for(p) { return hparse_for(mut p, true, ln, depth)? }
+    let n = add_node(mut p.t, LIST, ln)
+    while true {
+        hskip(mut p)?
+        if p.at >= p.b.len() { fail hbad(ln, "unterminated list") }
+        if p.b[p.at] == ']' { p.at += 1; return n }
+        let v = hparse_expr(mut p, depth)?
+        append_child(mut p.t, n, v)
+        hskip(mut p)?
+        if p.at >= p.b.len() { fail hbad(ln, "unterminated list") }
+        if p.b[p.at] == ',' { p.at += 1; continue }
+        if p.b[p.at] == ']' { p.at += 1; return n }
+        fail hbad(p.line, "expected , or ]")
+    }
+    n
+}
+
+fn hparse_object(mut p: Hp, depth: u32) -> u32 fails { Bad } {
+    let ln = p.line
+    hdepth(depth, p.line)?
+    p.at += 1
+    hskip(mut p)?
+    if hlooks_for(p) { return hparse_for(mut p, false, ln, depth)? }
+    let n = add_node(mut p.t, MAP, ln)
+    while true {
+        hskip(mut p)?
+        if p.at >= p.b.len() { fail hbad(ln, "unterminated map") }
+        if p.b[p.at] == '}' { p.at += 1; return n }
+        let key = hparse_key(mut p, depth)?
+        hskip(mut p)?
+        if p.at >= p.b.len() || (p.b[p.at] != '=' && p.b[p.at] != ':') {
+            fail hbad(p.line, "expected = or :")
+        }
+        p.at += 1
+        hskip(mut p)?
+        if p.at >= p.b.len() { fail hbad(ln, "unterminated map") }
+        let v = hparse_expr(mut p, depth)?
+        hput(mut p, n, key, v)
+        hskip(mut p)?
+        if p.at < p.b.len() && p.b[p.at] == ',' { p.at += 1; continue }
+    }
+    n
+}
+
+fn htrim(b: [u8], a: u64, z: u64, ln: u32) -> str fails { Bad } {
+    let mut_a = a
+    let mut_z = z
+    while mut_a < mut_z && (b[mut_a] == ' ' || b[mut_a] == '\t' || b[mut_a] == '\n' || b[mut_a] == '\r') { mut_a += 1 }
+    while mut_z > mut_a && (b[mut_z - 1] == ' ' || b[mut_z - 1] == '\t' || b[mut_z - 1] == '\n' || b[mut_z - 1] == '\r') { mut_z -= 1 }
+    xslice(b, mut_a, mut_z, ln)?
+}
+
+fn hparse_key(mut p: Hp, depth: u32) -> str fails { Bad } {
+    hskip(mut p)?
+    if p.at >= p.b.len() { fail hbad(p.line, "key expected") }
+    let ln = p.line
+    let c = p.b[p.at]
+    if c == '"' {
+        let node = hparse_string(mut p, depth)?
+        if p.t.kind[node.to_u64()] != TEXT || p.t.tag[node.to_u64()] != 0 {
+            fail hbad(ln, "key must be literal")
+        }
+        return text(p.t, node)
+    }
+    if c == '(' {
+        let start = p.at
+        p.at += 1
+        hskip(mut p)?
+        let _ = hparse_expr(mut p, depth)?
+        hskip(mut p)?
+        if p.at >= p.b.len() || p.b[p.at] != ')' { fail hbad(ln, "expected )") }
+        let end = p.at
+        p.at += 1
+        return htrim(p.b.view_of(), start + 1, end, ln)?
+    }
+    if hident_start(c) { return hparse_ident(mut p)? }
+    let start = p.at
+    let _ = hparse_expr(mut p, depth)?
+    htrim(p.b.view_of(), start, p.at, ln)?
+}
+
+fn hparse_for(mut p: Hp, is_list: bool, ln: u32, depth: u32) -> u32 fails { Bad } {
+    hdepth(depth, p.line)?
+    let names = add_node(mut p.t, LIST, ln)
+    p.at += 3
+    hskip(mut p)?
+    let n1 = htext_node(mut p, hparse_ident(mut p)?, p.line)
+    append_child(mut p.t, names, n1)
+    hskip(mut p)?
+    if p.at < p.b.len() && p.b[p.at] == ',' {
+        p.at += 1
+        hskip(mut p)?
+        let n2 = htext_node(mut p, hparse_ident(mut p)?, p.line)
+        append_child(mut p.t, names, n2)
+        hskip(mut p)?
+    }
+    if !his_word(p, "in") { fail hbad(p.line, "expected in") }
+    p.at += 2
+    hskip(mut p)?
+    let coll = hparse_expr(mut p, depth)?
+    hskip(mut p)?
+    if p.at >= p.b.len() || p.b[p.at] != ':' { fail hbad(p.line, "expected :") }
+    p.at += 1
+    hskip(mut p)?
+    let keyexpr: u32 = NONE
+    let value: u32 = 0
+    if is_list {
+        value = hparse_expr(mut p, depth)?
+    } else {
+        keyexpr = hparse_expr(mut p, depth)?
+        hskip(mut p)?
+        if p.at + 2 > p.b.len() || p.b[p.at] != '=' || p.b[p.at + 1] != '>' {
+            fail hbad(p.line, "expected =>")
+        }
+        p.at += 2
+        hskip(mut p)?
+        value = hparse_expr(mut p, depth)?
+    }
+    hskip(mut p)?
+    let cond: u32 = NONE
+    if his_word(p, "if") {
+        p.at += 2
+        hskip(mut p)?
+        cond = hparse_expr(mut p, depth)?
+        hskip(mut p)?
+    }
+    let close = if is_list { ']' } else { '}' }
+    if p.at >= p.b.len() || p.b[p.at] != close { fail hbad(p.line, if is_list { "expected ]" } else { "expected }" }) }
+    p.at += 1
+    let f = htag_node(mut p, "!for", MAP, ln)
+    hput(mut p, f, "names", names)
+    hput(mut p, f, "in", coll)
+    if !is_list { hput(mut p, f, "key", keyexpr) }
+    hput(mut p, f, "value", value)
+    if cond != NONE { hput(mut p, f, "if", cond) }
+    let lb = hbool_node(mut p, is_list, ln)
+    hput(mut p, f, "list", lb)
+    f
+}

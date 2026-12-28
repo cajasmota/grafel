@@ -1,0 +1,316 @@
+namespace grafel.documents
+
+fn hcl_parse(s: str) -> Tree fails { Bad } {
+    read_hcl(std.bytes.of_str(s))?
+}
+
+fn hcl_bad_reason(s: str) -> str {
+    try {
+        let _ = read_hcl(std.bytes.of_str(s))?
+        ""
+    } catch {
+        Bad { reason, .. } => reason,
+    }
+}
+
+fn hcl_bad_line(s: str) -> u32 {
+    try {
+        let _ = read_hcl(std.bytes.of_str(s))?
+        0
+    } catch {
+        Bad { line, .. } => line,
+    }
+}
+
+fn hcl_kid(t: Tree, node: u32, key: str) -> u32 {
+    let n = get(t, node, key)
+    assert n != NONE
+    n
+}
+
+test "HCL example blocks, labels and attributes" {
+    let t = hcl_parse(r#"resource "aws_sqs_queue" "main" {
+  name = "${var.env}-${var.name}"          # a comment
+  max  = var.big ? 10 : 5
+  redrive_policy = jsonencode({ deadLetterTargetArn = aws_sqs_queue.dlq.arn, maxReceiveCount = 3 })
+  tags = merge(local.common_tags, { role = "main" })
+}"#)?
+    let root = t.first[0]
+    assert t.kind[root.to_u64()] == MAP
+    let top = children(t, root)
+    assert top.len() == 1
+    assert child_key(t, top[0]) == "block"
+    assert line_at(t, top[0]) == 1
+    let block = top[0]
+    assert t.kind[block.to_u64()] == MAP
+    assert text(t, hcl_kid(t, block, "type")) == "resource"
+    let labels = hcl_kid(t, block, "labels")
+    let ls = children(t, labels)
+    assert ls.len() == 2 && text(t, ls[0]) == "aws_sqs_queue" && text(t, ls[1]) == "main"
+    let body = hcl_kid(t, block, "body")
+    let entries = children(t, body)
+    assert entries.len() == 4
+    assert child_key(t, entries[0]) == "name" && line_at(t, entries[0]) == 2
+    assert child_key(t, entries[1]) == "max" && line_at(t, entries[1]) == 3
+    assert child_key(t, entries[2]) == "redrive_policy" && line_at(t, entries[2]) == 4
+    assert child_key(t, entries[3]) == "tags" && line_at(t, entries[3]) == 5
+
+    let name = entries[0]
+    assert tag_of(t, name) == "!text"
+    let parts = children(t, name)
+    assert parts.len() == 3
+    assert tag_of(t, parts[0]) == "!ref" && text(t, children(t, parts[0])[0]) == "var"
+    assert kind_at(t, parts[1]) == TEXT && text(t, parts[1]) == "-"
+    assert tag_of(t, parts[2]) == "!ref" && text(t, children(t, parts[2])[1]) == "name"
+
+    let maxn = entries[1]
+    assert tag_of(t, maxn) == "!if"
+    let three = children(t, maxn)
+    assert three.len() == 3
+    assert tag_of(t, three[0]) == "!ref"
+    assert kind_at(t, three[1]) == NUMBER && text(t, three[1]) == "10"
+    assert text(t, three[2]) == "5"
+
+    let redrive = entries[2]
+    assert tag_of(t, redrive) == "!call"
+    let call = children(t, redrive)
+    assert kind_at(t, call[0]) == TEXT && text(t, call[0]) == "jsonencode"
+    let obj = call[1]
+    assert kind_at(t, obj) == MAP && tag_of(t, obj) == ""
+    let arn = hcl_kid(t, obj, "deadLetterTargetArn")
+    assert tag_of(t, arn) == "!ref"
+    let arn_parts = children(t, arn)
+    assert arn_parts.len() == 3
+    assert text(t, arn_parts[0]) == "aws_sqs_queue" && text(t, arn_parts[1]) == "dlq" && text(t, arn_parts[2]) == "arn"
+    assert text(t, hcl_kid(t, obj, "maxReceiveCount")) == "3"
+
+    let tags = entries[3]
+    assert tag_of(t, tags) == "!call"
+    let tc = children(t, tags)
+    assert text(t, tc[0]) == "merge"
+    assert tag_of(t, tc[1]) == "!ref" && children(t, tc[1]).len() == 2
+    let role = tc[2]
+    assert kind_at(t, role) == MAP && tag_of(t, role) == ""
+    assert kind_at(t, hcl_kid(t, role, "role")) == TEXT
+    assert text(t, hcl_kid(t, role, "role")) == "main"
+}
+
+test "HCL plain scalars and expressions" {
+    let t = hcl_parse(r#"a = "hello"
+b = 12.5e-1
+c = true
+d = false
+e = null
+f = xs[0]
+g = xs[*].id
+h = m["a"].b
+i = !ok
+j = a == b
+k = a && b
+l = a + 1
+"#)?
+    let root = t.first[0]
+    let a = hcl_kid(t, root, "a")
+    assert kind_at(t, a) == TEXT && tag_of(t, a) == "" && text(t, a) == "hello"
+    let b = hcl_kid(t, root, "b")
+    assert kind_at(t, b) == NUMBER && tag_of(t, b) == "" && text(t, b) == "12.5e-1"
+    assert kind_at(t, hcl_kid(t, root, "c")) == BOOL && text(t, hcl_kid(t, root, "c")) == "true"
+    assert kind_at(t, hcl_kid(t, root, "d")) == BOOL && text(t, hcl_kid(t, root, "d")) == "false"
+    assert kind_at(t, hcl_kid(t, root, "e")) == NULL && tag_of(t, hcl_kid(t, root, "e")) == ""
+
+    let f = hcl_kid(t, root, "f")
+    assert tag_of(t, f) == "!at"
+    let fs = children(t, f)
+    assert fs.len() == 2 && tag_of(t, fs[0]) == "!ref" && kind_at(t, fs[1]) == NUMBER && text(t, fs[1]) == "0"
+
+    let g = hcl_kid(t, root, "g")
+    assert tag_of(t, g) == "!at"
+    let gs = children(t, g)
+    assert gs.len() == 3
+    assert text(t, gs[1]) == "*" && text(t, gs[2]) == "id"
+
+    let h = hcl_kid(t, root, "h")
+    assert tag_of(t, h) == "!at"
+    let hs = children(t, h)
+    assert hs.len() == 3
+    assert tag_of(t, hs[0]) == "!ref" && text(t, children(t, hs[0])[0]) == "m"
+    assert text(t, hs[1]) == "a" && text(t, hs[2]) == "b"
+
+    let i = hcl_kid(t, root, "i")
+    assert tag_of(t, i) == "!op"
+    let is = children(t, i)
+    assert is.len() == 2 && text(t, is[0]) == "!"
+    let j = hcl_kid(t, root, "j")
+    let js = children(t, j)
+    assert tag_of(t, j) == "!op" && js.len() == 3 && text(t, js[0]) == "=="
+    let k = hcl_kid(t, root, "k")
+    let ks = children(t, k)
+    assert tag_of(t, k) == "!op" && ks.len() == 3 && text(t, ks[0]) == "&&"
+    let l = hcl_kid(t, root, "l")
+    let ls = children(t, l)
+    assert tag_of(t, l) == "!op" && ls.len() == 3 && text(t, ls[0]) == "+"
+    assert kind_at(t, ls[2]) == NUMBER && text(t, ls[2]) == "1"
+}
+
+test "HCL maps, lists and for expressions" {
+    let t = hcl_parse(r#"m = {a = 1, "b" = 2, (c) = 3}
+l = [1, 2]
+fl = [for e in xs : f(e)]
+fo = {for k, v in m : k => v if k != "x"}
+"#)?
+    let root = t.first[0]
+    let m = hcl_kid(t, root, "m")
+    assert kind_at(t, m) == MAP && tag_of(t, m) == ""
+    let ms = children(t, m)
+    assert ms.len() == 3
+    assert child_key(t, ms[0]) == "a" && text(t, ms[0]) == "1"
+    assert child_key(t, ms[1]) == "b" && text(t, ms[1]) == "2"
+    assert child_key(t, ms[2]) == "c" && text(t, ms[2]) == "3"
+    let l = hcl_kid(t, root, "l")
+    assert kind_at(t, l) == LIST && tag_of(t, l) == "" && children(t, l).len() == 2
+    assert text(t, children(t, l)[1]) == "2"
+
+    let fl = hcl_kid(t, root, "fl")
+    assert kind_at(t, fl) == MAP && tag_of(t, fl) == "!for"
+    let names = hcl_kid(t, fl, "names")
+    assert children(t, names).len() == 1 && text(t, children(t, names)[0]) == "e"
+    assert tag_of(t, hcl_kid(t, fl, "in")) == "!ref"
+    assert tag_of(t, hcl_kid(t, fl, "value")) == "!call"
+    assert kind_at(t, hcl_kid(t, fl, "list")) == BOOL && text(t, hcl_kid(t, fl, "list")) == "true"
+    assert get(t, fl, "key") == NONE && get(t, fl, "if") == NONE
+
+    let fo = hcl_kid(t, root, "fo")
+    assert kind_at(t, fo) == MAP && tag_of(t, fo) == "!for"
+    let fnames = hcl_kid(t, fo, "names")
+    assert children(t, fnames).len() == 2 && text(t, children(t, fnames)[0]) == "k" && text(t, children(t, fnames)[1]) == "v"
+    assert tag_of(t, hcl_kid(t, fo, "key")) == "!ref"
+    assert tag_of(t, hcl_kid(t, fo, "value")) == "!ref"
+    assert tag_of(t, hcl_kid(t, fo, "if")) == "!op"
+    assert text(t, hcl_kid(t, fo, "list")) == "false"
+}
+
+test "HCL heredocs, escapes and comments" {
+    let t = hcl_parse(r#"# head
+a = <<EOT
+one ${var.x}
+// not a comment
+EOT
+b = <<-EOT
+    hello ${var.name}
+    bye
+  EOT
+c = "$${x} %%{y} # // not comments"
+d = "hi %{ if x }yes%{ endif }"
+e = "${var.x} %{ if y }ok%{ endif }"
+f = "line\nquote\"tab\t"
+"#)?
+    let root = t.first[0]
+    let a = hcl_kid(t, root, "a")
+    assert tag_of(t, a) == "!text"
+    let as = children(t, a)
+    assert as.len() == 3
+    assert kind_at(t, as[0]) == TEXT && text(t, as[0]) == "one "
+    assert tag_of(t, as[1]) == "!ref" && text(t, children(t, as[1])[1]) == "x"
+    assert text(t, as[2]) == "\n// not a comment\n"
+
+    let b = hcl_kid(t, root, "b")
+    assert tag_of(t, b) == "!text"
+    let bs = children(t, b)
+    assert bs.len() == 3
+    assert text(t, bs[0]) == "hello "
+    assert tag_of(t, bs[1]) == "!ref" && text(t, children(t, bs[1])[1]) == "name"
+    assert text(t, bs[2]) == "\nbye\n"
+
+    let c = hcl_kid(t, root, "c")
+    assert kind_at(t, c) == TEXT && tag_of(t, c) == ""
+    assert text(t, c) == "$${x} %{y} # // not comments"
+    let d = hcl_kid(t, root, "d")
+    assert kind_at(t, d) == TEXT && tag_of(t, d) == ""
+    assert text(t, d) == "hi %{ if x }yes%{ endif }"
+    let e = hcl_kid(t, root, "e")
+    assert tag_of(t, e) == "!text"
+    let es = children(t, e)
+    assert es.len() == 2
+    assert tag_of(t, es[0]) == "!ref"
+    assert text(t, es[1]) == " %{ if y }ok%{ endif }"
+    let f = hcl_kid(t, root, "f")
+    assert text(t, f) == "line\nquote\"tab\t"
+}
+
+test "HCL dynamic block and block comments" {
+    let t = hcl_parse(r#"dynamic "setting" {
+  for_each = var.items
+  content {
+    name = each.key
+  }
+}
+/* outside */
+x = 1 // tail
+"#)?
+    let root = t.first[0]
+    let top = children(t, root)
+    assert top.len() == 2
+    assert child_key(t, top[0]) == "block" && line_at(t, top[0]) == 1
+    let block = top[0]
+    assert text(t, hcl_kid(t, block, "type")) == "dynamic"
+    assert text(t, children(t, hcl_kid(t, block, "labels"))[0]) == "setting"
+    let body = hcl_kid(t, block, "body")
+    let entries = children(t, body)
+    assert entries.len() == 2
+    assert child_key(t, entries[0]) == "for_each" && line_at(t, entries[0]) == 2
+    let content = entries[1]
+    assert child_key(t, content) == "block" && line_at(t, content) == 3
+    assert text(t, hcl_kid(t, content, "type")) == "content"
+    assert children(t, hcl_kid(t, content, "labels")).len() == 0
+    let inner = hcl_kid(t, content, "body")
+    let val = hcl_kid(t, inner, "name")
+    assert tag_of(t, val) == "!ref"
+    let vc = children(t, val)
+    assert text(t, vc[0]) == "each" && text(t, vc[1]) == "key"
+    assert child_key(t, top[1]) == "x" && line_at(t, top[1]) == 8
+}
+
+test "HCL broken input says line and nesting is limited" {
+    assert hcl_bad_reason("a = ") != ""
+    assert hcl_bad_reason("resource \"x\" {") != ""
+    assert hcl_bad_reason("a = (1 + 2") != ""
+    assert hcl_bad_reason("a = [1, 2") != ""
+    assert hcl_bad_reason("a = \"open") != ""
+    assert hcl_bad_reason("a = <<EOT\nx\n") != ""
+    assert hcl_bad_reason("a = /* open") != ""
+    assert hcl_bad_line("a = 1\nb = (2\n") == 2
+    let deep = std.bytes.Bytes.new()
+    deep.push_str("a = ")
+    for _ in 0..101 { deep.push_byte('[') }
+    deep.push_byte('1')
+    for _ in 0..101 { deep.push_byte(']') }
+    let ds = deep.to_str()?
+    assert hcl_bad_reason(ds) != ""
+}
+
+test "HCL cut at every byte never crashes or loops" {
+    let src = r#"# comment
+resource "aws_sqs_queue" "main" {
+  name = "${var.env}-${var.name}"
+  max  = var.big ? 10 : 5
+  redrive_policy = jsonencode({ deadLetterTargetArn = aws_sqs_queue.dlq.arn, maxReceiveCount = 3 })
+  tags = merge(local.common_tags, { role = "main" })
+  items = {for k, v in m : k => v if k != "x"}
+  txt = <<-EOT
+    hi ${var.x}
+  EOT
+}
+"#
+    assert hcl_bad_reason(src) == ""
+    let b = std.bytes.of_str(src)
+    for i in 0..b.len() {
+        let part = b.view_of()[0..i]
+        try {
+            let _ = read_hcl(part)?
+        } catch {
+            Bad { .. } => (),
+        }
+    }
+    let ok = read_hcl(b.view_of())?
+    assert children(ok, ok.first[0]).len() == 1
+}
