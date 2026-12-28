@@ -1,5 +1,12 @@
 /// Choosing the offers for a need: the whole address first, then request prefixes, then missing neutral offer prefixes.
 namespace grafel.values
+struct NeedMatch {
+    offers: Vec<Offer>,
+    prefix: str,
+    whole: bool,
+    last: bool,
+    param: bool,
+}
 fn needs_version(s: str) -> bool {
     s.len() >= 2 && s.byte(0) == 'v' && s.byte(1) >= '0' && s.byte(1) <= '9'
 }
@@ -58,6 +65,37 @@ fn needs_find_prefixed_offers(verb: str, need_segs: [str], offers: [Offer], by_c
     if all.len() > 5 { all.clear() }
     all
 }
+/// The first part is fixed and equal, the parts between equal, and the last part fixed in the need and a parameter
+/// in the offer: `/recents/buildings` meets `/recents/{entity}`. A part that varies in the middle would not say whose it is.
+fn needs_param_last(need: [str], offer: [str]) -> bool {
+    if need.len() != offer.len() || need.len() < 2 { return false }
+    let last = need.len() - 1
+    if need[0] == "{}" || need[0] != offer[0] { return false }
+    for i in 1..last {
+        if need[i] != offer[i] { return false }
+    }
+    need[last] != "{}" && offer[last] == "{}"
+}
+/// The last try of a request with its fixed last part against an offer with a parameter there, after the neutral prefix.
+fn needs_find_param_offers(verb: str, need_segs: [str], offers: [Offer], by_count: [Vec<u64>]) -> Vec<Offer> {
+    let all: Vec<Offer> = []
+    let want = need_segs.len()
+    let skip: u64 = 1
+    while skip <= 3 {
+        let total = want + skip
+        if total < by_count.len() {
+            for k in 0..by_count[total].len() {
+                let i = by_count[total][k]
+                if offers[i].verb != verb && offers[i].verb != "ANY" && verb != "ANY" { continue }
+                if !needs_offer_prefix(offers[i].clone(), skip) { continue }
+                if needs_param_last(need_segs, offers[i].segs.view_of()[skip..]) { all.push(offers[i].clone()) }
+            }
+        }
+        skip += 1
+    }
+    if all.len() > 5 { all.clear() }
+    all
+}
 fn needs_is_manifest(name: str) -> bool {
     if name == "package.json" || name == "pom.xml" || name == "build.gradle" || name == "go.mod" { return true }
     if name == "requirements.txt" || name == "pyproject.toml" || name == "manage.py" { return true }
@@ -104,30 +142,34 @@ fn needs_match_offers(verb: str, need_path: str, known_host: bool, offers: [Offe
     let segs = needs_segs(need_path)
     let whole = needs_find_offers(verb.clone(), segs.view_of(), [], offers, by_count)
     if whole.len() > 0 {
-        return NeedMatch { offers: whole, prefix: "", whole: true, last: false }
+        return NeedMatch { offers: whole, prefix: "", whole: true, last: false, param: false }
     }
     if segs.len() >= 2 {
         let rest = needs_join_segs(segs.view_of(), 1)
         let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), segs[0..1], offers, by_count)
         if got.len() > 0 {
-            return NeedMatch { offers: got, prefix: "/${segs[0]}", whole: false, last: false }
+            return NeedMatch { offers: got, prefix: "/${segs[0]}", whole: false, last: false, param: false }
         }
     }
     if segs.len() >= 3 && segs[1] != "{}" {
         let rest = needs_join_segs(segs.view_of(), 2)
         let got = needs_find_offers(verb.clone(), needs_segs(rest).view_of(), segs[0..2], offers, by_count)
         if got.len() > 0 {
-            return NeedMatch { offers: got, prefix: "/${segs[0]}/${segs[1]}", whole: false, last: false }
+            return NeedMatch { offers: got, prefix: "/${segs[0]}/${segs[1]}", whole: false, last: false, param: false }
         }
     }
     if !known_host {
         let got = needs_find_prefixed_offers(verb.clone(), segs.view_of(), offers, by_count)
         if got.len() > 0 {
-            return NeedMatch { offers: got, prefix: "", whole: false, last: true }
+            return NeedMatch { offers: got, prefix: "", whole: false, last: true, param: false }
+        }
+        let param = needs_find_param_offers(verb.clone(), segs.view_of(), offers, by_count)
+        if param.len() > 0 {
+            return NeedMatch { offers: param, prefix: "", whole: false, last: true, param: true }
         }
     }
     let none: Vec<Offer> = []
-    NeedMatch { offers: none, prefix: "", whole: false, last: false }
+    NeedMatch { offers: none, prefix: "", whole: false, last: false, param: false }
 }
 /// A one-fixed request needs a strong witness in its file: another address whose match is whole or has two fixed parts.
 fn needs_has_witness(all: [Pending], at: u64, cand: Offer) -> bool {
@@ -173,8 +215,9 @@ fn needs_homes(all: [Pending], clients: [str]) -> Set<(str, str)> {
 }
 fn needs_keep_witnessed(all: [Pending], at: u64, offers: [Offer], client: str, homes: Set<(str, str)>) -> Vec<Offer> {
     let out: Vec<Offer> = []
+    let param = all[at].m.param
     for o in offers {
-        if homes.contains((client.clone(), o.service.clone())) || needs_has_witness(all, at, o.clone()) { out.push(o.clone()) }
+        if homes.contains((client.clone(), o.service.clone())) || (!param && needs_has_witness(all, at, o.clone())) { out.push(o.clone()) }
     }
     out
 }

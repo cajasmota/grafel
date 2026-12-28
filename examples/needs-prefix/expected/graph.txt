@@ -25,6 +25,9 @@ endpoint http:GET:/api/facilities  server/shop/urls.py:14  [django-url]
 endpoint http:GET:/api/payers  server/shop/urls.py:12  [django-url]
 endpoint http:GET:/api/remittance/{remittance_id}/lines  server/shop/urls.py:13  [django-url]
 endpoint http:GET:/api/v1/inspections/{pk}/notes  server/shop/urls.py:6  [django-url]
+endpoint http:GET:/api/v1/recents/shops  server/shop/urls.py:18  [django-url]
+endpoint http:GET:/api/v1/recents/{entity}  server/shop/urls.py:17  [django-url]
+endpoint http:GET:/api/v1/recents/{entity}/{part}  server/shop/urls.py:19  [django-url]
 endpoint http:GET:/api/v1/reports  server/specs/reports.yaml:9
 endpoint http:GET:/api/v1/users  server/shop/urls.py:7  [django-url]
 endpoint http:GET:/api/v1/widgets  server/shop/urls.py:11  [django-url]
@@ -34,6 +37,8 @@ endpoint http:GET:/billing/users  server/shop/urls.py:10  [django-url]
 endpoint http:GET:/claims/generate/pdf  -:0
 endpoint http:GET:/facilities  -:0
 endpoint http:GET:/inspections/{id}  server2/src/inspections.controller.ts:6  [nest-endpoint]
+endpoint http:GET:/recents/buildings  -:0
+endpoint http:GET:/recents/buildings/all  -:0
 endpoint http:GET:/users  -:0
 endpoint http:GET:/{}  -:0
 endpoint http:POST:/widgets  -:0
@@ -48,14 +53,19 @@ fact hsFacilities base = ${API_URL}
 fact hsLines base = ${API_URL}
 fact hsNotes base = ${API_URL}
 fact hsPdf base = ${API_URL}
+fact hsRecents base = ${API_URL}
+fact hsRecentsPart base = ${API_URL}
+fact hsRecentsShops base = ${API_URL}
 fact hsUsers base = ${API_URL}
 fact http:GET:/api/v1/reports operation = listReports
 fact inspection base = ${API_URL}
 fact parcelNotes base = ${API_URL}
 fact payers base = ${API_URL}
+fact recentsBuildings base = ${API_URL}
 fact remittanceLines base = ${API_URL}
 fact reports base = ${API_URL}
 fact requestFacilities base = ${TOOL_URL}
+fact stripeRecents calls left out = 1
 fact stripeUsers calls left out = 1
 fact users base = ${API_URL}
 fact users one of = 2
@@ -65,6 +75,8 @@ field claims.ts.base: -  :0
 field clear.ts.base: -  :0
 field client.ts.base: -  :0
 field client.ts.store: -  :0
+field recents.ts.base: -  :0
+field recents.ts.base: -  :0
 field store.url: -  :3
 field urls.py.urlpatterns: -  :0
 field witness.ts.base: -  :0
@@ -74,8 +86,11 @@ file alone.ts  -:0
 file claims.ts  -:0
 file clear.ts  -:0
 file client.ts  -:0
+file hosts.ts  -:0
 file inspections.controller.ts  -:0
 file main.go  -:0  [example.com/gotool]
+file recents.ts  -:0
+file recents.ts  -:0
 file reports.yaml  -:0
 file urls.py  -:0
 file views.py  -:0
@@ -94,6 +109,9 @@ function hsFacilities  handset/src/alone.ts:6
 function hsLines  handset/src/clear.ts:9
 function hsNotes  handset/src/clear.ts:5
 function hsPdf  handset/src/clear.ts:13
+function hsRecents  handset/src/recents.ts:5
+function hsRecentsPart  handset/src/recents.ts:13
+function hsRecentsShops  handset/src/recents.ts:9
 function hsUsers  handset/src/clear.ts:17
 function inspection  client/client.ts:10
 function parcelNotes  client/client.ts:6
@@ -101,10 +119,15 @@ function notes  server/shop/views.py:5
 function one  server/shop/views.py:20
 function payers  client/witness.ts:5
 function payers  server/shop/views.py:35
+function recents  server/shop/views.py:60
+function recentsBuildings  client/recents.ts:5
+function recents_part  server/shop/views.py:70
+function recents_shops  server/shop/views.py:65
 function remittanceLines  client/witness.ts:9
 function remittance_lines  server/shop/views.py:40
 function reports  client/client.ts:18
 function requestFacilities  gotool/main.go:8
+function stripeRecents  handset/src/hosts.ts:2
 function stripeUsers  client/client.ts:26
 function users  client/client.ts:14
 function users  server/shop/views.py:10
@@ -121,6 +144,12 @@ hsNotes -CALLS-> outside ext:axios.default.get  :6
 hsNotes -REQUESTS-> http:GET:/api/v1/inspections/{pk}/notes  :5
 hsPdf -CALLS-> outside ext:axios.default.get  :14
 hsPdf -REQUESTS-> http:GET:/api/claims/{claim_id}/pdf  :13
+hsRecents -CALLS-> outside ext:axios.default.get  :6
+hsRecents -REQUESTS-> http:GET:/api/v1/recents/{entity}  :5
+hsRecentsPart -CALLS-> outside ext:axios.default.get  :14
+hsRecentsPart -REQUESTS-> http:GET:/recents/buildings/all  :13
+hsRecentsShops -CALLS-> outside ext:axios.default.get  :10
+hsRecentsShops -REQUESTS-> http:GET:/api/v1/recents/shops  :9
 hsUsers -CALLS-> outside ext:axios.default.get  :18
 hsUsers -REQUESTS-> http:GET:/api/v1/users  :17
 inspection -CALLS-> outside ext:axios.default.get  :11
@@ -138,6 +167,16 @@ payers -CALLS-> outside ext:axios.default.get  :6
 payers -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :34
 payers -IMPLEMENTS-> http:GET:/api/payers  :12
 payers -REQUESTS-> http:GET:/api/payers  :5
+recents -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :59
+recents -IMPLEMENTS-> http:GET:/api/v1/recents/{entity}  :17
+recents.ts -IMPORTS-> outside ext:axios  :1
+recents.ts -IMPORTS-> outside ext:axios  :1
+recentsBuildings -CALLS-> outside ext:axios.default.get  :6
+recentsBuildings -REQUESTS-> http:GET:/recents/buildings  :5
+recents_part -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :69
+recents_part -IMPLEMENTS-> http:GET:/api/v1/recents/{entity}/{part}  :19
+recents_shops -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :64
+recents_shops -IMPLEMENTS-> http:GET:/api/v1/recents/shops  :18
 remittanceLines -CALLS-> outside ext:axios.default.get  :10
 remittanceLines -REQUESTS-> http:GET:/api/remittance/{remittance_id}/lines  :9
 remittance_lines -CALLS-> outside ext:rest_framework.decorators.api_view.api_view  :39
@@ -147,6 +186,7 @@ reports -REQUESTS-> http:GET:/api/v1/reports  :18
 requestFacilities -CALLS-> outside ext:net/http.Get  :10
 requestFacilities -CALLS-> outside ext:os.Getenv  :9
 requestFacilities -REQUESTS-> http:GET:/facilities  :8
+stripeRecents -REQUESTS-> http:GET:/recents/buildings  :2
 stripeUsers -REQUESTS-> http:GET:/users  :26
 table claims  -:0
 type InspectionsController  server2/src/inspections.controller.ts:4

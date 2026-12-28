@@ -41,12 +41,6 @@ struct Offer {
     /// The nearest project folder with a manifest, "." for the root, "" when there is none.
     service: str,
 }
-struct NeedMatch {
-    offers: Vec<Offer>,
-    prefix: str,
-    whole: bool,
-    last: bool,
-}
 pub fn needs_is_test(p: str) -> bool {
     if p.ends_with("_test.go") { return true }
     if p.contains(".test.") || p.contains(".spec.") { return true }
@@ -611,7 +605,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     for i in 0..pending.len() {
         if !pending[i].m.last { continue }
         let segs = needs_segs(pending[i].nd.path.clone())
-        if needs_fixed(segs.view_of()) != 1 { continue }
+        if !pending[i].m.param && needs_fixed(segs.view_of()) != 1 { continue }
         let old = pending[i].m.offers.clone()
         let kept = needs_keep_witnessed(pending.view_of(), i, old.view_of(), clients[i].clone(), homes)
         pending[i].m.offers = kept

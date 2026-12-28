@@ -54,3 +54,18 @@ def claim(request, claim_id):
 @api_view(["GET"])
 def claim_pdf(request, claim_id):
     return None
+
+
+@api_view(["GET"])
+def recents(request, entity):
+    return None
+
+
+@api_view(["GET"])
+def recents_shops(request):
+    return None
+
+
+@api_view(["GET"])
+def recents_part(request, entity, part):
+    return None

@@ -14,4 +14,7 @@ urlpatterns = [
     path("api/facilities/", views.facilities),
     path("api/claims/<str:claim_id>/", views.claim),
     path("api/claims/<str:claim_id>/pdf/", views.claim_pdf),
+    path("api/v1/recents/<str:entity>/", views.recents),
+    path("api/v1/recents/shops/", views.recents_shops),
+    path("api/v1/recents/<str:entity>/<str:part>/", views.recents_part),
 ]
