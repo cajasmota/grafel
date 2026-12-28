@@ -13,6 +13,7 @@ priv struct Kinds {
     const_spec: u32
     const_declaration: u32
     short_var_declaration: u32
+    assignment_statement: u32
     range_clause: u32
     receive_statement: u32
     type_switch_statement: u32
@@ -115,6 +116,7 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         const_spec: p.kind_id("const_spec")?,
         const_declaration: p.kind_id("const_declaration")?,
         short_var_declaration: p.kind_id("short_var_declaration")?,
+        assignment_statement: p.kind_id("assignment_statement")?,
         range_clause: p.kind_id("range_clause")?,
         receive_statement: p.kind_id("receive_statement")?,
         type_switch_statement: p.kind_id("type_switch_statement")?,

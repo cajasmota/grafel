@@ -58,6 +58,22 @@ priv fn define(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, left: u
     }
 }
 
+/// An `X` row names a variable that an `init` function assigns: its start value is not the value it has at run time.
+/// Only the function node is captured, so its assignments are read from its tree.
+priv fn init_sets(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    for c in t.named(n) {
+        if t.kind(c) == ids.assignment_statement {
+            let names = items(ids, t, grafel.extract.common.field_child(t, c, ids.f_left))
+            for nm in names {
+                if t.kind(nm) == ids.identifier {
+                    out.push(grafel.wire.Row { k: 'X', s: t.start(nm), e: t.end(nm), l: t.line(nm), el: 0, a: txt(t, src, nm), b: nothing(), c: nothing() })
+                }
+            }
+        }
+        init_sets(ids, t, src, c, mut out)
+    }
+}
+
 priv fn range_vars(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     if !has_define(t, src, n) { return }
     let names = items(ids, t, grafel.extract.common.field_child(t, n, ids.f_left))

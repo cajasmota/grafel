@@ -216,6 +216,8 @@ Go is read from its own grammar (`grammars/go`). Decisions the facts above do no
 - Predeclared type names are identifiers in this grammar, so `F[int]` is an instantiation while `m[k]` with a variable `k` is an element.
 - `new(T)` is `k` `*T`; `make(T, ...)` is `k` `T`; `T{...}`, `[]byte(s)` and `x.(T)` are `k` of their type; `-x`, `+x` and `^x` are `x`; comparisons and `&&`, `||` and `!` are `k` `bool`; other arithmetic is `?`. Literals: `int` and `iota` are `k int`, floats `float64`, runes `rune`, `true` and `false` `bool`; `nil` is `?`.
 - A call of a builtin is a `c` like any other. `T(x)` where `T` is a type cannot be told from a call by the grammar: it is a `c`.
+- `X`: a name that an `init` function assigns (`a` the name, `s` where it is written). Only `init` functions are read, from their own trees. The linker gives such a package `var` no start value.
+- Callbacks through a package `var`: a name handed over that no function of its package has (`lambda.Start(Handler)`) is that `var`, and its start value gives the functions. A name or member is followed as for a function value; a call `F(x)` gives `F` and each argument, by the same rules; a library call gives its arguments only. Each `var` followed is one step, and the chain stops at 4 (a `var` that names itself). A local of the same name hides the `var`.
 
 ## The calls tree (`Z` row)
 

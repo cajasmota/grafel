@@ -72,6 +72,7 @@ priv fn function_decl(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, 
     type_params(ids, t, src, n, grafel.extract.common.field_child(t, n, ids.f_type_parameters), mut out)
     for a in rargs { out.push(grafel.extract.common.mk('G', t, n, txt(t, src, a), b"", b"")) }
     signature_vars(ids, t, src, n, mut out)
+    if t.kind(n) == ids.function_declaration && grafel.extract.common.bytes_eq(name, b"init") { init_sets(ids, t, src, n, mut out) }
 }
 
 /// The base type name of a receiver: `List` for `*List[T]`, `(List)`, `List`. "?" for anything else, as the judge does.

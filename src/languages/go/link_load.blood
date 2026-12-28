@@ -49,6 +49,8 @@ struct Pkg {
     funcs: Map<str, Vec<u32>>
     types: Map<str, Vec<u32>>
     vars: Map<str, Vec<Var>>
+    /// Names that an `init` function of the package assigns (rows `X`): their start value is not their value.
+    inited: Vec<str> = []
 }
 
 struct Fi {
@@ -178,7 +180,7 @@ fn load_for(dir: str, ids: bool) -> R needs { std.sys.Fs } fails { std.sys.IoErr
     let rows: Vec<grafel.wire.Lent> = []
     loop {
         if !grafel.extract.common.read_frame(fd, mut at, mut buf)? { break }
-        let path = frame_rows(buf.view_of(), b"PITMFGRK", mut rows)?
+        let path = frame_rows(buf.view_of(), b"PITMFGRKX", mut rows)?
         let d = grafel.files.parent(path)
         let (module, import) = module_of(root, d, mut mods)?
         load_file(mut r, mut keys, path, buf.view_of(), rows, d, module, import)
@@ -194,7 +196,7 @@ fn package_at(mut r: R, mut keys: Map<str, u32>, dir: str, name: str, is_test: b
     let id = r.pkgs.len().to_u32()
     let outside = is_test && name.ends_with("_test")
     let path = if outside { "${import}_test" } else { import.clone() }
-    r.pkgs.push(Pkg { path: path.clone(), dir: dir.clone(), name: name.clone(), module: module.clone(), funcs: [], types: [], vars: [] })
+    r.pkgs.push(Pkg { path: path.clone(), dir: dir.clone(), name: name.clone(), module: module.clone(), funcs: [], types: [], vars: [], inited: [] })
     if !outside { r.by_path.push_entry(path, id) }
     keys.insert(key, id)
     id
@@ -219,6 +221,7 @@ fn load_file(mut r: R, mut keys: Map<str, u32>, path: str, b: [u8], rows: [grafe
         else if k == 'T' { add_type(mut r, mut f, fi, b, rows[i]) }
         else if k == 'M' { add_fn(mut r, mut f, fi, b, rows[i]) }
         else if k == 'F' { add_field(mut r, f, fi, b, rows[i], consts.view_of()) }
+        else if k == 'X' { r.pkgs[pkg.to_u64()].inited.push(span(b, rows[i].a)) }
     }
     for i in 0..rows.len() {
         if rows[i].k == 'G' { add_tparam(mut r, f, b, rows[i]) }

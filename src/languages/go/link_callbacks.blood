@@ -73,7 +73,7 @@ priv fn callback_emit(p: LeanPlan, target: u32, from: u32, line: u32, mut f: gra
     grafel.extract.common.link_node(mut f, from, node, 10, 2, line)
 }
 
-priv fn callback_value(mut r: R, p: LeanPlan, e: [u8], fi: u32, pos: u32, line: u32, from: u32, mut f: grafel.lean.Facts, mut seen: Vec<u32>)
+priv fn callback_value(mut r: R, p: LeanPlan, e: [u8], fi: u32, pos: u32, line: u32, from: u32, mut f: grafel.lean.Facts, mut seen: Vec<u32>, vd: u32)
     fails { grafel.wire.Corrupt }
 {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
@@ -81,7 +81,9 @@ priv fn callback_value(mut r: R, p: LeanPlan, e: [u8], fi: u32, pos: u32, line: 
     if tag == 'v' || tag == 'f' {
         match callback_func_value(mut r, e, fi, pos, 0)? {
             .Some(fid) => callback_emit(p, fid, from, line, mut f, mut seen),
-            .None => {}
+            .None => {
+                if tag == 'v' { callback_var(mut r, p, e, fi, pos, line, from, mut f, mut seen, vd)? }
+            }
         }
         return
     }
@@ -89,7 +91,7 @@ priv fn callback_value(mut r: R, p: LeanPlan, e: [u8], fi: u32, pos: u32, line: 
     if tag == '[' {
         for i in 0..parts.len() {
             let s = parts.at(i)
-            callback_value(mut r, p, e[s.from..s.to], fi, pos, line, from, mut f, mut seen)?
+            callback_value(mut r, p, e[s.from..s.to], fi, pos, line, from, mut f, mut seen, vd)?
         }
         return
     }
@@ -97,13 +99,96 @@ priv fn callback_value(mut r: R, p: LeanPlan, e: [u8], fi: u32, pos: u32, line: 
         if tag == 'g' {
             if parts.len() < 2 { return }
             let s = parts.at(1)
-            callback_value(mut r, p, e[s.from..s.to], fi, pos, line, from, mut f, mut seen)?
+            callback_value(mut r, p, e[s.from..s.to], fi, pos, line, from, mut f, mut seen, vd)?
             return
         }
         if parts.len() < 1 { return }
         let s = parts.at(0)
-        callback_value(mut r, p, e[s.from..s.to], fi, pos, line, from, mut f, mut seen)?
+        callback_value(mut r, p, e[s.from..s.to], fi, pos, line, from, mut f, mut seen, vd)?
     }
+}
+
+/// The start value of a package variable and its file. A variable that an `init` function assigns has none.
+priv fn start_of(r: R, pkg: u32, name: str) -> Option<(u32, Vec<u8>)> {
+    let p = pkg.to_u64()
+    for k in 0..r.pkgs[p].inited.len() {
+        if r.pkgs[p].inited[k] == name { return .None }
+    }
+    match r.pkgs[p].vars.get_view(name) {
+        .None => .None,
+        .Some(vs) => {
+            for k in 0..vs.len() {
+                if foreign_file(r.files[vs[k].file.to_u64()].path) { continue }
+                let init = vs[k].init.clone()
+                if init.len() == 0 || (init.len() == 1 && init[0] == '?') { return .None }
+                return .Some((vs[k].file, init))
+            }
+            .None
+        }
+    }
+}
+
+/// A local of this name at `pos` hides the package variable of the name.
+priv fn local_named(r: R, name: str, pos: u32) -> bool {
+    if pos == grafel.types.NONE { return false }
+    let sc = scope_at(r, pos)
+    for i in 0..sc.locals.len() {
+        if sc.locals[i].0 == name { return true }
+    }
+    false
+}
+
+/// A name that is no function, but a package variable: its start value gives the functions, by the same rules.
+/// Each variable followed is one step of `vd`, and the chain stops at 4 (a variable that names itself).
+priv fn callback_var(mut r: R, p: LeanPlan, e: [u8], fi: u32, pos: u32, line: u32, from: u32, mut f: grafel.lean.Facts, mut seen: Vec<u32>, vd: u32)
+    fails { grafel.wire.Corrupt }
+{
+    if vd >= 4 { return }
+    let parts = grafel.wire.split(e)?
+    if parts.len() < 1 { return }
+    let s = parts.at(0)
+    let name = text(e[s.from..s.to])
+    if local_named(r, name.clone(), pos) { return }
+    let pkg = r.files[fi.to_u64()].pkg
+    let v = match start_of(r, pkg, name) {
+        .None => return,
+        .Some(v) => v,
+    }
+    let init = v.1.clone()
+    if init[0] == 'c' {
+        callback_var_call(mut r, p, init.view_of(), v.0, line, from, mut f, mut seen, vd + 1)?
+        return
+    }
+    callback_value(mut r, p, init.view_of(), v.0, grafel.types.NONE, line, from, mut f, mut seen, vd + 1)?
+}
+
+/// The functions in the arguments of a start value, and the one that wraps them. Without one in it, as in
+/// `var start = NewDate("...")`, the variable holds data and nothing is handed over.
+priv fn callback_var_call(mut r: R, p: LeanPlan, e: [u8], fi: u32, line: u32, from: u32, mut f: grafel.lean.Facts, mut seen: Vec<u32>, vd: u32)
+    fails { grafel.wire.Corrupt }
+{
+    let parts = grafel.wire.split(e)?
+    if parts.len() < 2 { return }
+    let before = seen.len()
+    let i: u64 = 2
+    while i < parts.len() {
+        let s = parts.at(i)
+        let arg = e[s.from..s.to]
+        if arg.len() > 0 && arg[0] == 'c' {
+            callback_var_call(mut r, p, arg, fi, line, from, mut f, mut seen, vd)?
+        } else {
+            callback_value(mut r, p, arg, fi, grafel.types.NONE, line, from, mut f, mut seen, vd)?
+        }
+        i += 1
+    }
+    if seen.len() == before { return }
+    let rs = parts.at(0)
+    let ns = parts.at(1)
+    let recv = e[rs.from..rs.to]
+    let nm = e[ns.from..ns.to]
+    if nm.len() == 0 { return }
+    let callee = if recv.len() == 0 { grafel.wire.op('v', [nm.to_vec()]) } else { grafel.wire.op('f', [recv.to_vec(), nm.to_vec()]) }
+    callback_value(mut r, p, callee.view_of(), fi, grafel.types.NONE, line, from, mut f, mut seen, vd)?
 }
 
 priv fn callback_call(mut r: R, p: LeanPlan, x: grafel.wire.Lent, fi: u32, mut f: grafel.lean.Facts) fails { grafel.wire.Corrupt } {
@@ -129,7 +214,7 @@ priv fn callback_call(mut r: R, p: LeanPlan, x: grafel.wire.Lent, fi: u32, mut f
     let i: u64 = 2
     while i < parts.len() {
         let s = parts.at(i)
-        callback_value(mut r, p, e[s.from..s.to], fi, x.s, x.l, from, mut f, mut seen)?
+        callback_value(mut r, p, e[s.from..s.to], fi, x.s, x.l, from, mut f, mut seen, 0)?
         i += 1
     }
 }
@@ -141,5 +226,5 @@ priv fn callback_literal(mut r: R, p: LeanPlan, x: grafel.wire.Lent, fi: u32, mu
     let owner = fn_at(r, x.s)
     let from = if owner == grafel.types.NONE { p.file[fi.to_u64()] } else { p.fun[owner.to_u64()] }
     let seen: Vec<u32> = []
-    callback_value(mut r, p, e.view_of(), fi, x.s, x.l, from, mut f, mut seen)?
+    callback_value(mut r, p, e.view_of(), fi, x.s, x.l, from, mut f, mut seen, 0)?
 }
