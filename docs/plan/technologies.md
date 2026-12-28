@@ -19,6 +19,7 @@ Never an epic of the language for a framework: "how far is Quarkus" must have an
 ## Steps
 1. **Epic.** `work add` with `{"key": "W03", "level": "epic", "parent": "M6", "title": "Quarkus", "shared": <as in every other epic>, "about": "one line: what belongs here"}`. The shared text is the same in all epics, letter by letter: the prompt cache rests on it.
 2. **Count its use** in a real repository: which parts, how often, in which forms of writing. No repository of the owner has it: take a public one. Rare parts wait.
+   **Look into the released grafel too** (branch `main`: internal/engine/rules/, internal/custom/, internal/extractors/, docs/coverage/): it is a list of forms and test files that somebody already collected, and its issues say where it was wrong. Take over the list, not the patterns: a form becomes a task when a real project uses it and its result was checked against the source.
 3. **Try what works already.** Index the repository and look: standards and general rules often cover half. Only the gaps become tasks.
 4. **Folder.** `support/<language>/<family>/<technology>/` with about.yaml, rules.yaml and example/ (docs/plan/support-folders.md). What several languages share goes to `jvm/`, `data/` or `cloud/`.
 5. **Tasks,** by the template of docs/plan/backlog.md: a table first, code only when no word of the table can say it.
