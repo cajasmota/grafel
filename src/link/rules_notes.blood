@@ -95,9 +95,9 @@ fn flag_is_true(note: grafel.emit.Note, v: grafel.rules.Var, const_of: ([u8], bo
     }
 }
 
-fn resolve_var(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [grafel.emit.Note],
+fn resolve_var<A: AsksValue>(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [grafel.emit.Note],
     class_notes: [grafel.emit.Note], v: grafel.rules.Var,
-    const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, jpql: (str) -> str) -> Option<Vec<str>> fails { grafel.wire.Corrupt }
+    const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, asks: A) -> Option<Vec<str>> fails { grafel.wire.Corrupt }
 {
     let vals: Vec<str> = []
     match fixed_value_of(rule, ti, v.name) {
@@ -119,7 +119,7 @@ fn resolve_var(rule: grafel.rules.Rule, ti: u64, note: grafel.emit.Note, mine: [
                     if v.take == "sql_reads" || v.take == "sql_writes" {
                         got = grafel.linkrules.sql_tables(c.view_of(), v.take == "sql_writes")
                     } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
-                        got = grafel.linkrules.jpql_tables(c.view_of(), v.take == "jpql_writes", jpql)
+                        got = grafel.linkrules.jpql_tables(c.view_of(), v.take == "jpql_writes", { s => asks.table_of_class(s) })
                     } else if c.len() > 0 {
                         got = c.clone()
                     }
@@ -184,8 +184,8 @@ pub fn query_def(rule: grafel.rules.Rule, note: grafel.emit.Note,
     let .Some(nv) = name_v else { return .None }
     let .Some(tv) = text_v else { return .None }
     let mine: Vec<grafel.emit.Note> = [note.clone()]
-    let .Some(nvals) = resolve_var(rule, ti, note, mine.view_of(), mine.view_of(), nv, const_of, { _ => "" }, { s => s.clone() })? else { return .None }
-    let .Some(tvals) = resolve_var(rule, ti, note, mine.view_of(), mine.view_of(), tv, const_of, { _ => "" }, { s => s.clone() })? else { return .None }
+    let .Some(nvals) = resolve_var(rule, ti, note, mine.view_of(), mine.view_of(), nv, const_of, { _ => "" }, no_asks())? else { return .None }
+    let .Some(tvals) = resolve_var(rule, ti, note, mine.view_of(), mine.view_of(), tv, const_of, { _ => "" }, no_asks())? else { return .None }
     if nvals.len() == 0 || tvals.len() == 0 || nvals[0] == "" || tvals[0] == "" { return .None }
     .Some((nvals[0].clone(), tvals[0].clone()))
 }

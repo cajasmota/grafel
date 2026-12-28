@@ -87,7 +87,7 @@ priv fn call_link(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, f
         }
     }
     let data = grafel.linkrules.CallData { args, kws, receiver_name, receiver_topic, from, line: x.l, method: std.text.from_utf8_lossy(x.a), libs }
-    let applied = grafel.linkrules.apply_call_data(rules, data, mut st.rules)?
+    let applied = grafel.linkrules.apply_call_data(rules, data, grafel.linkrules.no_asks(), mut st.rules)?
     st.unresolved += grafel.linkout.apply_applied(mut o, applied)
     orm_call_links(mut r, orm, x, e, from, mut o, mut st)?
 }
@@ -159,7 +159,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     let hit: Map<str, u64> = []
     let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, names, r.p.types[i].name.clone(),
         { e, en, take => try { annotation_consts(mut r, e, pos, en, take, mut st)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-        { j => "" }, mut hit)?;
+        { j => "" }, grafel.linkrules.no_asks(), mut hit)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     grafel.linkrules.merge_rules(mut st.rules, hit)
     st.unresolved += grafel.linkout.apply_applied(mut o, applied)

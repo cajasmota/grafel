@@ -395,7 +395,7 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], fi
         }
         if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
         let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: name.clone(), libs }
-        grafel.linkrules.apply_call_data(rules, data, mut counts)?
+        grafel.linkrules.apply_call_data(rules, data, grafel.linkrules.no_asks(), mut counts)?
     } else {
         grafel.linkrules.Applied { links: [], ents: [], unresolved: 0 }
     };

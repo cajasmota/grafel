@@ -54,7 +54,7 @@ fn build_meta(mut r: R, rules: [grafel.rules.Rule], mut counts: Map<str, u64>) -
                 let applied = grafel.linkrules.apply_annotation(rules, note.clone(), notes.clone(), notes.clone(),
                     "class", 1, names.clone(), tname.clone(),
                     { e, en, take => try { consts(mut r, e, note.s, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-                    { _ => "" }, mut ignored)?;
+                    { _ => "" }, grafel.linkrules.no_asks(), mut ignored)?;
                 if bad is .Some(x) { fail grafel.wire.Corrupt { at: x } }
                 for ai in 0..applied.ents.len() {
                     let e = applied.ents[ai]

@@ -132,7 +132,8 @@ priv fn facts_of(r: R, mut w: W, rules: [grafel.rules.Rule], fi: u32, kind: str,
         { e, en, take =>
             try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } }
         },
-        { j => if kind == "method" && m != grafel.types.NONE { param_type_name(r, t, m, j) } else { "" } }, mut counts)?;
+        { j => if kind == "method" && m != grafel.types.NONE { param_type_name(r, t, m, j) } else { "" } },
+        grafel.linkrules.no_asks(), mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     out
 }
@@ -153,11 +154,21 @@ priv fn apply_call_rules(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule]
     let kws: Vec<(str, grafel.linkrules.CallArg)> = []
     let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line, method: method.clone(), libs }
     let fi = w.fi
-    let applied = grafel.linkrules.apply_call_data_class(rules, data,
-        { s => jpql_table(r, meta, fi, s.clone()) },
-        { q, write => named_query_tables(r, meta, q.clone(), write) },
-        { name => class_node(r, mut w, name, pos, plan) }, mut counts)?
+    let asks = JavaAsks { r, meta, fi, pos, plan }
+    let applied = grafel.linkrules.apply_call_data(rules, data, asks, mut counts)?
     grafel.linkout.apply_applied(mut o, applied)
+}
+
+priv struct JavaAsks { r: view R, meta: view Meta, fi: u32, pos: u32, plan: view LPlan }
+
+impl grafel.linkrules.AsksValue for JavaAsks {
+    fn table_of_class(a: JavaAsks, s: str) -> str { jpql_table(a.r, a.meta, a.fi, s) }
+    fn named_query(a: JavaAsks, s: str, write: bool) -> Option<Vec<str>> { named_query_tables(a.r, a.meta, s, write) }
+    fn class_node(a: JavaAsks, s: str) -> u32 {
+        let w = empty_w()
+        w.fi = a.fi
+        class_node(a.r, mut w, s, a.pos, a.plan)
+    }
 }
 
 priv fn call_args_list(r: R, mut w: W, body: [u8], pos: u32) -> Vec<grafel.linkrules.CallArg> fails { grafel.wire.Corrupt } {
@@ -246,10 +257,11 @@ priv fn lean_annotated(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     let class_name = get(r.texts, r.types[i].simple)
     let bad: Option<u64> = .None
     let fi = w.fi
-    let applied = grafel.linkrules.apply_annotation_jpql(rules, ready, mine, class_notes, kind, me, class_names, class_name,
+    let asks = JavaAsks { r, meta, fi, pos, plan }
+    let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, class_names, class_name,
         { e, en, take => try { consts(r, mut w, e, pos, en, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
         { j => if kind == "method" && mi != grafel.types.NONE { param_type_name(r, t, mi, j) } else { "" } },
-        { s => jpql_table(r, meta, fi, s.clone()) }, mut counts)?;
+        asks, mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     let _ = grafel.linkout.apply_applied(mut o, applied)
     let _ = path

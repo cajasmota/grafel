@@ -41,6 +41,22 @@ pub struct CallData {
     receiver_name: str, receiver_topic: str, from: u32, line: u32, method: str, libs: Vec<str>,
 }
 
+pub trait AsksValue {
+    fn table_of_class(a: Self, s: str) -> str
+    fn named_query(a: Self, s: str, write: bool) -> Option<Vec<str>>
+    fn class_node(a: Self, s: str) -> u32
+}
+
+pub struct Asks { tag: u64 }
+
+impl AsksValue for Asks {
+    fn table_of_class(a: Asks, s: str) -> str { let _ = a; s.clone() }
+    fn named_query(a: Asks, s: str, write: bool) -> Option<Vec<str>> { let _ = a; let _ = s; let _ = write; .None }
+    fn class_node(a: Asks, s: str) -> u32 { let _ = a; let _ = s; grafel.types.NONE }
+}
+
+pub fn no_asks() -> Asks { Asks { tag: 0 } }
+
 pub fn node_kind(k: str) -> u8 fails { grafel.emit.BadEmit } {
     match k {
         "http_endpoint_definition" => 7,
@@ -106,17 +122,21 @@ pub fn write_applied(mut f: grafel.lean.Facts, a: Applied, file_node: u32) fails
     }
 }
 
-pub fn apply_annotation(rules: [grafel.rules.Rule], note: grafel.emit.Note, mine: [grafel.emit.Note],
-    class_notes: [grafel.emit.Note], kind: str, me: u32, class_names: [str], class_name: str,
-    const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, mut counts: Map<str, u64>)
-    -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
-{
-    apply_annotation_jpql(rules, note, mine, class_notes, kind, me, class_names, class_name, const_of, param_type, { s => s.clone() }, mut counts)?
+fn extend_sets(sets: [Vec<(str, str)>], name: str, vals: [str]) -> Vec<Vec<(str, str)>> {
+    let next: Vec<Vec<(str, str)>> = []
+    for si in 0..sets.len() {
+        for xi in 0..vals.len() {
+            let n = sets[si].clone()
+            n.push((name.clone(), vals[xi].clone()))
+            next.push(n)
+        }
+    }
+    next
 }
 
-pub fn apply_annotation_jpql(rules: [grafel.rules.Rule], note: grafel.emit.Note, mine: [grafel.emit.Note],
+pub fn apply_annotation<A: AsksValue>(rules: [grafel.rules.Rule], note: grafel.emit.Note, mine: [grafel.emit.Note],
     class_notes: [grafel.emit.Note], kind: str, me: u32, class_names: [str], class_name: str,
-    const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, jpql: (str) -> str, mut counts: Map<str, u64>)
+    const_of: ([u8], bool, str) -> Option<Vec<str>>, param_type: (u64) -> str, asks: A, mut counts: Map<str, u64>)
     -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
     let out = Applied { links: [], ents: [], unresolved: 0 }
@@ -130,18 +150,11 @@ pub fn apply_annotation_jpql(rules: [grafel.rules.Rule], note: grafel.emit.Note,
         let refused = false
         for vi in 0..rule.vars.len() {
             let v = rule.vars[vi]
-            let .Some(vals) = resolve_var(rule, ti, note, mine, class_notes, v, const_of, param_type, jpql)? else {
+            let .Some(vals) = resolve_var(rule, ti, note, mine, class_notes, v, const_of, param_type, asks)? else {
                 refused = true
                 break
             }
-            let next: Vec<Vec<(str, str)>> = []
-            for si in 0..sets.len() {
-                for xi in 0..vals.len() {
-                    let n = sets[si].clone()
-                    n.push((v.name.clone(), vals[xi].clone()))
-                    next.push(n)
-                }
-            }
+            let next = extend_sets(sets, v.name, vals)
             sets = next
         }
         if refused { continue }
@@ -183,18 +196,11 @@ pub fn apply_method(rules: [grafel.rules.Rule], method_name: str, class_name: st
         let refused = false
         for vi in 0..rule.vars.len() {
             let v = rule.vars[vi]
-            let .Some(vals) = resolve_var(rule, 0, note, class_notes, class_notes, v, const_of, param_type, { s => s.clone() })? else {
+            let .Some(vals) = resolve_var(rule, 0, note, class_notes, class_notes, v, const_of, param_type, no_asks())? else {
                 refused = true
                 break
             }
-            let next: Vec<Vec<(str, str)>> = []
-            for si in 0..sets.len() {
-                for xi in 0..vals.len() {
-                    let n = sets[si].clone()
-                    n.push((v.name.clone(), vals[xi].clone()))
-                    next.push(n)
-                }
-            }
+            let next = extend_sets(sets, v.name, vals)
             sets = next
         }
         if refused { continue }
@@ -258,14 +264,7 @@ pub fn apply_call(rules: [grafel.rules.Rule], method: str, libs: [str], arg_type
             for i in 0..vals.len() {
                 if v.lower { vals[i] = grafel.syntax.ascii_lower(vals[i].clone()) }
             }
-            let next: Vec<Vec<(str, str)>> = []
-            for si in 0..sets.len() {
-                for xi in 0..vals.len() {
-                    let n = sets[si].clone()
-                    n.push((v.name.clone(), vals[xi].clone()))
-                    next.push(n)
-                }
-            }
+            let next = extend_sets(sets, v.name, vals)
             sets = next
         }
         if refused { continue }
@@ -359,25 +358,28 @@ fn new_missing(mut seen: Set<str>, miss: [str]) -> u64 {
     n
 }
 
-pub fn apply_call_data(rules: [grafel.rules.Rule], data: CallData, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    apply_call_data_jpql(rules, data, { s => s.clone() }, mut counts)?
+fn values_for_arg<A: AsksValue>(a: CallArg, take: str, asks: A, mut missing: Set<str>) -> (Vec<str>, u64) {
+    let vals: Vec<str> = []
+    let unresolved: u64 = 0
+    if take == "name" {
+        if a.name != "" { vals.push(a.name.clone()) }
+    } else if take == "string" {
+        for si in 0..a.strs.len() { vals.push(a.strs[si].clone()) }
+    } else if take == "sql_reads" || take == "sql_writes" {
+        for t in move sql_tables(a.strs.view_of(), take == "sql_writes") { vals.push(t) }
+    } else if take == "jpql_reads" || take == "jpql_writes" {
+        for t in move jpql_tables(a.strs.view_of(), take == "jpql_writes", { s => asks.table_of_class(s) }) { vals.push(t) }
+    } else if take == "named_reads" || take == "named_writes" {
+        let (ts, miss) = named_tables(a.strs.view_of(), take == "named_writes", { s, w => asks.named_query(s, w) })
+        for t in ts { vals.push(t.clone()) }
+        unresolved = new_missing(mut missing, miss)
+    } else if take == "type" {
+        if a.typ != "" { vals.push(a.typ.clone()) }
+    } else if a.name != "" { vals.push(a.name.clone()) }
+    (vals, unresolved)
 }
 
-pub fn apply_call_data_jpql(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    apply_call_data_named(rules, data, jpql, { _, _ => .None }, mut counts)?
-}
-
-/// Reads the tables of a named query through `named`; `.None` is a name that no definition has.
-pub fn apply_call_data_named(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, named: (str, bool) -> Option<Vec<str>>, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    apply_call_data_full(rules, data, jpql, named, { _ => 4294967295 }, mut counts)?
-}
-
-/// Like `apply_call_data_named`, with `class_of` giving the node of a class literal name, or NONE.
-pub fn apply_call_data_class(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, named: (str, bool) -> Option<Vec<str>>, class_of: (str) -> u32, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
-    apply_call_data_full(rules, data, jpql, named, class_of, mut counts)?
-}
-
-fn apply_call_data_full(rules: [grafel.rules.Rule], data: CallData, jpql: (str) -> str, named: (str, bool) -> Option<Vec<str>>, class_of: (str) -> u32, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
+pub fn apply_call_data<A: AsksValue>(rules: [grafel.rules.Rule], data: CallData, asks: A, mut counts: Map<str, u64>) -> Applied fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let out = Applied { links: [], ents: [], unresolved: 0 }
     let missing: Set<str> = Set.new()
     for ri in 0..rules.len() {
@@ -409,7 +411,7 @@ fn apply_call_data_full(rules: [grafel.rules.Rule], data: CallData, jpql: (str) 
             if idx < data.args.len() {
                 let cls = data.args[idx].class_literal.clone()
                 if cls != "" {
-                    let node = class_of(cls.clone())
+                    let node = asks.class_node(cls)
                     if node != 4294967295 {
                         let done = false
                         for ei in 0..rule.emit.len() {
@@ -440,43 +442,15 @@ fn apply_call_data_full(rules: [grafel.rules.Rule], data: CallData, jpql: (str) 
                 for ki in 0..data.kws.len() {
                     if data.kws[ki].0 != v.keyword { continue }
                     found = true
-                    let a_typ = data.kws[ki].1.typ.clone()
-                    let a_name = data.kws[ki].1.name.clone()
-                    if v.take == "name" {
-                        if a_name != "" { vals.push(a_name.clone()) }
-                    } else if v.take == "string" {
-                        for si in 0..data.kws[ki].1.strs.len() { vals.push(data.kws[ki].1.strs[si].clone()) }
-                    } else if v.take == "sql_reads" || v.take == "sql_writes" {
-                        for t in move sql_tables(data.kws[ki].1.strs.view_of(), v.take == "sql_writes") { vals.push(t) }
-                    } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
-                        for t in move jpql_tables(data.kws[ki].1.strs.view_of(), v.take == "jpql_writes", jpql) { vals.push(t) }
-                    } else if v.take == "named_reads" || v.take == "named_writes" {
-                        let (ts, miss) = named_tables(data.kws[ki].1.strs.view_of(), v.take == "named_writes", named)
-                        for t in ts { vals.push(t.clone()) }
-                        out.unresolved += new_missing(mut missing, miss)
-                    } else if v.take == "type" {
-                        if a_typ != "" { vals.push(a_typ.clone()) }
-                    } else if a_name != "" { vals.push(a_name.clone()) }
+                    let (got, miss) = values_for_arg(data.kws[ki].1, v.take.clone(), asks, mut missing)
+                    out.unresolved += miss
+                    for x in move got { vals.push(x) }
                 }
                 if !found && v.has_arg && v.arg < data.args.len() {
                     found = true
-                    let a_typ = data.args[v.arg].typ.clone()
-                    let a_name = data.args[v.arg].name.clone()
-                    if v.take == "name" {
-                        if a_name != "" { vals.push(a_name.clone()) }
-                    } else if v.take == "string" {
-                        for si in 0..data.args[v.arg].strs.len() { vals.push(data.args[v.arg].strs[si].clone()) }
-                    } else if v.take == "sql_reads" || v.take == "sql_writes" {
-                        for t in move sql_tables(data.args[v.arg].strs.view_of(), v.take == "sql_writes") { vals.push(t) }
-                    } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
-                        for t in move jpql_tables(data.args[v.arg].strs.view_of(), v.take == "jpql_writes", jpql) { vals.push(t) }
-                    } else if v.take == "named_reads" || v.take == "named_writes" {
-                        let (ts, miss) = named_tables(data.args[v.arg].strs.view_of(), v.take == "named_writes", named)
-                        for t in ts { vals.push(t.clone()) }
-                        out.unresolved += new_missing(mut missing, miss)
-                    } else if v.take == "type" {
-                        if a_typ != "" { vals.push(a_typ.clone()) }
-                    } else if a_name != "" { vals.push(a_name.clone()) }
+                    let (got, miss) = values_for_arg(data.args[v.arg], v.take.clone(), asks, mut missing)
+                    out.unresolved += miss
+                    for x in move got { vals.push(x) }
                 }
                 if !found || vals.len() == 0 {
                     if found && vals.len() == 0 && (v.take == "string" || v.take == "name") { out.unresolved += 1 }
@@ -490,23 +464,9 @@ fn apply_call_data_full(rules: [grafel.rules.Rule], data: CallData, jpql: (str) 
                     else if v.optional { vals.push("") }
                     else { refused = true; break }
                 } else {
-                    let a_typ = data.args[v.arg].typ.clone()
-                    let a_name = data.args[v.arg].name.clone()
-                    if v.take == "type" {
-                        if a_typ != "" { vals.push(a_typ.clone()) }
-                    } else if v.take == "string" {
-                        for si in 0..data.args[v.arg].strs.len() { vals.push(data.args[v.arg].strs[si].clone()) }
-                    } else if v.take == "sql_reads" || v.take == "sql_writes" {
-                        for t in move sql_tables(data.args[v.arg].strs.view_of(), v.take == "sql_writes") { vals.push(t) }
-                    } else if v.take == "jpql_reads" || v.take == "jpql_writes" {
-                        for t in move jpql_tables(data.args[v.arg].strs.view_of(), v.take == "jpql_writes", jpql) { vals.push(t) }
-                    } else if v.take == "named_reads" || v.take == "named_writes" {
-                        let (ts, miss) = named_tables(data.args[v.arg].strs.view_of(), v.take == "named_writes", named)
-                        for t in ts { vals.push(t.clone()) }
-                        out.unresolved += new_missing(mut missing, miss)
-                    } else if v.take == "name" {
-                        if a_name != "" { vals.push(a_name.clone()) }
-                    } else if a_name != "" { vals.push(a_name.clone()) }
+                    let (got, miss) = values_for_arg(data.args[v.arg], v.take.clone(), asks, mut missing)
+                    out.unresolved += miss
+                    for x in move got { vals.push(x) }
                     if vals.len() == 0 {
                         if v.take == "string" || v.take == "name" { out.unresolved += 1 }
                         if v.fallback != "" { vals.push(v.fallback.clone()) }
@@ -522,14 +482,7 @@ fn apply_call_data_full(rules: [grafel.rules.Rule], data: CallData, jpql: (str) 
                 refused = true; break
             }
             for i in 0..vals.len() { if v.lower { vals[i] = grafel.syntax.ascii_lower(vals[i].clone()) } }
-            let next: Vec<Vec<(str, str)>> = []
-            for si in 0..sets.len() {
-                for xi in 0..vals.len() {
-                    let n = sets[si].clone()
-                    n.push((v.name.clone(), vals[xi].clone()))
-                    next.push(n)
-                }
-            }
+            let next = extend_sets(sets, v.name, vals)
             sets = next
         }
         if refused { continue }

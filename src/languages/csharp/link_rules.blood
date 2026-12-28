@@ -124,7 +124,7 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
             { j => if kind == "method" && m_id != NONE {
                 let mem = r.tys[t_id.to_u64()].members[m_id.to_u64()]
                 if j < mem.params.len() { grafel.linkrules.simple_type_name(mem.params[j].clone()) } else { "" }
-            } else { "" } }, mut counts)?;
+            } else { "" } }, grafel.linkrules.no_asks(), mut counts)?;
         if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
         write_applied(mut f, mut seen, plan, fi, applied)?
     }

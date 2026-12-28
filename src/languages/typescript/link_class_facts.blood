@@ -22,7 +22,7 @@ priv fn class_facts(mut r: R, mut f: grafel.lean.Facts, p: Plan, rules: [grafel.
         let bad: Option<u64> = .None
         let out = grafel.linkrules.facts_for(rules, "class", notes.clone(), notes.clone(), names, tname.clone(), tname.clone(),
             { e, en, take => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-            { _ => "" }, mut counts)?
+            { _ => "" }, grafel.linkrules.no_asks(), mut counts)?
         if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
         for i in 0..out.len() {
             grafel.lean.Facts.node_fact(mut f, p.typ[ti], out[i].0.clone(), out[i].1.clone())

@@ -59,7 +59,7 @@ priv fn lean_annotated(mut r: R, rules: [grafel.rules.Rule], p: Plan, note: graf
     if kind == "method" && mi != grafel.types.NONE { ps = r.p.types[i].methods[mi.to_u64()].params.clone() }
     let applied = grafel.linkrules.apply_annotation(rules, ready, mine, class_notes, kind, me, names, r.p.types[i].name.clone(),
         { e, en, take => try { consts(mut r, e, pos, 0)? } catch { grafel.wire.Corrupt { at } => { bad = .Some(at); .None } } },
-        { j => if j < ps.len() { grafel.linkrules.simple_type_name(ps[j].clone()) } else { "" } }, mut counts)?;
+        { j => if j < ps.len() { grafel.linkrules.simple_type_name(ps[j].clone()) } else { "" } }, grafel.linkrules.no_asks(), mut counts)?;
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
     grafel.linkout.apply_applied(mut o, applied)
     let _ = path

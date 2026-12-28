@@ -246,7 +246,7 @@ priv fn lean_call(mut r: R, p: LeanPlan, rules: [grafel.rules.Rule], tables: Tab
         }
         if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
         let data = grafel.linkrules.CallData { args, kws, receiver_name: "", receiver_topic: "", from, line: x.l, method: called, libs }
-        let applied = grafel.linkrules.apply_call_data(rules, data, mut st.rules)?
+        let applied = grafel.linkrules.apply_call_data(rules, data, grafel.linkrules.no_asks(), mut st.rules)?
         grafel.linkrules.write_applied(mut f, applied, p.file[r.fi.to_u64()])?
     }
     table_call(mut r, tables, x, e, parts, from, mut f, mut st)?
