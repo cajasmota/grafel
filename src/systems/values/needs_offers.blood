@@ -1,0 +1,30 @@
+namespace grafel.values
+
+fn needs_offers(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk) -> Vec<Offer> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<Offer> = []
+    let s = db.prepare("select id, name from node where kind = 7 and +id < 1000000000 order by id")?
+    defer s.finalize()?
+    while s.step()? {
+        let nid = s.column_i64(0)
+        let name = s.column_text(1)?.clone()
+        let got = match needs_parse_http(name.clone()) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let verb = got.0
+        let norm = needs_norm_path(got.1)
+        let row = match grafel.steps.node_row(ask, nid)? {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let file = grafel.steps.file_path(ask, row.file)?
+        let id = match grafel.steps.identity(ask, nid)? {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let segs = needs_segs(norm.clone())
+        let fixed = needs_fixed(segs.view_of())
+        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs, described: false, service: "".clone() })
+    }
+    out
+}

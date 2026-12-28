@@ -185,34 +185,7 @@ fn needs_prefix_fits(o: Offer, left: [str]) -> bool {
     }
     !named
 }
-fn needs_offers(db: bloody.sqlite.Db) -> Vec<Offer> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let out: Vec<Offer> = []
-    let s = db.prepare("select id, name from node where kind = 7 and +id < 1000000000 order by id")?
-    defer s.finalize()?
-    while s.step()? {
-        let nid = s.column_i64(0)
-        let name = s.column_text(1)?.clone()
-        let got = match needs_parse_http(name.clone()) {
-            .Some(x) => x,
-            .None => continue,
-        }
-        let verb = got.0
-        let norm = needs_norm_path(got.1)
-        let row = match grafel.steps.node_row(db, nid)? {
-            .Some(x) => x,
-            .None => continue,
-        }
-        let file = grafel.steps.file_path(db, row.file)?
-        let id = match grafel.steps.identity(db, nid)? {
-            .Some(x) => x,
-            .None => continue,
-        }
-        let segs = needs_segs(norm.clone())
-        let fixed = needs_fixed(segs.view_of())
-        out.push(Offer { id, verb, path: name.clone(), norm, file, fixed, segs, described: false, service: "".clone() })
-    }
-    out
-}
+
 /// Endpoints that documents describe, as offers, unless code already offers the same verb and address.
 fn needs_docs_offers(dir: str, code: [Offer]) -> Vec<Offer>
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt } {
@@ -522,8 +495,8 @@ fn needs_client_needs(db: bloody.sqlite.Db) -> Vec<Need> needs { bloody.sqlite.D
     out
 }
 /// The line of a node, 0 when it has none: the source of a link line (`grafel.lean.link_line_code`).
-fn needs_source_line(db: bloody.sqlite.Db, id: i64) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    match grafel.steps.node_row(db, id)? {
+fn needs_source_line(ask: grafel.steps.NodeAsk, id: i64) -> u32 needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    match grafel.steps.node_row(ask, id)? {
         .Some(r) => r.line,
         .None => 0,
     }
@@ -546,8 +519,10 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
     defer db.close_keep()?
     db.exec("BEGIN")?
+    let ask = grafel.steps.node_ask(db)?
+    defer ask.close()?
     let hr = load_http("rules/needs/http.json")?
-    let offers = needs_offers(db)?
+    let offers = needs_offers(db, ask)?
     let cn = needs_client_needs(db)?
     for c in cn { needs.push(c.clone()) }
     needs.sort_by { a, b =>
@@ -565,11 +540,11 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
         match o.handler {
             .Some(g) => {
                 let old = ""
-                match grafel.steps.node_row(db, g)? {
+                match grafel.steps.node_row(ask, g)? {
                     .Some(r) => if r.name.starts_with("handler of ") { old = "handler of ${o.verb} ${o.route_path}" },
                     .None => {}
                 }
-                match grafel.steps.identity_as(db, g, old)? {
+                match grafel.steps.identity_as(ask, g, old)? {
                     .Some(hid) => needs_implements_frame(mut links, hid, oid, o.line),
                     .None => {}
                 }
@@ -591,11 +566,11 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     let pending: Vec<Pending> = []
     for nd in move needs {
         if needs_is_test(nd.file.clone()) { continue }
-        let uid = match grafel.steps.identity(db, nd.gid)? {
+        let uid = match grafel.steps.identity(ask, nd.gid)? {
             .Some(x) => x,
             .None => continue,
         }
-        let code = grafel.lean.link_line_code(nd.line, needs_source_line(db, nd.gid)?)
+        let code = grafel.lean.link_line_code(nd.line, needs_source_line(ask, nd.gid)?)
         let m = needs_match_offers(nd.verb.clone(), nd.path.clone(), nd.host != "", offers, by_count)
         pending.push(Pending { uid, code, m, nd })
     }
@@ -692,7 +667,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
     for nd in queue_facts {
         if needs_is_test(nd.file.clone()) { continue }
         if nd.name == "" { continue }
-        let uid = match grafel.steps.identity(db, nd.gid)? {
+        let uid = match grafel.steps.identity(ask, nd.gid)? {
             .Some(x) => x,
             .None => continue,
         }
@@ -705,7 +680,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
             qseen.insert(nd.name.clone(), true)
             needs_queue_entity_frame(mut ents, nd.name.clone(), qname)
         }
-        let code = grafel.lean.link_line_code(nd.line, needs_source_line(db, nd.gid)?)
+        let code = grafel.lean.link_line_code(nd.line, needs_source_line(ask, nd.gid)?)
         needs_queue_link_frame(mut links, uid, oid, code, kind, nd.when.clone())
     }
     let open_extra = std.bytes.Bytes.new()
@@ -717,7 +692,7 @@ fn needs_write(root: str, dir: str, out: str, c: grafel.steps.Concern, no_calls:
         let all_e = aws_both(cdk_e.view_of(), docs_e.view_of())
         let all_l = aws_both(cdk_l.view_of(), docs_l.view_of())
         let aws_r = load_aws("rules/calls/aws.json")?
-        let got_aws = aws_values(root.clone(), db, all_e.view_of(), all_l.view_of(), aws_r, aws_facts)?
+        let got_aws = aws_values(root.clone(), db, ask, all_e.view_of(), all_l.view_of(), aws_r, aws_facts)?
         ents.push_bytes(got_aws.ents.view_of())
         links.push_bytes(got_aws.links.view_of())
         open_extra.push_bytes(got_aws.open.view_of())

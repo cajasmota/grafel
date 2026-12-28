@@ -216,7 +216,7 @@ fn context_class(classes: [ClassInfo], by_name: Map<str, Vec<ClassInfo>>, raw: s
     .None
 }
 
-fn method_node(db: bloody.sqlite.Db, rel: str, m: MethodRow) -> Option<MethodInfo> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+fn method_node(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, rel: str, m: MethodRow) -> Option<MethodInfo> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let q = db.prepare("select n.id, n.owner, n.line, n.extra from node n join file f on f.node = n.file where f.path = ?1 and n.kind = 4 and n.name = ?2 and n.line = ?3 order by n.id")?
     defer q.finalize()?
     q.bind_text(1, rel.clone())?
@@ -248,7 +248,7 @@ fn method_node(db: bloody.sqlite.Db, rel: str, m: MethodRow) -> Option<MethodInf
     if id < 0 { return .None }
     let owner = if best_id >= 0 { best_owner } else { first_owner }
     let line = if best_id >= 0 { best_line } else { first_line }
-    match grafel.steps.identity(db, id)? {
+    match grafel.steps.identity(ask, id)? {
         .Some(identity) => .Some(MethodInfo { id, owner, line, identity }),
         .None => .None,
     }
@@ -276,7 +276,7 @@ fn add_id(mut m: Map<str, Vec<i64>>, key: str, id: i64) {
     m.insert(key.clone(), list)
 }
 
-fn add_layout_refs(db: bloody.sqlite.Db, rel: str, rows: [grafel.wire.Row], layouts: Map<str, Vec<str>>,
+fn add_layout_refs(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, rel: str, rows: [grafel.wire.Row], layouts: Map<str, Vec<str>>,
     mut sets_cls: Map<str, Vec<i64>>, mut links: Vec<OutLink>, mut seen_links: Map<str, bool>)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let methods: Map<(u32, u32), MethodRow> = []
@@ -299,7 +299,7 @@ fn add_layout_refs(db: bloody.sqlite.Db, rel: str, rows: [grafel.wire.Row], layo
             cache.get_cloned(key.clone()) ?? .None
         } else {
             let got: Option<MethodInfo> = match methods.get_cloned((rows[i].s, rows[i].e)) {
-                .Some(m) => method_node(db, rel.clone(), m)?,
+                .Some(m) => method_node(db, ask, rel.clone(), m)?,
                 .None => .None,
             }
             cache.insert(key.clone(), got.clone())
@@ -318,7 +318,7 @@ fn add_layout_refs(db: bloody.sqlite.Db, rel: str, rows: [grafel.wire.Row], layo
     }
 }
 
-fn add_click_links(db: bloody.sqlite.Db, lf: LayoutFile, classes: [ClassInfo], by_name: Map<str, Vec<ClassInfo>>,
+fn add_click_links(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, lf: LayoutFile, classes: [ClassInfo], by_name: Map<str, Vec<ClassInfo>>,
     sets_cls: Map<str, Vec<i64>>, mut links: Vec<OutLink>, mut seen_links: Map<str, bool>)
     needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if lf.clicks.len() == 0 { return }
@@ -341,7 +341,7 @@ fn add_click_links(db: bloody.sqlite.Db, lf: LayoutFile, classes: [ClassInfo], b
             q.bind_text(2, c.method.clone())?
             while q.step()? {
                 let mid = q.column_i64(0)
-                if grafel.steps.identity(db, mid)? is .Some(target) {
+                if grafel.steps.identity(ask, mid)? is .Some(target) {
                     add_link(mut links, mut seen_links, from.clone(), target, "TRIGGERS".clone(), grafel.lean.link_line_code(c.line, 0))
                 }
             }
@@ -392,6 +392,8 @@ pub fn layouts_write(root: str, dir: str, db: bloody.sqlite.Db, names: [str],
         }
     }
     let classes = db_class_list(db)?
+    let ask = grafel.steps.node_ask(db)?
+    defer ask.close()?
     let by_name: Map<str, Vec<ClassInfo>> = []
     class_index(classes.view_of(), mut by_name)
     let sets_cls: Map<str, Vec<i64>> = []
@@ -411,7 +413,7 @@ pub fn layouts_write(root: str, dir: str, db: bloody.sqlite.Db, names: [str],
             let rel = grafel.extract.common.frame_rows(buf.view_of(), mut rows, mut spare)?
             if !layout_mods.contains(java_module(rel.clone())) { continue }
             let _ = seen.files.insert(rel.clone())
-            add_layout_refs(db, rel.clone(), rows.view_of(), by_key, mut sets_cls, mut link_list, mut seen_links)?
+            add_layout_refs(db, ask, rel.clone(), rows.view_of(), by_key, mut sets_cls, mut link_list, mut seen_links)?
         }
     }
     for lf in layouts.clone() {
@@ -427,7 +429,7 @@ pub fn layouts_write(root: str, dir: str, db: bloody.sqlite.Db, names: [str],
                 }
             }
         }
-        add_click_links(db, lf.clone(), classes.view_of(), by_name, sets_cls.clone(), mut link_list, mut seen_links)?
+        add_click_links(db, ask, lf.clone(), classes.view_of(), by_name, sets_cls.clone(), mut link_list, mut seen_links)?
     }
     for l in link_list {
         grafel.facts.put_link(mut links, l.from, l.to, l.kind, "cdk", l.line)

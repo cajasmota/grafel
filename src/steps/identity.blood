@@ -13,21 +13,35 @@ pub struct NodeRow {
     pub name: str,
     pub extra: Option<str>,
 }
-pub fn node_row(db: bloody.sqlite.Db, id: i64) -> Option<NodeRow> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let s = db.prepare("select kind, form, owner, file, line, name, extra from node where id = ?1")?
-    defer s.finalize()?
-    s.bind_i64(1, id)?
-    if !s.step()? { return .None }
-    let extra: Option<str> = if s.column_is_null(6) { .None } else { .Some(s.column_text(6)?.clone()) }
-    .Some(NodeRow { kind: s.column_i64(0).to_u8(), form: s.column_i64(1).to_u8(), owner: int_or_0(s, 2),
-        file: int_or_0(s, 3), line: s.column_i64(4).to_u32(), name: s.column_text(5)?.clone(), extra })
+/// The queries of the identity, prepared once for a step that asks for many nodes. Ends with `close`.
+pub linear struct NodeAsk {
+    node: bloody.sqlite.Stmt,
+    file: bloody.sqlite.Stmt,
 }
-pub fn file_path(db: bloody.sqlite.Db, file_id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+pub fn node_ask(db: bloody.sqlite.Db) -> NodeAsk needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let node = db.prepare("select kind, form, owner, file, line, name, extra from node where id = ?1")?
+    errdefer node.finalize() ?? ()
+    let file = db.prepare("select path from file where node = ?1 limit 1")?
+    NodeAsk { node, file }
+}
+pub fn NodeAsk.close(move ask: NodeAsk) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let NodeAsk { node, file } = move ask
+    defer node.finalize()?
+    file.finalize()?
+}
+pub fn node_row(ask: NodeAsk, id: i64) -> Option<NodeRow> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    ask.node.reset()?
+    ask.node.bind_i64(1, id)?
+    if !ask.node.step()? { return .None }
+    let extra: Option<str> = if ask.node.column_is_null(6) { .None } else { .Some(ask.node.column_text(6)?.clone()) }
+    .Some(NodeRow { kind: ask.node.column_i64(0).to_u8(), form: ask.node.column_i64(1).to_u8(), owner: int_or_0(ask.node, 2),
+        file: int_or_0(ask.node, 3), line: ask.node.column_i64(4).to_u32(), name: ask.node.column_text(5)?.clone(), extra })
+}
+pub fn file_path(ask: NodeAsk, file_id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if file_id <= 0 { return "" }
-    let s = db.prepare("select path from file where node = ?1 limit 1")?
-    defer s.finalize()?
-    s.bind_i64(1, file_id)?
-    if s.step()? { s.column_text(0)?.clone() } else { "" }
+    ask.file.reset()?
+    ask.file.bind_i64(1, file_id)?
+    if ask.file.step()? { ask.file.column_text(0)?.clone() } else { "" }
 }
 fn kind_word(kind: u8) -> str {
     match kind {
@@ -42,19 +56,19 @@ fn form_word(kind: u8, form: u8) -> str {
         _ => if kind == 7 { "route" } else { "" },
     }
 }
-fn shown_name(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+fn shown_name(ask: NodeAsk, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let parts: Vec<str> = []
     let cur = id
     let steps: u64 = 0
     while cur > 0 && steps < 20 {
         steps += 1
-        let r = match node_row(db, cur)? {
+        let r = match node_row(ask, cur)? {
             .Some(x) => x,
             .None => break,
         }
         parts.push(r.name.clone())
         if r.owner > 0 {
-            match node_row(db, r.owner)? {
+            match node_row(ask, r.owner)? {
                 .Some(o) => if o.kind == 3 { cur = r.owner; continue } else { break },
                 .None => break,
             }
@@ -70,22 +84,22 @@ pub fn entity_id(kind: str, name: str, file: str, qname: str) -> [u8; 16] {
     for part in [kind.clone(), name.clone(), file.clone(), qname.clone()] { grafel.key.push_part(mut hb, std.bytes.of_str(part)) }
     grafel.key.h128_of(hb.view_of())
 }
-pub fn identity(db: bloody.sqlite.Db, id: i64) -> Option<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    identity_as(db, id, "")?
+pub fn identity(ask: NodeAsk, id: i64) -> Option<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    identity_as(ask, id, "")?
 }
-pub fn identity_as(db: bloody.sqlite.Db, id: i64, named: str) -> Option<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+pub fn identity_as(ask: NodeAsk, id: i64, named: str) -> Option<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     if id <= 0 { return .None }
-    let r = match node_row(db, id)? {
+    let r = match node_row(ask, id)? {
         .Some(x) => x,
         .None => return .None,
     }
     if r.kind < 2 || r.kind == 5 || r.kind > 9 { return .None }
-    let path = if r.kind == 2 { file_path(db, id)? } else { file_path(db, r.file)? }
+    let path = if r.kind == 2 { file_path(ask, id)? } else { file_path(ask, r.file)? }
     let name = if r.kind == 2 { path.clone() } else if r.kind == 3 || r.kind == 4 {
-        if named != "" { named.clone() } else { shown_name(db, id)? }
+        if named != "" { named.clone() } else { shown_name(ask, id)? }
     } else { r.name.clone() }
     let qname = if r.kind == 3 || r.kind == 4 {
-        let file_row = match node_row(db, r.file)? {
+        let file_row = match node_row(ask, r.file)? {
             .Some(x) => x,
             .None => NodeRow { kind: 2, form: 0, owner: 0, file: 0, line: 0, name: "", extra: .None },
         }

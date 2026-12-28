@@ -94,9 +94,12 @@ pub fn files_write(root: str, dir: str, rules: [FRule], names: [str], out: str) 
     if has_mapper(tables.view_of()) {
         let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
         defer db.close_keep()?
+        db.exec("BEGIN")?
+        let ask = grafel.steps.node_ask(db)?
+        defer ask.close()?
         for r in tables {
             if r.type_qname != "" && r.method != "" {
-                let sources = mapper_sources(db, r, file_id(r.from.clone()), mut seen)?
+                let sources = mapper_sources(db, ask, r, file_id(r.from.clone()), mut seen)?
                 for from in sources {
                     grafel.facts.put_link(mut links, from, table_id(r.table.clone()), r.kind.clone(), "cdk", r.line)
                 }

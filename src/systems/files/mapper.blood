@@ -22,14 +22,14 @@ fn last_part(s: str) -> str {
 }
 
 /// A type's qualified name from its file's package and its shown name.
-fn type_qname(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+fn type_qname(ask: grafel.steps.NodeAsk, id: i64) -> str needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let parts: Vec<str> = []
     let package = ""
     let cur = id
     let i: u64 = 0
     while cur > 0 && i < 32 {
         i += 1
-        let row = match grafel.steps.node_row(db, cur)? {
+        let row = match grafel.steps.node_row(ask, cur)? {
             .Some(r) => r,
             .None => break,
         }
@@ -53,7 +53,7 @@ fn type_qname(db: bloody.sqlite.Db, id: i64) -> str needs { bloody.sqlite.DbFlat
 }
 
 /// The types that have this qualified name, with the path and language of their file.
-fn mapper_types(db: bloody.sqlite.Db, qname: str, mut seen: grafel.steps.Seen) -> Vec<(i64, str)> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+fn mapper_types(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, qname: str, mut seen: grafel.steps.Seen) -> Vec<(i64, str)> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<(i64, str)> = []
     let simple = last_part(qname.clone())
     if simple == "" { return out }
@@ -65,7 +65,7 @@ fn mapper_types(db: bloody.sqlite.Db, qname: str, mut seen: grafel.steps.Seen) -
         let id = q.column_i64(0)
         let path = q.column_text(1)?.clone()
         let lang = q.column_text(2)?.clone()
-        if grafel.languages.class_names_resolve(lang.clone()) && type_qname(db, id)? == qname {
+        if grafel.languages.class_names_resolve(lang.clone()) && type_qname(ask, id)? == qname {
             out.push((id, path))
             if lang != "" && !seen.names.contains(lang.clone()) { seen.names.push(lang) }
         }
@@ -79,7 +79,7 @@ fn mapper_types(db: bloody.sqlite.Db, qname: str, mut seen: grafel.steps.Seen) -
 }
 
 /// The functions of `type_id` named `method`, by their identities.
-fn mapper_methods(db: bloody.sqlite.Db, type_id: i64, method: str) -> Vec<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+fn mapper_methods(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, type_id: i64, method: str) -> Vec<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<[u8; 16]> = []
     let q = db.prepare("select m.id from node m where m.kind = 4 and m.owner = ?1 and m.name = ?2 and m.id < 1000000000 order by m.line, m.id")?
     defer q.finalize()?
@@ -87,19 +87,19 @@ fn mapper_methods(db: bloody.sqlite.Db, type_id: i64, method: str) -> Vec<[u8; 1
     q.bind_text(2, method.clone())?
     while q.step()? {
         let id = q.column_i64(0)
-        if grafel.steps.identity(db, id)? is .Some(h) { out.push(h) }
+        if grafel.steps.identity(ask, id)? is .Some(h) { out.push(h) }
     }
     out
 }
 
 /// The link sources of a mapper statement: every function of that type and method, or the file when there is none.
-pub fn mapper_sources(db: bloody.sqlite.Db, r: TableRef, file: [u8; 16], mut seen: grafel.steps.Seen) -> Vec<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+pub fn mapper_sources(db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, r: TableRef, file: [u8; 16], mut seen: grafel.steps.Seen) -> Vec<[u8; 16]> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let out: Vec<[u8; 16]> = []
     if r.type_qname != "" && r.method != "" {
-        let types = mapper_types(db, r.type_qname.clone(), mut seen)?
+        let types = mapper_types(db, ask, r.type_qname.clone(), mut seen)?
         for tp in types {
             if tp.1 != "" && !seen.roots.contains(tp.1.clone()) { seen.roots.push(tp.1.clone()) }
-            for h in mapper_methods(db, tp.0, r.method.clone())? {
+            for h in mapper_methods(db, ask, tp.0, r.method.clone())? {
                 if !out.contains(h) { out.push(h) }
             }
         }

@@ -180,11 +180,14 @@ fn touched(mut e: Edit, out: str, checked: bool, inputs: [str], digests: Map<str
     for i in inputs { if !is_facts(i) && digests.contains(i.clone()) && !lined.contains(i.clone()) { return all_because("$i is new") } }
     let db = bloody.sqlite.Db.open_read("${e.dir}/graph.db.part")?
     defer db.close_keep()?
+    db.exec("BEGIN")?
+    let ask = node_ask(db)?
+    defer ask.close()?
     let c = no_concern()
     for i in 1..e.lines.len() {
         let p = e.lines[i].split("\t")
         if p[0] == "" || p[0] == "file" { continue }
-        merge(mut c, line_touches(db, was, p)?)
+        merge(mut c, line_touches(ask, was, p)?)
     }
     let base = read_lines(made_for_path(out))?[0].clone()
     let f = files_touch(mut e, base, was)?
@@ -424,7 +427,7 @@ priv fn each_row(d: [u8], each: (str, [u8], [u8], [u8]) -> ()) fails { grafel.wi
 
 /// A line of graph.changed that is not about a file as a whole. A kind of node read as a whole concerns no part: the
 /// matching after the parts reads it. A key that no part has noted concerns only that matching.
-priv fn line_touches(db: bloody.sqlite.Db, was: Before, p: [str]) -> Concern needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn line_touches(ask: NodeAsk, was: Before, p: [str]) -> Concern needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     match p[0] {
         "link" | "linkline" => {
             if p[3] == "3" || p[3] == "4" {
@@ -440,7 +443,7 @@ priv fn line_touches(db: bloody.sqlite.Db, was: Before, p: [str]) -> Concern nee
             if p[0] == "line" || p[2] != "4" { return no_concern() }
             if was.followed.contains(p[1]) { return part_because("a function that was followed changed", "followed ${p[1]}") }
             let id = std.text.parse_i64(p[1]) ?? 0
-            if identity(db, id)? is .Some(x) { if was.wanted.contains(grafel.wire.hex(x)) { return part_because("a function that was missing is there", "wanted ${grafel.wire.hex(x)}") } }
+            if identity(ask, id)? is .Some(x) { if was.wanted.contains(grafel.wire.hex(x)) { return part_because("a function that was missing is there", "wanted ${grafel.wire.hex(x)}") } }
             let path = p[3].clone()
             for r in was.roots { if path == r || r == "" || (r.ends_with("/") && path.starts_with(r)) { return part_because("a function came or went where all were taken", "root $path") } }
             no_concern()

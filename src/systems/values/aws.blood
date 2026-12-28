@@ -522,7 +522,7 @@ fn aws_setting_res(service: str, path: str, folder: str, mut named: Map<str, ANa
     let .Some(r) = named.get_view(key) else { return Res { id: [0u8; 16], sub: sub.clone(), name: name.clone() } }
     Res { id: r.id, sub: r.sub.clone(), name: r.name.clone() }
 }
-pub fn aws_values(root: str, db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
+pub fn aws_values(root: str, db: bloody.sqlite.Db, ask: grafel.steps.NodeAsk, cdk_e: [u8], cdk_l: [u8], r: AwsRules, facts: Vec<AwsFact>) -> AwsOut
     needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, grafel.wire.Corrupt } {
     // Files whose absolute line stands in a link: `also` names places.
     let placed: Set<str> = Set.new()
@@ -588,7 +588,7 @@ pub fn aws_values(root: str, db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: 
         let from_id = if ident.contains(src) {
             ident.get_cloned(src) ?? [0u8; 16]
         } else {
-            match grafel.steps.identity(db, src)? {
+            match grafel.steps.identity(ask, src)? {
                 .Some(h) => { ident.insert(src, h); h },
                 .None => continue,
             }
@@ -604,7 +604,7 @@ pub fn aws_values(root: str, db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: 
         let line = if src != f.origin { f.line } else if f.call_line > 0 { f.call_line } else { f.line }
         let src_line: u32 = 0
         let in_function = false
-        if grafel.steps.node_row(db, src)? is .Some(r) {
+        if grafel.steps.node_row(ask, src)? is .Some(r) {
             src_line = r.line
             in_function = r.kind == 4
         }

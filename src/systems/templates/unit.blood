@@ -192,6 +192,9 @@ fn tpl_write(root: str, dir: str, out: str, names: [str]) -> grafel.steps.Seen
     seen.facts.push("template".clone())
     let db = bloody.sqlite.Db.open_read("$dir/graph.db.part")?
     defer db.close_keep()?
+    db.exec("BEGIN")?
+    let ask = grafel.steps.node_ask(db)?
+    defer ask.close()?
     let comps = tpl_db_templates(db)?
     let sels = tpl_db_selectors(db)?
     let owners: Map<str, Vec<i64>> = []
@@ -257,7 +260,7 @@ fn tpl_write(root: str, dir: str, out: str, names: [str]) -> grafel.steps.Seen
                 for i in 0..list.len() {
                     let cid = list[i]
                     let cline = comp_line.get_cloned(cid) ?? 0
-                    if grafel.steps.identity(db, cid)? is .Some(cid_id) {
+                    if grafel.steps.identity(ask, cid)? is .Some(cid_id) {
                         let code = grafel.lean.link_line_code(cline, cline)
                         tpl_add_link(mut links, mut seen_links, cid_id, tid, "IMPORTS".clone(), code)
                     }
@@ -265,7 +268,7 @@ fn tpl_write(root: str, dir: str, out: str, names: [str]) -> grafel.steps.Seen
                 for u in grafel.documents.template_uses(t.clone()) {
                     if u.kind == grafel.documents.TAG || u.kind == grafel.documents.ATTRIBUTE || u.kind == grafel.documents.PIPE {
                         if tpl_pick(sel_map, sel_files, u.kind, u.name.clone(), rel.clone()) is .Some(cid) {
-                            if grafel.steps.identity(db, cid)? is .Some(target) {
+                            if grafel.steps.identity(ask, cid)? is .Some(target) {
                                 let code = grafel.lean.link_line_code(u.line, 0)
                                 tpl_add_link(mut links, mut seen_links, tid, target, "CREATES".clone(), code)
                             }
@@ -274,7 +277,7 @@ fn tpl_write(root: str, dir: str, out: str, names: [str]) -> grafel.steps.Seen
                         for i in 0..list.len() {
                             let cid = list[i]
                             if tpl_method_in(db, cid, u.name.clone(), mut seen)? is .Some(mid) {
-                                if grafel.steps.identity(db, mid)? is .Some(target) {
+                                if grafel.steps.identity(ask, mid)? is .Some(target) {
                                     let code = grafel.lean.link_line_code(u.line, 0)
                                     tpl_add_link(mut links, mut seen_links, tid, target, "CALLS".clone(), code)
                                 }
