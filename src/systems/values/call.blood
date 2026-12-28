@@ -167,10 +167,27 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
             }
         }
     }
+    if k == KIND_CALL && (name == "fromHttpUrl" || name == "fromPath" || name == "fromUriString" || name == "fromUri") {
+        let k0 = tree_kids(at(mut ld, ix, fsi).tree, n)
+        if k0.len() > 0 && k0[0] != NO_KID {
+            let d0 = match dotted(at(mut ld, ix, fsi).tree, k0[0]) { .Some(x) => x, .None => "".clone() }
+            if last_part(d0, ".") == "UriComponentsBuilder" {
+                let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+                let addr = if pos.len() > 0 { pos[0] } else { s(mut st.vs, "") }
+                let tag = ext(mut st.vs, "uribuilder")
+                return inst(mut st.vs, tag, addr)
+            }
+        }
+    }
     if k == KIND_CALL {
         if offer_ctor(mut st, ix, mut ld, tails, n, fsi, fi, d) is .Some(v) { return v }
     }
     if k == KIND_NEW {
+        if name == "StringBuilder" || name == "StringBuffer" {
+            let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+            if pos.len() > 0 { return pos[0] }
+            return s(mut st.vs, "")
+        }
         if (name == "RestTemplate" || name == "TestRestTemplate") && imports_match(at(mut ld, ix, fsi), name) {
             let tag = ext(mut st.vs, "resttemplate")
             return inst(mut st.vs, tag, obj(mut st.vs, []))
@@ -315,6 +332,25 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
             }
         }
     }
+    if recv != NO_KID && builder_method_name(name.clone()) {
+        let rv = ev(mut st, ix, mut ld, tails, recv, fsi, fi, d + 1)
+        if val_kind(st.vs, rv) == K_INST {
+            let btag = val_child(st.vs, rv, 0)
+            if val_kind(st.vs, btag) == K_EXT && text_at(st.vs, val_a(st.vs, btag)) == "uribuilder" {
+                let baddr = val_child(st.vs, rv, 1)
+                if name == "toUriString" || name == "toUri" || name == "toUrl" || name == "uriString" { return baddr }
+                if name == "path" || name == "pathSegment" {
+                    let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+                    if pos.len() > 0 {
+                        let joined = cat(mut st.vs, [baddr, pos[0]])
+                        let tg = ext(mut st.vs, "uribuilder")
+                        return inst(mut st.vs, tg, joined)
+                    }
+                }
+                return rv
+            }
+        }
+    }
     if is_env_call(name) {
         let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
         if pos.len() > 0 && val_kind(st.vs, pos[0]) == K_S {
@@ -368,6 +404,11 @@ pub fn evcall(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Ve
             }
             return cat(mut st.vs, out.view_of())
         }
+    }
+    if recv != NO_KID && name == "create" && dotted(at(mut ld, ix, fsi).tree, recv) is .Some(ds)
+        && last_part(ds, ".") == "URI" {
+        let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)
+        if pos.len() > 0 { return pos[0] }
     }
     if recv != NO_KID && (name == "concat" || name == "JoinPath") {
         let (pos, _) = args(mut st, ix, mut ld, tails, n, fsi, fi, d)

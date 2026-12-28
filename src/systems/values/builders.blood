@@ -1,0 +1,127 @@
+/// Addresses built with StringBuilder and UriComponentsBuilder.
+namespace grafel.values
+
+fn is_builder_new(t: Tree, n: u32) -> bool {
+    if n == NO_KID || tree_kind(t, n) != KIND_NEW { return false }
+    let nm = tree_name(t, n)
+    nm == "StringBuilder" || nm == "StringBuffer"
+}
+
+fn node_before(t: Tree, a: u32, b: u32) -> bool {
+    if a == NO_KID || b == NO_KID { return false }
+    let la = t.nodes[a.to_u64()].line
+    let lb = t.nodes[b.to_u64()].line
+    if la != lb { return la < lb }
+    a < b
+}
+
+fn append_args_into(t: Tree, n: u32, var_name: str, mut out: Vec<u32>) -> bool {
+    if n == NO_KID || tree_kind(t, n) != KIND_CALL || tree_name(t, n) != "append" { return false }
+    let kids = tree_kids(t, n)
+    if kids.len() < 2 { return false }
+    let recv = kids[0]
+    let ok = if tree_kind(t, recv) == KIND_NAME && tree_name(t, recv) == var_name {
+        true
+    } else {
+        append_args_into(t, recv, var_name, mut out)
+    }
+    if !ok { return false }
+    for i in 1..kids.len() {
+        if kids[i] != NO_KID { out.push(kids[i]) }
+    }
+    true
+}
+
+fn builder_body(t: Tree, fnode: u32) -> u32 {
+    for c in tree_kids(t, fnode) {
+        if c != NO_KID && tree_kind(t, c) == KIND_OTHER && tree_aux(t, c) == "body" { return c }
+    }
+    NO_KID
+}
+
+fn builder_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, d: u32, node: u32, var_name: str, move states: Vec<u32>,
+    def_node: u32, anchor: u32) -> Vec<u32> needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    if node == NO_KID { return states }
+    let tr = at(mut ld, ix, fsi).tree
+    if anchor != NO_KID && node_before(tr, anchor, node) { return states }
+    let k = tree_kind(tr, node)
+    if k == KIND_FUNCTION || k == KIND_CLASS { return states }
+    if k == KIND_CALL {
+        let args: Vec<u32> = []
+        if append_args_into(tr, node, var_name, mut args) {
+            if def_node != NO_KID && node_before(tr, node, def_node) { return states }
+            let cur = states
+            for a in args {
+                let av = ev(mut st, ix, mut ld, tails, a, fsi, fi, d + 1)
+                let next: Vec<u32> = []
+                for s in cur { next.push(cat(mut st.vs, [s, av])) }
+                cur = next
+            }
+            return cur
+        }
+    }
+    if k == KIND_OTHER && tree_aux(tr, node).starts_with("if ") {
+        let kids = tree_kids(tr, node)
+        if kids.len() < 2 { return states }
+        let then_states = builder_walk(mut st, ix, mut ld, tails, fsi, fi, d, kids[1], var_name, states.clone(), def_node, anchor)
+        let else_states = if kids.len() > 2 {
+            builder_walk(mut st, ix, mut ld, tails, fsi, fi, d, kids[2], var_name, states.clone(), def_node, anchor)
+        } else { states.clone() }
+        // One of the two goes on, so that a method with many conditions keeps one text and not two for each.
+        let both = then_states
+        for s in else_states { both.push(s) }
+        return [builder_pick(mut st.vs, both)]
+    }
+    let cur = states
+    for c in tree_kids(tr, node) {
+        if c != NO_KID {
+            cur = builder_walk(mut st, ix, mut ld, tails, fsi, fi, d, c, var_name, move cur, def_node, anchor)
+        }
+    }
+    cur
+}
+
+fn longest_path(mut vs: Values, v: u32) -> str {
+    let exps = expand(mut vs, v)
+    let best = ""
+    for toks in exps {
+        let (p, _) = path_of(toks.view_of())
+        if p.len() > best.len() { best = p }
+    }
+    best
+}
+
+fn builder_pick(mut vs: Values, vals: Vec<u32>) -> u32 {
+    if vals.len() == 0 { return undef(mut vs) }
+    let best = vals[0]
+    let best_path = longest_path(mut vs, best)
+    for i in 1..vals.len() {
+        let p = longest_path(mut vs, vals[i])
+        if p.len() > best_path.len() {
+            best = vals[i]
+            best_path = p
+        }
+    }
+    best
+}
+
+fn builder_with_appends(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
+    fsi: u32, fi: u32, d: u32, var_name: str, initial: u32, def_node: u32, anchor: u32) -> u32
+    needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let fnode = at(mut ld, ix, fsi).fns[fi.to_u64()].node
+    if fnode == NO_KID { return initial }
+    let start = builder_body(at(mut ld, ix, fsi).tree, fnode)
+    if start == NO_KID { return initial }
+    let states: Vec<u32> = [initial]
+    let out = builder_walk(mut st, ix, mut ld, tails, fsi, fi, d, start, var_name, move states, def_node, anchor)
+    builder_pick(mut st.vs, out)
+}
+
+fn builder_method_name(name: str) -> bool {
+    name == "queryParam" || name == "queryParams" || name == "replaceQueryParam"
+        || name == "replaceQueryParams" || name == "queryParamIfPresent"
+        || name == "encode" || name == "build" || name == "buildAndExpand"
+        || name == "uriVariables" || name == "toUriString" || name == "toUri"
+        || name == "toUrl" || name == "uriString" || name == "path" || name == "pathSegment"
+}

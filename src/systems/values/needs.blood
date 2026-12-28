@@ -174,14 +174,13 @@ fn needs_join_segs(segs: [str], from: u64) -> str {
     for i in from..segs.len() { out.push(segs[i].clone()) }
     if out.len() == 0 { "/".clone() } else { std.text.join(out, "/") }
 }
-/// A gateway puts the name of the service in front, and a document does not know it: `left` has to name the folder of the document.
+/// A gateway puts the name of the service in front, and the service does not know it: `left` has to name a folder of the offer.
 fn needs_prefix_fits(o: Offer, left: [str]) -> bool {
-    if !o.described { return true }
     let file = grafel.syntax.ascii_lower(o.file.clone())
     let named = false
     for s in left {
         let version = s.len() >= 2 && s.byte(0) == 'v' && s.byte(1) >= '0' && s.byte(1) <= '9'
-        if s == "{}" || s == "api" || version { continue }
+        if s == "{}" || s == "api" || s == "internal" || version { continue }
         named = true
         if file.contains(grafel.syntax.ascii_lower(s.clone())) { return true }
     }

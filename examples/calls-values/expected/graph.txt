@@ -118,6 +118,46 @@ UsersDao.FindUser -READS-> QAQueue  :25
 UsersDao.UpdateUser -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.UpdateItemWithContext  :31
 UsersDao.UpdateUser -WRITES-> ClosedMonths  :30
 UsersDao.UpdateUser -WRITES-> QAQueue  :30
+VisitClient.appendIf -CALLS-> outside ext:java.lang.StringBuilder.append  :50
+VisitClient.appendIf -CALLS-> outside ext:java.lang.StringBuilder.toString  :55
+VisitClient.appendIf -CALLS-> outside ext:org.springframework.web.client.RestTemplate.exchange  :55
+VisitClient.appendIf -REQUESTS-> http:GET:/items/longer/path  :47
+VisitClient.call -CALLS-> outside ext:org.springframework.web.client.RestTemplate.exchange  :39
+VisitClient.callMethod -CALLS-> outside ext:org.springframework.web.client.RestTemplate.exchange  :76
+VisitClient.complete -CALLS-> VisitConfig.getVisitUrl  :30
+VisitClient.complete -CALLS-> outside ext:java.lang.String.format  :30
+VisitClient.complete -CALLS-> outside ext:java.net.URI.create  :30
+VisitClient.complete -CALLS-> outside ext:org.springframework.web.client.RestTemplate.exchange  :31
+VisitClient.complete -REQUESTS-> http:PUT:/assessment/{}/complete  :29
+VisitClient.formatMiddle -CALLS-> outside ext:java.lang.String.format  :59
+VisitClient.formatMiddle -CALLS-> outside ext:org.springframework.web.client.RestTemplate.exchange  :60
+VisitClient.formatMiddle -REQUESTS-> http:GET:/x/{}/y  :58
+VisitClient.java -IMPORTS-> outside ext:com.fasterxml.jackson.databind.node.ObjectNode  :1
+VisitClient.java -IMPORTS-> outside ext:java.net.URI  :1
+VisitClient.java -IMPORTS-> outside ext:org.springframework.http.HttpMethod  :1
+VisitClient.java -IMPORTS-> outside ext:org.springframework.web.client.RestTemplate  :1
+VisitClient.java -IMPORTS-> outside ext:org.springframework.web.util.UriComponentsBuilder  :1
+VisitClient.manyConditions -CALLS-> VisitClient.log  :82
+VisitClient.manyConditions -CALLS-> outside ext:java.lang.StringBuilder.append  :122
+VisitClient.manyConditions -CALLS-> outside ext:java.lang.StringBuilder.toString  :123
+VisitClient.manyConditions -CALLS-> outside ext:org.springframework.web.client.RestTemplate.exchange  :123
+VisitClient.manyConditions -REQUESTS-> http:GET:/many/conditions  :80
+VisitClient.open -CALLS-> outside ext:org.springframework.web.client.RestTemplate.exchange  :64
+VisitClient.report -CALLS-> VisitClient.call  :35
+VisitClient.report -REQUESTS-> http:POST:/reports/visit  :34
+VisitClient.reportMethod -CALLS-> VisitClient.callMethod  :68
+VisitClient.reportMethod -REQUESTS-> http:POST:/reports/visit  :67
+VisitClient.reportPut -CALLS-> VisitClient.callMethod  :72
+VisitClient.reportPut -REQUESTS-> http:PUT:/reports/visit  :71
+VisitClient.search -CALLS-> outside ext:java.lang.String.trim  :24
+VisitClient.search -CALLS-> outside ext:java.lang.StringBuilder.append  :25
+VisitClient.search -CALLS-> outside ext:java.lang.StringBuilder.toString  :26
+VisitClient.search -CALLS-> outside ext:org.springframework.web.client.RestTemplate.exchange  :26
+VisitClient.search -REQUESTS-> http:POST:/company/search  :23
+VisitClient.types -CALLS-> outside ext:org.springframework.web.client.RestTemplate.exchange  :44
+VisitClient.types -CALLS-> outside ext:org.springframework.web.util.UriComponentsBuilder.fromHttpUrl  :43
+VisitClient.types -CALLS-> outside ext:org.springframework.web.util.UriComponentsBuilder.toUriString  :44
+VisitClient.types -REQUESTS-> http:GET:/types  :42
 Write -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.PutItem  :21
 Write -WRITES-> QAQueue  :21
 api-alias.ts -IMPORTS-> outside ext:@/api-client  :1
@@ -172,6 +212,8 @@ ddb.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb  :1
 deleteAll -CALLS-> outside ext:github.com/aws/aws-sdk-go-v2/service/dynamodb.Client.BatchWriteItem  :15
 deleteAll -WRITES-> Fax  :15
 endpoint http:GET:/api/orders  -:0
+endpoint http:GET:/items/longer/path  -:0
+endpoint http:GET:/many/conditions  -:0
 endpoint http:GET:/r4/Location  -:0
 endpoint http:GET:/r4/Guest  -:0
 endpoint http:GET:/r4/for  -:0
@@ -181,6 +223,12 @@ endpoint http:GET:/r4/kinds/delta  -:0
 endpoint http:GET:/r4/kinds/gamma  -:0
 endpoint http:GET:/r4/orders  -:0
 endpoint http:GET:/r4/while  -:0
+endpoint http:GET:/types  -:0
+endpoint http:GET:/x/{}/y  -:0
+endpoint http:POST:/company/search  -:0
+endpoint http:POST:/reports/visit  -:0
+endpoint http:PUT:/assessment/{}/complete  -:0
+endpoint http:PUT:/reports/visit  -:0
 events -PASSES_NAME-> StreamFn  :28
 extraItems -CALLS-> outside ext:@aws-sdk/client-dynamodb.DynamoDBClient.send  :22
 extraItems -WRITES-> BatchFilled  :22
@@ -351,6 +399,15 @@ fact TwoTable origin = named
 fact TwoTable qname = cdk:name:table:TwoTable
 fact UsersDao.FindUser file = go/data/users.go
 fact UsersDao.UpdateUser file = go/data/users.go
+fact VisitClient.call calls left out = 1
+fact VisitClient.callMethod calls left out = 1
+fact VisitClient.complete base = {}
+fact VisitClient.manyConditions base = {}
+fact VisitClient.report base = {}
+fact VisitClient.reportMethod base = {}
+fact VisitClient.reportPut base = {}
+fact VisitClient.types base = {}
+fact VisitClient.types calls left out = 1
 fact Write file = go/data/users.go
 fact Write for = Qa2Fn,QaFn
 fact WriteParamTable origin = named
@@ -433,6 +490,12 @@ field Store.bucket: string  :22
 field Store.client: *s3.Client  :21
 field UsersDao.Client: *dynamodb.Client  :11
 field UsersDao.TableName: string  :12
+field VisitClient.BASE_URL: String  :9
+field VisitClient.base: String  :9
+field VisitClient.config: VisitConfig  :9
+field VisitClient.host: String  :9
+field VisitClient.restTemplate: RestTemplate  :9
+field VisitConfig.visitUrl: String  :3
 field api-client.ts.api: -  :0
 field app.ts.app: -  :0
 field app.ts.closed: -  :0
@@ -470,6 +533,8 @@ file ListenerTest.java  -:0  [com.acme.web]
 file Names.java  -:0  [aaa]
 file Names.java  -:0  [com.acme]
 file QueueConfiguration.java  -:0  [com.acme.web]
+file VisitClient.java  -:0  [com.acme.web]
+file VisitConfig.java  -:0  [com.acme.web]
 file __init__.py  -:0
 file api-alias.ts  -:0
 file api-client.ts  -:0
@@ -557,6 +622,21 @@ function Store.headField  go/cmd/invoke/main.go:29
 function Store.headParam  go/cmd/invoke/main.go:25
 function UsersDao.FindUser  go/data/users.go:24
 function UsersDao.UpdateUser  go/data/users.go:29
+function VisitClient.VisitClient  java/src/main/java/com/acme/web/VisitClient.java:16  [RestTemplate;VisitConfig;String;String]
+function VisitClient.appendIf  java/src/main/java/com/acme/web/VisitClient.java:47  [boolean]
+function VisitClient.call  java/src/main/java/com/acme/web/VisitClient.java:38  [ObjectNode;String]
+function VisitClient.callMethod  java/src/main/java/com/acme/web/VisitClient.java:75  [ObjectNode;String;HttpMethod]
+function VisitClient.complete  java/src/main/java/com/acme/web/VisitClient.java:29  [String]
+function VisitClient.formatMiddle  java/src/main/java/com/acme/web/VisitClient.java:58  [String]
+function VisitClient.log  java/src/main/java/com/acme/web/VisitClient.java:126  [int]
+function VisitClient.manyConditions  java/src/main/java/com/acme/web/VisitClient.java:80  [int]
+function VisitClient.open  java/src/main/java/com/acme/web/VisitClient.java:63  [String]
+function VisitClient.report  java/src/main/java/com/acme/web/VisitClient.java:34  [ObjectNode]
+function VisitClient.reportMethod  java/src/main/java/com/acme/web/VisitClient.java:67  [ObjectNode]
+function VisitClient.reportPut  java/src/main/java/com/acme/web/VisitClient.java:71  [ObjectNode]
+function VisitClient.search  java/src/main/java/com/acme/web/VisitClient.java:23
+function VisitClient.types  java/src/main/java/com/acme/web/VisitClient.java:42
+function VisitConfig.getVisitUrl  java/src/main/java/com/acme/web/VisitConfig.java:6
 function Write  go/data/users.go:20
 function batchGetInline  go/cmd/maps/main.go:12
 function batchGetParam  go/cmd/maps/main.go:16
@@ -938,6 +1018,8 @@ type QueueConfiguration  java/src/main/java/com/acme/web/QueueConfiguration.java
 type Repo  py/handler.py:12
 type Store  go/cmd/invoke/main.go:20
 type UsersDao  go/data/users.go:10
+type VisitClient  java/src/main/java/com/acme/web/VisitClient.java:9
+type VisitConfig  java/src/main/java/com/acme/web/VisitConfig.java:3
 type key  infra/app.ts:11
 users.go -IMPORTS-> outside ext:context  :1
 users.go -IMPORTS-> outside ext:github.com/aws/aws-sdk-go-v2/aws  :1

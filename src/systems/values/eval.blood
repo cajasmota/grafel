@@ -456,6 +456,7 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                 let tr = ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree
                 let loops = ld.ms[ld.slot[fsi.to_u64()].to_u64()].loops.view_of()
                 let ek = tree_kind(tr, e)
+                let is_b = is_builder_new(tr, e)
                 if ek != KIND_FUNCTION && ek != KIND_CLASS && !before_or_loop(tr, loops, e, anchor) { continue }
                 if ek == KIND_FUNCTION && ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x < 0 {
                     let xi = 0 - ld.ms[ld.slot[fsi.to_u64()].to_u64()].tree.nodes[e.to_u64()].x.to_i64() - 1
@@ -464,6 +465,9 @@ fn lookup_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), V
                     v = cls(mut st.vs, fsi, name)
                 } else {
                     v = ev(mut st, ix, mut ld, tails, e, fsi, sc, d + 1)
+                    if is_b {
+                        v = builder_with_appends(mut st, ix, mut ld, tails, fsi, ai, d, name.clone(), v, e, anchor)
+                    }
                 }
                 for qi in 0..path.len() {
                     let q = path[qi].clone()
