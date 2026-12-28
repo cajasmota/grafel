@@ -284,6 +284,7 @@ fn xml_name(name: str) -> bool {
 pub fn read(name: str, bytes: [u8]) -> Tree fails { Bad } {
     if name.ends_with(".json") { return read_json(bytes)? }
     if name.ends_with(".yaml") || name.ends_with(".yml") { return read_yaml(bytes)? }
+    if name.ends_with(".html") || name.ends_with(".htm") { return read_html(bytes)? }
     if xml_name(name) { return read_xml(bytes)? }
     fail Bad { line: 1, reason: "unknown file type" }
 }

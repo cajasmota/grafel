@@ -1,0 +1,116 @@
+/// HTML and Angular/Ionic templates into grafel.documents.Tree.
+namespace grafel.documents
+
+fn html_void(name: str) -> bool {
+    let l = xlower(name)
+    l == "area" || l == "base" || l == "br" || l == "col" || l == "embed" || l == "hr"
+        || l == "img" || l == "input" || l == "link" || l == "meta" || l == "source"
+        || l == "track" || l == "wbr"
+}
+
+fn parse_close_html(mut p: Xp, open_raw: str, open_line: u32) fails { Bad } {
+    let ln = p.line
+    p.at += 2
+    let raw = parse_name(mut p, ln)?
+    xskip_ws(mut p)
+    if p.at >= p.b.len() || p.b[p.at] != '>' { fail xbad(open_line, "unclosed tag") }
+    p.at += 1
+    if raw != open_raw { fail xbad(ln, "mismatched closing tag") }
+}
+
+fn parse_element_html(mut p: Xp) -> u32 fails { Bad } {
+    let ln = p.line
+    p.at += 1
+    let raw = parse_name(mut p, ln)?
+    let n = add_node(mut p.t, MAP, ln)
+    p.t.key[n.to_u64()] = intern(mut p.t, raw.clone())
+    let empty = false
+    let attrs_done = false
+    while !attrs_done {
+        xskip_ws(mut p)
+        if p.at >= p.b.len() { fail xbad(ln, "unclosed tag") }
+        let c = p.b[p.at]
+        if c == '>' {
+            p.at += 1
+            attrs_done = true
+        } else if c == '/' {
+            if p.at + 1 < p.b.len() && p.b[p.at + 1] == '>' {
+                p.at += 2
+                attrs_done = true
+                empty = true
+            } else {
+                fail xbad(ln, "bad tag")
+            }
+        } else {
+            let an = parse_name(mut p, ln)?
+            let val = ""
+            xskip_ws(mut p)
+            if p.at < p.b.len() && p.b[p.at] == '=' {
+                p.at += 1
+                xskip_ws(mut p)
+                if p.at >= p.b.len() { fail xbad(ln, "unclosed tag") }
+                let q = p.b[p.at]
+                if q == '"' || q == '\'' {
+                    p.at += 1
+                    val = read_attr_value(mut p, q, ln)?
+                } else {
+                    val = read_attr_value(mut p, 0, ln)?
+                }
+            }
+            let attr = add_node(mut p.t, TEXT, ln)
+            p.t.key[attr.to_u64()] = intern(mut p.t, "@$an")
+            p.t.text[attr.to_u64()] = intern(mut p.t, val)
+            append_child(mut p.t, n, attr)
+        }
+    }
+    if empty || html_void(raw) { return n }
+    let tb = std.bytes.Bytes.new()
+    while true {
+        if p.at >= p.b.len() { fail xbad(ln, "unclosed tag") }
+        if p.b[p.at] == '<' && x_tag_start(p.b.view_of(), p.at) {
+            if p.at + 1 < p.b.len() && p.b[p.at + 1] == '/' {
+                flush_text(mut p, n, ln, mut tb)
+                parse_close_html(mut p, raw, ln)?
+                return n
+            } else if xstarts(p.b.view_of(), p.at, "<!--") {
+                skip_comment(mut p)?
+            } else if xstarts(p.b.view_of(), p.at, "<![CDATA[") {
+                read_cdata(mut p, mut tb, false)?
+            } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '!' {
+                skip_decl(mut p)?
+            } else {
+                flush_text(mut p, n, ln, mut tb)
+                let child = parse_element_html(mut p)?
+                append_child(mut p.t, n, child)
+            }
+        } else {
+            read_text_until_tag(mut p, mut tb, true)?
+        }
+    }
+    n
+}
+
+pub fn read_html(bytes: [u8]) -> Tree fails { Bad } {
+    let b = decode_input(bytes)?
+    try { std.text.from_utf8_slice(b.view_of())? } catch { std.Malformed { .. } => fail xbad(1, "not UTF-8") }
+    let t = Tree.new()
+    let p = Xp { b, at: 0, line: 1, t }
+    while true {
+        xskip_ws(mut p)
+        if p.at >= p.b.len() { break }
+        if p.b[p.at] != '<' { fail xbad(p.line, "text outside element") }
+        if xstarts(p.b.view_of(), p.at, "<!--") {
+            skip_comment(mut p)?
+        } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '?' {
+            skip_pi(mut p)?
+        } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '!' {
+            skip_decl(mut p)?
+        } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '/' {
+            fail xbad(p.line, "unexpected closing tag")
+        } else {
+            let el = parse_element_html(mut p)?
+            append_child(mut p.t, 0, el)
+        }
+    }
+    p.t
+}

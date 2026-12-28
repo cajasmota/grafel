@@ -1,0 +1,71 @@
+namespace grafel.documents
+
+test "HTML template with Angular attributes and void br" {
+    let t = read_html(std.bytes.of_str(r#"<ion-list no-margin>
+  <button ion-item *ngIf="showItem('Edit')" (click)="onAction('edit');" [disabled]="busy">
+    <br><span>{{ 'Edit' | translate }}</span>
+  </button>
+  <app-date-picker [(ngModel)]="from"></app-date-picker>
+</ion-list>"#))?
+    let want = std.text.join([
+        "-  :1",
+        "  ion-list:  :1",
+        "    @no-margin:  :1",
+        "    button:  :2",
+        "      @ion-item:  :2",
+        "      @*ngIf: showItem('Edit')  :2",
+        "      @(click): onAction('edit');  :2",
+        "      @[disabled]: busy  :2",
+        "      br:  :3",
+        "      span:  :3",
+        "        #text: {{ 'Edit' | translate }}  :3",
+        "    app-date-picker:  :5",
+        "      @[(ngModel)]: from  :5",
+    ], "\n")
+    assert render(t) == want
+}
+
+test "HTML edge cases: void tags, quotes, comments and CDATA" {
+    let t = read_html(std.bytes.of_str(r#"<!DOCTYPE html>
+<!-- top comment -->
+<root-card #ref *ngIf="ok && a < b" (click)='go("x")' [disabled]=bare data-flag @decor .dot :ns>
+  <area><base><br><col><embed><hr><img><input><link><meta><source><track><wbr>
+  <colgroup><span>inside</span></colgroup>
+  <!-- child <tag> comment -->
+  <![CDATA[<ignored> &amp; ]]>
+  <p>{{ a < b }} &amp; &#65; &lt;tag&gt;</p>
+  <custom/>
+</root-card>"#))?
+    let want = std.text.join([
+        "-  :1",
+        "  root-card:  :3",
+        "    @#ref:  :3",
+        "    @*ngIf: ok && a < b  :3",
+        "    @(click): go(\"x\")  :3",
+        "    @[disabled]: bare  :3",
+        "    @data-flag:  :3",
+        "    @@decor:  :3",
+        "    @.dot:  :3",
+        "    @:ns:  :3",
+        "    area:  :4",
+        "    base:  :4",
+        "    br:  :4",
+        "    col:  :4",
+        "    embed:  :4",
+        "    hr:  :4",
+        "    img:  :4",
+        "    input:  :4",
+        "    link:  :4",
+        "    meta:  :4",
+        "    source:  :4",
+        "    track:  :4",
+        "    wbr:  :4",
+        "    colgroup:  :5",
+        "      span:  :5",
+        "        #text: inside  :5",
+        "    p:  :8",
+        "      #text: {{ a < b }} & A <tag>  :8",
+        "    custom:  :9",
+    ], "\n")
+    assert render(t) == want
+}

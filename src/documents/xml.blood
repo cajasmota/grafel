@@ -148,6 +148,12 @@ fn xstarts(bytes: [u8], at: u64, word: str) -> bool {
     true
 }
 
+fn x_tag_start(bytes: [u8], at: u64) -> bool {
+    if at + 1 >= bytes.len() { return false }
+    let c = bytes[at + 1]
+    c == '/' || c == '!' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
 fn skip_comment(mut p: Xp) fails { Bad } {
     let ln = p.line
     p.at += 4
@@ -208,7 +214,7 @@ fn skip_decl(mut p: Xp) fails { Bad } {
     fail xbad(ln, "unterminated declaration")
 }
 
-fn read_cdata(mut p: Xp, mut out: std.bytes.Bytes) fails { Bad } {
+fn read_cdata(mut p: Xp, mut out: std.bytes.Bytes, keep: bool) fails { Bad } {
     let ln = p.line
     p.at += 9
     while p.at < p.b.len() {
@@ -217,7 +223,7 @@ fn read_cdata(mut p: Xp, mut out: std.bytes.Bytes) fails { Bad } {
             return
         }
         if p.b[p.at] == '\n' { p.line += 1 }
-        out.push_byte(p.b[p.at])
+        if keep { out.push_byte(p.b[p.at]) }
         p.at += 1
     }
     fail xbad(ln, "unterminated CDATA")
@@ -291,9 +297,10 @@ fn decode_entity(raw: str) -> Option<str> {
     .None
 }
 
-fn read_text_until_tag(mut p: Xp, mut out: std.bytes.Bytes) fails { Bad } {
-    while p.at < p.b.len() && p.b[p.at] != '<' {
+fn read_text_until_tag(mut p: Xp, mut out: std.bytes.Bytes, stop_lt_before_tag: bool) fails { Bad } {
+    while p.at < p.b.len() {
         let c = p.b[p.at]
+        if c == '<' && (!stop_lt_before_tag || x_tag_start(p.b.view_of(), p.at)) { break }
         if c == '&' {
             let semi = entity_end(p.b.view_of(), p.at + 1)
             if semi != 0 {
@@ -316,9 +323,13 @@ fn read_attr_value(mut p: Xp, quote: u8, ln: u32) -> str fails { Bad } {
     let out = std.bytes.Bytes.new()
     while p.at < p.b.len() {
         let c = p.b[p.at]
-        if c == quote {
+        if quote != 0 && c == quote {
             p.at += 1
             return out.into_str_lossy()
+        }
+        if quote == 0 {
+            if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '>' { return out.into_str_lossy() }
+            if c == '/' && p.at + 1 < p.b.len() && p.b[p.at + 1] == '>' { return out.into_str_lossy() }
         }
         if c == '&' {
             let semi = entity_end(p.b.view_of(), p.at + 1)
@@ -336,6 +347,7 @@ fn read_attr_value(mut p: Xp, quote: u8, ln: u32) -> str fails { Bad } {
         out.push_byte(c)
         p.at += 1
     }
+    if quote == 0 { return out.into_str_lossy() }
     fail xbad(ln, "unclosed tag")
 }
 
@@ -417,7 +429,7 @@ fn parse_element(mut p: Xp) -> u32 fails { Bad } {
             } else if xstarts(p.b.view_of(), p.at, "<!--") {
                 skip_comment(mut p)?
             } else if xstarts(p.b.view_of(), p.at, "<![CDATA[") {
-                read_cdata(mut p, mut tb)?
+                read_cdata(mut p, mut tb, true)?
             } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '?' {
                 skip_pi(mut p)?
             } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '!' {
@@ -428,7 +440,7 @@ fn parse_element(mut p: Xp) -> u32 fails { Bad } {
                 append_child(mut p.t, n, child)
             }
         } else {
-            read_text_until_tag(mut p, mut tb)?
+            read_text_until_tag(mut p, mut tb, false)?
         }
     }
     n

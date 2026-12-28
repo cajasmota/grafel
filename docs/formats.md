@@ -769,6 +769,9 @@ What the text above left open, or what would have lost something.
 **Not changed:** `--one-process` (the same steps run in one process), `--no-calls` (the needs unit follows only HTTP needs, and the join), and `--cdk <folder>` (CDK's unit copies that folder's two files).
 
 
+## Documents (`src/documents/`)
+JSON, YAML, XML and HTML become one `grafel.documents.Tree`. Node 0 is a list of top-level nodes; a map or an element is a `MAP` whose key is its key or tag name, with children in order. An element's attributes are `TEXT` children keyed `@` plus the name with the value as their text (empty when there is none); its text is a `TEXT` child keyed `#text`, trimmed, at the element's line. HTML keeps tag and attribute names as written, including Angular `*`, `(`, `[`, `]`, `#`, `@`, `.`, `:` and capitals. `read_html(bytes)` treats the void elements (`area base br col embed hr img input link meta source track wbr`) as empty, takes unquoted, single- and double-quoted values, skips comments, doctypes and CDATA, and opens a tag on `<` only before a letter, `/` or `!`. `read` uses it for `.html` and `.htm` names.
+
 ## graph.db (`grafel index <root> <dir>`)
 A SQLite file, the graph: every question reads it. It is written by every `grafel index`. It holds
 the same nodes, fields, links and facts, as rows, and the tables of the files, their imports and their modules that the
