@@ -220,6 +220,7 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         else if out[i].k == 'M' { funcs.insert(std.text.from_utf8_lossy(out[i].a.clone()), true) }
     }
     let wraps: Vec<Wrap> = []
+    let fun_vals: Vec<(u32, Vec<u8>, Vec<u8>)> = []
     let total = t.count().to_u64()
     for j in 0..total {
         let n = j.to_u32()
@@ -230,6 +231,10 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         let val = grafel.extract.common.field_child(t, n, ids.f_value)
         if val == bloody.treesitter.NONE { continue }
         let name = txt(t, src, nm)
+        let vk = t.kind(val)
+        if vk == ids.arrow || vk == ids.fn_expr {
+            fun_vals.push((val, name.clone(), expr(ids, t, src, val, 0)))
+        }
         match build_wrap(ids, t, src, n, name, val) {
             .Some(w) => {
                 funcs.insert(std.text.from_utf8_lossy(w.name.clone()), true)
@@ -295,6 +300,9 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         if !drop { kept.push(r) }
     }
     out = kept
+    for fv in move fun_vals {
+        out.push(grafel.wire.Row { k: 'K', s: byte_start(t, fv.0).to_u32(), e: byte_end(t, fv.0).to_u32(), l: line_of(t, fv.0), el: 0, a: b"value".to_vec(), b: fv.1.clone(), c: fv.2.clone() })
+    }
     for w in wraps {
         out.push(fn_row(ids, t, src, w.decl, w.main_fn, w.name.clone()))
         let value_expr = expr(ids, t, src, w.value, 0)

@@ -1,9 +1,18 @@
-Header -CALLS-> themeSlice.reset  :5
-Header -CALLS-> themeSlice.switchTheme  :4
+Header -CALLS-> outside ext:react-redux.useSelector.useSelector  :7
+Header -CALLS-> themeSlice.reset  :6
+Header -CALLS-> themeSlice.switchTheme  :5
+Header -READS-> themeSlice  :7
+Header.jsx -IMPORTS-> outside ext:react-redux  :1
 Header.jsx -IMPORTS-> themeReducer.js  :1
 actions.js -IMPORTS-> counterSlice.js  :1
 applyTheme -CALLS-> themeSlice.switchTheme  :4
+combinedStore.js -CALLS-> outside ext:@reduxjs/toolkit.combineReducers.combineReducers  :5
+combinedStore.js -CALLS-> outside ext:@reduxjs/toolkit.configureStore.configureStore  :4
+combinedStore.js -IMPORTS-> extraSlice.js  :1
+combinedStore.js -IMPORTS-> outside ext:@reduxjs/toolkit  :1
 counterSlice.js -IMPORTS-> outside ext:@reduxjs/toolkit  :1
+defined.js -IMPORTS-> outside ext:react-redux  :1
+defined.js -IMPORTS-> selectors.js  :1
 direct.js -IMPORTS-> themeReducer.js  :1
 extra.js -IMPORTS-> extraSlice.js  :1
 extraSlice.js -IMPORTS-> outside ext:@reduxjs/toolkit  :1
@@ -15,23 +24,37 @@ fact useExtra calls left out = 2
 fact useLocal calls left out = 1
 fact useOther calls left out = 2
 field actions.js.bump: -  :0
+field combinedStore.js.combinedStore: -  :0
 field extraSlice.js.extraAction: -  :0
 field localSlice.js.tick: -  :0
 field otherSlice.js.poke: -  :0
+field storeA.js.storeA: -  :0
+field storeB.js.storeB: -  :0
 field themeReducer.js.resetTheme: -  :0
 field themeReducer.js.switchTheme: -  :0
 file Header.jsx  -:0
 file actions.js  -:0
+file combinedStore.js  -:0
 file counterSlice.js  -:0
+file defined.js  -:0
 file direct.js  -:0
 file extra.js  -:0
 file extraSlice.js  -:0
 file localSlice.js  -:0
+file nested.js  -:0
 file other.js  -:0
 file otherSlice.js  -:0
+file readCounter.js  -:0
+file readExtra.js  -:0
+file readLocal.js  -:0
+file readShared.js  -:0
+file selectors.js  -:0
+file store.js  -:0
+file storeA.js  -:0
+file storeB.js  -:0
 file themeReducer.js  -:0
 file useAction.js  -:0
-function Header  src/Header.jsx:3
+function Header  src/Header.jsx:4
 function applyTheme  src/direct.js:3
 function counterSlice  src/counterSlice.js:3
 function counterSlice.bump  src/counterSlice.js:6
@@ -43,6 +66,13 @@ function localSlice  src/localSlice.js:5
 function localSlice.tick  src/localSlice.js:8
 function otherSlice  src/otherSlice.js:3
 function otherSlice.poke  src/otherSlice.js:6
+function readCounter  src/readCounter.js:3
+function readDefined  src/defined.js:4
+function readExtra  src/readExtra.js:3
+function readLocal  src/readLocal.js:3
+function readNested  src/nested.js:3
+function readShared  src/readShared.js:3
+function selectTheme  src/selectors.js:1
 function themeSlice  src/themeReducer.js:3
 function themeSlice.reset  src/themeReducer.js:10
 function themeSlice.switchTheme  src/themeReducer.js:7
@@ -50,7 +80,35 @@ function useExtra  src/extra.js:3
 function useLocal  src/localSlice.js:16
 function useOther  src/other.js:3
 increase -CALLS-> counterSlice.bump  :4
+nested.js -IMPORTS-> outside ext:react-redux  :1
 other.js -IMPORTS-> otherSlice.js  :1
 otherSlice.js -IMPORTS-> outside ext:other-tools  :1
+readCounter -CALLS-> outside ext:react-redux.useSelector.useSelector  :4
+readCounter -READS-> counterSlice  :4
+readCounter.js -IMPORTS-> outside ext:react-redux  :1
+readDefined -CALLS-> outside ext:react-redux.useSelector.useSelector  :5
+readDefined -MAY_CALL-> selectTheme  :5
+readDefined -READS-> themeSlice  :5
+readExtra -CALLS-> outside ext:react-redux.useSelector.useSelector  :4
+readExtra -READS-> extraSlice  :4
+readExtra.js -IMPORTS-> outside ext:react-redux  :1
+readLocal -CALLS-> outside ext:react-redux.useSelector.useSelector  :4
+readLocal.js -IMPORTS-> outside ext:react-redux  :1
+readNested -CALLS-> outside ext:react-redux.useSelector.useSelector  :4
+readNested -READS-> themeSlice  :4
+readShared -CALLS-> outside ext:react-redux.useSelector.useSelector  :4
+readShared.js -IMPORTS-> outside ext:react-redux  :1
+store.js -CALLS-> outside ext:@reduxjs/toolkit.configureStore.configureStore  :5
+store.js -IMPORTS-> counterSlice.js  :1
+store.js -IMPORTS-> outside ext:@reduxjs/toolkit  :1
+store.js -IMPORTS-> themeReducer.js  :1
+storeA.js -CALLS-> outside ext:@reduxjs/toolkit.configureStore.configureStore  :5
+storeA.js -IMPORTS-> otherSlice.js  :1
+storeA.js -IMPORTS-> outside ext:@reduxjs/toolkit  :1
+storeA.js -IMPORTS-> themeReducer.js  :1
+storeB.js -CALLS-> outside ext:@reduxjs/toolkit.configureStore.configureStore  :5
+storeB.js -IMPORTS-> extraSlice.js  :1
+storeB.js -IMPORTS-> otherSlice.js  :1
+storeB.js -IMPORTS-> outside ext:@reduxjs/toolkit  :1
 themeReducer.js -IMPORTS-> outside ext:@reduxjs/toolkit  :1
 useAction.js -IMPORTS-> actions.js  :1

@@ -1,0 +1,23 @@
+# A store call names the object key that holds the map of state parts.
+- id: state-map
+  on: call
+  type: "@reduxjs/toolkit.configureStore"
+  method: configureStore
+  emit:
+    - {fact: state-map, value: reducer}
+
+# A root reducer call names the argument that holds the map of state parts.
+- id: state-combine
+  on: call
+  type: "@reduxjs/toolkit.combineReducers"
+  method: combineReducers
+  emit:
+    - {fact: state-combine, value: "0"}
+
+# A selector call names the argument that is a function whose first member of its parameter is the part.
+- id: state-selector
+  on: call
+  type: react-redux.useSelector
+  method: useSelector
+  emit:
+    - {fact: state-selector, value: "0"}

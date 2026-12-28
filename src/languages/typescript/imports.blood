@@ -119,6 +119,9 @@ priv fn emit_export(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
             out.push(add(ids, t, n, 'E', b"default", b"", txt(t, src, grafel.extract.common.field_child(t, d, ids.f_name))))
         } else if v != bloody.treesitter.NONE && t.kind(v) == ids.identifier {
             out.push(add(ids, t, n, 'E', b"default", b"", txt(t, src, v)))
+        } else if v != bloody.treesitter.NONE {
+            out.push(grafel.wire.Row { k: 'K', s: byte_start(t, v).to_u32(), e: byte_end(t, v).to_u32(), l: line_of(t, v), el: 0,
+                a: b"export_value".to_vec(), b: b"default".to_vec(), c: expr(ids, t, src, v, 0) })
         }
     }
 }

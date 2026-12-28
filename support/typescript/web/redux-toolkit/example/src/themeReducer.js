@@ -14,3 +14,5 @@ export const themeSlice = createSlice({
 });
 
 export const { switchTheme, reset: resetTheme } = themeSlice.actions;
+
+export default themeSlice.reducer;

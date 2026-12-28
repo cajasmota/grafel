@@ -1,5 +1,5 @@
 name: Redux Toolkit
 language: typescript
 type: web
-packages: ["@reduxjs/toolkit"]
+packages: ["@reduxjs/toolkit", "react-redux"]
 uses: []
