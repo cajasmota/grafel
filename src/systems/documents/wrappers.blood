@@ -21,7 +21,7 @@ fn cfn_wrapper_pick(rules: CfnRules, t: Tree, env: u32, ctx: CfnCtx) -> Option<(
     for i in 0..rules.wrappers.len() {
         let pat = rules.wrappers[i].clone()
         for vc in grafel.documents.children(t, env) {
-            let key = cfn_key_name(t, vc)
+            let key = grafel.documents.child_key(t, vc)
             if key == "" || !grafel.cdk.matches_setting(pat.clone(), key) { continue }
             let v = cfn_eval(t, vc, ctx, 0)
             return .Some((v.text.clone(), t.line[vc.to_u64()]))

@@ -44,13 +44,13 @@ fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, 
         let path = cfn_prop(t, ep, "Path", ctx).text
         let method = cfn_prop(t, ep, "Method", ctx).text
         let raw = if path == "" || path == "{}" { "/" } else if !path.starts_with("/") { "/${path}" } else { path.clone() }
-        let m = if method == "" || method == "{}" { "ANY" } else { cfn_upper(method.clone()) }
+        let m = if method == "" || method == "{}" { "ANY" } else { grafel.syntax.ascii_upper(method.clone()) }
         let path_norm = oa_norm_path(raw)
         let en = "http:${m}:${path_norm}"
         let eq = "cdk:${rel}:${en}"
         let eid = grafel.steps.entity_id("http_endpoint_definition", en.clone(), rel.clone(), eq.clone())
         let props: Vec<(str, str)> = [("app", rel.clone()), ("origin", "created"), ("when", "always"), ("stages", "-"), ("app_stages", "?"), ("path", en.clone())]
-        let key = grafel.steps.hex(eid)
+        let key = grafel.wire.hex(eid)
         if !seen_ent.contains(key.clone()) {
             seen_ent.insert(key, true)
             docs_put_entity(mut ents, "http_endpoint_definition", en.clone(), rel.clone(), eq, "route", t.line[ec.to_u64()], move props)
@@ -78,10 +78,10 @@ fn cfn_sam_event(t: Tree, rel: str, fnres: CfnRes, ename: str, espec: CfnEvent, 
         let kind = espec.kind.clone()
         let path = "${fnres.logical}/${ename}"
         let qname = "cdk:${rel}:${path}"
-        let gk = cfn_graph_kind(kind.clone())
+        let gk = grafel.emit.graph_kind(kind.clone())
         let id = grafel.steps.entity_id(gk, ename.clone(), rel.clone(), qname.clone())
         let props: Vec<(str, str)> = [("app", rel.clone()), ("origin", "created"), ("when", "always"), ("stages", "-"), ("app_stages", "?"), ("path", path.clone())]
-        let key = grafel.steps.hex(id)
+        let key = grafel.wire.hex(id)
         if !seen_ent.contains(key.clone()) {
             seen_ent.insert(key, true)
             docs_put_entity(mut ents, gk, ename.clone(), rel.clone(), qname, kind.clone(), t.line[ec.to_u64()], move props)

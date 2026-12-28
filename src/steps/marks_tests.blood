@@ -31,8 +31,8 @@ test "marks read back from syntax.marks are the marks of the frames, and one cha
     list.push(stored_of(b.view_of(), hb)?)
     let (_, back) = decode_marks(encode_marks(sum, list.clone()).view_of()) ?? (sum, [])
     assert back.len() == 2 && back[1].path == "b.ts"
-    assert hex(back[0].rows[0..16]) == hex(stored_of(a.view_of(), ha)?.rows[0..16])
-    assert hex(back[1].moved[0..16]) == hex(stored_of(b.view_of(), hb)?.moved[0..16])
+    assert grafel.wire.hex(back[0].rows[0..16]) == grafel.wire.hex(stored_of(a.view_of(), ha)?.rows[0..16])
+    assert grafel.wire.hex(back[1].moved[0..16]) == grafel.wire.hex(stored_of(b.view_of(), hb)?.moved[0..16])
     let old: Map<str, Stored> = []
     for s in move list { old.insert(s.path.clone(), move s) }
     let changed = frame_of("b.ts", "gamma")

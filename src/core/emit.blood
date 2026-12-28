@@ -3,6 +3,16 @@ namespace grafel.emit
 
 pub struct Entity { kind: str, name: str, file: str, qname: str, sub: str, line: u32, end: u32, props: Vec<(str, str)> = [] }
 
+/// The graph kind of a CDK or template resource kind.
+pub fn graph_kind(k: str) -> str {
+    match k {
+        "table" | "bucket" => "SCOPE.Datastore",
+        "queue" | "topic" | "event-bus" | "stream" | "delivery-stream" => "SCOPE.MessageTopic",
+        "route" => "http_endpoint_definition",
+        _ => "SCOPE.Component",
+    }
+}
+
 /// A handle to an entity that was emitted. Links take handles, never text, so they cannot dangle.
 @derive(Copy, Eq)
 pub struct Id { priv raw: [u8; 16] }

@@ -31,15 +31,6 @@ struct Cloud {
     patterns: Vec<(str, str)>
     subs: Vec<(str, str, str)>
 }
-fn aws_hex(x: [u8]) -> str {
-    let b = std.bytes.Bytes.new()
-    for v in x { b.push_hex(v.to_u64(), 2, .Lower) }
-    b.into_str_lossy()
-}
-fn aws_text_at(rec: [u8], mut k: u64) -> str fails { grafel.wire.Corrupt } {
-    let s = grafel.wire.get_str(rec, mut k)?
-    std.text.from_utf8_slice(rec[s.from..s.to]) ?? ""
-}
 struct Lk { from: str, to: str, kind: str, text: str, props: Map<str, str> }
 fn aws_read_link(rec: [u8]) -> Lk fails { grafel.wire.Corrupt } {
     let k: u64 = 32
@@ -57,35 +48,35 @@ fn aws_read_link(rec: [u8]) -> Lk fails { grafel.wire.Corrupt } {
     }
     let kind = std.text.from_utf8_slice(rec[ks.from..ks.to]) ?? ""
     let text = std.text.from_utf8_slice(rec[ts.from..ts.to]) ?? ""
-    Lk { from: aws_hex(rec[0..16]), to: aws_hex(rec[16..32]), kind, text, props }
+    Lk { from: grafel.wire.hex(rec[0..16]), to: grafel.wire.hex(rec[16..32]), kind, text, props }
 }
 fn read_cloud(ents: [u8], links: [u8]) -> Cloud fails { grafel.wire.Corrupt } {
     let c = Cloud { units: [], res: [], physical: [], patterns: [], subs: [] }
     let unit_at: Map<str, u64> = []
     let at: u64 = 0
     while at + 4 <= ents.len() {
-        let end = at + 4 + grafel.steps.frame_len(ents, at)
+        let end = at + 4 + grafel.wire.frame_len(ents, at)
         if end > ents.len() { fail grafel.wire.Corrupt { at } }
         let rec = ents[at + 4..end]
         at = end
         let k: u64 = 0
-        let kind = aws_text_at(rec, mut k)?
-        let name = aws_text_at(rec, mut k)?
-        let file = aws_text_at(rec, mut k)?
-        let qname = aws_text_at(rec, mut k)?
-        let sub = aws_text_at(rec, mut k)?
+        let kind = grafel.wire.get_text(rec, mut k)?
+        let name = grafel.wire.get_text(rec, mut k)?
+        let file = grafel.wire.get_text(rec, mut k)?
+        let qname = grafel.wire.get_text(rec, mut k)?
+        let sub = grafel.wire.get_text(rec, mut k)?
         for _ in 0..3 { let _ = grafel.wire.get_str(rec, mut k)? }
         let _ = grafel.wire.get_uvarint(rec, mut k)?
         let _ = grafel.wire.get_uvarint(rec, mut k)?
         let n = grafel.wire.get_uvarint(rec, mut k)?
         let props: Map<str, str> = []
         for _ in 0..n {
-            let a = aws_text_at(rec, mut k)?
-            let b = aws_text_at(rec, mut k)?
+            let a = grafel.wire.get_text(rec, mut k)?
+            let b = grafel.wire.get_text(rec, mut k)?
             props.insert(a, b)
         }
         let id = grafel.steps.entity_id(kind.clone(), name.clone(), file.clone(), qname.clone())
-        let h = aws_hex(id)
+        let h = grafel.wire.hex(id)
         c.res.insert(h.clone(), Res { id, sub: sub.clone(), name: name.clone() })
         let names = props.get_cloned("physicals") ?? props.get_cloned("physical") ?? ""
         if names != "" { for p in names.split(",") { c.physical.push_entry("$sub:$p", h.clone()) } }
@@ -103,7 +94,7 @@ fn read_cloud(ents: [u8], links: [u8]) -> Cloud fails { grafel.wire.Corrupt } {
     }
     at = 0
     while at + 4 <= links.len() {
-        let end = at + 4 + grafel.steps.frame_len(links, at)
+        let end = at + 4 + grafel.wire.frame_len(links, at)
         if end > links.len() { fail grafel.wire.Corrupt { at } }
         let l = aws_read_link(links[at + 4..end])?
         at = end
@@ -257,7 +248,7 @@ fn aws_unit_starts(db: bloody.sqlite.Db, c: Cloud) -> Map<str, i64> needs { bloo
         let id = sf.column_i64(0)
         let path = sf.column_text(1)?.clone()
         let fid = grafel.steps.entity_id("SCOPE.Component", path.clone(), path, "")
-        let h = aws_hex(fid)
+        let h = grafel.wire.hex(fid)
         if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
     }
     // Classes by id, for the shown name of their methods, read only along an owner chain.
@@ -302,7 +293,7 @@ fn aws_unit_starts(db: bloody.sqlite.Db, c: Cloud) -> Map<str, i64> needs { bloo
             q = "${path}#$shown"
         }
         let fid = grafel.steps.entity_id("SCOPE.Operation", shown, path.clone(), q)
-        let h = aws_hex(fid)
+        let h = grafel.wire.hex(fid)
         if want.contains(h.clone()) && !out.contains(h.clone()) { out.insert(h, id) }
     }
     out
@@ -472,7 +463,7 @@ fn selected_by(c: Cloud, event: str, to: Res, service: str, access: str) -> str 
         }
     }
     if service == "sns" {
-        let topic = aws_hex(to.id)
+        let topic = grafel.wire.hex(to.id)
         for sub in c.subs {
             if sub.0 != topic || sub.2 == "" { continue }
             for part in event.split(";") {
@@ -580,7 +571,7 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
         }
         for t in targets {
             let tid = t.0.id
-            let key = "${aws_hex(from_id)}|${aws_hex(tid)}|$kind"
+            let key = "${grafel.wire.hex(from_id)}|${grafel.wire.hex(tid)}|$kind"
             let selected = selected_by(c, f.event.clone(), Res { id: tid, sub: t.0.sub.clone(), name: t.0.name.clone() }, service.clone(), op.access.clone())
             let also = f.also.clone()
             match at.get_cloned(key.clone()) {
@@ -622,14 +613,14 @@ pub fn aws_values(db: bloody.sqlite.Db, cdk_e: [u8], cdk_l: [u8], r: AwsRules, f
         }
     }
     let used: Map<str, bool> = []
-    for m in links { used.insert(aws_hex(m.to), true) }
+    for m in links { used.insert(grafel.wire.hex(m.to), true) }
     let keys: Vec<str> = []
     for k in named.keys_view() { keys.push(k.clone()) }
     keys.sort_by { a, b => a.cmp(b) }
     let eb = std.bytes.Bytes.new()
     for k in keys {
         if named.get_cloned(k) is .Some(r) {
-            if used.contains(aws_hex(r.id)) { put_entity(mut eb, r) }
+            if used.contains(grafel.wire.hex(r.id)) { put_entity(mut eb, r) }
         }
     }
     let lb = std.bytes.Bytes.new()

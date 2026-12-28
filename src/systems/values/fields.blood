@@ -147,7 +147,7 @@ fn go_field(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
     let key = (folder.clone(), typ.clone(), name.clone())
     if st.gofields.contains(key.clone()) { return st.gofields.get_cloned(key) ?? 0 }
     st.gofields.insert(key.clone(), u(mut st.vs, "field, in a circle"))
-    let tname = go_type_tail(typ.clone())
+    let tname = grafel.text.after_last(typ.clone(), '.')
     let _ = ld.typed.insert(tname.clone())
     let tid = match ix.name_at.get_view(tname.clone()) { .Some(v) => v + 0, .None => NONE };
     let vals: Vec<u32> = []
@@ -483,16 +483,6 @@ pub fn default_val(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str
     undef(mut st.vs)
 }
 
-fn go_type_tail(name: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let at: u64 = 0
-    let i = name.len()
-    while i > 0 {
-        i -= 1
-        if name.byte(i) == '.' { at = i + 1; break }
-    }
-    name[at..name.len()].clone()
-}
-
 fn go_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<Tail>>,
     fsi2: u32, n: u32, fn_i: u32, folder: str, typ: str, name: str, d: u32, mut vals: Vec<u32>) needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if n == NO_KID { return }
@@ -502,7 +492,7 @@ fn go_walk(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<T
     } else { fn_i }
     if k == KIND_OBJECT {
         let oname = tree_name(at(mut ld, ix, fsi2).tree, n)
-        let hit = match go_struct_folder(ix, mut ld, fsi2, oname) { .Some(x) => x.0 == folder && go_type_tail(x.1) == typ, .None => false };
+        let hit = match go_struct_folder(ix, mut ld, fsi2, oname) { .Some(x) => x.0 == folder && grafel.text.after_last(x.1, '.') == typ, .None => false };
         if hit {
             let kids_o = tree_kids(at(mut ld, ix, fsi2).tree, n)
             for c in kids_o {

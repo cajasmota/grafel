@@ -39,7 +39,7 @@ fn edit_files(db: bloody.sqlite.Db, dir: str, lang: str, p: Plan, mut own: Vec<u
     let b = m.view_of()
     let at: u64 = 0
     while at + 4 <= b.len() {
-        let end = at + 4 + frame(b, at)
+        let end = at + 4 + grafel.wire.frame_len(b, at)
         if end > b.len() { fail grafel.wire.Corrupt { at: at } }
         let base = at + 4
         let rec = b[at + 4..end]

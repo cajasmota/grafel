@@ -19,7 +19,7 @@ fn docs_head_key(b: [u8]) -> bool {
         let m = word.len()
         let i: u64 = 0
         while i + m <= limit {
-            if (i == 0 || !grafel.documents.lq_ident(b[i - 1])) && grafel.documents.lq_word(b, i, word) {
+            if (i == 0 || !grafel.documents.lq_ident(b[i - 1])) && grafel.wire.starts_with_at(b, i, word) {
                 let mut_j = i + m
                 if mut_j < limit && (b[mut_j] == '"' || b[mut_j] == '\'') { mut_j += 1 }
                 while mut_j < limit && (b[mut_j] == ' ' || b[mut_j] == '\t' || b[mut_j] == '\r') { mut_j += 1 }
@@ -522,7 +522,7 @@ fn docs_read_lean(path: str, mut code: Map<str, Vec<[u8; 16]>>, mut seen: Map<st
         let addr = rest[cut + 1..rest.len()].clone()
         let norm = oa_norm_path(addr)
         let id = grafel.steps.entity_id("http_endpoint_definition", name, path, "")
-        let hx = grafel.steps.hex(id)
+        let hx = grafel.wire.hex(id)
         if seen.contains(hx.clone()) { continue }
         seen.insert(hx, true)
         docs_add_id(mut code, "${verb}\n${norm}", id)
@@ -627,7 +627,7 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
                 continue
             }
         }
-        let sum = grafel.steps.hex(std.crypto.sha256(bytes.view_of()))
+        let sum = grafel.wire.hex(std.crypto.sha256(bytes.view_of()))
         inputs.push_str("$sum\t$abs\n")
         if docs_head_key(bytes.view_of()) {
             let doc = oa_read(rel.clone(), bytes.view_of())
@@ -647,7 +647,7 @@ fn docs_write(root: str, dir: str, out: str, rels: Vec<str>, lq_rels: Vec<str>, 
                     }
                     if runs is .None { props.push(("runs", ep.uri.clone())) }
                 }
-                let hx = grafel.steps.hex(id)
+                let hx = grafel.wire.hex(id)
                 if !seen_ent.contains(hx.clone()) {
                     seen_ent.insert(hx, true)
                     docs_put_entity(mut ents, "http_endpoint_definition", ep.name.clone(), ep.file.clone(), "", "route", ep.line, move props)

@@ -195,7 +195,7 @@ fn scan_one_lang(mut ix: Index, lang: str, map_id: u32, len: u64)
     let at: u64 = 0
     while at + 4 <= len {
         grafel.steps.frames_hold(mut f, ix.facts_fd[map_id.to_u64()], len, at, 4)?
-        let n = grafel.steps.frame_len(f.buf.view_of(), at - f.at)
+        let n = grafel.wire.frame_len(f.buf.view_of(), at - f.at)
         let base = at + 4
         if base + n > len { fail grafel.wire.Corrupt { at } }
         grafel.steps.frames_hold(mut f, ix.facts_fd[map_id.to_u64()], len, at, 4 + n)?

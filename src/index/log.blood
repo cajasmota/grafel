@@ -4,16 +4,9 @@ namespace grafel
 /// The log of the details of an index run, in its folder.
 pub fn log_file(dir: str) -> str { std.path.join(dir, "index.log") }
 
-/// Appends bytes to the log file of a run.
-pub fn log_append(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, .Append)?
-    defer std.sys.Fs.close_quiet(move fd)
-    std.sys.Fs.write_all(fd, bytes)?
-}
-
 /// Appends text to the log file of a run in `dir`.
 pub fn log_text(dir: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    log_append(log_file(dir), std.bytes.of_str(text))?
+    grafel.opens.append(log_file(dir), std.bytes.of_str(text))?
 }
 
 /// The first number at the start of `s`.

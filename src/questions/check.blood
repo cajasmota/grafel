@@ -46,7 +46,7 @@ priv fn quoted_list(mut out: std.bytes.Bytes, xs: Vec<str>) {
     out.push_byte('[')
     for i in 0..xs.len() {
         if i > 0 { out.push_byte(',') }
-        grafel.metrics.quote(mut out, xs[i].clone())
+        grafel.text.quote(mut out, xs[i].clone())
     }
     out.push_byte(']')
 }
@@ -104,7 +104,7 @@ pub fn answer(root: str, dir: str, tool: str, grammars: str) -> Answer
 
     let j = std.bytes.Bytes.new()
     j.push_str("{\"version\":")
-    grafel.metrics.quote(mut j, VERSION)
+    grafel.text.quote(mut j, VERSION)
     j.push_str(",\"grammars\":")
     quoted_list(mut j, have)
     j.push_str(",\"missing_grammars\":")
@@ -114,20 +114,20 @@ pub fn answer(root: str, dir: str, tool: str, grammars: str) -> Answer
         j.push_str("null")
     } else {
         j.push_str("{\"name\":")
-        grafel.metrics.quote(mut j, name)
+        grafel.text.quote(mut j, name)
         j.push_str(",\"root\":")
-        grafel.metrics.quote(mut j, root.clone())
+        grafel.text.quote(mut j, root.clone())
         j.push_str(",\"indexed\":")
         j.push_str(if has_index { "true" } else { "false" })
         if has_index {
             j.push_str(",\"index_age\":")
-            grafel.metrics.quote(mut j, age)
+            grafel.text.quote(mut j, age)
             j.push_str(",\"files\":")
             j.push_u64(idx.files)
             j.push_str(",\"languages\":{")
             for i in 0..idx.langs.len() {
                 if i > 0 { j.push_byte(',') }
-                grafel.metrics.quote(mut j, idx.langs[i].0.clone())
+                grafel.text.quote(mut j, idx.langs[i].0.clone())
                 j.push_byte(':')
                 j.push_u64(idx.langs[i].1)
             }
@@ -141,9 +141,9 @@ pub fn answer(root: str, dir: str, tool: str, grammars: str) -> Answer
         if i > 0 { j.push_byte(',') }
         let u = nots[i].clone()
         j.push_str("{\"ending\":")
-        grafel.metrics.quote(mut j, u.ending.clone())
+        grafel.text.quote(mut j, u.ending.clone())
         j.push_str(",\"language\":")
-        grafel.metrics.quote(mut j, u.language.clone())
+        grafel.text.quote(mut j, u.language.clone())
         j.push_str(",\"files\":")
         j.push_u64(u.files)
         j.push_byte('}')
@@ -151,7 +151,7 @@ pub fn answer(root: str, dir: str, tool: str, grammars: str) -> Answer
     j.push_str("],\"mcp\":")
     j.push_str(if has_index { "true" } else { "false" })
     j.push_str(",\"next\":")
-    grafel.metrics.quote(mut j, next.clone())
+    grafel.text.quote(mut j, next.clone())
     j.push_str(",\"ok\":")
     j.push_str(if ok { "true" } else { "false" })
     j.push_byte('}')

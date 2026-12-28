@@ -33,7 +33,7 @@ fn handler_dirs(it: It, c: Code, entry: Option<str>, env_handler: bool) -> Vec<s
 fn handler_candidates(it: It, c: Code, entry: Option<str>, dirs: [str], handler: str) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     if c.style == "nodejs" {
-        let name = if handler == "" { "handler" } else { last_part(handler) }
+        let name = if handler == "" { "handler" } else { grafel.text.after_last(handler, '.') }
         let .Some(e) = entry.clone() else {
             let def = it.files[c.deffile.to_u64()].clone()
             let base = if def.ends_with(".ts") { def[0..def.len() - 3].clone() } else { def }

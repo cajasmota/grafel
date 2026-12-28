@@ -56,9 +56,9 @@ fn lq_op_drop_column(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, lin
     }
     if !xml {
         let cols = get(t, op, "columns")
-        if cols != NONE && lq_is_list(t, cols) {
-            for item in lq_children(t, cols) {
-                if !lq_is_map(t, item) { continue }
+        if cols != NONE && grafel.documents.is_list(t, cols) {
+            for item in grafel.documents.children(t, cols) {
+                if !grafel.documents.is_map(t, item) { continue }
                 let cn = get(t, item, "column")
                 let cnode = if cn != NONE { cn } else { item }
                 let nm = lq_attr(t, false, cnode, "name")
@@ -195,33 +195,14 @@ fn lq_text_of(t: Tree, n: u32) -> str {
     text(t, n)
 }
 
-fn lq_children(t: Tree, n: u32) -> Vec<u32> {
-    let out: Vec<u32> = []
-    if n == NONE || n.to_u64() >= t.kind.len() { return out }
-    let mut_c = t.first[n.to_u64()]
-    while mut_c != NONE {
-        out.push(mut_c)
-        mut_c = t.next[mut_c.to_u64()]
-    }
-    out
-}
-
 fn lq_key(t: Tree, n: u32) -> str {
     if n == NONE || n.to_u64() >= t.kind.len() { return "" }
     let ki = t.key[n.to_u64()]
     if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
 }
 
-fn lq_is_map(t: Tree, n: u32) -> bool {
-    n != NONE && n.to_u64() < t.kind.len() && t.kind[n.to_u64()] == MAP
-}
-
-fn lq_is_list(t: Tree, n: u32) -> bool {
-    n != NONE && n.to_u64() < t.kind.len() && t.kind[n.to_u64()] == LIST
-}
-
 fn lq_attr(t: Tree, xml: bool, n: u32, key: str) -> str {
-    if n == NONE || !lq_is_map(t, n) { return "" }
+    if n == NONE || !grafel.documents.is_map(t, n) { return "" }
     let k = if xml { "@$key" } else { key.clone() }
     lq_text_of(t, get(t, n, k))
 }
@@ -233,12 +214,12 @@ fn lq_bool_attr(t: Tree, xml: bool, n: u32, key: str) -> bool {
 
 fn lq_container(t: Tree) -> (u32, bool) {
     if t.kind.len() == 0 { return (NONE, false) }
-    for doc in lq_children(t, 0) {
-        if !lq_is_map(t, doc) { continue }
+    for doc in grafel.documents.children(t, 0) {
+        if !grafel.documents.is_map(t, doc) { continue }
         if lq_key(t, doc) == "databaseChangeLog" { return (doc, true) }
         let d = get(t, doc, "databaseChangeLog")
         if d != NONE {
-            if lq_is_map(t, d) && get(t, d, "databaseChangeLog") != NONE {
+            if grafel.documents.is_map(t, d) && get(t, d, "databaseChangeLog") != NONE {
                 return (get(t, d, "databaseChangeLog"), false)
             }
             return (d, false)
@@ -251,17 +232,17 @@ fn lq_entries(t: Tree, container: u32, xml: bool) -> Vec<(str, u32)> {
     let out: Vec<(str, u32)> = []
     if container == NONE { return out }
     if xml {
-        for c in lq_children(t, container) {
+        for c in grafel.documents.children(t, container) {
             let k = lq_key(t, c)
             if k == "" || k.starts_with("@") || k == "#text" { continue }
             out.push((k, c))
         }
         return out
     }
-    if lq_is_list(t, container) {
-        for ent in lq_children(t, container) {
-            if !lq_is_map(t, ent) { continue }
-            for ch in lq_children(t, ent) {
+    if grafel.documents.is_list(t, container) {
+        for ent in grafel.documents.children(t, container) {
+            if !grafel.documents.is_map(t, ent) { continue }
+            for ch in grafel.documents.children(t, ent) {
                 let k = lq_key(t, ch)
                 if k != "" {
                     out.push((k, ch))
@@ -271,8 +252,8 @@ fn lq_entries(t: Tree, container: u32, xml: bool) -> Vec<(str, u32)> {
         }
         return out
     }
-    if lq_is_map(t, container) {
-        for ch in lq_children(t, container) {
+    if grafel.documents.is_map(t, container) {
+        for ch in grafel.documents.children(t, container) {
             let k = lq_key(t, ch)
             if k != "" { out.push((k, ch)) }
         }
@@ -400,7 +381,7 @@ fn lq_col_from(t: Tree, xml: bool, cn: u32, props: Map<str, str>, rel: str, line
 fn lq_columns(t: Tree, xml: bool, op: u32, props: Map<str, str>, rel: str, line: u32, mut open: Vec<str>) -> Vec<LqCol> {
     let out: Vec<LqCol> = []
     if xml {
-        for c in lq_children(t, op) {
+        for c in grafel.documents.children(t, op) {
             if lq_key(t, c) == "column" {
                 out.push(lq_col_from(t, true, c, props.clone(), rel.clone(), line, mut open))
             }
@@ -409,28 +390,28 @@ fn lq_columns(t: Tree, xml: bool, op: u32, props: Map<str, str>, rel: str, line:
     }
     let cols = get(t, op, "columns")
     if cols != NONE {
-        if lq_is_list(t, cols) {
-            for item in lq_children(t, cols) {
-                if !lq_is_map(t, item) { continue }
+        if grafel.documents.is_list(t, cols) {
+            for item in grafel.documents.children(t, cols) {
+                if !grafel.documents.is_map(t, item) { continue }
                 let cn = get(t, item, "column")
                 let cnode = if cn != NONE { cn } else { item }
                 out.push(lq_col_from(t, false, cnode, props.clone(), rel.clone(), line, mut open))
             }
-        } else if lq_is_map(t, cols) {
+        } else if grafel.documents.is_map(t, cols) {
             let cn = get(t, cols, "column")
             if cn != NONE { out.push(lq_col_from(t, false, cn, props.clone(), rel.clone(), line, mut open)) }
         }
     }
     let direct = get(t, op, "column")
     if direct != NONE {
-        if lq_is_list(t, direct) {
-            for item in lq_children(t, direct) {
-                if !lq_is_map(t, item) { continue }
+        if grafel.documents.is_list(t, direct) {
+            for item in grafel.documents.children(t, direct) {
+                if !grafel.documents.is_map(t, item) { continue }
                 let cn = get(t, item, "column")
                 let cnode = if cn != NONE { cn } else { item }
                 out.push(lq_col_from(t, false, cnode, props.clone(), rel.clone(), line, mut open))
             }
-        } else if lq_is_map(t, direct) {
+        } else if grafel.documents.is_map(t, direct) {
             out.push(lq_col_from(t, false, direct, props.clone(), rel.clone(), line, mut open))
         }
     }

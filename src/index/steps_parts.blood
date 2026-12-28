@@ -17,7 +17,7 @@ priv fn index_part(root: str, part: Part, at: u64, o: Opts, list: RunList, mut t
     let ok = grafel.facts.holds(part.plan, part.sources, part.seen, list.gv, false)
     t.looked += std.perf.now_ns() - t_look
     if ok {
-        log_append(o.log.clone(), std.bytes.of_str("up to date: nothing changed\n"))?
+        grafel.opens.append(o.log.clone(), std.bytes.of_str("up to date: nothing changed\n"))?
         return
     }
     let t_rec = std.perf.now_ns()
@@ -157,5 +157,5 @@ priv fn facts(lang: str, root: str, dir: str, no_calls: bool, lean: bool, files:
     let b = std.bytes.Bytes.new()
     b.push_str("files ${s.files}, with errors ${s.with_errors}, reused ${s.reused}\n")
     for p in s.problems { b.push_str("grafel: left out ${p.path}: ${p.why}\n") }
-    log_append(log_file(logdir), b.view_of())?
+    grafel.opens.append(log_file(logdir), b.view_of())?
 }

@@ -24,12 +24,6 @@ pub fn sql_uses(text: str) -> Vec<SqlUse> {
     out
 }
 
-/// The words of an SQL text, without comments or quotes; Liquibase reads them.
-pub fn sql_token_words(text: str) -> Vec<str> {
-    let (toks, _lines) = sql_tokens(text)
-    toks
-}
-
 fn sql_stmt_end(toks: [str], start: u64, end: u64) -> u64 {
     let depth: u64 = 0
     let i = start

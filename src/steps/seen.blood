@@ -55,13 +55,6 @@ priv fn names_of(text: str) -> Vec<str> {
     text.split(",")
 }
 
-/// The text form of an identity.
-pub fn hex(b: [u8]) -> str {
-    let o = std.bytes.Bytes.new()
-    for x in b { o.push_hex(x.to_u64(), 2, .Lower) }
-    o.into_str_lossy()
-}
-
 priv fn seen_path(out: str) -> str { "$out/seen" }
 priv fn made_for_path(out: str) -> str { "$out/seen.graph" }
 /// Inputs that `graph.changed` speaks about.
@@ -77,7 +70,7 @@ fn seen_write(dir: str, out: str, inputs: [str], digests: Map<str, Vec<u8>>, s: 
     let b = std.bytes.Bytes.new()
     for i in inputs {
         if is_facts(i) { continue }
-        if digests.get_cloned(i.clone()) is .Some(d) { b.push_str("input\t${hex(d)}\t$i\n") }
+        if digests.get_cloned(i.clone()) is .Some(d) { b.push_str("input\t${grafel.wire.hex(d)}\t$i\n") }
     }
     for k in s.kinds { b.push_str("kind\t$k\n") }
     for f in s.facts { b.push_str("fact\t$f\n") }
@@ -162,10 +155,10 @@ fn touched(mut e: Edit, out: str, checked: bool, inputs: [str], digests: Map<str
             "input" => {
                 let _ = lined.insert(p[2].clone())
                 if digests.get_cloned(p[2].clone()) is .Some(d) {
-                    if hex(d) != p[1] { return all_because("${p[2]} changed") }
+                    if grafel.wire.hex(d) != p[1] { return all_because("${p[2]} changed") }
                 } else if planned.contains(p[2]) {
                     return all_because("${p[2]} changed")
-                } else if !std.sys.Fs.exists(p[2])? || hex(grafel.facts.digest_of(p[2])?) != p[1] {
+                } else if !std.sys.Fs.exists(p[2])? || grafel.wire.hex(grafel.facts.digest_of(p[2])?) != p[1] {
                     return all_because("${p[2]} changed")
                 }
             },
@@ -376,10 +369,10 @@ priv fn type_rows(d: [u8], with_n: bool) -> Map<str, str> fails { grafel.wire.Co
     let out: Map<str, str> = []
     each_row(d, { tag, a, b, c =>
         let name = std.text.from_utf8_lossy(a)
-        if tag == "T" { out.insert("T ${hex(a)} ${hex(b)} ${hex(c)}", name.clone()) }
+        if tag == "T" { out.insert("T ${grafel.wire.hex(a)} ${grafel.wire.hex(b)} ${grafel.wire.hex(c)}", name.clone()) }
         if tag == "N" && with_n {
             let parts = name.split(".")
-            out.insert("N ${hex(a)}", parts[parts.len() - 1].clone())
+            out.insert("N ${grafel.wire.hex(a)}", parts[parts.len() - 1].clone())
         }
     })?
     out
@@ -405,8 +398,8 @@ priv fn kept_rows(d: [u8]) -> (Vec<str>, Set<str>) fails { grafel.wire.Corrupt }
     let rows: Vec<str> = []
     let names: Set<str> = Set.new()
     each_row(d, { tag, a, b, c =>
-        if tag == "C" || tag == "N" { let _ = names.insert("$tag ${hex(a)}") }
-        if tag == "P" || tag == "T" || tag == "I" || tag == "E" { rows.push("$tag ${hex(a)} ${hex(b)} ${hex(c)}") }
+        if tag == "C" || tag == "N" { let _ = names.insert("$tag ${grafel.wire.hex(a)}") }
+        if tag == "P" || tag == "T" || tag == "I" || tag == "E" { rows.push("$tag ${grafel.wire.hex(a)} ${grafel.wire.hex(b)} ${grafel.wire.hex(c)}") }
     })?
     (rows, names)
 }
@@ -447,7 +440,7 @@ priv fn line_touches(db: bloody.sqlite.Db, was: Before, p: [str]) -> Concern nee
             if p[0] == "line" || p[2] != "4" { return no_concern() }
             if was.followed.contains(p[1]) { return part_because("a function that was followed changed", "followed ${p[1]}") }
             let id = std.text.parse_i64(p[1]) ?? 0
-            if identity(db, id)? is .Some(x) { if was.wanted.contains(hex(x)) { return part_because("a function that was missing is there", "wanted ${hex(x)}") } }
+            if identity(db, id)? is .Some(x) { if was.wanted.contains(grafel.wire.hex(x)) { return part_because("a function that was missing is there", "wanted ${grafel.wire.hex(x)}") } }
             let path = p[3].clone()
             for r in was.roots { if path == r || r == "" || (r.ends_with("/") && path.starts_with(r)) { return part_because("a function came or went where all were taken", "root $path") } }
             no_concern()

@@ -122,14 +122,6 @@ fn xskip_ws(mut p: Xp) {
     }
 }
 
-fn xstarts(bytes: [u8], at: u64, word: str) -> bool {
-    if at + word.len() > bytes.len() { return false }
-    for i in 0..word.len() {
-        if bytes[at + i] != word.byte(i) { return false }
-    }
-    true
-}
-
 fn x_tag_start(bytes: [u8], at: u64) -> bool {
     if at + 1 >= bytes.len() { return false }
     let c = bytes[at + 1]
@@ -408,9 +400,9 @@ fn parse_element(mut p: Xp) -> u32 fails { Bad } {
                 flush_text(mut p, n, ln, mut tb)
                 parse_close(mut p, loc, ln)?
                 return n
-            } else if xstarts(p.b.view_of(), p.at, "<!--") {
+            } else if grafel.wire.starts_with_at(p.b.view_of(), p.at, "<!--") {
                 skip_comment(mut p)?
-            } else if xstarts(p.b.view_of(), p.at, "<![CDATA[") {
+            } else if grafel.wire.starts_with_at(p.b.view_of(), p.at, "<![CDATA[") {
                 read_cdata(mut p, mut tb, true)?
             } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '?' {
                 skip_pi(mut p)?
@@ -437,7 +429,7 @@ pub fn read_xml(bytes: [u8]) -> Tree fails { Bad } {
         xskip_ws(mut p)
         if p.at >= p.b.len() { break }
         if p.b[p.at] != '<' { fail xbad(p.line, "text outside element") }
-        if xstarts(p.b.view_of(), p.at, "<!--") {
+        if grafel.wire.starts_with_at(p.b.view_of(), p.at, "<!--") {
             skip_comment(mut p)?
         } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '?' {
             skip_pi(mut p)?

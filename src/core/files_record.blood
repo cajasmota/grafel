@@ -6,16 +6,11 @@ priv fn put_names(mut b: std.bytes.Bytes, names: [str]) {
     for n in names { grafel.wire.put_str(mut b, std.bytes.of_str(n)) }
 }
 
-priv fn get_text(b: [u8], mut at: u64) -> str fails { grafel.wire.Corrupt } {
-    let s = grafel.wire.get_str(b, mut at)?
-    std.text.from_utf8_slice(b[s.from..s.to]) ?? ""
-}
-
 priv fn get_names(b: [u8], mut at: u64) -> Vec<str> fails { grafel.wire.Corrupt } {
     let n = grafel.wire.get_uvarint(b, mut at)?
     if n > b.len() { fail grafel.wire.Corrupt { at } }
     let out: Vec<str> = std.Vec.with_capacity<str>(n)
-    for _ in 0..n { out.push(get_text(b, mut at)?) }
+    for _ in 0..n { out.push(grafel.wire.get_text(b, mut at)?) }
     out
 }
 
@@ -87,15 +82,15 @@ priv fn load_of(path: str, root: str) -> Option<State> needs { std.sys.Fs } fail
     let b = raw.view_of()
     if !b.starts_with(b"GPFL1") { return .None }
     let at: u64 = 5
-    if get_text(b, mut at)? != root { return .None }
+    if grafel.wire.get_text(b, mut at)? != root { return .None }
     let taken = grafel.wire.get_uvarint(b, mut at)?
-    let tracked = get_text(b, mut at)?
+    let tracked = grafel.wire.get_text(b, mut at)?
     let untracked = get_names(b, mut at)?
     let ignored = get_names(b, mut at)?
     let rules: Vec<(str, [u8; 32])> = []
     let nr = grafel.wire.get_uvarint(b, mut at)?
     for _ in 0..nr {
-        let name = get_text(b, mut at)?
+        let name = grafel.wire.get_text(b, mut at)?
         let want = get_digest(b, mut at)?
         let now = digest_or_none(if grafel.places.is_abs_path(name.clone()) { name.clone() } else { full_of(root, name) })
         if now != want { return .None }
@@ -104,7 +99,7 @@ priv fn load_of(path: str, root: str) -> Option<State> needs { std.sys.Fs } fail
     let folders: Map<str, Folder> = []
     let nf = grafel.wire.get_uvarint(b, mut at)?
     for _ in 0..nf {
-        let name = get_text(b, mut at)?
+        let name = grafel.wire.get_text(b, mut at)?
         if at >= b.len() { fail grafel.wire.Corrupt { at } }
         let kind = b[at]
         at += 1
@@ -158,9 +153,9 @@ pub fn get(path: str) -> (Vec<str>, grafel.facts.GitView, bool, u64) needs { std
     let sizes: Map<str, str> = []
     let n = grafel.wire.get_uvarint(b, mut at)?
     for _ in 0..n {
-        let k = get_text(b, mut at)?
+        let k = grafel.wire.get_text(b, mut at)?
         ids.insert(k.clone(), get_digest(b, mut at)?)
-        sizes.insert(k, get_text(b, mut at)?)
+        sizes.insert(k, grafel.wire.get_text(b, mut at)?)
     }
     let changed: Map<str, bool> = []
     for k in get_names(b, mut at)? { changed.insert(k.clone(), true) }

@@ -73,15 +73,6 @@ fn read_part(mut w: World, dir: str, lang: str) needs { std.sys.Fs } fails { std
     }
 }
 
-fn graph_kind(k: str) -> str {
-    match k {
-        "table" | "bucket" => "SCOPE.Datastore",
-        "queue" | "topic" | "event-bus" | "stream" | "delivery-stream" => "SCOPE.MessageTopic",
-        "route" => "http_endpoint_definition",
-        _ => "SCOPE.Component",
-    }
-}
-
 fn entity_of(it: It, st: Stages, r: u32, app: str) -> grafel.emit.Entity {
     let i = r.to_u64()
     let path = it.res[i].path.clone()
@@ -104,7 +95,7 @@ fn entity_of(it: It, st: Stages, r: u32, app: str) -> grafel.emit.Entity {
         let v = obj_get(it, f, key)
         if known_str(it, v) is .Some(text) { props.push((key[1..key.len()].clone(), text)) }
     }
-    grafel.emit.Entity { kind: graph_kind(kind), name: path.clone(), file, qname, sub: kind.clone(), line: it.res[i].line, end: 0, props }
+    grafel.emit.Entity { kind: grafel.emit.graph_kind(kind), name: path.clone(), file, qname, sub: kind.clone(), line: it.res[i].line, end: 0, props }
 }
 
 /// One link before it is written. An end is an identity, or `ref` names it until every app is read:
@@ -124,12 +115,6 @@ struct Pool {
     named: Map<str, Vec<u64>>
 }
 
-fn hex16(x: [u8]) -> str {
-    let key = std.bytes.Bytes.new()
-    for b in x { key.push_hex(b.to_u64(), 2, .Lower) }
-    key.into_str_lossy()
-}
-
 fn joined_list(a: str, b: str) -> str {
     if a == "" { return b.clone() }
     if b == "" { return a.clone() }
@@ -144,7 +129,7 @@ struct Edges { list: Vec<Edge>, at: Map<str, u64> }
 
 /// One link for each pair and kind: the first one stays; variables, states and the places of the others are added.
 fn add_edge(mut es: Edges, move e: Edge) {
-    let k = "${hex16(e.from)}${hex16(e.to)}${e.kind}|${e.text}"
+    let k = "${grafel.wire.hex(e.from)}${grafel.wire.hex(e.to)}${e.kind}|${e.text}"
     match es.at.get_cloned(k) {
         .Some(i) => {
             if e.cond == "" { es.list[i].cond = "" }
@@ -276,11 +261,6 @@ fn there(mut l: Load, path: str) -> bool needs { std.sys.Fs } fails { std.sys.Io
     probe(mut l, path)?
 }
 
-fn last_part(s: str) -> str {
-    let p = s.split(".")
-    p[p.len() - 1].clone()
-}
-
 fn escapes_project(p: str) -> bool {
     p.starts_with("/") || p == ".." || p.starts_with("../")
 }
@@ -291,7 +271,7 @@ fn handler_file_in(w: World, it: It, c: Code, entry: Option<str>, dirs: [str], h
         let parts = handler.split("::")
         let method = if parts.len() > 1 { parts[1].clone() } else { "handleRequest" }
         let want = parts[0].replace(".", "/")
-        let class = last_part(parts[0])
+        let class = grafel.text.after_last(parts[0], '.')
         return ask_java(w, want, "$class.$method") is .Some(_)
     }
     let cands = handler_candidates(it, c, entry.clone(), dirs, handler.clone())
@@ -345,7 +325,7 @@ fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } 
     }
     let dirs = handler_dirs(it, c, entry.clone(), env_handler)
     if c.style == "nodejs" {
-        let name = if handler == "" { "handler" } else { last_part(handler) }
+        let name = if handler == "" { "handler" } else { grafel.text.after_last(handler, '.') }
         let cands = handler_candidates(it, c, entry.clone(), dirs.clone(), handler.clone())
         if get(it, c.entry) is .Undef {
             note = "default-entry"
@@ -386,7 +366,7 @@ fn runs_of(it: It, mut l: Load, w: World, c: Code) -> Runs needs { std.sys.Fs } 
         let parts = handler.split("::")
         let method = if parts.len() > 1 { parts[1].clone() } else { "handleRequest" }
         let want = parts[0].replace(".", "/")
-        let class = last_part(parts[0])
+        let class = grafel.text.after_last(parts[0], '.')
         let got = ask_java(w, want, "$class.$method")
         l.asked.push(Query { kind: 3, a: want.clone(), b: "$class.$method", id: got })
         if got is .Some(id) { return found(id, note) }
@@ -569,13 +549,13 @@ fn finish_pool(mut it: It, mut pool: Pool, mut sink: grafel.emit.Sink, mut links
         }
         if target is .Some(t) && pool.made[t].id != pool.made[i].id && pool.made[t].kind == pool.made[i].kind {
             let other = pool.made[t].id
-            same.insert(hex16(pool.made[i].id), other)
+            same.insert(grafel.wire.hex(pool.made[i].id), other)
             continue
         }
         keep.push(i)
     }
     let kinds: Map<str, str> = []
-    for i in 0..pool.made.len() { kinds.insert(hex16(pool.made[i].id), pool.made[i].kind.clone()) }
+    for i in 0..pool.made.len() { kinds.insert(grafel.wire.hex(pool.made[i].id), pool.made[i].kind.clone()) }
     let es = Edges { list: [], at: [] }
     for i in 0..pool.edges.len() {
         let e = pool.edges[i].clone_edge()
@@ -600,9 +580,9 @@ fn finish_pool(mut it: It, mut pool: Pool, mut sink: grafel.emit.Sink, mut links
             }
         }
         if !ok { continue }
-        if same.get_cloned(hex16(e.from)) is .Some(a) { e.from = a }
-        if same.get_cloned(hex16(e.to)) is .Some(b) { e.to = b }
-        if e.kind == "auto" { e.kind = auto_kind(kinds.get_cloned(hex16(e.to)) ?? "") }
+        if same.get_cloned(grafel.wire.hex(e.from)) is .Some(a) { e.from = a }
+        if same.get_cloned(grafel.wire.hex(e.to)) is .Some(b) { e.to = b }
+        if e.kind == "auto" { e.kind = auto_kind(kinds.get_cloned(grafel.wire.hex(e.to)) ?? "") }
         add_edge(mut es, move e)
     }
     write_merged(mut it, pool, keep, mut es, mut sink)
@@ -613,7 +593,7 @@ fn finish_pool(mut it: It, mut pool: Pool, mut sink: grafel.emit.Sink, mut links
 /// shown by its physical name, else by the shortest end of its path that no other resource of the app has.
 fn write_merged(mut it: It, pool: Pool, keep: [u64], mut es: Edges, mut sink: grafel.emit.Sink) {
     let groups: Map<str, Vec<u64>> = []
-    for i in keep { groups.push_entry(hex16(pool.made[i].id), i) }
+    for i in keep { groups.push_entry(grafel.wire.hex(pool.made[i].id), i) }
     let count: Map<str, u64> = []
     let stage_ids: Map<str, str> = []
     for key in groups.keys_view() {
@@ -675,7 +655,7 @@ fn write_merged(mut it: It, pool: Pool, keep: [u64], mut es: Edges, mut sink: gr
         ents.push(e)
     }
     let from: Map<str, Vec<u64>> = []
-    for i in 0..es.list.len() { from.push_entry(hex16(es.list[i].from), i) }
+    for i in 0..es.list.len() { from.push_entry(grafel.wire.hex(es.list[i].from), i) }
     let at: u64 = 0
     for key in groups.keys_view() {
         let list = groups.get_cloned(key) ?? []
@@ -711,7 +691,7 @@ fn write_merged(mut it: It, pool: Pool, keep: [u64], mut es: Edges, mut sink: gr
             let links: Vec<str> = []
             for k in from.get_cloned(key) ?? [] {
                 if es.list[k].stage == stages || es.list[k].stage == "" { continue }
-                let to = names.get_cloned(hex16(es.list[k].to)) ?? es.list[k].text.clone()
+                let to = names.get_cloned(grafel.wire.hex(es.list[k].to)) ?? es.list[k].text.clone()
                 links.push("link ${es.list[k].kind} $to:${es.list[k].stage}")
             }
             for l in links {
@@ -724,8 +704,8 @@ fn write_merged(mut it: It, pool: Pool, keep: [u64], mut es: Edges, mut sink: gr
         if ok is .Err(_) { report(mut it, "a resource that could not be written") }
     }
     for i in 0..es.list.len() {
-        if moved.get_cloned(hex16(es.list[i].from)) is .Some(a) { es.list[i].from = a }
-        if moved.get_cloned(hex16(es.list[i].to)) is .Some(b) { es.list[i].to = b }
+        if moved.get_cloned(grafel.wire.hex(es.list[i].from)) is .Some(a) { es.list[i].from = a }
+        if moved.get_cloned(grafel.wire.hex(es.list[i].to)) is .Some(b) { es.list[i].to = b }
     }
 }
 

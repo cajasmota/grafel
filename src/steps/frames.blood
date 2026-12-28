@@ -9,11 +9,6 @@ pub struct Frames { pub buf: std.bytes.Bytes, pub at: u64 }
 
 pub fn frames_new() -> Frames { Frames { buf: std.bytes.Bytes.new(), at: 0 } }
 
-/// The length of a frame: four bytes, least significant first.
-pub fn frame_len(b: [u8], at: u64) -> u64 {
-    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
-}
-
 /// Makes `f` hold the `need` bytes from offset `from`. A piece that does not hold them is replaced by one
 /// that starts at `from`, so memory is one piece, or the frame when that is longer.
 pub fn frames_hold(mut f: Frames, fd: std.os.Fd, size: u64, from: u64, need: u64) needs { std.sys.Fs }
@@ -39,7 +34,7 @@ pub fn each_frame(path: str, only: Set<str>, each: (str, [u8]) -> ()) needs { st
     let at: u64 = 0
     while at + 4 <= len {
         frames_hold(mut f, fd, len, at, 4)?
-        let n = frame_len(f.buf.view_of(), at - f.at)
+        let n = grafel.wire.frame_len(f.buf.view_of(), at - f.at)
         if at + 4 + n > len { fail grafel.wire.Corrupt { at } }
         frames_hold(mut f, fd, len, at, 4 + n)?
         let p = at - f.at

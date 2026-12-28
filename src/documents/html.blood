@@ -155,9 +155,9 @@ pub fn read_html(bytes: [u8]) -> Tree fails { Bad } {
             break
         }
         if p.b[p.at] == '<' && x_tag_start(p.b.view_of(), p.at) {
-            if xstarts(p.b.view_of(), p.at, "<!--") {
+            if grafel.wire.starts_with_at(p.b.view_of(), p.at, "<!--") {
                 skip_comment(mut p)?
-            } else if xstarts(p.b.view_of(), p.at, "<![CDATA[") {
+            } else if grafel.wire.starts_with_at(p.b.view_of(), p.at, "<![CDATA[") {
                 read_cdata(mut p, mut tb, false)?
             } else if p.at + 1 < p.b.len() && p.b[p.at + 1] == '!' {
                 skip_decl(mut p)?

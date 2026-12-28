@@ -22,11 +22,6 @@ fn root_of(it: It, r: u32) -> u32 {
     if stage != NONE { stage } else { top }
 }
 
-fn last_id(path: str) -> str {
-    let p = path.split("/")
-    p[p.len() - 1].clone()
-}
-
 fn config_of(it: It, r: u32) -> (str, str) {
     let props = it.res[r.to_u64()].props
     let .Obj(o) = get(it, props) else { return ("", "") }
@@ -93,7 +88,7 @@ fn stages_of(it: It) -> Stages {
         let list = members.get_cloned(g) ?? []
         let first = list[0]
         if it.res[first.to_u64()].lib == "core.Stage" {
-            for r in list { names.insert(r, last_id(it.res[r.to_u64()].path)) }
+            for r in list { names.insert(r, grafel.text.after_last(it.res[r.to_u64()].path, '/')) }
             if list.len() > 1 { merged.insert("$g", true) }
             continue
         }
@@ -108,7 +103,7 @@ fn stages_of(it: It) -> Stages {
         for r in list {
             let (s, _) = config_of(it, r)
             if s != "" { names.insert(r, s) }
-            else if differs { names.insert(r, last_id(it.res[r.to_u64()].path)) }
+            else if differs { names.insert(r, grafel.text.after_last(it.res[r.to_u64()].path, '/')) }
         }
         if differs { merged.insert("$g", true) }
     }

@@ -60,13 +60,13 @@ pub fn cfn_rules_load() -> CfnRules needs { std.sys.Fs } fails { std.sys.IoError
     if root == NONE || cfn_kind(t, root) != MAP { return out }
     let types = get(t, root, "types")
     for c in grafel.documents.children(t, types) {
-        let key = cfn_key_name(t, c)
+        let key = grafel.documents.child_key(t, c)
         if key == "" { continue }
         out.types.insert(key, CfnType { kind: cfn_child_text(t, c, "kind"), name: cfn_child_text(t, c, "name") })
     }
     let events = get(t, root, "events")
     for c in grafel.documents.children(t, events) {
-        let key = cfn_key_name(t, c)
+        let key = grafel.documents.child_key(t, c)
         if key == "" { continue }
         out.events.insert(key, CfnEvent { kind: cfn_child_text(t, c, "kind"), prop: cfn_child_text(t, c, "prop") })
     }
@@ -171,7 +171,7 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
             let is_function = r.kind == "function"
             if is_function && env_vars_node != NONE && cfn_kind(t, env_vars_node) == MAP {
                 for vc in grafel.documents.children(t, env_vars_node) {
-                    let key = cfn_key_name(t, vc)
+                    let key = grafel.documents.child_key(t, vc)
                     if key == "" { continue }
                     let val = cfn_eval(t, vc, ctx, 0)
                     mut_vars.push("${key}=${val.text}")
@@ -180,9 +180,9 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
             if mut_vars.len() > 0 {
                 props.push(("vars", std.text.join(mut_vars.clone(), "\n")))
             }
-            let gk = cfn_graph_kind(r.kind.clone())
+            let gk = grafel.emit.graph_kind(r.kind.clone())
             let text_props = props
-            let ekey = grafel.steps.hex(r.entity)
+            let ekey = grafel.wire.hex(r.entity)
             if !seen_ent.contains(ekey.clone()) {
                 seen_ent.insert(ekey, true)
                 docs_put_entity(mut ents, gk, logical.clone(), rel.clone(), r.qname.clone(), r.kind.clone(), r.line, move text_props)
@@ -207,7 +207,7 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
             n_links += 1
             if env_vars_node != NONE && cfn_kind(t, env_vars_node) == MAP {
                 for vc in grafel.documents.children(t, env_vars_node) {
-                    let key = cfn_key_name(t, vc)
+                    let key = grafel.documents.child_key(t, vc)
                     if key == "" { continue }
                     let val = cfn_eval(t, vc, ctx, 0)
                     if val.res != "" && ctx.res.get_cloned(val.res.clone()) is .Some(src) {
@@ -220,7 +220,7 @@ pub fn cfn_file(rel: str, bytes: [u8], rules: CfnRules, code: CfnCode,
             let events = cfn_prop_node(t, r.props, "Events")
             if events != NONE && cfn_kind(t, events) == MAP {
                 for ec in grafel.documents.children(t, events) {
-                    let ename = cfn_key_name(t, ec)
+                    let ename = grafel.documents.child_key(t, ec)
                     if ename == "" || cfn_kind(t, ec) != MAP { continue }
                     let etype = cfn_child_text(t, ec, "Type")
                     if etype == "" { continue }
@@ -331,11 +331,6 @@ fn cfn_kind(t: Tree, n: u32) -> u8 {
     if n == NONE || n.to_u64() >= t.kind.len() { 255 } else { t.kind[n.to_u64()] }
 }
 
-fn cfn_key_name(t: Tree, n: u32) -> str {
-    let ki = t.key[n.to_u64()]
-    if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
-}
-
 fn cfn_child_text(t: Tree, n: u32, key: str) -> str {
     let v = get(t, n, key)
     if v == NONE || cfn_kind(t, v) == MAP || cfn_kind(t, v) == LIST { "" } else { text(t, v) }
@@ -361,7 +356,7 @@ fn cfn_has_key(b: [u8], word: str) -> bool {
     let i: u64 = 0
     while i + m <= limit {
         let left = i == 0 || !grafel.documents.lq_ident(b[i - 1])
-        if left && grafel.documents.lq_word(b, i, word) {
+        if left && grafel.wire.starts_with_at(b, i, word) {
             let j = i + m
             if j < limit && (b[j] == '"' || b[j] == '\'') { j += 1 }
             while j < limit && (b[j] == ' ' || b[j] == '\t' || b[j] == '\r') { j += 1 }
@@ -408,15 +403,6 @@ fn cfn_lower(s: str) -> str {
     o.into_str_lossy()
 }
 
-fn cfn_upper(s: str) -> str {
-    let o = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'a' && c <= 'z' { o.push_byte(c - 32) } else { o.push_byte(c) }
-    }
-    o.into_str_lossy()
-}
-
 fn cfn_tag(node_tag: str) -> str {
     let tg = node_tag
     if !tg.starts_with("!") { return "" }
@@ -448,7 +434,7 @@ fn cfn_parse_params(t: Tree, root: u32, mut ctx: CfnCtx) {
     let p = get(t, root, "Parameters")
     if p == NONE || cfn_kind(t, p) != MAP { return }
     for c in grafel.documents.children(t, p) {
-        let name = cfn_key_name(t, c)
+        let name = grafel.documents.child_key(t, c)
         if name == "" { continue }
         ctx.param_names.insert(name.clone(), true)
         let def = get(t, c, "Default")
@@ -458,20 +444,11 @@ fn cfn_parse_params(t: Tree, root: u32, mut ctx: CfnCtx) {
     }
 }
 
-fn cfn_graph_kind(kind: str) -> str {
-    match kind {
-        "table" | "bucket" => "SCOPE.Datastore",
-        "queue" | "topic" | "event-bus" | "stream" | "delivery-stream" => "SCOPE.MessageTopic",
-        "route" => "http_endpoint_definition",
-        _ => "SCOPE.Component",
-    }
-}
-
 fn cfn_parse_resources(t: Tree, rel: str, root: u32, rules: CfnRules, mut ctx: CfnCtx, mut unknown: Map<str, u64>) {
     let rs = get(t, root, "Resources")
     if rs == NONE || cfn_kind(t, rs) != MAP { return }
     for c in grafel.documents.children(t, rs) {
-        let logical = cfn_key_name(t, c)
+        let logical = grafel.documents.child_key(t, c)
         if logical == "" || cfn_kind(t, c) != MAP { continue }
         let typ = cfn_child_text(t, c, "Type")
         if typ == "" { continue }
@@ -486,7 +463,7 @@ fn cfn_parse_resources(t: Tree, rel: str, root: u32, rules: CfnRules, mut ctx: C
         let mut_kind = kind.clone()
         if kind == "rule" && pnode != NONE && get(t, pnode, "ScheduleExpression") != NONE { mut_kind = "schedule" }
         let qname = "cdk:${rel}:${logical}"
-        let gk = cfn_graph_kind(mut_kind.clone())
+        let gk = grafel.emit.graph_kind(mut_kind.clone())
         let entity = grafel.steps.entity_id(gk, logical.clone(), rel.clone(), qname.clone())
         ctx.res.insert(logical.clone(), CfnRes {
             logical: logical.clone(), file: rel.clone(), kind: mut_kind, name_prop: spec.name.clone(),
@@ -502,7 +479,7 @@ fn cfn_parse_conditions(t: Tree, root: u32, mut ctx: CfnCtx) {
     let names: Vec<str> = []
     for _ in 0..3 {
         for c in grafel.documents.children(t, cs) {
-            let name = cfn_key_name(t, c)
+            let name = grafel.documents.child_key(t, c)
             if name == "" { continue }
             let have = ctx.conds.contains(name.clone())
             if !have { names.push(name.clone()) }

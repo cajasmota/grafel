@@ -246,18 +246,12 @@ pub fn installed(root: str, l: grafel.syntax.Lang) -> Option<str> needs { std.sy
 
 // ---------------------------------------------------------------- installing
 
-priv fn hex(b: [u8]) -> str {
-    let out = std.bytes.Bytes.new()
-    for x in b { out.push_hex(x.to_u64(), 2, .Lower) }
-    out.into_str_lossy()
-}
-
 /// The contents of a pack file, only if it is the one the index describes.
 priv fn checked(source: str, e: Entry) -> Contents needs { std.sys.Fs } fails { std.sys.IoError, BadPack } {
     let data = fetch(source, e.file)?
     if data.len() != e.size { fail BadPack { file: e.file.clone(), why: "it has ${data.len()} bytes, the index says ${e.size}" } }
     let sum = std.crypto.sha256(data)
-    if hex(sum) != e.sha256 { fail BadPack { file: e.file.clone(), why: "its sha256 is not the one in the index" } }
+    if grafel.wire.hex(sum) != e.sha256 { fail BadPack { file: e.file.clone(), why: "its sha256 is not the one in the index" } }
     let c = unpack(data, e.file)?
     let m = try { std.json.decode_bytes<Manifest>(c.manifest)? } catch {
         std.json.Bad { .. } => fail BadPack { file: e.file.clone(), why: "its grammar.json is wrong" },

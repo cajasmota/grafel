@@ -1,0 +1,17 @@
+/// Text shared by every module: JSON quoting and the part after a last byte.
+namespace grafel.text
+
+/// Writes `s` as a JSON string.
+pub fn quote(mut out: std.bytes.Bytes, s: str) {
+    std.json.push_str_with(mut out, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+}
+
+/// The part of `s` after its last `sep`, or `s` when `sep` is not in it.
+pub fn after_last(s: str, sep: u8) -> str {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == sep { return s[i + 1..s.len()].clone() }
+    }
+    s.clone()
+}

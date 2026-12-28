@@ -301,7 +301,7 @@ priv fn read_round(shared: Shared, files: Vec<str>, first: u64, workers: u64, li
     let sizes: Vec<u64> = []
     let total: u64 = 0
     while first + sizes.len() < files.len() && sizes.len() < workers * lim.round_files {
-        let size = size_of("${shared.root}/${files[first + sizes.len()]}")
+        let size = grafel.places.size_or_zero("${shared.root}/${files[first + sizes.len()]}")
         if sizes.len() > 0 && total + size > lim.round_bytes { break }
         total += size
         sizes.push(size)
@@ -315,11 +315,6 @@ priv fn load(shared: Shared, move paths: Vec<str>) -> Job needs { std.sys.Fs } {
     let reads: Vec<Read> = []
     for i in 0..paths.len() { reads.push(read_one(shared, paths[i])) }
     Job { paths, reads }
-}
-
-/// Only used to bound a round, so a file that cannot be asked counts as empty; reading it says why.
-priv fn size_of(path: str) -> u64 needs { std.sys.Fs } {
-    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
 }
 
 /// Cuts a round into at most `n` runs of neighbouring files of about the same weight.

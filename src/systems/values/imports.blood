@@ -58,7 +58,7 @@ pub fn imported(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), 
         return ext(mut st.vs, mod)
     }
     if lang == "java" {
-        let cname = java_tail(mod.clone())
+        let cname = grafel.text.after_last(mod.clone(), '.')
         let target = mod.replace(".", "/")
         let last = last_part(target.clone(), "/")
         match ix.java_files.get_view(last) {
@@ -212,16 +212,6 @@ fn http_module(mod: str) -> Option<str> needs { bloody.sqlite.DbFlat, std.sys.Fs
     if mod == "isomorphic-fetch" { return .Some("fetch") }
     if mod == "cross-fetch" { return .Some("fetch") }
     .None
-}
-
-fn java_tail(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
-    let at: u64 = 0
-    let i = path.len()
-    while i > 0 {
-        i -= 1
-        if path.byte(i) == '.' { at = i + 1; break }
-    }
-    path[at..path.len()].clone()
 }
 
 fn java_stem(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {

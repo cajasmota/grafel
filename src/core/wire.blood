@@ -53,6 +53,16 @@ pub fn unzig(line: u32, d: u64, at: u64) -> u32 fails { Corrupt } {
     line - back
 }
 
+/// Reads a number at `at` and moves `at` past it; the common one-byte case is read without the loop.
+pub fn get_uvarint_fast(b: [u8], mut at: u64) -> u64 fails { Corrupt } {
+    if at < b.len() && b[at] < 128 {
+        let v = b[at].to_u64()
+        at += 1
+        return v
+    }
+    get_uvarint(b, mut at)?
+}
+
 /// Appends a length, then the bytes.
 pub fn put_str(mut out: std.bytes.Bytes, s: [u8]) {
     put_uvarint(mut out, s.len())
@@ -66,6 +76,32 @@ pub fn get_str(b: [u8], mut at: u64) -> Span fails { Corrupt } {
     let s = Span { from: at, to: at + n }
     at += n
     s
+}
+
+/// Reads a string at `at`, moves `at` past it, and returns its text; bytes that are not UTF-8 give "".
+pub fn get_text(b: [u8], mut at: u64) -> str fails { Corrupt } {
+    let s = get_str(b, mut at)?
+    std.text.from_utf8_slice(b[s.from..s.to]) ?? ""
+}
+
+/// The bytes as lowercase hexadecimal, two digits per byte.
+pub fn hex(b: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    for x in b { out.push_hex(x.to_u64(), 2, .Lower) }
+    out.into_str_lossy()
+}
+
+/// FNV-1a of a byte string.
+@overflow(wrap)
+pub fn fnv_of(s: [u8]) -> u64 {
+    let h: u64 = 14695981039346656037
+    for x in s { h = (h ^ x.to_u64()) * 1099511628211 }
+    h
+}
+
+/// The length of a frame: four bytes, least significant first.
+pub fn frame_len(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
 }
 
 pub fn put_row(mut out: std.bytes.Bytes, r: Row) {
@@ -178,6 +214,15 @@ pub fn split(e: [u8]) -> Parts fails { Corrupt } {
         p.n += 1
     }
     p
+}
+
+/// Whether `word` stands in `b` at `at`.
+pub fn starts_with_at(b: [u8], at: u64, word: str) -> bool {
+    if at + word.len() > b.len() { return false }
+    for i in 0..word.len() {
+        if b[at + i] != word.byte(i) { return false }
+    }
+    true
 }
 
 pub fn contains_bytes(x: [u8], p: [u8]) -> bool {

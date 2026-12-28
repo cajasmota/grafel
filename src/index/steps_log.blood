@@ -1,11 +1,6 @@
 /// The log of an index run, the times of its steps and the summary of its usage.
 namespace grafel
 
-/// The size of a log, or 0 when it cannot be read.
-priv fn log_size(path: str) -> u64 needs { std.sys.Fs } {
-    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
-}
-
 /// The lines added to the log since `from`, last `n` of them.
 priv fn log_tail(log: str, from: u64, n: u64) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []

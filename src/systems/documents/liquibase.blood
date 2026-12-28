@@ -36,7 +36,7 @@ pub fn lq_is_file(rel: str, bytes: [u8]) -> bool {
         let limit = if bytes.len() < 4096 { bytes.len() } else { 4096 }
         let i: u64 = 0
         while i + word.len() <= limit {
-            if lq_word(bytes, i, word) { return true }
+            if grafel.wire.starts_with_at(bytes, i, word) { return true }
             i += 1
         }
         return false
@@ -64,7 +64,7 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
             }
         }
         st.inputs_seen.insert(rel.clone(), true)
-        let sum = grafel.steps.hex(std.crypto.sha256(bytes.view_of()))
+        let sum = grafel.wire.hex(std.crypto.sha256(bytes.view_of()))
         st.inputs.push_str("$sum\t$abs\n")
         if rel.ends_with(".sql") && lq_sql_header(bytes.view_of()) {
             incs.insert(rel.clone(), [])
@@ -129,14 +129,6 @@ pub fn lq_write(root: str, rels: Vec<str>) -> LqOut
     LqOut { looked: mut_st.looked, ents, links, inputs: mut_st.inputs, open: uniq, tables: n }
 }
 
-pub fn lq_word(b: [u8], at: u64, word: str) -> bool {
-    if at + word.len() > b.len() { return false }
-    for i in 0..word.len() {
-        if b[at + i] != word.byte(i) { return false }
-    }
-    true
-}
-
 pub fn lq_ident(c: u8) -> bool {
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
 }
@@ -147,7 +139,7 @@ fn lq_head_key(b: [u8]) -> bool {
     let m = word.len()
     let i: u64 = 0
     while i + m <= limit {
-        if (i == 0 || !lq_ident(b[i - 1])) && lq_word(b, i, word) {
+        if (i == 0 || !lq_ident(b[i - 1])) && grafel.wire.starts_with_at(b, i, word) {
             let j = i + m
             if j < limit && (b[j] == '"' || b[j] == '\'') {
                 let mut_k = j + 1
@@ -164,7 +156,7 @@ fn lq_sql_header(b: [u8]) -> bool {
     let i: u64 = if b.len() >= 3 && b[0] == 239 && b[1] == 187 && b[2] == 191 { 3 } else { 0 }
     let mut_j = i
     while mut_j < b.len() && (b[mut_j] == ' ' || b[mut_j] == '\t' || b[mut_j] == '\r' || b[mut_j] == '\n') { mut_j += 1 }
-    lq_word(b, mut_j, "--liquibase formatted sql")
+    grafel.wire.starts_with_at(b, mut_j, "--liquibase formatted sql")
 }
 
 fn lq_apply_op(mut st: LqState, root: str, rel: str, t: Tree, name: str, op: u32, xml: bool, line: u32, stamp: str)
@@ -197,7 +189,7 @@ fn lq_apply_change_set(mut st: LqState, root: str, rel: str, t: Tree, xml: bool,
     let line = if payload.to_u64() < t.line.len() { t.line[payload.to_u64()] } else { 1 }
     let stamp = lq_stamp(rel.clone(), line)
     if xml {
-        for ch in lq_children(t, payload) {
+        for ch in grafel.documents.children(t, payload) {
             let name = lq_key(t, ch)
             if name == "" || name.starts_with("@") || name == "#text" { continue }
             if name == "rollback" || name == "preconditions" || name == "comment" || name == "validCheckSum" { continue }
@@ -207,23 +199,23 @@ fn lq_apply_change_set(mut st: LqState, root: str, rel: str, t: Tree, xml: bool,
     }
     let changes = get(t, payload, "changes")
     if changes != NONE {
-        if lq_is_list(t, changes) {
-            for item in lq_children(t, changes) {
-                if !lq_is_map(t, item) { continue }
-                for ch in lq_children(t, item) {
+        if grafel.documents.is_list(t, changes) {
+            for item in grafel.documents.children(t, changes) {
+                if !grafel.documents.is_map(t, item) { continue }
+                for ch in grafel.documents.children(t, item) {
                     let name = lq_key(t, ch)
                     if name != "" { lq_apply_op(mut st, root.clone(), rel.clone(), t, name, ch, false, line, stamp.clone())? }
                 }
             }
-        } else if lq_is_map(t, changes) {
-            for ch in lq_children(t, changes) {
+        } else if grafel.documents.is_map(t, changes) {
+            for ch in grafel.documents.children(t, changes) {
                 let name = lq_key(t, ch)
                 if name != "" { lq_apply_op(mut st, root.clone(), rel.clone(), t, name, ch, false, line, stamp.clone())? }
             }
         }
         return
     }
-    for ch in lq_children(t, payload) {
+    for ch in grafel.documents.children(t, payload) {
         let name = lq_key(t, ch)
         if name == "createTable" || name == "addColumn" || name == "dropColumn" || name == "renameColumn"
             || name == "renameTable" || name == "dropTable" || name == "addForeignKeyConstraint"
@@ -334,7 +326,7 @@ fn lq_apply_path(mut st: LqState, root: str, rel: str)
     }
     if !st.inputs_seen.contains(rel.clone()) {
         st.inputs_seen.insert(rel.clone(), true)
-        let sum = grafel.steps.hex(std.crypto.sha256(bytes.view_of()))
+        let sum = grafel.wire.hex(std.crypto.sha256(bytes.view_of()))
         st.inputs.push_str("$sum\t$abs\n")
     }
     if rel.ends_with(".sql") && lq_sql_header(bytes.view_of()) {

@@ -284,11 +284,6 @@ priv fn bare_type(s: str) -> str {
     s[a..b].clone()
 }
 
-priv fn tail(s: str) -> str {
-    let p = s.split(".")
-    p[p.len() - 1].clone()
-}
-
 /// The text with each run of spaces, tabs and line breaks made one space, and none at the ends.
 priv fn fold_spaces(s: str) -> str {
     let out = std.bytes.Bytes.new()
@@ -597,7 +592,7 @@ priv fn lower_import(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitt
         let c = named_of(g, t, n)
         if c.len() > 0 && kind_of(g, t, c[0]) != "import_spec_list" && kind_of(g, t, c[0]) != "import_spec" {
             let m = text_of(t, src, c[0])
-            out.push(mk(mut ir, g, IMPORT, tail(m), m, line, []))
+            out.push(mk(mut ir, g, IMPORT, grafel.text.after_last(m, '.'), m, line, []))
         } else {
             for x in c { out.push(lower(mut ir, g, t, src, x)) }
         }
@@ -683,7 +678,7 @@ priv fn annotations(mut ir: Ir, g: bloody.treesitter.Parser, t: bloody.treesitte
     for a in named_of(g, t, m) {
         let k = kind_of(g, t, a)
         if k != "annotation" && k != "marker_annotation" { continue }
-        let name = tail(text_of(t, src, by_field(g, t, a, ["name"])))
+        let name = grafel.text.after_last(text_of(t, src, by_field(g, t, a, ["name"])), '.')
         let args = by_field(g, t, a, ["arguments"])
         let ks: Vec<u32> = []
         for x in named_of(g, t, args) {

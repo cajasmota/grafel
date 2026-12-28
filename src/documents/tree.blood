@@ -140,6 +140,14 @@ pub fn child_key(t: Tree, node: u32) -> str {
     if k == 0 { "" } else { t.strs[k.to_u64()].clone() }
 }
 
+pub fn is_map(t: Tree, node: u32) -> bool {
+    node != NONE && node.to_u64() < t.kind.len() && t.kind[node.to_u64()] == MAP
+}
+
+pub fn is_list(t: Tree, node: u32) -> bool {
+    node != NONE && node.to_u64() < t.kind.len() && t.kind[node.to_u64()] == LIST
+}
+
 pub fn kind_at(t: Tree, node: u32) -> u8 { t.kind[node.to_u64()] }
 
 pub fn line_at(t: Tree, node: u32) -> u32 { t.line[node.to_u64()] }

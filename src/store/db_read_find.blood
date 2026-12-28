@@ -29,11 +29,6 @@ priv fn dot_suffixes(want: str) -> Vec<str> {
     out
 }
 
-priv fn after_slash(want: str) -> str {
-    let parts = want.split("/")
-    parts[parts.len() - 1].clone()
-}
-
 /// The entities named `want`: exact first (their shown name is `want`), else those whose shown name ends in ".want".
 pub fn find(db: bloody.sqlite.Db, want: str) -> Vec<Ent> needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
     let m = memo_new()
@@ -53,7 +48,7 @@ priv fn find_m(db: bloody.sqlite.Db, mut m: Memo, want: str) -> Vec<Ent> needs {
         if out.len() > 0 { return sorted(out) }
     }
     let names = dot_suffixes(want)
-    let tail = after_slash(want)
+    let tail = grafel.text.after_last(want, '/')
     let exact_names = names.clone()
     if tail != want { exact_names.push(tail.clone()) }
     for s in exact_names {

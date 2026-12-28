@@ -11,7 +11,7 @@ pub fn note(log: str, step: str, path: str) needs { std.sys.Fs } {
     let _ = try { append(log, line.view_of())? ; true } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn append(log: str, b: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn append(log: str, b: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(log, .Append)?
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.Fs.write_all(fd, b)?

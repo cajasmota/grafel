@@ -12,13 +12,6 @@ fn texts_new() -> Texts {
 }
 
 @overflow(wrap)
-priv fn hash_bytes(s: [u8]) -> u64 {
-    let h: u64 = 14695981039346656037
-    for b in s { h = (h ^ b.to_u64()) * 1099511628211 }
-    h
-}
-
-@overflow(wrap)
 priv fn hash_str(s: str) -> u64 {
     let h: u64 = 14695981039346656037
     for i in 0..s.len() { h = (h ^ s.byte(i).to_u64()) * 1099511628211 }
@@ -67,7 +60,7 @@ priv fn grow(mut t: Texts) {
     for id in 0..t.from.len() - 1 {
         let from = t.from[id].to_u64()
         let to = t.from[id + 1].to_u64()
-        let at = hash_bytes(t.bytes.view_of()[from..to]) & mask
+        let at = grafel.wire.fnv_of(t.bytes.view_of()[from..to]) & mask
         while slots[at] != 0 { at = (at + 1) & mask }
         slots[at] = id.to_u32() + 1
     }
@@ -77,7 +70,7 @@ priv fn grow(mut t: Texts) {
 /// A field's expression is kept byte for byte, so it need not be UTF-8.
 fn put_raw(mut t: Texts, s: [u8]) -> u32 {
     let mask = t.slots.len() - 1
-    let at = hash_bytes(s) & mask
+    let at = grafel.wire.fnv_of(s) & mask
     while t.slots[at] != 0 {
         let id = (t.slots[at] - 1).to_u64()
         if std.slice.cmp(t.bytes.view_of()[t.from[id].to_u64()..t.from[id + 1].to_u64()], s) is .Equal { return t.slots[at] - 1 }

@@ -64,7 +64,7 @@ priv fn publish(source: str, offered: Vec<Offer>) needs { std.sys.Env, std.sys.F
             [std.bytes.of_str(manifest), std.sys.Fs.read("$from/query.scm")?, move library])
         let file = "${o.language}-${o.version}-${o.extractor}.pack"
         let sum = std.crypto.sha256(data)
-        entries.push("{\"language\":\"${o.language}\",\"version\":\"${o.version}\",\"platform\":\"${platform()}\",\"abi\":$abi,\"extractor\":${o.extractor},\"file\":\"$file\",\"size\":${data.len()},\"sha256\":\"${hex(sum)}\"}")
+        entries.push("{\"language\":\"${o.language}\",\"version\":\"${o.version}\",\"platform\":\"${platform()}\",\"abi\":$abi,\"extractor\":${o.extractor},\"file\":\"$file\",\"size\":${data.len()},\"sha256\":\"${grafel.wire.hex(sum)}\"}")
         std.sys.Fs.write("$source/$file", data)?
     }
     std.sys.Fs.write("$source/index.json", std.bytes.of_str(index_text(std.text.join(entries, ","))))?

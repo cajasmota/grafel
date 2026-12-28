@@ -102,7 +102,7 @@ priv fn stage(log: str, move args: Vec<str>, measure: str) needs { std.sys.Env, 
     let root = tool_root()?
     let name = args[0].clone()
     let step_name = args[0].clone()
-    let before = log_size(log.clone())
+    let before = grafel.places.size_or_zero(log.clone())
     let env = stage_env(measure)
     let o = std.sys.Process.run_status(std.sys.Command { args: move args, cwd: root, env: .Some(env), stdout: .File { path: log.clone(), append: true }, stderr: .File { path: log.clone(), append: true }, ..std.sys.command(me) })?
     match o.status {

@@ -11,7 +11,7 @@ priv fn add(mut h: std.hash.Blake3, b: [u8]) {
     h.update(b)
 }
 
-priv fn short(h: std.hash.Blake3) -> str { hex(h.finish()[0..16]) }
+priv fn short(h: std.hash.Blake3) -> str { grafel.wire.hex(h.finish()[0..16]) }
 
 /// The tree without the line steps that a comment above moves. A step stays out for what stands directly in the file, and
 /// for an import, class, field or function that is not inside of a function: inside, a call has its line from there.
@@ -134,7 +134,7 @@ fn marks(dir: str, lang: str, only: Option<Set<str>>, each: Mark -> ()) needs { 
     let at: u64 = 0
     while at + 4 <= len {
         frames_hold(mut f, fd, len, at, 4)?
-        let n = frame_len(f.buf.view_of(), at - f.at)
+        let n = grafel.wire.frame_len(f.buf.view_of(), at - f.at)
         if at + 4 + n > len { fail grafel.wire.Corrupt { at } }
         frames_hold(mut f, fd, len, at, 4 + n)?
         let p = at - f.at
@@ -271,7 +271,7 @@ priv fn stored_now(folder: str) -> Option<Vec<Stored>> needs { std.sys.Fs } {
 
 /// The marks as `mark_of` gives them: the hex text of each digest.
 priv fn as_mark(s: Stored) -> Mark {
-    Mark { path: s.path.clone(), rows: hex(s.rows.view_of()), whole: hex(s.whole.view_of()), moved: hex(s.moved.view_of()) }
+    Mark { path: s.path.clone(), rows: grafel.wire.hex(s.rows.view_of()), whole: grafel.wire.hex(s.whole.view_of()), moved: grafel.wire.hex(s.moved.view_of()) }
 }
 
 /// Writes `syntax.marks` for the index `index` just written. Digests are kept for files whose frame hash is in the

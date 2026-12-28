@@ -155,10 +155,6 @@ pub fn unsupported_rows(rows: Vec<grafel.files.NotRead>, other: u64) -> Vec<(str
     counts
 }
 
-pub fn quote(mut out: std.bytes.Bytes, s: str) {
-    std.json.push_str_with(mut out, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
-}
-
 /// Seconds from nanoseconds with two places after the point.
 priv fn seconds_ns(ns: u64) -> str {
     let h = (ns / 10000000) % 100
@@ -348,23 +344,23 @@ priv fn build_index(m: IndexLine) -> str needs { std.sys.Clock, std.sys.Env, std
     let index_bytes = m.index_bytes
     let out = std.bytes.Bytes.new()
     out.push_str("{\"v\":1,\"kind\":\"index\",\"day\":")
-    quote(mut out, today())
+    grafel.text.quote(mut out, today())
     out.push_str(",\"program\":")
-    quote(mut out, short(m.program.clone()))
+    grafel.text.quote(mut out, short(m.program.clone()))
     out.push_str(",\"os\":")
-    quote(mut out, host_os())
+    grafel.text.quote(mut out, host_os())
     out.push_str(",\"cores\":$cores,\"memory_mb\":$memory_mb,\"cores_used\":$cores_used,\"reason\":")
-    quote(mut out, m.reason.clone())
+    grafel.text.quote(mut out, m.reason.clone())
     out.push_str(",\"files\":${m.files},\"bytes\":${m.bytes},\"changed\":${m.changed},\"languages\":{")
     for i in 0..m.languages.len() {
         if i > 0 { out.push_byte(',') }
-        quote(mut out, m.languages[i].0.clone())
+        grafel.text.quote(mut out, m.languages[i].0.clone())
         out.push_str(":${m.languages[i].1}")
     }
     out.push_str("},\"unsupported\":{")
     for i in 0..m.unsupported.len() {
         if i > 0 { out.push_byte(',') }
-        quote(mut out, m.unsupported[i].0.clone())
+        grafel.text.quote(mut out, m.unsupported[i].0.clone())
         out.push_str(":${m.unsupported[i].1}")
     }
     out.push_str("},\"nodes\":${m.nodes},\"links\":${m.links},\"unknown_calls\":$calls,\"syntax_errors\":$syntax_errors,\"left_out\":$left_out")
@@ -379,16 +375,16 @@ priv fn build_index(m: IndexLine) -> str needs { std.sys.Clock, std.sys.Env, std
         }
     }
     out.push_str(",\"peak_mb\":$peak_mb,\"peak_step\":")
-    quote(mut out, peak_step.clone())
+    grafel.text.quote(mut out, peak_step.clone())
     out.push_str(",\"steps\":{")
     for i in 0..m.steps.len() {
         if i > 0 { out.push_byte(',') }
         let s = m.steps[i].clone()
-        quote(mut out, s.label.clone())
+        grafel.text.quote(mut out, s.label.clone())
         out.push_str(":[${seconds_ns(s.elapsed_ns)},${s.peak_bytes / 1048576}]")
     }
     out.push_str("},\"index_mb\":${index_bytes / 1048576},\"exit\":${m.exit_code},\"error\":")
-    quote(mut out, m.error.clone())
+    grafel.text.quote(mut out, m.error.clone())
     out.push_byte('}')
     out.into_str_lossy()
 }
@@ -400,11 +396,11 @@ pub fn question(dir: str, day: str, question: str, ms: u64, refresh_ms: u64, ans
     let program = program_of(dir.clone())
     let out = std.bytes.Bytes.new()
     out.push_str("{\"v\":1,\"kind\":\"question\",\"day\":")
-    quote(mut out, day)
+    grafel.text.quote(mut out, day)
     out.push_str(",\"program\":")
-    quote(mut out, program)
+    grafel.text.quote(mut out, program)
     out.push_str(",\"question\":")
-    quote(mut out, question)
+    grafel.text.quote(mut out, question)
     out.push_str(",\"ms\":$ms,\"refresh_ms\":$refresh_ms,\"answer_bytes\":$answer_bytes,\"found\":")
     out.push_str(if found { "true" } else { "false" })
     out.push_byte('}')

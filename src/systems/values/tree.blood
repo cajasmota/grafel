@@ -83,14 +83,6 @@ pub fn tree_set_name(mut t: Tree, n: u32, s: str) {
     t.names.push(s.clone())
     t.nodes[n.to_u64()].name = id
 }
-fn tree_number(b: [u8], mut at: u64) -> u64 fails { grafel.wire.Corrupt } {
-    if at < b.len() && b[at] < 128 {
-        let x = b[at].to_u64()
-        at += 1
-        return x
-    }
-    grafel.wire.get_uvarint(b, mut at)?
-}
 fn tree_kind_of(k: u8) -> u8 {
     if k >= 1 && k <= 23 { k } else { KIND_OTHER }
 }
@@ -125,18 +117,18 @@ fn skip_node(b: [u8], mut at: u64, mut line: u32, depth: u32) fails { grafel.wir
         let m = b[at]
         at += 1
         if m & 4 != 0 { at += 1 }
-        if m & 8 != 0 { let _ = tree_number(b, mut at)? }
+        if m & 8 != 0 { let _ = grafel.wire.get_uvarint_fast(b, mut at)? }
         if m & 16 != 0 { at += 1 }
-        if m & 32 != 0 { let _ = tree_number(b, mut at)? }
+        if m & 32 != 0 { let _ = grafel.wire.get_uvarint_fast(b, mut at)? }
         if at >= b.len() { fail grafel.wire.Corrupt { at } }
         h = b[at]
         at += 1
     }
     if h == 0 { return }
-    if h & 32 != 0 { let _ = tree_number(b, mut at)? }
-    if h & 64 != 0 { let _ = tree_number(b, mut at)? }
-    line = grafel.wire.unzig(line, tree_number(b, mut at)?, at)?
-    let n: u64 = if h & 128 != 0 { tree_number(b, mut at)? } else { 0 }
+    if h & 32 != 0 { let _ = grafel.wire.get_uvarint_fast(b, mut at)? }
+    if h & 64 != 0 { let _ = grafel.wire.get_uvarint_fast(b, mut at)? }
+    line = grafel.wire.unzig(line, grafel.wire.get_uvarint_fast(b, mut at)?, at)?
+    let n: u64 = if h & 128 != 0 { grafel.wire.get_uvarint_fast(b, mut at)? } else { 0 }
     for _ in 0..n { skip_node(b, mut at, mut line, depth + 1)? }
 }
 fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, mut out: Vec<u32>, depth: u32) -> u32
@@ -157,12 +149,12 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
             x = b[at].to_i32()
             at += 1
         }
-        if m & 8 != 0 { let _ = tree_number(b, mut at)? }
+        if m & 8 != 0 { let _ = grafel.wire.get_uvarint_fast(b, mut at)? }
         if m & 16 != 0 {
             if at >= b.len() { fail grafel.wire.Corrupt { at } }
             at += 1
         }
-        if m & 32 != 0 { let _ = tree_number(b, mut at)? }
+        if m & 32 != 0 { let _ = grafel.wire.get_uvarint_fast(b, mut at)? }
         if at >= b.len() { fail grafel.wire.Corrupt { at } }
         h = b[at]
         at += 1
@@ -171,17 +163,17 @@ fn decode_node(b: [u8], mut at: u64, mut tree: Tree, mut line: u32, keep: bool, 
     let name: u32 = 0
     let aux: u32 = 0
     if h & 32 != 0 {
-        let j = tree_number(b, mut at)?
+        let j = grafel.wire.get_uvarint_fast(b, mut at)?
         if j >= tree.names.len() { fail grafel.wire.Corrupt { at } }
         name = j.to_u32()
     }
     if h & 64 != 0 {
-        let j = tree_number(b, mut at)?
+        let j = grafel.wire.get_uvarint_fast(b, mut at)?
         if j >= tree.names.len() { fail grafel.wire.Corrupt { at } }
         aux = j.to_u32()
     }
-    line = grafel.wire.unzig(line, tree_number(b, mut at)?, at)?
-    let n: u64 = if h & 128 != 0 { tree_number(b, mut at)? } else { 0 }
+    line = grafel.wire.unzig(line, grafel.wire.get_uvarint_fast(b, mut at)?, at)?
+    let n: u64 = if h & 128 != 0 { grafel.wire.get_uvarint_fast(b, mut at)? } else { 0 }
     if mode == 1 && !keep {
         for _ in 0..n { skip_node(b, mut at, mut line, depth + 1)? }
         return NO_KID

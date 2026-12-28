@@ -75,7 +75,7 @@ fn resolve_run(lang: str, dir: str) -> Vec<str> needs { std.sys.Clock, std.sys.F
 priv fn say_lines(logdir: str, lines: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let b = std.bytes.Bytes.new()
     for l in lines { b.push_str("${l[1..l.len()]}\n") }
-    log_append(log_file(logdir), b.view_of())?
+    grafel.opens.append(log_file(logdir), b.view_of())?
 }
 
 /// Links one language straight to the lean form, as a unit (lean_units.blood): its record names what linking reads and what it wrote.

@@ -17,16 +17,9 @@ fn oa_kind(t: Tree, n: u32) -> u8 {
     if n == NONE || n.to_u64() >= t.kind.len() { 0 } else { t.kind[n.to_u64()] }
 }
 
-fn oa_is_map(t: Tree, n: u32) -> bool { n != NONE && n.to_u64() < t.kind.len() && t.kind[n.to_u64()] == MAP }
-fn oa_is_list(t: Tree, n: u32) -> bool { n != NONE && n.to_u64() < t.kind.len() && t.kind[n.to_u64()] == LIST }
 fn oa_is_scalar(t: Tree, n: u32) -> bool {
     let k = oa_kind(t, n)
     n != NONE && (k == TEXT || k == NUMBER || k == BOOL || k == NULL)
-}
-
-fn oa_key_name(t: Tree, c: u32) -> str {
-    let ki = t.key[c.to_u64()]
-    if ki == 0 { "" } else { t.strs[ki.to_u64()].clone() }
 }
 
 fn oa_text(t: Tree, n: u32) -> str {
@@ -96,15 +89,6 @@ fn oa_verb_line(s: str, starts: [u64], verb: str, near: u32) -> u32 {
     near
 }
 
-fn oa_upper(s: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c >= 'a' && c <= 'z' { out.push_byte(c - 32) } else { out.push_byte(c) }
-    }
-    out.into_str_lossy()
-}
-
 fn oa_unescape(seg: str) -> str {
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
@@ -150,7 +134,7 @@ fn oa_pointer(t: Tree, root: u32, ref: str) -> u32 {
 }
 
 fn oa_path_item(t: Tree, root: u32, node: u32, rel: str, mut open: Vec<str>, depth: u32) -> u32 {
-    if node == NONE || depth > 16 || !oa_is_map(t, node) { return NONE }
+    if node == NONE || depth > 16 || !grafel.documents.is_map(t, node) { return NONE }
     let refn = get(t, node, "$$ref")
     if refn == NONE { return node }
     let r = oa_text(t, refn)
@@ -217,9 +201,9 @@ fn oa_base(t: Tree, root: u32) -> str {
         if b != "" { return oa_clean_base(b) }
     }
     let servers = get(t, root, "servers")
-    if servers != NONE && oa_is_list(t, servers) {
+    if servers != NONE && grafel.documents.is_list(t, servers) {
         let kids = grafel.documents.children(t, servers)
-        if kids.len() > 0 && oa_is_map(t, kids[0]) {
+        if kids.len() > 0 && grafel.documents.is_map(t, kids[0]) {
             let url = get(t, kids[0], "url")
             if url != NONE {
                 let u = oa_text(t, url)
@@ -284,36 +268,36 @@ fn oa_substitute(t: Tree, tmpl: str, subs: u32) -> str {
 
 fn oa_sub_text(t: Tree, n: u32) -> str {
     if n == NONE { return "" }
-    if oa_is_map(t, n) {
+    if grafel.documents.is_map(t, n) {
         let sub = get(t, n, "Fn::Sub")
         if sub != NONE { return oa_sub_text(t, sub) }
         return ""
     }
-    if oa_is_list(t, n) {
+    if grafel.documents.is_list(t, n) {
         let kids = grafel.documents.children(t, n)
         if kids.len() == 0 { return "" }
         let tmpl = oa_sub_text(t, kids[0])
-        if kids.len() > 1 && oa_is_map(t, kids[1]) { return oa_substitute(t, tmpl, kids[1]) }
+        if kids.len() > 1 && grafel.documents.is_map(t, kids[1]) { return oa_substitute(t, tmpl, kids[1]) }
         return tmpl
     }
     oa_text(t, n)
 }
 
 fn oa_uri_text(t: Tree, integration: u32) -> str {
-    if integration == NONE || !oa_is_map(t, integration) { return "" }
+    if integration == NONE || !grafel.documents.is_map(t, integration) { return "" }
     let uri = get(t, integration, "uri")
     if uri == NONE { return "" }
     let tg = tag_of(t, uri)
     if tg == "!Sub" {
-        if oa_is_list(t, uri) {
+        if grafel.documents.is_list(t, uri) {
             return oa_sub_text(t, uri)
         }
-        if oa_is_map(t, uri) {
+        if grafel.documents.is_map(t, uri) {
             return oa_sub_text(t, uri)
         }
         return oa_text(t, uri)
     }
-    if oa_is_map(t, uri) { return oa_sub_text(t, uri) }
+    if grafel.documents.is_map(t, uri) { return oa_sub_text(t, uri) }
     oa_text(t, uri)
 }
 
@@ -333,30 +317,30 @@ pub fn oa_read(rel: str, bytes: [u8]) -> OaDoc {
         }
     }
     let root = oa_first_doc(t)
-    if root == NONE || !oa_is_map(t, root) { return out }
+    if root == NONE || !grafel.documents.is_map(t, root) { return out }
     if get(t, root, "openapi") == NONE && get(t, root, "swagger") == NONE { return out }
     let paths = get(t, root, "paths")
-    if paths == NONE || !oa_is_map(t, paths) { return out }
+    if paths == NONE || !grafel.documents.is_map(t, paths) { return out }
     let s = std.text.from_utf8_slice(bytes) ?? ""
     let starts = oa_line_starts(s)
     let base = oa_base(t, root)
     // options, head and trace are left out: they answer browsers and tools, and no code stands behind them.
     let verbs = ["get", "put", "post", "delete", "patch"]
     for c in grafel.documents.children(t, paths) {
-        let pkey = oa_key_name(t, c)
+        let pkey = grafel.documents.child_key(t, c)
         if !pkey.starts_with("/") { continue }
         let item = oa_path_item(t, root, c, rel.clone(), mut out.open, 0)
-        if item == NONE || !oa_is_map(t, item) { continue }
+        if item == NONE || !grafel.documents.is_map(t, item) { continue }
         let addr = oa_join_path(base.clone(), pkey)
         let norm = oa_norm_path(addr.clone())
         for verb in verbs {
             let op = get(t, item, verb)
-            if op == NONE || !oa_is_map(t, op) { continue }
+            if op == NONE || !grafel.documents.is_map(t, op) { continue }
             let near = t.line[op.to_u64()]
             let line = oa_verb_line(s, starts, verb, near)
             let opid = oa_text(t, get(t, op, "operationId"))
             let uri = oa_uri_text(t, get(t, op, "x-amazon-apigateway-integration"))
-            let v = oa_upper(verb)
+            let v = grafel.syntax.ascii_upper(verb)
             out.endpoints.push(OaEndpoint {
                 name: "http:$v:$addr", file: rel.clone(), line, operation: opid, uri, verb: v, norm: norm.clone(),
             })

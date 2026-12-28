@@ -147,7 +147,7 @@ priv fn text_frame(path: str, src: [u8], rows: [grafel.wire.Row], lines: [u64]) 
     strs.push(empty)
     let seen: Map<u64, Vec<u64>> = []
     let zero: Vec<u64> = [0]
-    seen.insert(fnv_of(b""), zero)
+    seen.insert(grafel.wire.fnv_of(b""), zero)
     let ids: Vec<(u64, u64, u64, u64)> = []
     if lines.len() > 0 {
         let f = grafel.search.source_of(src.to_vec())
@@ -245,17 +245,9 @@ priv fn wide_names(calls: bool, full: bool) -> (Vec<u8>, bool) needs { std.sys.F
     (list.into_vec(), all)
 }
 
-/// FNV-1a of a byte string: the key of `intern`.
-@overflow(wrap)
-priv fn fnv_of(s: [u8]) -> u64 {
-    let h: u64 = 14695981039346656037
-    for x in s { h = (h ^ x.to_u64()) * 1099511628211 }
-    h
-}
-
 /// The number of `s` in the frame's table of strings, adding it when it is new. Index 0 is the empty string.
 priv fn intern(mut strs: Vec<Vec<u8>>, mut seen: Map<u64, Vec<u64>>, s: [u8]) -> u64 {
-    let h = fnv_of(s)
+    let h = grafel.wire.fnv_of(s)
     match seen.get_cloned(h) {
         .Some(list) => {
             for k in list {

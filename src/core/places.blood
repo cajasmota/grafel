@@ -183,6 +183,11 @@ pub fn gone(root: str) -> bool needs { std.sys.Fs } {
 /// One index in the list: the path it belongs to, the size of its folder, its age in seconds, and whether its folder is gone.
 pub struct Entry { pub root: str, pub dir: str, pub size: u64, pub age: u64, pub gone: bool }
 
+/// The size of a file in bytes, or 0 when it cannot be read.
+pub fn size_or_zero(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+}
+
 priv fn dir_size(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
     let total: u64 = 0
     for e in std.sys.Fs.list(path)? {

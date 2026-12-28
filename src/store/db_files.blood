@@ -20,17 +20,6 @@ fn note_path(mut fpath: Map<u64, Vec<u8>>, mut files: Map<str, u64>, kind: u8, o
     }
 }
 
-/// The common one-byte case of `grafel.wire.get_uvarint`, with the same failure for damaged bytes.
-@inline
-priv fn next_varint(b: [u8], mut at: u64) -> u64 fails { grafel.wire.Corrupt } {
-    if at < b.len() && b[at] < 128 {
-        let v = b[at].to_u64()
-        at += 1
-        return v
-    }
-    grafel.wire.get_uvarint(b, mut at)?
-}
-
 /// The common one-byte-length case of `grafel.wire.get_str`, with the same failure for damaged bytes.
 @inline
 priv fn next_span(b: [u8], mut at: u64) -> grafel.wire.Span fails { grafel.wire.Corrupt } {
@@ -45,10 +34,7 @@ priv fn next_span(b: [u8], mut at: u64) -> grafel.wire.Span fails { grafel.wire.
     grafel.wire.get_str(b, mut at)?
 }
 
-/// The frame of a `syntax.facts` record, as ask_index.blood reads it (a copy: that file goes when the calls use this one).
-fn frame(b: [u8], at: u64) -> u64 { b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216 }
-
-/// The folder of a path, "" at the top; a copy of ask_index.blood's, for the same reason as `frame`.
+/// The folder of a path, "" at the top; a copy of ask_index.blood's.
 fn folder_of(p: str) -> str {
     let i = p.len()
     while i > 0 && p.byte(i - 1) != '/' { i -= 1 }
@@ -146,7 +132,7 @@ fn write_files(db: bloody.sqlite.Db, dir: str, lang: str, move files: Map<str, u
     let id = first
     let at: u64 = 0
     while at + 4 <= b.len() {
-        let end = at + 4 + frame(b, at)
+        let end = at + 4 + grafel.wire.frame_len(b, at)
         if end > b.len() { fail grafel.wire.Corrupt { at } }
         let base = at + 4
         let rec = b[at + 4..end]
@@ -160,10 +146,10 @@ fn write_files(db: bloody.sqlite.Db, dir: str, lang: str, move files: Map<str, u
         while k < rec.len() {
             let kind = rec[k]
             k += 1
-            let s = next_varint(rec, mut k)?
-            let e = next_varint(rec, mut k)?
-            let _ = next_varint(rec, mut k)?
-            let _ = next_varint(rec, mut k)?
+            let s = grafel.wire.get_uvarint_fast(rec, mut k)?
+            let e = grafel.wire.get_uvarint_fast(rec, mut k)?
+            let _ = grafel.wire.get_uvarint_fast(rec, mut k)?
+            let _ = grafel.wire.get_uvarint_fast(rec, mut k)?
             let a = next_span(rec, mut k)?
             let bb = next_span(rec, mut k)?
             let _ = next_span(rec, mut k)?

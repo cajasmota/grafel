@@ -39,11 +39,11 @@ fn lq_apply_sql_op(mut st: LqState, t: Tree, xml: bool, op: u32, rel: str, line:
         lq_apply_sql_text(mut st, lq_text_of(t, n), rel, line, stamp)
         return
     }
-    if lq_is_map(t, op) {
+    if grafel.documents.is_map(t, op) {
         let n = get(t, op, "sql")
         let target = if n != NONE { n } else { get(t, op, "#text") }
-        if lq_is_list(t, target) {
-            for x in lq_children(t, target) { lq_apply_sql_text(mut st, lq_text_of(t, x), rel.clone(), line, stamp.clone()) }
+        if grafel.documents.is_list(t, target) {
+            for x in grafel.documents.children(t, target) { lq_apply_sql_text(mut st, lq_text_of(t, x), rel.clone(), line, stamp.clone()) }
         } else {
             lq_apply_sql_text(mut st, lq_text_of(t, target), rel, line, stamp)
         }
