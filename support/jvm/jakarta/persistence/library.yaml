@@ -1,0 +1,8 @@
+"jakarta.persistence.EntityManager":
+  methods:
+    "find": "$T"
+    "getReference": "$T"
+"javax.persistence.EntityManager":
+  methods:
+    "find": "$T"
+    "getReference": "$T"

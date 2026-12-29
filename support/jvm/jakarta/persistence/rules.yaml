@@ -129,3 +129,51 @@
   vars: {table: {arg: 0, take: named_writes}}
   emit:
     - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: jpa-entity-reads
+  on: call
+  type: jakarta.persistence.EntityManager
+  methods: [find, getReference]
+  vars: {table: {arg: 0, take: named_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: jpa-entity-writes
+  on: call
+  type: jakarta.persistence.EntityManager
+  methods: [persist, remove]
+  vars: {table: {arg: 0, take: named_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: jpa-entity-reads
+  on: call
+  type: javax.persistence.EntityManager
+  methods: [find, getReference]
+  vars: {table: {arg: 0, take: named_reads}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: jpa-entity-writes
+  on: call
+  type: javax.persistence.EntityManager
+  methods: [persist, remove]
+  vars: {table: {arg: 0, take: named_writes}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: WRITES}
+
+- id: jpa-named-query-class-reads
+  on: call
+  type: jakarta.persistence.EntityManager
+  method: createNamedQuery
+  vars: {table: {arg: 1, take: named_reads, optional: true}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}
+
+- id: jpa-named-query-class-reads
+  on: call
+  type: javax.persistence.EntityManager
+  method: createNamedQuery
+  vars: {table: {arg: 1, take: named_reads, optional: true}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: READS}

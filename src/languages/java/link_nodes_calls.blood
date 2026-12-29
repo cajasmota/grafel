@@ -247,6 +247,17 @@ priv fn apply_ref_rule(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], 
     apply_call_rules(r, mut w, plan, rules, method, move libs, move args, "", from, pos, line, meta, mut o, mut counts)?
 }
 
+priv fn has_arg_take(rules: [grafel.rules.Rule], method: str, arg: u64, take: str) -> bool {
+    for ri in 0..rules.len() {
+        let ru = rules[ri]
+        if ru.on != "call" || !(ru.call_method == method || grafel.text.in_list(ru.methods, method.clone())) { continue }
+        for vi in 0..ru.vars.len() {
+            let v = ru.vars[vi]
+            if v.has_arg && v.arg == arg && v.take == take { return true }
+        }
+    }
+    false}
+
 priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule], x: grafel.wire.Row, p: grafel.wire.Parts, c: Called,
     from: u32, meta: Meta, mut o: grafel.linkout.LOut, mut counts: Map<str, u64>) -> u64 fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -276,6 +287,11 @@ priv fn lean_apply_call(r: R, mut w: W, plan: LPlan, rules: [grafel.rules.Rule],
         }
     }
     if bad is .Some(at) { fail grafel.wire.Corrupt { at } }
+    // A class argument is a fallback for a query name that no annotation declares.
+    if args.len() >= 2 && has_arg_take(rules, name.clone(), 1, "named_reads") {
+        let resolved = args[0].strs.len() > 0 && named_query_tables(r, meta, w.fi, args[0].strs[0].clone(), false).is_some()
+        if resolved { args.truncate(1) }
+    }
     let receiver_datastore = if rule_ok { receiver_datastore(r, mut w, x, p, meta)? } else { "" }
     let u = if rule_ok { apply_call_rules(r, mut w, plan, rules, name, move libs, move args, move receiver_datastore, from, x.s, x.l, meta, mut o, mut counts)? } else { 0 }
     u + ref_unresolved

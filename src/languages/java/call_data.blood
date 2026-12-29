@@ -7,6 +7,9 @@ fn call_arg(r: R, mut w: W, e: [u8], pos: u32, sql: bool = false) -> grafel.link
     if e.len() > 0 && !(e.len() == 1 && e[0] == '?') {
         let t = infer(r, mut w, e, pos)?
         typ_s = grafel.linkrules.type_name(t, { id => get(r.texts, r.types[id.to_u64()].simple) })
+        let full = if t.p != grafel.types.NONE { get(r.texts, r.types[t.p.to_u64()].fq) }
+            else if t.l != "" && !t.l.starts_with("?") { t.l.clone() } else { "" }
+        if full != "" { class_literal = full.clone() }
         // A generic value such as a list or query is named by its type argument, as a class literal is.
         if t.a.len() == 1 {
             class_literal = grafel.linkrules.type_name(t.a[0].clone(), { id => get(r.texts, r.types[id.to_u64()].simple) })
@@ -25,7 +28,13 @@ fn call_arg(r: R, mut w: W, e: [u8], pos: u32, sql: bool = false) -> grafel.link
                 let first = p.at(0)
                 if grafel.extract.common.bytes_eq(e[first.from..first.to], b"Class") {
                     let second = p.at(1)
-                    class_literal = std.text.from_utf8_lossy(e[second.from..second.to])
+                    let core = std.text.from_utf8_lossy(e[second.from..second.to])
+                    let ct = typ(r, mut w, core, w.fi, type_at(r, w, pos), [])
+                    let name = if ct.p != grafel.types.NONE { get(r.texts, r.types[ct.p.to_u64()].fq) }
+                        else if ct.l != "" && !ct.l.starts_with("?") { ct.l.clone() } else { core.clone() }
+                    class_literal = name.clone()
+                    strs.clear()
+                    strs.push(name)
                 }
             }
         }

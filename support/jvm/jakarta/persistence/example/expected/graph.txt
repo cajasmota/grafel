@@ -18,6 +18,28 @@ BillDao.quoted -READS-> user  :30
 BillDao.shared -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :26
 Detail -MAPS_TO-> Order Details  :5
 EmptyTableName -MAPS_TO-> empty_table_name  :5
+EntityDao.byName -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :29
+EntityDao.byName -READS-> bills  :29
+EntityDao.find -CALLS-> outside ext:jakarta.persistence.EntityManager.find  :9
+EntityDao.find -READS-> bills  :9
+EntityDao.findAll -CALLS-> outside ext:jakarta.persistence.EntityManager.createNamedQuery  :33
+EntityDao.findAll -READS-> bills  :33
+EntityDao.java -IMPORTS-> outside ext:jakarta.persistence.EntityManager  :1
+EntityDao.persist -CALLS-> outside ext:jakarta.persistence.EntityManager.persist  :17
+EntityDao.persist -WRITES-> bills  :17
+EntityDao.plain -CALLS-> Plain.persist  :39
+EntityDao.plain -CALLS-> outside ext:jakarta.persistence.EntityManager.find  :37
+EntityDao.plain -CALLS-> outside ext:jakarta.persistence.EntityManager.persist  :38
+EntityDao.reference -CALLS-> outside ext:jakarta.persistence.EntityManager.getReference  :13
+EntityDao.reference -READS-> bills  :13
+EntityDao.remove -CALLS-> outside ext:jakarta.persistence.EntityManager.remove  :21
+EntityDao.remove -WRITES-> bills  :21
+EntityDao.removeReference -CALLS-> outside ext:jakarta.persistence.EntityManager.getReference  :25
+EntityDao.removeReference -CALLS-> outside ext:jakarta.persistence.EntityManager.remove  :25
+EntityDao.removeReference -READS-> bills  :25
+EntityDao.removeReference -WRITES-> bills  :25
+EntityDao.unknown -CALLS-> outside ext:jakarta.persistence.EntityManager.persist  :47
+EntityDao.untyped -CALLS-> outside ext:jakarta.persistence.EntityManager.persist  :43
 FruitEntity -MAPS_TO-> FruitEntity  :5
 GreetingCase -MAPS_TO-> Greeting  :5
 Group -MAPS_TO-> groups  :5
@@ -47,6 +69,8 @@ fact BillDao.missing calls left out = 1
 fact BillDao.nativeRead calls left out = 1
 fact BillDao.quoted calls left out = 1
 fact BillDao.shared calls left out = 1
+fact EntityDao.byName calls left out = 1
+fact EntityDao.findAll calls left out = 1
 fact QueryPerson.personForEntity calls left out = 1
 fact QueryPerson.wrongPersonName calls left out = 1
 field Alpha.id: Long  :5
@@ -56,6 +80,7 @@ field Bill.id: Long  :5
 field BillDao.em: EntityManager  :6
 field Detail.id: Long  :5
 field EmptyTableName.id: Long  :5
+field EntityDao.em: EntityManager  :5
 field FruitEntity.id: Long  :5
 field GreetingCase.id: Long  :5
 field Group.id: Long  :5
@@ -81,6 +106,7 @@ file Bill.java  -:0  [com.example.jpa]
 file BillDao.java  -:0  [com.example.jpa]
 file Detail.java  -:0  [com.example.jpa]
 file EmptyTableName.java  -:0  [com.example.spring]
+file EntityDao.java  -:0  [com.example.jpa]
 file FruitEntity.java  -:0  [com.example.jpa]
 file GreetingCase.java  -:0  [com.example.jpa]
 file Group.java  -:0  [com.example.jpa]
@@ -90,6 +116,7 @@ file HeldInvoice.java  -:0  [com.example.jpa]
 file Order.java  -:0  [com.example.jpa]
 file Other.java  -:0  [com.example.jpa]
 file Person.java  -:0  [com.example.jpa]
+file Plain.java  -:0  [com.example.jpa]
 file PlainCustomer.java  -:0  [com.example.plain]
 file QueryPerson.java  -:0  [com.example.jpa]
 file SpringCustomer.java  -:0  [com.example.spring]
@@ -104,6 +131,17 @@ function BillDao.missing  com/example/jpa/BillDao.java:33
 function BillDao.nativeRead  com/example/jpa/BillDao.java:17
 function BillDao.quoted  com/example/jpa/BillDao.java:29
 function BillDao.shared  com/example/jpa/BillDao.java:25
+function EntityDao.byName  com/example/jpa/EntityDao.java:28
+function EntityDao.find  com/example/jpa/EntityDao.java:8  [long]
+function EntityDao.findAll  com/example/jpa/EntityDao.java:32
+function EntityDao.persist  com/example/jpa/EntityDao.java:16  [Bill]
+function EntityDao.plain  com/example/jpa/EntityDao.java:36  [Plain]
+function EntityDao.reference  com/example/jpa/EntityDao.java:12  [long]
+function EntityDao.remove  com/example/jpa/EntityDao.java:20  [Bill]
+function EntityDao.removeReference  com/example/jpa/EntityDao.java:24  [long]
+function EntityDao.unknown  com/example/jpa/EntityDao.java:46
+function EntityDao.untyped  com/example/jpa/EntityDao.java:42  [Object]
+function Plain.persist  com/example/jpa/Plain.java:4  [Object]
 function QueryPerson.personForEntity  com/example/jpa/QueryPerson.java:9
 function QueryPerson.wrongPersonName  com/example/jpa/QueryPerson.java:13
 schema.sql -CREATES-> Greeting  :1
@@ -138,6 +176,7 @@ type Bill  com/example/jpa/Bill.java:5
 type BillDao  com/example/jpa/BillDao.java:6
 type Detail  com/example/jpa/Detail.java:5
 type EmptyTableName  spring-module/src/main/java/com/example/spring/EmptyTableName.java:5
+type EntityDao  com/example/jpa/EntityDao.java:5
 type FruitEntity  com/example/jpa/FruitEntity.java:5
 type GreetingCase  com/example/jpa/GreetingCase.java:5
 type Group  com/example/jpa/Group.java:5
@@ -147,6 +186,7 @@ type HeldInvoice  com/example/jpa/HeldInvoice.java:5
 type Order  com/example/jpa/Order.java:5
 type Other  com/example/jpa/Other.java:5
 type Person  com/example/jpa/Person.java:5
+type Plain  com/example/jpa/Plain.java:3
 type PlainCustomer  plain-module/src/main/java/com/example/plain/PlainCustomer.java:5
 type QueryPerson  com/example/jpa/QueryPerson.java:6
 type SpringCustomer  spring-module/src/main/java/com/example/spring/SpringCustomer.java:6
