@@ -26,6 +26,10 @@ PostController.show -IMPLEMENTS-> http:GET:/posts/{post}  :21
 PostController.store -IMPLEMENTS-> http:POST:/posts  :21
 PostController.update -IMPLEMENTS-> http:PATCH:/posts/{post}  :21
 PostController.update -IMPLEMENTS-> http:PUT:/posts/{post}  :21
+PropertyCalls.callLookalikes -CALLS-> outside ?save  :29
+PropertyCalls.callNullable -CALLS-> UserRepository.save  :26
+PropertyCalls.callPromoted -CALLS-> UserRepository.save  :24
+PropertyCalls.callTyped -CALLS-> UserRepository.save  :22
 TagController.index -IMPLEMENTS-> http:GET:/tags  :22
 TagController.show -IMPLEMENTS-> http:GET:/tags/{tag}  :22
 User -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
@@ -108,6 +112,7 @@ fact CommentController.index return-type = void
 fact CommentController.show return-type = void
 fact CommentController.store return-type = void
 fact CommentController.update return-type = void
+fact Other.save return-type = void
 fact Plain.table return-type = string
 fact PostController.create return-type = void
 fact PostController.destroy return-type = void
@@ -116,6 +121,10 @@ fact PostController.index return-type = void
 fact PostController.show return-type = void
 fact PostController.store return-type = void
 fact PostController.update return-type = void
+fact PropertyCalls.callLookalikes return-type = void
+fact PropertyCalls.callNullable return-type = void
+fact PropertyCalls.callPromoted return-type = void
+fact PropertyCalls.callTyped return-type = void
 fact TagController.create return-type = void
 fact TagController.destroy return-type = void
 fact TagController.edit return-type = void
@@ -146,10 +155,18 @@ fact UserReader.lookalike calls left out = 1
 fact UserReader.lookalike return-type = void
 fact UserReader.unknown calls left out = 1
 fact UserReader.unknown return-type = void
+fact UserRepository.save return-type = void
 fact UserService.create return-type = User
 fact web.php calls left out = 40
 field BaseModel.table: -  :7
 field Plain.table: -  :5
+field PropertyCalls.external: \DateTimeInterface  :18
+field PropertyCalls.intersection: UserRepository&Other  :16
+field PropertyCalls.noType: -  :14
+field PropertyCalls.nullable: ?UserRepository  :17
+field PropertyCalls.promoted: UserRepository  :20
+field PropertyCalls.repo: UserRepository  :13
+field PropertyCalls.union: UserRepository|Other  :15
 field User.table: -  :7
 file ArticleController.php  -:0  [App\Http\Controllers]
 file BaseModel.php  -:0  [App\Models]
@@ -160,6 +177,7 @@ file Giraffe.php  -:0  [App\Models]
 file Indirect.php  -:0  [App\Models]
 file Plain.php  -:0  [App\Models]
 file PostController.php  -:0  [App\Http\Controllers]
+file PropertyCalls.php  -:0  [App\Services]
 file TagController.php  -:0  [App\Http\Controllers]
 file User.php  -:0  [App\Models]
 file UserController.php  -:0  [App\Http\Controllers]
@@ -180,6 +198,7 @@ function CommentController.index  app/Http/Controllers/CommentController.php:5
 function CommentController.show  app/Http/Controllers/CommentController.php:8
 function CommentController.store  app/Http/Controllers/CommentController.php:7
 function CommentController.update  app/Http/Controllers/CommentController.php:10
+function Other.save  app/Services/PropertyCalls.php:9
 function Plain.table  app/Models/Plain.php:7
 function PostController.create  app/Http/Controllers/PostController.php:6
 function PostController.destroy  app/Http/Controllers/PostController.php:11
@@ -188,6 +207,11 @@ function PostController.index  app/Http/Controllers/PostController.php:5
 function PostController.show  app/Http/Controllers/PostController.php:8
 function PostController.store  app/Http/Controllers/PostController.php:7
 function PostController.update  app/Http/Controllers/PostController.php:10
+function PropertyCalls.__construct  app/Services/PropertyCalls.php:20  [UserRepository]
+function PropertyCalls.callLookalikes  app/Services/PropertyCalls.php:28
+function PropertyCalls.callNullable  app/Services/PropertyCalls.php:26
+function PropertyCalls.callPromoted  app/Services/PropertyCalls.php:24
+function PropertyCalls.callTyped  app/Services/PropertyCalls.php:22
 function TagController.create  app/Http/Controllers/TagController.php:6
 function TagController.destroy  app/Http/Controllers/TagController.php:11
 function TagController.edit  app/Http/Controllers/TagController.php:9
@@ -209,6 +233,7 @@ function UserReader.fromNew  app/Services/UserReader.php:32
 function UserReader.listAll  app/Services/UserReader.php:12
 function UserReader.lookalike  app/Services/UserReader.php:37
 function UserReader.unknown  app/Services/UserReader.php:41
+function UserRepository.save  app/Services/PropertyCalls.php:5
 function UserService.create  app/Services/UserService.php:7
 table app_users  -:6  [laravel-model-table]
 table base_table  -:6  [laravel-model-table]
@@ -221,12 +246,15 @@ type BookController  app/Http/Controllers/BookController.php:4
 type CommentController  app/Http/Controllers/CommentController.php:4
 type Giraffe  app/Models/Giraffe.php:6
 type Indirect  app/Models/Indirect.php:4
+type Other  app/Services/PropertyCalls.php:8
 type Plain  app/Models/Plain.php:4
 type PostController  app/Http/Controllers/PostController.php:4
+type PropertyCalls  app/Services/PropertyCalls.php:12
 type TagController  app/Http/Controllers/TagController.php:4
 type User  app/Models/User.php:6
 type UserController  app/Http/Controllers/UserController.php:4
 type UserReader  app/Services/UserReader.php:7
+type UserRepository  app/Services/PropertyCalls.php:4
 type UserService  app/Services/UserService.php:6
 web.php -IMPORTS-> ArticleController  :6
 web.php -IMPORTS-> BookController  :7
