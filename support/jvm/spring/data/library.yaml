@@ -1,3 +1,7 @@
+"org.springframework.data.repository.Repository":
+  params:
+    - "T"
+    - "ID"
 "org.springframework.data.repository.CrudRepository":
   params:
     - "T"

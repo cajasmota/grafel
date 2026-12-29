@@ -37,6 +37,9 @@ Customer -MAPS_TO-> customer  :5
 Customer.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 CustomerRepository -EXTENDS-> outside ext:org.springframework.data.repository.CrudRepository  :5
 CustomerRepository.java -IMPORTS-> outside ext:org.springframework.data.repository.CrudRepository  :1
+GhostByRepository -EXTENDS-> outside ext:org.springframework.data.repository.Repository  :6
+GhostByRepository.java -IMPORTS-> outside ext:java.util.List  :1
+GhostByRepository.java -IMPORTS-> outside ext:org.springframework.data.repository.Repository  :1
 GhostRepository -EXTENDS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :5
 GhostRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.JpaRepository  :1
 ImportedAccountRepository -EXTENDS-> outside ext:org.springframework.data.repository.CrudRepository  :8
@@ -45,6 +48,9 @@ ImportedAccountRepository.java -IMPORTS-> Account  :1
 ImportedAccountRepository.java -IMPORTS-> outside ext:java.util.List  :1
 ImportedAccountRepository.java -IMPORTS-> outside ext:org.springframework.data.jpa.repository.Query  :1
 ImportedAccountRepository.java -IMPORTS-> outside ext:org.springframework.data.repository.CrudRepository  :1
+LocalRepository -EXTENDS-> Repository  :6
+LocalRepository.java -IMPORTS-> Repository  :1
+LocalRepository.java -IMPORTS-> outside ext:java.util.List  :1
 Order -MAPS_TO-> orders  :6
 Order.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
 Order.java -IMPORTS-> outside ext:javax.persistence.Table  :1
@@ -78,6 +84,21 @@ OrderService.place -CALLS-> OrderRepository.saveOrder  :33
 OrderService.place -WRITES-> orders  :33
 OrderService.removeCustomer -CALLS-> outside ext:org.springframework.data.repository.CrudRepository.delete  :41
 OrderService.removeCustomer -WRITES-> customer  :41
+OtherRepository -EXTENDS-> outside ext:org.example.data.Repository  :6
+OtherRepository.java -IMPORTS-> outside ext:java.util.List  :1
+OtherRepository.java -IMPORTS-> outside ext:org.example.data.Repository  :1
+RepositoryService.allGhosts -CALLS-> GhostByRepository.findAll  :31
+RepositoryService.allLocal -CALLS-> LocalRepository.findAll  :23
+RepositoryService.allOther -CALLS-> OtherRepository.findAll  :27
+RepositoryService.allVets -CALLS-> VetRepository.findAll  :19
+RepositoryService.allVets -READS-> vets  :19
+RepositoryService.java -IMPORTS-> outside ext:java.util.List  :1
+Vet -MAPS_TO-> vets  :6
+Vet.java -IMPORTS-> outside ext:javax.persistence.Entity  :1
+Vet.java -IMPORTS-> outside ext:javax.persistence.Table  :1
+VetRepository -EXTENDS-> outside ext:org.springframework.data.repository.Repository  :6
+VetRepository.java -IMPORTS-> outside ext:java.util.List  :1
+VetRepository.java -IMPORTS-> outside ext:org.springframework.data.repository.Repository  :1
 field Account.id: Long  :6
 field Account.id: Long  :6
 field ShopTenant.id: Long  :6
@@ -93,6 +114,11 @@ field Order.status: String  :6
 field OrderService.customers: CustomerRepository  :5
 field OrderService.ghosts: GhostRepository  :5
 field OrderService.orders: OrderRepository  :5
+field RepositoryService.ghosts: GhostByRepository  :5
+field RepositoryService.local: LocalRepository  :5
+field RepositoryService.other: OtherRepository  :5
+field RepositoryService.vets: VetRepository  :5
+field Vet.id: Long  :6
 file Account.java  -:0  [com.example.shop.one]
 file Account.java  -:0  [com.example.shop.two]
 file AccountQuery.java  -:0  [com.example.shop.query]
@@ -104,11 +130,18 @@ file ClaimsRepository.java  -:0  [com.example.shop]
 file Customer.java  -:0  [com.example.shop]
 file CustomerRepository.java  -:0  [com.example.shop]
 file Ghost.java  -:0  [com.example.shop]
+file GhostByRepository.java  -:0  [com.example.shop]
 file GhostRepository.java  -:0  [com.example.shop]
 file ImportedAccountRepository.java  -:0  [com.example.shop.query]
+file LocalRepository.java  -:0  [com.example.shop]
 file Order.java  -:0  [com.example.shop]
 file OrderRepository.java  -:0  [com.example.shop]
 file OrderService.java  -:0  [com.example.shop]
+file OtherRepository.java  -:0  [com.example.shop]
+file Repository.java  -:0  [com.example.shop.custom]
+file RepositoryService.java  -:0  [com.example.shop]
+file Vet.java  -:0  [com.example.shop]
+file VetRepository.java  -:0  [com.example.shop]
 function AccountQuery.all  com/example/shop/query/AccountQuery.java:8
 function AccountRepository.all  com/example/shop/one/AccountRepository.java:8
 function ClaimsRepository.byId  com/example/shop/ClaimsRepository.java:16  [Long]
@@ -120,7 +153,9 @@ function ClaimsRepository.tenants  com/example/shop/ClaimsRepository.java:25  [S
 function Customer.getId  com/example/shop/Customer.java:10
 function Customer.getName  com/example/shop/Customer.java:11
 function Ghost.getName  com/example/shop/Ghost.java:6
+function GhostByRepository.findAll  com/example/shop/GhostByRepository.java:7
 function ImportedAccountRepository.byId  com/example/shop/query/ImportedAccountRepository.java:9  [Long]
+function LocalRepository.findAll  com/example/shop/LocalRepository.java:7
 function Order.getCustomer  com/example/shop/Order.java:14
 function Order.getId  com/example/shop/Order.java:13
 function Order.getStatus  com/example/shop/Order.java:15
@@ -145,6 +180,13 @@ function OrderService.byStatus  com/example/shop/OrderService.java:20  [String]
 function OrderService.nativeByStatus  com/example/shop/OrderService.java:24  [String]
 function OrderService.place  com/example/shop/OrderService.java:32  [Order]
 function OrderService.removeCustomer  com/example/shop/OrderService.java:40  [Customer]
+function OtherRepository.findAll  com/example/shop/OtherRepository.java:7
+function RepositoryService.RepositoryService  com/example/shop/RepositoryService.java:11  [VetRepository;LocalRepository;OtherRepository;GhostByRepository]
+function RepositoryService.allGhosts  com/example/shop/RepositoryService.java:30
+function RepositoryService.allLocal  com/example/shop/RepositoryService.java:22
+function RepositoryService.allOther  com/example/shop/RepositoryService.java:26
+function RepositoryService.allVets  com/example/shop/RepositoryService.java:18
+function VetRepository.findAll  com/example/shop/VetRepository.java:7
 table Claims  -:22  [spring-data-native-query-reads]
 table accounts_one  -:6  [jpa-table]
 table accounts_two  -:9  [spring-data-query-reads]
@@ -154,6 +196,7 @@ table shop_tenants  -:6  [jpa-table]
 table claims  -:6  [jpa-table]
 table customer  -:5  [jpa-entity-table]
 table orders  -:6  [jpa-table]
+table vets  -:6  [jpa-table]
 type Account  com/example/shop/one/Account.java:6
 type Account  com/example/shop/two/Account.java:6
 type AccountQuery  com/example/shop/query/AccountQuery.java:7
@@ -165,8 +208,15 @@ type ClaimsRepository  com/example/shop/ClaimsRepository.java:8
 type Customer  com/example/shop/Customer.java:5
 type CustomerRepository  com/example/shop/CustomerRepository.java:5
 type Ghost  com/example/shop/Ghost.java:3
+type GhostByRepository  com/example/shop/GhostByRepository.java:6
 type GhostRepository  com/example/shop/GhostRepository.java:5
 type ImportedAccountRepository  com/example/shop/query/ImportedAccountRepository.java:8
+type LocalRepository  com/example/shop/LocalRepository.java:6
 type Order  com/example/shop/Order.java:6
 type OrderRepository  com/example/shop/OrderRepository.java:8
 type OrderService  com/example/shop/OrderService.java:5
+type OtherRepository  com/example/shop/OtherRepository.java:6
+type Repository  com/example/shop/custom/Repository.java:3
+type RepositoryService  com/example/shop/RepositoryService.java:5
+type Vet  com/example/shop/Vet.java:6
+type VetRepository  com/example/shop/VetRepository.java:6
