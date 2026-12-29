@@ -75,7 +75,7 @@ priv struct Ids {
     f_scope: u32
     f_function: u32
     f_left: u32
-    f_right: u32
+    f_right: u32, f_condition: u32, f_alternative: u32
     f_arguments: u32
     f_value: u32
     f_default_value: u32
@@ -170,7 +170,7 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         f_scope: p.field_id("scope")?,
         f_function: p.field_id("function")?,
         f_left: p.field_id("left")?,
-        f_right: p.field_id("right")?,
+        f_right: p.field_id("right")?, f_condition: p.field_id("condition")?, f_alternative: p.field_id("alternative")?,
         f_arguments: p.field_id("arguments")?,
         f_value: p.field_id("value")?,
         f_default_value: p.field_id("default_value")?,

@@ -175,6 +175,9 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         if tag == 'z' {
             return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
         }
+        if tag == 'C' {
+            return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
+        }
         if tag == 'E' || tag == 'L' || depth > 0 {
             if depth > 16 { return .Unknown }
             return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
@@ -210,6 +213,9 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
             .Unknown => .Unknown,
             .Invalid => .NoProject,
         }
+    }
+    if recv[0] == 'C' {
+        return expr_class_type(recv, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
     }
     if recv[0] == 'E' {
         if depth > 8 { return .Unknown }
@@ -331,6 +337,49 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         }
     }
     .Unknown
+}
+
+/// The project class a conditional branch resolves to: both branches must agree.
+priv fn expr_class_type(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64, match_depth: u64)
+    -> Recv fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || depth > 16 { return .Unknown }
+    let tag = e[0]
+    if tag == 'C' {
+        let ps = grafel.wire.split(e)?
+        if ps.len() < 3 { return .NoProject }
+        let p0 = ps.at(0)
+        let p1 = ps.at(1)
+        let p2 = ps.at(2)
+        let cond = e[p0.from..p0.to]
+        let body = e[p1.from..p1.to]
+        let alt = e[p2.from..p2.to]
+        if body.len() == 0 {
+            return expr_class_type(cond, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
+        }
+        let left = match expr_class_type(body, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)? {
+            .Project(t) => t,
+            .Unknown => return .NoProject,
+            .NoProject => return .NoProject,
+        }
+        let right = match expr_class_type(alt, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)? {
+            .Project(t) => t,
+            .Unknown => return .NoProject,
+            .NoProject => return .NoProject,
+        }
+        if left == right { return .Project(left) }
+        return .NoProject
+    }
+    if tag == 'N' {
+        let ps = grafel.wire.split(e)?
+        if ps.len() < 1 { return .NoProject }
+        let p0 = ps.at(0)
+        let raw = text(e[p0.from..p0.to].to_vec())
+        match class_node(raw, pos, imports, ns, types, decl) {
+            .Some(c) => return .Project(c),
+            .None => return .NoProject,
+        }
+    }
+    receiver_type_at(e, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
 }
 
 priv fn coalesce_result(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64, match_depth: u64)

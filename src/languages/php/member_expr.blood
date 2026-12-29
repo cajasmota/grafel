@@ -1,4 +1,4 @@
-/// PHP expression encoding for receivers and assignments: v variable, t $this, L clone, M member call, P member access, F function call, K static call, N new, z coalesce, j match, E elvis.
+/// PHP expression encoding for receivers and assignments: v variable, t $this, L clone, M member call, P member access, F function call, K static call, N new, z coalesce, j match, E elvis, C conditional.
 namespace grafel.extract.php
 
 pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
@@ -98,9 +98,14 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
         return grafel.wire.op('N', [raw])
     }
     if k == ids.conditional_expression {
-        let kids = t.named(n)
-        if kids.len() != 2 { return grafel.wire.op('?', []) }
-        return grafel.wire.op('E', [expr_of(ids, t, src, kids[0]), expr_of(ids, t, src, kids[1])])
+        let cond = child_of_field(t, n, ids.f_condition)
+        let body = child_of_field(t, n, ids.f_body)
+        let alt = child_of_field(t, n, ids.f_alternative)
+        if cond == NONE || alt == NONE { return grafel.wire.op('?', []) }
+        let ce = expr_of(ids, t, src, cond)
+        let ae = expr_of(ids, t, src, alt)
+        if body == NONE { return grafel.wire.op('E', [ce, ae]) }
+        return grafel.wire.op('C', [ce, expr_of(ids, t, src, body), ae])
     }
     grafel.wire.op('?', [])
 }

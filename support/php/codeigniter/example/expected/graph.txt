@@ -15,8 +15,8 @@ ElvisCalls.fromFunction -CALLS-> makeRepo  :19
 ElvisCalls.fromFunction -CREATES-> Repo  :19
 ElvisCalls.fromOutsideType -CALLS-> outside ?save  :64
 ElvisCalls.fromOutsideType -CREATES-> Repo  :63
+ElvisCalls.fromTernary -CALLS-> Repo.save  :45
 ElvisCalls.fromTernary -CALLS-> makeRepo  :44
-ElvisCalls.fromTernary -CALLS-> outside ?save  :45
 ElvisCalls.fromTernary -CREATES-> Repo  :44
 ElvisCalls.fromTyped -CALLS-> Repo.save  :25
 ElvisCalls.fromTyped -CREATES-> Repo  :24

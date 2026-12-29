@@ -23,6 +23,27 @@ CommentController.show -IMPLEMENTS-> http:GET:/comments/{comment}  :23
 CommentController.store -IMPLEMENTS-> http:POST:/comments  :23
 CommentController.update -IMPLEMENTS-> http:PATCH:/comments/{comment}  :23
 CommentController.update -IMPLEMENTS-> http:PUT:/comments/{comment}  :23
+ConditionalCalls.directNew -CALLS-> Repo.save  :40
+ConditionalCalls.directNew -CREATES-> Repo  :39
+ConditionalCalls.directVariable -CALLS-> Repo.save  :44
+ConditionalCalls.mixedType -CALLS-> outside ?save  :20
+ConditionalCalls.mixedType -CREATES-> AltRepo  :19
+ConditionalCalls.mixedType -CREATES-> Repo  :19
+ConditionalCalls.parenthesizedNested -CALLS-> Repo.save  :62
+ConditionalCalls.parenthesizedNested -CREATES-> Repo  :61
+ConditionalCalls.reassignedBranch -CALLS-> outside ?save  :51
+ConditionalCalls.reassignedBranch -CREATES-> AltRepo  :48
+ConditionalCalls.reassignedBranch -CREATES-> Repo  :49
+ConditionalCalls.sameType -CALLS-> Repo.save  :15
+ConditionalCalls.sameType -CREATES-> Repo  :14
+ConditionalCalls.shortTyped -CALLS-> Repo.save  :35
+ConditionalCalls.shortTyped -CREATES-> Repo  :34
+ConditionalCalls.shortUnknownReassigned -CALLS-> Repo.save  :57
+ConditionalCalls.shortUnknownReassigned -CREATES-> Repo  :55
+ConditionalCalls.shortUntyped -CALLS-> outside ?save  :30
+ConditionalCalls.shortUntyped -CREATES-> Repo  :29
+ConditionalCalls.unknownBranch -CALLS-> outside ?save  :25
+ConditionalCalls.unknownBranch -CREATES-> Repo  :24
 ConstShadow -EXTENDS-> BaseHolder  :44
 ConstShadow.run -CALLS-> Repo.save  :48
 DeepChild -EXTENDS-> MidHolder  :38
@@ -317,6 +338,7 @@ fact AltChainService.saveIntersection return-type = void
 fact AltChainService.saveUnion return-type = void
 fact AltChainService.saveUnknown return-type = void
 fact AltChainService.saveVoid return-type = void
+fact AltRepo.save return-type = void
 fact AltResultRepo.save return-type = void
 fact AltService.save return-type = void
 fact AmbiguousNested uses = OuterTrait;OtherOuterTrait
@@ -358,6 +380,16 @@ fact CommentController.index return-type = void
 fact CommentController.show return-type = void
 fact CommentController.store return-type = void
 fact CommentController.update return-type = void
+fact ConditionalCalls.directNew return-type = void
+fact ConditionalCalls.directVariable return-type = void
+fact ConditionalCalls.mixedType return-type = void
+fact ConditionalCalls.parenthesizedNested return-type = void
+fact ConditionalCalls.reassignedBranch return-type = void
+fact ConditionalCalls.sameType return-type = void
+fact ConditionalCalls.shortTyped return-type = void
+fact ConditionalCalls.shortUnknownReassigned return-type = void
+fact ConditionalCalls.shortUntyped return-type = void
+fact ConditionalCalls.unknownBranch return-type = void
 fact ConstShadow.run return-type = void
 fact CycleA uses = CycleB
 fact CycleB uses = CycleA
@@ -465,6 +497,7 @@ fact ProviderBase.maybe return-type = ?RepoService
 fact ProviderBase.provider return-type = RepoService
 fact ProviderBase.union return-type = RepoService|ProviderBase
 fact ProviderBase.unknown return-type = void
+fact Repo.save return-type = void
 fact Repo.save return-type = void
 fact Repo.save return-type = void
 fact RepoArms.one return-type = MatchRepo
@@ -600,6 +633,7 @@ file BaseModel.php  -:0  [App\Models]
 file BlogPost.php  -:0  [App\Models]
 file BookController.php  -:0  [App\Http\Controllers]
 file CommentController.php  -:0  [App\Http\Controllers]
+file ConditionalCalls.php  -:0  [App\Conditional]
 file FunctionPropCalls.php  -:0  [App\Services]
 file Giraffe.php  -:0  [App\Models]
 file Indirect.php  -:0  [App\Models]
@@ -628,6 +662,7 @@ function AltChainService.saveIntersection  app/Services/StaticChainCalls.php:22
 function AltChainService.saveUnion  app/Services/StaticChainCalls.php:21
 function AltChainService.saveUnknown  app/Services/StaticChainCalls.php:24
 function AltChainService.saveVoid  app/Services/StaticChainCalls.php:20
+function AltRepo.save  app/Services/ConditionalCalls.php:9
 function AltResultRepo.save  app/Services/FunctionPropCalls.php:10
 function AltService.save  app/Services/ReturnCalls.php:11
 function AmbiguousNested.run  app/Services/NestedTraitCalls.php:42
@@ -667,6 +702,16 @@ function CommentController.index  app/Http/Controllers/CommentController.php:5
 function CommentController.show  app/Http/Controllers/CommentController.php:8
 function CommentController.store  app/Http/Controllers/CommentController.php:7
 function CommentController.update  app/Http/Controllers/CommentController.php:10
+function ConditionalCalls.directNew  app/Services/ConditionalCalls.php:38
+function ConditionalCalls.directVariable  app/Services/ConditionalCalls.php:43  [Repo]
+function ConditionalCalls.mixedType  app/Services/ConditionalCalls.php:18  [bool]
+function ConditionalCalls.parenthesizedNested  app/Services/ConditionalCalls.php:60  [bool;bool]
+function ConditionalCalls.reassignedBranch  app/Services/ConditionalCalls.php:47  [bool]
+function ConditionalCalls.sameType  app/Services/ConditionalCalls.php:13  [bool]
+function ConditionalCalls.shortTyped  app/Services/ConditionalCalls.php:33  [Repo]
+function ConditionalCalls.shortUnknownReassigned  app/Services/ConditionalCalls.php:54  [bool;]
+function ConditionalCalls.shortUntyped  app/Services/ConditionalCalls.php:28  [bool]
+function ConditionalCalls.unknownBranch  app/Services/ConditionalCalls.php:23  [bool;]
 function ConstShadow.run  app/Services/InheritedProp.php:47
 function CycleNested.run  app/Services/NestedTraitCalls.php:58
 function DeepChild.run  app/Services/InheritedProp.php:39
@@ -762,6 +807,7 @@ function ProviderBase.maybe  app/Services/MethodReturnCalls.php:11
 function ProviderBase.provider  app/Services/MethodReturnCalls.php:9
 function ProviderBase.union  app/Services/MethodReturnCalls.php:13
 function ProviderBase.unknown  app/Services/MethodReturnCalls.php:21
+function Repo.save  app/Services/ConditionalCalls.php:5
 function Repo.save  app/Services/InheritedProp.php:5
 function Repo.save  app/Services/ParentFactoryCalls.php:5
 function RepoArms.one  app/Services/MatchReturnCalls.php:21
@@ -849,6 +895,7 @@ table base_table  -:6  [laravel-model-table]
 table blog_posts  -:6  [laravel-model-table]
 table giraffes  -:6  [laravel-model-table]
 type AltChainService  app/Services/StaticChainCalls.php:18
+type AltRepo  app/Services/ConditionalCalls.php:8
 type AltResultRepo  app/Services/FunctionPropCalls.php:9
 type AltService  app/Services/ReturnCalls.php:10
 type AmbiguousNested  app/Services/NestedTraitCalls.php:38
@@ -869,6 +916,7 @@ type ChildHolder  app/Services/InheritedProp.php:17
 type ChildProvider  app/Services/MatchReturnCalls.php:33
 type ChildService  app/Services/InheritedCalls.php:8
 type CommentController  app/Http/Controllers/CommentController.php:4
+type ConditionalCalls  app/Services/ConditionalCalls.php:12
 type ConstShadow  app/Services/InheritedProp.php:44
 type CycleA  app/Services/NestedTraitCalls.php:47
 type CycleB  app/Services/NestedTraitCalls.php:51
@@ -930,6 +978,7 @@ type PropertyCalls  app/Services/PropertyCalls.php:12
 type Provider  app/Services/MatchReturnCalls.php:13
 type ProviderBase  app/Services/MethodReturnCalls.php:8
 type ProviderChild  app/Services/MethodReturnCalls.php:24
+type Repo  app/Services/ConditionalCalls.php:4
 type Repo  app/Services/InheritedProp.php:4
 type Repo  app/Services/ParentFactoryCalls.php:4
 type RepoArms  app/Services/MatchReturnCalls.php:20
