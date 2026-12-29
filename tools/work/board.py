@@ -91,13 +91,16 @@ def read_edits():
             if isinstance(name, str): values[name] = v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
         last = d
         for name, v in values.items(): hist.setdefault(name, []).append(v)
-    rows = []
+    rows, history = [], {}
     if last:
         for name in sorted(last.get("runs", {})):
             vs = hist.get(name, [])
-            if vs: rows.append({"name": name, "first": vs[0], "previous": vs[-2] if len(vs) > 1 else None,
-                                "last": vs[-1], "slow": vs[-1] is not None and vs[-1] > 5.0})
-    return {"commit": last.get("commit") if last else None, "at": last.get("at") if last else None, "rows": rows}
+            if vs:
+                rows.append({"name": name, "first": vs[0], "previous": vs[-2] if len(vs) > 1 else None,
+                             "last": vs[-1], "slow": vs[-1] is not None and vs[-1] > 5.0})
+                history[name] = [v for v in vs if v is not None][-10:]
+    return {"commit": last.get("commit") if last else None, "at": last.get("at") if last else None, "rows": rows,
+            "history": history}
 
 def counts_of(ts):
     n = {s: 0 for s in STATES}
@@ -229,7 +232,7 @@ def empty_state():
     return {"read_at": None, "error": "database is unavailable",
             "counts": {"done": None, "in_progress": None, "remaining": None, "ideas": None, "total": None, "dropped": None},
             "in_flight": {"machines": [], "jobs": [], "running": 0}, "needs_look": {"review": [], "blocked": [], "waiting": []},
-            "milestones": [], "epics": [], "backlog": [], "finished": [], "speed": {"commit": None, "at": None, "rows": []}}
+            "milestones": [], "epics": [], "backlog": [], "finished": [], "speed": {"commit": None, "at": None, "rows": [], "history": {}}}
 
 def get_state():
     global LAST
