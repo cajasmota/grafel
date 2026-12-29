@@ -12,3 +12,11 @@
   modules: [".routing.yml"]
   emit:
     - {fact: route-yaml, value: GET}
+
+# Entity classes map to the table named by ContentEntityType's base_table; missing or empty gives none.
+- id: drupal-content-entity
+  on: class
+  annotations: {ContentEntityType: {}}
+  vars: {table: {args: [base_table]}}
+  emit:
+    - {kind: SCOPE.Datastore, name: "{table}", shared: true, in: MAPS_TO}

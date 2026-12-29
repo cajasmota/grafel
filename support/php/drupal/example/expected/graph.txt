@@ -1,3 +1,18 @@
+Article -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :8
+Article -MAPS_TO-> articles  :7
+Article.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
+Article.php -IMPORTS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :5
+EmptyTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :8
+EmptyTable.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
+EmptyTable.php -IMPORTS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :5
+MissingTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :11
+Page -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :12
+Page -MAPS_TO-> pages  :7
+Page.php -IMPORTS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :4
+PageVariant -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :8
+PageVariant -MAPS_TO-> pages  :7
+PageVariant.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
+PageVariant.php -IMPORTS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :5
 ShopController.save -IMPLEMENTS-> http:GET:/shop/{id}/save  :7
 ShopController.save -IMPLEMENTS-> http:POST:/shop/{id}/save  :7
 ShopController.show -IMPLEMENTS-> http:GET:/shop/{id}  :2
@@ -7,12 +22,22 @@ endpoint http:GET:/shop/new  -:12  [drupal-route]
 endpoint http:GET:/shop/{id}  -:2  [drupal-route]
 endpoint http:GET:/shop/{id}/save  -:7  [drupal-route]
 endpoint http:POST:/shop/{id}/save  -:7  [drupal-route]
+fact Article attribute = ContentEntityType(id="article", base_table="articles")
+fact EmptyTable attribute = ContentEntityType(id="empty", base_table="")
+fact MissingTable attribute = ContentEntityType(id="missing")
+fact PageVariant attribute = ContentEntityType(id="page_variant", base_table="pages")
 fact empty.module module = Empty
 fact shop.module module = Shop
 fact shop_entity_insert hook = entity_insert
 fact shop_form_alter hook = form_alter
 fact shop_help hook = help
 fact shop_node_insert hook = node_insert
+field PlainLookalike.base_table: string  :9
+file Article.php  -:0  [Drupal\shop\Entity]
+file EmptyTable.php  -:0  [Drupal\shop\Entity]
+file Page.php  -:0  [Drupal\shop\Entity]
+file PageVariant.php  -:0  [Drupal\shop\Entity]
+file PlainLookalike.php  -:0  [Drupal\shop\Entity]
 file ShopController.php  -:0  [Drupal\shop]
 file ShopForm.php  -:0  [Drupal\shop]
 file empty.module  -:0
@@ -23,6 +48,7 @@ function ShopController.save  sites/all/modules/custom/shop/ShopController.php:6
 function ShopController.show  sites/all/modules/custom/shop/ShopController.php:5
 function ShopForm.buildForm  sites/all/modules/custom/shop/ShopForm.php:5
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
+function misplaced  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:26
 function other_help  sites/all/modules/custom/shop/shop.module:5
 function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
 function shop_form_alter  sites/all/modules/custom/shop/shop.module:2  [;;]
@@ -31,5 +57,18 @@ function shop_help  sites/all/modules/custom/shop/includes/helpers.inc:3
 function shop_menu  sites/all/modules/custom/shop/shop.php:2
 function shop_node_insert  sites/all/modules/custom/shop/includes/helpers.inc:2
 function wrong_help  sites/all/modules/custom/shop/includes/helpers.inc:4
+table articles  -:7  [drupal-content-entity]
+table pages  -:7  [drupal-content-entity]
+type AnnotatedInterface  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:20
+type AnnotatedTrait  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:23
+type Article  sites/all/modules/custom/shop/src/Entity/Article.php:7
+type EmptyTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:7
+type FalseDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:14
+type MisplacedDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:28
+type MissingTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:10
+type NonLiteralTable  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:17
+type Page  sites/all/modules/custom/shop/src/Entity/Page.php:12
+type PageVariant  sites/all/modules/custom/shop/src/Entity/PageVariant.php:7
+type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:8
 type ShopController  sites/all/modules/custom/shop/ShopController.php:4
 type ShopForm  sites/all/modules/custom/shop/ShopForm.php:4

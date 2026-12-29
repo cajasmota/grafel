@@ -5,7 +5,7 @@ priv const NONE: u32 = 4294967295
 
 pub struct Stats { calls: u64, project: u64, library: u64, unresolved: u64, rules: Map<str, u64> }
 
-priv struct Ty { s: u32, e: u32, node: u32, full: str }
+priv struct Ty { s: u32, e: u32, node: u32, full: str, kind: str }
 priv struct FnSpan { s: u32, e: u32, node: u32 }
 priv struct Local { name: str, typ: str, s: u32, e: u32 }
 priv struct Decl {
@@ -189,7 +189,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             if !type_at.contains((fid, x.s, x.e)) { type_at.insert((fid, x.s, x.e), node) }
             let backing = text(x.c.clone())
             if backing != "" { add_fact(mut facts, node, "enum-backing", backing) }
-            types.push(Ty { s: x.s, e: x.e, node, full })
+            types.push(Ty { s: x.s, e: x.e, node, full, kind: text(x.b.clone()) })
         }
         let imports: Map<str, str> = []
         for i in 0..rows.len() {
@@ -517,7 +517,7 @@ priv fn link_new(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: 
 }
 
 priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str], decl: Decl,
-    rules: [grafel.rules.Rule], mut unk: grafel.lean.Unknowns) -> Stats
+    rules: [grafel.rules.Rule], class_rules: [grafel.rules.Rule], mut seen_shared: Map<(u8, str), u32>, mut unk: grafel.lean.Unknowns) -> Stats
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.emit.BadEmit } {
     let st = Stats { calls: 0, project: 0, library: 0, unresolved: 0, rules: [] }
     let seen_routes: Map<(u32, u32), u32> = []
@@ -560,7 +560,7 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
             }
             let node = decl.type_at.get_cloned((fid, x.s, x.e)) ?? NONE
             if node == NONE { continue }
-            types.push(Ty { s: x.s, e: x.e, node, full })
+            types.push(Ty { s: x.s, e: x.e, node, full, kind: text(x.b.clone()) })
         }
         let fns: Vec<FnSpan> = []
         for i in 0..rows.len() {
@@ -576,6 +576,7 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
                 vars.push(Local { name: text(rows[i].a.clone()), typ: text(rows[i].b.clone()), s: rows[i].s, e: rows[i].e })
             }
         }
+        apply_class_notes(mut f, class_rules, types.view_of(), fns.view_of(), rows.view_of(), fid, mut seen_shared, mut st.rules)?
         for i in 0..rows.len() {
             let x = rows[i]
             if x.k != 'C' && x.k != 'N' { continue }
@@ -612,7 +613,10 @@ pub fn lean_run(dir: str) -> Stats
     let counts: Map<str, u64> = []
     let decl = declare_body(dir.clone(), mut f, plan.nodes.view_of(), mut unk, mods, hooks, mut counts)?
     let rules = route_rules()?
-    let st = link_calls(dir.clone(), mut f, plan.nodes.view_of(), plan.paths.view_of(), decl, rules.view_of(), mut unk)?
+    let class_rules = class_rules()?
+    let seen_shared: Map<(u8, str), u32> = []
+    let st = link_calls(dir.clone(), mut f, plan.nodes.view_of(), plan.paths.view_of(), decl, rules.view_of(),
+        class_rules.view_of(), mut seen_shared, mut unk)?
     let route_counts: Map<str, u64> = []
     emit_routing(mut f, dir.clone(), root, decl, mut route_counts)?
     grafel.linkrules.merge_rules(mut st.rules, route_counts)

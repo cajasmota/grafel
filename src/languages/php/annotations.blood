@@ -1,0 +1,191 @@
+/// PHP docblock annotations and the class rule notes they give.
+namespace grafel.extract.php
+
+priv fn is_ws(c: u8) -> bool { c == 32 || c == 9 || c == 10 || c == 13 }
+
+priv fn is_name_byte(c: u8) -> bool {
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '\\'
+}
+
+/// The bytes inside a `/** ... */` comment directly before a declaration, or none.
+priv fn docblock_before(src: [u8], decl_start: u32) -> Option<(u64, u64)> {
+    let i = decl_start.to_u64()
+    while i > 0 && is_ws(src[i - 1]) { i -= 1 }
+    if i < 4 { return .None }
+    if !(src[i - 2] == '*' && src[i - 1] == '/') { return .None }
+    let j = i - 2
+    while j > 0 {
+        j -= 1
+        if src[j] == '/' && j + 1 < i - 2 && src[j + 1] == '*' {
+            if src[j + 2] != '*' || j + 3 > i - 2 { return .None }
+            return .Some((j + 3, i - 2))
+        }
+    }
+    .None
+}
+
+priv fn line_at(src: [u8], from: u64, decl_start: u32, decl_line: u32) -> u32 {
+    let to = decl_start.to_u64()
+    if from >= to { return decl_line }
+    let nl: u32 = 0
+    for i in from..to {
+        if src[i] == 10 { nl += 1 }
+    }
+    if nl >= decl_line { 1 } else { decl_line - nl }
+}
+
+priv fn skip_string(src: [u8], at: u64, end: u64) -> u64 {
+    let quote = src[at]
+    let i = at + 1
+    while i < end {
+        let c = src[i]
+        if c == '\\' && i + 1 < end { i += 2; continue }
+        if c == quote { return i + 1 }
+        i += 1
+    }
+    end
+}
+
+priv fn emit_doc_arg(src: [u8], start: u64, stop: u64, mut args: std.bytes.Bytes) {
+    let a = start
+    let b = stop
+    while a < b && (is_ws(src[a]) || src[a] == '*') { a += 1 }
+    while b > a && (is_ws(src[b - 1]) || src[b - 1] == '*') { b -= 1 }
+    if a >= b { return }
+    let cut = b
+    let depth: u32 = 0
+    let i = a
+    while i < b {
+        let c = src[i]
+        if c == '"' || c == '\'' {
+            i = skip_string(src, i, b)
+            continue
+        }
+        if c == '(' || c == '{' || c == '[' {
+            depth += 1
+        } else if c == ')' || c == '}' || c == ']' {
+            if depth > 0 { depth -= 1 }
+        } else if depth == 0 && (c == '=' || c == ':') {
+            if c == '=' && i + 1 < b && (src[i + 1] == '=' || src[i + 1] == '>') { i += 1; continue }
+            if c == ':' && i + 1 < b && src[i + 1] == ':' { i += 1; continue }
+            cut = i
+            break
+        }
+        i += 1
+    }
+    let key = b"value".to_vec()
+    let vs = a
+    if cut < b {
+        let ka = a
+        let kb = cut
+        while kb > ka && is_ws(src[kb - 1]) { kb -= 1 }
+        if kb > ka {
+            if src[ka] == '"' || src[ka] == '\'' {
+                if kb > ka + 1 && src[kb - 1] == src[ka] {
+                    key = src[ka + 1..kb - 1].to_vec()
+                }
+            } else {
+                key = src[ka..kb].to_vec()
+            }
+        }
+        vs = cut + 1
+        while vs < b && is_ws(src[vs]) { vs += 1 }
+    }
+    if vs >= b || key.len() == 0 { return }
+    grafel.wire.put_str(mut args, key.view_of())
+    grafel.wire.put_str(mut args, src[vs..b])
+}
+
+/// The argument pairs of one annotation and where its closing `)` ends.
+priv fn parse_doc_args(src: [u8], pos: u64, end: u64) -> (Vec<u8>, u64) {
+    let args = std.bytes.Bytes.new()
+    let i = pos
+    let start = pos
+    let depth_paren: u32 = 0
+    let depth_brace: u32 = 0
+    let depth_square: u32 = 0
+    let done = false
+    while i < end && !done {
+        let c = src[i]
+        if c == '"' || c == '\'' {
+            i = skip_string(src, i, end)
+            continue
+        }
+        if c == '(' {
+            depth_paren += 1
+        } else if c == ')' {
+            if depth_paren == 0 && depth_brace == 0 && depth_square == 0 {
+                emit_doc_arg(src, start, i, mut args)
+                i += 1
+                done = true
+                break
+            }
+            if depth_paren > 0 { depth_paren -= 1 }
+        } else if c == '{' {
+            depth_brace += 1
+        } else if c == '}' {
+            if depth_brace > 0 { depth_brace -= 1 }
+        } else if c == '[' {
+            depth_square += 1
+        } else if c == ']' {
+            if depth_square > 0 { depth_square -= 1 }
+        } else if c == ',' && depth_paren == 0 && depth_brace == 0 && depth_square == 0 {
+            emit_doc_arg(src, start, i, mut args)
+            i += 1
+            start = i
+            continue
+        }
+        i += 1
+    }
+    (args.into_vec(), i)
+}
+
+/// A constant annotation argument: a PHP string literal, or an identifier for `take: name`.
+pub fn annotation_const(e: [u8], is_enum: bool, take: str) -> Option<Vec<str>> {
+    let _ = is_enum
+    let a = 0
+    let b = e.len()
+    while a < b && is_ws(e[a]) { a += 1 }
+    while b > a && is_ws(e[b - 1]) { b -= 1 }
+    if a >= b { return .None }
+    let raw = e[a..b]
+    let q = raw[0]
+    if q == '"' || q == '\'' {
+        if raw.len() < 2 || raw[raw.len() - 1] != q || skip_string(e, a, b) != b { return .None }
+        let v = unquote(raw)
+        let s = std.text.from_utf8_lossy(v.view_of())
+        return .Some([s])
+    }
+    if take == "name" {
+        let s = std.text.from_utf8_lossy(raw)
+        return .Some([s])
+    }
+    .None
+}
+
+/// Docblock annotations on a declaration, as `D` rows with the declaration's span and the annotation's line.
+pub fn emit_doc_annotations(t: bloody.treesitter.Tree, src: [u8], decl: u32, mut out: Vec<grafel.wire.Row>) {
+    let .Some((start, end)) = docblock_before(src, t.start(decl)) else { return }
+    let ds = t.start(decl)
+    let de = t.end(decl)
+    let dl = t.line(decl)
+    let i = start
+    while i < end {
+        if src[i] != '@' { i += 1; continue }
+        if i > start && !is_ws(src[i - 1]) && src[i - 1] != '*' && src[i - 1] != '/' { i += 1; continue }
+        let ns = i + 1
+        let j = ns
+        while j < end && is_name_byte(src[j]) { j += 1 }
+        if j == ns || !(src[ns] >= 'A' && src[ns] <= 'Z') { i += 1; continue }
+        let ne = j
+        while j < end && is_ws(src[j]) { j += 1 }
+        if j >= end || src[j] != '(' { i = ne; continue }
+        let (args, after) = parse_doc_args(src, j + 1, end)
+        let name = tail(src[ns..ne].to_vec().view_of())
+        if name.len() > 0 {
+            let line = line_at(src, i, ds, dl)
+            out.push(grafel.wire.Row { k: 'D', s: ds, e: de, l: line, el: line, a: name, b: args, c: [] })
+        }
+        i = if after > i { after } else { i + 1 }
+    }
+}

@@ -292,6 +292,7 @@ priv fn emit_type(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, kind: 
     let backing = if grafel.extract.common.bytes_eq(kind, b"enum") { enum_backing(ids, t, src, n) } else { [] }
     out.push(grafel.extract.common.mk('T', t, n, nm, kind, backing.view_of()))
     emit_attrs(ids, t, src, n, mut out)
+    emit_doc_annotations(t, src, n, mut out)
     for c in t.named(n) {
         let ck = t.kind(c)
         if ck == ids.base_clause {
@@ -404,6 +405,7 @@ priv fn emit_method(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut 
     let ps = params_text(ids, t, src, n)
     out.push(grafel.extract.common.mk('M', t, n, nm, ret, ps))
     emit_attrs(ids, t, src, n, mut out)
+    emit_doc_annotations(t, src, n, mut out)
     let plist = child_of_field(t, n, ids.f_parameters)
     if plist != NONE {
         for p in t.named(plist) {
