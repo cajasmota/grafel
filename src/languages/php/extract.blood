@@ -36,6 +36,15 @@ priv struct Ids {
     assignment_expression: u32
     relative_name: u32
     relative_scope: u32
+    arguments: u32
+    argument: u32
+    array_creation_expression: u32
+    array_element_initializer: u32
+    string: u32
+    encapsed_string: u32
+    string_content: u32
+    escape_sequence: u32
+    class_constant_access_expression: u32
     f_name: u32
     f_body: u32
     f_type: u32
@@ -98,6 +107,15 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         assignment_expression: p.kind_id("assignment_expression")?,
         relative_name: p.kind_id("relative_name")?,
         relative_scope: p.kind_id("relative_scope")?,
+        arguments: p.kind_id("arguments")?,
+        argument: p.kind_id("argument")?,
+        array_creation_expression: p.kind_id("array_creation_expression")?,
+        array_element_initializer: p.kind_id("array_element_initializer")?,
+        string: p.kind_id("string")?,
+        encapsed_string: p.kind_id("encapsed_string")?,
+        string_content: p.kind_id("string_content")?,
+        escape_sequence: p.kind_id("escape_sequence")?,
+        class_constant_access_expression: p.kind_id("class_constant_access_expression")?,
         f_name: p.field_id("name")?,
         f_body: p.field_id("body")?,
         f_type: p.field_id("type")?,
@@ -365,6 +383,83 @@ priv fn emit_member_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32,
     out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm, b, c: [] })
 }
 
+/// A literal PHP string, without interpolation.
+priv fn string_literal(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Option<Vec<u8>> {
+    let k = t.kind(n)
+    if k != ids.string && k != ids.encapsed_string { return .None }
+    let kids = t.named(n)
+    if kids.len() == 0 { return .Some([]) }
+    let out = std.bytes.Bytes.new()
+    for c in kids {
+        let ck = t.kind(c)
+        if ck == ids.string_content {
+            out.push_bytes(txt(t, src, c))
+        } else if ck == ids.escape_sequence {
+            let raw = txt(t, src, c)
+            if raw.len() != 2 { return .None }
+            if raw[1] == 'n' { out.push_byte(10) } else if raw[1] == 't' { out.push_byte(9) } else if raw[1] == 'r' { out.push_byte(13) } else { out.push_byte(raw[1]) }
+        } else {
+            return .None
+        }
+    }
+    .Some(out.into_vec())
+}
+
+/// A small expression tree for a static call's arguments: S string, C name::class, A array, ? unknown.
+priv fn put_expr(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: std.bytes.Bytes) {
+    if n == NONE {
+        out.push_byte('?')
+        return
+    }
+    let k = t.kind(n)
+    if k == ids.string || k == ids.encapsed_string {
+        match string_literal(ids, t, src, n) {
+            .Some(s) => { out.push_byte('S'); grafel.wire.put_str(mut out, s) },
+            .None => out.push_byte('?'),
+        }
+    } else if k == ids.class_constant_access_expression {
+        let raw = names_text(t, src, n)
+        if grafel.extract.common.ends_with(raw.view_of(), b"::class") && raw.len() > 7 {
+            out.push_byte('C')
+            grafel.wire.put_str(mut out, raw[0..raw.len() - 7])
+        } else {
+            out.push_byte('?')
+        }
+    } else if k == ids.array_creation_expression {
+        let elems: Vec<u32> = []
+        for c in t.named(n) {
+            if t.kind(c) != ids.array_element_initializer { continue }
+            let inn = t.named(c)
+            if inn.len() == 1 { elems.push(inn[0]) } else { elems.push(NONE) }
+        }
+        out.push_byte('A')
+        grafel.wire.put_uvarint(mut out, elems.len())
+        for e in elems { put_expr(ids, t, src, e, mut out) }
+    } else {
+        out.push_byte('?')
+    }
+}
+
+/// The arguments of a call as a count, then one expression per positional argument.
+priv fn put_arguments(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: std.bytes.Bytes) {
+    let args_node = first_kind(ids, t, n, ids.arguments)
+    let exprs: Vec<u32> = []
+    if args_node != NONE {
+        for c in t.named(args_node) {
+            if t.kind(c) != ids.argument { continue }
+            let inn = t.named(c)
+            if inn.len() == 1 { exprs.push(inn[0]) } else { exprs.push(NONE) }
+        }
+    }
+    grafel.wire.put_uvarint(mut out, exprs.len())
+    for e in exprs { put_expr(ids, t, src, e, mut out) }
+}
+
+priv fn first_kind(ids: Ids, t: bloody.treesitter.Tree, n: u32, k: u32) -> u32 {
+    for c in t.named(n) { if t.kind(c) == k { return c } }
+    NONE
+}
+
 priv fn emit_scoped_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let name_node = child_of_field(t, n, ids.f_name)
     if name_node == NONE || t.kind(name_node) != ids.name { return }
@@ -376,8 +471,12 @@ priv fn emit_scoped_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32,
     if !(sk == ids.name || sk == ids.qualified_name || sk == ids.relative_name || sk == ids.relative_scope) { return }
     let raw = names_text(t, src, scope)
     if raw.len() == 0 { return }
-    let b = grafel.wire.op('c', [grafel.wire.op('k', [raw]), nm.clone()])
-    out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm, b, c: [] })
+    let b = grafel.wire.op('c', [grafel.wire.op('k', [raw.clone()]), nm.clone()])
+    out.push(grafel.wire.Row { k: 'C', s: t.start(name_node), e: t.end(n), l: t.line(name_node), el: 0, a: nm.clone(), b, c: [] })
+    let args = std.bytes.Bytes.new()
+    put_arguments(ids, t, src, n, mut args)
+    out.push(grafel.wire.Row { k: 'R', s: t.start(n), e: t.end(n), l: t.line(n), el: t.end_line(n),
+        a: raw, b: nm, c: args.into_vec() })
 }
 
 priv fn emit_function_call(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {

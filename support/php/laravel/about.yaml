@@ -1,0 +1,5 @@
+name: Laravel
+language: php
+type: web
+packages: [laravel/framework]
+uses: []
