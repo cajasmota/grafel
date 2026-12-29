@@ -259,23 +259,31 @@ priv fn walk(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, in_type: bo
     }
 }
 
+/// The `function`, `const` or empty type of a `use` declaration or clause.
+priv fn use_kind(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
+    let node = child_of_field(t, n, ids.f_type)
+    if node == NONE { return [] }
+    txt(t, src, node)
+}
+
 priv fn emit_use(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
     let prefix: Vec<u8> = []
     for c in t.named(n) {
         if t.kind(c) == ids.namespace_name { prefix = names_text(t, src, c) }
     }
+    let decl_kind = use_kind(ids, t, src, n)
     for c in t.named(n) {
         if t.kind(c) == ids.namespace_use_clause {
-            emit_clause(ids, t, src, c, prefix.view_of(), mut out)
+            emit_clause(ids, t, src, c, prefix.view_of(), decl_kind.view_of(), mut out)
         } else if t.kind(c) == ids.namespace_use_group {
             for g in t.named(c) {
-                if t.kind(g) == ids.namespace_use_clause { emit_clause(ids, t, src, g, prefix.view_of(), mut out) }
+                if t.kind(g) == ids.namespace_use_clause { emit_clause(ids, t, src, g, prefix.view_of(), decl_kind.view_of(), mut out) }
             }
         }
     }
 }
 
-priv fn emit_clause(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, prefix: [u8], mut out: Vec<grafel.wire.Row>) {
+priv fn emit_clause(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, prefix: [u8], decl_kind: [u8], mut out: Vec<grafel.wire.Row>) {
     let alias = child_of_field(t, n, ids.f_alias)
     let target = NONE
     for c in t.named(n) {
@@ -289,7 +297,12 @@ priv fn emit_clause(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, pref
     let module = join_prefix(prefix, base.view_of())
     let imported = tail(module.view_of())
     let local = if alias != NONE { names_text(t, src, alias) } else { imported.clone() }
-    out.push(grafel.extract.common.mk('I', t, n, local, module, imported))
+    let own_kind = use_kind(ids, t, src, n)
+    let kind: Vec<u8> = if own_kind.len() > 0 { own_kind } else { decl_kind.to_vec() }
+    let tag: Vec<u8> = if grafel.extract.common.bytes_eq(kind.view_of(), b"function") { b"function".to_vec() }
+        else if grafel.extract.common.bytes_eq(kind.view_of(), b"const") { b"const".to_vec() }
+        else { b"class".to_vec() }
+    out.push(grafel.extract.common.mk('I', t, n, local, module, tag))
 }
 
 priv fn emit_type(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, kind: [u8], mut out: Vec<grafel.wire.Row>) {

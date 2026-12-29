@@ -158,7 +158,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     let fields: Map<u64, bool> = []
     let table_keys: Map<str, bool> = []
     for r in model_rules { if r.table_key != "" { table_keys.insert(r.table_key.clone(), true) } }
-    let pending: Vec<(u32, str, u32)> = []
+    let pending: Vec<(u32, str, u32, str)> = []
     let rels: Vec<Rel> = []
     let type_names: Map<u32, str> = []
     let type_lines: Map<u32, u32> = []
@@ -219,7 +219,9 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
         }
         let imports: Map<str, str> = []
         for i in 0..rows.len() {
-            if rows[i].k == 'I' { imports.insert(import_key(namespace_at(spans.view_of(), rows[i].s), text(rows[i].a.clone())), text(rows[i].b.clone())) }
+            if rows[i].k == 'I' && text(rows[i].c.clone()) != "function" && text(rows[i].c.clone()) != "const" {
+                imports.insert(import_key(namespace_at(spans.view_of(), rows[i].s), text(rows[i].a.clone())), text(rows[i].b.clone()))
+            }
         }
         for i in 0..rows.len() {
             let x = rows[i]
@@ -323,7 +325,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 }
             } else if x.k == 'I' {
                 let module = text(x.b.clone())
-                if module != "" { pending.push((fid, module, x.l)) }
+                if module != "" { pending.push((fid, module, x.l, text(x.c.clone()))) }
             }
         }
         for i in 0..rows.len() {
@@ -352,16 +354,19 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     }
     for imp in move pending {
         let module = imp.1.clone()
-        match by_full.get_cloned(module.clone()) {
+        let target: Option<u32> = if imp.3 == "function" { fns.get_cloned(module.clone()) }
+            else if imp.3 == "const" { .None }
+            else {
+                match by_full.get_cloned(module.clone()) {
+                    .Some(t) => .Some(t),
+                    .None => fns.get_cloned(module.clone()),
+                }
+            }
+        match target {
             .Some(t) => grafel.lean.Facts.link(mut f, imp.0, 2, 2, t.to_u64() * 2, imp.2),
             .None => {
-                match fns.get_cloned(module.clone()) {
-                    .Some(t) => grafel.lean.Facts.link(mut f, imp.0, 2, 2, t.to_u64() * 2, imp.2),
-                    .None => {
-                        let s = grafel.lean.Facts.str(mut f, "ext:$module")
-                        grafel.lean.Facts.link(mut f, imp.0, 2, 4, s.to_u64() * 2 + 1, imp.2)
-                    },
-                }
+                let s = grafel.lean.Facts.str(mut f, "ext:$module")
+                grafel.lean.Facts.link(mut f, imp.0, 2, 4, s.to_u64() * 2 + 1, imp.2)
             },
         }
     }
@@ -410,6 +415,17 @@ priv fn resolve_name(raw: str, imports: Map<str, str>, ns: str) -> str {
         if cut < raw.len() { return "$module${raw[cut..raw.len()]}" }
         return module
     }
+    qualify(ns, raw)
+}
+
+priv fn resolve_fn(raw: str, imports: Map<str, str>, fn_imports: Map<str, str>, ns: str) -> str {
+    if raw == "" { return "" }
+    if raw.byte(0) == '\\' { return raw[1..raw.len()].clone() }
+    if raw.starts_with("namespace\\") { return qualify(ns, raw[10..raw.len()].clone()) }
+    let cut = first_bs(raw)
+    let key = import_key(ns, raw[0..cut].clone())
+    let found = if cut < raw.len() { imports.get_cloned(key.clone()) } else { fn_imports.get_cloned(key.clone()) }
+    if found is .Some(m) { return if cut < raw.len() { "$m${raw[cut..raw.len()]}" } else { m } }
     qualify(ns, raw)
 }
 
@@ -508,7 +524,7 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
 }
 
 priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: Decl,
-    imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
+    imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, types: [Ty], vars: [Local], mut unk: grafel.lean.Unknowns, mut st: Stats,
     tables: Map<u32, ModelRef>, mut model_seen: Map<(u32, u32, u8), bool>, mut model_counts: Map<str, u64>,
     services: Map<str, u32>, service_call: ServiceCall)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit } {
@@ -524,9 +540,9 @@ priv fn link_call(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl:
     let recv = x.b[r0.from..r0.to].clone()
     let called = text(x.b[r1.from..r1.to].to_vec())
     if recv.len() == 0 {
-        let full = resolve_name(raw_name.clone(), imports, ns)
+        let full = resolve_fn(raw_name.clone(), imports, fn_imports, ns)
         let target: Option<u32> = decl.fns.get_cloned(full)
-        if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !imports.contains(import_key(ns.clone(), raw_name.clone())) {
+        if target is .None && raw_name.byte(0) != '\\' && !raw_name.contains("\\") && !fn_imports.contains(import_key(ns.clone(), raw_name.clone())) {
             target = decl.fns.get_cloned(raw_name.clone())
         }
         match target {
@@ -636,8 +652,13 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
             if rows[i].k == 'P' { spans.push((rows[i].s, rows[i].e, text(rows[i].a.clone()))) }
         }
         let imports: Map<str, str> = []
+        let fn_imports: Map<str, str> = []
         for i in 0..rows.len() {
-            if rows[i].k == 'I' { imports.insert(import_key(namespace_at(spans.view_of(), rows[i].s), text(rows[i].a.clone())), text(rows[i].b.clone())) }
+            if rows[i].k != 'I' { continue }
+            let key = import_key(namespace_at(spans.view_of(), rows[i].s), text(rows[i].a.clone()))
+            let kind = text(rows[i].c.clone())
+            if kind == "function" { fn_imports.insert(key, text(rows[i].b.clone())) }
+            else if kind != "const" { imports.insert(key, text(rows[i].b.clone())) }
         }
         let types: Vec<Ty> = []
         for i in 0..rows.len() {
@@ -690,7 +711,7 @@ priv fn link_calls(dir: str, mut f: grafel.lean.Facts, files: [u32], paths: [str
                     emit_member_route(mut f, x.clone(), fid, decl, imports, ns, rules, mut seen_routes, mut used_routes, mut st)?
                 }
                 grafel.resolve.php.query_call(mut f, mut mut_qb, x.clone(), from, imports, ns, vars.view_of(), mut st.rules)?
-                link_call(mut f, from, x.clone(), decl, imports, ns, types.view_of(), vars.view_of(), mut unk, mut st,
+                link_call(mut f, from, x.clone(), decl, imports, fn_imports, ns, types.view_of(), vars.view_of(), mut unk, mut st,
                     model_tables, mut model_seen, mut model_counts, services, service_call)?
                 link_member_model_call(mut f, from, x.clone(), decl, imports, ns, types.view_of(), vars.view_of(), model_tables, read_rules, return_rules, 14, false, mut seen_reads, mut st)?
                 link_member_model_call(mut f, from, x, decl, imports, ns, types.view_of(), vars.view_of(), model_tables, write_rules, return_rules, 15, true, mut seen_writes, mut st)?

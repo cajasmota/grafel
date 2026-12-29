@@ -10,6 +10,15 @@ ChildWithParentCtor -EXTENDS-> ParentCtor  :8
 EmptyTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :8
 EmptyTable.php -IMPORTS-> outside ext:Drupal\Core\Entity\Annotation\ContentEntityType  :4
 EmptyTable.php -IMPORTS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :5
+ImportCalls.importedAlias -CALLS-> format_text  :13
+ImportCalls.importedPlain -CALLS-> format_text  :25
+ImportCalls.php -IMPORTS-> Article  :5
+ImportCalls.php -IMPORTS-> Plain  :8
+ImportCalls.php -IMPORTS-> format_text  :4
+ImportCalls.php -IMPORTS-> outside ext:Drupal\shop\Helper\format_text  :9
+ImportCalls.plainClassLookalike -CALLS-> outside ?Plain  :29
+ImportCalls.sameAliasClass -CALLS-> Article.ignored  :21
+ImportCalls.sameAliasFunction -CALLS-> format_text  :17
 MissingTable -EXTENDS-> outside ext:Drupal\Core\Entity\ContentEntityBase  :11
 OutsideCtor -EXTENDS-> outside ext:Drupal\shop\UnknownBase  :15
 OverridingCtor -EXTENDS-> ParentCtor  :11
@@ -47,12 +56,15 @@ fact AttrEntity attribute = ContentEntityType(id="attr", base_table="attrs");Fie
 fact AttrEntity field = count: integer;name: string
 fact AttrEntity.__construct attribute = FieldType("string")
 fact EmptyTable attribute = ContentEntityType(id="empty", base_table="")
+fact ImportCalls.constLookalike calls left out = 1
 fact MissingTable attribute = ContentEntityType(id="missing")
 fact Page field = summary: text
 fact PageVariant attribute = ContentEntityType(id="page_variant", base_table="pages")
+fact Plain return-type = string
 fact PlainLookalike attribute = FieldType("string")
 fact ShopCart service = shop.cart
 fact empty.module module = Empty
+fact format_text return-type = string
 fact shop.module module = Shop
 fact shop_entity_insert hook = entity_insert
 fact shop_form_alter hook = form_alter
@@ -70,6 +82,8 @@ field PlainLookalike.wrong_field: -  :12
 file Article.php  -:0  [Drupal\shop\Entity]
 file AttrEntity.php  -:0  [Drupal\shop\Entity]
 file EmptyTable.php  -:0  [Drupal\shop\Entity]
+file Functions.php  -:0  [Drupal\shop\Helper]
+file ImportCalls.php  -:0  [Drupal\shop\Entity]
 file InheritedCtor.php  -:0  [Drupal\shop]
 file Page.php  -:0  [Drupal\shop\Entity]
 file PageVariant.php  -:0  [Drupal\shop\Entity]
@@ -87,8 +101,15 @@ function AttrEntity.__construct  sites/all/modules/custom/shop/src/Entity/AttrEn
 function DrupalDemo.go  sites/all/modules/custom/shop/ServiceCalls.php:16
 function DrupalDemo.service  sites/all/modules/custom/shop/ServiceCalls.php:15
 function DrupalDemo.unknown  sites/all/modules/custom/shop/ServiceCalls.php:17
+function ImportCalls.constLookalike  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:32
+function ImportCalls.importedAlias  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:12
+function ImportCalls.importedPlain  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:24
+function ImportCalls.plainClassLookalike  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:28
+function ImportCalls.sameAliasClass  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:20
+function ImportCalls.sameAliasFunction  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:16
 function OverridingCtor.__construct  sites/all/modules/custom/shop/InheritedCtor.php:12
 function ParentCtor.__construct  sites/all/modules/custom/shop/InheritedCtor.php:5
+function Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:10
 function ServiceCalls.run  sites/all/modules/custom/shop/ServiceCalls.php:5
 function ShopCart.add  sites/all/modules/custom/shop/ShopCart.php:5
 function ShopController.save  sites/all/modules/custom/shop/ShopController.php:6
@@ -96,6 +117,7 @@ function ShopController.show  sites/all/modules/custom/shop/ShopController.php:5
 function ShopForm.buildForm  sites/all/modules/custom/shop/ShopForm.php:5
 function create_inherited_ctors  sites/all/modules/custom/shop/InheritedCtor.php:18
 function empty_debug  sites/all/modules/custom/empty/empty.module:2
+function format_text  sites/all/modules/custom/shop/src/Helper/Functions.php:4
 function misplaced  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:29
 function other_help  sites/all/modules/custom/shop/shop.module:5
 function shop_entity_insert  sites/all/modules/custom/shop/shop.module:3
@@ -116,6 +138,7 @@ type ChildWithParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:8
 type DrupalDemo  sites/all/modules/custom/shop/ServiceCalls.php:14
 type EmptyTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:7
 type FalseDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:17
+type ImportCalls  sites/all/modules/custom/shop/src/Entity/ImportCalls.php:11
 type MisplacedDoc  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:31
 type MissingTable  sites/all/modules/custom/shop/src/Entity/EmptyTable.php:10
 type NonLiteralTable  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:20
@@ -124,6 +147,7 @@ type OverridingCtor  sites/all/modules/custom/shop/InheritedCtor.php:11
 type Page  sites/all/modules/custom/shop/src/Entity/Page.php:12
 type PageVariant  sites/all/modules/custom/shop/src/Entity/PageVariant.php:7
 type ParentCtor  sites/all/modules/custom/shop/InheritedCtor.php:4
+type Plain  sites/all/modules/custom/shop/src/Helper/Functions.php:8
 type PlainLookalike  sites/all/modules/custom/shop/src/Entity/PlainLookalike.php:8
 type ServiceCalls  sites/all/modules/custom/shop/ServiceCalls.php:4
 type ShopCart  sites/all/modules/custom/shop/ShopCart.php:4
