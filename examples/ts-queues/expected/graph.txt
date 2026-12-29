@@ -2,13 +2,19 @@ BillingService.invoice -CALLS-> Dispatcher.dispatch  :8
 BillingService.invoice -SENDS_TO-> send-mail  :7
 Dispatcher.dispatch -CALLS-> QueueDriver.send  :19
 Dispatcher.register -CALLS-> QueueDriver.register  :23
+EnumSender.sendMail -CALLS-> outside ext:pg-boss.default.send  :29
+EnumSender.sendMail -SENDS_TO-> mail  :28
+EnumSender.sendNumbered -CALLS-> outside ext:pg-boss.default.send  :33
+EnumSender.sendOrder -CALLS-> outside ext:pg-boss.default.send  :25
+EnumSender.sendOrder -SENDS_TO-> orders-queue  :24
+EnumSender.sendTemplate -CALLS-> outside ext:pg-boss.default.send  :37
 Notifier.ping -CALLS-> Mailer.send  :11
 OrdersService.place -CALLS-> Dispatcher.dispatch  :8
 OrdersService.place -SENDS_TO-> send-mail  :7
-PgBossDriver -IMPLEMENTS-> QueueDriver  :8
-PgBossDriver.register -CALLS-> outside ext:pg-boss.default.work  :16
-PgBossDriver.send -CALLS-> outside ext:pg-boss.default.send  :12
-PlainSender.shout -CALLS-> outside ?send  :29
+PgBossDriver -IMPLEMENTS-> QueueDriver  :9
+PgBossDriver.register -CALLS-> outside ext:pg-boss.default.work  :17
+PgBossDriver.send -CALLS-> outside ext:pg-boss.default.send  :13
+PlainSender.shout -CALLS-> outside ?send  :50
 QueueModule.audit -RECEIVES_FROM-> audit-log  :28
 QueueModule.bill -RECEIVES_FROM-> send-bill  :24
 QueueModule.mail -RECEIVES_FROM-> send-mail  :20
@@ -17,6 +23,7 @@ billing.service.ts -IMPORTS-> dispatcher.ts  :1
 billing.service.ts -IMPORTS-> tasks.ts  :1
 dispatcher.ts -IMPORTS-> driver.ts  :1
 driver.ts -IMPORTS-> outside ext:pg-boss  :1
+driver.ts -IMPORTS-> queue-names.ts  :1
 emails.ts -IMPORTS-> outside ext:bullmq  :1
 enqueueEmail -CALLS-> outside ext:Set.add  :8
 enqueueEmail -CALLS-> outside ext:bullmq.Queue.add  :7
@@ -25,14 +32,17 @@ fact PgBossDriver.register calls left out = 1
 fact QueueModule.onModuleInit calls left out = 1
 fact audit-log qname = cdk:name:queue:audit-log
 fact emails qname = cdk:name:queue:emails
+fact mail qname = cdk:name:queue:mail
+fact orders-queue qname = cdk:name:queue:orders-queue
 fact send-bill qname = cdk:name:queue:send-bill
 fact send-mail qname = cdk:name:queue:send-mail
 field BillingService.dispatcher: -  :4
 field Dispatcher.driver: -  :15
+field EnumSender.boss: -  :21
 field Notifier.driver: -  :7
 field OrdersService.dispatcher: -  :4
-field PgBossDriver.boss: -  :8
-field PlainSender.boss: -  :25
+field PgBossDriver.boss: -  :9
+field PlainSender.boss: -  :46
 field QueueModule.dispatcher: -  :4
 field TASKS.AUDIT: -  :1
 field TASKS.SEND_BILL: -  :1
@@ -47,6 +57,7 @@ file dispatcher.ts  -:0
 file driver.ts  -:0
 file emails.ts  -:0
 file orders.service.ts  -:0
+file queue-names.ts  -:0
 file queue.module.ts  -:0
 file tasks.ts  -:0
 function BillingService.constructor  src/services/billing.service.ts:5
@@ -54,16 +65,20 @@ function BillingService.invoice  src/services/billing.service.ts:7
 function Dispatcher.constructor  src/dispatcher.ts:16
 function Dispatcher.dispatch  src/dispatcher.ts:18
 function Dispatcher.register  src/dispatcher.ts:22
+function EnumSender.sendMail  src/driver.ts:28
+function EnumSender.sendNumbered  src/driver.ts:32
+function EnumSender.sendOrder  src/driver.ts:24
+function EnumSender.sendTemplate  src/driver.ts:36
 function Mailer.send  src/dispatcher.ts:4
 function Notifier.constructor  src/dispatcher.ts:8
 function Notifier.ping  src/dispatcher.ts:10
 function OrdersService.constructor  src/services/orders.service.ts:5
 function OrdersService.place  src/services/orders.service.ts:7
-function PgBossDriver.register  src/driver.ts:15
-function PgBossDriver.send  src/driver.ts:11
-function PlainSender.shout  src/driver.ts:28
-function QueueDriver.register  src/driver.ts:5
-function QueueDriver.send  src/driver.ts:4
+function PgBossDriver.register  src/driver.ts:16
+function PgBossDriver.send  src/driver.ts:12
+function PlainSender.shout  src/driver.ts:49
+function QueueDriver.register  src/driver.ts:6
+function QueueDriver.send  src/driver.ts:5
 function QueueModule.audit  src/queue.module.ts:28
 function QueueModule.bill  src/queue.module.ts:24
 function QueueModule.constructor  src/queue.module.ts:5
@@ -71,27 +86,33 @@ function QueueModule.mail  src/queue.module.ts:20
 function QueueModule.onModuleInit  src/queue.module.ts:7
 function enqueueEmail  src/emails.ts:6
 function handleEmail  src/emails.ts:11
-function notify  src/driver.ts:20
-function unresolvedSend  src/driver.ts:33
+function notify  src/driver.ts:41
+function unresolvedSend  src/driver.ts:54
 handleEmail -RECEIVES_FROM-> emails  :11
-notify -CALLS-> outside ?send  :21
+notify -CALLS-> outside ?send  :42
 orders.service.ts -IMPORTS-> dispatcher.ts  :1
 orders.service.ts -IMPORTS-> tasks.ts  :1
 queue.module.ts -IMPORTS-> dispatcher.ts  :1
 queue.module.ts -IMPORTS-> tasks.ts  :1
 topic audit-log  -:0
 topic emails  -:0
+topic mail  -:0
+topic orders-queue  -:0
 topic send-bill  -:0
 topic send-mail  -:0
 type BillingService  src/services/billing.service.ts:4
+type DYN  src/queue-names.ts:10
 type Dispatcher  src/dispatcher.ts:15
+type E  src/queue-names.ts:6
+type EnumSender  src/driver.ts:21
 type Mailer  src/dispatcher.ts:3
 type Notifier  src/dispatcher.ts:7
 type OrdersService  src/services/orders.service.ts:4
-type PgBossDriver  src/driver.ts:8
-type PlainSender  src/driver.ts:25
-type QueueDriver  src/driver.ts:3
+type PgBossDriver  src/driver.ts:9
+type PlainSender  src/driver.ts:46
+type QUEUES  src/queue-names.ts:1
+type QueueDriver  src/driver.ts:4
 type QueueModule  src/queue.module.ts:4
 type TASKS  src/tasks.ts:1
 type connection  src/emails.ts:3
-unresolvedSend -CALLS-> outside ?send  :36
+unresolvedSend -CALLS-> outside ?send  :57

@@ -50,6 +50,9 @@ pub struct Kinds {
     export_stmt: u32
     class_body: u32
     interface_body: u32
+    enum_decl: u32
+    enum_body: u32
+    enum_assignment: u32
     object_type: u32
     type_alias: u32
     program: u32
@@ -154,6 +157,9 @@ pub fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.NoS
         export_stmt: p.kind_or_none("export_statement")?,
         class_body: p.kind_or_none("class_body")?,
         interface_body: p.kind_or_none("interface_body")?,
+        enum_decl: p.kind_if_any("enum_declaration"),
+        enum_body: p.kind_if_any("enum_body"),
+        enum_assignment: p.kind_if_any("enum_assignment"),
         object_type: p.kind_or_none("object_type")?,
         type_alias: p.kind_or_none("type_alias_declaration")?,
         program: p.kind_or_none("program")?,

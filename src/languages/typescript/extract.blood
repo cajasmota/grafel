@@ -442,4 +442,43 @@ priv fn extra_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Ve
         out.push(fn_row(ids, t, src, lv, lv, b"grafel:handler".to_vec()))
     }
     extra_exports(ids, t, src, mut out)
+    enum_text_rows(ids, t, src, mut out)
+}
+
+/// The string values of each enum member, for the value follower, which has no source here.
+priv fn enum_text_rows(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], mut out: Vec<grafel.wire.Row>) {
+    if ids.enum_decl == bloody.treesitter.NONE || ids.enum_body == bloody.treesitter.NONE || ids.enum_assignment == bloody.treesitter.NONE { return }
+    let total = t.count().to_u64()
+    for j in 0..total {
+        let n = j.to_u32()
+        if t.kind(n) != ids.enum_decl { continue }
+        let body = bloody.treesitter.NONE
+        for c in named_of(t, n) {
+            if t.kind(c) == ids.enum_body { body = c; break }
+        }
+        if body == bloody.treesitter.NONE { continue }
+        let pairs: Vec<Vec<u8>> = []
+        for m in named_of(t, body) {
+            if t.kind(m) != ids.enum_assignment { continue }
+            let val = grafel.extract.common.field_child(t, m, ids.f_value)
+            if val == bloody.treesitter.NONE { continue }
+            let vk = t.kind(val)
+            if vk == ids.string_lit {
+                pairs.push(key_text(t, src, grafel.extract.common.field_child(t, m, ids.f_name)))
+                pairs.push(string_value(t, src, val))
+            } else if vk == ids.template {
+                let dyn = false
+                for c in named_of(t, val) {
+                    if t.kind(c) == ids.template_sub { dyn = true; break }
+                }
+                if !dyn {
+                    pairs.push(key_text(t, src, grafel.extract.common.field_child(t, m, ids.f_name)))
+                    pairs.push(string_value(t, src, val))
+                }
+            }
+        }
+        if pairs.len() == 0 { continue }
+        let ename = txt(t, src, grafel.extract.common.field_child(t, n, ids.f_name))
+        out.push(add(ids, t, n, 'K', b"enum_text", ename, pack_strs(pairs)))
+    }
 }

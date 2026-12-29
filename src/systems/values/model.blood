@@ -55,6 +55,7 @@ pub struct Index {
     pub scoped_fields: Vec<Vec<FieldFact>>,
     pub scoped_vars: Vec<Vec<FnFact>>,
     pub scoped_loops: Vec<Vec<LoopFact>>,
+    pub enum_texts: Vec<Map<str, Vec<(str, str)>>>,
     pub offers: OfferRule,
 }
 

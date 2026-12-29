@@ -1,4 +1,5 @@
 import PgBoss from 'pg-boss';
+import { QUEUES, E, DYN } from './queue-names';
 
 export interface QueueDriver {
   send(queue: string, job: unknown): Promise<void>;
@@ -14,6 +15,26 @@ export class PgBossDriver implements QueueDriver {
 
   async register(queue: string, handler: (jobs: unknown) => Promise<void>) {
     await this.boss.work<object>(queue, async (jobs) => handler(jobs));
+  }
+}
+
+export class EnumSender {
+  private readonly boss: PgBoss = new PgBoss('postgres://localhost/jobs');
+
+  async sendOrder(data: unknown) {
+    await this.boss.send(QUEUES.ORDERS, data);
+  }
+
+  async sendMail(data: unknown) {
+    await this.boss.send(QUEUES.MAIL, data);
+  }
+
+  async sendNumbered(data: unknown) {
+    await this.boss.send(E.A, data);
+  }
+
+  async sendTemplate(data: unknown) {
+    await this.boss.send(DYN.QUEUE, data);
   }
 }
 

@@ -49,10 +49,50 @@ pub fn build_model(ix: Index, si: u32) -> FileModel
     if grafel.languages.trees_lack_types(m.lang.clone()) {
         apply_fact_types(mut m, ix.scoped_fields[si.to_u64()], ix.scoped_vars[si.to_u64()])
     }
+    add_enum_fields(mut m, ix, si)
     m.fns[0].gid = src.node
     let graph = graph_funcs(ix.db, src.node)?
     associate(mut m, graph, ix.offers)
     m
+}
+
+fn tree_add_text(mut t: Tree, s: str) -> u32 {
+    let id = t.nodes.len().to_u32()
+    let name = t.names.len().to_u32()
+    t.names.push(s.clone())
+    t.nodes.push(TreeNode { k: KIND_TEXT, name: name, aux: 0, line: 0, first: t.kids.len().to_u32(), n: 0, x: 0 })
+    id
+}
+
+fn class_may_be_enum(m: FileModel, node: u32) -> bool {
+    let kids = tree_kids(m.tree, node)
+    if kids.len() == 0 { return false }
+    for c in kids {
+        if c == NO_KID { continue }
+        let k = tree_kind(m.tree, c)
+        if k != KIND_OTHER && k != KIND_NAME { return false }
+    }
+    true
+}
+
+fn add_enum_fields(mut m: FileModel, ix: Index, si: u32) {
+    if !grafel.languages.trees_lack_types(m.lang.clone()) { return }
+    let want: Vec<u32> = []
+    for ci in 0..m.classes.len() {
+        if class_may_be_enum(m, m.classes[ci].node) { want.push(ci.to_u32()) }
+    }
+    if want.len() == 0 { return }
+    let parsed = ix.enum_texts[si.to_u64()].clone()
+    if parsed.len() == 0 { return }
+    for ci in want {
+        let cname = m.classes[ci.to_u64()].name.clone()
+        if !parsed.contains(cname.clone()) { continue }
+        let entries = parsed.get_cloned(cname) ?? []
+        for e in entries {
+            let node = tree_add_text(mut m.tree, e.1.clone())
+            put_class_field(mut m, ci, e.0.clone(), FieldDef { is_param: false, param: 0, node: node, scope: 0 })
+        }
+    }
 }
 
 fn new_fn(mut m: FileModel, node: u32, parent: u32, name: str, cls: u32) -> u32 {

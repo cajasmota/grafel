@@ -74,7 +74,7 @@ pub fn spread(value: u32) -> Field {
     Field { name: "", value: value, spread: true }
 }
 
-pub fn obj(mut vs: Values, entries: [Field]) -> u32 {
+fn obj_kids(mut vs: Values, entries: [Field]) -> Vec<u32> {
     let ks: Vec<u32> = []
     for e in entries {
         if e.spread {
@@ -84,7 +84,18 @@ pub fn obj(mut vs: Values, entries: [Field]) -> u32 {
         }
         ks.push(e.value)
     }
+    ks
+}
+
+pub fn obj(mut vs: Values, entries: [Field]) -> u32 {
+    let ks = obj_kids(mut vs, entries)
     make(mut vs, K_O, 0, 0, ks.view_of())
+}
+
+pub fn obj_typed(mut vs: Values, typ: str, entries: [Field]) -> u32 {
+    let ks = obj_kids(mut vs, entries)
+    let t = text_id(mut vs, typ)
+    make(mut vs, K_O, t, 0, ks.view_of())
 }
 
 pub fn inst(mut vs: Values, tag: u32, body: u32) -> u32 {

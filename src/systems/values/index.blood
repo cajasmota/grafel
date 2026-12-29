@@ -72,10 +72,21 @@ pub fn ix_has_callname(ix: Index, mut ld: Loaded, fid: u32, name: str) -> bool {
     false
 }
 
+fn read_pairs(bytes: [u8]) -> Vec<(str, str)> fails { grafel.wire.Corrupt } {
+    let out: Vec<(str, str)> = []
+    let at: u64 = 0
+    while at < bytes.len() {
+        let a = grafel.wire.get_str(bytes, mut at)?
+        let b = grafel.wire.get_str(bytes, mut at)?
+        out.push((std.text.from_utf8_lossy(bytes[a.from..a.to]), std.text.from_utf8_lossy(bytes[b.from..b.to])))
+    }
+    out
+}
+
 fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mut exports: Vec<Vec<(u32, u32, u32)>>,
     mut callnames: Vec<Vec<u32>>, mut file_types: Vec<Vec<u32>>, mut file_pkgs: Vec<u32>,
     mut file_lits: Vec<Vec<(str, u32)>>, mut file_loops: Vec<Vec<(u32, u32)>>, mut default_top: Vec<(u32, u32)>, mut scoped_fields: Vec<Vec<FieldFact>>,
-    mut scoped_vars: Vec<Vec<FnFact>>, mut scoped_loops: Vec<Vec<LoopFact>>, bypath: Map<str, u32>,
+    mut scoped_vars: Vec<Vec<FnFact>>, mut scoped_loops: Vec<Vec<LoopFact>>, mut enum_texts: Vec<Map<str, Vec<(str, str)>>>, bypath: Map<str, u32>,
     mut names: Vec<str>, mut name_at: Map<str, u32>,
     lang: str, d: [u8], base: u64, map_id: u32)
     fails { grafel.wire.Corrupt } {
@@ -152,7 +163,13 @@ fn scan_frame(mut files: Vec<Source>, mut imports: Vec<Vec<(u32, u32, u32)>>, mu
             file_loops[idx].push((l0.to_u32(), el0.to_u32()))
             loop_at.insert(s0, l0.to_u32())
         } else if kind == 'K' {
-            if d[a.from..a.to] == b"export_top" { default_top[idx] = (l0.to_u32(), el0.to_u32()) }
+            let action = d[a.from..a.to]
+            if action == b"export_top" {
+                default_top[idx] = (l0.to_u32(), el0.to_u32())
+            } else if action == b"enum_text" {
+                let ename = std.text.from_utf8_lossy(d[b.from..b.to])
+                enum_texts[idx].insert(ename, read_pairs(d[c.from..c.to])?)
+            }
         } else if kind == 'Z' {
             files[idx].place = .Some(RowPlace {
                 map: map_id,
@@ -205,7 +222,7 @@ fn scan_one_lang(mut ix: Index, lang: str, map_id: u32, len: u64)
         let p = at - f.at
         scan_frame(mut ix.files, mut ix.imports, mut ix.exports, mut ix.callnames, mut ix.file_types,
             mut ix.file_pkgs, mut ix.file_lits, mut ix.file_loops, mut ix.default_top, mut ix.scoped_fields,
-            mut ix.scoped_vars, mut ix.scoped_loops, ix.bypath,
+            mut ix.scoped_vars, mut ix.scoped_loops, mut ix.enum_texts, ix.bypath,
             mut ix.names, mut ix.name_at, lang.clone(), f.buf.view_of()[p + 4..p + 4 + n], base, map_id)?
         at = base + n
     }
@@ -296,7 +313,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
         java_types: [], go_types: [], go_lits: [],
         go_dirs: [], java_files: [], node_map: [], rev: [],
         go_mods: [], dir_lang: [], profiles: [], conf: [], env_dirs: [], env_real: [], env_example: [], test_dirs: [],
-        scoped_fields: [], scoped_vars: [], scoped_loops: [],
+        scoped_fields: [], scoped_vars: [], scoped_loops: [], enum_texts: [],
         offers: if root != "" { try { load_offers("rules/needs/offers.json")? } catch { std.sys.IoError { .. } => no_offers() } } else { no_offers() },
     }
     errdefer release_index(move ix)
@@ -315,6 +332,7 @@ fn open_index_at_root(dir: str, path: str, root: str) -> Index needs { std.sys.F
         ix.scoped_fields.push([])
         ix.scoped_vars.push([])
         ix.scoped_loops.push([])
+        ix.enum_texts.push([])
         ix.file_loops.push([])
         ix.default_top.push((0, 0))
     }

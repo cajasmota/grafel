@@ -82,7 +82,7 @@ pub fn queue_kind_is(qr: QueueRules, kind: str) -> bool {
     }
     false
 }
-pub fn queue_kind_of_value(qr: QueueRules, vs: Values, v: u32, d: u32) -> str {
+pub fn queue_kind_of_value(qr: QueueRules, imports: Map<str, (str, str)>, vs: Values, v: u32, d: u32) -> str {
     if d > 8 { return "" }
     let k = val_kind(vs, v)
     if k == K_INST {
@@ -96,12 +96,17 @@ pub fn queue_kind_of_value(qr: QueueRules, vs: Values, v: u32, d: u32) -> str {
         if queue_kind_is(qr, root.clone()) { return root.clone() }
         return queue_kind_of_ext(qr, root)
     }
-    if k == K_METH { return queue_kind_of_value(qr, vs, val_a(vs, v), d + 1) }
-    if k == K_PROF { return queue_kind_of_value(qr, vs, val_child(vs, v, 0), d + 1) }
+    if k == K_O {
+        let tyid = val_a(vs, v)
+        if tyid == 0 { return "" }
+        return q_type_kind(qr, imports, text_at(vs, tyid))
+    }
+    if k == K_METH { return queue_kind_of_value(qr, imports, vs, val_a(vs, v), d + 1) }
+    if k == K_PROF { return queue_kind_of_value(qr, imports, vs, val_child(vs, v, 0), d + 1) }
     if k == K_ALT {
         let found = ""
         for j in 0..val_len(vs, v) {
-            let x = queue_kind_of_value(qr, vs, val_child(vs, v, j), d + 1)
+            let x = queue_kind_of_value(qr, imports, vs, val_child(vs, v, j), d + 1)
             if x == "" { continue }
             if found == "" { found = x.clone() }
             else if found != x { return "" }
@@ -268,15 +273,6 @@ fn q_type_root(ty: str) -> str {
     }
     ty.clone()
 }
-fn q_type_tail(ty: str) -> str {
-    let tail = ty.clone()
-    let i = ty.len()
-    while i > 0 {
-        i -= 1
-        if ty.byte(i) == '.' { return ty[i + 1..ty.len()].clone() }
-    }
-    tail
-}
 fn q_mod_tail(modn: str) -> str {
     last_part(modn.clone(), "/")
 }
@@ -285,8 +281,9 @@ fn q_type_kind_from_imports(qr: QueueRules, imports: Map<str, (str, str)>, ty: s
     let found = ""
     for k in imports.keys_view() {
         let key = k.clone()
-        if key != ty && key != root { continue }
-        let (modn, _) = imports.get_cloned(key) ?? ("".clone(), "".clone())
+        let (modn, _) = imports.get_cloned(key.clone()) ?? ("".clone(), "".clone())
+        let tail0 = q_mod_tail(modn.clone())
+        if key != ty && key != root && tail0 != root && !tail0.starts_with("$root-") { continue }
         let mut_k = queue_kind_of_ext(qr, modn.clone())
         if mut_k == "" {
             let last = q_mod_tail(modn.clone())
@@ -307,21 +304,10 @@ fn q_type_kind_from_imports(qr: QueueRules, imports: Map<str, (str, str)>, ty: s
     }
     found
 }
-fn q_class_kind(qr: QueueRules, tail: str) -> str {
-    let found = ""
-    for n in qr.news {
-        if n.class != tail { continue }
-        if found == "" { found = n.kind.clone() }
-        else if found != n.kind { return "" }
-    }
-    found
-}
 fn q_type_kind(qr: QueueRules, imports: Map<str, (str, str)>, ty0: str) -> str {
     let ty = q_type_clean(ty0)
     if ty == "" { return "" }
-    let from_imp = q_type_kind_from_imports(qr, imports, ty.clone())
-    if from_imp != "" { return from_imp }
-    q_class_kind(qr, q_type_tail(ty))
+    q_type_kind_from_imports(qr, imports, ty)
 }
 fn q_type_present(ty0: str) -> bool {
     let t = ty0.trim()
@@ -369,7 +355,8 @@ pub fn queue_call_kind(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str,
     name: str, recv: u32, fsi: u32, fi: u32) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } {
     if recv == NO_KID { return "" }
     let rv = q_recv_val(mut st, ix, mut ld, tails, recv, fsi, fi)
-    let from_val = queue_kind_of_value(st.qr, st.vs, rv, 0)
+    need(mut ld, ix, fsi)
+    let from_val = queue_kind_of_value(st.qr, ld.ms[ld.slot[fsi.to_u64()].to_u64()].imports, st.vs, rv, 0)
     if from_val != "" && queue_method_index(st.qr, from_val.clone(), name.clone()) is .Some(_) {
         return from_val
     }
@@ -447,7 +434,10 @@ pub fn queue_library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, s
                 if action != "receive" && action != "send" { return out }
                 let (pos, kw) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
                 let name_place = queue_new_name_place(st.qr, ni)
-                let .Some(namev) = queue_row_name(mut st, ix, mut ld, tails, name_place, pos.view_of(), kw.view_of(), NO_KID, fsi, fi) else { return out }
+                let namev = match queue_row_name(mut st, ix, mut ld, tails, name_place, pos.view_of(), kw.view_of(), NO_KID, fsi, fi) {
+                    .Some(v) => v,
+                    .None => u(mut st.vs, "no topic"),
+                }
                 let handler = queue_row_handler(mut st, ix, mut ld, tails, queue_new_handler_place(st.qr, ni), pos.view_of(), kw.view_of(), NO_KID, fsi, fi)
                 let line = at(mut ld, ix, fsi).tree.nodes[n.to_u64()].line
                 out.push(LRow { gives: "queue", verb: lib_s(mut st, action), addr: namev, lib: "queue $kind",
@@ -470,7 +460,10 @@ pub fn queue_library(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, s
     let m = queue_method_get(st.qr, mi)
     if m.action == "none" || m.action == "" { return out }
     let (pos, kw) = lib_args(mut st, ix, mut ld, tails, n, fsi, fi)
-    let .Some(namev) = queue_row_name(mut st, ix, mut ld, tails, m.name.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi) else { return out }
+    let namev = match queue_row_name(mut st, ix, mut ld, tails, m.name.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi) {
+        .Some(v) => v,
+        .None => u(mut st.vs, "no topic"),
+    }
     let handler = if m.action == "receive" {
         queue_row_handler(mut st, ix, mut ld, tails, m.handler.clone(), pos.view_of(), kw.view_of(), recv, fsi, fi)
     } else { NONE }

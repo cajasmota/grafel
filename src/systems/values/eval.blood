@@ -187,6 +187,10 @@ fn ev_inner(mut st: Eval, ix: Index, mut ld: Loaded, tails: Map<(str, str), Vec<
                 fields.push(key(tree_name(at(mut ld, ix, fsi).tree, c), val))
             }
         }
+        let tn = tree_name(at(mut ld, ix, fsi).tree, n)
+        if tn != "" {
+            return obj_typed(mut st.vs, tn.clone(), fields.view_of())
+        }
         return obj(mut st.vs, fields.view_of())
     }
     if k == KIND_LIST {
