@@ -1,0 +1,5 @@
+name: Quarkus scheduler
+language: java
+type: framework
+packages: [io.quarkus.scheduler]
+uses: []

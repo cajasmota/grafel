@@ -1,0 +1,10 @@
+- id: quarkus-scheduled-every
+  on: method
+  annotations: {Scheduled: {}}
+  from: [io.quarkus.scheduler]
+  vars:
+    when: {args: [every]}
+    identity: {args: [identity], optional: true}
+  emit:
+    - {kind: Schedule, name: "every {when}", in: TRIGGERS}
+    - {fact: identity, value: "{identity}"}

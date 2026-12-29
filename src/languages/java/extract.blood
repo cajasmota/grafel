@@ -428,6 +428,10 @@ priv fn emit(ids: Kinds, caps: Caps, t: bloody.treesitter.Tree, src: [u8], slot:
                     }
                 }
             }
+            if t.kind(target) == ids.method_decl && t.child(target, ids.f_body) == bloody.treesitter.NONE {
+                grafel.wire.put_str(mut args, b"$no_body")
+                grafel.wire.put_str(mut args, b"")
+            }
             out.push(grafel.extract.common.mk('A', t, target, grafel.extract.common.short_name(tx(t, src, slot, caps.c_annotation_name)), args.into_vec(), b""))
         }
     }

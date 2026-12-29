@@ -1,0 +1,22 @@
+QuarkusTasks.java -IMPORTS-> outside ext:io.quarkus.scheduler.Scheduled  :1
+SpringTasks.java -IMPORTS-> outside ext:org.springframework.scheduling.annotation.Scheduled  :1
+every ${task.every} -TRIGGERS-> QuarkusTasks.configured  :10
+every 10s -TRIGGERS-> QuarkusTasks.task  :6
+every 5000 ms -TRIGGERS-> SpringTasks.poll  :6
+fact QuarkusTasks.task identity = task-job
+file QuarkusTasks.java  -:0  [com.example.scheduler]
+file SpringTasks.java  -:0  [com.example.spring]
+function AbstractTasks.abstractTask  com/example/scheduler/QuarkusTasks.java:20
+function QuarkusTasks.configured  com/example/scheduler/QuarkusTasks.java:10
+function QuarkusTasks.noEvery  com/example/scheduler/QuarkusTasks.java:14
+function QuarkusTasks.task  com/example/scheduler/QuarkusTasks.java:6
+function SpringTasks.notQuarkus  com/example/spring/SpringTasks.java:10
+function SpringTasks.poll  com/example/spring/SpringTasks.java:6
+function TaskApi.tick  com/example/scheduler/QuarkusTasks.java:25
+schedule every ${task.every}  com/example/scheduler/QuarkusTasks.java:10  [quarkus-scheduled-every]
+schedule every 10s  com/example/scheduler/QuarkusTasks.java:6  [quarkus-scheduled-every]
+schedule every 5000 ms  com/example/spring/SpringTasks.java:6  [spring-scheduled-fixed-rate]
+type AbstractTasks  com/example/scheduler/QuarkusTasks.java:19
+type QuarkusTasks  com/example/scheduler/QuarkusTasks.java:5
+type SpringTasks  com/example/spring/SpringTasks.java:5
+type TaskApi  com/example/scheduler/QuarkusTasks.java:24

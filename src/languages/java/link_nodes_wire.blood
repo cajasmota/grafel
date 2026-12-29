@@ -5,6 +5,18 @@ fn note_of_row(row: NoteRow) -> grafel.emit.Note fails { grafel.wire.Corrupt } {
     grafel.emit.Note { name: row.name.clone(), args: grafel.extract.common.parse_note_args(row.args)?, s: row.s, e: row.e, line: row.line }
 }
 
+fn no_body_note(args: [(str, Vec<u8>)]) -> bool {
+    for a in args { if a.0 == "$$no_body" { return true } }
+    false
+}
+
+fn notes_no_body(notes: [grafel.emit.Note]) -> bool {
+    for i in 0..notes.len() {
+        if no_body_note(notes[i].args) { return true }
+    }
+    false
+}
+
 fn notes_at(r: R, fi: u32, s: u32, e: u32) -> Vec<grafel.emit.Note> fails { grafel.wire.Corrupt } {
     let out: Vec<grafel.emit.Note> = []
     if fi.to_u64() >= r.notes.len() { return out }
