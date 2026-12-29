@@ -72,3 +72,21 @@ test "digits in a field value are part of the rows digest" {
     let b = mark_placed_frame(["F:10:20:2:2:base:string:x 2"])
     assert mark_of(a.view_of())?.rows != mark_of(b.view_of())?.rows
 }
+
+/// One file with one V row whose value expression is c.
+priv fn value_frame(c: [u8]) -> std.bytes.Bytes {
+    let o = std.bytes.Bytes.new()
+    grafel.wire.put_str(mut o, std.bytes.of_str("a.php"))
+    o.push_byte('V')
+    for _ in 0..4 { grafel.wire.put_uvarint(mut o, 0) }
+    grafel.wire.put_str(mut o, std.bytes.of_str("x"))
+    grafel.wire.put_str(mut o, std.bytes.of_str(""))
+    grafel.wire.put_str(mut o, c)
+    o
+}
+
+test "a match expression keeps its first arm in the moved digest" {
+    let one = grafel.wire.op('j', [grafel.wire.op('v', [b"one".to_vec()]), grafel.wire.op('v', [b"two".to_vec()])])
+    let alt = grafel.wire.op('j', [grafel.wire.op('v', [b"alt".to_vec()]), grafel.wire.op('v', [b"two".to_vec()])])
+    assert mark_of(value_frame(one).view_of())?.moved != mark_of(value_frame(alt).view_of())?.moved
+}

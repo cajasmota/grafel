@@ -15,6 +15,7 @@ ChainChild.run -CALLS-> ChainChild.saveChild  :52
 ChildHolder -EXTENDS-> MidHolder  :17
 ChildHolder.run -CALLS-> Repo.save  :19
 ChildHolder.run -CALLS-> outside ?save  :20
+ChildProvider -EXTENDS-> BaseProvider  :33
 ChildService -EXTENDS-> BaseService  :8
 ChildService.run -CALLS-> BaseService.save  :10
 CommentController.index -IMPLEMENTS-> http:GET:/comments  :23
@@ -74,6 +75,26 @@ LateTrait.run -CALLS-> LateBase.make  :41
 LateTrait.run -CALLS-> LateChild.save  :41
 LeafService -EXTENDS-> MidService  :85
 LeafService.run -CALLS-> BaseService.save  :87
+MatchReturnCalls.agree -CALLS-> MatchRepo.save  :43
+MatchReturnCalls.agree -CALLS-> Provider.one  :40
+MatchReturnCalls.agree -CALLS-> Provider.two  :41
+MatchReturnCalls.differ -CALLS-> Provider.alt  :49
+MatchReturnCalls.differ -CALLS-> Provider.one  :48
+MatchReturnCalls.differ -CALLS-> outside ?save  :51
+MatchReturnCalls.directNew -CALLS-> MatchRepo.save  :83
+MatchReturnCalls.directNew -CREATES-> MatchRepo  :80
+MatchReturnCalls.inherited -CALLS-> BaseProvider.one  :64
+MatchReturnCalls.inherited -CALLS-> ChildProvider.two  :65
+MatchReturnCalls.inherited -CALLS-> MatchRepo.save  :67
+MatchReturnCalls.longChain -CALLS-> MatchRepo.save  :91
+MatchReturnCalls.methodResult -CALLS-> MatchRepo.save  :87
+MatchReturnCalls.methodResult -CALLS-> Provider.one  :87
+MatchReturnCalls.traitArm -CALLS-> MatchRepo.save  :75
+MatchReturnCalls.traitArm -CALLS-> RepoArms.one  :72
+MatchReturnCalls.traitArm -CALLS-> RepoArms.two  :73
+MatchReturnCalls.voidArm -CALLS-> Provider.none  :57
+MatchReturnCalls.voidArm -CALLS-> Provider.one  :56
+MatchReturnCalls.voidArm -CALLS-> outside ?save  :59
 MethodReturnCalls -EXTENDS-> ProviderBase  :26
 MethodReturnCalls.inherited -CALLS-> ProviderBase.provider  :33
 MethodReturnCalls.inherited -CALLS-> RepoService.save  :33
@@ -307,6 +328,7 @@ fact ArticleController.index return-type = void
 fact ArticleController.show return-type = void
 fact ArticleController.store return-type = void
 fact ArticleController.update return-type = void
+fact BaseProvider.one return-type = MatchRepo
 fact BaseService.save return-type = void
 fact BookController.index return-type = void
 fact BookController.show return-type = void
@@ -327,6 +349,7 @@ fact ChainService.saveUnion return-type = void
 fact ChainService.saveUnknown return-type = void
 fact ChainService.saveVoid return-type = void
 fact ChildHolder.run return-type = void
+fact ChildProvider.two return-type = MatchRepo
 fact ChildService.run return-type = void
 fact CommentController.create return-type = void
 fact CommentController.destroy return-type = void
@@ -377,6 +400,16 @@ fact LateSibling.run return-type = void
 fact LateSibling.save return-type = void
 fact LateTrait.run return-type = void
 fact LeafService.run return-type = void
+fact MatchAltRepo.save return-type = void
+fact MatchRepo.save return-type = void
+fact MatchReturnCalls.agree return-type = void
+fact MatchReturnCalls.differ return-type = void
+fact MatchReturnCalls.directNew return-type = void
+fact MatchReturnCalls.inherited return-type = void
+fact MatchReturnCalls.longChain return-type = void
+fact MatchReturnCalls.methodResult return-type = void
+fact MatchReturnCalls.traitArm return-type = void
+fact MatchReturnCalls.voidArm return-type = void
 fact MethodReturnCalls.inherited return-type = void
 fact MethodReturnCalls.lookalikes return-type = void
 fact MethodReturnCalls.nullable return-type = void
@@ -422,6 +455,10 @@ fact PropertyCalls.callLookalikes return-type = void
 fact PropertyCalls.callNullable return-type = void
 fact PropertyCalls.callPromoted return-type = void
 fact PropertyCalls.callTyped return-type = void
+fact Provider.alt return-type = MatchAltRepo
+fact Provider.none return-type = void
+fact Provider.one return-type = MatchRepo
+fact Provider.two return-type = MatchRepo
 fact ProviderBase.external return-type = \DateTimeInterface
 fact ProviderBase.intersection return-type = RepoService&ProviderBase
 fact ProviderBase.maybe return-type = ?RepoService
@@ -430,6 +467,8 @@ fact ProviderBase.union return-type = RepoService|ProviderBase
 fact ProviderBase.unknown return-type = void
 fact Repo.save return-type = void
 fact Repo.save return-type = void
+fact RepoArms.one return-type = MatchRepo
+fact RepoArms.two return-type = MatchRepo
 fact RepoService.save return-type = void
 fact RepoService.save return-type = void
 fact ResultRepo.save return-type = void
@@ -466,6 +505,7 @@ fact TraitFactoryUser.saveTraitStatic return-type = void
 fact TraitOwn uses = SaveTrait
 fact TraitOwn.run return-type = void
 fact TraitOwn.save return-type = void
+fact TraitProvider uses = RepoArms
 fact TraitViaTrait uses = NestedTrait
 fact TraitViaTrait.run return-type = void
 fact UserController.destroy return-type = void
@@ -538,6 +578,7 @@ field Holder.nullable: ?ResultRepo  :18
 field Holder.repo: ResultRepo  :14
 field Holder.union: ResultRepo|AltResultRepo  :16
 field Holder.untyped: -  :15
+field MatchRepo.p: MatchRepo  :5
 field OverridingHolder.repo: OtherRepo  :25
 field Plain.table: -  :5
 field PropBase.baseRepo: ResultRepo  :22
@@ -564,6 +605,7 @@ file Giraffe.php  -:0  [App\Models]
 file Indirect.php  -:0  [App\Models]
 file InheritedCalls.php  -:0  [App\Services]
 file InheritedProp.php  -:0  [App\Services]
+file MatchReturnCalls.php  -:0  [App\Services]
 file MethodReturnCalls.php  -:0  [App\Services]
 file NestedTraitCalls.php  -:0  [App\Services]
 file ParentFactoryCalls.php  -:0  [App\Services\Factory]
@@ -595,6 +637,7 @@ function ArticleController.index  app/Http/Controllers/ArticleController.php:5
 function ArticleController.show  app/Http/Controllers/ArticleController.php:6
 function ArticleController.store  app/Http/Controllers/ArticleController.php:7
 function ArticleController.update  app/Http/Controllers/ArticleController.php:8
+function BaseProvider.one  app/Services/MatchReturnCalls.php:30
 function BaseService.save  app/Services/InheritedCalls.php:5
 function BookController.index  app/Http/Controllers/BookController.php:5
 function BookController.show  app/Http/Controllers/BookController.php:6
@@ -615,6 +658,7 @@ function ChainService.saveUnion  app/Services/StaticChainCalls.php:12
 function ChainService.saveUnknown  app/Services/StaticChainCalls.php:15
 function ChainService.saveVoid  app/Services/StaticChainCalls.php:11
 function ChildHolder.run  app/Services/InheritedProp.php:18
+function ChildProvider.two  app/Services/MatchReturnCalls.php:34
 function ChildService.run  app/Services/InheritedCalls.php:9  [ChildService]
 function CommentController.create  app/Http/Controllers/CommentController.php:6
 function CommentController.destroy  app/Http/Controllers/CommentController.php:11
@@ -660,6 +704,16 @@ function LateSibling.run  app/Services/ParentFactoryCalls.php:52
 function LateSibling.save  app/Services/ParentFactoryCalls.php:51
 function LateTrait.run  app/Services/ParentFactoryCalls.php:40
 function LeafService.run  app/Services/InheritedCalls.php:86
+function MatchAltRepo.save  app/Services/MatchReturnCalls.php:10
+function MatchRepo.save  app/Services/MatchReturnCalls.php:6
+function MatchReturnCalls.agree  app/Services/MatchReturnCalls.php:38  [Provider;]
+function MatchReturnCalls.differ  app/Services/MatchReturnCalls.php:46  [Provider;]
+function MatchReturnCalls.directNew  app/Services/MatchReturnCalls.php:78
+function MatchReturnCalls.inherited  app/Services/MatchReturnCalls.php:62  [ChildProvider;]
+function MatchReturnCalls.longChain  app/Services/MatchReturnCalls.php:90  [MatchRepo]
+function MatchReturnCalls.methodResult  app/Services/MatchReturnCalls.php:86  [Provider]
+function MatchReturnCalls.traitArm  app/Services/MatchReturnCalls.php:70  [TraitProvider;]
+function MatchReturnCalls.voidArm  app/Services/MatchReturnCalls.php:54  [Provider;]
 function MethodReturnCalls.inherited  app/Services/MethodReturnCalls.php:32  [ProviderChild]
 function MethodReturnCalls.lookalikes  app/Services/MethodReturnCalls.php:40
 function MethodReturnCalls.nullable  app/Services/MethodReturnCalls.php:36
@@ -697,6 +751,10 @@ function PropertyCalls.callLookalikes  app/Services/PropertyCalls.php:28
 function PropertyCalls.callNullable  app/Services/PropertyCalls.php:26
 function PropertyCalls.callPromoted  app/Services/PropertyCalls.php:24
 function PropertyCalls.callTyped  app/Services/PropertyCalls.php:22
+function Provider.alt  app/Services/MatchReturnCalls.php:16
+function Provider.none  app/Services/MatchReturnCalls.php:17
+function Provider.one  app/Services/MatchReturnCalls.php:14
+function Provider.two  app/Services/MatchReturnCalls.php:15
 function ProviderBase.emptyReturn  app/Services/MethodReturnCalls.php:17
 function ProviderBase.external  app/Services/MethodReturnCalls.php:19
 function ProviderBase.intersection  app/Services/MethodReturnCalls.php:15
@@ -706,6 +764,8 @@ function ProviderBase.union  app/Services/MethodReturnCalls.php:13
 function ProviderBase.unknown  app/Services/MethodReturnCalls.php:21
 function Repo.save  app/Services/InheritedProp.php:5
 function Repo.save  app/Services/ParentFactoryCalls.php:5
+function RepoArms.one  app/Services/MatchReturnCalls.php:21
+function RepoArms.two  app/Services/MatchReturnCalls.php:22
 function RepoService.save  app/Services/MethodReturnCalls.php:5
 function RepoService.save  app/Services/ReturnCalls.php:7
 function ResultRepo.save  app/Services/FunctionPropCalls.php:6
@@ -796,6 +856,7 @@ type AmbiguousTraits  app/Services/InheritedCalls.php:57
 type ArticleController  app/Http/Controllers/ArticleController.php:4
 type BaseHolder  app/Services/InheritedProp.php:12
 type BaseModel  app/Models/BaseModel.php:6
+type BaseProvider  app/Services/MatchReturnCalls.php:29
 type BaseService  app/Services/InheritedCalls.php:4
 type BlogPost  app/Models/BlogPost.php:6
 type BookController  app/Http/Controllers/BookController.php:4
@@ -805,6 +866,7 @@ type ChainChild  app/Services/StaticChainCalls.php:49
 type ChainFactory  app/Services/StaticChainCalls.php:61
 type ChainService  app/Services/StaticChainCalls.php:7
 type ChildHolder  app/Services/InheritedProp.php:17
+type ChildProvider  app/Services/MatchReturnCalls.php:33
 type ChildService  app/Services/InheritedCalls.php:8
 type CommentController  app/Http/Controllers/CommentController.php:4
 type ConstShadow  app/Services/InheritedProp.php:44
@@ -832,6 +894,9 @@ type LateChild  app/Services/ParentFactoryCalls.php:45
 type LateSibling  app/Services/ParentFactoryCalls.php:50
 type LateTrait  app/Services/ParentFactoryCalls.php:39
 type LeafService  app/Services/InheritedCalls.php:85
+type MatchAltRepo  app/Services/MatchReturnCalls.php:9
+type MatchRepo  app/Services/MatchReturnCalls.php:4
+type MatchReturnCalls  app/Services/MatchReturnCalls.php:37
 type MethodReturnCalls  app/Services/MethodReturnCalls.php:26
 type MidHolder  app/Services/InheritedProp.php:32
 type MidService  app/Services/InheritedCalls.php:82
@@ -862,10 +927,12 @@ type PropOverride  app/Services/FunctionPropCalls.php:33
 type PropUnionOverride  app/Services/FunctionPropCalls.php:49
 type PropUntypedOverride  app/Services/FunctionPropCalls.php:41
 type PropertyCalls  app/Services/PropertyCalls.php:12
+type Provider  app/Services/MatchReturnCalls.php:13
 type ProviderBase  app/Services/MethodReturnCalls.php:8
 type ProviderChild  app/Services/MethodReturnCalls.php:24
 type Repo  app/Services/InheritedProp.php:4
 type Repo  app/Services/ParentFactoryCalls.php:4
+type RepoArms  app/Services/MatchReturnCalls.php:20
 type RepoService  app/Services/MethodReturnCalls.php:4
 type RepoService  app/Services/ReturnCalls.php:6
 type ResultRepo  app/Services/FunctionPropCalls.php:5
@@ -885,6 +952,7 @@ type TagController  app/Http/Controllers/TagController.php:4
 type TraitChild  app/Services/InheritedCalls.php:19
 type TraitFactoryUser  app/Services/StaticChainCalls.php:66
 type TraitOwn  app/Services/InheritedCalls.php:27
+type TraitProvider  app/Services/MatchReturnCalls.php:25
 type TraitViaTrait  app/Services/InheritedCalls.php:41
 type User  app/Models/User.php:6
 type UserController  app/Http/Controllers/UserController.php:4

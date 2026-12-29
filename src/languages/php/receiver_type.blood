@@ -102,41 +102,20 @@ priv fn method_return_type(decl: Decl, cls: u32, method: str) -> Option<u32> {
     method_return(decl, target, cls)
 }
 
-priv fn match_type(e: [u8], pos: u32, types: [Ty], imports: Map<str, str>, ns: str, decl: Decl) -> Option<u32> fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || e[0] != '|' { return .None }
-    let arms = grafel.wire.split(e)?
-    if arms.len() == 0 { return .None }
-    let first: u32 = NONE
-    for i in 0..arms.len() {
-        let arm = e[arms.at(i).from..arms.at(i).to]
-        if arm.len() == 0 || arm[0] != 'N' { return .None }
-        let np = grafel.wire.split(arm)?
-        if np.len() < 1 { return .None }
-        let raw = text(arm[np.at(0).from..np.at(0).to].to_vec())
-        let cls: u32 = match class_node(raw, pos, imports, ns, types, decl) {
-            .Some(c) => c,
-            .None => return .None,
-        }
-        if first == NONE { first = cls }
-        else if first != cls { return .None }
-    }
-    if first == NONE { return .None }
-    .Some(first)}
-
 priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl)
     -> Option<u32> fails { grafel.wire.Corrupt } {
-    receiver_type_at(recv, pos, types, vars, imports, fn_imports, ns, decl, 0)?
+    receiver_type_at(recv, pos, types, vars, imports, fn_imports, ns, decl, 0, 0)?
 }
 
-priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64)
+priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64, match_depth: u64)
     -> Option<u32> fails { grafel.wire.Corrupt } {
-    if recv.len() == 0 { return .None }
+    if recv.len() == 0 || match_depth > 16 { return .None }
     if recv[0] == 'L' {
         if depth > 12 { return .None }
         let lp = grafel.wire.split(recv)?
         if lp.len() < 1 { return .None }
         let i0 = lp.at(0)
-        return receiver_type_at(recv[i0.from..i0.to], pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+        return receiver_type_at(recv[i0.from..i0.to], pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
     }
     if recv[0] == 't' {
         let t = owner_type(types, pos)
@@ -160,19 +139,37 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         let expr = v.expr.clone()
         if expr.len() == 0 { return .None }
         let epos = if v.s > 0 { v.s - 1 } else { 0 }
-        if expr[0] == '|' {
-            return match_type(expr.view_of(), epos, types, imports, ns, decl)?;
+        if expr[0] == 'j' {
+            return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
         }
         if expr[0] == 'z' {
-            return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth)?
+            return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)?
         }
         if depth > 0 || expr[0] == 'L' {
             if depth > 12 { return .None }
-            return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+            return receiver_type_at(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
         }
     }
+    if recv[0] == 'j' {
+        let mp = grafel.wire.split(recv)?
+        if mp.len() == 0 { return .None }
+        let found: Option<u32> = .None
+        for i in 0..mp.len() {
+            let part = recv[mp.at(i).from..mp.at(i).to]
+            let t = match receiver_type_at(part, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth + 1)? {
+                .Some(t) => t,
+                .None => return .None,
+            }
+            if found is .Some(prev) {
+                if prev != t { return .None }
+            } else {
+                found = .Some(t)
+            }
+        }
+        return found
+    }
     if recv[0] == 'z' {
-        match coalesce_result(recv, pos, types, vars, imports, fn_imports, ns, decl, 0)? {
+        match coalesce_result(recv, pos, types, vars, imports, fn_imports, ns, decl, 0, match_depth)? {
             .Known(t) => return .Some(t),
             .Unknown => return .None,
             .Invalid => return .None,
@@ -183,7 +180,7 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         if mp.len() < 2 { return .None }
         let base = recv[mp.at(0).from..mp.at(0).to]
         let method = text(recv[mp.at(1).from..mp.at(1).to].to_vec())
-        let owner: u32 = match receiver_type_at(base, pos, types, vars, imports, fn_imports, ns, decl, depth)? {
+        let owner: u32 = match receiver_type_at(base, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)? {
             .Some(t) => t,
             .None => return .None,
         }
@@ -255,7 +252,7 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         let i1 = p.at(1)
         let base = recv[i0.from..i0.to]
         let prop = text(recv[i1.from..i1.to].to_vec())
-        let owner: u32 = match receiver_type_at(base, pos, types, vars, imports, fn_imports, ns, decl, depth)? {
+        let owner: u32 = match receiver_type_at(base, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)? {
             .Some(t) => t,
             .None => return .None,
         }
@@ -265,13 +262,10 @@ priv fn receiver_type_at(recv: [u8], pos: u32, types: [Ty], vars: [Local], impor
         }
         return decl.by_full.get_cloned(full)
     }
-    if recv[0] == '|' {
-        return match_type(recv, pos, types, imports, ns, decl)?;
-    }
     .None
 }
 
-priv fn coalesce_result(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64)
+priv fn coalesce_result(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64, match_depth: u64)
     -> CoalesceSide fails { grafel.wire.Corrupt } {
     if depth > 8 { return .Invalid }
     let p = grafel.wire.split(recv)?
@@ -279,8 +273,8 @@ priv fn coalesce_result(recv: [u8], pos: u32, types: [Ty], vars: [Local], import
     let left = recv[p.at(0).from..p.at(0).to]
     let right = recv[p.at(1).from..p.at(1).to]
     if (left.len() > 0 && left[0] == 'N') || (right.len() > 0 && right[0] == 'N') { return .Invalid }
-    let l = coalesce_side(left, pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
-    let r = coalesce_side(right, pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+    let l = coalesce_side(left, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
+    let r = coalesce_side(right, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
     match l {
         .Invalid => .Invalid,
         .Known(t) => match r {
@@ -296,13 +290,13 @@ priv fn coalesce_result(recv: [u8], pos: u32, types: [Ty], vars: [Local], import
     }
 }
 
-priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64)
+priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Map<str, str>, fn_imports: Map<str, str>, ns: str, decl: Decl, depth: u64, match_depth: u64)
     -> CoalesceSide fails { grafel.wire.Corrupt } {
     if depth > 8 { return .Invalid }
     if e.len() == 0 || e[0] == '?' { return .Unknown }
     let tag = e[0]
     if tag == 'z' {
-        return coalesce_result(e, pos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+        return coalesce_result(e, pos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
     }
     if tag == 'v' {
         let vp = grafel.wire.split(e)?
@@ -321,10 +315,10 @@ priv fn coalesce_side(e: [u8], pos: u32, types: [Ty], vars: [Local], imports: Ma
         let expr = v.expr.clone()
         if expr.len() == 0 { return .Unknown }
         let epos = if v.s > 0 { v.s - 1 } else { 0 }
-        return coalesce_side(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth + 1)?
+        return coalesce_side(expr.view_of(), epos, types, vars, imports, fn_imports, ns, decl, depth + 1, match_depth)?
     }
     if tag == 'F' || tag == 'P' {
-        match receiver_type_at(e, pos, types, vars, imports, fn_imports, ns, decl, depth)? {
+        match receiver_type_at(e, pos, types, vars, imports, fn_imports, ns, decl, depth, match_depth)? {
             .Some(t) => return .Known(t),
             .None => return .Invalid,
         }

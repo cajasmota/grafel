@@ -24,12 +24,14 @@ pub fn expr_of(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8
         if body == NONE { return grafel.wire.op('?', []) }
         let arms: Vec<Vec<u8>> = []
         for c in t.named(body) {
-            let ret = child_of_field(t, c, ids.f_return_expression)
-            if ret == NONE { return grafel.wire.op('?', []) }
-            arms.push(expr_of(ids, t, src, ret))
+            let ck = t.kind(c)
+            if ck != ids.match_conditional_expression && ck != ids.match_default_expression { continue }
+            let re = child_of_field(t, c, ids.f_return_expression)
+            if re == NONE { arms.push(grafel.wire.op('?', [])) }
+            else { arms.push(expr_of(ids, t, src, re)) }
         }
         if arms.len() == 0 { return grafel.wire.op('?', []) }
-        return grafel.wire.op('|', arms)
+        return grafel.wire.op('j', arms)
     }
     if k == ids.variable_name {
         let v = variable_name(t, src, n)
