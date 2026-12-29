@@ -38,3 +38,37 @@ test "a file that ends inside of a tag is read without a script" {
         let _ = vue_grammar_index(b)
     }
 }
+
+test "a template edit moves the component and handler links and matches a fresh index" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("vue_tpl")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("vue_tpl", tmp)?
+        lab.write("src/Card.vue", "<script setup lang=\"ts\">\nfunction ping() { return 1 }\n</script>\n<template><span/></template>\n")?
+        lab.write("src/Other.vue", "<template><span/></template>\n")?
+        let script = "<script setup lang=\"ts\">\nimport './style.css'\nimport Card from './Card.vue'\nimport Other from './Other.vue'\n\nfunction save() {\n  return 1\n}\n\nfunction reset() {\n  return 2\n}\n\nsave()\nreset()\n</script>\n\n"
+        lab.write("src/Panel.vue", "${script}<template>\n  <Card @click=\"save\" />\n</template>\n")?
+        lab.fillers(12)?
+        lab.save("first")?
+        let _ = lab.index()?
+        let before = lab.dump()?
+        assert before.contains("Panel.vue -CREATES-> Card")
+        assert before.contains("Panel.vue -CALLS-> save")
+        let edited = "${script}<template>\n  <Other v-on:click=\"reset\" />\n  <component :is=\"x\" />\n  <MissingWidget />\n  <Other @click=\"open = true\" />\n</template>\n"
+        lab.write("src/Panel.vue", edited)?
+        lab.save("template")?
+        let _ = lab.index()?
+        lab.same_as_fresh()?
+        let after = lab.dump()?
+        assert after.contains("Panel.vue -CREATES-> Other")
+        assert after.contains("Panel.vue -CALLS-> reset")
+        assert !after.contains("Panel.vue -CREATES-> Card")
+        assert !after.contains("Panel.vue -CALLS-> save")
+        assert !after.contains("-CALLS-> open")
+        assert !after.contains("-CREATES-> Missing")
+        let open = grafel.testkit.read_file("${lab.idx}/cross/templates/open.txt")?
+        assert open.contains("component MissingWidget is not imported")
+        let said = grafel.testkit.read_file("${lab.idx}/cross/templates/said.txt")?
+        assert said.contains("templates: open: component not imported (1)")
+    }
+}

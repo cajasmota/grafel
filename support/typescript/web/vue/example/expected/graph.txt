@@ -1,19 +1,38 @@
+OrderActions -CALLS-> outside ext:vue.ref.ref  :8
+OrderActions.vue -CALLS-> ping  :41
+OrderActions.vue -CALLS-> reset  :35
+OrderActions.vue -CALLS-> save  :34
+OrderActions.vue -CALLS-> swap  :37
+OrderActions.vue -CALLS-> toggle  :36
+OrderActions.vue -CREATES-> OrderCard  :34
+OrderActions.vue -CREATES-> OrderList  :37
+OrderActions.vue -CREATES-> OrderSummary  :35
+OrderActions.vue -CREATES-> Plain  :36
+OrderActions.vue -IMPORTS-> OrderCard.vue  :1
+OrderActions.vue -IMPORTS-> OrderList.vue  :1
+OrderActions.vue -IMPORTS-> OrderSummary.vue  :1
+OrderActions.vue -IMPORTS-> Plain.vue  :1
+OrderActions.vue -IMPORTS-> outside ext:vue  :1
 OrderCard -CALLS-> increment  :17
 OrderCard -CALLS-> loadOrder  :16
 OrderCard -CALLS-> outside ext:vue.ref.ref  :5
+OrderCard.vue -CALLS-> increment  :21
 OrderCard.vue -IMPORTS-> outside ext:vue  :1
 OrderCard.vue -IMPORTS-> util.ts  :1
 OrderList -CALLS-> fetchOrders  :11
 OrderList -CALLS-> outside ext:vue.defineComponent.defineComponent  :6
 OrderList -MAY_CALL-> OrderCard  :8
+OrderList.vue -CREATES-> OrderCard  :18
 OrderList.vue -IMPORTS-> OrderCard.vue  :1
 OrderList.vue -IMPORTS-> orders.ts  :1
 OrderList.vue -IMPORTS-> outside ext:vue  :1
 OrderSummary -CALLS-> outside ext:vue.defineComponent.defineComponent  :4
 OrderSummary -CALLS-> summarize  :13
+OrderSummary.vue -CALLS-> summarize  :17
 OrderSummary.vue -IMPORTS-> outside ext:vue  :1
 OrderSummary.vue -IMPORTS-> util.ts  :1
 Plain -CALLS-> greet  :6
+Plain.vue -CALLS-> greet  :10
 TsxView.vue -IMPORTS-> OrderCard.vue  :1
 Windows -CALLS-> winFetch  :10
 endpoint http:GET:/api/greet  -:0
@@ -25,9 +44,12 @@ fact greet calls left out = 1
 fact loadOrder calls left out = 1
 fact winFetch calls left out = 1
 fetchOrders -REQUESTS-> http:GET:/api/orders  :1
+field OrderActions.vue.open: -  :0
+field OrderActions.vue.row: -  :0
 field OrderCard.vue.count: -  :0
 file Badge.vue  -:0
 file Ignored.vue  -:0
+file OrderActions.vue  -:0
 file OrderCard.vue  -:0
 file OrderList.vue  -:0
 file OrderSummary.vue  -:0
@@ -39,6 +61,7 @@ file orders.ts  -:0
 file util.ts  -:0
 function Badge  src/components/Badge.vue:1
 function Ignored  src/components/Ignored.vue:1
+function OrderActions  src/components/OrderActions.vue:1
 function OrderCard  src/components/OrderCard.vue:1
 function OrderList  src/components/OrderList.vue:1
 function OrderSummary  src/components/OrderSummary.vue:1
@@ -51,7 +74,12 @@ function greet  src/components/Plain.vue:2
 function increment  src/components/OrderCard.vue:11
 function loadOrder  src/components/OrderCard.vue:7
 function mountCard  src/main.ts:3
+function ping  src/components/OrderActions.vue:27
+function reset  src/components/OrderActions.vue:15
+function save  src/components/OrderActions.vue:11
 function summarize  src/components/OrderSummary.vue:9
+function swap  src/components/OrderActions.vue:23
+function toggle  src/components/OrderActions.vue:19
 function view  src/components/TsxView.vue:4
 function winFetch  src/components/Windows.vue:6
 greet -REQUESTS-> http:GET:/api/greet  :2

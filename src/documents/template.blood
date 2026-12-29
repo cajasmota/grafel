@@ -146,6 +146,36 @@ fn tpl_text(s: str, line: u32, mut out: Vec<TemplateUse>, mut seen: Map<(u8, str
     }
 }
 
+fn tpl_vue_attr(raw: str) -> str {
+    if raw.starts_with("v-on:") { return tpl_attr_name(raw[5..raw.len()].clone()) }
+    if raw.starts_with("v-bind:") { return tpl_attr_name(raw[7..raw.len()].clone()) }
+    if raw.len() > 0 && (raw.byte(0) == '@' || raw.byte(0) == ':') {
+        return tpl_attr_name(raw[1..raw.len()].clone())
+    }
+    tpl_attr_name(raw)
+}
+
+fn tpl_is_vue_event(raw: str) -> bool {
+    (raw.len() > 0 && raw.byte(0) == '@') || raw.starts_with("v-on:")
+}
+
+fn tpl_is_vue_binding(raw: str) -> bool {
+    (raw.len() > 0 && (raw.byte(0) == '@' || raw.byte(0) == ':'))
+        || raw.starts_with("v-on:") || raw.starts_with("v-bind:") || raw.starts_with("v-")
+}
+
+/// A bare event handler: a name, optionally after `this.`, and no expression around it.
+fn tpl_handler_name(s: str) -> str {
+    let x = s.trim().clone()
+    let name = x.clone()
+    if x.starts_with("this.") { name = x[5..x.len()].clone() }
+    if name.len() == 0 || !tpl_is_ident_start(name.byte(0)) || tpl_is_keyword(name.clone()) { return "" }
+    for i in 1..name.len() {
+        if !tpl_is_ident_char(name.byte(i)) { return "" }
+    }
+    name.clone()
+}
+
 fn tpl_walk(t: Tree, node: u32, mut out: Vec<TemplateUse>, mut seen: Map<(u8, str, u32), bool>) {
     let ni = node.to_u64()
     let line = t.line[ni]
@@ -158,10 +188,19 @@ fn tpl_walk(t: Tree, node: u32, mut out: Vec<TemplateUse>, mut seen: Map<(u8, st
         if t.kind[ci] == TEXT && k.starts_with("@") {
             let raw = k[1..k.len()]
             let cl = t.line[ci]
-            tpl_add(mut out, mut seen, ATTRIBUTE, tpl_attr_name(raw), cl)
-            let binding = raw.len() > 0 && (raw.byte(0) == '*' || raw.byte(0) == '(' || raw.byte(0) == '[')
+            let vue_binding = tpl_is_vue_binding(raw.clone())
+            let vue_event = tpl_is_vue_event(raw.clone())
+            let attr = if vue_binding { tpl_vue_attr(raw.clone()) } else { tpl_attr_name(raw.clone()) }
+            tpl_add(mut out, mut seen, ATTRIBUTE, attr, cl)
+            let binding = (raw.len() > 0 && (raw.byte(0) == '*' || raw.byte(0) == '(' || raw.byte(0) == '['))
+                || vue_binding
             if binding && t.text[ci] != 0 {
-                tpl_expr(t.strs[t.text[ci].to_u64()], cl, mut out, mut seen)
+                let value = t.strs[t.text[ci].to_u64()]
+                tpl_expr(value.clone(), cl, mut out, mut seen)
+                if vue_event {
+                    let handler = tpl_handler_name(value)
+                    if handler != "" { tpl_add(mut out, mut seen, METHOD, handler, cl) }
+                }
             }
         } else if t.kind[ci] == TEXT && k == "#text" {
             if t.text[ci] != 0 {

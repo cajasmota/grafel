@@ -69,6 +69,12 @@ pub fn templates_plan(dir: str, root: str, langs: [str], names: [str]) -> grafel
     }
     pages.sort_by { a, b => a.cmp(b) }
     for p in move pages { inputs.push(p) }
+    let vues: Vec<str> = []
+    for n in names {
+        if n.ends_with(".vue") { vues.push(std.path.join(root.clone(), n.clone())) }
+    }
+    vues.sort_by { a, b => a.cmp(b) }
+    for p in move vues { inputs.push(p) }
     let layouts = grafel.android.layout_paths(names)
     let has_layouts = layouts.len() > 0
     for rel in layouts { inputs.push(std.path.join(root.clone(), rel.clone())) }
@@ -183,6 +189,208 @@ fn tpl_add_link(mut links: Vec<TplLink>, mut seen_links: Map<str, bool>, from: [
     links.push(TplLink { from: from.clone(), to: to.clone(), kind: kind.clone(), line })
 }
 
+
+fn vue_stem(path: str) -> str {
+    let base = grafel.text.after_last(path.clone(), '/')
+    let dot: i64 = -1
+    for i in 0..base.len() { if base.byte(i) == '.' { dot = i.to_i64() } }
+    if dot > 0 { base[0..dot.to_u64()].clone() } else { base }
+}
+
+fn vue_file_node(db: bloody.sqlite.Db, path: str) -> i64
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let q = db.prepare("select node from file where path = ?1 limit 1")?
+    defer q.finalize()?
+    q.bind_text(1, path)?
+    if q.step()? { q.column_i64(0) } else { 0 }
+}
+
+fn vue_spec_targets(db: bloody.sqlite.Db, spec: str) -> Vec<str>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Vec<str> = []
+    let base = grafel.text.after_last(spec.clone(), '/')
+    let dot: i64 = -1
+    for i in 0..base.len() { if base.byte(i) == '.' { dot = i.to_i64() } }
+    let stem = if dot > 0 { base[0..dot.to_u64()].clone() } else { base }
+    if stem == "" { return out }
+    let q = db.prepare("select path from file where stem = ?1 and path like '%.vue' order by path")?
+    defer q.finalize()?
+    q.bind_text(1, stem)?
+    while q.step()? { out.push(q.column_text(0)?.clone()) }
+    out
+}
+
+fn vue_functions(db: bloody.sqlite.Db, path: str) -> Map<str, i64>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let out: Map<str, i64> = []
+    let q = db.prepare("select n.id, n.name from node n join file f on f.node = n.file where f.path = ?1 and n.kind = 4 order by n.line, n.id")?
+    defer q.finalize()?
+    q.bind_text(1, path)?
+    while q.step()? {
+        let name = q.column_text(1)?.clone()
+        if !out.contains(name.clone()) { out.insert(name, q.column_i64(0)) }
+    }
+    out
+}
+
+fn vue_component_of(db: bloody.sqlite.Db, path: str, mut cache: Map<str, i64>) -> i64
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    if cache.contains(path.clone()) { return cache.get_cloned(path.clone()) ?? 0 }
+    let stem = vue_stem(path.clone())
+    let id: i64 = 0
+    let q = db.prepare("select n.id from node n join file f on f.node = n.file where f.path = ?1 and n.kind = 4 and n.name = ?2 order by n.line, n.id limit 1")?
+    defer q.finalize()?
+    q.bind_text(1, path.clone())?
+    q.bind_text(2, stem)?
+    if q.step()? { id = q.column_i64(0) }
+    cache.insert(path.clone(), id)
+    id
+}
+
+fn vue_rem_ok(rem: str) -> bool {
+    if rem == "" { return true }
+    if rem.byte(0) != '.' || rem.len() <= 1 { return false }
+    for i in 1..rem.len() {
+        let c = rem.byte(i)
+        if c == '/' || c == '.' { return false }
+    }
+    true
+}
+
+fn vue_starts(target: str, want: str) -> bool {
+    if target.len() < want.len() { return false }
+    for i in 0..want.len() {
+        if target.byte(i) != want.byte(i) { return false }
+    }
+    true
+}
+
+fn vue_prefix_match(target: str, want: str) -> bool {
+    if want == "" { return false }
+    if target == want { return true }
+    if !vue_starts(target.clone(), want.clone()) { return false }
+    let rem = target[want.len()..target.len()].clone()
+    if vue_rem_ok(rem.clone()) { return true }
+    if rem.starts_with("/index") && vue_rem_ok(rem[6..rem.len()].clone()) { return true }
+    false
+}
+
+fn vue_tail_match(target: str, want: str) -> bool {
+    if want == "" { return false }
+    if target == want { return true }
+    let i: u64 = 0
+    while i + want.len() <= target.len() {
+        if i == 0 || target.byte(i - 1) == '/' {
+            let same = true
+            for k in 0..want.len() {
+                if target.byte(i + k) != want.byte(k) { same = false; break }
+            }
+            if same {
+                let rem = target[i + want.len()..target.len()].clone()
+                if vue_rem_ok(rem.clone()) { return true }
+                if rem.starts_with("/index") && vue_rem_ok(rem[6..rem.len()].clone()) { return true }
+            }
+        }
+        i += 1
+    }
+    false
+}
+
+fn vue_alias_rest(spec: str) -> str {
+    let i: u64 = 0
+    while i < spec.len() && spec.byte(i) != '/' { i += 1 }
+    if i == 0 || i >= spec.len() { return spec.clone() }
+    for k in 0..i {
+        let c = spec.byte(k)
+        if c != '~' && c != '@' && c != '#' { return spec.clone() }
+    }
+    spec[i + 1..spec.len()].clone()
+}
+
+fn vue_resolve_spec(db: bloody.sqlite.Db, spec: str, from: str) -> Option<str>
+    needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+    let targets = vue_spec_targets(db, spec.clone())?
+    if targets.len() == 0 { return .None }
+    if spec.starts_with(".") {
+        let dir = grafel.files.parent(from.clone())
+        let want = if dir == "" { tpl_norm(spec.clone()) } else { tpl_norm("$dir/$spec") }
+        for t in targets.view_of() {
+            if vue_prefix_match(t.clone(), want.clone()) { return .Some(t.clone()) }
+        }
+        return .None
+    }
+    let wants: Vec<str> = [spec.clone()]
+    let rest = vue_alias_rest(spec.clone())
+    if rest != spec && rest != "" { wants.push(rest) }
+    let hits: Vec<str> = []
+    for t in targets.view_of() {
+        let hit = false
+        for w in wants.view_of() {
+            if vue_prefix_match(t.clone(), w.clone()) { hit = true }
+        }
+        if hit && !hits.contains(t.clone()) { hits.push(t.clone()) }
+    }
+    if hits.len() == 1 { return .Some(hits[0].clone()) }
+    if hits.len() > 1 { return .None }
+    let tails: Vec<str> = []
+    for t in targets.view_of() {
+        let hit = false
+        for w in wants.view_of() {
+            if vue_tail_match(t.clone(), w.clone()) { hit = true }
+        }
+        if hit && !tails.contains(t.clone()) { tails.push(t.clone()) }
+    }
+    if tails.len() == 1 { .Some(tails[0].clone()) } else { .None }
+}
+
+fn vue_pascal(tag: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let up = true
+    for i in 0..tag.len() {
+        let c = tag.byte(i)
+        if c == '-' { up = true; continue }
+        if up && c >= 'a' && c <= 'z' { out.push_byte(c - 32) } else { out.push_byte(c) }
+        up = false
+    }
+    out.into_str_lossy()
+}
+
+fn vue_tag_candidates(tag: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if tag == "" || tag == "component" || tag == "template" || tag == "slot"
+        || tag == "script" || tag == "style" { return out }
+    let dashes = tag.contains("-")
+    let first = tag.byte(0)
+    let has_upper = false
+    for i in 0..tag.len() {
+        let c = tag.byte(i)
+        if c >= 'A' && c <= 'Z' { has_upper = true }
+    }
+    if !dashes && !has_upper { return out }
+    if dashes {
+        let p = vue_pascal(tag.clone())
+        if p != "" {
+            out.push(p.clone())
+            let fc = p.byte(0)
+            if fc >= 'A' && fc <= 'Z' {
+                let camel = std.bytes.Bytes.new()
+                camel.push_byte(fc - 'A' + 'a')
+                camel.push_bytes(std.bytes.of_str(p[1..p.len()].clone()))
+                out.push(camel.into_str_lossy())
+            }
+        }
+    } else {
+        out.push(tag.clone())
+        if first >= 'a' && first <= 'z' {
+            let up = std.bytes.Bytes.new()
+            up.push_byte(first - 32)
+            up.push_bytes(std.bytes.of_str(tag[1..tag.len()].clone()))
+            out.push(up.into_str_lossy())
+        }
+    }
+    out
+}
+
 fn tpl_write(root: str, dir: str, out: str, names: [str]) -> grafel.steps.Seen
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, bloody.sqlite.DbFlat }
     fails { std.sys.IoError, grafel.wire.Corrupt, bloody.sqlite.DbError } {
@@ -288,6 +496,98 @@ fn tpl_write(root: str, dir: str, out: str, names: [str]) -> grafel.steps.Seen
             },
         }
     }
+    let vue_paths: Vec<str> = []
+    for n in names {
+        if n.ends_with(".vue") { vue_paths.push(n.clone()) }
+    }
+    vue_paths.sort_by { a, b => a.cmp(b) }
+    let comp_cache: Map<str, i64> = []
+    let said_counts: Map<str, u64> = []
+    for rel in vue_paths {
+        let _ = seen.files.insert(rel.clone())
+        let abs = std.path.join(root.clone(), rel.clone())
+        let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(abs.clone())?) } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        match bytes {
+            .None => {
+                inputs.push_str("-\t$abs\n")
+                if !open_seen.contains(rel.clone()) {
+                    open_seen.insert(rel.clone(), true)
+                    open_lines.push("${rel}:1\tcould not be read")
+                }
+            },
+            .Some(b) => {
+                let sum = grafel.wire.hex(std.crypto.sha256(b.view_of()))
+                inputs.push_str("$sum\t$abs\n")
+                let fid = vue_file_node(db, rel.clone())?
+                let src_id: Option<[u8; 16]> = if fid > 0 { grafel.steps.identity(ask, fid)? } else { .None }
+                let .Some(src_ident) = src_id else { continue }
+                let masked = grafel.extract.typescript.vue_template_mask(b.view_of())
+                let .Some(mb) = masked else { continue }
+                let tree: Option<grafel.documents.Tree> = try { .Some(grafel.documents.read_html(mb.view_of())?) } catch {
+                    grafel.documents.Bad { line, reason } => {
+                        if !open_seen.contains(rel.clone()) {
+                            open_seen.insert(rel.clone(), true)
+                            open_lines.push("${rel}:${line}\t${reason}")
+                        }
+                        .None
+                    },
+                }
+                let .Some(t) = tree else { continue }
+                let specs: Map<str, str> = []
+                let imps: Map<str, str> = []
+                for pair in grafel.extract.typescript.vue_imports(b.view_of()) {
+                    specs.insert(pair.0.clone(), pair.1.clone())
+                }
+                let funcs = vue_functions(db, rel.clone())?
+                for u in grafel.documents.template_uses(t.clone()) {
+                    if u.kind == grafel.documents.TAG {
+                        let cands = vue_tag_candidates(u.name.clone())
+                        if cands.len() == 0 { continue }
+                        let local = ""
+                        for c in cands.view_of() {
+                            if specs.contains(c.clone()) { local = c.clone(); break }
+                        }
+                        if local == "" {
+                            open_lines.push("${rel}:${u.line}\tcomponent ${u.name} is not imported")
+                            if !said_counts.modify("component not imported", { v => v += 1 }) {
+                                said_counts.insert("component not imported", 1)
+                            }
+                            continue
+                        }
+                        let tp = if imps.contains(local.clone()) {
+                            imps.get_cloned(local.clone()) ?? ""
+                        } else {
+                            let spec = specs.get_cloned(local.clone()) ?? ""
+                            let got = vue_resolve_spec(db, spec, rel.clone())? ?? ""
+                            imps.insert(local.clone(), got.clone())
+                            got
+                        }
+                        let cid = if tp != "" { vue_component_of(db, tp.clone(), mut comp_cache)? } else { 0 }
+                        if cid <= 0 {
+                            open_lines.push("${rel}:${u.line}\tcomponent ${u.name} is not resolved")
+                            if !said_counts.modify("component not resolved", { v => v += 1 }) {
+                                said_counts.insert("component not resolved", 1)
+                            }
+                            continue
+                        }
+                        if grafel.steps.identity(ask, cid)? is .Some(target) {
+                            let code = grafel.lean.link_line_code(u.line, 0)
+                            tpl_add_link(mut links, mut seen_links, src_ident.clone(), target, "CREATES".clone(), code)
+                        }
+                    } else if u.kind == grafel.documents.METHOD {
+                        if funcs.get_cloned(u.name.clone()) is .Some(mid) {
+                            if grafel.steps.identity(ask, mid)? is .Some(target) {
+                                let code = grafel.lean.link_line_code(u.line, 0)
+                                tpl_add_link(mut links, mut seen_links, src_ident.clone(), target, "CALLS".clone(), code)
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
     let link_bytes = std.bytes.Bytes.new()
     for l in links { grafel.facts.put_link(mut link_bytes, l.from, l.to, l.kind, "cdk", l.line) }
     grafel.android.layouts_write(root.clone(), dir.clone(), db, names, mut ents, mut link_bytes, mut inputs, mut open_lines, mut seen)?
@@ -297,11 +597,19 @@ fn tpl_write(root: str, dir: str, out: str, names: [str]) -> grafel.steps.Seen
         open_b.push_str(l.clone())
         open_b.push_byte('\n')
     }
+    let said_b = std.bytes.Bytes.new()
+    let said_keys: Vec<str> = []
+    for k in said_counts.keys_view() { said_keys.push(k.clone()) }
+    said_keys.sort_by { a, b => a.cmp(b) }
+    for k in said_keys {
+        let n = said_counts.get_cloned(k.clone()) ?? 0
+        said_b.push_str("templates: open: $k ($n)\n")
+    }
     grafel.facts.write_publish("$out/entities.facts", ents.view_of())?
     grafel.facts.write_publish("$out/links.facts", link_bytes.view_of())?
     grafel.facts.write_publish("$out/inputs", inputs.view_of())?
     grafel.facts.write_publish("$out/open.txt", open_b.view_of())?
-    grafel.facts.write_publish("$out/said.txt", [])?
+    grafel.facts.write_publish("$out/said.txt", said_b.view_of())?
     seen
 }
 

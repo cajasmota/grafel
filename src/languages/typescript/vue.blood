@@ -260,3 +260,300 @@ pub fn vue_add_rows(path: str, src: [u8], mut rows: Vec<grafel.wire.Row>) {
     rows.push(grafel.wire.Row { k: 'M', s: 0, e: end, l: 1, el: last, a: nb.clone(), b: nothing(), c: b" 0 ".to_vec() })
     rows.push(grafel.wire.Row { k: 'E', s: end, e: end, l: 1, el: 0, a: b"default".to_vec(), b: nothing(), c: nb })
 }
+
+/// The top-level `<template>` block with every byte outside it blank; line endings stay.
+pub fn vue_template_mask(b: [u8]) -> Option<Vec<u8>> {
+    let range: Option<(u64, u64)> = .None
+    let i: u64 = 0
+    while i < b.len() {
+        if i + 4 <= b.len() && b[i] == '<' && b[i + 1] == '!' && b[i + 2] == '-' && b[i + 3] == '-' {
+            i += 4
+            while i + 2 < b.len() && !(b[i] == '-' && b[i + 1] == '-' && b[i + 2] == '>') { i += 1 }
+            i = if i + 2 < b.len() { i + 3 } else { b.len() }
+            continue
+        }
+        if b[i] != '<' { i += 1; continue }
+        if i + 1 < b.len() && (b[i + 1] == '!' || b[i + 1] == '?') {
+            let gt = tag_end(b, i + 1)
+            i = if gt < b.len() { gt + 1 } else { b.len() }
+            continue
+        }
+        if i + 1 < b.len() && b[i + 1] == '/' {
+            let gt = tag_end(b, i + 1)
+            i = if gt < b.len() { gt + 1 } else { b.len() }
+            continue
+        }
+        if ci_eq(b, i + 1, b"template") && boundary_at(b, i + 9) {
+            let gt = tag_end(b, i + 1 + 8)
+            let after = if gt < b.len() { gt + 1 } else { b.len() }
+            let end = if self_closing(b, gt) { after } else { skip_template(b, after) }
+            range = .Some((i, end))
+            break
+        }
+        if ci_eq(b, i + 1, b"script") && boundary_at(b, i + 7) {
+            let gt = tag_end(b, i + 7)
+            let start = if gt < b.len() { gt + 1 } else { b.len() }
+            if self_closing(b, gt) {
+                i = start
+            } else {
+                match find_close(b, start, b"script") {
+                    .Some((_, after)) => i = after,
+                    .None => i = b.len(),
+                }
+            }
+            continue
+        }
+        let ns = i + 1
+        let ne = ns
+        while ne < b.len() && (lower(b[ne]) >= 'a' && lower(b[ne]) <= 'z' || lower(b[ne]) >= '0' && lower(b[ne]) <= '9' || b[ne] == '-' || b[ne] == '_') { ne += 1 }
+        if ne == ns {
+            i += 1
+            continue
+        }
+        let name: Vec<u8> = []
+        for k in ns..ne { name.push(lower(b[k])) }
+        let gt = tag_end(b, ne)
+        let start = if gt < b.len() { gt + 1 } else { b.len() }
+        if self_closing(b, gt) {
+            i = start
+        } else {
+            match find_close(b, start, name.view_of()) {
+                .Some((_, after)) => i = after,
+                .None => i = b.len(),
+            }
+        }
+    }
+    let .Some(bounds) = range else { return .None }
+    let a = bounds.0
+    let z = bounds.1
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    for k in 0..b.len() {
+        if k >= a && k < z {
+            out.push_byte(b[k])
+        } else if b[k] == '\n' || b[k] == '\r' {
+            out.push_byte(b[k])
+        } else {
+            out.push_byte(' ')
+        }
+    }
+    .Some(out.into_vec())
+}
+
+priv fn vi_is_start(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
+}
+
+priv fn vi_is_char(c: u8) -> bool { vi_is_start(c) || (c >= '0' && c <= '9') }
+
+priv fn vi_ws(b: [u8], i0: u64, end: u64) -> u64 {
+    let i = i0
+    while i < end {
+        let c = b[i]
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' { i += 1; continue }
+        if c == '/' && i + 1 < end && b[i + 1] == '/' {
+            i += 2
+            while i < end && b[i] != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && i + 1 < end && b[i + 1] == '*' {
+            i += 2
+            while i + 1 < end && !(b[i] == '*' && b[i + 1] == '/') { i += 1 }
+            i = if i + 1 < end { i + 2 } else { end }
+            continue
+        }
+        break
+    }
+    i
+}
+
+priv fn vi_word(b: [u8], i: u64, end: u64) -> (str, u64) {
+    if i >= end || !vi_is_start(b[i]) { return ("", i) }
+    let j = i + 1
+    while j < end && vi_is_char(b[j]) { j += 1 }
+    (std.text.from_utf8_lossy(b[i..j]), j)
+}
+
+priv fn vi_quoted(b: [u8], i: u64, end: u64) -> (str, u64) {
+    let q = b[i]
+    let j = i + 1
+    let out = std.bytes.Bytes.new()
+    while j < end {
+        let c = b[j]
+        if c == '\\' && j + 1 < end {
+            out.push_byte(b[j + 1])
+            j += 2
+            continue
+        }
+        if c == q {
+            j += 1
+            break
+        }
+        out.push_byte(c)
+        j += 1
+    }
+    (std.text.from_utf8_lossy(out.view_of()), j)
+}
+
+priv fn vi_skip_string(b: [u8], i: u64, end: u64) -> u64 {
+    let q = b[i]
+    let j = i + 1
+    while j < end {
+        let c = b[j]
+        if c == '\\' && j + 1 < end {
+            j += 2
+            continue
+        }
+        if c == q { return j + 1 }
+        j += 1
+    }
+    end
+}
+
+/// The local names of the imports of a Vue file's script blocks, with the module of each.
+pub fn vue_imports(src: [u8]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for bl in script_blocks(src) {
+        let b = src
+        let end = bl.end
+        let i = bl.start
+        while i < end {
+            let p = vi_ws(b, i, end)
+            if p >= end { break }
+            let c = b[p]
+            if c == '\'' || c == '"' || c == '`' {
+                i = vi_skip_string(b, p, end)
+                continue
+            }
+            let word = vi_word(b, p, end)
+            if word.0 == "" {
+                i = p + 1
+                continue
+            }
+            if word.0 != "import" || (p > 0 && b[p - 1] == '.') {
+                i = word.1
+                continue
+            }
+            let after = vi_ws(b, word.1, end)
+            if after < end && (b[after] == '.' || b[after] == '(') {
+                i = after + 1
+                continue
+            }
+            let locals: Vec<str> = []
+            let k = after
+            let spec = ""
+            let type_only = false
+            let done = false
+            while !done && k < end {
+                let t = vi_ws(b, k, end)
+                if t >= end { break }
+                let ch = b[t]
+                if ch == ';' {
+                    k = t + 1
+                    break
+                }
+                if ch == '\'' || ch == '"' {
+                    let r = vi_quoted(b, t, end)
+                    spec = r.0
+                    k = r.1
+                    done = true
+                    break
+                }
+                if ch == '{' {
+                    let pos = t + 1
+                    while pos < end {
+                        let u = vi_ws(b, pos, end)
+                        if u >= end { pos = end; break }
+                        if b[u] == '}' { pos = u + 1; break }
+                        if b[u] == ',' { pos = u + 1; continue }
+                        if b[u] == '\'' || b[u] == '"' {
+                            let r = vi_quoted(b, u, end)
+                            pos = r.1
+                            continue
+                        }
+                        let w1 = vi_word(b, u, end)
+                        if w1.0 == "" { pos = u + 1; continue }
+                        let nxt = w1.1
+                        let type_spec = false
+                        let name = w1.0.clone()
+                        if w1.0 == "type" {
+                            let v = vi_ws(b, nxt, end)
+                            if v < end && b[v] != ',' && b[v] != '}' && b[v] != '\'' && b[v] != '"' {
+                                let w2 = vi_word(b, v, end)
+                                if w2.0 != "" && w2.0 != "as" {
+                                    name = w2.0.clone()
+                                    nxt = w2.1
+                                    type_spec = true
+                                }
+                            }
+                        }
+                        let alias_at = vi_ws(b, nxt, end)
+                        let w2 = vi_word(b, alias_at, end)
+                        let local = name.clone()
+                        if w2.0 == "as" {
+                            let a = vi_ws(b, w2.1, end)
+                            let w3 = vi_word(b, a, end)
+                            if w3.0 != "" {
+                                local = w3.0.clone()
+                                nxt = w3.1
+                            } else { nxt = w2.1 }
+                        } else { nxt = alias_at }
+                        if !type_spec && !type_only && local != "" { locals.push(local) }
+                        pos = nxt
+                    }
+                    k = pos
+                    continue
+                }
+                if ch == '*' {
+                    let s = t + 1
+                    let n = vi_ws(b, s, end)
+                    let w = vi_word(b, n, end)
+                    if w.0 == "as" {
+                        let a = vi_ws(b, w.1, end)
+                        let n2 = vi_word(b, a, end)
+                        k = if n2.0 != "" { n2.1 } else { w.1 }
+                    } else { k = w.1 }
+                    continue
+                }
+                if ch == ',' {
+                    k = t + 1
+                    continue
+                }
+                let w1 = vi_word(b, t, end)
+                if w1.0 == "" {
+                    k = t + 1
+                    continue
+                }
+                if w1.0 == "from" {
+                    let n = vi_ws(b, w1.1, end)
+                    if n < end && (b[n] == '\'' || b[n] == '"') {
+                        let r = vi_quoted(b, n, end)
+                        spec = r.0
+                        k = r.1
+                        done = true
+                        break
+                    }
+                    k = w1.1
+                    continue
+                }
+                if w1.0 == "type" {
+                    let n = vi_ws(b, w1.1, end)
+                    let w2 = vi_word(b, n, end)
+                    if w2.0 != "from" && !(n < end && b[n] == ',') {
+                        type_only = true
+                        k = w1.1
+                        continue
+                    }
+                }
+                if !type_only { locals.push(w1.0.clone()) }
+                k = w1.1
+            }
+            if spec != "" {
+                for local in locals {
+                    if local != "" && local != "default" { out.push((local.clone(), spec.clone())) }
+                }
+            }
+            i = if k > i { k } else { i + 1 }
+        }
+    }
+    out
+}
