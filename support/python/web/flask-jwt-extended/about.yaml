@@ -1,0 +1,5 @@
+name: Flask-JWT-Extended
+language: python
+type: web
+packages: [flask_jwt_extended]
+uses: []

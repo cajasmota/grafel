@@ -1,0 +1,77 @@
+User -EXTENDS-> Mixin  :17
+User -EXTENDS-> outside ext:db.Model  :17
+User -MAPS_TO-> users  :17
+UserProfile -EXTENDS-> outside ext:db.Model  :6
+UserProfile -MAPS_TO-> userprofile  :6
+fact Admin.get_by_id calls left out = 1
+fact Mixin.get_by_id calls left out = 1
+fake.py -CALLS-> outside ext:flask_jwt_extended.JWTManager.JWTManager  :14
+fake.py -IMPORTS-> outside ext:flask_jwt_extended  :1
+fake_other.py -CALLS-> outside ext:flask_jwt_extended.JWTManager.JWTManager  :6
+fake_other.py -IMPORTS-> fake.py  :1
+fake_other.py -IMPORTS-> outside ext:flask_jwt_extended  :1
+fake_other.py -IMPORTS-> outside ext:otherlib  :1
+fake_undef.py -CALLS-> outside ext:flask_jwt_extended.JWTManager.JWTManager  :4
+fake_undef.py -IMPORTS-> fake.py  :1
+fake_undef.py -IMPORTS-> outside ext:flask_jwt_extended  :1
+fake_update -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.Model.update  :23
+fake_update -WRITES-> users  :23
+field User.__tablename__: -  :17
+field User.id: -  :17
+field User.profile: -  :17
+field UserProfile.__tablename__: -  :6
+field UserProfile.id: -  :6
+field fake.py.jwt: -  :0
+field fake_other.py.jwt2: -  :0
+field fake_undef.py.jwt3: -  :0
+field loaders.py.jwt: -  :0
+field models.py.db: -  :0
+file __init__.py  -:0
+file fake.py  -:0
+file fake_other.py  -:0
+file fake_undef.py  -:0
+file loaders.py  -:0
+file loaders_more.py  -:0
+file models.py  -:0
+file views.py  -:0
+function Admin.get_by_id  app/fake.py:6
+function Mixin.get_by_id  app/models.py:13
+function fake_update  app/fake.py:22
+function load_admin  app/fake.py:18
+function load_alias  app/loaders_more.py:12
+function load_other  app/fake_other.py:10
+function load_other_alias  app/fake_other.py:15
+function load_star  app/loaders_more.py:7
+function load_undefined  app/fake_undef.py:8
+function load_user  app/loaders.py:12
+function save_profile  app/views.py:9
+function update_current  app/views.py:5
+function user_loader_callback_loader  app/fake.py:10
+function user_loader_callback_loader  app/loaders.py:7
+load_admin -CALLS-> Admin.get_by_id  :19
+load_alias -CALLS-> Mixin.get_by_id  :13
+load_other -CALLS-> Admin.get_by_id  :11
+load_other_alias -CALLS-> Admin.get_by_id  :16
+load_star -CALLS-> Mixin.get_by_id  :8
+load_undefined -CALLS-> Admin.get_by_id  :9
+load_user -CALLS-> Mixin.get_by_id  :13
+loaders.py -CALLS-> outside ext:flask_jwt_extended.JWTManager.JWTManager  :4
+loaders.py -IMPORTS-> __init__.py  :1
+loaders.py -IMPORTS-> outside ext:flask_jwt_extended  :1
+loaders_more.py -IMPORTS-> __init__.py  :1
+loaders_more.py -IMPORTS-> outside ext:flask_jwt_extended  :1
+models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.Column  :8
+models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.SQLAlchemy  :3
+models.py -IMPORTS-> outside ext:flask_sqlalchemy  :1
+save_profile -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.Model.save  :10
+save_profile -WRITES-> userprofile  :10
+table userprofile  -:6  [flask-sqlalchemy-model]
+table users  -:17  [flask-sqlalchemy-model]
+type Admin  app/fake.py:4
+type Mixin  app/models.py:11
+type User  app/models.py:17
+type UserProfile  app/models.py:6
+update_current -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.Model.update  :6
+update_current -WRITES-> users  :6
+views.py -IMPORTS-> loaders.py  :1
+views.py -IMPORTS-> outside ext:flask_jwt_extended  :1

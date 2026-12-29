@@ -344,6 +344,51 @@ test "python import chain keeps only used modules in a small world" {
     }
 }
 
+test "python loader registration in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rwload")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rwload", tmp)?
+        lab.write("app/__init__.py", "")?
+        lab.write("app/models.py", "from flask_sqlalchemy import SQLAlchemy\n\ndb = SQLAlchemy()\n\n\nclass User(db.Model):\n    __tablename__ = \"users\"\n    id = db.Column(db.Integer, primary_key=True)\n\n    @classmethod\n    def get_by_id(cls, user_id):\n        return cls()\n")?
+        lab.write("app/loaders.py", "from flask_jwt_extended import JWTManager\nfrom app import models\n\njwt = JWTManager()\n\n\nif True:\n    @jwt.user_loader_callback_loader\n    def load_user(user_id):\n        return models.User.get_by_id(user_id)\n")?
+        lab.write("app/views.py", "from flask_jwt_extended import current_user\n\ndef update_user(**kwargs):\n    current_user.update(**kwargs)\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("app/views.py", "# edit\nfrom flask_jwt_extended import current_user\n\ndef update_user(**kwargs):\n    current_user.update(**kwargs)\n")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of ")
+        assert !log.contains("linked whole:")
+        let dump = lab.dump()?
+        assert dump.contains("update_user -WRITES-> users")
+    }
+}
+
+test "python bare dotted loader imports in a small world" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.with_prefix("rwloadd")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let lab = grafel.testkit.lab("rwloadd", tmp)?
+        lab.write("app/__init__.py", "")?
+        lab.write("app/models.py", "from flask_sqlalchemy import SQLAlchemy\n\ndb = SQLAlchemy()\n\n\nclass User(db.Model):\n    __tablename__ = \"users\"\n    id = db.Column(db.Integer, primary_key=True)\n\n    @classmethod\n    def get_by_id(cls, user_id):\n        return cls()\n")?
+        lab.write("app/callbacks.py", "import app.models\n\ndef get_user(user_id):\n    return app.models.User.get_by_id(user_id)\n")?
+        lab.write("app/loaders.py", "import app.callbacks\nfrom flask_jwt_extended import JWTManager\n\njwt = JWTManager()\n\n\nif True:\n    @jwt.user_loader_callback_loader\n    def load_user(user_id):\n        return app.callbacks.get_user(user_id)\n")?
+        lab.write("app/views.py", "import app.callbacks\nfrom flask_jwt_extended import current_user\n\ndef update_user(**kwargs):\n    current_user.update(**kwargs)\n")?
+        lab.save("first")?
+        let _ = lab.index()?
+        lab.write("app/views.py", "# edit\nimport app.callbacks\nfrom flask_jwt_extended import current_user\n\ndef update_user(**kwargs):\n    current_user.update(**kwargs)\n")?
+        lab.save("edit")?
+        let log = lab.index()?
+        lab.same_as_fresh()?
+        assert log.contains("linked 1 files in a world of ")
+        assert !log.contains("linked whole:")
+        let dump = lab.dump()?
+        assert dump.contains("update_user -WRITES-> users")
+    }
+}
+
 test "python package import does not mark all submodules in a small world" {
     provide { std.sys.Host } {
         let tmp = std.test.TempDir.with_prefix("rw19")?

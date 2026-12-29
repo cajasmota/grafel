@@ -54,6 +54,14 @@ pub fn world_submodule(from: str, module: str, name: str, paths: WorldPaths) -> 
     }
 }
 
+/// Files the linker of a language says its small world must always see, one path a line in `<lang>/world.extra`.
+pub fn world_extra(lang: str, dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let raw = try { std.sys.Fs.read("$dir/$lang/world.extra")? } catch { _ => return out }
+    for l in std.text.from_utf8_lossy(raw.view_of()).split("\n") { if l != "" { out.push(l.clone()) } }
+    out
+}
+
 /// True when the imports of this file pass names on from their modules (any Python file).
 pub fn world_passes_imports(lang: str, path: str) -> bool {
     let _ = path

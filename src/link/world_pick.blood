@@ -115,6 +115,9 @@ priv fn world_of(dir: str, lang: str, changed: [Said], ways: Ways) -> Vec<str> n
     if ways.always != "" {
         for p in global_files(q, lang, ways.always.clone())? { add(mut w, p.clone())? }
     }
+    for p in grafel.languages.world_extra(lang.clone(), dir.clone()) {
+        if at_of.contains(p.clone()) { add(mut w, p.clone())? }
+    }
     close_world(q, lang, ways.clone(), fd, at_of, mut used, changed, paths, mut w, mut seen)?
     // The files that extend or implement a type of the world, and then their signatures.
     let found_types = w.types.clone()

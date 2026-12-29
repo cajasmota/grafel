@@ -1,0 +1,97 @@
+/// Files a Python small world must see to resolve registered loaders.
+namespace grafel.resolve.python
+
+fn add_loader_file(fi: u32, mut seen: Set<u32>, mut queue: Vec<u32>) {
+    if fi != grafel.types.NONE && !seen.contains(fi) {
+        let _ = seen.insert(fi)
+        queue.push(fi)
+    }
+}
+
+fn add_dotted(r: R, fi: u32, spec: str, mut seen: Set<u32>, mut queue: Vec<u32>) {
+    let at: u64 = 0
+    while at <= spec.len() {
+        if at == spec.len() || spec.byte(at) == '.' {
+            if at > 0 {
+                let m = module_file(r, fi, spec[0..at].clone())
+                if m != grafel.types.NONE { add_loader_file(m, mut seen, mut queue) }
+            }
+        }
+        at += 1
+    }
+}
+
+pub fn loader_files(mut r: R) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let methods: Set<str> = Set.new()
+    let pkgs: Set<str> = Set.new()
+    for k in r.p.lib.keys_view() {
+        if r.p.lib.get_view(k.clone()) is .Some(l) {
+            if l.methods.get_view("@loader") is .Some(spec) {
+                let s = spec.to_owned()
+                let cut = last_dot(s.clone())
+                let owner = s[0..cut].clone()
+                let _ = methods.insert(s[cut + 1..s.len()].clone())
+                let _ = pkgs.insert(owner[0..last_dot(owner.clone())].clone())
+            }
+        }
+    }
+    let out: Vec<str> = []
+    if methods.len() == 0 { return out }
+    let found: Vec<u32> = []
+    let rows: Vec<grafel.wire.Row> = []
+    let spare: Vec<grafel.wire.Row> = []
+    for fi in 0..r.p.files.len() {
+        let _path = rows_at(r.src, r.p.files[fi].off, mut rows, mut spare)?
+        for i in 0..rows.len() {
+            let k = rows[i].k
+            let hit = if k == 'A' || k == 'C' {
+                methods.contains(std.text.from_utf8_lossy(rows[i].a))
+            } else if k == 'I' {
+                methods.contains(std.text.from_utf8_lossy(rows[i].c))
+            } else if k == 'E' {
+                pkgs.contains(std.text.from_utf8_lossy(rows[i].b))
+            } else { false }
+            if hit {
+                found.push(fi.to_u32())
+                break
+            }
+        }
+    }
+    let seen: Set<u32> = Set.new()
+    let queue: Vec<u32> = []
+    for fi in found {
+        let _ = seen.insert(fi)
+        queue.push(fi)
+    }
+    let at: u64 = 0
+    while at < queue.len() {
+        let fi = queue[at]
+        at += 1
+        for name in r.p.files[fi.to_u64()].imports.keys_view() {
+            if r.p.files[fi.to_u64()].imports.get_view(name) is .Some(x) {
+                let m = module_file(r, fi, x.module.clone())
+                let s = if x.name != "*" && x.name != "" {
+                    let base = x.module.clone()
+                    if base.ends_with(".") { base = base[0..base.len() - 1].clone() }
+                    let sub = "${base}.${x.name}"
+                    module_file(r, fi, sub)
+                } else { grafel.types.NONE }
+                if s != grafel.types.NONE { add_loader_file(s, mut seen, mut queue) }
+                else if m != grafel.types.NONE { add_loader_file(m, mut seen, mut queue) }
+            }
+        }
+        let stars = r.p.files[fi.to_u64()].stars.len()
+        for k in 0..stars {
+            let m = module_file(r, fi, r.p.files[fi.to_u64()].stars[k].clone())
+            if m != grafel.types.NONE { add_loader_file(m, mut seen, mut queue) }
+        }
+        let dotted = r.p.files[fi.to_u64()].dotted.len()
+        for k in 0..dotted {
+            add_dotted(r, fi, r.p.files[fi.to_u64()].dotted[k].clone(), mut seen, mut queue)
+        }
+    }
+    for fi in 0..r.p.files.len() {
+        if seen.contains(fi.to_u32()) { out.push(r.p.files[fi].path.clone()) }
+    }
+    out
+}

@@ -1,10 +1,8 @@
 /// Ported from reference/go-python/resolve.go.
 namespace grafel.resolve.python
-
 fn need(p: grafel.wire.Parts, n: u64) fails { grafel.wire.Corrupt } {
     if p.len() < n { fail grafel.wire.Corrupt { at: p.len() } }
 }
-
 /// The method of that name; the last one of a type wins.
 fn find(mut r: R, t: grafel.types.Typ, name: str) -> (Option<grafel.types.Hit>, Vec<grafel.types.Typ>) fails { grafel.wire.Corrupt } {
     let c = chain(mut r, t)?
@@ -15,7 +13,6 @@ fn find(mut r: R, t: grafel.types.Typ, name: str) -> (Option<grafel.types.Hit>, 
     }
     (.None, c.libs.clone())
 }
-
 fn last_method(r: R, t: u32, name: str) -> u32 {
     let i = t.to_u64()
     let m = r.p.types[i].methods.len()
@@ -25,8 +22,7 @@ fn last_method(r: R, t: u32, name: str) -> u32 {
     }
     grafel.types.NONE
 }
-
-fn returns(mut r: R, h: grafel.types.Hit) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+fn returns(mut r: R, h: grafel.types.Hit, recv: grafel.types.Typ) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let i = h.t.to_u64()
     let m = h.m.to_u64()
     let file = r.p.types[i].file
@@ -36,25 +32,35 @@ fn returns(mut r: R, h: grafel.types.Hit) -> grafel.types.Typ fails { grafel.wir
         return grafel.types.subst(t, h.bind)
     }
     let key = h.t.to_u64() * 4294967296 + m
-    if r.rets.get_cloned(key) is .Some(t) { return grafel.types.subst(t, h.bind) }
-    r.rets.insert(key, grafel.types.unknown())
+    let inherited = recv.p != grafel.types.NONE && recv.p != h.t
+    if !inherited {
+        if r.rets.get_cloned(key) is .Some(t) { return grafel.types.subst(t, h.bind) }
+        r.rets.insert(key, grafel.types.unknown())
+    }
+    let old_self = r.related.get_cloned((grafel.types.NONE, "@self"))
+    let _ = r.related.remove((grafel.types.NONE, "@self"))
+    if recv.p != grafel.types.NONE { r.related.insert((grafel.types.NONE, "@self"), (recv.p, "")) }
     let fn_at = r.p.types[i].methods[m].fn_at
     let is_async = r.p.types[i].methods[m].is_async
     let old = enter(mut r, file)?
     let t = body_type(mut r, fn_at, is_async)?
     leave(mut r, old)
-    let found = r.rets.modify(key, { v => v = t.clone() })
-    assert found
+    match old_self {
+        .Some(v) => { let _ = r.related.modify((grafel.types.NONE, "@self"), { x => x = v.clone() }) },
+        .None => { let _ = r.related.remove((grafel.types.NONE, "@self")) },
+    }
+    if !inherited {
+        let found = r.rets.modify(key, { v => v = t.clone() })
+        assert found
+    }
     grafel.types.subst(t, h.bind)
 }
-
 fn return_at(r: R, key: str, i: u64) -> Option<(Vec<u8>, u32)> {
     match r.slots[r.cur.to_u64()].returns.get_view(key) {
         .Some(l) => if i < l.len() { .Some((l[i].b.clone(), l[i].s)) } else { .None },
         .None => .None,
     }
 }
-
 fn body_type(mut r: R, fn_at: u32, is_async: bool) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let t = grafel.types.unknown()
     let key = std.text.from_utf8_lossy(grafel.wire.dec(fn_at.to_u64()))
@@ -68,7 +74,6 @@ fn body_type(mut r: R, fn_at: u32, is_async: bool) -> grafel.types.Typ fails { g
     if is_async && t.l != "Promise" { return grafel.types.library("Promise", [move t]) }
     t
 }
-
 /// Parses type text from the library table. A name of one or two bytes is a variable.
 fn lib_typ(s: str) -> grafel.types.Typ {
     let head = s.clone()
@@ -84,7 +89,6 @@ fn lib_typ(s: str) -> grafel.types.Typ {
     if head.len() <= 2 { return grafel.types.Typ { v: head } }
     grafel.types.library(head, args)
 }
-
 fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.types.LibHit> {
     if d > 6 { return .None }
     match r.p.lib.get_view(t.l) {
@@ -99,7 +103,6 @@ fn lib_method(r: R, t: grafel.types.Typ, name: str, d: u32) -> Option<grafel.typ
         }
     }
 }
-
 fn method_at(r: R, p: u32) -> (u32, u32) {
     let t = grafel.extract.common.type_at(r.p, r.fi, p)
     while t != grafel.types.NONE {
@@ -111,9 +114,7 @@ fn method_at(r: R, p: u32) -> (u32, u32) {
     }
     (grafel.types.NONE, grafel.types.NONE)
 }
-
 struct FieldAt { typ: grafel.types.Typ, t: u32, f: u32 }
-
 fn field(mut r: R, t: grafel.types.Typ, name: str) -> Option<FieldAt> fails { grafel.wire.Corrupt } {
     let c = chain(mut r, t)?
     for i in 0..c.levels.len() {
@@ -124,7 +125,7 @@ fn field(mut r: R, t: grafel.types.Typ, name: str) -> Option<FieldAt> fails { gr
     }
     if find(mut r, t, name)?.0 is .Some(h) {
         if r.p.types[h.t.to_u64()].methods[h.m.to_u64()].is_property {
-            let got = returns(mut r, h)?
+            let got = returns(mut r, h, t.clone())?
             return .Some(FieldAt { typ: move got, t: h.t, f: grafel.types.NONE })
         }
     }
@@ -142,7 +143,6 @@ fn field(mut r: R, t: grafel.types.Typ, name: str) -> Option<FieldAt> fails { gr
     }
     .None
 }
-
 /// The fields of one type called `name`: the first with a known type, else the last one, unknown.
 fn level_field(mut r: R, t: u32, name: str) -> Option<FieldAt> fails { grafel.wire.Corrupt } {
     let i = t.to_u64()
@@ -156,7 +156,6 @@ fn level_field(mut r: R, t: u32, name: str) -> Option<FieldAt> fails { grafel.wi
     if last != grafel.types.NONE { return .Some(FieldAt { typ: grafel.types.unknown(), t, f: last }) }
     .None
 }
-
 fn declared(mut r: R, t: u32, f: u64) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let i = t.to_u64()
     let file = r.p.types[i].file
@@ -169,14 +168,15 @@ fn declared(mut r: R, t: u32, f: u64) -> grafel.types.Typ fails { grafel.wire.Co
     leave(mut r, old)
     x
 }
-
 fn remember(mut r: R, slot: u64, key: Vec<u8>, t: grafel.types.Typ) {
     if !r.slots[slot].memo.modify(key, { v => v = t.clone() }) { r.slots[slot].memo.insert(key.clone(), t.clone()) }
 }
-
 fn infer(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || r.depth > 60 { return grafel.types.unknown() }
     let key = grafel.extract.common.memo_key(e, pos)
+    if self_over(r) is .Some(p) {
+        for b in grafel.wire.dec(p.to_u64()) { key.push(b) }
+    }
     // The body stays pinned while it is the current one, so the slot is the same afterwards.
     let slot = r.cur.to_u64()
     if r.slots[slot].memo.get_cloned(key) is .Some(t) { return t }
@@ -188,7 +188,6 @@ fn infer(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Co
     remember(mut r, slot, key, t)
     t
 }
-
 fn bounded(mut r: R, v: str, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let x = grafel.types.unknown()
     let at = grafel.extract.common.type_at(r.p, r.fi, pos)
@@ -201,12 +200,10 @@ fn bounded(mut r: R, v: str, pos: u32) -> grafel.types.Typ fails { grafel.wire.C
     }
     x
 }
-
 fn bound_of(mut r: R, t: u32, k: u64) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let text_of = r.p.types[t.to_u64()].bounds[k].clone()
     typ(mut r, text_of, r.fi, t)?
 }
-
 fn element(mut r: R, t: grafel.types.Typ) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = chain(mut r, t)?
     for i in 0..c.libs.len() {
@@ -215,10 +212,9 @@ fn element(mut r: R, t: grafel.types.Typ) -> grafel.types.Typ fails { grafel.wir
     }
     grafel.types.unknown()
 }
-
 fn name_of(mut r: R, n: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let b = binding(r, r.fi, n)
-    if b.lib != "" { return grafel.types.library(b.lib, []) }
+    if b.lib != "" { return lib_value(mut r, b.lib.clone())? }
     if b.f == grafel.types.NONE { return grafel.types.unknown() }
     let md = module_of(r, b.f)
     if b.name == "*" { return grafel.types.project(md, []) }
@@ -229,19 +225,14 @@ fn name_of(mut r: R, n: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
         .None => if b.f == r.fi { grafel.types.library(n, []) } else { grafel.types.unknown() },
     }
 }
-
 fn is_manager_type(mut r: R, t: grafel.types.Typ, base: str) -> bool fails { grafel.wire.Corrupt } {
     let c = chain(mut r, t)?
-    for i in 0..c.libs.len() {
-        if lib_extends(r, c.libs[i].clone(), base.clone(), 0) { return true }
-    }
+    for i in 0..c.libs.len() { if lib_extends(r, c.libs[i].clone(), base.clone(), 0) { return true } }
     false
 }
-
 fn is_module(r: R, t: grafel.types.Typ) -> bool {
     t.p != grafel.types.NONE && r.p.types[t.p.to_u64()].kind == "module"
 }
-
 fn member(mut r: R, t: grafel.types.Typ, name: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if is_module(r, t) {
         let file = r.p.types[t.p.to_u64()].file
@@ -265,9 +256,7 @@ fn member(mut r: R, t: grafel.types.Typ, name: str) -> grafel.types.Typ fails { 
         return got
     }
     if t.p != grafel.types.NONE {
-        if r.related.get_cloned((t.p, name.clone())) is .Some(m) {
-            return grafel.types.library(m.1.clone(), [grafel.types.project(m.0, [])])
-        }
+        if r.related.get_cloned((t.p, name.clone())) is .Some(m) { return grafel.types.library(m.1.clone(), [grafel.types.project(m.0, [])]) }
     }
     if t.l != "" && t.p == grafel.types.NONE && t.a.len() == 0 {
         let l = t.l.clone()
@@ -275,15 +264,16 @@ fn member(mut r: R, t: grafel.types.Typ, name: str) -> grafel.types.Typ fails { 
     }
     grafel.types.unknown()
 }
-
 fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let p = grafel.wire.split(e)?
     let inn = grafel.extract.common.type_at(r.p, r.fi, pos)
     let tag = e[0]
-    if tag == 't' { return grafel.extract.common.self_typ(r.p, inn) }
+    if tag == 't' {
+        if self_over(r) is .Some(p) { return grafel.types.project(p, []) }
+        return grafel.extract.common.self_typ(r.p, inn)
+    }
     if tag == 's' {
-        super_of(mut r, inn)?
-        if r.p.types[inn.to_u64()].supers.len() > 0 { return r.p.types[inn.to_u64()].supers[0].clone() }
+        super_of(mut r, inn)?; if r.p.types[inn.to_u64()].supers.len() > 0 { return r.p.types[inn.to_u64()].supers[0].clone() }
         return grafel.types.unknown()
     }
     if tag == 'S' || tag == 'T' { return grafel.types.library("str", []) }
@@ -300,9 +290,7 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
         return infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
     }
     if tag == 'w' {
-        need(p, 1)?
-        let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
-        return grafel.types.awaited(t)
+        need(p, 1)?; let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?; return grafel.types.awaited(t)
     }
     if tag == 'a' {
         need(p, 1)?
@@ -352,7 +340,6 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
     if tag == 'c' || tag == 'C' { return call_type(mut r, e, p, pos)? }
     grafel.types.unknown()
 }
-
 fn subscript(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     need(p, 2)?
     let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
@@ -368,7 +355,6 @@ fn subscript(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.
     }
     grafel.types.unknown()
 }
-
 fn item(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     need(p, 2)?
     let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
@@ -379,7 +365,6 @@ fn item(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ f
     }
     element(mut r, t)?
 }
-
 fn list_of(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let first = grafel.types.unknown()
     for i in 0..p.len() {
@@ -391,12 +376,10 @@ fn list_of(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Ty
     }
     grafel.types.library("list", [move first])
 }
-
 fn element_of(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let t = infer(mut r, e, pos)?
     element(mut r, t)?
 }
-
 fn builtin(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
     let name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
     if name == "list" || name == "sorted" || name == "reversed" || name == "set" || name == "tuple" || name == "iter" {
@@ -422,7 +405,6 @@ fn builtin(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.t
     }
     .None
 }
-
 fn created_class(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<u32> fails { grafel.wire.Corrupt } {
     need(p, 2)?
     let got = grafel.types.unknown()
@@ -437,24 +419,28 @@ fn created_class(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<u3
     if got.p != grafel.types.NONE && r.p.types[got.p.to_u64()].kind == "class" { return .Some(got.p) }
     .None
 }
-
+fn class_expr(r: R, e: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return false }
+    if e[0] == 'v' { return bare_class_ref(r, e, pos)? }
+    if e[0] != 'f' { return false }
+    let p = grafel.wire.split(e)?; if p.len() == 0 { return false }; let s = p.at(0)
+    class_expr(r, e[s.from..s.to], pos)?
+}
 fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = call(mut r, e, p, pos)?
-    if c.hit is .Some(h) { return returns(mut r, h)? }
+    if c.hit is .Some(h) {
+        let recv = grafel.types.unknown()
+        let r0 = p.at(0)
+        if r0.to > r0.from && class_expr(r, e[r0.from..r0.to], pos)? { recv = infer(mut r, e[r0.from..r0.to], pos)? }
+        return returns(mut r, h, recv)?
+    }
     if rest_infer_call(mut r, e, p, pos)? is .Some(t) { return t }
-    if e[p.at(0).from..p.at(0).to].len() == 0 {
-        if builtin(mut r, e, p, pos)? is .Some(t) { return t }
-    }
-    for i in 0..c.libs.len() {
-        if library_call(mut r, c.libs[i], e, p, pos)? is .Some(t) { return t }
-    }
+    if e[p.at(0).from..p.at(0).to].len() == 0 { if builtin(mut r, e, p, pos)? is .Some(t) { return t } }
+    for i in 0..c.libs.len() { if library_call(mut r, c.libs[i], e, p, pos)? is .Some(t) { return t } }
     let got = grafel.types.unknown()
     if e[p.at(0).from..p.at(0).to].len() == 0 {
         let n = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
-        got = match local(mut r, n, pos)? {
-            .Some(t) => t,
-            .None => name_of(mut r, n)?,
-        }
+        got = match local(mut r, n, pos)? { .Some(t) => t, .None => name_of(mut r, n)? }
     } else {
         let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
         got = member(mut r, t, std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to]))?
@@ -462,25 +448,160 @@ fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.
     if got.p != grafel.types.NONE && r.p.types[got.p.to_u64()].kind == "class" { return got }
     grafel.types.unknown()
 }
-
+struct LoadCand { fi: u32, pos: u32, recv: Vec<u8>, arg: Vec<u8> }
+fn self_over(r: R) -> Option<u32> {
+    match r.related.get_cloned((grafel.types.NONE, "@self")) { .Some(v) => if v.0 == grafel.types.NONE { .None } else { .Some(v.0) }, .None => .None }
+}
+fn lib_value(mut r: R, lib: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    let spec = match r.p.lib.get_view(lib.clone()) { .Some(l) => match l.methods.get_view("@loader") { .Some(s) => s.to_owned(), .None => "" }, .None => "" }
+    if spec == "" { return grafel.types.library(lib, []) }
+    loader_type(mut r, lib, spec)?
+}
+fn span_method(r: R, fi: u32, s: u32, e: u32) -> Option<(u32, u32)> {
+    for k in 0..r.p.files[fi.to_u64()].types.len() {
+        let t = r.p.files[fi.to_u64()].types[k]
+        for m in 0..r.p.types[t.to_u64()].methods.len() { let md = r.p.types[t.to_u64()].methods[m]; if md.s == s && md.e == e { return .Some((t, m.to_u32())) } }
+    }
+    .None
+}
+fn z_expr(t: grafel.values.Tree, n: u32) -> Vec<u8> {
+    let k = grafel.values.tree_kind(t, n); let nm = grafel.values.tree_name(t, n); let ks = grafel.values.tree_kids(t, n)
+    if k == grafel.values.KIND_NAME { return grafel.wire.op('v', [std.bytes.of_str(nm)]) }
+    if k == grafel.values.KIND_MEMBER && ks.len() > 0 { return grafel.wire.op('f', [z_expr(t, ks[0]), std.bytes.of_str(nm)]) }
+    if k == grafel.values.KIND_CALL {
+        let parts: Vec<Vec<u8>> = []
+        if ks.len() > 0 && ks[0] != grafel.values.NO_KID { parts.push(z_expr(t, ks[0])) } else { parts.push([]) }
+        parts.push(std.bytes.of_str(nm))
+        for i in 1..ks.len() { parts.push(if ks[i] == grafel.values.NO_KID { [] } else { z_expr(t, ks[i]) }) }
+        return grafel.wire.op('c', parts)
+    }
+    if k == grafel.values.KIND_OTHER && ks.len() == 1 { return z_expr(t, ks[0]) }
+    []
+}
+fn z_member(t: grafel.values.Tree, n: u32, method: str) -> Option<Vec<u8>> {
+    let k = grafel.values.tree_kind(t, n)
+    if k == grafel.values.KIND_MEMBER || k == grafel.values.KIND_CALL {
+        if grafel.values.tree_name(t, n) != method { return .None }
+        let ks = grafel.values.tree_kids(t, n)
+        if ks.len() > 0 && ks[0] != grafel.values.NO_KID { return .Some(z_expr(t, ks[0])) }
+        return .Some([])
+    }
+    if k == grafel.values.KIND_OTHER {
+        for c in grafel.values.tree_kids(t, n) { if z_member(t, c, method.clone()) is .Some(r) { return .Some(r) } }
+    }
+    .None
+}
+struct Dec { attr: bool, recv: Vec<u8> }
+fn z_dec(t: grafel.values.Tree, n: u32, method: str, fname: str, line: u32) -> Option<Dec> {
+    let k = grafel.values.tree_kind(t, n); let ks = grafel.values.tree_kids(t, n)
+    if k == grafel.values.KIND_OTHER && grafel.values.tree_aux(t, n) == "" && ks.len() > 0 {
+        let last = ks[ks.len() - 1]; let lk = grafel.values.tree_kind(t, last)
+        if (lk == grafel.values.KIND_FUNCTION || lk == grafel.values.KIND_CLASS) && grafel.values.tree_name(t, last) == fname && t.nodes[last.to_u64()].line == line {
+            for i in 0..ks.len() - 1 { if z_member(t, ks[i], method.clone()) is .Some(recv) { return .Some(Dec { attr: true, recv }) } }
+            return .Some(Dec { attr: false, recv: [] })
+        }
+    }
+    for c in ks { if z_dec(t, c, method.clone(), fname.clone(), line) is .Some(d) { return .Some(d) } }
+    .None
+}
+fn receiver_ok(mut r: R, e: [u8], pos: u32, owner: str) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 { return false }
+    is_manager_type(mut r, infer(mut r, e, pos)?, owner)?
+}
+fn decor_ok(mut r: R, fi: u32, rows: [grafel.wire.Row], note: grafel.emit.Note, method: str, owner: str, fname: str, line: u32) -> bool fails { grafel.wire.Corrupt } {
+    let pos = note.s
+    if grafel.linkrules.arg_of_note(note.clone(), "$$receiver") is .Some(recv) {
+        return note.name == method && receiver_ok(mut r, recv, pos, owner.clone())?
+    }
+    let zr: Option<u64> = .None
+    for i in 0..rows.len() { if rows[i].k == 'Z' { zr = .Some(i) } }
+    if zr is .Some(zi) {
+        let tree = grafel.values.decode_tree(rows[zi].a, rows[zi].b)?
+        if z_dec(tree, 0, method.clone(), fname, line) is .Some(d) { if d.attr { return receiver_ok(mut r, d.recv, pos, owner.clone())? } }
+    }
+    let local = note.name.clone()
+    let md = module_of(r, fi)
+    if has_method(r, md, local.clone()) || has_field(r, md, local.clone()) || kid(r, md, local.clone()) != grafel.types.NONE { return false }
+    let pkg = owner[0..last_dot(owner.clone())].clone()
+    match import_of(r, fi, local.clone()) {
+        .Some(i) => i.module == pkg && i.name == method,
+        .None => local == method && r.p.files[fi.to_u64()].stars.contains(pkg),
+    }
+}
+fn loader_type(mut r: R, lib: str, spec: str) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
+    if r.related.get_cloned((grafel.types.NONE, lib.clone())) is .Some(v) {
+        return if v.0 == grafel.types.NONE { grafel.types.unknown() } else { grafel.types.project(v.0, []) }
+    }
+    r.related.insert((grafel.types.NONE, lib.clone()), (grafel.types.NONE, ""))
+    let cut = last_dot(spec.clone()); let owner = spec[0..cut].clone(); let method = spec[cut + 1..spec.len()].clone()
+    let pkg = owner[0..last_dot(owner.clone())].clone()
+    let calls: Vec<LoadCand> = []; let hits: Vec<(u32, u32)> = []
+    let rows: Vec<grafel.wire.Row> = []; let spare: Vec<grafel.wire.Row> = []
+    for fi in 0..r.p.files.len() {
+        let _path = rows_at(r.src, r.p.files[fi].off, mut rows, mut spare)?
+        for i in 0..rows.len() {
+            if rows[i].k != 'C' && rows[i].k != 'A' { continue }
+            let name = std.text.from_utf8_lossy(rows[i].a)
+            if rows[i].k == 'C' {
+                if name != method { continue }
+                let e = rows[i].b.clone()
+                if e.len() == 0 || (e[0] != 'c' && e[0] != 'C') { continue }
+                let p = grafel.wire.split(e)?
+                if p.len() < 3 { continue }
+                let last = p.at(p.len() - 1)
+                if e[0] == 'C' && (atoi(e[last.from..last.to]) ?? 0) < 1 { continue }
+                let r0 = p.at(0); let a0 = p.at(2)
+                if r0.to > r0.from && a0.to > a0.from {
+                    calls.push(LoadCand { fi: fi.to_u32(), pos: rows[i].s, recv: e[r0.from..r0.to].to_vec(), arg: e[a0.from..a0.to].to_vec() })
+                }
+                continue
+            }
+            let known = name == method || match import_of(r, fi.to_u32(), name.clone()) {
+                .Some(i) => i.module == pkg && i.name == method,
+                .None => false,
+            }
+            if !known { continue }
+            let note = grafel.extract.common.note_of(rows[i])?
+            let old = enter(mut r, fi.to_u32())?
+            let got = span_method(r, fi.to_u32(), note.s, note.e)
+            if got is .Some(tt) {
+                let t = tt.0; let m = tt.1
+                let fname = r.p.types[t.to_u64()].methods[m.to_u64()].name.clone()
+                let line = r.p.types[t.to_u64()].methods[m.to_u64()].l
+                if decor_ok(mut r, fi.to_u32(), rows, note, method.clone(), owner.clone(), fname, line)? {
+                    if !hits.contains(tt.clone()) { hits.push(tt) }
+                }
+            }
+            leave(mut r, old)
+        }
+    }
+    for c in move calls {
+        let old = enter(mut r, c.fi)?
+        let rt = infer(mut r, c.recv.view_of(), c.pos)?
+        let hit: Option<(u32, u32)> = if is_manager_type(mut r, rt, owner.clone())? { rt_resolve_function(mut r, c.fi, c.arg.view_of(), c.pos)? } else { .None }
+        leave(mut r, old)
+        if hit is .Some(h) { if !hits.contains(h.clone()) { hits.push(h) } }
+    }
+    let model = grafel.types.NONE; let ok = hits.len() > 0
+    for hi in 0..hits.len() {
+        let t = returns(mut r, grafel.types.Hit { t: hits[hi].0, m: hits[hi].1, bind: [] }, grafel.types.unknown())?
+        if t.p == grafel.types.NONE || r.p.types[t.p.to_u64()].kind != "class" { ok = false }
+        else if model == grafel.types.NONE { model = t.p } else if model != t.p { ok = false }
+    }
+    let out = if ok && model != grafel.types.NONE { model } else { grafel.types.NONE }
+    let _ = r.related.modify((grafel.types.NONE, lib.clone()), { v => v = (out, "") })
+    if out != grafel.types.NONE { grafel.types.project(out, []) } else { grafel.types.unknown() }
+}
 fn last_dot(s: str) -> u64 {
     let i = s.len()
-    while i > 0 {
-        i -= 1
-        if s.byte(i) == '.' { return i }
-    }
+    while i > 0 { i -= 1; if s.byte(i) == '.' { return i } }
     s.len()
 }
-
 fn owning_library(r: R, libs: [grafel.types.Typ], name: str) -> str {
-    for i in 0..libs.len() {
-        let got = lib_owner(r, libs[i].clone(), name, 0)
-        if got != "" { return got }
-    }
+    for i in 0..libs.len() { let got = lib_owner(r, libs[i].clone(), name, 0); if got != "" { return got } }
     if libs.len() > 0 { return libs[0].l.clone() }
     ""
 }
-
 fn lib_owner(r: R, t: grafel.types.Typ, name: str, d: u32) -> str {
     if d > 6 || t.l == "" { return "" }
     match r.p.lib.get_view(t.l) {
@@ -488,16 +609,11 @@ fn lib_owner(r: R, t: grafel.types.Typ, name: str, d: u32) -> str {
         .Some(l) => {
             if l.methods.contains(name) { return t.l.clone() }
             let b = grafel.types.bind(l.params, t.a)
-            for i in 0..l.extends.len() {
-                let sub = grafel.types.subst(lib_typ(l.extends[i].clone()), b.clone())
-                let got = lib_owner(r, sub, name, d + 1)
-                if got != "" { return got }
-            }
+            for i in 0..l.extends.len() { let got = lib_owner(r, grafel.types.subst(lib_typ(l.extends[i].clone()), b.clone()), name, d + 1); if got != "" { return got } }
             ""
         }
     }
 }
-
 fn library_call(mut r: R, l: grafel.types.Typ, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
     let name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
     let recv = l.clone()
@@ -526,7 +642,6 @@ fn library_call(mut r: R, l: grafel.types.Typ, e: [u8], p: grafel.wire.Parts, po
     }
     .Some(grafel.types.subst(lib_typ(h.spec), b))
 }
-
 fn type_argument(mut r: R, a: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     if a.len() > 0 && a[0] == 'S' {
         let q = grafel.wire.split(a)?
@@ -536,27 +651,20 @@ fn type_argument(mut r: R, a: [u8], pos: u32) -> grafel.types.Typ fails { grafel
     }
     infer(mut r, a, pos)?
 }
-
 @derive(Copy)
 struct Seen { e: u32, s: u32, i: u64 }
-
 fn visible(r: R, name: str, pos: u32) -> Vec<Seen> {
     let out: Vec<Seen> = []
     if r.slots[r.cur.to_u64()].locals.get_view(name) is .Some(l) {
-        for i in 0..l.len() {
-            if l[i].s <= pos && pos < l[i].e { out.push(Seen { e: l[i].e, s: l[i].s, i }) }
-        }
+        for i in 0..l.len() { if l[i].s <= pos && pos < l[i].e { out.push(Seen { e: l[i].e, s: l[i].s, i }) } }
     }
     out
 }
-
 fn local_row(r: R, name: str, i: u64) -> (str, Vec<u8>, u32) {
     match r.slots[r.cur.to_u64()].locals.get_view(name) {
-        .Some(l) => (std.text.from_utf8_lossy(l[i].b), l[i].c.clone(), l[i].l),
-        .None => ("", [], 0),
+        .Some(l) => (std.text.from_utf8_lossy(l[i].b), l[i].c.clone(), l[i].l), .None => ("", [], 0),
     }
 }
-
 fn local(mut r: R, name: str, pos: u32) -> Option<grafel.types.Typ> fails { grafel.wire.Corrupt } {
     let c = visible(r, name, pos)
     if c.len() == 0 { return .None }
@@ -564,12 +672,10 @@ fn local(mut r: R, name: str, pos: u32) -> Option<grafel.types.Typ> fails { graf
     c.sort_by { a, b => a.e.cmp(b.e).then(b.s.cmp(a.s)) }
     for k in 0..c.len() {
         if c[k].e != c[0].e { break }
-        let t = local_type(mut r, name, c[k].i)?
-        if t.known() { return .Some(t) }
+        let t = local_type(mut r, name, c[k].i)?; if t.known() { return .Some(t) }
     }
     .Some(grafel.types.unknown())
 }
-
 fn local_type(mut r: R, name: str, i: u64) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let (written, value, at) = local_row(r, name, i)
     if written != "" {
@@ -578,9 +684,7 @@ fn local_type(mut r: R, name: str, i: u64) -> grafel.types.Typ fails { grafel.wi
     }
     infer(mut r, value, at)?
 }
-
 struct Called { hit: Option<grafel.types.Hit>, libs: Vec<grafel.types.Typ> }
-
 fn call(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     need(p, 2)?
     let name = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
@@ -592,7 +696,6 @@ fn call(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Called fails { gra
     let (hit, libs) = find(mut r, grafel.types.project(module_of(r, b.f), []), b.name)?
     Called { hit, libs }
 }
-
 fn method_call(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     let t = infer(mut r, recv, pos)?
     if recv.len() == 1 && recv[0] == 's' { return super_call(mut r, name, pos)? }
@@ -606,7 +709,6 @@ fn method_call(mut r: R, recv: [u8], name: str, pos: u32) -> Called fails { graf
     }
     Called { hit, libs }
 }
-
 fn super_call(mut r: R, name: str, pos: u32) -> Called fails { grafel.wire.Corrupt } {
     let at = grafel.extract.common.type_at(r.p, r.fi, pos)
     super_of(mut r, at)?
@@ -619,16 +721,12 @@ fn super_call(mut r: R, name: str, pos: u32) -> Called fails { grafel.wire.Corru
     }
     Called { hit: .None, libs }
 }
-
 fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if e.len() == 0 || (e.len() == 1 && e[0] == '?') || d > 12 { return .None }
     let p = grafel.wire.split(e)?
     let tag = e[0]
     if tag == 'S' {
-        need(p, 1)?
-        let out: Vec<str> = []
-        out.push(std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to]))
-        return .Some(out)
+        need(p, 1)?; let out: Vec<str> = []; out.push(std.text.from_utf8_lossy(e[p.at(0).from..p.at(0).to])); return .Some(out)
     }
     if tag == '[' || tag == 'u' {
         let out: Vec<str> = []
@@ -642,15 +740,8 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>
         need(p, 2)?
         let a = consts(mut r, e[p.at(0).from..p.at(0).to], pos, false, d + 1)?
         let b = consts(mut r, e[p.at(1).from..p.at(1).to], pos, false, d + 1)?
-        if a is .Some(x) {
-            if b is .Some(y) {
-                if x.len() == 1 && y.len() == 1 {
-                    let left = x[0].clone()
-                    let right = y[0].clone()
-                    let out: Vec<str> = ["$left$right"]
-                    return .Some(out)
-                }
-            }
+        if a is .Some(x) && b is .Some(y) && x.len() == 1 && y.len() == 1 {
+            let left = x[0].clone(); let right = y[0].clone(); let out: Vec<str> = ["$left$right"]; return .Some(out)
         }
         return .None
     }
@@ -669,10 +760,7 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>
             for k in 0..c.len() {
                 if c[k].e != c[0].e { break }
                 let (written, value, at) = local_row(r, nm.clone(), c[k].i)
-                if written == "" && value.len() > 0 {
-                    let got = consts(mut r, value, at, false, d + 1)?
-                    if got is .Some(v) { return .Some(v) }
-                }
+                if written == "" && value.len() > 0 { let got = consts(mut r, value, at, false, d + 1)?; if got is .Some(v) { return .Some(v) } }
             }
             return .None
         }
@@ -682,7 +770,6 @@ fn consts(mut r: R, e: [u8], pos: u32, is_enum: bool, d: u32) -> Option<Vec<str>
     if found is .Some(f) { return field_value(mut r, f, d)? }
     .None
 }
-
 fn field_value(mut r: R, x: FieldAt, d: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
     if x.f == grafel.types.NONE { return .None }
     let t = x.t.to_u64()

@@ -1,0 +1,6 @@
+"flask_jwt_extended":
+  methods:
+    "JWTManager": "flask_jwt_extended.JWTManager"
+"flask_jwt_extended.current_user":
+  methods:
+    "@loader": "flask_jwt_extended.JWTManager.user_loader_callback_loader"

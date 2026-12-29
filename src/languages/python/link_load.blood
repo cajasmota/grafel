@@ -109,6 +109,8 @@ fn load_frame(mut r: R, body: [u8], off: u64, mut rows: Vec<grafel.wire.Row>, mu
     for i in 0..rows.len() {
         if rows[i].k == 'I' {
             grafel.extract.common.put_ref(mut file.imports, std.text.from_utf8_lossy(rows[i].a), std.text.from_utf8_lossy(rows[i].b), std.text.from_utf8_lossy(rows[i].c))
+        } else if rows[i].k == 'U' {
+            file.dotted.push(std.text.from_utf8_lossy(rows[i].a))
         } else if rows[i].k == 'E' {
             add_export(mut file, rows[i])
         } else if rows[i].k == 'T' {

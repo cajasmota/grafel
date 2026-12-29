@@ -326,5 +326,10 @@ priv fn lean_write(dir: str, rules: [grafel.rules.Rule], move lib: Map<str, graf
     st.left_out += left_out
     grafel.lean.Facts.left_out(mut f, unk)
     grafel.lean.Facts.flush(mut f, out, 1)?
+    if std.sys.Fs.exists("$dir/syntax.index")? {
+        let extra = std.bytes.Bytes.new()
+        for p in loader_files(mut r)? { extra.push_str("$p\n") }
+        std.sys.Fs.write("$dir/world.extra", extra.into_vec())?
+    }
     st
 }

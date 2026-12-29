@@ -41,6 +41,7 @@ pub struct File {
     statics: Map<str, Ref> = []
     exports: Map<str, Ref> = []
     stars: Vec<str> = []
+    dotted: Vec<str> = []
     types: Vec<u32> = []
 }
 pub struct Program {

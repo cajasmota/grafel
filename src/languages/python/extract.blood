@@ -409,8 +409,12 @@ priv fn emit_import(ids: Kinds, t: bloody.treesitter.Tree, src: [u8], n: u32, mu
         if t.kind(y) == ids.aliased_import {
             out.push(add(ids, t, n, 'I', txt(t, src, grafel.extract.common.field_child(t, y, ids.f_alias)), txt(t, src, grafel.extract.common.field_child(t, y, ids.f_name)), b"*"))
         } else {
-            let a = before_dot(txt(t, src, y))
+            let full = txt(t, src, y)
+            let a = before_dot(full.clone())
             out.push(add(ids, t, n, 'I', a, a, b"*"))
+            if a.len() < full.len() {
+                out.push(add(ids, t, n, 'U', full, b"", b""))
+            }
         }
     }
 }
