@@ -201,6 +201,7 @@ priv fn lean_file(mut r: R, p: Plan, rules: [grafel.rules.Rule], orm: OrmData, c
             }
         }
     }
+    orm_row_links(mut r, p, orm, rows, mut o)?
     orm_view_links(mut r, p, fi.to_u32(), orm, mut o)?
     literal_links(mut r, p, lit, rows, mut o, mut st)?
     lean_framework(mut r, rules, p, rows, annotations, path, roots, mut st, mut o)?

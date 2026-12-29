@@ -1,6 +1,6 @@
 from sqlmodel import Session, delete, insert, select, update
 
-from .models import Article, Ghost, Item, OrderLine, User
+from .models import Article, Customer, Ghost, Item, OrderLine, Tag, User
 
 
 def read_query(slug):
@@ -83,3 +83,45 @@ def write_delete_unknown(session: Session):
 
 def read_select_ghost(session: Session):
     return session.exec(select(Ghost)).first()
+
+
+def tag_article(tag):
+    article = Article.query.filter_by(id=1).first()
+    article.tags.append(tag)
+
+
+def untag_article(tag):
+    article = Article.query.filter_by(id=1).first()
+    article.tags.remove(tag)
+
+
+def article_has_tag(tag):
+    article = Article.query.filter_by(id=1).first()
+    return tag in article.tags
+
+
+def customer_order():
+    customer = Customer.query.filter_by(id=1).first()
+    return customer.orders.filter_by(id=1).first()
+
+
+def plain_append(item):
+    items = []
+    items.append(item)
+
+
+def ghost_read():
+    article = Article.query.filter_by(id=1).first()
+    return article.ghost
+
+
+def local_table():
+    def Table(name):
+        return name
+    not_a_table = Table("not_a_table")
+    return not_a_table
+
+
+def shadowed_assoc(tag):
+    tag_assoc = []
+    tag_assoc.append(tag)

@@ -1,23 +1,51 @@
-Article -EXTENDS-> Model  :10
-Article -MAPS_TO-> article  :10
-Item -EXTENDS-> outside ext:SQLModel  :23
-Item -MAPS_TO-> item  :23
-Model -EXTENDS-> outside ext:DeclarativeBase  :6
-OrderLine -EXTENDS-> outside ext:db.Model  :30
-OrderLine -MAPS_TO-> order_line  :30
-User -EXTENDS-> UserBase  :19
-User -MAPS_TO-> user  :19
-UserBase -EXTENDS-> outside ext:SQLModel  :15
-field Article.__tablename__: -  :10
-field Article.id: -  :10
-field Item.title: -  :23
-field OrderLine.id: -  :30
-field User.id: -  :19
-field UserBase.email: -  :15
+Article -EXTENDS-> Model  :15
+Article -MAPS_TO-> article  :15
+Customer -EXTENDS-> outside ext:db.Model  :48
+Customer -MAPS_TO-> customer  :48
+Item -EXTENDS-> outside ext:SQLModel  :35
+Item -MAPS_TO-> item  :35
+Model -EXTENDS-> outside ext:DeclarativeBase  :11
+OrderLine -EXTENDS-> outside ext:db.Model  :44
+OrderLine -MAPS_TO-> order_line  :44
+Tag -EXTENDS-> Model  :22
+Tag -MAPS_TO-> tags  :22
+User -EXTENDS-> UserBase  :31
+User -MAPS_TO-> user  :31
+UserBase -EXTENDS-> outside ext:SQLModel  :27
+article_has_tag -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :99
+article_has_tag -CALLS-> outside ext:sqlalchemy.orm.Query.first  :99
+article_has_tag -READS-> article  :99
+article_has_tag -READS-> tag_assoc  :100
+article_has_tag -READS-> tags  :100
+customer_order -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :104
+customer_order -CALLS-> outside ext:sqlalchemy.orm.Query.first  :104
+customer_order -READS-> customer  :104
+customer_order -READS-> customer_assoc  :105
+customer_order -READS-> order_line  :105
+fact local_table calls left out = 1
+field Article.__tablename__: -  :15
+field Article.ghost: -  :15
+field Article.id: -  :15
+field Article.tags: -  :15
+field Customer.id: -  :48
+field Customer.orders: -  :48
+field Item.title: -  :35
+field OrderLine.id: -  :44
+field Tag.__tablename__: -  :22
+field Tag.id: -  :22
+field User.id: -  :31
+field UserBase.email: -  :27
+field models.py.customer_assoc: -  :0
 field models.py.db: -  :0
+field models.py.tag_assoc: -  :0
 file __init__.py  -:0
 file models.py  -:0
 file service.py  -:0
+function article_has_tag  app/service.py:98
+function customer_order  app/service.py:103
+function ghost_read  app/service.py:113
+function local_table  app/service.py:118
+function plain_append  app/service.py:108
 function read_exec  app/service.py:18
 function read_execute  app/service.py:23
 function read_flask_query  app/service.py:10
@@ -27,6 +55,9 @@ function read_scalars  app/service.py:27
 function read_select_ghost  app/service.py:84
 function read_session_query  app/service.py:14
 function read_two  app/service.py:36
+function shadowed_assoc  app/service.py:125
+function tag_article  app/service.py:88
+function untag_article  app/service.py:93
 function write_add_all  app/service.py:45
 function write_created  app/service.py:40
 function write_delete_ghost  app/service.py:76
@@ -37,10 +68,22 @@ function write_insert  app/service.py:59
 function write_merge  app/service.py:55
 function write_unknown  app/service.py:72
 function write_update  app/service.py:63
-models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.SQLAlchemy  :27
+ghost_read -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :114
+ghost_read -CALLS-> outside ext:sqlalchemy.orm.Query.first  :114
+ghost_read -READS-> article  :114
+models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.Column  :41
+models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.ForeignKey  :41
+models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.SQLAlchemy  :39
+models.py -CALLS-> outside ext:flask_sqlalchemy.SQLAlchemy.Table  :41
+models.py -CALLS-> outside ext:sqlalchemy.Column.Column  :7
+models.py -CALLS-> outside ext:sqlalchemy.ForeignKey.ForeignKey  :7
+models.py -CALLS-> outside ext:sqlalchemy.Table.Table  :7
+models.py -CALLS-> outside ext:sqlalchemy.orm.relationship.relationship  :18
 models.py -IMPORTS-> outside ext:flask_sqlalchemy  :1
+models.py -IMPORTS-> outside ext:sqlalchemy  :1
 models.py -IMPORTS-> outside ext:sqlalchemy.orm  :1
 models.py -IMPORTS-> outside ext:sqlmodel  :1
+plain_append -CALLS-> outside ext:list.append  :110
 read_exec -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :20
 read_exec -CALLS-> outside ext:sqlmodel.Select.first  :20
 read_exec -CALLS-> outside ext:sqlmodel.Select.where  :19
@@ -72,17 +115,34 @@ read_two -READS-> item  :37
 read_two -READS-> user  :37
 service.py -IMPORTS-> models.py  :1
 service.py -IMPORTS-> outside ext:sqlmodel  :1
-table article  -:10  [sqlalchemy-model]
-table item  -:23  [sqlmodel-model]
-table order_line  -:30  [flask-sqlalchemy-model]
-table user  -:19  [sqlmodel-model]
-type Article  app/models.py:10
-type Ghost  app/models.py:34
-type Item  app/models.py:23
-type Model  app/models.py:6
-type OrderLine  app/models.py:30
-type User  app/models.py:19
-type UserBase  app/models.py:15
+shadowed_assoc -CALLS-> outside ext:list.append  :127
+table article  -:15  [sqlalchemy-model]
+table customer  -:48  [flask-sqlalchemy-model]
+table customer_assoc  -:41  [sqlalchemy-model]
+table item  -:35  [sqlmodel-model]
+table order_line  -:44  [flask-sqlalchemy-model]
+table tag_assoc  -:7  [sqlalchemy-model]
+table tags  -:22  [sqlalchemy-model]
+table user  -:31  [sqlmodel-model]
+tag_article -CALLS-> outside ext:sqlalchemy.orm.Query.append  :90
+tag_article -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :89
+tag_article -CALLS-> outside ext:sqlalchemy.orm.Query.first  :89
+tag_article -READS-> article  :89
+tag_article -WRITES-> tag_assoc  :90
+type Article  app/models.py:15
+type Customer  app/models.py:48
+type Ghost  app/models.py:53
+type Item  app/models.py:35
+type Model  app/models.py:11
+type OrderLine  app/models.py:44
+type Tag  app/models.py:22
+type User  app/models.py:31
+type UserBase  app/models.py:27
+untag_article -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :94
+untag_article -CALLS-> outside ext:sqlalchemy.orm.Query.first  :94
+untag_article -CALLS-> outside ext:sqlalchemy.orm.Query.remove  :95
+untag_article -READS-> article  :94
+untag_article -WRITES-> tag_assoc  :95
 write_add_all -CALLS-> outside ext:sqlalchemy.orm.Session.add_all  :47
 write_add_all -CREATES-> Item  :46
 write_add_all -WRITES-> item  :47

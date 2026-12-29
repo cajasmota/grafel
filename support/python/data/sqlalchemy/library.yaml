@@ -1,6 +1,8 @@
 "sqlalchemy":
   methods:
     "select": "sqlalchemy.Select<$T>"
+    "Table": "orm.Table"
+    "relationship": "orm.Relation"
     "insert": "sqlalchemy.Insert<$T>"
     "update": "sqlalchemy.Update<$T>"
     "delete": "sqlalchemy.Delete<$T>"
@@ -10,6 +12,7 @@
     "Query": "sqlalchemy.orm.Query"
     "DeclarativeBase": "sqlalchemy.orm.DeclarativeBase"
     "declarative_base": "sqlalchemy.orm.DeclarativeBase"
+    "relationship": "orm.Relation"
 "sqlalchemy.orm.DeclarativeBase":
   methods:
     ".query": "sqlalchemy.orm.Query<$S>"
@@ -51,6 +54,8 @@
     "count": "u64"
     "delete": "u64"
     "update": "u64"
+    "append": "any"
+    "remove": "any"
 "sqlalchemy.Select":
   params:
     - "E"
@@ -86,3 +91,12 @@
     "where": "sqlalchemy.Update<E>"
     "values": "sqlalchemy.Update<E>"
     "returning": "sqlalchemy.Update<E>"
+"orm.Table":
+  members:
+    constructor: Table
+"orm.Relation":
+  members:
+    constructor: relationship
+    secondary: secondary
+    lazy: lazy
+    dynamic: dynamic

@@ -1,6 +1,8 @@
 /// Ported from reference/go-python/resolve.go.
 namespace grafel.resolve.python
 
+pub struct RelField { target: u32, query: str, table: str, rule: str, line: u32 }
+
 struct Body {
     fi: u32
     locals: Map<str, Vec<grafel.wire.Row>>
@@ -30,6 +32,7 @@ linear struct R {
     depth: u32
     manager_bases: Vec<str>
     related: Map<(u32, str), (u32, str)>
+    rel_fields: Map<(u32, str), RelField>
     serializers: Map<u32, bool>
     serializer_models: Map<u32, Vec<u32>>
     view_models: Map<u32, Vec<u32>>
@@ -67,7 +70,7 @@ fn load_all(dir: str, move lib: Map<str, grafel.rules.LibType>) -> R needs { std
         src: move src,
         p: grafel.types.Program { files: [], types: [], by_path: [], by_fq: [], kids: [], lib },
         state: [], chains: [], type_ids: [], op_ids: [], slots: [], free: [], by_file: [], clock: 0, fi: 0, cur: grafel.types.NONE, rets: [], depth: 0,
-        manager_bases: [], related: [],
+        manager_bases: [], related: [], rel_fields: [],
         serializers: [], serializer_models: [], view_models: [], view_serializers: [], view_querysets: [],
     }
     let bad: Option<u64> = .None

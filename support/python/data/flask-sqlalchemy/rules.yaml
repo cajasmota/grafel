@@ -7,7 +7,7 @@
   table_key: __tablename__
   manager_base: sqlalchemy.orm.Session
   queryset_base: sqlalchemy.orm.Query
-  writes: [save, delete, update, add, add_all, merge, insert, sqlalchemy.Delete, sqlalchemy.Insert, sqlalchemy.Update, sqlmodel.Delete, sqlmodel.Insert, sqlmodel.Update]
+  writes: [save, delete, update, add, add_all, merge, insert, sqlalchemy.Delete, sqlalchemy.Insert, sqlalchemy.Update, sqlmodel.Delete, sqlmodel.Insert, sqlmodel.Update, append, remove]
   emit:
     - {kind: SCOPE.Datastore, name: "model", shared: true, in: MAPS_TO}
   view_read_bases: [sqlalchemy.Select, sqlmodel.Select]

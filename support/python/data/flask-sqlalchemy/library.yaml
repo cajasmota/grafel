@@ -5,6 +5,8 @@
   methods:
     ".session": "sqlalchemy.orm.Session"
     "query": "sqlalchemy.orm.Query<$T>"
+    "Table": "orm.Table"
+    "relationship": "orm.Relation"
 "flask_sqlalchemy.SQLAlchemy.Model":
   methods:
     ".query": "sqlalchemy.orm.Query<$S>"

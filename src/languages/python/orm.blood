@@ -12,11 +12,14 @@ pub struct ModelInfo {
     table: str, rule: str, line: u32, related: Map<str, u32>, managers: Vec<str>, cfg: u32,
 }
 
+pub struct AssocTable { file: u32, var: str, name: str, rule: str, line: u32 }
+
 pub struct OrmData {
     cfgs: Vec<OrmCfg>,
     models: Map<u32, ModelInfo>,
     simple: Map<str, u32>,
     ids: Vec<u32>,
+    assoc: Vec<AssocTable>,
 }
 
 pub fn orm_cfgs(rules: [grafel.rules.Rule]) -> Vec<OrmCfg> {
@@ -184,11 +187,31 @@ fn field_is_manager(mut r: R, t: u32, f: u64, base: str) -> bool fails { grafel.
 }
 
 pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmData fails { grafel.wire.Corrupt } {
-    let data = OrmData { cfgs: cfgs.clone(), models: [], simple: [], ids: [] }
+    let data = OrmData { cfgs: cfgs.clone(), models: [], simple: [], ids: [], assoc: [] }
     for fi in 0..r.p.files.len() {
         let rows: Vec<grafel.wire.Row> = []
         let spare: Vec<grafel.wire.Row> = []
         let _path = rows_at(r.src, r.p.files[fi].off, mut rows, mut spare)?
+        if lib_member(r, "orm.Table", "constructor") != "" {
+            for ri in 0..rows.len() {
+                if rows[ri].k != 'F' || rows[ri].a.len() == 0 || rows[ri].c.len() == 0 { continue }
+                if !call_returns_in(mut r, fi.to_u32(), rows[ri].c.clone(), rows[ri].s, "orm.Table")? { continue }
+                let a0 = call_arg0(rows[ri].c.clone())?
+                if a0 is .Some(x) {
+                    let sn = literal_str(x)?
+                    if sn == "" { continue }
+                    let tname = grafel.linkrules.table_plain(sn)
+                    let var = std.text.from_utf8_lossy(rows[ri].a.clone())
+                    let dup = false
+                    for ai in 0..data.assoc.len() {
+                        if data.assoc[ai].file == fi.to_u32() && data.assoc[ai].var == var && data.assoc[ai].name == tname { dup = true }
+                    }
+                    if !dup {
+                        data.assoc.push(AssocTable { file: fi.to_u32(), var, name: tname, rule: "", line: rows[ri].l })
+                    }
+                }
+            }
+        }
         let nty = r.p.files[fi].types.len()
         for k in 0..nty {
             let t = r.p.files[fi].types[k]
@@ -239,6 +262,24 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
             }
         }
     }
+    for ai in 0..data.assoc.len() {
+        if data.assoc[ai].rule != "" { continue }
+        let af = data.assoc[ai].file
+        let got = false
+        for ix in 0..data.ids.len() {
+            let mid = data.ids[ix]
+            if r.p.types[mid.to_u64()].file == af {
+                let mi = data.models.get_cloned(mid) ?? ModelInfo { table: "", rule: "", line: 0, related: [], managers: [], cfg: 0 }
+                data.assoc[ai].rule = mi.rule.clone()
+                got = true
+                break
+            }
+        }
+        if !got && data.cfgs.len() > 0 { data.assoc[ai].rule = data.cfgs[0].rule.clone() }
+    }
+    let secondary_key = lib_member(r, "orm.Relation", "secondary")
+    let lazy_key = lib_member(r, "orm.Relation", "lazy")
+    let dynamic_val = lib_member(r, "orm.Relation", "dynamic")
     for ix in 0..data.ids.len() {
         let t = data.ids[ix]
         let info = data.models.get_cloned(t) ?? ModelInfo { table: "", rule: "", line: 0, related: [], managers: [], cfg: 0 }
@@ -255,27 +296,81 @@ pub fn build_orm(mut r: R, cfgs: Vec<OrmCfg>, mut counts: Map<str, u64>) -> OrmD
                 if cfg.manager_base != "" && !mgrs.contains(fname.clone()) && field_is_manager(mut r, lt, f, cfg.manager_base.clone())? {
                     mgrs.push(fname.clone())
                 }
-                if cfg.related_key == "" { continue }
                 let init = r.p.types[lt.to_u64()].fields[f].init.clone()
                 if init.len() == 0 { continue }
-                let kw = call_keyword(init.clone(), cfg.related_key.clone())?
-                let .Some(kwv) = kw else { continue }
-                let rn = literal_str(kwv)?
-                if rn == "" { continue }
-                let target = declared(mut r, lt, f)?
-                let target_t = target.p
-                if target_t == grafel.types.NONE {
-                    let a0 = call_arg0(init)?
-                    if a0 is .Some(x) {
-                        let sn = literal_str(x)?
-                        if sn != "" {
-                            if data.simple.get_cloned(grafel.text.after_last(sn, '/')) is .Some(m) { target_t = m }
+                if cfg.related_key != "" {
+                    let kw = call_keyword(init.clone(), cfg.related_key.clone())?
+                    if kw is .Some(kwv) {
+                        let rn = literal_str(kwv)?
+                        if rn != "" {
+                            let target = declared(mut r, lt, f)?
+                            let target_t = target.p
+                            if target_t != grafel.types.NONE && data.models.contains(target_t) {
+                                rel.insert(rn.clone(), t)
+                                r.related.insert((target_t, rn.clone()), (t, cfg.manager_base.clone()))
+                            }
                         }
                     }
                 }
-                if target_t != grafel.types.NONE && data.models.contains(target_t) {
-                    rel.insert(rn.clone(), t)
-                    r.related.insert((target_t, rn.clone()), (t, cfg.manager_base.clone()))
+                if call_returns_in(mut r, r.p.types[lt.to_u64()].file, init.clone(), r.p.types[lt.to_u64()].fields[f].s, "orm.Relation")? {
+                    let a0 = call_arg0(init.clone())?
+                    if a0 is .Some(x) {
+                        let sn = literal_str(x)?
+                        let target_t = grafel.types.NONE
+                        if sn != "" {
+                            let short = grafel.text.after_last(sn, '.')
+                            if data.simple.get_cloned(short) is .Some(m) { target_t = m }
+                        }
+                        if target_t != grafel.types.NONE && data.models.contains(target_t) {
+                            let table_name = ""
+                            let table_rule = cfg.rule.clone()
+                            let table_line = r.p.types[t.to_u64()].l
+                            let has_assoc = false
+                            if secondary_key != "" {
+                                let sec = call_keyword(init.clone(), secondary_key.clone())?
+                                if sec is .Some(se) {
+                                    let ts = literal_str(se.clone())?
+                                    if ts != "" {
+                                        let tn = grafel.linkrules.table_plain(ts)
+                                        if tn != "" {
+                                            table_name = tn.clone()
+                                            if assoc_for_name(data, tn.clone()) is .Some(a) {
+                                                table_rule = a.rule.clone()
+                                                table_line = a.line
+                                            } else {
+                                                data.assoc.push(AssocTable { file: r.p.types[lt.to_u64()].file, var: "", name: tn, rule: cfg.rule.clone(), line: table_line })
+                                            }
+                                            has_assoc = true
+                                        }
+                                    } else if se.len() > 0 && se[0] == 'v' {
+                                        let qp = grafel.wire.split(se)?
+                                        if qp.len() > 0 {
+                                            let sp = qp.at(0)
+                                            let vn = std.text.from_utf8_lossy(se[sp.from..sp.to])
+                                            let lf = r.p.types[lt.to_u64()].file
+                                            if assoc_for_var(data, lf, vn) is .Some(a) {
+                                                table_name = a.name.clone()
+                                                table_rule = a.rule.clone()
+                                                table_line = a.line
+                                                has_assoc = true
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            let dynamic = false
+                            if lazy_key != "" {
+                                let lz = call_keyword(init.clone(), lazy_key.clone())?
+                                if lz is .Some(le) {
+                                    if literal_str(le)? == dynamic_val && dynamic_val != "" { dynamic = true }
+                                }
+                            }
+                            if has_assoc || dynamic {
+                                let query = if cfg.queryset_base != "" { cfg.queryset_base.clone() } else { "list" }
+                                r.rel_fields.insert((t, fname.clone()), RelField { target: target_t, query, table: table_name, rule: table_rule, line: table_line })
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -308,6 +403,11 @@ priv fn add_table_link(mut o: grafel.linkout.LOut, from: u32, table: str, rule: 
 
 priv fn orm_decl_links(mut r: R, p: Plan, fi: u32, orm: OrmData, mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
     if orm.cfgs.len() == 0 { return }
+    for ai in 0..orm.assoc.len() {
+        if orm.assoc[ai].file == fi {
+            let _ = orm_table_pending(mut o, orm.assoc[ai].name.clone(), orm.assoc[ai].rule.clone(), orm.assoc[ai].line)
+        }
+    }
     for k in 0..r.p.files[fi.to_u64()].types.len() {
         let t = r.p.files[fi.to_u64()].types[k]
         if r.p.types[t.to_u64()].kind == "module" { continue }
@@ -404,6 +504,27 @@ priv fn orm_call_links(mut r: R, plan: Plan, orm: OrmData, x: grafel.wire.Row, e
     if p.len() < 2 { return }
     let recv = p.at(0)
     let recv_e = e[recv.from..recv.to]
+    let has_fn = method_at(r, x.s).1 != grafel.types.NONE
+    if has_fn && recv_e.len() > 0 {
+        if rel_at_expr(mut r, recv_e.clone(), x.s)? is .Some(rh) {
+            if orm_model_write(orm, rh.owner, name.clone()) {
+                if rh.rel.table != "" {
+                    add_table_link(mut o, from, rh.rel.table.clone(), rh.rel.rule.clone(), rh.rel.line, 15, x.l)
+                } else if rh.rel.target != grafel.types.NONE {
+                    if orm.models.get_cloned(rh.rel.target) is .Some(mi) {
+                        add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, x.l)
+                    }
+                }
+                return
+            }
+            if rh.rel.table != "" {
+                add_table_link(mut o, from, rh.rel.table.clone(), rh.rel.rule.clone(), rh.rel.line, 14, x.l)
+            }
+        }
+    }
+    if has_fn {
+        orm_table_refs(mut r, orm, e, x.s, 5, from, x.l, mut o, 0)?
+    }
     if recv_e.len() > 0 {
         let rt = infer(mut r, recv_e, x.s)?
         if rt.p != grafel.types.NONE && orm.models.contains(rt.p) {

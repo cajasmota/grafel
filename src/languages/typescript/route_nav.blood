@@ -84,10 +84,24 @@ priv fn nav_hook_call(mut r: R, e: [u8], pos: u32, t: grafel.linkrules.RouteTabl
 
 /// The hook a local variable holds the result of, or none.
 priv fn nav_value_hook(mut r: R, name: str, pos: u32, t: grafel.linkrules.RouteTable) -> Option<str> fails { grafel.wire.Corrupt } {
-    let .Some(x) = visible(r, name, pos) else { return .None }
-    let (s, written, value) = x
-    if written != "" || value.len() == 0 || value[0] == '?' { return .None }
-    nav_hook_call(mut r, value.view_of(), s, t)?
+    if visible(r, name, pos) is .Some(x) {
+        let (s, written, value) = x
+        if written != "" || value.len() == 0 || value[0] == '?' { return .None }
+        return nav_hook_call(mut r, value.view_of(), s, t)?
+    }
+    let b = binding(r, r.fi, name)
+    if b.lib != "" || b.f == grafel.types.NONE { return .None }
+    let found = field_of(mut r, grafel.types.project(mod_of(r, b.f), []), b.name)?
+    if found.t == grafel.types.NONE { return .None }
+    let i = found.t.to_u64()
+    let init = r.p.types[i].fields[found.f].init.clone()
+    if init.len() == 0 { return .None }
+    let s = r.p.types[i].fields[found.f].s
+    let file = r.p.types[i].file
+    let mark = enter(mut r, file)?
+    let hook = nav_hook_call(mut r, init.view_of(), s, t)?
+    leave(mut r, mark)
+    hook
 }
 
 priv fn nav_type_method(mut r: R, recv: [u8], name: str, pos: u32, t: grafel.linkrules.RouteTable) -> bool fails { grafel.wire.Corrupt } {

@@ -1,0 +1,184 @@
+/// SQLAlchemy relationships: association tables and collection reads and writes.
+namespace grafel.resolve.python
+
+fn lib_member(r: R, type_name: str, key: str) -> str {
+    match r.p.lib.get_view(type_name) {
+        .None => "",
+        .Some(l) => match l.methods.get_view("@member/$key") { .Some(v) => v.to_owned(), .None => "" },
+    }
+}
+
+fn call_returns(mut r: R, e: [u8], pos: u32, want: str) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e[0] != 'c' && e[0] != 'C') { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return false }
+    call_type(mut r, e, p, pos)?.l == want
+}
+
+fn call_returns_in(mut r: R, file: u32, e: [u8], pos: u32, want: str) -> bool fails { grafel.wire.Corrupt } {
+    let old = enter(mut r, file)?
+    let got = call_returns(mut r, e, pos, want)?
+    leave(mut r, old)
+    got
+}
+
+fn assoc_for_var(orm: OrmData, file: u32, var: str) -> Option<AssocTable> {
+    for i in 0..orm.assoc.len() {
+        if orm.assoc[i].file == file && orm.assoc[i].var == var { return .Some(orm.assoc[i].clone()) }
+    }
+    for i in 0..orm.assoc.len() {
+        if orm.assoc[i].var == var { return .Some(orm.assoc[i].clone()) }
+    }
+    .None
+}
+
+fn assoc_for_name(orm: OrmData, name: str) -> Option<AssocTable> {
+    for i in 0..orm.assoc.len() {
+        if orm.assoc[i].name == name { return .Some(orm.assoc[i].clone()) }
+    }
+    .None
+}
+
+fn orm_model_write(orm: OrmData, t: u32, name: str) -> bool {
+    match orm.models.get_view(t) {
+        .Some(mi) => orm_is_write(orm.cfgs[mi.cfg.to_u64()].clone(), name),
+        .None => false,
+    }
+}
+
+fn bare_class_ref(r: R, e: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'v' { return false }
+    let p = grafel.wire.split(e)?
+    if p.len() < 1 { return false }
+    let sp = p.at(0)
+    let nm = std.text.from_utf8_lossy(e[sp.from..sp.to])
+    visible(r, nm, pos).len() == 0
+}
+
+priv fn orm_table_refs(mut r: R, orm: OrmData, e: [u8], pos: u32, mask: u8, from: u32, line: u32, mut o: grafel.linkout.LOut, d: u32) fails { grafel.wire.Corrupt } {
+    if d > 40 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return }
+    let tag = e[0]
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return }
+        if mask & 4 != 0 {
+            let sp = p.at(0)
+            let nm = std.text.from_utf8_lossy(e[sp.from..sp.to])
+            if visible(r, nm.clone(), pos).len() == 0 && assoc_for_var(orm, r.fi, nm) is .Some(a) {
+                add_table_link(mut o, from, a.name.clone(), a.rule.clone(), a.line, 14, line)
+            }
+        }
+        return
+    }
+    if tag == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return }
+        let o0 = p.at(0)
+        let f0 = p.at(1)
+        let fname = std.text.from_utf8_lossy(e[f0.from..f0.to])
+        let ot = infer(mut r, e[o0.from..o0.to], pos)?
+        if ot.p != grafel.types.NONE && !bare_class_ref(r, e[o0.from..o0.to], pos)? {
+            match r.rel_fields.get_cloned((ot.p, fname.clone())) {
+                .Some(rel) => {
+                    if mask & 1 != 0 && rel.target != grafel.types.NONE {
+                        if orm.models.get_cloned(rel.target) is .Some(mi) {
+                            add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 14, line)
+                        }
+                    }
+                    if mask & 2 != 0 && rel.table != "" {
+                        add_table_link(mut o, from, rel.table.clone(), rel.rule.clone(), rel.line, 14, line)
+                    }
+                }
+                .None => {}
+            }
+        }
+        orm_table_refs(mut r, orm, e[o0.from..o0.to], pos, mask, from, line, mut o, d + 1)?
+        return
+    }
+    let p = grafel.wire.split(e)?
+    if tag == 'c' || tag == 'C' {
+        let r0 = p.at(0)
+        orm_table_refs(mut r, orm, e[r0.from..r0.to], pos, mask, from, line, mut o, d + 1)?
+        if tag == 'c' {
+            for k in 2..p.len() {
+                let sp = p.at(k)
+                orm_table_refs(mut r, orm, e[sp.from..sp.to], pos, mask, from, line, mut o, d + 1)?
+            }
+        } else if p.len() >= 3 {
+            let last = p.at(p.len() - 1)
+            let n = atoi(e[last.from..last.to]) ?? 0
+            let npos = if n > 0 { n.to_u64() } else { 0 }
+            let end = p.len() - 1
+            let k: u64 = 2
+            while k < end && k < 2 + npos {
+                let sp = p.at(k)
+                orm_table_refs(mut r, orm, e[sp.from..sp.to], pos, mask, from, line, mut o, d + 1)?
+                k += 1
+            }
+            while k + 1 < end {
+                let kv = p.at(k + 1)
+                orm_table_refs(mut r, orm, e[kv.from..kv.to], pos, mask, from, line, mut o, d + 1)?
+                k += 2
+            }
+        }
+        return
+    }
+    if tag == '[' || tag == 'u' || tag == 'd' || tag == '|' || tag == '+' {
+        for k in 0..p.len() {
+            let sp = p.at(k)
+            orm_table_refs(mut r, orm, e[sp.from..sp.to], pos, mask, from, line, mut o, d + 1)?
+        }
+    } else if tag == 'w' || tag == 'a' || tag == 'n' || tag == 'q' || tag == 'b' || tag == 'i' || tag == 'A' {
+        if p.len() > 0 {
+            let sp = p.at(0)
+            orm_table_refs(mut r, orm, e[sp.from..sp.to], pos, mask, from, line, mut o, d + 1)?
+        }
+    } else if tag == 'm' || tag == 'L' {
+        if p.len() > 1 {
+            let sp = p.at(1)
+            orm_table_refs(mut r, orm, e[sp.from..sp.to], pos, mask, from, line, mut o, d + 1)?
+        }
+    }
+}
+
+struct RelAt { owner: u32, rel: RelField }
+
+priv fn rel_at_expr(mut r: R, e: [u8], pos: u32) -> Option<RelAt> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || e[0] != 'f' { return .None }
+    let p = grafel.wire.split(e)?
+    if p.len() < 2 { return .None }
+    let o0 = p.at(0)
+    let f0 = p.at(1)
+    let name = std.text.from_utf8_lossy(e[f0.from..f0.to])
+    if bare_class_ref(r, e[o0.from..o0.to], pos)? { return .None }
+    let t = infer(mut r, e[o0.from..o0.to], pos)?
+    if t.p == grafel.types.NONE { return .None }
+    match r.rel_fields.get_cloned((t.p, name)) {
+        .Some(rel) => .Some(RelAt { owner: t.p, rel }),
+        .None => .None,
+    }
+}
+
+priv fn orm_row_links(mut r: R, p: Plan, orm: OrmData, rows: [grafel.wire.Row], mut o: grafel.linkout.LOut) fails { grafel.wire.Corrupt } {
+    if orm.cfgs.len() == 0 { return }
+    for i in 0..rows.len() {
+        let x = rows[i]
+        if x.k != 'R' && x.k != 'S' { continue }
+        let (t, m) = method_at(r, x.s)
+        if m == grafel.types.NONE { continue }
+        let from = p.fun[t.to_u64()][m.to_u64()]
+        if x.k == 'R' {
+            orm_table_refs(mut r, orm, x.b.view_of(), x.s, 5, from, x.l, mut o, 0)?
+        } else {
+            let op = std.text.from_utf8_lossy(x.a.clone())
+            if op == "in" || op == "not in" {
+                orm_table_refs(mut r, orm, x.c.view_of(), x.s, 7, from, x.l, mut o, 0)?
+                orm_table_refs(mut r, orm, x.b.view_of(), x.s, 5, from, x.l, mut o, 0)?
+            } else {
+                orm_table_refs(mut r, orm, x.b.view_of(), x.s, 4, from, x.l, mut o, 0)?
+                orm_table_refs(mut r, orm, x.c.view_of(), x.s, 4, from, x.l, mut o, 0)?
+            }
+        }
+    }
+}
+

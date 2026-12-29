@@ -171,7 +171,7 @@ priv fn words(mut set: Set<str>, d: [u8]) {
 
 /// Rows the other files do not see: calls, creations, variables, lambdas, loops, expressions of a call, and Python's.
 priv fn left_out(k: u8) -> bool {
-    k == 'C' || k == 'N' || k == 'V' || k == 'W' || k == 'H' || k == 'B' || k == 'Z' || k == 'J' || k == 'Q'
+    k == 'C' || k == 'N' || k == 'V' || k == 'W' || k == 'H' || k == 'B' || k == 'Z' || k == 'J' || k == 'Q' || k == 'S' || k == 'O'
 }
 
 priv fn outside_of(frame: [u8]) -> [u8; 32] fails { grafel.wire.Corrupt } {

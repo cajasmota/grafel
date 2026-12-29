@@ -338,8 +338,16 @@ fn infer1(mut r: R, e: [u8], pos: u32) -> grafel.types.Typ fails { grafel.wire.C
     }
     if tag == 'f' {
         need(p, 2)?
-        let t = infer(mut r, e[p.at(0).from..p.at(0).to], pos)?
-        return member(mut r, t, std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to]))?
+        let obj = e[p.at(0).from..p.at(0).to]
+        let fname = std.text.from_utf8_lossy(e[p.at(1).from..p.at(1).to])
+        let t = infer(mut r, obj, pos)?
+        let class_ref = bare_class_ref(r, obj, pos)?
+        if t.p != grafel.types.NONE && !class_ref {
+            if r.rel_fields.get_cloned((t.p, fname.clone())) is .Some(rel) {
+                return grafel.types.library(rel.query.clone(), [grafel.types.project(rel.target, [])])
+            }
+        }
+        return member(mut r, t, fname)?
     }
     if tag == 'c' || tag == 'C' { return call_type(mut r, e, p, pos)? }
     grafel.types.unknown()
