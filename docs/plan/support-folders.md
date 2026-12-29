@@ -1,6 +1,6 @@
 # One folder for each technology (owner, 2026-12-26)
 
-Decided with the owner; it replaces rules/ and the flat examples/, and splits code that has grown too large. Built: all framework and library tables of the five languages and AWS by service. Next: Angular (typescript/angular/), SQL (data/sql/ and the client libraries with their languages), then what else the large repository uses.
+Decided with the owner; it replaces the flat rules/ tables and examples/, and splits code that has grown too large. Built: support folders for C#, Go, Java/JVM, PHP, Python and TypeScript, AWS by service, and the data/file technologies (JasperReports, Pentaho, SQL); Angular (`typescript/angular/`), the SQL client libraries (`typescript/data/`, `python/data/`, `csharp/data/`, `go/data/`, `jvm/data/`) and the other web and messaging libraries are in `support/` too. The tree under "Form" is the intended layout, not a list of folders that all exist yet. `docs/map.md` item 10 lists the current YAML sources and generated tables.
 
 ## Why
 - rules/cdk/aws.json has 1,264 lines, rules/python/library.json 313. One service, SQS, stands in four files: the CDK, the SDK, CloudFormation and queues.
@@ -60,9 +60,10 @@ One service is one folder, whatever names it: cloud/aws/sqs holds what SQS is ca
 5. No name of a framework, library or service in src/. The check looks for the names of the folders there.
 6. The tables are put together once when grafel is built, so that many small files cost nothing at run time.
 7. The list of what is supported is made from the folders.
+8. The generated tables include `rules/php/*.json` (from `support/php/`), matching the other language tables; they are still tracked in git for now and listed in `.gitignore`. Hand-written in `rules/`: `calls/aws.json`, `inputs.json`, `endings.json`, `needs/http.json`, `needs/offers.json`. Never edit generated JSON; change the YAML.
 
 ## Examples
-Today examples/ has 50 folders and 61 more in issues/, by number only, all beside each other.
+Current state: `examples/` has 133 example projects: 72 directly under top-level `examples/<name>/` folders and 61 nested under nine subject folders (`graph/`, `search/`, `changes/`, `values/`, `together/`, `java/`, `python/`, `typescript/`, `go/`). The old `examples/issues/` directory is gone; 65 examples carry `about.md`. `support/` holds 76 technology examples in `support/<path>/example/`.
 1. An example of ONE technology goes into its folder: `support/python/web/flask/example/`, `support/cloud/aws/sqs/example/`.
 2. What belongs to no single technology stays in examples/, by subject:
 ```
@@ -78,4 +79,4 @@ examples/
 5. `tools/examples.py python/web` runs one branch of the tree only, so that a small change needs seconds.
 
 ## Order
-After the open framework tasks. Python as a trial, completely, with the split of link_nodes.blood by mechanism (tables, addresses, tasks); then AWS by service; then the others. After each step the graph of all examples and of the big repository is the same.
+Current state: the Python and AWS steps are built; Angular, SQL and the client data libraries are in `support/`, and `src/languages/java/` and `src/languages/typescript/` are grouped into subject folders (`extract/`, `link/`, `nodes/`, `sql/`, `types/`; `extract/`, `link/`, `routes/`, `state/`, `data/`, `values/`, `modules/`; see `docs/map.md`, "Source folders"). For anything else: one technology at a time, and after each step the graph of all examples and of the big repository is the same.

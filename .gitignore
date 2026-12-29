@@ -20,6 +20,7 @@ libs/*/vendor/built*/
 /rules/typescript/*.routes
 /rules/csharp/*.json
 /rules/go/*.json
+/rules/php/*.json
 /rules/files/*.json
 /rules/.written
 /rules/cdk/*.json

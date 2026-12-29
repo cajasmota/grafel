@@ -18,7 +18,7 @@
  "src/index/steps_parts.blood": {
   "languages named": 1
  },
- "src/languages/typescript/link_infer.blood": {
+ "src/languages/typescript/link/link_infer.blood": {
   "repeated functions": 1
  },
  "src/systems/cdk/aws.blood": {
