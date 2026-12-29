@@ -1,0 +1,35 @@
+/// PHP constructor inheritance for object creation.
+namespace grafel.resolve.php
+
+/// The `__construct` of the class or its nearest project base class that declares one.
+pub fn inherited_constructor(decl: Decl, t: u32) -> Option<u32> {
+    let seen: Map<u32, bool> = []
+    let todo: Vec<u32> = [t]
+    seen.insert(t, true)
+    let head: u64 = 0
+    while head < todo.len() {
+        let cur = todo[head]
+        head += 1
+        match decl.methods.get_cloned((cur, "__construct")) {
+            .Some(c) => return .Some(c),
+            .None => {},
+        }
+        match decl.bases.get_cloned(cur) {
+            .Some(bs) => {
+                for b in bs {
+                    match decl.by_full.get_cloned(b) {
+                        .Some(next) => {
+                            if !seen.contains(next) {
+                                seen.insert(next, true)
+                                todo.push(next)
+                            }
+                        },
+                        .None => {},
+                    }
+                }
+            },
+            .None => {},
+        }
+    }
+    .None
+}

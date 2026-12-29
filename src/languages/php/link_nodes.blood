@@ -593,8 +593,9 @@ priv fn link_new(mut f: grafel.lean.Facts, from: u32, x: grafel.wire.Row, decl: 
         .Some(t) => {
             st.project += 1
             grafel.extract.common.link_node(mut f, from, t, 5, 2, x.l)
-            if decl.methods.get_cloned((t, "__construct")) is .Some(c) {
-                grafel.extract.common.link_node(mut f, from, c, 1, 2, x.l)
+            match grafel.resolve.php.inherited_constructor(decl, t) {
+                .Some(c) => grafel.extract.common.link_node(mut f, from, c, 1, 2, x.l),
+                .None => {},
             }
         },
         .None => {
