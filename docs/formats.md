@@ -137,7 +137,7 @@ One frame per source file, in `git ls-files` order: the path as a string, then r
 | `A` | annotation; `s`/`e` are those of the thing it is on; an annotation nested in another annotation's arguments is a row of the same declaration | short name | pairs: argument name, expression |
 | `J` | augmented assignment (Python) | target text | operator | expression |
 | `Q` | raw source text of a field's value (Python) | field name | source text of the value | |
-| `S` | comparison (Python) | operator text | left expression | right expression |
+| `S` | comparison (Python, PHP); for PHP `s`/`e` are the operator and `l` its line | operator text | left expression (Python) | right expression (Python) |
 | `K` | class keyword (Python); metadata of a declaration (TypeScript) | keyword name, or metadata kind | expression of its value, or name | |
 | `U` | bare dotted import (Python) | dotted module | | |
 | `O` | EF scan data (C#); `b` starts with `1` (conditional `var` new type in `a`), `2` (lambda parameter `a` at body start `s`), or `3` (member assignment, property `a`, dotted target after the tag) | value | tag and target | |
@@ -438,6 +438,7 @@ One language, `typescript`, with several grammars. A file's ending picks its pac
 ## PHP
 PHP is read from its own grammar (`grammars/php`). Its files are `.php`, `.inc`, `.module`, `.install` and `.theme`. The extractor writes `P` rows for namespaces (a `namespace Foo;` covers the rest of the file, a bracketed namespace its body), `I` rows for `use` clauses (`a` the alias or last name, `b` the module, `c` the imported name), `T` rows for classes, interfaces, traits and enums, `M` rows for methods and functions (`b` the return type, `c` the parameter types joined by `;`), and `F` rows for properties, constants, promoted properties and enum cases. A malformed PHP file is parsed with its error tree; it keeps the facts that parse and gets `syntax = errors`, as other languages do.
 The PHP linker writes the repository, folders and files (form 7, extra the namespace), types (class 1, interface 2, enum 3, trait 15), functions (method 6, constructor 7, top-level 12), fields, and `IMPORTS` links to a project type of the module name or, without one, to `ext:<module>`.
+PHP writes an `S` row with `a` the operator for each loose comparison (`==`, `!=`, `<>`, `<=>`) in a function, method or closure body; strict comparisons (`===`, `!==`) and lookalikes in comments or strings make none. The linker attaches a `loose-comparison` fact to the innermost function or method around the comparisons, or to the file when they are outside one; its value is the sites `<operator>:<line>` in source order, joined by `;` and with duplicates left out.
 
 ## Go resolver
 - The name of a function is its package's import path (nearest `go.mod` above the file, plus the folder) `.` its name, `Type.method` for a method; an outside test package ends in `_test`. Without a `go.mod` the path is the folder.

@@ -1,0 +1,18 @@
+fact Compare.alternate loose-comparison = <>:10
+fact Compare.closure loose-comparison = ==:24
+fact Compare.differs loose-comparison = !=:7
+fact Compare.ordered loose-comparison = <=>:13
+fact Compare.php loose-comparison = ==:33;!=:34
+fact Compare.same loose-comparison = ==:4
+fact Compare.twice loose-comparison = ==:16;!=:16
+fact top_level loose-comparison = ==:31
+file Compare.php  -:0
+function Compare.alternate  src/Compare.php:9  [;]
+function Compare.closure  src/Compare.php:21
+function Compare.differs  src/Compare.php:6  [;]
+function Compare.ordered  src/Compare.php:12  [;]
+function Compare.same  src/Compare.php:3  [;]
+function Compare.strict  src/Compare.php:18  [;]
+function Compare.twice  src/Compare.php:15  [;]
+function top_level  src/Compare.php:30  [;]
+type Compare  src/Compare.php:2

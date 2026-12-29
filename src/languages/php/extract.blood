@@ -27,19 +27,24 @@ priv struct Ids {
     const_declaration: u32
     const_element: u32
     enum_case: u32
+    binary_expression: u32
     f_name: u32
     f_body: u32
     f_type: u32
     f_return: u32
     f_parameters: u32
     f_alias: u32
+    f_operator: u32
 }
 
 pub fn rows(p: bloody.treesitter.Parser, t: bloody.treesitter.Tree, src: [u8]) -> Vec<grafel.wire.Row> fails { bloody.treesitter.NoSuchName } {
     let ids = ids_of(p)?
     let out: Vec<grafel.wire.Row> = []
     for c in t.captures() {
-        if t.kind(c.node) == ids.program { walk(ids, t, src, c.node, false, mut out) }
+        if t.kind(c.node) == ids.program {
+            walk(ids, t, src, c.node, false, mut out)
+            collect_loose(ids, t, src, c.node, mut out)
+        }
     }
     out
 }
@@ -69,12 +74,14 @@ priv fn ids_of(p: bloody.treesitter.Parser) -> Ids fails { bloody.treesitter.NoS
         const_declaration: p.kind_id("const_declaration")?,
         const_element: p.kind_id("const_element")?,
         enum_case: p.kind_id("enum_case")?,
+        binary_expression: p.kind_id("binary_expression")?,
         f_name: p.field_id("name")?,
         f_body: p.field_id("body")?,
         f_type: p.field_id("type")?,
         f_return: p.field_id("return_type")?,
         f_parameters: p.field_id("parameters")?,
         f_alias: p.field_id("alias")?,
+        f_operator: p.field_id("operator")?,
     }
 }
 
@@ -117,6 +124,23 @@ priv fn variable_name(t: bloody.treesitter.Tree, src: [u8], n: u32) -> Vec<u8> {
 
 priv fn child_of_field(t: bloody.treesitter.Tree, n: u32, f: u32) -> u32 {
     grafel.extract.common.field_child(t, n, f)
+}
+
+/// Records loose comparisons in a frame, for the linker to put on the function or file around them.
+priv fn collect_loose(ids: Ids, t: bloody.treesitter.Tree, src: [u8], n: u32, mut out: Vec<grafel.wire.Row>) {
+    for c in t.named(n) {
+        if t.kind(c) == ids.binary_expression {
+            let op = child_of_field(t, c, ids.f_operator)
+            let text = txt(t, src, op)
+            if text == b"==" || text == b"!=" || text == b"<>" || text == b"<=>" {
+                out.push(grafel.wire.Row {
+                    k: 'S', s: t.start(op), e: t.end(op), l: t.line(op), el: t.end_line(c),
+                    a: text, b: [], c: [],
+                })
+            }
+        }
+        collect_loose(ids, t, src, c, mut out)
+    }
 }
 
 /// Walks declarations at any depth.

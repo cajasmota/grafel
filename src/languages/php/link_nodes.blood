@@ -102,6 +102,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             if x.k == 'P' { spans.push((x.s, x.e, text(x.a))) }
         }
         let types: Vec<Ty> = []
+        let methods: Vec<(u32, u32, u32)> = []
+        let sites: Map<u32, Vec<str>> = []
         for i in 0..rows.len() {
             if rows[i].k != 'T' { continue }
             let x = rows[i]
@@ -138,8 +140,23 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let params = text(x.c.clone())
                 let extra = if params == "" { NONE } else { grafel.lean.Facts.str(mut f, params) }
                 let length = if x.el >= x.l { x.el - x.l + 1 } else { 0 }
-                let _ = grafel.lean.Facts.node(mut f, 4, form, owner_node, fid, name, extra, x.l, length)
+                let node = grafel.lean.Facts.node(mut f, 4, form, owner_node, fid, name, extra, x.l, length)
+                methods.push((x.s, x.e, node))
                 grafel.lean.Unknowns.add(mut unk, simple)
+            } else if x.k == 'S' {
+                let op = text(x.a.clone())
+                if op != "" {
+                    let owner = fid
+                    let i = methods.len()
+                    while i > 0 {
+                        i -= 1
+                        if methods[i].0 <= x.s && x.e <= methods[i].1 { owner = methods[i].2; break }
+                    }
+                    let site = "$op:${x.l}"
+                    if !sites.modify(owner, { v => if !v.contains(site.clone()) { v.push(site.clone()) } }) {
+                        sites.insert(owner, [site])
+                    }
+                }
             } else if x.k == 'F' {
                 let owner = owner_type(types.view_of(), x.s)
                 if owner == NONE { continue }
@@ -156,6 +173,10 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 let module = text(x.b.clone())
                 if module != "" { pending.push((fid, module, x.l)) }
             }
+        }
+        for k in sites.keys_view() {
+            let vals = sites.get_cloned(k.clone()) ?? []
+            grafel.lean.Facts.node_fact(mut f, k.clone(), "loose-comparison", std.text.join(vals, ";"))
         }
         fi += 1
     }
