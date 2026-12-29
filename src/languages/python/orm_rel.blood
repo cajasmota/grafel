@@ -46,13 +46,73 @@ fn orm_model_write(orm: OrmData, t: u32, name: str) -> bool {
     }
 }
 
+fn spot_class(r: R, f: u32, name: str, d: u32) -> u32 fails { grafel.wire.Corrupt } {
+    if d > 12 || f == grafel.types.NONE { return grafel.types.NONE }
+    if name == "*" { return module_of(r, f) }
+    let md = module_of(r, f)
+    let id = kid(r, md, name.clone())
+    if id != grafel.types.NONE {
+        let k = r.p.types[id.to_u64()].kind.clone()
+        if k == "class" || k == "module" { return id }
+        return grafel.types.NONE
+    }
+    if has_field(r, md, name.clone()) { return grafel.types.NONE }
+    if export(r, f, name, d + 1) is .Some(sp) { return spot_class(r, sp.f, sp.name, d + 1)? }
+    grafel.types.NONE
+}
+
+fn expr_class_id(r: R, e: [u8], pos: u32, d: u32) -> u32 fails { grafel.wire.Corrupt } {
+    if d > 16 || e.len() == 0 || (e.len() == 1 && e[0] == '?') { return grafel.types.NONE }
+    let tag = e[0]
+    if tag == 'v' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 1 { return grafel.types.NONE }
+        let sp = p.at(0)
+        let nm = std.text.from_utf8_lossy(e[sp.from..sp.to])
+        if nm == "" { return grafel.types.NONE }
+        let c = visible(r, nm.clone(), pos)
+        if c.len() > 0 {
+            c.sort_by { a, b => a.e.cmp(b.e).then(b.s.cmp(a.s)) }
+            let (written, value, at) = local_row(r, nm, c[0].i)
+            if written != "" || value.len() == 0 { return grafel.types.NONE }
+            return expr_class_id(r, value, at, d + 1)?
+        }
+        let b = binding(r, r.fi, nm)
+        if b.lib != "" || b.f == grafel.types.NONE { return grafel.types.NONE }
+        return spot_class(r, b.f, b.name, d)?
+    }
+    if tag == 'f' {
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { return grafel.types.NONE }
+        let o0 = p.at(0)
+        let f0 = p.at(1)
+        let obj = expr_class_id(r, e[o0.from..o0.to], pos, d + 1)?
+        if obj == grafel.types.NONE { return grafel.types.NONE }
+        let attr = std.text.from_utf8_lossy(e[f0.from..f0.to])
+        let kind = r.p.types[obj.to_u64()].kind.clone()
+        if kind == "module" {
+            let file = r.p.types[obj.to_u64()].file
+            let cid = kid(r, obj, attr.clone())
+            if cid != grafel.types.NONE {
+                let ck = r.p.types[cid.to_u64()].kind.clone()
+                if ck == "class" || ck == "module" { return cid }
+                return grafel.types.NONE
+            }
+            if export(r, file, attr, 0) is .Some(sp) { return spot_class(r, sp.f, sp.name, d + 1)? }
+            return grafel.types.NONE
+        }
+        if kind == "class" {
+            let cid = kid(r, obj, attr)
+            if cid != grafel.types.NONE && r.p.types[cid.to_u64()].kind == "class" { return cid }
+            return grafel.types.NONE
+        }
+        return grafel.types.NONE
+    }
+    grafel.types.NONE
+}
+
 fn bare_class_ref(r: R, e: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
-    if e.len() == 0 || e[0] != 'v' { return false }
-    let p = grafel.wire.split(e)?
-    if p.len() < 1 { return false }
-    let sp = p.at(0)
-    let nm = std.text.from_utf8_lossy(e[sp.from..sp.to])
-    visible(r, nm, pos).len() == 0
+    expr_class_id(r, e, pos, 0)? != grafel.types.NONE
 }
 
 priv fn orm_table_refs(mut r: R, orm: OrmData, e: [u8], pos: u32, mask: u8, from: u32, line: u32, mut o: grafel.linkout.LOut, d: u32) fails { grafel.wire.Corrupt } {

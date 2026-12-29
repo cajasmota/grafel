@@ -50,11 +50,14 @@ function user_loader_callback_loader  app/fake.py:10
 function user_loader_callback_loader  app/loaders.py:7
 load_admin -CALLS-> Admin.get_by_id  :19
 load_alias -CALLS-> Mixin.get_by_id  :13
+load_alias -READS-> users  :13
 load_other -CALLS-> Admin.get_by_id  :11
 load_other_alias -CALLS-> Admin.get_by_id  :16
 load_star -CALLS-> Mixin.get_by_id  :8
+load_star -READS-> users  :8
 load_undefined -CALLS-> Admin.get_by_id  :9
 load_user -CALLS-> Mixin.get_by_id  :13
+load_user -READS-> users  :13
 loaders.py -CALLS-> outside ext:flask_jwt_extended.JWTManager.JWTManager  :4
 loaders.py -IMPORTS-> __init__.py  :1
 loaders.py -IMPORTS-> outside ext:flask_jwt_extended  :1

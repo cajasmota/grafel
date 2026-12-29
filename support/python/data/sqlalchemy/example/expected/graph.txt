@@ -1,3 +1,6 @@
+Account -EXTENDS-> Model  :69
+Account -EXTENDS-> SurrogatePK  :69
+Account -MAPS_TO-> account  :69
 Article -EXTENDS-> Model  :15
 Article -MAPS_TO-> article  :15
 Customer -EXTENDS-> outside ext:db.Model  :48
@@ -7,6 +10,9 @@ Item -MAPS_TO-> item  :35
 Model -EXTENDS-> outside ext:DeclarativeBase  :11
 OrderLine -EXTENDS-> outside ext:db.Model  :44
 OrderLine -MAPS_TO-> order_line  :44
+PlainAccount -EXTENDS-> Model  :74
+PlainAccount -EXTENDS-> NoQueryPK  :74
+PlainAccount -MAPS_TO-> plain_account  :74
 Tag -EXTENDS-> Model  :22
 Tag -MAPS_TO-> tags  :22
 User -EXTENDS-> UserBase  :31
@@ -22,15 +28,23 @@ customer_order -CALLS-> outside ext:sqlalchemy.orm.Query.first  :104
 customer_order -READS-> customer  :104
 customer_order -READS-> customer_assoc  :105
 customer_order -READS-> order_line  :105
+fact NoQueryPK.get_by_id calls left out = 1
+fact SurrogatePK.get_by_id calls left out = 1
+fact Unrelated.get_by_id calls left out = 1
 fact local_table calls left out = 1
+field Account.__tablename__: -  :69
+field Account.id: -  :69
 field Article.__tablename__: -  :15
 field Article.ghost: -  :15
 field Article.id: -  :15
 field Article.tags: -  :15
 field Customer.id: -  :48
 field Customer.orders: -  :48
+field Holder.acct: -  :146
 field Item.title: -  :35
 field OrderLine.id: -  :44
+field PlainAccount.__tablename__: -  :74
+field PlainAccount.id: -  :74
 field Tag.__tablename__: -  :22
 field Tag.id: -  :22
 field User.id: -  :31
@@ -38,23 +52,35 @@ field UserBase.email: -  :27
 field models.py.customer_assoc: -  :0
 field models.py.db: -  :0
 field models.py.tag_assoc: -  :0
+field service.py.account_global: -  :0
 file __init__.py  -:0
 file models.py  -:0
 file service.py  -:0
+function NoQueryPK.get_by_id  app/models.py:65
+function SurrogatePK.get_by_id  app/models.py:59
+function Unrelated.get_by_id  app/models.py:81
 function article_has_tag  app/service.py:98
 function customer_order  app/service.py:103
 function ghost_read  app/service.py:113
 function local_table  app/service.py:118
 function plain_append  app/service.py:108
+function read_account  app/service.py:130
+function read_account_alias  app/service.py:157
+function read_account_global  app/service.py:153
+function read_account_instance  app/service.py:134
+function read_account_unknown  app/service.py:162
 function read_exec  app/service.py:18
 function read_execute  app/service.py:23
 function read_flask_query  app/service.py:10
 function read_get  app/service.py:32
+function read_holder_acct  app/service.py:166
+function read_plain_account  app/service.py:138
 function read_query  app/service.py:6
 function read_scalars  app/service.py:27
 function read_select_ghost  app/service.py:84
 function read_session_query  app/service.py:14
 function read_two  app/service.py:36
+function read_unrelated  app/service.py:142
 function shadowed_assoc  app/service.py:125
 function tag_article  app/service.py:88
 function untag_article  app/service.py:93
@@ -84,6 +110,14 @@ models.py -IMPORTS-> outside ext:sqlalchemy  :1
 models.py -IMPORTS-> outside ext:sqlalchemy.orm  :1
 models.py -IMPORTS-> outside ext:sqlmodel  :1
 plain_append -CALLS-> outside ext:list.append  :110
+read_account -CALLS-> SurrogatePK.get_by_id  :131
+read_account -READS-> account  :131
+read_account_alias -CALLS-> SurrogatePK.get_by_id  :159
+read_account_alias -READS-> account  :159
+read_account_global -CALLS-> SurrogatePK.get_by_id  :154
+read_account_instance -CALLS-> SurrogatePK.get_by_id  :135
+read_account_instance -CREATES-> Account  :135
+read_account_unknown -CALLS-> outside ext:sqlalchemy.orm.DeclarativeBase.not_a_method  :163
 read_exec -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :20
 read_exec -CALLS-> outside ext:sqlmodel.Select.first  :20
 read_exec -CALLS-> outside ext:sqlmodel.Select.where  :19
@@ -97,6 +131,8 @@ read_flask_query -CALLS-> outside ext:sqlalchemy.orm.Query.first  :11
 read_flask_query -READS-> order_line  :11
 read_get -CALLS-> outside ext:sqlalchemy.orm.Session.get  :33
 read_get -READS-> user  :33
+read_holder_acct -CALLS-> SurrogatePK.get_by_id  :167
+read_plain_account -CALLS-> NoQueryPK.get_by_id  :139
 read_query -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :7
 read_query -CALLS-> outside ext:sqlalchemy.orm.Query.first  :7
 read_query -READS-> article  :7
@@ -113,14 +149,18 @@ read_two -CALLS-> outside ext:sqlalchemy.orm.Session.exec  :37
 read_two -CALLS-> outside ext:sqlmodel.select.select  :37
 read_two -READS-> item  :37
 read_two -READS-> user  :37
+read_unrelated -CALLS-> Unrelated.get_by_id  :143
+service.py -CREATES-> Account  :147
 service.py -IMPORTS-> models.py  :1
 service.py -IMPORTS-> outside ext:sqlmodel  :1
 shadowed_assoc -CALLS-> outside ext:list.append  :127
+table account  -:69  [sqlalchemy-model]
 table article  -:15  [sqlalchemy-model]
 table customer  -:48  [flask-sqlalchemy-model]
 table customer_assoc  -:41  [sqlalchemy-model]
 table item  -:35  [sqlmodel-model]
 table order_line  -:44  [flask-sqlalchemy-model]
+table plain_account  -:74  [sqlalchemy-model]
 table tag_assoc  -:7  [sqlalchemy-model]
 table tags  -:22  [sqlalchemy-model]
 table user  -:31  [sqlmodel-model]
@@ -129,13 +169,19 @@ tag_article -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :89
 tag_article -CALLS-> outside ext:sqlalchemy.orm.Query.first  :89
 tag_article -READS-> article  :89
 tag_article -WRITES-> tag_assoc  :90
+type Account  app/models.py:69
 type Article  app/models.py:15
 type Customer  app/models.py:48
 type Ghost  app/models.py:53
+type Holder  app/service.py:146
 type Item  app/models.py:35
 type Model  app/models.py:11
+type NoQueryPK  app/models.py:63
 type OrderLine  app/models.py:44
+type PlainAccount  app/models.py:74
+type SurrogatePK  app/models.py:57
 type Tag  app/models.py:22
+type Unrelated  app/models.py:79
 type User  app/models.py:31
 type UserBase  app/models.py:27
 untag_article -CALLS-> outside ext:sqlalchemy.orm.Query.filter_by  :94

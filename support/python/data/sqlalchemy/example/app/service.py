@@ -1,6 +1,6 @@
 from sqlmodel import Session, delete, insert, select, update
 
-from .models import Article, Customer, Ghost, Item, OrderLine, Tag, User
+from .models import Account, Article, Customer, Ghost, Item, OrderLine, PlainAccount, Tag, Unrelated, User
 
 
 def read_query(slug):
@@ -125,3 +125,43 @@ def local_table():
 def shadowed_assoc(tag):
     tag_assoc = []
     tag_assoc.append(tag)
+
+
+def read_account(id):
+    return Account.get_by_id(id)
+
+
+def read_account_instance(id):
+    return Account().get_by_id(id)
+
+
+def read_plain_account(id):
+    return PlainAccount.get_by_id(id)
+
+
+def read_unrelated(id):
+    return Unrelated.get_by_id(id)
+
+
+class Holder:
+    acct = Account()
+
+
+account_global = Account()
+
+
+def read_account_global(id):
+    return account_global.get_by_id(id)
+
+
+def read_account_alias(id):
+    cls = Account
+    return cls.get_by_id(id)
+
+
+def read_account_unknown(id):
+    return Account.not_a_method(id)
+
+
+def read_holder_acct():
+    return Holder.acct.get_by_id(1)

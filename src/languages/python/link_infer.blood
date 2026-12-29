@@ -420,11 +420,7 @@ fn created_class(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> Option<u3
     .None
 }
 fn class_expr(r: R, e: [u8], pos: u32) -> bool fails { grafel.wire.Corrupt } {
-    if e.len() == 0 { return false }
-    if e[0] == 'v' { return bare_class_ref(r, e, pos)? }
-    if e[0] != 'f' { return false }
-    let p = grafel.wire.split(e)?; if p.len() == 0 { return false }; let s = p.at(0)
-    class_expr(r, e[s.from..s.to], pos)?
+    bare_class_ref(r, e, pos)?
 }
 fn call_type(mut r: R, e: [u8], p: grafel.wire.Parts, pos: u32) -> grafel.types.Typ fails { grafel.wire.Corrupt } {
     let c = call(mut r, e, p, pos)?

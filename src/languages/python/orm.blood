@@ -566,6 +566,60 @@ fn orm_wrapper_known(orm: OrmData, t: grafel.types.Typ) -> bool {
     false
 }
 
+priv fn mixin_queries_model(mut r: R, orm: OrmData, model: u32, hit: grafel.types.Hit) -> bool fails { grafel.wire.Corrupt } {
+    let .Some(mi) = orm.models.get_view(model) else { return false }
+    let cfg = orm.cfgs[mi.cfg.to_u64()].clone()
+    let ti = hit.t.to_u64()
+    let ms = r.p.types[ti].methods[hit.m.to_u64()].s
+    let me = r.p.types[ti].methods[hit.m.to_u64()].e
+    let file = r.p.types[ti].file
+    let old_self = r.related.get_cloned((grafel.types.NONE, "@self"))
+    let _ = r.related.remove((grafel.types.NONE, "@self"))
+    r.related.insert((grafel.types.NONE, "@self"), (model, ""))
+    let old = enter(mut r, file)?
+    let key = (hit.t, hit.m)
+    let calls: Vec<grafel.wire.Row> = match r.mixin_rows.get_cloned(key) {
+        .Some(v) => v,
+        .None => {
+            let rows: Vec<grafel.wire.Row> = []
+            let spare: Vec<grafel.wire.Row> = []
+            let _ = rows_at(r.src, r.p.files[file.to_u64()].off, mut rows, mut spare)?
+            let kept: Vec<grafel.wire.Row> = []
+            for i in 0..rows.len() {
+                let x = rows[i].clone()
+                if x.k == 'C' && x.s >= ms && x.s < me { kept.push(x) }
+            }
+            let _ = r.mixin_rows.insert(key, kept.clone())
+            kept
+        }
+    };
+    let reads = false
+    for i in 0..calls.len() {
+        let x = calls[i]
+        let e = x.b.view_of()
+        if e.len() == 0 || (e[0] != 'c' && e[0] != 'C') { continue }
+        let p = grafel.wire.split(e)?
+        if p.len() < 2 { continue }
+        let r0 = p.at(0)
+        if r0.to <= r0.from { continue }
+        let rt = infer(mut r, e[r0.from..r0.to], x.s)?
+        let mgr = cfg.queryset_base != "" && is_manager_type(mut r, rt.clone(), cfg.queryset_base.clone())?
+        let man = cfg.manager_base != "" && is_manager_type(mut r, rt.clone(), cfg.manager_base.clone())?
+        if !mgr && !man { continue }
+        let name = std.text.from_utf8_lossy(x.a)
+        if orm_is_write(cfg.clone(), name.clone()) || orm_type_is_write(cfg.clone(), rt.clone()) { continue }
+        let mods: Vec<u32> = []
+        orm_models_of_type(orm, rt, mut mods)
+        if mods.contains(model) { reads = true; break }
+    }
+    leave(mut r, old)
+    match old_self {
+        .Some(v) => { let _ = r.related.modify((grafel.types.NONE, "@self"), { x => x = v.clone() }) },
+        .None => { let _ = r.related.remove((grafel.types.NONE, "@self")) },
+    }
+    reads
+}
+
 priv fn orm_call_links(mut r: R, plan: Plan, orm: OrmData, x: grafel.wire.Row, e: [u8], from: u32, mut o: grafel.linkout.LOut, mut st: Stats) fails { grafel.wire.Corrupt } {
     if orm.cfgs.len() == 0 || x.a.len() == 0 { return }
     let name = std.text.from_utf8_lossy(x.a)
@@ -609,6 +663,13 @@ priv fn orm_call_links(mut r: R, plan: Plan, orm: OrmData, x: grafel.wire.Row, e
                 let cfg = orm.cfgs[mi.cfg.to_u64()].clone()
                 if orm_is_write(cfg, name.clone()) {
                     add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 15, x.l)
+                } else if class_expr(r, recv_e.clone(), x.s)? {
+                    let (hit, _) = find(mut r, grafel.types.project(rt.p, []), name.clone())?
+                    if hit is .Some(h) {
+                        if h.t != rt.p && mixin_queries_model(mut r, orm, rt.p, h)? {
+                            add_table_link(mut o, from, mi.table.clone(), mi.rule.clone(), mi.line, 14, x.l)
+                        }
+                    }
                 }
             }
             return

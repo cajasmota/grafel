@@ -52,3 +52,31 @@ class Customer(db.Model):
 
 class Ghost:
     pass
+
+
+class SurrogatePK:
+    @classmethod
+    def get_by_id(cls, id):
+        return cls.query.get(id)
+
+
+class NoQueryPK:
+    @classmethod
+    def get_by_id(cls, id):
+        return cls()
+
+
+class Account(SurrogatePK, Model):
+    __tablename__ = "account"
+    id: int
+
+
+class PlainAccount(NoQueryPK, Model):
+    __tablename__ = "plain_account"
+    id: int
+
+
+class Unrelated:
+    @classmethod
+    def get_by_id(cls, id):
+        return cls()
