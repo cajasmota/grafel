@@ -6,6 +6,22 @@ EmptyModel -EXTENDS-> outside ext:CodeIgniter\Model  :7
 EmptyModel.php -IMPORTS-> outside ext:CodeIgniter\Model  :5
 ExternalPropHolder.run -CALLS-> outside ?save  :80
 Files.view -IMPLEMENTS-> http:GET:/files/{path}  :14
+FluentCalls.builder -CREATES-> ReturnedBuilder  :93
+FluentCalls.builderChain -CALLS-> FluentCalls.builder  :105
+FluentCalls.builderChain -CALLS-> ReturnedBuilder.saveReturned  :105
+FluentCalls.builderChain -CALLS-> ReturnedBuilder.selfCopy  :105
+FluentCalls.selfChain -CALLS-> SelfBuilder.saveSelf  :101
+FluentCalls.selfChain -CALLS-> SelfBuilder.selfCopy  :101
+FluentCalls.selfChain -CREATES-> SelfBuilder  :101
+FluentCalls.staticChain -CALLS-> StaticBuilder.saveStatic  :97
+FluentCalls.staticChain -CALLS-> StaticBuilder.withName  :97
+FluentCalls.staticChain -CREATES-> StaticBuilder  :97
+FluentCalls.unionChain -CALLS-> UnionBuilder.unionReturn  :113
+FluentCalls.unionChain -CALLS-> outside ?saveUnion  :113
+FluentCalls.unionChain -CREATES-> UnionBuilder  :113
+FluentCalls.unknownChain -CALLS-> UnknownBuilder.unknownReturn  :109
+FluentCalls.unknownChain -CALLS-> outside ?saveUnknown  :109
+FluentCalls.unknownChain -CREATES-> UnknownBuilder  :109
 Health.check -IMPLEMENTS-> http:GET:/health  :17
 HelperTrait.helper -CALLS-> HelperTrait.shared  :7
 ItemController.create -IMPLEMENTS-> http:POST:/items  :31
@@ -115,6 +131,12 @@ Routes.php -CALLS-> outside ?delete  :12
 Routes.php -CALLS-> outside ?patch  :13
 Routes.php -IMPORTS-> Users  :5
 Routes.php -IMPORTS-> Zebra  :6
+SharedCaller.runSelf -CALLS-> SharedFluent.sharedMe  :87
+SharedCaller.runSelf -CALLS-> outside ?saveShared  :87
+SharedUser.runStatic -CALLS-> SharedFluent.sharedStatic  :77
+SharedUser.runStatic -CALLS-> SharedUser.saveShared  :77
+SoloUser.runSelf -CALLS-> SoloFluent.me  :57
+SoloUser.runSelf -CALLS-> SoloUser.saveSolo  :57
 StaticChild -EXTENDS-> StaticBase  :50
 StaticTraitHolder.one -CALLS-> StaticTrait.helper  :17
 StaticTraitHolder.two -CALLS-> StaticTrait.helper  :21
@@ -238,6 +260,12 @@ fact ConflictStaticTrait.run return-type = void
 fact ExternalPropHolder uses = ExternalHolder
 fact ExternalPropHolder.run return-type = void
 fact Files.view return-type = void
+fact FluentCalls.builder return-type = ReturnedBuilder
+fact FluentCalls.builderChain return-type = void
+fact FluentCalls.selfChain return-type = void
+fact FluentCalls.staticChain return-type = void
+fact FluentCalls.unionChain return-type = void
+fact FluentCalls.unknownChain return-type = void
 fact Health.check return-type = void
 fact HelperTrait.helper return-type = void
 fact HelperTrait.shared return-type = void
@@ -274,6 +302,7 @@ fact Orders.updateOrder calls left out = 3
 fact Orders.updateOrder return-type = void
 fact Other.php calls left out = 2
 fact OtherRepo.save return-type = void
+fact OtherSharedUser uses = SharedFluent
 fact OtherStaticTrait.helper return-type = void
 fact OtherTrait.shared return-type = void
 fact OwnPropHolder uses = RepoHolder
@@ -342,10 +371,26 @@ fact ReturnPropCalls.unionHolder return-type = void
 fact ReturnPropCalls.unionShadow return-type = void
 fact ReturnPropCalls.untypedChild return-type = UntypedChild
 fact ReturnPropCalls.untypedShadow return-type = void
+fact ReturnedBuilder.saveReturned return-type = void
+fact ReturnedBuilder.selfCopy return-type = self
 fact Routes.php calls left out = 28
+fact SelfBuilder.saveSelf return-type = void
+fact SelfBuilder.selfCopy return-type = self
 fact SelfHolderTrait.traitHolder return-type = self
+fact SharedCaller.runSelf return-type = void
+fact SharedFluent.sharedMe return-type = self
+fact SharedFluent.sharedStatic return-type = static
+fact SharedUser uses = SharedFluent
+fact SharedUser.runStatic return-type = void
+fact SharedUser.saveShared return-type = void
+fact SoloFluent.me return-type = self
+fact SoloUser uses = SoloFluent
+fact SoloUser.runSelf return-type = void
+fact SoloUser.saveSolo return-type = void
 fact StaticBase.selfHolder return-type = self
 fact StaticBase.staticHolder return-type = static
+fact StaticBuilder.saveStatic return-type = void
+fact StaticBuilder.withName return-type = static
 fact StaticTrait.helper return-type = void
 fact StaticTraitHolder uses = StaticTrait
 fact StaticTraitHolder.one return-type = void
@@ -359,6 +404,9 @@ fact TraitCalls.run return-type = void
 fact TraitHolder uses = SelfHolderTrait
 fact TraitPropHolder uses = RepoHolder
 fact TraitPropHolder.run return-type = void
+fact UnionBuilder.saveUnion return-type = void
+fact UnionBuilder.unionReturn return-type = UnionBuilder|\stdClass
+fact UnknownBuilder.saveUnknown return-type = void
 fact UserActions.createOnly calls left out = 1
 fact UserActions.dynamic calls left out = 1
 fact UserActions.lookalike calls left out = 2
@@ -411,6 +459,7 @@ field UserRepository.union: ChildRepo|\stdClass  :12
 file EmptyModel.php  -:0  [App\Models]
 file Fake.php  -:0  [App\Models]
 file Files.php  -:0  [App\Controllers]
+file FluentCalls.php  -:0  [App\Controllers]
 file Health.php  -:0  [App\Controllers]
 file ItemController.php  -:0  [App\Controllers]
 file LegacyPhotoModel.php  -:0
@@ -441,6 +490,12 @@ function Conflict.run  app/Controllers/TraitCalls.php:39
 function ConflictStaticTrait.run  app/Controllers/StaticTraitCalls.php:38
 function ExternalPropHolder.run  app/Controllers/TraitPropCalls.php:79
 function Files.view  app/Controllers/Files.php:6
+function FluentCalls.builder  app/Controllers/FluentCalls.php:92
+function FluentCalls.builderChain  app/Controllers/FluentCalls.php:104
+function FluentCalls.selfChain  app/Controllers/FluentCalls.php:100
+function FluentCalls.staticChain  app/Controllers/FluentCalls.php:96
+function FluentCalls.unionChain  app/Controllers/FluentCalls.php:112
+function FluentCalls.unknownChain  app/Controllers/FluentCalls.php:108
 function Health.check  app/Controllers/Health.php:6
 function HelperTrait.helper  app/Controllers/TraitCalls.php:6
 function HelperTrait.shared  app/Controllers/TraitCalls.php:10
@@ -531,9 +586,23 @@ function ReturnPropCalls.unionHolder  app/Controllers/ReturnPropCalls.php:155
 function ReturnPropCalls.unionShadow  app/Controllers/ReturnPropCalls.php:121
 function ReturnPropCalls.untypedChild  app/Controllers/ReturnPropCalls.php:84
 function ReturnPropCalls.untypedShadow  app/Controllers/ReturnPropCalls.php:117
+function ReturnedBuilder.saveReturned  app/Controllers/FluentCalls.php:42
+function ReturnedBuilder.selfCopy  app/Controllers/FluentCalls.php:38
+function SelfBuilder.saveSelf  app/Controllers/FluentCalls.php:18
+function SelfBuilder.selfCopy  app/Controllers/FluentCalls.php:14
 function SelfHolderTrait.traitHolder  app/Controllers/ReturnPropCalls.php:55
+function SharedCaller.runSelf  app/Controllers/FluentCalls.php:86  [SharedUser]
+function SharedFluent.sharedMe  app/Controllers/FluentCalls.php:62
+function SharedFluent.sharedStatic  app/Controllers/FluentCalls.php:66
+function SharedUser.runStatic  app/Controllers/FluentCalls.php:76
+function SharedUser.saveShared  app/Controllers/FluentCalls.php:74
+function SoloFluent.me  app/Controllers/FluentCalls.php:46
+function SoloUser.runSelf  app/Controllers/FluentCalls.php:56
+function SoloUser.saveSolo  app/Controllers/FluentCalls.php:54
 function StaticBase.selfHolder  app/Controllers/ReturnPropCalls.php:46
 function StaticBase.staticHolder  app/Controllers/ReturnPropCalls.php:47
+function StaticBuilder.saveStatic  app/Controllers/FluentCalls.php:10
+function StaticBuilder.withName  app/Controllers/FluentCalls.php:6
 function StaticTrait.helper  app/Controllers/StaticTraitCalls.php:6
 function StaticTraitHolder.one  app/Controllers/StaticTraitCalls.php:16
 function StaticTraitHolder.two  app/Controllers/StaticTraitCalls.php:20
@@ -542,6 +611,10 @@ function Tags.index  app/Controllers/Tags.php:6
 function Tags.show  app/Controllers/Tags.php:7
 function TraitCalls.run  app/Controllers/TraitCalls.php:20
 function TraitPropHolder.run  app/Controllers/TraitPropCalls.php:36
+function UnionBuilder.saveUnion  app/Controllers/FluentCalls.php:34
+function UnionBuilder.unionReturn  app/Controllers/FluentCalls.php:30
+function UnknownBuilder.saveUnknown  app/Controllers/FluentCalls.php:26
+function UnknownBuilder.unknownReturn  app/Controllers/FluentCalls.php:22
 function UserActions.createOnly  app/Controllers/UserActions.php:44
 function UserActions.dynamic  app/Controllers/UserActions.php:38  [;]
 function UserActions.lookalike  app/Controllers/UserActions.php:30
@@ -580,6 +653,7 @@ type ExternalHolder  app/Controllers/TraitPropCalls.php:29
 type ExternalPropHolder  app/Controllers/TraitPropCalls.php:76
 type Fake  app/Models/Fake.php:5
 type Files  app/Controllers/Files.php:5
+type FluentCalls  app/Controllers/FluentCalls.php:91
 type Health  app/Controllers/Health.php:5
 type HelperTrait  app/Controllers/TraitCalls.php:5
 type Holder  app/Controllers/ReturnPropCalls.php:13
@@ -592,6 +666,7 @@ type NestedPropHolder  app/Controllers/TraitPropCalls.php:59
 type Orders  app/Controllers/Orders.php:5
 type OtherHolder  app/Controllers/TraitPropCalls.php:25
 type OtherRepo  app/Controllers/TraitPropCalls.php:9
+type OtherSharedUser  app/Controllers/FluentCalls.php:81
 type OtherStaticTrait  app/Controllers/StaticTraitCalls.php:9
 type OtherTrait  app/Controllers/TraitCalls.php:13
 type OwnPropHolder  app/Controllers/TraitPropCalls.php:41
@@ -609,9 +684,17 @@ type Repo  app/Controllers/TraitPropCalls.php:5
 type RepoHolder  app/Controllers/TraitPropCalls.php:13
 type Resolved  app/Controllers/TraitCalls.php:44
 type ReturnPropCalls  app/Controllers/ReturnPropCalls.php:79
+type ReturnedBuilder  app/Controllers/FluentCalls.php:37
+type SelfBuilder  app/Controllers/FluentCalls.php:13
 type SelfHolderTrait  app/Controllers/ReturnPropCalls.php:54
 type ServiceHolder  app/Controllers/NestedCalls.php:20
+type SharedCaller  app/Controllers/FluentCalls.php:85
+type SharedFluent  app/Controllers/FluentCalls.php:61
+type SharedUser  app/Controllers/FluentCalls.php:71
+type SoloFluent  app/Controllers/FluentCalls.php:45
+type SoloUser  app/Controllers/FluentCalls.php:51
 type StaticBase  app/Controllers/ReturnPropCalls.php:43
+type StaticBuilder  app/Controllers/FluentCalls.php:5
 type StaticChild  app/Controllers/ReturnPropCalls.php:50
 type StaticTrait  app/Controllers/StaticTraitCalls.php:5
 type StaticTraitHolder  app/Controllers/StaticTraitCalls.php:13
@@ -619,7 +702,9 @@ type Tags  app/Controllers/Tags.php:5
 type TraitCalls  app/Controllers/TraitCalls.php:17
 type TraitHolder  app/Controllers/ReturnPropCalls.php:58
 type TraitPropHolder  app/Controllers/TraitPropCalls.php:33
+type UnionBuilder  app/Controllers/FluentCalls.php:29
 type UnionChild  app/Controllers/ReturnPropCalls.php:39
+type UnknownBuilder  app/Controllers/FluentCalls.php:21
 type UntypedChild  app/Controllers/ReturnPropCalls.php:35
 type UserActions  app/Controllers/UserActions.php:9
 type UserModel  app/Models/UserModel.php:7

@@ -11,6 +11,8 @@ priv struct Local { name: str, typ: str, s: u32, e: u32, expr: Vec<u8> }
 priv struct Decl {
     by_full: Map<str, u32>
     methods: Map<(u32, str), u32>
+    method_returns: Map<u32, str>
+    method_owner: Map<u32, u32>
     fns: Map<str, u32>
     type_at: Map<(u32, u32, u32), u32>
     fn_at: Map<(u32, u32, u32), u32>
@@ -146,6 +148,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
     needs { std.sys.Fs } fails { std.sys.IoError, grafel.wire.Corrupt, grafel.rules.BadRule, grafel.emit.BadEmit } {
     let by_full: Map<str, u32> = []
     let methods: Map<(u32, str), u32> = []
+    let method_returns: Map<u32, str> = []
+    let method_owner: Map<u32, u32> = []
     let fns: Map<str, u32> = []
     let type_at: Map<(u32, u32, u32), u32> = []
     let fn_at: Map<(u32, u32, u32), u32> = []
@@ -267,6 +271,8 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
                 if in_type {
                     let key = (owner, simple.clone())
                     if !methods.contains(key.clone()) { methods.insert(key, node) }
+                    if !method_returns.contains(node) { method_returns.insert(node, ret) }
+                    if !method_owner.contains(node) { method_owner.insert(node, owner) }
                 } else {
                     let ns = namespace_at(spans.view_of(), x.s)
                     let full = if ns == "" { simple.clone() } else { "$ns\\$simple" }
@@ -472,7 +478,7 @@ priv fn declare_body(dir: str, mut f: grafel.lean.Facts, files: [u32], mut unk: 
             .None => grafel.extract.common.link_outside(mut f, rel.owner, rel.kind, 4, rel.line, "ext:${rel.full}"),
         }
     }
-    (Decl { by_full, methods, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
+    (Decl { by_full, methods, method_returns, method_owner, fns, type_at, fn_at, names: type_names, lines: type_lines, kinds: type_kinds,
         bases: type_bases, trait_users, traits: type_traits, trait_rules, trait_aliases,
         props: prop_values, prop_types, static_props, returns, method_static, method_self, order: type_order }, entities)
 }
