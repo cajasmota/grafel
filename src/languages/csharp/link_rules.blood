@@ -130,6 +130,184 @@ fn apply_file_rules(r: R, fi: u32, plan: Plan, rules: [grafel.rules.Rule], mut f
     }
 }
 
+fn event_named(r: R, t: u32, d: u64) -> bool {
+    if d > 16 { return false }
+    let nm = last_segment(base_name(r.tys[t.to_u64()].name.clone()))
+    if nm == "IntegrationEvent" { return false }
+    let nb = r.tys[t.to_u64()].bases.len()
+    for i in 0..nb {
+        let raw = r.tys[t.to_u64()].bases[i].text.clone()
+        if last_segment(base_name(raw.clone())) == "IntegrationEvent" { return true }
+        let target = find_type(r, raw, r.tys[t.to_u64()].ns.clone(), r.tys[t.to_u64()].file, t)
+        if target != NONE && target != t && event_named(r, target, d + 1) { return true }
+    }
+    false
+}
+
+fn is_param_name(r: R, fi: u32, pos: u32, name: str) -> bool {
+    let (t, m) = method_at(r, fi, pos)
+    if t == NONE || m == NONE { return false }
+    let mem = r.tys[t.to_u64()].members[m.to_u64()]
+    for i in 0..mem.pnames.len() { if mem.pnames[i] == name { return true } }
+    false
+}
+
+priv fn event_type_names(r: R, t: grafel.types.Typ) -> Option<Vec<str>> {
+    if !t.known() || t.dim != 0 { return .None }
+    if t.p != NONE {
+        let nm = last_segment(base_name(r.tys[t.p.to_u64()].name.clone()))
+        if event_named(r, t.p, 0) {
+            if nm != "" {
+                let out: Vec<str> = [nm]
+                return .Some(out)
+            }
+        }
+        if nm == "IntegrationEvent" { return .None }
+    }
+    let out: Vec<str> = []
+    .Some(out)
+}
+
+priv fn event_expr_names(r: R, mut w: W, e: [u8], pos: u32) -> Option<Vec<str>> fails { grafel.wire.Corrupt } {
+    if e.len() == 0 || (e.len() == 1 && e[0] == '?') { return .None }
+    let tag = e[0]
+    if tag == '|' {
+        let p = grafel.wire.split(e)?
+        let out: Vec<str> = []
+        for i in 0..p.len() {
+            let x = p.at(i)
+            match event_expr_names(r, mut w, e[x.from..x.to], pos)? {
+                .Some(vals) => {
+                    for nm in move vals { if nm != "" && !out.contains(nm.clone()) { out.push(nm) } }
+                },
+                .None => {}
+            }
+        }
+        if out.len() > 0 { return .Some(out) }
+        return .None
+    }
+    if tag == 'k' {
+        let p = grafel.wire.split(e)?
+        if p.len() >= 2 {
+            let x = p.at(1)
+            match event_expr_names(r, mut w, e[x.from..x.to], pos)? {
+                .Some(vals) => {
+                    if vals.len() > 0 { return .Some(vals) }
+                },
+                .None => {}
+            }
+        }
+    }
+    let t = infer_expr(r, mut w, e, pos)?
+    event_type_names(r, t)
+}
+
+fn event_arg_names(r: R, mut w: W, fi: u32, pos: u32, call_s: u32, call_e: u32, arg: [u8]) -> Vec<str> fails { grafel.wire.Corrupt } {
+    let out: Vec<str> = []
+    if arg.len() > 0 && arg[0] == 'v' {
+        let ap = grafel.wire.split(arg)?
+        if ap.len() != 1 { return out }
+        let an = ap.at(0)
+        let vname = text(arg[an.from..an.to])
+        if w.flow.get_cloned(flow_key(call_s, call_e, vname.clone())) is .Some(c) {
+            if c.len() == 0 || (c.len() == 1 && c[0] == '?') { return out }
+            match event_expr_names(r, mut w, c, pos)? {
+                .Some(vals) => {
+                    for nm in move vals { if nm != "" && !out.contains(nm.clone()) { out.push(nm) } }
+                },
+                .None => {}
+            }
+            return out
+        }
+        let .Some(row) = grafel.extract.common.visible(w.locals, vname.clone(), pos) else { return out }
+        if row.k != 'V' || is_param_name(r, fi, pos, vname) { return out }
+        let bty = base_name(text(row.b))
+        if !(bty == "" || bty == "var" || bty == "IntegrationEvent" || bty.ends_with("IntegrationEvent")) { return out }
+        let c = row.c.clone()
+        if c.len() == 0 || (c.len() == 1 && c[0] == '?') { return out }
+        match event_expr_names(r, mut w, c, pos)? {
+            .Some(vals) => {
+                for nm in move vals { if nm != "" && !out.contains(nm.clone()) { out.push(nm) } }
+            },
+            .None => {}
+        }
+        return out
+    }
+    match event_expr_names(r, mut w, arg, pos)? {
+        .Some(vals) => {
+            for nm in move vals { if nm != "" && !out.contains(nm.clone()) { out.push(nm) } }
+        },
+        .None => {}
+    }
+    out
+}
+
+fn emit_integration_event(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts,
+    target_t: u32, target_m: u32, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
+    fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
+{
+    if p.len() < 2 { return }
+    let n = p.at(1)
+    let name = text(e[n.from..n.to])
+    let from = owner_node(r, plan, fi, x.s)
+    let argc: u64 = if p.len() > 2 { p.len() - 2 } else { 0 }
+    let picks: Vec<u64> = []
+    let has_cand = false
+    if target_t != NONE && target_m != NONE {
+        let mem = r.tys[target_t.to_u64()].members[target_m.to_u64()]
+        let shift: u64 = if mem.form == "extension" { 1 } else { 0 }
+        let np = mem.params.len()
+        let is_ev: Vec<bool> = []
+        for j in 0..np {
+            let yes = j >= shift && last_segment(base_name(mem.params[j].clone())) == "IntegrationEvent"
+            is_ev.push(yes)
+            if yes { has_cand = true }
+        }
+        let assigned: Vec<bool> = []
+        for i in 0..np { assigned.push(false) }
+        let next: u64 = shift
+        for k in 0..argc {
+            let a = p.at(k + 2)
+            let nm = arg_name(e, a)?
+            let pj: u64 = 4294967295
+            if nm != "" {
+                for q in 0..np {
+                    if q < mem.pnames.len() && mem.pnames[q] == nm { pj = q }
+                }
+                if pj != 4294967295 { assigned[pj] = true }
+            } else {
+                while next < np && assigned[next] { next += 1 }
+                if next < np {
+                    pj = next
+                    assigned[next] = true
+                    next += 1
+                }
+            }
+            if pj == 4294967295 || pj < shift { continue }
+            if !is_ev[pj] { continue }
+            picks.push(k)
+        }
+    }
+    if !has_cand && name == "PublishAsync" && argc > 0 { picks.push(0) }
+    let all: Vec<str> = []
+    for pi in 0..picks.len() {
+        let k = picks[pi]
+        let a = p.at(k + 2)
+        let sp = arg_span(e, a)?
+        let arg = e[sp.from..sp.to]
+        let found = event_arg_names(r, mut w, fi, x.s, x.s, x.e, arg)?
+        for nm in move found { if nm != "" && !all.contains(nm.clone()) { all.push(nm) } }
+    }
+    if all.len() == 0 { return }
+    let file = plan.file_node[fi.to_u64()]
+    let rule_id = "integration-event-publish"
+    for nm in move all {
+        let topic = rule_node(mut f, mut seen, 8, true, nm.clone(), rule_id, file, x.l)
+        let bound = grafel.lean.Facts.rule(mut f, rule_id)?
+        grafel.lean.Facts.link(mut f, from, 8, bound, topic.to_u64() * 2, x.l)
+    }
+}
+
 fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: [u8], p: grafel.wire.Parts, mut f: grafel.lean.Facts, mut seen: Map<(u64,u64),u32>)
     fails { grafel.wire.Corrupt, grafel.emit.BadEmit }
 {
@@ -158,7 +336,7 @@ fn emit_minimal_api(r: R, mut w: W, plan: Plan, fi: u32, x: grafel.wire.Row, e: 
     let norm = join_route_path(prefix, seg)
     let a1 = p.at(3)
     let arg1 = e[a1.from..a1.to]
-    let ok_handler = arg1.len() > 0 && (arg1[0] == 'L' || arg1[0] == 'v' || arg1[0] == 'f' || (arg1.len() == 1 && arg1[0] == '?'))
+    let ok_handler = arg1.len() > 0 && (arg1[0] == 'L' || arg1[0] == 'v' || arg1[0] == 'f' || arg1[0] == '|' || (arg1.len() == 1 && arg1[0] == '?'))
     if !ok_handler { return }
     let file = plan.file_node[fi.to_u64()]
     let rule_id = "aspnet-minimal-api"

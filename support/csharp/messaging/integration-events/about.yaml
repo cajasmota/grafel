@@ -1,0 +1,5 @@
+name: Integration Events
+language: csharp
+type: messaging
+packages: []
+uses: []

@@ -3,6 +3,7 @@ namespace grafel.resolve.csharp
 struct W {
     fi: u32
     locals: Map<str, Vec<grafel.wire.Row>>
+    flow: Map<str, Vec<u8>>
     memo: Map<Vec<u8>, grafel.types.Typ>
     depth: u32
 }
@@ -11,10 +12,16 @@ struct Found { t: u32, m: u32, bind: Vec<(str, grafel.types.Typ)>, ambiguous: bo
 
 struct Called { hit: Option<Found>, libs: Vec<grafel.types.Typ>, deleg: u32 = 4294967295 }
 
-pub fn empty_w() -> W { W { fi: 0, locals: [], memo: [], depth: 0 } }
+pub fn empty_w() -> W { W { fi: 0, locals: [], flow: [], memo: [], depth: 0 } }
 
 pub fn add_local(mut w: W, x: grafel.wire.Row) {
     w.locals.push_entry(text(x.a), x.clone())
+}
+
+pub fn flow_key(s: u32, e: u32, name: str) -> str { "$s|$e|$name" }
+
+pub fn add_flow(mut w: W, x: grafel.wire.Row) {
+    w.flow.insert(flow_key(x.s, x.e, text(x.a)), x.c.clone())
 }
 
 fn spec_typ(s: str) -> grafel.types.Typ {

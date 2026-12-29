@@ -86,7 +86,7 @@ priv fn run_type_form(kind: str) -> u8 fails { grafel.emit.BadEmit } {
     }
 }
 
-priv fn last_segment(s: str) -> str {
+fn last_segment(s: str) -> str {
     let cut: u64 = 0
     for i in 0..s.len() { if s.byte(i) == '.' { cut = i + 1 } }
     s[cut..s.len()].clone()
@@ -582,6 +582,12 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], na
     if p.len() < 2 { fail grafel.wire.Corrupt { at: x.s.to_u64() } }
     let name = text(x.a)
     let c = resolve_call(r, mut w, ce, p, x.s)?
+    let target_t: u32 = NONE
+    let target_m: u32 = NONE
+    if c.hit is .Some(h) {
+        target_t = h.t
+        target_m = h.m
+    }
     if c.deleg != NONE {
         if c.deleg != NONE && c.deleg < r.tys.len().to_u32() {
             grafel.extract.common.link_node(mut f, from, r.tys[c.deleg.to_u64()].node, 1, 2, x.l)
@@ -667,6 +673,7 @@ priv fn emit_call_row(r: R, mut w: W, plan: Plan, rules: [grafel.rules.Rule], na
             grafel.linkrules.hit_rule(mut counts, "marten-append-writes".clone())
         }
     }
+    emit_integration_event(r, mut w, plan, fi, x, ce, p, target_t, target_m, mut f, mut seen)?
     emit_minimal_api(r, mut w, plan, fi, x, ce, p, mut f, mut seen)?
 }
 
@@ -716,11 +723,13 @@ priv fn emit_rows(dir: str, mut r: R, plan: Plan, rules: [grafel.rules.Rule], na
         rows.sort_by { a, b => a.s.cmp(b.s).then(a.e.cmp(b.e)) }
         w.fi = fi
         w.locals.clear()
+        w.flow.clear()
         w.memo.clear()
         w.depth = 0
         for i in 0..rows.len() {
             let k = rows[i].k
             if k == 'V' || k == 'W' || k == 'H' { add_local(mut w, rows[i]) }
+            else if k == 'J' { add_flow(mut w, rows[i]) }
         }
         apply_file_rules(r, fi, plan, rules, mut f, mut seen, mut counts)?
         apply_method_rules_checked(r, fi, plan, rules, mut f, mut seen, mut counts)?

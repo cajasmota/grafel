@@ -61,11 +61,19 @@ priv struct Kinds {
     member_binding_expression: u32
     parenthesized_expression: u32
     cast_expression: u32
+    as_expression: u32
     binary_expression: u32
     prefix_unary_expression: u32
     postfix_unary_expression: u32
     assignment_expression: u32
     conditional_expression: u32
+    if_statement: u32
+    switch_statement: u32
+    switch_body: u32
+    switch_section: u32
+    while_statement: u32
+    do_statement: u32
+    for_statement: u32
     string_literal: u32
     verbatim_string_literal: u32
     raw_string_literal: u32
@@ -114,11 +122,13 @@ priv struct Kinds {
     f_arguments: u32
     f_operator: u32
     f_condition: u32
+    f_initializer: u32
+    f_update: u32
+    f_consequence: u32
+    f_alternative: u32
     f_accessors: u32
     f_left: u32
     f_right: u32
-    f_consequence: u32
-    f_alternative: u32
 }
 
 priv struct ParamList { types: Vec<Vec<u8>>, names: Vec<Vec<u8>>, flags: Vec<Vec<u8>> }
@@ -297,11 +307,19 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         member_binding_expression: p.kind_id("member_binding_expression")?,
         parenthesized_expression: p.kind_id("parenthesized_expression")?,
         cast_expression: p.kind_id("cast_expression")?,
+        as_expression: p.kind_id("as_expression")?,
         binary_expression: p.kind_id("binary_expression")?,
         prefix_unary_expression: p.kind_id("prefix_unary_expression")?,
         postfix_unary_expression: p.kind_id("postfix_unary_expression")?,
         assignment_expression: p.kind_id("assignment_expression")?,
         conditional_expression: p.kind_id("conditional_expression")?,
+        if_statement: p.kind_id("if_statement")?,
+        switch_statement: p.kind_id("switch_statement")?,
+        switch_body: p.kind_id("switch_body")?,
+        switch_section: p.kind_id("switch_section")?,
+        while_statement: p.kind_id("while_statement")?,
+        do_statement: p.kind_id("do_statement")?,
+        for_statement: p.kind_id("for_statement")?,
         string_literal: p.kind_id("string_literal")?,
         verbatim_string_literal: p.kind_id("verbatim_string_literal")?,
         raw_string_literal: p.kind_id("raw_string_literal")?,
@@ -350,11 +368,13 @@ priv fn kinds(p: bloody.treesitter.Parser) -> Kinds fails { bloody.treesitter.No
         f_arguments: p.field_id("arguments")?,
         f_operator: p.field_id("operator")?,
         f_condition: p.field_id("condition")?,
+        f_initializer: p.field_id("initializer")?,
+        f_update: p.field_id("update")?,
+        f_consequence: p.field_id("consequence")?,
+        f_alternative: p.field_id("alternative")?,
         f_accessors: p.field_id("accessors")?,
         f_left: p.field_id("left")?,
         f_right: p.field_id("right")?,
-        f_consequence: p.field_id("consequence")?,
-        f_alternative: p.field_id("alternative")?,
     }
 }
 
@@ -430,6 +450,8 @@ priv fn walk_decls(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, ns:
             if ac != NONE { walk_body(t, src, ids, ac, t.end(c), mut out) }
         } else if k == ids.global_statement {
             walk_body(t, src, ids, c, src.len().to_u32(), mut out)
+            let genv: Map<str, Vec<u8>> = []
+            flow_walk(t, src, ids, c, mut genv, mut out)
         } else if k == ids.local_declaration_statement || k == ids.expression_statement || k == ids.block {
             walk_body(t, src, ids, c, t.end(c), mut out)
         } else if k == ids.local_function_statement {
@@ -607,7 +629,10 @@ priv fn emit_member(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, fo
     write_params(mut cbytes, plist)
     out.push(grafel.extract.common.mk('M', t, n, name, ret, cbytes.into_vec()))
     let body = t.child(n, ids.f_body)
-    if body != NONE { walk_body(t, src, ids, body, t.end(n), mut out) }
+    if body != NONE {
+        walk_body(t, src, ids, body, t.end(n), mut out)
+        emit_flow_method(t, src, ids, n, mut out)
+    }
     if k == ids.property_declaration || k == ids.indexer_declaration {
         let val = t.child(n, ids.f_value)
         if val != NONE { walk_body(t, src, ids, val, t.end(n), mut out) }

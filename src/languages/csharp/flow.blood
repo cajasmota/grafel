@@ -1,0 +1,286 @@
+namespace grafel.extract.csharp
+
+priv fn plain_ident(t: bloody.treesitter.Tree, ids: Kinds, n: u32) -> u32 {
+    if n == NONE { return NONE }
+    let k = t.kind(n)
+    if k == ids.identifier { return n }
+    if k == ids.parenthesized_expression {
+        for c in t.named(n) { return plain_ident(t, ids, c) }
+    }
+    NONE
+}
+
+priv fn copy_env(src: Map<str, Vec<u8>>) -> Map<str, Vec<u8>> {
+    let out: Map<str, Vec<u8>> = []
+    for k in src.keys_view() {
+        match src.get_cloned(k.clone()) {
+            .Some(v) => out.insert(k.clone(), v),
+            .None => {}
+        }
+    }
+    out
+}
+
+priv fn union_expr(a: Vec<u8>, b: Vec<u8>) -> Vec<u8> {
+    if std.slice.cmp(a.view_of(), b.view_of()) is .Equal { return a.clone() }
+    let parts: Vec<Vec<u8>> = [a.clone(), b.clone()]
+    grafel.wire.op(124, parts)
+}
+
+priv fn merge_env(a: Map<str, Vec<u8>>, b: Map<str, Vec<u8>>) -> Map<str, Vec<u8>> {
+    let out: Map<str, Vec<u8>> = []
+    for k in a.keys_view() {
+        match a.get_cloned(k.clone()) {
+            .Some(av) => match b.get_cloned(k.clone()) {
+                .Some(bv) => out.insert(k.clone(), union_expr(av, bv)),
+                .None => out.insert(k.clone(), av),
+            },
+            .None => {}
+        }
+    }
+    for k in b.keys_view() {
+        if a.contains(k.clone()) { continue }
+        match b.get_cloned(k.clone()) {
+            .Some(bv) => out.insert(k.clone(), bv),
+            .None => {}
+        }
+    }
+    out
+}
+
+priv fn subst_env(e: [u8], env: Map<str, Vec<u8>>, d: u64) -> Vec<u8> {
+    if e.len() == 0 || d > 40 { return e.to_vec() }
+    let p = try { grafel.wire.split(e)? } catch { grafel.wire.Corrupt { .. } => return e.to_vec() }
+    let tag = e[0]
+    if tag == 'v' && p.len() >= 1 {
+        let x = p.at(0)
+        let nm = std.text.from_utf8_lossy(e[x.from..x.to])
+        match env.get_cloned(nm) {
+            .Some(v) => return v,
+            .None => return e.to_vec(),
+        }
+    }
+    if tag == '|' && p.len() >= 2 {
+        let x = p.at(0)
+        let y = p.at(1)
+        let a = subst_env(e[x.from..x.to], env, d + 1)
+        let b = subst_env(e[y.from..y.to], env, d + 1)
+        let parts: Vec<Vec<u8>> = [a, b]
+        return grafel.wire.op('|', parts)
+    }
+    if tag == 'k' && p.len() >= 2 {
+        let ty = p.at(0)
+        let v = p.at(1)
+        let tyb = e[ty.from..ty.to].to_vec()
+        let val = subst_env(e[v.from..v.to], env, d + 1)
+        let parts: Vec<Vec<u8>> = [tyb, val]
+        return grafel.wire.op('k', parts)
+    }
+    e.to_vec()
+}
+
+priv fn flow_expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, env: Map<str, Vec<u8>>) -> Vec<u8> {
+    let e = expr(t, src, ids, n, 0)
+    subst_env(e, env, 0)
+}
+
+priv fn seed_params(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, pl: u32, mut env: Map<str, Vec<u8>>) {
+    if pl == NONE { return }
+    for p in t.named(pl) {
+        let k = t.kind(p)
+        if k == ids.parameter || k == ids.implicit_parameter {
+            let nm = if k == ids.parameter { simple_node(t, ids, t.child(p, ids.f_name)) } else { p }
+            if nm != NONE {
+                let ty = if k == ids.parameter { type_bytes(t, src, t.child(p, ids.f_type)) } else { [] }
+                let val: Vec<u8> = if ty.len() > 0 && grafel.resolve.csharp.last_segment(grafel.resolve.csharp.base_name(std.text.from_utf8_lossy(ty.clone()))) != "IntegrationEvent" {
+                    grafel.wire.op(107, [ty])
+                } else { b"?".to_vec() }
+                env.insert(std.text.from_utf8_lossy(t.text(nm, src)), val)
+            }
+        }
+    }
+}
+
+priv fn flow_decl(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, vd: u32, mut env: Map<str, Vec<u8>>, mut out: Vec<grafel.wire.Row>) {
+    for d in t.named(vd) {
+        if t.kind(d) != ids.variable_declarator { continue }
+        let nmn = t.child(d, ids.f_name)
+        let nm = if nmn == NONE { "" } else { std.text.from_utf8_lossy(t.text(nmn, src)) }
+        let init = NONE
+        for c in t.named(d) {
+            if c == nmn { continue }
+            init = c
+            break
+        }
+        if init != NONE {
+            flow_walk(t, src, ids, init, mut env, mut out)
+            if nm != "" { env.insert(nm, flow_expr(t, src, ids, init, env)) }
+        } else if nm != "" {
+            env.insert(nm, b"?".to_vec())
+        }
+    }
+}
+
+priv fn flow_call_args(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, env: Map<str, Vec<u8>>, mut out: Vec<grafel.wire.Row>) {
+    let fn_node = t.child(n, ids.f_function)
+    let (_, at) = call_target(t, src, ids, fn_node)
+    if at == NONE { return }
+    let args = t.child(n, ids.f_arguments)
+    if args == NONE { return }
+    let names: Vec<str> = []
+    for a in t.named(args) {
+        if t.kind(a) != ids.argument { continue }
+        let kids = t.named(a)
+        if kids.len() == 0 { continue }
+        let ev = kids[kids.len() - 1]
+        let id = plain_ident(t, ids, ev)
+        if id == NONE { continue }
+        let name = std.text.from_utf8_lossy(t.text(id, src))
+        if names.contains(name.clone()) { continue }
+        names.push(name.clone())
+        match env.get_cloned(name.clone()) {
+            .Some(val) => out.push(row_at('J', t.start(at), t.end(n), t.line(at), t.end_line(n), t.text(id, src), [], val)),
+            .None => {}
+        }
+    }
+}
+
+priv fn flow_walk(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut env: Map<str, Vec<u8>>, mut out: Vec<grafel.wire.Row>) {
+    if n == NONE { return }
+    let k = t.kind(n)
+    if k == ids.local_declaration_statement {
+        for c in t.named(n) {
+            if t.kind(c) == ids.variable_declaration { flow_decl(t, src, ids, c, mut env, mut out) }
+            else { flow_walk(t, src, ids, c, mut env, mut out) }
+        }
+        return
+    }
+    if k == ids.variable_declaration { flow_decl(t, src, ids, n, mut env, mut out); return }
+    if k == ids.if_statement {
+        let cond = t.child(n, ids.f_condition)
+        if cond != NONE { flow_walk(t, src, ids, cond, mut env, mut out) }
+        let cons = t.child(n, ids.f_consequence)
+        let alt = t.child(n, ids.f_alternative)
+        let e1 = copy_env(env)
+        if cons != NONE { flow_walk(t, src, ids, cons, mut e1, mut out) }
+        let e2 = copy_env(env)
+        if alt != NONE { flow_walk(t, src, ids, alt, mut e2, mut out) }
+        env = merge_env(e1, e2)
+        return
+    }
+    if k == ids.switch_statement {
+        let val = t.child(n, ids.f_value)
+        if val != NONE { flow_walk(t, src, ids, val, mut env, mut out) }
+        let body = t.child(n, ids.f_body)
+        if body != NONE {
+            let base = copy_env(env)
+            let merged = copy_env(env)
+            for sec in t.named(body) {
+                if t.kind(sec) != ids.switch_section { continue }
+                let br = copy_env(base)
+                flow_walk(t, src, ids, sec, mut br, mut out)
+                merged = merge_env(merged, br)
+            }
+            env = merged
+        }
+        return
+    }
+    if k == ids.while_statement {
+        let cond = t.child(n, ids.f_condition)
+        if cond != NONE { flow_walk(t, src, ids, cond, mut env, mut out) }
+        let body = t.child(n, ids.f_body)
+        if body != NONE {
+            let base = copy_env(env)
+            let br = copy_env(base)
+            flow_walk(t, src, ids, body, mut br, mut out)
+            env = merge_env(base, br)
+        }
+        return
+    }
+    if k == ids.do_statement {
+        let body = t.child(n, ids.f_body)
+        let br = copy_env(env)
+        if body != NONE { flow_walk(t, src, ids, body, mut br, mut out) }
+        let cond = t.child(n, ids.f_condition)
+        if cond != NONE { flow_walk(t, src, ids, cond, mut br, mut out) }
+        env = br
+        return
+    }
+    if k == ids.for_statement {
+        for c in t.named(n) {
+            if t.field(c) == ids.f_initializer { flow_walk(t, src, ids, c, mut env, mut out) }
+        }
+        let cond = t.child(n, ids.f_condition)
+        if cond != NONE { flow_walk(t, src, ids, cond, mut env, mut out) }
+        let base = copy_env(env)
+        let br = copy_env(base)
+        let body = t.child(n, ids.f_body)
+        if body != NONE { flow_walk(t, src, ids, body, mut br, mut out) }
+        for c in t.named(n) {
+            if t.field(c) == ids.f_update { flow_walk(t, src, ids, c, mut br, mut out) }
+        }
+        env = merge_env(base, br)
+        return
+    }
+    if k == ids.assignment_expression {
+        let left = t.child(n, ids.f_left)
+        let right = t.child(n, ids.f_right)
+        let opn = t.child(n, ids.f_operator)
+        let plain = opn != NONE && grafel.extract.common.bytes_eq(t.text(opn, src), b"=")
+        if right != NONE {
+            flow_walk(t, src, ids, right, mut env, mut out)
+            if plain && left != NONE && t.kind(left) == ids.identifier {
+                let val = flow_expr(t, src, ids, right, env)
+                env.insert(std.text.from_utf8_lossy(t.text(left, src)), val)
+            }
+        }
+        return
+    }
+    if k == ids.invocation_expression {
+        flow_call_args(t, src, ids, n, env, mut out)
+        for c in t.named(n) { flow_walk(t, src, ids, c, mut env, mut out) }
+        return
+    }
+    if k == ids.lambda_expression {
+        let inner = copy_env(env)
+        seed_params(t, src, ids, t.child(n, ids.f_parameters), mut inner)
+        for c in t.named(n) {
+            if t.kind(c) == ids.parameter_list { continue }
+            flow_walk(t, src, ids, c, mut inner, mut out)
+        }
+        return
+    }
+    if k == ids.local_function_statement {
+        let inner = copy_env(env)
+        seed_params(t, src, ids, t.child(n, ids.f_parameters), mut inner)
+        let body = t.child(n, ids.f_body)
+        if body != NONE { flow_walk(t, src, ids, body, mut inner, mut out) }
+        return
+    }
+    if k == ids.foreach_statement {
+        let right = t.child(n, ids.f_right)
+        if right != NONE { flow_walk(t, src, ids, right, mut env, mut out) }
+        let inner = copy_env(env)
+        let left = t.child(n, ids.f_left)
+        if left != NONE {
+            let nm = plain_ident(t, ids, left)
+            if nm != NONE { inner.insert(std.text.from_utf8_lossy(t.text(nm, src)), b"?".to_vec()) }
+        }
+        let body = t.child(n, ids.f_body)
+        if body != NONE { flow_walk(t, src, ids, body, mut inner, mut out) }
+        env = merge_env(env, inner)
+        return
+    }
+    if k == ids.block {
+        for c in t.named(n) { flow_walk(t, src, ids, c, mut env, mut out) }
+        return
+    }
+    for c in t.named(n) { flow_walk(t, src, ids, c, mut env, mut out) }
+}
+
+fn emit_flow_method(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, mut out: Vec<grafel.wire.Row>) {
+    let env: Map<str, Vec<u8>> = []
+    seed_params(t, src, ids, t.child(n, ids.f_parameters), mut env)
+    let body = t.child(n, ids.f_body)
+    if body != NONE { flow_walk(t, src, ids, body, mut env, mut out) }
+}

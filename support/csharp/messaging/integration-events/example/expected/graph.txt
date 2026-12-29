@@ -1,0 +1,168 @@
+OrderNsIntegrationEvent -EXTENDS-> IntegrationEvent  :4
+OrderPaymentFailedIntegrationEvent -EXTENDS-> IntegrationEvent  :8
+OrderPaymentSucceededIntegrationEvent -EXTENDS-> IntegrationEvent  :7
+OrderStartedIntegrationEvent -EXTENDS-> IntegrationEvent  :5
+OrderStockConfirmedIntegrationEvent -EXTENDS-> IntegrationEvent  :10
+OrderStockRejectedIntegrationEvent -EXTENDS-> IntegrationEvent  :9
+ProductPriceChangedIntegrationEvent -EXTENDS-> IntegrationEvent  :6
+Senders.cs -IMPORTS-> outside ext:System.Threading.Tasks  :1
+UpdateItemHandler.Lookalike -CALLS-> IEventBus.PublishAsync  :117
+UpdateItemHandler.Lookalike -CALLS-> IOrderingIntegrationEventService.AddAndSaveEventAsync  :118
+UpdateItemHandler.Lookalike -CREATES-> OrderPlacedEvent  :117
+UpdateItemHandler.PublishAsExpression -CALLS-> IEventBus.PublishAsync  :198
+UpdateItemHandler.PublishAsExpression -CREATES-> OrderPaymentSucceededIntegrationEvent  :198
+UpdateItemHandler.PublishAsExpression -PUBLISHES_TO-> OrderPaymentSucceededIntegrationEvent  :198
+UpdateItemHandler.PublishBranches -CALLS-> IEventBus.PublishAsync  :74
+UpdateItemHandler.PublishBranches -CREATES-> OrderPaymentFailedIntegrationEvent  :72
+UpdateItemHandler.PublishBranches -CREATES-> OrderPaymentSucceededIntegrationEvent  :68
+UpdateItemHandler.PublishBranches -CREATES-> OrderStockRejectedIntegrationEvent  :65
+UpdateItemHandler.PublishBranches -PUBLISHES_TO-> OrderPaymentFailedIntegrationEvent  :74
+UpdateItemHandler.PublishBranches -PUBLISHES_TO-> OrderPaymentSucceededIntegrationEvent  :74
+UpdateItemHandler.PublishCastThenOther -CALLS-> IEventBus.PublishAsync  :102
+UpdateItemHandler.PublishCastThenOther -CREATES-> OrderStartedIntegrationEvent  :101
+UpdateItemHandler.PublishCastThenOther -CREATES-> ProductPriceChangedIntegrationEvent  :100
+UpdateItemHandler.PublishCastThenOther -PUBLISHES_TO-> ProductPriceChangedIntegrationEvent  :102
+UpdateItemHandler.PublishConcreteParam -CALLS-> IEventBus.PublishAsync  :134
+UpdateItemHandler.PublishConcreteParam -PUBLISHES_TO-> OrderStartedIntegrationEvent  :134
+UpdateItemHandler.PublishDirect -CALLS-> IEventBus.PublishAsync  :40
+UpdateItemHandler.PublishDirect -CREATES-> ProductPriceChangedIntegrationEvent  :39
+UpdateItemHandler.PublishDirect -PUBLISHES_TO-> ProductPriceChangedIntegrationEvent  :40
+UpdateItemHandler.PublishExtension -CALLS-> EventBusExtensions.ExtSaveAsync  :178
+UpdateItemHandler.PublishExtension -CREATES-> OrderStartedIntegrationEvent  :178
+UpdateItemHandler.PublishExtension -PUBLISHES_TO-> OrderStartedIntegrationEvent  :178
+UpdateItemHandler.PublishExtensionNamed -CALLS-> EventBusExtensions.ExtSendAsync  :183
+UpdateItemHandler.PublishExtensionNamed -CREATES-> OrderPaymentFailedIntegrationEvent  :183
+UpdateItemHandler.PublishExtensionNamed -PUBLISHES_TO-> OrderPaymentFailedIntegrationEvent  :183
+UpdateItemHandler.PublishFake -CALLS-> IEventBus.PublishAsync  :59
+UpdateItemHandler.PublishFake -CREATES-> OrderPlacedEvent  :57
+UpdateItemHandler.PublishFake -CREATES-> OrderStartedIntegrationEvent  :58
+UpdateItemHandler.PublishFirstOfTwo -CALLS-> IEventBus.PublishAsync  :52
+UpdateItemHandler.PublishFirstOfTwo -CREATES-> OrderStartedIntegrationEvent  :50
+UpdateItemHandler.PublishFirstOfTwo -CREATES-> ProductPriceChangedIntegrationEvent  :51
+UpdateItemHandler.PublishFirstOfTwo -PUBLISHES_TO-> OrderStartedIntegrationEvent  :52
+UpdateItemHandler.PublishFor -CALLS-> IEventBus.PublishAsync  :173
+UpdateItemHandler.PublishFor -CREATES-> OrderPaymentSucceededIntegrationEvent  :171
+UpdateItemHandler.PublishFor -CREATES-> OrderStartedIntegrationEvent  :168
+UpdateItemHandler.PublishFor -PUBLISHES_TO-> OrderPaymentSucceededIntegrationEvent  :173
+UpdateItemHandler.PublishFor -PUBLISHES_TO-> OrderStartedIntegrationEvent  :173
+UpdateItemHandler.PublishInline -CALLS-> IEventBus.PublishAsync  :45
+UpdateItemHandler.PublishInline -CREATES-> OrderStartedIntegrationEvent  :45
+UpdateItemHandler.PublishInline -PUBLISHES_TO-> OrderStartedIntegrationEvent  :45
+UpdateItemHandler.PublishInlineCast -CALLS-> IEventBus.PublishAsync  :88
+UpdateItemHandler.PublishInlineCast -CREATES-> OrderPaymentFailedIntegrationEvent  :88
+UpdateItemHandler.PublishInlineCast -PUBLISHES_TO-> OrderPaymentFailedIntegrationEvent  :88
+UpdateItemHandler.PublishInlineTernary -CALLS-> IEventBus.PublishAsync  :93
+UpdateItemHandler.PublishInlineTernary -CREATES-> OrderPaymentFailedIntegrationEvent  :95
+UpdateItemHandler.PublishInlineTernary -CREATES-> OrderPaymentSucceededIntegrationEvent  :94
+UpdateItemHandler.PublishInlineTernary -PUBLISHES_TO-> OrderPaymentFailedIntegrationEvent  :93
+UpdateItemHandler.PublishInlineTernary -PUBLISHES_TO-> OrderPaymentSucceededIntegrationEvent  :93
+UpdateItemHandler.PublishNamed -CALLS-> IOrderingIntegrationEventService.SendAsync  :129
+UpdateItemHandler.PublishNamed -CREATES-> OrderStartedIntegrationEvent  :129
+UpdateItemHandler.PublishNamed -PUBLISHES_TO-> OrderStartedIntegrationEvent  :129
+UpdateItemHandler.PublishQualifiedInline -CALLS-> IEventBus.PublishAsync  :193
+UpdateItemHandler.PublishQualifiedInline -CREATES-> OrderNsIntegrationEvent  :193
+UpdateItemHandler.PublishQualifiedInline -PUBLISHES_TO-> OrderNsIntegrationEvent  :193
+UpdateItemHandler.PublishQualifiedParam -CALLS-> IEventBus.PublishAsync  :188
+UpdateItemHandler.PublishStored -CALLS-> IEventBus.PublishAsync  :112
+UpdateItemHandler.PublishSwitch -CALLS-> IEventBus.PublishAsync  :152
+UpdateItemHandler.PublishSwitch -CREATES-> OrderPaymentFailedIntegrationEvent  :146
+UpdateItemHandler.PublishSwitch -CREATES-> OrderPaymentSucceededIntegrationEvent  :143
+UpdateItemHandler.PublishSwitch -CREATES-> OrderStartedIntegrationEvent  :149
+UpdateItemHandler.PublishSwitch -PUBLISHES_TO-> OrderPaymentFailedIntegrationEvent  :152
+UpdateItemHandler.PublishSwitch -PUBLISHES_TO-> OrderPaymentSucceededIntegrationEvent  :152
+UpdateItemHandler.PublishSwitch -PUBLISHES_TO-> OrderStartedIntegrationEvent  :152
+UpdateItemHandler.PublishTernary -CALLS-> IOrderingIntegrationEventService.PublishThroughEventBusAsync  :83
+UpdateItemHandler.PublishTernary -CREATES-> OrderStartedIntegrationEvent  :82
+UpdateItemHandler.PublishTernary -CREATES-> OrderStockConfirmedIntegrationEvent  :81
+UpdateItemHandler.PublishTernary -CREATES-> OrderStockRejectedIntegrationEvent  :80
+UpdateItemHandler.PublishTernary -PUBLISHES_TO-> OrderStockConfirmedIntegrationEvent  :83
+UpdateItemHandler.PublishTernary -PUBLISHES_TO-> OrderStockRejectedIntegrationEvent  :83
+UpdateItemHandler.PublishUnknown -CALLS-> IEventBus.PublishAsync  :107
+UpdateItemHandler.PublishWhile -CALLS-> IEventBus.PublishAsync  :163
+UpdateItemHandler.PublishWhile -CREATES-> OrderPaymentFailedIntegrationEvent  :160
+UpdateItemHandler.PublishWhile -CREATES-> OrderStartedIntegrationEvent  :157
+UpdateItemHandler.PublishWhile -PUBLISHES_TO-> OrderPaymentFailedIntegrationEvent  :163
+UpdateItemHandler.PublishWhile -PUBLISHES_TO-> OrderStartedIntegrationEvent  :163
+UpdateItemHandler.ReturnValue -CALLS-> IEventBus.PublishAsync  :124
+UpdateItemHandler.ReturnValue -CALLS-> IOrderingIntegrationEventService.Resolve  :124
+UpdateItemHandler.UpdateItem -CALLS-> IOrderingIntegrationEventService.AddAndSaveEventAsync  :34
+UpdateItemHandler.UpdateItem -CREATES-> ProductPriceChangedIntegrationEvent  :33
+UpdateItemHandler.UpdateItem -PUBLISHES_TO-> ProductPriceChangedIntegrationEvent  :34
+field OrderNsIntegrationEvent.Id: int  :4
+field OrderPaymentFailedIntegrationEvent.OrderId: int  :8
+field OrderPaymentSucceededIntegrationEvent.OrderId: int  :7
+field OrderPlacedEvent.Name: string  :12
+field OrderStartedIntegrationEvent.UserId: string  :5
+field OrderStockConfirmedIntegrationEvent.OrderId: int  :10
+field OrderStockRejectedIntegrationEvent.OrderId: int  :9
+field ProductPriceChangedIntegrationEvent.ItemId: int  :6
+field ProductPriceChangedIntegrationEvent.Price: decimal  :6
+field UpdateItemHandler._eventBus: IEventBus  :20
+field UpdateItemHandler._log: IntegrationEventLogEntry  :22
+field UpdateItemHandler._service: IOrderingIntegrationEventService  :21
+file Events.cs  -:0  [Demo]
+file Other.cs  -:0  [Other]
+file Senders.cs  -:0  [Demo]
+function EventBusExtensions.ExtSaveAsync  Senders.cs:204  [IEventBus;IntegrationEvent]
+function EventBusExtensions.ExtSendAsync  Senders.cs:209  [IEventBus;object;IntegrationEvent]
+function IEventBus.PublishAsync  Senders.cs:7  [IntegrationEvent]
+function IOrderingIntegrationEventService.AddAndSaveEventAsync  Senders.cs:12  [IntegrationEvent]
+function IOrderingIntegrationEventService.PublishThroughEventBusAsync  Senders.cs:13  [IntegrationEvent]
+function IOrderingIntegrationEventService.Resolve  Senders.cs:15
+function IOrderingIntegrationEventService.SendAsync  Senders.cs:14  [object;IntegrationEvent]
+function IntegrationEventLogEntry.IntegrationEvent  Events.cs:16
+function OrderNsIntegrationEvent.OrderNsIntegrationEvent  Other.cs:4  [int]
+function OrderPaymentFailedIntegrationEvent.OrderPaymentFailedIntegrationEvent  Events.cs:8  [int]
+function OrderPaymentSucceededIntegrationEvent.OrderPaymentSucceededIntegrationEvent  Events.cs:7  [int]
+function OrderPlacedEvent.OrderPlacedEvent  Events.cs:12  [string]
+function OrderStartedIntegrationEvent.OrderStartedIntegrationEvent  Events.cs:5  [string]
+function OrderStockConfirmedIntegrationEvent.OrderStockConfirmedIntegrationEvent  Events.cs:10  [int]
+function OrderStockRejectedIntegrationEvent.OrderStockRejectedIntegrationEvent  Events.cs:9  [int]
+function ProductPriceChangedIntegrationEvent.ProductPriceChangedIntegrationEvent  Events.cs:6  [int;decimal]
+function UpdateItemHandler.Lookalike  Senders.cs:115
+function UpdateItemHandler.PublishAsExpression  Senders.cs:196
+function UpdateItemHandler.PublishBranches  Senders.cs:62  [bool]
+function UpdateItemHandler.PublishCastThenOther  Senders.cs:98
+function UpdateItemHandler.PublishConcreteParam  Senders.cs:132  [OrderStartedIntegrationEvent]
+function UpdateItemHandler.PublishDirect  Senders.cs:37
+function UpdateItemHandler.PublishExtension  Senders.cs:176
+function UpdateItemHandler.PublishExtensionNamed  Senders.cs:181
+function UpdateItemHandler.PublishFake  Senders.cs:55
+function UpdateItemHandler.PublishFirstOfTwo  Senders.cs:48
+function UpdateItemHandler.PublishFor  Senders.cs:166
+function UpdateItemHandler.PublishInline  Senders.cs:43
+function UpdateItemHandler.PublishInlineCast  Senders.cs:86
+function UpdateItemHandler.PublishInlineTernary  Senders.cs:91  [bool]
+function UpdateItemHandler.PublishNamed  Senders.cs:127
+function UpdateItemHandler.PublishQualifiedInline  Senders.cs:191
+function UpdateItemHandler.PublishQualifiedParam  Senders.cs:186  [Other.IntegrationEvent]
+function UpdateItemHandler.PublishStored  Senders.cs:110
+function UpdateItemHandler.PublishSwitch  Senders.cs:137  [int]
+function UpdateItemHandler.PublishTernary  Senders.cs:77  [bool]
+function UpdateItemHandler.PublishUnknown  Senders.cs:105  [IntegrationEvent]
+function UpdateItemHandler.PublishWhile  Senders.cs:155  [bool]
+function UpdateItemHandler.ReturnValue  Senders.cs:122
+function UpdateItemHandler.UpdateItem  Senders.cs:31  [int]
+function UpdateItemHandler.UpdateItemHandler  Senders.cs:24  [IEventBus;IOrderingIntegrationEventService;IntegrationEventLogEntry]
+topic OrderNsIntegrationEvent  -:193  [integration-event-publish]
+topic OrderPaymentFailedIntegrationEvent  -:74  [integration-event-publish]
+topic OrderPaymentSucceededIntegrationEvent  -:74  [integration-event-publish]
+topic OrderStartedIntegrationEvent  -:45  [integration-event-publish]
+topic OrderStockConfirmedIntegrationEvent  -:83  [integration-event-publish]
+topic OrderStockRejectedIntegrationEvent  -:83  [integration-event-publish]
+topic ProductPriceChangedIntegrationEvent  -:34  [integration-event-publish]
+type EventBusExtensions  Senders.cs:202
+type IEventBus  Senders.cs:5
+type IOrderingIntegrationEventService  Senders.cs:10
+type IntegrationEvent  Events.cs:3
+type IntegrationEvent  Other.cs:3
+type IntegrationEventLogEntry  Events.cs:14
+type OrderNsIntegrationEvent  Other.cs:4
+type OrderPaymentFailedIntegrationEvent  Events.cs:8
+type OrderPaymentSucceededIntegrationEvent  Events.cs:7
+type OrderPlacedEvent  Events.cs:12
+type OrderStartedIntegrationEvent  Events.cs:5
+type OrderStockConfirmedIntegrationEvent  Events.cs:10
+type OrderStockRejectedIntegrationEvent  Events.cs:9
+type ProductPriceChangedIntegrationEvent  Events.cs:6
+type UpdateItemHandler  Senders.cs:18

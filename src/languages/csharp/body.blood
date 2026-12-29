@@ -12,7 +12,10 @@ fn emit_local_function(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32,
     let ret = type_bytes(t, src, t.child(n, ids.f_type))
     out.push(grafel.extract.common.mk('M', t, n, name, ret, cbytes.into_vec()))
     let body = t.child(n, ids.f_body)
-    if body != NONE { walk_body(t, src, ids, body, t.end(n), mut out) }
+    if body != NONE {
+        walk_body(t, src, ids, body, t.end(n), mut out)
+        emit_flow_method(t, src, ids, n, mut out)
+    }
 }
 
 fn walk_body(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, body_end: u32, mut out: Vec<grafel.wire.Row>) {
@@ -192,8 +195,22 @@ fn expr(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: u32, d: u64) -> Vec
         for c in t.named(n) { return expr(t, src, ids, c, d + 1) }
         return b"?"
     }
+    if k == ids.conditional_expression {
+        let a = t.child(n, ids.f_consequence)
+        let b = t.child(n, ids.f_alternative)
+        return grafel.wire.op(124, [expr(t, src, ids, a, d + 1), expr(t, src, ids, b, d + 1)])
+    }
     if k == ids.cast_expression {
-        return grafel.wire.op(107, [type_bytes(t, src, t.child(n, ids.f_type))])
+        let ty = type_bytes(t, src, t.child(n, ids.f_type))
+        let v = t.child(n, ids.f_value)
+        if v != NONE { return grafel.wire.op(107, [ty, expr(t, src, ids, v, d + 1)]) }
+        return grafel.wire.op(107, [ty])
+    }
+    if k == ids.as_expression {
+        let ty = type_bytes(t, src, t.child(n, ids.f_right))
+        let v = t.child(n, ids.f_left)
+        if v != NONE { return grafel.wire.op(107, [ty, expr(t, src, ids, v, d + 1)]) }
+        return grafel.wire.op(107, [ty])
     }
     if k == ids.binary_expression {
         let opn = t.child(n, ids.f_operator)
@@ -531,3 +548,4 @@ priv fn interpolated_value(t: bloody.treesitter.Tree, src: [u8], ids: Kinds, n: 
     }
     out.into_vec()
 }
+
