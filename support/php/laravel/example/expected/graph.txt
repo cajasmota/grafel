@@ -23,6 +23,9 @@ ConstShadow -EXTENDS-> BaseHolder  :44
 ConstShadow.run -CALLS-> Repo.save  :48
 DeepChild -EXTENDS-> MidHolder  :38
 DeepChild.run -CALLS-> Repo.save  :40
+ExtraChild -EXTENDS-> ExtraBase  :54
+ExtraChild.lateBinding -CALLS-> ExtraBase.staticMake  :57
+ExtraChild.lateBinding -CALLS-> ExtraChild.save  :57
 Giraffe -EXTENDS-> outside ext:Illuminate\Database\Eloquent\Model  :6
 Giraffe -MAPS_TO-> giraffes  :6
 Giraffe.php -IMPORTS-> outside ext:Illuminate\Database\Eloquent\Model  :4
@@ -30,6 +33,21 @@ Indirect -EXTENDS-> BaseModel  :4
 Indirect -MAPS_TO-> base_table  :4
 LeafService -EXTENDS-> MidService  :85
 LeafService.run -CALLS-> BaseService.save  :87
+MethodReturnCalls -EXTENDS-> ProviderBase  :26
+MethodReturnCalls.inherited -CALLS-> ProviderBase.provider  :33
+MethodReturnCalls.inherited -CALLS-> RepoService.save  :33
+MethodReturnCalls.lookalikes -CALLS-> ProviderBase.emptyReturn  :43
+MethodReturnCalls.lookalikes -CALLS-> ProviderBase.external  :44
+MethodReturnCalls.lookalikes -CALLS-> ProviderBase.intersection  :42
+MethodReturnCalls.lookalikes -CALLS-> ProviderBase.union  :41
+MethodReturnCalls.lookalikes -CALLS-> outside ?provider  :45
+MethodReturnCalls.lookalikes -CALLS-> outside ?save  :41
+MethodReturnCalls.nullable -CALLS-> ProviderBase.maybe  :37
+MethodReturnCalls.nullable -CALLS-> RepoService.save  :37
+MethodReturnCalls.run -CALLS-> ProviderBase.provider  :28
+MethodReturnCalls.run -CALLS-> ProviderBase.unknown  :29
+MethodReturnCalls.run -CALLS-> RepoService.save  :28
+MethodReturnCalls.run -CALLS-> outside ?save  :29
 MidHolder -EXTENDS-> BaseHolder  :32
 MidService -EXTENDS-> BaseService  :82
 MissingTraitChild -EXTENDS-> BaseService  :66
@@ -61,6 +79,7 @@ PropertyCalls.callLookalikes -CALLS-> outside ?save  :29
 PropertyCalls.callNullable -CALLS-> UserRepository.save  :26
 PropertyCalls.callPromoted -CALLS-> UserRepository.save  :24
 PropertyCalls.callTyped -CALLS-> UserRepository.save  :22
+ProviderChild -EXTENDS-> ProviderBase  :24
 ReturnCalls.php -IMPORTS-> User  :4
 ReturnCalls.run -CALLS-> RepoService.save  :28
 ReturnCalls.run -CALLS-> externalProvider  :32
@@ -215,9 +234,17 @@ fact CycleNested.run return-type = void
 fact DeepChild.run return-type = void
 fact DiamondClass uses = OuterTrait;OtherDiamondOuter
 fact DiamondClass.run return-type = void
+fact ExtraBase.save return-type = void
+fact ExtraBase.staticMake return-type = static
+fact ExtraChild.lateBinding return-type = void
+fact ExtraChild.save return-type = void
 fact FirstTrait.save return-type = void
 fact InnerTrait.helper return-type = void
 fact LeafService.run return-type = void
+fact MethodReturnCalls.inherited return-type = void
+fact MethodReturnCalls.lookalikes return-type = void
+fact MethodReturnCalls.nullable return-type = void
+fact MethodReturnCalls.run return-type = void
 fact MissingTraitChild uses = \Outside\MissingTrait
 fact MissingTraitChild.run return-type = void
 fact MixedMissing uses = OtherOuterTrait
@@ -254,7 +281,14 @@ fact PropertyCalls.callLookalikes return-type = void
 fact PropertyCalls.callNullable return-type = void
 fact PropertyCalls.callPromoted return-type = void
 fact PropertyCalls.callTyped return-type = void
+fact ProviderBase.external return-type = \DateTimeInterface
+fact ProviderBase.intersection return-type = RepoService&ProviderBase
+fact ProviderBase.maybe return-type = ?RepoService
+fact ProviderBase.provider return-type = RepoService
+fact ProviderBase.union return-type = RepoService|ProviderBase
+fact ProviderBase.unknown return-type = void
 fact Repo.save return-type = void
+fact RepoService.save return-type = void
 fact RepoService.save return-type = void
 fact ReturnCalls.run return-type = void
 fact SaveTrait.save return-type = void
@@ -350,6 +384,7 @@ file Giraffe.php  -:0  [App\Models]
 file Indirect.php  -:0  [App\Models]
 file InheritedCalls.php  -:0  [App\Services]
 file InheritedProp.php  -:0  [App\Services]
+file MethodReturnCalls.php  -:0  [App\Services]
 file NestedTraitCalls.php  -:0  [App\Services]
 file Plain.php  -:0  [App\Models]
 file PostController.php  -:0  [App\Http\Controllers]
@@ -386,9 +421,17 @@ function ConstShadow.run  app/Services/InheritedProp.php:47
 function CycleNested.run  app/Services/NestedTraitCalls.php:58
 function DeepChild.run  app/Services/InheritedProp.php:39
 function DiamondClass.run  app/Services/NestedTraitCalls.php:92
+function ExtraBase.save  app/Services/MethodReturnCalls.php:50
+function ExtraBase.staticMake  app/Services/MethodReturnCalls.php:51
+function ExtraChild.lateBinding  app/Services/MethodReturnCalls.php:56
+function ExtraChild.save  app/Services/MethodReturnCalls.php:55
 function FirstTrait.save  app/Services/InheritedCalls.php:50
 function InnerTrait.helper  app/Services/NestedTraitCalls.php:5
 function LeafService.run  app/Services/InheritedCalls.php:86
+function MethodReturnCalls.inherited  app/Services/MethodReturnCalls.php:32  [ProviderChild]
+function MethodReturnCalls.lookalikes  app/Services/MethodReturnCalls.php:40
+function MethodReturnCalls.nullable  app/Services/MethodReturnCalls.php:36
+function MethodReturnCalls.run  app/Services/MethodReturnCalls.php:27
 function MissingTraitChild.run  app/Services/InheritedCalls.php:69
 function NestedTraitCalls.run  app/Services/NestedTraitCalls.php:15
 function Other.save  app/Services/PropertyCalls.php:9
@@ -417,7 +460,15 @@ function PropertyCalls.callLookalikes  app/Services/PropertyCalls.php:28
 function PropertyCalls.callNullable  app/Services/PropertyCalls.php:26
 function PropertyCalls.callPromoted  app/Services/PropertyCalls.php:24
 function PropertyCalls.callTyped  app/Services/PropertyCalls.php:22
+function ProviderBase.emptyReturn  app/Services/MethodReturnCalls.php:17
+function ProviderBase.external  app/Services/MethodReturnCalls.php:19
+function ProviderBase.intersection  app/Services/MethodReturnCalls.php:15
+function ProviderBase.maybe  app/Services/MethodReturnCalls.php:11
+function ProviderBase.provider  app/Services/MethodReturnCalls.php:9
+function ProviderBase.union  app/Services/MethodReturnCalls.php:13
+function ProviderBase.unknown  app/Services/MethodReturnCalls.php:21
 function Repo.save  app/Services/InheritedProp.php:5
+function RepoService.save  app/Services/MethodReturnCalls.php:5
 function RepoService.save  app/Services/ReturnCalls.php:7
 function ReturnCalls.run  app/Services/ReturnCalls.php:27
 function SaveTrait.save  app/Services/InheritedCalls.php:16
@@ -493,12 +544,15 @@ type CycleB  app/Services/NestedTraitCalls.php:51
 type CycleNested  app/Services/NestedTraitCalls.php:55
 type DeepChild  app/Services/InheritedProp.php:38
 type DiamondClass  app/Services/NestedTraitCalls.php:89
+type ExtraBase  app/Services/MethodReturnCalls.php:49
+type ExtraChild  app/Services/MethodReturnCalls.php:54
 type FirstTrait  app/Services/InheritedCalls.php:49
 type Giraffe  app/Models/Giraffe.php:6
 type GrandBase  app/Services/InheritedProp.php:34
 type Indirect  app/Models/Indirect.php:4
 type InnerTrait  app/Services/NestedTraitCalls.php:4
 type LeafService  app/Services/InheritedCalls.php:85
+type MethodReturnCalls  app/Services/MethodReturnCalls.php:26
 type MidHolder  app/Services/InheritedProp.php:32
 type MidService  app/Services/InheritedCalls.php:82
 type MissingTraitChild  app/Services/InheritedCalls.php:66
@@ -522,7 +576,10 @@ type Plain  app/Models/Plain.php:4
 type PoisonedClass  app/Services/NestedTraitCalls.php:72
 type PostController  app/Http/Controllers/PostController.php:4
 type PropertyCalls  app/Services/PropertyCalls.php:12
+type ProviderBase  app/Services/MethodReturnCalls.php:8
+type ProviderChild  app/Services/MethodReturnCalls.php:24
 type Repo  app/Services/InheritedProp.php:4
+type RepoService  app/Services/MethodReturnCalls.php:4
 type RepoService  app/Services/ReturnCalls.php:6
 type ReturnCalls  app/Services/ReturnCalls.php:26
 type SaveTrait  app/Services/InheritedCalls.php:15

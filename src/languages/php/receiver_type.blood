@@ -51,6 +51,28 @@ priv fn receiver_type(recv: [u8], pos: u32, types: [Ty], vars: [Local], imports:
             return decl.by_full.get_cloned(full_ty)
         }
     }
+    if recv[0] == 'M' {
+        let mp = grafel.wire.split(recv)?
+        if mp.len() < 2 { return .None }
+        let base = recv[mp.at(0).from..mp.at(0).to]
+        let method = text(recv[mp.at(1).from..mp.at(1).to].to_vec())
+        let owner: u32 = match receiver_type(base, pos, types, vars, imports, ns, decl)? {
+            .Some(t) => t,
+            .None => return .None,
+        }
+        match find_method(decl, owner, method) {
+            .One(method_node) => {
+                if decl.method_static.contains(method_node) { return .Some(owner) }
+                match decl.returns.get_cloned(method_node) {
+                    .Some(full) => return decl.by_full.get_cloned(full),
+                    .None => return .None,
+                }
+            },
+            .Many => return .None,
+            .Missing => return .None,
+            .None => return .None,
+        }
+    }
     if recv[0] == 'F' {
         let fp = grafel.wire.split(recv)?
         if fp.len() < 1 { return .None }
